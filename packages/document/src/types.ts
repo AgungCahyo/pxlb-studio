@@ -1,0 +1,123 @@
+import type { Id } from './ids'
+import type { PixelBuffer } from './pixel-buffer'
+
+export type ProjectFormatVersion = 1
+export type PixelRepresentationVersion = 1 | 2
+export type EngineVersion = string
+export type LegacySourceVersion = 1 | 2 | 3 | 4
+export type PixelColorMode = 'indexed8' | 'rgba8'
+export type LayerKind = 'raster' | 'group' | 'reference' | 'tilemap'
+export type CompositeMode = 'replace' | 'union' | 'subtract' | 'intersect' | 'xor'
+export type BlendMode = string
+
+export interface ProjectMeta {
+  readonly title: string
+  readonly createdAt: string
+  readonly updatedAt: string
+  readonly authorHint: string | null
+  readonly tags: readonly string[]
+  readonly sourceAttribution: string | null
+}
+
+export interface CanvasSpec {
+  readonly width: number
+  readonly height: number
+  readonly background: 'paper' | 'checker' | 'ink'
+}
+
+export interface Palette {
+  readonly id: Id
+  readonly colors: readonly string[]
+  readonly maxColors: number
+  readonly indexed: boolean
+}
+
+export interface FrameTag {
+  readonly id: Id
+  readonly label: string
+  readonly color: string
+  readonly start: number
+  readonly end: number
+}
+
+export interface Frame {
+  readonly id: Id
+  readonly name: string
+  readonly durationMs: number
+  readonly tags: readonly FrameTag[]
+}
+
+export interface LayerNode {
+  readonly id: Id
+  readonly parentId: Id | null
+  readonly kind: LayerKind
+  readonly name: string
+  readonly visible: boolean
+  readonly locked: boolean
+  readonly opacity: number
+  readonly blend: BlendMode
+  readonly children: readonly Id[]
+  readonly alphaLock: boolean
+}
+
+export interface Cel {
+  readonly id: Id
+  readonly layerId: Id
+  readonly frameId: Id
+  readonly buffer: PixelBuffer
+  readonly opacity: number
+  readonly zIndexOverride: number | null
+  readonly linkedFrom: Id | null
+}
+
+export interface Rect {
+  readonly x: number
+  readonly y: number
+  readonly width: number
+  readonly height: number
+}
+
+export interface SelectionState {
+  readonly rect: Rect
+  readonly combineMode: CompositeMode
+}
+
+export interface Guide {
+  readonly id: Id
+  readonly orientation: 'horizontal' | 'vertical'
+  readonly position: number
+}
+
+export interface SymmetryConfig {
+  readonly x: boolean
+  readonly y: boolean
+  readonly axes: readonly number[]
+}
+
+export interface TextObject {
+  readonly id: Id
+  readonly layerId: Id
+  readonly frameId: Id
+  readonly text: string
+}
+
+export interface ProjectDocument {
+  readonly id: Id
+  readonly projectVersion: ProjectFormatVersion
+  readonly pixelVersion: PixelRepresentationVersion
+  readonly engineVersion: EngineVersion
+  readonly legacySourceVersion: LegacySourceVersion | null
+  readonly meta: ProjectMeta
+  readonly canvas: CanvasSpec
+  readonly colorMode: PixelColorMode
+  readonly palette: Palette
+  readonly rootLayerIds: readonly Id[]
+  readonly layers: Readonly<Record<Id, LayerNode>>
+  readonly frames: readonly Frame[]
+  readonly activeFrameId: Id
+  readonly cels: Readonly<Record<Id, Cel>>
+  readonly selection: SelectionState | null
+  readonly guides: readonly Guide[]
+  readonly symmetry: SymmetryConfig
+  readonly textObjects: Readonly<Record<Id, TextObject>>
+}

@@ -1,0 +1,79 @@
+import { expect, type Page } from '@playwright/test'
+
+export interface CanvasSize {
+  readonly width: number
+  readonly height: number
+}
+
+export async function openEditor(page: Page): Promise<void> {
+  await page.goto('/')
+  await expect(page.getByTestId('editor-canvas')).toBeVisible()
+}
+
+export async function canvasSize(page: Page): Promise<CanvasSize> {
+  const text = await page.getByTestId('status-size').textContent()
+  const match = /CANVAS\s+(\d+)\s*×\s*(\d+)/.exec(text ?? '')
+  if (match === null) throw new Error(`Cannot read canvas size from: ${text ?? ''}`)
+  return { width: Number(match[1]), height: Number(match[2]) }
+}
+
+export async function pixelCenter(page: Page, x: number, y: number): Promise<{ x: number; y: number }> {
+  const box = await page.getByTestId('editor-canvas').boundingBox()
+  if (box === null) throw new Error('Canvas has no bounding box')
+  const size = await canvasSize(page)
+  return {
+    x: box.x + ((x + 0.5) * box.width) / size.width,
+    y: box.y + ((y + 0.5) * box.height) / size.height,
+  }
+}
+
+export async function readPixel(page: Page, x: number, y: number): Promise<number[]> {
+  const size = await canvasSize(page)
+  return page.getByTestId('editor-canvas').evaluate(
+    (element, args) => {
+      const canvas = element as HTMLCanvasElement
+      const context = canvas.getContext('2d')
+      if (context === null) throw new Error('Canvas 2D context is unavailable')
+      const backingX = Math.floor(((args.x + 0.5) * canvas.width) / args.width)
+      const backingY = Math.floor(((args.y + 0.5) * canvas.height) / args.height)
+      return Array.from(context.getImageData(backingX, backingY, 1, 1).data)
+    },
+    { x, y, width: size.width, height: size.height },
+  )
+}
+
+export async function expectPixel(
+  page: Page,
+  x: number,
+  y: number,
+  expected: readonly [number, number, number, number],
+): Promise<void> {
+  expect(await readPixel(page, x, y)).toEqual([...expected])
+}
+
+export async function clickPixel(page: Page, x: number, y: number): Promise<void> {
+  const center = await pixelCenter(page, x, y)
+  await page.mouse.click(center.x, center.y)
+}
+
+export async function dragPixels(
+  page: Page,
+  from: { readonly x: number; readonly y: number },
+  to: { readonly x: number; readonly y: number },
+): Promise<void> {
+  const start = await pixelCenter(page, from.x, from.y)
+  const end = await pixelCenter(page, to.x, to.y)
+  await page.mouse.move(start.x, start.y)
+  await page.mouse.down()
+  await page.mouse.move(end.x, end.y, { steps: 12 })
+  await page.mouse.up()
+}
+
+export async function zoomPercent(page: Page): Promise<number> {
+  const text = await page.getByTestId('zoom-value').textContent()
+  return Number((text ?? '0').replace('%', '').trim())
+}
+
+export async function surfaceTransform(page: Page): Promise<string> {
+  return page.locator('.canvas-surface').evaluate((element) => getComputedStyle(element).transform)
+}

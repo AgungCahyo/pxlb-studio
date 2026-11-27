@@ -1,0 +1,694 @@
+import {
+  DEFAULT_ENGINE_VERSION,
+  MAX_LAYER_GROUP_DEPTH,
+  PIXEL_VERSION_INDEXED8,
+  PIXEL_VERSION_RGBA8,
+  PROJECT_FORMAT_VERSION,
+} from './constants'
+import { createIdFactory, type Id, type IdFactory } from './ids'
+import {
+  addPaletteColor,
+  createPalette,
+  setPaletteColor,
+} from './palette'
+import {
+  assertBufferMatchesCanvas,
+  clonePixelBuffer,
+  createEmptyPixelBuffer,
+  type PixelBuffer,
+} from './pixel-buffer'
+import type {
+  Cel,
+  Frame,
+  Guide,
+  LayerKind,
+  LayerNode,
+  PixelColorMode,
+  ProjectDocument,
+  TextObject,
+} from './types'
+import { assertValidDocument } from './validation'
+
+export interface OperationOptions {
+  readonly idFactory?: IdFactory
+}
+
+export interface CreateDocumentOptions extends OperationOptions {
+  readonly id?: Id
+  readonly title?: string
+  readonly width?: number
+  readonly height?: number
+  readonly colorMode?: PixelColorMode
+  readonly paletteColors?: readonly string[]
+  readonly paletteId?: Id
+  readonly engineVersion?: string
+  readonly now?: string
+}
+
+export interface AddFrameOptions extends OperationOptions {
+  readonly id?: Id
+  readonly name?: string
+  readonly durationMs?: number
+  readonly activate?: boolean
+}
+
+export interface DuplicateFrameOptions extends OperationOptions {
+  readonly id?: Id
+  readonly name?: string
+  readonly link?: boolean
+}
+
+export interface AddLayerOptions extends OperationOptions {
+  readonly id?: Id
+  readonly name?: string
+  readonly kind?: LayerKind
+  readonly parentId?: Id | null
+  readonly opacity?: number
+  readonly blend?: string
+  readonly visible?: boolean
+  readonly locked?: boolean
+  readonly alphaLock?: boolean
+}
+
+export interface MoveLayerOptions extends OperationOptions {
+  readonly parentId: Id | null
+  readonly index?: number
+}
+
+export interface LinkCelOptions {
+  readonly sourceCelId: Id
+  readonly confirmReplace: true
+}
+
+const DEFAULT_PALETTE = ['#ffffff', '#000000'] as const
+
+type Mutable<T> = { -readonly [K in keyof T]: T[K] }
+
+type MutableProjectDocument = Omit<
+  Mutable<ProjectDocument>,
+  'rootLayerIds' | 'frames' | 'guides' | 'layers' | 'cels' | 'textObjects'
+> & {
+  rootLayerIds: Id[]
+  frames: Frame[]
+  guides: Guide[]
+  layers: Record<Id, LayerNode>
+  cels: Record<Id, Cel>
+  textObjects: Record<Id, TextObject>
+}
+
+function cloneShell(doc: ProjectDocument): MutableProjectDocument {
+  const layers: Record<Id, LayerNode> = {}
+  for (const [id, layer] of Object.entries(doc.layers)) {
+    layers[id] = { ...layer, children: [...layer.children] }
+  }
+
+  const cels: Record<Id, Cel> = {}
+  for (const [id, cel] of Object.entries(doc.cels)) {
+    cels[id] = { ...cel }
+  }
+
+  const textObjects: Record<Id, TextObject> = {}
+  for (const [id, text] of Object.entries(doc.textObjects)) {
+    textObjects[id] = { ...text }
+  }
+
+  return {
+    ...doc,
+    meta: { ...doc.meta, tags: [...doc.meta.tags] },
+    canvas: { ...doc.canvas },
+    palette: { ...doc.palette, colors: [...doc.palette.colors] },
+    rootLayerIds: [...doc.rootLayerIds],
+    layers,
+    frames: doc.frames.map((frame) => ({
+      ...frame,
+      tags: frame.tags.map((tag) => ({ ...tag })),
+    })),
+    cels,
+    guides: [...doc.guides],
+    symmetry: { ...doc.symmetry, axes: [...doc.symmetry.axes] },
+    textObjects,
+  }
+}
+
+function touch(doc: ProjectDocument): ProjectDocument {
+  return {
+    ...doc,
+    meta: { ...doc.meta, updatedAt: new Date().toISOString() },
+  }
+}
+
+function finalize(doc: MutableProjectDocument): ProjectDocument {
+  const next = touch(doc)
+  assertValidDocument(next)
+  return next
+}
+
+function requireLayer(doc: ProjectDocument, layerId: Id): LayerNode {
+  const layer = doc.layers[layerId]
+  if (!layer) throw new Error(`Layer not found: ${layerId}`)
+  return layer
+}
+
+function requireFrame(doc: ProjectDocument, frameId: Id): Frame {
+  const frame = doc.frames.find((candidate) => candidate.id === frameId)
+  if (!frame) throw new Error(`Frame not found: ${frameId}`)
+  return frame
+}
+
+function requireCel(doc: ProjectDocument, celId: Id): Cel {
+  const cel = doc.cels[celId]
+  if (!cel) throw new Error(`Cel not found: ${celId}`)
+  return cel
+}
+
+function depthOfLayer(doc: ProjectDocument, layerId: Id): number {
+  const seen = new Set<Id>()
+  let current: LayerNode = requireLayer(doc, layerId)
+  let depth = 0
+  while (current.parentId !== null) {
+    if (seen.has(current.id)) throw new Error(`Layer cycle detected: ${layerId}`)
+    seen.add(current.id)
+    current = requireLayer(doc, current.parentId)
+    depth += 1
+  }
+  return depth
+}
+
+function descendantsOf(doc: ProjectDocument, layerId: Id): Set<Id> {
+  const result = new Set<Id>()
+  const queue: Id[] = [layerId]
+  while (queue.length > 0) {
+    const currentId = queue.shift()
+    if (!currentId) continue
+    const layer = doc.layers[currentId]
+    if (!layer) continue
+    for (const childId of layer.children) {
+      if (result.has(childId)) continue
+      result.add(childId)
+      queue.push(childId)
+    }
+  }
+  return result
+}
+
+function assertCanParent(
+  doc: ProjectDocument,
+  layerId: Id | null,
+  kind: LayerKind,
+  parentId: Id,
+): void {
+  const parent = requireLayer(doc, parentId)
+  if (parent.kind !== 'group') throw new Error(`Parent is not a group: ${parentId}`)
+  if (layerId !== null && (parent.id === layerId || descendantsOf(doc, layerId).has(parentId))) {
+    throw new Error('Cannot move a layer into its own descendant')
+  }
+  if (kind === 'group') throw new Error('Nested layer groups are not allowed')
+  if (depthOfLayer(doc, parentId) >= MAX_LAYER_GROUP_DEPTH) {
+    throw new Error(`Layer group depth cannot exceed ${MAX_LAYER_GROUP_DEPTH}`)
+  }
+}
+
+function blankCelBuffer(doc: ProjectDocument): PixelBuffer {
+  return doc.colorMode === 'indexed8'
+    ? createEmptyPixelBuffer('indexed8', doc.canvas.width, doc.canvas.height, doc.palette.id)
+    : createEmptyPixelBuffer('rgba8', doc.canvas.width, doc.canvas.height)
+}
+
+function linkWouldCycle(doc: ProjectDocument, targetCelId: Id, sourceCelId: Id): boolean {
+  const seen = new Set<Id>()
+  let currentId: Id | null = sourceCelId
+  while (currentId !== null) {
+    if (currentId === targetCelId) return true
+    if (seen.has(currentId)) return true
+    seen.add(currentId)
+    const current: Cel | undefined = doc.cels[currentId]
+    if (!current) return false
+    currentId = current.linkedFrom
+  }
+  return false
+}
+
+export function createDocument(options: CreateDocumentOptions = {}): ProjectDocument {
+  const idFactory = options.idFactory ?? createIdFactory()
+  const width = options.width ?? 32
+  const height = options.height ?? 32
+  const colorMode = options.colorMode ?? 'indexed8'
+  const paletteId = options.paletteId ?? idFactory('palette')
+  const palette = createPalette(
+    paletteId,
+    options.paletteColors ?? DEFAULT_PALETTE,
+    colorMode === 'indexed8',
+  )
+  const layerId = idFactory('layer')
+  const frameId = idFactory('frame')
+  const celId = idFactory('cel')
+  const now = options.now ?? new Date().toISOString()
+
+  const layer: LayerNode = {
+    id: layerId,
+    parentId: null,
+    kind: 'raster',
+    name: 'Layer 1',
+    visible: true,
+    locked: false,
+    opacity: 100,
+    blend: 'normal',
+    children: [],
+    alphaLock: false,
+  }
+  const frame: Frame = {
+    id: frameId,
+    name: 'Frame 1',
+    durationMs: 100,
+    tags: [],
+  }
+  const buffer =
+    colorMode === 'indexed8'
+      ? createEmptyPixelBuffer('indexed8', width, height, paletteId)
+      : createEmptyPixelBuffer('rgba8', width, height)
+  const cel: Cel = {
+    id: celId,
+    layerId,
+    frameId,
+    buffer,
+    opacity: 100,
+    zIndexOverride: null,
+    linkedFrom: null,
+  }
+
+  const doc: ProjectDocument = {
+    id: options.id ?? idFactory('doc'),
+    projectVersion: PROJECT_FORMAT_VERSION,
+    pixelVersion: colorMode === 'indexed8' ? PIXEL_VERSION_INDEXED8 : PIXEL_VERSION_RGBA8,
+    engineVersion: options.engineVersion ?? DEFAULT_ENGINE_VERSION,
+    legacySourceVersion: null,
+    meta: {
+      title: options.title ?? 'Untitled',
+      createdAt: now,
+      updatedAt: now,
+      authorHint: null,
+      tags: [],
+      sourceAttribution: null,
+    },
+    canvas: { width, height, background: 'paper' },
+    colorMode,
+    palette,
+    rootLayerIds: [layerId],
+    layers: { [layerId]: layer },
+    frames: [frame],
+    activeFrameId: frameId,
+    cels: { [celId]: cel },
+    selection: null,
+    guides: [],
+    symmetry: { x: false, y: false, axes: [] },
+    textObjects: {},
+  }
+  assertValidDocument(doc)
+  return doc
+}
+
+export function findCel(
+  doc: ProjectDocument,
+  layerId: Id,
+  frameId: Id,
+): Cel | null {
+  for (const cel of Object.values(doc.cels)) {
+    if (cel.layerId === layerId && cel.frameId === frameId) return cel
+  }
+  return null
+}
+
+export function addFrame(doc: ProjectDocument, options: AddFrameOptions = {}): ProjectDocument {
+  const idFactory = options.idFactory ?? createIdFactory()
+  const next = cloneShell(doc)
+  const frame: Frame = {
+    id: options.id ?? idFactory('frame'),
+    name: options.name ?? `Frame ${doc.frames.length + 1}`,
+    durationMs: options.durationMs ?? 100,
+    tags: [],
+  }
+  next.frames = [...next.frames, frame]
+
+  for (const layer of Object.values(next.layers)) {
+    if (layer.kind !== 'raster' && layer.kind !== 'tilemap') continue
+    const cel: Cel = {
+      id: idFactory('cel'),
+      layerId: layer.id,
+      frameId: frame.id,
+      buffer: blankCelBuffer(next),
+      opacity: 100,
+      zIndexOverride: null,
+      linkedFrom: null,
+    }
+    next.cels[cel.id] = cel
+  }
+
+  if (options.activate !== false) next.activeFrameId = frame.id
+  return finalize(next)
+}
+
+export function duplicateFrame(
+  doc: ProjectDocument,
+  sourceFrameId: Id,
+  options: DuplicateFrameOptions = {},
+): ProjectDocument {
+  const sourceFrame = requireFrame(doc, sourceFrameId)
+  const idFactory = options.idFactory ?? createIdFactory()
+  const next = cloneShell(doc)
+  const frame: Frame = {
+    ...sourceFrame,
+    id: options.id ?? idFactory('frame'),
+    name: options.name ?? `${sourceFrame.name} copy`,
+    tags: sourceFrame.tags.map((tag) => ({ ...tag, id: idFactory('tag') })),
+  }
+  next.frames = [...next.frames, frame]
+
+  for (const layer of Object.values(next.layers)) {
+    if (layer.kind !== 'raster' && layer.kind !== 'tilemap') continue
+    const sourceCel = findCel(doc, layer.id, sourceFrameId)
+    if (!sourceCel) continue
+    const cel: Cel = {
+      ...sourceCel,
+      id: idFactory('cel'),
+      frameId: frame.id,
+      buffer: options.link === true ? sourceCel.buffer : clonePixelBuffer(sourceCel.buffer),
+      linkedFrom: options.link === true ? sourceCel.id : null,
+    }
+    next.cels[cel.id] = cel
+  }
+
+  next.activeFrameId = frame.id
+  return finalize(next)
+}
+
+export function removeFrame(doc: ProjectDocument, frameId: Id): ProjectDocument {
+  requireFrame(doc, frameId)
+  if (doc.frames.length <= 1) throw new Error('Cannot remove the last frame')
+
+  const next = cloneShell(doc)
+  next.frames = next.frames.filter((frame) => frame.id !== frameId)
+  const removedCelIds = new Set<Id>()
+  for (const cel of Object.values(next.cels)) {
+    if (cel.frameId === frameId) removedCelIds.add(cel.id)
+  }
+  for (const celId of removedCelIds) delete next.cels[celId]
+  for (const [celId, cel] of Object.entries(next.cels)) {
+    if (cel.linkedFrom !== null && removedCelIds.has(cel.linkedFrom)) {
+      next.cels[celId] = { ...cel, linkedFrom: null }
+    }
+  }
+  for (const [textId, text] of Object.entries(next.textObjects)) {
+    if (text.frameId === frameId) delete next.textObjects[textId]
+  }
+  if (!next.frames.some((frame) => frame.id === next.activeFrameId)) {
+    const first = next.frames[0]
+    if (first) next.activeFrameId = first.id
+  }
+  return finalize(next)
+}
+
+export function setActiveFrame(doc: ProjectDocument, frameId: Id): ProjectDocument {
+  requireFrame(doc, frameId)
+  if (doc.activeFrameId === frameId) return doc
+  const next = cloneShell(doc)
+  next.activeFrameId = frameId
+  return finalize(next)
+}
+
+export function addLayer(
+  doc: ProjectDocument,
+  options: AddLayerOptions = {},
+): ProjectDocument {
+  const idFactory = options.idFactory ?? createIdFactory()
+  const kind = options.kind ?? 'raster'
+  const parentId = options.parentId ?? null
+  if (parentId !== null) assertCanParent(doc, null, kind, parentId)
+  if (kind === 'group' && parentId !== null) {
+    throw new Error('Nested layer groups are not allowed')
+  }
+
+  const next = cloneShell(doc)
+  const layerId = options.id ?? idFactory('layer')
+  const layer: LayerNode = {
+    id: layerId,
+    parentId,
+    kind,
+    name: options.name ?? (kind === 'group' ? 'Group' : 'Layer'),
+    visible: options.visible ?? true,
+    locked: options.locked ?? false,
+    opacity: options.opacity ?? 100,
+    blend: options.blend ?? 'normal',
+    children: [],
+    alphaLock: options.alphaLock ?? false,
+  }
+  next.layers[layerId] = layer
+
+  if (parentId === null) {
+    next.rootLayerIds = [...next.rootLayerIds, layerId]
+  } else {
+    const parent = requireLayer(next, parentId)
+    next.layers[parentId] = { ...parent, children: [...parent.children, layerId] }
+  }
+
+  if (layer.kind === 'raster' || layer.kind === 'tilemap') {
+    for (const frame of next.frames) {
+      const cel: Cel = {
+        id: idFactory('cel'),
+        layerId,
+        frameId: frame.id,
+        buffer: blankCelBuffer(next),
+        opacity: 100,
+        zIndexOverride: null,
+        linkedFrom: null,
+      }
+      next.cels[cel.id] = cel
+    }
+  }
+
+  return finalize(next)
+}
+
+export function addLayerGroup(
+  doc: ProjectDocument,
+  options: Omit<AddLayerOptions, 'kind' | 'parentId'> = {},
+): ProjectDocument {
+  return addLayer(doc, { ...options, kind: 'group', parentId: null })
+}
+
+export function removeLayer(doc: ProjectDocument, layerId: Id): ProjectDocument {
+  requireLayer(doc, layerId)
+  const next = cloneShell(doc)
+  const removedLayerIds = descendantsOf(next, layerId)
+  removedLayerIds.add(layerId)
+
+  const layer = requireLayer(next, layerId)
+  if (layer.parentId === null) {
+    next.rootLayerIds = next.rootLayerIds.filter((id) => id !== layerId)
+  } else {
+    const parent = next.layers[layer.parentId]
+    if (parent) {
+      next.layers[parent.id] = {
+        ...parent,
+        children: parent.children.filter((id) => id !== layerId),
+      }
+    }
+  }
+
+  for (const id of removedLayerIds) delete next.layers[id]
+
+  const removedCelIds = new Set<Id>()
+  for (const [celId, cel] of Object.entries(next.cels)) {
+    if (removedLayerIds.has(cel.layerId)) {
+      removedCelIds.add(celId)
+      delete next.cels[celId]
+    }
+  }
+  for (const [celId, cel] of Object.entries(next.cels)) {
+    if (cel.linkedFrom !== null && removedCelIds.has(cel.linkedFrom)) {
+      next.cels[celId] = { ...cel, linkedFrom: null }
+    }
+  }
+  for (const [textId, text] of Object.entries(next.textObjects)) {
+    if (removedLayerIds.has(text.layerId)) delete next.textObjects[textId]
+  }
+  return finalize(next)
+}
+
+export function moveLayer(
+  doc: ProjectDocument,
+  layerId: Id,
+  options: MoveLayerOptions,
+): ProjectDocument {
+  const layer = requireLayer(doc, layerId)
+  const parentId = options.parentId
+  if (parentId !== null) assertCanParent(doc, layer.id, layer.kind, parentId)
+
+  const next = cloneShell(doc)
+  next.rootLayerIds = next.rootLayerIds.filter((id) => id !== layerId)
+  for (const [id, candidate] of Object.entries(next.layers)) {
+    if (candidate.children.includes(layerId)) {
+      next.layers[id] = {
+        ...candidate,
+        children: candidate.children.filter((childId) => childId !== layerId),
+      }
+    }
+  }
+
+  const siblings =
+    parentId === null
+      ? next.rootLayerIds
+      : requireLayer(next, parentId).children
+  const index = options.index ?? siblings.length
+  if (!Number.isInteger(index) || index < 0 || index > siblings.length) {
+    throw new Error(`Move index out of range: ${index}`)
+  }
+  const updatedSiblings = [...siblings]
+  updatedSiblings.splice(index, 0, layerId)
+  if (parentId === null) {
+    next.rootLayerIds = updatedSiblings
+  } else {
+    const parent = requireLayer(next, parentId)
+    next.layers[parentId] = { ...parent, children: updatedSiblings }
+  }
+  next.layers[layerId] = { ...requireLayer(next, layerId), parentId }
+  return finalize(next)
+}
+
+export function renameLayer(doc: ProjectDocument, layerId: Id, name: string): ProjectDocument {
+  requireLayer(doc, layerId)
+  if (!name) throw new Error('Layer name must not be empty')
+  const next = cloneShell(doc)
+  next.layers[layerId] = { ...requireLayer(next, layerId), name }
+  return finalize(next)
+}
+
+export function setLayerVisibility(
+  doc: ProjectDocument,
+  layerId: Id,
+  visible: boolean,
+): ProjectDocument {
+  requireLayer(doc, layerId)
+  const next = cloneShell(doc)
+  next.layers[layerId] = { ...requireLayer(next, layerId), visible }
+  return finalize(next)
+}
+
+export function setLayerLocked(
+  doc: ProjectDocument,
+  layerId: Id,
+  locked: boolean,
+): ProjectDocument {
+  requireLayer(doc, layerId)
+  const next = cloneShell(doc)
+  next.layers[layerId] = { ...requireLayer(next, layerId), locked }
+  return finalize(next)
+}
+
+export function setLayerOpacity(
+  doc: ProjectDocument,
+  layerId: Id,
+  opacity: number,
+): ProjectDocument {
+  requireLayer(doc, layerId)
+  const next = cloneShell(doc)
+  next.layers[layerId] = { ...requireLayer(next, layerId), opacity }
+  return finalize(next)
+}
+
+export function setLayerAlphaLock(
+  doc: ProjectDocument,
+  layerId: Id,
+  alphaLock: boolean,
+): ProjectDocument {
+  const layer = requireLayer(doc, layerId)
+  if (layer.kind !== 'raster') throw new Error('alphaLock applies only to raster layers')
+  const next = cloneShell(doc)
+  next.layers[layerId] = { ...requireLayer(next, layerId), alphaLock }
+  return finalize(next)
+}
+
+export function linkCel(
+  doc: ProjectDocument,
+  celId: Id,
+  options: LinkCelOptions,
+): ProjectDocument {
+  if (options.confirmReplace !== true) {
+    throw new Error('Linking replaces the cel buffer; explicit confirmation is required')
+  }
+  const target = requireCel(doc, celId)
+  const source = requireCel(doc, options.sourceCelId)
+  if (target.id === source.id) throw new Error('Cel cannot link to itself')
+  if (target.layerId !== source.layerId) throw new Error('Linked cels must share a layer')
+  if (target.frameId === source.frameId) throw new Error('Linked cels must be on different frames')
+  if (
+    target.buffer.kind !== source.buffer.kind ||
+    target.buffer.width !== source.buffer.width ||
+    target.buffer.height !== source.buffer.height
+  ) {
+    throw new Error('Linked cels must have the same buffer shape')
+  }
+  if (linkWouldCycle(doc, target.id, source.id)) throw new Error('Link would create a cycle')
+
+  const next = cloneShell(doc)
+  next.cels[target.id] = {
+    ...target,
+    buffer: source.buffer,
+    linkedFrom: source.id,
+  }
+  return finalize(next)
+}
+
+export function setCelBuffer(
+  doc: ProjectDocument,
+  celId: Id,
+  buffer: PixelBuffer,
+): ProjectDocument {
+  const cel = requireCel(doc, celId)
+  assertBufferMatchesCanvas(buffer, doc.canvas.width, doc.canvas.height, doc.colorMode)
+  const next = cloneShell(doc)
+  next.cels[celId] = {
+    ...cel,
+    buffer: clonePixelBuffer(buffer),
+    linkedFrom: null,
+  }
+  for (const [id, candidate] of Object.entries(next.cels)) {
+    if (candidate.linkedFrom === celId) {
+      next.cels[id] = {
+        ...candidate,
+        linkedFrom: null,
+      }
+    }
+  }
+  return finalize(next)
+}
+
+export function unlinkCel(doc: ProjectDocument, celId: Id): ProjectDocument {
+  const cel = requireCel(doc, celId)
+  if (cel.linkedFrom === null) return doc
+  const next = cloneShell(doc)
+  next.cels[celId] = {
+    ...cel,
+    buffer: clonePixelBuffer(cel.buffer),
+    linkedFrom: null,
+  }
+  return finalize(next)
+}
+
+export function addPaletteColorToDocument(
+  doc: ProjectDocument,
+  color: string,
+): ProjectDocument {
+  const next = cloneShell(doc)
+  next.palette = addPaletteColor(next.palette, color)
+  return finalize(next)
+}
+
+export function setPaletteColorInDocument(
+  doc: ProjectDocument,
+  index: number,
+  color: string,
+): ProjectDocument {
+  const next = cloneShell(doc)
+  next.palette = setPaletteColor(next.palette, index, color)
+  return finalize(next)
+}

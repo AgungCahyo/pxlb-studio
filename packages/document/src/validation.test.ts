@@ -1,0 +1,73 @@
+import { describe, expect, it } from 'vitest'
+import { createDocument } from './document'
+import { createDeterministicIdFactory } from './ids'
+import { createPixelBufferFromBytes } from './pixel-buffer'
+import type { ProjectDocument } from './types'
+import { validateDocument } from './validation'
+
+describe('document invariants', () => {
+  it('accepts a canonical document', () => {
+    const doc = createDocument({ idFactory: createDeterministicIdFactory(200) })
+    expect(validateDocument(doc)).toEqual([])
+  })
+
+  it('detects duplicate frame ids', () => {
+    const doc = createDocument({ idFactory: createDeterministicIdFactory(210) })
+    const frame = doc.frames[0]
+    if (!frame) throw new Error('Fixture is incomplete')
+    const invalid: ProjectDocument = { ...doc, frames: [frame, { ...frame }] }
+    expect(validateDocument(invalid).map((item) => item.code)).toContain('FRAME_DUPLICATE')
+  })
+
+  it('detects a cel with an out-of-range palette index', () => {
+    const doc = createDocument({ idFactory: createDeterministicIdFactory(220) })
+    const cel = Object.values(doc.cels)[0]
+    if (!cel || cel.buffer.kind !== 'indexed8') throw new Error('Fixture is incomplete')
+    const bytes = cel.buffer.data.toUint8Array()
+    bytes[0] = doc.palette.colors.length
+    const invalidBuffer = createPixelBufferFromBytes(
+      'indexed8',
+      cel.buffer.width,
+      cel.buffer.height,
+      cel.buffer.paletteId,
+      bytes,
+    )
+    const invalid: ProjectDocument = {
+      ...doc,
+      cels: { [cel.id]: { ...cel, buffer: invalidBuffer } },
+    }
+    expect(validateDocument(invalid).map((item) => item.code)).toContain('PALETTE_INDEX')
+  })
+
+  it('detects an orphaned layer', () => {
+    const doc = createDocument({ idFactory: createDeterministicIdFactory(230) })
+    const layerId = doc.rootLayerIds[0]
+    if (!layerId) throw new Error('Fixture is incomplete')
+    const layer = doc.layers[layerId]
+    if (!layer) throw new Error('Fixture is incomplete')
+    const orphanId = 'orphan'
+    const invalid: ProjectDocument = {
+      ...doc,
+      layers: { ...doc.layers, [orphanId]: { ...layer, id: orphanId, parentId: 'missing' } },
+    }
+    const codes = validateDocument(invalid).map((item) => item.code)
+    expect(codes).toContain('LAYER_NOT_ROOT')
+    expect(codes).toContain('PARENT_MISSING')
+  })
+
+  it('detects a frame tag outside the frame range', () => {
+    const doc = createDocument({ idFactory: createDeterministicIdFactory(240) })
+    const frame = doc.frames[0]
+    if (!frame) throw new Error('Fixture is incomplete')
+    const invalid: ProjectDocument = {
+      ...doc,
+      frames: [
+        {
+          ...frame,
+          tags: [{ id: 'tag', label: 'bad', color: '#ff0000', start: 0, end: 5 }],
+        },
+      ],
+    }
+    expect(validateDocument(invalid).map((item) => item.code)).toContain('TAG_RANGE')
+  })
+})

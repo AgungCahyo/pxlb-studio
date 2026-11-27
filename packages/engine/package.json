@@ -1,0 +1,14 @@
+{
+  "name": "@pxlb/engine",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Pure pixel buffer operations for PXLB Studio Next",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "types": "./src/index.ts",
+  "dependencies": {
+    "@pxlb/document": "0.0.0"
+  }
+}
