@@ -23,9 +23,12 @@ import type {
   Guide,
   LayerKind,
   LayerNode,
+  MagicLayerConfig,
   PixelColorMode,
   ProjectDocument,
+  ReferenceLayerConfig,
   TextObject,
+  TilemapLayerConfig,
 } from './types'
 import { assertValidDocument } from './validation'
 
@@ -68,6 +71,11 @@ export interface AddLayerOptions extends OperationOptions {
   readonly visible?: boolean
   readonly locked?: boolean
   readonly alphaLock?: boolean
+  readonly colorTag?: string | null
+  readonly collapsed?: boolean
+  readonly tilemapConfig?: TilemapLayerConfig
+  readonly magicConfig?: MagicLayerConfig
+  readonly referenceConfig?: ReferenceLayerConfig
 }
 
 export interface MoveLayerOptions extends OperationOptions {
@@ -330,7 +338,7 @@ export function addFrame(doc: ProjectDocument, options: AddFrameOptions = {}): P
   next.frames = [...next.frames, frame]
 
   for (const layer of Object.values(next.layers)) {
-    if (layer.kind !== 'raster' && layer.kind !== 'tilemap') continue
+    if (layer.kind !== 'raster' && layer.kind !== 'tilemap' && layer.kind !== 'magic') continue
     const cel: Cel = {
       id: idFactory('cel'),
       layerId: layer.id,
@@ -364,7 +372,7 @@ export function duplicateFrame(
   next.frames = [...next.frames, frame]
 
   for (const layer of Object.values(next.layers)) {
-    if (layer.kind !== 'raster' && layer.kind !== 'tilemap') continue
+    if (layer.kind !== 'raster' && layer.kind !== 'tilemap' && layer.kind !== 'magic') continue
     const sourceCel = findCel(doc, layer.id, sourceFrameId)
     if (!sourceCel) continue
     const cel: Cel = {
@@ -433,13 +441,28 @@ export function addLayer(
     id: layerId,
     parentId,
     kind,
-    name: options.name ?? (kind === 'group' ? 'Group' : 'Layer'),
+    name:
+      options.name ??
+      (kind === 'group'
+        ? 'Group'
+        : kind === 'reference'
+          ? 'Reference'
+          : kind === 'tilemap'
+            ? 'Tilemap'
+            : kind === 'magic'
+              ? 'Magic'
+              : 'Layer'),
     visible: options.visible ?? true,
     locked: options.locked ?? false,
     opacity: options.opacity ?? 100,
     blend: options.blend ?? 'normal',
     children: [],
     alphaLock: options.alphaLock ?? false,
+    ...(options.colorTag !== undefined ? { colorTag: options.colorTag } : {}),
+    ...(options.collapsed !== undefined ? { collapsed: options.collapsed } : {}),
+    ...(options.tilemapConfig !== undefined ? { tilemapConfig: options.tilemapConfig } : {}),
+    ...(options.magicConfig !== undefined ? { magicConfig: options.magicConfig } : {}),
+    ...(options.referenceConfig !== undefined ? { referenceConfig: options.referenceConfig } : {}),
   }
   next.layers[layerId] = layer
 
@@ -450,7 +473,7 @@ export function addLayer(
     next.layers[parentId] = { ...parent, children: [...parent.children, layerId] }
   }
 
-  if (layer.kind === 'raster' || layer.kind === 'tilemap') {
+  if (layer.kind === 'raster' || layer.kind === 'tilemap' || layer.kind === 'magic') {
     for (const frame of next.frames) {
       const cel: Cel = {
         id: idFactory('cel'),
@@ -601,9 +624,49 @@ export function setLayerAlphaLock(
   alphaLock: boolean,
 ): ProjectDocument {
   const layer = requireLayer(doc, layerId)
-  if (layer.kind !== 'raster') throw new Error('alphaLock applies only to raster layers')
+  if (layer.kind !== 'raster' && layer.kind !== 'tilemap' && layer.kind !== 'magic') {
+    throw new Error('alphaLock applies only to pixel layers')
+  }
   const next = cloneShell(doc)
   next.layers[layerId] = { ...requireLayer(next, layerId), alphaLock }
+  return finalize(next)
+}
+
+export function setLayerColorTag(
+  doc: ProjectDocument,
+  layerId: Id,
+  colorTag: string | null,
+): ProjectDocument {
+  requireLayer(doc, layerId)
+  const next = cloneShell(doc)
+  next.layers[layerId] = { ...requireLayer(next, layerId), colorTag }
+  return finalize(next)
+}
+
+export function setLayerCollapsed(
+  doc: ProjectDocument,
+  layerId: Id,
+  collapsed: boolean,
+): ProjectDocument {
+  const layer = requireLayer(doc, layerId)
+  if (layer.kind !== 'group') return doc
+  const next = cloneShell(doc)
+  next.layers[layerId] = { ...requireLayer(next, layerId), collapsed }
+  return finalize(next)
+}
+
+export function setLayerMetadata(
+  doc: ProjectDocument,
+  layerId: Id,
+  patch: {
+    readonly tilemapConfig?: TilemapLayerConfig
+    readonly magicConfig?: MagicLayerConfig
+    readonly referenceConfig?: ReferenceLayerConfig
+  },
+): ProjectDocument {
+  requireLayer(doc, layerId)
+  const next = cloneShell(doc)
+  next.layers[layerId] = { ...requireLayer(next, layerId), ...patch }
   return finalize(next)
 }
 

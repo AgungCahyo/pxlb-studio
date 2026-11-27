@@ -6,9 +6,38 @@ export type PixelRepresentationVersion = 1 | 2
 export type EngineVersion = string
 export type LegacySourceVersion = 1 | 2 | 3 | 4
 export type PixelColorMode = 'indexed8' | 'rgba8'
-export type LayerKind = 'raster' | 'group' | 'reference' | 'tilemap'
+export type LayerKind = 'raster' | 'group' | 'reference' | 'tilemap' | 'magic'
 export type CompositeMode = 'replace' | 'union' | 'subtract' | 'intersect' | 'xor'
 export type BlendMode = string
+
+export type MagicLayerEffect = 'static' | 'float' | 'bounce' | 'scroll-x' | 'scroll-y' | 'shake'
+
+export interface MagicLayerConfig {
+  readonly effect: MagicLayerEffect
+  readonly speed: number
+  readonly amplitude: number
+}
+
+export interface TilemapLayerConfig {
+  readonly tileWidth: number
+  readonly tileHeight: number
+  readonly wrapEdges: boolean
+  readonly syncMatchingTiles: boolean
+}
+
+export interface ReferenceFrameData {
+  readonly width: number
+  readonly height: number
+  readonly dataUrl: string
+  readonly rgbaBase64?: string
+}
+
+export interface ReferenceLayerConfig {
+  readonly frames: readonly ReferenceFrameData[]
+  readonly offsetX: number
+  readonly offsetY: number
+  readonly scale: number
+}
 
 export interface ProjectMeta {
   readonly title: string
@@ -58,6 +87,11 @@ export interface LayerNode {
   readonly blend: BlendMode
   readonly children: readonly Id[]
   readonly alphaLock: boolean
+  readonly colorTag?: string | null
+  readonly collapsed?: boolean
+  readonly tilemapConfig?: TilemapLayerConfig
+  readonly magicConfig?: MagicLayerConfig
+  readonly referenceConfig?: ReferenceLayerConfig
 }
 
 export interface Cel {

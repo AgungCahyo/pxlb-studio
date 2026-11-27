@@ -4,12 +4,24 @@ import {
   createDocument,
   createPalette,
   findCel,
+  moveLayer,
   removeLayer,
   renameLayer,
   setCelBuffer,
+  setLayerCollapsed,
+  setLayerColorTag,
+  setLayerLocked,
+  setLayerMetadata,
+  setLayerOpacity,
+  setLayerVisibility,
   type Id,
+  type LayerNode,
+  type MagicLayerConfig,
   type Palette,
+  type PixelBuffer,
   type ProjectDocument,
+  type ReferenceFrameData,
+  type TilemapLayerConfig,
 } from '@pxlb/document'
 import {
   commitWorkingBuffer,
@@ -238,12 +250,13 @@ export const PALETTE_PRESETS: Record<string, readonly string[]> = {
 const EMPTY_INDEX_0: IndexedTransparencyPolicy = Object.freeze({ mode: 'empty-index-0' })
 const PAPER_INDEX_0: IndexedTransparencyPolicy = Object.freeze({ mode: 'paper-index-0' })
 
-export const MIN_ZOOM = 1
+export const MIN_ZOOM = 0.5
 export const MAX_ZOOM = 24
 
 export function clampZoom(zoom: number): number {
+  if (zoom <= 0.75) return MIN_ZOOM
   const rounded = Math.round(zoom)
-  return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, rounded))
+  return Math.min(MAX_ZOOM, Math.max(1, rounded))
 }
 
 export function createEditorDocument(
@@ -276,6 +289,87 @@ export function isBaseLayer(document: ProjectDocument, layerId: Id): boolean {
   return document.rootLayerIds[0] === layerId
 }
 
+export function isLayerEffectivelyLocked(document: ProjectDocument, layerId: Id): boolean {
+  const layer = document.layers[layerId]
+  if (layer === undefined) return true
+  if (layer.locked) return true
+  if (layer.parentId !== null) {
+    const parent = document.layers[layer.parentId]
+    if (parent !== undefined && parent.locked) return true
+  }
+  return false
+}
+
+export function isLayerEffectivelyVisible(document: ProjectDocument, layerId: Id): boolean {
+  const layer = document.layers[layerId]
+  if (layer === undefined || !layer.visible) return false
+  if (layer.parentId !== null) {
+    const parent = document.layers[layer.parentId]
+    if (parent !== undefined && !parent.visible) return false
+  }
+  return true
+}
+
+export interface FlattenedLayerRow {
+  readonly layerId: Id
+  readonly parentId: Id | null
+  readonly depth: number
+}
+
+/**
+ * Returns layers in visual top-to-bottom order matching the Timeline/Layers panel,
+ * expanding non-collapsed groups to show their children directly underneath.
+ */
+export function flattenVisibleLayerTree(document: ProjectDocument): FlattenedLayerRow[] {
+  const rows: FlattenedLayerRow[] = []
+  const roots = [...document.rootLayerIds].reverse()
+  for (const rootId of roots) {
+    const root = document.layers[rootId]
+    if (root === undefined) continue
+    rows.push({ layerId: rootId, parentId: null, depth: 0 })
+    if (root.kind === 'group' && root.collapsed !== true) {
+      const children = [...root.children].reverse()
+      for (const childId of children) {
+        if (document.layers[childId] !== undefined) {
+          rows.push({ layerId: childId, parentId: rootId, depth: 1 })
+        }
+      }
+    }
+  }
+  return rows
+}
+
+/** Collect all layer IDs in bottom-to-top root order, including children inside groups. */
+export function getAllLayerIdsBottomToTop(document: ProjectDocument): Id[] {
+  const ids: Id[] = []
+  for (const rootId of document.rootLayerIds) {
+    const root = document.layers[rootId]
+    if (root === undefined) continue
+    if (root.kind === 'group') {
+      for (const childId of root.children) {
+        if (document.layers[childId] !== undefined) ids.push(childId)
+      }
+    }
+    ids.push(rootId)
+  }
+  return ids
+}
+
+export function getEditableLayerCel(
+  document: ProjectDocument,
+  layerId: Id,
+  frameId: Id = document.activeFrameId,
+) {
+  const layer = document.layers[layerId]
+  if (layer === undefined) return null
+  if (layer.kind === 'group' || layer.kind === 'reference') return null
+  if (layer.kind === 'magic') {
+    const sourceFrameId = document.frames[0]?.id ?? frameId
+    return findCel(document, layerId, sourceFrameId) ?? findCel(document, layerId, frameId)
+  }
+  return findCel(document, layerId, frameId)
+}
+
 export function transparencyPolicyFor(
   document: ProjectDocument,
   layerId: Id,
@@ -284,7 +378,7 @@ export function transparencyPolicyFor(
 }
 
 function requireActiveCel(document: ProjectDocument, layerId: Id) {
-  const cel = findCel(document, layerId, document.activeFrameId)
+  const cel = getEditableLayerCel(document, layerId, document.activeFrameId)
   if (cel === null) throw new Error('Active layer has no cel in the active frame')
   if (cel.buffer.kind !== 'indexed8') {
     throw new Error('M2.0 editing supports indexed8 cels only')
@@ -484,8 +578,220 @@ function compositePixelWithBlend(
   output[offset + 3] = outAlpha * 255
 }
 
+export function encodeRgbaToBase64(bytes: Uint8Array | Uint8ClampedArray): string {
+  let binary = ''
+  const chunk = 0x8000
+  for (let i = 0; i < bytes.length; i += chunk) {
+    const slice = bytes.subarray(i, i + chunk)
+    binary += String.fromCharCode(...slice)
+  }
+  return btoa(binary)
+}
+
+export function decodeBase64ToRgba(base64: string): Uint8ClampedArray {
+  const binary = atob(base64)
+  const bytes = new Uint8ClampedArray(binary.length)
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i)
+  }
+  return bytes
+}
+
+const decodedReferenceCache = new Map<string, Uint8ClampedArray>()
+
+function getDecodedReferenceBytes(frame: ReferenceFrameData): Uint8ClampedArray | null {
+  if (!frame.rgbaBase64) return null
+  let cached = decodedReferenceCache.get(frame.rgbaBase64)
+  if (cached === undefined) {
+    try {
+      cached = decodeBase64ToRgba(frame.rgbaBase64)
+      decodedReferenceCache.set(frame.rgbaBase64, cached)
+    } catch {
+      return null
+    }
+  }
+  return cached
+}
+
+export function computeMagicFrameOffset(
+  config: MagicLayerConfig | undefined,
+  frameIndex: number,
+): { readonly dx: number; readonly dy: number; readonly wrap: boolean } {
+  const effect = config?.effect ?? 'static'
+  const speed = config?.speed ?? 1
+  const amplitude = config?.amplitude ?? 2
+  if (frameIndex <= 0 || effect === 'static') return { dx: 0, dy: 0, wrap: false }
+  if (effect === 'scroll-x') {
+    return { dx: Math.round(frameIndex * speed), dy: 0, wrap: true }
+  }
+  if (effect === 'scroll-y') {
+    return { dx: 0, dy: Math.round(frameIndex * speed), wrap: true }
+  }
+  if (effect === 'float') {
+    const dy = Math.round(Math.sin((frameIndex * speed * Math.PI) / 4) * amplitude)
+    return { dx: 0, dy, wrap: false }
+  }
+  if (effect === 'bounce') {
+    const dy = Math.round(-Math.abs(Math.sin((frameIndex * speed * Math.PI) / 4)) * amplitude)
+    return { dx: 0, dy, wrap: false }
+  }
+  // 'shake' deterministic per frame index
+  const hashX = Math.sin(frameIndex * 12.9898 * speed) * 43758.5453
+  const hashY = Math.sin(frameIndex * 78.233 * speed) * 43758.5453
+  const dx = Math.round(((hashX - Math.floor(hashX)) * 2 - 1) * amplitude)
+  const dy = Math.round(((hashY - Math.floor(hashY)) * 2 - 1) * amplitude)
+  return { dx, dy, wrap: false }
+}
+
+function compositeLeafLayerInto(
+  document: ProjectDocument,
+  layer: LayerNode,
+  frameId: Id,
+  frameIndex: number,
+  output: Uint8ClampedArray,
+): void {
+  if (!layer.visible || layer.opacity <= 0) return
+  const { width, height } = document.canvas
+
+  if (layer.kind === 'reference') {
+    const refCfg = layer.referenceConfig
+    if (refCfg === undefined || refCfg.frames.length === 0) return
+    const refFrame = refCfg.frames[frameIndex % refCfg.frames.length]
+    if (refFrame === undefined) return
+    const srcBytes = getDecodedReferenceBytes(refFrame)
+    if (srcBytes === null) return
+    const layerAlpha = clampUnit(layer.opacity / 100)
+    const ox = Math.round(refCfg.offsetX)
+    const oy = Math.round(refCfg.offsetY)
+    for (let sy = 0; sy < refFrame.height; sy += 1) {
+      const dy = sy + oy
+      if (dy < 0 || dy >= height) continue
+      for (let sx = 0; sx < refFrame.width; sx += 1) {
+        const dx = sx + ox
+        if (dx < 0 || dx >= width) continue
+        const sOff = (sy * refFrame.width + sx) * 4
+        const sourceAlpha = ((srcBytes[sOff + 3] ?? 0) / 255) * layerAlpha
+        if (sourceAlpha <= 0) continue
+        compositePixelWithBlend(
+          output,
+          (dy * width + dx) * 4,
+          srcBytes[sOff] ?? 0,
+          srcBytes[sOff + 1] ?? 0,
+          srcBytes[sOff + 2] ?? 0,
+          sourceAlpha,
+          layer.blend,
+        )
+      }
+    }
+    return
+  }
+
+  if (layer.kind === 'magic') {
+    const sourceFrameId = document.frames[0]?.id ?? frameId
+    const cel = findCel(document, layer.id, sourceFrameId) ?? findCel(document, layer.id, frameId)
+    if (cel === null) return
+    const policy = transparencyPolicyFor(document, layer.id)
+    const source =
+      cel.buffer.kind === 'indexed8'
+        ? convertIndexed8ToRgba8(cel.buffer, document.palette, policy)
+        : cel.buffer
+    const sourceBytes = source.data
+    const layerAlpha = clampUnit(layer.opacity / 100) * clampUnit(cel.opacity / 100)
+    if (layerAlpha <= 0) return
+    const { dx, dy, wrap } = computeMagicFrameOffset(layer.magicConfig, frameIndex)
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        let sx = x - dx
+        let sy = y - dy
+        if (wrap) {
+          sx = ((sx % width) + width) % width
+          sy = ((sy % height) + height) % height
+        } else if (sx < 0 || sy < 0 || sx >= width || sy >= height) {
+          continue
+        }
+        const sOff = (sy * width + sx) * 4
+        const sourceAlpha = (sourceBytes.byteAt(sOff + 3) / 255) * layerAlpha
+        if (sourceAlpha <= 0) continue
+        compositePixelWithBlend(
+          output,
+          (y * width + x) * 4,
+          sourceBytes.byteAt(sOff),
+          sourceBytes.byteAt(sOff + 1),
+          sourceBytes.byteAt(sOff + 2),
+          sourceAlpha,
+          layer.blend,
+        )
+      }
+    }
+    return
+  }
+
+  if (layer.kind !== 'raster' && layer.kind !== 'tilemap') return
+  const cel = findCel(document, layer.id, frameId)
+  if (cel === null) return
+
+  const policy = transparencyPolicyFor(document, layer.id)
+  const source =
+    cel.buffer.kind === 'indexed8'
+      ? convertIndexed8ToRgba8(cel.buffer, document.palette, policy)
+      : cel.buffer
+  const sourceBytes = source.data
+  const layerAlpha = clampUnit(layer.opacity / 100) * clampUnit(cel.opacity / 100)
+  if (layerAlpha === 0) return
+
+  for (let pixel = 0; pixel < width * height; pixel += 1) {
+    const offset = pixel * 4
+    const sourceAlpha = (sourceBytes.byteAt(offset + 3) / 255) * layerAlpha
+    if (sourceAlpha === 0) continue
+    compositePixelWithBlend(
+      output,
+      offset,
+      sourceBytes.byteAt(offset),
+      sourceBytes.byteAt(offset + 1),
+      sourceBytes.byteAt(offset + 2),
+      sourceAlpha,
+      layer.blend,
+    )
+  }
+}
+
+function compositeNodeInto(
+  document: ProjectDocument,
+  layerId: Id,
+  frameId: Id,
+  frameIndex: number,
+  output: Uint8ClampedArray,
+): void {
+  const layer = document.layers[layerId]
+  if (layer === undefined || !layer.visible || layer.opacity <= 0) return
+  if (layer.kind === 'group') {
+    const { width, height } = document.canvas
+    const groupBuffer = new Uint8ClampedArray(width * height * 4)
+    for (const childId of layer.children) {
+      compositeNodeInto(document, childId, frameId, frameIndex, groupBuffer)
+    }
+    const groupAlpha = clampUnit(layer.opacity / 100)
+    for (let pixel = 0; pixel < width * height; pixel += 1) {
+      const offset = pixel * 4
+      const srcAlpha = ((groupBuffer[offset + 3] ?? 0) / 255) * groupAlpha
+      if (srcAlpha <= 0) continue
+      compositePixelWithBlend(
+        output,
+        offset,
+        groupBuffer[offset] ?? 0,
+        groupBuffer[offset + 1] ?? 0,
+        groupBuffer[offset + 2] ?? 0,
+        srcAlpha,
+        layer.blend,
+      )
+    }
+    return
+  }
+  compositeLeafLayerInto(document, layer, frameId, frameIndex, output)
+}
+
 /**
- * Composite visible raster cels of a specific frame (defaults to activeFrameId)
+ * Composite all visible layers (raster, tilemap, magic, reference, and groups) of a specific frame
  * into a single RGBA8 byte array using layer blend modes and source-over alpha.
  */
 export function compositeDocument(
@@ -494,36 +800,13 @@ export function compositeDocument(
 ): Uint8ClampedArray {
   const { width, height } = document.canvas
   const output = new Uint8ClampedArray(width * height * 4)
+  const frameIndex = Math.max(
+    0,
+    document.frames.findIndex((f) => f.id === frameId),
+  )
 
   for (const layerId of document.rootLayerIds) {
-    const layer = document.layers[layerId]
-    if (layer === undefined || !layer.visible || layer.kind !== 'raster') continue
-    const cel = findCel(document, layerId, frameId)
-    if (cel === null) continue
-
-    const policy = transparencyPolicyFor(document, layerId)
-    const source =
-      cel.buffer.kind === 'indexed8'
-        ? convertIndexed8ToRgba8(cel.buffer, document.palette, policy)
-        : cel.buffer
-    const sourceBytes = source.data
-    const layerAlpha = clampUnit(layer.opacity / 100) * clampUnit(cel.opacity / 100)
-    if (layerAlpha === 0) continue
-
-    for (let pixel = 0; pixel < width * height; pixel += 1) {
-      const offset = pixel * 4
-      const sourceAlpha = (sourceBytes.byteAt(offset + 3) / 255) * layerAlpha
-      if (sourceAlpha === 0) continue
-      compositePixelWithBlend(
-        output,
-        offset,
-        sourceBytes.byteAt(offset),
-        sourceBytes.byteAt(offset + 1),
-        sourceBytes.byteAt(offset + 2),
-        sourceAlpha,
-        layer.blend,
-      )
-    }
+    compositeNodeInto(document, layerId, frameId, frameIndex, output)
   }
 
   return output
@@ -568,7 +851,6 @@ export function compositeWithOnionSkin(
   const output = new Uint8ClampedArray(current)
   const baseOpacity = clampUnit(onion.opacity / 100)
 
-  // Blend backward frames (cool blue tint) and forward frames (warm coral/green tint) over transparent gaps.
   const ghostLayer = new Uint8ClampedArray(output.length)
 
   for (let step = 1; step <= onion.backward; step += 1) {
@@ -585,7 +867,6 @@ export function compositeWithOnionSkin(
     tintAndBlendOverlay(ghostLayer, compositeDocument(document, frame.id), stepAlpha, [72, 210, 140])
   }
 
-  // Paint ghosts slightly behind/semi-transparent over white paper or empty areas.
   for (let i = 0; i < output.length; i += 4) {
     const ga = ghostLayer[i + 3]! / 255
     if (ga <= 0) continue
@@ -603,12 +884,13 @@ export function compositeWithOnionSkin(
 
 export interface StrokeCompositor {
   renderPreview(): Uint8ClampedArray
+  getBackdrop(): Uint8ClampedArray
+  setPalette(palette: Palette): void
 }
 
 /**
  * Creates an efficient preview compositor for an in-progress stroke.
- * Pre-composites visible layers strictly below the active layer into a backdrop once,
- * avoiding expensive full-document re-compositing on every pointer event.
+ * Handles root layers, grouped layers (with group opacity/blend), magic, tilemap, and reference layers.
  */
 export function createStrokeCompositor(
   document: ProjectDocument,
@@ -618,102 +900,153 @@ export function createStrokeCompositor(
 ): StrokeCompositor {
   const { width, height } = document.canvas
   const totalPixels = width * height
-  const backdrop = new Uint8ClampedArray(totalPixels * 4)
-  const activeIndex = document.rootLayerIds.indexOf(activeLayerId)
-
-  const blendLayerBytes = (
-    dest: Uint8ClampedArray,
-    bytes: { byteAt(i: number): number },
-    layerAlpha: number,
-    blendMode: string,
-  ) => {
-    if (layerAlpha === 0) return
-    for (let pixel = 0; pixel < totalPixels; pixel += 1) {
-      const offset = pixel * 4
-      const sourceAlpha = (bytes.byteAt(offset + 3) / 255) * layerAlpha
-      if (sourceAlpha === 0) continue
-      compositePixelWithBlend(
-        dest,
-        offset,
-        bytes.byteAt(offset),
-        bytes.byteAt(offset + 1),
-        bytes.byteAt(offset + 2),
-        sourceAlpha,
-        blendMode,
-      )
-    }
-  }
-
-  for (let i = 0; i < activeIndex; i += 1) {
-    const layerId = document.rootLayerIds[i]
-    if (layerId === undefined) continue
-    const layer = document.layers[layerId]
-    if (layer === undefined || !layer.visible || layer.kind !== 'raster') continue
-    const cel = findCel(document, layerId, document.activeFrameId)
-    if (cel === null) continue
-    const policy = transparencyPolicyFor(document, layerId)
-    const source =
-      cel.buffer.kind === 'indexed8'
-        ? convertIndexed8ToRgba8(cel.buffer, document.palette, policy)
-        : cel.buffer
-    const layerAlpha = clampUnit(layer.opacity / 100) * clampUnit(cel.opacity / 100)
-    blendLayerBytes(backdrop, source.data, layerAlpha, layer.blend)
-  }
-
-  const layersAbove: { bytes: { byteAt(i: number): number }; layerAlpha: number; blend: string }[] = []
-  for (let i = activeIndex + 1; i < document.rootLayerIds.length; i += 1) {
-    const layerId = document.rootLayerIds[i]
-    if (layerId === undefined) continue
-    const layer = document.layers[layerId]
-    if (layer === undefined || !layer.visible || layer.kind !== 'raster') continue
-    const cel = findCel(document, layerId, document.activeFrameId)
-    if (cel === null) continue
-    const policy = transparencyPolicyFor(document, layerId)
-    const source =
-      cel.buffer.kind === 'indexed8'
-        ? convertIndexed8ToRgba8(cel.buffer, document.palette, policy)
-        : cel.buffer
-    const layerAlpha = clampUnit(layer.opacity / 100) * clampUnit(cel.opacity / 100)
-    if (layerAlpha > 0) {
-      layersAbove.push({ bytes: source.data, layerAlpha, blend: layer.blend })
-    }
-  }
+  const frameId = document.activeFrameId
+  const frameIndex = Math.max(
+    0,
+    document.frames.findIndex((f) => f.id === frameId),
+  )
 
   const activeLayer = document.layers[activeLayerId]
+  const parentGroup =
+    activeLayer?.parentId !== null && activeLayer?.parentId !== undefined
+      ? document.layers[activeLayer.parentId]
+      : undefined
+  const activeRootId = parentGroup !== undefined ? parentGroup.id : activeLayerId
+  const activeRootIndex = document.rootLayerIds.indexOf(activeRootId)
+
+  const backdrop = new Uint8ClampedArray(totalPixels * 4)
+  for (let i = 0; i < activeRootIndex; i += 1) {
+    const rId = document.rootLayerIds[i]
+    if (rId !== undefined) compositeNodeInto(document, rId, frameId, frameIndex, backdrop)
+  }
+
+  const groupBackdrop = parentGroup !== undefined ? new Uint8ClampedArray(totalPixels * 4) : null
+  const groupSiblingsAbove: Id[] = []
+  if (parentGroup !== undefined && groupBackdrop !== null) {
+    const childIdx = parentGroup.children.indexOf(activeLayerId)
+    for (let i = 0; i < childIdx; i += 1) {
+      const cId = parentGroup.children[i]
+      if (cId !== undefined) compositeNodeInto(document, cId, frameId, frameIndex, groupBackdrop)
+    }
+    for (let i = childIdx + 1; i < parentGroup.children.length; i += 1) {
+      const cId = parentGroup.children[i]
+      if (cId !== undefined) groupSiblingsAbove.push(cId)
+    }
+  }
+
+  const rootAboveIds: Id[] = []
+  for (let i = activeRootIndex + 1; i < document.rootLayerIds.length; i += 1) {
+    const rId = document.rootLayerIds[i]
+    if (rId !== undefined) rootAboveIds.push(rId)
+  }
+
   const activeBlend = activeLayer?.blend ?? 'normal'
-  const activeCel = findCel(document, activeLayerId, document.activeFrameId)
+  const activeCel = getEditableLayerCel(document, activeLayerId, frameId)
   const activeAlpha =
     activeLayer && activeCel && activeLayer.visible
       ? clampUnit(activeLayer.opacity / 100) * clampUnit(activeCel.opacity / 100)
       : 0
   const activePolicy = transparencyPolicyFor(document, activeLayerId)
-  const paletteChannels = palette.colors.map(parsePaletteColor)
+  let currentPalette = palette
+  let paletteChannels = palette.colors.map(parsePaletteColor)
   const output = new Uint8ClampedArray(totalPixels * 4)
+  const groupScratch = parentGroup !== undefined ? new Uint8ClampedArray(totalPixels * 4) : null
+
+  const renderWorkingInto = (target: Uint8ClampedArray) => {
+    if (activeAlpha <= 0 || activeLayer === undefined) return
+    const magicShift =
+      activeLayer.kind === 'magic'
+        ? computeMagicFrameOffset(activeLayer.magicConfig, frameIndex)
+        : { dx: 0, dy: 0, wrap: false }
+
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        let sx = x - magicShift.dx
+        let sy = y - magicShift.dy
+        if (magicShift.wrap) {
+          sx = ((sx % width) + width) % width
+          sy = ((sy % height) + height) % height
+        } else if (sx < 0 || sy < 0 || sx >= width || sy >= height) {
+          continue
+        }
+        const index = working.readByte(sy * width + sx)
+        if (isTransparentIndexedIndex(index, activePolicy)) continue
+        const channels = paletteChannels[index]
+        if (channels === undefined) continue
+        compositePixelWithBlend(
+          target,
+          (y * width + x) * 4,
+          channels.r,
+          channels.g,
+          channels.b,
+          activeAlpha,
+          activeBlend,
+        )
+      }
+    }
+  }
 
   return {
-    renderPreview(): Uint8ClampedArray {
-      output.set(backdrop)
-
-      if (activeAlpha > 0) {
+    getBackdrop(): Uint8ClampedArray {
+      if (groupBackdrop === null || parentGroup === undefined) return backdrop
+      const combined = new Uint8ClampedArray(backdrop)
+      const gAlpha = parentGroup.visible ? clampUnit(parentGroup.opacity / 100) : 0
+      if (gAlpha > 0) {
         for (let pixel = 0; pixel < totalPixels; pixel += 1) {
-          const index = working.readByte(pixel)
-          if (isTransparentIndexedIndex(index, activePolicy)) continue
-          const channels = paletteChannels[index]
-          if (channels === undefined) continue
+          const off = pixel * 4
+          const srcA = ((groupBackdrop[off + 3] ?? 0) / 255) * gAlpha
+          if (srcA <= 0) continue
           compositePixelWithBlend(
-            output,
-            pixel * 4,
-            channels.r,
-            channels.g,
-            channels.b,
-            activeAlpha,
-            activeBlend,
+            combined,
+            off,
+            groupBackdrop[off] ?? 0,
+            groupBackdrop[off + 1] ?? 0,
+            groupBackdrop[off + 2] ?? 0,
+            srcA,
+            parentGroup.blend,
           )
         }
       }
+      return combined
+    },
+    setPalette(nextPalette: Palette): void {
+      if (nextPalette !== currentPalette) {
+        currentPalette = nextPalette
+        paletteChannels = nextPalette.colors.map(parsePaletteColor)
+      }
+    },
+    renderPreview(): Uint8ClampedArray {
+      output.set(backdrop)
 
-      for (const above of layersAbove) {
-        blendLayerBytes(output, above.bytes, above.layerAlpha, above.blend)
+      if (parentGroup !== undefined && groupBackdrop !== null && groupScratch !== null) {
+        if (parentGroup.visible && parentGroup.opacity > 0) {
+          groupScratch.set(groupBackdrop)
+          renderWorkingInto(groupScratch)
+          for (const sibId of groupSiblingsAbove) {
+            compositeNodeInto(document, sibId, frameId, frameIndex, groupScratch)
+          }
+          const gAlpha = clampUnit(parentGroup.opacity / 100)
+          for (let pixel = 0; pixel < totalPixels; pixel += 1) {
+            const offset = pixel * 4
+            const srcA = ((groupScratch[offset + 3] ?? 0) / 255) * gAlpha
+            if (srcA <= 0) continue
+            compositePixelWithBlend(
+              output,
+              offset,
+              groupScratch[offset] ?? 0,
+              groupScratch[offset + 1] ?? 0,
+              groupScratch[offset + 2] ?? 0,
+              srcA,
+              parentGroup.blend,
+            )
+          }
+        }
+      } else {
+        renderWorkingInto(output)
+      }
+
+      for (const rId of rootAboveIds) {
+        compositeNodeInto(document, rId, frameId, frameIndex, output)
       }
 
       return output
@@ -840,6 +1173,24 @@ export function coversStrokeOpacity(x: number, y: number, opacity: number): bool
   return opacity > threshold
 }
 
+/**
+ * Pixquare behavior: when a drawing tool (brush, line, shape) is used at 0% opacity,
+ * it acts as an eraser (writing palette index 0 with full footprint coverage).
+ */
+export function resolveStrokeOpacityParams(
+  tool: ToolId,
+  opacity: number,
+  paletteIndex: number,
+): { readonly paletteIndex: number; readonly opacity: number; readonly actingAsEraser: boolean } {
+  if (tool === 'eraser') {
+    return { paletteIndex: 0, opacity, actingAsEraser: true }
+  }
+  if (opacity <= 0 && (tool === 'brush' || tool === 'line' || tool === 'rect')) {
+    return { paletteIndex: 0, opacity: 100, actingAsEraser: true }
+  }
+  return { paletteIndex, opacity, actingAsEraser: false }
+}
+
 export function shadePaletteIndex(
   currentIndex: number,
   palette: Palette,
@@ -865,16 +1216,170 @@ export function shadePaletteIndex(
   return nonEmpty[nextPos]?.index ?? currentIndex
 }
 
+export interface StrokeOpacityBlendContext {
+  readonly baseWorking: WorkingPixelBuffer
+  readonly backdropRgba: Uint8ClampedArray | null
+  readonly isBaseLayer: boolean
+  readonly touchedMask: Uint8Array
+  readonly colorCache: Map<string, number>
+  document: ProjectDocument
+}
+
+export function createStrokeOpacityBlendContext(
+  baseWorking: WorkingPixelBuffer,
+  backdropRgba: Uint8ClampedArray | null,
+  document: ProjectDocument,
+  isBase: boolean,
+): StrokeOpacityBlendContext {
+  return {
+    baseWorking,
+    backdropRgba,
+    isBaseLayer: isBase,
+    touchedMask: new Uint8Array(document.canvas.width * document.canvas.height),
+    colorCache: new Map<string, number>(),
+    document,
+  }
+}
+
+export function paintPixelWithOpacity(
+  working: WorkingPixelBuffer,
+  offset: number,
+  targetIndex: number,
+  palette: Palette,
+  opacity: number,
+  alphaLock: boolean,
+  actingAsEraser: boolean,
+  blendCtx?: StrokeOpacityBlendContext,
+): boolean {
+  if (opacity >= 100 || blendCtx === undefined) {
+    const existing = working.readByte(offset)
+    if (alphaLock && existing === 0) return false
+    writePaletteIndex(working, offset, targetIndex, palette)
+    return true
+  }
+
+  if (opacity <= 0) {
+    if (actingAsEraser) {
+      const existing = working.readByte(offset)
+      if (alphaLock && existing === 0) return false
+      writePaletteIndex(working, offset, 0, blendCtx.document.palette)
+      return true
+    }
+    return false
+  }
+
+  if (blendCtx.touchedMask[offset] === 1) return false
+
+  const baseIdx = blendCtx.baseWorking.readByte(offset)
+  if (alphaLock && baseIdx === 0) return false
+
+  const activePalette = blendCtx.document.palette
+  const alpha = Math.max(0, Math.min(1, opacity / 100))
+
+  let dst: { r: number; g: number; b: number } | null = null
+  if (baseIdx !== 0) {
+    dst = hexToRgb(activePalette.colors[baseIdx] ?? '#000000')
+  } else if (blendCtx.isBaseLayer) {
+    dst = hexToRgb(activePalette.colors[0] ?? '#ffffff')
+  } else if (blendCtx.backdropRgba !== null && (blendCtx.backdropRgba[offset * 4 + 3] ?? 0) > 0) {
+    dst = {
+      r: blendCtx.backdropRgba[offset * 4] ?? 255,
+      g: blendCtx.backdropRgba[offset * 4 + 1] ?? 255,
+      b: blendCtx.backdropRgba[offset * 4 + 2] ?? 255,
+    }
+  }
+
+  if (actingAsEraser) {
+    if (baseIdx === 0) {
+      blendCtx.touchedMask[offset] = 1
+      return false
+    }
+    if (dst === null) {
+      blendCtx.touchedMask[offset] = 1
+      return false
+    }
+    let eraseTarget: { r: number; g: number; b: number } | null = null
+    if (blendCtx.isBaseLayer) {
+      eraseTarget = hexToRgb(activePalette.colors[0] ?? '#ffffff')
+    } else if (blendCtx.backdropRgba !== null && (blendCtx.backdropRgba[offset * 4 + 3] ?? 0) > 0) {
+      eraseTarget = {
+        r: blendCtx.backdropRgba[offset * 4] ?? 255,
+        g: blendCtx.backdropRgba[offset * 4 + 1] ?? 255,
+        b: blendCtx.backdropRgba[offset * 4 + 2] ?? 255,
+      }
+    }
+    if (eraseTarget === null) {
+      if (opacity >= 50) {
+        writePaletteIndex(working, offset, 0, activePalette)
+        blendCtx.touchedMask[offset] = 1
+        return true
+      }
+      blendCtx.touchedMask[offset] = 1
+      return false
+    }
+    const r = Math.round(eraseTarget.r * alpha + dst.r * (1 - alpha))
+    const g = Math.round(eraseTarget.g * alpha + dst.g * (1 - alpha))
+    const b = Math.round(eraseTarget.b * alpha + dst.b * (1 - alpha))
+    const hex = rgbToHex(r, g, b)
+    let resolved = blendCtx.colorCache.get(hex)
+    if (resolved === undefined) {
+      const res = resolveColorIndex(blendCtx.document, hex)
+      if (res !== null) {
+        blendCtx.document = res.document
+        resolved = res.index
+      } else {
+        resolved = nearestPaletteIndexForRgb(blendCtx.document.palette, r, g, b)
+      }
+      blendCtx.colorCache.set(hex, resolved)
+    }
+    writePaletteIndex(working, offset, resolved, blendCtx.document.palette)
+    blendCtx.touchedMask[offset] = 1
+    return true
+  }
+
+  if (dst === null) {
+    // Upper layer over transparent backdrop: write target index cleanly so strokes remain visible.
+    writePaletteIndex(working, offset, targetIndex, activePalette)
+    blendCtx.touchedMask[offset] = 1
+    return true
+  }
+
+  const src = hexToRgb(activePalette.colors[targetIndex] ?? '#000000')
+  const r = Math.round(src.r * alpha + dst.r * (1 - alpha))
+  const g = Math.round(src.g * alpha + dst.g * (1 - alpha))
+  const b = Math.round(src.b * alpha + dst.b * (1 - alpha))
+  const hex = rgbToHex(r, g, b)
+
+  let resolved = blendCtx.colorCache.get(hex)
+  if (resolved === undefined) {
+    const res = resolveColorIndex(blendCtx.document, hex)
+    if (res !== null) {
+      blendCtx.document = res.document
+      resolved = res.index
+    } else {
+      resolved = nearestPaletteIndexForRgb(blendCtx.document.palette, r, g, b)
+    }
+    blendCtx.colorCache.set(hex, resolved)
+  }
+
+  writePaletteIndex(working, offset, resolved, blendCtx.document.palette)
+  blendCtx.touchedMask[offset] = 1
+  return true
+}
+
 export interface BrushStampOptions {
   readonly shape?: BrushMode
   readonly ditherPattern?: DitherPattern
   readonly shading?: ShadingMode
   readonly selectionMask?: Uint8Array | null
+  readonly blendCtx?: StrokeOpacityBlendContext
+  readonly actingAsEraser?: boolean
+  readonly tileWrap?: { readonly tileWidth: number; readonly tileHeight: number } | null
 }
 
 /**
  * Stamp a brush footprint of the given size centered on (cx, cy).
- * Supports Square, Round, Dither, Spray, Jumble, Shading, and Selection Mask clipping.
+ * Supports Square, Round, Dither, Spray, Jumble, Shading, Real Opacity Blending, Tile Wrap, and Selection Mask clipping.
  */
 export function stampBrush(
   working: WorkingPixelBuffer,
@@ -890,27 +1395,36 @@ export function stampBrush(
   options?: BrushStampOptions,
 ): boolean {
   const half = Math.floor(size / 2)
-  const x0 = Math.max(0, cx - half)
-  const y0 = Math.max(0, cy - half)
-  const x1 = Math.min(width - 1, cx - half + size - 1)
-  const y1 = Math.min(height - 1, cy - half + size - 1)
+  const rawX0 = cx - half
+  const rawY0 = cy - half
+  const rawX1 = rawX0 + size - 1
+  const rawY1 = rawY0 + size - 1
+
+  const tileWrap = options?.tileWrap ?? null
+  const x0 = tileWrap !== null ? rawX0 : Math.max(0, rawX0)
+  const y0 = tileWrap !== null ? rawY0 : Math.max(0, rawY0)
+  const x1 = tileWrap !== null ? rawX1 : Math.min(width - 1, rawX1)
+  const y1 = tileWrap !== null ? rawY1 : Math.min(height - 1, rawY1)
 
   const shape = options?.shape ?? 'square'
   const ditherPattern = options?.ditherPattern ?? 'bayer-4x4'
   const shading = options?.shading ?? 'off'
   const mask = options?.selectionMask ?? null
+  const blendCtx = options?.blendCtx
+  const actingAsEraser = options?.actingAsEraser ?? false
   const radius = size / 2
-  const centerExactX = x0 + (size - 1) / 2
-  const centerExactY = y0 + (size - 1) / 2
+  const centerExactX = rawX0 + (size - 1) / 2
+  const centerExactY = rawY0 + (size - 1) / 2
 
   let painted = false
 
   if (shape === 'jumble') {
     for (let py = y0; py <= y1; py += 1) {
       for (let px = x0; px <= x1; px += 1) {
+        if (px < 0 || py < 0 || px >= width || py >= height) continue
         const offset = py * width + px
         if (mask !== null && mask[offset] === 0) continue
-        if (!coversStrokeOpacity(px, py, opacity)) continue
+        if (blendCtx === undefined && !coversStrokeOpacity(px, py, opacity)) continue
         const nx = Math.max(0, Math.min(width - 1, px + Math.floor(Math.random() * 3) - 1))
         const ny = Math.max(0, Math.min(height - 1, py + Math.floor(Math.random() * 3) - 1))
         const nOffset = ny * width + nx
@@ -931,32 +1445,57 @@ export function stampBrush(
   for (let py = y0; py <= y1; py += 1) {
     for (let px = x0; px <= x1; px += 1) {
       if (shape === 'round' || shape === 'spray') {
-        const dx = px - (cx - half + (size - 1) / 2)
-        const dy = py - (cy - half + (size - 1) / 2)
+        const dx = px - centerExactX
+        const dy = py - centerExactY
         if (size > 2 && dx * dx + dy * dy > radius * radius + 0.15) continue
-        if (dx === 9999 && centerExactX === centerExactY) continue
       }
+
+      let tx = px
+      let ty = py
+      if (tileWrap !== null) {
+        const tw = Math.max(1, tileWrap.tileWidth)
+        const th = Math.max(1, tileWrap.tileHeight)
+        const tileOriginX = Math.floor(cx / tw) * tw
+        const tileOriginY = Math.floor(cy / th) * th
+        tx = tileOriginX + ((((px - tileOriginX) % tw) + tw) % tw)
+        ty = tileOriginY + ((((py - tileOriginY) % th) + th) % th)
+      }
+      if (tx < 0 || ty < 0 || tx >= width || ty >= height) continue
+
       if (shape === 'spray') {
         const density = Math.max(0.08, (opacity / 100) * 0.35)
         if (Math.random() > density) continue
       } else if (shape === 'dither') {
-        if (!matchesDitherPattern(px, py, ditherPattern)) continue
-        if (!coversStrokeOpacity(px, py, opacity)) continue
-      } else {
-        if (!coversStrokeOpacity(px, py, opacity)) continue
+        if (!matchesDitherPattern(tx, ty, ditherPattern)) continue
+        if (blendCtx === undefined && !coversStrokeOpacity(tx, ty, opacity)) continue
+      } else if (blendCtx === undefined) {
+        if (!coversStrokeOpacity(tx, ty, opacity)) continue
       }
 
-      const offset = py * width + px
+      const offset = ty * width + tx
       if (mask !== null && mask[offset] === 0) continue
       const existing = working.readByte(offset)
       if (alphaLock && existing === 0) continue
 
       const targetIndex =
         shading !== 'off' && paletteIndex !== 0
-          ? shadePaletteIndex(existing, palette, shading)
+          ? shadePaletteIndex(existing, blendCtx?.document.palette ?? palette, shading)
           : paletteIndex
-      writePaletteIndex(working, offset, targetIndex, palette)
-      painted = true
+
+      if (
+        paintPixelWithOpacity(
+          working,
+          offset,
+          targetIndex,
+          blendCtx?.document.palette ?? palette,
+          opacity,
+          alphaLock,
+          actingAsEraser,
+          blendCtx,
+        )
+      ) {
+        painted = true
+      }
     }
   }
   return painted
@@ -1747,6 +2286,9 @@ export function applyAdvancedBucketFill(
   options: BucketOptions,
   shading: ShadingMode = 'off',
   selectionMask?: Uint8Array | null,
+  opacity = 100,
+  backdropRgba: Uint8ClampedArray | null = null,
+  isBase = false,
 ): { document: ProjectDocument; changed: boolean } {
   const { width, height } = doc.canvas
   const mask =
@@ -1775,17 +2317,55 @@ export function applyAdvancedBucketFill(
   if (mask === null) return { document: doc, changed: false }
 
   let nextDoc = doc
+  const blendCtx =
+    opacity < 100
+      ? createStrokeOpacityBlendContext(
+          createWorkingFromImmutable(commitWorkingBuffer(working)),
+          backdropRgba,
+          doc,
+          isBase,
+        )
+      : undefined
+
   if (options.fillMode === 'solid') {
+    if (opacity <= 0) {
+      let changed = false
+      for (let i = 0; i < width * height; i += 1) {
+        if (mask[i] !== 1) continue
+        if (working.readByte(i) !== 0) {
+          writePaletteIndex(working, i, 0, nextDoc.palette)
+          changed = true
+        }
+      }
+      return { document: nextDoc, changed }
+    }
     const resolved = resolveColorIndex(nextDoc, primaryHex)
     if (resolved === null) return { document: doc, changed: false }
     nextDoc = resolved.document
+    if (blendCtx !== undefined) blendCtx.document = nextDoc
     let changed = false
     for (let i = 0; i < width * height; i += 1) {
       if (mask[i] !== 1) continue
       const existing = working.readByte(i)
       const target =
         shading !== 'off' ? shadePaletteIndex(existing, nextDoc.palette, shading) : resolved.index
-      if (existing !== target) {
+      if (blendCtx !== undefined) {
+        if (
+          paintPixelWithOpacity(
+            working,
+            i,
+            target,
+            blendCtx.document.palette,
+            opacity,
+            false,
+            false,
+            blendCtx,
+          )
+        ) {
+          changed = true
+          nextDoc = blendCtx.document
+        }
+      } else if (existing !== target) {
         writePaletteIndex(working, i, target, nextDoc.palette)
         changed = true
       }
@@ -1800,6 +2380,7 @@ export function applyAdvancedBucketFill(
     const res = resolveColorIndex(nextDoc, hex)
     if (res !== null) nextDoc = res.document
   }
+  if (blendCtx !== undefined) blendCtx.document = nextDoc
 
   const c1 = hexToRgb(primaryHex)
   const c2 = hexToRgb(secondaryHex)
@@ -1828,7 +2409,23 @@ export function applyAdvancedBucketFill(
       const g = c1.g + (c2.g - c1.g) * t
       const b = c1.b + (c2.b - c1.b) * t
       const index = nearestPaletteIndexForRgb(nextDoc.palette, r, g, b)
-      if (working.readByte(offset) !== index) {
+      if (blendCtx !== undefined) {
+        if (
+          paintPixelWithOpacity(
+            working,
+            offset,
+            index,
+            blendCtx.document.palette,
+            opacity,
+            false,
+            false,
+            blendCtx,
+          )
+        ) {
+          changed = true
+          nextDoc = blendCtx.document
+        }
+      } else if (working.readByte(offset) !== index) {
         writePaletteIndex(working, offset, index, nextDoc.palette)
         changed = true
       }
@@ -1915,6 +2512,94 @@ export function mergeLayerDown(
   return { document: nextDoc, nextActiveLayerId: lowerLayerId }
 }
 
+/** Merge two or more selected raster/tilemap layers bottom-to-top onto the lowest selected layer. */
+export function mergeSelectedLayers(
+  doc: ProjectDocument,
+  layerIds: readonly Id[],
+): { document: ProjectDocument; nextActiveLayerId: Id } | null {
+  const idSet = new Set(layerIds)
+  const ordered = getAllLayerIdsBottomToTop(doc).filter((id) => {
+    if (!idSet.has(id)) return false
+    const layer = doc.layers[id]
+    return layer !== undefined && (layer.kind === 'raster' || layer.kind === 'tilemap')
+  })
+  if (ordered.length < 2) return null
+
+  const targetLayerId = ordered[0]!
+  const targetLayer = doc.layers[targetLayerId]
+  if (targetLayer === undefined) return null
+  const upperIds = ordered.slice(1)
+
+  let nextDoc = doc
+  const { width, height } = doc.canvas
+  const totalPixels = width * height
+  const targetIsBase = isBaseLayer(doc, targetLayerId)
+
+  for (const frame of doc.frames) {
+    const targetCel = findCel(nextDoc, targetLayerId, frame.id)
+    if (targetCel === null || targetCel.buffer.kind !== 'indexed8') continue
+    const targetWorking = createWorkingFromImmutable(targetCel.buffer)
+
+    for (const upperId of upperIds) {
+      const upperLayer = nextDoc.layers[upperId]
+      const upperCel = findCel(nextDoc, upperId, frame.id)
+      if (upperLayer === undefined || upperCel === null || upperCel.buffer.kind !== 'indexed8') {
+        continue
+      }
+      const upperAlpha = clampUnit(upperLayer.opacity / 100)
+      if (!upperLayer.visible || upperAlpha <= 0) continue
+
+      const lowerAlpha = clampUnit(targetLayer.opacity / 100)
+      const lowerRgba = convertIndexed8ToRgba8(
+        commitWorkingBuffer(targetWorking),
+        nextDoc.palette,
+        targetIsBase ? PAPER_INDEX_0 : EMPTY_INDEX_0,
+      )
+      const upperRgba = convertIndexed8ToRgba8(upperCel.buffer, nextDoc.palette, EMPTY_INDEX_0)
+
+      for (let p = 0; p < totalPixels; p += 1) {
+        const uIdx = upperCel.buffer.data.byteAt(p)
+        if (uIdx === 0) continue
+        if (upperAlpha >= 1 && upperLayer.blend === 'normal') {
+          writePaletteIndex(targetWorking, p, uIdx, nextDoc.palette)
+          continue
+        }
+        const off = p * 4
+        const scratch = new Uint8ClampedArray(4)
+        scratch[0] = lowerRgba.data.byteAt(off)
+        scratch[1] = lowerRgba.data.byteAt(off + 1)
+        scratch[2] = lowerRgba.data.byteAt(off + 2)
+        scratch[3] = Math.round(lowerRgba.data.byteAt(off + 3) * lowerAlpha)
+        compositePixelWithBlend(
+          scratch,
+          0,
+          upperRgba.data.byteAt(off),
+          upperRgba.data.byteAt(off + 1),
+          upperRgba.data.byteAt(off + 2),
+          (upperRgba.data.byteAt(off + 3) / 255) * upperAlpha,
+          upperLayer.blend,
+        )
+        const nearest = nearestPaletteIndexForRgb(
+          nextDoc.palette,
+          scratch[0]!,
+          scratch[1]!,
+          scratch[2]!,
+        )
+        writePaletteIndex(targetWorking, p, nearest, nextDoc.palette)
+      }
+    }
+
+    nextDoc = setCelBuffer(nextDoc, targetCel.id, commitWorkingBuffer(targetWorking))
+  }
+
+  for (const upperId of upperIds) {
+    if (nextDoc.layers[upperId] !== undefined) {
+      nextDoc = removeLayer(nextDoc, upperId)
+    }
+  }
+  return { document: nextDoc, nextActiveLayerId: targetLayerId }
+}
+
 /** Update a layer's blend mode safely. */
 export function setLayerBlendMode(
   doc: ProjectDocument,
@@ -1932,22 +2617,87 @@ export function setLayerBlendMode(
   }
 }
 
-/** Duplicate an existing layer (including its active cel buffer across all frames). */
+export const LAYER_COLOR_TAGS: readonly { readonly id: string; readonly label: string; readonly hex: string | null }[] = [
+  { id: 'none', label: 'None', hex: null },
+  { id: 'coral', label: 'Coral', hex: '#e5484d' },
+  { id: 'amber', label: 'Amber', hex: '#f5a524' },
+  { id: 'emerald', label: 'Emerald', hex: '#30a46c' },
+  { id: 'sky', label: 'Sky', hex: '#3e63dd' },
+  { id: 'violet', label: 'Violet', hex: '#8e4ec6' },
+  { id: 'pink', label: 'Pink', hex: '#e93d82' },
+]
+
+/** Duplicate an existing layer (including groups with children and all frame cel buffers). */
 export function duplicateLayerInDocument(
   document: ProjectDocument,
   sourceLayerId: Id,
 ): { document: ProjectDocument; newLayerId: Id } | null {
   const source = document.layers[sourceLayerId]
-  if (source === undefined || source.kind !== 'raster') return null
+  if (source === undefined) return null
+
+  if (source.kind === 'group') {
+    let next = addLayer(document, {
+      name: `${source.name} copy`,
+      kind: 'group',
+      opacity: source.opacity,
+      blend: source.blend,
+      visible: source.visible,
+      locked: source.locked,
+      colorTag: source.colorTag ?? null,
+      collapsed: source.collapsed ?? false,
+    })
+    const newGroupId = next.rootLayerIds[next.rootLayerIds.length - 1]
+    if (newGroupId === undefined) return null
+    for (const childId of source.children) {
+      const child = document.layers[childId]
+      if (child === undefined) continue
+      next = addLayer(next, {
+        name: child.name,
+        kind: child.kind,
+        parentId: newGroupId,
+        opacity: child.opacity,
+        blend: child.blend,
+        visible: child.visible,
+        locked: child.locked,
+        alphaLock: child.alphaLock,
+        colorTag: child.colorTag ?? null,
+        tilemapConfig: child.tilemapConfig,
+        magicConfig: child.magicConfig,
+        referenceConfig: child.referenceConfig,
+      })
+      const createdGroup = next.layers[newGroupId]
+      const newChildId = createdGroup?.children[createdGroup.children.length - 1]
+      if (newChildId === undefined) continue
+      for (const frame of document.frames) {
+        const srcCel = findCel(document, childId, frame.id)
+        const dstCel = findCel(next, newChildId, frame.id)
+        if (srcCel !== null && dstCel !== null) {
+          next = setCelBuffer(next, dstCel.id, srcCel.buffer)
+        }
+      }
+    }
+    return { document: next, newLayerId: newGroupId }
+  }
+
   let next = addLayer(document, {
     name: `${source.name} copy`,
-    kind: 'raster',
+    kind: source.kind,
+    parentId: source.parentId,
     opacity: source.opacity,
     blend: source.blend,
     visible: source.visible,
+    locked: source.locked,
     alphaLock: source.alphaLock,
+    colorTag: source.colorTag ?? null,
+    tilemapConfig: source.tilemapConfig,
+    magicConfig: source.magicConfig,
+    referenceConfig: source.referenceConfig,
   })
-  const newLayerId = next.rootLayerIds[next.rootLayerIds.length - 1]
+  const siblings =
+    source.parentId === null
+      ? next.rootLayerIds
+      : (next.layers[source.parentId]?.children ?? [])
+  const newLayerId = siblings[siblings.length - 1]
   if (newLayerId === undefined) return null
   for (const frame of document.frames) {
     const srcCel = findCel(document, sourceLayerId, frame.id)
@@ -1957,6 +2707,406 @@ export function duplicateLayerInDocument(
     }
   }
   return { document: next, newLayerId }
+}
+
+/**
+ * Convert a Reference, Tilemap, or Magic layer into a standard editable Raster layer.
+ * Reference RGBA pixels are quantized into the document palette across frames;
+ * Magic frames are baked with their animated transforms.
+ */
+export function rasterizeLayerInDocument(
+  document: ProjectDocument,
+  layerId: Id,
+): { document: ProjectDocument; newLayerId: Id } | null {
+  const layer = document.layers[layerId]
+  if (layer === undefined || (layer.kind !== 'reference' && layer.kind !== 'magic' && layer.kind !== 'tilemap')) {
+    return null
+  }
+
+  const parentId = layer.parentId
+  const siblings =
+    parentId === null ? document.rootLayerIds : (document.layers[parentId]?.children ?? [])
+  const origIndex = Math.max(0, siblings.indexOf(layerId))
+
+  // Pre-render each frame's contribution of this single layer
+  const { width, height } = document.canvas
+  const frameBuffers: Uint8ClampedArray[] = document.frames.map((frame, frameIndex) => {
+    const buf = new Uint8ClampedArray(width * height * 4)
+    const tempLayer: LayerNode = { ...layer, visible: true, opacity: 100, blend: 'normal' }
+    compositeLeafLayerInto(document, tempLayer, frame.id, frameIndex, buf)
+    return buf
+  })
+
+  let next = removeLayer(document, layerId)
+  next = addLayer(next, {
+    name: layer.name,
+    kind: 'raster',
+    parentId,
+    opacity: layer.opacity,
+    blend: layer.blend,
+    visible: layer.visible,
+    locked: layer.locked,
+    alphaLock: layer.alphaLock,
+    colorTag: layer.colorTag ?? null,
+  })
+
+  const afterSiblings =
+    parentId === null ? next.rootLayerIds : (next.layers[parentId]?.children ?? [])
+  const newLayerId = afterSiblings[afterSiblings.length - 1]
+  if (newLayerId === undefined) return null
+
+  const clampedIndex = Math.min(origIndex, Math.max(0, afterSiblings.length - 1))
+  next = moveLayer(next, newLayerId, { parentId, index: clampedIndex })
+
+  for (let fIdx = 0; fIdx < next.frames.length; fIdx += 1) {
+    const frame = next.frames[fIdx]!
+    const dstCel = findCel(next, newLayerId, frame.id)
+    if (dstCel === null || dstCel.buffer.kind !== 'indexed8') continue
+
+    if (layer.kind === 'tilemap') {
+      const srcCel = findCel(document, layerId, frame.id)
+      if (srcCel !== null) {
+        next = setCelBuffer(next, dstCel.id, srcCel.buffer)
+      }
+      continue
+    }
+
+    const rgba = frameBuffers[fIdx]!
+    const working = createWorkingFromImmutable(dstCel.buffer)
+    const colorMap = new Map<string, number>()
+
+    for (let p = 0; p < width * height; p += 1) {
+      const off = p * 4
+      const a = rgba[off + 3] ?? 0
+      if (a < 128) continue
+      const r = rgba[off] ?? 0
+      const g = rgba[off + 1] ?? 0
+      const b = rgba[off + 2] ?? 0
+      const hex = rgbToHex(r, g, b)
+      let idx = colorMap.get(hex)
+      if (idx === undefined) {
+        const res = resolveColorIndex(next, hex)
+        if (res !== null) {
+          next = res.document
+          idx = res.index
+        } else {
+          idx = nearestPaletteIndexForRgb(next.palette, r, g, b)
+        }
+        colorMap.set(hex, idx)
+      }
+      writePaletteIndex(working, p, idx, next.palette)
+    }
+    next = setCelBuffer(next, dstCel.id, commitWorkingBuffer(working))
+  }
+
+  return { document: next, newLayerId }
+}
+
+/**
+ * Reorder one or multiple selected layers into targetParentId at targetIndex,
+ * clustering non-consecutive selections together while preserving relative z-order.
+ */
+export function reorderLayersInDocument(
+  doc: ProjectDocument,
+  layerIds: readonly Id[],
+  targetParentId: Id | null,
+  targetIndex: number,
+): ProjectDocument {
+  const baseId = doc.rootLayerIds[0]
+  const movableSet = new Set(
+    layerIds.filter((id) => {
+      if (id === baseId) return false
+      const layer = doc.layers[id]
+      if (layer === undefined) return false
+      if (targetParentId !== null && (layer.kind === 'group' || id === targetParentId)) return false
+      return true
+    }),
+  )
+  if (movableSet.size === 0) return doc
+
+  // Preserve bottom-to-top relative z-order
+  const orderedAll = getAllLayerIdsBottomToTop(doc)
+  const orderedMoved = orderedAll.filter((id) => movableSet.has(id))
+
+  const targetSiblingsBefore =
+    targetParentId === null
+      ? doc.rootLayerIds
+      : (doc.layers[targetParentId]?.children ?? [])
+  const clampedBefore = Math.max(
+    targetParentId === null ? 1 : 0,
+    Math.min(targetSiblingsBefore.length, targetIndex),
+  )
+  const anchorBeforeCount = targetSiblingsBefore
+    .slice(0, clampedBefore)
+    .filter((id) => !movableSet.has(id)).length
+
+  let next = doc
+  // Move each layer sequentially into destination preserving order
+  for (let i = 0; i < orderedMoved.length; i += 1) {
+    const id = orderedMoved[i]!
+    const destSiblings =
+      targetParentId === null
+        ? next.rootLayerIds
+        : (next.layers[targetParentId]?.children ?? [])
+    const insertIdx = Math.min(destSiblings.length, anchorBeforeCount + i)
+    next = moveLayer(next, id, { parentId: targetParentId, index: insertIdx })
+  }
+  return next
+}
+
+/** Group selected non-base, non-group layers into a new folder group. */
+export function groupLayersInDocument(
+  doc: ProjectDocument,
+  layerIds: readonly Id[],
+  groupName = 'Group',
+): { document: ProjectDocument; groupId: Id } | null {
+  const baseId = doc.rootLayerIds[0]
+  const ordered = getAllLayerIdsBottomToTop(doc).filter((id) => {
+    if (id === baseId || !layerIds.includes(id)) return false
+    const layer = doc.layers[id]
+    return layer !== undefined && layer.kind !== 'group'
+  })
+  if (ordered.length === 0) return null
+
+  const topLayer = ordered[ordered.length - 1]!
+  const topRootId =
+    doc.layers[topLayer]?.parentId !== null
+      ? (doc.layers[topLayer]!.parentId as Id)
+      : topLayer
+  const topRootIdx = Math.max(1, doc.rootLayerIds.indexOf(topRootId))
+
+  let next = addLayer(doc, { name: groupName, kind: 'group', collapsed: false })
+  const groupId = next.rootLayerIds[next.rootLayerIds.length - 1]
+  if (groupId === undefined) return null
+
+  for (let i = 0; i < ordered.length; i += 1) {
+    next = moveLayer(next, ordered[i]!, { parentId: groupId, index: i })
+  }
+
+  const finalRootIdx = Math.min(next.rootLayerIds.length - 1, topRootIdx)
+  next = moveLayer(next, groupId, { parentId: null, index: finalRootIdx })
+  return { document: next, groupId }
+}
+
+/** Dissolve a group, moving all its children back to root level at the group's position. */
+export function ungroupLayerInDocument(
+  doc: ProjectDocument,
+  groupId: Id,
+): { document: ProjectDocument; nextActiveLayerId: Id } | null {
+  const group = doc.layers[groupId]
+  if (group === undefined || group.kind !== 'group') return null
+  const groupIdx = Math.max(1, doc.rootLayerIds.indexOf(groupId))
+  const children = [...group.children]
+  let next = doc
+  for (let i = 0; i < children.length; i += 1) {
+    next = moveLayer(next, children[i]!, { parentId: null, index: groupIdx + i })
+  }
+  next = removeLayer(next, groupId)
+  const fallback = children[children.length - 1] ?? next.rootLayerIds[next.rootLayerIds.length - 1]
+  if (fallback === undefined) return null
+  return { document: next, nextActiveLayerId: fallback }
+}
+
+export interface LayerClipboardEntry {
+  readonly layer: LayerNode
+  readonly children: readonly LayerClipboardEntry[]
+  readonly celBuffers: readonly { readonly frameId: Id; readonly buffer: PixelBuffer }[]
+}
+
+function captureLayerEntry(doc: ProjectDocument, layerId: Id): LayerClipboardEntry | null {
+  const layer = doc.layers[layerId]
+  if (layer === undefined) return null
+  const children: LayerClipboardEntry[] = []
+  if (layer.kind === 'group') {
+    for (const childId of layer.children) {
+      const childEntry = captureLayerEntry(doc, childId)
+      if (childEntry !== null) children.push(childEntry)
+    }
+  }
+  const celBuffers: { frameId: Id; buffer: PixelBuffer }[] = []
+  for (const frame of doc.frames) {
+    const cel = findCel(doc, layerId, frame.id)
+    if (cel !== null) celBuffers.push({ frameId: frame.id, buffer: cel.buffer })
+  }
+  return { layer, children, celBuffers }
+}
+
+export function copyLayersToClipboard(
+  doc: ProjectDocument,
+  layerIds: readonly Id[],
+): LayerClipboardEntry[] {
+  const selectedSet = new Set(layerIds)
+  // Avoid duplicating children if their parent group is already selected
+  const topSelected = doc.rootLayerIds.filter((id) => selectedSet.has(id))
+  const childSelected: Id[] = []
+  for (const rId of doc.rootLayerIds) {
+    if (selectedSet.has(rId)) continue
+    const root = doc.layers[rId]
+    if (root?.kind === 'group') {
+      for (const cId of root.children) {
+        if (selectedSet.has(cId)) childSelected.push(cId)
+      }
+    }
+  }
+  const entries: LayerClipboardEntry[] = []
+  for (const id of [...topSelected, ...childSelected]) {
+    const entry = captureLayerEntry(doc, id)
+    if (entry !== null) entries.push(entry)
+  }
+  return entries
+}
+
+export function pasteLayersFromClipboard(
+  doc: ProjectDocument,
+  entries: readonly LayerClipboardEntry[],
+  insertAboveLayerId?: Id,
+): { document: ProjectDocument; pastedLayerIds: Id[] } {
+  if (entries.length === 0) return { document: doc, pastedLayerIds: [] }
+  let next = doc
+  const pastedLayerIds: Id[] = []
+
+  const insertEntry = (entry: LayerClipboardEntry, parentId: Id | null): Id | null => {
+    const src = entry.layer
+    next = addLayer(next, {
+      name: parentId === null ? `${src.name} copy` : src.name,
+      kind: src.kind,
+      parentId,
+      opacity: src.opacity,
+      blend: src.blend,
+      visible: src.visible,
+      locked: src.locked,
+      alphaLock: src.alphaLock,
+      colorTag: src.colorTag ?? null,
+      collapsed: src.collapsed ?? false,
+      tilemapConfig: src.tilemapConfig,
+      magicConfig: src.magicConfig,
+      referenceConfig: src.referenceConfig,
+    })
+    const siblings =
+      parentId === null ? next.rootLayerIds : (next.layers[parentId]?.children ?? [])
+    const createdId = siblings[siblings.length - 1]
+    if (createdId === undefined) return null
+
+    for (const cb of entry.celBuffers) {
+      const dstCel = findCel(next, createdId, cb.frameId)
+      if (
+        dstCel !== null &&
+        cb.buffer.width === next.canvas.width &&
+        cb.buffer.height === next.canvas.height &&
+        cb.buffer.kind === next.colorMode
+      ) {
+        next = setCelBuffer(next, dstCel.id, cb.buffer)
+      }
+    }
+    for (const child of entry.children) {
+      insertEntry(child, createdId)
+    }
+    return createdId
+  }
+
+  for (const entry of entries) {
+    const created = insertEntry(entry, null)
+    if (created !== null) pastedLayerIds.push(created)
+  }
+
+  if (insertAboveLayerId !== undefined && pastedLayerIds.length > 0) {
+    const anchorLayer = doc.layers[insertAboveLayerId]
+    const rootAnchor =
+      anchorLayer?.parentId !== null && anchorLayer?.parentId !== undefined
+        ? anchorLayer.parentId
+        : insertAboveLayerId
+    const anchorIdx = doc.rootLayerIds.indexOf(rootAnchor)
+    if (anchorIdx >= 0) {
+      next = reorderLayersInDocument(next, pastedLayerIds, null, anchorIdx + 1)
+    }
+  }
+
+  return { document: next, pastedLayerIds }
+}
+
+/** Delete multiple selected layers/groups while protecting the bottom Base layer. */
+export function deleteLayersInDocument(
+  doc: ProjectDocument,
+  layerIds: readonly Id[],
+): { document: ProjectDocument; nextActiveLayerId: Id; deletedCount: number; skippedBase: boolean } {
+  const baseId = doc.rootLayerIds[0]
+  let skippedBase = false
+  const toDelete = layerIds.filter((id) => {
+    if (id === baseId) {
+      skippedBase = true
+      return false
+    }
+    return doc.layers[id] !== undefined
+  })
+  let next = doc
+  for (const id of toDelete) {
+    if (next.layers[id] !== undefined) {
+      next = removeLayer(next, id)
+    }
+  }
+  const fallback = next.rootLayerIds[next.rootLayerIds.length - 1] ?? baseId!
+  return {
+    document: next,
+    nextActiveLayerId: fallback,
+    deletedCount: toDelete.length,
+    skippedBase,
+  }
+}
+
+/** Tilemap sync helper: copies newly painted pixel offsets onto all tiles matching the origin tile's prior state. */
+export function syncMatchingTilemapCells(
+  working: WorkingPixelBuffer,
+  baseWorking: WorkingPixelBuffer,
+  width: number,
+  height: number,
+  palette: Palette,
+  config: TilemapLayerConfig,
+  originPoint: Point,
+): void {
+  if (!config.syncMatchingTiles) return
+  const tw = Math.max(1, config.tileWidth)
+  const th = Math.max(1, config.tileHeight)
+  const origTx = Math.floor(originPoint.x / tw)
+  const origTy = Math.floor(originPoint.y / th)
+  const ox = origTx * tw
+  const oy = origTy * th
+  if (ox < 0 || oy < 0 || ox + tw > width || oy + th > height) return
+
+  // Find tiles across the canvas that matched the origin tile in baseWorking before stroke
+  const cols = Math.floor(width / tw)
+  const rows = Math.floor(height / th)
+  for (let ty = 0; ty < rows; ty += 1) {
+    for (let tx = 0; tx < cols; tx += 1) {
+      if (tx === origTx && ty === origTy) continue
+      const bx = tx * tw
+      const by = ty * th
+      let matches = true
+      for (let ly = 0; ly < th && matches; ly += 1) {
+        for (let lx = 0; lx < tw; lx += 1) {
+          if (baseWorking.readByte((oy + ly) * width + (ox + lx)) !== baseWorking.readByte((by + ly) * width + (bx + lx))) {
+            matches = false
+            break
+          }
+        }
+      }
+      if (!matches) continue
+      for (let ly = 0; ly < th; ly += 1) {
+        for (let lx = 0; lx < tw; lx += 1) {
+          const val = working.readByte((oy + ly) * width + (ox + lx))
+          writePaletteIndex(working, (by + ly) * width + (bx + lx), val, palette)
+        }
+      }
+    }
+  }
+}
+
+export {
+  setLayerCollapsed,
+  setLayerColorTag,
+  setLayerLocked,
+  setLayerMetadata,
+  setLayerOpacity,
+  setLayerVisibility,
 }
 
 /** Replace the entire document palette (e.g. preset load or sort) while preserving bounds. */

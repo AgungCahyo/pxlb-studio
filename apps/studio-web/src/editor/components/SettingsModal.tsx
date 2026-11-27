@@ -1,10 +1,14 @@
 import { useState } from 'react'
 import { Icon } from '../icons'
-import type { OnionSkinConfig } from '../model'
+import type { OnionSkinConfig, ToolId } from '../model'
+import type { SqueezeMode } from './QuickActionMenu'
 
 export type StudioTheme = 'retro-dark' | 'pixquare-classic' | 'dark-citrus'
 
 export type SettingsTab = 'general' | 'canvas' | 'drawing' | 'animation' | 'features'
+
+export type ThreeFingerSlideMode = 'size-opacity' | 'frames' | 'off'
+export type PencilDoubleTapAction = 'eraser' | 'eyedropper' | 'grid' | 'undo'
 
 export interface WorkspacePreferences {
   readonly theme: StudioTheme
@@ -18,6 +22,16 @@ export interface WorkspacePreferences {
   readonly tiledMode: boolean
   readonly pixelPerfect: boolean
   readonly returnAfterEyedropper: boolean
+  readonly sliderQuickTool: ToolId
+  readonly sizeBookmarks: readonly number[]
+  readonly opacityBookmarks: readonly number[]
+  readonly quickPinchFit: boolean
+  readonly canvasRotationEnabled: boolean
+  readonly threeFingerSlide: ThreeFingerSlideMode
+  readonly swipeNavigateFrames: boolean
+  readonly longPressEyedropper: boolean
+  readonly pencilSqueezeMode: SqueezeMode
+  readonly pencilDoubleTapAction: PencilDoubleTapAction
   readonly onionSkin: OnionSkinConfig
 }
 
@@ -179,6 +193,22 @@ export function SettingsModal({
               />
               Tiled mode (3×3 preview)
             </label>
+            <label className="check-row">
+              <input
+                type="checkbox"
+                checked={prefs.quickPinchFit}
+                onChange={(e) => onUpdatePrefs({ quickPinchFit: e.target.checked })}
+              />
+              Quick pinch to fit canvas
+            </label>
+            <label className="check-row">
+              <input
+                type="checkbox"
+                checked={prefs.canvasRotationEnabled}
+                onChange={(e) => onUpdatePrefs({ canvasRotationEnabled: e.target.checked })}
+              />
+              Two-finger canvas rotation
+            </label>
             <div className="settings-inline-actions">
               <button type="button" onClick={() => onFlipCanvas('horizontal')}>
                 <Icon name="flip-h" /> Flip H
@@ -211,8 +241,84 @@ export function SettingsModal({
               />
               Return to previous tool after eyedropper
             </label>
+            <label className="select-row">
+              <span>Slider quick tool</span>
+              <select
+                aria-label="Slider quick tool"
+                value={prefs.sliderQuickTool}
+                onChange={(e) =>
+                  onUpdatePrefs({ sliderQuickTool: e.target.value as ToolId })
+                }
+              >
+                <option value="eyedropper">Eyedropper</option>
+                <option value="eraser">Eraser</option>
+                <option value="brush">Brush</option>
+                <option value="fill">Color Bucket</option>
+                <option value="selection">Selection</option>
+                <option value="move">Move</option>
+                <option value="pan">Hand / Pan</option>
+              </select>
+            </label>
+            <label className="select-row">
+              <span>Three-finger slide</span>
+              <select
+                aria-label="Three-finger slide"
+                value={prefs.threeFingerSlide}
+                onChange={(e) =>
+                  onUpdatePrefs({ threeFingerSlide: e.target.value as ThreeFingerSlideMode })
+                }
+              >
+                <option value="size-opacity">Size / Opacity</option>
+                <option value="frames">Navigate Frames</option>
+                <option value="off">Disabled</option>
+              </select>
+            </label>
+            <label className="check-row">
+              <input
+                type="checkbox"
+                checked={prefs.swipeNavigateFrames}
+                onChange={(e) => onUpdatePrefs({ swipeNavigateFrames: e.target.checked })}
+              />
+              Swipe to navigate frames
+            </label>
+            <label className="check-row">
+              <input
+                type="checkbox"
+                checked={prefs.longPressEyedropper}
+                onChange={(e) => onUpdatePrefs({ longPressEyedropper: e.target.checked })}
+              />
+              Long-press quick eyedropper
+            </label>
+            <label className="select-row">
+              <span>Pencil squeeze action</span>
+              <select
+                aria-label="Pencil squeeze action"
+                value={prefs.pencilSqueezeMode}
+                onChange={(e) =>
+                  onUpdatePrefs({ pencilSqueezeMode: e.target.value as SqueezeMode })
+                }
+              >
+                <option value="tool-customization">Tool customization</option>
+                <option value="color-palette">Quick palette</option>
+              </select>
+            </label>
+            <label className="select-row">
+              <span>Pencil double-tap</span>
+              <select
+                aria-label="Pencil double-tap"
+                value={prefs.pencilDoubleTapAction}
+                onChange={(e) =>
+                  onUpdatePrefs({ pencilDoubleTapAction: e.target.value as PencilDoubleTapAction })
+                }
+              >
+                <option value="eraser">Switch to Eraser</option>
+                <option value="eyedropper">Quick Eyedropper</option>
+                <option value="grid">Toggle Pixel Grid</option>
+                <option value="undo">Undo</option>
+              </select>
+            </label>
             <p className="panel-note">
-              Shortcuts: B Brush · E Eraser · L Line · R Shape · S Select · G Fill · I Eyedropper · M Move · H Hand · [ ] Size · Ctrl+Z/Y Undo/Redo
+              Shortcuts: B Brush · E Eraser · L Line · R Shape · S Select · G Fill · I Eyedropper · M Move · H Hand · [ ] Size · Q Quick Menu · Tab No-UI · Ctrl+Z/Y Undo/Redo
             </p>
           </div>
         ) : null}

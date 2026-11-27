@@ -190,6 +190,9 @@ export function validateDocument(doc: ProjectDocument): ValidationIssue[] {
     if (!layer.name) {
       issues.push(issue('LAYER_NAME_EMPTY', `layers[${layerId}].name`, 'Layer name must not be empty'))
     }
+    if (layer.colorTag !== undefined && layer.colorTag !== null && !isValidPaletteColor(layer.colorTag)) {
+      issues.push(issue('LAYER_COLOR_TAG', `layers[${layerId}].colorTag`, 'Layer colorTag must be a valid hex color'))
+    }
   }
 
   for (const [layerId, layer] of layerEntries) {
@@ -336,7 +339,7 @@ export function validateDocument(doc: ProjectDocument): ValidationIssue[] {
   }
 
   for (const layer of Object.values(doc.layers)) {
-    if (layer.kind !== 'raster' && layer.kind !== 'tilemap') continue
+    if (layer.kind !== 'raster' && layer.kind !== 'tilemap' && layer.kind !== 'magic') continue
     for (const frame of doc.frames) {
       if (!layerFramePairs.has(`${layer.id}|${frame.id}`)) {
         issues.push(

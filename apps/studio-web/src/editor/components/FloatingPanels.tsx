@@ -9,6 +9,7 @@ import {
   type SymmetryGroup,
 } from '../model'
 import { drawEditorCanvas } from '../render'
+import { extractDroppedImageFiles } from '../imageDrop'
 
 export interface ReferenceImage {
   readonly id: string
@@ -221,6 +222,7 @@ interface ReferenceBoardProps {
   readonly onResizePinned: (id: string, width: number) => void
   readonly onRemove: (id: string) => void
   readonly onTriggerAdd: () => void
+  readonly onDropFiles?: (files: readonly File[]) => void
   readonly onSampleColor: (hex: string) => void
   readonly onClose: () => void
 }
@@ -259,12 +261,16 @@ export function ReferenceBoard({
   onResizePinned,
   onRemove,
   onTriggerAdd,
+  onDropFiles,
   onSampleColor,
   onClose,
 }: ReferenceBoardProps) {
   const [editing, setEditing] = useState(false)
+  const [panelWidth, setPanelWidth] = useState(236)
+  const [dropActive, setDropActive] = useState(false)
   const dragRef = useRef<{ id: string; startX: number; startY: number; origX: number; origY: number } | null>(null)
   const resizeRef = useRef<{ id: string; startX: number; origWidth: number } | null>(null)
+  const managerResizeRef = useRef<{ startX: number; origWidth: number } | null>(null)
 
   const activeReference = references.find((img) => img.id === activeReferenceId) ?? references[0]
   const pinnedRefs = references.filter((img) => img.pinned)
@@ -357,9 +363,26 @@ export function ReferenceBoard({
 
       {open ? (
         <section
-          className="reference-window"
+          className={`reference-window ${dropActive ? 'drop-target-active' : ''}`}
           data-testid="reference-window"
+          style={{ width: `${panelWidth}px` }}
           onPointerDown={(event) => event.stopPropagation()}
+          onDragOver={(event) => {
+            if (event.dataTransfer.types.includes('Files')) {
+              event.preventDefault()
+              setDropActive(true)
+            }
+          }}
+          onDragLeave={() => setDropActive(false)}
+          onDrop={(event) => {
+            const files = extractDroppedImageFiles(event.dataTransfer)
+            setDropActive(false)
+            if (files.length > 0 && onDropFiles !== undefined) {
+              event.preventDefault()
+              event.stopPropagation()
+              onDropFiles(files)
+            }
+          }}
         >
           <header className="dock-head">
             <span>Reference</span>
@@ -398,7 +421,7 @@ export function ReferenceBoard({
               </div>
             </>
           ) : (
-            <p className="reference-empty">No reference images yet.</p>
+            <p className="reference-empty">No reference images yet. Drop image here or click + Add.</p>
           )}
           <div className="reference-actions">
             <button
@@ -420,6 +443,29 @@ export function ReferenceBoard({
             <button type="button" onClick={onTriggerAdd}>
               + Add
             </button>
+            <span
+              className="resize-corner"
+              title="Drag to resize reference panel"
+              onPointerDown={(e) => {
+                e.stopPropagation()
+                managerResizeRef.current = { startX: e.clientX, origWidth: panelWidth }
+                e.currentTarget.setPointerCapture(e.pointerId)
+              }}
+              onPointerMove={(e) => {
+                if (managerResizeRef.current === null) return
+                setPanelWidth(
+                  Math.max(200, Math.min(420, managerResizeRef.current.origWidth + e.clientX - managerResizeRef.current.startX)),
+                )
+              }}
+              onPointerUp={(e) => {
+                managerResizeRef.current = null
+                if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                  e.currentTarget.releasePointerCapture(e.pointerId)
+                }
+              }}
+            >
+              <Icon name="resize" />
+            </span>
           </div>
           {editing && activeReference !== undefined ? (
             <div className="reference-edit">
@@ -465,6 +511,8 @@ interface PalettePanelProps {
   readonly colors: readonly string[]
   readonly activeColor: string
   readonly shadingMode: ShadingMode
+  readonly width?: number
+  readonly onResizeWidth?: (width: number) => void
   readonly onChangeShadingMode: (mode: ShadingMode) => void
   readonly onToggleOpen: () => void
   readonly onSelectColor: (hex: string) => void
@@ -482,6 +530,8 @@ export function PalettePanel({
   colors,
   activeColor,
   shadingMode,
+  width = 248,
+  onResizeWidth,
   onChangeShadingMode,
   onToggleOpen,
   onSelectColor,
@@ -498,6 +548,7 @@ export function PalettePanel({
   const [rampEnd, setRampEnd] = useState('#ffffff')
   const [rampSteps, setRampSteps] = useState(5)
   const hexInputRef = useRef<HTMLInputElement | null>(null)
+  const widthResizeRef = useRef<{ startX: number; origWidth: number } | null>(null)
 
   return (
     <div className={`palette-section dock-panel ${open ? 'open' : ''}`} data-testid="palette-panel">
@@ -707,6 +758,29 @@ export function PalettePanel({
           </button>
         </div>
       ) : null}
+      {open && onResizeWidth !== undefined ? (
+        <div
+          className="panel-width-handle"
+          title="Drag to resize palette panel"
+          onPointerDown={(e) => {
+            e.stopPropagation()
+            widthResizeRef.current = { startX: e.clientX, origWidth: width }
+            e.currentTarget.setPointerCapture(e.pointerId)
+          }}
+          onPointerMove={(e) => {
+            if (widthResizeRef.current === null) return
+            onResizeWidth(
+              Math.max(180, Math.min(380, widthResizeRef.current.origWidth + e.clientX - widthResizeRef.current.startX)),
+            )
+          }}
+          onPointerUp={(e) => {
+            widthResizeRef.current = null
+            if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+              e.currentTarget.releasePointerCapture(e.pointerId)
+            }
+          }}
+        />
+      ) : null}
     </div>
   )
 }
@@ -746,6 +820,8 @@ const GESTURE_OPTIONS: Array<{ value: GestureAction; label: string }> = [
 interface GesturePadPanelProps {
   readonly open: boolean
   readonly config: GestureConfig
+  readonly width?: number
+  readonly onResizeWidth?: (width: number) => void
   readonly onUpdateConfig: (next: GestureConfig) => void
   readonly onToggleOpen: () => void
   readonly onTriggerAction: (action: GestureAction) => void
@@ -754,12 +830,15 @@ interface GesturePadPanelProps {
 export function GesturePadPanel({
   open,
   config,
+  width = 148,
+  onResizeWidth,
   onUpdateConfig,
   onToggleOpen,
   onTriggerAction,
 }: GesturePadPanelProps) {
   const [infoOpen, setInfoOpen] = useState(false)
   const swipeOriginRef = useRef<Point | null>(null)
+  const widthResizeRef = useRef<{ startX: number; origWidth: number } | null>(null)
 
   function handlePointerUp(event: ReactPointerEvent<HTMLDivElement>): void {
     const origin = swipeOriginRef.current
@@ -833,6 +912,29 @@ export function GesturePadPanel({
           </div>
         )
       ) : null}
+      {open && onResizeWidth !== undefined ? (
+        <div
+          className="panel-width-handle"
+          title="Drag to resize gesture pad"
+          onPointerDown={(e) => {
+            e.stopPropagation()
+            widthResizeRef.current = { startX: e.clientX, origWidth: width }
+            e.currentTarget.setPointerCapture(e.pointerId)
+          }}
+          onPointerMove={(e) => {
+            if (widthResizeRef.current === null) return
+            onResizeWidth(
+              Math.max(110, Math.min(260, widthResizeRef.current.origWidth + e.clientX - widthResizeRef.current.startX)),
+            )
+          }}
+          onPointerUp={(e) => {
+            widthResizeRef.current = null
+            if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+              e.currentTarget.releasePointerCapture(e.pointerId)
+            }
+          }}
+        />
+      ) : null}
     </div>
   )
 }
@@ -866,6 +968,8 @@ export function SymmetryPanel({
   onRemoveGroup,
   onClose,
 }: SymmetryPanelProps) {
+  const [panelWidth, setPanelWidth] = useState(268)
+  const symResizeRef = useRef<{ startX: number; origWidth: number } | null>(null)
   if (!open) return null
   const selected = groups.find((g) => g.id === selectedGroupId) ?? groups[0]
   if (selected === undefined) return null
@@ -874,6 +978,7 @@ export function SymmetryPanel({
     <section
       className="symmetry-panel"
       data-testid="symmetry-panel"
+      style={{ width: `${panelWidth}px` }}
       onPointerDown={(e) => e.stopPropagation()}
     >
       <header className="dock-head">
@@ -981,6 +1086,29 @@ export function SymmetryPanel({
         <button type="button" onClick={onAddGroup}>
           + Add
         </button>
+        <span
+          className="resize-corner"
+          title="Drag to resize symmetry panel"
+          onPointerDown={(e) => {
+            e.stopPropagation()
+            symResizeRef.current = { startX: e.clientX, origWidth: panelWidth }
+            e.currentTarget.setPointerCapture(e.pointerId)
+          }}
+          onPointerMove={(e) => {
+            if (symResizeRef.current === null) return
+            setPanelWidth(
+              Math.max(220, Math.min(400, symResizeRef.current.origWidth + e.clientX - symResizeRef.current.startX)),
+            )
+          }}
+          onPointerUp={(e) => {
+            symResizeRef.current = null
+            if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+              e.currentTarget.releasePointerCapture(e.pointerId)
+            }
+          }}
+        >
+          <Icon name="resize" />
+        </span>
       </div>
     </section>
   )

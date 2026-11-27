@@ -78,6 +78,7 @@ import {
   replaceColorInWorking,
   replaceDocumentPalette,
   resolveColorIndex,
+  resolveStrokeOpacityParams,
   rotateWorkingBuffer90,
   sampleComposite,
   screenToPixel,
@@ -117,7 +118,7 @@ import {
   scaleRgbaNearest,
 } from './editor/export'
 import { drawEditorCanvas } from './editor/render'
-import { Icon } from './editor/icons'
+import { Icon, type IconName } from './editor/icons'
 import {
   deleteProjectFromGallery,
   deserializeDocument,
@@ -134,6 +135,17 @@ import { SettingsModal, type WorkspacePreferences } from './editor/components/Se
 import { GalleryOverlay } from './editor/components/GalleryOverlay'
 import { TimelinePanel } from './editor/components/TimelinePanel'
 import { SelectionOptionsBar, type WandOptions } from './editor/components/SelectionOptionsBar'
+import {
+  BrushSizeBoardPopover,
+  SliderBookmarkPopover,
+  VerticalPixelSlider,
+} from './editor/components/SliderPopovers'
+import { QuickActionMenu } from './editor/components/QuickActionMenu'
+import {
+  createDocumentFromImageFile,
+  extractDroppedImageFiles,
+  importImageFileAsLayer,
+} from './editor/imageDrop'
 import {
   GesturePadPanel,
   PalettePanel,
@@ -176,7 +188,10 @@ interface PanSession {
 
 interface GestureSession {
   readonly distance: number
+  readonly angle: number
   readonly center: Point
+  readonly startTime: number
+  readonly startDistance: number
 }
 
 function fitZoom(size: number): number {
@@ -187,8 +202,24 @@ function distance(left: Point, right: Point): number {
   return Math.hypot(left.x - right.x, left.y - right.y)
 }
 
+function angleBetween(left: Point, right: Point): number {
+  return Math.atan2(right.y - left.y, right.x - left.x)
+}
+
 function midpoint(left: Point, right: Point): Point {
   return { x: (left.x + right.x) / 2, y: (left.y + right.y) / 2 }
+}
+
+const TOOL_ICON_MAP: Record<ToolId, IconName> = {
+  move: 'move',
+  brush: 'brush',
+  eraser: 'eraser',
+  line: 'line',
+  rect: 'rect',
+  selection: 'selection',
+  fill: 'fill',
+  eyedropper: 'eyedropper',
+  pan: 'hand',
 }
 
 const TOOL_LABELS: Record<ToolId, string> = {
@@ -215,6 +246,16 @@ const DEFAULT_PREFS: WorkspacePreferences = {
   tiledMode: false,
   pixelPerfect: false,
   returnAfterEyedropper: false,
+  sliderQuickTool: 'eyedropper',
+  sizeBookmarks: [1, 2, 4, 8, 16],
+  opacityBookmarks: [0, 25, 50, 75, 100],
+  quickPinchFit: true,
+  canvasRotationEnabled: true,
+  threeFingerSlide: 'size-opacity',
+  swipeNavigateFrames: true,
+  longPressEyedropper: true,
+  pencilSqueezeMode: 'tool-customization',
+  pencilDoubleTapAction: 'eraser',
   onionSkin: {
     enabled: false,
     backward: 1,
@@ -258,6 +299,7 @@ export default function App() {
 
   const [zoom, setZoom] = useState(() => fitZoom(32))
   const [pan, setPan] = useState<Point>({ x: 0, y: 0 })
+  const [canvasRotation, setCanvasRotation] = useState(0)
   const [pointer, setPointer] = useState<Point | null>(null)
   const [status, setStatus] = useState('Ready')
   const [toast, setToast] = useState<string | null>(null)
@@ -277,6 +319,14 @@ export default function App() {
   const [colorPickerOpen, setColorPickerOpen] = useState(false)
   const [moreToolsOpen, setMoreToolsOpen] = useState(false)
   const [zoomMenuOpen, setZoomMenuOpen] = useState(false)
+  const [noUiMode, setNoUiMode] = useState(false)
+  const [bookmarkPopover, setBookmarkPopover] = useState<'size' | 'opacity' | null>(null)
+  const [sizeBoardOpen, setSizeBoardOpen] = useState(false)
+  const [squeezeMenuOpen, setSqueezeMenuOpen] = useState(false)
+  const [dockHeight, setDockHeight] = useState(170)
+  const [gestureWidth, setGestureWidth] = useState(148)
+  const [paletteWidth, setPaletteWidth] = useState(248)
+  const [canvasDropActive, setCanvasDropActive] = useState(false)
 
   const [layersOpen, setLayersOpen] = useState(true)
   const [gestureOpen, setGestureOpen] = useState(true)
@@ -338,11 +388,46 @@ export default function App() {
     selectionSnapshot: EditorSelection | null
   } | null>(null)
   const symKnobDragRef = useRef<{ id: number; kind: 'center' | 'rotate' } | null>(null)
-  const tempZoomRestoreRef = useRef<{ zoom: number; timer: number | null; held: boolean } | null>(null)
+  const tempZoomRestoreRef = useRef<{
+    zoom: number
+    pan: Point
+    timer: number | null
+    held: boolean
+  } | null>(null)
+  const squeezeHoverActionRef = useRef<(() => void) | null>(null)
+  const sliderQuickRef = useRef<{
+    prevTool: ToolId
+    quickTool: ToolId
+    timer: number | null
+    held: boolean
+  } | null>(null)
+  const touchTapStateRef = useRef<{
+    maxCount: number
+    startTime: number
+    moved: boolean
+    startPoints: Map<number, Point>
+    holdTimer: number | null
+    repeatTimer: number | null
+    holdTriggered: boolean
+  } | null>(null)
+  const threeFingerSlideRef = useRef<{
+    originCenter: Point
+    startSize: number
+    startOpacity: number
+    frameSwitched: boolean
+  } | null>(null)
+  const longPressPickerRef = useRef<{
+    pointerId: number
+    startClient: Point
+    timer: number | null
+    active: boolean
+  } | null>(null)
+  const lastSingleTapRef = useRef<{ time: number; point: Point } | null>(null)
 
   const spaceRef = useRef(false)
   const zoomRef = useRef(zoom)
   const panStateRef = useRef(pan)
+  const canvasRotationRef = useRef(canvasRotation)
   const toolRef = useRef(tool)
   const shapeModeRef = useRef(shapeMode)
   const brushModeRef = useRef(brushMode)
@@ -364,6 +449,7 @@ export default function App() {
 
   useEffect(() => { zoomRef.current = zoom }, [zoom])
   useEffect(() => { panStateRef.current = pan }, [pan])
+  useEffect(() => { canvasRotationRef.current = canvasRotation }, [canvasRotation])
   useEffect(() => { toolRef.current = tool }, [tool])
   useEffect(() => { shapeModeRef.current = shapeMode }, [shapeMode])
   useEffect(() => { brushModeRef.current = brushMode }, [brushMode])
@@ -766,6 +852,11 @@ export default function App() {
         commitPolygonSelection()
         return
       }
+      if (event.key === 'Tab') {
+        event.preventDefault()
+        setNoUiMode((v) => !v)
+        return
+      }
       if (event.key === 'Escape') {
         if (polygonDraftRef.current.length > 0) {
           cancelPolygonSelection()
@@ -776,6 +867,10 @@ export default function App() {
         setColorPickerOpen(false)
         setMoreToolsOpen(false)
         setZoomMenuOpen(false)
+        setBookmarkPopover(null)
+        setSizeBoardOpen(false)
+        setSqueezeMenuOpen(false)
+        if (noUiMode) setNoUiMode(false)
         return
       }
       if (event.code === 'Space') {
@@ -793,6 +888,7 @@ export default function App() {
       else if (key === 'r') selectTool('rect')
       else if (key === 's') selectTool('selection')
       else if (key === 'm' || key === 'v') selectTool('move')
+      else if (key === 'q') setSqueezeMenuOpen((v) => !v)
       else if (event.key === '[') setBrushSize((s) => Math.max(1, s - 1))
       else if (event.key === ']') setBrushSize((s) => Math.min(32, s + 1))
     }
@@ -829,7 +925,20 @@ export default function App() {
   function canvasPoint(event: { clientX: number; clientY: number }): Point {
     const bounds = canvasRef.current?.getBoundingClientRect()
     if (bounds === undefined) return { x: 0, y: 0 }
-    return { x: event.clientX - bounds.left, y: event.clientY - bounds.top }
+    if (canvasRotationRef.current === 0) {
+      return { x: event.clientX - bounds.left, y: event.clientY - bounds.top }
+    }
+    const cx = bounds.left + bounds.width / 2
+    const cy = bounds.top + bounds.height / 2
+    const dx = event.clientX - cx
+    const dy = event.clientY - cy
+    const rad = (-canvasRotationRef.current * Math.PI) / 180
+    const cos = Math.cos(rad)
+    const sin = Math.sin(rad)
+    return {
+      x: dx * cos - dy * sin + (width * zoomRef.current) / 2,
+      y: dx * sin + dy * cos + (height * zoomRef.current) / 2,
+    }
   }
 
   function documentPoint(event: { clientX: number; clientY: number }): Point {
@@ -896,16 +1005,25 @@ export default function App() {
     }
 
     const activeTool = toolRef.current
-    const erasing = activeTool === 'eraser'
-    const resolution = erasing ? null : resolveColorIndex(current.document, activeColor)
-    const paletteIndex = resolution?.index ?? (erasing ? 0 : undefined)
-    if (paletteIndex === undefined) {
+    const rawOpacity = brushOpacityRef.current
+    const zeroOpacityErase =
+      rawOpacity <= 0 && (activeTool === 'brush' || activeTool === 'line' || activeTool === 'rect')
+    const initialErasing = activeTool === 'eraser' || zeroOpacityErase
+    const resolution = initialErasing ? null : resolveColorIndex(current.document, activeColor)
+    const opacityParams = resolveStrokeOpacityParams(
+      activeTool,
+      rawOpacity,
+      resolution?.index ?? 0,
+    )
+    if (!opacityParams.actingAsEraser && resolution === null) {
       setStatus('Palette is full — choose an existing color')
       return
     }
+    const erasing = opacityParams.actingAsEraser
+    const paletteIndex = opacityParams.paletteIndex
     const colorDocument = resolution?.document ?? current.document
     const size = brushSizeRef.current
-    const opacity = brushOpacityRef.current
+    const opacity = opacityParams.opacity
     const activeBrushMode = erasing
       ? brushModeRef.current === 'round'
         ? 'round'
@@ -920,7 +1038,7 @@ export default function App() {
     const isContour = activeTool === 'brush' && activeBrushMode === 'contour'
     const isPixelPerfect =
       prefsRef.current.pixelPerfect &&
-      activeTool === 'brush' &&
+      (activeTool === 'brush' || activeTool === 'eraser') &&
       size === 1 &&
       (activeBrushMode === 'square' || activeBrushMode === 'round')
     const needsBase = isShape || isPixelPerfect || isContour
@@ -970,7 +1088,9 @@ export default function App() {
     )
 
     const label = erasing
-      ? 'Erase'
+      ? zeroOpacityErase
+        ? 'Erase (0% opacity)'
+        : 'Erase'
       : activeTool === 'line'
         ? 'Line'
         : activeTool === 'rect'
@@ -1243,12 +1363,49 @@ export default function App() {
     )
   }
 
+  function clearTouchTimers(): void {
+    const state = touchTapStateRef.current
+    if (state === null) return
+    if (state.holdTimer !== null) {
+      window.clearTimeout(state.holdTimer)
+      state.holdTimer = null
+    }
+    if (state.repeatTimer !== null) {
+      window.clearInterval(state.repeatTimer)
+      state.repeatTimer = null
+    }
+  }
+
+  function clearLongPressTimer(): void {
+    const lp = longPressPickerRef.current
+    if (lp !== null && lp.timer !== null) {
+      window.clearTimeout(lp.timer)
+      lp.timer = null
+    }
+  }
+
+  function sampleQuickEyedropperAt(clientX: number, clientY: number): void {
+    const pt = documentPoint({ clientX, clientY })
+    if (!pixelInsideDocument(documentModel, pt)) return
+    const sampled = sampleComposite(documentModel, pt.x, pt.y)
+    if (sampled !== null && sampled.a > 0) {
+      const color = colorToHex(sampled)
+      selectColor(color)
+      setStatus(`Quick picker sampled ${color}`)
+    }
+  }
+
   function beginGesture(): void {
     if (strokeRef.current !== null) {
       strokeRef.current = null
       const canvas = canvasRef.current
       if (canvas !== null) {
-        drawEditorCanvas(canvas, composite, width, height, zoom)
+        drawEditorCanvas(canvas, composite, width, height, zoom, {
+          showPixelGrid: prefsRef.current.showPixelGrid,
+          gridThreshold: prefsRef.current.gridThreshold,
+          tiledMode: prefsRef.current.tiledMode,
+          checkerLight: prefsRef.current.theme === 'pixquare-classic',
+        })
       }
     }
     panRef.current = null
@@ -1256,9 +1413,13 @@ export default function App() {
     if (points.length < 2) return
     const [first, second] = points
     if (first === undefined || second === undefined) return
+    const initialDist = distance(first, second)
     gestureRef.current = {
-      distance: distance(first, second),
+      distance: initialDist,
+      angle: angleBetween(first, second),
       center: midpoint(first, second),
+      startTime: performance.now(),
+      startDistance: initialDist,
     }
   }
 
@@ -1270,6 +1431,19 @@ export default function App() {
     if (first === undefined || second === undefined) return
     if (gesture.distance <= 0) return
 
+    const currentDist = distance(first, second)
+    if (
+      prefsRef.current.quickPinchFit &&
+      gesture.startDistance > 36 &&
+      currentDist / gesture.startDistance <= 0.62 &&
+      performance.now() - gesture.startTime <= 260
+    ) {
+      gestureRef.current = null
+      fitView()
+      notify('Quick pinch: fit canvas')
+      return
+    }
+
     const currentCenter = midpoint(first, second)
     const nextPan = {
       x: panStateRef.current.x + currentCenter.x - gesture.center.x,
@@ -1278,23 +1452,171 @@ export default function App() {
     panStateRef.current = nextPan
     setPan(nextPan)
 
+    const currentAngle = angleBetween(first, second)
+    if (prefsRef.current.canvasRotationEnabled) {
+      let deltaRad = currentAngle - gesture.angle
+      if (deltaRad > Math.PI) deltaRad -= Math.PI * 2
+      if (deltaRad < -Math.PI) deltaRad += Math.PI * 2
+      const deltaDeg = (deltaRad * 180) / Math.PI
+      if (Math.abs(deltaDeg) > 0.2) {
+        setCanvasRotation((r) => ((r + deltaDeg) % 360))
+      }
+    }
+
     const local = localPoint({ clientX: currentCenter.x, clientY: currentCenter.y })
-    zoomAt(local.x, local.y, distance(first, second) / gesture.distance)
+    zoomAt(local.x, local.y, currentDist / gesture.distance)
     gestureRef.current = {
-      distance: distance(first, second),
+      distance: currentDist,
+      angle: currentAngle,
       center: currentCenter,
+      startTime: gesture.startTime,
+      startDistance: gesture.startDistance,
+    }
+  }
+
+  function runPencilDoubleTap(): void {
+    const action = prefsRef.current.pencilDoubleTapAction
+    if (action === 'eraser') {
+      selectTool(toolRef.current === 'eraser' ? 'brush' : 'eraser')
+    } else if (action === 'eyedropper') {
+      selectTool(toolRef.current === 'eyedropper' ? previousTool : 'eyedropper')
+    } else if (action === 'grid') {
+      setPrefs((p) => {
+        const next = !p.showPixelGrid
+        notify(next ? 'Pixel grid ON' : 'Pixel grid OFF')
+        return { ...p, showPixelGrid: next }
+      })
+    } else if (action === 'undo') {
+      handleUndo()
     }
   }
 
   function handlePointerDown(event: ReactPointerEvent<HTMLDivElement>): void {
+    if (event.pointerType === 'pen') {
+      // Apple Pencil Pro squeeze button (button 5 / buttons bit 32)
+      if (event.button === 5 || (event.buttons & 32) !== 0) {
+        event.preventDefault()
+        setSqueezeMenuOpen(true)
+        event.currentTarget.setPointerCapture(event.pointerId)
+        return
+      }
+      // Apple Pencil double-tap secondary button
+      if (event.button === 2) {
+        event.preventDefault()
+        runPencilDoubleTap()
+        return
+      }
+    }
+
     if (event.pointerType === 'touch') {
       touchesRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
       event.currentTarget.setPointerCapture(event.pointerId)
-      if (touchesRef.current.size === 2) {
-        beginGesture()
+      const count = touchesRef.current.size
+
+      if (count === 1) {
+        const starts = new Map<number, Point>([[event.pointerId, { x: event.clientX, y: event.clientY }]])
+        touchTapStateRef.current = {
+          maxCount: 1,
+          startTime: performance.now(),
+          moved: false,
+          startPoints: starts,
+          holdTimer: null,
+          repeatTimer: null,
+          holdTriggered: false,
+        }
+        if (prefsRef.current.longPressEyedropper) {
+          clearLongPressTimer()
+          const lpClient = { x: event.clientX, y: event.clientY }
+          const lpTimer = window.setTimeout(() => {
+            const lp = longPressPickerRef.current
+            if (lp === null || lp.pointerId !== event.pointerId || touchesRef.current.size !== 1) return
+            lp.active = true
+            strokeRef.current = null
+            selectionStartRef.current = null
+            if (canvasRef.current !== null) {
+              drawEditorCanvas(canvasRef.current, composite, width, height, zoomRef.current, {
+                showPixelGrid: prefsRef.current.showPixelGrid,
+                gridThreshold: prefsRef.current.gridThreshold,
+                tiledMode: prefsRef.current.tiledMode,
+                checkerLight: prefsRef.current.theme === 'pixquare-classic',
+              })
+            }
+            sampleQuickEyedropperAt(lp.startClient.x, lp.startClient.y)
+          }, 480)
+          longPressPickerRef.current = {
+            pointerId: event.pointerId,
+            startClient: lpClient,
+            timer: lpTimer,
+            active: false,
+          }
+        }
+      } else {
+        clearLongPressTimer()
+        longPressPickerRef.current = null
+        clearTouchTimers()
+        if (touchTapStateRef.current !== null) {
+          touchTapStateRef.current.maxCount = Math.max(touchTapStateRef.current.maxCount, count)
+          touchTapStateRef.current.startPoints.set(event.pointerId, { x: event.clientX, y: event.clientY })
+          if (count === 2 || count === 3) {
+            const modeCount = count
+            touchTapStateRef.current.holdTimer = window.setTimeout(() => {
+              const st = touchTapStateRef.current
+              if (st === null || st.moved || touchesRef.current.size !== modeCount) return
+              st.holdTriggered = true
+              gestureRef.current = null
+              if (modeCount === 2) handleUndo()
+              else handleRedo()
+              st.repeatTimer = window.setInterval(() => {
+                if (modeCount === 2) handleUndo()
+                else handleRedo()
+              }, 150)
+            }, 420)
+          }
+        }
+        if (count === 2) {
+          threeFingerSlideRef.current = null
+          beginGesture()
+          return
+        }
+        if (count === 3) {
+          gestureRef.current = null
+          const pts = [...touchesRef.current.values()]
+          const cx = pts.reduce((sum, p) => sum + p.x, 0) / pts.length
+          const cy = pts.reduce((sum, p) => sum + p.y, 0) / pts.length
+          threeFingerSlideRef.current = {
+            originCenter: { x: cx, y: cy },
+            startSize: brushSizeRef.current,
+            startOpacity: brushOpacityRef.current,
+            frameSwitched: false,
+          }
+          return
+        }
         return
       }
-      if (touchesRef.current.size > 2) return
+    } else if (event.pointerType === 'pen' && prefsRef.current.longPressEyedropper) {
+      clearLongPressTimer()
+      const lpClient = { x: event.clientX, y: event.clientY }
+      const lpTimer = window.setTimeout(() => {
+        const lp = longPressPickerRef.current
+        if (lp === null || lp.pointerId !== event.pointerId) return
+        lp.active = true
+        strokeRef.current = null
+        if (canvasRef.current !== null) {
+          drawEditorCanvas(canvasRef.current, composite, width, height, zoomRef.current, {
+            showPixelGrid: prefsRef.current.showPixelGrid,
+            gridThreshold: prefsRef.current.gridThreshold,
+            tiledMode: prefsRef.current.tiledMode,
+            checkerLight: prefsRef.current.theme === 'pixquare-classic',
+          })
+        }
+        sampleQuickEyedropperAt(lp.startClient.x, lp.startClient.y)
+      }, 480)
+      longPressPickerRef.current = {
+        pointerId: event.pointerId,
+        startClient: lpClient,
+        timer: lpTimer,
+        active: false,
+      }
     }
 
     if (spaceRef.current || toolRef.current === 'pan' || event.button === 1) {
@@ -1462,7 +1784,28 @@ export default function App() {
   function handlePointerMove(event: ReactPointerEvent<HTMLDivElement>): void {
     if (event.pointerType === 'touch' && touchesRef.current.has(event.pointerId)) {
       touchesRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
+      const tapSt = touchTapStateRef.current
+      if (tapSt !== null && !tapSt.moved) {
+        const orig = tapSt.startPoints.get(event.pointerId)
+        if (orig !== undefined && Math.hypot(event.clientX - orig.x, event.clientY - orig.y) > 12) {
+          tapSt.moved = true
+          clearTouchTimers()
+        }
+      }
     }
+
+    const lp = longPressPickerRef.current
+    if (lp !== null && lp.pointerId === event.pointerId) {
+      if (lp.active) {
+        sampleQuickEyedropperAt(event.clientX, event.clientY)
+        return
+      }
+      if (Math.hypot(event.clientX - lp.startClient.x, event.clientY - lp.startClient.y) > 6) {
+        clearLongPressTimer()
+        longPressPickerRef.current = null
+      }
+    }
+
     const point = documentPoint(event)
     setPointer(point)
 
@@ -1485,6 +1828,32 @@ export default function App() {
           return { ...g, angle: deg }
         }),
       )
+      return
+    }
+
+    if (touchesRef.current.size === 3 && threeFingerSlideRef.current !== null) {
+      const pts = [...touchesRef.current.values()]
+      const cx = pts.reduce((sum, p) => sum + p.x, 0) / pts.length
+      const cy = pts.reduce((sum, p) => sum + p.y, 0) / pts.length
+      const slide = threeFingerSlideRef.current
+      const dx = cx - slide.originCenter.x
+      const dy = cy - slide.originCenter.y
+      if (Math.hypot(dx, dy) > 12) {
+        if (
+          !slide.frameSwitched &&
+          ((prefsRef.current.swipeNavigateFrames &&
+            Math.abs(dx) > 48 &&
+            Math.abs(dx) > Math.abs(dy) * 1.4) ||
+            (prefsRef.current.threeFingerSlide === 'frames' && Math.abs(dx) > 40))
+        ) {
+          stepEditorFrame(dx < 0 ? 1 : -1)
+          slide.frameSwitched = true
+          notify(dx < 0 ? 'Next frame' : 'Previous frame')
+        } else if (prefsRef.current.threeFingerSlide === 'size-opacity') {
+          setBrushSize(Math.max(1, Math.min(32, Math.round(slide.startSize + dx / 14))))
+          setBrushOpacity(Math.max(0, Math.min(100, Math.round(slide.startOpacity - dy / 2))))
+        }
+      }
       return
     }
 
@@ -1630,9 +1999,87 @@ export default function App() {
       return
     }
 
+    if (event.pointerType === 'pen' && squeezeMenuOpen && squeezeHoverActionRef.current !== null) {
+      const act = squeezeHoverActionRef.current
+      squeezeHoverActionRef.current = null
+      act()
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId)
+      }
+      return
+    }
+
+    const lp = longPressPickerRef.current
+    if (lp !== null && lp.pointerId === event.pointerId) {
+      clearLongPressTimer()
+      longPressPickerRef.current = null
+      if (lp.active) {
+        if (event.pointerType === 'touch') {
+          touchesRef.current.delete(event.pointerId)
+          clearTouchTimers()
+          touchTapStateRef.current = null
+        }
+        if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+          event.currentTarget.releasePointerCapture(event.pointerId)
+        }
+        return
+      }
+    }
+
     if (event.pointerType === 'touch') {
       touchesRef.current.delete(event.pointerId)
       if (touchesRef.current.size < 2) gestureRef.current = null
+      if (touchesRef.current.size < 3) threeFingerSlideRef.current = null
+
+      if (touchesRef.current.size === 0 && touchTapStateRef.current !== null) {
+        const st = touchTapStateRef.current
+        clearTouchTimers()
+        touchTapStateRef.current = null
+        const elapsed = performance.now() - st.startTime
+        if (!cancelled && !st.moved && !st.holdTriggered && elapsed < 360) {
+          if (st.maxCount === 2) {
+            handleUndo()
+            if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+              event.currentTarget.releasePointerCapture(event.pointerId)
+            }
+            return
+          }
+          if (st.maxCount === 3) {
+            handleRedo()
+            if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+              event.currentTarget.releasePointerCapture(event.pointerId)
+            }
+            return
+          }
+          if (st.maxCount === 4) {
+            setNoUiMode((v) => !v)
+            if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+              event.currentTarget.releasePointerCapture(event.pointerId)
+            }
+            return
+          }
+          if (st.maxCount === 1) {
+            const now = performance.now()
+            const prev = lastSingleTapRef.current
+            if (
+              prev !== null &&
+              now - prev.time < 300 &&
+              Math.hypot(event.clientX - prev.point.x, event.clientY - prev.point.y) < 24
+            ) {
+              lastSingleTapRef.current = null
+              if (
+                toolRef.current === 'selection' &&
+                selectionTypeRef.current === 'polygon' &&
+                polygonDraftRef.current.length >= 3
+              ) {
+                commitPolygonSelection()
+              }
+            } else {
+              lastSingleTapRef.current = { time: now, point: { x: event.clientX, y: event.clientY } }
+            }
+          }
+        }
+      }
     }
 
     const panning = panRef.current
@@ -2210,6 +2657,7 @@ export default function App() {
   function fitView(): void {
     setZoom(fitZoom(Math.max(width, height)))
     setPan({ x: 0, y: 0 })
+    setCanvasRotation(0)
     panStateRef.current = { x: 0, y: 0 }
     notify('View reset')
   }
@@ -2270,9 +2718,9 @@ export default function App() {
   }
 
   // Reference image helpers
-  function addReferenceFiles(files: FileList | null): void {
-    if (files === null || files.length === 0) return
-    const added: ReferenceImage[] = [...files].map((file, idx) => ({
+  function addDroppedReferenceFiles(files: readonly File[]): void {
+    if (files.length === 0) return
+    const added: ReferenceImage[] = files.map((file, idx) => ({
       id: crypto.randomUUID(),
       name: file.name,
       url: URL.createObjectURL(file),
@@ -2286,6 +2734,42 @@ export default function App() {
     if (first !== undefined) setActiveReferenceId(first.id)
     setReferenceOpen(true)
     notify(`Imported ${added.length} reference image${added.length === 1 ? '' : 's'}`)
+  }
+
+  function addReferenceFiles(files: FileList | null): void {
+    if (files === null || files.length === 0) return
+    addDroppedReferenceFiles([...files])
+  }
+
+  function handleDropImageAsLayer(file: File): void {
+    void importImageFileAsLayer(documentModel, file).then((res) => {
+      if (res === null) {
+        notify(`Could not decode image "${file.name}"`)
+        return
+      }
+      commitDocument(
+        { document: res.document, activeLayerId: res.layerId },
+        `Imported "${file.name}" as layer`,
+      )
+    })
+  }
+
+  function handleDropImageAsArtwork(file: File): void {
+    void createDocumentFromImageFile(file).then((snap) => {
+      if (snap === null) {
+        notify(`Could not decode image "${file.name}"`)
+        return
+      }
+      setHistory(createHistory(snap))
+      const comp = compositeDocument(snap.document)
+      setGalleryEntries(saveProjectToGallery(snap.document, comp))
+      setZoom(fitZoom(Math.max(snap.document.canvas.width, snap.document.canvas.height)))
+      setPan({ x: 0, y: 0 })
+      setCanvasRotation(0)
+      setSelection(null)
+      setGalleryOpen(false)
+      notify(`Imported "${snap.document.meta.title}"`)
+    })
   }
 
   function removeReference(id: string): void {
@@ -2358,10 +2842,21 @@ export default function App() {
 
   return (
     <div
-      className={`studio theme-${prefs.theme} ${prefs.leftHanded ? 'left-handed' : ''}`}
+      className={`studio theme-${prefs.theme} ${prefs.leftHanded ? 'left-handed' : ''} ${noUiMode ? 'no-ui' : ''}`}
       data-testid="studio-root"
     >
       <div className={`workspace ${contextOpen ? '' : 'no-context'}`}>
+        {noUiMode ? (
+          <button
+            type="button"
+            className="no-ui-restore-btn bevel-panel"
+            data-testid="restore-ui"
+            title="Restore UI (Tab / 4-finger tap)"
+            onClick={() => setNoUiMode(false)}
+          >
+            Show UI
+          </button>
+        ) : null}
         {/* TOP HUD: B2 Settings Cluster + Document Title + B1 Toolbox */}
         <header className="top-hud">
           <div className="settings-cluster bevel-panel" data-testid="settings-cluster">
@@ -2659,6 +3154,10 @@ export default function App() {
               setLayersOpen(true)
               setPreviewOpen(true)
               setContextOpen(true)
+              setDockHeight(170)
+              setGestureWidth(148)
+              setPaletteWidth(248)
+              setNoUiMode(false)
               setResetTick((t) => t + 1)
               fitView()
               notify('Workspace layout reset')
@@ -2668,49 +3167,117 @@ export default function App() {
         </header>
 
         {/* B3: LEFT STROKE SLIDER RAIL */}
-        <aside className="slider-rail bevel-panel" aria-label="Stroke controls" data-testid="slider-rail">
-          <label className="vslider" title="Brush size ([ / ])">
-            <span className="size-value tabular" data-testid="brush-size-value">
-              {brushSize}px
-            </span>
-            <input
-              data-testid="brush-size"
-              className="vrange"
-              type="range"
+        <aside
+          className={`slider-rail ${
+            tool === 'brush' || tool === 'eraser' || tool === 'line' || tool === 'rect' || tool === 'fill'
+              ? ''
+              : 'inactive-stroke'
+          }`}
+          aria-label="Stroke controls"
+          data-testid="slider-rail"
+        >
+          <div
+            className="vslider"
+            title="Stroke size ([ / ]) · Tap readout for bookmarks · Swipe slider sideways for Size Board"
+          >
+            <div className="slider-head-row">
+              <button
+                type="button"
+                className={`slider-val-btn tabular ${bookmarkPopover === 'size' ? 'active' : ''}`}
+                data-testid="brush-size-value"
+                aria-label="Brush size bookmarks"
+                onClick={() =>
+                  setBookmarkPopover((curr) => (curr === 'size' ? null : 'size'))
+                }
+              >
+                {brushSize}px
+              </button>
+              <button
+                type="button"
+                className={`slider-board-trigger ${sizeBoardOpen ? 'active' : ''}`}
+                data-testid="brush-size-board-trigger"
+                title="Open 1–32px Brush Size Board"
+                aria-label="Open brush size board"
+                onClick={() => setSizeBoardOpen((v) => !v)}
+              >
+                <Icon name="board" />
+              </button>
+            </div>
+            <VerticalPixelSlider
+              testId="brush-size"
+              ariaLabel="Brush size"
               min={1}
               max={32}
               value={brushSize}
-              aria-label="Brush size"
-              onChange={(event) => setBrushSize(Number(event.target.value))}
+              bookmarks={prefs.sizeBookmarks}
+              onChange={setBrushSize}
+              onHorizontalSwipe={() => setSizeBoardOpen(true)}
             />
-          </label>
+          </div>
+
           <button
             type="button"
-            className={`icon-button quick-eyedropper ${tool === 'eyedropper' ? 'active' : ''}`}
+            className={`quick-eyedropper ${tool === prefs.sliderQuickTool ? 'active' : ''}`}
             data-testid="quick-eyedropper"
-            aria-label="Quick eyedropper"
-            title="Quick eyedropper (I)"
-            onClick={() => selectTool('eyedropper')}
+            aria-label={`Quick tool (${prefs.sliderQuickTool})`}
+            title={`Tap or hold for quick ${prefs.sliderQuickTool} (configurable in Settings > Drawing)`}
+            onPointerDown={() => {
+              const prevTool = toolRef.current
+              const quickTool = prefs.sliderQuickTool
+              const timer = window.setTimeout(() => {
+                if (sliderQuickRef.current !== null) {
+                  sliderQuickRef.current.held = true
+                }
+              }, 180)
+              sliderQuickRef.current = { prevTool, quickTool, timer, held: false }
+              selectTool(quickTool)
+            }}
+            onPointerUp={() => {
+              const st = sliderQuickRef.current
+              if (st === null) return
+              if (st.timer !== null) window.clearTimeout(st.timer)
+              if (st.held) {
+                setTool(st.prevTool)
+                notify(`Restored ${st.prevTool}`)
+              }
+              sliderQuickRef.current = null
+            }}
+            onPointerCancel={() => {
+              const st = sliderQuickRef.current
+              if (st === null) return
+              if (st.timer !== null) window.clearTimeout(st.timer)
+              if (st.held) setTool(st.prevTool)
+              sliderQuickRef.current = null
+            }}
           >
-            <Icon name="eyedropper" />
+            <Icon name={TOOL_ICON_MAP[prefs.sliderQuickTool]} />
           </button>
+
           {prefs.showOpacity ? (
-            <label className="vslider" title="Stroke opacity. Indexed color dithers below 100%.">
-              <span className="size-value tabular" data-testid="brush-opacity-value">
+            <div className="vslider" title="Stroke opacity. 0% erases on drawing tools; <100% dithers.">
+              <button
+                type="button"
+                className={`slider-val-btn tabular ${bookmarkPopover === 'opacity' ? 'active' : ''}`}
+                data-testid="brush-opacity-value"
+                aria-label="Opacity bookmarks"
+                onClick={() =>
+                  setBookmarkPopover((curr) => (curr === 'opacity' ? null : 'opacity'))
+                }
+              >
                 {brushOpacity}%
-              </span>
-              <input
-                data-testid="brush-opacity"
-                className="vrange"
-                type="range"
+              </button>
+              <VerticalPixelSlider
+                testId="brush-opacity"
+                ariaLabel="Stroke opacity"
                 min={0}
                 max={100}
                 value={brushOpacity}
-                aria-label="Stroke opacity"
-                onChange={(event) => setBrushOpacity(Number(event.target.value))}
+                bookmarks={prefs.opacityBookmarks}
+                onChange={setBrushOpacity}
               />
-            </label>
+            </div>
           ) : null}
+
           {prefs.showHistoryButtons ? (
             <div className="history-pair">
               <button
@@ -2718,6 +3285,7 @@ export default function App() {
                 className="icon-button"
                 data-testid="undo"
                 aria-label="Undo"
+                title="Undo (2-finger tap)"
                 disabled={!canUndo(history)}
                 onClick={handleUndo}
               >
@@ -2728,6 +3296,7 @@ export default function App() {
                 className="icon-button"
                 data-testid="redo"
                 aria-label="Redo"
+                title="Redo (3-finger tap)"
                 disabled={!canRedo(history)}
                 onClick={handleRedo}
               >
@@ -2737,9 +3306,91 @@ export default function App() {
           ) : null}
         </aside>
 
+        <SliderBookmarkPopover
+          open={bookmarkPopover === 'size'}
+          label="Size"
+          unit="px"
+          currentValue={brushSize}
+          bookmarks={prefs.sizeBookmarks}
+          topOffsetPx={72}
+          onSelectValue={(val) => setBrushSize(val)}
+          onAddBookmark={(val) =>
+            setPrefs((p) => ({
+              ...p,
+              sizeBookmarks: [...new Set([...p.sizeBookmarks, val])].sort((a, b) => a - b),
+            }))
+          }
+          onRemoveBookmark={(val) =>
+            setPrefs((p) => ({
+              ...p,
+              sizeBookmarks: p.sizeBookmarks.filter((b) => b !== val),
+            }))
+          }
+          onClose={() => setBookmarkPopover(null)}
+        />
+
+        <SliderBookmarkPopover
+          open={bookmarkPopover === 'opacity'}
+          label="Opacity"
+          unit="%"
+          currentValue={brushOpacity}
+          bookmarks={prefs.opacityBookmarks}
+          topOffsetPx={220}
+          onSelectValue={(val) => setBrushOpacity(val)}
+          onAddBookmark={(val) =>
+            setPrefs((p) => ({
+              ...p,
+              opacityBookmarks: [...new Set([...p.opacityBookmarks, val])].sort((a, b) => a - b),
+            }))
+          }
+          onRemoveBookmark={(val) =>
+            setPrefs((p) => ({
+              ...p,
+              opacityBookmarks: p.opacityBookmarks.filter((b) => b !== val),
+            }))
+          }
+          onClose={() => setBookmarkPopover(null)}
+        />
+
+        <BrushSizeBoardPopover
+          open={sizeBoardOpen}
+          brushSize={brushSize}
+          bookmarks={prefs.sizeBookmarks}
+          onSelectSize={(val) => setBrushSize(val)}
+          onToggleBookmark={(val) =>
+            setPrefs((p) => ({
+              ...p,
+              sizeBookmarks: p.sizeBookmarks.includes(val)
+                ? p.sizeBookmarks.filter((b) => b !== val)
+                : [...p.sizeBookmarks, val].sort((a, b) => a - b),
+            }))
+          }
+          onClose={() => setSizeBoardOpen(false)}
+        />
+
+        <QuickActionMenu
+          open={squeezeMenuOpen}
+          mode={prefs.pencilSqueezeMode}
+          activeTool={tool}
+          activeColor={activeColor}
+          paletteColors={documentModel.palette.colors}
+          recentColors={recentColors}
+          shadingMode={shadingMode}
+          onSelectTool={selectTool}
+          onUndo={handleUndo}
+          onRedo={handleRedo}
+          onSelectColor={selectColor}
+          onChangeShadingMode={setShadingMode}
+          onToggleMode={(mode) => setPrefs((p) => ({ ...p, pencilSqueezeMode: mode }))}
+          onHoverActionChange={(act) => {
+            squeezeHoverActionRef.current = act
+          }}
+          onClose={() => setSqueezeMenuOpen(false)}
+        />
+
         {/* CENTER WORKSPACE VIEWPORT */}
         <main
-          className="viewport"
+          className={`viewport ${canvasDropActive ? 'drop-target-active' : ''}`}
           data-testid="viewport"
           ref={viewportRef}
           onPointerDown={handlePointerDown}
@@ -2756,9 +3407,24 @@ export default function App() {
             }
           }}
           onDragOver={(event) => {
-            if (draggedSwatch !== null) event.preventDefault()
+            if (draggedSwatch !== null || event.dataTransfer.types.includes('Files')) {
+              event.preventDefault()
+              if (event.dataTransfer.types.includes('Files')) {
+                setCanvasDropActive(true)
+              }
+            }
           }}
+          onDragLeave={() => setCanvasDropActive(false)}
           onDrop={(event) => {
+            setCanvasDropActive(false)
+            const droppedFiles = extractDroppedImageFiles(event.dataTransfer)
+            if (droppedFiles.length > 0) {
+              event.preventDefault()
+              for (const file of droppedFiles) {
+                handleDropImageAsLayer(file)
+              }
+              return
+            }
             if (draggedSwatch === null) return
             event.preventDefault()
             const dropPt = documentPoint(event)
@@ -2773,7 +3439,7 @@ export default function App() {
             className="canvas-surface"
             style={
               {
-                transform: `translate(${pan.x}px, ${pan.y}px)`,
+                transform: `translate(${pan.x}px, ${pan.y}px) rotate(${canvasRotation}deg)`,
                 '--selection-ants-opacity': marchingAntsOpacity / 100,
               } as CSSProperties
             }
@@ -2969,6 +3635,7 @@ export default function App() {
             }
             onRemove={removeReference}
             onTriggerAdd={() => referenceInputRef.current?.click()}
+            onDropFiles={(files) => addDroppedReferenceFiles(files)}
             onSampleColor={(hex) => {
               selectColor(hex)
               notify(`Sampled ${hex.toUpperCase()} from reference`)
@@ -2985,15 +3652,15 @@ export default function App() {
                 {(
                   [
                     ['rect-outline', 'rect', 'Rectangle outline'],
-                    ['rect-filled', 'rect', 'Filled rectangle'],
+                    ['rect-filled', 'rect-filled', 'Filled rectangle'],
                     ['ellipse-outline', 'ellipse', 'Ellipse outline'],
-                    ['ellipse-filled', 'ellipse', 'Filled ellipse'],
+                    ['ellipse-filled', 'ellipse-filled', 'Filled ellipse'],
                   ] as const
                 ).map(([modeId, icon, label]) => (
                   <button
                     key={modeId}
                     type="button"
-                    className={`icon-button context-mini ${shapeMode === modeId ? 'active' : ''}`}
+                    className={`context-btn ${shapeMode === modeId ? 'active' : ''}`}
                     title={label}
                     aria-label={label}
                     onClick={() => {
@@ -3022,7 +3689,7 @@ export default function App() {
                   <button
                     key={modeId}
                     type="button"
-                    className={`icon-button context-mini ${brushMode === modeId ? 'active' : ''}`}
+                    className={`context-btn ${brushMode === modeId ? 'active' : ''}`}
                     title={label}
                     aria-label={label}
                     onClick={() => {
@@ -3036,7 +3703,7 @@ export default function App() {
                 {brushMode === 'dither' ? (
                   <button
                     type="button"
-                    className="context-pill-btn"
+                    className="context-pill-btn tabular"
                     title="Cycle dither pattern"
                     aria-label="Cycle dither pattern"
                     onClick={() => {
@@ -3064,7 +3731,7 @@ export default function App() {
                 ) : null}
                 <button
                   type="button"
-                  className={`icon-button ${prefs.pixelPerfect ? 'active' : ''}`}
+                  className={`context-btn ${prefs.pixelPerfect ? 'active' : ''}`}
                   title="Pixel-perfect 1px brush"
                   aria-label="Pixel perfect brush"
                   onClick={() =>
@@ -3075,7 +3742,113 @@ export default function App() {
                     })
                   }
                 >
-                  <Icon name="check" />
+                  <Icon name="pixel-perfect" />
+                </button>
+              </div>
+            ) : null}
+
+            {tool === 'eraser' ? (
+              <div className="context-group">
+                <button
+                  type="button"
+                  className={`context-btn ${brushMode !== 'round' ? 'active' : ''}`}
+                  title="Square eraser tip"
+                  aria-label="Square eraser tip"
+                  onClick={() => {
+                    setBrushMode('square')
+                    notify('Square eraser')
+                  }}
+                >
+                  <Icon name="rect" />
+                </button>
+                <button
+                  type="button"
+                  className={`context-btn ${brushMode === 'round' ? 'active' : ''}`}
+                  title="Round eraser tip"
+                  aria-label="Round eraser tip"
+                  onClick={() => {
+                    setBrushMode('round')
+                    notify('Round eraser')
+                  }}
+                >
+                  <Icon name="ellipse" />
+                </button>
+                <button
+                  type="button"
+                  className={`context-btn ${prefs.pixelPerfect ? 'active' : ''}`}
+                  title="Pixel-perfect 1px eraser"
+                  aria-label="Pixel perfect eraser"
+                  onClick={() =>
+                    setPrefs((p) => {
+                      const next = !p.pixelPerfect
+                      notify(next ? 'Pixel-perfect ON' : 'Pixel-perfect OFF')
+                      return { ...p, pixelPerfect: next }
+                    })
+                  }
+                >
+                  <Icon name="pixel-perfect" />
+                </button>
+              </div>
+            ) : null}
+
+            {tool === 'move' ? (
+              <div className="context-group">
+                <button
+                  type="button"
+                  className="context-btn"
+                  title="Flip horizontally"
+                  aria-label="Flip horizontally"
+                  onClick={() =>
+                    applyCelOperation('Flip cel horizontally', (w, doc) =>
+                      flipWorkingBuffer(w, width, height, 'horizontal', doc.palette, selection?.rect ?? null),
+                    )
+                  }
+                >
+                  <Icon name="flip-h" />
+                </button>
+                <button
+                  type="button"
+                  className="context-btn"
+                  title="Flip vertically"
+                  aria-label="Flip vertically"
+                  onClick={() =>
+                    applyCelOperation('Flip cel vertically', (w, doc) =>
+                      flipWorkingBuffer(w, width, height, 'vertical', doc.palette, selection?.rect ?? null),
+                    )
+                  }
+                >
+                  <Icon name="flip-v" />
+                </button>
+                <button
+                  type="button"
+                  className="context-btn"
+                  title="Rotate 90° clockwise"
+                  aria-label="Rotate 90 degrees"
+                  onClick={() =>
+                    applyCelOperation('Rotate cel 90° CW', (w, doc) =>
+                      rotateWorkingBuffer90(w, width, height, doc.palette),
+                    )
+                  }
+                >
+                  <Icon name="rotate-cw" />
+                </button>
+                <button
+                  type="button"
+                  className="context-btn"
+                  title="Clear active cel"
+                  aria-label="Clear active cel"
+                  onClick={() =>
+                    applyCelOperation('Clear active cel', (w, doc) => {
+                      clearSelectionInWorking(
+                        w,
+                        width,
+                        selection?.rect ?? { x: 0, y: 0, width, height },
+                        doc.palette,
+                      )
+                    })
+                  }
+                >
+                  <Icon name="trash" />
                 </button>
               </div>
             ) : null}
@@ -3123,7 +3896,7 @@ export default function App() {
                 </button>
                 <button
                   type="button"
-                  className={`context-pill-btn ${bucketOptions.tolerance > 0 ? 'active' : ''}`}
+                  className={`context-pill-btn tabular ${bucketOptions.tolerance > 0 ? 'active' : ''}`}
                   title="Cycle color tolerance (0 / 16 / 32 / 48)"
                   aria-label="Cycle bucket tolerance"
                   onClick={() =>
@@ -3156,7 +3929,7 @@ export default function App() {
                 {bucketOptions.fillMode !== 'solid' ? (
                   <button
                     type="button"
-                    className={`icon-button ${bucketOptions.ditherPattern !== 'none' ? 'active' : ''}`}
+                    className={`context-btn ${bucketOptions.ditherPattern !== 'none' ? 'active' : ''}`}
                     title="Toggle gradient dithering"
                     aria-label="Toggle gradient dither"
                     onClick={() =>
@@ -3186,7 +3959,7 @@ export default function App() {
                   <button
                     key={typeId}
                     type="button"
-                    className={`icon-button context-mini ${selectionType === typeId ? 'active' : ''}`}
+                    className={`context-btn ${selectionType === typeId ? 'active' : ''}`}
                     title={label}
                     aria-label={label}
                     onClick={() => {
@@ -3227,16 +4000,16 @@ export default function App() {
                 </button>
                 <button
                   type="button"
-                  className="context-pill-btn"
+                  className="context-btn"
                   title="Select all drawn content on current layer (Ctrl+A)"
                   aria-label="Select all layer content"
                   onClick={handleSelectAllLayerContent}
                 >
-                  All
+                  <Icon name="select-all" />
                 </button>
                 <button
                   type="button"
-                  className="context-pill-btn"
+                  className="context-btn"
                   title="Invert selection mask"
                   aria-label="Invert selection"
                   onClick={() => {
@@ -3244,7 +4017,7 @@ export default function App() {
                     notify('Inverted selection')
                   }}
                 >
-                  Inv
+                  <Icon name="invert" />
                 </button>
               </div>
             ) : null}
@@ -3253,7 +4026,7 @@ export default function App() {
               <div className="context-group">
                 <button
                   type="button"
-                  className="icon-button"
+                  className="context-btn"
                   title="Copy selection (Ctrl+C)"
                   aria-label="Copy selection"
                   onClick={handleCopySelection}
@@ -3262,7 +4035,7 @@ export default function App() {
                 </button>
                 <button
                   type="button"
-                  className="icon-button"
+                  className="context-btn"
                   title="Clear selection (Del)"
                   aria-label="Clear selection"
                   onClick={handleClearSelection}
@@ -3272,55 +4045,54 @@ export default function App() {
               </div>
             ) : null}
 
-            <button
-              type="button"
-              className={`icon-button ${prefs.showPixelGrid ? 'active' : ''}`}
-              title="Toggle pixel grid"
-              aria-label="Toggle pixel grid"
-              onClick={() => setPrefs((p) => ({ ...p, showPixelGrid: !p.showPixelGrid }))}
-            >
-              <Icon name="grid" />
-            </button>
-            <button
-              type="button"
-              className={`icon-button ${prefs.tiledMode ? 'active' : ''}`}
-              title="Toggle 3×3 tiled mode"
-              aria-label="Toggle tiled mode"
-              onClick={() => setPrefs((p) => ({ ...p, tiledMode: !p.tiledMode }))}
-            >
-              <Icon name="tiles" />
-            </button>
-            <button
-              type="button"
-              className="icon-button"
-              aria-label="Fit view"
-              title="Fit view"
-              onClick={fitView}
-            >
-              <Icon name="rect" />
-            </button>
-            <button
-              type="button"
-              className={`icon-button ${previewOpen ? 'active' : ''}`}
-              aria-label="Toggle preview"
-              title="Toggle preview"
-              onClick={() => setPreviewOpen((open) => !open)}
-            >
-              <Icon name="eye" />
-            </button>
-            <button
-              type="button"
-              className="icon-button"
-              data-testid="export"
-              aria-label="Export PNG"
-              title="Export PNG"
-              onClick={() => void handleExport()}
-            >
-              <Icon name="export" />
-            </button>
-            <span className="context-tool" data-testid="context-tool">
-              {tool}
-            </span>
+            <div className="context-group context-group-canvas">
+              <button
+                type="button"
+                className={`context-btn ${prefs.showPixelGrid ? 'active' : ''}`}
+                title="Toggle pixel grid"
+                aria-label="Toggle pixel grid"
+                onClick={() => setPrefs((p) => ({ ...p, showPixelGrid: !p.showPixelGrid }))}
+              >
+                <Icon name="grid" />
+              </button>
+              <button
+                type="button"
+                className={`context-btn ${prefs.tiledMode ? 'active' : ''}`}
+                title="Toggle 3×3 tiled mode"
+                aria-label="Toggle tiled mode"
+                onClick={() => setPrefs((p) => ({ ...p, tiledMode: !p.tiledMode }))}
+              >
+                <Icon name="tiles" />
+              </button>
+              <button
+                type="button"
+                className="context-btn"
+                aria-label="Fit view"
+                title="Fit view"
+                onClick={fitView}
+              >
+                <Icon name="fit-view" />
+              </button>
+              <button
+                type="button"
+                className={`context-btn ${previewOpen ? 'active' : ''}`}
+                aria-label="Toggle preview"
+                title="Toggle preview"
+                onClick={() => setPreviewOpen((open) => !open)}
+              >
+                <Icon name="eye" />
+              </button>
+              <button
+                type="button"
+                className="context-btn"
+                data-testid="export"
+                aria-label="Export PNG"
+                title="Export PNG"
+                onClick={() => void handleExport()}
+              >
+                <Icon name="export" />
+              </button>
+            </div>
           </aside>
         ) : null}
 
@@ -3359,10 +4131,19 @@ export default function App() {
         ) : null}
 
         {/* B6 / B7 / B8: BOTTOM DOCK (Gesture Pad + Palette + Combined Timeline/Layers) */}
-        <section className="bottom-dock" aria-label="Dock">
+        <section
+          className="bottom-dock"
+          aria-label="Dock"
+          style={{
+            height: `${dockHeight}px`,
+            gridTemplateColumns: `${gestureWidth}px minmax(180px, ${paletteWidth}px) minmax(300px, 1fr)`,
+          }}
+        >
           <GesturePadPanel
             open={gestureOpen}
             config={gestureConfig}
+            width={gestureWidth}
+            onResizeWidth={setGestureWidth}
             onUpdateConfig={setGestureConfig}
             onToggleOpen={() => setGestureOpen((open) => !open)}
             onTriggerAction={runGestureAction}
@@ -3373,6 +4154,8 @@ export default function App() {
             colors={documentModel.palette.colors}
             activeColor={activeColor}
             shadingMode={shadingMode}
+            width={paletteWidth}
+            onResizeWidth={setPaletteWidth}
             onChangeShadingMode={(mode) => {
               setShadingMode(mode)
               notify(`Shading mode: ${mode}`)
@@ -3409,6 +4192,8 @@ export default function App() {
             activeLayerId={snapshot.activeLayerId}
             isPlaying={isPlaying}
             onionEnabled={prefs.onionSkin.enabled}
+            dockHeight={dockHeight}
+            onResizeHeight={setDockHeight}
             onToggleOpen={() => setLayersOpen((open) => !open)}
             onSelectLayer={(layerId) =>
               commitDocument({ ...historyRef.current.present, activeLayerId: layerId }, 'Select layer')
@@ -3460,16 +4245,18 @@ export default function App() {
           type="button"
           className={`corner-toggle right-upper bevel-panel ${previewOpen ? 'active' : ''}`}
           aria-label="Preview quick toggle"
-          title="Tap: toggle preview · Hold: temporary 100% zoom"
+          title="Tap: toggle preview · Hold: temporary 100% zoom centered"
           onPointerDown={() => {
             const savedZoom = zoomRef.current
+            const savedPan = { ...panStateRef.current }
             const timer = window.setTimeout(() => {
               if (tempZoomRestoreRef.current !== null) {
                 tempZoomRestoreRef.current.held = true
                 setZoom(1)
+                setPan({ x: 0, y: 0 })
               }
             }, 220)
-            tempZoomRestoreRef.current = { zoom: savedZoom, timer, held: false }
+            tempZoomRestoreRef.current = { zoom: savedZoom, pan: savedPan, timer, held: false }
           }}
           onPointerUp={() => {
             const state = tempZoomRestoreRef.current
@@ -3477,13 +4264,17 @@ export default function App() {
             if (state.timer !== null) window.clearTimeout(state.timer)
             if (state.held) {
               setZoom(state.zoom)
+              setPan(state.pan)
             }
           }}
           onPointerCancel={() => {
             const state = tempZoomRestoreRef.current
             if (state === null) return
             if (state.timer !== null) window.clearTimeout(state.timer)
-            if (state.held) setZoom(state.zoom)
+            if (state.held) {
+              setZoom(state.zoom)
+              setPan(state.pan)
+            }
             tempZoomRestoreRef.current = null
           }}
           onClick={() => {
@@ -3502,8 +4293,19 @@ export default function App() {
           data-testid="toggle-reference"
           aria-label="Reference images"
           aria-pressed={referenceOpen}
-          title="Reference images"
+          title="Reference images (also accepts dropped image files)"
           onClick={() => setReferenceOpen((open) => !open)}
+          onDragOver={(e) => {
+            if (e.dataTransfer.types.includes('Files')) e.preventDefault()
+          }}
+          onDrop={(e) => {
+            const files = extractDroppedImageFiles(e.dataTransfer)
+            if (files.length > 0) {
+              e.preventDefault()
+              e.stopPropagation()
+              addDroppedReferenceFiles(files)
+            }
+          }}
         >
           <Icon name="image" />
         </button>
@@ -3556,6 +4358,7 @@ export default function App() {
             notify('Deleted artwork from Gallery')
           }}
           onCreateNew={(t, w, h, p) => createFreshDocument(t, w, h, p)}
+          onDropImageFile={handleDropImageAsArtwork}
         />
 
         <ExportModal
@@ -3593,6 +4396,17 @@ export default function App() {
         <span data-testid="status-zoom" className="tabular">
           ZOOM {zoom * 100}%
         </span>
+        {canvasRotation !== 0 ? (
+          <button
+            type="button"
+            className="zoom-pill-btn tabular"
+            data-testid="reset-rotation"
+            title="Reset canvas rotation"
+            onClick={() => setCanvasRotation(0)}
+          >
+            {Math.round(canvasRotation)}° ×
+          </button>
+        ) : null}
         <span data-testid="status-tool">TOOL {tool.toUpperCase()}</span>
         <span className="status-message" data-testid="status-message">
           {status}
@@ -3602,7 +4416,7 @@ export default function App() {
 
       {zoomMenuOpen ? (
         <div className="zoom-popover bevel-panel" onPointerDown={(e) => e.stopPropagation()}>
-          {[1, 2, 4, 8, 12, 16].map((z) => (
+          {[0.5, 1, 2, 4, 8, 12, 16].map((z) => (
             <button
               key={z}
               type="button"

@@ -6,6 +6,7 @@ import {
   applyOutlineToWorking,
   applySymmetryPoint,
   buildEditorSelectionFromMask,
+  clampZoom,
   colorToHex,
   combineEditorSelections,
   compositeDocument,
@@ -34,6 +35,7 @@ import {
   reorderPaletteWithRemap,
   replaceColorInWorking,
   resolveColorIndex,
+  resolveStrokeOpacityParams,
   rgbToHex,
   rgbToHsv,
   rotateWorkingBuffer90,
@@ -575,5 +577,31 @@ describe('Pixquare studio engine capabilities', () => {
     )!
     expect(allLayersWand[2 * 8 + 2]).toBe(1)
     expect(allLayersWand[0]).toBe(0)
+  })
+
+  it('treats 0% opacity on drawing tools as eraser and supports 50% minimum zoom', () => {
+    expect(resolveStrokeOpacityParams('brush', 0, 3)).toEqual({
+      paletteIndex: 0,
+      opacity: 100,
+      actingAsEraser: true,
+    })
+    expect(resolveStrokeOpacityParams('line', 0, 2)).toEqual({
+      paletteIndex: 0,
+      opacity: 100,
+      actingAsEraser: true,
+    })
+    expect(resolveStrokeOpacityParams('rect', 0, 4)).toEqual({
+      paletteIndex: 0,
+      opacity: 100,
+      actingAsEraser: true,
+    })
+    expect(resolveStrokeOpacityParams('brush', 60, 3)).toEqual({
+      paletteIndex: 3,
+      opacity: 60,
+      actingAsEraser: false,
+    })
+    expect(clampZoom(0.5)).toBe(0.5)
+    expect(clampZoom(0.4)).toBe(0.5)
+    expect(clampZoom(0.8)).toBe(1)
   })
 })

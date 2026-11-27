@@ -19,6 +19,7 @@ export interface DrawCanvasOptions {
   readonly gridThreshold?: number
   readonly tiledMode?: boolean
   readonly checkerLight?: boolean
+  readonly tileGrid?: { readonly tileWidth: number; readonly tileHeight: number } | null
 }
 
 /** Browser-only display adapter. Pixel data stays owned by @pxlb/document. */
@@ -31,10 +32,10 @@ export function drawEditorCanvas(
   options: DrawCanvasOptions = {},
 ): void {
   const ratio = Math.max(1, Math.round(window.devicePixelRatio || 1))
-  const displayWidth = width * zoom
-  const displayHeight = height * zoom
-  const backingWidth = displayWidth * ratio
-  const backingHeight = displayHeight * ratio
+  const displayWidth = Math.max(1, Math.round(width * zoom))
+  const displayHeight = Math.max(1, Math.round(height * zoom))
+  const backingWidth = Math.max(1, Math.round(displayWidth * ratio))
+  const backingHeight = Math.max(1, Math.round(displayHeight * ratio))
   if (canvas.width !== backingWidth) canvas.width = backingWidth
   if (canvas.height !== backingHeight) canvas.height = backingHeight
   canvas.style.width = `${displayWidth}px`
@@ -93,5 +94,27 @@ export function drawEditorCanvas(
       context.lineTo(displayWidth, py)
     }
     context.stroke()
+  }
+
+  if (options.tileGrid != null && !options.tiledMode) {
+    const tw = Math.max(1, options.tileGrid.tileWidth)
+    const th = Math.max(1, options.tileGrid.tileHeight)
+    context.save()
+    context.strokeStyle = 'rgba(72, 187, 255, 0.65)'
+    context.lineWidth = 1
+    context.setLineDash([4, 3])
+    context.beginPath()
+    for (let x = tw; x < width; x += tw) {
+      const px = x * zoom + 0.5
+      context.moveTo(px, 0)
+      context.lineTo(px, displayHeight)
+    }
+    for (let y = th; y < height; y += th) {
+      const py = y * zoom + 0.5
+      context.moveTo(0, py)
+      context.lineTo(displayWidth, py)
+    }
+    context.stroke()
+    context.restore()
   }
 }

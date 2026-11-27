@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Icon } from '../icons'
+import { extractDroppedImageFiles } from '../imageDrop'
 import { PALETTE_PRESETS } from '../model'
 import type { SavedProjectEntry } from '../persistence'
 
@@ -11,6 +12,7 @@ interface GalleryOverlayProps {
   readonly onOpenProject: (entry: SavedProjectEntry) => void
   readonly onDeleteProject: (id: string) => void
   readonly onCreateNew: (title: string, width: number, height: number, paletteKey: string) => void
+  readonly onDropImageFile?: (file: File) => void
 }
 
 const SIZE_PRESETS = [
@@ -28,6 +30,7 @@ export function GalleryOverlay({
   onOpenProject,
   onDeleteProject,
   onCreateNew,
+  onDropImageFile,
 }: GalleryOverlayProps) {
   const [search, setSearch] = useState('')
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid')
@@ -36,6 +39,7 @@ export function GalleryOverlay({
   const [width, setWidth] = useState('32')
   const [height, setHeight] = useState('32')
   const [paletteKey, setPaletteKey] = useState('Studio Default')
+  const [dropActive, setDropActive] = useState(false)
 
   if (!open) return null
 
@@ -50,8 +54,26 @@ export function GalleryOverlay({
       aria-label="Pixquare Gallery"
       data-testid="gallery-overlay"
       onPointerDown={(e) => e.stopPropagation()}
+      onDragOver={(e) => {
+        if (e.dataTransfer.types.includes('Files')) {
+          e.preventDefault()
+          setDropActive(true)
+        }
+      }}
+      onDragLeave={() => setDropActive(false)}
+      onDrop={(e) => {
+        const files = extractDroppedImageFiles(e.dataTransfer)
+        setDropActive(false)
+        if (files.length > 0 && onDropImageFile !== undefined) {
+          e.preventDefault()
+          e.stopPropagation()
+          for (const file of files) {
+            onDropImageFile(file)
+          }
+        }
+      }}
     >
-      <div className="gallery-window">
+      <div className={`gallery-window ${dropActive ? 'drop-target-active' : ''}`}>
         <header className="gallery-header">
           <div className="gallery-title-row">
             <button type="button" className="button" onClick={onClose}>

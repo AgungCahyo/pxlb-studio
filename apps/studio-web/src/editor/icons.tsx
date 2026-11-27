@@ -62,6 +62,19 @@ export type IconName =
   | 'dither'
   | 'shade'
   | 'blend'
+  | 'rect-filled'
+  | 'ellipse-filled'
+  | 'pixel-perfect'
+  | 'fit-view'
+  | 'select-all'
+  | 'invert'
+  | 'board'
+  | 'folder'
+  | 'magic'
+  | 'cut'
+  | 'paste'
+  | 'edit'
+  | 'sliders'
 
 function px(x: number, y: number, w = 1, h = 1): ReactElement {
   return <rect key={`${x}-${y}-${w}-${h}`} x={x} y={y} width={w} height={h} />
@@ -120,6 +133,9 @@ const PIXEL_ICONS: Partial<Record<IconName, ReactElement[]>> = {
     px(2, 5, 2, 6),
     px(12, 5, 2, 6),
   ],
+  'rect-filled': [
+    px(2, 3, 12, 10),
+  ],
   ellipse: [
     px(5, 3, 6, 1),
     px(3, 4, 2, 1),
@@ -129,6 +145,48 @@ const PIXEL_ICONS: Partial<Record<IconName, ReactElement[]>> = {
     px(3, 11, 2, 1),
     px(11, 11, 2, 1),
     px(5, 12, 6, 1),
+  ],
+  'ellipse-filled': [
+    px(5, 3, 6, 1),
+    px(3, 4, 10, 1),
+    px(2, 5, 12, 6),
+    px(3, 11, 10, 1),
+    px(5, 12, 6, 1),
+  ],
+  'pixel-perfect': [
+    px(2, 11, 2, 2),
+    px(4, 9, 2, 2),
+    px(6, 7, 2, 2),
+    px(8, 5, 2, 2),
+    px(10, 3, 2, 2),
+    px(12, 3, 2, 2),
+  ],
+  'select-all': [
+    px(2, 2, 3, 1),
+    px(7, 2, 2, 1),
+    px(11, 2, 3, 1),
+    px(2, 13, 3, 1),
+    px(7, 13, 2, 1),
+    px(11, 13, 3, 1),
+    px(2, 5, 1, 2),
+    px(2, 9, 1, 2),
+    px(13, 5, 1, 2),
+    px(13, 9, 1, 2),
+    px(5, 5, 6, 6),
+  ],
+  invert: [
+    px(2, 2, 12, 1),
+    px(2, 13, 12, 1),
+    px(2, 3, 1, 10),
+    px(13, 3, 1, 10),
+    px(4, 4, 4, 8),
+    px(8, 4, 4, 4),
+  ],
+  board: [
+    px(3, 3, 3, 3),
+    px(10, 3, 3, 3),
+    px(3, 10, 3, 3),
+    px(10, 10, 3, 3),
   ],
   selection: [
     px(2, 2, 3, 1),
@@ -339,6 +397,38 @@ const STROKE_ICONS: Partial<Record<IconName, string[]>> = {
   shade: ['M12 3a9 9 0 100 18V3z', 'M12 3a9 9 0 010 18'],
   blend: ['M9 9a5 5 0 100 10 5 5 0 000-10z', 'M15 9a5 5 0 100 10 5 5 0 000-10z'],
   polygon: ['M6 4l11 3 3 9-8 5-8-6z'],
+  'fit-view': [
+    'M4 8V4h4',
+    'M16 4h4v4',
+    'M20 16v4h-4',
+    'M8 20H4v-4',
+    'M8 8h8v8H8z',
+  ],
+  folder: ['M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z'],
+  magic: [
+    'M12 3l1.8 4.2L18 9l-4.2 1.8L12 15l-1.8-4.2L6 9l4.2-1.8L12 3z',
+    'M18.5 14.5l.8 1.7 1.7.8-1.7.8-.8 1.7-.8-1.7-1.7-.8 1.7-.8.8-1.7z',
+  ],
+  cut: [
+    'M6 6a2.5 2.5 0 100 5 2.5 2.5 0 000-5z',
+    'M6 13a2.5 2.5 0 100 5 2.5 2.5 0 000-5z',
+    'M8.2 9.5L20 16',
+    'M8.2 14.5L20 8',
+  ],
+  paste: [
+    'M9 4h6v3H9z',
+    'M9 5H6a2 2 0 00-2 2v12a2 2 0 002 2h12a2 2 0 002-2V7a2 2 0 00-2-2h-3',
+  ],
+  edit: [
+    'M12 20h9',
+    'M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4L16.5 3.5z',
+  ],
+  sliders: [
+    'M4 7h16',
+    'M4 17h16',
+    'M9 4v6',
+    'M15 14v6',
+  ],
 }
 
 export function Icon({ name }: { readonly name: IconName }) {
