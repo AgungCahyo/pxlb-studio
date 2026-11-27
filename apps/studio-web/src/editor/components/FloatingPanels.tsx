@@ -1,0 +1,987 @@
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { Icon } from '../icons'
+import {
+  PALETTE_PRESETS,
+  generateColorRamp,
+  rgbToHex,
+  type Point,
+  type ShadingMode,
+  type SymmetryGroup,
+} from '../model'
+import { drawEditorCanvas } from '../render'
+
+export interface ReferenceImage {
+  readonly id: string
+  readonly name: string
+  readonly url: string
+  pinned: boolean
+  x: number
+  y: number
+  width: number
+}
+
+// ==========================================
+// 1. Draggable & Resizable Preview Window
+// ==========================================
+
+interface PreviewWindowProps {
+  readonly open: boolean
+  readonly composite: Uint8ClampedArray
+  readonly docWidth: number
+  readonly docHeight: number
+  readonly isPlaying: boolean
+  readonly resetTick: number
+  readonly onClose: () => void
+  readonly onFocusPixel: (x: number, y: number) => void
+  readonly onTogglePlay: () => void
+}
+
+export function PreviewWindow({
+  open,
+  composite,
+  docWidth,
+  docHeight,
+  isPlaying,
+  resetTick,
+  onClose,
+  onFocusPixel,
+  onTogglePlay,
+}: PreviewWindowProps) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const [size, setSize] = useState(176)
+  const [zoomScale, setZoomScale] = useState(1)
+  const [syncCenter, setSyncCenter] = useState(true)
+  const [position, setPosition] = useState<{ x: number; y: number } | null>(null)
+  const dragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null)
+  const resizeRef = useRef<{ startX: number; origSize: number } | null>(null)
+
+  useEffect(() => {
+    setPosition(null)
+    setSize(176)
+    setZoomScale(1)
+  }, [resetTick])
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (canvas === null || !open) return
+    const baseZoom = Math.max(1, Math.min(6, Math.floor((size - 20) / Math.max(docWidth, docHeight))))
+    drawEditorCanvas(canvas, composite, docWidth, docHeight, baseZoom * zoomScale)
+  }, [composite, docWidth, docHeight, open, size, zoomScale])
+
+  if (!open) return null
+
+  return (
+    <section
+      className="preview-window"
+      data-testid="preview-panel"
+      style={{
+        width: `${size}px`,
+        ...(position !== null ? { left: `${position.x}px`, top: `${position.y}px`, right: 'auto' } : {}),
+      }}
+      onPointerDown={(event) => event.stopPropagation()}
+    >
+      <header
+        className="dock-head draggable-head"
+        onPointerDown={(event) => {
+          const panel = event.currentTarget.closest('.preview-window')
+          const rect = panel?.getBoundingClientRect()
+          const parentRect = panel?.parentElement?.getBoundingClientRect()
+          const origX = position?.x ?? (rect && parentRect ? rect.left - parentRect.left : 200)
+          const origY = position?.y ?? (rect && parentRect ? rect.top - parentRect.top : 78)
+          dragRef.current = { startX: event.clientX, startY: event.clientY, origX, origY }
+          event.currentTarget.setPointerCapture(event.pointerId)
+        }}
+        onPointerMove={(event) => {
+          const drag = dragRef.current
+          if (drag === null) return
+          setPosition({
+            x: Math.max(8, Math.min(window.innerWidth - size - 8, drag.origX + event.clientX - drag.startX)),
+            y: Math.max(64, Math.min(window.innerHeight - 160, drag.origY + event.clientY - drag.startY)),
+          })
+        }}
+        onPointerUp={(event) => {
+          dragRef.current = null
+          if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+            event.currentTarget.releasePointerCapture(event.pointerId)
+          }
+        }}
+      >
+        <Icon name="grip" />
+        <span>Preview</span>
+        <div className="head-actions">
+          <button
+            type="button"
+            className={`mini-button ${isPlaying ? 'active' : ''}`}
+            title="Play preview animation"
+            aria-label="Play preview"
+            onClick={(e) => {
+              e.stopPropagation()
+              onTogglePlay()
+            }}
+          >
+            <Icon name={isPlaying ? 'pause' : 'play'} />
+          </button>
+          <button
+            type="button"
+            className="mini-button"
+            aria-label="Collapse preview"
+            onClick={(e) => {
+              e.stopPropagation()
+              onClose()
+            }}
+          >
+            <Icon name="chevron" />
+          </button>
+        </div>
+      </header>
+      <div className="preview-canvas-wrap">
+        <canvas
+          ref={canvasRef}
+          className="preview-canvas"
+          aria-label="Artwork preview"
+          onClick={(event) => {
+            const bounds = event.currentTarget.getBoundingClientRect()
+            const pixelX = Math.min(
+              docWidth - 1,
+              Math.max(0, Math.floor(((event.clientX - bounds.left) / bounds.width) * docWidth)),
+            )
+            const pixelY = Math.min(
+              docHeight - 1,
+              Math.max(0, Math.floor(((event.clientY - bounds.top) / bounds.height) * docHeight)),
+            )
+            onFocusPixel(pixelX, pixelY)
+          }}
+        />
+      </div>
+      <div className="preview-footer">
+        <button
+          type="button"
+          className="mini-button"
+          aria-label="Preview zoom out"
+          onClick={() => setZoomScale((z) => Math.max(1, z - 1))}
+        >
+          <Icon name="minus" />
+        </button>
+        <span className="tabular">{zoomScale}×</span>
+        <button
+          type="button"
+          className="mini-button"
+          aria-label="Preview zoom in"
+          onClick={() => setZoomScale((z) => Math.min(4, z + 1))}
+        >
+          <Icon name="plus" />
+        </button>
+        <button
+          type="button"
+          className={`mini-button ${syncCenter ? 'active' : ''}`}
+          title="Sync view center"
+          aria-label="Sync preview"
+          onClick={() => setSyncCenter((s) => !s)}
+        >
+          <Icon name="sync" />
+        </button>
+        <span
+          className="resize-corner"
+          title="Drag to resize preview"
+          onPointerDown={(e) => {
+            e.stopPropagation()
+            resizeRef.current = { startX: e.clientX, origSize: size }
+            e.currentTarget.setPointerCapture(e.pointerId)
+          }}
+          onPointerMove={(e) => {
+            if (resizeRef.current === null) return
+            const delta = e.clientX - resizeRef.current.startX
+            setSize(Math.max(140, Math.min(340, resizeRef.current.origSize + delta)))
+          }}
+          onPointerUp={(e) => {
+            resizeRef.current = null
+            if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+              e.currentTarget.releasePointerCapture(e.pointerId)
+            }
+          }}
+        >
+          <Icon name="resize" />
+        </span>
+      </div>
+    </section>
+  )
+}
+
+// ==========================================
+// 2. Multi-window Reference Images + Color Sample
+// ==========================================
+
+interface ReferenceBoardProps {
+  readonly open: boolean
+  readonly references: readonly ReferenceImage[]
+  readonly activeReferenceId: string | null
+  readonly onSelectActive: (id: string) => void
+  readonly onTogglePin: (id: string) => void
+  readonly onMovePinned: (id: string, x: number, y: number) => void
+  readonly onResizePinned: (id: string, width: number) => void
+  readonly onRemove: (id: string) => void
+  readonly onTriggerAdd: () => void
+  readonly onSampleColor: (hex: string) => void
+  readonly onClose: () => void
+}
+
+function sampleImageAtClientPoint(
+  img: HTMLImageElement,
+  clientX: number,
+  clientY: number,
+): string | null {
+  const rect = img.getBoundingClientRect()
+  if (rect.width <= 0 || rect.height <= 0 || img.naturalWidth <= 0 || img.naturalHeight <= 0) {
+    return null
+  }
+  const relX = (clientX - rect.left) / rect.width
+  const relY = (clientY - rect.top) / rect.height
+  if (relX < 0 || relX > 1 || relY < 0 || relY > 1) return null
+  const canvas = document.createElement('canvas')
+  canvas.width = img.naturalWidth
+  canvas.height = img.naturalHeight
+  const ctx = canvas.getContext('2d')
+  if (ctx === null) return null
+  ctx.drawImage(img, 0, 0)
+  const px = Math.min(img.naturalWidth - 1, Math.max(0, Math.floor(relX * img.naturalWidth)))
+  const py = Math.min(img.naturalHeight - 1, Math.max(0, Math.floor(relY * img.naturalHeight)))
+  const data = ctx.getImageData(px, py, 1, 1).data
+  return rgbToHex(data[0] ?? 0, data[1] ?? 0, data[2] ?? 0)
+}
+
+export function ReferenceBoard({
+  open,
+  references,
+  activeReferenceId,
+  onSelectActive,
+  onTogglePin,
+  onMovePinned,
+  onResizePinned,
+  onRemove,
+  onTriggerAdd,
+  onSampleColor,
+  onClose,
+}: ReferenceBoardProps) {
+  const [editing, setEditing] = useState(false)
+  const dragRef = useRef<{ id: string; startX: number; startY: number; origX: number; origY: number } | null>(null)
+  const resizeRef = useRef<{ id: string; startX: number; origWidth: number } | null>(null)
+
+  const activeReference = references.find((img) => img.id === activeReferenceId) ?? references[0]
+  const pinnedRefs = references.filter((img) => img.pinned)
+
+  return (
+    <>
+      {pinnedRefs.map((refImg) => (
+        <section
+          key={refImg.id}
+          className="reference-floating-board"
+          style={{ left: `${refImg.x}px`, top: `${refImg.y}px`, width: `${refImg.width}px` }}
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          <header
+            className="dock-head draggable-head"
+            onPointerDown={(e) => {
+              dragRef.current = {
+                id: refImg.id,
+                startX: e.clientX,
+                startY: e.clientY,
+                origX: refImg.x,
+                origY: refImg.y,
+              }
+              e.currentTarget.setPointerCapture(e.pointerId)
+            }}
+            onPointerMove={(e) => {
+              if (dragRef.current === null || dragRef.current.id !== refImg.id) return
+              onMovePinned(
+                refImg.id,
+                Math.max(12, dragRef.current.origX + e.clientX - dragRef.current.startX),
+                Math.max(66, dragRef.current.origY + e.clientY - dragRef.current.startY),
+              )
+            }}
+            onPointerUp={(e) => {
+              dragRef.current = null
+              if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                e.currentTarget.releasePointerCapture(e.pointerId)
+              }
+            }}
+          >
+            <Icon name="grip" />
+            <span className="truncate">{refImg.name}</span>
+            <button
+              type="button"
+              className="mini-button"
+              aria-label={`Unpin ${refImg.name}`}
+              onClick={(e) => {
+                e.stopPropagation()
+                onTogglePin(refImg.id)
+              }}
+            >
+              <Icon name="chevron" />
+            </button>
+          </header>
+          <img
+            src={refImg.url}
+            alt={refImg.name}
+            title="Click to sample color from reference"
+            onClick={(e) => {
+              const hex = sampleImageAtClientPoint(e.currentTarget, e.clientX, e.clientY)
+              if (hex !== null) onSampleColor(hex)
+            }}
+          />
+          <span
+            className="floating-resize-knob"
+            title="Drag to resize reference"
+            onPointerDown={(e) => {
+              e.stopPropagation()
+              resizeRef.current = { id: refImg.id, startX: e.clientX, origWidth: refImg.width }
+              e.currentTarget.setPointerCapture(e.pointerId)
+            }}
+            onPointerMove={(e) => {
+              if (resizeRef.current === null || resizeRef.current.id !== refImg.id) return
+              onResizePinned(
+                refImg.id,
+                Math.max(120, Math.min(420, resizeRef.current.origWidth + e.clientX - resizeRef.current.startX)),
+              )
+            }}
+            onPointerUp={(e) => {
+              resizeRef.current = null
+              if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                e.currentTarget.releasePointerCapture(e.pointerId)
+              }
+            }}
+          >
+            <Icon name="resize" />
+          </span>
+        </section>
+      ))}
+
+      {open ? (
+        <section
+          className="reference-window"
+          data-testid="reference-window"
+          onPointerDown={(event) => event.stopPropagation()}
+        >
+          <header className="dock-head">
+            <span>Reference</span>
+            <button
+              type="button"
+              className="mini-button"
+              aria-label="Hide reference manager"
+              onClick={onClose}
+            >
+              <Icon name="chevron" />
+            </button>
+          </header>
+          {activeReference !== undefined ? (
+            <>
+              <img
+                src={activeReference.url}
+                alt={activeReference.name}
+                title="Click image to sample color"
+                onClick={(e) => {
+                  const hex = sampleImageAtClientPoint(e.currentTarget, e.clientX, e.clientY)
+                  if (hex !== null) onSampleColor(hex)
+                }}
+              />
+              <div className="reference-film">
+                {references.map((image) => (
+                  <button
+                    key={image.id}
+                    type="button"
+                    className={`reference-thumb ${image.id === activeReference.id ? 'active' : ''}`}
+                    aria-label={`Show reference ${image.name}`}
+                    onClick={() => onSelectActive(image.id)}
+                  >
+                    <img src={image.url} alt="" />
+                  </button>
+                ))}
+              </div>
+            </>
+          ) : (
+            <p className="reference-empty">No reference images yet.</p>
+          )}
+          <div className="reference-actions">
+            <button
+              type="button"
+              disabled={activeReference === undefined}
+              onClick={() => setEditing((value) => !value)}
+            >
+              Edit
+            </button>
+            {activeReference !== undefined ? (
+              <button
+                type="button"
+                className={activeReference.pinned ? 'active' : ''}
+                onClick={() => onTogglePin(activeReference.id)}
+              >
+                {activeReference.pinned ? 'Unpin' : 'Float'}
+              </button>
+            ) : null}
+            <button type="button" onClick={onTriggerAdd}>
+              + Add
+            </button>
+          </div>
+          {editing && activeReference !== undefined ? (
+            <div className="reference-edit">
+              {references.map((image) => (
+                <button
+                  key={image.id}
+                  type="button"
+                  onClick={() => onRemove(image.id)}
+                >
+                  Remove {image.name}
+                </button>
+              ))}
+            </div>
+          ) : null}
+        </section>
+      ) : null}
+    </>
+  )
+}
+
+// ==========================================
+// 3. Pixquare Palette Panel
+// ==========================================
+
+function parseHexPaletteText(raw: string): string[] {
+  const seen = new Set<string>(['#ffffff'])
+  const colors = ['#ffffff']
+  for (const line of raw.split(/[\s,;]+/)) {
+    const clean = line.trim().replace(/^#/, '')
+    if (/^[0-9a-fA-F]{6}$/.test(clean)) {
+      const hex = `#${clean.toLowerCase()}`
+      if (!seen.has(hex)) {
+        seen.add(hex)
+        colors.push(hex)
+      }
+    }
+  }
+  return colors.slice(0, 256)
+}
+
+interface PalettePanelProps {
+  readonly open: boolean
+  readonly colors: readonly string[]
+  readonly activeColor: string
+  readonly shadingMode: ShadingMode
+  readonly onChangeShadingMode: (mode: ShadingMode) => void
+  readonly onToggleOpen: () => void
+  readonly onSelectColor: (hex: string) => void
+  readonly onAddActiveColor: () => void
+  readonly onRemoveColor: (index: number) => void
+  readonly onLoadPreset: (colors: readonly string[], label: string) => void
+  readonly onSortPalette: (mode: 'hue' | 'luminance') => void
+  readonly onAppendColors: (colors: readonly string[], label: string) => void
+  readonly onExportHex: () => void
+  readonly onDragSwatchStart: (hex: string) => void
+}
+
+export function PalettePanel({
+  open,
+  colors,
+  activeColor,
+  shadingMode,
+  onChangeShadingMode,
+  onToggleOpen,
+  onSelectColor,
+  onAddActiveColor,
+  onRemoveColor,
+  onLoadPreset,
+  onSortPalette,
+  onAppendColors,
+  onExportHex,
+  onDragSwatchStart,
+}: PalettePanelProps) {
+  const [menuMode, setMenuMode] = useState<'none' | 'presets' | 'more'>('none')
+  const [editMode, setEditMode] = useState(false)
+  const [rampEnd, setRampEnd] = useState('#ffffff')
+  const [rampSteps, setRampSteps] = useState(5)
+  const hexInputRef = useRef<HTMLInputElement | null>(null)
+
+  return (
+    <div className={`palette-section dock-panel ${open ? 'open' : ''}`} data-testid="palette-panel">
+      <header className="dock-head">
+        <span>Palette</span>
+        <span className="panel-count" data-testid="palette-count">
+          {colors.length}/256
+        </span>
+        {open ? (
+          <div className="head-actions">
+            <button
+              type="button"
+              className={`mini-button ${shadingMode !== 'off' ? 'active' : ''}`}
+              title={`Shading brush (${shadingMode}) — click to cycle Off / Lighten / Darken`}
+              aria-label="Toggle shading brush"
+              onClick={() => {
+                const next: ShadingMode =
+                  shadingMode === 'off' ? 'lighten' : shadingMode === 'lighten' ? 'darken' : 'off'
+                onChangeShadingMode(next)
+              }}
+            >
+              <Icon name="shade" />
+            </button>
+            <button
+              type="button"
+              className={`mini-button ${menuMode === 'presets' ? 'active' : ''}`}
+              title="Load palette preset or .hex file"
+              aria-label="Load palette"
+              onClick={() => setMenuMode((m) => (m === 'presets' ? 'none' : 'presets'))}
+            >
+              <Icon name="palette-load" />
+            </button>
+            <button
+              type="button"
+              className="mini-button"
+              title="Export .hex palette"
+              aria-label="Export palette"
+              onClick={onExportHex}
+            >
+              <Icon name="save" />
+            </button>
+            <button
+              type="button"
+              className={`mini-button ${menuMode === 'more' ? 'active' : ''}`}
+              title="Ramp, Sort & Shading"
+              aria-label="Palette tools"
+              onClick={() => setMenuMode((m) => (m === 'more' ? 'none' : 'more'))}
+            >
+              <Icon name="more" />
+            </button>
+            <button
+              type="button"
+              className={`mini-button ${editMode ? 'active' : ''}`}
+              title="Toggle delete-swatch mode"
+              aria-label="Edit palette swatches"
+              onClick={() => setEditMode((e) => !e)}
+            >
+              <Icon name={editMode ? 'unlock' : 'lock'} />
+            </button>
+          </div>
+        ) : null}
+        <button
+          type="button"
+          className="mini-button"
+          aria-label="Collapse palette"
+          onClick={onToggleOpen}
+        >
+          <Icon name="chevron" />
+        </button>
+      </header>
+
+      {open && menuMode === 'presets' ? (
+        <div className="palette-submenu">
+          {Object.entries(PALETTE_PRESETS).map(([name, preset]) => (
+            <button
+              key={name}
+              type="button"
+              onClick={() => {
+                onLoadPreset(preset, name)
+                setMenuMode('none')
+              }}
+            >
+              {name}
+            </button>
+          ))}
+          <button type="button" onClick={() => hexInputRef.current?.click()}>
+            Import .hex...
+          </button>
+          <input
+            ref={hexInputRef}
+            className="hidden-input"
+            type="file"
+            accept=".hex,.txt"
+            onChange={(e) => {
+              const file = e.target.files?.[0]
+              if (file === undefined) return
+              void file.text().then((txt) => {
+                const parsed = parseHexPaletteText(txt)
+                if (parsed.length > 1) {
+                  onLoadPreset(parsed, file.name.replace(/\.[^.]+$/, ''))
+                }
+                setMenuMode('none')
+              })
+              e.target.value = ''
+            }}
+          />
+        </div>
+      ) : null}
+
+      {open && menuMode === 'more' ? (
+        <div className="palette-submenu">
+          <div className="shading-row">
+            <span>Shading:</span>
+            {(['off', 'lighten', 'darken'] as const).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                className={shadingMode === mode ? 'active' : ''}
+                onClick={() => onChangeShadingMode(mode)}
+              >
+                {mode === 'off' ? 'Off' : mode === 'lighten' ? 'Shade +' : 'Shade -'}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              onSortPalette('hue')
+              setMenuMode('none')
+            }}
+          >
+            Sort by Hue
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onSortPalette('luminance')
+              setMenuMode('none')
+            }}
+          >
+            Sort by Luminance
+          </button>
+          <div className="ramp-row">
+            <span>Ramp</span>
+            <input
+              type="color"
+              aria-label="Ramp target color"
+              value={rampEnd}
+              onChange={(e) => setRampEnd(e.target.value)}
+            />
+            <input
+              type="number"
+              min={3}
+              max={10}
+              aria-label="Ramp steps"
+              value={rampSteps}
+              onChange={(e) => setRampSteps(Math.max(3, Math.min(10, Number(e.target.value) || 5)))}
+            />
+            <button
+              type="button"
+              onClick={() => {
+                const ramp = generateColorRamp(activeColor, rampEnd, rampSteps)
+                onAppendColors(ramp, `Added ${ramp.length}-step gradient ramp`)
+                setMenuMode('none')
+              }}
+            >
+              Add
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {open ? (
+        <div className="palette-grid">
+          {colors.map((color, index) => (
+            <button
+              key={`${index}-${color}`}
+              type="button"
+              draggable={!editMode}
+              className={`palette-swatch ${activeColor.toLowerCase() === color.toLowerCase() ? 'active' : ''} ${editMode && index > 0 ? 'editable' : ''}`}
+              data-testid={`palette-swatch-${index}`}
+              style={{ backgroundColor: color }}
+              aria-label={`Select palette color ${color}`}
+              title={
+                editMode && index > 0
+                  ? `Click to remove ${color.toUpperCase()}`
+                  : `${color.toUpperCase()} (drag onto canvas to fill)`
+              }
+              onDragStart={() => onDragSwatchStart(color)}
+              onClick={() => {
+                if (editMode && index > 0) {
+                  onRemoveColor(index)
+                } else {
+                  onSelectColor(color)
+                }
+              }}
+            />
+          ))}
+          <button
+            type="button"
+            className="palette-swatch palette-add"
+            title="Add active color to palette"
+            aria-label="Add active color to palette"
+            onClick={onAddActiveColor}
+          >
+            +
+          </button>
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+// ==========================================
+// 4. Configurable Pixquare Gesture Pad
+// ==========================================
+
+export type GestureAction =
+  | 'undo'
+  | 'redo'
+  | 'brush'
+  | 'eraser'
+  | 'eyedropper'
+  | 'next-frame'
+  | 'prev-frame'
+  | 'fit-view'
+
+export interface GestureConfig {
+  readonly left: GestureAction
+  readonly right: GestureAction
+  readonly up: GestureAction
+  readonly down: GestureAction
+}
+
+const GESTURE_OPTIONS: Array<{ value: GestureAction; label: string }> = [
+  { value: 'undo', label: 'Undo' },
+  { value: 'redo', label: 'Redo' },
+  { value: 'brush', label: 'Brush' },
+  { value: 'eraser', label: 'Eraser' },
+  { value: 'eyedropper', label: 'Eyedropper' },
+  { value: 'next-frame', label: 'Next Frame' },
+  { value: 'prev-frame', label: 'Prev Frame' },
+  { value: 'fit-view', label: 'Fit View' },
+]
+
+interface GesturePadPanelProps {
+  readonly open: boolean
+  readonly config: GestureConfig
+  readonly onUpdateConfig: (next: GestureConfig) => void
+  readonly onToggleOpen: () => void
+  readonly onTriggerAction: (action: GestureAction) => void
+}
+
+export function GesturePadPanel({
+  open,
+  config,
+  onUpdateConfig,
+  onToggleOpen,
+  onTriggerAction,
+}: GesturePadPanelProps) {
+  const [infoOpen, setInfoOpen] = useState(false)
+  const swipeOriginRef = useRef<Point | null>(null)
+
+  function handlePointerUp(event: ReactPointerEvent<HTMLDivElement>): void {
+    const origin = swipeOriginRef.current
+    swipeOriginRef.current = null
+    if (origin === null) return
+    const dx = event.clientX - origin.x
+    const dy = event.clientY - origin.y
+    if (Math.hypot(dx, dy) < 28) return
+    if (Math.abs(dx) >= Math.abs(dy)) {
+      onTriggerAction(dx < 0 ? config.left : config.right)
+    } else {
+      onTriggerAction(dy < 0 ? config.up : config.down)
+    }
+  }
+
+  return (
+    <div className={`dock-panel ${open ? 'open' : ''}`} data-testid="gesture-pad">
+      <header className="dock-head">
+        <span>Gesture</span>
+        {open ? (
+          <button
+            type="button"
+            className={`mini-button ${infoOpen ? 'active' : ''}`}
+            aria-label="Configure gesture pad"
+            title="Configure swipe actions"
+            onClick={() => setInfoOpen((v) => !v)}
+          >
+            <Icon name="info" />
+          </button>
+        ) : null}
+        <button
+          type="button"
+          className="mini-button"
+          aria-label="Collapse gesture pad"
+          onClick={onToggleOpen}
+        >
+          <Icon name="chevron" />
+        </button>
+      </header>
+      {open ? (
+        infoOpen ? (
+          <div className="gesture-config">
+            {(['left', 'right', 'up', 'down'] as const).map((dir) => (
+              <label key={dir}>
+                <span>{dir}</span>
+                <select
+                  value={config[dir]}
+                  onChange={(e) =>
+                    onUpdateConfig({ ...config, [dir]: e.target.value as GestureAction })
+                  }
+                >
+                  {GESTURE_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ))}
+          </div>
+        ) : (
+          <div
+            className="gesture-surface"
+            onPointerDown={(event) => {
+              swipeOriginRef.current = { x: event.clientX, y: event.clientY }
+              event.currentTarget.setPointerCapture(event.pointerId)
+            }}
+            onPointerUp={handlePointerUp}
+          >
+            Swipe me
+          </div>
+        )
+      ) : null}
+    </div>
+  )
+}
+
+// ==========================================
+// 5. Pixquare Symmetry Panel (matches symetrytool.webp)
+// ==========================================
+
+interface SymmetryPanelProps {
+  readonly open: boolean
+  readonly groups: readonly SymmetryGroup[]
+  readonly selectedGroupId: number
+  readonly canvasWidth: number
+  readonly canvasHeight: number
+  readonly onSelectGroup: (id: number) => void
+  readonly onUpdateGroup: (id: number, patch: Partial<SymmetryGroup>) => void
+  readonly onAddGroup: () => void
+  readonly onRemoveGroup: (id: number) => void
+  readonly onClose: () => void
+}
+
+export function SymmetryPanel({
+  open,
+  groups,
+  selectedGroupId,
+  canvasWidth,
+  canvasHeight,
+  onSelectGroup,
+  onUpdateGroup,
+  onAddGroup,
+  onRemoveGroup,
+  onClose,
+}: SymmetryPanelProps) {
+  if (!open) return null
+  const selected = groups.find((g) => g.id === selectedGroupId) ?? groups[0]
+  if (selected === undefined) return null
+
+  return (
+    <section
+      className="symmetry-panel"
+      data-testid="symmetry-panel"
+      onPointerDown={(e) => e.stopPropagation()}
+    >
+      <header className="dock-head">
+        <span>Symmetry</span>
+        <button
+          type="button"
+          className="mini-button"
+          aria-label="Hide symmetry"
+          onClick={onClose}
+        >
+          <Icon name="chevron" />
+        </button>
+      </header>
+      <ul className="symmetry-list">
+        {groups.map((group) => (
+          <li key={group.id}>
+            <div
+              className={`symmetry-card ${group.id === selected.id ? 'active' : ''}`}
+              onClick={() => onSelectGroup(group.id)}
+            >
+              <div className="symmetry-card-top">
+                <input
+                  type="checkbox"
+                  checked={group.enabled}
+                  aria-label={`Enable symmetry group ${group.id}`}
+                  onChange={(event) =>
+                    onUpdateGroup(group.id, { enabled: event.target.checked })
+                  }
+                />
+                <span className="symmetry-coords tabular">
+                  (x: {group.centerX.toFixed(1)}, y: {group.centerY.toFixed(1)}) | {group.angle}°
+                </span>
+                <input
+                  type="color"
+                  className="symmetry-color-input"
+                  aria-label={`Symmetry group ${group.id} color`}
+                  value={group.color}
+                  onChange={(e) => onUpdateGroup(group.id, { color: e.target.value })}
+                />
+              </div>
+              <div className="symmetry-card-bottom">
+                <div className="stepper">
+                  <button
+                    type="button"
+                    aria-label="Decrease symmetry lines"
+                    onClick={() =>
+                      onUpdateGroup(group.id, { count: Math.max(1, group.count - 1) })
+                    }
+                  >
+                    -
+                  </button>
+                  <span className="tabular">{group.count}</span>
+                  <button
+                    type="button"
+                    aria-label="Increase symmetry lines"
+                    onClick={() =>
+                      onUpdateGroup(group.id, { count: Math.min(16, group.count + 1) })
+                    }
+                  >
+                    +
+                  </button>
+                </div>
+                <select
+                  aria-label="Symmetry mode"
+                  value={group.mode}
+                  onChange={(e) =>
+                    onUpdateGroup(group.id, {
+                      mode: e.target.value === 'rotate' ? 'rotate' : 'mirror',
+                    })
+                  }
+                >
+                  <option value="mirror">Mirror</option>
+                  <option value="rotate">Rotate</option>
+                </select>
+                <input
+                  type="number"
+                  className="angle-input"
+                  aria-label="Symmetry angle"
+                  value={group.angle}
+                  onChange={(e) =>
+                    onUpdateGroup(group.id, { angle: Number(e.target.value) || 0 })
+                  }
+                />
+              </div>
+            </div>
+          </li>
+        ))}
+      </ul>
+      <div className="layer-actions">
+        <button
+          type="button"
+          onClick={() =>
+            onUpdateGroup(selected.id, {
+              angle: 0,
+              centerX: canvasWidth / 2,
+              centerY: canvasHeight / 2,
+            })
+          }
+        >
+          Reset
+        </button>
+        <button type="button" onClick={() => onRemoveGroup(selected.id)}>
+          - Remove
+        </button>
+        <button type="button" onClick={onAddGroup}>
+          + Add
+        </button>
+      </div>
+    </section>
+  )
+}

@@ -1,4 +1,4 @@
-/** Browser-only PNG adapter. It exports pixels only, never UI chrome. */
+/** Browser-only PNG, Sprite Sheet, and Animated GIF89a export adapters. Exports pixels only. */
 export async function encodePng(
   pixels: Uint8ClampedArray,
   width: number,
@@ -29,11 +29,395 @@ export function downloadBlob(blob: Blob, filename: string): void {
   URL.revokeObjectURL(url)
 }
 
-export function pngFilename(title: string): string {
+export function pngFilename(title: string, suffix = ''): string {
   const safe = title
     .trim()
     .toLowerCase()
     .replace(/[^a-z0-9-_]+/g, '-')
     .replace(/^-+|-+$/g, '')
-  return `${safe || 'pxlb-artwork'}.png`
+  return `${safe || 'pxlb-artwork'}${suffix}.png`
+}
+
+export function exportFilename(title: string, ext: string, suffix = ''): string {
+  const safe = title
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9-_]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+  return `${safe || 'pxlb-artwork'}${suffix}.${ext}`
+}
+
+export interface PixelBounds {
+  readonly x: number
+  readonly y: number
+  readonly width: number
+  readonly height: number
+}
+
+export function scaleRgbaNearest(
+  pixels: Uint8ClampedArray,
+  width: number,
+  height: number,
+  scale: number,
+): { pixels: Uint8ClampedArray; width: number; height: number } {
+  const s = Math.max(1, Math.min(16, Math.round(scale)))
+  if (s === 1) return { pixels: new Uint8ClampedArray(pixels), width, height }
+  const outWidth = width * s
+  const outHeight = height * s
+  const out = new Uint8ClampedArray(outWidth * outHeight * 4)
+  for (let y = 0; y < outHeight; y += 1) {
+    const sy = Math.floor(y / s)
+    for (let x = 0; x < outWidth; x += 1) {
+      const sx = Math.floor(x / s)
+      const srcOff = (sy * width + sx) * 4
+      const dstOff = (y * outWidth + x) * 4
+      out[dstOff] = pixels[srcOff] ?? 0
+      out[dstOff + 1] = pixels[srcOff + 1] ?? 0
+      out[dstOff + 2] = pixels[srcOff + 2] ?? 0
+      out[dstOff + 3] = pixels[srcOff + 3] ?? 0
+    }
+  }
+  return { pixels: out, width: outWidth, height: outHeight }
+}
+
+export function computeTrimBounds(
+  pixels: Uint8ClampedArray,
+  width: number,
+  height: number,
+): PixelBounds | null {
+  let minX = width
+  let minY = height
+  let maxX = -1
+  let maxY = -1
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const a = pixels[(y * width + x) * 4 + 3] ?? 0
+      if (a > 0) {
+        if (x < minX) minX = x
+        if (y < minY) minY = y
+        if (x > maxX) maxX = x
+        if (y > maxY) maxY = y
+      }
+    }
+  }
+  if (maxX < minX || maxY < minY) return null
+  return { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 }
+}
+
+export function cropRgba(
+  pixels: Uint8ClampedArray,
+  srcWidth: number,
+  bounds: PixelBounds,
+): Uint8ClampedArray {
+  const out = new Uint8ClampedArray(bounds.width * bounds.height * 4)
+  for (let y = 0; y < bounds.height; y += 1) {
+    for (let x = 0; x < bounds.width; x += 1) {
+      const srcOff = ((bounds.y + y) * srcWidth + (bounds.x + x)) * 4
+      const dstOff = (y * bounds.width + x) * 4
+      out[dstOff] = pixels[srcOff] ?? 0
+      out[dstOff + 1] = pixels[srcOff + 1] ?? 0
+      out[dstOff + 2] = pixels[srcOff + 2] ?? 0
+      out[dstOff + 3] = pixels[srcOff + 3] ?? 0
+    }
+  }
+  return out
+}
+
+export type SpriteSheetLayout = 'horizontal' | 'vertical' | 'grid'
+
+export function composeSpriteSheetRgba(
+  frames: readonly Uint8ClampedArray[],
+  frameWidth: number,
+  frameHeight: number,
+  layout: SpriteSheetLayout,
+  columns = 4,
+  outerPadding = 0,
+  innerPadding = 0,
+): { pixels: Uint8ClampedArray; width: number; height: number } {
+  const count = Math.max(1, frames.length)
+  const cols =
+    layout === 'horizontal'
+      ? count
+      : layout === 'vertical'
+        ? 1
+        : Math.max(1, Math.min(count, Math.round(columns)))
+  const rows = Math.ceil(count / cols)
+  const padOut = Math.max(0, Math.round(outerPadding))
+  const padIn = Math.max(0, Math.round(innerPadding))
+
+  const sheetWidth = Math.max(1, padOut * 2 + cols * frameWidth + Math.max(0, cols - 1) * padIn)
+  const sheetHeight = Math.max(1, padOut * 2 + rows * frameHeight + Math.max(0, rows - 1) * padIn)
+  const out = new Uint8ClampedArray(sheetWidth * sheetHeight * 4)
+
+  frames.forEach((framePixels, index) => {
+    const col = index % cols
+    const row = Math.floor(index / cols)
+    const ox = padOut + col * (frameWidth + padIn)
+    const oy = padOut + row * (frameHeight + padIn)
+    for (let y = 0; y < frameHeight; y += 1) {
+      for (let x = 0; x < frameWidth; x += 1) {
+        const srcOff = (y * frameWidth + x) * 4
+        const dstOff = ((oy + y) * sheetWidth + (ox + x)) * 4
+        out[dstOff] = framePixels[srcOff] ?? 0
+        out[dstOff + 1] = framePixels[srcOff + 1] ?? 0
+        out[dstOff + 2] = framePixels[srcOff + 2] ?? 0
+        out[dstOff + 3] = framePixels[srcOff + 3] ?? 0
+      }
+    }
+  })
+
+  return { pixels: out, width: sheetWidth, height: sheetHeight }
+}
+
+export async function encodeSpriteSheetPng(
+  frames: readonly Uint8ClampedArray[],
+  frameWidth: number,
+  frameHeight: number,
+  layout: SpriteSheetLayout,
+  columns = 4,
+  outerPadding = 0,
+  innerPadding = 0,
+  scale = 1,
+): Promise<Blob> {
+  const sheet = composeSpriteSheetRgba(
+    frames,
+    frameWidth,
+    frameHeight,
+    layout,
+    columns,
+    outerPadding,
+    innerPadding,
+  )
+  const scaled = scaleRgbaNearest(sheet.pixels, sheet.width, sheet.height, scale)
+  return encodePng(scaled.pixels, scaled.width, scaled.height)
+}
+
+export interface GifFrameInput {
+  readonly pixels: Uint8ClampedArray
+  readonly delayMs: number
+}
+
+function lzwCompressGif(indices: Uint8Array, minCodeSize: number): Uint8Array {
+  const clearCode = 1 << minCodeSize
+  const eoiCode = clearCode + 1
+  const out: number[] = []
+  let bitBuffer = 0
+  let bitCount = 0
+
+  const writeBits = (code: number, size: number) => {
+    bitBuffer |= code << bitCount
+    bitCount += size
+    while (bitCount >= 8) {
+      out.push(bitBuffer & 0xff)
+      bitBuffer >>= 8
+      bitCount -= 8
+    }
+  }
+
+  let codeSize = minCodeSize + 1
+  let nextCode = eoiCode + 1
+  let dict = new Map<string, number>()
+
+  const resetDict = () => {
+    dict = new Map()
+    codeSize = minCodeSize + 1
+    nextCode = eoiCode + 1
+  }
+
+  resetDict()
+  writeBits(clearCode, codeSize)
+
+  if (indices.length > 0) {
+    let prefix = String(indices[0]!)
+    for (let i = 1; i < indices.length; i += 1) {
+      const k = indices[i]!
+      const combined = `${prefix},${k}`
+      if (dict.has(combined)) {
+        prefix = combined
+      } else {
+        const prefixCode = prefix.includes(',') ? dict.get(prefix)! : Number(prefix)
+        writeBits(prefixCode, codeSize)
+        if (nextCode < 4096) {
+          dict.set(combined, nextCode)
+          nextCode += 1
+          if (nextCode > 1 << codeSize && codeSize < 12) {
+            codeSize += 1
+          }
+        } else {
+          writeBits(clearCode, codeSize)
+          resetDict()
+        }
+        prefix = String(k)
+      }
+    }
+    const lastCode = prefix.includes(',') ? dict.get(prefix)! : Number(prefix)
+    writeBits(lastCode, codeSize)
+  }
+
+  writeBits(eoiCode, codeSize)
+  if (bitCount > 0) out.push(bitBuffer & 0xff)
+  return new Uint8Array(out)
+}
+
+function quantizeFrameToPalette256(
+  pixels: Uint8ClampedArray,
+  width: number,
+  height: number,
+): { paletteBytes: Uint8Array; indices: Uint8Array; colorTablePower: number; hasAlpha: boolean } {
+  const colorMap = new Map<number, number>()
+  const colors: number[] = [0x000000] // Index 0 reserved for transparent
+  let hasAlpha = false
+
+  for (let i = 0; i < width * height; i += 1) {
+    const off = i * 4
+    const a = pixels[off + 3] ?? 0
+    if (a < 128) {
+      hasAlpha = true
+      continue
+    }
+    const r = pixels[off] ?? 0
+    const g = pixels[off + 1] ?? 0
+    const b = pixels[off + 2] ?? 0
+    const key = (r << 16) | (g << 8) | b
+    if (!colorMap.has(key) && colors.length < 256) {
+      colorMap.set(key, colors.length)
+      colors.push(key)
+    }
+  }
+
+  let tableSize = 4
+  let power = 1 // 2^(power+1) entries; min power 1 -> 4 entries
+  while (tableSize < colors.length && power < 7) {
+    power += 1
+    tableSize = 1 << (power + 1)
+  }
+
+  const paletteBytes = new Uint8Array(tableSize * 3)
+  for (let i = 0; i < colors.length; i += 1) {
+    const c = colors[i]!
+    paletteBytes[i * 3] = (c >> 16) & 0xff
+    paletteBytes[i * 3 + 1] = (c >> 8) & 0xff
+    paletteBytes[i * 3 + 2] = c & 0xff
+  }
+
+  const indices = new Uint8Array(width * height)
+  for (let i = 0; i < width * height; i += 1) {
+    const off = i * 4
+    const a = pixels[off + 3] ?? 0
+    if (a < 128) {
+      indices[i] = 0
+      continue
+    }
+    const r = pixels[off] ?? 0
+    const g = pixels[off + 1] ?? 0
+    const b = pixels[off + 2] ?? 0
+    const exact = colorMap.get((r << 16) | (g << 8) | b)
+    if (exact !== undefined) {
+      indices[i] = exact
+      continue
+    }
+    // Nearest fallback if frame exceeded 255 colors
+    let bestIdx = 1
+    let bestDist = Infinity
+    for (let ci = 1; ci < colors.length; ci += 1) {
+      const c = colors[ci]!
+      const cr = (c >> 16) & 0xff
+      const cg = (c >> 8) & 0xff
+      const cb = c & 0xff
+      const d = (cr - r) ** 2 + (cg - g) ** 2 + (cb - b) ** 2
+      if (d < bestDist) {
+        bestDist = d
+        bestIdx = ci
+      }
+    }
+    indices[i] = bestIdx
+  }
+
+  return { paletteBytes, indices, colorTablePower: power, hasAlpha }
+}
+
+/** Pure TypeScript Animated GIF89a encoder with infinite Netscape 2.0 loop & LZW compression. */
+export function encodeAnimatedGif(
+  frames: readonly GifFrameInput[],
+  width: number,
+  height: number,
+  scale = 1,
+): Uint8Array {
+  const s = Math.max(1, Math.min(8, Math.round(scale)))
+  const outWidth = width * s
+  const outHeight = height * s
+  const bytes: number[] = []
+
+  const pushStr = (str: string) => {
+    for (let i = 0; i < str.length; i += 1) bytes.push(str.charCodeAt(i))
+  }
+  const pushU16 = (val: number) => {
+    bytes.push(val & 0xff, (val >> 8) & 0xff)
+  }
+
+  pushStr('GIF89a')
+  pushU16(outWidth)
+  pushU16(outHeight)
+  bytes.push(0x70, 0x00, 0x00) // No global color table
+
+  // Netscape 2.0 infinite loop extension
+  bytes.push(0x21, 0xff, 0x0b)
+  pushStr('NETSCAPE2.0')
+  bytes.push(0x03, 0x01, 0x00, 0x00, 0x00)
+
+  for (const frame of frames) {
+    const scaled = scaleRgbaNearest(frame.pixels, width, height, s)
+    const { paletteBytes, indices, colorTablePower, hasAlpha } = quantizeFrameToPalette256(
+      scaled.pixels,
+      scaled.width,
+      scaled.height,
+    )
+    const delayCs = Math.max(2, Math.round(frame.delayMs / 10))
+
+    // Graphic Control Extension
+    bytes.push(
+      0x21,
+      0xf9,
+      0x04,
+      hasAlpha ? 0x09 : 0x04, // disposal=2 (restore background) if transparent, else 1; transparent flag bit
+      delayCs & 0xff,
+      (delayCs >> 8) & 0xff,
+      0x00,
+      0x00,
+    )
+
+    // Image Descriptor with Local Color Table
+    bytes.push(0x2c)
+    pushU16(0)
+    pushU16(0)
+    pushU16(scaled.width)
+    pushU16(scaled.height)
+    bytes.push(0x80 | colorTablePower)
+    for (let i = 0; i < paletteBytes.length; i += 1) {
+      bytes.push(paletteBytes[i]!)
+    }
+
+    const minCodeSize = Math.max(2, colorTablePower + 1)
+    bytes.push(minCodeSize)
+    const compressed = lzwCompressGif(indices, minCodeSize)
+    for (let pos = 0; pos < compressed.length; pos += 255) {
+      const chunk = compressed.subarray(pos, Math.min(compressed.length, pos + 255))
+      bytes.push(chunk.length)
+      for (let k = 0; k < chunk.length; k += 1) bytes.push(chunk[k]!)
+    }
+    bytes.push(0x00) // Block Terminator
+  }
+
+  bytes.push(0x3b) // GIF Trailer
+  return new Uint8Array(bytes)
+}
+
+export function encodeAnimatedGifBlob(
+  frames: readonly GifFrameInput[],
+  width: number,
+  height: number,
+  scale = 1,
+): Blob {
+  const raw = encodeAnimatedGif(frames, width, height, scale)
+  return new Blob([new Uint8Array(raw)], { type: 'image/gif' })
 }

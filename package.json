@@ -3,7 +3,6 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "packageManager": "npm@11.16.0",
   "description": "PXLB Studio Next monorepo foundation",
   "workspaces": [
     "packages/*",
@@ -15,8 +14,10 @@
     "bench": "vitest run packages/engine/src/region-operations.perf.test.ts packages/engine/src/conversion.perf.test.ts",
     "bench:conversion": "vitest run packages/engine/src/conversion.perf.test.ts",
     "typecheck": "tsc -p tsconfig.json && tsc -p apps/studio-web/tsconfig.json",
+    "lint": "npm run typecheck",
     "guard:boundaries": "node scripts/check-boundaries.mjs",
     "dev": "npm run dev --workspace @pxlb/studio-web",
+    "build": "npm run build --workspace @pxlb/studio-web",
     "build:web": "npm run build --workspace @pxlb/studio-web",
     "test:e2e": "playwright test --config apps/studio-web/playwright.config.ts",
     "check": "npm run typecheck && npm run guard:boundaries && npm test"

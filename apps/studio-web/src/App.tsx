@@ -1,12 +1,29 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
+} from 'react'
+import {
+  addFrame,
   addLayer,
+  duplicateFrame,
   findCel,
+  linkCel,
   moveLayer,
+  removeFrame,
   removeLayer,
+  renameLayer,
+  setActiveFrame,
   setCelBuffer,
+  setLayerAlphaLock,
+  setLayerLocked,
   setLayerOpacity,
   setLayerVisibility,
+  unlinkCel,
   type Id,
   type ProjectDocument,
 } from '@pxlb/document'
@@ -26,41 +43,128 @@ import {
   type EditorHistory,
 } from './editor/history'
 import {
+  PALETTE_PRESETS,
+  applyAdvancedBucketFill,
+  applyOutlineToWorking,
+  applySymmetryPoint,
+  buildEditorSelectionFromMask,
   clampZoom,
+  clearSelectionInWorking,
   colorToHex,
+  combineEditorSelections,
   compositeDocument,
+  compositeWithOnionSkin,
+  copySelectionFromWorking,
+  coversStrokeOpacity,
   createEditorDocument,
+  createLayerContentSelectionMask,
+  createMagicWandSelectionMask,
+  createSelectionMaskFromShape,
   createStrokeCompositor,
-  floodFill,
+  duplicateLayerInDocument,
+  ellipsePoints,
+  filterPixelPerfect,
+  flipWorkingBuffer,
+  invertEditorSelection,
   isBaseLayer,
   linePoints,
-  coversStrokeOpacity,
+  mergeLayerDown,
+  pasteClipboardIntoWorking,
   pixelInsideDocument,
+  polygonFillPoints,
+  rectFilledPoints,
   rectOutlinePoints,
+  reorderPaletteWithRemap,
+  replaceColorInWorking,
+  replaceDocumentPalette,
   resolveColorIndex,
+  rotateWorkingBuffer90,
   sampleComposite,
   screenToPixel,
+  selectionMaskToSvgPath,
+  setLayerBlendMode,
+  shiftEditorSelectionMask,
+  shiftSelectionInWorkingBuffer,
+  shiftWorkingBuffer,
+  sortPaletteColors,
   stampBrush,
+  type BrushMode,
+  type BucketOptions,
+  type DitherPattern,
+  type EditorSelection,
   type EditorSnapshot,
+  type LayerBlendMode,
+  type PixelClipboard,
   type Point,
+  type SamplingMode,
+  type SelectionCombineMode,
+  type SelectionShapeType,
+  type ShadingMode,
+  type ShapeMode,
   type StrokeCompositor,
+  type SymmetryGroup,
   type ToolId,
 } from './editor/model'
-import { downloadBlob, encodePng, pngFilename } from './editor/export'
+import {
+  computeTrimBounds,
+  cropRgba,
+  downloadBlob,
+  encodeAnimatedGifBlob,
+  encodePng,
+  encodeSpriteSheetPng,
+  exportFilename,
+  pngFilename,
+  scaleRgbaNearest,
+} from './editor/export'
 import { drawEditorCanvas } from './editor/render'
+import { Icon } from './editor/icons'
+import {
+  deleteProjectFromGallery,
+  deserializeDocument,
+  loadGalleryEntries,
+  loadWorkspacePrefs,
+  saveProjectToGallery,
+  saveWorkspacePrefs,
+  serializeDocument,
+  type SavedProjectEntry,
+} from './editor/persistence'
+import { ColorPickerModal } from './editor/components/ColorPickerModal'
+import { ExportModal, type PngExportOptions, type SpriteSheetExportOptions } from './editor/components/ExportModal'
+import { SettingsModal, type WorkspacePreferences } from './editor/components/SettingsModal'
+import { GalleryOverlay } from './editor/components/GalleryOverlay'
+import { TimelinePanel } from './editor/components/TimelinePanel'
+import { SelectionOptionsBar, type WandOptions } from './editor/components/SelectionOptionsBar'
+import {
+  GesturePadPanel,
+  PalettePanel,
+  PreviewWindow,
+  ReferenceBoard,
+  SymmetryPanel,
+  type GestureAction,
+  type GestureConfig,
+  type ReferenceImage,
+} from './editor/components/FloatingPanels'
 
 interface StrokeSession {
   readonly working: WorkingPixelBuffer
   readonly baseWorking: WorkingPixelBuffer | null
   readonly tool: ToolId
+  readonly brushMode: BrushMode
+  readonly ditherPattern: DitherPattern
+  readonly shadingMode: ShadingMode
+  readonly shapeMode: ShapeMode
   readonly brushSize: number
   readonly celId: Id
   readonly colorDocument: ProjectDocument
   readonly paletteIndex: number
   readonly opacity: number
+  readonly alphaLock: boolean
+  readonly pixelPerfect: boolean
+  readonly selectionMask: Uint8Array | null
   readonly label: string
   readonly compositor: StrokeCompositor
   readonly origin: Point
+  readonly rawPoints: Point[]
   last: Point
 }
 
@@ -73,85 +177,6 @@ interface PanSession {
 interface GestureSession {
   readonly distance: number
   readonly center: Point
-}
-
-interface SymmetryGroup {
-  readonly id: number
-  enabled: boolean
-  count: number
-  mode: 'mirror' | 'rotate'
-  angle: number
-  color: string
-}
-
-interface ReferenceImage {
-  readonly id: string
-  readonly name: string
-  readonly url: string
-}
-
-type IconName =
-  | 'brush'
-  | 'eraser'
-  | 'eyedropper'
-  | 'hand'
-  | 'undo'
-  | 'redo'
-  | 'export'
-  | 'plus'
-  | 'trash'
-  | 'eye'
-  | 'eye-off'
-  | 'up'
-  | 'down'
-  | 'new'
-  | 'fill'
-  | 'line'
-  | 'rect'
-  | 'back'
-  | 'gear'
-  | 'image'
-  | 'mirror'
-  | 'chevron'
-
-const ICON_PATHS: Record<IconName, string[]> = {
-  brush: ['M14 4l6 6-9 9H5v-6z', 'M11 7l6 6'],
-  eraser: ['M4 15l8-8 8 8-6 6h-5z', 'M9 8l7 7'],
-  eyedropper: ['M18 3l3 3-10 10-4 1 1-4z', 'M6 15l3 3'],
-  hand: [
-    'M7 13V7a1.5 1.5 0 013 0v5-7a1.5 1.5 0 013 0v7-4a1.5 1.5 0 013 0v5-2a1.5 1.5 0 013 0v6a5 5 0 01-5 5h-2a5 5 0 01-5-5v-5a1.5 1.5 0 013 0z',
-  ],
-  undo: ['M9 7H4V2', 'M4 7a9 9 0 111 10'],
-  redo: ['M15 7h5V2', 'M20 7A9 9 0 1019 17'],
-  export: ['M12 3v12', 'M7 10l5 5 5-5', 'M4 20h16'],
-  plus: ['M12 5v14', 'M5 12h14'],
-  trash: ['M4 7h16', 'M9 7V4h6v3', 'M7 7l1 13h8l1-13'],
-  eye: ['M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7z', 'M12 9a3 3 0 100 6 3 3 0 000-6z'],
-  'eye-off': ['M3 3l18 18', 'M10 5.3A11 11 0 0112 5c6 0 10 7 10 7a16 16 0 01-3 3.7', 'M6.3 6.4A16 16 0 002 12s4 7 10 7a10 10 0 004.2-.9'],
-  up: ['M6 14l6-6 6 6'],
-  down: ['M6 10l6 6 6-6'],
-  new: ['M5 4h14v16H5z', 'M8 8h8', 'M8 12h8', 'M8 16h5'],
-  fill: ['M5 20l4-1 10-10a2.8 2.8 0 00-4-4L5 15z', 'M14 7l3 3', 'M16 16a3 3 0 005 3c1-2 0-5-2-6l-3 3'],
-  line: ['M5 19L19 5'],
-  rect: ['M4 5h16v14H4z'],
-  back: ['M14 6l-6 6 6 6', 'M8 12h12'],
-  gear: [
-    'M12 15a3 3 0 100-6 3 3 0 000 6z',
-    'M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9c.3.6.9 1 1.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z',
-  ],
-  image: ['M4 5h16v14H4z', 'M4 15l4-4 3 3 3-4 6 5', 'M9 9h.01'],
-  mirror: ['M12 3v18', 'M7 7l-3 5 3 5', 'M17 7l3 5-3 5'],
-  chevron: ['M6 14l6-6 6 6'],
-}
-
-function Icon({ name }: { readonly name: IconName }) {
-  return (
-    <svg className="icon" viewBox="0 0 24 24" aria-hidden="true">
-      {ICON_PATHS[name].map((path) => (
-        <path key={path} d={path} />
-      ))}
-    </svg>
-  )
 }
 
 function fitZoom(size: number): number {
@@ -167,13 +192,35 @@ function midpoint(left: Point, right: Point): Point {
 }
 
 const TOOL_LABELS: Record<ToolId, string> = {
+  move: 'Move — drag layer or selection pixels',
   brush: 'Brush — draw with the active color',
   eraser: 'Eraser — Paper on Base, transparent on upper layers',
+  line: 'Line — drag to draw a straight line',
+  rect: 'Shape — draw rectangle or ellipse',
+  selection: 'Selection — drag marquee to select pixels',
+  fill: 'Fill — flood fill contiguous area',
   eyedropper: 'Eyedropper — sample the visible composite',
   pan: 'Hand — drag to pan',
-  fill: 'Fill — flood fill contiguous area',
-  line: 'Line — drag to draw a straight line',
-  rect: 'Rect — drag to draw a rectangle outline',
+}
+
+const DEFAULT_PREFS: WorkspacePreferences = {
+  theme: 'retro-dark',
+  leftHanded: false,
+  autoSave: true,
+  showToasts: true,
+  showOpacity: true,
+  showHistoryButtons: true,
+  showPixelGrid: true,
+  gridThreshold: 8,
+  tiledMode: false,
+  pixelPerfect: false,
+  returnAfterEyedropper: false,
+  onionSkin: {
+    enabled: false,
+    backward: 1,
+    forward: 1,
+    opacity: 35,
+  },
 }
 
 export default function App() {
@@ -181,32 +228,87 @@ export default function App() {
     createHistory(createEditorDocument(32, 32, 'Untitled')),
   )
   const [tool, setTool] = useState<ToolId>('brush')
+  const [previousTool, setPreviousTool] = useState<ToolId>('brush')
+  const [shapeMode, setShapeMode] = useState<ShapeMode>('rect-outline')
+  const [brushMode, setBrushMode] = useState<BrushMode>('square')
+  const [ditherPattern, setDitherPattern] = useState<DitherPattern>('bayer-4x4')
+  const [shadingMode, setShadingMode] = useState<ShadingMode>('off')
+  const [selectionType, setSelectionType] = useState<SelectionShapeType>('box')
+  const [selectionMode, setSelectionMode] = useState<SelectionCombineMode>('replace')
+  const [bucketOptions, setBucketOptions] = useState<BucketOptions>({
+    contiguous: true,
+    tolerance: 0,
+    fillMode: 'solid',
+    ditherPattern: 'none',
+    samplingMode: 'current-layer',
+  })
+  const [wandOptions, setWandOptions] = useState<WandOptions>({
+    contiguous: true,
+    tolerance: 0,
+    samplingMode: 'current-layer',
+  })
+  const [marchingAntsOpacity, setMarchingAntsOpacity] = useState(100)
+  const [polygonDraft, setPolygonDraft] = useState<Point[]>([])
+  const [polygonHover, setPolygonHover] = useState<Point | null>(null)
   const [brushSize, setBrushSize] = useState(1)
+  const [brushOpacity, setBrushOpacity] = useState(100)
   const [activeColor, setActiveColor] = useState('#000000')
+  const [previousColor, setPreviousColor] = useState('#ffffff')
+  const [recentColors, setRecentColors] = useState<string[]>(['#000000', '#e5484d', '#3e63dd'])
+
   const [zoom, setZoom] = useState(() => fitZoom(32))
   const [pan, setPan] = useState<Point>({ x: 0, y: 0 })
   const [pointer, setPointer] = useState<Point | null>(null)
   const [status, setStatus] = useState('Ready')
+  const [toast, setToast] = useState<string | null>(null)
+
+  const [prefs, setPrefs] = useState<WorkspacePreferences>(() =>
+    loadWorkspacePrefs(DEFAULT_PREFS),
+  )
+
   const [newDocumentOpen, setNewDocumentOpen] = useState(false)
   const [draft, setDraft] = useState({ title: 'Untitled', width: '32', height: '32' })
-  const [brushOpacity, setBrushOpacity] = useState(100)
-  const [layersOpen, setLayersOpen] = useState(true)
+  const [galleryOpen, setGalleryOpen] = useState(false)
+  const [galleryEntries, setGalleryEntries] = useState<SavedProjectEntry[]>(() =>
+    loadGalleryEntries(),
+  )
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const [showOpacity, setShowOpacity] = useState(true)
-  const [showHistoryButtons, setShowHistoryButtons] = useState(true)
+  const [exportModalOpen, setExportModalOpen] = useState(false)
+  const [colorPickerOpen, setColorPickerOpen] = useState(false)
+  const [moreToolsOpen, setMoreToolsOpen] = useState(false)
+  const [zoomMenuOpen, setZoomMenuOpen] = useState(false)
+
+  const [layersOpen, setLayersOpen] = useState(true)
   const [gestureOpen, setGestureOpen] = useState(true)
   const [paletteOpen, setPaletteOpen] = useState(true)
   const [previewOpen, setPreviewOpen] = useState(true)
   const [symmetryOpen, setSymmetryOpen] = useState(false)
   const [referenceOpen, setReferenceOpen] = useState(false)
   const [contextOpen, setContextOpen] = useState(true)
+  const [resetTick, setResetTick] = useState(0)
+
+  const [isPlaying, setIsPlaying] = useState(false)
+  const [previewPlaying, setPreviewPlaying] = useState(false)
+  const [previewFrameIdx, setPreviewFrameIdx] = useState(0)
+
   const [symmetryGroups, setSymmetryGroups] = useState<SymmetryGroup[]>([
-    { id: 1, enabled: true, count: 2, mode: 'mirror', angle: 0, color: '#3b82f6' },
+    { id: 1, enabled: true, count: 2, mode: 'mirror', angle: 0, centerX: 16, centerY: 16, color: '#3b82f6' },
   ])
   const [selectedGroupId, setSelectedGroupId] = useState(1)
+
   const [references, setReferences] = useState<ReferenceImage[]>([])
   const [activeReferenceId, setActiveReferenceId] = useState<string | null>(null)
-  const [referenceEditing, setReferenceEditing] = useState(false)
+
+  const [selection, setSelection] = useState<EditorSelection | null>(null)
+  const [clipboard, setClipboard] = useState<PixelClipboard | null>(null)
+  const [draggedSwatch, setDraggedSwatch] = useState<string | null>(null)
+  const [bucketDragLine, setBucketDragLine] = useState<{ start: Point; end: Point } | null>(null)
+  const [gestureConfig, setGestureConfig] = useState<GestureConfig>({
+    left: 'undo',
+    right: 'redo',
+    up: 'eyedropper',
+    down: 'brush',
+  })
 
   const viewportRef = useRef<HTMLDivElement | null>(null)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
@@ -214,56 +316,180 @@ export default function App() {
   const panRef = useRef<PanSession | null>(null)
   const touchesRef = useRef<Map<number, Point>>(new Map())
   const gestureRef = useRef<GestureSession | null>(null)
+  const selectionStartRef = useRef<Point | null>(null)
+  const lassoPointsRef = useRef<Point[]>([])
+  const baseSelectionRef = useRef<EditorSelection | null>(null)
+  const hadSelectionBeforeDownRef = useRef(false)
+  const selectionMovedRef = useRef(false)
+  const polygonDraftRef = useRef<Point[]>([])
+  const polygonDraggingVertexRef = useRef(false)
+  const bucketDragRef = useRef<{
+    origin: Point
+    last: Point
+    celId: Id
+    baseWorking: WorkingPixelBuffer
+  } | null>(null)
+  const moveSessionRef = useRef<{
+    origin: Point
+    baseWorking: WorkingPixelBuffer
+    celId: Id
+    lastDx: number
+    lastDy: number
+    selectionSnapshot: EditorSelection | null
+  } | null>(null)
+  const symKnobDragRef = useRef<{ id: number; kind: 'center' | 'rotate' } | null>(null)
+  const tempZoomRestoreRef = useRef<{ zoom: number; timer: number | null; held: boolean } | null>(null)
+
   const spaceRef = useRef(false)
   const zoomRef = useRef(zoom)
   const panStateRef = useRef(pan)
   const toolRef = useRef(tool)
+  const shapeModeRef = useRef(shapeMode)
+  const brushModeRef = useRef(brushMode)
+  const ditherPatternRef = useRef(ditherPattern)
+  const shadingModeRef = useRef(shadingMode)
+  const selectionTypeRef = useRef(selectionType)
+  const selectionModeRef = useRef(selectionMode)
+  const selectionRef = useRef(selection)
+  const bucketOptionsRef = useRef(bucketOptions)
+  const wandOptionsRef = useRef(wandOptions)
   const brushSizeRef = useRef(brushSize)
   const brushOpacityRef = useRef(brushOpacity)
   const historyRef = useRef(history)
-  const previewRef = useRef<HTMLCanvasElement | null>(null)
+  const symmetryOpenRef = useRef(symmetryOpen)
+  const symmetryGroupsRef = useRef(symmetryGroups)
+  const prefsRef = useRef(prefs)
   const referenceInputRef = useRef<HTMLInputElement | null>(null)
-  const gestureSwipeRef = useRef<Point | null>(null)
+  const toastTimerRef = useRef<number | null>(null)
 
+  useEffect(() => { zoomRef.current = zoom }, [zoom])
+  useEffect(() => { panStateRef.current = pan }, [pan])
+  useEffect(() => { toolRef.current = tool }, [tool])
+  useEffect(() => { shapeModeRef.current = shapeMode }, [shapeMode])
+  useEffect(() => { brushModeRef.current = brushMode }, [brushMode])
+  useEffect(() => { ditherPatternRef.current = ditherPattern }, [ditherPattern])
+  useEffect(() => { shadingModeRef.current = shadingMode }, [shadingMode])
+  useEffect(() => { selectionTypeRef.current = selectionType }, [selectionType])
+  useEffect(() => { selectionModeRef.current = selectionMode }, [selectionMode])
+  useEffect(() => { selectionRef.current = selection }, [selection])
+  useEffect(() => { bucketOptionsRef.current = bucketOptions }, [bucketOptions])
+  useEffect(() => { wandOptionsRef.current = wandOptions }, [wandOptions])
+  useEffect(() => { brushSizeRef.current = brushSize }, [brushSize])
+  useEffect(() => { brushOpacityRef.current = brushOpacity }, [brushOpacity])
+  useEffect(() => { historyRef.current = history }, [history])
+  useEffect(() => { symmetryOpenRef.current = symmetryOpen }, [symmetryOpen])
   useEffect(() => {
-    zoomRef.current = zoom
-  }, [zoom])
+    if (tool !== 'selection' || selectionType !== 'polygon') {
+      polygonDraftRef.current = []
+      polygonDraggingVertexRef.current = false
+      setPolygonDraft([])
+      setPolygonHover(null)
+    }
+  }, [tool, selectionType])
+  useEffect(() => { symmetryGroupsRef.current = symmetryGroups }, [symmetryGroups])
   useEffect(() => {
-    panStateRef.current = pan
-  }, [pan])
-  useEffect(() => {
-    toolRef.current = tool
-  }, [tool])
-  useEffect(() => {
-    brushSizeRef.current = brushSize
-  }, [brushSize])
-  useEffect(() => {
-    brushOpacityRef.current = brushOpacity
-  }, [brushOpacity])
-  useEffect(() => {
-    historyRef.current = history
-  }, [history])
+    prefsRef.current = prefs
+    saveWorkspacePrefs(prefs)
+  }, [prefs])
 
   const snapshot = history.present
   const documentModel = snapshot.document
   const { width, height } = documentModel.canvas
-  const composite = useMemo(
-    () => compositeDocument(documentModel),
-    [documentModel],
+
+  const notify = useCallback((message: string) => {
+    setStatus(message)
+    if (!prefsRef.current.showToasts) return
+    setToast(message)
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current)
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 2200)
+  }, [])
+
+  const selectColor = useCallback(
+    (nextHex: string) => {
+      const normalized = nextHex.toLowerCase()
+      setActiveColor((prev) => {
+        if (prev.toLowerCase() !== normalized) {
+          setPreviousColor(prev)
+        }
+        return normalized
+      })
+      setRecentColors((prev) => [
+        normalized,
+        ...prev.filter((c) => c.toLowerCase() !== normalized),
+      ].slice(0, 12))
+    },
+    [],
   )
+
+  const selectTool = useCallback(
+    (nextTool: ToolId) => {
+      setTool((current) => {
+        if (current !== 'eyedropper' && nextTool === 'eyedropper') {
+          setPreviousTool(current)
+        }
+        return nextTool
+      })
+      notify(TOOL_LABELS[nextTool])
+    },
+    [notify],
+  )
+
+  const composite = useMemo(
+    () => compositeWithOnionSkin(documentModel, prefs.onionSkin),
+    [documentModel, prefs.onionSkin],
+  )
+
+  const previewComposite = useMemo(() => {
+    if (!previewPlaying || documentModel.frames.length <= 1) return composite
+    const frame = documentModel.frames[previewFrameIdx % documentModel.frames.length]
+    return frame !== undefined ? compositeDocument(documentModel, frame.id) : composite
+  }, [composite, documentModel, previewPlaying, previewFrameIdx])
 
   useEffect(() => {
     const canvas = canvasRef.current
     if (canvas === null) return
-    drawEditorCanvas(canvas, composite, width, height, zoom)
-  }, [composite, width, height, zoom])
+    drawEditorCanvas(canvas, composite, width, height, zoom, {
+      showPixelGrid: prefs.showPixelGrid,
+      gridThreshold: prefs.gridThreshold,
+      tiledMode: prefs.tiledMode,
+      checkerLight: prefs.theme === 'pixquare-classic',
+    })
+  }, [composite, width, height, zoom, prefs.showPixelGrid, prefs.gridThreshold, prefs.tiledMode, prefs.theme])
 
+  // Main animation playback timer
   useEffect(() => {
-    const canvas = previewRef.current
-    if (canvas === null || !previewOpen) return
-    const previewZoom = Math.max(1, Math.min(4, Math.floor(140 / Math.max(width, height))))
-    drawEditorCanvas(canvas, composite, width, height, previewZoom)
-  }, [composite, width, height, previewOpen])
+    if (!isPlaying || documentModel.frames.length <= 1) return
+    const currentFrame = documentModel.frames.find((f) => f.id === documentModel.activeFrameId)
+    const delay = currentFrame?.durationMs ?? 120
+    const timer = window.setTimeout(() => {
+      setHistory((current) => {
+        const frames = current.present.document.frames
+        if (frames.length <= 1) return current
+        const idx = frames.findIndex((f) => f.id === current.present.document.activeFrameId)
+        const nextFrame = frames[(idx + 1) % frames.length]
+        if (nextFrame === undefined) return current
+        return {
+          ...current,
+          present: {
+            ...current.present,
+            document: setActiveFrame(current.present.document, nextFrame.id),
+          },
+        }
+      })
+    }, delay)
+    return () => window.clearTimeout(timer)
+  }, [isPlaying, documentModel.activeFrameId, documentModel.frames])
+
+  // Independent Preview animation timer
+  useEffect(() => {
+    if (!previewPlaying || documentModel.frames.length <= 1) return
+    const frame = documentModel.frames[previewFrameIdx % documentModel.frames.length]
+    const delay = frame?.durationMs ?? 120
+    const timer = window.setTimeout(() => {
+      setPreviewFrameIdx((idx) => (idx + 1) % documentModel.frames.length)
+    }, delay)
+    return () => window.clearTimeout(timer)
+  }, [previewPlaying, previewFrameIdx, documentModel.frames])
 
   const commitDocument = useCallback(
     (next: EditorSnapshot | ProjectDocument, label: string) => {
@@ -279,15 +505,25 @@ export default function App() {
     [],
   )
 
+  // Auto-save debounced into Gallery when enabled
+  useEffect(() => {
+    if (!prefs.autoSave || history.past.length === 0) return
+    const timer = window.setTimeout(() => {
+      const updated = saveProjectToGallery(documentModel, composite)
+      setGalleryEntries(updated)
+    }, 900)
+    return () => window.clearTimeout(timer)
+  }, [documentModel, composite, prefs.autoSave, history.past.length])
+
   const handleUndo = useCallback(() => {
     setHistory((current) => undoHistory(current))
-    setStatus('Undo')
-  }, [])
+    notify('Undo')
+  }, [notify])
 
   const handleRedo = useCallback(() => {
     setHistory((current) => redoHistory(current))
-    setStatus('Redo')
-  }, [])
+    notify('Redo')
+  }, [notify])
 
   const zoomAt = useCallback((localX: number, localY: number, factor: number) => {
     const currentZoom = zoomRef.current
@@ -317,13 +553,165 @@ export default function App() {
     return () => viewport.removeEventListener('wheel', onWheel)
   }, [zoomAt])
 
+  const findActiveCel = useCallback((current: EditorSnapshot) => {
+    return findCel(current.document, current.activeLayerId, current.document.activeFrameId)
+  }, [])
+
+  const handleCopySelection = useCallback(() => {
+    if (selection === null) return
+    const current = historyRef.current.present
+    const cel = findActiveCel(current)
+    if (cel === null || cel.buffer.kind !== 'indexed8') return
+    const working = createWorkingFromImmutable(cel.buffer)
+    setClipboard(
+      copySelectionFromWorking(
+        working,
+        current.document.canvas.width,
+        selection.rect,
+        selection.mask,
+      ),
+    )
+    notify(`Copied ${selection.rect.width}×${selection.rect.height} selection`)
+  }, [selection, findActiveCel, notify])
+
+  const handleCutSelection = useCallback(() => {
+    if (selection === null) return
+    const current = historyRef.current.present
+    const cel = findActiveCel(current)
+    if (cel === null || cel.buffer.kind !== 'indexed8') return
+    const working = createWorkingFromImmutable(cel.buffer)
+    setClipboard(
+      copySelectionFromWorking(
+        working,
+        current.document.canvas.width,
+        selection.rect,
+        selection.mask,
+      ),
+    )
+    clearSelectionInWorking(
+      working,
+      current.document.canvas.width,
+      selection.rect,
+      current.document.palette,
+      selection.mask,
+    )
+    commitDocument(
+      setCelBuffer(current.document, cel.id, commitWorkingBuffer(working)),
+      'Cut selection',
+    )
+  }, [selection, findActiveCel, commitDocument])
+
+  const handleClearSelection = useCallback(() => {
+    if (selection === null) return
+    const current = historyRef.current.present
+    const cel = findActiveCel(current)
+    if (cel === null || cel.buffer.kind !== 'indexed8') return
+    const working = createWorkingFromImmutable(cel.buffer)
+    clearSelectionInWorking(
+      working,
+      current.document.canvas.width,
+      selection.rect,
+      current.document.palette,
+      selection.mask,
+    )
+    commitDocument(
+      setCelBuffer(current.document, cel.id, commitWorkingBuffer(working)),
+      'Clear selection',
+    )
+  }, [selection, findActiveCel, commitDocument])
+
+  const handlePasteSelection = useCallback(() => {
+    if (clipboard === null) return
+    const current = historyRef.current.present
+    const cel = findActiveCel(current)
+    if (cel === null || cel.buffer.kind !== 'indexed8') return
+    const working = createWorkingFromImmutable(cel.buffer)
+    const destX = selection?.rect.x ?? 0
+    const destY = selection?.rect.y ?? 0
+    pasteClipboardIntoWorking(
+      working,
+      current.document.canvas.width,
+      current.document.canvas.height,
+      clipboard,
+      destX,
+      destY,
+      current.document.palette,
+    )
+    commitDocument(
+      setCelBuffer(current.document, cel.id, commitWorkingBuffer(working)),
+      'Paste pixels',
+    )
+  }, [clipboard, selection, findActiveCel, commitDocument])
+
+  const handleSelectAllLayerContent = useCallback(() => {
+    const current = historyRef.current.present
+    const cel = findActiveCel(current)
+    if (cel === null || cel.buffer.kind !== 'indexed8') return
+    const working = createWorkingFromImmutable(cel.buffer)
+    const { width: docW, height: docH } = current.document.canvas
+    const mask = createLayerContentSelectionMask(working, docW, docH)
+    if (mask === null) {
+      notify('Current layer has no drawn content to select')
+      return
+    }
+    const nextSel = buildEditorSelectionFromMask(mask, docW, docH)
+    setSelection(nextSel)
+    if (nextSel !== null) {
+      notify(`Selected layer content (${nextSel.rect.width}×${nextSel.rect.height})`)
+    }
+  }, [findActiveCel, notify])
+
+  const commitPolygonSelection = useCallback(
+    (pointsOverride?: readonly Point[]) => {
+      const rawPts = pointsOverride ?? polygonDraftRef.current
+      const uniquePts: Point[] = []
+      for (const p of rawPts) {
+        const prev = uniquePts[uniquePts.length - 1]
+        if (prev === undefined || prev.x !== p.x || prev.y !== p.y) {
+          uniquePts.push(p)
+        }
+      }
+      polygonDraftRef.current = []
+      polygonDraggingVertexRef.current = false
+      setPolygonDraft([])
+      setPolygonHover(null)
+      if (uniquePts.length < 3) {
+        notify('Polygon needs at least 3 corners')
+        return
+      }
+      const { width: docW, height: docH } = historyRef.current.present.document.canvas
+      const polyMask = createSelectionMaskFromShape('polygon', uniquePts, docW, docH)
+      const nextSel = combineEditorSelections(
+        selectionRef.current,
+        polyMask,
+        selectionModeRef.current,
+        docW,
+        docH,
+      )
+      setSelection(nextSel)
+      notify(
+        nextSel !== null
+          ? `Polygon selected ${nextSel.rect.width}×${nextSel.rect.height}`
+          : 'Selection cleared',
+      )
+    },
+    [notify],
+  )
+
+  const cancelPolygonSelection = useCallback(() => {
+    polygonDraftRef.current = []
+    polygonDraggingVertexRef.current = false
+    setPolygonDraft([])
+    setPolygonHover(null)
+    notify('Polygon selection cancelled')
+  }, [notify])
+
   useEffect(() => {
     const isTyping = (target: EventTarget | null): boolean => {
       if (!(target instanceof HTMLElement)) return false
       if (target.isContentEditable) return true
       if (target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) return true
       if (target instanceof HTMLInputElement) {
-        // Color and range controls have no text caret; tool shortcuts stay live while they are focused.
         return !['color', 'range', 'checkbox', 'radio', 'button'].includes(target.type)
       }
       return false
@@ -343,19 +731,68 @@ export default function App() {
         handleRedo()
         return
       }
+      if (modifier && key === 'a') {
+        event.preventDefault()
+        handleSelectAllLayerContent()
+        return
+      }
+      if (modifier && key === 'c' && selection !== null) {
+        event.preventDefault()
+        handleCopySelection()
+        return
+      }
+      if (modifier && key === 'x' && selection !== null) {
+        event.preventDefault()
+        handleCutSelection()
+        return
+      }
+      if (modifier && key === 'v' && clipboard !== null) {
+        event.preventDefault()
+        handlePasteSelection()
+        return
+      }
+      if ((event.key === 'Delete' || event.key === 'Backspace') && selection !== null) {
+        event.preventDefault()
+        handleClearSelection()
+        return
+      }
+      if (
+        event.key === 'Enter' &&
+        toolRef.current === 'selection' &&
+        selectionTypeRef.current === 'polygon' &&
+        polygonDraftRef.current.length >= 3
+      ) {
+        event.preventDefault()
+        commitPolygonSelection()
+        return
+      }
+      if (event.key === 'Escape') {
+        if (polygonDraftRef.current.length > 0) {
+          cancelPolygonSelection()
+          return
+        }
+        if (selection !== null) setSelection(null)
+        setSettingsOpen(false)
+        setColorPickerOpen(false)
+        setMoreToolsOpen(false)
+        setZoomMenuOpen(false)
+        return
+      }
       if (event.code === 'Space') {
         event.preventDefault()
         spaceRef.current = true
         return
       }
       if (modifier || event.altKey) return
-      if (key === 'b') setTool('brush')
-      else if (key === 'e') setTool('eraser')
-      else if (key === 'i') setTool('eyedropper')
-      else if (key === 'h') setTool('pan')
-      else if (key === 'g') setTool('fill')
-      else if (key === 'l') setTool('line')
-      else if (key === 'r') setTool('rect')
+      if (key === 'b') selectTool('brush')
+      else if (key === 'e') selectTool('eraser')
+      else if (key === 'i') selectTool('eyedropper')
+      else if (key === 'h') selectTool('pan')
+      else if (key === 'g') selectTool('fill')
+      else if (key === 'l') selectTool('line')
+      else if (key === 'r') selectTool('rect')
+      else if (key === 's') selectTool('selection')
+      else if (key === 'm' || key === 'v') selectTool('move')
       else if (event.key === '[') setBrushSize((s) => Math.max(1, s - 1))
       else if (event.key === ']') setBrushSize((s) => Math.min(32, s + 1))
     }
@@ -368,7 +805,20 @@ export default function App() {
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('keyup', onKeyUp)
     }
-  }, [handleRedo, handleUndo])
+  }, [
+    handleRedo,
+    handleUndo,
+    selection,
+    clipboard,
+    handleCopySelection,
+    handleCutSelection,
+    handleClearSelection,
+    handlePasteSelection,
+    handleSelectAllLayerContent,
+    commitPolygonSelection,
+    cancelPolygonSelection,
+    selectTool,
+  ])
 
   function localPoint(event: { clientX: number; clientY: number }): Point {
     const bounds = viewportRef.current?.getBoundingClientRect()
@@ -384,22 +834,64 @@ export default function App() {
 
   function documentPoint(event: { clientX: number; clientY: number }): Point {
     const local = canvasPoint(event)
-    // The canvas rectangle already includes the pan transform.
     return screenToPixel(local.x, local.y, zoom, { x: 0, y: 0 })
+  }
+
+  function paintWithSymmetry(
+    working: WorkingPixelBuffer,
+    point: Point,
+    size: number,
+    paletteIndex: number,
+    docWidth: number,
+    docHeight: number,
+    palette: ProjectDocument['palette'],
+    opacity: number,
+    alphaLock: boolean,
+    stampOptions?: {
+      readonly shape?: BrushMode
+      readonly ditherPattern?: DitherPattern
+      readonly shading?: ShadingMode
+      readonly selectionMask?: Uint8Array | null
+    },
+  ): boolean {
+    const targets = applySymmetryPoint(
+      point,
+      symmetryGroupsRef.current,
+      symmetryOpenRef.current,
+    )
+    let painted = false
+    for (const target of targets) {
+      if (
+        stampBrush(
+          working,
+          target.x,
+          target.y,
+          size,
+          paletteIndex,
+          docWidth,
+          docHeight,
+          palette,
+          opacity,
+          alphaLock,
+          stampOptions,
+        )
+      ) {
+        painted = true
+      }
+    }
+    return painted
   }
 
   function beginStroke(point: Point): void {
     const current = historyRef.current.present
-    const cel = current.activeLayerId
-      ? findActiveCel(current)
-      : null
-    if (cel === null) {
+    const cel = current.activeLayerId ? findActiveCel(current) : null
+    if (cel === null || cel.buffer.kind !== 'indexed8') {
       setStatus('Active layer has no editable cel')
       return
     }
     const layer = current.document.layers[current.activeLayerId]
-    if (layer?.locked || layer?.alphaLock) {
-      setStatus('Layer is locked or alpha-locked')
+    if (layer?.locked) {
+      setStatus('Layer is locked')
       return
     }
 
@@ -414,31 +906,58 @@ export default function App() {
     const colorDocument = resolution?.document ?? current.document
     const size = brushSizeRef.current
     const opacity = brushOpacityRef.current
+    const activeBrushMode = erasing
+      ? brushModeRef.current === 'round'
+        ? 'round'
+        : 'square'
+      : brushModeRef.current
+    const activeDither = ditherPatternRef.current
+    const activeShading = erasing ? 'off' : shadingModeRef.current
+    const selectionMask = selectionRef.current?.mask ?? null
+    const alphaLock = (layer?.alphaLock ?? false) && !isBaseLayer(colorDocument, current.activeLayerId)
     const working = createWorkingFromImmutable(cel.buffer)
     const isShape = activeTool === 'line' || activeTool === 'rect'
-    const baseWorking = isShape ? createWorkingFromImmutable(cel.buffer) : null
+    const isContour = activeTool === 'brush' && activeBrushMode === 'contour'
+    const isPixelPerfect =
+      prefsRef.current.pixelPerfect &&
+      activeTool === 'brush' &&
+      size === 1 &&
+      (activeBrushMode === 'square' || activeBrushMode === 'round')
+    const needsBase = isShape || isPixelPerfect || isContour
+    const baseWorking = needsBase ? createWorkingFromImmutable(cel.buffer) : null
 
     if (pixelInsideDocument(colorDocument, point)) {
       if (activeTool === 'rect') {
-        if (coversStrokeOpacity(point.x, point.y, opacity)) {
-          writePaletteIndex(
-            working,
-            point.y * colorDocument.canvas.width + point.x,
-            paletteIndex,
-            colorDocument.palette,
-          )
+        const targets = applySymmetryPoint(
+          point,
+          symmetryGroupsRef.current,
+          symmetryOpenRef.current,
+        )
+        for (const t of targets) {
+          if (!pixelInsideDocument(colorDocument, t)) continue
+          if (!coversStrokeOpacity(t.x, t.y, opacity)) continue
+          const offset = t.y * colorDocument.canvas.width + t.x
+          if (selectionMask !== null && selectionMask[offset] === 0) continue
+          if (alphaLock && working.readByte(offset) === 0) continue
+          writePaletteIndex(working, offset, paletteIndex, colorDocument.palette)
         }
       } else {
-        stampBrush(
+        paintWithSymmetry(
           working,
-          point.x,
-          point.y,
-          size,
+          point,
+          isContour ? 1 : size,
           paletteIndex,
           colorDocument.canvas.width,
           colorDocument.canvas.height,
           colorDocument.palette,
           opacity,
+          alphaLock,
+          {
+            shape: isContour ? 'square' : activeBrushMode,
+            ditherPattern: activeDither,
+            shading: activeShading,
+            selectionMask,
+          },
         )
       }
     }
@@ -450,61 +969,80 @@ export default function App() {
       colorDocument.palette,
     )
 
-    const label =
-      erasing
-        ? 'Erase'
-        : activeTool === 'line'
-          ? 'Line'
-          : activeTool === 'rect'
-            ? 'Rectangle'
-            : 'Brush stroke'
+    const label = erasing
+      ? 'Erase'
+      : activeTool === 'line'
+        ? 'Line'
+        : activeTool === 'rect'
+          ? 'Rectangle'
+          : isContour
+            ? 'Contour fill'
+            : activeShading !== 'off'
+              ? `Shade (${activeShading})`
+              : 'Brush stroke'
 
     strokeRef.current = {
       working,
       baseWorking,
       tool: activeTool,
+      brushMode: activeBrushMode,
+      ditherPattern: activeDither,
+      shadingMode: activeShading,
+      shapeMode: shapeModeRef.current,
       brushSize: size,
       opacity,
+      alphaLock,
+      pixelPerfect: isPixelPerfect,
+      selectionMask,
       celId: cel.id,
       colorDocument,
       paletteIndex,
       label,
       compositor,
       origin: point,
+      rawPoints: [point],
       last: point,
     }
 
     const canvas = canvasRef.current
     if (canvas !== null) {
       const preview = compositor.renderPreview()
-      drawEditorCanvas(canvas, preview, width, height, zoom)
+      drawEditorCanvas(canvas, preview, width, height, zoom, {
+        showPixelGrid: prefsRef.current.showPixelGrid,
+        gridThreshold: prefsRef.current.gridThreshold,
+        tiledMode: prefsRef.current.tiledMode,
+        checkerLight: prefsRef.current.theme === 'pixquare-classic',
+      })
     }
-  }
-
-  function findActiveCel(current: EditorSnapshot) {
-    return findCel(current.document, current.activeLayerId, current.document.activeFrameId)
   }
 
   function continueStroke(point: Point): void {
     const session = strokeRef.current
     if (session === null) return
     const { width: docWidth, height: docHeight } = session.colorDocument.canvas
+    const stampOpts = {
+      shape: session.brushMode === 'contour' ? ('square' as const) : session.brushMode,
+      ditherPattern: session.ditherPattern,
+      shading: session.shadingMode,
+      selectionMask: session.selectionMask,
+    }
     let painted = false
 
     if (session.tool === 'line' && session.baseWorking !== null) {
       session.working.copyFrom(session.baseWorking)
       for (const sample of linePoints(session.origin, point)) {
         if (
-          stampBrush(
+          paintWithSymmetry(
             session.working,
-            sample.x,
-            sample.y,
+            sample,
             session.brushSize,
             session.paletteIndex,
             docWidth,
             docHeight,
             session.colorDocument.palette,
             session.opacity,
+            session.alphaLock,
+            stampOpts,
           )
         ) {
           painted = true
@@ -513,30 +1051,83 @@ export default function App() {
       painted = true
     } else if (session.tool === 'rect' && session.baseWorking !== null) {
       session.working.copyFrom(session.baseWorking)
-      for (const sample of rectOutlinePoints(session.origin, point)) {
-        if (!pixelInsideDocument(session.colorDocument, sample)) continue
-        if (!coversStrokeOpacity(sample.x, sample.y, session.opacity)) continue
-        writePaletteIndex(
-          session.working,
-          sample.y * docWidth + sample.x,
-          session.paletteIndex,
-          session.colorDocument.palette,
+      const samples =
+        session.shapeMode === 'rect-outline'
+          ? rectOutlinePoints(session.origin, point)
+          : session.shapeMode === 'rect-filled'
+            ? rectFilledPoints(session.origin, point)
+            : session.shapeMode === 'ellipse-outline'
+              ? ellipsePoints(session.origin, point, false)
+              : ellipsePoints(session.origin, point, true)
+
+      for (const sample of samples) {
+        const targets = applySymmetryPoint(
+          sample,
+          symmetryGroupsRef.current,
+          symmetryOpenRef.current,
         )
+        for (const t of targets) {
+          if (!pixelInsideDocument(session.colorDocument, t)) continue
+          if (!coversStrokeOpacity(t.x, t.y, session.opacity)) continue
+          const offset = t.y * docWidth + t.x
+          if (session.selectionMask !== null && session.selectionMask[offset] === 0) continue
+          if (session.alphaLock && session.working.readByte(offset) === 0) continue
+          writePaletteIndex(
+            session.working,
+            offset,
+            session.paletteIndex,
+            session.colorDocument.palette,
+          )
+        }
       }
       painted = true
-    } else {
-      for (const sample of linePoints(session.last, point)) {
+    } else if (session.pixelPerfect && session.baseWorking !== null) {
+      for (const pt of linePoints(session.last, point)) {
+        const prev = session.rawPoints[session.rawPoints.length - 1]
+        if (prev === undefined || prev.x !== pt.x || prev.y !== pt.y) {
+          session.rawPoints.push(pt)
+        }
+      }
+      session.working.copyFrom(session.baseWorking)
+      const filtered = filterPixelPerfect(session.rawPoints)
+      for (const sample of filtered) {
         if (
-          stampBrush(
+          paintWithSymmetry(
             session.working,
-            sample.x,
-            sample.y,
-            session.brushSize,
+            sample,
+            1,
             session.paletteIndex,
             docWidth,
             docHeight,
             session.colorDocument.palette,
             session.opacity,
+            session.alphaLock,
+            stampOpts,
+          )
+        ) {
+          painted = true
+        }
+      }
+    } else {
+      for (const sample of linePoints(session.last, point)) {
+        if (session.brushMode === 'contour') {
+          const prev = session.rawPoints[session.rawPoints.length - 1]
+          if (prev === undefined || prev.x !== sample.x || prev.y !== sample.y) {
+            session.rawPoints.push(sample)
+          }
+        }
+        if (
+          paintWithSymmetry(
+            session.working,
+            sample,
+            session.brushMode === 'contour' ? 1 : session.brushSize,
+            session.paletteIndex,
+            docWidth,
+            docHeight,
+            session.colorDocument.palette,
+            session.opacity,
+            session.alphaLock,
+            stampOpts,
           )
         ) {
           painted = true
@@ -549,7 +1140,12 @@ export default function App() {
       const canvas = canvasRef.current
       if (canvas !== null) {
         const preview = session.compositor.renderPreview()
-        drawEditorCanvas(canvas, preview, width, height, zoom)
+        drawEditorCanvas(canvas, preview, width, height, zoom, {
+          showPixelGrid: prefsRef.current.showPixelGrid,
+          gridThreshold: prefsRef.current.gridThreshold,
+          tiledMode: prefsRef.current.tiledMode,
+          checkerLight: prefsRef.current.theme === 'pixquare-classic',
+        })
       }
     }
   }
@@ -558,6 +1154,31 @@ export default function App() {
     const session = strokeRef.current
     if (session === null) return
     strokeRef.current = null
+    if (
+      session.tool === 'brush' &&
+      session.brushMode === 'contour' &&
+      session.rawPoints.length >= 3
+    ) {
+      const { width: docWidth, height: docHeight } = session.colorDocument.canvas
+      for (const filledPt of polygonFillPoints(session.rawPoints)) {
+        paintWithSymmetry(
+          session.working,
+          filledPt,
+          1,
+          session.paletteIndex,
+          docWidth,
+          docHeight,
+          session.colorDocument.palette,
+          session.opacity,
+          session.alphaLock,
+          {
+            shape: 'square',
+            shading: session.shadingMode,
+            selectionMask: session.selectionMask,
+          },
+        )
+      }
+    }
     const current = historyRef.current.present
     const baseDocument =
       session.colorDocument === current.document ? current.document : session.colorDocument
@@ -567,6 +1188,59 @@ export default function App() {
       commitWorkingBuffer(session.working),
     )
     commitDocument({ ...current, document: nextDocument }, session.label)
+  }
+
+  function performBucketFillAt(startPt: Point, endPt: Point, colorHex: string): void {
+    const current = historyRef.current.present
+    const cel = current.activeLayerId ? findActiveCel(current) : null
+    if (cel === null || cel.buffer.kind !== 'indexed8') {
+      setStatus('Active layer has no editable cel')
+      return
+    }
+    const layer = current.document.layers[current.activeLayerId]
+    if (layer?.locked) {
+      setStatus('Layer is locked')
+      return
+    }
+    const working = createWorkingFromImmutable(cel.buffer)
+    const opts = bucketOptionsRef.current
+    const targets = applySymmetryPoint(
+      startPt,
+      symmetryGroupsRef.current,
+      symmetryOpenRef.current,
+    )
+    let workingDoc = current.document
+    let anyChanged = false
+
+    for (const t of targets) {
+      const res = applyAdvancedBucketFill(
+        working,
+        workingDoc,
+        t,
+        opts.fillMode === 'solid' ? t : endPt,
+        colorHex,
+        previousColor,
+        opts,
+        shadingModeRef.current,
+        selectionRef.current?.mask ?? null,
+      )
+      workingDoc = res.document
+      if (res.changed) anyChanged = true
+    }
+
+    if (!anyChanged) {
+      setStatus('Nothing to fill')
+      return
+    }
+    const nextDocument = setCelBuffer(
+      workingDoc,
+      cel.id,
+      commitWorkingBuffer(working),
+    )
+    commitDocument(
+      { ...current, document: nextDocument },
+      opts.fillMode === 'solid' ? 'Color bucket fill' : `Gradient fill (${opts.fillMode})`,
+    )
   }
 
   function beginGesture(): void {
@@ -634,6 +1308,9 @@ export default function App() {
     const point = documentPoint(event)
     setPointer(point)
     if (!pixelInsideDocument(documentModel, point)) {
+      if (toolRef.current === 'selection' && selectionModeRef.current === 'replace') {
+        setSelection(null)
+      }
       setStatus('Pointer outside canvas')
       return
     }
@@ -645,48 +1322,134 @@ export default function App() {
         return
       }
       const color = colorToHex(sampled)
-      setActiveColor(color)
+      selectColor(color)
       setStatus(`Sampled ${color} from composite`)
+      if (prefsRef.current.returnAfterEyedropper) {
+        setTool(previousTool)
+      }
       return
     }
 
     if (toolRef.current === 'fill') {
+      if (bucketOptionsRef.current.fillMode === 'solid') {
+        performBucketFillAt(point, point, activeColor)
+      } else {
+        const current = historyRef.current.present
+        const cel = findActiveCel(current)
+        if (cel === null || cel.buffer.kind !== 'indexed8') return
+        const layer = current.document.layers[current.activeLayerId]
+        if (layer?.locked) {
+          setStatus('Layer is locked')
+          return
+        }
+        bucketDragRef.current = {
+          origin: point,
+          last: point,
+          celId: cel.id,
+          baseWorking: createWorkingFromImmutable(cel.buffer),
+        }
+        setBucketDragLine({ start: point, end: point })
+        if (!event.currentTarget.hasPointerCapture(event.pointerId)) {
+          event.currentTarget.setPointerCapture(event.pointerId)
+        }
+      }
+      return
+    }
+
+    if (toolRef.current === 'selection') {
+      const sType = selectionTypeRef.current
+      const sMode = selectionModeRef.current
+      if (sType === 'wand') {
+        const current = historyRef.current.present
+        const cel = findActiveCel(current)
+        if (cel === null || cel.buffer.kind !== 'indexed8') return
+        const working = createWorkingFromImmutable(cel.buffer)
+        const wOpts = wandOptionsRef.current
+        const compRgba =
+          wOpts.samplingMode === 'all-layers'
+            ? compositeDocument(current.document, current.document.activeFrameId)
+            : null
+        const wandMask = createMagicWandSelectionMask(
+          working,
+          point.x,
+          point.y,
+          width,
+          height,
+          current.document.palette,
+          wOpts.tolerance,
+          wOpts.contiguous,
+          compRgba,
+        )
+        const nextSel = combineEditorSelections(selectionRef.current, wandMask, sMode, width, height)
+        setSelection(nextSel)
+        setStatus(
+          nextSel !== null
+            ? `Magic Wand selected ${nextSel.rect.width}×${nextSel.rect.height}`
+            : 'Selection cleared',
+        )
+        return
+      }
+
+      if (sType === 'polygon') {
+        const currentPts = polygonDraftRef.current
+        if (
+          currentPts.length >= 3 &&
+          Math.hypot(point.x - currentPts[0]!.x, point.y - currentPts[0]!.y) <= 1.5
+        ) {
+          commitPolygonSelection(currentPts)
+          return
+        }
+        const nextPts = [...currentPts, point]
+        polygonDraftRef.current = nextPts
+        polygonDraggingVertexRef.current = true
+        setPolygonDraft(nextPts)
+        setPolygonHover(point)
+        setStatus(
+          nextPts.length >= 3
+            ? `Polygon: ${nextPts.length} pts (click 1st point, double-click, or Apply)`
+            : `Polygon: ${nextPts.length} pt${nextPts.length === 1 ? '' : 's'} — tap corners`,
+        )
+        if (!event.currentTarget.hasPointerCapture(event.pointerId)) {
+          event.currentTarget.setPointerCapture(event.pointerId)
+        }
+        return
+      }
+
+      hadSelectionBeforeDownRef.current = selectionRef.current !== null
+      selectionMovedRef.current = false
+      selectionStartRef.current = point
+      lassoPointsRef.current = [point]
+      baseSelectionRef.current = selectionRef.current
+      if (!hadSelectionBeforeDownRef.current) {
+        const initialMask = createSelectionMaskFromShape(sType, [point], width, height)
+        setSelection(combineEditorSelections(baseSelectionRef.current, initialMask, sMode, width, height))
+      }
+      if (!event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.setPointerCapture(event.pointerId)
+      }
+      return
+    }
+
+    if (toolRef.current === 'move') {
       const current = historyRef.current.present
-      const cel = current.activeLayerId ? findActiveCel(current) : null
-      if (cel === null) {
-        setStatus('Active layer has no editable cel')
-        return
-      }
+      const cel = findActiveCel(current)
+      if (cel === null || cel.buffer.kind !== 'indexed8') return
       const layer = current.document.layers[current.activeLayerId]
-      if (layer?.locked || layer?.alphaLock) {
-        setStatus('Layer is locked or alpha-locked')
+      if (layer?.locked) {
+        setStatus('Layer is locked')
         return
       }
-      const resolution = resolveColorIndex(current.document, activeColor)
-      if (resolution === null) {
-        setStatus('Palette is full — choose an existing color')
-        return
+      moveSessionRef.current = {
+        origin: point,
+        baseWorking: createWorkingFromImmutable(cel.buffer),
+        celId: cel.id,
+        lastDx: 0,
+        lastDy: 0,
+        selectionSnapshot: selectionRef.current,
       }
-      const working = createWorkingFromImmutable(cel.buffer)
-      const changed = floodFill(
-        working,
-        point.x,
-        point.y,
-        resolution.index,
-        resolution.document.canvas.width,
-        resolution.document.canvas.height,
-        resolution.document.palette,
-      )
-      if (!changed) {
-        setStatus('Nothing to fill')
-        return
+      if (!event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.setPointerCapture(event.pointerId)
       }
-      const nextDocument = setCelBuffer(
-        resolution.document,
-        cel.id,
-        commitWorkingBuffer(working),
-      )
-      commitDocument({ ...current, document: nextDocument }, 'Flood fill')
       return
     }
 
@@ -703,6 +1466,28 @@ export default function App() {
     const point = documentPoint(event)
     setPointer(point)
 
+    if (symKnobDragRef.current !== null) {
+      const knob = symKnobDragRef.current
+      const local = canvasPoint(event)
+      const cx = local.x / zoom
+      const cy = local.y / zoom
+      setSymmetryGroups((groups) =>
+        groups.map((g) => {
+          if (g.id !== knob.id) return g
+          if (knob.kind === 'center') {
+            return {
+              ...g,
+              centerX: Math.round(Math.max(0, Math.min(width, cx)) * 2) / 2,
+              centerY: Math.round(Math.max(0, Math.min(height, cy)) * 2) / 2,
+            }
+          }
+          const deg = Math.round((Math.atan2(cy - g.centerY, cx - g.centerX) * 180) / Math.PI)
+          return { ...g, angle: deg }
+        }),
+      )
+      return
+    }
+
     if (gestureRef.current !== null && touchesRef.current.size >= 2) {
       moveGesture()
       return
@@ -718,19 +1503,221 @@ export default function App() {
       return
     }
 
+    if (bucketDragRef.current !== null) {
+      const drag = bucketDragRef.current
+      drag.last = point
+      setBucketDragLine({ start: drag.origin, end: point })
+      const current = historyRef.current.present
+      const working = createWorkingFromImmutable(commitWorkingBuffer(drag.baseWorking))
+      const res = applyAdvancedBucketFill(
+        working,
+        current.document,
+        drag.origin,
+        point,
+        activeColor,
+        previousColor,
+        bucketOptionsRef.current,
+        shadingModeRef.current,
+        selectionRef.current?.mask ?? null,
+      )
+      const comp = createStrokeCompositor(
+        res.document,
+        current.activeLayerId,
+        working,
+        res.document.palette,
+      )
+      const canvas = canvasRef.current
+      if (canvas !== null) {
+        drawEditorCanvas(canvas, comp.renderPreview(), width, height, zoom, {
+          showPixelGrid: prefsRef.current.showPixelGrid,
+          gridThreshold: prefsRef.current.gridThreshold,
+          tiledMode: prefsRef.current.tiledMode,
+          checkerLight: prefsRef.current.theme === 'pixquare-classic',
+        })
+      }
+      return
+    }
+
+    if (toolRef.current === 'selection' && selectionTypeRef.current === 'polygon') {
+      const inside = pixelInsideDocument(documentModel, point)
+      setPolygonHover(inside ? point : null)
+      if (polygonDraggingVertexRef.current && polygonDraftRef.current.length > 0 && inside) {
+        const updated = [...polygonDraftRef.current.slice(0, -1), point]
+        polygonDraftRef.current = updated
+        setPolygonDraft(updated)
+      }
+      return
+    }
+
+    if (selectionStartRef.current !== null) {
+      const sType = selectionTypeRef.current
+      const sMode = selectionModeRef.current
+      if (point.x !== selectionStartRef.current.x || point.y !== selectionStartRef.current.y) {
+        selectionMovedRef.current = true
+      }
+      if (sType === 'lasso') {
+        const last = lassoPointsRef.current[lassoPointsRef.current.length - 1] ?? selectionStartRef.current
+        for (const p of linePoints(last, point)) {
+          const prev = lassoPointsRef.current[lassoPointsRef.current.length - 1]
+          if (prev === undefined || prev.x !== p.x || prev.y !== p.y) {
+            lassoPointsRef.current.push(p)
+          }
+        }
+        const mask = createSelectionMaskFromShape('lasso', lassoPointsRef.current, width, height)
+        setSelection(combineEditorSelections(baseSelectionRef.current, mask, sMode, width, height))
+      } else if (sType === 'box' || sType === 'ellipse') {
+        const mask = createSelectionMaskFromShape(
+          sType,
+          [selectionStartRef.current, point],
+          width,
+          height,
+        )
+        setSelection(combineEditorSelections(baseSelectionRef.current, mask, sMode, width, height))
+      }
+      return
+    }
+
+    if (moveSessionRef.current !== null) {
+      const mv = moveSessionRef.current
+      const dx = point.x - mv.origin.x
+      const dy = point.y - mv.origin.y
+      if (dx === mv.lastDx && dy === mv.lastDy) return
+      mv.lastDx = dx
+      mv.lastDy = dy
+      const current = historyRef.current.present
+      const working = createWorkingFromImmutable(commitWorkingBuffer(mv.baseWorking))
+      if (mv.selectionSnapshot !== null) {
+        shiftSelectionInWorkingBuffer(
+          working,
+          width,
+          height,
+          mv.selectionSnapshot.rect,
+          dx,
+          dy,
+          current.document.palette,
+          mv.selectionSnapshot.mask,
+        )
+      } else {
+        shiftWorkingBuffer(working, width, height, dx, dy, current.document.palette)
+      }
+      const comp = createStrokeCompositor(
+        current.document,
+        current.activeLayerId,
+        working,
+        current.document.palette,
+      )
+      const canvas = canvasRef.current
+      if (canvas !== null) {
+        drawEditorCanvas(canvas, comp.renderPreview(), width, height, zoom, {
+          showPixelGrid: prefsRef.current.showPixelGrid,
+          gridThreshold: prefsRef.current.gridThreshold,
+          tiledMode: prefsRef.current.tiledMode,
+          checkerLight: prefsRef.current.theme === 'pixquare-classic',
+        })
+      }
+      return
+    }
+
     if (strokeRef.current !== null) continueStroke(point)
   }
 
   function handlePointerUp(event: ReactPointerEvent<HTMLElement>, cancelled: boolean): void {
+    if (symKnobDragRef.current !== null) {
+      symKnobDragRef.current = null
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId)
+      }
+      return
+    }
+
     if (event.pointerType === 'touch') {
       touchesRef.current.delete(event.pointerId)
       if (touchesRef.current.size < 2) gestureRef.current = null
     }
+
     const panning = panRef.current
     if (panning !== null && panning.pointerId === event.pointerId) {
       panRef.current = null
       setStatus(cancelled ? 'Pan cancelled' : 'Ready')
     }
+
+    if (bucketDragRef.current !== null) {
+      const drag = bucketDragRef.current
+      bucketDragRef.current = null
+      setBucketDragLine(null)
+      if (!cancelled) {
+        performBucketFillAt(drag.origin, drag.last, activeColor)
+      } else if (canvasRef.current !== null) {
+        drawEditorCanvas(canvasRef.current, composite, width, height, zoom)
+      }
+    }
+
+    if (polygonDraggingVertexRef.current) {
+      polygonDraggingVertexRef.current = false
+    }
+
+    if (selectionStartRef.current !== null) {
+      const origin = selectionStartRef.current
+      const wasTapWithActiveSelection =
+        !cancelled && !selectionMovedRef.current && hadSelectionBeforeDownRef.current
+      const wasTapWithoutSelection =
+        !cancelled && !selectionMovedRef.current && !hadSelectionBeforeDownRef.current
+      selectionStartRef.current = null
+      lassoPointsRef.current = []
+      baseSelectionRef.current = null
+      hadSelectionBeforeDownRef.current = false
+      selectionMovedRef.current = false
+
+      if (wasTapWithActiveSelection && selectionModeRef.current === 'replace') {
+        setSelection(null)
+        setStatus('Selection cleared')
+      } else {
+        if (wasTapWithoutSelection && (selectionTypeRef.current === 'box' || selectionTypeRef.current === 'ellipse')) {
+          const dotMask = createSelectionMaskFromShape(selectionTypeRef.current, [origin], width, height)
+          const nextSel = combineEditorSelections(null, dotMask, selectionModeRef.current, width, height)
+          setSelection(nextSel)
+        }
+        const sel = selectionRef.current
+        if (sel !== null) {
+          setStatus(`Selected ${sel.rect.width}×${sel.rect.height} at (${sel.rect.x}, ${sel.rect.y})`)
+        } else {
+          setStatus('Selection cleared')
+        }
+      }
+    }
+
+    if (moveSessionRef.current !== null) {
+      const mv = moveSessionRef.current
+      moveSessionRef.current = null
+      if (!cancelled && (mv.lastDx !== 0 || mv.lastDy !== 0)) {
+        const current = historyRef.current.present
+        const working = createWorkingFromImmutable(commitWorkingBuffer(mv.baseWorking))
+        if (mv.selectionSnapshot !== null) {
+          shiftSelectionInWorkingBuffer(
+            working,
+            width,
+            height,
+            mv.selectionSnapshot.rect,
+            mv.lastDx,
+            mv.lastDy,
+            current.document.palette,
+            mv.selectionSnapshot.mask,
+          )
+          setSelection(shiftEditorSelectionMask(mv.selectionSnapshot, mv.lastDx, mv.lastDy))
+          commitDocument(
+            setCelBuffer(current.document, mv.celId, commitWorkingBuffer(working)),
+            `Move selection (${mv.lastDx}, ${mv.lastDy})`,
+          )
+        } else {
+          shiftWorkingBuffer(working, width, height, mv.lastDx, mv.lastDy, current.document.palette)
+          commitDocument(
+            setCelBuffer(current.document, mv.celId, commitWorkingBuffer(working)),
+            `Move layer (${mv.lastDx}, ${mv.lastDy})`,
+          )
+        }
+      }
+    }
+
     if (strokeRef.current !== null) {
       if (cancelled) {
         strokeRef.current = null
@@ -748,6 +1735,27 @@ export default function App() {
     }
   }
 
+  function createFreshDocument(
+    title: string,
+    nextWidth: number,
+    nextHeight: number,
+    paletteKey = 'Studio Default',
+  ): void {
+    const palette = PALETTE_PRESETS[paletteKey] ?? PALETTE_PRESETS['Studio Default']
+    const created = createEditorDocument(nextWidth, nextHeight, title, palette)
+    setHistory(createHistory(created))
+    setZoom(fitZoom(Math.max(nextWidth, nextHeight)))
+    setPan({ x: 0, y: 0 })
+    setPointer(null)
+    setSelection(null)
+    setSymmetryGroups((groups) =>
+      groups.map((g) => ({ ...g, centerX: nextWidth / 2, centerY: nextHeight / 2 })),
+    )
+    setNewDocumentOpen(false)
+    setGalleryOpen(false)
+    notify(`New ${nextWidth}×${nextHeight} document`)
+  }
+
   function handleCreateDocument(): void {
     const nextWidth = Number(draft.width)
     const nextHeight = Number(draft.height)
@@ -762,19 +1770,32 @@ export default function App() {
       setStatus('Canvas size must be two integers from 8 to 512')
       return
     }
-    const created = createEditorDocument(
-      nextWidth,
-      nextHeight,
-      draft.title.trim() || 'Untitled',
-    )
-    setHistory(createHistory(created))
-    setZoom(fitZoom(Math.max(nextWidth, nextHeight)))
-    setPan({ x: 0, y: 0 })
-    setPointer(null)
-    setNewDocumentOpen(false)
-    setStatus(`New ${nextWidth}x${nextHeight} document`)
+    createFreshDocument(draft.title.trim() || 'Untitled', nextWidth, nextHeight)
   }
 
+  function handleSaveProject(): void {
+    const updated = saveProjectToGallery(documentModel, composite)
+    setGalleryEntries(updated)
+    notify(`Saved "${documentModel.meta.title}" to Gallery`)
+  }
+
+  function handleOpenSavedProject(entry: SavedProjectEntry): void {
+    const doc = deserializeDocument(entry.documentJson)
+    if (doc === null) {
+      notify('Could not load project')
+      return
+    }
+    const fallbackLayer = doc.rootLayerIds[doc.rootLayerIds.length - 1] ?? doc.rootLayerIds[0]
+    if (fallbackLayer === undefined) return
+    setHistory(createHistory({ document: doc, activeLayerId: fallbackLayer }))
+    setZoom(fitZoom(Math.max(doc.canvas.width, doc.canvas.height)))
+    setPan({ x: 0, y: 0 })
+    setSelection(null)
+    setGalleryOpen(false)
+    notify(`Opened "${doc.meta.title}"`)
+  }
+
+  // Layer actions
   function addEditorLayer(): void {
     const current = historyRef.current.present
     const nextDocument = addLayer(current.document, {
@@ -784,6 +1805,16 @@ export default function App() {
     const newLayerId = nextDocument.rootLayerIds[nextDocument.rootLayerIds.length - 1]
     if (newLayerId === undefined) return
     commitDocument({ document: nextDocument, activeLayerId: newLayerId }, 'Add layer')
+  }
+
+  function duplicateEditorLayer(): void {
+    const current = historyRef.current.present
+    const res = duplicateLayerInDocument(current.document, current.activeLayerId)
+    if (res === null) return
+    commitDocument(
+      { document: res.document, activeLayerId: res.newLayerId },
+      'Duplicate layer',
+    )
   }
 
   function deleteEditorLayer(): void {
@@ -827,8 +1858,38 @@ export default function App() {
     const current = historyRef.current.present
     const layer = current.document.layers[layerId]
     if (layer === undefined) return
-    const nextDocument = setLayerVisibility(current.document, layerId, !layer.visible)
-    commitDocument({ ...current, document: nextDocument }, 'Toggle layer visibility')
+    commitDocument(
+      { ...current, document: setLayerVisibility(current.document, layerId, !layer.visible) },
+      'Toggle layer visibility',
+    )
+  }
+
+  function toggleLayerLocked(layerId: Id): void {
+    const current = historyRef.current.present
+    const layer = current.document.layers[layerId]
+    if (layer === undefined) return
+    commitDocument(
+      { ...current, document: setLayerLocked(current.document, layerId, !layer.locked) },
+      layer.locked ? 'Unlock layer' : 'Lock layer',
+    )
+  }
+
+  function toggleLayerAlphaLock(layerId: Id): void {
+    const current = historyRef.current.present
+    const layer = current.document.layers[layerId]
+    if (layer === undefined || layer.kind !== 'raster') return
+    commitDocument(
+      { ...current, document: setLayerAlphaLock(current.document, layerId, !layer.alphaLock) },
+      layer.alphaLock ? 'Alpha lock off' : 'Alpha lock on',
+    )
+  }
+
+  function renameEditorLayer(layerId: Id, name: string): void {
+    const current = historyRef.current.present
+    commitDocument(
+      { ...current, document: renameLayer(current.document, layerId, name) },
+      `Renamed layer to ${name}`,
+    )
   }
 
   function changeLayerOpacity(layerId: Id, opacity: number): void {
@@ -836,18 +1897,304 @@ export default function App() {
     const current = historyRef.current.present
     const layer = current.document.layers[layerId]
     if (layer === undefined || layer.opacity === clamped) return
-    const nextDocument = setLayerOpacity(current.document, layerId, clamped)
-    commitDocument({ ...current, document: nextDocument }, `Layer opacity ${clamped}%`)
+    commitDocument(
+      { ...current, document: setLayerOpacity(current.document, layerId, clamped) },
+      `Layer opacity ${clamped}%`,
+    )
+  }
+
+  function handleChangeLayerBlendMode(layerId: Id, blend: LayerBlendMode): void {
+    const current = historyRef.current.present
+    const nextDoc = setLayerBlendMode(current.document, layerId, blend)
+    if (nextDoc === current.document) return
+    commitDocument({ ...current, document: nextDoc }, `Blend mode: ${blend}`)
+  }
+
+  function handleMergeLayerDown(layerId: Id): void {
+    const current = historyRef.current.present
+    const merged = mergeLayerDown(current.document, layerId)
+    if (merged === null) {
+      notify('Cannot merge base layer down')
+      return
+    }
+    commitDocument(
+      { document: merged.document, activeLayerId: merged.nextActiveLayerId },
+      'Merged layer down',
+    )
+  }
+
+  function handleToggleLinkActiveCel(): void {
+    const current = historyRef.current.present
+    const doc = current.document
+    if (doc.frames.length < 2) return
+    const cel = findActiveCel(current)
+    if (cel === null) return
+    if (cel.linkedFrom !== null) {
+      commitDocument({ ...current, document: unlinkCel(doc, cel.id) }, 'Unlinked cel')
+      return
+    }
+    const idx = doc.frames.findIndex((f) => f.id === doc.activeFrameId)
+    const neighborFrame = doc.frames[idx > 0 ? idx - 1 : 1]
+    if (neighborFrame === undefined) return
+    const sourceCel = findCel(doc, current.activeLayerId, neighborFrame.id)
+    if (sourceCel === null || sourceCel.id === cel.id) return
+    commitDocument(
+      { ...current, document: linkCel(doc, cel.id, { sourceCelId: sourceCel.id, confirmReplace: true }) },
+      `Linked cel to ${neighborFrame.name}`,
+    )
+  }
+
+  function toggleAllVisibility(): void {
+    const current = historyRef.current.present
+    const anyHidden = current.document.rootLayerIds.some(
+      (id) => !current.document.layers[id]?.visible,
+    )
+    let doc = current.document
+    for (const id of doc.rootLayerIds) {
+      doc = setLayerVisibility(doc, id, anyHidden)
+    }
+    commitDocument({ ...current, document: doc }, anyHidden ? 'Show all layers' : 'Hide all layers')
+  }
+
+  function toggleAllLocked(): void {
+    const current = historyRef.current.present
+    const anyUnlocked = current.document.rootLayerIds.some(
+      (id) => !current.document.layers[id]?.locked,
+    )
+    let doc = current.document
+    for (const id of doc.rootLayerIds) {
+      doc = setLayerLocked(doc, id, anyUnlocked)
+    }
+    commitDocument({ ...current, document: doc }, anyUnlocked ? 'Lock all layers' : 'Unlock all layers')
+  }
+
+  // Frame actions
+  function addEditorFrame(): void {
+    const current = historyRef.current.present
+    commitDocument(
+      { ...current, document: addFrame(current.document) },
+      'Add frame',
+    )
+  }
+
+  function duplicateEditorFrame(): void {
+    const current = historyRef.current.present
+    commitDocument(
+      { ...current, document: duplicateFrame(current.document, current.document.activeFrameId) },
+      'Duplicate frame',
+    )
+  }
+
+  function deleteEditorFrame(): void {
+    const current = historyRef.current.present
+    if (current.document.frames.length <= 1) return
+    commitDocument(
+      { ...current, document: removeFrame(current.document, current.document.activeFrameId) },
+      'Delete frame',
+    )
+  }
+
+  function selectEditorFrame(frameId: Id): void {
+    const current = historyRef.current.present
+    if (current.document.activeFrameId === frameId) return
+    commitDocument(
+      { ...current, document: setActiveFrame(current.document, frameId) },
+      'Select frame',
+    )
+  }
+
+  function stepEditorFrame(delta: -1 | 1 | 'first' | 'last'): void {
+    const frames = documentModel.frames
+    if (frames.length <= 1) return
+    const idx = frames.findIndex((f) => f.id === documentModel.activeFrameId)
+    const nextIndex =
+      delta === 'first'
+        ? 0
+        : delta === 'last'
+          ? frames.length - 1
+          : (idx + delta + frames.length) % frames.length
+    const target = frames[nextIndex]
+    if (target !== undefined) selectEditorFrame(target.id)
+  }
+
+  function changeFrameDuration(frameId: Id, durationMs: number): void {
+    const current = historyRef.current.present
+    const nextFrames = current.document.frames.map((f) =>
+      f.id === frameId ? { ...f, durationMs } : f,
+    )
+    commitDocument(
+      { ...current, document: { ...current.document, frames: nextFrames } },
+      `Frame duration ${durationMs}ms`,
+    )
+  }
+
+  // Additional pixel-art tools
+  function applyCelOperation(
+    label: string,
+    fn: (working: WorkingPixelBuffer, doc: ProjectDocument) => void,
+  ): void {
+    const current = historyRef.current.present
+    const cel = findActiveCel(current)
+    if (cel === null || cel.buffer.kind !== 'indexed8') return
+    const working = createWorkingFromImmutable(cel.buffer)
+    fn(working, current.document)
+    commitDocument(
+      setCelBuffer(current.document, cel.id, commitWorkingBuffer(working)),
+      label,
+    )
+  }
+
+  function handleApplyOutline(): void {
+    const current = historyRef.current.present
+    const res = resolveColorIndex(current.document, activeColor)
+    if (res === null) {
+      notify('Palette is full')
+      return
+    }
+    const cel = findActiveCel(current)
+    if (cel === null || cel.buffer.kind !== 'indexed8') return
+    const working = createWorkingFromImmutable(cel.buffer)
+    const changed = applyOutlineToWorking(
+      working,
+      width,
+      height,
+      res.index,
+      res.document.palette,
+    )
+    if (!changed) {
+      notify('No pixels to outline')
+      return
+    }
+    commitDocument(
+      setCelBuffer(res.document, cel.id, commitWorkingBuffer(working)),
+      'Applied 1px pixel outline',
+    )
+  }
+
+  function handleColorReplace(): void {
+    const current = historyRef.current.present
+    const res = resolveColorIndex(current.document, activeColor)
+    const prevRes = resolveColorIndex(res?.document ?? current.document, previousColor)
+    if (res === null || prevRes === null) return
+    const cel = findActiveCel(current)
+    if (cel === null || cel.buffer.kind !== 'indexed8') return
+    const working = createWorkingFromImmutable(cel.buffer)
+    const changed = replaceColorInWorking(
+      working,
+      width,
+      height,
+      prevRes.index,
+      res.index,
+      prevRes.document.palette,
+    )
+    if (!changed) {
+      notify(`No ${previousColor.toUpperCase()} pixels found on active cel`)
+      return
+    }
+    commitDocument(
+      setCelBuffer(prevRes.document, cel.id, commitWorkingBuffer(working)),
+      `Replaced ${previousColor.toUpperCase()} with ${activeColor.toUpperCase()}`,
+    )
   }
 
   async function handleExport(): Promise<void> {
     try {
       const blob = await encodePng(composite, width, height)
       downloadBlob(blob, pngFilename(documentModel.meta.title))
-      setStatus(`Exported ${width}x${height} PNG`)
+      notify(`Exported ${width}×${height} PNG`)
     } catch (error) {
       setStatus(error instanceof Error ? error.message : 'Export failed')
     }
+  }
+
+  async function handleExportScaledPng(opts: PngExportOptions): Promise<void> {
+    try {
+      let raw = compositeDocument(documentModel, documentModel.activeFrameId)
+      let outW = width
+      let outH = height
+      if (opts.selectionOnly && selection !== null) {
+        raw = cropRgba(raw, outW, selection.rect)
+        outW = selection.rect.width
+        outH = selection.rect.height
+      }
+      if (opts.trim) {
+        const bounds = computeTrimBounds(raw, outW, outH)
+        if (bounds !== null) {
+          raw = cropRgba(raw, outW, bounds)
+          outW = bounds.width
+          outH = bounds.height
+        }
+      }
+      const scaled = scaleRgbaNearest(raw, outW, outH, opts.scale)
+      const blob = await encodePng(
+        scaled.pixels,
+        scaled.width,
+        scaled.height,
+      )
+      downloadBlob(
+        blob,
+        pngFilename(documentModel.meta.title, opts.scale > 1 ? `-${opts.scale}x` : ''),
+      )
+      notify(`Exported ${scaled.width}×${scaled.height} PNG`)
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'PNG export failed')
+    }
+  }
+
+  async function handleExportSpriteSheet(opts: SpriteSheetExportOptions): Promise<void> {
+    try {
+      const framesData = documentModel.frames.map((frame) => compositeDocument(documentModel, frame.id))
+      const blob = await encodeSpriteSheetPng(
+        framesData,
+        width,
+        height,
+        opts.layout,
+        opts.columns,
+        opts.outerPadding,
+        opts.innerPadding,
+        opts.scale,
+      )
+      downloadBlob(blob, pngFilename(documentModel.meta.title, '-sheet'))
+      notify(`Exported ${documentModel.frames.length}-frame sprite sheet`)
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'Sprite sheet export failed')
+    }
+  }
+
+  function handleExportGif(scale: number): void {
+    try {
+      const gifFrames = documentModel.frames.map((frame) => ({
+        pixels: compositeDocument(documentModel, frame.id),
+        delayMs: frame.durationMs,
+      }))
+      const blob = encodeAnimatedGifBlob(gifFrames, width, height, scale)
+      downloadBlob(blob, exportFilename(documentModel.meta.title, 'gif'))
+      notify(`Exported Animated GIF (${documentModel.frames.length} frames, ${scale}×)`)
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'GIF export failed')
+    }
+  }
+
+  function handleExportProjectJson(): void {
+    const json = serializeDocument(documentModel)
+    const blob = new Blob([json], { type: 'application/json' })
+    downloadBlob(blob, exportFilename(documentModel.meta.title, 'pxlb.json'))
+    notify('Exported .pxlb.json project backup')
+  }
+
+  function handleImportProjectJson(jsonText: string): void {
+    const imported = deserializeDocument(jsonText)
+    if (imported === null) {
+      notify('Invalid .pxlb.json project file')
+      return
+    }
+    const fallbackLayer = imported.rootLayerIds[imported.rootLayerIds.length - 1] ?? imported.rootLayerIds[0]
+    if (fallbackLayer === undefined) return
+    setHistory(createHistory({ document: imported, activeLayerId: fallbackLayer }))
+    setZoom(fitZoom(Math.max(imported.canvas.width, imported.canvas.height)))
+    setPan({ x: 0, y: 0 })
+    setSelection(null)
+    notify(`Imported "${imported.meta.title}"`)
   }
 
   function focusPixel(pixelX: number, pixelY: number): void {
@@ -857,15 +2204,17 @@ export default function App() {
     }
     panStateRef.current = next
     setPan(next)
+    notify(`Preview moved view to ${pixelX}, ${pixelY}`)
   }
 
   function fitView(): void {
     setZoom(fitZoom(Math.max(width, height)))
     setPan({ x: 0, y: 0 })
     panStateRef.current = { x: 0, y: 0 }
-    setStatus('View reset')
+    notify('View reset')
   }
 
+  // Symmetry helpers
   function updateSymmetryGroup(id: number, patch: Partial<SymmetryGroup>): void {
     setSymmetryGroups((groups) =>
       groups.map((group) => (group.id === id ? { ...group, ...patch } : group)),
@@ -876,7 +2225,16 @@ export default function App() {
     const nextId = symmetryGroups.reduce((max, group) => Math.max(max, group.id), 0) + 1
     setSymmetryGroups([
       ...symmetryGroups,
-      { id: nextId, enabled: true, count: 2, mode: 'mirror', angle: 0, color: '#ef4444' },
+      {
+        id: nextId,
+        enabled: true,
+        count: 2,
+        mode: 'mirror',
+        angle: 0,
+        centerX: width / 2,
+        centerY: height / 2,
+        color: '#ef4444',
+      },
     ])
     setSelectedGroupId(nextId)
   }
@@ -892,9 +2250,9 @@ export default function App() {
   }
 
   function symmetrySegments(group: SymmetryGroup): Array<{ x1: number; y1: number; x2: number; y2: number }> {
-    const centerX = width / 2
-    const centerY = height / 2
-    const radius = Math.hypot(width, height)
+    const centerX = group.centerX
+    const centerY = group.centerY
+    const radius = Math.hypot(width, height) * 1.5
     const step = group.mode === 'mirror' ? 180 / group.count : 360 / group.count
     const segments: Array<{ x1: number; y1: number; x2: number; y2: number }> = []
     for (let index = 0; index < group.count; index += 1) {
@@ -902,8 +2260,8 @@ export default function App() {
       const dx = Math.cos(radians) * radius
       const dy = Math.sin(radians) * radius
       segments.push({
-        x1: centerX - dx,
-        y1: centerY - dy,
+        x1: group.mode === 'rotate' ? centerX : centerX - dx,
+        y1: group.mode === 'rotate' ? centerY : centerY - dy,
         x2: centerX + dx,
         y2: centerY + dy,
       })
@@ -911,18 +2269,23 @@ export default function App() {
     return segments
   }
 
+  // Reference image helpers
   function addReferenceFiles(files: FileList | null): void {
     if (files === null || files.length === 0) return
-    const added: ReferenceImage[] = [...files].map((file) => ({
+    const added: ReferenceImage[] = [...files].map((file, idx) => ({
       id: crypto.randomUUID(),
       name: file.name,
       url: URL.createObjectURL(file),
+      pinned: false,
+      x: 90 + idx * 24,
+      y: 90 + idx * 24,
+      width: 180,
     }))
     setReferences((current) => [...current, ...added])
     const first = added[0]
     if (first !== undefined) setActiveReferenceId(first.id)
     setReferenceOpen(true)
-    setStatus(`Imported ${added.length} reference image${added.length === 1 ? '' : 's'}`)
+    notify(`Imported ${added.length} reference image${added.length === 1 ? '' : 's'}`)
   }
 
   function removeReference(id: string): void {
@@ -933,70 +2296,120 @@ export default function App() {
     setReferences(next)
   }
 
-  function onGesturePadUp(event: ReactPointerEvent<HTMLElement>): void {
-    const origin = gestureSwipeRef.current
-    gestureSwipeRef.current = null
-    if (origin === null) return
-    const dx = event.clientX - origin.x
-    const dy = event.clientY - origin.y
-    if (Math.hypot(dx, dy) < 36) return
-    if (Math.abs(dx) >= Math.abs(dy)) {
-      if (dx < 0) handleUndo()
-      else handleRedo()
+  // Gesture pad execution
+  function runGestureAction(action: GestureAction): void {
+    if (action === 'undo') handleUndo()
+    else if (action === 'redo') handleRedo()
+    else if (action === 'brush') selectTool('brush')
+    else if (action === 'eraser') selectTool('eraser')
+    else if (action === 'eyedropper') selectTool('eyedropper')
+    else if (action === 'next-frame') stepEditorFrame(1)
+    else if (action === 'prev-frame') stepEditorFrame(-1)
+    else if (action === 'fit-view') fitView()
+  }
+
+  // Palette operations
+  function handleAddActiveToPalette(): void {
+    const res = resolveColorIndex(documentModel, activeColor)
+    if (res === null) {
+      notify('Palette is full (256 max)')
       return
     }
-    if (dy < 0) {
-      setTool('eyedropper')
-      setStatus(TOOL_LABELS.eyedropper)
+    if (res.document !== documentModel) {
+      commitDocument(res.document, `Added ${activeColor.toUpperCase()} to palette`)
     } else {
-      setTool('brush')
-      setStatus(TOOL_LABELS.brush)
+      notify(`${activeColor.toUpperCase()} is already in palette`)
     }
   }
 
-  const selectedGroup = symmetryGroups.find((group) => group.id === selectedGroupId) ?? symmetryGroups[0]
-  const activeReference = references.find((image) => image.id === activeReferenceId) ?? references[0]
+  function handleRemovePaletteColor(index: number): void {
+    if (index <= 0 || documentModel.palette.colors.length <= 2) return
+    const colors = documentModel.palette.colors.filter((_, i) => i !== index)
+    commitDocument(replaceDocumentPalette(documentModel, colors), 'Removed palette color')
+  }
+
+  function handleSortPalette(mode: 'hue' | 'luminance'): void {
+    const sorted = sortPaletteColors(documentModel.palette.colors, mode)
+    let doc = documentModel
+    for (let targetIdx = 1; targetIdx < sorted.length; targetIdx += 1) {
+      const desiredColor = sorted[targetIdx]!
+      const currentIdx = doc.palette.colors.indexOf(desiredColor)
+      if (currentIdx > 0 && currentIdx !== targetIdx) {
+        doc = reorderPaletteWithRemap(doc, currentIdx, targetIdx)
+      }
+    }
+    commitDocument(doc, `Sorted palette by ${mode}`)
+  }
+
+  function handleExportHexPalette(): void {
+    const content = documentModel.palette.colors.map((c) => c.replace('#', '')).join('\n')
+    const blob = new Blob([content], { type: 'text/plain' })
+    downloadBlob(blob, `${pngFilename(documentModel.meta.title).replace('.png', '')}.hex`)
+    notify('Exported .hex palette')
+  }
+
   const activeLayer = documentModel.layers[snapshot.activeLayerId]
-  const visibleLayers = [...documentModel.rootLayerIds].reverse()
-  const pointerLabel = pointer !== null && pixelInsideDocument(documentModel, pointer)
-    ? `${pointer.x}, ${pointer.y}`
-    : '—, —'
+  const selectedSymGroup =
+    symmetryGroups.find((group) => group.id === selectedGroupId) ?? symmetryGroups[0]
+  const pointerLabel =
+    pointer !== null && pixelInsideDocument(documentModel, pointer)
+      ? `${pointer.x}, ${pointer.y}`
+      : '—, —'
 
   return (
-    <div className="studio">
+    <div
+      className={`studio theme-${prefs.theme} ${prefs.leftHanded ? 'left-handed' : ''}`}
+      data-testid="studio-root"
+    >
       <div className={`workspace ${contextOpen ? '' : 'no-context'}`}>
+        {/* TOP HUD: B2 Settings Cluster + Document Title + B1 Toolbox */}
         <header className="top-hud">
-          <div className="settings-cluster" data-testid="settings-cluster">
+          <div className="settings-cluster bevel-panel" data-testid="settings-cluster">
             <button
-              className="icon-button"
+              type="button"
+              className={`icon-button ${galleryOpen ? 'active' : ''}`}
               data-testid="back"
               aria-label="Back"
-              title="Gallery is not in this editor yet"
-              onClick={() => setStatus('Gallery is not in this editor yet')}
+              title="Open Project Gallery"
+              onClick={() => {
+                setGalleryEntries(loadGalleryEntries())
+                setGalleryOpen(true)
+              }}
             >
               <Icon name="back" />
             </button>
             <button
-              className="icon-button"
+              type="button"
+              className={`icon-button ${newDocumentOpen ? 'active' : ''}`}
               data-testid="new-document"
               aria-label="New document"
-              title="New document"
+              title="New artwork"
               onClick={() => setNewDocumentOpen((open) => !open)}
             >
               <Icon name="new" />
             </button>
             <button
+              type="button"
               className="icon-button"
               data-testid="save-project"
               aria-label="Save project"
-              title="Project save is not in this editor yet. Export PNG from the side menu."
-              onClick={() =>
-                setStatus('Project save is not in this editor yet. Use Export PNG.')
-              }
+              title="Save artwork to Gallery"
+              onClick={handleSaveProject}
             >
-              <Icon name="export" />
+              <Icon name="save" />
             </button>
             <button
+              type="button"
+              className={`icon-button ${exportModalOpen ? 'active' : ''}`}
+              data-testid="export-studio"
+              aria-label="Export studio"
+              title="Export Studio (PNG Scale, Sprite Sheet, Animated GIF, .pxlb)"
+              onClick={() => setExportModalOpen(true)}
+            >
+              <Icon name="film" />
+            </button>
+            <button
+              type="button"
               className={`icon-button ${settingsOpen ? 'active' : ''}`}
               data-testid="settings"
               aria-label="Settings"
@@ -1007,50 +2420,91 @@ export default function App() {
               <Icon name="gear" />
             </button>
           </div>
+
           <div className="document-title" data-testid="document-title">
             {documentModel.meta.title}
           </div>
-          <nav className="toolbox" aria-label="Tools" data-testid="toolbox">
+
+          {toast !== null ? (
+            <div className="toast-banner" role="status">
+              {toast}
+            </div>
+          ) : null}
+
+          <nav className="toolbox bevel-panel" aria-label="Tools" data-testid="toolbox">
             {(
               [
+                ['move', 'move', 'Move (M)'],
                 ['brush', 'brush', 'Brush (B)'],
                 ['eraser', 'eraser', 'Eraser (E)'],
-                ['fill', 'fill', 'Fill (G)'],
                 ['line', 'line', 'Line (L)'],
-                ['rect', 'rect', 'Rectangle (R)'],
+                ['rect', shapeMode.startsWith('ellipse') ? 'ellipse' : 'rect', 'Shape (R)'],
+                ['selection', 'selection', 'Selection (S)'],
+                ['fill', 'fill', 'Fill (G)'],
                 ['eyedropper', 'eyedropper', 'Eyedropper (I)'],
                 ['pan', 'hand', 'Hand (H / Space)'],
               ] as const
             ).map(([id, icon, label]) => (
               <button
                 key={id}
+                type="button"
                 className={`tool-button ${tool === id ? 'active' : ''}`}
                 data-testid={`tool-${id}`}
                 aria-label={label}
                 aria-pressed={tool === id}
                 title={label}
-                onClick={() => {
-                  setTool(id)
-                  setStatus(TOOL_LABELS[id])
-                }}
+                onClick={() => selectTool(id)}
               >
                 <Icon name={icon} />
               </button>
             ))}
-            <label className="color-control" title="Active color">
-              <span className="swatch" style={{ backgroundColor: activeColor }} />
-              <input
-                data-testid="active-color"
-                type="color"
-                value={activeColor}
-                aria-label="Active color"
-                onChange={(event) => setActiveColor(event.target.value)}
-              />
-            </label>
+
+            <button
+              type="button"
+              className={`tool-button ${moreToolsOpen ? 'active' : ''}`}
+              data-testid="additional-tools"
+              aria-label="Additional tools"
+              title="Additional pixel tools (Outline, Replace, Flip, Rotate)"
+              onClick={() => setMoreToolsOpen((v) => !v)}
+            >
+              <Icon name="more" />
+            </button>
+
+            <div className="color-cluster">
+              <label
+                className="color-control"
+                title="Active color (drag swatch onto canvas to bucket fill)"
+                draggable
+                onDragStart={() => setDraggedSwatch(activeColor)}
+              >
+                <span className="swatch" style={{ backgroundColor: activeColor }} />
+                <input
+                  data-testid="active-color"
+                  type="color"
+                  value={activeColor}
+                  aria-label="Active color"
+                  onChange={(event) => selectColor(event.target.value)}
+                />
+              </label>
+              <button
+                type="button"
+                className={`mini-button picker-trigger ${colorPickerOpen ? 'active' : ''}`}
+                aria-label="Open Pixquare color picker"
+                title="Open HSV/HSL/RGB Color Picker"
+                onClick={() => setColorPickerOpen((v) => !v)}
+              >
+                <Icon name="chevron" />
+              </button>
+            </div>
           </nav>
 
           {newDocumentOpen ? (
-            <div className="new-document" role="dialog" aria-label="New document">
+            <div
+              className="new-document bevel-panel"
+              role="dialog"
+              aria-label="New document"
+              onPointerDown={(e) => e.stopPropagation()}
+            >
               <label>
                 Name
                 <input
@@ -1078,6 +2532,7 @@ export default function App() {
                 />
               </label>
               <button
+                type="button"
                 className="button button-accent"
                 data-testid="new-create"
                 onClick={handleCreateDocument}
@@ -1087,88 +2542,137 @@ export default function App() {
             </div>
           ) : null}
 
-          {settingsOpen ? (
-            <div className="settings-popover" role="dialog" aria-label="Workspace settings">
-              <p className="panel-note">Show or hide workspace modules. Drawing tools stay available.</p>
-              <label className="check-row">
-                <input
-                  type="checkbox"
-                  checked={showOpacity}
-                  onChange={(event) => setShowOpacity(event.target.checked)}
-                />
-                Stroke opacity slider
-              </label>
-              <label className="check-row">
-                <input
-                  type="checkbox"
-                  checked={showHistoryButtons}
-                  onChange={(event) => setShowHistoryButtons(event.target.checked)}
-                />
-                Undo and redo buttons
-              </label>
-              <label className="check-row">
-                <input
-                  type="checkbox"
-                  checked={gestureOpen}
-                  onChange={(event) => setGestureOpen(event.target.checked)}
-                />
-                Gesture pad
-              </label>
-              <label className="check-row">
-                <input
-                  type="checkbox"
-                  checked={paletteOpen}
-                  onChange={(event) => setPaletteOpen(event.target.checked)}
-                />
-                Palette
-              </label>
-              <label className="check-row">
-                <input
-                  type="checkbox"
-                  checked={layersOpen}
-                  onChange={(event) => setLayersOpen(event.target.checked)}
-                />
-                Timeline and layers
-              </label>
-              <label className="check-row">
-                <input
-                  type="checkbox"
-                  checked={previewOpen}
-                  onChange={(event) => setPreviewOpen(event.target.checked)}
-                />
-                Preview
-              </label>
-              <label className="check-row">
-                <input
-                  type="checkbox"
-                  checked={symmetryOpen}
-                  onChange={(event) => setSymmetryOpen(event.target.checked)}
-                />
-                Symmetry guides
-              </label>
-              <label className="check-row">
-                <input
-                  type="checkbox"
-                  checked={referenceOpen}
-                  onChange={(event) => setReferenceOpen(event.target.checked)}
-                />
-                Reference images
-              </label>
-              <label className="check-row">
-                <input
-                  type="checkbox"
-                  checked={contextOpen}
-                  onChange={(event) => setContextOpen(event.target.checked)}
-                />
-                Contextual menu
-              </label>
+          {moreToolsOpen ? (
+            <div
+              className="more-tools-popover bevel-panel"
+              role="dialog"
+              aria-label="Additional tools"
+              onPointerDown={(e) => e.stopPropagation()}
+            >
+              <header className="dock-head">
+                <span>Additional Tools</span>
+                <button
+                  type="button"
+                  className="mini-button"
+                  aria-label="Close additional tools"
+                  onClick={() => setMoreToolsOpen(false)}
+                >
+                  <Icon name="chevron" />
+                </button>
+              </header>
+              <div className="more-tools-grid">
+                <button type="button" onClick={handleApplyOutline}>
+                  <Icon name="outline" />
+                  <span>1px Outline</span>
+                </button>
+                <button
+                  type="button"
+                  title={`Replace ${previousColor.toUpperCase()} with ${activeColor.toUpperCase()}`}
+                  onClick={handleColorReplace}
+                >
+                  <Icon name="fill" />
+                  <span>Color Replace</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    applyCelOperation('Flip cel horizontally', (w, doc) =>
+                      flipWorkingBuffer(w, width, height, 'horizontal', doc.palette, selection?.rect ?? null),
+                    )
+                  }
+                >
+                  <Icon name="flip-h" />
+                  <span>Flip H</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    applyCelOperation('Flip cel vertically', (w, doc) =>
+                      flipWorkingBuffer(w, width, height, 'vertical', doc.palette, selection?.rect ?? null),
+                    )
+                  }
+                >
+                  <Icon name="flip-v" />
+                  <span>Flip V</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    applyCelOperation('Rotate cel 90° CW', (w, doc) =>
+                      rotateWorkingBuffer90(w, width, height, doc.palette),
+                    )
+                  }
+                >
+                  <Icon name="rotate-cw" />
+                  <span>Rotate 90°</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    applyCelOperation('Clear active cel', (w, doc) => {
+                      clearSelectionInWorking(
+                        w,
+                        width,
+                        { x: 0, y: 0, width, height },
+                        doc.palette,
+                      )
+                    })
+                  }
+                >
+                  <Icon name="trash" />
+                  <span>Clear Cel</span>
+                </button>
+              </div>
             </div>
           ) : null}
+
+          <SettingsModal
+            open={settingsOpen}
+            prefs={prefs}
+            modules={{
+              gestureOpen,
+              paletteOpen,
+              layersOpen,
+              previewOpen,
+              symmetryOpen,
+              referenceOpen,
+              contextOpen,
+            }}
+            onUpdatePrefs={(patch) => setPrefs((curr) => ({ ...curr, ...patch }))}
+            onToggleModule={(key, value) => {
+              if (key === 'gestureOpen') setGestureOpen(value)
+              else if (key === 'paletteOpen') setPaletteOpen(value)
+              else if (key === 'layersOpen') setLayersOpen(value)
+              else if (key === 'previewOpen') setPreviewOpen(value)
+              else if (key === 'symmetryOpen') setSymmetryOpen(value)
+              else if (key === 'referenceOpen') setReferenceOpen(value)
+              else if (key === 'contextOpen') setContextOpen(value)
+            }}
+            onFlipCanvas={(dir) =>
+              applyCelOperation(`Flip ${dir}`, (w, doc) =>
+                flipWorkingBuffer(w, width, height, dir, doc.palette),
+              )
+            }
+            onResetLayout={() => {
+              setGestureOpen(true)
+              setPaletteOpen(true)
+              setLayersOpen(true)
+              setPreviewOpen(true)
+              setContextOpen(true)
+              setResetTick((t) => t + 1)
+              fitView()
+              notify('Workspace layout reset')
+            }}
+            onClose={() => setSettingsOpen(false)}
+          />
         </header>
 
-        <aside className="slider-rail" aria-label="Stroke controls" data-testid="slider-rail">
+        {/* B3: LEFT STROKE SLIDER RAIL */}
+        <aside className="slider-rail bevel-panel" aria-label="Stroke controls" data-testid="slider-rail">
           <label className="vslider" title="Brush size ([ / ])">
-            <span className="size-value" data-testid="brush-size-value">{brushSize}px</span>
+            <span className="size-value tabular" data-testid="brush-size-value">
+              {brushSize}px
+            </span>
             <input
               data-testid="brush-size"
               className="vrange"
@@ -1181,20 +2685,20 @@ export default function App() {
             />
           </label>
           <button
+            type="button"
             className={`icon-button quick-eyedropper ${tool === 'eyedropper' ? 'active' : ''}`}
             data-testid="quick-eyedropper"
             aria-label="Quick eyedropper"
-            title="Quick eyedropper"
-            onClick={() => {
-              setTool('eyedropper')
-              setStatus(TOOL_LABELS.eyedropper)
-            }}
+            title="Quick eyedropper (I)"
+            onClick={() => selectTool('eyedropper')}
           >
             <Icon name="eyedropper" />
           </button>
-          {showOpacity ? (
+          {prefs.showOpacity ? (
             <label className="vslider" title="Stroke opacity. Indexed color dithers below 100%.">
-              <span className="size-value" data-testid="brush-opacity-value">{brushOpacity}%</span>
+              <span className="size-value tabular" data-testid="brush-opacity-value">
+                {brushOpacity}%
+              </span>
               <input
                 data-testid="brush-opacity"
                 className="vrange"
@@ -1207,9 +2711,10 @@ export default function App() {
               />
             </label>
           ) : null}
-          {showHistoryButtons ? (
+          {prefs.showHistoryButtons ? (
             <div className="history-pair">
               <button
+                type="button"
                 className="icon-button"
                 data-testid="undo"
                 aria-label="Undo"
@@ -1219,6 +2724,7 @@ export default function App() {
                 <Icon name="undo" />
               </button>
               <button
+                type="button"
                 className="icon-button"
                 data-testid="redo"
                 aria-label="Redo"
@@ -1231,6 +2737,7 @@ export default function App() {
           ) : null}
         </aside>
 
+        {/* CENTER WORKSPACE VIEWPORT */}
         <main
           className="viewport"
           data-testid="viewport"
@@ -1239,10 +2746,37 @@ export default function App() {
           onPointerMove={handlePointerMove}
           onPointerUp={(event) => handlePointerUp(event, false)}
           onPointerCancel={(event) => handlePointerUp(event, true)}
+          onDoubleClick={() => {
+            if (
+              toolRef.current === 'selection' &&
+              selectionTypeRef.current === 'polygon' &&
+              polygonDraftRef.current.length >= 3
+            ) {
+              commitPolygonSelection()
+            }
+          }}
+          onDragOver={(event) => {
+            if (draggedSwatch !== null) event.preventDefault()
+          }}
+          onDrop={(event) => {
+            if (draggedSwatch === null) return
+            event.preventDefault()
+            const dropPt = documentPoint(event)
+            if (pixelInsideDocument(documentModel, dropPt)) {
+              performBucketFillAt(dropPt, dropPt, draggedSwatch)
+              selectColor(draggedSwatch)
+            }
+            setDraggedSwatch(null)
+          }}
         >
           <div
             className="canvas-surface"
-            style={{ transform: `translate(${pan.x}px, ${pan.y}px)` }}
+            style={
+              {
+                transform: `translate(${pan.x}px, ${pan.y}px)`,
+                '--selection-ants-opacity': marchingAntsOpacity / 100,
+              } as CSSProperties
+            }
           >
             <canvas
               ref={canvasRef}
@@ -1250,129 +2784,514 @@ export default function App() {
               className={`editor-canvas tool-${tool}`}
               aria-label="Pixel art canvas"
             />
-            {symmetryOpen ? (
+
+            {selection !== null ? (
+              <>
+                <div
+                  className="selection-marquee"
+                  data-testid="selection-marquee"
+                  style={{
+                    left: `${selection.rect.x * zoom}px`,
+                    top: `${selection.rect.y * zoom}px`,
+                    width: `${selection.rect.width * zoom}px`,
+                    height: `${selection.rect.height * zoom}px`,
+                  }}
+                />
+                <svg
+                  className="selection-svg-outline"
+                  viewBox={`0 0 ${width} ${height}`}
+                  aria-hidden="true"
+                >
+                  {(() => {
+                    const outlinePath = selectionMaskToSvgPath(selection)
+                    return (
+                      <>
+                        <path className="selection-ants-bg" d={outlinePath} />
+                        <path className="selection-ants-fg" d={outlinePath} />
+                      </>
+                    )
+                  })()}
+                </svg>
+              </>
+            ) : null}
+
+            {tool === 'selection' && selectionType === 'polygon' && polygonDraft.length > 0 ? (
+              <svg
+                className="polygon-preview-svg"
+                viewBox={`0 0 ${width} ${height}`}
+                aria-hidden="true"
+                data-testid="polygon-preview"
+              >
+                <polyline
+                  points={polygonDraft.map((p) => `${p.x + 0.5},${p.y + 0.5}`).join(' ')}
+                />
+                {polygonHover !== null ? (
+                  <line
+                    className="polygon-rubber"
+                    x1={polygonDraft[polygonDraft.length - 1]!.x + 0.5}
+                    y1={polygonDraft[polygonDraft.length - 1]!.y + 0.5}
+                    x2={polygonHover.x + 0.5}
+                    y2={polygonHover.y + 0.5}
+                  />
+                ) : null}
+                {polygonDraft.length >= 3 ? (
+                  <line
+                    className="polygon-rubber"
+                    x1={(polygonHover ?? polygonDraft[polygonDraft.length - 1]!).x + 0.5}
+                    y1={(polygonHover ?? polygonDraft[polygonDraft.length - 1]!).y + 0.5}
+                    x2={polygonDraft[0]!.x + 0.5}
+                    y2={polygonDraft[0]!.y + 0.5}
+                  />
+                ) : null}
+                {polygonDraft.map((pt, idx) => (
+                  <circle
+                    key={`${idx}-${pt.x}-${pt.y}`}
+                    className={idx === 0 && polygonDraft.length >= 3 ? 'polygon-first-ready' : undefined}
+                    cx={pt.x + 0.5}
+                    cy={pt.y + 0.5}
+                    r={idx === 0 && polygonDraft.length >= 3 ? 4 / Math.max(1, zoom) : 2.5 / Math.max(1, zoom)}
+                  />
+                ))}
+              </svg>
+            ) : null}
+
+            {bucketDragLine !== null ? (
               <svg
                 className="symmetry-overlay"
                 viewBox={`0 0 ${width} ${height}`}
                 aria-hidden="true"
               >
-                {symmetryGroups.filter((group) => group.enabled).flatMap((group) =>
-                  symmetrySegments(group).map((segment, index) => (
-                    <line
-                      key={`${group.id}-${index}`}
-                      x1={segment.x1}
-                      y1={segment.y1}
-                      x2={segment.x2}
-                      y2={segment.y2}
-                      stroke={group.color}
-                    />
-                  )),
-                )}
+                <line
+                  x1={bucketDragLine.start.x + 0.5}
+                  y1={bucketDragLine.start.y + 0.5}
+                  x2={bucketDragLine.end.x + 0.5}
+                  y2={bucketDragLine.end.y + 0.5}
+                  stroke="#ff6b45"
+                  strokeDasharray="2 2"
+                />
               </svg>
             ) : null}
-          </div>
-          {previewOpen ? (
-            <section
-              className="preview-window"
-              data-testid="preview-panel"
-              onPointerDown={(event) => event.stopPropagation()}
-            >
-              <header className="dock-head">
-                <span>Preview</span>
-                <button
-                  className="mini-button"
-                  aria-label="Collapse preview"
-                  onClick={() => setPreviewOpen(false)}
+
+            {symmetryOpen ? (
+              <>
+                <svg
+                  className="symmetry-overlay"
+                  viewBox={`0 0 ${width} ${height}`}
+                  aria-hidden="true"
                 >
-                  <Icon name="chevron" />
-                </button>
-              </header>
-              <canvas
-                ref={previewRef}
-                className="preview-canvas"
-                aria-label="Artwork preview"
-                onClick={(event) => {
-                  const bounds = event.currentTarget.getBoundingClientRect()
-                  const pixelX = Math.min(
-                    width - 1,
-                    Math.max(0, Math.floor(((event.clientX - bounds.left) / bounds.width) * width)),
-                  )
-                  const pixelY = Math.min(
-                    height - 1,
-                    Math.max(0, Math.floor(((event.clientY - bounds.top) / bounds.height) * height)),
-                  )
-                  focusPixel(pixelX, pixelY)
-                  setStatus(`Preview moved the view to ${pixelX}, ${pixelY}`)
-                }}
-              />
-            </section>
-          ) : null}
-          {referenceOpen ? (
-            <section
-              className="reference-window"
-              data-testid="reference-window"
-              onPointerDown={(event) => event.stopPropagation()}
-            >
-              {activeReference !== undefined ? (
-                <>
-                  <img src={activeReference.url} alt={activeReference.name} />
-                  <div className="reference-film">
-                    {references.map((image) => (
-                      <button
-                        key={image.id}
-                        className={`reference-thumb ${image.id === activeReference.id ? 'active' : ''}`}
-                        aria-label={`Show reference ${image.name}`}
-                        onClick={() => setActiveReferenceId(image.id)}
-                      >
-                        <img src={image.url} alt="" />
-                      </button>
-                    ))}
-                  </div>
-                </>
-              ) : (
-                <p className="reference-empty">No reference images yet.</p>
-              )}
-              <div className="reference-actions">
-                <button
-                  type="button"
-                  disabled={activeReference === undefined}
-                  onClick={() => setReferenceEditing((value) => !value)}
-                >
-                  Edit
-                </button>
-                <button type="button" onClick={() => referenceInputRef.current?.click()}>
-                  Add
-                </button>
-              </div>
-              {referenceEditing && activeReference !== undefined ? (
-                <div className="reference-edit">
-                  {references.map((image) => (
+                  {symmetryGroups
+                    .filter((group) => group.enabled)
+                    .flatMap((group) =>
+                      symmetrySegments(group).map((segment, index) => (
+                        <line
+                          key={`${group.id}-${index}`}
+                          x1={segment.x1}
+                          y1={segment.y1}
+                          x2={segment.x2}
+                          y2={segment.y2}
+                          stroke={group.color}
+                        />
+                      )),
+                    )}
+                </svg>
+
+                {selectedSymGroup !== undefined && selectedSymGroup.enabled ? (
+                  <>
                     <button
-                      key={image.id}
                       type="button"
-                      onClick={() => removeReference(image.id)}
-                    >
-                      Remove {image.name}
-                    </button>
-                  ))}
-                </div>
-              ) : null}
-            </section>
-          ) : null}
+                      className="symmetry-knob center"
+                      aria-label="Drag symmetry center"
+                      title="Drag to move symmetry center"
+                      style={{
+                        left: `${selectedSymGroup.centerX * zoom}px`,
+                        top: `${selectedSymGroup.centerY * zoom}px`,
+                        borderColor: selectedSymGroup.color,
+                      }}
+                      onPointerDown={(e) => {
+                        e.stopPropagation()
+                        symKnobDragRef.current = { id: selectedSymGroup.id, kind: 'center' }
+                        viewportRef.current?.setPointerCapture(e.pointerId)
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="symmetry-knob rotate"
+                      aria-label="Drag symmetry rotation"
+                      title="Drag to rotate symmetry axes"
+                      style={{
+                        left: `${(selectedSymGroup.centerX + Math.cos((selectedSymGroup.angle * Math.PI) / 180) * 6) * zoom}px`,
+                        top: `${(selectedSymGroup.centerY + Math.sin((selectedSymGroup.angle * Math.PI) / 180) * 6) * zoom}px`,
+                        backgroundColor: selectedSymGroup.color,
+                      }}
+                      onPointerDown={(e) => {
+                        e.stopPropagation()
+                        symKnobDragRef.current = { id: selectedSymGroup.id, kind: 'rotate' }
+                        viewportRef.current?.setPointerCapture(e.pointerId)
+                      }}
+                    />
+                  </>
+                ) : null}
+              </>
+            ) : null}
+          </div>
+
+          <PreviewWindow
+            open={previewOpen}
+            composite={previewComposite}
+            docWidth={width}
+            docHeight={height}
+            isPlaying={previewPlaying}
+            resetTick={resetTick}
+            onClose={() => setPreviewOpen(false)}
+            onFocusPixel={focusPixel}
+            onTogglePlay={() => setPreviewPlaying((p) => !p)}
+          />
+
+          <ReferenceBoard
+            open={referenceOpen}
+            references={references}
+            activeReferenceId={activeReferenceId}
+            onSelectActive={setActiveReferenceId}
+            onTogglePin={(id) =>
+              setReferences((prev) =>
+                prev.map((img) => (img.id === id ? { ...img, pinned: !img.pinned } : img)),
+              )
+            }
+            onMovePinned={(id, x, y) =>
+              setReferences((prev) =>
+                prev.map((img) => (img.id === id ? { ...img, x, y } : img)),
+              )
+            }
+            onResizePinned={(id, w) =>
+              setReferences((prev) =>
+                prev.map((img) => (img.id === id ? { ...img, width: w } : img)),
+              )
+            }
+            onRemove={removeReference}
+            onTriggerAdd={() => referenceInputRef.current?.click()}
+            onSampleColor={(hex) => {
+              selectColor(hex)
+              notify(`Sampled ${hex.toUpperCase()} from reference`)
+            }}
+            onClose={() => setReferenceOpen(false)}
+          />
         </main>
 
+        {/* B10: CONTEXTUAL ACTION RAIL */}
         {contextOpen ? (
-          <aside className="context-rail" aria-label="Contextual actions" data-testid="contextual-menu">
+          <aside className="context-rail bevel-panel" aria-label="Contextual actions" data-testid="contextual-menu">
+            {tool === 'rect' ? (
+              <div className="context-group">
+                {(
+                  [
+                    ['rect-outline', 'rect', 'Rectangle outline'],
+                    ['rect-filled', 'rect', 'Filled rectangle'],
+                    ['ellipse-outline', 'ellipse', 'Ellipse outline'],
+                    ['ellipse-filled', 'ellipse', 'Filled ellipse'],
+                  ] as const
+                ).map(([modeId, icon, label]) => (
+                  <button
+                    key={modeId}
+                    type="button"
+                    className={`icon-button context-mini ${shapeMode === modeId ? 'active' : ''}`}
+                    title={label}
+                    aria-label={label}
+                    onClick={() => {
+                      setShapeMode(modeId)
+                      notify(label)
+                    }}
+                  >
+                    <Icon name={icon} />
+                  </button>
+                ))}
+              </div>
+            ) : null}
+
+            {tool === 'brush' ? (
+              <div className="context-group">
+                {(
+                  [
+                    ['square', 'rect', 'Square brush'],
+                    ['round', 'ellipse', 'Round brush'],
+                    ['dither', 'dither', 'Dither brush'],
+                    ['spray', 'spray', 'Spray brush'],
+                    ['jumble', 'tiles', 'Jumble / scatter brush'],
+                    ['contour', 'lasso', 'Contour polygon fill brush'],
+                  ] as const
+                ).map(([modeId, icon, label]) => (
+                  <button
+                    key={modeId}
+                    type="button"
+                    className={`icon-button context-mini ${brushMode === modeId ? 'active' : ''}`}
+                    title={label}
+                    aria-label={label}
+                    onClick={() => {
+                      setBrushMode(modeId)
+                      notify(label)
+                    }}
+                  >
+                    <Icon name={icon} />
+                  </button>
+                ))}
+                {brushMode === 'dither' ? (
+                  <button
+                    type="button"
+                    className="context-pill-btn"
+                    title="Cycle dither pattern"
+                    aria-label="Cycle dither pattern"
+                    onClick={() => {
+                      const patterns: readonly DitherPattern[] = [
+                        'bayer-4x4',
+                        'bayer-2x2',
+                        'checker-50',
+                        'diagonal',
+                      ]
+                      const next =
+                        patterns[(patterns.indexOf(ditherPattern) + 1) % patterns.length] ??
+                        'bayer-4x4'
+                      setDitherPattern(next)
+                      notify(`Dither: ${next}`)
+                    }}
+                  >
+                    {ditherPattern === 'bayer-4x4'
+                      ? '4×4'
+                      : ditherPattern === 'bayer-2x2'
+                        ? '2×2'
+                        : ditherPattern === 'checker-50'
+                          ? '50%'
+                          : 'Dia'}
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  className={`icon-button ${prefs.pixelPerfect ? 'active' : ''}`}
+                  title="Pixel-perfect 1px brush"
+                  aria-label="Pixel perfect brush"
+                  onClick={() =>
+                    setPrefs((p) => {
+                      const next = !p.pixelPerfect
+                      notify(next ? 'Pixel-perfect ON' : 'Pixel-perfect OFF')
+                      return { ...p, pixelPerfect: next }
+                    })
+                  }
+                >
+                  <Icon name="check" />
+                </button>
+              </div>
+            ) : null}
+
+            {tool === 'fill' ? (
+              <div className="context-group">
+                <button
+                  type="button"
+                  className={`context-pill-btn ${bucketOptions.contiguous ? 'active' : ''}`}
+                  title="Contiguous vs Global color fill"
+                  aria-label="Toggle contiguous bucket"
+                  onClick={() =>
+                    setBucketOptions((o) => {
+                      const next = !o.contiguous
+                      notify(next ? 'Bucket: Contiguous' : 'Bucket: Global')
+                      return { ...o, contiguous: next }
+                    })
+                  }
+                >
+                  {bucketOptions.contiguous ? 'Cont' : 'Glob'}
+                </button>
+                <button
+                  type="button"
+                  className={`context-pill-btn ${bucketOptions.fillMode !== 'solid' ? 'active' : ''}`}
+                  title="Cycle Fill Mode: Solid / Linear Gradient / Radial Gradient"
+                  aria-label="Cycle bucket fill mode"
+                  onClick={() =>
+                    setBucketOptions((o) => {
+                      const next =
+                        o.fillMode === 'solid'
+                          ? 'linear-gradient'
+                          : o.fillMode === 'linear-gradient'
+                            ? 'radial-gradient'
+                            : 'solid'
+                      notify(`Bucket mode: ${next}`)
+                      return { ...o, fillMode: next }
+                    })
+                  }
+                >
+                  {bucketOptions.fillMode === 'solid'
+                    ? 'Solid'
+                    : bucketOptions.fillMode === 'linear-gradient'
+                      ? 'Lin'
+                      : 'Rad'}
+                </button>
+                <button
+                  type="button"
+                  className={`context-pill-btn ${bucketOptions.tolerance > 0 ? 'active' : ''}`}
+                  title="Cycle color tolerance (0 / 16 / 32 / 48)"
+                  aria-label="Cycle bucket tolerance"
+                  onClick={() =>
+                    setBucketOptions((o) => {
+                      const steps = [0, 16, 32, 48]
+                      const next = steps[(steps.indexOf(o.tolerance) + 1) % steps.length] ?? 0
+                      notify(`Bucket tolerance: ${next}`)
+                      return { ...o, tolerance: next }
+                    })
+                  }
+                >
+                  T{bucketOptions.tolerance}
+                </button>
+                <button
+                  type="button"
+                  className={`context-pill-btn ${bucketOptions.samplingMode === 'all-layers' ? 'active' : ''}`}
+                  title="Sampling mode: Current Layer vs All Visible Layers"
+                  aria-label="Toggle bucket sampling mode"
+                  onClick={() =>
+                    setBucketOptions((o) => {
+                      const next: SamplingMode =
+                        o.samplingMode === 'all-layers' ? 'current-layer' : 'all-layers'
+                      notify(next === 'all-layers' ? 'Bucket: All Layers' : 'Bucket: Current Layer')
+                      return { ...o, samplingMode: next }
+                    })
+                  }
+                >
+                  {bucketOptions.samplingMode === 'all-layers' ? 'All' : 'Layer'}
+                </button>
+                {bucketOptions.fillMode !== 'solid' ? (
+                  <button
+                    type="button"
+                    className={`icon-button ${bucketOptions.ditherPattern !== 'none' ? 'active' : ''}`}
+                    title="Toggle gradient dithering"
+                    aria-label="Toggle gradient dither"
+                    onClick={() =>
+                      setBucketOptions((o) => ({
+                        ...o,
+                        ditherPattern: o.ditherPattern === 'none' ? 'bayer-4x4' : 'none',
+                      }))
+                    }
+                  >
+                    <Icon name="dither" />
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+
+            {tool === 'selection' ? (
+              <div className="context-group">
+                {(
+                  [
+                    ['box', 'selection', 'Box marquee selection'],
+                    ['ellipse', 'ellipse', 'Ellipse selection'],
+                    ['lasso', 'lasso', 'Freehand lasso selection'],
+                    ['polygon', 'polygon', 'Polygon selection'],
+                    ['wand', 'wand', 'Magic wand selection'],
+                  ] as const
+                ).map(([typeId, icon, label]) => (
+                  <button
+                    key={typeId}
+                    type="button"
+                    className={`icon-button context-mini ${selectionType === typeId ? 'active' : ''}`}
+                    title={label}
+                    aria-label={label}
+                    onClick={() => {
+                      setSelectionType(typeId)
+                      notify(label)
+                    }}
+                  >
+                    <Icon name={icon} />
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  className={`context-pill-btn ${selectionMode !== 'replace' ? 'active' : ''}`}
+                  title={`Selection mode: ${selectionMode} (click to cycle Replace / Add / Subtract / Intersect / Exclusive)`}
+                  aria-label="Cycle selection combine mode"
+                  onClick={() => {
+                    const modes: readonly SelectionCombineMode[] = [
+                      'replace',
+                      'add',
+                      'subtract',
+                      'intersect',
+                      'xor',
+                    ]
+                    const next = modes[(modes.indexOf(selectionMode) + 1) % modes.length] ?? 'replace'
+                    setSelectionMode(next)
+                    notify(`Selection mode: ${next}`)
+                  }}
+                >
+                  {selectionMode === 'replace'
+                    ? 'New'
+                    : selectionMode === 'add'
+                      ? 'Add'
+                      : selectionMode === 'subtract'
+                        ? 'Sub'
+                        : selectionMode === 'intersect'
+                          ? 'Int'
+                          : 'Xor'}
+                </button>
+                <button
+                  type="button"
+                  className="context-pill-btn"
+                  title="Select all drawn content on current layer (Ctrl+A)"
+                  aria-label="Select all layer content"
+                  onClick={handleSelectAllLayerContent}
+                >
+                  All
+                </button>
+                <button
+                  type="button"
+                  className="context-pill-btn"
+                  title="Invert selection mask"
+                  aria-label="Invert selection"
+                  onClick={() => {
+                    setSelection((curr) => invertEditorSelection(curr, width, height))
+                    notify('Inverted selection')
+                  }}
+                >
+                  Inv
+                </button>
+              </div>
+            ) : null}
+
+            {selection !== null ? (
+              <div className="context-group">
+                <button
+                  type="button"
+                  className="icon-button"
+                  title="Copy selection (Ctrl+C)"
+                  aria-label="Copy selection"
+                  onClick={handleCopySelection}
+                >
+                  <Icon name="duplicate" />
+                </button>
+                <button
+                  type="button"
+                  className="icon-button"
+                  title="Clear selection (Del)"
+                  aria-label="Clear selection"
+                  onClick={handleClearSelection}
+                >
+                  <Icon name="trash" />
+                </button>
+              </div>
+            ) : null}
+
             <button
-              className="icon-button"
-              data-testid="export"
-              aria-label="Export PNG"
-              title="Export PNG"
-              onClick={() => void handleExport()}
+              type="button"
+              className={`icon-button ${prefs.showPixelGrid ? 'active' : ''}`}
+              title="Toggle pixel grid"
+              aria-label="Toggle pixel grid"
+              onClick={() => setPrefs((p) => ({ ...p, showPixelGrid: !p.showPixelGrid }))}
             >
-              <Icon name="export" />
+              <Icon name="grid" />
             </button>
             <button
+              type="button"
+              className={`icon-button ${prefs.tiledMode ? 'active' : ''}`}
+              title="Toggle 3×3 tiled mode"
+              aria-label="Toggle tiled mode"
+              onClick={() => setPrefs((p) => ({ ...p, tiledMode: !p.tiledMode }))}
+            >
+              <Icon name="tiles" />
+            </button>
+            <button
+              type="button"
               className="icon-button"
               aria-label="Fit view"
               title="Fit view"
@@ -1381,212 +3300,205 @@ export default function App() {
               <Icon name="rect" />
             </button>
             <button
+              type="button"
               className={`icon-button ${previewOpen ? 'active' : ''}`}
               aria-label="Toggle preview"
-              title="Preview"
+              title="Toggle preview"
               onClick={() => setPreviewOpen((open) => !open)}
             >
               <Icon name="eye" />
             </button>
-            <span className="context-tool" data-testid="context-tool">{tool}</span>
+            <button
+              type="button"
+              className="icon-button"
+              data-testid="export"
+              aria-label="Export PNG"
+              title="Export PNG"
+              onClick={() => void handleExport()}
+            >
+              <Icon name="export" />
+            </button>
+            <span className="context-tool" data-testid="context-tool">
+              {tool}
+            </span>
           </aside>
         ) : null}
 
+        {tool === 'selection' ? (
+          <SelectionOptionsBar
+            selectionType={selectionType}
+            selectionMode={selectionMode}
+            wandOptions={wandOptions}
+            marchingAntsOpacity={marchingAntsOpacity}
+            polygonPointCount={polygonDraft.length}
+            hasSelection={selection !== null}
+            onChangeType={(nextType) => {
+              setSelectionType(nextType)
+              notify(`Selection: ${nextType}`)
+            }}
+            onChangeMode={(nextMode) => {
+              setSelectionMode(nextMode)
+              notify(`Selection mode: ${nextMode}`)
+            }}
+            onChangeWandOptions={(patch) =>
+              setWandOptions((curr) => ({ ...curr, ...patch }))
+            }
+            onChangeAntsOpacity={setMarchingAntsOpacity}
+            onCommitPolygon={() => commitPolygonSelection()}
+            onCancelPolygon={cancelPolygonSelection}
+            onSelectAll={handleSelectAllLayerContent}
+            onInvert={() => {
+              setSelection((curr) => invertEditorSelection(curr, width, height))
+              notify('Inverted selection')
+            }}
+            onDeselect={() => {
+              setSelection(null)
+              notify('Selection cleared')
+            }}
+          />
+        ) : null}
+
+        {/* B6 / B7 / B8: BOTTOM DOCK (Gesture Pad + Palette + Combined Timeline/Layers) */}
         <section className="bottom-dock" aria-label="Dock">
-          <div className={`dock-panel ${gestureOpen ? 'open' : ''}`} data-testid="gesture-pad">
-            <header className="dock-head">
-              <span>Gesture</span>
-              <button
-                className="mini-button"
-                aria-label="Collapse gesture pad"
-                onClick={() => setGestureOpen((open) => !open)}
-              >
-                <Icon name="chevron" />
-              </button>
-            </header>
-            {gestureOpen ? (
-              <div
-                className="gesture-surface"
-                onPointerDown={(event) => {
-                  gestureSwipeRef.current = { x: event.clientX, y: event.clientY }
-                  event.currentTarget.setPointerCapture(event.pointerId)
-                }}
-                onPointerUp={onGesturePadUp}
-              >
-                Swipe me
-              </div>
-            ) : null}
-          </div>
+          <GesturePadPanel
+            open={gestureOpen}
+            config={gestureConfig}
+            onUpdateConfig={setGestureConfig}
+            onToggleOpen={() => setGestureOpen((open) => !open)}
+            onTriggerAction={runGestureAction}
+          />
 
-          <div className="palette-section dock-panel" data-testid="palette-panel">
-            <header className="dock-head">
-              <span>Palette</span>
-              <span className="panel-count" data-testid="palette-count">
-                {documentModel.palette.colors.length}/256
-              </span>
-              <button
-                className="mini-button"
-                aria-label="Collapse palette"
-                onClick={() => setPaletteOpen((open) => !open)}
-              >
-                <Icon name="chevron" />
-              </button>
-            </header>
-            {paletteOpen ? (
-              <div className="palette-grid">
-                {documentModel.palette.colors.map((color, index) => (
-                  <button
-                    key={`${index}-${color}`}
-                    type="button"
-                    className={`palette-swatch ${activeColor.toLowerCase() === color.toLowerCase() ? 'active' : ''}`}
-                    data-testid={`palette-swatch-${index}`}
-                    style={{ backgroundColor: color }}
-                    aria-label={`Select palette color ${color}`}
-                    title={color.toUpperCase()}
-                    onClick={() => {
-                      setActiveColor(color)
-                      setStatus(`Selected palette color ${color.toUpperCase()}`)
-                    }}
-                  />
-                ))}
-              </div>
-            ) : null}
-          </div>
+          <PalettePanel
+            open={paletteOpen}
+            colors={documentModel.palette.colors}
+            activeColor={activeColor}
+            shadingMode={shadingMode}
+            onChangeShadingMode={(mode) => {
+              setShadingMode(mode)
+              notify(`Shading mode: ${mode}`)
+            }}
+            onToggleOpen={() => setPaletteOpen((open) => !open)}
+            onSelectColor={(color) => {
+              selectColor(color)
+              setStatus(`Selected palette color ${color.toUpperCase()}`)
+            }}
+            onAddActiveColor={handleAddActiveToPalette}
+            onRemoveColor={handleRemovePaletteColor}
+            onLoadPreset={(presetColors, name) =>
+              commitDocument(
+                replaceDocumentPalette(documentModel, presetColors),
+                `Loaded ${name} palette`,
+              )
+            }
+            onSortPalette={handleSortPalette}
+            onAppendColors={(extra, label) => {
+              let doc = documentModel
+              for (const hex of extra) {
+                const res = resolveColorIndex(doc, hex)
+                if (res !== null) doc = res.document
+              }
+              commitDocument(doc, label)
+            }}
+            onExportHex={handleExportHexPalette}
+            onDragSwatchStart={setDraggedSwatch}
+          />
 
-          <aside className={`layers-panel dock-panel ${layersOpen ? 'open' : ''}`} data-testid="layers-panel">
-            <header className="dock-head">
-              <span>Layers</span>
-              <span className="panel-count" data-testid="layer-count">
-                {documentModel.rootLayerIds.length}
-              </span>
-              <button
-                className="mini-button"
-                data-testid="toggle-layers"
-                aria-label="Toggle layers panel"
-                onClick={() => setLayersOpen((open) => !open)}
-              >
-                <Icon name="chevron" />
-              </button>
-            </header>
-            {layersOpen ? (
-              <>
-                <div className="layer-list">
-                  {visibleLayers.map((layerId, visualIndex) => {
-                    const layer = documentModel.layers[layerId]
-                    if (layer === undefined) return null
-                    const rootIndex = documentModel.rootLayerIds.indexOf(layerId)
-                    const active = layerId === snapshot.activeLayerId
-                    return (
-                      <div
-                        key={layerId}
-                        className={`layer-row ${active ? 'active' : ''}`}
-                        data-testid={`layer-row-${visualIndex}`}
-                        onClick={() => {
-                          commitDocument(
-                            { ...historyRef.current.present, activeLayerId: layerId },
-                            'Select layer',
-                          )
-                        }}
-                      >
-                        <button
-                          className="layer-visibility"
-                          data-testid={`layer-visibility-${visualIndex}`}
-                          aria-label={`${layer.visible ? 'Hide' : 'Show'} ${layer.name}`}
-                          onClick={(event) => {
-                            event.stopPropagation()
-                            toggleLayerVisibility(layerId)
-                          }}
-                        >
-                          <Icon name={layer.visible ? 'eye' : 'eye-off'} />
-                        </button>
-                        <div className="layer-info">
-                          <span className="layer-name">{layer.name}</span>
-                          <span className="layer-meta">
-                            {isBaseLayer(documentModel, layerId)
-                              ? 'BASE · PAPER INDEX 0'
-                              : 'UPPER · EMPTY INDEX 0'}
-                          </span>
-                          <label
-                            className="layer-opacity-control"
-                            onClick={(event) => event.stopPropagation()}
-                          >
-                            <span className="layer-opacity-label">Opacity</span>
-                            <input
-                              data-testid={`layer-opacity-${visualIndex}`}
-                              type="range"
-                              min={0}
-                              max={100}
-                              value={layer.opacity}
-                              aria-label={`${layer.name} opacity`}
-                              onChange={(event) =>
-                                changeLayerOpacity(layerId, Number(event.target.value))
-                              }
-                            />
-                            <span
-                              className="layer-opacity-value"
-                              data-testid={`layer-opacity-value-${visualIndex}`}
-                            >
-                              {layer.opacity}%
-                            </span>
-                          </label>
-                        </div>
-                        <div className="layer-order">
-                          <button
-                            className="mini-button"
-                            data-testid={`layer-up-${visualIndex}`}
-                            aria-label={`Move ${layer.name} up`}
-                            disabled={rootIndex >= documentModel.rootLayerIds.length - 1}
-                            onClick={(event) => {
-                              event.stopPropagation()
-                              moveEditorLayer(layerId, 1)
-                            }}
-                          >
-                            <Icon name="up" />
-                          </button>
-                          <button
-                            className="mini-button"
-                            data-testid={`layer-down-${visualIndex}`}
-                            aria-label={`Move ${layer.name} down`}
-                            disabled={rootIndex <= 1}
-                            onClick={(event) => {
-                              event.stopPropagation()
-                              moveEditorLayer(layerId, -1)
-                            }}
-                          >
-                            <Icon name="down" />
-                          </button>
-                        </div>
-                      </div>
-                    )
-                  })}
-                </div>
-                <div className="layer-actions">
-                  <button data-testid="add-layer" onClick={addEditorLayer}>
-                    <Icon name="plus" />
-                    <span>Add layer</span>
-                  </button>
-                  <button data-testid="delete-layer" onClick={deleteEditorLayer}>
-                    <Icon name="trash" />
-                    <span>Delete</span>
-                  </button>
-                </div>
-              </>
-            ) : null}
-          </aside>
+          <TimelinePanel
+            open={layersOpen}
+            documentModel={documentModel}
+            activeLayerId={snapshot.activeLayerId}
+            isPlaying={isPlaying}
+            onionEnabled={prefs.onionSkin.enabled}
+            onToggleOpen={() => setLayersOpen((open) => !open)}
+            onSelectLayer={(layerId) =>
+              commitDocument({ ...historyRef.current.present, activeLayerId: layerId }, 'Select layer')
+            }
+            onToggleLayerVisibility={toggleLayerVisibility}
+            onToggleLayerLocked={toggleLayerLocked}
+            onToggleLayerAlphaLock={toggleLayerAlphaLock}
+            onRenameLayer={renameEditorLayer}
+            onChangeLayerOpacity={changeLayerOpacity}
+            onChangeLayerBlendMode={handleChangeLayerBlendMode}
+            onMoveLayer={moveEditorLayer}
+            onAddLayer={addEditorLayer}
+            onDuplicateLayer={duplicateEditorLayer}
+            onMergeLayerDown={handleMergeLayerDown}
+            onDeleteLayer={deleteEditorLayer}
+            onToggleAllVisibility={toggleAllVisibility}
+            onToggleAllLocked={toggleAllLocked}
+            onSelectFrame={selectEditorFrame}
+            onAddFrame={addEditorFrame}
+            onDuplicateFrame={duplicateEditorFrame}
+            onDeleteFrame={deleteEditorFrame}
+            onToggleLinkActiveCel={handleToggleLinkActiveCel}
+            onChangeFrameDuration={changeFrameDuration}
+            onTogglePlay={() => setIsPlaying((p) => !p)}
+            onStepFrame={stepEditorFrame}
+            onToggleOnion={() =>
+              setPrefs((p) => ({
+                ...p,
+                onionSkin: { ...p.onionSkin, enabled: !p.onionSkin.enabled },
+              }))
+            }
+          />
         </section>
 
+        {/* B4 / B5 / C3 CORNER TOGGLES */}
         <button
-          className={`corner-toggle left ${symmetryOpen ? 'active' : ''}`}
+          type="button"
+          className={`corner-toggle left bevel-panel ${symmetryOpen ? 'active' : ''}`}
           data-testid="toggle-symmetry"
           aria-label="Symmetry"
           aria-pressed={symmetryOpen}
-          title="Symmetry guides"
+          title="Symmetry tool"
           onClick={() => setSymmetryOpen((open) => !open)}
         >
           <Icon name="mirror" />
         </button>
+
         <button
-          className={`corner-toggle right ${referenceOpen ? 'active' : ''}`}
+          type="button"
+          className={`corner-toggle right-upper bevel-panel ${previewOpen ? 'active' : ''}`}
+          aria-label="Preview quick toggle"
+          title="Tap: toggle preview · Hold: temporary 100% zoom"
+          onPointerDown={() => {
+            const savedZoom = zoomRef.current
+            const timer = window.setTimeout(() => {
+              if (tempZoomRestoreRef.current !== null) {
+                tempZoomRestoreRef.current.held = true
+                setZoom(1)
+              }
+            }, 220)
+            tempZoomRestoreRef.current = { zoom: savedZoom, timer, held: false }
+          }}
+          onPointerUp={() => {
+            const state = tempZoomRestoreRef.current
+            if (state === null) return
+            if (state.timer !== null) window.clearTimeout(state.timer)
+            if (state.held) {
+              setZoom(state.zoom)
+            }
+          }}
+          onPointerCancel={() => {
+            const state = tempZoomRestoreRef.current
+            if (state === null) return
+            if (state.timer !== null) window.clearTimeout(state.timer)
+            if (state.held) setZoom(state.zoom)
+            tempZoomRestoreRef.current = null
+          }}
+          onClick={() => {
+            const state = tempZoomRestoreRef.current
+            tempZoomRestoreRef.current = null
+            if (state?.held) return
+            setPreviewOpen((open) => !open)
+          }}
+        >
+          <Icon name="preview" />
+        </button>
+
+        <button
+          type="button"
+          className={`corner-toggle right bevel-panel ${referenceOpen ? 'active' : ''}`}
           data-testid="toggle-reference"
           aria-label="Reference images"
           aria-pressed={referenceOpen}
@@ -1595,6 +3507,7 @@ export default function App() {
         >
           <Icon name="image" />
         </button>
+
         <input
           ref={referenceInputRef}
           className="hidden-input"
@@ -1608,127 +3521,112 @@ export default function App() {
           }}
         />
 
-        {symmetryOpen && selectedGroup !== undefined ? (
-          <section className="symmetry-panel" data-testid="symmetry-panel">
-            <header className="dock-head">
-              <span>Symmetry</span>
-              <button
-                className="mini-button"
-                aria-label="Hide symmetry"
-                onClick={() => setSymmetryOpen(false)}
-              >
-                <Icon name="chevron" />
-              </button>
-            </header>
-            <p className="panel-note">Guides only. Strokes are not mirrored yet.</p>
-            <ul className="symmetry-list">
-              {symmetryGroups.map((group) => (
-                <li key={group.id}>
-                  <button
-                    type="button"
-                    className={`symmetry-row ${group.id === selectedGroup.id ? 'active' : ''}`}
-                    onClick={() => setSelectedGroupId(group.id)}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={group.enabled}
-                      aria-label={`Enable symmetry group ${group.id}`}
-                      onChange={(event) => {
-                        event.stopPropagation()
-                        updateSymmetryGroup(group.id, { enabled: event.target.checked })
-                      }}
-                      onClick={(event) => event.stopPropagation()}
-                    />
-                    <span>{group.mode}</span>
-                    <span>{group.count}</span>
-                    <span className="symmetry-chip" style={{ background: group.color }} />
-                  </button>
-                </li>
-              ))}
-            </ul>
-            <div className="symmetry-fields">
-              <label>
-                Lines
-                <input
-                  type="number"
-                  min={1}
-                  max={16}
-                  value={selectedGroup.count}
-                  aria-label="Symmetry line count"
-                  onChange={(event) =>
-                    updateSymmetryGroup(selectedGroup.id, {
-                      count: Math.min(16, Math.max(1, Number(event.target.value) || 1)),
-                    })
-                  }
-                />
-              </label>
-              <label>
-                Angle
-                <input
-                  type="number"
-                  value={selectedGroup.angle}
-                  aria-label="Symmetry angle"
-                  onChange={(event) =>
-                    updateSymmetryGroup(selectedGroup.id, { angle: Number(event.target.value) || 0 })
-                  }
-                />
-              </label>
-              <label>
-                Mode
-                <select
-                  aria-label="Symmetry mode"
-                  value={selectedGroup.mode}
-                  onChange={(event) =>
-                    updateSymmetryGroup(selectedGroup.id, {
-                      mode: event.target.value === 'rotate' ? 'rotate' : 'mirror',
-                    })
-                  }
-                >
-                  <option value="mirror">Mirror</option>
-                  <option value="rotate">Rotate</option>
-                </select>
-              </label>
-              <label>
-                Color
-                <input
-                  type="color"
-                  aria-label="Symmetry line color"
-                  value={selectedGroup.color}
-                  onChange={(event) =>
-                    updateSymmetryGroup(selectedGroup.id, { color: event.target.value })
-                  }
-                />
-              </label>
-            </div>
-            <div className="layer-actions">
-              <button
-                type="button"
-                onClick={() => updateSymmetryGroup(selectedGroup.id, { angle: 0 })}
-              >
-                Reset
-              </button>
-              <button type="button" onClick={() => removeSymmetryGroup(selectedGroup.id)}>
-                Remove
-              </button>
-              <button type="button" onClick={addSymmetryGroup}>
-                Add
-              </button>
-            </div>
-          </section>
-        ) : null}
+        <SymmetryPanel
+          open={symmetryOpen}
+          groups={symmetryGroups}
+          selectedGroupId={selectedGroupId}
+          canvasWidth={width}
+          canvasHeight={height}
+          onSelectGroup={setSelectedGroupId}
+          onUpdateGroup={updateSymmetryGroup}
+          onAddGroup={addSymmetryGroup}
+          onRemoveGroup={removeSymmetryGroup}
+          onClose={() => setSymmetryOpen(false)}
+        />
+
+        <ColorPickerModal
+          open={colorPickerOpen}
+          color={activeColor}
+          previousColor={previousColor}
+          recentColors={recentColors}
+          paletteColors={documentModel.palette.colors}
+          onChange={selectColor}
+          onSelectPresetPaletteMatch={selectColor}
+          onClose={() => setColorPickerOpen(false)}
+        />
+
+        <GalleryOverlay
+          open={galleryOpen}
+          entries={galleryEntries}
+          activeDocumentId={documentModel.id}
+          onClose={() => setGalleryOpen(false)}
+          onOpenProject={handleOpenSavedProject}
+          onDeleteProject={(id) => {
+            setGalleryEntries(deleteProjectFromGallery(id))
+            notify('Deleted artwork from Gallery')
+          }}
+          onCreateNew={(t, w, h, p) => createFreshDocument(t, w, h, p)}
+        />
+
+        <ExportModal
+          open={exportModalOpen}
+          docTitle={documentModel.meta.title}
+          docWidth={width}
+          docHeight={height}
+          frameCount={documentModel.frames.length}
+          selection={selection}
+          onClose={() => setExportModalOpen(false)}
+          onExportPng={(opts) => void handleExportScaledPng(opts)}
+          onExportSpriteSheet={(opts) => void handleExportSpriteSheet(opts)}
+          onExportGif={handleExportGif}
+          onExportProjectJson={handleExportProjectJson}
+          onImportProjectJson={handleImportProjectJson}
+        />
       </div>
 
+      {/* BOTTOM STATUS & QUICK ZOOM BAR */}
       <footer className="statusbar">
-        <span data-testid="status-size">CANVAS {width} × {height}</span>
-        <span data-testid="status-pointer">POINTER {pointerLabel}</span>
-        <span data-testid="zoom-value">{zoom * 100}%</span>
-        <span data-testid="status-zoom">ZOOM {zoom * 100}%</span>
-        <span data-testid="status-tool">TOOL {tool.toUpperCase()}</span>
-        <span className="status-message" data-testid="status-message">{status}</span>
-        <span className="status-quiet">
-          Active: {activeLayer?.name ?? 'none'}
+        <span data-testid="status-size" className="tabular">
+          CANVAS {width} × {height}
         </span>
+        <span data-testid="status-pointer" className="tabular">
+          POINTER {pointerLabel}
+        </span>
+        <button
+          type="button"
+          className="zoom-pill-btn tabular"
+          onClick={() => setZoomMenuOpen((v) => !v)}
+          title="Quick zoom presets"
+        >
+          <span data-testid="zoom-value">{zoom * 100}%</span>
+        </button>
+        <span data-testid="status-zoom" className="tabular">
+          ZOOM {zoom * 100}%
+        </span>
+        <span data-testid="status-tool">TOOL {tool.toUpperCase()}</span>
+        <span className="status-message" data-testid="status-message">
+          {status}
+        </span>
+        <span className="status-quiet">Active: {activeLayer?.name ?? 'none'}</span>
       </footer>
+
+      {zoomMenuOpen ? (
+        <div className="zoom-popover bevel-panel" onPointerDown={(e) => e.stopPropagation()}>
+          {[1, 2, 4, 8, 12, 16].map((z) => (
+            <button
+              key={z}
+              type="button"
+              className={zoom === z ? 'active' : ''}
+              onClick={() => {
+                setZoom(z)
+                setPan({ x: 0, y: 0 })
+                setZoomMenuOpen(false)
+              }}
+            >
+              {z * 100}%
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={() => {
+              fitView()
+              setZoomMenuOpen(false)
+            }}
+          >
+            Fit
+          </button>
+        </div>
+      ) : null}
     </div>
   )
 }

@@ -1,20 +1,49 @@
 import { describe, expect, it } from 'vitest'
-import { findCel, setLayerVisibility } from '@pxlb/document'
-import { createWorkingFromImmutable, immutableReadPaletteIndex } from '@pxlb/engine'
+import { addFrame, findCel, setActiveFrame, setCelBuffer, setLayerVisibility } from '@pxlb/document'
+import { commitWorkingBuffer, createWorkingFromImmutable, immutableReadPaletteIndex } from '@pxlb/engine'
 import {
+  applyAdvancedBucketFill,
+  applyOutlineToWorking,
+  applySymmetryPoint,
+  buildEditorSelectionFromMask,
   colorToHex,
+  combineEditorSelections,
   compositeDocument,
+  compositeWithOnionSkin,
   createEditorDocument,
+  createLayerContentSelectionMask,
+  createMagicWandSelectionMask,
+  createSelectionMaskFromShape,
+  createStrokeCompositor,
+  ellipsePoints,
   eraseSegment,
+  filterPixelPerfect,
+  flipWorkingBuffer,
   floodFill,
+  generateColorRamp,
+  hsvToRgb,
+  invertEditorSelection,
   isBaseLayer,
   linePoints,
+  mergeLayerDown,
   paintSegment,
   pixelInsideDocument,
+  polygonFillPoints,
+  rectFilledPoints,
   rectOutlinePoints,
+  reorderPaletteWithRemap,
+  replaceColorInWorking,
   resolveColorIndex,
+  rgbToHex,
+  rgbToHsv,
+  rotateWorkingBuffer90,
   sampleComposite,
   screenToPixel,
+  selectionMaskToSvgPath,
+  setLayerBlendMode,
+  shiftSelectionInWorkingBuffer,
+  shiftWorkingBuffer,
+  sortPaletteColors,
   stampBrush,
   transparencyPolicyFor,
 } from './model'
@@ -167,16 +196,15 @@ describe('M2.0 editor document adapter', () => {
     const snapshot = createEditorDocument(10, 10)
     const cel = findCel(snapshot.document, snapshot.activeLayerId, snapshot.document.activeFrameId)!
     const working = createWorkingFromImmutable(cel.buffer)
-    // Draw an outline from (2,2) to (6,6) on a 10x10 canvas using index 1
     for (const p of rectOutlinePoints({ x: 2, y: 2 }, { x: 6, y: 6 })) {
       working.writeByte(p.y * 10 + p.x, 1)
     }
     const changed = floodFill(working, 4, 4, 2, 10, 10, snapshot.document.palette)
     expect(changed).toBe(true)
-    expect(working.readByte(4 * 10 + 4)).toBe(2)   // interior filled
-    expect(working.readByte(3 * 10 + 3)).toBe(2)   // interior filled
-    expect(working.readByte(2 * 10 + 2)).toBe(1)   // border untouched
-    expect(working.readByte(0)).toBe(0)             // outside untouched
+    expect(working.readByte(4 * 10 + 4)).toBe(2)
+    expect(working.readByte(3 * 10 + 3)).toBe(2)
+    expect(working.readByte(2 * 10 + 2)).toBe(1)
+    expect(working.readByte(0)).toBe(0)
   })
 
   it('stamps square brush footprints clipped to canvas bounds', () => {
@@ -190,5 +218,362 @@ describe('M2.0 editor document adapter', () => {
       }
     }
     expect(working.readByte(0)).toBe(0)
+  })
+})
+
+describe('Pixquare studio engine capabilities', () => {
+  it('computes dihedral mirror and rotational symmetry points around custom centers', () => {
+    const mirrorPoints = applySymmetryPoint(
+      { x: 2, y: 3 },
+      [{ id: 1, enabled: true, count: 2, mode: 'mirror', angle: 0, centerX: 8, centerY: 8, color: '#3b82f6' }],
+      true,
+    )
+    expect(mirrorPoints).toHaveLength(4)
+    expect(mirrorPoints).toContainEqual({ x: 2, y: 3 })
+    expect(mirrorPoints).toContainEqual({ x: 13, y: 12 })
+
+    const rotatePoints = applySymmetryPoint(
+      { x: 4, y: 2 },
+      [{ id: 2, enabled: true, count: 4, mode: 'rotate', angle: 0, centerX: 8, centerY: 8, color: '#ef4444' }],
+      true,
+    )
+    expect(rotatePoints).toHaveLength(4)
+
+    const disabledPoints = applySymmetryPoint(
+      { x: 2, y: 3 },
+      [{ id: 1, enabled: true, count: 2, mode: 'mirror', angle: 0, centerX: 8, centerY: 8, color: '#3b82f6' }],
+      false,
+    )
+    expect(disabledPoints).toEqual([{ x: 2, y: 3 }])
+  })
+
+  it('generates filled rectangles, ellipses, and pixel-perfect J-corner filtered strokes', () => {
+    const rectPts = rectFilledPoints({ x: 1, y: 1 }, { x: 3, y: 2 })
+    expect(rectPts).toHaveLength(6)
+
+    const outlineEllipse = ellipsePoints({ x: 2, y: 2 }, { x: 8, y: 8 }, false)
+    const filledEllipse = ellipsePoints({ x: 2, y: 2 }, { x: 8, y: 8 }, true)
+    expect(filledEllipse.length).toBeGreaterThan(outlineEllipse.length)
+    expect(filledEllipse).toContainEqual({ x: 5, y: 5 })
+    expect(outlineEllipse).not.toContainEqual({ x: 5, y: 5 })
+
+    const raw = [
+      { x: 0, y: 0 },
+      { x: 1, y: 0 },
+      { x: 1, y: 1 },
+      { x: 2, y: 1 },
+    ]
+    expect(filterPixelPerfect(raw)).toEqual([
+      { x: 0, y: 0 },
+      { x: 1, y: 1 },
+      { x: 2, y: 1 },
+    ])
+  })
+
+  it('performs outline, color replace, flip, rotate90, shift, and selection-shift on working buffers', () => {
+    const snap = createEditorDocument(8, 8)
+    const cel = findCel(snap.document, snap.activeLayerId, snap.document.activeFrameId)!
+    const working = createWorkingFromImmutable(cel.buffer)
+    working.writeByte(2 * 8 + 2, 1)
+
+    const outlined = applyOutlineToWorking(working, 8, 8, 2, snap.document.palette)
+    expect(outlined).toBe(true)
+    expect(working.readByte(1 * 8 + 2)).toBe(2)
+    expect(working.readByte(3 * 8 + 2)).toBe(2)
+    expect(working.readByte(2 * 8 + 1)).toBe(2)
+    expect(working.readByte(2 * 8 + 3)).toBe(2)
+
+    const replaced = replaceColorInWorking(working, 8, 8, 2, 3, snap.document.palette)
+    expect(replaced).toBe(true)
+    expect(working.readByte(1 * 8 + 2)).toBe(3)
+
+    shiftSelectionInWorkingBuffer(
+      working,
+      8,
+      8,
+      { x: 1, y: 1, width: 3, height: 3 },
+      2,
+      1,
+      snap.document.palette,
+    )
+    expect(working.readByte(2 * 8 + 2)).toBe(0)
+    expect(working.readByte(3 * 8 + 4)).toBe(1)
+
+    flipWorkingBuffer(working, 8, 8, 'horizontal', snap.document.palette)
+    expect(working.readByte(3 * 8 + 3)).toBe(1)
+
+    rotateWorkingBuffer90(working, 8, 8, snap.document.palette)
+    expect(working.readByte(3 * 8 + 4)).toBe(1)
+
+    shiftWorkingBuffer(working, 8, 8, 1, 0, snap.document.palette)
+    expect(working.readByte(3 * 8 + 5)).toBe(1)
+  })
+
+  it('supports color conversions, gradient ramps, palette sorting, and palette remapping', () => {
+    const hsv = rgbToHsv(229, 72, 77)
+    const back = hsvToRgb(hsv.h, hsv.s, hsv.v)
+    expect(Math.abs(back.r - 229)).toBeLessThanOrEqual(3)
+
+    const ramp = generateColorRamp('#000000', '#ffffff', 5)
+    expect(ramp).toEqual(['#000000', '#404040', '#808080', '#bfbfbf', '#ffffff'])
+    expect(rgbToHex(16, 32, 48)).toBe('#102030')
+
+    const sorted = sortPaletteColors(['#ffffff', '#ff0000', '#111111'], 'luminance')
+    expect(sorted[0]).toBe('#ffffff')
+    expect(sorted[1]).toBe('#111111')
+
+    const snap = createEditorDocument(8, 8)
+    const painted = paintSegment(snap, { x: 0, y: 0 }, { x: 0, y: 0 }, 2)
+    const colorBefore = painted.palette.colors[2]
+    const remapped = reorderPaletteWithRemap(painted, 2, 1)
+    expect(remapped.palette.colors[1]).toBe(colorBefore)
+    const cel = findCel(remapped, snap.activeLayerId, remapped.activeFrameId)!
+    expect(immutableReadPaletteIndex(cel.buffer, 0)).toBe(1)
+  })
+
+  it('renders onion skinning ghost frames onto adjacent frames', () => {
+    const snap = createEditorDocument(8, 8)
+    const paintedFrame1 = paintSegment(snap, { x: 2, y: 2 }, { x: 2, y: 2 }, 2)
+    const withSecond = addFrame(paintedFrame1, { durationMs: 100 })
+    const frame2Id = withSecond.frames[1]!.id
+    const onFrame2 = setActiveFrame(withSecond, frame2Id)
+    const cel = findCel(onFrame2, snap.activeLayerId, frame2Id)!
+    const w = createWorkingFromImmutable(cel.buffer)
+    w.writeByte(0, 0)
+    const cleanFrame2 = setCelBuffer(onFrame2, cel.id, commitWorkingBuffer(w))
+
+    const withoutOnion = compositeWithOnionSkin(cleanFrame2, {
+      enabled: false,
+      backward: 1,
+      forward: 1,
+      opacity: 40,
+    })
+    expect(pixelAt(withoutOnion, 8, 2, 2)).toEqual({ r: 255, g: 255, b: 255, a: 255 })
+
+    const withOnion = compositeWithOnionSkin(cleanFrame2, {
+      enabled: true,
+      backward: 1,
+      forward: 1,
+      opacity: 40,
+    })
+    const ghostPx = pixelAt(withOnion, 8, 2, 2)
+    expect(ghostPx).not.toEqual({ r: 255, g: 255, b: 255, a: 255 })
+  })
+
+  it('composites real Pixquare blend modes and merges layers down cleanly', () => {
+    const snap = createEditorDocument(8, 8)
+    const baseId = snap.document.rootLayerIds[0]!
+    const redRes = resolveColorIndex(snap.document, '#ff0000')!
+    const blueRes = resolveColorIndex(redRes.document, '#0000ff')!
+
+    const paintedBase = paintSegment(
+      { document: blueRes.document, activeLayerId: baseId },
+      { x: 1, y: 1 },
+      { x: 1, y: 1 },
+      redRes.index,
+    )
+    const paintedUpper = paintSegment(
+      { document: paintedBase, activeLayerId: snap.activeLayerId },
+      { x: 1, y: 1 },
+      { x: 1, y: 1 },
+      blueRes.index,
+    )
+
+    const diffDoc = setLayerBlendMode(paintedUpper, snap.activeLayerId, 'difference')
+    const diffComp = compositeDocument(diffDoc)
+    expect(pixelAt(diffComp, 8, 1, 1)).toEqual({ r: 255, g: 0, b: 255, a: 255 })
+
+    // Verify StrokeCompositor matches compositeDocument with blend mode
+    const upperCel = findCel(diffDoc, snap.activeLayerId, diffDoc.activeFrameId)!
+    const comp = createStrokeCompositor(
+      diffDoc,
+      snap.activeLayerId,
+      createWorkingFromImmutable(upperCel.buffer),
+      diffDoc.palette,
+    )
+    expect(pixelAt(comp.renderPreview(), 8, 1, 1)).toEqual({ r: 255, g: 0, b: 255, a: 255 })
+
+    const merged = mergeLayerDown(diffDoc, snap.activeLayerId)
+    expect(merged).not.toBeNull()
+    expect(merged!.document.rootLayerIds).toHaveLength(1)
+    expect(merged!.nextActiveLayerId).toBe(baseId)
+  })
+
+  it('supports dithered, round, shading, contour polygon, and masked brush strokes', () => {
+    const snap = createEditorDocument(12, 12)
+    const cel = findCel(snap.document, snap.activeLayerId, snap.document.activeFrameId)!
+    const working = createWorkingFromImmutable(cel.buffer)
+
+    const clipMask = createSelectionMaskFromShape('box', [{ x: 2, y: 2 }, { x: 5, y: 5 }], 12, 12)!
+    stampBrush(working, 3, 3, 5, 2, 12, 12, snap.document.palette, 100, false, {
+      shape: 'dither',
+      ditherPattern: 'checker-50',
+      selectionMask: clipMask,
+    })
+    // Outside mask must stay 0
+    expect(working.readByte(1 * 12 + 1)).toBe(0)
+    // Checkerboard inside mask
+    expect(working.readByte(2 * 12 + 2)).toBe(2)
+    expect(working.readByte(2 * 12 + 3)).toBe(0)
+
+    const poly = polygonFillPoints([
+      { x: 6, y: 6 },
+      { x: 10, y: 6 },
+      { x: 10, y: 10 },
+      { x: 6, y: 10 },
+    ])
+    expect(poly).toContainEqual({ x: 8, y: 8 })
+
+    // Shading darkens/lightens existing pixel
+    working.writeByte(0, 0)
+    stampBrush(working, 0, 0, 1, 2, 12, 12, snap.document.palette, 100, false, {
+      shape: 'square',
+      shading: 'lighten',
+    })
+    expect(working.readByte(0)).toBeGreaterThan(0)
+  })
+
+  it('supports box, ellipse, lasso, magic wand, and boolean selection combine modes', () => {
+    const boxMask = createSelectionMaskFromShape('box', [{ x: 1, y: 1 }, { x: 4, y: 4 }], 10, 10)!
+    const boxSel = buildEditorSelectionFromMask(boxMask, 10, 10)!
+    expect(boxSel.rect).toEqual({ x: 1, y: 1, width: 4, height: 4 })
+
+    const subMask = createSelectionMaskFromShape('box', [{ x: 1, y: 1 }, { x: 2, y: 4 }], 10, 10)!
+    const subtracted = combineEditorSelections(boxSel, subMask, 'subtract', 10, 10)!
+    expect(subtracted.rect).toEqual({ x: 3, y: 1, width: 2, height: 4 })
+
+    const inverted = invertEditorSelection(boxSel, 10, 10)!
+    expect(inverted.mask[0]).toBe(1)
+    expect(inverted.mask[2 * 10 + 2]).toBe(0)
+    expect(selectionMaskToSvgPath(boxSel).length).toBeGreaterThan(0)
+
+    const lassoMask = createSelectionMaskFromShape(
+      'lasso',
+      [{ x: 2, y: 2 }, { x: 6, y: 2 }, { x: 4, y: 6 }],
+      10,
+      10,
+    )!
+    expect(lassoMask[3 * 10 + 4]).toBe(1)
+
+    const snap = createEditorDocument(8, 8)
+    const cel = findCel(snap.document, snap.activeLayerId, snap.document.activeFrameId)!
+    const w = createWorkingFromImmutable(cel.buffer)
+    w.writeByte(1 * 8 + 1, 2)
+    w.writeByte(1 * 8 + 2, 2)
+    const wand = createMagicWandSelectionMask(w, 1, 1, 8, 8, snap.document.palette, 0)!
+    expect(wand[1 * 8 + 1]).toBe(1)
+    expect(wand[1 * 8 + 2]).toBe(1)
+    expect(wand[0]).toBe(0)
+  })
+
+  it('performs global, tolerance, and gradient bucket fills', () => {
+    const snap = createEditorDocument(8, 8)
+    const cel = findCel(snap.document, snap.activeLayerId, snap.document.activeFrameId)!
+    const w = createWorkingFromImmutable(cel.buffer)
+    // Barrier splitting left and right empty areas
+    for (let y = 0; y < 8; y += 1) w.writeByte(y * 8 + 3, 1)
+
+    const globalRes = applyAdvancedBucketFill(
+      w,
+      snap.document,
+      { x: 0, y: 0 },
+      { x: 7, y: 0 },
+      '#e5484d',
+      '#3e63dd',
+      { contiguous: false, tolerance: 0, fillMode: 'linear-gradient', ditherPattern: 'bayer-4x4' },
+      'off',
+      null,
+    )
+    expect(globalRes.changed).toBe(true)
+    // Both sides of the barrier were gradient-filled because contiguous=false
+    expect(w.readByte(0)).not.toBe(0)
+    expect(w.readByte(7)).not.toBe(0)
+    // Barrier stayed index 1
+    expect(w.readByte(3)).toBe(1)
+  })
+
+  it('supports polygon selection, all 5 selection combine modes, global/all-layers magic wand, and Select All layer content', () => {
+    // Polygon selection
+    const polyMask = createSelectionMaskFromShape(
+      'polygon',
+      [
+        { x: 1, y: 1 },
+        { x: 6, y: 1 },
+        { x: 6, y: 5 },
+        { x: 1, y: 5 },
+      ],
+      10,
+      10,
+    )!
+    expect(polyMask[3 * 10 + 3]).toBe(1)
+    expect(polyMask[0]).toBe(0)
+
+    // Intersect & Exclusive (xor) & Add
+    const a = buildEditorSelectionFromMask(
+      createSelectionMaskFromShape('box', [{ x: 1, y: 1 }, { x: 4, y: 4 }], 10, 10)!,
+      10,
+      10,
+    )!
+    const bMask = createSelectionMaskFromShape('box', [{ x: 3, y: 3 }, { x: 6, y: 6 }], 10, 10)!
+    const added = combineEditorSelections(a, bMask, 'add', 10, 10)!
+    expect(added.mask[1 * 10 + 1]).toBe(1)
+    expect(added.mask[6 * 10 + 6]).toBe(1)
+
+    const intersected = combineEditorSelections(a, bMask, 'intersect', 10, 10)!
+    expect(intersected.rect).toEqual({ x: 3, y: 3, width: 2, height: 2 })
+
+    const xored = combineEditorSelections(a, bMask, 'xor', 10, 10)!
+    expect(xored.mask[1 * 10 + 1]).toBe(1)
+    expect(xored.mask[3 * 10 + 3]).toBe(0)
+    expect(xored.mask[6 * 10 + 6]).toBe(1)
+
+    // Magic Wand: contiguous=false (global) + all-layers composite sampling
+    const snap = createEditorDocument(8, 8)
+    const baseId = snap.document.rootLayerIds[0]!
+    const upperCel = findCel(snap.document, snap.activeLayerId, snap.document.activeFrameId)!
+    const uw = createWorkingFromImmutable(upperCel.buffer)
+    // Empty upper layer -> Select All returns null
+    expect(createLayerContentSelectionMask(uw, 8, 8)).toBeNull()
+
+    // Paint two disconnected islands on upper layer
+    uw.writeByte(1 * 8 + 1, 2)
+    uw.writeByte(6 * 8 + 6, 2)
+    const layerMask = createLayerContentSelectionMask(uw, 8, 8)!
+    expect(layerMask[1 * 8 + 1]).toBe(1)
+    expect(layerMask[6 * 8 + 6]).toBe(1)
+    expect(layerMask[0]).toBe(0)
+
+    // Global wand (contiguous = false) selects both islands
+    const globalWand = createMagicWandSelectionMask(uw, 1, 1, 8, 8, snap.document.palette, 0, false)!
+    expect(globalWand[1 * 8 + 1]).toBe(1)
+    expect(globalWand[6 * 8 + 6]).toBe(1)
+
+    // Contiguous wand selects only connected island
+    const contWand = createMagicWandSelectionMask(uw, 1, 1, 8, 8, snap.document.palette, 0, true)!
+    expect(contWand[1 * 8 + 1]).toBe(1)
+    expect(contWand[6 * 8 + 6]).toBe(0)
+
+    // All-layers composite wand detects pixel painted on Base layer even though upper layer is empty at (2, 2)
+    const withUpper = setCelBuffer(snap.document, upperCel.id, commitWorkingBuffer(uw))
+    const withBase = paintSegment(
+      { document: withUpper, activeLayerId: baseId },
+      { x: 2, y: 2 },
+      { x: 2, y: 2 },
+      2,
+    )
+    const comp = compositeDocument(withBase, withBase.activeFrameId)
+    const allLayersWand = createMagicWandSelectionMask(
+      uw,
+      2,
+      2,
+      8,
+      8,
+      withBase.palette,
+      0,
+      true,
+      comp,
+    )!
+    expect(allLayersWand[2 * 8 + 2]).toBe(1)
+    expect(allLayersWand[0]).toBe(0)
   })
 })
