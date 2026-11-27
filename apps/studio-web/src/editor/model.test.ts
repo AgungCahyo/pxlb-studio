@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { addFrame, findCel, setActiveFrame, setCelBuffer, setLayerVisibility } from '@pxlb/document'
+import { addFrame, findCel, setActiveFrame, setCelBuffer, setCelZIndexOverride, setLayerVisibility } from '@pxlb/document'
 import { commitWorkingBuffer, createWorkingFromImmutable, immutableReadPaletteIndex } from '@pxlb/engine'
 import {
+  addLayerAboveActive,
   applyAdvancedBucketFill,
   applyOutlineToWorking,
   applySymmetryPoint,
@@ -11,11 +12,14 @@ import {
   combineEditorSelections,
   compositeDocument,
   compositeWithOnionSkin,
+  copyCelsToClipboard,
+  copyFramesToClipboard,
   createEditorDocument,
   createLayerContentSelectionMask,
   createMagicWandSelectionMask,
   createSelectionMaskFromShape,
   createStrokeCompositor,
+  deleteCelsAndShiftLeft,
   ellipsePoints,
   eraseSegment,
   filterPixelPerfect,
@@ -26,8 +30,11 @@ import {
   invertEditorSelection,
   isBaseLayer,
   linePoints,
+  linkSelectedCels,
   mergeLayerDown,
   paintSegment,
+  pasteCelsFromClipboard,
+  pasteFramesFromClipboard,
   pixelInsideDocument,
   polygonFillPoints,
   rectFilledPoints,
@@ -43,11 +50,14 @@ import {
   screenToPixel,
   selectionMaskToSvgPath,
   setLayerBlendMode,
+  shiftCelsInDocument,
   shiftSelectionInWorkingBuffer,
   shiftWorkingBuffer,
   sortPaletteColors,
   stampBrush,
+  syncLinkedCelBuffer,
   transparencyPolicyFor,
+  unlinkSelectedCels,
 } from './model'
 
 function pixelAt(pixels: Uint8ClampedArray, width: number, x: number, y: number) {
@@ -603,5 +613,55 @@ describe('Pixquare studio engine capabilities', () => {
     expect(clampZoom(0.5)).toBe(0.5)
     expect(clampZoom(0.4)).toBe(0.5)
     expect(clampZoom(0.8)).toBe(1)
+  })
+
+  it('syncs linked cels on edit, respects cel zIndexOverride compositing, and shifts/copies cels and frames', () => {
+    const snap = createEditorDocument(8, 8)
+    const baseId = snap.document.rootLayerIds[0]!
+    const upperId = snap.activeLayerId
+    let doc = addFrame(snap.document)
+    const f0 = doc.frames[0]!.id
+    const f1 = doc.frames[1]!.id
+    doc = setActiveFrame(doc, f0)
+
+    // Draw index 2 on upper layer at frame 0, then link frame 1 to frame 0 and edit frame 1
+    doc = paintSegment({ document: doc, activeLayerId: upperId }, { x: 1, y: 1 }, { x: 1, y: 1 }, 2)
+    doc = linkSelectedCels(doc, [
+      { layerId: upperId, frameId: f0 },
+      { layerId: upperId, frameId: f1 },
+    ])
+    const f1Cel = findCel(doc, upperId, f1)!
+    const w = createWorkingFromImmutable(f1Cel.buffer)
+    w.writeByte(2 * 8 + 2, 3)
+    doc = syncLinkedCelBuffer(doc, f1Cel.id, commitWorkingBuffer(w))
+    expect(immutableReadPaletteIndex(findCel(doc, upperId, f0)!.buffer, 2 * 8 + 2)).toBe(3)
+
+    // Unlink and test zIndexOverride compositing order: Base at zIndex=10 renders over upper layer (natural z=1)
+    doc = unlinkSelectedCels(doc, [{ layerId: upperId, frameId: f1 }])
+    expect(findCel(doc, upperId, f1)!.linkedFrom).toBeNull()
+    doc = paintSegment({ document: doc, activeLayerId: baseId }, { x: 1, y: 1 }, { x: 1, y: 1 }, 4)
+    const baseCel = findCel(doc, baseId, f0)!
+    doc = setCelZIndexOverride(doc, baseCel.id, 10)
+    const comp = compositeDocument(doc, f0)
+    const expectedBase = doc.palette.colors[4]!
+    const px = pixelAt(comp, 8, 1, 1)
+    expect(`#${px.r!.toString(16).padStart(2, '0')}${px.g!.toString(16).padStart(2, '0')}${px.b!.toString(16).padStart(2, '0')}`).toBe(expectedBase)
+
+    // Shift cel right with swapping and delete & shift left
+    doc = shiftCelsInDocument(doc, [{ layerId: upperId, frameId: f0 }], 1, true)
+    expect(immutableReadPaletteIndex(findCel(doc, upperId, f1)!.buffer, 1 * 8 + 1)).toBe(2)
+
+    const copiedCels = copyCelsToClipboard(doc, [{ layerId: upperId, frameId: f1 }])
+    doc = deleteCelsAndShiftLeft(doc, [{ layerId: upperId, frameId: f0 }])
+    expect(immutableReadPaletteIndex(findCel(doc, upperId, f0)!.buffer, 1 * 8 + 1)).toBe(2)
+    doc = pasteCelsFromClipboard(doc, copiedCels, [{ layerId: upperId, frameId: f0 }])
+    expect(immutableReadPaletteIndex(findCel(doc, upperId, f0)!.buffer, 1 * 8 + 1)).toBe(2)
+
+    // Add layer above active & copy/paste frame
+    const added = addLayerAboveActive(doc, baseId, 'raster', { name: 'Mid' })
+    expect(added.document.rootLayerIds[1]).toBe(added.newLayerId)
+    const copiedFrames = copyFramesToClipboard(added.document, [f0])
+    const pastedFrames = pasteFramesFromClipboard(added.document, copiedFrames, f0)
+    expect(pastedFrames.document.frames).toHaveLength(3)
   })
 })

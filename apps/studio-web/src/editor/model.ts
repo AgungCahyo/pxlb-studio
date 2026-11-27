@@ -1,20 +1,30 @@
 import {
+  addFrame,
   addLayer,
   addPaletteColorToDocument,
   createDocument,
+  createEmptyPixelBuffer,
   createPalette,
   findCel,
+  linkCel,
   moveLayer,
+  removeFrame,
   removeLayer,
   renameLayer,
   setCelBuffer,
+  setCelCustomData,
+  setCelOpacity,
+  setCelZIndexOverride,
   setLayerCollapsed,
   setLayerColorTag,
   setLayerLocked,
   setLayerMetadata,
   setLayerOpacity,
   setLayerVisibility,
+  unlinkCel,
+  type AddLayerOptions,
   type Id,
+  type LayerKind,
   type LayerNode,
   type MagicLayerConfig,
   type Palette,
@@ -805,8 +815,67 @@ export function compositeDocument(
     document.frames.findIndex((f) => f.id === frameId),
   )
 
-  for (const layerId of document.rootLayerIds) {
-    compositeNodeInto(document, layerId, frameId, frameIndex, output)
+  const orderedLeaves: { readonly layer: LayerNode; readonly groupAlpha: number; readonly zIndex: number; readonly naturalIndex: number }[] = []
+  let hasZOverride = false
+  let naturalCounter = 0
+
+  for (const rootId of document.rootLayerIds) {
+    const root = document.layers[rootId]
+    if (root === undefined || !root.visible || root.opacity <= 0) continue
+    if (root.kind === 'group') {
+      const groupAlpha = clampUnit(root.opacity / 100)
+      for (const childId of root.children) {
+        const child = document.layers[childId]
+        if (child === undefined || !child.visible || child.opacity <= 0) continue
+        const cel =
+          child.kind === 'magic'
+            ? (findCel(document, child.id, document.frames[0]?.id ?? frameId) ??
+              findCel(document, child.id, frameId))
+            : findCel(document, child.id, frameId)
+        const zOverride = cel?.zIndexOverride ?? null
+        if (zOverride !== null) hasZOverride = true
+        orderedLeaves.push({
+          layer: child,
+          groupAlpha,
+          zIndex: zOverride ?? naturalCounter,
+          naturalIndex: naturalCounter,
+        })
+        naturalCounter += 1
+      }
+    } else {
+      const cel =
+        root.kind === 'magic'
+          ? (findCel(document, root.id, document.frames[0]?.id ?? frameId) ??
+            findCel(document, root.id, frameId))
+          : findCel(document, root.id, frameId)
+      const zOverride = cel?.zIndexOverride ?? null
+      if (zOverride !== null) hasZOverride = true
+      orderedLeaves.push({
+        layer: root,
+        groupAlpha: 1,
+        zIndex: zOverride ?? naturalCounter,
+        naturalIndex: naturalCounter,
+      })
+      naturalCounter += 1
+    }
+  }
+
+  if (!hasZOverride) {
+    for (const layerId of document.rootLayerIds) {
+      compositeNodeInto(document, layerId, frameId, frameIndex, output)
+    }
+    return output
+  }
+
+  orderedLeaves.sort((a, b) =>
+    a.zIndex !== b.zIndex ? a.zIndex - b.zIndex : a.naturalIndex - b.naturalIndex,
+  )
+  for (const entry of orderedLeaves) {
+    const effectiveLayer: LayerNode =
+      entry.groupAlpha < 1
+        ? { ...entry.layer, opacity: entry.layer.opacity * entry.groupAlpha }
+        : entry.layer
+    compositeLeafLayerInto(document, effectiveLayer, frameId, frameIndex, output)
   }
 
   return output
@@ -2661,9 +2730,9 @@ export function duplicateLayerInDocument(
         locked: child.locked,
         alphaLock: child.alphaLock,
         colorTag: child.colorTag ?? null,
-        tilemapConfig: child.tilemapConfig,
-        magicConfig: child.magicConfig,
-        referenceConfig: child.referenceConfig,
+        ...(child.tilemapConfig !== undefined ? { tilemapConfig: child.tilemapConfig } : {}),
+        ...(child.magicConfig !== undefined ? { magicConfig: child.magicConfig } : {}),
+        ...(child.referenceConfig !== undefined ? { referenceConfig: child.referenceConfig } : {}),
       })
       const createdGroup = next.layers[newGroupId]
       const newChildId = createdGroup?.children[createdGroup.children.length - 1]
@@ -2689,9 +2758,9 @@ export function duplicateLayerInDocument(
     locked: source.locked,
     alphaLock: source.alphaLock,
     colorTag: source.colorTag ?? null,
-    tilemapConfig: source.tilemapConfig,
-    magicConfig: source.magicConfig,
-    referenceConfig: source.referenceConfig,
+    ...(source.tilemapConfig !== undefined ? { tilemapConfig: source.tilemapConfig } : {}),
+    ...(source.magicConfig !== undefined ? { magicConfig: source.magicConfig } : {}),
+    ...(source.referenceConfig !== undefined ? { referenceConfig: source.referenceConfig } : {}),
   })
   const siblings =
     source.parentId === null
@@ -2978,9 +3047,9 @@ export function pasteLayersFromClipboard(
       alphaLock: src.alphaLock,
       colorTag: src.colorTag ?? null,
       collapsed: src.collapsed ?? false,
-      tilemapConfig: src.tilemapConfig,
-      magicConfig: src.magicConfig,
-      referenceConfig: src.referenceConfig,
+      ...(src.tilemapConfig !== undefined ? { tilemapConfig: src.tilemapConfig } : {}),
+      ...(src.magicConfig !== undefined ? { magicConfig: src.magicConfig } : {}),
+      ...(src.referenceConfig !== undefined ? { referenceConfig: src.referenceConfig } : {}),
     })
     const siblings =
       parentId === null ? next.rootLayerIds : (next.layers[parentId]?.children ?? [])
@@ -3098,6 +3167,506 @@ export function syncMatchingTilemapCells(
       }
     }
   }
+}
+
+/**
+ * Update a cel buffer while keeping all linked cels in the same connected link group synchronized.
+ */
+export function syncLinkedCelBuffer(
+  doc: ProjectDocument,
+  celId: Id,
+  buffer: PixelBuffer,
+): ProjectDocument {
+  const target = doc.cels[celId]
+  if (target === undefined) return doc
+
+  // Find connected component of linked cels sharing the same link chain
+  const groupIds = new Set<Id>([celId])
+  let expanded = true
+  while (expanded) {
+    expanded = false
+    for (const candidate of Object.values(doc.cels)) {
+      if (groupIds.has(candidate.id)) {
+        if (candidate.linkedFrom !== null && !groupIds.has(candidate.linkedFrom) && doc.cels[candidate.linkedFrom] !== undefined) {
+          groupIds.add(candidate.linkedFrom)
+          expanded = true
+        }
+      } else if (candidate.linkedFrom !== null && groupIds.has(candidate.linkedFrom)) {
+        groupIds.add(candidate.id)
+        expanded = true
+      }
+    }
+  }
+
+  if (groupIds.size <= 1) {
+    return setCelBuffer(doc, celId, buffer)
+  }
+
+  // Pick root cel (the one with linkedFrom === null or not inside groupIds)
+  const members = doc.frames
+    .map((f) => Object.values(doc.cels).find((c) => groupIds.has(c.id) && c.frameId === f.id))
+    .filter((c): c is NonNullable<typeof c> => c !== undefined)
+  const rootCel = members.find((c) => c.linkedFrom === null || !groupIds.has(c.linkedFrom)) ?? members[0]
+  if (rootCel === undefined) return setCelBuffer(doc, celId, buffer)
+
+  let next = setCelBuffer(doc, rootCel.id, buffer)
+  for (const member of members) {
+    if (member.id === rootCel.id) continue
+    next = linkCel(next, member.id, { sourceCelId: rootCel.id, confirmReplace: true })
+  }
+  return next
+}
+
+/** Add a new layer directly above the active layer (or inside active group at top). */
+export function addLayerAboveActive(
+  doc: ProjectDocument,
+  activeLayerId: Id,
+  kind: LayerKind = 'raster',
+  options: Omit<AddLayerOptions, 'kind'> = {},
+): { document: ProjectDocument; newLayerId: Id } {
+  const labelPrefix =
+    kind === 'group'
+      ? 'Group'
+      : kind === 'reference'
+        ? 'Reference'
+        : kind === 'tilemap'
+          ? 'Tilemap'
+          : kind === 'magic'
+            ? 'Magic'
+            : 'Layer'
+  const nextNumber = Math.max(doc.rootLayerIds.length, Object.keys(doc.layers).length) + 1
+  const active = doc.layers[activeLayerId]
+
+  let targetParentId: Id | null = null
+  let insertIndex = doc.rootLayerIds.length
+
+  if (active !== undefined) {
+    if (active.kind === 'group' && kind !== 'group') {
+      targetParentId = active.id
+      insertIndex = active.children.length
+    } else if (active.parentId !== null && kind !== 'group') {
+      targetParentId = active.parentId
+      const parent = doc.layers[active.parentId]
+      const idx = parent?.children.indexOf(active.id) ?? -1
+      insertIndex = idx >= 0 ? idx + 1 : (parent?.children.length ?? 0)
+    } else {
+      const rootAnchor = active.parentId !== null ? active.parentId : active.id
+      const idx = doc.rootLayerIds.indexOf(rootAnchor)
+      insertIndex = idx >= 0 ? idx + 1 : doc.rootLayerIds.length
+    }
+  }
+
+  let next = addLayer(doc, {
+    ...options,
+    kind,
+    parentId: targetParentId,
+    name: options.name ?? `${labelPrefix} ${nextNumber}`,
+  })
+  const siblings =
+    targetParentId === null
+      ? next.rootLayerIds
+      : (next.layers[targetParentId]?.children ?? [])
+  const newLayerId = siblings[siblings.length - 1]
+  if (newLayerId === undefined) {
+    throw new Error('Failed to create new layer')
+  }
+  if (insertIndex < siblings.length - 1) {
+    next = moveLayer(next, newLayerId, {
+      parentId: targetParentId,
+      index: Math.max(targetParentId === null ? 1 : 0, insertIndex),
+    })
+  }
+  return { document: next, newLayerId }
+}
+
+export interface FrameClipboardCelEntry {
+  readonly layerId: Id
+  readonly buffer: PixelBuffer
+  readonly opacity: number
+  readonly zIndexOverride: number | null
+  readonly customData: string | null
+}
+
+export interface FrameClipboardEntry {
+  readonly name: string
+  readonly durationMs: number
+  readonly cels: readonly FrameClipboardCelEntry[]
+}
+
+export function copyFramesToClipboard(
+  doc: ProjectDocument,
+  frameIds: readonly Id[],
+): FrameClipboardEntry[] {
+  const idSet = new Set(frameIds)
+  const orderedFrames = doc.frames.filter((f) => idSet.has(f.id))
+  return orderedFrames.map((frame) => {
+    const cels: FrameClipboardCelEntry[] = []
+    for (const cel of Object.values(doc.cels)) {
+      if (cel.frameId !== frame.id) continue
+      cels.push({
+        layerId: cel.layerId,
+        buffer: cel.buffer,
+        opacity: cel.opacity,
+        zIndexOverride: cel.zIndexOverride,
+        customData: cel.customData ?? null,
+      })
+    }
+    return {
+      name: frame.name,
+      durationMs: frame.durationMs,
+      cels,
+    }
+  })
+}
+
+export function pasteFramesFromClipboard(
+  doc: ProjectDocument,
+  entries: readonly FrameClipboardEntry[],
+  afterFrameId?: Id,
+): { document: ProjectDocument; pastedFrameIds: Id[] } {
+  if (entries.length === 0) return { document: doc, pastedFrameIds: [] }
+  let next = doc
+  const anchorIdx =
+    afterFrameId !== undefined
+      ? doc.frames.findIndex((f) => f.id === afterFrameId)
+      : doc.frames.length - 1
+  let insertAt = anchorIdx >= 0 ? anchorIdx + 1 : doc.frames.length
+  const pastedFrameIds: Id[] = []
+
+  for (const entry of entries) {
+    next = addFrame(next, {
+      name: `${entry.name} copy`,
+      durationMs: entry.durationMs,
+      insertAt,
+      activate: true,
+    })
+    const createdFrame = next.frames[insertAt]
+    if (createdFrame !== undefined) {
+      pastedFrameIds.push(createdFrame.id)
+      for (const srcCel of entry.cels) {
+        const dstCel = findCel(next, srcCel.layerId, createdFrame.id)
+        if (
+          dstCel !== null &&
+          srcCel.buffer.width === next.canvas.width &&
+          srcCel.buffer.height === next.canvas.height &&
+          srcCel.buffer.kind === next.colorMode
+        ) {
+          next = setCelBuffer(next, dstCel.id, srcCel.buffer)
+          if (srcCel.opacity !== 100) next = setCelOpacity(next, dstCel.id, srcCel.opacity)
+          if (srcCel.zIndexOverride !== null) {
+            next = setCelZIndexOverride(next, dstCel.id, srcCel.zIndexOverride)
+          }
+          if (srcCel.customData !== null) {
+            next = setCelCustomData(next, dstCel.id, srcCel.customData)
+          }
+        }
+      }
+    }
+    insertAt += 1
+  }
+
+  return { document: next, pastedFrameIds }
+}
+
+export function deleteFramesInDocument(
+  doc: ProjectDocument,
+  frameIds: readonly Id[],
+): ProjectDocument {
+  if (doc.frames.length <= 1 || frameIds.length === 0) return doc
+  const toDelete = new Set(frameIds)
+  let next = doc
+  for (const frame of doc.frames) {
+    if (!toDelete.has(frame.id)) continue
+    if (next.frames.length <= 1) break
+    next = removeFrame(next, frame.id)
+  }
+  return next
+}
+
+export interface CelCoord {
+  readonly layerId: Id
+  readonly frameId: Id
+}
+
+export interface CelClipboardEntry {
+  readonly layerIndexOffset: number
+  readonly frameIndexOffset: number
+  readonly buffer: PixelBuffer
+  readonly opacity: number
+  readonly zIndexOverride: number | null
+  readonly customData: string | null
+}
+
+export function copyCelsToClipboard(
+  doc: ProjectDocument,
+  coords: readonly CelCoord[],
+): CelClipboardEntry[] {
+  const orderedLayers = flattenVisibleLayerTree(doc).map((r) => r.layerId)
+  const resolved = coords
+    .map((c) => {
+      const layerIdx = orderedLayers.indexOf(c.layerId)
+      const frameIdx = doc.frames.findIndex((f) => f.id === c.frameId)
+      const cel = findCel(doc, c.layerId, c.frameId)
+      if (layerIdx < 0 || frameIdx < 0 || cel === null) return null
+      return { layerIdx, frameIdx, cel }
+    })
+    .filter((v): v is NonNullable<typeof v> => v !== null)
+  if (resolved.length === 0) return []
+  const minLayer = Math.min(...resolved.map((r) => r.layerIdx))
+  const minFrame = Math.min(...resolved.map((r) => r.frameIdx))
+  return resolved.map((r) => ({
+    layerIndexOffset: r.layerIdx - minLayer,
+    frameIndexOffset: r.frameIdx - minFrame,
+    buffer: r.cel.buffer,
+    opacity: r.cel.opacity,
+    zIndexOverride: r.cel.zIndexOverride,
+    customData: r.cel.customData ?? null,
+  }))
+}
+
+export function pasteCelsFromClipboard(
+  doc: ProjectDocument,
+  entries: readonly CelClipboardEntry[],
+  targets: readonly CelCoord[],
+): ProjectDocument {
+  if (entries.length === 0 || targets.length === 0) return doc
+  const orderedLayers = flattenVisibleLayerTree(doc).map((r) => r.layerId)
+  let next = doc
+
+  const applyEntryToCel = (layerId: Id, frameId: Id, entry: CelClipboardEntry) => {
+    const dst = findCel(next, layerId, frameId)
+    if (
+      dst === null ||
+      entry.buffer.width !== next.canvas.width ||
+      entry.buffer.height !== next.canvas.height ||
+      entry.buffer.kind !== next.colorMode
+    ) {
+      return
+    }
+    next = syncLinkedCelBuffer(next, dst.id, entry.buffer)
+    next = setCelOpacity(next, dst.id, entry.opacity)
+    next = setCelZIndexOverride(next, dst.id, entry.zIndexOverride)
+    next = setCelCustomData(next, dst.id, entry.customData)
+  }
+
+  if (entries.length === 1) {
+    const single = entries[0]!
+    for (const target of targets) {
+      applyEntryToCel(target.layerId, target.frameId, single)
+    }
+    return next
+  }
+
+  const anchor = targets[0]!
+  const anchorLayerIdx = orderedLayers.indexOf(anchor.layerId)
+  const anchorFrameIdx = doc.frames.findIndex((f) => f.id === anchor.frameId)
+  if (anchorLayerIdx < 0 || anchorFrameIdx < 0) return doc
+
+  for (const entry of entries) {
+    const targetLayerId = orderedLayers[anchorLayerIdx + entry.layerIndexOffset]
+    const targetFrame = next.frames[anchorFrameIdx + entry.frameIndexOffset]
+    if (targetLayerId !== undefined && targetFrame !== undefined) {
+      applyEntryToCel(targetLayerId, targetFrame.id, entry)
+    }
+  }
+  return next
+}
+
+function makeEmptyBufferLike(doc: ProjectDocument): PixelBuffer {
+  return doc.colorMode === 'indexed8'
+    ? createEmptyPixelBuffer('indexed8', doc.canvas.width, doc.canvas.height, doc.palette.id)
+    : createEmptyPixelBuffer('rgba8', doc.canvas.width, doc.canvas.height)
+}
+
+export function shiftCelsInDocument(
+  doc: ProjectDocument,
+  coords: readonly CelCoord[],
+  delta: -1 | 1,
+  swapping: boolean,
+): ProjectDocument {
+  if (coords.length === 0 || doc.frames.length <= 1) return doc
+  const byLayer = new Map<Id, number[]>()
+  for (const coord of coords) {
+    const layer = doc.layers[coord.layerId]
+    if (layer === undefined || layer.kind === 'group' || layer.kind === 'reference') continue
+    const fIdx = doc.frames.findIndex((f) => f.id === coord.frameId)
+    if (fIdx < 0) continue
+    const arr = byLayer.get(coord.layerId) ?? []
+    if (!arr.includes(fIdx)) arr.push(fIdx)
+    byLayer.set(coord.layerId, arr)
+  }
+
+  let next = doc
+  for (const [layerId, indices] of byLayer.entries()) {
+    indices.sort((a, b) => a - b)
+    const minIdx = indices[0]!
+    const maxIdx = indices[indices.length - 1]!
+    if (minIdx + delta < 0 || maxIdx + delta >= next.frames.length) continue
+
+    const snapshots = next.frames.map((frame) => {
+      const cel = findCel(next, layerId, frame.id)
+      return {
+        buffer: cel?.buffer ?? makeEmptyBufferLike(next),
+        opacity: cel?.opacity ?? 100,
+        zIndexOverride: cel?.zIndexOverride ?? null,
+        customData: cel?.customData ?? null,
+      }
+    })
+
+    const nextSnapshots = snapshots.map((s) => ({ ...s }))
+    if (swapping) {
+      const ordered = delta === -1 ? [...indices] : [...indices].reverse()
+      for (const idx of ordered) {
+        const destIdx = idx + delta
+        const temp = nextSnapshots[idx]!
+        nextSnapshots[idx] = nextSnapshots[destIdx]!
+        nextSnapshots[destIdx] = temp
+      }
+    } else {
+      const emptyState = {
+        buffer: makeEmptyBufferLike(next),
+        opacity: 100,
+        zIndexOverride: null,
+        customData: null,
+      }
+      for (const idx of indices) {
+        nextSnapshots[idx] = emptyState
+      }
+      for (const idx of indices) {
+        nextSnapshots[idx + delta] = snapshots[idx]!
+      }
+    }
+
+    for (let fIdx = 0; fIdx < next.frames.length; fIdx += 1) {
+      const frame = next.frames[fIdx]!
+      const cel = findCel(next, layerId, frame.id)
+      const targetState = nextSnapshots[fIdx]
+      if (cel === null || targetState === undefined) continue
+      next = setCelBuffer(next, cel.id, targetState.buffer)
+      next = setCelOpacity(next, cel.id, targetState.opacity)
+      next = setCelZIndexOverride(next, cel.id, targetState.zIndexOverride)
+      next = setCelCustomData(next, cel.id, targetState.customData)
+    }
+  }
+  return next
+}
+
+export function deleteCelsAndShiftLeft(
+  doc: ProjectDocument,
+  coords: readonly CelCoord[],
+): ProjectDocument {
+  if (coords.length === 0) return doc
+  const byLayer = new Map<Id, Set<number>>()
+  for (const coord of coords) {
+    const layer = doc.layers[coord.layerId]
+    if (layer === undefined || layer.kind === 'group' || layer.kind === 'reference') continue
+    const fIdx = doc.frames.findIndex((f) => f.id === coord.frameId)
+    if (fIdx < 0) continue
+    const set = byLayer.get(coord.layerId) ?? new Set<number>()
+    set.add(fIdx)
+    byLayer.set(coord.layerId, set)
+  }
+
+  let next = doc
+  for (const [layerId, delIndices] of byLayer.entries()) {
+    const kept = next.frames
+      .map((frame, idx) => {
+        if (delIndices.has(idx)) return null
+        const cel = findCel(next, layerId, frame.id)
+        return {
+          buffer: cel?.buffer ?? makeEmptyBufferLike(next),
+          opacity: cel?.opacity ?? 100,
+          zIndexOverride: cel?.zIndexOverride ?? null,
+          customData: cel?.customData ?? null,
+        }
+      })
+      .filter((v): v is NonNullable<typeof v> => v !== null)
+
+    while (kept.length < next.frames.length) {
+      kept.push({
+        buffer: makeEmptyBufferLike(next),
+        opacity: 100,
+        zIndexOverride: null,
+        customData: null,
+      })
+    }
+
+    for (let fIdx = 0; fIdx < next.frames.length; fIdx += 1) {
+      const frame = next.frames[fIdx]!
+      const cel = findCel(next, layerId, frame.id)
+      const state = kept[fIdx]
+      if (cel === null || state === undefined) continue
+      next = setCelBuffer(next, cel.id, state.buffer)
+      next = setCelOpacity(next, cel.id, state.opacity)
+      next = setCelZIndexOverride(next, cel.id, state.zIndexOverride)
+      next = setCelCustomData(next, cel.id, state.customData)
+    }
+  }
+  return next
+}
+
+export function linkSelectedCels(
+  doc: ProjectDocument,
+  coords: readonly CelCoord[],
+): ProjectDocument {
+  if (doc.frames.length < 2 || coords.length === 0) return doc
+  const byLayer = new Map<Id, number[]>()
+  for (const coord of coords) {
+    const fIdx = doc.frames.findIndex((f) => f.id === coord.frameId)
+    if (fIdx < 0) continue
+    const arr = byLayer.get(coord.layerId) ?? []
+    if (!arr.includes(fIdx)) arr.push(fIdx)
+    byLayer.set(coord.layerId, arr)
+  }
+
+  let next = doc
+  for (const [layerId, indices] of byLayer.entries()) {
+    indices.sort((a, b) => a - b)
+    if (indices.length === 1) {
+      const fIdx = indices[0]!
+      const targetFrame = next.frames[fIdx]
+      const neighborFrame = next.frames[fIdx > 0 ? fIdx - 1 : 1]
+      if (targetFrame === undefined || neighborFrame === undefined) continue
+      const targetCel = findCel(next, layerId, targetFrame.id)
+      const sourceCel = findCel(next, layerId, neighborFrame.id)
+      if (targetCel !== null && sourceCel !== null && targetCel.id !== sourceCel.id) {
+        next = linkCel(next, targetCel.id, { sourceCelId: sourceCel.id, confirmReplace: true })
+      }
+      continue
+    }
+    const sourceFrame = next.frames[indices[0]!]
+    if (sourceFrame === undefined) continue
+    let sourceCel = findCel(next, layerId, sourceFrame.id)
+    if (sourceCel === null) continue
+    if (sourceCel.linkedFrom !== null) {
+      next = unlinkCel(next, sourceCel.id)
+      sourceCel = findCel(next, layerId, sourceFrame.id)!
+    }
+    for (let i = 1; i < indices.length; i += 1) {
+      const frame = next.frames[indices[i]!]
+      if (frame === undefined) continue
+      const cel = findCel(next, layerId, frame.id)
+      if (cel !== null && cel.id !== sourceCel.id && cel.linkedFrom !== sourceCel.id) {
+        if (cel.linkedFrom !== null) next = unlinkCel(next, cel.id)
+        next = linkCel(next, cel.id, { sourceCelId: sourceCel.id, confirmReplace: true })
+      }
+    }
+  }
+  return next
+}
+
+export function unlinkSelectedCels(
+  doc: ProjectDocument,
+  coords: readonly CelCoord[],
+): ProjectDocument {
+  let next = doc
+  for (const coord of coords) {
+    const cel = findCel(next, coord.layerId, coord.frameId)
+    if (cel !== null && cel.linkedFrom !== null) {
+      next = unlinkCel(next, cel.id)
+    }
+  }
+  return next
 }
 
 export {

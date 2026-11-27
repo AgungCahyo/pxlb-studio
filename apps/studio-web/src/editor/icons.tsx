@@ -75,6 +75,13 @@ export type IconName =
   | 'paste'
   | 'edit'
   | 'sliders'
+  | 'first-frame'
+  | 'last-frame'
+  | 'scrub'
+  | 'tag'
+  | 'doc'
+  | 'shift-left'
+  | 'shift-right'
 
 function px(x: number, y: number, w = 1, h = 1): ReactElement {
   return <rect key={`${x}-${y}-${w}-${h}`} x={x} y={y} width={w} height={h} />
@@ -429,6 +436,13 @@ const STROKE_ICONS: Partial<Record<IconName, string[]>> = {
     'M9 4v6',
     'M15 14v6',
   ],
+  'first-frame': ['M6 5v14', 'M18 6l-7 6 7 6V6z'],
+  'last-frame': ['M18 5v14', 'M6 6l7 6-7 6V6z'],
+  scrub: ['M8 8l-4 4 4 4', 'M16 8l4 4-4 4', 'M4 12h16'],
+  tag: ['M4 7a2 2 0 012-2h6l7 7-7 7-7-7V7z', 'M9 9h.01'],
+  doc: ['M6 3h9l4 4v14H6z', 'M14 3v5h5', 'M9 12h6', 'M9 16h6'],
+  'shift-left': ['M19 12H5', 'M11 6l-6 6 6 6'],
+  'shift-right': ['M5 12h14', 'M13 6l6 6-6 6'],
 }
 
 export function Icon({ name }: { readonly name: IconName }) {

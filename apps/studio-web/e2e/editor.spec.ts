@@ -522,20 +522,28 @@ test.describe('M2.1 editor enhancements', () => {
     await expect(page.getByTestId('active-color')).toHaveValue('#e5484d')
   })
 
-  test('layer opacity slider updates composite alpha and is undoable', async ({ page }) => {
+  test('left opacity slider updates active layer opacity dynamically and is undoable', async ({ page }) => {
     await openEditor(page)
+    await expect(page.getByTestId('layer-opacity-0')).toHaveCount(0)
+
     await page.getByTestId('active-color').fill('#e5484d')
     await clickPixel(page, 5, 5)
     await expectPixel(page, 5, 5, RED)
 
-    // Visual index 0 is the top layer (Layer 2). Set opacity to 0% -> Base Paper shows through
-    const slider = page.getByTestId('layer-opacity-0')
+    // Left rail opacity slider controls active top layer (Layer 2). Set to 0% -> Base Paper shows through
+    const slider = page.getByTestId('brush-opacity')
     await slider.fill('0')
-    await expect(page.getByTestId('layer-opacity-value-0')).toHaveText('0%')
+    await expect(page.getByTestId('brush-opacity-value')).toHaveText('0%')
     await expectPixel(page, 5, 5, PAPER)
 
-    // Undo restores 100% opacity and RED pixel
+    // Switching active layer to Base updates left slider readout to Base's opacity (100%)
+    await page.getByTestId('layer-row-1').click()
+    await expect(page.getByTestId('brush-opacity-value')).toHaveText('100%')
+
+    // Undo restores Layer 2 opacity to 100% and RED pixel
     await page.getByTestId('undo').click()
+    await page.getByTestId('layer-row-0').click()
+    await expect(page.getByTestId('brush-opacity-value')).toHaveText('100%')
     await expectPixel(page, 5, 5, RED)
   })
 })

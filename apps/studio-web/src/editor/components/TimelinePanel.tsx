@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
 import {
   findCel,
+  getAllFrameTags,
   type Id,
   type LayerKind,
   type MagicLayerConfig,
@@ -13,10 +14,14 @@ import {
   isBaseLayer,
   isLayerEffectivelyLocked,
   LAYER_BLEND_MODES,
+  type CelCoord,
   type LayerBlendMode,
 } from '../model'
 import {
+  CelContextMenuPopover,
   DeleteLayersConfirmModal,
+  FrameContextMenuPopover,
+  FrameTagPopover,
   LayerContextMenuPopover,
   LayerPropertiesModal,
   NewLayerTypePopover,
@@ -26,9 +31,12 @@ interface TimelinePanelProps {
   readonly open: boolean
   readonly documentModel: ProjectDocument
   readonly activeLayerId: Id
+  readonly activeTagId: Id | null
   readonly isPlaying: boolean
   readonly onionEnabled: boolean
   readonly canPasteLayers: boolean
+  readonly canPasteFrames: boolean
+  readonly canPasteCels: boolean
   readonly dockHeight?: number
   readonly onResizeHeight?: (height: number) => void
   readonly onToggleOpen: () => void
@@ -36,6 +44,7 @@ interface TimelinePanelProps {
   readonly onToggleLayerVisibility: (layerIds: readonly Id[]) => void
   readonly onToggleLayerLocked: (layerIds: readonly Id[]) => void
   readonly onToggleLayerAlphaLock: (layerId: Id) => void
+  readonly onToggleLayerLinkOnDuplicate: (layerId: Id) => void
   readonly onToggleGroupCollapsed: (groupId: Id) => void
   readonly onRenameLayer: (layerId: Id, name: string) => void
   readonly onChangeLayerOpacity: (layerId: Id, opacity: number) => void
@@ -43,6 +52,7 @@ interface TimelinePanelProps {
   readonly onChangeLayerColorTag: (layerId: Id, colorTag: string | null) => void
   readonly onUpdateTilemapConfig: (layerId: Id, cfg: TilemapLayerConfig) => void
   readonly onUpdateMagicConfig: (layerId: Id, cfg: MagicLayerConfig) => void
+  readonly onImportReference: (layerId: Id) => void
   readonly onMoveLayer: (layerId: Id, direction: 1 | -1) => void
   readonly onReorderLayers: (
     layerIds: readonly Id[],
@@ -64,25 +74,65 @@ interface TimelinePanelProps {
   readonly onToggleAllVisibility: () => void
   readonly onToggleAllLocked: () => void
   readonly onSelectFrame: (frameId: Id) => void
-  readonly onAddFrame: () => void
-  readonly onDuplicateFrame: () => void
-  readonly onDeleteFrame: () => void
+  readonly onAddFrames: (afterFrameIds: readonly Id[]) => void
+  readonly onDuplicateFrames: (frameIds: readonly Id[]) => void
+  readonly onDeleteFrames: (frameIds: readonly Id[]) => void
+  readonly onCopyFrames: (frameIds: readonly Id[]) => void
+  readonly onCutFrames: (frameIds: readonly Id[]) => void
+  readonly onPasteFrames: (afterFrameId: Id) => void
   readonly onToggleLinkActiveCel: () => void
-  readonly onChangeFrameDuration: (frameId: Id, durationMs: number) => void
+  readonly onChangeFrameDuration: (frameIds: readonly Id[], durationMs: number) => void
   readonly onTogglePlay: () => void
   readonly onStepFrame: (delta: -1 | 1 | 'first' | 'last') => void
   readonly onToggleOnion: () => void
+  readonly onSelectTag: (tagId: Id | null) => void
+  readonly onCreateFrameTag: (label: string, color: string, start: number, end: number) => void
+  readonly onUpdateFrameTag: (
+    tagId: Id,
+    patch: { readonly label: string; readonly color: string; readonly start: number; readonly end: number },
+  ) => void
+  readonly onDeleteFrameTag: (tagId: Id) => void
+  readonly onChangeCelOpacity: (coords: readonly CelCoord[], opacity: number) => void
+  readonly onChangeCelZIndex: (coords: readonly CelCoord[], zIndex: number | null) => void
+  readonly onChangeCelCustomData: (coords: readonly CelCoord[], customData: string | null) => void
+  readonly onShiftCels: (coords: readonly CelCoord[], delta: -1 | 1, swapping: boolean) => void
+  readonly onLinkCels: (coords: readonly CelCoord[]) => void
+  readonly onUnlinkCels: (coords: readonly CelCoord[]) => void
+  readonly onCopyCels: (coords: readonly CelCoord[]) => void
+  readonly onCutCels: (coords: readonly CelCoord[]) => void
+  readonly onPasteCels: (coords: readonly CelCoord[]) => void
+  readonly onDeleteCels: (coords: readonly CelCoord[]) => void
 }
 
-function celHasContent(doc: ProjectDocument, layerId: Id, frameId: Id): { filled: boolean; linked: boolean } {
+function celInfo(
+  doc: ProjectDocument,
+  layerId: Id,
+  frameId: Id,
+): {
+  filled: boolean
+  linked: boolean
+  opacity: number
+  hasZOverride: boolean
+  hasCustomData: boolean
+} {
   const layer = doc.layers[layerId]
-  if (layer?.kind === 'group') return { filled: false, linked: false }
+  if (layer?.kind === 'group') {
+    return { filled: false, linked: false, opacity: 100, hasZOverride: false, hasCustomData: false }
+  }
   if (layer?.kind === 'reference') {
     const hasFrames = (layer.referenceConfig?.frames.length ?? 0) > 0
-    return { filled: hasFrames, linked: true }
+    return {
+      filled: hasFrames,
+      linked: true,
+      opacity: 100,
+      hasZOverride: false,
+      hasCustomData: false,
+    }
   }
   const cel = findCel(doc, layerId, frameId)
-  if (cel === null) return { filled: false, linked: false }
+  if (cel === null) {
+    return { filled: false, linked: false, opacity: 100, hasZOverride: false, hasCustomData: false }
+  }
   const len = cel.buffer.data.length
   let filled = false
   for (let i = 0; i < len; i += 1) {
@@ -91,21 +141,42 @@ function celHasContent(doc: ProjectDocument, layerId: Id, frameId: Id): { filled
       break
     }
   }
-  return { filled, linked: cel.linkedFrom !== null || layer?.kind === 'magic' }
+  return {
+    filled,
+    linked: cel.linkedFrom !== null || layer?.kind === 'magic',
+    opacity: cel.opacity,
+    hasZOverride: cel.zIndexOverride !== null,
+    hasCustomData: Boolean(cel.customData),
+  }
+}
+
+function coordKey(c: CelCoord): string {
+  return `${c.layerId}::${c.frameId}`
 }
 
 type DropTarget =
   | { readonly kind: 'copy' }
   | { readonly kind: 'cut' }
-  | { readonly kind: 'row'; readonly targetParentId: Id | null; readonly targetIndex: number; readonly visualRowId: Id; readonly position: 'above' | 'below' | 'into' }
+  | {
+      readonly kind: 'row'
+      readonly targetParentId: Id | null
+      readonly targetIndex: number
+      readonly visualRowId: Id
+      readonly position: 'above' | 'below' | 'into'
+    }
+
+const FRAME_COL_PX = 32
 
 export function TimelinePanel({
   open,
   documentModel,
   activeLayerId,
+  activeTagId,
   isPlaying,
   onionEnabled,
   canPasteLayers,
+  canPasteFrames,
+  canPasteCels,
   dockHeight = 170,
   onResizeHeight,
   onToggleOpen,
@@ -113,6 +184,7 @@ export function TimelinePanel({
   onToggleLayerVisibility,
   onToggleLayerLocked,
   onToggleLayerAlphaLock,
+  onToggleLayerLinkOnDuplicate,
   onToggleGroupCollapsed,
   onRenameLayer,
   onChangeLayerOpacity,
@@ -120,6 +192,7 @@ export function TimelinePanel({
   onChangeLayerColorTag,
   onUpdateTilemapConfig,
   onUpdateMagicConfig,
+  onImportReference,
   onMoveLayer,
   onReorderLayers,
   onAddLayer,
@@ -137,14 +210,31 @@ export function TimelinePanel({
   onToggleAllVisibility,
   onToggleAllLocked,
   onSelectFrame,
-  onAddFrame,
-  onDuplicateFrame,
-  onDeleteFrame,
+  onAddFrames,
+  onDuplicateFrames,
+  onDeleteFrames,
+  onCopyFrames,
+  onCutFrames,
+  onPasteFrames,
   onToggleLinkActiveCel,
   onChangeFrameDuration,
   onTogglePlay,
   onStepFrame,
   onToggleOnion,
+  onSelectTag,
+  onCreateFrameTag,
+  onUpdateFrameTag,
+  onDeleteFrameTag,
+  onChangeCelOpacity,
+  onChangeCelZIndex,
+  onChangeCelCustomData,
+  onShiftCels,
+  onLinkCels,
+  onUnlinkCels,
+  onCopyCels,
+  onCutCels,
+  onPasteCels,
+  onDeleteCels,
 }: TimelinePanelProps) {
   const [editingLayerId, setEditingLayerId] = useState<Id | null>(null)
   const [nameDraft, setNameDraft] = useState('')
@@ -155,8 +245,24 @@ export function TimelinePanel({
   const [propertiesLayerId, setPropertiesLayerId] = useState<Id | null>(null)
   const [confirmDeleteIds, setConfirmDeleteIds] = useState<Id[] | null>(null)
 
+  const [frameMultiSelect, setFrameMultiSelect] = useState(false)
+  const [selectedFrameIds, setSelectedFrameIds] = useState<Set<Id>>(
+    () => new Set([documentModel.activeFrameId]),
+  )
+  const [frameContextMenuOpen, setFrameContextMenuOpen] = useState(false)
+  const [editingTagId, setEditingTagId] = useState<Id | null>(null)
+
+  const [selectedCels, setSelectedCels] = useState<CelCoord[]>([
+    { layerId: activeLayerId, frameId: documentModel.activeFrameId },
+  ])
+  const [celContextMenuOpen, setCelContextMenuOpen] = useState(false)
+
   const [draggingLayerIds, setDraggingLayerIds] = useState<Id[] | null>(null)
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null)
+
+  const [draggingFrameIds, setDraggingFrameIds] = useState<Id[] | null>(null)
+  const [draggingCels, setDraggingCels] = useState<CelCoord[] | null>(null)
+  const [timelineDropTarget, setTimelineDropTarget] = useState<'copy' | 'cut' | null>(null)
 
   const heightResizeRef = useRef<{ startY: number; origHeight: number } | null>(null)
   const rowDragRef = useRef<{
@@ -167,11 +273,42 @@ export function TimelinePanel({
     startY: number
     active: boolean
   } | null>(null)
+
+  const frameDragRef = useRef<{
+    pointerId: number
+    frameId: Id
+    frameIdx: number
+    startX: number
+    startY: number
+    mode: 'pending' | 'range' | 'drag-copy'
+    dragIds: Id[]
+    didDrag: boolean
+  } | null>(null)
+
+  const celDragRef = useRef<{
+    pointerId: number
+    coord: CelCoord
+    dragCoords: CelCoord[]
+    startX: number
+    startY: number
+    active: boolean
+    didDrag: boolean
+  } | null>(null)
+
+  const scrubRef = useRef<{
+    pointerId: number
+    startX: number
+    startIdx: number
+  } | null>(null)
+
   const layerListRef = useRef<HTMLDivElement | null>(null)
+  const framesHeaderRef = useRef<HTMLDivElement | null>(null)
   const copyBoxRef = useRef<HTMLDivElement | null>(null)
   const cutBoxRef = useRef<HTMLDivElement | null>(null)
+  const timelineCopyBoxRef = useRef<HTMLDivElement | null>(null)
+  const timelineCutBoxRef = useRef<HTMLDivElement | null>(null)
 
-  // Keep selectedIds synced with valid document layer IDs
+  // Keep selected layer IDs synced with valid document layer IDs
   useEffect(() => {
     setSelectedIds((prev) => {
       const valid = [...prev].filter((id) => documentModel.layers[id] !== undefined)
@@ -183,6 +320,54 @@ export function TimelinePanel({
     })
   }, [activeLayerId, documentModel.layers, multiSelect])
 
+  // Keep selected frame IDs synced with valid document frames
+  useEffect(() => {
+    if (documentModel.frames.length <= 1 && frameMultiSelect) {
+      setFrameMultiSelect(false)
+    }
+    setSelectedFrameIds((prev) => {
+      const validIds = new Set(documentModel.frames.map((f) => f.id))
+      const valid = [...prev].filter((id) => validIds.has(id))
+      if (!frameMultiSelect) {
+        return new Set([documentModel.activeFrameId])
+      }
+      if (valid.length === 0) return new Set([documentModel.activeFrameId])
+      return new Set(valid)
+    })
+  }, [documentModel.activeFrameId, documentModel.frames, frameMultiSelect])
+
+  // Sync cel selection when multi-select mode or layer/frame selection changes
+  useEffect(() => {
+    if (!multiSelect && !frameMultiSelect) {
+      setSelectedCels([{ layerId: activeLayerId, frameId: documentModel.activeFrameId }])
+      return
+    }
+    const layerTargets = multiSelect
+      ? [...selectedIds].filter((id) => documentModel.layers[id] !== undefined)
+      : [activeLayerId]
+    const frameTargets = frameMultiSelect
+      ? documentModel.frames.filter((f) => selectedFrameIds.has(f.id)).map((f) => f.id)
+      : [documentModel.activeFrameId]
+    const next: CelCoord[] = []
+    for (const layerId of layerTargets) {
+      for (const frameId of frameTargets) {
+        next.push({ layerId, frameId })
+      }
+    }
+    setSelectedCels(
+      next.length > 0 ? next : [{ layerId: activeLayerId, frameId: documentModel.activeFrameId }],
+    )
+  }, [
+    multiSelect,
+    frameMultiSelect,
+    selectedIds,
+    selectedFrameIds,
+    activeLayerId,
+    documentModel.activeFrameId,
+    documentModel.layers,
+    documentModel.frames,
+  ])
+
   const flattenedRows = flattenVisibleLayerTree(documentModel)
   const activeFrameIndex = documentModel.frames.findIndex(
     (f) => f.id === documentModel.activeFrameId,
@@ -191,14 +376,47 @@ export function TimelinePanel({
   const activeLayer = documentModel.layers[activeLayerId]
   const activeCel = findCel(documentModel, activeLayerId, documentModel.activeFrameId)
 
+  const allFrameTags = useMemo(() => getAllFrameTags(documentModel), [documentModel])
+  const editingTag =
+    editingTagId !== null ? allFrameTags.find((t) => t.id === editingTagId) : undefined
+
   const effectiveSelectedIds = multiSelect
     ? [...selectedIds].filter((id) => documentModel.layers[id] !== undefined)
     : [activeLayerId]
+
+  const effectiveSelectedFrames = useMemo(() => {
+    if (!frameMultiSelect) {
+      return activeFrame !== undefined ? [activeFrame] : []
+    }
+    const picked = documentModel.frames.filter((f) => selectedFrameIds.has(f.id))
+    return picked.length > 0 ? picked : activeFrame !== undefined ? [activeFrame] : []
+  }, [frameMultiSelect, documentModel.frames, selectedFrameIds, activeFrame])
+
+  const effectiveSelectedFrameIds = useMemo(
+    () => effectiveSelectedFrames.map((f) => f.id),
+    [effectiveSelectedFrames],
+  )
+
+  const selectedFrameIndices = useMemo(
+    () =>
+      effectiveSelectedFrames
+        .map((f) => documentModel.frames.findIndex((df) => df.id === f.id))
+        .filter((i) => i >= 0),
+    [effectiveSelectedFrames, documentModel.frames],
+  )
+  const selectedFrameMinIdx =
+    selectedFrameIndices.length > 0 ? Math.min(...selectedFrameIndices) : Math.max(0, activeFrameIndex)
+  const selectedFrameMaxIdx =
+    selectedFrameIndices.length > 0 ? Math.max(...selectedFrameIndices) : Math.max(0, activeFrameIndex)
 
   const allRootAndChildIds = Object.keys(documentModel.layers)
   const allSelected =
     allRootAndChildIds.length > 0 &&
     allRootAndChildIds.every((id) => selectedIds.has(id))
+
+  const allFramesSelected =
+    documentModel.frames.length > 0 &&
+    documentModel.frames.every((f) => selectedFrameIds.has(f.id))
 
   const canMergeDown =
     activeLayer?.kind === 'raster' &&
@@ -226,6 +444,55 @@ export function TimelinePanel({
   const hasNonBaseSelection = effectiveSelectedIds.some(
     (id) => !isBaseLayer(documentModel, id),
   )
+
+  const effectiveSelectedCels = useMemo(() => {
+    const valid = selectedCels.filter(
+      (c) =>
+        documentModel.layers[c.layerId] !== undefined &&
+        documentModel.frames.some((f) => f.id === c.frameId),
+    )
+    return valid.length > 0
+      ? valid
+      : [{ layerId: activeLayerId, frameId: documentModel.activeFrameId }]
+  }, [selectedCels, documentModel.layers, documentModel.frames, activeLayerId, documentModel.activeFrameId])
+
+  const selectedCelKeySet = useMemo(
+    () => new Set(effectiveSelectedCels.map(coordKey)),
+    [effectiveSelectedCels],
+  )
+
+  const primaryCelForMenu = useMemo(() => {
+    const first = effectiveSelectedCels[0]
+    if (first === undefined) return activeCel ?? undefined
+    return (
+      findCel(documentModel, first.layerId, first.frameId) ??
+      activeCel ??
+      undefined
+    )
+  }, [effectiveSelectedCels, documentModel, activeCel])
+
+  const celFrameIndices = effectiveSelectedCels
+    .map((c) => documentModel.frames.findIndex((f) => f.id === c.frameId))
+    .filter((i) => i >= 0)
+  const canShiftCelsLeft =
+    documentModel.frames.length > 1 &&
+    celFrameIndices.length > 0 &&
+    Math.min(...celFrameIndices) > 0
+  const canShiftCelsRight =
+    documentModel.frames.length > 1 &&
+    celFrameIndices.length > 0 &&
+    Math.max(...celFrameIndices) < documentModel.frames.length - 1
+
+  const canLinkCels =
+    documentModel.frames.length >= 2 &&
+    effectiveSelectedCels.some((c) => {
+      const layer = documentModel.layers[c.layerId]
+      return layer !== undefined && layer.kind !== 'group' && layer.kind !== 'reference'
+    })
+  const canUnlinkCels = effectiveSelectedCels.some((c) => {
+    const cel = findCel(documentModel, c.layerId, c.frameId)
+    return cel !== null && cel.linkedFrom !== null
+  })
 
   function requestDeleteIds(ids: readonly Id[]): void {
     const deletable = ids.filter((id) => !isBaseLayer(documentModel, id))
@@ -263,7 +530,6 @@ export function TimelinePanel({
         if (targetLayer === undefined) continue
         const relY = (clientY - rect.top) / Math.max(1, rect.height)
 
-        // Hovering middle of a group drops into that group (as long as not dragging a group)
         const draggingHasGroup = (rowDragRef.current?.dragIds ?? []).some(
           (id) => documentModel.layers[id]?.kind === 'group',
         )
@@ -282,7 +548,6 @@ export function TimelinePanel({
           const parent = documentModel.layers[targetLayer.parentId]
           const siblings = parent?.children ?? []
           const siblingIdx = siblings.indexOf(targetId)
-          // Visual order is reversed, so 'above' visually = siblingIdx + 1, 'below' = siblingIdx
           return {
             kind: 'row',
             targetParentId: targetLayer.parentId,
@@ -301,6 +566,24 @@ export function TimelinePanel({
           visualRowId: targetId,
           position: isTopHalf ? 'above' : 'below',
         }
+      }
+    }
+    return null
+  }
+
+  function computeTimelineDropboxAt(clientX: number, clientY: number): 'copy' | 'cut' | null {
+    const copyEl = timelineCopyBoxRef.current
+    if (copyEl !== null) {
+      const r = copyEl.getBoundingClientRect()
+      if (clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom) {
+        return 'copy'
+      }
+    }
+    const cutEl = timelineCutBoxRef.current
+    if (cutEl !== null) {
+      const r = cutEl.getBoundingClientRect()
+      if (clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom) {
+        return 'cut'
       }
     }
     return null
@@ -334,6 +617,8 @@ export function TimelinePanel({
       st.active = true
       setDraggingLayerIds(st.dragIds)
       setContextMenuOpen(false)
+      setFrameContextMenuOpen(false)
+      setCelContextMenuOpen(false)
     }
     setDropTarget(computeDropTargetAt(event.clientX, event.clientY))
   }
@@ -363,8 +648,158 @@ export function TimelinePanel({
     }
   }
 
+  function handleFrameTabPointerDown(
+    event: ReactPointerEvent<HTMLButtonElement>,
+    frameId: Id,
+    frameIdx: number,
+  ): void {
+    event.stopPropagation()
+    const dragIds =
+      frameMultiSelect && selectedFrameIds.has(frameId)
+        ? effectiveSelectedFrameIds
+        : [frameId]
+    event.currentTarget.setPointerCapture(event.pointerId)
+    frameDragRef.current = {
+      pointerId: event.pointerId,
+      frameId,
+      frameIdx,
+      startX: event.clientX,
+      startY: event.clientY,
+      mode: 'pending',
+      dragIds,
+      didDrag: false,
+    }
+  }
+
+  function handleFrameTabPointerMove(event: ReactPointerEvent<HTMLButtonElement>): void {
+    const st = frameDragRef.current
+    if (st === null || st.pointerId !== event.pointerId) return
+    const dx = event.clientX - st.startX
+    const dy = event.clientY - st.startY
+    if (st.mode === 'pending') {
+      if (Math.hypot(dx, dy) < 8) return
+      st.didDrag = true
+      setFrameContextMenuOpen(false)
+      setCelContextMenuOpen(false)
+      setContextMenuOpen(false)
+      if (frameMultiSelect && Math.abs(dx) >= Math.abs(dy) && Math.abs(dy) < 16) {
+        st.mode = 'range'
+      } else {
+        st.mode = 'drag-copy'
+        setDraggingFrameIds(st.dragIds)
+      }
+    }
+
+    if (st.mode === 'range') {
+      const headerEl = framesHeaderRef.current
+      if (headerEl !== null) {
+        const rect = headerEl.getBoundingClientRect()
+        const relX = event.clientX - rect.left + headerEl.scrollLeft
+        const hoverIdx = Math.max(
+          0,
+          Math.min(documentModel.frames.length - 1, Math.floor(relX / FRAME_COL_PX)),
+        )
+        const minIdx = Math.min(st.frameIdx, hoverIdx)
+        const maxIdx = Math.max(st.frameIdx, hoverIdx)
+        const rangeIds = new Set<Id>()
+        for (let i = minIdx; i <= maxIdx; i += 1) {
+          const f = documentModel.frames[i]
+          if (f !== undefined) rangeIds.add(f.id)
+        }
+        setSelectedFrameIds(rangeIds)
+      }
+    } else if (st.mode === 'drag-copy') {
+      setTimelineDropTarget(computeTimelineDropboxAt(event.clientX, event.clientY))
+    }
+  }
+
+  function handleFrameTabPointerUp(event: ReactPointerEvent<HTMLButtonElement>): void {
+    const st = frameDragRef.current
+    frameDragRef.current = null
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId)
+    }
+    if (st === null || !st.didDrag) {
+      setDraggingFrameIds(null)
+      setTimelineDropTarget(null)
+      return
+    }
+    if (st.mode === 'range') {
+      setFrameContextMenuOpen(selectedFrameIds.size > 1)
+      return
+    }
+    const drop = computeTimelineDropboxAt(event.clientX, event.clientY) ?? timelineDropTarget
+    setDraggingFrameIds(null)
+    setTimelineDropTarget(null)
+    if (drop === 'copy') {
+      onCopyFrames(st.dragIds)
+    } else if (drop === 'cut') {
+      onCutFrames(st.dragIds)
+    }
+  }
+
+  function handleCelPointerDown(
+    event: ReactPointerEvent<HTMLButtonElement>,
+    coord: CelCoord,
+  ): void {
+    event.stopPropagation()
+    const key = coordKey(coord)
+    const dragCoords =
+      selectedCelKeySet.has(key) && effectiveSelectedCels.length > 1
+        ? effectiveSelectedCels
+        : [coord]
+    event.currentTarget.setPointerCapture(event.pointerId)
+    celDragRef.current = {
+      pointerId: event.pointerId,
+      coord,
+      dragCoords,
+      startX: event.clientX,
+      startY: event.clientY,
+      active: false,
+      didDrag: false,
+    }
+  }
+
+  function handleCelPointerMove(event: ReactPointerEvent<HTMLButtonElement>): void {
+    const st = celDragRef.current
+    if (st === null || st.pointerId !== event.pointerId) return
+    if (!st.active) {
+      if (Math.hypot(event.clientX - st.startX, event.clientY - st.startY) < 8) return
+      st.active = true
+      st.didDrag = true
+      setDraggingCels(st.dragCoords)
+      setCelContextMenuOpen(false)
+      setFrameContextMenuOpen(false)
+      setContextMenuOpen(false)
+    }
+    setTimelineDropTarget(computeTimelineDropboxAt(event.clientX, event.clientY))
+  }
+
+  function handleCelPointerUp(event: ReactPointerEvent<HTMLButtonElement>): void {
+    const st = celDragRef.current
+    celDragRef.current = null
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId)
+    }
+    if (st === null || !st.active) {
+      setDraggingCels(null)
+      setTimelineDropTarget(null)
+      return
+    }
+    const drop = computeTimelineDropboxAt(event.clientX, event.clientY) ?? timelineDropTarget
+    setDraggingCels(null)
+    setTimelineDropTarget(null)
+    if (drop === 'copy') {
+      onCopyCels(st.dragCoords)
+    } else if (drop === 'cut') {
+      onCutCels(st.dragCoords)
+    }
+  }
+
   const propertiesLayer =
     propertiesLayerId !== null ? documentModel.layers[propertiesLayerId] : undefined
+
+  const showingTimelineDropboxes = draggingFrameIds !== null || draggingCels !== null
 
   return (
     <aside
@@ -414,7 +849,7 @@ export function TimelinePanel({
       </header>
 
       {open ? (
-        <div className="timeline-shell">
+        <div className="timeline-shell" style={{ position: 'relative' }}>
           <div className="timeline-toolbar">
             <div className="timeline-toolbar-group" style={{ position: 'relative' }}>
               <button
@@ -575,9 +1010,20 @@ export function TimelinePanel({
               <button
                 type="button"
                 className="mini-tool-btn"
+                data-testid="first-frame"
                 title="First frame"
                 aria-label="First frame"
                 onClick={() => onStepFrame('first')}
+              >
+                <Icon name="first-frame" />
+              </button>
+              <button
+                type="button"
+                className="mini-tool-btn"
+                data-testid="prev-frame"
+                title="Previous frame"
+                aria-label="Previous frame"
+                onClick={() => onStepFrame(-1)}
               >
                 <Icon name="left" />
               </button>
@@ -594,11 +1040,60 @@ export function TimelinePanel({
               <button
                 type="button"
                 className="mini-tool-btn"
+                data-testid="frame-scrub"
+                title="Drag left or right to scrub through frames"
+                aria-label="Scrub frames"
+                style={{ cursor: 'ew-resize', touchAction: 'none' }}
+                onPointerDown={(e) => {
+                  e.stopPropagation()
+                  e.currentTarget.setPointerCapture(e.pointerId)
+                  scrubRef.current = {
+                    pointerId: e.pointerId,
+                    startX: e.clientX,
+                    startIdx: Math.max(0, activeFrameIndex),
+                  }
+                }}
+                onPointerMove={(e) => {
+                  const st = scrubRef.current
+                  if (st === null || st.pointerId !== e.pointerId || documentModel.frames.length <= 1) return
+                  const stepDelta = Math.round((e.clientX - st.startX) / 18)
+                  const targetIdx = Math.max(
+                    0,
+                    Math.min(documentModel.frames.length - 1, st.startIdx + stepDelta),
+                  )
+                  const targetFrame = documentModel.frames[targetIdx]
+                  if (targetFrame !== undefined && targetFrame.id !== documentModel.activeFrameId) {
+                    onSelectFrame(targetFrame.id)
+                  }
+                }}
+                onPointerUp={(e) => {
+                  scrubRef.current = null
+                  if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                    e.currentTarget.releasePointerCapture(e.pointerId)
+                  }
+                }}
+              >
+                <Icon name="scrub" />
+              </button>
+              <button
+                type="button"
+                className="mini-tool-btn"
+                data-testid="next-frame"
                 title="Next frame"
                 aria-label="Next frame"
                 onClick={() => onStepFrame(1)}
               >
                 <Icon name="right" />
+              </button>
+              <button
+                type="button"
+                className="mini-tool-btn"
+                data-testid="last-frame"
+                title="Last frame"
+                aria-label="Last frame"
+                onClick={() => onStepFrame('last')}
+              >
+                <Icon name="last-frame" />
               </button>
               <button
                 type="button"
@@ -614,9 +1109,9 @@ export function TimelinePanel({
                 type="button"
                 className="mini-tool-btn"
                 data-testid="add-frame"
-                title="Add empty frame"
+                title="Add empty frame after selected frame(s)"
                 aria-label="Add frame"
-                onClick={onAddFrame}
+                onClick={() => onAddFrames(effectiveSelectedFrameIds)}
               >
                 <Icon name="plus" />
               </button>
@@ -624,9 +1119,9 @@ export function TimelinePanel({
                 type="button"
                 className="mini-tool-btn"
                 data-testid="duplicate-frame"
-                title="Duplicate frame"
+                title="Duplicate selected frame(s)"
                 aria-label="Duplicate frame"
-                onClick={onDuplicateFrame}
+                onClick={() => onDuplicateFrames(effectiveSelectedFrameIds)}
               >
                 <Icon name="duplicate" />
               </button>
@@ -649,26 +1144,93 @@ export function TimelinePanel({
                 type="button"
                 className="mini-tool-btn"
                 data-testid="delete-frame"
-                title="Delete active frame"
+                title="Delete selected frame(s)"
                 aria-label="Delete frame"
                 disabled={documentModel.frames.length <= 1}
-                onClick={onDeleteFrame}
+                onClick={() => onDeleteFrames(effectiveSelectedFrameIds)}
               >
                 <Icon name="trash" />
               </button>
+
+              {canPasteFrames ? (
+                <button
+                  type="button"
+                  className="mini-tool-btn accent"
+                  data-testid="paste-frames"
+                  title="Paste copied/cut frame(s)"
+                  aria-label="Paste frames"
+                  onClick={() => onPasteFrames(documentModel.activeFrameId)}
+                >
+                  <Icon name="paste" />
+                </button>
+              ) : null}
+
+              {canPasteCels ? (
+                <button
+                  type="button"
+                  className="mini-tool-btn accent"
+                  data-testid="paste-cels"
+                  title="Paste copied/cut cel(s)"
+                  aria-label="Paste cels"
+                  onClick={() => onPasteCels(effectiveSelectedCels)}
+                >
+                  <Icon name="paste" />
+                </button>
+              ) : null}
+
+              {documentModel.frames.length > 1 ? (
+                <div className="frame-multiselect-group">
+                  <button
+                    type="button"
+                    className={`mini-text-btn ${frameMultiSelect ? 'active' : ''}`}
+                    data-testid="frame-multiselect-toggle"
+                    onClick={() => {
+                      setFrameMultiSelect((m) => {
+                        const next = !m
+                        setSelectedFrameIds(new Set([documentModel.activeFrameId]))
+                        setFrameContextMenuOpen(false)
+                        return next
+                      })
+                    }}
+                  >
+                    {frameMultiSelect ? 'Done' : 'Select'}
+                  </button>
+                  {frameMultiSelect ? (
+                    <label className="layer-select-all" title="Select / deselect all frames">
+                      <input
+                        type="checkbox"
+                        data-testid="frame-select-all"
+                        checked={allFramesSelected}
+                        onChange={(e) => {
+                          if (e.target.checked) {
+                            const all = new Set(documentModel.frames.map((f) => f.id))
+                            setSelectedFrameIds(all)
+                            if (all.size > 1) setFrameContextMenuOpen(true)
+                          } else {
+                            setSelectedFrameIds(new Set([documentModel.activeFrameId]))
+                            setFrameContextMenuOpen(false)
+                          }
+                        }}
+                      />
+                      <span>All</span>
+                    </label>
+                  ) : null}
+                </div>
+              ) : null}
+
               {activeFrame !== undefined ? (
                 <label className="frame-duration-label" title="Frame duration (ms)">
                   <input
                     type="number"
-                    min={30}
+                    min={20}
                     max={5000}
                     step={10}
                     aria-label="Frame duration ms"
                     value={activeFrame.durationMs}
                     onChange={(e) =>
                       onChangeFrameDuration(
-                        activeFrame.id,
-                        Math.max(30, Math.min(5000, Number(e.target.value) || 100)),
+                        effectiveSelectedFrameIds,
+                        Math.max(20, Math.min(5000, Number(e.target.value) || 100)),
                       )
                     }
                   />
@@ -727,6 +1289,8 @@ export function TimelinePanel({
                     layer.colorTag != null
                       ? ({ '--row-tag-color': layer.colorTag } as CSSProperties)
                       : undefined
+                  const supportsAutoLink =
+                    layer.kind === 'raster' || layer.kind === 'tilemap' || layer.kind === 'magic'
 
                   return (
                     <div
@@ -736,6 +1300,8 @@ export function TimelinePanel({
                       className={`layer-row ${active ? 'active' : ''} ${multiSelect && selected ? 'multi-selected' : ''} ${row.depth > 0 ? 'child-row' : ''} ${layer.colorTag != null ? 'has-color-tag' : ''} ${isBeingDragged ? 'dragging-row' : ''} ${dropClass}`}
                       data-testid={`layer-row-${visualIndex}`}
                       onClick={() => {
+                        setFrameContextMenuOpen(false)
+                        setCelContextMenuOpen(false)
                         if (multiSelect) {
                           setSelectedIds((prev) => {
                             const next = new Set(prev)
@@ -864,7 +1430,7 @@ export function TimelinePanel({
                         <Icon name={inheritedLocked ? 'lock' : 'unlock'} />
                       </button>
 
-                      {!base && (layer.kind === 'raster' || layer.kind === 'tilemap' || layer.kind === 'magic') ? (
+                      {!base && supportsAutoLink ? (
                         <button
                           type="button"
                           className={`layer-flag ${layer.alphaLock ? 'active' : ''}`}
@@ -877,6 +1443,32 @@ export function TimelinePanel({
                           }}
                         >
                           <Icon name="alpha-lock" />
+                        </button>
+                      ) : null}
+
+                      {supportsAutoLink ? (
+                        <button
+                          type="button"
+                          className={`layer-autolink-btn ${layer.linkOnDuplicate ? 'active' : ''}`}
+                          data-testid={`layer-autolink-${visualIndex}`}
+                          aria-label={`Link cels on duplicate for ${layer.name}`}
+                          aria-pressed={Boolean(layer.linkOnDuplicate)}
+                          title={
+                            layer.linkOnDuplicate
+                              ? 'Auto-link new cels when duplicating frame (ON)'
+                              : 'Auto-link new cels when duplicating frame (OFF)'
+                          }
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={(event) => {
+                            event.stopPropagation()
+                            onToggleLayerLinkOnDuplicate(layerId)
+                          }}
+                        >
+                          {layer.linkOnDuplicate ? (
+                            <span className="autolink-connected" aria-hidden="true" />
+                          ) : (
+                            <span className="autolink-dots" aria-hidden="true" />
+                          )}
                         </button>
                       ) : null}
 
@@ -916,30 +1508,6 @@ export function TimelinePanel({
                             {layer.name}
                           </span>
                         )}
-                        <label
-                          className="layer-opacity-control"
-                          onPointerDown={(e) => e.stopPropagation()}
-                          onClick={(event) => event.stopPropagation()}
-                        >
-                          <input
-                            data-testid={`layer-opacity-${visualIndex}`}
-                            type="range"
-                            min={0}
-                            max={100}
-                            value={layer.opacity}
-                            aria-label={`${layer.name} opacity`}
-                            onPointerDown={(e) => e.stopPropagation()}
-                            onChange={(event) =>
-                              onChangeLayerOpacity(layerId, Number(event.target.value))
-                            }
-                          />
-                          <span
-                            className="layer-opacity-value"
-                            data-testid={`layer-opacity-value-${visualIndex}`}
-                          >
-                            {layer.opacity}%
-                          </span>
-                        </label>
                       </div>
 
                       <div className="layer-order">
@@ -1007,38 +1575,169 @@ export function TimelinePanel({
             </div>
 
             <div className="frames-column">
-              <div className="frames-header-row">
-                {documentModel.frames.map((frame, fIdx) => (
-                  <button
-                    key={frame.id}
-                    type="button"
-                    data-testid={`frame-tab-${fIdx}`}
-                    className={`frame-num-btn ${frame.id === documentModel.activeFrameId ? 'active' : ''}`}
-                    onClick={() => onSelectFrame(frame.id)}
+              {showingTimelineDropboxes ? (
+                <div className="frames-drag-dropboxes">
+                  <div
+                    ref={timelineCopyBoxRef}
+                    data-testid={draggingFrameIds !== null ? 'frame-drop-copy' : 'cel-drop-copy'}
+                    className={`layer-dropbox copy ${timelineDropTarget === 'copy' ? 'over' : ''}`}
                   >
-                    {fIdx + 1}
-                  </button>
-                ))}
+                    <Icon name="duplicate" />
+                    <span>Copy {draggingFrameIds !== null ? 'Frame' : 'Cel'}</span>
+                  </div>
+                  <div
+                    ref={timelineCutBoxRef}
+                    data-testid={draggingFrameIds !== null ? 'frame-drop-cut' : 'cel-drop-cut'}
+                    className={`layer-dropbox cut ${timelineDropTarget === 'cut' ? 'over' : ''}`}
+                  >
+                    <Icon name="cut" />
+                    <span>Cut {draggingFrameIds !== null ? 'Frame' : 'Cel'}</span>
+                  </div>
+                </div>
+              ) : null}
+
+              {allFrameTags.length > 0 ? (
+                <div
+                  className="frame-tags-strip"
+                  style={{ minWidth: `${documentModel.frames.length * FRAME_COL_PX}px` }}
+                >
+                  {allFrameTags.map((tag) => {
+                    const isActiveTag = activeTagId === tag.id
+                    const spanCols = Math.max(1, tag.end - tag.start + 1)
+                    return (
+                      <button
+                        key={tag.id}
+                        type="button"
+                        data-testid={`frame-tag-${tag.id}`}
+                        className={`frame-tag-pill ${isActiveTag ? 'active' : ''}`}
+                        style={{
+                          left: `${tag.start * FRAME_COL_PX}px`,
+                          width: `${spanCols * FRAME_COL_PX - 2}px`,
+                          backgroundColor: tag.color,
+                        }}
+                        title={`${tag.label} (Frames ${tag.start + 1}-${tag.end + 1}) · Tap to loop, tap again to edit`}
+                        onClick={() => {
+                          if (isActiveTag) {
+                            setEditingTagId(tag.id)
+                          } else {
+                            onSelectTag(tag.id)
+                          }
+                        }}
+                      >
+                        {tag.label}
+                      </button>
+                    )
+                  })}
+                </div>
+              ) : null}
+
+              <div ref={framesHeaderRef} className="frames-header-row">
+                {documentModel.frames.map((frame, fIdx) => {
+                  const isActiveFrame = frame.id === documentModel.activeFrameId
+                  const isMultiSelected = frameMultiSelect && selectedFrameIds.has(frame.id)
+                  const isBeingDragged = draggingFrameIds?.includes(frame.id) ?? false
+                  return (
+                    <button
+                      key={frame.id}
+                      type="button"
+                      data-testid={`frame-tab-${fIdx}`}
+                      className={`frame-num-btn ${isActiveFrame ? 'active' : ''} ${isMultiSelected ? 'multi-selected' : ''} ${isBeingDragged ? 'dragging-row' : ''}`}
+                      onPointerDown={(e) => handleFrameTabPointerDown(e, frame.id, fIdx)}
+                      onPointerMove={handleFrameTabPointerMove}
+                      onPointerUp={handleFrameTabPointerUp}
+                      onPointerCancel={handleFrameTabPointerUp}
+                      onClick={() => {
+                        if (frameDragRef.current?.didDrag) return
+                        setContextMenuOpen(false)
+                        setCelContextMenuOpen(false)
+                        if (frameMultiSelect) {
+                          setSelectedFrameIds((prev) => {
+                            const next = new Set(prev)
+                            if (next.has(frame.id)) {
+                              if (next.size > 1) next.delete(frame.id)
+                            } else {
+                              next.add(frame.id)
+                            }
+                            setFrameContextMenuOpen(next.size > 1)
+                            return next
+                          })
+                          onSelectFrame(frame.id)
+                          return
+                        }
+                        if (isActiveFrame) {
+                          setFrameContextMenuOpen((o) => !o)
+                        } else {
+                          setFrameContextMenuOpen(false)
+                          onSelectFrame(frame.id)
+                        }
+                      }}
+                    >
+                      {fIdx + 1}
+                    </button>
+                  )
+                })}
               </div>
 
               <div className="cel-rows">
-                {flattenedRows.map((row) => (
+                {flattenedRows.map((row, visualIndex) => (
                   <div key={row.layerId} className="cel-row">
-                    {documentModel.frames.map((frame) => {
-                      const info = celHasContent(documentModel, row.layerId, frame.id)
+                    {documentModel.frames.map((frame, fIdx) => {
+                      const info = celInfo(documentModel, row.layerId, frame.id)
                       const isCurrent =
                         row.layerId === activeLayerId && frame.id === documentModel.activeFrameId
+                      const coord: CelCoord = { layerId: row.layerId, frameId: frame.id }
+                      const isMultiCel =
+                        (multiSelect || frameMultiSelect) && selectedCelKeySet.has(coordKey(coord))
                       return (
                         <button
                           key={frame.id}
                           type="button"
-                          className={`cel-cell ${isCurrent ? 'active' : ''} ${info.filled ? 'filled' : ''}`}
+                          data-testid={`cel-cell-${visualIndex}-${fIdx}`}
+                          className={`cel-cell ${isCurrent ? 'active' : ''} ${isMultiCel ? 'multi-selected' : ''} ${info.filled ? 'filled' : ''} ${info.opacity < 100 ? 'cel-opacity-tint' : ''}`}
                           aria-label={`Cel ${documentModel.layers[row.layerId]?.name ?? ''} ${frame.name}`}
+                          onPointerDown={(e) => handleCelPointerDown(e, coord)}
+                          onPointerMove={handleCelPointerMove}
+                          onPointerUp={handleCelPointerUp}
+                          onPointerCancel={handleCelPointerUp}
                           onClick={() => {
-                            onSelectLayer(row.layerId)
-                            onSelectFrame(frame.id)
+                            if (celDragRef.current?.didDrag) return
+                            setContextMenuOpen(false)
+                            setFrameContextMenuOpen(false)
+                            if (multiSelect || frameMultiSelect) {
+                              setSelectedCels((prev) => {
+                                const key = coordKey(coord)
+                                const exists = prev.some((c) => coordKey(c) === key)
+                                const next = exists
+                                  ? prev.length > 1
+                                    ? prev.filter((c) => coordKey(c) !== key)
+                                    : prev
+                                  : [...prev, coord]
+                                setCelContextMenuOpen(next.length > 1)
+                                return next
+                              })
+                              onSelectLayer(row.layerId)
+                              onSelectFrame(frame.id)
+                              return
+                            }
+                            if (isCurrent) {
+                              setCelContextMenuOpen((o) => !o)
+                            } else {
+                              setCelContextMenuOpen(false)
+                              onSelectLayer(row.layerId)
+                              onSelectFrame(frame.id)
+                            }
                           }}
                         >
+                          {info.hasZOverride || info.hasCustomData ? (
+                            <span className="cel-badges" aria-hidden="true">
+                              {info.hasZOverride ? <span className="cel-z-badge">z</span> : null}
+                              {info.hasCustomData ? (
+                                <span className="cel-doc-badge">
+                                  <Icon name="doc" />
+                                </span>
+                              ) : null}
+                            </span>
+                          ) : null}
                           <span className="cel-dot">
                             {info.linked ? '◇' : info.filled ? '●' : '○'}
                           </span>
@@ -1050,6 +1749,56 @@ export function TimelinePanel({
               </div>
             </div>
           </div>
+
+          <FrameContextMenuPopover
+            open={frameContextMenuOpen}
+            selectedFrames={effectiveSelectedFrames}
+            selectedMinIndex={selectedFrameMinIdx}
+            selectedMaxIndex={selectedFrameMaxIdx}
+            totalFrames={documentModel.frames.length}
+            canPasteFrames={canPasteFrames}
+            onChangeDuration={onChangeFrameDuration}
+            onDuplicate={() => onDuplicateFrames(effectiveSelectedFrameIds)}
+            onCopy={() => onCopyFrames(effectiveSelectedFrameIds)}
+            onCut={() => onCutFrames(effectiveSelectedFrameIds)}
+            onPaste={() => onPasteFrames(documentModel.activeFrameId)}
+            onDelete={() => onDeleteFrames(effectiveSelectedFrameIds)}
+            onCreateTag={onCreateFrameTag}
+            onClose={() => setFrameContextMenuOpen(false)}
+          />
+
+          <FrameTagPopover
+            tag={editingTag}
+            frameCount={documentModel.frames.length}
+            onUpdateTag={onUpdateFrameTag}
+            onDeleteTag={(tagId) => {
+              onDeleteFrameTag(tagId)
+              if (activeTagId === tagId) onSelectTag(null)
+            }}
+            onClose={() => setEditingTagId(null)}
+          />
+
+          <CelContextMenuPopover
+            open={celContextMenuOpen}
+            primaryCel={primaryCelForMenu}
+            selectedCount={effectiveSelectedCels.length}
+            canShiftLeft={canShiftCelsLeft}
+            canShiftRight={canShiftCelsRight}
+            canLink={canLinkCels}
+            canUnlink={canUnlinkCels}
+            canPasteCels={canPasteCels}
+            onChangeCelOpacity={(opacity) => onChangeCelOpacity(effectiveSelectedCels, opacity)}
+            onChangeCelZIndex={(zIndex) => onChangeCelZIndex(effectiveSelectedCels, zIndex)}
+            onChangeCelCustomData={(data) => onChangeCelCustomData(effectiveSelectedCels, data)}
+            onShiftCels={(delta, swapping) => onShiftCels(effectiveSelectedCels, delta, swapping)}
+            onLinkCels={() => onLinkCels(effectiveSelectedCels)}
+            onUnlinkCels={() => onUnlinkCels(effectiveSelectedCels)}
+            onCopyCels={() => onCopyCels(effectiveSelectedCels)}
+            onCutCels={() => onCutCels(effectiveSelectedCels)}
+            onPasteCels={() => onPasteCels(effectiveSelectedCels)}
+            onDeleteCels={() => onDeleteCels(effectiveSelectedCels)}
+            onClose={() => setCelContextMenuOpen(false)}
+          />
         </div>
       ) : null}
 
@@ -1070,6 +1819,7 @@ export function TimelinePanel({
         onChangeColorTag={onChangeLayerColorTag}
         onUpdateTilemapConfig={onUpdateTilemapConfig}
         onUpdateMagicConfig={onUpdateMagicConfig}
+        onImportReference={onImportReference}
         onRasterize={onRasterizeLayer}
         onClose={() => setPropertiesLayerId(null)}
       />

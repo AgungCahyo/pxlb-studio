@@ -20,6 +20,7 @@ import {
 import type {
   Cel,
   Frame,
+  FrameTag,
   Guide,
   LayerKind,
   LayerNode,
@@ -53,12 +54,14 @@ export interface AddFrameOptions extends OperationOptions {
   readonly name?: string
   readonly durationMs?: number
   readonly activate?: boolean
+  readonly insertAt?: number
 }
 
 export interface DuplicateFrameOptions extends OperationOptions {
   readonly id?: Id
   readonly name?: string
   readonly link?: boolean
+  readonly insertAt?: number
 }
 
 export interface AddLayerOptions extends OperationOptions {
@@ -73,6 +76,7 @@ export interface AddLayerOptions extends OperationOptions {
   readonly alphaLock?: boolean
   readonly colorTag?: string | null
   readonly collapsed?: boolean
+  readonly linkOnDuplicate?: boolean
   readonly tilemapConfig?: TilemapLayerConfig
   readonly magicConfig?: MagicLayerConfig
   readonly referenceConfig?: ReferenceLayerConfig
@@ -326,16 +330,38 @@ export function findCel(
   return null
 }
 
+function shiftTagsForInsert(frames: Frame[], insertIdx: number): void {
+  for (let i = 0; i < frames.length; i += 1) {
+    const f = frames[i]!
+    if (f.tags.length === 0) continue
+    frames[i] = {
+      ...f,
+      tags: f.tags.map((tag) => ({
+        ...tag,
+        start: tag.start >= insertIdx ? tag.start + 1 : tag.start,
+        end: tag.end >= insertIdx ? tag.end + 1 : tag.end,
+      })),
+    }
+  }
+}
+
 export function addFrame(doc: ProjectDocument, options: AddFrameOptions = {}): ProjectDocument {
   const idFactory = options.idFactory ?? createIdFactory()
   const next = cloneShell(doc)
+  const insertAt =
+    options.insertAt !== undefined
+      ? Math.max(0, Math.min(next.frames.length, options.insertAt))
+      : next.frames.length
+  shiftTagsForInsert(next.frames, insertAt)
   const frame: Frame = {
     id: options.id ?? idFactory('frame'),
     name: options.name ?? `Frame ${doc.frames.length + 1}`,
     durationMs: options.durationMs ?? 100,
     tags: [],
   }
-  next.frames = [...next.frames, frame]
+  const updatedFrames = [...next.frames]
+  updatedFrames.splice(insertAt, 0, frame)
+  next.frames = updatedFrames
 
   for (const layer of Object.values(next.layers)) {
     if (layer.kind !== 'raster' && layer.kind !== 'tilemap' && layer.kind !== 'magic') continue
@@ -363,24 +389,32 @@ export function duplicateFrame(
   const sourceFrame = requireFrame(doc, sourceFrameId)
   const idFactory = options.idFactory ?? createIdFactory()
   const next = cloneShell(doc)
+  const insertAt =
+    options.insertAt !== undefined
+      ? Math.max(0, Math.min(next.frames.length, options.insertAt))
+      : next.frames.length
+  shiftTagsForInsert(next.frames, insertAt)
   const frame: Frame = {
     ...sourceFrame,
     id: options.id ?? idFactory('frame'),
     name: options.name ?? `${sourceFrame.name} copy`,
-    tags: sourceFrame.tags.map((tag) => ({ ...tag, id: idFactory('tag') })),
+    tags: [],
   }
-  next.frames = [...next.frames, frame]
+  const updatedFrames = [...next.frames]
+  updatedFrames.splice(insertAt, 0, frame)
+  next.frames = updatedFrames
 
   for (const layer of Object.values(next.layers)) {
     if (layer.kind !== 'raster' && layer.kind !== 'tilemap' && layer.kind !== 'magic') continue
     const sourceCel = findCel(doc, layer.id, sourceFrameId)
     if (!sourceCel) continue
+    const shouldLink = options.link === true || layer.linkOnDuplicate === true
     const cel: Cel = {
       ...sourceCel,
       id: idFactory('cel'),
       frameId: frame.id,
-      buffer: options.link === true ? sourceCel.buffer : clonePixelBuffer(sourceCel.buffer),
-      linkedFrom: options.link === true ? sourceCel.id : null,
+      buffer: shouldLink ? sourceCel.buffer : clonePixelBuffer(sourceCel.buffer),
+      linkedFrom: shouldLink ? sourceCel.id : null,
     }
     next.cels[cel.id] = cel
   }
@@ -394,7 +428,29 @@ export function removeFrame(doc: ProjectDocument, frameId: Id): ProjectDocument 
   if (doc.frames.length <= 1) throw new Error('Cannot remove the last frame')
 
   const next = cloneShell(doc)
+  const removedIdx = next.frames.findIndex((f) => f.id === frameId)
+  const removedTags = next.frames[removedIdx]?.tags ?? []
   next.frames = next.frames.filter((frame) => frame.id !== frameId)
+
+  const adjustTag = (tag: FrameTag): FrameTag | null => {
+    let start = tag.start
+    let end = tag.end
+    if (removedIdx >= 0) {
+      if (start > removedIdx) start -= 1
+      if (end >= removedIdx) end -= 1
+    }
+    if (end < start || start < 0 || start >= next.frames.length) return null
+    return { ...tag, start, end: Math.min(next.frames.length - 1, end) }
+  }
+
+  next.frames = next.frames.map((frame, idx) => {
+    const baseTags = idx === 0 && removedIdx === 0 ? [...frame.tags, ...removedTags] : frame.tags
+    return {
+      ...frame,
+      tags: baseTags.map(adjustTag).filter((t): t is FrameTag => t !== null),
+    }
+  })
+
   const removedCelIds = new Set<Id>()
   for (const cel of Object.values(next.cels)) {
     if (cel.frameId === frameId) removedCelIds.add(cel.id)
@@ -460,6 +516,7 @@ export function addLayer(
     alphaLock: options.alphaLock ?? false,
     ...(options.colorTag !== undefined ? { colorTag: options.colorTag } : {}),
     ...(options.collapsed !== undefined ? { collapsed: options.collapsed } : {}),
+    ...(options.linkOnDuplicate !== undefined ? { linkOnDuplicate: options.linkOnDuplicate } : {}),
     ...(options.tilemapConfig !== undefined ? { tilemapConfig: options.tilemapConfig } : {}),
     ...(options.magicConfig !== undefined ? { magicConfig: options.magicConfig } : {}),
     ...(options.referenceConfig !== undefined ? { referenceConfig: options.referenceConfig } : {}),
@@ -753,5 +810,118 @@ export function setPaletteColorInDocument(
 ): ProjectDocument {
   const next = cloneShell(doc)
   next.palette = setPaletteColor(next.palette, index, color)
+  return finalize(next)
+}
+
+export function setLayerLinkOnDuplicate(
+  doc: ProjectDocument,
+  layerId: Id,
+  linkOnDuplicate: boolean,
+): ProjectDocument {
+  requireLayer(doc, layerId)
+  const next = cloneShell(doc)
+  next.layers[layerId] = { ...requireLayer(next, layerId), linkOnDuplicate }
+  return finalize(next)
+}
+
+export function setCelOpacity(
+  doc: ProjectDocument,
+  celId: Id,
+  opacity: number,
+): ProjectDocument {
+  const cel = requireCel(doc, celId)
+  const clamped = Math.max(0, Math.min(100, Math.round(opacity)))
+  const next = cloneShell(doc)
+  next.cels[celId] = { ...cel, opacity: clamped }
+  return finalize(next)
+}
+
+export function setCelZIndexOverride(
+  doc: ProjectDocument,
+  celId: Id,
+  zIndexOverride: number | null,
+): ProjectDocument {
+  const cel = requireCel(doc, celId)
+  const next = cloneShell(doc)
+  next.cels[celId] = {
+    ...cel,
+    zIndexOverride: zIndexOverride === null ? null : Math.round(zIndexOverride),
+  }
+  return finalize(next)
+}
+
+export function setCelCustomData(
+  doc: ProjectDocument,
+  celId: Id,
+  customData: string | null,
+): ProjectDocument {
+  const cel = requireCel(doc, celId)
+  const next = cloneShell(doc)
+  next.cels[celId] = {
+    ...cel,
+    customData: customData !== null && customData.length > 0 ? customData : null,
+  }
+  return finalize(next)
+}
+
+export function getAllFrameTags(doc: ProjectDocument): FrameTag[] {
+  return doc.frames.flatMap((f) => f.tags)
+}
+
+export function addFrameTag(
+  doc: ProjectDocument,
+  options: { readonly label: string; readonly color: string; readonly start: number; readonly end: number; readonly idFactory?: IdFactory },
+): ProjectDocument {
+  if (doc.frames.length === 0) return doc
+  const idFactory = options.idFactory ?? createIdFactory()
+  const start = Math.max(0, Math.min(doc.frames.length - 1, Math.round(Math.min(options.start, options.end))))
+  const end = Math.max(start, Math.min(doc.frames.length - 1, Math.round(Math.max(options.start, options.end))))
+  const tag: FrameTag = {
+    id: idFactory('tag'),
+    label: options.label.trim() || 'Tag',
+    color: options.color,
+    start,
+    end,
+  }
+  const next = cloneShell(doc)
+  const first = next.frames[0]
+  if (first !== undefined) {
+    next.frames[0] = { ...first, tags: [...first.tags, tag] }
+  }
+  return finalize(next)
+}
+
+export function updateFrameTag(
+  doc: ProjectDocument,
+  tagId: Id,
+  patch: { readonly label?: string; readonly color?: string; readonly start?: number; readonly end?: number },
+): ProjectDocument {
+  const next = cloneShell(doc)
+  next.frames = next.frames.map((frame) => ({
+    ...frame,
+    tags: frame.tags.map((tag) => {
+      if (tag.id !== tagId) return tag
+      const rawStart = patch.start ?? tag.start
+      const rawEnd = patch.end ?? tag.end
+      const start = Math.max(0, Math.min(next.frames.length - 1, Math.round(Math.min(rawStart, rawEnd))))
+      const end = Math.max(start, Math.min(next.frames.length - 1, Math.round(Math.max(rawStart, rawEnd))))
+      return {
+        ...tag,
+        label: patch.label !== undefined ? patch.label.trim() || tag.label : tag.label,
+        color: patch.color ?? tag.color,
+        start,
+        end,
+      }
+    }),
+  }))
+  return finalize(next)
+}
+
+export function removeFrameTag(doc: ProjectDocument, tagId: Id): ProjectDocument {
+  const next = cloneShell(doc)
+  next.frames = next.frames.map((frame) => ({
+    ...frame,
+    tags: frame.tags.filter((tag) => tag.id !== tagId),
+  }))
   return finalize(next)
 }

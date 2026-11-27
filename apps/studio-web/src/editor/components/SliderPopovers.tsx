@@ -10,6 +10,7 @@ interface VerticalPixelSliderProps {
   readonly bookmarks: readonly number[]
   readonly disabled?: boolean
   readonly onChange: (value: number) => void
+  readonly onCommit?: (value: number) => void
   readonly onHorizontalSwipe?: () => void
 }
 
@@ -22,6 +23,7 @@ export function VerticalPixelSlider({
   bookmarks,
   disabled = false,
   onChange,
+  onCommit,
   onHorizontalSwipe,
 }: VerticalPixelSliderProps) {
   const trackRef = useRef<HTMLDivElement | null>(null)
@@ -30,6 +32,7 @@ export function VerticalPixelSlider({
     startY: number
     swipeTriggered: boolean
     dragging: boolean
+    lastValue: number
   } | null>(null)
   const [active, setActive] = useState(false)
 
@@ -49,13 +52,15 @@ export function VerticalPixelSlider({
     event.stopPropagation()
     event.currentTarget.setPointerCapture(event.pointerId)
     setActive(true)
+    const nextVal = valueFromClientY(event.clientY)
     gestureRef.current = {
       startX: event.clientX,
       startY: event.clientY,
       swipeTriggered: false,
       dragging: true,
+      lastValue: nextVal,
     }
-    onChange(valueFromClientY(event.clientY))
+    onChange(nextVal)
   }
 
   function handlePointerMove(event: ReactPointerEvent<HTMLDivElement>): void {
@@ -74,15 +79,21 @@ export function VerticalPixelSlider({
       return
     }
     if (!st.swipeTriggered) {
-      onChange(valueFromClientY(event.clientY))
+      const nextVal = valueFromClientY(event.clientY)
+      st.lastValue = nextVal
+      onChange(nextVal)
     }
   }
 
   function handlePointerUp(event: ReactPointerEvent<HTMLDivElement>): void {
+    const st = gestureRef.current
     gestureRef.current = null
     setActive(false)
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId)
+    }
+    if (st !== null && !st.swipeTriggered) {
+      onCommit?.(st.lastValue)
     }
   }
 
@@ -121,7 +132,13 @@ export function VerticalPixelSlider({
         max={max}
         value={value}
         aria-label={ariaLabel}
-        onChange={(e) => onChange(Number(e.target.value))}
+        onChange={(e) => {
+          const nextVal = Number(e.target.value)
+          onChange(nextVal)
+          if (gestureRef.current === null) {
+            onCommit?.(nextVal)
+          }
+        }}
       />
     </div>
   )

@@ -1,15 +1,24 @@
 import { describe, expect, it } from 'vitest'
 import {
   addFrame,
+  addFrameTag,
   addLayer,
   addLayerGroup,
   addPaletteColorToDocument,
   createDocument,
   duplicateFrame,
   findCel,
+  getAllFrameTags,
   moveLayer,
+  removeFrame,
+  removeFrameTag,
   removeLayer,
+  setCelCustomData,
+  setCelOpacity,
+  setCelZIndexOverride,
+  setLayerLinkOnDuplicate,
   setPaletteColorInDocument,
+  updateFrameTag,
 } from './document'
 import { createDeterministicIdFactory } from './ids'
 import { MAX_PALETTE_COLORS } from './constants'
@@ -128,5 +137,38 @@ describe('canonical document model', () => {
     const recolored = setPaletteColorInDocument(base, 1, '#ff0000')
     expect(recolored.palette.colors[1]).toBe('#ff0000')
     expect(base.palette.colors[1]).not.toBe('#ff0000')
+  })
+
+  it('supports linkOnDuplicate, cel properties, insertAt, and frame tag range adjustments', () => {
+    let doc = createDocument({ idFactory: createDeterministicIdFactory(80) })
+    const layerId = doc.rootLayerIds[0]!
+    doc = setLayerLinkOnDuplicate(doc, layerId, true)
+    doc = addFrame(doc)
+    doc = duplicateFrame(doc, doc.frames[0]!.id, { insertAt: 1 })
+    expect(doc.frames).toHaveLength(3)
+    const insertedFrame = doc.frames[1]!
+    const linkedCel = findCel(doc, layerId, insertedFrame.id)!
+    const origCel = findCel(doc, layerId, doc.frames[0]!.id)!
+    expect(linkedCel.linkedFrom).toBe(origCel.id)
+
+    doc = setCelOpacity(doc, origCel.id, 45)
+    doc = setCelZIndexOverride(doc, origCel.id, 5)
+    doc = setCelCustomData(doc, origCel.id, 'hitbox:1')
+    const updatedCel = findCel(doc, layerId, doc.frames[0]!.id)!
+    expect(updatedCel.opacity).toBe(45)
+    expect(updatedCel.zIndexOverride).toBe(5)
+    expect(updatedCel.customData).toBe('hitbox:1')
+
+    doc = addFrameTag(doc, { label: 'Walk', color: '#3e63dd', start: 0, end: 2 })
+    const tagId = getAllFrameTags(doc)[0]!.id
+    doc = updateFrameTag(doc, tagId, { label: 'Run', start: 1, end: 2 })
+    expect(getAllFrameTags(doc)[0]).toMatchObject({ label: 'Run', start: 1, end: 2 })
+
+    // Removing frame 0 preserves tag on remaining frame 0 and shifts indices down
+    doc = removeFrame(doc, doc.frames[0]!.id)
+    expect(getAllFrameTags(doc)[0]).toMatchObject({ label: 'Run', start: 0, end: 1 })
+
+    doc = removeFrameTag(doc, tagId)
+    expect(getAllFrameTags(doc)).toHaveLength(0)
   })
 })

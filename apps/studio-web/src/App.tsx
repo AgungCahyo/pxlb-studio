@@ -9,23 +9,33 @@ import {
 } from 'react'
 import {
   addFrame,
-  addLayer,
+  addFrameTag,
   duplicateFrame,
   findCel,
+  getAllFrameTags,
   linkCel,
   moveLayer,
-  removeFrame,
-  removeLayer,
+  removeFrameTag,
   renameLayer,
   setActiveFrame,
-  setCelBuffer,
+  setCelCustomData,
+  setCelOpacity,
+  setCelZIndexOverride,
   setLayerAlphaLock,
+  setLayerCollapsed,
+  setLayerColorTag,
+  setLayerLinkOnDuplicate,
   setLayerLocked,
+  setLayerMetadata,
   setLayerOpacity,
   setLayerVisibility,
   unlinkCel,
+  updateFrameTag,
   type Id,
+  type LayerKind,
+  type MagicLayerConfig,
   type ProjectDocument,
+  type TilemapLayerConfig,
 } from '@pxlb/document'
 import {
   commitWorkingBuffer,
@@ -44,6 +54,7 @@ import {
 } from './editor/history'
 import {
   PALETTE_PRESETS,
+  addLayerAboveActive,
   applyAdvancedBucketFill,
   applyOutlineToWorking,
   applySymmetryPoint,
@@ -54,6 +65,9 @@ import {
   combineEditorSelections,
   compositeDocument,
   compositeWithOnionSkin,
+  copyCelsToClipboard,
+  copyFramesToClipboard,
+  copyLayersToClipboard,
   copySelectionFromWorking,
   coversStrokeOpacity,
   createEditorDocument,
@@ -61,19 +75,30 @@ import {
   createMagicWandSelectionMask,
   createSelectionMaskFromShape,
   createStrokeCompositor,
+  deleteCelsAndShiftLeft,
+  deleteFramesInDocument,
+  deleteLayersInDocument,
   duplicateLayerInDocument,
   ellipsePoints,
   filterPixelPerfect,
   flipWorkingBuffer,
+  groupLayersInDocument,
   invertEditorSelection,
   isBaseLayer,
   linePoints,
+  linkSelectedCels,
   mergeLayerDown,
+  mergeSelectedLayers,
+  pasteCelsFromClipboard,
   pasteClipboardIntoWorking,
+  pasteFramesFromClipboard,
+  pasteLayersFromClipboard,
   pixelInsideDocument,
   polygonFillPoints,
+  rasterizeLayerInDocument,
   rectFilledPoints,
   rectOutlinePoints,
+  reorderLayersInDocument,
   reorderPaletteWithRemap,
   replaceColorInWorking,
   replaceDocumentPalette,
@@ -84,17 +109,25 @@ import {
   screenToPixel,
   selectionMaskToSvgPath,
   setLayerBlendMode,
+  shiftCelsInDocument,
   shiftEditorSelectionMask,
   shiftSelectionInWorkingBuffer,
   shiftWorkingBuffer,
   sortPaletteColors,
   stampBrush,
+  syncLinkedCelBuffer,
+  ungroupLayerInDocument,
+  unlinkSelectedCels,
   type BrushMode,
   type BucketOptions,
+  type CelClipboardEntry,
+  type CelCoord,
   type DitherPattern,
   type EditorSelection,
   type EditorSnapshot,
+  type FrameClipboardEntry,
   type LayerBlendMode,
+  type LayerClipboardEntry,
   type PixelClipboard,
   type Point,
   type SamplingMode,
@@ -146,6 +179,7 @@ import {
   extractDroppedImageFiles,
   importImageFileAsLayer,
 } from './editor/imageDrop'
+import { decodeImageFileToReferenceFrames } from './editor/referenceImport'
 import {
   GesturePadPanel,
   PalettePanel,
@@ -292,7 +326,8 @@ export default function App() {
   const [polygonDraft, setPolygonDraft] = useState<Point[]>([])
   const [polygonHover, setPolygonHover] = useState<Point | null>(null)
   const [brushSize, setBrushSize] = useState(1)
-  const [brushOpacity, setBrushOpacity] = useState(100)
+  const [brushOpacity] = useState(100)
+  const [liveLayerOpacity, setLiveLayerOpacity] = useState<{ layerId: Id; opacity: number } | null>(null)
   const [activeColor, setActiveColor] = useState('#000000')
   const [previousColor, setPreviousColor] = useState('#ffffff')
   const [recentColors, setRecentColors] = useState<string[]>(['#000000', '#e5484d', '#3e63dd'])
@@ -351,6 +386,10 @@ export default function App() {
 
   const [selection, setSelection] = useState<EditorSelection | null>(null)
   const [clipboard, setClipboard] = useState<PixelClipboard | null>(null)
+  const [layerClipboard, setLayerClipboard] = useState<LayerClipboardEntry[]>([])
+  const [frameClipboard, setFrameClipboard] = useState<FrameClipboardEntry[]>([])
+  const [celClipboard, setCelClipboard] = useState<CelClipboardEntry[]>([])
+  const [activeTagId, setActiveTagId] = useState<Id | null>(null)
   const [draggedSwatch, setDraggedSwatch] = useState<string | null>(null)
   const [bucketDragLine, setBucketDragLine] = useState<{ start: Point; end: Point } | null>(null)
   const [gestureConfig, setGestureConfig] = useState<GestureConfig>({
@@ -445,7 +484,11 @@ export default function App() {
   const symmetryGroupsRef = useRef(symmetryGroups)
   const prefsRef = useRef(prefs)
   const referenceInputRef = useRef<HTMLInputElement | null>(null)
+  const refLayerInputRef = useRef<HTMLInputElement | null>(null)
+  const pendingRefImportLayerIdRef = useRef<Id | null>(null)
   const toastTimerRef = useRef<number | null>(null)
+  const activeTagIdRef = useRef(activeTagId)
+  const activeLayerOpacityRef = useRef(100)
 
   useEffect(() => { zoomRef.current = zoom }, [zoom])
   useEffect(() => { panStateRef.current = pan }, [pan])
@@ -464,6 +507,7 @@ export default function App() {
   useEffect(() => { brushOpacityRef.current = brushOpacity }, [brushOpacity])
   useEffect(() => { historyRef.current = history }, [history])
   useEffect(() => { symmetryOpenRef.current = symmetryOpen }, [symmetryOpen])
+  useEffect(() => { activeTagIdRef.current = activeTagId }, [activeTagId])
   useEffect(() => {
     if (tool !== 'selection' || selectionType !== 'polygon') {
       polygonDraftRef.current = []
@@ -481,6 +525,19 @@ export default function App() {
   const snapshot = history.present
   const documentModel = snapshot.document
   const { width, height } = documentModel.canvas
+
+  useEffect(() => {
+    setLiveLayerOpacity((curr) =>
+      curr !== null && curr.layerId !== snapshot.activeLayerId ? null : curr,
+    )
+  }, [snapshot.activeLayerId])
+
+  useEffect(() => {
+    if (activeTagId !== null) {
+      const exists = getAllFrameTags(documentModel).some((t) => t.id === activeTagId)
+      if (!exists) setActiveTagId(null)
+    }
+  }, [documentModel, activeTagId])
 
   const notify = useCallback((message: string) => {
     setStatus(message)
@@ -520,16 +577,36 @@ export default function App() {
     [notify],
   )
 
+  const effectiveDocumentModel = useMemo(() => {
+    if (
+      liveLayerOpacity !== null &&
+      liveLayerOpacity.layerId === snapshot.activeLayerId &&
+      documentModel.layers[liveLayerOpacity.layerId] !== undefined
+    ) {
+      return setLayerOpacity(documentModel, liveLayerOpacity.layerId, liveLayerOpacity.opacity)
+    }
+    return documentModel
+  }, [documentModel, liveLayerOpacity, snapshot.activeLayerId])
+
+  const activeLayerOpacity =
+    liveLayerOpacity !== null && liveLayerOpacity.layerId === snapshot.activeLayerId
+      ? liveLayerOpacity.opacity
+      : (documentModel.layers[snapshot.activeLayerId]?.opacity ?? 100)
+
+  useEffect(() => {
+    activeLayerOpacityRef.current = activeLayerOpacity
+  }, [activeLayerOpacity])
+
   const composite = useMemo(
-    () => compositeWithOnionSkin(documentModel, prefs.onionSkin),
-    [documentModel, prefs.onionSkin],
+    () => compositeWithOnionSkin(effectiveDocumentModel, prefs.onionSkin),
+    [effectiveDocumentModel, prefs.onionSkin],
   )
 
   const previewComposite = useMemo(() => {
-    if (!previewPlaying || documentModel.frames.length <= 1) return composite
-    const frame = documentModel.frames[previewFrameIdx % documentModel.frames.length]
-    return frame !== undefined ? compositeDocument(documentModel, frame.id) : composite
-  }, [composite, documentModel, previewPlaying, previewFrameIdx])
+    if (!previewPlaying || effectiveDocumentModel.frames.length <= 1) return composite
+    const frame = effectiveDocumentModel.frames[previewFrameIdx % effectiveDocumentModel.frames.length]
+    return frame !== undefined ? compositeDocument(effectiveDocumentModel, frame.id) : composite
+  }, [composite, effectiveDocumentModel, previewPlaying, previewFrameIdx])
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -542,23 +619,31 @@ export default function App() {
     })
   }, [composite, width, height, zoom, prefs.showPixelGrid, prefs.gridThreshold, prefs.tiledMode, prefs.theme])
 
-  // Main animation playback timer
+  // Main animation playback timer (respects active frame tag loop range when selected)
   useEffect(() => {
     if (!isPlaying || documentModel.frames.length <= 1) return
     const currentFrame = documentModel.frames.find((f) => f.id === documentModel.activeFrameId)
     const delay = currentFrame?.durationMs ?? 120
     const timer = window.setTimeout(() => {
       setHistory((current) => {
-        const frames = current.present.document.frames
+        const doc = current.present.document
+        const frames = doc.frames
         if (frames.length <= 1) return current
-        const idx = frames.findIndex((f) => f.id === current.present.document.activeFrameId)
-        const nextFrame = frames[(idx + 1) % frames.length]
+        const tag =
+          activeTagIdRef.current !== null
+            ? getAllFrameTags(doc).find((t) => t.id === activeTagIdRef.current)
+            : undefined
+        const loopStart = tag !== undefined ? Math.max(0, Math.min(frames.length - 1, tag.start)) : 0
+        const loopEnd = tag !== undefined ? Math.max(loopStart, Math.min(frames.length - 1, tag.end)) : frames.length - 1
+        const idx = frames.findIndex((f) => f.id === doc.activeFrameId)
+        const nextIdx = idx < loopStart || idx >= loopEnd ? loopStart : idx + 1
+        const nextFrame = frames[nextIdx]
         if (nextFrame === undefined) return current
         return {
           ...current,
           present: {
             ...current.present,
-            document: setActiveFrame(current.present.document, nextFrame.id),
+            document: setActiveFrame(doc, nextFrame.id),
           },
         }
       })
@@ -682,7 +767,7 @@ export default function App() {
       selection.mask,
     )
     commitDocument(
-      setCelBuffer(current.document, cel.id, commitWorkingBuffer(working)),
+      syncLinkedCelBuffer(current.document, cel.id, commitWorkingBuffer(working)),
       'Cut selection',
     )
   }, [selection, findActiveCel, commitDocument])
@@ -701,7 +786,7 @@ export default function App() {
       selection.mask,
     )
     commitDocument(
-      setCelBuffer(current.document, cel.id, commitWorkingBuffer(working)),
+      syncLinkedCelBuffer(current.document, cel.id, commitWorkingBuffer(working)),
       'Clear selection',
     )
   }, [selection, findActiveCel, commitDocument])
@@ -724,7 +809,7 @@ export default function App() {
       current.document.palette,
     )
     commitDocument(
-      setCelBuffer(current.document, cel.id, commitWorkingBuffer(working)),
+      syncLinkedCelBuffer(current.document, cel.id, commitWorkingBuffer(working)),
       'Paste pixels',
     )
   }, [clipboard, selection, findActiveCel, commitDocument])
@@ -993,12 +1078,16 @@ export default function App() {
 
   function beginStroke(point: Point): void {
     const current = historyRef.current.present
+    const layer = current.document.layers[current.activeLayerId]
+    if (layer?.kind === 'reference' || layer?.kind === 'group') {
+      setStatus(`Cannot draw on a ${layer.kind} layer`)
+      return
+    }
     const cel = current.activeLayerId ? findActiveCel(current) : null
     if (cel === null || cel.buffer.kind !== 'indexed8') {
       setStatus('Active layer has no editable cel')
       return
     }
-    const layer = current.document.layers[current.activeLayerId]
     if (layer?.locked) {
       setStatus('Layer is locked')
       return
@@ -1302,7 +1391,7 @@ export default function App() {
     const current = historyRef.current.present
     const baseDocument =
       session.colorDocument === current.document ? current.document : session.colorDocument
-    const nextDocument = setCelBuffer(
+    const nextDocument = syncLinkedCelBuffer(
       baseDocument,
       session.celId,
       commitWorkingBuffer(session.working),
@@ -1312,12 +1401,16 @@ export default function App() {
 
   function performBucketFillAt(startPt: Point, endPt: Point, colorHex: string): void {
     const current = historyRef.current.present
+    const layer = current.document.layers[current.activeLayerId]
+    if (layer?.kind === 'reference' || layer?.kind === 'group') {
+      setStatus(`Cannot fill a ${layer.kind} layer`)
+      return
+    }
     const cel = current.activeLayerId ? findActiveCel(current) : null
     if (cel === null || cel.buffer.kind !== 'indexed8') {
       setStatus('Active layer has no editable cel')
       return
     }
-    const layer = current.document.layers[current.activeLayerId]
     if (layer?.locked) {
       setStatus('Layer is locked')
       return
@@ -1352,7 +1445,7 @@ export default function App() {
       setStatus('Nothing to fill')
       return
     }
-    const nextDocument = setCelBuffer(
+    const nextDocument = syncLinkedCelBuffer(
       workingDoc,
       cel.id,
       commitWorkingBuffer(working),
@@ -1586,7 +1679,7 @@ export default function App() {
           threeFingerSlideRef.current = {
             originCenter: { x: cx, y: cy },
             startSize: brushSizeRef.current,
-            startOpacity: brushOpacityRef.current,
+            startOpacity: activeLayerOpacityRef.current,
             frameSwitched: false,
           }
           return
@@ -1851,7 +1944,11 @@ export default function App() {
           notify(dx < 0 ? 'Next frame' : 'Previous frame')
         } else if (prefsRef.current.threeFingerSlide === 'size-opacity') {
           setBrushSize(Math.max(1, Math.min(32, Math.round(slide.startSize + dx / 14))))
-          setBrushOpacity(Math.max(0, Math.min(100, Math.round(slide.startOpacity - dy / 2))))
+          const nextOpacity = Math.max(0, Math.min(100, Math.round(slide.startOpacity - dy / 2)))
+          setLiveLayerOpacity({
+            layerId: historyRef.current.present.activeLayerId,
+            opacity: nextOpacity,
+          })
         }
       }
       return
@@ -2029,7 +2126,15 @@ export default function App() {
     if (event.pointerType === 'touch') {
       touchesRef.current.delete(event.pointerId)
       if (touchesRef.current.size < 2) gestureRef.current = null
-      if (touchesRef.current.size < 3) threeFingerSlideRef.current = null
+      if (touchesRef.current.size < 3) {
+        if (threeFingerSlideRef.current !== null) {
+          threeFingerSlideRef.current = null
+          setLiveLayerOpacity((curr) => {
+            if (curr !== null) changeLayerOpacity(curr.layerId, curr.opacity)
+            return null
+          })
+        }
+      }
 
       if (touchesRef.current.size === 0 && touchTapStateRef.current !== null) {
         const st = touchTapStateRef.current
@@ -2152,13 +2257,13 @@ export default function App() {
           )
           setSelection(shiftEditorSelectionMask(mv.selectionSnapshot, mv.lastDx, mv.lastDy))
           commitDocument(
-            setCelBuffer(current.document, mv.celId, commitWorkingBuffer(working)),
+            syncLinkedCelBuffer(current.document, mv.celId, commitWorkingBuffer(working)),
             `Move selection (${mv.lastDx}, ${mv.lastDy})`,
           )
         } else {
           shiftWorkingBuffer(working, width, height, mv.lastDx, mv.lastDy, current.document.palette)
           commitDocument(
-            setCelBuffer(current.document, mv.celId, commitWorkingBuffer(working)),
+            syncLinkedCelBuffer(current.document, mv.celId, commitWorkingBuffer(working)),
             `Move layer (${mv.lastDx}, ${mv.lastDy})`,
           )
         }
@@ -2243,40 +2348,99 @@ export default function App() {
   }
 
   // Layer actions
-  function addEditorLayer(): void {
+  function addEditorLayer(kind: LayerKind = 'raster'): void {
     const current = historyRef.current.present
-    const nextDocument = addLayer(current.document, {
-      name: `Layer ${current.document.rootLayerIds.length + 1}`,
-      kind: 'raster',
+    const labelPrefix =
+      kind === 'group'
+        ? 'Group'
+        : kind === 'reference'
+          ? 'Reference'
+          : kind === 'tilemap'
+            ? 'Tilemap'
+            : kind === 'magic'
+              ? 'Magic'
+              : 'Layer'
+    const res = addLayerAboveActive(current.document, current.activeLayerId, kind, {
+      name: `${labelPrefix} ${Object.keys(current.document.layers).length + 1}`,
     })
-    const newLayerId = nextDocument.rootLayerIds[nextDocument.rootLayerIds.length - 1]
-    if (newLayerId === undefined) return
-    commitDocument({ document: nextDocument, activeLayerId: newLayerId }, 'Add layer')
-  }
-
-  function duplicateEditorLayer(): void {
-    const current = historyRef.current.present
-    const res = duplicateLayerInDocument(current.document, current.activeLayerId)
-    if (res === null) return
     commitDocument(
       { document: res.document, activeLayerId: res.newLayerId },
-      'Duplicate layer',
+      `Add ${labelPrefix.toLowerCase()}`,
+    )
+    if (kind === 'reference') {
+      pendingRefImportLayerIdRef.current = res.newLayerId
+      refLayerInputRef.current?.click()
+    }
+  }
+
+  function handleImportReferenceLayer(layerId: Id): void {
+    pendingRefImportLayerIdRef.current = layerId
+    refLayerInputRef.current?.click()
+  }
+
+  function handleReferenceLayerFileChange(files: FileList | null): void {
+    const file = files?.[0]
+    const targetLayerId = pendingRefImportLayerIdRef.current ?? historyRef.current.present.activeLayerId
+    pendingRefImportLayerIdRef.current = null
+    if (file === undefined) return
+    const doc = historyRef.current.present.document
+    void decodeImageFileToReferenceFrames(file, doc.canvas.width, doc.canvas.height).then((frames) => {
+      if (frames.length === 0) {
+        notify(`Could not decode reference "${file.name}"`)
+        return
+      }
+      const current = historyRef.current.present
+      const targetLayer = current.document.layers[targetLayerId]
+      if (targetLayer?.kind !== 'reference') return
+      const existingRef = targetLayer.referenceConfig
+      commitDocument(
+        {
+          ...current,
+          document: setLayerMetadata(current.document, targetLayerId, {
+            referenceConfig: {
+              frames,
+              offsetX: existingRef?.offsetX ?? 0,
+              offsetY: existingRef?.offsetY ?? 0,
+              scale: existingRef?.scale ?? 1,
+            },
+          }),
+        },
+        `Imported reference "${file.name}"`,
+      )
+    })
+  }
+
+  function duplicateEditorLayers(layerIds: readonly Id[]): void {
+    const current = historyRef.current.present
+    const targetIds = layerIds.length > 0 ? layerIds : [current.activeLayerId]
+    let doc = current.document
+    let lastCreatedId = current.activeLayerId
+    for (const id of targetIds) {
+      const res = duplicateLayerInDocument(doc, id)
+      if (res !== null) {
+        doc = res.document
+        lastCreatedId = res.newLayerId
+      }
+    }
+    if (doc === current.document) return
+    commitDocument(
+      { document: doc, activeLayerId: lastCreatedId },
+      targetIds.length > 1 ? 'Duplicate layers' : 'Duplicate layer',
     )
   }
 
-  function deleteEditorLayer(): void {
+  function deleteEditorLayers(layerIds: readonly Id[]): void {
     const current = historyRef.current.present
-    if (isBaseLayer(current.document, current.activeLayerId)) {
-      setStatus('The base layer cannot be deleted')
+    const targetIds = layerIds.length > 0 ? layerIds : [current.activeLayerId]
+    const res = deleteLayersInDocument(current.document, targetIds)
+    if (res.deletedCount === 0) {
+      if (res.skippedBase) setStatus('The base layer cannot be deleted')
       return
     }
-    const remaining = current.document.rootLayerIds.filter(
-      (id) => id !== current.activeLayerId,
+    commitDocument(
+      { document: res.document, activeLayerId: res.nextActiveLayerId },
+      res.deletedCount > 1 ? `Delete ${res.deletedCount} layers` : 'Delete layer',
     )
-    const nextLayerId = remaining[remaining.length - 1]
-    if (nextLayerId === undefined) return
-    const nextDocument = removeLayer(current.document, current.activeLayerId)
-    commitDocument({ document: nextDocument, activeLayerId: nextLayerId }, 'Delete layer')
   }
 
   function moveEditorLayer(layerId: Id, direction: 1 | -1): void {
@@ -2301,33 +2465,78 @@ export default function App() {
     commitDocument({ ...current, document: nextDocument }, 'Move layer')
   }
 
-  function toggleLayerVisibility(layerId: Id): void {
+  function reorderEditorLayers(
+    layerIds: readonly Id[],
+    targetParentId: Id | null,
+    targetIndex: number,
+  ): void {
     const current = historyRef.current.present
-    const layer = current.document.layers[layerId]
-    if (layer === undefined) return
+    const nextDocument = reorderLayersInDocument(
+      current.document,
+      layerIds,
+      targetParentId,
+      targetIndex,
+    )
+    if (nextDocument === current.document) return
+    commitDocument({ ...current, document: nextDocument }, 'Reorder layers')
+  }
+
+  function toggleLayerVisibility(layerIds: readonly Id[]): void {
+    if (layerIds.length === 0) return
+    const current = historyRef.current.present
+    const first = current.document.layers[layerIds[0]!]
+    if (first === undefined) return
+    const nextVisible = !first.visible
+    let doc = current.document
+    for (const id of layerIds) {
+      if (doc.layers[id] !== undefined) {
+        doc = setLayerVisibility(doc, id, nextVisible)
+      }
+    }
     commitDocument(
-      { ...current, document: setLayerVisibility(current.document, layerId, !layer.visible) },
+      { ...current, document: doc },
       'Toggle layer visibility',
     )
   }
 
-  function toggleLayerLocked(layerId: Id): void {
+  function toggleLayerLocked(layerIds: readonly Id[]): void {
+    if (layerIds.length === 0) return
     const current = historyRef.current.present
-    const layer = current.document.layers[layerId]
-    if (layer === undefined) return
+    const first = current.document.layers[layerIds[0]!]
+    if (first === undefined) return
+    const nextLocked = !first.locked
+    let doc = current.document
+    for (const id of layerIds) {
+      if (doc.layers[id] !== undefined) {
+        doc = setLayerLocked(doc, id, nextLocked)
+      }
+    }
     commitDocument(
-      { ...current, document: setLayerLocked(current.document, layerId, !layer.locked) },
-      layer.locked ? 'Unlock layer' : 'Lock layer',
+      { ...current, document: doc },
+      nextLocked ? 'Lock layer' : 'Unlock layer',
     )
   }
 
   function toggleLayerAlphaLock(layerId: Id): void {
     const current = historyRef.current.present
     const layer = current.document.layers[layerId]
-    if (layer === undefined || layer.kind !== 'raster') return
+    if (layer === undefined || (layer.kind !== 'raster' && layer.kind !== 'tilemap' && layer.kind !== 'magic')) return
     commitDocument(
       { ...current, document: setLayerAlphaLock(current.document, layerId, !layer.alphaLock) },
       layer.alphaLock ? 'Alpha lock off' : 'Alpha lock on',
+    )
+  }
+
+  function toggleGroupCollapsed(groupId: Id): void {
+    const current = historyRef.current.present
+    const layer = current.document.layers[groupId]
+    if (layer === undefined || layer.kind !== 'group') return
+    commitDocument(
+      {
+        ...current,
+        document: setLayerCollapsed(current.document, groupId, !(layer.collapsed ?? false)),
+      },
+      layer.collapsed ? 'Expand group' : 'Collapse group',
     )
   }
 
@@ -2357,6 +2566,33 @@ export default function App() {
     commitDocument({ ...current, document: nextDoc }, `Blend mode: ${blend}`)
   }
 
+  function handleChangeLayerColorTag(layerId: Id, colorTag: string | null): void {
+    const current = historyRef.current.present
+    if (current.document.layers[layerId] === undefined) return
+    commitDocument(
+      { ...current, document: setLayerColorTag(current.document, layerId, colorTag) },
+      'Update layer color tag',
+    )
+  }
+
+  function handleUpdateTilemapConfig(layerId: Id, cfg: TilemapLayerConfig): void {
+    const current = historyRef.current.present
+    if (current.document.layers[layerId] === undefined) return
+    commitDocument(
+      { ...current, document: setLayerMetadata(current.document, layerId, { tilemapConfig: cfg }) },
+      'Update tilemap settings',
+    )
+  }
+
+  function handleUpdateMagicConfig(layerId: Id, cfg: MagicLayerConfig): void {
+    const current = historyRef.current.present
+    if (current.document.layers[layerId] === undefined) return
+    commitDocument(
+      { ...current, document: setLayerMetadata(current.document, layerId, { magicConfig: cfg }) },
+      'Update magic layer settings',
+    )
+  }
+
   function handleMergeLayerDown(layerId: Id): void {
     const current = historyRef.current.present
     const merged = mergeLayerDown(current.document, layerId)
@@ -2367,6 +2603,82 @@ export default function App() {
     commitDocument(
       { document: merged.document, activeLayerId: merged.nextActiveLayerId },
       'Merged layer down',
+    )
+  }
+
+  function handleMergeSelectedLayers(layerIds: readonly Id[]): void {
+    const current = historyRef.current.present
+    const merged = mergeSelectedLayers(current.document, layerIds)
+    if (merged === null) return
+    commitDocument(
+      { document: merged.document, activeLayerId: merged.nextActiveLayerId },
+      'Merged selected layers',
+    )
+  }
+
+  function handleGroupLayers(layerIds: readonly Id[]): void {
+    const current = historyRef.current.present
+    const res = groupLayersInDocument(current.document, layerIds)
+    if (res === null) return
+    commitDocument(
+      { document: res.document, activeLayerId: res.groupId },
+      'Grouped layers',
+    )
+  }
+
+  function handleUngroupLayer(groupId: Id): void {
+    const current = historyRef.current.present
+    const res = ungroupLayerInDocument(current.document, groupId)
+    if (res === null) return
+    commitDocument(
+      { document: res.document, activeLayerId: res.nextActiveLayerId },
+      'Ungrouped layers',
+    )
+  }
+
+  function handleRasterizeLayer(layerId: Id): void {
+    const current = historyRef.current.present
+    const res = rasterizeLayerInDocument(current.document, layerId)
+    if (res === null) return
+    commitDocument(
+      { document: res.document, activeLayerId: res.newLayerId },
+      'Rasterized layer',
+    )
+  }
+
+  function handleCopyLayers(layerIds: readonly Id[]): void {
+    const current = historyRef.current.present
+    const entries = copyLayersToClipboard(current.document, layerIds)
+    if (entries.length === 0) return
+    setLayerClipboard(entries)
+    notify(`Copied ${entries.length} layer${entries.length > 1 ? 's' : ''}`)
+  }
+
+  function handleCutLayers(layerIds: readonly Id[]): void {
+    const current = historyRef.current.present
+    const entries = copyLayersToClipboard(current.document, layerIds)
+    if (entries.length === 0) return
+    setLayerClipboard(entries)
+    const res = deleteLayersInDocument(current.document, layerIds)
+    if (res.deletedCount > 0) {
+      commitDocument(
+        { document: res.document, activeLayerId: res.nextActiveLayerId },
+        `Cut ${res.deletedCount} layer${res.deletedCount > 1 ? 's' : ''}`,
+      )
+    } else if (res.skippedBase) {
+      notify('Copied base layer (base layer cannot be deleted)')
+    }
+  }
+
+  function handlePasteLayers(): void {
+    if (layerClipboard.length === 0) return
+    const current = historyRef.current.present
+    const res = pasteLayersFromClipboard(current.document, layerClipboard, current.activeLayerId)
+    const lastId = res.pastedLayerIds[res.pastedLayerIds.length - 1]
+    if (lastId === undefined) return
+    commitDocument(
+      { document: res.document, activeLayerId: lastId },
+      `Pasted ${res.pastedLayerIds.length} layer${res.pastedLayerIds.length > 1 ? 's' : ''}`,
     )
   }
 
@@ -2415,29 +2727,105 @@ export default function App() {
     commitDocument({ ...current, document: doc }, anyUnlocked ? 'Lock all layers' : 'Unlock all layers')
   }
 
-  // Frame actions
-  function addEditorFrame(): void {
+  function toggleLayerLinkOnDuplicate(layerId: Id): void {
     const current = historyRef.current.present
+    const layer = current.document.layers[layerId]
+    if (layer === undefined) return
+    const nextVal = !(layer.linkOnDuplicate ?? false)
     commitDocument(
-      { ...current, document: addFrame(current.document) },
-      'Add frame',
+      { ...current, document: setLayerLinkOnDuplicate(current.document, layerId, nextVal) },
+      nextVal ? 'Link cels on duplicate ON' : 'Link cels on duplicate OFF',
     )
   }
 
-  function duplicateEditorFrame(): void {
+  // Frame, Tag & Cel actions
+  function addEditorFrames(afterFrameIds: readonly Id[]): void {
     const current = historyRef.current.present
+    let doc = current.document
+    const indices = afterFrameIds
+      .map((id) => doc.frames.findIndex((f) => f.id === id))
+      .filter((i) => i >= 0)
+      .sort((a, b) => a - b)
+    if (indices.length === 0) {
+      commitDocument({ ...current, document: addFrame(doc) }, 'Add frame')
+      return
+    }
+    let offset = 0
+    for (const idx of indices) {
+      const insertAt = idx + 1 + offset
+      doc = addFrame(doc, { insertAt, activate: true })
+      offset += 1
+    }
+    commitDocument({ ...current, document: doc }, indices.length > 1 ? 'Add frames' : 'Add frame')
+  }
+
+  function duplicateEditorFrames(frameIds: readonly Id[]): void {
+    const current = historyRef.current.present
+    const doc = current.document
+    const targets = doc.frames.filter((f) => frameIds.includes(f.id))
+    if (targets.length === 0) {
+      commitDocument(
+        { ...current, document: duplicateFrame(doc, doc.activeFrameId) },
+        'Duplicate frame',
+      )
+      return
+    }
+    const maxIdx = Math.max(...targets.map((f) => doc.frames.findIndex((df) => df.id === f.id)))
+    let next = doc
+    let insertAt = maxIdx + 1
+    for (const f of targets) {
+      next = duplicateFrame(next, f.id, { insertAt })
+      insertAt += 1
+    }
     commitDocument(
-      { ...current, document: duplicateFrame(current.document, current.document.activeFrameId) },
-      'Duplicate frame',
+      { ...current, document: next },
+      targets.length > 1 ? `Duplicate ${targets.length} frames` : 'Duplicate frame',
     )
   }
 
-  function deleteEditorFrame(): void {
+  function deleteEditorFrames(frameIds: readonly Id[]): void {
     const current = historyRef.current.present
     if (current.document.frames.length <= 1) return
+    const next = deleteFramesInDocument(current.document, frameIds)
+    if (next === current.document) return
     commitDocument(
-      { ...current, document: removeFrame(current.document, current.document.activeFrameId) },
-      'Delete frame',
+      { ...current, document: next },
+      frameIds.length > 1 ? 'Delete frames' : 'Delete frame',
+    )
+  }
+
+  function handleCopyFrames(frameIds: readonly Id[]): void {
+    const current = historyRef.current.present
+    const entries = copyFramesToClipboard(current.document, frameIds)
+    if (entries.length === 0) return
+    setFrameClipboard(entries)
+    notify(`Copied ${entries.length} frame${entries.length > 1 ? 's' : ''}`)
+  }
+
+  function handleCutFrames(frameIds: readonly Id[]): void {
+    const current = historyRef.current.present
+    const entries = copyFramesToClipboard(current.document, frameIds)
+    if (entries.length === 0) return
+    setFrameClipboard(entries)
+    if (current.document.frames.length <= entries.length) {
+      notify('Copied frame (cannot delete the last remaining frame)')
+      return
+    }
+    const next = deleteFramesInDocument(current.document, frameIds)
+    commitDocument(
+      { ...current, document: next },
+      `Cut ${entries.length} frame${entries.length > 1 ? 's' : ''}`,
+    )
+  }
+
+  function handlePasteFrames(afterFrameId: Id): void {
+    if (frameClipboard.length === 0) return
+    const current = historyRef.current.present
+    const res = pasteFramesFromClipboard(current.document, frameClipboard, afterFrameId)
+    if (res.pastedFrameIds.length === 0) return
+    commitDocument(
+      { ...current, document: res.document },
+      `Pasted ${res.pastedFrameIds.length} frame${res.pastedFrameIds.length > 1 ? 's' : ''}`,
     )
   }
 
@@ -2464,15 +2852,163 @@ export default function App() {
     if (target !== undefined) selectEditorFrame(target.id)
   }
 
-  function changeFrameDuration(frameId: Id, durationMs: number): void {
+  function changeFramesDuration(frameIds: readonly Id[], durationMs: number): void {
     const current = historyRef.current.present
+    const idSet = new Set(frameIds.length > 0 ? frameIds : [current.document.activeFrameId])
     const nextFrames = current.document.frames.map((f) =>
-      f.id === frameId ? { ...f, durationMs } : f,
+      idSet.has(f.id) ? { ...f, durationMs } : f,
     )
     commitDocument(
       { ...current, document: { ...current.document, frames: nextFrames } },
       `Frame duration ${durationMs}ms`,
     )
+  }
+
+  function handleSelectTag(tagId: Id | null): void {
+    setActiveTagId(tagId)
+    if (tagId === null) return
+    const current = historyRef.current.present
+    const tag = getAllFrameTags(current.document).find((t) => t.id === tagId)
+    if (tag === undefined) return
+    const activeIdx = current.document.frames.findIndex(
+      (f) => f.id === current.document.activeFrameId,
+    )
+    if (activeIdx < tag.start || activeIdx > tag.end) {
+      const targetFrame = current.document.frames[tag.start]
+      if (targetFrame !== undefined) selectEditorFrame(targetFrame.id)
+    }
+    notify(`Tag "${tag.label}" (${tag.start + 1}-${tag.end + 1})`)
+  }
+
+  function handleCreateFrameTag(label: string, color: string, start: number, end: number): void {
+    const current = historyRef.current.present
+    const nextDoc = addFrameTag(current.document, { label, color, start, end })
+    const created = getAllFrameTags(nextDoc).slice(-1)[0]
+    commitDocument({ ...current, document: nextDoc }, `Tagged frames "${label}"`)
+    if (created !== undefined) setActiveTagId(created.id)
+  }
+
+  function handleUpdateFrameTag(
+    tagId: Id,
+    patch: { readonly label: string; readonly color: string; readonly start: number; readonly end: number },
+  ): void {
+    const current = historyRef.current.present
+    commitDocument(
+      { ...current, document: updateFrameTag(current.document, tagId, patch) },
+      `Updated tag "${patch.label}"`,
+    )
+  }
+
+  function handleDeleteFrameTag(tagId: Id): void {
+    const current = historyRef.current.present
+    if (activeTagId === tagId) setActiveTagId(null)
+    commitDocument(
+      { ...current, document: removeFrameTag(current.document, tagId) },
+      'Deleted frame tag',
+    )
+  }
+
+  function handleChangeCelOpacity(coords: readonly CelCoord[], opacity: number): void {
+    const current = historyRef.current.present
+    let doc = current.document
+    for (const c of coords) {
+      const cel = findCel(doc, c.layerId, c.frameId)
+      if (cel !== null) doc = setCelOpacity(doc, cel.id, opacity)
+    }
+    if (doc !== current.document) {
+      commitDocument({ ...current, document: doc }, `Cel opacity ${opacity}%`)
+    }
+  }
+
+  function handleChangeCelZIndex(coords: readonly CelCoord[], zIndex: number | null): void {
+    const current = historyRef.current.present
+    let doc = current.document
+    for (const c of coords) {
+      const cel = findCel(doc, c.layerId, c.frameId)
+      if (cel !== null) doc = setCelZIndexOverride(doc, cel.id, zIndex)
+    }
+    if (doc !== current.document) {
+      commitDocument(
+        { ...current, document: doc },
+        zIndex === null ? 'Reset cel Z-index' : `Cel Z-index ${zIndex}`,
+      )
+    }
+  }
+
+  function handleChangeCelCustomData(coords: readonly CelCoord[], customData: string | null): void {
+    const current = historyRef.current.present
+    let doc = current.document
+    for (const c of coords) {
+      const cel = findCel(doc, c.layerId, c.frameId)
+      if (cel !== null) doc = setCelCustomData(doc, cel.id, customData)
+    }
+    if (doc !== current.document) {
+      commitDocument({ ...current, document: doc }, 'Update cel custom data')
+    }
+  }
+
+  function handleShiftCels(coords: readonly CelCoord[], delta: -1 | 1, swapping: boolean): void {
+    const current = historyRef.current.present
+    const nextDoc = shiftCelsInDocument(current.document, coords, delta, swapping)
+    if (nextDoc !== current.document) {
+      commitDocument(
+        { ...current, document: nextDoc },
+        `Shift cel(s) ${delta < 0 ? 'left' : 'right'}${swapping ? ' (swap)' : ''}`,
+      )
+    }
+  }
+
+  function handleLinkCels(coords: readonly CelCoord[]): void {
+    const current = historyRef.current.present
+    const nextDoc = linkSelectedCels(current.document, coords)
+    if (nextDoc !== current.document) {
+      commitDocument({ ...current, document: nextDoc }, 'Linked cel(s)')
+    }
+  }
+
+  function handleUnlinkCels(coords: readonly CelCoord[]): void {
+    const current = historyRef.current.present
+    const nextDoc = unlinkSelectedCels(current.document, coords)
+    if (nextDoc !== current.document) {
+      commitDocument({ ...current, document: nextDoc }, 'Unlinked cel(s)')
+    }
+  }
+
+  function handleCopyCels(coords: readonly CelCoord[]): void {
+    const current = historyRef.current.present
+    const entries = copyCelsToClipboard(current.document, coords)
+    if (entries.length === 0) return
+    setCelClipboard(entries)
+    notify(`Copied ${entries.length} cel${entries.length > 1 ? 's' : ''}`)
+  }
+
+  function handleCutCels(coords: readonly CelCoord[]): void {
+    const current = historyRef.current.present
+    const entries = copyCelsToClipboard(current.document, coords)
+    if (entries.length === 0) return
+    setCelClipboard(entries)
+    const nextDoc = deleteCelsAndShiftLeft(current.document, coords)
+    commitDocument(
+      { ...current, document: nextDoc },
+      `Cut ${entries.length} cel${entries.length > 1 ? 's' : ''}`,
+    )
+  }
+
+  function handlePasteCels(coords: readonly CelCoord[]): void {
+    if (celClipboard.length === 0) return
+    const current = historyRef.current.present
+    const nextDoc = pasteCelsFromClipboard(current.document, celClipboard, coords)
+    if (nextDoc !== current.document) {
+      commitDocument({ ...current, document: nextDoc }, 'Pasted cel(s)')
+    }
+  }
+
+  function handleDeleteCels(coords: readonly CelCoord[]): void {
+    const current = historyRef.current.present
+    const nextDoc = deleteCelsAndShiftLeft(current.document, coords)
+    if (nextDoc !== current.document) {
+      commitDocument({ ...current, document: nextDoc }, 'Delete & shift cel(s) left')
+    }
   }
 
   // Additional pixel-art tools
@@ -2486,7 +3022,7 @@ export default function App() {
     const working = createWorkingFromImmutable(cel.buffer)
     fn(working, current.document)
     commitDocument(
-      setCelBuffer(current.document, cel.id, commitWorkingBuffer(working)),
+      syncLinkedCelBuffer(current.document, cel.id, commitWorkingBuffer(working)),
       label,
     )
   }
@@ -2513,7 +3049,7 @@ export default function App() {
       return
     }
     commitDocument(
-      setCelBuffer(res.document, cel.id, commitWorkingBuffer(working)),
+      syncLinkedCelBuffer(res.document, cel.id, commitWorkingBuffer(working)),
       'Applied 1px pixel outline',
     )
   }
@@ -2539,7 +3075,7 @@ export default function App() {
       return
     }
     commitDocument(
-      setCelBuffer(prevRes.document, cel.id, commitWorkingBuffer(working)),
+      syncLinkedCelBuffer(prevRes.document, cel.id, commitWorkingBuffer(working)),
       `Replaced ${previousColor.toUpperCase()} with ${activeColor.toUpperCase()}`,
     )
   }
@@ -3166,18 +3702,18 @@ export default function App() {
           />
         </header>
 
-        {/* B3: LEFT STROKE SLIDER RAIL */}
+        {/* B3: LEFT SIZE & ACTIVE LAYER OPACITY SLIDER RAIL */}
         <aside
-          className={`slider-rail ${
-            tool === 'brush' || tool === 'eraser' || tool === 'line' || tool === 'rect' || tool === 'fill'
-              ? ''
-              : 'inactive-stroke'
-          }`}
-          aria-label="Stroke controls"
+          className="slider-rail"
+          aria-label="Size and opacity controls"
           data-testid="slider-rail"
         >
           <div
-            className="vslider"
+            className={`vslider ${
+              tool === 'brush' || tool === 'eraser' || tool === 'line' || tool === 'rect' || tool === 'fill'
+                ? ''
+                : 'inactive-stroke'
+            }`}
             title="Stroke size ([ / ]) · Tap readout for bookmarks · Swipe slider sideways for Size Board"
           >
             <div className="slider-head-row">
@@ -3254,26 +3790,37 @@ export default function App() {
           </button>
 
           {prefs.showOpacity ? (
-            <div className="vslider" title="Stroke opacity. 0% erases on drawing tools; <100% dithers.">
+            <div
+              className="vslider"
+              title={`Active layer (${activeLayer?.name ?? 'Layer'}) opacity · Tap readout for bookmarks`}
+            >
               <button
                 type="button"
                 className={`slider-val-btn tabular ${bookmarkPopover === 'opacity' ? 'active' : ''}`}
                 data-testid="brush-opacity-value"
-                aria-label="Opacity bookmarks"
+                aria-label="Active layer opacity bookmarks"
                 onClick={() =>
                   setBookmarkPopover((curr) => (curr === 'opacity' ? null : 'opacity'))
                 }
               >
-                {brushOpacity}%
+                {activeLayerOpacity}%
               </button>
               <VerticalPixelSlider
                 testId="brush-opacity"
-                ariaLabel="Stroke opacity"
+                ariaLabel="Active layer opacity"
                 min={0}
                 max={100}
-                value={brushOpacity}
+                value={activeLayerOpacity}
                 bookmarks={prefs.opacityBookmarks}
-                onChange={setBrushOpacity}
+                onChange={(val) => {
+                  if (activeLayer !== undefined) {
+                    setLiveLayerOpacity({ layerId: snapshot.activeLayerId, opacity: val })
+                  }
+                }}
+                onCommit={(val) => {
+                  setLiveLayerOpacity(null)
+                  changeLayerOpacity(snapshot.activeLayerId, val)
+                }}
               />
             </div>
           ) : null}
@@ -3331,12 +3878,15 @@ export default function App() {
 
         <SliderBookmarkPopover
           open={bookmarkPopover === 'opacity'}
-          label="Opacity"
+          label="Layer Opacity"
           unit="%"
-          currentValue={brushOpacity}
+          currentValue={activeLayerOpacity}
           bookmarks={prefs.opacityBookmarks}
           topOffsetPx={220}
-          onSelectValue={(val) => setBrushOpacity(val)}
+          onSelectValue={(val) => {
+            setLiveLayerOpacity(null)
+            changeLayerOpacity(snapshot.activeLayerId, val)
+          }}
           onAddBookmark={(val) =>
             setPrefs((p) => ({
               ...p,
@@ -4188,10 +4738,14 @@ export default function App() {
 
           <TimelinePanel
             open={layersOpen}
-            documentModel={documentModel}
+            documentModel={effectiveDocumentModel}
             activeLayerId={snapshot.activeLayerId}
+            activeTagId={activeTagId}
             isPlaying={isPlaying}
             onionEnabled={prefs.onionSkin.enabled}
+            canPasteLayers={layerClipboard.length > 0}
+            canPasteFrames={frameClipboard.length > 0}
+            canPasteCels={celClipboard.length > 0}
             dockHeight={dockHeight}
             onResizeHeight={setDockHeight}
             onToggleOpen={() => setLayersOpen((open) => !open)}
@@ -4201,22 +4755,40 @@ export default function App() {
             onToggleLayerVisibility={toggleLayerVisibility}
             onToggleLayerLocked={toggleLayerLocked}
             onToggleLayerAlphaLock={toggleLayerAlphaLock}
+            onToggleLayerLinkOnDuplicate={toggleLayerLinkOnDuplicate}
+            onToggleGroupCollapsed={toggleGroupCollapsed}
             onRenameLayer={renameEditorLayer}
             onChangeLayerOpacity={changeLayerOpacity}
             onChangeLayerBlendMode={handleChangeLayerBlendMode}
+            onChangeLayerColorTag={handleChangeLayerColorTag}
+            onUpdateTilemapConfig={handleUpdateTilemapConfig}
+            onUpdateMagicConfig={handleUpdateMagicConfig}
+            onImportReference={handleImportReferenceLayer}
             onMoveLayer={moveEditorLayer}
+            onReorderLayers={reorderEditorLayers}
             onAddLayer={addEditorLayer}
-            onDuplicateLayer={duplicateEditorLayer}
+            onDuplicateLayers={duplicateEditorLayers}
             onMergeLayerDown={handleMergeLayerDown}
-            onDeleteLayer={deleteEditorLayer}
+            onMergeSelectedLayers={handleMergeSelectedLayers}
+            onGroupLayers={handleGroupLayers}
+            onUngroupLayer={handleUngroupLayer}
+            onRasterizeLayer={handleRasterizeLayer}
+            onCopyLayers={handleCopyLayers}
+            onCutLayers={handleCutLayers}
+            onPasteLayers={handlePasteLayers}
+            onDeleteBaseAttempt={() => setStatus('The base layer cannot be deleted')}
+            onDeleteLayers={deleteEditorLayers}
             onToggleAllVisibility={toggleAllVisibility}
             onToggleAllLocked={toggleAllLocked}
             onSelectFrame={selectEditorFrame}
-            onAddFrame={addEditorFrame}
-            onDuplicateFrame={duplicateEditorFrame}
-            onDeleteFrame={deleteEditorFrame}
+            onAddFrames={addEditorFrames}
+            onDuplicateFrames={duplicateEditorFrames}
+            onDeleteFrames={deleteEditorFrames}
+            onCopyFrames={handleCopyFrames}
+            onCutFrames={handleCutFrames}
+            onPasteFrames={handlePasteFrames}
             onToggleLinkActiveCel={handleToggleLinkActiveCel}
-            onChangeFrameDuration={changeFrameDuration}
+            onChangeFrameDuration={changeFramesDuration}
             onTogglePlay={() => setIsPlaying((p) => !p)}
             onStepFrame={stepEditorFrame}
             onToggleOnion={() =>
@@ -4225,6 +4797,20 @@ export default function App() {
                 onionSkin: { ...p.onionSkin, enabled: !p.onionSkin.enabled },
               }))
             }
+            onSelectTag={handleSelectTag}
+            onCreateFrameTag={handleCreateFrameTag}
+            onUpdateFrameTag={handleUpdateFrameTag}
+            onDeleteFrameTag={handleDeleteFrameTag}
+            onChangeCelOpacity={handleChangeCelOpacity}
+            onChangeCelZIndex={handleChangeCelZIndex}
+            onChangeCelCustomData={handleChangeCelCustomData}
+            onShiftCels={handleShiftCels}
+            onLinkCels={handleLinkCels}
+            onUnlinkCels={handleUnlinkCels}
+            onCopyCels={handleCopyCels}
+            onCutCels={handleCutCels}
+            onPasteCels={handlePasteCels}
+            onDeleteCels={handleDeleteCels}
           />
         </section>
 
@@ -4319,6 +4905,18 @@ export default function App() {
           aria-label="Import reference images"
           onChange={(event) => {
             addReferenceFiles(event.target.files)
+            event.target.value = ''
+          }}
+        />
+
+        <input
+          ref={refLayerInputRef}
+          className="hidden-input"
+          type="file"
+          accept="image/*,.gif"
+          aria-label="Import reference layer image or GIF"
+          onChange={(event) => {
+            handleReferenceLayerFileChange(event.target.files)
             event.target.value = ''
           }}
         />

@@ -89,6 +89,7 @@ export interface LayerNode {
   readonly alphaLock: boolean
   readonly colorTag?: string | null
   readonly collapsed?: boolean
+  readonly linkOnDuplicate?: boolean
   readonly tilemapConfig?: TilemapLayerConfig
   readonly magicConfig?: MagicLayerConfig
   readonly referenceConfig?: ReferenceLayerConfig
@@ -102,6 +103,7 @@ export interface Cel {
   readonly opacity: number
   readonly zIndexOverride: number | null
   readonly linkedFrom: Id | null
+  readonly customData?: string | null
 }
 
 export interface Rect {
