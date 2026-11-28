@@ -12,6 +12,7 @@ import {
 } from './helpers'
 
 const RED = [229, 72, 77, 255] as const
+const BLUE = [62, 99, 221, 255] as const
 const PAPER = [255, 255, 255, 255] as const
 
 interface TouchPoint {
@@ -665,8 +666,37 @@ test.describe('expectation interface shell', () => {
     await page.getByTestId('settings').click()
     await page.getByRole('checkbox', { name: 'Contextual menu' }).uncheck()
     await expect(page.getByTestId('contextual-menu')).toBeHidden()
+    await page.getByRole('button', { name: 'Close settings' }).click()
+
+    // Expanding layers panel while contextual menu is hidden must not be blocked by corner toggles
+    await page.getByTestId('toggle-layers').click()
+    await expect(page.getByTestId('layer-row-0')).toBeVisible()
+
+    await page.getByTestId('settings').click()
     await page.getByRole('checkbox', { name: 'Contextual menu' }).check()
     await expect(page.getByTestId('contextual-menu')).toBeVisible()
+  })
+
+  test('layer panel expands vertically via resize handle on short and tablet viewports', async ({ page }) => {
+    for (const vp of [
+      { width: 1280, height: 720 },
+      { width: 768, height: 1024 },
+    ]) {
+      await page.setViewportSize(vp)
+      await openEditor(page)
+
+      const panel = page.getByTestId('layers-panel')
+      const beforeBox = (await panel.boundingBox())!
+      const handleBox = (await page.getByTestId('dock-height-handle').boundingBox())!
+
+      await page.mouse.move(handleBox.x + handleBox.width / 2, handleBox.y + handleBox.height / 2)
+      await page.mouse.down()
+      await page.mouse.move(handleBox.x + handleBox.width / 2, handleBox.y - 120, { steps: 6 })
+      await page.mouse.up()
+
+      const afterBox = (await panel.boundingBox())!
+      expect(afterBox.height).toBeGreaterThan(beforeBox.height + 60)
+    }
   })
 
   test('adapts across short laptop, tablet portrait, and mobile viewports without overflow', async ({ page }) => {
@@ -767,5 +797,58 @@ test.describe('expectation interface shell', () => {
     await page.getByTestId('redo').click()
     await expectPixel(page, 1, 5, RED)
     await expectPixel(page, 3, 5, RED)
+  })
+
+  test('group operations support New Empty Group, multi-select New Group, Merge Group, and Ungroup', async ({ page }) => {
+    await openEditor(page)
+
+    // Paint red on Layer 2
+    await page.getByTestId('active-color').fill('#e5484d')
+    await page.keyboard.press('Escape')
+    await dragPixels(page, { x: 2, y: 2 }, { x: 3, y: 2 })
+
+    // Add Layer 3 and paint blue
+    await page.getByTestId('add-layer').click()
+    await expect(page.getByTestId('layer-count')).toHaveText('3')
+    await page.getByTestId('active-color').fill('#3e63dd')
+    await page.keyboard.press('Escape')
+    await dragPixels(page, { x: 4, y: 2 }, { x: 5, y: 2 })
+
+    // 1. Clicking New Group with single selection adds an empty group
+    await page.getByTestId('add-group').click()
+    await expect(page.getByTestId('layer-count')).toHaveText('4')
+    await expect(page.getByTestId('layer-row-0')).toContainText('Group')
+    // Delete empty group to test multi-select New Group
+    await page.getByTestId('delete-layer').click()
+    await page.getByTestId('confirm-delete-layers').click()
+    await expect(page.getByTestId('layer-count')).toHaveText('3')
+
+    // 2. Multi-select Layer 3 (already active/selected) + Layer 2, then click New Group -> both move under new group
+    await page.getByTestId('layer-multiselect-toggle').click()
+    await page.getByTestId('layer-row-1').click()
+    await page.getByTestId('add-group').click()
+    // Root layers now: Group (with 2 children) + Base = 2 root layers
+    await expect(page.getByTestId('layer-count')).toHaveText('2')
+    await expect(page.getByTestId('layer-row-0')).toContainText('Group')
+    await expect(page.getByTestId('layer-row-1')).toContainText('Layer 3')
+    await expect(page.getByTestId('layer-row-2')).toContainText('Layer 2')
+
+    // 3. Activate contextual menu on Group and click Merge Group -> group remains, children merged into 1 layer
+    await page.getByTestId('layer-row-0').click()
+    await expect(page.getByTestId('ctx-layer-merge-group')).toBeVisible()
+    await page.getByTestId('ctx-layer-merge-group').click()
+    await expect(page.getByTestId('layer-count')).toHaveText('2')
+    await expect(page.getByTestId('layer-row-0')).toContainText('Group')
+    await expect(page.getByTestId('layer-row-3')).toHaveCount(0)
+    await expectPixel(page, 2, 2, RED)
+    await expectPixel(page, 4, 2, BLUE)
+
+    // 4. Re-open Group contextual menu: Merge Group is no longer shown (only 1 child), Ungroup dissolves group
+    await page.getByTestId('layer-row-0').click()
+    await expect(page.getByTestId('ctx-layer-merge-group')).toBeHidden()
+    await page.getByTestId('ctx-layer-ungroup').click()
+    await expect(page.getByTestId('layer-count')).toHaveText('2')
+    await expectPixel(page, 2, 2, RED)
+    await expectPixel(page, 4, 2, BLUE)
   })
 })

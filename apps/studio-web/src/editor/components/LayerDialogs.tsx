@@ -72,6 +72,7 @@ interface LayerContextMenuPopoverProps {
   readonly selectedCount: number
   readonly canMergeDown: boolean
   readonly canMergeSelected: boolean
+  readonly canMergeGroup: boolean
   readonly canGroup: boolean
   readonly canUngroup: boolean
   readonly canRasterize: boolean
@@ -81,6 +82,7 @@ interface LayerContextMenuPopoverProps {
   readonly onDuplicate: () => void
   readonly onMergeDown: () => void
   readonly onMergeSelected: () => void
+  readonly onMergeGroup: () => void
   readonly onGroup: () => void
   readonly onUngroup: () => void
   readonly onRasterize: () => void
@@ -97,6 +99,7 @@ export function LayerContextMenuPopover({
   selectedCount,
   canMergeDown,
   canMergeSelected,
+  canMergeGroup,
   canGroup,
   canUngroup,
   canRasterize,
@@ -106,6 +109,7 @@ export function LayerContextMenuPopover({
   onDuplicate,
   onMergeDown,
   onMergeSelected,
+  onMergeGroup,
   onGroup,
   onUngroup,
   onRasterize,
@@ -179,6 +183,19 @@ export function LayerContextMenuPopover({
           >
             <Icon name="merge" />
             <span>Merge Selected</span>
+          </button>
+        ) : canMergeGroup ? (
+          <button
+            type="button"
+            className="layer-ctx-item"
+            data-testid="ctx-layer-merge-group"
+            onClick={() => {
+              onMergeGroup()
+              onClose()
+            }}
+          >
+            <Icon name="merge" />
+            <span>Merge Group</span>
           </button>
         ) : canMergeDown ? (
           <button

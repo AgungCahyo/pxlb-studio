@@ -3067,23 +3067,23 @@ export function applySelectionMoveToMaterializedCel(
   return { working: outWorking, offCanvasPixels: Array.from(offCanvasMap.values()) }
 }
 
-/** Merge an upper raster layer onto the raster layer directly below it across all frames. */
+/** Merge an upper raster layer onto the raster layer directly below it (root or inside a group) across all frames. */
 export function mergeLayerDown(
   doc: ProjectDocument,
   upperLayerId: Id,
 ): { document: ProjectDocument; nextActiveLayerId: Id } | null {
-  const idx = doc.rootLayerIds.indexOf(upperLayerId)
-  if (idx <= 0) return null
-  const lowerLayerId = doc.rootLayerIds[idx - 1]
-  if (lowerLayerId === undefined) return null
   const upperLayer = doc.layers[upperLayerId]
+  if (upperLayer === undefined || upperLayer.kind !== 'raster') return null
+  const siblings =
+    upperLayer.parentId === null
+      ? doc.rootLayerIds
+      : (doc.layers[upperLayer.parentId]?.children ?? [])
+  const idx = siblings.indexOf(upperLayerId)
+  if (idx <= 0) return null
+  const lowerLayerId = siblings[idx - 1]
+  if (lowerLayerId === undefined) return null
   const lowerLayer = doc.layers[lowerLayerId]
-  if (
-    upperLayer === undefined ||
-    lowerLayer === undefined ||
-    upperLayer.kind !== 'raster' ||
-    lowerLayer.kind !== 'raster'
-  ) {
+  if (lowerLayer === undefined || lowerLayer.kind !== 'raster') {
     return null
   }
 
@@ -3246,6 +3246,133 @@ export function mergeSelectedLayers(
   return { document: nextDoc, nextActiveLayerId: targetLayerId }
 }
 
+/**
+ * Merge all children of a group (> 1 child) into a single raster layer kept inside the group,
+ * preserving the group container and its own opacity, blend mode, visibility, and lock state.
+ */
+export function mergeGroupInDocument(
+  doc: ProjectDocument,
+  groupId: Id,
+): { document: ProjectDocument; nextActiveLayerId: Id } | null {
+  const group = doc.layers[groupId]
+  if (group === undefined || group.kind !== 'group' || group.children.length < 2) {
+    return null
+  }
+
+  const oldChildIds = [...group.children]
+  const firstChild = doc.layers[oldChildIds[0]!]
+  const mergedName =
+    oldChildIds
+      .map((id) => doc.layers[id])
+      .find((l) => l !== undefined && l.visible)?.name ??
+    firstChild?.name ??
+    `${group.name} Merged`
+
+  const hasReferenceChild = oldChildIds.some((id) => doc.layers[id]?.kind === 'reference')
+  const { width, height } = doc.canvas
+  const totalPixels = width * height
+
+  let nextDoc = addLayer(doc, {
+    name: mergedName,
+    kind: 'raster',
+    parentId: groupId,
+    opacity: 100,
+    blend: 'normal',
+    visible: true,
+    locked: false,
+    alphaLock: false,
+  })
+  const updatedGroup = nextDoc.layers[groupId]
+  const mergedChildId = updatedGroup?.children[updatedGroup.children.length - 1]
+  if (mergedChildId === undefined) return null
+
+  for (let frameIndex = 0; frameIndex < doc.frames.length; frameIndex += 1) {
+    const frame = doc.frames[frameIndex]!
+    const dstCel = findCel(nextDoc, mergedChildId, frame.id)
+    if (dstCel === null || dstCel.buffer.kind !== 'indexed8') continue
+
+    const visibleChildren = oldChildIds
+      .map((id) => doc.layers[id])
+      .filter((l): l is LayerNode => l !== undefined && l.visible && l.opacity > 0)
+
+    const canDirectIndexedMerge = visibleChildren.every((child) => {
+      if (child.kind !== 'raster' && child.kind !== 'tilemap') return false
+      if (child.opacity < 100 || child.blend !== 'normal') return false
+      if (child.clippingMask === true || Boolean(child.fxOutline)) return false
+      const c = findCel(doc, child.id, frame.id)
+      if (c === null || c.buffer.kind !== 'indexed8') return false
+      return (
+        c.opacity >= 100 &&
+        (c.offsetX ?? 0) === 0 &&
+        (c.offsetY ?? 0) === 0 &&
+        (c.offCanvasPixels?.length ?? 0) === 0
+      )
+    })
+
+    const working = createWorkingFromImmutable(dstCel.buffer)
+
+    if (canDirectIndexedMerge) {
+      for (const child of visibleChildren) {
+        const srcCel = findCel(doc, child.id, frame.id)
+        if (srcCel === null) continue
+        for (let p = 0; p < totalPixels; p += 1) {
+          const idx = srcCel.buffer.data.byteAt(p)
+          if (idx !== 0) {
+            writePaletteIndex(working, p, idx, nextDoc.palette)
+          }
+        }
+      }
+      nextDoc = setCelBuffer(nextDoc, dstCel.id, commitWorkingBuffer(working))
+      continue
+    }
+
+    const groupBuffer = new Uint8ClampedArray(totalPixels * 4)
+    let groupMask: Uint8Array | null = null
+    for (const childId of oldChildIds) {
+      const child = doc.layers[childId]
+      const nextMask = compositeNodeInto(doc, childId, frame.id, frameIndex, groupBuffer, groupMask)
+      if (child?.clippingMask !== true && nextMask !== null) {
+        groupMask = nextMask
+      }
+    }
+
+    const colorMap = new Map<string, number>()
+    for (let p = 0; p < totalPixels; p += 1) {
+      const off = p * 4
+      const a = groupBuffer[off + 3] ?? 0
+      if (a < 16) continue
+      const r = groupBuffer[off] ?? 0
+      const g = groupBuffer[off + 1] ?? 0
+      const b = groupBuffer[off + 2] ?? 0
+      const key = `${r},${g},${b}`
+      let idx = colorMap.get(key)
+      if (idx === undefined) {
+        if (hasReferenceChild) {
+          const res = resolveColorIndex(nextDoc, rgbToHex(r, g, b))
+          if (res !== null) {
+            nextDoc = res.document
+            idx = res.index
+          } else {
+            idx = nearestPaletteIndexForRgb(nextDoc.palette, r, g, b)
+          }
+        } else {
+          idx = nearestPaletteIndexForRgb(nextDoc.palette, r, g, b)
+        }
+        colorMap.set(key, idx)
+      }
+      writePaletteIndex(working, p, idx, nextDoc.palette)
+    }
+    nextDoc = setCelBuffer(nextDoc, dstCel.id, commitWorkingBuffer(working))
+  }
+
+  for (const oldChildId of oldChildIds) {
+    if (nextDoc.layers[oldChildId] !== undefined) {
+      nextDoc = removeLayer(nextDoc, oldChildId)
+    }
+  }
+  return { document: nextDoc, nextActiveLayerId: groupId }
+}
+
 /** Update a layer's blend mode safely. */
 export function setLayerBlendMode(
   doc: ProjectDocument,
@@ -3273,7 +3400,37 @@ export const LAYER_COLOR_TAGS: readonly { readonly id: string; readonly label: s
   { id: 'pink', label: 'Pink', hex: '#e93d82' },
 ]
 
-/** Duplicate an existing layer (including groups with children and all frame cel buffers). */
+function copyCelStateToDuplicate(
+  document: ProjectDocument,
+  nextDoc: ProjectDocument,
+  srcLayerId: Id,
+  dstLayerId: Id,
+): ProjectDocument {
+  let updated = nextDoc
+  for (const frame of document.frames) {
+    const srcCel = findCel(document, srcLayerId, frame.id)
+    const dstCel = findCel(updated, dstLayerId, frame.id)
+    if (srcCel !== null && dstCel !== null) {
+      updated = setCelBuffer(updated, dstCel.id, srcCel.buffer, {
+        offsetX: srcCel.offsetX,
+        offsetY: srcCel.offsetY,
+        offCanvasPixels: srcCel.offCanvasPixels,
+      })
+      if (srcCel.opacity !== 100) {
+        updated = setCelOpacity(updated, dstCel.id, srcCel.opacity)
+      }
+      if (srcCel.zIndexOverride !== null) {
+        updated = setCelZIndexOverride(updated, dstCel.id, srcCel.zIndexOverride)
+      }
+      if (srcCel.customData !== undefined && srcCel.customData !== null) {
+        updated = setCelCustomData(updated, dstCel.id, srcCel.customData)
+      }
+    }
+  }
+  return updated
+}
+
+/** Duplicate an existing layer directly above the source (including groups with children and all frame cel buffers). */
 export function duplicateLayerInDocument(
   document: ProjectDocument,
   sourceLayerId: Id,
@@ -3282,6 +3439,7 @@ export function duplicateLayerInDocument(
   if (source === undefined) return null
 
   if (source.kind === 'group') {
+    const sourceRootIdx = document.rootLayerIds.indexOf(sourceLayerId)
     let next = addLayer(document, {
       name: `${source.name} copy`,
       kind: 'group',
@@ -3307,6 +3465,7 @@ export function duplicateLayerInDocument(
         locked: child.locked,
         alphaLock: child.alphaLock,
         colorTag: child.colorTag ?? null,
+        ...(child.linkOnDuplicate !== undefined ? { linkOnDuplicate: child.linkOnDuplicate } : {}),
         ...(child.clippingMask !== undefined ? { clippingMask: child.clippingMask } : {}),
         ...(child.fxOutline !== undefined ? { fxOutline: child.fxOutline } : {}),
         ...(child.tilemapConfig !== undefined ? { tilemapConfig: child.tilemapConfig } : {}),
@@ -3316,20 +3475,19 @@ export function duplicateLayerInDocument(
       const createdGroup = next.layers[newGroupId]
       const newChildId = createdGroup?.children[createdGroup.children.length - 1]
       if (newChildId === undefined) continue
-      for (const frame of document.frames) {
-        const srcCel = findCel(document, childId, frame.id)
-        const dstCel = findCel(next, newChildId, frame.id)
-        if (srcCel !== null && dstCel !== null) {
-          next = setCelBuffer(next, dstCel.id, srcCel.buffer, {
-            offsetX: srcCel.offsetX,
-            offsetY: srcCel.offsetY,
-            offCanvasPixels: srcCel.offCanvasPixels,
-          })
-        }
-      }
+      next = copyCelStateToDuplicate(document, next, childId, newChildId)
+    }
+    if (sourceRootIdx >= 0 && sourceRootIdx + 1 < next.rootLayerIds.length - 1) {
+      next = moveLayer(next, newGroupId, { parentId: null, index: sourceRootIdx + 1 })
     }
     return { document: next, newLayerId: newGroupId }
   }
+
+  const sourceSiblings =
+    source.parentId === null
+      ? document.rootLayerIds
+      : (document.layers[source.parentId]?.children ?? [])
+  const sourceIdx = sourceSiblings.indexOf(sourceLayerId)
 
   let next = addLayer(document, {
     name: `${source.name} copy`,
@@ -3341,6 +3499,7 @@ export function duplicateLayerInDocument(
     locked: source.locked,
     alphaLock: source.alphaLock,
     colorTag: source.colorTag ?? null,
+    ...(source.linkOnDuplicate !== undefined ? { linkOnDuplicate: source.linkOnDuplicate } : {}),
     ...(source.clippingMask !== undefined ? { clippingMask: source.clippingMask } : {}),
     ...(source.fxOutline !== undefined ? { fxOutline: source.fxOutline } : {}),
     ...(source.tilemapConfig !== undefined ? { tilemapConfig: source.tilemapConfig } : {}),
@@ -3353,16 +3512,9 @@ export function duplicateLayerInDocument(
       : (next.layers[source.parentId]?.children ?? [])
   const newLayerId = siblings[siblings.length - 1]
   if (newLayerId === undefined) return null
-  for (const frame of document.frames) {
-    const srcCel = findCel(document, sourceLayerId, frame.id)
-    const dstCel = findCel(next, newLayerId, frame.id)
-    if (srcCel !== null && dstCel !== null) {
-      next = setCelBuffer(next, dstCel.id, srcCel.buffer, {
-        offsetX: srcCel.offsetX,
-        offsetY: srcCel.offsetY,
-        offCanvasPixels: srcCel.offCanvasPixels,
-      })
-    }
+  next = copyCelStateToDuplicate(document, next, sourceLayerId, newLayerId)
+  if (sourceIdx >= 0 && sourceIdx + 1 < siblings.length - 1) {
+    next = moveLayer(next, newLayerId, { parentId: source.parentId, index: sourceIdx + 1 })
   }
   return { document: next, newLayerId }
 }

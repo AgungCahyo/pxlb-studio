@@ -788,9 +788,9 @@ function buildCelWithSpatialState(
 }
 
 export interface CelBufferStateOptions {
-  readonly offsetX?: number
-  readonly offsetY?: number
-  readonly offCanvasPixels?: readonly OffCanvasPixel[]
+  readonly offsetX?: number | undefined
+  readonly offsetY?: number | undefined
+  readonly offCanvasPixels?: readonly OffCanvasPixel[] | undefined
 }
 
 export function linkCel(

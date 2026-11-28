@@ -97,9 +97,11 @@ import {
   hexToRgb,
   invertEditorSelection,
   isBaseLayer,
+  isLayerEffectivelyLocked,
   linePoints,
   linkSelectedCels,
   materializeCelForCanvasEdit,
+  mergeGroupInDocument,
   mergeLayerDown,
   mergeSelectedLayers,
   moveCelBy,
@@ -454,6 +456,7 @@ export default function App() {
   const [sizeBoardOpen, setSizeBoardOpen] = useState(false)
   const [squeezeMenuOpen, setSqueezeMenuOpen] = useState(false)
   const [dockHeight, setDockHeight] = useState(170)
+  const [dockHeightCustomized, setDockHeightCustomized] = useState(false)
   const [gestureWidth, setGestureWidth] = useState(148)
   const [paletteWidth, setPaletteWidth] = useState(248)
   const [canvasDropActive, setCanvasDropActive] = useState(false)
@@ -1099,6 +1102,10 @@ export default function App() {
   const handleCutSelection = useCallback(() => {
     if (selection === null) return
     const current = historyRef.current.present
+    if (isLayerEffectivelyLocked(current.document, current.activeLayerId)) {
+      notify('Layer is locked')
+      return
+    }
     const cel = findActiveCel(current)
     if (cel === null || cel.buffer.kind !== 'indexed8') return
     const { working, preservedOffCanvas } = materializeCelForCanvasEdit(current.document, cel)
@@ -1130,11 +1137,15 @@ export default function App() {
       }),
       'Cut selection',
     )
-  }, [selection, findActiveCel, commitDocument])
+  }, [selection, findActiveCel, commitDocument, notify])
 
   const handleClearSelection = useCallback(() => {
     if (selection === null) return
     const current = historyRef.current.present
+    if (isLayerEffectivelyLocked(current.document, current.activeLayerId)) {
+      notify('Layer is locked')
+      return
+    }
     const cel = findActiveCel(current)
     if (cel === null || cel.buffer.kind !== 'indexed8') return
     const { working, preservedOffCanvas } = materializeCelForCanvasEdit(current.document, cel)
@@ -1158,11 +1169,15 @@ export default function App() {
       }),
       'Clear selection',
     )
-  }, [selection, findActiveCel, commitDocument])
+  }, [selection, findActiveCel, commitDocument, notify])
 
   const handlePasteSelection = useCallback(() => {
     if (clipboard === null) return
     const current = historyRef.current.present
+    if (isLayerEffectivelyLocked(current.document, current.activeLayerId)) {
+      notify('Layer is locked')
+      return
+    }
     const cel = findActiveCel(current)
     if (cel === null || cel.buffer.kind !== 'indexed8') return
     const { working, preservedOffCanvas } = materializeCelForCanvasEdit(current.document, cel)
@@ -1185,7 +1200,7 @@ export default function App() {
       }),
       'Paste pixels',
     )
-  }, [clipboard, selection, findActiveCel, commitDocument])
+  }, [clipboard, selection, findActiveCel, commitDocument, notify])
 
   const handleSelectAllLayerContent = useCallback(() => {
     const current = historyRef.current.present
@@ -1476,7 +1491,7 @@ export default function App() {
       setStatus('Active layer has no editable cel')
       return
     }
-    if (layer?.locked) {
+    if (isLayerEffectivelyLocked(current.document, current.activeLayerId)) {
       setStatus('Layer is locked')
       return
     }
@@ -2012,7 +2027,7 @@ export default function App() {
       setStatus('Active layer has no editable cel')
       return
     }
-    if (layer?.locked) {
+    if (isLayerEffectivelyLocked(current.document, current.activeLayerId)) {
       setStatus('Layer is locked')
       return
     }
@@ -2469,8 +2484,7 @@ export default function App() {
         const current = historyRef.current.present
         const cel = findActiveCel(current)
         if (cel === null || cel.buffer.kind !== 'indexed8') return
-        const layer = current.document.layers[current.activeLayerId]
-        if (layer?.locked) {
+        if (isLayerEffectivelyLocked(current.document, current.activeLayerId)) {
           setStatus('Layer is locked')
           return
         }
@@ -2568,8 +2582,7 @@ export default function App() {
       const current = historyRef.current.present
       const cel = findActiveCel(current)
       if (cel === null || cel.buffer.kind !== 'indexed8') return
-      const layer = current.document.layers[current.activeLayerId]
-      if (layer?.locked) {
+      if (isLayerEffectivelyLocked(current.document, current.activeLayerId)) {
         setStatus('Layer is locked')
         return
       }
@@ -3217,17 +3230,24 @@ export default function App() {
       setStatus('The base layer stays at the bottom')
       return
     }
-    const order = current.document.rootLayerIds
+    const layer = current.document.layers[layerId]
+    if (layer === undefined) return
+    const parentId = layer.parentId
+    const order =
+      parentId === null
+        ? current.document.rootLayerIds
+        : (current.document.layers[parentId]?.children ?? [])
     const index = order.indexOf(layerId)
+    const minIdx = parentId === null ? 1 : 0
     const target = index + direction
-    if (index < 1 || target < 1 || target >= order.length) return
+    if (index < minIdx || target < minIdx || target >= order.length) return
     const targetId = order[target]
     if (targetId === undefined) return
     const siblings = order.filter((id) => id !== layerId)
     const targetIndex = siblings.indexOf(targetId)
     const insertAt = direction === 1 ? targetIndex + 1 : targetIndex
     const nextDocument = moveLayer(current.document, layerId, {
-      parentId: null,
+      parentId,
       index: insertAt,
     })
     commitDocument({ ...current, document: nextDocument }, 'Move layer')
@@ -3422,9 +3442,20 @@ export default function App() {
     )
   }
 
+  function handleMergeGroup(groupId: Id): void {
+    const current = historyRef.current.present
+    const merged = mergeGroupInDocument(current.document, groupId)
+    if (merged === null) return
+    commitDocument(
+      { document: merged.document, activeLayerId: merged.nextActiveLayerId },
+      'Merged group',
+    )
+  }
+
   function handleGroupLayers(layerIds: readonly Id[]): void {
     const current = historyRef.current.present
-    const res = groupLayersInDocument(current.document, layerIds)
+    const groupName = `Group ${Object.keys(current.document.layers).length + 1}`
+    const res = groupLayersInDocument(current.document, layerIds, groupName)
     if (res === null) return
     commitDocument(
       { document: res.document, activeLayerId: res.groupId },
@@ -3824,6 +3855,10 @@ export default function App() {
     options?: { readonly clearOffCanvas?: boolean },
   ): void {
     const current = historyRef.current.present
+    if (isLayerEffectivelyLocked(current.document, current.activeLayerId)) {
+      setStatus('Layer is locked')
+      return
+    }
     const cel = findActiveCel(current)
     if (cel === null || cel.buffer.kind !== 'indexed8') return
     const { working, preservedOffCanvas } = materializeCelForCanvasEdit(current.document, cel)
@@ -3840,6 +3875,10 @@ export default function App() {
 
   function handleApplyOutline(): void {
     const current = historyRef.current.present
+    if (isLayerEffectivelyLocked(current.document, current.activeLayerId)) {
+      setStatus('Layer is locked')
+      return
+    }
     const res = resolveColorIndex(current.document, activeColor)
     if (res === null) {
       notify('Palette is full')
@@ -3871,6 +3910,10 @@ export default function App() {
 
   function handleColorReplace(): void {
     const current = historyRef.current.present
+    if (isLayerEffectivelyLocked(current.document, current.activeLayerId)) {
+      setStatus('Layer is locked')
+      return
+    }
     const res = resolveColorIndex(current.document, activeColor)
     const prevRes = resolveColorIndex(res?.document ?? current.document, previousColor)
     if (res === null || prevRes === null) return
@@ -4341,7 +4384,7 @@ export default function App() {
       data-testid="studio-root"
     >
       <div
-        className={`workspace ${contextOpen ? '' : 'no-context'}`}
+        className={`workspace ${contextOpen ? '' : 'no-context'} ${dockHeightCustomized ? 'dock-resized' : ''}`}
         style={{ '--dock-height': `${dockHeight}px` } as CSSProperties}
       >
         {noUiMode ? (
@@ -4826,6 +4869,7 @@ export default function App() {
               setPreviewOpen(true)
               setContextOpen(true)
               setDockHeight(170)
+              setDockHeightCustomized(false)
               setGestureWidth(148)
               setPaletteWidth(248)
               setNoUiMode(false)
@@ -6036,7 +6080,10 @@ export default function App() {
             canPasteFrames={frameClipboard.length > 0}
             canPasteCels={celClipboard.length > 0}
             dockHeight={dockHeight}
-            onResizeHeight={setDockHeight}
+            onResizeHeight={(nextHeight) => {
+              setDockHeightCustomized(true)
+              setDockHeight(nextHeight)
+            }}
             onToggleOpen={() => setLayersOpen((open) => !open)}
             onSelectLayer={(layerId) => {
               const name = documentModel.layers[layerId]?.name ?? 'Layer'
@@ -6065,6 +6112,7 @@ export default function App() {
             onDuplicateLayers={duplicateEditorLayers}
             onMergeLayerDown={handleMergeLayerDown}
             onMergeSelectedLayers={handleMergeSelectedLayers}
+            onMergeGroup={handleMergeGroup}
             onGroupLayers={handleGroupLayers}
             onUngroupLayer={handleUngroupLayer}
             onRasterizeLayer={handleRasterizeLayer}
@@ -6307,6 +6355,10 @@ export default function App() {
           onSelectTab={setAdditionalToolsTab}
           onChangeLevelsChannel={setLevelsChannel}
           onApplyColorReplace={(opts) => {
+            if (isLayerEffectivelyLocked(documentModel, snapshot.activeLayerId)) {
+              notify('Layer is locked')
+              return
+            }
             const res = applyOpAcrossFrames(
               documentModel,
               snapshot.activeLayerId,
@@ -6328,6 +6380,10 @@ export default function App() {
             else notify('No matching pixels found')
           }}
           onApplyColorAdjustment={(params, allFrames) => {
+            if (isLayerEffectivelyLocked(documentModel, snapshot.activeLayerId)) {
+              notify('Layer is locked')
+              return
+            }
             const res = applyOpAcrossFrames(
               documentModel,
               snapshot.activeLayerId,
@@ -6347,6 +6403,10 @@ export default function App() {
             else notify('No pixels adjusted')
           }}
           onApplyLevels={(params, allFrames) => {
+            if (isLayerEffectivelyLocked(documentModel, snapshot.activeLayerId)) {
+              notify('Layer is locked')
+              return
+            }
             const res = applyOpAcrossFrames(
               documentModel,
               snapshot.activeLayerId,
@@ -6366,6 +6426,10 @@ export default function App() {
             else notify('No pixels adjusted')
           }}
           onApplyOutline={(cfg, allFrames) => {
+            if (isLayerEffectivelyLocked(documentModel, snapshot.activeLayerId)) {
+              notify('Layer is locked')
+              return
+            }
             const res = applyOpAcrossFrames(
               documentModel,
               snapshot.activeLayerId,
@@ -6386,6 +6450,10 @@ export default function App() {
           }}
           onApplyText={(params) => {
             const current = historyRef.current.present
+            if (isLayerEffectivelyLocked(current.document, current.activeLayerId)) {
+              notify('Layer is locked')
+              return
+            }
             const cel = findActiveCel(current)
             if (cel === null || cel.buffer.kind !== 'indexed8') return
             const { working, preservedOffCanvas } = materializeCelForCanvasEdit(current.document, cel)
@@ -6411,6 +6479,10 @@ export default function App() {
             }
           }}
           onApplyAutoAa={(corners, intensity, allFrames) => {
+            if (isLayerEffectivelyLocked(documentModel, snapshot.activeLayerId)) {
+              notify('Layer is locked')
+              return
+            }
             const res = applyOpAcrossFrames(
               documentModel,
               snapshot.activeLayerId,
@@ -6623,6 +6695,10 @@ export default function App() {
             const mv = moveSessionRef.current
             if (mv !== null) return
             const current = historyRef.current.present
+            if (isLayerEffectivelyLocked(current.document, current.activeLayerId)) {
+              notify('Layer is locked')
+              return
+            }
             const cel = findActiveCel(current)
             if (cel === null || cel.buffer.kind !== 'indexed8') return
             if (selection !== null) {

@@ -68,6 +68,7 @@ interface TimelinePanelProps {
   readonly onDuplicateLayers: (layerIds: readonly Id[]) => void
   readonly onMergeLayerDown: (layerId: Id) => void
   readonly onMergeSelectedLayers: (layerIds: readonly Id[]) => void
+  readonly onMergeGroup: (groupId: Id) => void
   readonly onGroupLayers: (layerIds: readonly Id[]) => void
   readonly onUngroupLayer: (groupId: Id) => void
   readonly onRasterizeLayer: (layerId: Id) => void
@@ -211,6 +212,7 @@ export function TimelinePanel({
   onDuplicateLayers,
   onMergeLayerDown,
   onMergeSelectedLayers,
+  onMergeGroup,
   onGroupLayers,
   onUngroupLayer,
   onRasterizeLayer,
@@ -430,21 +432,36 @@ export function TimelinePanel({
     documentModel.frames.length > 0 &&
     documentModel.frames.every((f) => selectedFrameIds.has(f.id))
 
+  const activeSiblings =
+    activeLayer === undefined
+      ? []
+      : activeLayer.parentId === null
+        ? documentModel.rootLayerIds
+        : (documentModel.layers[activeLayer.parentId]?.children ?? [])
+  const activeSiblingIdx = activeSiblings.indexOf(activeLayerId)
+  const belowSibling =
+    activeSiblingIdx > 0 ? documentModel.layers[activeSiblings[activeSiblingIdx - 1]!] : undefined
   const canMergeDown =
     activeLayer?.kind === 'raster' &&
-    activeLayer.parentId === null &&
-    documentModel.rootLayerIds.indexOf(activeLayerId) > 0 &&
+    activeSiblingIdx > 0 &&
+    belowSibling?.kind === 'raster' &&
     !isBaseLayer(documentModel, activeLayerId)
+
+  const canMergeGroup =
+    effectiveSelectedIds.length <= 1 &&
+    activeLayer?.kind === 'group' &&
+    activeLayer.children.length > 1
 
   const mergeableSelectedCount = effectiveSelectedIds.filter((id) => {
     const l = documentModel.layers[id]
     return l !== undefined && (l.kind === 'raster' || l.kind === 'tilemap')
   }).length
 
-  const canGroupSelected = effectiveSelectedIds.some((id) => {
+  const groupableSelectedIds = effectiveSelectedIds.filter((id) => {
     const l = documentModel.layers[id]
     return l !== undefined && l.kind !== 'group' && !isBaseLayer(documentModel, id)
   })
+  const canGroupSelected = groupableSelectedIds.length > 0
 
   const canUngroupTarget = activeLayer?.kind === 'group' && effectiveSelectedIds.length <= 1
   const canRasterizeTarget =
@@ -821,16 +838,24 @@ export function TimelinePanel({
       {open && onResizeHeight !== undefined ? (
         <div
           className="dock-height-handle"
-          title="Drag to resize timeline & dock height"
+          data-testid="dock-height-handle"
+          title="Drag to resize timeline & dock height (double-click to toggle size)"
           onPointerDown={(e) => {
             e.stopPropagation()
-            heightResizeRef.current = { startY: e.clientY, origHeight: dockHeight }
+            const panelHeight =
+              e.currentTarget.closest('.layers-panel')?.getBoundingClientRect().height ?? 0
+            heightResizeRef.current = {
+              startY: e.clientY,
+              origHeight: panelHeight > 0 ? panelHeight : dockHeight,
+            }
             e.currentTarget.setPointerCapture(e.pointerId)
           }}
           onPointerMove={(e) => {
             if (heightResizeRef.current === null) return
             const delta = heightResizeRef.current.startY - e.clientY
-            onResizeHeight(Math.max(130, Math.min(360, heightResizeRef.current.origHeight + delta)))
+            onResizeHeight(
+              Math.max(130, Math.min(440, Math.round(heightResizeRef.current.origHeight + delta))),
+            )
           }}
           onPointerUp={(e) => {
             heightResizeRef.current = null
@@ -838,10 +863,27 @@ export function TimelinePanel({
               e.currentTarget.releasePointerCapture(e.pointerId)
             }
           }}
+          onPointerCancel={(e) => {
+            heightResizeRef.current = null
+            if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+              e.currentTarget.releasePointerCapture(e.pointerId)
+            }
+          }}
+          onDoubleClick={(e) => {
+            e.stopPropagation()
+            const currentHeight =
+              e.currentTarget.closest('.layers-panel')?.getBoundingClientRect().height ?? dockHeight
+            onResizeHeight(currentHeight >= 240 ? 170 : 280)
+          }}
         />
       ) : null}
 
-      <header className="dock-head">
+      <header
+        className={`dock-head ${!open ? 'dock-head-collapsed' : ''}`}
+        onClick={() => {
+          if (!open) onToggleOpen()
+        }}
+      >
         <span>Timeline & Layers</span>
         <span className="panel-count" data-testid="layer-count">
           {documentModel.rootLayerIds.length}
@@ -854,7 +896,12 @@ export function TimelinePanel({
           className="mini-button"
           data-testid="toggle-layers"
           aria-label="Toggle layers panel"
-          onClick={onToggleOpen}
+          aria-expanded={open}
+          title={open ? 'Collapse layers panel' : 'Expand layers panel'}
+          onClick={(e) => {
+            e.stopPropagation()
+            onToggleOpen()
+          }}
         >
           <Icon name="chevron" />
         </button>
@@ -884,6 +931,27 @@ export function TimelinePanel({
               >
                 <Icon name="down" />
               </button>
+              <button
+                type="button"
+                className="mini-tool-btn"
+                data-testid="add-group"
+                title={
+                  effectiveSelectedIds.length > 1 && groupableSelectedIds.length > 0
+                    ? 'Move selected layers into a new group'
+                    : 'Add new empty layer group'
+                }
+                aria-label="New group"
+                onClick={() => {
+                  if (effectiveSelectedIds.length > 1 && groupableSelectedIds.length > 0) {
+                    onGroupLayers(groupableSelectedIds)
+                    setMultiSelect(false)
+                  } else {
+                    onAddLayer('group')
+                  }
+                }}
+              >
+                <Icon name="folder-plus" />
+              </button>
 
               <button
                 type="button"
@@ -901,17 +969,21 @@ export function TimelinePanel({
                 title={
                   effectiveSelectedIds.length > 1
                     ? 'Merge selected layers'
-                    : 'Merge active layer down'
+                    : canMergeGroup
+                      ? 'Merge group children into 1 layer'
+                      : 'Merge active layer down'
                 }
                 aria-label="Merge down"
                 disabled={
                   effectiveSelectedIds.length > 1
                     ? mergeableSelectedCount < 2
-                    : !canMergeDown
+                    : !canMergeDown && !canMergeGroup
                 }
                 onClick={() => {
                   if (effectiveSelectedIds.length > 1) {
                     onMergeSelectedLayers(effectiveSelectedIds)
+                  } else if (canMergeGroup) {
+                    onMergeGroup(activeLayerId)
                   } else {
                     onMergeLayerDown(activeLayerId)
                   }
@@ -1566,6 +1638,7 @@ export function TimelinePanel({
                 selectedCount={effectiveSelectedIds.length}
                 canMergeDown={canMergeDown}
                 canMergeSelected={mergeableSelectedCount >= 2}
+                canMergeGroup={canMergeGroup}
                 canGroup={canGroupSelected}
                 canUngroup={canUngroupTarget}
                 canRasterize={canRasterizeTarget}
@@ -1575,7 +1648,11 @@ export function TimelinePanel({
                 onDuplicate={() => onDuplicateLayers(effectiveSelectedIds)}
                 onMergeDown={() => onMergeLayerDown(activeLayerId)}
                 onMergeSelected={() => onMergeSelectedLayers(effectiveSelectedIds)}
-                onGroup={() => onGroupLayers(effectiveSelectedIds)}
+                onMergeGroup={() => onMergeGroup(activeLayerId)}
+                onGroup={() => {
+                  onGroupLayers(groupableSelectedIds)
+                  setMultiSelect(false)
+                }}
                 onUngroup={() => onUngroupLayer(activeLayerId)}
                 onRasterize={() => onRasterizeLayer(activeLayerId)}
                 onCopy={() => onCopyLayers(effectiveSelectedIds)}
@@ -1817,7 +1894,14 @@ export function TimelinePanel({
       {open ? (
         <NewLayerTypePopover
           open={newTypeMenuOpen}
-          onCreateKind={(kind) => onAddLayer(kind)}
+          onCreateKind={(kind) => {
+            if (kind === 'group' && effectiveSelectedIds.length > 1 && groupableSelectedIds.length > 0) {
+              onGroupLayers(groupableSelectedIds)
+              setMultiSelect(false)
+            } else {
+              onAddLayer(kind)
+            }
+          }}
           onClose={() => setNewTypeMenuOpen(false)}
         />
       ) : null}

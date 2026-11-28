@@ -70,6 +70,7 @@ export type IconName =
   | 'invert'
   | 'board'
   | 'folder'
+  | 'folder-plus'
   | 'magic'
   | 'cut'
   | 'paste'
@@ -426,6 +427,11 @@ const STROKE_ICONS: Partial<Record<IconName, string[]>> = {
     'M8 8h8v8H8z',
   ],
   folder: ['M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z'],
+  'folder-plus': [
+    'M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z',
+    'M12 10v6',
+    'M9 13h6',
+  ],
   magic: [
     'M12 3l1.8 4.2L18 9l-4.2 1.8L12 15l-1.8-4.2L6 9l4.2-1.8L12 3z',
     'M18.5 14.5l.8 1.7 1.7.8-1.7.8-.8 1.7-.8-1.7-1.7-.8 1.7-.8.8-1.7z',

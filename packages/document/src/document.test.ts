@@ -193,11 +193,12 @@ describe('canonical document model', () => {
       offsetY: 0,
       offCanvasPixels: [{ x: -2, y: 3, value: 1 }],
     })
-    expect(findCel(doc, layerId, f0)).toMatchObject({
+    const updated0 = findCel(doc, layerId, f0)!
+    expect(updated0).toMatchObject({
       offsetX: -4,
-      offsetY: 0,
       offCanvasPixels: [{ x: -2, y: 3, value: 1 }],
     })
+    expect(updated0.offsetY).toBeUndefined()
     expect(validateDocument(doc)).toEqual([])
 
     // Duplicate frame with linked cels preserves spatial transform
@@ -205,7 +206,7 @@ describe('canonical document model', () => {
     const f1 = doc.frames[1]!.id
     const c1 = findCel(doc, layerId, f1)!
     expect(c1.offsetX).toBe(-4)
-    expect(c1.offsetY).toBe(0)
+    expect(c1.offsetY).toBeUndefined()
     expect(c1.offCanvasPixels).toEqual([{ x: -2, y: 3, value: 1 }])
 
     // Unlink & update offset, then re-link
@@ -219,17 +220,17 @@ describe('canonical document model', () => {
       offCanvasPixels: [{ x: -2, y: 3, value: 1 }],
     })
 
-    // Non-rescaling canvas shrink preserves pixels outside new bounds as offCanvasPixels
-    let doc2 = createDocument({ width: 8, height: 8, idFactory: createDeterministicIdFactory(95) })
+    // Non-rescaling canvas shrink re-anchors offset cels and preserves overflow in offCanvasPixels
+    let doc2 = createDocument({ width: 16, height: 16, idFactory: createDeterministicIdFactory(95) })
     const l2 = doc2.rootLayerIds[0]!
     const cel2 = findCel(doc2, l2, doc2.frames[0]!.id)!
-    const bytes2 = new Uint8Array(8 * 8)
-    bytes2[6 * 8 + 6] = 1
-    const buf2 = createPixelBufferFromBytes('indexed8', 8, 8, doc2.palette.id, bytes2)
-    doc2 = setCelBuffer(doc2, cel2.id, buf2)
-    doc2 = resizeDocument(doc2, { width: 4, height: 4, anchor: 'top-left', rescale: false })
+    const bytes2 = new Uint8Array(16 * 16)
+    bytes2[9 * 16 + 9] = 1
+    const buf2 = createPixelBufferFromBytes('indexed8', 16, 16, doc2.palette.id, bytes2)
+    doc2 = setCelBuffer(doc2, cel2.id, buf2, { offsetX: 1, offsetY: 1 })
+    doc2 = resizeDocument(doc2, { width: 8, height: 8, offsetX: 0, offsetY: 0, rescale: false })
     const resizedCel = findCel(doc2, l2, doc2.frames[0]!.id)!
-    expect(resizedCel.offCanvasPixels).toEqual([{ x: 6, y: 6, value: 1 }])
+    expect(resizedCel.offCanvasPixels).toEqual([{ x: 10, y: 10, value: 1 }])
     expect(validateDocument(doc2)).toEqual([])
   })
 })

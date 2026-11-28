@@ -180,10 +180,6 @@ export function validateDocument(doc: ProjectDocument): ValidationIssue[] {
       }
     }
 
-    if (!rootIds.has(layer.id) && !globalChildIds.has(layer.id)) {
-      issues.push(issue('LAYER_NOT_ROOT', `layers[${layerId}]`, 'Layer is not registered as root or child'))
-    }
-
     if (!isOpacity(layer.opacity)) {
       issues.push(issue('LAYER_OPACITY', `layers[${layerId}].opacity`, 'Layer opacity must be 0..100'))
     }
@@ -199,6 +195,9 @@ export function validateDocument(doc: ProjectDocument): ValidationIssue[] {
   }
 
   for (const [layerId, layer] of layerEntries) {
+    if (!rootIds.has(layer.id) && !globalChildIds.has(layer.id)) {
+      issues.push(issue('LAYER_NOT_ROOT', `layers[${layerId}]`, 'Layer is not registered as root or child'))
+    }
     const visiting = new Set<Id>()
     const depthOf = (currentId: Id): number | null => {
       if (visiting.has(currentId)) return null

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addFrame, findCel, setActiveFrame, setCelBuffer, setCelZIndexOverride, setLayerOpacity, setLayerVisibility, validateDocument } from '@pxlb/document'
+import { addFrame, findCel, setActiveFrame, setCelBuffer, setCelZIndexOverride, setLayerLocked, setLayerOpacity, setLayerVisibility, validateDocument } from '@pxlb/document'
 import { commitWorkingBuffer, createWorkingFromImmutable, immutableReadPaletteIndex } from '@pxlb/engine'
 import { commitHistory, createHistory, redoHistory, undoHistory } from './history'
 import { cropRgba } from './export'
@@ -21,6 +21,7 @@ import {
   computeAnchoredZoomPan,
   copyCelsToClipboard,
   copyFramesToClipboard,
+  copyLayersToClipboard,
   createEditorDocument,
   createLayerContentSelectionMask,
   createMagicWandSelectionMask,
@@ -28,23 +29,29 @@ import {
   createStrokeCompositor,
   createStrokeOpacityBlendContext,
   deleteCelsAndShiftLeft,
+  deleteLayersInDocument,
+  duplicateLayerInDocument,
   ellipsePoints,
   eraseSegment,
   filterPixelPerfect,
   flipWorkingBuffer,
   floodFill,
   generateColorRamp,
+  groupLayersInDocument,
   hsvToRgb,
   invertEditorSelection,
   isBaseLayer,
+  isLayerEffectivelyLocked,
   linePoints,
   linkSelectedCels,
   materializeCelForCanvasEdit,
+  mergeGroupInDocument,
   mergeLayerDown,
   moveCelBy,
   paintSegment,
   pasteCelsFromClipboard,
   pasteFramesFromClipboard,
+  pasteLayersFromClipboard,
   pixelInsideDocument,
   polygonFillPoints,
   rectFilledPoints,
@@ -63,6 +70,7 @@ import {
   shiftCelsInDocument,
   shiftEditorSelectionMask,
   shiftSelectionInWorkingBuffer,
+  ungroupLayerInDocument,
   shiftWorkingBuffer,
   sortPaletteColors,
   stampBrush,
@@ -928,5 +936,136 @@ describe('Pixquare studio engine capabilities', () => {
     const cropped = cropRgba(restoredComp, 8, { x: -2, y: 1, width: 4, height: 1 })
     expect(pixelAt(cropped, 4, 0, 0)).toEqual({ r: 0, g: 0, b: 0, a: 0 })
     expect(pixelAt(cropped, 4, 3, 0)).toEqual({ r: 229, g: 72, b: 77, a: 255 })
+  })
+
+  it('supports full Pixquare group operations: empty group, multi-select grouping, merge group across frames, child merge-down, duplicate, copy/paste, ungroup, opacity, and lock inheritance', () => {
+    const snap = createEditorDocument(8, 8)
+    let doc = snap.document
+    const layer2Id = snap.activeLayerId
+    const red = resolveColorIndex(doc, '#e5484d')!
+    doc = red.document
+    const blue = resolveColorIndex(doc, '#3e63dd')!
+    doc = blue.document
+
+    // Add Frame 2 and Layer 3
+    doc = addFrame(doc, { name: 'Frame 2', activate: false })
+    const f0 = doc.frames[0]!.id
+    const f1 = doc.frames[1]!.id
+    const added3 = addLayerAboveActive(doc, layer2Id, 'raster', { name: 'Layer 3' })
+    doc = added3.document
+    const layer3Id = added3.newLayerId
+
+    // Paint Layer 2 on frame 0 and Layer 3 on frame 0 + frame 1
+    doc = paintSegment({ document: doc, activeLayerId: layer2Id }, { x: 1, y: 1 }, { x: 2, y: 1 }, red.index)
+    doc = paintSegment({ document: doc, activeLayerId: layer3Id }, { x: 2, y: 1 }, { x: 3, y: 1 }, blue.index)
+    doc = paintSegment(
+      { document: setActiveFrame(doc, f1), activeLayerId: layer3Id },
+      { x: 4, y: 4 },
+      { x: 4, y: 4 },
+      blue.index,
+    )
+    doc = setActiveFrame(doc, f0)
+
+    // 1. Add empty group above active layer & verify mergeGroup rejects < 2 children
+    const emptyGroupRes = addLayerAboveActive(doc, layer3Id, 'group', { name: 'Empty Group' })
+    expect(emptyGroupRes.document.layers[emptyGroupRes.newLayerId]?.kind).toBe('group')
+    expect(emptyGroupRes.document.layers[emptyGroupRes.newLayerId]?.children).toEqual([])
+    expect(mergeGroupInDocument(emptyGroupRes.document, emptyGroupRes.newLayerId)).toBeNull()
+
+    // 2. Group multi-selected layers [layer2Id, layer3Id] preserving relative bottom-to-top order
+    const groupedRes = groupLayersInDocument(doc, [layer3Id, layer2Id], 'Character')
+    expect(groupedRes).not.toBeNull()
+    doc = groupedRes!.document
+    const groupId = groupedRes!.groupId
+    expect(doc.layers[groupId]?.children).toEqual([layer2Id, layer3Id])
+    expect(doc.layers[layer2Id]?.parentId).toBe(groupId)
+    expect(doc.layers[layer3Id]?.parentId).toBe(groupId)
+    expect(validateDocument(doc)).toEqual([])
+
+    // Group lock propagates to all children regardless of individual child lock status
+    const lockedDoc = setLayerLocked(doc, groupId, true)
+    expect(isLayerEffectivelyLocked(lockedDoc, groupId)).toBe(true)
+    expect(isLayerEffectivelyLocked(lockedDoc, layer2Id)).toBe(true)
+    expect(isLayerEffectivelyLocked(lockedDoc, layer3Id)).toBe(true)
+
+    // Group opacity & visibility affect compositing
+    const dimmedGroupDoc = setLayerOpacity(doc, groupId, 50)
+    expect(pixelAt(compositeDocument(dimmedGroupDoc, f0), 8, 1, 1).r).toBeGreaterThan(230)
+    expect(pixelAt(compositeDocument(dimmedGroupDoc, f0), 8, 1, 1).g).toBeGreaterThan(150) // blended with white paper
+    const hiddenGroupDoc = setLayerVisibility(doc, groupId, false)
+    expect(pixelAt(compositeDocument(hiddenGroupDoc, f0), 8, 1, 1)).toEqual({ r: 255, g: 255, b: 255, a: 255 })
+
+    // 3. Duplicate group directly above source group & verify child cels are copied
+    const dupRes = duplicateLayerInDocument(doc, groupId)!
+    expect(dupRes).not.toBeNull()
+    const dupGroupId = dupRes.newLayerId
+    expect(dupRes.document.rootLayerIds.indexOf(dupGroupId)).toBe(
+      dupRes.document.rootLayerIds.indexOf(groupId) + 1,
+    )
+    expect(dupRes.document.layers[dupGroupId]?.children.length).toBe(2)
+
+    // 4. Child raster Merge Down works inside a group
+    const childMergeDown = mergeLayerDown(dupRes.document, dupRes.document.layers[dupGroupId]!.children[1]!)
+    expect(childMergeDown).not.toBeNull()
+    expect(childMergeDown!.document.layers[dupGroupId]?.children.length).toBe(1)
+    expect(mergeGroupInDocument(childMergeDown!.document, dupGroupId)).toBeNull() // only 1 child left
+
+    // 5. Merge Group (> 1 child) keeps group container & properties, merges all children into 1 layer across frames, and supports undo/redo
+    let mergeReadyDoc = setLayerOpacity(doc, groupId, 60)
+    mergeReadyDoc = setLayerBlendMode(mergeReadyDoc, groupId, 'multiply')
+    mergeReadyDoc = setLayerVisibility(mergeReadyDoc, groupId, false) // even when group itself is hidden, children still merge cleanly
+    let hist = createHistory({ document: mergeReadyDoc, activeLayerId: groupId })
+
+    const mergedGroupRes = mergeGroupInDocument(hist.present.document, groupId)
+    expect(mergedGroupRes).not.toBeNull()
+    hist = commitHistory(
+      hist,
+      { document: mergedGroupRes!.document, activeLayerId: mergedGroupRes!.nextActiveLayerId },
+      'Merged group',
+    )
+    const afterMergeDoc = hist.present.document
+    expect(validateDocument(afterMergeDoc)).toEqual([])
+    expect(afterMergeDoc.layers[groupId]?.kind).toBe('group')
+    expect(afterMergeDoc.layers[groupId]?.opacity).toBe(60)
+    expect(afterMergeDoc.layers[groupId]?.blend).toBe('multiply')
+    expect(afterMergeDoc.layers[groupId]?.visible).toBe(false)
+    expect(afterMergeDoc.layers[groupId]?.children.length).toBe(1)
+
+    const onlyChildId = afterMergeDoc.layers[groupId]!.children[0]!
+    expect(afterMergeDoc.layers[onlyChildId]?.parentId).toBe(groupId)
+    expect(afterMergeDoc.layers[layer2Id]).toBeUndefined()
+    expect(afterMergeDoc.layers[layer3Id]).toBeUndefined()
+
+    // Re-showing merged group confirms pixels from both children across Frame 0 and Frame 1
+    const shownMergedDoc = setLayerOpacity(setLayerVisibility(afterMergeDoc, groupId, true), groupId, 100)
+    const compF0 = compositeDocument(shownMergedDoc, f0)
+    expect(pixelAt(compF0, 8, 1, 1)).toEqual({ r: 229, g: 72, b: 77, a: 255 }) // Layer 2 red
+    expect(pixelAt(compF0, 8, 2, 1)).toEqual({ r: 62, g: 99, b: 221, a: 255 }) // Layer 3 blue overrides red on overlap
+    expect(pixelAt(compF0, 8, 3, 1)).toEqual({ r: 62, g: 99, b: 221, a: 255 }) // Layer 3 blue
+    const compF1 = compositeDocument(shownMergedDoc, f1)
+    expect(pixelAt(compF1, 8, 4, 4)).toEqual({ r: 62, g: 99, b: 221, a: 255 }) // Frame 2 pixel preserved
+
+    // Undo / redo Merge Group
+    const undone = undoHistory(hist)
+    expect(undone.present.document.layers[groupId]?.children.length).toBe(2)
+    const redone = redoHistory(undone)
+    expect(redone.present.document.layers[groupId]?.children.length).toBe(1)
+
+    // 6. Copy / Paste / Delete / Ungroup group
+    const copiedGroup = copyLayersToClipboard(doc, [groupId, layer2Id]) // avoids double-copying child when group is selected
+    expect(copiedGroup).toHaveLength(1)
+    const pastedGroup = pasteLayersFromClipboard(doc, copiedGroup, groupId)
+    expect(pastedGroup.pastedLayerIds).toHaveLength(1)
+    expect(pastedGroup.document.layers[pastedGroup.pastedLayerIds[0]!]?.children.length).toBe(2)
+
+    const ungrouped = ungroupLayerInDocument(doc, groupId)!
+    expect(ungrouped.document.layers[groupId]).toBeUndefined()
+    expect(ungrouped.document.layers[layer2Id]?.parentId).toBeNull()
+    expect(ungrouped.document.layers[layer3Id]?.parentId).toBeNull()
+
+    const deletedGroup = deleteLayersInDocument(doc, [groupId])
+    expect(deletedGroup.document.layers[groupId]).toBeUndefined()
+    expect(deletedGroup.document.layers[layer2Id]).toBeUndefined()
+    expect(deletedGroup.document.layers[layer3Id]).toBeUndefined()
   })
 })
