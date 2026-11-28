@@ -369,7 +369,12 @@ export function LayerPropertiesModal({
   onClose,
 }: LayerPropertiesModalProps) {
   const [editingName, setEditingName] = useState(false)
-  const [nameDraft, setNameDraft] = useState('')
+  const [nameDraft, setNameDraft] = useState(layer?.name ?? '')
+
+  useEffect(() => {
+    setEditingName(false)
+    setNameDraft(layer?.name ?? '')
+  }, [layer?.id, layer?.name])
 
   if (layer === undefined) return null
 

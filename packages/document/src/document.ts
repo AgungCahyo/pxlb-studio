@@ -30,12 +30,16 @@ import type {
   LayerNode,
   MagicLayerConfig,
   OffCanvasPixel,
+  Palette,
   PixelColorMode,
   ProjectDocument,
   ReferenceLayerConfig,
   TextObject,
+  TilemapContent,
   TilemapLayerConfig,
+  TilesetAsset,
 } from './types'
+import { UNASSIGNED_TILE_INDEX } from './types'
 import { assertValidDocument } from './validation'
 
 export interface OperationOptions {
@@ -84,6 +88,7 @@ export interface AddLayerOptions extends OperationOptions {
   readonly linkOnDuplicate?: boolean
   readonly clippingMask?: boolean
   readonly fxOutline?: string | null
+  readonly tilesetId?: Id
   readonly tilemapConfig?: TilemapLayerConfig
   readonly magicConfig?: MagicLayerConfig
   readonly referenceConfig?: ReferenceLayerConfig
@@ -105,13 +110,14 @@ type Mutable<T> = { -readonly [K in keyof T]: T[K] }
 
 type MutableProjectDocument = Omit<
   Mutable<ProjectDocument>,
-  'rootLayerIds' | 'frames' | 'guides' | 'layers' | 'cels' | 'textObjects'
+  'rootLayerIds' | 'frames' | 'guides' | 'layers' | 'cels' | 'textObjects' | 'tilesets'
 > & {
   rootLayerIds: Id[]
   frames: Frame[]
   guides: Guide[]
   layers: Record<Id, LayerNode>
   cels: Record<Id, Cel>
+  tilesets?: Record<Id, TilesetAsset>
   textObjects: Record<Id, TextObject>
 }
 
@@ -128,6 +134,25 @@ function cloneShell(doc: ProjectDocument): MutableProjectDocument {
       ...(cel.offCanvasPixels !== undefined
         ? { offCanvasPixels: cel.offCanvasPixels.map((pixel) => ({ ...pixel })) }
         : {}),
+      ...(cel.tilemapContent !== undefined
+        ? {
+            tilemapContent: {
+              ...cel.tilemapContent,
+              tileIndices: [...cel.tilemapContent.tileIndices],
+            },
+          }
+        : {}),
+    }
+  }
+
+  let tilesets: Record<Id, TilesetAsset> | undefined
+  if (doc.tilesets !== undefined) {
+    tilesets = {}
+    for (const [id, ts] of Object.entries(doc.tilesets)) {
+      tilesets[id] = {
+        ...ts,
+        tiles: ts.tiles.map((t) => ({ ...t })),
+      }
     }
   }
 
@@ -148,6 +173,7 @@ function cloneShell(doc: ProjectDocument): MutableProjectDocument {
       tags: frame.tags.map((tag) => ({ ...tag })),
     })),
     cels,
+    ...(tilesets !== undefined ? { tilesets } : {}),
     guides: [...doc.guides],
     symmetry: { ...doc.symmetry, axes: [...doc.symmetry.axes] },
     textObjects,
@@ -430,6 +456,14 @@ export function duplicateFrame(
       ...(sourceCel.offCanvasPixels !== undefined
         ? { offCanvasPixels: sourceCel.offCanvasPixels.map((pixel) => ({ ...pixel })) }
         : {}),
+      ...(sourceCel.tilemapContent !== undefined
+        ? {
+            tilemapContent: {
+              ...sourceCel.tilemapContent,
+              tileIndices: [...sourceCel.tilemapContent.tileIndices],
+            },
+          }
+        : {}),
     }
     next.cels[cel.id] = cel
   }
@@ -534,6 +568,7 @@ export function addLayer(
     ...(options.linkOnDuplicate !== undefined ? { linkOnDuplicate: options.linkOnDuplicate } : {}),
     ...(options.clippingMask !== undefined ? { clippingMask: options.clippingMask } : {}),
     ...(options.fxOutline !== undefined ? { fxOutline: options.fxOutline } : {}),
+    ...(options.tilesetId !== undefined ? { tilesetId: options.tilesetId } : {}),
     ...(options.tilemapConfig !== undefined ? { tilemapConfig: options.tilemapConfig } : {}),
     ...(options.magicConfig !== undefined ? { magicConfig: options.magicConfig } : {}),
     ...(options.referenceConfig !== undefined ? { referenceConfig: options.referenceConfig } : {}),
@@ -769,14 +804,16 @@ function buildCelWithSpatialState(
   offsetX?: number,
   offsetY?: number,
   offCanvasPixels?: readonly OffCanvasPixel[],
+  tilemapContent?: TilemapContent,
 ): Cel {
-  const { offsetX: _ox, offsetY: _oy, offCanvasPixels: _oc, ...rest } = cel
+  const { offsetX: _ox, offsetY: _oy, offCanvasPixels: _oc, tilemapContent: _tm, ...rest } = cel
   const ox = offsetX !== undefined ? Math.round(offsetX) : 0
   const oy = offsetY !== undefined ? Math.round(offsetY) : 0
   const nextOffCanvas =
     offCanvasPixels && offCanvasPixels.length > 0
       ? offCanvasPixels.map((pixel) => ({ x: pixel.x, y: pixel.y, value: pixel.value }))
       : undefined
+  const resolvedTilemapContent = tilemapContent !== undefined ? tilemapContent : cel.tilemapContent
   return {
     ...rest,
     buffer,
@@ -784,6 +821,14 @@ function buildCelWithSpatialState(
     ...(ox !== 0 ? { offsetX: ox } : {}),
     ...(oy !== 0 ? { offsetY: oy } : {}),
     ...(nextOffCanvas !== undefined ? { offCanvasPixels: nextOffCanvas } : {}),
+    ...(resolvedTilemapContent !== undefined
+      ? {
+          tilemapContent: {
+            ...resolvedTilemapContent,
+            tileIndices: [...resolvedTilemapContent.tileIndices],
+          },
+        }
+      : {}),
   }
 }
 
@@ -791,6 +836,7 @@ export interface CelBufferStateOptions {
   readonly offsetX?: number | undefined
   readonly offsetY?: number | undefined
   readonly offCanvasPixels?: readonly OffCanvasPixel[] | undefined
+  readonly tilemapContent?: TilemapContent | undefined
 }
 
 export function linkCel(
@@ -843,6 +889,7 @@ export function setCelBuffer(
     options?.offsetX,
     options?.offsetY,
     options?.offCanvasPixels,
+    options?.tilemapContent,
   )
   for (const [id, candidate] of Object.entries(next.cels)) {
     if (candidate.linkedFrom === celId) {
@@ -851,6 +898,103 @@ export function setCelBuffer(
         linkedFrom: null,
       }
     }
+  }
+  return finalize(next)
+}
+
+export function setDocumentTileset(
+  doc: ProjectDocument,
+  tileset: TilesetAsset,
+): ProjectDocument {
+  const next = cloneShell(doc)
+  next.tilesets = {
+    ...(next.tilesets ?? {}),
+    [tileset.id]: {
+      ...tileset,
+      tiles: tileset.tiles.map((t) => ({ ...t })),
+    },
+  }
+  return finalize(next)
+}
+
+export function setLayerTilesetId(
+  doc: ProjectDocument,
+  layerId: Id,
+  tilesetId: Id | undefined,
+): ProjectDocument {
+  const layer = requireLayer(doc, layerId)
+  const next = cloneShell(doc)
+  if (tilesetId === undefined) {
+    const { tilesetId: _removed, ...rest } = layer
+    next.layers[layerId] = rest
+  } else {
+    next.layers[layerId] = { ...layer, tilesetId }
+  }
+  return finalize(next)
+}
+
+export function setCelTilemapContent(
+  doc: ProjectDocument,
+  celId: Id,
+  tilemapContent: TilemapContent,
+  buffer?: PixelBuffer,
+): ProjectDocument {
+  const cel = requireCel(doc, celId)
+  const nextBuf = buffer ? clonePixelBuffer(buffer) : cel.buffer
+  if (buffer) {
+    assertBufferMatchesCanvas(nextBuf, doc.canvas.width, doc.canvas.height, doc.colorMode)
+  }
+  const next = cloneShell(doc)
+  next.cels[celId] = buildCelWithSpatialState(
+    cel,
+    nextBuf,
+    null,
+    cel.offsetX,
+    cel.offsetY,
+    cel.offCanvasPixels,
+    tilemapContent,
+  )
+  for (const [id, candidate] of Object.entries(next.cels)) {
+    if (candidate.linkedFrom === celId) {
+      next.cels[id] = { ...candidate, linkedFrom: null }
+    }
+  }
+  return finalize(next)
+}
+
+export function applyDocumentColorMode(
+  doc: ProjectDocument,
+  options: {
+    readonly colorMode: PixelColorMode
+    readonly palette: Palette
+    readonly cels: Readonly<Record<Id, PixelBuffer>>
+    readonly offCanvasPixels?: Readonly<Record<Id, readonly OffCanvasPixel[]>>
+  },
+): ProjectDocument {
+  const next = cloneShell(doc)
+  next.colorMode = options.colorMode
+  next.pixelVersion =
+    options.colorMode === 'indexed8' ? PIXEL_VERSION_INDEXED8 : PIXEL_VERSION_RGBA8
+  next.palette = {
+    ...options.palette,
+    colors: [...options.palette.colors],
+    indexed: options.colorMode === 'indexed8',
+  }
+  for (const [celId, cel] of Object.entries(next.cels)) {
+    const converted = options.cels[celId]
+    if (!converted) {
+      throw new Error(`Missing converted buffer for cel ${celId}`)
+    }
+    const oc = options.offCanvasPixels?.[celId]
+    next.cels[celId] = buildCelWithSpatialState(
+      cel,
+      clonePixelBuffer(converted),
+      cel.linkedFrom,
+      cel.offsetX,
+      cel.offsetY,
+      oc !== undefined ? oc : undefined,
+      cel.tilemapContent,
+    )
   }
   return finalize(next)
 }
@@ -1108,7 +1252,40 @@ export function resizeDocument(
         resized = resizeSingleBuffer(cel.buffer, width, height, offsetX, offsetY, rescale)
         resizedCache.set(cel.buffer, resized)
       }
-      next.cels[celId] = { ...cel, buffer: resized }
+      let nextTilemapContent = cel.tilemapContent
+      if (nextTilemapContent !== undefined) {
+        if (rescale) {
+          nextTilemapContent = undefined
+        } else {
+          const cols = Math.max(1, Math.ceil(width / nextTilemapContent.tileWidth))
+          const rows = Math.max(1, Math.ceil(height / nextTilemapContent.tileHeight))
+          const nextIndices = new Array<number>(cols * rows).fill(UNASSIGNED_TILE_INDEX)
+          const copyCols = Math.min(cols, nextTilemapContent.columns)
+          const copyRows = Math.min(rows, nextTilemapContent.rows)
+          for (let y = 0; y < copyRows; y += 1) {
+            for (let x = 0; x < copyCols; x += 1) {
+              nextIndices[y * cols + x] =
+                nextTilemapContent.tileIndices[y * nextTilemapContent.columns + x] ??
+                UNASSIGNED_TILE_INDEX
+            }
+          }
+          nextTilemapContent = {
+            ...nextTilemapContent,
+            columns: cols,
+            rows,
+            tileIndices: nextIndices,
+          }
+        }
+      }
+      next.cels[celId] = buildCelWithSpatialState(
+        cel,
+        resized,
+        cel.linkedFrom,
+        cel.offsetX,
+        cel.offsetY,
+        cel.offCanvasPixels,
+        nextTilemapContent,
+      )
       continue
     }
 

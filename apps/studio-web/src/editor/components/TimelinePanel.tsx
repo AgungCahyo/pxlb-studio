@@ -875,7 +875,9 @@ export function TimelinePanel({
               e.currentTarget.closest('.layers-panel')?.getBoundingClientRect().height ?? dockHeight
             onResizeHeight(currentHeight >= 240 ? 170 : 280)
           }}
-        />
+        >
+          <span className="dock-grip-bar" aria-hidden="true" />
+        </div>
       ) : null}
 
       <header
@@ -1514,16 +1516,21 @@ export function TimelinePanel({
                         <Icon name={inheritedLocked ? 'lock' : 'unlock'} />
                       </button>
 
-                      {!base && supportsAutoLink ? (
+                      {supportsAutoLink ? (
                         <button
                           type="button"
-                          className={`layer-flag ${layer.alphaLock ? 'active' : ''}`}
-                          aria-label={`Alpha lock ${layer.name}`}
-                          title="Alpha lock (preserve transparent pixels)"
+                          className={`layer-flag ${!base && layer.alphaLock ? 'active' : ''} ${base ? 'disabled-flag' : ''}`}
+                          aria-label={base ? 'Alpha lock unavailable on base layer' : `Alpha lock ${layer.name}`}
+                          title={
+                            base
+                              ? 'Alpha lock is disabled on Paper Base layer'
+                              : 'Alpha lock (preserve transparent pixels)'
+                          }
+                          disabled={base}
                           onPointerDown={(e) => e.stopPropagation()}
                           onClick={(event) => {
                             event.stopPropagation()
-                            onToggleLayerAlphaLock(layerId)
+                            if (!base) onToggleLayerAlphaLock(layerId)
                           }}
                         >
                           <Icon name="alpha-lock" />

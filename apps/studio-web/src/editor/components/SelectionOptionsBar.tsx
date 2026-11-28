@@ -14,12 +14,14 @@ interface SelectionOptionsBarProps {
   readonly marchingAntsOpacity: number
   readonly polygonPointCount: number
   readonly hasSelection: boolean
+  readonly transformActive?: boolean
   readonly onChangeType: (type: SelectionShapeType) => void
   readonly onChangeMode: (mode: SelectionCombineMode) => void
   readonly onChangeWandOptions: (patch: Partial<WandOptions>) => void
   readonly onChangeAntsOpacity: (opacity: number) => void
   readonly onCommitPolygon: () => void
   readonly onCancelPolygon: () => void
+  readonly onEnterTransform?: () => void
   readonly onSelectAll: () => void
   readonly onInvert: () => void
   readonly onDeselect: () => void
@@ -48,12 +50,14 @@ export function SelectionOptionsBar({
   marchingAntsOpacity,
   polygonPointCount,
   hasSelection,
+  transformActive = false,
   onChangeType,
   onChangeMode,
   onChangeWandOptions,
   onChangeAntsOpacity,
   onCommitPolygon,
   onCancelPolygon,
+  onEnterTransform,
   onSelectAll,
   onInvert,
   onDeselect,
@@ -203,6 +207,18 @@ export function SelectionOptionsBar({
         >
           <span>Invert</span>
         </button>
+        {onEnterTransform ? (
+          <button
+            type="button"
+            className={`sel-opt-btn ${transformActive ? 'active' : ''}`}
+            data-testid="sel-transform-toggle"
+            disabled={!hasSelection}
+            title="Free Transform / Scale / Rotate / Perspective (Ctrl+T)"
+            onClick={onEnterTransform}
+          >
+            <span>Transform</span>
+          </button>
+        ) : null}
         <button
           type="button"
           className="sel-opt-btn"

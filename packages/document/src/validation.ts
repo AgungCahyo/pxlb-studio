@@ -10,7 +10,22 @@ import {
   PROJECT_FORMAT_VERSION,
 } from './constants'
 import type { Id } from './ids'
-import type { Cel, ProjectDocument } from './types'
+import type { PixelBuffer } from './pixel-buffer'
+import { UNASSIGNED_TILE_INDEX, type Cel, type ProjectDocument } from './types'
+
+const maxIndexedByteCache = new WeakMap<PixelBuffer, number>()
+
+function getMaxIndexedByte(buffer: PixelBuffer): number {
+  const cached = maxIndexedByteCache.get(buffer)
+  if (cached !== undefined) return cached
+  let maxByte = 0
+  for (let index = 0; index < buffer.data.length; index += 1) {
+    const value = buffer.data.byteAt(index)
+    if (value > maxByte) maxByte = value
+  }
+  maxIndexedByteCache.set(buffer, maxByte)
+  return maxByte
+}
 
 export interface ValidationIssue {
   readonly code: string
@@ -113,6 +128,31 @@ export function validateDocument(doc: ProjectDocument): ValidationIssue[] {
     }
   })
 
+  if (doc.tilesets !== undefined) {
+    for (const [key, tileset] of Object.entries(doc.tilesets)) {
+      const path = `tilesets[${key}]`
+      if (key !== tileset.id) {
+        issues.push(issue('TILESET_KEY', path, 'Tileset key must equal tileset.id'))
+      }
+      if (!Number.isInteger(tileset.tileWidth) || tileset.tileWidth <= 0) {
+        issues.push(issue('TILESET_WIDTH', `${path}.tileWidth`, 'tileWidth must be a positive integer'))
+      }
+      if (!Number.isInteger(tileset.tileHeight) || tileset.tileHeight <= 0) {
+        issues.push(issue('TILESET_HEIGHT', `${path}.tileHeight`, 'tileHeight must be a positive integer'))
+      }
+      const seenTileIds = new Set<number>()
+      tileset.tiles.forEach((tile, idx) => {
+        if (!Number.isInteger(tile.id) || tile.id < 0 || tile.id >= UNASSIGNED_TILE_INDEX) {
+          issues.push(issue('TILESET_TILE_ID', `${path}.tiles[${idx}]`, 'Tile id must be 0..65534'))
+        }
+        if (seenTileIds.has(tile.id)) {
+          issues.push(issue('TILESET_TILE_DUP', `${path}.tiles[${idx}]`, 'Duplicate tile id in tileset'))
+        }
+        seenTileIds.add(tile.id)
+      })
+    }
+  }
+
   // Layer tree, parent links, and group depth.
   const layerEntries = Object.entries(doc.layers)
   const layerIds = new Set<Id>()
@@ -191,6 +231,9 @@ export function validateDocument(doc: ProjectDocument): ValidationIssue[] {
     }
     if (layer.fxOutline !== undefined && layer.fxOutline !== null && !isValidPaletteColor(layer.fxOutline)) {
       issues.push(issue('LAYER_FX_OUTLINE', `layers[${layerId}].fxOutline`, 'Layer fxOutline must be a valid hex color'))
+    }
+    if (layer.tilesetId !== undefined && (!doc.tilesets || !doc.tilesets[layer.tilesetId])) {
+      issues.push(issue('LAYER_TILESET', `layers[${layerId}].tilesetId`, 'Referenced tileset does not exist'))
     }
   }
 
@@ -297,12 +340,8 @@ export function validateDocument(doc: ProjectDocument): ValidationIssue[] {
       issues.push(issue('CEL_BUFFER_SIZE', path, 'Cel buffer size does not match canvas'))
     }
     if (cel.buffer.kind === 'indexed8') {
-      for (let index = 0; index < cel.buffer.data.length; index += 1) {
-        const value = cel.buffer.data.byteAt(index)
-        if (value >= palette.colors.length) {
-          issues.push(issue('PALETTE_INDEX', path, 'Cel references an out-of-range palette index'))
-          break
-        }
+      if (getMaxIndexedByte(cel.buffer) >= palette.colors.length) {
+        issues.push(issue('PALETTE_INDEX', path, 'Cel references an out-of-range palette index'))
       }
     }
     if (cel.offsetX !== undefined && !Number.isInteger(cel.offsetX)) {
@@ -339,6 +378,30 @@ export function validateDocument(doc: ProjectDocument): ValidationIssue[] {
             ),
           )
           break
+        }
+      }
+    }
+    if (cel.tilemapContent !== undefined) {
+      const tm = cel.tilemapContent
+      if (
+        !Number.isInteger(tm.tileWidth) ||
+        tm.tileWidth <= 0 ||
+        !Number.isInteger(tm.tileHeight) ||
+        tm.tileHeight <= 0 ||
+        !Number.isInteger(tm.columns) ||
+        tm.columns <= 0 ||
+        !Number.isInteger(tm.rows) ||
+        tm.rows <= 0 ||
+        tm.tileIndices.length !== tm.columns * tm.rows
+      ) {
+        issues.push(issue('CEL_TILEMAP_SHAPE', `${path}.tilemapContent`, 'Invalid tilemapContent dimensions'))
+      } else {
+        for (let i = 0; i < tm.tileIndices.length; i += 1) {
+          const val = tm.tileIndices[i]!
+          if (!Number.isInteger(val) || val < 0 || val > UNASSIGNED_TILE_INDEX) {
+            issues.push(issue('CEL_TILEMAP_INDEX', `${path}.tilemapContent`, 'Tile index must be 0..65535'))
+            break
+          }
         }
       }
     }

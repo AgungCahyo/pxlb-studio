@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import type { PixelColorMode } from '@pxlb/document'
+import { useRef, useState } from 'react'
 import { Icon } from '../icons'
 import { extractDroppedImageFiles } from '../imageDrop'
 import { PALETTE_PRESETS } from '../model'
@@ -19,7 +20,8 @@ interface GalleryOverlayProps {
   readonly onRestoreTrash?: (id: string) => void
   readonly onPermanentDeleteTrash?: (id: string) => void
   readonly onEmptyTrash?: () => void
-  readonly onCreateNew: (title: string, width: number, height: number, paletteKey: string) => void
+  readonly onCreateNew: (title: string, width: number, height: number, paletteKey: string, colorMode?: PixelColorMode) => void
+  readonly onOpenProjectFile?: (file: File) => void
   readonly onDropImageFile?: (file: File) => void
 }
 
@@ -44,6 +46,7 @@ export function GalleryOverlay({
   onPermanentDeleteTrash,
   onEmptyTrash,
   onCreateNew,
+  onOpenProjectFile,
   onDropImageFile,
 }: GalleryOverlayProps) {
   const [search, setSearch] = useState('')
@@ -55,9 +58,11 @@ export function GalleryOverlay({
   const [width, setWidth] = useState('32')
   const [height, setHeight] = useState('32')
   const [paletteKey, setPaletteKey] = useState('Studio Default')
+  const [colorMode, setColorMode] = useState<PixelColorMode>('indexed8')
   const [dropActive, setDropActive] = useState(false)
   const [renamingId, setRenamingId] = useState<string | null>(null)
   const [renameDraft, setRenameDraft] = useState('')
+  const openFileRef = useRef<HTMLInputElement | null>(null)
 
   if (!open) return null
 
@@ -144,6 +149,29 @@ export function GalleryOverlay({
                 Empty Trash
               </button>
             ) : null}
+            {!showTrash && onOpenProjectFile ? (
+              <>
+                <button
+                  type="button"
+                  className="button"
+                  data-testid="gallery-open-file"
+                  onClick={() => openFileRef.current?.click()}
+                >
+                  Open .px/.pxlb
+                </button>
+                <input
+                  ref={openFileRef}
+                  className="hidden-input"
+                  type="file"
+                  accept=".px,.pxlb,.json,.pxlb.json"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0]
+                    if (file) onOpenProjectFile(file)
+                    e.target.value = ''
+                  }}
+                />
+              </>
+            ) : null}
             {!showTrash ? (
               <button
                 type="button"
@@ -189,6 +217,18 @@ export function GalleryOverlay({
                 ))}
               </select>
             </label>
+            <label>
+              Color Mode
+              <select
+                aria-label="Artwork color mode"
+                data-testid="gallery-color-mode"
+                value={colorMode}
+                onChange={(e) => setColorMode(e.target.value as PixelColorMode)}
+              >
+                <option value="indexed8">Indexed (256 palette)</option>
+                <option value="rgba8">RGBA (Full 32-bit + Alpha)</option>
+              </select>
+            </label>
             <div className="preset-chips">
               {SIZE_PRESETS.map(([pw, ph]) => (
                 <button
@@ -212,7 +252,7 @@ export function GalleryOverlay({
                 if (!Number.isInteger(w) || !Number.isInteger(h) || w < 8 || h < 8 || w > 512 || h > 512) {
                   return
                 }
-                onCreateNew(title.trim() || 'Untitled', w, h, paletteKey)
+                onCreateNew(title.trim() || 'Untitled', w, h, paletteKey, colorMode)
                 setCreating(false)
               }}
             >

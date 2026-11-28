@@ -46,6 +46,8 @@ interface ExportModalProps {
   readonly onExportGif: (opts: GifExportOptions) => void
   readonly onExportProjectJson: () => void
   readonly onImportProjectJson: (jsonText: string) => void
+  readonly onExportPx?: () => void
+  readonly onImportPxBytes?: (bytes: Uint8Array, fileName: string) => void
   readonly onImportSpriteSheet?: (file: File, sliceW: number, sliceH: number) => void
 }
 
@@ -62,6 +64,8 @@ export function ExportModal({
   onExportGif,
   onExportProjectJson,
   onImportProjectJson,
+  onExportPx,
+  onImportPxBytes,
   onImportSpriteSheet,
 }: ExportModalProps) {
   const [tab, setTab] = useState<'png' | 'sheet' | 'gif' | 'backup'>('png')
@@ -434,7 +438,7 @@ export function ExportModal({
           {tab === 'backup' ? (
             <div className="settings-group">
               <p className="panel-note">
-                Save or restore full multi-layer, multi-frame `.pxlb.json` project files including palettes and linked cels.
+                Save or restore full multi-layer, multi-frame `.pxlb.json` or Pixquare `.px` binary project files.
               </p>
               <button
                 type="button"
@@ -446,25 +450,45 @@ export function ExportModal({
               >
                 Download .pxlb.json Project
               </button>
+              {onExportPx ? (
+                <button
+                  type="button"
+                  className="full-width-btn"
+                  data-testid="export-px-btn"
+                  onClick={() => {
+                    onExportPx()
+                    onClose()
+                  }}
+                >
+                  Download .px (Pixquare Binary)
+                </button>
+              ) : null}
               <button
                 type="button"
                 className="full-width-btn"
                 onClick={() => importInputRef.current?.click()}
               >
-                Import .pxlb.json File...
+                Import .pxlb.json / .px File...
               </button>
               <input
                 ref={importInputRef}
                 className="hidden-input"
                 type="file"
-                accept=".json,.pxlb,.pxlb.json"
+                accept=".json,.pxlb,.pxlb.json,.px"
                 onChange={(e) => {
                   const file = e.target.files?.[0]
                   if (file === undefined) return
-                  void file.text().then((text) => {
-                    onImportProjectJson(text)
-                    onClose()
-                  })
+                  if (file.name.toLowerCase().endsWith('.px') && onImportPxBytes) {
+                    void file.arrayBuffer().then((buf) => {
+                      onImportPxBytes(new Uint8Array(buf), file.name)
+                      onClose()
+                    })
+                  } else {
+                    void file.text().then((text) => {
+                      onImportProjectJson(text)
+                      onClose()
+                    })
+                  }
                   e.target.value = ''
                 }}
               />

@@ -37,6 +37,10 @@ interface PreviewWindowProps {
   readonly docHeight: number
   readonly isPlaying: boolean
   readonly resetTick: number
+  readonly pan?: Point
+  readonly zoom?: number
+  readonly viewportWidth?: number
+  readonly viewportHeight?: number
   readonly onClose: () => void
   readonly onFocusPixel: (x: number, y: number) => void
   readonly onTogglePlay: () => void
@@ -49,6 +53,10 @@ export function PreviewWindow({
   docHeight,
   isPlaying,
   resetTick,
+  pan,
+  zoom = 1,
+  viewportWidth = 0,
+  viewportHeight = 0,
   onClose,
   onFocusPixel,
   onTogglePlay,
@@ -57,22 +65,121 @@ export function PreviewWindow({
   const [size, setSize] = useState(176)
   const [zoomScale, setZoomScale] = useState(1)
   const [syncCenter, setSyncCenter] = useState(true)
+  const [panOffset, setPanOffset] = useState<Point>({ x: 0, y: 0 })
   const [position, setPosition] = useState<{ x: number; y: number } | null>(null)
   const dragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null)
+  const previewPanDragRef = useRef<{
+    startX: number
+    startY: number
+    origOffset: Point
+    moved: boolean
+  } | null>(null)
   const resizeRef = useRef<{ startX: number; origSize: number } | null>(null)
 
   useEffect(() => {
     setPosition(null)
     setSize(176)
     setZoomScale(1)
+    setPanOffset({ x: 0, y: 0 })
   }, [resetTick])
+
+  useEffect(() => {
+    if (zoomScale === 1) {
+      setPanOffset({ x: 0, y: 0 })
+    }
+  }, [zoomScale])
+
+  // Compute view window in document pixel coordinates
+  const viewBox = (() => {
+    const viewW = docWidth / zoomScale
+    const viewH = docHeight / zoomScale
+    if (zoomScale <= 1) {
+      return { x: 0, y: 0, w: docWidth, h: docHeight }
+    }
+    let cx = docWidth / 2
+    let cy = docHeight / 2
+    if (syncCenter && pan !== undefined && viewportWidth > 0 && viewportHeight > 0 && zoom > 0) {
+      cx = (viewportWidth / 2 - pan.x) / zoom
+      cy = (viewportHeight / 2 - pan.y) / zoom
+    } else if (!syncCenter) {
+      cx = docWidth / 2 + panOffset.x
+      cy = docHeight / 2 + panOffset.y
+    }
+    const clampedX = Math.max(0, Math.min(docWidth - viewW, cx - viewW / 2))
+    const clampedY = Math.max(0, Math.min(docHeight - viewH, cy - viewH / 2))
+    return { x: clampedX, y: clampedY, w: viewW, h: viewH }
+  })()
 
   useEffect(() => {
     const canvas = canvasRef.current
     if (canvas === null || !open) return
-    const baseZoom = Math.max(1, Math.min(6, Math.floor((size - 20) / Math.max(docWidth, docHeight))))
-    drawEditorCanvas(canvas, composite, docWidth, docHeight, baseZoom * zoomScale)
-  }, [composite, docWidth, docHeight, open, size, zoomScale])
+    const targetPx = Math.max(96, size - 20)
+    const displayW = Math.max(1, Math.round(targetPx))
+    const displayH = Math.max(1, Math.round((targetPx * docHeight) / Math.max(1, docWidth)))
+    canvas.width = displayW
+    canvas.height = displayH
+    const ctx = canvas.getContext('2d')
+    if (ctx === null) return
+
+    const offscreen = document.createElement('canvas')
+    offscreen.width = docWidth
+    offscreen.height = docHeight
+    const offCtx = offscreen.getContext('2d')
+    if (offCtx === null) {
+      drawEditorCanvas(canvas, composite, docWidth, docHeight, 1)
+      return
+    }
+    offCtx.putImageData(new ImageData(new Uint8ClampedArray(composite), docWidth, docHeight), 0, 0)
+
+    ctx.clearRect(0, 0, displayW, displayH)
+    ctx.imageSmoothingEnabled = false
+    ctx.drawImage(
+      offscreen,
+      viewBox.x,
+      viewBox.y,
+      viewBox.w,
+      viewBox.h,
+      0,
+      0,
+      displayW,
+      displayH,
+    )
+
+    // When SyncCenter is active and main canvas is zoomed in, render subtle viewport frame
+    if (syncCenter && pan !== undefined && viewportWidth > 0 && viewportHeight > 0 && zoom > 0) {
+      const vpDocX = -pan.x / zoom
+      const vpDocY = -pan.y / zoom
+      const vpDocW = viewportWidth / zoom
+      const vpDocH = viewportHeight / zoom
+      if (vpDocW < docWidth || vpDocH < docHeight) {
+        const rx = ((vpDocX - viewBox.x) / viewBox.w) * displayW
+        const ry = ((vpDocY - viewBox.y) / viewBox.h) * displayH
+        const rw = (vpDocW / viewBox.w) * displayW
+        const rh = (vpDocH / viewBox.h) * displayH
+        ctx.save()
+        ctx.strokeStyle = 'rgba(62, 99, 221, 0.9)'
+        ctx.lineWidth = 1.5
+        ctx.strokeRect(rx + 0.5, ry + 0.5, Math.max(4, rw), Math.max(4, rh))
+        ctx.restore()
+      }
+    }
+  }, [
+    composite,
+    docWidth,
+    docHeight,
+    open,
+    size,
+    zoomScale,
+    syncCenter,
+    viewBox.x,
+    viewBox.y,
+    viewBox.w,
+    viewBox.h,
+    pan,
+    viewportWidth,
+    viewportHeight,
+    zoom,
+  ])
 
   if (!open) return null
 
@@ -151,16 +258,50 @@ export function PreviewWindow({
           ref={canvasRef}
           className="preview-canvas"
           aria-label="Artwork preview"
-          onClick={(event) => {
+          style={{
+            cursor: !syncCenter && zoomScale > 1 ? 'grab' : 'crosshair',
+            touchAction: 'none',
+          }}
+          onPointerDown={(event) => {
+            if (!syncCenter && zoomScale > 1) {
+              event.currentTarget.setPointerCapture(event.pointerId)
+              previewPanDragRef.current = {
+                startX: event.clientX,
+                startY: event.clientY,
+                origOffset: panOffset,
+                moved: false,
+              }
+            }
+          }}
+          onPointerMove={(event) => {
+            const st = previewPanDragRef.current
+            if (st === null) return
+            const dx = event.clientX - st.startX
+            const dy = event.clientY - st.startY
+            if (Math.hypot(dx, dy) >= 4) st.moved = true
             const bounds = event.currentTarget.getBoundingClientRect()
-            const pixelX = Math.min(
-              docWidth - 1,
-              Math.max(0, Math.floor(((event.clientX - bounds.left) / bounds.width) * docWidth)),
-            )
-            const pixelY = Math.min(
-              docHeight - 1,
-              Math.max(0, Math.floor(((event.clientY - bounds.top) / bounds.height) * docHeight)),
-            )
+            if (bounds.width <= 0 || bounds.height <= 0) return
+            const docDx = (-dx / bounds.width) * viewBox.w
+            const docDy = (-dy / bounds.height) * viewBox.h
+            const maxOffX = Math.max(0, (docWidth - viewBox.w) / 2)
+            const maxOffY = Math.max(0, (docHeight - viewBox.h) / 2)
+            setPanOffset({
+              x: Math.max(-maxOffX, Math.min(maxOffX, st.origOffset.x + docDx)),
+              y: Math.max(-maxOffY, Math.min(maxOffY, st.origOffset.y + docDy)),
+            })
+          }}
+          onPointerUp={(event) => {
+            const st = previewPanDragRef.current
+            previewPanDragRef.current = null
+            if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+              event.currentTarget.releasePointerCapture(event.pointerId)
+            }
+            if (st !== null && st.moved) return
+            const bounds = event.currentTarget.getBoundingClientRect()
+            const relX = (event.clientX - bounds.left) / Math.max(1, bounds.width)
+            const relY = (event.clientY - bounds.top) / Math.max(1, bounds.height)
+            const pixelX = Math.min(docWidth - 1, Math.max(0, Math.floor(viewBox.x + relX * viewBox.w)))
+            const pixelY = Math.min(docHeight - 1, Math.max(0, Math.floor(viewBox.y + relY * viewBox.h)))
             onFocusPixel(pixelX, pixelY)
           }}
         />
@@ -186,8 +327,10 @@ export function PreviewWindow({
         <button
           type="button"
           className={`mini-button ${syncCenter ? 'active' : ''}`}
-          title="Sync view center"
+          data-testid="preview-sync-center"
+          title={syncCenter ? 'Sync view center (ON)' : 'Independent preview pan (OFF)'}
           aria-label="Sync preview"
+          aria-pressed={syncCenter}
           onClick={() => setSyncCenter((s) => !s)}
         >
           <Icon name="sync" />

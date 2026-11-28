@@ -1,4 +1,5 @@
 import {
+  applyDocumentColorMode,
   addFrame,
   addLayer,
   addPaletteColorToDocument,
@@ -25,6 +26,7 @@ import {
   setLayerOpacity,
   setLayerVisibility,
   unlinkCel,
+  UNASSIGNED_TILE_INDEX,
   type AddLayerOptions,
   type Cel,
   type CelBufferStateOptions,
@@ -35,17 +37,23 @@ import {
   type OffCanvasPixel,
   type Palette,
   type PixelBuffer,
+  type PixelColorMode,
   type ProjectDocument,
   type ReferenceFrameData,
+  type TilemapContent,
   type TilemapLayerConfig,
 } from '@pxlb/document'
 import {
   commitWorkingBuffer,
   convertIndexed8ToRgba8,
+  convertRgba8ToIndexed8,
   createWorkingFromImmutable,
+  DEFAULT_RGBA_QUANTIZATION_POLICY,
   isTransparentIndexedIndex,
   parsePaletteColor,
+  readRgbaPixel,
   writePaletteIndex,
+  writeRgbaPixel,
   type IndexedTransparencyPolicy,
   type RgbaColor,
   type WorkingPixelBuffer,
@@ -73,7 +81,14 @@ export type ShapeMode =
 
 export type BrushMode = 'square' | 'round' | 'dither' | 'spray' | 'jumble' | 'contour' | 'blur' | 'custom'
 
-export type DitherPattern = 'bayer-4x4' | 'bayer-2x2' | 'checker-50' | 'diagonal'
+export type DitherPattern =
+  | 'bayer-4x4'
+  | 'bayer-2x2'
+  | 'checker-50'
+  | 'diagonal'
+  | 'stripe-h'
+  | 'stripe-v'
+  | 'noise'
 
 export type ShadingMode = 'off' | 'lighten' | 'darken'
 
@@ -81,7 +96,7 @@ export type SelectionShapeType = 'box' | 'ellipse' | 'lasso' | 'polygon' | 'wand
 
 export type SelectionCombineMode = 'replace' | 'add' | 'subtract' | 'intersect' | 'xor'
 
-export type SamplingMode = 'current-layer' | 'all-layers'
+export type SamplingMode = 'current-layer' | 'all-layers' | 'specific-layer'
 
 export type BucketFillMode = 'solid' | 'linear-gradient' | 'radial-gradient'
 
@@ -91,6 +106,8 @@ export interface BucketOptions {
   readonly fillMode: BucketFillMode
   readonly ditherPattern: 'none' | DitherPattern
   readonly samplingMode?: SamplingMode
+  readonly samplingLayerId?: Id | null
+  readonly diagonal?: boolean
 }
 
 export const LAYER_BLEND_MODES = [
@@ -288,16 +305,29 @@ export function createEditorDocument(
   height = 32,
   title = 'Untitled',
   paletteColors: readonly string[] = STUDIO_PALETTE,
+  colorMode: PixelColorMode = 'indexed8',
 ): EditorSnapshot {
   let document = createDocument({
     width,
     height,
     title,
+    colorMode,
     paletteColors: [...paletteColors],
   })
   const baseId = document.rootLayerIds[0]
   if (baseId === undefined) throw new Error('Document has no base layer')
   document = renameLayer(document, baseId, 'Base')
+  if (colorMode === 'rgba8') {
+    const baseCel = findCel(document, baseId, document.activeFrameId)
+    if (baseCel !== null) {
+      const paper = hexToRgb(document.palette.colors[0] ?? '#ffffff')
+      const working = createWorkingFromImmutable(baseCel.buffer)
+      for (let p = 0; p < width * height; p += 1) {
+        writeRgbaPixel(working, p, { r: paper.r, g: paper.g, b: paper.b, a: 255 })
+      }
+      document = setCelBuffer(document, baseCel.id, commitWorkingBuffer(working))
+    }
+  }
   document = addLayer(document, { name: 'Layer 2', kind: 'raster' })
   const upperId = document.rootLayerIds[document.rootLayerIds.length - 1]
   if (upperId === undefined) throw new Error('Document has no upper layer')
@@ -404,10 +434,56 @@ export function transparencyPolicyFor(
 function requireActiveCel(document: ProjectDocument, layerId: Id) {
   const cel = getEditableLayerCel(document, layerId, document.activeFrameId)
   if (cel === null) throw new Error('Active layer has no cel in the active frame')
-  if (cel.buffer.kind !== 'indexed8') {
-    throw new Error('M2.0 editing supports indexed8 cels only')
-  }
   return cel
+}
+
+export function packRgbaU32(r: number, g: number, b: number, a: number): number {
+  return (((r & 0xff) << 24) | ((g & 0xff) << 16) | ((b & 0xff) << 8) | (a & 0xff)) >>> 0
+}
+
+export function unpackRgbaU32(value: number): RgbaColor {
+  return {
+    r: (value >>> 24) & 0xff,
+    g: (value >>> 16) & 0xff,
+    b: (value >>> 8) & 0xff,
+    a: value & 0xff,
+  }
+}
+
+export function readWorkingPixelValue(working: WorkingPixelBuffer, pixelIndex: number): number {
+  if (working.kind === 'indexed8') return working.readByte(pixelIndex)
+  const c = readRgbaPixel(working, pixelIndex)
+  return packRgbaU32(c.r, c.g, c.b, c.a)
+}
+
+export function writeWorkingPixelValue(
+  working: WorkingPixelBuffer,
+  pixelIndex: number,
+  value: number,
+  palette: Palette,
+): void {
+  if (working.kind === 'indexed8') {
+    writePaletteIndex(working, pixelIndex, value & 0xff, palette)
+  } else {
+    writeRgbaPixel(working, pixelIndex, unpackRgbaU32(value))
+  }
+}
+
+export function isWorkingPixelZero(working: WorkingPixelBuffer, pixelIndex: number): boolean {
+  if (working.kind === 'indexed8') return working.readByte(pixelIndex) === 0
+  return working.readByte(pixelIndex * 4 + 3) === 0
+}
+
+export function clearWorkingPixel(
+  working: WorkingPixelBuffer,
+  pixelIndex: number,
+  palette: Palette,
+): void {
+  if (working.kind === 'indexed8') {
+    writePaletteIndex(working, pixelIndex, 0, palette)
+  } else {
+    writeRgbaPixel(working, pixelIndex, { r: 0, g: 0, b: 0, a: 0 })
+  }
 }
 
 export interface ColorResolution {
@@ -492,6 +568,12 @@ function paintPixels(
   const { document, activeLayerId } = snapshot
   const cel = requireActiveCel(document, activeLayerId)
   const { working, preservedOffCanvas } = materializeCelForCanvasEdit(document, cel)
+  const isRgba = working.kind === 'rgba8'
+  const isBase = isBaseLayer(document, activeLayerId)
+  const rgbaColor: RgbaColor =
+    paletteIndex === 0 && !isBase
+      ? { r: 0, g: 0, b: 0, a: 0 }
+      : { ...hexToRgb(document.palette.colors[paletteIndex] ?? '#000000'), a: 255 }
   let changed = false
 
   for (const point of linePoints(from, to)) {
@@ -503,7 +585,12 @@ function paintPixels(
     ) {
       continue
     }
-    writePaletteIndex(working, point.y * document.canvas.width + point.x, paletteIndex, document.palette)
+    const off = point.y * document.canvas.width + point.x
+    if (isRgba) {
+      writeRgbaPixel(working, off, rgbaColor)
+    } else {
+      writePaletteIndex(working, off, paletteIndex, document.palette)
+    }
     changed = true
   }
 
@@ -1226,6 +1313,7 @@ export function createStrokeCompositor(
   let workingOffCanvasPixels: readonly OffCanvasPixel[] =
     initialTransform?.offCanvasPixels ?? activeCel?.offCanvasPixels ?? []
   let transformedGrid: Uint8Array | null = null
+  let transformedRgbaGrid: Uint8ClampedArray | null = null
   const output = new Uint8ClampedArray(totalPixels * 4)
   const groupScratch = parentGroup !== undefined ? new Uint8ClampedArray(totalPixels * 4) : null
 
@@ -1238,6 +1326,71 @@ export function createStrokeCompositor(
 
     const hasTransform =
       workingOffsetX !== 0 || workingOffsetY !== 0 || workingOffCanvasPixels.length > 0
+
+    if (working.kind === 'rgba8') {
+      let sourceRgba: Uint8ClampedArray | null = null
+      if (hasTransform) {
+        if (transformedRgbaGrid === null) transformedRgbaGrid = new Uint8ClampedArray(totalPixels * 4)
+        else transformedRgbaGrid.fill(0)
+        const minCy = Math.max(0, -workingOffsetY)
+        const maxCy = Math.min(height, height - workingOffsetY)
+        const minCx = Math.max(0, -workingOffsetX)
+        const maxCx = Math.min(width, width - workingOffsetX)
+        for (let cy = minCy; cy < maxCy; cy += 1) {
+          const dy = cy + workingOffsetY
+          for (let cx = minCx; cx < maxCx; cx += 1) {
+            const sOff = (cy * width + cx) * 4
+            const dOff = (dy * width + (cx + workingOffsetX)) * 4
+            transformedRgbaGrid[dOff] = working.readByte(sOff)
+            transformedRgbaGrid[dOff + 1] = working.readByte(sOff + 1)
+            transformedRgbaGrid[dOff + 2] = working.readByte(sOff + 2)
+            transformedRgbaGrid[dOff + 3] = working.readByte(sOff + 3)
+          }
+        }
+        for (const pixel of workingOffCanvasPixels) {
+          const dx = pixel.x + workingOffsetX
+          const dy = pixel.y + workingOffsetY
+          if (dx >= 0 && dx < width && dy >= 0 && dy < height) {
+            const c = unpackRgbaU32(pixel.value)
+            const dOff = (dy * width + dx) * 4
+            transformedRgbaGrid[dOff] = c.r
+            transformedRgbaGrid[dOff + 1] = c.g
+            transformedRgbaGrid[dOff + 2] = c.b
+            transformedRgbaGrid[dOff + 3] = c.a
+          }
+        }
+        sourceRgba = transformedRgbaGrid
+      }
+
+      for (let y = 0; y < height; y += 1) {
+        for (let x = 0; x < width; x += 1) {
+          let sx = x - magicShift.dx
+          let sy = y - magicShift.dy
+          if (magicShift.wrap) {
+            sx = ((sx % width) + width) % width
+            sy = ((sy % height) + height) % height
+          } else if (sx < 0 || sy < 0 || sx >= width || sy >= height) {
+            continue
+          }
+          const sOff = (sy * width + sx) * 4
+          const r = sourceRgba ? (sourceRgba[sOff] ?? 0) : working.readByte(sOff)
+          const g = sourceRgba ? (sourceRgba[sOff + 1] ?? 0) : working.readByte(sOff + 1)
+          const b = sourceRgba ? (sourceRgba[sOff + 2] ?? 0) : working.readByte(sOff + 2)
+          const aByte = sourceRgba ? (sourceRgba[sOff + 3] ?? 0) : working.readByte(sOff + 3)
+          if (aByte === 0) continue
+          compositePixelWithBlend(
+            target,
+            (y * width + x) * 4,
+            r,
+            g,
+            b,
+            (aByte / 255) * activeAlpha,
+            activeBlend,
+          )
+        }
+      }
+      return
+    }
 
     let sourceGrid: Uint8Array | null = null
     if (hasTransform) {
@@ -1476,8 +1629,7 @@ export function colorToHex(color: RgbaColor): string {
 }
 
 /**
- * 4-connected scanline flood fill on an indexed8 working buffer.
- * Tolerance is fixed at 0 (exact palette index match).
+ * 4-connected (or 8-connected diagonal) scanline flood fill on indexed8 or rgba8 working buffers.
  * Returns true if any pixel was changed.
  */
 export function floodFill(
@@ -1488,10 +1640,29 @@ export function floodFill(
   width: number,
   height: number,
   palette: Palette,
+  options?: {
+    readonly diagonal?: boolean
+    readonly activeHex?: string
+    readonly activeAlpha?: number
+  },
 ): boolean {
   if (startX < 0 || startY < 0 || startX >= width || startY >= height) return false
-  const targetIndex = working.readByte(startY * width + startX)
-  if (targetIndex === fillIndex) return false
+  const startOffset = startY * width + startX
+  const isRgba = working.kind === 'rgba8'
+  const diagonal = options?.diagonal ?? false
+
+  const targetVal = readWorkingPixelValue(working, startOffset)
+  let fillVal = fillIndex & 0xff
+  if (isRgba) {
+    if (fillIndex === 0 && options?.activeHex === undefined) {
+      fillVal = 0
+    } else {
+      const rgb = hexToRgb(options?.activeHex ?? palette.colors[fillIndex] ?? '#000000')
+      const a = options?.activeAlpha !== undefined ? Math.max(0, Math.min(255, Math.round(options.activeAlpha))) : 255
+      fillVal = a === 0 ? 0 : packRgbaU32(rgb.r, rgb.g, rgb.b, a)
+    }
+  }
+  if (targetVal === fillVal) return false
 
   const visited = new Uint8Array(width * height)
   const stack: number[] = [startX, startY]
@@ -1504,14 +1675,20 @@ export function floodFill(
     if (visited[offset]) continue
     visited[offset] = 1
 
-    if (working.readByte(offset) !== targetIndex) continue
-    writePaletteIndex(working, offset, fillIndex, palette)
+    if (readWorkingPixelValue(working, offset) !== targetVal) continue
+    writeWorkingPixelValue(working, offset, fillVal, palette)
     changed = true
 
     if (x > 0) { stack.push(x - 1); stack.push(y) }
     if (x < width - 1) { stack.push(x + 1); stack.push(y) }
     if (y > 0) { stack.push(x); stack.push(y - 1) }
     if (y < height - 1) { stack.push(x); stack.push(y + 1) }
+    if (diagonal) {
+      if (x > 0 && y > 0) { stack.push(x - 1); stack.push(y - 1) }
+      if (x < width - 1 && y > 0) { stack.push(x + 1); stack.push(y - 1) }
+      if (x > 0 && y < height - 1) { stack.push(x - 1); stack.push(y + 1) }
+      if (x < width - 1 && y < height - 1) { stack.push(x + 1); stack.push(y + 1) }
+    }
   }
 
   return changed
@@ -1522,7 +1699,13 @@ const BAYER2 = [0, 2, 3, 1]
 
 export function matchesDitherPattern(x: number, y: number, pattern: DitherPattern): boolean {
   if (pattern === 'checker-50') return ((x + y) & 1) === 0
-  if (pattern === 'diagonal') return ((x + y) % 3) === 0
+  if (pattern === 'diagonal') return (((x + y) % 3) + 3) % 3 === 0
+  if (pattern === 'stripe-h') return (y & 1) === 0
+  if (pattern === 'stripe-v') return (x & 1) === 0
+  if (pattern === 'noise') {
+    const h = (Math.imul(x * 374761393 + y * 668265263, 1274126177) >>> 0) % 256
+    return h < 128
+  }
   if (pattern === 'bayer-2x2') {
     const val = BAYER2[((y & 1) << 1) + (x & 1)] ?? 0
     return val < 2
@@ -1583,6 +1766,15 @@ export function shadePaletteIndex(
   return nonEmpty[nextPos]?.index ?? currentIndex
 }
 
+function createSeededRng(seed: number): () => number {
+  let t = seed >>> 0 || 0x6d2b79f5
+  return () => {
+    t = Math.imul(t ^ (t >>> 15), t | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
 export interface StrokeOpacityBlendContext {
   readonly baseWorking: WorkingPixelBuffer
   readonly backdropRgba: Uint8ClampedArray | null
@@ -1590,6 +1782,9 @@ export interface StrokeOpacityBlendContext {
   readonly touchedMask: Uint8Array
   readonly colorCache: Map<string, number>
   readonly paletteLocked?: boolean
+  readonly activeHex?: string
+  readonly activeAlpha?: number
+  readonly watercolor?: boolean
   document: ProjectDocument
 }
 
@@ -1599,6 +1794,11 @@ export function createStrokeOpacityBlendContext(
   document: ProjectDocument,
   isBase: boolean,
   paletteLocked = false,
+  options?: {
+    readonly activeHex?: string
+    readonly activeAlpha?: number
+    readonly watercolor?: boolean
+  },
 ): StrokeOpacityBlendContext {
   return {
     baseWorking,
@@ -1607,6 +1807,9 @@ export function createStrokeOpacityBlendContext(
     touchedMask: new Uint8Array(document.canvas.width * document.canvas.height),
     colorCache: new Map<string, number>(),
     paletteLocked,
+    ...(options?.activeHex !== undefined ? { activeHex: options.activeHex } : {}),
+    ...(options?.activeAlpha !== undefined ? { activeAlpha: options.activeAlpha } : {}),
+    ...(options?.watercolor !== undefined ? { watercolor: options.watercolor } : {}),
     document,
   }
 }
@@ -1620,7 +1823,71 @@ export function paintPixelWithOpacity(
   alphaLock: boolean,
   actingAsEraser: boolean,
   blendCtx?: StrokeOpacityBlendContext,
+  activeHexOverride?: string,
+  activeAlphaOverride?: number,
 ): boolean {
+  if (working.kind === 'rgba8') {
+    const cur = readRgbaPixel(working, offset)
+    if (alphaLock && cur.a === 0) return false
+    const isBase = blendCtx?.isBaseLayer ?? false
+    const watercolor = blendCtx?.watercolor ?? false
+    const alphaPct = Math.max(0, Math.min(1, opacity / 100))
+
+    if (actingAsEraser || opacity <= 0) {
+      if (!actingAsEraser && opacity <= 0) return false
+      const basePx = blendCtx !== undefined ? readRgbaPixel(blendCtx.baseWorking, offset) : cur
+      if (alphaLock && basePx.a === 0) return false
+      if (!watercolor && blendCtx !== undefined) {
+        if (blendCtx.touchedMask[offset] === 1) return false
+        blendCtx.touchedMask[offset] = 1
+      }
+      if (isBase) {
+        const paper = hexToRgb((blendCtx?.document.palette ?? palette).colors[0] ?? '#ffffff')
+        const outR = Math.round(basePx.r + (paper.r - basePx.r) * alphaPct)
+        const outG = Math.round(basePx.g + (paper.g - basePx.g) * alphaPct)
+        const outB = Math.round(basePx.b + (paper.b - basePx.b) * alphaPct)
+        writeRgbaPixel(working, offset, { r: outR, g: outG, b: outB, a: 255 })
+        return true
+      }
+      const nextA = opacity >= 100 ? 0 : Math.max(0, Math.round(basePx.a * (1 - alphaPct)))
+      writeRgbaPixel(
+        working,
+        offset,
+        nextA === 0 ? { r: 0, g: 0, b: 0, a: 0 } : { r: basePx.r, g: basePx.g, b: basePx.b, a: nextA },
+      )
+      return true
+    }
+
+    const colorHex = activeHexOverride ?? blendCtx?.activeHex ?? palette.colors[targetIndex] ?? '#000000'
+    const srcRgb = hexToRgb(colorHex)
+    const colorAlphaByte = Math.max(0, Math.min(255, Math.round(activeAlphaOverride ?? blendCtx?.activeAlpha ?? 255)))
+    const effAlpha = clampUnit((colorAlphaByte / 255) * alphaPct)
+    if (effAlpha <= 0) return false
+
+    if (effAlpha >= 1) {
+      if (blendCtx !== undefined && !watercolor && blendCtx.touchedMask[offset] === 1) return false
+      if (blendCtx !== undefined) blendCtx.touchedMask[offset] = 1
+      writeRgbaPixel(working, offset, { r: srcRgb.r, g: srcRgb.g, b: srcRgb.b, a: 255 })
+      return true
+    }
+
+    if (!watercolor && blendCtx !== undefined) {
+      if (blendCtx.touchedMask[offset] === 1) return false
+      blendCtx.touchedMask[offset] = 1
+    }
+
+    const basePx =
+      !watercolor && blendCtx !== undefined ? readRgbaPixel(blendCtx.baseWorking, offset) : cur
+    const dstA = basePx.a / 255
+    const outA = effAlpha + dstA * (1 - effAlpha)
+    if (outA <= 0) return false
+    const outR = Math.round((srcRgb.r * effAlpha + basePx.r * dstA * (1 - effAlpha)) / outA)
+    const outG = Math.round((srcRgb.g * effAlpha + basePx.g * dstA * (1 - effAlpha)) / outA)
+    const outB = Math.round((srcRgb.b * effAlpha + basePx.b * dstA * (1 - effAlpha)) / outA)
+    writeRgbaPixel(working, offset, { r: outR, g: outG, b: outB, a: Math.round(outA * 255) })
+    return true
+  }
+
   if (opacity >= 100 || blendCtx === undefined) {
     const existing = working.readByte(offset)
     if (alphaLock && existing === 0) return false
@@ -1638,9 +1905,9 @@ export function paintPixelWithOpacity(
     return false
   }
 
-  if (blendCtx.touchedMask[offset] === 1) return false
+  if (!blendCtx.watercolor && blendCtx.touchedMask[offset] === 1) return false
 
-  const baseIdx = blendCtx.baseWorking.readByte(offset)
+  const baseIdx = blendCtx.watercolor ? working.readByte(offset) : blendCtx.baseWorking.readByte(offset)
   if (alphaLock && baseIdx === 0) return false
 
   const activePalette = blendCtx.document.palette
@@ -1708,7 +1975,6 @@ export function paintPixelWithOpacity(
   }
 
   if (dst === null) {
-    // Upper layer over transparent backdrop: write target index cleanly so strokes remain visible.
     writePaletteIndex(working, offset, targetIndex, activePalette)
     blendCtx.touchedMask[offset] = 1
     return true
@@ -1745,11 +2011,17 @@ export interface BrushStampOptions {
   readonly blendCtx?: StrokeOpacityBlendContext | undefined
   readonly actingAsEraser?: boolean
   readonly tileWrap?: { readonly tileWidth: number; readonly tileHeight: number } | null
+  readonly sprayMode?: 'size' | 'opacity'
+  readonly sprayIntensity?: number
+  readonly rngSeed?: number
+  readonly activeHex?: string
+  readonly activeAlpha?: number
+  readonly watercolor?: boolean
 }
 
 /**
  * Stamp a brush footprint of the given size centered on (cx, cy).
- * Supports Square, Round, Dither, Spray, Jumble, Shading, Real Opacity Blending, Tile Wrap, and Selection Mask clipping.
+ * Supports Square, Round, Dither, Spray (Size/Opacity), Jumble, Shading, Real Opacity/Watercolor Blending, Tile Wrap, RGBA8, and Selection Mask clipping.
  */
 export function stampBrush(
   working: WorkingPixelBuffer,
@@ -1782,29 +2054,50 @@ export function stampBrush(
   const mask = options?.selectionMask ?? null
   const blendCtx = options?.blendCtx
   const actingAsEraser = options?.actingAsEraser ?? false
+  const sprayMode = options?.sprayMode ?? 'size'
+  const sprayIntensity = options?.sprayIntensity ?? opacity
+  const rng = createSeededRng(
+    options?.rngSeed ?? (((cx + 17) * 73856093) ^ ((cy + 31) * 19349663) ^ (size * 83492791)),
+  )
   const radius = size / 2
   const centerExactX = rawX0 + (size - 1) / 2
   const centerExactY = rawY0 + (size - 1) / 2
+  const isRgba = working.kind === 'rgba8'
 
   let painted = false
 
   if (shape === 'jumble') {
+    const wrapCoord = (px: number, py: number): { tx: number; ty: number } => {
+      if (tileWrap === null) return { tx: px, ty: py }
+      const tw = Math.max(1, tileWrap.tileWidth)
+      const th = Math.max(1, tileWrap.tileHeight)
+      const ox = Math.floor(cx / tw) * tw
+      const oy = Math.floor(cy / th) * th
+      return {
+        tx: ox + ((((px - ox) % tw) + tw) % tw),
+        ty: oy + ((((py - oy) % th) + th) % th),
+      }
+    }
     for (let py = y0; py <= y1; py += 1) {
       for (let px = x0; px <= x1; px += 1) {
-        if (px < 0 || py < 0 || px >= width || py >= height) continue
-        const offset = py * width + px
+        const { tx, ty } = wrapCoord(px, py)
+        if (tx < 0 || ty < 0 || tx >= width || ty >= height) continue
+        const offset = ty * width + tx
         if (mask !== null && mask[offset] === 0) continue
-        if (blendCtx === undefined && !coversStrokeOpacity(px, py, opacity)) continue
-        const nx = Math.max(0, Math.min(width - 1, px + Math.floor(Math.random() * 3) - 1))
-        const ny = Math.max(0, Math.min(height - 1, py + Math.floor(Math.random() * 3) - 1))
+        if (blendCtx === undefined && !coversStrokeOpacity(tx, ty, opacity)) continue
+        const stepDx = Math.floor(rng() * 3) - 1
+        const stepDy = Math.floor(rng() * 3) - 1
+        const neighbor = wrapCoord(px + stepDx, py + stepDy)
+        const nx = Math.max(0, Math.min(width - 1, neighbor.tx))
+        const ny = Math.max(0, Math.min(height - 1, neighbor.ty))
         const nOffset = ny * width + nx
         if (mask !== null && mask[nOffset] === 0) continue
-        const a = working.readByte(offset)
-        const b = working.readByte(nOffset)
-        if (alphaLock && (a === 0 || b === 0)) continue
+        if (alphaLock && (isWorkingPixelZero(working, offset) || isWorkingPixelZero(working, nOffset))) continue
+        const a = readWorkingPixelValue(working, offset)
+        const b = readWorkingPixelValue(working, nOffset)
         if (a !== b) {
-          writePaletteIndex(working, offset, b, palette)
-          writePaletteIndex(working, nOffset, a, palette)
+          writeWorkingPixelValue(working, offset, b, palette)
+          writeWorkingPixelValue(working, nOffset, a, palette)
           painted = true
         }
       }
@@ -1832,24 +2125,45 @@ export function stampBrush(
       }
       if (tx < 0 || ty < 0 || tx >= width || ty >= height) continue
 
+      let localOpacity = opacity
       if (shape === 'spray') {
-        const density = Math.max(0.08, (opacity / 100) * 0.35)
-        if (Math.random() > density) continue
+        if (sprayMode === 'opacity') {
+          const distRatio = size > 1 ? Math.min(1, Math.hypot(px - centerExactX, py - centerExactY) / Math.max(0.5, radius)) : 0
+          const falloff = Math.max(0.1, (1 - distRatio * 0.65) * (sprayIntensity / 100))
+          localOpacity = Math.max(5, Math.round(opacity * falloff * (0.4 + 0.6 * rng())))
+          if (!isRgba && blendCtx === undefined && !coversStrokeOpacity(tx, ty, localOpacity)) continue
+        } else {
+          const density = Math.max(0.08, (sprayIntensity / 100) * 0.35)
+          if (rng() > density) continue
+        }
       } else if (shape === 'dither') {
         if (!matchesDitherPattern(tx, ty, ditherPattern)) continue
-        if (blendCtx === undefined && !coversStrokeOpacity(tx, ty, opacity)) continue
-      } else if (blendCtx === undefined) {
+        if (!isRgba && blendCtx === undefined && !coversStrokeOpacity(tx, ty, opacity)) continue
+      } else if (!isRgba && blendCtx === undefined) {
         if (!coversStrokeOpacity(tx, ty, opacity)) continue
       }
 
       const offset = ty * width + tx
       if (mask !== null && mask[offset] === 0) continue
-      const existing = working.readByte(offset)
-      if (alphaLock && existing === 0) continue
+      if (alphaLock && isWorkingPixelZero(working, offset)) continue
 
+      let targetHex = options?.activeHex ?? blendCtx?.activeHex
+      if (isRgba && shading !== 'off') {
+        const curRgba = readRgbaPixel(working, offset)
+        if (curRgba.a > 0) {
+          const delta = shading === 'lighten' ? 24 : -24
+          targetHex = rgbToHex(
+            Math.max(0, Math.min(255, curRgba.r + delta)),
+            Math.max(0, Math.min(255, curRgba.g + delta)),
+            Math.max(0, Math.min(255, curRgba.b + delta)),
+          )
+        }
+      }
+
+      const existingIdx = isRgba ? 1 : working.readByte(offset)
       const targetIndex =
-        shading !== 'off' && paletteIndex !== 0
-          ? shadePaletteIndex(existing, blendCtx?.document.palette ?? palette, shading)
+        !isRgba && shading !== 'off' && paletteIndex !== 0
+          ? shadePaletteIndex(existingIdx, blendCtx?.document.palette ?? palette, shading)
           : paletteIndex
 
       if (
@@ -1858,10 +2172,12 @@ export function stampBrush(
           offset,
           targetIndex,
           blendCtx?.document.palette ?? palette,
-          opacity,
+          localOpacity,
           alphaLock,
           actingAsEraser,
           blendCtx,
+          targetHex,
+          options?.activeAlpha,
         )
       ) {
         painted = true
@@ -2159,7 +2475,7 @@ export function createLayerContentSelectionMask(
   const mask = new Uint8Array(docWidth * docHeight)
   let any = false
   for (let i = 0; i < docWidth * docHeight; i += 1) {
-    if (working.readByte(i) !== 0) {
+    if (!isWorkingPixelZero(working, i)) {
       mask[i] = 1
       any = true
     }
@@ -2326,6 +2642,7 @@ export interface PixelClipboard {
   readonly width: number
   readonly height: number
   readonly indices: Uint8Array
+  readonly rgbaData?: Uint8ClampedArray
 }
 
 export function copySelectionFromWorking(
@@ -2333,9 +2650,12 @@ export function copySelectionFromWorking(
   docWidth: number,
   rect: SelectionRect,
   mask?: Uint8Array | null,
+  palette?: Palette,
 ): PixelClipboard {
   const docHeight = working.height
   const indices = new Uint8Array(rect.width * rect.height)
+  const rgbaData = new Uint8ClampedArray(rect.width * rect.height * 4)
+  const isRgba = working.kind === 'rgba8'
   for (let row = 0; row < rect.height; row += 1) {
     const py = rect.y + row
     if (py < 0 || py >= docHeight) continue
@@ -2344,10 +2664,30 @@ export function copySelectionFromWorking(
       if (px < 0 || px >= docWidth) continue
       const offset = py * docWidth + px
       if (mask !== null && mask !== undefined && mask[offset] !== 1) continue
-      indices[row * rect.width + col] = working.readByte(offset)
+      const dst = row * rect.width + col
+      if (isRgba) {
+        const c = readRgbaPixel(working, offset)
+        rgbaData[dst * 4] = c.r
+        rgbaData[dst * 4 + 1] = c.g
+        rgbaData[dst * 4 + 2] = c.b
+        rgbaData[dst * 4 + 3] = c.a
+        if (c.a > 0) {
+          indices[dst] = palette ? nearestPaletteIndexForRgb(palette, c.r, c.g, c.b) : 1
+        }
+      } else {
+        const idx = working.readByte(offset)
+        indices[dst] = idx
+        if (idx !== 0) {
+          const rgb = hexToRgb(palette?.colors[idx] ?? '#000000')
+          rgbaData[dst * 4] = rgb.r
+          rgbaData[dst * 4 + 1] = rgb.g
+          rgbaData[dst * 4 + 2] = rgb.b
+          rgbaData[dst * 4 + 3] = 255
+        }
+      }
     }
   }
-  return { width: rect.width, height: rect.height, indices }
+  return { width: rect.width, height: rect.height, indices, rgbaData }
 }
 
 export function clearSelectionInWorking(
@@ -2366,7 +2706,7 @@ export function clearSelectionInWorking(
       if (px < 0 || px >= docWidth) continue
       const offset = py * docWidth + px
       if (mask !== null && mask !== undefined && mask[offset] !== 1) continue
-      writePaletteIndex(working, offset, 0, palette)
+      clearWorkingPixel(working, offset, palette)
     }
   }
 }
@@ -2380,15 +2720,47 @@ export function pasteClipboardIntoWorking(
   destY: number,
   palette: Palette,
 ): void {
+  const isRgba = working.kind === 'rgba8'
   for (let row = 0; row < clipboard.height; row += 1) {
     const py = destY + row
     if (py < 0 || py >= docHeight) continue
     for (let col = 0; col < clipboard.width; col += 1) {
       const px = destX + col
       if (px < 0 || px >= docWidth) continue
-      const idx = clipboard.indices[row * clipboard.width + col] ?? 0
-      if (idx === 0) continue
-      writePaletteIndex(working, py * docWidth + px, idx, palette)
+      const cell = row * clipboard.width + col
+      const off = py * docWidth + px
+      if (isRgba) {
+        if (clipboard.rgbaData !== undefined) {
+          const rOff = cell * 4
+          const a = clipboard.rgbaData[rOff + 3] ?? 0
+          if (a === 0) continue
+          writeRgbaPixel(working, off, {
+            r: clipboard.rgbaData[rOff] ?? 0,
+            g: clipboard.rgbaData[rOff + 1] ?? 0,
+            b: clipboard.rgbaData[rOff + 2] ?? 0,
+            a,
+          })
+          continue
+        }
+        const idx = clipboard.indices[cell] ?? 0
+        if (idx === 0) continue
+        const rgb = hexToRgb(palette.colors[idx] ?? '#000000')
+        writeRgbaPixel(working, off, { r: rgb.r, g: rgb.g, b: rgb.b, a: 255 })
+      } else {
+        const idx = clipboard.indices[cell] ?? 0
+        if (idx !== 0) {
+          writePaletteIndex(working, off, idx, palette)
+        } else if (clipboard.rgbaData !== undefined && (clipboard.rgbaData[cell * 4 + 3] ?? 0) >= 128) {
+          const rOff = cell * 4
+          const nearest = nearestPaletteIndexForRgb(
+            palette,
+            clipboard.rgbaData[rOff] ?? 0,
+            clipboard.rgbaData[rOff + 1] ?? 0,
+            clipboard.rgbaData[rOff + 2] ?? 0,
+          )
+          writePaletteIndex(working, off, nearest, palette)
+        }
+      }
     }
   }
 }
@@ -2405,14 +2777,14 @@ export function flipWorkingBuffer(
   const ry = region ? region.y : 0
   const rw = region ? region.width : width
   const rh = region ? region.height : height
-  const snapshot = new Uint8Array(rw * rh)
+  const snapshot = new Uint32Array(rw * rh)
   for (let y = 0; y < rh; y += 1) {
     const py = ry + y
     if (py < 0 || py >= height) continue
     for (let x = 0; x < rw; x += 1) {
       const px = rx + x
       if (px < 0 || px >= width) continue
-      snapshot[y * rw + x] = working.readByte(py * width + px)
+      snapshot[y * rw + x] = readWorkingPixelValue(working, py * width + px)
     }
   }
   for (let y = 0; y < rh; y += 1) {
@@ -2423,17 +2795,18 @@ export function flipWorkingBuffer(
       if (px < 0 || px >= width) continue
       const sx = direction === 'horizontal' ? rw - 1 - x : x
       const sy = direction === 'vertical' ? rh - 1 - y : y
-      writePaletteIndex(working, py * width + px, snapshot[sy * rw + sx] ?? 0, palette)
+      writeWorkingPixelValue(working, py * width + px, snapshot[sy * rw + sx] ?? 0, palette)
     }
   }
 }
 
-function readWorkingBytes(working: WorkingPixelBuffer): Uint8Array {
-  const bytes = new Uint8Array(working.byteLength)
-  for (let i = 0; i < working.byteLength; i += 1) {
-    bytes[i] = working.readByte(i)
+function readWorkingPixelSnapshot(working: WorkingPixelBuffer): Uint32Array {
+  const count = working.width * working.height
+  const values = new Uint32Array(count)
+  for (let i = 0; i < count; i += 1) {
+    values[i] = readWorkingPixelValue(working, i)
   }
-  return bytes
+  return values
 }
 
 export function rotateWorkingBuffer90(
@@ -2442,7 +2815,7 @@ export function rotateWorkingBuffer90(
   height: number,
   palette: Palette,
 ): void {
-  const copy = readWorkingBytes(working)
+  const copy = readWorkingPixelSnapshot(working)
   const size = Math.min(width, height)
   const ox = Math.floor((width - size) / 2)
   const oy = Math.floor((height - size) / 2)
@@ -2451,7 +2824,7 @@ export function rotateWorkingBuffer90(
       const val = copy[(oy + y) * width + (ox + x)] ?? 0
       const nx = size - 1 - y
       const ny = x
-      writePaletteIndex(working, (oy + ny) * width + (ox + nx), val, palette)
+      writeWorkingPixelValue(working, (oy + ny) * width + (ox + nx), val, palette)
     }
   }
 }
@@ -2464,14 +2837,14 @@ export function shiftWorkingBuffer(
   dy: number,
   palette: Palette,
 ): void {
-  const copy = readWorkingBytes(working)
+  const copy = readWorkingPixelSnapshot(working)
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
       const sx = x - dx
       const sy = y - dy
       const val =
         sx >= 0 && sy >= 0 && sx < width && sy < height ? (copy[sy * width + sx] ?? 0) : 0
-      writePaletteIndex(working, y * width + x, val, palette)
+      writeWorkingPixelValue(working, y * width + x, val, palette)
     }
   }
 }
@@ -2486,7 +2859,7 @@ export function shiftSelectionInWorkingBuffer(
   palette: Palette,
   mask?: Uint8Array | null,
 ): void {
-  const snapshot = new Uint8Array(region.width * region.height)
+  const snapshot = new Uint32Array(region.width * region.height)
   for (let ry = 0; ry < region.height; ry += 1) {
     for (let rx = 0; rx < region.width; rx += 1) {
       const px = region.x + rx
@@ -2494,8 +2867,8 @@ export function shiftSelectionInWorkingBuffer(
       if (px >= 0 && py >= 0 && px < width && py < height) {
         const offset = py * width + px
         if (mask !== null && mask !== undefined && mask[offset] !== 1) continue
-        snapshot[ry * region.width + rx] = working.readByte(offset)
-        writePaletteIndex(working, offset, 0, palette)
+        snapshot[ry * region.width + rx] = readWorkingPixelValue(working, offset)
+        clearWorkingPixel(working, offset, palette)
       }
     }
   }
@@ -2506,7 +2879,7 @@ export function shiftSelectionInWorkingBuffer(
       const tx = region.x + rx + dx
       const ty = region.y + ry + dy
       if (tx >= 0 && ty >= 0 && tx < width && ty < height) {
-        writePaletteIndex(working, ty * width + tx, val, palette)
+        writeWorkingPixelValue(working, ty * width + tx, val, palette)
       }
     }
   }
@@ -2520,7 +2893,7 @@ export function applyOutlineToWorking(
   outlineIndex: number,
   palette: Palette,
 ): boolean {
-  const copy = readWorkingBytes(working)
+  const copy = readWorkingPixelSnapshot(working)
   let changed = false
   const dirs = [
     [-1, 0],
@@ -2528,6 +2901,12 @@ export function applyOutlineToWorking(
     [0, -1],
     [0, 1],
   ] as const
+  const outlineRgb = hexToRgb(palette.colors[outlineIndex] ?? '#000000')
+  const outlineVal =
+    working.kind === 'rgba8'
+      ? packRgbaU32(outlineRgb.r, outlineRgb.g, outlineRgb.b, 255)
+      : outlineIndex
+
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
       if ((copy[y * width + x] ?? 0) !== 0) continue
@@ -2537,7 +2916,7 @@ export function applyOutlineToWorking(
         return nx >= 0 && ny >= 0 && nx < width && ny < height && (copy[ny * width + nx] ?? 0) !== 0
       })
       if (touchesSolid) {
-        writePaletteIndex(working, y * width + x, outlineIndex, palette)
+        writeWorkingPixelValue(working, y * width + x, outlineVal, palette)
         changed = true
       }
     }
@@ -2556,6 +2935,19 @@ export function replaceColorInWorking(
 ): boolean {
   if (targetIndex === replacementIndex) return false
   let changed = false
+  if (working.kind === 'rgba8') {
+    const tRgb = hexToRgb(palette.colors[targetIndex] ?? '#000000')
+    const rRgb = hexToRgb(palette.colors[replacementIndex] ?? '#000000')
+    const tVal = targetIndex === 0 ? 0 : packRgbaU32(tRgb.r, tRgb.g, tRgb.b, 255)
+    const rVal = replacementIndex === 0 ? 0 : packRgbaU32(rRgb.r, rRgb.g, rRgb.b, 255)
+    for (let i = 0; i < width * height; i += 1) {
+      if (readWorkingPixelValue(working, i) === tVal) {
+        writeWorkingPixelValue(working, i, rVal, palette)
+        changed = true
+      }
+    }
+    return changed
+  }
   for (let i = 0; i < width * height; i += 1) {
     if (working.readByte(i) === targetIndex) {
       writePaletteIndex(working, i, replacementIndex, palette)
@@ -2566,8 +2958,9 @@ export function replaceColorInWorking(
 }
 
 /**
- * Advanced Pixquare Color Bucket: supports contiguous/global matching, RGB tolerance,
- * Solid / Linear Gradient / Radial Gradient fill, dithering, shading, and selection mask clipping.
+ * Advanced Pixquare Color Bucket: supports contiguous/global matching, 4-way/8-way diagonal connectivity,
+ * tileWrap containment, RGB tolerance, Solid / Linear Gradient / Radial Gradient fill, dithering,
+ * shading, RGBA8 alpha, and selection mask clipping.
  */
 export function computeFillRegionMask(
   working: WorkingPixelBuffer,
@@ -2579,28 +2972,47 @@ export function computeFillRegionMask(
   contiguous: boolean,
   tolerance: number,
   selectionMask?: Uint8Array | null,
+  diagonal = false,
+  tileWrap?: { readonly tileWidth: number; readonly tileHeight: number } | null,
 ): Uint8Array | null {
   if (startX < 0 || startY < 0 || startX >= width || startY >= height) return null
   const startOffset = startY * width + startX
   if (selectionMask !== null && selectionMask !== undefined && selectionMask[startOffset] === 0) {
     return null
   }
-  const targetIndex = working.readByte(startOffset)
-  const targetRgb = hexToRgb(palette.colors[targetIndex] ?? '#000000')
-  const maxDistSq = tolerance * tolerance * 3
+  const isRgba = working.kind === 'rgba8'
+  const targetVal = readWorkingPixelValue(working, startOffset)
+  const targetRgba = isRgba
+    ? unpackRgbaU32(targetVal)
+    : { ...hexToRgb(palette.colors[targetVal] ?? '#000000'), a: targetVal === 0 ? 0 : 255 }
+  const maxDistSq = tolerance * tolerance * (isRgba ? 4 : 3)
+
+  const tileOriginX = tileWrap ? Math.floor(startX / Math.max(1, tileWrap.tileWidth)) * Math.max(1, tileWrap.tileWidth) : 0
+  const tileOriginY = tileWrap ? Math.floor(startY / Math.max(1, tileWrap.tileHeight)) * Math.max(1, tileWrap.tileHeight) : 0
+  const tileEndX = tileWrap ? Math.min(width, tileOriginX + Math.max(1, tileWrap.tileWidth)) : width
+  const tileEndY = tileWrap ? Math.min(height, tileOriginY + Math.max(1, tileWrap.tileHeight)) : height
 
   const matches = (offset: number): boolean => {
     if (selectionMask !== null && selectionMask !== undefined && selectionMask[offset] === 0) {
       return false
     }
-    const idx = working.readByte(offset)
-    if (tolerance <= 0) return idx === targetIndex
-    if (idx === targetIndex) return true
-    if ((idx === 0) !== (targetIndex === 0)) return false
-    const rgb = hexToRgb(palette.colors[idx] ?? '#000000')
-    const dr = rgb.r - targetRgb.r
-    const dg = rgb.g - targetRgb.g
-    const db = rgb.b - targetRgb.b
+    const val = readWorkingPixelValue(working, offset)
+    if (tolerance <= 0) return val === targetVal
+    if (val === targetVal) return true
+    if (isRgba) {
+      const c = unpackRgbaU32(val)
+      if ((c.a === 0) !== (targetRgba.a === 0)) return false
+      const dr = c.r - targetRgba.r
+      const dg = c.g - targetRgba.g
+      const db = c.b - targetRgba.b
+      const da = c.a - targetRgba.a
+      return dr * dr + dg * dg + db * db + da * da <= maxDistSq
+    }
+    if ((val === 0) !== (targetVal === 0)) return false
+    const rgb = hexToRgb(palette.colors[val] ?? '#000000')
+    const dr = rgb.r - targetRgba.r
+    const dg = rgb.g - targetRgba.g
+    const db = rgb.b - targetRgba.b
     return dr * dr + dg * dg + db * db <= maxDistSq
   }
 
@@ -2617,6 +3029,11 @@ export function computeFillRegionMask(
     return count > 0 ? mask : null
   }
 
+  const minX = tileWrap ? Math.max(0, tileOriginX) : 0
+  const minY = tileWrap ? Math.max(0, tileOriginY) : 0
+  const maxX = Math.max(minX, tileEndX - 1)
+  const maxY = Math.max(minY, tileEndY - 1)
+
   const stack: number[] = [startX, startY]
   while (stack.length > 0) {
     const y = stack.pop()!
@@ -2626,17 +3043,23 @@ export function computeFillRegionMask(
     if (!matches(offset)) continue
     mask[offset] = 1
     count += 1
-    if (x > 0) { stack.push(x - 1); stack.push(y) }
-    if (x < width - 1) { stack.push(x + 1); stack.push(y) }
-    if (y > 0) { stack.push(x); stack.push(y - 1) }
-    if (y < height - 1) { stack.push(x); stack.push(y + 1) }
+    if (x > minX) { stack.push(x - 1); stack.push(y) }
+    if (x < maxX) { stack.push(x + 1); stack.push(y) }
+    if (y > minY) { stack.push(x); stack.push(y - 1) }
+    if (y < maxY) { stack.push(x); stack.push(y + 1) }
+    if (diagonal) {
+      if (x > minX && y > minY) { stack.push(x - 1); stack.push(y - 1) }
+      if (x < maxX && y > minY) { stack.push(x + 1); stack.push(y - 1) }
+      if (x > minX && y < maxY) { stack.push(x - 1); stack.push(y + 1) }
+      if (x < maxX && y < maxY) { stack.push(x + 1); stack.push(y + 1) }
+    }
   }
   return count > 0 ? mask : null
 }
 
 /**
- * Compute fill / Magic Wand region mask by sampling the flattened visible composite RGBA8 buffer
- * across all layers (Pixquare `samplingMode === 'all-layers'`).
+ * Compute fill / Magic Wand region mask by sampling an RGBA8 buffer
+ * (e.g. flattened visible composite for `'all-layers'` or a single layer for `'specific-layer'`).
  */
 export function computeCompositeFillRegionMask(
   compositeRgba: Uint8ClampedArray,
@@ -2647,6 +3070,8 @@ export function computeCompositeFillRegionMask(
   contiguous: boolean,
   tolerance: number,
   selectionMask?: Uint8Array | null,
+  diagonal = false,
+  tileWrap?: { readonly tileWidth: number; readonly tileHeight: number } | null,
 ): Uint8Array | null {
   if (startX < 0 || startY < 0 || startX >= width || startY >= height) return null
   const startOffset = startY * width + startX
@@ -2659,6 +3084,11 @@ export function computeCompositeFillRegionMask(
   const tb = compositeRgba[sIdx + 2] ?? 0
   const ta = compositeRgba[sIdx + 3] ?? 0
   const maxDistSq = tolerance * tolerance * 4
+
+  const tileOriginX = tileWrap ? Math.floor(startX / Math.max(1, tileWrap.tileWidth)) * Math.max(1, tileWrap.tileWidth) : 0
+  const tileOriginY = tileWrap ? Math.floor(startY / Math.max(1, tileWrap.tileHeight)) * Math.max(1, tileWrap.tileHeight) : 0
+  const tileEndX = tileWrap ? Math.min(width, tileOriginX + Math.max(1, tileWrap.tileWidth)) : width
+  const tileEndY = tileWrap ? Math.min(height, tileOriginY + Math.max(1, tileWrap.tileHeight)) : height
 
   const matches = (offset: number): boolean => {
     if (selectionMask !== null && selectionMask !== undefined && selectionMask[offset] === 0) {
@@ -2690,6 +3120,11 @@ export function computeCompositeFillRegionMask(
     return count > 0 ? mask : null
   }
 
+  const minX = tileWrap ? Math.max(0, tileOriginX) : 0
+  const minY = tileWrap ? Math.max(0, tileOriginY) : 0
+  const maxX = Math.max(minX, tileEndX - 1)
+  const maxY = Math.max(minY, tileEndY - 1)
+
   const stack: number[] = [startX, startY]
   while (stack.length > 0) {
     const y = stack.pop()!
@@ -2699,10 +3134,16 @@ export function computeCompositeFillRegionMask(
     if (!matches(offset)) continue
     mask[offset] = 1
     count += 1
-    if (x > 0) { stack.push(x - 1); stack.push(y) }
-    if (x < width - 1) { stack.push(x + 1); stack.push(y) }
-    if (y > 0) { stack.push(x); stack.push(y - 1) }
-    if (y < height - 1) { stack.push(x); stack.push(y + 1) }
+    if (x > minX) { stack.push(x - 1); stack.push(y) }
+    if (x < maxX) { stack.push(x + 1); stack.push(y) }
+    if (y > minY) { stack.push(x); stack.push(y - 1) }
+    if (y < maxY) { stack.push(x); stack.push(y + 1) }
+    if (diagonal) {
+      if (x > minX && y > minY) { stack.push(x - 1); stack.push(y - 1) }
+      if (x < maxX && y > minY) { stack.push(x + 1); stack.push(y - 1) }
+      if (x > minX && y < maxY) { stack.push(x - 1); stack.push(y + 1) }
+      if (x < maxX && y < maxY) { stack.push(x + 1); stack.push(y + 1) }
+    }
   }
   return count > 0 ? mask : null
 }
@@ -2734,12 +3175,30 @@ export function applyAdvancedBucketFill(
   opacity = 100,
   backdropRgba: Uint8ClampedArray | null = null,
   isBase = false,
+  activeAlpha = 255,
+  watercolor = false,
+  tileWrap?: { readonly tileWidth: number; readonly tileHeight: number } | null,
 ): { document: ProjectDocument; changed: boolean } {
   const { width, height } = doc.canvas
+  const diagonal = options.diagonal ?? false
+  const frameIndex = Math.max(0, doc.frames.findIndex((f) => f.id === doc.activeFrameId))
+
+  let samplingRgba: Uint8ClampedArray | null = null
+  if (options.samplingMode === 'all-layers') {
+    samplingRgba = compositeDocument(doc, doc.activeFrameId)
+  } else if (options.samplingMode === 'specific-layer' && options.samplingLayerId) {
+    const targetLayer = doc.layers[options.samplingLayerId]
+    if (targetLayer !== undefined) {
+      samplingRgba =
+        renderLeafLayerRgba(doc, { ...targetLayer, visible: true, opacity: 100, blend: 'normal' }, doc.activeFrameId, frameIndex) ??
+        new Uint8ClampedArray(width * height * 4)
+    }
+  }
+
   const mask =
-    options.samplingMode === 'all-layers'
+    samplingRgba !== null
       ? computeCompositeFillRegionMask(
-          compositeDocument(doc, doc.activeFrameId),
+          samplingRgba,
           startPoint.x,
           startPoint.y,
           width,
@@ -2747,6 +3206,8 @@ export function applyAdvancedBucketFill(
           options.contiguous,
           options.tolerance,
           selectionMask,
+          diagonal,
+          tileWrap,
         )
       : computeFillRegionMask(
           working,
@@ -2758,32 +3219,84 @@ export function applyAdvancedBucketFill(
           options.contiguous,
           options.tolerance,
           selectionMask,
+          diagonal,
+          tileWrap,
         )
   if (mask === null) return { document: doc, changed: false }
 
+  const isRgba = working.kind === 'rgba8'
   let nextDoc = doc
-  const blendCtx =
-    opacity < 100
-      ? createStrokeOpacityBlendContext(
-          createWorkingFromImmutable(commitWorkingBuffer(working)),
-          backdropRgba,
-          doc,
-          isBase,
-        )
-      : undefined
+  const needBlend = opacity < 100 || (isRgba && activeAlpha < 255) || watercolor
+  const blendCtx = needBlend
+    ? createStrokeOpacityBlendContext(
+        createWorkingFromImmutable(commitWorkingBuffer(working)),
+        backdropRgba,
+        doc,
+        isBase,
+        false,
+        { activeHex: primaryHex, activeAlpha, watercolor },
+      )
+    : undefined
 
   if (options.fillMode === 'solid') {
     if (opacity <= 0) {
       let changed = false
       for (let i = 0; i < width * height; i += 1) {
         if (mask[i] !== 1) continue
-        if (working.readByte(i) !== 0) {
-          writePaletteIndex(working, i, 0, nextDoc.palette)
+        if (!isWorkingPixelZero(working, i)) {
+          clearWorkingPixel(working, i, nextDoc.palette)
           changed = true
         }
       }
       return { document: nextDoc, changed }
     }
+
+    if (isRgba) {
+      const pRgb = hexToRgb(primaryHex)
+      let changed = false
+      for (let i = 0; i < width * height; i += 1) {
+        if (mask[i] !== 1) continue
+        let targetHex = primaryHex
+        if (shading !== 'off') {
+          const cur = readRgbaPixel(working, i)
+          if (cur.a > 0) {
+            const delta = shading === 'lighten' ? 24 : -24
+            targetHex = rgbToHex(
+              Math.max(0, Math.min(255, cur.r + delta)),
+              Math.max(0, Math.min(255, cur.g + delta)),
+              Math.max(0, Math.min(255, cur.b + delta)),
+            )
+          }
+        }
+        if (blendCtx !== undefined) {
+          if (
+            paintPixelWithOpacity(
+              working,
+              i,
+              1,
+              nextDoc.palette,
+              opacity,
+              false,
+              false,
+              blendCtx,
+              targetHex,
+              activeAlpha,
+            )
+          ) {
+            changed = true
+          }
+        } else {
+          const rgb = targetHex === primaryHex ? pRgb : hexToRgb(targetHex)
+          const nextVal = packRgbaU32(rgb.r, rgb.g, rgb.b, activeAlpha)
+          if (readWorkingPixelValue(working, i) !== nextVal) {
+            writeRgbaPixel(working, i, { r: rgb.r, g: rgb.g, b: rgb.b, a: activeAlpha })
+            changed = true
+          }
+        }
+      }
+      return { document: nextDoc, changed }
+    }
+
     const resolved = resolveColorIndex(nextDoc, primaryHex)
     if (resolved === null) return { document: doc, changed: false }
     nextDoc = resolved.document
@@ -2818,12 +3331,14 @@ export function applyAdvancedBucketFill(
     return { document: nextDoc, changed }
   }
 
-  // Gradient fill: build a smooth/dithered ramp in palette if room, or match nearest.
-  const steps = Math.min(8, Math.max(2, 256 - nextDoc.palette.colors.length))
-  const rampHexes = generateColorRamp(primaryHex, secondaryHex, steps)
-  for (const hex of rampHexes) {
-    const res = resolveColorIndex(nextDoc, hex)
-    if (res !== null) nextDoc = res.document
+  // Gradient fill: RGBA8 uses true interpolated colors directly; Indexed8 builds/matches palette ramp.
+  if (!isRgba) {
+    const steps = Math.min(8, Math.max(2, 256 - nextDoc.palette.colors.length))
+    const rampHexes = generateColorRamp(primaryHex, secondaryHex, steps)
+    for (const hex of rampHexes) {
+      const res = resolveColorIndex(nextDoc, hex)
+      if (res !== null) nextDoc = res.document
+    }
   }
   if (blendCtx !== undefined) blendCtx.document = nextDoc
 
@@ -2850,9 +3365,39 @@ export function applyAdvancedBucketFill(
         t = Math.min(1, Math.max(0, t + ditherBias))
       }
 
-      const r = c1.r + (c2.r - c1.r) * t
-      const g = c1.g + (c2.g - c1.g) * t
-      const b = c1.b + (c2.b - c1.b) * t
+      const r = Math.round(c1.r + (c2.r - c1.r) * t)
+      const g = Math.round(c1.g + (c2.g - c1.g) * t)
+      const b = Math.round(c1.b + (c2.b - c1.b) * t)
+
+      if (isRgba) {
+        const hex = rgbToHex(r, g, b)
+        if (blendCtx !== undefined) {
+          if (
+            paintPixelWithOpacity(
+              working,
+              offset,
+              1,
+              nextDoc.palette,
+              opacity,
+              false,
+              false,
+              blendCtx,
+              hex,
+              activeAlpha,
+            )
+          ) {
+            changed = true
+          }
+        } else {
+          const val = packRgbaU32(r, g, b, activeAlpha)
+          if (readWorkingPixelValue(working, offset) !== val) {
+            writeRgbaPixel(working, offset, { r, g, b, a: activeAlpha })
+            changed = true
+          }
+        }
+        continue
+      }
+
       const index = nearestPaletteIndexForRgb(nextDoc.palette, r, g, b)
       if (blendCtx !== undefined) {
         if (
@@ -2897,16 +3442,13 @@ export function celHasStoredContent(cel: Cel): boolean {
 }
 
 /**
- * Materialize an indexed8 cel into a canvas-aligned WorkingPixelBuffer at offset (0, 0)
+ * Materialize an indexed8 or rgba8 cel into a canvas-aligned WorkingPixelBuffer at offset (0, 0)
  * plus a list of preserved off-canvas pixels in document coordinates.
  */
 export function materializeCelForCanvasEdit(
   doc: ProjectDocument,
   cel: Cel,
 ): { working: WorkingPixelBuffer; preservedOffCanvas: OffCanvasPixel[] } {
-  if (cel.buffer.kind !== 'indexed8') {
-    throw new Error('M2.0 editing supports indexed8 cels only')
-  }
   const ox = cel.offsetX ?? 0
   const oy = cel.offsetY ?? 0
   if (ox === 0 && oy === 0) {
@@ -2919,9 +3461,45 @@ export function materializeCelForCanvasEdit(
   }
 
   const { width, height } = doc.canvas
-  const empty = createEmptyPixelBuffer('indexed8', width, height, doc.palette.id)
+  const empty =
+    cel.buffer.kind === 'rgba8'
+      ? createEmptyPixelBuffer('rgba8', width, height)
+      : createEmptyPixelBuffer('indexed8', width, height, doc.palette.id)
   const working = createWorkingFromImmutable(empty)
   const preservedOffCanvas: OffCanvasPixel[] = []
+
+  if (cel.buffer.kind === 'rgba8') {
+    for (let cy = 0; cy < height; cy += 1) {
+      for (let cx = 0; cx < width; cx += 1) {
+        const sOff = (cy * width + cx) * 4
+        const a = cel.buffer.data.byteAt(sOff + 3)
+        if (a === 0) continue
+        const r = cel.buffer.data.byteAt(sOff)
+        const g = cel.buffer.data.byteAt(sOff + 1)
+        const b = cel.buffer.data.byteAt(sOff + 2)
+        const dx = cx + ox
+        const dy = cy + oy
+        if (dx >= 0 && dx < width && dy >= 0 && dy < height) {
+          writeRgbaPixel(working, dy * width + dx, { r, g, b, a })
+        } else {
+          preservedOffCanvas.push({ x: dx, y: dy, value: packRgbaU32(r, g, b, a) })
+        }
+      }
+    }
+    if (cel.offCanvasPixels) {
+      for (const pixel of cel.offCanvasPixels) {
+        if (pixel.value === 0) continue
+        const dx = pixel.x + ox
+        const dy = pixel.y + oy
+        if (dx >= 0 && dx < width && dy >= 0 && dy < height) {
+          writeRgbaPixel(working, dy * width + dx, unpackRgbaU32(pixel.value))
+        } else {
+          preservedOffCanvas.push({ x: dx, y: dy, value: pixel.value >>> 0 })
+        }
+      }
+    }
+    return { working, preservedOffCanvas }
+  }
 
   for (let cy = 0; cy < height; cy += 1) {
     const srcRow = cy * width
@@ -3015,6 +3593,7 @@ export function applySelectionMoveToMaterializedCel(
   const rx = Math.round(dx)
   const ry = Math.round(dy)
   const outWorking = createWorkingFromImmutable(commitWorkingBuffer(baseWorking))
+  const isRgba = outWorking.kind === 'rgba8'
   const offCanvasMap = new Map<string, OffCanvasPixel>()
   for (const pixel of baseOffCanvas) {
     if (pixel.value !== 0) {
@@ -3028,13 +3607,13 @@ export function applySelectionMoveToMaterializedCel(
     let val = 0
     if (sx >= 0 && sy >= 0 && sx < width && sy < height) {
       const off = sy * width + sx
-      val = outWorking.readByte(off)
-      if (val !== 0) writePaletteIndex(outWorking, off, 0, palette)
+      val = readWorkingPixelValue(outWorking, off)
+      if (val !== 0) clearWorkingPixel(outWorking, off, palette)
     } else {
       const key = `${sx},${sy}`
       const found = offCanvasMap.get(key)
       if (found !== undefined) {
-        val = found.value & 0xff
+        val = isRgba ? (found.value >>> 0) : (found.value & 0xff)
         offCanvasMap.delete(key)
       }
     }
@@ -3058,7 +3637,7 @@ export function applySelectionMoveToMaterializedCel(
 
   for (const item of lifted) {
     if (item.tx >= 0 && item.ty >= 0 && item.tx < width && item.ty < height) {
-      writePaletteIndex(outWorking, item.ty * width + item.tx, item.val, palette)
+      writeWorkingPixelValue(outWorking, item.ty * width + item.tx, item.val, palette)
     } else {
       offCanvasMap.set(`${item.tx},${item.ty}`, { x: item.tx, y: item.ty, value: item.val })
     }
@@ -3098,20 +3677,58 @@ export function mergeLayerDown(
     const upperCel = findCel(nextDoc, upperLayerId, frame.id)
     const lowerCel = findCel(nextDoc, lowerLayerId, frame.id)
     if (upperCel === null || lowerCel === null) continue
-    if (upperCel.buffer.kind !== 'indexed8' || lowerCel.buffer.kind !== 'indexed8') continue
 
     const { working: lowerWorking, preservedOffCanvas: lowerOffCanvas } =
       materializeCelForCanvasEdit(nextDoc, lowerCel)
-    const lowerImmutable = commitWorkingBuffer(lowerWorking)
-    const { working: upperWorking } = materializeCelForCanvasEdit(nextDoc, upperCel)
-    const upperImmutable = commitWorkingBuffer(upperWorking)
-
-    const lowerRgba = convertIndexed8ToRgba8(
-      lowerImmutable,
+    const lowerRgbaBytes = renderCelToRgbaBytes(
+      lowerCel,
+      width,
+      height,
       nextDoc.palette,
       lowerIsBase ? PAPER_INDEX_0 : EMPTY_INDEX_0,
     )
-    const upperRgba = convertIndexed8ToRgba8(upperImmutable, nextDoc.palette, EMPTY_INDEX_0)
+    const upperRgbaBytes = renderCelToRgbaBytes(
+      upperCel,
+      width,
+      height,
+      nextDoc.palette,
+      EMPTY_INDEX_0,
+    )
+
+    if (lowerWorking.kind === 'rgba8') {
+      for (let p = 0; p < totalPixels; p += 1) {
+        const off = p * 4
+        const srcA = ((upperRgbaBytes[off + 3] ?? 0) / 255) * upperAlpha
+        if (srcA <= 0) continue
+        const scratch = new Uint8ClampedArray(4)
+        scratch[0] = lowerRgbaBytes[off] ?? 0
+        scratch[1] = lowerRgbaBytes[off + 1] ?? 0
+        scratch[2] = lowerRgbaBytes[off + 2] ?? 0
+        scratch[3] = Math.round((lowerRgbaBytes[off + 3] ?? 0) * lowerAlpha)
+        compositePixelWithBlend(
+          scratch,
+          0,
+          upperRgbaBytes[off] ?? 0,
+          upperRgbaBytes[off + 1] ?? 0,
+          upperRgbaBytes[off + 2] ?? 0,
+          srcA,
+          upperLayer.blend,
+        )
+        writeRgbaPixel(lowerWorking, p, {
+          r: scratch[0] ?? 0,
+          g: scratch[1] ?? 0,
+          b: scratch[2] ?? 0,
+          a: scratch[3] ?? 0,
+        })
+      }
+      nextDoc = setCelBuffer(nextDoc, lowerCel.id, commitWorkingBuffer(lowerWorking), {
+        offCanvasPixels: lowerOffCanvas,
+      })
+      continue
+    }
+
+    const { working: upperWorking } = materializeCelForCanvasEdit(nextDoc, upperCel)
+    const upperImmutable = commitWorkingBuffer(upperWorking)
 
     for (let p = 0; p < totalPixels; p += 1) {
       const uIdx = upperImmutable.data.byteAt(p)
@@ -3122,17 +3739,17 @@ export function mergeLayerDown(
         continue
       }
       const scratch = new Uint8ClampedArray(4)
-      scratch[0] = lowerRgba.data.byteAt(off)
-      scratch[1] = lowerRgba.data.byteAt(off + 1)
-      scratch[2] = lowerRgba.data.byteAt(off + 2)
-      scratch[3] = Math.round(lowerRgba.data.byteAt(off + 3) * lowerAlpha)
+      scratch[0] = lowerRgbaBytes[off] ?? 0
+      scratch[1] = lowerRgbaBytes[off + 1] ?? 0
+      scratch[2] = lowerRgbaBytes[off + 2] ?? 0
+      scratch[3] = Math.round((lowerRgbaBytes[off + 3] ?? 0) * lowerAlpha)
       compositePixelWithBlend(
         scratch,
         0,
-        upperRgba.data.byteAt(off),
-        upperRgba.data.byteAt(off + 1),
-        upperRgba.data.byteAt(off + 2),
-        (upperRgba.data.byteAt(off + 3) / 255) * upperAlpha,
+        upperRgbaBytes[off] ?? 0,
+        upperRgbaBytes[off + 1] ?? 0,
+        upperRgbaBytes[off + 2] ?? 0,
+        ((upperRgbaBytes[off + 3] ?? 0) / 255) * upperAlpha,
         upperLayer.blend,
       )
       const nearest = nearestPaletteIndexForRgb(
@@ -3177,29 +3794,65 @@ export function mergeSelectedLayers(
 
   for (const frame of doc.frames) {
     const targetCel = findCel(nextDoc, targetLayerId, frame.id)
-    if (targetCel === null || targetCel.buffer.kind !== 'indexed8') continue
+    if (targetCel === null) continue
     const { working: targetWorking, preservedOffCanvas: targetOffCanvas } =
       materializeCelForCanvasEdit(nextDoc, targetCel)
 
     for (const upperId of upperIds) {
       const upperLayer = nextDoc.layers[upperId]
       const upperCel = findCel(nextDoc, upperId, frame.id)
-      if (upperLayer === undefined || upperCel === null || upperCel.buffer.kind !== 'indexed8') {
-        continue
-      }
+      if (upperLayer === undefined || upperCel === null) continue
       const upperAlpha = clampUnit(upperLayer.opacity / 100)
       if (!upperLayer.visible || upperAlpha <= 0) continue
 
+      const lowerAlpha = clampUnit(targetLayer.opacity / 100)
+      const upperRgbaBytes = renderCelToRgbaBytes(
+        upperCel,
+        width,
+        height,
+        nextDoc.palette,
+        EMPTY_INDEX_0,
+      )
+
+      if (targetWorking.kind === 'rgba8') {
+        const scratch = new Uint8ClampedArray(4)
+        for (let p = 0; p < totalPixels; p += 1) {
+          const off = p * 4
+          const srcA = ((upperRgbaBytes[off + 3] ?? 0) / 255) * upperAlpha
+          if (srcA <= 0) continue
+          const cur = readRgbaPixel(targetWorking, p)
+          scratch[0] = cur.r
+          scratch[1] = cur.g
+          scratch[2] = cur.b
+          scratch[3] = Math.round(cur.a * lowerAlpha)
+          compositePixelWithBlend(
+            scratch,
+            0,
+            upperRgbaBytes[off] ?? 0,
+            upperRgbaBytes[off + 1] ?? 0,
+            upperRgbaBytes[off + 2] ?? 0,
+            srcA,
+            upperLayer.blend,
+          )
+          writeRgbaPixel(targetWorking, p, {
+            r: scratch[0] ?? 0,
+            g: scratch[1] ?? 0,
+            b: scratch[2] ?? 0,
+            a: scratch[3] ?? 0,
+          })
+        }
+        continue
+      }
+
+      if (upperCel.buffer.kind !== 'indexed8') continue
       const { working: upperWorking } = materializeCelForCanvasEdit(nextDoc, upperCel)
       const upperImmutable = commitWorkingBuffer(upperWorking)
 
-      const lowerAlpha = clampUnit(targetLayer.opacity / 100)
       const lowerRgba = convertIndexed8ToRgba8(
         commitWorkingBuffer(targetWorking),
         nextDoc.palette,
         targetIsBase ? PAPER_INDEX_0 : EMPTY_INDEX_0,
       )
-      const upperRgba = convertIndexed8ToRgba8(upperImmutable, nextDoc.palette, EMPTY_INDEX_0)
 
       for (let p = 0; p < totalPixels; p += 1) {
         const uIdx = upperImmutable.data.byteAt(p)
@@ -3217,10 +3870,10 @@ export function mergeSelectedLayers(
         compositePixelWithBlend(
           scratch,
           0,
-          upperRgba.data.byteAt(off),
-          upperRgba.data.byteAt(off + 1),
-          upperRgba.data.byteAt(off + 2),
-          (upperRgba.data.byteAt(off + 3) / 255) * upperAlpha,
+          upperRgbaBytes[off] ?? 0,
+          upperRgbaBytes[off + 1] ?? 0,
+          upperRgbaBytes[off + 2] ?? 0,
+          ((upperRgbaBytes[off + 3] ?? 0) / 255) * upperAlpha,
           upperLayer.blend,
         )
         const nearest = nearestPaletteIndexForRgb(
@@ -3289,7 +3942,35 @@ export function mergeGroupInDocument(
   for (let frameIndex = 0; frameIndex < doc.frames.length; frameIndex += 1) {
     const frame = doc.frames[frameIndex]!
     const dstCel = findCel(nextDoc, mergedChildId, frame.id)
-    if (dstCel === null || dstCel.buffer.kind !== 'indexed8') continue
+    if (dstCel === null) continue
+
+    const working = createWorkingFromImmutable(dstCel.buffer)
+
+    if (dstCel.buffer.kind === 'rgba8') {
+      const groupBuffer = new Uint8ClampedArray(totalPixels * 4)
+      let groupMask: Uint8Array | null = null
+      for (const childId of oldChildIds) {
+        const child = doc.layers[childId]
+        const nextMask = compositeNodeInto(doc, childId, frame.id, frameIndex, groupBuffer, groupMask)
+        if (child?.clippingMask !== true && nextMask !== null) {
+          groupMask = nextMask
+        }
+      }
+      for (let p = 0; p < totalPixels; p += 1) {
+        const off = p * 4
+        const a = groupBuffer[off + 3] ?? 0
+        if (a > 0) {
+          writeRgbaPixel(working, p, {
+            r: groupBuffer[off] ?? 0,
+            g: groupBuffer[off + 1] ?? 0,
+            b: groupBuffer[off + 2] ?? 0,
+            a,
+          })
+        }
+      }
+      nextDoc = setCelBuffer(nextDoc, dstCel.id, commitWorkingBuffer(working))
+      continue
+    }
 
     const visibleChildren = oldChildIds
       .map((id) => doc.layers[id])
@@ -3308,8 +3989,6 @@ export function mergeGroupInDocument(
         (c.offCanvasPixels?.length ?? 0) === 0
       )
     })
-
-    const working = createWorkingFromImmutable(dstCel.buffer)
 
     if (canDirectIndexedMerge) {
       for (const child of visibleChildren) {
@@ -3571,7 +4250,7 @@ export function rasterizeLayerInDocument(
   for (let fIdx = 0; fIdx < next.frames.length; fIdx += 1) {
     const frame = next.frames[fIdx]!
     const dstCel = findCel(next, newLayerId, frame.id)
-    if (dstCel === null || dstCel.buffer.kind !== 'indexed8') continue
+    if (dstCel === null) continue
 
     if (layer.kind === 'tilemap') {
       const srcCel = findCel(document, layerId, frame.id)
@@ -3583,6 +4262,23 @@ export function rasterizeLayerInDocument(
 
     const rgba = frameBuffers[fIdx]!
     const working = createWorkingFromImmutable(dstCel.buffer)
+
+    if (dstCel.buffer.kind === 'rgba8') {
+      for (let p = 0; p < width * height; p += 1) {
+        const off = p * 4
+        const a = rgba[off + 3] ?? 0
+        if (a === 0) continue
+        writeRgbaPixel(working, p, {
+          r: rgba[off] ?? 0,
+          g: rgba[off + 1] ?? 0,
+          b: rgba[off + 2] ?? 0,
+          a,
+        })
+      }
+      next = setCelBuffer(next, dstCel.id, commitWorkingBuffer(working))
+      continue
+    }
+
     const colorMap = new Map<string, number>()
 
     for (let p = 0; p < width * height; p += 1) {
@@ -3889,7 +4585,11 @@ export function deleteLayersInDocument(
   }
 }
 
-/** Tilemap sync helper: copies newly painted pixel offsets onto all tiles matching the origin tile's prior state. */
+/**
+ * Tilemap sync helper (P0-3): scans all tile cells modified vs baseWorking and propagates
+ * the modified pixel offsets onto matching cells (by tileId when present, or identical prior
+ * non-empty cell pixel pattern).
+ */
 export function syncMatchingTilemapCells(
   working: WorkingPixelBuffer,
   baseWorking: WorkingPixelBuffer,
@@ -3897,40 +4597,107 @@ export function syncMatchingTilemapCells(
   height: number,
   palette: Palette,
   config: TilemapLayerConfig,
-  originPoint: Point,
+  originPoint?: Point | null,
+  tilemapContent?: TilemapContent | null,
 ): void {
   if (!config.syncMatchingTiles) return
   const tw = Math.max(1, config.tileWidth)
   const th = Math.max(1, config.tileHeight)
-  const origTx = Math.floor(originPoint.x / tw)
-  const origTy = Math.floor(originPoint.y / th)
-  const ox = origTx * tw
-  const oy = origTy * th
-  if (ox < 0 || oy < 0 || ox + tw > width || oy + th > height) return
-
-  // Find tiles across the canvas that matched the origin tile in baseWorking before stroke
   const cols = Math.floor(width / tw)
   const rows = Math.floor(height / th)
+  if (cols <= 0 || rows <= 0) return
+
+  const modifiedCells: { readonly tx: number; readonly ty: number }[] = []
   for (let ty = 0; ty < rows; ty += 1) {
     for (let tx = 0; tx < cols; tx += 1) {
-      if (tx === origTx && ty === origTy) continue
-      const bx = tx * tw
-      const by = ty * th
-      let matches = true
-      for (let ly = 0; ly < th && matches; ly += 1) {
+      const ox = tx * tw
+      const oy = ty * th
+      let diff = false
+      for (let ly = 0; ly < th && !diff; ly += 1) {
         for (let lx = 0; lx < tw; lx += 1) {
-          if (baseWorking.readByte((oy + ly) * width + (ox + lx)) !== baseWorking.readByte((by + ly) * width + (bx + lx))) {
-            matches = false
+          const p = (oy + ly) * width + (ox + lx)
+          if (readWorkingPixelValue(working, p) !== readWorkingPixelValue(baseWorking, p)) {
+            diff = true
             break
           }
         }
       }
-      if (!matches) continue
-      for (let ly = 0; ly < th; ly += 1) {
-        for (let lx = 0; lx < tw; lx += 1) {
-          const val = working.readByte((oy + ly) * width + (ox + lx))
-          writePaletteIndex(working, (by + ly) * width + (bx + lx), val, palette)
+      if (diff) modifiedCells.push({ tx, ty })
+    }
+  }
+
+  if (modifiedCells.length === 0 && originPoint != null) {
+    const otx = Math.floor(originPoint.x / tw)
+    const oty = Math.floor(originPoint.y / th)
+    if (otx >= 0 && oty >= 0 && otx < cols && oty < rows) {
+      modifiedCells.push({ tx: otx, ty: oty })
+    }
+  }
+  if (modifiedCells.length === 0) return
+
+  const syncedTargets = new Set<number>()
+  for (const srcCell of modifiedCells) {
+    const srcCellIdx = srcCell.ty * cols + srcCell.tx
+    if (syncedTargets.has(srcCellIdx)) continue
+    const ox = srcCell.tx * tw
+    const oy = srcCell.ty * th
+
+    const assignedId = tilemapContent?.tileIndices[srcCellIdx]
+    const hasAssignedTile = assignedId !== undefined && assignedId !== UNASSIGNED_TILE_INDEX
+
+    let baseNonEmpty = false
+    for (let ly = 0; ly < th && !baseNonEmpty; ly += 1) {
+      for (let lx = 0; lx < tw; lx += 1) {
+        if (!isWorkingPixelZero(baseWorking, (oy + ly) * width + (ox + lx))) {
+          baseNonEmpty = true
+          break
         }
+      }
+    }
+
+    if (!hasAssignedTile && !baseNonEmpty) {
+      continue
+    }
+
+    for (let ty = 0; ty < rows; ty += 1) {
+      for (let tx = 0; tx < cols; tx += 1) {
+        const targetIdx = ty * cols + tx
+        if (tx === srcCell.tx && ty === srcCell.ty) continue
+        if (syncedTargets.has(targetIdx)) continue
+
+        if (hasAssignedTile && tilemapContent != null) {
+          if (tilemapContent.tileIndices[targetIdx] !== assignedId) continue
+        } else {
+          const bx = tx * tw
+          const by = ty * th
+          let matches = true
+          for (let ly = 0; ly < th && matches; ly += 1) {
+            for (let lx = 0; lx < tw; lx += 1) {
+              if (
+                readWorkingPixelValue(baseWorking, (oy + ly) * width + (ox + lx)) !==
+                readWorkingPixelValue(baseWorking, (by + ly) * width + (bx + lx))
+              ) {
+                matches = false
+                break
+              }
+            }
+          }
+          if (!matches) continue
+        }
+
+        const bx = tx * tw
+        const by = ty * th
+        for (let ly = 0; ly < th; ly += 1) {
+          for (let lx = 0; lx < tw; lx += 1) {
+            const pSrc = (oy + ly) * width + (ox + lx)
+            const curVal = readWorkingPixelValue(working, pSrc)
+            const baseVal = readWorkingPixelValue(baseWorking, pSrc)
+            if (curVal !== baseVal) {
+              writeWorkingPixelValue(working, (by + ly) * width + (bx + lx), curVal, palette)
+            }
+          }
+        }
+        syncedTargets.add(targetIdx)
       }
     }
   }
@@ -4676,4 +5443,265 @@ export function sortPaletteColors(
     return ha.v - hb.v
   })
   return paper !== undefined ? [paper, ...sorted] : sorted
+}
+
+// ============================================================================
+// P1-3 Color Mode Conversion & Diagnostics + P0-7 Guide Snapping
+// ============================================================================
+
+export function countUniqueColorsInDocument(doc: ProjectDocument): number {
+  const unique = new Set<string>()
+  for (const cel of Object.values(doc.cels)) {
+    const isBase = doc.rootLayerIds[0] === cel.layerId
+    if (cel.buffer.kind === 'indexed8') {
+      for (let i = 0; i < cel.buffer.data.length; i += 1) {
+        const idx = cel.buffer.data.byteAt(i)
+        if (!isBase && idx === 0) continue
+        const hex = (doc.palette.colors[idx] ?? '#000000').toLowerCase()
+        unique.add(hex)
+      }
+      continue
+    }
+    const count = Math.floor(cel.buffer.data.length / 4)
+    for (let i = 0; i < count; i += 1) {
+      const off = i * 4
+      const a = cel.buffer.data.byteAt(off + 3)
+      if (a === 0) continue
+      const r = cel.buffer.data.byteAt(off)
+      const g = cel.buffer.data.byteAt(off + 1)
+      const b = cel.buffer.data.byteAt(off + 2)
+      unique.add(`${rgbToHex(r, g, b)}@${a}`)
+    }
+  }
+  return unique.size
+}
+
+export function convertDocumentColorMode(
+  doc: ProjectDocument,
+  targetMode: PixelColorMode,
+): ProjectDocument {
+  if (doc.colorMode === targetMode) return doc
+  const nextCels: Record<Id, Cel> = { ...doc.cels }
+  let nextPalette = doc.palette
+
+  if (targetMode === 'rgba8') {
+    for (const [celId, cel] of Object.entries(doc.cels)) {
+      if (cel.buffer.kind === 'rgba8') continue
+      const policy = transparencyPolicyFor(doc, cel.layerId)
+      const converted = convertIndexed8ToRgba8(cel.buffer, doc.palette, policy)
+      const convertedOffCanvas = cel.offCanvasPixels?.map((px) => {
+        if (px.value === 0 && policy.mode === 'empty-index-0') {
+          return { x: px.x, y: px.y, value: 0 }
+        }
+        const rgb = hexToRgb(doc.palette.colors[px.value] ?? '#000000')
+        return { x: px.x, y: px.y, value: packRgbaU32(rgb.r, rgb.g, rgb.b, 255) }
+      })
+      nextCels[celId] = {
+        ...cel,
+        buffer: converted,
+        ...(convertedOffCanvas !== undefined ? { offCanvasPixels: convertedOffCanvas } : {}),
+      }
+    }
+    return applyDocumentColorMode({ ...doc, cels: nextCels }, 'rgba8', nextPalette)
+  }
+
+  // Converting RGBA8 -> Indexed8: gather unique opaque colors into palette (up to 256)
+  const paletteColors: string[] = [doc.palette.colors[0] ?? '#ffffff']
+  const colorToIndex = new Map<string, number>([[paletteColors[0]!.toLowerCase(), 0]])
+  for (const hex of doc.palette.colors.slice(1)) {
+    const low = hex.toLowerCase()
+    if (!colorToIndex.has(low) && paletteColors.length < 256) {
+      colorToIndex.set(low, paletteColors.length)
+      paletteColors.push(low)
+    }
+  }
+
+  for (const cel of Object.values(doc.cels)) {
+    if (cel.buffer.kind !== 'rgba8') continue
+    const count = Math.floor(cel.buffer.data.length / 4)
+    for (let i = 0; i < count && paletteColors.length < 256; i += 1) {
+      const off = i * 4
+      const a = cel.buffer.data.byteAt(off + 3)
+      if (a < 128) continue
+      const hex = rgbToHex(
+        cel.buffer.data.byteAt(off),
+        cel.buffer.data.byteAt(off + 1),
+        cel.buffer.data.byteAt(off + 2),
+      )
+      if (!colorToIndex.has(hex)) {
+        colorToIndex.set(hex, paletteColors.length)
+        paletteColors.push(hex)
+      }
+    }
+  }
+  nextPalette = createPalette(doc.palette.id, paletteColors, true)
+
+  for (const [celId, cel] of Object.entries(doc.cels)) {
+    if (cel.buffer.kind === 'indexed8') continue
+    const converted = convertRgba8ToIndexed8(
+      cel.buffer,
+      nextPalette,
+      DEFAULT_RGBA_QUANTIZATION_POLICY,
+    )
+    const convertedOffCanvas = cel.offCanvasPixels?.map((px) => {
+      const c = unpackRgbaU32(px.value)
+      if (c.a < 128) return { x: px.x, y: px.y, value: 0 }
+      const hex = rgbToHex(c.r, c.g, c.b)
+      const exact = colorToIndex.get(hex)
+      return {
+        x: px.x,
+        y: px.y,
+        value: exact !== undefined ? exact : nearestPaletteIndexForRgb(nextPalette, c.r, c.g, c.b),
+      }
+    })
+    nextCels[celId] = {
+      ...cel,
+      buffer: converted,
+      ...(convertedOffCanvas !== undefined ? { offCanvasPixels: convertedOffCanvas } : {}),
+    }
+  }
+  return applyDocumentColorMode({ ...doc, palette: nextPalette, cels: nextCels }, 'indexed8', nextPalette)
+}
+
+export interface GuideSnapContext {
+  readonly snapEnabled: boolean
+  readonly guides: readonly { readonly orientation: 'horizontal' | 'vertical'; readonly position: number }[]
+  readonly customGrid?: {
+    readonly enabled: boolean
+    readonly width: number
+    readonly height: number
+    readonly offsetX: number
+    readonly offsetY: number
+  } | null
+  readonly isometricGrid?: { readonly enabled: boolean; readonly size: number } | null
+  readonly perspectiveGuides?: {
+    readonly enabled: boolean
+    readonly lineCount: number
+    readonly points: readonly { readonly x: number; readonly y: number }[]
+  } | null
+  readonly canvasHeight: number
+  readonly threshold?: number
+}
+
+/**
+ * P0-7: Unified snapping onto Guide Lines (H/V), Custom Grid edges/corners, 2:1 Isometric grid vertices, and Perspective rays.
+ */
+export function snapPointToActiveGuides(pt: Point, ctx: GuideSnapContext): Point {
+  if (!ctx.snapEnabled) return pt
+  const threshold = ctx.threshold ?? 2
+  let snappedX = pt.x
+  let snappedY = pt.y
+  let bestGuideXDist = threshold + 1e-6
+  let bestGuideYDist = threshold + 1e-6
+
+  for (const guide of ctx.guides) {
+    if (guide.orientation === 'vertical') {
+      const dist = Math.abs(pt.x - guide.position)
+      if (dist <= bestGuideXDist) {
+        bestGuideXDist = dist
+        snappedX = guide.position
+      }
+    } else {
+      const dist = Math.abs(pt.y - guide.position)
+      if (dist <= bestGuideYDist) {
+        bestGuideYDist = dist
+        snappedY = guide.position
+      }
+    }
+  }
+
+  if (ctx.customGrid?.enabled && ctx.customGrid.width > 0 && ctx.customGrid.height > 0) {
+    const gw = Math.max(1, Math.round(ctx.customGrid.width))
+    const gh = Math.max(1, Math.round(ctx.customGrid.height))
+    const ox = ((Math.round(ctx.customGrid.offsetX) % gw) + gw) % gw
+    const oy = ((Math.round(ctx.customGrid.offsetY) % gh) + gh) % gh
+    const nearestGridX = Math.round((pt.x - ox) / gw) * gw + ox
+    const nearestGridY = Math.round((pt.y - oy) / gh) * gh + oy
+    const distX = Math.abs(pt.x - nearestGridX)
+    const distY = Math.abs(pt.y - nearestGridY)
+    if (distX <= bestGuideXDist) {
+      bestGuideXDist = distX
+      snappedX = nearestGridX
+    }
+    if (distY <= bestGuideYDist) {
+      bestGuideYDist = distY
+      snappedY = nearestGridY
+    }
+  }
+
+  let bestCandidate: Point = { x: snappedX, y: snappedY }
+  let bestCandidateDist = Math.hypot(bestCandidate.x - pt.x, bestCandidate.y - pt.y)
+  const hasOrthogonalSnap = bestGuideXDist <= threshold || bestGuideYDist <= threshold
+
+  if (ctx.isometricGrid?.enabled && ctx.isometricGrid.size > 0) {
+    // Matches drawEditorCanvas isometric lines:
+    // y = 0.5 * (x - c0)  and  y = height - 0.5 * (x - c1), with c0, c1 in multiples of step
+    const step = Math.max(4, Math.round(ctx.isometricGrid.size))
+    const c0Exact = pt.x - 2 * pt.y
+    const c1Exact = pt.x + 2 * (pt.y - ctx.canvasHeight)
+    const c0Candidates = [Math.floor(c0Exact / step) * step, Math.ceil(c0Exact / step) * step]
+    const c1Candidates = [Math.floor(c1Exact / step) * step, Math.ceil(c1Exact / step) * step]
+
+    for (const c0 of c0Candidates) {
+      for (const c1 of c1Candidates) {
+        const vx = Math.round(0.5 * (c0 + c1) + ctx.canvasHeight)
+        const vy = Math.round(0.5 * (vx - c0))
+        const dist = Math.hypot(vx - pt.x, vy - pt.y)
+        if (dist <= threshold * 1.5 && (!hasOrthogonalSnap || dist < bestCandidateDist)) {
+          bestCandidateDist = dist
+          bestCandidate = { x: vx, y: vy }
+        }
+      }
+    }
+
+    // Also allow closest projection onto nearest isometric diagonal line
+    for (const c0 of c0Candidates) {
+      // Line (x - c0) - 2y = 0 -> normal (1, -2), len^2 = 5
+      const signed = (pt.x - c0 - 2 * pt.y) / 5
+      const projX = Math.round(pt.x - signed)
+      const projY = Math.round(pt.y + 2 * signed)
+      const dist = Math.hypot(projX - pt.x, projY - pt.y)
+      if (dist <= threshold && (!hasOrthogonalSnap || dist < bestCandidateDist)) {
+        bestCandidateDist = dist
+        bestCandidate = { x: projX, y: projY }
+      }
+    }
+    for (const c1 of c1Candidates) {
+      // Line (x - c1) + 2(y - H) = 0 -> normal (1, 2), len^2 = 5
+      const signed = (pt.x - c1 + 2 * (pt.y - ctx.canvasHeight)) / 5
+      const projX = Math.round(pt.x - signed)
+      const projY = Math.round(pt.y - 2 * signed)
+      const dist = Math.hypot(projX - pt.x, projY - pt.y)
+      if (dist <= threshold && (!hasOrthogonalSnap || dist < bestCandidateDist)) {
+        bestCandidateDist = dist
+        bestCandidate = { x: projX, y: projY }
+      }
+    }
+  }
+
+  if (ctx.perspectiveGuides?.enabled && ctx.perspectiveGuides.points.length > 0) {
+    const count = Math.max(4, Math.min(36, Math.round(ctx.perspectiveGuides.lineCount)))
+    for (const vp of ctx.perspectiveGuides.points) {
+      const dx = pt.x - vp.x
+      const dy = pt.y - vp.y
+      const r = Math.hypot(dx, dy)
+      if (r < 0.5) continue
+      for (let i = 0; i < count; i += 1) {
+        const theta = (i * Math.PI * 2) / count
+        const ux = Math.cos(theta)
+        const uy = Math.sin(theta)
+        const dot = dx * ux + dy * uy
+        if (dot <= 0) continue
+        const projX = Math.round(vp.x + ux * dot)
+        const projY = Math.round(vp.y + uy * dot)
+        const dist = Math.hypot(projX - pt.x, projY - pt.y)
+        if (dist <= threshold && (!hasOrthogonalSnap || dist < bestCandidateDist)) {
+          bestCandidateDist = dist
+          bestCandidate = { x: projX, y: projY }
+        }
+      }
+    }
+  }
+
+  return bestCandidate
 }

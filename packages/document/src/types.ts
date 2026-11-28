@@ -85,6 +85,32 @@ export interface Frame {
   readonly tags: readonly FrameTag[]
 }
 
+export const UNASSIGNED_TILE_INDEX = 0xffff
+
+export interface TilesetTile {
+  readonly id: number
+  readonly pixels: string
+  readonly signature?: string
+}
+
+export interface TilesetAsset {
+  readonly id: Id
+  readonly name: string
+  readonly tileWidth: number
+  readonly tileHeight: number
+  readonly tiles: readonly TilesetTile[]
+  readonly tilesPerRow?: number
+  readonly gridColor?: string
+}
+
+export interface TilemapContent {
+  readonly tileWidth: number
+  readonly tileHeight: number
+  readonly columns: number
+  readonly rows: number
+  readonly tileIndices: readonly number[]
+}
+
 export interface LayerNode {
   readonly id: Id
   readonly parentId: Id | null
@@ -101,6 +127,7 @@ export interface LayerNode {
   readonly linkOnDuplicate?: boolean
   readonly clippingMask?: boolean
   readonly fxOutline?: string | null
+  readonly tilesetId?: Id
   readonly tilemapConfig?: TilemapLayerConfig
   readonly magicConfig?: MagicLayerConfig
   readonly referenceConfig?: ReferenceLayerConfig
@@ -124,6 +151,7 @@ export interface Cel {
   readonly offsetX?: number
   readonly offsetY?: number
   readonly offCanvasPixels?: readonly OffCanvasPixel[]
+  readonly tilemapContent?: TilemapContent
 }
 
 export interface Rect {
@@ -172,6 +200,7 @@ export interface ProjectDocument {
   readonly frames: readonly Frame[]
   readonly activeFrameId: Id
   readonly cels: Readonly<Record<Id, Cel>>
+  readonly tilesets?: Readonly<Record<Id, TilesetAsset>>
   readonly selection: SelectionState | null
   readonly guides: readonly Guide[]
   readonly symmetry: SymmetryConfig

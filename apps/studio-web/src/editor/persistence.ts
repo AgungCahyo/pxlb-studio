@@ -150,37 +150,76 @@ export function loadTrashEntries(): SavedProjectEntry[] {
   }
 }
 
-function writeGalleryList(key: string, list: readonly SavedProjectEntry[]): void {
+export interface StorageWriteResult {
+  readonly ok: boolean
+  readonly quotaExceeded: boolean
+  readonly error?: string
+}
+
+function isQuotaError(err: unknown): boolean {
+  if (typeof DOMException !== 'undefined' && err instanceof DOMException) {
+    return (
+      err.name === 'QuotaExceededError' ||
+      err.name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
+      err.code === 22
+    )
+  }
+  return err instanceof Error && /quota/i.test(err.name + ' ' + err.message)
+}
+
+function writeGalleryList(key: string, list: readonly SavedProjectEntry[]): StorageWriteResult {
   try {
     window.localStorage.setItem(key, JSON.stringify(list))
-  } catch {
-    // Ignore quota errors cleanly.
+    return { ok: true, quotaExceeded: false }
+  } catch (err) {
+    const quotaExceeded = isQuotaError(err)
+    const error = quotaExceeded
+      ? 'Browser storage quota exceeded. Export .px/.json or remove unused projects.'
+      : err instanceof Error
+        ? err.message
+        : 'Storage write failed'
+    return { ok: false, quotaExceeded, error }
   }
 }
 
-export function saveProjectToGallery(
+export function buildSavedProjectEntry(
   doc: ProjectDocument,
   composite: Uint8ClampedArray,
-): SavedProjectEntry[] {
-  const entries = loadGalleryEntries()
-  const existing = entries.find((item) => item.id === doc.id)
+  existingCreatedAt?: string,
+): SavedProjectEntry {
   const now = new Date().toISOString()
-  const nextEntry: SavedProjectEntry = {
+  return {
     id: doc.id,
     title: doc.meta.title,
     width: doc.canvas.width,
     height: doc.canvas.height,
     layerCount: doc.rootLayerIds.length,
     frameCount: doc.frames.length,
-    createdAt: existing?.createdAt ?? doc.meta.createdAt ?? now,
+    createdAt: existingCreatedAt ?? doc.meta.createdAt ?? now,
     updatedAt: now,
     thumbnailUrl: renderThumbnailUrl(composite, doc.canvas.width, doc.canvas.height),
     documentJson: serializeDocument(doc),
   }
+}
+
+export function saveProjectToGalleryChecked(
+  doc: ProjectDocument,
+  composite: Uint8ClampedArray,
+): { readonly entries: SavedProjectEntry[]; readonly writeResult: StorageWriteResult } {
+  const entries = loadGalleryEntries()
+  const existing = entries.find((item) => item.id === doc.id)
+  const nextEntry = buildSavedProjectEntry(doc, composite, existing?.createdAt)
   const filtered = entries.filter((item) => item.id !== doc.id)
-  const next = [nextEntry, ...filtered].slice(0, 24)
-  writeGalleryList(GALLERY_KEY, next)
-  return next
+  const next = [nextEntry, ...filtered]
+  const writeResult = writeGalleryList(GALLERY_KEY, next)
+  return { entries: next, writeResult }
+}
+
+export function saveProjectToGallery(
+  doc: ProjectDocument,
+  composite: Uint8ClampedArray,
+): SavedProjectEntry[] {
+  return saveProjectToGalleryChecked(doc, composite).entries
 }
 
 export function deleteProjectFromGallery(id: string): SavedProjectEntry[] {
@@ -189,7 +228,7 @@ export function deleteProjectFromGallery(id: string): SavedProjectEntry[] {
   const next = entries.filter((item) => item.id !== id)
   writeGalleryList(GALLERY_KEY, next)
   if (target !== undefined) {
-    const trash = [target, ...loadTrashEntries().filter((t) => t.id !== id)].slice(0, 24)
+    const trash = [target, ...loadTrashEntries().filter((t) => t.id !== id)]
     writeGalleryList(TRASH_KEY, trash)
   }
   return next
@@ -202,7 +241,7 @@ export function restoreProjectFromTrash(id: string): { gallery: SavedProjectEntr
   writeGalleryList(TRASH_KEY, nextTrash)
   let gallery = loadGalleryEntries()
   if (target !== undefined) {
-    gallery = [target, ...gallery.filter((g) => g.id !== target.id)].slice(0, 24)
+    gallery = [target, ...gallery.filter((g) => g.id !== target.id)]
     writeGalleryList(GALLERY_KEY, gallery)
   }
   return { gallery, trash: nextTrash }
@@ -258,7 +297,7 @@ export function duplicateProjectInGallery(id: string): SavedProjectEntry[] {
     updatedAt: now,
     documentJson: nextDocJson,
   }
-  const next = [duplicated, ...entries].slice(0, 24)
+  const next = [duplicated, ...entries]
   writeGalleryList(GALLERY_KEY, next)
   return next
 }
@@ -273,11 +312,16 @@ export function loadWorkspacePrefs<T>(fallback: T): T {
   }
 }
 
-export function saveWorkspacePrefs<T>(prefs: T): void {
+export function saveWorkspacePrefs<T>(prefs: T): StorageWriteResult {
   try {
     window.localStorage.setItem(PREFS_KEY, JSON.stringify(prefs))
-  } catch {
-    // Ignore storage errors.
+    return { ok: true, quotaExceeded: false }
+  } catch (err) {
+    return {
+      ok: false,
+      quotaExceeded: isQuotaError(err),
+      error: err instanceof Error ? err.message : 'Failed to save workspace preferences',
+    }
   }
 }
 
@@ -292,11 +336,16 @@ export function loadToolPresets<T>(): T[] {
   }
 }
 
-export function saveToolPresets<T>(list: readonly T[]): void {
+export function saveToolPresets<T>(list: readonly T[]): StorageWriteResult {
   try {
     window.localStorage.setItem(PRESETS_KEY, JSON.stringify(list))
-  } catch {
-    // Ignore storage errors.
+    return { ok: true, quotaExceeded: false }
+  } catch (err) {
+    return {
+      ok: false,
+      quotaExceeded: isQuotaError(err),
+      error: err instanceof Error ? err.message : 'Failed to save tool presets',
+    }
   }
 }
 
@@ -311,10 +360,87 @@ export function loadCustomBrushes<T>(): T[] {
   }
 }
 
-export function saveCustomBrushes<T>(list: readonly T[]): void {
+export function saveCustomBrushes<T>(list: readonly T[]): StorageWriteResult {
   try {
     window.localStorage.setItem(CUSTOM_BRUSHES_KEY, JSON.stringify(list))
+    return { ok: true, quotaExceeded: false }
+  } catch (err) {
+    return {
+      ok: false,
+      quotaExceeded: isQuotaError(err),
+      error: err instanceof Error ? err.message : 'Failed to save custom brushes',
+    }
+  }
+}
+
+const CLIPBOARD_KEY = 'pxlb.studio.clipboard.v1'
+
+export interface PersistedPixelClipboard {
+  readonly width: number
+  readonly height: number
+  readonly originX: number
+  readonly originY: number
+  readonly rgbaBase64: string
+  readonly updatedAt: string
+}
+
+export function savePersistedClipboard(
+  width: number,
+  height: number,
+  originX: number,
+  originY: number,
+  rgba: Uint8Array | Uint8ClampedArray,
+): StorageWriteResult {
+  try {
+    const payload: PersistedPixelClipboard = {
+      width,
+      height,
+      originX,
+      originY,
+      rgbaBase64: uint8ToBase64(rgba instanceof Uint8Array ? rgba : new Uint8Array(rgba)),
+      updatedAt: new Date().toISOString(),
+    }
+    window.localStorage.setItem(CLIPBOARD_KEY, JSON.stringify(payload))
+    return { ok: true, quotaExceeded: false }
+  } catch (err) {
+    return {
+      ok: false,
+      quotaExceeded: isQuotaError(err),
+      error: err instanceof Error ? err.message : 'Failed to persist clipboard',
+    }
+  }
+}
+
+export function loadPersistedClipboard(): {
+  readonly width: number
+  readonly height: number
+  readonly originX: number
+  readonly originY: number
+  readonly rgba: Uint8ClampedArray
+} | null {
+  try {
+    const raw = window.localStorage.getItem(CLIPBOARD_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as PersistedPixelClipboard
+    if (!parsed.rgbaBase64 || parsed.width <= 0 || parsed.height <= 0) return null
+    const bytes = base64ToUint8(parsed.rgbaBase64)
+    if (bytes.length !== parsed.width * parsed.height * 4) return null
+    return {
+      width: parsed.width,
+      height: parsed.height,
+      originX: parsed.originX ?? 0,
+      originY: parsed.originY ?? 0,
+      rgba: new Uint8ClampedArray(bytes),
+    }
   } catch {
-    // Ignore storage errors.
+    return null
+  }
+}
+
+export function clearPersistedClipboard(): void {
+  try {
+    window.localStorage.removeItem(CLIPBOARD_KEY)
+  } catch {
+    // Ignore storage removal errors cleanly.
   }
 }

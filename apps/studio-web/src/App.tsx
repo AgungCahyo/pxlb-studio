@@ -25,6 +25,7 @@ import {
   setCelCustomData,
   setCelOpacity,
   setCelZIndexOverride,
+  setDocumentTileset,
   setLayerAlphaLock,
   setLayerClippingMask,
   setLayerCollapsed,
@@ -34,21 +35,27 @@ import {
   setLayerLocked,
   setLayerMetadata,
   setLayerOpacity,
+  setLayerTilesetId,
   setLayerVisibility,
   unlinkCel,
   updateFrameTag,
+  createEmptyPixelBuffer,
   type Id,
   type LayerKind,
   type MagicLayerConfig,
   type OffCanvasPixel,
+  type PixelColorMode,
   type ProjectDocument,
   type ReferenceLayerConfig,
+  type TilemapContent,
   type TilemapLayerConfig,
 } from '@pxlb/document'
 import {
   commitWorkingBuffer,
   createWorkingFromImmutable,
+  readRgbaPixel,
   writePaletteIndex,
+  writeRgbaPixel,
   type WorkingPixelBuffer,
 } from '@pxlb/engine'
 import {
@@ -75,10 +82,12 @@ import {
   compositeDocument,
   compositeWithOnionSkin,
   computeAnchoredZoomPan,
+  convertDocumentColorMode,
   copyCelsToClipboard,
   copyFramesToClipboard,
   copyLayersToClipboard,
   copySelectionFromWorking,
+  countUniqueColorsInDocument,
   createEditorDocument,
   applySelectionMoveToMaterializedCel,
   createLayerContentSelectionMask,
@@ -129,9 +138,11 @@ import {
   setLayerBlendMode,
   shiftCelsInDocument,
   shiftEditorSelectionMask,
+  snapPointToActiveGuides,
   sortPaletteColors,
   stampBrush,
   syncLinkedCelBuffer,
+  syncMatchingTilemapCells,
   ungroupLayerInDocument,
   unlinkSelectedCels,
   type BrushMode,
@@ -180,12 +191,14 @@ import {
 } from './editor/render'
 import { Icon, type IconName } from './editor/icons'
 import {
+  clearPersistedClipboard,
   deleteProjectFromGallery,
   deserializeDocument,
   duplicateProjectInGallery,
   emptyTrash,
   loadCustomBrushes,
   loadGalleryEntries,
+  loadPersistedClipboard,
   loadToolPresets,
   loadTrashEntries,
   loadWorkspacePrefs,
@@ -193,12 +206,31 @@ import {
   renameProjectInGallery,
   restoreProjectFromTrash,
   saveCustomBrushes,
+  savePersistedClipboard,
   saveProjectToGallery,
+  saveProjectToGalleryChecked,
   saveToolPresets,
   saveWorkspacePrefs,
   serializeDocument,
   type SavedProjectEntry,
 } from './editor/persistence'
+import {
+  clearRecoverySnapshot,
+  duplicateProjectInStorage,
+  emptyTrashStorage,
+  getFileSyncMeta,
+  hasFileSyncConflict,
+  initStudioStorage,
+  moveProjectToTrashStorage,
+  permanentlyDeleteFromTrashStorage,
+  renameProjectInStorage,
+  restoreProjectFromTrashStorage,
+  saveProjectToStudioStorage,
+  setFileSyncMeta,
+  writeRecoverySnapshot,
+  type RecoverySnapshotRecord,
+} from './editor/storage'
+import { decodePxBinary, encodePxBinary } from './editor/pxFormat'
 import { ColorPickerModal } from './editor/components/ColorPickerModal'
 import {
   ExportModal,
@@ -253,6 +285,7 @@ import {
   applyLiquifyBrush,
   applyOpAcrossFrames,
   applyPostProcessingPipeline,
+  applySelectionTransformToMaterializedCel,
   captureCustomBrushFromWorking,
   computeHistogram,
   cubicBezierPoints,
@@ -270,16 +303,27 @@ import {
   type CustomBrushStamp,
   type LevelsChannel,
   type LiquifyMode,
+  type PerspectiveCorners,
   type PostProcessEffect,
+  type SelectionTransformParams,
 } from './editor/pixquareTools'
 import {
+  cleanEmptyTilesInDocument,
   convertRasterLayerToTilemap,
+  dedupeTilesetInDocument,
+  ensureTilesetForTilemapLayer,
+  eraseTileInWorking,
   exportTilesetPngBlob,
   extractTileAtGrid,
   extractUniqueTilesFromWorking,
   floodFillTileGrid,
+  reorderTileInTileset,
+  selectTileForPlacement,
   stampTileIntoWorking,
+  tilesetTileToExtractedTile,
+  updateTilemapGridDimensions,
   type ExtractedTile,
+  type TilePlacementMode,
 } from './editor/tileset'
 
 interface StrokeSession {
@@ -295,6 +339,16 @@ interface StrokeSession {
   readonly celId: Id
   colorDocument: ProjectDocument
   readonly paletteIndex: number
+  readonly activeHex: string
+  readonly activeAlpha: number
+  readonly watercolor: boolean
+  readonly sprayMode: 'size' | 'opacity'
+  readonly sprayIntensity: number
+  readonly rngSeed: number
+  readonly tileWrap: { readonly width: number; readonly height: number } | null
+  readonly isTilemapLayer: boolean
+  readonly tilemapConfig: TilemapLayerConfig | null
+  readonly tilemapContent: TilemapContent | null
   readonly opacity: number
   readonly actingAsEraser: boolean
   readonly alphaLock: boolean
@@ -306,6 +360,49 @@ interface StrokeSession {
   readonly origin: Point
   readonly rawPoints: Point[]
   last: Point
+}
+
+interface LineCurveSession {
+  readonly celId: Id
+  readonly working: WorkingPixelBuffer
+  readonly baseWorking: WorkingPixelBuffer
+  readonly preservedOffCanvas: readonly OffCanvasPixel[]
+  readonly colorDocument: ProjectDocument
+  readonly compositor: StrokeCompositor
+  readonly blendCtx: StrokeOpacityBlendContext | undefined
+  readonly paletteIndex: number
+  readonly activeHex: string
+  readonly activeAlpha: number
+  readonly watercolor: boolean
+  readonly brushSize: number
+  readonly opacity: number
+  readonly actingAsEraser: boolean
+  readonly alphaLock: boolean
+  readonly selectionMask: Uint8Array | null
+  readonly ditherPattern: DitherPattern
+  readonly shadingMode: ShadingMode
+  readonly p0: Point
+  readonly p3: Point
+  c1: Point
+  c2: Point
+}
+
+interface TransformSession {
+  readonly celId: Id
+  readonly selection: EditorSelection
+  readonly baseWorking: WorkingPixelBuffer
+  readonly baseOffCanvas: readonly OffCanvasPixel[]
+  readonly compositor: StrokeCompositor
+  readonly previewWorking: WorkingPixelBuffer
+  dx: number
+  dy: number
+  scaleX: number
+  scaleY: number
+  rotationDeg: number
+  skewX: number
+  skewY: number
+  perspectiveMode: boolean
+  perspectiveCorners: PerspectiveCorners
 }
 
 interface PanSession {
@@ -425,12 +522,17 @@ export default function App() {
   const [brushSize, setBrushSize] = useState(1)
   const [brushOpacity, setBrushOpacity] = useState(100)
   const [activeColor, setActiveColor] = useState('#000000')
+  const [activeAlpha, setActiveAlpha] = useState(255)
+  const [watercolorMode, setWatercolorMode] = useState(false)
+  const [sprayMode, setSprayMode] = useState<'size' | 'opacity'>('size')
+  const [sprayIntensity, setSprayIntensity] = useState(65)
   const [previousColor, setPreviousColor] = useState('#ffffff')
   const [recentColors, setRecentColors] = useState<string[]>(['#000000', '#e5484d', '#3e63dd'])
 
   const [zoom, setZoom] = useState(() => fitZoom(32))
   const [renderedZoom, setRenderedZoom] = useState(() => zoom)
   const [pan, setPan] = useState<Point>({ x: 0, y: 0 })
+  const [viewportSize, setViewportSize] = useState<{ width: number; height: number }>({ width: 0, height: 0 })
   const [canvasRotation, setCanvasRotation] = useState(0)
   const [pointer, setPointer] = useState<Point | null>(null)
   const [status, setStatus] = useState('Ready')
@@ -441,11 +543,26 @@ export default function App() {
   )
 
   const [newDocumentOpen, setNewDocumentOpen] = useState(false)
-  const [draft, setDraft] = useState({ title: 'Untitled', width: '32', height: '32' })
+  const [draft, setDraft] = useState<{ title: string; width: string; height: string; colorMode: PixelColorMode }>({
+    title: 'Untitled',
+    width: '32',
+    height: '32',
+    colorMode: 'indexed8',
+  })
   const [galleryOpen, setGalleryOpen] = useState(false)
   const [galleryEntries, setGalleryEntries] = useState<SavedProjectEntry[]>(() =>
     loadGalleryEntries(),
   )
+  const [storageBackend, setStorageBackend] = useState<'indexeddb' | 'localstorage'>('indexeddb')
+  const [storageQuotaError, setStorageQuotaError] = useState<string | null>(null)
+  const [recoveryCandidate, setRecoveryCandidate] = useState<RecoverySnapshotRecord | null>(null)
+  const [syncedFileName, setSyncedFileName] = useState<string | null>(null)
+  const [syncConflict, setSyncConflict] = useState<{
+    readonly filename: string
+    readonly bytes: Uint8Array
+    readonly diskLastModified: number
+  } | null>(null)
+  const [hasPersistedClipboard, setHasPersistedClipboard] = useState<boolean>(() => loadPersistedClipboard() !== null)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [exportModalOpen, setExportModalOpen] = useState(false)
   const [colorPickerOpen, setColorPickerOpen] = useState(false)
@@ -524,6 +641,10 @@ export default function App() {
   const [tileToolMode, setTileToolMode] = useState<TileToolMode>('pixel')
   const [autoNewTiles, setAutoNewTiles] = useState(true)
   const [activeTile, setActiveTile] = useState<ExtractedTile | null>(null)
+  const [selectedTileIds, setSelectedTileIds] = useState<string[]>([])
+  const [tilePlacementMode, setTilePlacementMode] = useState<TilePlacementMode>('single')
+  const [lineCurveSession, setLineCurveSession] = useState<LineCurveSession | null>(null)
+  const [transformSession, setTransformSession] = useState<TransformSession | null>(null)
 
   const [isPlaying, setIsPlaying] = useState(false)
   const [previewPlaying, setPreviewPlaying] = useState(false)
@@ -670,6 +791,39 @@ export default function App() {
   const isometricGridRef = useRef(isometricGrid)
   const perspectiveGuidesRef = useRef(perspectiveGuides)
   const postProcessingRef = useRef(postProcessing)
+  const activeColorRef = useRef(activeColor)
+  const activeAlphaRef = useRef(activeAlpha)
+  const watercolorModeRef = useRef(watercolorMode)
+  const sprayModeRef = useRef(sprayMode)
+  const sprayIntensityRef = useRef(sprayIntensity)
+  const tilePlacementModeRef = useRef(tilePlacementMode)
+  const selectedTileIdsRef = useRef(selectedTileIds)
+  const tileStepCounterRef = useRef(0)
+  const tileDragLastCellRef = useRef<string | null>(null)
+  const tileStrokeSessionRef = useRef<{
+    celId: Id
+    working: WorkingPixelBuffer
+    preservedOffCanvas: readonly OffCanvasPixel[]
+    changed: boolean
+    mode: TileToolMode
+  } | null>(null)
+  const lineCurveSessionRef = useRef(lineCurveSession)
+  const curveHandleDragRef = useRef<'c1' | 'c2' | null>(null)
+  const transformSessionRef = useRef(transformSession)
+  const transformDragRef = useRef<{
+    kind: 'move' | 'rotate' | 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w' | 'tl' | 'tr' | 'br' | 'bl'
+    startDoc: Point
+    startDx: number
+    startDy: number
+    startScaleX: number
+    startScaleY: number
+    startRot: number
+    startCorners: PerspectiveCorners
+  } | null>(null)
+  const syncedFileHandleRef = useRef<FileSystemFileHandle | null>(null)
+  const shiftKeyRef = useRef(false)
+  const galleryEntriesRef = useRef(galleryEntries)
+  const trashEntriesRef = useRef(trashEntries)
 
   useEffect(() => { zoomRef.current = zoom }, [zoom])
   useEffect(() => { renderedZoomRef.current = renderedZoom }, [renderedZoom])
@@ -708,6 +862,17 @@ export default function App() {
   useEffect(() => { isometricGridRef.current = isometricGrid }, [isometricGrid])
   useEffect(() => { perspectiveGuidesRef.current = perspectiveGuides }, [perspectiveGuides])
   useEffect(() => { postProcessingRef.current = postProcessing }, [postProcessing])
+  useEffect(() => { activeColorRef.current = activeColor }, [activeColor])
+  useEffect(() => { activeAlphaRef.current = activeAlpha }, [activeAlpha])
+  useEffect(() => { watercolorModeRef.current = watercolorMode }, [watercolorMode])
+  useEffect(() => { sprayModeRef.current = sprayMode }, [sprayMode])
+  useEffect(() => { sprayIntensityRef.current = sprayIntensity }, [sprayIntensity])
+  useEffect(() => { tilePlacementModeRef.current = tilePlacementMode }, [tilePlacementMode])
+  useEffect(() => { selectedTileIdsRef.current = selectedTileIds }, [selectedTileIds])
+  useEffect(() => { lineCurveSessionRef.current = lineCurveSession }, [lineCurveSession])
+  useEffect(() => { transformSessionRef.current = transformSession }, [transformSession])
+  useEffect(() => { galleryEntriesRef.current = galleryEntries }, [galleryEntries])
+  useEffect(() => { trashEntriesRef.current = trashEntries }, [trashEntries])
   useEffect(() => { saveToolPresets(toolPresets) }, [toolPresets])
   useEffect(() => { saveCustomBrushes(customBrushes) }, [customBrushes])
   useEffect(() => {
@@ -723,6 +888,37 @@ export default function App() {
     prefsRef.current = prefs
     saveWorkspacePrefs(prefs)
   }, [prefs])
+
+  // P1-1: Initialize IndexedDB storage & crash recovery check on mount
+  useEffect(() => {
+    let active = true
+    void initStudioStorage().then((res) => {
+      if (!active) return
+      setStorageBackend(res.backend)
+      if (res.gallery.length > 0) setGalleryEntries(res.gallery)
+      if (res.trash.length > 0) setTrashEntries(res.trash)
+      if (res.recovery !== null && res.recovery.dirty) {
+        setRecoveryCandidate(res.recovery)
+      }
+    })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  // P0-4: Track live viewport size for PreviewWindow SyncCenter reticle
+  useEffect(() => {
+    const el = viewportRef.current
+    if (el === null || typeof ResizeObserver === 'undefined') return
+    const updateSize = () => {
+      const rect = el.getBoundingClientRect()
+      setViewportSize({ width: Math.round(rect.width), height: Math.round(rect.height) })
+    }
+    updateSize()
+    const obs = new ResizeObserver(updateSize)
+    obs.observe(el)
+    return () => obs.disconnect()
+  }, [])
 
   const snapshot = history.present
   const documentModel = snapshot.document
@@ -915,14 +1111,31 @@ export default function App() {
     [],
   )
 
-  // Auto-save debounced into Gallery when enabled
+  // Auto-save debounced into IndexedDB + Gallery when enabled + crash recovery journal
   useEffect(() => {
-    if (!prefs.autoSave || history.past.length === 0) return
+    if (history.past.length === 0) return
+    const recoveryTimer = window.setTimeout(() => {
+      void writeRecoverySnapshot(documentModel, true).then((res) => {
+        if (!res.ok && res.quotaExceeded) {
+          setStorageQuotaError(res.error ?? 'Storage quota exceeded')
+        }
+      })
+    }, 350)
+    if (!prefs.autoSave) return () => window.clearTimeout(recoveryTimer)
     const timer = window.setTimeout(() => {
-      const updated = saveProjectToGallery(documentModel, composite)
-      setGalleryEntries(updated)
+      void saveProjectToStudioStorage(documentModel, composite, galleryEntriesRef.current).then((res) => {
+        setGalleryEntries(res.entries)
+        if (!res.writeResult.ok && res.writeResult.quotaExceeded) {
+          setStorageQuotaError(res.writeResult.error ?? 'Storage quota exceeded')
+        } else {
+          setStorageQuotaError(null)
+        }
+      })
     }, 900)
-    return () => window.clearTimeout(timer)
+    return () => {
+      window.clearTimeout(recoveryTimer)
+      window.clearTimeout(timer)
+    }
   }, [documentModel, composite, prefs.autoSave, history.past.length])
 
   const handleUndo = useCallback(() => {
@@ -1086,18 +1299,29 @@ export default function App() {
     if (selection === null) return
     const current = historyRef.current.present
     const cel = findActiveCel(current)
-    if (cel === null || cel.buffer.kind !== 'indexed8') return
+    if (cel === null || (cel.buffer.kind !== 'indexed8' && cel.buffer.kind !== 'rgba8')) return
     const { working } = materializeCelForCanvasEdit(current.document, cel)
-    setClipboard(
-      copySelectionFromWorking(
-        working,
-        current.document.canvas.width,
-        selection.rect,
-        selection.mask,
-      ),
+    const clip = copySelectionFromWorking(
+      working,
+      current.document.canvas.width,
+      selection.rect,
+      selection.mask,
+      current.document.palette,
     )
+    setClipboard(clip)
+    const res = savePersistedClipboard(
+      clip.width,
+      clip.height,
+      selection.rect.x,
+      selection.rect.y,
+      clip.rgba,
+    )
+    setHasPersistedClipboard(res.ok || hasPersistedClipboard)
+    if (!res.ok && res.quotaExceeded) {
+      setStorageQuotaError(res.error ?? 'Storage quota exceeded while saving clipboard')
+    }
     notify(`Copied ${selection.rect.width}×${selection.rect.height} selection`)
-  }, [selection, findActiveCel, notify])
+  }, [selection, findActiveCel, notify, hasPersistedClipboard])
 
   const handleCutSelection = useCallback(() => {
     if (selection === null) return
@@ -1107,16 +1331,24 @@ export default function App() {
       return
     }
     const cel = findActiveCel(current)
-    if (cel === null || cel.buffer.kind !== 'indexed8') return
+    if (cel === null || (cel.buffer.kind !== 'indexed8' && cel.buffer.kind !== 'rgba8')) return
     const { working, preservedOffCanvas } = materializeCelForCanvasEdit(current.document, cel)
-    setClipboard(
-      copySelectionFromWorking(
-        working,
-        current.document.canvas.width,
-        selection.rect,
-        selection.mask,
-      ),
+    const clip = copySelectionFromWorking(
+      working,
+      current.document.canvas.width,
+      selection.rect,
+      selection.mask,
+      current.document.palette,
     )
+    setClipboard(clip)
+    const res = savePersistedClipboard(
+      clip.width,
+      clip.height,
+      selection.rect.x,
+      selection.rect.y,
+      clip.rgba,
+    )
+    setHasPersistedClipboard(res.ok || hasPersistedClipboard)
     clearSelectionInWorking(
       working,
       current.document.canvas.width,
@@ -1137,7 +1369,7 @@ export default function App() {
       }),
       'Cut selection',
     )
-  }, [selection, findActiveCel, commitDocument, notify])
+  }, [selection, findActiveCel, commitDocument, notify, hasPersistedClipboard])
 
   const handleClearSelection = useCallback(() => {
     if (selection === null) return
@@ -1147,7 +1379,7 @@ export default function App() {
       return
     }
     const cel = findActiveCel(current)
-    if (cel === null || cel.buffer.kind !== 'indexed8') return
+    if (cel === null || (cel.buffer.kind !== 'indexed8' && cel.buffer.kind !== 'rgba8')) return
     const { working, preservedOffCanvas } = materializeCelForCanvasEdit(current.document, cel)
     clearSelectionInWorking(
       working,
@@ -1172,22 +1404,34 @@ export default function App() {
   }, [selection, findActiveCel, commitDocument, notify])
 
   const handlePasteSelection = useCallback(() => {
-    if (clipboard === null) return
+    const persisted = clipboard === null ? loadPersistedClipboard() : null
+    const sourceClip: PixelClipboard | null =
+      clipboard ??
+      (persisted !== null
+        ? {
+            width: persisted.width,
+            height: persisted.height,
+            pixels: new Uint8Array(persisted.width * persisted.height),
+            rgba: persisted.rgba,
+          }
+        : null)
+    if (sourceClip === null) return
     const current = historyRef.current.present
     if (isLayerEffectivelyLocked(current.document, current.activeLayerId)) {
       notify('Layer is locked')
       return
     }
     const cel = findActiveCel(current)
-    if (cel === null || cel.buffer.kind !== 'indexed8') return
+    if (cel === null || (cel.buffer.kind !== 'indexed8' && cel.buffer.kind !== 'rgba8')) return
     const { working, preservedOffCanvas } = materializeCelForCanvasEdit(current.document, cel)
-    const destX = selection?.rect.x ?? 0
-    const destY = selection?.rect.y ?? 0
+    const pasteOrig = prefsRef.current.pasteAtOriginalCoord ?? true
+    const destX = pasteOrig ? (persisted?.originX ?? selection?.rect.x ?? 0) : (selection?.rect.x ?? 0)
+    const destY = pasteOrig ? (persisted?.originY ?? selection?.rect.y ?? 0) : (selection?.rect.y ?? 0)
     pasteClipboardIntoWorking(
       working,
       current.document.canvas.width,
       current.document.canvas.height,
-      clipboard,
+      sourceClip,
       destX,
       destY,
       current.document.palette,
@@ -1205,7 +1449,7 @@ export default function App() {
   const handleSelectAllLayerContent = useCallback(() => {
     const current = historyRef.current.present
     const cel = findActiveCel(current)
-    if (cel === null || cel.buffer.kind !== 'indexed8') return
+    if (cel === null || (cel.buffer.kind !== 'indexed8' && cel.buffer.kind !== 'rgba8')) return
     const { working } = materializeCelForCanvasEdit(current.document, cel)
     const { width: docW, height: docH } = current.document.canvas
     const mask = createLayerContentSelectionMask(working, docW, docH)
@@ -1305,14 +1549,38 @@ export default function App() {
         handleCutSelection()
         return
       }
-      if (modifier && key === 'v' && clipboard !== null) {
+      if (modifier && key === 'v') {
+        if (clipboard !== null || loadPersistedClipboard() !== null) {
+          event.preventDefault()
+          handlePasteSelection()
+          return
+        }
+      }
+      if (modifier && key === 't') {
         event.preventDefault()
-        handlePasteSelection()
+        if (transformSessionRef.current !== null) {
+          commitTransformSession()
+        } else {
+          enterTransformMode()
+        }
         return
+      }
+      if (event.key === 'Shift') {
+        shiftKeyRef.current = true
       }
       if ((event.key === 'Delete' || event.key === 'Backspace') && selection !== null) {
         event.preventDefault()
         handleClearSelection()
+        return
+      }
+      if (event.key === 'Enter' && lineCurveSessionRef.current !== null) {
+        event.preventDefault()
+        commitLineCurveSession()
+        return
+      }
+      if (event.key === 'Enter' && transformSessionRef.current !== null) {
+        event.preventDefault()
+        commitTransformSession()
         return
       }
       if (
@@ -1331,6 +1599,14 @@ export default function App() {
         return
       }
       if (event.key === 'Escape') {
+        if (lineCurveSessionRef.current !== null) {
+          cancelLineCurveSession()
+          return
+        }
+        if (transformSessionRef.current !== null) {
+          cancelTransformSession()
+          return
+        }
         if (polygonDraftRef.current.length > 0) {
           cancelPolygonSelection()
           return
@@ -1367,6 +1643,7 @@ export default function App() {
     }
     const onKeyUp = (event: KeyboardEvent): void => {
       if (event.code === 'Space') spaceRef.current = false
+      if (event.key === 'Shift') shiftKeyRef.current = false
     }
     window.addEventListener('keydown', onKeyDown)
     window.addEventListener('keyup', onKeyUp)
@@ -1387,6 +1664,7 @@ export default function App() {
     commitPolygonSelection,
     cancelPolygonSelection,
     selectTool,
+    noUiMode,
   ])
 
   function localPoint(event: { clientX: number; clientY: number }): Point {
@@ -1449,6 +1727,13 @@ export default function App() {
       readonly selectionMask?: Uint8Array | null
       readonly blendCtx?: StrokeOpacityBlendContext | undefined
       readonly actingAsEraser?: boolean
+      readonly tileWrap?: { readonly tileWidth: number; readonly tileHeight: number } | null
+      readonly sprayMode?: 'size' | 'opacity'
+      readonly sprayIntensity?: number
+      readonly rngSeed?: number
+      readonly activeHex?: string
+      readonly activeAlpha?: number
+      readonly watercolor?: boolean
     },
   ): boolean {
     const targets = applySymmetryPoint(
@@ -1479,6 +1764,211 @@ export default function App() {
     return painted
   }
 
+  function redrawLineCurveSession(curve: LineCurveSession): void {
+    curve.working.copyFrom(curve.baseWorking)
+    curve.blendCtx?.touchedMask.fill(0)
+    const { width: docWidth, height: docHeight } = curve.colorDocument.canvas
+    const samples = cubicBezierPoints(curve.p0, curve.c1, curve.c2, curve.p3)
+    const stampOpts = {
+      shape: 'square' as const,
+      ditherPattern: curve.ditherPattern,
+      shading: curve.shadingMode,
+      selectionMask: curve.selectionMask,
+      blendCtx: curve.blendCtx,
+      actingAsEraser: curve.actingAsEraser,
+      activeHex: curve.activeHex,
+      activeAlpha: curve.activeAlpha,
+      watercolor: curve.watercolor,
+    }
+    for (const sample of samples) {
+      paintWithSymmetry(
+        curve.working,
+        sample,
+        curve.brushSize,
+        curve.paletteIndex,
+        docWidth,
+        docHeight,
+        curve.blendCtx?.document.palette ?? curve.colorDocument.palette,
+        curve.opacity,
+        curve.alphaLock,
+        stampOpts,
+      )
+    }
+    const palette = curve.blendCtx?.document.palette ?? curve.colorDocument.palette
+    curve.compositor.setPalette(palette)
+    renderCompositeToCanvas(curve.compositor.renderPreview())
+  }
+
+  function commitLineCurveSession(): void {
+    const curve = lineCurveSessionRef.current
+    if (curve === null) return
+    redrawLineCurveSession(curve)
+    setLineCurveSession(null)
+    lineCurveSessionRef.current = null
+    curveHandleDragRef.current = null
+    const finalDoc = curve.blendCtx?.document ?? curve.colorDocument
+    const nextDocument = syncLinkedCelBuffer(
+      finalDoc,
+      curve.celId,
+      commitWorkingBuffer(curve.working),
+      { offsetX: 0, offsetY: 0, offCanvasPixels: curve.preservedOffCanvas },
+    )
+    commitDocument(
+      { ...historyRef.current.present, document: nextDocument },
+      'Bezier Curve',
+    )
+  }
+
+  function cancelLineCurveSession(): void {
+    const curve = lineCurveSessionRef.current
+    if (curve === null) return
+    setLineCurveSession(null)
+    lineCurveSessionRef.current = null
+    curveHandleDragRef.current = null
+    renderCompositeToCanvas(composite)
+    setStatus('Curve cancelled')
+  }
+
+  function redrawTransformSession(tr: TransformSession): void {
+    const current = historyRef.current.present
+    const params: SelectionTransformParams = {
+      dx: tr.dx,
+      dy: tr.dy,
+      scaleX: tr.scaleX,
+      scaleY: tr.scaleY,
+      rotationDeg: tr.rotationDeg,
+      skewX: tr.skewX,
+      skewY: tr.skewY,
+      perspectiveCorners: tr.perspectiveMode ? tr.perspectiveCorners : null,
+    }
+    const res = applySelectionTransformToMaterializedCel(
+      tr.baseWorking,
+      tr.baseOffCanvas,
+      width,
+      height,
+      tr.selection,
+      params,
+      current.document.palette,
+    )
+    tr.previewWorking.copyFrom(res.working)
+    tr.compositor.setWorkingTransform(0, 0, res.offCanvasPixels)
+    renderCompositeToCanvas(tr.compositor.renderPreview())
+  }
+
+  function updateTransformSession(
+    updater: (prev: TransformSession) => TransformSession,
+  ): void {
+    const curr = transformSessionRef.current
+    if (curr === null) return
+    const next = updater(curr)
+    transformSessionRef.current = next
+    setTransformSession(next)
+    redrawTransformSession(next)
+  }
+
+  function enterTransformMode(): void {
+    if (transformSessionRef.current !== null) return
+    const current = historyRef.current.present
+    if (isLayerEffectivelyLocked(current.document, current.activeLayerId)) {
+      notify('Layer is locked')
+      return
+    }
+    const cel = findActiveCel(current)
+    if (cel === null || (cel.buffer.kind !== 'indexed8' && cel.buffer.kind !== 'rgba8')) return
+    const { working, preservedOffCanvas } = materializeCelForCanvasEdit(current.document, cel)
+    let activeSel = selectionRef.current
+    if (activeSel === null) {
+      const mask = createLayerContentSelectionMask(working, width, height)
+      if (mask === null) {
+        notify('Select pixels or draw on active layer to transform')
+        return
+      }
+      activeSel = buildEditorSelectionFromMask(mask, width, height)
+      if (activeSel === null) return
+      setSelection(activeSel)
+    }
+    const previewWorking = createWorkingFromImmutable(commitWorkingBuffer(working))
+    const compositor = createStrokeCompositor(
+      current.document,
+      current.activeLayerId,
+      previewWorking,
+      current.document.palette,
+      { offsetX: 0, offsetY: 0, offCanvasPixels: preservedOffCanvas },
+    )
+    const { rect } = activeSel
+    const session: TransformSession = {
+      celId: cel.id,
+      selection: activeSel,
+      baseWorking: working,
+      baseOffCanvas: preservedOffCanvas,
+      compositor,
+      previewWorking,
+      dx: 0,
+      dy: 0,
+      scaleX: 1,
+      scaleY: 1,
+      rotationDeg: 0,
+      skewX: 0,
+      skewY: 0,
+      perspectiveMode: false,
+      perspectiveCorners: {
+        tl: { x: rect.x, y: rect.y },
+        tr: { x: rect.x + rect.width, y: rect.y },
+        br: { x: rect.x + rect.width, y: rect.y + rect.height },
+        bl: { x: rect.x, y: rect.y + rect.height },
+      },
+    }
+    transformSessionRef.current = session
+    setTransformSession(session)
+    notify('Free Transform active — drag handles, Enter to apply, Esc to cancel')
+  }
+
+  function commitTransformSession(): void {
+    const tr = transformSessionRef.current
+    if (tr === null) return
+    transformSessionRef.current = null
+    setTransformSession(null)
+    transformDragRef.current = null
+    const current = historyRef.current.present
+    const params: SelectionTransformParams = {
+      dx: tr.dx,
+      dy: tr.dy,
+      scaleX: tr.scaleX,
+      scaleY: tr.scaleY,
+      rotationDeg: tr.rotationDeg,
+      skewX: tr.skewX,
+      skewY: tr.skewY,
+      perspectiveCorners: tr.perspectiveMode ? tr.perspectiveCorners : null,
+    }
+    const res = applySelectionTransformToMaterializedCel(
+      tr.baseWorking,
+      tr.baseOffCanvas,
+      width,
+      height,
+      tr.selection,
+      params,
+      current.document.palette,
+    )
+    setSelection(res.transformedSelection)
+    commitDocument(
+      syncLinkedCelBuffer(current.document, tr.celId, commitWorkingBuffer(res.working), {
+        offsetX: 0,
+        offsetY: 0,
+        offCanvasPixels: res.offCanvasPixels,
+      }),
+      tr.perspectiveMode ? 'Perspective transform' : 'Free transform',
+    )
+  }
+
+  function cancelTransformSession(): void {
+    if (transformSessionRef.current === null) return
+    transformSessionRef.current = null
+    setTransformSession(null)
+    transformDragRef.current = null
+    renderCompositeToCanvas(composite)
+    setStatus('Transform cancelled')
+  }
+
   function beginStroke(point: Point): void {
     const current = historyRef.current.present
     const layer = current.document.layers[current.activeLayerId]
@@ -1487,7 +1977,7 @@ export default function App() {
       return
     }
     const cel = current.activeLayerId ? findActiveCel(current) : null
-    if (cel === null || cel.buffer.kind !== 'indexed8') {
+    if (cel === null || (cel.buffer.kind !== 'indexed8' && cel.buffer.kind !== 'rgba8')) {
       setStatus('Active layer has no editable cel')
       return
     }
@@ -1503,15 +1993,21 @@ export default function App() {
       rawOpacity <= 0 &&
       ((activeTool === 'brush' && !isBlurMode) || activeTool === 'line' || activeTool === 'rect')
     const initialErasing = activeTool === 'eraser' || zeroOpacityErase
-    let resolution = initialErasing ? null : resolveColorIndex(current.document, activeColor)
-    if (!initialErasing && paletteLockedRef.current) {
+    const isRgbaDoc = current.document.colorMode === 'rgba8' || cel.buffer.kind === 'rgba8'
+
+    let resolution = initialErasing
+      ? null
+      : isRgbaDoc
+        ? { document: current.document, index: 1 }
+        : resolveColorIndex(current.document, activeColorRef.current)
+    if (!initialErasing && !isRgbaDoc && paletteLockedRef.current) {
       const existingIdx = current.document.palette.colors.findIndex(
-        (c) => c.toLowerCase() === activeColor.toLowerCase(),
+        (c) => c.toLowerCase() === activeColorRef.current.toLowerCase(),
       )
       if (existingIdx >= 0) {
         resolution = { document: current.document, index: existingIdx }
       } else {
-        const rgb = hexToRgb(activeColor)
+        const rgb = hexToRgb(activeColorRef.current)
         const nearest = nearestPaletteIndexForRgb(current.document.palette, rgb.r, rgb.g, rgb.b)
         resolution = { document: current.document, index: nearest }
       }
@@ -1543,6 +2039,18 @@ export default function App() {
     const isBase = isBaseLayer(colorDocument, current.activeLayerId)
     const alphaLock = (layer?.alphaLock ?? false) && !isBase
     const { working, preservedOffCanvas } = materializeCelForCanvasEdit(colorDocument, cel)
+
+    const isTilemapLayer = layer?.kind === 'tilemap' && layer.tilemapConfig !== undefined
+    const tilemapConfig = isTilemapLayer ? (layer.tilemapConfig ?? null) : null
+    const tilemapContent = isTilemapLayer ? (cel.tilemapContent ?? null) : null
+    const syncTilemap = isTilemapLayer && Boolean(tilemapConfig?.syncMatchingTiles)
+    const tileWrap = prefsRef.current.tiledMode
+      ? { width: colorDocument.canvas.width, height: colorDocument.canvas.height }
+      : isTilemapLayer && tilemapConfig?.wrapEdges
+        ? { width: tilemapConfig.tileWidth, height: tilemapConfig.tileHeight }
+        : null
+    const stampTileWrap = tileWrap !== null ? { tileWidth: tileWrap.width, tileHeight: tileWrap.height } : null
+
     const isShape = activeTool === 'line' || activeTool === 'rect'
     const isContour = activeTool === 'brush' && activeBrushMode === 'contour'
     const isPixelPerfect =
@@ -1550,7 +2058,7 @@ export default function App() {
       (activeTool === 'brush' || activeTool === 'eraser') &&
       size === 1 &&
       (activeBrushMode === 'square' || activeBrushMode === 'round')
-    const needsBase = isShape || isPixelPerfect || isContour
+    const needsBase = isShape || isPixelPerfect || isContour || syncTilemap
     const baseWorking = needsBase
       ? createWorkingFromImmutable(commitWorkingBuffer(working))
       : null
@@ -1561,6 +2069,13 @@ export default function App() {
             null)
         : null
 
+    const strokeActiveHex = activeColorRef.current
+    const strokeActiveAlpha = isRgbaDoc ? activeAlphaRef.current : 255
+    const strokeWatercolor = watercolorModeRef.current
+    const strokeSprayMode = sprayModeRef.current
+    const strokeSprayIntensity = sprayIntensityRef.current
+    const rngSeed = (Date.now() ^ (point.x * 73856093) ^ (point.y * 19349663)) >>> 0
+
     const compositor = createStrokeCompositor(
       colorDocument,
       current.activeLayerId,
@@ -1568,16 +2083,24 @@ export default function App() {
       colorDocument.palette,
       { offsetX: 0, offsetY: 0, offCanvasPixels: preservedOffCanvas },
     )
-    const blendCtx =
-      opacity < 100 && !isBlurMode && activeTool !== 'liquify'
-        ? createStrokeOpacityBlendContext(
-            createWorkingFromImmutable(commitWorkingBuffer(working)),
-            compositor.getBackdrop(),
-            colorDocument,
-            isBase,
-            paletteLockedRef.current,
-          )
-        : undefined
+    const needsBlendCtx =
+      !isBlurMode &&
+      activeTool !== 'liquify' &&
+      (opacity < 100 || strokeWatercolor || (isRgbaDoc && strokeActiveAlpha < 255))
+    const blendCtx = needsBlendCtx
+      ? createStrokeOpacityBlendContext(
+          createWorkingFromImmutable(commitWorkingBuffer(working)),
+          compositor.getBackdrop(),
+          colorDocument,
+          isBase,
+          paletteLockedRef.current,
+          {
+            activeHex: strokeActiveHex,
+            activeAlpha: strokeActiveAlpha,
+            watercolor: strokeWatercolor,
+          },
+        )
+      : undefined
 
     if (pixelInsideDocument(colorDocument, point)) {
       if (activeTool === 'liquify') {
@@ -1610,6 +2133,8 @@ export default function App() {
             alphaLock,
             erasing,
             blendCtx,
+            strokeActiveHex,
+            strokeActiveAlpha,
           )
         }
       } else if (activeTool === 'brush' && activeBrushMode === 'blur') {
@@ -1624,6 +2149,7 @@ export default function App() {
           isBase,
           selectionMask,
           opacity,
+          stampTileWrap,
         )
         colorDocument = res.document
       } else if (activeBrushMode === 'custom' && customStamp !== null) {
@@ -1658,7 +2184,26 @@ export default function App() {
             selectionMask,
             blendCtx,
             actingAsEraser: erasing,
+            tileWrap: stampTileWrap,
+            sprayMode: strokeSprayMode,
+            sprayIntensity: strokeSprayIntensity,
+            rngSeed,
+            activeHex: strokeActiveHex,
+            activeAlpha: strokeActiveAlpha,
+            watercolor: strokeWatercolor,
           },
+        )
+      }
+      if (syncTilemap && baseWorking !== null && tilemapConfig !== null) {
+        syncMatchingTilemapCells(
+          working,
+          baseWorking,
+          colorDocument.canvas.width,
+          colorDocument.canvas.height,
+          blendCtx?.document.palette ?? colorDocument.palette,
+          tilemapConfig,
+          point,
+          tilemapContent,
         )
       }
     }
@@ -1700,14 +2245,24 @@ export default function App() {
       shadingMode: activeShading,
       shapeMode: shapeModeRef.current,
       brushSize: size,
+      celId: cel.id,
+      colorDocument,
+      paletteIndex,
+      activeHex: strokeActiveHex,
+      activeAlpha: strokeActiveAlpha,
+      watercolor: strokeWatercolor,
+      sprayMode: strokeSprayMode,
+      sprayIntensity: strokeSprayIntensity,
+      rngSeed,
+      tileWrap,
+      isTilemapLayer,
+      tilemapConfig,
+      tilemapContent,
       opacity,
       actingAsEraser: erasing,
       alphaLock,
       pixelPerfect: isPixelPerfect,
       selectionMask,
-      celId: cel.id,
-      colorDocument,
-      paletteIndex,
       label,
       compositor,
       blendCtx,
@@ -1720,14 +2275,15 @@ export default function App() {
   }
 
   function snapPointWithGuides(pt: Point, doc: ProjectDocument): Point {
-    if (!snapToGuidesRef.current || doc.guides.length === 0) return pt
-    let sx = pt.x
-    let sy = pt.y
-    for (const g of doc.guides) {
-      if (g.orientation === 'vertical' && Math.abs(pt.x - g.position) <= 2) sx = g.position
-      if (g.orientation === 'horizontal' && Math.abs(pt.y - g.position) <= 2) sy = g.position
-    }
-    return { x: sx, y: sy }
+    return snapPointToActiveGuides(pt, {
+      snapEnabled: snapToGuidesRef.current,
+      guides: doc.guides,
+      customGrid: customGridRef.current,
+      isometricGrid: isometricGridRef.current,
+      perspectiveGuides: perspectiveGuidesRef.current,
+      canvasHeight: doc.canvas.height,
+      threshold: 2,
+    })
   }
 
   function continueStroke(rawPoint: Point): void {
@@ -1739,6 +2295,10 @@ export default function App() {
         ? stabilizePoint(session.last, rawPoint, stabilizerRef.current)
         : rawPoint
 
+    const stampTileWrap =
+      session.tileWrap !== null
+        ? { tileWidth: session.tileWrap.width, tileHeight: session.tileWrap.height }
+        : null
     const stampOpts = {
       shape: session.brushMode === 'contour' ? ('square' as const) : session.brushMode,
       ditherPattern: session.ditherPattern,
@@ -1746,6 +2306,13 @@ export default function App() {
       selectionMask: session.selectionMask,
       blendCtx: session.blendCtx,
       actingAsEraser: session.actingAsEraser,
+      tileWrap: stampTileWrap,
+      sprayMode: session.sprayMode,
+      sprayIntensity: session.sprayIntensity,
+      rngSeed: (session.rngSeed ^ (point.x * 73856093) ^ (point.y * 19349663)) >>> 0,
+      activeHex: session.activeHex,
+      activeAlpha: session.activeAlpha,
+      watercolor: session.watercolor,
     }
     let painted = false
 
@@ -1790,16 +2357,7 @@ export default function App() {
       if (perfectAngleRef.current) {
         targetEnd = snapPointToPixelAngle(session.origin, targetEnd)
       }
-      let samples: Point[]
-      if (lineCurveModeRef.current) {
-        const dx = targetEnd.x - session.origin.x
-        const dy = targetEnd.y - session.origin.y
-        const c1 = { x: Math.round(session.origin.x + dx * 0.33 - dy * 0.28), y: Math.round(session.origin.y + dy * 0.33 + dx * 0.28) }
-        const c2 = { x: Math.round(session.origin.x + dx * 0.66 - dy * 0.28), y: Math.round(session.origin.y + dy * 0.66 + dx * 0.28) }
-        samples = cubicBezierPoints(session.origin, c1, c2, targetEnd)
-      } else {
-        samples = linePoints(session.origin, targetEnd)
-      }
+      const samples = linePoints(session.origin, targetEnd)
       for (const sample of samples) {
         if (
           paintWithSymmetry(
@@ -1861,6 +2419,8 @@ export default function App() {
             session.alphaLock,
             session.actingAsEraser,
             session.blendCtx,
+            session.activeHex,
+            session.activeAlpha,
           )
         }
       }
@@ -1879,6 +2439,7 @@ export default function App() {
           isBase,
           session.selectionMask,
           session.opacity,
+          stampTileWrap,
         )
         session.colorDocument = res.document
         if (res.changed) painted = true
@@ -1950,7 +2511,10 @@ export default function App() {
             session.blendCtx?.document.palette ?? session.colorDocument.palette,
             session.opacity,
             session.alphaLock,
-            stampOpts,
+            {
+              ...stampOpts,
+              rngSeed: (session.rngSeed ^ (sample.x * 73856093) ^ (sample.y * 19349663)) >>> 0,
+            },
           )
         ) {
           painted = true
@@ -1958,6 +2522,24 @@ export default function App() {
       }
     }
     session.last = point
+
+    if (
+      painted &&
+      session.isTilemapLayer &&
+      session.tilemapConfig?.syncMatchingTiles &&
+      session.baseWorking !== null
+    ) {
+      syncMatchingTilemapCells(
+        session.working,
+        session.baseWorking,
+        docWidth,
+        docHeight,
+        session.blendCtx?.document.palette ?? session.colorDocument.palette,
+        session.tilemapConfig,
+        session.origin,
+        session.tilemapContent,
+      )
+    }
 
     if (session.blendCtx !== undefined && session.blendCtx.document !== session.colorDocument) {
       session.colorDocument = session.blendCtx.document
@@ -1996,6 +2578,9 @@ export default function App() {
             selectionMask: session.selectionMask,
             blendCtx: session.blendCtx,
             actingAsEraser: session.actingAsEraser,
+            activeHex: session.activeHex,
+            activeAlpha: session.activeAlpha,
+            watercolor: session.watercolor,
           },
         )
       }
@@ -2003,6 +2588,71 @@ export default function App() {
         session.colorDocument = session.blendCtx.document
       }
     }
+
+    // P0-5: Two-stage Bezier curve workflow — drag endpoints, then adjust interactive control handles
+    if (session.tool === 'line' && lineCurveModeRef.current && session.baseWorking !== null) {
+      let targetEnd = snapPointWithGuides(session.last, session.colorDocument)
+      if (perfectAngleRef.current) {
+        targetEnd = snapPointToPixelAngle(session.origin, targetEnd)
+      }
+      const dx = targetEnd.x - session.origin.x
+      const dy = targetEnd.y - session.origin.y
+      const c1 = {
+        x: Math.round(session.origin.x + dx * 0.33 - dy * 0.25),
+        y: Math.round(session.origin.y + dy * 0.33 + dx * 0.25),
+      }
+      const c2 = {
+        x: Math.round(session.origin.x + dx * 0.66 - dy * 0.25),
+        y: Math.round(session.origin.y + dy * 0.66 + dx * 0.25),
+      }
+      const nextCurve: LineCurveSession = {
+        celId: session.celId,
+        working: session.working,
+        baseWorking: session.baseWorking,
+        preservedOffCanvas: session.preservedOffCanvas,
+        colorDocument: session.colorDocument,
+        compositor: session.compositor,
+        blendCtx: session.blendCtx,
+        paletteIndex: session.paletteIndex,
+        activeHex: session.activeHex,
+        activeAlpha: session.activeAlpha,
+        watercolor: session.watercolor,
+        brushSize: session.brushSize,
+        opacity: session.opacity,
+        actingAsEraser: session.actingAsEraser,
+        alphaLock: session.alphaLock,
+        selectionMask: session.selectionMask,
+        ditherPattern: session.ditherPattern,
+        shadingMode: session.shadingMode,
+        p0: session.origin,
+        p3: targetEnd,
+        c1,
+        c2,
+      }
+      lineCurveSessionRef.current = nextCurve
+      setLineCurveSession(nextCurve)
+      redrawLineCurveSession(nextCurve)
+      notify('Drag curve handles, press Enter or Apply to commit')
+      return
+    }
+
+    if (
+      session.isTilemapLayer &&
+      session.tilemapConfig?.syncMatchingTiles &&
+      session.baseWorking !== null
+    ) {
+      syncMatchingTilemapCells(
+        session.working,
+        session.baseWorking,
+        session.colorDocument.canvas.width,
+        session.colorDocument.canvas.height,
+        session.blendCtx?.document.palette ?? session.colorDocument.palette,
+        session.tilemapConfig,
+        session.origin,
+        session.tilemapContent,
+      )
+    }
+
     const current = historyRef.current.present
     const baseDocument =
       session.colorDocument === current.document ? current.document : session.colorDocument
@@ -2023,7 +2673,7 @@ export default function App() {
       return
     }
     const cel = current.activeLayerId ? findActiveCel(current) : null
-    if (cel === null || cel.buffer.kind !== 'indexed8') {
+    if (cel === null || (cel.buffer.kind !== 'indexed8' && cel.buffer.kind !== 'rgba8')) {
       setStatus('Active layer has no editable cel')
       return
     }
@@ -2032,6 +2682,8 @@ export default function App() {
       return
     }
     const { working, preservedOffCanvas } = materializeCelForCanvasEdit(current.document, cel)
+    const syncTilemap = layer?.kind === 'tilemap' && Boolean(layer.tilemapConfig?.syncMatchingTiles)
+    const baseWorking = syncTilemap ? createWorkingFromImmutable(commitWorkingBuffer(working)) : null
     const opts = bucketOptionsRef.current
     const fillOpacity = brushOpacityRef.current
     const isBase = isBaseLayer(current.document, current.activeLayerId)
@@ -2044,6 +2696,11 @@ export default function App() {
             current.document.palette,
             { offsetX: 0, offsetY: 0, offCanvasPixels: preservedOffCanvas },
           ).getBackdrop()
+        : null
+    const tileWrap = prefsRef.current.tiledMode
+      ? { tileWidth: current.document.canvas.width, tileHeight: current.document.canvas.height }
+      : layer?.kind === 'tilemap' && layer.tilemapConfig?.wrapEdges
+        ? { tileWidth: layer.tilemapConfig.tileWidth, tileHeight: layer.tilemapConfig.tileHeight }
         : null
     const targets = applySymmetryPoint(
       startPt,
@@ -2067,6 +2724,9 @@ export default function App() {
         fillOpacity,
         backdropRgba,
         isBase,
+        current.document.colorMode === 'rgba8' ? activeAlphaRef.current : 255,
+        watercolorModeRef.current,
+        tileWrap,
       )
       workingDoc = res.document
       if (res.changed) anyChanged = true
@@ -2075,6 +2735,18 @@ export default function App() {
     if (!anyChanged) {
       setStatus('Nothing to fill')
       return
+    }
+    if (syncTilemap && baseWorking !== null && layer.tilemapConfig !== undefined) {
+      syncMatchingTilemapCells(
+        working,
+        baseWorking,
+        workingDoc.canvas.width,
+        workingDoc.canvas.height,
+        workingDoc.palette,
+        layer.tilemapConfig,
+        startPt,
+        cel.tilemapContent ?? null,
+      )
     }
     const nextDocument = syncLinkedCelBuffer(
       workingDoc,
@@ -2362,6 +3034,34 @@ export default function App() {
     const point = documentPoint(event)
     lastPointerRef.current = point
     setPointer(point)
+    if (lineCurveSessionRef.current !== null && !curveHandleDragRef.current) {
+      commitLineCurveSession()
+      return
+    }
+    if (transformSessionRef.current !== null && !transformDragRef.current) {
+      const tr = transformSessionRef.current
+      const { rect } = tr.selection
+      const cx = rect.x + rect.width / 2 + tr.dx
+      const cy = rect.y + rect.height / 2 + tr.dy
+      const hw = (rect.width * Math.abs(tr.scaleX)) / 2 + 2
+      const hh = (rect.height * Math.abs(tr.scaleY)) / 2 + 2
+      if (Math.abs(point.x - cx) <= hw && Math.abs(point.y - cy) <= hh) {
+        transformDragRef.current = {
+          kind: 'move',
+          startDoc: point,
+          startDx: tr.dx,
+          startDy: tr.dy,
+          startScaleX: tr.scaleX,
+          startScaleY: tr.scaleY,
+          startRot: tr.rotationDeg,
+          startCorners: tr.perspectiveCorners,
+        }
+        event.currentTarget.setPointerCapture(event.pointerId)
+        return
+      }
+      commitTransformSession()
+      return
+    }
     if (!pixelInsideDocument(documentModel, point) && toolRef.current !== 'move') {
       if (toolRef.current === 'selection' && selectionModeRef.current === 'replace') {
         setSelection(null)
@@ -2378,62 +3078,82 @@ export default function App() {
       (toolRef.current === 'brush' || toolRef.current === 'eraser' || toolRef.current === 'fill' || toolRef.current === 'eyedropper')
     ) {
       const cel = findActiveCel(historyRef.current.present)
-      if (cel !== null && cel.buffer.kind === 'indexed8') {
+      if (cel !== null && (cel.buffer.kind === 'indexed8' || cel.buffer.kind === 'rgba8')) {
         const cfg = activeTileLayer.tilemapConfig
         const gx = Math.floor(point.x / cfg.tileWidth)
         const gy = Math.floor(point.y / cfg.tileHeight)
         const { working, preservedOffCanvas } = materializeCelForCanvasEdit(documentModel, cel)
         const mode = tileToolModeRef.current
         if (mode === 'tile-eyedropper') {
-          const indices = extractTileAtGrid(working, width, height, gx, gy, cfg.tileWidth, cfg.tileHeight)
-          setActiveTile({
-            id: `tile-${gx}-${gy}`,
-            signature: indices.join(','),
-            tileWidth: cfg.tileWidth,
-            tileHeight: cfg.tileHeight,
-            indices,
-            firstGridX: gx,
-            firstGridY: gy,
-          })
+          const picked = extractTileAtGrid(working, width, height, gx, gy, cfg.tileWidth, cfg.tileHeight, documentModel)
+          setActiveTile(picked)
+          setSelectedTileIds([picked.id])
           setTileToolMode('tile-brush')
           notify(`Picked tile (${gx}, ${gy})`)
           return
         }
         if (mode === 'tile-eraser') {
-          const empty = new Uint8Array(cfg.tileWidth * cfg.tileHeight)
-          if (stampTileIntoWorking(working, documentModel, gx, gy, cfg.tileWidth, cfg.tileHeight, empty)) {
-            commitDocument(
-              syncLinkedCelBuffer(documentModel, cel.id, commitWorkingBuffer(working), {
-                offsetX: 0,
-                offsetY: 0,
-                offCanvasPixels: preservedOffCanvas,
-              }),
-              `Erase tile (${gx}, ${gy})`,
-            )
+          const changed = eraseTileInWorking(working, documentModel, gx, gy, cfg.tileWidth, cfg.tileHeight)
+          tileDragLastCellRef.current = `${gx},${gy}`
+          tileStrokeSessionRef.current = {
+            celId: cel.id,
+            working,
+            preservedOffCanvas,
+            changed,
+            mode,
           }
+          if (changed) {
+            const comp = createStrokeCompositor(documentModel, snapshot.activeLayerId, working, documentModel.palette, {
+              offsetX: 0,
+              offsetY: 0,
+              offCanvasPixels: preservedOffCanvas,
+            })
+            renderCompositeToCanvas(comp.renderPreview())
+          }
+          event.currentTarget.setPointerCapture(event.pointerId)
           return
         }
-        if (mode === 'tile-brush' && activeTileRef.current !== null) {
-          if (
-            stampTileIntoWorking(
-              working,
-              documentModel,
-              gx,
-              gy,
-              cfg.tileWidth,
-              cfg.tileHeight,
-              activeTileRef.current.indices,
-            )
-          ) {
-            commitDocument(
-              syncLinkedCelBuffer(documentModel, cel.id, commitWorkingBuffer(working), {
-                offsetX: 0,
-                offsetY: 0,
-                offCanvasPixels: preservedOffCanvas,
-              }),
-              `Stamp tile (${gx}, ${gy})`,
-            )
+        if (mode === 'tile-brush' && (activeTileRef.current !== null || tilesetTiles.length > 0)) {
+          const candidateTiles =
+            selectedTileIdsRef.current.length > 0
+              ? tilesetTiles.filter((t) => selectedTileIdsRef.current.includes(t.id))
+              : activeTileRef.current !== null
+                ? [activeTileRef.current]
+                : []
+          const tileIndices = candidateTiles.map((_, idx) => idx)
+          const pickedIdx = selectTileForPlacement(tileIndices, tilePlacementModeRef.current, tileStepCounterRef.current, gx, gy)
+          tileStepCounterRef.current += 1
+          const chosenTile = (pickedIdx !== null ? candidateTiles[pickedIdx] : activeTileRef.current) ?? activeTileRef.current
+          const changed =
+            chosenTile !== null
+              ? stampTileIntoWorking(
+                  working,
+                  documentModel,
+                  gx,
+                  gy,
+                  cfg.tileWidth,
+                  cfg.tileHeight,
+                  chosenTile.indices,
+                  chosenTile.rgbaData,
+                )
+              : false
+          tileDragLastCellRef.current = `${gx},${gy}`
+          tileStrokeSessionRef.current = {
+            celId: cel.id,
+            working,
+            preservedOffCanvas,
+            changed,
+            mode,
           }
+          if (changed) {
+            const comp = createStrokeCompositor(documentModel, snapshot.activeLayerId, working, documentModel.palette, {
+              offsetX: 0,
+              offsetY: 0,
+              offCanvasPixels: preservedOffCanvas,
+            })
+            renderCompositeToCanvas(comp.renderPreview())
+          }
+          event.currentTarget.setPointerCapture(event.pointerId)
           return
         }
         if (mode === 'tile-bucket' && activeTileRef.current !== null) {
@@ -2446,6 +3166,7 @@ export default function App() {
               cfg.tileWidth,
               cfg.tileHeight,
               activeTileRef.current.indices,
+              activeTileRef.current.rgbaData,
             )
           ) {
             commitDocument(
@@ -2470,6 +3191,7 @@ export default function App() {
       }
       const color = colorToHex(sampled)
       selectColor(color)
+      if (documentModel.colorMode === 'rgba8') setActiveAlpha(sampled.a)
       setStatus(`Sampled ${color} from composite`)
       if (prefsRef.current.returnAfterEyedropper) {
         setTool(previousTool)
@@ -2483,7 +3205,7 @@ export default function App() {
       } else {
         const current = historyRef.current.present
         const cel = findActiveCel(current)
-        if (cel === null || cel.buffer.kind !== 'indexed8') return
+        if (cel === null || (cel.buffer.kind !== 'indexed8' && cel.buffer.kind !== 'rgba8')) return
         if (isLayerEffectivelyLocked(current.document, current.activeLayerId)) {
           setStatus('Layer is locked')
           return
@@ -2510,7 +3232,7 @@ export default function App() {
       if (sType === 'wand') {
         const current = historyRef.current.present
         const cel = findActiveCel(current)
-        if (cel === null || cel.buffer.kind !== 'indexed8') return
+        if (cel === null || (cel.buffer.kind !== 'indexed8' && cel.buffer.kind !== 'rgba8')) return
         const working = createWorkingFromImmutable(cel.buffer)
         const wOpts = wandOptionsRef.current
         const compRgba =
@@ -2581,7 +3303,7 @@ export default function App() {
     if (toolRef.current === 'move') {
       const current = historyRef.current.present
       const cel = findActiveCel(current)
-      if (cel === null || cel.buffer.kind !== 'indexed8') return
+      if (cel === null || (cel.buffer.kind !== 'indexed8' && cel.buffer.kind !== 'rgba8')) return
       if (isLayerEffectivelyLocked(current.document, current.activeLayerId)) {
         setStatus('Layer is locked')
         return
@@ -2753,10 +3475,141 @@ export default function App() {
       setPointer(point)
     }
 
+    if (curveHandleDragRef.current !== null && lineCurveSessionRef.current !== null) {
+      const which = curveHandleDragRef.current
+      const clampedPt = {
+        x: Math.max(-width, Math.min(width * 2, point.x)),
+        y: Math.max(-height, Math.min(height * 2, point.y)),
+      }
+      const nextCurve: LineCurveSession = {
+        ...lineCurveSessionRef.current,
+        [which]: clampedPt,
+      }
+      lineCurveSessionRef.current = nextCurve
+      setLineCurveSession(nextCurve)
+      redrawLineCurveSession(nextCurve)
+      return
+    }
+
+    if (transformDragRef.current !== null && transformSessionRef.current !== null) {
+      const td = transformDragRef.current
+      const dxDoc = point.x - td.startDoc.x
+      const dyDoc = point.y - td.startDoc.y
+      const tr = transformSessionRef.current
+      const { rect } = tr.selection
+      const rw = Math.max(1, rect.width)
+      const rh = Math.max(1, rect.height)
+      if (td.kind === 'move') {
+        updateTransformSession((s) => ({
+          ...s,
+          dx: td.startDx + dxDoc,
+          dy: td.startDy + dyDoc,
+        }))
+      } else if (td.kind === 'rotate') {
+        const cx = rect.x + rw / 2 + tr.dx
+        const cy = rect.y + rh / 2 + tr.dy
+        const startAng = Math.atan2(td.startDoc.y - cy, td.startDoc.x - cx)
+        const curAng = Math.atan2(point.y - cy, point.x - cx)
+        let deg = td.startRot + ((curAng - startAng) * 180) / Math.PI
+        if (event.shiftKey || shiftKeyRef.current) deg = Math.round(deg / 15) * 15
+        updateTransformSession((s) => ({ ...s, rotationDeg: Math.round(deg) }))
+      } else if (td.kind === 'tl' || td.kind === 'tr' || td.kind === 'br' || td.kind === 'bl') {
+        const cornerKey = td.kind
+        const orig = td.startCorners[cornerKey]
+        updateTransformSession((s) => ({
+          ...s,
+          perspectiveCorners: {
+            ...s.perspectiveCorners,
+            [cornerKey]: { x: orig.x + dxDoc, y: orig.y + dyDoc },
+          },
+        }))
+      } else {
+        const sxDelta = td.kind.includes('e') ? dxDoc / (rw / 2) : td.kind.includes('w') ? -dxDoc / (rw / 2) : 0
+        const syDelta = td.kind.includes('s') ? dyDoc / (rh / 2) : td.kind.includes('n') ? -dyDoc / (rh / 2) : 0
+        let nextSx = Number(Math.max(0.1, td.startScaleX + sxDelta).toFixed(2))
+        let nextSy = Number(Math.max(0.1, td.startScaleY + syDelta).toFixed(2))
+        if (event.shiftKey || shiftKeyRef.current) {
+          const uniform = td.kind === 'n' || td.kind === 's' ? nextSy : nextSx
+          nextSx = uniform
+          nextSy = uniform
+        }
+        updateTransformSession((s) => ({
+          ...s,
+          scaleX: td.kind === 'n' || td.kind === 's' ? (event.shiftKey ? nextSx : s.scaleX) : nextSx,
+          scaleY: td.kind === 'e' || td.kind === 'w' ? (event.shiftKey ? nextSy : s.scaleY) : nextSy,
+        }))
+      }
+      return
+    }
+
+    if (tileStrokeSessionRef.current !== null) {
+      const ts = tileStrokeSessionRef.current
+      const tileLayer = documentModel.layers[snapshot.activeLayerId]
+      const cfg = tileLayer?.tilemapConfig
+      if (cfg !== undefined && pixelInsideDocument(documentModel, point)) {
+        const gx = Math.floor(point.x / cfg.tileWidth)
+        const gy = Math.floor(point.y / cfg.tileHeight)
+        const cellKey = `${gx},${gy}`
+        if (tileDragLastCellRef.current !== cellKey) {
+          tileDragLastCellRef.current = cellKey
+          let stepChanged = false
+          if (ts.mode === 'tile-eraser') {
+            stepChanged = eraseTileInWorking(ts.working, documentModel, gx, gy, cfg.tileWidth, cfg.tileHeight)
+          } else if (ts.mode === 'tile-brush') {
+            const candidateTiles =
+              selectedTileIdsRef.current.length > 0
+                ? tilesetTiles.filter((t) => selectedTileIdsRef.current.includes(t.id))
+                : activeTileRef.current !== null
+                  ? [activeTileRef.current]
+                  : []
+            const tileIndices = candidateTiles.map((_, idx) => idx)
+            const pickedIdx = selectTileForPlacement(tileIndices, tilePlacementModeRef.current, tileStepCounterRef.current, gx, gy)
+            tileStepCounterRef.current += 1
+            const chosenTile = (pickedIdx !== null ? candidateTiles[pickedIdx] : activeTileRef.current) ?? activeTileRef.current
+            if (chosenTile !== null) {
+              stepChanged = stampTileIntoWorking(
+                ts.working,
+                documentModel,
+                gx,
+                gy,
+                cfg.tileWidth,
+                cfg.tileHeight,
+                chosenTile.indices,
+                chosenTile.rgbaData,
+              )
+            }
+          }
+          if (stepChanged) {
+            ts.changed = true
+            const comp = createStrokeCompositor(documentModel, snapshot.activeLayerId, ts.working, documentModel.palette, {
+              offsetX: 0,
+              offsetY: 0,
+              offCanvasPixels: ts.preservedOffCanvas,
+            })
+            renderCompositeToCanvas(comp.renderPreview())
+          }
+        }
+      }
+      return
+    }
+
     if (bucketDragRef.current !== null) {
       const drag = bucketDragRef.current
-      drag.last = point
-      setBucketDragLine({ start: drag.origin, end: point })
+      let gradEnd = point
+      if (event.shiftKey || shiftKeyRef.current) {
+        const dx = point.x - drag.origin.x
+        const dy = point.y - drag.origin.y
+        const dist = Math.hypot(dx, dy)
+        if (dist > 0) {
+          const snappedAngle = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4)
+          gradEnd = {
+            x: Math.round(drag.origin.x + Math.cos(snappedAngle) * dist),
+            y: Math.round(drag.origin.y + Math.sin(snappedAngle) * dist),
+          }
+        }
+      }
+      drag.last = gradEnd
+      setBucketDragLine({ start: drag.origin, end: gradEnd })
       const current = historyRef.current.present
       const working = createWorkingFromImmutable(commitWorkingBuffer(drag.baseWorking))
       const fillOpacity = brushOpacityRef.current
@@ -2775,7 +3628,7 @@ export default function App() {
         working,
         current.document,
         drag.origin,
-        point,
+        gradEnd,
         activeColor,
         previousColor,
         bucketOptionsRef.current,
@@ -2784,6 +3637,8 @@ export default function App() {
         fillOpacity,
         backdropRgba,
         isBase,
+        current.document.colorMode === 'rgba8' ? activeAlphaRef.current : 255,
+        watercolorModeRef.current,
       )
       const comp = createStrokeCompositor(
         res.document,
@@ -2868,6 +3723,44 @@ export default function App() {
   }
 
   function handlePointerUp(event: ReactPointerEvent<HTMLElement>, cancelled: boolean): void {
+    if (curveHandleDragRef.current !== null) {
+      curveHandleDragRef.current = null
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId)
+      }
+      return
+    }
+
+    if (transformDragRef.current !== null) {
+      transformDragRef.current = null
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId)
+      }
+      return
+    }
+
+    if (tileStrokeSessionRef.current !== null) {
+      const ts = tileStrokeSessionRef.current
+      tileStrokeSessionRef.current = null
+      tileDragLastCellRef.current = null
+      if (!cancelled && ts.changed) {
+        commitDocument(
+          syncLinkedCelBuffer(documentModel, ts.celId, commitWorkingBuffer(ts.working), {
+            offsetX: 0,
+            offsetY: 0,
+            offCanvasPixels: ts.preservedOffCanvas,
+          }),
+          ts.mode === 'tile-eraser' ? 'Erase tiles' : 'Paint tiles',
+        )
+      } else if (cancelled) {
+        renderCompositeToCanvas(composite)
+      }
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId)
+      }
+      return
+    }
+
     if (symKnobDragRef.current !== null) {
       symKnobDragRef.current = null
       if (event.currentTarget.hasPointerCapture(event.pointerId)) {
@@ -3075,19 +3968,24 @@ export default function App() {
     nextWidth: number,
     nextHeight: number,
     paletteKey = 'Studio Default',
+    colorMode: PixelColorMode = 'indexed8',
   ): void {
     const palette = PALETTE_PRESETS[paletteKey] ?? PALETTE_PRESETS['Studio Default']
-    const created = createEditorDocument(nextWidth, nextHeight, title, palette)
+    const created = createEditorDocument(nextWidth, nextHeight, title, palette, colorMode)
     setHistory(createHistory(created))
     applyImmediateZoomPan(computeFitZoom(nextWidth, nextHeight), { x: 0, y: 0 })
     setPointer(null)
     setSelection(null)
+    setLineCurveSession(null)
+    lineCurveSessionRef.current = null
+    setTransformSession(null)
+    transformSessionRef.current = null
     setSymmetryGroups((groups) =>
       groups.map((g) => ({ ...g, centerX: nextWidth / 2, centerY: nextHeight / 2 })),
     )
     setNewDocumentOpen(false)
     setGalleryOpen(false)
-    notify(`New ${nextWidth}×${nextHeight} document`)
+    notify(`New ${nextWidth}×${nextHeight} ${colorMode === 'rgba8' ? 'RGBA' : 'Indexed'} document`)
   }
 
   function handleCreateDocument(): void {
@@ -3104,13 +4002,21 @@ export default function App() {
       setStatus('Canvas size must be two integers from 8 to 512')
       return
     }
-    createFreshDocument(draft.title.trim() || 'Untitled', nextWidth, nextHeight)
+    createFreshDocument(draft.title.trim() || 'Untitled', nextWidth, nextHeight, 'Studio Default', draft.colorMode)
   }
 
   function handleSaveProject(): void {
-    const updated = saveProjectToGallery(documentModel, composite)
-    setGalleryEntries(updated)
-    notify(`Saved "${documentModel.meta.title}" to Gallery`)
+    void saveProjectToStudioStorage(documentModel, composite, galleryEntries).then((res) => {
+      setGalleryEntries(res.entries)
+      if (!res.writeResult.ok && res.writeResult.quotaExceeded) {
+        setStorageQuotaError(res.writeResult.error ?? 'Storage quota exceeded')
+        notify('Storage quota full — save a local copy or remove old projects')
+        return
+      }
+      setStorageQuotaError(null)
+      void clearRecoverySnapshot()
+      notify(`Saved "${documentModel.meta.title}" to Gallery`)
+    })
   }
 
   function handleOpenSavedProject(entry: SavedProjectEntry): void {
@@ -3124,8 +4030,186 @@ export default function App() {
     setHistory(createHistory({ document: doc, activeLayerId: fallbackLayer }))
     applyImmediateZoomPan(computeFitZoom(doc.canvas.width, doc.canvas.height), { x: 0, y: 0 })
     setSelection(null)
+    setLineCurveSession(null)
+    lineCurveSessionRef.current = null
+    setTransformSession(null)
+    transformSessionRef.current = null
     setGalleryOpen(false)
+    void clearRecoverySnapshot()
     notify(`Opened "${doc.meta.title}"`)
+  }
+
+  function handleOpenLoadedDocument(imported: ProjectDocument, sourceLabel: string): void {
+    const fallbackLayer = imported.rootLayerIds[imported.rootLayerIds.length - 1] ?? imported.rootLayerIds[0]
+    if (fallbackLayer === undefined) return
+    setHistory(createHistory({ document: imported, activeLayerId: fallbackLayer }))
+    applyImmediateZoomPan(computeFitZoom(imported.canvas.width, imported.canvas.height), { x: 0, y: 0 })
+    setSelection(null)
+    setGalleryOpen(false)
+    void clearRecoverySnapshot()
+    notify(`Loaded "${imported.meta.title}" (${sourceLabel})`)
+  }
+
+  function handleRestoreRecovery(): void {
+    if (recoveryCandidate === null) return
+    const doc = deserializeDocument(recoveryCandidate.documentJson)
+    setRecoveryCandidate(null)
+    void clearRecoverySnapshot()
+    if (doc === null) {
+      notify('Could not parse crash recovery snapshot')
+      return
+    }
+    handleOpenLoadedDocument(doc, 'Recovered unsaved work')
+  }
+
+  function handleDiscardRecovery(): void {
+    setRecoveryCandidate(null)
+    void clearRecoverySnapshot()
+    notify('Discarded recovery snapshot')
+  }
+
+  function handleExportPx(): void {
+    try {
+      const bytes = encodePxBinary(documentModel)
+      const blob = new Blob([bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer], {
+        type: 'application/octet-stream',
+      })
+      downloadBlob(blob, exportFilename(documentModel.meta.title, 'px'))
+      notify('Exported native .px project')
+    } catch (error) {
+      notify(error instanceof Error ? error.message : '.px export failed')
+    }
+  }
+
+  function handleImportPxBytes(bytes: Uint8Array, fileName: string): void {
+    try {
+      const doc = decodePxBinary(bytes, fileName)
+      handleOpenLoadedDocument(doc, fileName)
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'Invalid .px file')
+    }
+  }
+
+  function handleOpenProjectFile(file: File): void {
+    const lower = file.name.toLowerCase()
+    if (lower.endsWith('.px') || lower.endsWith('.pxsq')) {
+      void file.arrayBuffer().then((buf) => {
+        handleImportPxBytes(new Uint8Array(buf), file.name)
+      })
+      return
+    }
+    void file.text().then((text) => {
+      const doc = deserializeDocument(text)
+      if (doc === null) {
+        notify(`Unsupported or corrupt project file "${file.name}"`)
+        return
+      }
+      handleOpenLoadedDocument(doc, file.name)
+    })
+  }
+
+  function handleSaveProjectCopy(): void {
+    const json = serializeDocument(documentModel)
+    const blob = new Blob([json], { type: 'application/json' })
+    downloadBlob(blob, exportFilename(documentModel.meta.title, 'pxlb.json'))
+    notify('Saved local copy (.pxlb.json)')
+  }
+
+  async function handleSyncProjectFile(): Promise<void> {
+    const pickerWin = window as unknown as {
+      showSaveFilePicker?: (opts?: unknown) => Promise<FileSystemFileHandle>
+      showOpenFilePicker?: (opts?: unknown) => Promise<FileSystemFileHandle[]>
+    }
+    if (typeof pickerWin.showSaveFilePicker === 'function') {
+      try {
+        let handle = syncedFileHandleRef.current
+        if (handle === null) {
+          handle = await pickerWin.showSaveFilePicker({
+            suggestedName: exportFilename(documentModel.meta.title, 'px'),
+            types: [
+              { description: 'Pixquare Native (.px)', accept: { 'application/octet-stream': ['.px'] } },
+              { description: 'PXLB Project (.pxlb.json)', accept: { 'application/json': ['.pxlb.json', '.json'] } },
+            ],
+          })
+          syncedFileHandleRef.current = handle
+          setSyncedFileName(handle.name)
+        } else {
+          const existingFile = await handle.getFile()
+          const prevMeta = getFileSyncMeta(documentModel.id)
+          if (
+            prevMeta !== null &&
+            hasFileSyncConflict(documentModel.id, existingFile.lastModified, documentModel.meta.updatedAt)
+          ) {
+            const diskBytes = new Uint8Array(await existingFile.arrayBuffer())
+            setSyncConflict({
+              filename: handle.name,
+              bytes: diskBytes,
+              diskLastModified: existingFile.lastModified,
+            })
+            return
+          }
+        }
+        const writable = await handle.createWritable()
+        const isJson = handle.name.toLowerCase().endsWith('.json')
+        if (isJson) {
+          await writable.write(serializeDocument(documentModel))
+        } else {
+          const bytes = encodePxBinary(documentModel)
+          await writable.write(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer)
+        }
+        await writable.close()
+        const savedFile = await handle.getFile()
+        const prevRev = getFileSyncMeta(documentModel.id)?.revision ?? 0
+        setFileSyncMeta(documentModel.id, {
+          filename: handle.name,
+          lastModified: savedFile.lastModified,
+          syncedAt: new Date().toISOString(),
+          revision: prevRev + 1,
+        })
+        notify(`Synced to "${handle.name}"`)
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') return
+        notify(err instanceof Error ? err.message : 'Local file sync failed')
+      }
+      return
+    }
+    handleExportPx()
+  }
+
+  async function handleResolveSyncConflict(choice: 'keep-local' | 'use-disk'): Promise<void> {
+    const conflict = syncConflict
+    if (conflict === null) return
+    setSyncConflict(null)
+    if (choice === 'use-disk') {
+      const lower = conflict.filename.toLowerCase()
+      if (lower.endsWith('.json')) {
+        const text = new TextDecoder().decode(conflict.bytes)
+        const doc = deserializeDocument(text)
+        if (doc !== null) handleOpenLoadedDocument(doc, `${conflict.filename} (disk)`)
+      } else {
+        handleImportPxBytes(conflict.bytes, conflict.filename)
+      }
+      return
+    }
+    const handle = syncedFileHandleRef.current
+    if (handle === null) return
+    const writable = await handle.createWritable()
+    if (handle.name.toLowerCase().endsWith('.json')) {
+      await writable.write(serializeDocument(documentModel))
+    } else {
+      const bytes = encodePxBinary(documentModel)
+      await writable.write(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer)
+    }
+    await writable.close()
+    const savedFile = await handle.getFile()
+    const prevRev = getFileSyncMeta(documentModel.id)?.revision ?? 0
+    setFileSyncMeta(documentModel.id, {
+      filename: handle.name,
+      lastModified: savedFile.lastModified,
+      syncedAt: new Date().toISOString(),
+      revision: prevRev + 1,
+    })
+    notify(`Overwrote "${handle.name}" with local changes`)
   }
 
   // Layer actions
@@ -3307,6 +4391,10 @@ export default function App() {
 
   function toggleLayerAlphaLock(layerId: Id): void {
     const current = historyRef.current.present
+    if (isBaseLayer(current.document, layerId)) {
+      notify('Alpha lock unavailable on base layer')
+      return
+    }
     const layer = current.document.layers[layerId]
     if (layer === undefined || (layer.kind !== 'raster' && layer.kind !== 'tilemap' && layer.kind !== 'magic')) return
     commitDocument(
@@ -3365,9 +4453,18 @@ export default function App() {
 
   function handleUpdateTilemapConfig(layerId: Id, cfg: TilemapLayerConfig): void {
     const current = historyRef.current.present
-    if (current.document.layers[layerId] === undefined) return
+    const layer = current.document.layers[layerId]
+    if (layer === undefined) return
+    const prevCfg = layer.tilemapConfig
+    let nextDoc = setLayerMetadata(current.document, layerId, { tilemapConfig: cfg })
+    if (
+      layer.kind === 'tilemap' &&
+      (prevCfg?.tileWidth !== cfg.tileWidth || prevCfg?.tileHeight !== cfg.tileHeight)
+    ) {
+      nextDoc = updateTilemapGridDimensions(nextDoc, layerId, cfg.tileWidth, cfg.tileHeight)
+    }
     commitDocument(
-      { ...current, document: setLayerMetadata(current.document, layerId, { tilemapConfig: cfg }) },
+      { ...current, document: nextDoc },
       'Update tilemap settings',
     )
   }
@@ -3860,7 +4957,7 @@ export default function App() {
       return
     }
     const cel = findActiveCel(current)
-    if (cel === null || cel.buffer.kind !== 'indexed8') return
+    if (cel === null || (cel.buffer.kind !== 'indexed8' && cel.buffer.kind !== 'rgba8')) return
     const { working, preservedOffCanvas } = materializeCelForCanvasEdit(current.document, cel)
     fn(working, current.document)
     commitDocument(
@@ -3879,13 +4976,51 @@ export default function App() {
       setStatus('Layer is locked')
       return
     }
+    const cel = findActiveCel(current)
+    if (cel === null || (cel.buffer.kind !== 'indexed8' && cel.buffer.kind !== 'rgba8')) return
+    if (current.document.colorMode === 'rgba8' || cel.buffer.kind === 'rgba8') {
+      const { working, preservedOffCanvas } = materializeCelForCanvasEdit(current.document, cel)
+      const rgb = hexToRgb(activeColor)
+      const outlineAlpha = Math.max(1, activeAlpha)
+      const alphaCopy = new Uint8Array(width * height)
+      for (let i = 0; i < width * height; i += 1) {
+        alphaCopy[i] = readRgbaPixel(working, i).a
+      }
+      let changed = false
+      const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]] as const
+      for (let y = 0; y < height; y += 1) {
+        for (let x = 0; x < width; x += 1) {
+          if ((alphaCopy[y * width + x] ?? 0) !== 0) continue
+          const touchesSolid = dirs.some(([dx, dy]) => {
+            const nx = x + dx
+            const ny = y + dy
+            return nx >= 0 && ny >= 0 && nx < width && ny < height && (alphaCopy[ny * width + nx] ?? 0) > 0
+          })
+          if (touchesSolid) {
+            writeRgbaPixel(working, y * width + x, { r: rgb.r, g: rgb.g, b: rgb.b, a: outlineAlpha })
+            changed = true
+          }
+        }
+      }
+      if (!changed) {
+        notify('No pixels to outline')
+        return
+      }
+      commitDocument(
+        syncLinkedCelBuffer(current.document, cel.id, commitWorkingBuffer(working), {
+          offsetX: 0,
+          offsetY: 0,
+          offCanvasPixels: preservedOffCanvas,
+        }),
+        'Applied 1px pixel outline',
+      )
+      return
+    }
     const res = resolveColorIndex(current.document, activeColor)
     if (res === null) {
       notify('Palette is full')
       return
     }
-    const cel = findActiveCel(current)
-    if (cel === null || cel.buffer.kind !== 'indexed8') return
     const { working, preservedOffCanvas } = materializeCelForCanvasEdit(res.document, cel)
     const changed = applyOutlineToWorking(
       working,
@@ -3914,11 +5049,38 @@ export default function App() {
       setStatus('Layer is locked')
       return
     }
+    const cel = findActiveCel(current)
+    if (cel === null || (cel.buffer.kind !== 'indexed8' && cel.buffer.kind !== 'rgba8')) return
+    if (current.document.colorMode === 'rgba8' || cel.buffer.kind === 'rgba8') {
+      const fromRgb = hexToRgb(previousColor)
+      const toRgb = hexToRgb(activeColor)
+      if (fromRgb.r === toRgb.r && fromRgb.g === toRgb.g && fromRgb.b === toRgb.b) return
+      const { working, preservedOffCanvas } = materializeCelForCanvasEdit(current.document, cel)
+      let changed = false
+      for (let i = 0; i < width * height; i += 1) {
+        const px = readRgbaPixel(working, i)
+        if (px.a > 0 && px.r === fromRgb.r && px.g === fromRgb.g && px.b === fromRgb.b) {
+          writeRgbaPixel(working, i, { r: toRgb.r, g: toRgb.g, b: toRgb.b, a: activeAlpha })
+          changed = true
+        }
+      }
+      if (!changed) {
+        notify(`No ${previousColor.toUpperCase()} pixels found on active cel`)
+        return
+      }
+      commitDocument(
+        syncLinkedCelBuffer(current.document, cel.id, commitWorkingBuffer(working), {
+          offsetX: 0,
+          offsetY: 0,
+          offCanvasPixels: preservedOffCanvas,
+        }),
+        `Replaced ${previousColor.toUpperCase()} with ${activeColor.toUpperCase()}`,
+      )
+      return
+    }
     const res = resolveColorIndex(current.document, activeColor)
     const prevRes = resolveColorIndex(res?.document ?? current.document, previousColor)
     if (res === null || prevRes === null) return
-    const cel = findActiveCel(current)
-    if (cel === null || cel.buffer.kind !== 'indexed8') return
     const { working, preservedOffCanvas } = materializeCelForCanvasEdit(prevRes.document, cel)
     const changed = replaceColorInWorking(
       working,
@@ -3939,6 +5101,16 @@ export default function App() {
         offCanvasPixels: preservedOffCanvas,
       }),
       `Replaced ${previousColor.toUpperCase()} with ${activeColor.toUpperCase()}`,
+    )
+  }
+
+  function handleConvertColorMode(targetMode: PixelColorMode): void {
+    const current = historyRef.current.present
+    if (current.document.colorMode === targetMode) return
+    const converted = convertDocumentColorMode(current.document, targetMode)
+    commitDocument(
+      { ...current, document: converted },
+      `Converted color mode to ${targetMode === 'rgba8' ? 'RGBA True Color' : 'Indexed (256)'}`,
     )
   }
 
@@ -4346,7 +5518,9 @@ export default function App() {
       return new Array<number>(256).fill(0)
     }
     const cel = findCel(documentModel, snapshot.activeLayerId, documentModel.activeFrameId)
-    if (cel === null || cel.buffer.kind !== 'indexed8') return new Array<number>(256).fill(0)
+    if (cel === null || (cel.buffer.kind !== 'indexed8' && cel.buffer.kind !== 'rgba8')) {
+      return new Array<number>(256).fill(0)
+    }
     const { working } = materializeCelForCanvasEdit(documentModel, cel)
     return Array.from(
       computeHistogram(
@@ -4365,8 +5539,12 @@ export default function App() {
     if (!tilesetOpen || activeLayer?.kind !== 'tilemap' || activeLayer.tilemapConfig === undefined) {
       return []
     }
+    const persisted = activeLayer.tilesetId ? documentModel.tilesets?.[activeLayer.tilesetId] : undefined
+    if (persisted !== undefined) {
+      return persisted.tiles.map((t, idx) => tilesetTileToExtractedTile(t, idx, documentModel))
+    }
     const cel = findCel(documentModel, activeLayer.id, documentModel.activeFrameId)
-    if (cel === null || cel.buffer.kind !== 'indexed8') return []
+    if (cel === null || (cel.buffer.kind !== 'indexed8' && cel.buffer.kind !== 'rgba8')) return []
     const { working } = materializeCelForCanvasEdit(documentModel, cel)
     return extractUniqueTilesFromWorking(
       working,
@@ -4375,6 +5553,7 @@ export default function App() {
       activeLayer.tilemapConfig.tileWidth,
       activeLayer.tilemapConfig.tileHeight,
       false,
+      documentModel,
     )
   }, [tilesetOpen, activeLayer, documentModel, width, height])
 
@@ -4408,8 +5587,12 @@ export default function App() {
               aria-label="Back"
               title="Open Project Gallery"
               onClick={() => {
-                setGalleryEntries(loadGalleryEntries())
                 setGalleryOpen(true)
+                void initStudioStorage().then((res) => {
+                  setStorageBackend(res.backend)
+                  if (res.gallery.length > 0) setGalleryEntries(res.gallery)
+                  if (res.trash.length > 0) setTrashEntries(res.trash)
+                })
               }}
             >
               <Icon name="back" />
@@ -4567,6 +5750,20 @@ export default function App() {
                   value={draft.height}
                   onChange={(event) => setDraft({ ...draft, height: event.target.value })}
                 />
+              </label>
+              <label>
+                Color
+                <select
+                  data-testid="new-color-mode"
+                  aria-label="Color mode"
+                  value={draft.colorMode}
+                  onChange={(event) =>
+                    setDraft({ ...draft, colorMode: event.target.value as PixelColorMode })
+                  }
+                >
+                  <option value="indexed8">Indexed (256)</option>
+                  <option value="rgba8">RGBA True Color</option>
+                </select>
               </label>
               <button
                 type="button"
@@ -4830,6 +6027,11 @@ export default function App() {
           <SettingsModal
             open={settingsOpen}
             prefs={prefs}
+            colorMode={documentModel.colorMode}
+            uniqueColorCount={countUniqueColorsInDocument(documentModel)}
+            hasPersistedClipboard={hasPersistedClipboard}
+            storageBackend={storageBackend}
+            syncedFileName={syncedFileName}
             modules={{
               gestureOpen,
               paletteOpen,
@@ -4856,6 +6058,14 @@ export default function App() {
                 flipWorkingBuffer(w, width, height, dir, doc.palette),
               )
             }
+            onConvertColorMode={handleConvertColorMode}
+            onSyncProjectFile={() => void handleSyncProjectFile()}
+            onSaveProjectCopy={handleSaveProjectCopy}
+            onClearPersistedClipboard={() => {
+              clearPersistedClipboard()
+              setHasPersistedClipboard(false)
+              notify('Cleared saved clipboard')
+            }}
             onOpenResizeCanvas={() => setResizeDialogOpen(true)}
             onOpenGuidesGrids={() => setGuidesDialogOpen(true)}
             onOpenPostProcessing={() => {
@@ -5330,6 +6540,260 @@ export default function App() {
                 ) : null}
               </>
             ) : null}
+            {lineCurveSession !== null ? (
+              <>
+                <svg
+                  className="curve-overlay-svg"
+                  viewBox={`0 0 ${width} ${height}`}
+                  data-testid="curve-overlay"
+                  aria-hidden="true"
+                >
+                  <line
+                    className="curve-guide-line"
+                    x1={lineCurveSession.p0.x + 0.5}
+                    y1={lineCurveSession.p0.y + 0.5}
+                    x2={lineCurveSession.c1.x + 0.5}
+                    y2={lineCurveSession.c1.y + 0.5}
+                  />
+                  <line
+                    className="curve-guide-line"
+                    x1={lineCurveSession.p3.x + 0.5}
+                    y1={lineCurveSession.p3.y + 0.5}
+                    x2={lineCurveSession.c2.x + 0.5}
+                    y2={lineCurveSession.c2.y + 0.5}
+                  />
+                  <path
+                    className="curve-guide-path"
+                    d={`M ${lineCurveSession.p0.x + 0.5} ${lineCurveSession.p0.y + 0.5} C ${lineCurveSession.c1.x + 0.5} ${lineCurveSession.c1.y + 0.5}, ${lineCurveSession.c2.x + 0.5} ${lineCurveSession.c2.y + 0.5}, ${lineCurveSession.p3.x + 0.5} ${lineCurveSession.p3.y + 0.5}`}
+                  />
+                </svg>
+                <button
+                  type="button"
+                  className="curve-handle"
+                  data-testid="curve-handle-1"
+                  aria-label="Bezier control point 1"
+                  style={{
+                    left: `${(lineCurveSession.c1.x + 0.5) * renderedZoom}px`,
+                    top: `${(lineCurveSession.c1.y + 0.5) * renderedZoom}px`,
+                  }}
+                  onPointerDown={(e) => {
+                    e.stopPropagation()
+                    curveHandleDragRef.current = 'c1'
+                    viewportRef.current?.setPointerCapture(e.pointerId)
+                  }}
+                />
+                <button
+                  type="button"
+                  className="curve-handle"
+                  data-testid="curve-handle-2"
+                  aria-label="Bezier control point 2"
+                  style={{
+                    left: `${(lineCurveSession.c2.x + 0.5) * renderedZoom}px`,
+                    top: `${(lineCurveSession.c2.y + 0.5) * renderedZoom}px`,
+                  }}
+                  onPointerDown={(e) => {
+                    e.stopPropagation()
+                    curveHandleDragRef.current = 'c2'
+                    viewportRef.current?.setPointerCapture(e.pointerId)
+                  }}
+                />
+                <div
+                  className="curve-toolbar bevel-panel"
+                  onPointerDown={(e) => e.stopPropagation()}
+                >
+                  <button
+                    type="button"
+                    className="button button-accent"
+                    data-testid="curve-apply"
+                    onClick={commitLineCurveSession}
+                  >
+                    Apply Curve
+                  </button>
+                  <button
+                    type="button"
+                    className="button"
+                    data-testid="curve-cancel"
+                    onClick={cancelLineCurveSession}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </>
+            ) : null}
+
+            {transformSession !== null ? (() => {
+              const tr = transformSession
+              const { rect } = tr.selection
+              const cx = rect.x + rect.width / 2 + tr.dx
+              const cy = rect.y + rect.height / 2 + tr.dy
+              const hw = (rect.width * tr.scaleX) / 2
+              const hh = (rect.height * tr.scaleY) / 2
+              const rad = (tr.rotationDeg * Math.PI) / 180
+              const cos = Math.cos(rad)
+              const sin = Math.sin(rad)
+              const rotPt = (lx: number, ly: number): Point => ({
+                x: cx + lx * cos - ly * sin,
+                y: cy + lx * sin + ly * cos,
+              })
+              const corners = tr.perspectiveMode
+                ? tr.perspectiveCorners
+                : {
+                    tl: rotPt(-hw, -hh),
+                    tr: rotPt(hw, -hh),
+                    br: rotPt(hw, hh),
+                    bl: rotPt(-hw, hh),
+                  }
+              const affineHandles: readonly [
+                'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w',
+                Point,
+              ][] = [
+                ['nw', rotPt(-hw, -hh)],
+                ['n', rotPt(0, -hh)],
+                ['ne', rotPt(hw, -hh)],
+                ['e', rotPt(hw, 0)],
+                ['se', rotPt(hw, hh)],
+                ['s', rotPt(0, hh)],
+                ['sw', rotPt(-hw, hh)],
+                ['w', rotPt(-hw, 0)],
+              ]
+              const rotHandlePt = rotPt(0, -hh - Math.max(2, 18 / Math.max(1, renderedZoom)))
+              const topMid = rotPt(0, -hh)
+              const startDrag = (
+                kind: 'move' | 'rotate' | 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w' | 'tl' | 'tr' | 'br' | 'bl',
+                e: ReactPointerEvent<HTMLElement>,
+              ) => {
+                e.stopPropagation()
+                const docPt = documentPoint(e)
+                transformDragRef.current = {
+                  kind,
+                  startDoc: docPt,
+                  startDx: tr.dx,
+                  startDy: tr.dy,
+                  startScaleX: tr.scaleX,
+                  startScaleY: tr.scaleY,
+                  startRot: tr.rotationDeg,
+                  startCorners: tr.perspectiveCorners,
+                }
+                viewportRef.current?.setPointerCapture(e.pointerId)
+              }
+
+              return (
+                <>
+                  <svg
+                    className="transform-box-svg"
+                    viewBox={`0 0 ${width} ${height}`}
+                    data-testid="transform-overlay"
+                    aria-hidden="true"
+                  >
+                    <polygon
+                      className="transform-box-poly"
+                      points={`${corners.tl.x},${corners.tl.y} ${corners.tr.x},${corners.tr.y} ${corners.br.x},${corners.br.y} ${corners.bl.x},${corners.bl.y}`}
+                    />
+                    {!tr.perspectiveMode ? (
+                      <line
+                        className="transform-rotate-stem"
+                        x1={topMid.x}
+                        y1={topMid.y}
+                        x2={rotHandlePt.x}
+                        y2={rotHandlePt.y}
+                      />
+                    ) : null}
+                  </svg>
+                  <button
+                    type="button"
+                    className="transform-body-hit"
+                    data-testid="transform-move-area"
+                    aria-label="Drag to move transform selection"
+                    style={{
+                      left: `${Math.min(corners.tl.x, corners.tr.x, corners.br.x, corners.bl.x) * renderedZoom}px`,
+                      top: `${Math.min(corners.tl.y, corners.tr.y, corners.br.y, corners.bl.y) * renderedZoom}px`,
+                      width: `${Math.max(16, (Math.max(corners.tl.x, corners.tr.x, corners.br.x, corners.bl.x) - Math.min(corners.tl.x, corners.tr.x, corners.br.x, corners.bl.x)) * renderedZoom)}px`,
+                      height: `${Math.max(16, (Math.max(corners.tl.y, corners.tr.y, corners.br.y, corners.bl.y) - Math.min(corners.tl.y, corners.tr.y, corners.br.y, corners.bl.y)) * renderedZoom)}px`,
+                    }}
+                    onPointerDown={(e) => startDrag('move', e)}
+                  />
+                  {tr.perspectiveMode ? (
+                    (['tl', 'tr', 'br', 'bl'] as const).map((cornerKey) => (
+                      <button
+                        key={cornerKey}
+                        type="button"
+                        className="transform-handle perspective"
+                        data-testid={`transform-handle-${cornerKey}`}
+                        aria-label={`Perspective corner ${cornerKey}`}
+                        style={{
+                          left: `${corners[cornerKey].x * renderedZoom}px`,
+                          top: `${corners[cornerKey].y * renderedZoom}px`,
+                        }}
+                        onPointerDown={(e) => startDrag(cornerKey, e)}
+                      />
+                    ))
+                  ) : (
+                    <>
+                      {affineHandles.map(([hKind, pt]) => (
+                        <button
+                          key={hKind}
+                          type="button"
+                          className="transform-handle"
+                          data-testid={`transform-handle-${hKind}`}
+                          aria-label={`Scale handle ${hKind}`}
+                          style={{
+                            left: `${pt.x * renderedZoom}px`,
+                            top: `${pt.y * renderedZoom}px`,
+                          }}
+                          onPointerDown={(e) => startDrag(hKind, e)}
+                        />
+                      ))}
+                      <button
+                        type="button"
+                        className="transform-handle rotate"
+                        data-testid="transform-rotate"
+                        aria-label="Rotate selection"
+                        style={{
+                          left: `${rotHandlePt.x * renderedZoom}px`,
+                          top: `${rotHandlePt.y * renderedZoom}px`,
+                        }}
+                        onPointerDown={(e) => startDrag('rotate', e)}
+                      />
+                    </>
+                  )}
+                  <div
+                    className="transform-toolbar bevel-panel"
+                    onPointerDown={(e) => e.stopPropagation()}
+                  >
+                    <button
+                      type="button"
+                      className={`mini-toggle ${tr.perspectiveMode ? 'active' : ''}`}
+                      data-testid="transform-perspective-toggle"
+                      onClick={() =>
+                        updateTransformSession((s) => ({
+                          ...s,
+                          perspectiveMode: !s.perspectiveMode,
+                        }))
+                      }
+                    >
+                      Perspective
+                    </button>
+                    <span className="tabular">Rot {tr.rotationDeg}°</span>
+                    <button
+                      type="button"
+                      className="button button-accent"
+                      data-testid="transform-apply"
+                      onClick={commitTransformSession}
+                    >
+                      Apply
+                    </button>
+                    <button
+                      type="button"
+                      className="button"
+                      data-testid="transform-cancel"
+                      onClick={cancelTransformSession}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </>
+              )
+            })() : null}
           </div>
 
           <PreviewWindow
@@ -5337,6 +6801,10 @@ export default function App() {
             composite={previewComposite}
             docWidth={width}
             docHeight={height}
+            pan={pan}
+            zoom={zoom}
+            viewportWidth={viewportSize.width}
+            viewportHeight={viewportSize.height}
             isPlaying={previewPlaying}
             resetTick={resetTick}
             onClose={() => setPreviewOpen(false)}
@@ -5515,6 +6983,7 @@ export default function App() {
                   <button
                     type="button"
                     className="context-pill-btn tabular"
+                    data-testid="brush-dither-pattern"
                     title="Cycle dither pattern"
                     aria-label="Cycle dither pattern"
                     onClick={() => {
@@ -5523,6 +6992,9 @@ export default function App() {
                         'bayer-2x2',
                         'checker-50',
                         'diagonal',
+                        'stripe-h',
+                        'stripe-v',
+                        'noise',
                       ]
                       const next =
                         patterns[(patterns.indexOf(ditherPattern) + 1) % patterns.length] ??
@@ -5537,9 +7009,58 @@ export default function App() {
                         ? '2×2'
                         : ditherPattern === 'checker-50'
                           ? '50%'
-                          : 'Dia'}
+                          : ditherPattern === 'diagonal'
+                            ? 'Dia'
+                            : ditherPattern === 'stripe-h'
+                              ? 'H-Lin'
+                              : ditherPattern === 'stripe-v'
+                                ? 'V-Lin'
+                                : 'Noise'}
                   </button>
                 ) : null}
+                {brushMode === 'spray' ? (
+                  <>
+                    <button
+                      type="button"
+                      className={`context-pill-btn ${sprayMode === 'opacity' ? 'active' : ''}`}
+                      data-testid="spray-mode"
+                      title="Toggle Spray Mode: Size vs Opacity"
+                      onClick={() => {
+                        const next = sprayMode === 'size' ? 'opacity' : 'size'
+                        setSprayMode(next)
+                        notify(`Spray mode: ${next}`)
+                      }}
+                    >
+                      {sprayMode === 'size' ? 'SprSize' : 'SprAlpha'}
+                    </button>
+                    <label className="context-range-wrap" title={`Spray density ${sprayIntensity}%`}>
+                      <span>Sp</span>
+                      <input
+                        type="range"
+                        min={10}
+                        max={100}
+                        value={sprayIntensity}
+                        data-testid="spray-intensity"
+                        aria-label="Spray intensity"
+                        onChange={(e) => setSprayIntensity(Number(e.target.value))}
+                      />
+                    </label>
+                  </>
+                ) : null}
+                <button
+                  type="button"
+                  className={`context-pill-btn ${watercolorMode ? 'active' : ''}`}
+                  data-testid="brush-watercolor"
+                  title="Watercolor accumulation mode (build up opacity across stroke)"
+                  aria-label="Toggle watercolor brush mode"
+                  onClick={() => {
+                    const next = !watercolorMode
+                    setWatercolorMode(next)
+                    notify(next ? 'Watercolor mode ON' : 'Watercolor mode OFF')
+                  }}
+                >
+                  WC
+                </button>
                 <button
                   type="button"
                   className={`context-btn ${prefs.pixelPerfect ? 'active' : ''}`}
@@ -5555,19 +7076,19 @@ export default function App() {
                 >
                   <Icon name="pixel-perfect" />
                 </button>
-                <button
-                  type="button"
-                  className={`context-pill-btn tabular ${stabilizer > 0 ? 'active' : ''}`}
-                  title="Stroke stabilizer (0 / 35 / 65 / 85%)"
-                  onClick={() => {
-                    const steps = [0, 35, 65, 85]
-                    const next = steps[(steps.indexOf(stabilizer) + 1) % steps.length] ?? 0
-                    setStabilizer(next)
-                    notify(`Stabilizer: ${next}%`)
-                  }}
-                >
-                  St{stabilizer}
-                </button>
+                <label className="context-range-wrap" title={`Stroke stabilizer: ${stabilizer}%`}>
+                  <span className="tabular">St{stabilizer}</span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={5}
+                    value={stabilizer}
+                    data-testid="brush-stabilizer"
+                    aria-label="Brush stabilizer"
+                    onChange={(e) => setStabilizer(Number(e.target.value))}
+                  />
+                </label>
               </div>
             ) : null}
 
@@ -5769,34 +7290,91 @@ export default function App() {
                 </button>
                 <button
                   type="button"
-                  className={`context-pill-btn ${bucketOptions.samplingMode === 'all-layers' ? 'active' : ''}`}
-                  title="Sampling mode: Current Layer vs All Visible Layers"
-                  aria-label="Toggle bucket sampling mode"
+                  className={`context-pill-btn ${bucketOptions.diagonal ? 'active' : ''}`}
+                  data-testid="bucket-diagonal"
+                  title="Diagonal 8-way flood connectivity"
+                  aria-label="Toggle diagonal bucket connectivity"
                   onClick={() =>
                     setBucketOptions((o) => {
-                      const next: SamplingMode =
-                        o.samplingMode === 'all-layers' ? 'current-layer' : 'all-layers'
-                      notify(next === 'all-layers' ? 'Bucket: All Layers' : 'Bucket: Current Layer')
-                      return { ...o, samplingMode: next }
+                      const next = !o.diagonal
+                      notify(next ? 'Bucket: 8-way Diagonal' : 'Bucket: 4-way')
+                      return { ...o, diagonal: next }
                     })
                   }
                 >
-                  {bucketOptions.samplingMode === 'all-layers' ? 'All' : 'Layer'}
+                  {bucketOptions.diagonal ? '8-Way' : '4-Way'}
                 </button>
+                <button
+                  type="button"
+                  className={`context-pill-btn ${bucketOptions.samplingMode && bucketOptions.samplingMode !== 'current-layer' ? 'active' : ''}`}
+                  data-testid="bucket-sampling-mode"
+                  title="Sampling mode: Current Layer / All Layers / Specific Layer"
+                  aria-label="Cycle bucket sampling mode"
+                  onClick={() =>
+                    setBucketOptions((o) => {
+                      const order: readonly SamplingMode[] = ['current-layer', 'all-layers', 'specific-layer']
+                      const curr = o.samplingMode ?? 'current-layer'
+                      const next = order[(order.indexOf(curr) + 1) % order.length] ?? 'current-layer'
+                      const fallbackLayerId =
+                        next === 'specific-layer'
+                          ? (o.samplingLayerId ?? documentModel.rootLayerIds[0] ?? snapshot.activeLayerId)
+                          : o.samplingLayerId
+                      notify(
+                        next === 'all-layers'
+                          ? 'Bucket: All Layers'
+                          : next === 'specific-layer'
+                            ? 'Bucket: Specific Layer'
+                            : 'Bucket: Current Layer',
+                      )
+                      return { ...o, samplingMode: next, samplingLayerId: fallbackLayerId }
+                    })
+                  }
+                >
+                  {bucketOptions.samplingMode === 'all-layers'
+                    ? 'All'
+                    : bucketOptions.samplingMode === 'specific-layer'
+                      ? 'Spec'
+                      : 'Layer'}
+                </button>
+                {bucketOptions.samplingMode === 'specific-layer' ? (
+                  <select
+                    className="context-layer-select"
+                    data-testid="bucket-sampling-layer"
+                    aria-label="Specific reference layer for bucket sampling"
+                    value={bucketOptions.samplingLayerId ?? snapshot.activeLayerId}
+                    onChange={(e) =>
+                      setBucketOptions((o) => ({ ...o, samplingLayerId: e.target.value }))
+                    }
+                  >
+                    {Object.values(documentModel.layers).map((l) => (
+                      <option key={l.id} value={l.id}>
+                        {l.name}
+                      </option>
+                    ))}
+                  </select>
+                ) : null}
                 {bucketOptions.fillMode !== 'solid' ? (
                   <button
                     type="button"
-                    className={`context-btn ${bucketOptions.ditherPattern !== 'none' ? 'active' : ''}`}
-                    title="Toggle gradient dithering"
-                    aria-label="Toggle gradient dither"
+                    className={`context-pill-btn ${bucketOptions.ditherPattern !== 'none' ? 'active' : ''}`}
+                    data-testid="bucket-gradient-dither"
+                    title="Cycle gradient dither: None / Bayer 4×4 / Noise / Stripe-H"
+                    aria-label="Cycle gradient dither"
                     onClick={() =>
-                      setBucketOptions((o) => ({
-                        ...o,
-                        ditherPattern: o.ditherPattern === 'none' ? 'bayer-4x4' : 'none',
-                      }))
+                      setBucketOptions((o) => {
+                        const list: readonly ('none' | DitherPattern)[] = ['none', 'bayer-4x4', 'noise', 'stripe-h']
+                        const next = list[(list.indexOf(o.ditherPattern) + 1) % list.length] ?? 'none'
+                        return { ...o, ditherPattern: next }
+                      })
                     }
                   >
-                    <Icon name="dither" />
+                    {bucketOptions.ditherPattern === 'none'
+                      ? 'NoDth'
+                      : bucketOptions.ditherPattern === 'bayer-4x4'
+                        ? 'Dth4x4'
+                        : bucketOptions.ditherPattern === 'noise'
+                          ? 'DthNoi'
+                          : 'DthLin'}
                   </button>
                 ) : null}
               </div>
@@ -5961,6 +7539,7 @@ export default function App() {
             marchingAntsOpacity={marchingAntsOpacity}
             polygonPointCount={polygonDraft.length}
             hasSelection={selection !== null}
+            transformActive={transformSession !== null}
             onChangeType={(nextType) => {
               setSelectionType(nextType)
               notify(`Selection: ${nextType}`)
@@ -5975,6 +7554,7 @@ export default function App() {
             onChangeAntsOpacity={setMarchingAntsOpacity}
             onCommitPolygon={() => commitPolygonSelection()}
             onCancelPolygon={cancelPolygonSelection}
+            onEnterTransform={enterTransformMode}
             onSelectAll={handleSelectAllLayerContent}
             onInvert={() => {
               setSelection((curr) => invertEditorSelection(curr, width, height))
@@ -6277,10 +7857,13 @@ export default function App() {
         <ColorPickerModal
           open={colorPickerOpen}
           color={activeColor}
+          activeAlpha={activeAlpha}
+          supportsAlpha={documentModel.colorMode === 'rgba8'}
           previousColor={previousColor}
           recentColors={recentColors}
           paletteColors={documentModel.palette.colors}
           onChange={selectColor}
+          onAlphaChange={setActiveAlpha}
           onSelectPresetPaletteMatch={selectColor}
           onClose={() => setColorPickerOpen(false)}
         />
@@ -6293,33 +7876,45 @@ export default function App() {
           onClose={() => setGalleryOpen(false)}
           onOpenProject={handleOpenSavedProject}
           onDeleteProject={(id) => {
-            setGalleryEntries(deleteProjectFromGallery(id))
-            setTrashEntries(loadTrashEntries())
-            notify('Moved artwork to Trash')
+            void moveProjectToTrashStorage(id, galleryEntries, trashEntries).then((res) => {
+              setGalleryEntries(res.gallery)
+              setTrashEntries(res.trash)
+              notify('Moved artwork to Trash')
+            })
           }}
           onDuplicateProject={(id) => {
-            setGalleryEntries(duplicateProjectInGallery(id))
-            notify('Duplicated artwork in Gallery')
+            void duplicateProjectInStorage(id, galleryEntries).then((next) => {
+              setGalleryEntries(next)
+              notify('Duplicated artwork in Gallery')
+            })
           }}
           onRenameProject={(id, nextTitle) => {
-            setGalleryEntries(renameProjectInGallery(id, nextTitle))
-            notify(`Renamed artwork to "${nextTitle}"`)
+            void renameProjectInStorage(id, nextTitle, galleryEntries).then((next) => {
+              setGalleryEntries(next)
+              notify(`Renamed artwork to "${nextTitle}"`)
+            })
           }}
           onRestoreTrash={(id) => {
-            const res = restoreProjectFromTrash(id)
-            setGalleryEntries(res.gallery)
-            setTrashEntries(res.trash)
-            notify('Restored artwork from Trash')
+            void restoreProjectFromTrashStorage(id, galleryEntries, trashEntries).then((res) => {
+              setGalleryEntries(res.gallery)
+              setTrashEntries(res.trash)
+              notify('Restored artwork from Trash')
+            })
           }}
           onPermanentDeleteTrash={(id) => {
-            setTrashEntries(permanentlyDeleteFromTrash(id))
-            notify('Permanently deleted artwork')
+            void permanentlyDeleteFromTrashStorage(id, trashEntries).then((next) => {
+              setTrashEntries(next)
+              notify('Permanently deleted artwork')
+            })
           }}
           onEmptyTrash={() => {
-            setTrashEntries(emptyTrash())
-            notify('Emptied Trash')
+            void emptyTrashStorage().then((next) => {
+              setTrashEntries(next)
+              notify('Emptied Trash')
+            })
           }}
-          onCreateNew={(t, w, h, p) => createFreshDocument(t, w, h, p)}
+          onCreateNew={(t, w, h, p, cm) => createFreshDocument(t, w, h, p, cm ?? 'indexed8')}
+          onOpenProjectFile={handleOpenProjectFile}
           onDropImageFile={handleDropImageAsArtwork}
         />
 
@@ -6336,6 +7931,8 @@ export default function App() {
           onExportGif={handleExportGif}
           onExportProjectJson={handleExportProjectJson}
           onImportProjectJson={handleImportProjectJson}
+          onExportPx={handleExportPx}
+          onImportPxBytes={handleImportPxBytes}
           onImportSpriteSheet={handleImportSpriteSheet}
         />
 
@@ -6455,7 +8052,7 @@ export default function App() {
               return
             }
             const cel = findActiveCel(current)
-            if (cel === null || cel.buffer.kind !== 'indexed8') return
+            if (cel === null || (cel.buffer.kind !== 'indexed8' && cel.buffer.kind !== 'rgba8')) return
             const { working, preservedOffCanvas } = materializeCelForCanvasEdit(current.document, cel)
             const res = rasterizeTextToWorking(
               working,
@@ -6599,7 +8196,7 @@ export default function App() {
           onCaptureCustomBrush={(name) => {
             const current = historyRef.current.present
             const cel = findActiveCel(current)
-            if (cel === null || cel.buffer.kind !== 'indexed8') return
+            if (cel === null || (cel.buffer.kind !== 'indexed8' && cel.buffer.kind !== 'rgba8')) return
             const { working } = materializeCelForCanvasEdit(current.document, cel)
             const rect = selection?.rect ?? { x: 0, y: 0, width, height }
             const captured = captureCustomBrushFromWorking(
@@ -6636,6 +8233,8 @@ export default function App() {
           open={tilesetOpen && activeLayer?.kind === 'tilemap'}
           tiles={tilesetTiles}
           activeTile={activeTile}
+          selectedTileIds={selectedTileIds}
+          placementMode={tilePlacementMode}
           tileToolMode={tileToolMode}
           autoNewTiles={autoNewTiles}
           config={
@@ -6652,34 +8251,97 @@ export default function App() {
             setActiveTile(tile)
             setTileToolMode('tile-brush')
           }}
+          onSelectTiles={(ids) => setSelectedTileIds([...ids])}
+          onChangePlacementMode={setTilePlacementMode}
+          onReorderTile={(tileId, delta) => {
+            if (activeLayer === undefined || activeLayer.kind !== 'tilemap') return
+            const ensured = ensureTilesetForTilemapLayer(documentModel, activeLayer.id)
+            const idx = ensured.tileset.tiles.findIndex((t) => t.id === tileId)
+            if (idx < 0) return
+            const targetIdx = idx + delta
+            if (targetIdx < 0 || targetIdx >= ensured.tileset.tiles.length) return
+            const reordered = reorderTileInTileset(
+              ensured.document,
+              ensured.tileset.id,
+              idx,
+              targetIdx,
+            )
+            commitDocument({ ...historyRef.current.present, document: reordered }, 'Reorder tileset tile')
+          }}
           onToggleAutoNewTiles={setAutoNewTiles}
           onUpdateConfig={(cfg) => {
             if (activeLayer !== undefined) handleUpdateTilemapConfig(activeLayer.id, cfg)
           }}
           onAddEmptyTile={() => {
-            const cfg = activeLayer?.tilemapConfig ?? { tileWidth: 8, tileHeight: 8, wrapEdges: true, syncMatchingTiles: false }
-            const indices = new Uint8Array(cfg.tileWidth * cfg.tileHeight)
-            setActiveTile({
-              id: `empty-${Date.now()}`,
-              signature: 'empty',
-              tileWidth: cfg.tileWidth,
-              tileHeight: cfg.tileHeight,
-              indices,
-              firstGridX: 0,
-              firstGridY: 0,
-            })
+            if (activeLayer === undefined || activeLayer.kind !== 'tilemap') return
+            const ensured = ensureTilesetForTilemapLayer(documentModel, activeLayer.id)
+            const tw = ensured.tileset.tileWidth
+            const th = ensured.tileset.tileHeight
+            const newId = `tile-empty-${Date.now().toString(36)}`
+            const buf = createEmptyPixelBuffer(
+              ensured.document.colorMode,
+              tw,
+              th,
+              ensured.document.colorMode === 'indexed8' ? ensured.document.palette.id : undefined,
+            )
+            const updatedTileset = {
+              ...ensured.tileset,
+              tiles: [...ensured.tileset.tiles, { id: newId, buffer: buf }],
+            }
+            const nextDoc = setDocumentTileset(ensured.document, updatedTileset)
+            commitDocument({ ...historyRef.current.present, document: nextDoc }, 'Add empty tileset tile')
+            const extracted = tilesetTileToExtractedTile(
+              updatedTileset.tiles[updatedTileset.tiles.length - 1]!,
+              updatedTileset.tiles.length - 1,
+              nextDoc,
+            )
+            setActiveTile(extracted)
             setTileToolMode('tile-brush')
           }}
           onDuplicateActiveTile={() => {
             if (activeTile === null) return
+            if (activeLayer !== undefined && activeLayer.kind === 'tilemap') {
+              const ensured = ensureTilesetForTilemapLayer(documentModel, activeLayer.id)
+              const srcTile = ensured.tileset.tiles.find((t) => t.id === activeTile.id)
+              if (srcTile !== undefined) {
+                const dupId = `tile-dup-${Date.now().toString(36)}`
+                const nextTileset = {
+                  ...ensured.tileset,
+                  tiles: [...ensured.tileset.tiles, { id: dupId, buffer: srcTile.buffer }],
+                }
+                const nextDoc = setDocumentTileset(ensured.document, nextTileset)
+                commitDocument({ ...historyRef.current.present, document: nextDoc }, 'Duplicate tileset tile')
+                setActiveTile(
+                  tilesetTileToExtractedTile(
+                    nextTileset.tiles[nextTileset.tiles.length - 1]!,
+                    nextTileset.tiles.length - 1,
+                    nextDoc,
+                  ),
+                )
+                return
+              }
+            }
             setActiveTile({
               ...activeTile,
               id: `dup-${Date.now()}`,
               indices: new Uint8Array(activeTile.indices),
             })
           }}
-          onRemoveEmptyTiles={() => notify('Filtered empty tiles from palette view')}
-          onRemoveDuplicateTiles={() => notify(`Showing ${tilesetTiles.length} unique tiles`)}
+          onRemoveEmptyTiles={() => {
+            if (activeLayer === undefined || activeLayer.kind !== 'tilemap') return
+            const res = cleanEmptyTilesInDocument(documentModel, activeLayer.id)
+            commitDocument({ ...historyRef.current.present, document: res.document }, `Cleaned ${res.removedCount} empty tile(s)`)
+          }}
+          onRemoveDuplicateTiles={() => {
+            if (activeLayer === undefined || activeLayer.kind !== 'tilemap') return
+            const res = dedupeTilesetInDocument(documentModel, activeLayer.id)
+            commitDocument(
+              { ...historyRef.current.present, document: res.document },
+              res.removedCount > 0
+                ? `Deduplicated ${res.removedCount} tile(s) (${res.uniqueCount} unique)`
+                : `Tileset has ${res.uniqueCount} unique tile(s)`,
+            )
+          }}
           onExportTileset={() => {
             void exportTilesetPngBlob(tilesetTiles, documentModel).then((blob) => {
               downloadBlob(blob, pngFilename(documentModel.meta.title, '-tileset'))
@@ -6700,7 +8362,7 @@ export default function App() {
               return
             }
             const cel = findActiveCel(current)
-            if (cel === null || cel.buffer.kind !== 'indexed8') return
+            if (cel === null || (cel.buffer.kind !== 'indexed8' && cel.buffer.kind !== 'rgba8')) return
             if (selection !== null) {
               const { working, preservedOffCanvas } = materializeCelForCanvasEdit(current.document, cel)
               const moved = applySelectionMoveToMaterializedCel(
@@ -6810,6 +8472,98 @@ export default function App() {
           >
             Fit
           </button>
+        </div>
+      ) : null}
+      {storageQuotaError !== null ? (
+        <div
+          className="storage-quota-banner bevel-panel"
+          role="alert"
+          data-testid="storage-quota-banner"
+        >
+          <span>{storageQuotaError}</span>
+          <div className="head-actions">
+            <button
+              type="button"
+              className="button button-accent"
+              onClick={handleSaveProjectCopy}
+            >
+              Save Local Copy
+            </button>
+            <button
+              type="button"
+              className="button"
+              onClick={() => setStorageQuotaError(null)}
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {recoveryCandidate !== null ? (
+        <div className="modal-backdrop" role="dialog" aria-label="Crash Recovery" data-testid="recovery-modal">
+          <div className="recovery-modal-card bevel-panel">
+            <h3>Recover Unsaved Artwork?</h3>
+            <p>
+              Unsaved changes for <strong>{recoveryCandidate.title}</strong> were found from{' '}
+              {new Date(recoveryCandidate.updatedAt).toLocaleString()}.
+            </p>
+            <div className="recovery-modal-actions">
+              <button
+                type="button"
+                className="button button-accent"
+                data-testid="recovery-restore"
+                onClick={handleRestoreRecovery}
+              >
+                Restore Work
+              </button>
+              <button
+                type="button"
+                className="button"
+                data-testid="recovery-discard"
+                onClick={handleDiscardRecovery}
+              >
+                Discard
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {syncConflict !== null ? (
+        <div className="modal-backdrop" role="dialog" aria-label="Local File Sync Conflict" data-testid="sync-conflict-modal">
+          <div className="recovery-modal-card bevel-panel">
+            <h3>File Changed on Disk</h3>
+            <p>
+              <strong>{syncConflict.filename}</strong> was modified externally since your last sync.
+              Choose which version to keep.
+            </p>
+            <div className="recovery-modal-actions">
+              <button
+                type="button"
+                className="button button-accent"
+                data-testid="sync-keep-local"
+                onClick={() => void handleResolveSyncConflict('keep-local')}
+              >
+                Overwrite Disk (Keep Local)
+              </button>
+              <button
+                type="button"
+                className="button"
+                data-testid="sync-use-disk"
+                onClick={() => void handleResolveSyncConflict('use-disk')}
+              >
+                Load Disk Version
+              </button>
+              <button
+                type="button"
+                className="button"
+                onClick={() => setSyncConflict(null)}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
         </div>
       ) : null}
     </div>

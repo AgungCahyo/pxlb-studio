@@ -1,3 +1,4 @@
+import type { PixelColorMode } from '@pxlb/document'
 import { useState } from 'react'
 import { Icon } from '../icons'
 import type { OnionSkinConfig, ToolId } from '../model'
@@ -34,11 +35,17 @@ export interface WorkspacePreferences {
   readonly pencilDoubleTapAction: PencilDoubleTapAction
   readonly onionSkin: OnionSkinConfig
   readonly layerFlashEnabled?: boolean
+  readonly pasteAtOriginalCoord?: boolean
 }
 
 interface SettingsModalProps {
   readonly open: boolean
   readonly prefs: WorkspacePreferences
+  readonly colorMode?: PixelColorMode
+  readonly uniqueColorCount?: number
+  readonly hasPersistedClipboard?: boolean
+  readonly storageBackend?: 'indexeddb' | 'localstorage'
+  readonly syncedFileName?: string | null
   readonly modules: {
     readonly gestureOpen: boolean
     readonly paletteOpen: boolean
@@ -53,6 +60,10 @@ interface SettingsModalProps {
   readonly onToggleModule: (key: keyof SettingsModalProps['modules'], value: boolean) => void
   readonly onFlipCanvas: (direction: 'horizontal' | 'vertical') => void
   readonly onResetLayout: () => void
+  readonly onConvertColorMode?: (mode: PixelColorMode) => void
+  readonly onSyncProjectFile?: () => void
+  readonly onSaveProjectCopy?: () => void
+  readonly onClearPersistedClipboard?: () => void
   readonly onOpenResizeCanvas?: () => void
   readonly onOpenGuidesGrids?: () => void
   readonly onOpenPostProcessing?: () => void
@@ -62,11 +73,20 @@ interface SettingsModalProps {
 export function SettingsModal({
   open,
   prefs,
+  colorMode = 'indexed8',
+  uniqueColorCount = 0,
+  hasPersistedClipboard = false,
+  storageBackend = 'indexeddb',
+  syncedFileName = null,
   modules,
   onUpdatePrefs,
   onToggleModule,
   onFlipCanvas,
   onResetLayout,
+  onConvertColorMode,
+  onSyncProjectFile,
+  onSaveProjectCopy,
+  onClearPersistedClipboard,
   onOpenResizeCanvas,
   onOpenGuidesGrids,
   onOpenPostProcessing,
@@ -168,6 +188,34 @@ export function SettingsModal({
               />
               Undo and redo buttons
             </label>
+            <div className="layer-props-section">
+              <div className="scope-row">
+                <span>Local Storage</span>
+                <span className="tabular">{storageBackend === 'indexeddb' ? 'IndexedDB (Unlimited)' : 'Browser Fallback'}</span>
+              </div>
+              {onSyncProjectFile || onSaveProjectCopy ? (
+                <div className="settings-inline-actions">
+                  {onSyncProjectFile ? (
+                    <button
+                      type="button"
+                      data-testid="settings-sync-file"
+                      onClick={onSyncProjectFile}
+                    >
+                      {syncedFileName ? `Sync: ${syncedFileName}` : 'Sync Project File (.pxlb/.px)'}
+                    </button>
+                  ) : null}
+                  {onSaveProjectCopy ? (
+                    <button
+                      type="button"
+                      data-testid="settings-save-copy"
+                      onClick={onSaveProjectCopy}
+                    >
+                      Save Copy
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
           </div>
         ) : null}
 
@@ -259,6 +307,27 @@ export function SettingsModal({
                   >
                     FX Pipeline
                   </button>
+                ) : null}
+              </div>
+            ) : null}
+            {onConvertColorMode ? (
+              <div className="layer-props-section">
+                <label className="select-row">
+                  <span>Color Mode</span>
+                  <select
+                    aria-label="Document color mode"
+                    data-testid="settings-color-mode"
+                    value={colorMode}
+                    onChange={(e) => onConvertColorMode(e.target.value as PixelColorMode)}
+                  >
+                    <option value="indexed8">Indexed (256-color palette)</option>
+                    <option value="rgba8">RGBA (Full 32-bit True Color + Alpha)</option>
+                  </select>
+                </label>
+                {colorMode === 'rgba8' && uniqueColorCount > 256 ? (
+                  <p className="panel-note" data-testid="rgba-quantize-warning">
+                    This artwork uses {uniqueColorCount} unique colors; converting to Indexed quantizes to 256 palette colors.
+                  </p>
                 ) : null}
               </div>
             ) : null}
@@ -362,6 +431,25 @@ export function SettingsModal({
                 <option value="undo">Undo</option>
               </select>
             </label>
+            <label className="check-row">
+              <input
+                type="checkbox"
+                checked={prefs.pasteAtOriginalCoord ?? true}
+                onChange={(e) => onUpdatePrefs({ pasteAtOriginalCoord: e.target.checked })}
+              />
+              Paste selection at original coordinates
+            </label>
+            {onClearPersistedClipboard ? (
+              <button
+                type="button"
+                className="full-width-btn"
+                data-testid="clear-saved-clipboard"
+                disabled={!hasPersistedClipboard}
+                onClick={onClearPersistedClipboard}
+              >
+                {hasPersistedClipboard ? 'Clear Saved Clipboard' : 'Saved Clipboard Empty'}
+              </button>
+            ) : null}
             <p className="panel-note">
               Shortcuts: B Brush · E Eraser · L Line · R Shape · S Select · G Fill · I Eyedropper · M Move · H Hand · [ ] Size · Q Quick Menu · Tab No-UI · Ctrl+Z/Y Undo/Redo
             </p>

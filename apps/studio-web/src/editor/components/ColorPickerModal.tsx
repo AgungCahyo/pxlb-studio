@@ -11,13 +11,22 @@ import {
 
 export type ColorPickerMode = 'hsv' | 'hsl' | 'wheel' | 'rgb'
 
+const WHEEL_SIZE = 176
+const WHEEL_CENTER = WHEEL_SIZE / 2
+const WHEEL_OUTER_R = 84
+const WHEEL_INNER_R = 64
+const WHEEL_SV_HALF = Math.floor((WHEEL_INNER_R - 5) / Math.SQRT2) // 41px
+
 interface ColorPickerModalProps {
   readonly open: boolean
   readonly color: string
+  readonly activeAlpha?: number
+  readonly supportsAlpha?: boolean
   readonly previousColor: string
   readonly recentColors: readonly string[]
   readonly paletteColors: readonly string[]
   readonly onChange: (hex: string) => void
+  readonly onAlphaChange?: (alpha: number) => void
   readonly onClose: () => void
   readonly onSelectPresetPaletteMatch: (hex: string) => void
 }
@@ -39,13 +48,34 @@ function nearestPaletteColor(hex: string, palette: readonly string[]): string {
   return best
 }
 
+export function wheelPointToHueSv(
+  x: number,
+  y: number,
+): { target: 'hue' | 'sv'; hue?: number; s?: number; v?: number } {
+  const dx = x - WHEEL_CENTER
+  const dy = y - WHEEL_CENTER
+  const dist = Math.hypot(dx, dy)
+  if (dist >= WHEEL_INNER_R - 2) {
+    const deg = ((Math.atan2(dy, dx) * 180) / Math.PI + 360) % 360
+    return { target: 'hue', hue: Math.round(deg) % 360 }
+  }
+  const sx = Math.max(-WHEEL_SV_HALF, Math.min(WHEEL_SV_HALF, dx))
+  const sy = Math.max(-WHEEL_SV_HALF, Math.min(WHEEL_SV_HALF, dy))
+  const s = Math.round(((sx + WHEEL_SV_HALF) / (WHEEL_SV_HALF * 2)) * 100)
+  const v = Math.round((1 - (sy + WHEEL_SV_HALF) / (WHEEL_SV_HALF * 2)) * 100)
+  return { target: 'sv', s, v }
+}
+
 export function ColorPickerModal({
   open,
   color,
+  activeAlpha = 255,
+  supportsAlpha = false,
   previousColor,
   recentColors,
   paletteColors,
   onChange,
+  onAlphaChange,
   onClose,
   onSelectPresetPaletteMatch,
 }: ColorPickerModalProps) {
@@ -56,18 +86,24 @@ export function ColorPickerModal({
   const [position, setPosition] = useState<{ x: number; y: number } | null>(null)
   const dragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null)
   const svCanvasRef = useRef<HTMLCanvasElement | null>(null)
+  const wheelCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const svDraggingRef = useRef(false)
+  const wheelDragModeRef = useRef<'hue' | 'sv' | null>(null)
 
   useEffect(() => {
-    setHexDraft(color)
-  }, [color])
+    if (supportsAlpha && activeAlpha < 255) {
+      setHexDraft(`${color}${activeAlpha.toString(16).padStart(2, '0')}`)
+    } else {
+      setHexDraft(color)
+    }
+  }, [color, activeAlpha, supportsAlpha])
 
   const rgb = hexToRgb(color)
   const hsv = rgbToHsv(rgb.r, rgb.g, rgb.b)
   const hsl = rgbToHsl(rgb.r, rgb.g, rgb.b)
 
   useEffect(() => {
-    if (!open || (mode !== 'hsv' && mode !== 'hsl' && mode !== 'wheel')) return
+    if (!open || (mode !== 'hsv' && mode !== 'hsl')) return
     const canvas = svCanvasRef.current
     if (canvas === null) return
     const ctx = canvas.getContext('2d')
@@ -91,6 +127,73 @@ export function ColorPickerModal({
     ctx.fillRect(0, 0, w, h)
   }, [open, mode, hsv.h])
 
+  useEffect(() => {
+    if (!open || mode !== 'wheel') return
+    const canvas = wheelCanvasRef.current
+    if (canvas === null) return
+    const ctx = canvas.getContext('2d')
+    if (ctx === null) return
+    ctx.clearRect(0, 0, WHEEL_SIZE, WHEEL_SIZE)
+
+    // Render 360-degree outer hue ring
+    for (let deg = 0; deg < 360; deg += 1) {
+      const a0 = ((deg - 0.6) * Math.PI) / 180
+      const a1 = ((deg + 1.2) * Math.PI) / 180
+      const c = hsvToRgb(deg, 100, 100)
+      ctx.beginPath()
+      ctx.arc(WHEEL_CENTER, WHEEL_CENTER, WHEEL_OUTER_R, a0, a1)
+      ctx.arc(WHEEL_CENTER, WHEEL_CENTER, WHEEL_INNER_R, a1, a0, true)
+      ctx.closePath()
+      ctx.fillStyle = `rgb(${c.r}, ${c.g}, ${c.b})`
+      ctx.fill()
+    }
+
+    // Inscribed SV square
+    const sqLeft = WHEEL_CENTER - WHEEL_SV_HALF
+    const sqTop = WHEEL_CENTER - WHEEL_SV_HALF
+    const sqSize = WHEEL_SV_HALF * 2
+    const hueRgb = hsvToRgb(hsv.h, 100, 100)
+    ctx.fillStyle = `rgb(${hueRgb.r}, ${hueRgb.g}, ${hueRgb.b})`
+    ctx.fillRect(sqLeft, sqTop, sqSize, sqSize)
+
+    const wg = ctx.createLinearGradient(sqLeft, sqTop, sqLeft + sqSize, sqTop)
+    wg.addColorStop(0, '#ffffff')
+    wg.addColorStop(1, 'rgba(255,255,255,0)')
+    ctx.fillStyle = wg
+    ctx.fillRect(sqLeft, sqTop, sqSize, sqSize)
+
+    const bg = ctx.createLinearGradient(sqLeft, sqTop, sqLeft, sqTop + sqSize)
+    bg.addColorStop(0, 'rgba(0,0,0,0)')
+    bg.addColorStop(1, '#000000')
+    ctx.fillStyle = bg
+    ctx.fillRect(sqLeft, sqTop, sqSize, sqSize)
+
+    // Subtle square border
+    ctx.strokeStyle = 'rgba(255,255,255,0.28)'
+    ctx.lineWidth = 1
+    ctx.strokeRect(sqLeft + 0.5, sqTop + 0.5, sqSize - 1, sqSize - 1)
+
+    // Active Hue ring indicator
+    const hRad = (hsv.h * Math.PI) / 180
+    const midR = (WHEEL_INNER_R + WHEEL_OUTER_R) / 2
+    const hx = WHEEL_CENTER + Math.cos(hRad) * midR
+    const hy = WHEEL_CENTER + Math.sin(hRad) * midR
+    ctx.beginPath()
+    ctx.arc(hx, hy, 5, 0, Math.PI * 2)
+    ctx.strokeStyle = '#ffffff'
+    ctx.lineWidth = 2
+    ctx.stroke()
+
+    // Active SV reticle
+    const svX = sqLeft + (hsv.s / 100) * sqSize
+    const svY = sqTop + (1 - hsv.v / 100) * sqSize
+    ctx.beginPath()
+    ctx.arc(svX, svY, 4.5, 0, Math.PI * 2)
+    ctx.strokeStyle = hsv.v > 55 && hsv.s < 45 ? '#111111' : '#ffffff'
+    ctx.lineWidth = 1.75
+    ctx.stroke()
+  }, [open, mode, hsv.h, hsv.s, hsv.v])
+
   if (!open) return null
 
   function emitColor(nextHex: string): void {
@@ -103,6 +206,33 @@ export function ColorPickerModal({
     const v = Math.round(Math.min(100, Math.max(0, (1 - (clientY - rect.top) / rect.height) * 100)))
     const next = hsvToRgb(hsv.h, s, v)
     emitColor(rgbToHex(next.r, next.g, next.b))
+  }
+
+  function updateFromWheelPointer(
+    clientX: number,
+    clientY: number,
+    rect: DOMRect,
+    lockedTarget?: 'hue' | 'sv',
+  ): 'hue' | 'sv' {
+    const x = ((clientX - rect.left) / Math.max(1, rect.width)) * WHEEL_SIZE
+    const y = ((clientY - rect.top) / Math.max(1, rect.height)) * WHEEL_SIZE
+    const res = wheelPointToHueSv(x, y)
+    const target = lockedTarget ?? res.target
+    if (target === 'hue') {
+      const dx = x - WHEEL_CENTER
+      const dy = y - WHEEL_CENTER
+      const deg = ((Math.atan2(dy, dx) * 180) / Math.PI + 360) % 360
+      const next = hsvToRgb(Math.round(deg) % 360, hsv.s, hsv.v)
+      emitColor(rgbToHex(next.r, next.g, next.b))
+      return 'hue'
+    }
+    const sx = Math.max(-WHEEL_SV_HALF, Math.min(WHEEL_SV_HALF, x - WHEEL_CENTER))
+    const sy = Math.max(-WHEEL_SV_HALF, Math.min(WHEEL_SV_HALF, y - WHEEL_CENTER))
+    const s = Math.round(((sx + WHEEL_SV_HALF) / (WHEEL_SV_HALF * 2)) * 100)
+    const v = Math.round((1 - (sy + WHEEL_SV_HALF) / (WHEEL_SV_HALF * 2)) * 100)
+    const next = hsvToRgb(hsv.h, s, v)
+    emitColor(rgbToHex(next.r, next.g, next.b))
+    return 'sv'
   }
 
   function startDrag(event: ReactPointerEvent<HTMLElement>): void {
@@ -191,7 +321,42 @@ export function ColorPickerModal({
         ))}
       </div>
 
-      {mode !== 'rgb' ? (
+      {mode === 'wheel' ? (
+        <div className="wheel-wrap">
+          <canvas
+            ref={wheelCanvasRef}
+            width={WHEEL_SIZE}
+            height={WHEEL_SIZE}
+            data-testid="color-wheel-canvas"
+            className="wheel-canvas"
+            style={{ touchAction: 'none' }}
+            onPointerDown={(event) => {
+              event.currentTarget.setPointerCapture(event.pointerId)
+              const locked = updateFromWheelPointer(
+                event.clientX,
+                event.clientY,
+                event.currentTarget.getBoundingClientRect(),
+              )
+              wheelDragModeRef.current = locked
+            }}
+            onPointerMove={(event) => {
+              if (wheelDragModeRef.current === null) return
+              updateFromWheelPointer(
+                event.clientX,
+                event.clientY,
+                event.currentTarget.getBoundingClientRect(),
+                wheelDragModeRef.current,
+              )
+            }}
+            onPointerUp={(event) => {
+              wheelDragModeRef.current = null
+              if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+                event.currentTarget.releasePointerCapture(event.pointerId)
+              }
+            }}
+          />
+        </div>
+      ) : mode !== 'rgb' ? (
         <div className="sv-wrap">
           <canvas
             ref={svCanvasRef}
@@ -367,11 +532,30 @@ export function ColorPickerModal({
             </label>
           </>
         ) : null}
+
+        {supportsAlpha && onAlphaChange !== undefined ? (
+          <label className="channel-row">
+            <span>A</span>
+            <input
+              type="range"
+              min={0}
+              max={255}
+              value={activeAlpha}
+              data-testid="picker-alpha-slider"
+              aria-label="Color alpha"
+              onChange={(e) => onAlphaChange(Number(e.target.value))}
+            />
+            <span className="tabular">{activeAlpha}</span>
+          </label>
+        ) : null}
       </div>
 
       <div className="picker-footer">
         <div className="compare-swatches" title="Current / Previous color">
-          <span className="compare-box" style={{ backgroundColor: color }} />
+          <span
+            className="compare-box"
+            style={{ backgroundColor: color, opacity: supportsAlpha ? activeAlpha / 255 : 1 }}
+          />
           <button
             type="button"
             className="compare-box"
@@ -388,7 +572,14 @@ export function ColorPickerModal({
           onChange={(e) => {
             const val = e.target.value
             setHexDraft(val)
-            if (/^#[0-9a-fA-F]{6}$/.test(val)) emitColor(val.toLowerCase())
+            if (/^#[0-9a-fA-F]{6}$/.test(val)) {
+              emitColor(val.toLowerCase())
+            } else if (/^#[0-9a-fA-F]{8}$/.test(val)) {
+              emitColor(val.slice(0, 7).toLowerCase())
+              if (supportsAlpha && onAlphaChange) {
+                onAlphaChange(parseInt(val.slice(7, 9), 16))
+              }
+            }
           }}
         />
         <button
