@@ -1,7 +1,8 @@
 import {
   addLayer,
   createEmptyPixelBuffer,
-  createId,
+  createIdFactory,
+  createPixelBufferFromBytes,
   findCel,
   moveLayer,
   removeLayer,
@@ -12,6 +13,7 @@ import {
   setLayerTilesetId,
   UNASSIGNED_TILE_INDEX,
   type Id,
+  type PixelBuffer,
   type ProjectDocument,
   type TilemapContent,
   type TilemapLayerConfig,
@@ -25,6 +27,28 @@ import {
   writeRgbaPixel,
   type WorkingPixelBuffer,
 } from '@pxlb/engine'
+
+const createId = createIdFactory('pxlb')
+
+function uint8ToBase64(bytes: Uint8Array): string {
+  if (bytes.length === 0) return ''
+  let binary = ''
+  const chunk = 0x8000
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk))
+  }
+  return btoa(binary)
+}
+
+function base64ToUint8(base64: string): Uint8Array {
+  if (!base64) return new Uint8Array(0)
+  const binary = atob(base64)
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i)
+  }
+  return bytes
+}
 import { encodePng } from './export'
 import {
   clearWorkingPixel,
@@ -91,6 +115,43 @@ export function extractTileAtGrid(
     }
   }
   return indices
+}
+
+export function extractExtractedTileAtGrid(
+  working: WorkingPixelBuffer,
+  docWidth: number,
+  docHeight: number,
+  gridX: number,
+  gridY: number,
+  tileWidth: number,
+  tileHeight: number,
+  doc?: ProjectDocument,
+): ExtractedTile {
+  const tw = Math.max(1, tileWidth)
+  const th = Math.max(1, tileHeight)
+  const vals = extractTileValuesAtGrid(working, docWidth, docHeight, gridX, gridY, tw, th)
+  const isRgba = working.kind === 'rgba8'
+  const indices = new Uint8Array(tw * th)
+  const rgbaData = doc ? valuesToTileRgba(vals, isRgba, doc) : undefined
+  for (let i = 0; i < vals.length; i += 1) {
+    const v = vals[i] ?? 0
+    if (!isRgba) {
+      indices[i] = v & 0xff
+    } else if (v !== 0) {
+      const c = unpackRgbaU32(v)
+      indices[i] = doc ? nearestPaletteIndexForRgb(doc.palette, c.r, c.g, c.b) : 1
+    }
+  }
+  return {
+    id: `tile-${gridX}-${gridY}`,
+    signature: computeTileSignature(vals),
+    tileWidth: tw,
+    tileHeight: th,
+    indices,
+    ...(rgbaData !== undefined ? { rgbaData } : {}),
+    firstGridX: gridX,
+    firstGridY: gridY,
+  }
 }
 
 export function extractTileValuesAtGrid(
@@ -455,7 +516,10 @@ export function convertRasterLayerToTilemap(
 function extractedTileToAssetTile(doc: ProjectDocument, tile: ExtractedTile, index: number): TilesetTile {
   const tw = Math.max(1, tile.tileWidth)
   const th = Math.max(1, tile.tileHeight)
-  const buf = createEmptyPixelBuffer(doc.colorMode, tw, th, doc.colorMode === 'indexed8' ? doc.palette.id : undefined)
+  const buf: PixelBuffer =
+    doc.colorMode === 'indexed8'
+      ? createEmptyPixelBuffer('indexed8', tw, th, doc.palette.id)
+      : createEmptyPixelBuffer('rgba8', tw, th)
   const working = createWorkingFromImmutable(buf)
   for (let i = 0; i < tw * th; i += 1) {
     if (doc.colorMode === 'rgba8' && tile.rgbaData !== undefined) {
@@ -479,30 +543,97 @@ function extractedTileToAssetTile(doc: ProjectDocument, tile: ExtractedTile, ind
       if (idx !== 0) writeWorkingPixelValue(working, i, idx, doc.palette)
     }
   }
+  const committed = commitWorkingBuffer(working)
   return {
-    id: tile.id || `tile-${index}`,
-    buffer: commitWorkingBuffer(working),
+    id: index,
+    pixels: uint8ToBase64(committed.data.toUint8Array()),
+    signature: tile.signature,
   }
+}
+
+export function decodeTilesetTileBuffer(
+  doc: ProjectDocument,
+  tile: TilesetTile,
+  tileWidth: number,
+  tileHeight: number,
+): PixelBuffer {
+  const tw = Math.max(1, tileWidth)
+  const th = Math.max(1, tileHeight)
+  const pixelCount = tw * th
+  let bytes: Uint8Array = new Uint8Array(0)
+  try {
+    bytes = base64ToUint8(tile.pixels)
+  } catch {
+    bytes = new Uint8Array(0)
+  }
+
+  if (doc.colorMode === 'rgba8') {
+    if (bytes.length === pixelCount * 4) {
+      return createPixelBufferFromBytes('rgba8', tw, th, bytes)
+    }
+    if (bytes.length === pixelCount) {
+      const rgba = new Uint8Array(pixelCount * 4)
+      for (let i = 0; i < pixelCount; i += 1) {
+        const idx = bytes[i] ?? 0
+        if (idx === 0) continue
+        const rgb = hexToRgb(doc.palette.colors[idx] ?? '#000000')
+        rgba[i * 4] = rgb.r
+        rgba[i * 4 + 1] = rgb.g
+        rgba[i * 4 + 2] = rgb.b
+        rgba[i * 4 + 3] = 255
+      }
+      return createPixelBufferFromBytes('rgba8', tw, th, rgba)
+    }
+    return createEmptyPixelBuffer('rgba8', tw, th)
+  }
+
+  if (bytes.length === pixelCount) {
+    const maxIdx = Math.max(0, doc.palette.colors.length - 1)
+    const clamped = new Uint8Array(pixelCount)
+    for (let i = 0; i < pixelCount; i += 1) {
+      clamped[i] = Math.min(maxIdx, bytes[i] ?? 0)
+    }
+    return createPixelBufferFromBytes('indexed8', tw, th, doc.palette.id, clamped)
+  }
+  if (bytes.length === pixelCount * 4) {
+    const idxBytes = new Uint8Array(pixelCount)
+    for (let i = 0; i < pixelCount; i += 1) {
+      const a = bytes[i * 4 + 3] ?? 0
+      if (a < 128) continue
+      idxBytes[i] = nearestPaletteIndexForRgb(
+        doc.palette,
+        bytes[i * 4] ?? 0,
+        bytes[i * 4 + 1] ?? 0,
+        bytes[i * 4 + 2] ?? 0,
+      )
+    }
+    return createPixelBufferFromBytes('indexed8', tw, th, doc.palette.id, idxBytes)
+  }
+  return createEmptyPixelBuffer('indexed8', tw, th, doc.palette.id)
 }
 
 export function tilesetTileToExtractedTile(
   tile: TilesetTile,
   tileIndex: number,
   doc: ProjectDocument,
+  tileWidth?: number,
+  tileHeight?: number,
 ): ExtractedTile {
-  const tw = tile.buffer.width
-  const th = tile.buffer.height
+  const fallbackLayer = Object.values(doc.layers).find((l) => l.kind === 'tilemap')
+  const tw = Math.max(1, tileWidth ?? fallbackLayer?.tilemapConfig?.tileWidth ?? 8)
+  const th = Math.max(1, tileHeight ?? fallbackLayer?.tilemapConfig?.tileHeight ?? 8)
+  const buf = decodeTilesetTileBuffer(doc, tile, tw, th)
   const vals = new Uint32Array(tw * th)
   const indices = new Uint8Array(tw * th)
   const rgbaData = new Uint8ClampedArray(tw * th * 4)
-  const isRgba = tile.buffer.kind === 'rgba8'
+  const isRgba = buf.kind === 'rgba8'
 
   for (let i = 0; i < tw * th; i += 1) {
     if (isRgba) {
-      const r = tile.buffer.data.byteAt(i * 4)
-      const g = tile.buffer.data.byteAt(i * 4 + 1)
-      const b = tile.buffer.data.byteAt(i * 4 + 2)
-      const a = tile.buffer.data.byteAt(i * 4 + 3)
+      const r = buf.data.byteAt(i * 4)
+      const g = buf.data.byteAt(i * 4 + 1)
+      const b = buf.data.byteAt(i * 4 + 2)
+      const a = buf.data.byteAt(i * 4 + 3)
       rgbaData[i * 4] = r
       rgbaData[i * 4 + 1] = g
       rgbaData[i * 4 + 2] = b
@@ -510,7 +641,7 @@ export function tilesetTileToExtractedTile(
       vals[i] = a === 0 ? 0 : packRgbaU32(r, g, b, a)
       indices[i] = a === 0 ? 0 : nearestPaletteIndexForRgb(doc.palette, r, g, b)
     } else {
-      const idx = tile.buffer.data.byteAt(i)
+      const idx = buf.data.byteAt(i)
       vals[i] = idx
       indices[i] = idx
       if (idx !== 0) {
@@ -524,7 +655,7 @@ export function tilesetTileToExtractedTile(
   }
 
   return {
-    id: tile.id,
+    id: `tile-${tile.id}`,
     signature: computeTileSignature(vals),
     tileWidth: tw,
     tileHeight: th,
@@ -536,37 +667,49 @@ export function tilesetTileToExtractedTile(
   }
 }
 
-function isTilesetTileEmpty(tile: TilesetTile): boolean {
-  if (tile.buffer.kind === 'rgba8') {
-    for (let i = 3; i < tile.buffer.data.length; i += 4) {
-      if (tile.buffer.data.byteAt(i) !== 0) return false
+function isTilesetTileEmpty(
+  tile: TilesetTile,
+  doc: ProjectDocument,
+  tw: number,
+  th: number,
+): boolean {
+  const buf = decodeTilesetTileBuffer(doc, tile, tw, th)
+  if (buf.kind === 'rgba8') {
+    for (let i = 3; i < buf.data.length; i += 4) {
+      if (buf.data.byteAt(i) !== 0) return false
     }
     return true
   }
-  for (let i = 0; i < tile.buffer.data.length; i += 1) {
-    if (tile.buffer.data.byteAt(i) !== 0) return false
+  for (let i = 0; i < buf.data.length; i += 1) {
+    if (buf.data.byteAt(i) !== 0) return false
   }
   return true
 }
 
-function computeAssetTileSignature(tile: TilesetTile): string {
-  const vals = new Uint32Array(tile.buffer.width * tile.buffer.height)
-  if (tile.buffer.kind === 'rgba8') {
+function computeAssetTileSignature(
+  tile: TilesetTile,
+  doc: ProjectDocument,
+  tw: number,
+  th: number,
+): string {
+  const buf = decodeTilesetTileBuffer(doc, tile, tw, th)
+  const vals = new Uint32Array(buf.width * buf.height)
+  if (buf.kind === 'rgba8') {
     for (let i = 0; i < vals.length; i += 1) {
-      const a = tile.buffer.data.byteAt(i * 4 + 3)
+      const a = buf.data.byteAt(i * 4 + 3)
       vals[i] =
         a === 0
           ? 0
           : packRgbaU32(
-              tile.buffer.data.byteAt(i * 4),
-              tile.buffer.data.byteAt(i * 4 + 1),
-              tile.buffer.data.byteAt(i * 4 + 2),
+              buf.data.byteAt(i * 4),
+              buf.data.byteAt(i * 4 + 1),
+              buf.data.byteAt(i * 4 + 2),
               a,
             )
     }
   } else {
     for (let i = 0; i < vals.length; i += 1) {
-      vals[i] = tile.buffer.data.byteAt(i)
+      vals[i] = buf.data.byteAt(i)
     }
   }
   return computeTileSignature(vals)
@@ -631,7 +774,13 @@ export function ensureTilesetForTilemapLayer(
           tileIndices[gy * cols + gx] = idx
         }
       }
-      next = setCelTilemapContent(next, cel.id, { cols, rows, tileIndices })
+      next = setCelTilemapContent(next, cel.id, {
+        tileWidth: tw,
+        tileHeight: th,
+        columns: cols,
+        rows,
+        tileIndices,
+      })
     }
 
     existingTileset = {
@@ -645,7 +794,7 @@ export function ensureTilesetForTilemapLayer(
     next = setLayerTilesetId(next, layerId, tilesetId)
   }
 
-  return { document: next, newLayerId: layerId, tileset: existingTileset }
+  return { document: next, newLayerId: layerId, tileset: existingTileset! }
 }
 
 /**
@@ -674,8 +823,9 @@ export function dedupeTilesetInDocument(
   const sigToNewIndex = new Map<string, number>()
   const oldIndexToNew = new Map<number, number>()
 
+  let nextTileId = tileset.tiles.reduce((m, t) => Math.max(m, t.id), -1) + 1
   tileset.tiles.forEach((tile, oldIdx) => {
-    const sig = computeAssetTileSignature(tile)
+    const sig = computeAssetTileSignature(tile, next, tw, th)
     const existing = sigToNewIndex.get(sig)
     if (existing !== undefined) {
       oldIndexToNew.set(oldIdx, existing)
@@ -731,7 +881,7 @@ export function dedupeTilesetInDocument(
                 firstGridX: gx,
                 firstGridY: gy,
               },
-              idx,
+              nextTileId++,
             ),
           )
           nextIndices[cellIdx] = idx
@@ -749,12 +899,24 @@ export function dedupeTilesetInDocument(
     }
 
     if (celChanged || cel.tilemapContent === undefined) {
-      next = setCelTilemapContent(next, cel.id, { cols, rows, tileIndices: nextIndices })
+      next = setCelTilemapContent(next, cel.id, {
+        tileWidth: tw,
+        tileHeight: th,
+        columns: cols,
+        rows,
+        tileIndices: nextIndices,
+      })
       next = syncLinkedCelBuffer(next, cel.id, commitWorkingBuffer(working), {
         offCanvasPixels: preservedOffCanvas,
       })
     } else if (nextIndices.some((v, idx) => v !== cel.tilemapContent!.tileIndices[idx])) {
-      next = setCelTilemapContent(next, cel.id, { cols, rows, tileIndices: nextIndices })
+      next = setCelTilemapContent(next, cel.id, {
+        tileWidth: tw,
+        tileHeight: th,
+        columns: cols,
+        rows,
+        tileIndices: nextIndices,
+      })
     }
   }
 
@@ -790,8 +952,12 @@ export function cleanEmptyTilesInDocument(
   const oldToNew = new Map<number, number>()
   let removedCount = 0
 
+  const cfgBase = layer.tilemapConfig ?? { tileWidth: tileset.tileWidth, tileHeight: tileset.tileHeight, wrapEdges: true, syncMatchingTiles: false }
+  const twBase = Math.max(1, cfgBase.tileWidth)
+  const thBase = Math.max(1, cfgBase.tileHeight)
+
   tileset.tiles.forEach((tile, oldIdx) => {
-    if (isTilesetTileEmpty(tile)) {
+    if (isTilesetTileEmpty(tile, next, twBase, thBase)) {
       oldToNew.set(oldIdx, UNASSIGNED_TILE_INDEX)
       removedCount += 1
     } else {
@@ -835,7 +1001,13 @@ export function cleanEmptyTilesInDocument(
         offCanvasPixels: preservedOffCanvas,
       })
     }
-    next = setCelTilemapContent(next, cel.id, { cols, rows, tileIndices: nextIndices })
+    next = setCelTilemapContent(next, cel.id, {
+      tileWidth: tw,
+      tileHeight: th,
+      columns: cols,
+      rows,
+      tileIndices: nextIndices,
+    })
   }
 
   next = setDocumentTileset(next, {
@@ -869,7 +1041,7 @@ export function reorderTileInTileset(
   if (moved === undefined) return doc
   nextTiles.splice(toIndex, 0, moved)
 
-  const idToNewIdx = new Map<string, number>()
+  const idToNewIdx = new Map<number, number>()
   nextTiles.forEach((t, idx) => idToNewIdx.set(t.id, idx))
   const oldToNew = new Map<number, number>()
   tileset.tiles.forEach((t, oldIdx) => {

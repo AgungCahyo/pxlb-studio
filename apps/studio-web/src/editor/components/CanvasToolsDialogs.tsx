@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Guide, Id } from '@pxlb/document'
 import { Icon } from '../icons'
 import type { BrushMode, ShapeMode } from '../model'
-import type { CustomBrushStamp } from '../pixquareTools'
+import type { BrushSpacingMode, CustomBrushStamp, CustomObjectStamp } from '../pixquareTools'
 import type { CustomGridOptions, IsometricGridOptions, PerspectiveGuideOptions } from '../render'
 
 export interface CanvasResizeDialogProps {
@@ -447,13 +447,25 @@ interface ToolPresetsPopoverProps {
   readonly presets: readonly ToolPreset[]
   readonly customBrushes: readonly CustomBrushStamp[]
   readonly activeCustomBrushId: string | null
+  readonly customObjects?: readonly CustomObjectStamp[]
+  readonly activeCustomObjectId?: string | null
   readonly canCaptureBrush: boolean
   readonly onSaveCurrentPreset: (name: string) => void
   readonly onApplyPreset: (preset: ToolPreset) => void
   readonly onDeletePreset: (id: string) => void
-  readonly onCaptureCustomBrush: (name: string) => void
+  readonly onCaptureCustomBrush: (
+    name: string,
+    opts?: { readonly collection?: string; readonly spacingMode?: BrushSpacingMode; readonly spacingPx?: number },
+  ) => void
   readonly onSelectCustomBrush: (id: string) => void
   readonly onDeleteCustomBrush: (id: string) => void
+  readonly onImportPxbr?: (bytes: Uint8Array) => void
+  readonly onExportPxbr?: () => void
+  readonly onCaptureCustomObject?: (name: string, collection?: string) => void
+  readonly onSelectCustomObject?: (id: string) => void
+  readonly onDeleteCustomObject?: (id: string) => void
+  readonly onImportPxpc?: (bytes: Uint8Array) => void
+  readonly onExportPxpc?: () => void
   readonly onClose: () => void
 }
 
@@ -462,6 +474,8 @@ export function ToolPresetsPopover({
   presets,
   customBrushes,
   activeCustomBrushId,
+  customObjects = [],
+  activeCustomObjectId = null,
   canCaptureBrush,
   onSaveCurrentPreset,
   onApplyPreset,
@@ -469,12 +483,36 @@ export function ToolPresetsPopover({
   onCaptureCustomBrush,
   onSelectCustomBrush,
   onDeleteCustomBrush,
+  onImportPxbr,
+  onExportPxbr,
+  onCaptureCustomObject,
+  onSelectCustomObject,
+  onDeleteCustomObject,
+  onImportPxpc,
+  onExportPxpc,
   onClose,
 }: ToolPresetsPopoverProps) {
   const [name, setName] = useState('')
-  const [tab, setTab] = useState<'presets' | 'brushes'>('presets')
+  const [collectionDraft, setCollectionDraft] = useState('Default')
+  const [collectionFilter, setCollectionFilter] = useState('All')
+  const [spacingMode, setSpacingMode] = useState<BrushSpacingMode>('continuous')
+  const [spacingPx, setSpacingPx] = useState(4)
+  const [tab, setTab] = useState<'presets' | 'brushes' | 'objects'>('presets')
+  const pxbrInputRef = useRef<HTMLInputElement | null>(null)
+  const pxpcInputRef = useRef<HTMLInputElement | null>(null)
 
   if (!open) return null
+
+  const brushCollections = ['All', ...Array.from(new Set(customBrushes.map((b) => b.collection || 'Default')))]
+  const filteredBrushes =
+    collectionFilter === 'All'
+      ? customBrushes
+      : customBrushes.filter((b) => (b.collection || 'Default') === collectionFilter)
+  const objCollections = ['All', ...Array.from(new Set(customObjects.map((o) => o.collection || 'Default')))]
+  const filteredObjects =
+    collectionFilter === 'All'
+      ? customObjects
+      : customObjects.filter((o) => (o.collection || 'Default') === collectionFilter)
 
   return (
     <div
@@ -486,18 +524,23 @@ export function ToolPresetsPopover({
       <div className="export-dialog bevel-panel" onClick={(e) => e.stopPropagation()}>
         <header className="dock-head">
           <Icon name="preset" />
-          <span>Presets &amp; Custom Brushes</span>
+          <span>Presets, Brushes &amp; Objects</span>
           <button type="button" className="mini-button" aria-label="Close presets" onClick={onClose}>
             <Icon name="chevron" />
           </button>
         </header>
         <div className="settings-tabs">
           <button type="button" className={`settings-tab ${tab === 'presets' ? 'active' : ''}`} onClick={() => setTab('presets')}>
-            Tool Presets
+            Presets
           </button>
           <button type="button" className={`settings-tab ${tab === 'brushes' ? 'active' : ''}`} onClick={() => setTab('brushes')}>
-            Custom Brushes
+            Brushes ({customBrushes.length})
           </button>
+          {onCaptureCustomObject !== undefined ? (
+            <button type="button" className={`settings-tab ${tab === 'objects' ? 'active' : ''}`} onClick={() => setTab('objects')}>
+              Objects ({customObjects.length})
+            </button>
+          ) : null}
         </div>
         <div className="export-body">
           {tab === 'presets' ? (
@@ -545,20 +588,101 @@ export function ToolPresetsPopover({
                 )}
               </div>
             </div>
-          ) : (
+          ) : tab === 'brushes' ? (
             <div className="settings-group">
+              <div className="select-row">
+                <input
+                  type="text"
+                  placeholder="Brush name..."
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                />
+                <input
+                  type="text"
+                  placeholder="Collection"
+                  aria-label="Brush collection"
+                  value={collectionDraft}
+                  onChange={(e) => setCollectionDraft(e.target.value)}
+                />
+              </div>
+              <div className="select-row">
+                <span>Spacing</span>
+                <div className="layer-props-pair">
+                  <select
+                    aria-label="Brush spacing mode"
+                    data-testid="custom-brush-spacing-mode"
+                    value={spacingMode}
+                    onChange={(e) => setSpacingMode(e.target.value as BrushSpacingMode)}
+                  >
+                    <option value="continuous">Continuous</option>
+                    <option value="aligned">Aligned</option>
+                  </select>
+                  {spacingMode === 'aligned' ? (
+                    <input
+                      type="number"
+                      min={1}
+                      max={64}
+                      aria-label="Aligned spacing px"
+                      value={spacingPx}
+                      onChange={(e) => setSpacingPx(Math.max(1, Math.min(64, Number(e.target.value) || 4)))}
+                    />
+                  ) : null}
+                </div>
+              </div>
               <button
                 type="button"
                 className="button button-accent full-width-btn"
-                onClick={() => onCaptureCustomBrush(name.trim() || `Stamp ${customBrushes.length + 1}`)}
+                onClick={() =>
+                  onCaptureCustomBrush(name.trim() || `Stamp ${customBrushes.length + 1}`, {
+                    collection: collectionDraft.trim() || 'Default',
+                    spacingMode,
+                    spacingPx,
+                  })
+                }
               >
                 {canCaptureBrush ? 'Capture Brush from Selection' : 'Capture Brush from Active Cel'}
               </button>
+              <div className="settings-inline-actions">
+                <select
+                  aria-label="Filter brush collection"
+                  value={collectionFilter}
+                  onChange={(e) => setCollectionFilter(e.target.value)}
+                >
+                  {brushCollections.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+                {onImportPxbr ? (
+                  <button type="button" onClick={() => pxbrInputRef.current?.click()}>
+                    Import .pxbr
+                  </button>
+                ) : null}
+                {onExportPxbr && customBrushes.length > 0 ? (
+                  <button type="button" data-testid="export-pxbr-btn" onClick={onExportPxbr}>
+                    Export .pxbr
+                  </button>
+                ) : null}
+                <input
+                  ref={pxbrInputRef}
+                  className="hidden-input"
+                  type="file"
+                  accept=".pxbr,.json"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0]
+                    if (f && onImportPxbr) {
+                      void f.arrayBuffer().then((buf) => onImportPxbr(new Uint8Array(buf)))
+                    }
+                    e.target.value = ''
+                  }}
+                />
+              </div>
               <div className="guides-list">
-                {customBrushes.length === 0 ? (
+                {filteredBrushes.length === 0 ? (
                   <p className="panel-note">Draw a sprite, optionally select it, and capture it as a stamp brush.</p>
                 ) : (
-                  customBrushes.map((b) => (
+                  filteredBrushes.map((b) => (
                     <div key={b.id} className="guide-row">
                       <button
                         type="button"
@@ -569,11 +693,108 @@ export function ToolPresetsPopover({
                         }}
                       >
                         <strong>{b.name}</strong>
-                        <span className="tabular">{b.width}×{b.height} px</span>
+                        <span className="tabular">
+                          {b.width}×{b.height} · {b.collection || 'Default'} · {b.spacingMode || 'continuous'}
+                        </span>
                       </button>
                       <button type="button" className="mini-button" onClick={() => onDeleteCustomBrush(b.id)}>
                         <Icon name="trash" />
                       </button>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="settings-group">
+              <div className="select-row">
+                <input
+                  type="text"
+                  placeholder="Object name..."
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                />
+                <input
+                  type="text"
+                  placeholder="Collection"
+                  aria-label="Object collection"
+                  value={collectionDraft}
+                  onChange={(e) => setCollectionDraft(e.target.value)}
+                />
+              </div>
+              <button
+                type="button"
+                className="button button-accent full-width-btn"
+                data-testid="capture-custom-object-btn"
+                onClick={() => {
+                  onCaptureCustomObject?.(
+                    name.trim() || `Object ${customObjects.length + 1}`,
+                    collectionDraft.trim() || 'Default',
+                  )
+                  setName('')
+                }}
+              >
+                {canCaptureBrush ? 'Capture Object from Selection' : 'Capture Object from Active Cel'}
+              </button>
+              <div className="settings-inline-actions">
+                <select
+                  aria-label="Filter object collection"
+                  value={collectionFilter}
+                  onChange={(e) => setCollectionFilter(e.target.value)}
+                >
+                  {objCollections.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+                {onImportPxpc ? (
+                  <button type="button" onClick={() => pxpcInputRef.current?.click()}>
+                    Import .pxpc
+                  </button>
+                ) : null}
+                {onExportPxpc && customObjects.length > 0 ? (
+                  <button type="button" data-testid="export-pxpc-btn" onClick={onExportPxpc}>
+                    Export .pxpc
+                  </button>
+                ) : null}
+                <input
+                  ref={pxpcInputRef}
+                  className="hidden-input"
+                  type="file"
+                  accept=".pxpc,.json"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0]
+                    if (f && onImportPxpc) {
+                      void f.arrayBuffer().then((buf) => onImportPxpc(new Uint8Array(buf)))
+                    }
+                    e.target.value = ''
+                  }}
+                />
+              </div>
+              <div className="guides-list">
+                {filteredObjects.length === 0 ? (
+                  <p className="panel-note">Capture reusable pixel art objects (.pxpc) to stamp them across frames or layers.</p>
+                ) : (
+                  filteredObjects.map((o) => (
+                    <div key={o.id} className="guide-row">
+                      <button
+                        type="button"
+                        data-testid={`custom-object-${o.id}`}
+                        className={`preset-load-btn ${activeCustomObjectId === o.id ? 'active' : ''}`}
+                        onClick={() => {
+                          onSelectCustomObject?.(o.id)
+                          onClose()
+                        }}
+                      >
+                        <strong>{o.name}</strong>
+                        <span className="tabular">{o.width}×{o.height} · {o.collection}</span>
+                      </button>
+                      {onDeleteCustomObject ? (
+                        <button type="button" className="mini-button" onClick={() => onDeleteCustomObject(o.id)}>
+                          <Icon name="trash" />
+                        </button>
+                      ) : null}
                     </div>
                   ))
                 )}

@@ -4,14 +4,17 @@ import {
   getAllFrameTags,
   type Id,
   type LayerKind,
+  type LayerPatternFx,
   type MagicLayerConfig,
   type ProjectDocument,
   type ReferenceLayerConfig,
+  type TagDirection,
   type TilemapLayerConfig,
 } from '@pxlb/document'
 import { Icon } from '../icons'
 import {
   flattenVisibleLayerTree,
+  hasActiveLayerFx,
   isBaseLayer,
   isLayerEffectivelyLocked,
   LAYER_BLEND_MODES,
@@ -55,7 +58,12 @@ interface TimelinePanelProps {
   readonly onUpdateMagicConfig: (layerId: Id, cfg: MagicLayerConfig) => void
   readonly onImportReference: (layerId: Id) => void
   readonly onToggleClippingMask?: (layerId: Id, value: boolean) => void
+  readonly onToggleGroupMask?: (layerId: Id, value: boolean) => void
   readonly onChangeFxOutline?: (layerId: Id, color: string | null) => void
+  readonly onChangeFxColorOverlay?: (layerId: Id, color: string | null) => void
+  readonly onChangeFxPattern?: (layerId: Id, pattern: LayerPatternFx | null) => void
+  readonly onToggleFxAntiAlias?: (layerId: Id, value: boolean) => void
+  readonly onRasterizeLayerFx?: (layerId: Id) => void
   readonly onConvertToTilemap?: (layerId: Id) => void
   readonly onUpdateReferenceConfig?: (layerId: Id, cfg: ReferenceLayerConfig) => void
   readonly onMoveLayer: (layerId: Id, direction: 1 | -1) => void
@@ -64,6 +72,7 @@ interface TimelinePanelProps {
     targetParentId: Id | null,
     targetIndex: number,
   ) => void
+  readonly onReorderFrame?: (frameId: Id, targetIndex: number) => void
   readonly onAddLayer: (kind?: LayerKind) => void
   readonly onDuplicateLayers: (layerIds: readonly Id[]) => void
   readonly onMergeLayerDown: (layerId: Id) => void
@@ -92,10 +101,24 @@ interface TimelinePanelProps {
   readonly onStepFrame: (delta: -1 | 1 | 'first' | 'last') => void
   readonly onToggleOnion: () => void
   readonly onSelectTag: (tagId: Id | null) => void
-  readonly onCreateFrameTag: (label: string, color: string, start: number, end: number) => void
+  readonly onCreateFrameTag: (
+    label: string,
+    color: string,
+    start: number,
+    end: number,
+    direction?: TagDirection,
+    loopCount?: number,
+  ) => void
   readonly onUpdateFrameTag: (
     tagId: Id,
-    patch: { readonly label: string; readonly color: string; readonly start: number; readonly end: number },
+    patch: {
+      readonly label: string
+      readonly color: string
+      readonly start: number
+      readonly end: number
+      readonly direction?: TagDirection
+      readonly loopCount?: number
+    },
   ) => void
   readonly onDeleteFrameTag: (tagId: Id) => void
   readonly onChangeCelOpacity: (coords: readonly CelCoord[], opacity: number) => void
@@ -203,11 +226,17 @@ export function TimelinePanel({
   onUpdateMagicConfig,
   onImportReference,
   onToggleClippingMask,
+  onToggleGroupMask,
   onChangeFxOutline,
+  onChangeFxColorOverlay,
+  onChangeFxPattern,
+  onToggleFxAntiAlias,
+  onRasterizeLayerFx,
   onConvertToTilemap,
   onUpdateReferenceConfig,
   onMoveLayer,
   onReorderLayers,
+  onReorderFrame,
   onAddLayer,
   onDuplicateLayers,
   onMergeLayerDown,
@@ -275,9 +304,11 @@ export function TimelinePanel({
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null)
 
   const [draggingFrameIds, setDraggingFrameIds] = useState<Id[] | null>(null)
+  const [frameReorderDropIdx, setFrameReorderDropIdx] = useState<number | null>(null)
   const [draggingCels, setDraggingCels] = useState<CelCoord[] | null>(null)
   const [timelineDropTarget, setTimelineDropTarget] = useState<'copy' | 'cut' | null>(null)
 
+  const lastFrameDragEndedAtRef = useRef(0)
   const heightResizeRef = useRef<{ startY: number; origHeight: number } | null>(null)
   const rowDragRef = useRef<{
     pointerId: number
@@ -294,8 +325,9 @@ export function TimelinePanel({
     frameIdx: number
     startX: number
     startY: number
-    mode: 'pending' | 'range' | 'drag-copy'
+    mode: 'pending' | 'range' | 'reorder' | 'drag-copy'
     dragIds: Id[]
+    targetIdx: number
     didDrag: boolean
   } | null>(null)
 
@@ -459,7 +491,7 @@ export function TimelinePanel({
 
   const groupableSelectedIds = effectiveSelectedIds.filter((id) => {
     const l = documentModel.layers[id]
-    return l !== undefined && l.kind !== 'group' && !isBaseLayer(documentModel, id)
+    return l !== undefined && !isBaseLayer(documentModel, id)
   })
   const canGroupSelected = groupableSelectedIds.length > 0
 
@@ -469,6 +501,10 @@ export function TimelinePanel({
     (activeLayer?.kind === 'reference' ||
       activeLayer?.kind === 'tilemap' ||
       activeLayer?.kind === 'magic')
+  const canRasterizeFxTarget =
+    effectiveSelectedIds.length <= 1 &&
+    activeLayer !== undefined &&
+    hasActiveLayerFx(activeLayer)
 
   const hasNonBaseSelection = effectiveSelectedIds.some(
     (id) => !isBaseLayer(documentModel, id),
@@ -559,10 +595,18 @@ export function TimelinePanel({
         if (targetLayer === undefined) continue
         const relY = (clientY - rect.top) / Math.max(1, rect.height)
 
-        const draggingHasGroup = (rowDragRef.current?.dragIds ?? []).some(
-          (id) => documentModel.layers[id]?.kind === 'group',
-        )
-        if (targetLayer.kind === 'group' && !draggingHasGroup && relY > 0.25 && relY < 0.75) {
+        const dragIds = rowDragRef.current?.dragIds ?? []
+        const isSelfOrDescendant = (candidateId: Id): boolean => {
+          let cur: Id | null = candidateId
+          let steps = 0
+          while (cur !== null && steps < 64) {
+            if (dragIds.includes(cur)) return true
+            cur = documentModel.layers[cur]?.parentId ?? null
+            steps += 1
+          }
+          return false
+        }
+        if (targetLayer.kind === 'group' && !isSelfOrDescendant(targetId) && relY > 0.25 && relY < 0.75) {
           return {
             kind: 'row',
             targetParentId: targetId,
@@ -696,6 +740,7 @@ export function TimelinePanel({
       startY: event.clientY,
       mode: 'pending',
       dragIds,
+      targetIdx: frameIdx,
       didDrag: false,
     }
   }
@@ -713,6 +758,9 @@ export function TimelinePanel({
       setContextMenuOpen(false)
       if (frameMultiSelect && Math.abs(dx) >= Math.abs(dy) && Math.abs(dy) < 16) {
         st.mode = 'range'
+      } else if (!frameMultiSelect && Math.abs(dx) >= Math.abs(dy) && Math.abs(dy) < 16 && onReorderFrame !== undefined) {
+        st.mode = 'reorder'
+        setDraggingFrameIds([st.frameId])
       } else {
         st.mode = 'drag-copy'
         setDraggingFrameIds(st.dragIds)
@@ -737,6 +785,18 @@ export function TimelinePanel({
         }
         setSelectedFrameIds(rangeIds)
       }
+    } else if (st.mode === 'reorder') {
+      const headerEl = framesHeaderRef.current
+      if (headerEl !== null) {
+        const rect = headerEl.getBoundingClientRect()
+        const relX = event.clientX - rect.left + headerEl.scrollLeft
+        const hoverIdx = Math.max(
+          0,
+          Math.min(documentModel.frames.length - 1, Math.floor(relX / FRAME_COL_PX)),
+        )
+        st.targetIdx = hoverIdx
+        setFrameReorderDropIdx(hoverIdx)
+      }
     } else if (st.mode === 'drag-copy') {
       setTimelineDropTarget(computeTimelineDropboxAt(event.clientX, event.clientY))
     }
@@ -750,15 +810,28 @@ export function TimelinePanel({
     }
     if (st === null || !st.didDrag) {
       setDraggingFrameIds(null)
+      setFrameReorderDropIdx(null)
       setTimelineDropTarget(null)
       return
     }
+    lastFrameDragEndedAtRef.current = performance.now()
     if (st.mode === 'range') {
+      setFrameReorderDropIdx(null)
       setFrameContextMenuOpen(selectedFrameIds.size > 1)
+      return
+    }
+    if (st.mode === 'reorder') {
+      setDraggingFrameIds(null)
+      setFrameReorderDropIdx(null)
+      setTimelineDropTarget(null)
+      if (st.targetIdx !== st.frameIdx) {
+        onReorderFrame?.(st.frameId, st.targetIdx)
+      }
       return
     }
     const drop = computeTimelineDropboxAt(event.clientX, event.clientY) ?? timelineDropTarget
     setDraggingFrameIds(null)
+    setFrameReorderDropIdx(null)
     setTimelineDropTarget(null)
     if (drop === 'copy') {
       onCopyFrames(st.dragIds)
@@ -1371,9 +1444,12 @@ export function TimelinePanel({
                     dropTarget?.kind === 'row' && dropTarget.visualRowId === layerId
                       ? `drop-${dropTarget.position}`
                       : ''
-                  const rowColorStyle =
-                    layer.colorTag != null
-                      ? ({ '--row-tag-color': layer.colorTag } as CSSProperties)
+                  const rowStyle: CSSProperties | undefined =
+                    layer.colorTag != null || row.depth > 0
+                      ? ({
+                          ...(layer.colorTag != null ? { '--row-tag-color': layer.colorTag } : {}),
+                          ...(row.depth > 0 ? { paddingLeft: `${8 + row.depth * 14}px` } : {}),
+                        } as CSSProperties)
                       : undefined
                   const supportsAutoLink =
                     layer.kind === 'raster' || layer.kind === 'tilemap' || layer.kind === 'magic'
@@ -1382,7 +1458,7 @@ export function TimelinePanel({
                     <div
                       key={layerId}
                       data-layer-id={layerId}
-                      style={rowColorStyle}
+                      style={rowStyle}
                       className={`layer-row ${active ? 'active' : ''} ${multiSelect && selected ? 'multi-selected' : ''} ${row.depth > 0 ? 'child-row' : ''} ${layer.colorTag != null ? 'has-color-tag' : ''} ${isBeingDragged ? 'dragging-row' : ''} ${dropClass}`}
                       data-testid={`layer-row-${visualIndex}`}
                       onClick={() => {
@@ -1649,6 +1725,7 @@ export function TimelinePanel({
                 canGroup={canGroupSelected}
                 canUngroup={canUngroupTarget}
                 canRasterize={canRasterizeTarget}
+                canRasterizeFx={canRasterizeFxTarget}
                 canPaste={canPasteLayers}
                 hasNonBaseSelection={hasNonBaseSelection}
                 onOpenProperties={() => setPropertiesLayerId(activeLayerId)}
@@ -1662,6 +1739,9 @@ export function TimelinePanel({
                 }}
                 onUngroup={() => onUngroupLayer(activeLayerId)}
                 onRasterize={() => onRasterizeLayer(activeLayerId)}
+                {...(onRasterizeLayerFx !== undefined
+                  ? { onRasterizeFx: () => onRasterizeLayerFx(activeLayerId) }
+                  : {})}
                 onCopy={() => onCopyLayers(effectiveSelectedIds)}
                 onCut={() => onCutLayers(effectiveSelectedIds)}
                 onPaste={onPasteLayers}
@@ -1732,18 +1812,24 @@ export function TimelinePanel({
                   const isActiveFrame = frame.id === documentModel.activeFrameId
                   const isMultiSelected = frameMultiSelect && selectedFrameIds.has(frame.id)
                   const isBeingDragged = draggingFrameIds?.includes(frame.id) ?? false
+                  const isReorderTarget = frameReorderDropIdx === fIdx
                   return (
                     <button
                       key={frame.id}
                       type="button"
                       data-testid={`frame-tab-${fIdx}`}
-                      className={`frame-num-btn ${isActiveFrame ? 'active' : ''} ${isMultiSelected ? 'multi-selected' : ''} ${isBeingDragged ? 'dragging-row' : ''}`}
+                      className={`frame-num-btn ${isActiveFrame ? 'active' : ''} ${isMultiSelected ? 'multi-selected' : ''} ${isBeingDragged ? 'dragging-row' : ''} ${isReorderTarget ? 'drop-reorder' : ''}`}
                       onPointerDown={(e) => handleFrameTabPointerDown(e, frame.id, fIdx)}
                       onPointerMove={handleFrameTabPointerMove}
                       onPointerUp={handleFrameTabPointerUp}
                       onPointerCancel={handleFrameTabPointerUp}
                       onClick={() => {
-                        if (frameDragRef.current?.didDrag) return
+                        if (
+                          frameDragRef.current?.didDrag ||
+                          performance.now() - lastFrameDragEndedAtRef.current < 80
+                        ) {
+                          return
+                        }
                         setContextMenuOpen(false)
                         setCelContextMenuOpen(false)
                         if (frameMultiSelect) {
@@ -1924,7 +2010,12 @@ export function TimelinePanel({
         onUpdateMagicConfig={onUpdateMagicConfig}
         onImportReference={onImportReference}
         {...(onToggleClippingMask !== undefined ? { onToggleClippingMask } : {})}
+        {...(onToggleGroupMask !== undefined ? { onToggleGroupMask } : {})}
         {...(onChangeFxOutline !== undefined ? { onChangeFxOutline } : {})}
+        {...(onChangeFxColorOverlay !== undefined ? { onChangeFxColorOverlay } : {})}
+        {...(onChangeFxPattern !== undefined ? { onChangeFxPattern } : {})}
+        {...(onToggleFxAntiAlias !== undefined ? { onToggleFxAntiAlias } : {})}
+        {...(onRasterizeLayerFx !== undefined ? { onRasterizeFx: onRasterizeLayerFx } : {})}
         {...(onConvertToTilemap !== undefined ? { onConvertToTilemap } : {})}
         {...(onUpdateReferenceConfig !== undefined ? { onUpdateReferenceConfig } : {})}
         onRasterize={onRasterizeLayer}

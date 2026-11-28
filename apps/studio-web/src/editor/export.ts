@@ -1,3 +1,14 @@
+import {
+  buildExtendedSpriteSheetMetadata,
+  encodeIndexedPngBytes,
+  encodePaletteGridRgba,
+  packSpriteSheetFrames,
+  type SheetMetadataFrameEntry,
+  type SpriteSheetMetadataFormat,
+} from './formats'
+
+export type { SpriteSheetMetadataFormat }
+
 /** Browser-only PNG, Sprite Sheet, and Animated GIF89a export adapters. Exports pixels only. */
 export async function encodePng(
   pixels: Uint8ClampedArray,
@@ -16,6 +27,25 @@ export async function encodePng(
       else resolve(blob)
     }, 'image/png')
   })
+}
+
+export function encodeIndexedPngBlob(
+  pixels: Uint8ClampedArray,
+  width: number,
+  height: number,
+  paletteColors: readonly string[],
+): Blob {
+  const bytes = encodeIndexedPngBytes(pixels, width, height, paletteColors)
+  return new Blob([new Uint8Array(bytes)], { type: 'image/png' })
+}
+
+export async function encodePalettePngBlob(
+  colors: readonly string[],
+  swatchSize = 16,
+  columns = 16,
+): Promise<Blob> {
+  const grid = encodePaletteGridRgba(colors, swatchSize, columns)
+  return encodePng(grid.pixels, grid.width, grid.height)
 }
 
 export function downloadBlob(blob: Blob, filename: string): void {
@@ -128,7 +158,7 @@ export function cropRgba(
   return out
 }
 
-export type SpriteSheetLayout = 'horizontal' | 'vertical' | 'grid'
+export type SpriteSheetLayout = 'horizontal' | 'vertical' | 'grid' | 'packed'
 
 export function composeSpriteSheetRgba(
   frames: readonly Uint8ClampedArray[],
@@ -138,7 +168,32 @@ export function composeSpriteSheetRgba(
   columns = 4,
   outerPadding = 0,
   innerPadding = 0,
-): { pixels: Uint8ClampedArray; width: number; height: number } {
+  frameDurationsMs?: readonly number[],
+): {
+  pixels: Uint8ClampedArray
+  width: number
+  height: number
+  entries: SheetMetadataFrameEntry[]
+} {
+  if (layout === 'packed') {
+    const packed = packSpriteSheetFrames(frames, frameWidth, frameHeight, outerPadding, innerPadding)
+    return {
+      pixels: packed.pixels,
+      width: packed.width,
+      height: packed.height,
+      entries: packed.placements.map((p, idx) => ({
+        x: p.x,
+        y: p.y,
+        w: p.w,
+        h: p.h,
+        trimX: p.trimX,
+        trimY: p.trimY,
+        sourceW: p.sourceW,
+        sourceH: p.sourceH,
+        durationMs: frameDurationsMs?.[idx] ?? 100,
+      })),
+    }
+  }
   const count = Math.max(1, frames.length)
   const cols =
     layout === 'horizontal'
@@ -153,12 +208,24 @@ export function composeSpriteSheetRgba(
   const sheetWidth = Math.max(1, padOut * 2 + cols * frameWidth + Math.max(0, cols - 1) * padIn)
   const sheetHeight = Math.max(1, padOut * 2 + rows * frameHeight + Math.max(0, rows - 1) * padIn)
   const out = new Uint8ClampedArray(sheetWidth * sheetHeight * 4)
+  const entries: SheetMetadataFrameEntry[] = []
 
   frames.forEach((framePixels, index) => {
     const col = index % cols
     const row = Math.floor(index / cols)
     const ox = padOut + col * (frameWidth + padIn)
     const oy = padOut + row * (frameHeight + padIn)
+    entries.push({
+      x: ox,
+      y: oy,
+      w: frameWidth,
+      h: frameHeight,
+      trimX: 0,
+      trimY: 0,
+      sourceW: frameWidth,
+      sourceH: frameHeight,
+      durationMs: frameDurationsMs?.[index] ?? 100,
+    })
     for (let y = 0; y < frameHeight; y += 1) {
       for (let x = 0; x < frameWidth; x += 1) {
         const srcOff = (y * frameWidth + x) * 4
@@ -171,7 +238,7 @@ export function composeSpriteSheetRgba(
     }
   })
 
-  return { pixels: out, width: sheetWidth, height: sheetHeight }
+  return { pixels: out, width: sheetWidth, height: sheetHeight, entries }
 }
 
 export async function encodeSpriteSheetPng(
@@ -551,4 +618,15 @@ export function buildSpriteSheetJsonMetadata(
     }
   }
   return JSON.stringify({ meta: { app: 'PXLB Studio', title, scale }, frames }, null, 2)
+}
+
+export function buildSpriteSheetMetadataFormatted(
+  format: SpriteSheetMetadataFormat,
+  title: string,
+  sheetWidth: number,
+  sheetHeight: number,
+  entries: readonly SheetMetadataFrameEntry[],
+  scale: number,
+): string {
+  return buildExtendedSpriteSheetMetadata(format, title, sheetWidth, sheetHeight, entries, scale)
 }

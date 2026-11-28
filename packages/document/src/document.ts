@@ -87,7 +87,11 @@ export interface AddLayerOptions extends OperationOptions {
   readonly collapsed?: boolean
   readonly linkOnDuplicate?: boolean
   readonly clippingMask?: boolean
+  readonly groupMask?: boolean
   readonly fxOutline?: string | null
+  readonly fxColorOverlay?: string | null
+  readonly fxPattern?: 'checker' | 'stripes' | 'dots' | null
+  readonly fxAntiAlias?: boolean
   readonly tilesetId?: Id
   readonly tilemapConfig?: TilemapLayerConfig
   readonly magicConfig?: MagicLayerConfig
@@ -241,10 +245,22 @@ function descendantsOf(doc: ProjectDocument, layerId: Id): Set<Id> {
   return result
 }
 
+function maxSubtreeDepth(doc: ProjectDocument, layerId: Id, visited = new Set<Id>()): number {
+  if (visited.has(layerId)) return 0
+  visited.add(layerId)
+  const layer = doc.layers[layerId]
+  if (!layer || layer.children.length === 0) return 0
+  let max = 0
+  for (const childId of layer.children) {
+    max = Math.max(max, 1 + maxSubtreeDepth(doc, childId, visited))
+  }
+  return max
+}
+
 function assertCanParent(
   doc: ProjectDocument,
   layerId: Id | null,
-  kind: LayerKind,
+  _kind: LayerKind,
   parentId: Id,
 ): void {
   const parent = requireLayer(doc, parentId)
@@ -252,8 +268,8 @@ function assertCanParent(
   if (layerId !== null && (parent.id === layerId || descendantsOf(doc, layerId).has(parentId))) {
     throw new Error('Cannot move a layer into its own descendant')
   }
-  if (kind === 'group') throw new Error('Nested layer groups are not allowed')
-  if (depthOfLayer(doc, parentId) >= MAX_LAYER_GROUP_DEPTH) {
+  const subDepth = layerId !== null ? maxSubtreeDepth(doc, layerId) : 0
+  if (depthOfLayer(doc, parentId) + 1 + subDepth > MAX_LAYER_GROUP_DEPTH) {
     throw new Error(`Layer group depth cannot exceed ${MAX_LAYER_GROUP_DEPTH}`)
   }
 }
@@ -536,9 +552,6 @@ export function addLayer(
   const kind = options.kind ?? 'raster'
   const parentId = options.parentId ?? null
   if (parentId !== null) assertCanParent(doc, null, kind, parentId)
-  if (kind === 'group' && parentId !== null) {
-    throw new Error('Nested layer groups are not allowed')
-  }
 
   const next = cloneShell(doc)
   const layerId = options.id ?? idFactory('layer')
@@ -567,7 +580,11 @@ export function addLayer(
     ...(options.collapsed !== undefined ? { collapsed: options.collapsed } : {}),
     ...(options.linkOnDuplicate !== undefined ? { linkOnDuplicate: options.linkOnDuplicate } : {}),
     ...(options.clippingMask !== undefined ? { clippingMask: options.clippingMask } : {}),
+    ...(options.groupMask !== undefined ? { groupMask: options.groupMask } : {}),
     ...(options.fxOutline !== undefined ? { fxOutline: options.fxOutline } : {}),
+    ...(options.fxColorOverlay !== undefined ? { fxColorOverlay: options.fxColorOverlay } : {}),
+    ...(options.fxPattern !== undefined ? { fxPattern: options.fxPattern } : {}),
+    ...(options.fxAntiAlias !== undefined ? { fxAntiAlias: options.fxAntiAlias } : {}),
     ...(options.tilesetId !== undefined ? { tilesetId: options.tilesetId } : {}),
     ...(options.tilemapConfig !== undefined ? { tilemapConfig: options.tilemapConfig } : {}),
     ...(options.magicConfig !== undefined ? { magicConfig: options.magicConfig } : {}),
@@ -602,9 +619,9 @@ export function addLayer(
 
 export function addLayerGroup(
   doc: ProjectDocument,
-  options: Omit<AddLayerOptions, 'kind' | 'parentId'> = {},
+  options: Omit<AddLayerOptions, 'kind'> = {},
 ): ProjectDocument {
-  return addLayer(doc, { ...options, kind: 'group', parentId: null })
+  return addLayer(doc, { ...options, kind: 'group', parentId: options.parentId ?? null })
 }
 
 export function removeLayer(doc: ProjectDocument, layerId: Id): ProjectDocument {
@@ -769,7 +786,11 @@ export function setLayerMetadata(
   layerId: Id,
   patch: {
     readonly clippingMask?: boolean
+    readonly groupMask?: boolean
     readonly fxOutline?: string | null
+    readonly fxColorOverlay?: string | null
+    readonly fxPattern?: 'checker' | 'stripes' | 'dots' | null
+    readonly fxAntiAlias?: boolean
     readonly tilemapConfig?: TilemapLayerConfig
     readonly magicConfig?: MagicLayerConfig
     readonly referenceConfig?: ReferenceLayerConfig
@@ -1107,9 +1128,56 @@ export function getAllFrameTags(doc: ProjectDocument): FrameTag[] {
   return doc.frames.flatMap((f) => f.tags)
 }
 
+export function reorderFrame(
+  doc: ProjectDocument,
+  frameId: Id,
+  targetIndex: number,
+): ProjectDocument {
+  const fromIdx = doc.frames.findIndex((f) => f.id === frameId)
+  if (fromIdx < 0) return doc
+  const clampedTarget = Math.max(0, Math.min(doc.frames.length - 1, Math.round(targetIndex)))
+  if (fromIdx === clampedTarget) return doc
+  const next = cloneShell(doc)
+  const frames = [...next.frames]
+  const [moved] = frames.splice(fromIdx, 1)
+  if (!moved) return doc
+  frames.splice(clampedTarget, 0, moved)
+
+  // Remap tag start/end bounds to follow moved frame positions cleanly
+  const indexMap = new Map<Id, number>()
+  frames.forEach((f, idx) => indexMap.set(f.id, idx))
+  const oldIndexToNew = (oldIdx: number): number => {
+    const f = doc.frames[oldIdx]
+    return f ? (indexMap.get(f.id) ?? oldIdx) : oldIdx
+  }
+  const allTags = frames.flatMap((f) => f.tags)
+  const remappedTags: FrameTag[] = allTags.map((tag) => {
+    const newStart = oldIndexToNew(tag.start)
+    const newEnd = oldIndexToNew(tag.end)
+    return {
+      ...tag,
+      start: Math.min(newStart, newEnd),
+      end: Math.max(newStart, newEnd),
+    }
+  })
+  next.frames = frames.map((f, idx) => ({
+    ...f,
+    tags: idx === 0 ? remappedTags : [],
+  }))
+  return finalize(next)
+}
+
 export function addFrameTag(
   doc: ProjectDocument,
-  options: { readonly label: string; readonly color: string; readonly start: number; readonly end: number; readonly idFactory?: IdFactory },
+  options: {
+    readonly label: string
+    readonly color: string
+    readonly start: number
+    readonly end: number
+    readonly direction?: 'forward' | 'reverse' | 'ping-pong'
+    readonly loopCount?: number
+    readonly idFactory?: IdFactory
+  },
 ): ProjectDocument {
   if (doc.frames.length === 0) return doc
   const idFactory = options.idFactory ?? createIdFactory()
@@ -1121,6 +1189,8 @@ export function addFrameTag(
     color: options.color,
     start,
     end,
+    ...(options.direction !== undefined ? { direction: options.direction } : {}),
+    ...(options.loopCount !== undefined ? { loopCount: Math.max(0, Math.round(options.loopCount)) } : {}),
   }
   const next = cloneShell(doc)
   const first = next.frames[0]
@@ -1133,7 +1203,14 @@ export function addFrameTag(
 export function updateFrameTag(
   doc: ProjectDocument,
   tagId: Id,
-  patch: { readonly label?: string; readonly color?: string; readonly start?: number; readonly end?: number },
+  patch: {
+    readonly label?: string
+    readonly color?: string
+    readonly start?: number
+    readonly end?: number
+    readonly direction?: 'forward' | 'reverse' | 'ping-pong'
+    readonly loopCount?: number
+  },
 ): ProjectDocument {
   const next = cloneShell(doc)
   next.frames = next.frames.map((frame) => ({
@@ -1144,12 +1221,17 @@ export function updateFrameTag(
       const rawEnd = patch.end ?? tag.end
       const start = Math.max(0, Math.min(next.frames.length - 1, Math.round(Math.min(rawStart, rawEnd))))
       const end = Math.max(start, Math.min(next.frames.length - 1, Math.round(Math.max(rawStart, rawEnd))))
+      const direction = patch.direction ?? tag.direction
+      const loopCount =
+        patch.loopCount !== undefined ? Math.max(0, Math.round(patch.loopCount)) : tag.loopCount
       return {
         ...tag,
         label: patch.label !== undefined ? patch.label.trim() || tag.label : tag.label,
         color: patch.color ?? tag.color,
         start,
         end,
+        ...(direction !== undefined ? { direction } : {}),
+        ...(loopCount !== undefined ? { loopCount } : {}),
       }
     }),
   }))

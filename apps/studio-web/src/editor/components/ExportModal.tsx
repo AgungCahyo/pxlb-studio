@@ -4,6 +4,7 @@ import type {
   AnimationExportDirection,
   ImageExportFormat,
   SpriteSheetLayout,
+  SpriteSheetMetadataFormat,
 } from '../export'
 import type { EditorSelection } from '../model'
 
@@ -13,6 +14,7 @@ export interface PngExportOptions {
   readonly selectionOnly: boolean
   readonly format: ImageExportFormat
   readonly watermark: boolean
+  readonly indexed?: boolean
 }
 
 export interface SpriteSheetExportOptions {
@@ -23,6 +25,7 @@ export interface SpriteSheetExportOptions {
   readonly scale: number
   readonly direction: AnimationExportDirection
   readonly includeJson: boolean
+  readonly metadataFormat?: SpriteSheetMetadataFormat
 }
 
 export interface GifExportOptions {
@@ -47,6 +50,9 @@ interface ExportModalProps {
   readonly onExportProjectJson: () => void
   readonly onImportProjectJson: (jsonText: string) => void
   readonly onExportPx?: () => void
+  readonly onExportAseprite?: () => void
+  readonly onExportPsd?: () => void
+  readonly onExportActiveLayerPng?: () => void
   readonly onImportPxBytes?: (bytes: Uint8Array, fileName: string) => void
   readonly onImportSpriteSheet?: (file: File, sliceW: number, sliceH: number) => void
 }
@@ -65,12 +71,16 @@ export function ExportModal({
   onExportProjectJson,
   onImportProjectJson,
   onExportPx,
+  onExportAseprite,
+  onExportPsd,
+  onExportActiveLayerPng,
   onImportPxBytes,
   onImportSpriteSheet,
 }: ExportModalProps) {
   const [tab, setTab] = useState<'png' | 'sheet' | 'gif' | 'backup'>('png')
   const [pngScale, setPngScale] = useState(4)
   const [pngFormat, setPngFormat] = useState<ImageExportFormat>('png')
+  const [pngIndexed, setPngIndexed] = useState(false)
   const [trimEdges, setTrimEdges] = useState(false)
   const [selectionOnly, setSelectionOnly] = useState(false)
   const [watermark, setWatermark] = useState(false)
@@ -82,6 +92,7 @@ export function ExportModal({
   const [sheetScale, setSheetScale] = useState(2)
   const [sheetDirection, setSheetDirection] = useState<AnimationExportDirection>('forward')
   const [sheetJson, setSheetJson] = useState(true)
+  const [sheetMetaFormat, setSheetMetaFormat] = useState<SpriteSheetMetadataFormat>('pxlb')
   const [sliceW, setSliceW] = useState(docWidth)
   const [sliceH, setSliceH] = useState(docHeight)
 
@@ -193,6 +204,17 @@ export function ExportModal({
                   {selection !== null ? `(${selection.rect.width}×${selection.rect.height})` : '(none active)'}
                 </span>
               </label>
+              {pngFormat === 'png' ? (
+                <label className="check-row">
+                  <input
+                    type="checkbox"
+                    data-testid="export-png-indexed"
+                    checked={pngIndexed}
+                    onChange={(e) => setPngIndexed(e.target.checked)}
+                  />
+                  <span>Indexed Palette PNG (Color Type 3)</span>
+                </label>
+              ) : null}
               <label className="check-row">
                 <input
                   type="checkbox"
@@ -215,12 +237,26 @@ export function ExportModal({
                     selectionOnly: selectionOnly && selection !== null,
                     format: pngFormat,
                     watermark,
+                    indexed: pngFormat === 'png' && pngIndexed,
                   })
                   onClose()
                 }}
               >
                 Download Scaled {pngFormat.toUpperCase()}
               </button>
+              {onExportActiveLayerPng !== undefined ? (
+                <button
+                  type="button"
+                  className="full-width-btn"
+                  data-testid="export-active-layer-png"
+                  onClick={() => {
+                    onExportActiveLayerPng()
+                    onClose()
+                  }}
+                >
+                  Download Active Layer Only PNG
+                </button>
+              ) : null}
             </div>
           ) : null}
 
@@ -229,12 +265,14 @@ export function ExportModal({
               <label className="select-row">
                 <span>Sheet Layout ({frameCount} frames)</span>
                 <select
+                  data-testid="sheet-layout-select"
                   value={sheetLayout}
                   onChange={(e) => setSheetLayout(e.target.value as SpriteSheetLayout)}
                 >
                   <option value="horizontal">Horizontal Strip</option>
                   <option value="vertical">Vertical Strip</option>
                   <option value="grid">Grid Matrix</option>
+                  <option value="packed">Packed (Trimmed Atlas)</option>
                 </select>
               </label>
               {sheetLayout === 'grid' ? (
@@ -297,6 +335,21 @@ export function ExportModal({
                 />
                 <span>Also download frame coordinates JSON</span>
               </label>
+              {sheetJson ? (
+                <label className="select-row">
+                  <span>Metadata Format</span>
+                  <select
+                    data-testid="sheet-metadata-format"
+                    value={sheetMetaFormat}
+                    onChange={(e) => setSheetMetaFormat(e.target.value as SpriteSheetMetadataFormat)}
+                  >
+                    <option value="pxlb">PXLB JSON</option>
+                    <option value="aseprite">Aseprite JSON Hash</option>
+                    <option value="unity">Unity Sprite JSON</option>
+                    <option value="godot">Godot SpriteFrames JSON</option>
+                  </select>
+                </label>
+              ) : null}
               <button
                 type="button"
                 className="button button-accent full-width-btn"
@@ -309,6 +362,7 @@ export function ExportModal({
                     scale: sheetScale,
                     direction: sheetDirection,
                     includeJson: sheetJson,
+                    metadataFormat: sheetMetaFormat,
                   })
                   onClose()
                 }}
@@ -438,7 +492,7 @@ export function ExportModal({
           {tab === 'backup' ? (
             <div className="settings-group">
               <p className="panel-note">
-                Save or restore full multi-layer, multi-frame `.pxlb.json` or Pixquare `.px` binary project files.
+                Save or restore full multi-layer, multi-frame `.pxlb.json`, `.px`, `.aseprite`, or `.psd` files.
               </p>
               <button
                 type="button"
@@ -463,22 +517,55 @@ export function ExportModal({
                   Download .px (Pixquare Binary)
                 </button>
               ) : null}
+              {onExportAseprite ? (
+                <button
+                  type="button"
+                  className="full-width-btn"
+                  data-testid="export-aseprite-btn"
+                  onClick={() => {
+                    onExportAseprite()
+                    onClose()
+                  }}
+                >
+                  Download .aseprite
+                </button>
+              ) : null}
+              {onExportPsd ? (
+                <button
+                  type="button"
+                  className="full-width-btn"
+                  data-testid="export-psd-btn"
+                  onClick={() => {
+                    onExportPsd()
+                    onClose()
+                  }}
+                >
+                  Download .psd (Photoshop Layers)
+                </button>
+              ) : null}
               <button
                 type="button"
                 className="full-width-btn"
                 onClick={() => importInputRef.current?.click()}
               >
-                Import .pxlb.json / .px File...
+                Import .pxlb.json / .px / .aseprite / .psd...
               </button>
               <input
                 ref={importInputRef}
                 className="hidden-input"
                 type="file"
-                accept=".json,.pxlb,.pxlb.json,.px"
+                accept=".json,.pxlb,.pxlb.json,.px,.ase,.aseprite,.psd"
                 onChange={(e) => {
                   const file = e.target.files?.[0]
                   if (file === undefined) return
-                  if (file.name.toLowerCase().endsWith('.px') && onImportPxBytes) {
+                  const lower = file.name.toLowerCase()
+                  if (
+                    (lower.endsWith('.px') ||
+                      lower.endsWith('.ase') ||
+                      lower.endsWith('.aseprite') ||
+                      lower.endsWith('.psd')) &&
+                    onImportPxBytes
+                  ) {
                     void file.arrayBuffer().then((buf) => {
                       onImportPxBytes(new Uint8Array(buf), file.name)
                       onClose()

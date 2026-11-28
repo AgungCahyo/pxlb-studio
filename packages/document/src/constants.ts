@@ -4,7 +4,7 @@ export const PIXEL_VERSION_RGBA8 = 2 as const
 export const DEFAULT_ENGINE_VERSION = '0.1.0'
 
 export const MAX_PALETTE_COLORS = 256
-export const MAX_LAYER_GROUP_DEPTH = 1
+export const MAX_LAYER_GROUP_DEPTH = 16
 export const MIN_CANVAS_SIZE = 8
 export const MAX_CANVAS_SIZE = 1024
 export const MAX_CANVAS_AREA = 262_144

@@ -1,9 +1,8 @@
 import {
   UNASSIGNED_TILE_INDEX,
   createEmptyPixelBuffer,
+  createIdFactory,
   createPixelBufferFromBytes,
-  ensureUniqueId,
-  makeId,
   type BlendMode,
   type Cel,
   type Frame,
@@ -11,6 +10,7 @@ import {
   type Guide,
   type Id,
   type LayerNode,
+  type PixelBuffer,
   type ProjectDocument,
   type ReferenceLayerConfig,
   type TilemapContent,
@@ -18,6 +18,17 @@ import {
   type TilesetTile,
 } from '@pxlb/document'
 import { hexToRgb, rgbToHex } from './model'
+
+const makeId = createIdFactory('px')
+
+function ensureUniqueId(id: string, existing: Set<string>): string {
+  let candidate = id || makeId('doc')
+  while (existing.has(candidate)) {
+    candidate = makeId('doc')
+  }
+  existing.add(candidate)
+  return candidate
+}
 
 // ============================================================================
 // Pure-TypeScript RFC 1950 Zlib (Adler-32 + RFC 1951 Deflate / Full Inflate)
@@ -86,7 +97,7 @@ function buildHuffmanTree(lengths: readonly number[], numSymbols: number): Huffm
   const counts = new Int32Array(MAX_BITS + 1)
   for (let i = 0; i < numSymbols; i += 1) {
     const len = lengths[i] ?? 0
-    if (len > 0 && len <= MAX_BITS) counts[len] += 1
+    if (len > 0 && len <= MAX_BITS) counts[len] = (counts[len] ?? 0) + 1
   }
   const offsets = new Int32Array(MAX_BITS + 1)
   let total = 0
@@ -1660,12 +1671,10 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
 
       if (pl.kind === 'tilemap') {
         const tmContent = contentKey ? tilemapContents.get(contentKey) : undefined
-        const buffer = createEmptyPixelBuffer(
-          colorMode,
-          canvasWidth,
-          canvasHeight,
-          colorMode === 'indexed8' ? paletteId : undefined,
-        )
+        const buffer: PixelBuffer =
+          colorMode === 'indexed8'
+            ? createEmptyPixelBuffer('indexed8', canvasWidth, canvasHeight, paletteId)
+            : createEmptyPixelBuffer('rgba8', canvasWidth, canvasHeight)
         cels[celId] = {
           id: celId,
           layerId: pl.id,
@@ -1681,12 +1690,10 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
       }
 
       const fc = contentKey ? frameContents.get(contentKey) : undefined
-      let buffer = createEmptyPixelBuffer(
-        colorMode,
-        canvasWidth,
-        canvasHeight,
-        colorMode === 'indexed8' ? paletteId : undefined,
-      )
+      let buffer: PixelBuffer =
+        colorMode === 'indexed8'
+          ? createEmptyPixelBuffer('indexed8', canvasWidth, canvasHeight, paletteId)
+          : createEmptyPixelBuffer('rgba8', canvasWidth, canvasHeight)
       if (fc) {
         const expectedIndexed = canvasWidth * canvasHeight
         const expectedRgba = expectedIndexed * 4
@@ -1808,12 +1815,10 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
         id: cid,
         layerId: fallbackId,
         frameId: frame.id,
-        buffer: createEmptyPixelBuffer(
-          colorMode,
-          canvasWidth,
-          canvasHeight,
-          colorMode === 'indexed8' ? paletteId : undefined,
-        ),
+        buffer:
+          colorMode === 'indexed8'
+            ? createEmptyPixelBuffer('indexed8', canvasWidth, canvasHeight, paletteId)
+            : createEmptyPixelBuffer('rgba8', canvasWidth, canvasHeight),
         opacity: 100,
         zIndexOverride: null,
         linkedFrom: null,

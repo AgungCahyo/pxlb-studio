@@ -157,13 +157,13 @@ export function GalleryOverlay({
                   data-testid="gallery-open-file"
                   onClick={() => openFileRef.current?.click()}
                 >
-                  Open .px/.pxlb
+                  Open .px/.ase/.psd
                 </button>
                 <input
                   ref={openFileRef}
                   className="hidden-input"
                   type="file"
-                  accept=".px,.pxlb,.json,.pxlb.json"
+                  accept=".px,.pxlb,.json,.pxlb.json,.ase,.aseprite,.psd"
                   onChange={(e) => {
                     const file = e.target.files?.[0]
                     if (file) onOpenProjectFile(file)

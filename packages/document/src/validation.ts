@@ -232,6 +232,30 @@ export function validateDocument(doc: ProjectDocument): ValidationIssue[] {
     if (layer.fxOutline !== undefined && layer.fxOutline !== null && !isValidPaletteColor(layer.fxOutline)) {
       issues.push(issue('LAYER_FX_OUTLINE', `layers[${layerId}].fxOutline`, 'Layer fxOutline must be a valid hex color'))
     }
+    if (
+      layer.fxColorOverlay !== undefined &&
+      layer.fxColorOverlay !== null &&
+      !isValidPaletteColor(layer.fxColorOverlay)
+    ) {
+      issues.push(
+        issue(
+          'LAYER_FX_COLOR',
+          `layers[${layerId}].fxColorOverlay`,
+          'Layer fxColorOverlay must be a valid hex color',
+        ),
+      )
+    }
+    if (
+      layer.fxPattern !== undefined &&
+      layer.fxPattern !== null &&
+      layer.fxPattern !== 'checker' &&
+      layer.fxPattern !== 'stripes' &&
+      layer.fxPattern !== 'dots'
+    ) {
+      issues.push(
+        issue('LAYER_FX_PATTERN', `layers[${layerId}].fxPattern`, 'Layer fxPattern is invalid'),
+      )
+    }
     if (layer.tilesetId !== undefined && (!doc.tilesets || !doc.tilesets[layer.tilesetId])) {
       issues.push(issue('LAYER_TILESET', `layers[${layerId}].tilesetId`, 'Referenced tileset does not exist'))
     }
@@ -255,15 +279,10 @@ export function validateDocument(doc: ProjectDocument): ValidationIssue[] {
     const depth = depthOf(layer.id)
     if (depth === null) {
       issues.push(issue('LAYER_CYCLE', `layers[${layerId}]`, 'Layer parent chain contains a cycle'))
-    } else {
-      if (depth > MAX_LAYER_GROUP_DEPTH) {
-        issues.push(
-          issue('LAYER_DEPTH', `layers[${layerId}]`, `Layer depth exceeds ${MAX_LAYER_GROUP_DEPTH}`),
-        )
-      }
-      if (layer.kind === 'group' && depth > 0) {
-        issues.push(issue('NESTED_GROUP', `layers[${layerId}]`, 'Nested layer groups are not allowed'))
-      }
+    } else if (depth > MAX_LAYER_GROUP_DEPTH) {
+      issues.push(
+        issue('LAYER_DEPTH', `layers[${layerId}]`, `Layer depth exceeds ${MAX_LAYER_GROUP_DEPTH}`),
+      )
     }
   }
 
@@ -295,6 +314,20 @@ export function validateDocument(doc: ProjectDocument): ValidationIssue[] {
       if (!tag.label) issues.push(issue('TAG_LABEL', tagPath, 'Tag label must not be empty'))
       if (!isValidPaletteColor(tag.color)) {
         issues.push(issue('TAG_COLOR', tagPath, 'Tag color must be a hex color'))
+      }
+      if (
+        tag.direction !== undefined &&
+        tag.direction !== 'forward' &&
+        tag.direction !== 'reverse' &&
+        tag.direction !== 'ping-pong'
+      ) {
+        issues.push(issue('TAG_DIRECTION', tagPath, 'Tag direction is invalid'))
+      }
+      if (
+        tag.loopCount !== undefined &&
+        (!Number.isInteger(tag.loopCount) || tag.loopCount < 0)
+      ) {
+        issues.push(issue('TAG_LOOP_COUNT', tagPath, 'Tag loopCount must be a non-negative integer'))
       }
     })
   })

@@ -19,6 +19,7 @@ import {
   removeFrameTag,
   removeGuide,
   renameLayer,
+  reorderFrame,
   resizeDocument,
   setActiveFrame,
   setCelBuffer,
@@ -35,18 +36,18 @@ import {
   setLayerLocked,
   setLayerMetadata,
   setLayerOpacity,
-  setLayerTilesetId,
   setLayerVisibility,
   unlinkCel,
   updateFrameTag,
-  createEmptyPixelBuffer,
   type Id,
   type LayerKind,
+  type LayerPatternFx,
   type MagicLayerConfig,
   type OffCanvasPixel,
   type PixelColorMode,
   type ProjectDocument,
   type ReferenceLayerConfig,
+  type TagDirection,
   type TilemapContent,
   type TilemapLayerConfig,
 } from '@pxlb/document'
@@ -82,6 +83,7 @@ import {
   compositeDocument,
   compositeWithOnionSkin,
   computeAnchoredZoomPan,
+  computeLayerContentBounds,
   convertDocumentColorMode,
   copyCelsToClipboard,
   copyFramesToClipboard,
@@ -101,6 +103,7 @@ import {
   duplicateLayerInDocument,
   ellipsePoints,
   filterPixelPerfect,
+  findCrossLayerSnapDelta,
   flipWorkingBuffer,
   groupLayersInDocument,
   hexToRgb,
@@ -114,6 +117,7 @@ import {
   mergeLayerDown,
   mergeSelectedLayers,
   moveCelBy,
+  moveDocumentCelsBy,
   nearestPaletteIndexForRgb,
   paintPixelWithOpacity,
   pasteCelsFromClipboard,
@@ -122,6 +126,7 @@ import {
   pasteLayersFromClipboard,
   pixelInsideDocument,
   polygonFillPoints,
+  rasterizeLayerFxInDocument,
   rasterizeLayerInDocument,
   rectFilledPoints,
   rectOutlinePoints,
@@ -159,6 +164,7 @@ import {
   type Point,
   type SamplingMode,
   type SelectionCombineMode,
+  type SelectionRect,
   type SelectionShapeType,
   type ShadingMode,
   type ShapeMode,
@@ -169,14 +175,16 @@ import {
 } from './editor/model'
 import {
   applyWatermarkRgba,
-  buildSpriteSheetJsonMetadata,
+  buildSpriteSheetMetadataFormatted,
+  composeSpriteSheetRgba,
   computeTrimBounds,
   cropRgba,
   downloadBlob,
   encodeAnimatedGifBlob,
   encodeImageByFormat,
+  encodeIndexedPngBlob,
+  encodePalettePngBlob,
   encodePng,
-  encodeSpriteSheetPng,
   exportFilename,
   orderFramesByDirection,
   pngFilename,
@@ -192,23 +200,18 @@ import {
 import { Icon, type IconName } from './editor/icons'
 import {
   clearPersistedClipboard,
-  deleteProjectFromGallery,
   deserializeDocument,
-  duplicateProjectInGallery,
-  emptyTrash,
   loadCustomBrushes,
+  loadCustomObjects,
   loadGalleryEntries,
   loadPersistedClipboard,
   loadToolPresets,
   loadTrashEntries,
   loadWorkspacePrefs,
-  permanentlyDeleteFromTrash,
-  renameProjectInGallery,
-  restoreProjectFromTrash,
   saveCustomBrushes,
+  saveCustomObjects,
   savePersistedClipboard,
   saveProjectToGallery,
-  saveProjectToGalleryChecked,
   saveToolPresets,
   saveWorkspacePrefs,
   serializeDocument,
@@ -231,6 +234,20 @@ import {
   type RecoverySnapshotRecord,
 } from './editor/storage'
 import { decodePxBinary, encodePxBinary } from './editor/pxFormat'
+import {
+  decodeAsepriteDocument,
+  decodeAsepritePalette,
+  decodePsdDocument,
+  decodePxbrBytes,
+  decodePxpcBytes,
+  encodeAsepriteBytes,
+  encodePsdBytes,
+  encodePxbrBytes,
+  encodePxpcBytes,
+  exportGplPalette,
+  exportPalPalette,
+  extractPaletteFromRgba,
+} from './editor/formats'
 import { ColorPickerModal } from './editor/components/ColorPickerModal'
 import {
   ExportModal,
@@ -287,8 +304,11 @@ import {
   applyPostProcessingPipeline,
   applySelectionTransformToMaterializedCel,
   captureCustomBrushFromWorking,
+  captureCustomObjectFromWorking,
   computeHistogram,
   cubicBezierPoints,
+  evaluatePressureCurve,
+  parsePaletteFileText,
   rasterizeTextToWorking,
   reduceDocumentPalette,
   regularPolygonPoints,
@@ -300,7 +320,9 @@ import {
   snapPointToPixelAngle,
   stabilizePoint,
   stampCustomBrush,
+  stampCustomObject,
   type CustomBrushStamp,
+  type CustomObjectStamp,
   type LevelsChannel,
   type LiquifyMode,
   type PerspectiveCorners,
@@ -314,7 +336,7 @@ import {
   ensureTilesetForTilemapLayer,
   eraseTileInWorking,
   exportTilesetPngBlob,
-  extractTileAtGrid,
+  extractExtractedTileAtGrid,
   extractUniqueTilesFromWorking,
   floodFillTileGrid,
   reorderTileInTileset,
@@ -353,6 +375,7 @@ interface StrokeSession {
   readonly actingAsEraser: boolean
   readonly alphaLock: boolean
   readonly pixelPerfect: boolean
+  readonly strokeAutoAa: boolean
   readonly selectionMask: Uint8Array | null
   readonly label: string
   readonly compositor: StrokeCompositor
@@ -360,6 +383,7 @@ interface StrokeSession {
   readonly origin: Point
   readonly rawPoints: Point[]
   last: Point
+  lastCustomBrushPoint: Point | null
 }
 
 interface LineCurveSession {
@@ -483,11 +507,18 @@ const DEFAULT_PREFS: WorkspacePreferences = {
   longPressEyedropper: true,
   pencilSqueezeMode: 'tool-customization',
   pencilDoubleTapAction: 'eraser',
+  pressureSizeEnabled: true,
+  pressureDitherEnabled: false,
+  pressureCurve: 'linear',
+  pressureCurveGamma: 1,
   onionSkin: {
     enabled: false,
     backward: 1,
     forward: 1,
     opacity: 35,
+    backwardColor: '#3b82f6',
+    forwardColor: '#22c55e',
+    loopWrap: false,
   },
   layerFlashEnabled: true,
 }
@@ -636,6 +667,11 @@ export default function App() {
     loadCustomBrushes<CustomBrushStamp>(),
   )
   const [activeCustomBrushId, setActiveCustomBrushId] = useState<string | null>(null)
+  const [customObjects, setCustomObjects] = useState<CustomObjectStamp[]>(() =>
+    loadCustomObjects<CustomObjectStamp>(),
+  )
+  const [activeCustomObjectId, setActiveCustomObjectId] = useState<string | null>(null)
+  const [strokeAutoAa, setStrokeAutoAa] = useState(false)
   const [paletteLocked, setPaletteLocked] = useState(false)
   const [trashEntries, setTrashEntries] = useState<SavedProjectEntry[]>(() => loadTrashEntries())
   const [tileToolMode, setTileToolMode] = useState<TileToolMode>('pixel')
@@ -696,13 +732,16 @@ export default function App() {
   } | null>(null)
   const moveSessionRef = useRef<{
     origin: Point
-    baseWorking: WorkingPixelBuffer
+    baseWorking: WorkingPixelBuffer | null
     baseOffsetX: number
     baseOffsetY: number
     baseOffCanvas: readonly OffCanvasPixel[]
-    previewWorking: WorkingPixelBuffer
-    compositor: StrokeCompositor
-    celId: Id
+    previewWorking: WorkingPixelBuffer | null
+    compositor: StrokeCompositor | null
+    celId: Id | null
+    groupLayerIds: readonly Id[] | null
+    movingBounds: SelectionRect | null
+    excludeLayerIds: ReadonlySet<Id>
     lastDx: number
     lastDy: number
     selectionSnapshot: EditorSelection | null
@@ -785,6 +824,12 @@ export default function App() {
   const snapToGuidesRef = useRef(snapToGuides)
   const customBrushesRef = useRef(customBrushes)
   const activeCustomBrushIdRef = useRef(activeCustomBrushId)
+  const customObjectsRef = useRef(customObjects)
+  const activeCustomObjectIdRef = useRef(activeCustomObjectId)
+  const strokeAutoAaRef = useRef(strokeAutoAa)
+  const playDirectionRef = useRef<1 | -1>(1)
+  const playLoopCountRef = useRef(0)
+  const osClipboardHandledAtRef = useRef(0)
   const tileToolModeRef = useRef(tileToolMode)
   const activeTileRef = useRef(activeTile)
   const customGridRef = useRef(customGrid)
@@ -856,6 +901,9 @@ export default function App() {
   useEffect(() => { snapToGuidesRef.current = snapToGuides }, [snapToGuides])
   useEffect(() => { customBrushesRef.current = customBrushes }, [customBrushes])
   useEffect(() => { activeCustomBrushIdRef.current = activeCustomBrushId }, [activeCustomBrushId])
+  useEffect(() => { customObjectsRef.current = customObjects }, [customObjects])
+  useEffect(() => { activeCustomObjectIdRef.current = activeCustomObjectId }, [activeCustomObjectId])
+  useEffect(() => { strokeAutoAaRef.current = strokeAutoAa }, [strokeAutoAa])
   useEffect(() => { tileToolModeRef.current = tileToolMode }, [tileToolMode])
   useEffect(() => { activeTileRef.current = activeTile }, [activeTile])
   useEffect(() => { customGridRef.current = customGrid }, [customGrid])
@@ -875,6 +923,7 @@ export default function App() {
   useEffect(() => { trashEntriesRef.current = trashEntries }, [trashEntries])
   useEffect(() => { saveToolPresets(toolPresets) }, [toolPresets])
   useEffect(() => { saveCustomBrushes(customBrushes) }, [customBrushes])
+  useEffect(() => { saveCustomObjects(customObjects) }, [customObjects])
   useEffect(() => {
     if (tool !== 'selection' || selectionType !== 'polygon') {
       polygonDraftRef.current = []
@@ -1052,35 +1101,103 @@ export default function App() {
     perspectiveGuides,
   ])
 
-  // Main animation playback timer (respects active frame tag loop range and speed multiplier)
+  useEffect(() => {
+    if (isPlaying) {
+      playDirectionRef.current = 1
+      playLoopCountRef.current = 0
+    }
+  }, [isPlaying, activeTagId])
+
+  // Main animation playback timer (respects active frame tag loop range, direction, loopCount, and speed multiplier)
   useEffect(() => {
     if (!isPlaying || documentModel.frames.length <= 1) return
     const currentFrame = documentModel.frames.find((f) => f.id === documentModel.activeFrameId)
     const rawDelay = currentFrame?.durationMs ?? 120
     const delay = Math.max(16, Math.round(rawDelay / Math.max(0.2, animationSpeedMultiplier)))
     const timer = window.setTimeout(() => {
-      setHistory((current) => {
-        const doc = current.present.document
-        const frames = doc.frames
-        if (frames.length <= 1) return current
-        const tag =
-          activeTagIdRef.current !== null
-            ? getAllFrameTags(doc).find((t) => t.id === activeTagIdRef.current)
-            : undefined
-        const loopStart = tag !== undefined ? Math.max(0, Math.min(frames.length - 1, tag.start)) : 0
-        const loopEnd = tag !== undefined ? Math.max(loopStart, Math.min(frames.length - 1, tag.end)) : frames.length - 1
-        const idx = frames.findIndex((f) => f.id === doc.activeFrameId)
-        const nextIdx = idx < loopStart || idx >= loopEnd ? loopStart : idx + 1
-        const nextFrame = frames[nextIdx]
-        if (nextFrame === undefined) return current
-        return {
-          ...current,
-          present: {
-            ...current.present,
-            document: setActiveFrame(doc, nextFrame.id),
-          },
+      const doc = historyRef.current.present.document
+      const frames = doc.frames
+      if (frames.length <= 1) return
+      const tag =
+        activeTagIdRef.current !== null
+          ? getAllFrameTags(doc).find((t) => t.id === activeTagIdRef.current)
+          : undefined
+      const loopStart = tag !== undefined ? Math.max(0, Math.min(frames.length - 1, tag.start)) : 0
+      const loopEnd = tag !== undefined ? Math.max(loopStart, Math.min(frames.length - 1, tag.end)) : frames.length - 1
+      const direction: TagDirection = tag?.direction ?? 'forward'
+      const maxLoops = tag?.loopCount ?? 0
+      const idx = frames.findIndex((f) => f.id === doc.activeFrameId)
+
+      let nextIdx = loopStart
+      if (loopStart === loopEnd) {
+        playLoopCountRef.current += 1
+        if (maxLoops > 0 && playLoopCountRef.current >= maxLoops) {
+          setIsPlaying(false)
+          return
         }
-      })
+        nextIdx = loopStart
+      } else if (direction === 'forward') {
+        if (idx < loopStart || idx > loopEnd) {
+          nextIdx = loopStart
+        } else if (idx >= loopEnd) {
+          playLoopCountRef.current += 1
+          if (maxLoops > 0 && playLoopCountRef.current >= maxLoops) {
+            setIsPlaying(false)
+            return
+          }
+          nextIdx = loopStart
+        } else {
+          nextIdx = idx + 1
+        }
+      } else if (direction === 'reverse') {
+        if (idx < loopStart || idx > loopEnd) {
+          nextIdx = loopEnd
+        } else if (idx <= loopStart) {
+          playLoopCountRef.current += 1
+          if (maxLoops > 0 && playLoopCountRef.current >= maxLoops) {
+            setIsPlaying(false)
+            return
+          }
+          nextIdx = loopEnd
+        } else {
+          nextIdx = idx - 1
+        }
+      } else {
+        // ping-pong
+        if (idx < loopStart || idx > loopEnd) {
+          playDirectionRef.current = 1
+          nextIdx = loopStart
+        } else if (playDirectionRef.current === 1) {
+          if (idx >= loopEnd) {
+            playDirectionRef.current = -1
+            nextIdx = Math.max(loopStart, loopEnd - 1)
+          } else {
+            nextIdx = idx + 1
+          }
+        } else {
+          if (idx <= loopStart) {
+            playLoopCountRef.current += 1
+            if (maxLoops > 0 && playLoopCountRef.current >= maxLoops) {
+              setIsPlaying(false)
+              return
+            }
+            playDirectionRef.current = 1
+            nextIdx = Math.min(loopEnd, loopStart + 1)
+          } else {
+            nextIdx = idx - 1
+          }
+        }
+      }
+
+      const nextFrame = frames[nextIdx]
+      if (nextFrame === undefined) return
+      setHistory((current) => ({
+        ...current,
+        present: {
+          ...current.present,
+          document: setActiveFrame(current.present.document, nextFrame.id),
+        },
+      }))
     }, delay)
     return () => window.clearTimeout(timer)
   }, [isPlaying, documentModel.activeFrameId, documentModel.frames, animationSpeedMultiplier])
@@ -1295,6 +1412,109 @@ export default function App() {
     return findCel(current.document, current.activeLayerId, current.document.activeFrameId)
   }, [])
 
+  const writeRgbaToOsClipboard = useCallback(async (rgba: Uint8ClampedArray, w: number, h: number) => {
+    try {
+      if (
+        typeof navigator === 'undefined' ||
+        typeof navigator.clipboard?.write !== 'function' ||
+        typeof ClipboardItem === 'undefined'
+      ) {
+        return
+      }
+      const pngBlob = await encodePng(rgba, w, h)
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngBlob })])
+    } catch {
+      // Ignore permission / headless browser restrictions and keep internal clipboard intact
+    }
+  }, [])
+
+  const pasteOsImageBlob = useCallback(
+    async (blob: Blob) => {
+      try {
+        let imgW = 0
+        let imgH = 0
+        let rawPixels: Uint8ClampedArray | null = null
+        if (typeof createImageBitmap === 'function') {
+          const bmp = await createImageBitmap(blob)
+          imgW = bmp.width
+          imgH = bmp.height
+          const canvas = document.createElement('canvas')
+          canvas.width = imgW
+          canvas.height = imgH
+          const ctx = canvas.getContext('2d')
+          if (ctx !== null) {
+            ctx.drawImage(bmp, 0, 0)
+            rawPixels = new Uint8ClampedArray(ctx.getImageData(0, 0, imgW, imgH).data)
+          }
+          bmp.close?.()
+        } else {
+          const url = URL.createObjectURL(blob)
+          try {
+            const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+              const el = new Image()
+              el.onload = () => resolve(el)
+              el.onerror = () => reject(new Error('Failed to decode clipboard image'))
+              el.src = url
+            })
+            imgW = img.naturalWidth
+            imgH = img.naturalHeight
+            const canvas = document.createElement('canvas')
+            canvas.width = imgW
+            canvas.height = imgH
+            const ctx = canvas.getContext('2d')
+            if (ctx !== null) {
+              ctx.drawImage(img, 0, 0)
+              rawPixels = new Uint8ClampedArray(ctx.getImageData(0, 0, imgW, imgH).data)
+            }
+          } finally {
+            URL.revokeObjectURL(url)
+          }
+        }
+        if (rawPixels === null || imgW <= 0 || imgH <= 0) return
+
+        const osClip: PixelClipboard = {
+          width: imgW,
+          height: imgH,
+          indices: new Uint8Array(imgW * imgH),
+          rgbaData: rawPixels,
+        }
+        setClipboard(osClip)
+        const current = historyRef.current.present
+        if (isLayerEffectivelyLocked(current.document, current.activeLayerId)) {
+          notify('Layer is locked')
+          return
+        }
+        const cel = findActiveCel(current)
+        if (cel === null || (cel.buffer.kind !== 'indexed8' && cel.buffer.kind !== 'rgba8')) return
+        const { working, preservedOffCanvas } = materializeCelForCanvasEdit(current.document, cel)
+        const destX = selectionRef.current?.rect.x ?? 0
+        const destY = selectionRef.current?.rect.y ?? 0
+        savePersistedClipboard(imgW, imgH, destX, destY, rawPixels)
+        setHasPersistedClipboard(true)
+        pasteClipboardIntoWorking(
+          working,
+          current.document.canvas.width,
+          current.document.canvas.height,
+          osClip,
+          destX,
+          destY,
+          current.document.palette,
+        )
+        commitDocument(
+          syncLinkedCelBuffer(current.document, cel.id, commitWorkingBuffer(working), {
+            offsetX: 0,
+            offsetY: 0,
+            offCanvasPixels: preservedOffCanvas,
+          }),
+          `Paste ${imgW}×${imgH} OS image`,
+        )
+      } catch {
+        notify('Could not read image from OS clipboard')
+      }
+    },
+    [commitDocument, findActiveCel, notify],
+  )
+
   const handleCopySelection = useCallback(() => {
     if (selection === null) return
     const current = historyRef.current.present
@@ -1309,19 +1529,21 @@ export default function App() {
       current.document.palette,
     )
     setClipboard(clip)
+    const rgbaForClip = clip.rgbaData ?? new Uint8ClampedArray(clip.width * clip.height * 4)
     const res = savePersistedClipboard(
       clip.width,
       clip.height,
       selection.rect.x,
       selection.rect.y,
-      clip.rgba,
+      rgbaForClip,
     )
     setHasPersistedClipboard(res.ok || hasPersistedClipboard)
     if (!res.ok && res.quotaExceeded) {
       setStorageQuotaError(res.error ?? 'Storage quota exceeded while saving clipboard')
     }
+    void writeRgbaToOsClipboard(rgbaForClip, clip.width, clip.height)
     notify(`Copied ${selection.rect.width}×${selection.rect.height} selection`)
-  }, [selection, findActiveCel, notify, hasPersistedClipboard])
+  }, [selection, findActiveCel, notify, hasPersistedClipboard, writeRgbaToOsClipboard])
 
   const handleCutSelection = useCallback(() => {
     if (selection === null) return
@@ -1341,14 +1563,16 @@ export default function App() {
       current.document.palette,
     )
     setClipboard(clip)
+    const rgbaForClip = clip.rgbaData ?? new Uint8ClampedArray(clip.width * clip.height * 4)
     const res = savePersistedClipboard(
       clip.width,
       clip.height,
       selection.rect.x,
       selection.rect.y,
-      clip.rgba,
+      rgbaForClip,
     )
     setHasPersistedClipboard(res.ok || hasPersistedClipboard)
+    void writeRgbaToOsClipboard(rgbaForClip, clip.width, clip.height)
     clearSelectionInWorking(
       working,
       current.document.canvas.width,
@@ -1369,7 +1593,7 @@ export default function App() {
       }),
       'Cut selection',
     )
-  }, [selection, findActiveCel, commitDocument, notify, hasPersistedClipboard])
+  }, [selection, findActiveCel, commitDocument, notify, hasPersistedClipboard, writeRgbaToOsClipboard])
 
   const handleClearSelection = useCallback(() => {
     if (selection === null) return
@@ -1411,8 +1635,8 @@ export default function App() {
         ? {
             width: persisted.width,
             height: persisted.height,
-            pixels: new Uint8Array(persisted.width * persisted.height),
-            rgba: persisted.rgba,
+            indices: new Uint8Array(persisted.width * persisted.height),
+            rgbaData: persisted.rgba,
           }
         : null)
     if (sourceClip === null) return
@@ -1519,6 +1743,19 @@ export default function App() {
       }
       return false
     }
+    const onPaste = (event: ClipboardEvent): void => {
+      if (isTyping(event.target)) return
+      const items = Array.from(event.clipboardData?.items ?? [])
+      const imgItem = items.find((item) => item.type.startsWith('image/'))
+      if (imgItem !== undefined) {
+        const blob = imgItem.getAsFile()
+        if (blob !== null) {
+          event.preventDefault()
+          osClipboardHandledAtRef.current = performance.now()
+          void pasteOsImageBlob(blob)
+        }
+      }
+    }
     const onKeyDown = (event: KeyboardEvent): void => {
       if (isTyping(event.target)) return
       const modifier = event.ctrlKey || event.metaKey
@@ -1554,6 +1791,24 @@ export default function App() {
           event.preventDefault()
           handlePasteSelection()
           return
+        }
+        if (typeof navigator !== 'undefined' && typeof navigator.clipboard?.read === 'function') {
+          window.setTimeout(() => {
+            if (performance.now() - osClipboardHandledAtRef.current < 150) return
+            void navigator.clipboard
+              .read()
+              .then(async (clipItems) => {
+                for (const item of clipItems) {
+                  const imgType = item.types.find((t) => t.startsWith('image/'))
+                  if (imgType !== undefined) {
+                    const blob = await item.getType(imgType)
+                    await pasteOsImageBlob(blob)
+                    break
+                  }
+                }
+              })
+              .catch(() => {})
+          }, 30)
         }
       }
       if (modifier && key === 't') {
@@ -1645,9 +1900,11 @@ export default function App() {
       if (event.code === 'Space') spaceRef.current = false
       if (event.key === 'Shift') shiftKeyRef.current = false
     }
+    window.addEventListener('paste', onPaste)
     window.addEventListener('keydown', onKeyDown)
     window.addEventListener('keyup', onKeyUp)
     return () => {
+      window.removeEventListener('paste', onPaste)
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('keyup', onKeyUp)
     }
@@ -1660,6 +1917,7 @@ export default function App() {
     handleCutSelection,
     handleClearSelection,
     handlePasteSelection,
+    pasteOsImageBlob,
     handleSelectAllLayerContent,
     commitPolygonSelection,
     cancelPolygonSelection,
@@ -1969,7 +2227,7 @@ export default function App() {
     setStatus('Transform cancelled')
   }
 
-  function beginStroke(point: Point): void {
+  function beginStroke(point: Point, pressure = 1): void {
     const current = historyRef.current.present
     const layer = current.document.layers[current.activeLayerId]
     if (layer?.kind === 'reference' || layer?.kind === 'group') {
@@ -2025,6 +2283,19 @@ export default function App() {
     let colorDocument = resolution?.document ?? current.document
     const paletteIndex = opacityParams.paletteIndex
     const size = brushSizeRef.current
+    const clampedPressure = Math.max(0.05, Math.min(1, Number.isFinite(pressure) ? pressure : 1))
+    const pressureCurveVal = evaluatePressureCurve(
+      clampedPressure,
+      prefsRef.current.pressureCurve ?? 'linear',
+      prefsRef.current.pressureCurveGamma ?? 1,
+    )
+    const effectiveStrokeSize =
+      (prefsRef.current.pressureSizeEnabled ?? true) &&
+      clampedPressure < 0.99 &&
+      activeTool !== 'line' &&
+      activeTool !== 'rect'
+        ? Math.max(1, Math.round(size * pressureCurveVal))
+        : size
     const opacity = opacityParams.opacity
     const activeBrushMode = erasing
       ? brushModeRef.current === 'round'
@@ -2033,7 +2304,13 @@ export default function App() {
           ? 'custom'
           : 'square'
       : brushModeRef.current
-    const activeDither = ditherPatternRef.current
+    const baseDither = ditherPatternRef.current
+    const activeDither =
+      (prefsRef.current.pressureDitherEnabled ?? false) &&
+      clampedPressure < 0.85 &&
+      activeTool === 'brush'
+        ? 'bayer-4x4'
+        : baseDither
     const activeShading = erasing ? 'off' : shadingModeRef.current
     const selectionMask = selectionRef.current?.mask ?? null
     const isBase = isBaseLayer(colorDocument, current.activeLayerId)
@@ -2062,8 +2339,12 @@ export default function App() {
     const baseWorking = needsBase
       ? createWorkingFromImmutable(commitWorkingBuffer(working))
       : null
+    const activeObjectStamp =
+      activeTool === 'brush' && !erasing && activeCustomObjectIdRef.current !== null
+        ? (customObjectsRef.current.find((o) => o.id === activeCustomObjectIdRef.current) ?? null)
+        : null
     const customStamp =
-      activeBrushMode === 'custom'
+      activeObjectStamp === null && activeBrushMode === 'custom'
         ? (customBrushesRef.current.find((b) => b.id === activeCustomBrushIdRef.current) ??
             customBrushesRef.current[0] ??
             null)
@@ -2102,6 +2383,7 @@ export default function App() {
         )
       : undefined
 
+    let stampedCustomAtOrigin = false
     if (pixelInsideDocument(colorDocument, point)) {
       if (activeTool === 'liquify') {
         applyLiquifyBrush(
@@ -2110,7 +2392,7 @@ export default function App() {
           colorDocument.canvas.height,
           point,
           point,
-          { mode: liquifyModeRef.current, size, intensity: liquifyIntensityRef.current },
+          { mode: liquifyModeRef.current, size: effectiveStrokeSize, intensity: liquifyIntensityRef.current },
           colorDocument,
           selectionMask,
         )
@@ -2137,12 +2419,26 @@ export default function App() {
             strokeActiveAlpha,
           )
         }
+      } else if (activeObjectStamp !== null) {
+        const res = stampCustomObject(
+          working,
+          point.x,
+          point.y,
+          activeObjectStamp,
+          colorDocument,
+          alphaLock,
+          selectionMask,
+          opacity,
+          blendCtx,
+        )
+        colorDocument = res.document
+        stampedCustomAtOrigin = true
       } else if (activeTool === 'brush' && activeBrushMode === 'blur') {
         const res = applyBlurStamp(
           working,
           point.x,
           point.y,
-          size,
+          effectiveStrokeSize,
           colorDocument.canvas.width,
           colorDocument.canvas.height,
           colorDocument,
@@ -2166,11 +2462,12 @@ export default function App() {
           blendCtx,
         )
         colorDocument = res.document
+        stampedCustomAtOrigin = true
       } else {
         paintWithSymmetry(
           working,
           point,
-          isContour ? 1 : size,
+          isContour ? 1 : effectiveStrokeSize,
           paletteIndex,
           colorDocument.canvas.width,
           colorDocument.canvas.height,
@@ -2217,23 +2514,25 @@ export default function App() {
       ? zeroOpacityErase
         ? 'Erase (0% opacity)'
         : 'Erase'
-      : activeTool === 'liquify'
-        ? `Liquify (${liquifyModeRef.current})`
-        : activeTool === 'line'
-          ? lineCurveModeRef.current
-            ? 'Bezier Curve'
-            : 'Line'
-          : activeTool === 'rect'
-            ? shapeModeRef.current.startsWith('polygon')
-              ? 'Polygon'
-              : 'Shape'
-            : activeBrushMode === 'blur'
-              ? 'Blur stroke'
-              : isContour
-                ? 'Contour fill'
-                : activeShading !== 'off'
-                  ? `Shade (${activeShading})`
-                  : 'Brush stroke'
+      : activeObjectStamp !== null
+        ? `Stamp ${activeObjectStamp.name}`
+        : activeTool === 'liquify'
+          ? `Liquify (${liquifyModeRef.current})`
+          : activeTool === 'line'
+            ? lineCurveModeRef.current
+              ? 'Bezier Curve'
+              : 'Line'
+            : activeTool === 'rect'
+              ? shapeModeRef.current.startsWith('polygon')
+                ? 'Polygon'
+                : 'Shape'
+              : activeBrushMode === 'blur'
+                ? 'Blur stroke'
+                : isContour
+                  ? 'Contour fill'
+                  : activeShading !== 'off'
+                    ? `Shade (${activeShading})`
+                    : 'Brush stroke'
 
     strokeRef.current = {
       working,
@@ -2262,6 +2561,7 @@ export default function App() {
       actingAsEraser: erasing,
       alphaLock,
       pixelPerfect: isPixelPerfect,
+      strokeAutoAa: strokeAutoAaRef.current,
       selectionMask,
       label,
       compositor,
@@ -2269,6 +2569,7 @@ export default function App() {
       origin: point,
       rawPoints: [point],
       last: point,
+      lastCustomBrushPoint: stampedCustomAtOrigin ? point : null,
     }
 
     renderCompositeToCanvas(compositor.renderPreview())
@@ -2286,7 +2587,7 @@ export default function App() {
     })
   }
 
-  function continueStroke(rawPoint: Point): void {
+  function continueStroke(rawPoint: Point, pressure = 1): void {
     const session = strokeRef.current
     if (session === null) return
     const { width: docWidth, height: docHeight } = session.colorDocument.canvas
@@ -2295,13 +2596,33 @@ export default function App() {
         ? stabilizePoint(session.last, rawPoint, stabilizerRef.current)
         : rawPoint
 
+    const clampedPressure = Math.max(0.05, Math.min(1, Number.isFinite(pressure) ? pressure : 1))
+    const pressureCurveVal = evaluatePressureCurve(
+      clampedPressure,
+      prefsRef.current.pressureCurve ?? 'linear',
+      prefsRef.current.pressureCurveGamma ?? 1,
+    )
+    const activeStrokeBrushSize =
+      (prefsRef.current.pressureSizeEnabled ?? true) &&
+      clampedPressure < 0.99 &&
+      session.tool !== 'line' &&
+      session.tool !== 'rect'
+        ? Math.max(1, Math.round(session.brushSize * pressureCurveVal))
+        : session.brushSize
+    const stepDither =
+      (prefsRef.current.pressureDitherEnabled ?? false) &&
+      clampedPressure < 0.85 &&
+      session.tool === 'brush'
+        ? ('bayer-4x4' as const)
+        : session.ditherPattern
+
     const stampTileWrap =
       session.tileWrap !== null
         ? { tileWidth: session.tileWrap.width, tileHeight: session.tileWrap.height }
         : null
     const stampOpts = {
       shape: session.brushMode === 'contour' ? ('square' as const) : session.brushMode,
-      ditherPattern: session.ditherPattern,
+      ditherPattern: stepDither,
       shading: session.shadingMode,
       selectionMask: session.selectionMask,
       blendCtx: session.blendCtx,
@@ -2315,6 +2636,11 @@ export default function App() {
       watercolor: session.watercolor,
     }
     let painted = false
+
+    const activeObjectStamp =
+      session.tool === 'brush' && !session.actingAsEraser && activeCustomObjectIdRef.current !== null
+        ? (customObjectsRef.current.find((o) => o.id === activeCustomObjectIdRef.current) ?? null)
+        : null
 
     if (session.tool === 'liquify') {
       const targets = applySymmetryPoint(
@@ -2339,7 +2665,7 @@ export default function App() {
             pp,
             {
               mode: liquifyModeRef.current,
-              size: session.brushSize,
+              size: activeStrokeBrushSize,
               intensity: liquifyIntensityRef.current,
             },
             session.colorDocument,
@@ -2425,6 +2751,27 @@ export default function App() {
         }
       }
       painted = true
+    } else if (activeObjectStamp !== null) {
+      const minSpacing = Math.max(activeObjectStamp.width, activeObjectStamp.height)
+      if (
+        session.lastCustomBrushPoint === null ||
+        Math.hypot(point.x - session.lastCustomBrushPoint.x, point.y - session.lastCustomBrushPoint.y) >= minSpacing
+      ) {
+        const res = stampCustomObject(
+          session.working,
+          point.x,
+          point.y,
+          activeObjectStamp,
+          session.colorDocument,
+          session.alphaLock,
+          session.selectionMask,
+          session.opacity,
+          session.blendCtx,
+        )
+        session.colorDocument = res.document
+        session.lastCustomBrushPoint = point
+        if (res.changed) painted = true
+      }
     } else if (session.brushMode === 'blur') {
       const isBase = isBaseLayer(session.colorDocument, historyRef.current.present.activeLayerId)
       for (const sample of linePoints(session.last, point)) {
@@ -2432,7 +2779,7 @@ export default function App() {
           session.working,
           sample.x,
           sample.y,
-          session.brushSize,
+          activeStrokeBrushSize,
           docWidth,
           docHeight,
           session.colorDocument,
@@ -2449,20 +2796,29 @@ export default function App() {
         customBrushesRef.current.find((b) => b.id === activeCustomBrushIdRef.current) ??
         customBrushesRef.current[0]
       if (stamp !== undefined) {
-        const res = stampCustomBrush(
-          session.working,
-          point.x,
-          point.y,
-          stamp,
-          session.colorDocument,
-          session.alphaLock,
-          session.actingAsEraser,
-          session.selectionMask,
-          session.opacity,
-          session.blendCtx,
-        )
-        session.colorDocument = res.document
-        if (res.changed) painted = true
+        const isAligned = stamp.spacingMode === 'aligned'
+        const minSpacing = Math.max(1, stamp.spacingPx ?? Math.max(1, stamp.width))
+        const distFromLast =
+          session.lastCustomBrushPoint === null
+            ? Infinity
+            : Math.hypot(point.x - session.lastCustomBrushPoint.x, point.y - session.lastCustomBrushPoint.y)
+        if (!isAligned || distFromLast >= minSpacing) {
+          const res = stampCustomBrush(
+            session.working,
+            point.x,
+            point.y,
+            stamp,
+            session.colorDocument,
+            session.alphaLock,
+            session.actingAsEraser,
+            session.selectionMask,
+            session.opacity,
+            session.blendCtx,
+          )
+          session.colorDocument = res.document
+          session.lastCustomBrushPoint = point
+          if (res.changed) painted = true
+        }
       }
     } else if (session.pixelPerfect && session.baseWorking !== null) {
       for (const pt of linePoints(session.last, point)) {
@@ -2504,7 +2860,7 @@ export default function App() {
           paintWithSymmetry(
             session.working,
             sample,
-            session.brushMode === 'contour' ? 1 : session.brushSize,
+            session.brushMode === 'contour' ? 1 : activeStrokeBrushSize,
             session.paletteIndex,
             docWidth,
             docHeight,
@@ -2634,6 +2990,23 @@ export default function App() {
       redrawLineCurveSession(nextCurve)
       notify('Drag curve handles, press Enter or Apply to commit')
       return
+    }
+
+    if (
+      session.strokeAutoAa &&
+      !session.actingAsEraser &&
+      (session.tool === 'brush' || session.tool === 'line' || session.tool === 'rect')
+    ) {
+      const aaRes = applyAutoAntiAliasing(
+        session.working,
+        session.colorDocument.canvas.width,
+        session.colorDocument.canvas.height,
+        session.colorDocument,
+        { corners: ['tl', 'tr', 'bl', 'br'], intensity: 55 },
+        isBaseLayer(session.colorDocument, historyRef.current.present.activeLayerId),
+        session.selectionMask,
+      )
+      session.colorDocument = aaRes.document
     }
 
     if (
@@ -3085,7 +3458,7 @@ export default function App() {
         const { working, preservedOffCanvas } = materializeCelForCanvasEdit(documentModel, cel)
         const mode = tileToolModeRef.current
         if (mode === 'tile-eyedropper') {
-          const picked = extractTileAtGrid(working, width, height, gx, gy, cfg.tileWidth, cfg.tileHeight, documentModel)
+          const picked = extractExtractedTileAtGrid(working, width, height, gx, gy, cfg.tileWidth, cfg.tileHeight, documentModel)
           setActiveTile(picked)
           setSelectedTileIds([picked.id])
           setTileToolMode('tile-brush')
@@ -3302,13 +3675,54 @@ export default function App() {
 
     if (toolRef.current === 'move') {
       const current = historyRef.current.present
-      const cel = findActiveCel(current)
-      if (cel === null || (cel.buffer.kind !== 'indexed8' && cel.buffer.kind !== 'rgba8')) return
       if (isLayerEffectivelyLocked(current.document, current.activeLayerId)) {
         setStatus('Layer is locked')
         return
       }
+      const activeLayerNode = current.document.layers[current.activeLayerId]
       const selectionSnapshot = selectionRef.current
+      if (activeLayerNode?.kind === 'group' && selectionSnapshot === null) {
+        const collectLeaves = (rootId: Id): Id[] => {
+          const node = current.document.layers[rootId]
+          if (!node) return []
+          if (node.kind !== 'group') return [rootId]
+          const res: Id[] = []
+          for (const cid of node.children) res.push(...collectLeaves(cid))
+          return res
+        }
+        const groupLeaves = collectLeaves(current.activeLayerId)
+        if (groupLeaves.length === 0) {
+          setStatus('Group has no layers to move')
+          return
+        }
+        moveSessionRef.current = {
+          origin: point,
+          baseWorking: null,
+          baseOffsetX: 0,
+          baseOffsetY: 0,
+          baseOffCanvas: [],
+          previewWorking: null,
+          compositor: null,
+          celId: null,
+          groupLayerIds: groupLeaves,
+          movingBounds: computeLayerContentBounds(
+            current.document,
+            current.activeLayerId,
+            current.document.activeFrameId,
+          ),
+          excludeLayerIds: new Set(groupLeaves),
+          lastDx: 0,
+          lastDy: 0,
+          selectionSnapshot: null,
+        }
+        if (!event.currentTarget.hasPointerCapture(event.pointerId)) {
+          event.currentTarget.setPointerCapture(event.pointerId)
+        }
+        return
+      }
+
+      const cel = findActiveCel(current)
+      if (cel === null || (cel.buffer.kind !== 'indexed8' && cel.buffer.kind !== 'rgba8')) return
       if (selectionSnapshot !== null) {
         const { working, preservedOffCanvas } = materializeCelForCanvasEdit(current.document, cel)
         const previewWorking = createWorkingFromImmutable(commitWorkingBuffer(working))
@@ -3328,6 +3742,9 @@ export default function App() {
           previewWorking,
           compositor,
           celId: cel.id,
+          groupLayerIds: null,
+          movingBounds: selectionSnapshot.rect,
+          excludeLayerIds: new Set([current.activeLayerId]),
           lastDx: 0,
           lastDy: 0,
           selectionSnapshot,
@@ -3353,6 +3770,13 @@ export default function App() {
           previewWorking: baseWorking,
           compositor,
           celId: cel.id,
+          groupLayerIds: null,
+          movingBounds: computeLayerContentBounds(
+            current.document,
+            current.activeLayerId,
+            current.document.activeFrameId,
+          ),
+          excludeLayerIds: new Set([current.activeLayerId]),
           lastDx: 0,
           lastDy: 0,
           selectionSnapshot: null,
@@ -3367,7 +3791,15 @@ export default function App() {
     if (!event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.setPointerCapture(event.pointerId)
     }
-    beginStroke(point)
+    const downPressure =
+      event.pointerType === 'pen'
+        ? event.pressure > 0
+          ? event.pressure
+          : 0.5
+        : event.pointerType === 'touch' && event.pressure > 0 && event.pressure !== 0.5
+          ? event.pressure
+          : 1
+    beginStroke(point, downPressure)
   }
 
   function handlePointerMove(event: ReactPointerEvent<HTMLDivElement>): void {
@@ -3692,14 +4124,33 @@ export default function App() {
 
     if (moveSessionRef.current !== null) {
       const mv = moveSessionRef.current
-      const snappedPt = snapPointWithGuides(point, historyRef.current.present.document)
-      const dx = snappedPt.x - mv.origin.x
-      const dy = snappedPt.y - mv.origin.y
+      const doc = historyRef.current.present.document
+      const snappedPt = snapPointWithGuides(point, doc)
+      let dx = snappedPt.x - mv.origin.x
+      let dy = snappedPt.y - mv.origin.y
+      if (snapToGuidesRef.current && mv.movingBounds !== null) {
+        const crossSnap = findCrossLayerSnapDelta(
+          doc,
+          mv.excludeLayerIds,
+          {
+            ...mv.movingBounds,
+            x: mv.movingBounds.x + dx,
+            y: mv.movingBounds.y + dy,
+          },
+          2,
+        )
+        dx += crossSnap.x
+        dy += crossSnap.y
+      }
       if (dx === mv.lastDx && dy === mv.lastDy) return
       mv.lastDx = dx
       mv.lastDy = dy
-      if (mv.selectionSnapshot !== null) {
-        const current = historyRef.current.present
+      if (mv.groupLayerIds !== null) {
+        const movedDoc = moveDocumentCelsBy(doc, mv.groupLayerIds, [doc.activeFrameId], dx, dy)
+        renderCompositeToCanvas(compositeDocument(movedDoc, doc.activeFrameId))
+        return
+      }
+      if (mv.selectionSnapshot !== null && mv.baseWorking !== null && mv.previewWorking !== null && mv.compositor !== null) {
         const moved = applySelectionMoveToMaterializedCel(
           mv.baseWorking,
           mv.baseOffCanvas,
@@ -3708,18 +4159,30 @@ export default function App() {
           mv.selectionSnapshot,
           dx,
           dy,
-          current.document.palette,
+          doc.palette,
         )
         mv.previewWorking.copyFrom(moved.working)
         mv.compositor.setWorkingTransform(0, 0, moved.offCanvasPixels)
-      } else {
+      } else if (mv.compositor !== null) {
         mv.compositor.setWorkingTransform(mv.baseOffsetX + dx, mv.baseOffsetY + dy, mv.baseOffCanvas)
       }
-      renderCompositeToCanvas(mv.compositor.renderPreview())
+      if (mv.compositor !== null) {
+        renderCompositeToCanvas(mv.compositor.renderPreview())
+      }
       return
     }
 
-    if (strokeRef.current !== null) continueStroke(point)
+    if (strokeRef.current !== null) {
+      const movePressure =
+        event.pointerType === 'pen'
+          ? event.pressure > 0
+            ? event.pressure
+            : 0.5
+          : event.pointerType === 'touch' && event.pressure > 0 && event.pressure !== 0.5
+            ? event.pressure
+            : 1
+      continueStroke(point, movePressure)
+    }
   }
 
   function handlePointerUp(event: ReactPointerEvent<HTMLElement>, cancelled: boolean): void {
@@ -3917,7 +4380,18 @@ export default function App() {
         setStatus('Move cancelled')
       } else if (mv.lastDx !== 0 || mv.lastDy !== 0) {
         const current = historyRef.current.present
-        if (mv.selectionSnapshot !== null) {
+        if (mv.groupLayerIds !== null) {
+          commitDocument(
+            moveDocumentCelsBy(
+              current.document,
+              mv.groupLayerIds,
+              [current.document.activeFrameId],
+              mv.lastDx,
+              mv.lastDy,
+            ),
+            `Move group (${mv.lastDx}, ${mv.lastDy})`,
+          )
+        } else if (mv.selectionSnapshot !== null && mv.baseWorking !== null && mv.celId !== null) {
           const moved = applySelectionMoveToMaterializedCel(
             mv.baseWorking,
             mv.baseOffCanvas,
@@ -3937,7 +4411,7 @@ export default function App() {
             }),
             `Move selection (${mv.lastDx}, ${mv.lastDy})`,
           )
-        } else {
+        } else if (mv.celId !== null) {
           commitDocument(
             moveCelBy(current.document, mv.celId, mv.lastDx, mv.lastDy),
             `Move layer (${mv.lastDx}, ${mv.lastDy})`,
@@ -4083,16 +4557,55 @@ export default function App() {
 
   function handleImportPxBytes(bytes: Uint8Array, fileName: string): void {
     try {
-      const doc = decodePxBinary(bytes, fileName)
+      const lower = fileName.toLowerCase()
+      const titleHint = fileName.replace(/\.[^.]+$/, '') || 'Imported'
+      const doc =
+        lower.endsWith('.ase') || lower.endsWith('.aseprite')
+          ? decodeAsepriteDocument(bytes, titleHint)
+          : lower.endsWith('.psd')
+            ? decodePsdDocument(bytes, titleHint)
+            : decodePxBinary(bytes, fileName)
       handleOpenLoadedDocument(doc, fileName)
     } catch (error) {
-      notify(error instanceof Error ? error.message : 'Invalid .px file')
+      notify(error instanceof Error ? error.message : 'Invalid project file')
+    }
+  }
+
+  function handleExportAseprite(): void {
+    try {
+      const bytes = encodeAsepriteBytes(documentModel)
+      const blob = new Blob([bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer], {
+        type: 'application/octet-stream',
+      })
+      downloadBlob(blob, exportFilename(documentModel.meta.title, 'aseprite'))
+      notify('Exported .aseprite project')
+    } catch (error) {
+      notify(error instanceof Error ? error.message : '.aseprite export failed')
+    }
+  }
+
+  function handleExportPsd(): void {
+    try {
+      const bytes = encodePsdBytes(documentModel)
+      const blob = new Blob([bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer], {
+        type: 'application/octet-stream',
+      })
+      downloadBlob(blob, exportFilename(documentModel.meta.title, 'psd'))
+      notify('Exported Photoshop .psd')
+    } catch (error) {
+      notify(error instanceof Error ? error.message : '.psd export failed')
     }
   }
 
   function handleOpenProjectFile(file: File): void {
     const lower = file.name.toLowerCase()
-    if (lower.endsWith('.px') || lower.endsWith('.pxsq')) {
+    if (
+      lower.endsWith('.px') ||
+      lower.endsWith('.pxsq') ||
+      lower.endsWith('.ase') ||
+      lower.endsWith('.aseprite') ||
+      lower.endsWith('.psd')
+    ) {
       void file.arrayBuffer().then((buf) => {
         handleImportPxBytes(new Uint8Array(buf), file.name)
       })
@@ -4267,6 +4780,9 @@ export default function App() {
               offsetX: existingRef?.offsetX ?? 0,
               offsetY: existingRef?.offsetY ?? 0,
               scale: existingRef?.scale ?? 1,
+              ...(existingRef?.rotation !== undefined ? { rotation: existingRef.rotation } : {}),
+              ...(existingRef?.flipX !== undefined ? { flipX: existingRef.flipX } : {}),
+              ...(existingRef?.flipY !== undefined ? { flipY: existingRef.flipY } : {}),
             },
           }),
         },
@@ -4492,6 +5008,48 @@ export default function App() {
       { ...current, document: setLayerFxOutline(current.document, layerId, color) },
       color === null ? 'Layer FX outline OFF' : `Layer FX outline ${color.toUpperCase()}`,
     )
+  }
+
+  function handleToggleGroupMask(layerId: Id, value: boolean): void {
+    const current = historyRef.current.present
+    commitDocument(
+      { ...current, document: setLayerMetadata(current.document, layerId, { groupMask: value }) },
+      value ? 'Group mask ON' : 'Group mask OFF',
+    )
+  }
+
+  function handleChangeFxColorOverlay(layerId: Id, color: string | null): void {
+    const current = historyRef.current.present
+    commitDocument(
+      { ...current, document: setLayerMetadata(current.document, layerId, { fxColorOverlay: color }) },
+      color === null ? 'Color overlay OFF' : `Color overlay ${color.toUpperCase()}`,
+    )
+  }
+
+  function handleChangeFxPattern(layerId: Id, pattern: LayerPatternFx | null): void {
+    const current = historyRef.current.present
+    commitDocument(
+      { ...current, document: setLayerMetadata(current.document, layerId, { fxPattern: pattern }) },
+      pattern === null ? 'Pattern FX OFF' : `Pattern FX (${pattern})`,
+    )
+  }
+
+  function handleToggleFxAntiAlias(layerId: Id, value: boolean): void {
+    const current = historyRef.current.present
+    commitDocument(
+      { ...current, document: setLayerMetadata(current.document, layerId, { fxAntiAlias: value }) },
+      value ? 'Layer Anti-Alias ON' : 'Layer Anti-Alias OFF',
+    )
+  }
+
+  function handleRasterizeLayerFx(layerId: Id): void {
+    const current = historyRef.current.present
+    const res = rasterizeLayerFxInDocument(current.document, layerId)
+    if (res === null) {
+      notify('No active FX to rasterize')
+      return
+    }
+    commitDocument({ ...current, document: res }, 'Rasterized Layer FX')
   }
 
   function handleConvertToTilemap(layerId: Id): void {
@@ -4814,9 +5372,30 @@ export default function App() {
     notify(`Tag "${tag.label}" (${tag.start + 1}-${tag.end + 1})`)
   }
 
-  function handleCreateFrameTag(label: string, color: string, start: number, end: number): void {
+  function handleReorderFrame(frameId: Id, targetIndex: number): void {
     const current = historyRef.current.present
-    const nextDoc = addFrameTag(current.document, { label, color, start, end })
+    const nextDoc = reorderFrame(current.document, frameId, targetIndex)
+    if (nextDoc === current.document) return
+    commitDocument({ ...current, document: nextDoc }, `Move frame to #${targetIndex + 1}`)
+  }
+
+  function handleCreateFrameTag(
+    label: string,
+    color: string,
+    start: number,
+    end: number,
+    direction?: TagDirection,
+    loopCount?: number,
+  ): void {
+    const current = historyRef.current.present
+    const nextDoc = addFrameTag(current.document, {
+      label,
+      color,
+      start,
+      end,
+      ...(direction !== undefined ? { direction } : {}),
+      ...(loopCount !== undefined ? { loopCount } : {}),
+    })
     const created = getAllFrameTags(nextDoc).slice(-1)[0]
     commitDocument({ ...current, document: nextDoc }, `Tagged frames "${label}"`)
     if (created !== undefined) setActiveTagId(created.id)
@@ -4824,7 +5403,14 @@ export default function App() {
 
   function handleUpdateFrameTag(
     tagId: Id,
-    patch: { readonly label: string; readonly color: string; readonly start: number; readonly end: number },
+    patch: {
+      readonly label: string
+      readonly color: string
+      readonly start: number
+      readonly end: number
+      readonly direction?: TagDirection
+      readonly loopCount?: number
+    },
   ): void {
     const current = historyRef.current.present
     commitDocument(
@@ -5149,18 +5735,58 @@ export default function App() {
       if (opts.watermark) {
         scaled = applyWatermarkRgba(scaled.pixels, scaled.width, scaled.height)
       }
-      const blob = await encodeImageByFormat(
-        scaled.pixels,
-        scaled.width,
-        scaled.height,
-        opts.format,
-      )
+      const blob =
+        opts.indexed && opts.format === 'png'
+          ? encodeIndexedPngBlob(scaled.pixels, scaled.width, scaled.height, documentModel.palette.colors)
+          : await encodeImageByFormat(scaled.pixels, scaled.width, scaled.height, opts.format)
       const ext = opts.format === 'jpeg' ? 'jpg' : opts.format
       const suffix = opts.scale > 1 ? `-${opts.scale}x` : ''
       downloadBlob(blob, exportFilename(`${documentModel.meta.title}${suffix}`, ext))
-      notify(`Exported ${scaled.width}×${scaled.height} ${opts.format.toUpperCase()}`)
+      notify(
+        `Exported ${scaled.width}×${scaled.height} ${opts.indexed && opts.format === 'png' ? 'Indexed PNG' : opts.format.toUpperCase()}`,
+      )
     } catch (error) {
       notify(error instanceof Error ? error.message : 'Image export failed')
+    }
+  }
+
+  async function handleExportActiveLayerPng(): Promise<void> {
+    try {
+      const targetId = snapshot.activeLayerId
+      const targetLayer = documentModel.layers[targetId]
+      if (targetLayer === undefined) return
+      const keepVisible = new Set<Id>([targetId])
+      let cursor = targetLayer
+      while (cursor.parentId !== null) {
+        keepVisible.add(cursor.parentId)
+        const parent = documentModel.layers[cursor.parentId]
+        if (parent === undefined) break
+        cursor = parent
+      }
+      const addDescendants = (layerId: Id): void => {
+        const node = documentModel.layers[layerId]
+        if (node?.kind !== 'group') return
+        for (const childId of node.children) {
+          keepVisible.add(childId)
+          addDescendants(childId)
+        }
+      }
+      addDescendants(targetId)
+      const nextLayers: Record<Id, (typeof documentModel.layers)[Id]> = { ...documentModel.layers }
+      for (const [id, layer] of Object.entries(documentModel.layers)) {
+        nextLayers[id] = { ...layer, visible: keepVisible.has(id) }
+      }
+      const isolatedDoc: ProjectDocument = { ...documentModel, layers: nextLayers }
+      let raw = compositeDocument(isolatedDoc, documentModel.activeFrameId)
+      if (postProcessing.some((e) => e.enabled)) {
+        raw = applyPostProcessingPipeline(raw, width, height, postProcessing)
+      }
+      const blob = await encodePng(raw, width, height)
+      const safeLayer = targetLayer.name.replace(/[^a-z0-9-_]+/gi, '-').replace(/^-+|-+$/g, '') || 'layer'
+      downloadBlob(blob, exportFilename(`${documentModel.meta.title}-${safeLayer}`, 'png'))
+      notify(`Exported active layer "${targetLayer.name}" PNG`)
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'Active layer export failed')
     }
   }
 
@@ -5173,7 +5799,7 @@ export default function App() {
           ? applyPostProcessingPipeline(raw, width, height, postProcessing)
           : raw
       })
-      const blob = await encodeSpriteSheetPng(
+      const sheet = composeSpriteSheetRgba(
         framesData,
         width,
         height,
@@ -5181,19 +5807,18 @@ export default function App() {
         opts.columns,
         opts.outerPadding,
         opts.innerPadding,
-        opts.scale,
+        ordered.map((f) => f.durationMs),
       )
+      const scaled = scaleRgbaNearest(sheet.pixels, sheet.width, sheet.height, opts.scale)
+      const blob = await encodePng(scaled.pixels, scaled.width, scaled.height)
       downloadBlob(blob, pngFilename(documentModel.meta.title, '-sheet'))
       if (opts.includeJson) {
-        const json = buildSpriteSheetJsonMetadata(
+        const json = buildSpriteSheetMetadataFormatted(
+          opts.metadataFormat ?? 'pxlb',
           documentModel.meta.title,
-          framesData.length,
-          width,
-          height,
-          opts.layout,
-          opts.columns,
-          opts.outerPadding,
-          opts.innerPadding,
+          sheet.width,
+          sheet.height,
+          sheet.entries,
           opts.scale,
         )
         downloadBlob(new Blob([json], { type: 'application/json' }), exportFilename(`${documentModel.meta.title}-sheet`, 'json'))
@@ -5485,7 +6110,7 @@ export default function App() {
     commitDocument(replaceDocumentPalette(documentModel, colors), 'Removed palette color')
   }
 
-  function handleSortPalette(mode: 'hue' | 'luminance'): void {
+  function handleSortPalette(mode: 'hue' | 'luminance' | 'chroma'): void {
     const sorted = sortPaletteColors(documentModel.palette.colors, mode)
     let doc = documentModel
     for (let targetIdx = 1; targetIdx < sorted.length; targetIdx += 1) {
@@ -5498,11 +6123,114 @@ export default function App() {
     commitDocument(doc, `Sorted palette by ${mode}`)
   }
 
+  function handleBatchRemoveColors(indices: readonly number[]): void {
+    const dropSet = new Set(indices.filter((i) => i > 0))
+    if (dropSet.size === 0) return
+    const nextColors = documentModel.palette.colors.filter((_, i) => !dropSet.has(i))
+    if (nextColors.length === 0) return
+    const ensured = nextColors.length === 1 ? [nextColors[0]!, activeColor] : nextColors
+    commitDocument(
+      replaceDocumentPalette(documentModel, ensured),
+      `Removed ${dropSet.size} palette swatch${dropSet.size > 1 ? 'es' : ''}`,
+    )
+  }
+
   function handleExportHexPalette(): void {
     const content = documentModel.palette.colors.map((c) => c.replace('#', '')).join('\n')
     const blob = new Blob([content], { type: 'text/plain' })
-    downloadBlob(blob, `${pngFilename(documentModel.meta.title).replace('.png', '')}.hex`)
+    downloadBlob(blob, exportFilename(documentModel.meta.title, 'hex'))
     notify('Exported .hex palette')
+  }
+
+  async function handleExportPalette(format: 'hex' | 'gpl' | 'pal' | 'png'): Promise<void> {
+    if (format === 'hex') {
+      handleExportHexPalette()
+      return
+    }
+    if (format === 'gpl') {
+      const text = exportGplPalette(documentModel.palette.colors, documentModel.meta.title)
+      downloadBlob(new Blob([text], { type: 'text/plain' }), exportFilename(documentModel.meta.title, 'gpl'))
+      notify('Exported .gpl palette')
+      return
+    }
+    if (format === 'pal') {
+      const text = exportPalPalette(documentModel.palette.colors)
+      downloadBlob(new Blob([text], { type: 'text/plain' }), exportFilename(documentModel.meta.title, 'pal'))
+      notify('Exported .pal palette')
+      return
+    }
+    const blob = await encodePalettePngBlob(documentModel.palette.colors)
+    downloadBlob(blob, exportFilename(`${documentModel.meta.title}-palette`, 'png'))
+    notify('Exported palette PNG')
+  }
+
+  function handleImportPaletteFile(file: File): void {
+    const lower = file.name.toLowerCase()
+    const baseName = file.name.replace(/\.[^.]+$/, '') || 'Imported'
+    if (lower.endsWith('.ase') || lower.endsWith('.aseprite')) {
+      void file.arrayBuffer().then((buf) => {
+        const cols = decodeAsepritePalette(new Uint8Array(buf))
+        if (cols.length === 0) {
+          notify(`No palette found in "${file.name}"`)
+          return
+        }
+        commitDocument(replaceDocumentPalette(documentModel, cols), `Imported ${baseName} palette`)
+      })
+      return
+    }
+    if (lower.endsWith('.px') || lower.endsWith('.pxsq')) {
+      void file.arrayBuffer().then((buf) => {
+        try {
+          const decoded = decodePxBinary(new Uint8Array(buf), file.name)
+          commitDocument(
+            replaceDocumentPalette(documentModel, decoded.palette.colors),
+            `Imported ${baseName} palette`,
+          )
+        } catch {
+          notify(`Could not read palette from "${file.name}"`)
+        }
+      })
+      return
+    }
+    if (
+      lower.endsWith('.png') ||
+      lower.endsWith('.jpg') ||
+      lower.endsWith('.jpeg') ||
+      lower.endsWith('.webp')
+    ) {
+      const url = URL.createObjectURL(file)
+      const img = new Image()
+      img.onload = () => {
+        URL.revokeObjectURL(url)
+        const c = document.createElement('canvas')
+        c.width = Math.max(1, img.naturalWidth)
+        c.height = Math.max(1, img.naturalHeight)
+        const ctx = c.getContext('2d')
+        if (!ctx) return
+        ctx.drawImage(img, 0, 0)
+        const rgba = ctx.getImageData(0, 0, c.width, c.height).data
+        const extracted = extractPaletteFromRgba(rgba, c.width, c.height, 256)
+        if (extracted.length === 0) {
+          notify(`No opaque colors found in "${file.name}"`)
+          return
+        }
+        commitDocument(replaceDocumentPalette(documentModel, extracted), `Extracted ${extracted.length} colors`)
+      }
+      img.onerror = () => {
+        URL.revokeObjectURL(url)
+        notify(`Could not decode image "${file.name}"`)
+      }
+      img.src = url
+      return
+    }
+    void file.text().then((txt) => {
+      const parsed = parsePaletteFileText(txt, file.name)
+      if (parsed.length === 0) {
+        notify(`No colors found in "${file.name}"`)
+        return
+      }
+      commitDocument(replaceDocumentPalette(documentModel, parsed), `Loaded ${baseName} palette`)
+    })
   }
 
   const activeLayer = documentModel.layers[snapshot.activeLayerId]
@@ -5541,7 +6269,9 @@ export default function App() {
     }
     const persisted = activeLayer.tilesetId ? documentModel.tilesets?.[activeLayer.tilesetId] : undefined
     if (persisted !== undefined) {
-      return persisted.tiles.map((t, idx) => tilesetTileToExtractedTile(t, idx, documentModel))
+      return persisted.tiles.map((t, idx) =>
+        tilesetTileToExtractedTile(t, idx, documentModel, persisted.tileWidth, persisted.tileHeight),
+      )
     }
     const cel = findCel(documentModel, activeLayer.id, documentModel.activeFrameId)
     if (cel === null || (cel.buffer.kind !== 'indexed8' && cel.buffer.kind !== 'rgba8')) return []
@@ -6898,6 +7628,19 @@ export default function App() {
                 >
                   Ctr
                 </button>
+                <button
+                  type="button"
+                  className={`context-pill-btn ${strokeAutoAa ? 'active' : ''}`}
+                  data-testid="ctx-auto-aa"
+                  title="Live Auto Anti-Aliasing on shape commit"
+                  onClick={() => {
+                    const next = !strokeAutoAa
+                    setStrokeAutoAa(next)
+                    notify(next ? 'Live Auto-AA ON' : 'Live Auto-AA OFF')
+                  }}
+                >
+                  AA
+                </button>
               </div>
             ) : null}
 
@@ -6925,6 +7668,19 @@ export default function App() {
                   }}
                 >
                   <Icon name="curve" />
+                </button>
+                <button
+                  type="button"
+                  className={`context-pill-btn ${strokeAutoAa ? 'active' : ''}`}
+                  data-testid="ctx-auto-aa"
+                  title="Live Auto Anti-Aliasing on line commit"
+                  onClick={() => {
+                    const next = !strokeAutoAa
+                    setStrokeAutoAa(next)
+                    notify(next ? 'Live Auto-AA ON' : 'Live Auto-AA OFF')
+                  }}
+                >
+                  AA
                 </button>
               </div>
             ) : null}
@@ -6970,6 +7726,7 @@ export default function App() {
                     aria-label={label}
                     onClick={() => {
                       setBrushMode(modeId)
+                      setActiveCustomObjectId(null)
                       notify(label)
                       if (modeId === 'custom' && customBrushes.length === 0) {
                         setPresetsDialogOpen(true)
@@ -7075,6 +7832,19 @@ export default function App() {
                   }
                 >
                   <Icon name="pixel-perfect" />
+                </button>
+                <button
+                  type="button"
+                  className={`context-pill-btn ${strokeAutoAa ? 'active' : ''}`}
+                  data-testid="ctx-auto-aa"
+                  title="Live Auto Anti-Aliasing on stroke release"
+                  onClick={() => {
+                    const next = !strokeAutoAa
+                    setStrokeAutoAa(next)
+                    notify(next ? 'Live Auto-AA ON' : 'Live Auto-AA OFF')
+                  }}
+                >
+                  AA
                 </button>
                 <label className="context-range-wrap" title={`Stroke stabilizer: ${stabilizer}%`}>
                   <span className="tabular">St{stabilizer}</span>
@@ -7326,7 +8096,11 @@ export default function App() {
                             ? 'Bucket: Specific Layer'
                             : 'Bucket: Current Layer',
                       )
-                      return { ...o, samplingMode: next, samplingLayerId: fallbackLayerId }
+                      return {
+                        ...o,
+                        samplingMode: next,
+                        ...(fallbackLayerId !== undefined ? { samplingLayerId: fallbackLayerId } : {}),
+                      }
                     })
                   }
                 >
@@ -7624,6 +8398,9 @@ export default function App() {
               commitDocument(doc, label)
             }}
             onExportHex={handleExportHexPalette}
+            onExportPalette={(format) => void handleExportPalette(format)}
+            onImportPaletteFile={handleImportPaletteFile}
+            onBatchRemoveColors={handleBatchRemoveColors}
             onDragSwatchStart={setDraggedSwatch}
             onTogglePaletteLock={() => {
               setPaletteLocked((v) => !v)
@@ -7683,11 +8460,17 @@ export default function App() {
             onUpdateMagicConfig={handleUpdateMagicConfig}
             onImportReference={handleImportReferenceLayer}
             onToggleClippingMask={handleToggleClippingMask}
+            onToggleGroupMask={handleToggleGroupMask}
             onChangeFxOutline={handleChangeFxOutline}
+            onChangeFxColorOverlay={handleChangeFxColorOverlay}
+            onChangeFxPattern={handleChangeFxPattern}
+            onToggleFxAntiAlias={handleToggleFxAntiAlias}
+            onRasterizeLayerFx={handleRasterizeLayerFx}
             onConvertToTilemap={handleConvertToTilemap}
             onUpdateReferenceConfig={handleUpdateReferenceConfig}
             onMoveLayer={moveEditorLayer}
             onReorderLayers={reorderEditorLayers}
+            onReorderFrame={handleReorderFrame}
             onAddLayer={addEditorLayer}
             onDuplicateLayers={duplicateEditorLayers}
             onMergeLayerDown={handleMergeLayerDown}
@@ -7932,6 +8715,9 @@ export default function App() {
           onExportProjectJson={handleExportProjectJson}
           onImportProjectJson={handleImportProjectJson}
           onExportPx={handleExportPx}
+          onExportAseprite={handleExportAseprite}
+          onExportPsd={handleExportPsd}
+          onExportActiveLayerPng={() => void handleExportActiveLayerPng()}
           onImportPxBytes={handleImportPxBytes}
           onImportSpriteSheet={handleImportSpriteSheet}
         />
@@ -8168,6 +8954,8 @@ export default function App() {
           presets={toolPresets}
           customBrushes={customBrushes}
           activeCustomBrushId={activeCustomBrushId}
+          customObjects={customObjects}
+          activeCustomObjectId={activeCustomObjectId}
           canCaptureBrush={selection !== null}
           onSaveCurrentPreset={(name) => {
             const preset: ToolPreset = {
@@ -8187,13 +8975,14 @@ export default function App() {
             setBrushSize(p.brushSize)
             setBrushOpacity(Math.max(0, Math.min(100, Math.round(p.opacity))))
             setBrushMode(p.brushMode)
+            setActiveCustomObjectId(null)
             setPrefs((curr) => ({ ...curr, pixelPerfect: p.pixelPerfect }))
             setStabilizer(p.stabilizer)
             setShapeMode(p.shapeMode)
             notify(`Loaded preset "${p.name}"`)
           }}
           onDeletePreset={(id) => setToolPresets((prev) => prev.filter((p) => p.id !== id))}
-          onCaptureCustomBrush={(name) => {
+          onCaptureCustomBrush={(name, opts) => {
             const current = historyRef.current.present
             const cel = findActiveCel(current)
             if (cel === null || (cel.buffer.kind !== 'indexed8' && cel.buffer.kind !== 'rgba8')) return
@@ -8206,6 +8995,7 @@ export default function App() {
               rect,
               name,
               selection?.mask ?? null,
+              opts,
             )
             if (captured === null) {
               notify('No drawn pixels to capture')
@@ -8213,18 +9003,112 @@ export default function App() {
             }
             setCustomBrushes((prev) => [captured, ...prev])
             setActiveCustomBrushId(captured.id)
+            setActiveCustomObjectId(null)
             setBrushMode('custom')
             selectTool('brush')
             notify(`Captured "${captured.name}" (${captured.width}×${captured.height})`)
           }}
           onSelectCustomBrush={(id) => {
             setActiveCustomBrushId(id)
+            setActiveCustomObjectId(null)
             setBrushMode('custom')
             selectTool('brush')
           }}
           onDeleteCustomBrush={(id) => {
             setCustomBrushes((prev) => prev.filter((b) => b.id !== id))
             if (activeCustomBrushId === id) setActiveCustomBrushId(null)
+          }}
+          onImportPxbr={(bytes) => {
+            try {
+              const imported = decodePxbrBytes(bytes).map((b) => ({
+                id: b.id,
+                name: b.name,
+                width: b.width,
+                height: b.height,
+                pixels: b.pixels,
+                ...(b.collection ? { collection: b.collection } : {}),
+                ...(b.spacingMode ? { spacingMode: b.spacingMode } : {}),
+                ...(b.spacingPx !== undefined ? { spacingPx: b.spacingPx } : {}),
+              }))
+              if (imported.length === 0) {
+                notify('No custom brushes found in .pxbr file')
+                return
+              }
+              setCustomBrushes((prev) => [...imported, ...prev])
+              notify(`Imported ${imported.length} custom brush${imported.length > 1 ? 'es' : ''}`)
+            } catch {
+              notify('Invalid .pxbr custom brush file')
+            }
+          }}
+          onExportPxbr={() => {
+            const bytes = encodePxbrBytes(customBrushes)
+            const blob = new Blob([bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer], {
+              type: 'application/octet-stream',
+            })
+            downloadBlob(blob, exportFilename(`${documentModel.meta.title}-brushes`, 'pxbr'))
+            notify(`Exported ${customBrushes.length} brushes (.pxbr)`)
+          }}
+          onCaptureCustomObject={(name, collection) => {
+            const current = historyRef.current.present
+            const cel = findActiveCel(current)
+            if (cel === null || (cel.buffer.kind !== 'indexed8' && cel.buffer.kind !== 'rgba8')) return
+            const { working } = materializeCelForCanvasEdit(current.document, cel)
+            const rect = selection?.rect ?? { x: 0, y: 0, width, height }
+            const captured = captureCustomObjectFromWorking(
+              working,
+              width,
+              documentModel,
+              rect,
+              name,
+              selection?.mask ?? null,
+              collection,
+            )
+            if (captured === null) {
+              notify('No drawn pixels to capture')
+              return
+            }
+            setCustomObjects((prev) => [captured, ...prev])
+            setActiveCustomObjectId(captured.id)
+            setActiveCustomBrushId(null)
+            selectTool('brush')
+            notify(`Captured object "${captured.name}" (${captured.width}×${captured.height})`)
+          }}
+          onSelectCustomObject={(id) => {
+            setActiveCustomObjectId(id)
+            setActiveCustomBrushId(null)
+            selectTool('brush')
+          }}
+          onDeleteCustomObject={(id) => {
+            setCustomObjects((prev) => prev.filter((o) => o.id !== id))
+            if (activeCustomObjectId === id) setActiveCustomObjectId(null)
+          }}
+          onImportPxpc={(bytes) => {
+            try {
+              const imported: CustomObjectStamp[] = decodePxpcBytes(bytes).map((o) => ({
+                id: o.id,
+                name: o.name,
+                collection: o.collection || 'Default',
+                width: o.width,
+                height: o.height,
+                pixels: o.pixels,
+              }))
+              if (imported.length === 0) {
+                notify('No custom objects found in .pxpc file')
+                return
+              }
+              setCustomObjects((prev) => [...imported, ...prev])
+              notify(`Imported ${imported.length} custom object${imported.length > 1 ? 's' : ''}`)
+            } catch {
+              notify('Invalid .pxpc custom object file')
+            }
+          }}
+          onExportPxpc={() => {
+            const bytes = encodePxpcBytes(customObjects)
+            const blob = new Blob([bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer], {
+              type: 'application/octet-stream',
+            })
+            downloadBlob(blob, exportFilename(`${documentModel.meta.title}-objects`, 'pxpc'))
+            notify(`Exported ${customObjects.length} objects (.pxpc)`)
           }}
           onClose={() => setPresetsDialogOpen(false)}
         />
@@ -8256,7 +9140,9 @@ export default function App() {
           onReorderTile={(tileId, delta) => {
             if (activeLayer === undefined || activeLayer.kind !== 'tilemap') return
             const ensured = ensureTilesetForTilemapLayer(documentModel, activeLayer.id)
-            const idx = ensured.tileset.tiles.findIndex((t) => t.id === tileId)
+            const idx = ensured.tileset.tiles.findIndex(
+              (t) => `tile-${t.id}` === tileId || String(t.id) === tileId,
+            )
             if (idx < 0) return
             const targetIdx = idx + delta
             if (targetIdx < 0 || targetIdx >= ensured.tileset.tiles.length) return
@@ -8275,18 +9161,10 @@ export default function App() {
           onAddEmptyTile={() => {
             if (activeLayer === undefined || activeLayer.kind !== 'tilemap') return
             const ensured = ensureTilesetForTilemapLayer(documentModel, activeLayer.id)
-            const tw = ensured.tileset.tileWidth
-            const th = ensured.tileset.tileHeight
-            const newId = `tile-empty-${Date.now().toString(36)}`
-            const buf = createEmptyPixelBuffer(
-              ensured.document.colorMode,
-              tw,
-              th,
-              ensured.document.colorMode === 'indexed8' ? ensured.document.palette.id : undefined,
-            )
+            const nextTileId = ensured.tileset.tiles.reduce((m, t) => Math.max(m, t.id), -1) + 1
             const updatedTileset = {
               ...ensured.tileset,
-              tiles: [...ensured.tileset.tiles, { id: newId, buffer: buf }],
+              tiles: [...ensured.tileset.tiles, { id: nextTileId, pixels: '' }],
             }
             const nextDoc = setDocumentTileset(ensured.document, updatedTileset)
             commitDocument({ ...historyRef.current.present, document: nextDoc }, 'Add empty tileset tile')
@@ -8294,6 +9172,8 @@ export default function App() {
               updatedTileset.tiles[updatedTileset.tiles.length - 1]!,
               updatedTileset.tiles.length - 1,
               nextDoc,
+              updatedTileset.tileWidth,
+              updatedTileset.tileHeight,
             )
             setActiveTile(extracted)
             setTileToolMode('tile-brush')
@@ -8302,12 +9182,17 @@ export default function App() {
             if (activeTile === null) return
             if (activeLayer !== undefined && activeLayer.kind === 'tilemap') {
               const ensured = ensureTilesetForTilemapLayer(documentModel, activeLayer.id)
-              const srcTile = ensured.tileset.tiles.find((t) => t.id === activeTile.id)
+              const srcTile = ensured.tileset.tiles.find(
+                (t) =>
+                  `tile-${t.id}` === activeTile.id ||
+                  String(t.id) === activeTile.id ||
+                  t.id === activeTile.tileIndex,
+              )
               if (srcTile !== undefined) {
-                const dupId = `tile-dup-${Date.now().toString(36)}`
+                const nextTileId = ensured.tileset.tiles.reduce((m, t) => Math.max(m, t.id), -1) + 1
                 const nextTileset = {
                   ...ensured.tileset,
-                  tiles: [...ensured.tileset.tiles, { id: dupId, buffer: srcTile.buffer }],
+                  tiles: [...ensured.tileset.tiles, { ...srcTile, id: nextTileId }],
                 }
                 const nextDoc = setDocumentTileset(ensured.document, nextTileset)
                 commitDocument({ ...historyRef.current.present, document: nextDoc }, 'Duplicate tileset tile')
@@ -8316,6 +9201,8 @@ export default function App() {
                     nextTileset.tiles[nextTileset.tiles.length - 1]!,
                     nextTileset.tiles.length - 1,
                     nextDoc,
+                    nextTileset.tileWidth,
+                    nextTileset.tileHeight,
                   ),
                 )
                 return

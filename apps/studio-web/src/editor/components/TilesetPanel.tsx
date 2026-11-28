@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import type { ProjectDocument, TilemapLayerConfig } from '@pxlb/document'
 import { Icon } from '../icons'
-import { computeTileSignature, type ExtractedTile, type TilePlacementMode } from '../tileset'
+import { type ExtractedTile, type TilePlacementMode } from '../tileset'
 import { hexToRgb } from '../model'
 
 export type TileToolMode = 'pixel' | 'tile-brush' | 'tile-eraser' | 'tile-eyedropper' | 'tile-bucket'

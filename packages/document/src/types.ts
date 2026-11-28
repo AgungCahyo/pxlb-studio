@@ -21,10 +21,15 @@ export type MagicLayerEffect =
   | 'skew'
   | 'tween'
 
+export type MagicEasing = 'linear' | 'ease-in' | 'ease-out' | 'ease-in-out'
+
 export interface MagicLayerConfig {
   readonly effect: MagicLayerEffect
   readonly speed: number
   readonly amplitude: number
+  readonly easing?: MagicEasing
+  readonly tweenY?: number
+  readonly tweenOpacity?: number
 }
 
 export interface TilemapLayerConfig {
@@ -46,6 +51,9 @@ export interface ReferenceLayerConfig {
   readonly offsetX: number
   readonly offsetY: number
   readonly scale: number
+  readonly rotation?: number
+  readonly flipX?: boolean
+  readonly flipY?: boolean
 }
 
 export interface ProjectMeta {
@@ -70,12 +78,16 @@ export interface Palette {
   readonly indexed: boolean
 }
 
+export type TagDirection = 'forward' | 'reverse' | 'ping-pong'
+
 export interface FrameTag {
   readonly id: Id
   readonly label: string
   readonly color: string
   readonly start: number
   readonly end: number
+  readonly direction?: TagDirection
+  readonly loopCount?: number
 }
 
 export interface Frame {
@@ -111,6 +123,8 @@ export interface TilemapContent {
   readonly tileIndices: readonly number[]
 }
 
+export type LayerPatternFx = 'checker' | 'stripes' | 'dots'
+
 export interface LayerNode {
   readonly id: Id
   readonly parentId: Id | null
@@ -126,7 +140,11 @@ export interface LayerNode {
   readonly collapsed?: boolean
   readonly linkOnDuplicate?: boolean
   readonly clippingMask?: boolean
+  readonly groupMask?: boolean
   readonly fxOutline?: string | null
+  readonly fxColorOverlay?: string | null
+  readonly fxPattern?: LayerPatternFx | null
+  readonly fxAntiAlias?: boolean
   readonly tilesetId?: Id
   readonly tilemapConfig?: TilemapLayerConfig
   readonly magicConfig?: MagicLayerConfig

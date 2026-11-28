@@ -34,9 +34,11 @@ import {
   applyOpAcrossFrames,
   applyPostProcessingPipeline,
   captureCustomBrushFromWorking,
+  captureCustomObjectFromWorking,
   computeHistogram,
   createDefaultPostProcessEffect,
   cubicBezierPoints,
+  evaluatePressureCurve,
   generateColorHarmonies,
   parsePaletteFileText,
   reduceDocumentPalette,
@@ -49,6 +51,7 @@ import {
   snapPointToPixelAngle,
   stabilizePoint,
   stampCustomBrush,
+  stampCustomObject,
 } from './pixquareTools'
 import {
   convertRasterLayerToTilemap,
@@ -397,5 +400,46 @@ describe('Post-FX, Liquify, RotSprite, Drawing Enhancers, Tileset & Extended Exp
     expect(bmp.size).toBe(54 + 16)
     const json = buildSpriteSheetJsonMetadata('Hero', 3, 16, 16, 'grid', 2, 1, 2, 2)
     expect(JSON.parse(json).frames.frame_2).toEqual({ x: 2, y: 38, w: 32, h: 32 })
+  })
+
+  it('evaluates pressure curves and captures/stamps custom objects (.pxpc) and brush collections', () => {
+    expect(evaluatePressureCurve(0.5, 'linear')).toBeCloseTo(0.5, 4)
+    expect(evaluatePressureCurve(0.5, 'soft')).toBeGreaterThan(0.5)
+    expect(evaluatePressureCurve(0.5, 'firm')).toBeLessThan(0.5)
+    expect(evaluatePressureCurve(0.5, 'custom', 2)).toBeCloseTo(0.25, 4)
+
+    const snap = createEditorDocument(8, 8)
+    const cel = findCel(snap.document, snap.activeLayerId, snap.document.activeFrameId)!
+    const w = createWorkingFromImmutable(cel.buffer)
+    w.writeByte(1 * 8 + 1, 2)
+    w.writeByte(2 * 8 + 2, 3)
+
+    const customBrush = captureCustomBrushFromWorking(
+      w,
+      8,
+      snap.document,
+      { x: 1, y: 1, width: 2, height: 2 },
+      'Foliage',
+      null,
+      { collection: 'Nature', spacingMode: 'aligned', spacingPx: 5 },
+    )
+    expect(customBrush).toMatchObject({ collection: 'Nature', spacingMode: 'aligned', spacingPx: 5 })
+
+    const customObj = captureCustomObjectFromWorking(
+      w,
+      8,
+      snap.document,
+      { x: 1, y: 1, width: 2, height: 2 },
+      'Gem',
+      null,
+      'Props',
+    )
+    expect(customObj).not.toBeNull()
+    expect(customObj!.collection).toBe('Props')
+
+    const destW = createWorkingFromImmutable(cel.buffer)
+    const objRes = stampCustomObject(destW, 4, 4, customObj!, snap.document, false)
+    expect(objRes.changed).toBe(true)
+    expect(destW.readByte(3 * 8 + 3)).toBe(2)
   })
 })

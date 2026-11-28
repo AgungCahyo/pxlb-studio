@@ -102,7 +102,7 @@ describe('canonical document model', () => {
     expect(validateDocument(duplicate)).toEqual([])
   })
 
-  it('supports one group level and rejects nested groups', () => {
+  it('supports nested layer groups and guards against cycles', () => {
     const base = createDocument({ idFactory: createDeterministicIdFactory(50) })
     const grouped = addLayerGroup(base, { name: 'Effects' })
     const groupId = grouped.rootLayerIds.find(
@@ -111,11 +111,15 @@ describe('canonical document model', () => {
     expect(groupId).toBeDefined()
     if (!groupId) throw new Error('Group fixture is incomplete')
 
-    const withChild = addLayer(grouped, { parentId: groupId, name: 'Child' })
+    const withNested = addLayerGroup(grouped, { parentId: groupId, name: 'Nested Group' })
+    const nestedGroupId = withNested.layers[groupId]?.children[0]
+    expect(nestedGroupId).toBeDefined()
+    if (!nestedGroupId) throw new Error('Nested group fixture is incomplete')
+
+    const withChild = addLayer(withNested, { parentId: nestedGroupId, name: 'Deep Child' })
     expect(validateDocument(withChild)).toEqual([])
-    expect(() => addLayerGroup(withChild)).not.toThrow()
-    expect(() => addLayer(withChild, { parentId: groupId, kind: 'group' })).toThrow(
-      'Nested layer groups are not allowed',
+    expect(() => moveLayer(withChild, groupId, { parentId: nestedGroupId, index: 0 })).toThrow(
+      'Cannot move a layer into its own descendant',
     )
   })
 

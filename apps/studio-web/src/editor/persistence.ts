@@ -5,6 +5,8 @@ const TRASH_KEY = 'pxlb.studio.trash.v1'
 const PREFS_KEY = 'pxlb.studio.prefs.v1'
 const PRESETS_KEY = 'pxlb.studio.presets.v1'
 const CUSTOM_BRUSHES_KEY = 'pxlb.studio.cbrushes.v1'
+const CUSTOM_OBJECTS_KEY = 'pxlb.studio.cobjects.v1'
+const PALETTE_GRID_KEY = 'pxlb.studio.palgrid.v1'
 
 export interface SavedProjectEntry {
   readonly id: string
@@ -370,6 +372,64 @@ export function saveCustomBrushes<T>(list: readonly T[]): StorageWriteResult {
       quotaExceeded: isQuotaError(err),
       error: err instanceof Error ? err.message : 'Failed to save custom brushes',
     }
+  }
+}
+
+export function loadCustomObjects<T>(): T[] {
+  try {
+    const raw = window.localStorage.getItem(CUSTOM_OBJECTS_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) ? (parsed as T[]) : []
+  } catch {
+    return []
+  }
+}
+
+export function saveCustomObjects<T>(list: readonly T[]): StorageWriteResult {
+  try {
+    window.localStorage.setItem(CUSTOM_OBJECTS_KEY, JSON.stringify(list))
+    return { ok: true, quotaExceeded: false }
+  } catch (err) {
+    return {
+      ok: false,
+      quotaExceeded: isQuotaError(err),
+      error: err instanceof Error ? err.message : 'Failed to save custom objects',
+    }
+  }
+}
+
+export interface PaletteGridState {
+  readonly columns: number
+  readonly slots: readonly (string | null)[]
+}
+
+export function loadPaletteGridState(): PaletteGridState | null {
+  try {
+    const raw = window.localStorage.getItem(PALETTE_GRID_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as Partial<PaletteGridState>
+    if (typeof parsed.columns === 'number' && Array.isArray(parsed.slots)) {
+      return {
+        columns: Math.max(4, Math.min(24, Math.round(parsed.columns))),
+        slots: parsed.slots.map((s) => (typeof s === 'string' ? s : null)),
+      }
+    }
+    return null
+  } catch {
+    return null
+  }
+}
+
+export function savePaletteGridState(state: PaletteGridState | null): void {
+  try {
+    if (state === null) {
+      window.localStorage.removeItem(PALETTE_GRID_KEY)
+    } else {
+      window.localStorage.setItem(PALETTE_GRID_KEY, JSON.stringify(state))
+    }
+  } catch {
+    // Ignore storage error cleanly
   }
 }
 

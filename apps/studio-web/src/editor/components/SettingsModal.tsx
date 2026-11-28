@@ -36,6 +36,10 @@ export interface WorkspacePreferences {
   readonly onionSkin: OnionSkinConfig
   readonly layerFlashEnabled?: boolean
   readonly pasteAtOriginalCoord?: boolean
+  readonly pressureSizeEnabled?: boolean
+  readonly pressureDitherEnabled?: boolean
+  readonly pressureCurve?: 'linear' | 'soft' | 'firm' | 'custom'
+  readonly pressureCurveGamma?: number
 }
 
 interface SettingsModalProps {
@@ -439,6 +443,58 @@ export function SettingsModal({
               />
               Paste selection at original coordinates
             </label>
+            <label className="check-row">
+              <input
+                type="checkbox"
+                data-testid="settings-pressure-size"
+                checked={prefs.pressureSizeEnabled ?? true}
+                onChange={(e) => onUpdatePrefs({ pressureSizeEnabled: e.target.checked })}
+              />
+              Stylus pressure affects brush size
+            </label>
+            <label className="check-row">
+              <input
+                type="checkbox"
+                data-testid="settings-pressure-dither"
+                checked={prefs.pressureDitherEnabled ?? false}
+                onChange={(e) => onUpdatePrefs({ pressureDitherEnabled: e.target.checked })}
+              />
+              Pressure-driven dithering density
+            </label>
+            <label className="select-row">
+              <span>Stylus pressure curve</span>
+              <select
+                aria-label="Stylus pressure curve"
+                data-testid="settings-pressure-curve"
+                value={prefs.pressureCurve ?? 'linear'}
+                onChange={(e) =>
+                  onUpdatePrefs({
+                    pressureCurve: e.target.value as 'linear' | 'soft' | 'firm' | 'custom',
+                  })
+                }
+              >
+                <option value="linear">Linear</option>
+                <option value="soft">Soft (Light Touch)</option>
+                <option value="firm">Firm (Heavy Touch)</option>
+                <option value="custom">Custom Gamma</option>
+              </select>
+            </label>
+            {(prefs.pressureCurve ?? 'linear') === 'custom' ? (
+              <label className="select-row">
+                <span>Custom curve gamma ({(prefs.pressureCurveGamma ?? 1).toFixed(2)})</span>
+                <input
+                  type="range"
+                  data-testid="settings-pressure-gamma"
+                  min={0.3}
+                  max={3.0}
+                  step={0.05}
+                  value={prefs.pressureCurveGamma ?? 1}
+                  onChange={(e) =>
+                    onUpdatePrefs({ pressureCurveGamma: Number(e.target.value) || 1 })
+                  }
+                />
+              </label>
+            ) : null}
             {onClearPersistedClipboard ? (
               <button
                 type="button"
@@ -520,6 +576,56 @@ export function SettingsModal({
                   })
                 }
               />
+            </label>
+            <label className="select-row">
+              <span>Backward tint</span>
+              <input
+                type="color"
+                data-testid="settings-onion-backward-color"
+                aria-label="Backward onion tint color"
+                value={prefs.onionSkin.backwardColor ?? '#3b82f6'}
+                onChange={(e) =>
+                  onUpdatePrefs({
+                    onionSkin: {
+                      ...prefs.onionSkin,
+                      backwardColor: e.target.value,
+                    },
+                  })
+                }
+              />
+            </label>
+            <label className="select-row">
+              <span>Forward tint</span>
+              <input
+                type="color"
+                data-testid="settings-onion-forward-color"
+                aria-label="Forward onion tint color"
+                value={prefs.onionSkin.forwardColor ?? '#22c55e'}
+                onChange={(e) =>
+                  onUpdatePrefs({
+                    onionSkin: {
+                      ...prefs.onionSkin,
+                      forwardColor: e.target.value,
+                    },
+                  })
+                }
+              />
+            </label>
+            <label className="check-row">
+              <input
+                type="checkbox"
+                data-testid="settings-onion-loop-wrap"
+                checked={prefs.onionSkin.loopWrap ?? false}
+                onChange={(e) =>
+                  onUpdatePrefs({
+                    onionSkin: {
+                      ...prefs.onionSkin,
+                      loopWrap: e.target.checked,
+                    },
+                  })
+                }
+              />
+              Loop-wrap onion skin around first/last frame
             </label>
           </div>
         ) : null}

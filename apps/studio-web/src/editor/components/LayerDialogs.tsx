@@ -6,13 +6,17 @@ import type {
   Id,
   LayerKind,
   LayerNode,
+  LayerPatternFx,
+  MagicEasing,
   MagicLayerConfig,
   MagicLayerEffect,
   ReferenceLayerConfig,
+  TagDirection,
   TilemapLayerConfig,
 } from '@pxlb/document'
 import { Icon } from '../icons'
 import {
+  hasActiveLayerFx,
   LAYER_BLEND_MODES,
   LAYER_COLOR_TAGS,
   type LayerBlendMode,
@@ -76,6 +80,7 @@ interface LayerContextMenuPopoverProps {
   readonly canGroup: boolean
   readonly canUngroup: boolean
   readonly canRasterize: boolean
+  readonly canRasterizeFx?: boolean
   readonly canPaste: boolean
   readonly hasNonBaseSelection: boolean
   readonly onOpenProperties: () => void
@@ -86,6 +91,7 @@ interface LayerContextMenuPopoverProps {
   readonly onGroup: () => void
   readonly onUngroup: () => void
   readonly onRasterize: () => void
+  readonly onRasterizeFx?: () => void
   readonly onCopy: () => void
   readonly onCut: () => void
   readonly onPaste: () => void
@@ -103,6 +109,7 @@ export function LayerContextMenuPopover({
   canGroup,
   canUngroup,
   canRasterize,
+  canRasterizeFx = false,
   canPaste,
   hasNonBaseSelection,
   onOpenProperties,
@@ -113,6 +120,7 @@ export function LayerContextMenuPopover({
   onGroup,
   onUngroup,
   onRasterize,
+  onRasterizeFx,
   onCopy,
   onCut,
   onPaste,
@@ -257,6 +265,21 @@ export function LayerContextMenuPopover({
           </button>
         ) : null}
 
+        {canRasterizeFx && onRasterizeFx !== undefined ? (
+          <button
+            type="button"
+            className="layer-ctx-item"
+            data-testid="ctx-layer-rasterize-fx"
+            onClick={() => {
+              onRasterizeFx()
+              onClose()
+            }}
+          >
+            <Icon name="fx" />
+            <span>Rasterize FX</span>
+          </button>
+        ) : null}
+
         <div className="layer-ctx-divider" />
 
         <button
@@ -332,7 +355,12 @@ interface LayerPropertiesModalProps {
   readonly onUpdateMagicConfig: (layerId: Id, cfg: MagicLayerConfig) => void
   readonly onImportReference?: (layerId: Id) => void
   readonly onToggleClippingMask?: (layerId: Id, value: boolean) => void
+  readonly onToggleGroupMask?: (layerId: Id, value: boolean) => void
   readonly onChangeFxOutline?: (layerId: Id, color: string | null) => void
+  readonly onChangeFxColorOverlay?: (layerId: Id, color: string | null) => void
+  readonly onChangeFxPattern?: (layerId: Id, pattern: LayerPatternFx | null) => void
+  readonly onToggleFxAntiAlias?: (layerId: Id, value: boolean) => void
+  readonly onRasterizeFx?: (layerId: Id) => void
   readonly onConvertToTilemap?: (layerId: Id) => void
   readonly onUpdateReferenceConfig?: (layerId: Id, cfg: ReferenceLayerConfig) => void
   readonly onRasterize: (layerId: Id) => void
@@ -348,7 +376,14 @@ const MAGIC_EFFECTS: readonly { readonly id: MagicLayerEffect; readonly label: s
   { id: 'shake', label: 'Shake' },
   { id: 'wave', label: 'Wave Distortion' },
   { id: 'skew', label: 'Skew' },
-  { id: 'tween', label: 'Linear Tween' },
+  { id: 'tween', label: 'Tween' },
+]
+
+const MAGIC_EASINGS: readonly { readonly id: MagicEasing; readonly label: string }[] = [
+  { id: 'linear', label: 'Linear' },
+  { id: 'ease-in', label: 'Ease In' },
+  { id: 'ease-out', label: 'Ease Out' },
+  { id: 'ease-in-out', label: 'Ease In-Out' },
 ]
 
 export function LayerPropertiesModal({
@@ -362,7 +397,12 @@ export function LayerPropertiesModal({
   onUpdateMagicConfig,
   onImportReference,
   onToggleClippingMask,
+  onToggleGroupMask,
   onChangeFxOutline,
+  onChangeFxColorOverlay,
+  onChangeFxPattern,
+  onToggleFxAntiAlias,
+  onRasterizeFx,
   onConvertToTilemap,
   onUpdateReferenceConfig,
   onRasterize,
@@ -524,6 +564,18 @@ export function LayerPropertiesModal({
             </div>
           </div>
 
+          {!isBase && layer.kind === 'group' && onToggleGroupMask !== undefined ? (
+            <label className="layer-props-check">
+              <input
+                type="checkbox"
+                data-testid="layer-props-group-mask"
+                checked={Boolean(layer.groupMask)}
+                onChange={(e) => onToggleGroupMask(layer.id, e.target.checked)}
+              />
+              <span>Group as Mask (bottom child clips group)</span>
+            </label>
+          ) : null}
+
           {!isBase && layer.kind !== 'group' && onToggleClippingMask !== undefined ? (
             <label className="layer-props-check">
               <input
@@ -536,29 +588,108 @@ export function LayerPropertiesModal({
             </label>
           ) : null}
 
-          {!isBase && layer.kind !== 'group' && layer.kind !== 'reference' && onChangeFxOutline !== undefined ? (
-            <div className="layer-props-row">
-              <span className="layer-props-label">FX Outline</span>
-              <div className="layer-props-pair">
+          {!isBase && layer.kind !== 'group' && layer.kind !== 'reference' ? (
+            <div className="layer-props-section">
+              {onChangeFxOutline !== undefined ? (
+                <div className="layer-props-row">
+                  <span className="layer-props-label">FX Outline</span>
+                  <div className="layer-props-pair">
+                    <label className="layer-props-check">
+                      <input
+                        type="checkbox"
+                        data-testid="layer-props-fx-outline-toggle"
+                        checked={layer.fxOutline !== null && layer.fxOutline !== undefined}
+                        onChange={(e) =>
+                          onChangeFxOutline(layer.id, e.target.checked ? '#000000' : null)
+                        }
+                      />
+                      <span>Enable</span>
+                    </label>
+                    {layer.fxOutline !== null && layer.fxOutline !== undefined ? (
+                      <input
+                        type="color"
+                        aria-label="FX outline color"
+                        value={layer.fxOutline}
+                        onChange={(e) => onChangeFxOutline(layer.id, e.target.value)}
+                      />
+                    ) : null}
+                  </div>
+                </div>
+              ) : null}
+
+              {onChangeFxColorOverlay !== undefined ? (
+                <div className="layer-props-row">
+                  <span className="layer-props-label">FX Color Overlay</span>
+                  <div className="layer-props-pair">
+                    <label className="layer-props-check">
+                      <input
+                        type="checkbox"
+                        data-testid="layer-props-fx-overlay-toggle"
+                        checked={layer.fxColorOverlay !== null && layer.fxColorOverlay !== undefined}
+                        onChange={(e) =>
+                          onChangeFxColorOverlay(layer.id, e.target.checked ? '#ff4d6d' : null)
+                        }
+                      />
+                      <span>Enable</span>
+                    </label>
+                    {layer.fxColorOverlay !== null && layer.fxColorOverlay !== undefined ? (
+                      <input
+                        type="color"
+                        aria-label="FX color overlay"
+                        value={layer.fxColorOverlay}
+                        onChange={(e) => onChangeFxColorOverlay(layer.id, e.target.value)}
+                      />
+                    ) : null}
+                  </div>
+                </div>
+              ) : null}
+
+              {onChangeFxPattern !== undefined ? (
+                <div className="layer-props-row">
+                  <span className="layer-props-label">FX Pattern</span>
+                  <select
+                    data-testid="layer-props-fx-pattern"
+                    aria-label="FX pattern fill"
+                    value={layer.fxPattern ?? ''}
+                    onChange={(e) =>
+                      onChangeFxPattern(
+                        layer.id,
+                        e.target.value === '' ? null : (e.target.value as LayerPatternFx),
+                      )
+                    }
+                  >
+                    <option value="">None</option>
+                    <option value="checker">Checker</option>
+                    <option value="stripes">Stripes</option>
+                    <option value="dots">Dots</option>
+                  </select>
+                </div>
+              ) : null}
+
+              {onToggleFxAntiAlias !== undefined ? (
                 <label className="layer-props-check">
                   <input
                     type="checkbox"
-                    checked={layer.fxOutline !== null && layer.fxOutline !== undefined}
-                    onChange={(e) =>
-                      onChangeFxOutline(layer.id, e.target.checked ? '#000000' : null)
-                    }
+                    data-testid="layer-props-fx-aa"
+                    checked={Boolean(layer.fxAntiAlias)}
+                    onChange={(e) => onToggleFxAntiAlias(layer.id, e.target.checked)}
                   />
-                  <span>Enable</span>
+                  <span>FX Auto Anti-Alias Edges</span>
                 </label>
-                {layer.fxOutline !== null && layer.fxOutline !== undefined ? (
-                  <input
-                    type="color"
-                    aria-label="FX outline color"
-                    value={layer.fxOutline}
-                    onChange={(e) => onChangeFxOutline(layer.id, e.target.value)}
-                  />
-                ) : null}
-              </div>
+              ) : null}
+
+              {hasActiveLayerFx(layer) && onRasterizeFx !== undefined ? (
+                <button
+                  type="button"
+                  data-testid="layer-props-rasterize-fx"
+                  onClick={() => {
+                    onRasterizeFx(layer.id)
+                    onClose()
+                  }}
+                >
+                  Rasterize Layer FX
+                </button>
+              ) : null}
             </div>
           ) : null}
 
@@ -677,6 +808,59 @@ export function LayerPropertiesModal({
                   }
                 />
               </div>
+              <div className="layer-props-row">
+                <span className="layer-props-label">Easing</span>
+                <select
+                  aria-label="Magic easing"
+                  data-testid="layer-props-magic-easing"
+                  value={magicCfg.easing ?? 'linear'}
+                  onChange={(e) =>
+                    onUpdateMagicConfig(layer.id, {
+                      ...magicCfg,
+                      easing: e.target.value as MagicEasing,
+                    })
+                  }
+                >
+                  {MAGIC_EASINGS.map((es) => (
+                    <option key={es.id} value={es.id}>
+                      {es.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {magicCfg.effect === 'tween' ? (
+                <>
+                  <div className="layer-props-row">
+                    <span className="layer-props-label">Tween Y Offset</span>
+                    <input
+                      type="number"
+                      min={-128}
+                      max={128}
+                      aria-label="Magic tween Y"
+                      value={magicCfg.tweenY ?? 0}
+                      onChange={(e) =>
+                        onUpdateMagicConfig(layer.id, {
+                          ...magicCfg,
+                          tweenY: Number(e.target.value) || 0,
+                        })
+                      }
+                    />
+                  </div>
+                  <label className="layer-props-check">
+                    <input
+                      type="checkbox"
+                      checked={magicCfg.tweenOpacity !== undefined && magicCfg.tweenOpacity < 100}
+                      onChange={(e) =>
+                        onUpdateMagicConfig(layer.id, {
+                          ...magicCfg,
+                          tweenOpacity: e.target.checked ? 0 : 100,
+                        })
+                      }
+                    />
+                    <span>Tween Opacity Fade-Out</span>
+                  </label>
+                </>
+              ) : null}
             </div>
           ) : null}
 
@@ -746,12 +930,62 @@ export function LayerPropertiesModal({
                             offsetX: 0,
                             offsetY: 0,
                             scale: 1,
+                            rotation: 0,
+                            flipX: false,
+                            flipY: false,
                           })
                         }
                       >
                         Reset
                       </button>
                     </div>
+                  </div>
+                  <div className="layer-props-row">
+                    <span className="layer-props-label">Rotation</span>
+                    <div className="layer-props-pair">
+                      <input
+                        type="range"
+                        min={-180}
+                        max={180}
+                        aria-label="Reference rotation degrees"
+                        value={layer.referenceConfig.rotation ?? 0}
+                        onChange={(e) =>
+                          onUpdateReferenceConfig(layer.id, {
+                            ...layer.referenceConfig!,
+                            rotation: Number(e.target.value) || 0,
+                          })
+                        }
+                      />
+                      <span className="tabular">{layer.referenceConfig.rotation ?? 0}°</span>
+                    </div>
+                  </div>
+                  <div className="layer-props-pair">
+                    <label className="layer-props-check">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(layer.referenceConfig.flipX)}
+                        onChange={(e) =>
+                          onUpdateReferenceConfig(layer.id, {
+                            ...layer.referenceConfig!,
+                            flipX: e.target.checked,
+                          })
+                        }
+                      />
+                      <span>Flip H</span>
+                    </label>
+                    <label className="layer-props-check">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(layer.referenceConfig.flipY)}
+                        onChange={(e) =>
+                          onUpdateReferenceConfig(layer.id, {
+                            ...layer.referenceConfig!,
+                            flipY: e.target.checked,
+                          })
+                        }
+                      />
+                      <span>Flip V</span>
+                    </label>
                   </div>
                 </>
               ) : null}
@@ -873,7 +1107,14 @@ interface FrameContextMenuPopoverProps {
   readonly onCut: () => void
   readonly onPaste: () => void
   readonly onDelete: () => void
-  readonly onCreateTag: (label: string, color: string, start: number, end: number) => void
+  readonly onCreateTag: (
+    label: string,
+    color: string,
+    start: number,
+    end: number,
+    direction?: TagDirection,
+    loopCount?: number,
+  ) => void
   readonly onClose: () => void
 }
 
@@ -898,6 +1139,8 @@ export function FrameContextMenuPopover({
   const [tagFormOpen, setTagFormOpen] = useState(false)
   const [tagLabel, setTagLabel] = useState('Clip')
   const [tagColor, setTagColor] = useState<string>(TAG_SWATCHES[0])
+  const [tagDirection, setTagDirection] = useState<TagDirection>('forward')
+  const [tagLoopCount, setTagLoopCount] = useState(0)
   const scrubRef = useRef<{ startX: number; origMs: number; lastMs: number } | null>(null)
 
   useEffect(() => {
@@ -1032,12 +1275,47 @@ export function FrameContextMenuPopover({
                 />
               ))}
             </div>
+            <div className="ctx-range-row">
+              <label className="ctx-num-pair">
+                <span>Dir</span>
+                <select
+                  data-testid="ctx-frame-tag-direction"
+                  value={tagDirection}
+                  onChange={(e) => setTagDirection(e.target.value as TagDirection)}
+                >
+                  <option value="forward">Forward</option>
+                  <option value="reverse">Reverse</option>
+                  <option value="ping-pong">Ping-Pong</option>
+                </select>
+              </label>
+              <label className="ctx-num-pair">
+                <span>Loops</span>
+                <input
+                  type="number"
+                  data-testid="ctx-frame-tag-loops"
+                  min={0}
+                  max={99}
+                  value={tagLoopCount}
+                  title="0 = infinite"
+                  onChange={(e) =>
+                    setTagLoopCount(Math.max(0, Math.min(99, Number(e.target.value) || 0)))
+                  }
+                />
+              </label>
+            </div>
             <button
               type="button"
               className="accent"
               data-testid="ctx-frame-tag-create"
               onClick={() => {
-                onCreateTag(tagLabel.trim() || 'Clip', tagColor, selectedMinIndex, selectedMaxIndex)
+                onCreateTag(
+                  tagLabel.trim() || 'Clip',
+                  tagColor,
+                  selectedMinIndex,
+                  selectedMaxIndex,
+                  tagDirection,
+                  tagLoopCount,
+                )
                 setTagFormOpen(false)
                 onClose()
               }}
@@ -1125,7 +1403,17 @@ export function FrameContextMenuPopover({
 interface FrameTagPopoverProps {
   readonly tag: FrameTag | undefined
   readonly frameCount: number
-  readonly onUpdateTag: (tagId: Id, patch: { readonly label: string; readonly color: string; readonly start: number; readonly end: number }) => void
+  readonly onUpdateTag: (
+    tagId: Id,
+    patch: {
+      readonly label: string
+      readonly color: string
+      readonly start: number
+      readonly end: number
+      readonly direction?: TagDirection
+      readonly loopCount?: number
+    },
+  ) => void
   readonly onDeleteTag: (tagId: Id) => void
   readonly onClose: () => void
 }
@@ -1141,6 +1429,8 @@ export function FrameTagPopover({
   const [color, setColor] = useState(tag?.color ?? TAG_SWATCHES[0])
   const [startNum, setStartNum] = useState((tag?.start ?? 0) + 1)
   const [endNum, setEndNum] = useState((tag?.end ?? 0) + 1)
+  const [direction, setDirection] = useState<TagDirection>(tag?.direction ?? 'forward')
+  const [loopCount, setLoopCount] = useState(tag?.loopCount ?? 0)
 
   useEffect(() => {
     if (tag !== undefined) {
@@ -1148,8 +1438,10 @@ export function FrameTagPopover({
       setColor(tag.color)
       setStartNum(tag.start + 1)
       setEndNum(tag.end + 1)
+      setDirection(tag.direction ?? 'forward')
+      setLoopCount(tag.loopCount ?? 0)
     }
-  }, [tag?.id, tag?.label, tag?.color, tag?.start, tag?.end])
+  }, [tag?.id, tag?.label, tag?.color, tag?.start, tag?.end, tag?.direction, tag?.loopCount])
 
   if (tag === undefined) return null
 
@@ -1201,6 +1493,34 @@ export function FrameTagPopover({
             />
           </label>
         </div>
+        <div className="ctx-range-row">
+          <label className="ctx-num-pair">
+            <span>Dir</span>
+            <select
+              data-testid="tag-edit-direction"
+              value={direction}
+              onChange={(e) => setDirection(e.target.value as TagDirection)}
+            >
+              <option value="forward">Forward</option>
+              <option value="reverse">Reverse</option>
+              <option value="ping-pong">Ping-Pong</option>
+            </select>
+          </label>
+          <label className="ctx-num-pair">
+            <span>Loops</span>
+            <input
+              type="number"
+              data-testid="tag-edit-loops"
+              min={0}
+              max={99}
+              value={loopCount}
+              title="0 = infinite"
+              onChange={(e) =>
+                setLoopCount(Math.max(0, Math.min(99, Number(e.target.value) || 0)))
+              }
+            />
+          </label>
+        </div>
         <div className="layer-color-tags">
           {TAG_SWATCHES.map((hex) => (
             <button
@@ -1235,6 +1555,8 @@ export function FrameTagPopover({
                 color,
                 start: startNum - 1,
                 end: endNum - 1,
+                direction,
+                loopCount,
               })
               onClose()
             }}

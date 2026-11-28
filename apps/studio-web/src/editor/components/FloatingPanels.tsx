@@ -659,9 +659,12 @@ interface PalettePanelProps {
   readonly onAddActiveColor: () => void
   readonly onRemoveColor: (index: number) => void
   readonly onLoadPreset: (colors: readonly string[], label: string) => void
-  readonly onSortPalette: (mode: 'hue' | 'luminance') => void
+  readonly onSortPalette: (mode: 'hue' | 'luminance' | 'chroma') => void
   readonly onAppendColors: (colors: readonly string[], label: string) => void
   readonly onExportHex: () => void
+  readonly onExportPalette?: (format: 'hex' | 'gpl' | 'pal' | 'png') => void
+  readonly onImportPaletteFile?: (file: File) => void
+  readonly onBatchRemoveColors?: (indices: readonly number[]) => void
   readonly onDragSwatchStart: (hex: string) => void
   readonly onTogglePaletteLock?: () => void
   readonly onReduceColors?: (targetCount: number) => void
@@ -686,6 +689,9 @@ export function PalettePanel({
   onSortPalette,
   onAppendColors,
   onExportHex,
+  onExportPalette,
+  onImportPaletteFile,
+  onBatchRemoveColors,
   onDragSwatchStart,
   onTogglePaletteLock,
   onReduceColors,
@@ -694,6 +700,11 @@ export function PalettePanel({
 }: PalettePanelProps) {
   const [menuMode, setMenuMode] = useState<'none' | 'presets' | 'more'>('none')
   const [editMode, setEditMode] = useState(false)
+  const [grid2dMode, setGrid2dMode] = useState(false)
+  const [gridColumns, setGridColumns] = useState(8)
+  const [gridSlots, setGridSlots] = useState<(string | null)[]>([])
+  const [multiSwatchMode, setMultiSwatchMode] = useState(false)
+  const [selectedSwatchIndices, setSelectedSwatchIndices] = useState<number[]>([])
   const [rampEnd, setRampEnd] = useState('#ffffff')
   const [rampSteps, setRampSteps] = useState(5)
   const [lospecSlug, setLospecSlug] = useState('sweetie-16')
@@ -702,6 +713,27 @@ export function PalettePanel({
   const [reduceTarget, setReduceTarget] = useState(16)
   const hexInputRef = useRef<HTMLInputElement | null>(null)
   const widthResizeRef = useRef<{ startX: number; origWidth: number } | null>(null)
+
+  const syncSlotsWithColors = (colList: readonly string[], current: readonly (string | null)[]): (string | null)[] => {
+    const colorSet = new Set(colList.map((c) => c.toLowerCase()))
+    const kept = current.map((s) => (s !== null && colorSet.has(s.toLowerCase()) ? s : s === null ? null : null))
+    const placed = new Set(kept.filter((s): s is string => s !== null).map((s) => s.toLowerCase()))
+    const result = [...kept]
+    for (const c of colList) {
+      if (!placed.has(c.toLowerCase())) {
+        const firstEmpty = result.indexOf(null)
+        if (firstEmpty >= 0 && result.length > colList.length) {
+          result.push(c)
+        } else {
+          result.push(c)
+        }
+        placed.add(c.toLowerCase())
+      }
+    }
+    return result
+  }
+
+  const effectiveSlots = grid2dMode ? syncSlotsWithColors(colors, gridSlots) : colors
 
   const handleLoadLospec = async (slug: string) => {
     const clean = slug.trim()
@@ -840,23 +872,28 @@ export function PalettePanel({
           </div>
           {lospecError !== null ? <span className="panel-note">{lospecError}</span> : null}
           <button type="button" onClick={() => hexInputRef.current?.click()}>
-            Import .hex / .gpl / .pal...
+            Import .hex / .gpl / .pal / PNG / .aseprite...
           </button>
           <input
             ref={hexInputRef}
             className="hidden-input"
             type="file"
-            accept=".hex,.gpl,.pal,.txt"
+            accept=".hex,.gpl,.pal,.txt,.png,.jpg,.jpeg,.webp,.px,.ase,.aseprite"
             onChange={(e) => {
               const file = e.target.files?.[0]
               if (file === undefined) return
-              void file.text().then((txt) => {
-                const parsed = parsePaletteFileText(txt, file.name)
-                if (parsed.length > 0) {
-                  onLoadPreset(parsed, file.name.replace(/\.[^.]+$/, ''))
-                }
+              if (onImportPaletteFile !== undefined) {
+                onImportPaletteFile(file)
                 setMenuMode('none')
-              })
+              } else {
+                void file.text().then((txt) => {
+                  const parsed = parsePaletteFileText(txt, file.name)
+                  if (parsed.length > 0) {
+                    onLoadPreset(parsed, file.name.replace(/\.[^.]+$/, ''))
+                  }
+                  setMenuMode('none')
+                })
+              }
               e.target.value = ''
             }}
           />
@@ -878,24 +915,136 @@ export function PalettePanel({
               </button>
             ))}
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              onSortPalette('hue')
-              setMenuMode('none')
-            }}
-          >
-            Sort by Hue
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              onSortPalette('luminance')
-              setMenuMode('none')
-            }}
-          >
-            Sort by Luminance
-          </button>
+          <div className="palette-action-row">
+            <button
+              type="button"
+              onClick={() => {
+                onSortPalette('hue')
+                setMenuMode('none')
+              }}
+            >
+              Sort Hue
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onSortPalette('luminance')
+                setMenuMode('none')
+              }}
+            >
+              Sort Luma
+            </button>
+            <button
+              type="button"
+              data-testid="palette-sort-chroma"
+              onClick={() => {
+                onSortPalette('chroma')
+                setMenuMode('none')
+              }}
+            >
+              Sort Chroma
+            </button>
+          </div>
+          <div className="palette-action-row">
+            <button
+              type="button"
+              data-testid="palette-2d-grid-toggle"
+              className={grid2dMode ? 'active' : ''}
+              onClick={() => {
+                setGrid2dMode((v) => {
+                  const next = !v
+                  if (next && gridSlots.length === 0) {
+                    setGridSlots([...colors])
+                  }
+                  return next
+                })
+              }}
+            >
+              {grid2dMode ? '2D Grid: On' : '2D Grid'}
+            </button>
+            {grid2dMode ? (
+              <>
+                <label className="ctx-num-pair">
+                  <span>Cols</span>
+                  <input
+                    type="number"
+                    data-testid="palette-grid-cols"
+                    min={4}
+                    max={16}
+                    value={gridColumns}
+                    onChange={(e) =>
+                      setGridColumns(Math.max(4, Math.min(16, Number(e.target.value) || 8)))
+                    }
+                  />
+                </label>
+                <button
+                  type="button"
+                  data-testid="palette-add-gap"
+                  onClick={() => setGridSlots((prev) => [...syncSlotsWithColors(colors, prev), null])}
+                >
+                  + Gap
+                </button>
+              </>
+            ) : null}
+            <button
+              type="button"
+              data-testid="palette-multiswatch-toggle"
+              className={multiSwatchMode ? 'active' : ''}
+              onClick={() => {
+                setMultiSwatchMode((v) => !v)
+                setSelectedSwatchIndices([])
+              }}
+            >
+              Multi ({selectedSwatchIndices.length})
+            </button>
+          </div>
+          {multiSwatchMode && selectedSwatchIndices.length > 0 ? (
+            <div className="palette-action-row">
+              {selectedSwatchIndices.length === 2 ? (
+                <button
+                  type="button"
+                  data-testid="palette-ramp-selected"
+                  onClick={() => {
+                    const cA = colors[selectedSwatchIndices[0]!] ?? activeColor
+                    const cB = colors[selectedSwatchIndices[1]!] ?? rampEnd
+                    const ramp = generateColorRamp(cA, cB, rampSteps)
+                    onAppendColors(ramp, `Added ${ramp.length}-step ramp between selected`)
+                    setSelectedSwatchIndices([])
+                  }}
+                >
+                  Ramp Between 2
+                </button>
+              ) : null}
+              {onBatchRemoveColors !== undefined ? (
+                <button
+                  type="button"
+                  data-testid="palette-delete-selected"
+                  onClick={() => {
+                    onBatchRemoveColors(selectedSwatchIndices)
+                    setSelectedSwatchIndices([])
+                  }}
+                >
+                  Delete Selected ({selectedSwatchIndices.length})
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+          {onExportPalette !== undefined ? (
+            <div className="palette-action-row">
+              <button type="button" onClick={() => onExportPalette('hex')}>
+                .HEX
+              </button>
+              <button type="button" data-testid="palette-export-gpl" onClick={() => onExportPalette('gpl')}>
+                .GPL
+              </button>
+              <button type="button" data-testid="palette-export-pal" onClick={() => onExportPalette('pal')}>
+                .PAL
+              </button>
+              <button type="button" data-testid="palette-export-png" onClick={() => onExportPalette('png')}>
+                PNG
+              </button>
+            </div>
+          ) : null}
           <div className="ramp-row">
             <span>Ramp</span>
             <input
@@ -982,31 +1131,66 @@ export function PalettePanel({
       ) : null}
 
       {open ? (
-        <div className="palette-grid">
-          {colors.map((color, index) => (
-            <button
-              key={`${index}-${color}`}
-              type="button"
-              draggable={!editMode}
-              className={`palette-swatch ${activeColor.toLowerCase() === color.toLowerCase() ? 'active' : ''} ${editMode && index > 0 ? 'editable' : ''}`}
-              data-testid={`palette-swatch-${index}`}
-              style={{ backgroundColor: color }}
-              aria-label={`Select palette color ${color}`}
-              title={
-                editMode && index > 0
-                  ? `Click to remove ${color.toUpperCase()}`
-                  : `${color.toUpperCase()} (drag onto canvas to fill)`
-              }
-              onDragStart={() => onDragSwatchStart(color)}
-              onClick={() => {
-                if (editMode && index > 0) {
-                  onRemoveColor(index)
-                } else {
-                  onSelectColor(color)
+        <div
+          className={`palette-grid ${grid2dMode ? 'palette-grid-2d' : ''}`}
+          style={grid2dMode ? ({ gridTemplateColumns: `repeat(${gridColumns}, 1fr)` } as CSSProperties) : undefined}
+        >
+          {effectiveSlots.map((slotColor, slotIdx) => {
+            if (slotColor === null) {
+              return (
+                <button
+                  key={`gap-${slotIdx}`}
+                  type="button"
+                  className="palette-swatch palette-gap-slot"
+                  data-testid={`palette-gap-${slotIdx}`}
+                  title="Empty grid slot — click to place active color here"
+                  aria-label={`Empty palette slot ${slotIdx}`}
+                  onClick={() => {
+                    const next = [...effectiveSlots]
+                    const existingIdx = next.findIndex((c) => c?.toLowerCase() === activeColor.toLowerCase())
+                    if (existingIdx >= 0) next[existingIdx] = null
+                    next[slotIdx] = activeColor
+                    setGridSlots(next)
+                  }}
+                />
+              )
+            }
+            const colorIdx = colors.indexOf(slotColor)
+            const swatchIndex = colorIdx >= 0 ? colorIdx : slotIdx
+            const isMulti = selectedSwatchIndices.includes(swatchIndex)
+            return (
+              <button
+                key={`${slotIdx}-${slotColor}`}
+                type="button"
+                draggable={!editMode && !multiSwatchMode}
+                className={`palette-swatch ${activeColor.toLowerCase() === slotColor.toLowerCase() ? 'active' : ''} ${isMulti ? 'multi-selected' : ''} ${editMode && swatchIndex > 0 ? 'editable' : ''}`}
+                data-testid={`palette-swatch-${swatchIndex}`}
+                style={{ backgroundColor: slotColor }}
+                aria-label={`Select palette color ${slotColor}`}
+                title={
+                  editMode && swatchIndex > 0
+                    ? `Click to remove ${slotColor.toUpperCase()}`
+                    : `${slotColor.toUpperCase()} (drag onto canvas to fill)`
                 }
-              }}
-            />
-          ))}
+                onDragStart={() => onDragSwatchStart(slotColor)}
+                onClick={() => {
+                  if (multiSwatchMode) {
+                    setSelectedSwatchIndices((prev) =>
+                      prev.includes(swatchIndex)
+                        ? prev.filter((i) => i !== swatchIndex)
+                        : [...prev, swatchIndex],
+                    )
+                    return
+                  }
+                  if (editMode && swatchIndex > 0) {
+                    onRemoveColor(swatchIndex)
+                  } else {
+                    onSelectColor(slotColor)
+                  }
+                }}
+              />
+            )
+          })}
           <button
             type="button"
             className="palette-swatch palette-add"

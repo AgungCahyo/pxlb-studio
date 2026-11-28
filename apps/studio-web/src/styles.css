@@ -4031,6 +4031,66 @@ button:disabled {
   border-radius: 3px;
 }
 
+.frame-num-btn.drop-reorder {
+  box-shadow: inset 3px 0 0 var(--accent);
+  background: color-mix(in srgb, var(--accent) 26%, var(--panel));
+}
 
+.palette-grid-2d {
+  display: grid;
+  align-content: start;
+  gap: 3px;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 6px;
+}
 
+.palette-gap-slot {
+  width: 100%;
+  min-height: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px dashed color-mix(in srgb, var(--border) 65%, transparent);
+  border-radius: 2px;
+  background: transparent;
+  box-shadow: none;
+  opacity: 0.45;
+}
 
+.palette-swatch.multi-selected {
+  outline: 2px solid #f59e0b;
+  outline-offset: -1px;
+}
+
+@media (pointer: coarse), (max-width: 768px) {
+  .mini-button,
+  .mini-tool-btn,
+  .context-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .dock-height-handle {
+    top: -22px;
+    height: 44px;
+    min-height: 44px;
+  }
+
+  .timeline-toolbar {
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .timeline-toolbar-group {
+    flex-shrink: 0;
+  }
+
+  .bottom-dock,
+  .top-hud,
+  .statusbar,
+  .studio {
+    max-width: 100vw;
+  }
+}

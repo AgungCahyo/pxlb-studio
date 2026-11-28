@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addFrame, findCel, setActiveFrame, setCelBuffer, setCelZIndexOverride, setLayerLocked, setLayerOpacity, setLayerVisibility, validateDocument } from '@pxlb/document'
+import { addFrame, addFrameTag, findCel, reorderFrame, setActiveFrame, setCelBuffer, setCelZIndexOverride, setLayerLocked, setLayerMetadata, setLayerOpacity, setLayerVisibility, validateDocument } from '@pxlb/document'
 import { commitWorkingBuffer, createWorkingFromImmutable, immutableReadPaletteIndex } from '@pxlb/engine'
 import { commitHistory, createHistory, redoHistory, undoHistory } from './history'
 import { cropRgba } from './export'
@@ -19,6 +19,7 @@ import {
   compositeDocument,
   compositeWithOnionSkin,
   computeAnchoredZoomPan,
+  computeLayerContentBounds,
   copyCelsToClipboard,
   copyFramesToClipboard,
   copyLayersToClipboard,
@@ -34,6 +35,7 @@ import {
   ellipsePoints,
   eraseSegment,
   filterPixelPerfect,
+  findCrossLayerSnapDelta,
   flipWorkingBuffer,
   floodFill,
   generateColorRamp,
@@ -48,12 +50,14 @@ import {
   mergeGroupInDocument,
   mergeLayerDown,
   moveCelBy,
+  moveDocumentCelsBy,
   paintSegment,
   pasteCelsFromClipboard,
   pasteFramesFromClipboard,
   pasteLayersFromClipboard,
   pixelInsideDocument,
   polygonFillPoints,
+  rasterizeLayerFxInDocument,
   rectFilledPoints,
   rectOutlinePoints,
   reorderPaletteWithRemap,
@@ -1067,5 +1071,80 @@ describe('Pixquare studio engine capabilities', () => {
     expect(deletedGroup.document.layers[groupId]).toBeUndefined()
     expect(deletedGroup.document.layers[layer2Id]).toBeUndefined()
     expect(deletedGroup.document.layers[layer3Id]).toBeUndefined()
+  })
+
+  it('supports HSL blend modes, group masks, Layer FX rasterization, cross-layer snap, chroma sort, and frame reorder', () => {
+    const snap = createEditorDocument(8, 8)
+    const baseId = snap.document.rootLayerIds[0]!
+    const red = resolveColorIndex(snap.document, '#ff0000')!
+    const blue = resolveColorIndex(red.document, '#0000ff')!
+    const green = resolveColorIndex(blue.document, '#00ff00')!
+
+    // 1. HSL blend mode compositing ('hue' & 'color')
+    let doc = paintSegment({ document: green.document, activeLayerId: baseId }, { x: 2, y: 2 }, { x: 2, y: 2 }, red.index)
+    doc = paintSegment({ document: doc, activeLayerId: snap.activeLayerId }, { x: 2, y: 2 }, { x: 2, y: 2 }, blue.index)
+    const hueDoc = setLayerBlendMode(doc, snap.activeLayerId, 'hue')
+    const huePx = pixelAt(compositeDocument(hueDoc), 8, 2, 2)
+    expect(huePx.b ?? 0).toBeGreaterThan(huePx.r ?? 0)
+
+    // 2. Layer FX color overlay + rasterizeLayerFxInDocument
+    const fxDoc = setLayerMetadata(doc, snap.activeLayerId, {
+      fxColorOverlay: '#00ff00',
+      fxPattern: 'checker',
+    })
+    const fxComp = compositeDocument(fxDoc)
+    expect(pixelAt(fxComp, 8, 2, 2)).toEqual({ r: 18, g: 255, b: 18, a: 255 })
+    const rasterized = rasterizeLayerFxInDocument(fxDoc, snap.activeLayerId)
+    expect(rasterized).not.toBeNull()
+    expect(rasterized!.layers[snap.activeLayerId]?.fxColorOverlay).toBeNull()
+    expect(pixelAt(compositeDocument(rasterized!), 8, 2, 2)).toEqual({ r: 18, g: 255, b: 18, a: 255 })
+
+    // 3. Group mask clips upper children to bottom child alpha
+    const addMaskTop = addLayerAboveActive(doc, snap.activeLayerId, 'raster', { name: 'Top' })
+    doc = paintSegment({ document: addMaskTop.document, activeLayerId: addMaskTop.newLayerId }, { x: 5, y: 5 }, { x: 6, y: 5 }, green.index)
+    const grouped = groupLayersInDocument(doc, [snap.activeLayerId, addMaskTop.newLayerId], 'MaskGroup')!
+    const maskedDoc = setLayerMetadata(grouped.document, grouped.groupId, { groupMask: true })
+    const maskedComp = compositeDocument(maskedDoc)
+    // (5,5) has no pixel on bottom mask child (2,2), so it is clipped to white paper
+    expect(pixelAt(maskedComp, 8, 5, 5)).toEqual({ r: 255, g: 255, b: 255, a: 255 })
+
+    // 4. Cross-layer snap + multi-layer cel move
+    const bounds = computeLayerContentBounds(maskedDoc, snap.activeLayerId, maskedDoc.activeFrameId)
+    expect(bounds).toEqual({ x: 2, y: 2, width: 1, height: 1 })
+    const snapDelta = findCrossLayerSnapDelta(
+      maskedDoc,
+      new Set([snap.activeLayerId]),
+      { x: 3, y: 5, width: 1, height: 1 },
+      2,
+    )
+    expect(snapDelta.x).toBe(1) // snaps right edge x=4 -> sibling left edge x=5
+    const moved = moveDocumentCelsBy(maskedDoc, [snap.activeLayerId], [maskedDoc.activeFrameId], 1, 0)
+    expect(computeLayerContentBounds(moved, snap.activeLayerId, moved.activeFrameId)).toEqual({ x: 3, y: 2, width: 1, height: 1 })
+
+    // 5. Chroma palette sort & OnionSkin custom colors & frame reorder + Tag direction
+    const sortedChroma = sortPaletteColors(['#ffffff', '#808080', '#ff0000', '#336699'], 'chroma')
+    expect(sortedChroma[0]).toBe('#ffffff')
+    expect(sortedChroma[1]).toBe('#ff0000') // pure red highest chroma first after paper
+    expect(sortedChroma[sortedChroma.length - 1]).toBe('#808080') // grayscale lowest chroma last
+
+    let animDoc = addFrame(doc, { name: 'Frame 2', activate: false })
+    const secondFrameId = animDoc.frames[1]!.id
+    animDoc = addFrameTag(animDoc, { label: 'Walk', color: '#3e63dd', start: 0, end: 1, direction: 'ping-pong', loopCount: 2 })
+    expect(animDoc.frames[0]?.tags[0]?.direction).toBe('ping-pong')
+    expect(animDoc.frames[0]?.tags[0]?.loopCount).toBe(2)
+
+    const reorderedFrames = reorderFrame(animDoc, secondFrameId, 0)
+    expect(reorderedFrames.frames[0]?.id).toBe(secondFrameId)
+
+    const onionLoop = compositeWithOnionSkin(animDoc, {
+      enabled: true,
+      backward: 1,
+      forward: 1,
+      opacity: 50,
+      backwardColor: '#3b82f6',
+      forwardColor: '#22c55e',
+      loopWrap: true,
+    })
+    expect(onionLoop.length).toBe(8 * 8 * 4)
   })
 })

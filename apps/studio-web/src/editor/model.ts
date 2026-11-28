@@ -6,6 +6,7 @@ import {
   createDocument,
   createEmptyPixelBuffer,
   createPalette,
+  createPixelBufferFromBytes,
   findCel,
   linkCel,
   moveLayer,
@@ -46,9 +47,7 @@ import {
 import {
   commitWorkingBuffer,
   convertIndexed8ToRgba8,
-  convertRgba8ToIndexed8,
   createWorkingFromImmutable,
-  DEFAULT_RGBA_QUANTIZATION_POLICY,
   isTransparentIndexedIndex,
   parsePaletteColor,
   readRgbaPixel,
@@ -123,6 +122,10 @@ export const LAYER_BLEND_MODES = [
   'soft-light',
   'difference',
   'exclusion',
+  'hue',
+  'saturation',
+  'color',
+  'luminosity',
 ] as const
 
 export type LayerBlendMode = (typeof LAYER_BLEND_MODES)[number]
@@ -163,6 +166,9 @@ export interface OnionSkinConfig {
   readonly backward: number
   readonly forward: number
   readonly opacity: number
+  readonly backwardColor?: string
+  readonly forwardColor?: string
+  readonly loopWrap?: boolean
 }
 
 export interface EditorSnapshot {
@@ -344,22 +350,27 @@ export function isBaseLayer(document: ProjectDocument, layerId: Id): boolean {
 }
 
 export function isLayerEffectivelyLocked(document: ProjectDocument, layerId: Id): boolean {
-  const layer = document.layers[layerId]
-  if (layer === undefined) return true
-  if (layer.locked) return true
-  if (layer.parentId !== null) {
-    const parent = document.layers[layer.parentId]
-    if (parent !== undefined && parent.locked) return true
+  let current = document.layers[layerId]
+  if (current === undefined) return true
+  const seen = new Set<Id>()
+  while (current !== undefined) {
+    if (seen.has(current.id)) return true
+    seen.add(current.id)
+    if (current.locked) return true
+    current = current.parentId !== null ? document.layers[current.parentId] : undefined
   }
   return false
 }
 
 export function isLayerEffectivelyVisible(document: ProjectDocument, layerId: Id): boolean {
-  const layer = document.layers[layerId]
-  if (layer === undefined || !layer.visible) return false
-  if (layer.parentId !== null) {
-    const parent = document.layers[layer.parentId]
-    if (parent !== undefined && !parent.visible) return false
+  let current = document.layers[layerId]
+  if (current === undefined) return false
+  const seen = new Set<Id>()
+  while (current !== undefined) {
+    if (seen.has(current.id)) return false
+    seen.add(current.id)
+    if (!current.visible) return false
+    current = current.parentId !== null ? document.layers[current.parentId] : undefined
   }
   return true
 }
@@ -372,39 +383,49 @@ export interface FlattenedLayerRow {
 
 /**
  * Returns layers in visual top-to-bottom order matching the Timeline/Layers panel,
- * expanding non-collapsed groups to show their children directly underneath.
+ * recursively expanding non-collapsed nested groups.
  */
 export function flattenVisibleLayerTree(document: ProjectDocument): FlattenedLayerRow[] {
   const rows: FlattenedLayerRow[] = []
-  const roots = [...document.rootLayerIds].reverse()
-  for (const rootId of roots) {
-    const root = document.layers[rootId]
-    if (root === undefined) continue
-    rows.push({ layerId: rootId, parentId: null, depth: 0 })
-    if (root.kind === 'group' && root.collapsed !== true) {
-      const children = [...root.children].reverse()
+  const visited = new Set<Id>()
+  const visit = (layerId: Id, parentId: Id | null, depth: number): void => {
+    if (visited.has(layerId)) return
+    const layer = document.layers[layerId]
+    if (layer === undefined) return
+    visited.add(layerId)
+    rows.push({ layerId, parentId, depth })
+    if (layer.kind === 'group' && layer.collapsed !== true) {
+      const children = [...layer.children].reverse()
       for (const childId of children) {
-        if (document.layers[childId] !== undefined) {
-          rows.push({ layerId: childId, parentId: rootId, depth: 1 })
-        }
+        visit(childId, layerId, depth + 1)
       }
     }
+  }
+  const roots = [...document.rootLayerIds].reverse()
+  for (const rootId of roots) {
+    visit(rootId, null, 0)
   }
   return rows
 }
 
-/** Collect all layer IDs in bottom-to-top root order, including children inside groups. */
+/** Collect all layer IDs in bottom-to-top order, recursively traversing nested groups. */
 export function getAllLayerIdsBottomToTop(document: ProjectDocument): Id[] {
   const ids: Id[] = []
-  for (const rootId of document.rootLayerIds) {
-    const root = document.layers[rootId]
-    if (root === undefined) continue
-    if (root.kind === 'group') {
-      for (const childId of root.children) {
-        if (document.layers[childId] !== undefined) ids.push(childId)
+  const visited = new Set<Id>()
+  const visit = (layerId: Id): void => {
+    if (visited.has(layerId)) return
+    const layer = document.layers[layerId]
+    if (layer === undefined) return
+    visited.add(layerId)
+    if (layer.kind === 'group') {
+      for (const childId of layer.children) {
+        visit(childId)
       }
     }
-    ids.push(rootId)
+    ids.push(layerId)
+  }
+  for (const rootId of document.rootLayerIds) {
+    visit(rootId)
   }
   return ids
 }
@@ -624,6 +645,89 @@ function clampUnit(value: number): number {
   return Math.min(1, Math.max(0, value))
 }
 
+function hslLum(r: number, g: number, b: number): number {
+  return 0.3 * r + 0.59 * g + 0.11 * b
+}
+
+function hslSat(r: number, g: number, b: number): number {
+  return Math.max(r, g, b) - Math.min(r, g, b)
+}
+
+function clipColor(r: number, g: number, b: number): [number, number, number] {
+  const l = hslLum(r, g, b)
+  const n = Math.min(r, g, b)
+  const x = Math.max(r, g, b)
+  let rn = r
+  let gn = g
+  let bn = b
+  if (n < 0) {
+    const d = Math.max(1e-5, l - n)
+    rn = l + ((rn - l) * l) / d
+    gn = l + ((gn - l) * l) / d
+    bn = l + ((bn - l) * l) / d
+  }
+  if (x > 1) {
+    const d = Math.max(1e-5, x - l)
+    rn = l + ((rn - l) * (1 - l)) / d
+    gn = l + ((gn - l) * (1 - l)) / d
+    bn = l + ((bn - l) * (1 - l)) / d
+  }
+  return [clampUnit(rn), clampUnit(gn), clampUnit(bn)]
+}
+
+function setLum(r: number, g: number, b: number, l: number): [number, number, number] {
+  const d = l - hslLum(r, g, b)
+  return clipColor(r + d, g + d, b + d)
+}
+
+function setSat(r: number, g: number, b: number, s: number): [number, number, number] {
+  const arr: [number, number][] = [
+    [0, r],
+    [1, g],
+    [2, b],
+  ]
+  arr.sort((a, b) => a[1] - b[1])
+  const minItem = arr[0]!
+  const midItem = arr[1]!
+  const maxItem = arr[2]!
+  const minVal = minItem[1]
+  const midVal = midItem[1]
+  const maxVal = maxItem[1]
+  const out = [0, 0, 0]
+  if (maxVal > minVal) {
+    out[midItem[0]] = ((midVal - minVal) * s) / (maxVal - minVal)
+    out[maxItem[0]] = s
+  }
+  return [out[0]!, out[1]!, out[2]!]
+}
+
+function blendRgbHsl(
+  br: number,
+  bg: number,
+  bb: number,
+  sr: number,
+  sg: number,
+  sb: number,
+  mode: string,
+): [number, number, number] {
+  switch (mode) {
+    case 'hue': {
+      const [r1, g1, b1] = setSat(sr, sg, sb, hslSat(br, bg, bb))
+      return setLum(r1, g1, b1, hslLum(br, bg, bb))
+    }
+    case 'saturation': {
+      const [r1, g1, b1] = setSat(br, bg, bb, hslSat(sr, sg, sb))
+      return setLum(r1, g1, b1, hslLum(br, bg, bb))
+    }
+    case 'color':
+      return setLum(sr, sg, sb, hslLum(br, bg, bb))
+    case 'luminosity':
+      return setLum(br, bg, bb, hslLum(sr, sg, sb))
+    default:
+      return [sr, sg, sb]
+  }
+}
+
 function blendChannel(b: number, s: number, mode: string): number {
   switch (mode) {
     case 'multiply':
@@ -676,9 +780,23 @@ function compositePixelWithBlend(
   const sng = sg / 255
   const snb = sb / 255
 
-  const cr = destinationAlpha > 0 && blendMode !== 'normal' ? blendChannel(br, snr, blendMode) : snr
-  const cg = destinationAlpha > 0 && blendMode !== 'normal' ? blendChannel(bg, sng, blendMode) : sng
-  const cb = destinationAlpha > 0 && blendMode !== 'normal' ? blendChannel(bb, snb, blendMode) : snb
+  let cr = snr
+  let cg = sng
+  let cb = snb
+  if (destinationAlpha > 0 && blendMode !== 'normal') {
+    if (
+      blendMode === 'hue' ||
+      blendMode === 'saturation' ||
+      blendMode === 'color' ||
+      blendMode === 'luminosity'
+    ) {
+      ;[cr, cg, cb] = blendRgbHsl(br, bg, bb, snr, sng, snb, blendMode)
+    } else {
+      cr = blendChannel(br, snr, blendMode)
+      cg = blendChannel(bg, sng, blendMode)
+      cb = blendChannel(bb, snb, blendMode)
+    }
+  }
 
   const mixedR = ((1 - destinationAlpha) * snr + destinationAlpha * cr) * 255
   const mixedG = ((1 - destinationAlpha) * sng + destinationAlpha * cg) * 255
@@ -728,42 +846,60 @@ function getDecodedReferenceBytes(frame: ReferenceFrameData): Uint8ClampedArray 
   return cached
 }
 
+function evaluateMagicEasing(
+  t: number,
+  easing: MagicLayerConfig['easing'] = 'linear',
+): number {
+  const u = clampUnit(t)
+  if (easing === 'ease-in') return u * u
+  if (easing === 'ease-out') return 1 - (1 - u) * (1 - u)
+  if (easing === 'ease-in-out') {
+    return u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2
+  }
+  return u
+}
+
 export function computeMagicFrameOffset(
   config: MagicLayerConfig | undefined,
   frameIndex: number,
   totalFrames = 8,
-): { readonly dx: number; readonly dy: number; readonly wrap: boolean } {
+): { readonly dx: number; readonly dy: number; readonly opacityScale: number; readonly wrap: boolean } {
   const effect = config?.effect ?? 'static'
   const speed = config?.speed ?? 1
   const amplitude = config?.amplitude ?? 2
-  if (frameIndex <= 0 || effect === 'static') return { dx: 0, dy: 0, wrap: false }
+  if (frameIndex <= 0 || effect === 'static') return { dx: 0, dy: 0, opacityScale: 1, wrap: false }
   if (effect === 'scroll-x') {
-    return { dx: Math.round(frameIndex * speed), dy: 0, wrap: true }
+    return { dx: Math.round(frameIndex * speed), dy: 0, opacityScale: 1, wrap: true }
   }
   if (effect === 'scroll-y') {
-    return { dx: 0, dy: Math.round(frameIndex * speed), wrap: true }
+    return { dx: 0, dy: Math.round(frameIndex * speed), opacityScale: 1, wrap: true }
   }
   if (effect === 'float') {
     const dy = Math.round(Math.sin((frameIndex * speed * Math.PI) / 4) * amplitude)
-    return { dx: 0, dy, wrap: false }
+    return { dx: 0, dy, opacityScale: 1, wrap: false }
   }
   if (effect === 'bounce') {
     const dy = Math.round(-Math.abs(Math.sin((frameIndex * speed * Math.PI) / 4)) * amplitude)
-    return { dx: 0, dy, wrap: false }
+    return { dx: 0, dy, opacityScale: 1, wrap: false }
   }
   if (effect === 'tween') {
-    const progress = totalFrames > 1 ? frameIndex / (totalFrames - 1) : 0
-    return { dx: Math.round(progress * amplitude * speed * 2), dy: 0, wrap: false }
+    const rawProgress = totalFrames > 1 ? frameIndex / (totalFrames - 1) : 0
+    const eased = evaluateMagicEasing(rawProgress, config?.easing ?? 'linear')
+    const dx = Math.round(eased * amplitude * speed * 2)
+    const dy = Math.round(eased * (config?.tweenY ?? 0))
+    const targetOpacity = config?.tweenOpacity !== undefined ? clampUnit(config.tweenOpacity / 100) : 1
+    const opacityScale = 1 + (targetOpacity - 1) * eased
+    return { dx, dy, opacityScale, wrap: false }
   }
   if (effect === 'wave' || effect === 'skew') {
-    return { dx: 0, dy: 0, wrap: false }
+    return { dx: 0, dy: 0, opacityScale: 1, wrap: false }
   }
   // 'shake' deterministic per frame index
   const hashX = Math.sin(frameIndex * 12.9898 * speed) * 43758.5453
   const hashY = Math.sin(frameIndex * 78.233 * speed) * 43758.5453
   const dx = Math.round(((hashX - Math.floor(hashX)) * 2 - 1) * amplitude)
   const dy = Math.round(((hashY - Math.floor(hashY)) * 2 - 1) * amplitude)
-  return { dx, dy, wrap: false }
+  return { dx, dy, opacityScale: 1, wrap: false }
 }
 
 function applyFxOutlineToRgba(
@@ -795,6 +931,101 @@ function applyFxOutlineToRgba(
     }
   }
   return out
+}
+
+export function hasActiveLayerFx(layer: LayerNode): boolean {
+  return Boolean(
+    layer.fxOutline ||
+      layer.fxColorOverlay ||
+      layer.fxPattern ||
+      layer.fxAntiAlias,
+  )
+}
+
+export function applyLayerFxToRgba(
+  layerRgba: Uint8ClampedArray,
+  width: number,
+  height: number,
+  layer: LayerNode,
+): Uint8ClampedArray {
+  if (!hasActiveLayerFx(layer)) return layerRgba
+  let current = new Uint8ClampedArray(layerRgba)
+
+  if (layer.fxColorOverlay) {
+    const rgb = hexToRgb(layer.fxColorOverlay)
+    for (let p = 0; p < width * height; p += 1) {
+      const off = p * 4
+      if ((current[off + 3] ?? 0) === 0) continue
+      current[off] = rgb.r
+      current[off + 1] = rgb.g
+      current[off + 2] = rgb.b
+    }
+  }
+
+  if (layer.fxPattern) {
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const off = (y * width + x) * 4
+        if ((current[off + 3] ?? 0) === 0) continue
+        let tint = 0
+        if (layer.fxPattern === 'checker') {
+          tint = ((x + y) & 1) === 0 ? 18 : -18
+        } else if (layer.fxPattern === 'stripes') {
+          tint = (x + y) % 3 === 0 ? 22 : -10
+        } else if (layer.fxPattern === 'dots') {
+          tint = (x & 1) === 0 && (y & 1) === 0 ? 26 : -8
+        }
+        current[off] = Math.max(0, Math.min(255, (current[off] ?? 0) + tint))
+        current[off + 1] = Math.max(0, Math.min(255, (current[off + 1] ?? 0) + tint))
+        current[off + 2] = Math.max(0, Math.min(255, (current[off + 2] ?? 0) + tint))
+      }
+    }
+  }
+
+  if (layer.fxAntiAlias) {
+    const aaOut = new Uint8ClampedArray(current)
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const off = (y * width + x) * 4
+        const a = current[off + 3] ?? 0
+        if (a > 0) continue
+        let sumR = 0
+        let sumG = 0
+        let sumB = 0
+        let count = 0
+        const cardinals = [
+          [-1, 0],
+          [1, 0],
+          [0, -1],
+          [0, 1],
+        ] as const
+        for (const [dx, dy] of cardinals) {
+          const nx = x + dx
+          const ny = y + dy
+          if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue
+          const nOff = (ny * width + nx) * 4
+          if ((current[nOff + 3] ?? 0) >= 128) {
+            sumR += current[nOff] ?? 0
+            sumG += current[nOff + 1] ?? 0
+            sumB += current[nOff + 2] ?? 0
+            count += 1
+          }
+        }
+        if (count >= 2) {
+          aaOut[off] = Math.round(sumR / count)
+          aaOut[off + 1] = Math.round(sumG / count)
+          aaOut[off + 2] = Math.round(sumB / count)
+          aaOut[off + 3] = Math.min(180, count * 52)
+        }
+      }
+    }
+    current = aaOut
+  }
+
+  if (layer.fxOutline) {
+    current = new Uint8ClampedArray(applyFxOutlineToRgba(current, width, height, layer.fxOutline))
+  }
+  return current
 }
 
 function renderCelToRgbaBytes(
@@ -907,25 +1138,35 @@ function renderLeafLayerRgba(
     const ox = Math.round(refCfg.offsetX)
     const oy = Math.round(refCfg.offsetY)
     const scale = Math.max(0.05, refCfg.scale || 1)
-    const scaledW = Math.max(1, Math.round(refFrame.width * scale))
-    const scaledH = Math.max(1, Math.round(refFrame.height * scale))
-    for (let y = 0; y < scaledH; y += 1) {
-      const dy = y + oy
-      if (dy < 0 || dy >= height) continue
-      const sy = Math.min(refFrame.height - 1, Math.floor(y / scale))
-      for (let x = 0; x < scaledW; x += 1) {
-        const dx = x + ox
-        if (dx < 0 || dx >= width) continue
-        const sx = Math.min(refFrame.width - 1, Math.floor(x / scale))
+    const rotRad = ((refCfg.rotation ?? 0) * Math.PI) / 180
+    const cos = Math.cos(-rotRad)
+    const sin = Math.sin(-rotRad)
+    const flipX = refCfg.flipX === true
+    const flipY = refCfg.flipY === true
+    const refCx = refFrame.width / 2
+    const refCy = refFrame.height / 2
+    const dstCx = ox + (refFrame.width * scale) / 2
+    const dstCy = oy + (refFrame.height * scale) / 2
+    for (let dy = 0; dy < height; dy += 1) {
+      for (let dx = 0; dx < width; dx += 1) {
+        const rx = (dx + 0.5 - dstCx) / scale
+        const ry = (dy + 0.5 - dstCy) / scale
+        let sx = Math.floor(rx * cos - ry * sin + refCx)
+        let sy = Math.floor(rx * sin + ry * cos + refCy)
+        if (flipX) sx = refFrame.width - 1 - sx
+        if (flipY) sy = refFrame.height - 1 - sy
+        if (sx < 0 || sy < 0 || sx >= refFrame.width || sy >= refFrame.height) continue
         const sOff = (sy * refFrame.width + sx) * 4
+        const a = Math.round((srcBytes[sOff + 3] ?? 0) * layerAlpha)
+        if (a <= 0) continue
         const dOff = (dy * width + dx) * 4
         leafOut[dOff] = srcBytes[sOff] ?? 0
         leafOut[dOff + 1] = srcBytes[sOff + 1] ?? 0
         leafOut[dOff + 2] = srcBytes[sOff + 2] ?? 0
-        leafOut[dOff + 3] = Math.round((srcBytes[sOff + 3] ?? 0) * layerAlpha)
+        leafOut[dOff + 3] = a
       }
     }
-    return layer.fxOutline ? applyFxOutlineToRgba(leafOut, width, height, layer.fxOutline) : leafOut
+    return applyLayerFxToRgba(leafOut, width, height, layer)
   }
 
   if (layer.kind === 'magic') {
@@ -934,12 +1175,16 @@ function renderLeafLayerRgba(
     if (cel === null) return null
     const policy = transparencyPolicyFor(document, layer.id)
     const sourceBytes = renderCelToRgbaBytes(cel, width, height, document.palette, policy)
-    const layerAlpha = clampUnit(layer.opacity / 100) * clampUnit(cel.opacity / 100)
+    const magicMotion = computeMagicFrameOffset(layer.magicConfig, frameIndex, document.frames.length)
+    const layerAlpha =
+      clampUnit(layer.opacity / 100) *
+      clampUnit(cel.opacity / 100) *
+      magicMotion.opacityScale
     if (layerAlpha <= 0) return null
     const effect = layer.magicConfig?.effect ?? 'static'
     const speed = layer.magicConfig?.speed ?? 1
     const amplitude = layer.magicConfig?.amplitude ?? 2
-    const { dx, dy, wrap } = computeMagicFrameOffset(layer.magicConfig, frameIndex, document.frames.length)
+    const { dx, dy, wrap } = magicMotion
 
     for (let y = 0; y < height; y += 1) {
       let rowDx = dx
@@ -968,7 +1213,7 @@ function renderLeafLayerRgba(
         leafOut[dOff + 3] = a
       }
     }
-    return layer.fxOutline ? applyFxOutlineToRgba(leafOut, width, height, layer.fxOutline) : leafOut
+    return applyLayerFxToRgba(leafOut, width, height, layer)
   }
 
   if (layer.kind !== 'raster' && layer.kind !== 'tilemap') return null
@@ -989,7 +1234,7 @@ function renderLeafLayerRgba(
     leafOut[offset + 2] = sourceBytes[offset + 2] ?? 0
     leafOut[offset + 3] = a
   }
-  return layer.fxOutline ? applyFxOutlineToRgba(leafOut, width, height, layer.fxOutline) : leafOut
+  return applyLayerFxToRgba(leafOut, width, height, layer)
 }
 
 function compositeLeafLayerInto(
@@ -1042,9 +1287,35 @@ function compositeNodeInto(
     const { width, height } = document.canvas
     const groupBuffer = new Uint8ClampedArray(width * height * 4)
     let groupMask: Uint8Array | null = null
+    let baseMaskForGroup: Uint8Array | null = null
     for (const childId of layer.children) {
       const child = document.layers[childId]
-      const nextMask = compositeNodeInto(document, childId, frameId, frameIndex, groupBuffer, groupMask)
+      const activeMask =
+        layer.groupMask === true && baseMaskForGroup !== null
+          ? baseMaskForGroup
+          : child?.clippingMask === true
+            ? groupMask
+            : null
+      const childNode =
+        layer.groupMask === true && baseMaskForGroup !== null && child !== undefined
+          ? { ...child, clippingMask: true }
+          : child
+      let nextMask: Uint8Array | null = null
+      if (childNode !== undefined && childNode.kind !== 'group') {
+        nextMask = compositeLeafLayerInto(
+          document,
+          childNode,
+          frameId,
+          frameIndex,
+          groupBuffer,
+          activeMask,
+        )
+      } else {
+        nextMask = compositeNodeInto(document, childId, frameId, frameIndex, groupBuffer, activeMask)
+      }
+      if (layer.groupMask === true && baseMaskForGroup === null && nextMask !== null) {
+        baseMaskForGroup = nextMask
+      }
       if (child?.clippingMask !== true && nextMask !== null) {
         groupMask = nextMask
       }
@@ -1076,7 +1347,7 @@ function compositeNodeInto(
 }
 
 /**
- * Composite all visible layers (raster, tilemap, magic, reference, and groups) of a specific frame
+ * Composite all visible layers (raster, tilemap, magic, reference, and nested groups) of a specific frame
  * into a single RGBA8 byte array using layer blend modes and source-over alpha.
  */
 export function compositeDocument(
@@ -1094,45 +1365,36 @@ export function compositeDocument(
   let hasZOverride = false
   let naturalCounter = 0
 
-  for (const rootId of document.rootLayerIds) {
-    const root = document.layers[rootId]
-    if (root === undefined || !root.visible || root.opacity <= 0) continue
-    if (root.kind === 'group') {
-      const groupAlpha = clampUnit(root.opacity / 100)
-      for (const childId of root.children) {
-        const child = document.layers[childId]
-        if (child === undefined || !child.visible || child.opacity <= 0) continue
-        const cel =
-          child.kind === 'magic'
-            ? (findCel(document, child.id, document.frames[0]?.id ?? frameId) ??
-              findCel(document, child.id, frameId))
-            : findCel(document, child.id, frameId)
-        const zOverride = cel?.zIndexOverride ?? null
-        if (zOverride !== null) hasZOverride = true
-        orderedLeaves.push({
-          layer: child,
-          groupAlpha,
-          zIndex: zOverride ?? naturalCounter,
-          naturalIndex: naturalCounter,
-        })
-        naturalCounter += 1
+  const collectLeaves = (layerId: Id, accAlpha: number, visited = new Set<Id>()): void => {
+    if (visited.has(layerId)) return
+    const node = document.layers[layerId]
+    if (node === undefined || !node.visible || node.opacity <= 0) return
+    visited.add(layerId)
+    if (node.kind === 'group') {
+      const nextAlpha = accAlpha * clampUnit(node.opacity / 100)
+      for (const childId of node.children) {
+        collectLeaves(childId, nextAlpha, visited)
       }
-    } else {
-      const cel =
-        root.kind === 'magic'
-          ? (findCel(document, root.id, document.frames[0]?.id ?? frameId) ??
-            findCel(document, root.id, frameId))
-          : findCel(document, root.id, frameId)
-      const zOverride = cel?.zIndexOverride ?? null
-      if (zOverride !== null) hasZOverride = true
-      orderedLeaves.push({
-        layer: root,
-        groupAlpha: 1,
-        zIndex: zOverride ?? naturalCounter,
-        naturalIndex: naturalCounter,
-      })
-      naturalCounter += 1
+      return
     }
+    const cel =
+      node.kind === 'magic'
+        ? (findCel(document, node.id, document.frames[0]?.id ?? frameId) ??
+          findCel(document, node.id, frameId))
+        : findCel(document, node.id, frameId)
+    const zOverride = cel?.zIndexOverride ?? null
+    if (zOverride !== null) hasZOverride = true
+    orderedLeaves.push({
+      layer: node,
+      groupAlpha: accAlpha,
+      zIndex: zOverride ?? naturalCounter,
+      naturalIndex: naturalCounter,
+    })
+    naturalCounter += 1
+  }
+
+  for (const rootId of document.rootLayerIds) {
+    collectLeaves(rootId, 1)
   }
 
   if (!hasZOverride) {
@@ -1186,7 +1448,7 @@ function tintAndBlendOverlay(
   }
 }
 
-/** Composite active frame with optional non-destructive onion skinning for adjacent frames. */
+/** Composite active frame with optional non-destructive onion skinning (custom tints & loop wrap). */
 export function compositeWithOnionSkin(
   document: ProjectDocument,
   onion: OnionSkinConfig,
@@ -1199,21 +1461,36 @@ export function compositeWithOnionSkin(
 
   const output = new Uint8ClampedArray(current)
   const baseOpacity = clampUnit(onion.opacity / 100)
+  const backRgb = onion.backwardColor ? hexToRgb(onion.backwardColor) : { r: 64, g: 156, b: 255 }
+  const fwdRgb = onion.forwardColor ? hexToRgb(onion.forwardColor) : { r: 72, g: 210, b: 140 }
+  const backTint: readonly [number, number, number] = [backRgb.r, backRgb.g, backRgb.b]
+  const fwdTint: readonly [number, number, number] = [fwdRgb.r, fwdRgb.g, fwdRgb.b]
+  const totalFrames = document.frames.length
+  const wrap = onion.loopWrap === true
 
   const ghostLayer = new Uint8ClampedArray(output.length)
+  const visitedIndices = new Set<number>([activeIdx])
 
   for (let step = 1; step <= onion.backward; step += 1) {
-    const frame = document.frames[activeIdx - step]
+    const idx = wrap
+      ? ((activeIdx - step) % totalFrames + totalFrames) % totalFrames
+      : activeIdx - step
+    if (idx < 0 || idx >= totalFrames || visitedIndices.has(idx)) continue
+    visitedIndices.add(idx)
+    const frame = document.frames[idx]
     if (frame === undefined) continue
     const stepAlpha = baseOpacity / step
-    tintAndBlendOverlay(ghostLayer, compositeDocument(document, frame.id), stepAlpha, [64, 156, 255])
+    tintAndBlendOverlay(ghostLayer, compositeDocument(document, frame.id), stepAlpha, backTint)
   }
 
   for (let step = 1; step <= onion.forward; step += 1) {
-    const frame = document.frames[activeIdx + step]
+    const idx = wrap ? (activeIdx + step) % totalFrames : activeIdx + step
+    if (idx < 0 || idx >= totalFrames || visitedIndices.has(idx)) continue
+    visitedIndices.add(idx)
+    const frame = document.frames[idx]
     if (frame === undefined) continue
     const stepAlpha = baseOpacity / step
-    tintAndBlendOverlay(ghostLayer, compositeDocument(document, frame.id), stepAlpha, [72, 210, 140])
+    tintAndBlendOverlay(ghostLayer, compositeDocument(document, frame.id), stepAlpha, fwdTint)
   }
 
   for (let i = 0; i < output.length; i += 4) {
@@ -1266,11 +1543,20 @@ export function createStrokeCompositor(
   )
 
   const activeLayer = document.layers[activeLayerId]
-  const parentGroup =
-    activeLayer?.parentId !== null && activeLayer?.parentId !== undefined
-      ? document.layers[activeLayer.parentId]
-      : undefined
-  const activeRootId = parentGroup !== undefined ? parentGroup.id : activeLayerId
+  // Build ancestor chain from root-most group down to immediate parent group
+  const ancestorChain: LayerNode[] = []
+  {
+    let cur = activeLayer
+    const seen = new Set<Id>()
+    while (cur !== undefined && cur.parentId !== null && !seen.has(cur.id)) {
+      seen.add(cur.id)
+      const p = document.layers[cur.parentId]
+      if (p === undefined) break
+      ancestorChain.unshift(p)
+      cur = p
+    }
+  }
+  const activeRootId = ancestorChain[0]?.id ?? activeLayerId
   const activeRootIndex = document.rootLayerIds.indexOf(activeRootId)
 
   const backdrop = new Uint8ClampedArray(totalPixels * 4)
@@ -1279,19 +1565,28 @@ export function createStrokeCompositor(
     if (rId !== undefined) compositeNodeInto(document, rId, frameId, frameIndex, backdrop)
   }
 
-  const groupBackdrop = parentGroup !== undefined ? new Uint8ClampedArray(totalPixels * 4) : null
-  const groupSiblingsAbove: Id[] = []
-  if (parentGroup !== undefined && groupBackdrop !== null) {
-    const childIdx = parentGroup.children.indexOf(activeLayerId)
+  // For arbitrary nested ancestor levels, precompute siblings below & above at each level
+  const groupLevels = ancestorChain.map((group, levelIdx) => {
+    const childTargetId =
+      levelIdx + 1 < ancestorChain.length ? ancestorChain[levelIdx + 1]!.id : activeLayerId
+    const childIdx = group.children.indexOf(childTargetId)
+    const belowBuffer = new Uint8ClampedArray(totalPixels * 4)
     for (let i = 0; i < childIdx; i += 1) {
-      const cId = parentGroup.children[i]
-      if (cId !== undefined) compositeNodeInto(document, cId, frameId, frameIndex, groupBackdrop)
+      const cId = group.children[i]
+      if (cId !== undefined) compositeNodeInto(document, cId, frameId, frameIndex, belowBuffer)
     }
-    for (let i = childIdx + 1; i < parentGroup.children.length; i += 1) {
-      const cId = parentGroup.children[i]
-      if (cId !== undefined) groupSiblingsAbove.push(cId)
+    const aboveIds: Id[] = []
+    for (let i = childIdx + 1; i < group.children.length; i += 1) {
+      const cId = group.children[i]
+      if (cId !== undefined) aboveIds.push(cId)
     }
-  }
+    return {
+      group,
+      belowBuffer,
+      aboveIds,
+      scratch: new Uint8ClampedArray(totalPixels * 4),
+    }
+  })
 
   const rootAboveIds: Id[] = []
   for (let i = activeRootIndex + 1; i < document.rootLayerIds.length; i += 1) {
@@ -1315,14 +1610,13 @@ export function createStrokeCompositor(
   let transformedGrid: Uint8Array | null = null
   let transformedRgbaGrid: Uint8ClampedArray | null = null
   const output = new Uint8ClampedArray(totalPixels * 4)
-  const groupScratch = parentGroup !== undefined ? new Uint8ClampedArray(totalPixels * 4) : null
 
   const renderWorkingInto = (target: Uint8ClampedArray) => {
     if (activeAlpha <= 0 || activeLayer === undefined) return
     const magicShift =
       activeLayer.kind === 'magic'
-        ? computeMagicFrameOffset(activeLayer.magicConfig, frameIndex)
-        : { dx: 0, dy: 0, wrap: false }
+        ? computeMagicFrameOffset(activeLayer.magicConfig, frameIndex, document.frames.length)
+        : { dx: 0, dy: 0, opacityScale: 1, wrap: false }
 
     const hasTransform =
       workingOffsetX !== 0 || workingOffsetY !== 0 || workingOffCanvasPixels.length > 0
@@ -1384,7 +1678,7 @@ export function createStrokeCompositor(
             r,
             g,
             b,
-            (aByte / 255) * activeAlpha,
+            (aByte / 255) * activeAlpha * magicShift.opacityScale,
             activeBlend,
           )
         }
@@ -1441,33 +1735,38 @@ export function createStrokeCompositor(
           channels.r,
           channels.g,
           channels.b,
-          activeAlpha,
+          activeAlpha * magicShift.opacityScale,
           activeBlend,
         )
       }
     }
   }
 
+  const blendScratchInto = (dest: Uint8ClampedArray, src: Uint8ClampedArray, group: LayerNode) => {
+    const gAlpha = group.visible ? clampUnit(group.opacity / 100) : 0
+    if (gAlpha <= 0) return
+    for (let pixel = 0; pixel < totalPixels; pixel += 1) {
+      const offset = pixel * 4
+      const srcA = ((src[offset + 3] ?? 0) / 255) * gAlpha
+      if (srcA <= 0) continue
+      compositePixelWithBlend(
+        dest,
+        offset,
+        src[offset] ?? 0,
+        src[offset + 1] ?? 0,
+        src[offset + 2] ?? 0,
+        srcA,
+        group.blend,
+      )
+    }
+  }
+
   return {
     getBackdrop(): Uint8ClampedArray {
-      if (groupBackdrop === null || parentGroup === undefined) return backdrop
+      if (groupLevels.length === 0) return backdrop
       const combined = new Uint8ClampedArray(backdrop)
-      const gAlpha = parentGroup.visible ? clampUnit(parentGroup.opacity / 100) : 0
-      if (gAlpha > 0) {
-        for (let pixel = 0; pixel < totalPixels; pixel += 1) {
-          const off = pixel * 4
-          const srcA = ((groupBackdrop[off + 3] ?? 0) / 255) * gAlpha
-          if (srcA <= 0) continue
-          compositePixelWithBlend(
-            combined,
-            off,
-            groupBackdrop[off] ?? 0,
-            groupBackdrop[off + 1] ?? 0,
-            groupBackdrop[off + 2] ?? 0,
-            srcA,
-            parentGroup.blend,
-          )
-        }
+      for (const lvl of groupLevels) {
+        blendScratchInto(combined, lvl.belowBuffer, lvl.group)
       }
       return combined
     },
@@ -1489,29 +1788,24 @@ export function createStrokeCompositor(
     renderPreview(): Uint8ClampedArray {
       output.set(backdrop)
 
-      if (parentGroup !== undefined && groupBackdrop !== null && groupScratch !== null) {
-        if (parentGroup.visible && parentGroup.opacity > 0) {
-          groupScratch.set(groupBackdrop)
-          renderWorkingInto(groupScratch)
-          for (const sibId of groupSiblingsAbove) {
-            compositeNodeInto(document, sibId, frameId, frameIndex, groupScratch)
-          }
-          const gAlpha = clampUnit(parentGroup.opacity / 100)
-          for (let pixel = 0; pixel < totalPixels; pixel += 1) {
-            const offset = pixel * 4
-            const srcA = ((groupScratch[offset + 3] ?? 0) / 255) * gAlpha
-            if (srcA <= 0) continue
-            compositePixelWithBlend(
-              output,
-              offset,
-              groupScratch[offset] ?? 0,
-              groupScratch[offset + 1] ?? 0,
-              groupScratch[offset + 2] ?? 0,
-              srcA,
-              parentGroup.blend,
-            )
+      if (groupLevels.length > 0) {
+        const inner = groupLevels[groupLevels.length - 1]!
+        inner.scratch.set(inner.belowBuffer)
+        renderWorkingInto(inner.scratch)
+        for (const sibId of inner.aboveIds) {
+          compositeNodeInto(document, sibId, frameId, frameIndex, inner.scratch)
+        }
+        for (let lvlIdx = groupLevels.length - 1; lvlIdx > 0; lvlIdx -= 1) {
+          const curLvl = groupLevels[lvlIdx]!
+          const parentLvl = groupLevels[lvlIdx - 1]!
+          parentLvl.scratch.set(parentLvl.belowBuffer)
+          blendScratchInto(parentLvl.scratch, curLvl.scratch, curLvl.group)
+          for (const sibId of parentLvl.aboveIds) {
+            compositeNodeInto(document, sibId, frameId, frameIndex, parentLvl.scratch)
           }
         }
+        const topLvl = groupLevels[0]!
+        blendScratchInto(output, topLvl.scratch, topLvl.group)
       } else {
         renderWorkingInto(output)
       }
@@ -4109,91 +4403,63 @@ function copyCelStateToDuplicate(
   return updated
 }
 
-/** Duplicate an existing layer directly above the source (including groups with children and all frame cel buffers). */
+/** Duplicate an existing layer (including nested groups recursively) directly above the source. */
 export function duplicateLayerInDocument(
   document: ProjectDocument,
   sourceLayerId: Id,
+  overrideParentId?: Id | null,
 ): { document: ProjectDocument; newLayerId: Id } | null {
   const source = document.layers[sourceLayerId]
   if (source === undefined) return null
 
-  if (source.kind === 'group') {
-    const sourceRootIdx = document.rootLayerIds.indexOf(sourceLayerId)
-    let next = addLayer(document, {
-      name: `${source.name} copy`,
-      kind: 'group',
-      opacity: source.opacity,
-      blend: source.blend,
-      visible: source.visible,
-      locked: source.locked,
-      colorTag: source.colorTag ?? null,
-      collapsed: source.collapsed ?? false,
-    })
-    const newGroupId = next.rootLayerIds[next.rootLayerIds.length - 1]
-    if (newGroupId === undefined) return null
-    for (const childId of source.children) {
-      const child = document.layers[childId]
-      if (child === undefined) continue
-      next = addLayer(next, {
-        name: child.name,
-        kind: child.kind,
-        parentId: newGroupId,
-        opacity: child.opacity,
-        blend: child.blend,
-        visible: child.visible,
-        locked: child.locked,
-        alphaLock: child.alphaLock,
-        colorTag: child.colorTag ?? null,
-        ...(child.linkOnDuplicate !== undefined ? { linkOnDuplicate: child.linkOnDuplicate } : {}),
-        ...(child.clippingMask !== undefined ? { clippingMask: child.clippingMask } : {}),
-        ...(child.fxOutline !== undefined ? { fxOutline: child.fxOutline } : {}),
-        ...(child.tilemapConfig !== undefined ? { tilemapConfig: child.tilemapConfig } : {}),
-        ...(child.magicConfig !== undefined ? { magicConfig: child.magicConfig } : {}),
-        ...(child.referenceConfig !== undefined ? { referenceConfig: child.referenceConfig } : {}),
-      })
-      const createdGroup = next.layers[newGroupId]
-      const newChildId = createdGroup?.children[createdGroup.children.length - 1]
-      if (newChildId === undefined) continue
-      next = copyCelStateToDuplicate(document, next, childId, newChildId)
-    }
-    if (sourceRootIdx >= 0 && sourceRootIdx + 1 < next.rootLayerIds.length - 1) {
-      next = moveLayer(next, newGroupId, { parentId: null, index: sourceRootIdx + 1 })
-    }
-    return { document: next, newLayerId: newGroupId }
-  }
-
+  const targetParentId = overrideParentId !== undefined ? overrideParentId : source.parentId
   const sourceSiblings =
-    source.parentId === null
+    targetParentId === null
       ? document.rootLayerIds
-      : (document.layers[source.parentId]?.children ?? [])
+      : (document.layers[targetParentId]?.children ?? [])
   const sourceIdx = sourceSiblings.indexOf(sourceLayerId)
 
   let next = addLayer(document, {
-    name: `${source.name} copy`,
+    name: overrideParentId === undefined ? `${source.name} copy` : source.name,
     kind: source.kind,
-    parentId: source.parentId,
+    parentId: targetParentId,
     opacity: source.opacity,
     blend: source.blend,
     visible: source.visible,
     locked: source.locked,
     alphaLock: source.alphaLock,
     colorTag: source.colorTag ?? null,
+    collapsed: source.collapsed ?? false,
     ...(source.linkOnDuplicate !== undefined ? { linkOnDuplicate: source.linkOnDuplicate } : {}),
     ...(source.clippingMask !== undefined ? { clippingMask: source.clippingMask } : {}),
+    ...(source.groupMask !== undefined ? { groupMask: source.groupMask } : {}),
     ...(source.fxOutline !== undefined ? { fxOutline: source.fxOutline } : {}),
+    ...(source.fxColorOverlay !== undefined ? { fxColorOverlay: source.fxColorOverlay } : {}),
+    ...(source.fxPattern !== undefined ? { fxPattern: source.fxPattern } : {}),
+    ...(source.fxAntiAlias !== undefined ? { fxAntiAlias: source.fxAntiAlias } : {}),
     ...(source.tilemapConfig !== undefined ? { tilemapConfig: source.tilemapConfig } : {}),
     ...(source.magicConfig !== undefined ? { magicConfig: source.magicConfig } : {}),
     ...(source.referenceConfig !== undefined ? { referenceConfig: source.referenceConfig } : {}),
   })
-  const siblings =
-    source.parentId === null
+
+  const siblingsAfter =
+    targetParentId === null
       ? next.rootLayerIds
-      : (next.layers[source.parentId]?.children ?? [])
-  const newLayerId = siblings[siblings.length - 1]
+      : (next.layers[targetParentId]?.children ?? [])
+  const newLayerId = siblingsAfter[siblingsAfter.length - 1]
   if (newLayerId === undefined) return null
-  next = copyCelStateToDuplicate(document, next, sourceLayerId, newLayerId)
-  if (sourceIdx >= 0 && sourceIdx + 1 < siblings.length - 1) {
-    next = moveLayer(next, newLayerId, { parentId: source.parentId, index: sourceIdx + 1 })
+
+  if (source.kind === 'group') {
+    for (const childId of source.children) {
+      const childDup = duplicateLayerInDocument(next, childId, newLayerId)
+      if (childDup !== null) next = childDup.document
+    }
+  } else {
+    next = copyCelStateToDuplicate(document, next, sourceLayerId, newLayerId)
+  }
+
+  if (overrideParentId === undefined && sourceIdx >= 0 && sourceIdx + 1 < siblingsAfter.length - 1) {
+    next = moveLayer(next, newLayerId, { parentId: targetParentId, index: sourceIdx + 1 })
   }
   return { document: next, newLayerId }
 }
@@ -4252,7 +4518,7 @@ export function rasterizeLayerInDocument(
     const dstCel = findCel(next, newLayerId, frame.id)
     if (dstCel === null) continue
 
-    if (layer.kind === 'tilemap') {
+    if (layer.kind === 'tilemap' && !hasActiveLayerFx(layer)) {
       const srcCel = findCel(document, layerId, frame.id)
       if (srcCel !== null) {
         next = setCelBuffer(next, dstCel.id, srcCel.buffer)
@@ -4308,9 +4574,92 @@ export function rasterizeLayerInDocument(
   return { document: next, newLayerId }
 }
 
+/** Bake active Layer FX (outline, color overlay, pattern, AA) permanently into a raster layer's pixels. */
+export function rasterizeLayerFxInDocument(
+  document: ProjectDocument,
+  layerId: Id,
+): ProjectDocument | null {
+  const layer = document.layers[layerId]
+  if (layer === undefined || !hasActiveLayerFx(layer)) return null
+  if (layer.kind === 'reference' || layer.kind === 'magic' || layer.kind === 'tilemap') {
+    const res = rasterizeLayerInDocument(document, layerId)
+    return res ? res.document : null
+  }
+  if (layer.kind !== 'raster') return null
+
+  const { width, height } = document.canvas
+  let next = document
+  for (let fIdx = 0; fIdx < document.frames.length; fIdx += 1) {
+    const frame = document.frames[fIdx]!
+    const cel = findCel(next, layerId, frame.id)
+    if (cel === null) continue
+    const buf = new Uint8ClampedArray(width * height * 4)
+    const tempLayer: LayerNode = { ...layer, visible: true, opacity: 100, blend: 'normal' }
+    compositeLeafLayerInto(document, tempLayer, frame.id, fIdx, buf)
+    const working = createWorkingFromImmutable(cel.buffer)
+    if (working.kind === 'rgba8') {
+      for (let p = 0; p < width * height; p += 1) {
+        const off = p * 4
+        const a = buf[off + 3] ?? 0
+        if (a === 0) {
+          clearWorkingPixel(working, p, next.palette)
+        } else {
+          writeRgbaPixel(working, p, {
+            r: buf[off] ?? 0,
+            g: buf[off + 1] ?? 0,
+            b: buf[off + 2] ?? 0,
+            a,
+          })
+        }
+      }
+    } else {
+      for (let p = 0; p < width * height; p += 1) {
+        const off = p * 4
+        const a = buf[off + 3] ?? 0
+        if (a < 64) {
+          if (!isBaseLayer(next, layerId)) writePaletteIndex(working, p, 0, next.palette)
+          continue
+        }
+        const r = buf[off] ?? 0
+        const g = buf[off + 1] ?? 0
+        const b = buf[off + 2] ?? 0
+        const hex = rgbToHex(r, g, b)
+        const res = resolveColorIndex(next, hex)
+        let idx: number
+        if (res !== null) {
+          next = res.document
+          idx = res.index
+        } else {
+          idx = nearestPaletteIndexForRgb(next.palette, r, g, b)
+        }
+        writePaletteIndex(working, p, idx, next.palette)
+      }
+    }
+    next = setCelBuffer(next, cel.id, commitWorkingBuffer(working))
+  }
+  next = setLayerMetadata(next, layerId, {
+    fxOutline: null,
+    fxColorOverlay: null,
+    fxPattern: null,
+    fxAntiAlias: false,
+  })
+  return next
+}
+
+function isDescendantOrSelf(doc: ProjectDocument, candidateId: Id, ancestorId: Id): boolean {
+  let cur = doc.layers[candidateId]
+  const seen = new Set<Id>()
+  while (cur !== undefined && !seen.has(cur.id)) {
+    if (cur.id === ancestorId) return true
+    seen.add(cur.id)
+    cur = cur.parentId !== null ? doc.layers[cur.parentId] : undefined
+  }
+  return false
+}
+
 /**
- * Reorder one or multiple selected layers into targetParentId at targetIndex,
- * clustering non-consecutive selections together while preserving relative z-order.
+ * Reorder one or multiple selected layers (including nested groups) into targetParentId at targetIndex,
+ * clustering non-consecutive selections together while preserving relative z-order and guarding cycles.
  */
 export function reorderLayersInDocument(
   doc: ProjectDocument,
@@ -4324,15 +4673,23 @@ export function reorderLayersInDocument(
       if (id === baseId) return false
       const layer = doc.layers[id]
       if (layer === undefined) return false
-      if (targetParentId !== null && (layer.kind === 'group' || id === targetParentId)) return false
+      if (targetParentId !== null && isDescendantOrSelf(doc, targetParentId, id)) return false
       return true
     }),
   )
   if (movableSet.size === 0) return doc
 
-  // Preserve bottom-to-top relative z-order
   const orderedAll = getAllLayerIdsBottomToTop(doc)
-  const orderedMoved = orderedAll.filter((id) => movableSet.has(id))
+  // Avoid moving children separately if an ancestor is also being moved
+  const orderedMoved = orderedAll.filter((id) => {
+    if (!movableSet.has(id)) return false
+    let p = doc.layers[id]?.parentId ?? null
+    while (p !== null) {
+      if (movableSet.has(p)) return false
+      p = doc.layers[p]?.parentId ?? null
+    }
+    return true
+  })
 
   const targetSiblingsBefore =
     targetParentId === null
@@ -4347,7 +4704,6 @@ export function reorderLayersInDocument(
     .filter((id) => !movableSet.has(id)).length
 
   let next = doc
-  // Move each layer sequentially into destination preserving order
   for (let i = 0; i < orderedMoved.length; i += 1) {
     const id = orderedMoved[i]!
     const destSiblings =
@@ -4355,12 +4711,16 @@ export function reorderLayersInDocument(
         ? next.rootLayerIds
         : (next.layers[targetParentId]?.children ?? [])
     const insertIdx = Math.min(destSiblings.length, anchorBeforeCount + i)
-    next = moveLayer(next, id, { parentId: targetParentId, index: insertIdx })
+    try {
+      next = moveLayer(next, id, { parentId: targetParentId, index: insertIdx })
+    } catch {
+      // Ignore invalid depth moves safely
+    }
   }
   return next
 }
 
-/** Group selected non-base, non-group layers into a new folder group. */
+/** Group selected non-base layers or sub-groups into a new folder group (supports nesting!). */
 export function groupLayersInDocument(
   doc: ProjectDocument,
   layerIds: readonly Id[],
@@ -4369,46 +4729,62 @@ export function groupLayersInDocument(
   const baseId = doc.rootLayerIds[0]
   const ordered = getAllLayerIdsBottomToTop(doc).filter((id) => {
     if (id === baseId || !layerIds.includes(id)) return false
-    const layer = doc.layers[id]
-    return layer !== undefined && layer.kind !== 'group'
+    return doc.layers[id] !== undefined
   })
   if (ordered.length === 0) return null
 
-  const topLayer = ordered[ordered.length - 1]!
-  const topRootId =
-    doc.layers[topLayer]?.parentId !== null
-      ? (doc.layers[topLayer]!.parentId as Id)
-      : topLayer
-  const topRootIdx = Math.max(1, doc.rootLayerIds.indexOf(topRootId))
+  const topLayer = doc.layers[ordered[ordered.length - 1]!]
+  const targetParentId = topLayer?.parentId ?? null
+  const parentSiblings =
+    targetParentId === null ? doc.rootLayerIds : (doc.layers[targetParentId]?.children ?? [])
+  const topIdx = Math.max(targetParentId === null ? 1 : 0, parentSiblings.indexOf(ordered[ordered.length - 1]!))
 
-  let next = addLayer(doc, { name: groupName, kind: 'group', collapsed: false })
-  const groupId = next.rootLayerIds[next.rootLayerIds.length - 1]
+  let next = addLayer(doc, {
+    name: groupName,
+    kind: 'group',
+    parentId: targetParentId,
+    collapsed: false,
+  })
+  const afterSiblings =
+    targetParentId === null ? next.rootLayerIds : (next.layers[targetParentId]?.children ?? [])
+  const groupId = afterSiblings[afterSiblings.length - 1]
   if (groupId === undefined) return null
 
   for (let i = 0; i < ordered.length; i += 1) {
-    next = moveLayer(next, ordered[i]!, { parentId: groupId, index: i })
+    const targetId = ordered[i]!
+    if (targetId !== groupId && !isDescendantOrSelf(next, groupId, targetId)) {
+      next = moveLayer(next, targetId, { parentId: groupId, index: i })
+    }
   }
 
-  const finalRootIdx = Math.min(next.rootLayerIds.length - 1, topRootIdx)
-  next = moveLayer(next, groupId, { parentId: null, index: finalRootIdx })
+  const curSiblings =
+    targetParentId === null ? next.rootLayerIds : (next.layers[targetParentId]?.children ?? [])
+  const finalIdx = Math.min(curSiblings.length - 1, topIdx)
+  next = moveLayer(next, groupId, { parentId: targetParentId, index: Math.max(targetParentId === null ? 1 : 0, finalIdx) })
   return { document: next, groupId }
 }
 
-/** Dissolve a group, moving all its children back to root level at the group's position. */
+/** Dissolve a group, moving all its children up into the group's parent at the group's position. */
 export function ungroupLayerInDocument(
   doc: ProjectDocument,
   groupId: Id,
 ): { document: ProjectDocument; nextActiveLayerId: Id } | null {
   const group = doc.layers[groupId]
   if (group === undefined || group.kind !== 'group') return null
-  const groupIdx = Math.max(1, doc.rootLayerIds.indexOf(groupId))
+  const parentId = group.parentId
+  const parentSiblings =
+    parentId === null ? doc.rootLayerIds : (doc.layers[parentId]?.children ?? [])
+  const groupIdx = Math.max(parentId === null ? 1 : 0, parentSiblings.indexOf(groupId))
   const children = [...group.children]
   let next = doc
   for (let i = 0; i < children.length; i += 1) {
-    next = moveLayer(next, children[i]!, { parentId: null, index: groupIdx + i })
+    next = moveLayer(next, children[i]!, { parentId, index: groupIdx + i })
   }
   next = removeLayer(next, groupId)
-  const fallback = children[children.length - 1] ?? next.rootLayerIds[next.rootLayerIds.length - 1]
+  const fallbackSiblings =
+    parentId === null ? next.rootLayerIds : (next.layers[parentId]?.children ?? [])
+  const fallback =
+    children[children.length - 1] ?? fallbackSiblings[fallbackSiblings.length - 1] ?? next.rootLayerIds[0]
   if (fallback === undefined) return null
   return { document: next, nextActiveLayerId: fallback }
 }
@@ -4462,20 +4838,21 @@ export function copyLayersToClipboard(
   layerIds: readonly Id[],
 ): LayerClipboardEntry[] {
   const selectedSet = new Set(layerIds)
-  // Avoid duplicating children if their parent group is already selected
-  const topSelected = doc.rootLayerIds.filter((id) => selectedSet.has(id))
-  const childSelected: Id[] = []
-  for (const rId of doc.rootLayerIds) {
-    if (selectedSet.has(rId)) continue
-    const root = doc.layers[rId]
-    if (root?.kind === 'group') {
-      for (const cId of root.children) {
-        if (selectedSet.has(cId)) childSelected.push(cId)
-      }
+  const hasSelectedAncestor = (id: Id): boolean => {
+    let curr = doc.layers[id]?.parentId ?? null
+    const seen = new Set<Id>([id])
+    while (curr !== null && !seen.has(curr)) {
+      if (selectedSet.has(curr)) return true
+      seen.add(curr)
+      curr = doc.layers[curr]?.parentId ?? null
     }
+    return false
   }
+  const orderedIds = getAllLayerIdsBottomToTop(doc).filter(
+    (id) => selectedSet.has(id) && !hasSelectedAncestor(id),
+  )
   const entries: LayerClipboardEntry[] = []
-  for (const id of [...topSelected, ...childSelected]) {
+  for (const id of orderedIds) {
     const entry = captureLayerEntry(doc, id)
     if (entry !== null) entries.push(entry)
   }
@@ -4505,7 +4882,11 @@ export function pasteLayersFromClipboard(
       colorTag: src.colorTag ?? null,
       collapsed: src.collapsed ?? false,
       ...(src.clippingMask !== undefined ? { clippingMask: src.clippingMask } : {}),
+      ...(src.groupMask !== undefined ? { groupMask: src.groupMask } : {}),
       ...(src.fxOutline !== undefined ? { fxOutline: src.fxOutline } : {}),
+      ...(src.fxColorOverlay !== undefined ? { fxColorOverlay: src.fxColorOverlay } : {}),
+      ...(src.fxPattern !== undefined ? { fxPattern: src.fxPattern } : {}),
+      ...(src.fxAntiAlias !== undefined ? { fxAntiAlias: src.fxAntiAlias } : {}),
       ...(src.tilemapConfig !== undefined ? { tilemapConfig: src.tilemapConfig } : {}),
       ...(src.magicConfig !== undefined ? { magicConfig: src.magicConfig } : {}),
       ...(src.referenceConfig !== undefined ? { referenceConfig: src.referenceConfig } : {}),
@@ -5425,7 +5806,7 @@ export function generateColorRamp(startHex: string, endHex: string, steps: numbe
 
 export function sortPaletteColors(
   colors: readonly string[],
-  mode: 'hue' | 'luminance',
+  mode: 'hue' | 'luminance' | 'chroma',
 ): string[] {
   if (colors.length <= 2) return [...colors]
   const [paper, ...rest] = colors
@@ -5437,12 +5818,147 @@ export function sortPaletteColors(
       const lb = 0.2126 * rb.r + 0.7152 * rb.g + 0.0722 * rb.b
       return la - lb
     }
+    if (mode === 'chroma') {
+      const ca = Math.max(ra.r, ra.g, ra.b) - Math.min(ra.r, ra.g, ra.b)
+      const cb = Math.max(rb.r, rb.g, rb.b) - Math.min(rb.r, rb.g, rb.b)
+      if (cb !== ca) return cb - ca
+      return rgbToHsv(ra.r, ra.g, ra.b).h - rgbToHsv(rb.r, rb.g, rb.b).h
+    }
     const ha = rgbToHsv(ra.r, ra.g, ra.b)
     const hb = rgbToHsv(rb.r, rb.g, rb.b)
     if (ha.h !== hb.h) return ha.h - hb.h
     return ha.v - hb.v
   })
   return paper !== undefined ? [paper, ...sorted] : sorted
+}
+
+export function computeLayerContentBounds(
+  doc: ProjectDocument,
+  layerId: Id,
+  frameId: Id = doc.activeFrameId,
+): SelectionRect | null {
+  const layer = doc.layers[layerId]
+  if (layer === undefined) return null
+  if (layer.kind === 'group') {
+    let minX = Infinity
+    let minY = Infinity
+    let maxX = -Infinity
+    let maxY = -Infinity
+    for (const childId of layer.children) {
+      const b = computeLayerContentBounds(doc, childId, frameId)
+      if (b !== null) {
+        minX = Math.min(minX, b.x)
+        minY = Math.min(minY, b.y)
+        maxX = Math.max(maxX, b.x + b.width - 1)
+        maxY = Math.max(maxY, b.y + b.height - 1)
+      }
+    }
+    if (!Number.isFinite(minX)) return null
+    return { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 }
+  }
+  const cel = findCel(doc, layerId, frameId)
+  if (cel === null) return null
+  const { width, height } = doc.canvas
+  const policy = transparencyPolicyFor(doc, layerId)
+  const rgba = renderCelToRgbaBytes(cel, width, height, doc.palette, policy)
+  let minX = width
+  let minY = height
+  let maxX = -1
+  let maxY = -1
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const off = (y * width + x) * 4
+      if ((rgba[off + 3] ?? 0) === 0) continue
+      if (policy.mode === 'paper-index-0' && rgba[off] === 255 && rgba[off + 1] === 255 && rgba[off + 2] === 255) {
+        continue
+      }
+      if (x < minX) minX = x
+      if (y < minY) minY = y
+      if (x > maxX) maxX = x
+      if (y > maxY) maxY = y
+    }
+  }
+  if (maxX < minX || maxY < minY) return null
+  return { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 }
+}
+
+/** P2-5: Cross-layer content boundary snap for Move tool (aligns edges & centers within threshold). */
+export function findCrossLayerSnapDelta(
+  doc: ProjectDocument,
+  excludeLayerIds: ReadonlySet<Id>,
+  movingBounds: SelectionRect,
+  threshold = 2,
+): Point {
+  const baseId = doc.rootLayerIds[0]
+  const mLeft = movingBounds.x
+  const mRight = movingBounds.x + movingBounds.width
+  const mCx = movingBounds.x + movingBounds.width / 2
+  const mTop = movingBounds.y
+  const mBottom = movingBounds.y + movingBounds.height
+  const mCy = movingBounds.y + movingBounds.height / 2
+
+  let bestDx = 0
+  let bestDy = 0
+  let bestDistX = threshold + 1e-6
+  let bestDistY = threshold + 1e-6
+
+  for (const layerId of getAllLayerIdsBottomToTop(doc)) {
+    if (layerId === baseId || excludeLayerIds.has(layerId)) continue
+    const layer = doc.layers[layerId]
+    if (layer === undefined || layer.kind === 'group' || !isLayerEffectivelyVisible(doc, layerId)) {
+      continue
+    }
+    const b = computeLayerContentBounds(doc, layerId, doc.activeFrameId)
+    if (b === null) continue
+    const tXs = [b.x, b.x + b.width, b.x + b.width / 2]
+    const sXs = [mLeft, mRight, mCx]
+    for (const sx of sXs) {
+      for (const tx of tXs) {
+        const d = Math.abs(tx - sx)
+        if (d <= bestDistX) {
+          bestDistX = d
+          bestDx = Math.round(tx - sx)
+        }
+      }
+    }
+    const tYs = [b.y, b.y + b.height, b.y + b.height / 2]
+    const sYs = [mTop, mBottom, mCy]
+    for (const sy of sYs) {
+      for (const ty of tYs) {
+        const d = Math.abs(ty - sy)
+        if (d <= bestDistY) {
+          bestDistY = d
+          bestDy = Math.round(ty - sy)
+        }
+      }
+    }
+  }
+  return { x: bestDx, y: bestDy }
+}
+
+/** Move multiple layers and/or frames cleanly in one undoable batch. */
+export function moveDocumentCelsBy(
+  doc: ProjectDocument,
+  layerIds: readonly Id[],
+  frameIds: readonly Id[],
+  dx: number,
+  dy: number,
+): ProjectDocument {
+  const rx = Math.round(dx)
+  const ry = Math.round(dy)
+  if (rx === 0 && ry === 0) return doc
+  let next = doc
+  const handled = new Set<Id>()
+  for (const layerId of layerIds) {
+    for (const frameId of frameIds) {
+      const cel = findCel(next, layerId, frameId)
+      if (cel === null || handled.has(cel.id)) continue
+      const groupIds = getConnectedLinkedCelIds(next, cel.id)
+      groupIds.forEach((id) => handled.add(id))
+      next = moveCelBy(next, cel.id, rx, ry)
+    }
+  }
+  return next
 }
 
 // ============================================================================
@@ -5481,28 +5997,36 @@ export function convertDocumentColorMode(
   targetMode: PixelColorMode,
 ): ProjectDocument {
   if (doc.colorMode === targetMode) return doc
-  const nextCels: Record<Id, Cel> = { ...doc.cels }
+  const nextCels: Record<Id, PixelBuffer> = {}
+  const nextOffCanvas: Record<Id, readonly OffCanvasPixel[]> = {}
   let nextPalette = doc.palette
 
   if (targetMode === 'rgba8') {
     for (const [celId, cel] of Object.entries(doc.cels)) {
-      if (cel.buffer.kind === 'rgba8') continue
+      if (cel.buffer.kind === 'rgba8') {
+        nextCels[celId] = cel.buffer
+        if (cel.offCanvasPixels !== undefined) nextOffCanvas[celId] = cel.offCanvasPixels
+        continue
+      }
       const policy = transparencyPolicyFor(doc, cel.layerId)
       const converted = convertIndexed8ToRgba8(cel.buffer, doc.palette, policy)
-      const convertedOffCanvas = cel.offCanvasPixels?.map((px) => {
-        if (px.value === 0 && policy.mode === 'empty-index-0') {
-          return { x: px.x, y: px.y, value: 0 }
-        }
-        const rgb = hexToRgb(doc.palette.colors[px.value] ?? '#000000')
-        return { x: px.x, y: px.y, value: packRgbaU32(rgb.r, rgb.g, rgb.b, 255) }
-      })
-      nextCels[celId] = {
-        ...cel,
-        buffer: converted,
-        ...(convertedOffCanvas !== undefined ? { offCanvasPixels: convertedOffCanvas } : {}),
+      nextCels[celId] = converted
+      if (cel.offCanvasPixels !== undefined) {
+        nextOffCanvas[celId] = cel.offCanvasPixels.map((px) => {
+          if (px.value === 0 && policy.mode === 'empty-index-0') {
+            return { x: px.x, y: px.y, value: 0 }
+          }
+          const rgb = hexToRgb(doc.palette.colors[px.value] ?? '#000000')
+          return { x: px.x, y: px.y, value: packRgbaU32(rgb.r, rgb.g, rgb.b, 255) }
+        })
       }
     }
-    return applyDocumentColorMode({ ...doc, cels: nextCels }, 'rgba8', nextPalette)
+    return applyDocumentColorMode(doc, {
+      colorMode: 'rgba8',
+      palette: nextPalette,
+      cels: nextCels,
+      offCanvasPixels: nextOffCanvas,
+    })
   }
 
   // Converting RGBA8 -> Indexed8: gather unique opaque colors into palette (up to 256)
@@ -5537,30 +6061,51 @@ export function convertDocumentColorMode(
   nextPalette = createPalette(doc.palette.id, paletteColors, true)
 
   for (const [celId, cel] of Object.entries(doc.cels)) {
-    if (cel.buffer.kind === 'indexed8') continue
-    const converted = convertRgba8ToIndexed8(
-      cel.buffer,
-      nextPalette,
-      DEFAULT_RGBA_QUANTIZATION_POLICY,
-    )
-    const convertedOffCanvas = cel.offCanvasPixels?.map((px) => {
-      const c = unpackRgbaU32(px.value)
-      if (c.a < 128) return { x: px.x, y: px.y, value: 0 }
-      const hex = rgbToHex(c.r, c.g, c.b)
+    if (cel.buffer.kind === 'indexed8') {
+      nextCels[celId] = cel.buffer
+      if (cel.offCanvasPixels !== undefined) nextOffCanvas[celId] = cel.offCanvasPixels
+      continue
+    }
+    const pixelCount = cel.buffer.width * cel.buffer.height
+    const idxBytes = new Uint8Array(pixelCount)
+    for (let i = 0; i < pixelCount; i += 1) {
+      const off = i * 4
+      const a = cel.buffer.data.byteAt(off + 3)
+      if (a < 128) continue
+      const r = cel.buffer.data.byteAt(off)
+      const g = cel.buffer.data.byteAt(off + 1)
+      const b = cel.buffer.data.byteAt(off + 2)
+      const hex = rgbToHex(r, g, b)
       const exact = colorToIndex.get(hex)
-      return {
-        x: px.x,
-        y: px.y,
-        value: exact !== undefined ? exact : nearestPaletteIndexForRgb(nextPalette, c.r, c.g, c.b),
-      }
-    })
-    nextCels[celId] = {
-      ...cel,
-      buffer: converted,
-      ...(convertedOffCanvas !== undefined ? { offCanvasPixels: convertedOffCanvas } : {}),
+      idxBytes[i] = exact !== undefined ? exact : nearestPaletteIndexForRgb(nextPalette, r, g, b)
+    }
+    nextCels[celId] = createPixelBufferFromBytes(
+      'indexed8',
+      cel.buffer.width,
+      cel.buffer.height,
+      nextPalette.id,
+      idxBytes,
+    )
+    if (cel.offCanvasPixels !== undefined) {
+      nextOffCanvas[celId] = cel.offCanvasPixels.map((px) => {
+        const c = unpackRgbaU32(px.value)
+        if (c.a < 128) return { x: px.x, y: px.y, value: 0 }
+        const hex = rgbToHex(c.r, c.g, c.b)
+        const exact = colorToIndex.get(hex)
+        return {
+          x: px.x,
+          y: px.y,
+          value: exact !== undefined ? exact : nearestPaletteIndexForRgb(nextPalette, c.r, c.g, c.b),
+        }
+      })
     }
   }
-  return applyDocumentColorMode({ ...doc, palette: nextPalette, cels: nextCels }, 'indexed8', nextPalette)
+  return applyDocumentColorMode(doc, {
+    colorMode: 'indexed8',
+    palette: nextPalette,
+    cels: nextCels,
+    offCanvasPixels: nextOffCanvas,
+  })
 }
 
 export interface GuideSnapContext {

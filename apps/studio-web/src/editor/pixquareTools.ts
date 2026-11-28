@@ -3,6 +3,7 @@ import {
   createPalette,
   findCel,
   setCelBuffer,
+  type Palette,
   type ProjectDocument,
 } from '@pxlb/document'
 import {
@@ -1598,9 +1599,23 @@ export function regularPolygonPoints(
   return out
 }
 
+export type BrushSpacingMode = 'continuous' | 'aligned'
+
 export interface CustomBrushStamp {
   readonly id: string
   readonly name: string
+  readonly width: number
+  readonly height: number
+  readonly pixels: readonly (string | null)[]
+  readonly collection?: string
+  readonly spacingMode?: BrushSpacingMode
+  readonly spacingPx?: number
+}
+
+export interface CustomObjectStamp {
+  readonly id: string
+  readonly name: string
+  readonly collection: string
   readonly width: number
   readonly height: number
   readonly pixels: readonly (string | null)[]
@@ -1613,6 +1628,11 @@ export function captureCustomBrushFromWorking(
   region: SelectionRect,
   name: string,
   mask?: Uint8Array | null,
+  opts?: {
+    readonly collection?: string
+    readonly spacingMode?: BrushSpacingMode
+    readonly spacingPx?: number
+  },
 ): CustomBrushStamp | null {
   const isRgba = working.kind === 'rgba8'
   let minX = region.width
@@ -1657,6 +1677,32 @@ export function captureCustomBrushFromWorking(
     width: w,
     height: h,
     pixels,
+    ...(opts?.collection ? { collection: opts.collection } : {}),
+    ...(opts?.spacingMode ? { spacingMode: opts.spacingMode } : {}),
+    ...(opts?.spacingPx !== undefined ? { spacingPx: opts.spacingPx } : {}),
+  }
+}
+
+export function captureCustomObjectFromWorking(
+  working: WorkingPixelBuffer,
+  docWidth: number,
+  doc: ProjectDocument,
+  region: SelectionRect,
+  name: string,
+  mask?: Uint8Array | null,
+  collection = 'Default',
+): CustomObjectStamp | null {
+  const captured = captureCustomBrushFromWorking(working, docWidth, doc, region, name, mask, {
+    collection,
+  })
+  if (captured === null) return null
+  return {
+    id: `cobj-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    name: name.trim() || `Object ${captured.width}x${captured.height}`,
+    collection: collection.trim() || 'Default',
+    width: captured.width,
+    height: captured.height,
+    pixels: captured.pixels,
   }
 }
 
@@ -2174,6 +2220,49 @@ export function applySelectionTransformToMaterializedCel(
     offCanvasPixels: Array.from(offCanvasMap.values()),
     transformedSelection,
   }
+}
+
+/** Evaluates stylus pressure [0..1] through configurable curve presets or custom gamma. */
+export type PressureCurvePreset = 'linear' | 'soft' | 'firm' | 'custom'
+
+export function evaluatePressureCurve(
+  rawPressure: number,
+  curve: PressureCurvePreset = 'linear',
+  customGamma = 1,
+): number {
+  const clamped = Math.max(0.05, Math.min(1, Number.isFinite(rawPressure) ? rawPressure : 1))
+  if (curve === 'soft') return Math.pow(clamped, 0.55)
+  if (curve === 'firm') return Math.pow(clamped, 1.8)
+  if (curve === 'custom') {
+    const g = Math.max(0.25, Math.min(4, customGamma))
+    return Math.pow(clamped, g)
+  }
+  return clamped
+}
+
+export function stampCustomObject(
+  working: WorkingPixelBuffer,
+  cx: number,
+  cy: number,
+  obj: CustomObjectStamp,
+  doc: ProjectDocument,
+  alphaLock: boolean,
+  mask?: Uint8Array | null,
+  opacity = 100,
+  blendCtx?: StrokeOpacityBlendContext,
+): { document: ProjectDocument; changed: boolean } {
+  return stampCustomBrush(
+    working,
+    cx,
+    cy,
+    obj,
+    doc,
+    alphaLock,
+    false,
+    mask,
+    opacity,
+    blendCtx,
+  )
 }
 
 /** Suppress unused imports if only used cleanly for helper clarity. */
