@@ -1,0 +1,512 @@
+[
+  {
+    "url": "https://docs.pixquare.art",
+    "title": "Introduction | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\index.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/interface-and-gestures/overview",
+    "title": "Overview | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\interface-and-gestures\\overview.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/interface-and-gestures/interface",
+    "title": "Interface | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\interface-and-gestures\\interface.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/interface-and-gestures/gestures-and-quick-actions",
+    "title": "Gestures and quick actions | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\interface-and-gestures\\gestures-and-quick-actions.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/interface-and-gestures/keyboard-shortcuts",
+    "title": "Keyboard shortcuts | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\interface-and-gestures\\keyboard-shortcuts.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/tools/overview",
+    "title": "Overview | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\tools\\overview.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/tools/move",
+    "title": "Move | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\tools\\move.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/tools/brush",
+    "title": "Brush | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\tools\\brush.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/tools/brush/custom-brush",
+    "title": "Custom brush | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\tools\\brush\\custom-brush.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/tools/eraser",
+    "title": "Eraser | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\tools\\eraser.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/tools/line",
+    "title": "Line | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\tools\\line.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/tools/shape",
+    "title": "Shape | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\tools\\shape.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/tools/selection",
+    "title": "Selection | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\tools\\selection.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/tools/color-bucket",
+    "title": "Color bucket | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\tools\\color-bucket.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/tools/eye-dropper",
+    "title": "Eye dropper | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\tools\\eye-dropper.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/tools/presets",
+    "title": "Presets | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\tools\\presets.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/tools/additional-tools",
+    "title": "Additional tools | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\tools\\additional-tools.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/tools/additional-tools/color-replace",
+    "title": "Color replace | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\tools\\additional-tools\\color-replace.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/tools/additional-tools/color-adjustment",
+    "title": "Color adjustment | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\tools\\additional-tools\\color-adjustment.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/tools/additional-tools/levels-adjustment",
+    "title": "Levels adjustment | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\tools\\additional-tools\\levels-adjustment.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/tools/additional-tools/outline",
+    "title": "Outline | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\tools\\additional-tools\\outline.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/tools/additional-tools/text",
+    "title": "Text | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\tools\\additional-tools\\text.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/tools/additional-tools/custom-objects",
+    "title": "Custom objects | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\tools\\additional-tools\\custom-objects.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/tools/additional-tools/color-helper",
+    "title": "Color helper | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\tools\\additional-tools\\color-helper.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/tools/additional-tools/anti-aliasing-aa",
+    "title": "Anti-aliasing (AA) | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\tools\\additional-tools\\anti-aliasing-aa.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/tools/additional-tools/post-processing",
+    "title": "Post-processing | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\tools\\additional-tools\\post-processing.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/tools/additional-tools/color-remap",
+    "title": "Color remap | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\tools\\additional-tools\\color-remap.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/tools/additional-tools/liquify",
+    "title": "Liquify | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\tools\\additional-tools\\liquify.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/tools/additional-tools/modifiers",
+    "title": "Modifiers | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\tools\\additional-tools\\modifiers.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/tools/color-picker",
+    "title": "Color picker | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\tools\\color-picker.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/timeline-and-layers/overview",
+    "title": "Overview | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\timeline-and-layers\\overview.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/timeline-and-layers/layer-types",
+    "title": "Layer types | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\timeline-and-layers\\layer-types.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/timeline-and-layers/layer-operations",
+    "title": "Layer operations | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\timeline-and-layers\\layer-operations.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/timeline-and-layers/layer-operations/concepts",
+    "title": "Concepts | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\timeline-and-layers\\layer-operations\\concepts.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/timeline-and-layers/layer-operations/regular-layers-operations",
+    "title": "Regular layer's operations | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\timeline-and-layers\\layer-operations\\regular-layers-operations.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/timeline-and-layers/layer-operations/reference-layers-operations",
+    "title": "Reference layer's operations | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\timeline-and-layers\\layer-operations\\reference-layers-operations.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/timeline-and-layers/layer-operations/tilemap-layers-operations",
+    "title": "Tilemap layer's operations | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\timeline-and-layers\\layer-operations\\tilemap-layers-operations.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/timeline-and-layers/layer-operations/magic-layers-operations",
+    "title": "Magic layer's operations | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\timeline-and-layers\\layer-operations\\magic-layers-operations.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/timeline-and-layers/layer-operations/groups-operations",
+    "title": "Group's operations | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\timeline-and-layers\\layer-operations\\groups-operations.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/timeline-and-layers/frame-operations",
+    "title": "Frame operations | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\timeline-and-layers\\frame-operations.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/timeline-and-layers/cel-operations",
+    "title": "Cel operations | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\timeline-and-layers\\cel-operations.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/palette/overview",
+    "title": "Overview | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\palette\\overview.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/palette/the-basics",
+    "title": "The basics | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\palette\\the-basics.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/palette/gradient-generator",
+    "title": "Gradient generator | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\palette\\gradient-generator.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/palette/shading",
+    "title": "Shading | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\palette\\shading.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/palette/lospec-integration",
+    "title": "Lospec integration | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\palette\\lospec-integration.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/palette/importing-palettes",
+    "title": "Importing palettes | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\palette\\importing-palettes.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/palette/palette-sorting",
+    "title": "Palette sorting | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\palette\\palette-sorting.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/palette/color-placement",
+    "title": "Color placement | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\palette\\color-placement.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/palette/color-reduction",
+    "title": "Color reduction | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\palette\\color-reduction.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/palette/other-operations",
+    "title": "Other operations | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\palette\\other-operations.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/additional-features/overview",
+    "title": "Overview | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\additional-features\\overview.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/additional-features/symmetry",
+    "title": "Symmetry | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\additional-features\\symmetry.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/additional-features/reference-images",
+    "title": "Reference images | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\additional-features\\reference-images.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/additional-features/left-hand-mode",
+    "title": "Left-hand mode | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\additional-features\\left-hand-mode.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/additional-features/handy-joystick",
+    "title": "Handy joystick | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\additional-features\\handy-joystick.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/settings/overview",
+    "title": "Overview | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\settings\\overview.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/settings/general",
+    "title": "General | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\settings\\general.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/settings/canvas",
+    "title": "Canvas | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\settings\\canvas.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/settings/canvas/guide-line",
+    "title": "Guide line | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\settings\\canvas\\guide-line.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/settings/canvas/canvas-resize",
+    "title": "Canvas resize | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\settings\\canvas\\canvas-resize.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/settings/drawing",
+    "title": "Drawing | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\settings\\drawing.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/settings/animation",
+    "title": "Animation | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\settings\\animation.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/gallery/overview",
+    "title": "Overview | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\gallery\\overview.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/gallery/file-operations",
+    "title": "File operations | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\gallery\\file-operations.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/gallery/preview-and-sorting",
+    "title": "Preview and sorting | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\gallery\\preview-and-sorting.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/gallery/storage-location",
+    "title": "Storage location | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\gallery\\storage-location.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/gallery/manage-files-via-the-files-app",
+    "title": "Manage files via the Files app | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\gallery\\manage-files-via-the-files-app.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/gallery/misc",
+    "title": "Misc | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\gallery\\misc.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/pixquare-file/overview",
+    "title": "Overview | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\pixquare-file\\overview.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/pixquare-file/create-import",
+    "title": "Create/import | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\pixquare-file\\create-import.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/pixquare-file/limitations",
+    "title": "Limitations | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\pixquare-file\\limitations.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/pixquare-file/exporting",
+    "title": "Exporting | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\pixquare-file\\exporting.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/pixquare-file/binary-specs",
+    "title": "Binary specs | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\pixquare-file\\binary-specs.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/pixquare-file/binary-specs/timelapse-specs-.pxtl-file",
+    "title": "Timelapse specs (.pxtl file) | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\pixquare-file\\binary-specs\\timelapse-specs-.pxtl-file.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/pixquare-file/binary-specs/custom-object-.pxpc-files",
+    "title": "Custom object (.pxpc files) | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\pixquare-file\\binary-specs\\custom-object-.pxpc-files.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/pixquare-file/integration",
+    "title": "Integration | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\pixquare-file\\integration.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/themes/overview",
+    "title": "Overview | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\themes\\overview.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/themes/how-to-use",
+    "title": "How to use | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\themes\\how-to-use.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/themes/how-to-contribute",
+    "title": "How to contribute | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\themes\\how-to-contribute.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/misc/overview",
+    "title": "Overview | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\misc\\overview.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/misc/color-modes",
+    "title": "Color modes | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\misc\\color-modes.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/misc/tilemap-tileset-system",
+    "title": "Tilemap/tileset system | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\misc\\tilemap-tileset-system.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/misc/clipboard-copy-paste",
+    "title": "Clipboard (copy/paste) | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\misc\\clipboard-copy-paste.md",
+    "status": "success"
+  },
+  {
+    "url": "https://docs.pixquare.art/misc/deep-link",
+    "title": "Deep link | Pixquare",
+    "file": "pixquare-knowledge-base\\documentation\\misc\\deep-link.md",
+    "status": "success"
+  }
+]

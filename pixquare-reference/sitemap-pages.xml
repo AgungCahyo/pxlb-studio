@@ -1,0 +1,514 @@
+<?xml version="1.0" encoding="utf-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+			<url>
+				<loc>https://docs.pixquare.art</loc>
+				<priority>1</priority>
+				<lastmod>2026-04-12T02:08:50.960Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/interface-and-gestures/overview</loc>
+				<priority>0.84</priority>
+				<lastmod>2026-04-12T02:05:20.092Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/interface-and-gestures/interface</loc>
+				<priority>0.84</priority>
+				<lastmod>2026-04-12T02:12:40.498Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/interface-and-gestures/gestures-and-quick-actions</loc>
+				<priority>0.84</priority>
+				<lastmod>2026-07-11T02:55:09.842Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/interface-and-gestures/keyboard-shortcuts</loc>
+				<priority>0.84</priority>
+				<lastmod>2026-04-12T02:22:11.281Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/tools/overview</loc>
+				<priority>0.84</priority>
+				<lastmod>2026-04-12T02:11:08.395Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/tools/move</loc>
+				<priority>0.84</priority>
+				<lastmod>2026-04-12T02:22:11.318Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/tools/brush</loc>
+				<priority>0.84</priority>
+				<lastmod>2025-03-05T03:58:12.206Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/tools/brush/custom-brush</loc>
+				<priority>0.7</priority>
+				<lastmod>2025-02-13T03:21:09.389Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/tools/eraser</loc>
+				<priority>0.84</priority>
+				<lastmod>2025-01-16T09:09:58.786Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/tools/line</loc>
+				<priority>0.84</priority>
+				<lastmod>2025-01-16T09:09:58.786Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/tools/shape</loc>
+				<priority>0.84</priority>
+				<lastmod>2026-08-31T05:19:07.239Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/tools/selection</loc>
+				<priority>0.84</priority>
+				<lastmod>2026-04-10T05:10:46.688Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/tools/color-bucket</loc>
+				<priority>0.84</priority>
+				<lastmod>2026-09-22T03:18:59.570Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/tools/eye-dropper</loc>
+				<priority>0.84</priority>
+				<lastmod>2026-04-10T05:19:36.648Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/tools/presets</loc>
+				<priority>0.84</priority>
+				<lastmod>2025-11-21T02:53:18.146Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/tools/additional-tools</loc>
+				<priority>0.84</priority>
+				<lastmod>2026-04-12T02:30:01.702Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/tools/additional-tools/color-replace</loc>
+				<priority>0.7</priority>
+				<lastmod>2025-01-16T09:11:26.545Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/tools/additional-tools/color-adjustment</loc>
+				<priority>0.7</priority>
+				<lastmod>2026-07-26T02:47:40.500Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/tools/additional-tools/levels-adjustment</loc>
+				<priority>0.7</priority>
+				<lastmod>2026-04-12T02:23:40.700Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/tools/additional-tools/outline</loc>
+				<priority>0.7</priority>
+				<lastmod>2025-01-16T09:11:26.450Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/tools/additional-tools/text</loc>
+				<priority>0.7</priority>
+				<lastmod>2026-09-22T03:17:22.876Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/tools/additional-tools/custom-objects</loc>
+				<priority>0.7</priority>
+				<lastmod>2025-01-16T09:11:26.405Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/tools/additional-tools/color-helper</loc>
+				<priority>0.7</priority>
+				<lastmod>2024-04-16T04:00:23.317Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/tools/additional-tools/anti-aliasing-aa</loc>
+				<priority>0.7</priority>
+				<lastmod>2024-07-02T11:20:05.359Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/tools/additional-tools/post-processing</loc>
+				<priority>0.7</priority>
+				<lastmod>2025-02-13T03:29:37.599Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/tools/additional-tools/color-remap</loc>
+				<priority>0.7</priority>
+				<lastmod>2026-04-12T02:16:40.208Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/tools/additional-tools/liquify</loc>
+				<priority>0.7</priority>
+				<lastmod>2026-07-11T03:34:05.723Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/tools/additional-tools/modifiers</loc>
+				<priority>0.7</priority>
+				<lastmod>2026-04-10T05:08:57.958Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/tools/color-picker</loc>
+				<priority>0.84</priority>
+				<lastmod>2026-04-10T05:19:36.712Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/timeline-and-layers/overview</loc>
+				<priority>0.84</priority>
+				<lastmod>2024-10-15T05:07:14.399Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/timeline-and-layers/layer-types</loc>
+				<priority>0.84</priority>
+				<lastmod>2026-09-22T04:14:32.655Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/timeline-and-layers/layer-operations</loc>
+				<priority>0.84</priority>
+				<lastmod>2026-04-10T04:52:28.680Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/timeline-and-layers/layer-operations/concepts</loc>
+				<priority>0.7</priority>
+				<lastmod>2024-10-15T05:23:00.478Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/timeline-and-layers/layer-operations/regular-layers-operations</loc>
+				<priority>0.7</priority>
+				<lastmod>2026-04-10T04:43:57.349Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/timeline-and-layers/layer-operations/reference-layers-operations</loc>
+				<priority>0.7</priority>
+				<lastmod>2024-09-15T03:21:46.147Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/timeline-and-layers/layer-operations/tilemap-layers-operations</loc>
+				<priority>0.7</priority>
+				<lastmod>2026-09-22T03:22:30.673Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/timeline-and-layers/layer-operations/magic-layers-operations</loc>
+				<priority>0.7</priority>
+				<lastmod>2026-09-22T04:29:09.692Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/timeline-and-layers/layer-operations/groups-operations</loc>
+				<priority>0.7</priority>
+				<lastmod>2025-01-16T09:16:11.911Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/timeline-and-layers/frame-operations</loc>
+				<priority>0.84</priority>
+				<lastmod>2026-09-22T03:12:08.954Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/timeline-and-layers/cel-operations</loc>
+				<priority>0.84</priority>
+				<lastmod>2026-08-31T05:32:05.058Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/palette/overview</loc>
+				<priority>0.84</priority>
+				<lastmod>2024-12-04T03:50:41.344Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/palette/the-basics</loc>
+				<priority>0.84</priority>
+				<lastmod>2025-03-05T03:48:34.588Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/palette/gradient-generator</loc>
+				<priority>0.84</priority>
+				<lastmod>2024-05-15T07:15:47.391Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/palette/shading</loc>
+				<priority>0.84</priority>
+				<lastmod>2026-08-31T05:11:56.379Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/palette/lospec-integration</loc>
+				<priority>0.84</priority>
+				<lastmod>2024-11-15T03:08:30.122Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/palette/importing-palettes</loc>
+				<priority>0.84</priority>
+				<lastmod>2025-11-21T02:54:44.696Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/palette/palette-sorting</loc>
+				<priority>0.84</priority>
+				<lastmod>2025-01-16T09:17:21.376Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/palette/color-placement</loc>
+				<priority>0.84</priority>
+				<lastmod>2025-03-05T03:56:07.529Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/palette/color-reduction</loc>
+				<priority>0.84</priority>
+				<lastmod>2025-08-19T04:04:07.632Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/palette/other-operations</loc>
+				<priority>0.84</priority>
+				<lastmod>2024-12-04T03:50:41.344Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/additional-features/overview</loc>
+				<priority>0.84</priority>
+				<lastmod>2026-04-12T02:30:01.702Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/additional-features/symmetry</loc>
+				<priority>0.84</priority>
+				<lastmod>2024-12-04T05:18:58.173Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/additional-features/reference-images</loc>
+				<priority>0.84</priority>
+				<lastmod>2024-05-04T13:47:17.966Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/additional-features/left-hand-mode</loc>
+				<priority>0.84</priority>
+				<lastmod>2025-01-16T09:18:27.228Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/additional-features/handy-joystick</loc>
+				<priority>0.84</priority>
+				<lastmod>2024-05-15T07:05:38.411Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/settings/overview</loc>
+				<priority>0.84</priority>
+				<lastmod>2024-10-15T05:07:14.399Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/settings/general</loc>
+				<priority>0.84</priority>
+				<lastmod>2025-11-21T03:00:38.191Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/settings/canvas</loc>
+				<priority>0.84</priority>
+				<lastmod>2026-08-31T05:32:05.055Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/settings/canvas/guide-line</loc>
+				<priority>0.7</priority>
+				<lastmod>2025-02-13T03:44:05.780Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/settings/canvas/canvas-resize</loc>
+				<priority>0.7</priority>
+				<lastmod>2025-05-31T04:10:01.610Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/settings/drawing</loc>
+				<priority>0.84</priority>
+				<lastmod>2026-02-23T06:36:45.623Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/settings/animation</loc>
+				<priority>0.84</priority>
+				<lastmod>2025-08-19T04:11:16.120Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/gallery/overview</loc>
+				<priority>0.84</priority>
+				<lastmod>2025-11-04T03:37:27.552Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/gallery/file-operations</loc>
+				<priority>0.84</priority>
+				<lastmod>2026-04-10T04:42:55.901Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/gallery/preview-and-sorting</loc>
+				<priority>0.84</priority>
+				<lastmod>2024-01-26T08:30:17.450Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/gallery/storage-location</loc>
+				<priority>0.84</priority>
+				<lastmod>2025-05-31T04:10:01.610Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/gallery/manage-files-via-the-files-app</loc>
+				<priority>0.84</priority>
+				<lastmod>2026-02-14T15:41:32.739Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/gallery/misc</loc>
+				<priority>0.84</priority>
+				<lastmod>2026-09-22T03:07:04.553Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/pixquare-file/overview</loc>
+				<priority>0.84</priority>
+				<lastmod>2026-04-10T05:14:25.668Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/pixquare-file/create-import</loc>
+				<priority>0.84</priority>
+				<lastmod>2026-07-11T03:33:57.836Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/pixquare-file/limitations</loc>
+				<priority>0.84</priority>
+				<lastmod>2024-05-15T07:03:46.297Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/pixquare-file/exporting</loc>
+				<priority>0.84</priority>
+				<lastmod>2026-09-22T06:17:31.435Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/pixquare-file/binary-specs</loc>
+				<priority>0.84</priority>
+				<lastmod>2026-09-28T07:27:32.735Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/pixquare-file/binary-specs/timelapse-specs-.pxtl-file</loc>
+				<priority>0.7</priority>
+				<lastmod>2025-08-02T04:49:52.539Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/pixquare-file/binary-specs/custom-object-.pxpc-files</loc>
+				<priority>0.7</priority>
+				<lastmod>2025-11-21T03:09:38.450Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/pixquare-file/integration</loc>
+				<priority>0.84</priority>
+				<lastmod>2026-02-14T15:35:52.218Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/themes/overview</loc>
+				<priority>0.84</priority>
+				<lastmod>2024-01-26T16:48:06.153Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/themes/how-to-use</loc>
+				<priority>0.84</priority>
+				<lastmod>2024-03-02T07:36:43.257Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/themes/how-to-contribute</loc>
+				<priority>0.84</priority>
+				<lastmod>2024-01-26T17:16:09.176Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/misc/overview</loc>
+				<priority>0.84</priority>
+				<lastmod>2025-01-16T08:01:37.103Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/misc/color-modes</loc>
+				<priority>0.84</priority>
+				<lastmod>2026-04-10T05:14:25.629Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/misc/tilemap-tileset-system</loc>
+				<priority>0.84</priority>
+				<lastmod>2026-07-11T03:13:15.807Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/misc/clipboard-copy-paste</loc>
+				<priority>0.84</priority>
+				<lastmod>2025-01-16T09:18:34.614Z</lastmod>
+</url>
+
+			<url>
+				<loc>https://docs.pixquare.art/misc/deep-link</loc>
+				<priority>0.84</priority>
+				<lastmod>2024-10-17T15:37:50.144Z</lastmod>
+</url>
+
+
+</urlset>
