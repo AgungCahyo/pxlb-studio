@@ -29,6 +29,7 @@ import type {
   LayerKind,
   LayerNode,
   MagicLayerConfig,
+  OffCanvasPixel,
   PixelColorMode,
   ProjectDocument,
   ReferenceLayerConfig,
@@ -122,7 +123,12 @@ function cloneShell(doc: ProjectDocument): MutableProjectDocument {
 
   const cels: Record<Id, Cel> = {}
   for (const [id, cel] of Object.entries(doc.cels)) {
-    cels[id] = { ...cel }
+    cels[id] = {
+      ...cel,
+      ...(cel.offCanvasPixels !== undefined
+        ? { offCanvasPixels: cel.offCanvasPixels.map((pixel) => ({ ...pixel })) }
+        : {}),
+    }
   }
 
   const textObjects: Record<Id, TextObject> = {}
@@ -421,6 +427,9 @@ export function duplicateFrame(
       frameId: frame.id,
       buffer: shouldLink ? sourceCel.buffer : clonePixelBuffer(sourceCel.buffer),
       linkedFrom: shouldLink ? sourceCel.id : null,
+      ...(sourceCel.offCanvasPixels !== undefined
+        ? { offCanvasPixels: sourceCel.offCanvasPixels.map((pixel) => ({ ...pixel })) }
+        : {}),
     }
     next.cels[cel.id] = cel
   }
@@ -753,6 +762,37 @@ export function setLayerFxOutline(
   return setLayerMetadata(doc, layerId, { fxOutline })
 }
 
+function buildCelWithSpatialState(
+  cel: Cel,
+  buffer: PixelBuffer,
+  linkedFrom: Id | null,
+  offsetX?: number,
+  offsetY?: number,
+  offCanvasPixels?: readonly OffCanvasPixel[],
+): Cel {
+  const { offsetX: _ox, offsetY: _oy, offCanvasPixels: _oc, ...rest } = cel
+  const ox = offsetX !== undefined ? Math.round(offsetX) : 0
+  const oy = offsetY !== undefined ? Math.round(offsetY) : 0
+  const nextOffCanvas =
+    offCanvasPixels && offCanvasPixels.length > 0
+      ? offCanvasPixels.map((pixel) => ({ x: pixel.x, y: pixel.y, value: pixel.value }))
+      : undefined
+  return {
+    ...rest,
+    buffer,
+    linkedFrom,
+    ...(ox !== 0 ? { offsetX: ox } : {}),
+    ...(oy !== 0 ? { offsetY: oy } : {}),
+    ...(nextOffCanvas !== undefined ? { offCanvasPixels: nextOffCanvas } : {}),
+  }
+}
+
+export interface CelBufferStateOptions {
+  readonly offsetX?: number
+  readonly offsetY?: number
+  readonly offCanvasPixels?: readonly OffCanvasPixel[]
+}
+
 export function linkCel(
   doc: ProjectDocument,
   celId: Id,
@@ -776,11 +816,14 @@ export function linkCel(
   if (linkWouldCycle(doc, target.id, source.id)) throw new Error('Link would create a cycle')
 
   const next = cloneShell(doc)
-  next.cels[target.id] = {
-    ...target,
-    buffer: source.buffer,
-    linkedFrom: source.id,
-  }
+  next.cels[target.id] = buildCelWithSpatialState(
+    target,
+    source.buffer,
+    source.id,
+    source.offsetX,
+    source.offsetY,
+    source.offCanvasPixels,
+  )
   return finalize(next)
 }
 
@@ -788,15 +831,19 @@ export function setCelBuffer(
   doc: ProjectDocument,
   celId: Id,
   buffer: PixelBuffer,
+  options?: CelBufferStateOptions,
 ): ProjectDocument {
   const cel = requireCel(doc, celId)
   assertBufferMatchesCanvas(buffer, doc.canvas.width, doc.canvas.height, doc.colorMode)
   const next = cloneShell(doc)
-  next.cels[celId] = {
-    ...cel,
-    buffer: clonePixelBuffer(buffer),
-    linkedFrom: null,
-  }
+  next.cels[celId] = buildCelWithSpatialState(
+    cel,
+    clonePixelBuffer(buffer),
+    null,
+    options?.offsetX,
+    options?.offsetY,
+    options?.offCanvasPixels,
+  )
   for (const [id, candidate] of Object.entries(next.cels)) {
     if (candidate.linkedFrom === celId) {
       next.cels[id] = {
@@ -808,15 +855,37 @@ export function setCelBuffer(
   return finalize(next)
 }
 
+export function setCelOffset(
+  doc: ProjectDocument,
+  celId: Id,
+  offsetX: number,
+  offsetY: number,
+): ProjectDocument {
+  const cel = requireCel(doc, celId)
+  const next = cloneShell(doc)
+  next.cels[celId] = buildCelWithSpatialState(
+    cel,
+    cel.buffer,
+    cel.linkedFrom,
+    offsetX,
+    offsetY,
+    cel.offCanvasPixels,
+  )
+  return finalize(next)
+}
+
 export function unlinkCel(doc: ProjectDocument, celId: Id): ProjectDocument {
   const cel = requireCel(doc, celId)
   if (cel.linkedFrom === null) return doc
   const next = cloneShell(doc)
-  next.cels[celId] = {
-    ...cel,
-    buffer: clonePixelBuffer(cel.buffer),
-    linkedFrom: null,
-  }
+  next.cels[celId] = buildCelWithSpatialState(
+    cel,
+    clonePixelBuffer(cel.buffer),
+    null,
+    cel.offsetX,
+    cel.offsetY,
+    cel.offCanvasPixels,
+  )
   return finalize(next)
 }
 
@@ -1028,12 +1097,82 @@ export function resizeDocument(
 
   const resizedCache = new Map<PixelBuffer, PixelBuffer>()
   for (const [celId, cel] of Object.entries(next.cels)) {
-    let resized = resizedCache.get(cel.buffer)
-    if (!resized) {
-      resized = resizeSingleBuffer(cel.buffer, width, height, offsetX, offsetY, rescale)
-      resizedCache.set(cel.buffer, resized)
+    const celOx = cel.offsetX ?? 0
+    const celOy = cel.offsetY ?? 0
+    const hasSpatialOverflow =
+      celOx !== 0 || celOy !== 0 || (cel.offCanvasPixels !== undefined && cel.offCanvasPixels.length > 0)
+
+    if (!hasSpatialOverflow) {
+      let resized = resizedCache.get(cel.buffer)
+      if (!resized) {
+        resized = resizeSingleBuffer(cel.buffer, width, height, offsetX, offsetY, rescale)
+        resizedCache.set(cel.buffer, resized)
+      }
+      next.cels[celId] = { ...cel, buffer: resized }
+      continue
     }
-    next.cels[celId] = { ...cel, buffer: resized }
+
+    if (rescale) {
+      let resized = resizedCache.get(cel.buffer)
+      if (!resized) {
+        resized = resizeSingleBuffer(cel.buffer, width, height, offsetX, offsetY, true)
+        resizedCache.set(cel.buffer, resized)
+      }
+      next.cels[celId] = buildCelWithSpatialState(cel, resized, cel.linkedFrom, 0, 0, undefined)
+      continue
+    }
+
+    // Re-anchor spatial pixels relative to the resized canvas while preserving any off-canvas overflow.
+    const bpp = cel.buffer.kind === 'indexed8' ? 1 : 4
+    const oldW = cel.buffer.width
+    const oldH = cel.buffer.height
+    const out = new Uint8Array(width * height * bpp)
+    const nextOffCanvas: OffCanvasPixel[] = []
+    const shiftX = celOx + offsetX
+    const shiftY = celOy + offsetY
+
+    const placePixel = (dx: number, dy: number, value: number): void => {
+      if (value === 0) return
+      if (dx >= 0 && dx < width && dy >= 0 && dy < height) {
+        const dstOff = (dy * width + dx) * bpp
+        if (bpp === 1) {
+          out[dstOff] = value & 0xff
+        } else {
+          out[dstOff] = (value >>> 24) & 0xff
+          out[dstOff + 1] = (value >>> 16) & 0xff
+          out[dstOff + 2] = (value >>> 8) & 0xff
+          out[dstOff + 3] = value & 0xff
+        }
+      } else {
+        nextOffCanvas.push({ x: dx, y: dy, value })
+      }
+    }
+
+    for (let y = 0; y < oldH; y += 1) {
+      for (let x = 0; x < oldW; x += 1) {
+        const srcOff = (y * oldW + x) * bpp
+        const value =
+          bpp === 1
+            ? cel.buffer.data.byteAt(srcOff)
+            : (((cel.buffer.data.byteAt(srcOff) << 24) |
+                (cel.buffer.data.byteAt(srcOff + 1) << 16) |
+                (cel.buffer.data.byteAt(srcOff + 2) << 8) |
+                cel.buffer.data.byteAt(srcOff + 3)) >>>
+                0)
+        placePixel(x + shiftX, y + shiftY, value)
+      }
+    }
+    if (cel.offCanvasPixels) {
+      for (const pixel of cel.offCanvasPixels) {
+        placePixel(pixel.x + shiftX, pixel.y + shiftY, pixel.value)
+      }
+    }
+
+    const resized =
+      cel.buffer.kind === 'indexed8'
+        ? createPixelBufferFromBytes('indexed8', width, height, cel.buffer.paletteId, out)
+        : createPixelBufferFromBytes('rgba8', width, height, out)
+    next.cels[celId] = buildCelWithSpatialState(cel, resized, cel.linkedFrom, 0, 0, nextOffCanvas)
   }
 
   next.guides = next.guides.map((guide) => {

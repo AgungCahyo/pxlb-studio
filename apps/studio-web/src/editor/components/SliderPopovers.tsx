@@ -178,7 +178,7 @@ export function SliderBookmarkPopover({
   return (
     <div
       className="slider-bookmark-popover bevel-panel"
-      style={{ top: `${topOffsetPx}px` }}
+      style={{ top: `min(${topOffsetPx}px, calc(100% - 140px))` }}
       role="dialog"
       aria-label={`${label} bookmarks`}
       data-testid={`bookmark-popover-${label.toLowerCase()}`}

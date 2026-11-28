@@ -109,10 +109,15 @@ export function cropRgba(
   srcWidth: number,
   bounds: PixelBounds,
 ): Uint8ClampedArray {
+  const srcHeight = srcWidth > 0 ? Math.floor(pixels.length / (srcWidth * 4)) : 0
   const out = new Uint8ClampedArray(bounds.width * bounds.height * 4)
   for (let y = 0; y < bounds.height; y += 1) {
+    const sy = bounds.y + y
+    if (sy < 0 || sy >= srcHeight) continue
     for (let x = 0; x < bounds.width; x += 1) {
-      const srcOff = ((bounds.y + y) * srcWidth + (bounds.x + x)) * 4
+      const sx = bounds.x + x
+      if (sx < 0 || sx >= srcWidth) continue
+      const srcOff = (sy * srcWidth + sx) * 4
       const dstOff = (y * bounds.width + x) * 4
       out[dstOff] = pixels[srcOff] ?? 0
       out[dstOff + 1] = pixels[srcOff + 1] ?? 0

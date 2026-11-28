@@ -117,9 +117,11 @@ export function ColorPickerModal({
   function moveDrag(event: ReactPointerEvent<HTMLElement>): void {
     const drag = dragRef.current
     if (drag === null) return
+    const maxX = Math.max(8, window.innerWidth - Math.min(248, window.innerWidth - 16) - 8)
+    const maxY = Math.max(8, window.innerHeight - 160)
     setPosition({
-      x: Math.max(8, Math.min(window.innerWidth - 260, drag.origX + event.clientX - drag.startX)),
-      y: Math.max(8, Math.min(window.innerHeight - 240, drag.origY + event.clientY - drag.startY)),
+      x: Math.max(8, Math.min(maxX, drag.origX + event.clientX - drag.startX)),
+      y: Math.max(8, Math.min(maxY, drag.origY + event.clientY - drag.startY)),
     })
   }
 

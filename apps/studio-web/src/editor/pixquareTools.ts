@@ -14,19 +14,24 @@ import {
   type WorkingPixelBuffer,
 } from '@pxlb/engine'
 import {
+  coversStrokeOpacity,
   hexToRgb,
   hslToRgb,
   hsvToRgb,
   linePoints,
+  materializeCelForCanvasEdit,
   nearestPaletteIndexForRgb,
+  paintPixelWithOpacity,
   polygonFillPoints,
   replaceDocumentPalette,
   resolveColorIndex,
   rgbToHex,
   rgbToHsl,
   rgbToHsv,
+  syncLinkedCelBuffer,
   type Point,
   type SelectionRect,
+  type StrokeOpacityBlendContext,
 } from './model'
 
 const EMPTY_INDEX_0: IndexedTransparencyPolicy = { mode: 'empty-index-0' }
@@ -501,7 +506,7 @@ export function remapDocumentToPalette(
   }
 
   const nextCels = { ...doc.cels }
-  let lastUpdatedCel: { id: string; buffer: ProjectDocument['cels'][string]['buffer'] } | null = null
+  let lastUpdatedCel: ProjectDocument['cels'][string] | null = null
   for (const cel of Object.values(doc.cels)) {
     if (cel.buffer.kind !== 'indexed8') continue
     const working = createWorkingFromImmutable(cel.buffer)
@@ -513,11 +518,27 @@ export function remapDocumentToPalette(
       writePaletteIndex(working, p, mapped, targetPalette)
     }
     const committed = commitWorkingBuffer(working)
-    nextCels[cel.id] = { ...cel, buffer: committed }
-    lastUpdatedCel = { id: cel.id, buffer: committed }
+    const remappedOffCanvas = cel.offCanvasPixels?.map((pixel) => ({
+      x: pixel.x,
+      y: pixel.y,
+      value: pixel.value === 0 ? 0 : (oldToNew[pixel.value] ?? 1),
+    }))
+    const updatedCel = {
+      ...cel,
+      buffer: committed,
+      ...(remappedOffCanvas !== undefined ? { offCanvasPixels: remappedOffCanvas } : {}),
+    }
+    nextCels[cel.id] = updatedCel
+    lastUpdatedCel = updatedCel
   }
   const next: ProjectDocument = { ...doc, palette: targetPalette, cels: nextCels }
-  return lastUpdatedCel ? setCelBuffer(next, lastUpdatedCel.id, lastUpdatedCel.buffer) : next
+  return lastUpdatedCel
+    ? setCelBuffer(next, lastUpdatedCel.id, lastUpdatedCel.buffer, {
+        offsetX: lastUpdatedCel.offsetX,
+        offsetY: lastUpdatedCel.offsetY,
+        offCanvasPixels: lastUpdatedCel.offCanvasPixels,
+      })
+    : next
 }
 
 export function reducePaletteColorsMedian(
@@ -574,6 +595,11 @@ export function removeUnusedPaletteColors(doc: ProjectDocument): ProjectDocument
     for (let i = 0; i < cel.buffer.data.length; i += 1) {
       used.add(cel.buffer.data.byteAt(i))
     }
+    if (cel.offCanvasPixels) {
+      for (const pixel of cel.offCanvasPixels) {
+        used.add(pixel.value)
+      }
+    }
   }
   const nextColors: string[] = [doc.palette.colors[0] ?? '#ffffff']
   const remap = new Uint8Array(doc.palette.colors.length)
@@ -587,7 +613,7 @@ export function removeUnusedPaletteColors(doc: ProjectDocument): ProjectDocument
   if (nextColors.length === 1) nextColors.push('#000000')
   const updatedPaletteDoc = replaceDocumentPalette(doc, nextColors)
   const nextCels = { ...updatedPaletteDoc.cels }
-  let lastUpdatedCel: { id: string; buffer: ProjectDocument['cels'][string]['buffer'] } | null = null
+  let lastUpdatedCel: ProjectDocument['cels'][string] | null = null
   for (const cel of Object.values(doc.cels)) {
     if (cel.buffer.kind !== 'indexed8') continue
     const working = createWorkingFromImmutable(cel.buffer)
@@ -597,11 +623,27 @@ export function removeUnusedPaletteColors(doc: ProjectDocument): ProjectDocument
       if (mapped !== idx) writePaletteIndex(working, p, mapped, updatedPaletteDoc.palette)
     }
     const committed = commitWorkingBuffer(working)
-    nextCels[cel.id] = { ...cel, buffer: committed }
-    lastUpdatedCel = { id: cel.id, buffer: committed }
+    const remappedOffCanvas = cel.offCanvasPixels?.map((pixel) => ({
+      x: pixel.x,
+      y: pixel.y,
+      value: remap[pixel.value] ?? pixel.value,
+    }))
+    const updatedCel = {
+      ...cel,
+      buffer: committed,
+      ...(remappedOffCanvas !== undefined ? { offCanvasPixels: remappedOffCanvas } : {}),
+    }
+    nextCels[cel.id] = updatedCel
+    lastUpdatedCel = updatedCel
   }
   const next: ProjectDocument = { ...updatedPaletteDoc, cels: nextCels }
-  return lastUpdatedCel ? setCelBuffer(next, lastUpdatedCel.id, lastUpdatedCel.buffer) : next
+  return lastUpdatedCel
+    ? setCelBuffer(next, lastUpdatedCel.id, lastUpdatedCel.buffer, {
+        offsetX: lastUpdatedCel.offsetX,
+        offsetY: lastUpdatedCel.offsetY,
+        offCanvasPixels: lastUpdatedCel.offCanvasPixels,
+      })
+    : next
 }
 
 // ============================================================================
@@ -1159,7 +1201,10 @@ export function applyBlurStamp(
   doc: ProjectDocument,
   isBase: boolean,
   mask?: Uint8Array | null,
+  opacity = 100,
 ): { document: ProjectDocument; changed: boolean } {
+  if (opacity <= 0) return { document: doc, changed: false }
+  const alpha = Math.max(0, Math.min(1, opacity / 100))
   const half = Math.floor(size / 2)
   const x0 = Math.max(0, cx - half)
   const y0 = Math.max(0, cy - half)
@@ -1200,7 +1245,14 @@ export function applyBlurStamp(
         }
       }
       if (count === 0) continue
-      const res = resolveOrNearestIndex(nextDoc, sumR / count, sumG / count, sumB / count, cache)
+      const avgR = sumR / count
+      const avgG = sumG / count
+      const avgB = sumB / count
+      const orig = hexToRgb(nextDoc.palette.colors[selfIdx] ?? '#000000')
+      const outR = alpha < 1 ? orig.r + (avgR - orig.r) * alpha : avgR
+      const outG = alpha < 1 ? orig.g + (avgG - orig.g) * alpha : avgG
+      const outB = alpha < 1 ? orig.b + (avgB - orig.b) * alpha : avgB
+      const res = resolveOrNearestIndex(nextDoc, outR, outG, outB, cache)
       nextDoc = res.document
       if (res.index !== selfIdx) {
         writePaletteIndex(working, off, res.index, nextDoc.palette)
@@ -1407,8 +1459,10 @@ export function stampCustomBrush(
   alphaLock: boolean,
   actingAsEraser: boolean,
   mask?: Uint8Array | null,
+  opacity = 100,
+  blendCtx?: StrokeOpacityBlendContext,
 ): { document: ProjectDocument; changed: boolean } {
-  let nextDoc = doc
+  let nextDoc = blendCtx?.document ?? doc
   const ox = cx - Math.floor(stamp.width / 2)
   const oy = cy - Math.floor(stamp.height / 2)
   const { width, height } = doc.canvas
@@ -1427,9 +1481,26 @@ export function stampCustomBrush(
       if (mask !== null && mask !== undefined && mask[off] !== 1) continue
       const existing = working.readByte(off)
       if (alphaLock && existing === 0) continue
+      if (blendCtx === undefined && opacity < 100 && !coversStrokeOpacity(px, py, opacity)) continue
 
       if (actingAsEraser) {
-        if (existing !== 0) {
+        if (blendCtx !== undefined && opacity < 100) {
+          if (
+            paintPixelWithOpacity(
+              working,
+              off,
+              0,
+              blendCtx.document.palette,
+              opacity,
+              alphaLock,
+              true,
+              blendCtx,
+            )
+          ) {
+            nextDoc = blendCtx.document
+            changed = true
+          }
+        } else if (existing !== 0) {
           writePaletteIndex(working, off, 0, nextDoc.palette)
           changed = true
         }
@@ -1438,7 +1509,24 @@ export function stampCustomBrush(
       const rgb = hexToRgb(hex)
       const res = resolveOrNearestIndex(nextDoc, rgb.r, rgb.g, rgb.b, cache)
       nextDoc = res.document
-      if (existing !== res.index) {
+      if (blendCtx !== undefined) {
+        blendCtx.document = nextDoc
+        if (
+          paintPixelWithOpacity(
+            working,
+            off,
+            res.index,
+            blendCtx.document.palette,
+            opacity,
+            alphaLock,
+            false,
+            blendCtx,
+          )
+        ) {
+          nextDoc = blendCtx.document
+          changed = true
+        }
+      } else if (existing !== res.index) {
         writePaletteIndex(working, off, res.index, nextDoc.palette)
         changed = true
       }
@@ -1538,11 +1626,13 @@ export function applyOpAcrossFrames(
   for (const frame of frames) {
     const cel = findCel(nextDoc, layerId, frame.id)
     if (cel === null || cel.buffer.kind !== 'indexed8') continue
-    const working = createWorkingFromImmutable(cel.buffer)
+    const { working, preservedOffCanvas } = materializeCelForCanvasEdit(nextDoc, cel)
     const result = op(working, nextDoc, isBase)
     nextDoc = result.document
     if (result.changed) {
-      nextDoc = setCelBuffer(nextDoc, cel.id, commitWorkingBuffer(working))
+      nextDoc = syncLinkedCelBuffer(nextDoc, cel.id, commitWorkingBuffer(working), {
+        offCanvasPixels: preservedOffCanvas,
+      })
       anyChanged = true
     }
   }

@@ -106,6 +106,12 @@ export interface LayerNode {
   readonly referenceConfig?: ReferenceLayerConfig
 }
 
+export interface OffCanvasPixel {
+  readonly x: number
+  readonly y: number
+  readonly value: number
+}
+
 export interface Cel {
   readonly id: Id
   readonly layerId: Id
@@ -115,6 +121,9 @@ export interface Cel {
   readonly zIndexOverride: number | null
   readonly linkedFrom: Id | null
   readonly customData?: string | null
+  readonly offsetX?: number
+  readonly offsetY?: number
+  readonly offCanvasPixels?: readonly OffCanvasPixel[]
 }
 
 export interface Rect {

@@ -146,6 +146,9 @@ function celInfo(
       break
     }
   }
+  if (!filled && cel.offCanvasPixels) {
+    filled = cel.offCanvasPixels.some((p) => p.value !== 0)
+  }
   return {
     filled,
     linked: cel.linkedFrom !== null || layer?.kind === 'magic',

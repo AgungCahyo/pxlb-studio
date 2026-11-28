@@ -13,6 +13,7 @@ import {
   renameLayer,
   setCelBuffer,
   setCelCustomData,
+  setCelOffset,
   setCelOpacity,
   setCelZIndexOverride,
   setLayerCollapsed,
@@ -25,10 +26,13 @@ import {
   setLayerVisibility,
   unlinkCel,
   type AddLayerOptions,
+  type Cel,
+  type CelBufferStateOptions,
   type Id,
   type LayerKind,
   type LayerNode,
   type MagicLayerConfig,
+  type OffCanvasPixel,
   type Palette,
   type PixelBuffer,
   type ProjectDocument,
@@ -123,6 +127,7 @@ export interface EditorSelection {
   readonly mask: Uint8Array
   readonly docWidth: number
   readonly docHeight: number
+  readonly offCanvasCoords?: readonly Point[]
 }
 
 export interface SymmetryGroup {
@@ -273,9 +278,9 @@ export const MIN_ZOOM = 0.5
 export const MAX_ZOOM = 24
 
 export function clampZoom(zoom: number): number {
-  if (zoom <= 0.75) return MIN_ZOOM
-  const rounded = Math.round(zoom)
-  return Math.min(MAX_ZOOM, Math.max(1, rounded))
+  if (!Number.isFinite(zoom) || zoom <= 0) return MIN_ZOOM
+  const clamped = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom))
+  return Math.round(clamped * 1000) / 1000
 }
 
 export function createEditorDocument(
@@ -486,7 +491,7 @@ function paintPixels(
 ): ProjectDocument {
   const { document, activeLayerId } = snapshot
   const cel = requireActiveCel(document, activeLayerId)
-  const working = createWorkingFromImmutable(cel.buffer)
+  const { working, preservedOffCanvas } = materializeCelForCanvasEdit(document, cel)
   let changed = false
 
   for (const point of linePoints(from, to)) {
@@ -503,7 +508,11 @@ function paintPixels(
   }
 
   if (!changed) return document
-  return setCelBuffer(document, cel.id, commitWorkingBuffer(working))
+  return syncLinkedCelBuffer(document, cel.id, commitWorkingBuffer(working), {
+    offsetX: 0,
+    offsetY: 0,
+    offCanvasPixels: preservedOffCanvas,
+  })
 }
 
 export function paintSegment(
@@ -701,6 +710,95 @@ function applyFxOutlineToRgba(
   return out
 }
 
+function renderCelToRgbaBytes(
+  cel: Cel,
+  width: number,
+  height: number,
+  palette: Palette,
+  policy: IndexedTransparencyPolicy,
+): Uint8ClampedArray {
+  const ox = cel.offsetX ?? 0
+  const oy = cel.offsetY ?? 0
+  const hasOffCanvas = cel.offCanvasPixels !== undefined && cel.offCanvasPixels.length > 0
+
+  if (cel.buffer.kind === 'indexed8') {
+    if (ox === 0 && oy === 0 && !hasOffCanvas) {
+      const converted = convertIndexed8ToRgba8(cel.buffer, palette, policy)
+      return new Uint8ClampedArray(converted.data.toUint8Array())
+    }
+    const grid = new Uint8Array(width * height)
+    const minCy = Math.max(0, -oy)
+    const maxCy = Math.min(height, height - oy)
+    const minCx = Math.max(0, -ox)
+    const maxCx = Math.min(width, width - ox)
+    for (let cy = minCy; cy < maxCy; cy += 1) {
+      const dy = cy + oy
+      const srcRow = cy * width
+      const dstRow = dy * width
+      for (let cx = minCx; cx < maxCx; cx += 1) {
+        grid[dstRow + cx + ox] = cel.buffer.data.byteAt(srcRow + cx)
+      }
+    }
+    if (cel.offCanvasPixels) {
+      for (const pixel of cel.offCanvasPixels) {
+        const dx = pixel.x + ox
+        const dy = pixel.y + oy
+        if (dx >= 0 && dx < width && dy >= 0 && dy < height) {
+          grid[dy * width + dx] = pixel.value & 0xff
+        }
+      }
+    }
+    const paletteChannels = palette.colors.map(parsePaletteColor)
+    const out = new Uint8ClampedArray(width * height * 4)
+    for (let i = 0; i < grid.length; i += 1) {
+      const idx = grid[i] ?? 0
+      if (isTransparentIndexedIndex(idx, policy)) continue
+      const ch = paletteChannels[idx]
+      if (ch === undefined) continue
+      const off = i * 4
+      out[off] = ch.r
+      out[off + 1] = ch.g
+      out[off + 2] = ch.b
+      out[off + 3] = 255
+    }
+    return out
+  }
+
+  if (ox === 0 && oy === 0 && !hasOffCanvas) {
+    return new Uint8ClampedArray(cel.buffer.data.toUint8Array())
+  }
+  const out = new Uint8ClampedArray(width * height * 4)
+  const minCy = Math.max(0, -oy)
+  const maxCy = Math.min(height, height - oy)
+  const minCx = Math.max(0, -ox)
+  const maxCx = Math.min(width, width - ox)
+  for (let cy = minCy; cy < maxCy; cy += 1) {
+    const dy = cy + oy
+    for (let cx = minCx; cx < maxCx; cx += 1) {
+      const sOff = (cy * width + cx) * 4
+      const dOff = (dy * width + (cx + ox)) * 4
+      out[dOff] = cel.buffer.data.byteAt(sOff)
+      out[dOff + 1] = cel.buffer.data.byteAt(sOff + 1)
+      out[dOff + 2] = cel.buffer.data.byteAt(sOff + 2)
+      out[dOff + 3] = cel.buffer.data.byteAt(sOff + 3)
+    }
+  }
+  if (cel.offCanvasPixels) {
+    for (const pixel of cel.offCanvasPixels) {
+      const dx = pixel.x + ox
+      const dy = pixel.y + oy
+      if (dx >= 0 && dx < width && dy >= 0 && dy < height) {
+        const dOff = (dy * width + dx) * 4
+        out[dOff] = (pixel.value >>> 24) & 0xff
+        out[dOff + 1] = (pixel.value >>> 16) & 0xff
+        out[dOff + 2] = (pixel.value >>> 8) & 0xff
+        out[dOff + 3] = pixel.value & 0xff
+      }
+    }
+  }
+  return out
+}
+
 function renderLeafLayerRgba(
   document: ProjectDocument,
   layer: LayerNode,
@@ -748,11 +846,7 @@ function renderLeafLayerRgba(
     const cel = findCel(document, layer.id, sourceFrameId) ?? findCel(document, layer.id, frameId)
     if (cel === null) return null
     const policy = transparencyPolicyFor(document, layer.id)
-    const source =
-      cel.buffer.kind === 'indexed8'
-        ? convertIndexed8ToRgba8(cel.buffer, document.palette, policy)
-        : cel.buffer
-    const sourceBytes = source.data
+    const sourceBytes = renderCelToRgbaBytes(cel, width, height, document.palette, policy)
     const layerAlpha = clampUnit(layer.opacity / 100) * clampUnit(cel.opacity / 100)
     if (layerAlpha <= 0) return null
     const effect = layer.magicConfig?.effect ?? 'static'
@@ -778,12 +872,12 @@ function renderLeafLayerRgba(
           continue
         }
         const sOff = (sy * width + sx) * 4
-        const a = Math.round(sourceBytes.byteAt(sOff + 3) * layerAlpha)
+        const a = Math.round((sourceBytes[sOff + 3] ?? 0) * layerAlpha)
         if (a <= 0) continue
         const dOff = (y * width + x) * 4
-        leafOut[dOff] = sourceBytes.byteAt(sOff)
-        leafOut[dOff + 1] = sourceBytes.byteAt(sOff + 1)
-        leafOut[dOff + 2] = sourceBytes.byteAt(sOff + 2)
+        leafOut[dOff] = sourceBytes[sOff] ?? 0
+        leafOut[dOff + 1] = sourceBytes[sOff + 1] ?? 0
+        leafOut[dOff + 2] = sourceBytes[sOff + 2] ?? 0
         leafOut[dOff + 3] = a
       }
     }
@@ -795,21 +889,17 @@ function renderLeafLayerRgba(
   if (cel === null) return null
 
   const policy = transparencyPolicyFor(document, layer.id)
-  const source =
-    cel.buffer.kind === 'indexed8'
-      ? convertIndexed8ToRgba8(cel.buffer, document.palette, policy)
-      : cel.buffer
-  const sourceBytes = source.data
+  const sourceBytes = renderCelToRgbaBytes(cel, width, height, document.palette, policy)
   const layerAlpha = clampUnit(layer.opacity / 100) * clampUnit(cel.opacity / 100)
   if (layerAlpha === 0) return null
 
   for (let pixel = 0; pixel < width * height; pixel += 1) {
     const offset = pixel * 4
-    const a = Math.round(sourceBytes.byteAt(offset + 3) * layerAlpha)
+    const a = Math.round((sourceBytes[offset + 3] ?? 0) * layerAlpha)
     if (a === 0) continue
-    leafOut[offset] = sourceBytes.byteAt(offset)
-    leafOut[offset + 1] = sourceBytes.byteAt(offset + 1)
-    leafOut[offset + 2] = sourceBytes.byteAt(offset + 2)
+    leafOut[offset] = sourceBytes[offset] ?? 0
+    leafOut[offset + 1] = sourceBytes[offset + 1] ?? 0
+    leafOut[offset + 2] = sourceBytes[offset + 2] ?? 0
     leafOut[offset + 3] = a
   }
   return layer.fxOutline ? applyFxOutlineToRgba(leafOut, width, height, layer.fxOutline) : leafOut
@@ -1058,10 +1148,15 @@ export interface StrokeCompositor {
   renderPreview(): Uint8ClampedArray
   getBackdrop(): Uint8ClampedArray
   setPalette(palette: Palette): void
+  setWorkingTransform(
+    offsetX: number,
+    offsetY: number,
+    offCanvasPixels?: readonly OffCanvasPixel[],
+  ): void
 }
 
 /**
- * Creates an efficient preview compositor for an in-progress stroke.
+ * Creates an efficient preview compositor for an in-progress stroke or move preview.
  * Handles root layers, grouped layers (with group opacity/blend), magic, tilemap, and reference layers.
  */
 export function createStrokeCompositor(
@@ -1069,6 +1164,11 @@ export function createStrokeCompositor(
   activeLayerId: Id,
   working: WorkingPixelBuffer,
   palette: Palette,
+  initialTransform?: {
+    readonly offsetX?: number
+    readonly offsetY?: number
+    readonly offCanvasPixels?: readonly OffCanvasPixel[]
+  },
 ): StrokeCompositor {
   const { width, height } = document.canvas
   const totalPixels = width * height
@@ -1121,6 +1221,11 @@ export function createStrokeCompositor(
   const activePolicy = transparencyPolicyFor(document, activeLayerId)
   let currentPalette = palette
   let paletteChannels = palette.colors.map(parsePaletteColor)
+  let workingOffsetX = Math.round(initialTransform?.offsetX ?? activeCel?.offsetX ?? 0)
+  let workingOffsetY = Math.round(initialTransform?.offsetY ?? activeCel?.offsetY ?? 0)
+  let workingOffCanvasPixels: readonly OffCanvasPixel[] =
+    initialTransform?.offCanvasPixels ?? activeCel?.offCanvasPixels ?? []
+  let transformedGrid: Uint8Array | null = null
   const output = new Uint8ClampedArray(totalPixels * 4)
   const groupScratch = parentGroup !== undefined ? new Uint8ClampedArray(totalPixels * 4) : null
 
@@ -1130,6 +1235,35 @@ export function createStrokeCompositor(
       activeLayer.kind === 'magic'
         ? computeMagicFrameOffset(activeLayer.magicConfig, frameIndex)
         : { dx: 0, dy: 0, wrap: false }
+
+    const hasTransform =
+      workingOffsetX !== 0 || workingOffsetY !== 0 || workingOffCanvasPixels.length > 0
+
+    let sourceGrid: Uint8Array | null = null
+    if (hasTransform) {
+      if (transformedGrid === null) transformedGrid = new Uint8Array(totalPixels)
+      else transformedGrid.fill(0)
+      const minCy = Math.max(0, -workingOffsetY)
+      const maxCy = Math.min(height, height - workingOffsetY)
+      const minCx = Math.max(0, -workingOffsetX)
+      const maxCx = Math.min(width, width - workingOffsetX)
+      for (let cy = minCy; cy < maxCy; cy += 1) {
+        const dy = cy + workingOffsetY
+        const srcRow = cy * width
+        const dstRow = dy * width
+        for (let cx = minCx; cx < maxCx; cx += 1) {
+          transformedGrid[dstRow + cx + workingOffsetX] = working.readByte(srcRow + cx)
+        }
+      }
+      for (const pixel of workingOffCanvasPixels) {
+        const dx = pixel.x + workingOffsetX
+        const dy = pixel.y + workingOffsetY
+        if (dx >= 0 && dx < width && dy >= 0 && dy < height) {
+          transformedGrid[dy * width + dx] = pixel.value & 0xff
+        }
+      }
+      sourceGrid = transformedGrid
+    }
 
     for (let y = 0; y < height; y += 1) {
       for (let x = 0; x < width; x += 1) {
@@ -1141,7 +1275,10 @@ export function createStrokeCompositor(
         } else if (sx < 0 || sy < 0 || sx >= width || sy >= height) {
           continue
         }
-        const index = working.readByte(sy * width + sx)
+        const index =
+          sourceGrid !== null
+            ? (sourceGrid[sy * width + sx] ?? 0)
+            : working.readByte(sy * width + sx)
         if (isTransparentIndexedIndex(index, activePolicy)) continue
         const channels = paletteChannels[index]
         if (channels === undefined) continue
@@ -1186,6 +1323,15 @@ export function createStrokeCompositor(
         currentPalette = nextPalette
         paletteChannels = nextPalette.colors.map(parsePaletteColor)
       }
+    },
+    setWorkingTransform(
+      offsetX: number,
+      offsetY: number,
+      offCanvasPixels: readonly OffCanvasPixel[] = [],
+    ): void {
+      workingOffsetX = Math.round(offsetX)
+      workingOffsetY = Math.round(offsetY)
+      workingOffCanvasPixels = offCanvasPixels
     },
     renderPreview(): Uint8ClampedArray {
       output.set(backdrop)
@@ -1261,6 +1407,55 @@ export function screenToPixel(
     x: Math.floor((localX - pan.x) / zoom),
     y: Math.floor((localY - pan.y) / zoom),
   }
+}
+
+/**
+ * Computes the next pan translation when zooming from `currentZoom` to `nextZoom`
+ * so the point under `anchorLocal` stays visually fixed relative to the viewport.
+ */
+export function computeAnchoredZoomPan(
+  anchorLocal: Point,
+  surfaceCenterLocal: Point,
+  currentZoom: number,
+  currentPan: Point,
+  nextZoom: number,
+): Point {
+  if (!Number.isFinite(currentZoom) || currentZoom <= 0) return currentPan
+  const factor = 1 - nextZoom / currentZoom
+  return {
+    x: currentPan.x + factor * (anchorLocal.x - surfaceCenterLocal.x),
+    y: currentPan.y + factor * (anchorLocal.y - surfaceCenterLocal.y),
+  }
+}
+
+export function clientToDocumentPixel(
+  clientX: number,
+  clientY: number,
+  canvasBounds: { readonly left: number; readonly top: number; readonly width: number; readonly height: number },
+  docWidth: number,
+  docHeight: number,
+  zoom: number,
+  rotationDeg = 0,
+): Point {
+  if (canvasBounds.width <= 0 || canvasBounds.height <= 0 || zoom <= 0) {
+    return { x: 0, y: 0 }
+  }
+  if (rotationDeg === 0) {
+    return {
+      x: Math.floor(((clientX - canvasBounds.left) / canvasBounds.width) * docWidth),
+      y: Math.floor(((clientY - canvasBounds.top) / canvasBounds.height) * docHeight),
+    }
+  }
+  const cx = canvasBounds.left + canvasBounds.width / 2
+  const cy = canvasBounds.top + canvasBounds.height / 2
+  const dx = clientX - cx
+  const dy = clientY - cy
+  const rad = (-rotationDeg * Math.PI) / 180
+  const cos = Math.cos(rad)
+  const sin = Math.sin(rad)
+  const unrotatedX = dx * cos - dy * sin + (docWidth * zoom) / 2
+  const unrotatedY = dx * sin + dy * cos + (docHeight * zoom) / 2
+  return screenToPixel(unrotatedX, unrotatedY, zoom, { x: 0, y: 0 })
 }
 
 export function pixelInsideDocument(document: ProjectDocument, point: Point): boolean {
@@ -1394,6 +1589,7 @@ export interface StrokeOpacityBlendContext {
   readonly isBaseLayer: boolean
   readonly touchedMask: Uint8Array
   readonly colorCache: Map<string, number>
+  readonly paletteLocked?: boolean
   document: ProjectDocument
 }
 
@@ -1402,6 +1598,7 @@ export function createStrokeOpacityBlendContext(
   backdropRgba: Uint8ClampedArray | null,
   document: ProjectDocument,
   isBase: boolean,
+  paletteLocked = false,
 ): StrokeOpacityBlendContext {
   return {
     baseWorking,
@@ -1409,6 +1606,7 @@ export function createStrokeOpacityBlendContext(
     isBaseLayer: isBase,
     touchedMask: new Uint8Array(document.canvas.width * document.canvas.height),
     colorCache: new Map<string, number>(),
+    paletteLocked,
     document,
   }
 }
@@ -1495,7 +1693,7 @@ export function paintPixelWithOpacity(
     const hex = rgbToHex(r, g, b)
     let resolved = blendCtx.colorCache.get(hex)
     if (resolved === undefined) {
-      const res = resolveColorIndex(blendCtx.document, hex)
+      const res = blendCtx.paletteLocked ? null : resolveColorIndex(blendCtx.document, hex)
       if (res !== null) {
         blendCtx.document = res.document
         resolved = res.index
@@ -1524,7 +1722,7 @@ export function paintPixelWithOpacity(
 
   let resolved = blendCtx.colorCache.get(hex)
   if (resolved === undefined) {
-    const res = resolveColorIndex(blendCtx.document, hex)
+    const res = blendCtx.paletteLocked ? null : resolveColorIndex(blendCtx.document, hex)
     if (res !== null) {
       blendCtx.document = res.document
       resolved = res.index
@@ -1544,7 +1742,7 @@ export interface BrushStampOptions {
   readonly ditherPattern?: DitherPattern
   readonly shading?: ShadingMode
   readonly selectionMask?: Uint8Array | null
-  readonly blendCtx?: StrokeOpacityBlendContext
+  readonly blendCtx?: StrokeOpacityBlendContext | undefined
   readonly actingAsEraser?: boolean
   readonly tileWrap?: { readonly tileWidth: number; readonly tileHeight: number } | null
 }
@@ -2036,33 +2234,90 @@ export function shiftEditorSelectionMask(
   dx: number,
   dy: number,
 ): EditorSelection | null {
-  const { docWidth, docHeight, mask } = existing
+  const { docWidth, docHeight, mask, offCanvasCoords } = existing
   const next = new Uint8Array(docWidth * docHeight)
+  const nextOffCanvas: Point[] = []
+  let minX = Infinity
+  let minY = Infinity
+  let maxX = -Infinity
+  let maxY = -Infinity
+
+  const addPoint = (nx: number, ny: number): void => {
+    if (nx < minX) minX = nx
+    if (ny < minY) minY = ny
+    if (nx > maxX) maxX = nx
+    if (ny > maxY) maxY = ny
+    if (nx >= 0 && ny >= 0 && nx < docWidth && ny < docHeight) {
+      next[ny * docWidth + nx] = 1
+    } else {
+      nextOffCanvas.push({ x: nx, y: ny })
+    }
+  }
+
   for (let y = 0; y < docHeight; y += 1) {
     for (let x = 0; x < docWidth; x += 1) {
       if (mask[y * docWidth + x] !== 1) continue
-      const nx = x + dx
-      const ny = y + dy
-      if (nx >= 0 && ny >= 0 && nx < docWidth && ny < docHeight) {
-        next[ny * docWidth + nx] = 1
-      }
+      addPoint(x + dx, y + dy)
     }
   }
-  return buildEditorSelectionFromMask(next, docWidth, docHeight)
+  if (offCanvasCoords) {
+    for (const p of offCanvasCoords) {
+      addPoint(p.x + dx, p.y + dy)
+    }
+  }
+  if (maxX < minX || maxY < minY) return null
+  return {
+    rect: { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 },
+    mask: next,
+    docWidth,
+    docHeight,
+    ...(nextOffCanvas.length > 0 ? { offCanvasCoords: nextOffCanvas } : {}),
+  }
 }
 
-/** Build a crisp perimeter SVG path for any arbitrary selection mask. */
+/** Build a crisp perimeter SVG path for any arbitrary selection mask, including off-canvas points. */
 export function selectionMaskToSvgPath(sel: EditorSelection): string {
-  const { mask, docWidth, docHeight, rect } = sel
+  const { mask, docWidth, docHeight, rect, offCanvasCoords } = sel
   const parts: string[] = []
-  for (let y = rect.y; y < rect.y + rect.height; y += 1) {
-    for (let x = rect.x; x < rect.x + rect.width; x += 1) {
-      if (mask[y * docWidth + x] !== 1) continue
-      if (y === 0 || mask[(y - 1) * docWidth + x] !== 1) parts.push(`M${x},${y}h1`)
-      if (y === docHeight - 1 || mask[(y + 1) * docWidth + x] !== 1) parts.push(`M${x},${y + 1}h1`)
-      if (x === 0 || mask[y * docWidth + (x - 1)] !== 1) parts.push(`M${x},${y}v1`)
-      if (x === docWidth - 1 || mask[y * docWidth + (x + 1)] !== 1) parts.push(`M${x + 1},${y}v1`)
+
+  if (!offCanvasCoords || offCanvasCoords.length === 0) {
+    for (let y = rect.y; y < rect.y + rect.height; y += 1) {
+      for (let x = rect.x; x < rect.x + rect.width; x += 1) {
+        if (mask[y * docWidth + x] !== 1) continue
+        if (y === 0 || mask[(y - 1) * docWidth + x] !== 1) parts.push(`M${x},${y}h1`)
+        if (y === docHeight - 1 || mask[(y + 1) * docWidth + x] !== 1) parts.push(`M${x},${y + 1}h1`)
+        if (x === 0 || mask[y * docWidth + (x - 1)] !== 1) parts.push(`M${x},${y}v1`)
+        if (x === docWidth - 1 || mask[y * docWidth + (x + 1)] !== 1) parts.push(`M${x + 1},${y}v1`)
+      }
     }
+    return parts.join('')
+  }
+
+  const offSet = new Set<string>()
+  for (const p of offCanvasCoords) {
+    offSet.add(`${p.x},${p.y}`)
+  }
+  const hasPoint = (x: number, y: number): boolean => {
+    if (x >= 0 && y >= 0 && x < docWidth && y < docHeight) {
+      return mask[y * docWidth + x] === 1
+    }
+    return offSet.has(`${x},${y}`)
+  }
+
+  const emitCell = (x: number, y: number): void => {
+    if (!hasPoint(x, y - 1)) parts.push(`M${x},${y}h1`)
+    if (!hasPoint(x, y + 1)) parts.push(`M${x},${y + 1}h1`)
+    if (!hasPoint(x - 1, y)) parts.push(`M${x},${y}v1`)
+    if (!hasPoint(x + 1, y)) parts.push(`M${x + 1},${y}v1`)
+  }
+
+  for (let y = 0; y < docHeight; y += 1) {
+    for (let x = 0; x < docWidth; x += 1) {
+      if (mask[y * docWidth + x] === 1) emitCell(x, y)
+    }
+  }
+  for (const p of offCanvasCoords) {
+    emitCell(p.x, p.y)
   }
   return parts.join('')
 }
@@ -2079,10 +2334,15 @@ export function copySelectionFromWorking(
   rect: SelectionRect,
   mask?: Uint8Array | null,
 ): PixelClipboard {
+  const docHeight = working.height
   const indices = new Uint8Array(rect.width * rect.height)
   for (let row = 0; row < rect.height; row += 1) {
+    const py = rect.y + row
+    if (py < 0 || py >= docHeight) continue
     for (let col = 0; col < rect.width; col += 1) {
-      const offset = (rect.y + row) * docWidth + (rect.x + col)
+      const px = rect.x + col
+      if (px < 0 || px >= docWidth) continue
+      const offset = py * docWidth + px
       if (mask !== null && mask !== undefined && mask[offset] !== 1) continue
       indices[row * rect.width + col] = working.readByte(offset)
     }
@@ -2097,9 +2357,14 @@ export function clearSelectionInWorking(
   palette: Palette,
   mask?: Uint8Array | null,
 ): void {
+  const docHeight = working.height
   for (let row = 0; row < rect.height; row += 1) {
+    const py = rect.y + row
+    if (py < 0 || py >= docHeight) continue
     for (let col = 0; col < rect.width; col += 1) {
-      const offset = (rect.y + row) * docWidth + (rect.x + col)
+      const px = rect.x + col
+      if (px < 0 || px >= docWidth) continue
+      const offset = py * docWidth + px
       if (mask !== null && mask !== undefined && mask[offset] !== 1) continue
       writePaletteIndex(working, offset, 0, palette)
     }
@@ -2142,15 +2407,23 @@ export function flipWorkingBuffer(
   const rh = region ? region.height : height
   const snapshot = new Uint8Array(rw * rh)
   for (let y = 0; y < rh; y += 1) {
+    const py = ry + y
+    if (py < 0 || py >= height) continue
     for (let x = 0; x < rw; x += 1) {
-      snapshot[y * rw + x] = working.readByte((ry + y) * width + (rx + x))
+      const px = rx + x
+      if (px < 0 || px >= width) continue
+      snapshot[y * rw + x] = working.readByte(py * width + px)
     }
   }
   for (let y = 0; y < rh; y += 1) {
+    const py = ry + y
+    if (py < 0 || py >= height) continue
     for (let x = 0; x < rw; x += 1) {
+      const px = rx + x
+      if (px < 0 || px >= width) continue
       const sx = direction === 'horizontal' ? rw - 1 - x : x
       const sy = direction === 'vertical' ? rh - 1 - y : y
-      writePaletteIndex(working, (ry + y) * width + (rx + x), snapshot[sy * rw + sx] ?? 0, palette)
+      writePaletteIndex(working, py * width + px, snapshot[sy * rw + sx] ?? 0, palette)
     }
   }
 }
@@ -2606,6 +2879,194 @@ export function applyAdvancedBucketFill(
   return { document: nextDoc, changed }
 }
 
+/** Returns true if the cel holds any non-zero pixel inside its buffer or off-canvas storage. */
+export function celHasStoredContent(cel: Cel): boolean {
+  if (cel.offCanvasPixels !== undefined && cel.offCanvasPixels.some((p) => p.value !== 0)) {
+    return true
+  }
+  if (cel.buffer.kind === 'indexed8') {
+    for (let i = 0; i < cel.buffer.data.length; i += 1) {
+      if (cel.buffer.data.byteAt(i) !== 0) return true
+    }
+    return false
+  }
+  for (let i = 3; i < cel.buffer.data.length; i += 4) {
+    if (cel.buffer.data.byteAt(i) !== 0) return true
+  }
+  return false
+}
+
+/**
+ * Materialize an indexed8 cel into a canvas-aligned WorkingPixelBuffer at offset (0, 0)
+ * plus a list of preserved off-canvas pixels in document coordinates.
+ */
+export function materializeCelForCanvasEdit(
+  doc: ProjectDocument,
+  cel: Cel,
+): { working: WorkingPixelBuffer; preservedOffCanvas: OffCanvasPixel[] } {
+  if (cel.buffer.kind !== 'indexed8') {
+    throw new Error('M2.0 editing supports indexed8 cels only')
+  }
+  const ox = cel.offsetX ?? 0
+  const oy = cel.offsetY ?? 0
+  if (ox === 0 && oy === 0) {
+    return {
+      working: createWorkingFromImmutable(cel.buffer),
+      preservedOffCanvas: cel.offCanvasPixels
+        ? cel.offCanvasPixels.filter((p) => p.value !== 0).map((p) => ({ ...p }))
+        : [],
+    }
+  }
+
+  const { width, height } = doc.canvas
+  const empty = createEmptyPixelBuffer('indexed8', width, height, doc.palette.id)
+  const working = createWorkingFromImmutable(empty)
+  const preservedOffCanvas: OffCanvasPixel[] = []
+
+  for (let cy = 0; cy < height; cy += 1) {
+    const srcRow = cy * width
+    for (let cx = 0; cx < width; cx += 1) {
+      const val = cel.buffer.data.byteAt(srcRow + cx)
+      if (val === 0) continue
+      const dx = cx + ox
+      const dy = cy + oy
+      if (dx >= 0 && dx < width && dy >= 0 && dy < height) {
+        working.writeByte(dy * width + dx, val)
+      } else {
+        preservedOffCanvas.push({ x: dx, y: dy, value: val })
+      }
+    }
+  }
+  if (cel.offCanvasPixels) {
+    for (const pixel of cel.offCanvasPixels) {
+      if (pixel.value === 0) continue
+      const dx = pixel.x + ox
+      const dy = pixel.y + oy
+      if (dx >= 0 && dx < width && dy >= 0 && dy < height) {
+        working.writeByte(dy * width + dx, pixel.value & 0xff)
+      } else {
+        preservedOffCanvas.push({ x: dx, y: dy, value: pixel.value })
+      }
+    }
+  }
+  return { working, preservedOffCanvas }
+}
+
+function getConnectedLinkedCelIds(doc: ProjectDocument, celId: Id): Set<Id> {
+  const groupIds = new Set<Id>([celId])
+  let expanded = true
+  while (expanded) {
+    expanded = false
+    for (const candidate of Object.values(doc.cels)) {
+      if (groupIds.has(candidate.id)) {
+        if (
+          candidate.linkedFrom !== null &&
+          !groupIds.has(candidate.linkedFrom) &&
+          doc.cels[candidate.linkedFrom] !== undefined
+        ) {
+          groupIds.add(candidate.linkedFrom)
+          expanded = true
+        }
+      } else if (candidate.linkedFrom !== null && groupIds.has(candidate.linkedFrom)) {
+        groupIds.add(candidate.id)
+        expanded = true
+      }
+    }
+  }
+  return groupIds
+}
+
+/** Move a cel (and all linked cels in its connected group) by (dx, dy) non-destructively via offsetX/offsetY. */
+export function moveCelBy(
+  doc: ProjectDocument,
+  celId: Id,
+  dx: number,
+  dy: number,
+): ProjectDocument {
+  const rx = Math.round(dx)
+  const ry = Math.round(dy)
+  if (rx === 0 && ry === 0) return doc
+  const target = doc.cels[celId]
+  if (target === undefined) return doc
+  const groupIds = getConnectedLinkedCelIds(doc, celId)
+  let next = doc
+  for (const id of groupIds) {
+    const member = next.cels[id]
+    if (member === undefined) continue
+    next = setCelOffset(next, id, (member.offsetX ?? 0) + rx, (member.offsetY ?? 0) + ry)
+  }
+  return next
+}
+
+/**
+ * Non-destructive selection pixel move relative to a canvas-materialized cel state.
+ * Moves selected pixels from both canvas and off-canvas storage without clipping overflow pixels.
+ */
+export function applySelectionMoveToMaterializedCel(
+  baseWorking: WorkingPixelBuffer,
+  baseOffCanvas: readonly OffCanvasPixel[],
+  width: number,
+  height: number,
+  selection: EditorSelection,
+  dx: number,
+  dy: number,
+  palette: Palette,
+): { working: WorkingPixelBuffer; offCanvasPixels: OffCanvasPixel[] } {
+  const rx = Math.round(dx)
+  const ry = Math.round(dy)
+  const outWorking = createWorkingFromImmutable(commitWorkingBuffer(baseWorking))
+  const offCanvasMap = new Map<string, OffCanvasPixel>()
+  for (const pixel of baseOffCanvas) {
+    if (pixel.value !== 0) {
+      offCanvasMap.set(`${pixel.x},${pixel.y}`, { x: pixel.x, y: pixel.y, value: pixel.value })
+    }
+  }
+
+  const lifted: { readonly tx: number; readonly ty: number; readonly val: number }[] = []
+
+  const liftAt = (sx: number, sy: number): void => {
+    let val = 0
+    if (sx >= 0 && sy >= 0 && sx < width && sy < height) {
+      const off = sy * width + sx
+      val = outWorking.readByte(off)
+      if (val !== 0) writePaletteIndex(outWorking, off, 0, palette)
+    } else {
+      const key = `${sx},${sy}`
+      const found = offCanvasMap.get(key)
+      if (found !== undefined) {
+        val = found.value & 0xff
+        offCanvasMap.delete(key)
+      }
+    }
+    if (val !== 0) {
+      lifted.push({ tx: sx + rx, ty: sy + ry, val })
+    }
+  }
+
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      if (selection.mask[y * width + x] === 1) {
+        liftAt(x, y)
+      }
+    }
+  }
+  if (selection.offCanvasCoords) {
+    for (const pt of selection.offCanvasCoords) {
+      liftAt(pt.x, pt.y)
+    }
+  }
+
+  for (const item of lifted) {
+    if (item.tx >= 0 && item.ty >= 0 && item.tx < width && item.ty < height) {
+      writePaletteIndex(outWorking, item.ty * width + item.tx, item.val, palette)
+    } else {
+      offCanvasMap.set(`${item.tx},${item.ty}`, { x: item.tx, y: item.ty, value: item.val })
+    }
+  }
+
+  return { working: outWorking, offCanvasPixels: Array.from(offCanvasMap.values()) }
+}
+
 /** Merge an upper raster layer onto the raster layer directly below it across all frames. */
 export function mergeLayerDown(
   doc: ProjectDocument,
@@ -2639,16 +3100,21 @@ export function mergeLayerDown(
     if (upperCel === null || lowerCel === null) continue
     if (upperCel.buffer.kind !== 'indexed8' || lowerCel.buffer.kind !== 'indexed8') continue
 
-    const lowerWorking = createWorkingFromImmutable(lowerCel.buffer)
+    const { working: lowerWorking, preservedOffCanvas: lowerOffCanvas } =
+      materializeCelForCanvasEdit(nextDoc, lowerCel)
+    const lowerImmutable = commitWorkingBuffer(lowerWorking)
+    const { working: upperWorking } = materializeCelForCanvasEdit(nextDoc, upperCel)
+    const upperImmutable = commitWorkingBuffer(upperWorking)
+
     const lowerRgba = convertIndexed8ToRgba8(
-      lowerCel.buffer,
+      lowerImmutable,
       nextDoc.palette,
       lowerIsBase ? PAPER_INDEX_0 : EMPTY_INDEX_0,
     )
-    const upperRgba = convertIndexed8ToRgba8(upperCel.buffer, nextDoc.palette, EMPTY_INDEX_0)
+    const upperRgba = convertIndexed8ToRgba8(upperImmutable, nextDoc.palette, EMPTY_INDEX_0)
 
     for (let p = 0; p < totalPixels; p += 1) {
-      const uIdx = upperCel.buffer.data.byteAt(p)
+      const uIdx = upperImmutable.data.byteAt(p)
       if (uIdx === 0 || upperAlpha === 0) continue
       const off = p * 4
       if (upperAlpha >= 1 && upperLayer.blend === 'normal') {
@@ -2677,7 +3143,9 @@ export function mergeLayerDown(
       )
       writePaletteIndex(lowerWorking, p, nearest, nextDoc.palette)
     }
-    nextDoc = setCelBuffer(nextDoc, lowerCel.id, commitWorkingBuffer(lowerWorking))
+    nextDoc = setCelBuffer(nextDoc, lowerCel.id, commitWorkingBuffer(lowerWorking), {
+      offCanvasPixels: lowerOffCanvas,
+    })
   }
 
   nextDoc = removeLayer(nextDoc, upperLayerId)
@@ -2710,7 +3178,8 @@ export function mergeSelectedLayers(
   for (const frame of doc.frames) {
     const targetCel = findCel(nextDoc, targetLayerId, frame.id)
     if (targetCel === null || targetCel.buffer.kind !== 'indexed8') continue
-    const targetWorking = createWorkingFromImmutable(targetCel.buffer)
+    const { working: targetWorking, preservedOffCanvas: targetOffCanvas } =
+      materializeCelForCanvasEdit(nextDoc, targetCel)
 
     for (const upperId of upperIds) {
       const upperLayer = nextDoc.layers[upperId]
@@ -2721,16 +3190,19 @@ export function mergeSelectedLayers(
       const upperAlpha = clampUnit(upperLayer.opacity / 100)
       if (!upperLayer.visible || upperAlpha <= 0) continue
 
+      const { working: upperWorking } = materializeCelForCanvasEdit(nextDoc, upperCel)
+      const upperImmutable = commitWorkingBuffer(upperWorking)
+
       const lowerAlpha = clampUnit(targetLayer.opacity / 100)
       const lowerRgba = convertIndexed8ToRgba8(
         commitWorkingBuffer(targetWorking),
         nextDoc.palette,
         targetIsBase ? PAPER_INDEX_0 : EMPTY_INDEX_0,
       )
-      const upperRgba = convertIndexed8ToRgba8(upperCel.buffer, nextDoc.palette, EMPTY_INDEX_0)
+      const upperRgba = convertIndexed8ToRgba8(upperImmutable, nextDoc.palette, EMPTY_INDEX_0)
 
       for (let p = 0; p < totalPixels; p += 1) {
-        const uIdx = upperCel.buffer.data.byteAt(p)
+        const uIdx = upperImmutable.data.byteAt(p)
         if (uIdx === 0) continue
         if (upperAlpha >= 1 && upperLayer.blend === 'normal') {
           writePaletteIndex(targetWorking, p, uIdx, nextDoc.palette)
@@ -2761,7 +3233,9 @@ export function mergeSelectedLayers(
       }
     }
 
-    nextDoc = setCelBuffer(nextDoc, targetCel.id, commitWorkingBuffer(targetWorking))
+    nextDoc = setCelBuffer(nextDoc, targetCel.id, commitWorkingBuffer(targetWorking), {
+      offCanvasPixels: targetOffCanvas,
+    })
   }
 
   for (const upperId of upperIds) {
@@ -2846,7 +3320,11 @@ export function duplicateLayerInDocument(
         const srcCel = findCel(document, childId, frame.id)
         const dstCel = findCel(next, newChildId, frame.id)
         if (srcCel !== null && dstCel !== null) {
-          next = setCelBuffer(next, dstCel.id, srcCel.buffer)
+          next = setCelBuffer(next, dstCel.id, srcCel.buffer, {
+            offsetX: srcCel.offsetX,
+            offsetY: srcCel.offsetY,
+            offCanvasPixels: srcCel.offCanvasPixels,
+          })
         }
       }
     }
@@ -2879,7 +3357,11 @@ export function duplicateLayerInDocument(
     const srcCel = findCel(document, sourceLayerId, frame.id)
     const dstCel = findCel(next, newLayerId, frame.id)
     if (srcCel !== null && dstCel !== null) {
-      next = setCelBuffer(next, dstCel.id, srcCel.buffer)
+      next = setCelBuffer(next, dstCel.id, srcCel.buffer, {
+        offsetX: srcCel.offsetX,
+        offsetY: srcCel.offsetY,
+        offCanvasPixels: srcCel.offCanvasPixels,
+      })
     }
   }
   return { document: next, newLayerId }
@@ -3086,7 +3568,13 @@ export function ungroupLayerInDocument(
 export interface LayerClipboardEntry {
   readonly layer: LayerNode
   readonly children: readonly LayerClipboardEntry[]
-  readonly celBuffers: readonly { readonly frameId: Id; readonly buffer: PixelBuffer }[]
+  readonly celBuffers: readonly {
+    readonly frameId: Id
+    readonly buffer: PixelBuffer
+    readonly offsetX?: number
+    readonly offsetY?: number
+    readonly offCanvasPixels?: readonly OffCanvasPixel[]
+  }[]
 }
 
 function captureLayerEntry(doc: ProjectDocument, layerId: Id): LayerClipboardEntry | null {
@@ -3099,10 +3587,24 @@ function captureLayerEntry(doc: ProjectDocument, layerId: Id): LayerClipboardEnt
       if (childEntry !== null) children.push(childEntry)
     }
   }
-  const celBuffers: { frameId: Id; buffer: PixelBuffer }[] = []
+  const celBuffers: {
+    frameId: Id
+    buffer: PixelBuffer
+    offsetX?: number
+    offsetY?: number
+    offCanvasPixels?: readonly OffCanvasPixel[]
+  }[] = []
   for (const frame of doc.frames) {
     const cel = findCel(doc, layerId, frame.id)
-    if (cel !== null) celBuffers.push({ frameId: frame.id, buffer: cel.buffer })
+    if (cel !== null) {
+      celBuffers.push({
+        frameId: frame.id,
+        buffer: cel.buffer,
+        ...(cel.offsetX !== undefined ? { offsetX: cel.offsetX } : {}),
+        ...(cel.offsetY !== undefined ? { offsetY: cel.offsetY } : {}),
+        ...(cel.offCanvasPixels !== undefined ? { offCanvasPixels: cel.offCanvasPixels } : {}),
+      })
+    }
   }
   return { layer, children, celBuffers }
 }
@@ -3173,7 +3675,11 @@ export function pasteLayersFromClipboard(
         cb.buffer.height === next.canvas.height &&
         cb.buffer.kind === next.colorMode
       ) {
-        next = setCelBuffer(next, dstCel.id, cb.buffer)
+        next = setCelBuffer(next, dstCel.id, cb.buffer, {
+          offsetX: cb.offsetX,
+          offsetY: cb.offsetY,
+          offCanvasPixels: cb.offCanvasPixels,
+        })
       }
     }
     for (const child of entry.children) {
@@ -3279,36 +3785,20 @@ export function syncMatchingTilemapCells(
 }
 
 /**
- * Update a cel buffer while keeping all linked cels in the same connected link group synchronized.
+ * Update a cel buffer (and optional spatial state) while keeping all linked cels in the same connected link group synchronized.
  */
 export function syncLinkedCelBuffer(
   doc: ProjectDocument,
   celId: Id,
   buffer: PixelBuffer,
+  options?: CelBufferStateOptions,
 ): ProjectDocument {
   const target = doc.cels[celId]
   if (target === undefined) return doc
 
-  // Find connected component of linked cels sharing the same link chain
-  const groupIds = new Set<Id>([celId])
-  let expanded = true
-  while (expanded) {
-    expanded = false
-    for (const candidate of Object.values(doc.cels)) {
-      if (groupIds.has(candidate.id)) {
-        if (candidate.linkedFrom !== null && !groupIds.has(candidate.linkedFrom) && doc.cels[candidate.linkedFrom] !== undefined) {
-          groupIds.add(candidate.linkedFrom)
-          expanded = true
-        }
-      } else if (candidate.linkedFrom !== null && groupIds.has(candidate.linkedFrom)) {
-        groupIds.add(candidate.id)
-        expanded = true
-      }
-    }
-  }
-
+  const groupIds = getConnectedLinkedCelIds(doc, celId)
   if (groupIds.size <= 1) {
-    return setCelBuffer(doc, celId, buffer)
+    return setCelBuffer(doc, celId, buffer, options)
   }
 
   // Pick root cel (the one with linkedFrom === null or not inside groupIds)
@@ -3316,9 +3806,9 @@ export function syncLinkedCelBuffer(
     .map((f) => Object.values(doc.cels).find((c) => groupIds.has(c.id) && c.frameId === f.id))
     .filter((c): c is NonNullable<typeof c> => c !== undefined)
   const rootCel = members.find((c) => c.linkedFrom === null || !groupIds.has(c.linkedFrom)) ?? members[0]
-  if (rootCel === undefined) return setCelBuffer(doc, celId, buffer)
+  if (rootCel === undefined) return setCelBuffer(doc, celId, buffer, options)
 
-  let next = setCelBuffer(doc, rootCel.id, buffer)
+  let next = setCelBuffer(doc, rootCel.id, buffer, options)
   for (const member of members) {
     if (member.id === rootCel.id) continue
     next = linkCel(next, member.id, { sourceCelId: rootCel.id, confirmReplace: true })
@@ -3394,6 +3884,9 @@ export interface FrameClipboardCelEntry {
   readonly opacity: number
   readonly zIndexOverride: number | null
   readonly customData: string | null
+  readonly offsetX?: number
+  readonly offsetY?: number
+  readonly offCanvasPixels?: readonly OffCanvasPixel[]
 }
 
 export interface FrameClipboardEntry {
@@ -3418,6 +3911,9 @@ export function copyFramesToClipboard(
         opacity: cel.opacity,
         zIndexOverride: cel.zIndexOverride,
         customData: cel.customData ?? null,
+        ...(cel.offsetX !== undefined ? { offsetX: cel.offsetX } : {}),
+        ...(cel.offsetY !== undefined ? { offsetY: cel.offsetY } : {}),
+        ...(cel.offCanvasPixels !== undefined ? { offCanvasPixels: cel.offCanvasPixels } : {}),
       })
     }
     return {
@@ -3460,7 +3956,11 @@ export function pasteFramesFromClipboard(
           srcCel.buffer.height === next.canvas.height &&
           srcCel.buffer.kind === next.colorMode
         ) {
-          next = setCelBuffer(next, dstCel.id, srcCel.buffer)
+          next = setCelBuffer(next, dstCel.id, srcCel.buffer, {
+            offsetX: srcCel.offsetX,
+            offsetY: srcCel.offsetY,
+            offCanvasPixels: srcCel.offCanvasPixels,
+          })
           if (srcCel.opacity !== 100) next = setCelOpacity(next, dstCel.id, srcCel.opacity)
           if (srcCel.zIndexOverride !== null) {
             next = setCelZIndexOverride(next, dstCel.id, srcCel.zIndexOverride)
@@ -3504,6 +4004,9 @@ export interface CelClipboardEntry {
   readonly opacity: number
   readonly zIndexOverride: number | null
   readonly customData: string | null
+  readonly offsetX?: number
+  readonly offsetY?: number
+  readonly offCanvasPixels?: readonly OffCanvasPixel[]
 }
 
 export function copyCelsToClipboard(
@@ -3530,6 +4033,9 @@ export function copyCelsToClipboard(
     opacity: r.cel.opacity,
     zIndexOverride: r.cel.zIndexOverride,
     customData: r.cel.customData ?? null,
+    ...(r.cel.offsetX !== undefined ? { offsetX: r.cel.offsetX } : {}),
+    ...(r.cel.offsetY !== undefined ? { offsetY: r.cel.offsetY } : {}),
+    ...(r.cel.offCanvasPixels !== undefined ? { offCanvasPixels: r.cel.offCanvasPixels } : {}),
   }))
 }
 
@@ -3552,7 +4058,11 @@ export function pasteCelsFromClipboard(
     ) {
       return
     }
-    next = syncLinkedCelBuffer(next, dst.id, entry.buffer)
+    next = syncLinkedCelBuffer(next, dst.id, entry.buffer, {
+      offsetX: entry.offsetX,
+      offsetY: entry.offsetY,
+      offCanvasPixels: entry.offCanvasPixels,
+    })
     next = setCelOpacity(next, dst.id, entry.opacity)
     next = setCelZIndexOverride(next, dst.id, entry.zIndexOverride)
     next = setCelCustomData(next, dst.id, entry.customData)
@@ -3619,6 +4129,9 @@ export function shiftCelsInDocument(
         opacity: cel?.opacity ?? 100,
         zIndexOverride: cel?.zIndexOverride ?? null,
         customData: cel?.customData ?? null,
+        offsetX: cel?.offsetX,
+        offsetY: cel?.offsetY,
+        offCanvasPixels: cel?.offCanvasPixels,
       }
     })
 
@@ -3637,6 +4150,9 @@ export function shiftCelsInDocument(
         opacity: 100,
         zIndexOverride: null,
         customData: null,
+        offsetX: undefined,
+        offsetY: undefined,
+        offCanvasPixels: undefined,
       }
       for (const idx of indices) {
         nextSnapshots[idx] = emptyState
@@ -3651,7 +4167,11 @@ export function shiftCelsInDocument(
       const cel = findCel(next, layerId, frame.id)
       const targetState = nextSnapshots[fIdx]
       if (cel === null || targetState === undefined) continue
-      next = setCelBuffer(next, cel.id, targetState.buffer)
+      next = setCelBuffer(next, cel.id, targetState.buffer, {
+        offsetX: targetState.offsetX,
+        offsetY: targetState.offsetY,
+        offCanvasPixels: targetState.offCanvasPixels,
+      })
       next = setCelOpacity(next, cel.id, targetState.opacity)
       next = setCelZIndexOverride(next, cel.id, targetState.zIndexOverride)
       next = setCelCustomData(next, cel.id, targetState.customData)
@@ -3687,6 +4207,9 @@ export function deleteCelsAndShiftLeft(
           opacity: cel?.opacity ?? 100,
           zIndexOverride: cel?.zIndexOverride ?? null,
           customData: cel?.customData ?? null,
+          offsetX: cel?.offsetX,
+          offsetY: cel?.offsetY,
+          offCanvasPixels: cel?.offCanvasPixels,
         }
       })
       .filter((v): v is NonNullable<typeof v> => v !== null)
@@ -3697,6 +4220,9 @@ export function deleteCelsAndShiftLeft(
         opacity: 100,
         zIndexOverride: null,
         customData: null,
+        offsetX: undefined,
+        offsetY: undefined,
+        offCanvasPixels: undefined,
       })
     }
 
@@ -3705,7 +4231,11 @@ export function deleteCelsAndShiftLeft(
       const cel = findCel(next, layerId, frame.id)
       const state = kept[fIdx]
       if (cel === null || state === undefined) continue
-      next = setCelBuffer(next, cel.id, state.buffer)
+      next = setCelBuffer(next, cel.id, state.buffer, {
+        offsetX: state.offsetX,
+        offsetY: state.offsetY,
+        offCanvasPixels: state.offCanvasPixels,
+      })
       next = setCelOpacity(next, cel.id, state.opacity)
       next = setCelZIndexOverride(next, cel.id, state.zIndexOverride)
       next = setCelCustomData(next, cel.id, state.customData)
@@ -3842,7 +4372,16 @@ export function reorderPaletteWithRemap(
       const mapped = remap[oldVal] ?? oldVal
       if (mapped !== oldVal) working.writeByte(p, mapped)
     }
-    nextDoc = setCelBuffer(nextDoc, cel.id, commitWorkingBuffer(working))
+    const remappedOffCanvas = cel.offCanvasPixels?.map((pixel) => ({
+      x: pixel.x,
+      y: pixel.y,
+      value: remap[pixel.value] ?? pixel.value,
+    }))
+    nextDoc = setCelBuffer(nextDoc, cel.id, commitWorkingBuffer(working), {
+      offsetX: cel.offsetX,
+      offsetY: cel.offsetY,
+      offCanvasPixels: remappedOffCanvas,
+    })
   }
   return nextDoc
 }

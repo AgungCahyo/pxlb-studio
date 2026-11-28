@@ -146,6 +146,32 @@ test('wheel zoom and hand pan change the view without editing pixels', async ({ 
   await expectPixel(page, 16, 16, PAPER)
 })
 
+test('zooming anchors at the cursor and keeps drawing pixel-accurate across zoom levels', async ({ page }) => {
+  await openEditor(page)
+  await page.getByTestId('active-color').fill('#e5484d')
+
+  // Switch to 100% preset and verify wheel zoom smoothly leaves 100%
+  await page.getByTestId('zoom-value').click()
+  await page.getByRole('button', { name: '100%' }).click()
+  await expect.poll(() => zoomPercent(page)).toBe(100)
+
+  const targetBefore = await pixelCenter(page, 4, 4)
+  await page.mouse.move(targetBefore.x, targetBefore.y)
+  await page.mouse.wheel(0, -120)
+  await expect.poll(() => zoomPercent(page)).toBeGreaterThan(100)
+
+  // Zoom in further on pixel (4, 4)
+  await page.mouse.wheel(0, -120)
+  await page.mouse.wheel(0, -120)
+  await page.waitForTimeout(120)
+  const targetAfter = await pixelCenter(page, 4, 4)
+  expect(Math.hypot(targetAfter.x - targetBefore.x, targetAfter.y - targetBefore.y)).toBeLessThan(8)
+
+  // Clicking at the zoomed cursor position paints pixel (4, 4)
+  await page.mouse.click(targetAfter.x, targetAfter.y)
+  await expectPixel(page, 4, 4, RED)
+})
+
 test('keyboard shortcuts select tools and undo a stroke', async ({ page }) => {
   await openEditor(page)
   await page.keyboard.press('e')
@@ -522,28 +548,52 @@ test.describe('M2.1 editor enhancements', () => {
     await expect(page.getByTestId('active-color')).toHaveValue('#e5484d')
   })
 
-  test('left opacity slider updates active layer opacity dynamically and is undoable', async ({ page }) => {
+  test('left brush opacity slider affects new strokes independently of layer opacity', async ({ page }) => {
     await openEditor(page)
-    await expect(page.getByTestId('layer-opacity-0')).toHaveCount(0)
 
     await page.getByTestId('active-color').fill('#e5484d')
     await clickPixel(page, 5, 5)
     await expectPixel(page, 5, 5, RED)
 
-    // Left rail opacity slider controls active top layer (Layer 2). Set to 0% -> Base Paper shows through
+    // Changing brush opacity must NOT alter existing pixels or active layer opacity
     const slider = page.getByTestId('brush-opacity')
-    await slider.fill('0')
-    await expect(page.getByTestId('brush-opacity-value')).toHaveText('0%')
-    await expectPixel(page, 5, 5, PAPER)
+    await slider.fill('50')
+    await expect(page.getByTestId('brush-opacity-value')).toHaveText('50%')
+    await expectPixel(page, 5, 5, RED)
 
-    // Switching active layer to Base updates left slider readout to Base's opacity (100%)
-    await page.getByTestId('layer-row-1').click()
-    await expect(page.getByTestId('brush-opacity-value')).toHaveText('100%')
+    // New stroke at 50% brush opacity blends red with paper white instead of solid RED
+    await clickPixel(page, 6, 5)
+    const blendedPx = await page.evaluate(
+      async ({ px, py }) => {
+        const canvas = document.querySelector<HTMLCanvasElement>('[data-testid="editor-canvas"]')!
+        const rect = canvas.getBoundingClientRect()
+        const ctx = canvas.getContext('2d')!
+        const sx = Math.floor(((px + 0.5) / 32) * rect.width)
+        const sy = Math.floor(((py + 0.5) / 32) * rect.height)
+        const d = ctx.getImageData(sx, sy, 1, 1).data
+        return [d[0], d[1], d[2], d[3]]
+      },
+      { px: 6, py: 5 },
+    )
+    expect(blendedPx[0]).toBeGreaterThan(235)
+    expect(blendedPx[1]).toBeGreaterThan(140)
+    expect(blendedPx[1]).toBeLessThan(200)
 
-    // Undo restores Layer 2 opacity to 100% and RED pixel
-    await page.getByTestId('undo').click()
+    // Open Layer Properties from active layer row context menu -> layer opacity is still 100%
     await page.getByTestId('layer-row-0').click()
-    await expect(page.getByTestId('brush-opacity-value')).toHaveText('100%')
+    await page.getByTestId('ctx-layer-properties').click()
+    const layerOpacitySlider = page.getByTestId('layer-props-opacity')
+    await expect(layerOpacitySlider).toHaveValue('100')
+
+    // Changing layer opacity to 0% hides Layer 2 pixels without changing brush opacity
+    await layerOpacitySlider.fill('0')
+    await page.getByRole('button', { name: 'Close properties' }).click()
+    await expect(page.getByTestId('brush-opacity-value')).toHaveText('50%')
+    await expectPixel(page, 5, 5, PAPER)
+    await expectPixel(page, 6, 5, PAPER)
+
+    // Undo restores Layer 2 opacity to 100% and brings back RED pixel at (5,5)
+    await page.getByTestId('undo').click()
     await expectPixel(page, 5, 5, RED)
   })
 })
@@ -617,5 +667,105 @@ test.describe('expectation interface shell', () => {
     await expect(page.getByTestId('contextual-menu')).toBeHidden()
     await page.getByRole('checkbox', { name: 'Contextual menu' }).check()
     await expect(page.getByTestId('contextual-menu')).toBeVisible()
+  })
+
+  test('adapts across short laptop, tablet portrait, and mobile viewports without overflow', async ({ page }) => {
+    for (const vp of [
+      { width: 1280, height: 720 },
+      { width: 768, height: 1024 },
+      { width: 375, height: 667 },
+    ]) {
+      await page.setViewportSize(vp)
+      await openEditor(page)
+
+      const metrics = await page.evaluate(() => {
+        const docEl = document.documentElement
+        const dock = document.querySelector<HTMLElement>('.bottom-dock')!.getBoundingClientRect()
+        const hud = document.querySelector<HTMLElement>('.top-hud')!.getBoundingClientRect()
+        const rail = document.querySelector<HTMLElement>('[data-testid="slider-rail"]')!.getBoundingClientRect()
+        const canvas = document.querySelector<HTMLElement>('[data-testid="editor-canvas"]')!.getBoundingClientRect()
+        return {
+          scrollWidth: docEl.scrollWidth,
+          clientWidth: docEl.clientWidth,
+          dockLeft: dock.left,
+          dockRight: dock.right,
+          dockTop: dock.top,
+          dockBottom: dock.bottom,
+          hudBottom: hud.bottom,
+          railBottom: rail.bottom,
+          canvasWidth: canvas.width,
+          canvasHeight: canvas.height,
+        }
+      })
+
+      expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth + 1)
+      expect(metrics.dockLeft).toBeGreaterThanOrEqual(0)
+      expect(metrics.dockRight).toBeLessThanOrEqual(vp.width + 1)
+      expect(metrics.dockTop).toBeGreaterThan(metrics.hudBottom)
+      expect(metrics.railBottom).toBeLessThanOrEqual(metrics.dockTop + 4)
+      expect(metrics.canvasWidth).toBeGreaterThan(20)
+      expect(metrics.canvasHeight).toBeGreaterThan(20)
+    }
+  })
+
+  test('move tool preserves pixels dragged partially or completely outside canvas and restores on drag back', async ({ page }) => {
+    await openEditor(page)
+    await page.getByTestId('active-color').fill('#e5484d')
+    await page.keyboard.press('Escape')
+
+    // Paint a 3x1 red bar at (1, 5)..(3, 5)
+    await dragPixels(page, { x: 1, y: 5 }, { x: 3, y: 5 })
+    await expectPixel(page, 1, 5, RED)
+    await expectPixel(page, 3, 5, RED)
+
+    // Switch to Move tool
+    await page.getByTestId('tool-move').click()
+
+    const canvasBox = (await page.getByTestId('editor-canvas').boundingBox())!
+    const pxW = canvasBox.width / 32
+    const pxH = canvasBox.height / 32
+    const at = (gx: number, gy: number) => ({
+      x: canvasBox.x + (gx + 0.5) * pxW,
+      y: canvasBox.y + (gy + 0.5) * pxH,
+    })
+
+    // Drag partially off the left edge (-2, 0): (1,5)->(-1,5), (2,5)->(0,5), (3,5)->(1,5)
+    const pStart1 = at(3, 5)
+    const pEnd1 = at(1, 5)
+    await page.mouse.move(pStart1.x, pStart1.y)
+    await page.mouse.down()
+    await page.mouse.move(pEnd1.x, pEnd1.y, { steps: 3 })
+    await page.mouse.up()
+    await expectPixel(page, 0, 5, RED)
+    await expectPixel(page, 1, 5, RED)
+    await expectPixel(page, 2, 5, PAPER)
+
+    // Drag completely off the left edge (-5, 0) beyond canvas boundary and release
+    const pStart2 = at(1, 5)
+    const pEnd2 = at(-4, 5)
+    await page.mouse.move(pStart2.x, pStart2.y)
+    await page.mouse.down()
+    await page.mouse.move(pEnd2.x, pEnd2.y, { steps: 3 })
+    await page.mouse.up()
+    await expectPixel(page, 0, 5, PAPER)
+    await expectPixel(page, 1, 5, PAPER)
+
+    // Drag back inside (+7, 0) starting from outside canvas boundaries
+    const pStart3 = at(-2, 5)
+    const pEnd3 = at(5, 5)
+    await page.mouse.move(pStart3.x, pStart3.y)
+    await page.mouse.down()
+    await page.mouse.move(pEnd3.x, pEnd3.y, { steps: 3 })
+    await page.mouse.up()
+    await expectPixel(page, 1, 5, RED)
+    await expectPixel(page, 2, 5, RED)
+    await expectPixel(page, 3, 5, RED)
+
+    // Undo brings back completely off-canvas state; Redo restores pixels
+    await page.getByTestId('undo').click()
+    await expectPixel(page, 1, 5, PAPER)
+    await page.getByTestId('redo').click()
+    await expectPixel(page, 1, 5, RED)
+    await expectPixel(page, 3, 5, RED)
   })
 })

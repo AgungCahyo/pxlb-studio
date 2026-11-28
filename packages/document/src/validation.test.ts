@@ -70,4 +70,32 @@ describe('document invariants', () => {
     }
     expect(validateDocument(invalid).map((item) => item.code)).toContain('TAG_RANGE')
   })
+
+  it('detects invalid cel offset and invalid off-canvas pixel entries', () => {
+    const doc = createDocument({ idFactory: createDeterministicIdFactory(250) })
+    const cel = Object.values(doc.cels)[0]!
+
+    const badOffset: ProjectDocument = {
+      ...doc,
+      cels: { [cel.id]: { ...cel, offsetX: 1.5 } },
+    }
+    expect(validateDocument(badOffset).map((item) => item.code)).toContain('CEL_OFFSET')
+
+    const badPixelCoord: ProjectDocument = {
+      ...doc,
+      cels: { [cel.id]: { ...cel, offCanvasPixels: [{ x: 0.5, y: -2, value: 1 }] } },
+    }
+    expect(validateDocument(badPixelCoord).map((item) => item.code)).toContain('CEL_OFFCANVAS_PIXEL')
+
+    const badPaletteIndex: ProjectDocument = {
+      ...doc,
+      cels: {
+        [cel.id]: {
+          ...cel,
+          offCanvasPixels: [{ x: -3, y: -1, value: doc.palette.colors.length }],
+        },
+      },
+    }
+    expect(validateDocument(badPaletteIndex).map((item) => item.code)).toContain('PALETTE_INDEX')
+  })
 })

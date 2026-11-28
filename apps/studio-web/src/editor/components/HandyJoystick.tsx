@@ -39,25 +39,28 @@ export function HandyJoystick({
 
   const quickActions: JoystickQuickAction[] = ['undo', 'redo', 'eyedropper', 'eraser', 'flip-h', 'fit-view']
 
+  const clampedX = Math.max(8, Math.min(Math.max(8, window.innerWidth - 160), pos.x))
+  const clampedY = Math.max(56, Math.min(Math.max(56, window.innerHeight - 180), pos.y))
+
   return (
     <section
       className="handy-joystick bevel-panel"
       data-testid="handy-joystick"
-      style={{ left: `${pos.x}px`, top: `${pos.y}px` }}
+      style={{ left: `${clampedX}px`, top: `${clampedY}px` }}
       onPointerDown={(e) => e.stopPropagation()}
     >
       <header
         className="dock-head draggable-head"
         onPointerDown={(e) => {
-          dragRef.current = { startX: e.clientX, startY: e.clientY, origX: pos.x, origY: pos.y }
+          dragRef.current = { startX: e.clientX, startY: e.clientY, origX: clampedX, origY: clampedY }
           e.currentTarget.setPointerCapture(e.pointerId)
         }}
         onPointerMove={(e) => {
           const d = dragRef.current
           if (!d) return
           setPos({
-            x: Math.max(8, Math.min(window.innerWidth - 168, d.origX + e.clientX - d.startX)),
-            y: Math.max(60, Math.min(window.innerHeight - 190, d.origY + e.clientY - d.startY)),
+            x: Math.max(8, Math.min(Math.max(8, window.innerWidth - 160), d.origX + e.clientX - d.startX)),
+            y: Math.max(56, Math.min(Math.max(56, window.innerHeight - 180), d.origY + e.clientY - d.startY)),
           })
         }}
         onPointerUp={(e) => {

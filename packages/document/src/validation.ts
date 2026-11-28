@@ -306,6 +306,43 @@ export function validateDocument(doc: ProjectDocument): ValidationIssue[] {
         }
       }
     }
+    if (cel.offsetX !== undefined && !Number.isInteger(cel.offsetX)) {
+      issues.push(issue('CEL_OFFSET', `${path}.offsetX`, 'Cel offsetX must be an integer'))
+    }
+    if (cel.offsetY !== undefined && !Number.isInteger(cel.offsetY)) {
+      issues.push(issue('CEL_OFFSET', `${path}.offsetY`, 'Cel offsetY must be an integer'))
+    }
+    if (cel.offCanvasPixels !== undefined) {
+      for (let index = 0; index < cel.offCanvasPixels.length; index += 1) {
+        const pixel = cel.offCanvasPixels[index]!
+        if (
+          !Number.isInteger(pixel.x) ||
+          !Number.isInteger(pixel.y) ||
+          !Number.isInteger(pixel.value) ||
+          pixel.value < 0 ||
+          pixel.value > 0xffffffff
+        ) {
+          issues.push(
+            issue(
+              'CEL_OFFCANVAS_PIXEL',
+              `${path}.offCanvasPixels[${index}]`,
+              'Off-canvas pixel coordinates and value must be valid integers',
+            ),
+          )
+          break
+        }
+        if (cel.buffer.kind === 'indexed8' && pixel.value >= palette.colors.length) {
+          issues.push(
+            issue(
+              'PALETTE_INDEX',
+              `${path}.offCanvasPixels[${index}]`,
+              'Cel off-canvas pixel references an out-of-range palette index',
+            ),
+          )
+          break
+        }
+      }
+    }
   }
 
   for (const cel of Object.values(doc.cels)) {

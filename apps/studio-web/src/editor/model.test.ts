@@ -1,17 +1,24 @@
 import { describe, expect, it } from 'vitest'
-import { addFrame, findCel, setActiveFrame, setCelBuffer, setCelZIndexOverride, setLayerVisibility } from '@pxlb/document'
+import { addFrame, findCel, setActiveFrame, setCelBuffer, setCelZIndexOverride, setLayerOpacity, setLayerVisibility, validateDocument } from '@pxlb/document'
 import { commitWorkingBuffer, createWorkingFromImmutable, immutableReadPaletteIndex } from '@pxlb/engine'
+import { commitHistory, createHistory, redoHistory, undoHistory } from './history'
+import { cropRgba } from './export'
+import { remapDocumentToPalette, removeUnusedPaletteColors } from './pixquareTools'
 import {
   addLayerAboveActive,
   applyAdvancedBucketFill,
   applyOutlineToWorking,
+  applySelectionMoveToMaterializedCel,
   applySymmetryPoint,
   buildEditorSelectionFromMask,
+  celHasStoredContent,
   clampZoom,
+  clientToDocumentPixel,
   colorToHex,
   combineEditorSelections,
   compositeDocument,
   compositeWithOnionSkin,
+  computeAnchoredZoomPan,
   copyCelsToClipboard,
   copyFramesToClipboard,
   createEditorDocument,
@@ -19,6 +26,7 @@ import {
   createMagicWandSelectionMask,
   createSelectionMaskFromShape,
   createStrokeCompositor,
+  createStrokeOpacityBlendContext,
   deleteCelsAndShiftLeft,
   ellipsePoints,
   eraseSegment,
@@ -31,7 +39,9 @@ import {
   isBaseLayer,
   linePoints,
   linkSelectedCels,
+  materializeCelForCanvasEdit,
   mergeLayerDown,
+  moveCelBy,
   paintSegment,
   pasteCelsFromClipboard,
   pasteFramesFromClipboard,
@@ -51,6 +61,7 @@ import {
   selectionMaskToSvgPath,
   setLayerBlendMode,
   shiftCelsInDocument,
+  shiftEditorSelectionMask,
   shiftSelectionInWorkingBuffer,
   shiftWorkingBuffer,
   sortPaletteColors,
@@ -612,7 +623,93 @@ describe('Pixquare studio engine capabilities', () => {
     })
     expect(clampZoom(0.5)).toBe(0.5)
     expect(clampZoom(0.4)).toBe(0.5)
-    expect(clampZoom(0.8)).toBe(1)
+    expect(clampZoom(0.8)).toBe(0.8)
+    expect(clampZoom(1.25)).toBe(1.25)
+    expect(clampZoom(30)).toBe(24)
+  })
+
+  it('anchors zoom around cursor and maps client coordinates accurately across zoom and rotation', () => {
+    // At restCenter (500, 400), pan=(0,0), zooming at top-left corner of 32x32 @ 10x (340, 240) to 20x
+    const pan1 = computeAnchoredZoomPan({ x: 340, y: 240 }, { x: 500, y: 400 }, 10, { x: 0, y: 0 }, 20)
+    expect(pan1).toEqual({ x: 160, y: 160 })
+
+    // Zooming directly at surface center produces zero shift
+    const centered = computeAnchoredZoomPan({ x: 500, y: 400 }, { x: 500, y: 400 }, 10, { x: 0, y: 0 }, 15)
+    expect(centered).toEqual({ x: 0, y: 0 })
+
+    // Second zoom step from already panned+zoomed state preserves anchor at (340, 240)
+    const pan2 = computeAnchoredZoomPan({ x: 340, y: 240 }, { x: 660, y: 560 }, 20, pan1, 25)
+    expect(pan2).toEqual({ x: 240, y: 240 })
+
+    // Fractional zoom pixel mapping (e.g. 12.5x on 32x32 -> 400x400 canvas)
+    expect(
+      clientToDocumentPixel(150, 250, { left: 100, top: 200, width: 400, height: 400 }, 32, 32, 12.5, 0),
+    ).toEqual({ x: 4, y: 4 })
+
+    // 90deg clockwise rotation: screen right-center maps to bottom-center of unrotated canvas
+    const rotBounds = { left: 100, top: 100, width: 320, height: 320 }
+    // Center is (260, 260); moving +100px right (360, 260) rotated -90deg is (0, -100) from center -> pixel (16, 6)
+    expect(clientToDocumentPixel(360, 260, rotBounds, 32, 32, 10, 90)).toEqual({ x: 16, y: 6 })
+  })
+
+  it('blends brush opacity per-stroke without double compounding or mutating layer opacity', () => {
+    const snap = createEditorDocument(8, 8)
+    const red = resolveColorIndex(snap.document, '#ff0000')!
+    const doc = red.document
+    const cel = findCel(doc, snap.activeLayerId, doc.activeFrameId)!
+    const working = createWorkingFromImmutable(cel.buffer)
+    const compositor = createStrokeCompositor(doc, snap.activeLayerId, working, doc.palette)
+    const blendCtx = createStrokeOpacityBlendContext(
+      createWorkingFromImmutable(cel.buffer),
+      compositor.getBackdrop(),
+      doc,
+      false,
+      false,
+    )
+
+    // Stamp twice at the exact same coordinate with 50% brush opacity
+    stampBrush(working, 2, 2, 1, red.index, 8, 8, blendCtx.document.palette, 50, false, {
+      blendCtx,
+    })
+    const firstStampIdx = working.readByte(2 * 8 + 2)
+    stampBrush(working, 2, 2, 1, red.index, 8, 8, blendCtx.document.palette, 50, false, {
+      blendCtx,
+    })
+    expect(working.readByte(2 * 8 + 2)).toBe(firstStampIdx)
+
+    const updatedDoc = setCelBuffer(blendCtx.document, cel.id, commitWorkingBuffer(working))
+    const px = pixelAt(compositeDocument(updatedDoc), 8, 2, 2)
+    // 50% red (#ff0000) over white (#ffffff) -> ~ (255, 128, 128, 255)
+    expect(px.r).toBe(255)
+    expect(px.g).toBeGreaterThanOrEqual(126)
+    expect(px.g).toBeLessThanOrEqual(130)
+    expect(px.b).toBeGreaterThanOrEqual(126)
+    expect(px.b).toBeLessThanOrEqual(130)
+    // Layer opacity stays untouched at 100
+    expect(updatedDoc.layers[snap.activeLayerId]!.opacity).toBe(100)
+
+    // Palette-locked blend context must not add new swatches to palette
+    const lockedCount = doc.palette.colors.length
+    const lockedWorking = createWorkingFromImmutable(cel.buffer)
+    const lockedCtx = createStrokeOpacityBlendContext(
+      createWorkingFromImmutable(cel.buffer),
+      compositor.getBackdrop(),
+      doc,
+      false,
+      true,
+    )
+    stampBrush(lockedWorking, 3, 3, 1, red.index, 8, 8, lockedCtx.document.palette, 50, false, {
+      blendCtx: lockedCtx,
+    })
+    expect(lockedCtx.document.palette.colors.length).toBe(lockedCount)
+
+    // Layer opacity independently dims existing layer pixels without modifying pixel indices
+    const dimmedDoc = setLayerOpacity(updatedDoc, snap.activeLayerId, 50)
+    expect(dimmedDoc.layers[snap.activeLayerId]!.opacity).toBe(50)
+    const opaquePainted = paintSegment({ document: doc, activeLayerId: snap.activeLayerId }, { x: 4, y: 4 }, { x: 4, y: 4 }, red.index)
+    const halfLayerDoc = setLayerOpacity(opaquePainted, snap.activeLayerId, 50)
+    const halfPx = pixelAt(compositeDocument(halfLayerDoc), 8, 4, 4)
+    expect(halfPx.g).toBeGreaterThan(100)
   })
 
   it('syncs linked cels on edit, respects cel zIndexOverride compositing, and shifts/copies cels and frames', () => {
@@ -663,5 +760,173 @@ describe('Pixquare studio engine capabilities', () => {
     const copiedFrames = copyFramesToClipboard(added.document, [f0])
     const pastedFrames = pasteFramesFromClipboard(added.document, copiedFrames, f0)
     expect(pastedFrames.document.frames).toHaveLength(3)
+  })
+
+  it('non-destructively preserves cel and selection pixels moved partially or completely off-canvas with undo/redo, multi-layer compositing, and export clipping', () => {
+    const snap = createEditorDocument(8, 8)
+    const baseLayerId = snap.document.rootLayerIds[0]!
+    const layerAId = snap.activeLayerId
+    let doc = snap.document
+    const red = resolveColorIndex(doc, '#e5484d')!
+    doc = red.document
+    const blue = resolveColorIndex(doc, '#3e63dd')!
+    doc = blue.document
+
+    // Paint a 3x2 distinct pattern on Layer A at (1..3, 1..2)
+    doc = paintSegment({ document: doc, activeLayerId: layerAId }, { x: 1, y: 1 }, { x: 3, y: 1 }, red.index)
+    doc = paintSegment({ document: doc, activeLayerId: layerAId }, { x: 1, y: 2 }, { x: 2, y: 2 }, blue.index)
+
+    const celA0 = findCel(doc, layerAId, doc.activeFrameId)!
+    let hist = createHistory({ document: doc, activeLayerId: layerAId })
+
+    // 1. Move partially outside canvas (-2, 0): column x=1 moves to x=-1 (off-canvas), x=2..3 move to x=0..1
+    const partialDoc = moveCelBy(hist.present.document, celA0.id, -2, 0)
+    hist = commitHistory(hist, { document: partialDoc, activeLayerId: layerAId }, 'Partial move off-canvas')
+    expect(validateDocument(hist.present.document)).toEqual([])
+
+    const partialComp = compositeDocument(hist.present.document)
+    // Export dimensions remain strictly canvas 8x8 and clip off-canvas pixels
+    expect(partialComp.length).toBe(8 * 8 * 4)
+    expect(pixelAt(partialComp, 8, 0, 1)).toEqual({ r: 229, g: 72, b: 77, a: 255 }) // original (2,1) red
+    expect(pixelAt(partialComp, 8, 1, 1)).toEqual({ r: 229, g: 72, b: 77, a: 255 }) // original (3,1) red
+    expect(pixelAt(partialComp, 8, 0, 2)).toEqual({ r: 62, g: 99, b: 221, a: 255 }) // original (2,2) blue
+    expect(pixelAt(partialComp, 8, 2, 1)).toEqual({ r: 255, g: 255, b: 255, a: 255 }) // paper shows behind
+
+    // Live StrokeCompositor preview also clips cleanly when transformed off-canvas and restores on move back
+    const previewWorking = createWorkingFromImmutable(findCel(hist.present.document, layerAId, hist.present.document.activeFrameId)!.buffer)
+    const previewComp = createStrokeCompositor(
+      hist.present.document,
+      layerAId,
+      previewWorking,
+      hist.present.document.palette,
+      { offsetX: -12, offsetY: 0 },
+    )
+    expect(pixelAt(previewComp.renderPreview(), 8, 0, 1)).toEqual({ r: 255, g: 255, b: 255, a: 255 })
+    previewComp.setWorkingTransform(0, 0)
+    expect(pixelAt(previewComp.renderPreview(), 8, 1, 1)).toEqual({ r: 229, g: 72, b: 77, a: 255 })
+
+    // 2. Move completely outside canvas (-10, -10): visible canvas has only paper, stored content remains intact
+    const offCanvasDoc = moveCelBy(hist.present.document, celA0.id, -10, -10)
+    hist = commitHistory(hist, { document: offCanvasDoc, activeLayerId: layerAId }, 'Full move off-canvas')
+    const offCel = findCel(hist.present.document, layerAId, hist.present.document.activeFrameId)!
+    expect(celHasStoredContent(offCel)).toBe(true)
+    const blankComp = compositeDocument(hist.present.document)
+    for (let y = 0; y < 8; y += 1) {
+      for (let x = 0; x < 8; x += 1) {
+        expect(pixelAt(blankComp, 8, x, y)).toEqual({ r: 255, g: 255, b: 255, a: 255 })
+      }
+    }
+
+    // Even if another stroke is painted on canvas while original content is off-canvas, off-canvas pixels are preserved!
+    const paintedWhileOff = paintSegment(
+      { document: hist.present.document, activeLayerId: layerAId },
+      { x: 7, y: 7 },
+      { x: 7, y: 7 },
+      red.index,
+    )
+    const celWithPreservedOff = findCel(paintedWhileOff, layerAId, paintedWhileOff.activeFrameId)!
+    expect(celWithPreservedOff.offCanvasPixels?.length).toBeGreaterThanOrEqual(5)
+    expect(validateDocument(paintedWhileOff)).toEqual([])
+
+    // 3. Move back inside from full off-canvas (+12, +10) and verify 100% pixel integrity
+    const restoredDoc = moveCelBy(hist.present.document, celA0.id, 12, 10)
+    hist = commitHistory(hist, { document: restoredDoc, activeLayerId: layerAId }, 'Move back inside')
+    const restoredComp = compositeDocument(hist.present.document)
+    expect(pixelAt(restoredComp, 8, 1, 1)).toEqual({ r: 229, g: 72, b: 77, a: 255 })
+    expect(pixelAt(restoredComp, 8, 2, 1)).toEqual({ r: 229, g: 72, b: 77, a: 255 })
+    expect(pixelAt(restoredComp, 8, 3, 1)).toEqual({ r: 229, g: 72, b: 77, a: 255 })
+    expect(pixelAt(restoredComp, 8, 1, 2)).toEqual({ r: 62, g: 99, b: 221, a: 255 })
+    expect(pixelAt(restoredComp, 8, 2, 2)).toEqual({ r: 62, g: 99, b: 221, a: 255 })
+
+    // 4. Multiple layers moved independently + visibility & compositing + Base layer non-destructive move
+    const addedLayer = addLayerAboveActive(hist.present.document, layerAId, 'raster', { name: 'Layer B' })
+    const layerBId = addedLayer.newLayerId
+    let multiDoc = paintSegment(
+      { document: addedLayer.document, activeLayerId: layerBId },
+      { x: 6, y: 6 },
+      { x: 7, y: 6 },
+      blue.index,
+    )
+    const celB = findCel(multiDoc, layerBId, multiDoc.activeFrameId)!
+    multiDoc = moveCelBy(multiDoc, celB.id, 4, 0) // Layer B completely off-canvas right
+    multiDoc = moveCelBy(multiDoc, celA0.id, -2, 0) // Layer A partially off-canvas left
+    expect(pixelAt(compositeDocument(multiDoc), 8, 6, 6)).toEqual({ r: 255, g: 255, b: 255, a: 255 })
+    expect(pixelAt(compositeDocument(multiDoc), 8, 0, 1)).toEqual({ r: 229, g: 72, b: 77, a: 255 })
+
+    // Move Layer B back left and hide Layer A
+    multiDoc = moveCelBy(multiDoc, celB.id, -4, 0)
+    multiDoc = setLayerVisibility(multiDoc, layerAId, false)
+    expect(pixelAt(compositeDocument(multiDoc), 8, 0, 1)).toEqual({ r: 255, g: 255, b: 255, a: 255 })
+    expect(pixelAt(compositeDocument(multiDoc), 8, 6, 6)).toEqual({ r: 62, g: 99, b: 221, a: 255 })
+
+    // Palette remap / reorder / unused cleanup also preserves offCanvasPixels
+    const celWithOff = findCel(paintedWhileOff, layerAId, paintedWhileOff.activeFrameId)!
+    const reordered = reorderPaletteWithRemap(paintedWhileOff, red.index, blue.index)
+    expect(findCel(reordered, layerAId, reordered.activeFrameId)!.offCanvasPixels?.length).toBe(
+      celWithOff.offCanvasPixels?.length,
+    )
+    const cleaned = removeUnusedPaletteColors(paintedWhileOff)
+    const cleanedComp = compositeDocument(moveCelBy(cleaned, celWithOff.id, 12, 10))
+    expect(pixelAt(cleanedComp, 8, 1, 1)).toEqual({ r: 229, g: 72, b: 77, a: 255 })
+    const remapped = remapDocumentToPalette(paintedWhileOff, ['#ffffff', '#e5484d', '#3e63dd'])
+    const remappedComp = compositeDocument(moveCelBy(remapped, celWithOff.id, 12, 10))
+    expect(pixelAt(remappedComp, 8, 1, 2)).toEqual({ r: 62, g: 99, b: 221, a: 255 })
+
+    // Base layer non-destructive move off-canvas and back restores base artwork
+    let baseDoc = paintSegment({ document: doc, activeLayerId: baseLayerId }, { x: 0, y: 0 }, { x: 0, y: 0 }, blue.index)
+    const baseCel = findCel(baseDoc, baseLayerId, baseDoc.activeFrameId)!
+    baseDoc = moveCelBy(baseDoc, baseCel.id, -3, 0)
+    expect(pixelAt(compositeDocument(baseDoc), 8, 0, 0)).toEqual({ r: 255, g: 255, b: 255, a: 255 })
+    baseDoc = moveCelBy(baseDoc, baseCel.id, 3, 0)
+    expect(pixelAt(compositeDocument(baseDoc), 8, 0, 0)).toEqual({ r: 62, g: 99, b: 221, a: 255 })
+
+    // 5. Undo and redo preserve complete move history
+    const undoneToOff = undoHistory(hist)
+    expect(pixelAt(compositeDocument(undoneToOff.present.document), 8, 1, 1)).toEqual({ r: 255, g: 255, b: 255, a: 255 })
+    const undoneToPartial = undoHistory(undoneToOff)
+    expect(pixelAt(compositeDocument(undoneToPartial.present.document), 8, 0, 1)).toEqual({ r: 229, g: 72, b: 77, a: 255 })
+    const redoneToBack = redoHistory(redoHistory(undoneToPartial))
+    expect(pixelAt(compositeDocument(redoneToBack.present.document), 8, 1, 2)).toEqual({ r: 62, g: 99, b: 221, a: 255 })
+
+    // 6. Selection-scoped move off-canvas and back inside
+    const selMask = createSelectionMaskFromShape('box', [{ x: 1, y: 1 }, { x: 3, y: 2 }], 8, 8)
+    const sel0 = buildEditorSelectionFromMask(selMask!, 8, 8)!
+    const mat0 = materializeCelForCanvasEdit(doc, findCel(doc, layerAId, doc.activeFrameId)!)
+    const movedOff = applySelectionMoveToMaterializedCel(
+      mat0.working,
+      mat0.preservedOffCanvas,
+      8,
+      8,
+      sel0,
+      -5,
+      0,
+      doc.palette,
+    )
+    expect(movedOff.offCanvasPixels.length).toBe(5)
+    const selShifted = shiftEditorSelectionMask(sel0, -5, 0)!
+    expect(selShifted.offCanvasCoords?.length).toBe(6)
+    const movedBack = applySelectionMoveToMaterializedCel(
+      movedOff.working,
+      movedOff.offCanvasPixels,
+      8,
+      8,
+      selShifted,
+      5,
+      0,
+      doc.palette,
+    )
+    expect(movedBack.offCanvasPixels).toEqual([])
+    const docSelRestored = syncLinkedCelBuffer(doc, celA0.id, commitWorkingBuffer(movedBack.working), {
+      offsetX: 0,
+      offsetY: 0,
+      offCanvasPixels: movedBack.offCanvasPixels,
+    })
+    expect(pixelAt(compositeDocument(docSelRestored), 8, 1, 1)).toEqual({ r: 229, g: 72, b: 77, a: 255 })
+    expect(pixelAt(compositeDocument(docSelRestored), 8, 1, 2)).toEqual({ r: 62, g: 99, b: 221, a: 255 })
+
+    // Export cropRgba safely clips negative source coordinates
+    const cropped = cropRgba(restoredComp, 8, { x: -2, y: 1, width: 4, height: 1 })
+    expect(pixelAt(cropped, 4, 0, 0)).toEqual({ r: 0, g: 0, b: 0, a: 0 })
+    expect(pixelAt(cropped, 4, 3, 0)).toEqual({ r: 229, g: 72, b: 77, a: 255 })
   })
 })

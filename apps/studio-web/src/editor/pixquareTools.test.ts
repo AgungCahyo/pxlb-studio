@@ -14,7 +14,14 @@ import {
   createWorkingFromImmutable,
   immutableReadPaletteIndex,
 } from '@pxlb/engine'
-import { compositeDocument, createEditorDocument, paintSegment, resolveColorIndex } from './model'
+import {
+  compositeDocument,
+  createEditorDocument,
+  createStrokeCompositor,
+  createStrokeOpacityBlendContext,
+  paintSegment,
+  resolveColorIndex,
+} from './model'
 import {
   DEFAULT_COLOR_ADJUSTMENT,
   DEFAULT_LEVELS_PARAMS,
@@ -304,6 +311,41 @@ describe('Post-FX, Liquify, RotSprite, Drawing Enhancers, Tileset & Extended Exp
     const targetW = createWorkingFromImmutable(cel.buffer)
     const stamped = stampCustomBrush(targetW, 6, 6, brush!, snap.document, false, false)
     expect(stamped.changed).toBe(true)
+
+    // Custom brush respects 0% and partial opacity
+    const customZeroW = createWorkingFromImmutable(cel.buffer)
+    const customZero = stampCustomBrush(customZeroW, 6, 6, brush!, snap.document, false, false, null, 0)
+    expect(customZero.changed).toBe(false)
+
+    const customHalfW = createWorkingFromImmutable(cel.buffer)
+    const customComp = createStrokeCompositor(snap.document, snap.activeLayerId, customHalfW, snap.document.palette)
+    const customBlendCtx = createStrokeOpacityBlendContext(
+      createWorkingFromImmutable(cel.buffer),
+      customComp.getBackdrop(),
+      snap.document,
+      false,
+    )
+    const customHalf = stampCustomBrush(
+      customHalfW,
+      6,
+      6,
+      brush!,
+      snap.document,
+      false,
+      false,
+      null,
+      50,
+      customBlendCtx,
+    )
+    expect(customHalf.changed).toBe(true)
+    const customFullColor = brush!.pixels[0]!
+    const customHalfIdx = customHalfW.readByte(5 * 12 + 5)
+    expect(customHalfIdx).toBeGreaterThan(0)
+    expect(customBlendCtx.document.palette.colors[customHalfIdx]).not.toBe(customFullColor)
+
+    // Blur stamp respects 0% opacity as a no-op
+    const blurZero = applyBlurStamp(w, 6, 6, 3, 12, 12, snap.document, false, null, 0)
+    expect(blurZero.changed).toBe(false)
 
     // Apply op across frames
     const docSaved = {

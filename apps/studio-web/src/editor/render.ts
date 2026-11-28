@@ -1,4 +1,34 @@
 let cachedSourceCanvas: HTMLCanvasElement | null = null
+const checkerPatternCache = new Map<string, HTMLCanvasElement>()
+
+function getCheckerPattern(
+  context: CanvasRenderingContext2D,
+  square: number,
+  evenColor: string,
+  oddColor: string,
+): CanvasPattern | null {
+  const key = `${square}:${evenColor}:${oddColor}`
+  let tile = checkerPatternCache.get(key)
+  if (tile === undefined) {
+    tile = document.createElement('canvas')
+    tile.width = square * 2
+    tile.height = square * 2
+    const tCtx = tile.getContext('2d')
+    if (tCtx === null) return null
+    tCtx.fillStyle = evenColor
+    tCtx.fillRect(0, 0, square, square)
+    tCtx.fillRect(square, square, square, square)
+    tCtx.fillStyle = oddColor
+    tCtx.fillRect(square, 0, square, square)
+    tCtx.fillRect(0, square, square, square)
+    checkerPatternCache.set(key, tile)
+    if (checkerPatternCache.size > 16) {
+      const oldest = checkerPatternCache.keys().next().value
+      if (oldest !== undefined) checkerPatternCache.delete(oldest)
+    }
+  }
+  return context.createPattern(tile, 'repeat')
+}
 
 function getSourceCanvas(
   width: number,
@@ -79,14 +109,20 @@ export function drawEditorCanvas(
   context.imageSmoothingEnabled = false
   context.clearRect(0, 0, displayWidth, displayHeight)
 
-  const square = Math.max(4, Math.min(12, zoom >= 6 ? zoom : 8))
+  const square = Math.max(4, Math.min(12, Math.round(zoom >= 6 ? zoom : 8)))
   const evenColor = options.checkerLight ? '#dcdde0' : '#22262e'
   const oddColor = options.checkerLight ? '#c5c7cc' : '#171a1f'
-  for (let y = 0; y < displayHeight; y += square) {
-    for (let x = 0; x < displayWidth; x += square) {
-      const even = ((x / square) | 0) % 2 === ((y / square) | 0) % 2
-      context.fillStyle = even ? evenColor : oddColor
-      context.fillRect(x, y, Math.min(square, displayWidth - x), Math.min(square, displayHeight - y))
+  const pattern = getCheckerPattern(context, square, evenColor, oddColor)
+  if (pattern !== null) {
+    context.fillStyle = pattern
+    context.fillRect(0, 0, displayWidth, displayHeight)
+  } else {
+    for (let y = 0; y < displayHeight; y += square) {
+      for (let x = 0; x < displayWidth; x += square) {
+        const even = ((x / square) | 0) % 2 === ((y / square) | 0) % 2
+        context.fillStyle = even ? evenColor : oddColor
+        context.fillRect(x, y, Math.min(square, displayWidth - x), Math.min(square, displayHeight - y))
+      }
     }
   }
 

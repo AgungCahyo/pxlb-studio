@@ -40,6 +40,7 @@ import {
   type Id,
   type LayerKind,
   type MagicLayerConfig,
+  type OffCanvasPixel,
   type ProjectDocument,
   type ReferenceLayerConfig,
   type TilemapLayerConfig,
@@ -68,20 +69,23 @@ import {
   buildEditorSelectionFromMask,
   clampZoom,
   clearSelectionInWorking,
+  clientToDocumentPixel,
   colorToHex,
   combineEditorSelections,
   compositeDocument,
   compositeWithOnionSkin,
+  computeAnchoredZoomPan,
   copyCelsToClipboard,
   copyFramesToClipboard,
   copyLayersToClipboard,
   copySelectionFromWorking,
-  coversStrokeOpacity,
   createEditorDocument,
+  applySelectionMoveToMaterializedCel,
   createLayerContentSelectionMask,
   createMagicWandSelectionMask,
   createSelectionMaskFromShape,
   createStrokeCompositor,
+  createStrokeOpacityBlendContext,
   deleteCelsAndShiftLeft,
   deleteFramesInDocument,
   deleteLayersInDocument,
@@ -95,9 +99,12 @@ import {
   isBaseLayer,
   linePoints,
   linkSelectedCels,
+  materializeCelForCanvasEdit,
   mergeLayerDown,
   mergeSelectedLayers,
+  moveCelBy,
   nearestPaletteIndexForRgb,
+  paintPixelWithOpacity,
   pasteCelsFromClipboard,
   pasteClipboardIntoWorking,
   pasteFramesFromClipboard,
@@ -116,13 +123,10 @@ import {
   rgbToHex,
   rotateWorkingBuffer90,
   sampleComposite,
-  screenToPixel,
   selectionMaskToSvgPath,
   setLayerBlendMode,
   shiftCelsInDocument,
   shiftEditorSelectionMask,
-  shiftSelectionInWorkingBuffer,
-  shiftWorkingBuffer,
   sortPaletteColors,
   stampBrush,
   syncLinkedCelBuffer,
@@ -146,6 +150,7 @@ import {
   type ShadingMode,
   type ShapeMode,
   type StrokeCompositor,
+  type StrokeOpacityBlendContext,
   type SymmetryGroup,
   type ToolId,
 } from './editor/model'
@@ -278,6 +283,7 @@ import {
 interface StrokeSession {
   readonly working: WorkingPixelBuffer
   readonly baseWorking: WorkingPixelBuffer | null
+  readonly preservedOffCanvas: readonly OffCanvasPixel[]
   readonly tool: ToolId
   readonly brushMode: BrushMode
   readonly ditherPattern: DitherPattern
@@ -285,14 +291,16 @@ interface StrokeSession {
   readonly shapeMode: ShapeMode
   readonly brushSize: number
   readonly celId: Id
-  readonly colorDocument: ProjectDocument
+  colorDocument: ProjectDocument
   readonly paletteIndex: number
   readonly opacity: number
+  readonly actingAsEraser: boolean
   readonly alphaLock: boolean
   readonly pixelPerfect: boolean
   readonly selectionMask: Uint8Array | null
   readonly label: string
   readonly compositor: StrokeCompositor
+  readonly blendCtx: StrokeOpacityBlendContext | undefined
   readonly origin: Point
   readonly rawPoints: Point[]
   last: Point
@@ -413,13 +421,13 @@ export default function App() {
   const [polygonDraft, setPolygonDraft] = useState<Point[]>([])
   const [polygonHover, setPolygonHover] = useState<Point | null>(null)
   const [brushSize, setBrushSize] = useState(1)
-  const [brushOpacity] = useState(100)
-  const [liveLayerOpacity, setLiveLayerOpacity] = useState<{ layerId: Id; opacity: number } | null>(null)
+  const [brushOpacity, setBrushOpacity] = useState(100)
   const [activeColor, setActiveColor] = useState('#000000')
   const [previousColor, setPreviousColor] = useState('#ffffff')
   const [recentColors, setRecentColors] = useState<string[]>(['#000000', '#e5484d', '#3e63dd'])
 
   const [zoom, setZoom] = useState(() => fitZoom(32))
+  const [renderedZoom, setRenderedZoom] = useState(() => zoom)
   const [pan, setPan] = useState<Point>({ x: 0, y: 0 })
   const [canvasRotation, setCanvasRotation] = useState(0)
   const [pointer, setPointer] = useState<Point | null>(null)
@@ -542,6 +550,7 @@ export default function App() {
   })
 
   const viewportRef = useRef<HTMLDivElement | null>(null)
+  const surfaceRef = useRef<HTMLDivElement | null>(null)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const strokeRef = useRef<StrokeSession | null>(null)
   const panRef = useRef<PanSession | null>(null)
@@ -559,10 +568,16 @@ export default function App() {
     last: Point
     celId: Id
     baseWorking: WorkingPixelBuffer
+    preservedOffCanvas: readonly OffCanvasPixel[]
   } | null>(null)
   const moveSessionRef = useRef<{
     origin: Point
     baseWorking: WorkingPixelBuffer
+    baseOffsetX: number
+    baseOffsetY: number
+    baseOffCanvas: readonly OffCanvasPixel[]
+    previewWorking: WorkingPixelBuffer
+    compositor: StrokeCompositor
     celId: Id
     lastDx: number
     lastDy: number
@@ -607,8 +622,12 @@ export default function App() {
 
   const spaceRef = useRef(false)
   const zoomRef = useRef(zoom)
+  const renderedZoomRef = useRef(renderedZoom)
   const panStateRef = useRef(pan)
   const canvasRotationRef = useRef(canvasRotation)
+  const zoomPanRafRef = useRef<number | null>(null)
+  const zoomSettleTimerRef = useRef<number | null>(null)
+  const lastPointerRef = useRef<Point | null>(null)
   const toolRef = useRef(tool)
   const shapeModeRef = useRef(shapeMode)
   const brushModeRef = useRef(brushMode)
@@ -630,7 +649,6 @@ export default function App() {
   const pendingRefImportLayerIdRef = useRef<Id | null>(null)
   const toastTimerRef = useRef<number | null>(null)
   const activeTagIdRef = useRef(activeTagId)
-  const activeLayerOpacityRef = useRef(100)
   const stabilizerRef = useRef(stabilizer)
   const perfectAngleRef = useRef(perfectAngle)
   const lineCurveModeRef = useRef(lineCurveMode)
@@ -651,6 +669,7 @@ export default function App() {
   const postProcessingRef = useRef(postProcessing)
 
   useEffect(() => { zoomRef.current = zoom }, [zoom])
+  useEffect(() => { renderedZoomRef.current = renderedZoom }, [renderedZoom])
   useEffect(() => { panStateRef.current = pan }, [pan])
   useEffect(() => { canvasRotationRef.current = canvasRotation }, [canvasRotation])
   useEffect(() => { toolRef.current = tool }, [tool])
@@ -707,12 +726,6 @@ export default function App() {
   const { width, height } = documentModel.canvas
 
   useEffect(() => {
-    setLiveLayerOpacity((curr) =>
-      curr !== null && curr.layerId !== snapshot.activeLayerId ? null : curr,
-    )
-  }, [snapshot.activeLayerId])
-
-  useEffect(() => {
     if (activeTagId !== null) {
       const exists = getAllFrameTags(documentModel).some((t) => t.id === activeTagId)
       if (!exists) setActiveTagId(null)
@@ -757,41 +770,21 @@ export default function App() {
     [notify],
   )
 
-  const effectiveDocumentModel = useMemo(() => {
-    if (
-      liveLayerOpacity !== null &&
-      liveLayerOpacity.layerId === snapshot.activeLayerId &&
-      documentModel.layers[liveLayerOpacity.layerId] !== undefined
-    ) {
-      return setLayerOpacity(documentModel, liveLayerOpacity.layerId, liveLayerOpacity.opacity)
-    }
-    return documentModel
-  }, [documentModel, liveLayerOpacity, snapshot.activeLayerId])
-
-  const activeLayerOpacity =
-    liveLayerOpacity !== null && liveLayerOpacity.layerId === snapshot.activeLayerId
-      ? liveLayerOpacity.opacity
-      : (documentModel.layers[snapshot.activeLayerId]?.opacity ?? 100)
-
-  useEffect(() => {
-    activeLayerOpacityRef.current = activeLayerOpacity
-  }, [activeLayerOpacity])
-
   const composite = useMemo(() => {
-    const base = compositeWithOnionSkin(effectiveDocumentModel, prefs.onionSkin)
+    const base = compositeWithOnionSkin(documentModel, prefs.onionSkin)
     return postProcessing.some((e) => e.enabled)
       ? applyPostProcessingPipeline(base, width, height, postProcessing)
       : base
-  }, [effectiveDocumentModel, prefs.onionSkin, postProcessing, width, height])
+  }, [documentModel, prefs.onionSkin, postProcessing, width, height])
 
   const previewComposite = useMemo(() => {
-    if (!previewPlaying || effectiveDocumentModel.frames.length <= 1) return composite
-    const frame = effectiveDocumentModel.frames[previewFrameIdx % effectiveDocumentModel.frames.length]
-    const raw = frame !== undefined ? compositeDocument(effectiveDocumentModel, frame.id) : composite
+    if (!previewPlaying || documentModel.frames.length <= 1) return composite
+    const frame = documentModel.frames[previewFrameIdx % documentModel.frames.length]
+    const raw = frame !== undefined ? compositeDocument(documentModel, frame.id) : composite
     return postProcessing.some((e) => e.enabled)
       ? applyPostProcessingPipeline(raw, width, height, postProcessing)
       : raw
-  }, [composite, effectiveDocumentModel, previewPlaying, previewFrameIdx, postProcessing, width, height])
+  }, [composite, documentModel, previewPlaying, previewFrameIdx, postProcessing, width, height])
 
   const getCanvasRenderOptions = useCallback((): DrawCanvasOptions => {
     const doc = historyRef.current.present.document
@@ -820,7 +813,7 @@ export default function App() {
       const processed = postProcessingRef.current.some((e) => e.enabled)
         ? applyPostProcessingPipeline(pixels, width, height, postProcessingRef.current)
         : pixels
-      drawEditorCanvas(canvas, processed, width, height, zoomRef.current, getCanvasRenderOptions())
+      drawEditorCanvas(canvas, processed, width, height, renderedZoomRef.current, getCanvasRenderOptions())
     },
     [width, height, getCanvasRenderOptions],
   )
@@ -828,12 +821,12 @@ export default function App() {
   useEffect(() => {
     const canvas = canvasRef.current
     if (canvas === null) return
-    const layer = effectiveDocumentModel.layers[snapshot.activeLayerId]
+    const layer = documentModel.layers[snapshot.activeLayerId]
     const tileGrid =
       layer?.kind === 'tilemap' && layer.tilemapConfig !== undefined
         ? { tileWidth: layer.tilemapConfig.tileWidth, tileHeight: layer.tilemapConfig.tileHeight }
         : null
-    drawEditorCanvas(canvas, composite, width, height, zoom, {
+    drawEditorCanvas(canvas, composite, width, height, renderedZoom, {
       showPixelGrid: prefs.showPixelGrid,
       gridThreshold: prefs.gridThreshold,
       tiledMode: prefs.tiledMode,
@@ -842,15 +835,15 @@ export default function App() {
       customGrid,
       isometricGrid,
       perspectiveGuides,
-      guides: effectiveDocumentModel.guides,
+      guides: documentModel.guides,
     })
   }, [
     composite,
-    effectiveDocumentModel,
+    documentModel,
     snapshot.activeLayerId,
     width,
     height,
-    zoom,
+    renderedZoom,
     prefs.showPixelGrid,
     prefs.gridThreshold,
     prefs.tiledMode,
@@ -939,29 +932,144 @@ export default function App() {
     notify('Redo')
   }, [notify])
 
-  const zoomAt = useCallback((localX: number, localY: number, factor: number) => {
-    const currentZoom = zoomRef.current
-    const currentPan = panStateRef.current
-    const nextZoom = clampZoom(currentZoom * factor)
-    if (nextZoom === currentZoom) return
-    const documentX = (localX - currentPan.x) / currentZoom
-    const documentY = (localY - currentPan.y) / currentZoom
-    zoomRef.current = nextZoom
-    panStateRef.current = {
-      x: localX - documentX * nextZoom,
-      y: localY - documentY * nextZoom,
-    }
-    setZoom(nextZoom)
-    setPan(panStateRef.current)
+  const applySurfaceTransform = useCallback(
+    (
+      nextPan: Point = panStateRef.current,
+      nextZoom: number = zoomRef.current,
+      nextRot: number = canvasRotationRef.current,
+    ) => {
+      const surface = surfaceRef.current
+      if (surface === null) return
+      const rZoom = renderedZoomRef.current
+      const scaleFactor = rZoom > 0 ? nextZoom / rZoom : 1
+      const scalePart = Math.abs(scaleFactor - 1) > 1e-4 ? ` scale(${scaleFactor})` : ''
+      surface.style.transform = `translate(${nextPan.x}px, ${nextPan.y}px) rotate(${nextRot}deg)${scalePart}`
+    },
+    [],
+  )
+
+  const scheduleZoomPanSync = useCallback(() => {
+    if (zoomPanRafRef.current !== null) return
+    zoomPanRafRef.current = window.requestAnimationFrame(() => {
+      zoomPanRafRef.current = null
+      setZoom(zoomRef.current)
+      setPan(panStateRef.current)
+    })
   }, [])
+
+  const applyImmediateZoomPan = useCallback(
+    (nextZoom: number, nextPan: Point, nextRotation?: number) => {
+      if (zoomPanRafRef.current !== null) {
+        window.cancelAnimationFrame(zoomPanRafRef.current)
+        zoomPanRafRef.current = null
+      }
+      if (zoomSettleTimerRef.current !== null) {
+        window.clearTimeout(zoomSettleTimerRef.current)
+        zoomSettleTimerRef.current = null
+      }
+      const clamped = clampZoom(nextZoom)
+      zoomRef.current = clamped
+      renderedZoomRef.current = clamped
+      panStateRef.current = nextPan
+      if (nextRotation !== undefined) {
+        canvasRotationRef.current = nextRotation
+        setCanvasRotation(nextRotation)
+      }
+      setZoom(clamped)
+      setRenderedZoom(clamped)
+      setPan(nextPan)
+      applySurfaceTransform(nextPan, clamped, nextRotation ?? canvasRotationRef.current)
+    },
+    [applySurfaceTransform],
+  )
+
+  const computeFitZoom = useCallback((docWidth: number, docHeight: number): number => {
+    const viewport = viewportRef.current
+    const fallback = fitZoom(Math.max(docWidth, docHeight))
+    if (viewport === null) return fallback
+    const rect = viewport.getBoundingClientRect()
+    if (rect.width <= 0 || rect.height <= 0) return fallback
+    const style = window.getComputedStyle(viewport)
+    const padX = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0)
+    const padY = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0)
+    const availW = Math.max(120, rect.width - padX - 24)
+    const availH = Math.max(120, rect.height - padY - 24)
+    const maxScale = Math.min(availW / Math.max(1, docWidth), availH / Math.max(1, docHeight))
+    const capped = Math.min(fallback, maxScale >= 1 ? Math.floor(maxScale * 2) / 2 : maxScale)
+    return clampZoom(capped)
+  }, [])
+
+  useEffect(() => {
+    return () => {
+      if (zoomPanRafRef.current !== null) window.cancelAnimationFrame(zoomPanRafRef.current)
+      if (zoomSettleTimerRef.current !== null) window.clearTimeout(zoomSettleTimerRef.current)
+    }
+  }, [])
+
+  useEffect(() => {
+    const fitted = computeFitZoom(width, height)
+    if (fitted < zoomRef.current) {
+      applyImmediateZoomPan(fitted, { x: 0, y: 0 })
+    }
+    // Only adjust on initial mount if viewport is narrower/shorter than initial default fitZoom.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const zoomAt = useCallback(
+    (localX: number, localY: number, factor: number) => {
+      if (!Number.isFinite(factor) || factor <= 0) return
+      const currentZoom = zoomRef.current
+      const currentPan = panStateRef.current
+      const nextZoom = clampZoom(currentZoom * factor)
+      if (nextZoom === currentZoom) return
+      const viewport = viewportRef.current
+      const surface = surfaceRef.current
+      let surfaceCenterLocal: Point = { x: localX, y: localY }
+      if (viewport !== null && surface !== null) {
+        const vRect = viewport.getBoundingClientRect()
+        const sRect = surface.getBoundingClientRect()
+        surfaceCenterLocal = {
+          x: sRect.left + sRect.width / 2 - vRect.left,
+          y: sRect.top + sRect.height / 2 - vRect.top,
+        }
+      }
+      const nextPan = computeAnchoredZoomPan(
+        { x: localX, y: localY },
+        surfaceCenterLocal,
+        currentZoom,
+        currentPan,
+        nextZoom,
+      )
+      zoomRef.current = nextZoom
+      panStateRef.current = nextPan
+      applySurfaceTransform(nextPan, nextZoom, canvasRotationRef.current)
+      scheduleZoomPanSync()
+      if (zoomSettleTimerRef.current !== null) {
+        window.clearTimeout(zoomSettleTimerRef.current)
+      }
+      zoomSettleTimerRef.current = window.setTimeout(() => {
+        zoomSettleTimerRef.current = null
+        renderedZoomRef.current = zoomRef.current
+        setRenderedZoom(zoomRef.current)
+        setZoom(zoomRef.current)
+        setPan(panStateRef.current)
+      }, 80)
+    },
+    [applySurfaceTransform, scheduleZoomPanSync],
+  )
 
   useEffect(() => {
     const viewport = viewportRef.current
     if (viewport === null) return
     const onWheel = (event: WheelEvent): void => {
       event.preventDefault()
+      const modeScale = event.deltaMode === 1 ? 32 : event.deltaMode === 2 ? 400 : 1
+      const dy = event.deltaY * modeScale
+      if (dy === 0) return
+      const clampedDy = Math.max(-240, Math.min(240, dy))
+      const factor = Math.exp(-clampedDy * 0.00186)
       const bounds = viewport.getBoundingClientRect()
-      zoomAt(event.clientX - bounds.left, event.clientY - bounds.top, event.deltaY < 0 ? 1.25 : 0.8)
+      zoomAt(event.clientX - bounds.left, event.clientY - bounds.top, factor)
     }
     viewport.addEventListener('wheel', onWheel, { passive: false })
     return () => viewport.removeEventListener('wheel', onWheel)
@@ -976,7 +1084,7 @@ export default function App() {
     const current = historyRef.current.present
     const cel = findActiveCel(current)
     if (cel === null || cel.buffer.kind !== 'indexed8') return
-    const working = createWorkingFromImmutable(cel.buffer)
+    const { working } = materializeCelForCanvasEdit(current.document, cel)
     setClipboard(
       copySelectionFromWorking(
         working,
@@ -993,7 +1101,7 @@ export default function App() {
     const current = historyRef.current.present
     const cel = findActiveCel(current)
     if (cel === null || cel.buffer.kind !== 'indexed8') return
-    const working = createWorkingFromImmutable(cel.buffer)
+    const { working, preservedOffCanvas } = materializeCelForCanvasEdit(current.document, cel)
     setClipboard(
       copySelectionFromWorking(
         working,
@@ -1009,8 +1117,17 @@ export default function App() {
       current.document.palette,
       selection.mask,
     )
+    let nextOffCanvas = preservedOffCanvas
+    if (selection.offCanvasCoords && selection.offCanvasCoords.length > 0 && nextOffCanvas.length > 0) {
+      const selectedOff = new Set(selection.offCanvasCoords.map((p) => `${p.x},${p.y}`))
+      nextOffCanvas = nextOffCanvas.filter((p) => !selectedOff.has(`${p.x},${p.y}`))
+    }
     commitDocument(
-      syncLinkedCelBuffer(current.document, cel.id, commitWorkingBuffer(working)),
+      syncLinkedCelBuffer(current.document, cel.id, commitWorkingBuffer(working), {
+        offsetX: 0,
+        offsetY: 0,
+        offCanvasPixels: nextOffCanvas,
+      }),
       'Cut selection',
     )
   }, [selection, findActiveCel, commitDocument])
@@ -1020,7 +1137,7 @@ export default function App() {
     const current = historyRef.current.present
     const cel = findActiveCel(current)
     if (cel === null || cel.buffer.kind !== 'indexed8') return
-    const working = createWorkingFromImmutable(cel.buffer)
+    const { working, preservedOffCanvas } = materializeCelForCanvasEdit(current.document, cel)
     clearSelectionInWorking(
       working,
       current.document.canvas.width,
@@ -1028,8 +1145,17 @@ export default function App() {
       current.document.palette,
       selection.mask,
     )
+    let nextOffCanvas = preservedOffCanvas
+    if (selection.offCanvasCoords && selection.offCanvasCoords.length > 0 && nextOffCanvas.length > 0) {
+      const selectedOff = new Set(selection.offCanvasCoords.map((p) => `${p.x},${p.y}`))
+      nextOffCanvas = nextOffCanvas.filter((p) => !selectedOff.has(`${p.x},${p.y}`))
+    }
     commitDocument(
-      syncLinkedCelBuffer(current.document, cel.id, commitWorkingBuffer(working)),
+      syncLinkedCelBuffer(current.document, cel.id, commitWorkingBuffer(working), {
+        offsetX: 0,
+        offsetY: 0,
+        offCanvasPixels: nextOffCanvas,
+      }),
       'Clear selection',
     )
   }, [selection, findActiveCel, commitDocument])
@@ -1039,7 +1165,7 @@ export default function App() {
     const current = historyRef.current.present
     const cel = findActiveCel(current)
     if (cel === null || cel.buffer.kind !== 'indexed8') return
-    const working = createWorkingFromImmutable(cel.buffer)
+    const { working, preservedOffCanvas } = materializeCelForCanvasEdit(current.document, cel)
     const destX = selection?.rect.x ?? 0
     const destY = selection?.rect.y ?? 0
     pasteClipboardIntoWorking(
@@ -1052,7 +1178,11 @@ export default function App() {
       current.document.palette,
     )
     commitDocument(
-      syncLinkedCelBuffer(current.document, cel.id, commitWorkingBuffer(working)),
+      syncLinkedCelBuffer(current.document, cel.id, commitWorkingBuffer(working), {
+        offsetX: 0,
+        offsetY: 0,
+        offCanvasPixels: preservedOffCanvas,
+      }),
       'Paste pixels',
     )
   }, [clipboard, selection, findActiveCel, commitDocument])
@@ -1061,7 +1191,7 @@ export default function App() {
     const current = historyRef.current.present
     const cel = findActiveCel(current)
     if (cel === null || cel.buffer.kind !== 'indexed8') return
-    const working = createWorkingFromImmutable(cel.buffer)
+    const { working } = materializeCelForCanvasEdit(current.document, cel)
     const { width: docW, height: docH } = current.document.canvas
     const mask = createLayerContentSelectionMask(working, docW, docH)
     if (mask === null) {
@@ -1252,9 +1382,13 @@ export default function App() {
 
   function canvasPoint(event: { clientX: number; clientY: number }): Point {
     const bounds = canvasRef.current?.getBoundingClientRect()
-    if (bounds === undefined) return { x: 0, y: 0 }
+    if (bounds === undefined || bounds.width <= 0 || bounds.height <= 0) return { x: 0, y: 0 }
+    const currentZoom = zoomRef.current
     if (canvasRotationRef.current === 0) {
-      return { x: event.clientX - bounds.left, y: event.clientY - bounds.top }
+      return {
+        x: ((event.clientX - bounds.left) / bounds.width) * (width * currentZoom),
+        y: ((event.clientY - bounds.top) / bounds.height) * (height * currentZoom),
+      }
     }
     const cx = bounds.left + bounds.width / 2
     const cy = bounds.top + bounds.height / 2
@@ -1264,14 +1398,23 @@ export default function App() {
     const cos = Math.cos(rad)
     const sin = Math.sin(rad)
     return {
-      x: dx * cos - dy * sin + (width * zoomRef.current) / 2,
-      y: dx * sin + dy * cos + (height * zoomRef.current) / 2,
+      x: dx * cos - dy * sin + (width * currentZoom) / 2,
+      y: dx * sin + dy * cos + (height * currentZoom) / 2,
     }
   }
 
   function documentPoint(event: { clientX: number; clientY: number }): Point {
-    const local = canvasPoint(event)
-    return screenToPixel(local.x, local.y, zoom, { x: 0, y: 0 })
+    const bounds = canvasRef.current?.getBoundingClientRect()
+    if (bounds === undefined) return { x: 0, y: 0 }
+    return clientToDocumentPixel(
+      event.clientX,
+      event.clientY,
+      bounds,
+      width,
+      height,
+      zoomRef.current,
+      canvasRotationRef.current,
+    )
   }
 
   function paintWithSymmetry(
@@ -1289,6 +1432,8 @@ export default function App() {
       readonly ditherPattern?: DitherPattern
       readonly shading?: ShadingMode
       readonly selectionMask?: Uint8Array | null
+      readonly blendCtx?: StrokeOpacityBlendContext | undefined
+      readonly actingAsEraser?: boolean
     },
   ): boolean {
     const targets = applySymmetryPoint(
@@ -1338,8 +1483,10 @@ export default function App() {
 
     const activeTool = toolRef.current
     const rawOpacity = brushOpacityRef.current
+    const isBlurMode = activeTool === 'brush' && brushModeRef.current === 'blur'
     const zeroOpacityErase =
-      rawOpacity <= 0 && (activeTool === 'brush' || activeTool === 'line' || activeTool === 'rect')
+      rawOpacity <= 0 &&
+      ((activeTool === 'brush' && !isBlurMode) || activeTool === 'line' || activeTool === 'rect')
     const initialErasing = activeTool === 'eraser' || zeroOpacityErase
     let resolution = initialErasing ? null : resolveColorIndex(current.document, activeColor)
     if (!initialErasing && paletteLockedRef.current) {
@@ -1356,7 +1503,7 @@ export default function App() {
     }
     const opacityParams = resolveStrokeOpacityParams(
       activeTool,
-      rawOpacity,
+      isBlurMode && rawOpacity <= 0 ? 0 : rawOpacity,
       resolution?.index ?? 0,
     )
     if (!opacityParams.actingAsEraser && resolution === null) {
@@ -1380,7 +1527,7 @@ export default function App() {
     const selectionMask = selectionRef.current?.mask ?? null
     const isBase = isBaseLayer(colorDocument, current.activeLayerId)
     const alphaLock = (layer?.alphaLock ?? false) && !isBase
-    const working = createWorkingFromImmutable(cel.buffer)
+    const { working, preservedOffCanvas } = materializeCelForCanvasEdit(colorDocument, cel)
     const isShape = activeTool === 'line' || activeTool === 'rect'
     const isContour = activeTool === 'brush' && activeBrushMode === 'contour'
     const isPixelPerfect =
@@ -1389,13 +1536,33 @@ export default function App() {
       size === 1 &&
       (activeBrushMode === 'square' || activeBrushMode === 'round')
     const needsBase = isShape || isPixelPerfect || isContour
-    const baseWorking = needsBase ? createWorkingFromImmutable(cel.buffer) : null
+    const baseWorking = needsBase
+      ? createWorkingFromImmutable(commitWorkingBuffer(working))
+      : null
     const customStamp =
       activeBrushMode === 'custom'
         ? (customBrushesRef.current.find((b) => b.id === activeCustomBrushIdRef.current) ??
             customBrushesRef.current[0] ??
             null)
         : null
+
+    const compositor = createStrokeCompositor(
+      colorDocument,
+      current.activeLayerId,
+      working,
+      colorDocument.palette,
+      { offsetX: 0, offsetY: 0, offCanvasPixels: preservedOffCanvas },
+    )
+    const blendCtx =
+      opacity < 100 && !isBlurMode && activeTool !== 'liquify'
+        ? createStrokeOpacityBlendContext(
+            createWorkingFromImmutable(commitWorkingBuffer(working)),
+            compositor.getBackdrop(),
+            colorDocument,
+            isBase,
+            paletteLockedRef.current,
+          )
+        : undefined
 
     if (pixelInsideDocument(colorDocument, point)) {
       if (activeTool === 'liquify') {
@@ -1417,11 +1584,18 @@ export default function App() {
         )
         for (const t of targets) {
           if (!pixelInsideDocument(colorDocument, t)) continue
-          if (!coversStrokeOpacity(t.x, t.y, opacity)) continue
           const offset = t.y * colorDocument.canvas.width + t.x
           if (selectionMask !== null && selectionMask[offset] === 0) continue
-          if (alphaLock && working.readByte(offset) === 0) continue
-          writePaletteIndex(working, offset, paletteIndex, colorDocument.palette)
+          paintPixelWithOpacity(
+            working,
+            offset,
+            paletteIndex,
+            blendCtx?.document.palette ?? colorDocument.palette,
+            opacity,
+            alphaLock,
+            erasing,
+            blendCtx,
+          )
         }
       } else if (activeTool === 'brush' && activeBrushMode === 'blur') {
         const res = applyBlurStamp(
@@ -1434,6 +1608,7 @@ export default function App() {
           colorDocument,
           isBase,
           selectionMask,
+          opacity,
         )
         colorDocument = res.document
       } else if (activeBrushMode === 'custom' && customStamp !== null) {
@@ -1446,6 +1621,8 @@ export default function App() {
           alphaLock,
           erasing,
           selectionMask,
+          opacity,
+          blendCtx,
         )
         colorDocument = res.document
       } else {
@@ -1456,7 +1633,7 @@ export default function App() {
           paletteIndex,
           colorDocument.canvas.width,
           colorDocument.canvas.height,
-          colorDocument.palette,
+          blendCtx?.document.palette ?? colorDocument.palette,
           opacity,
           alphaLock,
           {
@@ -1464,17 +1641,17 @@ export default function App() {
             ditherPattern: activeDither,
             shading: activeShading,
             selectionMask,
+            blendCtx,
+            actingAsEraser: erasing,
           },
         )
       }
     }
 
-    const compositor = createStrokeCompositor(
-      colorDocument,
-      current.activeLayerId,
-      working,
-      colorDocument.palette,
-    )
+    if (blendCtx !== undefined && blendCtx.document !== colorDocument) {
+      colorDocument = blendCtx.document
+    }
+    compositor.setPalette(colorDocument.palette)
 
     const label = erasing
       ? zeroOpacityErase
@@ -1501,6 +1678,7 @@ export default function App() {
     strokeRef.current = {
       working,
       baseWorking,
+      preservedOffCanvas,
       tool: activeTool,
       brushMode: activeBrushMode,
       ditherPattern: activeDither,
@@ -1508,6 +1686,7 @@ export default function App() {
       shapeMode: shapeModeRef.current,
       brushSize: size,
       opacity,
+      actingAsEraser: erasing,
       alphaLock,
       pixelPerfect: isPixelPerfect,
       selectionMask,
@@ -1516,6 +1695,7 @@ export default function App() {
       paletteIndex,
       label,
       compositor,
+      blendCtx,
       origin: point,
       rawPoints: [point],
       last: point,
@@ -1549,6 +1729,8 @@ export default function App() {
       ditherPattern: session.ditherPattern,
       shading: session.shadingMode,
       selectionMask: session.selectionMask,
+      blendCtx: session.blendCtx,
+      actingAsEraser: session.actingAsEraser,
     }
     let painted = false
 
@@ -1588,6 +1770,7 @@ export default function App() {
       painted = true
     } else if (session.tool === 'line' && session.baseWorking !== null) {
       session.working.copyFrom(session.baseWorking)
+      session.blendCtx?.touchedMask.fill(0)
       let targetEnd = snapPointWithGuides(point, session.colorDocument)
       if (perfectAngleRef.current) {
         targetEnd = snapPointToPixelAngle(session.origin, targetEnd)
@@ -1611,7 +1794,7 @@ export default function App() {
             session.paletteIndex,
             docWidth,
             docHeight,
-            session.colorDocument.palette,
+            session.blendCtx?.document.palette ?? session.colorDocument.palette,
             session.opacity,
             session.alphaLock,
             stampOpts,
@@ -1623,6 +1806,7 @@ export default function App() {
       painted = true
     } else if (session.tool === 'rect' && session.baseWorking !== null) {
       session.working.copyFrom(session.baseWorking)
+      session.blendCtx?.touchedMask.fill(0)
       const snappedTo = snapPointWithGuides(point, session.colorDocument)
       const bounds = resolveShapeBounds(
         session.origin,
@@ -1651,15 +1835,17 @@ export default function App() {
         )
         for (const t of targets) {
           if (!pixelInsideDocument(session.colorDocument, t)) continue
-          if (!coversStrokeOpacity(t.x, t.y, session.opacity)) continue
           const offset = t.y * docWidth + t.x
           if (session.selectionMask !== null && session.selectionMask[offset] === 0) continue
-          if (session.alphaLock && session.working.readByte(offset) === 0) continue
-          writePaletteIndex(
+          paintPixelWithOpacity(
             session.working,
             offset,
             session.paletteIndex,
-            session.colorDocument.palette,
+            session.blendCtx?.document.palette ?? session.colorDocument.palette,
+            session.opacity,
+            session.alphaLock,
+            session.actingAsEraser,
+            session.blendCtx,
           )
         }
       }
@@ -1677,7 +1863,9 @@ export default function App() {
           session.colorDocument,
           isBase,
           session.selectionMask,
+          session.opacity,
         )
+        session.colorDocument = res.document
         if (res.changed) painted = true
       }
     } else if (session.brushMode === 'custom') {
@@ -1692,9 +1880,12 @@ export default function App() {
           stamp,
           session.colorDocument,
           session.alphaLock,
-          session.tool === 'eraser',
+          session.actingAsEraser,
           session.selectionMask,
+          session.opacity,
+          session.blendCtx,
         )
+        session.colorDocument = res.document
         if (res.changed) painted = true
       }
     } else if (session.pixelPerfect && session.baseWorking !== null) {
@@ -1705,6 +1896,7 @@ export default function App() {
         }
       }
       session.working.copyFrom(session.baseWorking)
+      session.blendCtx?.touchedMask.fill(0)
       const filtered = filterPixelPerfect(session.rawPoints)
       for (const sample of filtered) {
         if (
@@ -1715,7 +1907,7 @@ export default function App() {
             session.paletteIndex,
             docWidth,
             docHeight,
-            session.colorDocument.palette,
+            session.blendCtx?.document.palette ?? session.colorDocument.palette,
             session.opacity,
             session.alphaLock,
             stampOpts,
@@ -1740,7 +1932,7 @@ export default function App() {
             session.paletteIndex,
             docWidth,
             docHeight,
-            session.colorDocument.palette,
+            session.blendCtx?.document.palette ?? session.colorDocument.palette,
             session.opacity,
             session.alphaLock,
             stampOpts,
@@ -1751,6 +1943,11 @@ export default function App() {
       }
     }
     session.last = point
+
+    if (session.blendCtx !== undefined && session.blendCtx.document !== session.colorDocument) {
+      session.colorDocument = session.blendCtx.document
+    }
+    session.compositor.setPalette(session.colorDocument.palette)
 
     if (painted) {
       renderCompositeToCanvas(session.compositor.renderPreview())
@@ -1775,15 +1972,20 @@ export default function App() {
           session.paletteIndex,
           docWidth,
           docHeight,
-          session.colorDocument.palette,
+          session.blendCtx?.document.palette ?? session.colorDocument.palette,
           session.opacity,
           session.alphaLock,
           {
             shape: 'square',
             shading: session.shadingMode,
             selectionMask: session.selectionMask,
+            blendCtx: session.blendCtx,
+            actingAsEraser: session.actingAsEraser,
           },
         )
+      }
+      if (session.blendCtx !== undefined && session.blendCtx.document !== session.colorDocument) {
+        session.colorDocument = session.blendCtx.document
       }
     }
     const current = historyRef.current.present
@@ -1793,6 +1995,7 @@ export default function App() {
       baseDocument,
       session.celId,
       commitWorkingBuffer(session.working),
+      { offsetX: 0, offsetY: 0, offCanvasPixels: session.preservedOffCanvas },
     )
     commitDocument({ ...current, document: nextDocument }, session.label)
   }
@@ -1813,8 +2016,20 @@ export default function App() {
       setStatus('Layer is locked')
       return
     }
-    const working = createWorkingFromImmutable(cel.buffer)
+    const { working, preservedOffCanvas } = materializeCelForCanvasEdit(current.document, cel)
     const opts = bucketOptionsRef.current
+    const fillOpacity = brushOpacityRef.current
+    const isBase = isBaseLayer(current.document, current.activeLayerId)
+    const backdropRgba =
+      fillOpacity < 100
+        ? createStrokeCompositor(
+            current.document,
+            current.activeLayerId,
+            working,
+            current.document.palette,
+            { offsetX: 0, offsetY: 0, offCanvasPixels: preservedOffCanvas },
+          ).getBackdrop()
+        : null
     const targets = applySymmetryPoint(
       startPt,
       symmetryGroupsRef.current,
@@ -1834,6 +2049,9 @@ export default function App() {
         opts,
         shadingModeRef.current,
         selectionRef.current?.mask ?? null,
+        fillOpacity,
+        backdropRgba,
+        isBase,
       )
       workingDoc = res.document
       if (res.changed) anyChanged = true
@@ -1847,6 +2065,7 @@ export default function App() {
       workingDoc,
       cel.id,
       commitWorkingBuffer(working),
+      { offsetX: 0, offsetY: 0, offCanvasPixels: preservedOffCanvas },
     )
     commitDocument(
       { ...current, document: nextDocument },
@@ -1891,7 +2110,7 @@ export default function App() {
       strokeRef.current = null
       const canvas = canvasRef.current
       if (canvas !== null) {
-        drawEditorCanvas(canvas, composite, width, height, zoom, {
+        drawEditorCanvas(canvas, composite, width, height, renderedZoomRef.current, {
           showPixelGrid: prefsRef.current.showPixelGrid,
           gridThreshold: prefsRef.current.gridThreshold,
           tiledMode: prefsRef.current.tiledMode,
@@ -1941,7 +2160,6 @@ export default function App() {
       y: panStateRef.current.y + currentCenter.y - gesture.center.y,
     }
     panStateRef.current = nextPan
-    setPan(nextPan)
 
     const currentAngle = angleBetween(first, second)
     if (prefsRef.current.canvasRotationEnabled) {
@@ -1950,12 +2168,19 @@ export default function App() {
       if (deltaRad < -Math.PI) deltaRad += Math.PI * 2
       const deltaDeg = (deltaRad * 180) / Math.PI
       if (Math.abs(deltaDeg) > 0.2) {
-        setCanvasRotation((r) => ((r + deltaDeg) % 360))
+        const nextRot = (canvasRotationRef.current + deltaDeg) % 360
+        canvasRotationRef.current = nextRot
+        setCanvasRotation(nextRot)
       }
     }
 
+    applySurfaceTransform(nextPan, zoomRef.current, canvasRotationRef.current)
     const local = localPoint({ clientX: currentCenter.x, clientY: currentCenter.y })
+    const zoomBefore = zoomRef.current
     zoomAt(local.x, local.y, currentDist / gesture.distance)
+    if (zoomRef.current === zoomBefore) {
+      scheduleZoomPanSync()
+    }
     gestureRef.current = {
       distance: currentDist,
       angle: currentAngle,
@@ -2025,7 +2250,7 @@ export default function App() {
             strokeRef.current = null
             selectionStartRef.current = null
             if (canvasRef.current !== null) {
-              drawEditorCanvas(canvasRef.current, composite, width, height, zoomRef.current, {
+              drawEditorCanvas(canvasRef.current, composite, width, height, renderedZoomRef.current, {
                 showPixelGrid: prefsRef.current.showPixelGrid,
                 gridThreshold: prefsRef.current.gridThreshold,
                 tiledMode: prefsRef.current.tiledMode,
@@ -2077,7 +2302,7 @@ export default function App() {
           threeFingerSlideRef.current = {
             originCenter: { x: cx, y: cy },
             startSize: brushSizeRef.current,
-            startOpacity: activeLayerOpacityRef.current,
+            startOpacity: brushOpacityRef.current,
             frameSwitched: false,
           }
           return
@@ -2093,7 +2318,7 @@ export default function App() {
         lp.active = true
         strokeRef.current = null
         if (canvasRef.current !== null) {
-          drawEditorCanvas(canvasRef.current, composite, width, height, zoomRef.current, {
+          drawEditorCanvas(canvasRef.current, composite, width, height, renderedZoomRef.current, {
             showPixelGrid: prefsRef.current.showPixelGrid,
             gridThreshold: prefsRef.current.gridThreshold,
             tiledMode: prefsRef.current.tiledMode,
@@ -2112,6 +2337,7 @@ export default function App() {
 
     if (spaceRef.current || toolRef.current === 'pan' || event.button === 1) {
       panRef.current = { pointerId: event.pointerId, lastX: event.clientX, lastY: event.clientY }
+      viewportRef.current?.classList.add('panning')
       event.currentTarget.setPointerCapture(event.pointerId)
       setStatus('Panning')
       return
@@ -2119,8 +2345,9 @@ export default function App() {
     if (event.pointerType === 'mouse' && event.button !== 0) return
 
     const point = documentPoint(event)
+    lastPointerRef.current = point
     setPointer(point)
-    if (!pixelInsideDocument(documentModel, point)) {
+    if (!pixelInsideDocument(documentModel, point) && toolRef.current !== 'move') {
       if (toolRef.current === 'selection' && selectionModeRef.current === 'replace') {
         setSelection(null)
       }
@@ -2140,7 +2367,7 @@ export default function App() {
         const cfg = activeTileLayer.tilemapConfig
         const gx = Math.floor(point.x / cfg.tileWidth)
         const gy = Math.floor(point.y / cfg.tileHeight)
-        const working = createWorkingFromImmutable(cel.buffer)
+        const { working, preservedOffCanvas } = materializeCelForCanvasEdit(documentModel, cel)
         const mode = tileToolModeRef.current
         if (mode === 'tile-eyedropper') {
           const indices = extractTileAtGrid(working, width, height, gx, gy, cfg.tileWidth, cfg.tileHeight)
@@ -2161,7 +2388,11 @@ export default function App() {
           const empty = new Uint8Array(cfg.tileWidth * cfg.tileHeight)
           if (stampTileIntoWorking(working, documentModel, gx, gy, cfg.tileWidth, cfg.tileHeight, empty)) {
             commitDocument(
-              syncLinkedCelBuffer(documentModel, cel.id, commitWorkingBuffer(working)),
+              syncLinkedCelBuffer(documentModel, cel.id, commitWorkingBuffer(working), {
+                offsetX: 0,
+                offsetY: 0,
+                offCanvasPixels: preservedOffCanvas,
+              }),
               `Erase tile (${gx}, ${gy})`,
             )
           }
@@ -2180,7 +2411,11 @@ export default function App() {
             )
           ) {
             commitDocument(
-              syncLinkedCelBuffer(documentModel, cel.id, commitWorkingBuffer(working)),
+              syncLinkedCelBuffer(documentModel, cel.id, commitWorkingBuffer(working), {
+                offsetX: 0,
+                offsetY: 0,
+                offCanvasPixels: preservedOffCanvas,
+              }),
               `Stamp tile (${gx}, ${gy})`,
             )
           }
@@ -2199,7 +2434,11 @@ export default function App() {
             )
           ) {
             commitDocument(
-              syncLinkedCelBuffer(documentModel, cel.id, commitWorkingBuffer(working)),
+              syncLinkedCelBuffer(documentModel, cel.id, commitWorkingBuffer(working), {
+                offsetX: 0,
+                offsetY: 0,
+                offCanvasPixels: preservedOffCanvas,
+              }),
               `Tile flood fill (${gx}, ${gy})`,
             )
           }
@@ -2235,11 +2474,13 @@ export default function App() {
           setStatus('Layer is locked')
           return
         }
+        const { working, preservedOffCanvas } = materializeCelForCanvasEdit(current.document, cel)
         bucketDragRef.current = {
           origin: point,
           last: point,
           celId: cel.id,
-          baseWorking: createWorkingFromImmutable(cel.buffer),
+          baseWorking: working,
+          preservedOffCanvas,
         }
         setBucketDragLine({ start: point, end: point })
         if (!event.currentTarget.hasPointerCapture(event.pointerId)) {
@@ -2332,13 +2573,55 @@ export default function App() {
         setStatus('Layer is locked')
         return
       }
-      moveSessionRef.current = {
-        origin: point,
-        baseWorking: createWorkingFromImmutable(cel.buffer),
-        celId: cel.id,
-        lastDx: 0,
-        lastDy: 0,
-        selectionSnapshot: selectionRef.current,
+      const selectionSnapshot = selectionRef.current
+      if (selectionSnapshot !== null) {
+        const { working, preservedOffCanvas } = materializeCelForCanvasEdit(current.document, cel)
+        const previewWorking = createWorkingFromImmutable(commitWorkingBuffer(working))
+        const compositor = createStrokeCompositor(
+          current.document,
+          current.activeLayerId,
+          previewWorking,
+          current.document.palette,
+          { offsetX: 0, offsetY: 0, offCanvasPixels: preservedOffCanvas },
+        )
+        moveSessionRef.current = {
+          origin: point,
+          baseWorking: working,
+          baseOffsetX: 0,
+          baseOffsetY: 0,
+          baseOffCanvas: preservedOffCanvas,
+          previewWorking,
+          compositor,
+          celId: cel.id,
+          lastDx: 0,
+          lastDy: 0,
+          selectionSnapshot,
+        }
+      } else {
+        const baseWorking = createWorkingFromImmutable(cel.buffer)
+        const baseOffsetX = cel.offsetX ?? 0
+        const baseOffsetY = cel.offsetY ?? 0
+        const baseOffCanvas = cel.offCanvasPixels ?? []
+        const compositor = createStrokeCompositor(
+          current.document,
+          current.activeLayerId,
+          baseWorking,
+          current.document.palette,
+          { offsetX: baseOffsetX, offsetY: baseOffsetY, offCanvasPixels: baseOffCanvas },
+        )
+        moveSessionRef.current = {
+          origin: point,
+          baseWorking,
+          baseOffsetX,
+          baseOffsetY,
+          baseOffCanvas,
+          previewWorking: baseWorking,
+          compositor,
+          celId: cel.id,
+          lastDx: 0,
+          lastDy: 0,
+          selectionSnapshot: null,
+        }
       }
       if (!event.currentTarget.hasPointerCapture(event.pointerId)) {
         event.currentTarget.setPointerCapture(event.pointerId)
@@ -2377,14 +2660,12 @@ export default function App() {
       }
     }
 
-    const point = documentPoint(event)
-    setPointer(point)
-
     if (symKnobDragRef.current !== null) {
       const knob = symKnobDragRef.current
       const local = canvasPoint(event)
-      const cx = local.x / zoom
-      const cy = local.y / zoom
+      const currentZoom = zoomRef.current
+      const cx = local.x / currentZoom
+      const cy = local.y / currentZoom
       setSymmetryGroups((groups) =>
         groups.map((g) => {
           if (g.id !== knob.id) return g
@@ -2423,10 +2704,7 @@ export default function App() {
         } else if (prefsRef.current.threeFingerSlide === 'size-opacity') {
           setBrushSize(Math.max(1, Math.min(32, Math.round(slide.startSize + dx / 14))))
           const nextOpacity = Math.max(0, Math.min(100, Math.round(slide.startOpacity - dy / 2)))
-          setLiveLayerOpacity({
-            layerId: historyRef.current.present.activeLayerId,
-            opacity: nextOpacity,
-          })
+          setBrushOpacity(nextOpacity)
         }
       }
       return
@@ -2443,8 +2721,23 @@ export default function App() {
       const deltaY = event.clientY - panning.lastY
       panning.lastX = event.clientX
       panning.lastY = event.clientY
-      setPan((current) => ({ x: current.x + deltaX, y: current.y + deltaY }))
+      const nextPan = {
+        x: panStateRef.current.x + deltaX,
+        y: panStateRef.current.y + deltaY,
+      }
+      panStateRef.current = nextPan
+      applySurfaceTransform(nextPan, zoomRef.current, canvasRotationRef.current)
       return
+    }
+
+    const point = documentPoint(event)
+    if (
+      lastPointerRef.current === null ||
+      lastPointerRef.current.x !== point.x ||
+      lastPointerRef.current.y !== point.y
+    ) {
+      lastPointerRef.current = point
+      setPointer(point)
     }
 
     if (bucketDragRef.current !== null) {
@@ -2453,6 +2746,18 @@ export default function App() {
       setBucketDragLine({ start: drag.origin, end: point })
       const current = historyRef.current.present
       const working = createWorkingFromImmutable(commitWorkingBuffer(drag.baseWorking))
+      const fillOpacity = brushOpacityRef.current
+      const isBase = isBaseLayer(current.document, current.activeLayerId)
+      const backdropRgba =
+        fillOpacity < 100
+          ? createStrokeCompositor(
+              current.document,
+              current.activeLayerId,
+              working,
+              current.document.palette,
+              { offsetX: 0, offsetY: 0, offCanvasPixels: drag.preservedOffCanvas },
+            ).getBackdrop()
+          : null
       const res = applyAdvancedBucketFill(
         working,
         current.document,
@@ -2463,22 +2768,18 @@ export default function App() {
         bucketOptionsRef.current,
         shadingModeRef.current,
         selectionRef.current?.mask ?? null,
+        fillOpacity,
+        backdropRgba,
+        isBase,
       )
       const comp = createStrokeCompositor(
         res.document,
         current.activeLayerId,
         working,
         res.document.palette,
+        { offsetX: 0, offsetY: 0, offCanvasPixels: drag.preservedOffCanvas },
       )
-      const canvas = canvasRef.current
-      if (canvas !== null) {
-        drawEditorCanvas(canvas, comp.renderPreview(), width, height, zoom, {
-          showPixelGrid: prefsRef.current.showPixelGrid,
-          gridThreshold: prefsRef.current.gridThreshold,
-          tiledMode: prefsRef.current.tiledMode,
-          checkerLight: prefsRef.current.theme === 'pixquare-classic',
-        })
-      }
+      renderCompositeToCanvas(comp.renderPreview())
       return
     }
 
@@ -2529,29 +2830,24 @@ export default function App() {
       if (dx === mv.lastDx && dy === mv.lastDy) return
       mv.lastDx = dx
       mv.lastDy = dy
-      const current = historyRef.current.present
-      const working = createWorkingFromImmutable(commitWorkingBuffer(mv.baseWorking))
       if (mv.selectionSnapshot !== null) {
-        shiftSelectionInWorkingBuffer(
-          working,
+        const current = historyRef.current.present
+        const moved = applySelectionMoveToMaterializedCel(
+          mv.baseWorking,
+          mv.baseOffCanvas,
           width,
           height,
-          mv.selectionSnapshot.rect,
+          mv.selectionSnapshot,
           dx,
           dy,
           current.document.palette,
-          mv.selectionSnapshot.mask,
         )
+        mv.previewWorking.copyFrom(moved.working)
+        mv.compositor.setWorkingTransform(0, 0, moved.offCanvasPixels)
       } else {
-        shiftWorkingBuffer(working, width, height, dx, dy, current.document.palette)
+        mv.compositor.setWorkingTransform(mv.baseOffsetX + dx, mv.baseOffsetY + dy, mv.baseOffCanvas)
       }
-      const comp = createStrokeCompositor(
-        current.document,
-        current.activeLayerId,
-        working,
-        current.document.palette,
-      )
-      renderCompositeToCanvas(comp.renderPreview())
+      renderCompositeToCanvas(mv.compositor.renderPreview())
       return
     }
 
@@ -2600,10 +2896,6 @@ export default function App() {
       if (touchesRef.current.size < 3) {
         if (threeFingerSlideRef.current !== null) {
           threeFingerSlideRef.current = null
-          setLiveLayerOpacity((curr) => {
-            if (curr !== null) changeLayerOpacity(curr.layerId, curr.opacity)
-            return null
-          })
         }
       }
 
@@ -2661,6 +2953,8 @@ export default function App() {
     const panning = panRef.current
     if (panning !== null && panning.pointerId === event.pointerId) {
       panRef.current = null
+      viewportRef.current?.classList.remove('panning')
+      setPan(panStateRef.current)
       setStatus(cancelled ? 'Pan cancelled' : 'Ready')
     }
 
@@ -2671,7 +2965,7 @@ export default function App() {
       if (!cancelled) {
         performBucketFillAt(drag.origin, drag.last, activeColor)
       } else if (canvasRef.current !== null) {
-        drawEditorCanvas(canvasRef.current, composite, width, height, zoom)
+        drawEditorCanvas(canvasRef.current, composite, width, height, renderedZoomRef.current)
       }
     }
 
@@ -2712,29 +3006,34 @@ export default function App() {
     if (moveSessionRef.current !== null) {
       const mv = moveSessionRef.current
       moveSessionRef.current = null
-      if (!cancelled && (mv.lastDx !== 0 || mv.lastDy !== 0)) {
+      if (cancelled) {
+        renderCompositeToCanvas(composite)
+        setStatus('Move cancelled')
+      } else if (mv.lastDx !== 0 || mv.lastDy !== 0) {
         const current = historyRef.current.present
-        const working = createWorkingFromImmutable(commitWorkingBuffer(mv.baseWorking))
         if (mv.selectionSnapshot !== null) {
-          shiftSelectionInWorkingBuffer(
-            working,
+          const moved = applySelectionMoveToMaterializedCel(
+            mv.baseWorking,
+            mv.baseOffCanvas,
             width,
             height,
-            mv.selectionSnapshot.rect,
+            mv.selectionSnapshot,
             mv.lastDx,
             mv.lastDy,
             current.document.palette,
-            mv.selectionSnapshot.mask,
           )
           setSelection(shiftEditorSelectionMask(mv.selectionSnapshot, mv.lastDx, mv.lastDy))
           commitDocument(
-            syncLinkedCelBuffer(current.document, mv.celId, commitWorkingBuffer(working)),
+            syncLinkedCelBuffer(current.document, mv.celId, commitWorkingBuffer(moved.working), {
+              offsetX: 0,
+              offsetY: 0,
+              offCanvasPixels: moved.offCanvasPixels,
+            }),
             `Move selection (${mv.lastDx}, ${mv.lastDy})`,
           )
         } else {
-          shiftWorkingBuffer(working, width, height, mv.lastDx, mv.lastDy, current.document.palette)
           commitDocument(
-            syncLinkedCelBuffer(current.document, mv.celId, commitWorkingBuffer(working)),
+            moveCelBy(current.document, mv.celId, mv.lastDx, mv.lastDy),
             `Move layer (${mv.lastDx}, ${mv.lastDy})`,
           )
         }
@@ -2746,7 +3045,7 @@ export default function App() {
         strokeRef.current = null
         const canvas = canvasRef.current
         if (canvas !== null) {
-          drawEditorCanvas(canvas, composite, width, height, zoom)
+          drawEditorCanvas(canvas, composite, width, height, renderedZoomRef.current)
         }
         setStatus('Stroke cancelled')
       } else {
@@ -2767,8 +3066,7 @@ export default function App() {
     const palette = PALETTE_PRESETS[paletteKey] ?? PALETTE_PRESETS['Studio Default']
     const created = createEditorDocument(nextWidth, nextHeight, title, palette)
     setHistory(createHistory(created))
-    setZoom(fitZoom(Math.max(nextWidth, nextHeight)))
-    setPan({ x: 0, y: 0 })
+    applyImmediateZoomPan(computeFitZoom(nextWidth, nextHeight), { x: 0, y: 0 })
     setPointer(null)
     setSelection(null)
     setSymmetryGroups((groups) =>
@@ -2811,8 +3109,7 @@ export default function App() {
     const fallbackLayer = doc.rootLayerIds[doc.rootLayerIds.length - 1] ?? doc.rootLayerIds[0]
     if (fallbackLayer === undefined) return
     setHistory(createHistory({ document: doc, activeLayerId: fallbackLayer }))
-    setZoom(fitZoom(Math.max(doc.canvas.width, doc.canvas.height)))
-    setPan({ x: 0, y: 0 })
+    applyImmediateZoomPan(computeFitZoom(doc.canvas.width, doc.canvas.height), { x: 0, y: 0 })
     setSelection(null)
     setGalleryOpen(false)
     notify(`Opened "${doc.meta.title}"`)
@@ -3524,14 +3821,19 @@ export default function App() {
   function applyCelOperation(
     label: string,
     fn: (working: WorkingPixelBuffer, doc: ProjectDocument) => void,
+    options?: { readonly clearOffCanvas?: boolean },
   ): void {
     const current = historyRef.current.present
     const cel = findActiveCel(current)
     if (cel === null || cel.buffer.kind !== 'indexed8') return
-    const working = createWorkingFromImmutable(cel.buffer)
+    const { working, preservedOffCanvas } = materializeCelForCanvasEdit(current.document, cel)
     fn(working, current.document)
     commitDocument(
-      syncLinkedCelBuffer(current.document, cel.id, commitWorkingBuffer(working)),
+      syncLinkedCelBuffer(current.document, cel.id, commitWorkingBuffer(working), {
+        offsetX: 0,
+        offsetY: 0,
+        offCanvasPixels: options?.clearOffCanvas ? [] : preservedOffCanvas,
+      }),
       label,
     )
   }
@@ -3545,7 +3847,7 @@ export default function App() {
     }
     const cel = findActiveCel(current)
     if (cel === null || cel.buffer.kind !== 'indexed8') return
-    const working = createWorkingFromImmutable(cel.buffer)
+    const { working, preservedOffCanvas } = materializeCelForCanvasEdit(res.document, cel)
     const changed = applyOutlineToWorking(
       working,
       width,
@@ -3558,7 +3860,11 @@ export default function App() {
       return
     }
     commitDocument(
-      syncLinkedCelBuffer(res.document, cel.id, commitWorkingBuffer(working)),
+      syncLinkedCelBuffer(res.document, cel.id, commitWorkingBuffer(working), {
+        offsetX: 0,
+        offsetY: 0,
+        offCanvasPixels: preservedOffCanvas,
+      }),
       'Applied 1px pixel outline',
     )
   }
@@ -3570,7 +3876,7 @@ export default function App() {
     if (res === null || prevRes === null) return
     const cel = findActiveCel(current)
     if (cel === null || cel.buffer.kind !== 'indexed8') return
-    const working = createWorkingFromImmutable(cel.buffer)
+    const { working, preservedOffCanvas } = materializeCelForCanvasEdit(prevRes.document, cel)
     const changed = replaceColorInWorking(
       working,
       width,
@@ -3584,7 +3890,11 @@ export default function App() {
       return
     }
     commitDocument(
-      syncLinkedCelBuffer(prevRes.document, cel.id, commitWorkingBuffer(working)),
+      syncLinkedCelBuffer(prevRes.document, cel.id, commitWorkingBuffer(working), {
+        offsetX: 0,
+        offsetY: 0,
+        offCanvasPixels: preservedOffCanvas,
+      }),
       `Replaced ${previousColor.toUpperCase()} with ${activeColor.toUpperCase()}`,
     )
   }
@@ -3760,8 +4070,7 @@ export default function App() {
         doc = setCelBuffer(doc, cel.id, commitWorkingBuffer(working))
       }
       setHistory(createHistory({ document: doc, activeLayerId: baseLayerId }))
-      setZoom(fitZoom(Math.max(doc.canvas.width, doc.canvas.height)))
-      setPan({ x: 0, y: 0 })
+      applyImmediateZoomPan(computeFitZoom(doc.canvas.width, doc.canvas.height), { x: 0, y: 0 })
       setExportModalOpen(false)
       notify(`Imported ${totalFrames}-frame sprite sheet`)
     }
@@ -3788,8 +4097,7 @@ export default function App() {
     const fallbackLayer = imported.rootLayerIds[imported.rootLayerIds.length - 1] ?? imported.rootLayerIds[0]
     if (fallbackLayer === undefined) return
     setHistory(createHistory({ document: imported, activeLayerId: fallbackLayer }))
-    setZoom(fitZoom(Math.max(imported.canvas.width, imported.canvas.height)))
-    setPan({ x: 0, y: 0 })
+    applyImmediateZoomPan(computeFitZoom(imported.canvas.width, imported.canvas.height), { x: 0, y: 0 })
     setSelection(null)
     notify(`Imported "${imported.meta.title}"`)
   }
@@ -3801,14 +4109,12 @@ export default function App() {
     }
     panStateRef.current = next
     setPan(next)
+    applySurfaceTransform(next, zoomRef.current, canvasRotationRef.current)
     notify(`Preview moved view to ${pixelX}, ${pixelY}`)
   }
 
   function fitView(): void {
-    setZoom(fitZoom(Math.max(width, height)))
-    setPan({ x: 0, y: 0 })
-    setCanvasRotation(0)
-    panStateRef.current = { x: 0, y: 0 }
+    applyImmediateZoomPan(computeFitZoom(width, height), { x: 0, y: 0 }, 0)
     notify('View reset')
   }
 
@@ -3913,9 +4219,11 @@ export default function App() {
       setHistory(createHistory(snap))
       const comp = compositeDocument(snap.document)
       setGalleryEntries(saveProjectToGallery(snap.document, comp))
-      setZoom(fitZoom(Math.max(snap.document.canvas.width, snap.document.canvas.height)))
-      setPan({ x: 0, y: 0 })
-      setCanvasRotation(0)
+      applyImmediateZoomPan(
+        computeFitZoom(snap.document.canvas.width, snap.document.canvas.height),
+        { x: 0, y: 0 },
+        0,
+      )
       setSelection(null)
       setGalleryOpen(false)
       notify(`Imported "${snap.document.meta.title}"`)
@@ -3996,7 +4304,7 @@ export default function App() {
     }
     const cel = findCel(documentModel, snapshot.activeLayerId, documentModel.activeFrameId)
     if (cel === null || cel.buffer.kind !== 'indexed8') return new Array<number>(256).fill(0)
-    const working = createWorkingFromImmutable(cel.buffer)
+    const { working } = materializeCelForCanvasEdit(documentModel, cel)
     return Array.from(
       computeHistogram(
         working,
@@ -4016,7 +4324,7 @@ export default function App() {
     }
     const cel = findCel(documentModel, activeLayer.id, documentModel.activeFrameId)
     if (cel === null || cel.buffer.kind !== 'indexed8') return []
-    const working = createWorkingFromImmutable(cel.buffer)
+    const { working } = materializeCelForCanvasEdit(documentModel, cel)
     return extractUniqueTilesFromWorking(
       working,
       width,
@@ -4032,7 +4340,10 @@ export default function App() {
       className={`studio theme-${prefs.theme} ${prefs.leftHanded ? 'left-handed' : ''} ${noUiMode ? 'no-ui' : ''}`}
       data-testid="studio-root"
     >
-      <div className={`workspace ${contextOpen ? '' : 'no-context'}`}>
+      <div
+        className={`workspace ${contextOpen ? '' : 'no-context'}`}
+        style={{ '--dock-height': `${dockHeight}px` } as CSSProperties}
+      >
         {noUiMode ? (
           <button
             type="button"
@@ -4452,14 +4763,18 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() =>
-                    applyCelOperation('Clear active cel', (w, doc) => {
-                      clearSelectionInWorking(
-                        w,
-                        width,
-                        { x: 0, y: 0, width, height },
-                        doc.palette,
-                      )
-                    })
+                    applyCelOperation(
+                      'Clear active cel',
+                      (w, doc) => {
+                        clearSelectionInWorking(
+                          w,
+                          width,
+                          { x: 0, y: 0, width, height },
+                          doc.palette,
+                        )
+                      },
+                      { clearOffCanvas: true },
+                    )
                   }
                 >
                   <Icon name="trash" />
@@ -4522,7 +4837,7 @@ export default function App() {
           />
         </header>
 
-        {/* B3: LEFT SIZE & ACTIVE LAYER OPACITY SLIDER RAIL */}
+        {/* B3: LEFT BRUSH SIZE & OPACITY SLIDER RAIL */}
         <aside
           className="slider-rail"
           aria-label="Size and opacity controls"
@@ -4611,36 +4926,32 @@ export default function App() {
 
           {prefs.showOpacity ? (
             <div
-              className="vslider"
-              title={`Active layer (${activeLayer?.name ?? 'Layer'}) opacity · Tap readout for bookmarks`}
+              className={`vslider ${
+                tool === 'brush' || tool === 'eraser' || tool === 'line' || tool === 'rect' || tool === 'fill'
+                  ? ''
+                  : 'inactive-stroke'
+              }`}
+              title="Brush opacity · Tap readout for bookmarks"
             >
               <button
                 type="button"
                 className={`slider-val-btn tabular ${bookmarkPopover === 'opacity' ? 'active' : ''}`}
                 data-testid="brush-opacity-value"
-                aria-label="Active layer opacity bookmarks"
+                aria-label="Brush opacity bookmarks"
                 onClick={() =>
                   setBookmarkPopover((curr) => (curr === 'opacity' ? null : 'opacity'))
                 }
               >
-                {activeLayerOpacity}%
+                {brushOpacity}%
               </button>
               <VerticalPixelSlider
                 testId="brush-opacity"
-                ariaLabel="Active layer opacity"
+                ariaLabel="Brush opacity"
                 min={0}
                 max={100}
-                value={activeLayerOpacity}
+                value={brushOpacity}
                 bookmarks={prefs.opacityBookmarks}
-                onChange={(val) => {
-                  if (activeLayer !== undefined) {
-                    setLiveLayerOpacity({ layerId: snapshot.activeLayerId, opacity: val })
-                  }
-                }}
-                onCommit={(val) => {
-                  setLiveLayerOpacity(null)
-                  changeLayerOpacity(snapshot.activeLayerId, val)
-                }}
+                onChange={setBrushOpacity}
               />
             </div>
           ) : null}
@@ -4698,15 +5009,12 @@ export default function App() {
 
         <SliderBookmarkPopover
           open={bookmarkPopover === 'opacity'}
-          label="Layer Opacity"
+          label="Opacity"
           unit="%"
-          currentValue={activeLayerOpacity}
+          currentValue={brushOpacity}
           bookmarks={prefs.opacityBookmarks}
           topOffsetPx={220}
-          onSelectValue={(val) => {
-            setLiveLayerOpacity(null)
-            changeLayerOpacity(snapshot.activeLayerId, val)
-          }}
+          onSelectValue={(val) => setBrushOpacity(val)}
           onAddBookmark={(val) =>
             setPrefs((p) => ({
               ...p,
@@ -4806,10 +5114,15 @@ export default function App() {
           }}
         >
           <div
+            ref={surfaceRef}
             className="canvas-surface"
             style={
               {
-                transform: `translate(${pan.x}px, ${pan.y}px) rotate(${canvasRotation}deg)`,
+                transform: (() => {
+                  const s = renderedZoom > 0 ? zoom / renderedZoom : 1
+                  const scalePart = Math.abs(s - 1) > 1e-4 ? ` scale(${s})` : ''
+                  return `translate(${pan.x}px, ${pan.y}px) rotate(${canvasRotation}deg)${scalePart}`
+                })(),
                 '--selection-ants-opacity': marchingAntsOpacity / 100,
               } as CSSProperties
             }
@@ -4827,10 +5140,10 @@ export default function App() {
                   className="selection-marquee"
                   data-testid="selection-marquee"
                   style={{
-                    left: `${selection.rect.x * zoom}px`,
-                    top: `${selection.rect.y * zoom}px`,
-                    width: `${selection.rect.width * zoom}px`,
-                    height: `${selection.rect.height * zoom}px`,
+                    left: `${selection.rect.x * renderedZoom}px`,
+                    top: `${selection.rect.y * renderedZoom}px`,
+                    width: `${selection.rect.width * renderedZoom}px`,
+                    height: `${selection.rect.height * renderedZoom}px`,
                   }}
                 />
                 <svg
@@ -4885,7 +5198,11 @@ export default function App() {
                     className={idx === 0 && polygonDraft.length >= 3 ? 'polygon-first-ready' : undefined}
                     cx={pt.x + 0.5}
                     cy={pt.y + 0.5}
-                    r={idx === 0 && polygonDraft.length >= 3 ? 4 / Math.max(1, zoom) : 2.5 / Math.max(1, zoom)}
+                    r={
+                      idx === 0 && polygonDraft.length >= 3
+                        ? 4 / Math.max(1, renderedZoom)
+                        : 2.5 / Math.max(1, renderedZoom)
+                    }
                   />
                 ))}
               </svg>
@@ -4939,8 +5256,8 @@ export default function App() {
                       aria-label="Drag symmetry center"
                       title="Drag to move symmetry center"
                       style={{
-                        left: `${selectedSymGroup.centerX * zoom}px`,
-                        top: `${selectedSymGroup.centerY * zoom}px`,
+                        left: `${selectedSymGroup.centerX * renderedZoom}px`,
+                        top: `${selectedSymGroup.centerY * renderedZoom}px`,
                         borderColor: selectedSymGroup.color,
                       }}
                       onPointerDown={(e) => {
@@ -4955,8 +5272,8 @@ export default function App() {
                       aria-label="Drag symmetry rotation"
                       title="Drag to rotate symmetry axes"
                       style={{
-                        left: `${(selectedSymGroup.centerX + Math.cos((selectedSymGroup.angle * Math.PI) / 180) * 6) * zoom}px`,
-                        top: `${(selectedSymGroup.centerY + Math.sin((selectedSymGroup.angle * Math.PI) / 180) * 6) * zoom}px`,
+                        left: `${(selectedSymGroup.centerX + Math.cos((selectedSymGroup.angle * Math.PI) / 180) * 6) * renderedZoom}px`,
+                        top: `${(selectedSymGroup.centerY + Math.sin((selectedSymGroup.angle * Math.PI) / 180) * 6) * renderedZoom}px`,
                         backgroundColor: selectedSymGroup.color,
                       }}
                       onPointerDown={(e) => {
@@ -5325,16 +5642,24 @@ export default function App() {
                   className="context-btn"
                   title="Clear active cel"
                   aria-label="Clear active cel"
-                  onClick={() =>
-                    applyCelOperation('Clear active cel', (w, doc) => {
-                      clearSelectionInWorking(
-                        w,
-                        width,
-                        selection?.rect ?? { x: 0, y: 0, width, height },
-                        doc.palette,
+                  onClick={() => {
+                    if (selection !== null) {
+                      handleClearSelection()
+                    } else {
+                      applyCelOperation(
+                        'Clear active cel',
+                        (w, doc) => {
+                          clearSelectionInWorking(
+                            w,
+                            width,
+                            { x: 0, y: 0, width, height },
+                            doc.palette,
+                          )
+                        },
+                        { clearOffCanvas: true },
                       )
-                    })
-                  }
+                    }
+                  }}
                 >
                   <Icon name="trash" />
                 </button>
@@ -5622,10 +5947,13 @@ export default function App() {
         <section
           className="bottom-dock"
           aria-label="Dock"
-          style={{
-            height: `${dockHeight}px`,
-            gridTemplateColumns: `${gestureWidth}px minmax(180px, ${paletteWidth}px) minmax(300px, 1fr)`,
-          }}
+          style={
+            {
+              '--dock-height': `${dockHeight}px`,
+              '--gesture-width': `${gestureWidth}px`,
+              '--palette-width': `${paletteWidth}px`,
+            } as CSSProperties
+          }
         >
           <GesturePadPanel
             open={gestureOpen}
@@ -5699,7 +6027,7 @@ export default function App() {
 
           <TimelinePanel
             open={layersOpen}
-            documentModel={effectiveDocumentModel}
+            documentModel={documentModel}
             activeLayerId={snapshot.activeLayerId}
             activeTagId={activeTagId}
             isPlaying={isPlaying}
@@ -5805,8 +6133,7 @@ export default function App() {
             const timer = window.setTimeout(() => {
               if (tempZoomRestoreRef.current !== null) {
                 tempZoomRestoreRef.current.held = true
-                setZoom(1)
-                setPan({ x: 0, y: 0 })
+                applyImmediateZoomPan(1, { x: 0, y: 0 })
               }
             }, 220)
             tempZoomRestoreRef.current = { zoom: savedZoom, pan: savedPan, timer, held: false }
@@ -5816,8 +6143,7 @@ export default function App() {
             if (state === null) return
             if (state.timer !== null) window.clearTimeout(state.timer)
             if (state.held) {
-              setZoom(state.zoom)
-              setPan(state.pan)
+              applyImmediateZoomPan(state.zoom, state.pan)
             }
           }}
           onPointerCancel={() => {
@@ -5825,8 +6151,7 @@ export default function App() {
             if (state === null) return
             if (state.timer !== null) window.clearTimeout(state.timer)
             if (state.held) {
-              setZoom(state.zoom)
-              setPan(state.pan)
+              applyImmediateZoomPan(state.zoom, state.pan)
             }
             tempZoomRestoreRef.current = null
           }}
@@ -6063,7 +6388,7 @@ export default function App() {
             const current = historyRef.current.present
             const cel = findActiveCel(current)
             if (cel === null || cel.buffer.kind !== 'indexed8') return
-            const working = createWorkingFromImmutable(cel.buffer)
+            const { working, preservedOffCanvas } = materializeCelForCanvasEdit(current.document, cel)
             const res = rasterizeTextToWorking(
               working,
               current.document,
@@ -6073,7 +6398,11 @@ export default function App() {
             )
             if (res.changed) {
               commitDocument(
-                syncLinkedCelBuffer(res.document, cel.id, commitWorkingBuffer(working)),
+                syncLinkedCelBuffer(res.document, cel.id, commitWorkingBuffer(working), {
+                  offsetX: 0,
+                  offsetY: 0,
+                  offCanvasPixels: preservedOffCanvas,
+                }),
                 `Rasterized text "${params.text.slice(0, 16)}"`,
               )
               setAdditionalToolsOpen(false)
@@ -6137,7 +6466,7 @@ export default function App() {
             const nextDoc = resizeDocument(documentModel, opts)
             commitDocument(nextDoc, `Resized canvas to ${opts.width}×${opts.height}`)
             setSelection(null)
-            setZoom(fitZoom(Math.max(opts.width, opts.height)))
+            applyImmediateZoomPan(computeFitZoom(opts.width, opts.height), { x: 0, y: 0 })
             setResizeDialogOpen(false)
           }}
           onClose={() => setResizeDialogOpen(false)}
@@ -6176,7 +6505,7 @@ export default function App() {
               id: `preset-${Date.now()}`,
               name,
               brushSize,
-              opacity: activeLayerOpacity,
+              opacity: brushOpacity,
               brushMode,
               pixelPerfect: prefs.pixelPerfect,
               stabilizer,
@@ -6187,6 +6516,7 @@ export default function App() {
           }}
           onApplyPreset={(p) => {
             setBrushSize(p.brushSize)
+            setBrushOpacity(Math.max(0, Math.min(100, Math.round(p.opacity))))
             setBrushMode(p.brushMode)
             setPrefs((curr) => ({ ...curr, pixelPerfect: p.pixelPerfect }))
             setStabilizer(p.stabilizer)
@@ -6195,9 +6525,10 @@ export default function App() {
           }}
           onDeletePreset={(id) => setToolPresets((prev) => prev.filter((p) => p.id !== id))}
           onCaptureCustomBrush={(name) => {
-            const cel = findActiveCel(historyRef.current.present)
+            const current = historyRef.current.present
+            const cel = findActiveCel(current)
             if (cel === null || cel.buffer.kind !== 'indexed8') return
-            const working = createWorkingFromImmutable(cel.buffer)
+            const { working } = materializeCelForCanvasEdit(current.document, cel)
             const rect = selection?.rect ?? { x: 0, y: 0, width, height }
             const captured = captureCustomBrushFromWorking(
               working,
@@ -6291,28 +6622,36 @@ export default function App() {
           onStep={(dx, dy) => {
             const mv = moveSessionRef.current
             if (mv !== null) return
-            const cel = findActiveCel(historyRef.current.present)
+            const current = historyRef.current.present
+            const cel = findActiveCel(current)
             if (cel === null || cel.buffer.kind !== 'indexed8') return
-            const working = createWorkingFromImmutable(cel.buffer)
             if (selection !== null) {
-              shiftSelectionInWorkingBuffer(
+              const { working, preservedOffCanvas } = materializeCelForCanvasEdit(current.document, cel)
+              const moved = applySelectionMoveToMaterializedCel(
                 working,
+                preservedOffCanvas,
                 width,
                 height,
-                selection.rect,
+                selection,
                 dx,
                 dy,
-                documentModel.palette,
-                selection.mask,
+                current.document.palette,
               )
               setSelection(shiftEditorSelectionMask(selection, dx, dy))
+              commitDocument(
+                syncLinkedCelBuffer(current.document, cel.id, commitWorkingBuffer(moved.working), {
+                  offsetX: 0,
+                  offsetY: 0,
+                  offCanvasPixels: moved.offCanvasPixels,
+                }),
+                `Nudge (${dx}, ${dy})`,
+              )
             } else {
-              shiftWorkingBuffer(working, width, height, dx, dy, documentModel.palette)
+              commitDocument(
+                moveCelBy(current.document, cel.id, dx, dy),
+                `Nudge (${dx}, ${dy})`,
+              )
             }
-            commitDocument(
-              syncLinkedCelBuffer(documentModel, cel.id, commitWorkingBuffer(working)),
-              `Nudge (${dx}, ${dy})`,
-            )
           }}
           onTriggerAction={(act: JoystickQuickAction) => {
             if (act === 'undo') handleUndo()
@@ -6344,10 +6683,10 @@ export default function App() {
           onClick={() => setZoomMenuOpen((v) => !v)}
           title="Quick zoom presets"
         >
-          <span data-testid="zoom-value">{zoom * 100}%</span>
+          <span data-testid="zoom-value">{Math.round(zoom * 100)}%</span>
         </button>
         <span data-testid="status-zoom" className="tabular">
-          ZOOM {zoom * 100}%
+          ZOOM {Math.round(zoom * 100)}%
         </span>
         {canvasRotation !== 0 ? (
           <button
@@ -6355,7 +6694,11 @@ export default function App() {
             className="zoom-pill-btn tabular"
             data-testid="reset-rotation"
             title="Reset canvas rotation"
-            onClick={() => setCanvasRotation(0)}
+            onClick={() => {
+              canvasRotationRef.current = 0
+              setCanvasRotation(0)
+              applySurfaceTransform(panStateRef.current, zoomRef.current, 0)
+            }}
           >
             {Math.round(canvasRotation)}° ×
           </button>
@@ -6373,10 +6716,9 @@ export default function App() {
             <button
               key={z}
               type="button"
-              className={zoom === z ? 'active' : ''}
+              className={Math.abs(zoom - z) < 0.005 ? 'active' : ''}
               onClick={() => {
-                setZoom(z)
-                setPan({ x: 0, y: 0 })
+                applyImmediateZoomPan(z, { x: 0, y: 0 })
                 setZoomMenuOpen(false)
               }}
             >

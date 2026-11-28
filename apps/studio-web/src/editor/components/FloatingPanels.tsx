@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
 import { Icon } from '../icons'
 import {
   PALETTE_PRESETS,
@@ -80,10 +80,12 @@ export function PreviewWindow({
     <section
       className="preview-window"
       data-testid="preview-panel"
-      style={{
-        width: `${size}px`,
-        ...(position !== null ? { left: `${position.x}px`, top: `${position.y}px`, right: 'auto' } : {}),
-      }}
+      style={
+        {
+          '--preview-width': `${size}px`,
+          ...(position !== null ? { left: `${position.x}px`, top: `${position.y}px`, right: 'auto' } : {}),
+        } as CSSProperties
+      }
       onPointerDown={(event) => event.stopPropagation()}
     >
       <header
@@ -100,9 +102,13 @@ export function PreviewWindow({
         onPointerMove={(event) => {
           const drag = dragRef.current
           if (drag === null) return
+          const panel = event.currentTarget.closest('.preview-window')
+          const rect = panel?.getBoundingClientRect()
+          const panelW = rect?.width ?? size
+          const panelH = rect?.height ?? 160
           setPosition({
-            x: Math.max(8, Math.min(window.innerWidth - size - 8, drag.origX + event.clientX - drag.startX)),
-            y: Math.max(64, Math.min(window.innerHeight - 160, drag.origY + event.clientY - drag.startY)),
+            x: Math.max(8, Math.min(Math.max(8, window.innerWidth - panelW - 8), drag.origX + event.clientX - drag.startX)),
+            y: Math.max(56, Math.min(Math.max(56, window.innerHeight - panelH - 36), drag.origY + event.clientY - drag.startY)),
           })
         }}
         onPointerUp={(event) => {
@@ -286,7 +292,7 @@ export function ReferenceBoard({
         <section
           key={refImg.id}
           className="reference-floating-board"
-          style={{ left: `${refImg.x}px`, top: `${refImg.y}px`, width: `${refImg.width}px` }}
+          style={{ left: `${refImg.x}px`, top: `${refImg.y}px`, '--ref-board-width': `${refImg.width}px` } as CSSProperties}
           onPointerDown={(e) => e.stopPropagation()}
         >
           <header
@@ -303,10 +309,11 @@ export function ReferenceBoard({
             }}
             onPointerMove={(e) => {
               if (dragRef.current === null || dragRef.current.id !== refImg.id) return
+              const boardW = Math.min(refImg.width, window.innerWidth - 16)
               onMovePinned(
                 refImg.id,
-                Math.max(12, dragRef.current.origX + e.clientX - dragRef.current.startX),
-                Math.max(66, dragRef.current.origY + e.clientY - dragRef.current.startY),
+                Math.max(8, Math.min(Math.max(8, window.innerWidth - boardW - 8), dragRef.current.origX + e.clientX - dragRef.current.startX)),
+                Math.max(56, Math.min(Math.max(56, window.innerHeight - 120), dragRef.current.origY + e.clientY - dragRef.current.startY)),
               )
             }}
             onPointerUp={(e) => {
@@ -370,7 +377,7 @@ export function ReferenceBoard({
         <section
           className={`reference-window ${dropActive ? 'drop-target-active' : ''}`}
           data-testid="reference-window"
-          style={{ width: `${panelWidth}px` }}
+          style={{ '--ref-panel-width': `${panelWidth}px` } as CSSProperties}
           onPointerDown={(event) => event.stopPropagation()}
           onDragOver={(event) => {
             if (event.dataTransfer.types.includes('Files')) {
@@ -1088,7 +1095,7 @@ export function SymmetryPanel({
     <section
       className="symmetry-panel"
       data-testid="symmetry-panel"
-      style={{ width: `${panelWidth}px` }}
+      style={{ '--sym-panel-width': `${panelWidth}px` } as CSSProperties}
       onPointerDown={(e) => e.stopPropagation()}
     >
       <header className="dock-head">
