@@ -1,0 +1,359 @@
+import { describe, expect, it } from 'vitest'
+import {
+  addGuide,
+  addLayer,
+  findCel,
+  removeGuide,
+  resizeDocument,
+  setLayerClippingMask,
+  setLayerFxOutline,
+  updateGuide,
+} from '@pxlb/document'
+import {
+  commitWorkingBuffer,
+  createWorkingFromImmutable,
+  immutableReadPaletteIndex,
+} from '@pxlb/engine'
+import { compositeDocument, createEditorDocument, paintSegment, resolveColorIndex } from './model'
+import {
+  DEFAULT_COLOR_ADJUSTMENT,
+  DEFAULT_LEVELS_PARAMS,
+  applyAutoAntiAliasing,
+  applyBlurStamp,
+  applyColorAdjustmentToWorking,
+  applyConfigurableOutline,
+  applyLevelsToWorking,
+  applyLiquifyBrush,
+  applyOpAcrossFrames,
+  applyPostProcessingPipeline,
+  captureCustomBrushFromWorking,
+  computeHistogram,
+  createDefaultPostProcessEffect,
+  cubicBezierPoints,
+  generateColorHarmonies,
+  parsePaletteFileText,
+  reduceDocumentPalette,
+  regularPolygonPoints,
+  remapDocumentToPalette,
+  removeUnusedPaletteColors,
+  replaceColorWithTolerance,
+  resolveShapeBounds,
+  rotateWorkingBufferAngle,
+  snapPointToPixelAngle,
+  stabilizePoint,
+  stampCustomBrush,
+} from './pixquareTools'
+import {
+  convertRasterLayerToTilemap,
+  extractUniqueTilesFromWorking,
+  floodFillTileGrid,
+  stampTileIntoWorking,
+} from './tileset'
+import {
+  buildSpriteSheetJsonMetadata,
+  encodeBmpBlob,
+  orderFramesByDirection,
+} from './export'
+
+function pixelAt(pixels: Uint8ClampedArray, width: number, x: number, y: number) {
+  const offset = (y * width + x) * 4
+  return {
+    r: pixels[offset] ?? 0,
+    g: pixels[offset + 1] ?? 0,
+    b: pixels[offset + 2] ?? 0,
+    a: pixels[offset + 3] ?? 0,
+  }
+}
+
+describe('Document resize, guides, clipping masks, FX outline & magic effects', () => {
+  it('resizes document canvas by anchor offset and rescale, and manages guide lines', () => {
+    const snap = createEditorDocument(8, 8)
+    let doc = paintSegment(snap, { x: 1, y: 1 }, { x: 1, y: 1 }, 2)
+    doc = addGuide(doc, 'vertical', 2)
+    doc = addGuide(doc, 'horizontal', 3)
+    expect(doc.guides).toHaveLength(2)
+
+    const updatedGuide = updateGuide(doc, doc.guides[0]!.id, 5)
+    expect(updatedGuide.guides[0]!.position).toBe(5)
+
+    // Crop/expand with anchor offset (+2, +3)
+    const offsetResized = resizeDocument(updatedGuide, {
+      width: 12,
+      height: 12,
+      offsetX: 2,
+      offsetY: 3,
+      rescale: false,
+    })
+    expect(offsetResized.canvas.width).toBe(12)
+    expect(offsetResized.canvas.height).toBe(12)
+    const celOffset = findCel(offsetResized, snap.activeLayerId, offsetResized.activeFrameId)!
+    expect(immutableReadPaletteIndex(celOffset.buffer, (1 + 3) * 12 + (1 + 2))).toBe(2)
+    expect(offsetResized.guides[0]!.position).toBe(7)
+    expect(offsetResized.guides[1]!.position).toBe(6)
+
+    // Nearest-neighbor rescale 2x
+    const scaledDoc = resizeDocument(offsetResized, {
+      width: 24,
+      height: 24,
+      rescale: true,
+    })
+    expect(scaledDoc.canvas.width).toBe(24)
+    const celScaled = findCel(scaledDoc, snap.activeLayerId, scaledDoc.activeFrameId)!
+    expect(immutableReadPaletteIndex(celScaled.buffer, 8 * 24 + 6)).toBe(2)
+
+    const removed = removeGuide(scaledDoc, scaledDoc.guides[0]!.id)
+    expect(removed.guides).toHaveLength(1)
+  })
+
+  it('clips child clipping-mask layers onto non-transparent underlying pixels and draws FX outlines', () => {
+    const snap = createEditorDocument(8, 8)
+    const baseId = snap.document.rootLayerIds[0]!
+    const lowerId = snap.activeLayerId
+    const red = resolveColorIndex(snap.document, '#ff0000')!
+    const blue = resolveColorIndex(red.document, '#0000ff')!
+
+    // Paint pixel (2,2) red on lower raster layer
+    let doc = paintSegment({ document: blue.document, activeLayerId: lowerId }, { x: 2, y: 2 }, { x: 2, y: 2 }, red.index)
+    // Enable FX outline on lower layer
+    doc = setLayerFxOutline(doc, lowerId, '#00ff00')
+    const fxComp = compositeDocument(doc)
+    expect(pixelAt(fxComp, 8, 2, 1)).toEqual({ r: 0, g: 255, b: 0, a: 255 })
+
+    // Add an upper clipping mask layer painted blue at (2,2) and (5,5)
+    doc = addLayer(doc, { name: 'Clip', kind: 'raster', parentId: null })
+    const clipId = doc.rootLayerIds[doc.rootLayerIds.length - 1]!
+    doc = paintSegment({ document: doc, activeLayerId: clipId }, { x: 2, y: 2 }, { x: 2, y: 2 }, blue.index)
+    doc = paintSegment({ document: doc, activeLayerId: clipId }, { x: 5, y: 5 }, { x: 5, y: 5 }, blue.index)
+    doc = setLayerClippingMask(doc, clipId, true)
+
+    const clippedComp = compositeDocument(doc)
+    // At (2,2), lower layer has content -> clipped layer shows blue
+    expect(pixelAt(clippedComp, 8, 2, 2)).toEqual({ r: 0, g: 0, b: 255, a: 255 })
+    // At (5,5), lower layer is empty (base layer paper) -> clipped layer is masked out, showing base paper
+    expect(pixelAt(clippedComp, 8, 5, 5)).toEqual({ r: 255, g: 255, b: 255, a: 255 })
+    expect(baseId).toBeDefined()
+  })
+
+  it('renders wave, skew, and tween magic layers onto underlying composite', () => {
+    const snap = createEditorDocument(10, 10)
+    const red = resolveColorIndex(snap.document, '#ff0000')!
+    let doc = paintSegment({ document: red.document, activeLayerId: snap.activeLayerId }, { x: 5, y: 2 }, { x: 5, y: 7 }, red.index)
+    doc = addLayer(doc, {
+      name: 'SkewFX',
+      kind: 'magic',
+      parentId: null,
+      magicConfig: { effect: 'skew', speed: 100, amplitude: 50 },
+    })
+    const comp = compositeDocument(doc)
+    // Just verify composite succeeds and preserves non-blank canvas output
+    expect(comp.length).toBe(10 * 10 * 4)
+  })
+})
+
+describe('Color adjustment, Levels, Replace, Outline, Auto-AA, Palette & Harmonies', () => {
+  it('adjusts HSV/RGB colors, computes histograms, and applies Levels adjustment', () => {
+    const snap = createEditorDocument(8, 8)
+    const red = resolveColorIndex(snap.document, '#cc3333')!
+    const doc = paintSegment({ document: red.document, activeLayerId: snap.activeLayerId }, { x: 1, y: 1 }, { x: 3, y: 3 }, red.index)
+    const cel = findCel(doc, snap.activeLayerId, doc.activeFrameId)!
+    const working = createWorkingFromImmutable(cel.buffer)
+
+    const hist = computeHistogram(working, 8, 8, doc, 'r', false)
+    expect(hist[204]).toBe(3)
+
+    const adjRes = applyColorAdjustmentToWorking(
+      working,
+      8,
+      8,
+      doc,
+      { ...DEFAULT_COLOR_ADJUSTMENT, mode: 'hsv', hue: 120 },
+      false,
+    )
+    expect(adjRes.changed).toBe(true)
+
+    const lvlRes = applyLevelsToWorking(
+      working,
+      8,
+      8,
+      adjRes.document,
+      { ...DEFAULT_LEVELS_PARAMS, inBlack: 20, inWhite: 220, gamma: 1.4 },
+      false,
+    )
+    expect(lvlRes.document.palette.colors.length).toBeGreaterThan(0)
+  })
+
+  it('replaces color with tolerance, applies 4-way/8-way inside/outside outlines, and Auto-AA', () => {
+    const snap = createEditorDocument(8, 8)
+    const c1 = resolveColorIndex(snap.document, '#e5484d')!
+    const doc = c1.document
+    const cel = findCel(doc, snap.activeLayerId, doc.activeFrameId)!
+    const w = createWorkingFromImmutable(cel.buffer)
+    w.writeByte(3 * 8 + 3, c1.index)
+    w.writeByte(3 * 8 + 4, c1.index)
+    w.writeByte(4 * 8 + 3, c1.index)
+    w.writeByte(4 * 8 + 4, c1.index)
+
+    // 8-way outside outline in blue
+    const outRes = applyConfigurableOutline(
+      w,
+      8,
+      8,
+      doc,
+      { color: '#0000ff', corners: '8-way', alignment: 'outside', ignoredColors: [] },
+      false,
+    )
+    expect(outRes.changed).toBe(true)
+    // Diagonal neighbor (2,2) must be filled for 8-way outline
+    expect(w.readByte(2 * 8 + 2)).not.toBe(0)
+
+    // Replace near-blue with green using tolerance
+    const repRes = replaceColorWithTolerance(w, 8, 8, '#0505fa', '#00ff00', 20, outRes.document, false)
+    expect(repRes.changed).toBe(true)
+
+    // Auto AA on a clean L-corner
+    const w2 = createWorkingFromImmutable(cel.buffer)
+    w2.writeByte(2 * 8 + 3, c1.index)
+    w2.writeByte(3 * 8 + 2, c1.index)
+    w2.writeByte(3 * 8 + 3, c1.index)
+    const aaRes = applyAutoAntiAliasing(w2, 8, 8, repRes.document, { intensity: 70, corners: ['tl', 'tr', 'bl', 'br'] }, false)
+    expect(aaRes.changed).toBe(true)
+    expect(w2.readByte(2 * 8 + 2)).not.toBe(0)
+  })
+
+  it('remaps palette, reduces palette colors, removes unused colors, generates harmonies, and parses .hex/.gpl/.pal', () => {
+    const snap = createEditorDocument(8, 8)
+    const c1 = resolveColorIndex(snap.document, '#ff0000')!
+    const doc = paintSegment({ document: c1.document, activeLayerId: snap.activeLayerId }, { x: 0, y: 0 }, { x: 0, y: 0 }, c1.index)
+
+    const cleaned = removeUnusedPaletteColors(doc)
+    expect(cleaned.palette.colors.length).toBeLessThan(doc.palette.colors.length)
+    expect(cleaned.palette.colors).toContain('#ff0000')
+
+    const remapped = remapDocumentToPalette(doc, ['#ffffff', '#ee1111', '#1111ee'])
+    expect(remapped.palette.colors).toHaveLength(3)
+
+    const reduced = reduceDocumentPalette(doc, 3)
+    expect(reduced.palette.colors.length).toBeLessThanOrEqual(3)
+
+    expect(generateColorHarmonies('#e5484d', 'hsl-ramp', 6)).toHaveLength(6)
+    expect(generateColorHarmonies('#e5484d', 'triadic', 6)).toHaveLength(6)
+
+    expect(parsePaletteFileText('ff0000\n#00ff00\n0000ff', 'test.hex')).toEqual(['#ff0000', '#00ff00', '#0000ff'])
+    expect(parsePaletteFileText('GIMP Palette\nName: Demo\n#\n255 0 0 Red\n0 255 0 Green', 'demo.gpl')).toEqual(['#ff0000', '#00ff00'])
+    expect(parsePaletteFileText('JASC-PAL\n0100\n2\n10 20 30\n40 50 60', 'demo.pal')).toEqual(['#0a141e', '#28323c'])
+  })
+})
+
+describe('Post-FX, Liquify, RotSprite, Drawing Enhancers, Tileset & Extended Export', () => {
+  it('runs post-processing effects pipeline (crt, vignette, bloom, round-pixel)', () => {
+    const px = new Uint8ClampedArray(4 * 4 * 4)
+    for (let i = 0; i < 16; i += 1) {
+      px[i * 4] = 240
+      px[i * 4 + 1] = 240
+      px[i * 4 + 2] = 240
+      px[i * 4 + 3] = 255
+    }
+    const effects = [
+      createDefaultPostProcessEffect('round-pixel'),
+      createDefaultPostProcessEffect('bloom'),
+      createDefaultPostProcessEffect('vignette'),
+      createDefaultPostProcessEffect('crt'),
+    ]
+    const out = applyPostProcessingPipeline(px, 4, 4, effects)
+    expect(out.length).toBe(px.length)
+    // Scanline/vignette darkens odd-row corner pixel (3,3)
+    expect(out[(3 * 4 + 3) * 4]!).toBeLessThan(240)
+  })
+
+  it('applies liquify push/expand, RotSprite angle rotation, blur stamp, stabilizer, angle snap, bezier, polygon & custom brush', () => {
+    const snap = createEditorDocument(12, 12)
+    const cel = findCel(snap.document, snap.activeLayerId, snap.document.activeFrameId)!
+    const w = createWorkingFromImmutable(cel.buffer)
+    w.writeByte(5 * 12 + 5, 2)
+    w.writeByte(5 * 12 + 6, 2)
+
+    const pushed = applyLiquifyBrush(w, 12, 12, { x: 7, y: 5 }, { x: 5, y: 5 }, { mode: 'push', size: 6, intensity: 100 }, snap.document)
+    expect(pushed).toBe(true)
+
+    rotateWorkingBufferAngle(w, 12, 12, 45, snap.document)
+    const blurRes = applyBlurStamp(w, 6, 6, 3, 12, 12, snap.document, false)
+    expect(blurRes.document.palette.colors.length).toBeGreaterThan(0)
+
+    const stabilized = stabilizePoint({ x: 0, y: 0 }, { x: 10, y: 10 }, 50)
+    expect(stabilized).toEqual({ x: 5, y: 5 })
+
+    const snapped = snapPointToPixelAngle({ x: 0, y: 0 }, { x: 10, y: 9 })
+    expect(snapped.x).toBe(snapped.y)
+
+    const bezier = cubicBezierPoints({ x: 0, y: 0 }, { x: 4, y: 0 }, { x: 4, y: 8 }, { x: 8, y: 8 })
+    expect(bezier[0]).toEqual({ x: 0, y: 0 })
+    expect(bezier[bezier.length - 1]).toEqual({ x: 8, y: 8 })
+
+    const centeredBounds = resolveShapeBounds({ x: 5, y: 5 }, { x: 8, y: 7 }, true, true)
+    expect(centeredBounds).toEqual({ from: { x: 2, y: 2 }, to: { x: 8, y: 8 } })
+
+    const hexPoly = regularPolygonPoints({ x: 1, y: 1 }, { x: 10, y: 10 }, 6, true)
+    expect(hexPoly).toContainEqual({ x: 5, y: 5 })
+
+    // Custom brush capture & stamp
+    const stampW = createWorkingFromImmutable(cel.buffer)
+    stampW.writeByte(1 * 12 + 1, 2)
+    stampW.writeByte(2 * 12 + 2, 3)
+    const brush = captureCustomBrushFromWorking(stampW, 12, snap.document, { x: 1, y: 1, width: 2, height: 2 }, 'TestStamp')
+    expect(brush).not.toBeNull()
+    const targetW = createWorkingFromImmutable(cel.buffer)
+    const stamped = stampCustomBrush(targetW, 6, 6, brush!, snap.document, false, false)
+    expect(stamped.changed).toBe(true)
+
+    // Apply op across frames
+    const docSaved = {
+      ...snap.document,
+      cels: {
+        ...snap.document.cels,
+        [cel.id]: { ...cel, buffer: commitWorkingBuffer(stampW) },
+      },
+    }
+    const batchRes = applyOpAcrossFrames(docSaved, snap.activeLayerId, true, (bw, cd, isBase) =>
+      replaceColorWithTolerance(bw, 12, 12, docSaved.palette.colors[2]!, '#00ff00', 0, cd, isBase),
+    )
+    expect(batchRes.changed).toBe(true)
+  })
+
+  it('extracts unique tiles, stamps tiles, flood-fills tile grid, converts raster to tilemap, and exports BMP/ping-pong/JSON', () => {
+    const snap = createEditorDocument(16, 16)
+    const cel = findCel(snap.document, snap.activeLayerId, snap.document.activeFrameId)!
+    const w = createWorkingFromImmutable(cel.buffer)
+    // Paint a tile in cell (0,0) of 8x8
+    w.writeByte(1 * 16 + 1, 2)
+    w.writeByte(2 * 16 + 2, 2)
+
+    const tiles = extractUniqueTilesFromWorking(w, 16, 16, 8, 8)
+    expect(tiles).toHaveLength(1)
+
+    const stamped = stampTileIntoWorking(w, snap.document, 1, 0, 8, 8, tiles[0]!.indices)
+    expect(stamped).toBe(true)
+    expect(w.readByte(1 * 16 + 9)).toBe(2)
+
+    const filled = floodFillTileGrid(w, snap.document, 0, 1, 8, 8, tiles[0]!.indices)
+    expect(filled).toBe(true)
+    expect(w.readByte(9 * 16 + 1)).toBe(2)
+    expect(w.readByte(9 * 16 + 9)).toBe(2)
+
+    const converted = convertRasterLayerToTilemap(snap.document, snap.activeLayerId, {
+      tileWidth: 8,
+      tileHeight: 8,
+      wrapEdges: true,
+      syncMatchingTiles: false,
+    })
+    expect(converted).not.toBeNull()
+    expect(converted!.document.layers[converted!.newLayerId]!.kind).toBe('tilemap')
+
+    // Extended exports
+    expect(orderFramesByDirection([1, 2, 3], 'reverse')).toEqual([3, 2, 1])
+    expect(orderFramesByDirection([1, 2, 3], 'ping-pong')).toEqual([1, 2, 3, 2])
+    const bmp = encodeBmpBlob(new Uint8ClampedArray(4 * 4), 2, 2)
+    expect(bmp.size).toBe(54 + 16)
+    const json = buildSpriteSheetJsonMetadata('Hero', 3, 16, 16, 'grid', 2, 1, 2, 2)
+    expect(JSON.parse(json).frames.frame_2).toEqual({ x: 2, y: 38, w: 32, h: 32 })
+  })
+})

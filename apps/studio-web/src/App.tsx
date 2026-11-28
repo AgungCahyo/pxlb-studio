@@ -10,20 +10,26 @@ import {
 import {
   addFrame,
   addFrameTag,
+  addGuide,
   duplicateFrame,
   findCel,
   getAllFrameTags,
   linkCel,
   moveLayer,
   removeFrameTag,
+  removeGuide,
   renameLayer,
+  resizeDocument,
   setActiveFrame,
+  setCelBuffer,
   setCelCustomData,
   setCelOpacity,
   setCelZIndexOverride,
   setLayerAlphaLock,
+  setLayerClippingMask,
   setLayerCollapsed,
   setLayerColorTag,
+  setLayerFxOutline,
   setLayerLinkOnDuplicate,
   setLayerLocked,
   setLayerMetadata,
@@ -35,6 +41,7 @@ import {
   type LayerKind,
   type MagicLayerConfig,
   type ProjectDocument,
+  type ReferenceLayerConfig,
   type TilemapLayerConfig,
 } from '@pxlb/document'
 import {
@@ -83,12 +90,14 @@ import {
   filterPixelPerfect,
   flipWorkingBuffer,
   groupLayersInDocument,
+  hexToRgb,
   invertEditorSelection,
   isBaseLayer,
   linePoints,
   linkSelectedCels,
   mergeLayerDown,
   mergeSelectedLayers,
+  nearestPaletteIndexForRgb,
   pasteCelsFromClipboard,
   pasteClipboardIntoWorking,
   pasteFramesFromClipboard,
@@ -104,6 +113,7 @@ import {
   replaceDocumentPalette,
   resolveColorIndex,
   resolveStrokeOpacityParams,
+  rgbToHex,
   rotateWorkingBuffer90,
   sampleComposite,
   screenToPixel,
@@ -140,30 +150,55 @@ import {
   type ToolId,
 } from './editor/model'
 import {
+  applyWatermarkRgba,
+  buildSpriteSheetJsonMetadata,
   computeTrimBounds,
   cropRgba,
   downloadBlob,
   encodeAnimatedGifBlob,
+  encodeImageByFormat,
   encodePng,
   encodeSpriteSheetPng,
   exportFilename,
+  orderFramesByDirection,
   pngFilename,
   scaleRgbaNearest,
 } from './editor/export'
-import { drawEditorCanvas } from './editor/render'
+import {
+  drawEditorCanvas,
+  type CustomGridOptions,
+  type DrawCanvasOptions,
+  type IsometricGridOptions,
+  type PerspectiveGuideOptions,
+} from './editor/render'
 import { Icon, type IconName } from './editor/icons'
 import {
   deleteProjectFromGallery,
   deserializeDocument,
+  duplicateProjectInGallery,
+  emptyTrash,
+  loadCustomBrushes,
   loadGalleryEntries,
+  loadToolPresets,
+  loadTrashEntries,
   loadWorkspacePrefs,
+  permanentlyDeleteFromTrash,
+  renameProjectInGallery,
+  restoreProjectFromTrash,
+  saveCustomBrushes,
   saveProjectToGallery,
+  saveToolPresets,
   saveWorkspacePrefs,
   serializeDocument,
   type SavedProjectEntry,
 } from './editor/persistence'
 import { ColorPickerModal } from './editor/components/ColorPickerModal'
-import { ExportModal, type PngExportOptions, type SpriteSheetExportOptions } from './editor/components/ExportModal'
+import {
+  ExportModal,
+  type GifExportOptions,
+  type PngExportOptions,
+  type SpriteSheetExportOptions,
+} from './editor/components/ExportModal'
 import { SettingsModal, type WorkspacePreferences } from './editor/components/SettingsModal'
 import { GalleryOverlay } from './editor/components/GalleryOverlay'
 import { TimelinePanel } from './editor/components/TimelinePanel'
@@ -190,6 +225,55 @@ import {
   type GestureConfig,
   type ReferenceImage,
 } from './editor/components/FloatingPanels'
+import {
+  AdditionalToolsModal,
+  type AdditionalToolTab,
+} from './editor/components/AdditionalToolsModal'
+import {
+  CanvasResizeDialog,
+  GuideLinesGridsDialog,
+  ToolPresetsPopover,
+  type ToolPreset,
+} from './editor/components/CanvasToolsDialogs'
+import { TilesetPanel, type TileToolMode } from './editor/components/TilesetPanel'
+import { HandyJoystick, type JoystickQuickAction } from './editor/components/HandyJoystick'
+import {
+  applyAutoAntiAliasing,
+  applyBlurStamp,
+  applyColorAdjustmentToWorking,
+  applyConfigurableOutline,
+  applyLevelsToWorking,
+  applyLiquifyBrush,
+  applyOpAcrossFrames,
+  applyPostProcessingPipeline,
+  captureCustomBrushFromWorking,
+  computeHistogram,
+  cubicBezierPoints,
+  rasterizeTextToWorking,
+  reduceDocumentPalette,
+  regularPolygonPoints,
+  remapDocumentToPalette,
+  removeUnusedPaletteColors,
+  replaceColorWithTolerance,
+  resolveShapeBounds,
+  rotateWorkingBufferAngle,
+  snapPointToPixelAngle,
+  stabilizePoint,
+  stampCustomBrush,
+  type CustomBrushStamp,
+  type LevelsChannel,
+  type LiquifyMode,
+  type PostProcessEffect,
+} from './editor/pixquareTools'
+import {
+  convertRasterLayerToTilemap,
+  exportTilesetPngBlob,
+  extractTileAtGrid,
+  extractUniqueTilesFromWorking,
+  floodFillTileGrid,
+  stampTileIntoWorking,
+  type ExtractedTile,
+} from './editor/tileset'
 
 interface StrokeSession {
   readonly working: WorkingPixelBuffer
@@ -254,6 +338,7 @@ const TOOL_ICON_MAP: Record<ToolId, IconName> = {
   fill: 'fill',
   eyedropper: 'eyedropper',
   pan: 'hand',
+  liquify: 'liquify',
 }
 
 const TOOL_LABELS: Record<ToolId, string> = {
@@ -261,11 +346,12 @@ const TOOL_LABELS: Record<ToolId, string> = {
   brush: 'Brush — draw with the active color',
   eraser: 'Eraser — Paper on Base, transparent on upper layers',
   line: 'Line — drag to draw a straight line',
-  rect: 'Shape — draw rectangle or ellipse',
+  rect: 'Shape — draw rectangle, ellipse, or polygon',
   selection: 'Selection — drag marquee to select pixels',
   fill: 'Fill — flood fill contiguous area',
   eyedropper: 'Eyedropper — sample the visible composite',
   pan: 'Hand — drag to pan',
+  liquify: 'Liquify — push, expand, or shrink pixels',
 }
 
 const DEFAULT_PREFS: WorkspacePreferences = {
@@ -296,6 +382,7 @@ const DEFAULT_PREFS: WorkspacePreferences = {
     forward: 1,
     opacity: 35,
   },
+  layerFlashEnabled: true,
 }
 
 export default function App() {
@@ -371,6 +458,61 @@ export default function App() {
   const [referenceOpen, setReferenceOpen] = useState(false)
   const [contextOpen, setContextOpen] = useState(true)
   const [resetTick, setResetTick] = useState(0)
+
+  // New Pixquare dialogs, panels & tool options
+  const [additionalToolsOpen, setAdditionalToolsOpen] = useState(false)
+  const [additionalToolsTab, setAdditionalToolsTab] = useState<AdditionalToolTab>('color-adjustment')
+  const [resizeDialogOpen, setResizeDialogOpen] = useState(false)
+  const [guidesDialogOpen, setGuidesDialogOpen] = useState(false)
+  const [presetsDialogOpen, setPresetsDialogOpen] = useState(false)
+  const [tilesetOpen, setTilesetOpen] = useState(false)
+  const [handyJoystickOpen, setHandyJoystickOpen] = useState(false)
+
+  const [postProcessing, setPostProcessing] = useState<PostProcessEffect[]>([])
+  const [animationSpeedMultiplier, setAnimationSpeedMultiplier] = useState(1)
+  const [levelsChannel, setLevelsChannel] = useState<LevelsChannel>('rgb')
+
+  const [customGrid, setCustomGrid] = useState<CustomGridOptions>({
+    enabled: false,
+    width: 8,
+    height: 8,
+    offsetX: 0,
+    offsetY: 0,
+    color: '#38bdf8',
+  })
+  const [isometricGrid, setIsometricGrid] = useState<IsometricGridOptions>({
+    enabled: false,
+    size: 16,
+    color: '#a855f7',
+  })
+  const [perspectiveGuides, setPerspectiveGuides] = useState<PerspectiveGuideOptions>({
+    enabled: false,
+    lineCount: 12,
+    color: '#f59e0b',
+    points: [{ id: 'vp-1', x: 16, y: 16 }],
+  })
+  const [snapToGuides, setSnapToGuides] = useState(true)
+
+  const [stabilizer, setStabilizer] = useState(0)
+  const [perfectAngle, setPerfectAngle] = useState(false)
+  const [lineCurveMode, setLineCurveMode] = useState(false)
+  const [polygonSides, setPolygonSides] = useState(5)
+  const [shapePerfectRatio, setShapePerfectRatio] = useState(false)
+  const [shapeCenterOrigin, setShapeCenterOrigin] = useState(false)
+  const [liquifyMode, setLiquifyMode] = useState<LiquifyMode>('push')
+  const [liquifyIntensity] = useState(65)
+  const [rotAngleDeg, setRotAngleDeg] = useState(15)
+
+  const [toolPresets, setToolPresets] = useState<ToolPreset[]>(() => loadToolPresets<ToolPreset>())
+  const [customBrushes, setCustomBrushes] = useState<CustomBrushStamp[]>(() =>
+    loadCustomBrushes<CustomBrushStamp>(),
+  )
+  const [activeCustomBrushId, setActiveCustomBrushId] = useState<string | null>(null)
+  const [paletteLocked, setPaletteLocked] = useState(false)
+  const [trashEntries, setTrashEntries] = useState<SavedProjectEntry[]>(() => loadTrashEntries())
+  const [tileToolMode, setTileToolMode] = useState<TileToolMode>('pixel')
+  const [autoNewTiles, setAutoNewTiles] = useState(true)
+  const [activeTile, setActiveTile] = useState<ExtractedTile | null>(null)
 
   const [isPlaying, setIsPlaying] = useState(false)
   const [previewPlaying, setPreviewPlaying] = useState(false)
@@ -489,6 +631,24 @@ export default function App() {
   const toastTimerRef = useRef<number | null>(null)
   const activeTagIdRef = useRef(activeTagId)
   const activeLayerOpacityRef = useRef(100)
+  const stabilizerRef = useRef(stabilizer)
+  const perfectAngleRef = useRef(perfectAngle)
+  const lineCurveModeRef = useRef(lineCurveMode)
+  const polygonSidesRef = useRef(polygonSides)
+  const shapePerfectRatioRef = useRef(shapePerfectRatio)
+  const shapeCenterOriginRef = useRef(shapeCenterOrigin)
+  const liquifyModeRef = useRef(liquifyMode)
+  const liquifyIntensityRef = useRef(liquifyIntensity)
+  const paletteLockedRef = useRef(paletteLocked)
+  const snapToGuidesRef = useRef(snapToGuides)
+  const customBrushesRef = useRef(customBrushes)
+  const activeCustomBrushIdRef = useRef(activeCustomBrushId)
+  const tileToolModeRef = useRef(tileToolMode)
+  const activeTileRef = useRef(activeTile)
+  const customGridRef = useRef(customGrid)
+  const isometricGridRef = useRef(isometricGrid)
+  const perspectiveGuidesRef = useRef(perspectiveGuides)
+  const postProcessingRef = useRef(postProcessing)
 
   useEffect(() => { zoomRef.current = zoom }, [zoom])
   useEffect(() => { panStateRef.current = pan }, [pan])
@@ -508,6 +668,26 @@ export default function App() {
   useEffect(() => { historyRef.current = history }, [history])
   useEffect(() => { symmetryOpenRef.current = symmetryOpen }, [symmetryOpen])
   useEffect(() => { activeTagIdRef.current = activeTagId }, [activeTagId])
+  useEffect(() => { stabilizerRef.current = stabilizer }, [stabilizer])
+  useEffect(() => { perfectAngleRef.current = perfectAngle }, [perfectAngle])
+  useEffect(() => { lineCurveModeRef.current = lineCurveMode }, [lineCurveMode])
+  useEffect(() => { polygonSidesRef.current = polygonSides }, [polygonSides])
+  useEffect(() => { shapePerfectRatioRef.current = shapePerfectRatio }, [shapePerfectRatio])
+  useEffect(() => { shapeCenterOriginRef.current = shapeCenterOrigin }, [shapeCenterOrigin])
+  useEffect(() => { liquifyModeRef.current = liquifyMode }, [liquifyMode])
+  useEffect(() => { liquifyIntensityRef.current = liquifyIntensity }, [liquifyIntensity])
+  useEffect(() => { paletteLockedRef.current = paletteLocked }, [paletteLocked])
+  useEffect(() => { snapToGuidesRef.current = snapToGuides }, [snapToGuides])
+  useEffect(() => { customBrushesRef.current = customBrushes }, [customBrushes])
+  useEffect(() => { activeCustomBrushIdRef.current = activeCustomBrushId }, [activeCustomBrushId])
+  useEffect(() => { tileToolModeRef.current = tileToolMode }, [tileToolMode])
+  useEffect(() => { activeTileRef.current = activeTile }, [activeTile])
+  useEffect(() => { customGridRef.current = customGrid }, [customGrid])
+  useEffect(() => { isometricGridRef.current = isometricGrid }, [isometricGrid])
+  useEffect(() => { perspectiveGuidesRef.current = perspectiveGuides }, [perspectiveGuides])
+  useEffect(() => { postProcessingRef.current = postProcessing }, [postProcessing])
+  useEffect(() => { saveToolPresets(toolPresets) }, [toolPresets])
+  useEffect(() => { saveCustomBrushes(customBrushes) }, [customBrushes])
   useEffect(() => {
     if (tool !== 'selection' || selectionType !== 'polygon') {
       polygonDraftRef.current = []
@@ -597,33 +777,95 @@ export default function App() {
     activeLayerOpacityRef.current = activeLayerOpacity
   }, [activeLayerOpacity])
 
-  const composite = useMemo(
-    () => compositeWithOnionSkin(effectiveDocumentModel, prefs.onionSkin),
-    [effectiveDocumentModel, prefs.onionSkin],
-  )
+  const composite = useMemo(() => {
+    const base = compositeWithOnionSkin(effectiveDocumentModel, prefs.onionSkin)
+    return postProcessing.some((e) => e.enabled)
+      ? applyPostProcessingPipeline(base, width, height, postProcessing)
+      : base
+  }, [effectiveDocumentModel, prefs.onionSkin, postProcessing, width, height])
 
   const previewComposite = useMemo(() => {
     if (!previewPlaying || effectiveDocumentModel.frames.length <= 1) return composite
     const frame = effectiveDocumentModel.frames[previewFrameIdx % effectiveDocumentModel.frames.length]
-    return frame !== undefined ? compositeDocument(effectiveDocumentModel, frame.id) : composite
-  }, [composite, effectiveDocumentModel, previewPlaying, previewFrameIdx])
+    const raw = frame !== undefined ? compositeDocument(effectiveDocumentModel, frame.id) : composite
+    return postProcessing.some((e) => e.enabled)
+      ? applyPostProcessingPipeline(raw, width, height, postProcessing)
+      : raw
+  }, [composite, effectiveDocumentModel, previewPlaying, previewFrameIdx, postProcessing, width, height])
+
+  const getCanvasRenderOptions = useCallback((): DrawCanvasOptions => {
+    const doc = historyRef.current.present.document
+    const layer = doc.layers[historyRef.current.present.activeLayerId]
+    const tileGrid =
+      layer?.kind === 'tilemap' && layer.tilemapConfig !== undefined
+        ? { tileWidth: layer.tilemapConfig.tileWidth, tileHeight: layer.tilemapConfig.tileHeight }
+        : null
+    return {
+      showPixelGrid: prefsRef.current.showPixelGrid,
+      gridThreshold: prefsRef.current.gridThreshold,
+      tiledMode: prefsRef.current.tiledMode,
+      checkerLight: prefsRef.current.theme === 'pixquare-classic',
+      tileGrid,
+      customGrid: customGridRef.current,
+      isometricGrid: isometricGridRef.current,
+      perspectiveGuides: perspectiveGuidesRef.current,
+      guides: doc.guides,
+    }
+  }, [])
+
+  const renderCompositeToCanvas = useCallback(
+    (pixels: Uint8ClampedArray) => {
+      const canvas = canvasRef.current
+      if (canvas === null) return
+      const processed = postProcessingRef.current.some((e) => e.enabled)
+        ? applyPostProcessingPipeline(pixels, width, height, postProcessingRef.current)
+        : pixels
+      drawEditorCanvas(canvas, processed, width, height, zoomRef.current, getCanvasRenderOptions())
+    },
+    [width, height, getCanvasRenderOptions],
+  )
 
   useEffect(() => {
     const canvas = canvasRef.current
     if (canvas === null) return
+    const layer = effectiveDocumentModel.layers[snapshot.activeLayerId]
+    const tileGrid =
+      layer?.kind === 'tilemap' && layer.tilemapConfig !== undefined
+        ? { tileWidth: layer.tilemapConfig.tileWidth, tileHeight: layer.tilemapConfig.tileHeight }
+        : null
     drawEditorCanvas(canvas, composite, width, height, zoom, {
       showPixelGrid: prefs.showPixelGrid,
       gridThreshold: prefs.gridThreshold,
       tiledMode: prefs.tiledMode,
       checkerLight: prefs.theme === 'pixquare-classic',
+      tileGrid,
+      customGrid,
+      isometricGrid,
+      perspectiveGuides,
+      guides: effectiveDocumentModel.guides,
     })
-  }, [composite, width, height, zoom, prefs.showPixelGrid, prefs.gridThreshold, prefs.tiledMode, prefs.theme])
+  }, [
+    composite,
+    effectiveDocumentModel,
+    snapshot.activeLayerId,
+    width,
+    height,
+    zoom,
+    prefs.showPixelGrid,
+    prefs.gridThreshold,
+    prefs.tiledMode,
+    prefs.theme,
+    customGrid,
+    isometricGrid,
+    perspectiveGuides,
+  ])
 
-  // Main animation playback timer (respects active frame tag loop range when selected)
+  // Main animation playback timer (respects active frame tag loop range and speed multiplier)
   useEffect(() => {
     if (!isPlaying || documentModel.frames.length <= 1) return
     const currentFrame = documentModel.frames.find((f) => f.id === documentModel.activeFrameId)
-    const delay = currentFrame?.durationMs ?? 120
+    const rawDelay = currentFrame?.durationMs ?? 120
+    const delay = Math.max(16, Math.round(rawDelay / Math.max(0.2, animationSpeedMultiplier)))
     const timer = window.setTimeout(() => {
       setHistory((current) => {
         const doc = current.present.document
@@ -649,18 +891,19 @@ export default function App() {
       })
     }, delay)
     return () => window.clearTimeout(timer)
-  }, [isPlaying, documentModel.activeFrameId, documentModel.frames])
+  }, [isPlaying, documentModel.activeFrameId, documentModel.frames, animationSpeedMultiplier])
 
   // Independent Preview animation timer
   useEffect(() => {
     if (!previewPlaying || documentModel.frames.length <= 1) return
     const frame = documentModel.frames[previewFrameIdx % documentModel.frames.length]
-    const delay = frame?.durationMs ?? 120
+    const rawDelay = frame?.durationMs ?? 120
+    const delay = Math.max(16, Math.round(rawDelay / Math.max(0.2, animationSpeedMultiplier)))
     const timer = window.setTimeout(() => {
       setPreviewFrameIdx((idx) => (idx + 1) % documentModel.frames.length)
     }, delay)
     return () => window.clearTimeout(timer)
-  }, [previewPlaying, previewFrameIdx, documentModel.frames])
+  }, [previewPlaying, previewFrameIdx, documentModel.frames, animationSpeedMultiplier])
 
   const commitDocument = useCallback(
     (next: EditorSnapshot | ProjectDocument, label: string) => {
@@ -1098,7 +1341,19 @@ export default function App() {
     const zeroOpacityErase =
       rawOpacity <= 0 && (activeTool === 'brush' || activeTool === 'line' || activeTool === 'rect')
     const initialErasing = activeTool === 'eraser' || zeroOpacityErase
-    const resolution = initialErasing ? null : resolveColorIndex(current.document, activeColor)
+    let resolution = initialErasing ? null : resolveColorIndex(current.document, activeColor)
+    if (!initialErasing && paletteLockedRef.current) {
+      const existingIdx = current.document.palette.colors.findIndex(
+        (c) => c.toLowerCase() === activeColor.toLowerCase(),
+      )
+      if (existingIdx >= 0) {
+        resolution = { document: current.document, index: existingIdx }
+      } else {
+        const rgb = hexToRgb(activeColor)
+        const nearest = nearestPaletteIndexForRgb(current.document.palette, rgb.r, rgb.g, rgb.b)
+        resolution = { document: current.document, index: nearest }
+      }
+    }
     const opacityParams = resolveStrokeOpacityParams(
       activeTool,
       rawOpacity,
@@ -1109,19 +1364,22 @@ export default function App() {
       return
     }
     const erasing = opacityParams.actingAsEraser
+    let colorDocument = resolution?.document ?? current.document
     const paletteIndex = opacityParams.paletteIndex
-    const colorDocument = resolution?.document ?? current.document
     const size = brushSizeRef.current
     const opacity = opacityParams.opacity
     const activeBrushMode = erasing
       ? brushModeRef.current === 'round'
         ? 'round'
-        : 'square'
+        : brushModeRef.current === 'custom'
+          ? 'custom'
+          : 'square'
       : brushModeRef.current
     const activeDither = ditherPatternRef.current
     const activeShading = erasing ? 'off' : shadingModeRef.current
     const selectionMask = selectionRef.current?.mask ?? null
-    const alphaLock = (layer?.alphaLock ?? false) && !isBaseLayer(colorDocument, current.activeLayerId)
+    const isBase = isBaseLayer(colorDocument, current.activeLayerId)
+    const alphaLock = (layer?.alphaLock ?? false) && !isBase
     const working = createWorkingFromImmutable(cel.buffer)
     const isShape = activeTool === 'line' || activeTool === 'rect'
     const isContour = activeTool === 'brush' && activeBrushMode === 'contour'
@@ -1132,9 +1390,26 @@ export default function App() {
       (activeBrushMode === 'square' || activeBrushMode === 'round')
     const needsBase = isShape || isPixelPerfect || isContour
     const baseWorking = needsBase ? createWorkingFromImmutable(cel.buffer) : null
+    const customStamp =
+      activeBrushMode === 'custom'
+        ? (customBrushesRef.current.find((b) => b.id === activeCustomBrushIdRef.current) ??
+            customBrushesRef.current[0] ??
+            null)
+        : null
 
     if (pixelInsideDocument(colorDocument, point)) {
-      if (activeTool === 'rect') {
+      if (activeTool === 'liquify') {
+        applyLiquifyBrush(
+          working,
+          colorDocument.canvas.width,
+          colorDocument.canvas.height,
+          point,
+          point,
+          { mode: liquifyModeRef.current, size, intensity: liquifyIntensityRef.current },
+          colorDocument,
+          selectionMask,
+        )
+      } else if (activeTool === 'rect') {
         const targets = applySymmetryPoint(
           point,
           symmetryGroupsRef.current,
@@ -1148,6 +1423,31 @@ export default function App() {
           if (alphaLock && working.readByte(offset) === 0) continue
           writePaletteIndex(working, offset, paletteIndex, colorDocument.palette)
         }
+      } else if (activeTool === 'brush' && activeBrushMode === 'blur') {
+        const res = applyBlurStamp(
+          working,
+          point.x,
+          point.y,
+          size,
+          colorDocument.canvas.width,
+          colorDocument.canvas.height,
+          colorDocument,
+          isBase,
+          selectionMask,
+        )
+        colorDocument = res.document
+      } else if (activeBrushMode === 'custom' && customStamp !== null) {
+        const res = stampCustomBrush(
+          working,
+          point.x,
+          point.y,
+          customStamp,
+          colorDocument,
+          alphaLock,
+          erasing,
+          selectionMask,
+        )
+        colorDocument = res.document
       } else {
         paintWithSymmetry(
           working,
@@ -1180,15 +1480,23 @@ export default function App() {
       ? zeroOpacityErase
         ? 'Erase (0% opacity)'
         : 'Erase'
-      : activeTool === 'line'
-        ? 'Line'
-        : activeTool === 'rect'
-          ? 'Rectangle'
-          : isContour
-            ? 'Contour fill'
-            : activeShading !== 'off'
-              ? `Shade (${activeShading})`
-              : 'Brush stroke'
+      : activeTool === 'liquify'
+        ? `Liquify (${liquifyModeRef.current})`
+        : activeTool === 'line'
+          ? lineCurveModeRef.current
+            ? 'Bezier Curve'
+            : 'Line'
+          : activeTool === 'rect'
+            ? shapeModeRef.current.startsWith('polygon')
+              ? 'Polygon'
+              : 'Shape'
+            : activeBrushMode === 'blur'
+              ? 'Blur stroke'
+              : isContour
+                ? 'Contour fill'
+                : activeShading !== 'off'
+                  ? `Shade (${activeShading})`
+                  : 'Brush stroke'
 
     strokeRef.current = {
       working,
@@ -1213,22 +1521,29 @@ export default function App() {
       last: point,
     }
 
-    const canvas = canvasRef.current
-    if (canvas !== null) {
-      const preview = compositor.renderPreview()
-      drawEditorCanvas(canvas, preview, width, height, zoom, {
-        showPixelGrid: prefsRef.current.showPixelGrid,
-        gridThreshold: prefsRef.current.gridThreshold,
-        tiledMode: prefsRef.current.tiledMode,
-        checkerLight: prefsRef.current.theme === 'pixquare-classic',
-      })
-    }
+    renderCompositeToCanvas(compositor.renderPreview())
   }
 
-  function continueStroke(point: Point): void {
+  function snapPointWithGuides(pt: Point, doc: ProjectDocument): Point {
+    if (!snapToGuidesRef.current || doc.guides.length === 0) return pt
+    let sx = pt.x
+    let sy = pt.y
+    for (const g of doc.guides) {
+      if (g.orientation === 'vertical' && Math.abs(pt.x - g.position) <= 2) sx = g.position
+      if (g.orientation === 'horizontal' && Math.abs(pt.y - g.position) <= 2) sy = g.position
+    }
+    return { x: sx, y: sy }
+  }
+
+  function continueStroke(rawPoint: Point): void {
     const session = strokeRef.current
     if (session === null) return
     const { width: docWidth, height: docHeight } = session.colorDocument.canvas
+    const point =
+      (session.tool === 'brush' || session.tool === 'eraser') && stabilizerRef.current > 0
+        ? stabilizePoint(session.last, rawPoint, stabilizerRef.current)
+        : rawPoint
+
     const stampOpts = {
       shape: session.brushMode === 'contour' ? ('square' as const) : session.brushMode,
       ditherPattern: session.ditherPattern,
@@ -1237,9 +1552,57 @@ export default function App() {
     }
     let painted = false
 
-    if (session.tool === 'line' && session.baseWorking !== null) {
+    if (session.tool === 'liquify') {
+      const targets = applySymmetryPoint(
+        point,
+        symmetryGroupsRef.current,
+        symmetryOpenRef.current,
+      )
+      const prevTargets = applySymmetryPoint(
+        session.last,
+        symmetryGroupsRef.current,
+        symmetryOpenRef.current,
+      )
+      for (let i = 0; i < targets.length; i += 1) {
+        const tp = targets[i]!
+        const pp = prevTargets[i] ?? session.last
+        if (
+          applyLiquifyBrush(
+            session.working,
+            docWidth,
+            docHeight,
+            tp,
+            pp,
+            {
+              mode: liquifyModeRef.current,
+              size: session.brushSize,
+              intensity: liquifyIntensityRef.current,
+            },
+            session.colorDocument,
+            session.selectionMask,
+          )
+        ) {
+          painted = true
+        }
+      }
+      painted = true
+    } else if (session.tool === 'line' && session.baseWorking !== null) {
       session.working.copyFrom(session.baseWorking)
-      for (const sample of linePoints(session.origin, point)) {
+      let targetEnd = snapPointWithGuides(point, session.colorDocument)
+      if (perfectAngleRef.current) {
+        targetEnd = snapPointToPixelAngle(session.origin, targetEnd)
+      }
+      let samples: Point[]
+      if (lineCurveModeRef.current) {
+        const dx = targetEnd.x - session.origin.x
+        const dy = targetEnd.y - session.origin.y
+        const c1 = { x: Math.round(session.origin.x + dx * 0.33 - dy * 0.28), y: Math.round(session.origin.y + dy * 0.33 + dx * 0.28) }
+        const c2 = { x: Math.round(session.origin.x + dx * 0.66 - dy * 0.28), y: Math.round(session.origin.y + dy * 0.66 + dx * 0.28) }
+        samples = cubicBezierPoints(session.origin, c1, c2, targetEnd)
+      } else {
+        samples = linePoints(session.origin, targetEnd)
+      }
+      for (const sample of samples) {
         if (
           paintWithSymmetry(
             session.working,
@@ -1260,14 +1623,25 @@ export default function App() {
       painted = true
     } else if (session.tool === 'rect' && session.baseWorking !== null) {
       session.working.copyFrom(session.baseWorking)
+      const snappedTo = snapPointWithGuides(point, session.colorDocument)
+      const bounds = resolveShapeBounds(
+        session.origin,
+        snappedTo,
+        shapePerfectRatioRef.current,
+        shapeCenterOriginRef.current,
+      )
       const samples =
         session.shapeMode === 'rect-outline'
-          ? rectOutlinePoints(session.origin, point)
+          ? rectOutlinePoints(bounds.from, bounds.to)
           : session.shapeMode === 'rect-filled'
-            ? rectFilledPoints(session.origin, point)
+            ? rectFilledPoints(bounds.from, bounds.to)
             : session.shapeMode === 'ellipse-outline'
-              ? ellipsePoints(session.origin, point, false)
-              : ellipsePoints(session.origin, point, true)
+              ? ellipsePoints(bounds.from, bounds.to, false)
+              : session.shapeMode === 'ellipse-filled'
+                ? ellipsePoints(bounds.from, bounds.to, true)
+                : session.shapeMode === 'polygon-outline'
+                  ? regularPolygonPoints(bounds.from, bounds.to, polygonSidesRef.current, false)
+                  : regularPolygonPoints(bounds.from, bounds.to, polygonSidesRef.current, true)
 
       for (const sample of samples) {
         const targets = applySymmetryPoint(
@@ -1290,6 +1664,39 @@ export default function App() {
         }
       }
       painted = true
+    } else if (session.brushMode === 'blur') {
+      const isBase = isBaseLayer(session.colorDocument, historyRef.current.present.activeLayerId)
+      for (const sample of linePoints(session.last, point)) {
+        const res = applyBlurStamp(
+          session.working,
+          sample.x,
+          sample.y,
+          session.brushSize,
+          docWidth,
+          docHeight,
+          session.colorDocument,
+          isBase,
+          session.selectionMask,
+        )
+        if (res.changed) painted = true
+      }
+    } else if (session.brushMode === 'custom') {
+      const stamp =
+        customBrushesRef.current.find((b) => b.id === activeCustomBrushIdRef.current) ??
+        customBrushesRef.current[0]
+      if (stamp !== undefined) {
+        const res = stampCustomBrush(
+          session.working,
+          point.x,
+          point.y,
+          stamp,
+          session.colorDocument,
+          session.alphaLock,
+          session.tool === 'eraser',
+          session.selectionMask,
+        )
+        if (res.changed) painted = true
+      }
     } else if (session.pixelPerfect && session.baseWorking !== null) {
       for (const pt of linePoints(session.last, point)) {
         const prev = session.rawPoints[session.rawPoints.length - 1]
@@ -1346,16 +1753,7 @@ export default function App() {
     session.last = point
 
     if (painted) {
-      const canvas = canvasRef.current
-      if (canvas !== null) {
-        const preview = session.compositor.renderPreview()
-        drawEditorCanvas(canvas, preview, width, height, zoom, {
-          showPixelGrid: prefsRef.current.showPixelGrid,
-          gridThreshold: prefsRef.current.gridThreshold,
-          tiledMode: prefsRef.current.tiledMode,
-          checkerLight: prefsRef.current.theme === 'pixquare-classic',
-        })
-      }
+      renderCompositeToCanvas(session.compositor.renderPreview())
     }
   }
 
@@ -1730,6 +2128,86 @@ export default function App() {
       return
     }
 
+    const activeTileLayer = documentModel.layers[snapshot.activeLayerId]
+    if (
+      activeTileLayer?.kind === 'tilemap' &&
+      activeTileLayer.tilemapConfig !== undefined &&
+      tileToolModeRef.current !== 'pixel' &&
+      (toolRef.current === 'brush' || toolRef.current === 'eraser' || toolRef.current === 'fill' || toolRef.current === 'eyedropper')
+    ) {
+      const cel = findActiveCel(historyRef.current.present)
+      if (cel !== null && cel.buffer.kind === 'indexed8') {
+        const cfg = activeTileLayer.tilemapConfig
+        const gx = Math.floor(point.x / cfg.tileWidth)
+        const gy = Math.floor(point.y / cfg.tileHeight)
+        const working = createWorkingFromImmutable(cel.buffer)
+        const mode = tileToolModeRef.current
+        if (mode === 'tile-eyedropper') {
+          const indices = extractTileAtGrid(working, width, height, gx, gy, cfg.tileWidth, cfg.tileHeight)
+          setActiveTile({
+            id: `tile-${gx}-${gy}`,
+            signature: indices.join(','),
+            tileWidth: cfg.tileWidth,
+            tileHeight: cfg.tileHeight,
+            indices,
+            firstGridX: gx,
+            firstGridY: gy,
+          })
+          setTileToolMode('tile-brush')
+          notify(`Picked tile (${gx}, ${gy})`)
+          return
+        }
+        if (mode === 'tile-eraser') {
+          const empty = new Uint8Array(cfg.tileWidth * cfg.tileHeight)
+          if (stampTileIntoWorking(working, documentModel, gx, gy, cfg.tileWidth, cfg.tileHeight, empty)) {
+            commitDocument(
+              syncLinkedCelBuffer(documentModel, cel.id, commitWorkingBuffer(working)),
+              `Erase tile (${gx}, ${gy})`,
+            )
+          }
+          return
+        }
+        if (mode === 'tile-brush' && activeTileRef.current !== null) {
+          if (
+            stampTileIntoWorking(
+              working,
+              documentModel,
+              gx,
+              gy,
+              cfg.tileWidth,
+              cfg.tileHeight,
+              activeTileRef.current.indices,
+            )
+          ) {
+            commitDocument(
+              syncLinkedCelBuffer(documentModel, cel.id, commitWorkingBuffer(working)),
+              `Stamp tile (${gx}, ${gy})`,
+            )
+          }
+          return
+        }
+        if (mode === 'tile-bucket' && activeTileRef.current !== null) {
+          if (
+            floodFillTileGrid(
+              working,
+              documentModel,
+              gx,
+              gy,
+              cfg.tileWidth,
+              cfg.tileHeight,
+              activeTileRef.current.indices,
+            )
+          ) {
+            commitDocument(
+              syncLinkedCelBuffer(documentModel, cel.id, commitWorkingBuffer(working)),
+              `Tile flood fill (${gx}, ${gy})`,
+            )
+          }
+          return
+        }
+      }
+    }
+
     if (toolRef.current === 'eyedropper') {
       const sampled = sampleComposite(documentModel, point.x, point.y)
       if (sampled === null || sampled.a === 0) {
@@ -2045,8 +2523,9 @@ export default function App() {
 
     if (moveSessionRef.current !== null) {
       const mv = moveSessionRef.current
-      const dx = point.x - mv.origin.x
-      const dy = point.y - mv.origin.y
+      const snappedPt = snapPointWithGuides(point, historyRef.current.present.document)
+      const dx = snappedPt.x - mv.origin.x
+      const dy = snappedPt.y - mv.origin.y
       if (dx === mv.lastDx && dy === mv.lastDy) return
       mv.lastDx = dx
       mv.lastDy = dy
@@ -2072,15 +2551,7 @@ export default function App() {
         working,
         current.document.palette,
       )
-      const canvas = canvasRef.current
-      if (canvas !== null) {
-        drawEditorCanvas(canvas, comp.renderPreview(), width, height, zoom, {
-          showPixelGrid: prefsRef.current.showPixelGrid,
-          gridThreshold: prefsRef.current.gridThreshold,
-          tiledMode: prefsRef.current.tiledMode,
-          checkerLight: prefsRef.current.theme === 'pixquare-classic',
-        })
-      }
+      renderCompositeToCanvas(comp.renderPreview())
       return
     }
 
@@ -2593,6 +3064,44 @@ export default function App() {
     )
   }
 
+  function handleToggleClippingMask(layerId: Id, value: boolean): void {
+    const current = historyRef.current.present
+    commitDocument(
+      { ...current, document: setLayerClippingMask(current.document, layerId, value) },
+      value ? 'Clipping mask ON' : 'Clipping mask OFF',
+    )
+  }
+
+  function handleChangeFxOutline(layerId: Id, color: string | null): void {
+    const current = historyRef.current.present
+    commitDocument(
+      { ...current, document: setLayerFxOutline(current.document, layerId, color) },
+      color === null ? 'Layer FX outline OFF' : `Layer FX outline ${color.toUpperCase()}`,
+    )
+  }
+
+  function handleConvertToTilemap(layerId: Id): void {
+    const current = historyRef.current.present
+    const res = convertRasterLayerToTilemap(current.document, layerId)
+    if (res === null) {
+      notify('Cannot convert base layer to tilemap')
+      return
+    }
+    commitDocument(
+      { document: res.document, activeLayerId: res.newLayerId },
+      'Converted layer to Tilemap',
+    )
+    setTilesetOpen(true)
+  }
+
+  function handleUpdateReferenceConfig(layerId: Id, cfg: ReferenceLayerConfig): void {
+    const current = historyRef.current.present
+    commitDocument(
+      { ...current, document: setLayerMetadata(current.document, layerId, { referenceConfig: cfg }) },
+      'Update reference transform',
+    )
+  }
+
   function handleMergeLayerDown(layerId: Id): void {
     const current = historyRef.current.present
     const merged = mergeLayerDown(current.document, layerId)
@@ -3093,6 +3602,9 @@ export default function App() {
   async function handleExportScaledPng(opts: PngExportOptions): Promise<void> {
     try {
       let raw = compositeDocument(documentModel, documentModel.activeFrameId)
+      if (postProcessing.some((e) => e.enabled)) {
+        raw = applyPostProcessingPipeline(raw, width, height, postProcessing)
+      }
       let outW = width
       let outH = height
       if (opts.selectionOnly && selection !== null) {
@@ -3108,25 +3620,34 @@ export default function App() {
           outH = bounds.height
         }
       }
-      const scaled = scaleRgbaNearest(raw, outW, outH, opts.scale)
-      const blob = await encodePng(
+      let scaled = scaleRgbaNearest(raw, outW, outH, opts.scale)
+      if (opts.watermark) {
+        scaled = applyWatermarkRgba(scaled.pixels, scaled.width, scaled.height)
+      }
+      const blob = await encodeImageByFormat(
         scaled.pixels,
         scaled.width,
         scaled.height,
+        opts.format,
       )
-      downloadBlob(
-        blob,
-        pngFilename(documentModel.meta.title, opts.scale > 1 ? `-${opts.scale}x` : ''),
-      )
-      notify(`Exported ${scaled.width}×${scaled.height} PNG`)
+      const ext = opts.format === 'jpeg' ? 'jpg' : opts.format
+      const suffix = opts.scale > 1 ? `-${opts.scale}x` : ''
+      downloadBlob(blob, exportFilename(`${documentModel.meta.title}${suffix}`, ext))
+      notify(`Exported ${scaled.width}×${scaled.height} ${opts.format.toUpperCase()}`)
     } catch (error) {
-      notify(error instanceof Error ? error.message : 'PNG export failed')
+      notify(error instanceof Error ? error.message : 'Image export failed')
     }
   }
 
   async function handleExportSpriteSheet(opts: SpriteSheetExportOptions): Promise<void> {
     try {
-      const framesData = documentModel.frames.map((frame) => compositeDocument(documentModel, frame.id))
+      const ordered = orderFramesByDirection(documentModel.frames, opts.direction)
+      const framesData = ordered.map((frame) => {
+        const raw = compositeDocument(documentModel, frame.id)
+        return postProcessing.some((e) => e.enabled)
+          ? applyPostProcessingPipeline(raw, width, height, postProcessing)
+          : raw
+      })
       const blob = await encodeSpriteSheetPng(
         framesData,
         width,
@@ -3138,24 +3659,117 @@ export default function App() {
         opts.scale,
       )
       downloadBlob(blob, pngFilename(documentModel.meta.title, '-sheet'))
-      notify(`Exported ${documentModel.frames.length}-frame sprite sheet`)
+      if (opts.includeJson) {
+        const json = buildSpriteSheetJsonMetadata(
+          documentModel.meta.title,
+          framesData.length,
+          width,
+          height,
+          opts.layout,
+          opts.columns,
+          opts.outerPadding,
+          opts.innerPadding,
+          opts.scale,
+        )
+        downloadBlob(new Blob([json], { type: 'application/json' }), exportFilename(`${documentModel.meta.title}-sheet`, 'json'))
+      }
+      notify(`Exported ${framesData.length}-frame sprite sheet`)
     } catch (error) {
       notify(error instanceof Error ? error.message : 'Sprite sheet export failed')
     }
   }
 
-  function handleExportGif(scale: number): void {
+  function handleExportGif(opts: GifExportOptions): void {
     try {
-      const gifFrames = documentModel.frames.map((frame) => ({
-        pixels: compositeDocument(documentModel, frame.id),
-        delayMs: frame.durationMs,
-      }))
-      const blob = encodeAnimatedGifBlob(gifFrames, width, height, scale)
+      const startIdx = Math.max(0, opts.fromFrame - 1)
+      const endIdx = Math.max(startIdx, Math.min(documentModel.frames.length - 1, opts.toFrame - 1))
+      const slice = documentModel.frames.slice(startIdx, endIdx + 1)
+      const ordered = orderFramesByDirection(slice, opts.direction)
+      let gifW = width
+      let gifH = height
+      const gifFrames = ordered.map((frame) => {
+        let pixels = compositeDocument(documentModel, frame.id)
+        if (postProcessing.some((e) => e.enabled)) {
+          pixels = applyPostProcessingPipeline(pixels, width, height, postProcessing)
+        }
+        if (opts.watermark) {
+          const wm = applyWatermarkRgba(pixels, width, height)
+          gifW = wm.width
+          gifH = wm.height
+          pixels = wm.pixels
+        }
+        return {
+          pixels,
+          delayMs: Math.max(20, Math.round(frame.durationMs / Math.max(0.2, animationSpeedMultiplier))),
+        }
+      })
+      const blob = encodeAnimatedGifBlob(gifFrames, gifW, gifH, opts.scale)
       downloadBlob(blob, exportFilename(documentModel.meta.title, 'gif'))
-      notify(`Exported Animated GIF (${documentModel.frames.length} frames, ${scale}×)`)
+      notify(`Exported Animated GIF (${ordered.length} frames, ${opts.scale}×)`)
     } catch (error) {
       notify(error instanceof Error ? error.message : 'GIF export failed')
     }
+  }
+
+  function handleImportSpriteSheet(file: File, sliceW: number, sliceH: number): void {
+    const url = URL.createObjectURL(file)
+    const img = new Image()
+    img.onload = () => {
+      URL.revokeObjectURL(url)
+      const cols = Math.max(1, Math.floor(img.naturalWidth / Math.max(1, sliceW)))
+      const rows = Math.max(1, Math.floor(img.naturalHeight / Math.max(1, sliceH)))
+      const c = document.createElement('canvas')
+      c.width = sliceW
+      c.height = sliceH
+      const ctx = c.getContext('2d')
+      if (!ctx) return
+      let doc = createEditorDocument(
+        Math.max(8, Math.min(512, sliceW)),
+        Math.max(8, Math.min(512, sliceH)),
+        file.name.replace(/\.[^.]+$/, ''),
+      ).document
+      const baseLayerId = doc.rootLayerIds[0]!
+      const totalFrames = Math.min(64, cols * rows)
+      for (let f = 1; f < totalFrames; f += 1) {
+        doc = addFrame(doc)
+      }
+      for (let f = 0; f < totalFrames; f += 1) {
+        const gx = f % cols
+        const gy = Math.floor(f / cols)
+        ctx.clearRect(0, 0, sliceW, sliceH)
+        ctx.drawImage(img, gx * sliceW, gy * sliceH, sliceW, sliceH, 0, 0, sliceW, sliceH)
+        const rgba = ctx.getImageData(0, 0, doc.canvas.width, doc.canvas.height).data
+        const frame = doc.frames[f]!
+        const cel = findCel(doc, baseLayerId, frame.id)
+        if (!cel || cel.buffer.kind !== 'indexed8') continue
+        const working = createWorkingFromImmutable(cel.buffer)
+        for (let i = 0; i < doc.canvas.width * doc.canvas.height; i += 1) {
+          const off = i * 4
+          if ((rgba[off + 3] ?? 0) < 128) continue
+          const hex = rgbToHex(rgba[off] ?? 0, rgba[off + 1] ?? 0, rgba[off + 2] ?? 0)
+          const res = resolveColorIndex(doc, hex)
+          let idx: number
+          if (res !== null) {
+            doc = res.document
+            idx = res.index
+          } else {
+            idx = nearestPaletteIndexForRgb(doc.palette, rgba[off] ?? 0, rgba[off + 1] ?? 0, rgba[off + 2] ?? 0)
+          }
+          writePaletteIndex(working, i, idx, doc.palette)
+        }
+        doc = setCelBuffer(doc, cel.id, commitWorkingBuffer(working))
+      }
+      setHistory(createHistory({ document: doc, activeLayerId: baseLayerId }))
+      setZoom(fitZoom(Math.max(doc.canvas.width, doc.canvas.height)))
+      setPan({ x: 0, y: 0 })
+      setExportModalOpen(false)
+      notify(`Imported ${totalFrames}-frame sprite sheet`)
+    }
+    img.onerror = () => {
+      URL.revokeObjectURL(url)
+      notify('Could not decode sprite sheet image')
+    }
+    img.src = url
   }
 
   function handleExportProjectJson(): void {
@@ -3376,6 +3990,43 @@ export default function App() {
       ? `${pointer.x}, ${pointer.y}`
       : '—, —'
 
+  const histogramBins = useMemo(() => {
+    if (!additionalToolsOpen || additionalToolsTab !== 'levels') {
+      return new Array<number>(256).fill(0)
+    }
+    const cel = findCel(documentModel, snapshot.activeLayerId, documentModel.activeFrameId)
+    if (cel === null || cel.buffer.kind !== 'indexed8') return new Array<number>(256).fill(0)
+    const working = createWorkingFromImmutable(cel.buffer)
+    return Array.from(
+      computeHistogram(
+        working,
+        width,
+        height,
+        documentModel,
+        levelsChannel,
+        isBaseLayer(documentModel, snapshot.activeLayerId),
+        selection?.mask ?? null,
+      ),
+    )
+  }, [additionalToolsOpen, additionalToolsTab, documentModel, snapshot.activeLayerId, width, height, levelsChannel, selection])
+
+  const tilesetTiles = useMemo(() => {
+    if (!tilesetOpen || activeLayer?.kind !== 'tilemap' || activeLayer.tilemapConfig === undefined) {
+      return []
+    }
+    const cel = findCel(documentModel, activeLayer.id, documentModel.activeFrameId)
+    if (cel === null || cel.buffer.kind !== 'indexed8') return []
+    const working = createWorkingFromImmutable(cel.buffer)
+    return extractUniqueTilesFromWorking(
+      working,
+      width,
+      height,
+      activeLayer.tilemapConfig.tileWidth,
+      activeLayer.tilemapConfig.tileHeight,
+      false,
+    )
+  }, [tilesetOpen, activeLayer, documentModel, width, height])
+
   return (
     <div
       className={`studio theme-${prefs.theme} ${prefs.leftHanded ? 'left-handed' : ''} ${noUiMode ? 'no-ui' : ''}`}
@@ -3473,6 +4124,7 @@ export default function App() {
                 ['selection', 'selection', 'Selection (S)'],
                 ['fill', 'fill', 'Fill (G)'],
                 ['eyedropper', 'eyedropper', 'Eyedropper (I)'],
+                ['liquify', 'liquify', 'Liquify (Push/Expand/Shrink)'],
                 ['pan', 'hand', 'Hand (H / Space)'],
               ] as const
             ).map(([id, icon, label]) => (
@@ -3492,10 +4144,10 @@ export default function App() {
 
             <button
               type="button"
-              className={`tool-button ${moreToolsOpen ? 'active' : ''}`}
+              className={`tool-button ${moreToolsOpen || additionalToolsOpen ? 'active' : ''}`}
               data-testid="additional-tools"
               aria-label="Additional tools"
-              title="Additional pixel tools (Outline, Replace, Flip, Rotate)"
+              title="Additional pixel tools (Adjustments, Levels, Outline, Text, AA, FX, Grids, Presets)"
               onClick={() => setMoreToolsOpen((v) => !v)}
             >
               <Icon name="more" />
@@ -3581,7 +4233,7 @@ export default function App() {
               onPointerDown={(e) => e.stopPropagation()}
             >
               <header className="dock-head">
-                <span>Additional Tools</span>
+                <span>Pixquare Tools</span>
                 <button
                   type="button"
                   className="mini-button"
@@ -3592,9 +4244,169 @@ export default function App() {
                 </button>
               </header>
               <div className="more-tools-grid">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAdditionalToolsTab('color-adjustment')
+                    setAdditionalToolsOpen(true)
+                    setMoreToolsOpen(false)
+                  }}
+                >
+                  <Icon name="adjust" />
+                  <span>Color Adjust</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAdditionalToolsTab('levels')
+                    setAdditionalToolsOpen(true)
+                    setMoreToolsOpen(false)
+                  }}
+                >
+                  <Icon name="levels" />
+                  <span>Levels</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAdditionalToolsTab('outline')
+                    setAdditionalToolsOpen(true)
+                    setMoreToolsOpen(false)
+                  }}
+                >
+                  <Icon name="outline" />
+                  <span>Outline FX</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAdditionalToolsTab('color-replace')
+                    setAdditionalToolsOpen(true)
+                    setMoreToolsOpen(false)
+                  }}
+                >
+                  <Icon name="fill" />
+                  <span>Replace Color</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAdditionalToolsTab('text')
+                    setAdditionalToolsOpen(true)
+                    setMoreToolsOpen(false)
+                  }}
+                >
+                  <Icon name="text" />
+                  <span>Text Tool</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAdditionalToolsTab('anti-aliasing')
+                    setAdditionalToolsOpen(true)
+                    setMoreToolsOpen(false)
+                  }}
+                >
+                  <Icon name="aa" />
+                  <span>Auto AA</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAdditionalToolsTab('color-helper')
+                    setAdditionalToolsOpen(true)
+                    setMoreToolsOpen(false)
+                  }}
+                >
+                  <Icon name="palette-load" />
+                  <span>Color Helper</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAdditionalToolsTab('color-remap')
+                    setAdditionalToolsOpen(true)
+                    setMoreToolsOpen(false)
+                  }}
+                >
+                  <Icon name="remap" />
+                  <span>Color Remap</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAdditionalToolsTab('post-processing')
+                    setAdditionalToolsOpen(true)
+                    setMoreToolsOpen(false)
+                  }}
+                >
+                  <Icon name="fx" />
+                  <span>Post-FX</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAdditionalToolsTab('modifiers')
+                    setAdditionalToolsOpen(true)
+                    setMoreToolsOpen(false)
+                  }}
+                >
+                  <Icon name="film" />
+                  <span>Modifiers</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setResizeDialogOpen(true)
+                    setMoreToolsOpen(false)
+                  }}
+                >
+                  <Icon name="resize" />
+                  <span>Resize Canvas</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGuidesDialogOpen(true)
+                    setMoreToolsOpen(false)
+                  }}
+                >
+                  <Icon name="grid" />
+                  <span>Guides &amp; Grids</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPresetsDialogOpen(true)
+                    setMoreToolsOpen(false)
+                  }}
+                >
+                  <Icon name="preset" />
+                  <span>Presets / Brush</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTilesetOpen((v) => !v)
+                    setMoreToolsOpen(false)
+                  }}
+                >
+                  <Icon name="tiles" />
+                  <span>Tileset Panel</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHandyJoystickOpen((v) => !v)
+                    setMoreToolsOpen(false)
+                  }}
+                >
+                  <Icon name="joystick" />
+                  <span>Handy Joystick</span>
+                </button>
                 <button type="button" onClick={handleApplyOutline}>
                   <Icon name="outline" />
-                  <span>1px Outline</span>
+                  <span>Quick 1px Out</span>
                 </button>
                 <button
                   type="button"
@@ -3602,7 +4414,7 @@ export default function App() {
                   onClick={handleColorReplace}
                 >
                   <Icon name="fill" />
-                  <span>Color Replace</span>
+                  <span>Quick Replace</span>
                 </button>
                 <button
                   type="button"
@@ -3668,6 +4480,7 @@ export default function App() {
               symmetryOpen,
               referenceOpen,
               contextOpen,
+              handyJoystickOpen,
             }}
             onUpdatePrefs={(patch) => setPrefs((curr) => ({ ...curr, ...patch }))}
             onToggleModule={(key, value) => {
@@ -3678,12 +4491,19 @@ export default function App() {
               else if (key === 'symmetryOpen') setSymmetryOpen(value)
               else if (key === 'referenceOpen') setReferenceOpen(value)
               else if (key === 'contextOpen') setContextOpen(value)
+              else if (key === 'handyJoystickOpen') setHandyJoystickOpen(value)
             }}
             onFlipCanvas={(dir) =>
               applyCelOperation(`Flip ${dir}`, (w, doc) =>
                 flipWorkingBuffer(w, width, height, dir, doc.palette),
               )
             }
+            onOpenResizeCanvas={() => setResizeDialogOpen(true)}
+            onOpenGuidesGrids={() => setGuidesDialogOpen(true)}
+            onOpenPostProcessing={() => {
+              setAdditionalToolsTab('post-processing')
+              setAdditionalToolsOpen(true)
+            }}
             onResetLayout={() => {
               setGestureOpen(true)
               setPaletteOpen(true)
@@ -4205,6 +5025,8 @@ export default function App() {
                     ['rect-filled', 'rect-filled', 'Filled rectangle'],
                     ['ellipse-outline', 'ellipse', 'Ellipse outline'],
                     ['ellipse-filled', 'ellipse-filled', 'Filled ellipse'],
+                    ['polygon-outline', 'polygon', 'Polygon outline'],
+                    ['polygon-filled', 'polygon', 'Filled polygon'],
                   ] as const
                 ).map(([modeId, icon, label]) => (
                   <button
@@ -4221,6 +5043,79 @@ export default function App() {
                     <Icon name={icon} />
                   </button>
                 ))}
+                {(shapeMode === 'polygon-outline' || shapeMode === 'polygon-filled') ? (
+                  <button
+                    type="button"
+                    className="context-pill-btn tabular"
+                    title="Cycle polygon sides (3..10)"
+                    onClick={() => setPolygonSides((s) => (s >= 10 ? 3 : s + 1))}
+                  >
+                    {polygonSides}pts
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  className={`context-pill-btn ${shapePerfectRatio ? 'active' : ''}`}
+                  title="Lock 1:1 Square / Circle aspect ratio"
+                  onClick={() => setShapePerfectRatio((v) => !v)}
+                >
+                  1:1
+                </button>
+                <button
+                  type="button"
+                  className={`context-pill-btn ${shapeCenterOrigin ? 'active' : ''}`}
+                  title="Draw shape from center"
+                  onClick={() => setShapeCenterOrigin((v) => !v)}
+                >
+                  Ctr
+                </button>
+              </div>
+            ) : null}
+
+            {tool === 'line' ? (
+              <div className="context-group">
+                <button
+                  type="button"
+                  className={`context-pill-btn ${perfectAngle ? 'active' : ''}`}
+                  title="Perfect pixel-art angles (0°, 26.6°, 45°, 63.4°, 90°)"
+                  onClick={() => {
+                    setPerfectAngle((v) => !v)
+                    notify(!perfectAngle ? 'Perfect angle snap ON' : 'Perfect angle snap OFF')
+                  }}
+                >
+                  Ang
+                </button>
+                <button
+                  type="button"
+                  className={`context-btn ${lineCurveMode ? 'active' : ''}`}
+                  title="Toggle Cubic Bezier Curve mode"
+                  aria-label="Toggle curve mode"
+                  onClick={() => {
+                    setLineCurveMode((v) => !v)
+                    notify(!lineCurveMode ? 'Bezier Curve mode ON' : 'Straight Line mode')
+                  }}
+                >
+                  <Icon name="curve" />
+                </button>
+              </div>
+            ) : null}
+
+            {tool === 'liquify' ? (
+              <div className="context-group">
+                {(['push', 'expand', 'shrink'] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    className={`context-pill-btn ${liquifyMode === m ? 'active' : ''}`}
+                    title={`Liquify mode: ${m}`}
+                    onClick={() => {
+                      setLiquifyMode(m)
+                      notify(`Liquify: ${m}`)
+                    }}
+                  >
+                    {m === 'push' ? 'Push' : m === 'expand' ? 'Exp' : 'Shrk'}
+                  </button>
+                ))}
               </div>
             ) : null}
 
@@ -4234,6 +5129,8 @@ export default function App() {
                     ['spray', 'spray', 'Spray brush'],
                     ['jumble', 'tiles', 'Jumble / scatter brush'],
                     ['contour', 'lasso', 'Contour polygon fill brush'],
+                    ['blur', 'blur', 'Blur smoothing brush'],
+                    ['custom', 'preset', 'Custom captured stamp brush'],
                   ] as const
                 ).map(([modeId, icon, label]) => (
                   <button
@@ -4245,6 +5142,9 @@ export default function App() {
                     onClick={() => {
                       setBrushMode(modeId)
                       notify(label)
+                      if (modeId === 'custom' && customBrushes.length === 0) {
+                        setPresetsDialogOpen(true)
+                      }
                     }}
                   >
                     <Icon name={icon} />
@@ -4293,6 +5193,19 @@ export default function App() {
                   }
                 >
                   <Icon name="pixel-perfect" />
+                </button>
+                <button
+                  type="button"
+                  className={`context-pill-btn tabular ${stabilizer > 0 ? 'active' : ''}`}
+                  title="Stroke stabilizer (0 / 35 / 65 / 85%)"
+                  onClick={() => {
+                    const steps = [0, 35, 65, 85]
+                    const next = steps[(steps.indexOf(stabilizer) + 1) % steps.length] ?? 0
+                    setStabilizer(next)
+                    notify(`Stabilizer: ${next}%`)
+                  }}
+                >
+                  St{stabilizer}
                 </button>
               </div>
             ) : null}
@@ -4381,6 +5294,31 @@ export default function App() {
                   }
                 >
                   <Icon name="rotate-cw" />
+                </button>
+                <button
+                  type="button"
+                  className="context-btn"
+                  title={`RotSprite Crisp Rotate +${rotAngleDeg}°`}
+                  aria-label="RotSprite rotate"
+                  onClick={() =>
+                    applyCelOperation(`RotSprite rotate +${rotAngleDeg}°`, (w, doc) =>
+                      rotateWorkingBufferAngle(w, width, height, rotAngleDeg, doc, selection?.rect ?? null),
+                    )
+                  }
+                >
+                  <Icon name="rotate-free" />
+                </button>
+                <button
+                  type="button"
+                  className="context-pill-btn tabular"
+                  title="Cycle RotSprite step angle (15° / 30° / 45° / -15°)"
+                  onClick={() => {
+                    const angles = [15, 30, 45, -15]
+                    const next = angles[(angles.indexOf(rotAngleDeg) + 1) % angles.length] ?? 15
+                    setRotAngleDeg(next)
+                  }}
+                >
+                  {rotAngleDeg}°
                 </button>
                 <button
                   type="button"
@@ -4704,6 +5642,7 @@ export default function App() {
             colors={documentModel.palette.colors}
             activeColor={activeColor}
             shadingMode={shadingMode}
+            paletteLocked={paletteLocked}
             width={paletteWidth}
             onResizeWidth={setPaletteWidth}
             onChangeShadingMode={(mode) => {
@@ -4734,6 +5673,28 @@ export default function App() {
             }}
             onExportHex={handleExportHexPalette}
             onDragSwatchStart={setDraggedSwatch}
+            onTogglePaletteLock={() => {
+              setPaletteLocked((v) => !v)
+              notify(!paletteLocked ? 'Palette locked' : 'Palette unlocked')
+            }}
+            onReduceColors={(target) => {
+              commitDocument(
+                reduceDocumentPalette(documentModel, target),
+                `Reduced palette to ${target} colors`,
+              )
+            }}
+            onRemoveUnusedColors={() => {
+              commitDocument(
+                removeUnusedPaletteColors(documentModel),
+                'Removed unused palette colors',
+              )
+            }}
+            onClearPalette={() => {
+              commitDocument(
+                replaceDocumentPalette(documentModel, ['#ffffff', activeColor]),
+                'Cleared palette swatches',
+              )
+            }}
           />
 
           <TimelinePanel
@@ -4749,9 +5710,11 @@ export default function App() {
             dockHeight={dockHeight}
             onResizeHeight={setDockHeight}
             onToggleOpen={() => setLayersOpen((open) => !open)}
-            onSelectLayer={(layerId) =>
-              commitDocument({ ...historyRef.current.present, activeLayerId: layerId }, 'Select layer')
-            }
+            onSelectLayer={(layerId) => {
+              const name = documentModel.layers[layerId]?.name ?? 'Layer'
+              commitDocument({ ...historyRef.current.present, activeLayerId: layerId }, `Select ${name}`)
+              if (prefs.layerFlashEnabled ?? true) notify(`Active layer: ${name}`)
+            }}
             onToggleLayerVisibility={toggleLayerVisibility}
             onToggleLayerLocked={toggleLayerLocked}
             onToggleLayerAlphaLock={toggleLayerAlphaLock}
@@ -4764,6 +5727,10 @@ export default function App() {
             onUpdateTilemapConfig={handleUpdateTilemapConfig}
             onUpdateMagicConfig={handleUpdateMagicConfig}
             onImportReference={handleImportReferenceLayer}
+            onToggleClippingMask={handleToggleClippingMask}
+            onChangeFxOutline={handleChangeFxOutline}
+            onConvertToTilemap={handleConvertToTilemap}
+            onUpdateReferenceConfig={handleUpdateReferenceConfig}
             onMoveLayer={moveEditorLayer}
             onReorderLayers={reorderEditorLayers}
             onAddLayer={addEditorLayer}
@@ -4948,12 +5915,36 @@ export default function App() {
         <GalleryOverlay
           open={galleryOpen}
           entries={galleryEntries}
+          trashEntries={trashEntries}
           activeDocumentId={documentModel.id}
           onClose={() => setGalleryOpen(false)}
           onOpenProject={handleOpenSavedProject}
           onDeleteProject={(id) => {
             setGalleryEntries(deleteProjectFromGallery(id))
-            notify('Deleted artwork from Gallery')
+            setTrashEntries(loadTrashEntries())
+            notify('Moved artwork to Trash')
+          }}
+          onDuplicateProject={(id) => {
+            setGalleryEntries(duplicateProjectInGallery(id))
+            notify('Duplicated artwork in Gallery')
+          }}
+          onRenameProject={(id, nextTitle) => {
+            setGalleryEntries(renameProjectInGallery(id, nextTitle))
+            notify(`Renamed artwork to "${nextTitle}"`)
+          }}
+          onRestoreTrash={(id) => {
+            const res = restoreProjectFromTrash(id)
+            setGalleryEntries(res.gallery)
+            setTrashEntries(res.trash)
+            notify('Restored artwork from Trash')
+          }}
+          onPermanentDeleteTrash={(id) => {
+            setTrashEntries(permanentlyDeleteFromTrash(id))
+            notify('Permanently deleted artwork')
+          }}
+          onEmptyTrash={() => {
+            setTrashEntries(emptyTrash())
+            notify('Emptied Trash')
           }}
           onCreateNew={(t, w, h, p) => createFreshDocument(t, w, h, p)}
           onDropImageFile={handleDropImageAsArtwork}
@@ -4972,6 +5963,370 @@ export default function App() {
           onExportGif={handleExportGif}
           onExportProjectJson={handleExportProjectJson}
           onImportProjectJson={handleImportProjectJson}
+          onImportSpriteSheet={handleImportSpriteSheet}
+        />
+
+        <AdditionalToolsModal
+          open={additionalToolsOpen}
+          activeTab={additionalToolsTab}
+          activeColor={activeColor}
+          secondaryColor={previousColor}
+          paletteColors={documentModel.palette.colors}
+          docWidth={width}
+          docHeight={height}
+          histogramBins={histogramBins}
+          levelsChannel={levelsChannel}
+          postProcessing={postProcessing}
+          animationSpeedMultiplier={animationSpeedMultiplier}
+          hasSelection={selection !== null}
+          onSelectTab={setAdditionalToolsTab}
+          onChangeLevelsChannel={setLevelsChannel}
+          onApplyColorReplace={(opts) => {
+            const res = applyOpAcrossFrames(
+              documentModel,
+              snapshot.activeLayerId,
+              opts.allFrames,
+              (w, d, isBase) =>
+                replaceColorWithTolerance(
+                  w,
+                  width,
+                  height,
+                  opts.fromHex,
+                  opts.toHex,
+                  opts.tolerance,
+                  d,
+                  isBase,
+                  selection?.mask ?? null,
+                ),
+            )
+            if (res.changed) commitDocument(res.document, 'Color Replace')
+            else notify('No matching pixels found')
+          }}
+          onApplyColorAdjustment={(params, allFrames) => {
+            const res = applyOpAcrossFrames(
+              documentModel,
+              snapshot.activeLayerId,
+              allFrames,
+              (w, d, isBase) =>
+                applyColorAdjustmentToWorking(
+                  w,
+                  width,
+                  height,
+                  d,
+                  params,
+                  isBase,
+                  selection?.mask ?? null,
+                ),
+            )
+            if (res.changed) commitDocument(res.document, 'Color Adjustment')
+            else notify('No pixels adjusted')
+          }}
+          onApplyLevels={(params, allFrames) => {
+            const res = applyOpAcrossFrames(
+              documentModel,
+              snapshot.activeLayerId,
+              allFrames,
+              (w, d, isBase) =>
+                applyLevelsToWorking(
+                  w,
+                  width,
+                  height,
+                  d,
+                  params,
+                  isBase,
+                  selection?.mask ?? null,
+                ),
+            )
+            if (res.changed) commitDocument(res.document, 'Levels Adjustment')
+            else notify('No pixels adjusted')
+          }}
+          onApplyOutline={(cfg, allFrames) => {
+            const res = applyOpAcrossFrames(
+              documentModel,
+              snapshot.activeLayerId,
+              allFrames,
+              (w, d, isBase) =>
+                applyConfigurableOutline(
+                  w,
+                  width,
+                  height,
+                  d,
+                  cfg,
+                  isBase,
+                  selection?.mask ?? null,
+                ),
+            )
+            if (res.changed) commitDocument(res.document, `Outline (${cfg.corners}, ${cfg.alignment})`)
+            else notify('No pixels outlined')
+          }}
+          onApplyText={(params) => {
+            const current = historyRef.current.present
+            const cel = findActiveCel(current)
+            if (cel === null || cel.buffer.kind !== 'indexed8') return
+            const working = createWorkingFromImmutable(cel.buffer)
+            const res = rasterizeTextToWorking(
+              working,
+              current.document,
+              params,
+              isBaseLayer(current.document, current.activeLayerId),
+              selection?.mask ?? null,
+            )
+            if (res.changed) {
+              commitDocument(
+                syncLinkedCelBuffer(res.document, cel.id, commitWorkingBuffer(working)),
+                `Rasterized text "${params.text.slice(0, 16)}"`,
+              )
+              setAdditionalToolsOpen(false)
+            } else {
+              notify('Text produced no visible pixels')
+            }
+          }}
+          onApplyAutoAa={(corners, intensity, allFrames) => {
+            const res = applyOpAcrossFrames(
+              documentModel,
+              snapshot.activeLayerId,
+              allFrames,
+              (w, d, isBase) =>
+                applyAutoAntiAliasing(
+                  w,
+                  width,
+                  height,
+                  d,
+                  { corners, intensity },
+                  isBase,
+                  selection?.mask ?? null,
+                ),
+            )
+            if (res.changed) commitDocument(res.document, 'Auto Anti-Aliasing')
+            else notify('No jagged corners detected')
+          }}
+          onApplyColorRemap={(colors, targetCount) => {
+            const target = targetCount > 0 ? reduceDocumentPalette(documentModel, targetCount) : documentModel
+            commitDocument(remapDocumentToPalette(target, colors), 'Remapped artwork palette')
+          }}
+          onSelectColor={selectColor}
+          onAppendPaletteColors={(extra, label) => {
+            let doc = documentModel
+            for (const hex of extra) {
+              const res = resolveColorIndex(doc, hex)
+              if (res !== null) doc = res.document
+            }
+            commitDocument(doc, label)
+          }}
+          onUpdatePostProcessing={(next) => setPostProcessing([...next])}
+          onChangeAnimationSpeed={setAnimationSpeedMultiplier}
+          onBakeAnimationSpeed={(mult) => {
+            const nextFrames = documentModel.frames.map((f) => ({
+              ...f,
+              durationMs: Math.max(20, Math.min(5000, Math.round(f.durationMs / Math.max(0.2, mult)))),
+            }))
+            commitDocument(
+              { ...documentModel, frames: nextFrames },
+              `Baked ${mult}× animation speed`,
+            )
+            setAnimationSpeedMultiplier(1)
+          }}
+          onClose={() => setAdditionalToolsOpen(false)}
+        />
+
+        <CanvasResizeDialog
+          open={resizeDialogOpen}
+          currentWidth={width}
+          currentHeight={height}
+          onApply={(opts) => {
+            const nextDoc = resizeDocument(documentModel, opts)
+            commitDocument(nextDoc, `Resized canvas to ${opts.width}×${opts.height}`)
+            setSelection(null)
+            setZoom(fitZoom(Math.max(opts.width, opts.height)))
+            setResizeDialogOpen(false)
+          }}
+          onClose={() => setResizeDialogOpen(false)}
+        />
+
+        <GuideLinesGridsDialog
+          open={guidesDialogOpen}
+          docWidth={width}
+          docHeight={height}
+          guides={documentModel.guides}
+          snapToGuides={snapToGuides}
+          customGrid={customGrid}
+          isometricGrid={isometricGrid}
+          perspectiveGuides={perspectiveGuides}
+          onToggleSnapToGuides={setSnapToGuides}
+          onAddGuide={(orientation, position) => {
+            commitDocument(addGuide(documentModel, orientation, position), `Added ${orientation} guide at ${position}`)
+          }}
+          onRemoveGuide={(id) => {
+            commitDocument(removeGuide(documentModel, id), 'Removed guide line')
+          }}
+          onUpdateCustomGrid={setCustomGrid}
+          onUpdateIsometricGrid={setIsometricGrid}
+          onUpdatePerspectiveGuides={setPerspectiveGuides}
+          onClose={() => setGuidesDialogOpen(false)}
+        />
+
+        <ToolPresetsPopover
+          open={presetsDialogOpen}
+          presets={toolPresets}
+          customBrushes={customBrushes}
+          activeCustomBrushId={activeCustomBrushId}
+          canCaptureBrush={selection !== null}
+          onSaveCurrentPreset={(name) => {
+            const preset: ToolPreset = {
+              id: `preset-${Date.now()}`,
+              name,
+              brushSize,
+              opacity: activeLayerOpacity,
+              brushMode,
+              pixelPerfect: prefs.pixelPerfect,
+              stabilizer,
+              shapeMode,
+            }
+            setToolPresets((prev) => [preset, ...prev])
+            notify(`Saved preset "${name}"`)
+          }}
+          onApplyPreset={(p) => {
+            setBrushSize(p.brushSize)
+            setBrushMode(p.brushMode)
+            setPrefs((curr) => ({ ...curr, pixelPerfect: p.pixelPerfect }))
+            setStabilizer(p.stabilizer)
+            setShapeMode(p.shapeMode)
+            notify(`Loaded preset "${p.name}"`)
+          }}
+          onDeletePreset={(id) => setToolPresets((prev) => prev.filter((p) => p.id !== id))}
+          onCaptureCustomBrush={(name) => {
+            const cel = findActiveCel(historyRef.current.present)
+            if (cel === null || cel.buffer.kind !== 'indexed8') return
+            const working = createWorkingFromImmutable(cel.buffer)
+            const rect = selection?.rect ?? { x: 0, y: 0, width, height }
+            const captured = captureCustomBrushFromWorking(
+              working,
+              width,
+              documentModel,
+              rect,
+              name,
+              selection?.mask ?? null,
+            )
+            if (captured === null) {
+              notify('No drawn pixels to capture')
+              return
+            }
+            setCustomBrushes((prev) => [captured, ...prev])
+            setActiveCustomBrushId(captured.id)
+            setBrushMode('custom')
+            selectTool('brush')
+            notify(`Captured "${captured.name}" (${captured.width}×${captured.height})`)
+          }}
+          onSelectCustomBrush={(id) => {
+            setActiveCustomBrushId(id)
+            setBrushMode('custom')
+            selectTool('brush')
+          }}
+          onDeleteCustomBrush={(id) => {
+            setCustomBrushes((prev) => prev.filter((b) => b.id !== id))
+            if (activeCustomBrushId === id) setActiveCustomBrushId(null)
+          }}
+          onClose={() => setPresetsDialogOpen(false)}
+        />
+
+        <TilesetPanel
+          open={tilesetOpen && activeLayer?.kind === 'tilemap'}
+          tiles={tilesetTiles}
+          activeTile={activeTile}
+          tileToolMode={tileToolMode}
+          autoNewTiles={autoNewTiles}
+          config={
+            activeLayer?.tilemapConfig ?? {
+              tileWidth: 8,
+              tileHeight: 8,
+              wrapEdges: true,
+              syncMatchingTiles: false,
+            }
+          }
+          document={documentModel}
+          onSelectTileTool={setTileToolMode}
+          onSelectTile={(tile) => {
+            setActiveTile(tile)
+            setTileToolMode('tile-brush')
+          }}
+          onToggleAutoNewTiles={setAutoNewTiles}
+          onUpdateConfig={(cfg) => {
+            if (activeLayer !== undefined) handleUpdateTilemapConfig(activeLayer.id, cfg)
+          }}
+          onAddEmptyTile={() => {
+            const cfg = activeLayer?.tilemapConfig ?? { tileWidth: 8, tileHeight: 8, wrapEdges: true, syncMatchingTiles: false }
+            const indices = new Uint8Array(cfg.tileWidth * cfg.tileHeight)
+            setActiveTile({
+              id: `empty-${Date.now()}`,
+              signature: 'empty',
+              tileWidth: cfg.tileWidth,
+              tileHeight: cfg.tileHeight,
+              indices,
+              firstGridX: 0,
+              firstGridY: 0,
+            })
+            setTileToolMode('tile-brush')
+          }}
+          onDuplicateActiveTile={() => {
+            if (activeTile === null) return
+            setActiveTile({
+              ...activeTile,
+              id: `dup-${Date.now()}`,
+              indices: new Uint8Array(activeTile.indices),
+            })
+          }}
+          onRemoveEmptyTiles={() => notify('Filtered empty tiles from palette view')}
+          onRemoveDuplicateTiles={() => notify(`Showing ${tilesetTiles.length} unique tiles`)}
+          onExportTileset={() => {
+            void exportTilesetPngBlob(tilesetTiles, documentModel).then((blob) => {
+              downloadBlob(blob, pngFilename(documentModel.meta.title, '-tileset'))
+              notify(`Exported ${tilesetTiles.length}-tile tileset PNG`)
+            })
+          }}
+          onClose={() => setTilesetOpen(false)}
+        />
+
+        <HandyJoystick
+          open={handyJoystickOpen}
+          onStep={(dx, dy) => {
+            const mv = moveSessionRef.current
+            if (mv !== null) return
+            const cel = findActiveCel(historyRef.current.present)
+            if (cel === null || cel.buffer.kind !== 'indexed8') return
+            const working = createWorkingFromImmutable(cel.buffer)
+            if (selection !== null) {
+              shiftSelectionInWorkingBuffer(
+                working,
+                width,
+                height,
+                selection.rect,
+                dx,
+                dy,
+                documentModel.palette,
+                selection.mask,
+              )
+              setSelection(shiftEditorSelectionMask(selection, dx, dy))
+            } else {
+              shiftWorkingBuffer(working, width, height, dx, dy, documentModel.palette)
+            }
+            commitDocument(
+              syncLinkedCelBuffer(documentModel, cel.id, commitWorkingBuffer(working)),
+              `Nudge (${dx}, ${dy})`,
+            )
+          }}
+          onTriggerAction={(act: JoystickQuickAction) => {
+            if (act === 'undo') handleUndo()
+            else if (act === 'redo') handleRedo()
+            else if (act === 'eyedropper') selectTool('eyedropper')
+            else if (act === 'eraser') selectTool('eraser')
+            else if (act === 'fit-view') fitView()
+            else if (act === 'flip-h') {
+              applyCelOperation('Flip cel horizontally', (w, doc) =>
+                flipWorkingBuffer(w, width, height, 'horizontal', doc.palette, selection?.rect ?? null),
+              )
+            }
+          }}
+          onClose={() => setHandyJoystickOpen(false)}
         />
       </div>
 

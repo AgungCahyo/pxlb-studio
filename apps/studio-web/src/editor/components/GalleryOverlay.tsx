@@ -4,13 +4,21 @@ import { extractDroppedImageFiles } from '../imageDrop'
 import { PALETTE_PRESETS } from '../model'
 import type { SavedProjectEntry } from '../persistence'
 
+export type GallerySortKey = 'updated' | 'created' | 'name' | 'size'
+
 interface GalleryOverlayProps {
   readonly open: boolean
   readonly entries: readonly SavedProjectEntry[]
+  readonly trashEntries?: readonly SavedProjectEntry[]
   readonly activeDocumentId: string
   readonly onClose: () => void
   readonly onOpenProject: (entry: SavedProjectEntry) => void
   readonly onDeleteProject: (id: string) => void
+  readonly onDuplicateProject?: (id: string) => void
+  readonly onRenameProject?: (id: string, title: string) => void
+  readonly onRestoreTrash?: (id: string) => void
+  readonly onPermanentDeleteTrash?: (id: string) => void
+  readonly onEmptyTrash?: () => void
   readonly onCreateNew: (title: string, width: number, height: number, paletteKey: string) => void
   readonly onDropImageFile?: (file: File) => void
 }
@@ -25,27 +33,43 @@ const SIZE_PRESETS = [
 export function GalleryOverlay({
   open,
   entries,
+  trashEntries = [],
   activeDocumentId,
   onClose,
   onOpenProject,
   onDeleteProject,
+  onDuplicateProject,
+  onRenameProject,
+  onRestoreTrash,
+  onPermanentDeleteTrash,
+  onEmptyTrash,
   onCreateNew,
   onDropImageFile,
 }: GalleryOverlayProps) {
   const [search, setSearch] = useState('')
+  const [sortBy, setSortBy] = useState<GallerySortKey>('updated')
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid')
+  const [showTrash, setShowTrash] = useState(false)
   const [creating, setCreating] = useState(false)
   const [title, setTitle] = useState('Untitled')
   const [width, setWidth] = useState('32')
   const [height, setHeight] = useState('32')
   const [paletteKey, setPaletteKey] = useState('Studio Default')
   const [dropActive, setDropActive] = useState(false)
+  const [renamingId, setRenamingId] = useState<string | null>(null)
+  const [renameDraft, setRenameDraft] = useState('')
 
   if (!open) return null
 
-  const filtered = entries.filter((entry) =>
-    entry.title.toLowerCase().includes(search.trim().toLowerCase()),
-  )
+  const sourceList = showTrash ? trashEntries : entries
+  const filtered = sourceList
+    .filter((entry) => entry.title.toLowerCase().includes(search.trim().toLowerCase()))
+    .sort((a, b) => {
+      if (sortBy === 'name') return a.title.localeCompare(b.title)
+      if (sortBy === 'size') return b.width * b.height - a.width * a.height
+      if (sortBy === 'created') return (b.createdAt ?? b.updatedAt).localeCompare(a.createdAt ?? a.updatedAt)
+      return b.updatedAt.localeCompare(a.updatedAt)
+    })
 
   return (
     <div
@@ -80,7 +104,7 @@ export function GalleryOverlay({
               <Icon name="back" />
               <span>Canvas</span>
             </button>
-            <h2>Gallery</h2>
+            <h2>{showTrash ? 'Recently Deleted' : 'Gallery'}</h2>
           </div>
           <div className="gallery-controls">
             <input
@@ -90,6 +114,16 @@ export function GalleryOverlay({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
+            <select
+              aria-label="Sort artworks"
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as GallerySortKey)}
+            >
+              <option value="updated">Updated</option>
+              <option value="created">Created</option>
+              <option value="name">Name</option>
+              <option value="size">Canvas Size</option>
+            </select>
             <button
               type="button"
               className={`button ${viewMode === 'grid' ? 'active' : ''}`}
@@ -99,16 +133,31 @@ export function GalleryOverlay({
             </button>
             <button
               type="button"
-              className="button button-accent"
-              onClick={() => setCreating((v) => !v)}
+              className={`button ${showTrash ? 'active' : ''}`}
+              onClick={() => setShowTrash((v) => !v)}
             >
-              <Icon name="plus" />
-              <span>Artwork</span>
+              <Icon name="trash" />
+              <span>Trash ({trashEntries.length})</span>
             </button>
+            {showTrash && trashEntries.length > 0 && onEmptyTrash ? (
+              <button type="button" className="button danger-btn" onClick={onEmptyTrash}>
+                Empty Trash
+              </button>
+            ) : null}
+            {!showTrash ? (
+              <button
+                type="button"
+                className="button button-accent"
+                onClick={() => setCreating((v) => !v)}
+              >
+                <Icon name="plus" />
+                <span>Artwork</span>
+              </button>
+            ) : null}
           </div>
         </header>
 
-        {creating ? (
+        {creating && !showTrash ? (
           <div className="gallery-new-form">
             <label>
               Title
@@ -175,21 +224,25 @@ export function GalleryOverlay({
         <div className={`gallery-items ${viewMode}`}>
           {filtered.length === 0 ? (
             <div className="gallery-empty">
-              <p>No saved artworks yet.</p>
+              <p>{showTrash ? 'Trash is empty.' : 'No saved artworks yet.'}</p>
               <p className="panel-note">
-                Use Save in the top-left cluster or enable Auto-save in Settings to keep projects in your Gallery.
+                {showTrash
+                  ? 'Deleted artworks stay here so you can restore them later.'
+                  : 'Use Save in the top-left cluster or enable Auto-save in Settings to keep projects in your Gallery.'}
               </p>
             </div>
           ) : (
             filtered.map((entry) => (
               <article
                 key={entry.id}
-                className={`gallery-card ${entry.id === activeDocumentId ? 'active' : ''}`}
+                className={`gallery-card ${!showTrash && entry.id === activeDocumentId ? 'active' : ''}`}
               >
                 <button
                   type="button"
                   className="gallery-thumb-btn"
-                  onClick={() => onOpenProject(entry)}
+                  onClick={() => {
+                    if (!showTrash) onOpenProject(entry)
+                  }}
                 >
                   {entry.thumbnailUrl !== null ? (
                     <img src={entry.thumbnailUrl} alt={entry.title} />
@@ -198,22 +251,89 @@ export function GalleryOverlay({
                   )}
                 </button>
                 <div className="gallery-card-meta">
-                  <strong>{entry.title}</strong>
+                  {renamingId === entry.id ? (
+                    <input
+                      type="text"
+                      value={renameDraft}
+                      autoFocus
+                      onChange={(e) => setRenameDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && onRenameProject) {
+                          onRenameProject(entry.id, renameDraft)
+                          setRenamingId(null)
+                        } else if (e.key === 'Escape') {
+                          setRenamingId(null)
+                        }
+                      }}
+                      onBlur={() => {
+                        if (onRenameProject && renameDraft.trim()) {
+                          onRenameProject(entry.id, renameDraft)
+                        }
+                        setRenamingId(null)
+                      }}
+                    />
+                  ) : (
+                    <strong>{entry.title}</strong>
+                  )}
                   <span className="tabular">
                     {entry.width}×{entry.height} · {entry.layerCount}L · {entry.frameCount}F
                   </span>
                 </div>
                 <div className="gallery-card-actions">
-                  <button type="button" onClick={() => onOpenProject(entry)}>
-                    Open
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={`Delete ${entry.title}`}
-                    onClick={() => onDeleteProject(entry.id)}
-                  >
-                    <Icon name="trash" />
-                  </button>
+                  {showTrash ? (
+                    <>
+                      {onRestoreTrash ? (
+                        <button type="button" onClick={() => onRestoreTrash(entry.id)}>
+                          <Icon name="restore" /> Restore
+                        </button>
+                      ) : null}
+                      {onPermanentDeleteTrash ? (
+                        <button
+                          type="button"
+                          aria-label={`Delete ${entry.title} forever`}
+                          onClick={() => onPermanentDeleteTrash(entry.id)}
+                        >
+                          <Icon name="trash" />
+                        </button>
+                      ) : null}
+                    </>
+                  ) : (
+                    <>
+                      <button type="button" onClick={() => onOpenProject(entry)}>
+                        Open
+                      </button>
+                      {onDuplicateProject ? (
+                        <button
+                          type="button"
+                          title="Duplicate artwork"
+                          aria-label={`Duplicate ${entry.title}`}
+                          onClick={() => onDuplicateProject(entry.id)}
+                        >
+                          <Icon name="duplicate" />
+                        </button>
+                      ) : null}
+                      {onRenameProject ? (
+                        <button
+                          type="button"
+                          title="Rename artwork"
+                          aria-label={`Rename ${entry.title}`}
+                          onClick={() => {
+                            setRenamingId(entry.id)
+                            setRenameDraft(entry.title)
+                          }}
+                        >
+                          <Icon name="edit" />
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        aria-label={`Delete ${entry.title}`}
+                        onClick={() => onDeleteProject(entry.id)}
+                      >
+                        <Icon name="trash" />
+                      </button>
+                    </>
+                  )}
                 </div>
               </article>
             ))

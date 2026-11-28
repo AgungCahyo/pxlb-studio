@@ -193,6 +193,9 @@ export function validateDocument(doc: ProjectDocument): ValidationIssue[] {
     if (layer.colorTag !== undefined && layer.colorTag !== null && !isValidPaletteColor(layer.colorTag)) {
       issues.push(issue('LAYER_COLOR_TAG', `layers[${layerId}].colorTag`, 'Layer colorTag must be a valid hex color'))
     }
+    if (layer.fxOutline !== undefined && layer.fxOutline !== null && !isValidPaletteColor(layer.fxOutline)) {
+      issues.push(issue('LAYER_FX_OUTLINE', `layers[${layerId}].fxOutline`, 'Layer fxOutline must be a valid hex color'))
+    }
   }
 
   for (const [layerId, layer] of layerEntries) {

@@ -17,6 +17,8 @@ import {
   setCelZIndexOverride,
   setLayerCollapsed,
   setLayerColorTag,
+  setLayerClippingMask,
+  setLayerFxOutline,
   setLayerLocked,
   setLayerMetadata,
   setLayerOpacity,
@@ -54,11 +56,18 @@ export type ToolId =
   | 'selection'
   | 'fill'
   | 'eyedropper'
+  | 'liquify'
   | 'pan'
 
-export type ShapeMode = 'rect-outline' | 'rect-filled' | 'ellipse-outline' | 'ellipse-filled'
+export type ShapeMode =
+  | 'rect-outline'
+  | 'rect-filled'
+  | 'ellipse-outline'
+  | 'ellipse-filled'
+  | 'polygon-outline'
+  | 'polygon-filled'
 
-export type BrushMode = 'square' | 'round' | 'dither' | 'spray' | 'jumble' | 'contour'
+export type BrushMode = 'square' | 'round' | 'dither' | 'spray' | 'jumble' | 'contour' | 'blur' | 'custom'
 
 export type DitherPattern = 'bayer-4x4' | 'bayer-2x2' | 'checker-50' | 'diagonal'
 
@@ -626,6 +635,7 @@ function getDecodedReferenceBytes(frame: ReferenceFrameData): Uint8ClampedArray 
 export function computeMagicFrameOffset(
   config: MagicLayerConfig | undefined,
   frameIndex: number,
+  totalFrames = 8,
 ): { readonly dx: number; readonly dy: number; readonly wrap: boolean } {
   const effect = config?.effect ?? 'static'
   const speed = config?.speed ?? 1
@@ -645,6 +655,13 @@ export function computeMagicFrameOffset(
     const dy = Math.round(-Math.abs(Math.sin((frameIndex * speed * Math.PI) / 4)) * amplitude)
     return { dx: 0, dy, wrap: false }
   }
+  if (effect === 'tween') {
+    const progress = totalFrames > 1 ? frameIndex / (totalFrames - 1) : 0
+    return { dx: Math.round(progress * amplitude * speed * 2), dy: 0, wrap: false }
+  }
+  if (effect === 'wave' || effect === 'skew') {
+    return { dx: 0, dy: 0, wrap: false }
+  }
   // 'shake' deterministic per frame index
   const hashX = Math.sin(frameIndex * 12.9898 * speed) * 43758.5453
   const hashY = Math.sin(frameIndex * 78.233 * speed) * 43758.5453
@@ -653,53 +670,83 @@ export function computeMagicFrameOffset(
   return { dx, dy, wrap: false }
 }
 
-function compositeLeafLayerInto(
+function applyFxOutlineToRgba(
+  layerRgba: Uint8ClampedArray,
+  width: number,
+  height: number,
+  outlineHex: string,
+): Uint8ClampedArray {
+  const rgb = hexToRgb(outlineHex)
+  const out = new Uint8ClampedArray(layerRgba)
+  const dirs = [
+    [-1, 0], [1, 0], [0, -1], [0, 1],
+  ] as const
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const off = (y * width + x) * 4
+      if ((layerRgba[off + 3] ?? 0) > 0) continue
+      const touches = dirs.some(([dx, dy]) => {
+        const nx = x + dx
+        const ny = y + dy
+        return nx >= 0 && ny >= 0 && nx < width && ny < height && (layerRgba[(ny * width + nx) * 4 + 3] ?? 0) > 0
+      })
+      if (touches) {
+        out[off] = rgb.r
+        out[off + 1] = rgb.g
+        out[off + 2] = rgb.b
+        out[off + 3] = 255
+      }
+    }
+  }
+  return out
+}
+
+function renderLeafLayerRgba(
   document: ProjectDocument,
   layer: LayerNode,
   frameId: Id,
   frameIndex: number,
-  output: Uint8ClampedArray,
-): void {
-  if (!layer.visible || layer.opacity <= 0) return
+): Uint8ClampedArray | null {
+  if (!layer.visible || layer.opacity <= 0) return null
   const { width, height } = document.canvas
+  const leafOut = new Uint8ClampedArray(width * height * 4)
 
   if (layer.kind === 'reference') {
     const refCfg = layer.referenceConfig
-    if (refCfg === undefined || refCfg.frames.length === 0) return
+    if (refCfg === undefined || refCfg.frames.length === 0) return null
     const refFrame = refCfg.frames[frameIndex % refCfg.frames.length]
-    if (refFrame === undefined) return
+    if (refFrame === undefined) return null
     const srcBytes = getDecodedReferenceBytes(refFrame)
-    if (srcBytes === null) return
+    if (srcBytes === null) return null
     const layerAlpha = clampUnit(layer.opacity / 100)
     const ox = Math.round(refCfg.offsetX)
     const oy = Math.round(refCfg.offsetY)
-    for (let sy = 0; sy < refFrame.height; sy += 1) {
-      const dy = sy + oy
+    const scale = Math.max(0.05, refCfg.scale || 1)
+    const scaledW = Math.max(1, Math.round(refFrame.width * scale))
+    const scaledH = Math.max(1, Math.round(refFrame.height * scale))
+    for (let y = 0; y < scaledH; y += 1) {
+      const dy = y + oy
       if (dy < 0 || dy >= height) continue
-      for (let sx = 0; sx < refFrame.width; sx += 1) {
-        const dx = sx + ox
+      const sy = Math.min(refFrame.height - 1, Math.floor(y / scale))
+      for (let x = 0; x < scaledW; x += 1) {
+        const dx = x + ox
         if (dx < 0 || dx >= width) continue
+        const sx = Math.min(refFrame.width - 1, Math.floor(x / scale))
         const sOff = (sy * refFrame.width + sx) * 4
-        const sourceAlpha = ((srcBytes[sOff + 3] ?? 0) / 255) * layerAlpha
-        if (sourceAlpha <= 0) continue
-        compositePixelWithBlend(
-          output,
-          (dy * width + dx) * 4,
-          srcBytes[sOff] ?? 0,
-          srcBytes[sOff + 1] ?? 0,
-          srcBytes[sOff + 2] ?? 0,
-          sourceAlpha,
-          layer.blend,
-        )
+        const dOff = (dy * width + dx) * 4
+        leafOut[dOff] = srcBytes[sOff] ?? 0
+        leafOut[dOff + 1] = srcBytes[sOff + 1] ?? 0
+        leafOut[dOff + 2] = srcBytes[sOff + 2] ?? 0
+        leafOut[dOff + 3] = Math.round((srcBytes[sOff + 3] ?? 0) * layerAlpha)
       }
     }
-    return
+    return layer.fxOutline ? applyFxOutlineToRgba(leafOut, width, height, layer.fxOutline) : leafOut
   }
 
   if (layer.kind === 'magic') {
     const sourceFrameId = document.frames[0]?.id ?? frameId
     const cel = findCel(document, layer.id, sourceFrameId) ?? findCel(document, layer.id, frameId)
-    if (cel === null) return
+    if (cel === null) return null
     const policy = transparencyPolicyFor(document, layer.id)
     const source =
       cel.buffer.kind === 'indexed8'
@@ -707,11 +754,22 @@ function compositeLeafLayerInto(
         : cel.buffer
     const sourceBytes = source.data
     const layerAlpha = clampUnit(layer.opacity / 100) * clampUnit(cel.opacity / 100)
-    if (layerAlpha <= 0) return
-    const { dx, dy, wrap } = computeMagicFrameOffset(layer.magicConfig, frameIndex)
+    if (layerAlpha <= 0) return null
+    const effect = layer.magicConfig?.effect ?? 'static'
+    const speed = layer.magicConfig?.speed ?? 1
+    const amplitude = layer.magicConfig?.amplitude ?? 2
+    const { dx, dy, wrap } = computeMagicFrameOffset(layer.magicConfig, frameIndex, document.frames.length)
+
     for (let y = 0; y < height; y += 1) {
+      let rowDx = dx
+      if (frameIndex > 0 && effect === 'wave') {
+        rowDx = Math.round(Math.sin(y * 0.35 + frameIndex * speed * 0.9) * amplitude)
+      } else if (frameIndex > 0 && effect === 'skew') {
+        const normY = y / Math.max(1, height - 1) - 0.5
+        rowDx = Math.round(Math.sin((frameIndex * speed * Math.PI) / 4) * amplitude * normY * 2)
+      }
       for (let x = 0; x < width; x += 1) {
-        let sx = x - dx
+        let sx = x - rowDx
         let sy = y - dy
         if (wrap) {
           sx = ((sx % width) + width) % width
@@ -720,25 +778,21 @@ function compositeLeafLayerInto(
           continue
         }
         const sOff = (sy * width + sx) * 4
-        const sourceAlpha = (sourceBytes.byteAt(sOff + 3) / 255) * layerAlpha
-        if (sourceAlpha <= 0) continue
-        compositePixelWithBlend(
-          output,
-          (y * width + x) * 4,
-          sourceBytes.byteAt(sOff),
-          sourceBytes.byteAt(sOff + 1),
-          sourceBytes.byteAt(sOff + 2),
-          sourceAlpha,
-          layer.blend,
-        )
+        const a = Math.round(sourceBytes.byteAt(sOff + 3) * layerAlpha)
+        if (a <= 0) continue
+        const dOff = (y * width + x) * 4
+        leafOut[dOff] = sourceBytes.byteAt(sOff)
+        leafOut[dOff + 1] = sourceBytes.byteAt(sOff + 1)
+        leafOut[dOff + 2] = sourceBytes.byteAt(sOff + 2)
+        leafOut[dOff + 3] = a
       }
     }
-    return
+    return layer.fxOutline ? applyFxOutlineToRgba(leafOut, width, height, layer.fxOutline) : leafOut
   }
 
-  if (layer.kind !== 'raster' && layer.kind !== 'tilemap') return
+  if (layer.kind !== 'raster' && layer.kind !== 'tilemap') return null
   const cel = findCel(document, layer.id, frameId)
-  if (cel === null) return
+  if (cel === null) return null
 
   const policy = transparencyPolicyFor(document, layer.id)
   const source =
@@ -747,22 +801,54 @@ function compositeLeafLayerInto(
       : cel.buffer
   const sourceBytes = source.data
   const layerAlpha = clampUnit(layer.opacity / 100) * clampUnit(cel.opacity / 100)
-  if (layerAlpha === 0) return
+  if (layerAlpha === 0) return null
 
   for (let pixel = 0; pixel < width * height; pixel += 1) {
     const offset = pixel * 4
-    const sourceAlpha = (sourceBytes.byteAt(offset + 3) / 255) * layerAlpha
-    if (sourceAlpha === 0) continue
+    const a = Math.round(sourceBytes.byteAt(offset + 3) * layerAlpha)
+    if (a === 0) continue
+    leafOut[offset] = sourceBytes.byteAt(offset)
+    leafOut[offset + 1] = sourceBytes.byteAt(offset + 1)
+    leafOut[offset + 2] = sourceBytes.byteAt(offset + 2)
+    leafOut[offset + 3] = a
+  }
+  return layer.fxOutline ? applyFxOutlineToRgba(leafOut, width, height, layer.fxOutline) : leafOut
+}
+
+function compositeLeafLayerInto(
+  document: ProjectDocument,
+  layer: LayerNode,
+  frameId: Id,
+  frameIndex: number,
+  output: Uint8ClampedArray,
+  clipMaskAlpha?: Uint8Array | null,
+): Uint8Array | null {
+  const leafRgba = renderLeafLayerRgba(document, layer, frameId, frameIndex)
+  if (leafRgba === null) return null
+  const { width, height } = document.canvas
+  const ownMask = new Uint8Array(width * height)
+
+  for (let pixel = 0; pixel < width * height; pixel += 1) {
+    const offset = pixel * 4
+    let alphaByte = leafRgba[offset + 3] ?? 0
+    ownMask[pixel] = alphaByte
+    if (layer.clippingMask === true && clipMaskAlpha !== null && clipMaskAlpha !== undefined) {
+      const maskFactor = (clipMaskAlpha[pixel] ?? 0) / 255
+      alphaByte = Math.round(alphaByte * maskFactor)
+    }
+    const sourceAlpha = alphaByte / 255
+    if (sourceAlpha <= 0) continue
     compositePixelWithBlend(
       output,
       offset,
-      sourceBytes.byteAt(offset),
-      sourceBytes.byteAt(offset + 1),
-      sourceBytes.byteAt(offset + 2),
+      leafRgba[offset] ?? 0,
+      leafRgba[offset + 1] ?? 0,
+      leafRgba[offset + 2] ?? 0,
       sourceAlpha,
       layer.blend,
     )
   }
+  return ownMask
 }
 
 function compositeNodeInto(
@@ -771,19 +857,31 @@ function compositeNodeInto(
   frameId: Id,
   frameIndex: number,
   output: Uint8ClampedArray,
-): void {
+  clipMaskAlpha?: Uint8Array | null,
+): Uint8Array | null {
   const layer = document.layers[layerId]
-  if (layer === undefined || !layer.visible || layer.opacity <= 0) return
+  if (layer === undefined || !layer.visible || layer.opacity <= 0) return null
   if (layer.kind === 'group') {
     const { width, height } = document.canvas
     const groupBuffer = new Uint8ClampedArray(width * height * 4)
+    let groupMask: Uint8Array | null = null
     for (const childId of layer.children) {
-      compositeNodeInto(document, childId, frameId, frameIndex, groupBuffer)
+      const child = document.layers[childId]
+      const nextMask = compositeNodeInto(document, childId, frameId, frameIndex, groupBuffer, groupMask)
+      if (child?.clippingMask !== true && nextMask !== null) {
+        groupMask = nextMask
+      }
     }
     const groupAlpha = clampUnit(layer.opacity / 100)
+    const ownMask = new Uint8Array(width * height)
     for (let pixel = 0; pixel < width * height; pixel += 1) {
       const offset = pixel * 4
-      const srcAlpha = ((groupBuffer[offset + 3] ?? 0) / 255) * groupAlpha
+      let rawAlpha = Math.round((groupBuffer[offset + 3] ?? 0) * groupAlpha)
+      ownMask[pixel] = rawAlpha
+      if (layer.clippingMask === true && clipMaskAlpha !== null && clipMaskAlpha !== undefined) {
+        rawAlpha = Math.round(rawAlpha * ((clipMaskAlpha[pixel] ?? 0) / 255))
+      }
+      const srcAlpha = rawAlpha / 255
       if (srcAlpha <= 0) continue
       compositePixelWithBlend(
         output,
@@ -795,9 +893,9 @@ function compositeNodeInto(
         layer.blend,
       )
     }
-    return
+    return ownMask
   }
-  compositeLeafLayerInto(document, layer, frameId, frameIndex, output)
+  return compositeLeafLayerInto(document, layer, frameId, frameIndex, output, clipMaskAlpha)
 }
 
 /**
@@ -861,8 +959,13 @@ export function compositeDocument(
   }
 
   if (!hasZOverride) {
+    let lastMask: Uint8Array | null = null
     for (const layerId of document.rootLayerIds) {
-      compositeNodeInto(document, layerId, frameId, frameIndex, output)
+      const root = document.layers[layerId]
+      const nextMask = compositeNodeInto(document, layerId, frameId, frameIndex, output, lastMask)
+      if (root?.clippingMask !== true && nextMask !== null) {
+        lastMask = nextMask
+      }
     }
     return output
   }
@@ -2331,7 +2434,7 @@ export function computeCompositeFillRegionMask(
   return count > 0 ? mask : null
 }
 
-function nearestPaletteIndexForRgb(palette: Palette, r: number, g: number, b: number): number {
+export function nearestPaletteIndexForRgb(palette: Palette, r: number, g: number, b: number): number {
   let bestIndex = 1
   let bestDist = Infinity
   for (let i = 1; i < palette.colors.length; i += 1) {
@@ -2730,6 +2833,8 @@ export function duplicateLayerInDocument(
         locked: child.locked,
         alphaLock: child.alphaLock,
         colorTag: child.colorTag ?? null,
+        ...(child.clippingMask !== undefined ? { clippingMask: child.clippingMask } : {}),
+        ...(child.fxOutline !== undefined ? { fxOutline: child.fxOutline } : {}),
         ...(child.tilemapConfig !== undefined ? { tilemapConfig: child.tilemapConfig } : {}),
         ...(child.magicConfig !== undefined ? { magicConfig: child.magicConfig } : {}),
         ...(child.referenceConfig !== undefined ? { referenceConfig: child.referenceConfig } : {}),
@@ -2758,6 +2863,8 @@ export function duplicateLayerInDocument(
     locked: source.locked,
     alphaLock: source.alphaLock,
     colorTag: source.colorTag ?? null,
+    ...(source.clippingMask !== undefined ? { clippingMask: source.clippingMask } : {}),
+    ...(source.fxOutline !== undefined ? { fxOutline: source.fxOutline } : {}),
     ...(source.tilemapConfig !== undefined ? { tilemapConfig: source.tilemapConfig } : {}),
     ...(source.magicConfig !== undefined ? { magicConfig: source.magicConfig } : {}),
     ...(source.referenceConfig !== undefined ? { referenceConfig: source.referenceConfig } : {}),
@@ -3047,6 +3154,8 @@ export function pasteLayersFromClipboard(
       alphaLock: src.alphaLock,
       colorTag: src.colorTag ?? null,
       collapsed: src.collapsed ?? false,
+      ...(src.clippingMask !== undefined ? { clippingMask: src.clippingMask } : {}),
+      ...(src.fxOutline !== undefined ? { fxOutline: src.fxOutline } : {}),
       ...(src.tilemapConfig !== undefined ? { tilemapConfig: src.tilemapConfig } : {}),
       ...(src.magicConfig !== undefined ? { magicConfig: src.magicConfig } : {}),
       ...(src.referenceConfig !== undefined ? { referenceConfig: src.referenceConfig } : {}),
@@ -3670,8 +3779,10 @@ export function unlinkSelectedCels(
 }
 
 export {
+  setLayerClippingMask,
   setLayerCollapsed,
   setLayerColorTag,
+  setLayerFxOutline,
   setLayerLocked,
   setLayerMetadata,
   setLayerOpacity,

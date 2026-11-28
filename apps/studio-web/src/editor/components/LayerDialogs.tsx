@@ -8,6 +8,7 @@ import type {
   LayerNode,
   MagicLayerConfig,
   MagicLayerEffect,
+  ReferenceLayerConfig,
   TilemapLayerConfig,
 } from '@pxlb/document'
 import { Icon } from '../icons'
@@ -313,6 +314,10 @@ interface LayerPropertiesModalProps {
   readonly onUpdateTilemapConfig: (layerId: Id, cfg: TilemapLayerConfig) => void
   readonly onUpdateMagicConfig: (layerId: Id, cfg: MagicLayerConfig) => void
   readonly onImportReference?: (layerId: Id) => void
+  readonly onToggleClippingMask?: (layerId: Id, value: boolean) => void
+  readonly onChangeFxOutline?: (layerId: Id, color: string | null) => void
+  readonly onConvertToTilemap?: (layerId: Id) => void
+  readonly onUpdateReferenceConfig?: (layerId: Id, cfg: ReferenceLayerConfig) => void
   readonly onRasterize: (layerId: Id) => void
   readonly onClose: () => void
 }
@@ -324,6 +329,9 @@ const MAGIC_EFFECTS: readonly { readonly id: MagicLayerEffect; readonly label: s
   { id: 'scroll-x', label: 'Scroll Horizontal' },
   { id: 'scroll-y', label: 'Scroll Vertical' },
   { id: 'shake', label: 'Shake' },
+  { id: 'wave', label: 'Wave Distortion' },
+  { id: 'skew', label: 'Skew' },
+  { id: 'tween', label: 'Linear Tween' },
 ]
 
 export function LayerPropertiesModal({
@@ -336,6 +344,10 @@ export function LayerPropertiesModal({
   onUpdateTilemapConfig,
   onUpdateMagicConfig,
   onImportReference,
+  onToggleClippingMask,
+  onChangeFxOutline,
+  onConvertToTilemap,
+  onUpdateReferenceConfig,
   onRasterize,
   onClose,
 }: LayerPropertiesModalProps) {
@@ -490,6 +502,44 @@ export function LayerPropertiesModal({
             </div>
           </div>
 
+          {!isBase && layer.kind !== 'group' && onToggleClippingMask !== undefined ? (
+            <label className="layer-props-check">
+              <input
+                type="checkbox"
+                data-testid="layer-props-clipping-mask"
+                checked={Boolean(layer.clippingMask)}
+                onChange={(e) => onToggleClippingMask(layer.id, e.target.checked)}
+              />
+              <span>Clipping Mask (clip to layer below)</span>
+            </label>
+          ) : null}
+
+          {!isBase && layer.kind !== 'group' && layer.kind !== 'reference' && onChangeFxOutline !== undefined ? (
+            <div className="layer-props-row">
+              <span className="layer-props-label">FX Outline</span>
+              <div className="layer-props-pair">
+                <label className="layer-props-check">
+                  <input
+                    type="checkbox"
+                    checked={layer.fxOutline !== null && layer.fxOutline !== undefined}
+                    onChange={(e) =>
+                      onChangeFxOutline(layer.id, e.target.checked ? '#000000' : null)
+                    }
+                  />
+                  <span>Enable</span>
+                </label>
+                {layer.fxOutline !== null && layer.fxOutline !== undefined ? (
+                  <input
+                    type="color"
+                    aria-label="FX outline color"
+                    value={layer.fxOutline}
+                    onChange={(e) => onChangeFxOutline(layer.id, e.target.value)}
+                  />
+                ) : null}
+              </div>
+            </div>
+          ) : null}
+
           {layer.kind === 'tilemap' ? (
             <div className="layer-props-section">
               <div className="layer-props-row">
@@ -618,6 +668,71 @@ export function LayerPropertiesModal({
                     : 'No image/GIF imported'}
                 </span>
               </div>
+              {layer.referenceConfig !== undefined && onUpdateReferenceConfig !== undefined ? (
+                <>
+                  <div className="layer-props-row">
+                    <span className="layer-props-label">Offset X / Y</span>
+                    <div className="layer-props-pair">
+                      <input
+                        type="number"
+                        aria-label="Reference offset X"
+                        value={layer.referenceConfig.offsetX}
+                        onChange={(e) =>
+                          onUpdateReferenceConfig(layer.id, {
+                            ...layer.referenceConfig!,
+                            offsetX: Number(e.target.value) || 0,
+                          })
+                        }
+                      />
+                      <input
+                        type="number"
+                        aria-label="Reference offset Y"
+                        value={layer.referenceConfig.offsetY}
+                        onChange={(e) =>
+                          onUpdateReferenceConfig(layer.id, {
+                            ...layer.referenceConfig!,
+                            offsetY: Number(e.target.value) || 0,
+                          })
+                        }
+                      />
+                    </div>
+                  </div>
+                  <div className="layer-props-row">
+                    <span className="layer-props-label">Scale</span>
+                    <div className="layer-props-pair">
+                      <input
+                        type="range"
+                        min={25}
+                        max={400}
+                        aria-label="Reference scale percent"
+                        value={Math.round((layer.referenceConfig.scale ?? 1) * 100)}
+                        onChange={(e) =>
+                          onUpdateReferenceConfig(layer.id, {
+                            ...layer.referenceConfig!,
+                            scale: (Number(e.target.value) || 100) / 100,
+                          })
+                        }
+                      />
+                      <span className="tabular">
+                        {Math.round((layer.referenceConfig.scale ?? 1) * 100)}%
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onUpdateReferenceConfig(layer.id, {
+                            ...layer.referenceConfig!,
+                            offsetX: 0,
+                            offsetY: 0,
+                            scale: 1,
+                          })
+                        }
+                      >
+                        Reset
+                      </button>
+                    </div>
+                  </div>
+                </>
+              ) : null}
               {onImportReference !== undefined ? (
                 <button
                   type="button"
@@ -629,6 +744,21 @@ export function LayerPropertiesModal({
                     : 'Import Reference Image / GIF'}
                 </button>
               ) : null}
+            </div>
+          ) : null}
+
+          {layer.kind === 'raster' && !isBase && onConvertToTilemap !== undefined ? (
+            <div className="layer-props-actions">
+              <button
+                type="button"
+                data-testid="layer-props-convert-tilemap"
+                onClick={() => {
+                  onConvertToTilemap(layer.id)
+                  onClose()
+                }}
+              >
+                Convert to Tilemap
+              </button>
             </div>
           ) : null}
 

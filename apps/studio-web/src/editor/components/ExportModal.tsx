@@ -1,12 +1,18 @@
 import { useRef, useState } from 'react'
 import { Icon } from '../icons'
-import type { SpriteSheetLayout } from '../export'
+import type {
+  AnimationExportDirection,
+  ImageExportFormat,
+  SpriteSheetLayout,
+} from '../export'
 import type { EditorSelection } from '../model'
 
 export interface PngExportOptions {
   readonly scale: number
   readonly trim: boolean
   readonly selectionOnly: boolean
+  readonly format: ImageExportFormat
+  readonly watermark: boolean
 }
 
 export interface SpriteSheetExportOptions {
@@ -15,6 +21,16 @@ export interface SpriteSheetExportOptions {
   readonly outerPadding: number
   readonly innerPadding: number
   readonly scale: number
+  readonly direction: AnimationExportDirection
+  readonly includeJson: boolean
+}
+
+export interface GifExportOptions {
+  readonly scale: number
+  readonly direction: AnimationExportDirection
+  readonly fromFrame: number
+  readonly toFrame: number
+  readonly watermark: boolean
 }
 
 interface ExportModalProps {
@@ -27,9 +43,10 @@ interface ExportModalProps {
   readonly onClose: () => void
   readonly onExportPng: (opts: PngExportOptions) => void
   readonly onExportSpriteSheet: (opts: SpriteSheetExportOptions) => void
-  readonly onExportGif: (scale: number) => void
+  readonly onExportGif: (opts: GifExportOptions) => void
   readonly onExportProjectJson: () => void
   readonly onImportProjectJson: (jsonText: string) => void
+  readonly onImportSpriteSheet?: (file: File, sliceW: number, sliceH: number) => void
 }
 
 export function ExportModal({
@@ -45,20 +62,32 @@ export function ExportModal({
   onExportGif,
   onExportProjectJson,
   onImportProjectJson,
+  onImportSpriteSheet,
 }: ExportModalProps) {
   const [tab, setTab] = useState<'png' | 'sheet' | 'gif' | 'backup'>('png')
   const [pngScale, setPngScale] = useState(4)
+  const [pngFormat, setPngFormat] = useState<ImageExportFormat>('png')
   const [trimEdges, setTrimEdges] = useState(false)
   const [selectionOnly, setSelectionOnly] = useState(false)
+  const [watermark, setWatermark] = useState(false)
 
   const [sheetLayout, setSheetLayout] = useState<SpriteSheetLayout>('horizontal')
   const [sheetColumns, setSheetColumns] = useState(4)
   const [outerPadding, setOuterPadding] = useState(0)
   const [innerPadding, setInnerPadding] = useState(0)
   const [sheetScale, setSheetScale] = useState(2)
+  const [sheetDirection, setSheetDirection] = useState<AnimationExportDirection>('forward')
+  const [sheetJson, setSheetJson] = useState(true)
+  const [sliceW, setSliceW] = useState(docWidth)
+  const [sliceH, setSliceH] = useState(docHeight)
 
   const [gifScale, setGifScale] = useState(4)
+  const [gifDirection, setGifDirection] = useState<AnimationExportDirection>('forward')
+  const [gifFrom, setGifFrom] = useState(1)
+  const [gifTo, setGifTo] = useState(frameCount)
+
   const importInputRef = useRef<HTMLInputElement | null>(null)
+  const sheetImportRef = useRef<HTMLInputElement | null>(null)
 
   if (!open) return null
 
@@ -94,7 +123,7 @@ export function ExportModal({
             className={`settings-tab ${tab === 'png' ? 'active' : ''}`}
             onClick={() => setTab('png')}
           >
-            PNG Image
+            Image
           </button>
           <button
             type="button"
@@ -122,6 +151,14 @@ export function ExportModal({
         <div className="export-body">
           {tab === 'png' ? (
             <div className="settings-group">
+              <label className="select-row">
+                <span>Format</span>
+                <select value={pngFormat} onChange={(e) => setPngFormat(e.target.value as ImageExportFormat)}>
+                  <option value="png">PNG (Lossless Alpha)</option>
+                  <option value="bmp">BMP (Bitmap)</option>
+                  <option value="jpeg">JPEG</option>
+                </select>
+              </label>
               <label className="select-row">
                 <span>Pixel Scale (Nearest)</span>
                 <select value={pngScale} onChange={(e) => setPngScale(Number(e.target.value))}>
@@ -152,9 +189,17 @@ export function ExportModal({
                   {selection !== null ? `(${selection.rect.width}×${selection.rect.height})` : '(none active)'}
                 </span>
               </label>
+              <label className="check-row">
+                <input
+                  type="checkbox"
+                  checked={watermark}
+                  onChange={(e) => setWatermark(e.target.checked)}
+                />
+                <span>Include &ldquo;Made with PXLB&rdquo; badge</span>
+              </label>
               <p className="panel-note tabular">
                 Output preview: {trimEdges ? 'Auto-cropped · ' : ''}
-                {outPngW} × {outPngH} px PNG
+                {outPngW} × {outPngH} px {pngFormat.toUpperCase()}
               </p>
               <button
                 type="button"
@@ -164,11 +209,13 @@ export function ExportModal({
                     scale: pngScale,
                     trim: trimEdges,
                     selectionOnly: selectionOnly && selection !== null,
+                    format: pngFormat,
+                    watermark,
                   })
                   onClose()
                 }}
               >
-                Download Scaled PNG
+                Download Scaled {pngFormat.toUpperCase()}
               </button>
             </div>
           ) : null}
@@ -199,24 +246,34 @@ export function ExportModal({
                 </label>
               ) : null}
               <label className="select-row">
-                <span>Outer Padding (px)</span>
-                <input
-                  type="number"
-                  min={0}
-                  max={32}
-                  value={outerPadding}
-                  onChange={(e) => setOuterPadding(Math.max(0, Number(e.target.value) || 0))}
-                />
+                <span>Direction</span>
+                <select
+                  value={sheetDirection}
+                  onChange={(e) => setSheetDirection(e.target.value as AnimationExportDirection)}
+                >
+                  <option value="forward">Forward</option>
+                  <option value="reverse">Reverse</option>
+                  <option value="ping-pong">Ping-Pong</option>
+                </select>
               </label>
               <label className="select-row">
-                <span>Frame Spacing (px)</span>
-                <input
-                  type="number"
-                  min={0}
-                  max={32}
-                  value={innerPadding}
-                  onChange={(e) => setInnerPadding(Math.max(0, Number(e.target.value) || 0))}
-                />
+                <span>Outer / Inner Spacing</span>
+                <div className="layer-props-pair">
+                  <input
+                    type="number"
+                    min={0}
+                    max={32}
+                    value={outerPadding}
+                    onChange={(e) => setOuterPadding(Math.max(0, Number(e.target.value) || 0))}
+                  />
+                  <input
+                    type="number"
+                    min={0}
+                    max={32}
+                    value={innerPadding}
+                    onChange={(e) => setInnerPadding(Math.max(0, Number(e.target.value) || 0))}
+                  />
+                </div>
               </label>
               <label className="select-row">
                 <span>Export Scale</span>
@@ -228,6 +285,14 @@ export function ExportModal({
                   ))}
                 </select>
               </label>
+              <label className="check-row">
+                <input
+                  type="checkbox"
+                  checked={sheetJson}
+                  onChange={(e) => setSheetJson(e.target.checked)}
+                />
+                <span>Also download frame coordinates JSON</span>
+              </label>
               <button
                 type="button"
                 className="button button-accent full-width-btn"
@@ -238,12 +303,59 @@ export function ExportModal({
                     outerPadding,
                     innerPadding,
                     scale: sheetScale,
+                    direction: sheetDirection,
+                    includeJson: sheetJson,
                   })
                   onClose()
                 }}
               >
                 Download Sprite Sheet PNG
               </button>
+              {onImportSpriteSheet ? (
+                <>
+                  <hr className="menu-divider" />
+                  <label className="select-row">
+                    <span>Import Slice Size (W × H)</span>
+                    <div className="layer-props-pair">
+                      <input
+                        type="number"
+                        min={4}
+                        max={256}
+                        value={sliceW}
+                        onChange={(e) => setSliceW(Math.max(4, Number(e.target.value) || docWidth))}
+                      />
+                      <input
+                        type="number"
+                        min={4}
+                        max={256}
+                        value={sliceH}
+                        onChange={(e) => setSliceH(Math.max(4, Number(e.target.value) || docHeight))}
+                      />
+                    </div>
+                  </label>
+                  <button
+                    type="button"
+                    className="full-width-btn"
+                    onClick={() => sheetImportRef.current?.click()}
+                  >
+                    Import Sprite Sheet as Frames...
+                  </button>
+                  <input
+                    ref={sheetImportRef}
+                    className="hidden-input"
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0]
+                      if (file) {
+                        onImportSpriteSheet(file, sliceW, sliceH)
+                        onClose()
+                      }
+                      e.target.value = ''
+                    }}
+                  />
+                </>
+              ) : null}
             </div>
           ) : null}
 
@@ -259,6 +371,44 @@ export function ExportModal({
                   ))}
                 </select>
               </label>
+              <label className="select-row">
+                <span>Direction</span>
+                <select
+                  value={gifDirection}
+                  onChange={(e) => setGifDirection(e.target.value as AnimationExportDirection)}
+                >
+                  <option value="forward">Forward</option>
+                  <option value="reverse">Reverse</option>
+                  <option value="ping-pong">Ping-Pong</option>
+                </select>
+              </label>
+              <label className="select-row">
+                <span>Frame Range</span>
+                <div className="layer-props-pair">
+                  <input
+                    type="number"
+                    min={1}
+                    max={frameCount}
+                    value={Math.min(gifFrom, frameCount)}
+                    onChange={(e) => setGifFrom(Math.max(1, Math.min(frameCount, Number(e.target.value) || 1)))}
+                  />
+                  <input
+                    type="number"
+                    min={1}
+                    max={frameCount}
+                    value={Math.min(gifTo, frameCount)}
+                    onChange={(e) => setGifTo(Math.max(1, Math.min(frameCount, Number(e.target.value) || frameCount)))}
+                  />
+                </div>
+              </label>
+              <label className="check-row">
+                <input
+                  type="checkbox"
+                  checked={watermark}
+                  onChange={(e) => setWatermark(e.target.checked)}
+                />
+                <span>Include &ldquo;Made with PXLB&rdquo; badge</span>
+              </label>
               <p className="panel-note">
                 Uses per-frame timeline durations in pure GIF89a with infinite Netscape loop.
               </p>
@@ -266,7 +416,13 @@ export function ExportModal({
                 type="button"
                 className="button button-accent full-width-btn"
                 onClick={() => {
-                  onExportGif(gifScale)
+                  onExportGif({
+                    scale: gifScale,
+                    direction: gifDirection,
+                    fromFrame: Math.min(gifFrom, gifTo),
+                    toFrame: Math.max(gifFrom, gifTo),
+                    watermark,
+                  })
                   onClose()
                 }}
               >

@@ -6,6 +6,7 @@ import {
   type LayerKind,
   type MagicLayerConfig,
   type ProjectDocument,
+  type ReferenceLayerConfig,
   type TilemapLayerConfig,
 } from '@pxlb/document'
 import { Icon } from '../icons'
@@ -53,6 +54,10 @@ interface TimelinePanelProps {
   readonly onUpdateTilemapConfig: (layerId: Id, cfg: TilemapLayerConfig) => void
   readonly onUpdateMagicConfig: (layerId: Id, cfg: MagicLayerConfig) => void
   readonly onImportReference: (layerId: Id) => void
+  readonly onToggleClippingMask?: (layerId: Id, value: boolean) => void
+  readonly onChangeFxOutline?: (layerId: Id, color: string | null) => void
+  readonly onConvertToTilemap?: (layerId: Id) => void
+  readonly onUpdateReferenceConfig?: (layerId: Id, cfg: ReferenceLayerConfig) => void
   readonly onMoveLayer: (layerId: Id, direction: 1 | -1) => void
   readonly onReorderLayers: (
     layerIds: readonly Id[],
@@ -193,6 +198,10 @@ export function TimelinePanel({
   onUpdateTilemapConfig,
   onUpdateMagicConfig,
   onImportReference,
+  onToggleClippingMask,
+  onChangeFxOutline,
+  onConvertToTilemap,
+  onUpdateReferenceConfig,
   onMoveLayer,
   onReorderLayers,
   onAddLayer,
@@ -1820,6 +1829,10 @@ export function TimelinePanel({
         onUpdateTilemapConfig={onUpdateTilemapConfig}
         onUpdateMagicConfig={onUpdateMagicConfig}
         onImportReference={onImportReference}
+        {...(onToggleClippingMask !== undefined ? { onToggleClippingMask } : {})}
+        {...(onChangeFxOutline !== undefined ? { onChangeFxOutline } : {})}
+        {...(onConvertToTilemap !== undefined ? { onConvertToTilemap } : {})}
+        {...(onUpdateReferenceConfig !== undefined ? { onUpdateReferenceConfig } : {})}
         onRasterize={onRasterizeLayer}
         onClose={() => setPropertiesLayerId(null)}
       />

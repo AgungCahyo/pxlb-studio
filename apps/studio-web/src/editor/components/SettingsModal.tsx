@@ -33,6 +33,7 @@ export interface WorkspacePreferences {
   readonly pencilSqueezeMode: SqueezeMode
   readonly pencilDoubleTapAction: PencilDoubleTapAction
   readonly onionSkin: OnionSkinConfig
+  readonly layerFlashEnabled?: boolean
 }
 
 interface SettingsModalProps {
@@ -46,11 +47,15 @@ interface SettingsModalProps {
     readonly symmetryOpen: boolean
     readonly referenceOpen: boolean
     readonly contextOpen: boolean
+    readonly handyJoystickOpen?: boolean
   }
   readonly onUpdatePrefs: (patch: Partial<WorkspacePreferences>) => void
   readonly onToggleModule: (key: keyof SettingsModalProps['modules'], value: boolean) => void
   readonly onFlipCanvas: (direction: 'horizontal' | 'vertical') => void
   readonly onResetLayout: () => void
+  readonly onOpenResizeCanvas?: () => void
+  readonly onOpenGuidesGrids?: () => void
+  readonly onOpenPostProcessing?: () => void
   readonly onClose: () => void
 }
 
@@ -62,6 +67,9 @@ export function SettingsModal({
   onToggleModule,
   onFlipCanvas,
   onResetLayout,
+  onOpenResizeCanvas,
+  onOpenGuidesGrids,
+  onOpenPostProcessing,
   onClose,
 }: SettingsModalProps) {
   const [tab, setTab] = useState<SettingsTab>('features')
@@ -217,6 +225,43 @@ export function SettingsModal({
                 <Icon name="flip-v" /> Flip V
               </button>
             </div>
+            {(onOpenResizeCanvas !== undefined || onOpenGuidesGrids !== undefined || onOpenPostProcessing !== undefined) ? (
+              <div className="settings-inline-actions">
+                {onOpenResizeCanvas !== undefined ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose()
+                      onOpenResizeCanvas()
+                    }}
+                  >
+                    Resize Canvas
+                  </button>
+                ) : null}
+                {onOpenGuidesGrids !== undefined ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose()
+                      onOpenGuidesGrids()
+                    }}
+                  >
+                    Guides &amp; Grids
+                  </button>
+                ) : null}
+                {onOpenPostProcessing !== undefined ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose()
+                      onOpenPostProcessing()
+                    }}
+                  >
+                    FX Pipeline
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
             <button type="button" className="full-width-btn" onClick={onResetLayout}>
               Reset workspace layout
             </button>
@@ -456,6 +501,24 @@ export function SettingsModal({
                 onChange={(e) => onToggleModule('contextOpen', e.target.checked)}
               />
               Contextual menu
+            </label>
+            {modules.handyJoystickOpen !== undefined ? (
+              <label className="check-row">
+                <input
+                  type="checkbox"
+                  checked={modules.handyJoystickOpen}
+                  onChange={(e) => onToggleModule('handyJoystickOpen', e.target.checked)}
+                />
+                Handy Joystick
+              </label>
+            ) : null}
+            <label className="check-row">
+              <input
+                type="checkbox"
+                checked={prefs.layerFlashEnabled ?? true}
+                onChange={(e) => onUpdatePrefs({ layerFlashEnabled: e.target.checked })}
+              />
+              Flash active layer on switch
             </label>
           </div>
         ) : null}

@@ -1,6 +1,9 @@
 import {
   DEFAULT_ENGINE_VERSION,
+  MAX_CANVAS_AREA,
+  MAX_CANVAS_SIZE,
   MAX_LAYER_GROUP_DEPTH,
+  MIN_CANVAS_SIZE,
   PIXEL_VERSION_INDEXED8,
   PIXEL_VERSION_RGBA8,
   PROJECT_FORMAT_VERSION,
@@ -15,6 +18,7 @@ import {
   assertBufferMatchesCanvas,
   clonePixelBuffer,
   createEmptyPixelBuffer,
+  createPixelBufferFromBytes,
   type PixelBuffer,
 } from './pixel-buffer'
 import type {
@@ -77,6 +81,8 @@ export interface AddLayerOptions extends OperationOptions {
   readonly colorTag?: string | null
   readonly collapsed?: boolean
   readonly linkOnDuplicate?: boolean
+  readonly clippingMask?: boolean
+  readonly fxOutline?: string | null
   readonly tilemapConfig?: TilemapLayerConfig
   readonly magicConfig?: MagicLayerConfig
   readonly referenceConfig?: ReferenceLayerConfig
@@ -517,6 +523,8 @@ export function addLayer(
     ...(options.colorTag !== undefined ? { colorTag: options.colorTag } : {}),
     ...(options.collapsed !== undefined ? { collapsed: options.collapsed } : {}),
     ...(options.linkOnDuplicate !== undefined ? { linkOnDuplicate: options.linkOnDuplicate } : {}),
+    ...(options.clippingMask !== undefined ? { clippingMask: options.clippingMask } : {}),
+    ...(options.fxOutline !== undefined ? { fxOutline: options.fxOutline } : {}),
     ...(options.tilemapConfig !== undefined ? { tilemapConfig: options.tilemapConfig } : {}),
     ...(options.magicConfig !== undefined ? { magicConfig: options.magicConfig } : {}),
     ...(options.referenceConfig !== undefined ? { referenceConfig: options.referenceConfig } : {}),
@@ -716,6 +724,8 @@ export function setLayerMetadata(
   doc: ProjectDocument,
   layerId: Id,
   patch: {
+    readonly clippingMask?: boolean
+    readonly fxOutline?: string | null
     readonly tilemapConfig?: TilemapLayerConfig
     readonly magicConfig?: MagicLayerConfig
     readonly referenceConfig?: ReferenceLayerConfig
@@ -725,6 +735,22 @@ export function setLayerMetadata(
   const next = cloneShell(doc)
   next.layers[layerId] = { ...requireLayer(next, layerId), ...patch }
   return finalize(next)
+}
+
+export function setLayerClippingMask(
+  doc: ProjectDocument,
+  layerId: Id,
+  clippingMask: boolean,
+): ProjectDocument {
+  return setLayerMetadata(doc, layerId, { clippingMask })
+}
+
+export function setLayerFxOutline(
+  doc: ProjectDocument,
+  layerId: Id,
+  fxOutline: string | null,
+): ProjectDocument {
+  return setLayerMetadata(doc, layerId, { fxOutline })
 }
 
 export function linkCel(
@@ -923,5 +949,140 @@ export function removeFrameTag(doc: ProjectDocument, tagId: Id): ProjectDocument
     ...frame,
     tags: frame.tags.filter((tag) => tag.id !== tagId),
   }))
+  return finalize(next)
+}
+
+export interface ResizeDocumentOptions {
+  readonly width: number
+  readonly height: number
+  readonly offsetX?: number
+  readonly offsetY?: number
+  readonly rescale?: boolean
+}
+
+function resizeSingleBuffer(
+  src: PixelBuffer,
+  newWidth: number,
+  newHeight: number,
+  offsetX: number,
+  offsetY: number,
+  rescale: boolean,
+): PixelBuffer {
+  const bpp = src.kind === 'indexed8' ? 1 : 4
+  const oldW = src.width
+  const oldH = src.height
+  const out = new Uint8Array(newWidth * newHeight * bpp)
+
+  if (rescale) {
+    for (let y = 0; y < newHeight; y += 1) {
+      const sy = Math.min(oldH - 1, Math.floor((y * oldH) / newHeight))
+      for (let x = 0; x < newWidth; x += 1) {
+        const sx = Math.min(oldW - 1, Math.floor((x * oldW) / newWidth))
+        const srcOff = (sy * oldW + sx) * bpp
+        const dstOff = (y * newWidth + x) * bpp
+        for (let c = 0; c < bpp; c += 1) {
+          out[dstOff + c] = src.data.byteAt(srcOff + c)
+        }
+      }
+    }
+  } else {
+    for (let y = 0; y < oldH; y += 1) {
+      const dy = y + offsetY
+      if (dy < 0 || dy >= newHeight) continue
+      for (let x = 0; x < oldW; x += 1) {
+        const dx = x + offsetX
+        if (dx < 0 || dx >= newWidth) continue
+        const srcOff = (y * oldW + x) * bpp
+        const dstOff = (dy * newWidth + dx) * bpp
+        for (let c = 0; c < bpp; c += 1) {
+          out[dstOff + c] = src.data.byteAt(srcOff + c)
+        }
+      }
+    }
+  }
+
+  return src.kind === 'indexed8'
+    ? createPixelBufferFromBytes('indexed8', newWidth, newHeight, src.paletteId, out)
+    : createPixelBufferFromBytes('rgba8', newWidth, newHeight, out)
+}
+
+export function resizeDocument(
+  doc: ProjectDocument,
+  options: ResizeDocumentOptions,
+): ProjectDocument {
+  const width = Math.max(MIN_CANVAS_SIZE, Math.min(MAX_CANVAS_SIZE, Math.round(options.width)))
+  const height = Math.max(MIN_CANVAS_SIZE, Math.min(MAX_CANVAS_SIZE, Math.round(options.height)))
+  if (width * height > MAX_CANVAS_AREA) {
+    throw new Error(`Canvas area ${width}x${height} exceeds maximum ${MAX_CANVAS_AREA}`)
+  }
+  const offsetX = Math.round(options.offsetX ?? 0)
+  const offsetY = Math.round(options.offsetY ?? 0)
+  const rescale = options.rescale === true
+  if (width === doc.canvas.width && height === doc.canvas.height && offsetX === 0 && offsetY === 0) {
+    return doc
+  }
+
+  const next = cloneShell(doc)
+  next.canvas = { ...next.canvas, width, height }
+  next.selection = null
+
+  const resizedCache = new Map<PixelBuffer, PixelBuffer>()
+  for (const [celId, cel] of Object.entries(next.cels)) {
+    let resized = resizedCache.get(cel.buffer)
+    if (!resized) {
+      resized = resizeSingleBuffer(cel.buffer, width, height, offsetX, offsetY, rescale)
+      resizedCache.set(cel.buffer, resized)
+    }
+    next.cels[celId] = { ...cel, buffer: resized }
+  }
+
+  next.guides = next.guides.map((guide) => {
+    const limit = guide.orientation === 'vertical' ? width : height
+    const shifted = rescale
+      ? Math.round((guide.position * limit) / (guide.orientation === 'vertical' ? doc.canvas.width : doc.canvas.height))
+      : guide.position + (guide.orientation === 'vertical' ? offsetX : offsetY)
+    return {
+      ...guide,
+      position: Math.max(0, Math.min(limit, shifted)),
+    }
+  })
+
+  return finalize(next)
+}
+
+export function addGuide(
+  doc: ProjectDocument,
+  orientation: 'horizontal' | 'vertical',
+  position: number,
+  idFactory: IdFactory = createIdFactory(),
+): ProjectDocument {
+  const limit = orientation === 'vertical' ? doc.canvas.width : doc.canvas.height
+  const clamped = Math.max(0, Math.min(limit, Math.round(position)))
+  const next = cloneShell(doc)
+  next.guides.push({
+    id: idFactory('guide'),
+    orientation,
+    position: clamped,
+  })
+  return finalize(next)
+}
+
+export function updateGuide(
+  doc: ProjectDocument,
+  guideId: Id,
+  position: number,
+): ProjectDocument {
+  const next = cloneShell(doc)
+  next.guides = next.guides.map((g) => {
+    if (g.id !== guideId) return g
+    const limit = g.orientation === 'vertical' ? next.canvas.width : next.canvas.height
+    return { ...g, position: Math.max(0, Math.min(limit, Math.round(position))) }
+  })
+  return finalize(next)
+}
+
+export function removeGuide(doc: ProjectDocument, guideId: Id): ProjectDocument {
+  const next = cloneShell(doc)
+  next.guides = next.guides.filter((g) => g.id !== guideId)
   return finalize(next)
 }

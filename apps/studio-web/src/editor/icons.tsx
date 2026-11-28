@@ -82,6 +82,20 @@ export type IconName =
   | 'doc'
   | 'shift-left'
   | 'shift-right'
+  | 'adjust'
+  | 'levels'
+  | 'text'
+  | 'aa'
+  | 'fx'
+  | 'liquify'
+  | 'joystick'
+  | 'remap'
+  | 'preset'
+  | 'curve'
+  | 'rotate-free'
+  | 'clipping'
+  | 'restore'
+  | 'blur'
 
 function px(x: number, y: number, w = 1, h = 1): ReactElement {
   return <rect key={`${x}-${y}-${w}-${h}`} x={x} y={y} width={w} height={h} />
@@ -443,6 +457,20 @@ const STROKE_ICONS: Partial<Record<IconName, string[]>> = {
   doc: ['M6 3h9l4 4v14H6z', 'M14 3v5h5', 'M9 12h6', 'M9 16h6'],
   'shift-left': ['M19 12H5', 'M11 6l-6 6 6 6'],
   'shift-right': ['M5 12h14', 'M13 6l6 6-6 6'],
+  adjust: ['M12 3v18', 'M12 3a9 9 0 000 18', 'M12 7h4', 'M12 12h6', 'M12 17h3'],
+  levels: ['M3 20h18', 'M5 20V14', 'M9 20V8', 'M13 20V5', 'M17 20V11', 'M20 20V16'],
+  text: ['M4 6V4h16v2', 'M12 4v16', 'M9 20h6'],
+  aa: ['M4 17l3.5-10 3.5 10', 'M5 14h5', 'M13 17l3.5-10 3.5 10', 'M14 14h5'],
+  fx: ['M4 6h16', 'M4 12h12', 'M4 18h6', 'M16 14l4 4', 'M20 14l-4 4'],
+  liquify: ['M12 3c4 4 6 7 6 10a6 6 0 01-12 0c0-3 2-6 6-10z', 'M9 14c1 1.5 3 2 5 1'],
+  joystick: ['M12 5a3 3 0 100 6 3 3 0 000-6z', 'M12 11v5', 'M6 19h12', 'M8 16h8v3H8z'],
+  remap: ['M4 6h6v6H4z', 'M14 12h6v6h-6z', 'M10 9h4l2 3'],
+  preset: ['M6 4h12v16l-6-4-6 4V4z'],
+  curve: ['M4 18C6 6 18 18 20 6'],
+  'rotate-free': ['M21 12a9 9 0 11-3-6.7', 'M21 4v5h-5', 'M12 9v6', 'M9 12h6'],
+  clipping: ['M9 14H4V4h10v5', 'M10 10h10v10H10z', 'M13 7l-3 3'],
+  restore: ['M3 12a9 9 0 103-6.7', 'M3 4v5h5', 'M12 8v4l3 2'],
+  blur: ['M12 3a9 9 0 100 18 9 9 0 000-18z', 'M8 12h8', 'M12 8v8'],
 }
 
 export function Icon({ name }: { readonly name: IconName }) {

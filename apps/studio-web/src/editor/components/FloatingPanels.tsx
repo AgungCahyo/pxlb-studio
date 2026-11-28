@@ -10,6 +10,11 @@ import {
 } from '../model'
 import { drawEditorCanvas } from '../render'
 import { extractDroppedImageFiles } from '../imageDrop'
+import {
+  CURATED_LOSPEC_PALETTES,
+  fetchLospecPalette,
+  parsePaletteFileText,
+} from '../pixquareTools'
 
 export interface ReferenceImage {
   readonly id: string
@@ -490,27 +495,12 @@ export function ReferenceBoard({
 // 3. Pixquare Palette Panel
 // ==========================================
 
-function parseHexPaletteText(raw: string): string[] {
-  const seen = new Set<string>(['#ffffff'])
-  const colors = ['#ffffff']
-  for (const line of raw.split(/[\s,;]+/)) {
-    const clean = line.trim().replace(/^#/, '')
-    if (/^[0-9a-fA-F]{6}$/.test(clean)) {
-      const hex = `#${clean.toLowerCase()}`
-      if (!seen.has(hex)) {
-        seen.add(hex)
-        colors.push(hex)
-      }
-    }
-  }
-  return colors.slice(0, 256)
-}
-
 interface PalettePanelProps {
   readonly open: boolean
   readonly colors: readonly string[]
   readonly activeColor: string
   readonly shadingMode: ShadingMode
+  readonly paletteLocked?: boolean
   readonly width?: number
   readonly onResizeWidth?: (width: number) => void
   readonly onChangeShadingMode: (mode: ShadingMode) => void
@@ -523,6 +513,10 @@ interface PalettePanelProps {
   readonly onAppendColors: (colors: readonly string[], label: string) => void
   readonly onExportHex: () => void
   readonly onDragSwatchStart: (hex: string) => void
+  readonly onTogglePaletteLock?: () => void
+  readonly onReduceColors?: (targetCount: number) => void
+  readonly onRemoveUnusedColors?: () => void
+  readonly onClearPalette?: () => void
 }
 
 export function PalettePanel({
@@ -530,6 +524,7 @@ export function PalettePanel({
   colors,
   activeColor,
   shadingMode,
+  paletteLocked = false,
   width = 248,
   onResizeWidth,
   onChangeShadingMode,
@@ -542,13 +537,41 @@ export function PalettePanel({
   onAppendColors,
   onExportHex,
   onDragSwatchStart,
+  onTogglePaletteLock,
+  onReduceColors,
+  onRemoveUnusedColors,
+  onClearPalette,
 }: PalettePanelProps) {
   const [menuMode, setMenuMode] = useState<'none' | 'presets' | 'more'>('none')
   const [editMode, setEditMode] = useState(false)
   const [rampEnd, setRampEnd] = useState('#ffffff')
   const [rampSteps, setRampSteps] = useState(5)
+  const [lospecSlug, setLospecSlug] = useState('sweetie-16')
+  const [lospecLoading, setLospecLoading] = useState(false)
+  const [lospecError, setLospecError] = useState<string | null>(null)
+  const [reduceTarget, setReduceTarget] = useState(16)
   const hexInputRef = useRef<HTMLInputElement | null>(null)
   const widthResizeRef = useRef<{ startX: number; origWidth: number } | null>(null)
+
+  const handleLoadLospec = async (slug: string) => {
+    const clean = slug.trim()
+    if (!clean) return
+    setLospecLoading(true)
+    setLospecError(null)
+    try {
+      const res = await fetchLospecPalette(clean)
+      if (res.colors.length > 0) {
+        onLoadPreset(res.colors, `Lospec: ${res.name}`)
+        setMenuMode('none')
+      } else {
+        setLospecError('Empty palette')
+      }
+    } catch {
+      setLospecError('Could not fetch from Lospec')
+    } finally {
+      setLospecLoading(false)
+    }
+  }
 
   return (
     <div className={`palette-section dock-panel ${open ? 'open' : ''}`} data-testid="palette-panel">
@@ -634,20 +657,52 @@ export function PalettePanel({
               {name}
             </button>
           ))}
+          <div className="lospec-chips">
+            {CURATED_LOSPEC_PALETTES.map((p) => (
+              <button
+                key={p.slug}
+                type="button"
+                title={`Load Lospec: ${p.name} (${p.author})`}
+                onClick={() => {
+                  onLoadPreset(p.colors, p.name)
+                  setMenuMode('none')
+                }}
+              >
+                {p.name}
+              </button>
+            ))}
+          </div>
+          <div className="lospec-row">
+            <input
+              type="text"
+              aria-label="Lospec palette slug"
+              placeholder="lospec slug (e.g. pico-8)"
+              value={lospecSlug}
+              onChange={(e) => setLospecSlug(e.target.value)}
+            />
+            <button
+              type="button"
+              disabled={lospecLoading}
+              onClick={() => void handleLoadLospec(lospecSlug)}
+            >
+              {lospecLoading ? '...' : 'Fetch'}
+            </button>
+          </div>
+          {lospecError !== null ? <span className="panel-note">{lospecError}</span> : null}
           <button type="button" onClick={() => hexInputRef.current?.click()}>
-            Import .hex...
+            Import .hex / .gpl / .pal...
           </button>
           <input
             ref={hexInputRef}
             className="hidden-input"
             type="file"
-            accept=".hex,.txt"
+            accept=".hex,.gpl,.pal,.txt"
             onChange={(e) => {
               const file = e.target.files?.[0]
               if (file === undefined) return
               void file.text().then((txt) => {
-                const parsed = parseHexPaletteText(txt)
-                if (parsed.length > 1) {
+                const parsed = parsePaletteFileText(txt, file.name)
+                if (parsed.length > 0) {
                   onLoadPreset(parsed, file.name.replace(/\.[^.]+$/, ''))
                 }
                 setMenuMode('none')
@@ -717,6 +772,61 @@ export function PalettePanel({
             >
               Add
             </button>
+          </div>
+          {onReduceColors !== undefined ? (
+            <div className="ramp-row">
+              <span>Reduce</span>
+              <input
+                type="number"
+                min={2}
+                max={128}
+                aria-label="Target color count"
+                value={reduceTarget}
+                onChange={(e) => setReduceTarget(Math.max(2, Math.min(128, Number(e.target.value) || 16)))}
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  onReduceColors(reduceTarget)
+                  setMenuMode('none')
+                }}
+              >
+                Apply
+              </button>
+            </div>
+          ) : null}
+          <div className="palette-action-row">
+            {onTogglePaletteLock !== undefined ? (
+              <button
+                type="button"
+                className={paletteLocked ? 'active' : ''}
+                onClick={onTogglePaletteLock}
+              >
+                {paletteLocked ? 'Unlock Palette' : 'Lock Palette'}
+              </button>
+            ) : null}
+            {onRemoveUnusedColors !== undefined ? (
+              <button
+                type="button"
+                onClick={() => {
+                  onRemoveUnusedColors()
+                  setMenuMode('none')
+                }}
+              >
+                Remove Unused
+              </button>
+            ) : null}
+            {onClearPalette !== undefined ? (
+              <button
+                type="button"
+                onClick={() => {
+                  onClearPalette()
+                  setMenuMode('none')
+                }}
+              >
+                Clear
+              </button>
+            ) : null}
           </div>
         </div>
       ) : null}

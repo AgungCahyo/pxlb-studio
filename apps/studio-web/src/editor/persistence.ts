@@ -1,7 +1,10 @@
 import { createPixelBufferFromBytes, type ProjectDocument } from '@pxlb/document'
 
 const GALLERY_KEY = 'pxlb.studio.gallery.v1'
+const TRASH_KEY = 'pxlb.studio.trash.v1'
 const PREFS_KEY = 'pxlb.studio.prefs.v1'
+const PRESETS_KEY = 'pxlb.studio.presets.v1'
+const CUSTOM_BRUSHES_KEY = 'pxlb.studio.cbrushes.v1'
 
 export interface SavedProjectEntry {
   readonly id: string
@@ -10,6 +13,7 @@ export interface SavedProjectEntry {
   readonly height: number
   readonly layerCount: number
   readonly frameCount: number
+  readonly createdAt?: string
   readonly updatedAt: string
   readonly thumbnailUrl: string | null
   readonly documentJson: string
@@ -135,11 +139,32 @@ export function loadGalleryEntries(): SavedProjectEntry[] {
   }
 }
 
+export function loadTrashEntries(): SavedProjectEntry[] {
+  try {
+    const raw = window.localStorage.getItem(TRASH_KEY)
+    if (raw === null) return []
+    const list = JSON.parse(raw)
+    return Array.isArray(list) ? (list as SavedProjectEntry[]) : []
+  } catch {
+    return []
+  }
+}
+
+function writeGalleryList(key: string, list: readonly SavedProjectEntry[]): void {
+  try {
+    window.localStorage.setItem(key, JSON.stringify(list))
+  } catch {
+    // Ignore quota errors cleanly.
+  }
+}
+
 export function saveProjectToGallery(
   doc: ProjectDocument,
   composite: Uint8ClampedArray,
 ): SavedProjectEntry[] {
   const entries = loadGalleryEntries()
+  const existing = entries.find((item) => item.id === doc.id)
+  const now = new Date().toISOString()
   const nextEntry: SavedProjectEntry = {
     id: doc.id,
     title: doc.meta.title,
@@ -147,27 +172,94 @@ export function saveProjectToGallery(
     height: doc.canvas.height,
     layerCount: doc.rootLayerIds.length,
     frameCount: doc.frames.length,
-    updatedAt: new Date().toISOString(),
+    createdAt: existing?.createdAt ?? doc.meta.createdAt ?? now,
+    updatedAt: now,
     thumbnailUrl: renderThumbnailUrl(composite, doc.canvas.width, doc.canvas.height),
     documentJson: serializeDocument(doc),
   }
   const filtered = entries.filter((item) => item.id !== doc.id)
   const next = [nextEntry, ...filtered].slice(0, 24)
-  try {
-    window.localStorage.setItem(GALLERY_KEY, JSON.stringify(next))
-  } catch {
-    // Ignore quota errors cleanly.
-  }
+  writeGalleryList(GALLERY_KEY, next)
   return next
 }
 
 export function deleteProjectFromGallery(id: string): SavedProjectEntry[] {
-  const next = loadGalleryEntries().filter((item) => item.id !== id)
-  try {
-    window.localStorage.setItem(GALLERY_KEY, JSON.stringify(next))
-  } catch {
-    // Ignore storage errors.
+  const entries = loadGalleryEntries()
+  const target = entries.find((item) => item.id === id)
+  const next = entries.filter((item) => item.id !== id)
+  writeGalleryList(GALLERY_KEY, next)
+  if (target !== undefined) {
+    const trash = [target, ...loadTrashEntries().filter((t) => t.id !== id)].slice(0, 24)
+    writeGalleryList(TRASH_KEY, trash)
   }
+  return next
+}
+
+export function restoreProjectFromTrash(id: string): { gallery: SavedProjectEntry[]; trash: SavedProjectEntry[] } {
+  const trash = loadTrashEntries()
+  const target = trash.find((item) => item.id === id)
+  const nextTrash = trash.filter((item) => item.id !== id)
+  writeGalleryList(TRASH_KEY, nextTrash)
+  let gallery = loadGalleryEntries()
+  if (target !== undefined) {
+    gallery = [target, ...gallery.filter((g) => g.id !== target.id)].slice(0, 24)
+    writeGalleryList(GALLERY_KEY, gallery)
+  }
+  return { gallery, trash: nextTrash }
+}
+
+export function permanentlyDeleteFromTrash(id: string): SavedProjectEntry[] {
+  const nextTrash = loadTrashEntries().filter((item) => item.id !== id)
+  writeGalleryList(TRASH_KEY, nextTrash)
+  return nextTrash
+}
+
+export function emptyTrash(): SavedProjectEntry[] {
+  writeGalleryList(TRASH_KEY, [])
+  return []
+}
+
+export function renameProjectInGallery(id: string, nextTitle: string): SavedProjectEntry[] {
+  const trimmed = nextTitle.trim()
+  if (!trimmed) return loadGalleryEntries()
+  const next = loadGalleryEntries().map((item) => {
+    if (item.id !== id) return item
+    const parsed = deserializeDocument(item.documentJson)
+    const updatedDocJson = parsed
+      ? serializeDocument({ ...parsed, meta: { ...parsed.meta, title: trimmed } })
+      : item.documentJson
+    return {
+      ...item,
+      title: trimmed,
+      updatedAt: new Date().toISOString(),
+      documentJson: updatedDocJson,
+    }
+  })
+  writeGalleryList(GALLERY_KEY, next)
+  return next
+}
+
+export function duplicateProjectInGallery(id: string): SavedProjectEntry[] {
+  const entries = loadGalleryEntries()
+  const src = entries.find((item) => item.id === id)
+  if (!src) return entries
+  const copyId = `${src.id}-copy-${Date.now().toString(36)}`
+  const now = new Date().toISOString()
+  const parsed = deserializeDocument(src.documentJson)
+  const nextTitle = `${src.title} Copy`
+  const nextDocJson = parsed
+    ? serializeDocument({ ...parsed, id: copyId, meta: { ...parsed.meta, title: nextTitle, createdAt: now, updatedAt: now } })
+    : src.documentJson
+  const duplicated: SavedProjectEntry = {
+    ...src,
+    id: copyId,
+    title: nextTitle,
+    createdAt: now,
+    updatedAt: now,
+    documentJson: nextDocJson,
+  }
+  const next = [duplicated, ...entries].slice(0, 24)
+  writeGalleryList(GALLERY_KEY, next)
   return next
 }
 
@@ -184,6 +276,44 @@ export function loadWorkspacePrefs<T>(fallback: T): T {
 export function saveWorkspacePrefs<T>(prefs: T): void {
   try {
     window.localStorage.setItem(PREFS_KEY, JSON.stringify(prefs))
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+export function loadToolPresets<T>(): T[] {
+  try {
+    const raw = window.localStorage.getItem(PRESETS_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) ? (parsed as T[]) : []
+  } catch {
+    return []
+  }
+}
+
+export function saveToolPresets<T>(list: readonly T[]): void {
+  try {
+    window.localStorage.setItem(PRESETS_KEY, JSON.stringify(list))
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+export function loadCustomBrushes<T>(): T[] {
+  try {
+    const raw = window.localStorage.getItem(CUSTOM_BRUSHES_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) ? (parsed as T[]) : []
+  } catch {
+    return []
+  }
+}
+
+export function saveCustomBrushes<T>(list: readonly T[]): void {
+  try {
+    window.localStorage.setItem(CUSTOM_BRUSHES_KEY, JSON.stringify(list))
   } catch {
     // Ignore storage errors.
   }

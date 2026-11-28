@@ -10,7 +10,16 @@ export type LayerKind = 'raster' | 'group' | 'reference' | 'tilemap' | 'magic'
 export type CompositeMode = 'replace' | 'union' | 'subtract' | 'intersect' | 'xor'
 export type BlendMode = string
 
-export type MagicLayerEffect = 'static' | 'float' | 'bounce' | 'scroll-x' | 'scroll-y' | 'shake'
+export type MagicLayerEffect =
+  | 'static'
+  | 'float'
+  | 'bounce'
+  | 'scroll-x'
+  | 'scroll-y'
+  | 'shake'
+  | 'wave'
+  | 'skew'
+  | 'tween'
 
 export interface MagicLayerConfig {
   readonly effect: MagicLayerEffect
@@ -90,6 +99,8 @@ export interface LayerNode {
   readonly colorTag?: string | null
   readonly collapsed?: boolean
   readonly linkOnDuplicate?: boolean
+  readonly clippingMask?: boolean
+  readonly fxOutline?: string | null
   readonly tilemapConfig?: TilemapLayerConfig
   readonly magicConfig?: MagicLayerConfig
   readonly referenceConfig?: ReferenceLayerConfig

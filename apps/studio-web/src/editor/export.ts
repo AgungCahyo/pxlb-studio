@@ -421,3 +421,129 @@ export function encodeAnimatedGifBlob(
   const raw = encodeAnimatedGif(frames, width, height, scale)
   return new Blob([new Uint8Array(raw)], { type: 'image/gif' })
 }
+
+export type ImageExportFormat = 'png' | 'jpeg' | 'bmp'
+export type AnimationExportDirection = 'forward' | 'reverse' | 'ping-pong'
+
+export function encodeBmpBlob(
+  pixels: Uint8ClampedArray,
+  width: number,
+  height: number,
+): Blob {
+  const rowStride = width * 4
+  const pixelArraySize = rowStride * height
+  const fileSize = 54 + pixelArraySize
+  const buf = new ArrayBuffer(fileSize)
+  const view = new DataView(buf)
+  view.setUint8(0, 0x42) // B
+  view.setUint8(1, 0x4d) // M
+  view.setUint32(2, fileSize, true)
+  view.setUint32(10, 54, true)
+  view.setUint32(14, 40, true) // DIB header size
+  view.setInt32(18, width, true)
+  view.setInt32(22, -height, true) // top-down
+  view.setUint16(26, 1, true)
+  view.setUint16(28, 32, true)
+  view.setUint32(34, pixelArraySize, true)
+
+  const out = new Uint8Array(buf)
+  for (let i = 0; i < width * height; i += 1) {
+    const s = i * 4
+    const d = 54 + s
+    out[d] = pixels[s + 2] ?? 0 // B
+    out[d + 1] = pixels[s + 1] ?? 0 // G
+    out[d + 2] = pixels[s] ?? 0 // R
+    out[d + 3] = pixels[s + 3] ?? 255 // A
+  }
+  return new Blob([buf], { type: 'image/bmp' })
+}
+
+export async function encodeImageByFormat(
+  pixels: Uint8ClampedArray,
+  width: number,
+  height: number,
+  format: ImageExportFormat,
+): Promise<Blob> {
+  if (format === 'bmp') return encodeBmpBlob(pixels, width, height)
+  if (format === 'png') return encodePng(pixels, width, height)
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = height
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('Canvas 2D context is unavailable')
+  ctx.fillStyle = '#ffffff'
+  ctx.fillRect(0, 0, width, height)
+  const tmp = document.createElement('canvas')
+  tmp.width = width
+  tmp.height = height
+  tmp.getContext('2d')?.putImageData(new ImageData(new Uint8ClampedArray(pixels), width, height), 0, 0)
+  ctx.drawImage(tmp, 0, 0)
+  return new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('JPEG encoding failed'))), 'image/jpeg', 0.95)
+  })
+}
+
+export function applyWatermarkRgba(
+  pixels: Uint8ClampedArray,
+  width: number,
+  height: number,
+): { pixels: Uint8ClampedArray; width: number; height: number } {
+  const barH = 14
+  const nextH = height + barH
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = nextH
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return { pixels, width, height }
+  ctx.putImageData(new ImageData(new Uint8ClampedArray(pixels), width, height), 0, 0)
+  ctx.fillStyle = '#111419'
+  ctx.fillRect(0, height, width, barH)
+  ctx.fillStyle = '#e5e7eb'
+  ctx.font = 'bold 9px monospace'
+  ctx.textBaseline = 'middle'
+  ctx.fillText('MADE WITH PXLB', 4, height + barH / 2)
+  const out = ctx.getImageData(0, 0, width, nextH).data
+  return { pixels: new Uint8ClampedArray(out), width, height: nextH }
+}
+
+export function orderFramesByDirection<T>(
+  frames: readonly T[],
+  direction: AnimationExportDirection,
+): T[] {
+  if (frames.length <= 1 || direction === 'forward') return [...frames]
+  if (direction === 'reverse') return [...frames].reverse()
+  // ping-pong without duplicating endpoints
+  const midRev = frames.slice(1, frames.length - 1).reverse()
+  return [...frames, ...midRev]
+}
+
+export function buildSpriteSheetJsonMetadata(
+  title: string,
+  frameCount: number,
+  frameWidth: number,
+  frameHeight: number,
+  layout: SpriteSheetLayout,
+  columns: number,
+  outerPadding: number,
+  innerPadding: number,
+  scale: number,
+): string {
+  const cols =
+    layout === 'horizontal'
+      ? Math.max(1, frameCount)
+      : layout === 'vertical'
+        ? 1
+        : Math.max(1, Math.min(frameCount, columns))
+  const frames: Record<string, { x: number; y: number; w: number; h: number }> = {}
+  for (let i = 0; i < frameCount; i += 1) {
+    const c = i % cols
+    const r = Math.floor(i / cols)
+    frames[`frame_${i}`] = {
+      x: (outerPadding + c * (frameWidth + innerPadding)) * scale,
+      y: (outerPadding + r * (frameHeight + innerPadding)) * scale,
+      w: frameWidth * scale,
+      h: frameHeight * scale,
+    }
+  }
+  return JSON.stringify({ meta: { app: 'PXLB Studio', title, scale }, frames }, null, 2)
+}
