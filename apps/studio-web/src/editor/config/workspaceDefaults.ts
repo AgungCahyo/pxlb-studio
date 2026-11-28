@@ -1,0 +1,181 @@
+import type {
+  Id,
+  OffCanvasPixel,
+  ProjectDocument,
+  TilemapContent,
+  TilemapLayerConfig,
+} from '@pxlb/document'
+import type { WorkingPixelBuffer } from '@pxlb/engine'
+import type { WorkspacePreferences } from '../components/SettingsModal'
+import type { IconName } from '../icons'
+import type {
+  BrushMode,
+  DitherPattern,
+  EditorSelection,
+  Point,
+  ShadingMode,
+  ShapeMode,
+  StrokeCompositor,
+  StrokeOpacityBlendContext,
+  ToolId,
+} from '../model'
+import type { PerspectiveCorners } from '../pixquareTools'
+
+export interface StrokeSession {
+  readonly working: WorkingPixelBuffer
+  readonly baseWorking: WorkingPixelBuffer | null
+  readonly preservedOffCanvas: readonly OffCanvasPixel[]
+  readonly tool: ToolId
+  readonly brushMode: BrushMode
+  readonly ditherPattern: DitherPattern
+  readonly shadingMode: ShadingMode
+  readonly shapeMode: ShapeMode
+  readonly brushSize: number
+  readonly celId: Id
+  colorDocument: ProjectDocument
+  readonly paletteIndex: number
+  readonly activeHex: string
+  readonly activeAlpha: number
+  readonly watercolor: boolean
+  readonly sprayMode: 'size' | 'opacity'
+  readonly sprayIntensity: number
+  readonly rngSeed: number
+  readonly tileWrap: { readonly width: number; readonly height: number } | null
+  readonly isTilemapLayer: boolean
+  readonly tilemapConfig: TilemapLayerConfig | null
+  readonly tilemapContent: TilemapContent | null
+  readonly opacity: number
+  readonly actingAsEraser: boolean
+  readonly alphaLock: boolean
+  readonly pixelPerfect: boolean
+  readonly strokeAutoAa: boolean
+  readonly selectionMask: Uint8Array | null
+  readonly label: string
+  readonly compositor: StrokeCompositor
+  readonly blendCtx: StrokeOpacityBlendContext | undefined
+  readonly origin: Point
+  readonly rawPoints: Point[]
+  last: Point
+  lastCustomBrushPoint: Point | null
+}
+
+export interface LineCurveSession {
+  readonly celId: Id
+  readonly working: WorkingPixelBuffer
+  readonly baseWorking: WorkingPixelBuffer
+  readonly preservedOffCanvas: readonly OffCanvasPixel[]
+  readonly colorDocument: ProjectDocument
+  readonly compositor: StrokeCompositor
+  readonly blendCtx: StrokeOpacityBlendContext | undefined
+  readonly paletteIndex: number
+  readonly activeHex: string
+  readonly activeAlpha: number
+  readonly watercolor: boolean
+  readonly brushSize: number
+  readonly opacity: number
+  readonly actingAsEraser: boolean
+  readonly alphaLock: boolean
+  readonly selectionMask: Uint8Array | null
+  readonly ditherPattern: DitherPattern
+  readonly shadingMode: ShadingMode
+  readonly p0: Point
+  readonly p3: Point
+  c1: Point
+  c2: Point
+}
+
+export interface TransformSession {
+  readonly celId: Id
+  readonly selection: EditorSelection
+  readonly baseWorking: WorkingPixelBuffer
+  readonly baseOffCanvas: readonly OffCanvasPixel[]
+  readonly compositor: StrokeCompositor
+  readonly previewWorking: WorkingPixelBuffer
+  dx: number
+  dy: number
+  scaleX: number
+  scaleY: number
+  rotationDeg: number
+  skewX: number
+  skewY: number
+  perspectiveMode: boolean
+  perspectiveCorners: PerspectiveCorners
+}
+
+export interface PanSession {
+  readonly pointerId: number
+  lastX: number
+  lastY: number
+}
+
+export interface GestureSession {
+  readonly distance: number
+  readonly angle: number
+  readonly center: Point
+  readonly startTime: number
+  readonly startDistance: number
+}
+
+export const TOOL_ICON_MAP: Record<ToolId, IconName> = {
+  move: 'move',
+  brush: 'brush',
+  eraser: 'eraser',
+  line: 'line',
+  rect: 'rect',
+  selection: 'selection',
+  fill: 'fill',
+  eyedropper: 'eyedropper',
+  pan: 'hand',
+  liquify: 'liquify',
+}
+
+export const TOOL_LABELS: Record<ToolId, string> = {
+  move: 'Move — drag layer or selection pixels',
+  brush: 'Brush — draw with the active color',
+  eraser: 'Eraser — Paper on Base, transparent on upper layers',
+  line: 'Line — drag to draw a straight line',
+  rect: 'Shape — draw rectangle, ellipse, or polygon',
+  selection: 'Selection — drag marquee to select pixels',
+  fill: 'Fill — flood fill contiguous area',
+  eyedropper: 'Eyedropper — sample the visible composite',
+  pan: 'Hand — drag to pan',
+  liquify: 'Liquify — push, expand, or shrink pixels',
+}
+
+export const DEFAULT_PREFS: WorkspacePreferences = {
+  theme: 'retro-dark',
+  leftHanded: false,
+  autoSave: true,
+  showToasts: true,
+  showOpacity: true,
+  showHistoryButtons: true,
+  showPixelGrid: true,
+  gridThreshold: 8,
+  tiledMode: false,
+  pixelPerfect: false,
+  returnAfterEyedropper: false,
+  sliderQuickTool: 'eyedropper',
+  sizeBookmarks: [1, 2, 4, 8, 16],
+  opacityBookmarks: [0, 25, 50, 75, 100],
+  quickPinchFit: true,
+  canvasRotationEnabled: true,
+  threeFingerSlide: 'size-opacity',
+  swipeNavigateFrames: true,
+  longPressEyedropper: true,
+  pencilSqueezeMode: 'tool-customization',
+  pencilDoubleTapAction: 'eraser',
+  pressureSizeEnabled: true,
+  pressureDitherEnabled: false,
+  pressureCurve: 'linear',
+  pressureCurveGamma: 1,
+  onionSkin: {
+    enabled: false,
+    backward: 1,
+    forward: 1,
+    opacity: 35,
+    backwardColor: '#3b82f6',
+    forwardColor: '#22c55e',
+    loopWrap: false,
+  },
+  layerFlashEnabled: true,
+}

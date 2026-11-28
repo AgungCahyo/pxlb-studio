@@ -1,0 +1,469 @@
+import type { Dispatch, ReactNode, SetStateAction } from 'react'
+import type { PixelColorMode } from '@pxlb/document'
+import type { WorkingPixelBuffer } from '@pxlb/engine'
+import type { ProjectDocument } from '@pxlb/document'
+import { Icon } from '../../icons'
+import {
+  clearSelectionInWorking,
+  flipWorkingBuffer,
+  rotateWorkingBuffer90,
+  type EditorSelection,
+  type ShapeMode,
+  type ToolId,
+} from '../../model'
+import type { AdditionalToolTab } from '../AdditionalToolsModal'
+
+export interface NewDocumentDraft {
+  readonly title: string
+  readonly width: string
+  readonly height: string
+  readonly colorMode: PixelColorMode
+}
+
+export interface TopHudBarProps {
+  readonly title: string
+  readonly toast: string | null
+  readonly tool: ToolId
+  readonly shapeMode: ShapeMode
+  readonly activeColor: string
+  readonly previousColor: string
+  readonly width: number
+  readonly height: number
+  readonly selection: EditorSelection | null
+  readonly galleryOpen: boolean
+  readonly newDocumentOpen: boolean
+  readonly exportModalOpen: boolean
+  readonly settingsOpen: boolean
+  readonly moreToolsOpen: boolean
+  readonly additionalToolsOpen: boolean
+  readonly colorPickerOpen: boolean
+  readonly draft: NewDocumentDraft
+  readonly onOpenGallery: () => void
+  readonly onToggleNewDocument: () => void
+  readonly onSaveProject: () => void
+  readonly onOpenExportModal: () => void
+  readonly onToggleSettings: () => void
+  readonly onSelectTool: (tool: ToolId) => void
+  readonly onToggleMoreTools: () => void
+  readonly onCloseMoreTools: () => void
+  readonly onStartDragSwatch: (hex: string) => void
+  readonly onSelectColor: (hex: string) => void
+  readonly onToggleColorPicker: () => void
+  readonly onChangeDraft: Dispatch<SetStateAction<NewDocumentDraft>>
+  readonly onCreateDocument: () => void
+  readonly onOpenAdditionalTool: (tab: AdditionalToolTab) => void
+  readonly onOpenResizeDialog: () => void
+  readonly onOpenGuidesDialog: () => void
+  readonly onOpenPresetsDialog: () => void
+  readonly onToggleTileset: () => void
+  readonly onToggleHandyJoystick: () => void
+  readonly onApplyOutline: () => void
+  readonly onColorReplace: () => void
+  readonly onApplyCelOperation: (
+    label: string,
+    op: (working: WorkingPixelBuffer, doc: ProjectDocument) => void,
+    options?: { readonly clearOffCanvas?: boolean },
+  ) => void
+  readonly children?: ReactNode
+}
+
+export function TopHudBar({
+  title,
+  toast,
+  tool,
+  shapeMode,
+  activeColor,
+  previousColor,
+  width,
+  height,
+  selection,
+  galleryOpen,
+  newDocumentOpen,
+  exportModalOpen,
+  settingsOpen,
+  moreToolsOpen,
+  additionalToolsOpen,
+  colorPickerOpen,
+  draft,
+  onOpenGallery,
+  onToggleNewDocument,
+  onSaveProject,
+  onOpenExportModal,
+  onToggleSettings,
+  onSelectTool,
+  onToggleMoreTools,
+  onCloseMoreTools,
+  onStartDragSwatch,
+  onSelectColor,
+  onToggleColorPicker,
+  onChangeDraft,
+  onCreateDocument,
+  onOpenAdditionalTool,
+  onOpenResizeDialog,
+  onOpenGuidesDialog,
+  onOpenPresetsDialog,
+  onToggleTileset,
+  onToggleHandyJoystick,
+  onApplyOutline,
+  onColorReplace,
+  onApplyCelOperation,
+  children,
+}: TopHudBarProps) {
+  return (
+    <header className="top-hud">
+      <div className="settings-cluster bevel-panel" data-testid="settings-cluster">
+        <button
+          type="button"
+          className={`icon-button ${galleryOpen ? 'active' : ''}`}
+          data-testid="back"
+          aria-label="Back"
+          title="Open Project Gallery"
+          onClick={onOpenGallery}
+        >
+          <Icon name="back" />
+        </button>
+        <button
+          type="button"
+          className={`icon-button ${newDocumentOpen ? 'active' : ''}`}
+          data-testid="new-document"
+          aria-label="New document"
+          title="New artwork"
+          onClick={onToggleNewDocument}
+        >
+          <Icon name="new" />
+        </button>
+        <button
+          type="button"
+          className="icon-button"
+          data-testid="save-project"
+          aria-label="Save project"
+          title="Save artwork to Gallery"
+          onClick={onSaveProject}
+        >
+          <Icon name="save" />
+        </button>
+        <button
+          type="button"
+          className={`icon-button ${exportModalOpen ? 'active' : ''}`}
+          data-testid="export-studio"
+          aria-label="Export studio"
+          title="Export Studio (PNG Scale, Sprite Sheet, Animated GIF, .pxlb)"
+          onClick={onOpenExportModal}
+        >
+          <Icon name="film" />
+        </button>
+        <button
+          type="button"
+          className={`icon-button ${settingsOpen ? 'active' : ''}`}
+          data-testid="settings"
+          aria-label="Settings"
+          aria-pressed={settingsOpen}
+          title="Settings"
+          onClick={onToggleSettings}
+        >
+          <Icon name="gear" />
+        </button>
+      </div>
+
+      <div className="document-title" data-testid="document-title">
+        {title}
+      </div>
+
+      {toast !== null ? (
+        <div className="toast-banner" role="status">
+          {toast}
+        </div>
+      ) : null}
+
+      <nav className="toolbox bevel-panel" aria-label="Tools" data-testid="toolbox">
+        {(
+          [
+            ['move', 'move', 'Move (M)'],
+            ['brush', 'brush', 'Brush (B)'],
+            ['eraser', 'eraser', 'Eraser (E)'],
+            ['line', 'line', 'Line (L)'],
+            ['rect', shapeMode.startsWith('ellipse') ? 'ellipse' : 'rect', 'Shape (R)'],
+            ['selection', 'selection', 'Selection (S)'],
+            ['fill', 'fill', 'Fill (G)'],
+            ['eyedropper', 'eyedropper', 'Eyedropper (I)'],
+            ['liquify', 'liquify', 'Liquify (Push/Expand/Shrink)'],
+            ['pan', 'hand', 'Hand (H / Space)'],
+          ] as const
+        ).map(([id, icon, label]) => (
+          <button
+            key={id}
+            type="button"
+            className={`tool-button ${tool === id ? 'active' : ''}`}
+            data-testid={`tool-${id}`}
+            aria-label={label}
+            aria-pressed={tool === id}
+            title={label}
+            onClick={() => onSelectTool(id)}
+          >
+            <Icon name={icon} />
+          </button>
+        ))}
+
+        <button
+          type="button"
+          className={`tool-button ${moreToolsOpen || additionalToolsOpen ? 'active' : ''}`}
+          data-testid="additional-tools"
+          aria-label="Additional tools"
+          title="Additional pixel tools (Adjustments, Levels, Outline, Text, AA, FX, Grids, Presets)"
+          onClick={onToggleMoreTools}
+        >
+          <Icon name="more" />
+        </button>
+
+        <div className="color-cluster">
+          <label
+            className="color-control"
+            title="Active color (drag swatch onto canvas to bucket fill)"
+            draggable
+            onDragStart={() => onStartDragSwatch(activeColor)}
+          >
+            <span className="swatch" style={{ backgroundColor: activeColor }} />
+            <input
+              data-testid="active-color"
+              type="color"
+              value={activeColor}
+              aria-label="Active color"
+              onChange={(event) => onSelectColor(event.target.value)}
+            />
+          </label>
+          <button
+            type="button"
+            className={`mini-button picker-trigger ${colorPickerOpen ? 'active' : ''}`}
+            aria-label="Open Pixquare color picker"
+            title="Open HSV/HSL/RGB Color Picker"
+            onClick={onToggleColorPicker}
+          >
+            <Icon name="chevron" />
+          </button>
+        </div>
+      </nav>
+
+      {newDocumentOpen ? (
+        <div
+          className="new-document bevel-panel"
+          role="dialog"
+          aria-label="New document"
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          <label>
+            Name
+            <input
+              data-testid="new-name"
+              value={draft.title}
+              onChange={(event) => onChangeDraft({ ...draft, title: event.target.value })}
+            />
+          </label>
+          <label>
+            Width
+            <input
+              data-testid="new-width"
+              inputMode="numeric"
+              value={draft.width}
+              onChange={(event) => onChangeDraft({ ...draft, width: event.target.value })}
+            />
+          </label>
+          <label>
+            Height
+            <input
+              data-testid="new-height"
+              inputMode="numeric"
+              value={draft.height}
+              onChange={(event) => onChangeDraft({ ...draft, height: event.target.value })}
+            />
+          </label>
+          <label>
+            Color
+            <select
+              data-testid="new-color-mode"
+              aria-label="Color mode"
+              value={draft.colorMode}
+              onChange={(event) =>
+                onChangeDraft({ ...draft, colorMode: event.target.value as PixelColorMode })
+              }
+            >
+              <option value="indexed8">Indexed (256)</option>
+              <option value="rgba8">RGBA True Color</option>
+            </select>
+          </label>
+          <button
+            type="button"
+            className="button button-accent"
+            data-testid="new-create"
+            onClick={onCreateDocument}
+          >
+            Create
+          </button>
+        </div>
+      ) : null}
+
+      {moreToolsOpen ? (
+        <div
+          className="more-tools-popover bevel-panel"
+          role="dialog"
+          aria-label="Additional tools"
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          <header className="dock-head">
+            <span>Pixquare Tools</span>
+            <button
+              type="button"
+              className="mini-button"
+              aria-label="Close additional tools"
+              onClick={onCloseMoreTools}
+            >
+              <Icon name="chevron" />
+            </button>
+          </header>
+          <div className="more-tools-grid">
+            <button type="button" onClick={() => onOpenAdditionalTool('color-adjustment')}>
+              <Icon name="adjust" />
+              <span>Color Adjust</span>
+            </button>
+            <button type="button" onClick={() => onOpenAdditionalTool('levels')}>
+              <Icon name="levels" />
+              <span>Levels</span>
+            </button>
+            <button type="button" onClick={() => onOpenAdditionalTool('outline')}>
+              <Icon name="outline" />
+              <span>Outline FX</span>
+            </button>
+            <button type="button" onClick={() => onOpenAdditionalTool('color-replace')}>
+              <Icon name="fill" />
+              <span>Replace Color</span>
+            </button>
+            <button type="button" onClick={() => onOpenAdditionalTool('text')}>
+              <Icon name="text" />
+              <span>Text Tool</span>
+            </button>
+            <button type="button" onClick={() => onOpenAdditionalTool('anti-aliasing')}>
+              <Icon name="aa" />
+              <span>Auto AA</span>
+            </button>
+            <button type="button" onClick={() => onOpenAdditionalTool('color-helper')}>
+              <Icon name="palette-load" />
+              <span>Color Helper</span>
+            </button>
+            <button type="button" onClick={() => onOpenAdditionalTool('color-remap')}>
+              <Icon name="remap" />
+              <span>Color Remap</span>
+            </button>
+            <button type="button" onClick={() => onOpenAdditionalTool('post-processing')}>
+              <Icon name="fx" />
+              <span>Post-FX</span>
+            </button>
+            <button type="button" onClick={() => onOpenAdditionalTool('modifiers')}>
+              <Icon name="film" />
+              <span>Modifiers</span>
+            </button>
+            <button type="button" onClick={onOpenResizeDialog}>
+              <Icon name="resize" />
+              <span>Resize Canvas</span>
+            </button>
+            <button type="button" onClick={onOpenGuidesDialog}>
+              <Icon name="grid" />
+              <span>Guides &amp; Grids</span>
+            </button>
+            <button type="button" onClick={onOpenPresetsDialog}>
+              <Icon name="preset" />
+              <span>Presets / Brush</span>
+            </button>
+            <button type="button" onClick={onToggleTileset}>
+              <Icon name="tiles" />
+              <span>Tileset Panel</span>
+            </button>
+            <button type="button" onClick={onToggleHandyJoystick}>
+              <Icon name="joystick" />
+              <span>Handy Joystick</span>
+            </button>
+            <button type="button" onClick={onApplyOutline}>
+              <Icon name="outline" />
+              <span>Quick 1px Out</span>
+            </button>
+            <button
+              type="button"
+              title={`Replace ${previousColor.toUpperCase()} with ${activeColor.toUpperCase()}`}
+              onClick={onColorReplace}
+            >
+              <Icon name="fill" />
+              <span>Quick Replace</span>
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                onApplyCelOperation('Flip cel horizontally', (w, doc) =>
+                  flipWorkingBuffer(
+                    w,
+                    width,
+                    height,
+                    'horizontal',
+                    doc.palette,
+                    selection?.rect ?? null,
+                  ),
+                )
+              }
+            >
+              <Icon name="flip-h" />
+              <span>Flip H</span>
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                onApplyCelOperation('Flip cel vertically', (w, doc) =>
+                  flipWorkingBuffer(
+                    w,
+                    width,
+                    height,
+                    'vertical',
+                    doc.palette,
+                    selection?.rect ?? null,
+                  ),
+                )
+              }
+            >
+              <Icon name="flip-v" />
+              <span>Flip V</span>
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                onApplyCelOperation('Rotate cel 90° CW', (w, doc) =>
+                  rotateWorkingBuffer90(w, width, height, doc.palette),
+                )
+              }
+            >
+              <Icon name="rotate-cw" />
+              <span>Rotate 90°</span>
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                onApplyCelOperation(
+                  'Clear active cel',
+                  (w, doc) => {
+                    clearSelectionInWorking(
+                      w,
+                      width,
+                      { x: 0, y: 0, width, height },
+                      doc.palette,
+                    )
+                  },
+                  { clearOffCanvas: true },
+                )
+              }
+            >
+              <Icon name="trash" />
+              <span>Clear Cel</span>
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {children}
+    </header>
+  )
+}

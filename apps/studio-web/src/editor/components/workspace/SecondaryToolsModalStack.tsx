@@ -1,0 +1,1104 @@
+import {
+  useMemo,
+  type ComponentProps,
+  type Dispatch,
+  type MutableRefObject,
+  type SetStateAction,
+} from 'react'
+import {
+  addGuide,
+  findCel,
+  removeGuide,
+  resizeDocument,
+  setDocumentTileset,
+  type Id,
+  type PixelColorMode,
+  type ProjectDocument,
+  type TilemapLayerConfig,
+} from '@pxlb/document'
+import { commitWorkingBuffer, type WorkingPixelBuffer } from '@pxlb/engine'
+import type { EditorHistory } from '../../history'
+import {
+  applySelectionMoveToMaterializedCel,
+  flipWorkingBuffer,
+  isBaseLayer,
+  isLayerEffectivelyLocked,
+  materializeCelForCanvasEdit,
+  moveCelBy,
+  resolveColorIndex,
+  shiftEditorSelectionMask,
+  syncLinkedCelBuffer,
+  type BrushMode,
+  type EditorSelection,
+  type EditorSnapshot,
+  type Point,
+  type ShapeMode,
+  type SymmetryGroup,
+  type ToolId,
+} from '../../model'
+import { downloadBlob, exportFilename, pngFilename } from '../../export'
+import { decodePxbrBytes, decodePxpcBytes, encodePxbrBytes, encodePxpcBytes } from '../../formats'
+import type {
+  CustomGridOptions,
+  IsometricGridOptions,
+  PerspectiveGuideOptions,
+} from '../../render'
+import {
+  applyAutoAntiAliasing,
+  applyColorAdjustmentToWorking,
+  applyConfigurableOutline,
+  applyLevelsToWorking,
+  applyOpAcrossFrames,
+  captureCustomBrushFromWorking,
+  captureCustomObjectFromWorking,
+  computeHistogram,
+  rasterizeTextToWorking,
+  reduceDocumentPalette,
+  remapDocumentToPalette,
+  replaceColorWithTolerance,
+  type CustomBrushStamp,
+  type CustomObjectStamp,
+  type LevelsChannel,
+  type PostProcessEffect,
+} from '../../pixquareTools'
+import {
+  cleanEmptyTilesInDocument,
+  dedupeTilesetInDocument,
+  ensureTilesetForTilemapLayer,
+  exportTilesetPngBlob,
+  extractUniqueTilesFromWorking,
+  reorderTileInTileset,
+  tilesetTileToExtractedTile,
+  type ExtractedTile,
+  type TilePlacementMode,
+} from '../../tileset'
+import { SymmetryPanel } from '../FloatingPanels'
+import { ColorPickerModal } from '../ColorPickerModal'
+import { GalleryOverlay } from '../GalleryOverlay'
+import { ExportModal } from '../ExportModal'
+import { AdditionalToolsModal, type AdditionalToolTab } from '../AdditionalToolsModal'
+import {
+  CanvasResizeDialog,
+  GuideLinesGridsDialog,
+  ToolPresetsPopover,
+  type ToolPreset,
+} from '../CanvasToolsDialogs'
+import { TilesetPanel, type TileToolMode } from '../TilesetPanel'
+import { HandyJoystick, type JoystickQuickAction } from '../HandyJoystick'
+import type { WorkspacePreferences } from '../SettingsModal'
+import type { SavedProjectEntry } from '../../persistence'
+import type { MoveSessionState } from '../../interaction/usePointerAndGestureController'
+
+type ExportModalComponentProps = ComponentProps<typeof ExportModal>
+
+export function computeHistogramBinsForLayer(
+  additionalToolsOpen: boolean,
+  additionalToolsTab: AdditionalToolTab,
+  documentModel: ProjectDocument,
+  activeLayerId: Id,
+  width: number,
+  height: number,
+  levelsChannel: LevelsChannel,
+  selectionMask: Uint8Array | null,
+): number[] {
+  if (!additionalToolsOpen || additionalToolsTab !== 'levels') {
+    return new Array<number>(256).fill(0)
+  }
+  const cel = findCel(documentModel, activeLayerId, documentModel.activeFrameId)
+  if (cel === null || (cel.buffer.kind !== 'indexed8' && cel.buffer.kind !== 'rgba8')) {
+    return new Array<number>(256).fill(0)
+  }
+  const { working } = materializeCelForCanvasEdit(documentModel, cel)
+  return Array.from(
+    computeHistogram(
+      working,
+      width,
+      height,
+      documentModel,
+      levelsChannel,
+      isBaseLayer(documentModel, activeLayerId),
+      selectionMask,
+    ),
+  )
+}
+
+export function computeActiveTilesetTiles(
+  tilesetOpen: boolean,
+  activeLayer: ProjectDocument['layers'][Id] | undefined,
+  documentModel: ProjectDocument,
+  width: number,
+  height: number,
+): ExtractedTile[] {
+  if (!tilesetOpen || activeLayer?.kind !== 'tilemap' || activeLayer.tilemapConfig === undefined) {
+    return []
+  }
+  const persisted = activeLayer.tilesetId
+    ? documentModel.tilesets?.[activeLayer.tilesetId]
+    : undefined
+  if (persisted !== undefined) {
+    return persisted.tiles.map((t, idx) =>
+      tilesetTileToExtractedTile(t, idx, documentModel, persisted.tileWidth, persisted.tileHeight),
+    )
+  }
+  const cel = findCel(documentModel, activeLayer.id, documentModel.activeFrameId)
+  if (cel === null || (cel.buffer.kind !== 'indexed8' && cel.buffer.kind !== 'rgba8')) return []
+  const { working } = materializeCelForCanvasEdit(documentModel, cel)
+  return extractUniqueTilesFromWorking(
+    working,
+    width,
+    height,
+    activeLayer.tilemapConfig.tileWidth,
+    activeLayer.tilemapConfig.tileHeight,
+    false,
+    documentModel,
+  )
+}
+
+export interface SecondaryToolsModalStackProps {
+  readonly documentModel: ProjectDocument
+  readonly snapshot: EditorSnapshot
+  readonly width: number
+  readonly height: number
+  readonly historyRef: MutableRefObject<EditorHistory>
+  readonly moveSessionRef: MutableRefObject<MoveSessionState | null>
+  readonly symmetryOpen: boolean
+  readonly setSymmetryOpen: Dispatch<SetStateAction<boolean>>
+  readonly symmetryGroups: readonly SymmetryGroup[]
+  readonly selectedGroupId: number
+  readonly setSelectedGroupId: Dispatch<SetStateAction<number>>
+  readonly updateSymmetryGroup: (id: number, patch: Partial<SymmetryGroup>) => void
+  readonly addSymmetryGroup: () => void
+  readonly removeSymmetryGroup: (id: number) => void
+  readonly colorPickerOpen: boolean
+  readonly setColorPickerOpen: Dispatch<SetStateAction<boolean>>
+  readonly activeColor: string
+  readonly previousColor: string
+  readonly recentColors: readonly string[]
+  readonly activeAlpha: number
+  readonly setActiveAlpha: Dispatch<SetStateAction<number>>
+  readonly galleryOpen: boolean
+  readonly setGalleryOpen: Dispatch<SetStateAction<boolean>>
+  readonly galleryEntries: readonly SavedProjectEntry[]
+  readonly trashEntries: readonly SavedProjectEntry[]
+  readonly exportModalOpen: boolean
+  readonly setExportModalOpen: Dispatch<SetStateAction<boolean>>
+  readonly additionalToolsOpen: boolean
+  readonly setAdditionalToolsOpen: Dispatch<SetStateAction<boolean>>
+  readonly additionalToolsTab: AdditionalToolTab
+  readonly setAdditionalToolsTab: Dispatch<SetStateAction<AdditionalToolTab>>
+  readonly levelsChannel: LevelsChannel
+  readonly setLevelsChannel: Dispatch<SetStateAction<LevelsChannel>>
+  readonly postProcessing: readonly PostProcessEffect[]
+  readonly setPostProcessing: Dispatch<SetStateAction<PostProcessEffect[]>>
+  readonly animationSpeedMultiplier: number
+  readonly setAnimationSpeedMultiplier: Dispatch<SetStateAction<number>>
+  readonly resizeDialogOpen: boolean
+  readonly setResizeDialogOpen: Dispatch<SetStateAction<boolean>>
+  readonly guidesDialogOpen: boolean
+  readonly setGuidesDialogOpen: Dispatch<SetStateAction<boolean>>
+  readonly snapToGuides: boolean
+  readonly setSnapToGuides: Dispatch<SetStateAction<boolean>>
+  readonly customGrid: CustomGridOptions
+  readonly setCustomGrid: Dispatch<SetStateAction<CustomGridOptions>>
+  readonly isometricGrid: IsometricGridOptions
+  readonly setIsometricGrid: Dispatch<SetStateAction<IsometricGridOptions>>
+  readonly perspectiveGuides: PerspectiveGuideOptions
+  readonly setPerspectiveGuides: Dispatch<SetStateAction<PerspectiveGuideOptions>>
+  readonly presetsDialogOpen: boolean
+  readonly setPresetsDialogOpen: Dispatch<SetStateAction<boolean>>
+  readonly toolPresets: readonly ToolPreset[]
+  readonly setToolPresets: Dispatch<SetStateAction<ToolPreset[]>>
+  readonly customBrushes: readonly CustomBrushStamp[]
+  readonly setCustomBrushes: Dispatch<SetStateAction<CustomBrushStamp[]>>
+  readonly activeCustomBrushId: string | null
+  readonly setActiveCustomBrushId: Dispatch<SetStateAction<string | null>>
+  readonly customObjects: readonly CustomObjectStamp[]
+  readonly setCustomObjects: Dispatch<SetStateAction<CustomObjectStamp[]>>
+  readonly activeCustomObjectId: string | null
+  readonly setActiveCustomObjectId: Dispatch<SetStateAction<string | null>>
+  readonly brushSize: number
+  readonly setBrushSize: Dispatch<SetStateAction<number>>
+  readonly brushOpacity: number
+  readonly setBrushOpacity: Dispatch<SetStateAction<number>>
+  readonly brushMode: BrushMode
+  readonly setBrushMode: Dispatch<SetStateAction<BrushMode>>
+  readonly prefs: WorkspacePreferences
+  readonly setPrefs: Dispatch<SetStateAction<WorkspacePreferences>>
+  readonly stabilizer: number
+  readonly setStabilizer: Dispatch<SetStateAction<number>>
+  readonly shapeMode: ShapeMode
+  readonly setShapeMode: Dispatch<SetStateAction<ShapeMode>>
+  readonly tilesetOpen: boolean
+  readonly setTilesetOpen: Dispatch<SetStateAction<boolean>>
+  readonly tilesetTiles: readonly ExtractedTile[]
+  readonly activeTile: ExtractedTile | null
+  readonly setActiveTile: Dispatch<SetStateAction<ExtractedTile | null>>
+  readonly selectedTileIds: readonly string[]
+  readonly setSelectedTileIds: Dispatch<SetStateAction<string[]>>
+  readonly tilePlacementMode: TilePlacementMode
+  readonly setTilePlacementMode: Dispatch<SetStateAction<TilePlacementMode>>
+  readonly tileToolMode: TileToolMode
+  readonly setTileToolMode: Dispatch<SetStateAction<TileToolMode>>
+  readonly autoNewTiles: boolean
+  readonly setAutoNewTiles: Dispatch<SetStateAction<boolean>>
+  readonly handyJoystickOpen: boolean
+  readonly setHandyJoystickOpen: Dispatch<SetStateAction<boolean>>
+  readonly selection: EditorSelection | null
+  readonly setSelection: Dispatch<SetStateAction<EditorSelection | null>>
+  readonly notify: (message: string) => void
+  readonly selectColor: (hex: string) => void
+  readonly selectTool: (tool: ToolId) => void
+  readonly commitDocument: (next: EditorSnapshot | ProjectDocument, label: string) => void
+  readonly findActiveCel: (snap: EditorSnapshot) => ReturnType<typeof findCel>
+  readonly applyCelOperation: (
+    label: string,
+    op: (working: WorkingPixelBuffer, doc: ProjectDocument) => void,
+    options?: { readonly clearOffCanvas?: boolean },
+  ) => void
+  readonly handleUndo: () => void
+  readonly handleRedo: () => void
+  readonly fitView: () => void
+  readonly computeFitZoom: (w: number, h: number) => number
+  readonly applyImmediateZoomPan: (nextZoom: number, nextPan: Point) => void
+  readonly handleOpenSavedProject: (entry: SavedProjectEntry) => void
+  readonly handleDeleteGalleryProject: (id: Id) => void
+  readonly handleDuplicateGalleryProject: (id: Id) => void
+  readonly handleRenameGalleryProject: (id: Id, title: string) => void
+  readonly handleRestoreTrashProject: (id: Id) => void
+  readonly handlePermanentDeleteTrashProject: (id: Id) => void
+  readonly handleEmptyTrashProjects: () => void
+  readonly createFreshDocument: (
+    title: string,
+    w: number,
+    h: number,
+    presetId?: string,
+    colorMode?: PixelColorMode,
+  ) => void
+  readonly handleOpenProjectFile: (file: File) => void
+  readonly handleDropImageAsArtwork: (file: File) => void
+  readonly handleUpdateTilemapConfig: (layerId: Id, cfg: TilemapLayerConfig) => void
+  readonly handleExportScaledPng: ExportModalComponentProps['onExportPng']
+  readonly handleExportSpriteSheet: ExportModalComponentProps['onExportSpriteSheet']
+  readonly handleExportGif: ExportModalComponentProps['onExportGif']
+  readonly handleExportProjectJson: ExportModalComponentProps['onExportProjectJson']
+  readonly handleImportProjectJson: ExportModalComponentProps['onImportProjectJson']
+  readonly handleExportPx: NonNullable<ExportModalComponentProps['onExportPx']>
+  readonly handleExportAseprite: NonNullable<ExportModalComponentProps['onExportAseprite']>
+  readonly handleExportPsd: NonNullable<ExportModalComponentProps['onExportPsd']>
+  readonly handleExportActiveLayerPng: () => Promise<void> | void
+  readonly handleImportPxBytes: NonNullable<ExportModalComponentProps['onImportPxBytes']>
+  readonly handleImportSpriteSheet: NonNullable<ExportModalComponentProps['onImportSpriteSheet']>
+}
+
+export function SecondaryToolsModalStack({
+  documentModel,
+  snapshot,
+  width,
+  height,
+  historyRef,
+  moveSessionRef,
+  symmetryOpen,
+  setSymmetryOpen,
+  symmetryGroups,
+  selectedGroupId,
+  setSelectedGroupId,
+  updateSymmetryGroup,
+  addSymmetryGroup,
+  removeSymmetryGroup,
+  colorPickerOpen,
+  setColorPickerOpen,
+  activeColor,
+  previousColor,
+  recentColors,
+  activeAlpha,
+  setActiveAlpha,
+  galleryOpen,
+  setGalleryOpen,
+  galleryEntries,
+  trashEntries,
+  exportModalOpen,
+  setExportModalOpen,
+  additionalToolsOpen,
+  setAdditionalToolsOpen,
+  additionalToolsTab,
+  setAdditionalToolsTab,
+  levelsChannel,
+  setLevelsChannel,
+  postProcessing,
+  setPostProcessing,
+  animationSpeedMultiplier,
+  setAnimationSpeedMultiplier,
+  resizeDialogOpen,
+  setResizeDialogOpen,
+  guidesDialogOpen,
+  setGuidesDialogOpen,
+  snapToGuides,
+  setSnapToGuides,
+  customGrid,
+  setCustomGrid,
+  isometricGrid,
+  setIsometricGrid,
+  perspectiveGuides,
+  setPerspectiveGuides,
+  presetsDialogOpen,
+  setPresetsDialogOpen,
+  toolPresets,
+  setToolPresets,
+  customBrushes,
+  setCustomBrushes,
+  activeCustomBrushId,
+  setActiveCustomBrushId,
+  customObjects,
+  setCustomObjects,
+  activeCustomObjectId,
+  setActiveCustomObjectId,
+  brushSize,
+  setBrushSize,
+  brushOpacity,
+  setBrushOpacity,
+  brushMode,
+  setBrushMode,
+  prefs,
+  setPrefs,
+  stabilizer,
+  setStabilizer,
+  shapeMode,
+  setShapeMode,
+  tilesetOpen,
+  setTilesetOpen,
+  tilesetTiles,
+  activeTile,
+  setActiveTile,
+  selectedTileIds,
+  setSelectedTileIds,
+  tilePlacementMode,
+  setTilePlacementMode,
+  tileToolMode,
+  setTileToolMode,
+  autoNewTiles,
+  setAutoNewTiles,
+  handyJoystickOpen,
+  setHandyJoystickOpen,
+  selection,
+  setSelection,
+  notify,
+  selectColor,
+  selectTool,
+  commitDocument,
+  findActiveCel,
+  applyCelOperation,
+  handleUndo,
+  handleRedo,
+  fitView,
+  computeFitZoom,
+  applyImmediateZoomPan,
+  handleOpenSavedProject,
+  handleDeleteGalleryProject,
+  handleDuplicateGalleryProject,
+  handleRenameGalleryProject,
+  handleRestoreTrashProject,
+  handlePermanentDeleteTrashProject,
+  handleEmptyTrashProjects,
+  createFreshDocument,
+  handleOpenProjectFile,
+  handleDropImageAsArtwork,
+  handleUpdateTilemapConfig,
+  handleExportScaledPng,
+  handleExportSpriteSheet,
+  handleExportGif,
+  handleExportProjectJson,
+  handleImportProjectJson,
+  handleExportPx,
+  handleExportAseprite,
+  handleExportPsd,
+  handleExportActiveLayerPng,
+  handleImportPxBytes,
+  handleImportSpriteSheet,
+}: SecondaryToolsModalStackProps) {
+  const activeLayer = documentModel.layers[snapshot.activeLayerId]
+
+  const histogramBins = useMemo(
+    () =>
+      computeHistogramBinsForLayer(
+        additionalToolsOpen,
+        additionalToolsTab,
+        documentModel,
+        snapshot.activeLayerId,
+        width,
+        height,
+        levelsChannel,
+        selection?.mask ?? null,
+      ),
+    [
+      additionalToolsOpen,
+      additionalToolsTab,
+      documentModel,
+      snapshot.activeLayerId,
+      width,
+      height,
+      levelsChannel,
+      selection,
+    ],
+  )
+
+  return (
+    <>
+      <SymmetryPanel
+        open={symmetryOpen}
+        groups={[...symmetryGroups]}
+        selectedGroupId={selectedGroupId}
+        canvasWidth={width}
+        canvasHeight={height}
+        onSelectGroup={setSelectedGroupId}
+        onUpdateGroup={updateSymmetryGroup}
+        onAddGroup={addSymmetryGroup}
+        onRemoveGroup={removeSymmetryGroup}
+        onClose={() => setSymmetryOpen(false)}
+      />
+
+      <ColorPickerModal
+        open={colorPickerOpen}
+        color={activeColor}
+        activeAlpha={activeAlpha}
+        supportsAlpha={documentModel.colorMode === 'rgba8'}
+        previousColor={previousColor}
+        recentColors={[...recentColors]}
+        paletteColors={documentModel.palette.colors}
+        onChange={selectColor}
+        onAlphaChange={setActiveAlpha}
+        onSelectPresetPaletteMatch={selectColor}
+        onClose={() => setColorPickerOpen(false)}
+      />
+
+      <GalleryOverlay
+        open={galleryOpen}
+        entries={[...galleryEntries]}
+        trashEntries={[...trashEntries]}
+        activeDocumentId={documentModel.id}
+        onClose={() => setGalleryOpen(false)}
+        onOpenProject={handleOpenSavedProject}
+        onDeleteProject={handleDeleteGalleryProject}
+        onDuplicateProject={handleDuplicateGalleryProject}
+        onRenameProject={handleRenameGalleryProject}
+        onRestoreTrash={handleRestoreTrashProject}
+        onPermanentDeleteTrash={handlePermanentDeleteTrashProject}
+        onEmptyTrash={handleEmptyTrashProjects}
+        onCreateNew={(t, w, h, p, cm) => createFreshDocument(t, w, h, p, cm ?? 'indexed8')}
+        onOpenProjectFile={handleOpenProjectFile}
+        onDropImageFile={handleDropImageAsArtwork}
+      />
+
+      <ExportModal
+        open={exportModalOpen}
+        docTitle={documentModel.meta.title}
+        docWidth={width}
+        docHeight={height}
+        frameCount={documentModel.frames.length}
+        selection={selection}
+        onClose={() => setExportModalOpen(false)}
+        onExportPng={(opts) => void handleExportScaledPng(opts)}
+        onExportSpriteSheet={(opts) => void handleExportSpriteSheet(opts)}
+        onExportGif={handleExportGif}
+        onExportProjectJson={handleExportProjectJson}
+        onImportProjectJson={handleImportProjectJson}
+        onExportPx={handleExportPx}
+        onExportAseprite={handleExportAseprite}
+        onExportPsd={handleExportPsd}
+        onExportActiveLayerPng={() => void handleExportActiveLayerPng()}
+        onImportPxBytes={handleImportPxBytes}
+        onImportSpriteSheet={handleImportSpriteSheet}
+      />
+
+      <AdditionalToolsModal
+        open={additionalToolsOpen}
+        activeTab={additionalToolsTab}
+        activeColor={activeColor}
+        secondaryColor={previousColor}
+        paletteColors={documentModel.palette.colors}
+        docWidth={width}
+        docHeight={height}
+        histogramBins={histogramBins}
+        levelsChannel={levelsChannel}
+        postProcessing={[...postProcessing]}
+        animationSpeedMultiplier={animationSpeedMultiplier}
+        hasSelection={selection !== null}
+        onSelectTab={setAdditionalToolsTab}
+        onChangeLevelsChannel={setLevelsChannel}
+        onApplyColorReplace={(opts) => {
+          if (isLayerEffectivelyLocked(documentModel, snapshot.activeLayerId)) {
+            notify('Layer is locked')
+            return
+          }
+          const res = applyOpAcrossFrames(
+            documentModel,
+            snapshot.activeLayerId,
+            opts.allFrames,
+            (w, d, isBase) =>
+              replaceColorWithTolerance(
+                w,
+                width,
+                height,
+                opts.fromHex,
+                opts.toHex,
+                opts.tolerance,
+                d,
+                isBase,
+                selection?.mask ?? null,
+              ),
+          )
+          if (res.changed) commitDocument(res.document, 'Color Replace')
+          else notify('No matching pixels found')
+        }}
+        onApplyColorAdjustment={(params, allFrames) => {
+          if (isLayerEffectivelyLocked(documentModel, snapshot.activeLayerId)) {
+            notify('Layer is locked')
+            return
+          }
+          const res = applyOpAcrossFrames(
+            documentModel,
+            snapshot.activeLayerId,
+            allFrames,
+            (w, d, isBase) =>
+              applyColorAdjustmentToWorking(
+                w,
+                width,
+                height,
+                d,
+                params,
+                isBase,
+                selection?.mask ?? null,
+              ),
+          )
+          if (res.changed) commitDocument(res.document, 'Color Adjustment')
+          else notify('No pixels adjusted')
+        }}
+        onApplyLevels={(params, allFrames) => {
+          if (isLayerEffectivelyLocked(documentModel, snapshot.activeLayerId)) {
+            notify('Layer is locked')
+            return
+          }
+          const res = applyOpAcrossFrames(
+            documentModel,
+            snapshot.activeLayerId,
+            allFrames,
+            (w, d, isBase) =>
+              applyLevelsToWorking(
+                w,
+                width,
+                height,
+                d,
+                params,
+                isBase,
+                selection?.mask ?? null,
+              ),
+          )
+          if (res.changed) commitDocument(res.document, 'Levels Adjustment')
+          else notify('No pixels adjusted')
+        }}
+        onApplyOutline={(cfg, allFrames) => {
+          if (isLayerEffectivelyLocked(documentModel, snapshot.activeLayerId)) {
+            notify('Layer is locked')
+            return
+          }
+          const res = applyOpAcrossFrames(
+            documentModel,
+            snapshot.activeLayerId,
+            allFrames,
+            (w, d, isBase) =>
+              applyConfigurableOutline(
+                w,
+                width,
+                height,
+                d,
+                cfg,
+                isBase,
+                selection?.mask ?? null,
+              ),
+          )
+          if (res.changed) commitDocument(res.document, `Outline (${cfg.corners}, ${cfg.alignment})`)
+          else notify('No pixels outlined')
+        }}
+        onApplyText={(params) => {
+          const current = historyRef.current.present
+          if (isLayerEffectivelyLocked(current.document, current.activeLayerId)) {
+            notify('Layer is locked')
+            return
+          }
+          const cel = findActiveCel(current)
+          if (cel === null || (cel.buffer.kind !== 'indexed8' && cel.buffer.kind !== 'rgba8')) {
+            return
+          }
+          const { working, preservedOffCanvas } = materializeCelForCanvasEdit(current.document, cel)
+          const res = rasterizeTextToWorking(
+            working,
+            current.document,
+            params,
+            isBaseLayer(current.document, current.activeLayerId),
+            selection?.mask ?? null,
+          )
+          if (res.changed) {
+            commitDocument(
+              syncLinkedCelBuffer(res.document, cel.id, commitWorkingBuffer(working), {
+                offsetX: 0,
+                offsetY: 0,
+                offCanvasPixels: preservedOffCanvas,
+              }),
+              `Rasterized text "${params.text.slice(0, 16)}"`,
+            )
+            setAdditionalToolsOpen(false)
+          } else {
+            notify('Text produced no visible pixels')
+          }
+        }}
+        onApplyAutoAa={(corners, intensity, allFrames) => {
+          if (isLayerEffectivelyLocked(documentModel, snapshot.activeLayerId)) {
+            notify('Layer is locked')
+            return
+          }
+          const res = applyOpAcrossFrames(
+            documentModel,
+            snapshot.activeLayerId,
+            allFrames,
+            (w, d, isBase) =>
+              applyAutoAntiAliasing(
+                w,
+                width,
+                height,
+                d,
+                { corners, intensity },
+                isBase,
+                selection?.mask ?? null,
+              ),
+          )
+          if (res.changed) commitDocument(res.document, 'Auto Anti-Aliasing')
+          else notify('No jagged corners detected')
+        }}
+        onApplyColorRemap={(colors, targetCount) => {
+          const target =
+            targetCount > 0 ? reduceDocumentPalette(documentModel, targetCount) : documentModel
+          commitDocument(remapDocumentToPalette(target, colors), 'Remapped artwork palette')
+        }}
+        onSelectColor={selectColor}
+        onAppendPaletteColors={(extra, label) => {
+          let doc = documentModel
+          for (const hex of extra) {
+            const res = resolveColorIndex(doc, hex)
+            if (res !== null) doc = res.document
+          }
+          commitDocument(doc, label)
+        }}
+        onUpdatePostProcessing={(next) => setPostProcessing([...next])}
+        onChangeAnimationSpeed={setAnimationSpeedMultiplier}
+        onBakeAnimationSpeed={(mult) => {
+          const nextFrames = documentModel.frames.map((f) => ({
+            ...f,
+            durationMs: Math.max(
+              20,
+              Math.min(5000, Math.round(f.durationMs / Math.max(0.2, mult))),
+            ),
+          }))
+          commitDocument(
+            { ...documentModel, frames: nextFrames },
+            `Baked ${mult}× animation speed`,
+          )
+          setAnimationSpeedMultiplier(1)
+        }}
+        onClose={() => setAdditionalToolsOpen(false)}
+      />
+
+      <CanvasResizeDialog
+        open={resizeDialogOpen}
+        currentWidth={width}
+        currentHeight={height}
+        onApply={(opts) => {
+          const nextDoc = resizeDocument(documentModel, opts)
+          commitDocument(nextDoc, `Resized canvas to ${opts.width}×${opts.height}`)
+          setSelection(null)
+          applyImmediateZoomPan(computeFitZoom(opts.width, opts.height), { x: 0, y: 0 })
+          setResizeDialogOpen(false)
+        }}
+        onClose={() => setResizeDialogOpen(false)}
+      />
+
+      <GuideLinesGridsDialog
+        open={guidesDialogOpen}
+        docWidth={width}
+        docHeight={height}
+        guides={documentModel.guides}
+        snapToGuides={snapToGuides}
+        customGrid={customGrid}
+        isometricGrid={isometricGrid}
+        perspectiveGuides={perspectiveGuides}
+        onToggleSnapToGuides={setSnapToGuides}
+        onAddGuide={(orientation, position) => {
+          commitDocument(
+            addGuide(documentModel, orientation, position),
+            `Added ${orientation} guide at ${position}`,
+          )
+        }}
+        onRemoveGuide={(id) => {
+          commitDocument(removeGuide(documentModel, id), 'Removed guide line')
+        }}
+        onUpdateCustomGrid={setCustomGrid}
+        onUpdateIsometricGrid={setIsometricGrid}
+        onUpdatePerspectiveGuides={setPerspectiveGuides}
+        onClose={() => setGuidesDialogOpen(false)}
+      />
+
+      <ToolPresetsPopover
+        open={presetsDialogOpen}
+        presets={[...toolPresets]}
+        customBrushes={[...customBrushes]}
+        activeCustomBrushId={activeCustomBrushId}
+        customObjects={[...customObjects]}
+        activeCustomObjectId={activeCustomObjectId}
+        canCaptureBrush={selection !== null}
+        onSaveCurrentPreset={(name) => {
+          const preset: ToolPreset = {
+            id: `preset-${Date.now()}`,
+            name,
+            brushSize,
+            opacity: brushOpacity,
+            brushMode,
+            pixelPerfect: prefs.pixelPerfect,
+            stabilizer,
+            shapeMode,
+          }
+          setToolPresets((prev) => [preset, ...prev])
+          notify(`Saved preset "${name}"`)
+        }}
+        onApplyPreset={(p) => {
+          setBrushSize(p.brushSize)
+          setBrushOpacity(Math.max(0, Math.min(100, Math.round(p.opacity))))
+          setBrushMode(p.brushMode)
+          setActiveCustomObjectId(null)
+          setPrefs((curr) => ({ ...curr, pixelPerfect: p.pixelPerfect }))
+          setStabilizer(p.stabilizer)
+          setShapeMode(p.shapeMode)
+          notify(`Loaded preset "${p.name}"`)
+        }}
+        onDeletePreset={(id) => setToolPresets((prev) => prev.filter((p) => p.id !== id))}
+        onCaptureCustomBrush={(name, opts) => {
+          const current = historyRef.current.present
+          const cel = findActiveCel(current)
+          if (cel === null || (cel.buffer.kind !== 'indexed8' && cel.buffer.kind !== 'rgba8')) {
+            return
+          }
+          const { working } = materializeCelForCanvasEdit(current.document, cel)
+          const rect = selection?.rect ?? { x: 0, y: 0, width, height }
+          const captured = captureCustomBrushFromWorking(
+            working,
+            width,
+            documentModel,
+            rect,
+            name,
+            selection?.mask ?? null,
+            opts,
+          )
+          if (captured === null) {
+            notify('No drawn pixels to capture')
+            return
+          }
+          setCustomBrushes((prev) => [captured, ...prev])
+          setActiveCustomBrushId(captured.id)
+          setActiveCustomObjectId(null)
+          setBrushMode('custom')
+          selectTool('brush')
+          notify(`Captured "${captured.name}" (${captured.width}×${captured.height})`)
+        }}
+        onSelectCustomBrush={(id) => {
+          setActiveCustomBrushId(id)
+          setActiveCustomObjectId(null)
+          setBrushMode('custom')
+          selectTool('brush')
+        }}
+        onDeleteCustomBrush={(id) => {
+          setCustomBrushes((prev) => prev.filter((b) => b.id !== id))
+          if (activeCustomBrushId === id) setActiveCustomBrushId(null)
+        }}
+        onImportPxbr={(bytes) => {
+          try {
+            const imported = decodePxbrBytes(bytes).map((b) => ({
+              id: b.id,
+              name: b.name,
+              width: b.width,
+              height: b.height,
+              pixels: b.pixels,
+              ...(b.collection ? { collection: b.collection } : {}),
+              ...(b.spacingMode ? { spacingMode: b.spacingMode } : {}),
+              ...(b.spacingPx !== undefined ? { spacingPx: b.spacingPx } : {}),
+            }))
+            if (imported.length === 0) {
+              notify('No custom brushes found in .pxbr file')
+              return
+            }
+            setCustomBrushes((prev) => [...imported, ...prev])
+            notify(`Imported ${imported.length} custom brush${imported.length > 1 ? 'es' : ''}`)
+          } catch {
+            notify('Invalid .pxbr custom brush file')
+          }
+        }}
+        onExportPxbr={() => {
+          const bytes = encodePxbrBytes([...customBrushes])
+          const blob = new Blob(
+            [bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer],
+            { type: 'application/octet-stream' },
+          )
+          downloadBlob(blob, exportFilename(`${documentModel.meta.title}-brushes`, 'pxbr'))
+          notify(`Exported ${customBrushes.length} brushes (.pxbr)`)
+        }}
+        onCaptureCustomObject={(name, collection) => {
+          const current = historyRef.current.present
+          const cel = findActiveCel(current)
+          if (cel === null || (cel.buffer.kind !== 'indexed8' && cel.buffer.kind !== 'rgba8')) {
+            return
+          }
+          const { working } = materializeCelForCanvasEdit(current.document, cel)
+          const rect = selection?.rect ?? { x: 0, y: 0, width, height }
+          const captured = captureCustomObjectFromWorking(
+            working,
+            width,
+            documentModel,
+            rect,
+            name,
+            selection?.mask ?? null,
+            collection,
+          )
+          if (captured === null) {
+            notify('No drawn pixels to capture')
+            return
+          }
+          setCustomObjects((prev) => [captured, ...prev])
+          setActiveCustomObjectId(captured.id)
+          setActiveCustomBrushId(null)
+          selectTool('brush')
+          notify(`Captured object "${captured.name}" (${captured.width}×${captured.height})`)
+        }}
+        onSelectCustomObject={(id) => {
+          setActiveCustomObjectId(id)
+          setActiveCustomBrushId(null)
+          selectTool('brush')
+        }}
+        onDeleteCustomObject={(id) => {
+          setCustomObjects((prev) => prev.filter((o) => o.id !== id))
+          if (activeCustomObjectId === id) setActiveCustomObjectId(null)
+        }}
+        onImportPxpc={(bytes) => {
+          try {
+            const imported: CustomObjectStamp[] = decodePxpcBytes(bytes).map((o) => ({
+              id: o.id,
+              name: o.name,
+              collection: o.collection || 'Default',
+              width: o.width,
+              height: o.height,
+              pixels: o.pixels,
+            }))
+            if (imported.length === 0) {
+              notify('No custom objects found in .pxpc file')
+              return
+            }
+            setCustomObjects((prev) => [...imported, ...prev])
+            notify(`Imported ${imported.length} custom object${imported.length > 1 ? 's' : ''}`)
+          } catch {
+            notify('Invalid .pxpc custom object file')
+          }
+        }}
+        onExportPxpc={() => {
+          const bytes = encodePxpcBytes([...customObjects])
+          const blob = new Blob(
+            [bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer],
+            { type: 'application/octet-stream' },
+          )
+          downloadBlob(blob, exportFilename(`${documentModel.meta.title}-objects`, 'pxpc'))
+          notify(`Exported ${customObjects.length} objects (.pxpc)`)
+        }}
+        onClose={() => setPresetsDialogOpen(false)}
+      />
+
+      <TilesetPanel
+        open={tilesetOpen && activeLayer?.kind === 'tilemap'}
+        tiles={[...tilesetTiles]}
+        activeTile={activeTile}
+        selectedTileIds={[...selectedTileIds]}
+        placementMode={tilePlacementMode}
+        tileToolMode={tileToolMode}
+        autoNewTiles={autoNewTiles}
+        config={
+          activeLayer?.tilemapConfig ?? {
+            tileWidth: 8,
+            tileHeight: 8,
+            wrapEdges: true,
+            syncMatchingTiles: false,
+          }
+        }
+        document={documentModel}
+        onSelectTileTool={setTileToolMode}
+        onSelectTile={(tile) => {
+          setActiveTile(tile)
+          setTileToolMode('tile-brush')
+        }}
+        onSelectTiles={(ids) => setSelectedTileIds([...ids])}
+        onChangePlacementMode={setTilePlacementMode}
+        onReorderTile={(tileId, delta) => {
+          if (activeLayer === undefined || activeLayer.kind !== 'tilemap') return
+          const ensured = ensureTilesetForTilemapLayer(documentModel, activeLayer.id)
+          const idx = ensured.tileset.tiles.findIndex(
+            (t) => `tile-${t.id}` === tileId || String(t.id) === tileId,
+          )
+          if (idx < 0) return
+          const targetIdx = idx + delta
+          if (targetIdx < 0 || targetIdx >= ensured.tileset.tiles.length) return
+          const reordered = reorderTileInTileset(
+            ensured.document,
+            ensured.tileset.id,
+            idx,
+            targetIdx,
+          )
+          commitDocument({ ...historyRef.current.present, document: reordered }, 'Reorder tileset tile')
+        }}
+        onToggleAutoNewTiles={setAutoNewTiles}
+        onUpdateConfig={(cfg) => {
+          if (activeLayer !== undefined) handleUpdateTilemapConfig(activeLayer.id, cfg)
+        }}
+        onAddEmptyTile={() => {
+          if (activeLayer === undefined || activeLayer.kind !== 'tilemap') return
+          const ensured = ensureTilesetForTilemapLayer(documentModel, activeLayer.id)
+          const nextTileId = ensured.tileset.tiles.reduce((m, t) => Math.max(m, t.id), -1) + 1
+          const updatedTileset = {
+            ...ensured.tileset,
+            tiles: [...ensured.tileset.tiles, { id: nextTileId, pixels: '' }],
+          }
+          const nextDoc = setDocumentTileset(ensured.document, updatedTileset)
+          commitDocument({ ...historyRef.current.present, document: nextDoc }, 'Add empty tileset tile')
+          const extracted = tilesetTileToExtractedTile(
+            updatedTileset.tiles[updatedTileset.tiles.length - 1]!,
+            updatedTileset.tiles.length - 1,
+            nextDoc,
+            updatedTileset.tileWidth,
+            updatedTileset.tileHeight,
+          )
+          setActiveTile(extracted)
+          setTileToolMode('tile-brush')
+        }}
+        onDuplicateActiveTile={() => {
+          if (activeTile === null) return
+          if (activeLayer !== undefined && activeLayer.kind === 'tilemap') {
+            const ensured = ensureTilesetForTilemapLayer(documentModel, activeLayer.id)
+            const srcTile = ensured.tileset.tiles.find(
+              (t) =>
+                `tile-${t.id}` === activeTile.id ||
+                String(t.id) === activeTile.id ||
+                t.id === activeTile.tileIndex,
+            )
+            if (srcTile !== undefined) {
+              const nextTileId = ensured.tileset.tiles.reduce((m, t) => Math.max(m, t.id), -1) + 1
+              const nextTileset = {
+                ...ensured.tileset,
+                tiles: [...ensured.tileset.tiles, { ...srcTile, id: nextTileId }],
+              }
+              const nextDoc = setDocumentTileset(ensured.document, nextTileset)
+              commitDocument({ ...historyRef.current.present, document: nextDoc }, 'Duplicate tileset tile')
+              setActiveTile(
+                tilesetTileToExtractedTile(
+                  nextTileset.tiles[nextTileset.tiles.length - 1]!,
+                  nextTileset.tiles.length - 1,
+                  nextDoc,
+                  nextTileset.tileWidth,
+                  nextTileset.tileHeight,
+                ),
+              )
+              return
+            }
+          }
+          setActiveTile({
+            ...activeTile,
+            id: `dup-${Date.now()}`,
+            indices: new Uint8Array(activeTile.indices),
+          })
+        }}
+        onRemoveEmptyTiles={() => {
+          if (activeLayer === undefined || activeLayer.kind !== 'tilemap') return
+          const res = cleanEmptyTilesInDocument(documentModel, activeLayer.id)
+          commitDocument(
+            { ...historyRef.current.present, document: res.document },
+            `Cleaned ${res.removedCount} empty tile(s)`,
+          )
+        }}
+        onRemoveDuplicateTiles={() => {
+          if (activeLayer === undefined || activeLayer.kind !== 'tilemap') return
+          const res = dedupeTilesetInDocument(documentModel, activeLayer.id)
+          commitDocument(
+            { ...historyRef.current.present, document: res.document },
+            res.removedCount > 0
+              ? `Deduplicated ${res.removedCount} tile(s) (${res.uniqueCount} unique)`
+              : `Tileset has ${res.uniqueCount} unique tile(s)`,
+          )
+        }}
+        onExportTileset={() => {
+          void exportTilesetPngBlob([...tilesetTiles], documentModel).then((blob) => {
+            downloadBlob(blob, pngFilename(documentModel.meta.title, '-tileset'))
+            notify(`Exported ${tilesetTiles.length}-tile tileset PNG`)
+          })
+        }}
+        onClose={() => setTilesetOpen(false)}
+      />
+
+      <HandyJoystick
+        open={handyJoystickOpen}
+        onStep={(dx, dy) => {
+          const mv = moveSessionRef.current
+          if (mv !== null) return
+          const current = historyRef.current.present
+          if (isLayerEffectivelyLocked(current.document, current.activeLayerId)) {
+            notify('Layer is locked')
+            return
+          }
+          const cel = findActiveCel(current)
+          if (cel === null || (cel.buffer.kind !== 'indexed8' && cel.buffer.kind !== 'rgba8')) {
+            return
+          }
+          if (selection !== null) {
+            const { working, preservedOffCanvas } = materializeCelForCanvasEdit(current.document, cel)
+            const moved = applySelectionMoveToMaterializedCel(
+              working,
+              preservedOffCanvas,
+              width,
+              height,
+              selection,
+              dx,
+              dy,
+              current.document.palette,
+            )
+            setSelection(shiftEditorSelectionMask(selection, dx, dy))
+            commitDocument(
+              syncLinkedCelBuffer(current.document, cel.id, commitWorkingBuffer(moved.working), {
+                offsetX: 0,
+                offsetY: 0,
+                offCanvasPixels: moved.offCanvasPixels,
+              }),
+              `Nudge (${dx}, ${dy})`,
+            )
+          } else {
+            commitDocument(
+              moveCelBy(current.document, cel.id, dx, dy),
+              `Nudge (${dx}, ${dy})`,
+            )
+          }
+        }}
+        onTriggerAction={(act: JoystickQuickAction) => {
+          if (act === 'undo') handleUndo()
+          else if (act === 'redo') handleRedo()
+          else if (act === 'eyedropper') selectTool('eyedropper')
+          else if (act === 'eraser') selectTool('eraser')
+          else if (act === 'fit-view') fitView()
+          else if (act === 'flip-h') {
+            applyCelOperation('Flip cel horizontally', (w, doc) =>
+              flipWorkingBuffer(w, width, height, 'horizontal', doc.palette, selection?.rect ?? null),
+            )
+          }
+        }}
+        onClose={() => setHandyJoystickOpen(false)}
+      />
+    </>
+  )
+}

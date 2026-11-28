@@ -1,0 +1,1780 @@
+import {
+  useRef,
+  type Dispatch,
+  type MutableRefObject,
+  type PointerEvent as ReactPointerEvent,
+  type RefObject,
+  type SetStateAction,
+} from 'react'
+import { type Id, type OffCanvasPixel, type ProjectDocument } from '@pxlb/document'
+import {
+  commitWorkingBuffer,
+  createWorkingFromImmutable,
+  type WorkingPixelBuffer,
+} from '@pxlb/engine'
+import type { EditorHistory } from '../history'
+import {
+  applyAdvancedBucketFill,
+  applySelectionMoveToMaterializedCel,
+  colorToHex,
+  combineEditorSelections,
+  compositeDocument,
+  computeLayerContentBounds,
+  createMagicWandSelectionMask,
+  createSelectionMaskFromShape,
+  createStrokeCompositor,
+  findCrossLayerSnapDelta,
+  isBaseLayer,
+  isLayerEffectivelyLocked,
+  linePoints,
+  materializeCelForCanvasEdit,
+  moveCelBy,
+  moveDocumentCelsBy,
+  pixelInsideDocument,
+  sampleComposite,
+  shiftEditorSelectionMask,
+  syncLinkedCelBuffer,
+  type BrushMode,
+  type BucketOptions,
+  type EditorSelection,
+  type EditorSnapshot,
+  type Point,
+  type SelectionCombineMode,
+  type SelectionRect,
+  type SelectionShapeType,
+  type ShadingMode,
+  type StrokeCompositor,
+  type ToolId,
+} from '../model'
+import { drawEditorCanvas, type DrawCanvasOptions } from '../render'
+import {
+  eraseTileInWorking,
+  extractExtractedTileAtGrid,
+  floodFillTileGrid,
+  selectTileForPlacement,
+  stampTileIntoWorking,
+  type ExtractedTile,
+  type TilePlacementMode,
+} from '../tileset'
+import type { PerspectiveCorners } from '../pixquareTools'
+import type { WorkspacePreferences } from '../components/SettingsModal'
+import type { WandOptions } from '../components/SelectionOptionsBar'
+import type { SymmetryGroup } from '../model'
+import type { TileToolMode } from '../components/TilesetPanel'
+import type {
+  GestureSession,
+  LineCurveSession,
+  PanSession,
+  StrokeSession,
+  TransformSession,
+} from '../config/workspaceDefaults'
+import { angleBetween, distance, midpoint } from '../utils/geometry'
+
+export interface TransformDragState {
+  kind:
+    | 'move'
+    | 'rotate'
+    | 'nw'
+    | 'n'
+    | 'ne'
+    | 'e'
+    | 'se'
+    | 's'
+    | 'sw'
+    | 'w'
+    | 'tl'
+    | 'tr'
+    | 'br'
+    | 'bl'
+  startDoc: Point
+  startDx: number
+  startDy: number
+  startScaleX: number
+  startScaleY: number
+  startRot: number
+  startCorners: PerspectiveCorners
+}
+
+export interface MoveSessionState {
+  origin: Point
+  baseWorking: WorkingPixelBuffer | null
+  baseOffsetX: number
+  baseOffsetY: number
+  baseOffCanvas: readonly OffCanvasPixel[]
+  previewWorking: WorkingPixelBuffer | null
+  compositor: StrokeCompositor | null
+  celId: Id | null
+  groupLayerIds: readonly Id[] | null
+  movingBounds: SelectionRect | null
+  excludeLayerIds: ReadonlySet<Id>
+  lastDx: number
+  lastDy: number
+  selectionSnapshot: EditorSelection | null
+}
+
+export function computeNormalizedPointerPressure(
+  pointerType: string,
+  pressure: number,
+): number {
+  if (pointerType === 'pen') {
+    return pressure > 0 ? pressure : 0.5
+  }
+  if (pointerType === 'touch' && pressure > 0 && pressure !== 0.5) {
+    return pressure
+  }
+  return 1
+}
+
+export function computeRotationDeltaDeg(
+  prevAngleRad: number,
+  nextAngleRad: number,
+): number {
+  let deltaRad = nextAngleRad - prevAngleRad
+  if (deltaRad > Math.PI) deltaRad -= Math.PI * 2
+  if (deltaRad < -Math.PI) deltaRad += Math.PI * 2
+  return (deltaRad * 180) / Math.PI
+}
+
+export function collectGroupLeafLayerIds(
+  layers: ProjectDocument['layers'],
+  rootId: Id,
+): Id[] {
+  const node = layers[rootId]
+  if (!node) return []
+  if (node.kind !== 'group') return [rootId]
+  const res: Id[] = []
+  for (const cid of node.children) {
+    res.push(...collectGroupLeafLayerIds(layers, cid))
+  }
+  return res
+}
+
+export function snapBucketGradientEndpoint(origin: Point, point: Point): Point {
+  const dx = point.x - origin.x
+  const dy = point.y - origin.y
+  const dist = Math.hypot(dx, dy)
+  if (dist <= 0) return point
+  const snappedAngle = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4)
+  return {
+    x: Math.round(origin.x + Math.cos(snappedAngle) * dist),
+    y: Math.round(origin.y + Math.sin(snappedAngle) * dist),
+  }
+}
+
+export interface UsePointerAndGestureControllerOptions {
+  readonly documentModel: ProjectDocument
+  readonly snapshot: EditorSnapshot
+  readonly width: number
+  readonly height: number
+  readonly composite: Uint8ClampedArray
+  readonly activeColor: string
+  readonly previousColor: string
+  readonly previousTool: ToolId
+  readonly squeezeMenuOpen: boolean
+  readonly tilesetTiles: readonly ExtractedTile[]
+  readonly viewportRef: RefObject<HTMLDivElement | null>
+  readonly canvasRef: RefObject<HTMLCanvasElement | null>
+  readonly historyRef: MutableRefObject<EditorHistory>
+  readonly strokeRef: MutableRefObject<StrokeSession | null>
+  readonly spaceRef: MutableRefObject<boolean>
+  readonly shiftKeyRef: MutableRefObject<boolean>
+  readonly toolRef: MutableRefObject<ToolId>
+  readonly setTool: Dispatch<SetStateAction<ToolId>>
+  readonly selectionTypeRef: MutableRefObject<SelectionShapeType>
+  readonly selectionModeRef: MutableRefObject<SelectionCombineMode>
+  readonly selectionRef: MutableRefObject<EditorSelection | null>
+  readonly setSelection: Dispatch<SetStateAction<EditorSelection | null>>
+  readonly bucketOptionsRef: MutableRefObject<BucketOptions>
+  readonly wandOptionsRef: MutableRefObject<WandOptions>
+  readonly shadingModeRef: MutableRefObject<ShadingMode>
+  readonly brushSizeRef: MutableRefObject<number>
+  readonly setBrushSize: Dispatch<SetStateAction<number>>
+  readonly brushOpacityRef: MutableRefObject<number>
+  readonly setBrushOpacity: Dispatch<SetStateAction<number>>
+  readonly activeAlphaRef: MutableRefObject<number>
+  readonly setActiveAlpha: Dispatch<SetStateAction<number>>
+  readonly watercolorModeRef: MutableRefObject<boolean>
+  readonly prefsRef: MutableRefObject<WorkspacePreferences>
+  readonly setPrefs: Dispatch<SetStateAction<WorkspacePreferences>>
+  readonly snapToGuidesRef: MutableRefObject<boolean>
+  readonly polygonDraftRef: MutableRefObject<Point[]>
+  readonly polygonDraggingVertexRef: MutableRefObject<boolean>
+  readonly setPolygonDraft: Dispatch<SetStateAction<Point[]>>
+  readonly setPolygonHover: Dispatch<SetStateAction<Point | null>>
+  readonly zoomRef: MutableRefObject<number>
+  readonly renderedZoomRef: MutableRefObject<number>
+  readonly panStateRef: MutableRefObject<Point>
+  readonly setPan: Dispatch<SetStateAction<Point>>
+  readonly canvasRotationRef: MutableRefObject<number>
+  readonly setCanvasRotation: Dispatch<SetStateAction<number>>
+  readonly tileToolModeRef: MutableRefObject<TileToolMode>
+  readonly setTileToolMode: Dispatch<SetStateAction<TileToolMode>>
+  readonly activeTileRef: MutableRefObject<ExtractedTile | null>
+  readonly setActiveTile: Dispatch<SetStateAction<ExtractedTile | null>>
+  readonly selectedTileIdsRef: MutableRefObject<string[]>
+  readonly setSelectedTileIds: Dispatch<SetStateAction<string[]>>
+  readonly tilePlacementModeRef: MutableRefObject<TilePlacementMode>
+  readonly lineCurveSessionRef: MutableRefObject<LineCurveSession | null>
+  readonly setLineCurveSession: Dispatch<SetStateAction<LineCurveSession | null>>
+  readonly curveHandleDragRef: MutableRefObject<'c1' | 'c2' | null>
+  readonly transformSessionRef: MutableRefObject<TransformSession | null>
+  readonly transformDragRef: MutableRefObject<TransformDragState | null>
+  readonly setPointer: Dispatch<SetStateAction<Point | null>>
+  readonly setBucketDragLine: Dispatch<SetStateAction<{ start: Point; end: Point } | null>>
+  readonly setSqueezeMenuOpen: Dispatch<SetStateAction<boolean>>
+  readonly setNoUiMode: Dispatch<SetStateAction<boolean>>
+  readonly setSymmetryGroups: Dispatch<SetStateAction<SymmetryGroup[]>>
+  readonly setStatus: Dispatch<SetStateAction<string>>
+  readonly notify: (message: string) => void
+  readonly selectColor: (hex: string) => void
+  readonly selectTool: (tool: ToolId) => void
+  readonly handleUndo: () => void
+  readonly handleRedo: () => void
+  readonly stepEditorFrame: (delta: -1 | 1) => void
+  readonly fitView: () => void
+  readonly applySurfaceTransform: (pan: Point, zoom: number, rotationDeg: number) => void
+  readonly scheduleZoomPanSync: () => void
+  readonly zoomAt: (x: number, y: number, factor: number) => void
+  readonly localPoint: (coords: { clientX: number; clientY: number }) => Point
+  readonly canvasPoint: (coords: { clientX: number; clientY: number }) => Point
+  readonly documentPoint: (coords: { clientX: number; clientY: number }) => Point
+  readonly getCanvasRenderOptions: () => DrawCanvasOptions
+  readonly renderCompositeToCanvas: (pixels: Uint8ClampedArray) => void
+  readonly commitDocument: (next: EditorSnapshot | ProjectDocument, label: string) => void
+  readonly findActiveCel: (snap: EditorSnapshot) => ReturnType<typeof import('@pxlb/document').findCel>
+  readonly commitPolygonSelection: (pts?: readonly Point[]) => void
+  readonly redrawLineCurveSession: (session: LineCurveSession) => void
+  readonly commitLineCurveSession: () => void
+  readonly updateTransformSession: (updater: (curr: TransformSession) => TransformSession) => void
+  readonly commitTransformSession: () => void
+  readonly snapPointWithGuides: (pt: Point, doc: ProjectDocument) => Point
+  readonly beginStroke: (point: Point, pressure: number) => void
+  readonly continueStroke: (point: Point, pressure: number) => void
+  readonly finishStroke: () => void
+  readonly performBucketFillAt: (origin: Point, end: Point, color: string) => void
+}
+
+export function usePointerAndGestureController({
+  documentModel,
+  snapshot,
+  width,
+  height,
+  composite,
+  activeColor,
+  previousColor,
+  previousTool,
+  squeezeMenuOpen,
+  tilesetTiles,
+  viewportRef,
+  canvasRef,
+  historyRef,
+  strokeRef,
+  spaceRef,
+  shiftKeyRef,
+  toolRef,
+  setTool,
+  selectionTypeRef,
+  selectionModeRef,
+  selectionRef,
+  setSelection,
+  bucketOptionsRef,
+  wandOptionsRef,
+  shadingModeRef,
+  brushSizeRef,
+  setBrushSize,
+  brushOpacityRef,
+  setBrushOpacity,
+  activeAlphaRef,
+  setActiveAlpha,
+  watercolorModeRef,
+  prefsRef,
+  setPrefs,
+  snapToGuidesRef,
+  polygonDraftRef,
+  polygonDraggingVertexRef,
+  setPolygonDraft,
+  setPolygonHover,
+  zoomRef,
+  renderedZoomRef,
+  panStateRef,
+  setPan,
+  canvasRotationRef,
+  setCanvasRotation,
+  tileToolModeRef,
+  setTileToolMode,
+  activeTileRef,
+  setActiveTile,
+  selectedTileIdsRef,
+  setSelectedTileIds,
+  tilePlacementModeRef,
+  lineCurveSessionRef,
+  setLineCurveSession,
+  curveHandleDragRef,
+  transformSessionRef,
+  transformDragRef,
+  setPointer,
+  setBucketDragLine,
+  setSqueezeMenuOpen,
+  setNoUiMode,
+  setSymmetryGroups,
+  setStatus,
+  notify,
+  selectColor,
+  selectTool,
+  handleUndo,
+  handleRedo,
+  stepEditorFrame,
+  fitView,
+  applySurfaceTransform,
+  scheduleZoomPanSync,
+  zoomAt,
+  localPoint,
+  canvasPoint,
+  documentPoint,
+  getCanvasRenderOptions,
+  renderCompositeToCanvas,
+  commitDocument,
+  findActiveCel,
+  commitPolygonSelection,
+  redrawLineCurveSession,
+  commitLineCurveSession,
+  updateTransformSession,
+  commitTransformSession,
+  snapPointWithGuides,
+  beginStroke,
+  continueStroke,
+  finishStroke,
+  performBucketFillAt,
+}: UsePointerAndGestureControllerOptions) {
+  const panRef = useRef<PanSession | null>(null)
+  const touchesRef = useRef<Map<number, Point>>(new Map())
+  const gestureRef = useRef<GestureSession | null>(null)
+  const selectionStartRef = useRef<Point | null>(null)
+  const lassoPointsRef = useRef<Point[]>([])
+  const baseSelectionRef = useRef<EditorSelection | null>(null)
+  const hadSelectionBeforeDownRef = useRef(false)
+  const selectionMovedRef = useRef(false)
+  const bucketDragRef = useRef<{
+    origin: Point
+    last: Point
+    celId: Id
+    baseWorking: WorkingPixelBuffer
+    preservedOffCanvas: readonly OffCanvasPixel[]
+  } | null>(null)
+  const moveSessionRef = useRef<MoveSessionState | null>(null)
+  const symKnobDragRef = useRef<{ id: number; kind: 'center' | 'rotate' } | null>(null)
+  const squeezeHoverActionRef = useRef<(() => void) | null>(null)
+  const touchTapStateRef = useRef<{
+    maxCount: number
+    startTime: number
+    moved: boolean
+    startPoints: Map<number, Point>
+    holdTimer: number | null
+    repeatTimer: number | null
+    holdTriggered: boolean
+  } | null>(null)
+  const threeFingerSlideRef = useRef<{
+    originCenter: Point
+    startSize: number
+    startOpacity: number
+    frameSwitched: boolean
+  } | null>(null)
+  const longPressPickerRef = useRef<{
+    pointerId: number
+    startClient: Point
+    timer: number | null
+    active: boolean
+  } | null>(null)
+  const lastSingleTapRef = useRef<{ time: number; point: Point } | null>(null)
+  const lastPointerRef = useRef<Point | null>(null)
+  const tileStepCounterRef = useRef(0)
+  const tileDragLastCellRef = useRef<string | null>(null)
+  const tileStrokeSessionRef = useRef<{
+    celId: Id
+    working: WorkingPixelBuffer
+    preservedOffCanvas: readonly OffCanvasPixel[]
+    changed: boolean
+    mode: TileToolMode
+  } | null>(null)
+
+  function clearTouchTimers(): void {
+    const state = touchTapStateRef.current
+    if (state === null) return
+    if (state.holdTimer !== null) {
+      window.clearTimeout(state.holdTimer)
+      state.holdTimer = null
+    }
+    if (state.repeatTimer !== null) {
+      window.clearInterval(state.repeatTimer)
+      state.repeatTimer = null
+    }
+  }
+
+  function clearLongPressTimer(): void {
+    const lp = longPressPickerRef.current
+    if (lp !== null && lp.timer !== null) {
+      window.clearTimeout(lp.timer)
+      lp.timer = null
+    }
+  }
+
+  function sampleQuickEyedropperAt(clientX: number, clientY: number): void {
+    const pt = documentPoint({ clientX, clientY })
+    if (!pixelInsideDocument(documentModel, pt)) return
+    const sampled = sampleComposite(documentModel, pt.x, pt.y)
+    if (sampled !== null && sampled.a > 0) {
+      const color = colorToHex(sampled)
+      selectColor(color)
+      setStatus(`Quick picker sampled ${color}`)
+    }
+  }
+
+  function beginGesture(): void {
+    if (strokeRef.current !== null) {
+      strokeRef.current = null
+      const canvas = canvasRef.current
+      if (canvas !== null) {
+        drawEditorCanvas(
+          canvas,
+          composite,
+          width,
+          height,
+          renderedZoomRef.current,
+          getCanvasRenderOptions(),
+        )
+      }
+    }
+    panRef.current = null
+    const points = [...touchesRef.current.values()]
+    if (points.length < 2) return
+    const [first, second] = points
+    if (first === undefined || second === undefined) return
+    const initialDist = distance(first, second)
+    gestureRef.current = {
+      distance: initialDist,
+      angle: angleBetween(first, second),
+      center: midpoint(first, second),
+      startTime: performance.now(),
+      startDistance: initialDist,
+    }
+  }
+
+  function moveGesture(): void {
+    const gesture = gestureRef.current
+    const points = [...touchesRef.current.values()]
+    if (gesture === null || points.length < 2) return
+    const [first, second] = points
+    if (first === undefined || second === undefined) return
+    if (gesture.distance <= 0) return
+
+    const currentDist = distance(first, second)
+    if (
+      prefsRef.current.quickPinchFit &&
+      gesture.startDistance > 36 &&
+      currentDist / gesture.startDistance <= 0.62 &&
+      performance.now() - gesture.startTime <= 260
+    ) {
+      gestureRef.current = null
+      fitView()
+      notify('Quick pinch: fit canvas')
+      return
+    }
+
+    const currentCenter = midpoint(first, second)
+    const nextPan = {
+      x: panStateRef.current.x + currentCenter.x - gesture.center.x,
+      y: panStateRef.current.y + currentCenter.y - gesture.center.y,
+    }
+    panStateRef.current = nextPan
+
+    const currentAngle = angleBetween(first, second)
+    if (prefsRef.current.canvasRotationEnabled) {
+      const deltaDeg = computeRotationDeltaDeg(gesture.angle, currentAngle)
+      if (Math.abs(deltaDeg) > 0.2) {
+        const nextRot = (canvasRotationRef.current + deltaDeg) % 360
+        canvasRotationRef.current = nextRot
+        setCanvasRotation(nextRot)
+      }
+    }
+
+    applySurfaceTransform(nextPan, zoomRef.current, canvasRotationRef.current)
+    const local = localPoint({ clientX: currentCenter.x, clientY: currentCenter.y })
+    const zoomBefore = zoomRef.current
+    zoomAt(local.x, local.y, currentDist / gesture.distance)
+    if (zoomRef.current === zoomBefore) {
+      scheduleZoomPanSync()
+    }
+    gestureRef.current = {
+      distance: currentDist,
+      angle: currentAngle,
+      center: currentCenter,
+      startTime: gesture.startTime,
+      startDistance: gesture.startDistance,
+    }
+  }
+
+  function runPencilDoubleTap(): void {
+    const action = prefsRef.current.pencilDoubleTapAction
+    if (action === 'eraser') {
+      selectTool(toolRef.current === 'eraser' ? 'brush' : 'eraser')
+    } else if (action === 'eyedropper') {
+      selectTool(toolRef.current === 'eyedropper' ? previousTool : 'eyedropper')
+    } else if (action === 'grid') {
+      setPrefs((p) => {
+        const next = !p.showPixelGrid
+        notify(next ? 'Pixel grid ON' : 'Pixel grid OFF')
+        return { ...p, showPixelGrid: next }
+      })
+    } else if (action === 'undo') {
+      handleUndo()
+    }
+  }
+
+  function handlePointerDown(event: ReactPointerEvent<HTMLDivElement>): void {
+    if (event.pointerType === 'pen') {
+      if (event.button === 5 || (event.buttons & 32) !== 0) {
+        event.preventDefault()
+        setSqueezeMenuOpen(true)
+        event.currentTarget.setPointerCapture(event.pointerId)
+        return
+      }
+      if (event.button === 2) {
+        event.preventDefault()
+        runPencilDoubleTap()
+        return
+      }
+    }
+
+    if (event.pointerType === 'touch') {
+      touchesRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
+      event.currentTarget.setPointerCapture(event.pointerId)
+      const count = touchesRef.current.size
+
+      if (count === 1) {
+        const starts = new Map<number, Point>([
+          [event.pointerId, { x: event.clientX, y: event.clientY }],
+        ])
+        touchTapStateRef.current = {
+          maxCount: 1,
+          startTime: performance.now(),
+          moved: false,
+          startPoints: starts,
+          holdTimer: null,
+          repeatTimer: null,
+          holdTriggered: false,
+        }
+        if (prefsRef.current.longPressEyedropper) {
+          clearLongPressTimer()
+          const lpClient = { x: event.clientX, y: event.clientY }
+          const lpTimer = window.setTimeout(() => {
+            const lp = longPressPickerRef.current
+            if (
+              lp === null ||
+              lp.pointerId !== event.pointerId ||
+              touchesRef.current.size !== 1
+            ) {
+              return
+            }
+            lp.active = true
+            strokeRef.current = null
+            selectionStartRef.current = null
+            if (canvasRef.current !== null) {
+              drawEditorCanvas(
+                canvasRef.current,
+                composite,
+                width,
+                height,
+                renderedZoomRef.current,
+                getCanvasRenderOptions(),
+              )
+            }
+            sampleQuickEyedropperAt(lp.startClient.x, lp.startClient.y)
+          }, 480)
+          longPressPickerRef.current = {
+            pointerId: event.pointerId,
+            startClient: lpClient,
+            timer: lpTimer,
+            active: false,
+          }
+        }
+      } else {
+        clearLongPressTimer()
+        longPressPickerRef.current = null
+        clearTouchTimers()
+        if (touchTapStateRef.current !== null) {
+          touchTapStateRef.current.maxCount = Math.max(touchTapStateRef.current.maxCount, count)
+          touchTapStateRef.current.startPoints.set(event.pointerId, {
+            x: event.clientX,
+            y: event.clientY,
+          })
+          if (count === 2 || count === 3) {
+            const modeCount = count
+            touchTapStateRef.current.holdTimer = window.setTimeout(() => {
+              const st = touchTapStateRef.current
+              if (st === null || st.moved || touchesRef.current.size !== modeCount) return
+              st.holdTriggered = true
+              gestureRef.current = null
+              if (modeCount === 2) handleUndo()
+              else handleRedo()
+              st.repeatTimer = window.setInterval(() => {
+                if (modeCount === 2) handleUndo()
+                else handleRedo()
+              }, 150)
+            }, 420)
+          }
+        }
+        if (count === 2) {
+          threeFingerSlideRef.current = null
+          beginGesture()
+          return
+        }
+        if (count === 3) {
+          gestureRef.current = null
+          const pts = [...touchesRef.current.values()]
+          const cx = pts.reduce((sum, p) => sum + p.x, 0) / pts.length
+          const cy = pts.reduce((sum, p) => sum + p.y, 0) / pts.length
+          threeFingerSlideRef.current = {
+            originCenter: { x: cx, y: cy },
+            startSize: brushSizeRef.current,
+            startOpacity: brushOpacityRef.current,
+            frameSwitched: false,
+          }
+          return
+        }
+        return
+      }
+    } else if (event.pointerType === 'pen' && prefsRef.current.longPressEyedropper) {
+      clearLongPressTimer()
+      const lpClient = { x: event.clientX, y: event.clientY }
+      const lpTimer = window.setTimeout(() => {
+        const lp = longPressPickerRef.current
+        if (lp === null || lp.pointerId !== event.pointerId) return
+        lp.active = true
+        strokeRef.current = null
+        if (canvasRef.current !== null) {
+          drawEditorCanvas(
+            canvasRef.current,
+            composite,
+            width,
+            height,
+            renderedZoomRef.current,
+            getCanvasRenderOptions(),
+          )
+        }
+        sampleQuickEyedropperAt(lp.startClient.x, lp.startClient.y)
+      }, 480)
+      longPressPickerRef.current = {
+        pointerId: event.pointerId,
+        startClient: lpClient,
+        timer: lpTimer,
+        active: false,
+      }
+    }
+
+    if (spaceRef.current || toolRef.current === 'pan' || event.button === 1) {
+      panRef.current = { pointerId: event.pointerId, lastX: event.clientX, lastY: event.clientY }
+      viewportRef.current?.classList.add('panning')
+      event.currentTarget.setPointerCapture(event.pointerId)
+      setStatus('Panning')
+      return
+    }
+    if (event.pointerType === 'mouse' && event.button !== 0) return
+
+    const point = documentPoint(event)
+    lastPointerRef.current = point
+    setPointer(point)
+    if (lineCurveSessionRef.current !== null && !curveHandleDragRef.current) {
+      commitLineCurveSession()
+      return
+    }
+    if (transformSessionRef.current !== null && !transformDragRef.current) {
+      const tr = transformSessionRef.current
+      const { rect } = tr.selection
+      const cx = rect.x + rect.width / 2 + tr.dx
+      const cy = rect.y + rect.height / 2 + tr.dy
+      const hw = (rect.width * Math.abs(tr.scaleX)) / 2 + 2
+      const hh = (rect.height * Math.abs(tr.scaleY)) / 2 + 2
+      if (Math.abs(point.x - cx) <= hw && Math.abs(point.y - cy) <= hh) {
+        transformDragRef.current = {
+          kind: 'move',
+          startDoc: point,
+          startDx: tr.dx,
+          startDy: tr.dy,
+          startScaleX: tr.scaleX,
+          startScaleY: tr.scaleY,
+          startRot: tr.rotationDeg,
+          startCorners: tr.perspectiveCorners,
+        }
+        event.currentTarget.setPointerCapture(event.pointerId)
+        return
+      }
+      commitTransformSession()
+      return
+    }
+    if (!pixelInsideDocument(documentModel, point) && toolRef.current !== 'move') {
+      if (toolRef.current === 'selection' && selectionModeRef.current === 'replace') {
+        setSelection(null)
+      }
+      setStatus('Pointer outside canvas')
+      return
+    }
+
+    const activeTileLayer = documentModel.layers[snapshot.activeLayerId]
+    if (
+      activeTileLayer?.kind === 'tilemap' &&
+      activeTileLayer.tilemapConfig !== undefined &&
+      tileToolModeRef.current !== 'pixel' &&
+      (toolRef.current === 'brush' ||
+        toolRef.current === 'eraser' ||
+        toolRef.current === 'fill' ||
+        toolRef.current === 'eyedropper')
+    ) {
+      const cel = findActiveCel(historyRef.current.present)
+      if (cel !== null && (cel.buffer.kind === 'indexed8' || cel.buffer.kind === 'rgba8')) {
+        const cfg = activeTileLayer.tilemapConfig
+        const gx = Math.floor(point.x / cfg.tileWidth)
+        const gy = Math.floor(point.y / cfg.tileHeight)
+        const { working, preservedOffCanvas } = materializeCelForCanvasEdit(documentModel, cel)
+        const mode = tileToolModeRef.current
+        if (mode === 'tile-eyedropper') {
+          const picked = extractExtractedTileAtGrid(
+            working,
+            width,
+            height,
+            gx,
+            gy,
+            cfg.tileWidth,
+            cfg.tileHeight,
+            documentModel,
+          )
+          setActiveTile(picked)
+          setSelectedTileIds([picked.id])
+          setTileToolMode('tile-brush')
+          notify(`Picked tile (${gx}, ${gy})`)
+          return
+        }
+        if (mode === 'tile-eraser') {
+          const changed = eraseTileInWorking(
+            working,
+            documentModel,
+            gx,
+            gy,
+            cfg.tileWidth,
+            cfg.tileHeight,
+          )
+          tileDragLastCellRef.current = `${gx},${gy}`
+          tileStrokeSessionRef.current = {
+            celId: cel.id,
+            working,
+            preservedOffCanvas,
+            changed,
+            mode,
+          }
+          if (changed) {
+            const comp = createStrokeCompositor(
+              documentModel,
+              snapshot.activeLayerId,
+              working,
+              documentModel.palette,
+              { offsetX: 0, offsetY: 0, offCanvasPixels: preservedOffCanvas },
+            )
+            renderCompositeToCanvas(comp.renderPreview())
+          }
+          event.currentTarget.setPointerCapture(event.pointerId)
+          return
+        }
+        if (mode === 'tile-brush' && (activeTileRef.current !== null || tilesetTiles.length > 0)) {
+          const candidateTiles =
+            selectedTileIdsRef.current.length > 0
+              ? tilesetTiles.filter((t) => selectedTileIdsRef.current.includes(t.id))
+              : activeTileRef.current !== null
+                ? [activeTileRef.current]
+                : []
+          const tileIndices = candidateTiles.map((_, idx) => idx)
+          const pickedIdx = selectTileForPlacement(
+            tileIndices,
+            tilePlacementModeRef.current,
+            tileStepCounterRef.current,
+            gx,
+            gy,
+          )
+          tileStepCounterRef.current += 1
+          const chosenTile =
+            (pickedIdx !== null ? candidateTiles[pickedIdx] : activeTileRef.current) ??
+            activeTileRef.current
+          const changed =
+            chosenTile !== null
+              ? stampTileIntoWorking(
+                  working,
+                  documentModel,
+                  gx,
+                  gy,
+                  cfg.tileWidth,
+                  cfg.tileHeight,
+                  chosenTile.indices,
+                  chosenTile.rgbaData,
+                )
+              : false
+          tileDragLastCellRef.current = `${gx},${gy}`
+          tileStrokeSessionRef.current = {
+            celId: cel.id,
+            working,
+            preservedOffCanvas,
+            changed,
+            mode,
+          }
+          if (changed) {
+            const comp = createStrokeCompositor(
+              documentModel,
+              snapshot.activeLayerId,
+              working,
+              documentModel.palette,
+              { offsetX: 0, offsetY: 0, offCanvasPixels: preservedOffCanvas },
+            )
+            renderCompositeToCanvas(comp.renderPreview())
+          }
+          event.currentTarget.setPointerCapture(event.pointerId)
+          return
+        }
+        if (mode === 'tile-bucket' && activeTileRef.current !== null) {
+          if (
+            floodFillTileGrid(
+              working,
+              documentModel,
+              gx,
+              gy,
+              cfg.tileWidth,
+              cfg.tileHeight,
+              activeTileRef.current.indices,
+              activeTileRef.current.rgbaData,
+            )
+          ) {
+            commitDocument(
+              syncLinkedCelBuffer(documentModel, cel.id, commitWorkingBuffer(working), {
+                offsetX: 0,
+                offsetY: 0,
+                offCanvasPixels: preservedOffCanvas,
+              }),
+              `Tile flood fill (${gx}, ${gy})`,
+            )
+          }
+          return
+        }
+      }
+    }
+
+    if (toolRef.current === 'eyedropper') {
+      const sampled = sampleComposite(documentModel, point.x, point.y)
+      if (sampled === null || sampled.a === 0) {
+        setStatus('No opaque pixel to sample')
+        return
+      }
+      const color = colorToHex(sampled)
+      selectColor(color)
+      if (documentModel.colorMode === 'rgba8') setActiveAlpha(sampled.a)
+      setStatus(`Sampled ${color} from composite`)
+      if (prefsRef.current.returnAfterEyedropper) {
+        setTool(previousTool)
+      }
+      return
+    }
+
+    if (toolRef.current === 'fill') {
+      if (bucketOptionsRef.current.fillMode === 'solid') {
+        performBucketFillAt(point, point, activeColor)
+      } else {
+        const current = historyRef.current.present
+        const cel = findActiveCel(current)
+        if (cel === null || (cel.buffer.kind !== 'indexed8' && cel.buffer.kind !== 'rgba8')) {
+          return
+        }
+        if (isLayerEffectivelyLocked(current.document, current.activeLayerId)) {
+          setStatus('Layer is locked')
+          return
+        }
+        const { working, preservedOffCanvas } = materializeCelForCanvasEdit(current.document, cel)
+        bucketDragRef.current = {
+          origin: point,
+          last: point,
+          celId: cel.id,
+          baseWorking: working,
+          preservedOffCanvas,
+        }
+        setBucketDragLine({ start: point, end: point })
+        if (!event.currentTarget.hasPointerCapture(event.pointerId)) {
+          event.currentTarget.setPointerCapture(event.pointerId)
+        }
+      }
+      return
+    }
+
+    if (toolRef.current === 'selection') {
+      const sType = selectionTypeRef.current
+      const sMode = selectionModeRef.current
+      if (sType === 'wand') {
+        const current = historyRef.current.present
+        const cel = findActiveCel(current)
+        if (cel === null || (cel.buffer.kind !== 'indexed8' && cel.buffer.kind !== 'rgba8')) {
+          return
+        }
+        const working = createWorkingFromImmutable(cel.buffer)
+        const wOpts = wandOptionsRef.current
+        const compRgba =
+          wOpts.samplingMode === 'all-layers'
+            ? compositeDocument(current.document, current.document.activeFrameId)
+            : null
+        const wandMask = createMagicWandSelectionMask(
+          working,
+          point.x,
+          point.y,
+          width,
+          height,
+          current.document.palette,
+          wOpts.tolerance,
+          wOpts.contiguous,
+          compRgba,
+        )
+        const nextSel = combineEditorSelections(selectionRef.current, wandMask, sMode, width, height)
+        setSelection(nextSel)
+        setStatus(
+          nextSel !== null
+            ? `Magic Wand selected ${nextSel.rect.width}×${nextSel.rect.height}`
+            : 'Selection cleared',
+        )
+        return
+      }
+
+      if (sType === 'polygon') {
+        const currentPts = polygonDraftRef.current
+        if (
+          currentPts.length >= 3 &&
+          Math.hypot(point.x - currentPts[0]!.x, point.y - currentPts[0]!.y) <= 1.5
+        ) {
+          commitPolygonSelection(currentPts)
+          return
+        }
+        const nextPts = [...currentPts, point]
+        polygonDraftRef.current = nextPts
+        polygonDraggingVertexRef.current = true
+        setPolygonDraft(nextPts)
+        setPolygonHover(point)
+        setStatus(
+          nextPts.length >= 3
+            ? `Polygon: ${nextPts.length} pts (click 1st point, double-click, or Apply)`
+            : `Polygon: ${nextPts.length} pt${nextPts.length === 1 ? '' : 's'} — tap corners`,
+        )
+        if (!event.currentTarget.hasPointerCapture(event.pointerId)) {
+          event.currentTarget.setPointerCapture(event.pointerId)
+        }
+        return
+      }
+
+      hadSelectionBeforeDownRef.current = selectionRef.current !== null
+      selectionMovedRef.current = false
+      selectionStartRef.current = point
+      lassoPointsRef.current = [point]
+      baseSelectionRef.current = selectionRef.current
+      if (!hadSelectionBeforeDownRef.current) {
+        const initialMask = createSelectionMaskFromShape(sType, [point], width, height)
+        setSelection(combineEditorSelections(baseSelectionRef.current, initialMask, sMode, width, height))
+      }
+      if (!event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.setPointerCapture(event.pointerId)
+      }
+      return
+    }
+
+    if (toolRef.current === 'move') {
+      const current = historyRef.current.present
+      if (isLayerEffectivelyLocked(current.document, current.activeLayerId)) {
+        setStatus('Layer is locked')
+        return
+      }
+      const activeLayerNode = current.document.layers[current.activeLayerId]
+      const selectionSnapshot = selectionRef.current
+      if (activeLayerNode?.kind === 'group' && selectionSnapshot === null) {
+        const groupLeaves = collectGroupLeafLayerIds(
+          current.document.layers,
+          current.activeLayerId,
+        )
+        if (groupLeaves.length === 0) {
+          setStatus('Group has no layers to move')
+          return
+        }
+        moveSessionRef.current = {
+          origin: point,
+          baseWorking: null,
+          baseOffsetX: 0,
+          baseOffsetY: 0,
+          baseOffCanvas: [],
+          previewWorking: null,
+          compositor: null,
+          celId: null,
+          groupLayerIds: groupLeaves,
+          movingBounds: computeLayerContentBounds(
+            current.document,
+            current.activeLayerId,
+            current.document.activeFrameId,
+          ),
+          excludeLayerIds: new Set(groupLeaves),
+          lastDx: 0,
+          lastDy: 0,
+          selectionSnapshot: null,
+        }
+        if (!event.currentTarget.hasPointerCapture(event.pointerId)) {
+          event.currentTarget.setPointerCapture(event.pointerId)
+        }
+        return
+      }
+
+      const cel = findActiveCel(current)
+      if (cel === null || (cel.buffer.kind !== 'indexed8' && cel.buffer.kind !== 'rgba8')) {
+        return
+      }
+      if (selectionSnapshot !== null) {
+        const { working, preservedOffCanvas } = materializeCelForCanvasEdit(current.document, cel)
+        const previewWorking = createWorkingFromImmutable(commitWorkingBuffer(working))
+        const compositor = createStrokeCompositor(
+          current.document,
+          current.activeLayerId,
+          previewWorking,
+          current.document.palette,
+          { offsetX: 0, offsetY: 0, offCanvasPixels: preservedOffCanvas },
+        )
+        moveSessionRef.current = {
+          origin: point,
+          baseWorking: working,
+          baseOffsetX: 0,
+          baseOffsetY: 0,
+          baseOffCanvas: preservedOffCanvas,
+          previewWorking,
+          compositor,
+          celId: cel.id,
+          groupLayerIds: null,
+          movingBounds: selectionSnapshot.rect,
+          excludeLayerIds: new Set([current.activeLayerId]),
+          lastDx: 0,
+          lastDy: 0,
+          selectionSnapshot,
+        }
+      } else {
+        const baseWorking = createWorkingFromImmutable(cel.buffer)
+        const baseOffsetX = cel.offsetX ?? 0
+        const baseOffsetY = cel.offsetY ?? 0
+        const baseOffCanvas = cel.offCanvasPixels ?? []
+        const compositor = createStrokeCompositor(
+          current.document,
+          current.activeLayerId,
+          baseWorking,
+          current.document.palette,
+          { offsetX: baseOffsetX, offsetY: baseOffsetY, offCanvasPixels: baseOffCanvas },
+        )
+        moveSessionRef.current = {
+          origin: point,
+          baseWorking,
+          baseOffsetX,
+          baseOffsetY,
+          baseOffCanvas,
+          previewWorking: baseWorking,
+          compositor,
+          celId: cel.id,
+          groupLayerIds: null,
+          movingBounds: computeLayerContentBounds(
+            current.document,
+            current.activeLayerId,
+            current.document.activeFrameId,
+          ),
+          excludeLayerIds: new Set([current.activeLayerId]),
+          lastDx: 0,
+          lastDy: 0,
+          selectionSnapshot: null,
+        }
+      }
+      if (!event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.setPointerCapture(event.pointerId)
+      }
+      return
+    }
+
+    if (!event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.setPointerCapture(event.pointerId)
+    }
+    const downPressure = computeNormalizedPointerPressure(event.pointerType, event.pressure)
+    beginStroke(point, downPressure)
+  }
+
+  function handlePointerMove(event: ReactPointerEvent<HTMLDivElement>): void {
+    if (event.pointerType === 'touch' && touchesRef.current.has(event.pointerId)) {
+      touchesRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
+      const tapSt = touchTapStateRef.current
+      if (tapSt !== null && !tapSt.moved) {
+        const orig = tapSt.startPoints.get(event.pointerId)
+        if (orig !== undefined && Math.hypot(event.clientX - orig.x, event.clientY - orig.y) > 12) {
+          tapSt.moved = true
+          clearTouchTimers()
+        }
+      }
+    }
+
+    const lp = longPressPickerRef.current
+    if (lp !== null && lp.pointerId === event.pointerId) {
+      if (lp.active) {
+        sampleQuickEyedropperAt(event.clientX, event.clientY)
+        return
+      }
+      if (Math.hypot(event.clientX - lp.startClient.x, event.clientY - lp.startClient.y) > 6) {
+        clearLongPressTimer()
+        longPressPickerRef.current = null
+      }
+    }
+
+    if (symKnobDragRef.current !== null) {
+      const knob = symKnobDragRef.current
+      const local = canvasPoint(event)
+      const currentZoom = zoomRef.current
+      const cx = local.x / currentZoom
+      const cy = local.y / currentZoom
+      setSymmetryGroups((groups) =>
+        groups.map((g) => {
+          if (g.id !== knob.id) return g
+          if (knob.kind === 'center') {
+            return {
+              ...g,
+              centerX: Math.round(Math.max(0, Math.min(width, cx)) * 2) / 2,
+              centerY: Math.round(Math.max(0, Math.min(height, cy)) * 2) / 2,
+            }
+          }
+          const deg = Math.round((Math.atan2(cy - g.centerY, cx - g.centerX) * 180) / Math.PI)
+          return { ...g, angle: deg }
+        }),
+      )
+      return
+    }
+
+    if (touchesRef.current.size === 3 && threeFingerSlideRef.current !== null) {
+      const pts = [...touchesRef.current.values()]
+      const cx = pts.reduce((sum, p) => sum + p.x, 0) / pts.length
+      const cy = pts.reduce((sum, p) => sum + p.y, 0) / pts.length
+      const slide = threeFingerSlideRef.current
+      const dx = cx - slide.originCenter.x
+      const dy = cy - slide.originCenter.y
+      if (Math.hypot(dx, dy) > 12) {
+        if (
+          !slide.frameSwitched &&
+          ((prefsRef.current.swipeNavigateFrames &&
+            Math.abs(dx) > 48 &&
+            Math.abs(dx) > Math.abs(dy) * 1.4) ||
+            (prefsRef.current.threeFingerSlide === 'frames' && Math.abs(dx) > 40))
+        ) {
+          stepEditorFrame(dx < 0 ? 1 : -1)
+          slide.frameSwitched = true
+          notify(dx < 0 ? 'Next frame' : 'Previous frame')
+        } else if (prefsRef.current.threeFingerSlide === 'size-opacity') {
+          setBrushSize(Math.max(1, Math.min(32, Math.round(slide.startSize + dx / 14))))
+          const nextOpacity = Math.max(0, Math.min(100, Math.round(slide.startOpacity - dy / 2)))
+          setBrushOpacity(nextOpacity)
+        }
+      }
+      return
+    }
+
+    if (gestureRef.current !== null && touchesRef.current.size >= 2) {
+      moveGesture()
+      return
+    }
+
+    const panning = panRef.current
+    if (panning !== null && panning.pointerId === event.pointerId) {
+      const deltaX = event.clientX - panning.lastX
+      const deltaY = event.clientY - panning.lastY
+      panning.lastX = event.clientX
+      panning.lastY = event.clientY
+      const nextPan = {
+        x: panStateRef.current.x + deltaX,
+        y: panStateRef.current.y + deltaY,
+      }
+      panStateRef.current = nextPan
+      applySurfaceTransform(nextPan, zoomRef.current, canvasRotationRef.current)
+      return
+    }
+
+    const point = documentPoint(event)
+    if (
+      lastPointerRef.current === null ||
+      lastPointerRef.current.x !== point.x ||
+      lastPointerRef.current.y !== point.y
+    ) {
+      lastPointerRef.current = point
+      setPointer(point)
+    }
+
+    if (curveHandleDragRef.current !== null && lineCurveSessionRef.current !== null) {
+      const which = curveHandleDragRef.current
+      const clampedPt = {
+        x: Math.max(-width, Math.min(width * 2, point.x)),
+        y: Math.max(-height, Math.min(height * 2, point.y)),
+      }
+      const nextCurve: LineCurveSession = {
+        ...lineCurveSessionRef.current,
+        [which]: clampedPt,
+      }
+      lineCurveSessionRef.current = nextCurve
+      setLineCurveSession(nextCurve)
+      redrawLineCurveSession(nextCurve)
+      return
+    }
+
+    if (transformDragRef.current !== null && transformSessionRef.current !== null) {
+      const td = transformDragRef.current
+      const dxDoc = point.x - td.startDoc.x
+      const dyDoc = point.y - td.startDoc.y
+      const tr = transformSessionRef.current
+      const { rect } = tr.selection
+      const rw = Math.max(1, rect.width)
+      const rh = Math.max(1, rect.height)
+      if (td.kind === 'move') {
+        updateTransformSession((s) => ({
+          ...s,
+          dx: td.startDx + dxDoc,
+          dy: td.startDy + dyDoc,
+        }))
+      } else if (td.kind === 'rotate') {
+        const cx = rect.x + rw / 2 + tr.dx
+        const cy = rect.y + rh / 2 + tr.dy
+        const startAng = Math.atan2(td.startDoc.y - cy, td.startDoc.x - cx)
+        const curAng = Math.atan2(point.y - cy, point.x - cx)
+        let deg = td.startRot + ((curAng - startAng) * 180) / Math.PI
+        if (event.shiftKey || shiftKeyRef.current) deg = Math.round(deg / 15) * 15
+        updateTransformSession((s) => ({ ...s, rotationDeg: Math.round(deg) }))
+      } else if (td.kind === 'tl' || td.kind === 'tr' || td.kind === 'br' || td.kind === 'bl') {
+        const cornerKey = td.kind
+        const orig = td.startCorners[cornerKey]
+        updateTransformSession((s) => ({
+          ...s,
+          perspectiveCorners: {
+            ...s.perspectiveCorners,
+            [cornerKey]: { x: orig.x + dxDoc, y: orig.y + dyDoc },
+          },
+        }))
+      } else {
+        const sxDelta = td.kind.includes('e')
+          ? dxDoc / (rw / 2)
+          : td.kind.includes('w')
+            ? -dxDoc / (rw / 2)
+            : 0
+        const syDelta = td.kind.includes('s')
+          ? dyDoc / (rh / 2)
+          : td.kind.includes('n')
+            ? -dyDoc / (rh / 2)
+            : 0
+        let nextSx = Number(Math.max(0.1, td.startScaleX + sxDelta).toFixed(2))
+        let nextSy = Number(Math.max(0.1, td.startScaleY + syDelta).toFixed(2))
+        if (event.shiftKey || shiftKeyRef.current) {
+          const uniform = td.kind === 'n' || td.kind === 's' ? nextSy : nextSx
+          nextSx = uniform
+          nextSy = uniform
+        }
+        updateTransformSession((s) => ({
+          ...s,
+          scaleX: td.kind === 'n' || td.kind === 's' ? (event.shiftKey ? nextSx : s.scaleX) : nextSx,
+          scaleY: td.kind === 'e' || td.kind === 'w' ? (event.shiftKey ? nextSy : s.scaleY) : nextSy,
+        }))
+      }
+      return
+    }
+
+    if (tileStrokeSessionRef.current !== null) {
+      const ts = tileStrokeSessionRef.current
+      const tileLayer = documentModel.layers[snapshot.activeLayerId]
+      const cfg = tileLayer?.tilemapConfig
+      if (cfg !== undefined && pixelInsideDocument(documentModel, point)) {
+        const gx = Math.floor(point.x / cfg.tileWidth)
+        const gy = Math.floor(point.y / cfg.tileHeight)
+        const cellKey = `${gx},${gy}`
+        if (tileDragLastCellRef.current !== cellKey) {
+          tileDragLastCellRef.current = cellKey
+          let stepChanged = false
+          if (ts.mode === 'tile-eraser') {
+            stepChanged = eraseTileInWorking(
+              ts.working,
+              documentModel,
+              gx,
+              gy,
+              cfg.tileWidth,
+              cfg.tileHeight,
+            )
+          } else if (ts.mode === 'tile-brush') {
+            const candidateTiles =
+              selectedTileIdsRef.current.length > 0
+                ? tilesetTiles.filter((t) => selectedTileIdsRef.current.includes(t.id))
+                : activeTileRef.current !== null
+                  ? [activeTileRef.current]
+                  : []
+            const tileIndices = candidateTiles.map((_, idx) => idx)
+            const pickedIdx = selectTileForPlacement(
+              tileIndices,
+              tilePlacementModeRef.current,
+              tileStepCounterRef.current,
+              gx,
+              gy,
+            )
+            tileStepCounterRef.current += 1
+            const chosenTile =
+              (pickedIdx !== null ? candidateTiles[pickedIdx] : activeTileRef.current) ??
+              activeTileRef.current
+            if (chosenTile !== null) {
+              stepChanged = stampTileIntoWorking(
+                ts.working,
+                documentModel,
+                gx,
+                gy,
+                cfg.tileWidth,
+                cfg.tileHeight,
+                chosenTile.indices,
+                chosenTile.rgbaData,
+              )
+            }
+          }
+          if (stepChanged) {
+            ts.changed = true
+            const comp = createStrokeCompositor(
+              documentModel,
+              snapshot.activeLayerId,
+              ts.working,
+              documentModel.palette,
+              { offsetX: 0, offsetY: 0, offCanvasPixels: ts.preservedOffCanvas },
+            )
+            renderCompositeToCanvas(comp.renderPreview())
+          }
+        }
+      }
+      return
+    }
+
+    if (bucketDragRef.current !== null) {
+      const drag = bucketDragRef.current
+      const gradEnd =
+        event.shiftKey || shiftKeyRef.current
+          ? snapBucketGradientEndpoint(drag.origin, point)
+          : point
+      drag.last = gradEnd
+      setBucketDragLine({ start: drag.origin, end: gradEnd })
+      const current = historyRef.current.present
+      const working = createWorkingFromImmutable(commitWorkingBuffer(drag.baseWorking))
+      const fillOpacity = brushOpacityRef.current
+      const isBase = isBaseLayer(current.document, current.activeLayerId)
+      const backdropRgba =
+        fillOpacity < 100
+          ? createStrokeCompositor(
+              current.document,
+              current.activeLayerId,
+              working,
+              current.document.palette,
+              { offsetX: 0, offsetY: 0, offCanvasPixels: drag.preservedOffCanvas },
+            ).getBackdrop()
+          : null
+      const res = applyAdvancedBucketFill(
+        working,
+        current.document,
+        drag.origin,
+        gradEnd,
+        activeColor,
+        previousColor,
+        bucketOptionsRef.current,
+        shadingModeRef.current,
+        selectionRef.current?.mask ?? null,
+        fillOpacity,
+        backdropRgba,
+        isBase,
+        current.document.colorMode === 'rgba8' ? activeAlphaRef.current : 255,
+        watercolorModeRef.current,
+      )
+      const comp = createStrokeCompositor(
+        res.document,
+        current.activeLayerId,
+        working,
+        res.document.palette,
+        { offsetX: 0, offsetY: 0, offCanvasPixels: drag.preservedOffCanvas },
+      )
+      renderCompositeToCanvas(comp.renderPreview())
+      return
+    }
+
+    if (toolRef.current === 'selection' && selectionTypeRef.current === 'polygon') {
+      const inside = pixelInsideDocument(documentModel, point)
+      setPolygonHover(inside ? point : null)
+      if (polygonDraggingVertexRef.current && polygonDraftRef.current.length > 0 && inside) {
+        const updated = [...polygonDraftRef.current.slice(0, -1), point]
+        polygonDraftRef.current = updated
+        setPolygonDraft(updated)
+      }
+      return
+    }
+
+    if (selectionStartRef.current !== null) {
+      const sType = selectionTypeRef.current
+      const sMode = selectionModeRef.current
+      if (point.x !== selectionStartRef.current.x || point.y !== selectionStartRef.current.y) {
+        selectionMovedRef.current = true
+      }
+      if (sType === 'lasso') {
+        const last = lassoPointsRef.current[lassoPointsRef.current.length - 1] ?? selectionStartRef.current
+        for (const p of linePoints(last, point)) {
+          const prev = lassoPointsRef.current[lassoPointsRef.current.length - 1]
+          if (prev === undefined || prev.x !== p.x || prev.y !== p.y) {
+            lassoPointsRef.current.push(p)
+          }
+        }
+        const mask = createSelectionMaskFromShape('lasso', lassoPointsRef.current, width, height)
+        setSelection(combineEditorSelections(baseSelectionRef.current, mask, sMode, width, height))
+      } else if (sType === 'box' || sType === 'ellipse') {
+        const mask = createSelectionMaskFromShape(
+          sType,
+          [selectionStartRef.current, point],
+          width,
+          height,
+        )
+        setSelection(combineEditorSelections(baseSelectionRef.current, mask, sMode, width, height))
+      }
+      return
+    }
+
+    if (moveSessionRef.current !== null) {
+      const mv = moveSessionRef.current
+      const doc = historyRef.current.present.document
+      const snappedPt = snapPointWithGuides(point, doc)
+      let dx = snappedPt.x - mv.origin.x
+      let dy = snappedPt.y - mv.origin.y
+      if (snapToGuidesRef.current && mv.movingBounds !== null) {
+        const crossSnap = findCrossLayerSnapDelta(
+          doc,
+          mv.excludeLayerIds,
+          {
+            ...mv.movingBounds,
+            x: mv.movingBounds.x + dx,
+            y: mv.movingBounds.y + dy,
+          },
+          2,
+        )
+        dx += crossSnap.x
+        dy += crossSnap.y
+      }
+      if (dx === mv.lastDx && dy === mv.lastDy) return
+      mv.lastDx = dx
+      mv.lastDy = dy
+      if (mv.groupLayerIds !== null) {
+        const movedDoc = moveDocumentCelsBy(doc, mv.groupLayerIds, [doc.activeFrameId], dx, dy)
+        renderCompositeToCanvas(compositeDocument(movedDoc, doc.activeFrameId))
+        return
+      }
+      if (
+        mv.selectionSnapshot !== null &&
+        mv.baseWorking !== null &&
+        mv.previewWorking !== null &&
+        mv.compositor !== null
+      ) {
+        const moved = applySelectionMoveToMaterializedCel(
+          mv.baseWorking,
+          mv.baseOffCanvas,
+          width,
+          height,
+          mv.selectionSnapshot,
+          dx,
+          dy,
+          doc.palette,
+        )
+        mv.previewWorking.copyFrom(moved.working)
+        mv.compositor.setWorkingTransform(0, 0, moved.offCanvasPixels)
+      } else if (mv.compositor !== null) {
+        mv.compositor.setWorkingTransform(mv.baseOffsetX + dx, mv.baseOffsetY + dy, mv.baseOffCanvas)
+      }
+      if (mv.compositor !== null) {
+        renderCompositeToCanvas(mv.compositor.renderPreview())
+      }
+      return
+    }
+
+    if (strokeRef.current !== null) {
+      const movePressure = computeNormalizedPointerPressure(event.pointerType, event.pressure)
+      continueStroke(point, movePressure)
+    }
+  }
+
+  function handlePointerUp(event: ReactPointerEvent<HTMLElement>, cancelled: boolean): void {
+    if (curveHandleDragRef.current !== null) {
+      curveHandleDragRef.current = null
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId)
+      }
+      return
+    }
+
+    if (transformDragRef.current !== null) {
+      transformDragRef.current = null
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId)
+      }
+      return
+    }
+
+    if (tileStrokeSessionRef.current !== null) {
+      const ts = tileStrokeSessionRef.current
+      tileStrokeSessionRef.current = null
+      tileDragLastCellRef.current = null
+      if (!cancelled && ts.changed) {
+        commitDocument(
+          syncLinkedCelBuffer(documentModel, ts.celId, commitWorkingBuffer(ts.working), {
+            offsetX: 0,
+            offsetY: 0,
+            offCanvasPixels: ts.preservedOffCanvas,
+          }),
+          ts.mode === 'tile-eraser' ? 'Erase tiles' : 'Paint tiles',
+        )
+      } else if (cancelled) {
+        renderCompositeToCanvas(composite)
+      }
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId)
+      }
+      return
+    }
+
+    if (symKnobDragRef.current !== null) {
+      symKnobDragRef.current = null
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId)
+      }
+      return
+    }
+
+    if (event.pointerType === 'pen' && squeezeMenuOpen && squeezeHoverActionRef.current !== null) {
+      const act = squeezeHoverActionRef.current
+      squeezeHoverActionRef.current = null
+      act()
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId)
+      }
+      return
+    }
+
+    const lp = longPressPickerRef.current
+    if (lp !== null && lp.pointerId === event.pointerId) {
+      clearLongPressTimer()
+      longPressPickerRef.current = null
+      if (lp.active) {
+        if (event.pointerType === 'touch') {
+          touchesRef.current.delete(event.pointerId)
+          clearTouchTimers()
+          touchTapStateRef.current = null
+        }
+        if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+          event.currentTarget.releasePointerCapture(event.pointerId)
+        }
+        return
+      }
+    }
+
+    if (event.pointerType === 'touch') {
+      touchesRef.current.delete(event.pointerId)
+      if (touchesRef.current.size < 2) gestureRef.current = null
+      if (touchesRef.current.size < 3 && threeFingerSlideRef.current !== null) {
+        threeFingerSlideRef.current = null
+      }
+
+      if (touchesRef.current.size === 0 && touchTapStateRef.current !== null) {
+        const st = touchTapStateRef.current
+        clearTouchTimers()
+        touchTapStateRef.current = null
+        const elapsed = performance.now() - st.startTime
+        if (!cancelled && !st.moved && !st.holdTriggered && elapsed < 360) {
+          if (st.maxCount === 2) {
+            handleUndo()
+            if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+              event.currentTarget.releasePointerCapture(event.pointerId)
+            }
+            return
+          }
+          if (st.maxCount === 3) {
+            handleRedo()
+            if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+              event.currentTarget.releasePointerCapture(event.pointerId)
+            }
+            return
+          }
+          if (st.maxCount === 4) {
+            setNoUiMode((v) => !v)
+            if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+              event.currentTarget.releasePointerCapture(event.pointerId)
+            }
+            return
+          }
+          if (st.maxCount === 1) {
+            const now = performance.now()
+            const prev = lastSingleTapRef.current
+            if (
+              prev !== null &&
+              now - prev.time < 300 &&
+              Math.hypot(event.clientX - prev.point.x, event.clientY - prev.point.y) < 24
+            ) {
+              lastSingleTapRef.current = null
+              if (
+                toolRef.current === 'selection' &&
+                selectionTypeRef.current === 'polygon' &&
+                polygonDraftRef.current.length >= 3
+              ) {
+                commitPolygonSelection()
+              }
+            } else {
+              lastSingleTapRef.current = { time: now, point: { x: event.clientX, y: event.clientY } }
+            }
+          }
+        }
+      }
+    }
+
+    const panning = panRef.current
+    if (panning !== null && panning.pointerId === event.pointerId) {
+      panRef.current = null
+      viewportRef.current?.classList.remove('panning')
+      setPan(panStateRef.current)
+      setStatus(cancelled ? 'Pan cancelled' : 'Ready')
+    }
+
+    if (bucketDragRef.current !== null) {
+      const drag = bucketDragRef.current
+      bucketDragRef.current = null
+      setBucketDragLine(null)
+      if (!cancelled) {
+        performBucketFillAt(drag.origin, drag.last, activeColor)
+      } else if (canvasRef.current !== null) {
+        drawEditorCanvas(
+          canvasRef.current,
+          composite,
+          width,
+          height,
+          renderedZoomRef.current,
+          getCanvasRenderOptions(),
+        )
+      }
+    }
+
+    if (polygonDraggingVertexRef.current) {
+      polygonDraggingVertexRef.current = false
+    }
+
+    if (selectionStartRef.current !== null) {
+      const origin = selectionStartRef.current
+      const wasTapWithActiveSelection =
+        !cancelled && !selectionMovedRef.current && hadSelectionBeforeDownRef.current
+      const wasTapWithoutSelection =
+        !cancelled && !selectionMovedRef.current && !hadSelectionBeforeDownRef.current
+      selectionStartRef.current = null
+      lassoPointsRef.current = []
+      baseSelectionRef.current = null
+      hadSelectionBeforeDownRef.current = false
+      selectionMovedRef.current = false
+
+      if (wasTapWithActiveSelection && selectionModeRef.current === 'replace') {
+        setSelection(null)
+        setStatus('Selection cleared')
+      } else {
+        if (
+          wasTapWithoutSelection &&
+          (selectionTypeRef.current === 'box' || selectionTypeRef.current === 'ellipse')
+        ) {
+          const dotMask = createSelectionMaskFromShape(selectionTypeRef.current, [origin], width, height)
+          const nextSel = combineEditorSelections(null, dotMask, selectionModeRef.current, width, height)
+          setSelection(nextSel)
+        }
+        const sel = selectionRef.current
+        if (sel !== null) {
+          setStatus(`Selected ${sel.rect.width}×${sel.rect.height} at (${sel.rect.x}, ${sel.rect.y})`)
+        } else {
+          setStatus('Selection cleared')
+        }
+      }
+    }
+
+    if (moveSessionRef.current !== null) {
+      const mv = moveSessionRef.current
+      moveSessionRef.current = null
+      if (cancelled) {
+        renderCompositeToCanvas(composite)
+        setStatus('Move cancelled')
+      } else if (mv.lastDx !== 0 || mv.lastDy !== 0) {
+        const current = historyRef.current.present
+        if (mv.groupLayerIds !== null) {
+          commitDocument(
+            moveDocumentCelsBy(
+              current.document,
+              mv.groupLayerIds,
+              [current.document.activeFrameId],
+              mv.lastDx,
+              mv.lastDy,
+            ),
+            `Move group (${mv.lastDx}, ${mv.lastDy})`,
+          )
+        } else if (mv.selectionSnapshot !== null && mv.baseWorking !== null && mv.celId !== null) {
+          const moved = applySelectionMoveToMaterializedCel(
+            mv.baseWorking,
+            mv.baseOffCanvas,
+            width,
+            height,
+            mv.selectionSnapshot,
+            mv.lastDx,
+            mv.lastDy,
+            current.document.palette,
+          )
+          setSelection(shiftEditorSelectionMask(mv.selectionSnapshot, mv.lastDx, mv.lastDy))
+          commitDocument(
+            syncLinkedCelBuffer(current.document, mv.celId, commitWorkingBuffer(moved.working), {
+              offsetX: 0,
+              offsetY: 0,
+              offCanvasPixels: moved.offCanvasPixels,
+            }),
+            `Move selection (${mv.lastDx}, ${mv.lastDy})`,
+          )
+        } else if (mv.celId !== null) {
+          commitDocument(
+            moveCelBy(current.document, mv.celId, mv.lastDx, mv.lastDy),
+            `Move layer (${mv.lastDx}, ${mv.lastDy})`,
+          )
+        }
+      }
+    }
+
+    if (strokeRef.current !== null) {
+      if (cancelled) {
+        strokeRef.current = null
+        const canvas = canvasRef.current
+        if (canvas !== null) {
+          drawEditorCanvas(
+            canvas,
+            composite,
+            width,
+            height,
+            renderedZoomRef.current,
+            getCanvasRenderOptions(),
+          )
+        }
+        setStatus('Stroke cancelled')
+      } else {
+        finishStroke()
+      }
+    }
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId)
+    }
+  }
+
+  return {
+    moveSessionRef,
+    symKnobDragRef,
+    squeezeHoverActionRef,
+    handlePointerDown,
+    handlePointerMove,
+    handlePointerUp,
+  }
+}
+
+export type { BrushMode }

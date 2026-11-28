@@ -3,7 +3,6 @@ import {
   findCel,
   setCelBuffer,
   type Id,
-  type Palette,
   type ProjectDocument,
 } from '@pxlb/document'
 import {
@@ -13,41 +12,21 @@ import {
 } from '@pxlb/engine'
 import {
   createEditorDocument,
+  nearestPaletteIndexForRgb,
   resolveColorIndex,
   rgbToHex,
   type EditorSnapshot,
 } from './model'
 
-function parseHex(hex: string): { r: number; g: number; b: number } {
-  return {
-    r: Number.parseInt(hex.slice(1, 3), 16) || 0,
-    g: Number.parseInt(hex.slice(3, 5), 16) || 0,
-    b: Number.parseInt(hex.slice(5, 7), 16) || 0,
-  }
-}
-
-function nearestPaletteIdx(palette: Palette, r: number, g: number, b: number): number {
-  let bestIdx = 1
-  let bestDist = Infinity
-  for (let i = 1; i < palette.colors.length; i += 1) {
-    const c = parseHex(palette.colors[i] ?? '#000000')
-    const dist = (c.r - r) ** 2 + (c.g - g) ** 2 + (c.b - b) ** 2
-    if (dist < bestDist) {
-      bestDist = dist
-      bestIdx = i
-    }
-  }
-  return bestIdx
-}
-
-function quantizeRgbaIntoCel(
+export function quantizeRgbaIntoCel(
   doc: ProjectDocument,
   layerId: Id,
   rgba: Uint8ClampedArray,
   width: number,
   height: number,
+  frameId: Id = doc.activeFrameId,
 ): ProjectDocument {
-  const cel = findCel(doc, layerId, doc.activeFrameId)
+  const cel = findCel(doc, layerId, frameId)
   if (cel === null || cel.buffer.kind !== 'indexed8') return doc
   const working = createWorkingFromImmutable(cel.buffer)
   let nextDoc = doc
@@ -66,7 +45,7 @@ function quantizeRgbaIntoCel(
       nextDoc = resolved.document
       idx = resolved.index
     } else {
-      idx = nearestPaletteIdx(nextDoc.palette, r, g, b)
+      idx = nearestPaletteIndexForRgb(nextDoc.palette, r, g, b)
     }
     writePaletteIndex(working, i, idx, nextDoc.palette)
   }

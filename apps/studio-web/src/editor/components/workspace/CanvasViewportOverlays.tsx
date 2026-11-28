@@ -1,0 +1,470 @@
+import type { PointerEvent as ReactPointerEvent } from 'react'
+import type { LineCurveSession, TransformSession } from '../../config/workspaceDefaults'
+import {
+  selectionMaskToSvgPath,
+  type EditorSelection,
+  type Point,
+  type SelectionShapeType,
+  type SymmetryGroup,
+  type ToolId,
+} from '../../model'
+import type { SymmetrySegment } from '../../utils/geometry'
+
+export type TransformDragKind =
+  | 'move'
+  | 'rotate'
+  | 'nw'
+  | 'n'
+  | 'ne'
+  | 'e'
+  | 'se'
+  | 's'
+  | 'sw'
+  | 'w'
+  | 'tl'
+  | 'tr'
+  | 'br'
+  | 'bl'
+
+export interface CanvasViewportOverlaysProps {
+  readonly width: number
+  readonly height: number
+  readonly renderedZoom: number
+  readonly tool: ToolId
+  readonly selectionType: SelectionShapeType
+  readonly selection: EditorSelection | null
+  readonly polygonDraft: readonly Point[]
+  readonly polygonHover: Point | null
+  readonly bucketDragLine: { readonly start: Point; readonly end: Point } | null
+  readonly symmetryOpen: boolean
+  readonly symmetryGroups: readonly SymmetryGroup[]
+  readonly selectedSymGroup: SymmetryGroup | undefined
+  readonly symmetrySegments: (group: SymmetryGroup) => SymmetrySegment[]
+  readonly lineCurveSession: LineCurveSession | null
+  readonly transformSession: TransformSession | null
+  readonly onStartSymKnobDrag: (
+    id: number,
+    kind: 'center' | 'rotate',
+    event: ReactPointerEvent<HTMLElement>,
+  ) => void
+  readonly onStartCurveHandleDrag: (
+    handle: 'c1' | 'c2',
+    event: ReactPointerEvent<HTMLElement>,
+  ) => void
+  readonly onCommitLineCurveSession: () => void
+  readonly onCancelLineCurveSession: () => void
+  readonly onStartTransformDrag: (
+    kind: TransformDragKind,
+    event: ReactPointerEvent<HTMLElement>,
+    session: TransformSession,
+  ) => void
+  readonly onUpdateTransformSession: (updater: (session: TransformSession) => TransformSession) => void
+  readonly onCommitTransformSession: () => void
+  readonly onCancelTransformSession: () => void
+}
+
+export function CanvasViewportOverlays({
+  width,
+  height,
+  renderedZoom,
+  tool,
+  selectionType,
+  selection,
+  polygonDraft,
+  polygonHover,
+  bucketDragLine,
+  symmetryOpen,
+  symmetryGroups,
+  selectedSymGroup,
+  symmetrySegments,
+  lineCurveSession,
+  transformSession,
+  onStartSymKnobDrag,
+  onStartCurveHandleDrag,
+  onCommitLineCurveSession,
+  onCancelLineCurveSession,
+  onStartTransformDrag,
+  onUpdateTransformSession,
+  onCommitTransformSession,
+  onCancelTransformSession,
+}: CanvasViewportOverlaysProps) {
+  return (
+    <>
+      {selection !== null ? (
+        <>
+          <div
+            className="selection-marquee"
+            data-testid="selection-marquee"
+            style={{
+              left: `${selection.rect.x * renderedZoom}px`,
+              top: `${selection.rect.y * renderedZoom}px`,
+              width: `${selection.rect.width * renderedZoom}px`,
+              height: `${selection.rect.height * renderedZoom}px`,
+            }}
+          />
+          <svg
+            className="selection-svg-outline"
+            viewBox={`0 0 ${width} ${height}`}
+            aria-hidden="true"
+          >
+            {(() => {
+              const outlinePath = selectionMaskToSvgPath(selection)
+              return (
+                <>
+                  <path className="selection-ants-bg" d={outlinePath} />
+                  <path className="selection-ants-fg" d={outlinePath} />
+                </>
+              )
+            })()}
+          </svg>
+        </>
+      ) : null}
+
+      {tool === 'selection' && selectionType === 'polygon' && polygonDraft.length > 0 ? (
+        <svg
+          className="polygon-preview-svg"
+          viewBox={`0 0 ${width} ${height}`}
+          aria-hidden="true"
+          data-testid="polygon-preview"
+        >
+          <polyline
+            points={polygonDraft.map((p) => `${p.x + 0.5},${p.y + 0.5}`).join(' ')}
+          />
+          {polygonHover !== null ? (
+            <line
+              className="polygon-rubber"
+              x1={polygonDraft[polygonDraft.length - 1]!.x + 0.5}
+              y1={polygonDraft[polygonDraft.length - 1]!.y + 0.5}
+              x2={polygonHover.x + 0.5}
+              y2={polygonHover.y + 0.5}
+            />
+          ) : null}
+          {polygonDraft.length >= 3 ? (
+            <line
+              className="polygon-rubber"
+              x1={(polygonHover ?? polygonDraft[polygonDraft.length - 1]!).x + 0.5}
+              y1={(polygonHover ?? polygonDraft[polygonDraft.length - 1]!).y + 0.5}
+              x2={polygonDraft[0]!.x + 0.5}
+              y2={polygonDraft[0]!.y + 0.5}
+            />
+          ) : null}
+          {polygonDraft.map((pt, idx) => (
+            <circle
+              key={`${idx}-${pt.x}-${pt.y}`}
+              className={idx === 0 && polygonDraft.length >= 3 ? 'polygon-first-ready' : undefined}
+              cx={pt.x + 0.5}
+              cy={pt.y + 0.5}
+              r={
+                idx === 0 && polygonDraft.length >= 3
+                  ? 4 / Math.max(1, renderedZoom)
+                  : 2.5 / Math.max(1, renderedZoom)
+              }
+            />
+          ))}
+        </svg>
+      ) : null}
+
+      {bucketDragLine !== null ? (
+        <svg
+          className="symmetry-overlay"
+          viewBox={`0 0 ${width} ${height}`}
+          aria-hidden="true"
+        >
+          <line
+            x1={bucketDragLine.start.x + 0.5}
+            y1={bucketDragLine.start.y + 0.5}
+            x2={bucketDragLine.end.x + 0.5}
+            y2={bucketDragLine.end.y + 0.5}
+            stroke="#ff6b45"
+            strokeDasharray="2 2"
+          />
+        </svg>
+      ) : null}
+
+      {symmetryOpen ? (
+        <>
+          <svg
+            className="symmetry-overlay"
+            viewBox={`0 0 ${width} ${height}`}
+            aria-hidden="true"
+          >
+            {symmetryGroups
+              .filter((group) => group.enabled)
+              .flatMap((group) =>
+                symmetrySegments(group).map((segment, index) => (
+                  <line
+                    key={`${group.id}-${index}`}
+                    x1={segment.x1}
+                    y1={segment.y1}
+                    x2={segment.x2}
+                    y2={segment.y2}
+                    stroke={group.color}
+                  />
+                )),
+              )}
+          </svg>
+
+          {selectedSymGroup !== undefined && selectedSymGroup.enabled ? (
+            <>
+              <button
+                type="button"
+                className="symmetry-knob center"
+                aria-label="Drag symmetry center"
+                title="Drag to move symmetry center"
+                style={{
+                  left: `${selectedSymGroup.centerX * renderedZoom}px`,
+                  top: `${selectedSymGroup.centerY * renderedZoom}px`,
+                  borderColor: selectedSymGroup.color,
+                }}
+                onPointerDown={(e) => onStartSymKnobDrag(selectedSymGroup.id, 'center', e)}
+              />
+              <button
+                type="button"
+                className="symmetry-knob rotate"
+                aria-label="Drag symmetry rotation"
+                title="Drag to rotate symmetry axes"
+                style={{
+                  left: `${(selectedSymGroup.centerX + Math.cos((selectedSymGroup.angle * Math.PI) / 180) * 6) * renderedZoom}px`,
+                  top: `${(selectedSymGroup.centerY + Math.sin((selectedSymGroup.angle * Math.PI) / 180) * 6) * renderedZoom}px`,
+                  backgroundColor: selectedSymGroup.color,
+                }}
+                onPointerDown={(e) => onStartSymKnobDrag(selectedSymGroup.id, 'rotate', e)}
+              />
+            </>
+          ) : null}
+        </>
+      ) : null}
+
+      {lineCurveSession !== null ? (
+        <>
+          <svg
+            className="curve-overlay-svg"
+            viewBox={`0 0 ${width} ${height}`}
+            data-testid="curve-overlay"
+            aria-hidden="true"
+          >
+            <line
+              className="curve-guide-line"
+              x1={lineCurveSession.p0.x + 0.5}
+              y1={lineCurveSession.p0.y + 0.5}
+              x2={lineCurveSession.c1.x + 0.5}
+              y2={lineCurveSession.c1.y + 0.5}
+            />
+            <line
+              className="curve-guide-line"
+              x1={lineCurveSession.p3.x + 0.5}
+              y1={lineCurveSession.p3.y + 0.5}
+              x2={lineCurveSession.c2.x + 0.5}
+              y2={lineCurveSession.c2.y + 0.5}
+            />
+            <path
+              className="curve-guide-path"
+              d={`M ${lineCurveSession.p0.x + 0.5} ${lineCurveSession.p0.y + 0.5} C ${lineCurveSession.c1.x + 0.5} ${lineCurveSession.c1.y + 0.5}, ${lineCurveSession.c2.x + 0.5} ${lineCurveSession.c2.y + 0.5}, ${lineCurveSession.p3.x + 0.5} ${lineCurveSession.p3.y + 0.5}`}
+            />
+          </svg>
+          <button
+            type="button"
+            className="curve-handle"
+            data-testid="curve-handle-1"
+            aria-label="Bezier control point 1"
+            style={{
+              left: `${(lineCurveSession.c1.x + 0.5) * renderedZoom}px`,
+              top: `${(lineCurveSession.c1.y + 0.5) * renderedZoom}px`,
+            }}
+            onPointerDown={(e) => onStartCurveHandleDrag('c1', e)}
+          />
+          <button
+            type="button"
+            className="curve-handle"
+            data-testid="curve-handle-2"
+            aria-label="Bezier control point 2"
+            style={{
+              left: `${(lineCurveSession.c2.x + 0.5) * renderedZoom}px`,
+              top: `${(lineCurveSession.c2.y + 0.5) * renderedZoom}px`,
+            }}
+            onPointerDown={(e) => onStartCurveHandleDrag('c2', e)}
+          />
+          <div
+            className="curve-toolbar bevel-panel"
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              className="button button-accent"
+              data-testid="curve-apply"
+              onClick={onCommitLineCurveSession}
+            >
+              Apply Curve
+            </button>
+            <button
+              type="button"
+              className="button"
+              data-testid="curve-cancel"
+              onClick={onCancelLineCurveSession}
+            >
+              Cancel
+            </button>
+          </div>
+        </>
+      ) : null}
+
+      {transformSession !== null
+        ? (() => {
+            const tr = transformSession
+            const { rect } = tr.selection
+            const cx = rect.x + rect.width / 2 + tr.dx
+            const cy = rect.y + rect.height / 2 + tr.dy
+            const hw = (rect.width * tr.scaleX) / 2
+            const hh = (rect.height * tr.scaleY) / 2
+            const rad = (tr.rotationDeg * Math.PI) / 180
+            const cos = Math.cos(rad)
+            const sin = Math.sin(rad)
+            const rotPt = (lx: number, ly: number): Point => ({
+              x: cx + lx * cos - ly * sin,
+              y: cy + lx * sin + ly * cos,
+            })
+            const corners = tr.perspectiveMode
+              ? tr.perspectiveCorners
+              : {
+                  tl: rotPt(-hw, -hh),
+                  tr: rotPt(hw, -hh),
+                  br: rotPt(hw, hh),
+                  bl: rotPt(-hw, hh),
+                }
+            const affineHandles: readonly [
+              'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w',
+              Point,
+            ][] = [
+              ['nw', rotPt(-hw, -hh)],
+              ['n', rotPt(0, -hh)],
+              ['ne', rotPt(hw, -hh)],
+              ['e', rotPt(hw, 0)],
+              ['se', rotPt(hw, hh)],
+              ['s', rotPt(0, hh)],
+              ['sw', rotPt(-hw, hh)],
+              ['w', rotPt(-hw, 0)],
+            ]
+            const rotHandlePt = rotPt(0, -hh - Math.max(2, 18 / Math.max(1, renderedZoom)))
+            const topMid = rotPt(0, -hh)
+
+            return (
+              <>
+                <svg
+                  className="transform-box-svg"
+                  viewBox={`0 0 ${width} ${height}`}
+                  data-testid="transform-overlay"
+                  aria-hidden="true"
+                >
+                  <polygon
+                    className="transform-box-poly"
+                    points={`${corners.tl.x},${corners.tl.y} ${corners.tr.x},${corners.tr.y} ${corners.br.x},${corners.br.y} ${corners.bl.x},${corners.bl.y}`}
+                  />
+                  {!tr.perspectiveMode ? (
+                    <line
+                      className="transform-rotate-stem"
+                      x1={topMid.x}
+                      y1={topMid.y}
+                      x2={rotHandlePt.x}
+                      y2={rotHandlePt.y}
+                    />
+                  ) : null}
+                </svg>
+                <button
+                  type="button"
+                  className="transform-body-hit"
+                  data-testid="transform-move-area"
+                  aria-label="Drag to move transform selection"
+                  style={{
+                    left: `${Math.min(corners.tl.x, corners.tr.x, corners.br.x, corners.bl.x) * renderedZoom}px`,
+                    top: `${Math.min(corners.tl.y, corners.tr.y, corners.br.y, corners.bl.y) * renderedZoom}px`,
+                    width: `${Math.max(16, (Math.max(corners.tl.x, corners.tr.x, corners.br.x, corners.bl.x) - Math.min(corners.tl.x, corners.tr.x, corners.br.x, corners.bl.x)) * renderedZoom)}px`,
+                    height: `${Math.max(16, (Math.max(corners.tl.y, corners.tr.y, corners.br.y, corners.bl.y) - Math.min(corners.tl.y, corners.tr.y, corners.br.y, corners.bl.y)) * renderedZoom)}px`,
+                  }}
+                  onPointerDown={(e) => onStartTransformDrag('move', e, tr)}
+                />
+                {tr.perspectiveMode ? (
+                  (['tl', 'tr', 'br', 'bl'] as const).map((cornerKey) => (
+                    <button
+                      key={cornerKey}
+                      type="button"
+                      className="transform-handle perspective"
+                      data-testid={`transform-handle-${cornerKey}`}
+                      aria-label={`Perspective corner ${cornerKey}`}
+                      style={{
+                        left: `${corners[cornerKey].x * renderedZoom}px`,
+                        top: `${corners[cornerKey].y * renderedZoom}px`,
+                      }}
+                      onPointerDown={(e) => onStartTransformDrag(cornerKey, e, tr)}
+                    />
+                  ))
+                ) : (
+                  <>
+                    {affineHandles.map(([hKind, pt]) => (
+                      <button
+                        key={hKind}
+                        type="button"
+                        className="transform-handle"
+                        data-testid={`transform-handle-${hKind}`}
+                        aria-label={`Scale handle ${hKind}`}
+                        style={{
+                          left: `${pt.x * renderedZoom}px`,
+                          top: `${pt.y * renderedZoom}px`,
+                        }}
+                        onPointerDown={(e) => onStartTransformDrag(hKind, e, tr)}
+                      />
+                    ))}
+                    <button
+                      type="button"
+                      className="transform-handle rotate"
+                      data-testid="transform-rotate"
+                      aria-label="Rotate selection"
+                      style={{
+                        left: `${rotHandlePt.x * renderedZoom}px`,
+                        top: `${rotHandlePt.y * renderedZoom}px`,
+                      }}
+                      onPointerDown={(e) => onStartTransformDrag('rotate', e, tr)}
+                    />
+                  </>
+                )}
+                <div
+                  className="transform-toolbar bevel-panel"
+                  onPointerDown={(e) => e.stopPropagation()}
+                >
+                  <button
+                    type="button"
+                    className={`mini-toggle ${tr.perspectiveMode ? 'active' : ''}`}
+                    data-testid="transform-perspective-toggle"
+                    onClick={() =>
+                      onUpdateTransformSession((s) => ({
+                        ...s,
+                        perspectiveMode: !s.perspectiveMode,
+                      }))
+                    }
+                  >
+                    Perspective
+                  </button>
+                  <span className="tabular">Rot {tr.rotationDeg}°</span>
+                  <button
+                    type="button"
+                    className="button button-accent"
+                    data-testid="transform-apply"
+                    onClick={onCommitTransformSession}
+                  >
+                    Apply
+                  </button>
+                  <button
+                    type="button"
+                    className="button"
+                    data-testid="transform-cancel"
+                    onClick={onCancelTransformSession}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </>
+            )
+          })()
+        : null}
+    </>
+  )
+}

@@ -1,0 +1,555 @@
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type Dispatch,
+  type MutableRefObject,
+  type SetStateAction,
+} from 'react'
+import type { PixelColorMode, ProjectDocument } from '@pxlb/document'
+import { createHistory, type EditorHistory } from '../history'
+import {
+  PALETTE_PRESETS,
+  createEditorDocument,
+  type EditorSelection,
+  type Point,
+} from '../model'
+import type { LineCurveSession, TransformSession } from '../config/workspaceDefaults'
+import { downloadBlob, exportFilename } from '../export'
+import {
+  deserializeDocument,
+  loadGalleryEntries,
+  loadTrashEntries,
+  serializeDocument,
+  type SavedProjectEntry,
+} from '../persistence'
+import {
+  clearRecoverySnapshot,
+  duplicateProjectInStorage,
+  emptyTrashStorage,
+  getFileSyncMeta,
+  hasFileSyncConflict,
+  initStudioStorage,
+  moveProjectToTrashStorage,
+  permanentlyDeleteFromTrashStorage,
+  renameProjectInStorage,
+  restoreProjectFromTrashStorage,
+  saveProjectToStudioStorage,
+  setFileSyncMeta,
+  writeRecoverySnapshot,
+  type RecoverySnapshotRecord,
+} from '../storage'
+import { decodePxBinary, encodePxBinary } from '../pxFormat'
+import {
+  decodeAsepriteDocument,
+  decodePsdDocument,
+  encodeAsepriteBytes,
+  encodePsdBytes,
+} from '../formats'
+
+export interface SyncConflictState {
+  readonly filename: string
+  readonly bytes: Uint8Array
+  readonly diskLastModified: number
+}
+
+export interface NewDocumentDraft {
+  readonly title: string
+  readonly width: string
+  readonly height: string
+  readonly colorMode: PixelColorMode
+}
+
+export interface UseStorageAndFileSyncParams {
+  readonly documentModel: ProjectDocument
+  readonly composite: Uint8ClampedArray
+  readonly autoSave: boolean
+  readonly historyPastLength: number
+  readonly setHistory: Dispatch<SetStateAction<EditorHistory>>
+  readonly applyImmediateZoomPan: (nextZoom: number, nextPan: Point, nextRot?: number) => void
+  readonly computeFitZoom: (w: number, h: number) => number
+  readonly setPointer: Dispatch<SetStateAction<Point | null>>
+  readonly setSelection: Dispatch<SetStateAction<EditorSelection | null>>
+  readonly setLineCurveSession: Dispatch<SetStateAction<LineCurveSession | null>>
+  readonly lineCurveSessionRef: MutableRefObject<LineCurveSession | null>
+  readonly setTransformSession: Dispatch<SetStateAction<TransformSession | null>>
+  readonly transformSessionRef: MutableRefObject<TransformSession | null>
+  readonly resetSymmetryCenter: (nextWidth: number, nextHeight: number) => void
+  readonly setNewDocumentOpen: Dispatch<SetStateAction<boolean>>
+  readonly setGalleryOpen: Dispatch<SetStateAction<boolean>>
+  readonly notify: (message: string) => void
+  readonly setStatus: Dispatch<SetStateAction<string>>
+}
+
+async function writeSyncedFileAndMeta(
+  handle: FileSystemFileHandle,
+  doc: ProjectDocument,
+): Promise<void> {
+  const writable = await handle.createWritable()
+  if (handle.name.toLowerCase().endsWith('.json')) {
+    await writable.write(serializeDocument(doc))
+  } else {
+    const bytes = encodePxBinary(doc)
+    await writable.write(
+      bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer,
+    )
+  }
+  await writable.close()
+  const savedFile = await handle.getFile()
+  const prevRev = getFileSyncMeta(doc.id)?.revision ?? 0
+  setFileSyncMeta(doc.id, {
+    filename: handle.name,
+    lastModified: savedFile.lastModified,
+    syncedAt: new Date().toISOString(),
+    revision: prevRev + 1,
+  })
+}
+
+export function useStorageAndFileSync({
+  documentModel,
+  composite,
+  autoSave,
+  historyPastLength,
+  setHistory,
+  applyImmediateZoomPan,
+  computeFitZoom,
+  setPointer,
+  setSelection,
+  setLineCurveSession,
+  lineCurveSessionRef,
+  setTransformSession,
+  transformSessionRef,
+  resetSymmetryCenter,
+  setNewDocumentOpen,
+  setGalleryOpen,
+  notify,
+  setStatus,
+}: UseStorageAndFileSyncParams) {
+  const [galleryEntries, setGalleryEntries] = useState<SavedProjectEntry[]>(() =>
+    loadGalleryEntries(),
+  )
+  const [trashEntries, setTrashEntries] = useState<SavedProjectEntry[]>(() => loadTrashEntries())
+  const [storageBackend, setStorageBackend] = useState<'indexeddb' | 'localstorage'>('indexeddb')
+  const [storageQuotaError, setStorageQuotaError] = useState<string | null>(null)
+  const [recoveryCandidate, setRecoveryCandidate] = useState<RecoverySnapshotRecord | null>(null)
+  const [syncedFileName, setSyncedFileName] = useState<string | null>(null)
+  const [syncConflict, setSyncConflict] = useState<SyncConflictState | null>(null)
+
+  const syncedFileHandleRef = useRef<FileSystemFileHandle | null>(null)
+  const galleryEntriesRef = useRef(galleryEntries)
+  useEffect(() => {
+    galleryEntriesRef.current = galleryEntries
+  }, [galleryEntries])
+
+  // P1-1: Initialize IndexedDB storage & crash recovery check on mount
+  useEffect(() => {
+    let active = true
+    void initStudioStorage().then((res) => {
+      if (!active) return
+      setStorageBackend(res.backend)
+      if (res.gallery.length > 0) setGalleryEntries(res.gallery)
+      if (res.trash.length > 0) setTrashEntries(res.trash)
+      if (res.recovery !== null && res.recovery.dirty) {
+        setRecoveryCandidate(res.recovery)
+      }
+    })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  // Auto-save debounced into IndexedDB + Gallery when enabled + crash recovery journal
+  useEffect(() => {
+    if (historyPastLength === 0) return
+    const recoveryTimer = window.setTimeout(() => {
+      void writeRecoverySnapshot(documentModel, true).then((res) => {
+        if (!res.ok && res.quotaExceeded) {
+          setStorageQuotaError(res.error ?? 'Storage quota exceeded')
+        }
+      })
+    }, 350)
+    if (!autoSave) return () => window.clearTimeout(recoveryTimer)
+    const timer = window.setTimeout(() => {
+      void saveProjectToStudioStorage(documentModel, composite, galleryEntriesRef.current).then(
+        (res) => {
+          setGalleryEntries(res.entries)
+          if (!res.writeResult.ok && res.writeResult.quotaExceeded) {
+            setStorageQuotaError(res.writeResult.error ?? 'Storage quota exceeded')
+          } else {
+            setStorageQuotaError(null)
+          }
+        },
+      )
+    }, 900)
+    return () => {
+      window.clearTimeout(recoveryTimer)
+      window.clearTimeout(timer)
+    }
+  }, [documentModel, composite, autoSave, historyPastLength])
+
+  const refreshStudioStorage = useCallback(() => {
+    void initStudioStorage().then((res) => {
+      setStorageBackend(res.backend)
+      if (res.gallery.length > 0) setGalleryEntries(res.gallery)
+      if (res.trash.length > 0) setTrashEntries(res.trash)
+    })
+  }, [])
+
+  function createFreshDocument(
+    title: string,
+    nextWidth: number,
+    nextHeight: number,
+    paletteKey = 'Studio Default',
+    colorMode: PixelColorMode = 'indexed8',
+  ): void {
+    const palette = PALETTE_PRESETS[paletteKey] ?? PALETTE_PRESETS['Studio Default']
+    const created = createEditorDocument(nextWidth, nextHeight, title, palette, colorMode)
+    setHistory(createHistory(created))
+    applyImmediateZoomPan(computeFitZoom(nextWidth, nextHeight), { x: 0, y: 0 })
+    setPointer(null)
+    setSelection(null)
+    setLineCurveSession(null)
+    lineCurveSessionRef.current = null
+    setTransformSession(null)
+    transformSessionRef.current = null
+    resetSymmetryCenter(nextWidth, nextHeight)
+    setNewDocumentOpen(false)
+    setGalleryOpen(false)
+    notify(`New ${nextWidth}×${nextHeight} ${colorMode === 'rgba8' ? 'RGBA' : 'Indexed'} document`)
+  }
+
+  function handleCreateDocument(draft: NewDocumentDraft): void {
+    const nextWidth = Number(draft.width)
+    const nextHeight = Number(draft.height)
+    if (
+      !Number.isInteger(nextWidth) ||
+      !Number.isInteger(nextHeight) ||
+      nextWidth < 8 ||
+      nextHeight < 8 ||
+      nextWidth > 512 ||
+      nextHeight > 512
+    ) {
+      setStatus('Canvas size must be two integers from 8 to 512')
+      return
+    }
+    createFreshDocument(
+      draft.title.trim() || 'Untitled',
+      nextWidth,
+      nextHeight,
+      'Studio Default',
+      draft.colorMode,
+    )
+  }
+
+  function handleSaveProject(): void {
+    void saveProjectToStudioStorage(documentModel, composite, galleryEntries).then((res) => {
+      setGalleryEntries(res.entries)
+      if (!res.writeResult.ok && res.writeResult.quotaExceeded) {
+        setStorageQuotaError(res.writeResult.error ?? 'Storage quota exceeded')
+        notify('Storage quota full — save a local copy or remove old projects')
+        return
+      }
+      setStorageQuotaError(null)
+      void clearRecoverySnapshot()
+      notify(`Saved "${documentModel.meta.title}" to Gallery`)
+    })
+  }
+
+  function handleOpenSavedProject(entry: SavedProjectEntry): void {
+    const doc = deserializeDocument(entry.documentJson)
+    if (doc === null) {
+      notify('Could not load project')
+      return
+    }
+    const fallbackLayer = doc.rootLayerIds[doc.rootLayerIds.length - 1] ?? doc.rootLayerIds[0]
+    if (fallbackLayer === undefined) return
+    setHistory(createHistory({ document: doc, activeLayerId: fallbackLayer }))
+    applyImmediateZoomPan(computeFitZoom(doc.canvas.width, doc.canvas.height), { x: 0, y: 0 })
+    setSelection(null)
+    setLineCurveSession(null)
+    lineCurveSessionRef.current = null
+    setTransformSession(null)
+    transformSessionRef.current = null
+    setGalleryOpen(false)
+    void clearRecoverySnapshot()
+    notify(`Opened "${doc.meta.title}"`)
+  }
+
+  function handleOpenLoadedDocument(imported: ProjectDocument, sourceLabel: string): void {
+    const fallbackLayer =
+      imported.rootLayerIds[imported.rootLayerIds.length - 1] ?? imported.rootLayerIds[0]
+    if (fallbackLayer === undefined) return
+    setHistory(createHistory({ document: imported, activeLayerId: fallbackLayer }))
+    applyImmediateZoomPan(computeFitZoom(imported.canvas.width, imported.canvas.height), {
+      x: 0,
+      y: 0,
+    })
+    setSelection(null)
+    setGalleryOpen(false)
+    void clearRecoverySnapshot()
+    notify(`Loaded "${imported.meta.title}" (${sourceLabel})`)
+  }
+
+  function handleRestoreRecovery(): void {
+    if (recoveryCandidate === null) return
+    const doc = deserializeDocument(recoveryCandidate.documentJson)
+    setRecoveryCandidate(null)
+    void clearRecoverySnapshot()
+    if (doc === null) {
+      notify('Could not parse crash recovery snapshot')
+      return
+    }
+    handleOpenLoadedDocument(doc, 'Recovered unsaved work')
+  }
+
+  function handleDiscardRecovery(): void {
+    setRecoveryCandidate(null)
+    void clearRecoverySnapshot()
+    notify('Discarded recovery snapshot')
+  }
+
+  function handleExportPx(): void {
+    try {
+      const bytes = encodePxBinary(documentModel)
+      const blob = new Blob(
+        [bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer],
+        { type: 'application/octet-stream' },
+      )
+      downloadBlob(blob, exportFilename(documentModel.meta.title, 'px'))
+      notify('Exported native .px project')
+    } catch (error) {
+      notify(error instanceof Error ? error.message : '.px export failed')
+    }
+  }
+
+  function handleImportPxBytes(bytes: Uint8Array, fileName: string): void {
+    try {
+      const lower = fileName.toLowerCase()
+      const titleHint = fileName.replace(/\.[^.]+$/, '') || 'Imported'
+      const doc =
+        lower.endsWith('.ase') || lower.endsWith('.aseprite')
+          ? decodeAsepriteDocument(bytes, titleHint)
+          : lower.endsWith('.psd')
+            ? decodePsdDocument(bytes, titleHint)
+            : decodePxBinary(bytes, fileName)
+      handleOpenLoadedDocument(doc, fileName)
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'Invalid project file')
+    }
+  }
+
+  function handleExportAseprite(): void {
+    try {
+      const bytes = encodeAsepriteBytes(documentModel)
+      const blob = new Blob(
+        [bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer],
+        { type: 'application/octet-stream' },
+      )
+      downloadBlob(blob, exportFilename(documentModel.meta.title, 'aseprite'))
+      notify('Exported .aseprite project')
+    } catch (error) {
+      notify(error instanceof Error ? error.message : '.aseprite export failed')
+    }
+  }
+
+  function handleExportPsd(): void {
+    try {
+      const bytes = encodePsdBytes(documentModel)
+      const blob = new Blob(
+        [bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer],
+        { type: 'application/octet-stream' },
+      )
+      downloadBlob(blob, exportFilename(documentModel.meta.title, 'psd'))
+      notify('Exported Photoshop .psd')
+    } catch (error) {
+      notify(error instanceof Error ? error.message : '.psd export failed')
+    }
+  }
+
+  function handleOpenProjectFile(file: File): void {
+    const lower = file.name.toLowerCase()
+    if (
+      lower.endsWith('.px') ||
+      lower.endsWith('.pxsq') ||
+      lower.endsWith('.ase') ||
+      lower.endsWith('.aseprite') ||
+      lower.endsWith('.psd')
+    ) {
+      void file.arrayBuffer().then((buf) => {
+        handleImportPxBytes(new Uint8Array(buf), file.name)
+      })
+      return
+    }
+    void file.text().then((text) => {
+      const doc = deserializeDocument(text)
+      if (doc === null) {
+        notify(`Unsupported or corrupt project file "${file.name}"`)
+        return
+      }
+      handleOpenLoadedDocument(doc, file.name)
+    })
+  }
+
+  function handleSaveProjectCopy(): void {
+    const json = serializeDocument(documentModel)
+    const blob = new Blob([json], { type: 'application/json' })
+    downloadBlob(blob, exportFilename(documentModel.meta.title, 'pxlb.json'))
+    notify('Saved local copy (.pxlb.json)')
+  }
+
+  async function handleSyncProjectFile(): Promise<void> {
+    const pickerWin = window as unknown as {
+      showSaveFilePicker?: (opts?: unknown) => Promise<FileSystemFileHandle>
+      showOpenFilePicker?: (opts?: unknown) => Promise<FileSystemFileHandle[]>
+    }
+    if (typeof pickerWin.showSaveFilePicker === 'function') {
+      try {
+        let handle = syncedFileHandleRef.current
+        if (handle === null) {
+          handle = await pickerWin.showSaveFilePicker({
+            suggestedName: exportFilename(documentModel.meta.title, 'px'),
+            types: [
+              {
+                description: 'Pixquare Native (.px)',
+                accept: { 'application/octet-stream': ['.px'] },
+              },
+              {
+                description: 'PXLB Project (.pxlb.json)',
+                accept: { 'application/json': ['.pxlb.json', '.json'] },
+              },
+            ],
+          })
+          syncedFileHandleRef.current = handle
+          setSyncedFileName(handle.name)
+        } else {
+          const existingFile = await handle.getFile()
+          const prevMeta = getFileSyncMeta(documentModel.id)
+          if (
+            prevMeta !== null &&
+            hasFileSyncConflict(
+              documentModel.id,
+              existingFile.lastModified,
+              documentModel.meta.updatedAt,
+            )
+          ) {
+            const diskBytes = new Uint8Array(await existingFile.arrayBuffer())
+            setSyncConflict({
+              filename: handle.name,
+              bytes: diskBytes,
+              diskLastModified: existingFile.lastModified,
+            })
+            return
+          }
+        }
+        await writeSyncedFileAndMeta(handle, documentModel)
+        notify(`Synced to "${handle.name}"`)
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') return
+        notify(err instanceof Error ? err.message : 'Local file sync failed')
+      }
+      return
+    }
+    handleExportPx()
+  }
+
+  async function handleResolveSyncConflict(choice: 'keep-local' | 'use-disk'): Promise<void> {
+    const conflict = syncConflict
+    if (conflict === null) return
+    setSyncConflict(null)
+    if (choice === 'use-disk') {
+      const lower = conflict.filename.toLowerCase()
+      if (lower.endsWith('.json')) {
+        const text = new TextDecoder().decode(conflict.bytes)
+        const doc = deserializeDocument(text)
+        if (doc !== null) handleOpenLoadedDocument(doc, `${conflict.filename} (disk)`)
+      } else {
+        handleImportPxBytes(conflict.bytes, conflict.filename)
+      }
+      return
+    }
+    const handle = syncedFileHandleRef.current
+    if (handle === null) return
+    await writeSyncedFileAndMeta(handle, documentModel)
+    notify(`Overwrote "${handle.name}" with local changes`)
+  }
+
+  function handleDeleteGalleryProject(id: string): void {
+    void moveProjectToTrashStorage(id, galleryEntries, trashEntries).then((res) => {
+      setGalleryEntries(res.gallery)
+      setTrashEntries(res.trash)
+      notify('Moved artwork to Trash')
+    })
+  }
+
+  function handleDuplicateGalleryProject(id: string): void {
+    void duplicateProjectInStorage(id, galleryEntries).then((next) => {
+      setGalleryEntries(next)
+      notify('Duplicated artwork in Gallery')
+    })
+  }
+
+  function handleRenameGalleryProject(id: string, nextTitle: string): void {
+    void renameProjectInStorage(id, nextTitle, galleryEntries).then((next) => {
+      setGalleryEntries(next)
+      notify(`Renamed artwork to "${nextTitle}"`)
+    })
+  }
+
+  function handleRestoreTrashProject(id: string): void {
+    void restoreProjectFromTrashStorage(id, galleryEntries, trashEntries).then((res) => {
+      setGalleryEntries(res.gallery)
+      setTrashEntries(res.trash)
+      notify('Restored artwork from Trash')
+    })
+  }
+
+  function handlePermanentDeleteTrashProject(id: string): void {
+    void permanentlyDeleteFromTrashStorage(id, trashEntries).then((next) => {
+      setTrashEntries(next)
+      notify('Permanently deleted artwork')
+    })
+  }
+
+  function handleEmptyTrashProjects(): void {
+    void emptyTrashStorage().then((next) => {
+      setTrashEntries(next)
+      notify('Emptied Trash')
+    })
+  }
+
+  return {
+    galleryEntries,
+    setGalleryEntries,
+    trashEntries,
+    storageBackend,
+    storageQuotaError,
+    setStorageQuotaError,
+    recoveryCandidate,
+    syncedFileName,
+    syncConflict,
+    setSyncConflict,
+    refreshStudioStorage,
+    createFreshDocument,
+    handleCreateDocument,
+    handleSaveProject,
+    handleOpenSavedProject,
+    handleOpenLoadedDocument,
+    handleRestoreRecovery,
+    handleDiscardRecovery,
+    handleExportPx,
+    handleImportPxBytes,
+    handleExportAseprite,
+    handleExportPsd,
+    handleOpenProjectFile,
+    handleSaveProjectCopy,
+    handleSyncProjectFile,
+    handleResolveSyncConflict,
+    handleDeleteGalleryProject,
+    handleDuplicateGalleryProject,
+    handleRenameGalleryProject,
+    handleRestoreTrashProject,
+    handlePermanentDeleteTrashProject,
+    handleEmptyTrashProjects,
+  }
+}

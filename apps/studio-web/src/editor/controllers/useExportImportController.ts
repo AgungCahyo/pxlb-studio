@@ -1,0 +1,346 @@
+import type { Dispatch, SetStateAction } from 'react'
+import { addFrame, type Id, type ProjectDocument } from '@pxlb/document'
+import { createHistory, type EditorHistory } from '../history'
+import {
+  compositeDocument,
+  createEditorDocument,
+  type EditorSelection,
+  type EditorSnapshot,
+  type Point,
+} from '../model'
+import {
+  applyPostProcessingPipeline,
+  type PostProcessEffect,
+} from '../pixquareTools'
+import {
+  applyWatermarkRgba,
+  buildSpriteSheetMetadataFormatted,
+  composeSpriteSheetRgba,
+  computeTrimBounds,
+  cropRgba,
+  downloadBlob,
+  encodeAnimatedGifBlob,
+  encodeImageByFormat,
+  encodeIndexedPngBlob,
+  encodePng,
+  exportFilename,
+  orderFramesByDirection,
+  pngFilename,
+  scaleRgbaNearest,
+} from '../export'
+import { quantizeRgbaIntoCel } from '../imageDrop'
+import { deserializeDocument, serializeDocument } from '../persistence'
+import type {
+  GifExportOptions,
+  PngExportOptions,
+  SpriteSheetExportOptions,
+} from '../components/ExportModal'
+
+export function buildIsolatedLayerDocument(
+  documentModel: ProjectDocument,
+  targetLayerId: Id,
+): ProjectDocument | null {
+  const targetLayer = documentModel.layers[targetLayerId]
+  if (targetLayer === undefined) return null
+  const keepVisible = new Set<Id>([targetLayerId])
+  let cursor = targetLayer
+  while (cursor.parentId !== null) {
+    keepVisible.add(cursor.parentId)
+    const parent = documentModel.layers[cursor.parentId]
+    if (parent === undefined) break
+    cursor = parent
+  }
+  const addDescendants = (layerId: Id): void => {
+    const node = documentModel.layers[layerId]
+    if (node?.kind !== 'group') return
+    for (const childId of node.children) {
+      keepVisible.add(childId)
+      addDescendants(childId)
+    }
+  }
+  addDescendants(targetLayerId)
+  const nextLayers: Record<Id, (typeof documentModel.layers)[Id]> = {
+    ...documentModel.layers,
+  }
+  for (const [id, layer] of Object.entries(documentModel.layers)) {
+    nextLayers[id] = { ...layer, visible: keepVisible.has(id) }
+  }
+  return { ...documentModel, layers: nextLayers }
+}
+
+export interface UseExportImportControllerParams {
+  readonly documentModel: ProjectDocument
+  readonly composite: Uint8ClampedArray
+  readonly snapshot: EditorSnapshot
+  readonly selection: EditorSelection | null
+  readonly postProcessing: readonly PostProcessEffect[]
+  readonly animationSpeedMultiplier: number
+  readonly width: number
+  readonly height: number
+  readonly setHistory: Dispatch<SetStateAction<EditorHistory>>
+  readonly applyImmediateZoomPan: (nextZoom: number, nextPan: Point, nextRot?: number) => void
+  readonly computeFitZoom: (w: number, h: number) => number
+  readonly setSelection: Dispatch<SetStateAction<EditorSelection | null>>
+  readonly setExportModalOpen: Dispatch<SetStateAction<boolean>>
+  readonly notify: (message: string) => void
+  readonly setStatus: Dispatch<SetStateAction<string>>
+}
+
+export function useExportImportController({
+  documentModel,
+  composite,
+  snapshot,
+  selection,
+  postProcessing,
+  animationSpeedMultiplier,
+  width,
+  height,
+  setHistory,
+  applyImmediateZoomPan,
+  computeFitZoom,
+  setSelection,
+  setExportModalOpen,
+  notify,
+  setStatus,
+}: UseExportImportControllerParams) {
+  async function handleExport(): Promise<void> {
+    try {
+      const blob = await encodePng(composite, width, height)
+      downloadBlob(blob, pngFilename(documentModel.meta.title))
+      notify(`Exported ${width}×${height} PNG`)
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : 'Export failed')
+    }
+  }
+
+  async function handleExportScaledPng(opts: PngExportOptions): Promise<void> {
+    try {
+      let raw = compositeDocument(documentModel, documentModel.activeFrameId)
+      if (postProcessing.some((e) => e.enabled)) {
+        raw = applyPostProcessingPipeline(raw, width, height, postProcessing)
+      }
+      let outW = width
+      let outH = height
+      if (opts.selectionOnly && selection !== null) {
+        raw = cropRgba(raw, outW, selection.rect)
+        outW = selection.rect.width
+        outH = selection.rect.height
+      }
+      if (opts.trim) {
+        const bounds = computeTrimBounds(raw, outW, outH)
+        if (bounds !== null) {
+          raw = cropRgba(raw, outW, bounds)
+          outW = bounds.width
+          outH = bounds.height
+        }
+      }
+      let scaled = scaleRgbaNearest(raw, outW, outH, opts.scale)
+      if (opts.watermark) {
+        scaled = applyWatermarkRgba(scaled.pixels, scaled.width, scaled.height)
+      }
+      const blob =
+        opts.indexed && opts.format === 'png'
+          ? encodeIndexedPngBlob(
+              scaled.pixels,
+              scaled.width,
+              scaled.height,
+              documentModel.palette.colors,
+            )
+          : await encodeImageByFormat(scaled.pixels, scaled.width, scaled.height, opts.format)
+      const ext = opts.format === 'jpeg' ? 'jpg' : opts.format
+      const suffix = opts.scale > 1 ? `-${opts.scale}x` : ''
+      downloadBlob(blob, exportFilename(`${documentModel.meta.title}${suffix}`, ext))
+      notify(
+        `Exported ${scaled.width}×${scaled.height} ${opts.indexed && opts.format === 'png' ? 'Indexed PNG' : opts.format.toUpperCase()}`,
+      )
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'Image export failed')
+    }
+  }
+
+  async function handleExportActiveLayerPng(): Promise<void> {
+    try {
+      const targetId = snapshot.activeLayerId
+      const targetLayer = documentModel.layers[targetId]
+      const isolatedDoc = buildIsolatedLayerDocument(documentModel, targetId)
+      if (targetLayer === undefined || isolatedDoc === null) return
+      let raw = compositeDocument(isolatedDoc, documentModel.activeFrameId)
+      if (postProcessing.some((e) => e.enabled)) {
+        raw = applyPostProcessingPipeline(raw, width, height, postProcessing)
+      }
+      const blob = await encodePng(raw, width, height)
+      const safeLayer =
+        targetLayer.name.replace(/[^a-z0-9-_]+/gi, '-').replace(/^-+|-+$/g, '') || 'layer'
+      downloadBlob(blob, exportFilename(`${documentModel.meta.title}-${safeLayer}`, 'png'))
+      notify(`Exported active layer "${targetLayer.name}" PNG`)
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'Active layer export failed')
+    }
+  }
+
+  async function handleExportSpriteSheet(opts: SpriteSheetExportOptions): Promise<void> {
+    try {
+      const ordered = orderFramesByDirection(documentModel.frames, opts.direction)
+      const framesData = ordered.map((frame) => {
+        const raw = compositeDocument(documentModel, frame.id)
+        return postProcessing.some((e) => e.enabled)
+          ? applyPostProcessingPipeline(raw, width, height, postProcessing)
+          : raw
+      })
+      const sheet = composeSpriteSheetRgba(
+        framesData,
+        width,
+        height,
+        opts.layout,
+        opts.columns,
+        opts.outerPadding,
+        opts.innerPadding,
+        ordered.map((f) => f.durationMs),
+      )
+      const scaled = scaleRgbaNearest(sheet.pixels, sheet.width, sheet.height, opts.scale)
+      const blob = await encodePng(scaled.pixels, scaled.width, scaled.height)
+      downloadBlob(blob, pngFilename(documentModel.meta.title, '-sheet'))
+      if (opts.includeJson) {
+        const json = buildSpriteSheetMetadataFormatted(
+          opts.metadataFormat ?? 'pxlb',
+          documentModel.meta.title,
+          sheet.width,
+          sheet.height,
+          sheet.entries,
+          opts.scale,
+        )
+        downloadBlob(
+          new Blob([json], { type: 'application/json' }),
+          exportFilename(`${documentModel.meta.title}-sheet`, 'json'),
+        )
+      }
+      notify(`Exported ${framesData.length}-frame sprite sheet`)
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'Sprite sheet export failed')
+    }
+  }
+
+  function handleExportGif(opts: GifExportOptions): void {
+    try {
+      const startIdx = Math.max(0, opts.fromFrame - 1)
+      const endIdx = Math.max(
+        startIdx,
+        Math.min(documentModel.frames.length - 1, opts.toFrame - 1),
+      )
+      const slice = documentModel.frames.slice(startIdx, endIdx + 1)
+      const ordered = orderFramesByDirection(slice, opts.direction)
+      let gifW = width
+      let gifH = height
+      const gifFrames = ordered.map((frame) => {
+        let pixels = compositeDocument(documentModel, frame.id)
+        if (postProcessing.some((e) => e.enabled)) {
+          pixels = applyPostProcessingPipeline(pixels, width, height, postProcessing)
+        }
+        if (opts.watermark) {
+          const wm = applyWatermarkRgba(pixels, width, height)
+          gifW = wm.width
+          gifH = wm.height
+          pixels = wm.pixels
+        }
+        return {
+          pixels,
+          delayMs: Math.max(
+            20,
+            Math.round(frame.durationMs / Math.max(0.2, animationSpeedMultiplier)),
+          ),
+        }
+      })
+      const blob = encodeAnimatedGifBlob(gifFrames, gifW, gifH, opts.scale)
+      downloadBlob(blob, exportFilename(documentModel.meta.title, 'gif'))
+      notify(`Exported Animated GIF (${ordered.length} frames, ${opts.scale}×)`)
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'GIF export failed')
+    }
+  }
+
+  function handleImportSpriteSheet(file: File, sliceW: number, sliceH: number): void {
+    const url = URL.createObjectURL(file)
+    const img = new Image()
+    img.onload = () => {
+      URL.revokeObjectURL(url)
+      const cols = Math.max(1, Math.floor(img.naturalWidth / Math.max(1, sliceW)))
+      const rows = Math.max(1, Math.floor(img.naturalHeight / Math.max(1, sliceH)))
+      const c = document.createElement('canvas')
+      c.width = sliceW
+      c.height = sliceH
+      const ctx = c.getContext('2d')
+      if (!ctx) return
+      let doc = createEditorDocument(
+        Math.max(8, Math.min(512, sliceW)),
+        Math.max(8, Math.min(512, sliceH)),
+        file.name.replace(/\.[^.]+$/, ''),
+      ).document
+      const baseLayerId = doc.rootLayerIds[0]!
+      const totalFrames = Math.min(64, cols * rows)
+      for (let f = 1; f < totalFrames; f += 1) {
+        doc = addFrame(doc)
+      }
+      for (let f = 0; f < totalFrames; f += 1) {
+        const gx = f % cols
+        const gy = Math.floor(f / cols)
+        ctx.clearRect(0, 0, sliceW, sliceH)
+        ctx.drawImage(img, gx * sliceW, gy * sliceH, sliceW, sliceH, 0, 0, sliceW, sliceH)
+        const rgba = ctx.getImageData(0, 0, doc.canvas.width, doc.canvas.height).data
+        const frame = doc.frames[f]!
+        doc = quantizeRgbaIntoCel(
+          doc,
+          baseLayerId,
+          rgba,
+          doc.canvas.width,
+          doc.canvas.height,
+          frame.id,
+        )
+      }
+      setHistory(createHistory({ document: doc, activeLayerId: baseLayerId }))
+      applyImmediateZoomPan(computeFitZoom(doc.canvas.width, doc.canvas.height), { x: 0, y: 0 })
+      setExportModalOpen(false)
+      notify(`Imported ${totalFrames}-frame sprite sheet`)
+    }
+    img.onerror = () => {
+      URL.revokeObjectURL(url)
+      notify('Could not decode sprite sheet image')
+    }
+    img.src = url
+  }
+
+  function handleExportProjectJson(): void {
+    const json = serializeDocument(documentModel)
+    const blob = new Blob([json], { type: 'application/json' })
+    downloadBlob(blob, exportFilename(documentModel.meta.title, 'pxlb.json'))
+    notify('Exported .pxlb.json project backup')
+  }
+
+  function handleImportProjectJson(jsonText: string): void {
+    const imported = deserializeDocument(jsonText)
+    if (imported === null) {
+      notify('Invalid .pxlb.json project file')
+      return
+    }
+    const fallbackLayer =
+      imported.rootLayerIds[imported.rootLayerIds.length - 1] ?? imported.rootLayerIds[0]
+    if (fallbackLayer === undefined) return
+    setHistory(createHistory({ document: imported, activeLayerId: fallbackLayer }))
+    applyImmediateZoomPan(computeFitZoom(imported.canvas.width, imported.canvas.height), {
+      x: 0,
+      y: 0,
+    })
+    setSelection(null)
+    notify(`Imported "${imported.meta.title}"`)
+  }
+
+  return {
+    handleExport,
+    handleExportScaledPng,
+    handleExportActiveLayerPng,
+    handleExportSpriteSheet,
+    handleExportGif,
+    handleImportSpriteSheet,
+    handleExportProjectJson,
+    handleImportProjectJson,
+  }
+}

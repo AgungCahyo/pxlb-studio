@@ -1,0 +1,1240 @@
+import {
+  useCallback,
+  type Dispatch,
+  type MutableRefObject,
+  type SetStateAction,
+} from 'react'
+import type { Cel, ProjectDocument } from '@pxlb/document'
+import { commitWorkingBuffer, createWorkingFromImmutable, type WorkingPixelBuffer } from '@pxlb/engine'
+import type { WorkspacePreferences } from '../components/SettingsModal'
+import type { LineCurveSession, StrokeSession } from '../config/workspaceDefaults'
+import type { EditorHistory } from '../history'
+import {
+  applyAdvancedBucketFill,
+  applySymmetryPoint,
+  createStrokeCompositor,
+  createStrokeOpacityBlendContext,
+  ellipsePoints,
+  filterPixelPerfect,
+  hexToRgb,
+  isBaseLayer,
+  isLayerEffectivelyLocked,
+  linePoints,
+  materializeCelForCanvasEdit,
+  nearestPaletteIndexForRgb,
+  paintPixelWithOpacity,
+  pixelInsideDocument,
+  polygonFillPoints,
+  rectFilledPoints,
+  rectOutlinePoints,
+  resolveColorIndex,
+  resolveStrokeOpacityParams,
+  snapPointToActiveGuides,
+  syncLinkedCelBuffer,
+  syncMatchingTilemapCells,
+  type BrushMode,
+  type BucketOptions,
+  type DitherPattern,
+  type EditorSelection,
+  type EditorSnapshot,
+  type Point,
+  type ShadingMode,
+  type ShapeMode,
+  type SymmetryGroup,
+  type ToolId,
+} from '../model'
+import {
+  applyAutoAntiAliasing,
+  applyBlurStamp,
+  applyLiquifyBrush,
+  evaluatePressureCurve,
+  regularPolygonPoints,
+  resolveShapeBounds,
+  snapPointToPixelAngle,
+  stabilizePoint,
+  stampCustomBrush,
+  stampCustomObject,
+  type CustomBrushStamp,
+  type CustomObjectStamp,
+  type LiquifyMode,
+  type PressureCurvePreset,
+} from '../pixquareTools'
+import type {
+  CustomGridOptions,
+  IsometricGridOptions,
+  PerspectiveGuideOptions,
+} from '../render'
+import {
+  buildDefaultBezierControlPoints,
+  type PaintWithSymmetryStampOptions,
+} from './useOverlaySessions'
+
+export function resolveStrokeActionLabel({
+  erasing,
+  zeroOpacityErase,
+  activeObjectName,
+  activeTool,
+  liquifyMode,
+  lineCurveMode,
+  shapeMode,
+  activeBrushMode,
+  isContour,
+  activeShading,
+}: {
+  readonly erasing: boolean
+  readonly zeroOpacityErase: boolean
+  readonly activeObjectName: string | null
+  readonly activeTool: ToolId
+  readonly liquifyMode: LiquifyMode
+  readonly lineCurveMode: boolean
+  readonly shapeMode: ShapeMode
+  readonly activeBrushMode: BrushMode
+  readonly isContour: boolean
+  readonly activeShading: ShadingMode
+}): string {
+  if (erasing) {
+    return zeroOpacityErase ? 'Erase (0% opacity)' : 'Erase'
+  }
+  if (activeObjectName !== null) return `Stamp ${activeObjectName}`
+  if (activeTool === 'liquify') return `Liquify (${liquifyMode})`
+  if (activeTool === 'line') return lineCurveMode ? 'Bezier Curve' : 'Line'
+  if (activeTool === 'rect') {
+    return shapeMode.startsWith('polygon') ? 'Polygon' : 'Shape'
+  }
+  if (activeBrushMode === 'blur') return 'Blur stroke'
+  if (isContour) return 'Contour fill'
+  if (activeShading !== 'off') return `Shade (${activeShading})`
+  return 'Brush stroke'
+}
+
+export function computeEffectiveBrushSize({
+  baseSize,
+  pressure,
+  curve,
+  gamma,
+  pressureSizeEnabled,
+  activeTool,
+}: {
+  readonly baseSize: number
+  readonly pressure: number
+  readonly curve: PressureCurvePreset | undefined
+  readonly gamma: number
+  readonly pressureSizeEnabled: boolean
+  readonly activeTool: ToolId
+}): number {
+  const clampedPressure = Math.max(0.05, Math.min(1, Number.isFinite(pressure) ? pressure : 1))
+  const pressureCurveVal = evaluatePressureCurve(clampedPressure, curve, gamma)
+  return pressureSizeEnabled &&
+    clampedPressure < 0.99 &&
+    activeTool !== 'line' &&
+    activeTool !== 'rect'
+    ? Math.max(1, Math.round(baseSize * pressureCurveVal))
+    : baseSize
+}
+
+export interface UseStrokeEngineParams {
+  readonly historyRef: MutableRefObject<EditorHistory>
+  readonly strokeRef: MutableRefObject<StrokeSession | null>
+  readonly toolRef: MutableRefObject<ToolId>
+  readonly shapeModeRef: MutableRefObject<ShapeMode>
+  readonly brushModeRef: MutableRefObject<BrushMode>
+  readonly ditherPatternRef: MutableRefObject<DitherPattern>
+  readonly shadingModeRef: MutableRefObject<ShadingMode>
+  readonly bucketOptionsRef: MutableRefObject<BucketOptions>
+  readonly brushSizeRef: MutableRefObject<number>
+  readonly brushOpacityRef: MutableRefObject<number>
+  readonly prefsRef: MutableRefObject<WorkspacePreferences>
+  readonly symmetryGroupsRef: MutableRefObject<SymmetryGroup[]>
+  readonly symmetryOpenRef: MutableRefObject<boolean>
+  readonly paletteLockedRef: MutableRefObject<boolean>
+  readonly snapToGuidesRef: MutableRefObject<boolean>
+  readonly customGridRef: MutableRefObject<CustomGridOptions>
+  readonly isometricGridRef: MutableRefObject<IsometricGridOptions>
+  readonly perspectiveGuidesRef: MutableRefObject<PerspectiveGuideOptions>
+  readonly activeCustomObjectIdRef: MutableRefObject<string | null>
+  readonly customObjectsRef: MutableRefObject<CustomObjectStamp[]>
+  readonly activeCustomBrushIdRef: MutableRefObject<string | null>
+  readonly customBrushesRef: MutableRefObject<CustomBrushStamp[]>
+  readonly activeColorRef: MutableRefObject<string>
+  readonly activeAlphaRef: MutableRefObject<number>
+  readonly watercolorModeRef: MutableRefObject<boolean>
+  readonly sprayModeRef: MutableRefObject<'size' | 'opacity'>
+  readonly sprayIntensityRef: MutableRefObject<number>
+  readonly liquifyModeRef: MutableRefObject<LiquifyMode>
+  readonly liquifyIntensityRef: MutableRefObject<number>
+  readonly stabilizerRef: MutableRefObject<number>
+  readonly lineCurveModeRef: MutableRefObject<boolean>
+  readonly perfectAngleRef: MutableRefObject<boolean>
+  readonly shapePerfectRatioRef: MutableRefObject<boolean>
+  readonly shapeCenterOriginRef: MutableRefObject<boolean>
+  readonly polygonSidesRef: MutableRefObject<number>
+  readonly strokeAutoAaRef: MutableRefObject<boolean>
+  readonly selectionRef: MutableRefObject<EditorSelection | null>
+  readonly lineCurveSessionRef: MutableRefObject<LineCurveSession | null>
+  readonly setLineCurveSession: Dispatch<SetStateAction<LineCurveSession | null>>
+  readonly previousColor: string
+  readonly findActiveCel: (current: EditorSnapshot) => Cel | null
+  readonly paintWithSymmetry: (
+    working: WorkingPixelBuffer,
+    point: Point,
+    size: number,
+    paletteIndex: number,
+    docWidth: number,
+    docHeight: number,
+    palette: ProjectDocument['palette'],
+    opacity: number,
+    alphaLock: boolean,
+    stampOptions?: PaintWithSymmetryStampOptions,
+  ) => boolean
+  readonly redrawLineCurveSession: (curve: LineCurveSession) => void
+  readonly renderCompositeToCanvas: (pixels: Uint8ClampedArray) => void
+  readonly commitDocument: (next: EditorSnapshot | ProjectDocument, label: string) => void
+  readonly notify: (message: string) => void
+  readonly setStatus: Dispatch<SetStateAction<string>>
+}
+
+export function useStrokeEngine({
+  historyRef,
+  strokeRef,
+  toolRef,
+  shapeModeRef,
+  brushModeRef,
+  ditherPatternRef,
+  shadingModeRef,
+  bucketOptionsRef,
+  brushSizeRef,
+  brushOpacityRef,
+  prefsRef,
+  symmetryGroupsRef,
+  symmetryOpenRef,
+  paletteLockedRef,
+  snapToGuidesRef,
+  customGridRef,
+  isometricGridRef,
+  perspectiveGuidesRef,
+  activeCustomObjectIdRef,
+  customObjectsRef,
+  activeCustomBrushIdRef,
+  customBrushesRef,
+  activeColorRef,
+  activeAlphaRef,
+  watercolorModeRef,
+  sprayModeRef,
+  sprayIntensityRef,
+  liquifyModeRef,
+  liquifyIntensityRef,
+  stabilizerRef,
+  lineCurveModeRef,
+  perfectAngleRef,
+  shapePerfectRatioRef,
+  shapeCenterOriginRef,
+  polygonSidesRef,
+  strokeAutoAaRef,
+  selectionRef,
+  lineCurveSessionRef,
+  setLineCurveSession,
+  previousColor,
+  findActiveCel,
+  paintWithSymmetry,
+  redrawLineCurveSession,
+  renderCompositeToCanvas,
+  commitDocument,
+  notify,
+  setStatus,
+}: UseStrokeEngineParams) {
+  const snapPointWithGuides = useCallback(
+    (pt: Point, doc: ProjectDocument): Point => {
+      return snapPointToActiveGuides(pt, {
+        snapEnabled: snapToGuidesRef.current,
+        guides: doc.guides,
+        customGrid: customGridRef.current,
+        isometricGrid: isometricGridRef.current,
+        perspectiveGuides: perspectiveGuidesRef.current,
+        canvasHeight: doc.canvas.height,
+        threshold: 2,
+      })
+    },
+    [customGridRef, isometricGridRef, perspectiveGuidesRef, snapToGuidesRef],
+  )
+
+  const beginStroke = useCallback(
+    (point: Point, pressure = 1): void => {
+      const current = historyRef.current.present
+      const layer = current.document.layers[current.activeLayerId]
+      if (layer?.kind === 'reference' || layer?.kind === 'group') {
+        setStatus(`Cannot draw on a ${layer.kind} layer`)
+        return
+      }
+      const cel = current.activeLayerId ? findActiveCel(current) : null
+      if (cel === null || (cel.buffer.kind !== 'indexed8' && cel.buffer.kind !== 'rgba8')) {
+        setStatus('Active layer has no editable cel')
+        return
+      }
+      if (isLayerEffectivelyLocked(current.document, current.activeLayerId)) {
+        setStatus('Layer is locked')
+        return
+      }
+
+      const activeTool = toolRef.current
+      const rawOpacity = brushOpacityRef.current
+      const isBlurMode = activeTool === 'brush' && brushModeRef.current === 'blur'
+      const zeroOpacityErase =
+        rawOpacity <= 0 &&
+        ((activeTool === 'brush' && !isBlurMode) || activeTool === 'line' || activeTool === 'rect')
+      const initialErasing = activeTool === 'eraser' || zeroOpacityErase
+      const isRgbaDoc = current.document.colorMode === 'rgba8' || cel.buffer.kind === 'rgba8'
+
+      let resolution = initialErasing
+        ? null
+        : isRgbaDoc
+          ? { document: current.document, index: 1 }
+          : resolveColorIndex(current.document, activeColorRef.current)
+      if (!initialErasing && !isRgbaDoc && paletteLockedRef.current) {
+        const existingIdx = current.document.palette.colors.findIndex(
+          (c) => c.toLowerCase() === activeColorRef.current.toLowerCase(),
+        )
+        if (existingIdx >= 0) {
+          resolution = { document: current.document, index: existingIdx }
+        } else {
+          const rgb = hexToRgb(activeColorRef.current)
+          const nearest = nearestPaletteIndexForRgb(current.document.palette, rgb.r, rgb.g, rgb.b)
+          resolution = { document: current.document, index: nearest }
+        }
+      }
+      const opacityParams = resolveStrokeOpacityParams(
+        activeTool,
+        isBlurMode && rawOpacity <= 0 ? 0 : rawOpacity,
+        resolution?.index ?? 0,
+      )
+      if (!opacityParams.actingAsEraser && resolution === null) {
+        setStatus('Palette is full — choose an existing color')
+        return
+      }
+      const erasing = opacityParams.actingAsEraser
+      let colorDocument = resolution?.document ?? current.document
+      const paletteIndex = opacityParams.paletteIndex
+      const size = brushSizeRef.current
+      const clampedPressure = Math.max(0.05, Math.min(1, Number.isFinite(pressure) ? pressure : 1))
+      const effectiveStrokeSize = computeEffectiveBrushSize({
+        baseSize: size,
+        pressure: clampedPressure,
+        curve: prefsRef.current.pressureCurve ?? 'linear',
+        gamma: prefsRef.current.pressureCurveGamma ?? 1,
+        pressureSizeEnabled: prefsRef.current.pressureSizeEnabled ?? true,
+        activeTool,
+      })
+      const opacity = opacityParams.opacity
+      const activeBrushMode = erasing
+        ? brushModeRef.current === 'round'
+          ? 'round'
+          : brushModeRef.current === 'custom'
+            ? 'custom'
+            : 'square'
+        : brushModeRef.current
+      const baseDither = ditherPatternRef.current
+      const activeDither =
+        (prefsRef.current.pressureDitherEnabled ?? false) &&
+        clampedPressure < 0.85 &&
+        activeTool === 'brush'
+          ? 'bayer-4x4'
+          : baseDither
+      const activeShading = erasing ? 'off' : shadingModeRef.current
+      const selectionMask = selectionRef.current?.mask ?? null
+      const isBase = isBaseLayer(colorDocument, current.activeLayerId)
+      const alphaLock = (layer?.alphaLock ?? false) && !isBase
+      const { working, preservedOffCanvas } = materializeCelForCanvasEdit(colorDocument, cel)
+
+      const isTilemapLayer = layer?.kind === 'tilemap' && layer.tilemapConfig !== undefined
+      const tilemapConfig = isTilemapLayer ? (layer.tilemapConfig ?? null) : null
+      const tilemapContent = isTilemapLayer ? (cel.tilemapContent ?? null) : null
+      const syncTilemap = isTilemapLayer && Boolean(tilemapConfig?.syncMatchingTiles)
+      const tileWrap = prefsRef.current.tiledMode
+        ? { width: colorDocument.canvas.width, height: colorDocument.canvas.height }
+        : isTilemapLayer && tilemapConfig?.wrapEdges
+          ? { width: tilemapConfig.tileWidth, height: tilemapConfig.tileHeight }
+          : null
+      const stampTileWrap =
+        tileWrap !== null ? { tileWidth: tileWrap.width, tileHeight: tileWrap.height } : null
+
+      const isShape = activeTool === 'line' || activeTool === 'rect'
+      const isContour = activeTool === 'brush' && activeBrushMode === 'contour'
+      const isPixelPerfect =
+        prefsRef.current.pixelPerfect &&
+        (activeTool === 'brush' || activeTool === 'eraser') &&
+        size === 1 &&
+        (activeBrushMode === 'square' || activeBrushMode === 'round')
+      const needsBase = isShape || isPixelPerfect || isContour || syncTilemap
+      const baseWorking = needsBase
+        ? createWorkingFromImmutable(commitWorkingBuffer(working))
+        : null
+      const activeObjectStamp =
+        activeTool === 'brush' && !erasing && activeCustomObjectIdRef.current !== null
+          ? (customObjectsRef.current.find((o) => o.id === activeCustomObjectIdRef.current) ?? null)
+          : null
+      const customStamp =
+        activeObjectStamp === null && activeBrushMode === 'custom'
+          ? (customBrushesRef.current.find((b) => b.id === activeCustomBrushIdRef.current) ??
+              customBrushesRef.current[0] ??
+              null)
+          : null
+
+      const strokeActiveHex = activeColorRef.current
+      const strokeActiveAlpha = isRgbaDoc ? activeAlphaRef.current : 255
+      const strokeWatercolor = watercolorModeRef.current
+      const strokeSprayMode = sprayModeRef.current
+      const strokeSprayIntensity = sprayIntensityRef.current
+      const rngSeed = (Date.now() ^ (point.x * 73856093) ^ (point.y * 19349663)) >>> 0
+
+      const compositor = createStrokeCompositor(
+        colorDocument,
+        current.activeLayerId,
+        working,
+        colorDocument.palette,
+        { offsetX: 0, offsetY: 0, offCanvasPixels: preservedOffCanvas },
+      )
+      const needsBlendCtx =
+        !isBlurMode &&
+        activeTool !== 'liquify' &&
+        (opacity < 100 || strokeWatercolor || (isRgbaDoc && strokeActiveAlpha < 255))
+      const blendCtx = needsBlendCtx
+        ? createStrokeOpacityBlendContext(
+            createWorkingFromImmutable(commitWorkingBuffer(working)),
+            compositor.getBackdrop(),
+            colorDocument,
+            isBase,
+            paletteLockedRef.current,
+            {
+              activeHex: strokeActiveHex,
+              activeAlpha: strokeActiveAlpha,
+              watercolor: strokeWatercolor,
+            },
+          )
+        : undefined
+
+      let stampedCustomAtOrigin = false
+      if (pixelInsideDocument(colorDocument, point)) {
+        if (activeTool === 'liquify') {
+          applyLiquifyBrush(
+            working,
+            colorDocument.canvas.width,
+            colorDocument.canvas.height,
+            point,
+            point,
+            {
+              mode: liquifyModeRef.current,
+              size: effectiveStrokeSize,
+              intensity: liquifyIntensityRef.current,
+            },
+            colorDocument,
+            selectionMask,
+          )
+        } else if (activeTool === 'rect') {
+          const targets = applySymmetryPoint(
+            point,
+            symmetryGroupsRef.current,
+            symmetryOpenRef.current,
+          )
+          for (const t of targets) {
+            if (!pixelInsideDocument(colorDocument, t)) continue
+            const offset = t.y * colorDocument.canvas.width + t.x
+            if (selectionMask !== null && selectionMask[offset] === 0) continue
+            paintPixelWithOpacity(
+              working,
+              offset,
+              paletteIndex,
+              blendCtx?.document.palette ?? colorDocument.palette,
+              opacity,
+              alphaLock,
+              erasing,
+              blendCtx,
+              strokeActiveHex,
+              strokeActiveAlpha,
+            )
+          }
+        } else if (activeObjectStamp !== null) {
+          const res = stampCustomObject(
+            working,
+            point.x,
+            point.y,
+            activeObjectStamp,
+            colorDocument,
+            alphaLock,
+            selectionMask,
+            opacity,
+            blendCtx,
+          )
+          colorDocument = res.document
+          stampedCustomAtOrigin = true
+        } else if (activeTool === 'brush' && activeBrushMode === 'blur') {
+          const res = applyBlurStamp(
+            working,
+            point.x,
+            point.y,
+            effectiveStrokeSize,
+            colorDocument.canvas.width,
+            colorDocument.canvas.height,
+            colorDocument,
+            isBase,
+            selectionMask,
+            opacity,
+            stampTileWrap,
+          )
+          colorDocument = res.document
+        } else if (activeBrushMode === 'custom' && customStamp !== null) {
+          const res = stampCustomBrush(
+            working,
+            point.x,
+            point.y,
+            customStamp,
+            colorDocument,
+            alphaLock,
+            erasing,
+            selectionMask,
+            opacity,
+            blendCtx,
+          )
+          colorDocument = res.document
+          stampedCustomAtOrigin = true
+        } else {
+          paintWithSymmetry(
+            working,
+            point,
+            isContour ? 1 : effectiveStrokeSize,
+            paletteIndex,
+            colorDocument.canvas.width,
+            colorDocument.canvas.height,
+            blendCtx?.document.palette ?? colorDocument.palette,
+            opacity,
+            alphaLock,
+            {
+              shape: isContour ? 'square' : activeBrushMode,
+              ditherPattern: activeDither,
+              shading: activeShading,
+              selectionMask,
+              blendCtx,
+              actingAsEraser: erasing,
+              tileWrap: stampTileWrap,
+              sprayMode: strokeSprayMode,
+              sprayIntensity: strokeSprayIntensity,
+              rngSeed,
+              activeHex: strokeActiveHex,
+              activeAlpha: strokeActiveAlpha,
+              watercolor: strokeWatercolor,
+            },
+          )
+        }
+        if (syncTilemap && baseWorking !== null && tilemapConfig !== null) {
+          syncMatchingTilemapCells(
+            working,
+            baseWorking,
+            colorDocument.canvas.width,
+            colorDocument.canvas.height,
+            blendCtx?.document.palette ?? colorDocument.palette,
+            tilemapConfig,
+            point,
+            tilemapContent,
+          )
+        }
+      }
+
+      if (blendCtx !== undefined && blendCtx.document !== colorDocument) {
+        colorDocument = blendCtx.document
+      }
+      compositor.setPalette(colorDocument.palette)
+
+      const label = resolveStrokeActionLabel({
+        erasing,
+        zeroOpacityErase,
+        activeObjectName: activeObjectStamp?.name ?? null,
+        activeTool,
+        liquifyMode: liquifyModeRef.current,
+        lineCurveMode: lineCurveModeRef.current,
+        shapeMode: shapeModeRef.current,
+        activeBrushMode,
+        isContour,
+        activeShading,
+      })
+
+      strokeRef.current = {
+        working,
+        baseWorking,
+        preservedOffCanvas,
+        tool: activeTool,
+        brushMode: activeBrushMode,
+        ditherPattern: activeDither,
+        shadingMode: activeShading,
+        shapeMode: shapeModeRef.current,
+        brushSize: size,
+        celId: cel.id,
+        colorDocument,
+        paletteIndex,
+        activeHex: strokeActiveHex,
+        activeAlpha: strokeActiveAlpha,
+        watercolor: strokeWatercolor,
+        sprayMode: strokeSprayMode,
+        sprayIntensity: strokeSprayIntensity,
+        rngSeed,
+        tileWrap,
+        isTilemapLayer,
+        tilemapConfig,
+        tilemapContent,
+        opacity,
+        actingAsEraser: erasing,
+        alphaLock,
+        pixelPerfect: isPixelPerfect,
+        strokeAutoAa: strokeAutoAaRef.current,
+        selectionMask,
+        label,
+        compositor,
+        blendCtx,
+        origin: point,
+        rawPoints: [point],
+        last: point,
+        lastCustomBrushPoint: stampedCustomAtOrigin ? point : null,
+      }
+
+      renderCompositeToCanvas(compositor.renderPreview())
+    },
+    [
+      activeAlphaRef,
+      activeColorRef,
+      activeCustomBrushIdRef,
+      activeCustomObjectIdRef,
+      brushModeRef,
+      brushOpacityRef,
+      brushSizeRef,
+      customBrushesRef,
+      customObjectsRef,
+      ditherPatternRef,
+      findActiveCel,
+      historyRef,
+      lineCurveModeRef,
+      liquifyIntensityRef,
+      liquifyModeRef,
+      paintWithSymmetry,
+      paletteLockedRef,
+      prefsRef,
+      renderCompositeToCanvas,
+      selectionRef,
+      setStatus,
+      shadingModeRef,
+      shapeModeRef,
+      sprayIntensityRef,
+      sprayModeRef,
+      strokeAutoAaRef,
+      strokeRef,
+      symmetryGroupsRef,
+      symmetryOpenRef,
+      toolRef,
+      watercolorModeRef,
+    ],
+  )
+
+  const continueStroke = useCallback(
+    (rawPoint: Point, pressure = 1): void => {
+      const session = strokeRef.current
+      if (session === null) return
+      const { width: docWidth, height: docHeight } = session.colorDocument.canvas
+      const point =
+        (session.tool === 'brush' || session.tool === 'eraser') && stabilizerRef.current > 0
+          ? stabilizePoint(session.last, rawPoint, stabilizerRef.current)
+          : rawPoint
+
+      const clampedPressure = Math.max(0.05, Math.min(1, Number.isFinite(pressure) ? pressure : 1))
+      const activeStrokeBrushSize = computeEffectiveBrushSize({
+        baseSize: session.brushSize,
+        pressure: clampedPressure,
+        curve: prefsRef.current.pressureCurve ?? 'linear',
+        gamma: prefsRef.current.pressureCurveGamma ?? 1,
+        pressureSizeEnabled: prefsRef.current.pressureSizeEnabled ?? true,
+        activeTool: session.tool,
+      })
+      const stepDither =
+        (prefsRef.current.pressureDitherEnabled ?? false) &&
+        clampedPressure < 0.85 &&
+        session.tool === 'brush'
+          ? ('bayer-4x4' as const)
+          : session.ditherPattern
+
+      const stampTileWrap =
+        session.tileWrap !== null
+          ? { tileWidth: session.tileWrap.width, tileHeight: session.tileWrap.height }
+          : null
+      const stampOpts = {
+        shape: session.brushMode === 'contour' ? ('square' as const) : session.brushMode,
+        ditherPattern: stepDither,
+        shading: session.shadingMode,
+        selectionMask: session.selectionMask,
+        blendCtx: session.blendCtx,
+        actingAsEraser: session.actingAsEraser,
+        tileWrap: stampTileWrap,
+        sprayMode: session.sprayMode,
+        sprayIntensity: session.sprayIntensity,
+        rngSeed: (session.rngSeed ^ (point.x * 73856093) ^ (point.y * 19349663)) >>> 0,
+        activeHex: session.activeHex,
+        activeAlpha: session.activeAlpha,
+        watercolor: session.watercolor,
+      }
+      let painted = false
+
+      const activeObjectStamp =
+        session.tool === 'brush' &&
+        !session.actingAsEraser &&
+        activeCustomObjectIdRef.current !== null
+          ? (customObjectsRef.current.find((o) => o.id === activeCustomObjectIdRef.current) ?? null)
+          : null
+
+      if (session.tool === 'liquify') {
+        const targets = applySymmetryPoint(
+          point,
+          symmetryGroupsRef.current,
+          symmetryOpenRef.current,
+        )
+        const prevTargets = applySymmetryPoint(
+          session.last,
+          symmetryGroupsRef.current,
+          symmetryOpenRef.current,
+        )
+        for (let i = 0; i < targets.length; i += 1) {
+          const tp = targets[i]!
+          const pp = prevTargets[i] ?? session.last
+          if (
+            applyLiquifyBrush(
+              session.working,
+              docWidth,
+              docHeight,
+              tp,
+              pp,
+              {
+                mode: liquifyModeRef.current,
+                size: activeStrokeBrushSize,
+                intensity: liquifyIntensityRef.current,
+              },
+              session.colorDocument,
+              session.selectionMask,
+            )
+          ) {
+            painted = true
+          }
+        }
+        painted = true
+      } else if (session.tool === 'line' && session.baseWorking !== null) {
+        session.working.copyFrom(session.baseWorking)
+        session.blendCtx?.touchedMask.fill(0)
+        let targetEnd = snapPointWithGuides(point, session.colorDocument)
+        if (perfectAngleRef.current) {
+          targetEnd = snapPointToPixelAngle(session.origin, targetEnd)
+        }
+        const samples = linePoints(session.origin, targetEnd)
+        for (const sample of samples) {
+          if (
+            paintWithSymmetry(
+              session.working,
+              sample,
+              session.brushSize,
+              session.paletteIndex,
+              docWidth,
+              docHeight,
+              session.blendCtx?.document.palette ?? session.colorDocument.palette,
+              session.opacity,
+              session.alphaLock,
+              stampOpts,
+            )
+          ) {
+            painted = true
+          }
+        }
+        painted = true
+      } else if (session.tool === 'rect' && session.baseWorking !== null) {
+        session.working.copyFrom(session.baseWorking)
+        session.blendCtx?.touchedMask.fill(0)
+        const snappedTo = snapPointWithGuides(point, session.colorDocument)
+        const bounds = resolveShapeBounds(
+          session.origin,
+          snappedTo,
+          shapePerfectRatioRef.current,
+          shapeCenterOriginRef.current,
+        )
+        const samples =
+          session.shapeMode === 'rect-outline'
+            ? rectOutlinePoints(bounds.from, bounds.to)
+            : session.shapeMode === 'rect-filled'
+              ? rectFilledPoints(bounds.from, bounds.to)
+              : session.shapeMode === 'ellipse-outline'
+                ? ellipsePoints(bounds.from, bounds.to, false)
+                : session.shapeMode === 'ellipse-filled'
+                  ? ellipsePoints(bounds.from, bounds.to, true)
+                  : session.shapeMode === 'polygon-outline'
+                    ? regularPolygonPoints(bounds.from, bounds.to, polygonSidesRef.current, false)
+                    : regularPolygonPoints(bounds.from, bounds.to, polygonSidesRef.current, true)
+
+        for (const sample of samples) {
+          const targets = applySymmetryPoint(
+            sample,
+            symmetryGroupsRef.current,
+            symmetryOpenRef.current,
+          )
+          for (const t of targets) {
+            if (!pixelInsideDocument(session.colorDocument, t)) continue
+            const offset = t.y * docWidth + t.x
+            if (session.selectionMask !== null && session.selectionMask[offset] === 0) continue
+            paintPixelWithOpacity(
+              session.working,
+              offset,
+              session.paletteIndex,
+              session.blendCtx?.document.palette ?? session.colorDocument.palette,
+              session.opacity,
+              session.alphaLock,
+              session.actingAsEraser,
+              session.blendCtx,
+              session.activeHex,
+              session.activeAlpha,
+            )
+          }
+        }
+        painted = true
+      } else if (activeObjectStamp !== null) {
+        const minSpacing = Math.max(activeObjectStamp.width, activeObjectStamp.height)
+        if (
+          session.lastCustomBrushPoint === null ||
+          Math.hypot(
+            point.x - session.lastCustomBrushPoint.x,
+            point.y - session.lastCustomBrushPoint.y,
+          ) >= minSpacing
+        ) {
+          const res = stampCustomObject(
+            session.working,
+            point.x,
+            point.y,
+            activeObjectStamp,
+            session.colorDocument,
+            session.alphaLock,
+            session.selectionMask,
+            session.opacity,
+            session.blendCtx,
+          )
+          session.colorDocument = res.document
+          session.lastCustomBrushPoint = point
+          if (res.changed) painted = true
+        }
+      } else if (session.brushMode === 'blur') {
+        const isBase = isBaseLayer(session.colorDocument, historyRef.current.present.activeLayerId)
+        for (const sample of linePoints(session.last, point)) {
+          const res = applyBlurStamp(
+            session.working,
+            sample.x,
+            sample.y,
+            activeStrokeBrushSize,
+            docWidth,
+            docHeight,
+            session.colorDocument,
+            isBase,
+            session.selectionMask,
+            session.opacity,
+            stampTileWrap,
+          )
+          session.colorDocument = res.document
+          if (res.changed) painted = true
+        }
+      } else if (session.brushMode === 'custom') {
+        const stamp =
+          customBrushesRef.current.find((b) => b.id === activeCustomBrushIdRef.current) ??
+          customBrushesRef.current[0]
+        if (stamp !== undefined) {
+          const isAligned = stamp.spacingMode === 'aligned'
+          const minSpacing = Math.max(1, stamp.spacingPx ?? Math.max(1, stamp.width))
+          const distFromLast =
+            session.lastCustomBrushPoint === null
+              ? Infinity
+              : Math.hypot(
+                  point.x - session.lastCustomBrushPoint.x,
+                  point.y - session.lastCustomBrushPoint.y,
+                )
+          if (!isAligned || distFromLast >= minSpacing) {
+            const res = stampCustomBrush(
+              session.working,
+              point.x,
+              point.y,
+              stamp,
+              session.colorDocument,
+              session.alphaLock,
+              session.actingAsEraser,
+              session.selectionMask,
+              session.opacity,
+              session.blendCtx,
+            )
+            session.colorDocument = res.document
+            session.lastCustomBrushPoint = point
+            if (res.changed) painted = true
+          }
+        }
+      } else if (session.pixelPerfect && session.baseWorking !== null) {
+        for (const pt of linePoints(session.last, point)) {
+          const prev = session.rawPoints[session.rawPoints.length - 1]
+          if (prev === undefined || prev.x !== pt.x || prev.y !== pt.y) {
+            session.rawPoints.push(pt)
+          }
+        }
+        session.working.copyFrom(session.baseWorking)
+        session.blendCtx?.touchedMask.fill(0)
+        const filtered = filterPixelPerfect(session.rawPoints)
+        for (const sample of filtered) {
+          if (
+            paintWithSymmetry(
+              session.working,
+              sample,
+              1,
+              session.paletteIndex,
+              docWidth,
+              docHeight,
+              session.blendCtx?.document.palette ?? session.colorDocument.palette,
+              session.opacity,
+              session.alphaLock,
+              stampOpts,
+            )
+          ) {
+            painted = true
+          }
+        }
+      } else {
+        for (const sample of linePoints(session.last, point)) {
+          if (session.brushMode === 'contour') {
+            const prev = session.rawPoints[session.rawPoints.length - 1]
+            if (prev === undefined || prev.x !== sample.x || prev.y !== sample.y) {
+              session.rawPoints.push(sample)
+            }
+          }
+          if (
+            paintWithSymmetry(
+              session.working,
+              sample,
+              session.brushMode === 'contour' ? 1 : activeStrokeBrushSize,
+              session.paletteIndex,
+              docWidth,
+              docHeight,
+              session.blendCtx?.document.palette ?? session.colorDocument.palette,
+              session.opacity,
+              session.alphaLock,
+              {
+                ...stampOpts,
+                rngSeed: (session.rngSeed ^ (sample.x * 73856093) ^ (sample.y * 19349663)) >>> 0,
+              },
+            )
+          ) {
+            painted = true
+          }
+        }
+      }
+      session.last = point
+
+      if (
+        painted &&
+        session.isTilemapLayer &&
+        session.tilemapConfig?.syncMatchingTiles &&
+        session.baseWorking !== null
+      ) {
+        syncMatchingTilemapCells(
+          session.working,
+          session.baseWorking,
+          docWidth,
+          docHeight,
+          session.blendCtx?.document.palette ?? session.colorDocument.palette,
+          session.tilemapConfig,
+          session.origin,
+          session.tilemapContent,
+        )
+      }
+
+      if (session.blendCtx !== undefined && session.blendCtx.document !== session.colorDocument) {
+        session.colorDocument = session.blendCtx.document
+      }
+      session.compositor.setPalette(session.colorDocument.palette)
+
+      if (painted) {
+        renderCompositeToCanvas(session.compositor.renderPreview())
+      }
+    },
+    [
+      activeCustomBrushIdRef,
+      activeCustomObjectIdRef,
+      customBrushesRef,
+      customObjectsRef,
+      historyRef,
+      liquifyIntensityRef,
+      liquifyModeRef,
+      paintWithSymmetry,
+      perfectAngleRef,
+      polygonSidesRef,
+      prefsRef,
+      renderCompositeToCanvas,
+      shapeCenterOriginRef,
+      shapePerfectRatioRef,
+      snapPointWithGuides,
+      stabilizerRef,
+      strokeRef,
+      symmetryGroupsRef,
+      symmetryOpenRef,
+    ],
+  )
+
+  const finishStroke = useCallback((): void => {
+    const session = strokeRef.current
+    if (session === null) return
+    strokeRef.current = null
+    if (
+      session.tool === 'brush' &&
+      session.brushMode === 'contour' &&
+      session.rawPoints.length >= 3
+    ) {
+      const { width: docWidth, height: docHeight } = session.colorDocument.canvas
+      for (const filledPt of polygonFillPoints(session.rawPoints)) {
+        paintWithSymmetry(
+          session.working,
+          filledPt,
+          1,
+          session.paletteIndex,
+          docWidth,
+          docHeight,
+          session.blendCtx?.document.palette ?? session.colorDocument.palette,
+          session.opacity,
+          session.alphaLock,
+          {
+            shape: 'square',
+            shading: session.shadingMode,
+            selectionMask: session.selectionMask,
+            blendCtx: session.blendCtx,
+            actingAsEraser: session.actingAsEraser,
+            activeHex: session.activeHex,
+            activeAlpha: session.activeAlpha,
+            watercolor: session.watercolor,
+          },
+        )
+      }
+      if (session.blendCtx !== undefined && session.blendCtx.document !== session.colorDocument) {
+        session.colorDocument = session.blendCtx.document
+      }
+    }
+
+    // P0-5: Two-stage Bezier curve workflow — drag endpoints, then adjust interactive control handles
+    if (session.tool === 'line' && lineCurveModeRef.current && session.baseWorking !== null) {
+      let targetEnd = snapPointWithGuides(session.last, session.colorDocument)
+      if (perfectAngleRef.current) {
+        targetEnd = snapPointToPixelAngle(session.origin, targetEnd)
+      }
+      const { c1, c2 } = buildDefaultBezierControlPoints(session.origin, targetEnd)
+      const nextCurve: LineCurveSession = {
+        celId: session.celId,
+        working: session.working,
+        baseWorking: session.baseWorking,
+        preservedOffCanvas: session.preservedOffCanvas,
+        colorDocument: session.colorDocument,
+        compositor: session.compositor,
+        blendCtx: session.blendCtx,
+        paletteIndex: session.paletteIndex,
+        activeHex: session.activeHex,
+        activeAlpha: session.activeAlpha,
+        watercolor: session.watercolor,
+        brushSize: session.brushSize,
+        opacity: session.opacity,
+        actingAsEraser: session.actingAsEraser,
+        alphaLock: session.alphaLock,
+        selectionMask: session.selectionMask,
+        ditherPattern: session.ditherPattern,
+        shadingMode: session.shadingMode,
+        p0: session.origin,
+        p3: targetEnd,
+        c1,
+        c2,
+      }
+      lineCurveSessionRef.current = nextCurve
+      setLineCurveSession(nextCurve)
+      redrawLineCurveSession(nextCurve)
+      notify('Drag curve handles, press Enter or Apply to commit')
+      return
+    }
+
+    if (
+      session.strokeAutoAa &&
+      !session.actingAsEraser &&
+      (session.tool === 'brush' || session.tool === 'line' || session.tool === 'rect')
+    ) {
+      const aaRes = applyAutoAntiAliasing(
+        session.working,
+        session.colorDocument.canvas.width,
+        session.colorDocument.canvas.height,
+        session.colorDocument,
+        { corners: ['tl', 'tr', 'bl', 'br'], intensity: 55 },
+        isBaseLayer(session.colorDocument, historyRef.current.present.activeLayerId),
+        session.selectionMask,
+      )
+      session.colorDocument = aaRes.document
+    }
+
+    if (
+      session.isTilemapLayer &&
+      session.tilemapConfig?.syncMatchingTiles &&
+      session.baseWorking !== null
+    ) {
+      syncMatchingTilemapCells(
+        session.working,
+        session.baseWorking,
+        session.colorDocument.canvas.width,
+        session.colorDocument.canvas.height,
+        session.blendCtx?.document.palette ?? session.colorDocument.palette,
+        session.tilemapConfig,
+        session.origin,
+        session.tilemapContent,
+      )
+    }
+
+    const current = historyRef.current.present
+    const baseDocument =
+      session.colorDocument === current.document ? current.document : session.colorDocument
+    const nextDocument = syncLinkedCelBuffer(
+      baseDocument,
+      session.celId,
+      commitWorkingBuffer(session.working),
+      { offsetX: 0, offsetY: 0, offCanvasPixels: session.preservedOffCanvas },
+    )
+    commitDocument({ ...current, document: nextDocument }, session.label)
+  }, [
+    commitDocument,
+    historyRef,
+    lineCurveModeRef,
+    lineCurveSessionRef,
+    notify,
+    paintWithSymmetry,
+    perfectAngleRef,
+    redrawLineCurveSession,
+    setLineCurveSession,
+    snapPointWithGuides,
+    strokeRef,
+  ])
+
+  const performBucketFillAt = useCallback(
+    (startPt: Point, endPt: Point, colorHex: string): void => {
+      const current = historyRef.current.present
+      const layer = current.document.layers[current.activeLayerId]
+      if (layer?.kind === 'reference' || layer?.kind === 'group') {
+        setStatus(`Cannot fill a ${layer.kind} layer`)
+        return
+      }
+      const cel = current.activeLayerId ? findActiveCel(current) : null
+      if (cel === null || (cel.buffer.kind !== 'indexed8' && cel.buffer.kind !== 'rgba8')) {
+        setStatus('Active layer has no editable cel')
+        return
+      }
+      if (isLayerEffectivelyLocked(current.document, current.activeLayerId)) {
+        setStatus('Layer is locked')
+        return
+      }
+      const { working, preservedOffCanvas } = materializeCelForCanvasEdit(current.document, cel)
+      const syncTilemap =
+        layer?.kind === 'tilemap' && Boolean(layer.tilemapConfig?.syncMatchingTiles)
+      const baseWorking = syncTilemap
+        ? createWorkingFromImmutable(commitWorkingBuffer(working))
+        : null
+      const opts = bucketOptionsRef.current
+      const fillOpacity = brushOpacityRef.current
+      const isBase = isBaseLayer(current.document, current.activeLayerId)
+      const backdropRgba =
+        fillOpacity < 100
+          ? createStrokeCompositor(
+              current.document,
+              current.activeLayerId,
+              working,
+              current.document.palette,
+              { offsetX: 0, offsetY: 0, offCanvasPixels: preservedOffCanvas },
+            ).getBackdrop()
+          : null
+      const tileWrap = prefsRef.current.tiledMode
+        ? { tileWidth: current.document.canvas.width, tileHeight: current.document.canvas.height }
+        : layer?.kind === 'tilemap' && layer.tilemapConfig?.wrapEdges
+          ? {
+              tileWidth: layer.tilemapConfig.tileWidth,
+              tileHeight: layer.tilemapConfig.tileHeight,
+            }
+          : null
+      const targets = applySymmetryPoint(
+        startPt,
+        symmetryGroupsRef.current,
+        symmetryOpenRef.current,
+      )
+      let workingDoc = current.document
+      let anyChanged = false
+
+      for (const t of targets) {
+        const res = applyAdvancedBucketFill(
+          working,
+          workingDoc,
+          t,
+          opts.fillMode === 'solid' ? t : endPt,
+          colorHex,
+          previousColor,
+          opts,
+          shadingModeRef.current,
+          selectionRef.current?.mask ?? null,
+          fillOpacity,
+          backdropRgba,
+          isBase,
+          current.document.colorMode === 'rgba8' ? activeAlphaRef.current : 255,
+          watercolorModeRef.current,
+          tileWrap,
+        )
+        workingDoc = res.document
+        if (res.changed) anyChanged = true
+      }
+
+      if (!anyChanged) {
+        setStatus('Nothing to fill')
+        return
+      }
+      if (syncTilemap && baseWorking !== null && layer.tilemapConfig !== undefined) {
+        syncMatchingTilemapCells(
+          working,
+          baseWorking,
+          workingDoc.canvas.width,
+          workingDoc.canvas.height,
+          workingDoc.palette,
+          layer.tilemapConfig,
+          startPt,
+          cel.tilemapContent ?? null,
+        )
+      }
+      const nextDocument = syncLinkedCelBuffer(
+        workingDoc,
+        cel.id,
+        commitWorkingBuffer(working),
+        { offsetX: 0, offsetY: 0, offCanvasPixels: preservedOffCanvas },
+      )
+      commitDocument(
+        { ...current, document: nextDocument },
+        opts.fillMode === 'solid' ? 'Color bucket fill' : `Gradient fill (${opts.fillMode})`,
+      )
+    },
+    [
+      activeAlphaRef,
+      brushOpacityRef,
+      bucketOptionsRef,
+      commitDocument,
+      findActiveCel,
+      historyRef,
+      prefsRef,
+      previousColor,
+      selectionRef,
+      setStatus,
+      shadingModeRef,
+      symmetryGroupsRef,
+      symmetryOpenRef,
+      watercolorModeRef,
+    ],
+  )
+
+  return {
+    snapPointWithGuides,
+    beginStroke,
+    continueStroke,
+    finishStroke,
+    performBucketFillAt,
+  }
+}
