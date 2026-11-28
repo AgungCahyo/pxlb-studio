@@ -661,7 +661,7 @@ export default function App() {
       data-testid="studio-root"
     >
       <div
-        className={`workspace ${ws.contextOpen ? '' : 'no-context'} ${ws.dockHeightCustomized ? 'dock-resized' : ''}`}
+        className={`workspace ${ws.contextOpen ? '' : 'no-context'} ${ws.dockHeightCustomized ? 'dock-resized' : ''} ${ws.layersOpen ? '' : 'layers-collapsed'} ${!ws.gestureOpen && !ws.paletteOpen ? 'side-docks-collapsed' : ''}`}
         style={{ '--dock-height': `${ws.dockHeight}px` } as CSSProperties}
       >
         {ws.noUiMode ? (

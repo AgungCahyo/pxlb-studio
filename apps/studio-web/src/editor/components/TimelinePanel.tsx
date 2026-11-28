@@ -1020,6 +1020,7 @@ export function TimelinePanel({
                   if (effectiveSelectedIds.length > 1 && groupableSelectedIds.length > 0) {
                     onGroupLayers(groupableSelectedIds)
                     setMultiSelect(false)
+                    setContextMenuOpen(false)
                   } else {
                     onAddLayer('group')
                   }
@@ -1057,6 +1058,7 @@ export function TimelinePanel({
                 onClick={() => {
                   if (effectiveSelectedIds.length > 1) {
                     onMergeSelectedLayers(effectiveSelectedIds)
+                    setContextMenuOpen(false)
                   } else if (canMergeGroup) {
                     onMergeGroup(activeLayerId)
                   } else {
@@ -1714,40 +1716,6 @@ export function TimelinePanel({
                   )
                 })}
               </div>
-
-              <LayerContextMenuPopover
-                open={contextMenuOpen}
-                targetLayer={activeLayer}
-                selectedCount={effectiveSelectedIds.length}
-                canMergeDown={canMergeDown}
-                canMergeSelected={mergeableSelectedCount >= 2}
-                canMergeGroup={canMergeGroup}
-                canGroup={canGroupSelected}
-                canUngroup={canUngroupTarget}
-                canRasterize={canRasterizeTarget}
-                canRasterizeFx={canRasterizeFxTarget}
-                canPaste={canPasteLayers}
-                hasNonBaseSelection={hasNonBaseSelection}
-                onOpenProperties={() => setPropertiesLayerId(activeLayerId)}
-                onDuplicate={() => onDuplicateLayers(effectiveSelectedIds)}
-                onMergeDown={() => onMergeLayerDown(activeLayerId)}
-                onMergeSelected={() => onMergeSelectedLayers(effectiveSelectedIds)}
-                onMergeGroup={() => onMergeGroup(activeLayerId)}
-                onGroup={() => {
-                  onGroupLayers(groupableSelectedIds)
-                  setMultiSelect(false)
-                }}
-                onUngroup={() => onUngroupLayer(activeLayerId)}
-                onRasterize={() => onRasterizeLayer(activeLayerId)}
-                {...(onRasterizeLayerFx !== undefined
-                  ? { onRasterizeFx: () => onRasterizeLayerFx(activeLayerId) }
-                  : {})}
-                onCopy={() => onCopyLayers(effectiveSelectedIds)}
-                onCut={() => onCutLayers(effectiveSelectedIds)}
-                onPaste={onPasteLayers}
-                onRequestDelete={() => requestDeleteIds(effectiveSelectedIds)}
-                onClose={() => setContextMenuOpen(false)}
-              />
             </div>
 
             <div className="frames-column">
@@ -1985,18 +1953,54 @@ export function TimelinePanel({
       ) : null}
 
       {open ? (
-        <NewLayerTypePopover
-          open={newTypeMenuOpen}
-          onCreateKind={(kind) => {
-            if (kind === 'group' && effectiveSelectedIds.length > 1 && groupableSelectedIds.length > 0) {
+        <>
+          <NewLayerTypePopover
+            open={newTypeMenuOpen}
+            onCreateKind={(kind) => {
+              if (kind === 'group' && effectiveSelectedIds.length > 1 && groupableSelectedIds.length > 0) {
+                onGroupLayers(groupableSelectedIds)
+                setMultiSelect(false)
+                setContextMenuOpen(false)
+              } else {
+                onAddLayer(kind)
+              }
+            }}
+            onClose={() => setNewTypeMenuOpen(false)}
+          />
+          <LayerContextMenuPopover
+            open={contextMenuOpen}
+            targetLayer={activeLayer}
+            selectedCount={effectiveSelectedIds.length}
+            canMergeDown={canMergeDown}
+            canMergeSelected={mergeableSelectedCount >= 2}
+            canMergeGroup={canMergeGroup}
+            canGroup={canGroupSelected}
+            canUngroup={canUngroupTarget}
+            canRasterize={canRasterizeTarget}
+            canRasterizeFx={canRasterizeFxTarget}
+            canPaste={canPasteLayers}
+            hasNonBaseSelection={hasNonBaseSelection}
+            onOpenProperties={() => setPropertiesLayerId(activeLayerId)}
+            onDuplicate={() => onDuplicateLayers(effectiveSelectedIds)}
+            onMergeDown={() => onMergeLayerDown(activeLayerId)}
+            onMergeSelected={() => onMergeSelectedLayers(effectiveSelectedIds)}
+            onMergeGroup={() => onMergeGroup(activeLayerId)}
+            onGroup={() => {
               onGroupLayers(groupableSelectedIds)
               setMultiSelect(false)
-            } else {
-              onAddLayer(kind)
-            }
-          }}
-          onClose={() => setNewTypeMenuOpen(false)}
-        />
+            }}
+            onUngroup={() => onUngroupLayer(activeLayerId)}
+            onRasterize={() => onRasterizeLayer(activeLayerId)}
+            {...(onRasterizeLayerFx !== undefined
+              ? { onRasterizeFx: () => onRasterizeLayerFx(activeLayerId) }
+              : {})}
+            onCopy={() => onCopyLayers(effectiveSelectedIds)}
+            onCut={() => onCutLayers(effectiveSelectedIds)}
+            onPaste={onPasteLayers}
+            onRequestDelete={() => requestDeleteIds(effectiveSelectedIds)}
+            onClose={() => setContextMenuOpen(false)}
+          />
+        </>
       ) : null}
 
       <LayerPropertiesModal

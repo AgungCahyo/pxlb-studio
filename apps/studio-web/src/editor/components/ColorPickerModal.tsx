@@ -236,6 +236,9 @@ export function ColorPickerModal({
   }
 
   function startDrag(event: ReactPointerEvent<HTMLElement>): void {
+    if (event.target instanceof Element && event.target.closest('button, input, select, a') !== null) {
+      return
+    }
     const panel = event.currentTarget.closest('.color-picker-modal')
     const rect = panel?.getBoundingClientRect()
     const origX = position?.x ?? (rect ? rect.left : 200)

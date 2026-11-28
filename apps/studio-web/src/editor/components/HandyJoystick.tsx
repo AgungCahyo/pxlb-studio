@@ -52,6 +52,9 @@ export function HandyJoystick({
       <header
         className="dock-head draggable-head"
         onPointerDown={(e) => {
+          if (e.target instanceof Element && e.target.closest('button, input, select, a') !== null) {
+            return
+          }
           dragRef.current = { startX: e.clientX, startY: e.clientY, origX: clampedX, origY: clampedY }
           e.currentTarget.setPointerCapture(e.pointerId)
         }}

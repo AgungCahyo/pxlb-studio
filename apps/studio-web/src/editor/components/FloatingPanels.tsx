@@ -198,6 +198,9 @@ export function PreviewWindow({
       <header
         className="dock-head draggable-head"
         onPointerDown={(event) => {
+          if (event.target instanceof Element && event.target.closest('button, input, select, a') !== null) {
+            return
+          }
           const panel = event.currentTarget.closest('.preview-window')
           const rect = panel?.getBoundingClientRect()
           const parentRect = panel?.parentElement?.getBoundingClientRect()
@@ -431,91 +434,6 @@ export function ReferenceBoard({
 
   return (
     <>
-      {pinnedRefs.map((refImg) => (
-        <section
-          key={refImg.id}
-          className="reference-floating-board"
-          style={{ left: `${refImg.x}px`, top: `${refImg.y}px`, '--ref-board-width': `${refImg.width}px` } as CSSProperties}
-          onPointerDown={(e) => e.stopPropagation()}
-        >
-          <header
-            className="dock-head draggable-head"
-            onPointerDown={(e) => {
-              dragRef.current = {
-                id: refImg.id,
-                startX: e.clientX,
-                startY: e.clientY,
-                origX: refImg.x,
-                origY: refImg.y,
-              }
-              e.currentTarget.setPointerCapture(e.pointerId)
-            }}
-            onPointerMove={(e) => {
-              if (dragRef.current === null || dragRef.current.id !== refImg.id) return
-              const boardW = Math.min(refImg.width, window.innerWidth - 16)
-              onMovePinned(
-                refImg.id,
-                Math.max(8, Math.min(Math.max(8, window.innerWidth - boardW - 8), dragRef.current.origX + e.clientX - dragRef.current.startX)),
-                Math.max(56, Math.min(Math.max(56, window.innerHeight - 120), dragRef.current.origY + e.clientY - dragRef.current.startY)),
-              )
-            }}
-            onPointerUp={(e) => {
-              dragRef.current = null
-              if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-                e.currentTarget.releasePointerCapture(e.pointerId)
-              }
-            }}
-          >
-            <Icon name="grip" />
-            <span className="truncate">{refImg.name}</span>
-            <button
-              type="button"
-              className="mini-button"
-              aria-label={`Unpin ${refImg.name}`}
-              onClick={(e) => {
-                e.stopPropagation()
-                onTogglePin(refImg.id)
-              }}
-            >
-              <Icon name="chevron" />
-            </button>
-          </header>
-          <img
-            src={refImg.url}
-            alt={refImg.name}
-            title="Click to sample color from reference"
-            onClick={(e) => {
-              const hex = sampleImageAtClientPoint(e.currentTarget, e.clientX, e.clientY)
-              if (hex !== null) onSampleColor(hex)
-            }}
-          />
-          <span
-            className="floating-resize-knob"
-            title="Drag to resize reference"
-            onPointerDown={(e) => {
-              e.stopPropagation()
-              resizeRef.current = { id: refImg.id, startX: e.clientX, origWidth: refImg.width }
-              e.currentTarget.setPointerCapture(e.pointerId)
-            }}
-            onPointerMove={(e) => {
-              if (resizeRef.current === null || resizeRef.current.id !== refImg.id) return
-              onResizePinned(
-                refImg.id,
-                Math.max(120, Math.min(420, resizeRef.current.origWidth + e.clientX - resizeRef.current.startX)),
-              )
-            }}
-            onPointerUp={(e) => {
-              resizeRef.current = null
-              if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-                e.currentTarget.releasePointerCapture(e.pointerId)
-              }
-            }}
-          >
-            <Icon name="resize" />
-          </span>
-        </section>
-      ))}
-
       {open ? (
         <section
           className={`reference-window ${dropActive ? 'drop-target-active' : ''}`}
@@ -637,6 +555,94 @@ export function ReferenceBoard({
           ) : null}
         </section>
       ) : null}
+
+      {pinnedRefs.map((refImg) => (
+        <section
+          key={refImg.id}
+          className="reference-floating-board"
+          style={{ left: `${refImg.x}px`, top: `${refImg.y}px`, '--ref-board-width': `${refImg.width}px` } as CSSProperties}
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          <header
+            className="dock-head draggable-head"
+            onPointerDown={(e) => {
+              if (e.target instanceof Element && e.target.closest('button, input, select, a') !== null) {
+                return
+              }
+              dragRef.current = {
+                id: refImg.id,
+                startX: e.clientX,
+                startY: e.clientY,
+                origX: refImg.x,
+                origY: refImg.y,
+              }
+              e.currentTarget.setPointerCapture(e.pointerId)
+            }}
+            onPointerMove={(e) => {
+              if (dragRef.current === null || dragRef.current.id !== refImg.id) return
+              const boardW = Math.min(refImg.width, window.innerWidth - 16)
+              onMovePinned(
+                refImg.id,
+                Math.max(8, Math.min(Math.max(8, window.innerWidth - boardW - 8), dragRef.current.origX + e.clientX - dragRef.current.startX)),
+                Math.max(56, Math.min(Math.max(56, window.innerHeight - 120), dragRef.current.origY + e.clientY - dragRef.current.startY)),
+              )
+            }}
+            onPointerUp={(e) => {
+              dragRef.current = null
+              if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                e.currentTarget.releasePointerCapture(e.pointerId)
+              }
+            }}
+          >
+            <Icon name="grip" />
+            <span className="truncate">{refImg.name}</span>
+            <button
+              type="button"
+              className="mini-button"
+              aria-label={`Unpin ${refImg.name}`}
+              onClick={(e) => {
+                e.stopPropagation()
+                onTogglePin(refImg.id)
+              }}
+            >
+              <Icon name="chevron" />
+            </button>
+          </header>
+          <img
+            src={refImg.url}
+            alt={refImg.name}
+            title="Click to sample color from reference"
+            onClick={(e) => {
+              const hex = sampleImageAtClientPoint(e.currentTarget, e.clientX, e.clientY)
+              if (hex !== null) onSampleColor(hex)
+            }}
+          />
+          <span
+            className="floating-resize-knob"
+            title="Drag to resize reference"
+            onPointerDown={(e) => {
+              e.stopPropagation()
+              resizeRef.current = { id: refImg.id, startX: e.clientX, origWidth: refImg.width }
+              e.currentTarget.setPointerCapture(e.pointerId)
+            }}
+            onPointerMove={(e) => {
+              if (resizeRef.current === null || resizeRef.current.id !== refImg.id) return
+              onResizePinned(
+                refImg.id,
+                Math.max(120, Math.min(420, resizeRef.current.origWidth + e.clientX - resizeRef.current.startX)),
+              )
+            }}
+            onPointerUp={(e) => {
+              resizeRef.current = null
+              if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                e.currentTarget.releasePointerCapture(e.pointerId)
+              }
+            }}
+          >
+            <Icon name="resize" />
+          </span>
+        </section>
+      ))}
     </>
   )
 }
@@ -757,7 +763,12 @@ export function PalettePanel({
 
   return (
     <div className={`palette-section dock-panel ${open ? 'open' : ''}`} data-testid="palette-panel">
-      <header className="dock-head">
+      <header
+        className={`dock-head ${!open ? 'dock-head-collapsed' : ''}`}
+        onClick={() => {
+          if (!open) onToggleOpen()
+        }}
+      >
         <span>Palette</span>
         <span className="panel-count" data-testid="palette-count">
           {colors.length}/256
@@ -819,7 +830,12 @@ export function PalettePanel({
           type="button"
           className="mini-button"
           aria-label="Collapse palette"
-          onClick={onToggleOpen}
+          aria-expanded={open}
+          title={open ? 'Collapse palette' : 'Expand palette'}
+          onClick={(e) => {
+            e.stopPropagation()
+            onToggleOpen()
+          }}
         >
           <Icon name="chevron" />
         </button>
@@ -1300,7 +1316,12 @@ export function GesturePadPanel({
 
   return (
     <div className={`dock-panel ${open ? 'open' : ''}`} data-testid="gesture-pad">
-      <header className="dock-head">
+      <header
+        className={`dock-head ${!open ? 'dock-head-collapsed' : ''}`}
+        onClick={() => {
+          if (!open) onToggleOpen()
+        }}
+      >
         <span>Gesture</span>
         {open ? (
           <button
@@ -1308,7 +1329,10 @@ export function GesturePadPanel({
             className={`mini-button ${infoOpen ? 'active' : ''}`}
             aria-label="Configure gesture pad"
             title="Configure swipe actions"
-            onClick={() => setInfoOpen((v) => !v)}
+            onClick={(e) => {
+              e.stopPropagation()
+              setInfoOpen((v) => !v)
+            }}
           >
             <Icon name="info" />
           </button>
@@ -1317,7 +1341,12 @@ export function GesturePadPanel({
           type="button"
           className="mini-button"
           aria-label="Collapse gesture pad"
-          onClick={onToggleOpen}
+          aria-expanded={open}
+          title={open ? 'Collapse gesture pad' : 'Expand gesture pad'}
+          onClick={(e) => {
+            e.stopPropagation()
+            onToggleOpen()
+          }}
         >
           <Icon name="chevron" />
         </button>
