@@ -213,6 +213,13 @@ export interface TextObject {
   readonly text: string
 }
 
+export interface ArtworkStats {
+  readonly timeSpentSeconds: number
+  readonly strokeCount: number
+  readonly undoCount: number
+  readonly redoCount: number
+}
+
 export interface ProjectDocument {
   readonly id: Id
   readonly projectVersion: ProjectFormatVersion
@@ -233,4 +240,5 @@ export interface ProjectDocument {
   readonly guides: readonly Guide[]
   readonly symmetry: SymmetryConfig
   readonly textObjects: Readonly<Record<Id, TextObject>>
+  readonly stats?: ArtworkStats
 }

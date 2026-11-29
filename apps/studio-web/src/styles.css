@@ -806,6 +806,66 @@ button:disabled {
   line-height: 1.45;
 }
 
+.artwork-stats-inline-hint {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.artwork-stats-panel {
+  gap: 10px;
+}
+
+.artwork-stats-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.artwork-stats-header .button {
+  min-height: 28px;
+  padding: 0 10px;
+  font-size: 11px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.artwork-stats-title {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.artwork-stats-list {
+  display: grid;
+  border-top: 1px solid var(--border);
+}
+
+.artwork-stats-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 36px;
+  font-size: 12px;
+  color: var(--text);
+  border-bottom: 1px solid var(--border);
+}
+
+.artwork-stats-row span {
+  color: var(--muted);
+}
+
+.artwork-stats-value {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
 /* =========================================
    B3: VERTICAL STROKE SLIDER RAIL
    ========================================= */

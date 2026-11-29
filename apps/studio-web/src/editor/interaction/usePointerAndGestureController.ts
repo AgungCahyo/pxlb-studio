@@ -256,7 +256,11 @@ export interface UsePointerAndGestureControllerOptions {
   readonly documentPosition: (coords: { clientX: number; clientY: number }) => { x: number; y: number }
   readonly getCanvasRenderOptions: () => DrawCanvasOptions
   readonly renderCompositeToCanvas: (pixels: Uint8ClampedArray) => void
-  readonly commitDocument: (next: EditorSnapshot | ProjectDocument, label: string) => void
+  readonly commitDocument: (
+    next: EditorSnapshot | ProjectDocument,
+    label: string,
+    options?: { readonly countAsStroke?: boolean },
+  ) => void
   readonly findActiveCel: (snap: EditorSnapshot) => ReturnType<typeof import('@pxlb/document').findCel>
   readonly commitPolygonSelection: (pts?: readonly Point[]) => void
   readonly redrawLineCurveSession: (session: LineCurveSession) => void
@@ -1043,7 +1047,7 @@ export function usePointerAndGestureController({
             const tileAssignments = fillRes.placedCells
               .filter((c): c is { gx: number; gy: number; tileIndex: number } => c.tileIndex !== undefined)
             nextDoc = applyTilemapCellAssignments(nextDoc, snapshot.activeLayerId, cel.id, tileAssignments)
-            commitDocument(nextDoc, `Tile flood fill (${gx}, ${gy})`)
+            commitDocument(nextDoc, `Tile flood fill (${gx}, ${gy})`, { countAsStroke: true })
           }
           return
         }
@@ -1816,7 +1820,9 @@ export function usePointerAndGestureController({
           offCanvasPixels: ts.preservedOffCanvas,
         })
         nextDoc = applyTilemapCellAssignments(nextDoc, ts.layerId, ts.celId, ts.assignments)
-        commitDocument(nextDoc, ts.mode === 'tile-eraser' ? 'Erase tiles' : 'Paint tiles')
+        commitDocument(nextDoc, ts.mode === 'tile-eraser' ? 'Erase tiles' : 'Paint tiles', {
+          countAsStroke: true,
+        })
       } else if (cancelled) {
         renderCompositeToCanvas(composite)
       }

@@ -2542,4 +2542,122 @@ test.describe('expectation interface shell', () => {
     await expect(page.getByTestId(`gallery-folder-${folderId!}`)).toHaveCount(0)
     await expect(page.locator('.gallery-card')).toHaveCount(1)
   })
+
+  test('GAL-TLM-002: tracks time spent, strokes, undos, redos in Settings -> General -> Stats and persists in Gallery and .px export', async ({
+    page,
+  }) => {
+    await openEditor(page)
+
+    // 1. Perform 2 brush strokes on the canvas
+    await page.getByTestId('active-color').fill('#e5484d')
+    await dragPixels(page, { x: 2, y: 2 }, { x: 8, y: 2 })
+    await dragPixels(page, { x: 2, y: 6 }, { x: 8, y: 6 })
+    await expectPixel(page, 2, 2, RED)
+    await expectPixel(page, 2, 6, RED)
+
+    // 2. Open Settings -> General -> Stats and verify stroke count + live time spent increment
+    await page.getByTestId('settings').click()
+    await page.getByTestId('settings-tab-general').click()
+    await page.getByTestId('settings-open-stats').click()
+
+    const statsPanel = page.getByTestId('artwork-stats-panel')
+    await expect(statsPanel).toBeVisible()
+    await expect(page.getByTestId('stats-stroke-count')).toHaveText('2')
+    await expect(page.getByTestId('stats-undo-count')).toHaveText('0')
+    await expect(page.getByTestId('stats-redo-count')).toHaveText('0')
+
+    // Wait briefly so at least 1 second of active editor time is recorded
+    await expect
+      .poll(
+        async () => {
+          const title = await page.getByTestId('stats-time-spent').getAttribute('title')
+          const seconds = Number((title ?? '0').split(' ')[0])
+          return Number.isFinite(seconds) ? seconds : 0
+        },
+        { timeout: 5000 },
+      )
+      .toBeGreaterThanOrEqual(1)
+
+    await page.getByTestId('stats-back-btn').click()
+    await expect(statsPanel).toHaveCount(0)
+    await page.getByRole('button', { name: 'Close settings' }).click()
+
+    // 3. Undo once and Redo once — strokeCount must remain cumulative (2) while undo/redo increment
+    await page.getByTestId('undo').click()
+    await expectPixel(page, 2, 6, PAPER)
+    await page.getByTestId('redo').click()
+    await expectPixel(page, 2, 6, RED)
+
+    await page.getByTestId('settings').click()
+    await page.getByTestId('settings-tab-general').click()
+    await page.getByTestId('settings-open-stats').click()
+    await expect(page.getByTestId('stats-stroke-count')).toHaveText('2')
+    await expect(page.getByTestId('stats-undo-count')).toHaveText('1')
+    await expect(page.getByTestId('stats-redo-count')).toHaveText('1')
+    await page.getByRole('button', { name: 'Close settings' }).click()
+
+    // 4. Export native .px binary and verify stats roundtrip upon re-import into a fresh canvas
+    await page.getByTestId('export-studio').click()
+    const exportModal = page.getByTestId('export-modal')
+    await expect(exportModal).toBeVisible()
+    await exportModal.getByRole('button', { name: 'Project .pxlb' }).click()
+    const [pxDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByTestId('export-px-btn').click(),
+    ])
+    const pxPath = await pxDownload.path()
+    expect(pxPath).toBeTruthy()
+    const pxBytes = await readFile(pxPath!)
+
+    // Save to Gallery, wait for auto-save debounce (900ms), reload, and re-open from Gallery
+    await page.getByTestId('save-project').click()
+    await expect(page.locator('.toast-banner')).toContainText('to Gallery')
+    await page.waitForTimeout(1000)
+    await page.reload()
+    await page.getByTestId('editor-canvas').waitFor({ state: 'visible' })
+    await page.getByTestId('back').click()
+    await expect(page.getByTestId('gallery-overlay')).toBeVisible()
+    await page.locator('.gallery-card .gallery-thumb-btn').first().click()
+    await expect(page.getByTestId('gallery-overlay')).toHaveCount(0)
+
+    // Verify Gallery persistence preserved stats
+    await page.getByTestId('settings').click()
+    await page.getByTestId('settings-tab-general').click()
+    await page.getByTestId('settings-open-stats').click()
+    await expect(page.getByTestId('stats-stroke-count')).toHaveText('2')
+    await expect(page.getByTestId('stats-undo-count')).toHaveText('1')
+    await expect(page.getByTestId('stats-redo-count')).toHaveText('1')
+    const persistedSeconds = Number(
+      ((await page.getByTestId('stats-time-spent').getAttribute('title')) ?? '0').split(' ')[0],
+    )
+    expect(persistedSeconds).toBeGreaterThanOrEqual(1)
+    await page.getByRole('button', { name: 'Close settings' }).click()
+
+    // 5. Create a fresh blank document (confirming stats reset to 0), then re-import the downloaded .px binary via Export Studio
+    await page.getByTestId('new-document').click()
+    await page.getByTestId('new-create').click()
+    await expectPixel(page, 2, 2, PAPER)
+
+    await page.getByTestId('export-studio').click()
+    await page.getByTestId('export-modal').getByRole('button', { name: 'Project .pxlb' }).click()
+    await page.getByTestId('export-modal').locator('input[type="file"]').setInputFiles({
+      name: 'roundtrip-stats.px',
+      mimeType: 'application/octet-stream',
+      buffer: pxBytes,
+    })
+    await expect(page.getByTestId('export-modal')).toHaveCount(0)
+    await expectPixel(page, 2, 2, RED)
+    await expectPixel(page, 2, 6, RED)
+
+    await page.getByTestId('settings').click()
+    await page.getByTestId('settings-tab-general').click()
+    await page.getByTestId('settings-open-stats').click()
+    await expect(page.getByTestId('stats-stroke-count')).toHaveText('2')
+    await expect(page.getByTestId('stats-undo-count')).toHaveText('1')
+    await expect(page.getByTestId('stats-redo-count')).toHaveText('1')
+    const pxSeconds = Number(
+      ((await page.getByTestId('stats-time-spent').getAttribute('title')) ?? '0').split(' ')[0],
+    )
+    expect(pxSeconds).toBeGreaterThanOrEqual(1)
+  })
 })

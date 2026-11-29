@@ -1,6 +1,17 @@
-import { useCallback, useLayoutEffect, useMemo, type MutableRefObject, type RefObject } from 'react'
-import type { Id, ProjectDocument } from '@pxlb/document'
 import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  type Dispatch,
+  type MutableRefObject,
+  type RefObject,
+  type SetStateAction,
+} from 'react'
+import type { ArtworkStats, Id, ProjectDocument } from '@pxlb/document'
+import {
+  canRedo,
+  canUndo,
   commitHistory,
   createHistory,
   redoHistory,
@@ -23,8 +34,16 @@ import {
 } from '../render'
 import { applyPostProcessingPipeline, type PostProcessEffect } from '../pixquareTools'
 import type { WorkspacePreferences } from '../components/SettingsModal'
+import {
+  addElapsedStatsSeconds,
+  incrementRedoStats,
+  incrementStrokeStats,
+  incrementUndoStats,
+  normalizeArtworkStats,
+  withDocumentStats,
+} from '../stats'
 import { buildDrawCanvasOptions } from '../utils/pixelOps'
-import { useSyncedState } from './useSyncedState'
+import { useImmediateRefState, useSyncedState } from './useSyncedState'
 
 export function resolveNextHistorySnapshot(
   current: EditorSnapshot,
@@ -46,15 +65,51 @@ export function resolveActiveLayerName(doc: ProjectDocument, layerId: Id): strin
   return doc.layers[layerId]?.name ?? 'none'
 }
 
+export interface CommitDocumentOptions {
+  readonly countAsStroke?: boolean
+}
+
 export interface UseEditorHistoryOptions {
   readonly setStatus: (message: string) => void
   readonly notify: (message: string) => void
+  readonly trackTimeActive?: boolean
 }
 
-export function useEditorHistory({ setStatus, notify }: UseEditorHistoryOptions) {
-  const [history, setHistory, historyRef] = useSyncedState<EditorHistory>(() =>
+export function useEditorHistory({
+  setStatus,
+  notify,
+  trackTimeActive = true,
+}: UseEditorHistoryOptions) {
+  const [history, setRawHistory, historyRef] = useSyncedState<EditorHistory>(() =>
     createHistory(createEditorDocument(32, 32, 'Untitled')),
   )
+  const [artworkStats, setArtworkStats, artworkStatsRef] = useImmediateRefState<ArtworkStats>(
+    () => normalizeArtworkStats(historyRef.current.present.document.stats),
+  )
+
+  const setHistory = useCallback<Dispatch<SetStateAction<EditorHistory>>>(
+    (action) => {
+      if (
+        typeof action !== 'function' &&
+        action.past.length === 0 &&
+        action.future.length === 0 &&
+        action.lastLabel === 'Document opened'
+      ) {
+        setArtworkStats(normalizeArtworkStats(action.present.document.stats))
+      }
+      setRawHistory(action)
+    },
+    [setArtworkStats, setRawHistory],
+  )
+
+  useEffect(() => {
+    if (!trackTimeActive) return
+    const timer = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+      setArtworkStats((curr) => addElapsedStatsSeconds(curr, 1))
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [trackTimeActive, setArtworkStats])
 
   const snapshot = history.present
   const documentModel = snapshot.document
@@ -62,24 +117,72 @@ export function useEditorHistory({ setStatus, notify }: UseEditorHistoryOptions)
   const activeLayer = documentModel.layers[snapshot.activeLayerId]
 
   const commitDocument = useCallback(
-    (next: EditorSnapshot | ProjectDocument, label: string) => {
-      setHistory((current) =>
-        commitHistory(current, resolveNextHistorySnapshot(current.present, next), label),
-      )
+    (
+      next: EditorSnapshot | ProjectDocument,
+      label: string,
+      options?: CommitDocumentOptions,
+    ) => {
+      if (options?.countAsStroke === true) {
+        setArtworkStats((curr) => incrementStrokeStats(curr))
+      }
+      const latestStats = artworkStatsRef.current
+      setRawHistory((current) => {
+        const resolved = resolveNextHistorySnapshot(current.present, next)
+        const docWithStats = withDocumentStats(resolved.document, latestStats)
+        return commitHistory(current, { ...resolved, document: docWithStats }, label)
+      })
       setStatus(label)
     },
-    [setHistory, setStatus],
+    [artworkStatsRef, setArtworkStats, setRawHistory, setStatus],
   )
 
   const handleUndo = useCallback(() => {
-    setHistory((current) => undoHistory(current))
+    if (!canUndo(historyRef.current)) {
+      notify('Undo')
+      return
+    }
+    setArtworkStats((curr) => incrementUndoStats(curr))
+    const latestStats = artworkStatsRef.current
+    setRawHistory((current) => {
+      const undone = undoHistory(current)
+      if (undone === current) return current
+      return {
+        ...undone,
+        present: {
+          ...undone.present,
+          document: withDocumentStats(undone.present.document, latestStats),
+        },
+      }
+    })
     notify('Undo')
-  }, [notify, setHistory])
+  }, [artworkStatsRef, historyRef, notify, setArtworkStats, setRawHistory])
 
   const handleRedo = useCallback(() => {
-    setHistory((current) => redoHistory(current))
+    if (!canRedo(historyRef.current)) {
+      notify('Redo')
+      return
+    }
+    setArtworkStats((curr) => incrementRedoStats(curr))
+    const latestStats = artworkStatsRef.current
+    setRawHistory((current) => {
+      const redone = redoHistory(current)
+      if (redone === current) return current
+      return {
+        ...redone,
+        present: {
+          ...redone.present,
+          document: withDocumentStats(redone.present.document, latestStats),
+        },
+      }
+    })
     notify('Redo')
-  }, [notify, setHistory])
+  }, [artworkStatsRef, historyRef, notify, setArtworkStats, setRawHistory])
+
+  const getDocumentWithStats = useCallback(
+    (): ProjectDocument =>
+      withDocumentStats(historyRef.current.present.document, artworkStatsRef.current),
+    [artworkStatsRef, historyRef],
+  )
 
   return {
     history,
@@ -90,6 +193,9 @@ export function useEditorHistory({ setStatus, notify }: UseEditorHistoryOptions)
     width,
     height,
     activeLayer,
+    artworkStats,
+    artworkStatsRef,
+    getDocumentWithStats,
     commitDocument,
     handleUndo,
     handleRedo,

@@ -202,7 +202,11 @@ export interface UseStrokeEngineParams {
   readonly redrawLineCurveSession: (curve: LineCurveSession) => void
   readonly redrawLinePolylineSession: (poly: LinePolylineSession) => void
   readonly renderCompositeToCanvas: (pixels: Uint8ClampedArray) => void
-  readonly commitDocument: (next: EditorSnapshot | ProjectDocument, label: string) => void
+  readonly commitDocument: (
+    next: EditorSnapshot | ProjectDocument,
+    label: string,
+    options?: { readonly countAsStroke?: boolean },
+  ) => void
   readonly notify: (message: string) => void
   readonly setStatus: Dispatch<SetStateAction<string>>
 }
@@ -1223,7 +1227,7 @@ export function useStrokeEngine({
       commitWorkingBuffer(session.working),
       { offsetX: 0, offsetY: 0, offCanvasPixels: session.preservedOffCanvas },
     )
-    commitDocument({ ...current, document: nextDocument }, session.label)
+    commitDocument({ ...current, document: nextDocument }, session.label, { countAsStroke: true })
   }, [
     commitDocument,
     historyRef,
@@ -1399,6 +1403,7 @@ export function useStrokeEngine({
       commitDocument(
         { ...current, document: nextDocument },
         opts.fillMode === 'solid' ? 'Color bucket fill' : `Gradient fill (${opts.fillMode})`,
+        { countAsStroke: true },
       )
     },
     [

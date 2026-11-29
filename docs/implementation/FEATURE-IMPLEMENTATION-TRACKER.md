@@ -6,11 +6,11 @@
 
 | Status | Count | Share |
 | --- | ---: | ---: |
-| PENDING | 20 | 6.4% |
+| PENDING | 19 | 6.1% |
 | IN_PROGRESS | 0 | 0.0% |
 | BLOCKED | 0 | 0.0% |
 | IMPLEMENTED | 275 | 87.6% |
-| VERIFIED | 19 | 6.1% |
+| VERIFIED | 20 | 6.4% |
 | **TOTAL** | **314** | **100.0%** |
 
 ## Complete 314-Feature Tracker
@@ -309,7 +309,7 @@
 | `GAL-STR-004` | Recently Deleted trash folder (3-day retention & recovery) | P2 | GAL-FIL-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `GAL-STR-005` | iOS Files app integration for local misc directories & .px safety rule | P2 | GAL-STR-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `GAL-TLM-001` | Undo/Redo History stack, Optional Items filter & Clear History | P2 | None | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
-| `GAL-TLM-002` | Per-artwork Stats tracker (Time spent, Strokes, Undos, Redos) | P1 | FIO-FMT-001 | PENDING | Pending | Pending |
+| `GAL-TLM-002` | Per-artwork Stats tracker (Time spent, Strokes, Undos, Redos) | P1 | FIO-FMT-001 | VERIFIED | [GAL-TLM-002](docs/features/gallery/GAL-TLM-002-per-artwork-stats.md) | `validation.test.ts`, `stats.test.ts`, Playwright `GAL-TLM-002` (`editor.spec.ts:2546`) |
 | `GAL-TLM-003` | Automatic Timelapse (.pxtl) recording & Clear Timelapse Storage | P1 | FIO-FMT-002, FIO-EXP-008 | PENDING | Pending | Pending |
 | `FIO-FMT-001` | Native .px Artwork binary specification (64-byte header, zlib frames & full models) | P2 | None | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `FIO-FMT-002` | Native .pxpc Custom Object binary format | P2 | FIO-FMT-001, FXP-GEN-006 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |

@@ -620,6 +620,22 @@ export function validateDocument(doc: ProjectDocument): ValidationIssue[] {
     }
   }
 
+  if (doc.stats !== undefined) {
+    const statFields = ['timeSpentSeconds', 'strokeCount', 'undoCount', 'redoCount'] as const
+    for (const field of statFields) {
+      const value = doc.stats[field]
+      if (!Number.isInteger(value) || value < 0 || value > 0xffffffff) {
+        issues.push(
+          issue(
+            'STATS_VALUE',
+            `stats.${field}`,
+            `stats.${field} must be a non-negative 32-bit integer`,
+          ),
+        )
+      }
+    }
+  }
+
   return issues
 }
 

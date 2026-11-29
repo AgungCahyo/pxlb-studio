@@ -150,7 +150,11 @@ export interface UseOverlaySessionsParams {
   readonly findActiveCel: (current: EditorSnapshot) => Cel | null
   readonly setSelection: Dispatch<SetStateAction<EditorSelection | null>>
   readonly renderCompositeToCanvas: (pixels: Uint8ClampedArray) => void
-  readonly commitDocument: (next: EditorSnapshot | ProjectDocument, label: string) => void
+  readonly commitDocument: (
+    next: EditorSnapshot | ProjectDocument,
+    label: string,
+    options?: { readonly countAsStroke?: boolean },
+  ) => void
   readonly notify: (message: string) => void
   readonly setStatus: Dispatch<SetStateAction<string>>
 }
@@ -341,6 +345,7 @@ export function useOverlaySessions({
     commitDocument(
       { ...historyRef.current.present, document: nextDocument },
       'Bezier Curve',
+      { countAsStroke: true },
     )
   }, [
     commitDocument,
@@ -503,6 +508,7 @@ export function useOverlaySessions({
     commitDocument(
       { ...historyRef.current.present, document: nextDocument },
       'Poly-line',
+      { countAsStroke: true },
     )
   }, [
     commitDocument,

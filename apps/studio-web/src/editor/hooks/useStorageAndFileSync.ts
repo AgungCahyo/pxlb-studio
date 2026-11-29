@@ -7,7 +7,7 @@ import {
   type MutableRefObject,
   type SetStateAction,
 } from 'react'
-import type { PixelColorMode, ProjectDocument } from '@pxlb/document'
+import type { ArtworkStats, PixelColorMode, ProjectDocument } from '@pxlb/document'
 import { createHistory, type EditorHistory } from '../history'
 import {
   PALETTE_PRESETS,
@@ -15,6 +15,7 @@ import {
   type EditorSelection,
   type Point,
 } from '../model'
+import { withDocumentStats } from '../stats'
 import type { LineCurveSession, LinePolylineSession, TransformSession } from '../config/workspaceDefaults'
 import { downloadBlob, exportFilename } from '../export'
 import {
@@ -71,6 +72,7 @@ export interface NewDocumentDraft {
 export interface UseStorageAndFileSyncParams {
   readonly documentModel: ProjectDocument
   readonly composite: Uint8ClampedArray
+  readonly artworkStatsRef?: MutableRefObject<ArtworkStats>
   readonly autoSave: boolean
   readonly historyPastLength: number
   readonly setHistory: Dispatch<SetStateAction<EditorHistory>>
@@ -118,6 +120,7 @@ async function writeSyncedFileAndMeta(
 export function useStorageAndFileSync({
   documentModel,
   composite,
+  artworkStatsRef,
   autoSave,
   historyPastLength,
   setHistory,
@@ -181,11 +184,17 @@ export function useStorageAndFileSync({
     }
   }, [])
 
+  const docWithLiveStats = (): ProjectDocument =>
+    artworkStatsRef ? withDocumentStats(documentModel, artworkStatsRef.current) : documentModel
+
   // Auto-save debounced into IndexedDB + Gallery when enabled + crash recovery journal
   useEffect(() => {
     if (historyPastLength === 0) return
     const recoveryTimer = window.setTimeout(() => {
-      void writeRecoverySnapshot(documentModel, true).then((res) => {
+      const targetDoc = artworkStatsRef
+        ? withDocumentStats(documentModel, artworkStatsRef.current)
+        : documentModel
+      void writeRecoverySnapshot(targetDoc, true).then((res) => {
         if (!res.ok && res.quotaExceeded) {
           setStorageQuotaError(res.error ?? 'Storage quota exceeded')
         }
@@ -193,8 +202,11 @@ export function useStorageAndFileSync({
     }, 350)
     if (!autoSave) return () => window.clearTimeout(recoveryTimer)
     const timer = window.setTimeout(() => {
+      const targetDoc = artworkStatsRef
+        ? withDocumentStats(documentModel, artworkStatsRef.current)
+        : documentModel
       void saveProjectToStudioStorage(
-        documentModel,
+        targetDoc,
         composite,
         galleryEntriesRef.current,
         activeGalleryFolderIdRef.current,
@@ -214,7 +226,7 @@ export function useStorageAndFileSync({
       window.clearTimeout(recoveryTimer)
       window.clearTimeout(timer)
     }
-  }, [documentModel, composite, autoSave, historyPastLength])
+  }, [documentModel, composite, artworkStatsRef, autoSave, historyPastLength])
 
   const refreshStudioStorage = useCallback(() => {
     void initStudioStorage().then((res) => {
@@ -273,9 +285,26 @@ export function useStorageAndFileSync({
     )
   }
 
-  function handleSaveProject(): void {
+  function flushAutoSaveProject(): void {
+    const targetDoc = docWithLiveStats()
     void saveProjectToStudioStorage(
-      documentModel,
+      targetDoc,
+      composite,
+      galleryEntriesRef.current,
+      activeGalleryFolderIdRef.current,
+    ).then((res) => {
+      setGalleryEntries(res.entries)
+      if (res.writeResult.ok) {
+        setStorageQuotaError(null)
+        void clearRecoverySnapshot()
+      }
+    })
+  }
+
+  function handleSaveProject(): void {
+    const targetDoc = docWithLiveStats()
+    void saveProjectToStudioStorage(
+      targetDoc,
       composite,
       galleryEntriesRef.current,
       activeGalleryFolderIdRef.current,
@@ -288,7 +317,7 @@ export function useStorageAndFileSync({
       }
       setStorageQuotaError(null)
       void clearRecoverySnapshot()
-      notify(`Saved "${documentModel.meta.title}" to Gallery`)
+      notify(`Saved "${targetDoc.meta.title}" to Gallery`)
     })
   }
 
@@ -355,12 +384,13 @@ export function useStorageAndFileSync({
 
   function handleExportPx(): void {
     try {
-      const bytes = encodePxBinary(documentModel)
+      const targetDoc = docWithLiveStats()
+      const bytes = encodePxBinary(targetDoc)
       const blob = new Blob(
         [bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer],
         { type: 'application/octet-stream' },
       )
-      downloadBlob(blob, exportFilename(documentModel.meta.title, 'px'))
+      downloadBlob(blob, exportFilename(targetDoc.meta.title, 'px'))
       notify('Exported native .px project')
     } catch (error) {
       notify(error instanceof Error ? error.message : '.px export failed')
@@ -436,9 +466,10 @@ export function useStorageAndFileSync({
   }
 
   function handleSaveProjectCopy(): void {
-    const json = serializeDocument(documentModel)
+    const targetDoc = docWithLiveStats()
+    const json = serializeDocument(targetDoc)
     const blob = new Blob([json], { type: 'application/json' })
-    downloadBlob(blob, exportFilename(documentModel.meta.title, 'pxlb.json'))
+    downloadBlob(blob, exportFilename(targetDoc.meta.title, 'pxlb.json'))
     notify('Saved local copy (.pxlb.json)')
   }
 
@@ -486,7 +517,8 @@ export function useStorageAndFileSync({
             return
           }
         }
-        await writeSyncedFileAndMeta(handle, documentModel)
+        const targetDoc = docWithLiveStats()
+        await writeSyncedFileAndMeta(handle, targetDoc)
         notify(`Synced to "${handle.name}"`)
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') return
@@ -514,7 +546,7 @@ export function useStorageAndFileSync({
     }
     const handle = syncedFileHandleRef.current
     if (handle === null) return
-    await writeSyncedFileAndMeta(handle, documentModel)
+    await writeSyncedFileAndMeta(handle, docWithLiveStats())
     notify(`Overwrote "${handle.name}" with local changes`)
   }
 
@@ -651,6 +683,7 @@ export function useStorageAndFileSync({
     refreshStudioStorage,
     createFreshDocument,
     handleCreateDocument,
+    flushAutoSaveProject,
     handleSaveProject,
     handleOpenSavedProject,
     handleOpenLoadedDocument,

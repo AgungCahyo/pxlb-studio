@@ -174,4 +174,39 @@ describe('document invariants', () => {
     expect(codes).toContain('PALETTE_COLUMNS')
     expect(codes).toContain('PALETTE_LAYOUT_SLOT')
   })
+
+  it('validates per-artwork stats counters', () => {
+    const doc = createDocument({ idFactory: createDeterministicIdFactory(280) })
+    expect(doc.stats).toEqual({
+      timeSpentSeconds: 0,
+      strokeCount: 0,
+      undoCount: 0,
+      redoCount: 0,
+    })
+    const valid: ProjectDocument = {
+      ...doc,
+      stats: {
+        timeSpentSeconds: 125,
+        strokeCount: 42,
+        undoCount: 5,
+        redoCount: 2,
+      },
+    }
+    expect(validateDocument(valid)).toEqual([])
+
+    const invalid: ProjectDocument = {
+      ...doc,
+      stats: {
+        timeSpentSeconds: -1,
+        strokeCount: 1.5,
+        undoCount: 0,
+        redoCount: 0x100000000,
+      },
+    }
+    expect(validateDocument(invalid).map((item) => item.code)).toEqual([
+      'STATS_VALUE',
+      'STATS_VALUE',
+      'STATS_VALUE',
+    ])
+  })
 })

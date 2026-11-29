@@ -1,4 +1,4 @@
-import type { PixelColorMode } from '@pxlb/document'
+import type { ArtworkStats, PixelColorMode } from '@pxlb/document'
 import { useEffect, useState } from 'react'
 import {
   SHORTCUT_CATEGORY_LABELS,
@@ -14,6 +14,11 @@ import {
 import { resolveEffectiveLayerDockPosition } from '../config/workspaceDefaults'
 import { Icon } from '../icons'
 import type { OnionSkinConfig, ToolId } from '../model'
+import {
+  DEFAULT_ARTWORK_STATS,
+  formatTimeSpent,
+  normalizeArtworkStats,
+} from '../stats'
 import type { SqueezeMode } from './QuickActionMenu'
 
 export type StudioTheme = 'retro-dark' | 'pixquare-classic' | 'dark-citrus'
@@ -66,6 +71,8 @@ interface SettingsModalProps {
   readonly prefs: WorkspacePreferences
   readonly colorMode?: PixelColorMode
   readonly uniqueColorCount?: number
+  readonly artworkTitle?: string
+  readonly artworkStats?: ArtworkStats
   readonly hasPersistedClipboard?: boolean
   readonly storageBackend?: 'indexeddb' | 'localstorage'
   readonly syncedFileName?: string | null
@@ -102,6 +109,8 @@ export function SettingsModal({
   prefs,
   colorMode = 'indexed8',
   uniqueColorCount = 0,
+  artworkTitle = 'Untitled',
+  artworkStats = DEFAULT_ARTWORK_STATS,
   hasPersistedClipboard = false,
   storageBackend = 'indexeddb',
   syncedFileName = null,
@@ -124,6 +133,7 @@ export function SettingsModal({
   onClose,
 }: SettingsModalProps) {
   const [tab, setTab] = useState<SettingsTab>('features')
+  const [statsOpen, setStatsOpen] = useState(false)
   const [shortcutQuery, setShortcutQuery] = useState('')
   const [capturingActionId, setCapturingActionId] = useState<ShortcutActionId | null>(null)
 
@@ -132,6 +142,12 @@ export function SettingsModal({
       setTab(requestedTab.tab)
     }
   }, [requestedTab])
+
+  useEffect(() => {
+    if (!open || tab !== 'general') {
+      setStatsOpen(false)
+    }
+  }, [open, tab])
 
   useEffect(() => {
     const active = open && tab === 'keyboard' && capturingActionId !== null
@@ -240,143 +256,233 @@ export function SettingsModal({
 
       <div className="settings-body">
         {tab === 'general' ? (
-          <div className="settings-group">
-            <label className="select-row">
-              <span>Theme</span>
-              <select
-                aria-label="Studio theme"
-                value={prefs.theme}
-                onChange={(e) =>
-                  onUpdatePrefs({ theme: e.target.value as StudioTheme })
-                }
-              >
-                <option value="retro-dark">Pixquare Dark</option>
-                <option value="pixquare-classic">Pixquare Classic Gray</option>
-                <option value="dark-citrus">Dark Citrus</option>
-              </select>
-            </label>
-            <label className="select-row">
-              <span>Layer panel position</span>
-              <select
-                data-testid="settings-layer-panel-position"
-                aria-label="Layer panel position"
-                value={prefs.layerPanelPosition ?? 'bottom'}
-                onChange={(e) =>
-                  onUpdatePrefs({ layerPanelPosition: e.target.value as LayerPanelDockPosition })
-                }
-              >
-                <option value="bottom">Bottom</option>
-                <option value="left">Left</option>
-                <option value="right">Right</option>
-              </select>
-            </label>
-            <label className="check-row">
-              <input
-                type="checkbox"
-                data-testid="settings-layer-only-panel"
-                checked={prefs.layerOnlyPanel}
-                onChange={(e) => onUpdatePrefs({ layerOnlyPanel: e.target.checked })}
-              />
-              Layer-only panel (hide frames, large thumbnails)
-            </label>
-            {(() => {
-              const bottomDockActive = resolveEffectiveLayerDockPosition(prefs) === 'bottom'
+          statsOpen ? (
+            (() => {
+              const resolvedStats = normalizeArtworkStats(artworkStats)
               return (
-                <label
-                  className={`check-row ${!bottomDockActive ? 'disabled' : ''}`}
-                  title={
-                    bottomDockActive
-                      ? 'Expand the bottom timeline across the full screen width'
-                      : 'Available only when the layer panel is docked to Bottom'
+                <div className="settings-group artwork-stats-panel" data-testid="artwork-stats-panel">
+                  <div className="artwork-stats-header">
+                    <button
+                      type="button"
+                      className="button"
+                      data-testid="stats-back-btn"
+                      onClick={() => setStatsOpen(false)}
+                    >
+                      &larr; General
+                    </button>
+                    <span className="artwork-stats-title" title={artworkTitle}>
+                      {artworkTitle}
+                    </span>
+                  </div>
+                  <div className="artwork-stats-list">
+                    <div className="artwork-stats-row">
+                      <span>Time spent</span>
+                      <strong
+                        className="artwork-stats-value tabular"
+                        data-testid="stats-time-spent"
+                        title={`${resolvedStats.timeSpentSeconds} seconds`}
+                      >
+                        {formatTimeSpent(resolvedStats.timeSpentSeconds)}
+                      </strong>
+                    </div>
+                    <div className="artwork-stats-row">
+                      <span>Stroke count</span>
+                      <strong
+                        className="artwork-stats-value tabular"
+                        data-testid="stats-stroke-count"
+                      >
+                        {resolvedStats.strokeCount}
+                      </strong>
+                    </div>
+                    <div className="artwork-stats-row">
+                      <span>Undos</span>
+                      <strong
+                        className="artwork-stats-value tabular"
+                        data-testid="stats-undo-count"
+                      >
+                        {resolvedStats.undoCount}
+                      </strong>
+                    </div>
+                    <div className="artwork-stats-row">
+                      <span>Redos</span>
+                      <strong
+                        className="artwork-stats-value tabular"
+                        data-testid="stats-redo-count"
+                      >
+                        {resolvedStats.redoCount}
+                      </strong>
+                    </div>
+                  </div>
+                  <p className="panel-note">
+                    Recorded automatically per artwork and saved inside native .px files and Gallery entries.
+                  </p>
+                </div>
+              )
+            })()
+          ) : (
+            <div className="settings-group">
+              <label className="select-row">
+                <span>Theme</span>
+                <select
+                  aria-label="Studio theme"
+                  value={prefs.theme}
+                  onChange={(e) =>
+                    onUpdatePrefs({ theme: e.target.value as StudioTheme })
                   }
                 >
-                  <input
-                    type="checkbox"
-                    data-testid="settings-expanded-width-timeline"
-                    checked={Boolean(prefs.expandedWidthTimeline)}
-                    disabled={!bottomDockActive}
-                    onChange={(e) => onUpdatePrefs({ expandedWidthTimeline: e.target.checked })}
-                  />
-                  <span>
-                    Expanded width timeline
-                    {!bottomDockActive ? ' (Bottom dock only)' : ''}
-                  </span>
-                </label>
-              )
-            })()}
-            <label className="check-row">
-              <input
-                type="checkbox"
-                checked={prefs.autoSave}
-                onChange={(e) => onUpdatePrefs({ autoSave: e.target.checked })}
-              />
-              Auto-save to gallery
-            </label>
-            <label className="check-row">
-              <input
-                type="checkbox"
-                checked={prefs.showToasts}
-                onChange={(e) => onUpdatePrefs({ showToasts: e.target.checked })}
-              />
-              Toast notifications
-            </label>
-            <label className="check-row">
-              <input
-                type="checkbox"
-                checked={prefs.showOpacity}
-                onChange={(e) => onUpdatePrefs({ showOpacity: e.target.checked })}
-              />
-              Stroke opacity slider
-            </label>
-            <label className="check-row">
-              <input
-                type="checkbox"
-                checked={prefs.showHistoryButtons}
-                onChange={(e) => onUpdatePrefs({ showHistoryButtons: e.target.checked })}
-              />
-              Undo and redo buttons
-            </label>
-            <label
-              className="check-row"
-              title="Start timeline frame numbers and tileset indices at 0 instead of 1"
-            >
-              <input
-                type="checkbox"
-                data-testid="settings-indices-start-at-zero"
-                checked={Boolean(prefs.indicesStartAtZero)}
-                onChange={(e) => onUpdatePrefs({ indicesStartAtZero: e.target.checked })}
-              />
-              Indices start at 0 (0-based frames &amp; tiles)
-            </label>
-            <div className="layer-props-section">
-              <div className="scope-row">
-                <span>Local Storage</span>
-                <span className="tabular">{storageBackend === 'indexeddb' ? 'IndexedDB (Unlimited)' : 'Browser Fallback'}</span>
-              </div>
-              {onSyncProjectFile || onSaveProjectCopy ? (
-                <div className="settings-inline-actions">
-                  {onSyncProjectFile ? (
-                    <button
-                      type="button"
-                      data-testid="settings-sync-file"
-                      onClick={onSyncProjectFile}
-                    >
-                      {syncedFileName ? `Sync: ${syncedFileName}` : 'Sync Project File (.pxlb/.px)'}
-                    </button>
-                  ) : null}
-                  {onSaveProjectCopy ? (
-                    <button
-                      type="button"
-                      data-testid="settings-save-copy"
-                      onClick={onSaveProjectCopy}
-                    >
-                      Save Copy
-                    </button>
-                  ) : null}
+                  <option value="retro-dark">Pixquare Dark</option>
+                  <option value="pixquare-classic">Pixquare Classic Gray</option>
+                  <option value="dark-citrus">Dark Citrus</option>
+                </select>
+              </label>
+              <label className="select-row">
+                <span>Layer panel position</span>
+                <select
+                  data-testid="settings-layer-panel-position"
+                  aria-label="Layer panel position"
+                  value={prefs.layerPanelPosition ?? 'bottom'}
+                  onChange={(e) =>
+                    onUpdatePrefs({ layerPanelPosition: e.target.value as LayerPanelDockPosition })
+                  }
+                >
+                  <option value="bottom">Bottom</option>
+                  <option value="left">Left</option>
+                  <option value="right">Right</option>
+                </select>
+              </label>
+              <label className="check-row">
+                <input
+                  type="checkbox"
+                  data-testid="settings-layer-only-panel"
+                  checked={prefs.layerOnlyPanel}
+                  onChange={(e) => onUpdatePrefs({ layerOnlyPanel: e.target.checked })}
+                />
+                Layer-only panel (hide frames, large thumbnails)
+              </label>
+              {(() => {
+                const bottomDockActive = resolveEffectiveLayerDockPosition(prefs) === 'bottom'
+                return (
+                  <label
+                    className={`check-row ${!bottomDockActive ? 'disabled' : ''}`}
+                    title={
+                      bottomDockActive
+                        ? 'Expand the bottom timeline across the full screen width'
+                        : 'Available only when the layer panel is docked to Bottom'
+                    }
+                  >
+                    <input
+                      type="checkbox"
+                      data-testid="settings-expanded-width-timeline"
+                      checked={Boolean(prefs.expandedWidthTimeline)}
+                      disabled={!bottomDockActive}
+                      onChange={(e) => onUpdatePrefs({ expandedWidthTimeline: e.target.checked })}
+                    />
+                    <span>
+                      Expanded width timeline
+                      {!bottomDockActive ? ' (Bottom dock only)' : ''}
+                    </span>
+                  </label>
+                )
+              })()}
+              <label className="check-row">
+                <input
+                  type="checkbox"
+                  checked={prefs.autoSave}
+                  onChange={(e) => onUpdatePrefs({ autoSave: e.target.checked })}
+                />
+                Auto-save to gallery
+              </label>
+              <label className="check-row">
+                <input
+                  type="checkbox"
+                  checked={prefs.showToasts}
+                  onChange={(e) => onUpdatePrefs({ showToasts: e.target.checked })}
+                />
+                Toast notifications
+              </label>
+              <label className="check-row">
+                <input
+                  type="checkbox"
+                  checked={prefs.showOpacity}
+                  onChange={(e) => onUpdatePrefs({ showOpacity: e.target.checked })}
+                />
+                Stroke opacity slider
+              </label>
+              <label className="check-row">
+                <input
+                  type="checkbox"
+                  checked={prefs.showHistoryButtons}
+                  onChange={(e) => onUpdatePrefs({ showHistoryButtons: e.target.checked })}
+                />
+                Undo and redo buttons
+              </label>
+              <label
+                className="check-row"
+                title="Start timeline frame numbers and tileset indices at 0 instead of 1"
+              >
+                <input
+                  type="checkbox"
+                  data-testid="settings-indices-start-at-zero"
+                  checked={Boolean(prefs.indicesStartAtZero)}
+                  onChange={(e) => onUpdatePrefs({ indicesStartAtZero: e.target.checked })}
+                />
+                Indices start at 0 (0-based frames &amp; tiles)
+              </label>
+              {(() => {
+                const resolvedStats = normalizeArtworkStats(artworkStats)
+                return (
+                  <div className="layer-props-section">
+                    <div className="scope-row">
+                      <span>
+                        Artwork Stats
+                        <span className="artwork-stats-inline-hint tabular">
+                          {' '}
+                          ({formatTimeSpent(resolvedStats.timeSpentSeconds)} &middot;{' '}
+                          {resolvedStats.strokeCount} strokes)
+                        </span>
+                      </span>
+                      <button
+                        type="button"
+                        className="button"
+                        data-testid="settings-open-stats"
+                        onClick={() => setStatsOpen(true)}
+                      >
+                        Stats
+                      </button>
+                    </div>
+                  </div>
+                )
+              })()}
+              <div className="layer-props-section">
+                <div className="scope-row">
+                  <span>Local Storage</span>
+                  <span className="tabular">{storageBackend === 'indexeddb' ? 'IndexedDB (Unlimited)' : 'Browser Fallback'}</span>
                 </div>
-              ) : null}
+                {onSyncProjectFile || onSaveProjectCopy ? (
+                  <div className="settings-inline-actions">
+                    {onSyncProjectFile ? (
+                      <button
+                        type="button"
+                        data-testid="settings-sync-file"
+                        onClick={onSyncProjectFile}
+                      >
+                        {syncedFileName ? `Sync: ${syncedFileName}` : 'Sync Project File (.pxlb/.px)'}
+                      </button>
+                    ) : null}
+                    {onSaveProjectCopy ? (
+                      <button
+                        type="button"
+                        data-testid="settings-save-copy"
+                        onClick={onSaveProjectCopy}
+                      >
+                        Save Copy
+                      </button>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
             </div>
-          </div>
+          )
         ) : null}
 
         {tab === 'canvas' ? (

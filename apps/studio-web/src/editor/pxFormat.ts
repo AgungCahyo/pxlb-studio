@@ -3,6 +3,8 @@ import {
   createEmptyPixelBuffer,
   createIdFactory,
   createPixelBufferFromBytes,
+  normalizeArtworkStats,
+  type ArtworkStats,
   type BlendMode,
   type Cel,
   type Frame,
@@ -1169,12 +1171,13 @@ export function encodePxBinary(doc: ProjectDocument): Uint8Array {
   w.writeU8(isIndexed ? 1 : 0)
 
   // Stats: Header (16 bytes) + 16 bytes body
+  const stats = normalizeArtworkStats(doc.stats)
   w.writeU16(16)
   w.writeZeros(14)
-  w.writeU32(0)
-  w.writeU32(0)
-  w.writeU32(0)
-  w.writeU32(0)
+  w.writeU32(stats.timeSpentSeconds)
+  w.writeU32(stats.strokeCount)
+  w.writeU32(stats.undoCount)
+  w.writeU32(stats.redoCount)
 
   // Ignore byte
   w.writeU8(0)
@@ -1737,12 +1740,23 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
   let paletteArrangement: PaletteArrangement | undefined
   let paletteColumns: number | undefined
   let paletteLayoutSlots: (string | null)[] | undefined
+  let parsedStats: ArtworkStats | undefined
 
   if (r.remaining >= 16) {
     // Stats (16 byte header + body)
     const stH = r.slice(16)
     const stSize = stH.readU16()
-    if (r.remaining >= stSize) r.readBytes(stSize)
+    if (r.remaining >= stSize) {
+      const stBody = r.slice(stSize)
+      if (stBody.remaining >= 16) {
+        parsedStats = normalizeArtworkStats({
+          timeSpentSeconds: stBody.readU32(0),
+          strokeCount: stBody.readU32(0),
+          undoCount: stBody.readU32(0),
+          redoCount: stBody.readU32(0),
+        })
+      }
+    }
     // Ignore byte
     if (r.remaining >= 1) r.readU8(0)
     // CanvasGrid (16 bytes)
@@ -2157,5 +2171,6 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
     guides,
     symmetry: { x: symX, y: symY, axes: [] },
     textObjects: {},
+    stats: parsedStats ?? normalizeArtworkStats(null),
   }
 }

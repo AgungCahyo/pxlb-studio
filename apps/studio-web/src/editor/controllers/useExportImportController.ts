@@ -1,5 +1,6 @@
-import type { Dispatch, SetStateAction } from 'react'
-import { addFrame, type Id, type ProjectDocument } from '@pxlb/document'
+import type { Dispatch, MutableRefObject, SetStateAction } from 'react'
+import { addFrame, type ArtworkStats, type Id, type ProjectDocument } from '@pxlb/document'
+import { withDocumentStats } from '../stats'
 import { createHistory, type EditorHistory } from '../history'
 import {
   compositeDocument,
@@ -71,6 +72,7 @@ export function buildIsolatedLayerDocument(
 export interface UseExportImportControllerParams {
   readonly documentModel: ProjectDocument
   readonly composite: Uint8ClampedArray
+  readonly artworkStatsRef?: MutableRefObject<ArtworkStats>
   readonly snapshot: EditorSnapshot
   readonly selection: EditorSelection | null
   readonly postProcessing: readonly PostProcessEffect[]
@@ -89,6 +91,7 @@ export interface UseExportImportControllerParams {
 export function useExportImportController({
   documentModel,
   composite,
+  artworkStatsRef,
   snapshot,
   selection,
   postProcessing,
@@ -309,9 +312,12 @@ export function useExportImportController({
   }
 
   function handleExportProjectJson(): void {
-    const json = serializeDocument(documentModel)
+    const targetDoc = artworkStatsRef
+      ? withDocumentStats(documentModel, artworkStatsRef.current)
+      : documentModel
+    const json = serializeDocument(targetDoc)
     const blob = new Blob([json], { type: 'application/json' })
-    downloadBlob(blob, exportFilename(documentModel.meta.title, 'pxlb.json'))
+    downloadBlob(blob, exportFilename(targetDoc.meta.title, 'pxlb.json'))
     notify('Exported .pxlb.json project backup')
   }
 

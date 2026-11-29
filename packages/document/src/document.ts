@@ -22,6 +22,7 @@ import {
   type PixelBuffer,
 } from './pixel-buffer'
 import type {
+  ArtworkStats,
   Cel,
   Frame,
   FrameTag,
@@ -56,6 +57,31 @@ export interface CreateDocumentOptions extends OperationOptions {
   readonly paletteId?: Id
   readonly engineVersion?: string
   readonly now?: string
+  readonly stats?: Partial<ArtworkStats>
+}
+
+export const DEFAULT_ARTWORK_STATS: ArtworkStats = {
+  timeSpentSeconds: 0,
+  strokeCount: 0,
+  undoCount: 0,
+  redoCount: 0,
+}
+
+function clampStatUint32(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return 0
+  return Math.min(0xffffffff, Math.floor(value))
+}
+
+export function normalizeArtworkStats(stats?: Partial<ArtworkStats> | null): ArtworkStats {
+  if (stats === undefined || stats === null) {
+    return { ...DEFAULT_ARTWORK_STATS }
+  }
+  return {
+    timeSpentSeconds: clampStatUint32(stats.timeSpentSeconds),
+    strokeCount: clampStatUint32(stats.strokeCount),
+    undoCount: clampStatUint32(stats.undoCount),
+    redoCount: clampStatUint32(stats.redoCount),
+  }
 }
 
 export interface AddFrameOptions extends OperationOptions {
@@ -188,6 +214,7 @@ function cloneShell(doc: ProjectDocument): MutableProjectDocument {
     guides: [...doc.guides],
     symmetry: { ...doc.symmetry, axes: [...doc.symmetry.axes] },
     textObjects,
+    ...(doc.stats !== undefined ? { stats: { ...doc.stats } } : {}),
   }
 }
 
@@ -375,6 +402,7 @@ export function createDocument(options: CreateDocumentOptions = {}): ProjectDocu
     guides: [],
     symmetry: { x: false, y: false, axes: [] },
     textObjects: {},
+    stats: normalizeArtworkStats(options.stats),
   }
   assertValidDocument(doc)
   return doc

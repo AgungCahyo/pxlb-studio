@@ -1,4 +1,9 @@
-import { createPixelBufferFromBytes, type ProjectDocument } from '@pxlb/document'
+import {
+  createPixelBufferFromBytes,
+  normalizeArtworkStats,
+  type ArtworkStats,
+  type ProjectDocument,
+} from '@pxlb/document'
 
 const GALLERY_KEY = 'pxlb.studio.gallery.v1'
 const TRASH_KEY = 'pxlb.studio.trash.v1'
@@ -25,6 +30,7 @@ export interface SavedProjectEntry {
   readonly layerCount: number
   readonly frameCount: number
   readonly folderId?: string | null | undefined
+  readonly stats?: ArtworkStats
   readonly createdAt?: string
   readonly updatedAt: string
   readonly thumbnailUrl: string | null
@@ -116,7 +122,11 @@ export function deserializeDocument(json: string): ProjectDocument | null {
       }
     }
     Object.assign(cels, rebuilt)
-    return { ...parsed, cels }
+    return {
+      ...parsed,
+      cels,
+      ...(parsed.stats !== undefined ? { stats: normalizeArtworkStats(parsed.stats) } : {}),
+    }
   } catch {
     return null
   }
@@ -217,6 +227,7 @@ export function buildSavedProjectEntry(
     layerCount: doc.rootLayerIds.length,
     frameCount: doc.frames.length,
     folderId: existingFolderId ?? null,
+    stats: normalizeArtworkStats(doc.stats),
     createdAt: existingCreatedAt ?? doc.meta.createdAt ?? now,
     updatedAt: now,
     thumbnailUrl: renderThumbnailUrl(composite, doc.canvas.width, doc.canvas.height),

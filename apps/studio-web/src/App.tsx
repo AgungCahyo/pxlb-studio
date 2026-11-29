@@ -63,12 +63,15 @@ export default function App() {
     width,
     height,
     activeLayer,
+    artworkStats,
+    artworkStatsRef,
     commitDocument,
     handleUndo,
     handleRedo,
   } = useEditorHistory({
     setStatus: ws.setStatus,
     notify: ws.notify,
+    trackTimeActive: !ws.galleryOpen && !ws.newDocumentOpen,
   })
 
   const {
@@ -181,6 +184,7 @@ export default function App() {
     refreshStudioStorage,
     createFreshDocument,
     handleCreateDocument,
+    flushAutoSaveProject,
     handleSaveProject,
     handleOpenSavedProject,
     handleRestoreRecovery,
@@ -207,6 +211,7 @@ export default function App() {
   } = useStorageAndFileSync({
     documentModel,
     composite,
+    artworkStatsRef,
     autoSave: ws.prefs.autoSave,
     historyPastLength: history.past.length,
     setHistory,
@@ -392,6 +397,7 @@ export default function App() {
   } = useExportImportController({
     documentModel,
     composite,
+    artworkStatsRef,
     snapshot,
     selection: ws.selection,
     postProcessing: ws.postProcessing,
@@ -924,6 +930,9 @@ export default function App() {
           keyboardShortcuts={ws.prefs.keyboardShortcuts}
           draft={ws.draft}
           onOpenGallery={() => {
+            if (ws.prefs.autoSave && history.past.length > 0) {
+              flushAutoSaveProject()
+            }
             ws.setGalleryOpen(true)
             refreshStudioStorage()
           }}
@@ -973,6 +982,8 @@ export default function App() {
             prefs={ws.prefs}
             colorMode={documentModel.colorMode}
             uniqueColorCount={uniqueColorCount}
+            artworkTitle={documentModel.meta.title}
+            artworkStats={artworkStats}
             hasPersistedClipboard={hasPersistedClipboard}
             storageBackend={storageBackend}
             syncedFileName={syncedFileName}
