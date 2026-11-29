@@ -66,6 +66,7 @@ import {
   insertTilesetGapInDocument,
   removeTilesetGapInDocument,
   reorderTileInTileset,
+  reorderTilesBySlotsInDocument,
   resolveSelectedTilesForPlacement,
   resolveTilesetOrganization,
   selectTileForPlacement,
@@ -643,5 +644,68 @@ describe('Post-FX, Liquify, RotSprite, Drawing Enhancers, Tileset & Extended Exp
     const packed = updateTilesetOrganizationInDocument(gapRemoved, layerId, { arrangement: 'packed' })
     expect(packed.tilesets![tsId]!.arrangement).toBe('packed')
     expect(packed.tilesets![tsId]!.layoutSlots).toBeUndefined()
+  })
+
+  it('reorders tiles in Move (single & multi-tile) and Swap modes across Packed & Anywhere gap layouts with TilemapContent remap (TIL-ORG-002)', () => {
+    const base = createEditorDocument(32, 8, 'TilesetReorder')
+    const added = addLayer(base.document, {
+      name: 'Map',
+      kind: 'tilemap',
+      tilemapConfig: { tileWidth: 8, tileHeight: 8, wrapEdges: true, syncMatchingTiles: false },
+    })
+    const layerId = added.rootLayerIds[added.rootLayerIds.length - 1]!
+    const cel = findCel(added, layerId, added.activeFrameId)!
+    const w = createWorkingFromImmutable(cel.buffer)
+    w.writeByte(1 * 32 + 1, 2) // cell 0 -> tile id 0
+    w.writeByte(1 * 32 + 9, 3) // cell 1 -> tile id 1
+    w.writeByte(1 * 32 + 17, 4) // cell 2 -> tile id 2
+    w.writeByte(1 * 32 + 25, 5) // cell 3 -> tile id 3
+    const withBuf = {
+      ...added,
+      cels: { ...added.cels, [cel.id]: { ...cel, buffer: commitWorkingBuffer(w) } },
+    }
+    const ensured = ensureTilesetForTilemapLayer(withBuf, layerId)
+    const tsId = ensured.tileset.id
+    expect(ensured.tileset.tiles.map((t) => t.id)).toEqual([0, 1, 2, 3])
+    expect(findCel(ensured.document, layerId, ensured.document.activeFrameId)!.tilemapContent!.tileIndices).toEqual([
+      0, 1, 2, 3,
+    ])
+
+    // 1. Move mode (single tile): drag slot 0 -> slot 2 shifts tiles [1, 2] left -> [1, 2, 0, 3]
+    const movedSingle = reorderTilesBySlotsInDocument(ensured.document, layerId, 0, 2, { mode: 'move' })
+    expect(movedSingle.tilesets![tsId]!.tiles.map((t) => t.id)).toEqual([1, 2, 0, 3])
+    // Placed cells still point to their original artwork IDs (new indices: 0->2, 1->0, 2->1, 3->3)
+    expect(findCel(movedSingle, layerId, movedSingle.activeFrameId)!.tilemapContent!.tileIndices).toEqual([
+      2, 0, 1, 3,
+    ])
+
+    // 2. Swap mode: swap slot 0 and slot 3 -> in-between [2, 0] stay in place -> [3, 2, 0, 1]
+    const swapped = reorderTilesBySlotsInDocument(movedSingle, layerId, 0, 3, { mode: 'swap' })
+    expect(swapped.tilesets![tsId]!.tiles.map((t) => t.id)).toEqual([3, 2, 0, 1])
+    expect(findCel(swapped, layerId, swapped.activeFrameId)!.tilemapContent!.tileIndices).toEqual([
+      2, 3, 1, 0,
+    ])
+
+    // 3. Move mode (multi-tile selection): select slot 0 (id 3) & slot 2 (id 0), drag slot 0 onto slot 3 (id 1)
+    // Moves [3, 0] together after id 1 -> [2, 1, 3, 0]
+    const movedGroup = reorderTilesBySlotsInDocument(swapped, layerId, 0, 3, {
+      mode: 'move',
+      selectedTileIds: ['tile-3', 'tile-0'],
+    })
+    expect(movedGroup.tilesets![tsId]!.tiles.map((t) => t.id)).toEqual([2, 1, 3, 0])
+    expect(findCel(movedGroup, layerId, movedGroup.activeFrameId)!.tilemapContent!.tileIndices).toEqual([
+      3, 1, 0, 2,
+    ])
+
+    // 4. Anywhere mode with gap slot: insert gap at end -> [2, 1, 3, 0, null], swap slot 0 (id 2) with gap slot 4
+    const anywhere = updateTilesetOrganizationInDocument(movedGroup, layerId, { arrangement: 'anywhere' })
+    const withGap = insertTilesetGapInDocument(anywhere, layerId, 4)
+    expect(withGap.tilesets![tsId]!.layoutSlots).toEqual([2, 1, 3, 0, null])
+    const swappedWithGap = reorderTilesBySlotsInDocument(withGap, layerId, 0, 4, { mode: 'swap' })
+    expect(swappedWithGap.tilesets![tsId]!.layoutSlots).toEqual([null, 1, 3, 0, 2])
+    expect(swappedWithGap.tilesets![tsId]!.tiles.map((t) => t.id)).toEqual([1, 3, 0, 2])
+    expect(findCel(swappedWithGap, layerId, swappedWithGap.activeFrameId)!.tilemapContent!.tileIndices).toEqual([
+      2, 0, 3, 1,
+    ])
   })
 })

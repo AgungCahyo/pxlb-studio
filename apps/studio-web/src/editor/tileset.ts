@@ -1227,6 +1227,146 @@ export function reorderTileInTileset(
   return next
 }
 
+export type TileReorderMode = 'move' | 'swap'
+
+export interface ReorderTilesBySlotsOptions {
+  readonly mode?: TileReorderMode
+  readonly selectedTileIds?: readonly string[]
+}
+
+function parseAssetTileNumericId(tileIdStr: string): number | null {
+  const match = /^tile-(\d+)$/.exec(tileIdStr)
+  if (match !== null) return Number(match[1])
+  if (/^\d+$/.test(tileIdStr)) return Number(tileIdStr)
+  return null
+}
+
+/**
+ * Reorders one or multiple tiles by grid slot index using either Move (insert & shift)
+ * or Swap (trade two slots while keeping in-between positions unchanged), supporting both
+ * Packed and Anywhere (including gap slots) arrangements and remapping TilemapContent indices.
+ */
+export function reorderTilesBySlotsInDocument(
+  doc: ProjectDocument,
+  layerId: Id,
+  fromSlotIndex: number,
+  toSlotIndex: number,
+  options: ReorderTilesBySlotsOptions = {},
+): ProjectDocument {
+  const layer = doc.layers[layerId]
+  if (layer === undefined || layer.kind !== 'tilemap') return doc
+  const ensured = ensureTilesetForTilemapLayer(doc, layerId)
+  const workingDoc = ensured.document
+  const tileset = ensured.tileset
+  const tilesetId = tileset.id
+  if (tileset.tiles.length === 0) return doc
+
+  const isAnywhere = tileset.arrangement === 'anywhere'
+  const slots: (number | null)[] = isAnywhere
+    ? syncTilesetLayoutSlots(tileset.tiles, tileset.layoutSlots)
+    : tileset.tiles.map((t) => t.id)
+
+  if (
+    fromSlotIndex < 0 ||
+    toSlotIndex < 0 ||
+    fromSlotIndex >= slots.length ||
+    toSlotIndex >= slots.length ||
+    fromSlotIndex === toSlotIndex
+  ) {
+    return doc
+  }
+
+  const sourceTileId = slots[fromSlotIndex]
+  if (sourceTileId === null || sourceTileId === undefined) return doc
+
+  const mode: TileReorderMode = options.mode ?? 'move'
+  let nextSlots: (number | null)[]
+
+  if (mode === 'swap') {
+    nextSlots = [...slots]
+    const targetVal = nextSlots[toSlotIndex]!
+    nextSlots[toSlotIndex] = sourceTileId
+    nextSlots[fromSlotIndex] = targetVal
+  } else {
+    const validSelectedIds = new Set<number>()
+    for (const idStr of options.selectedTileIds ?? []) {
+      const numeric = parseAssetTileNumericId(idStr)
+      if (numeric !== null) validSelectedIds.add(numeric)
+    }
+    const movingIds =
+      validSelectedIds.size > 1 && validSelectedIds.has(sourceTileId)
+        ? validSelectedIds
+        : new Set<number>([sourceTileId])
+
+    // If destination itself is inside the moving group, only anchor against non-moving slots if any exist
+    const movingSlots: number[] = []
+    const beforeOrAt: (number | null)[] = []
+    const after: (number | null)[] = []
+
+    slots.forEach((slotVal, slotIdx) => {
+      if (slotVal !== null && movingIds.has(slotVal)) {
+        movingSlots.push(slotVal)
+        return
+      }
+      if (toSlotIndex > fromSlotIndex) {
+        if (slotIdx <= toSlotIndex) beforeOrAt.push(slotVal)
+        else after.push(slotVal)
+      } else {
+        if (slotIdx < toSlotIndex) beforeOrAt.push(slotVal)
+        else after.push(slotVal)
+      }
+    })
+
+    if (movingSlots.length === 0) return doc
+    nextSlots = [...beforeOrAt, ...movingSlots, ...after]
+  }
+
+  // Check if slot layout actually changed
+  const slotsChanged =
+    nextSlots.length !== slots.length || nextSlots.some((val, idx) => val !== slots[idx])
+  if (!slotsChanged) return doc
+
+  const tileById = new Map<number, TilesetTile>()
+  tileset.tiles.forEach((t) => tileById.set(t.id, t))
+
+  const nextTiles: TilesetTile[] = []
+  for (const slotVal of nextSlots) {
+    if (slotVal === null) continue
+    const found = tileById.get(slotVal)
+    if (found !== undefined) nextTiles.push(found)
+  }
+  if (nextTiles.length !== tileset.tiles.length) return doc
+
+  const idToNewIdx = new Map<number, number>()
+  nextTiles.forEach((t, idx) => idToNewIdx.set(t.id, idx))
+  const oldToNew = new Map<number, number>()
+  tileset.tiles.forEach((t, oldIdx) => {
+    oldToNew.set(oldIdx, idToNewIdx.get(t.id) ?? oldIdx)
+  })
+
+  let next = setDocumentTileset(workingDoc, {
+    ...tileset,
+    tiles: nextTiles,
+    ...(isAnywhere ? { layoutSlots: nextSlots } : {}),
+  })
+
+  for (const docLayer of Object.values(next.layers)) {
+    if (docLayer.kind !== 'tilemap' || docLayer.tilesetId !== tilesetId) continue
+    for (const frame of next.frames) {
+      const cel = findCel(next, docLayer.id, frame.id)
+      if (cel?.tilemapContent === undefined) continue
+      const mapped = cel.tilemapContent.tileIndices.map((idx) =>
+        idx === UNASSIGNED_TILE_INDEX ? idx : (oldToNew.get(idx) ?? idx),
+      )
+      next = setCelTilemapContent(next, cel.id, {
+        ...cel.tilemapContent,
+        tileIndices: mapped,
+      })
+    }
+  }
+  return next
+}
+
 export function selectTileForPlacement(
   selectedTileIndices: readonly number[],
   mode: TilePlacementMode,

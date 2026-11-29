@@ -72,6 +72,7 @@ import {
   insertTilesetGapInDocument,
   removeTilesetGapInDocument,
   reorderTileInTileset,
+  reorderTilesBySlotsInDocument,
   resolveTilesetOrganization,
   syncTilesetLayoutSlots,
   tilesetTileToExtractedTile,
@@ -1055,6 +1056,63 @@ export function SecondaryToolsModalStack({
             targetIdx,
           )
           commitDocument({ ...historyRef.current.present, document: reordered }, 'Reorder tileset tile')
+        }}
+        onReorderTilesBySlots={(fromSlotIndex, toSlotIndex, mode, selIds) => {
+          if (activeLayer === undefined || activeLayer.kind !== 'tilemap') return
+          const current = historyRef.current.present
+          const ensured = ensureTilesetForTilemapLayer(current.document, activeLayer.id)
+          const canonicalSelIds = selIds
+            .map((idStr) => {
+              if (ensured.tileset.tiles.some((t) => `tile-${t.id}` === idStr)) {
+                return idStr
+              }
+              const oldTileIdx = tilesetTiles.findIndex((t) => t.id === idStr)
+              if (oldTileIdx >= 0 && ensured.tileset.tiles[oldTileIdx] !== undefined) {
+                return `tile-${ensured.tileset.tiles[oldTileIdx]!.id}`
+              }
+              return idStr
+            })
+            .filter((idStr, idx, arr) => arr.indexOf(idStr) === idx)
+          const reordered = reorderTilesBySlotsInDocument(
+            ensured.document,
+            activeLayer.id,
+            fromSlotIndex,
+            toSlotIndex,
+            { mode, selectedTileIds: canonicalSelIds },
+          )
+          if (reordered === current.document) return
+          if (canonicalSelIds.some((idStr, i) => idStr !== selIds[i])) {
+            setSelectedTileIds(canonicalSelIds)
+          }
+          commitDocument(
+            { ...current, document: reordered },
+            mode === 'swap' ? 'Swap tileset slots' : 'Move tileset tile(s)',
+          )
+          const updatedLayer = reordered.layers[activeLayer.id]
+          const updatedTs = updatedLayer?.tilesetId
+            ? reordered.tilesets?.[updatedLayer.tilesetId]
+            : undefined
+          if (activeTile !== null && updatedTs !== undefined) {
+            const targetActiveId = canonicalSelIds.length === 1 && canonicalSelIds[0] ? canonicalSelIds[0] : activeTile.id
+            const nextIdx = updatedTs.tiles.findIndex(
+              (t) =>
+                `tile-${t.id}` === targetActiveId ||
+                `tile-${t.id}` === activeTile.id ||
+                String(t.id) === activeTile.id ||
+                t.signature === activeTile.signature,
+            )
+            if (nextIdx >= 0) {
+              setActiveTile(
+                tilesetTileToExtractedTile(
+                  updatedTs.tiles[nextIdx]!,
+                  nextIdx,
+                  reordered,
+                  updatedTs.tileWidth,
+                  updatedTs.tileHeight,
+                ),
+              )
+            }
+          }
         }}
         onToggleAutoNewTiles={setAutoNewTiles}
         onUpdateConfig={(cfg) => {

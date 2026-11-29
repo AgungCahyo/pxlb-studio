@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import type { ProjectDocument, TilemapLayerConfig, TilesetArrangement, TilesetTile } from '@pxlb/document'
 import { Icon } from '../icons'
 import {
@@ -10,6 +10,7 @@ import {
   sanitizeTilesetName,
   type ExtractedTile,
   type TilePlacementMode,
+  type TileReorderMode,
 } from '../tileset'
 import { formatDisplayIndex } from '../config/workspaceDefaults'
 import { hexToRgb } from '../model'
@@ -42,6 +43,12 @@ interface TilesetPanelProps {
   readonly onInsertGap?: (afterSlotIndex?: number) => void
   readonly onRemoveGap?: (slotIndex: number) => void
   readonly onReorderTile?: (tileId: string, delta: -1 | 1) => void
+  readonly onReorderTilesBySlots?: (
+    fromSlotIndex: number,
+    toSlotIndex: number,
+    mode: TileReorderMode,
+    selectedTileIds: readonly string[],
+  ) => void
   readonly onToggleAutoNewTiles: (val: boolean) => void
   readonly onUpdateConfig: (cfg: TilemapLayerConfig) => void
   readonly onAddEmptyTile: () => void
@@ -85,7 +92,7 @@ function TilePreviewThumb({
     return canvas.toDataURL('image/png')
   }, [tile, paletteColors])
 
-  return <img src={dataUrl} alt={tile.id} className="tile-thumb-img" />
+  return <img src={dataUrl} alt={tile.id} className="tile-thumb-img" draggable={false} />
 }
 
 export function TilesetPanel({
@@ -114,6 +121,7 @@ export function TilesetPanel({
   onInsertGap,
   onRemoveGap,
   onReorderTile,
+  onReorderTilesBySlots,
   onToggleAutoNewTiles,
   onUpdateConfig,
   onAddEmptyTile,
@@ -125,13 +133,30 @@ export function TilesetPanel({
   onClose,
 }: TilesetPanelProps) {
   const [multiPick, setMultiPick] = useState(false)
+  const [reorderMode, setReorderMode] = useState<TileReorderMode>('move')
   const [renaming, setRenaming] = useState(false)
   const [nameDraft, setNameDraft] = useState(tilesetName)
   const [colsDraft, setColsDraft] = useState(String(clampTilesPerRow(tilesPerRow)))
   const [position, setPosition] = useState<{ x: number; y: number } | null>(null)
   const [dimWidthDraft, setDimWidthDraft] = useState(String(config.tileWidth))
   const [dimHeightDraft, setDimHeightDraft] = useState(String(config.tileHeight))
+  const [tileDragState, setTileDragState] = useState<{
+    readonly startSlot: number
+    readonly draggingTileId: string
+    readonly hoverSlot: number | null
+  } | null>(null)
   const dragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null)
+  const tileDragRef = useRef<{
+    pointerId: number
+    startSlot: number
+    draggingTileId: string
+    startX: number
+    startY: number
+    active: boolean
+    hoverSlot: number | null
+  } | null>(null)
+  const gridRef = useRef<HTMLDivElement | null>(null)
+  const suppressTileClickRef = useRef(false)
   const importInputRef = useRef<HTMLInputElement | null>(null)
   const nameInputRef = useRef<HTMLInputElement | null>(null)
 
@@ -157,6 +182,34 @@ export function TilesetPanel({
     }
   }, [renaming])
 
+  const latestReorderRef = useRef({
+    onReorderTilesBySlots,
+    reorderMode,
+    selectedTileIds,
+  })
+  latestReorderRef.current = {
+    onReorderTilesBySlots,
+    reorderMode,
+    selectedTileIds,
+  }
+  const activeWindowDragCleanupRef = useRef<(() => void) | null>(null)
+
+  useEffect(() => {
+    if (!open) {
+      activeWindowDragCleanupRef.current?.()
+      activeWindowDragCleanupRef.current = null
+      tileDragRef.current = null
+      setTileDragState(null)
+    }
+  }, [open])
+
+  useEffect(() => {
+    return () => {
+      activeWindowDragCleanupRef.current?.()
+      activeWindowDragCleanupRef.current = null
+    }
+  }, [])
+
   if (!open) return null
 
   const activeSig = activeTile ? activeTile.signature : ''
@@ -164,6 +217,107 @@ export function TilesetPanel({
   const activeIdx = activeTile ? tiles.findIndex((t) => t.id === activeTile.id) : -1
   const resolvedCols = clampTilesPerRow(tilesPerRow)
   const gridCells = buildTilesetGridCells(tiles, arrangement, layoutSlots, assetTiles)
+  const activeSlotIdx = activeTile
+    ? gridCells.findIndex((cell) => cell.kind === 'tile' && cell.tile.id === activeTile.id)
+    : -1
+
+  function findTilesetSlotAtPoint(clientX: number, clientY: number): number | null {
+    const gridEl = gridRef.current
+    if (gridEl === null) return null
+    const slotEls = gridEl.querySelectorAll<HTMLElement>('[data-tileset-slot]')
+    for (const el of slotEls) {
+      const rect = el.getBoundingClientRect()
+      if (clientX >= rect.left && clientX <= rect.right && clientY >= rect.top && clientY <= rect.bottom) {
+        const raw = el.dataset.tilesetSlot
+        if (raw !== undefined && /^\d+$/.test(raw)) {
+          return Number(raw)
+        }
+      }
+    }
+    return null
+  }
+
+  function handleTilePointerDown(
+    event: ReactPointerEvent<HTMLButtonElement>,
+    slotIndex: number,
+    tileId: string,
+  ): void {
+    if (event.button !== 0 && event.pointerType === 'mouse') return
+    if (onReorderTilesBySlots === undefined) return
+    suppressTileClickRef.current = false
+    activeWindowDragCleanupRef.current?.()
+
+    tileDragRef.current = {
+      pointerId: event.pointerId,
+      startSlot: slotIndex,
+      draggingTileId: tileId,
+      startX: event.clientX,
+      startY: event.clientY,
+      active: false,
+      hoverSlot: slotIndex,
+    }
+
+    const onWindowPointerMove = (moveEvent: PointerEvent) => {
+      const st = tileDragRef.current
+      if (st === null || st.pointerId !== moveEvent.pointerId) return
+      if (!st.active) {
+        if (Math.hypot(moveEvent.clientX - st.startX, moveEvent.clientY - st.startY) < 6) return
+        st.active = true
+      }
+      const nextHover = findTilesetSlotAtPoint(moveEvent.clientX, moveEvent.clientY)
+      st.hoverSlot = nextHover
+      setTileDragState({
+        startSlot: st.startSlot,
+        draggingTileId: st.draggingTileId,
+        hoverSlot: nextHover,
+      })
+    }
+
+    const cleanupListeners = () => {
+      window.removeEventListener('pointermove', onWindowPointerMove)
+      window.removeEventListener('pointerup', onWindowPointerUp)
+      window.removeEventListener('pointercancel', onWindowPointerCancel)
+      activeWindowDragCleanupRef.current = null
+    }
+
+    const onWindowPointerUp = (upEvent: PointerEvent) => {
+      const st = tileDragRef.current
+      if (st !== null && st.pointerId !== upEvent.pointerId) return
+      cleanupListeners()
+      tileDragRef.current = null
+      setTileDragState(null)
+      if (st === null || !st.active) return
+
+      suppressTileClickRef.current = true
+      window.setTimeout(() => {
+        suppressTileClickRef.current = false
+      }, 0)
+
+      const targetSlot = findTilesetSlotAtPoint(upEvent.clientX, upEvent.clientY) ?? st.hoverSlot
+      if (targetSlot !== null && targetSlot !== st.startSlot) {
+        const latest = latestReorderRef.current
+        latest.onReorderTilesBySlots?.(
+          st.startSlot,
+          targetSlot,
+          latest.reorderMode,
+          latest.selectedTileIds,
+        )
+      }
+    }
+
+    const onWindowPointerCancel = (cancelEvent: PointerEvent) => {
+      const st = tileDragRef.current
+      if (st !== null && st.pointerId !== cancelEvent.pointerId) return
+      cleanupListeners()
+      tileDragRef.current = null
+      setTileDragState(null)
+    }
+
+    window.addEventListener('pointermove', onWindowPointerMove)
+    window.addEventListener('pointerup', onWindowPointerUp)
+    window.addEventListener('pointercancel', onWindowPointerCancel)
+    activeWindowDragCleanupRef.current = cleanupListeners
+  }
 
   function commitTileDimensions(nextWStr: string, nextHStr: string) {
     const parsedW = Math.max(1, Math.min(256, Math.round(Number(nextWStr) || config.tileWidth)))
@@ -379,14 +533,20 @@ export function TilesetPanel({
               {label}
             </button>
           ))}
-          {onReorderTile && activeTile ? (
+          {(onReorderTilesBySlots || onReorderTile) && activeTile ? (
             <div className="head-actions">
               <button
                 type="button"
                 className="mini-button"
                 aria-label="Move tile earlier"
-                disabled={activeIdx <= 0}
-                onClick={() => onReorderTile(activeTile.id, -1)}
+                disabled={onReorderTilesBySlots ? activeSlotIdx <= 0 : activeIdx <= 0}
+                onClick={() => {
+                  if (onReorderTilesBySlots && activeSlotIdx > 0) {
+                    onReorderTilesBySlots(activeSlotIdx, activeSlotIdx - 1, reorderMode, selectedTileIds)
+                  } else {
+                    onReorderTile?.(activeTile.id, -1)
+                  }
+                }}
               >
                 <Icon name="left" />
               </button>
@@ -394,8 +554,18 @@ export function TilesetPanel({
                 type="button"
                 className="mini-button"
                 aria-label="Move tile later"
-                disabled={activeIdx < 0 || activeIdx >= tiles.length - 1}
-                onClick={() => onReorderTile(activeTile.id, 1)}
+                disabled={
+                  onReorderTilesBySlots
+                    ? activeSlotIdx < 0 || activeSlotIdx >= gridCells.length - 1
+                    : activeIdx < 0 || activeIdx >= tiles.length - 1
+                }
+                onClick={() => {
+                  if (onReorderTilesBySlots && activeSlotIdx >= 0 && activeSlotIdx < gridCells.length - 1) {
+                    onReorderTilesBySlots(activeSlotIdx, activeSlotIdx + 1, reorderMode, selectedTileIds)
+                  } else {
+                    onReorderTile?.(activeTile.id, 1)
+                  }
+                }}
               >
                 <Icon name="right" />
               </button>
@@ -475,11 +645,44 @@ export function TilesetPanel({
         </div>
       ) : null}
 
+      {onReorderTilesBySlots ? (
+        <div className="tileset-reorder-row">
+          <span className="tileset-reorder-label">Reorder</span>
+          <div className="tileset-reorder-group" role="group" aria-label="Tile reorder mode">
+            {(
+              [
+                ['move', 'Move'],
+                ['swap', 'Swap'],
+              ] as const
+            ).map(([mode, label]) => (
+              <button
+                key={mode}
+                type="button"
+                aria-pressed={reorderMode === mode}
+                className={`mini-toggle ${reorderMode === mode ? 'active' : ''}`}
+                data-testid={`tileset-reorder-${mode}`}
+                title={
+                  mode === 'move'
+                    ? 'Drag tile(s) to move and shift in-between tiles'
+                    : 'Drag tile onto target slot to swap positions'
+                }
+                onClick={() => setReorderMode(mode)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
       <div
-        className="tileset-grid"
+        ref={gridRef}
+        className={`tileset-grid ${tileDragState !== null ? 'reordering' : ''}`}
         data-testid="tileset-grid"
         data-arrangement={arrangement}
         data-columns={resolvedCols}
+        data-reordering={tileDragState !== null ? 'true' : 'false'}
+        data-reorder-mode={reorderMode}
         style={{ gridTemplateColumns: `repeat(${resolvedCols}, minmax(0, 1fr))` }}
       >
         {gridCells.length === 0 ? (
@@ -487,13 +690,19 @@ export function TilesetPanel({
         ) : (
           gridCells.map((cell) => {
             if (cell.kind === 'gap') {
+              const isGapDropTarget =
+                tileDragState !== null &&
+                tileDragState.hoverSlot === cell.slotIndex &&
+                tileDragState.startSlot !== cell.slotIndex
               return (
                 <button
                   key={`gap-${cell.slotIndex}`}
                   type="button"
-                  className="tile-gap-slot"
+                  className={`tile-gap-slot ${isGapDropTarget ? `tile-drop-target tile-drop-${reorderMode}` : ''}`}
                   data-testid={`tileset-gap-${cell.slotIndex}`}
-                  title="Empty alignment gap (click to remove)"
+                  data-tileset-slot={cell.slotIndex}
+                  data-drop-target={isGapDropTarget ? 'true' : undefined}
+                  title="Empty alignment gap (click to remove or drop tile here)"
                   aria-label={`Remove empty gap at slot ${cell.slotIndex + 1}`}
                   onClick={() => onRemoveGap?.(cell.slotIndex)}
                 >
@@ -508,19 +717,39 @@ export function TilesetPanel({
                 ? selectedIdSet.has(tile.id)
                 : tile.signature === activeSig
             const selOrder = selectedIdSet.size > 1 ? selectedTileIds.indexOf(tile.id) : -1
+            const isDraggingSource =
+              tileDragState !== null &&
+              (tileDragState.startSlot === cell.slotIndex ||
+                (reorderMode === 'move' &&
+                  selectedIdSet.size > 1 &&
+                  selectedIdSet.has(tileDragState.draggingTileId) &&
+                  selectedIdSet.has(tile.id)))
+            const isDropTarget =
+              tileDragState !== null &&
+              tileDragState.hoverSlot === cell.slotIndex &&
+              !isDraggingSource
             return (
               <button
                 key={tile.id}
                 type="button"
                 data-testid={`tileset-tile-${tIdx}`}
+                data-tileset-slot={cell.slotIndex}
                 data-selected={isSelected ? 'true' : 'false'}
-                className={`tile-swatch ${isSelected ? 'active' : ''}`}
+                data-drop-target={isDropTarget ? 'true' : undefined}
+                className={`tile-swatch ${isSelected ? 'active' : ''} ${isDraggingSource ? 'tile-dragging' : ''} ${isDropTarget ? `tile-drop-target tile-drop-${reorderMode}` : ''}`}
                 title={
                   selOrder >= 0
                     ? `Tile #${formatDisplayIndex(tIdx, indicesStartAtZero)} (${tile.firstGridX}, ${tile.firstGridY}) · Selected #${selOrder + 1}`
                     : `Tile #${formatDisplayIndex(tIdx, indicesStartAtZero)} (${tile.firstGridX}, ${tile.firstGridY})`
                 }
+                draggable={false}
+                onDragStart={(e) => e.preventDefault()}
+                onPointerDown={(e) => handleTilePointerDown(e, cell.slotIndex, tile.id)}
                 onClick={(e) => {
+                  if (suppressTileClickRef.current) {
+                    suppressTileClickRef.current = false
+                    return
+                  }
                   if (onSelectTiles && (multiPick || e.shiftKey || e.metaKey || e.ctrlKey)) {
                     const validIds = new Set(tiles.map((t) => t.id))
                     const rawBaseIds =

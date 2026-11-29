@@ -1992,6 +1992,101 @@ test.describe('expectation interface shell', () => {
     await page.getByTestId('tileset-arrangement-packed').click()
     await expect(page.getByTestId('tileset-arrangement-packed')).toHaveAttribute('aria-pressed', 'true')
   })
+
+  test('TIL-ORG-002: drag-and-drop tile reorder supports Move (single & multi-tile) and Swap modes including Anywhere gaps while preserving tilemap visuals', async ({
+    page,
+  }) => {
+    await openEditor(page)
+
+    // 1. Add a tilemap layer and paint 3 distinct tiles in row 0: RED (tile-0), BLUE (tile-1), GREEN (tile-2)
+    await page.getByTestId('add-layer-types').click()
+    await page.getByTestId('add-layer-tilemap').click()
+    const RED = [229, 72, 77, 255] as const
+    const BLUE = [62, 99, 221, 255] as const
+    const GREEN = [48, 164, 108, 255] as const
+    await page.getByTestId('active-color').fill('#e5484d')
+    await clickPixel(page, 4, 4)
+    await page.getByTestId('active-color').fill('#3e63dd')
+    await clickPixel(page, 12, 4)
+    await page.getByTestId('active-color').fill('#30a46c')
+    await clickPixel(page, 20, 4)
+
+    // 2. Open Tileset Panel and verify initial order and Move default
+    await page.getByTestId('additional-tools').click()
+    await page.getByRole('button', { name: 'Tileset Panel' }).click()
+    await expect(page.getByTestId('tileset-reorder-move')).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByTestId('tileset-reorder-swap')).toHaveAttribute('aria-pressed', 'false')
+    const redSrc = await page.getByTestId('tileset-tile-0').locator('img').getAttribute('src')
+    const blueSrc = await page.getByTestId('tileset-tile-1').locator('img').getAttribute('src')
+    const greenSrc = await page.getByTestId('tileset-tile-2').locator('img').getAttribute('src')
+    expect(redSrc).toBeTruthy()
+    expect(blueSrc).toBeTruthy()
+    expect(greenSrc).toBeTruthy()
+    expect(new Set([redSrc, blueSrc, greenSrc]).size).toBe(3)
+
+    async function dragTilesetSlot(fromTestId: string, toTestId: string) {
+      const fromEl = page.getByTestId(fromTestId)
+      const toEl = page.getByTestId(toTestId)
+      const srcBox = await fromEl.boundingBox()
+      const dstBox = await toEl.boundingBox()
+      expect(srcBox).not.toBeNull()
+      expect(dstBox).not.toBeNull()
+      await page.mouse.move(srcBox!.x + srcBox!.width / 2, srcBox!.y + srcBox!.height / 2)
+      await page.mouse.down()
+      await page.mouse.move(dstBox!.x + dstBox!.width / 2, dstBox!.y + dstBox!.height / 2, {
+        steps: 10,
+      })
+      await expect(toEl).toHaveAttribute('data-drop-target', 'true')
+      await page.mouse.up()
+    }
+
+    // 3. Move mode (single tile): drag slot 0 (RED) onto slot 2 (GREEN) -> [BLUE, GREEN, RED]
+    await dragTilesetSlot('tileset-tile-0', 'tileset-tile-2')
+    await expect(page.getByTestId('tileset-tile-0').locator('img')).toHaveAttribute('src', blueSrc!)
+    await expect(page.getByTestId('tileset-tile-1').locator('img')).toHaveAttribute('src', greenSrc!)
+    await expect(page.getByTestId('tileset-tile-2').locator('img')).toHaveAttribute('src', redSrc!)
+
+    // Canvas visuals remain accurate after tileset reorder, and stamping #1 (BLUE) stamps BLUE
+    await expectPixel(page, 4, 4, RED)
+    await expectPixel(page, 12, 4, BLUE)
+    await expectPixel(page, 20, 4, GREEN)
+    await page.getByTestId('tileset-tile-0').click()
+    await clickPixel(page, 4, 12)
+    await expectPixel(page, 4, 12, BLUE)
+
+    // 4. Swap mode: switch to Swap and drag slot 0 (BLUE) onto slot 2 (RED) -> [RED, GREEN, BLUE]
+    await page.getByTestId('tileset-reorder-swap').click()
+    await expect(page.getByTestId('tileset-reorder-swap')).toHaveAttribute('aria-pressed', 'true')
+    await dragTilesetSlot('tileset-tile-0', 'tileset-tile-2')
+    await expect(page.getByTestId('tileset-tile-0').locator('img')).toHaveAttribute('src', redSrc!)
+    await expect(page.getByTestId('tileset-tile-1').locator('img')).toHaveAttribute('src', greenSrc!)
+    await expect(page.getByTestId('tileset-tile-2').locator('img')).toHaveAttribute('src', blueSrc!)
+
+    // 5. Move mode with multi-selection: select tile 0 (RED) & tile 2 (BLUE), drag tile 0 onto tile 1 (GREEN) -> [GREEN, RED, BLUE]
+    await page.getByTestId('tileset-reorder-move').click()
+    await page.getByTestId('tileset-tile-0').click()
+    await page.getByTestId('tileset-multi-pick').click()
+    await page.getByTestId('tileset-tile-2').click()
+    await expect(page.getByTestId('tileset-multi-pick')).toHaveText('Multi (2)')
+    await dragTilesetSlot('tileset-tile-0', 'tileset-tile-1')
+    await expect(page.getByTestId('tileset-tile-0').locator('img')).toHaveAttribute('src', greenSrc!)
+    await expect(page.getByTestId('tileset-tile-1').locator('img')).toHaveAttribute('src', redSrc!)
+    await expect(page.getByTestId('tileset-tile-2').locator('img')).toHaveAttribute('src', blueSrc!)
+
+    // 6. Anywhere gap swap: add trailing gap at slot 3, switch to Swap, drag tile-0-pos (GREEN) onto gap-3 -> gap moves to slot 0
+    await page.getByTestId('tileset-multi-pick').click()
+    await page.getByTestId('tileset-tile-2').click()
+    await page.getByTestId('tileset-arrangement-anywhere').click()
+    await page.getByTestId('tileset-add-gap').click()
+    await expect(page.getByTestId('tileset-gap-3')).toBeVisible()
+
+    await page.getByTestId('tileset-reorder-swap').click()
+    await dragTilesetSlot('tileset-tile-0', 'tileset-gap-3')
+    await expect(page.getByTestId('tileset-gap-0')).toBeVisible()
+    await expect(page.getByTestId('tileset-tile-0').locator('img')).toHaveAttribute('src', redSrc!)
+    await expect(page.getByTestId('tileset-tile-1').locator('img')).toHaveAttribute('src', blueSrc!)
+    await expect(page.getByTestId('tileset-tile-2').locator('img')).toHaveAttribute('src', greenSrc!)
+  })
 })
 
 

@@ -10,7 +10,7 @@
 
 ### Documented Claims
 1. **Foundation (`M0`–`M2.0-R1`)**: Core packages `@pxlb/document` and `@pxlb/engine` implement the immutable `ProjectDocument`, `PixelBuffer` (with `Indexed8` and `RGBA8`), `WorkingPixelBuffer` region operations, `Indexed8 ↔ RGBA8` conversion, linked-cel copy-on-write unlinking, and boundary enforcement (`README.md`, `SYSTEM_ARCHITECTURE.md`, `M2_0_EDITOR.md`).
-2. **Post-M2 Feature Expansion & Parity Sprint**: `docs/implementation/FEATURE-IMPLEMENTATION-TRACKER.md` lists **314** Pixquare-parity features, currently reconciled to **275 `IMPLEMENTED`**, **13 `VERIFIED`**, **26 `PENDING`**, **0 `IN_PROGRESS`**, **0 `BLOCKED`**.
+2. **Post-M2 Feature Expansion & Parity Sprint**: `docs/implementation/FEATURE-IMPLEMENTATION-TRACKER.md` lists **314** Pixquare-parity features, currently reconciled to **275 `IMPLEMENTED`**, **14 `VERIFIED`**, **25 `PENDING`**, **0 `IN_PROGRESS`**, **0 `BLOCKED`**.
 3. **`App.tsx` Modular Refactoring**: `docs/architecture/APP-TSX-REFACTORING-PLAN.md` proposed a 6-wave extraction of the 9,459-line `App.tsx` monolith into typed config, utils, state hooks, controllers, interaction hooks, and workspace components.
 4. **Panel Interaction Bugfix**: `docs/bugfix/PANEL-INTERACTION-BUGFIX-REPORT.md` documents fixes for draggable panel close buttons, independent bottom-dock panel expansion, and expanded-panel pointer hit-testing (`FloatingPanels.tsx`, `ColorPickerModal.tsx`, `HandyJoystick.tsx`, `TimelinePanel.tsx`, `styles.css`, `e2e/panel-interactions.spec.ts`).
 
@@ -40,7 +40,7 @@
 
 ## B. Verified Implementations
 
-### 1. Thirteen Formally `VERIFIED` Features (Confirmed End-to-End)
+### 1. Fourteen Formally `VERIFIED` Features (Confirmed End-to-End)
 1. **`ANI-FRM-008` — 0-based vs 1-based Frame & Tile Indices Toggle**
    - **Code**: `apps/studio-web/src/editor/config/workspaceDefaults.ts` (`normalizeIndicesStartAtZero`, `formatDisplayIndex`, `DEFAULT_PREFS.indicesStartAtZero`), `SettingsModal.tsx` (`indicesStartAtZero`, `settings-indices-start-at-zero`), `TimelinePanel.tsx` (`timeline-frame-counter`, frame tabs, tag pill tooltips), `LayerDialogs.tsx` (`FrameContextMenuPopover`, `FrameTagPopover` From/To offset conversion), `TilesetPanel.tsx` (`#0/#1` badges & tooltips), `SecondaryToolsModalStack.tsx` (`computeActiveTilesetTiles` fallback config), `model.ts` (`addLayerAboveActive` default `8×8` `tilemapConfig`), `App.tsx`.
    - **Verification**: Unit tests in `apps/studio-web/src/editor/wave1.test.ts:331` (`ANI-FRM-008`) + Playwright E2E test in `apps/studio-web/e2e/editor.spec.ts:1763` (`ANI-FRM-008`) both passed; documentation exists at `docs/features/animation/frames/ANI-FRM-008-zero-based-frame-and-tile-indices.md`.
@@ -80,6 +80,9 @@
 13. **`TIL-ORG-001` — Tileset Naming, Packed vs Anywhere Layout & Tiles per Row**
    - **Code**: `packages/document/src/{types.ts,document.ts,validation.ts}` (`TilesetArrangement`, `layoutSlots`, `TILESET_NAME`/`TILESET_COLUMNS`/`TILESET_ARRANGEMENT`/`TILESET_LAYOUT_SLOT` validation), `apps/studio-web/src/editor/tileset.ts` (`buildTilesetGridCells`, `resolveTilesetOrganization`, `updateTilesetOrganizationInDocument`, `insertTilesetGapInDocument`, `removeTilesetGapInDocument`, `syncTilesetLayoutSlots`, gap-aware `exportTilesetPngBlob`), `pxFormat.ts` (`.px` binary encode/decode for `arrangement` & `layoutSlots`), `TilesetPanel.tsx` (inline rename, `Packed`/`Anywhere`, `+ Gap`, removable gap slots, `Cols 1..16`), `SecondaryToolsModalStack.tsx`, `styles.css`.
    - **Verification**: Unit tests in `packages/document/src/validation.test.ts:102` and `apps/studio-web/src/editor/pixquareTools.test.ts:577` + Playwright E2E test in `apps/studio-web/e2e/editor.spec.ts:1911` (`TIL-ORG-001`) all passed; documentation exists at `docs/features/tileset/TIL-ORG-001-tileset-naming-layout-and-columns.md`.
+14. **`TIL-ORG-002` — Drag-and-drop Tile Reorder (Move vs Swap modes)**
+   - **Code**: `apps/studio-web/src/editor/tileset.ts` (`TileReorderMode`, `reorderTilesBySlotsInDocument` supporting single & multi-pick Move, Swap across `Packed` & `Anywhere` gap slots, and `TilemapContent.tileIndices` remapping), `TilesetPanel.tsx` (Reorder `Move`/`Swap` toggles, window-tracked pointer drag-and-drop with 6px threshold, native image drag suppression, Move/Swap drop indicators), `SecondaryToolsModalStack.tsx` (materialization + multi-pick canonical ID sync + undo history), `styles.css`.
+   - **Verification**: Unit test in `apps/studio-web/src/editor/pixquareTools.test.ts:649` (`TIL-ORG-002`) + Playwright E2E test in `apps/studio-web/e2e/editor.spec.ts:1996` (`TIL-ORG-002`) both passed; documentation exists at `docs/features/tileset/TIL-ORG-002-drag-and-drop-tile-reorder.md`.
 
 ### 2. Core Baseline Verified by Passing Unit + E2E Suites
 - **Document & Engine Foundation**: `PixelBuffer` immutability, IDs, document validation, linked-cel copy-on-write, `Indexed8` / `RGBA8` semantics, region read/write/copy/clear/clipping, `Indexed8 ↔ RGBA8` conversion (`packages/document`, `packages/engine`).
@@ -93,11 +96,8 @@
 
 Inspection of actual UI/controller code vs `FEATURE-IMPLEMENTATION-TRACKER.md` reveals several features marked either `PENDING` or `IMPLEMENTED` that are **partially implemented**:
 
-1. **`TIL-ORG-002` — Tile Reorder (Marked `PENDING` in tracker)**
-   - **Implemented in code**: Delta button reordering (`onReorderTile`) in `TilesetPanel.tsx:229-250` and `SecondaryToolsModalStack.tsx:963-979` via `reorderTileInTileset`.
-   - **Missing**: Drag-and-drop tile reordering with explicit Move vs Swap modes, tests, and docs (depends on `TIL-ORG-001`).
-3. **`TIL-IMP-003` — Import Tileset (Marked `PENDING` in tracker)**
-   - **Implemented in code**: PNG tilesheet import (`importTilesetFromRgba`) in `TilesetPanel.tsx:382-404` and `SecondaryToolsModalStack.tsx:1058-1075`.
+1. **`TIL-IMP-003` — Import Tileset (Marked `PENDING` in tracker)**
+   - **Implemented in code**: PNG tilesheet import (`importTilesetFromRgba`) in `TilesetPanel.tsx:831-853` and `SecondaryToolsModalStack.tsx`.
    - **Missing**: `.pxts` binary tileset codec/import and multi-file individual PNG import.
 4. **`CLR-ORG-002` — Palette 2D Grid / Anywhere Layout (Marked `PENDING` in tracker)**
    - **Implemented in code**: `grid2dMode`, `gridSlots`, `gridColumns`, `palette-2d-grid-toggle`, and `palette-add-gap` in `FloatingPanels.tsx:743-1025` + `persistence.ts:402-434` (`loadPaletteGridState` / `savePaletteGridState`).
@@ -113,23 +113,23 @@ Inspection of actual UI/controller code vs `FEATURE-IMPLEMENTATION-TRACKER.md` r
 
 ## D. Testing Status
 
-All commands below were executed directly after completing `TIL-ORG-001`:
+All commands below were executed directly after completing `TIL-ORG-002`:
 
 | Check | Command | Outcome | Observed Result |
 |---|---|---|---|
 | **Typecheck / Lint** | `npm run typecheck` (`lint_applet`) | **PASS** | `tsc -p tsconfig.json && tsc -p apps/studio-web/tsconfig.json` exited `0` cleanly. |
 | **Boundary Guard** | `npm run guard:boundaries` | **PASS** | Scanned **2 core packages** (`document`, `engine`), **32 source files**, `0` violations. |
-| **Unit Tests** | `npm test` (`vitest run`) | **PASS** | **30 test files, 251 tests passed** (note: 5 test files under `packages/engine/node_modules/@pxlb/document/src/` run twice via workspace symlink, leaving **25 distinct test files**). |
-| **Combined Check** | `npm run check` | **PASS** | Passed typecheck + boundary guard + 30 Vitest test files (251 tests). |
+| **Unit Tests** | `npm test` (`vitest run`) | **PASS** | **30 test files, 252 tests passed** (note: 5 test files under `packages/engine/node_modules/@pxlb/document/src/` run twice via workspace symlink, leaving **25 distinct test files**). |
+| **Combined Check** | `npm run check` | **PASS** | Passed typecheck + boundary guard + 30 Vitest test files (252 tests). |
 | **Production Build** | `npm run build` (`compile_applet`) | **PASS** | `vite build` succeeded cleanly. |
-| **E2E (`npm run test:e2e`)** | `npm run test:e2e` | **46 PASS / 0 FAIL** | All **46** Playwright tests passed against `http://127.0.0.1:3000` using container headless Chromium, including `TIL-ORG-001` (`editor.spec.ts:1911`), `TIL-TLS-003` (`editor.spec.ts:1832`), `ANI-FRM-008` (`editor.spec.ts:1763`), `INP-QAK-014` (`editor.spec.ts:1679`), `UIW-LAY-011` (`editor.spec.ts:1531`), `INP-QAK-013` (`editor.spec.ts:1441`), and `DRW-LIN-003` (`editor.spec.ts:1353`). |
+| **E2E (`npm run test:e2e`)** | `npm run test:e2e` | **47 PASS / 0 FAIL** | All **47** Playwright tests passed against `http://127.0.0.1:3000` using container headless Chromium, including `TIL-ORG-002` (`editor.spec.ts:1996`), `TIL-ORG-001` (`editor.spec.ts:1911`), `TIL-TLS-003` (`editor.spec.ts:1832`), `ANI-FRM-008` (`editor.spec.ts:1763`), `INP-QAK-014` (`editor.spec.ts:1679`), `UIW-LAY-011` (`editor.spec.ts:1531`), `INP-QAK-013` (`editor.spec.ts:1441`), and `DRW-LIN-003` (`editor.spec.ts:1353`). |
 
 ---
 
 ## E. Documentation Status
 
 ### Features With Complete Dedicated Feature Docs (`docs/features/...`)
-**13 of 314** features now have feature docs matching the tracker's completion standard:
+**14 of 314** features now have feature docs matching the tracker's completion standard:
 1. `docs/features/animation/frames/ANI-FRM-008-zero-based-frame-and-tile-indices.md`
 2. `docs/features/drawing/brush-engine/DRW-BRS-003-spray-with-opacity.md`
 3. `docs/features/drawing/line-curve/DRW-LIN-003-polyline-hold-quick-shape.md`
@@ -139,14 +139,15 @@ All commands below were executed directly after completing `TIL-ORG-001`:
 7. `docs/features/input/quick-actions/INP-QAK-014-default-keyboard-shortcut-list.md`
 8. `docs/features/layers/masking/LYR-MSK-003-cropping-mask.md`
 9. `docs/features/tileset/TIL-ORG-001-tileset-naming-layout-and-columns.md`
-10. `docs/features/tileset/TIL-TLS-003-multi-tile-selection-and-placement.md`
-11. `docs/features/ui/layout/UIW-LAY-009-layer-panel-dock-position.md`
-12. `docs/features/ui/layout/UIW-LAY-010-layer-only-panel-mode.md`
-13. `docs/features/ui/layout/UIW-LAY-011-expanded-width-timeline-mode.md`
+10. `docs/features/tileset/TIL-ORG-002-drag-and-drop-tile-reorder.md`
+11. `docs/features/tileset/TIL-TLS-003-multi-tile-selection-and-placement.md`
+12. `docs/features/ui/layout/UIW-LAY-009-layer-panel-dock-position.md`
+13. `docs/features/ui/layout/UIW-LAY-010-layer-only-panel-mode.md`
+14. `docs/features/ui/layout/UIW-LAY-011-expanded-width-timeline-mode.md`
 
 ### Features Missing Individual Feature Docs
 - **275 features marked `IMPLEMENTED`** in `FEATURE-IMPLEMENTATION-TRACKER.md` still show `Pending (docs/features/...)`.
-- **26 remaining `PENDING` features** in the tracker (many genuinely unimplemented, plus partial `TIL-*`/`CLR-ORG-002`/`INP-ACC-002..003` items) have no feature docs.
+- **25 remaining `PENDING` features** in the tracker (many genuinely unimplemented, plus partial `TIL-IMP-003`/`CLR-ORG-002`/`INP-ACC-002..003` items) have no feature docs.
 
 ### Architectural / Audit Document Drift Warning
 - **Stale Root & Audit Docs**: `M2_0_EDITOR.md`, `SYSTEM_ARCHITECTURE.md`, `IMPLEMENTATION_ROADMAP.md`, `docs/audit/CRITICAL-GAPS.md`, `docs/audit/FEATURE-PARITY-MATRIX.md`, `docs/audit/MASTER-AUDIT.md`, `docs/audit/RECOMMENDED-ROADMAP.md`, and `docs/architecture/APP-TSX-REFACTORING-PLAN.md` all lag behind the current codebase and still report issues/gaps that were later fixed or refactored.
@@ -185,15 +186,16 @@ All commands below were executed directly after completing `TIL-ORG-001`:
   - `@pxlb/document` (`packages/document/package.json`): zero external dependencies.
   - `@pxlb/engine` (`packages/engine/package.json`): depends only on `@pxlb/document`.
   - `@pxlb/studio-web` (`apps/studio-web/package.json`): `react ^19.3.1`, `react-dom ^19.3.1`, `@pxlb/document`, `@pxlb/engine`; devDeps `@vitejs/plugin-react ^6.3.0`, `vite ^8.4.0`.
-- **Latest Test Artifact**: `apps/studio-web/test-results/.last-run.json` (`passed` after `npm run test:e2e` `46/46`).
-- **Recent Feature Files Modified / Added (`TIL-ORG-001`, `TIL-TLS-003`, `ANI-FRM-008`, `INP-QAK-014`, `UIW-LAY-011`, `INP-QAK-013`, `DRW-LIN-003`, `UIW-LAY-010`, `UIW-LAY-009`)**:
+- **Latest Test Artifact**: `apps/studio-web/test-results/.last-run.json` (`passed` after `npm run test:e2e` `47/47`).
+- **Recent Feature Files Modified / Added (`TIL-ORG-002`, `TIL-ORG-001`, `TIL-TLS-003`, `ANI-FRM-008`, `INP-QAK-014`, `UIW-LAY-011`, `INP-QAK-013`, `DRW-LIN-003`, `UIW-LAY-010`, `UIW-LAY-009`)**:
   - `packages/document/src/{types.ts,document.ts,validation.ts,validation.test.ts}` (`TilesetArrangement`, `layoutSlots`, validation rules)
-  - `apps/studio-web/src/editor/tileset.ts` (`buildTilesetGridCells`, `resolveTilesetOrganization`, `updateTilesetOrganizationInDocument`, `insertTilesetGapInDocument`, `removeTilesetGapInDocument`, `syncTilesetLayoutSlots`, gap-aware `exportTilesetPngBlob`)
+  - `apps/studio-web/src/editor/tileset.ts` (`reorderTilesBySlotsInDocument`, `buildTilesetGridCells`, `resolveTilesetOrganization`, `updateTilesetOrganizationInDocument`, `insertTilesetGapInDocument`, `removeTilesetGapInDocument`, `syncTilesetLayoutSlots`, gap-aware `exportTilesetPngBlob`)
   - `apps/studio-web/src/editor/pxFormat.ts` (`.px` binary roundtrip for `arrangement` & `layoutSlots`)
-  - `apps/studio-web/src/editor/components/TilesetPanel.tsx` (`TIL-ORG-001` rename/Cols/`Packed`/`Anywhere`/`+ Gap` UI & `TIL-TLS-003` multi-select)
+  - `apps/studio-web/src/editor/components/TilesetPanel.tsx` (`TIL-ORG-002` Move/Swap drag-and-drop reorder UI & window pointer tracking, `TIL-ORG-001` rename/Cols/`Packed`/`Anywhere`/`+ Gap`, `TIL-TLS-003` multi-select)
   - `apps/studio-web/src/editor/components/workspace/SecondaryToolsModalStack.tsx` & `apps/studio-web/src/styles.css`
-  - `apps/studio-web/src/editor/pixquareTools.test.ts` (`TIL-ORG-001` + `TIL-TLS-003` unit tests)
-  - `apps/studio-web/e2e/editor.spec.ts` (`TIL-ORG-001` + `TIL-TLS-003` E2E tests)
+  - `apps/studio-web/src/editor/pixquareTools.test.ts` (`TIL-ORG-002`, `TIL-ORG-001`, `TIL-TLS-003` unit tests)
+  - `apps/studio-web/e2e/editor.spec.ts` (`TIL-ORG-002`, `TIL-ORG-001`, `TIL-TLS-003` E2E tests)
+  - `docs/features/tileset/TIL-ORG-002-drag-and-drop-tile-reorder.md`
   - `docs/features/tileset/TIL-ORG-001-tileset-naming-layout-and-columns.md`
   - `docs/features/tileset/TIL-TLS-003-multi-tile-selection-and-placement.md`
   - `docs/implementation/FEATURE-IMPLEMENTATION-TRACKER.md`
@@ -204,9 +206,9 @@ All commands below were executed directly after completing `TIL-ORG-001`:
 ## H. Recommended Next Task
 
 ### Latest Verified Milestone
-- `TIL-ORG-001` (Tileset naming, Packed vs Anywhere layout & Tiles per row), `TIL-TLS-003` (Multi-tile selection & placement strategy: Random vs In-order), `ANI-FRM-008` (0-based vs 1-based Frame & Tile indices toggle), `INP-QAK-014` (Default keyboard shortcut key-binding list), `UIW-LAY-011` (Expanded width timeline mode), `INP-QAK-013` (Customizable hardware keyboard shortcuts), `DRW-LIN-003` (Poly-line chaining via Hold Quick Shape), `UIW-LAY-010` (Layer-only panel mode), and `UIW-LAY-009` (Layer panel dock position selection) are all `VERIFIED`, with `npm run check` (`30/30` files, `251/251` tests), `npm run build`, and `npm run test:e2e` (`46/46`) passing cleanly.
+- `TIL-ORG-002` (Drag-and-drop Tile Reorder: Move vs Swap modes), `TIL-ORG-001` (Tileset naming, Packed vs Anywhere layout & Tiles per row), `TIL-TLS-003` (Multi-tile selection & placement strategy: Random vs In-order), `ANI-FRM-008` (0-based vs 1-based Frame & Tile indices toggle), `INP-QAK-014` (Default keyboard shortcut key-binding list), `UIW-LAY-011` (Expanded width timeline mode), `INP-QAK-013` (Customizable hardware keyboard shortcuts), `DRW-LIN-003` (Poly-line chaining via Hold Quick Shape), `UIW-LAY-010` (Layer-only panel mode), and `UIW-LAY-009` (Layer panel dock position selection) are all `VERIFIED`, with `npm run check` (`30/30` files, `252/252` tests), `npm run build`, and `npm run test:e2e` (`47/47`) passing cleanly.
 
 ### Next Logical Feature Implementation Tasks
-1. **`TIL-ORG-002` — Drag-and-drop Tile Reorder (Move vs Swap modes) (`P1`, `PENDING` — now unblocked by `TIL-ORG-001`)**: Upgrades delta tile move buttons in `TilesetPanel.tsx` / `SecondaryToolsModalStack.tsx` to full drag-and-drop Move vs Swap reordering across both `Packed` and `Anywhere` gap slots.
-2. **`TIL-IMP-002` — Export Tileset (`.pxts` native, PNG tilesheet, or Individual PNGs) (`P1`, `PENDING` — now unblocked by `TIL-ORG-001`)**: Adds `.pxts` native export and per-tile individual PNG export alongside existing PNG tilesheet export.
-3. **`TIL-IMP-001` — Merge Compatible Tilesets (same tile size) (`P1`, `PENDING` — now unblocked by `TIL-ORG-001`)** & **`CLR-ORG-002` — Palette Color Placement: Packed vs Anywhere custom board (`P1`, `PENDING`)**.
+1. **`TIL-IMP-002` — Export Tileset (`.pxts` native, PNG tilesheet, or Individual PNGs) (`P1`, `PENDING` — unblocked by `TIL-ORG-001`)**: Adds `.pxts` native export and per-tile individual PNG export alongside existing PNG tilesheet export.
+2. **`TIL-IMP-001` — Merge Compatible Tilesets (same tile size) (`P1`, `PENDING` — unblocked by `TIL-ORG-001`)**: Merges compatible tilesets sharing dimensions with index remapping and layout synchronization.
+3. **`CLR-ORG-002` — Palette Color Placement: Packed vs Anywhere custom board (`P1`, `PENDING`)** & **`INP-ACC-002` / `INP-ACC-003` — Handy Joystick slot config & Reset-after (`P2`, `PENDING`)**.

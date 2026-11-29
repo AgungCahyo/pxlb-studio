@@ -6,11 +6,11 @@
 
 | Status | Count | Share |
 | --- | ---: | ---: |
-| PENDING | 26 | 8.3% |
+| PENDING | 25 | 8.0% |
 | IN_PROGRESS | 0 | 0.0% |
 | BLOCKED | 0 | 0.0% |
 | IMPLEMENTED | 275 | 87.6% |
-| VERIFIED | 13 | 4.1% |
+| VERIFIED | 14 | 4.5% |
 | **TOTAL** | **314** | **100.0%** |
 
 ## Complete 314-Feature Tracker
@@ -268,7 +268,7 @@
 | `TIL-TLS-004` | Auto new tiles creation while drawing pixels on Tilemap | P2 | TIL-TLS-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `TIL-TLS-005` | Hold Tileset button temporary tile-grid toggle & Animatable Tilemaps | P2 | LYR-TYP-003, ANI-FRM-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `TIL-ORG-001` | Tileset Naming, Packed vs Anywhere layout & Tiles per row | P1 | TIL-TLS-001 | VERIFIED | [TIL-ORG-001](docs/features/tileset/TIL-ORG-001-tileset-naming-layout-and-columns.md) | `validation.test.ts:102`, `pixquareTools.test.ts:577`, Playwright `TIL-ORG-001` (`editor.spec.ts:1911`) |
-| `TIL-ORG-002` | Drag-and-drop Tile Reorder (Move vs Swap modes) | P1 | TIL-ORG-001 | PENDING | Pending | Pending |
+| `TIL-ORG-002` | Drag-and-drop Tile Reorder (Move vs Swap modes) | P1 | TIL-ORG-001 | VERIFIED | [TIL-ORG-002](docs/features/tileset/TIL-ORG-002-drag-and-drop-tile-reorder.md) | `pixquareTools.test.ts:649`, Playwright `TIL-ORG-002` (`editor.spec.ts:1996`) |
 | `TIL-ORG-003` | Remove duplicate tiles (with Tilemap index remap) & Remove empties | P2 | TIL-TLS-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `TIL-ORG-004` | Custom Tile Grid appearance configuration | P2 | TIL-TLS-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `TIL-IMP-001` | Merge compatible Tilesets (same tile size) | P1 | TIL-ORG-001 | PENDING | Pending | Pending |
