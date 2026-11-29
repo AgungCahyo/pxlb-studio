@@ -1107,4 +1107,94 @@ export function updateTilemapGridDimensions(
   return ensureTilesetForTilemapLayer(updated, layerId).document
 }
 
+/** Slice an RGBA image into tileWidth × tileHeight tiles and append unique non-empty tiles to the layer's TilesetAsset. */
+export function importTilesetFromRgba(
+  doc: ProjectDocument,
+  layerId: Id,
+  rgba: Uint8ClampedArray,
+  imageWidth: number,
+  imageHeight: number,
+): { document: ProjectDocument; addedCount: number } {
+  const layer = doc.layers[layerId]
+  if (layer === undefined || layer.kind !== 'tilemap') {
+    return { document: doc, addedCount: 0 }
+  }
+  const ensured = ensureTilesetForTilemapLayer(doc, layerId)
+  const tileset = ensured.tileset
+  const tw = Math.max(1, tileset.tileWidth)
+  const th = Math.max(1, tileset.tileHeight)
+  const cols = Math.floor(imageWidth / tw)
+  const rows = Math.floor(imageHeight / th)
+  if (cols <= 0 || rows <= 0) {
+    return { document: ensured.document, addedCount: 0 }
+  }
+
+  const seenSigs = new Set<string>(
+    tileset.tiles.map((t) => computeAssetTileSignature(t, ensured.document, tw, th)),
+  )
+  const nextTiles = [...tileset.tiles]
+  let nextTileId = tileset.tiles.reduce((m, t) => Math.max(m, t.id), -1) + 1
+  let addedCount = 0
+
+  for (let gy = 0; gy < rows; gy += 1) {
+    for (let gx = 0; gx < cols; gx += 1) {
+      const tileRgba = new Uint8ClampedArray(tw * th * 4)
+      const indices = new Uint8Array(tw * th)
+      let hasPixel = false
+      for (let y = 0; y < th; y += 1) {
+        const sy = gy * th + y
+        for (let x = 0; x < tw; x += 1) {
+          const sx = gx * tw + x
+          const srcOff = (sy * imageWidth + sx) * 4
+          const dstOff = (y * tw + x) * 4
+          const r = rgba[srcOff] ?? 0
+          const g = rgba[srcOff + 1] ?? 0
+          const b = rgba[srcOff + 2] ?? 0
+          const a = rgba[srcOff + 3] ?? 0
+          tileRgba[dstOff] = r
+          tileRgba[dstOff + 1] = g
+          tileRgba[dstOff + 2] = b
+          tileRgba[dstOff + 3] = a
+          if (a >= 128) {
+            hasPixel = true
+            indices[y * tw + x] = nearestPaletteIndexForRgb(ensured.document.palette, r, g, b)
+          }
+        }
+      }
+      if (!hasPixel) continue
+
+      const assetTile = extractedTileToAssetTile(
+        ensured.document,
+        {
+          id: `import-${gx}-${gy}`,
+          signature: '',
+          tileWidth: tw,
+          tileHeight: th,
+          indices,
+          rgbaData: tileRgba,
+          firstGridX: gx,
+          firstGridY: gy,
+        },
+        nextTileId,
+      )
+      const sig = computeAssetTileSignature(assetTile, ensured.document, tw, th)
+      if (seenSigs.has(sig)) continue
+      seenSigs.add(sig)
+      nextTiles.push({ ...assetTile, signature: sig })
+      nextTileId += 1
+      addedCount += 1
+    }
+  }
+
+  if (addedCount === 0) {
+    return { document: ensured.document, addedCount: 0 }
+  }
+
+  const nextDoc = setDocumentTileset(ensured.document, {
+    ...tileset,
+    tiles: nextTiles,
+  })
+  return { document: nextDoc, addedCount }
+}
+
 export { UNASSIGNED_TILE_INDEX, type TilemapContent, type TilesetAsset, type TilesetTile }

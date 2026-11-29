@@ -67,6 +67,7 @@ import {
   ensureTilesetForTilemapLayer,
   exportTilesetPngBlob,
   extractUniqueTilesFromWorking,
+  importTilesetFromRgba,
   reorderTileInTileset,
   tilesetTileToExtractedTile,
   type ExtractedTile,
@@ -1033,6 +1034,43 @@ export function SecondaryToolsModalStack({
               ? `Deduplicated ${res.removedCount} tile(s) (${res.uniqueCount} unique)`
               : `Tileset has ${res.uniqueCount} unique tile(s)`,
           )
+        }}
+        onImportTileset={(file) => {
+          if (activeLayer === undefined || activeLayer.kind !== 'tilemap') return
+          const targetLayerId = activeLayer.id
+          void createImageBitmap(file)
+            .then((bitmap) => {
+              const offscreen = document.createElement('canvas')
+              offscreen.width = bitmap.width
+              offscreen.height = bitmap.height
+              const ctx = offscreen.getContext('2d')
+              if (!ctx) {
+                bitmap.close()
+                return
+              }
+              ctx.drawImage(bitmap, 0, 0)
+              const imgData = ctx.getImageData(0, 0, bitmap.width, bitmap.height)
+              bitmap.close()
+              const currentDoc = historyRef.current.present.document
+              const res = importTilesetFromRgba(
+                currentDoc,
+                targetLayerId,
+                imgData.data,
+                imgData.width,
+                imgData.height,
+              )
+              if (res.addedCount > 0) {
+                commitDocument(
+                  { ...historyRef.current.present, document: res.document },
+                  `Imported ${res.addedCount} tile(s) from ${file.name}`,
+                )
+              } else {
+                notify('No new non-empty tiles found in image')
+              }
+            })
+            .catch(() => {
+              notify('Failed to decode tileset image')
+            })
         }}
         onExportTileset={() => {
           void exportTilesetPngBlob([...tilesetTiles], documentModel).then((blob) => {

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ProjectDocument, TilemapLayerConfig } from '@pxlb/document'
 import { Icon } from '../icons'
 import { type ExtractedTile, type TilePlacementMode } from '../tileset'
@@ -27,6 +27,7 @@ interface TilesetPanelProps {
   readonly onDuplicateActiveTile: () => void
   readonly onRemoveEmptyTiles: () => void
   readonly onRemoveDuplicateTiles: () => void
+  readonly onImportTileset?: (file: File) => void
   readonly onExportTileset: () => void
   readonly onClose: () => void
 }
@@ -87,10 +88,21 @@ export function TilesetPanel({
   onDuplicateActiveTile,
   onRemoveEmptyTiles,
   onRemoveDuplicateTiles,
+  onImportTileset,
   onExportTileset,
   onClose,
 }: TilesetPanelProps) {
   const [multiPick, setMultiPick] = useState(false)
+  const [position, setPosition] = useState<{ x: number; y: number } | null>(null)
+  const [dimWidthDraft, setDimWidthDraft] = useState(String(config.tileWidth))
+  const [dimHeightDraft, setDimHeightDraft] = useState(String(config.tileHeight))
+  const dragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null)
+  const importInputRef = useRef<HTMLInputElement | null>(null)
+
+  useEffect(() => {
+    setDimWidthDraft(String(config.tileWidth))
+    setDimHeightDraft(String(config.tileHeight))
+  }, [config.tileWidth, config.tileHeight])
 
   if (!open) return null
 
@@ -98,16 +110,64 @@ export function TilesetPanel({
   const selectedIdSet = new Set(selectedTileIds)
   const activeIdx = activeTile ? tiles.findIndex((t) => t.id === activeTile.id) : -1
 
+  function commitTileDimensions(nextWStr: string, nextHStr: string) {
+    const parsedW = Math.max(1, Math.min(256, Math.round(Number(nextWStr) || config.tileWidth)))
+    const parsedH = Math.max(1, Math.min(256, Math.round(Number(nextHStr) || config.tileHeight)))
+    setDimWidthDraft(String(parsedW))
+    setDimHeightDraft(String(parsedH))
+    if (parsedW !== config.tileWidth || parsedH !== config.tileHeight) {
+      onUpdateConfig({ ...config, tileWidth: parsedW, tileHeight: parsedH })
+    }
+  }
+
   return (
     <section
       className="tileset-window bevel-panel"
       data-testid="tileset-panel"
       aria-label="Tileset inspector"
+      style={
+        position !== null
+          ? { left: `${position.x}px`, top: `${position.y}px`, right: 'auto' }
+          : undefined
+      }
       onPointerDown={(e) => e.stopPropagation()}
     >
-      <header className="dock-head">
+      <header
+        className="dock-head draggable-head"
+        onPointerDown={(event) => {
+          if (event.target instanceof Element && event.target.closest('button, input, select, a') !== null) {
+            return
+          }
+          const panel = event.currentTarget.closest('.tileset-window')
+          const rect = panel?.getBoundingClientRect()
+          const origX = position?.x ?? rect?.left ?? Math.max(8, window.innerWidth - 260)
+          const origY = position?.y ?? rect?.top ?? 58
+          dragRef.current = { startX: event.clientX, startY: event.clientY, origX, origY }
+          event.currentTarget.setPointerCapture(event.pointerId)
+        }}
+        onPointerMove={(event) => {
+          const drag = dragRef.current
+          if (drag === null) return
+          const panel = event.currentTarget.closest('.tileset-window')
+          const rect = panel?.getBoundingClientRect()
+          const panelW = rect?.width ?? 236
+          const panelH = rect?.height ?? 280
+          setPosition({
+            x: Math.max(8, Math.min(Math.max(8, window.innerWidth - panelW - 8), drag.origX + event.clientX - drag.startX)),
+            y: Math.max(48, Math.min(Math.max(48, window.innerHeight - panelH - 30), drag.origY + event.clientY - drag.startY)),
+          })
+        }}
+        onPointerUp={(event) => {
+          dragRef.current = null
+          if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+            event.currentTarget.releasePointerCapture(event.pointerId)
+          }
+        }}
+      >
+        <Icon name="grip" />
         <Icon name="tiles" />
         <span>Tileset ({config.tileWidth}×{config.tileHeight})</span>
+        <span className="panel-subcount tabular">{tiles.length}</span>
         <button type="button" className="mini-button" aria-label="Hide tileset" onClick={onClose}>
           <Icon name="chevron" />
         </button>
@@ -218,6 +278,11 @@ export function TilesetPanel({
                 }}
               >
                 <TilePreviewThumb tile={tile} paletteColors={document.palette.colors} />
+                <span className="tile-index-badge tabular">
+                  {selectedIdSet.size > 1 && selectedIdSet.has(tile.id)
+                    ? `${selectedTileIds.indexOf(tile.id) + 1}`
+                    : `#${tIdx + 1}`}
+                </span>
               </button>
             )
           })
@@ -227,28 +292,44 @@ export function TilesetPanel({
       <div className="tileset-options">
         <div className="tileset-size-row">
           <span>Grid</span>
-          <select
+          <input
+            type="number"
+            min={1}
+            max={256}
             aria-label="Tileset width"
-            value={config.tileWidth}
-            onChange={(e) => onUpdateConfig({ ...config, tileWidth: Number(e.target.value) })}
-          >
-            {[4, 8, 12, 16, 32].map((v) => (
-              <option key={v} value={v}>
-                {v}w
-              </option>
-            ))}
-          </select>
-          <select
+            value={dimWidthDraft}
+            onChange={(e) => setDimWidthDraft(e.target.value)}
+            onBlur={() => commitTileDimensions(dimWidthDraft, dimHeightDraft)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') commitTileDimensions(dimWidthDraft, dimHeightDraft)
+            }}
+          />
+          <span className="tileset-size-sep">×</span>
+          <input
+            type="number"
+            min={1}
+            max={256}
             aria-label="Tileset height"
-            value={config.tileHeight}
-            onChange={(e) => onUpdateConfig({ ...config, tileHeight: Number(e.target.value) })}
-          >
-            {[4, 8, 12, 16, 32].map((v) => (
-              <option key={v} value={v}>
-                {v}h
-              </option>
+            value={dimHeightDraft}
+            onChange={(e) => setDimHeightDraft(e.target.value)}
+            onBlur={() => commitTileDimensions(dimWidthDraft, dimHeightDraft)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') commitTileDimensions(dimWidthDraft, dimHeightDraft)
+            }}
+          />
+          <div className="tileset-size-presets">
+            {[8, 16, 32].map((sz) => (
+              <button
+                key={sz}
+                type="button"
+                className={config.tileWidth === sz && config.tileHeight === sz ? 'active' : ''}
+                title={`Set ${sz}×${sz} tiles`}
+                onClick={() => onUpdateConfig({ ...config, tileWidth: sz, tileHeight: sz })}
+              >
+                {sz}
+              </button>
             ))}
-          </select>
+          </div>
         </div>
         <label className="check-row">
           <input
@@ -267,6 +348,16 @@ export function TilesetPanel({
             }
           />
           <span>Sync matching instances</span>
+        </label>
+        <label className="check-row">
+          <input
+            type="checkbox"
+            checked={config.wrapEdges}
+            onChange={(e) =>
+              onUpdateConfig({ ...config, wrapEdges: e.target.checked })
+            }
+          />
+          <span>Wrap strokes at tile edges</span>
         </label>
       </div>
 
@@ -288,6 +379,29 @@ export function TilesetPanel({
         <button type="button" data-testid="tileset-clean-empty" onClick={onRemoveEmptyTiles}>
           Clean Empty
         </button>
+        {onImportTileset ? (
+          <>
+            <input
+              ref={importInputRef}
+              type="file"
+              accept="image/*"
+              className="hidden-input"
+              aria-label="Import tileset PNG"
+              onChange={(e) => {
+                const file = e.target.files?.[0]
+                if (file) onImportTileset(file)
+                e.target.value = ''
+              }}
+            />
+            <button
+              type="button"
+              data-testid="tileset-import"
+              onClick={() => importInputRef.current?.click()}
+            >
+              Import PNG
+            </button>
+          </>
+        ) : null}
         <button type="button" className="accent" onClick={onExportTileset}>
           Export PNG
         </button>
