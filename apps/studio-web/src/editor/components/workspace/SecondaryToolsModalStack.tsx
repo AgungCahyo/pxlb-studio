@@ -974,7 +974,13 @@ export function SecondaryToolsModalStack({
             selectTool('brush')
           }
         }}
-        onSelectTiles={(ids) => setSelectedTileIds([...ids])}
+        onSelectTiles={(ids) => {
+          setSelectedTileIds([...ids])
+          if (tileToolMode === 'pixel') {
+            setTileToolMode('tile-brush')
+            selectTool('brush')
+          }
+        }}
         onChangePlacementMode={setTilePlacementMode}
         onReorderTile={(tileId, delta) => {
           if (activeLayer === undefined || activeLayer.kind !== 'tilemap') return
@@ -1015,6 +1021,7 @@ export function SecondaryToolsModalStack({
             updatedTileset.tileHeight,
           )
           setActiveTile(extracted)
+          setSelectedTileIds([extracted.id])
           setTileToolMode('tile-brush')
         }}
         onDuplicateActiveTile={() => {
@@ -1035,27 +1042,35 @@ export function SecondaryToolsModalStack({
               }
               const nextDoc = setDocumentTileset(ensured.document, nextTileset)
               commitDocument({ ...historyRef.current.present, document: nextDoc }, 'Duplicate tileset tile')
-              setActiveTile(
-                tilesetTileToExtractedTile(
-                  nextTileset.tiles[nextTileset.tiles.length - 1]!,
-                  nextTileset.tiles.length - 1,
-                  nextDoc,
-                  nextTileset.tileWidth,
-                  nextTileset.tileHeight,
-                ),
+              const extracted = tilesetTileToExtractedTile(
+                nextTileset.tiles[nextTileset.tiles.length - 1]!,
+                nextTileset.tiles.length - 1,
+                nextDoc,
+                nextTileset.tileWidth,
+                nextTileset.tileHeight,
               )
+              setActiveTile(extracted)
+              setSelectedTileIds([extracted.id])
               return
             }
           }
+          const dupId = `dup-${Date.now()}`
           setActiveTile({
             ...activeTile,
-            id: `dup-${Date.now()}`,
+            id: dupId,
             indices: new Uint8Array(activeTile.indices),
           })
+          setSelectedTileIds([dupId])
         }}
         onRemoveEmptyTiles={() => {
           if (activeLayer === undefined || activeLayer.kind !== 'tilemap') return
           const res = cleanEmptyTilesInDocument(documentModel, activeLayer.id)
+          const remainingIds = new Set(
+            (res.document.tilesets?.[activeLayer.tilesetId ?? '']?.tiles ?? []).map(
+              (t) => `tile-${t.id}`,
+            ),
+          )
+          setSelectedTileIds((prev) => prev.filter((id) => remainingIds.has(id)))
           commitDocument(
             { ...historyRef.current.present, document: res.document },
             `Cleaned ${res.removedCount} empty tile(s)`,
@@ -1064,6 +1079,12 @@ export function SecondaryToolsModalStack({
         onRemoveDuplicateTiles={() => {
           if (activeLayer === undefined || activeLayer.kind !== 'tilemap') return
           const res = dedupeTilesetInDocument(documentModel, activeLayer.id)
+          const remainingIds = new Set(
+            (res.document.tilesets?.[activeLayer.tilesetId ?? '']?.tiles ?? []).map(
+              (t) => `tile-${t.id}`,
+            ),
+          )
+          setSelectedTileIds((prev) => prev.filter((id) => remainingIds.has(id)))
           commitDocument(
             { ...historyRef.current.present, document: res.document },
             res.removedCount > 0

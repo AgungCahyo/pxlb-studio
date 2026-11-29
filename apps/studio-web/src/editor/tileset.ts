@@ -418,6 +418,12 @@ export function floodFillTileGrid(
   return changed
 }
 
+export interface TileFloodPlacementCell {
+  readonly gx: number
+  readonly gy: number
+  readonly tileIndex?: number
+}
+
 export function floodFillTileGridWithPlacement(
   working: WorkingPixelBuffer,
   doc: ProjectDocument,
@@ -425,18 +431,18 @@ export function floodFillTileGridWithPlacement(
   startGridY: number,
   tileWidth: number,
   tileHeight: number,
-  tiles: readonly Pick<ExtractedTile, 'indices' | 'rgbaData'>[],
+  tiles: readonly Pick<ExtractedTile, 'indices' | 'rgbaData' | 'tileIndex'>[],
   mode: TilePlacementMode,
   startStepIndex = 0,
-): { changed: boolean; stepsUsed: number } {
-  if (tiles.length === 0) return { changed: false, stepsUsed: 0 }
+): { changed: boolean; stepsUsed: number; placedCells: TileFloodPlacementCell[] } {
+  if (tiles.length === 0) return { changed: false, stepsUsed: 0, placedCells: [] }
   const { width, height } = doc.canvas
   const tw = Math.max(1, tileWidth)
   const th = Math.max(1, tileHeight)
   const cols = Math.floor(width / tw)
   const rows = Math.floor(height / th)
   if (startGridX < 0 || startGridY < 0 || startGridX >= cols || startGridY >= rows) {
-    return { changed: false, stepsUsed: 0 }
+    return { changed: false, stepsUsed: 0, placedCells: [] }
   }
 
   const effectiveTiles = mode === 'single' || tiles.length === 1 ? [tiles[0]!] : tiles
@@ -465,13 +471,14 @@ export function floodFillTileGridWithPlacement(
   )
 
   if (candidateSigs.every((sig) => sig === targetSig)) {
-    return { changed: false, stepsUsed: 0 }
+    return { changed: false, stepsUsed: 0, placedCells: [] }
   }
 
   const visited = new Uint8Array(cols * rows)
   const queue: Array<readonly [number, number]> = [[startGridX, startGridY]]
   visited[startGridY * cols + startGridX] = 1
   const candidateIndices = effectiveTiles.map((_, idx) => idx)
+  const placedCells: TileFloodPlacementCell[] = []
   let stepsUsed = 0
   let changed = false
 
@@ -489,11 +496,15 @@ export function floodFillTileGridWithPlacement(
     )
     const chosen = pickedIdx !== null ? effectiveTiles[pickedIdx] : effectiveTiles[0]
     stepsUsed += 1
-    if (
-      chosen !== undefined &&
-      stampTileIntoWorking(working, doc, gx, gy, tw, th, chosen.indices, chosen.rgbaData)
-    ) {
-      changed = true
+    if (chosen !== undefined) {
+      if (stampTileIntoWorking(working, doc, gx, gy, tw, th, chosen.indices, chosen.rgbaData)) {
+        changed = true
+      }
+      placedCells.push({
+        gx,
+        gy,
+        ...(chosen.tileIndex !== undefined ? { tileIndex: chosen.tileIndex } : {}),
+      })
     }
 
     const neighbors: Array<readonly [number, number]> = [
@@ -513,7 +524,7 @@ export function floodFillTileGridWithPlacement(
     }
   }
 
-  return { changed, stepsUsed }
+  return { changed, stepsUsed, placedCells }
 }
 
 export async function exportTilesetPngBlob(
@@ -1214,6 +1225,83 @@ export function resolveSelectedTilesForPlacement(
     if (ordered.length > 0) return ordered
   }
   return activeTile !== null ? [activeTile] : []
+}
+
+/** Traverses integer tile grid cells between (fromGx, fromGy) and (toGx, toGy), excluding the origin. */
+export function stepTileGridCells(
+  fromGx: number,
+  fromGy: number,
+  toGx: number,
+  toGy: number,
+): Array<{ readonly gx: number; readonly gy: number }> {
+  const cells: Array<{ readonly gx: number; readonly gy: number }> = []
+  let x0 = Math.trunc(fromGx)
+  let y0 = Math.trunc(fromGy)
+  const x1 = Math.trunc(toGx)
+  const y1 = Math.trunc(toGy)
+  const dx = Math.abs(x1 - x0)
+  const sx = x0 < x1 ? 1 : -1
+  const dy = -Math.abs(y1 - y0)
+  const sy = y0 < y1 ? 1 : -1
+  let err = dx + dy
+  while (x0 !== x1 || y0 !== y1) {
+    const e2 = 2 * err
+    if (e2 >= dy) {
+      err += dy
+      x0 += sx
+    }
+    if (e2 <= dx) {
+      err += dx
+      y0 += sy
+    }
+    cells.push({ gx: x0, gy: y0 })
+  }
+  return cells
+}
+
+/** Updates cel.tilemapContent.tileIndices for stamped or erased tile grid cells when tilemap metadata exists. */
+export function applyTilemapCellAssignments(
+  doc: ProjectDocument,
+  layerId: Id,
+  celId: Id,
+  assignments: ReadonlyArray<{ readonly gx: number; readonly gy: number; readonly tileIndex: number }>,
+): ProjectDocument {
+  if (assignments.length === 0) return doc
+  const layer = doc.layers[layerId]
+  const cel = doc.cels[celId]
+  if (layer === undefined || layer.kind !== 'tilemap' || cel === undefined) return doc
+  const cfg = layer.tilemapConfig
+  if (cfg === undefined) return doc
+  const prevContent = cel.tilemapContent
+  if (prevContent === undefined && layer.tilesetId === undefined) return doc
+
+  const tw = Math.max(1, prevContent?.tileWidth ?? cfg.tileWidth)
+  const th = Math.max(1, prevContent?.tileHeight ?? cfg.tileHeight)
+  const cols = Math.max(1, prevContent?.columns ?? Math.floor(doc.canvas.width / tw))
+  const rows = Math.max(1, prevContent?.rows ?? Math.floor(doc.canvas.height / th))
+  const nextIndices =
+    prevContent !== undefined && prevContent.tileIndices.length === cols * rows
+      ? [...prevContent.tileIndices]
+      : new Array<number>(cols * rows).fill(UNASSIGNED_TILE_INDEX)
+
+  let modified = prevContent === undefined
+  for (const { gx, gy, tileIndex } of assignments) {
+    if (gx < 0 || gy < 0 || gx >= cols || gy >= rows) continue
+    const off = gy * cols + gx
+    if (nextIndices[off] !== tileIndex) {
+      nextIndices[off] = tileIndex
+      modified = true
+    }
+  }
+  if (!modified) return doc
+
+  return setCelTilemapContent(doc, celId, {
+    tileWidth: tw,
+    tileHeight: th,
+    columns: cols,
+    rows,
+    tileIndices: nextIndices,
+  })
 }
 
 /** Helper used when updating tilemap dimensions via UI tile-size controls. */

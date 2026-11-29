@@ -6,11 +6,11 @@
 
 | Status | Count | Share |
 | --- | ---: | ---: |
-| PENDING | 28 | 8.9% |
+| PENDING | 27 | 8.6% |
 | IN_PROGRESS | 0 | 0.0% |
 | BLOCKED | 0 | 0.0% |
 | IMPLEMENTED | 275 | 87.6% |
-| VERIFIED | 11 | 3.5% |
+| VERIFIED | 12 | 3.8% |
 | **TOTAL** | **314** | **100.0%** |
 
 ## Complete 314-Feature Tracker
@@ -264,7 +264,7 @@
 | `TIL-NEW-004` | Export Tilemap tile-index layout as JSON | P2 | LYR-TYP-003 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `TIL-TLS-001` | 5 Tilemap painting & editing tools (Move, Brush, Eraser, Tile Bucket, Eyedropper) | P2 | LYR-TYP-003 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `TIL-TLS-002` | Tileset Window quick actions (New empty, Duplicate, Remove tiles, Resize) | P2 | TIL-TLS-001, UIW-LAY-004 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
-| `TIL-TLS-003` | Multi-tile selection & Placement strategy (Random vs In-order) | P1 | TIL-TLS-001 | PENDING | Pending | Pending |
+| `TIL-TLS-003` | Multi-tile selection & Placement strategy (Random vs In-order) | P1 | TIL-TLS-001 | VERIFIED | [TIL-TLS-003](docs/features/tileset/TIL-TLS-003-multi-tile-selection-and-placement.md) | `pixquareTools.test.ts:445`, Playwright `TIL-TLS-003` (`editor.spec.ts:1832`) |
 | `TIL-TLS-004` | Auto new tiles creation while drawing pixels on Tilemap | P2 | TIL-TLS-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `TIL-TLS-005` | Hold Tileset button temporary tile-grid toggle & Animatable Tilemaps | P2 | LYR-TYP-003, ANI-FRM-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `TIL-ORG-001` | Tileset Naming, Packed vs Anywhere layout & Tiles per row | P1 | TIL-TLS-001 | PENDING | Pending | Pending |

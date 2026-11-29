@@ -1828,7 +1828,87 @@ test.describe('expectation interface shell', () => {
     await expect(page.getByTestId('frame-tab-0')).toHaveText('1')
     await expect(page.getByTestId('timeline-frame-counter')).toHaveText('F1/1')
   })
+
+  test('TIL-TLS-003: multi-tile selection stamps sequentially in Order mode and varies in Random mode across Tile Brush and Tile Bucket', async ({
+    page,
+  }) => {
+    await openEditor(page)
+
+    // 1. Add a tilemap layer (default 32x32 canvas with 8x8 tile grid = 4x4 cells)
+    await page.getByTestId('add-layer-types').click()
+    await page.getByTestId('add-layer-tilemap').click()
+
+    // Paint 3 distinct 8x8 tiles in row 0: (0,0) RED, (1,0) BLUE, (2,0) GREEN
+    await page.getByTestId('active-color').fill('#e5484d')
+    await clickPixel(page, 4, 4)
+    await page.getByTestId('active-color').fill('#3e63dd')
+    await clickPixel(page, 12, 4)
+    await page.getByTestId('active-color').fill('#30a46c')
+    await clickPixel(page, 20, 4)
+
+    // 2. Open Tileset Panel and verify all 3 unique tiles appear
+    await page.getByTestId('additional-tools').click()
+    await page.getByRole('button', { name: 'Tileset Panel' }).click()
+    await expect(page.getByTestId('tileset-tile-0')).toBeVisible()
+    await expect(page.getByTestId('tileset-tile-1')).toBeVisible()
+    await expect(page.getByTestId('tileset-tile-2')).toBeVisible()
+
+    // 3. Enable Multi-select and pick tiles in custom sequence: tile-1 (BLUE), tile-0 (RED), tile-2 (GREEN)
+    await page.getByTestId('tileset-multi-pick').click()
+    await page.getByTestId('tileset-tile-1').click()
+    await page.getByTestId('tileset-tile-0').click()
+    await page.getByTestId('tileset-tile-2').click()
+
+    await expect(page.getByTestId('tileset-multi-pick')).toHaveText('Multi (3)')
+    await expect(page.getByTestId('tileset-tile-1')).toContainText('1')
+    await expect(page.getByTestId('tileset-tile-0')).toContainText('2')
+    await expect(page.getByTestId('tileset-tile-2')).toContainText('3')
+    await expect(page.getByTestId('tile-place-order')).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByTestId('tileset-tool-tile-brush')).toHaveClass(/active/)
+
+    // 4. Drag Tile Brush across row 1 cells (0,1)->(3,1) and verify exact In-order cycle: BLUE, RED, GREEN, BLUE
+    const GREEN = [48, 164, 108, 255] as const
+    await dragPixels(page, { x: 4, y: 12 }, { x: 28, y: 12 })
+    await expectPixel(page, 4, 12, BLUE)
+    await expectPixel(page, 12, 12, RED)
+    await expectPixel(page, 20, 12, GREEN)
+    await expectPixel(page, 28, 12, BLUE)
+
+    // 5. Switch to Random placement + Tile Bucket and fill isolated empty rows 2-3 from (4, 20)
+    await page.getByTestId('tile-place-random').click()
+    await expect(page.getByTestId('tile-place-random')).toHaveAttribute('aria-pressed', 'true')
+    await page.getByTestId('tileset-tool-tile-bucket').click()
+    await clickPixel(page, 4, 20)
+
+    const filledRowColors = new Set<string>()
+    for (const cy of [20, 28]) {
+      for (const cx of [4, 12, 20, 28]) {
+        const px = await page.getByTestId('editor-canvas').evaluate(
+          (el, args) => {
+            const c = el as HTMLCanvasElement
+            const ctx = c.getContext('2d')!
+            const bx = Math.floor(((args.x + 0.5) * c.width) / 32)
+            const by = Math.floor(((args.y + 0.5) * c.height) / 32)
+            return Array.from(ctx.getImageData(bx, by, 1, 1).data).join(',')
+          },
+          { x: cx, y: cy },
+        )
+        filledRowColors.add(px)
+      }
+    }
+    expect(filledRowColors.size).toBeGreaterThanOrEqual(2)
+    expect(filledRowColors.has('255,255,255,255')).toBe(false)
+
+    // 6. Switch back to Single placement + Tile Brush and stamp over (0,3) and (1,3) -> both become primary tile (BLUE)
+    await page.getByTestId('tile-place-single').click()
+    await page.getByTestId('tileset-tool-tile-brush').click()
+    await clickPixel(page, 4, 28)
+    await clickPixel(page, 12, 28)
+    await expectPixel(page, 4, 28, BLUE)
+    await expectPixel(page, 12, 28, BLUE)
+  })
 })
+
 
 
 

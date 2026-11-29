@@ -50,12 +50,16 @@ import {
 } from '../model'
 import { drawEditorCanvas, type DrawCanvasOptions } from '../render'
 import {
+  applyTilemapCellAssignments,
   eraseTileInWorking,
   extractExtractedTileAtGrid,
   floodFillTileGridWithPlacement,
   resolveSelectedTilesForPlacement,
   selectTileForPlacement,
   stampTileIntoWorking,
+  stepTileGridCells,
+  tilesetTileToExtractedTile,
+  UNASSIGNED_TILE_INDEX,
   type ExtractedTile,
   type TilePlacementMode,
 } from '../tileset'
@@ -424,14 +428,36 @@ export function usePointerAndGestureController({
     timer: number | null
   } | null>(null)
   const tileStepCounterRef = useRef(0)
+  const tilePlacementKeyRef = useRef('')
   const tileDragLastCellRef = useRef<string | null>(null)
+  const tileDragLastCoordsRef = useRef<{ gx: number; gy: number } | null>(null)
   const tileStrokeSessionRef = useRef<{
+    layerId: Id
     celId: Id
     working: WorkingPixelBuffer
     preservedOffCanvas: readonly OffCanvasPixel[]
     changed: boolean
     mode: TileToolMode
+    assignments: Array<{ gx: number; gy: number; tileIndex: number }>
   } | null>(null)
+
+  function syncPlacementStepCounter(): void {
+    const key = `${tilePlacementModeRef.current}:${selectedTileIdsRef.current.join(',')}`
+    if (tilePlacementKeyRef.current !== key) {
+      tilePlacementKeyRef.current = key
+      tileStepCounterRef.current = 0
+    }
+  }
+
+  function resolveLayerTilesForPlacement(layerId: Id): readonly ExtractedTile[] {
+    if (tilesetTiles.length > 0) return tilesetTiles
+    const layer = documentModel.layers[layerId]
+    const persisted = layer?.tilesetId ? documentModel.tilesets?.[layer.tilesetId] : undefined
+    if (persisted === undefined) return []
+    return persisted.tiles.map((t, idx) =>
+      tilesetTileToExtractedTile(t, idx, documentModel, persisted.tileWidth, persisted.tileHeight),
+    )
+  }
 
   function clearTouchTimers(): void {
     const state = touchTapStateRef.current
@@ -904,12 +930,15 @@ export function usePointerAndGestureController({
             cfg.tileHeight,
           )
           tileDragLastCellRef.current = `${gx},${gy}`
+          tileDragLastCoordsRef.current = { gx, gy }
           tileStrokeSessionRef.current = {
+            layerId: snapshot.activeLayerId,
             celId: cel.id,
             working,
             preservedOffCanvas,
             changed,
             mode,
+            assignments: [{ gx, gy, tileIndex: UNASSIGNED_TILE_INDEX }],
           }
           if (changed) {
             const comp = createStrokeCompositor(
@@ -924,12 +953,15 @@ export function usePointerAndGestureController({
           event.currentTarget.setPointerCapture(event.pointerId)
           return
         }
-        if (mode === 'tile-brush' && (activeTileRef.current !== null || tilesetTiles.length > 0)) {
+        const effectiveTiles = resolveLayerTilesForPlacement(snapshot.activeLayerId)
+        if (mode === 'tile-brush' && (activeTileRef.current !== null || effectiveTiles.length > 0)) {
+          syncPlacementStepCounter()
           const candidateTiles = resolveSelectedTilesForPlacement(
-            tilesetTiles,
+            effectiveTiles,
             selectedTileIdsRef.current,
-            activeTileRef.current ?? tilesetTiles[0] ?? null,
+            activeTileRef.current ?? effectiveTiles[0] ?? null,
           )
+          if (candidateTiles.length === 0) return
           const tileIndices = candidateTiles.map((_, idx) => idx)
           const pickedIdx = selectTileForPlacement(
             tileIndices,
@@ -956,12 +988,18 @@ export function usePointerAndGestureController({
                 )
               : false
           tileDragLastCellRef.current = `${gx},${gy}`
+          tileDragLastCoordsRef.current = { gx, gy }
           tileStrokeSessionRef.current = {
+            layerId: snapshot.activeLayerId,
             celId: cel.id,
             working,
             preservedOffCanvas,
             changed,
             mode,
+            assignments:
+              chosenTile?.tileIndex !== undefined
+                ? [{ gx, gy, tileIndex: chosenTile.tileIndex }]
+                : [],
           }
           if (changed) {
             const comp = createStrokeCompositor(
@@ -976,12 +1014,14 @@ export function usePointerAndGestureController({
           event.currentTarget.setPointerCapture(event.pointerId)
           return
         }
-        if (mode === 'tile-bucket' && (activeTileRef.current !== null || tilesetTiles.length > 0)) {
+        if (mode === 'tile-bucket' && (activeTileRef.current !== null || effectiveTiles.length > 0)) {
+          syncPlacementStepCounter()
           const candidateTiles = resolveSelectedTilesForPlacement(
-            tilesetTiles,
+            effectiveTiles,
             selectedTileIdsRef.current,
-            activeTileRef.current ?? tilesetTiles[0] ?? null,
+            activeTileRef.current ?? effectiveTiles[0] ?? null,
           )
+          if (candidateTiles.length === 0) return
           const fillRes = floodFillTileGridWithPlacement(
             working,
             documentModel,
@@ -995,14 +1035,15 @@ export function usePointerAndGestureController({
           )
           tileStepCounterRef.current += fillRes.stepsUsed
           if (fillRes.changed) {
-            commitDocument(
-              syncLinkedCelBuffer(documentModel, cel.id, commitWorkingBuffer(working), {
-                offsetX: 0,
-                offsetY: 0,
-                offCanvasPixels: preservedOffCanvas,
-              }),
-              `Tile flood fill (${gx}, ${gy})`,
-            )
+            let nextDoc = syncLinkedCelBuffer(documentModel, cel.id, commitWorkingBuffer(working), {
+              offsetX: 0,
+              offsetY: 0,
+              offCanvasPixels: preservedOffCanvas,
+            })
+            const tileAssignments = fillRes.placedCells
+              .filter((c): c is { gx: number; gy: number; tileIndex: number } => c.tileIndex !== undefined)
+            nextDoc = applyTilemapCellAssignments(nextDoc, snapshot.activeLayerId, cel.id, tileAssignments)
+            commitDocument(nextDoc, `Tile flood fill (${gx}, ${gy})`)
           }
           return
         }
@@ -1470,60 +1511,80 @@ export function usePointerAndGestureController({
 
     if (tileStrokeSessionRef.current !== null) {
       const ts = tileStrokeSessionRef.current
-      const tileLayer = documentModel.layers[snapshot.activeLayerId]
+      const tileLayer = documentModel.layers[ts.layerId]
       const cfg = tileLayer?.tilemapConfig
       if (cfg !== undefined && pixelInsideDocument(documentModel, point)) {
         const gx = Math.floor(point.x / cfg.tileWidth)
         const gy = Math.floor(point.y / cfg.tileHeight)
         const cellKey = `${gx},${gy}`
         if (tileDragLastCellRef.current !== cellKey) {
+          const prevCoords = tileDragLastCoordsRef.current
+          const cellsToVisit =
+            prevCoords !== null ? stepTileGridCells(prevCoords.gx, prevCoords.gy, gx, gy) : [{ gx, gy }]
           tileDragLastCellRef.current = cellKey
+          tileDragLastCoordsRef.current = { gx, gy }
           let stepChanged = false
-          if (ts.mode === 'tile-eraser') {
-            stepChanged = eraseTileInWorking(
-              ts.working,
-              documentModel,
-              gx,
-              gy,
-              cfg.tileWidth,
-              cfg.tileHeight,
-            )
-          } else if (ts.mode === 'tile-brush') {
-            const candidateTiles = resolveSelectedTilesForPlacement(
-              tilesetTiles,
-              selectedTileIdsRef.current,
-              activeTileRef.current ?? tilesetTiles[0] ?? null,
-            )
-            const tileIndices = candidateTiles.map((_, idx) => idx)
-            const pickedIdx = selectTileForPlacement(
-              tileIndices,
-              tilePlacementModeRef.current,
-              tileStepCounterRef.current,
-              gx,
-              gy,
-            )
-            tileStepCounterRef.current += 1
-            const chosenTile =
-              (pickedIdx !== null ? candidateTiles[pickedIdx] : activeTileRef.current) ??
-              activeTileRef.current
-            if (chosenTile !== null) {
-              stepChanged = stampTileIntoWorking(
-                ts.working,
-                documentModel,
-                gx,
-                gy,
-                cfg.tileWidth,
-                cfg.tileHeight,
-                chosenTile.indices,
-                chosenTile.rgbaData,
+          const effectiveTiles = resolveLayerTilesForPlacement(ts.layerId)
+          for (const cell of cellsToVisit) {
+            if (ts.mode === 'tile-eraser') {
+              if (
+                eraseTileInWorking(
+                  ts.working,
+                  documentModel,
+                  cell.gx,
+                  cell.gy,
+                  cfg.tileWidth,
+                  cfg.tileHeight,
+                )
+              ) {
+                stepChanged = true
+              }
+              ts.assignments.push({ gx: cell.gx, gy: cell.gy, tileIndex: UNASSIGNED_TILE_INDEX })
+            } else if (ts.mode === 'tile-brush') {
+              const candidateTiles = resolveSelectedTilesForPlacement(
+                effectiveTiles,
+                selectedTileIdsRef.current,
+                activeTileRef.current ?? effectiveTiles[0] ?? null,
               )
+              if (candidateTiles.length === 0) continue
+              const tileIndices = candidateTiles.map((_, idx) => idx)
+              const pickedIdx = selectTileForPlacement(
+                tileIndices,
+                tilePlacementModeRef.current,
+                tileStepCounterRef.current,
+                cell.gx,
+                cell.gy,
+              )
+              tileStepCounterRef.current += 1
+              const chosenTile =
+                (pickedIdx !== null ? candidateTiles[pickedIdx] : activeTileRef.current) ??
+                activeTileRef.current
+              if (chosenTile !== null) {
+                if (
+                  stampTileIntoWorking(
+                    ts.working,
+                    documentModel,
+                    cell.gx,
+                    cell.gy,
+                    cfg.tileWidth,
+                    cfg.tileHeight,
+                    chosenTile.indices,
+                    chosenTile.rgbaData,
+                  )
+                ) {
+                  stepChanged = true
+                }
+                if (chosenTile.tileIndex !== undefined) {
+                  ts.assignments.push({ gx: cell.gx, gy: cell.gy, tileIndex: chosenTile.tileIndex })
+                }
+              }
             }
           }
           if (stepChanged) {
             ts.changed = true
             const comp = createStrokeCompositor(
               documentModel,
-              snapshot.activeLayerId,
+              ts.layerId,
               ts.working,
               documentModel.palette,
               { offsetX: 0, offsetY: 0, offCanvasPixels: ts.preservedOffCanvas },
@@ -1747,15 +1808,15 @@ export function usePointerAndGestureController({
       const ts = tileStrokeSessionRef.current
       tileStrokeSessionRef.current = null
       tileDragLastCellRef.current = null
+      tileDragLastCoordsRef.current = null
       if (!cancelled && ts.changed) {
-        commitDocument(
-          syncLinkedCelBuffer(documentModel, ts.celId, commitWorkingBuffer(ts.working), {
-            offsetX: 0,
-            offsetY: 0,
-            offCanvasPixels: ts.preservedOffCanvas,
-          }),
-          ts.mode === 'tile-eraser' ? 'Erase tiles' : 'Paint tiles',
-        )
+        let nextDoc = syncLinkedCelBuffer(documentModel, ts.celId, commitWorkingBuffer(ts.working), {
+          offsetX: 0,
+          offsetY: 0,
+          offCanvasPixels: ts.preservedOffCanvas,
+        })
+        nextDoc = applyTilemapCellAssignments(nextDoc, ts.layerId, ts.celId, ts.assignments)
+        commitDocument(nextDoc, ts.mode === 'tile-eraser' ? 'Erase tiles' : 'Paint tiles')
       } else if (cancelled) {
         renderCompositeToCanvas(composite)
       }

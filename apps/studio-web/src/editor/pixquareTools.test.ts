@@ -54,10 +54,18 @@ import {
   stampCustomObject,
 } from './pixquareTools'
 import {
+  applyTilemapCellAssignments,
   convertRasterLayerToTilemap,
+  ensureTilesetForTilemapLayer,
   extractUniqueTilesFromWorking,
   floodFillTileGrid,
+  floodFillTileGridWithPlacement,
+  resolveSelectedTilesForPlacement,
+  selectTileForPlacement,
   stampTileIntoWorking,
+  stepTileGridCells,
+  tilesetTileToExtractedTile,
+  UNASSIGNED_TILE_INDEX,
 } from './tileset'
 import {
   buildSpriteSheetJsonMetadata,
@@ -441,5 +449,119 @@ describe('Post-FX, Liquify, RotSprite, Drawing Enhancers, Tileset & Extended Exp
     const objRes = stampCustomObject(destW, 4, 4, customObj!, snap.document, false)
     expect(objRes.changed).toBe(true)
     expect(destW.readByte(3 * 8 + 3)).toBe(2)
+  })
+
+  it('supports multi-tile selection sequence and Single / In-order / Random placement strategies (TIL-TLS-003)', () => {
+    const base = createEditorDocument(32, 16, 'MultiTileTest')
+    const added = addLayer(base.document, {
+      name: 'Tiles',
+      kind: 'tilemap',
+      tilemapConfig: { tileWidth: 8, tileHeight: 8, wrapEdges: true, syncMatchingTiles: false },
+    })
+    const tileLayerId = added.rootLayerIds[added.rootLayerIds.length - 1]!
+    const cel = findCel(added, tileLayerId, added.activeFrameId)!
+    const w = createWorkingFromImmutable(cel.buffer)
+
+    // Paint 3 distinct 8x8 tiles across row 0 (repeating tile A at (3,0) so row 1 is isolated)
+    w.writeByte(1 * 32 + 1, 2)
+    w.writeByte(1 * 32 + 9, 3)
+    w.writeByte(1 * 32 + 17, 4)
+    w.writeByte(1 * 32 + 25, 2)
+
+    const withBuffer = {
+      ...added,
+      cels: {
+        ...added.cels,
+        [cel.id]: { ...cel, buffer: commitWorkingBuffer(w) },
+      },
+    }
+    const ensured = ensureTilesetForTilemapLayer(withBuffer, tileLayerId)
+    const extracted = ensured.tileset.tiles.map((t, idx) =>
+      tilesetTileToExtractedTile(t, idx, ensured.document, 8, 8),
+    )
+    expect(extracted).toHaveLength(3)
+
+    // Preserves explicit user selection order [tile-2, tile-0, tile-1] and deduplicates
+    const ordered = resolveSelectedTilesForPlacement(
+      extracted,
+      [extracted[2]!.id, extracted[0]!.id, extracted[2]!.id, extracted[1]!.id],
+      extracted[0]!,
+    )
+    expect(ordered.map((t) => t.id)).toEqual([extracted[2]!.id, extracted[0]!.id, extracted[1]!.id])
+    expect(resolveSelectedTilesForPlacement(extracted, ['missing'], extracted[1]!)).toEqual([
+      extracted[1]!,
+    ])
+
+    // Placement modes: single, order, random
+    expect([0, 1, 2, 3].map((s) => selectTileForPlacement([0, 1, 2], 'single', s, s, 0))).toEqual([
+      0, 0, 0, 0,
+    ])
+    expect([0, 1, 2, 3, 4].map((s) => selectTileForPlacement([0, 1, 2], 'order', s, s, 0))).toEqual([
+      0, 1, 2, 0, 1,
+    ])
+    const randomPicks = new Set(
+      Array.from({ length: 24 }, (_, s) => selectTileForPlacement([0, 1, 2], 'random', s, s % 4, Math.floor(s / 4))),
+    )
+    expect(randomPicks.size).toBeGreaterThanOrEqual(2)
+
+    // Flood fill with In-order cycles through selected tiles across empty row 1 cells (0,1)..(3,1)
+    const fillW = createWorkingFromImmutable(findCel(ensured.document, tileLayerId, ensured.document.activeFrameId)!.buffer)
+    const orderFill = floodFillTileGridWithPlacement(
+      fillW,
+      ensured.document,
+      0,
+      1,
+      8,
+      8,
+      ordered,
+      'order',
+      0,
+    )
+    expect(orderFill.changed).toBe(true)
+    expect(orderFill.stepsUsed).toBe(4)
+    expect(orderFill.placedCells.map((c) => c.tileIndex)).toEqual([2, 0, 1, 2])
+    // Verify pixels stamped in row 1 match sequence [color4, color2, color3, color4]
+    expect(fillW.readByte(9 * 32 + 1)).toBe(4)
+    expect(fillW.readByte(9 * 32 + 9)).toBe(2)
+    expect(fillW.readByte(9 * 32 + 17)).toBe(3)
+    expect(fillW.readByte(9 * 32 + 25)).toBe(4)
+
+    // Random flood fill on an isolated target region produces varied candidate tiles
+    const randDoc = createEditorDocument(32, 16, 'RandFill')
+    const randLayerDoc = addLayer(randDoc.document, {
+      name: 'Tiles',
+      kind: 'tilemap',
+      tilemapConfig: { tileWidth: 8, tileHeight: 8, wrapEdges: true, syncMatchingTiles: false },
+    })
+    const rLayerId = randLayerDoc.rootLayerIds[randLayerDoc.rootLayerIds.length - 1]!
+    const rCel = findCel(randLayerDoc, rLayerId, randLayerDoc.activeFrameId)!
+    const rW = createWorkingFromImmutable(rCel.buffer)
+    const randFill = floodFillTileGridWithPlacement(rW, randLayerDoc, 0, 0, 8, 8, ordered, 'random', 0)
+    expect(randFill.changed).toBe(true)
+    expect(randFill.stepsUsed).toBe(8)
+    const uniqueFilledColors = new Set(
+      Array.from({ length: 8 }, (_, idx) => {
+        const gx = idx % 4
+        const gy = Math.floor(idx / 4)
+        return rW.readByte((gy * 8 + 1) * 32 + (gx * 8 + 1))
+      }),
+    )
+    expect(uniqueFilledColors.size).toBeGreaterThanOrEqual(2)
+
+    // Bresenham tile grid traversal and tilemapContent assignment synchronization
+    expect(stepTileGridCells(0, 0, 3, 0)).toEqual([
+      { gx: 1, gy: 0 },
+      { gx: 2, gy: 0 },
+      { gx: 3, gy: 0 },
+    ])
+    const synced = applyTilemapCellAssignments(ensured.document, tileLayerId, cel.id, [
+      { gx: 0, gy: 1, tileIndex: 2 },
+      { gx: 1, gy: 1, tileIndex: 0 },
+      { gx: 0, gy: 0, tileIndex: UNASSIGNED_TILE_INDEX },
+    ])
+    const syncedCel = findCel(synced, tileLayerId, synced.activeFrameId)!
+    expect(syncedCel.tilemapContent?.tileIndices[0]).toBe(UNASSIGNED_TILE_INDEX)
+    expect(syncedCel.tilemapContent?.tileIndices[4]).toBe(2)
+    expect(syncedCel.tilemapContent?.tileIndices[5]).toBe(0)
   })
 })

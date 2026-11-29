@@ -207,7 +207,7 @@ export function TilesetPanel({
             title="Select multiple tiles for Random / In-Order brush & bucket placement"
             onClick={() => setMultiPick((v) => !v)}
           >
-            Multi
+            {selectedIdSet.size > 1 ? `Multi (${selectedIdSet.size})` : 'Multi'}
           </button>
         ) : null}
       </div>
@@ -266,27 +266,37 @@ export function TilesetPanel({
               selectedIdSet.size > 0
                 ? selectedIdSet.has(tile.id)
                 : tile.signature === activeSig
+            const selOrder = selectedIdSet.size > 1 ? selectedTileIds.indexOf(tile.id) : -1
             return (
               <button
                 key={tile.id}
                 type="button"
                 data-testid={`tileset-tile-${tIdx}`}
+                data-selected={isSelected ? 'true' : 'false'}
                 className={`tile-swatch ${isSelected ? 'active' : ''}`}
-                title={`Tile #${formatDisplayIndex(tIdx, indicesStartAtZero)} (${tile.firstGridX}, ${tile.firstGridY})`}
+                title={
+                  selOrder >= 0
+                    ? `Tile #${formatDisplayIndex(tIdx, indicesStartAtZero)} (${tile.firstGridX}, ${tile.firstGridY}) · Selected #${selOrder + 1}`
+                    : `Tile #${formatDisplayIndex(tIdx, indicesStartAtZero)} (${tile.firstGridX}, ${tile.firstGridY})`
+                }
                 onClick={(e) => {
                   if (onSelectTiles && (multiPick || e.shiftKey || e.metaKey || e.ctrlKey)) {
-                    const baseIds =
+                    const validIds = new Set(tiles.map((t) => t.id))
+                    const rawBaseIds =
                       selectedTileIds.length > 0
-                        ? selectedTileIds
-                        : activeTile !== null
+                        ? selectedTileIds.filter((id) => validIds.has(id))
+                        : activeTile !== null && validIds.has(activeTile.id)
                           ? [activeTile.id]
                           : []
-                    const baseSet = new Set(baseIds)
+                    const baseSet = new Set(rawBaseIds)
                     const next = baseSet.has(tile.id)
-                      ? baseIds.filter((id) => id !== tile.id)
-                      : [...baseIds, tile.id]
+                      ? rawBaseIds.filter((id) => id !== tile.id)
+                      : [...rawBaseIds, tile.id]
                     const finalIds = next.length > 0 ? next : [tile.id]
                     onSelectTiles(finalIds)
+                    if (finalIds.length > 1 && placementMode === 'single') {
+                      onChangePlacementMode?.('order')
+                    }
                     if (!finalIds.includes(activeTile?.id ?? '')) {
                       const fallbackTile = tiles.find((t) => t.id === finalIds[0]) ?? tile
                       onSelectTile(fallbackTile)
@@ -301,8 +311,8 @@ export function TilesetPanel({
               >
                 <TilePreviewThumb tile={tile} paletteColors={document.palette.colors} />
                 <span className="tile-index-badge tabular">
-                  {selectedIdSet.size > 1 && selectedIdSet.has(tile.id)
-                    ? `${selectedTileIds.indexOf(tile.id) + 1}`
+                  {selOrder >= 0
+                    ? `${selOrder + 1}`
                     : `#${formatDisplayIndex(tIdx, indicesStartAtZero)}`}
                 </span>
               </button>
