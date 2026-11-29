@@ -65,6 +65,21 @@ export interface UseViewportZoomPanParams {
   readonly notify: (message: string) => void
 }
 
+/** Single source of truth for the canvas surface transform (also used by the React render). */
+export function buildSurfaceTransform(
+  pan: Point,
+  zoom: number,
+  renderedZoom: number,
+  rotationDeg: number,
+): string {
+  const scaleFactor = renderedZoom > 0 ? zoom / renderedZoom : 1
+  const scalePart = Math.abs(scaleFactor - 1) > 1e-4 ? ` scale(${scaleFactor})` : ''
+  return `translate(${pan.x}px, ${pan.y}px) rotate(${rotationDeg}deg)${scalePart}`
+}
+
+/** React state is synced at most this often while a zoom/pinch gesture is running. */
+export const ZOOM_PAN_SYNC_INTERVAL_MS = 100
+
 export function useViewportZoomPan({
   width,
   height,
@@ -84,7 +99,7 @@ export function useViewportZoomPan({
     width: 0,
     height: 0,
   })
-  const zoomPanRafRef = useRef<number | null>(null)
+  const zoomPanSyncTimerRef = useRef<number | null>(null)
   const zoomSettleTimerRef = useRef<number | null>(null)
 
   // P0-4: Track live viewport size for PreviewWindow SyncCenter reticle
@@ -109,28 +124,25 @@ export function useViewportZoomPan({
     ) => {
       const surface = surfaceRef.current
       if (surface === null) return
-      const rZoom = renderedZoomRef.current
-      const scaleFactor = rZoom > 0 ? nextZoom / rZoom : 1
-      const scalePart = Math.abs(scaleFactor - 1) > 1e-4 ? ` scale(${scaleFactor})` : ''
-      surface.style.transform = `translate(${nextPan.x}px, ${nextPan.y}px) rotate(${nextRot}deg)${scalePart}`
+      surface.style.transform = buildSurfaceTransform(nextPan, nextZoom, renderedZoomRef.current, nextRot)
     },
     [canvasRotationRef, panStateRef, renderedZoomRef, surfaceRef, zoomRef],
   )
 
   const scheduleZoomPanSync = useCallback(() => {
-    if (zoomPanRafRef.current !== null) return
-    zoomPanRafRef.current = window.requestAnimationFrame(() => {
-      zoomPanRafRef.current = null
+    if (zoomPanSyncTimerRef.current !== null) return
+    zoomPanSyncTimerRef.current = window.setTimeout(() => {
+      zoomPanSyncTimerRef.current = null
       setZoom(zoomRef.current)
       setPan(panStateRef.current)
-    })
+    }, ZOOM_PAN_SYNC_INTERVAL_MS)
   }, [panStateRef, setPan, setZoom, zoomRef])
 
   const applyImmediateZoomPan = useCallback(
     (nextZoom: number, nextPan: Point, nextRotation?: number) => {
-      if (zoomPanRafRef.current !== null) {
-        window.cancelAnimationFrame(zoomPanRafRef.current)
-        zoomPanRafRef.current = null
+      if (zoomPanSyncTimerRef.current !== null) {
+        window.clearTimeout(zoomPanSyncTimerRef.current)
+        zoomPanSyncTimerRef.current = null
       }
       if (zoomSettleTimerRef.current !== null) {
         window.clearTimeout(zoomSettleTimerRef.current)
@@ -179,7 +191,7 @@ export function useViewportZoomPan({
 
   useEffect(() => {
     return () => {
-      if (zoomPanRafRef.current !== null) window.cancelAnimationFrame(zoomPanRafRef.current)
+      if (zoomPanSyncTimerRef.current !== null) window.clearTimeout(zoomPanSyncTimerRef.current)
       if (zoomSettleTimerRef.current !== null) window.clearTimeout(zoomSettleTimerRef.current)
     }
   }, [])

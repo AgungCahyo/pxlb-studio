@@ -1,10 +1,17 @@
 import {
   useCallback,
+  useRef,
   type Dispatch,
   type MutableRefObject,
   type SetStateAction,
 } from 'react'
 import type { Cel, ProjectDocument } from '@pxlb/document'
+import {
+  createStrokePath,
+  extendStrokePath,
+  type FloatPoint,
+  type StrokePathState,
+} from '../utils/strokePath'
 import { commitWorkingBuffer, createWorkingFromImmutable, type WorkingPixelBuffer } from '@pxlb/engine'
 import type { WorkspacePreferences } from '../components/SettingsModal'
 import type { LineCurveSession, StrokeSession } from '../config/workspaceDefaults'
@@ -191,6 +198,11 @@ export interface UseStrokeEngineParams {
   readonly commitDocument: (next: EditorSnapshot | ProjectDocument, label: string) => void
   readonly notify: (message: string) => void
   readonly setStatus: Dispatch<SetStateAction<string>>
+}
+
+/** One pointer sample: sub-pixel document position plus normalised pressure. */
+export interface StrokeSample extends FloatPoint {
+  readonly pressure: number
 }
 
 export function useStrokeEngine({
@@ -631,9 +643,9 @@ export function useStrokeEngine({
   )
 
   const continueStroke = useCallback(
-    (rawPoint: Point, pressure = 1): void => {
+    (rawPoint: Point, pressure = 1, render = true): boolean => {
       const session = strokeRef.current
-      if (session === null) return
+      if (session === null) return false
       const { width: docWidth, height: docHeight } = session.colorDocument.canvas
       const point =
         (session.tool === 'brush' || session.tool === 'eraser') && stabilizerRef.current > 0
@@ -950,9 +962,10 @@ export function useStrokeEngine({
       }
       session.compositor.setPalette(session.colorDocument.palette)
 
-      if (painted) {
+      if (painted && render) {
         renderCompositeToCanvas(session.compositor.renderPreview())
       }
+      return painted
     },
     [
       activeCustomBrushIdRef,
@@ -975,6 +988,65 @@ export function useStrokeEngine({
       symmetryGroupsRef,
       symmetryOpenRef,
     ],
+  )
+
+  const strokePathRef = useRef<{ session: StrokeSession; path: StrokePathState } | null>(null)
+
+  /**
+   * Feeds one pointer event worth of sub-pixel samples (coalesced events) into the stroke.
+   * Plain brush/eraser strokes get tangent-continuous curve interpolation so fast curved
+   * strokes are not reduced to Bresenham chords; every other tool/mode keeps the legacy
+   * behaviour (last sample only). The preview is rendered once per call.
+   */
+  const continueStrokeSamples = useCallback(
+    (samples: readonly StrokeSample[]): void => {
+      const session = strokeRef.current
+      if (session === null || samples.length === 0) return
+      const lastSample = samples[samples.length - 1] as StrokeSample
+      const smoothable =
+        (session.tool === 'brush' || session.tool === 'eraser') &&
+        (session.brushMode === 'square' || session.brushMode === 'round') &&
+        stabilizerRef.current <= 0 &&
+        (session.tool === 'eraser' ||
+          session.actingAsEraser ||
+          activeCustomObjectIdRef.current === null)
+      if (!smoothable) {
+        continueStroke(
+          { x: Math.floor(lastSample.x), y: Math.floor(lastSample.y) },
+          lastSample.pressure,
+        )
+        return
+      }
+      let state = strokePathRef.current
+      if (state === null || state.session !== session) {
+        state = {
+          session,
+          path: createStrokePath({ x: session.last.x + 0.5, y: session.last.y + 0.5 }),
+        }
+        strokePathRef.current = state
+      }
+      let painted = false
+      for (let s = 0; s < samples.length; s += 1) {
+        const sample = samples[s] as StrokeSample
+        const targets = extendStrokePath(state.path, sample)
+        for (let i = 0; i < targets.length; i += 1) {
+          const target = targets[i] as Point
+          const isFinal = s === samples.length - 1 && i === targets.length - 1
+          if (session.pixelPerfect && session.baseWorking !== null && !isFinal) {
+            // Defer the (O(path)) pixel-perfect repaint to the final target of the event.
+            for (const pt of linePoints(session.last, target)) {
+              const prev = session.rawPoints[session.rawPoints.length - 1]
+              if (prev === undefined || prev.x !== pt.x || prev.y !== pt.y) session.rawPoints.push(pt)
+            }
+            session.last = target
+          } else if (continueStroke(target, sample.pressure, false)) {
+            painted = true
+          }
+        }
+      }
+      if (painted) renderCompositeToCanvas(session.compositor.renderPreview())
+    },
+    [activeCustomObjectIdRef, continueStroke, renderCompositeToCanvas, stabilizerRef, strokeRef],
   )
 
   const finishStroke = useCallback((): void => {
@@ -1234,6 +1306,7 @@ export function useStrokeEngine({
     snapPointWithGuides,
     beginStroke,
     continueStroke,
+    continueStrokeSamples,
     finishStroke,
     performBucketFillAt,
   }

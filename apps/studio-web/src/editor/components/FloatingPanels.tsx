@@ -62,6 +62,9 @@ export function PreviewWindow({
   onTogglePlay,
 }: PreviewWindowProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  // Offscreen copy of the composite, re-uploaded only when the composite itself changes
+  // (not on every pan/zoom/viewport-frame redraw).
+  const offscreenRef = useRef<{ canvas: HTMLCanvasElement; source: Uint8ClampedArray } | null>(null)
   const [size, setSize] = useState(176)
   const [zoomScale, setZoomScale] = useState(1)
   const [syncCenter, setSyncCenter] = useState(true)
@@ -121,15 +124,32 @@ export function PreviewWindow({
     const ctx = canvas.getContext('2d')
     if (ctx === null) return
 
-    const offscreen = document.createElement('canvas')
-    offscreen.width = docWidth
-    offscreen.height = docHeight
+    let cached = offscreenRef.current
+    if (cached === null) {
+      cached = { canvas: document.createElement('canvas'), source: new Uint8ClampedArray(0) }
+      offscreenRef.current = cached
+    }
+    const offscreen = cached.canvas
+    const resized = offscreen.width !== docWidth || offscreen.height !== docHeight
+    if (resized) {
+      offscreen.width = docWidth
+      offscreen.height = docHeight
+    }
     const offCtx = offscreen.getContext('2d')
     if (offCtx === null) {
       drawEditorCanvas(canvas, composite, docWidth, docHeight, 1)
       return
     }
-    offCtx.putImageData(new ImageData(new Uint8ClampedArray(composite), docWidth, docHeight), 0, 0)
+    if (resized || cached.source !== composite) {
+      offCtx.putImageData(
+        composite.buffer instanceof ArrayBuffer && composite.length === docWidth * docHeight * 4
+          ? new ImageData(composite as Uint8ClampedArray<ArrayBuffer>, docWidth, docHeight)
+          : new ImageData(new Uint8ClampedArray(composite), docWidth, docHeight),
+        0,
+        0,
+      )
+      cached.source = composite
+    }
 
     ctx.clearRect(0, 0, displayW, displayH)
     ctx.imageSmoothingEnabled = false

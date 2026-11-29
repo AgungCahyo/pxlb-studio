@@ -6,6 +6,7 @@ import {
   type RefObject,
   type SetStateAction,
 } from 'react'
+import type { StrokeSample } from './useStrokeEngine'
 import { type Id, type OffCanvasPixel, type ProjectDocument } from '@pxlb/document'
 import {
   commitWorkingBuffer,
@@ -238,6 +239,7 @@ export interface UsePointerAndGestureControllerOptions {
   readonly localPoint: (coords: { clientX: number; clientY: number }) => Point
   readonly canvasPoint: (coords: { clientX: number; clientY: number }) => Point
   readonly documentPoint: (coords: { clientX: number; clientY: number }) => Point
+  readonly documentPosition: (coords: { clientX: number; clientY: number }) => { x: number; y: number }
   readonly getCanvasRenderOptions: () => DrawCanvasOptions
   readonly renderCompositeToCanvas: (pixels: Uint8ClampedArray) => void
   readonly commitDocument: (next: EditorSnapshot | ProjectDocument, label: string) => void
@@ -250,6 +252,7 @@ export interface UsePointerAndGestureControllerOptions {
   readonly snapPointWithGuides: (pt: Point, doc: ProjectDocument) => Point
   readonly beginStroke: (point: Point, pressure: number) => void
   readonly continueStroke: (point: Point, pressure: number) => void
+  readonly continueStrokeSamples: (samples: readonly StrokeSample[]) => void
   readonly finishStroke: () => void
   readonly performBucketFillAt: (origin: Point, end: Point, color: string) => void
 }
@@ -331,6 +334,7 @@ export function usePointerAndGestureController({
   localPoint,
   canvasPoint,
   documentPoint,
+  documentPosition,
   getCanvasRenderOptions,
   renderCompositeToCanvas,
   commitDocument,
@@ -342,7 +346,7 @@ export function usePointerAndGestureController({
   commitTransformSession,
   snapPointWithGuides,
   beginStroke,
-  continueStroke,
+  continueStrokeSamples,
   finishStroke,
   performBucketFillAt,
 }: UsePointerAndGestureControllerOptions) {
@@ -1495,8 +1499,22 @@ export function usePointerAndGestureController({
     }
 
     if (strokeRef.current !== null) {
-      const movePressure = computeNormalizedPointerPressure(event.pointerType, event.pressure)
-      continueStroke(point, movePressure)
+      // Coalesced events keep the samples the browser merged into this pointermove, so fast
+      // curved strokes are not reduced to one sample per frame.
+      const native = event.nativeEvent
+      const coalesced =
+        typeof native.getCoalescedEvents === 'function' ? native.getCoalescedEvents() : []
+      const sources: ReadonlyArray<{ clientX: number; clientY: number; pressure: number }> =
+        coalesced.length > 0 ? coalesced : [event]
+      const strokeSamples: StrokeSample[] = sources.map((source) => {
+        const position = documentPosition(source)
+        return {
+          x: position.x,
+          y: position.y,
+          pressure: computeNormalizedPointerPressure(event.pointerType, source.pressure),
+        }
+      })
+      continueStrokeSamples(strokeSamples)
     }
   }
 

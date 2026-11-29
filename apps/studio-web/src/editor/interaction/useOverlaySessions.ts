@@ -17,6 +17,7 @@ import {
   applySymmetryPoint,
   buildEditorSelectionFromMask,
   clientToDocumentPixel,
+  clientToDocumentPosition,
   createLayerContentSelectionMask,
   createStrokeCompositor,
   isLayerEffectivelyLocked,
@@ -200,6 +201,24 @@ export function useOverlaySessions({
       const bounds = canvasRef.current?.getBoundingClientRect()
       if (bounds === undefined) return { x: 0, y: 0 }
       return clientToDocumentPixel(
+        event.clientX,
+        event.clientY,
+        bounds,
+        width,
+        height,
+        zoomRef.current,
+        canvasRotationRef.current,
+      )
+    },
+    [canvasRef, canvasRotationRef, height, width, zoomRef],
+  )
+
+  /** Sub-pixel (unfloored) document position; floor() of it equals documentPoint(). */
+  const documentPosition = useCallback(
+    (event: { clientX: number; clientY: number }): { x: number; y: number } => {
+      const bounds = canvasRef.current?.getBoundingClientRect()
+      if (bounds === undefined) return { x: 0, y: 0 }
+      return clientToDocumentPosition(
         event.clientX,
         event.clientY,
         bounds,
@@ -506,6 +525,7 @@ export function useOverlaySessions({
     localPoint,
     canvasPoint,
     documentPoint,
+    documentPosition,
     paintWithSymmetry,
     redrawLineCurveSession,
     commitLineCurveSession,

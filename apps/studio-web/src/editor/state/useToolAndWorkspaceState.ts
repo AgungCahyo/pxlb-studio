@@ -46,7 +46,7 @@ import type {
 } from '../pixquareTools'
 import type { ExtractedTile, TilePlacementMode } from '../tileset'
 import { fitZoom } from '../utils/geometry'
-import { useSyncedState } from './useSyncedState'
+import { useImmediateRefState, useSyncedState } from './useSyncedState'
 
 export function computeUpdatedRecentColors(
   prev: readonly string[],
@@ -98,10 +98,10 @@ export function useToolAndWorkspaceState() {
     '#3e63dd',
   ])
 
-  const [zoom, setZoom, zoomRef] = useSyncedState(() => fitZoom(32))
-  const [renderedZoom, setRenderedZoom, renderedZoomRef] = useSyncedState(() => zoom)
-  const [pan, setPan, panStateRef] = useSyncedState<Point>({ x: 0, y: 0 })
-  const [canvasRotation, setCanvasRotation, canvasRotationRef] = useSyncedState(0)
+  const [zoom, setZoom, zoomRef] = useImmediateRefState(() => fitZoom(32))
+  const [renderedZoom, setRenderedZoom, renderedZoomRef] = useImmediateRefState(() => zoom)
+  const [pan, setPan, panStateRef] = useImmediateRefState<Point>({ x: 0, y: 0 })
+  const [canvasRotation, setCanvasRotation, canvasRotationRef] = useImmediateRefState(0)
   const [pointer, setPointer] = useState<Point | null>(null)
   const [status, setStatus] = useState('Ready')
   const [toast, setToast] = useState<string | null>(null)

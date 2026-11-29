@@ -84,6 +84,55 @@ export interface DrawCanvasOptions {
   readonly guides?: readonly { readonly orientation: 'horizontal' | 'vertical'; readonly position: number }[]
 }
 
+/** Upper bounds for the canvas backing store (device pixels). */
+export const MAX_BACKING_DIMENSION = 8192
+export const MAX_BACKING_AREA = 4_194_304
+
+export interface BackingStoreSize {
+  readonly width: number
+  readonly height: number
+  readonly scaleX: number
+  readonly scaleY: number
+}
+
+/**
+ * Backing-store size for a canvas displayed at displayWidth x displayHeight CSS px.
+ * Uses the integer device pixel ratio, but never exceeds MAX_BACKING_DIMENSION per side
+ * or MAX_BACKING_AREA in total: at high zoom (doc * zoom * DPR) the uncapped size reaches
+ * hundreds of MB and is re-allocated on every zoom settle / stroke redraw.
+ * When capped, CSS `image-rendering: pixelated` keeps pixels crisp.
+ */
+export function computeBackingStoreSize(
+  displayWidth: number,
+  displayHeight: number,
+  devicePixelRatio: number,
+): BackingStoreSize {
+  const dw = Math.max(1, displayWidth)
+  const dh = Math.max(1, displayHeight)
+  const ratio = Math.max(1, Math.round(devicePixelRatio || 1))
+  const cap = Math.min(
+    MAX_BACKING_DIMENSION / dw,
+    MAX_BACKING_DIMENSION / dh,
+    Math.sqrt(MAX_BACKING_AREA / (dw * dh)),
+  )
+  if (ratio <= cap) {
+    const width = Math.max(1, Math.round(dw * ratio))
+    const height = Math.max(1, Math.round(dh * ratio))
+    return { width, height, scaleX: width / dw, scaleY: height / dh }
+  }
+  const width = Math.max(1, Math.floor(dw * cap))
+  const height = Math.max(1, Math.floor(dh * cap))
+  return { width, height, scaleX: width / dw, scaleY: height / dh }
+}
+
+function toImageData(pixels: Uint8ClampedArray, width: number, height: number): ImageData {
+  if (pixels.length === width * height * 4 && pixels.buffer instanceof ArrayBuffer) {
+    // Zero-copy view: putImageData only reads it, synchronously.
+    return new ImageData(pixels as Uint8ClampedArray<ArrayBuffer>, width, height)
+  }
+  return new ImageData(new Uint8ClampedArray(pixels), width, height)
+}
+
 /** Browser-only display adapter. Pixel data stays owned by @pxlb/document. */
 export function drawEditorCanvas(
   canvas: HTMLCanvasElement,
@@ -93,11 +142,11 @@ export function drawEditorCanvas(
   zoom: number,
   options: DrawCanvasOptions = {},
 ): void {
-  const ratio = Math.max(1, Math.round(window.devicePixelRatio || 1))
   const displayWidth = Math.max(1, Math.round(width * zoom))
   const displayHeight = Math.max(1, Math.round(height * zoom))
-  const backingWidth = Math.max(1, Math.round(displayWidth * ratio))
-  const backingHeight = Math.max(1, Math.round(displayHeight * ratio))
+  const backing = computeBackingStoreSize(displayWidth, displayHeight, window.devicePixelRatio)
+  const backingWidth = backing.width
+  const backingHeight = backing.height
   if (canvas.width !== backingWidth) canvas.width = backingWidth
   if (canvas.height !== backingHeight) canvas.height = backingHeight
   canvas.style.width = `${displayWidth}px`
@@ -105,7 +154,7 @@ export function drawEditorCanvas(
 
   const context = canvas.getContext('2d')
   if (context === null) throw new Error('Canvas 2D context is unavailable')
-  context.setTransform(ratio, 0, 0, ratio, 0, 0)
+  context.setTransform(backing.scaleX, 0, 0, backing.scaleY, 0, 0)
   context.imageSmoothingEnabled = false
   context.clearRect(0, 0, displayWidth, displayHeight)
 
@@ -127,7 +176,7 @@ export function drawEditorCanvas(
   }
 
   const { canvas: source, context: sourceContext } = getSourceCanvas(width, height)
-  sourceContext.putImageData(new ImageData(new Uint8ClampedArray(pixels), width, height), 0, 0)
+  sourceContext.putImageData(toImageData(pixels, width, height), 0, 0)
 
   if (options.tiledMode) {
     const tileW = displayWidth / 3

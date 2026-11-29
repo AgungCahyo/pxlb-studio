@@ -1875,7 +1875,7 @@ export function computeAnchoredZoomPan(
   }
 }
 
-export function clientToDocumentPixel(
+export function clientToDocumentPosition(
   clientX: number,
   clientY: number,
   canvasBounds: { readonly left: number; readonly top: number; readonly width: number; readonly height: number },
@@ -1883,14 +1883,14 @@ export function clientToDocumentPixel(
   docHeight: number,
   zoom: number,
   rotationDeg = 0,
-): Point {
+): { x: number; y: number } {
   if (canvasBounds.width <= 0 || canvasBounds.height <= 0 || zoom <= 0) {
     return { x: 0, y: 0 }
   }
   if (rotationDeg === 0) {
     return {
-      x: Math.floor(((clientX - canvasBounds.left) / canvasBounds.width) * docWidth),
-      y: Math.floor(((clientY - canvasBounds.top) / canvasBounds.height) * docHeight),
+      x: ((clientX - canvasBounds.left) / canvasBounds.width) * docWidth,
+      y: ((clientY - canvasBounds.top) / canvasBounds.height) * docHeight,
     }
   }
   const cx = canvasBounds.left + canvasBounds.width / 2
@@ -1902,7 +1902,20 @@ export function clientToDocumentPixel(
   const sin = Math.sin(rad)
   const unrotatedX = dx * cos - dy * sin + (docWidth * zoom) / 2
   const unrotatedY = dx * sin + dy * cos + (docHeight * zoom) / 2
-  return screenToPixel(unrotatedX, unrotatedY, zoom, { x: 0, y: 0 })
+  return { x: unrotatedX / zoom, y: unrotatedY / zoom }
+}
+
+export function clientToDocumentPixel(
+  clientX: number,
+  clientY: number,
+  canvasBounds: { readonly left: number; readonly top: number; readonly width: number; readonly height: number },
+  docWidth: number,
+  docHeight: number,
+  zoom: number,
+  rotationDeg = 0,
+): Point {
+  const pos = clientToDocumentPosition(clientX, clientY, canvasBounds, docWidth, docHeight, zoom, rotationDeg)
+  return { x: Math.floor(pos.x), y: Math.floor(pos.y) }
 }
 
 export function pixelInsideDocument(document: ProjectDocument, point: Point): boolean {

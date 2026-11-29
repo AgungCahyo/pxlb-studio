@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, type MutableRefObject, type RefObject } from 'react'
+import { useCallback, useLayoutEffect, useMemo, type MutableRefObject, type RefObject } from 'react'
 import type { Id, ProjectDocument } from '@pxlb/document'
 import {
   commitHistory,
@@ -194,7 +194,10 @@ export function useEditorCanvasRenderer({
     [canvasRef, postProcessingRef, width, height, renderedZoomRef, getCanvasRenderOptions],
   )
 
-  useEffect(() => {
+  // Layout effect: the canvas CSS size must change in the same commit as the surface
+  // transform (which drops its scale() once renderedZoom catches up), or one frame is
+  // painted with the old size and no compensating scale.
+  useLayoutEffect(() => {
     const canvas = canvasRef.current
     if (canvas === null) return
     drawEditorCanvas(

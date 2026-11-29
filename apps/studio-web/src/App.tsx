@@ -21,7 +21,7 @@ import {
 import { useToolAndWorkspaceState } from './editor/state/useToolAndWorkspaceState'
 import { usePlaybackEngine } from './editor/hooks/usePlaybackEngine'
 import { useStorageAndFileSync } from './editor/hooks/useStorageAndFileSync'
-import { useViewportZoomPan } from './editor/hooks/useViewportZoomPan'
+import { buildSurfaceTransform, useViewportZoomPan } from './editor/hooks/useViewportZoomPan'
 import { useKeyboardShortcuts } from './editor/hooks/useKeyboardShortcuts'
 import { useSymmetryController } from './editor/controllers/useSymmetryController'
 import { useReferenceBoardController } from './editor/controllers/useReferenceBoardController'
@@ -403,6 +403,11 @@ export default function App() {
     notify: ws.notify,
   })
 
+  // O(pixels x cels): only needed while the settings modal is open, never on every render.
+  const uniqueColorCount = useMemo(
+    () => (ws.settingsOpen ? countUniqueColorsInDocument(documentModel) : 0),
+    [ws.settingsOpen, documentModel],
+  )
   const tilesetTiles = useMemo(
     () =>
       computeActiveTilesetTiles(
@@ -419,6 +424,7 @@ export default function App() {
     localPoint,
     canvasPoint,
     documentPoint,
+    documentPosition,
     paintWithSymmetry,
     redrawLineCurveSession,
     commitLineCurveSession,
@@ -457,6 +463,7 @@ export default function App() {
     snapPointWithGuides,
     beginStroke,
     continueStroke,
+    continueStrokeSamples,
     finishStroke,
     performBucketFillAt,
   } = useStrokeEngine({
@@ -634,6 +641,7 @@ export default function App() {
     localPoint,
     canvasPoint,
     documentPoint,
+    documentPosition,
     getCanvasRenderOptions,
     renderCompositeToCanvas,
     commitDocument,
@@ -646,6 +654,7 @@ export default function App() {
     snapPointWithGuides,
     beginStroke,
     continueStroke,
+    continueStrokeSamples,
     finishStroke,
     performBucketFillAt,
   })
@@ -743,7 +752,7 @@ export default function App() {
             open={ws.settingsOpen}
             prefs={ws.prefs}
             colorMode={documentModel.colorMode}
-            uniqueColorCount={countUniqueColorsInDocument(documentModel)}
+            uniqueColorCount={uniqueColorCount}
             hasPersistedClipboard={hasPersistedClipboard}
             storageBackend={storageBackend}
             syncedFileName={syncedFileName}
@@ -904,11 +913,12 @@ export default function App() {
             className="canvas-surface"
             style={
               {
-                transform: (() => {
-                  const s = ws.renderedZoom > 0 ? ws.zoom / ws.renderedZoom : 1
-                  const scalePart = Math.abs(s - 1) > 1e-4 ? ` scale(${s})` : ''
-                  return `translate(${ws.pan.x}px, ${ws.pan.y}px) rotate(${ws.canvasRotation}deg)${scalePart}`
-                })(),
+                transform: buildSurfaceTransform(
+                  ws.panStateRef.current,
+                  ws.zoomRef.current,
+                  ws.renderedZoomRef.current,
+                  ws.canvasRotationRef.current,
+                ),
                 '--selection-ants-opacity': ws.marchingAntsOpacity / 100,
               } as CSSProperties
             }
