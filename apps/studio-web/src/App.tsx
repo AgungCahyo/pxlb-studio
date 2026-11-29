@@ -1,4 +1,4 @@
-import { useEffect, useMemo, type CSSProperties } from 'react'
+import { useCallback, useEffect, useMemo, type CSSProperties } from 'react'
 import {
   countUniqueColorsInDocument,
   invertEditorSelection,
@@ -280,6 +280,7 @@ export default function App() {
     handleUpdateTilemapConfig,
     handleUpdateMagicConfig,
     handleToggleClippingMask,
+    handleToggleCroppingMask,
     handleChangeFxOutline,
     handleToggleGroupMask,
     handleChangeFxColorOverlay,
@@ -459,6 +460,19 @@ export default function App() {
     setStatus: ws.setStatus,
   })
 
+  const handleShapeDragChange = useCallback(
+    (active: boolean) => {
+      ws.setShapeDragActive(active)
+      if (!active) ws.setShapeModifier('none')
+    },
+    [ws.setShapeDragActive, ws.setShapeModifier],
+  )
+
+  const handleCancelShapeDrag = useCallback(() => {
+    ws.setShapeDragActive(false)
+    ws.setShapeModifier('none')
+  }, [ws.setShapeDragActive, ws.setShapeModifier])
+
   const {
     snapPointWithGuides,
     beginStroke,
@@ -502,6 +516,9 @@ export default function App() {
     shapePerfectRatioRef: ws.shapePerfectRatioRef,
     shapeCenterOriginRef: ws.shapeCenterOriginRef,
     polygonSidesRef: ws.polygonSidesRef,
+    polygonCornerRadiusRef: ws.polygonCornerRadiusRef,
+    shapeModifierRef: ws.shapeModifierRef,
+    onShapeDragChange: handleShapeDragChange,
     strokeAutoAaRef: ws.strokeAutoAaRef,
     selectionRef: ws.selectionRef,
     lineCurveSessionRef: ws.lineCurveSessionRef,
@@ -527,6 +544,8 @@ export default function App() {
     polygonDraftRef: ws.polygonDraftRef,
     transformSessionRef: ws.transformSessionRef,
     lineCurveSessionRef: ws.lineCurveSessionRef,
+    strokeRef: ws.strokeRef,
+    onSetShapeModifier: ws.setShapeModifier,
     handleUndo,
     handleRedo,
     handleSelectAllLayerContent,
@@ -656,6 +675,7 @@ export default function App() {
     continueStroke,
     continueStrokeSamples,
     finishStroke,
+    onCancelShapeDrag: handleCancelShapeDrag,
     performBucketFillAt,
   })
 
@@ -821,6 +841,9 @@ export default function App() {
           bookmarkPopover={ws.bookmarkPopover}
           sizeBoardOpen={ws.sizeBoardOpen}
           sliderQuickRef={ws.sliderQuickRef}
+          shapeDragActive={ws.shapeDragActive}
+          shapeModifier={ws.shapeModifier}
+          onSetShapeModifier={ws.setShapeModifier}
           onChangeBrushSize={ws.setBrushSize}
           onChangeBrushOpacity={ws.setBrushOpacity}
           onToggleBookmarkPopover={(which) =>
@@ -1031,6 +1054,7 @@ export default function App() {
             prefs={ws.prefs}
             previewOpen={ws.previewOpen}
             polygonSides={ws.polygonSides}
+            polygonCornerRadius={ws.polygonCornerRadius}
             shapePerfectRatio={ws.shapePerfectRatio}
             shapeCenterOrigin={ws.shapeCenterOrigin}
             strokeAutoAa={ws.strokeAutoAa}
@@ -1045,6 +1069,7 @@ export default function App() {
             notify={ws.notify}
             onSetShapeMode={ws.setShapeMode}
             onSetPolygonSides={ws.setPolygonSides}
+            onSetPolygonCornerRadius={ws.setPolygonCornerRadius}
             onToggleShapePerfectRatio={() => ws.setShapePerfectRatio((v) => !v)}
             onToggleShapeCenterOrigin={() => ws.setShapeCenterOrigin((v) => !v)}
             onToggleStrokeAutoAa={() => {
@@ -1063,6 +1088,11 @@ export default function App() {
             onSetLiquifyMode={ws.setLiquifyMode}
             onSelectBrushMode={(modeId) => {
               ws.setBrushMode(modeId)
+              if (modeId === 'spray-opacity') {
+                ws.setSprayMode('opacity')
+              } else if (modeId === 'spray') {
+                ws.setSprayMode('size')
+              }
               if (ws.tool === 'brush') {
                 ws.setActiveCustomObjectId(null)
                 ws.notify(
@@ -1074,13 +1104,15 @@ export default function App() {
                         ? 'Dither brush'
                         : modeId === 'spray'
                           ? 'Spray brush'
-                          : modeId === 'jumble'
-                            ? 'Jumble / scatter brush'
-                            : modeId === 'contour'
-                              ? 'Contour polygon fill brush'
-                              : modeId === 'blur'
-                                ? 'Blur smoothing brush'
-                                : 'Custom captured stamp brush',
+                          : modeId === 'spray-opacity'
+                            ? 'Spray with opacity brush'
+                            : modeId === 'jumble'
+                              ? 'Jumble / scatter brush'
+                              : modeId === 'contour'
+                                ? 'Contour polygon fill brush'
+                                : modeId === 'blur'
+                                  ? 'Blur smoothing brush'
+                                  : 'Custom captured stamp brush',
                 )
                 if (modeId === 'custom' && ws.customBrushes.length === 0) {
                   ws.setPresetsDialogOpen(true)
@@ -1242,6 +1274,7 @@ export default function App() {
             onUpdateMagicConfig={handleUpdateMagicConfig}
             onImportReference={handleImportReferenceLayer}
             onToggleClippingMask={handleToggleClippingMask}
+            onToggleCroppingMask={handleToggleCroppingMask}
             onToggleGroupMask={handleToggleGroupMask}
             onChangeFxOutline={handleChangeFxOutline}
             onChangeFxColorOverlay={handleChangeFxColorOverlay}
@@ -1448,6 +1481,10 @@ export default function App() {
           setBrushOpacity={ws.setBrushOpacity}
           brushMode={ws.brushMode}
           setBrushMode={ws.setBrushMode}
+          sprayMode={ws.sprayMode}
+          setSprayMode={ws.setSprayMode}
+          sprayIntensity={ws.sprayIntensity}
+          setSprayIntensity={ws.setSprayIntensity}
           prefs={ws.prefs}
           setPrefs={ws.setPrefs}
           stabilizer={ws.stabilizer}

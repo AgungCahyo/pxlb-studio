@@ -254,6 +254,7 @@ export interface UsePointerAndGestureControllerOptions {
   readonly continueStroke: (point: Point, pressure: number) => void
   readonly continueStrokeSamples: (samples: readonly StrokeSample[]) => void
   readonly finishStroke: () => void
+  readonly onCancelShapeDrag?: () => void
   readonly performBucketFillAt: (origin: Point, end: Point, color: string) => void
 }
 
@@ -348,6 +349,7 @@ export function usePointerAndGestureController({
   beginStroke,
   continueStrokeSamples,
   finishStroke,
+  onCancelShapeDrag,
   performBucketFillAt,
 }: UsePointerAndGestureControllerOptions) {
   const panRef = useRef<PanSession | null>(null)
@@ -436,6 +438,7 @@ export function usePointerAndGestureController({
   function beginGesture(): void {
     if (strokeRef.current !== null) {
       strokeRef.current = null
+      onCancelShapeDrag?.()
       const canvas = canvasRef.current
       if (canvas !== null) {
         drawEditorCanvas(
@@ -581,6 +584,7 @@ export function usePointerAndGestureController({
             }
             lp.active = true
             strokeRef.current = null
+            onCancelShapeDrag?.()
             selectionStartRef.current = null
             if (canvasRef.current !== null) {
               drawEditorCanvas(
@@ -655,6 +659,7 @@ export function usePointerAndGestureController({
         if (lp === null || lp.pointerId !== event.pointerId) return
         lp.active = true
         strokeRef.current = null
+        onCancelShapeDrag?.()
         if (canvasRef.current !== null) {
           drawEditorCanvas(
             canvasRef.current,
@@ -1764,6 +1769,7 @@ export function usePointerAndGestureController({
     if (strokeRef.current !== null) {
       if (cancelled) {
         strokeRef.current = null
+        onCancelShapeDrag?.()
         const canvas = canvasRef.current
         if (canvas !== null) {
           drawEditorCanvas(

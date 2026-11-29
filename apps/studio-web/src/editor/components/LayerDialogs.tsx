@@ -92,6 +92,7 @@ interface LayerContextMenuPopoverProps {
   readonly onUngroup: () => void
   readonly onRasterize: () => void
   readonly onRasterizeFx?: () => void
+  readonly onToggleCroppingMask?: (value: boolean) => void
   readonly onCopy: () => void
   readonly onCut: () => void
   readonly onPaste: () => void
@@ -121,6 +122,7 @@ export function LayerContextMenuPopover({
   onUngroup,
   onRasterize,
   onRasterizeFx,
+  onToggleCroppingMask,
   onCopy,
   onCut,
   onPaste,
@@ -178,6 +180,22 @@ export function LayerContextMenuPopover({
           <Icon name="duplicate" />
           <span>Duplicate</span>
         </button>
+
+        {selectedCount <= 1 && hasNonBaseSelection && onToggleCroppingMask !== undefined ? (
+          <button
+            type="button"
+            className="layer-ctx-item"
+            data-testid="ctx-layer-cropping-mask"
+            aria-pressed={Boolean(targetLayer.croppingMask)}
+            onClick={() => {
+              onToggleCroppingMask(!Boolean(targetLayer.croppingMask))
+              onClose()
+            }}
+          >
+            <Icon name={targetLayer.croppingMask ? 'check' : 'alpha-lock'} />
+            <span>{targetLayer.croppingMask ? 'Disable Cropping Mask' : 'Cropping Mask'}</span>
+          </button>
+        ) : null}
 
         {selectedCount > 1 && canMergeSelected ? (
           <button
@@ -355,6 +373,7 @@ interface LayerPropertiesModalProps {
   readonly onUpdateMagicConfig: (layerId: Id, cfg: MagicLayerConfig) => void
   readonly onImportReference?: (layerId: Id) => void
   readonly onToggleClippingMask?: (layerId: Id, value: boolean) => void
+  readonly onToggleCroppingMask?: (layerId: Id, value: boolean) => void
   readonly onToggleGroupMask?: (layerId: Id, value: boolean) => void
   readonly onChangeFxOutline?: (layerId: Id, color: string | null) => void
   readonly onChangeFxColorOverlay?: (layerId: Id, color: string | null) => void
@@ -397,6 +416,7 @@ export function LayerPropertiesModal({
   onUpdateMagicConfig,
   onImportReference,
   onToggleClippingMask,
+  onToggleCroppingMask,
   onToggleGroupMask,
   onChangeFxOutline,
   onChangeFxColorOverlay,
@@ -585,6 +605,18 @@ export function LayerPropertiesModal({
                 onChange={(e) => onToggleClippingMask(layer.id, e.target.checked)}
               />
               <span>Clipping Mask (clip to layer below)</span>
+            </label>
+          ) : null}
+
+          {!isBase && onToggleCroppingMask !== undefined ? (
+            <label className="layer-props-check">
+              <input
+                type="checkbox"
+                data-testid="layer-props-cropping-mask"
+                checked={Boolean(layer.croppingMask)}
+                onChange={(e) => onToggleCroppingMask(layer.id, e.target.checked)}
+              />
+              <span>Cropping Mask (alpha-only crop to layer below)</span>
             </label>
           ) : null}
 

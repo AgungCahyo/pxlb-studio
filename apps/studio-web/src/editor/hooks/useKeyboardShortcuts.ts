@@ -7,7 +7,7 @@ import {
   type SetStateAction,
 } from 'react'
 import type { GestureAction } from '../components/FloatingPanels'
-import type { LineCurveSession, TransformSession } from '../config/workspaceDefaults'
+import type { LineCurveSession, StrokeSession, TransformSession } from '../config/workspaceDefaults'
 import type {
   EditorSelection,
   PixelClipboard,
@@ -61,6 +61,8 @@ export interface UseKeyboardShortcutsParams {
   readonly polygonDraftRef: MutableRefObject<Point[]>
   readonly transformSessionRef: MutableRefObject<TransformSession | null>
   readonly lineCurveSessionRef: MutableRefObject<LineCurveSession | null>
+  readonly strokeRef?: MutableRefObject<StrokeSession | null>
+  readonly onSetShapeModifier?: (mod: 'none' | 'move' | 'rotate') => void
   readonly handleUndo: () => void
   readonly handleRedo: () => void
   readonly handleSelectAllLayerContent: () => void
@@ -246,7 +248,16 @@ export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
       }
       if (event.code === 'Space') {
         event.preventDefault()
+        if (current.strokeRef?.current?.tool === 'rect') {
+          current.onSetShapeModifier?.('move')
+          return
+        }
         current.spaceRef.current = true
+        return
+      }
+      if (event.key === 'Alt' && current.strokeRef?.current?.tool === 'rect') {
+        event.preventDefault()
+        current.onSetShapeModifier?.('rotate')
         return
       }
       if (modifier || event.altKey) return
@@ -266,7 +277,13 @@ export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
 
     const onKeyUp = (event: KeyboardEvent): void => {
       const current = latestRef.current
-      if (event.code === 'Space') current.spaceRef.current = false
+      if (event.code === 'Space') {
+        current.spaceRef.current = false
+        current.onSetShapeModifier?.('none')
+      }
+      if (event.key === 'Alt') {
+        current.onSetShapeModifier?.('none')
+      }
       if (event.key === 'Shift') current.shiftKeyRef.current = false
     }
 

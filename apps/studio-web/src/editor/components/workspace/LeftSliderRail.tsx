@@ -27,6 +27,9 @@ export interface LeftSliderRailProps {
   readonly bookmarkPopover: 'size' | 'opacity' | null
   readonly sizeBoardOpen: boolean
   readonly sliderQuickRef: MutableRefObject<SliderQuickState | null>
+  readonly shapeDragActive?: boolean
+  readonly shapeModifier?: 'none' | 'move' | 'rotate'
+  readonly onSetShapeModifier?: (mod: 'none' | 'move' | 'rotate') => void
   readonly onChangeBrushSize: (size: number) => void
   readonly onChangeBrushOpacity: (opacity: number) => void
   readonly onToggleBookmarkPopover: (which: 'size' | 'opacity') => void
@@ -51,6 +54,9 @@ export function LeftSliderRail({
   bookmarkPopover,
   sizeBoardOpen,
   sliderQuickRef,
+  shapeDragActive = false,
+  shapeModifier = 'none',
+  onSetShapeModifier,
   onChangeBrushSize,
   onChangeBrushOpacity,
   onToggleBookmarkPopover,
@@ -203,6 +209,62 @@ export function LeftSliderRail({
               onClick={onRedo}
             >
               <Icon name="redo" />
+            </button>
+          </div>
+        ) : null}
+        {shapeDragActive && onSetShapeModifier !== undefined ? (
+          <div
+            className="shape-live-modifiers"
+            data-testid="shape-live-modifiers"
+            aria-label="Live shape move and rotate modifiers"
+          >
+            <button
+              type="button"
+              className={`shape-live-mod-btn ${shapeModifier === 'move' ? 'active' : ''}`}
+              data-testid="shape-live-move"
+              aria-label="Hold to move shape"
+              title="Hold (or hold Space) while dragging to move shape"
+              onPointerDown={(e) => {
+                e.stopPropagation()
+                if (typeof e.currentTarget.setPointerCapture === 'function') {
+                  try {
+                    e.currentTarget.setPointerCapture(e.pointerId)
+                  } catch {
+                    // ignore synthetic events
+                  }
+                }
+                onSetShapeModifier('move')
+              }}
+              onPointerUp={() => onSetShapeModifier('none')}
+              onPointerCancel={() => onSetShapeModifier('none')}
+              onLostPointerCapture={() => onSetShapeModifier('none')}
+            >
+              <Icon name="move" />
+              <span>Move</span>
+            </button>
+            <button
+              type="button"
+              className={`shape-live-mod-btn ${shapeModifier === 'rotate' ? 'active' : ''}`}
+              data-testid="shape-live-rotate"
+              aria-label="Hold to rotate shape"
+              title="Hold (or hold Alt) while dragging to rotate shape"
+              onPointerDown={(e) => {
+                e.stopPropagation()
+                if (typeof e.currentTarget.setPointerCapture === 'function') {
+                  try {
+                    e.currentTarget.setPointerCapture(e.pointerId)
+                  } catch {
+                    // ignore synthetic events
+                  }
+                }
+                onSetShapeModifier('rotate')
+              }}
+              onPointerUp={() => onSetShapeModifier('none')}
+              onPointerCancel={() => onSetShapeModifier('none')}
+              onLostPointerCapture={() => onSetShapeModifier('none')}
+            >
+              <Icon name="rotate-free" />
+              <span>Rotate</span>
             </button>
           </div>
         ) : null}

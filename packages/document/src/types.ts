@@ -140,6 +140,7 @@ export interface LayerNode {
   readonly collapsed?: boolean
   readonly linkOnDuplicate?: boolean
   readonly clippingMask?: boolean
+  readonly croppingMask?: boolean
   readonly groupMask?: boolean
   readonly fxOutline?: string | null
   readonly fxColorOverlay?: string | null

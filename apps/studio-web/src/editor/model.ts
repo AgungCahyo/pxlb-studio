@@ -78,7 +78,16 @@ export type ShapeMode =
   | 'polygon-outline'
   | 'polygon-filled'
 
-export type BrushMode = 'square' | 'round' | 'dither' | 'spray' | 'jumble' | 'contour' | 'blur' | 'custom'
+export type BrushMode =
+  | 'square'
+  | 'round'
+  | 'dither'
+  | 'spray'
+  | 'spray-opacity'
+  | 'jumble'
+  | 'contour'
+  | 'blur'
+  | 'custom'
 
 export type DitherPattern =
   | 'bayer-4x4'
@@ -1237,6 +1246,200 @@ function renderLeafLayerRgba(
   return applyLayerFxToRgba(leafOut, width, height, layer)
 }
 
+function blendRgbaBufferInto(
+  rgba: Uint8ClampedArray,
+  width: number,
+  height: number,
+  blend: string,
+  output: Uint8ClampedArray,
+  clipMaskAlpha?: Uint8Array | null,
+): Uint8Array {
+  const ownMask = new Uint8Array(width * height)
+  for (let pixel = 0; pixel < width * height; pixel += 1) {
+    const offset = pixel * 4
+    let alphaByte = rgba[offset + 3] ?? 0
+    ownMask[pixel] = alphaByte
+    if (clipMaskAlpha !== null && clipMaskAlpha !== undefined) {
+      alphaByte = Math.round(alphaByte * ((clipMaskAlpha[pixel] ?? 0) / 255))
+    }
+    const sourceAlpha = alphaByte / 255
+    if (sourceAlpha <= 0) continue
+    compositePixelWithBlend(
+      output,
+      offset,
+      rgba[offset] ?? 0,
+      rgba[offset + 1] ?? 0,
+      rgba[offset + 2] ?? 0,
+      sourceAlpha,
+      blend,
+    )
+  }
+  return ownMask
+}
+
+function applyCroppingMaskAlpha(
+  baseRgba: Uint8ClampedArray,
+  cropMaskRgba: Uint8ClampedArray,
+  totalPixels: number,
+): void {
+  for (let pixel = 0; pixel < totalPixels; pixel += 1) {
+    const offset = pixel * 4
+    const baseAlpha = baseRgba[offset + 3] ?? 0
+    if (baseAlpha === 0) continue
+    const maskAlpha = cropMaskRgba[offset + 3] ?? 0
+    baseRgba[offset + 3] = Math.round((baseAlpha * maskAlpha) / 255)
+  }
+}
+
+function renderNodeRgba(
+  document: ProjectDocument,
+  layerId: Id,
+  frameId: Id,
+  frameIndex: number,
+): Uint8ClampedArray | null {
+  const layer = document.layers[layerId]
+  if (layer === undefined || !layer.visible || layer.opacity <= 0) return null
+  if (layer.kind !== 'group') {
+    return renderLeafLayerRgba(document, layer, frameId, frameIndex)
+  }
+  const { width, height } = document.canvas
+  const groupBuffer = new Uint8ClampedArray(width * height * 4)
+  compositeSiblingListInto(
+    document,
+    layer.children,
+    frameId,
+    frameIndex,
+    groupBuffer,
+    layer.groupMask === true,
+  )
+  const groupAlpha = clampUnit(layer.opacity / 100)
+  if (groupAlpha < 1) {
+    for (let pixel = 0; pixel < width * height; pixel += 1) {
+      const offset = pixel * 4
+      groupBuffer[offset + 3] = Math.round((groupBuffer[offset + 3] ?? 0) * groupAlpha)
+    }
+  }
+  return groupBuffer
+}
+
+function compositeSiblingListInto(
+  document: ProjectDocument,
+  nodeIds: readonly Id[],
+  frameId: Id,
+  frameIndex: number,
+  output: Uint8ClampedArray,
+  isGroupMask = false,
+): void {
+  const { width, height } = document.canvas
+  const totalPixels = width * height
+
+  if (isGroupMask) {
+    let groupMask: Uint8Array | null = null
+    let baseMaskForGroup: Uint8Array | null = null
+    for (let i = 0; i < nodeIds.length; i += 1) {
+      const childId = nodeIds[i]!
+      const child = document.layers[childId]
+      if (child === undefined || !child.visible || child.opacity <= 0) continue
+      const activeMask =
+        baseMaskForGroup !== null
+          ? baseMaskForGroup
+          : child.clippingMask === true
+            ? groupMask
+            : null
+      const childRgba = renderNodeRgba(document, childId, frameId, frameIndex)
+      if (childRgba === null) continue
+      const nextMask = blendRgbaBufferInto(
+        childRgba,
+        width,
+        height,
+        child.blend,
+        output,
+        activeMask,
+      )
+      if (baseMaskForGroup === null) {
+        baseMaskForGroup = nextMask
+      }
+      if (child.clippingMask !== true) {
+        groupMask = nextMask
+      }
+    }
+    return
+  }
+
+  let i = 0
+  let lastMask: Uint8Array | null = null
+  while (i < nodeIds.length) {
+    const baseId = nodeIds[i]!
+    const baseLayer = document.layers[baseId]
+
+    // Collect consecutive mask siblings (cropping or clipping) attached above this node
+    let j = i + 1
+    while (j < nodeIds.length) {
+      const sibling = document.layers[nodeIds[j]!]
+      if (sibling === undefined || (sibling.croppingMask !== true && sibling.clippingMask !== true)) {
+        break
+      }
+      j += 1
+    }
+
+    const baseRgba =
+      baseLayer !== undefined && baseLayer.visible && baseLayer.opacity > 0
+        ? renderNodeRgba(document, baseId, frameId, frameIndex)
+        : null
+
+    if (baseRgba === null) {
+      for (let k = i + 1; k < j; k += 1) {
+        const maskId = nodeIds[k]!
+        const maskLayer = document.layers[maskId]
+        if (maskLayer?.clippingMask === true && lastMask !== null) {
+          const clipRgba = renderNodeRgba(document, maskId, frameId, frameIndex)
+          if (clipRgba !== null) {
+            blendRgbaBufferInto(clipRgba, width, height, maskLayer.blend, output, lastMask)
+          }
+        }
+      }
+      i = j
+      continue
+    }
+
+    // Cropping masks ignore their own RGB and multiply base node alpha prior to blending onto output
+    for (let k = i + 1; k < j; k += 1) {
+      const maskId = nodeIds[k]!
+      const maskLayer = document.layers[maskId]
+      if (maskLayer === undefined || maskLayer.croppingMask !== true) continue
+      const cropRgba = renderNodeRgba(document, maskId, frameId, frameIndex)
+      if (cropRgba !== null) {
+        applyCroppingMaskAlpha(baseRgba, cropRgba, totalPixels)
+      }
+    }
+
+    const effectiveBaseClip = baseLayer!.clippingMask === true ? lastMask : null
+    const baseAlphaMask = blendRgbaBufferInto(
+      baseRgba,
+      width,
+      height,
+      baseLayer!.blend,
+      output,
+      effectiveBaseClip,
+    )
+    if (baseLayer!.clippingMask !== true) {
+      lastMask = baseAlphaMask
+    }
+
+    for (let k = i + 1; k < j; k += 1) {
+      const maskId = nodeIds[k]!
+      const maskLayer = document.layers[maskId]
+      if (maskLayer === undefined || maskLayer.clippingMask !== true) continue
+      const clipRgba = renderNodeRgba(document, maskId, frameId, frameIndex)
+      if (clipRgba !== null) {
+        blendRgbaBufferInto(clipRgba, width, height, maskLayer.blend, output, baseAlphaMask)
+      }
+    }
+
+    i = j
+  }
+}
+
 function compositeLeafLayerInto(
   document: ProjectDocument,
   layer: LayerNode,
@@ -1248,102 +1451,14 @@ function compositeLeafLayerInto(
   const leafRgba = renderLeafLayerRgba(document, layer, frameId, frameIndex)
   if (leafRgba === null) return null
   const { width, height } = document.canvas
-  const ownMask = new Uint8Array(width * height)
-
-  for (let pixel = 0; pixel < width * height; pixel += 1) {
-    const offset = pixel * 4
-    let alphaByte = leafRgba[offset + 3] ?? 0
-    ownMask[pixel] = alphaByte
-    if (layer.clippingMask === true && clipMaskAlpha !== null && clipMaskAlpha !== undefined) {
-      const maskFactor = (clipMaskAlpha[pixel] ?? 0) / 255
-      alphaByte = Math.round(alphaByte * maskFactor)
-    }
-    const sourceAlpha = alphaByte / 255
-    if (sourceAlpha <= 0) continue
-    compositePixelWithBlend(
-      output,
-      offset,
-      leafRgba[offset] ?? 0,
-      leafRgba[offset + 1] ?? 0,
-      leafRgba[offset + 2] ?? 0,
-      sourceAlpha,
-      layer.blend,
-    )
-  }
-  return ownMask
-}
-
-function compositeNodeInto(
-  document: ProjectDocument,
-  layerId: Id,
-  frameId: Id,
-  frameIndex: number,
-  output: Uint8ClampedArray,
-  clipMaskAlpha?: Uint8Array | null,
-): Uint8Array | null {
-  const layer = document.layers[layerId]
-  if (layer === undefined || !layer.visible || layer.opacity <= 0) return null
-  if (layer.kind === 'group') {
-    const { width, height } = document.canvas
-    const groupBuffer = new Uint8ClampedArray(width * height * 4)
-    let groupMask: Uint8Array | null = null
-    let baseMaskForGroup: Uint8Array | null = null
-    for (const childId of layer.children) {
-      const child = document.layers[childId]
-      const activeMask =
-        layer.groupMask === true && baseMaskForGroup !== null
-          ? baseMaskForGroup
-          : child?.clippingMask === true
-            ? groupMask
-            : null
-      const childNode =
-        layer.groupMask === true && baseMaskForGroup !== null && child !== undefined
-          ? { ...child, clippingMask: true }
-          : child
-      let nextMask: Uint8Array | null = null
-      if (childNode !== undefined && childNode.kind !== 'group') {
-        nextMask = compositeLeafLayerInto(
-          document,
-          childNode,
-          frameId,
-          frameIndex,
-          groupBuffer,
-          activeMask,
-        )
-      } else {
-        nextMask = compositeNodeInto(document, childId, frameId, frameIndex, groupBuffer, activeMask)
-      }
-      if (layer.groupMask === true && baseMaskForGroup === null && nextMask !== null) {
-        baseMaskForGroup = nextMask
-      }
-      if (child?.clippingMask !== true && nextMask !== null) {
-        groupMask = nextMask
-      }
-    }
-    const groupAlpha = clampUnit(layer.opacity / 100)
-    const ownMask = new Uint8Array(width * height)
-    for (let pixel = 0; pixel < width * height; pixel += 1) {
-      const offset = pixel * 4
-      let rawAlpha = Math.round((groupBuffer[offset + 3] ?? 0) * groupAlpha)
-      ownMask[pixel] = rawAlpha
-      if (layer.clippingMask === true && clipMaskAlpha !== null && clipMaskAlpha !== undefined) {
-        rawAlpha = Math.round(rawAlpha * ((clipMaskAlpha[pixel] ?? 0) / 255))
-      }
-      const srcAlpha = rawAlpha / 255
-      if (srcAlpha <= 0) continue
-      compositePixelWithBlend(
-        output,
-        offset,
-        groupBuffer[offset] ?? 0,
-        groupBuffer[offset + 1] ?? 0,
-        groupBuffer[offset + 2] ?? 0,
-        srcAlpha,
-        layer.blend,
-      )
-    }
-    return ownMask
-  }
-  return compositeLeafLayerInto(document, layer, frameId, frameIndex, output, clipMaskAlpha)
+  return blendRgbaBufferInto(
+    leafRgba,
+    width,
+    height,
+    layer.blend,
+    output,
+    layer.clippingMask === true ? clipMaskAlpha : null,
+  )
 }
 
 /**
@@ -1398,14 +1513,7 @@ export function compositeDocument(
   }
 
   if (!hasZOverride) {
-    let lastMask: Uint8Array | null = null
-    for (const layerId of document.rootLayerIds) {
-      const root = document.layers[layerId]
-      const nextMask = compositeNodeInto(document, layerId, frameId, frameIndex, output, lastMask)
-      if (root?.clippingMask !== true && nextMask !== null) {
-        lastMask = nextMask
-      }
-    }
+    compositeSiblingListInto(document, document.rootLayerIds, frameId, frameIndex, output, false)
     return output
   }
 
@@ -1559,10 +1667,27 @@ export function createStrokeCompositor(
   const activeRootId = ancestorChain[0]?.id ?? activeLayerId
   const activeRootIndex = document.rootLayerIds.indexOf(activeRootId)
 
+  // When editing a mask or a node with attached masks directly at root level, split backdrop before the chain base
+  let rootChainBaseIdx = Math.max(0, activeRootIndex)
+  if (ancestorChain.length === 0 && activeRootIndex >= 0) {
+    while (
+      rootChainBaseIdx > 0 &&
+      (document.layers[document.rootLayerIds[rootChainBaseIdx]!]?.croppingMask === true ||
+        document.layers[document.rootLayerIds[rootChainBaseIdx]!]?.clippingMask === true)
+    ) {
+      rootChainBaseIdx -= 1
+    }
+  }
   const backdrop = new Uint8ClampedArray(totalPixels * 4)
-  for (let i = 0; i < activeRootIndex; i += 1) {
-    const rId = document.rootLayerIds[i]
-    if (rId !== undefined) compositeNodeInto(document, rId, frameId, frameIndex, backdrop)
+  if (rootChainBaseIdx > 0) {
+    compositeSiblingListInto(
+      document,
+      document.rootLayerIds.slice(0, rootChainBaseIdx),
+      frameId,
+      frameIndex,
+      backdrop,
+      false,
+    )
   }
 
   // For arbitrary nested ancestor levels, precompute siblings below & above at each level
@@ -1571,9 +1696,15 @@ export function createStrokeCompositor(
       levelIdx + 1 < ancestorChain.length ? ancestorChain[levelIdx + 1]!.id : activeLayerId
     const childIdx = group.children.indexOf(childTargetId)
     const belowBuffer = new Uint8ClampedArray(totalPixels * 4)
-    for (let i = 0; i < childIdx; i += 1) {
-      const cId = group.children[i]
-      if (cId !== undefined) compositeNodeInto(document, cId, frameId, frameIndex, belowBuffer)
+    if (childIdx > 0) {
+      compositeSiblingListInto(
+        document,
+        group.children.slice(0, childIdx),
+        frameId,
+        frameIndex,
+        belowBuffer,
+        group.groupMask === true,
+      )
     }
     const aboveIds: Id[] = []
     for (let i = childIdx + 1; i < group.children.length; i += 1) {
@@ -1792,26 +1923,102 @@ export function createStrokeCompositor(
         const inner = groupLevels[groupLevels.length - 1]!
         inner.scratch.set(inner.belowBuffer)
         renderWorkingInto(inner.scratch)
-        for (const sibId of inner.aboveIds) {
-          compositeNodeInto(document, sibId, frameId, frameIndex, inner.scratch)
+        if (inner.aboveIds.length > 0) {
+          compositeSiblingListInto(document, inner.aboveIds, frameId, frameIndex, inner.scratch, inner.group.groupMask === true)
         }
         for (let lvlIdx = groupLevels.length - 1; lvlIdx > 0; lvlIdx -= 1) {
           const curLvl = groupLevels[lvlIdx]!
           const parentLvl = groupLevels[lvlIdx - 1]!
           parentLvl.scratch.set(parentLvl.belowBuffer)
           blendScratchInto(parentLvl.scratch, curLvl.scratch, curLvl.group)
-          for (const sibId of parentLvl.aboveIds) {
-            compositeNodeInto(document, sibId, frameId, frameIndex, parentLvl.scratch)
+          if (parentLvl.aboveIds.length > 0) {
+            compositeSiblingListInto(document, parentLvl.aboveIds, frameId, frameIndex, parentLvl.scratch, parentLvl.group.groupMask === true)
           }
         }
         const topLvl = groupLevels[0]!
         blendScratchInto(output, topLvl.scratch, topLvl.group)
+        if (rootAboveIds.length > 0) {
+          compositeSiblingListInto(document, rootAboveIds, frameId, frameIndex, output, false)
+        }
       } else {
-        renderWorkingInto(output)
-      }
+        // Handle root-level mask chain around activeLayerId accurately during live stroke preview
+        const firstAboveLayer = rootAboveIds[0] !== undefined ? document.layers[rootAboveIds[0]] : undefined
+        const hasMaskChain =
+          rootChainBaseIdx < activeRootIndex ||
+          firstAboveLayer?.croppingMask === true ||
+          firstAboveLayer?.clippingMask === true
 
-      for (const rId of rootAboveIds) {
-        compositeNodeInto(document, rId, frameId, frameIndex, output)
+        if (hasMaskChain) {
+          const chainEndIdx = (() => {
+            let k = activeRootIndex + 1
+            while (k < document.rootLayerIds.length) {
+              const sib = document.layers[document.rootLayerIds[k]!]
+              if (sib === undefined || (sib.croppingMask !== true && sib.clippingMask !== true)) break
+              k += 1
+            }
+            return k
+          })()
+          const baseId = document.rootLayerIds[rootChainBaseIdx]!
+          const baseNode = document.layers[baseId]
+          let baseRgba: Uint8ClampedArray | null = null
+          if (baseId === activeLayerId) {
+            const tmp = new Uint8ClampedArray(totalPixels * 4)
+            renderWorkingInto(tmp)
+            baseRgba = activeLayer && activeLayer.visible && activeLayer.opacity > 0 ? tmp : null
+          } else {
+            baseRgba = renderNodeRgba(document, baseId, frameId, frameIndex)
+          }
+          if (baseRgba !== null && baseNode !== undefined) {
+            for (let k = rootChainBaseIdx + 1; k < chainEndIdx; k += 1) {
+              const mId = document.rootLayerIds[k]!
+              const mLayer = document.layers[mId]
+              if (mLayer === undefined || mLayer.croppingMask !== true) continue
+              let cropRgba: Uint8ClampedArray | null = null
+              if (mId === activeLayerId) {
+                if (activeLayer && activeLayer.visible && activeLayer.opacity > 0) {
+                  cropRgba = new Uint8ClampedArray(totalPixels * 4)
+                  renderWorkingInto(cropRgba)
+                }
+              } else {
+                cropRgba = renderNodeRgba(document, mId, frameId, frameIndex)
+              }
+              if (cropRgba !== null) applyCroppingMaskAlpha(baseRgba, cropRgba, totalPixels)
+            }
+            const baseMask = blendRgbaBufferInto(baseRgba, width, height, baseNode.blend, output, null)
+            for (let k = rootChainBaseIdx + 1; k < chainEndIdx; k += 1) {
+              const mId = document.rootLayerIds[k]!
+              const mLayer = document.layers[mId]
+              if (mLayer === undefined || mLayer.clippingMask !== true) continue
+              let clipRgba: Uint8ClampedArray | null = null
+              if (mId === activeLayerId) {
+                if (activeLayer && activeLayer.visible && activeLayer.opacity > 0) {
+                  clipRgba = new Uint8ClampedArray(totalPixels * 4)
+                  renderWorkingInto(clipRgba)
+                }
+              } else {
+                clipRgba = renderNodeRgba(document, mId, frameId, frameIndex)
+              }
+              if (clipRgba !== null) {
+                blendRgbaBufferInto(clipRgba, width, height, mLayer.blend, output, baseMask)
+              }
+            }
+          }
+          if (chainEndIdx < document.rootLayerIds.length) {
+            compositeSiblingListInto(
+              document,
+              document.rootLayerIds.slice(chainEndIdx),
+              frameId,
+              frameIndex,
+              output,
+              false,
+            )
+          }
+        } else {
+          renderWorkingInto(output)
+          if (rootAboveIds.length > 0) {
+            compositeSiblingListInto(document, rootAboveIds, frameId, frameIndex, output, false)
+          }
+        }
       }
 
       return output
@@ -2363,9 +2570,12 @@ export function stampBrush(
   const actingAsEraser = options?.actingAsEraser ?? false
   const sprayMode = options?.sprayMode ?? 'size'
   const sprayIntensity = options?.sprayIntensity ?? opacity
-  const rng = createSeededRng(
-    options?.rngSeed ?? (((cx + 17) * 73856093) ^ ((cy + 31) * 19349663) ^ (size * 83492791)),
-  )
+  const baseSeed =
+    options?.rngSeed ?? (((cx + 17) * 73856093) ^ ((cy + 31) * 19349663) ^ (size * 83492791))
+  const rng = createSeededRng(baseSeed)
+  const opacityRng = createSeededRng((baseSeed ^ 0x9e3779b9) >>> 0)
+  const isSpray = shape === 'spray' || shape === 'spray-opacity'
+  const isSprayOpacity = shape === 'spray-opacity' || (shape === 'spray' && sprayMode === 'opacity')
   const radius = size / 2
   const centerExactX = rawX0 + (size - 1) / 2
   const centerExactY = rawY0 + (size - 1) / 2
@@ -2414,7 +2624,7 @@ export function stampBrush(
 
   for (let py = y0; py <= y1; py += 1) {
     for (let px = x0; px <= x1; px += 1) {
-      if (shape === 'round' || shape === 'spray') {
+      if (shape === 'round' || isSpray) {
         const dx = px - centerExactX
         const dy = py - centerExactY
         if (size > 2 && dx * dx + dy * dy > radius * radius + 0.15) continue
@@ -2433,15 +2643,18 @@ export function stampBrush(
       if (tx < 0 || ty < 0 || tx >= width || ty >= height) continue
 
       let localOpacity = opacity
-      if (shape === 'spray') {
-        if (sprayMode === 'opacity') {
-          const distRatio = size > 1 ? Math.min(1, Math.hypot(px - centerExactX, py - centerExactY) / Math.max(0.5, radius)) : 0
-          const falloff = Math.max(0.1, (1 - distRatio * 0.65) * (sprayIntensity / 100))
-          localOpacity = Math.max(5, Math.round(opacity * falloff * (0.4 + 0.6 * rng())))
+      if (isSpray) {
+        const density = Math.max(0.08, (sprayIntensity / 100) * 0.35)
+        if (rng() > density) continue
+        if (isSprayOpacity) {
+          const distRatio =
+            size > 1
+              ? Math.min(1, Math.hypot(px - centerExactX, py - centerExactY) / Math.max(0.5, radius))
+              : 0
+          const falloff = Math.max(0.35, 1 - distRatio * 0.45)
+          const randomWeight = 0.15 + 0.85 * opacityRng()
+          localOpacity = Math.max(5, Math.min(100, Math.round(opacity * falloff * randomWeight)))
           if (!isRgba && blendCtx === undefined && !coversStrokeOpacity(tx, ty, localOpacity)) continue
-        } else {
-          const density = Math.max(0.08, (sprayIntensity / 100) * 0.35)
-          if (rng() > density) continue
         }
       } else if (shape === 'dither') {
         if (!matchesDitherPattern(tx, ty, ditherPattern)) continue
@@ -2560,6 +2773,61 @@ export function rectFilledPoints(from: Point, to: Point): Point[] {
     }
   }
   return points
+}
+
+export function roundedRectPoints(
+  from: Point,
+  to: Point,
+  cornerRadius: number,
+  filled: boolean,
+): Point[] {
+  const x0 = Math.min(from.x, to.x)
+  const y0 = Math.min(from.y, to.y)
+  const x1 = Math.max(from.x, to.x)
+  const y1 = Math.max(from.y, to.y)
+  const width = x1 - x0 + 1
+  const height = y1 - y0 + 1
+  const r = Math.min(
+    Math.max(0, Math.round(cornerRadius)),
+    Math.floor((width - 1) / 2),
+    Math.floor((height - 1) / 2),
+  )
+  if (r <= 0 || width < 3 || height < 3) {
+    return filled ? rectFilledPoints(from, to) : rectOutlinePoints(from, to)
+  }
+
+  const limitSq = (r + 0.2) * (r + 0.2)
+  const inside = new Set<string>()
+  const filledPoints: Point[] = []
+
+  for (let y = y0; y <= y1; y += 1) {
+    const dy = y < y0 + r ? y0 + r - y : y > y1 - r ? y - (y1 - r) : 0
+    for (let x = x0; x <= x1; x += 1) {
+      const dx = x < x0 + r ? x0 + r - x : x > x1 - r ? x - (x1 - r) : 0
+      if (dx * dx + dy * dy <= limitSq) {
+        inside.add(`${x},${y}`)
+        if (filled) filledPoints.push({ x, y })
+      }
+    }
+  }
+
+  if (filled) return filledPoints
+
+  const outline: Point[] = []
+  for (const key of inside) {
+    const [xs, ys] = key.split(',')
+    const x = Number(xs)
+    const y = Number(ys)
+    if (
+      !inside.has(`${x - 1},${y}`) ||
+      !inside.has(`${x + 1},${y}`) ||
+      !inside.has(`${x},${y - 1}`) ||
+      !inside.has(`${x},${y + 1}`)
+    ) {
+      outline.push({ x, y })
+    }
+  }
+  return outline
 }
 
 export function ellipsePoints(from: Point, to: Point, filled: boolean): Point[] {
@@ -4002,10 +4270,45 @@ export function mergeLayerDown(
       EMPTY_INDEX_0,
     )
 
+    if (upperLayer.croppingMask === true) {
+      if (upperLayer.visible && upperAlpha > 0) {
+        if (lowerWorking.kind === 'rgba8') {
+          for (let p = 0; p < totalPixels; p += 1) {
+            const off = p * 4
+            const cur = readRgbaPixel(lowerWorking, p)
+            if (cur.a === 0) continue
+            const maskAlpha = Math.round((upperRgbaBytes[off + 3] ?? 0) * upperAlpha)
+            const croppedAlpha = Math.round((cur.a * maskAlpha) / 255)
+            writeRgbaPixel(lowerWorking, p, {
+              r: cur.r,
+              g: cur.g,
+              b: cur.b,
+              a: croppedAlpha,
+            })
+          }
+        } else {
+          for (let p = 0; p < totalPixels; p += 1) {
+            const off = p * 4
+            const maskAlpha = Math.round((upperRgbaBytes[off + 3] ?? 0) * upperAlpha)
+            if (maskAlpha < 16) {
+              writePaletteIndex(lowerWorking, p, 0, nextDoc.palette)
+            }
+          }
+        }
+        nextDoc = setCelBuffer(nextDoc, lowerCel.id, commitWorkingBuffer(lowerWorking), {
+          offCanvasPixels: lowerOffCanvas,
+        })
+      }
+      continue
+    }
+
     if (lowerWorking.kind === 'rgba8') {
       for (let p = 0; p < totalPixels; p += 1) {
         const off = p * 4
-        const srcA = ((upperRgbaBytes[off + 3] ?? 0) / 255) * upperAlpha
+        let srcA = ((upperRgbaBytes[off + 3] ?? 0) / 255) * upperAlpha
+        if (upperLayer.clippingMask === true) {
+          srcA *= ((lowerRgbaBytes[off + 3] ?? 0) / 255) * lowerAlpha
+        }
         if (srcA <= 0) continue
         const scratch = new Uint8ClampedArray(4)
         scratch[0] = lowerRgbaBytes[off] ?? 0
@@ -4041,7 +4344,9 @@ export function mergeLayerDown(
       const uIdx = upperImmutable.data.byteAt(p)
       if (uIdx === 0 || upperAlpha === 0) continue
       const off = p * 4
-      if (upperAlpha >= 1 && upperLayer.blend === 'normal') {
+      const lowerClipAlpha = ((lowerRgbaBytes[off + 3] ?? 0) / 255) * lowerAlpha
+      if (upperLayer.clippingMask === true && lowerClipAlpha <= 0) continue
+      if (upperAlpha >= 1 && upperLayer.blend === 'normal' && upperLayer.clippingMask !== true) {
         writePaletteIndex(lowerWorking, p, uIdx, nextDoc.palette)
         continue
       }
@@ -4056,7 +4361,7 @@ export function mergeLayerDown(
         upperRgbaBytes[off] ?? 0,
         upperRgbaBytes[off + 1] ?? 0,
         upperRgbaBytes[off + 2] ?? 0,
-        ((upperRgbaBytes[off + 3] ?? 0) / 255) * upperAlpha,
+        ((upperRgbaBytes[off + 3] ?? 0) / 255) * upperAlpha * (upperLayer.clippingMask === true ? lowerClipAlpha : 1),
         upperLayer.blend,
       )
       const nearest = nearestPaletteIndexForRgb(
@@ -4093,17 +4398,62 @@ export function mergeSelectedLayers(
   const targetLayer = doc.layers[targetLayerId]
   if (targetLayer === undefined) return null
   const upperIds = ordered.slice(1)
+  const hasMaskSelection = upperIds.some((id) => {
+    const l = doc.layers[id]
+    return l?.croppingMask === true || l?.clippingMask === true
+  })
 
   let nextDoc = doc
   const { width, height } = doc.canvas
   const totalPixels = width * height
   const targetIsBase = isBaseLayer(doc, targetLayerId)
 
-  for (const frame of doc.frames) {
+  for (let frameIndex = 0; frameIndex < doc.frames.length; frameIndex += 1) {
+    const frame = doc.frames[frameIndex]!
     const targetCel = findCel(nextDoc, targetLayerId, frame.id)
     if (targetCel === null) continue
     const { working: targetWorking, preservedOffCanvas: targetOffCanvas } =
       materializeCelForCanvasEdit(nextDoc, targetCel)
+
+    if (hasMaskSelection) {
+      const mergedBuffer = new Uint8ClampedArray(totalPixels * 4)
+      compositeSiblingListInto(nextDoc, ordered, frame.id, frameIndex, mergedBuffer, false)
+      if (targetWorking.kind === 'rgba8') {
+        for (let p = 0; p < totalPixels; p += 1) {
+          const off = p * 4
+          writeRgbaPixel(targetWorking, p, {
+            r: mergedBuffer[off] ?? 0,
+            g: mergedBuffer[off + 1] ?? 0,
+            b: mergedBuffer[off + 2] ?? 0,
+            a: mergedBuffer[off + 3] ?? 0,
+          })
+        }
+      } else {
+        const colorMap = new Map<string, number>()
+        for (let p = 0; p < totalPixels; p += 1) {
+          const off = p * 4
+          const a = mergedBuffer[off + 3] ?? 0
+          if (a < 16) {
+            writePaletteIndex(targetWorking, p, 0, nextDoc.palette)
+            continue
+          }
+          const r = mergedBuffer[off] ?? 0
+          const g = mergedBuffer[off + 1] ?? 0
+          const b = mergedBuffer[off + 2] ?? 0
+          const key = `${r},${g},${b}`
+          let idx = colorMap.get(key)
+          if (idx === undefined) {
+            idx = nearestPaletteIndexForRgb(nextDoc.palette, r, g, b)
+            colorMap.set(key, idx)
+          }
+          writePaletteIndex(targetWorking, p, idx, nextDoc.palette)
+        }
+      }
+      nextDoc = setCelBuffer(nextDoc, targetCel.id, commitWorkingBuffer(targetWorking), {
+        offCanvasPixels: targetOffCanvas,
+      })
+      continue
+    }
 
     for (const upperId of upperIds) {
       const upperLayer = nextDoc.layers[upperId]
@@ -4255,14 +4605,7 @@ export function mergeGroupInDocument(
 
     if (dstCel.buffer.kind === 'rgba8') {
       const groupBuffer = new Uint8ClampedArray(totalPixels * 4)
-      let groupMask: Uint8Array | null = null
-      for (const childId of oldChildIds) {
-        const child = doc.layers[childId]
-        const nextMask = compositeNodeInto(doc, childId, frame.id, frameIndex, groupBuffer, groupMask)
-        if (child?.clippingMask !== true && nextMask !== null) {
-          groupMask = nextMask
-        }
-      }
+      compositeSiblingListInto(doc, oldChildIds, frame.id, frameIndex, groupBuffer, group.groupMask === true)
       for (let p = 0; p < totalPixels; p += 1) {
         const off = p * 4
         const a = groupBuffer[off + 3] ?? 0
@@ -4286,7 +4629,7 @@ export function mergeGroupInDocument(
     const canDirectIndexedMerge = visibleChildren.every((child) => {
       if (child.kind !== 'raster' && child.kind !== 'tilemap') return false
       if (child.opacity < 100 || child.blend !== 'normal') return false
-      if (child.clippingMask === true || Boolean(child.fxOutline)) return false
+      if (child.clippingMask === true || child.croppingMask === true || Boolean(child.fxOutline)) return false
       const c = findCel(doc, child.id, frame.id)
       if (c === null || c.buffer.kind !== 'indexed8') return false
       return (
@@ -4313,14 +4656,7 @@ export function mergeGroupInDocument(
     }
 
     const groupBuffer = new Uint8ClampedArray(totalPixels * 4)
-    let groupMask: Uint8Array | null = null
-    for (const childId of oldChildIds) {
-      const child = doc.layers[childId]
-      const nextMask = compositeNodeInto(doc, childId, frame.id, frameIndex, groupBuffer, groupMask)
-      if (child?.clippingMask !== true && nextMask !== null) {
-        groupMask = nextMask
-      }
-    }
+    compositeSiblingListInto(doc, oldChildIds, frame.id, frameIndex, groupBuffer, group.groupMask === true)
 
     const colorMap = new Map<string, number>()
     for (let p = 0; p < totalPixels; p += 1) {
@@ -4445,6 +4781,7 @@ export function duplicateLayerInDocument(
     collapsed: source.collapsed ?? false,
     ...(source.linkOnDuplicate !== undefined ? { linkOnDuplicate: source.linkOnDuplicate } : {}),
     ...(source.clippingMask !== undefined ? { clippingMask: source.clippingMask } : {}),
+    ...(source.croppingMask !== undefined ? { croppingMask: source.croppingMask } : {}),
     ...(source.groupMask !== undefined ? { groupMask: source.groupMask } : {}),
     ...(source.fxOutline !== undefined ? { fxOutline: source.fxOutline } : {}),
     ...(source.fxColorOverlay !== undefined ? { fxColorOverlay: source.fxColorOverlay } : {}),
@@ -4895,6 +5232,7 @@ export function pasteLayersFromClipboard(
       colorTag: src.colorTag ?? null,
       collapsed: src.collapsed ?? false,
       ...(src.clippingMask !== undefined ? { clippingMask: src.clippingMask } : {}),
+      ...(src.croppingMask !== undefined ? { croppingMask: src.croppingMask } : {}),
       ...(src.groupMask !== undefined ? { groupMask: src.groupMask } : {}),
       ...(src.fxOutline !== undefined ? { fxOutline: src.fxOutline } : {}),
       ...(src.fxColorOverlay !== undefined ? { fxColorOverlay: src.fxColorOverlay } : {}),

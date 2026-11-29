@@ -59,6 +59,7 @@ export type IconName =
   | 'lasso'
   | 'wand'
   | 'spray'
+  | 'spray-opacity'
   | 'dither'
   | 'shade'
   | 'blend'
@@ -415,6 +416,14 @@ const STROKE_ICONS: Partial<Record<IconName, string[]>> = {
   lasso: ['M12 4c5 0 8 3 8 6.5S16 17 11 17c-4.5 0-7-2.5-7-6 0-3 3-7 8-7z', 'M9 17c-1 2 1 4 3 3'],
   wand: ['M4 20L15 9', 'M15 4v2', 'M19 8h2', 'M17.5 5.5l1.5-1.5', 'M12 6l-1-1'],
   spray: ['M8 10h6v10H8z', 'M9 7h4v3H9z', 'M4 5h.01', 'M2 8h.01', 'M6 4h.01', 'M4 10h.01'],
+  'spray-opacity': [
+    'M8 10h6v10H8z',
+    'M9 7h4v3H9z',
+    'M3 5a1 1 0 102 0 1 1 0 00-2 0z',
+    'M2 9h.01',
+    'M6 4h.01',
+    'M4.5 11.5a.8.8 0 101.6 0 .8.8 0 00-1.6 0z',
+  ],
   dither: ['M4 4h4v4H4z', 'M12 4h4v4h-4z', 'M8 8h4v4H8z', 'M16 8h4v4h-4z', 'M4 12h4v4H4z', 'M12 12h4v4h-4z'],
   shade: ['M12 3a9 9 0 100 18V3z', 'M12 3a9 9 0 010 18'],
   blend: ['M9 9a5 5 0 100 10 5 5 0 000-10z', 'M15 9a5 5 0 100 10 5 5 0 000-10z'],

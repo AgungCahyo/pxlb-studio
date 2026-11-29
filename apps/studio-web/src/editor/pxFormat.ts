@@ -751,21 +751,55 @@ export function encodePxBinary(doc: ProjectDocument): Uint8Array {
   const w = new BinaryWriter(16384)
   const docIdBytes = textEncoder.encode(doc.id)
 
-  // Root entries
-  w.writeU64(doc.rootLayerIds.length)
-  for (const rootId of doc.rootLayerIds) {
-    const layer = doc.layers[rootId]
-    const entryType =
-      layer?.kind === 'group'
-        ? 1
-        : layer?.kind === 'reference'
-          ? 2
-          : layer?.kind === 'tilemap'
-            ? 3
-            : layer?.kind === 'magic'
-              ? 4
-              : 0
-    writeEntryModel(w, entryType, rootId)
+  // Collect attached cropping/clipping mask IDs per base layer/group in sibling lists
+  const attachedCroppingMasks = new Map<string, string[]>()
+  const attachedClippingMasks = new Map<string, string[]>()
+  const maskChildIds = new Set<string>()
+  const collectAttachedMasks = (siblings: readonly string[]): void => {
+    let currentOwnerId: string | null = null
+    for (const id of siblings) {
+      const l = doc.layers[id]
+      if (!l) continue
+      if (currentOwnerId !== null && l.croppingMask === true) {
+        const arr = attachedCroppingMasks.get(currentOwnerId) ?? []
+        arr.push(id)
+        attachedCroppingMasks.set(currentOwnerId, arr)
+        maskChildIds.add(id)
+        continue
+      }
+      if (currentOwnerId !== null && l.clippingMask === true) {
+        const arr = attachedClippingMasks.get(currentOwnerId) ?? []
+        arr.push(id)
+        attachedClippingMasks.set(currentOwnerId, arr)
+        maskChildIds.add(id)
+        continue
+      }
+      currentOwnerId = id
+    }
+  }
+  collectAttachedMasks(doc.rootLayerIds)
+  for (const l of Object.values(doc.layers)) {
+    if (l.kind === 'group') collectAttachedMasks(l.children)
+  }
+
+  const entryTypeOf = (id: string): number => {
+    const layer = doc.layers[id]
+    return layer?.kind === 'group'
+      ? 1
+      : layer?.kind === 'reference'
+        ? 2
+        : layer?.kind === 'tilemap'
+          ? 3
+          : layer?.kind === 'magic'
+            ? 4
+            : 0
+  }
+
+  // Root entries (non-mask nodes; masks live in their owner's cropping/clipping lists)
+  const rootNonMaskIds = doc.rootLayerIds.filter((id) => !maskChildIds.has(id))
+  w.writeU64(rootNonMaskIds.length)
+  for (const rootId of rootNonMaskIds) {
+    writeEntryModel(w, entryTypeOf(rootId), rootId)
   }
 
   const allLayers = Object.values(doc.layers)
@@ -782,18 +816,10 @@ export function encodePxBinary(doc: ProjectDocument): Uint8Array {
     const gw = new BinaryWriter(256)
     gw.writeBytes(idBytes)
     gw.writeBytes(nameBytes)
-    gw.writeU64(grp.children.length)
-    for (const cid of grp.children) {
-      const child = doc.layers[cid]
-      const cType =
-        child?.kind === 'group'
-          ? 1
-          : child?.kind === 'reference'
-            ? 2
-            : child?.kind === 'tilemap'
-              ? 3
-              : 0
-      writeEntryModel(gw, cType, cid)
+    const grpChildren = grp.children.filter((cid) => !maskChildIds.has(cid))
+    gw.writeU64(grpChildren.length)
+    for (const cid of grpChildren) {
+      writeEntryModel(gw, entryTypeOf(cid), cid)
     }
     gw.writeF16(grp.opacity / 100)
     gw.writeU8(grp.visible ? 1 : 0)
@@ -801,8 +827,12 @@ export function encodePxBinary(doc: ProjectDocument): Uint8Array {
     gw.writeU8(0) // selected
     gw.writeU8(grp.alphaLock ? 1 : 0)
     gw.writeU8(grp.collapsed ? 0 : 1) // expanded
-    gw.writeU64(0) // cropping masks
-    gw.writeU64(0) // clipping masks
+    const grpCrops = attachedCroppingMasks.get(grp.id) ?? []
+    const grpClips = attachedClippingMasks.get(grp.id) ?? []
+    gw.writeU64(grpCrops.length)
+    for (const cid of grpCrops) writeEntryModel(gw, entryTypeOf(cid), cid)
+    gw.writeU64(grpClips.length)
+    for (const cid of grpClips) writeEntryModel(gw, entryTypeOf(cid), cid)
     writeRgbaTagColor(gw, grp.colorTag)
     const content = gw.toUint8Array()
     // Group header (32 bytes)
@@ -869,8 +899,12 @@ export function encodePxBinary(doc: ProjectDocument): Uint8Array {
     lw.writeU8(layer.alphaLock ? 1 : 0)
     lw.writeU16(BLEND_TO_CODE[layer.blend] ?? 0)
     lw.writeU8(layer.linkOnDuplicate ? 1 : 0)
-    lw.writeU64(0) // cropping masks
-    lw.writeU64(0) // clipping masks
+    const layerCrops = attachedCroppingMasks.get(layer.id) ?? []
+    const layerClips = attachedClippingMasks.get(layer.id) ?? []
+    lw.writeU64(layerCrops.length) // cropping masks
+    for (const cid of layerCrops) writeEntryModel(lw, entryTypeOf(cid), cid)
+    lw.writeU64(layerClips.length) // clipping masks
+    for (const cid of layerClips) writeEntryModel(lw, entryTypeOf(cid), cid)
     writeRgbaTagColor(lw, layer.colorTag)
     lw.writeU64(0) // Fxs
     const content = lw.toUint8Array()
@@ -1231,8 +1265,12 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
       alphaLock: boolean
       collapsed: boolean
       colorTag: string | null
+      cropIds: string[]
+      clipIds: string[]
     }
   >()
+  const maskRoles = new Map<string, 'cropping' | 'clipping'>()
+  const ownerMasks = new Map<string, string[]>()
   for (let i = 0; i < groupCount && r.remaining >= 32; i += 1) {
     const gh = r.slice(32)
     const size = gh.readU32()
@@ -1252,10 +1290,23 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
     gc.readU8(0) // selected
     const alphaLock = gc.readU8(0) !== 0
     const expanded = gc.readU8(1) !== 0
+    const cropIds: string[] = []
+    const clipIds: string[] = []
     const cropCount = gc.readU64(0)
-    for (let k = 0; k < cropCount && gc.remaining >= 16; k += 1) readEntryModel(gc)
+    for (let k = 0; k < cropCount && gc.remaining >= 16; k += 1) {
+      const mId = readEntryModel(gc).id
+      cropIds.push(mId)
+      maskRoles.set(mId, 'cropping')
+    }
     const clipCount = gc.readU64(0)
-    for (let k = 0; k < clipCount && gc.remaining >= 16; k += 1) readEntryModel(gc)
+    for (let k = 0; k < clipCount && gc.remaining >= 16; k += 1) {
+      const mId = readEntryModel(gc).id
+      clipIds.push(mId)
+      maskRoles.set(mId, 'clipping')
+    }
+    if (cropIds.length > 0 || clipIds.length > 0) {
+      ownerMasks.set(id, [...cropIds, ...clipIds])
+    }
     const tagRgba = gc.remaining >= 4 ? readRgbaTagColor(gc) : { r: 0, g: 0, b: 0, a: 0 }
     parsedGroups.set(id, {
       id,
@@ -1267,6 +1318,8 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
       alphaLock,
       collapsed: !expanded,
       colorTag: tagRgba.a > 0 ? rgbToHex(tagRgba.r, tagRgba.g, tagRgba.b) : null,
+      cropIds,
+      clipIds,
     })
   }
 
@@ -1307,13 +1360,26 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
     const alphaLock = lc.readU8(0) !== 0
     const blend = CODE_TO_BLEND[lc.readU16(0)] ?? 'normal'
     const linkOnDuplicate = lc.remaining >= 1 ? lc.readU8(0) !== 0 : false
+    const cropIds: string[] = []
+    const clipIds: string[] = []
     if (lc.remaining >= 8) {
       const cropCount = lc.readU64(0)
-      for (let k = 0; k < cropCount && lc.remaining >= 16; k += 1) readEntryModel(lc)
+      for (let k = 0; k < cropCount && lc.remaining >= 16; k += 1) {
+        const mId = readEntryModel(lc).id
+        cropIds.push(mId)
+        maskRoles.set(mId, 'cropping')
+      }
     }
     if (lc.remaining >= 8) {
       const clipCount = lc.readU64(0)
-      for (let k = 0; k < clipCount && lc.remaining >= 16; k += 1) readEntryModel(lc)
+      for (let k = 0; k < clipCount && lc.remaining >= 16; k += 1) {
+        const mId = readEntryModel(lc).id
+        clipIds.push(mId)
+        maskRoles.set(mId, 'clipping')
+      }
+    }
+    if (cropIds.length > 0 || clipIds.length > 0) {
+      ownerMasks.set(id, [...cropIds, ...clipIds])
     }
     const tagRgba = lc.remaining >= 4 ? readRgbaTagColor(lc) : { r: 0, g: 0, b: 0, a: 0 }
     parsedRasterLayers.push({
@@ -1614,6 +1680,36 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
   const cels: Record<Id, Cel> = {}
   const paletteId = makeId('palette')
 
+  // Expand any attached cropping/clipping masks into sibling positions right after their owner
+  const expandMasksInList = (ids: readonly string[], parentId: Id | null): string[] => {
+    const out: string[] = []
+    const seen = new Set<string>(ids)
+    for (const id of ids) {
+      out.push(id)
+      const masks = ownerMasks.get(id)
+      if (masks) {
+        for (const mId of masks) {
+          if (!seen.has(mId)) {
+            seen.add(mId)
+            out.push(mId)
+            if (parentId !== null) childParentMap.set(mId, parentId)
+          }
+        }
+      }
+    }
+    return out
+  }
+  for (const grp of parsedGroups.values()) {
+    grp.children = expandMasksInList(grp.children, grp.id)
+  }
+
+  const rolePatchFor = (id: Id): Partial<LayerNode> => {
+    const role = maskRoles.get(id)
+    if (role === 'cropping') return { croppingMask: true }
+    if (role === 'clipping') return { clippingMask: true }
+    return {}
+  }
+
   for (const grp of parsedGroups.values()) {
     layers[grp.id] = {
       id: grp.id,
@@ -1628,6 +1724,7 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
       alphaLock: grp.alphaLock,
       collapsed: grp.collapsed,
       colorTag: grp.colorTag,
+      ...rolePatchFor(grp.id),
     }
   }
 
@@ -1653,6 +1750,7 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
       alphaLock: false,
       colorTag: rl.colorTag,
       referenceConfig: refCfg,
+      ...rolePatchFor(rl.id),
     }
   }
 
@@ -1762,6 +1860,7 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
       alphaLock: pl.alphaLock,
       linkOnDuplicate: pl.linkOnDuplicate,
       colorTag: pl.colorTag,
+      ...rolePatchFor(pl.id),
     }
     buildLayerCels(pl)
   }
@@ -1788,13 +1887,15 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
         wrapEdges: true,
         syncMatchingTiles: true,
       },
+      ...rolePatchFor(tl.id),
     }
     buildLayerCels(tl)
   }
 
-  let rootLayerIds = rootEntries
-    .map((e) => e.id)
-    .filter((id) => layers[id] !== undefined)
+  let rootLayerIds = expandMasksInList(
+    rootEntries.map((e) => e.id).filter((id) => layers[id] !== undefined),
+    null,
+  ).filter((id) => layers[id] !== undefined)
   if (rootLayerIds.length === 0) {
     const fallbackId = makeId('layer_base')
     layers[fallbackId] = {

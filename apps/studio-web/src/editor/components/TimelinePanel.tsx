@@ -58,6 +58,7 @@ interface TimelinePanelProps {
   readonly onUpdateMagicConfig: (layerId: Id, cfg: MagicLayerConfig) => void
   readonly onImportReference: (layerId: Id) => void
   readonly onToggleClippingMask?: (layerId: Id, value: boolean) => void
+  readonly onToggleCroppingMask?: (layerId: Id, value: boolean) => void
   readonly onToggleGroupMask?: (layerId: Id, value: boolean) => void
   readonly onChangeFxOutline?: (layerId: Id, color: string | null) => void
   readonly onChangeFxColorOverlay?: (layerId: Id, color: string | null) => void
@@ -226,6 +227,7 @@ export function TimelinePanel({
   onUpdateMagicConfig,
   onImportReference,
   onToggleClippingMask,
+  onToggleCroppingMask,
   onToggleGroupMask,
   onChangeFxOutline,
   onChangeFxColorOverlay,
@@ -1677,6 +1679,31 @@ export function TimelinePanel({
                             {layer.name}
                           </span>
                         )}
+                        {layer.croppingMask ? (
+                          <span
+                            className="layer-mask-badge cropping"
+                            data-testid={`layer-mask-badge-${visualIndex}`}
+                            title="Cropping Mask (alpha-only crop to layer below)"
+                          >
+                            CROP
+                          </span>
+                        ) : layer.clippingMask ? (
+                          <span
+                            className="layer-mask-badge clipping"
+                            data-testid={`layer-mask-badge-${visualIndex}`}
+                            title="Clipping Mask (clipped to layer below)"
+                          >
+                            CLIP
+                          </span>
+                        ) : layer.kind === 'group' && layer.groupMask ? (
+                          <span
+                            className="layer-mask-badge group-mask"
+                            data-testid={`layer-mask-badge-${visualIndex}`}
+                            title="Group as Mask"
+                          >
+                            MASK
+                          </span>
+                        ) : null}
                       </div>
 
                       <div className="layer-order">
@@ -1994,6 +2021,9 @@ export function TimelinePanel({
             {...(onRasterizeLayerFx !== undefined
               ? { onRasterizeFx: () => onRasterizeLayerFx(activeLayerId) }
               : {})}
+            {...(onToggleCroppingMask !== undefined
+              ? { onToggleCroppingMask: (value: boolean) => onToggleCroppingMask(activeLayerId, value) }
+              : {})}
             onCopy={() => onCopyLayers(effectiveSelectedIds)}
             onCut={() => onCutLayers(effectiveSelectedIds)}
             onPaste={onPasteLayers}
@@ -2014,6 +2044,7 @@ export function TimelinePanel({
         onUpdateMagicConfig={onUpdateMagicConfig}
         onImportReference={onImportReference}
         {...(onToggleClippingMask !== undefined ? { onToggleClippingMask } : {})}
+        {...(onToggleCroppingMask !== undefined ? { onToggleCroppingMask } : {})}
         {...(onToggleGroupMask !== undefined ? { onToggleGroupMask } : {})}
         {...(onChangeFxOutline !== undefined ? { onChangeFxOutline } : {})}
         {...(onChangeFxColorOverlay !== undefined ? { onChangeFxColorOverlay } : {})}

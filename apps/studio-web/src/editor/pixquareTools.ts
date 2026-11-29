@@ -19,6 +19,7 @@ import {
 import {
   clearWorkingPixel,
   coversStrokeOpacity,
+  ellipsePoints,
   hexToRgb,
   hslToRgb,
   hsvToRgb,
@@ -30,17 +31,21 @@ import {
   paintPixelWithOpacity,
   polygonFillPoints,
   readWorkingPixelValue,
+  rectFilledPoints,
+  rectOutlinePoints,
   replaceDocumentPalette,
   resolveColorIndex,
   rgbToHex,
   rgbToHsl,
   rgbToHsv,
+  roundedRectPoints,
   syncLinkedCelBuffer,
   unpackRgbaU32,
   writeWorkingPixelValue,
   type EditorSelection,
   type Point,
   type SelectionRect,
+  type ShapeMode,
   type StrokeOpacityBlendContext,
 } from './model'
 
@@ -1558,27 +1563,96 @@ export function resolveShapeBounds(
   }
 }
 
-export function regularPolygonPoints(
-  from: Point,
-  to: Point,
-  sides: number,
+function buildRoundedRotatedPolygonPoints(
+  floatVertices: ReadonlyArray<{ readonly x: number; readonly y: number }>,
   filled: boolean,
+  cornerRadius: number,
   rotationDeg = 0,
+  centerX = 0,
+  centerY = 0,
 ): Point[] {
-  const cx = (from.x + to.x) / 2
-  const cy = (from.y + to.y) / 2
-  const rx = Math.max(1, Math.abs(to.x - from.x) / 2)
-  const ry = Math.max(1, Math.abs(to.y - from.y) / 2)
-  const n = Math.max(3, Math.min(12, Math.round(sides)))
-  const rotRad = ((rotationDeg - 90) * Math.PI) / 180
-  const vertices: Point[] = []
-  for (let i = 0; i < n; i += 1) {
-    const theta = rotRad + (i * Math.PI * 2) / n
-    vertices.push({
-      x: Math.round(cx + Math.cos(theta) * rx),
-      y: Math.round(cy + Math.sin(theta) * ry),
+  const n = floatVertices.length
+  if (n === 0) return []
+  const rad = (rotationDeg * Math.PI) / 180
+  const cos = Math.cos(rad)
+  const sin = Math.sin(rad)
+  const rotatePt = (vx: number, vy: number) =>
+    Math.abs(rotationDeg % 360) < 0.5
+      ? { x: vx, y: vy }
+      : {
+          x: centerX + (vx - centerX) * cos - (vy - centerY) * sin,
+          y: centerY + (vx - centerX) * sin + (vy - centerY) * cos,
+        }
+
+  const clampedRadius = Math.max(0, cornerRadius)
+  let polyVertices: Point[]
+  if (clampedRadius > 0) {
+    polyVertices = []
+    for (let i = 0; i < n; i += 1) {
+      const prev = floatVertices[(i - 1 + n) % n]!
+      const curr = floatVertices[i]!
+      const next = floatVertices[(i + 1) % n]!
+      const vx1 = prev.x - curr.x
+      const vy1 = prev.y - curr.y
+      const vx2 = next.x - curr.x
+      const vy2 = next.y - curr.y
+      const len1 = Math.hypot(vx1, vy1)
+      const len2 = Math.hypot(vx2, vy2)
+      if (len1 < 1 || len2 < 1) {
+        const rp = rotatePt(curr.x, curr.y)
+        polyVertices.push({ x: Math.round(rp.x), y: Math.round(rp.y) })
+        continue
+      }
+      const ux1 = vx1 / len1
+      const uy1 = vy1 / len1
+      const ux2 = vx2 / len2
+      const uy2 = vy2 / len2
+      const dot = Math.max(-0.9999, Math.min(0.9999, ux1 * ux2 + uy1 * uy2))
+      const halfAngle = Math.acos(dot) / 2
+      const tanHalf = Math.max(0.05, Math.tan(halfAngle))
+      const tangentDist = Math.min(clampedRadius / tanHalf, len1 * 0.45, len2 * 0.45)
+      if (tangentDist <= 0.35) {
+        const rp = rotatePt(curr.x, curr.y)
+        polyVertices.push({ x: Math.round(rp.x), y: Math.round(rp.y) })
+        continue
+      }
+      const ax = curr.x + ux1 * tangentDist
+      const ay = curr.y + uy1 * tangentDist
+      const bx = curr.x + ux2 * tangentDist
+      const by = curr.y + uy2 * tangentDist
+      const steps = Math.max(3, Math.ceil(tangentDist * 1.5))
+      for (let s = 0; s <= steps; s += 1) {
+        const u = s / steps
+        const inv = 1 - u
+        const rpt = rotatePt(
+          inv * inv * ax + 2 * inv * u * curr.x + u * u * bx,
+          inv * inv * ay + 2 * inv * u * curr.y + u * u * by,
+        )
+        const px = Math.round(rpt.x)
+        const py = Math.round(rpt.y)
+        const last = polyVertices[polyVertices.length - 1]
+        if (last === undefined || last.x !== px || last.y !== py) {
+          polyVertices.push({ x: px, y: py })
+        }
+      }
+    }
+    if (polyVertices.length >= 2) {
+      const first = polyVertices[0]!
+      const last = polyVertices[polyVertices.length - 1]!
+      if (first.x === last.x && first.y === last.y) {
+        polyVertices.pop()
+      }
+    }
+  } else {
+    polyVertices = floatVertices.map((v) => {
+      const rp = rotatePt(v.x, v.y)
+      return {
+        x: Math.round(rp.x),
+        y: Math.round(rp.y),
+      }
     })
   }
+
   const seen = new Set<string>()
   const out: Point[] = []
   const pushPt = (p: Point) => {
@@ -1588,15 +1662,160 @@ export function regularPolygonPoints(
       out.push(p)
     }
   }
-  for (let i = 0; i < vertices.length; i += 1) {
-    const a = vertices[i]!
-    const b = vertices[(i + 1) % vertices.length]!
+  for (let i = 0; i < polyVertices.length; i += 1) {
+    const a = polyVertices[i]!
+    const b = polyVertices[(i + 1) % polyVertices.length]!
     for (const p of linePoints(a, b)) pushPt(p)
   }
   if (filled) {
-    for (const p of polygonFillPoints(vertices)) pushPt(p)
+    for (const p of polygonFillPoints(polyVertices)) pushPt(p)
   }
   return out
+}
+
+export function regularPolygonPoints(
+  from: Point,
+  to: Point,
+  sides: number,
+  filled: boolean,
+  rotationDeg = 0,
+  cornerRadius = 0,
+): Point[] {
+  const cx = (from.x + to.x) / 2
+  const cy = (from.y + to.y) / 2
+  const rx = Math.max(1, Math.abs(to.x - from.x) / 2)
+  const ry = Math.max(1, Math.abs(to.y - from.y) / 2)
+  const n = Math.max(3, Math.min(12, Math.round(sides)))
+  const rotRad = ((rotationDeg - 90) * Math.PI) / 180
+  const floatVertices: { x: number; y: number }[] = []
+  for (let i = 0; i < n; i += 1) {
+    const theta = rotRad + (i * Math.PI * 2) / n
+    floatVertices.push({
+      x: cx + Math.cos(theta) * rx,
+      y: cy + Math.sin(theta) * ry,
+    })
+  }
+  return buildRoundedRotatedPolygonPoints(floatVertices, filled, cornerRadius)
+}
+
+export function rotatedRectPoints(
+  from: Point,
+  to: Point,
+  cornerRadius: number,
+  filled: boolean,
+  rotationDeg = 0,
+): Point[] {
+  if (Math.abs(rotationDeg % 360) < 0.5) {
+    return cornerRadius > 0
+      ? roundedRectPoints(from, to, cornerRadius, filled)
+      : filled
+        ? rectFilledPoints(from, to)
+        : rectOutlinePoints(from, to)
+  }
+  const x0 = Math.min(from.x, to.x)
+  const y0 = Math.min(from.y, to.y)
+  const x1 = Math.max(from.x, to.x)
+  const y1 = Math.max(from.y, to.y)
+  const cx = (x0 + x1) / 2
+  const cy = (y0 + y1) / 2
+  const floatVertices = [
+    { x: x0, y: y0 },
+    { x: x1, y: y0 },
+    { x: x1, y: y1 },
+    { x: x0, y: y1 },
+  ]
+  return buildRoundedRotatedPolygonPoints(floatVertices, filled, cornerRadius, rotationDeg, cx, cy)
+}
+
+export function rotatedEllipsePoints(
+  from: Point,
+  to: Point,
+  filled: boolean,
+  rotationDeg = 0,
+): Point[] {
+  if (Math.abs(rotationDeg % 360) < 0.5) {
+    return ellipsePoints(from, to, filled)
+  }
+  const x0 = Math.min(from.x, to.x)
+  const y0 = Math.min(from.y, to.y)
+  const x1 = Math.max(from.x, to.x)
+  const y1 = Math.max(from.y, to.y)
+  const cx = (x0 + x1) / 2
+  const cy = (y0 + y1) / 2
+  const rx = Math.max(0.5, (x1 - x0 + 1) / 2)
+  const ry = Math.max(0.5, (y1 - y0 + 1) / 2)
+  const maxR = Math.ceil(Math.hypot(rx, ry)) + 1
+  const rad = (-rotationDeg * Math.PI) / 180
+  const cos = Math.cos(rad)
+  const sin = Math.sin(rad)
+  const inside = new Set<string>()
+  const points: Point[] = []
+
+  for (let y = Math.floor(cy - maxR); y <= Math.ceil(cy + maxR); y += 1) {
+    for (let x = Math.floor(cx - maxR); x <= Math.ceil(cx + maxR); x += 1) {
+      const dx = x - cx
+      const dy = y - cy
+      const ux = (dx * cos - dy * sin) / rx
+      const uy = (dx * sin + dy * cos) / ry
+      if (ux * ux + uy * uy <= 1.02) {
+        inside.add(`${x},${y}`)
+        if (filled) points.push({ x, y })
+      }
+    }
+  }
+  if (filled) return points
+  for (const key of inside) {
+    const [xs, ys] = key.split(',')
+    const x = Number(xs)
+    const y = Number(ys)
+    if (
+      !inside.has(`${x - 1},${y}`) ||
+      !inside.has(`${x + 1},${y}`) ||
+      !inside.has(`${x},${y - 1}`) ||
+      !inside.has(`${x},${y + 1}`)
+    ) {
+      points.push({ x, y })
+    }
+  }
+  return points
+}
+
+export function rasterizeShapePoints({
+  shapeMode,
+  origin,
+  end,
+  perfectRatio,
+  centerOrigin,
+  polygonSides,
+  cornerRadius,
+  rotationDeg = 0,
+}: {
+  readonly shapeMode: ShapeMode
+  readonly origin: Point
+  readonly end: Point
+  readonly perfectRatio: boolean
+  readonly centerOrigin: boolean
+  readonly polygonSides: number
+  readonly cornerRadius: number
+  readonly rotationDeg?: number
+}): Point[] {
+  const bounds = resolveShapeBounds(origin, end, perfectRatio, centerOrigin)
+  if (shapeMode === 'rect-outline') {
+    return rotatedRectPoints(bounds.from, bounds.to, cornerRadius, false, rotationDeg)
+  }
+  if (shapeMode === 'rect-filled') {
+    return rotatedRectPoints(bounds.from, bounds.to, cornerRadius, true, rotationDeg)
+  }
+  if (shapeMode === 'ellipse-outline') {
+    return rotatedEllipsePoints(bounds.from, bounds.to, false, rotationDeg)
+  }
+  if (shapeMode === 'ellipse-filled') {
+    return rotatedEllipsePoints(bounds.from, bounds.to, true, rotationDeg)
+  }
+  if (shapeMode === 'polygon-outline') {
+    return regularPolygonPoints(bounds.from, bounds.to, polygonSides, false, rotationDeg, cornerRadius)
+  }
+  return regularPolygonPoints(bounds.from, bounds.to, polygonSides, true, rotationDeg, cornerRadius)
 }
 
 export type BrushSpacingMode = 'continuous' | 'aligned'

@@ -36,6 +36,7 @@ export interface ContextActionRailProps {
   readonly prefs: WorkspacePreferences
   readonly previewOpen: boolean
   readonly polygonSides: number
+  readonly polygonCornerRadius: number
   readonly shapePerfectRatio: boolean
   readonly shapeCenterOrigin: boolean
   readonly strokeAutoAa: boolean
@@ -50,6 +51,7 @@ export interface ContextActionRailProps {
   readonly notify: (message: string) => void
   readonly onSetShapeMode: (mode: ShapeMode) => void
   readonly onSetPolygonSides: Dispatch<SetStateAction<number>>
+  readonly onSetPolygonCornerRadius: Dispatch<SetStateAction<number>>
   readonly onToggleShapePerfectRatio: () => void
   readonly onToggleShapeCenterOrigin: () => void
   readonly onToggleStrokeAutoAa: () => void
@@ -97,6 +99,7 @@ export function ContextActionRail({
   prefs,
   previewOpen,
   polygonSides,
+  polygonCornerRadius,
   shapePerfectRatio,
   shapeCenterOrigin,
   strokeAutoAa,
@@ -111,6 +114,7 @@ export function ContextActionRail({
   notify,
   onSetShapeMode,
   onSetPolygonSides,
+  onSetPolygonCornerRadius,
   onToggleShapePerfectRatio,
   onToggleShapeCenterOrigin,
   onToggleStrokeAutoAa,
@@ -159,6 +163,7 @@ export function ContextActionRail({
               key={modeId}
               type="button"
               className={`context-btn ${shapeMode === modeId ? 'active' : ''}`}
+              data-testid={`shape-mode-${modeId}`}
               title={label}
               aria-label={label}
               onClick={() => {
@@ -173,11 +178,30 @@ export function ContextActionRail({
             <button
               type="button"
               className="context-pill-btn tabular"
+              data-testid="shape-polygon-sides"
               title="Cycle polygon sides (3..10)"
               onClick={() => onSetPolygonSides((s) => (s >= 10 ? 3 : s + 1))}
             >
               {polygonSides}pts
             </button>
+          ) : null}
+          {!shapeMode.startsWith('ellipse') ? (
+            <label
+              className="context-range-wrap"
+              title={`Polygon corner radius: ${polygonCornerRadius}px`}
+            >
+              <span className="tabular">R{polygonCornerRadius}</span>
+              <input
+                type="range"
+                min={0}
+                max={16}
+                step={1}
+                value={polygonCornerRadius}
+                data-testid="shape-corner-radius"
+                aria-label="Polygon corner radius"
+                onChange={(e) => onSetPolygonCornerRadius(Number(e.target.value))}
+              />
+            </label>
           ) : null}
           <button
             type="button"
@@ -265,6 +289,7 @@ export function ContextActionRail({
               ['round', 'ellipse', 'Round brush'],
               ['dither', 'dither', 'Dither brush'],
               ['spray', 'spray', 'Spray brush'],
+              ['spray-opacity', 'spray-opacity', 'Spray with opacity brush'],
               ['jumble', 'tiles', 'Jumble / scatter brush'],
               ['contour', 'lasso', 'Contour polygon fill brush'],
               ['blur', 'blur', 'Blur smoothing brush'],
@@ -275,6 +300,7 @@ export function ContextActionRail({
               key={modeId}
               type="button"
               className={`context-btn ${brushMode === modeId ? 'active' : ''}`}
+              data-testid={`brush-mode-${modeId}`}
               title={label}
               aria-label={label}
               onClick={() => onSelectBrushMode(modeId)}
@@ -320,20 +346,21 @@ export function ContextActionRail({
                           : 'Noise'}
             </button>
           ) : null}
-          {brushMode === 'spray' ? (
+          {brushMode === 'spray' || brushMode === 'spray-opacity' ? (
             <>
               <button
                 type="button"
-                className={`context-pill-btn ${sprayMode === 'opacity' ? 'active' : ''}`}
+                className={`context-pill-btn ${brushMode === 'spray-opacity' || sprayMode === 'opacity' ? 'active' : ''}`}
                 data-testid="spray-mode"
                 title="Toggle Spray Mode: Size vs Opacity"
                 onClick={() => {
-                  const next = sprayMode === 'size' ? 'opacity' : 'size'
+                  const isOpacityActive = brushMode === 'spray-opacity' || sprayMode === 'opacity'
+                  const next = isOpacityActive ? 'size' : 'opacity'
                   onSetSprayMode(next)
-                  notify(`Spray mode: ${next}`)
+                  onSelectBrushMode(next === 'opacity' ? 'spray-opacity' : 'spray')
                 }}
               >
-                {sprayMode === 'size' ? 'SprSize' : 'SprAlpha'}
+                {brushMode === 'spray-opacity' || sprayMode === 'opacity' ? 'SprAlpha' : 'SprSize'}
               </button>
               <label className="context-range-wrap" title={`Spray density ${sprayIntensity}%`}>
                 <span>Sp</span>
@@ -403,7 +430,7 @@ export function ContextActionRail({
         <div className="context-group">
           <button
             type="button"
-            className={`context-btn ${brushMode !== 'round' ? 'active' : ''}`}
+            className={`context-btn ${brushMode !== 'round' && brushMode !== 'spray' && brushMode !== 'spray-opacity' ? 'active' : ''}`}
             title="Square eraser tip"
             aria-label="Square eraser tip"
             onClick={() => {
@@ -425,6 +452,44 @@ export function ContextActionRail({
           >
             <Icon name="ellipse" />
           </button>
+          <button
+            type="button"
+            className={`context-btn ${brushMode === 'spray' ? 'active' : ''}`}
+            title="Spray eraser tip"
+            aria-label="Spray eraser tip"
+            onClick={() => {
+              onSelectBrushMode('spray')
+              notify('Spray eraser')
+            }}
+          >
+            <Icon name="spray" />
+          </button>
+          <button
+            type="button"
+            className={`context-btn ${brushMode === 'spray-opacity' ? 'active' : ''}`}
+            title="Spray with opacity eraser tip"
+            aria-label="Spray with opacity eraser tip"
+            onClick={() => {
+              onSelectBrushMode('spray-opacity')
+              notify('Spray with opacity eraser')
+            }}
+          >
+            <Icon name="spray-opacity" />
+          </button>
+          {brushMode === 'spray' || brushMode === 'spray-opacity' ? (
+            <label className="context-range-wrap" title={`Spray density ${sprayIntensity}%`}>
+              <span>Sp</span>
+              <input
+                type="range"
+                min={10}
+                max={100}
+                value={sprayIntensity}
+                data-testid="eraser-spray-intensity"
+                aria-label="Spray intensity"
+                onChange={(e) => onSetSprayIntensity(Number(e.target.value))}
+              />
+            </label>
+          ) : null}
           <button
             type="button"
             className={`context-btn ${prefs.pixelPerfect ? 'active' : ''}`}

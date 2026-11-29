@@ -54,6 +54,10 @@ export interface StrokeSession {
   readonly compositor: StrokeCompositor
   readonly blendCtx: StrokeOpacityBlendContext | undefined
   readonly origin: Point
+  shapeOrigin: Point
+  shapeEnd: Point
+  shapeRotationDeg: number
+  shapeRotated: boolean
   readonly rawPoints: Point[]
   last: Point
   lastCustomBrushPoint: Point | null

@@ -15,6 +15,7 @@ import {
   setLayerClippingMask,
   setLayerCollapsed,
   setLayerColorTag,
+  setLayerCroppingMask,
   setLayerFxOutline,
   setLayerLinkOnDuplicate,
   setLayerLocked,
@@ -367,9 +368,19 @@ export function useLayerController({
 
   function handleToggleClippingMask(layerId: Id, value: boolean): void {
     const current = historyRef.current.present
+    if (current.document.layers[layerId] === undefined || isBaseLayer(current.document, layerId)) return
     commitDocument(
       { ...current, document: setLayerClippingMask(current.document, layerId, value) },
       value ? 'Clipping mask ON' : 'Clipping mask OFF',
+    )
+  }
+
+  function handleToggleCroppingMask(layerId: Id, value: boolean): void {
+    const current = historyRef.current.present
+    if (current.document.layers[layerId] === undefined || isBaseLayer(current.document, layerId)) return
+    commitDocument(
+      { ...current, document: setLayerCroppingMask(current.document, layerId, value) },
+      value ? 'Cropping mask ON' : 'Cropping mask OFF',
     )
   }
 
@@ -783,6 +794,7 @@ export function useLayerController({
     handleUpdateTilemapConfig,
     handleUpdateMagicConfig,
     handleToggleClippingMask,
+    handleToggleCroppingMask,
     handleChangeFxOutline,
     handleToggleGroupMask,
     handleChangeFxColorOverlay,

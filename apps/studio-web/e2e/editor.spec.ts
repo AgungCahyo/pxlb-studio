@@ -851,4 +851,181 @@ test.describe('expectation interface shell', () => {
     await expectPixel(page, 2, 2, RED)
     await expectPixel(page, 4, 2, BLUE)
   })
+
+  test('LYR-MSK-003: cropping mask clips base alpha without painting mask RGB and shows CROP badge', async ({ page }) => {
+    await openEditor(page)
+
+    // Draw a horizontal red line on active Layer 2 from (1,2) to (5,2)
+    await page.getByTestId('active-color').fill('#e5484d')
+    await page.keyboard.press('Escape')
+    await dragPixels(page, { x: 1, y: 2 }, { x: 5, y: 2 })
+    await expectPixel(page, 1, 2, RED)
+    await expectPixel(page, 5, 2, RED)
+
+    // Add a new layer above Layer 2 and draw a blue stroke covering ONLY (1,2)..(2,2) + stray (0,0)
+    await page.getByTestId('add-layer').click()
+    await expect(page.getByTestId('layer-count')).toHaveText('3')
+    await page.getByTestId('active-color').fill('#3e63dd')
+    await page.keyboard.press('Escape')
+    await dragPixels(page, { x: 1, y: 2 }, { x: 2, y: 2 })
+    await clickPixel(page, 0, 0)
+
+    // Open active layer Properties and enable Cropping Mask
+    await page.getByTestId('layer-row-0').click()
+    await page.getByTestId('ctx-layer-properties').click()
+    const cropCheckbox = page.getByTestId('layer-props-cropping-mask')
+    await expect(cropCheckbox).toBeVisible()
+    await cropCheckbox.check()
+    await page.getByRole('dialog', { name: 'Layer Properties' }).getByRole('button', { name: /close/i }).click()
+
+    // Timeline row shows CROP badge
+    await expect(page.getByTestId('layer-mask-badge-0')).toHaveText('CROP')
+
+    // (1,2) & (2,2) retain RED from Layer 2; (5,2) is cropped to PAPER; (0,0) stays PAPER (blue RGB discarded)
+    await expectPixel(page, 1, 2, RED)
+    await expectPixel(page, 2, 2, RED)
+    await expectPixel(page, 5, 2, PAPER)
+    await expectPixel(page, 0, 0, PAPER)
+
+    // Disabling Cropping Mask via context menu restores (5,2) RED
+    await page.getByTestId('layer-row-0').click()
+    await expect(page.getByTestId('ctx-layer-cropping-mask')).toBeVisible()
+    await page.getByTestId('ctx-layer-cropping-mask').click()
+    await expect(page.getByTestId('layer-mask-badge-0')).toHaveCount(0)
+    await expectPixel(page, 5, 2, RED)
+  })
+
+  test('DRW-BRS-003: spray with opacity mode renders scattered spots with randomized opacity', async ({ page }) => {
+    await openEditor(page)
+
+    await page.getByTestId('active-color').fill('#e5484d')
+    await page.keyboard.press('Escape')
+
+    // Select Spray with Opacity brush mode and increase brush size + spray intensity
+    await page.getByTestId('brush-mode-spray-opacity').click()
+    await expect(page.getByTestId('brush-mode-spray-opacity')).toHaveClass(/active/)
+    await expect(page.getByTestId('spray-mode')).toHaveText('SprAlpha')
+    await page.getByTestId('spray-intensity').fill('75')
+    await page.getByTestId('brush-size').fill('9')
+
+    // Toggle SprAlpha <-> SprSize stays synchronized with brush mode buttons
+    await page.getByTestId('spray-mode').click()
+    await expect(page.getByTestId('spray-mode')).toHaveText('SprSize')
+    await expect(page.getByTestId('brush-mode-spray')).toHaveClass(/active/)
+    await page.getByTestId('spray-mode').click()
+    await expect(page.getByTestId('spray-mode')).toHaveText('SprAlpha')
+    await expect(page.getByTestId('brush-mode-spray-opacity')).toHaveClass(/active/)
+
+    // Stamp spray with opacity at center (16, 16)
+    await clickPixel(page, 16, 16)
+
+    // Verify 9x9 region around (16,16): scattered spots (some Paper preserved) AND varied opacity blends
+    const stats = await page.evaluate(() => {
+      const canvas = document.querySelector<HTMLCanvasElement>('[data-testid="editor-canvas"]')!
+      const rect = canvas.getBoundingClientRect()
+      const ctx = canvas.getContext('2d')!
+      let paperCount = 0
+      let paintedCount = 0
+      const distinctColors = new Set<string>()
+      for (let py = 12; py <= 20; py += 1) {
+        for (let px = 12; px <= 20; px += 1) {
+          const sx = Math.floor(((px + 0.5) / 32) * rect.width)
+          const sy = Math.floor(((py + 0.5) / 32) * rect.height)
+          const d = ctx.getImageData(sx, sy, 1, 1).data
+          const key = `${d[0]},${d[1]},${d[2]}`
+          if (d[0] === 255 && d[1] === 255 && d[2] === 255) {
+            paperCount += 1
+          } else {
+            paintedCount += 1
+            distinctColors.add(key)
+          }
+        }
+      }
+      return { paperCount, paintedCount, distinctCount: distinctColors.size }
+    })
+
+    expect(stats.paintedCount).toBeGreaterThan(3)
+    expect(stats.paperCount).toBeGreaterThan(10)
+    expect(stats.distinctCount).toBeGreaterThanOrEqual(2)
+  })
+
+  test('DRW-SHP-003: shape tool rounds polygon/rect corners and hides corner radius on ellipse', async ({ page }) => {
+    await openEditor(page)
+
+    await page.getByTestId('tool-rect').click()
+    await page.getByTestId('active-color').fill('#e5484d')
+    await page.keyboard.press('Escape')
+
+    // Rectangle mode shows Corner Radius slider; Ellipse mode hides it; Polygon mode shows it
+    await expect(page.getByTestId('shape-corner-radius')).toBeVisible()
+    await page.getByTestId('shape-mode-ellipse-outline').click()
+    await expect(page.getByTestId('shape-corner-radius')).toHaveCount(0)
+    await page.getByTestId('shape-mode-polygon-outline').click()
+    await expect(page.getByTestId('shape-corner-radius')).toBeVisible()
+
+    // Switch back to Rect outline with Corner Radius = 3 and draw from (4,4) to (13,13)
+    await page.getByTestId('shape-mode-rect-outline').click()
+    await page.getByTestId('shape-corner-radius').fill('3')
+    await dragPixels(page, { x: 4, y: 4 }, { x: 13, y: 13 })
+
+    // Sharp bounding-box corners stay Paper white while straight edge midpoints are RED
+    await expectPixel(page, 4, 4, PAPER)
+    await expectPixel(page, 13, 4, PAPER)
+    await expectPixel(page, 4, 13, PAPER)
+    await expectPixel(page, 13, 13, PAPER)
+    await expectPixel(page, 8, 4, RED)
+    await expectPixel(page, 4, 8, RED)
+  })
+
+  test('DRW-SHP-007: live Move and Rotate modifiers pop up while dragging shape and transform live preview', async ({ page }) => {
+    await openEditor(page)
+
+    await page.getByTestId('tool-rect').click()
+    await page.getByTestId('active-color').fill('#e5484d')
+    await page.keyboard.press('Escape')
+
+    // Pop-up modifier buttons must be hidden while idle
+    await expect(page.getByTestId('shape-live-modifiers')).toHaveCount(0)
+
+    const p0 = await pixelCenter(page, 4, 4)
+    const p1 = await pixelCenter(page, 12, 12)
+    await page.mouse.move(p0.x, p0.y)
+    await page.mouse.down()
+    await page.mouse.move(p1.x, p1.y, { steps: 3 })
+
+    // Live Move & Rotate buttons pop up next to the slider rail during drag
+    await expect(page.getByTestId('shape-live-modifiers')).toBeVisible()
+    await expect(page.getByTestId('shape-live-move')).toBeVisible()
+    await expect(page.getByTestId('shape-live-rotate')).toBeVisible()
+    await expectPixel(page, 4, 4, RED)
+
+    // Hold live Move button while dragging by (+6, +6) translates the shape cleanly
+    await page.getByTestId('shape-live-move').dispatchEvent('pointerdown', { pointerId: 2 })
+    await expect(page.getByTestId('shape-live-move')).toHaveClass(/active/)
+    const p2 = await pixelCenter(page, 18, 18)
+    await page.mouse.move(p2.x, p2.y, { steps: 3 })
+    await page.getByTestId('shape-live-move').dispatchEvent('pointerup', { pointerId: 2 })
+
+    // Translated box now spans (10,10)..(18,18); old (4,4) corner is back to PAPER
+    await expectPixel(page, 4, 4, PAPER)
+    await expectPixel(page, 10, 10, RED)
+    await expectPixel(page, 18, 18, RED)
+
+    // Hold Alt (or Rotate button) and sweep around center (14,14) to rotate ~45deg
+    await page.keyboard.down('Alt')
+    await expect(page.getByTestId('shape-live-rotate')).toHaveClass(/active/)
+    const p3 = await pixelCenter(page, 14, 19)
+    await page.mouse.move(p3.x, p3.y, { steps: 4 })
+    await page.keyboard.up('Alt')
+
+    // Unrotated corner (10,10) is no longer on the rotated square
+    await expectPixel(page, 10, 10, PAPER)
+
+    // Releasing mouse commits shape and hides live modifier buttons
+    await page.mouse.up()
+    await expect(page.getByTestId('shape-live-modifiers')).toHaveCount(0)
+
+    await page.getByTestId('undo').click()
+    await expectPixel(page, 14, 9, PAPER)
+  })
 })

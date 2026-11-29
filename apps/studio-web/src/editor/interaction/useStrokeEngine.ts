@@ -21,7 +21,6 @@ import {
   applySymmetryPoint,
   createStrokeCompositor,
   createStrokeOpacityBlendContext,
-  ellipsePoints,
   filterPixelPerfect,
   hexToRgb,
   isBaseLayer,
@@ -32,8 +31,6 @@ import {
   paintPixelWithOpacity,
   pixelInsideDocument,
   polygonFillPoints,
-  rectFilledPoints,
-  rectOutlinePoints,
   resolveColorIndex,
   resolveStrokeOpacityParams,
   snapPointToActiveGuides,
@@ -55,7 +52,7 @@ import {
   applyBlurStamp,
   applyLiquifyBrush,
   evaluatePressureCurve,
-  regularPolygonPoints,
+  rasterizeShapePoints,
   resolveShapeBounds,
   snapPointToPixelAngle,
   stabilizePoint,
@@ -175,6 +172,9 @@ export interface UseStrokeEngineParams {
   readonly shapePerfectRatioRef: MutableRefObject<boolean>
   readonly shapeCenterOriginRef: MutableRefObject<boolean>
   readonly polygonSidesRef: MutableRefObject<number>
+  readonly polygonCornerRadiusRef: MutableRefObject<number>
+  readonly shapeModifierRef?: MutableRefObject<'none' | 'move' | 'rotate'>
+  readonly onShapeDragChange?: (active: boolean) => void
   readonly strokeAutoAaRef: MutableRefObject<boolean>
   readonly selectionRef: MutableRefObject<EditorSelection | null>
   readonly lineCurveSessionRef: MutableRefObject<LineCurveSession | null>
@@ -241,6 +241,9 @@ export function useStrokeEngine({
   shapePerfectRatioRef,
   shapeCenterOriginRef,
   polygonSidesRef,
+  polygonCornerRadiusRef,
+  shapeModifierRef,
+  onShapeDragChange,
   strokeAutoAaRef,
   selectionRef,
   lineCurveSessionRef,
@@ -339,9 +342,13 @@ export function useStrokeEngine({
       const activeBrushMode = erasing
         ? brushModeRef.current === 'round'
           ? 'round'
-          : brushModeRef.current === 'custom'
-            ? 'custom'
-            : 'square'
+          : brushModeRef.current === 'spray'
+            ? 'spray'
+            : brushModeRef.current === 'spray-opacity'
+              ? 'spray-opacity'
+              : brushModeRef.current === 'custom'
+                ? 'custom'
+                : 'square'
         : brushModeRef.current
       const baseDither = ditherPatternRef.current
       const activeDither =
@@ -404,10 +411,16 @@ export function useStrokeEngine({
         colorDocument.palette,
         { offsetX: 0, offsetY: 0, offCanvasPixels: preservedOffCanvas },
       )
+      const isSprayOpacityMode =
+        activeBrushMode === 'spray-opacity' ||
+        (activeBrushMode === 'spray' && strokeSprayMode === 'opacity')
       const needsBlendCtx =
         !isBlurMode &&
         activeTool !== 'liquify' &&
-        (opacity < 100 || strokeWatercolor || (isRgbaDoc && strokeActiveAlpha < 255))
+        (opacity < 100 ||
+          strokeWatercolor ||
+          isSprayOpacityMode ||
+          (isRgbaDoc && strokeActiveAlpha < 255))
       const blendCtx = needsBlendCtx
         ? createStrokeOpacityBlendContext(
             createWorkingFromImmutable(commitWorkingBuffer(working)),
@@ -600,11 +613,16 @@ export function useStrokeEngine({
         compositor,
         blendCtx,
         origin: point,
+        shapeOrigin: point,
+        shapeEnd: point,
+        shapeRotationDeg: 0,
+        shapeRotated: false,
         rawPoints: [point],
         last: point,
         lastCustomBrushPoint: stampedCustomAtOrigin ? point : null,
       }
 
+      onShapeDragChange?.(activeTool === 'rect')
       renderCompositeToCanvas(compositor.renderPreview())
     },
     [
@@ -623,6 +641,7 @@ export function useStrokeEngine({
       lineCurveModeRef,
       liquifyIntensityRef,
       liquifyModeRef,
+      onShapeDragChange,
       paintWithSymmetry,
       paletteLockedRef,
       prefsRef,
@@ -760,25 +779,48 @@ export function useStrokeEngine({
       } else if (session.tool === 'rect' && session.baseWorking !== null) {
         session.working.copyFrom(session.baseWorking)
         session.blendCtx?.touchedMask.fill(0)
-        const snappedTo = snapPointWithGuides(point, session.colorDocument)
-        const bounds = resolveShapeBounds(
-          session.origin,
-          snappedTo,
-          shapePerfectRatioRef.current,
-          shapeCenterOriginRef.current,
-        )
-        const samples =
-          session.shapeMode === 'rect-outline'
-            ? rectOutlinePoints(bounds.from, bounds.to)
-            : session.shapeMode === 'rect-filled'
-              ? rectFilledPoints(bounds.from, bounds.to)
-              : session.shapeMode === 'ellipse-outline'
-                ? ellipsePoints(bounds.from, bounds.to, false)
-                : session.shapeMode === 'ellipse-filled'
-                  ? ellipsePoints(bounds.from, bounds.to, true)
-                  : session.shapeMode === 'polygon-outline'
-                    ? regularPolygonPoints(bounds.from, bounds.to, polygonSidesRef.current, false)
-                    : regularPolygonPoints(bounds.from, bounds.to, polygonSidesRef.current, true)
+        const modifier = shapeModifierRef?.current ?? 'none'
+        const dx = point.x - session.last.x
+        const dy = point.y - session.last.y
+        if (modifier === 'move') {
+          session.shapeOrigin = { x: session.shapeOrigin.x + dx, y: session.shapeOrigin.y + dy }
+          session.shapeEnd = { x: session.shapeEnd.x + dx, y: session.shapeEnd.y + dy }
+        } else if (modifier === 'rotate') {
+          const curBounds = resolveShapeBounds(
+            session.shapeOrigin,
+            session.shapeEnd,
+            shapePerfectRatioRef.current,
+            shapeCenterOriginRef.current,
+          )
+          const cx = (curBounds.from.x + curBounds.to.x) / 2
+          const cy = (curBounds.from.y + curBounds.to.y) / 2
+          let deltaDeg: number
+          if (Math.hypot(point.x - cx, point.y - cy) < 1) {
+            deltaDeg = dx * 4
+          } else {
+            const prevA = Math.atan2(session.last.y - cy, session.last.x - cx)
+            const nextA = Math.atan2(point.y - cy, point.x - cx)
+            deltaDeg = ((nextA - prevA) * 180) / Math.PI
+            if (deltaDeg > 180) deltaDeg -= 360
+            if (deltaDeg < -180) deltaDeg += 360
+          }
+          session.shapeRotationDeg = (session.shapeRotationDeg + deltaDeg) % 360
+          session.shapeRotated = true
+        } else if (session.shapeRotated) {
+          session.shapeEnd = { x: session.shapeEnd.x + dx, y: session.shapeEnd.y + dy }
+        } else {
+          session.shapeEnd = snapPointWithGuides(point, session.colorDocument)
+        }
+        const samples = rasterizeShapePoints({
+          shapeMode: session.shapeMode,
+          origin: session.shapeOrigin,
+          end: session.shapeEnd,
+          perfectRatio: shapePerfectRatioRef.current,
+          centerOrigin: shapeCenterOriginRef.current,
+          polygonSides: polygonSidesRef.current,
+          cornerRadius: polygonCornerRadiusRef.current,
+          rotationDeg: session.shapeRotationDeg,
+        })
 
         for (const sample of samples) {
           const targets = applySymmetryPoint(
@@ -977,10 +1019,12 @@ export function useStrokeEngine({
       liquifyModeRef,
       paintWithSymmetry,
       perfectAngleRef,
+      polygonCornerRadiusRef,
       polygonSidesRef,
       prefsRef,
       renderCompositeToCanvas,
       shapeCenterOriginRef,
+      shapeModifierRef,
       shapePerfectRatioRef,
       snapPointWithGuides,
       stabilizerRef,
@@ -1053,6 +1097,7 @@ export function useStrokeEngine({
     const session = strokeRef.current
     if (session === null) return
     strokeRef.current = null
+    onShapeDragChange?.(false)
     if (
       session.tool === 'brush' &&
       session.brushMode === 'contour' &&
@@ -1175,6 +1220,7 @@ export function useStrokeEngine({
     lineCurveModeRef,
     lineCurveSessionRef,
     notify,
+    onShapeDragChange,
     paintWithSymmetry,
     perfectAngleRef,
     redrawLineCurveSession,

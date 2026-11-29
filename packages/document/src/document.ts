@@ -87,6 +87,7 @@ export interface AddLayerOptions extends OperationOptions {
   readonly collapsed?: boolean
   readonly linkOnDuplicate?: boolean
   readonly clippingMask?: boolean
+  readonly croppingMask?: boolean
   readonly groupMask?: boolean
   readonly fxOutline?: string | null
   readonly fxColorOverlay?: string | null
@@ -580,6 +581,7 @@ export function addLayer(
     ...(options.collapsed !== undefined ? { collapsed: options.collapsed } : {}),
     ...(options.linkOnDuplicate !== undefined ? { linkOnDuplicate: options.linkOnDuplicate } : {}),
     ...(options.clippingMask !== undefined ? { clippingMask: options.clippingMask } : {}),
+    ...(options.croppingMask !== undefined ? { croppingMask: options.croppingMask } : {}),
     ...(options.groupMask !== undefined ? { groupMask: options.groupMask } : {}),
     ...(options.fxOutline !== undefined ? { fxOutline: options.fxOutline } : {}),
     ...(options.fxColorOverlay !== undefined ? { fxColorOverlay: options.fxColorOverlay } : {}),
@@ -786,6 +788,7 @@ export function setLayerMetadata(
   layerId: Id,
   patch: {
     readonly clippingMask?: boolean
+    readonly croppingMask?: boolean
     readonly groupMask?: boolean
     readonly fxOutline?: string | null
     readonly fxColorOverlay?: string | null
@@ -807,7 +810,21 @@ export function setLayerClippingMask(
   layerId: Id,
   clippingMask: boolean,
 ): ProjectDocument {
-  return setLayerMetadata(doc, layerId, { clippingMask })
+  return setLayerMetadata(doc, layerId, {
+    clippingMask,
+    ...(clippingMask ? { croppingMask: false } : {}),
+  })
+}
+
+export function setLayerCroppingMask(
+  doc: ProjectDocument,
+  layerId: Id,
+  croppingMask: boolean,
+): ProjectDocument {
+  return setLayerMetadata(doc, layerId, {
+    croppingMask,
+    ...(croppingMask ? { clippingMask: false } : {}),
+  })
 }
 
 export function setLayerFxOutline(

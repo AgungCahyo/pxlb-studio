@@ -188,8 +188,13 @@ export function useToolAndWorkspaceState() {
   const [perfectAngle, setPerfectAngle, perfectAngleRef] = useSyncedState(false)
   const [lineCurveMode, setLineCurveMode, lineCurveModeRef] = useSyncedState(false)
   const [polygonSides, setPolygonSides, polygonSidesRef] = useSyncedState(5)
+  const [polygonCornerRadius, setPolygonCornerRadius, polygonCornerRadiusRef] = useSyncedState(0)
   const [shapePerfectRatio, setShapePerfectRatio, shapePerfectRatioRef] = useSyncedState(false)
   const [shapeCenterOrigin, setShapeCenterOrigin, shapeCenterOriginRef] = useSyncedState(false)
+  const [shapeDragActive, setShapeDragActive] = useState(false)
+  const [shapeModifier, setShapeModifier, shapeModifierRef] = useSyncedState<
+    'none' | 'move' | 'rotate'
+  >('none')
   const [liquifyMode, setLiquifyMode, liquifyModeRef] = useSyncedState<LiquifyMode>('push')
   const [, , liquifyIntensityRef] = useSyncedState(65)
   const [rotAngleDeg, setRotAngleDeg] = useState(15)
@@ -513,12 +518,20 @@ export function useToolAndWorkspaceState() {
     polygonSides,
     setPolygonSides,
     polygonSidesRef,
+    polygonCornerRadius,
+    setPolygonCornerRadius,
+    polygonCornerRadiusRef,
     shapePerfectRatio,
     setShapePerfectRatio,
     shapePerfectRatioRef,
     shapeCenterOrigin,
     setShapeCenterOrigin,
     shapeCenterOriginRef,
+    shapeDragActive,
+    setShapeDragActive,
+    shapeModifier,
+    setShapeModifier,
+    shapeModifierRef,
     liquifyMode,
     setLiquifyMode,
     liquifyModeRef,

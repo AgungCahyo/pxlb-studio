@@ -223,6 +223,10 @@ export interface SecondaryToolsModalStackProps {
   readonly setBrushOpacity: Dispatch<SetStateAction<number>>
   readonly brushMode: BrushMode
   readonly setBrushMode: Dispatch<SetStateAction<BrushMode>>
+  readonly sprayMode: 'size' | 'opacity'
+  readonly setSprayMode: Dispatch<SetStateAction<'size' | 'opacity'>>
+  readonly sprayIntensity: number
+  readonly setSprayIntensity: Dispatch<SetStateAction<number>>
   readonly prefs: WorkspacePreferences
   readonly setPrefs: Dispatch<SetStateAction<WorkspacePreferences>>
   readonly stabilizer: number
@@ -359,6 +363,10 @@ export function SecondaryToolsModalStack({
   setBrushOpacity,
   brushMode,
   setBrushMode,
+  sprayMode,
+  setSprayMode,
+  sprayIntensity,
+  setSprayIntensity,
   prefs,
   setPrefs,
   stabilizer,
@@ -764,6 +772,8 @@ export function SecondaryToolsModalStack({
             pixelPerfect: prefs.pixelPerfect,
             stabilizer,
             shapeMode,
+            sprayMode: brushMode === 'spray-opacity' ? 'opacity' : sprayMode,
+            sprayIntensity,
           }
           setToolPresets((prev) => [preset, ...prev])
           notify(`Saved preset "${name}"`)
@@ -772,6 +782,16 @@ export function SecondaryToolsModalStack({
           setBrushSize(p.brushSize)
           setBrushOpacity(Math.max(0, Math.min(100, Math.round(p.opacity))))
           setBrushMode(p.brushMode)
+          if (p.brushMode === 'spray-opacity') {
+            setSprayMode('opacity')
+          } else if (p.brushMode === 'spray') {
+            setSprayMode(p.sprayMode ?? 'size')
+          } else if (p.sprayMode !== undefined) {
+            setSprayMode(p.sprayMode)
+          }
+          if (p.sprayIntensity !== undefined) {
+            setSprayIntensity(p.sprayIntensity)
+          }
           setActiveCustomObjectId(null)
           setPrefs((curr) => ({ ...curr, pixelPerfect: p.pixelPerfect }))
           setStabilizer(p.stabilizer)

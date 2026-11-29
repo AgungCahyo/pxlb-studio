@@ -1,9 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import { addFrame, addFrameTag, findCel, reorderFrame, setActiveFrame, setCelBuffer, setCelZIndexOverride, setLayerLocked, setLayerMetadata, setLayerOpacity, setLayerVisibility, validateDocument } from '@pxlb/document'
-import { commitWorkingBuffer, createWorkingFromImmutable, immutableReadPaletteIndex } from '@pxlb/engine'
+import { addFrame, addFrameTag, findCel, reorderFrame, setActiveFrame, setCelBuffer, setCelZIndexOverride, setLayerClippingMask, setLayerCroppingMask, setLayerLocked, setLayerMetadata, setLayerOpacity, setLayerVisibility, validateDocument } from '@pxlb/document'
+import { commitWorkingBuffer, createWorkingFromImmutable, immutableReadPaletteIndex, readRgbaPixel } from '@pxlb/engine'
 import { commitHistory, createHistory, redoHistory, undoHistory } from './history'
 import { cropRgba } from './export'
-import { remapDocumentToPalette, removeUnusedPaletteColors } from './pixquareTools'
+import { decodePxBinary, encodePxBinary } from './pxFormat'
+import {
+  rasterizeShapePoints,
+  regularPolygonPoints,
+  remapDocumentToPalette,
+  removeUnusedPaletteColors,
+  rotatedEllipsePoints,
+  rotatedRectPoints,
+} from './pixquareTools'
 import {
   addLayerAboveActive,
   applyAdvancedBucketFill,
@@ -49,6 +57,7 @@ import {
   materializeCelForCanvasEdit,
   mergeGroupInDocument,
   mergeLayerDown,
+  mergeSelectedLayers,
   moveCelBy,
   moveDocumentCelsBy,
   paintSegment,
@@ -60,6 +69,7 @@ import {
   rasterizeLayerFxInDocument,
   rectFilledPoints,
   rectOutlinePoints,
+  roundedRectPoints,
   reorderPaletteWithRemap,
   replaceColorInWorking,
   resolveColorIndex,
@@ -1146,5 +1156,318 @@ describe('Pixquare studio engine capabilities', () => {
       loopWrap: true,
     })
     expect(onionLoop.length).toBe(8 * 8 * 4)
+  })
+
+  it('supports Cropping Mask (LYR-MSK-003): alpha-only crop ignoring mask RGB, hiding/unhiding, chaining with clipping mask, merge, duplicate, and .px roundtrip', () => {
+    const snap = createEditorDocument(8, 8)
+    const baseLayerId = snap.activeLayerId
+    const red = resolveColorIndex(snap.document, '#ff0000')!
+    const blue = resolveColorIndex(red.document, '#0000ff')!
+    const green = resolveColorIndex(blue.document, '#00ff00')!
+
+    // Paint a full 4x4 red square (2..5, 2..5) on base layer
+    let doc = green.document
+    for (let y = 2; y <= 5; y += 1) {
+      doc = paintSegment({ document: doc, activeLayerId: baseLayerId }, { x: 2, y }, { x: 5, y }, red.index)
+    }
+
+    // Add a cropping mask layer above and paint ONLY left half (x=2..3, y=2..5) + outside (x=0..1, y=0..1) in BLUE
+    const addedCrop = addLayerAboveActive(doc, baseLayerId, 'raster', { name: 'CropMask' })
+    const cropId = addedCrop.newLayerId
+    doc = addedCrop.document
+    for (let y = 2; y <= 5; y += 1) {
+      doc = paintSegment({ document: doc, activeLayerId: cropId }, { x: 2, y }, { x: 3, y }, blue.index)
+    }
+    doc = paintSegment({ document: doc, activeLayerId: cropId }, { x: 0, y: 0 }, { x: 1, y: 0 }, blue.index)
+
+    // Enable croppingMask
+    doc = setLayerCroppingMask(doc, cropId, true)
+    expect(doc.layers[cropId]?.croppingMask).toBe(true)
+    expect(doc.layers[cropId]?.clippingMask).toBeFalsy()
+    expect(validateDocument(doc)).toHaveLength(0)
+
+    const comp = compositeDocument(doc)
+    // Inside both red square AND blue crop mask -> RED (mask RGB ignored!)
+    expect(pixelAt(comp, 8, 2, 2)).toEqual({ r: 255, g: 0, b: 0, a: 255 })
+    expect(pixelAt(comp, 8, 3, 4)).toEqual({ r: 255, g: 0, b: 0, a: 255 })
+    // Inside red square but OUTSIDE crop mask -> WHITE PAPER (background preserved, cropped cleanly)
+    expect(pixelAt(comp, 8, 4, 2)).toEqual({ r: 255, g: 255, b: 255, a: 255 })
+    expect(pixelAt(comp, 8, 5, 5)).toEqual({ r: 255, g: 255, b: 255, a: 255 })
+    // Outside red square but INSIDE blue crop mask -> WHITE PAPER (no blue RGB painted!)
+    expect(pixelAt(comp, 8, 0, 0)).toEqual({ r: 255, g: 255, b: 255, a: 255 })
+
+    // Mutually exclusive with clippingMask
+    const clippedDoc = setLayerClippingMask(doc, cropId, true)
+    expect(clippedDoc.layers[cropId]?.clippingMask).toBe(true)
+    expect(clippedDoc.layers[cropId]?.croppingMask).toBe(false)
+
+    // Hiding the cropping mask disables cropping and restores full red square
+    const hiddenCropDoc = setLayerVisibility(doc, cropId, false)
+    expect(pixelAt(compositeDocument(hiddenCropDoc), 8, 4, 2)).toEqual({ r: 255, g: 0, b: 0, a: 255 })
+
+    // Chaining a clipping mask (green) above the cropping mask only paints within the cropped region
+    const addedClip = addLayerAboveActive(doc, cropId, 'raster', { name: 'ClipAfterCrop' })
+    const clipId = addedClip.newLayerId
+    let chainedDoc = setLayerClippingMask(addedClip.document, clipId, true)
+    for (let y = 2; y <= 5; y += 1) {
+      chainedDoc = paintSegment({ document: chainedDoc, activeLayerId: clipId }, { x: 2, y }, { x: 5, y }, green.index)
+    }
+    const chainedComp = compositeDocument(chainedDoc)
+    expect(pixelAt(chainedComp, 8, 2, 2)).toEqual({ r: 0, g: 255, b: 0, a: 255 }) // inside cropped base
+    expect(pixelAt(chainedComp, 8, 4, 2)).toEqual({ r: 255, g: 255, b: 255, a: 255 }) // cropped out!
+
+    // Duplication & clipboard preserve croppingMask
+    const dup = duplicateLayerInDocument(doc, cropId)!
+    expect(dup.document.layers[dup.newLayerId]?.croppingMask).toBe(true)
+    const copied = copyLayersToClipboard(doc, [cropId])
+    const pasted = pasteLayersFromClipboard(doc, copied, cropId)
+    expect(pasted.document.layers[pasted.pastedLayerIds[0]!]?.croppingMask).toBe(true)
+
+    // mergeLayerDown bakes cropping mask alpha onto base without painting mask RGB
+    const mergedDown = mergeLayerDown(doc, cropId)!
+    expect(mergedDown.document.layers[cropId]).toBeUndefined()
+    const mdComp = compositeDocument(mergedDown.document)
+    expect(pixelAt(mdComp, 8, 2, 2)).toEqual({ r: 255, g: 0, b: 0, a: 255 })
+    expect(pixelAt(mdComp, 8, 4, 2)).toEqual({ r: 255, g: 255, b: 255, a: 255 })
+    expect(pixelAt(mdComp, 8, 0, 0)).toEqual({ r: 255, g: 255, b: 255, a: 255 })
+
+    // mergeSelectedLayers handles base + cropping mask
+    const mergedSel = mergeSelectedLayers(doc, [baseLayerId, cropId])!
+    const msComp = compositeDocument(mergedSel.document)
+    expect(pixelAt(msComp, 8, 2, 2)).toEqual({ r: 255, g: 0, b: 0, a: 255 })
+    expect(pixelAt(msComp, 8, 4, 2)).toEqual({ r: 255, g: 255, b: 255, a: 255 })
+
+    // mergeGroupInDocument bakes group containing base + cropping mask
+    const grouped = groupLayersInDocument(doc, [baseLayerId, cropId], 'CropGroup')!
+    const grpComp = compositeDocument(grouped.document)
+    expect(pixelAt(grpComp, 8, 2, 2)).toEqual({ r: 255, g: 0, b: 0, a: 255 })
+    expect(pixelAt(grpComp, 8, 4, 2)).toEqual({ r: 255, g: 255, b: 255, a: 255 })
+    const mergedGrp = mergeGroupInDocument(grouped.document, grouped.groupId)!
+    const mgComp = compositeDocument(mergedGrp.document)
+    expect(pixelAt(mgComp, 8, 2, 2)).toEqual({ r: 255, g: 0, b: 0, a: 255 })
+    expect(pixelAt(mgComp, 8, 4, 2)).toEqual({ r: 255, g: 255, b: 255, a: 255 })
+
+    // .px binary roundtrip preserves croppingMask flag & compositing output
+    const pxBytes = encodePxBinary(doc)
+    const decoded = decodePxBinary(pxBytes, 'crop-roundtrip.px')
+    expect(validateDocument(decoded)).toHaveLength(0)
+    expect(decoded.layers[cropId]?.croppingMask).toBe(true)
+    const decodedComp = compositeDocument(decoded)
+    expect(pixelAt(decodedComp, 8, 2, 2)).toEqual({ r: 255, g: 0, b: 0, a: 255 })
+    expect(pixelAt(decodedComp, 8, 4, 2)).toEqual({ r: 255, g: 255, b: 255, a: 255 })
+    expect(pixelAt(decodedComp, 8, 0, 0)).toEqual({ r: 255, g: 255, b: 255, a: 255 })
+  })
+
+  it('DRW-BRS-003: supports Spray with Opacity scattering and per-spot randomized opacity on RGBA8, Indexed8, and Eraser', () => {
+    // 1. RGBA8: Spray vs Spray with Opacity scatter density and alpha distribution
+    const rgbaSnap = createEditorDocument(16, 16, 'Test', undefined, 'rgba8')
+    const baseLayerId = rgbaSnap.activeLayerId
+    const added = addLayerAboveActive(rgbaSnap.document, baseLayerId, 'raster', { name: 'Paint' })
+    const paintId = added.newLayerId
+    const celRgba = findCel(added.document, paintId, added.document.activeFrameId)!
+
+    const sprayWorking = createWorkingFromImmutable(celRgba.buffer)
+    stampBrush(sprayWorking, 8, 8, 11, 1, 16, 16, added.document.palette, 100, false, {
+      shape: 'spray',
+      sprayMode: 'size',
+      sprayIntensity: 65,
+      rngSeed: 12345,
+      activeHex: '#e5484d',
+    })
+
+    const sprayOpacityWorking = createWorkingFromImmutable(celRgba.buffer)
+    stampBrush(sprayOpacityWorking, 8, 8, 11, 1, 16, 16, added.document.palette, 100, false, {
+      shape: 'spray-opacity',
+      sprayIntensity: 65,
+      rngSeed: 12345,
+      activeHex: '#e5484d',
+    })
+
+    const sprayViaFlagWorking = createWorkingFromImmutable(celRgba.buffer)
+    stampBrush(sprayViaFlagWorking, 8, 8, 11, 1, 16, 16, added.document.palette, 100, false, {
+      shape: 'spray',
+      sprayMode: 'opacity',
+      sprayIntensity: 65,
+      rngSeed: 12345,
+      activeHex: '#e5484d',
+    })
+
+    let sprayHits = 0
+    let sprayOpHits = 0
+    const sprayAlphas = new Set<number>()
+    const sprayOpAlphas = new Set<number>()
+    for (let i = 0; i < 16 * 16; i += 1) {
+      const p1 = readRgbaPixel(sprayWorking, i)
+      const p2 = readRgbaPixel(sprayOpacityWorking, i)
+      const p3 = readRgbaPixel(sprayViaFlagWorking, i)
+      expect(p2).toEqual(p3)
+      if (p1.a > 0) {
+        sprayHits += 1
+        sprayAlphas.add(p1.a)
+      }
+      if (p2.a > 0) {
+        sprayOpHits += 1
+        sprayOpAlphas.add(p2.a)
+      }
+      // Identical scatter coordinates given the same rngSeed
+      expect(p1.a > 0).toBe(p2.a > 0)
+    }
+
+    // Must scatter (much fewer hits than a solid 11px circle ~95px), and >= 1 hit
+    expect(sprayHits).toBeGreaterThan(5)
+    expect(sprayHits).toBeLessThan(60)
+    expect(sprayOpHits).toBe(sprayHits)
+    // Regular spray paints uniform 255 alpha; Spray with Opacity randomizes per-spot alpha
+    expect(sprayAlphas).toEqual(new Set([255]))
+    expect(sprayOpAlphas.size).toBeGreaterThanOrEqual(3)
+    expect(Math.min(...sprayOpAlphas)).toBeLessThan(220)
+
+    // Higher intensity produces more spray spots than low intensity
+    const lowIntWorking = createWorkingFromImmutable(celRgba.buffer)
+    stampBrush(lowIntWorking, 8, 8, 11, 1, 16, 16, added.document.palette, 100, false, {
+      shape: 'spray-opacity',
+      sprayIntensity: 20,
+      rngSeed: 54321,
+      activeHex: '#e5484d',
+    })
+    const highIntWorking = createWorkingFromImmutable(celRgba.buffer)
+    stampBrush(highIntWorking, 8, 8, 11, 1, 16, 16, added.document.palette, 100, false, {
+      shape: 'spray-opacity',
+      sprayIntensity: 95,
+      rngSeed: 54321,
+      activeHex: '#e5484d',
+    })
+    let lowCount = 0
+    let highCount = 0
+    for (let i = 0; i < 16 * 16; i += 1) {
+      if (readRgbaPixel(lowIntWorking, i).a > 0) lowCount += 1
+      if (readRgbaPixel(highIntWorking, i).a > 0) highCount += 1
+    }
+    expect(highCount).toBeGreaterThan(lowCount)
+
+    // 2. Acting as Eraser with spray-opacity reduces alpha variably across scattered spots
+    const solidWorking = createWorkingFromImmutable(celRgba.buffer)
+    stampBrush(solidWorking, 8, 8, 11, 1, 16, 16, added.document.palette, 100, false, {
+      shape: 'square',
+      activeHex: '#3e63dd',
+    })
+    stampBrush(solidWorking, 8, 8, 9, 0, 16, 16, added.document.palette, 100, false, {
+      shape: 'spray-opacity',
+      sprayIntensity: 80,
+      rngSeed: 999,
+      actingAsEraser: true,
+    })
+    const erasedAlphas = new Set<number>()
+    for (let y = 4; y <= 12; y += 1) {
+      for (let x = 4; x <= 12; x += 1) {
+        erasedAlphas.add(readRgbaPixel(solidWorking, y * 16 + x).a)
+      }
+    }
+    expect(erasedAlphas.has(255)).toBe(true)
+    expect([...erasedAlphas].some((a) => a < 255)).toBe(true)
+
+    // 3. Indexed8 with blendCtx resolves scattered variable-opacity tints into palette
+    const idxSnap = createEditorDocument(16, 16, 'IdxTest', undefined, 'indexed8')
+    const idxCel = findCel(idxSnap.document, idxSnap.activeLayerId, idxSnap.document.activeFrameId)!
+    const idxWorking = createWorkingFromImmutable(idxCel.buffer)
+    const idxBase = createWorkingFromImmutable(idxCel.buffer)
+    const blendCtx = createStrokeOpacityBlendContext(
+      idxBase,
+      null,
+      idxSnap.document,
+      true,
+      false,
+      { activeHex: '#e5484d', activeAlpha: 255, watercolor: false },
+    )
+    stampBrush(idxWorking, 8, 8, 11, 2, 16, 16, blendCtx.document.palette, 100, false, {
+      shape: 'spray-opacity',
+      sprayIntensity: 75,
+      rngSeed: 777,
+      blendCtx,
+      activeHex: '#e5484d',
+    })
+    const distinctIdx = new Set<number>()
+    for (let i = 0; i < 16 * 16; i += 1) {
+      const val = idxWorking.readByte(i)
+      if (val !== 0) distinctIdx.add(val)
+    }
+    // Must leave background untouched in spots and create multiple opacity-blended red palette shades
+    expect(distinctIdx.size).toBeGreaterThanOrEqual(2)
+  })
+
+  it('DRW-SHP-003: rounds corners on rectangles and N-sided polygons when cornerRadius > 0', () => {
+    // 1. Rectangle outline & filled with cornerRadius = 0 keeps sharp corners
+    const sharpOutline = roundedRectPoints({ x: 2, y: 2 }, { x: 11, y: 11 }, 0, false)
+    expect(sharpOutline).toContainEqual({ x: 2, y: 2 })
+    expect(sharpOutline).toContainEqual({ x: 11, y: 11 })
+
+    // 2. Rounded rectangle outline (r = 3) trims sharp corners while forming connected bevels
+    const roundOutline = roundedRectPoints({ x: 2, y: 2 }, { x: 11, y: 11 }, 3, false)
+    expect(roundOutline).not.toContainEqual({ x: 2, y: 2 })
+    expect(roundOutline).not.toContainEqual({ x: 11, y: 2 })
+    expect(roundOutline).not.toContainEqual({ x: 2, y: 11 })
+    expect(roundOutline).not.toContainEqual({ x: 11, y: 11 })
+    // Midpoint edges remain intact
+    expect(roundOutline).toContainEqual({ x: 6, y: 2 })
+    expect(roundOutline).toContainEqual({ x: 2, y: 6 })
+    // Interior stays hollow for outline
+    expect(roundOutline).not.toContainEqual({ x: 6, y: 6 })
+
+    // 3. Rounded rectangle filled covers interior without corners
+    const roundFilled = roundedRectPoints({ x: 2, y: 2 }, { x: 11, y: 11 }, 3, true)
+    expect(roundFilled).not.toContainEqual({ x: 2, y: 2 })
+    expect(roundFilled).toContainEqual({ x: 6, y: 6 })
+    expect(roundFilled.length).toBeGreaterThan(roundOutline.length)
+
+    // 4. Regular polygon (pentagon & triangle) with cornerRadius > 0 rounds vertices inward
+    const sharpPent = regularPolygonPoints({ x: 2, y: 2 }, { x: 22, y: 22 }, 5, false, 0, 0)
+    const roundPent = regularPolygonPoints({ x: 2, y: 2 }, { x: 22, y: 22 }, 5, false, 0, 4)
+    // Sharp top apex (cx=12, y=2) is rounded downward when radius = 4
+    expect(sharpPent).toContainEqual({ x: 12, y: 2 })
+    expect(roundPent).not.toContainEqual({ x: 12, y: 2 })
+    expect(roundPent.length).toBeGreaterThan(15)
+
+    // Filled rounded polygon fills interior around center cleanly
+    const roundPentFilled = regularPolygonPoints({ x: 2, y: 2 }, { x: 22, y: 22 }, 5, true, 0, 4)
+    expect(roundPentFilled).toContainEqual({ x: 12, y: 12 })
+    expect(roundPentFilled).not.toContainEqual({ x: 12, y: 2 })
+  })
+
+  it('supports live rotation and translation bounds for rect, ellipse, and polygon shapes (DRW-SHP-007)', () => {
+    const baseRect = rotatedRectPoints({ x: 6, y: 6 }, { x: 16, y: 16 }, 0, false, 0)
+    const rotRect = rotatedRectPoints({ x: 6, y: 6 }, { x: 16, y: 16 }, 0, false, 45)
+    expect(baseRect).toContainEqual({ x: 6, y: 6 })
+    // Rotating a 10x10 square 45deg moves axis-aligned corner (6,6) inward/away and places vertices on cardinal axes
+    expect(rotRect).not.toContainEqual({ x: 6, y: 6 })
+    expect(rotRect).toContainEqual({ x: 11, y: 4 })
+    expect(rotRect).toContainEqual({ x: 18, y: 11 })
+
+    const baseEllipse = rotatedEllipsePoints({ x: 4, y: 8 }, { x: 20, y: 14 }, false, 0)
+    const rotEllipse = rotatedEllipsePoints({ x: 4, y: 8 }, { x: 20, y: 14 }, false, 45)
+    expect(rotEllipse.length).toBeGreaterThan(10)
+    expect(rotEllipse).not.toEqual(baseEllipse)
+
+    const polyUnrotated = rasterizeShapePoints({
+      shapeMode: 'polygon-outline',
+      origin: { x: 6, y: 6 },
+      end: { x: 18, y: 18 },
+      perfectRatio: true,
+      centerOrigin: false,
+      polygonSides: 4,
+      cornerRadius: 2,
+      rotationDeg: 0,
+    })
+    const polyRotated = rasterizeShapePoints({
+      shapeMode: 'polygon-outline',
+      origin: { x: 6, y: 6 },
+      end: { x: 18, y: 18 },
+      perfectRatio: true,
+      centerOrigin: false,
+      polygonSides: 4,
+      cornerRadius: 2,
+      rotationDeg: 45,
+    })
+    expect(polyRotated).not.toEqual(polyUnrotated)
+    expect(polyRotated.length).toBeGreaterThan(12)
   })
 })

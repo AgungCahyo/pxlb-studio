@@ -440,6 +440,8 @@ export interface ToolPreset {
   readonly pixelPerfect: boolean
   readonly stabilizer: number
   readonly shapeMode: ShapeMode
+  readonly sprayMode?: 'size' | 'opacity'
+  readonly sprayIntensity?: number
 }
 
 interface ToolPresetsPopoverProps {
