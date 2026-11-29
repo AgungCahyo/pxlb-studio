@@ -6,11 +6,11 @@
 
 | Status | Count | Share |
 | --- | ---: | ---: |
-| PENDING | 21 | 6.7% |
+| PENDING | 20 | 6.4% |
 | IN_PROGRESS | 0 | 0.0% |
 | BLOCKED | 0 | 0.0% |
 | IMPLEMENTED | 275 | 87.6% |
-| VERIFIED | 18 | 5.7% |
+| VERIFIED | 19 | 6.1% |
 | **TOTAL** | **314** | **100.0%** |
 
 ## Complete 314-Feature Tracker
@@ -302,7 +302,7 @@
 | `GAL-BRW-002` | Gallery Sorting (Name, Modification Date, File Size; Asc/Desc) | P2 | GAL-BRW-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `GAL-FIL-001` | Gallery Multi-Select File Operations (Rename, Copy, Duplicate, Cut, Paste, Delete) | P2 | GAL-BRW-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `GAL-FIL-002` | Gallery Export, Share .px, Reveal in Files & Artwork Info ('i') | P2 | GAL-FIL-001, FIO-EXP-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
-| `GAL-FIL-003` | Gallery Folder creation & Drag-and-drop Move to Folder | P1 | GAL-BRW-001 | PENDING | Pending | Pending |
+| `GAL-FIL-003` | Gallery Folder creation & Drag-and-drop Move to Folder | P1 | GAL-BRW-001 | VERIFIED | [GAL-FIL-003](docs/features/gallery/GAL-FIL-003-gallery-folders.md) | `galleryFolders.test.ts:51`, Playwright `GAL-FIL-003` (`editor.spec.ts:2430`) |
 | `GAL-STR-001` | Local On-Device Storage vs iCloud Drive Multi-Device Sync | P2 | GAL-BRW-001 | PENDING | Pending | Pending |
 | `GAL-STR-002` | Auto-Save toggle (and conditional manual Save button) | P2 | UIW-LAY-006 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `GAL-STR-003` | Auto-Backup versioned snapshots & Artwork Info restore | P2 | GAL-FIL-002 | PENDING | Pending | Pending |

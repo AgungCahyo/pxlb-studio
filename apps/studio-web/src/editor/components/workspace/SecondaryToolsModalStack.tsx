@@ -105,7 +105,7 @@ import {
 } from '../TilesetPanel'
 import { HandyJoystick, type JoystickQuickAction } from '../HandyJoystick'
 import type { WorkspacePreferences } from '../SettingsModal'
-import type { SavedProjectEntry } from '../../persistence'
+import type { GalleryFolder, SavedProjectEntry } from '../../persistence'
 import type { MoveSessionState } from '../../interaction/usePointerAndGestureController'
 
 type ExportModalComponentProps = ComponentProps<typeof ExportModal>
@@ -205,6 +205,9 @@ export interface SecondaryToolsModalStackProps {
   readonly setGalleryOpen: Dispatch<SetStateAction<boolean>>
   readonly galleryEntries: readonly SavedProjectEntry[]
   readonly trashEntries: readonly SavedProjectEntry[]
+  readonly galleryFolders: readonly GalleryFolder[]
+  readonly activeGalleryFolderId: string | null
+  readonly setActiveGalleryFolderId: Dispatch<SetStateAction<string | null>>
   readonly exportModalOpen: boolean
   readonly setExportModalOpen: Dispatch<SetStateAction<boolean>>
   readonly additionalToolsOpen: boolean
@@ -296,6 +299,11 @@ export interface SecondaryToolsModalStackProps {
   readonly handleRestoreTrashProject: (id: Id) => void
   readonly handlePermanentDeleteTrashProject: (id: Id) => void
   readonly handleEmptyTrashProjects: () => void
+  readonly handleCreateGalleryFolder: (name: string, parentId?: string | null) => void
+  readonly handleRenameGalleryFolder: (folderId: string, nextName: string) => void
+  readonly handleDeleteGalleryFolder: (folderId: string) => void
+  readonly handleMoveProjectToFolder: (projectId: string, targetFolderId: string | null) => void
+  readonly handleMoveGalleryFolder: (folderId: string, targetParentId: string | null) => void
   readonly createFreshDocument: (
     title: string,
     w: number,
@@ -345,6 +353,9 @@ export function SecondaryToolsModalStack({
   setGalleryOpen,
   galleryEntries,
   trashEntries,
+  galleryFolders,
+  activeGalleryFolderId,
+  setActiveGalleryFolderId,
   exportModalOpen,
   setExportModalOpen,
   additionalToolsOpen,
@@ -432,6 +443,11 @@ export function SecondaryToolsModalStack({
   handleRestoreTrashProject,
   handlePermanentDeleteTrashProject,
   handleEmptyTrashProjects,
+  handleCreateGalleryFolder,
+  handleRenameGalleryFolder,
+  handleDeleteGalleryFolder,
+  handleMoveProjectToFolder,
+  handleMoveGalleryFolder,
   createFreshDocument,
   handleOpenProjectFile,
   handleDropImageAsArtwork,
@@ -511,8 +527,16 @@ export function SecondaryToolsModalStack({
         open={galleryOpen}
         entries={[...galleryEntries]}
         trashEntries={[...trashEntries]}
+        folders={[...galleryFolders]}
+        currentFolderId={activeGalleryFolderId}
         activeDocumentId={documentModel.id}
         onClose={() => setGalleryOpen(false)}
+        onChangeFolder={setActiveGalleryFolderId}
+        onCreateFolder={handleCreateGalleryFolder}
+        onRenameFolder={handleRenameGalleryFolder}
+        onDeleteFolder={handleDeleteGalleryFolder}
+        onMoveProjectToFolder={handleMoveProjectToFolder}
+        onMoveFolder={handleMoveGalleryFolder}
         onOpenProject={handleOpenSavedProject}
         onDeleteProject={handleDeleteGalleryProject}
         onDuplicateProject={handleDuplicateGalleryProject}

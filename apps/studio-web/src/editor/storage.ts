@@ -1,11 +1,22 @@
 import type { ProjectDocument } from '@pxlb/document'
 import {
   buildSavedProjectEntry,
+  createGalleryFolderInList,
+  deleteGalleryFolderInList,
   deserializeDocument,
   loadGalleryEntries,
+  loadGalleryFolders,
   loadTrashEntries,
+  moveGalleryFolderInList,
+  moveProjectToFolderInList,
+  normalizeRestoredProjectFolderId,
+  renameGalleryFolderInList,
+  saveGalleryFolders,
   saveProjectToGalleryChecked,
   serializeDocument,
+  writeGalleryEntriesLocal,
+  writeTrashEntriesLocal,
+  type GalleryFolder,
   type SavedProjectEntry,
   type StorageWriteResult,
 } from './persistence'
@@ -16,6 +27,7 @@ const STORE_PROJECTS = 'projects'
 const STORE_TRASH = 'trash'
 const STORE_RECOVERY = 'recovery'
 const STORE_META = 'meta'
+const META_FOLDERS_KEY = 'gallery-folders'
 
 export interface RecoverySnapshotRecord {
   readonly id: 'active'
@@ -146,9 +158,21 @@ function sortByUpdatedDesc(entries: SavedProjectEntry[]): SavedProjectEntry[] {
   return [...entries].sort((a, b) => (b.updatedAt > a.updatedAt ? 1 : b.updatedAt < a.updatedAt ? -1 : 0))
 }
 
+async function persistFoldersMeta(db: IDBDatabase | null, folders: readonly GalleryFolder[]): Promise<void> {
+  if (db !== null) {
+    await idbPut(db, STORE_META, {
+      key: META_FOLDERS_KEY,
+      folders: [...folders],
+      updatedAt: new Date().toISOString(),
+    })
+  }
+  saveGalleryFolders(folders)
+}
+
 export async function initStudioStorage(): Promise<{
   readonly gallery: SavedProjectEntry[]
   readonly trash: SavedProjectEntry[]
+  readonly folders: GalleryFolder[]
   readonly recovery: RecoverySnapshotRecord | null
   readonly backend: 'indexeddb' | 'localstorage'
 }> {
@@ -157,6 +181,7 @@ export async function initStudioStorage(): Promise<{
     return {
       gallery: sortByUpdatedDesc(loadGalleryEntries()),
       trash: sortByUpdatedDesc(loadTrashEntries()),
+      folders: loadGalleryFolders(),
       recovery: null,
       backend: 'localstorage',
     }
@@ -175,23 +200,43 @@ export async function initStudioStorage(): Promise<{
     await idbPut(db, STORE_META, { key: 'migrated-v1', done: true, at: new Date().toISOString() })
   }
 
+  let foldersMeta = await idbGet<{ key: string; folders?: GalleryFolder[] }>(
+    db,
+    STORE_META,
+    META_FOLDERS_KEY,
+  )
+  if (foldersMeta === null) {
+    const legacyFolders = loadGalleryFolders()
+    foldersMeta = { key: META_FOLDERS_KEY, folders: legacyFolders }
+    if (legacyFolders.length > 0) {
+      await idbPut(db, STORE_META, {
+        key: META_FOLDERS_KEY,
+        folders: legacyFolders,
+        updatedAt: new Date().toISOString(),
+      })
+    }
+  }
+
+  const folders = Array.isArray(foldersMeta?.folders) ? foldersMeta.folders : []
   const projects = sortByUpdatedDesc(await idbGetAll<SavedProjectEntry>(db, STORE_PROJECTS))
   const trash = sortByUpdatedDesc(await idbGetAll<SavedProjectEntry>(db, STORE_TRASH))
   const recovery = await idbGet<RecoverySnapshotRecord>(db, STORE_RECOVERY, 'active')
-  return { gallery: projects, trash, recovery, backend: 'indexeddb' }
+  return { gallery: projects, trash, folders, recovery, backend: 'indexeddb' }
 }
 
 export async function saveProjectToStudioStorage(
   doc: ProjectDocument,
   composite: Uint8ClampedArray,
   existingEntries: readonly SavedProjectEntry[],
+  fallbackFolderId: string | null = null,
 ): Promise<{
   readonly entries: SavedProjectEntry[]
   readonly writeResult: StorageWriteResult
   readonly savedEntry: SavedProjectEntry
 }> {
   const existing = existingEntries.find((item) => item.id === doc.id)
-  const savedEntry = buildSavedProjectEntry(doc, composite, existing?.createdAt)
+  const resolvedFolderId = existing !== undefined ? (existing.folderId ?? null) : fallbackFolderId
+  const savedEntry = buildSavedProjectEntry(doc, composite, existing?.createdAt, resolvedFolderId)
   const nextEntries = sortByUpdatedDesc([
     savedEntry,
     ...existingEntries.filter((item) => item.id !== doc.id),
@@ -199,13 +244,13 @@ export async function saveProjectToStudioStorage(
 
   const db = await openStudioDb()
   if (db === null) {
-    const res = saveProjectToGalleryChecked(doc, composite)
+    const res = saveProjectToGalleryChecked(doc, composite, resolvedFolderId)
     return { entries: res.entries, writeResult: res.writeResult, savedEntry }
   }
 
   const writeResult = await idbPut(db, STORE_PROJECTS, savedEntry)
   // Best-effort mirror to localStorage only when small; never hide IDB errors.
-  saveProjectToGalleryChecked(doc, composite)
+  saveProjectToGalleryChecked(doc, composite, resolvedFolderId)
   return { entries: nextEntries, writeResult, savedEntry }
 }
 
@@ -226,6 +271,8 @@ export async function moveProjectToTrashStorage(
     await idbDelete(db, STORE_PROJECTS, id)
     if (target !== undefined) await idbPut(db, STORE_TRASH, target)
   }
+  writeGalleryEntriesLocal(nextGallery)
+  writeTrashEntriesLocal(nextTrash)
   return { gallery: nextGallery, trash: nextTrash }
 }
 
@@ -233,8 +280,16 @@ export async function restoreProjectFromTrashStorage(
   id: string,
   currentGallery: readonly SavedProjectEntry[],
   currentTrash: readonly SavedProjectEntry[],
+  currentFolders: readonly GalleryFolder[] = [],
 ): Promise<{ readonly gallery: SavedProjectEntry[]; readonly trash: SavedProjectEntry[] }> {
-  const target = currentTrash.find((item) => item.id === id)
+  const rawTarget = currentTrash.find((item) => item.id === id)
+  const target: SavedProjectEntry | undefined =
+    rawTarget !== undefined
+      ? {
+          ...rawTarget,
+          folderId: normalizeRestoredProjectFolderId(rawTarget.folderId, currentFolders),
+        }
+      : undefined
   const nextTrash = currentTrash.filter((item) => item.id !== id)
   const nextGallery =
     target !== undefined
@@ -246,6 +301,8 @@ export async function restoreProjectFromTrashStorage(
     await idbDelete(db, STORE_TRASH, id)
     if (target !== undefined) await idbPut(db, STORE_PROJECTS, target)
   }
+  writeGalleryEntriesLocal(nextGallery)
+  writeTrashEntriesLocal(nextTrash)
   return { gallery: nextGallery, trash: nextTrash }
 }
 
@@ -256,12 +313,14 @@ export async function permanentlyDeleteFromTrashStorage(
   const nextTrash = currentTrash.filter((item) => item.id !== id)
   const db = await openStudioDb()
   if (db !== null) await idbDelete(db, STORE_TRASH, id)
+  writeTrashEntriesLocal(nextTrash)
   return nextTrash
 }
 
 export async function emptyTrashStorage(): Promise<SavedProjectEntry[]> {
   const db = await openStudioDb()
   if (db !== null) await idbClear(db, STORE_TRASH)
+  writeTrashEntriesLocal([])
   return []
 }
 
@@ -291,7 +350,9 @@ export async function renameProjectInStorage(
   if (db !== null && updatedTarget !== null) {
     await idbPut(db, STORE_PROJECTS, updatedTarget)
   }
-  return sortByUpdatedDesc(next)
+  const sorted = sortByUpdatedDesc(next)
+  writeGalleryEntriesLocal(sorted)
+  return sorted
 }
 
 export async function duplicateProjectInStorage(
@@ -315,6 +376,7 @@ export async function duplicateProjectInStorage(
     ...src,
     id: copyId,
     title: nextTitle,
+    folderId: src.folderId ?? null,
     createdAt: now,
     updatedAt: now,
     documentJson: nextDocJson,
@@ -323,7 +385,87 @@ export async function duplicateProjectInStorage(
   if (db !== null) {
     await idbPut(db, STORE_PROJECTS, duplicated)
   }
-  return sortByUpdatedDesc([duplicated, ...currentGallery])
+  const sorted = sortByUpdatedDesc([duplicated, ...currentGallery])
+  writeGalleryEntriesLocal(sorted)
+  return sorted
+}
+
+export async function createGalleryFolderStorage(
+  name: string,
+  parentId: string | null,
+  currentFolders: readonly GalleryFolder[],
+): Promise<{ readonly folders: GalleryFolder[]; readonly created: GalleryFolder | null }> {
+  const res = createGalleryFolderInList(currentFolders, name, parentId)
+  if (res.created === null) return res
+  const db = await openStudioDb()
+  await persistFoldersMeta(db, res.folders)
+  return res
+}
+
+export async function renameGalleryFolderStorage(
+  folderId: string,
+  nextName: string,
+  currentFolders: readonly GalleryFolder[],
+): Promise<GalleryFolder[]> {
+  const nextFolders = renameGalleryFolderInList(currentFolders, folderId, nextName)
+  const db = await openStudioDb()
+  await persistFoldersMeta(db, nextFolders)
+  return nextFolders
+}
+
+export async function deleteGalleryFolderStorage(
+  folderId: string,
+  currentFolders: readonly GalleryFolder[],
+  currentGallery: readonly SavedProjectEntry[],
+): Promise<{
+  readonly folders: GalleryFolder[]
+  readonly gallery: SavedProjectEntry[]
+  readonly fallbackParentId: string | null
+}> {
+  const res = deleteGalleryFolderInList(currentFolders, currentGallery, folderId)
+  const db = await openStudioDb()
+  await persistFoldersMeta(db, res.folders)
+  if (db !== null) {
+    for (const proj of res.updatedProjects) {
+      await idbPut(db, STORE_PROJECTS, proj)
+    }
+  }
+  const sortedGallery = sortByUpdatedDesc(res.projects)
+  writeGalleryEntriesLocal(sortedGallery)
+  return {
+    folders: res.folders,
+    gallery: sortedGallery,
+    fallbackParentId: res.fallbackParentId,
+  }
+}
+
+export async function moveProjectToFolderStorage(
+  projectId: string,
+  targetFolderId: string | null,
+  currentFolders: readonly GalleryFolder[],
+  currentGallery: readonly SavedProjectEntry[],
+): Promise<{ readonly gallery: SavedProjectEntry[]; readonly moved: SavedProjectEntry | null }> {
+  const res = moveProjectToFolderInList(currentGallery, currentFolders, projectId, targetFolderId)
+  if (res.moved === null) return { gallery: [...currentGallery], moved: null }
+  const db = await openStudioDb()
+  if (db !== null) {
+    await idbPut(db, STORE_PROJECTS, res.moved)
+  }
+  const sortedGallery = sortByUpdatedDesc(res.projects)
+  writeGalleryEntriesLocal(sortedGallery)
+  return { gallery: sortedGallery, moved: res.moved }
+}
+
+export async function moveGalleryFolderStorage(
+  folderId: string,
+  targetParentId: string | null,
+  currentFolders: readonly GalleryFolder[],
+): Promise<{ readonly folders: GalleryFolder[]; readonly moved: GalleryFolder | null }> {
+  const res = moveGalleryFolderInList(currentFolders, folderId, targetParentId)
+  if (res.moved === null) return res
+  const db = await openStudioDb()
+  await persistFoldersMeta(db, res.folders)
+  return res
 }
 
 export async function writeRecoverySnapshot(

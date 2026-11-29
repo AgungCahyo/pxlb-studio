@@ -10,7 +10,7 @@
 
 ### Documented Claims
 1. **Foundation (`M0`–`M2.0-R1`)**: Core packages `@pxlb/document` and `@pxlb/engine` implement the immutable `ProjectDocument`, `PixelBuffer` (with `Indexed8` and `RGBA8`), `WorkingPixelBuffer` region operations, `Indexed8 ↔ RGBA8` conversion, linked-cel copy-on-write unlinking, and boundary enforcement (`README.md`, `SYSTEM_ARCHITECTURE.md`, `M2_0_EDITOR.md`).
-2. **Post-M2 Feature Expansion & Parity Sprint**: `docs/implementation/FEATURE-IMPLEMENTATION-TRACKER.md` lists **314** Pixquare-parity features, currently reconciled to **275 `IMPLEMENTED`**, **18 `VERIFIED`**, **21 `PENDING`**, **0 `IN_PROGRESS`**, **0 `BLOCKED`**.
+2. **Post-M2 Feature Expansion & Parity Sprint**: `docs/implementation/FEATURE-IMPLEMENTATION-TRACKER.md` lists **314** Pixquare-parity features, currently reconciled to **275 `IMPLEMENTED`**, **19 `VERIFIED`**, **20 `PENDING`**, **0 `IN_PROGRESS`**, **0 `BLOCKED`**.
 3. **`App.tsx` Modular Refactoring**: `docs/architecture/APP-TSX-REFACTORING-PLAN.md` proposed a 6-wave extraction of the 9,459-line `App.tsx` monolith into typed config, utils, state hooks, controllers, interaction hooks, and workspace components.
 4. **Panel Interaction Bugfix**: `docs/bugfix/PANEL-INTERACTION-BUGFIX-REPORT.md` documents fixes for draggable panel close buttons, independent bottom-dock panel expansion, and expanded-panel pointer hit-testing (`FloatingPanels.tsx`, `ColorPickerModal.tsx`, `HandyJoystick.tsx`, `TimelinePanel.tsx`, `styles.css`, `e2e/panel-interactions.spec.ts`).
 
@@ -40,10 +40,13 @@
 
 ## B. Verified Implementations
 
-### 1. Eighteen Formally `VERIFIED` Features (Confirmed End-to-End)
-1. **`CLR-ORG-002` — Palette Color Placement: Packed vs Anywhere Custom Board**
+### 1. Nineteen Formally `VERIFIED` Features (Confirmed End-to-End)
+1. **`GAL-FIL-003` — Gallery Folder Creation & Drag-and-Drop Move to Folder**
+   - **Code**: `apps/studio-web/src/editor/persistence.ts` (`GalleryFolder`, `folderId` on `SavedProjectEntry`, pure folder CRUD, cycle-safe `moveGalleryFolderInList`, `moveProjectToFolderInList`, safe `deleteGalleryFolderInList`, `resolveGalleryBreadcrumbs`, `localStorage` persistence), `storage.ts` (IndexedDB `STORE_META` `'gallery-folders'` persistence/migration, `createGalleryFolderStorage`, `renameGalleryFolderStorage`, `deleteGalleryFolderStorage`, `moveProjectToFolderStorage`, `moveGalleryFolderStorage`, `folderId` preservation across save/duplicate/rename/restore), `useStorageAndFileSync.ts`, `GalleryOverlay.tsx` (`+ Folder` creation form, breadcrumb/up navigation, `.gallery-folder-card` tiles, window-tracked pointer drag-and-drop + drag badge + drop highlights), `SecondaryToolsModalStack.tsx`, `App.tsx`, `styles.css`.
+   - **Verification**: Unit tests in `apps/studio-web/src/editor/galleryFolders.test.ts:51` + Playwright E2E test in `apps/studio-web/e2e/editor.spec.ts:2430` (`GAL-FIL-003`) all passed; documentation exists at `docs/features/gallery/GAL-FIL-003-gallery-folders.md`.
+2. **`CLR-ORG-002` — Palette Color Placement: Packed vs Anywhere Custom Board**
    - **Code**: `packages/document/src/{types.ts,palette.ts,validation.ts}` (`PaletteArrangement`, `columns`, `layoutSlots`, `addPaletteColor`/`setPaletteColor` slot sync, `PALETTE_ARRANGEMENT`/`PALETTE_COLUMNS`/`PALETTE_LAYOUT_SLOT` validation), `apps/studio-web/src/editor/palettePlacement.ts` (`syncPaletteLayoutSlots`, `togglePalettePlacementBox`, `movePalettePlacementSlot`, `buildAnywhereBoardCells`), `model.ts` (`applyPalettePlacementToDocument`, `remapDocumentIndexedCelsForPaletteOrder`), `pxFormat.ts` (`PaletteOrganization` + `PXPL` extension roundtrip), `usePaletteController.ts` (`handleApplyPalettePlacement`), `FloatingPanels.tsx` (`Color Placement` modal, static column stepper, `Reorder`/`Swap` drag-and-drop, `"×"` gaps, `2D Grid`), `App.tsx`, `styles.css`.
-   - **Verification**: Unit tests in `packages/document/src/validation.test.ts:141` and `apps/studio-web/src/editor/pixquareTools.test.ts:1139` + Playwright E2E test in `apps/studio-web/e2e/editor.spec.ts:2336` (`CLR-ORG-002`) all passed; documentation exists at `docs/features/palette/CLR-ORG-002-palette-color-placement.md`.
+   - **Verification**: Unit tests in `packages/document/src/validation.test.ts:141` and `apps/studio-web/src/editor/pixquareTools.test.ts:1139` + Playwright E2E test in `apps/studio-web/e2e/editor.spec.ts:2337` (`CLR-ORG-002`) all passed; documentation exists at `docs/features/palette/CLR-ORG-002-palette-color-placement.md`.
 2. **`ANI-FRM-008` — 0-based vs 1-based Frame & Tile Indices Toggle**
    - **Code**: `apps/studio-web/src/editor/config/workspaceDefaults.ts` (`normalizeIndicesStartAtZero`, `formatDisplayIndex`, `DEFAULT_PREFS.indicesStartAtZero`), `SettingsModal.tsx` (`indicesStartAtZero`, `settings-indices-start-at-zero`), `TimelinePanel.tsx` (`timeline-frame-counter`, frame tabs, tag pill tooltips), `LayerDialogs.tsx` (`FrameContextMenuPopover`, `FrameTagPopover` From/To offset conversion), `TilesetPanel.tsx` (`#0/#1` badges & tooltips), `SecondaryToolsModalStack.tsx` (`computeActiveTilesetTiles` fallback config), `model.ts` (`addLayerAboveActive` default `8×8` `tilemapConfig`), `App.tsx`.
    - **Verification**: Unit tests in `apps/studio-web/src/editor/wave1.test.ts:331` (`ANI-FRM-008`) + Playwright E2E test in `apps/studio-web/e2e/editor.spec.ts:1763` (`ANI-FRM-008`) both passed; documentation exists at `docs/features/animation/frames/ANI-FRM-008-zero-based-frame-and-tile-indices.md`.
@@ -119,45 +122,46 @@ Inspection of actual UI/controller code vs `FEATURE-IMPLEMENTATION-TRACKER.md` r
 
 ## D. Testing Status
 
-All commands below were executed directly after completing `CLR-ORG-002`:
+All commands below were executed directly after completing `GAL-FIL-003`:
 
 | Check | Command | Outcome | Observed Result |
 |---|---|---|---|
 | **Typecheck / Lint** | `npm run typecheck` (`lint_applet`) | **PASS** | `tsc -p tsconfig.json && tsc -p apps/studio-web/tsconfig.json` exited `0` cleanly. |
 | **Boundary Guard** | `npm run guard:boundaries` | **PASS** | Scanned **2 core packages** (`document`, `engine`), **32 source files**, `0` violations. |
-| **Unit Tests** | `npm test` (`vitest run`) | **PASS** | **30 test files, 258 tests passed** (note: 5 test files under `packages/engine/node_modules/@pxlb/document/src/` run twice via workspace symlink, leaving **25 distinct test files**). |
-| **Combined Check** | `npm run check` | **PASS** | Passed typecheck + boundary guard + 30 Vitest test files (258 tests). |
+| **Unit Tests** | `npm test` (`vitest run`) | **PASS** | **31 test files, 262 tests passed** (note: 5 test files under `packages/engine/node_modules/@pxlb/document/src/` run twice via workspace symlink, leaving **26 distinct test files**). |
+| **Combined Check** | `npm run check` | **PASS** | Passed typecheck + boundary guard + 31 Vitest test files (262 tests). |
 | **Production Build** | `npm run build` (`compile_applet`) | **PASS** | `vite build` succeeded cleanly. |
-| **E2E (`npm run test:e2e`)** | `npm run test:e2e` | **51 PASS / 0 FAIL** | All **51** Playwright tests passed against `http://127.0.0.1:3000` using container headless Chromium, including `CLR-ORG-002` (`editor.spec.ts:2336`), `TIL-IMP-001` (`editor.spec.ts:2269`), `TIL-IMP-003` (`editor.spec.ts:2160`), `TIL-IMP-002` (`editor.spec.ts:2091`), `TIL-ORG-002` (`editor.spec.ts:1996`), `TIL-ORG-001` (`editor.spec.ts:1911`), `TIL-TLS-003` (`editor.spec.ts:1832`), `ANI-FRM-008` (`editor.spec.ts:1763`), `INP-QAK-014` (`editor.spec.ts:1679`), `UIW-LAY-011` (`editor.spec.ts:1531`), `INP-QAK-013` (`editor.spec.ts:1441`), and `DRW-LIN-003` (`editor.spec.ts:1353`). |
+| **E2E (`npm run test:e2e`)** | `npm run test:e2e` | **52 PASS / 0 FAIL** | All **52** Playwright tests passed against `http://127.0.0.1:3000` using container headless Chromium, including `GAL-FIL-003` (`editor.spec.ts:2430`), `CLR-ORG-002` (`editor.spec.ts:2337`), `TIL-IMP-001` (`editor.spec.ts:2270`), `TIL-IMP-003` (`editor.spec.ts:2161`), `TIL-IMP-002` (`editor.spec.ts:2092`), `TIL-ORG-002` (`editor.spec.ts:1997`), `TIL-ORG-001` (`editor.spec.ts:1912`), `TIL-TLS-003` (`editor.spec.ts:1833`), `ANI-FRM-008` (`editor.spec.ts:1764`), `INP-QAK-014` (`editor.spec.ts:1680`), `UIW-LAY-011` (`editor.spec.ts:1532`), `INP-QAK-013` (`editor.spec.ts:1442`), and `DRW-LIN-003` (`editor.spec.ts:1354`). |
 
 ---
 
 ## E. Documentation Status
 
 ### Features With Complete Dedicated Feature Docs (`docs/features/...`)
-**18 of 314** features now have feature docs matching the tracker's completion standard:
+**19 of 314** features now have feature docs matching the tracker's completion standard:
 1. `docs/features/animation/frames/ANI-FRM-008-zero-based-frame-and-tile-indices.md`
 2. `docs/features/drawing/brush-engine/DRW-BRS-003-spray-with-opacity.md`
 3. `docs/features/drawing/line-curve/DRW-LIN-003-polyline-hold-quick-shape.md`
 4. `docs/features/drawing/shapes/DRW-SHP-003-polygon-corner-radius.md`
 5. `docs/features/drawing/shapes/DRW-SHP-007-live-move-and-rotate.md`
-6. `docs/features/input/quick-actions/INP-QAK-013-custom-keyboard-shortcuts.md`
-7. `docs/features/input/quick-actions/INP-QAK-014-default-keyboard-shortcut-list.md`
-8. `docs/features/layers/masking/LYR-MSK-003-cropping-mask.md`
-9. `docs/features/palette/CLR-ORG-002-palette-color-placement.md`
-10. `docs/features/tileset/TIL-IMP-001-merge-compatible-tilesets.md`
-11. `docs/features/tileset/TIL-IMP-002-export-tileset.md`
-12. `docs/features/tileset/TIL-IMP-003-import-tileset.md`
-13. `docs/features/tileset/TIL-ORG-001-tileset-naming-layout-and-columns.md`
-14. `docs/features/tileset/TIL-ORG-002-drag-and-drop-tile-reorder.md`
-15. `docs/features/tileset/TIL-TLS-003-multi-tile-selection-and-placement.md`
-16. `docs/features/ui/layout/UIW-LAY-009-layer-panel-dock-position.md`
-17. `docs/features/ui/layout/UIW-LAY-010-layer-only-panel-mode.md`
-18. `docs/features/ui/layout/UIW-LAY-011-expanded-width-timeline-mode.md`
+6. `docs/features/gallery/GAL-FIL-003-gallery-folders.md`
+7. `docs/features/input/quick-actions/INP-QAK-013-custom-keyboard-shortcuts.md`
+8. `docs/features/input/quick-actions/INP-QAK-014-default-keyboard-shortcut-list.md`
+9. `docs/features/layers/masking/LYR-MSK-003-cropping-mask.md`
+10. `docs/features/palette/CLR-ORG-002-palette-color-placement.md`
+11. `docs/features/tileset/TIL-IMP-001-merge-compatible-tilesets.md`
+12. `docs/features/tileset/TIL-IMP-002-export-tileset.md`
+13. `docs/features/tileset/TIL-IMP-003-import-tileset.md`
+14. `docs/features/tileset/TIL-ORG-001-tileset-naming-layout-and-columns.md`
+15. `docs/features/tileset/TIL-ORG-002-drag-and-drop-tile-reorder.md`
+16. `docs/features/tileset/TIL-TLS-003-multi-tile-selection-and-placement.md`
+17. `docs/features/ui/layout/UIW-LAY-009-layer-panel-dock-position.md`
+18. `docs/features/ui/layout/UIW-LAY-010-layer-only-panel-mode.md`
+19. `docs/features/ui/layout/UIW-LAY-011-expanded-width-timeline-mode.md`
 
 ### Features Missing Individual Feature Docs
 - **275 features marked `IMPLEMENTED`** in `FEATURE-IMPLEMENTATION-TRACKER.md` still show `Pending (docs/features/...)`.
-- **21 remaining `PENDING` features** in the tracker (many genuinely unimplemented, plus partial `INP-ACC-002..003` items) have no feature docs.
+- **20 remaining `PENDING` features** in the tracker (many genuinely unimplemented, plus partial `INP-ACC-002..003` items) have no feature docs.
 
 ### Architectural / Audit Document Drift Warning
 - **Stale Root & Audit Docs**: `M2_0_EDITOR.md`, `SYSTEM_ARCHITECTURE.md`, `IMPLEMENTATION_ROADMAP.md`, `docs/audit/CRITICAL-GAPS.md`, `docs/audit/FEATURE-PARITY-MATRIX.md`, `docs/audit/MASTER-AUDIT.md`, `docs/audit/RECOMMENDED-ROADMAP.md`, and `docs/architecture/APP-TSX-REFACTORING-PLAN.md` all lag behind the current codebase and still report issues/gaps that were later fixed or refactored.
@@ -176,7 +180,7 @@ All commands below were executed directly after completing `CLR-ORG-002`:
 ### 2. Genuinely Unimplemented `PENDING` Features (Confirmed Absent in Code)
 - **Workspace UI**: `UIW-THM-003..007` (custom/community themes & fonts), `UIW-LOC-001/002` (language switcher, user guide).
 - **Input & Accessibility**: `INP-ACC-002/003` (Handy Joystick slot config & Reset-after).
-- **Gallery, Telemetry & Formats**: `GAL-FIL-003` (folders), `GAL-STR-001` (Drive/iCloud sync), `GAL-STR-003` (versioned auto-backup/restore), `GAL-TLM-002/003` (artwork stats & `.pxtl` timelapse recording), `FIO-FMT-003..005` (RAM-tier limits, `.pxtl` format), `FIO-EXP-008/009` (timelapse video, APNG/MOV), `FIO-ECO-001/002`.
+- **Gallery, Telemetry & Formats**: `GAL-STR-001` (Drive/iCloud sync), `GAL-STR-003` (versioned auto-backup/restore), `GAL-TLM-002/003` (artwork stats & `.pxtl` timelapse recording), `FIO-FMT-003..005` (RAM-tier limits, `.pxtl` format), `FIO-EXP-008/009` (timelapse video, APNG/MOV), `FIO-ECO-001/002`.
 
 ### 3. Technical Debt & Build Warnings
 - **Large Monolithic Editor Files Remaining**: `apps/studio-web/src/editor/model.ts` (6,603 lines), `pixquareTools.ts` (2,488 lines), `TimelinePanel.tsx` (2,076 lines), `LayerDialogs.tsx` (1,889 lines), `pxFormat.ts` (1,973 lines), `formats.ts` (1,863 lines), and `usePointerAndGestureController.ts` (1,804 lines).
@@ -195,8 +199,9 @@ All commands below were executed directly after completing `CLR-ORG-002`:
   - `@pxlb/document` (`packages/document/package.json`): zero external dependencies.
   - `@pxlb/engine` (`packages/engine/package.json`): depends only on `@pxlb/document`.
   - `@pxlb/studio-web` (`apps/studio-web/package.json`): `react ^19.3.1`, `react-dom ^19.3.1`, `@pxlb/document`, `@pxlb/engine`; devDeps `@vitejs/plugin-react ^6.3.0`, `vite ^8.4.0`.
-- **Latest Test Artifact**: `apps/studio-web/test-results/.last-run.json` (`passed` after `npm run test:e2e` `51/51`).
-- **Recent Feature Files Modified / Added (`CLR-ORG-002`, `TIL-IMP-001`, `TIL-IMP-003`, `TIL-IMP-002`, `TIL-ORG-002`, `TIL-ORG-001`, `TIL-TLS-003`, `ANI-FRM-008`, `INP-QAK-014`, `UIW-LAY-011`, `INP-QAK-013`, `DRW-LIN-003`, `UIW-LAY-010`, `UIW-LAY-009`)**:
+- **Latest Test Artifact**: `apps/studio-web/test-results/.last-run.json` (`passed` after `npm run test:e2e` `52/52`).
+- **Recent Feature Files Modified / Added (`GAL-FIL-003`, `CLR-ORG-002`, `TIL-IMP-001`, `TIL-IMP-003`, `TIL-IMP-002`, `TIL-ORG-002`, `TIL-ORG-001`, `TIL-TLS-003`, `ANI-FRM-008`, `INP-QAK-014`, `UIW-LAY-011`, `INP-QAK-013`, `DRW-LIN-003`, `UIW-LAY-010`, `UIW-LAY-009`)**:
+  - `apps/studio-web/src/editor/persistence.ts`, `apps/studio-web/src/editor/storage.ts`, `apps/studio-web/src/editor/hooks/useStorageAndFileSync.ts`, `apps/studio-web/src/editor/components/GalleryOverlay.tsx`, `apps/studio-web/src/editor/components/workspace/SecondaryToolsModalStack.tsx`, `apps/studio-web/src/App.tsx`, `apps/studio-web/src/styles.css`, `apps/studio-web/src/editor/galleryFolders.test.ts`, `docs/features/gallery/GAL-FIL-003-gallery-folders.md` (`GAL-FIL-003` Gallery folders & drag-to-folder persistence and UI)
   - `packages/document/src/{types.ts,palette.ts,validation.ts,validation.test.ts}` (`PaletteArrangement`, `columns`, `layoutSlots`, `addPaletteColor`/`setPaletteColor` slot sync, validation)
   - `apps/studio-web/src/editor/palettePlacement.ts` (`syncPaletteLayoutSlots`, `togglePalettePlacementBox`, `movePalettePlacementSlot`, `buildAnywhereBoardCells`, `resolvePaletteArrangement`)
   - `apps/studio-web/src/editor/model.ts` (`applyPalettePlacementToDocument`, `remapDocumentIndexedCelsForPaletteOrder`, `replaceDocumentPalette`/`reorderPaletteWithRemap` layout preservation)
@@ -208,7 +213,7 @@ All commands below were executed directly after completing `CLR-ORG-002`:
   - `apps/studio-web/src/editor/components/TilesetPanel.tsx` (`TIL-IMP-001` Merge tilesets button & modal UI, `TIL-IMP-003` Import Tileset `.pxts`/sheet slicer/ZIP/multi-PNG modal UI, `TIL-IMP-002` Export Tileset modal UI, `TIL-ORG-002` Move/Swap drag-and-drop reorder UI & window pointer tracking, `TIL-ORG-001` rename/Cols/`Packed`/`Anywhere`/`+ Gap`, `TIL-TLS-003` multi-select)
   - `apps/studio-web/src/editor/components/workspace/SecondaryToolsModalStack.tsx` & `apps/studio-web/src/styles.css`
   - `apps/studio-web/src/editor/pixquareTools.test.ts` (`CLR-ORG-002`, `TIL-IMP-001`, `TIL-IMP-003`, `TIL-IMP-002`, `TIL-ORG-002`, `TIL-ORG-001`, `TIL-TLS-003` unit tests)
-  - `apps/studio-web/e2e/editor.spec.ts` (`CLR-ORG-002`, `TIL-IMP-001`, `TIL-IMP-003`, `TIL-IMP-002`, `TIL-ORG-002`, `TIL-ORG-001`, `TIL-TLS-003` E2E tests)
+  - `apps/studio-web/e2e/editor.spec.ts` (`GAL-FIL-003`, `CLR-ORG-002`, `TIL-IMP-001`, `TIL-IMP-003`, `TIL-IMP-002`, `TIL-ORG-002`, `TIL-ORG-001`, `TIL-TLS-003` E2E tests)
   - `docs/features/palette/CLR-ORG-002-palette-color-placement.md`
   - `docs/features/tileset/TIL-IMP-001-merge-compatible-tilesets.md`
   - `docs/features/tileset/TIL-IMP-003-import-tileset.md`
@@ -224,9 +229,9 @@ All commands below were executed directly after completing `CLR-ORG-002`:
 ## H. Recommended Next Task
 
 ### Latest Verified Milestone
-- `CLR-ORG-002` (Palette Color Placement: Packed vs Anywhere custom board), `TIL-IMP-001` (Merge Compatible Tilesets), `TIL-IMP-003` (Import Tileset: `.pxts`, PNG tilesheet, or Individual PNGs), `TIL-IMP-002` (Export Tileset: `.pxts` native, PNG tilesheet, or Individual PNGs), `TIL-ORG-002` (Drag-and-drop Tile Reorder: Move vs Swap modes), `TIL-ORG-001` (Tileset naming, Packed vs Anywhere layout & Tiles per row), `TIL-TLS-003` (Multi-tile selection & placement strategy: Random vs In-order), `ANI-FRM-008` (0-based vs 1-based Frame & Tile indices toggle), `INP-QAK-014` (Default keyboard shortcut key-binding list), `UIW-LAY-011` (Expanded width timeline mode), `INP-QAK-013` (Customizable hardware keyboard shortcuts), `DRW-LIN-003` (Poly-line chaining via Hold Quick Shape), `UIW-LAY-010` (Layer-only panel mode), and `UIW-LAY-009` (Layer panel dock position selection) are all `VERIFIED`, with `npm run check` (`30/30` files, `258/258` tests), `npm run build`, and `npm run test:e2e` (`51/51`) passing cleanly.
+- `GAL-FIL-003` (Gallery Folder creation & Drag-and-drop Move to Folder), `CLR-ORG-002` (Palette Color Placement: Packed vs Anywhere custom board), `TIL-IMP-001` (Merge Compatible Tilesets), `TIL-IMP-003` (Import Tileset: `.pxts`, PNG tilesheet, or Individual PNGs), `TIL-IMP-002` (Export Tileset: `.pxts` native, PNG tilesheet, or Individual PNGs), `TIL-ORG-002` (Drag-and-drop Tile Reorder: Move vs Swap modes), `TIL-ORG-001` (Tileset naming, Packed vs Anywhere layout & Tiles per row), `TIL-TLS-003` (Multi-tile selection & placement strategy: Random vs In-order), `ANI-FRM-008` (0-based vs 1-based Frame & Tile indices toggle), `INP-QAK-014` (Default keyboard shortcut key-binding list), `UIW-LAY-011` (Expanded width timeline mode), `INP-QAK-013` (Customizable hardware keyboard shortcuts), `DRW-LIN-003` (Poly-line chaining via Hold Quick Shape), `UIW-LAY-010` (Layer-only panel mode), and `UIW-LAY-009` (Layer panel dock position selection) are all `VERIFIED`, with `npm run check` (`31/31` files, `262/262` tests), `npm run build`, and `npm run test:e2e` (`52/52`) passing cleanly.
 
 ### Next Logical Feature Implementation Tasks
-1. **`GAL-FIL-003` — Gallery Folder creation & Drag-and-drop Move to Folder (`P1`, `PENDING`)**: Add folder hierarchy, folder creation/navigation, and drag-and-drop project moves in the Gallery overlay and IndexedDB storage.
-2. **`INP-ACC-002` / `INP-ACC-003` — Handy Joystick slot config & Reset-after (`P2`, `PENDING`)**: Add configurable 6-slot radial quick actions and `Reset after` auto-return toggle.
-3. **`GAL-TLM-002` — Per-artwork Stats tracker (`P1`, `PENDING`)**: Track time spent, strokes, undos, and redos per artwork and persist across `.px` / Gallery info.
+1. **`INP-ACC-002` / `INP-ACC-003` — Handy Joystick slot config & Reset-after (`P2`, `PENDING`)**: Add user customization of the 6 quick-action slots (`INP-ACC-002`) and `'Reset after'` auto-return toggle (`INP-ACC-003`) to `HandyJoystick.tsx`.
+2. **`GAL-TLM-002` — Per-artwork Stats tracker (`P1`, `PENDING`)**: Track time spent, strokes, undos, and redos per artwork and persist across `.px` / Gallery info.
+3. **`GAL-STR-003` — Auto-Backup versioned snapshots & Artwork Info restore (`P2`, `PENDING`)**: Store configurable versioned backup snapshots and expose restore UI per artwork.

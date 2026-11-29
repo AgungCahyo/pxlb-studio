@@ -168,6 +168,9 @@ export default function App() {
     galleryEntries,
     setGalleryEntries,
     trashEntries,
+    galleryFolders,
+    activeGalleryFolderId,
+    setActiveGalleryFolderId,
     storageBackend,
     storageQuotaError,
     setStorageQuotaError,
@@ -196,6 +199,11 @@ export default function App() {
     handleRestoreTrashProject,
     handlePermanentDeleteTrashProject,
     handleEmptyTrashProjects,
+    handleCreateGalleryFolder,
+    handleRenameGalleryFolder,
+    handleDeleteGalleryFolder,
+    handleMoveProjectToFolder,
+    handleMoveGalleryFolder,
   } = useStorageAndFileSync({
     documentModel,
     composite,
@@ -1564,6 +1572,9 @@ export default function App() {
           setGalleryOpen={ws.setGalleryOpen}
           galleryEntries={galleryEntries}
           trashEntries={trashEntries}
+          galleryFolders={galleryFolders}
+          activeGalleryFolderId={activeGalleryFolderId}
+          setActiveGalleryFolderId={setActiveGalleryFolderId}
           exportModalOpen={ws.exportModalOpen}
           setExportModalOpen={ws.setExportModalOpen}
           additionalToolsOpen={ws.additionalToolsOpen}
@@ -1651,6 +1662,11 @@ export default function App() {
           handleRestoreTrashProject={handleRestoreTrashProject}
           handlePermanentDeleteTrashProject={handlePermanentDeleteTrashProject}
           handleEmptyTrashProjects={handleEmptyTrashProjects}
+          handleCreateGalleryFolder={handleCreateGalleryFolder}
+          handleRenameGalleryFolder={handleRenameGalleryFolder}
+          handleDeleteGalleryFolder={handleDeleteGalleryFolder}
+          handleMoveProjectToFolder={handleMoveProjectToFolder}
+          handleMoveGalleryFolder={handleMoveGalleryFolder}
           createFreshDocument={createFreshDocument}
           handleOpenProjectFile={handleOpenProjectFile}
           handleDropImageAsArtwork={handleDropImageAsArtwork}

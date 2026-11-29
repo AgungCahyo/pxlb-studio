@@ -1305,7 +1305,8 @@ test.describe('expectation interface shell', () => {
     await expect(layers).toHaveAttribute('data-dock-position', 'left')
     await expect(layers).toHaveAttribute('data-layer-only', 'true')
 
-    // Persist across reload
+    // Wait for auto-save cycle (900ms) to clear recovery snapshot, then verify persistence across reload
+    await page.waitForTimeout(1200)
     await page.reload()
     await expect(page.getByTestId('editor-canvas')).toBeVisible()
     await expect(layers).toHaveAttribute('data-layer-only', 'true')
@@ -2424,5 +2425,121 @@ test.describe('expectation interface shell', () => {
     await page.getByTestId('palette-placement-packed').click()
     await expect(paletteGrid).toHaveAttribute('data-arrangement', 'packed')
     await expect(page.getByTestId('palette-gap-3')).toHaveCount(0)
+  })
+
+  test('GAL-FIL-003: creates folders, moves artworks via drag-and-drop, persists across reload, renames, and safely deletes folders', async ({
+    page,
+  }) => {
+    await openEditor(page)
+
+    // Paint a pixel and save the current artwork so it appears in the Gallery
+    await page.getByTestId('active-color').fill('#e5484d')
+    await clickPixel(page, 4, 4)
+    await expectPixel(page, 4, 4, RED)
+    await page.getByTestId('save-project').click()
+    await expect(page.locator('.toast-banner')).toContainText('to Gallery')
+
+    // Open Gallery
+    await page.getByTestId('back').click()
+    await expect(page.getByTestId('gallery-overlay')).toBeVisible()
+    await expect(page.locator('.gallery-card')).toHaveCount(1)
+
+    // 1. Create a folder at Gallery Root
+    await page.getByTestId('gallery-new-folder').click()
+    await page.getByTestId('gallery-folder-name-input').fill('Characters')
+    await page.getByTestId('gallery-folder-create-confirm').click()
+
+    const folderCard = page.locator('.gallery-folder-card').first()
+    await expect(folderCard).toBeVisible()
+    await expect(folderCard).toContainText('Characters')
+    await expect(folderCard).toContainText('0 items')
+    const folderId = await folderCard.getAttribute('data-folder-id')
+    expect(folderId).toBeTruthy()
+
+    // 2. Drag the saved artwork card onto the Characters folder card
+    const artThumb = page.locator('.gallery-card .gallery-thumb-btn').first()
+    const artBox = await artThumb.boundingBox()
+    const folderBox = await folderCard.boundingBox()
+    expect(artBox).not.toBeNull()
+    expect(folderBox).not.toBeNull()
+
+    await page.mouse.move(artBox!.x + artBox!.width / 2, artBox!.y + artBox!.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(folderBox!.x + folderBox!.width / 2, folderBox!.y + folderBox!.height / 2, {
+      steps: 10,
+    })
+    await expect(page.getByTestId('gallery-drag-badge')).toBeVisible()
+    await expect(folderCard).toHaveClass(/drop-target-active/)
+    await page.mouse.up()
+
+    // Artwork moved out of root into Characters folder
+    await expect(page.locator('.gallery-card')).toHaveCount(0)
+    await expect(folderCard).toContainText('1 item')
+
+    // 3. Reload page and verify folder + artwork assignment persist in IndexedDB
+    await page.reload()
+    await page.getByTestId('editor-canvas').waitFor({ state: 'visible' })
+    await page.getByTestId('back').click()
+    await expect(page.getByTestId('gallery-overlay')).toBeVisible()
+
+    const reloadedFolder = page.getByTestId(`gallery-folder-${folderId!}`)
+    await expect(reloadedFolder).toBeVisible()
+    await expect(reloadedFolder).toContainText('Characters')
+    await expect(reloadedFolder).toContainText('1 item')
+    await expect(page.locator('.gallery-card')).toHaveCount(0)
+
+    // 4. Open Characters folder, verify breadcrumb & contained artwork
+    await page.getByTestId(`gallery-folder-open-${folderId!}`).click()
+    await expect(page.getByTestId('gallery-breadcrumbs')).toContainText('Characters')
+    await expect(page.getByTestId('gallery-folder-up')).toBeVisible()
+    await expect(page.locator('.gallery-card')).toHaveCount(1)
+
+    // 5. Drag artwork out of Characters onto the Gallery Root breadcrumb
+    const innerThumbBox = await page.locator('.gallery-card .gallery-thumb-btn').first().boundingBox()
+    const rootCrumb = page.getByTestId('gallery-breadcrumb-root')
+    const rootCrumbBox = await rootCrumb.boundingBox()
+    expect(innerThumbBox).not.toBeNull()
+    expect(rootCrumbBox).not.toBeNull()
+
+    await page.mouse.move(
+      innerThumbBox!.x + innerThumbBox!.width / 2,
+      innerThumbBox!.y + innerThumbBox!.height / 2,
+    )
+    await page.mouse.down()
+    await page.mouse.move(
+      rootCrumbBox!.x + rootCrumbBox!.width / 2,
+      rootCrumbBox!.y + rootCrumbBox!.height / 2,
+      { steps: 10 },
+    )
+    await expect(rootCrumb).toHaveClass(/drop-target-active/)
+    await page.mouse.up()
+
+    await expect(page.locator('.gallery-card')).toHaveCount(0)
+    await rootCrumb.click()
+    await expect(page.locator('.gallery-card')).toHaveCount(1)
+    await expect(reloadedFolder).toContainText('0 items')
+
+    // 6. Drag artwork back into Characters, rename folder, then delete folder and confirm artwork stays safe at root
+    const rootArtBox = await page.locator('.gallery-card .gallery-thumb-btn').first().boundingBox()
+    const targetFolderBox = await reloadedFolder.boundingBox()
+    await page.mouse.move(rootArtBox!.x + rootArtBox!.width / 2, rootArtBox!.y + rootArtBox!.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(
+      targetFolderBox!.x + targetFolderBox!.width / 2,
+      targetFolderBox!.y + targetFolderBox!.height / 2,
+      { steps: 10 },
+    )
+    await page.mouse.up()
+    await expect(reloadedFolder).toContainText('1 item')
+
+    await page.getByTestId(`gallery-folder-rename-${folderId!}`).click()
+    const renameInput = page.getByTestId(`gallery-folder-rename-input-${folderId!}`)
+    await renameInput.fill('Hero Sprites')
+    await renameInput.press('Enter')
+    await expect(reloadedFolder).toContainText('Hero Sprites')
+
+    await page.getByTestId(`gallery-folder-delete-${folderId!}`).click()
+    await expect(page.getByTestId(`gallery-folder-${folderId!}`)).toHaveCount(0)
+    await expect(page.locator('.gallery-card')).toHaveCount(1)
   })
 })

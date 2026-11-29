@@ -1,9 +1,15 @@
 import type { PixelColorMode } from '@pxlb/document'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { Icon } from '../icons'
 import { extractDroppedImageFiles } from '../imageDrop'
 import { PALETTE_PRESETS } from '../model'
-import type { SavedProjectEntry } from '../persistence'
+import {
+  countGalleryFolderItems,
+  isGalleryFolderDescendant,
+  resolveGalleryBreadcrumbs,
+  type GalleryFolder,
+  type SavedProjectEntry,
+} from '../persistence'
 
 export type GallerySortKey = 'updated' | 'created' | 'name' | 'size'
 
@@ -11,8 +17,16 @@ interface GalleryOverlayProps {
   readonly open: boolean
   readonly entries: readonly SavedProjectEntry[]
   readonly trashEntries?: readonly SavedProjectEntry[]
+  readonly folders?: readonly GalleryFolder[]
+  readonly currentFolderId?: string | null
   readonly activeDocumentId: string
   readonly onClose: () => void
+  readonly onChangeFolder?: (folderId: string | null) => void
+  readonly onCreateFolder?: (name: string, parentId?: string | null) => void
+  readonly onRenameFolder?: (folderId: string, nextName: string) => void
+  readonly onDeleteFolder?: (folderId: string) => void
+  readonly onMoveProjectToFolder?: (projectId: string, targetFolderId: string | null) => void
+  readonly onMoveFolder?: (folderId: string, targetParentId: string | null) => void
   readonly onOpenProject: (entry: SavedProjectEntry) => void
   readonly onDeleteProject: (id: string) => void
   readonly onDuplicateProject?: (id: string) => void
@@ -20,9 +34,36 @@ interface GalleryOverlayProps {
   readonly onRestoreTrash?: (id: string) => void
   readonly onPermanentDeleteTrash?: (id: string) => void
   readonly onEmptyTrash?: () => void
-  readonly onCreateNew: (title: string, width: number, height: number, paletteKey: string, colorMode?: PixelColorMode) => void
+  readonly onCreateNew: (
+    title: string,
+    width: number,
+    height: number,
+    paletteKey: string,
+    colorMode?: PixelColorMode,
+  ) => void
   readonly onOpenProjectFile?: (file: File) => void
   readonly onDropImageFile?: (file: File) => void
+}
+
+interface GalleryDragSession {
+  readonly pointerId: number
+  readonly kind: 'project' | 'folder'
+  readonly id: string
+  readonly label: string
+  readonly sourceFolderId: string | null
+  readonly startX: number
+  readonly startY: number
+  active: boolean
+  hoverTargetId: string | null | undefined
+}
+
+interface GalleryDragVisualState {
+  readonly kind: 'project' | 'folder'
+  readonly id: string
+  readonly label: string
+  readonly clientX: number
+  readonly clientY: number
+  readonly hoverTargetKey: string | null
 }
 
 const SIZE_PRESETS = [
@@ -36,8 +77,16 @@ export function GalleryOverlay({
   open,
   entries,
   trashEntries = [],
+  folders = [],
+  currentFolderId,
   activeDocumentId,
   onClose,
+  onChangeFolder,
+  onCreateFolder,
+  onRenameFolder,
+  onDeleteFolder,
+  onMoveProjectToFolder,
+  onMoveFolder,
   onOpenProject,
   onDeleteProject,
   onDuplicateProject,
@@ -54,6 +103,9 @@ export function GalleryOverlay({
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid')
   const [showTrash, setShowTrash] = useState(false)
   const [creating, setCreating] = useState(false)
+  const [creatingFolder, setCreatingFolder] = useState(false)
+  const [folderNameDraft, setFolderNameDraft] = useState('')
+  const [localFolderId, setLocalFolderId] = useState<string | null>(null)
   const [title, setTitle] = useState('Untitled')
   const [width, setWidth] = useState('32')
   const [height, setHeight] = useState('32')
@@ -62,19 +114,237 @@ export function GalleryOverlay({
   const [dropActive, setDropActive] = useState(false)
   const [renamingId, setRenamingId] = useState<string | null>(null)
   const [renameDraft, setRenameDraft] = useState('')
+  const [renamingFolderId, setRenamingFolderId] = useState<string | null>(null)
+  const [renameFolderDraft, setRenameFolderDraft] = useState('')
+  const [dragVisual, setDragVisual] = useState<GalleryDragVisualState | null>(null)
+
   const openFileRef = useRef<HTMLInputElement | null>(null)
+  const galleryWindowRef = useRef<HTMLDivElement | null>(null)
+  const dragSessionRef = useRef<GalleryDragSession | null>(null)
+  const dragCleanupRef = useRef<(() => void) | null>(null)
+  const suppressClickRef = useRef(false)
+
+  const requestedFolderId = currentFolderId !== undefined ? currentFolderId : localFolderId
+  const resolvedFolderId =
+    requestedFolderId !== null && folders.some((folder) => folder.id === requestedFolderId)
+      ? requestedFolderId
+      : null
+
+  const setActiveFolder = (nextId: string | null) => {
+    if (onChangeFolder !== undefined) {
+      onChangeFolder(nextId)
+    }
+    setLocalFolderId(nextId)
+  }
+
+  const latestCallbacksRef = useRef({
+    folders,
+    onMoveProjectToFolder,
+    onMoveFolder,
+  })
+  latestCallbacksRef.current = {
+    folders,
+    onMoveProjectToFolder,
+    onMoveFolder,
+  }
+
+  useEffect(() => {
+    if (!open) {
+      dragCleanupRef.current?.()
+      dragCleanupRef.current = null
+      dragSessionRef.current = null
+      setDragVisual(null)
+      setDropActive(false)
+      setCreatingFolder(false)
+      setRenamingFolderId(null)
+      setRenamingId(null)
+    }
+  }, [open])
+
+  useEffect(() => {
+    return () => {
+      dragCleanupRef.current?.()
+      dragCleanupRef.current = null
+    }
+  }, [])
 
   if (!open) return null
 
+  const trimmedSearch = search.trim().toLowerCase()
+  const breadcrumbs = resolveGalleryBreadcrumbs(folders, resolvedFolderId)
+  const parentFolderId =
+    breadcrumbs.length > 1 ? (breadcrumbs[breadcrumbs.length - 2]?.id ?? null) : null
+  const folderNameById = new Map(folders.map((folder) => [folder.id, folder.name]))
+
+  const visibleFolders = showTrash
+    ? []
+    : folders
+        .filter((folder) => {
+          if (trimmedSearch) {
+            return folder.name.toLowerCase().includes(trimmedSearch)
+          }
+          return folder.parentId === resolvedFolderId
+        })
+        .sort((a, b) => {
+          if (sortBy === 'name') return a.name.localeCompare(b.name)
+          if (sortBy === 'created') return b.createdAt.localeCompare(a.createdAt)
+          return b.updatedAt.localeCompare(a.updatedAt)
+        })
+
   const sourceList = showTrash ? trashEntries : entries
   const filtered = sourceList
-    .filter((entry) => entry.title.toLowerCase().includes(search.trim().toLowerCase()))
+    .filter((entry) => {
+      if (!entry.title.toLowerCase().includes(trimmedSearch)) return false
+      if (showTrash || trimmedSearch) return true
+      return (entry.folderId ?? null) === resolvedFolderId
+    })
     .sort((a, b) => {
       if (sortBy === 'name') return a.title.localeCompare(b.title)
       if (sortBy === 'size') return b.width * b.height - a.width * a.height
-      if (sortBy === 'created') return (b.createdAt ?? b.updatedAt).localeCompare(a.createdAt ?? a.updatedAt)
+      if (sortBy === 'created') {
+        return (b.createdAt ?? b.updatedAt).localeCompare(a.createdAt ?? a.updatedAt)
+      }
       return b.updatedAt.localeCompare(a.updatedAt)
     })
+
+  function resolveDropTargetAtPoint(
+    clientX: number,
+    clientY: number,
+    session: GalleryDragSession,
+  ): { readonly targetKey: string; readonly targetFolderId: string | null } | null {
+    const win = galleryWindowRef.current
+    if (win === null) return null
+    const targets = win.querySelectorAll<HTMLElement>('[data-folder-drop-target]')
+    for (const el of targets) {
+      const rect = el.getBoundingClientRect()
+      if (
+        clientX >= rect.left &&
+        clientX <= rect.right &&
+        clientY >= rect.top &&
+        clientY <= rect.bottom
+      ) {
+        const key = el.dataset.folderDropTarget
+        if (!key) continue
+        const targetFolderId = key === 'root' ? null : key
+        if (session.kind === 'project') {
+          if (targetFolderId === session.sourceFolderId) continue
+          return { targetKey: key, targetFolderId }
+        }
+        const currentFolders = latestCallbacksRef.current.folders
+        if (
+          targetFolderId !== session.id &&
+          targetFolderId !== session.sourceFolderId &&
+          !isGalleryFolderDescendant(currentFolders, targetFolderId, session.id)
+        ) {
+          return { targetKey: key, targetFolderId }
+        }
+      }
+    }
+    return null
+  }
+
+  function startGalleryItemDrag(
+    event: ReactPointerEvent<HTMLElement>,
+    kind: 'project' | 'folder',
+    id: string,
+    label: string,
+    sourceFolderId: string | null,
+  ): void {
+    if (showTrash) return
+    if (event.button !== 0 && event.pointerType === 'mouse') return
+    const targetEl = event.target instanceof Element ? event.target : null
+    if (targetEl !== null) {
+      if (
+        targetEl.closest(
+          'input, select, textarea, .gallery-card-actions, .gallery-folder-actions',
+        ) !== null
+      ) {
+        return
+      }
+    }
+    const canMove =
+      kind === 'project' ? onMoveProjectToFolder !== undefined : onMoveFolder !== undefined
+    if (!canMove) return
+
+    suppressClickRef.current = false
+    dragCleanupRef.current?.()
+
+    dragSessionRef.current = {
+      pointerId: event.pointerId,
+      kind,
+      id,
+      label,
+      sourceFolderId,
+      startX: event.clientX,
+      startY: event.clientY,
+      active: false,
+      hoverTargetId: undefined,
+    }
+
+    const onWindowPointerMove = (moveEvent: PointerEvent) => {
+      const st = dragSessionRef.current
+      if (st === null || st.pointerId !== moveEvent.pointerId) return
+      if (!st.active) {
+        if (Math.hypot(moveEvent.clientX - st.startX, moveEvent.clientY - st.startY) < 8) {
+          return
+        }
+        st.active = true
+      }
+      const hit = resolveDropTargetAtPoint(moveEvent.clientX, moveEvent.clientY, st)
+      st.hoverTargetId = hit !== null ? hit.targetFolderId : undefined
+      setDragVisual({
+        kind: st.kind,
+        id: st.id,
+        label: st.label,
+        clientX: moveEvent.clientX,
+        clientY: moveEvent.clientY,
+        hoverTargetKey: hit?.targetKey ?? null,
+      })
+    }
+
+    const cleanupListeners = () => {
+      window.removeEventListener('pointermove', onWindowPointerMove)
+      window.removeEventListener('pointerup', onWindowPointerUp)
+      window.removeEventListener('pointercancel', onWindowPointerCancel)
+      dragCleanupRef.current = null
+    }
+
+    const onWindowPointerUp = (upEvent: PointerEvent) => {
+      const st = dragSessionRef.current
+      if (st !== null && st.pointerId !== upEvent.pointerId) return
+      cleanupListeners()
+      dragSessionRef.current = null
+      setDragVisual(null)
+      if (st === null || !st.active) return
+
+      suppressClickRef.current = true
+      window.setTimeout(() => {
+        suppressClickRef.current = false
+      }, 0)
+
+      const hit = resolveDropTargetAtPoint(upEvent.clientX, upEvent.clientY, st)
+      const destinationId = hit !== null ? hit.targetFolderId : st.hoverTargetId
+      if (destinationId === undefined) return
+      if (st.kind === 'project') {
+        latestCallbacksRef.current.onMoveProjectToFolder?.(st.id, destinationId)
+      } else {
+        latestCallbacksRef.current.onMoveFolder?.(st.id, destinationId)
+      }
+    }
+
+    const onWindowPointerCancel = (cancelEvent: PointerEvent) => {
+      const st = dragSessionRef.current
+      if (st !== null && st.pointerId !== cancelEvent.pointerId) return
+      cleanupListeners()
+      dragSessionRef.current = null
+      setDragVisual(null)
+    }
+
+    window.addEventListener('pointermove', onWindowPointerMove)
+    window.addEventListener('pointerup', onWindowPointerUp)
+    window.addEventListener('pointercancel', onWindowPointerCancel)
+    dragCleanupRef.current = cleanupListeners
+  }
 
   return (
     <div
@@ -102,7 +372,10 @@ export function GalleryOverlay({
         }
       }}
     >
-      <div className={`gallery-window ${dropActive ? 'drop-target-active' : ''}`}>
+      <div
+        ref={galleryWindowRef}
+        className={`gallery-window ${dropActive ? 'drop-target-active' : ''}`}
+      >
         <header className="gallery-header">
           <div className="gallery-title-row">
             <button type="button" className="button" onClick={onClose}>
@@ -172,6 +445,17 @@ export function GalleryOverlay({
                 />
               </>
             ) : null}
+            {!showTrash && onCreateFolder ? (
+              <button
+                type="button"
+                className={`button ${creatingFolder ? 'active' : ''}`}
+                data-testid="gallery-new-folder"
+                onClick={() => setCreatingFolder((v) => !v)}
+              >
+                <Icon name="folder-plus" />
+                <span>Folder</span>
+              </button>
+            ) : null}
             {!showTrash ? (
               <button
                 type="button"
@@ -184,6 +468,107 @@ export function GalleryOverlay({
             ) : null}
           </div>
         </header>
+
+        {!showTrash && (folders.length > 0 || resolvedFolderId !== null) ? (
+          <nav
+            className="gallery-breadcrumbs"
+            aria-label="Gallery folder navigation"
+            data-testid="gallery-breadcrumbs"
+          >
+            <button
+              type="button"
+              className={`gallery-crumb-btn ${resolvedFolderId === null ? 'active' : ''} ${dragVisual?.hoverTargetKey === 'root' ? 'drop-target-active' : ''}`}
+              data-testid="gallery-breadcrumb-root"
+              data-folder-drop-target="root"
+              onClick={() => setActiveFolder(null)}
+            >
+              <Icon name="folder" />
+              <span>Gallery</span>
+            </button>
+            {breadcrumbs.map((crumb, index) => {
+              const isCurrent = index === breadcrumbs.length - 1
+              return (
+                <span key={crumb.id} className="gallery-crumb-segment">
+                  <span className="gallery-crumb-sep" aria-hidden="true">
+                    /
+                  </span>
+                  <button
+                    type="button"
+                    className={`gallery-crumb-btn ${isCurrent ? 'active' : ''} ${dragVisual?.hoverTargetKey === crumb.id ? 'drop-target-active' : ''}`}
+                    data-testid={`gallery-breadcrumb-${crumb.id}`}
+                    data-folder-drop-target={crumb.id}
+                    onClick={() => setActiveFolder(crumb.id)}
+                  >
+                    <span>{crumb.name}</span>
+                  </button>
+                </span>
+              )
+            })}
+            {resolvedFolderId !== null ? (
+              <button
+                type="button"
+                className={`gallery-crumb-up ${dragVisual?.hoverTargetKey === (parentFolderId ?? 'root') ? 'drop-target-active' : ''}`}
+                data-testid="gallery-folder-up"
+                data-folder-drop-target={parentFolderId ?? 'root'}
+                onClick={() => setActiveFolder(parentFolderId)}
+                title="Move up or drop item to move out"
+              >
+                .. Up
+              </button>
+            ) : null}
+          </nav>
+        ) : null}
+
+        {creatingFolder && !showTrash && onCreateFolder ? (
+          <form
+            className="gallery-folder-form"
+            data-testid="gallery-folder-form"
+            onSubmit={(e) => {
+              e.preventDefault()
+              const clean = folderNameDraft.trim()
+              if (!clean) return
+              onCreateFolder(clean, resolvedFolderId)
+              setFolderNameDraft('')
+              setCreatingFolder(false)
+            }}
+          >
+            <label>
+              Folder Name
+              <input
+                type="text"
+                data-testid="gallery-folder-name-input"
+                placeholder="Sprites, Tilesets..."
+                maxLength={64}
+                autoFocus
+                value={folderNameDraft}
+                onChange={(e) => setFolderNameDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    setCreatingFolder(false)
+                    setFolderNameDraft('')
+                  }
+                }}
+              />
+            </label>
+            <button
+              type="submit"
+              className="button button-accent"
+              data-testid="gallery-folder-create-confirm"
+            >
+              Create Folder
+            </button>
+            <button
+              type="button"
+              className="button"
+              onClick={() => {
+                setCreatingFolder(false)
+                setFolderNameDraft('')
+              }}
+            >
+              Cancel
+            </button>
+          </form>
+        ) : null}
 
         {creating && !showTrash ? (
           <div className="gallery-new-form">
@@ -262,123 +647,261 @@ export function GalleryOverlay({
         ) : null}
 
         <div className={`gallery-items ${viewMode}`}>
-          {filtered.length === 0 ? (
-            <div className="gallery-empty">
-              <p>{showTrash ? 'Trash is empty.' : 'No saved artworks yet.'}</p>
-              <p className="panel-note">
-                {showTrash
-                  ? 'Deleted artworks stay here so you can restore them later.'
-                  : 'Use Save in the top-left cluster or enable Auto-save in Settings to keep projects in your Gallery.'}
-              </p>
-            </div>
-          ) : (
-            filtered.map((entry) => (
+          {visibleFolders.map((folder) => {
+            const itemCount = countGalleryFolderItems(folders, entries, folder.id)
+            const isDropHighlight = dragVisual?.hoverTargetKey === folder.id
+            const isDraggingThis = dragVisual?.kind === 'folder' && dragVisual.id === folder.id
+            return (
               <article
-                key={entry.id}
-                className={`gallery-card ${!showTrash && entry.id === activeDocumentId ? 'active' : ''}`}
+                key={folder.id}
+                className={`gallery-folder-card ${isDropHighlight ? 'drop-target-active' : ''} ${isDraggingThis ? 'dragging' : ''}`}
+                data-testid={`gallery-folder-${folder.id}`}
+                data-folder-id={folder.id}
+                data-folder-drop-target={folder.id}
+                onPointerDown={(e) =>
+                  startGalleryItemDrag(e, 'folder', folder.id, folder.name, folder.parentId)
+                }
               >
                 <button
                   type="button"
-                  className="gallery-thumb-btn"
+                  className="gallery-folder-open-btn"
+                  data-testid={`gallery-folder-open-${folder.id}`}
                   onClick={() => {
-                    if (!showTrash) onOpenProject(entry)
+                    if (suppressClickRef.current) return
+                    setActiveFolder(folder.id)
                   }}
                 >
-                  {entry.thumbnailUrl !== null ? (
-                    <img src={entry.thumbnailUrl} alt={entry.title} />
-                  ) : (
-                    <span>{entry.width}×{entry.height}</span>
-                  )}
+                  <Icon name="folder" />
                 </button>
-                <div className="gallery-card-meta">
-                  {renamingId === entry.id ? (
+                <div className="gallery-folder-meta">
+                  {renamingFolderId === folder.id ? (
                     <input
                       type="text"
-                      value={renameDraft}
+                      data-testid={`gallery-folder-rename-input-${folder.id}`}
+                      value={renameFolderDraft}
                       autoFocus
-                      onChange={(e) => setRenameDraft(e.target.value)}
+                      onChange={(e) => setRenameFolderDraft(e.target.value)}
                       onKeyDown={(e) => {
-                        if (e.key === 'Enter' && onRenameProject) {
-                          onRenameProject(entry.id, renameDraft)
-                          setRenamingId(null)
+                        if (e.key === 'Enter' && onRenameFolder) {
+                          onRenameFolder(folder.id, renameFolderDraft)
+                          setRenamingFolderId(null)
                         } else if (e.key === 'Escape') {
-                          setRenamingId(null)
+                          setRenamingFolderId(null)
                         }
                       }}
                       onBlur={() => {
-                        if (onRenameProject && renameDraft.trim()) {
-                          onRenameProject(entry.id, renameDraft)
+                        if (onRenameFolder && renameFolderDraft.trim()) {
+                          onRenameFolder(folder.id, renameFolderDraft)
                         }
-                        setRenamingId(null)
+                        setRenamingFolderId(null)
                       }}
                     />
                   ) : (
-                    <strong>{entry.title}</strong>
+                    <strong>{folder.name}</strong>
                   )}
                   <span className="tabular">
-                    {entry.width}×{entry.height} · {entry.layerCount}L · {entry.frameCount}F
+                    {itemCount} {itemCount === 1 ? 'item' : 'items'}
                   </span>
                 </div>
-                <div className="gallery-card-actions">
-                  {showTrash ? (
-                    <>
-                      {onRestoreTrash ? (
-                        <button type="button" onClick={() => onRestoreTrash(entry.id)}>
-                          <Icon name="restore" /> Restore
+                <div className="gallery-folder-actions">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (suppressClickRef.current) return
+                      setActiveFolder(folder.id)
+                    }}
+                  >
+                    Open
+                  </button>
+                  {onRenameFolder ? (
+                    <button
+                      type="button"
+                      title="Rename folder"
+                      aria-label={`Rename folder ${folder.name}`}
+                      data-testid={`gallery-folder-rename-${folder.id}`}
+                      onClick={() => {
+                        setRenamingFolderId(folder.id)
+                        setRenameFolderDraft(folder.name)
+                      }}
+                    >
+                      <Icon name="edit" />
+                    </button>
+                  ) : null}
+                  {onDeleteFolder ? (
+                    <button
+                      type="button"
+                      title="Delete folder (keeps artworks)"
+                      aria-label={`Delete folder ${folder.name}`}
+                      data-testid={`gallery-folder-delete-${folder.id}`}
+                      onClick={() => onDeleteFolder(folder.id)}
+                    >
+                      <Icon name="trash" />
+                    </button>
+                  ) : null}
+                </div>
+              </article>
+            )
+          })}
+
+          {visibleFolders.length === 0 && filtered.length === 0 ? (
+            <div className="gallery-empty">
+              <p>
+                {showTrash
+                  ? 'Trash is empty.'
+                  : resolvedFolderId !== null
+                    ? 'This folder is empty.'
+                    : 'No saved artworks yet.'}
+              </p>
+              <p className="panel-note">
+                {showTrash
+                  ? 'Deleted artworks stay here so you can restore them later.'
+                  : resolvedFolderId !== null
+                    ? 'Drag artworks onto folders or use + Artwork to save inside this folder.'
+                    : 'Use Save in the top-left cluster or enable Auto-save in Settings to keep projects in your Gallery.'}
+              </p>
+            </div>
+          ) : (
+            filtered.map((entry) => {
+              const isDraggingThis = dragVisual?.kind === 'project' && dragVisual.id === entry.id
+              const entryFolderName =
+                trimmedSearch && entry.folderId ? folderNameById.get(entry.folderId) : undefined
+              return (
+                <article
+                  key={entry.id}
+                  className={`gallery-card ${!showTrash && entry.id === activeDocumentId ? 'active' : ''} ${isDraggingThis ? 'dragging' : ''}`}
+                  data-testid={`gallery-card-${entry.id}`}
+                  data-project-id={entry.id}
+                  onPointerDown={(e) =>
+                    startGalleryItemDrag(
+                      e,
+                      'project',
+                      entry.id,
+                      entry.title,
+                      entry.folderId ?? null,
+                    )
+                  }
+                >
+                  <button
+                    type="button"
+                    className="gallery-thumb-btn"
+                    onClick={() => {
+                      if (suppressClickRef.current) return
+                      if (!showTrash) onOpenProject(entry)
+                    }}
+                  >
+                    {entry.thumbnailUrl !== null ? (
+                      <img src={entry.thumbnailUrl} alt={entry.title} draggable={false} />
+                    ) : (
+                      <span>
+                        {entry.width}×{entry.height}
+                      </span>
+                    )}
+                  </button>
+                  <div className="gallery-card-meta">
+                    {renamingId === entry.id ? (
+                      <input
+                        type="text"
+                        value={renameDraft}
+                        autoFocus
+                        onChange={(e) => setRenameDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && onRenameProject) {
+                            onRenameProject(entry.id, renameDraft)
+                            setRenamingId(null)
+                          } else if (e.key === 'Escape') {
+                            setRenamingId(null)
+                          }
+                        }}
+                        onBlur={() => {
+                          if (onRenameProject && renameDraft.trim()) {
+                            onRenameProject(entry.id, renameDraft)
+                          }
+                          setRenamingId(null)
+                        }}
+                      />
+                    ) : (
+                      <strong>{entry.title}</strong>
+                    )}
+                    <span className="tabular">
+                      {entry.width}×{entry.height} · {entry.layerCount}L · {entry.frameCount}F
+                      {entryFolderName ? ` · ${entryFolderName}` : ''}
+                    </span>
+                  </div>
+                  <div className="gallery-card-actions">
+                    {showTrash ? (
+                      <>
+                        {onRestoreTrash ? (
+                          <button type="button" onClick={() => onRestoreTrash(entry.id)}>
+                            <Icon name="restore" /> Restore
+                          </button>
+                        ) : null}
+                        {onPermanentDeleteTrash ? (
+                          <button
+                            type="button"
+                            aria-label={`Delete ${entry.title} forever`}
+                            onClick={() => onPermanentDeleteTrash(entry.id)}
+                          >
+                            <Icon name="trash" />
+                          </button>
+                        ) : null}
+                      </>
+                    ) : (
+                      <>
+                        <button type="button" onClick={() => onOpenProject(entry)}>
+                          Open
                         </button>
-                      ) : null}
-                      {onPermanentDeleteTrash ? (
+                        {onDuplicateProject ? (
+                          <button
+                            type="button"
+                            title="Duplicate artwork"
+                            aria-label={`Duplicate ${entry.title}`}
+                            onClick={() => onDuplicateProject(entry.id)}
+                          >
+                            <Icon name="duplicate" />
+                          </button>
+                        ) : null}
+                        {onRenameProject ? (
+                          <button
+                            type="button"
+                            title="Rename artwork"
+                            aria-label={`Rename ${entry.title}`}
+                            onClick={() => {
+                              setRenamingId(entry.id)
+                              setRenameDraft(entry.title)
+                            }}
+                          >
+                            <Icon name="edit" />
+                          </button>
+                        ) : null}
                         <button
                           type="button"
-                          aria-label={`Delete ${entry.title} forever`}
-                          onClick={() => onPermanentDeleteTrash(entry.id)}
+                          aria-label={`Delete ${entry.title}`}
+                          onClick={() => onDeleteProject(entry.id)}
                         >
                           <Icon name="trash" />
                         </button>
-                      ) : null}
-                    </>
-                  ) : (
-                    <>
-                      <button type="button" onClick={() => onOpenProject(entry)}>
-                        Open
-                      </button>
-                      {onDuplicateProject ? (
-                        <button
-                          type="button"
-                          title="Duplicate artwork"
-                          aria-label={`Duplicate ${entry.title}`}
-                          onClick={() => onDuplicateProject(entry.id)}
-                        >
-                          <Icon name="duplicate" />
-                        </button>
-                      ) : null}
-                      {onRenameProject ? (
-                        <button
-                          type="button"
-                          title="Rename artwork"
-                          aria-label={`Rename ${entry.title}`}
-                          onClick={() => {
-                            setRenamingId(entry.id)
-                            setRenameDraft(entry.title)
-                          }}
-                        >
-                          <Icon name="edit" />
-                        </button>
-                      ) : null}
-                      <button
-                        type="button"
-                        aria-label={`Delete ${entry.title}`}
-                        onClick={() => onDeleteProject(entry.id)}
-                      >
-                        <Icon name="trash" />
-                      </button>
-                    </>
-                  )}
-                </div>
-              </article>
-            ))
+                      </>
+                    )}
+                  </div>
+                </article>
+              )
+            })
           )}
         </div>
+
+        {dragVisual !== null ? (
+          <div
+            className="gallery-drag-badge"
+            data-testid="gallery-drag-badge"
+            style={{
+              left: `${dragVisual.clientX + 12}px`,
+              top: `${dragVisual.clientY + 12}px`,
+            }}
+          >
+            <Icon name={dragVisual.kind === 'folder' ? 'folder' : 'image'} />
+            <span>Moving &ldquo;{dragVisual.label}&rdquo;</span>
+          </div>
+        ) : null}
       </div>
     </div>
   )

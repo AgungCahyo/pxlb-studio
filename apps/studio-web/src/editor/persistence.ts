@@ -2,11 +2,20 @@ import { createPixelBufferFromBytes, type ProjectDocument } from '@pxlb/document
 
 const GALLERY_KEY = 'pxlb.studio.gallery.v1'
 const TRASH_KEY = 'pxlb.studio.trash.v1'
+const FOLDERS_KEY = 'pxlb.studio.folders.v1'
 const PREFS_KEY = 'pxlb.studio.prefs.v1'
 const PRESETS_KEY = 'pxlb.studio.presets.v1'
 const CUSTOM_BRUSHES_KEY = 'pxlb.studio.cbrushes.v1'
 const CUSTOM_OBJECTS_KEY = 'pxlb.studio.cobjects.v1'
 const PALETTE_GRID_KEY = 'pxlb.studio.palgrid.v1'
+
+export interface GalleryFolder {
+  readonly id: string
+  readonly name: string
+  readonly parentId: string | null
+  readonly createdAt: string
+  readonly updatedAt: string
+}
 
 export interface SavedProjectEntry {
   readonly id: string
@@ -15,6 +24,7 @@ export interface SavedProjectEntry {
   readonly height: number
   readonly layerCount: number
   readonly frameCount: number
+  readonly folderId?: string | null | undefined
   readonly createdAt?: string
   readonly updatedAt: string
   readonly thumbnailUrl: string | null
@@ -184,10 +194,19 @@ function writeGalleryList(key: string, list: readonly SavedProjectEntry[]): Stor
   }
 }
 
+export function writeGalleryEntriesLocal(list: readonly SavedProjectEntry[]): StorageWriteResult {
+  return writeGalleryList(GALLERY_KEY, list)
+}
+
+export function writeTrashEntriesLocal(list: readonly SavedProjectEntry[]): StorageWriteResult {
+  return writeGalleryList(TRASH_KEY, list)
+}
+
 export function buildSavedProjectEntry(
   doc: ProjectDocument,
   composite: Uint8ClampedArray,
   existingCreatedAt?: string,
+  existingFolderId?: string | null,
 ): SavedProjectEntry {
   const now = new Date().toISOString()
   return {
@@ -197,6 +216,7 @@ export function buildSavedProjectEntry(
     height: doc.canvas.height,
     layerCount: doc.rootLayerIds.length,
     frameCount: doc.frames.length,
+    folderId: existingFolderId ?? null,
     createdAt: existingCreatedAt ?? doc.meta.createdAt ?? now,
     updatedAt: now,
     thumbnailUrl: renderThumbnailUrl(composite, doc.canvas.width, doc.canvas.height),
@@ -207,10 +227,12 @@ export function buildSavedProjectEntry(
 export function saveProjectToGalleryChecked(
   doc: ProjectDocument,
   composite: Uint8ClampedArray,
+  fallbackFolderId?: string | null,
 ): { readonly entries: SavedProjectEntry[]; readonly writeResult: StorageWriteResult } {
   const entries = loadGalleryEntries()
   const existing = entries.find((item) => item.id === doc.id)
-  const nextEntry = buildSavedProjectEntry(doc, composite, existing?.createdAt)
+  const resolvedFolderId = existing !== undefined ? (existing.folderId ?? null) : (fallbackFolderId ?? null)
+  const nextEntry = buildSavedProjectEntry(doc, composite, existing?.createdAt, resolvedFolderId)
   const filtered = entries.filter((item) => item.id !== doc.id)
   const next = [nextEntry, ...filtered]
   const writeResult = writeGalleryList(GALLERY_KEY, next)
@@ -220,8 +242,264 @@ export function saveProjectToGalleryChecked(
 export function saveProjectToGallery(
   doc: ProjectDocument,
   composite: Uint8ClampedArray,
+  fallbackFolderId?: string | null,
 ): SavedProjectEntry[] {
-  return saveProjectToGalleryChecked(doc, composite).entries
+  return saveProjectToGalleryChecked(doc, composite, fallbackFolderId).entries
+}
+
+export function loadGalleryFolders(): GalleryFolder[] {
+  try {
+    const raw = window.localStorage.getItem(FOLDERS_KEY)
+    if (raw === null) return []
+    const list = JSON.parse(raw)
+    if (!Array.isArray(list)) return []
+    return list
+      .filter(
+        (item): item is GalleryFolder =>
+          typeof item === 'object' &&
+          item !== null &&
+          typeof (item as GalleryFolder).id === 'string' &&
+          typeof (item as GalleryFolder).name === 'string',
+      )
+      .map((item) => ({
+        id: item.id,
+        name: item.name,
+        parentId: typeof item.parentId === 'string' ? item.parentId : null,
+        createdAt: typeof item.createdAt === 'string' ? item.createdAt : new Date().toISOString(),
+        updatedAt: typeof item.updatedAt === 'string' ? item.updatedAt : new Date().toISOString(),
+      }))
+  } catch {
+    return []
+  }
+}
+
+export function saveGalleryFolders(folders: readonly GalleryFolder[]): StorageWriteResult {
+  try {
+    window.localStorage.setItem(FOLDERS_KEY, JSON.stringify(folders))
+    return { ok: true, quotaExceeded: false }
+  } catch (err) {
+    const quotaExceeded = isQuotaError(err)
+    return {
+      ok: false,
+      quotaExceeded,
+      error: quotaExceeded
+        ? 'Browser storage quota exceeded while saving gallery folders.'
+        : err instanceof Error
+          ? err.message
+          : 'Failed to save gallery folders',
+    }
+  }
+}
+
+export function sanitizeGalleryFolderName(raw: string): string {
+  return raw.trim().replace(/\s+/g, ' ').slice(0, 64)
+}
+
+export function isGalleryFolderDescendant(
+  folders: readonly GalleryFolder[],
+  candidateParentId: string | null,
+  folderId: string,
+): boolean {
+  if (candidateParentId === null) return false
+  if (candidateParentId === folderId) return true
+  const byId = new Map(folders.map((folder) => [folder.id, folder]))
+  const visited = new Set<string>([folderId])
+  let cursor: string | null = candidateParentId
+  while (cursor !== null) {
+    if (visited.has(cursor)) return true
+    visited.add(cursor)
+    const node = byId.get(cursor)
+    if (node === undefined) return false
+    cursor = node.parentId
+  }
+  return false
+}
+
+export function createGalleryFolderInList(
+  folders: readonly GalleryFolder[],
+  name: string,
+  parentId: string | null = null,
+): { readonly folders: GalleryFolder[]; readonly created: GalleryFolder | null } {
+  const cleanName = sanitizeGalleryFolderName(name)
+  if (!cleanName) return { folders: [...folders], created: null }
+  const resolvedParentId =
+    parentId !== null && folders.some((folder) => folder.id === parentId) ? parentId : null
+  const now = new Date().toISOString()
+  const created: GalleryFolder = {
+    id: `folder-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+    name: cleanName,
+    parentId: resolvedParentId,
+    createdAt: now,
+    updatedAt: now,
+  }
+  return {
+    folders: [created, ...folders],
+    created,
+  }
+}
+
+export function renameGalleryFolderInList(
+  folders: readonly GalleryFolder[],
+  folderId: string,
+  nextName: string,
+): GalleryFolder[] {
+  const cleanName = sanitizeGalleryFolderName(nextName)
+  if (!cleanName) return [...folders]
+  const now = new Date().toISOString()
+  return folders.map((folder) =>
+    folder.id === folderId ? { ...folder, name: cleanName, updatedAt: now } : folder,
+  )
+}
+
+export function deleteGalleryFolderInList(
+  folders: readonly GalleryFolder[],
+  projects: readonly SavedProjectEntry[],
+  folderId: string,
+): {
+  readonly folders: GalleryFolder[]
+  readonly projects: SavedProjectEntry[]
+  readonly updatedProjects: SavedProjectEntry[]
+  readonly updatedChildFolders: GalleryFolder[]
+  readonly fallbackParentId: string | null
+} {
+  const target = folders.find((folder) => folder.id === folderId)
+  if (target === undefined) {
+    return {
+      folders: [...folders],
+      projects: [...projects],
+      updatedProjects: [],
+      updatedChildFolders: [],
+      fallbackParentId: null,
+    }
+  }
+  const fallbackParentId =
+    target.parentId !== null && folders.some((f) => f.id === target.parentId && f.id !== folderId)
+      ? target.parentId
+      : null
+  const now = new Date().toISOString()
+  const updatedChildFolders: GalleryFolder[] = []
+  const nextFolders = folders
+    .filter((folder) => folder.id !== folderId)
+    .map((folder) => {
+      if (folder.parentId !== folderId) return folder
+      const reparented: GalleryFolder = {
+        ...folder,
+        parentId: fallbackParentId,
+        updatedAt: now,
+      }
+      updatedChildFolders.push(reparented)
+      return reparented
+    })
+  const updatedProjects: SavedProjectEntry[] = []
+  const nextProjects = projects.map((project) => {
+    if ((project.folderId ?? null) !== folderId) return project
+    const moved: SavedProjectEntry = {
+      ...project,
+      folderId: fallbackParentId,
+      updatedAt: now,
+    }
+    updatedProjects.push(moved)
+    return moved
+  })
+  return {
+    folders: nextFolders,
+    projects: nextProjects,
+    updatedProjects,
+    updatedChildFolders,
+    fallbackParentId,
+  }
+}
+
+export function moveProjectToFolderInList(
+  projects: readonly SavedProjectEntry[],
+  folders: readonly GalleryFolder[],
+  projectId: string,
+  targetFolderId: string | null,
+): { readonly projects: SavedProjectEntry[]; readonly moved: SavedProjectEntry | null } {
+  if (targetFolderId !== null && !folders.some((folder) => folder.id === targetFolderId)) {
+    return { projects: [...projects], moved: null }
+  }
+  const target = projects.find((item) => item.id === projectId)
+  if (target === undefined) {
+    return { projects: [...projects], moved: null }
+  }
+  if ((target.folderId ?? null) === targetFolderId) {
+    return { projects: [...projects], moved: null }
+  }
+  const moved: SavedProjectEntry = {
+    ...target,
+    folderId: targetFolderId,
+    updatedAt: new Date().toISOString(),
+  }
+  return {
+    projects: projects.map((item) => (item.id === projectId ? moved : item)),
+    moved,
+  }
+}
+
+export function moveGalleryFolderInList(
+  folders: readonly GalleryFolder[],
+  folderId: string,
+  targetParentId: string | null,
+): { readonly folders: GalleryFolder[]; readonly moved: GalleryFolder | null } {
+  const target = folders.find((folder) => folder.id === folderId)
+  if (target === undefined) return { folders: [...folders], moved: null }
+  if (
+    targetParentId !== null &&
+    (!folders.some((folder) => folder.id === targetParentId) ||
+      isGalleryFolderDescendant(folders, targetParentId, folderId))
+  ) {
+    return { folders: [...folders], moved: null }
+  }
+  if (target.parentId === targetParentId) {
+    return { folders: [...folders], moved: null }
+  }
+  const moved: GalleryFolder = {
+    ...target,
+    parentId: targetParentId,
+    updatedAt: new Date().toISOString(),
+  }
+  return {
+    folders: folders.map((folder) => (folder.id === folderId ? moved : folder)),
+    moved,
+  }
+}
+
+export function resolveGalleryBreadcrumbs(
+  folders: readonly GalleryFolder[],
+  currentFolderId: string | null,
+): GalleryFolder[] {
+  if (currentFolderId === null) return []
+  const byId = new Map(folders.map((folder) => [folder.id, folder]))
+  const chain: GalleryFolder[] = []
+  const visited = new Set<string>()
+  let cursor: string | null = currentFolderId
+  while (cursor !== null && !visited.has(cursor)) {
+    visited.add(cursor)
+    const node = byId.get(cursor)
+    if (node === undefined) break
+    chain.unshift(node)
+    cursor = node.parentId
+  }
+  return chain
+}
+
+export function countGalleryFolderItems(
+  folders: readonly GalleryFolder[],
+  projects: readonly SavedProjectEntry[],
+  folderId: string,
+): number {
+  const subfolderCount = folders.filter((folder) => folder.parentId === folderId).length
+  const projectCount = projects.filter((project) => (project.folderId ?? null) === folderId).length
+  return subfolderCount + projectCount
+}
+
+export function normalizeRestoredProjectFolderId(
+  folderId: string | null | undefined,
+  folders: readonly GalleryFolder[],
+): string | null {
+  if (folderId === null || folderId === undefined) return null
+  return folders.some((folder) => folder.id === folderId) ? folderId : null
 }
 
 export function deleteProjectFromGallery(id: string): SavedProjectEntry[] {

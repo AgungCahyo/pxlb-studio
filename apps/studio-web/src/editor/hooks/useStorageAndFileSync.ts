@@ -20,19 +20,26 @@ import { downloadBlob, exportFilename } from '../export'
 import {
   deserializeDocument,
   loadGalleryEntries,
+  loadGalleryFolders,
   loadTrashEntries,
   serializeDocument,
+  type GalleryFolder,
   type SavedProjectEntry,
 } from '../persistence'
 import {
   clearRecoverySnapshot,
+  createGalleryFolderStorage,
+  deleteGalleryFolderStorage,
   duplicateProjectInStorage,
   emptyTrashStorage,
   getFileSyncMeta,
   hasFileSyncConflict,
   initStudioStorage,
+  moveGalleryFolderStorage,
+  moveProjectToFolderStorage,
   moveProjectToTrashStorage,
   permanentlyDeleteFromTrashStorage,
+  renameGalleryFolderStorage,
   renameProjectInStorage,
   restoreProjectFromTrashStorage,
   saveProjectToStudioStorage,
@@ -134,6 +141,8 @@ export function useStorageAndFileSync({
     loadGalleryEntries(),
   )
   const [trashEntries, setTrashEntries] = useState<SavedProjectEntry[]>(() => loadTrashEntries())
+  const [galleryFolders, setGalleryFolders] = useState<GalleryFolder[]>(() => loadGalleryFolders())
+  const [activeGalleryFolderId, setActiveGalleryFolderId] = useState<string | null>(null)
   const [storageBackend, setStorageBackend] = useState<'indexeddb' | 'localstorage'>('indexeddb')
   const [storageQuotaError, setStorageQuotaError] = useState<string | null>(null)
   const [recoveryCandidate, setRecoveryCandidate] = useState<RecoverySnapshotRecord | null>(null)
@@ -145,6 +154,14 @@ export function useStorageAndFileSync({
   useEffect(() => {
     galleryEntriesRef.current = galleryEntries
   }, [galleryEntries])
+  const galleryFoldersRef = useRef(galleryFolders)
+  useEffect(() => {
+    galleryFoldersRef.current = galleryFolders
+  }, [galleryFolders])
+  const activeGalleryFolderIdRef = useRef(activeGalleryFolderId)
+  useEffect(() => {
+    activeGalleryFolderIdRef.current = activeGalleryFolderId
+  }, [activeGalleryFolderId])
 
   // P1-1: Initialize IndexedDB storage & crash recovery check on mount
   useEffect(() => {
@@ -154,6 +171,7 @@ export function useStorageAndFileSync({
       setStorageBackend(res.backend)
       if (res.gallery.length > 0) setGalleryEntries(res.gallery)
       if (res.trash.length > 0) setTrashEntries(res.trash)
+      setGalleryFolders(res.folders)
       if (res.recovery !== null && res.recovery.dirty) {
         setRecoveryCandidate(res.recovery)
       }
@@ -175,19 +193,22 @@ export function useStorageAndFileSync({
     }, 350)
     if (!autoSave) return () => window.clearTimeout(recoveryTimer)
     const timer = window.setTimeout(() => {
-      void saveProjectToStudioStorage(documentModel, composite, galleryEntriesRef.current).then(
-        (res) => {
-          setGalleryEntries(res.entries)
-          if (!res.writeResult.ok && res.writeResult.quotaExceeded) {
-            setStorageQuotaError(res.writeResult.error ?? 'Storage quota exceeded')
-          } else {
-            setStorageQuotaError(null)
-            if (res.writeResult.ok) {
-              void clearRecoverySnapshot()
-            }
+      void saveProjectToStudioStorage(
+        documentModel,
+        composite,
+        galleryEntriesRef.current,
+        activeGalleryFolderIdRef.current,
+      ).then((res) => {
+        setGalleryEntries(res.entries)
+        if (!res.writeResult.ok && res.writeResult.quotaExceeded) {
+          setStorageQuotaError(res.writeResult.error ?? 'Storage quota exceeded')
+        } else {
+          setStorageQuotaError(null)
+          if (res.writeResult.ok) {
+            void clearRecoverySnapshot()
           }
-        },
-      )
+        }
+      })
     }, 900)
     return () => {
       window.clearTimeout(recoveryTimer)
@@ -200,6 +221,7 @@ export function useStorageAndFileSync({
       setStorageBackend(res.backend)
       if (res.gallery.length > 0) setGalleryEntries(res.gallery)
       if (res.trash.length > 0) setTrashEntries(res.trash)
+      setGalleryFolders(res.folders)
     })
   }, [])
 
@@ -252,7 +274,12 @@ export function useStorageAndFileSync({
   }
 
   function handleSaveProject(): void {
-    void saveProjectToStudioStorage(documentModel, composite, galleryEntries).then((res) => {
+    void saveProjectToStudioStorage(
+      documentModel,
+      composite,
+      galleryEntriesRef.current,
+      activeGalleryFolderIdRef.current,
+    ).then((res) => {
       setGalleryEntries(res.entries)
       if (!res.writeResult.ok && res.writeResult.quotaExceeded) {
         setStorageQuotaError(res.writeResult.error ?? 'Storage quota exceeded')
@@ -514,7 +541,12 @@ export function useStorageAndFileSync({
   }
 
   function handleRestoreTrashProject(id: string): void {
-    void restoreProjectFromTrashStorage(id, galleryEntries, trashEntries).then((res) => {
+    void restoreProjectFromTrashStorage(
+      id,
+      galleryEntries,
+      trashEntries,
+      galleryFoldersRef.current,
+    ).then((res) => {
       setGalleryEntries(res.gallery)
       setTrashEntries(res.trash)
       notify('Restored artwork from Trash')
@@ -535,10 +567,80 @@ export function useStorageAndFileSync({
     })
   }
 
+  function handleCreateGalleryFolder(name: string, parentId?: string | null): void {
+    const resolvedParent = parentId !== undefined ? parentId : activeGalleryFolderIdRef.current
+    void createGalleryFolderStorage(name, resolvedParent, galleryFoldersRef.current).then((res) => {
+      setGalleryFolders(res.folders)
+      if (res.created !== null) {
+        notify(`Created folder "${res.created.name}"`)
+      }
+    })
+  }
+
+  function handleRenameGalleryFolder(folderId: string, nextName: string): void {
+    void renameGalleryFolderStorage(folderId, nextName, galleryFoldersRef.current).then((next) => {
+      setGalleryFolders(next)
+      const trimmed = nextName.trim()
+      if (trimmed) notify(`Renamed folder to "${trimmed}"`)
+    })
+  }
+
+  function handleDeleteGalleryFolder(folderId: string): void {
+    const folderName = galleryFoldersRef.current.find((f) => f.id === folderId)?.name
+    void deleteGalleryFolderStorage(
+      folderId,
+      galleryFoldersRef.current,
+      galleryEntriesRef.current,
+    ).then((res) => {
+      setGalleryFolders(res.folders)
+      setGalleryEntries(res.gallery)
+      if (activeGalleryFolderIdRef.current === folderId) {
+        setActiveGalleryFolderId(res.fallbackParentId)
+      }
+      notify(folderName ? `Deleted folder "${folderName}"` : 'Deleted folder')
+    })
+  }
+
+  function handleMoveProjectToFolder(projectId: string, targetFolderId: string | null): void {
+    void moveProjectToFolderStorage(
+      projectId,
+      targetFolderId,
+      galleryFoldersRef.current,
+      galleryEntriesRef.current,
+    ).then((res) => {
+      setGalleryEntries(res.gallery)
+      if (res.moved !== null) {
+        const destName =
+          targetFolderId === null
+            ? 'Gallery Root'
+            : (galleryFoldersRef.current.find((f) => f.id === targetFolderId)?.name ?? 'Folder')
+        notify(`Moved "${res.moved.title}" to "${destName}"`)
+      }
+    })
+  }
+
+  function handleMoveGalleryFolder(folderId: string, targetParentId: string | null): void {
+    void moveGalleryFolderStorage(folderId, targetParentId, galleryFoldersRef.current).then(
+      (res) => {
+        setGalleryFolders(res.folders)
+        if (res.moved !== null) {
+          const destName =
+            targetParentId === null
+              ? 'Gallery Root'
+              : (res.folders.find((f) => f.id === targetParentId)?.name ?? 'Folder')
+          notify(`Moved folder "${res.moved.name}" to "${destName}"`)
+        }
+      },
+    )
+  }
+
   return {
     galleryEntries,
     setGalleryEntries,
     trashEntries,
+    galleryFolders,
+    activeGalleryFolderId,
+    setActiveGalleryFolderId,
     storageBackend,
     storageQuotaError,
     setStorageQuotaError,
@@ -568,5 +670,10 @@ export function useStorageAndFileSync({
     handleRestoreTrashProject,
     handlePermanentDeleteTrashProject,
     handleEmptyTrashProjects,
+    handleCreateGalleryFolder,
+    handleRenameGalleryFolder,
+    handleDeleteGalleryFolder,
+    handleMoveProjectToFolder,
+    handleMoveGalleryFolder,
   }
 }
