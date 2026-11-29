@@ -9,8 +9,20 @@ import {
   filterOutSelectedOffCanvasPixels,
 } from './controllers/useSelectionClipboard'
 import {
+  DEFAULT_KEYBOARD_SHORTCUTS,
+  SHORTCUT_DESCRIPTORS,
+  assignShortcutBinding,
+  extractShortcutOverrides,
+  formatShortcutForDisplay,
+  normalizeShortcutBinding,
+  resolveKeyboardShortcuts,
+  shortcutFromKeyboardEvent,
+} from './config/keyboardShortcuts'
+import { DEFAULT_PREFS, normalizeWorkspacePrefs } from './config/workspaceDefaults'
+import {
   dispatchGestureAction,
   isEditableInputTag,
+  matchCustomShortcutAction,
 } from './hooks/useKeyboardShortcuts'
 
 describe('Wave 4 extracted pure helpers', () => {
@@ -91,5 +103,107 @@ describe('Wave 4 extracted pure helpers', () => {
     expect(handlers.stepFrame).toHaveBeenNthCalledWith(1, 1)
     expect(handlers.stepFrame).toHaveBeenNthCalledWith(2, -1)
     expect(handlers.fitView).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('Customizable hardware keyboard shortcuts (INP-QAK-013)', () => {
+  it('defines unique defaults and normalizes/formats bindings across modifier forms', () => {
+    const defaultValues = SHORTCUT_DESCRIPTORS.map((d) => DEFAULT_KEYBOARD_SHORTCUTS[d.id])
+    expect(new Set(defaultValues).size).toBe(SHORTCUT_DESCRIPTORS.length)
+
+    expect(normalizeShortcutBinding('ctrl+z')).toBe('Mod+Z')
+    expect(normalizeShortcutBinding('Cmd+Shift+z')).toBe('Mod+Shift+Z')
+    expect(normalizeShortcutBinding('alt+k')).toBe('Alt+K')
+    expect(normalizeShortcutBinding('+')).toBe('Plus')
+    expect(normalizeShortcutBinding('escape')).toBe('')
+
+    expect(formatShortcutForDisplay('Mod+Shift+Z')).toBe('Ctrl/⌘ + Shift + Z')
+    expect(formatShortcutForDisplay('Plus')).toBe('+')
+    expect(formatShortcutForDisplay('')).toBe('Unassigned')
+  })
+
+  it('parses KeyboardEvent combos and rejects reserved structural/modifier-only keys', () => {
+    const keyEvt = (overrides: Partial<KeyboardEvent>): KeyboardEvent =>
+      ({
+        key: '',
+        ctrlKey: false,
+        metaKey: false,
+        altKey: false,
+        shiftKey: false,
+        ...overrides,
+      }) as KeyboardEvent
+
+    expect(shortcutFromKeyboardEvent(keyEvt({ key: 'b' }))).toBe('B')
+    expect(shortcutFromKeyboardEvent(keyEvt({ key: 'Z', ctrlKey: true, shiftKey: true }))).toBe(
+      'Mod+Shift+Z',
+    )
+    expect(shortcutFromKeyboardEvent(keyEvt({ key: 'z', altKey: true }))).toBe('Alt+Z')
+    expect(shortcutFromKeyboardEvent(keyEvt({ key: 'Tab' }))).toBe('Tab')
+    expect(shortcutFromKeyboardEvent(keyEvt({ key: '+' }))).toBe('Plus')
+
+    expect(shortcutFromKeyboardEvent(keyEvt({ key: 'Shift', shiftKey: true }))).toBeNull()
+    expect(shortcutFromKeyboardEvent(keyEvt({ key: 'Escape' }))).toBeNull()
+    expect(shortcutFromKeyboardEvent(keyEvt({ key: 'Enter' }))).toBeNull()
+    expect(shortcutFromKeyboardEvent(keyEvt({ key: ' ' }))).toBeNull()
+    expect(shortcutFromKeyboardEvent(keyEvt({ key: 'Backspace' }))).toBeNull()
+  })
+
+  it('resolves conflicts, extracts minimal overrides, normalizes prefs, and dispatches custom bindings', () => {
+    // Reassigning Brush to 'E' clears Eraser without leaving duplicate bindings
+    const reassigned = assignShortcutBinding(DEFAULT_KEYBOARD_SHORTCUTS, 'tool-brush', 'e')
+    expect(reassigned.clearedActionId).toBe('tool-eraser')
+    expect(reassigned.nextMap['tool-brush']).toBe('E')
+    expect(reassigned.nextMap['tool-eraser']).toBe('')
+
+    const overrides = extractShortcutOverrides(reassigned.nextMap)
+    expect(overrides).toEqual({
+      'tool-brush': 'E',
+      'tool-eraser': '',
+    })
+
+    // Invalid overrides are sanitized during workspace prefs normalization
+    const prefs = normalizeWorkspacePrefs({
+      ...DEFAULT_PREFS,
+      keyboardShortcuts: {
+        ...overrides,
+        'tool-line': 'Escape',
+      },
+    })
+    expect(prefs.keyboardShortcuts).toEqual(overrides)
+
+    const runtimeMap = resolveKeyboardShortcuts(prefs.keyboardShortcuts)
+    expect(
+      matchCustomShortcutAction(
+        { key: 'e', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false },
+        runtimeMap,
+      ),
+    ).toBe('tool-brush')
+    expect(
+      matchCustomShortcutAction(
+        { key: 'b', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false },
+        runtimeMap,
+      ),
+    ).toBeNull()
+
+    // Legacy V / Mod+Shift+Z fallbacks respect explicit rebinds on tool-move / edit-redo
+    expect(
+      matchCustomShortcutAction(
+        { key: 'v', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false },
+        runtimeMap,
+      ),
+    ).toBe('tool-move')
+    const reboundMove = assignShortcutBinding(runtimeMap, 'tool-move', 'k').nextMap
+    expect(
+      matchCustomShortcutAction(
+        { key: 'v', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false },
+        reboundMove,
+      ),
+    ).toBeNull()
+    expect(
+      matchCustomShortcutAction(
+        { key: 'k', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false },
+        reboundMove,
+      ),
+    ).toBe('tool-move')
   })
 })

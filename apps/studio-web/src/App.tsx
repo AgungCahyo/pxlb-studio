@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, type CSSProperties } from 'react'
+import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react'
 import {
   countUniqueColorsInDocument,
   invertEditorSelection,
@@ -11,6 +11,7 @@ import { TimelinePanel } from './editor/components/TimelinePanel'
 import { SelectionOptionsBar } from './editor/components/SelectionOptionsBar'
 import { QuickActionMenu } from './editor/components/QuickActionMenu'
 import { GesturePadPanel, PalettePanel, PreviewWindow, ReferenceBoard } from './editor/components/FloatingPanels'
+import { resolveEffectiveLayerDockPosition } from './editor/config/workspaceDefaults'
 import { flipWorkingBuffer } from './editor/model'
 import {
   formatPointerCoordinateLabel,
@@ -92,6 +93,7 @@ export default function App() {
     historyRef,
     setHistory,
   })
+  const [shortcutCaptureActive, setShortcutCaptureActive] = useState(false)
 
   useEffect(() => {
     ws.syncActiveTagWithDocument(documentModel)
@@ -195,6 +197,8 @@ export default function App() {
     setSelection: ws.setSelection,
     setLineCurveSession: ws.setLineCurveSession,
     lineCurveSessionRef: ws.lineCurveSessionRef,
+    setLinePolylineSession: ws.setLinePolylineSession,
+    linePolylineSessionRef: ws.linePolylineSessionRef,
     setTransformSession: ws.setTransformSession,
     transformSessionRef: ws.transformSessionRef,
     resetSymmetryCenter,
@@ -430,6 +434,11 @@ export default function App() {
     redrawLineCurveSession,
     commitLineCurveSession,
     cancelLineCurveSession,
+    redrawLinePolylineSession,
+    appendLinePolylineVertex,
+    undoLinePolylineVertex,
+    commitLinePolylineSession,
+    cancelLinePolylineSession,
     updateTransformSession,
     enterTransformMode,
     commitTransformSession,
@@ -449,6 +458,8 @@ export default function App() {
     lineCurveSessionRef: ws.lineCurveSessionRef,
     setLineCurveSession: ws.setLineCurveSession,
     curveHandleDragRef: ws.curveHandleDragRef,
+    linePolylineSessionRef: ws.linePolylineSessionRef,
+    setLinePolylineSession: ws.setLinePolylineSession,
     transformSessionRef: ws.transformSessionRef,
     setTransformSession: ws.setTransformSession,
     transformDragRef: ws.transformDragRef,
@@ -459,6 +470,15 @@ export default function App() {
     notify: ws.notify,
     setStatus: ws.setStatus,
   })
+
+  useEffect(() => {
+    if (
+      (ws.tool !== 'line' || ws.lineCurveMode) &&
+      ws.linePolylineSessionRef.current !== null
+    ) {
+      commitLinePolylineSession()
+    }
+  }, [ws.tool, ws.lineCurveMode, ws.linePolylineSessionRef, commitLinePolylineSession])
 
   const handleShapeDragChange = useCallback(
     (active: boolean) => {
@@ -479,6 +499,7 @@ export default function App() {
     continueStroke,
     continueStrokeSamples,
     finishStroke,
+    promoteLineStrokeToPolyline,
     performBucketFillAt,
   } = useStrokeEngine({
     historyRef,
@@ -523,10 +544,13 @@ export default function App() {
     selectionRef: ws.selectionRef,
     lineCurveSessionRef: ws.lineCurveSessionRef,
     setLineCurveSession: ws.setLineCurveSession,
+    linePolylineSessionRef: ws.linePolylineSessionRef,
+    setLinePolylineSession: ws.setLinePolylineSession,
     previousColor: ws.previousColor,
     findActiveCel,
     paintWithSymmetry,
     redrawLineCurveSession,
+    redrawLinePolylineSession,
     renderCompositeToCanvas,
     commitDocument,
     notify: ws.notify,
@@ -537,6 +561,8 @@ export default function App() {
     selection: ws.selection,
     clipboard,
     noUiMode: ws.noUiMode,
+    keyboardShortcuts: ws.prefs.keyboardShortcuts,
+    shortcutCaptureActive,
     spaceRef: ws.spaceRef,
     shiftKeyRef: ws.shiftKeyRef,
     toolRef: ws.toolRef,
@@ -544,6 +570,7 @@ export default function App() {
     polygonDraftRef: ws.polygonDraftRef,
     transformSessionRef: ws.transformSessionRef,
     lineCurveSessionRef: ws.lineCurveSessionRef,
+    linePolylineSessionRef: ws.linePolylineSessionRef,
     strokeRef: ws.strokeRef,
     onSetShapeModifier: ws.setShapeModifier,
     handleUndo,
@@ -559,10 +586,13 @@ export default function App() {
     cancelTransformSession,
     commitLineCurveSession,
     cancelLineCurveSession,
+    commitLinePolylineSession,
+    cancelLinePolylineSession,
     commitPolygonSelection,
     cancelPolygonSelection,
     selectTool: ws.selectTool,
     stepEditorFrame,
+    onTogglePlayback: () => setIsPlaying((p) => !p),
     fitView,
     setSelection: ws.setSelection,
     setNoUiMode: ws.setNoUiMode,
@@ -636,9 +666,13 @@ export default function App() {
     selectedTileIdsRef: ws.selectedTileIdsRef,
     setSelectedTileIds: ws.setSelectedTileIds,
     tilePlacementModeRef: ws.tilePlacementModeRef,
+    lineCurveModeRef: ws.lineCurveModeRef,
+    perfectAngleRef: ws.perfectAngleRef,
     lineCurveSessionRef: ws.lineCurveSessionRef,
     setLineCurveSession: ws.setLineCurveSession,
     curveHandleDragRef: ws.curveHandleDragRef,
+    linePolylineSessionRef: ws.linePolylineSessionRef,
+    setLinePolylineSession: ws.setLinePolylineSession,
     transformSessionRef: ws.transformSessionRef,
     transformDragRef: ws.transformDragRef,
     setPointer: ws.setPointer,
@@ -668,6 +702,11 @@ export default function App() {
     commitPolygonSelection,
     redrawLineCurveSession,
     commitLineCurveSession,
+    redrawLinePolylineSession,
+    appendLinePolylineVertex,
+    commitLinePolylineSession,
+    cancelLinePolylineSession,
+    promoteLineStrokeToPolyline,
     updateTransformSession,
     commitTransformSession,
     snapPointWithGuides,
@@ -683,7 +722,7 @@ export default function App() {
     ws.pointer,
     ws.pointer !== null && pixelInsideDocument(documentModel, ws.pointer),
   )
-  const layerDockPosition = ws.prefs.layerPanelPosition ?? 'bottom'
+  const effectiveLayerDockPosition = resolveEffectiveLayerDockPosition(ws.prefs)
 
   const timelinePanelElement = (
     <TimelinePanel
@@ -696,7 +735,8 @@ export default function App() {
       canPasteLayers={canPasteLayers}
       canPasteFrames={canPasteFrames}
       canPasteCels={canPasteCels}
-      dockPosition={layerDockPosition}
+      dockPosition={effectiveLayerDockPosition}
+      layerOnly={ws.prefs.layerOnlyPanel}
       dockHeight={ws.dockHeight}
       sideWidth={ws.sideDockWidth}
       onResizeHeight={(nextHeight) => {
@@ -793,7 +833,7 @@ export default function App() {
       data-testid="studio-root"
     >
       <div
-        className={`workspace layers-dock-${layerDockPosition} ${ws.contextOpen ? '' : 'no-context'} ${ws.dockHeightCustomized ? 'dock-resized' : ''} ${ws.layersOpen ? '' : 'layers-collapsed'} ${!ws.gestureOpen && !ws.paletteOpen ? 'side-docks-collapsed' : ''}`}
+        className={`workspace layers-dock-${effectiveLayerDockPosition} ${ws.prefs.layerOnlyPanel ? 'layer-only-mode' : ''} ${ws.contextOpen ? '' : 'no-context'} ${ws.dockHeightCustomized ? 'dock-resized' : ''} ${ws.layersOpen ? '' : 'layers-collapsed'} ${!ws.gestureOpen && !ws.paletteOpen ? 'side-docks-collapsed' : ''}`}
         style={
           {
             '--dock-height': `${ws.dockHeight}px`,
@@ -931,12 +971,18 @@ export default function App() {
               ws.setSideDockWidth(296)
               ws.setGestureWidth(148)
               ws.setPaletteWidth(248)
-              ws.setPrefs((p) => ({ ...p, layerPanelPosition: 'bottom' }))
+              ws.setPrefs((p) => ({
+                ...p,
+                layerPanelPosition: 'bottom',
+                layerOnlyPanel: false,
+              }))
               ws.setNoUiMode(false)
               ws.setResetTick((t) => t + 1)
               fitView()
               ws.notify('Workspace layout reset')
             }}
+            onCaptureStateChange={setShortcutCaptureActive}
+            onNotify={ws.notify}
             onClose={() => ws.setSettingsOpen(false)}
           />
         </TopHudBar>
@@ -1004,6 +1050,10 @@ export default function App() {
           onPointerUp={(event) => handlePointerUp(event, false)}
           onPointerCancel={(event) => handlePointerUp(event, true)}
           onDoubleClick={() => {
+            if (ws.linePolylineSessionRef.current !== null) {
+              commitLinePolylineSession()
+              return
+            }
             if (
               ws.toolRef.current === 'selection' &&
               ws.selectionTypeRef.current === 'polygon' &&
@@ -1078,6 +1128,7 @@ export default function App() {
               selectedSymGroup={selectedSymGroup}
               symmetrySegments={symmetrySegments}
               lineCurveSession={ws.lineCurveSession}
+              linePolylineSession={ws.linePolylineSession}
               transformSession={ws.transformSession}
               onStartSymKnobDrag={(id, kind, e) => {
                 e.stopPropagation()
@@ -1091,6 +1142,9 @@ export default function App() {
               }}
               onCommitLineCurveSession={commitLineCurveSession}
               onCancelLineCurveSession={cancelLineCurveSession}
+              onUndoLinePolylinePoint={undoLinePolylineVertex}
+              onCommitLinePolylineSession={commitLinePolylineSession}
+              onCancelLinePolylineSession={cancelLinePolylineSession}
               onStartTransformDrag={(kind, e, tr) => {
                 e.stopPropagation()
                 const docPt = documentPoint(e)
@@ -1347,10 +1401,10 @@ export default function App() {
             onClearPalette={handleClearPalette}
           />
 
-          {layerDockPosition === 'bottom' ? timelinePanelElement : null}
+          {effectiveLayerDockPosition === 'bottom' ? timelinePanelElement : null}
         </section>
 
-        {layerDockPosition !== 'bottom' ? timelinePanelElement : null}
+        {effectiveLayerDockPosition !== 'bottom' ? timelinePanelElement : null}
 
         <button
           type="button"

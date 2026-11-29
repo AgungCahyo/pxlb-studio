@@ -5,6 +5,7 @@ import {
   normalizeWorkspacePrefs,
   TOOL_LABELS,
   type LineCurveSession,
+  type LinePolylineSession,
   type StrokeSession,
   type TransformSession,
 } from '../config/workspaceDefaults'
@@ -224,6 +225,8 @@ export function useToolAndWorkspaceState() {
     useSyncedState<TilePlacementMode>('single')
   const [lineCurveSession, setLineCurveSession, lineCurveSessionRef] =
     useSyncedState<LineCurveSession | null>(null)
+  const [linePolylineSession, setLinePolylineSession, linePolylineSessionRef] =
+    useSyncedState<LinePolylineSession | null>(null)
   const [transformSession, setTransformSession, transformSessionRef] =
     useSyncedState<TransformSession | null>(null)
 
@@ -579,6 +582,9 @@ export function useToolAndWorkspaceState() {
     lineCurveSession,
     setLineCurveSession,
     lineCurveSessionRef,
+    linePolylineSession,
+    setLinePolylineSession,
+    linePolylineSessionRef,
     transformSession,
     setTransformSession,
     transformSessionRef,

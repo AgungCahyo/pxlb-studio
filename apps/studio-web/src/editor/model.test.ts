@@ -67,9 +67,11 @@ import {
   pasteLayersFromClipboard,
   pixelInsideDocument,
   polygonFillPoints,
+  polylinePoints,
   rasterizeLayerFxInDocument,
   rectFilledPoints,
   rectOutlinePoints,
+  renderLayerThumbnailRgba,
   roundedRectPoints,
   reorderPaletteWithRemap,
   replaceColorInWorking,
@@ -1613,4 +1615,68 @@ describe('Pixquare studio engine capabilities', () => {
     expect(polyRotated).not.toEqual(polyUnrotated)
     expect(polyRotated.length).toBeGreaterThan(12)
   })
+
+  it('renders per-layer and group preview thumbnails at full visibility for Layer-only mode (UIW-LAY-010)', () => {
+    const snap = createEditorDocument(8, 8, 'ThumbTest', ['#ffffff', '#e5484d', '#3e63dd'], 'indexed8')
+    const baseLayerId = snap.document.rootLayerIds[0]!
+    const added = addLayerAboveActive(snap.document, snap.activeLayerId, 'raster', { name: 'Accent' })
+    const upperLayerId = added.newLayerId
+    const upperCel = findCel(added.document, upperLayerId, added.document.activeFrameId)!
+    const working = createWorkingFromImmutable(upperCel.buffer)
+    stampBrush(working, 2, 3, 1, 1, 8, 8, added.document.palette, 100, false)
+    let doc = setCelBuffer(added.document, upperCel.id, commitWorkingBuffer(working))
+    doc = setLayerVisibility(doc, upperLayerId, false)
+    doc = setLayerOpacity(doc, upperLayerId, 20)
+
+    // Hidden & low-opacity upper layer still renders its painted pixel cleanly in thumbnail preview
+    const upperThumb = renderLayerThumbnailRgba(doc, upperLayerId)
+    expect(pixelAt(upperThumb, 8, 2, 3)).toEqual({ r: 229, g: 72, b: 77, a: 255 })
+    expect(pixelAt(upperThumb, 8, 0, 0).a).toBe(0)
+
+    // Base paper layer renders solid white paper without bleeding upper layer pixels
+    const baseThumb = renderLayerThumbnailRgba(doc, baseLayerId)
+    expect(pixelAt(baseThumb, 8, 0, 0)).toEqual({ r: 255, g: 255, b: 255, a: 255 })
+
+    // Group thumbnail composites visible children
+    doc = setLayerVisibility(doc, upperLayerId, true)
+    doc = setLayerOpacity(doc, upperLayerId, 100)
+    const grouped = groupLayersInDocument(doc, [upperLayerId], 'FX Group')
+    expect(grouped).not.toBeNull()
+    if (!grouped) return
+    const groupThumb = renderLayerThumbnailRgba(grouped.document, grouped.groupId)
+    expect(pixelAt(groupThumb, 8, 2, 3)).toEqual({ r: 229, g: 72, b: 77, a: 255 })
+
+    // Missing layer returns empty transparent buffer
+    const missingThumb = renderLayerThumbnailRgba(grouped.document, 'missing-layer')
+    expect(missingThumb.every((b) => b === 0)).toBe(true)
+  })
+
+  it('chains polyline vertices without duplicating shared junction pixels (DRW-LIN-003)', () => {
+    expect(polylinePoints([])).toEqual([])
+    expect(polylinePoints([{ x: 3.4, y: 4.6 }])).toEqual([{ x: 3, y: 5 }])
+
+    const chained = polylinePoints([
+      { x: 1, y: 1 },
+      { x: 4, y: 1 },
+      { x: 4, y: 4 },
+      { x: 4, y: 4 },
+      { x: 2, y: 4 },
+    ])
+    expect(chained).toEqual([
+      { x: 1, y: 1 },
+      { x: 2, y: 1 },
+      { x: 3, y: 1 },
+      { x: 4, y: 1 },
+      { x: 4, y: 2 },
+      { x: 4, y: 3 },
+      { x: 4, y: 4 },
+      { x: 3, y: 4 },
+      { x: 2, y: 4 },
+    ])
+    // Every junction point appears strictly once
+    const keys = chained.map((p) => `${p.x},${p.y}`)
+    expect(new Set(keys).size).toBe(chained.length)
+  })
 })
+
+

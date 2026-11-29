@@ -7,7 +7,21 @@ import {
   type SetStateAction,
 } from 'react'
 import type { GestureAction } from '../components/FloatingPanels'
-import type { LineCurveSession, StrokeSession, TransformSession } from '../config/workspaceDefaults'
+import type {
+  ShortcutActionId,
+  KeyboardShortcutMap,
+} from '../config/keyboardShortcuts'
+import {
+  findShortcutAction,
+  resolveKeyboardShortcuts,
+  shortcutFromKeyboardEvent,
+} from '../config/keyboardShortcuts'
+import type {
+  LineCurveSession,
+  LinePolylineSession,
+  StrokeSession,
+  TransformSession,
+} from '../config/workspaceDefaults'
 import type {
   EditorSelection,
   PixelClipboard,
@@ -50,10 +64,25 @@ export function dispatchGestureAction(action: GestureAction, handlers: GestureAc
   else if (action === 'fit-view') handlers.fitView()
 }
 
+export function matchCustomShortcutAction(
+  event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>,
+  shortcutMap: KeyboardShortcutMap,
+): ShortcutActionId | null {
+  const combo = shortcutFromKeyboardEvent(event)
+  if (combo === null) return null
+  const matched = findShortcutAction(shortcutMap, combo)
+  if (matched !== null) return matched
+  if (combo === 'V' && shortcutMap['tool-move'] === 'M') return 'tool-move'
+  if (combo === 'Mod+Shift+Z' && shortcutMap['edit-redo'] === 'Mod+Y') return 'edit-redo'
+  return null
+}
+
 export interface UseKeyboardShortcutsParams {
   readonly selection: EditorSelection | null
   readonly clipboard: PixelClipboard | null
   readonly noUiMode: boolean
+  readonly keyboardShortcuts?: Partial<Record<ShortcutActionId, string>> | undefined
+  readonly shortcutCaptureActive?: boolean | undefined
   readonly spaceRef: MutableRefObject<boolean>
   readonly shiftKeyRef: MutableRefObject<boolean>
   readonly toolRef: MutableRefObject<ToolId>
@@ -61,6 +90,7 @@ export interface UseKeyboardShortcutsParams {
   readonly polygonDraftRef: MutableRefObject<Point[]>
   readonly transformSessionRef: MutableRefObject<TransformSession | null>
   readonly lineCurveSessionRef: MutableRefObject<LineCurveSession | null>
+  readonly linePolylineSessionRef: MutableRefObject<LinePolylineSession | null>
   readonly strokeRef?: MutableRefObject<StrokeSession | null>
   readonly onSetShapeModifier?: (mod: 'none' | 'move' | 'rotate') => void
   readonly handleUndo: () => void
@@ -76,10 +106,13 @@ export interface UseKeyboardShortcutsParams {
   readonly cancelTransformSession: () => void
   readonly commitLineCurveSession: () => void
   readonly cancelLineCurveSession: () => void
+  readonly commitLinePolylineSession: () => void
+  readonly cancelLinePolylineSession: () => void
   readonly commitPolygonSelection: () => void
   readonly cancelPolygonSelection: () => void
   readonly selectTool: (tool: ToolId) => void
   readonly stepEditorFrame: (delta: -1 | 1) => void
+  readonly onTogglePlayback?: () => void
   readonly fitView: () => void
   readonly setSelection: Dispatch<SetStateAction<EditorSelection | null>>
   readonly setNoUiMode: Dispatch<SetStateAction<boolean>>
@@ -111,7 +144,7 @@ export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
     }
 
     const onPaste = (event: ClipboardEvent): void => {
-      if (isTyping(event.target)) return
+      if (latestRef.current.shortcutCaptureActive || isTyping(event.target)) return
       const items = Array.from(event.clipboardData?.items ?? [])
       const imgItem = items.find((item) => item.type.startsWith('image/'))
       if (imgItem !== undefined) {
@@ -125,70 +158,9 @@ export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
     }
 
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (isTyping(event.target)) return
       const current = latestRef.current
-      const modifier = event.ctrlKey || event.metaKey
-      const key = event.key.toLowerCase()
-      if (modifier && key === 'z') {
-        event.preventDefault()
-        if (event.shiftKey) current.handleRedo()
-        else current.handleUndo()
-        return
-      }
-      if (modifier && key === 'y') {
-        event.preventDefault()
-        current.handleRedo()
-        return
-      }
-      if (modifier && key === 'a') {
-        event.preventDefault()
-        current.handleSelectAllLayerContent()
-        return
-      }
-      if (modifier && key === 'c' && current.selection !== null) {
-        event.preventDefault()
-        current.handleCopySelection()
-        return
-      }
-      if (modifier && key === 'x' && current.selection !== null) {
-        event.preventDefault()
-        current.handleCutSelection()
-        return
-      }
-      if (modifier && key === 'v') {
-        if (current.clipboard !== null || loadPersistedClipboard() !== null) {
-          event.preventDefault()
-          current.handlePasteSelection()
-          return
-        }
-        if (typeof navigator !== 'undefined' && typeof navigator.clipboard?.read === 'function') {
-          window.setTimeout(() => {
-            if (performance.now() - osClipboardHandledAtRef.current < 150) return
-            void navigator.clipboard
-              .read()
-              .then(async (clipItems) => {
-                for (const item of clipItems) {
-                  const imgType = item.types.find((t) => t.startsWith('image/'))
-                  if (imgType !== undefined) {
-                    const blob = await item.getType(imgType)
-                    await latestRef.current.pasteOsImageBlob(blob)
-                    break
-                  }
-                }
-              })
-              .catch(() => {})
-          }, 30)
-        }
-      }
-      if (modifier && key === 't') {
-        event.preventDefault()
-        if (current.transformSessionRef.current !== null) {
-          current.commitTransformSession()
-        } else {
-          current.enterTransformMode()
-        }
-        return
-      }
+      if (current.shortcutCaptureActive || isTyping(event.target)) return
+
       if (event.key === 'Shift') {
         current.shiftKeyRef.current = true
       }
@@ -200,6 +172,11 @@ export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
       if (event.key === 'Enter' && current.lineCurveSessionRef.current !== null) {
         event.preventDefault()
         current.commitLineCurveSession()
+        return
+      }
+      if (event.key === 'Enter' && current.linePolylineSessionRef.current !== null) {
+        event.preventDefault()
+        current.commitLinePolylineSession()
         return
       }
       if (event.key === 'Enter' && current.transformSessionRef.current !== null) {
@@ -217,14 +194,13 @@ export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
         current.commitPolygonSelection()
         return
       }
-      if (event.key === 'Tab') {
-        event.preventDefault()
-        current.setNoUiMode((v) => !v)
-        return
-      }
       if (event.key === 'Escape') {
         if (current.lineCurveSessionRef.current !== null) {
           current.cancelLineCurveSession()
+          return
+        }
+        if (current.linePolylineSessionRef.current !== null) {
+          current.cancelLinePolylineSession()
           return
         }
         if (current.transformSessionRef.current !== null) {
@@ -260,19 +236,126 @@ export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
         current.onSetShapeModifier?.('rotate')
         return
       }
-      if (modifier || event.altKey) return
-      if (key === 'b') current.selectTool('brush')
-      else if (key === 'e') current.selectTool('eraser')
-      else if (key === 'i') current.selectTool('eyedropper')
-      else if (key === 'h') current.selectTool('pan')
-      else if (key === 'g') current.selectTool('fill')
-      else if (key === 'l') current.selectTool('line')
-      else if (key === 'r') current.selectTool('rect')
-      else if (key === 's') current.selectTool('selection')
-      else if (key === 'm' || key === 'v') current.selectTool('move')
-      else if (key === 'q') current.setSqueezeMenuOpen((v) => !v)
-      else if (event.key === '[') current.setBrushSize((s) => Math.max(1, s - 1))
-      else if (event.key === ']') current.setBrushSize((s) => Math.min(32, s + 1))
+
+      const shortcutMap = resolveKeyboardShortcuts(current.keyboardShortcuts)
+      const action = matchCustomShortcutAction(event, shortcutMap)
+      if (action === null) return
+
+      switch (action) {
+        case 'tool-brush':
+          current.selectTool('brush')
+          return
+        case 'tool-eraser':
+          current.selectTool('eraser')
+          return
+        case 'tool-eyedropper':
+          current.selectTool('eyedropper')
+          return
+        case 'tool-pan':
+          current.selectTool('pan')
+          return
+        case 'tool-fill':
+          current.selectTool('fill')
+          return
+        case 'tool-line':
+          current.selectTool('line')
+          return
+        case 'tool-rect':
+          current.selectTool('rect')
+          return
+        case 'tool-selection':
+          current.selectTool('selection')
+          return
+        case 'tool-move':
+          current.selectTool('move')
+          return
+        case 'edit-undo':
+          event.preventDefault()
+          current.handleUndo()
+          return
+        case 'edit-redo':
+          event.preventDefault()
+          current.handleRedo()
+          return
+        case 'edit-select-all':
+          event.preventDefault()
+          current.handleSelectAllLayerContent()
+          return
+        case 'edit-copy':
+          if (current.selection !== null) {
+            event.preventDefault()
+            current.handleCopySelection()
+          }
+          return
+        case 'edit-cut':
+          if (current.selection !== null) {
+            event.preventDefault()
+            current.handleCutSelection()
+          }
+          return
+        case 'edit-paste':
+          if (current.clipboard !== null || loadPersistedClipboard() !== null) {
+            event.preventDefault()
+            current.handlePasteSelection()
+            return
+          }
+          if (typeof navigator !== 'undefined' && typeof navigator.clipboard?.read === 'function') {
+            window.setTimeout(() => {
+              if (performance.now() - osClipboardHandledAtRef.current < 150) return
+              void navigator.clipboard
+                .read()
+                .then(async (clipItems) => {
+                  for (const item of clipItems) {
+                    const imgType = item.types.find((t) => t.startsWith('image/'))
+                    if (imgType !== undefined) {
+                      const blob = await item.getType(imgType)
+                      await latestRef.current.pasteOsImageBlob(blob)
+                      break
+                    }
+                  }
+                })
+                .catch(() => {})
+            }, 30)
+          }
+          return
+        case 'edit-transform':
+          event.preventDefault()
+          if (current.transformSessionRef.current !== null) {
+            current.commitTransformSession()
+          } else {
+            current.enterTransformMode()
+          }
+          return
+        case 'brush-size-down':
+          current.setBrushSize((s) => Math.max(1, s - 1))
+          return
+        case 'brush-size-up':
+          current.setBrushSize((s) => Math.min(32, s + 1))
+          return
+        case 'view-quick-menu':
+          current.setSqueezeMenuOpen((v) => !v)
+          return
+        case 'view-no-ui':
+          event.preventDefault()
+          current.setNoUiMode((v) => !v)
+          return
+        case 'view-fit':
+          event.preventDefault()
+          current.fitView()
+          return
+        case 'frame-prev':
+          event.preventDefault()
+          current.stepEditorFrame(-1)
+          return
+        case 'frame-next':
+          event.preventDefault()
+          current.stepEditorFrame(1)
+          return
+        case 'playback-toggle':
+          event.preventDefault()
+          current.onTogglePlayback?.()
+          return
+      }
     }
 
     const onKeyUp = (event: KeyboardEvent): void => {

@@ -563,6 +563,23 @@ export function linePoints(from: Point, to: Point): Point[] {
   return points
 }
 
+/** Chain Bresenham line segments across ordered vertices, deduplicating shared junction pixels. */
+export function polylinePoints(vertices: readonly Point[]): Point[] {
+  if (vertices.length === 0) return []
+  if (vertices.length === 1) {
+    const only = vertices[0]!
+    return [{ x: Math.round(only.x), y: Math.round(only.y) }]
+  }
+  const points: Point[] = []
+  for (let i = 1; i < vertices.length; i += 1) {
+    const segment = linePoints(vertices[i - 1]!, vertices[i]!)
+    for (let j = i === 1 ? 0 : 1; j < segment.length; j += 1) {
+      points.push(segment[j]!)
+    }
+  }
+  return points
+}
+
 /** Remove staircase L-corners on 1px strokes for crisp pixel-art linework. */
 export function filterPixelPerfect(points: readonly Point[]): Point[] {
   if (points.length < 3) return [...points]
@@ -1529,6 +1546,43 @@ export function compositeDocument(
   }
 
   return output
+}
+
+/**
+ * Renders a single layer (or group) into an RGBA8 buffer at full visibility/opacity
+ * for Layer-only panel preview thumbnails.
+ */
+export function renderLayerThumbnailRgba(
+  document: ProjectDocument,
+  layerId: Id,
+  frameId: Id = document.activeFrameId,
+): Uint8ClampedArray {
+  const { width, height } = document.canvas
+  const empty = new Uint8ClampedArray(width * height * 4)
+  const layer = document.layers[layerId]
+  if (layer === undefined) return empty
+  const frameIndex = Math.max(
+    0,
+    document.frames.findIndex((f) => f.id === frameId),
+  )
+  if (layer.kind !== 'group') {
+    const leaf = renderLeafLayerRgba(
+      document,
+      { ...layer, visible: true, opacity: 100, blend: 'normal' },
+      frameId,
+      frameIndex,
+    )
+    return leaf ?? empty
+  }
+  compositeSiblingListInto(
+    document,
+    layer.children,
+    frameId,
+    frameIndex,
+    empty,
+    layer.groupMask === true,
+  )
+  return empty
 }
 
 function tintAndBlendOverlay(

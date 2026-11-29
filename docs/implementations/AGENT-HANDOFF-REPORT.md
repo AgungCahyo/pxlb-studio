@@ -10,7 +10,7 @@
 
 ### Documented Claims
 1. **Foundation (`M0`–`M2.0-R1`)**: Core packages `@pxlb/document` and `@pxlb/engine` implement the immutable `ProjectDocument`, `PixelBuffer` (with `Indexed8` and `RGBA8`), `WorkingPixelBuffer` region operations, `Indexed8 ↔ RGBA8` conversion, linked-cel copy-on-write unlinking, and boundary enforcement (`README.md`, `SYSTEM_ARCHITECTURE.md`, `M2_0_EDITOR.md`).
-2. **Post-M2 Feature Expansion & Parity Sprint**: `docs/implementation/FEATURE-IMPLEMENTATION-TRACKER.md` lists **314** Pixquare-parity features, now reconciled to **275 `IMPLEMENTED`**, **4 `VERIFIED`**, **35 `PENDING`**, **0 `IN_PROGRESS`**, **0 `BLOCKED`**.
+2. **Post-M2 Feature Expansion & Parity Sprint**: `docs/implementation/FEATURE-IMPLEMENTATION-TRACKER.md` lists **314** Pixquare-parity features, currently reconciled to **275 `IMPLEMENTED`**, **8 `VERIFIED`**, **31 `PENDING`**, **0 `IN_PROGRESS`**, **0 `BLOCKED`**.
 3. **`App.tsx` Modular Refactoring**: `docs/architecture/APP-TSX-REFACTORING-PLAN.md` proposed a 6-wave extraction of the 9,459-line `App.tsx` monolith into typed config, utils, state hooks, controllers, interaction hooks, and workspace components.
 4. **Panel Interaction Bugfix**: `docs/bugfix/PANEL-INTERACTION-BUGFIX-REPORT.md` documents fixes for draggable panel close buttons, independent bottom-dock panel expansion, and expanded-panel pointer hit-testing (`FloatingPanels.tsx`, `ColorPickerModal.tsx`, `HandyJoystick.tsx`, `TimelinePanel.tsx`, `styles.css`, `e2e/panel-interactions.spec.ts`).
 
@@ -40,19 +40,31 @@
 
 ## B. Verified Implementations
 
-### 1. Four Formally `VERIFIED` Features (Confirmed End-to-End)
+### 1. Eight Formally `VERIFIED` Features (Confirmed End-to-End)
 1. **`DRW-BRS-003` — Spray with Opacity Brush Mode**
    - **Code**: `apps/studio-web/src/editor/model.ts` (`spray-opacity` stamp mode), `useStrokeEngine.ts`, `LeftSliderRail.tsx` / context options.
    - **Verification**: Unit test in `apps/studio-web/src/editor/model.test.ts` (`DRW-BRS-003`) + Playwright E2E test in `apps/studio-web/e2e/editor.spec.ts:898` (`DRW-BRS-003`) both passed; documentation exists at `docs/features/drawing/brush-engine/DRW-BRS-003-spray-with-opacity.md`.
-2. **`DRW-SHP-003` — Polygon Corner Radius Rounding**
+2. **`DRW-LIN-003` — Poly-line Chaining via Hold Quick Shape**
+   - **Code**: `model.ts` (`polylinePoints`), `SettingsModal.tsx` (`quickShapeHoldLine`, `settings-quick-shape-line`), `workspaceDefaults.ts` (`LinePolylineSession`, `normalizeQuickShapeHoldLine`), `useToolAndWorkspaceState.ts`, `useOverlaySessions.ts` (`redrawLinePolylineSession`, `appendLinePolylineVertex`, `undoLinePolylineVertex`, `commitLinePolylineSession`, `cancelLinePolylineSession`), `useStrokeEngine.ts` (`promoteLineStrokeToPolyline`), `usePointerAndGestureController.ts` (`450ms` stationary hold promotion, hover preview, drag-adjust, same-coord/double-tap commit), `useKeyboardShortcuts.ts`, `useStorageAndFileSync.ts`, `CanvasViewportOverlays.tsx`, `styles.css`, `App.tsx`.
+   - **Verification**: Unit tests in `apps/studio-web/src/editor/wave1.test.ts:238` and `apps/studio-web/src/editor/model.test.ts:1654` + Playwright E2E test in `apps/studio-web/e2e/editor.spec.ts:1353` (`DRW-LIN-003`) all passed; documentation exists at `docs/features/drawing/line-curve/DRW-LIN-003-polyline-hold-quick-shape.md`.
+3. **`DRW-SHP-003` — Polygon Corner Radius Rounding**
    - **Code**: `apps/studio-web/src/editor/model.ts` (`roundedRectPoints`, `regularPolygonPoints`), `ContextActionRail.tsx` (hidden on ellipse, active on rect/polygon).
-   - **Verification**: Unit test in `apps/studio-web/src/editor/model.test.ts` (`DRW-SHP-003`) + Playwright E2E test in `apps/studio-web/e2e/editor.spec.ts:952` (`DRW-SHP-003`) both passed; documentation exists at `docs/features/drawing/shapes/DRW-SHP-003-polygon-corner-radius.md`.
-3. **`DRW-SHP-007` — Live Move & Rotate While Dragging Shapes**
+   - **Verification**: Unit test in `apps/studio-web/src/editor/model.test.ts` (`DRW-SHP-003`) + Playwright E2E test in `apps/studio-web/e2e/editor.spec.ts:1013` (`DRW-SHP-003`) both passed; documentation exists at `docs/features/drawing/shapes/DRW-SHP-003-polygon-corner-radius.md`.
+4. **`DRW-SHP-007` — Live Move & Rotate While Dragging Shapes**
    - **Code**: `useToolAndWorkspaceState.ts` (`shapeModifier`), `LeftSliderRail.tsx` (`shape-live-modifiers`, `shape-live-move`, `shape-live-rotate`), `useKeyboardShortcuts.ts` (`Space` move / `Alt` rotate), `useStrokeEngine.ts` (live translation, center-relative rotation, `shapeRotated`), `pixquareTools.ts` (`rotatedRectPoints`, `rotatedEllipsePoints`, `regularPolygonPoints`, `rasterizeShapePoints`).
-   - **Verification**: Unit test in `apps/studio-web/src/editor/model.test.ts:1436` (`DRW-SHP-007`) + Playwright E2E test in `apps/studio-web/e2e/editor.spec.ts:980` (`DRW-SHP-007`) both passed; documentation exists at `docs/features/drawing/shapes/DRW-SHP-007-live-move-and-rotate.md`.
-4. **`LYR-MSK-003` — Cropping Mask**
+   - **Verification**: Unit test in `apps/studio-web/src/editor/model.test.ts:1580` (`DRW-SHP-007`) + Playwright E2E test in `apps/studio-web/e2e/editor.spec.ts:1041` (`DRW-SHP-007`) both passed; documentation exists at `docs/features/drawing/shapes/DRW-SHP-007-live-move-and-rotate.md`.
+5. **`INP-QAK-013` — Customizable Hardware Keyboard Shortcuts**
+   - **Code**: `keyboardShortcuts.ts` (`SHORTCUT_DESCRIPTORS`, `DEFAULT_KEYBOARD_SHORTCUTS`, `normalizeShortcutBinding`, `shortcutFromKeyboardEvent`, `formatShortcutForDisplay`, `resolveKeyboardShortcuts`, `extractShortcutOverrides`, `normalizeKeyboardShortcutsPref`, `assignShortcutBinding`), `SettingsModal.tsx` (`Keyboard` tab `settings-tab-keyboard`, search, capture-phase key listener, conflict clearing, clear/reset controls), `workspaceDefaults.ts` (`normalizeWorkspacePrefs` integration), `useKeyboardShortcuts.ts` (`matchCustomShortcutAction`, `shortcutCaptureActive`, `onTogglePlayback`, legacy `V`/`Mod+Shift+Z` fallback guard), `App.tsx`, `styles.css`.
+   - **Verification**: Unit tests in `apps/studio-web/src/editor/wave4.test.ts:109` + Playwright E2E test in `apps/studio-web/e2e/editor.spec.ts:1441` (`INP-QAK-013`) passed; documentation exists at `docs/features/input/quick-actions/INP-QAK-013-custom-keyboard-shortcuts.md`.
+6. **`LYR-MSK-003` — Cropping Mask**
    - **Code**: `packages/document/src/types.ts` (`croppingMask?: boolean`), `apps/studio-web/src/editor/model.ts` (compositor alpha-only clip), `useLayerController.ts`, `TimelinePanel.tsx` (`CROP` badge), `pxFormat.ts`.
    - **Verification**: Unit test in `apps/studio-web/src/editor/model.test.ts` (`LYR-MSK-003`, including `.px` roundtrip) + Playwright E2E test in `apps/studio-web/e2e/editor.spec.ts:855` (`LYR-MSK-003`) both passed; documentation exists at `docs/features/layers/masking/LYR-MSK-003-cropping-mask.md`.
+7. **`UIW-LAY-009` — Layer Panel Dock Position Selection**
+   - **Code**: `SettingsModal.tsx` (`LayerPanelDockPosition`, `settings-layer-panel-position`), `workspaceDefaults.ts` (`normalizeLayerPanelPosition`, `normalizeWorkspacePrefs`), `useToolAndWorkspaceState.ts` (`sideDockWidth`), `TimelinePanel.tsx` (`dock-width-handle`), `App.tsx`, `styles.css` (`--layers-left-offset`, `--layers-right-offset`, responsive tablet/mobile/left-handed rules).
+   - **Verification**: Unit test in `apps/studio-web/src/editor/wave1.test.ts:159` (`UIW-LAY-009`) + Playwright E2E test in `apps/studio-web/e2e/editor.spec.ts:1093` (`UIW-LAY-009`) both passed; documentation exists at `docs/features/ui/layout/UIW-LAY-009-layer-panel-dock-position.md`.
+8. **`UIW-LAY-010` — Layer-Only Panel Mode**
+   - **Code**: `model.ts` (`renderLayerThumbnailRgba`), `SettingsModal.tsx` (`layerOnlyPanel`, `settings-layer-only-panel`), `workspaceDefaults.ts` (`normalizeLayerOnlyPanel`, `resolveEffectiveLayerDockPosition`), `TimelinePanel.tsx` (`LayerThumbnail`, `layerOnly` frame/cel chrome suppression & blend/opacity/α/FX metadata), `App.tsx`, `styles.css`.
+   - **Verification**: Unit tests in `apps/studio-web/src/editor/wave1.test.ts:180` and `apps/studio-web/src/editor/model.test.ts:1618` + Playwright E2E test in `apps/studio-web/e2e/editor.spec.ts:1227` (`UIW-LAY-010`) all passed; documentation exists at `docs/features/ui/layout/UIW-LAY-010-layer-only-panel-mode.md`.
 
 ### 2. Core Baseline Verified by Passing Unit + E2E Suites
 - **Document & Engine Foundation**: `PixelBuffer` immutability, IDs, document validation, linked-cel copy-on-write, `Indexed8` / `RGBA8` semantics, region read/write/copy/clear/clipping, `Indexed8 ↔ RGBA8` conversion (`packages/document`, `packages/engine`).
@@ -89,31 +101,35 @@ Inspection of actual UI/controller code vs `FEATURE-IMPLEMENTATION-TRACKER.md` r
 
 ## D. Testing Status
 
-All commands below were executed directly after Stabilization Phase fixes:
+All commands below were executed directly after implementing `INP-QAK-013`:
 
 | Check | Command | Outcome | Observed Result |
 |---|---|---|---|
-| **Typecheck** | `npm run typecheck` | **PASS** | `tsc -p tsconfig.json && tsc -p apps/studio-web/tsconfig.json` exited `0` cleanly. |
+| **Typecheck / Lint** | `npm run typecheck` (`lint_applet`) | **PASS** | `tsc -p tsconfig.json && tsc -p apps/studio-web/tsconfig.json` exited `0` cleanly. |
 | **Boundary Guard** | `npm run guard:boundaries` | **PASS** | Scanned **2 core packages** (`document`, `engine`), **32 source files**, `0` violations. |
-| **Unit Tests** | `npm test` (`vitest run`) | **PASS** | **30 test files, 233 tests passed** (note: 5 test files under `packages/engine/node_modules/@pxlb/document/src/` run twice via workspace symlink, leaving **25 distinct test files**). |
-| **Combined Check** | `npm run check` | **PASS** | Passed typecheck + boundary guard + 30 Vitest test files (233 tests). |
-| **Production Build** | `npm run build` | **PASS** | `vite build` succeeded cleanly in `532ms` (`dist/assets/index-BGCqixnq.js` `1,187.27 kB`, `index-z9O6GoII.css` `60.74 kB`). |
-| **E2E (`npm run test:e2e`)** | `npm run test:e2e` | **36 PASS / 0 FAIL** | All **36** Playwright tests passed (`1.3m`) directly via the official `npm run test:e2e` command against `http://127.0.0.1:3000` using container headless Chromium, including `editor.spec.ts:702` (`2.2s`), `editor.spec.ts:980` (`2.5s`), and `panel-interactions.spec.ts:149` (`5.7s`). |
+| **Unit Tests** | `npm test` (`vitest run`) | **PASS** | **30 test files, 242 tests passed** (note: 5 test files under `packages/engine/node_modules/@pxlb/document/src/` run twice via workspace symlink, leaving **25 distinct test files**). |
+| **Combined Check** | `npm run check` | **PASS** | Passed typecheck + boundary guard + 30 Vitest test files (242 tests). |
+| **Production Build** | `npm run build` | **PASS** | `vite build` succeeded cleanly in `692ms` (`dist/assets/index-eo8sQel4.js` `1,213.91 kB`, `index-Cu8mLGGV.css` `71.56 kB`). |
+| **E2E (`npm run test:e2e`)** | `npm run test:e2e` | **41 PASS / 0 FAIL** | All **41** Playwright tests passed (`2.3m`) against `http://127.0.0.1:3000` using container headless Chromium, including `INP-QAK-013` (`editor.spec.ts:1441`, `5.9s`), `DRW-LIN-003` (`editor.spec.ts:1353`, `8.1s`), `UIW-LAY-010` (`editor.spec.ts:1227`, `6.7s`), `UIW-LAY-009` (`editor.spec.ts:1093`, `7.0s`), and `panel-interactions.spec.ts:149` (`6.1s`). |
 
 ---
 
 ## E. Documentation Status
 
 ### Features With Complete Dedicated Feature Docs (`docs/features/...`)
-**4 of 314** features now have feature docs matching the tracker's completion standard:
+**8 of 314** features now have feature docs matching the tracker's completion standard:
 1. `docs/features/drawing/brush-engine/DRW-BRS-003-spray-with-opacity.md`
-2. `docs/features/drawing/shapes/DRW-SHP-003-polygon-corner-radius.md`
-3. `docs/features/drawing/shapes/DRW-SHP-007-live-move-and-rotate.md`
-4. `docs/features/layers/masking/LYR-MSK-003-cropping-mask.md`
+2. `docs/features/drawing/line-curve/DRW-LIN-003-polyline-hold-quick-shape.md`
+3. `docs/features/drawing/shapes/DRW-SHP-003-polygon-corner-radius.md`
+4. `docs/features/drawing/shapes/DRW-SHP-007-live-move-and-rotate.md`
+5. `docs/features/input/quick-actions/INP-QAK-013-custom-keyboard-shortcuts.md`
+6. `docs/features/layers/masking/LYR-MSK-003-cropping-mask.md`
+7. `docs/features/ui/layout/UIW-LAY-009-layer-panel-dock-position.md`
+8. `docs/features/ui/layout/UIW-LAY-010-layer-only-panel-mode.md`
 
 ### Features Missing Individual Feature Docs
 - **275 features marked `IMPLEMENTED`** in `FEATURE-IMPLEMENTATION-TRACKER.md` still show `Pending (docs/features/...)`.
-- **35 remaining `PENDING` features** in the tracker (many genuinely unimplemented, plus partial `TIL-*`/`CLR-ORG-002` items) have no feature docs.
+- **31 remaining `PENDING` features** in the tracker (many genuinely unimplemented, plus partial `TIL-*`/`CLR-ORG-002`/`INP-ACC-002..003` items) have no feature docs.
 
 ### Architectural / Audit Document Drift Warning
 - **Stale Root & Audit Docs**: `M2_0_EDITOR.md`, `SYSTEM_ARCHITECTURE.md`, `IMPLEMENTATION_ROADMAP.md`, `docs/audit/CRITICAL-GAPS.md`, `docs/audit/FEATURE-PARITY-MATRIX.md`, `docs/audit/MASTER-AUDIT.md`, `docs/audit/RECOMMENDED-ROADMAP.md`, and `docs/architecture/APP-TSX-REFACTORING-PLAN.md` all lag behind the current codebase and still report issues/gaps that were later fixed or refactored.
@@ -130,8 +146,8 @@ All commands below were executed directly after Stabilization Phase fixes:
 3. **`apps/studio-web/playwright.config.ts` Environment Mismatch — FIXED**: Updated `baseURL` to `process.env.PLAYWRIGHT_BASE_URL ?? 'http://127.0.0.1:3000'` (matching `vite.config.ts` strict port `3000`) and added `resolveBrowserLaunchConfig()` to use `PLAYWRIGHT_EXECUTABLE_PATH` or the container's `/ms-playwright/chrome-headless-shell-linux64/chrome-headless-shell` when present, falling back to `channel: 'chrome'`.
 
 ### 2. Genuinely Unimplemented `PENDING` Features (Confirmed Absent in Code)
-- **Workspace UI**: `UIW-LAY-009` (dock Left/Right), `UIW-LAY-010` (Layer-only mode), `UIW-LAY-011` (Expanded width timeline), `UIW-THM-003..007` (custom/community themes & fonts), `UIW-LOC-001/002` (language switcher, user guide).
-- **Input & Drawing**: `INP-QAK-013/014` (customizable shortcuts UI + cheat sheet), `INP-ACC-002/003` (Handy Joystick slot config & Reset-after), `DRW-LIN-003` (poly-line chaining via Hold Quick Shape).
+- **Workspace UI**: `UIW-LAY-011` (Expanded width timeline), `UIW-THM-003..007` (custom/community themes & fonts), `UIW-LOC-001/002` (language switcher, user guide).
+- **Input & Drawing**: `INP-QAK-014` (default shortcut key-binding list / cheat sheet — now unblocked by `INP-QAK-013`), `INP-ACC-002/003` (Handy Joystick slot config & Reset-after).
 - **Animation / Tilesets**: `ANI-FRM-008` (0-based vs 1-based index toggle), `TIL-ORG-001` (Tileset naming/layout/tiles-per-row), `TIL-IMP-001` (Merge tilesets), `TIL-IMP-002` (`.pxts`/tilesheet/individual PNG export).
 - **Gallery, Telemetry & Formats**: `GAL-FIL-003` (folders), `GAL-STR-001` (Drive/iCloud sync), `GAL-STR-003` (versioned auto-backup/restore), `GAL-TLM-002/003` (artwork stats & `.pxtl` timelapse recording), `FIO-FMT-003..005` (RAM-tier limits, `.pxtl` format), `FIO-EXP-008/009` (timelapse video, APNG/MOV), `FIO-ECO-001/002`.
 
@@ -152,27 +168,40 @@ All commands below were executed directly after Stabilization Phase fixes:
   - `@pxlb/document` (`packages/document/package.json`): zero external dependencies.
   - `@pxlb/engine` (`packages/engine/package.json`): depends only on `@pxlb/document`.
   - `@pxlb/studio-web` (`apps/studio-web/package.json`): `react ^19.3.1`, `react-dom ^19.3.1`, `@pxlb/document`, `@pxlb/engine`; devDeps `@vitejs/plugin-react ^6.3.0`, `vite ^8.4.0`.
-- **Latest Test Artifact**: `apps/studio-web/test-results/.last-run.json` (`passed` after `npm run test:e2e` `36/36`).
-- **Stabilization Phase Files Modified / Added**:
-  - `apps/studio-web/src/styles.css`
-  - `apps/studio-web/src/editor/hooks/useStorageAndFileSync.ts`
-  - `apps/studio-web/playwright.config.ts`
-  - `docs/features/drawing/shapes/DRW-SHP-007-live-move-and-rotate.md`
+- **Latest Test Artifact**: `apps/studio-web/test-results/.last-run.json` (`passed` after `npm run test:e2e` `41/41`).
+- **Recent Feature Files Modified / Added (`UIW-LAY-009`, `UIW-LAY-010`, `DRW-LIN-003`, `INP-QAK-013`)**:
+  - `apps/studio-web/src/editor/config/keyboardShortcuts.ts` (`SHORTCUT_DESCRIPTORS`, `DEFAULT_KEYBOARD_SHORTCUTS`, parser, display formatter, conflict resolution & pref sanitization)
+  - `apps/studio-web/src/editor/model.ts` (`renderLayerThumbnailRgba`, `polylinePoints`)
+  - `apps/studio-web/src/editor/components/SettingsModal.tsx` (`layerPanelPosition`, `layerOnlyPanel`, `quickShapeHoldLine`, `keyboard` tab & capture listener)
+  - `apps/studio-web/src/editor/config/workspaceDefaults.ts` (`LinePolylineSession`, `normalizeLayerPanelPosition`, `normalizeLayerOnlyPanel`, `normalizeQuickShapeHoldLine`, `resolveEffectiveLayerDockPosition`, `normalizeKeyboardShortcutsPref`, `normalizeWorkspacePrefs`)
+  - `apps/studio-web/src/editor/state/useToolAndWorkspaceState.ts` (`sideDockWidth`, `linePolylineSession`)
+  - `apps/studio-web/src/editor/interaction/useOverlaySessions.ts` (`redrawLinePolylineSession`, `appendLinePolylineVertex`, `undoLinePolylineVertex`, `commitLinePolylineSession`, `cancelLinePolylineSession`)
+  - `apps/studio-web/src/editor/interaction/useStrokeEngine.ts` (`promoteLineStrokeToPolyline`)
+  - `apps/studio-web/src/editor/interaction/usePointerAndGestureController.ts` (`QUICK_SHAPE_HOLD_MS`, polyline vertex chaining/hover/drag/commit)
+  - `apps/studio-web/src/editor/hooks/useKeyboardShortcuts.ts` (`Enter` / `Escape` polyline handling, `matchCustomShortcutAction`, `shortcutCaptureActive`, `onTogglePlayback`)
+  - `apps/studio-web/src/editor/hooks/useStorageAndFileSync.ts` (session reset on open/new)
+  - `apps/studio-web/src/editor/components/TimelinePanel.tsx` (`dock-width-handle`, `LayerThumbnail`, `layerOnly` panel mode)
+  - `apps/studio-web/src/editor/components/workspace/CanvasViewportOverlays.tsx` (`polyline-overlay`, `polyline-toolbar`)
+  - `apps/studio-web/src/App.tsx` (layout dock, `linePolylineSession` auto-commit, `shortcutCaptureActive`, `keyboardShortcuts` & `onTogglePlayback` wiring)
+  - `apps/studio-web/src/styles.css` (`.layers-panel.layer-only`, `.polyline-overlay-svg`, `.polyline-toolbar`, `.shortcuts-toolbar`/`.shortcut-keycap` + responsive overrides)
+  - `apps/studio-web/src/editor/wave1.test.ts`
+  - `apps/studio-web/src/editor/wave4.test.ts`
+  - `apps/studio-web/src/editor/model.test.ts`
+  - `apps/studio-web/e2e/editor.spec.ts`
+  - `docs/features/ui/layout/UIW-LAY-009-layer-panel-dock-position.md`
+  - `docs/features/ui/layout/UIW-LAY-010-layer-only-panel-mode.md`
+  - `docs/features/drawing/line-curve/DRW-LIN-003-polyline-hold-quick-shape.md`
+  - `docs/features/input/quick-actions/INP-QAK-013-custom-keyboard-shortcuts.md`
   - `docs/implementation/FEATURE-IMPLEMENTATION-TRACKER.md`
-  - `docs/bugfix/PANEL-INTERACTION-BUGFIX-REPORT.md`
   - `docs/implementations/AGENT-HANDOFF-REPORT.md`
 
 ---
 
 ## H. Recommended Next Task
 
-### Stabilization Complete
-- `DRW-SHP-007` reconciliation, mobile `375×667` layout fix, `panel-interactions.spec.ts:149` recovery cleanup fix, and `playwright.config.ts` environment reconciliation are complete with `npm run check`, `npm run build`, and `npm run test:e2e` (`36/36`) all passing.
+### Latest Verified Milestone
+- `INP-QAK-013` (Customizable hardware keyboard shortcuts), `DRW-LIN-003` (Poly-line chaining via Hold Quick Shape), `UIW-LAY-010` (Layer-only panel mode), and `UIW-LAY-009` (Layer panel dock position selection) are all `VERIFIED`, with `npm run check` (`30/30` files, `242/242` tests), `npm run build`, and `npm run test:e2e` (`41/41`) passing cleanly.
 
-### Next Logical Feature Implementation Task
-**`UIW-LAY-009` — Layer Panel Dock Position Selection (`P1`, depends only on `UIW-LAY-002`, currently `PENDING`)**
-- **Why next**:
-  1. It is a **clean, genuinely unimplemented `P1` feature** with zero blocked dependencies (`UIW-LAY-002` is already implemented).
-  2. It directly unblocks two downstream features in the tracker: **`UIW-LAY-010` (Layer-only panel mode, `P1`)** and **`UIW-LAY-011` (Expanded width timeline mode, `P2`)**.
-  3. The mobile/tablet dock geometry and `36/36` Playwright suite are now green, providing a reliable regression baseline.
-- **Alternative P1 Feature (if engine-focused rather than workspace-focused)**: **`DRW-LIN-003` — Poly-line chaining via Hold Quick Shape** (`P1`, depends on `DRW-LIN-001` and `INP-QAK-011`, both already implemented).
+### Next Logical Feature Implementation Tasks
+1. **`INP-QAK-014` — Default keyboard shortcut key-binding list (`P2`, depends on `INP-QAK-013`, now unblocked and `PENDING`)**: Builds directly on the `keyboardShortcuts.ts` registry and Settings → Keyboard modal (e.g., quick-reference cheat-sheet view/filter/print-friendly reference or in-app `?` shortcut overlay).
+2. **`UIW-LAY-011` — Expanded width timeline mode (`P2`, depends only on `UIW-LAY-009`, unblocked and `PENDING`)**: Completes the trio of General §5 Layer panel position settings alongside `UIW-LAY-009` and `UIW-LAY-010`, expanding the bottom Timeline panel across full screen width when docked Bottom.

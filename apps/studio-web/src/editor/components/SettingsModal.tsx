@@ -1,12 +1,23 @@
 import type { PixelColorMode } from '@pxlb/document'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import {
+  SHORTCUT_CATEGORY_LABELS,
+  SHORTCUT_DESCRIPTORS,
+  assignShortcutBinding,
+  extractShortcutOverrides,
+  formatShortcutForDisplay,
+  resolveKeyboardShortcuts,
+  shortcutFromKeyboardEvent,
+  type ShortcutActionId,
+  type ShortcutCategory,
+} from '../config/keyboardShortcuts'
 import { Icon } from '../icons'
 import type { OnionSkinConfig, ToolId } from '../model'
 import type { SqueezeMode } from './QuickActionMenu'
 
 export type StudioTheme = 'retro-dark' | 'pixquare-classic' | 'dark-citrus'
 
-export type SettingsTab = 'general' | 'canvas' | 'drawing' | 'animation' | 'features'
+export type SettingsTab = 'general' | 'canvas' | 'drawing' | 'animation' | 'features' | 'keyboard'
 
 export type ThreeFingerSlideMode = 'size-opacity' | 'frames' | 'off'
 export type PencilDoubleTapAction = 'eraser' | 'eyedropper' | 'grid' | 'undo'
@@ -15,6 +26,7 @@ export type LayerPanelDockPosition = 'bottom' | 'left' | 'right'
 export interface WorkspacePreferences {
   readonly theme: StudioTheme
   readonly layerPanelPosition: LayerPanelDockPosition
+  readonly layerOnlyPanel: boolean
   readonly leftHanded: boolean
   readonly autoSave: boolean
   readonly showToasts: boolean
@@ -38,6 +50,8 @@ export interface WorkspacePreferences {
   readonly onionSkin: OnionSkinConfig
   readonly layerFlashEnabled?: boolean
   readonly pasteAtOriginalCoord?: boolean
+  readonly quickShapeHoldLine?: boolean
+  readonly keyboardShortcuts?: Partial<Record<ShortcutActionId, string>>
   readonly pressureSizeEnabled?: boolean
   readonly pressureDitherEnabled?: boolean
   readonly pressureCurve?: 'linear' | 'soft' | 'firm' | 'custom'
@@ -73,6 +87,8 @@ interface SettingsModalProps {
   readonly onOpenResizeCanvas?: () => void
   readonly onOpenGuidesGrids?: () => void
   readonly onOpenPostProcessing?: () => void
+  readonly onCaptureStateChange?: (capturing: boolean) => void
+  readonly onNotify?: (message: string) => void
   readonly onClose: () => void
 }
 
@@ -96,9 +112,71 @@ export function SettingsModal({
   onOpenResizeCanvas,
   onOpenGuidesGrids,
   onOpenPostProcessing,
+  onCaptureStateChange,
+  onNotify,
   onClose,
 }: SettingsModalProps) {
   const [tab, setTab] = useState<SettingsTab>('features')
+  const [shortcutQuery, setShortcutQuery] = useState('')
+  const [capturingActionId, setCapturingActionId] = useState<ShortcutActionId | null>(null)
+
+  useEffect(() => {
+    const active = open && tab === 'keyboard' && capturingActionId !== null
+    onCaptureStateChange?.(active)
+    return () => {
+      onCaptureStateChange?.(false)
+    }
+  }, [open, tab, capturingActionId, onCaptureStateChange])
+
+  useEffect(() => {
+    if (!open || tab !== 'keyboard') {
+      setCapturingActionId(null)
+    }
+  }, [open, tab])
+
+  useEffect(() => {
+    if (!open || tab !== 'keyboard' || capturingActionId === null) return
+    const onCaptureKeyDown = (event: KeyboardEvent): void => {
+      event.preventDefault()
+      event.stopPropagation()
+      if (event.key === 'Escape') {
+        setCapturingActionId(null)
+        return
+      }
+      if (
+        event.key === 'Shift' ||
+        event.key === 'Control' ||
+        event.key === 'Alt' ||
+        event.key === 'Meta'
+      ) {
+        return
+      }
+      const combo = shortcutFromKeyboardEvent(event)
+      if (combo === null) {
+        onNotify?.('Press a letter, number, function, arrow, or punctuation key')
+        return
+      }
+      const currentMap = resolveKeyboardShortcuts(prefs.keyboardShortcuts)
+      const { nextMap, clearedActionId } = assignShortcutBinding(
+        currentMap,
+        capturingActionId,
+        combo,
+      )
+      onUpdatePrefs({ keyboardShortcuts: extractShortcutOverrides(nextMap) })
+      setCapturingActionId(null)
+      if (clearedActionId !== null) {
+        const clearedLabel =
+          SHORTCUT_DESCRIPTORS.find((d) => d.id === clearedActionId)?.label ?? clearedActionId
+        onNotify?.(
+          `Assigned ${formatShortcutForDisplay(combo)} (cleared from ${clearedLabel})`,
+        )
+      }
+    }
+    window.addEventListener('keydown', onCaptureKeyDown, true)
+    return () => {
+      window.removeEventListener('keydown', onCaptureKeyDown, true)
+    }
+  }, [open, tab, capturingActionId, prefs.keyboardShortcuts, onUpdatePrefs, onNotify])
 
   if (!open) return null
 
@@ -129,6 +207,7 @@ export function SettingsModal({
             ['canvas', 'Canvas'],
             ['drawing', 'Drawing'],
             ['animation', 'Animation'],
+            ['keyboard', 'Keyboard'],
             ['features', 'Features'],
           ] as const
         ).map(([id, label]) => (
@@ -136,6 +215,7 @@ export function SettingsModal({
             key={id}
             type="button"
             role="tab"
+            data-testid={`settings-tab-${id}`}
             aria-selected={tab === id}
             className={`settings-tab ${tab === id ? 'active' : ''}`}
             onClick={() => setTab(id)}
@@ -176,6 +256,15 @@ export function SettingsModal({
                 <option value="left">Left</option>
                 <option value="right">Right</option>
               </select>
+            </label>
+            <label className="check-row">
+              <input
+                type="checkbox"
+                data-testid="settings-layer-only-panel"
+                checked={prefs.layerOnlyPanel}
+                onChange={(e) => onUpdatePrefs({ layerOnlyPanel: e.target.checked })}
+              />
+              Layer-only panel (hide frames, large thumbnails)
             </label>
             <label className="check-row">
               <input
@@ -423,6 +512,15 @@ export function SettingsModal({
                 onChange={(e) => onUpdatePrefs({ longPressEyedropper: e.target.checked })}
               />
               Long-press quick eyedropper
+            </label>
+            <label className="check-row">
+              <input
+                type="checkbox"
+                data-testid="settings-quick-shape-line"
+                checked={prefs.quickShapeHoldLine ?? true}
+                onChange={(e) => onUpdatePrefs({ quickShapeHoldLine: e.target.checked })}
+              />
+              Hold Quick Shape on Line tool (Poly-line chaining)
             </label>
             <label className="select-row">
               <span>Pencil squeeze action</span>
@@ -731,6 +829,103 @@ export function SettingsModal({
               />
               Flash active layer on switch
             </label>
+          </div>
+        ) : null}
+
+        {tab === 'keyboard' ? (
+          <div className="settings-group" data-testid="settings-keyboard-panel">
+            <div className="shortcuts-toolbar">
+              <input
+                type="search"
+                className="shortcuts-search"
+                data-testid="shortcuts-search"
+                aria-label="Filter keyboard shortcuts"
+                placeholder="Search actions or keys..."
+                value={shortcutQuery}
+                onChange={(e) => setShortcutQuery(e.target.value)}
+              />
+              <button
+                type="button"
+                className="button"
+                data-testid="shortcuts-reset-all"
+                onClick={() => {
+                  setCapturingActionId(null)
+                  onUpdatePrefs({ keyboardShortcuts: {} })
+                  onNotify?.('Keyboard shortcuts reset to defaults')
+                }}
+              >
+                Reset
+              </button>
+            </div>
+            <p className="panel-note">
+              Click a binding and press any key combo to customize. Press Escape to cancel.
+            </p>
+            {(() => {
+              const resolvedMap = resolveKeyboardShortcuts(prefs.keyboardShortcuts)
+              const query = shortcutQuery.trim().toLowerCase()
+              const categories: readonly ShortcutCategory[] = ['tools', 'edit', 'view', 'timeline']
+              return categories.map((category) => {
+                const items = SHORTCUT_DESCRIPTORS.filter((desc) => {
+                  if (desc.category !== category) return false
+                  if (query === '') return true
+                  const display = formatShortcutForDisplay(resolvedMap[desc.id]).toLowerCase()
+                  return (
+                    desc.label.toLowerCase().includes(query) ||
+                    display.includes(query) ||
+                    resolvedMap[desc.id].toLowerCase().includes(query)
+                  )
+                })
+                if (items.length === 0) return null
+                return (
+                  <div key={category} className="shortcuts-category">
+                    <div className="shortcuts-category-title">
+                      {SHORTCUT_CATEGORY_LABELS[category]}
+                    </div>
+                    {items.map((desc) => {
+                      const binding = resolvedMap[desc.id]
+                      const isCapturing = capturingActionId === desc.id
+                      return (
+                        <div
+                          key={desc.id}
+                          className="shortcut-row"
+                          data-testid={`shortcut-row-${desc.id}`}
+                        >
+                          <span className="shortcut-label">{desc.label}</span>
+                          <div className="shortcut-controls">
+                            <button
+                              type="button"
+                              className={`shortcut-keycap ${isCapturing ? 'capturing' : ''} ${binding === '' ? 'unassigned' : ''}`}
+                              data-testid={`shortcut-bind-${desc.id}`}
+                              onClick={() =>
+                                setCapturingActionId((curr) => (curr === desc.id ? null : desc.id))
+                              }
+                            >
+                              {isCapturing ? 'Press key...' : formatShortcutForDisplay(binding)}
+                            </button>
+                            <button
+                              type="button"
+                              className="shortcut-clear-btn"
+                              data-testid={`shortcut-clear-${desc.id}`}
+                              aria-label={`Clear ${desc.label} shortcut`}
+                              disabled={binding === ''}
+                              onClick={() => {
+                                setCapturingActionId(null)
+                                const { nextMap } = assignShortcutBinding(resolvedMap, desc.id, '')
+                                onUpdatePrefs({
+                                  keyboardShortcuts: extractShortcutOverrides(nextMap),
+                                })
+                              }}
+                            >
+                              ×
+                            </button>
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                )
+              })
+            })()}
           </div>
         ) : null}
       </div>

@@ -3,8 +3,11 @@ import { findCel } from '@pxlb/document'
 import { createWorkingFromImmutable, readRgbaPixel, writeRgbaPixel } from '@pxlb/engine'
 import {
   DEFAULT_PREFS,
+  normalizeLayerOnlyPanel,
   normalizeLayerPanelPosition,
+  normalizeQuickShapeHoldLine,
   normalizeWorkspacePrefs,
+  resolveEffectiveLayerDockPosition,
 } from './config/workspaceDefaults'
 import { computeNextPlaybackStep } from './hooks/usePlaybackEngine'
 import { createEditorDocument } from './model'
@@ -174,3 +177,84 @@ describe('Workspace layer panel dock position preferences (UIW-LAY-009)', () => 
     expect(invalidPrefs.layerPanelPosition).toBe('bottom')
   })
 })
+
+describe('Workspace Layer-only panel mode preferences (UIW-LAY-010)', () => {
+  it('defaults layerOnlyPanel to false, normalizes invalid values, and resolves side-dock placement', () => {
+    expect(DEFAULT_PREFS.layerOnlyPanel).toBe(false)
+    expect(normalizeLayerOnlyPanel(true)).toBe(true)
+    expect(normalizeLayerOnlyPanel(false)).toBe(false)
+    expect(normalizeLayerOnlyPanel(undefined)).toBe(false)
+    expect(normalizeLayerOnlyPanel('yes')).toBe(false)
+
+    const normalizedInvalid = normalizeWorkspacePrefs({
+      ...DEFAULT_PREFS,
+      layerOnlyPanel: 'true' as unknown as boolean,
+    })
+    expect(normalizedInvalid.layerOnlyPanel).toBe(false)
+
+    // When Layer-only mode is OFF, effective position matches layerPanelPosition
+    expect(
+      resolveEffectiveLayerDockPosition({
+        layerPanelPosition: 'bottom',
+        layerOnlyPanel: false,
+        leftHanded: false,
+      }),
+    ).toBe('bottom')
+
+    // When Layer-only mode is ON and position is bottom, auto-docks to right (or left in left-handed mode)
+    expect(
+      resolveEffectiveLayerDockPosition({
+        layerPanelPosition: 'bottom',
+        layerOnlyPanel: true,
+        leftHanded: false,
+      }),
+    ).toBe('right')
+    expect(
+      resolveEffectiveLayerDockPosition({
+        layerPanelPosition: 'bottom',
+        layerOnlyPanel: true,
+        leftHanded: true,
+      }),
+    ).toBe('left')
+
+    // Explicit Left/Right dock choice is preserved in Layer-only mode
+    expect(
+      resolveEffectiveLayerDockPosition({
+        layerPanelPosition: 'left',
+        layerOnlyPanel: true,
+        leftHanded: false,
+      }),
+    ).toBe('left')
+    expect(
+      resolveEffectiveLayerDockPosition({
+        layerPanelPosition: 'right',
+        layerOnlyPanel: true,
+        leftHanded: true,
+      }),
+    ).toBe('right')
+  })
+})
+
+describe('Quick Shape Hold preference for Poly-line (DRW-LIN-003)', () => {
+  it('defaults quickShapeHoldLine to true and normalizes valid/invalid values', () => {
+    expect(DEFAULT_PREFS.quickShapeHoldLine).toBe(true)
+    expect(normalizeQuickShapeHoldLine(true)).toBe(true)
+    expect(normalizeQuickShapeHoldLine(false)).toBe(false)
+    expect(normalizeQuickShapeHoldLine(undefined)).toBe(true)
+    expect(normalizeQuickShapeHoldLine('no')).toBe(true)
+
+    const disabledPrefs = normalizeWorkspacePrefs({
+      ...DEFAULT_PREFS,
+      quickShapeHoldLine: false,
+    })
+    expect(disabledPrefs.quickShapeHoldLine).toBe(false)
+
+    const invalidPrefs = normalizeWorkspacePrefs({
+      ...DEFAULT_PREFS,
+      quickShapeHoldLine: 'invalid' as unknown as boolean,
+    })
+    expect(invalidPrefs.quickShapeHoldLine).toBe(true)
+  })
+})
+
+

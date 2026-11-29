@@ -6,11 +6,11 @@
 
 | Status | Count | Share |
 | --- | ---: | ---: |
-| PENDING | 34 | 10.8% |
+| PENDING | 31 | 9.9% |
 | IN_PROGRESS | 0 | 0.0% |
 | BLOCKED | 0 | 0.0% |
 | IMPLEMENTED | 275 | 87.6% |
-| VERIFIED | 5 | 1.6% |
+| VERIFIED | 8 | 2.5% |
 | **TOTAL** | **314** | **100.0%** |
 
 ## Complete 314-Feature Tracker
@@ -26,7 +26,7 @@
 | `UIW-LAY-007` | Side Size & Opacity sliders and Undo/Redo strip | P2 | UIW-LAY-014, UIW-LAY-015, INP-QAK-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `UIW-LAY-008` | Contextual action bar auto-placement | P2 | INP-ACC-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `UIW-LAY-009` | Layer panel dock position selection | P1 | UIW-LAY-002 | VERIFIED | [UIW-LAY-009](docs/features/ui/layout/UIW-LAY-009-layer-panel-dock-position.md) | `wave1.test.ts:157`, Playwright `UIW-LAY-009` (`editor.spec.ts:1032`) |
-| `UIW-LAY-010` | Layer-only panel mode | P1 | UIW-LAY-009 | PENDING | Pending | Pending |
+| `UIW-LAY-010` | Layer-only panel mode | P1 | UIW-LAY-009 | VERIFIED | [UIW-LAY-010](docs/features/ui/layout/UIW-LAY-010-layer-only-panel-mode.md) | `wave1.test.ts:180`, `model.test.ts:1618`, Playwright `UIW-LAY-010` (`editor.spec.ts:1227`) |
 | `UIW-LAY-011` | Expanded width timeline mode | P2 | UIW-LAY-009 | PENDING | Pending | Pending |
 | `UIW-LAY-012` | Stateful bottom panels scroll preservation | P2 | UIW-LAY-002 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `UIW-LAY-013` | Reset UI layout to defaults | P2 | UIW-LAY-003, UIW-LAY-004 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
@@ -76,7 +76,7 @@
 | `INP-QAK-010` | Finger-tap Quick Shape live modifier (Pencil-only mode) | P2 | INP-PNC-004, DRW-LIN-002, DRW-SHP-004 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `INP-QAK-011` | Hold-to-engage Quick Shape modifiers (per-tool toggles) | P2 | DRW-BRS-007, DRW-LIN-003, DRW-SHP-005 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `INP-QAK-012` | iPadOS external Image Drag-and-Drop routing | P2 | LYR-REF-001, AUX-REF-003, FIO-IMP-002 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
-| `INP-QAK-013` | Customizable hardware keyboard shortcuts | P1 | None | PENDING | Pending | Pending |
+| `INP-QAK-013` | Customizable hardware keyboard shortcuts | P1 | None | VERIFIED | [INP-QAK-013](docs/features/input/quick-actions/INP-QAK-013-custom-keyboard-shortcuts.md) | `wave4.test.ts:109`, Playwright `INP-QAK-013` (`editor.spec.ts:1441`) |
 | `INP-QAK-014` | Default keyboard shortcut key-binding list | P2 | INP-QAK-013 | PENDING | Pending | Pending |
 | `INP-ACC-001` | Left-Hand Mode horizontal workspace mirroring | P2 | UIW-LAY-005, UIW-LAY-008 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `INP-ACC-002` | Handy Joystick radial quick-action menu (up to 6 slots) | P2 | None | PENDING | Pending | Pending |
@@ -128,7 +128,7 @@
 | `DRW-ERS-003` | Blur stroke type availability on Eraser | P1 | DRW-ERS-001, DRW-DTH-005 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `DRW-LIN-001` | Pixel-perfect Straight Line tool | P1 | DRW-BRS-004 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `DRW-LIN-002` | Perfect Angle isometric line snapping (0/30/45/60/90/...) | P1 | DRW-LIN-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
-| `DRW-LIN-003` | Poly-line chaining via Hold Quick Shape | P1 | DRW-LIN-001, INP-QAK-011 | PENDING | Pending | Pending |
+| `DRW-LIN-003` | Poly-line chaining via Hold Quick Shape | P1 | DRW-LIN-001, INP-QAK-011 | VERIFIED | [DRW-LIN-003](docs/features/drawing/line-curve/DRW-LIN-003-polyline-hold-quick-shape.md) | `wave1.test.ts:238`, `model.test.ts:1654`, Playwright `DRW-LIN-003` (`editor.spec.ts:1353`) |
 | `DRW-LIN-004` | 2-Control-Point Cubic/Quadratic Curve tool | P1 | DRW-LIN-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `DRW-LIN-005` | Early 1-Control-Point Curve completion | P1 | DRW-LIN-004, INP-GES-006 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `DRW-SHP-001` | Polygon primitive generator (sides >= 3) | P1 | DRW-BRS-004 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |

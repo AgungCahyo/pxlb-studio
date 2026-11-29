@@ -15,7 +15,7 @@ import {
   type EditorSelection,
   type Point,
 } from '../model'
-import type { LineCurveSession, TransformSession } from '../config/workspaceDefaults'
+import type { LineCurveSession, LinePolylineSession, TransformSession } from '../config/workspaceDefaults'
 import { downloadBlob, exportFilename } from '../export'
 import {
   deserializeDocument,
@@ -73,6 +73,8 @@ export interface UseStorageAndFileSyncParams {
   readonly setSelection: Dispatch<SetStateAction<EditorSelection | null>>
   readonly setLineCurveSession: Dispatch<SetStateAction<LineCurveSession | null>>
   readonly lineCurveSessionRef: MutableRefObject<LineCurveSession | null>
+  readonly setLinePolylineSession: Dispatch<SetStateAction<LinePolylineSession | null>>
+  readonly linePolylineSessionRef: MutableRefObject<LinePolylineSession | null>
   readonly setTransformSession: Dispatch<SetStateAction<TransformSession | null>>
   readonly transformSessionRef: MutableRefObject<TransformSession | null>
   readonly resetSymmetryCenter: (nextWidth: number, nextHeight: number) => void
@@ -118,6 +120,8 @@ export function useStorageAndFileSync({
   setSelection,
   setLineCurveSession,
   lineCurveSessionRef,
+  setLinePolylineSession,
+  linePolylineSessionRef,
   setTransformSession,
   transformSessionRef,
   resetSymmetryCenter,
@@ -214,6 +218,8 @@ export function useStorageAndFileSync({
     setSelection(null)
     setLineCurveSession(null)
     lineCurveSessionRef.current = null
+    setLinePolylineSession(null)
+    linePolylineSessionRef.current = null
     setTransformSession(null)
     transformSessionRef.current = null
     resetSymmetryCenter(nextWidth, nextHeight)
@@ -272,6 +278,8 @@ export function useStorageAndFileSync({
     setSelection(null)
     setLineCurveSession(null)
     lineCurveSessionRef.current = null
+    setLinePolylineSession(null)
+    linePolylineSessionRef.current = null
     setTransformSession(null)
     transformSessionRef.current = null
     setGalleryOpen(false)
@@ -289,6 +297,12 @@ export function useStorageAndFileSync({
       y: 0,
     })
     setSelection(null)
+    setLineCurveSession(null)
+    lineCurveSessionRef.current = null
+    setLinePolylineSession(null)
+    linePolylineSessionRef.current = null
+    setTransformSession(null)
+    transformSessionRef.current = null
     setGalleryOpen(false)
     void clearRecoverySnapshot()
     notify(`Loaded "${imported.meta.title}" (${sourceLabel})`)

@@ -1223,4 +1223,310 @@ test.describe('expectation interface shell', () => {
     await page.getByRole('button', { name: 'Reset workspace layout' }).click()
     await expect(page.getByTestId('layers-panel')).toHaveAttribute('data-dock-position', 'bottom')
   })
+
+  test('UIW-LAY-010: layer-only panel mode hides frames, renders large live layer thumbnails on side dock, and persists', async ({ page }) => {
+    await openEditor(page)
+
+    // Add a second layer and paint red pixels on it so each layer thumbnail is distinct
+    await page.getByTestId('add-layer').click()
+    await page.getByTestId('active-color').fill('#e5484d')
+    await page.keyboard.press('Escape')
+    await dragPixels(page, { x: 4, y: 4 }, { x: 14, y: 14 })
+
+    const layers = page.getByTestId('layers-panel')
+    await expect(layers).toHaveAttribute('data-layer-only', 'false')
+    await expect(page.getByTestId('frame-tab-0')).toBeVisible()
+    await expect(page.getByTestId('cel-cell-0-0')).toBeVisible()
+    await expect(page.getByTestId('layer-thumb-0')).toHaveCount(0)
+
+    // Enable Layer-only panel in Settings -> General (while Layer panel position is Bottom)
+    await page.getByTestId('settings').click()
+    await page.getByRole('tab', { name: 'General' }).click()
+    await page.getByTestId('settings-layer-only-panel').check()
+    await page.getByRole('button', { name: 'Close settings' }).click()
+
+    // Panel switches to Layer-only mode and automatically docks to the side (Right)
+    await expect(layers).toHaveAttribute('data-layer-only', 'true')
+    await expect(layers).toHaveAttribute('data-dock-position', 'right')
+    await expect(layers).toContainText('Layers')
+    await expect(page.getByTestId('frame-tab-0')).toHaveCount(0)
+    await expect(page.getByTestId('cel-cell-0-0')).toHaveCount(0)
+    await expect(page.getByTestId('play-animation')).toHaveCount(0)
+
+    // Procreate-style larger thumbnails & blend/opacity metadata render per layer
+    // Default document opens with Base + Layer 2; adding a layer creates 3 rows top-to-bottom:
+    // row 0 = painted Layer 3, row 1 = empty Layer 2, row 2 = Base paper layer.
+    const thumb0 = page.getByTestId('layer-thumb-0')
+    const thumb1 = page.getByTestId('layer-thumb-1')
+    const thumb2 = page.getByTestId('layer-thumb-2')
+    await expect(thumb0).toBeVisible()
+    await expect(thumb1).toBeVisible()
+    await expect(thumb2).toBeVisible()
+    await expect(page.getByTestId('layer-only-meta-0')).toContainText('normal · 100%')
+
+    const thumbBox = await thumb0.boundingBox()
+    expect(thumbBox).not.toBeNull()
+    expect(thumbBox!.width).toBeGreaterThanOrEqual(32)
+    expect(thumbBox!.height).toBeGreaterThanOrEqual(32)
+
+    // Upper painted layer thumbnail (row 0) contains red pixels; middle empty layer (row 1) is transparent; base paper (row 2) is white
+    const thumbPixels = await page.evaluate(() => {
+      const c0 = document.querySelector('[data-testid="layer-thumb-0"]') as HTMLCanvasElement
+      const c1 = document.querySelector('[data-testid="layer-thumb-1"]') as HTMLCanvasElement
+      const c2 = document.querySelector('[data-testid="layer-thumb-2"]') as HTMLCanvasElement
+      const ctx0 = c0.getContext('2d')!
+      const ctx1 = c1.getContext('2d')!
+      const ctx2 = c2.getContext('2d')!
+      const d0 = ctx0.getImageData(0, 0, c0.width, c0.height).data
+      const d1 = ctx1.getImageData(0, 0, c1.width, c1.height).data
+      const d2 = ctx2.getImageData(0, 0, c2.width, c2.height).data
+      let hasRed0 = false
+      for (let i = 0; i < d0.length; i += 4) {
+        if (d0[i + 3]! > 200 && d0[i]! > 180 && d0[i + 1]! < 100) {
+          hasRed0 = true
+          break
+        }
+      }
+      return {
+        hasRed0,
+        p1: [d1[0], d1[1], d1[2], d1[3]],
+        p2: [d2[0], d2[1], d2[2], d2[3]],
+      }
+    })
+    expect(thumbPixels.hasRed0).toBe(true)
+    expect(thumbPixels.p1).toEqual([0, 0, 0, 0])
+    expect(thumbPixels.p2).toEqual([255, 255, 255, 255])
+
+    // Explicit Left position is respected while Layer-only mode stays active
+    await page.getByTestId('settings').click()
+    await page.getByRole('tab', { name: 'General' }).click()
+    await page.getByTestId('settings-layer-panel-position').selectOption('left')
+    await page.getByRole('button', { name: 'Close settings' }).click()
+    await expect(layers).toHaveAttribute('data-dock-position', 'left')
+    await expect(layers).toHaveAttribute('data-layer-only', 'true')
+
+    // Persist across reload
+    await page.reload()
+    await expect(page.getByTestId('editor-canvas')).toBeVisible()
+    await expect(layers).toHaveAttribute('data-layer-only', 'true')
+    await expect(layers).toHaveAttribute('data-dock-position', 'left')
+    await expect(page.getByTestId('layer-thumb-0')).toBeVisible()
+    await expect(page.getByTestId('frame-tab-0')).toHaveCount(0)
+
+    // Verify tablet (768x1024) & mobile (375x667) non-overflow & non-overlap in Layer-only mode
+    for (const vp of [
+      { width: 768, height: 1024 },
+      { width: 375, height: 667 },
+    ]) {
+      await page.setViewportSize(vp)
+      const metrics = await page.evaluate(() => {
+        const l = document.querySelector('[data-testid="layers-panel"]')!.getBoundingClientRect()
+        const rail = document.querySelector('[data-testid="slider-rail"]')!.getBoundingClientRect()
+        const dock = document.querySelector('.bottom-dock')!.getBoundingClientRect()
+        const thumb = document.querySelector('[data-testid="layer-thumb-0"]')!.getBoundingClientRect()
+        return {
+          l,
+          rail,
+          dock,
+          thumb,
+          sw: document.documentElement.scrollWidth,
+          cw: document.documentElement.clientWidth,
+        }
+      })
+      expect(metrics.sw).toBeLessThanOrEqual(metrics.cw + 1)
+      expect(metrics.l.right).toBeLessThanOrEqual(metrics.rail.left)
+      expect(metrics.l.right).toBeLessThanOrEqual(metrics.dock.left)
+      expect(metrics.thumb.width).toBeGreaterThanOrEqual(24)
+    }
+
+    // Reset workspace layout disables Layer-only mode and restores Bottom timeline
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.getByTestId('settings').click()
+    await page.getByRole('tab', { name: 'Canvas' }).click()
+    await page.getByRole('button', { name: 'Reset workspace layout' }).click()
+    await expect(layers).toHaveAttribute('data-layer-only', 'false')
+    await expect(layers).toHaveAttribute('data-dock-position', 'bottom')
+    await expect(page.getByTestId('frame-tab-0')).toBeVisible()
+    await expect(page.getByTestId('layer-thumb-0')).toHaveCount(0)
+  })
+
+  test('DRW-LIN-003: Hold Quick Shape on Straight Line activates Poly-line chaining, Undo Pt, same-coord commit, single undo step, and settings toggle', async ({
+    page,
+  }) => {
+    await openEditor(page)
+
+    // Switch to Line tool and choose red color
+    await page.getByTestId('tool-line').click()
+    await page.getByTestId('active-color').fill('#e5484d')
+
+    // Verify Hold Quick Shape toggle is enabled by default in Settings -> Drawing
+    await page.getByTestId('settings').click()
+    await page.getByRole('tab', { name: 'Drawing' }).click()
+    await expect(page.getByTestId('settings-quick-shape-line')).toBeChecked()
+    await page.getByRole('button', { name: 'Close settings' }).click()
+
+    // Draw initial line from (4, 4) to (14, 4) and hold in place to trigger Quick Shape -> Poly-line
+    const p0 = await pixelCenter(page, 4, 4)
+    const p1 = await pixelCenter(page, 14, 4)
+    await page.mouse.move(p0.x, p0.y)
+    await page.mouse.down()
+    await page.mouse.move(p1.x, p1.y, { steps: 10 })
+    await expect(page.getByTestId('polyline-overlay')).toHaveCount(0)
+
+    await page.waitForTimeout(550)
+    await expect(page.getByTestId('polyline-overlay')).toBeVisible()
+    await expect(page.getByTestId('polyline-toolbar')).toBeVisible()
+    await expect(page.getByTestId('polyline-point-count')).toHaveText('2 pts')
+    await expect(page.getByTestId('polyline-undo-point')).toBeDisabled()
+
+    // Release pointer: Poly-line remains active awaiting additional vertices
+    await page.mouse.up()
+    await expect(page.getByTestId('polyline-overlay')).toBeVisible()
+
+    // Hover to preview next segment, then click to append vertex 3 at (14, 16)
+    const p2 = await pixelCenter(page, 14, 16)
+    await page.mouse.move(p2.x, p2.y)
+    await clickPixel(page, 14, 16)
+    await expect(page.getByTestId('polyline-point-count')).toHaveText('3 pts')
+    await expect(page.getByTestId('polyline-undo-point')).toBeEnabled()
+
+    // Append vertex 4 at (6, 16), then undo that vertex via Undo Pt
+    await clickPixel(page, 6, 16)
+    await expect(page.getByTestId('polyline-point-count')).toHaveText('4 pts')
+    await expectPixel(page, 10, 16, [229, 72, 77, 255])
+
+    await page.getByTestId('polyline-undo-point').click()
+    await expect(page.getByTestId('polyline-point-count')).toHaveText('3 pts')
+    await clickPixel(page, 6, 16)
+    await expect(page.getByTestId('polyline-point-count')).toHaveText('4 pts')
+
+    // Tap the exact same coordinate as the last vertex to complete Poly-line cleanly
+    await clickPixel(page, 6, 16)
+    await expect(page.getByTestId('polyline-overlay')).toHaveCount(0)
+
+    // Verify all 3 chained segments painted and unrelated interior pixel stays paper white
+    await expectPixel(page, 9, 4, [229, 72, 77, 255])
+    await expectPixel(page, 14, 10, [229, 72, 77, 255])
+    await expectPixel(page, 10, 16, [229, 72, 77, 255])
+    await expectPixel(page, 9, 10, [255, 255, 255, 255])
+
+    // Entire poly-line commits as a single atomic Undo / Redo step
+    await page.keyboard.press('Control+z')
+    await expectPixel(page, 9, 4, [255, 255, 255, 255])
+    await expectPixel(page, 14, 10, [255, 255, 255, 255])
+    await expectPixel(page, 10, 16, [255, 255, 255, 255])
+
+    await page.keyboard.press('Control+y')
+    await expectPixel(page, 9, 4, [229, 72, 77, 255])
+    await expectPixel(page, 14, 10, [229, 72, 77, 255])
+    await expectPixel(page, 10, 16, [229, 72, 77, 255])
+
+    // Disabling Hold Quick Shape on Line tool in Settings -> Drawing prevents Poly-line promotion
+    await page.getByTestId('settings').click()
+    await page.getByRole('tab', { name: 'Drawing' }).click()
+    await page.getByTestId('settings-quick-shape-line').uncheck()
+    await page.getByRole('button', { name: 'Close settings' }).click()
+
+    const q0 = await pixelCenter(page, 20, 4)
+    const q1 = await pixelCenter(page, 28, 4)
+    await page.mouse.move(q0.x, q0.y)
+    await page.mouse.down()
+    await page.mouse.move(q1.x, q1.y, { steps: 10 })
+    await page.waitForTimeout(550)
+    await expect(page.getByTestId('polyline-overlay')).toHaveCount(0)
+    await page.mouse.up()
+    await expectPixel(page, 24, 4, [229, 72, 77, 255])
+  })
+
+  test('INP-QAK-013: custom hardware keyboard shortcuts rebind, resolve conflicts, persist across reload, clear, and reset to defaults', async ({
+    page,
+  }) => {
+    await openEditor(page)
+
+    // Switch initially to Eyedropper so we can prove key capture does NOT fire global shortcuts
+    await page.getByTestId('tool-eyedropper').click()
+    await expect(page.getByTestId('tool-eyedropper')).toHaveAttribute('aria-pressed', 'true')
+
+    // Open Settings -> Keyboard tab and verify default bindings + search filter
+    await page.getByTestId('settings').click()
+    await page.getByTestId('settings-tab-keyboard').click()
+    await expect(page.getByTestId('settings-keyboard-panel')).toBeVisible()
+    await expect(page.getByTestId('shortcut-bind-tool-brush')).toHaveText('B')
+    await expect(page.getByTestId('shortcut-bind-tool-eraser')).toHaveText('E')
+    await expect(page.getByTestId('shortcut-bind-edit-undo')).toHaveText('Ctrl/⌘ + Z')
+
+    await page.getByTestId('shortcuts-search').fill('eraser')
+    await expect(page.getByTestId('shortcut-row-tool-eraser')).toBeVisible()
+    await expect(page.getByTestId('shortcut-row-tool-brush')).toHaveCount(0)
+    await page.getByTestId('shortcuts-search').fill('')
+
+    // Rebind Brush to 'e' (conflicts with Eraser -> clears Eraser automatically)
+    await page.getByTestId('shortcut-bind-tool-brush').click()
+    await expect(page.getByTestId('shortcut-bind-tool-brush')).toHaveText('Press key...')
+    await page.keyboard.press('e')
+    await expect(page.getByTestId('shortcut-bind-tool-brush')).toHaveText('E')
+    await expect(page.getByTestId('shortcut-bind-tool-eraser')).toHaveText('Unassigned')
+    await expect(page.getByTestId('tool-eyedropper')).toHaveAttribute('aria-pressed', 'true')
+
+    // Escape cancels shortcut capture cleanly without closing Settings modal
+    await page.getByTestId('shortcut-bind-tool-eraser').click()
+    await expect(page.getByTestId('shortcut-bind-tool-eraser')).toHaveText('Press key...')
+    await page.keyboard.press('Escape')
+    await expect(page.getByTestId('settings-dialog')).toBeVisible()
+    await expect(page.getByTestId('shortcut-bind-tool-eraser')).toHaveText('Unassigned')
+
+    // Clear Line shortcut and rebind Undo to Alt+z
+    await page.getByTestId('shortcut-clear-tool-line').click()
+    await expect(page.getByTestId('shortcut-bind-tool-line')).toHaveText('Unassigned')
+
+    await page.getByTestId('shortcut-bind-edit-undo').click()
+    await page.keyboard.press('Alt+z')
+    await expect(page.getByTestId('shortcut-bind-edit-undo')).toHaveText('Alt + Z')
+
+    await page.getByRole('button', { name: 'Close settings' }).click()
+
+    // Old 'l' and 'b' should no longer switch away from Eyedropper; 'e' now switches to Brush
+    await page.keyboard.press('l')
+    await page.keyboard.press('b')
+    await expect(page.getByTestId('tool-eyedropper')).toHaveAttribute('aria-pressed', 'true')
+    await page.keyboard.press('e')
+    await expect(page.getByTestId('tool-brush')).toHaveAttribute('aria-pressed', 'true')
+
+    // Paint a pixel, confirm Control+z no longer undoes, and Alt+z executes custom Undo
+    await page.getByTestId('active-color').fill('#e5484d')
+    await page.keyboard.press('Escape')
+    await clickPixel(page, 6, 6)
+    await expectPixel(page, 6, 6, [229, 72, 77, 255])
+
+    await page.keyboard.press('Control+z')
+    await expectPixel(page, 6, 6, [229, 72, 77, 255])
+    await page.keyboard.press('Alt+z')
+    await expectPixel(page, 6, 6, [255, 255, 255, 255])
+
+    // Reload and confirm custom shortcuts persist
+    await page.reload()
+    await expect(page.getByTestId('editor-canvas')).toBeVisible()
+    await page.keyboard.press('e')
+    await expect(page.getByTestId('tool-brush')).toHaveAttribute('aria-pressed', 'true')
+
+    await page.getByTestId('settings').click()
+    await page.getByTestId('settings-tab-keyboard').click()
+    await expect(page.getByTestId('shortcut-bind-tool-brush')).toHaveText('E')
+    await expect(page.getByTestId('shortcut-bind-tool-eraser')).toHaveText('Unassigned')
+    await expect(page.getByTestId('shortcut-bind-tool-line')).toHaveText('Unassigned')
+    await expect(page.getByTestId('shortcut-bind-edit-undo')).toHaveText('Alt + Z')
+
+    // Reset restores factory defaults
+    await page.getByTestId('shortcuts-reset-all').click()
+    await expect(page.getByTestId('shortcut-bind-tool-brush')).toHaveText('B')
+    await expect(page.getByTestId('shortcut-bind-tool-eraser')).toHaveText('E')
+    await expect(page.getByTestId('shortcut-bind-tool-line')).toHaveText('L')
+    await expect(page.getByTestId('shortcut-bind-edit-undo')).toHaveText('Ctrl/⌘ + Z')
+
+    await page.getByRole('button', { name: 'Close settings' }).click()
+    await page.keyboard.press('e')
+    await expect(page.getByTestId('tool-eraser')).toHaveAttribute('aria-pressed', 'true')
+  })
 })
+
+

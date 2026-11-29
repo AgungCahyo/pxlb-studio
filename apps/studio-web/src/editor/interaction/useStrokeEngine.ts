@@ -14,7 +14,11 @@ import {
 } from '../utils/strokePath'
 import { commitWorkingBuffer, createWorkingFromImmutable, type WorkingPixelBuffer } from '@pxlb/engine'
 import type { WorkspacePreferences } from '../components/SettingsModal'
-import type { LineCurveSession, StrokeSession } from '../config/workspaceDefaults'
+import type {
+  LineCurveSession,
+  LinePolylineSession,
+  StrokeSession,
+} from '../config/workspaceDefaults'
 import type { EditorHistory } from '../history'
 import {
   applyAdvancedBucketFill,
@@ -179,6 +183,8 @@ export interface UseStrokeEngineParams {
   readonly selectionRef: MutableRefObject<EditorSelection | null>
   readonly lineCurveSessionRef: MutableRefObject<LineCurveSession | null>
   readonly setLineCurveSession: Dispatch<SetStateAction<LineCurveSession | null>>
+  readonly linePolylineSessionRef: MutableRefObject<LinePolylineSession | null>
+  readonly setLinePolylineSession: Dispatch<SetStateAction<LinePolylineSession | null>>
   readonly previousColor: string
   readonly findActiveCel: (current: EditorSnapshot) => Cel | null
   readonly paintWithSymmetry: (
@@ -194,6 +200,7 @@ export interface UseStrokeEngineParams {
     stampOptions?: PaintWithSymmetryStampOptions,
   ) => boolean
   readonly redrawLineCurveSession: (curve: LineCurveSession) => void
+  readonly redrawLinePolylineSession: (poly: LinePolylineSession) => void
   readonly renderCompositeToCanvas: (pixels: Uint8ClampedArray) => void
   readonly commitDocument: (next: EditorSnapshot | ProjectDocument, label: string) => void
   readonly notify: (message: string) => void
@@ -248,10 +255,13 @@ export function useStrokeEngine({
   selectionRef,
   lineCurveSessionRef,
   setLineCurveSession,
+  linePolylineSessionRef,
+  setLinePolylineSession,
   previousColor,
   findActiveCel,
   paintWithSymmetry,
   redrawLineCurveSession,
+  redrawLinePolylineSession,
   renderCompositeToCanvas,
   commitDocument,
   notify,
@@ -1229,6 +1239,67 @@ export function useStrokeEngine({
     strokeRef,
   ])
 
+  const promoteLineStrokeToPolyline = useCallback((): boolean => {
+    const session = strokeRef.current
+    if (
+      session === null ||
+      session.tool !== 'line' ||
+      lineCurveModeRef.current ||
+      session.baseWorking === null
+    ) {
+      return false
+    }
+    let targetEnd = snapPointWithGuides(session.last, session.colorDocument)
+    if (perfectAngleRef.current) {
+      targetEnd = snapPointToPixelAngle(session.origin, targetEnd)
+    }
+    strokeRef.current = null
+    onShapeDragChange?.(false)
+    const nextPolyline: LinePolylineSession = {
+      celId: session.celId,
+      working: session.working,
+      baseWorking: session.baseWorking,
+      preservedOffCanvas: session.preservedOffCanvas,
+      colorDocument: session.colorDocument,
+      compositor: session.compositor,
+      blendCtx: session.blendCtx,
+      paletteIndex: session.paletteIndex,
+      activeHex: session.activeHex,
+      activeAlpha: session.activeAlpha,
+      watercolor: session.watercolor,
+      brushMode: session.brushMode,
+      brushSize: session.brushSize,
+      opacity: session.opacity,
+      actingAsEraser: session.actingAsEraser,
+      alphaLock: session.alphaLock,
+      strokeAutoAa: session.strokeAutoAa,
+      isTilemapLayer: session.isTilemapLayer,
+      tilemapConfig: session.tilemapConfig,
+      tilemapContent: session.tilemapContent,
+      tileWrap: session.tileWrap,
+      selectionMask: session.selectionMask,
+      ditherPattern: session.ditherPattern,
+      shadingMode: session.shadingMode,
+      vertices: [session.origin, targetEnd],
+      hoverEnd: null,
+    }
+    linePolylineSessionRef.current = nextPolyline
+    setLinePolylineSession(nextPolyline)
+    redrawLinePolylineSession(nextPolyline)
+    notify('Poly-line active — tap to chain points, double-tap or Finish to apply')
+    return true
+  }, [
+    lineCurveModeRef,
+    linePolylineSessionRef,
+    notify,
+    onShapeDragChange,
+    perfectAngleRef,
+    redrawLinePolylineSession,
+    setLinePolylineSession,
+    snapPointWithGuides,
+    strokeRef,
+  ])
+
   const performBucketFillAt = useCallback(
     (startPt: Point, endPt: Point, colorHex: string): void => {
       const current = historyRef.current.present
@@ -1354,6 +1425,7 @@ export function useStrokeEngine({
     continueStroke,
     continueStrokeSamples,
     finishStroke,
+    promoteLineStrokeToPolyline,
     performBucketFillAt,
   }
 }

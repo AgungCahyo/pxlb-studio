@@ -18,6 +18,7 @@ import {
   isBaseLayer,
   isLayerEffectivelyLocked,
   LAYER_BLEND_MODES,
+  renderLayerThumbnailRgba,
   type CelCoord,
   type LayerBlendMode,
 } from '../model'
@@ -43,6 +44,7 @@ interface TimelinePanelProps {
   readonly canPasteFrames: boolean
   readonly canPasteCels: boolean
   readonly dockPosition?: LayerPanelDockPosition
+  readonly layerOnly?: boolean
   readonly dockHeight?: number
   readonly sideWidth?: number
   readonly onResizeHeight?: (height: number) => void
@@ -204,6 +206,64 @@ type DropTarget =
 
 const FRAME_COL_PX = 32
 
+let thumbSourceCanvas: HTMLCanvasElement | null = null
+
+function LayerThumbnail({
+  documentModel,
+  layerId,
+  visualIndex,
+}: {
+  readonly documentModel: ProjectDocument
+  readonly layerId: Id
+  readonly visualIndex: number
+}) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const docW = Math.max(1, documentModel.canvas.width)
+  const docH = Math.max(1, documentModel.canvas.height)
+  const maxBox = 36
+  const scale = Math.min(maxBox / docW, maxBox / docH)
+  const displayW = Math.max(1, Math.round(docW * scale))
+  const displayH = Math.max(1, Math.round(docH * scale))
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (canvas === null) return
+    const rgba = renderLayerThumbnailRgba(documentModel, layerId, documentModel.activeFrameId)
+    if (thumbSourceCanvas === null) {
+      thumbSourceCanvas = document.createElement('canvas')
+    }
+    if (thumbSourceCanvas.width !== docW) thumbSourceCanvas.width = docW
+    if (thumbSourceCanvas.height !== docH) thumbSourceCanvas.height = docH
+    const srcCtx = thumbSourceCanvas.getContext('2d')
+    if (srcCtx === null) return
+    const imgData =
+      rgba.buffer instanceof ArrayBuffer && rgba.length === docW * docH * 4
+        ? new ImageData(rgba as Uint8ClampedArray<ArrayBuffer>, docW, docH)
+        : new ImageData(new Uint8ClampedArray(rgba), docW, docH)
+    srcCtx.putImageData(imgData, 0, 0)
+
+    if (canvas.width !== displayW) canvas.width = displayW
+    if (canvas.height !== displayH) canvas.height = displayH
+    const dstCtx = canvas.getContext('2d')
+    if (dstCtx === null) return
+    dstCtx.clearRect(0, 0, displayW, displayH)
+    dstCtx.imageSmoothingEnabled = false
+    dstCtx.drawImage(thumbSourceCanvas, 0, 0, displayW, displayH)
+  }, [documentModel, layerId, docW, docH, displayW, displayH])
+
+  return (
+    <span className="layer-thumb-wrap" aria-hidden="true">
+      <canvas
+        ref={canvasRef}
+        className="layer-thumb-canvas"
+        data-testid={`layer-thumb-${visualIndex}`}
+        width={displayW}
+        height={displayH}
+      />
+    </span>
+  )
+}
+
 export function TimelinePanel({
   open,
   documentModel,
@@ -215,6 +275,7 @@ export function TimelinePanel({
   canPasteFrames,
   canPasteCels,
   dockPosition = 'bottom',
+  layerOnly = false,
   dockHeight = 170,
   sideWidth = 296,
   onResizeHeight,
@@ -915,9 +976,10 @@ export function TimelinePanel({
 
   return (
     <aside
-      className={`layers-panel dock-panel ${dockPosition !== 'bottom' ? `dock-side dock-side-${dockPosition}` : ''} ${open ? 'open' : ''}`}
+      className={`layers-panel dock-panel ${dockPosition !== 'bottom' ? `dock-side dock-side-${dockPosition}` : ''} ${layerOnly ? 'layer-only' : ''} ${open ? 'open' : ''}`}
       data-testid="layers-panel"
       data-dock-position={dockPosition}
+      data-layer-only={layerOnly ? 'true' : 'false'}
     >
       {dockPosition === 'bottom' && open && onResizeHeight !== undefined ? (
         <div
@@ -1014,13 +1076,15 @@ export function TimelinePanel({
           if (!open) onToggleOpen()
         }}
       >
-        <span>Timeline & Layers</span>
+        <span>{layerOnly ? 'Layers' : 'Timeline & Layers'}</span>
         <span className="panel-count" data-testid="layer-count">
           {documentModel.rootLayerIds.length}
         </span>
-        <span className="panel-subcount tabular">
-          F{activeFrameIndex + 1}/{documentModel.frames.length}
-        </span>
+        {!layerOnly ? (
+          <span className="panel-subcount tabular">
+            F{activeFrameIndex + 1}/{documentModel.frames.length}
+          </span>
+        ) : null}
         <button
           type="button"
           className="mini-button"
@@ -1222,6 +1286,7 @@ export function TimelinePanel({
               </button>
             </div>
 
+            {!layerOnly ? (
             <div className="timeline-toolbar-group frames-bar">
               <button
                 type="button"
@@ -1454,6 +1519,7 @@ export function TimelinePanel({
                 </label>
               ) : null}
             </div>
+            ) : null}
           </div>
 
           <div className="timeline-matrix">
@@ -1510,13 +1576,14 @@ export function TimelinePanel({
                       : undefined
                   const supportsAutoLink =
                     layer.kind === 'raster' || layer.kind === 'tilemap' || layer.kind === 'magic'
+                  const activeFx = hasActiveLayerFx(layer)
 
                   return (
                     <div
                       key={layerId}
                       data-layer-id={layerId}
                       style={rowStyle}
-                      className={`layer-row ${active ? 'active' : ''} ${multiSelect && selected ? 'multi-selected' : ''} ${row.depth > 0 ? 'child-row' : ''} ${layer.colorTag != null ? 'has-color-tag' : ''} ${isBeingDragged ? 'dragging-row' : ''} ${dropClass}`}
+                      className={`layer-row ${layerOnly ? 'layer-only-row' : ''} ${!layer.visible ? 'layer-hidden' : ''} ${active ? 'active' : ''} ${multiSelect && selected ? 'multi-selected' : ''} ${row.depth > 0 ? 'child-row' : ''} ${layer.colorTag != null ? 'has-color-tag' : ''} ${isBeingDragged ? 'dragging-row' : ''} ${dropClass}`}
                       data-testid={`layer-row-${visualIndex}`}
                       onClick={() => {
                         setFrameContextMenuOpen(false)
@@ -1670,7 +1737,7 @@ export function TimelinePanel({
                         </button>
                       ) : null}
 
-                      {supportsAutoLink ? (
+                      {supportsAutoLink && !layerOnly ? (
                         <button
                           type="button"
                           className={`layer-autolink-btn ${layer.linkOnDuplicate ? 'active' : ''}`}
@@ -1694,6 +1761,14 @@ export function TimelinePanel({
                             <span className="autolink-dots" aria-hidden="true" />
                           )}
                         </button>
+                      ) : null}
+
+                      {layerOnly ? (
+                        <LayerThumbnail
+                          documentModel={documentModel}
+                          layerId={layerId}
+                          visualIndex={visualIndex}
+                        />
                       ) : null}
 
                       <div className="layer-info">
@@ -1757,6 +1832,13 @@ export function TimelinePanel({
                             MASK
                           </span>
                         ) : null}
+                        {layerOnly ? (
+                          <span className="layer-only-meta" data-testid={`layer-only-meta-${visualIndex}`}>
+                            {layer.blend} · {layer.opacity}%
+                            {!base && layer.alphaLock ? ' · α' : ''}
+                            {activeFx ? ' · FX' : ''}
+                          </span>
+                        ) : null}
                       </div>
 
                       <div className="layer-order">
@@ -1798,6 +1880,7 @@ export function TimelinePanel({
               </div>
             </div>
 
+            {!layerOnly ? (
             <div className="frames-column">
               {showingTimelineDropboxes ? (
                 <div className="frames-drag-dropboxes">
@@ -1978,57 +2061,62 @@ export function TimelinePanel({
                 ))}
               </div>
             </div>
+            ) : null}
           </div>
 
-          <FrameContextMenuPopover
-            open={frameContextMenuOpen}
-            selectedFrames={effectiveSelectedFrames}
-            selectedMinIndex={selectedFrameMinIdx}
-            selectedMaxIndex={selectedFrameMaxIdx}
-            totalFrames={documentModel.frames.length}
-            canPasteFrames={canPasteFrames}
-            onChangeDuration={onChangeFrameDuration}
-            onDuplicate={() => onDuplicateFrames(effectiveSelectedFrameIds)}
-            onCopy={() => onCopyFrames(effectiveSelectedFrameIds)}
-            onCut={() => onCutFrames(effectiveSelectedFrameIds)}
-            onPaste={() => onPasteFrames(documentModel.activeFrameId)}
-            onDelete={() => onDeleteFrames(effectiveSelectedFrameIds)}
-            onCreateTag={onCreateFrameTag}
-            onClose={() => setFrameContextMenuOpen(false)}
-          />
+          {!layerOnly ? (
+            <>
+              <FrameContextMenuPopover
+                open={frameContextMenuOpen}
+                selectedFrames={effectiveSelectedFrames}
+                selectedMinIndex={selectedFrameMinIdx}
+                selectedMaxIndex={selectedFrameMaxIdx}
+                totalFrames={documentModel.frames.length}
+                canPasteFrames={canPasteFrames}
+                onChangeDuration={onChangeFrameDuration}
+                onDuplicate={() => onDuplicateFrames(effectiveSelectedFrameIds)}
+                onCopy={() => onCopyFrames(effectiveSelectedFrameIds)}
+                onCut={() => onCutFrames(effectiveSelectedFrameIds)}
+                onPaste={() => onPasteFrames(documentModel.activeFrameId)}
+                onDelete={() => onDeleteFrames(effectiveSelectedFrameIds)}
+                onCreateTag={onCreateFrameTag}
+                onClose={() => setFrameContextMenuOpen(false)}
+              />
 
-          <FrameTagPopover
-            tag={editingTag}
-            frameCount={documentModel.frames.length}
-            onUpdateTag={onUpdateFrameTag}
-            onDeleteTag={(tagId) => {
-              onDeleteFrameTag(tagId)
-              if (activeTagId === tagId) onSelectTag(null)
-            }}
-            onClose={() => setEditingTagId(null)}
-          />
+              <FrameTagPopover
+                tag={editingTag}
+                frameCount={documentModel.frames.length}
+                onUpdateTag={onUpdateFrameTag}
+                onDeleteTag={(tagId) => {
+                  onDeleteFrameTag(tagId)
+                  if (activeTagId === tagId) onSelectTag(null)
+                }}
+                onClose={() => setEditingTagId(null)}
+              />
 
-          <CelContextMenuPopover
-            open={celContextMenuOpen}
-            primaryCel={primaryCelForMenu}
-            selectedCount={effectiveSelectedCels.length}
-            canShiftLeft={canShiftCelsLeft}
-            canShiftRight={canShiftCelsRight}
-            canLink={canLinkCels}
-            canUnlink={canUnlinkCels}
-            canPasteCels={canPasteCels}
-            onChangeCelOpacity={(opacity) => onChangeCelOpacity(effectiveSelectedCels, opacity)}
-            onChangeCelZIndex={(zIndex) => onChangeCelZIndex(effectiveSelectedCels, zIndex)}
-            onChangeCelCustomData={(data) => onChangeCelCustomData(effectiveSelectedCels, data)}
-            onShiftCels={(delta, swapping) => onShiftCels(effectiveSelectedCels, delta, swapping)}
-            onLinkCels={() => onLinkCels(effectiveSelectedCels)}
-            onUnlinkCels={() => onUnlinkCels(effectiveSelectedCels)}
-            onCopyCels={() => onCopyCels(effectiveSelectedCels)}
-            onCutCels={() => onCutCels(effectiveSelectedCels)}
-            onPasteCels={() => onPasteCels(effectiveSelectedCels)}
-            onDeleteCels={() => onDeleteCels(effectiveSelectedCels)}
-            onClose={() => setCelContextMenuOpen(false)}
-          />
+              <CelContextMenuPopover
+                open={celContextMenuOpen}
+                primaryCel={primaryCelForMenu}
+                selectedCount={effectiveSelectedCels.length}
+                canShiftLeft={canShiftCelsLeft}
+                canShiftRight={canShiftCelsRight}
+                canLink={canLinkCels}
+                canUnlink={canUnlinkCels}
+                canPasteCels={canPasteCels}
+                onChangeCelOpacity={(opacity) => onChangeCelOpacity(effectiveSelectedCels, opacity)}
+                onChangeCelZIndex={(zIndex) => onChangeCelZIndex(effectiveSelectedCels, zIndex)}
+                onChangeCelCustomData={(data) => onChangeCelCustomData(effectiveSelectedCels, data)}
+                onShiftCels={(delta, swapping) => onShiftCels(effectiveSelectedCels, delta, swapping)}
+                onLinkCels={() => onLinkCels(effectiveSelectedCels)}
+                onUnlinkCels={() => onUnlinkCels(effectiveSelectedCels)}
+                onCopyCels={() => onCopyCels(effectiveSelectedCels)}
+                onCutCels={() => onCutCels(effectiveSelectedCels)}
+                onPasteCels={() => onPasteCels(effectiveSelectedCels)}
+                onDeleteCels={() => onDeleteCels(effectiveSelectedCels)}
+                onClose={() => setCelContextMenuOpen(false)}
+              />
+            </>
+          ) : null}
         </div>
       ) : null}
 

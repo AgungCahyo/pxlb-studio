@@ -1,4 +1,5 @@
 import {
+  useEffect,
   useRef,
   type Dispatch,
   type MutableRefObject,
@@ -57,7 +58,7 @@ import {
   type ExtractedTile,
   type TilePlacementMode,
 } from '../tileset'
-import type { PerspectiveCorners } from '../pixquareTools'
+import { snapPointToPixelAngle, type PerspectiveCorners } from '../pixquareTools'
 import type { WorkspacePreferences } from '../components/SettingsModal'
 import type { WandOptions } from '../components/SelectionOptionsBar'
 import type { SymmetryGroup } from '../model'
@@ -65,11 +66,15 @@ import type { TileToolMode } from '../components/TilesetPanel'
 import type {
   GestureSession,
   LineCurveSession,
+  LinePolylineSession,
   PanSession,
   StrokeSession,
   TransformSession,
 } from '../config/workspaceDefaults'
 import { angleBetween, distance, midpoint } from '../utils/geometry'
+
+const QUICK_SHAPE_HOLD_MS = 450
+const QUICK_SHAPE_MOVE_TOLERANCE_PX = 5
 
 export interface TransformDragState {
   kind:
@@ -215,9 +220,13 @@ export interface UsePointerAndGestureControllerOptions {
   readonly selectedTileIdsRef: MutableRefObject<string[]>
   readonly setSelectedTileIds: Dispatch<SetStateAction<string[]>>
   readonly tilePlacementModeRef: MutableRefObject<TilePlacementMode>
+  readonly lineCurveModeRef: MutableRefObject<boolean>
+  readonly perfectAngleRef: MutableRefObject<boolean>
   readonly lineCurveSessionRef: MutableRefObject<LineCurveSession | null>
   readonly setLineCurveSession: Dispatch<SetStateAction<LineCurveSession | null>>
   readonly curveHandleDragRef: MutableRefObject<'c1' | 'c2' | null>
+  readonly linePolylineSessionRef: MutableRefObject<LinePolylineSession | null>
+  readonly setLinePolylineSession: Dispatch<SetStateAction<LinePolylineSession | null>>
   readonly transformSessionRef: MutableRefObject<TransformSession | null>
   readonly transformDragRef: MutableRefObject<TransformDragState | null>
   readonly setPointer: Dispatch<SetStateAction<Point | null>>
@@ -247,6 +256,11 @@ export interface UsePointerAndGestureControllerOptions {
   readonly commitPolygonSelection: (pts?: readonly Point[]) => void
   readonly redrawLineCurveSession: (session: LineCurveSession) => void
   readonly commitLineCurveSession: () => void
+  readonly redrawLinePolylineSession: (session: LinePolylineSession) => void
+  readonly appendLinePolylineVertex: (vertex: Point) => void
+  readonly commitLinePolylineSession: () => void
+  readonly cancelLinePolylineSession: () => void
+  readonly promoteLineStrokeToPolyline: () => boolean
   readonly updateTransformSession: (updater: (curr: TransformSession) => TransformSession) => void
   readonly commitTransformSession: () => void
   readonly snapPointWithGuides: (pt: Point, doc: ProjectDocument) => Point
@@ -311,9 +325,13 @@ export function usePointerAndGestureController({
   selectedTileIdsRef,
   setSelectedTileIds,
   tilePlacementModeRef,
+  lineCurveModeRef,
+  perfectAngleRef,
   lineCurveSessionRef,
   setLineCurveSession,
   curveHandleDragRef,
+  linePolylineSessionRef,
+  setLinePolylineSession,
   transformSessionRef,
   transformDragRef,
   setPointer,
@@ -343,6 +361,11 @@ export function usePointerAndGestureController({
   commitPolygonSelection,
   redrawLineCurveSession,
   commitLineCurveSession,
+  redrawLinePolylineSession,
+  appendLinePolylineVertex,
+  commitLinePolylineSession,
+  cancelLinePolylineSession,
+  promoteLineStrokeToPolyline,
   updateTransformSession,
   commitTransformSession,
   snapPointWithGuides,
@@ -393,6 +416,12 @@ export function usePointerAndGestureController({
   } | null>(null)
   const lastSingleTapRef = useRef<{ time: number; point: Point } | null>(null)
   const lastPointerRef = useRef<Point | null>(null)
+  const polylineActiveDragRef = useRef(false)
+  const quickShapeHoldRef = useRef<{
+    pointerId: number
+    anchorClient: Point
+    timer: number | null
+  } | null>(null)
   const tileStepCounterRef = useRef(0)
   const tileDragLastCellRef = useRef<string | null>(null)
   const tileStrokeSessionRef = useRef<{
@@ -424,6 +453,71 @@ export function usePointerAndGestureController({
     }
   }
 
+  function clearQuickShapeHoldTimer(): void {
+    const qs = quickShapeHoldRef.current
+    if (qs === null) return
+    if (qs.timer !== null) {
+      window.clearTimeout(qs.timer)
+      qs.timer = null
+    }
+    quickShapeHoldRef.current = null
+  }
+
+  function snapPolylineTarget(prevVertex: Point, rawPt: Point, doc: ProjectDocument): Point {
+    let nextPt = snapPointWithGuides(rawPt, doc)
+    if (perfectAngleRef.current) {
+      nextPt = snapPointToPixelAngle(prevVertex, nextPt)
+    }
+    return nextPt
+  }
+
+  function scheduleQuickShapeHold(pointerId: number, clientX: number, clientY: number): void {
+    clearQuickShapeHoldTimer()
+    const activeStroke = strokeRef.current
+    if (
+      activeStroke === null ||
+      activeStroke.tool !== 'line' ||
+      lineCurveModeRef.current ||
+      !(prefsRef.current.quickShapeHoldLine ?? true) ||
+      linePolylineSessionRef.current !== null ||
+      (activeStroke.last.x === activeStroke.origin.x &&
+        activeStroke.last.y === activeStroke.origin.y)
+    ) {
+      return
+    }
+    const timer = window.setTimeout(() => {
+      quickShapeHoldRef.current = null
+      const cur = strokeRef.current
+      if (
+        touchesRef.current.size > 1 ||
+        cur === null ||
+        cur.tool !== 'line' ||
+        lineCurveModeRef.current ||
+        !(prefsRef.current.quickShapeHoldLine ?? true) ||
+        linePolylineSessionRef.current !== null ||
+        (cur.last.x === cur.origin.x && cur.last.y === cur.origin.y)
+      ) {
+        return
+      }
+      if (promoteLineStrokeToPolyline()) {
+        polylineActiveDragRef.current = true
+        clearLongPressTimer()
+        longPressPickerRef.current = null
+      }
+    }, QUICK_SHAPE_HOLD_MS)
+    quickShapeHoldRef.current = {
+      pointerId,
+      anchorClient: { x: clientX, y: clientY },
+      timer,
+    }
+  }
+
+  useEffect(() => {
+    return () => {
+      clearQuickShapeHoldTimer()
+    }
+  }, [])
+
   function sampleQuickEyedropperAt(clientX: number, clientY: number): void {
     const pt = documentPoint({ clientX, clientY })
     if (!pixelInsideDocument(documentModel, pt)) return
@@ -436,6 +530,7 @@ export function usePointerAndGestureController({
   }
 
   function beginGesture(): void {
+    clearQuickShapeHoldTimer()
     if (strokeRef.current !== null) {
       strokeRef.current = null
       onCancelShapeDrag?.()
@@ -570,7 +665,11 @@ export function usePointerAndGestureController({
           repeatTimer: null,
           holdTriggered: false,
         }
-        if (prefsRef.current.longPressEyedropper) {
+        if (
+          prefsRef.current.longPressEyedropper &&
+          linePolylineSessionRef.current === null &&
+          lineCurveSessionRef.current === null
+        ) {
           clearLongPressTimer()
           const lpClient = { x: event.clientX, y: event.clientY }
           const lpTimer = window.setTimeout(() => {
@@ -651,7 +750,12 @@ export function usePointerAndGestureController({
         }
         return
       }
-    } else if (event.pointerType === 'pen' && prefsRef.current.longPressEyedropper) {
+    } else if (
+      event.pointerType === 'pen' &&
+      prefsRef.current.longPressEyedropper &&
+      linePolylineSessionRef.current === null &&
+      lineCurveSessionRef.current === null
+    ) {
       clearLongPressTimer()
       const lpClient = { x: event.clientX, y: event.clientY }
       const lpTimer = window.setTimeout(() => {
@@ -725,6 +829,33 @@ export function usePointerAndGestureController({
         setSelection(null)
       }
       setStatus('Pointer outside canvas')
+      return
+    }
+
+    if (linePolylineSessionRef.current !== null) {
+      const poly = linePolylineSessionRef.current
+      const lastVertex = poly.vertices[poly.vertices.length - 1]!
+      const snappedPt = snapPolylineTarget(lastVertex, point, poly.colorDocument)
+      if (event.detail >= 2) {
+        commitLinePolylineSession()
+        return
+      }
+      if (snappedPt.x === lastVertex.x && snappedPt.y === lastVertex.y) {
+        if (poly.vertices.length >= 3) {
+          commitLinePolylineSession()
+        } else {
+          polylineActiveDragRef.current = true
+          if (!event.currentTarget.hasPointerCapture(event.pointerId)) {
+            event.currentTarget.setPointerCapture(event.pointerId)
+          }
+        }
+        return
+      }
+      appendLinePolylineVertex(snappedPt)
+      polylineActiveDragRef.current = true
+      if (!event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.setPointerCapture(event.pointerId)
+      }
       return
     }
 
@@ -1233,6 +1364,45 @@ export function usePointerAndGestureController({
       return
     }
 
+    if (linePolylineSessionRef.current !== null) {
+      const poly = linePolylineSessionRef.current
+      const inside = pixelInsideDocument(poly.colorDocument, point)
+      if (polylineActiveDragRef.current && poly.vertices.length >= 2) {
+        const anchor = poly.vertices[poly.vertices.length - 2]!
+        const snappedPt = snapPolylineTarget(anchor, point, poly.colorDocument)
+        const prevTip = poly.vertices[poly.vertices.length - 1]!
+        if (snappedPt.x !== prevTip.x || snappedPt.y !== prevTip.y) {
+          const nextPoly: LinePolylineSession = {
+            ...poly,
+            vertices: [...poly.vertices.slice(0, -1), snappedPt],
+            hoverEnd: null,
+          }
+          linePolylineSessionRef.current = nextPoly
+          setLinePolylineSession(nextPoly)
+          redrawLinePolylineSession(nextPoly)
+        }
+        return
+      }
+      const anchor = poly.vertices[poly.vertices.length - 1]!
+      const nextHover = inside ? snapPolylineTarget(anchor, point, poly.colorDocument) : null
+      if (
+        (nextHover === null && poly.hoverEnd !== null) ||
+        (nextHover !== null &&
+          (poly.hoverEnd === null ||
+            poly.hoverEnd.x !== nextHover.x ||
+            poly.hoverEnd.y !== nextHover.y))
+      ) {
+        const nextPoly: LinePolylineSession = {
+          ...poly,
+          hoverEnd: nextHover,
+        }
+        linePolylineSessionRef.current = nextPoly
+        setLinePolylineSession(nextPoly)
+        redrawLinePolylineSession(nextPoly)
+      }
+      return
+    }
+
     if (transformDragRef.current !== null && transformSessionRef.current !== null) {
       const td = transformDragRef.current
       const dxDoc = point.x - td.startDoc.x
@@ -1520,10 +1690,38 @@ export function usePointerAndGestureController({
         }
       })
       continueStrokeSamples(strokeSamples)
+
+      const activeStroke = strokeRef.current
+      if (
+        activeStroke !== null &&
+        activeStroke.tool === 'line' &&
+        !lineCurveModeRef.current &&
+        (prefsRef.current.quickShapeHoldLine ?? true) &&
+        linePolylineSessionRef.current === null
+      ) {
+        if (
+          activeStroke.last.x === activeStroke.origin.x &&
+          activeStroke.last.y === activeStroke.origin.y
+        ) {
+          clearQuickShapeHoldTimer()
+        } else if (
+          quickShapeHoldRef.current === null ||
+          quickShapeHoldRef.current.pointerId !== event.pointerId ||
+          Math.hypot(
+            event.clientX - quickShapeHoldRef.current.anchorClient.x,
+            event.clientY - quickShapeHoldRef.current.anchorClient.y,
+          ) > QUICK_SHAPE_MOVE_TOLERANCE_PX
+        ) {
+          scheduleQuickShapeHold(event.pointerId, event.clientX, event.clientY)
+        }
+      } else {
+        clearQuickShapeHoldTimer()
+      }
     }
   }
 
   function handlePointerUp(event: ReactPointerEvent<HTMLElement>, cancelled: boolean): void {
+    clearQuickShapeHoldTimer()
     if (curveHandleDragRef.current !== null) {
       curveHandleDragRef.current = null
       if (event.currentTarget.hasPointerCapture(event.pointerId)) {
@@ -1640,7 +1838,9 @@ export function usePointerAndGestureController({
               Math.hypot(event.clientX - prev.point.x, event.clientY - prev.point.y) < 24
             ) {
               lastSingleTapRef.current = null
-              if (
+              if (linePolylineSessionRef.current !== null) {
+                commitLinePolylineSession()
+              } else if (
                 toolRef.current === 'selection' &&
                 selectionTypeRef.current === 'polygon' &&
                 polygonDraftRef.current.length >= 3
@@ -1683,6 +1883,13 @@ export function usePointerAndGestureController({
 
     if (polygonDraggingVertexRef.current) {
       polygonDraggingVertexRef.current = false
+    }
+
+    if (polylineActiveDragRef.current) {
+      polylineActiveDragRef.current = false
+      if (cancelled && linePolylineSessionRef.current !== null) {
+        cancelLinePolylineSession()
+      }
     }
 
     if (selectionStartRef.current !== null) {

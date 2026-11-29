@@ -11,7 +11,11 @@ import {
   createWorkingFromImmutable,
   type WorkingPixelBuffer,
 } from '@pxlb/engine'
-import type { LineCurveSession, TransformSession } from '../config/workspaceDefaults'
+import type {
+  LineCurveSession,
+  LinePolylineSession,
+  TransformSession,
+} from '../config/workspaceDefaults'
 import type { EditorHistory } from '../history'
 import {
   applySymmetryPoint,
@@ -20,10 +24,13 @@ import {
   clientToDocumentPosition,
   createLayerContentSelectionMask,
   createStrokeCompositor,
+  isBaseLayer,
   isLayerEffectivelyLocked,
   materializeCelForCanvasEdit,
+  polylinePoints,
   stampBrush,
   syncLinkedCelBuffer,
+  syncMatchingTilemapCells,
   type BrushMode,
   type DitherPattern,
   type EditorSelection,
@@ -35,6 +42,7 @@ import {
   type SymmetryGroup,
 } from '../model'
 import {
+  applyAutoAntiAliasing,
   applySelectionTransformToMaterializedCel,
   cubicBezierPoints,
   type PerspectiveCorners,
@@ -125,6 +133,8 @@ export interface UseOverlaySessionsParams {
   readonly lineCurveSessionRef: MutableRefObject<LineCurveSession | null>
   readonly setLineCurveSession: Dispatch<SetStateAction<LineCurveSession | null>>
   readonly curveHandleDragRef: MutableRefObject<'c1' | 'c2' | null>
+  readonly linePolylineSessionRef: MutableRefObject<LinePolylineSession | null>
+  readonly setLinePolylineSession: Dispatch<SetStateAction<LinePolylineSession | null>>
   readonly transformSessionRef: MutableRefObject<TransformSession | null>
   readonly setTransformSession: Dispatch<SetStateAction<TransformSession | null>>
   readonly transformDragRef: MutableRefObject<{
@@ -160,6 +170,8 @@ export function useOverlaySessions({
   lineCurveSessionRef,
   setLineCurveSession,
   curveHandleDragRef,
+  linePolylineSessionRef,
+  setLinePolylineSession,
   transformSessionRef,
   setTransformSession,
   transformDragRef,
@@ -356,6 +368,165 @@ export function useOverlaySessions({
     setStatus,
   ])
 
+  const redrawLinePolylineSession = useCallback(
+    (poly: LinePolylineSession): void => {
+      poly.working.copyFrom(poly.baseWorking)
+      poly.blendCtx?.touchedMask.fill(0)
+      const { width: docWidth, height: docHeight } = poly.colorDocument.canvas
+      const activeVertices =
+        poly.hoverEnd !== null ? [...poly.vertices, poly.hoverEnd] : poly.vertices
+      const samples = polylinePoints(activeVertices)
+      const stampTileWrap =
+        poly.tileWrap !== null
+          ? { tileWidth: poly.tileWrap.width, tileHeight: poly.tileWrap.height }
+          : null
+      const stampOpts = {
+        shape:
+          poly.brushMode === 'round' || poly.brushMode === 'dither'
+            ? poly.brushMode
+            : ('square' as const),
+        ditherPattern: poly.ditherPattern,
+        shading: poly.shadingMode,
+        selectionMask: poly.selectionMask,
+        blendCtx: poly.blendCtx,
+        actingAsEraser: poly.actingAsEraser,
+        tileWrap: stampTileWrap,
+        activeHex: poly.activeHex,
+        activeAlpha: poly.activeAlpha,
+        watercolor: poly.watercolor,
+      }
+      for (const sample of samples) {
+        paintWithSymmetry(
+          poly.working,
+          sample,
+          poly.brushSize,
+          poly.paletteIndex,
+          docWidth,
+          docHeight,
+          poly.blendCtx?.document.palette ?? poly.colorDocument.palette,
+          poly.opacity,
+          poly.alphaLock,
+          stampOpts,
+        )
+      }
+      if (
+        poly.isTilemapLayer &&
+        poly.tilemapConfig?.syncMatchingTiles &&
+        activeVertices.length > 0
+      ) {
+        syncMatchingTilemapCells(
+          poly.working,
+          poly.baseWorking,
+          docWidth,
+          docHeight,
+          poly.blendCtx?.document.palette ?? poly.colorDocument.palette,
+          poly.tilemapConfig,
+          activeVertices[0]!,
+          poly.tilemapContent,
+        )
+      }
+      if (poly.blendCtx !== undefined && poly.blendCtx.document !== poly.colorDocument) {
+        poly.colorDocument = poly.blendCtx.document
+      }
+      const palette = poly.blendCtx?.document.palette ?? poly.colorDocument.palette
+      poly.compositor.setPalette(palette)
+      renderCompositeToCanvas(poly.compositor.renderPreview())
+    },
+    [paintWithSymmetry, renderCompositeToCanvas],
+  )
+
+  const appendLinePolylineVertex = useCallback(
+    (vertex: Point): void => {
+      const poly = linePolylineSessionRef.current
+      if (poly === null) return
+      const next: LinePolylineSession = {
+        ...poly,
+        vertices: [...poly.vertices, vertex],
+        hoverEnd: vertex,
+      }
+      linePolylineSessionRef.current = next
+      setLinePolylineSession(next)
+      redrawLinePolylineSession(next)
+      setStatus(
+        `Poly-line: ${next.vertices.length} pts (tap next point, double-tap or Finish to apply)`,
+      )
+    },
+    [linePolylineSessionRef, redrawLinePolylineSession, setLinePolylineSession, setStatus],
+  )
+
+  const undoLinePolylineVertex = useCallback((): void => {
+    const poly = linePolylineSessionRef.current
+    if (poly === null) return
+    if (poly.vertices.length <= 2) {
+      setStatus('Poly-line requires at least 2 points')
+      return
+    }
+    const next: LinePolylineSession = {
+      ...poly,
+      vertices: poly.vertices.slice(0, -1),
+    }
+    linePolylineSessionRef.current = next
+    setLinePolylineSession(next)
+    redrawLinePolylineSession(next)
+    setStatus(`Poly-line: removed last point (${next.vertices.length} pts)`)
+  }, [linePolylineSessionRef, redrawLinePolylineSession, setLinePolylineSession, setStatus])
+
+  const commitLinePolylineSession = useCallback((): void => {
+    const poly = linePolylineSessionRef.current
+    if (poly === null) return
+    const finalized: LinePolylineSession = {
+      ...poly,
+      hoverEnd: null,
+    }
+    redrawLinePolylineSession(finalized)
+    setLinePolylineSession(null)
+    linePolylineSessionRef.current = null
+    let finalDoc = finalized.blendCtx?.document ?? finalized.colorDocument
+    if (finalized.strokeAutoAa && !finalized.actingAsEraser) {
+      const aaRes = applyAutoAntiAliasing(
+        finalized.working,
+        finalDoc.canvas.width,
+        finalDoc.canvas.height,
+        finalDoc,
+        { corners: ['tl', 'tr', 'bl', 'br'], intensity: 55 },
+        isBaseLayer(finalDoc, historyRef.current.present.activeLayerId),
+        finalized.selectionMask,
+      )
+      finalDoc = aaRes.document
+    }
+    const nextDocument = syncLinkedCelBuffer(
+      finalDoc,
+      finalized.celId,
+      commitWorkingBuffer(finalized.working),
+      { offsetX: 0, offsetY: 0, offCanvasPixels: finalized.preservedOffCanvas },
+    )
+    commitDocument(
+      { ...historyRef.current.present, document: nextDocument },
+      'Poly-line',
+    )
+  }, [
+    commitDocument,
+    historyRef,
+    linePolylineSessionRef,
+    redrawLinePolylineSession,
+    setLinePolylineSession,
+  ])
+
+  const cancelLinePolylineSession = useCallback((): void => {
+    const poly = linePolylineSessionRef.current
+    if (poly === null) return
+    setLinePolylineSession(null)
+    linePolylineSessionRef.current = null
+    renderCompositeToCanvas(composite)
+    setStatus('Poly-line cancelled')
+  }, [
+    composite,
+    linePolylineSessionRef,
+    renderCompositeToCanvas,
+    setLinePolylineSession,
+    setStatus,
+  ])
+
   const redrawTransformSession = useCallback(
     (tr: TransformSession): void => {
       const current = historyRef.current.present
@@ -530,6 +701,11 @@ export function useOverlaySessions({
     redrawLineCurveSession,
     commitLineCurveSession,
     cancelLineCurveSession,
+    redrawLinePolylineSession,
+    appendLinePolylineVertex,
+    undoLinePolylineVertex,
+    commitLinePolylineSession,
+    cancelLinePolylineSession,
     redrawTransformSession,
     updateTransformSession,
     enterTransformMode,

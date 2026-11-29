@@ -1,5 +1,9 @@
 import type { PointerEvent as ReactPointerEvent } from 'react'
-import type { LineCurveSession, TransformSession } from '../../config/workspaceDefaults'
+import type {
+  LineCurveSession,
+  LinePolylineSession,
+  TransformSession,
+} from '../../config/workspaceDefaults'
 import {
   selectionMaskToSvgPath,
   type EditorSelection,
@@ -41,6 +45,7 @@ export interface CanvasViewportOverlaysProps {
   readonly selectedSymGroup: SymmetryGroup | undefined
   readonly symmetrySegments: (group: SymmetryGroup) => SymmetrySegment[]
   readonly lineCurveSession: LineCurveSession | null
+  readonly linePolylineSession: LinePolylineSession | null
   readonly transformSession: TransformSession | null
   readonly onStartSymKnobDrag: (
     id: number,
@@ -53,6 +58,9 @@ export interface CanvasViewportOverlaysProps {
   ) => void
   readonly onCommitLineCurveSession: () => void
   readonly onCancelLineCurveSession: () => void
+  readonly onUndoLinePolylinePoint: () => void
+  readonly onCommitLinePolylineSession: () => void
+  readonly onCancelLinePolylineSession: () => void
   readonly onStartTransformDrag: (
     kind: TransformDragKind,
     event: ReactPointerEvent<HTMLElement>,
@@ -78,11 +86,15 @@ export function CanvasViewportOverlays({
   selectedSymGroup,
   symmetrySegments,
   lineCurveSession,
+  linePolylineSession,
   transformSession,
   onStartSymKnobDrag,
   onStartCurveHandleDrag,
   onCommitLineCurveSession,
   onCancelLineCurveSession,
+  onUndoLinePolylinePoint,
+  onCommitLinePolylineSession,
+  onCancelLinePolylineSession,
   onStartTransformDrag,
   onUpdateTransformSession,
   onCommitTransformSession,
@@ -301,6 +313,80 @@ export function CanvasViewportOverlays({
               className="button"
               data-testid="curve-cancel"
               onClick={onCancelLineCurveSession}
+            >
+              Cancel
+            </button>
+          </div>
+        </>
+      ) : null}
+
+      {linePolylineSession !== null ? (
+        <>
+          <svg
+            className="polygon-preview-svg polyline-overlay-svg"
+            viewBox={`0 0 ${width} ${height}`}
+            data-testid="polyline-overlay"
+            aria-hidden="true"
+          >
+            <polyline
+              points={linePolylineSession.vertices.map((p) => `${p.x + 0.5},${p.y + 0.5}`).join(' ')}
+            />
+            {linePolylineSession.hoverEnd !== null ? (
+              <line
+                className="polygon-rubber"
+                x1={linePolylineSession.vertices[linePolylineSession.vertices.length - 1]!.x + 0.5}
+                y1={linePolylineSession.vertices[linePolylineSession.vertices.length - 1]!.y + 0.5}
+                x2={linePolylineSession.hoverEnd.x + 0.5}
+                y2={linePolylineSession.hoverEnd.y + 0.5}
+              />
+            ) : null}
+            {linePolylineSession.vertices.map((pt, idx) => (
+              <circle
+                key={`${idx}-${pt.x}-${pt.y}`}
+                className={
+                  idx === linePolylineSession.vertices.length - 1 ? 'polygon-first-ready' : undefined
+                }
+                data-testid={`polyline-vertex-${idx}`}
+                cx={pt.x + 0.5}
+                cy={pt.y + 0.5}
+                r={
+                  idx === linePolylineSession.vertices.length - 1
+                    ? 3.5 / Math.max(1, renderedZoom)
+                    : 2.5 / Math.max(1, renderedZoom)
+                }
+              />
+            ))}
+          </svg>
+          <div
+            className="polyline-toolbar bevel-panel"
+            data-testid="polyline-toolbar"
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            <span className="tabular" data-testid="polyline-point-count">
+              {linePolylineSession.vertices.length} pts
+            </span>
+            <button
+              type="button"
+              className="button"
+              data-testid="polyline-undo-point"
+              disabled={linePolylineSession.vertices.length <= 2}
+              onClick={onUndoLinePolylinePoint}
+            >
+              Undo Pt
+            </button>
+            <button
+              type="button"
+              className="button button-accent"
+              data-testid="polyline-apply"
+              onClick={onCommitLinePolylineSession}
+            >
+              Finish
+            </button>
+            <button
+              type="button"
+              className="button"
+              data-testid="polyline-cancel"
+              onClick={onCancelLinePolylineSession}
             >
               Cancel
             </button>

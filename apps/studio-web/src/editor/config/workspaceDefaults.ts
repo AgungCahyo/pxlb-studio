@@ -7,6 +7,8 @@ import type {
 } from '@pxlb/document'
 import type { WorkingPixelBuffer } from '@pxlb/engine'
 import type { LayerPanelDockPosition, WorkspacePreferences } from '../components/SettingsModal'
+import type { ShortcutActionId } from './keyboardShortcuts'
+import { normalizeKeyboardShortcutsPref } from './keyboardShortcuts'
 import type { IconName } from '../icons'
 import type {
   BrushMode,
@@ -88,6 +90,35 @@ export interface LineCurveSession {
   c2: Point
 }
 
+export interface LinePolylineSession {
+  readonly celId: Id
+  readonly working: WorkingPixelBuffer
+  readonly baseWorking: WorkingPixelBuffer
+  readonly preservedOffCanvas: readonly OffCanvasPixel[]
+  colorDocument: ProjectDocument
+  readonly compositor: StrokeCompositor
+  readonly blendCtx: StrokeOpacityBlendContext | undefined
+  readonly paletteIndex: number
+  readonly activeHex: string
+  readonly activeAlpha: number
+  readonly watercolor: boolean
+  readonly brushMode: BrushMode
+  readonly brushSize: number
+  readonly opacity: number
+  readonly actingAsEraser: boolean
+  readonly alphaLock: boolean
+  readonly strokeAutoAa: boolean
+  readonly isTilemapLayer: boolean
+  readonly tilemapConfig: TilemapLayerConfig | null
+  readonly tilemapContent: TilemapContent | null
+  readonly tileWrap: { readonly width: number; readonly height: number } | null
+  readonly selectionMask: Uint8Array | null
+  readonly ditherPattern: DitherPattern
+  readonly shadingMode: ShadingMode
+  vertices: Point[]
+  hoverEnd: Point | null
+}
+
 export interface TransformSession {
   readonly celId: Id
   readonly selection: EditorSelection
@@ -150,18 +181,55 @@ export function normalizeLayerPanelPosition(value: unknown): LayerPanelDockPosit
   return value === 'left' || value === 'right' || value === 'bottom' ? value : 'bottom'
 }
 
+export function normalizeLayerOnlyPanel(value: unknown): boolean {
+  return value === true
+}
+
+export function normalizeQuickShapeHoldLine(value: unknown): boolean {
+  return typeof value === 'boolean' ? value : true
+}
+
+export function resolveEffectiveLayerDockPosition(
+  prefs: Pick<WorkspacePreferences, 'layerPanelPosition' | 'layerOnlyPanel' | 'leftHanded'>,
+): LayerPanelDockPosition {
+  const pos = normalizeLayerPanelPosition(prefs.layerPanelPosition)
+  if (!prefs.layerOnlyPanel) return pos
+  if (pos === 'left' || pos === 'right') return pos
+  return prefs.leftHanded ? 'left' : 'right'
+}
+
 export function normalizeWorkspacePrefs(prefs: WorkspacePreferences): WorkspacePreferences {
   const normalizedPos = normalizeLayerPanelPosition(prefs.layerPanelPosition)
-  if (normalizedPos === prefs.layerPanelPosition) return prefs
+  const normalizedLayerOnly = normalizeLayerOnlyPanel(prefs.layerOnlyPanel)
+  const normalizedQuickShapeHoldLine = normalizeQuickShapeHoldLine(prefs.quickShapeHoldLine)
+  const normalizedShortcuts = normalizeKeyboardShortcutsPref(prefs.keyboardShortcuts)
+  const currentShortcuts = prefs.keyboardShortcuts ?? {}
+  const sameShortcuts =
+    Object.keys(normalizedShortcuts).length === Object.keys(currentShortcuts).length &&
+    (Object.keys(normalizedShortcuts) as ShortcutActionId[]).every(
+      (k) => normalizedShortcuts[k] === currentShortcuts[k],
+    )
+  if (
+    normalizedPos === prefs.layerPanelPosition &&
+    normalizedLayerOnly === prefs.layerOnlyPanel &&
+    normalizedQuickShapeHoldLine === prefs.quickShapeHoldLine &&
+    sameShortcuts
+  ) {
+    return prefs
+  }
   return {
     ...prefs,
     layerPanelPosition: normalizedPos,
+    layerOnlyPanel: normalizedLayerOnly,
+    quickShapeHoldLine: normalizedQuickShapeHoldLine,
+    keyboardShortcuts: normalizedShortcuts,
   }
 }
 
 export const DEFAULT_PREFS: WorkspacePreferences = {
   theme: 'retro-dark',
   layerPanelPosition: 'bottom',
+  layerOnlyPanel: false,
   leftHanded: false,
   autoSave: true,
   showToasts: true,
@@ -180,6 +248,8 @@ export const DEFAULT_PREFS: WorkspacePreferences = {
   threeFingerSlide: 'size-opacity',
   swipeNavigateFrames: true,
   longPressEyedropper: true,
+  quickShapeHoldLine: true,
+  keyboardShortcuts: {},
   pencilSqueezeMode: 'tool-customization',
   pencilDoubleTapAction: 'eraser',
   pressureSizeEnabled: true,
