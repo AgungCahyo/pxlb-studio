@@ -50,7 +50,16 @@ function base64ToUint8(base64: string): Uint8Array {
   }
   return bytes
 }
-import { encodePng } from './export'
+import { scaleRgbaNearest } from './export'
+import {
+  decodePngRgbaBytes,
+  decodeTaggedJsonBytes,
+  decodeZipArchive,
+  encodeRgbaPngBytes,
+  encodeTaggedJsonBytes,
+  encodeZipArchive,
+  type ZipArchiveEntry,
+} from './formats'
 import {
   clearWorkingPixel,
   hexToRgb,
@@ -528,18 +537,80 @@ export function floodFillTileGridWithPlacement(
   return { changed, stepsUsed, placedCells }
 }
 
-export async function exportTilesetPngBlob(
+export type TilesetExportFormat = 'pxts' | 'png'
+
+export interface TilesetExportOptions {
+  readonly format: TilesetExportFormat
+  readonly individualPngs: boolean
+  readonly scale: number
+  readonly borderPadding: number
+  readonly innerPadding: number
+  readonly indicesStartAtZero?: boolean
+}
+
+export const DEFAULT_TILESET_EXPORT_OPTIONS: TilesetExportOptions = {
+  format: 'png',
+  individualPngs: false,
+  scale: 1,
+  borderPadding: 0,
+  innerPadding: 0,
+}
+
+export function clampTilesetExportScale(scale: number): number {
+  if (!Number.isFinite(scale)) return 1
+  return Math.max(1, Math.min(16, Math.round(scale)))
+}
+
+export function clampTilesetExportPadding(padding: number): number {
+  if (!Number.isFinite(padding)) return 0
+  return Math.max(0, Math.min(64, Math.round(padding)))
+}
+
+function extractedTileToRgbaBuffer(tile: ExtractedTile, doc: ProjectDocument): Uint8ClampedArray {
+  const tw = Math.max(1, tile.tileWidth)
+  const th = Math.max(1, tile.tileHeight)
+  const rgba = new Uint8ClampedArray(tw * th * 4)
+  for (let i = 0; i < tw * th; i += 1) {
+    if (tile.rgbaData !== undefined) {
+      const a = tile.rgbaData[i * 4 + 3] ?? 0
+      if (a === 0) continue
+      rgba[i * 4] = tile.rgbaData[i * 4] ?? 0
+      rgba[i * 4 + 1] = tile.rgbaData[i * 4 + 1] ?? 0
+      rgba[i * 4 + 2] = tile.rgbaData[i * 4 + 2] ?? 0
+      rgba[i * 4 + 3] = a
+    } else {
+      const palIdx = tile.indices[i] ?? 0
+      if (palIdx === 0) continue
+      const rgb = hexToRgb(doc.palette.colors[palIdx] ?? '#000000')
+      rgba[i * 4] = rgb.r
+      rgba[i * 4 + 1] = rgb.g
+      rgba[i * 4 + 2] = rgb.b
+      rgba[i * 4 + 3] = 255
+    }
+  }
+  return rgba
+}
+
+export function computeTilesetSheetDimensions(
   tiles: readonly ExtractedTile[],
-  doc: ProjectDocument,
   columns = 8,
   gridCells?: readonly TilesetGridCell[],
-): Promise<Blob> {
+  options?: Pick<Partial<TilesetExportOptions>, 'scale' | 'borderPadding' | 'innerPadding'>,
+): {
+  readonly width: number
+  readonly height: number
+  readonly columns: number
+  readonly rows: number
+  readonly tileCount: number
+  readonly tileWidth: number
+  readonly tileHeight: number
+} {
   const activeTiles =
     gridCells !== undefined
       ? gridCells.filter((c): c is Extract<TilesetGridCell, { kind: 'tile' }> => c.kind === 'tile').map((c) => c.tile)
       : tiles
   if (activeTiles.length === 0) {
-    return encodePng(new Uint8ClampedArray(4), 1, 1)
+    return { width: 1, height: 1, columns: 1, rows: 1, tileCount: 0, tileWidth: 8, tileHeight: 8 }
   }
   const tw = activeTiles[0]!.tileWidth
   const th = activeTiles[0]!.tileHeight
@@ -547,19 +618,62 @@ export async function exportTilesetPngBlob(
   const cols =
     gridCells !== undefined
       ? clampTilesPerRow(columns)
-      : Math.max(1, Math.min(totalSlots, columns))
+      : Math.max(1, Math.min(totalSlots, clampTilesPerRow(columns)))
   const rows = Math.max(1, Math.ceil(totalSlots / cols))
-  const outW = cols * tw
-  const outH = rows * th
-  const rgba = new Uint8ClampedArray(outW * outH * 4)
+  const padOut = clampTilesetExportPadding(options?.borderPadding ?? 0)
+  const padIn = clampTilesetExportPadding(options?.innerPadding ?? 0)
+  const scale = clampTilesetExportScale(options?.scale ?? 1)
+  const baseW = Math.max(1, padOut * 2 + cols * tw + Math.max(0, cols - 1) * padIn)
+  const baseH = Math.max(1, padOut * 2 + rows * th + Math.max(0, rows - 1) * padIn)
+  return {
+    width: baseW * scale,
+    height: baseH * scale,
+    columns: cols,
+    rows,
+    tileCount: activeTiles.length,
+    tileWidth: tw,
+    tileHeight: th,
+  }
+}
+
+export function composeTilesetSheetRgba(
+  tiles: readonly ExtractedTile[],
+  doc: ProjectDocument,
+  columns = 8,
+  gridCells?: readonly TilesetGridCell[],
+  options?: Pick<Partial<TilesetExportOptions>, 'scale' | 'borderPadding' | 'innerPadding'>,
+): { readonly pixels: Uint8ClampedArray; readonly width: number; readonly height: number } {
+  const activeTiles =
+    gridCells !== undefined
+      ? gridCells.filter((c): c is Extract<TilesetGridCell, { kind: 'tile' }> => c.kind === 'tile').map((c) => c.tile)
+      : tiles
+  if (activeTiles.length === 0) {
+    return { pixels: new Uint8ClampedArray(4), width: 1, height: 1 }
+  }
+  const tw = activeTiles[0]!.tileWidth
+  const th = activeTiles[0]!.tileHeight
+  const totalSlots = gridCells !== undefined ? gridCells.length : tiles.length
+  const cols =
+    gridCells !== undefined
+      ? clampTilesPerRow(columns)
+      : Math.max(1, Math.min(totalSlots, clampTilesPerRow(columns)))
+  const rows = Math.max(1, Math.ceil(totalSlots / cols))
+  const padOut = clampTilesetExportPadding(options?.borderPadding ?? 0)
+  const padIn = clampTilesetExportPadding(options?.innerPadding ?? 0)
+  const scale = clampTilesetExportScale(options?.scale ?? 1)
+  const baseW = Math.max(1, padOut * 2 + cols * tw + Math.max(0, cols - 1) * padIn)
+  const baseH = Math.max(1, padOut * 2 + rows * th + Math.max(0, rows - 1) * padIn)
+  const rgba = new Uint8ClampedArray(baseW * baseH * 4)
 
   const paintTileAt = (tile: ExtractedTile, slotIdx: number) => {
     const gx = slotIdx % cols
     const gy = Math.floor(slotIdx / cols)
+    const ox = padOut + gx * (tw + padIn)
+    const oy = padOut + gy * (th + padIn)
     for (let y = 0; y < th; y += 1) {
       for (let x = 0; x < tw; x += 1) {
         const cellOff = y * tw + x
-        const outOff = ((gy * th + y) * outW + (gx * tw + x)) * 4
+        const outOff = ((oy + y) * baseW + (ox + x)) * 4
         if (tile.rgbaData !== undefined) {
           const a = tile.rgbaData[cellOff * 4 + 3] ?? 0
           if (a === 0) continue
@@ -592,7 +706,160 @@ export async function exportTilesetPngBlob(
     })
   }
 
-  return encodePng(rgba, outW, outH)
+  return scaleRgbaNearest(rgba, baseW, baseH, scale)
+}
+
+export async function exportTilesetPngBlob(
+  tiles: readonly ExtractedTile[],
+  doc: ProjectDocument,
+  columns = 8,
+  gridCells?: readonly TilesetGridCell[],
+  options?: Pick<Partial<TilesetExportOptions>, 'scale' | 'borderPadding' | 'innerPadding'>,
+): Promise<Blob> {
+  const composed = composeTilesetSheetRgba(tiles, doc, columns, gridCells, options)
+  const bytes = encodeRgbaPngBytes(composed.pixels, composed.width, composed.height)
+  return new Blob([new Uint8Array(bytes)], { type: 'image/png' })
+}
+
+export function buildIndividualTilePngEntries(
+  tiles: readonly ExtractedTile[],
+  doc: ProjectDocument,
+  options?: Pick<Partial<TilesetExportOptions>, 'scale' | 'indicesStartAtZero'>,
+): ZipArchiveEntry[] {
+  const scale = clampTilesetExportScale(options?.scale ?? 1)
+  const startAtZero = Boolean(options?.indicesStartAtZero)
+  return tiles.map((tile, idx) => {
+    const rawRgba = extractedTileToRgbaBuffer(tile, doc)
+    const scaled = scaleRgbaNearest(rawRgba, tile.tileWidth, tile.tileHeight, scale)
+    const pngBytes = encodeRgbaPngBytes(scaled.pixels, scaled.width, scaled.height)
+    const displayNum = startAtZero ? idx : idx + 1
+    return {
+      name: `tile-${String(displayNum).padStart(3, '0')}.png`,
+      data: pngBytes,
+    }
+  })
+}
+
+export function exportTilesetIndividualPngsZipBlob(
+  tiles: readonly ExtractedTile[],
+  doc: ProjectDocument,
+  options?: Pick<Partial<TilesetExportOptions>, 'scale' | 'indicesStartAtZero'>,
+): Blob {
+  const entries = buildIndividualTilePngEntries(tiles, doc, options)
+  const zipBytes = encodeZipArchive(entries)
+  return new Blob([new Uint8Array(zipBytes)], { type: 'application/zip' })
+}
+
+export interface PxtsSerializedTile {
+  readonly id: number
+  readonly pixelsBase64: string
+  readonly rgbaBase64: string
+  readonly signature?: string
+}
+
+export interface PxtsTilesetPayload {
+  readonly version: 1
+  readonly id: string
+  readonly name: string
+  readonly tileWidth: number
+  readonly tileHeight: number
+  readonly tilesPerRow: number
+  readonly arrangement: TilesetArrangement
+  readonly layoutSlots?: readonly (number | null)[]
+  readonly gridColor?: string
+  readonly colorMode: ProjectDocument['colorMode']
+  readonly paletteColors: readonly string[]
+  readonly tiles: readonly PxtsSerializedTile[]
+}
+
+export function encodeTilesetPxtsBytes(doc: ProjectDocument, layerId: Id): Uint8Array {
+  const layer = doc.layers[layerId]
+  if (layer === undefined || layer.kind !== 'tilemap') {
+    throw new Error('Selected layer is not a tilemap layer')
+  }
+  const ensured = ensureTilesetForTilemapLayer(doc, layerId)
+  const workingDoc = ensured.document
+  const ts = ensured.tileset
+  const tiles: PxtsSerializedTile[] = ts.tiles.map((tile, idx) => {
+    const extracted = tilesetTileToExtractedTile(tile, idx, workingDoc, ts.tileWidth, ts.tileHeight)
+    const rgba = extracted.rgbaData ?? extractedTileToRgbaBuffer(extracted, workingDoc)
+    return {
+      id: tile.id,
+      pixelsBase64: tile.pixels,
+      rgbaBase64: uint8ToBase64(new Uint8Array(rgba.buffer, rgba.byteOffset, rgba.byteLength)),
+      ...(tile.signature !== undefined ? { signature: tile.signature } : {}),
+    }
+  })
+
+  const payload: PxtsTilesetPayload = {
+    version: 1,
+    id: ts.id,
+    name: sanitizeTilesetName(ts.name, `${layer.name} Tiles`),
+    tileWidth: ts.tileWidth,
+    tileHeight: ts.tileHeight,
+    tilesPerRow: clampTilesPerRow(ts.tilesPerRow ?? DEFAULT_TILESET_COLUMNS),
+    arrangement: ts.arrangement ?? 'packed',
+    ...(ts.layoutSlots !== undefined ? { layoutSlots: [...ts.layoutSlots] } : {}),
+    ...(ts.gridColor !== undefined ? { gridColor: ts.gridColor } : {}),
+    colorMode: workingDoc.colorMode,
+    paletteColors: [...workingDoc.palette.colors],
+    tiles,
+  }
+  return encodeTaggedJsonBytes('PXTS', payload)
+}
+
+export function decodeTilesetPxtsBytes(bytes: Uint8Array): PxtsTilesetPayload {
+  const parsed = decodeTaggedJsonBytes(bytes, 'PXTS') as Partial<PxtsTilesetPayload> | null
+  if (
+    parsed === null ||
+    typeof parsed !== 'object' ||
+    typeof parsed.tileWidth !== 'number' ||
+    typeof parsed.tileHeight !== 'number' ||
+    !Array.isArray(parsed.tiles)
+  ) {
+    throw new Error('Invalid .pxts tileset file')
+  }
+
+  const tileWidth = Math.max(1, Math.min(64, Math.round(parsed.tileWidth)))
+  const tileHeight = Math.max(1, Math.min(64, Math.round(parsed.tileHeight)))
+  const arrangement: TilesetArrangement = parsed.arrangement === 'anywhere' ? 'anywhere' : 'packed'
+  const paletteColors = Array.isArray(parsed.paletteColors)
+    ? parsed.paletteColors.filter((c): c is string => typeof c === 'string')
+    : []
+  const tiles: PxtsSerializedTile[] = parsed.tiles
+    .filter((t): t is PxtsSerializedTile => Boolean(t && typeof t === 'object'))
+    .map((t, idx) => ({
+      id: typeof t.id === 'number' && Number.isFinite(t.id) ? t.id : idx,
+      pixelsBase64: typeof t.pixelsBase64 === 'string' ? t.pixelsBase64 : '',
+      rgbaBase64: typeof t.rgbaBase64 === 'string' ? t.rgbaBase64 : '',
+      ...(typeof t.signature === 'string' ? { signature: t.signature } : {}),
+    }))
+
+  return {
+    version: 1,
+    id: typeof parsed.id === 'string' && parsed.id.length > 0 ? parsed.id : createId('tileset'),
+    name: sanitizeTilesetName(typeof parsed.name === 'string' ? parsed.name : 'Tileset'),
+    tileWidth,
+    tileHeight,
+    tilesPerRow: clampTilesPerRow(parsed.tilesPerRow ?? DEFAULT_TILESET_COLUMNS),
+    arrangement,
+    ...(Array.isArray(parsed.layoutSlots)
+      ? {
+          layoutSlots: parsed.layoutSlots.map((slot) =>
+            typeof slot === 'number' && Number.isFinite(slot) ? slot : null,
+          ),
+        }
+      : {}),
+    ...(typeof parsed.gridColor === 'string' ? { gridColor: parsed.gridColor } : {}),
+    colorMode: parsed.colorMode === 'indexed8' ? 'indexed8' : 'rgba8',
+    paletteColors,
+    tiles,
+  }
+}
+
+export function exportTilesetPxtsBlob(doc: ProjectDocument, layerId: Id): Blob {
+  const bytes = encodeTilesetPxtsBytes(doc, layerId)
+  return new Blob([new Uint8Array(bytes)], { type: 'application/octet-stream' })
 }
 
 export function convertRasterLayerToTilemap(
@@ -1511,48 +1778,76 @@ export function updateTilemapGridDimensions(
   const updated = setLayerMetadata(doc, layerId, {
     tilemapConfig: { ...prevCfg, tileWidth: tw, tileHeight: th },
   })
+  if (layer.tilesetId === undefined) {
+    return updated
+  }
   return ensureTilesetForTilemapLayer(updated, layerId).document
 }
 
-/** Slice an RGBA image into tileWidth × tileHeight tiles and append unique non-empty tiles to the layer's TilesetAsset. */
-export function importTilesetFromRgba(
-  doc: ProjectDocument,
-  layerId: Id,
+export interface TilesetSheetSliceOptions {
+  readonly offsetX?: number
+  readonly offsetY?: number
+  readonly tileWidth?: number
+  readonly tileHeight?: number
+  readonly horizontalPadding?: number
+  readonly verticalPadding?: number
+  readonly skipEmpty?: boolean
+  readonly skipDuplicates?: boolean
+  readonly replaceExisting?: boolean
+}
+
+export interface SlicedTilesetCell {
+  readonly gx: number
+  readonly gy: number
+  readonly x: number
+  readonly y: number
+  readonly width: number
+  readonly height: number
+  readonly rgbaData: Uint8ClampedArray
+  readonly hasPixels: boolean
+}
+
+export function sliceTilesetRgbaGrid(
   rgba: Uint8ClampedArray,
   imageWidth: number,
   imageHeight: number,
-): { document: ProjectDocument; addedCount: number } {
-  const layer = doc.layers[layerId]
-  if (layer === undefined || layer.kind !== 'tilemap') {
-    return { document: doc, addedCount: 0 }
-  }
-  const ensured = ensureTilesetForTilemapLayer(doc, layerId)
-  const tileset = ensured.tileset
-  const tw = Math.max(1, tileset.tileWidth)
-  const th = Math.max(1, tileset.tileHeight)
-  const cols = Math.floor(imageWidth / tw)
-  const rows = Math.floor(imageHeight / th)
-  if (cols <= 0 || rows <= 0) {
-    return { document: ensured.document, addedCount: 0 }
-  }
+  options: Pick<
+    TilesetSheetSliceOptions,
+    'offsetX' | 'offsetY' | 'tileWidth' | 'tileHeight' | 'horizontalPadding' | 'verticalPadding'
+  > = {},
+): {
+  readonly columns: number
+  readonly rows: number
+  readonly tileWidth: number
+  readonly tileHeight: number
+  readonly cells: SlicedTilesetCell[]
+} {
+  const imgW = Math.max(0, Math.floor(imageWidth))
+  const imgH = Math.max(0, Math.floor(imageHeight))
+  const tw = Math.max(1, Math.min(256, Math.round(options.tileWidth ?? 8)))
+  const th = Math.max(1, Math.min(256, Math.round(options.tileHeight ?? 8)))
+  const offX = Math.max(0, Math.round(options.offsetX ?? 0))
+  const offY = Math.max(0, Math.round(options.offsetY ?? 0))
+  const padX = Math.max(0, Math.round(options.horizontalPadding ?? 0))
+  const padY = Math.max(0, Math.round(options.verticalPadding ?? 0))
 
-  const seenSigs = new Set<string>(
-    tileset.tiles.map((t) => computeAssetTileSignature(t, ensured.document, tw, th)),
-  )
-  const nextTiles = [...tileset.tiles]
-  let nextTileId = tileset.tiles.reduce((m, t) => Math.max(m, t.id), -1) + 1
-  let addedCount = 0
+  const stepX = tw + padX
+  const stepY = th + padY
+  const cols = imgW >= offX + tw ? Math.floor((imgW - offX - tw) / stepX) + 1 : 0
+  const rows = imgH >= offY + th ? Math.floor((imgH - offY - th) / stepY) + 1 : 0
+  const cells: SlicedTilesetCell[] = []
 
   for (let gy = 0; gy < rows; gy += 1) {
+    const startY = offY + gy * stepY
     for (let gx = 0; gx < cols; gx += 1) {
+      const startX = offX + gx * stepX
       const tileRgba = new Uint8ClampedArray(tw * th * 4)
-      const indices = new Uint8Array(tw * th)
-      let hasPixel = false
+      let hasPixels = false
       for (let y = 0; y < th; y += 1) {
-        const sy = gy * th + y
+        const sy = startY + y
         for (let x = 0; x < tw; x += 1) {
-          const sx = gx * tw + x
-          const srcOff = (sy * imageWidth + sx) * 4
+          const sx = startX + x
+          const srcOff = (sy * imgW + sx) * 4
           const dstOff = (y * tw + x) * 4
           const r = rgba[srcOff] ?? 0
           const g = rgba[srcOff + 1] ?? 0
@@ -1562,52 +1857,721 @@ export function importTilesetFromRgba(
           tileRgba[dstOff + 1] = g
           tileRgba[dstOff + 2] = b
           tileRgba[dstOff + 3] = a
-          if (a >= 128) {
-            hasPixel = true
-            indices[y * tw + x] = nearestPaletteIndexForRgb(ensured.document.palette, r, g, b)
-          }
+          if (a > 0) hasPixels = true
         }
       }
-      if (!hasPixel) continue
-
-      const assetTile = extractedTileToAssetTile(
-        ensured.document,
-        {
-          id: `import-${gx}-${gy}`,
-          signature: '',
-          tileWidth: tw,
-          tileHeight: th,
-          indices,
-          rgbaData: tileRgba,
-          firstGridX: gx,
-          firstGridY: gy,
-        },
-        nextTileId,
-      )
-      const sig = computeAssetTileSignature(assetTile, ensured.document, tw, th)
-      if (seenSigs.has(sig)) continue
-      seenSigs.add(sig)
-      nextTiles.push({ ...assetTile, signature: sig })
-      nextTileId += 1
-      addedCount += 1
+      cells.push({
+        gx,
+        gy,
+        x: startX,
+        y: startY,
+        width: tw,
+        height: th,
+        rgbaData: tileRgba,
+        hasPixels,
+      })
     }
   }
 
-  if (addedCount === 0) {
-    return { document: ensured.document, addedCount: 0 }
+  return { columns: cols, rows, tileWidth: tw, tileHeight: th, cells }
+}
+
+function rgbaBufferToTileIndices(
+  doc: ProjectDocument,
+  rgba: Uint8ClampedArray,
+  pixelCount: number,
+): Uint8Array {
+  const indices = new Uint8Array(pixelCount)
+  for (let i = 0; i < pixelCount; i += 1) {
+    const a = rgba[i * 4 + 3] ?? 0
+    if (a < 128) continue
+    indices[i] = nearestPaletteIndexForRgb(
+      doc.palette,
+      rgba[i * 4] ?? 0,
+      rgba[i * 4 + 1] ?? 0,
+      rgba[i * 4 + 2] ?? 0,
+    )
+  }
+  return indices
+}
+
+function fitRgbaTileBuffer(
+  src: Uint8ClampedArray,
+  srcW: number,
+  srcH: number,
+  dstW: number,
+  dstH: number,
+): Uint8ClampedArray {
+  if (srcW === dstW && srcH === dstH && src.length >= dstW * dstH * 4) {
+    return src.subarray(0, dstW * dstH * 4)
+  }
+  const out = new Uint8ClampedArray(dstW * dstH * 4)
+  const copyW = Math.min(srcW, dstW)
+  const copyH = Math.min(srcH, dstH)
+  for (let y = 0; y < copyH; y += 1) {
+    for (let x = 0; x < copyW; x += 1) {
+      const s = (y * srcW + x) * 4
+      const d = (y * dstW + x) * 4
+      out[d] = src[s] ?? 0
+      out[d + 1] = src[s + 1] ?? 0
+      out[d + 2] = src[s + 2] ?? 0
+      out[d + 3] = src[s + 3] ?? 0
+    }
+  }
+  return out
+}
+
+function applyCandidateTilesToLayer(
+  doc: ProjectDocument,
+  layerId: Id,
+  candidates: readonly {
+    readonly width: number
+    readonly height: number
+    readonly rgbaData: Uint8ClampedArray
+    readonly hasPixels: boolean
+    readonly originalId?: number
+  }[],
+  options: {
+    readonly targetTileWidth: number
+    readonly targetTileHeight: number
+    readonly skipEmpty?: boolean
+    readonly skipDuplicates?: boolean
+    readonly replaceExisting?: boolean
+    readonly adoptMetadata?: {
+      readonly name?: string
+      readonly tilesPerRow?: number
+      readonly arrangement?: TilesetArrangement
+      readonly layoutSlots?: readonly (number | null)[]
+    }
+  },
+): { document: ProjectDocument; addedCount: number } {
+  const layer = doc.layers[layerId]
+  if (layer === undefined || layer.kind !== 'tilemap') {
+    return { document: doc, addedCount: 0 }
   }
 
-  const nextSlots =
-    tileset.arrangement === 'anywhere' || tileset.layoutSlots !== undefined
-      ? syncTilesetLayoutSlots(nextTiles, tileset.layoutSlots)
-      : undefined
+  let ensured = ensureTilesetForTilemapLayer(doc, layerId)
+  const replace = Boolean(options.replaceExisting)
+  const canAdoptSize = replace || ensured.tileset.tiles.length === 0
+  const finalTw = canAdoptSize ? Math.max(1, Math.min(256, Math.round(options.targetTileWidth))) : ensured.tileset.tileWidth
+  const finalTh = canAdoptSize ? Math.max(1, Math.min(256, Math.round(options.targetTileHeight))) : ensured.tileset.tileHeight
 
-  const nextDoc = setDocumentTileset(ensured.document, {
-    ...tileset,
-    tiles: nextTiles,
-    ...(nextSlots !== undefined ? { layoutSlots: nextSlots } : {}),
+  let workingDoc = ensured.document
+  let tileset = ensured.tileset
+
+  if (canAdoptSize && (finalTw !== tileset.tileWidth || finalTh !== tileset.tileHeight)) {
+    const prevCfg = layer.tilemapConfig ?? {
+      tileWidth: finalTw,
+      tileHeight: finalTh,
+      wrapEdges: true,
+      syncMatchingTiles: false,
+    }
+    workingDoc = setLayerMetadata(workingDoc, layerId, {
+      tilemapConfig: { ...prevCfg, tileWidth: finalTw, tileHeight: finalTh },
+    })
+    const cols = Math.max(1, Math.floor(workingDoc.canvas.width / finalTw))
+    const rows = Math.max(1, Math.floor(workingDoc.canvas.height / finalTh))
+    for (const frame of workingDoc.frames) {
+      const cel = findCel(workingDoc, layerId, frame.id)
+      if (cel === null) continue
+      workingDoc = setCelTilemapContent(workingDoc, cel.id, {
+        tileWidth: finalTw,
+        tileHeight: finalTh,
+        columns: cols,
+        rows,
+        tileIndices: new Array<number>(cols * rows).fill(UNASSIGNED_TILE_INDEX),
+      })
+    }
+    tileset = {
+      ...tileset,
+      tileWidth: finalTw,
+      tileHeight: finalTh,
+    }
+    workingDoc = setDocumentTileset(workingDoc, tileset)
+  } else if (replace) {
+    const cols = Math.max(1, Math.floor(workingDoc.canvas.width / finalTw))
+    const rows = Math.max(1, Math.floor(workingDoc.canvas.height / finalTh))
+    for (const frame of workingDoc.frames) {
+      const cel = findCel(workingDoc, layerId, frame.id)
+      if (cel === null) continue
+      workingDoc = setCelTilemapContent(workingDoc, cel.id, {
+        tileWidth: finalTw,
+        tileHeight: finalTh,
+        columns: cols,
+        rows,
+        tileIndices: new Array<number>(cols * rows).fill(UNASSIGNED_TILE_INDEX),
+      })
+    }
+  }
+
+  const baseTiles = replace ? [] : [...tileset.tiles]
+  const skipEmpty = options.skipEmpty !== false
+  const skipDuplicates = options.skipDuplicates !== false
+  const seenSigs = new Set<string>(
+    skipDuplicates
+      ? baseTiles.map((t) => computeAssetTileSignature(t, workingDoc, finalTw, finalTh))
+      : [],
+  )
+  let nextTileId = baseTiles.reduce((m, t) => Math.max(m, t.id), -1) + 1
+  const nextTiles = [...baseTiles]
+  const oldIdToNewId = new Map<number, number>()
+  let addedCount = 0
+
+  candidates.forEach((cand, idx) => {
+    if (skipEmpty && !cand.hasPixels) return
+    const fitted = fitRgbaTileBuffer(cand.rgbaData, cand.width, cand.height, finalTw, finalTh)
+    const indices = rgbaBufferToTileIndices(workingDoc, fitted, finalTw * finalTh)
+    const assetTile = extractedTileToAssetTile(
+      workingDoc,
+      {
+        id: `import-${idx}`,
+        signature: '',
+        tileWidth: finalTw,
+        tileHeight: finalTh,
+        indices,
+        rgbaData: fitted,
+        firstGridX: 0,
+        firstGridY: 0,
+      },
+      nextTileId,
+    )
+    const sig = computeAssetTileSignature(assetTile, workingDoc, finalTw, finalTh)
+    if (skipDuplicates && seenSigs.has(sig)) return
+    seenSigs.add(sig)
+    if (cand.originalId !== undefined) {
+      oldIdToNewId.set(cand.originalId, nextTileId)
+    }
+    nextTiles.push({ ...assetTile, signature: sig })
+    nextTileId += 1
+    addedCount += 1
   })
-  return { document: nextDoc, addedCount }
+
+  if (addedCount === 0 && !replace) {
+    return { document: workingDoc, addedCount: 0 }
+  }
+
+  const meta = options.adoptMetadata
+  const nextName =
+    meta?.name !== undefined ? sanitizeTilesetName(meta.name, tileset.name) : tileset.name
+  const nextArrangement = meta?.arrangement ?? tileset.arrangement
+  const nextTilesPerRow = meta?.tilesPerRow ?? tileset.tilesPerRow
+
+  let nextSlots: (number | null)[] | undefined
+  if (meta?.layoutSlots !== undefined && nextArrangement === 'anywhere') {
+    const mapped = meta.layoutSlots.map((slot) =>
+      slot === null ? null : (oldIdToNewId.get(slot) ?? null),
+    )
+    nextSlots = syncTilesetLayoutSlots(nextTiles, mapped)
+  } else if (nextArrangement === 'anywhere' || tileset.layoutSlots !== undefined) {
+    nextSlots = syncTilesetLayoutSlots(nextTiles, replace ? undefined : tileset.layoutSlots)
+  }
+
+  const nextAsset: TilesetAsset = {
+    ...tileset,
+    name: nextName,
+    tileWidth: finalTw,
+    tileHeight: finalTh,
+    tiles: nextTiles,
+    ...(nextTilesPerRow !== undefined ? { tilesPerRow: nextTilesPerRow } : {}),
+    ...(nextArrangement !== undefined ? { arrangement: nextArrangement } : {}),
+    ...(nextSlots !== undefined ? { layoutSlots: nextSlots } : {}),
+  }
+
+  return {
+    document: setDocumentTileset(workingDoc, nextAsset),
+    addedCount,
+  }
+}
+
+/** Slice an RGBA image (with optional offset & padding) into tiles and import them into the layer's TilesetAsset. */
+export function importTilesetFromRgba(
+  doc: ProjectDocument,
+  layerId: Id,
+  rgba: Uint8ClampedArray,
+  imageWidth: number,
+  imageHeight: number,
+  options: TilesetSheetSliceOptions = {},
+): { document: ProjectDocument; addedCount: number } {
+  const layer = doc.layers[layerId]
+  if (layer === undefined || layer.kind !== 'tilemap') {
+    return { document: doc, addedCount: 0 }
+  }
+  const ensured = ensureTilesetForTilemapLayer(doc, layerId)
+  const targetTw = options.tileWidth ?? ensured.tileset.tileWidth
+  const targetTh = options.tileHeight ?? ensured.tileset.tileHeight
+  const sliced = sliceTilesetRgbaGrid(rgba, imageWidth, imageHeight, {
+    ...options,
+    tileWidth: targetTw,
+    tileHeight: targetTh,
+  })
+  if (sliced.cells.length === 0) {
+    return { document: ensured.document, addedCount: 0 }
+  }
+  return applyCandidateTilesToLayer(
+    ensured.document,
+    layerId,
+    sliced.cells.map((cell) => ({
+      width: cell.width,
+      height: cell.height,
+      rgbaData: cell.rgbaData,
+      hasPixels: cell.hasPixels,
+    })),
+    {
+      targetTileWidth: sliced.tileWidth,
+      targetTileHeight: sliced.tileHeight,
+      ...(options.skipEmpty !== undefined ? { skipEmpty: options.skipEmpty } : {}),
+      ...(options.skipDuplicates !== undefined ? { skipDuplicates: options.skipDuplicates } : {}),
+      ...(options.replaceExisting !== undefined ? { replaceExisting: options.replaceExisting } : {}),
+    },
+  )
+}
+
+export interface IndividualTileImageInput {
+  readonly name: string
+  readonly width: number
+  readonly height: number
+  readonly rgba: Uint8ClampedArray
+}
+
+function bufferHasVisiblePixels(rgba: Uint8ClampedArray): boolean {
+  for (let i = 3; i < rgba.length; i += 4) {
+    if ((rgba[i] ?? 0) > 0) return true
+  }
+  return false
+}
+
+/** Imports an ordered batch of individual tile RGBA images into the layer's TilesetAsset. */
+export function importIndividualTileRgbasToDocument(
+  doc: ProjectDocument,
+  layerId: Id,
+  entries: readonly IndividualTileImageInput[],
+  options: Pick<TilesetSheetSliceOptions, 'skipEmpty' | 'skipDuplicates' | 'replaceExisting'> = {},
+): { document: ProjectDocument; addedCount: number } {
+  const layer = doc.layers[layerId]
+  if (layer === undefined || layer.kind !== 'tilemap' || entries.length === 0) {
+    return { document: doc, addedCount: 0 }
+  }
+  const ensured = ensureTilesetForTilemapLayer(doc, layerId)
+  const first = entries[0]!
+  return applyCandidateTilesToLayer(
+    ensured.document,
+    layerId,
+    entries.map((entry) => ({
+      width: Math.max(1, entry.width),
+      height: Math.max(1, entry.height),
+      rgbaData: entry.rgba,
+      hasPixels: bufferHasVisiblePixels(entry.rgba),
+    })),
+    {
+      targetTileWidth: first.width,
+      targetTileHeight: first.height,
+      ...(options.skipEmpty !== undefined ? { skipEmpty: options.skipEmpty } : {}),
+      ...(options.skipDuplicates !== undefined ? { skipDuplicates: options.skipDuplicates } : {}),
+      ...(options.replaceExisting !== undefined ? { replaceExisting: options.replaceExisting } : {}),
+    },
+  )
+}
+
+/** Imports a ZIP archive containing individual tile PNGs into the layer's TilesetAsset. */
+export function importTilesetFromZipBytes(
+  doc: ProjectDocument,
+  layerId: Id,
+  zipBytes: Uint8Array,
+  options: Pick<TilesetSheetSliceOptions, 'skipEmpty' | 'skipDuplicates' | 'replaceExisting'> = {},
+): { document: ProjectDocument; addedCount: number; fileCount: number } {
+  const rawEntries = decodeZipArchive(zipBytes)
+    .filter((e) => !e.name.startsWith('__MACOSX/') && !e.name.split('/').pop()?.startsWith('._') && /\.png$/i.test(e.name))
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }))
+
+  if (rawEntries.length === 0) {
+    throw new Error('No PNG files found inside ZIP archive')
+  }
+
+  const decoded: IndividualTileImageInput[] = rawEntries.map((entry) => {
+    const img = decodePngRgbaBytes(entry.data)
+    return {
+      name: entry.name,
+      width: img.width,
+      height: img.height,
+      rgba: img.pixels,
+    }
+  })
+  const res = importIndividualTileRgbasToDocument(doc, layerId, decoded, options)
+  return { ...res, fileCount: decoded.length }
+}
+
+function decodePxtsTilesToCandidates(
+  pxts: ReturnType<typeof decodeTilesetPxtsBytes>,
+  fallbackPalette: readonly string[],
+) {
+  const pixelCount = pxts.tileWidth * pxts.tileHeight
+  const paletteForDecode = pxts.paletteColors.length > 0 ? pxts.paletteColors : fallbackPalette
+  return pxts.tiles.map((tile) => {
+    let rgbaData = new Uint8ClampedArray(pixelCount * 4)
+    if (tile.rgbaBase64) {
+      const raw = base64ToUint8(tile.rgbaBase64)
+      if (raw.length >= pixelCount * 4) {
+        rgbaData = new Uint8ClampedArray(raw.subarray(0, pixelCount * 4))
+      }
+    } else if (tile.pixelsBase64) {
+      const raw = base64ToUint8(tile.pixelsBase64)
+      if (raw.length >= pixelCount * 4) {
+        rgbaData = new Uint8ClampedArray(raw.subarray(0, pixelCount * 4))
+      } else if (raw.length >= pixelCount) {
+        for (let i = 0; i < pixelCount; i += 1) {
+          const idx = raw[i] ?? 0
+          if (idx === 0) continue
+          const rgb = hexToRgb(paletteForDecode[idx] ?? '#000000')
+          rgbaData[i * 4] = rgb.r
+          rgbaData[i * 4 + 1] = rgb.g
+          rgbaData[i * 4 + 2] = rgb.b
+          rgbaData[i * 4 + 3] = 255
+        }
+      }
+    }
+    return {
+      width: pxts.tileWidth,
+      height: pxts.tileHeight,
+      rgbaData,
+      hasPixels: bufferHasVisiblePixels(rgbaData),
+      originalId: tile.id,
+    }
+  })
+}
+
+/** Imports a native `.pxts` binary tileset into a tilemap layer. */
+export function importTilesetFromPxtsBytes(
+  doc: ProjectDocument,
+  layerId: Id,
+  bytes: Uint8Array,
+  options: { readonly replaceExisting?: boolean; readonly skipDuplicates?: boolean } = {},
+): { document: ProjectDocument; addedCount: number; tilesetName: string; replaced: boolean } {
+  const layer = doc.layers[layerId]
+  if (layer === undefined || layer.kind !== 'tilemap') {
+    throw new Error('Selected layer is not a tilemap layer')
+  }
+  const pxts = decodeTilesetPxtsBytes(bytes)
+  const ensured = ensureTilesetForTilemapLayer(doc, layerId)
+  const existingTiles = ensured.tileset.tiles
+  const replaceExisting = Boolean(options.replaceExisting) || existingTiles.length === 0
+
+  if (
+    !replaceExisting &&
+    (pxts.tileWidth !== ensured.tileset.tileWidth || pxts.tileHeight !== ensured.tileset.tileHeight)
+  ) {
+    throw new Error(
+      `Tileset size (${pxts.tileWidth}×${pxts.tileHeight}) does not match active layer (${ensured.tileset.tileWidth}×${ensured.tileset.tileHeight})`,
+    )
+  }
+
+  const candidates = decodePxtsTilesToCandidates(pxts, ensured.document.palette.colors)
+
+  const res = applyCandidateTilesToLayer(ensured.document, layerId, candidates, {
+    targetTileWidth: pxts.tileWidth,
+    targetTileHeight: pxts.tileHeight,
+    skipEmpty: false, // preserve explicit empty/authored slots inside native .pxts archives
+    skipDuplicates: replaceExisting ? false : (options.skipDuplicates !== false),
+    replaceExisting,
+    ...(replaceExisting
+      ? {
+          adoptMetadata: {
+            name: pxts.name,
+            tilesPerRow: pxts.tilesPerRow,
+            arrangement: pxts.arrangement,
+            ...(pxts.layoutSlots !== undefined ? { layoutSlots: pxts.layoutSlots } : {}),
+          },
+        }
+      : {}),
+  })
+
+  return {
+    document: res.document,
+    addedCount: res.addedCount,
+    tilesetName: pxts.name,
+    replaced: replaceExisting,
+  }
+}
+
+export interface TilesetMergeCandidate {
+  readonly key: string
+  readonly layerId: Id | null
+  readonly layerName: string
+  readonly tilesetId: Id | null
+  readonly tilesetName: string
+  readonly tileWidth: number
+  readonly tileHeight: number
+  readonly tileCount: number
+  readonly compatible: boolean
+}
+
+export interface MergeTilesetsOptions {
+  readonly skipDuplicates?: boolean
+  readonly skipEmpty?: boolean
+}
+
+function readOnlyExtractLayerTilesForMerge(
+  doc: ProjectDocument,
+  layerId: Id,
+): { readonly tileWidth: number; readonly tileHeight: number; readonly tiles: ExtractedTile[] } {
+  const layer = doc.layers[layerId]
+  const cfg = layer?.tilemapConfig ?? { tileWidth: 8, tileHeight: 8, wrapEdges: true, syncMatchingTiles: false }
+  const tw = Math.max(1, cfg.tileWidth)
+  const th = Math.max(1, cfg.tileHeight)
+  const collected: ExtractedTile[] = []
+  const seen = new Set<string>()
+  for (const frame of doc.frames) {
+    const cel = findCel(doc, layerId, frame.id)
+    if (cel === null || (cel.buffer.kind !== 'indexed8' && cel.buffer.kind !== 'rgba8')) continue
+    const { working } = materializeCelForCanvasEdit(doc, cel)
+    const extracted = extractUniqueTilesFromWorking(working, doc.canvas.width, doc.canvas.height, tw, th, false, doc)
+    for (const tile of extracted) {
+      if (seen.has(tile.signature)) continue
+      seen.add(tile.signature)
+      collected.push(tile)
+    }
+  }
+  return { tileWidth: tw, tileHeight: th, tiles: collected }
+}
+
+/** Lists all other document tilesets and tilemap layers with compatibility metadata for merging into `targetLayerId`. */
+export function listMergeableTilesetCandidates(
+  doc: ProjectDocument,
+  targetLayerId: Id | undefined,
+): TilesetMergeCandidate[] {
+  if (targetLayerId === undefined) return []
+  const targetLayer = doc.layers[targetLayerId]
+  if (targetLayer === undefined || targetLayer.kind !== 'tilemap') return []
+
+  const targetTilesetId = targetLayer.tilesetId
+  const targetTs = targetTilesetId ? doc.tilesets?.[targetTilesetId] : undefined
+  const targetTw = Math.max(1, targetTs?.tileWidth ?? targetLayer.tilemapConfig?.tileWidth ?? 8)
+  const targetTh = Math.max(1, targetTs?.tileHeight ?? targetLayer.tilemapConfig?.tileHeight ?? 8)
+
+  const candidates: TilesetMergeCandidate[] = []
+  const seenTilesetIds = new Set<Id>(targetTilesetId ? [targetTilesetId] : [])
+
+  for (const layer of Object.values(doc.layers)) {
+    if (layer.kind !== 'tilemap' || layer.id === targetLayerId) continue
+    if (layer.tilesetId && doc.tilesets?.[layer.tilesetId]) {
+      const ts = doc.tilesets[layer.tilesetId]!
+      if (seenTilesetIds.has(ts.id)) continue
+      seenTilesetIds.add(ts.id)
+      candidates.push({
+        key: `layer:${layer.id}`,
+        layerId: layer.id,
+        layerName: layer.name,
+        tilesetId: ts.id,
+        tilesetName: ts.name,
+        tileWidth: ts.tileWidth,
+        tileHeight: ts.tileHeight,
+        tileCount: ts.tiles.length,
+        compatible: ts.tileWidth === targetTw && ts.tileHeight === targetTh,
+      })
+    } else {
+      const extracted = readOnlyExtractLayerTilesForMerge(doc, layer.id)
+      candidates.push({
+        key: `layer:${layer.id}`,
+        layerId: layer.id,
+        layerName: layer.name,
+        tilesetId: null,
+        tilesetName: `${layer.name} Tiles`,
+        tileWidth: extracted.tileWidth,
+        tileHeight: extracted.tileHeight,
+        tileCount: extracted.tiles.length,
+        compatible: extracted.tileWidth === targetTw && extracted.tileHeight === targetTh,
+      })
+    }
+  }
+
+  for (const ts of Object.values(doc.tilesets ?? {})) {
+    if (seenTilesetIds.has(ts.id)) continue
+    seenTilesetIds.add(ts.id)
+    candidates.push({
+      key: `tileset:${ts.id}`,
+      layerId: null,
+      layerName: 'Detached Tileset',
+      tilesetId: ts.id,
+      tilesetName: ts.name,
+      tileWidth: ts.tileWidth,
+      tileHeight: ts.tileHeight,
+      tileCount: ts.tiles.length,
+      compatible: ts.tileWidth === targetTw && ts.tileHeight === targetTh,
+    })
+  }
+
+  return candidates
+}
+
+function tilesetAssetTilesToCandidates(
+  tileset: TilesetAsset,
+  doc: ProjectDocument,
+): {
+  readonly width: number
+  readonly height: number
+  readonly rgbaData: Uint8ClampedArray
+  readonly hasPixels: boolean
+}[] {
+  const tw = Math.max(1, tileset.tileWidth)
+  const th = Math.max(1, tileset.tileHeight)
+  return tileset.tiles.map((tile, idx) => {
+    const ext = tilesetTileToExtractedTile(tile, idx, doc, tw, th)
+    const rgbaData =
+      ext.rgbaData !== undefined && ext.rgbaData.length >= tw * th * 4
+        ? ext.rgbaData.subarray(0, tw * th * 4)
+        : valuesToTileRgba(ext.indices, false, doc)
+    return {
+      width: tw,
+      height: th,
+      rgbaData,
+      hasPixels: bufferHasVisiblePixels(rgbaData),
+    }
+  })
+}
+
+/**
+ * Merges a compatible same-tile-size document tileset or tilemap layer into `targetLayerId`,
+ * appending tiles to the receiving tileset while leaving the source tileset unchanged.
+ */
+export function mergeTilesetsInDocument(
+  doc: ProjectDocument,
+  targetLayerId: Id,
+  source: { readonly layerId?: Id; readonly tilesetId?: Id },
+  options: MergeTilesetsOptions = {},
+): {
+  document: ProjectDocument
+  addedCount: number
+  sourceName: string
+  targetName: string
+} {
+  const targetLayer = doc.layers[targetLayerId]
+  if (targetLayer === undefined || targetLayer.kind !== 'tilemap') {
+    throw new Error('Target layer is not a tilemap layer')
+  }
+
+  const ensuredTarget = ensureTilesetForTilemapLayer(doc, targetLayerId)
+  const targetTw = ensuredTarget.tileset.tileWidth
+  const targetTh = ensuredTarget.tileset.tileHeight
+
+  let srcTw = 0
+  let srcTh = 0
+  let sourceName = ''
+  let candidates: {
+    readonly width: number
+    readonly height: number
+    readonly rgbaData: Uint8ClampedArray
+    readonly hasPixels: boolean
+  }[] = []
+
+  const resolvedTs =
+    source.tilesetId !== undefined
+      ? doc.tilesets?.[source.tilesetId]
+      : source.layerId !== undefined && doc.layers[source.layerId]?.tilesetId
+        ? doc.tilesets?.[doc.layers[source.layerId]!.tilesetId!]
+        : undefined
+
+  if (resolvedTs !== undefined) {
+    if (resolvedTs.id === ensuredTarget.tileset.id) {
+      throw new Error('Cannot merge a tileset into itself')
+    }
+    srcTw = resolvedTs.tileWidth
+    srcTh = resolvedTs.tileHeight
+    sourceName = resolvedTs.name
+    candidates = tilesetAssetTilesToCandidates(resolvedTs, doc)
+  } else if (source.layerId !== undefined) {
+    if (source.layerId === targetLayerId) {
+      throw new Error('Cannot merge a tileset into itself')
+    }
+    const srcLayer = doc.layers[source.layerId]
+    if (srcLayer === undefined || srcLayer.kind !== 'tilemap') {
+      throw new Error('Selected merge source is not a tilemap layer')
+    }
+    const extracted = readOnlyExtractLayerTilesForMerge(doc, source.layerId)
+    srcTw = extracted.tileWidth
+    srcTh = extracted.tileHeight
+    sourceName = `${srcLayer.name} Tiles`
+    candidates = extracted.tiles.map((ext) => {
+      const rgbaData =
+        ext.rgbaData !== undefined && ext.rgbaData.length >= srcTw * srcTh * 4
+          ? ext.rgbaData.subarray(0, srcTw * srcTh * 4)
+          : valuesToTileRgba(ext.indices, false, doc)
+      return {
+        width: srcTw,
+        height: srcTh,
+        rgbaData,
+        hasPixels: bufferHasVisiblePixels(rgbaData),
+      }
+    })
+  } else {
+    throw new Error('No source tileset selected for merge')
+  }
+
+  if (srcTw !== targetTw || srcTh !== targetTh) {
+    throw new Error(
+      `Cannot merge tilesets with different tile sizes (${targetTw}×${targetTh} vs ${srcTw}×${srcTh})`,
+    )
+  }
+
+  const res = applyCandidateTilesToLayer(ensuredTarget.document, targetLayerId, candidates, {
+    targetTileWidth: targetTw,
+    targetTileHeight: targetTh,
+    skipEmpty: options.skipEmpty !== false,
+    skipDuplicates: options.skipDuplicates !== false,
+    replaceExisting: false,
+  })
+
+  return {
+    document: res.document,
+    addedCount: res.addedCount,
+    sourceName,
+    targetName: ensuredTarget.tileset.name,
+  }
+}
+
+/**
+ * Merges a compatible external `.pxts` binary tileset into `targetLayerId`,
+ * enforcing identical tile width × height and keeping existing target placements intact.
+ */
+export function mergeTilesetFromPxtsBytes(
+  doc: ProjectDocument,
+  targetLayerId: Id,
+  bytes: Uint8Array,
+  options: MergeTilesetsOptions = {},
+): {
+  document: ProjectDocument
+  addedCount: number
+  sourceName: string
+  targetName: string
+} {
+  const targetLayer = doc.layers[targetLayerId]
+  if (targetLayer === undefined || targetLayer.kind !== 'tilemap') {
+    throw new Error('Target layer is not a tilemap layer')
+  }
+  const pxts = decodeTilesetPxtsBytes(bytes)
+  const ensuredTarget = ensureTilesetForTilemapLayer(doc, targetLayerId)
+  const targetTw = ensuredTarget.tileset.tileWidth
+  const targetTh = ensuredTarget.tileset.tileHeight
+
+  if (pxts.tileWidth !== targetTw || pxts.tileHeight !== targetTh) {
+    throw new Error(
+      `Cannot merge "${pxts.name}" (${pxts.tileWidth}×${pxts.tileHeight}) into ${targetTw}×${targetTh} tileset`,
+    )
+  }
+
+  const candidates = decodePxtsTilesToCandidates(pxts, ensuredTarget.document.palette.colors)
+  const res = applyCandidateTilesToLayer(ensuredTarget.document, targetLayerId, candidates, {
+    targetTileWidth: targetTw,
+    targetTileHeight: targetTh,
+    skipEmpty: options.skipEmpty !== false,
+    skipDuplicates: options.skipDuplicates !== false,
+    replaceExisting: false,
+  })
+
+  return {
+    document: res.document,
+    addedCount: res.addedCount,
+    sourceName: pxts.name,
+    targetName: ensuredTarget.tileset.name,
+  }
 }
 
 export const DEFAULT_TILESET_COLUMNS = 5

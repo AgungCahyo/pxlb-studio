@@ -1,21 +1,165 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
-import type { ProjectDocument, TilemapLayerConfig, TilesetArrangement, TilesetTile } from '@pxlb/document'
+import { createPortal } from 'react-dom'
+import type { Id, ProjectDocument, TilemapLayerConfig, TilesetArrangement, TilesetTile } from '@pxlb/document'
 import { Icon } from '../icons'
 import {
   buildTilesetGridCells,
+  clampTilesetExportPadding,
+  clampTilesetExportScale,
   clampTilesPerRow,
+  computeTilesetSheetDimensions,
+  decodeTilesetPxtsBytes,
   DEFAULT_TILESET_COLUMNS,
+  DEFAULT_TILESET_EXPORT_OPTIONS,
+  listMergeableTilesetCandidates,
   MAX_TILESET_COLUMNS,
   MIN_TILESET_COLUMNS,
   sanitizeTilesetName,
+  sliceTilesetRgbaGrid,
   type ExtractedTile,
+  type IndividualTileImageInput,
   type TilePlacementMode,
   type TileReorderMode,
+  type TilesetExportFormat,
+  type TilesetExportOptions,
+  type TilesetSheetSliceOptions,
 } from '../tileset'
+import { decodePngRgbaBytes, decodeZipArchive } from '../formats'
 import { formatDisplayIndex } from '../config/workspaceDefaults'
 import { hexToRgb } from '../model'
 
 export type TileToolMode = 'pixel' | 'tile-brush' | 'tile-eraser' | 'tile-eyedropper' | 'tile-bucket'
+
+export type TilesetImportRequest =
+  | {
+      readonly kind: 'pxts'
+      readonly fileName: string
+      readonly bytes: Uint8Array
+      readonly replaceExisting: boolean
+      readonly skipDuplicates: boolean
+    }
+  | {
+      readonly kind: 'sheet'
+      readonly fileName: string
+      readonly rgba: Uint8ClampedArray
+      readonly imageWidth: number
+      readonly imageHeight: number
+      readonly options: TilesetSheetSliceOptions
+    }
+  | {
+      readonly kind: 'individual'
+      readonly fileName: string
+      readonly entries: readonly IndividualTileImageInput[]
+      readonly replaceExisting: boolean
+      readonly skipDuplicates: boolean
+      readonly skipEmpty: boolean
+    }
+
+export type TilesetMergeRequest =
+  | {
+      readonly kind: 'document'
+      readonly layerId?: Id
+      readonly tilesetId?: Id
+      readonly skipDuplicates: boolean
+      readonly skipEmpty: boolean
+    }
+  | {
+      readonly kind: 'pxts'
+      readonly fileName: string
+      readonly bytes: Uint8Array
+      readonly skipDuplicates: boolean
+      readonly skipEmpty: boolean
+    }
+
+type PendingTilesetImport =
+  | {
+      readonly kind: 'sheet'
+      readonly fileName: string
+      readonly rgba: Uint8ClampedArray
+      readonly imageWidth: number
+      readonly imageHeight: number
+    }
+  | {
+      readonly kind: 'individual'
+      readonly fileName: string
+      readonly entries: readonly IndividualTileImageInput[]
+    }
+  | {
+      readonly kind: 'pxts-conflict'
+      readonly fileName: string
+      readonly bytes: Uint8Array
+      readonly tilesetName: string
+      readonly tileWidth: number
+      readonly tileHeight: number
+      readonly tileCount: number
+    }
+
+function clampImportOffset(val: number): number {
+  if (!Number.isFinite(val)) return 0
+  return Math.max(0, Math.min(4096, Math.round(val)))
+}
+
+function clampImportTileDim(val: number, fallback = 8): number {
+  if (!Number.isFinite(val) || val < 1) return Math.max(1, Math.min(256, Math.round(fallback)))
+  return Math.max(1, Math.min(256, Math.round(val)))
+}
+
+function bufferHasOpaqueOrTranslucentPixel(rgba: Uint8ClampedArray): boolean {
+  for (let i = 3; i < rgba.length; i += 4) {
+    if ((rgba[i] ?? 0) > 0) return true
+  }
+  return false
+}
+
+async function decodeImageFileToRgba(file: File): Promise<{
+  readonly width: number
+  readonly height: number
+  readonly pixels: Uint8ClampedArray
+}> {
+  if (/\.png$/i.test(file.name) || file.type === 'image/png') {
+    try {
+      const buf = new Uint8Array(await file.arrayBuffer())
+      return decodePngRgbaBytes(buf)
+    } catch {
+      // Fall back to browser bitmap decoder (e.g. interlaced or 16-bit PNG)
+    }
+  }
+  const bitmap = await createImageBitmap(file)
+  try {
+    const offscreen = window.document.createElement('canvas')
+    offscreen.width = bitmap.width
+    offscreen.height = bitmap.height
+    const ctx = offscreen.getContext('2d')
+    if (!ctx) {
+      throw new Error('Could not initialize image decode context')
+    }
+    ctx.drawImage(bitmap, 0, 0)
+    const imgData = ctx.getImageData(0, 0, bitmap.width, bitmap.height)
+    return { width: imgData.width, height: imgData.height, pixels: imgData.data }
+  } finally {
+    bitmap.close()
+  }
+}
+
+function IndividualTilePreviewThumb({ entry }: { readonly entry: IndividualTileImageInput }) {
+  const dataUrl = useMemo(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, entry.width)
+    canvas.height = Math.max(1, entry.height)
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return ''
+    const img = ctx.createImageData(canvas.width, canvas.height)
+    img.data.set(entry.rgba.subarray(0, canvas.width * canvas.height * 4))
+    ctx.putImageData(img, 0, 0)
+    return canvas.toDataURL('image/png')
+  }, [entry])
+
+  return (
+    <div className="tileset-import-batch-thumb" title={`${entry.name} (${entry.width}×${entry.height})`}>
+      <img src={dataUrl} alt={entry.name} draggable={false} />
+    </div>
+  )
+}
 
 interface TilesetPanelProps {
   readonly open: boolean
@@ -33,6 +177,7 @@ interface TilesetPanelProps {
   readonly indicesStartAtZero?: boolean
   readonly config: TilemapLayerConfig
   readonly document: ProjectDocument
+  readonly activeLayerId?: Id
   readonly onSelectTileTool: (mode: TileToolMode) => void
   readonly onSelectTile: (tile: ExtractedTile) => void
   readonly onSelectTiles?: (tileIds: readonly string[]) => void
@@ -55,8 +200,10 @@ interface TilesetPanelProps {
   readonly onDuplicateActiveTile: () => void
   readonly onRemoveEmptyTiles: () => void
   readonly onRemoveDuplicateTiles: () => void
-  readonly onImportTileset?: (file: File) => void
-  readonly onExportTileset: () => void
+  readonly onImportTileset?: (request: TilesetImportRequest) => void
+  readonly onMergeTileset?: (request: TilesetMergeRequest) => void
+  readonly onNotify?: (message: string) => void
+  readonly onExportTileset: (options: TilesetExportOptions) => void
   readonly onClose: () => void
 }
 
@@ -111,6 +258,7 @@ export function TilesetPanel({
   indicesStartAtZero = false,
   config,
   document,
+  activeLayerId,
   onSelectTileTool,
   onSelectTile,
   onSelectTiles,
@@ -129,6 +277,8 @@ export function TilesetPanel({
   onRemoveEmptyTiles,
   onRemoveDuplicateTiles,
   onImportTileset,
+  onMergeTileset,
+  onNotify,
   onExportTileset,
   onClose,
 }: TilesetPanelProps) {
@@ -140,6 +290,27 @@ export function TilesetPanel({
   const [position, setPosition] = useState<{ x: number; y: number } | null>(null)
   const [dimWidthDraft, setDimWidthDraft] = useState(String(config.tileWidth))
   const [dimHeightDraft, setDimHeightDraft] = useState(String(config.tileHeight))
+  const [exportModalOpen, setExportModalOpen] = useState(false)
+  const [exportFormat, setExportFormat] = useState<TilesetExportFormat>(DEFAULT_TILESET_EXPORT_OPTIONS.format)
+  const [exportIndividualPngs, setExportIndividualPngs] = useState(DEFAULT_TILESET_EXPORT_OPTIONS.individualPngs)
+  const [exportScale, setExportScale] = useState(DEFAULT_TILESET_EXPORT_OPTIONS.scale)
+  const [exportBorderPadding, setExportBorderPadding] = useState(DEFAULT_TILESET_EXPORT_OPTIONS.borderPadding)
+  const [exportInnerPadding, setExportInnerPadding] = useState(DEFAULT_TILESET_EXPORT_OPTIONS.innerPadding)
+  const [pendingImport, setPendingImport] = useState<PendingTilesetImport | null>(null)
+  const [importOffsetX, setImportOffsetX] = useState(0)
+  const [importOffsetY, setImportOffsetY] = useState(0)
+  const [importTileWidth, setImportTileWidth] = useState(config.tileWidth)
+  const [importTileHeight, setImportTileHeight] = useState(config.tileHeight)
+  const [importPadX, setImportPadX] = useState(0)
+  const [importPadY, setImportPadY] = useState(0)
+  const [importSkipEmpty, setImportSkipEmpty] = useState(true)
+  const [importSkipDuplicates, setImportSkipDuplicates] = useState(true)
+  const [importReplaceExisting, setImportReplaceExisting] = useState(false)
+  const [mergeModalOpen, setMergeModalOpen] = useState(false)
+  const [selectedMergeKey, setSelectedMergeKey] = useState<string | null>(null)
+  const [mergeSkipDuplicates, setMergeSkipDuplicates] = useState(true)
+  const [mergeSkipEmpty, setMergeSkipEmpty] = useState(true)
+  const importPreviewCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const [tileDragState, setTileDragState] = useState<{
     readonly startSlot: number
     readonly draggingTileId: string
@@ -158,6 +329,7 @@ export function TilesetPanel({
   const gridRef = useRef<HTMLDivElement | null>(null)
   const suppressTileClickRef = useRef(false)
   const importInputRef = useRef<HTMLInputElement | null>(null)
+  const mergePxtsInputRef = useRef<HTMLInputElement | null>(null)
   const nameInputRef = useRef<HTMLInputElement | null>(null)
 
   useEffect(() => {
@@ -200,8 +372,133 @@ export function TilesetPanel({
       activeWindowDragCleanupRef.current = null
       tileDragRef.current = null
       setTileDragState(null)
+      setExportModalOpen(false)
+      setPendingImport(null)
+      setMergeModalOpen(false)
+      setSelectedMergeKey(null)
     }
   }, [open])
+
+  useEffect(() => {
+    if (!exportModalOpen) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation()
+        setExportModalOpen(false)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
+  }, [exportModalOpen])
+
+  useEffect(() => {
+    if (pendingImport === null) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation()
+        setPendingImport(null)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
+  }, [pendingImport])
+
+  useEffect(() => {
+    if (!mergeModalOpen) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation()
+        setMergeModalOpen(false)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
+  }, [mergeModalOpen])
+
+  const mergeCandidates = useMemo(
+    () =>
+      mergeModalOpen && activeLayerId !== undefined
+        ? listMergeableTilesetCandidates(document, activeLayerId)
+        : [],
+    [mergeModalOpen, document, activeLayerId],
+  )
+
+  const activeMergeCandidate = useMemo(() => {
+    const compatible = mergeCandidates.filter((c) => c.compatible)
+    if (selectedMergeKey !== null) {
+      const matched = compatible.find((c) => c.key === selectedMergeKey)
+      if (matched !== undefined) return matched
+    }
+    return compatible[0] ?? null
+  }, [mergeCandidates, selectedMergeKey])
+
+  const sheetSlicePreview = useMemo(() => {
+    if (pendingImport?.kind !== 'sheet') return null
+    return sliceTilesetRgbaGrid(
+      pendingImport.rgba,
+      pendingImport.imageWidth,
+      pendingImport.imageHeight,
+      {
+        offsetX: importOffsetX,
+        offsetY: importOffsetY,
+        tileWidth: importTileWidth,
+        tileHeight: importTileHeight,
+        horizontalPadding: importPadX,
+        verticalPadding: importPadY,
+      },
+    )
+  }, [
+    pendingImport,
+    importOffsetX,
+    importOffsetY,
+    importTileWidth,
+    importTileHeight,
+    importPadX,
+    importPadY,
+  ])
+
+  useEffect(() => {
+    if (pendingImport?.kind !== 'sheet' || sheetSlicePreview === null) return
+    const canvas = importPreviewCanvasRef.current
+    if (!canvas) return
+    const imgW = pendingImport.imageWidth
+    const imgH = pendingImport.imageHeight
+    const maxW = 300
+    const maxH = 190
+    const intScale = Math.max(1, Math.min(10, Math.floor(Math.min(maxW / Math.max(1, imgW), maxH / Math.max(1, imgH)))))
+    const scale = imgW > maxW || imgH > maxH ? Math.min(maxW / imgW, maxH / imgH) : intScale
+    const displayW = Math.max(1, Math.round(imgW * scale))
+    const displayH = Math.max(1, Math.round(imgH * scale))
+    canvas.width = displayW
+    canvas.height = displayH
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+
+    const srcCanvas = window.document.createElement('canvas')
+    srcCanvas.width = imgW
+    srcCanvas.height = imgH
+    const srcCtx = srcCanvas.getContext('2d')
+    if (!srcCtx) return
+    const imgData = srcCtx.createImageData(imgW, imgH)
+    imgData.data.set(pendingImport.rgba.subarray(0, imgW * imgH * 4))
+    srcCtx.putImageData(imgData, 0, 0)
+
+    ctx.clearRect(0, 0, displayW, displayH)
+    ctx.imageSmoothingEnabled = false
+    ctx.drawImage(srcCanvas, 0, 0, displayW, displayH)
+
+    ctx.save()
+    ctx.lineWidth = 1
+    for (const cell of sheetSlicePreview.cells) {
+      const rx = Math.floor(cell.x * scale) + 0.5
+      const ry = Math.floor(cell.y * scale) + 0.5
+      const rw = Math.max(1, Math.round(cell.width * scale) - 1)
+      const rh = Math.max(1, Math.round(cell.height * scale) - 1)
+      ctx.strokeStyle = cell.hasPixels ? 'rgba(255, 166, 0, 0.95)' : 'rgba(255, 255, 255, 0.35)'
+      ctx.strokeRect(rx, ry, rw, rh)
+    }
+    ctx.restore()
+  }, [pendingImport, sheetSlicePreview])
 
   useEffect(() => {
     return () => {
@@ -468,6 +765,32 @@ export function TilesetPanel({
                     fill="none"
                     stroke="currentColor"
                     strokeWidth="1.35"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </button>
+            ) : null}
+            {onMergeTileset ? (
+              <button
+                type="button"
+                className="mini-button"
+                data-testid="tileset-merge-btn"
+                aria-label="Merge tilesets"
+                title="Merge compatible tileset (same tile size)"
+                onClick={() => {
+                  setSelectedMergeKey(null)
+                  setMergeSkipDuplicates(true)
+                  setMergeSkipEmpty(true)
+                  setMergeModalOpen(true)
+                }}
+              >
+                <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+                  <path
+                    d="M3 4.5h3.2L8 6.8l1.8-2.3H13M8 6.8v5.7M5.7 10.3L8 12.6l2.3-2.3"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.35"
+                    strokeLinecap="round"
                     strokeLinejoin="round"
                   />
                 </svg>
@@ -886,28 +1209,997 @@ export function TilesetPanel({
             <input
               ref={importInputRef}
               type="file"
-              accept="image/*"
+              multiple
+              accept=".pxts,.zip,.png,image/*"
               className="hidden-input"
-              aria-label="Import tileset PNG"
+              data-testid="tileset-import-input"
+              aria-label="Import tileset"
               onChange={(e) => {
-                const file = e.target.files?.[0]
-                if (file) onImportTileset(file)
+                const fileList = e.target.files ? Array.from(e.target.files) : []
                 e.target.value = ''
+                if (fileList.length === 0) return
+
+                void (async () => {
+                  try {
+                    if (fileList.length === 1 && /\.pxts$/i.test(fileList[0]!.name)) {
+                      const file = fileList[0]!
+                      const bytes = new Uint8Array(await file.arrayBuffer())
+                      const decoded = decodeTilesetPxtsBytes(bytes)
+                      const matchesSize =
+                        decoded.tileWidth === config.tileWidth &&
+                        decoded.tileHeight === config.tileHeight
+                      if (tiles.length === 0 || matchesSize) {
+                        onImportTileset({
+                          kind: 'pxts',
+                          fileName: file.name,
+                          bytes,
+                          replaceExisting: tiles.length === 0,
+                          skipDuplicates: true,
+                        })
+                      } else {
+                        setImportReplaceExisting(true)
+                        setImportSkipDuplicates(false)
+                        setPendingImport({
+                          kind: 'pxts-conflict',
+                          fileName: file.name,
+                          bytes,
+                          tilesetName: decoded.name,
+                          tileWidth: decoded.tileWidth,
+                          tileHeight: decoded.tileHeight,
+                          tileCount: decoded.tiles.length,
+                        })
+                      }
+                      return
+                    }
+
+                    if (fileList.length === 1 && /\.zip$/i.test(fileList[0]!.name)) {
+                      const file = fileList[0]!
+                      const zipBytes = new Uint8Array(await file.arrayBuffer())
+                      const pngEntries = decodeZipArchive(zipBytes)
+                        .filter(
+                          (entry) =>
+                            !entry.name.startsWith('__MACOSX/') &&
+                            !entry.name.split('/').pop()?.startsWith('._') &&
+                            /\.png$/i.test(entry.name),
+                        )
+                        .sort((a, b) =>
+                          a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }),
+                        )
+                      if (pngEntries.length === 0) {
+                        onNotify?.('No PNG files found inside ZIP archive')
+                        return
+                      }
+                      const decodedEntries: IndividualTileImageInput[] = pngEntries.map((entry) => {
+                        const img = decodePngRgbaBytes(entry.data)
+                        return {
+                          name: entry.name,
+                          width: img.width,
+                          height: img.height,
+                          rgba: img.pixels,
+                        }
+                      })
+                      setImportSkipEmpty(true)
+                      setImportSkipDuplicates(true)
+                      setImportReplaceExisting(tiles.length === 0)
+                      setPendingImport({
+                        kind: 'individual',
+                        fileName: file.name,
+                        entries: decodedEntries,
+                      })
+                      return
+                    }
+
+                    if (fileList.length > 1) {
+                      const sortedFiles = [...fileList]
+                        .filter((f) => !/\.pxts$/i.test(f.name) && !/\.zip$/i.test(f.name))
+                        .sort((a, b) =>
+                          a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }),
+                        )
+                      if (sortedFiles.length === 0) {
+                        onNotify?.('No image files found in selection')
+                        return
+                      }
+                      const decodedEntries: IndividualTileImageInput[] = await Promise.all(
+                        sortedFiles.map(async (f) => {
+                          const img = await decodeImageFileToRgba(f)
+                          return {
+                            name: f.name,
+                            width: img.width,
+                            height: img.height,
+                            rgba: img.pixels,
+                          }
+                        }),
+                      )
+                      setImportSkipEmpty(true)
+                      setImportSkipDuplicates(true)
+                      setImportReplaceExisting(tiles.length === 0)
+                      setPendingImport({
+                        kind: 'individual',
+                        fileName: `${sortedFiles.length} tile image(s)`,
+                        entries: decodedEntries,
+                      })
+                      return
+                    }
+
+                    const singleFile = fileList[0]!
+                    const decoded = await decodeImageFileToRgba(singleFile)
+                    setImportOffsetX(0)
+                    setImportOffsetY(0)
+                    setImportTileWidth(config.tileWidth)
+                    setImportTileHeight(config.tileHeight)
+                    setImportPadX(0)
+                    setImportPadY(0)
+                    setImportSkipEmpty(true)
+                    setImportSkipDuplicates(true)
+                    setImportReplaceExisting(tiles.length === 0)
+                    setPendingImport({
+                      kind: 'sheet',
+                      fileName: singleFile.name,
+                      rgba: decoded.pixels,
+                      imageWidth: decoded.width,
+                      imageHeight: decoded.height,
+                    })
+                  } catch (err) {
+                    const msg = err instanceof Error ? err.message : 'Failed to read tileset file'
+                    onNotify?.(msg)
+                  }
+                })()
               }}
             />
             <button
               type="button"
               data-testid="tileset-import"
+              title="Import .pxts tileset, PNG tilesheet, ZIP, or multiple tile PNGs"
               onClick={() => importInputRef.current?.click()}
             >
-              Import PNG
+              Import...
             </button>
           </>
         ) : null}
-        <button type="button" className="accent" onClick={onExportTileset}>
-          Export PNG
+        <button
+          type="button"
+          className="accent"
+          data-testid="tileset-export-btn"
+          onClick={() => setExportModalOpen(true)}
+        >
+          Export...
         </button>
       </div>
+
+      {exportModalOpen && typeof window !== 'undefined'
+        ? createPortal(
+            <div
+              className="gallery-backdrop"
+              data-testid="tileset-export-modal"
+              onClick={() => setExportModalOpen(false)}
+              onPointerDown={(e) => e.stopPropagation()}
+            >
+              <div
+                className="export-dialog tileset-export-dialog bevel-panel"
+                role="dialog"
+                aria-modal="true"
+                aria-label="Export Tileset"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <header className="dock-head">
+                  <Icon name="export" />
+                  <span>Export Tileset — {tilesetName}</span>
+                  <button
+                    type="button"
+                    className="mini-button"
+                    aria-label="Close tileset export"
+                    onClick={() => setExportModalOpen(false)}
+                  >
+                    <Icon name="chevron" />
+                  </button>
+                </header>
+
+                <div className="export-body">
+                  <div className="settings-group">
+                    <label className="select-row">
+                      <span>File type</span>
+                      <select
+                        data-testid="tileset-export-format"
+                        aria-label="File type"
+                        value={exportFormat}
+                        onChange={(e) => setExportFormat(e.target.value as TilesetExportFormat)}
+                      >
+                        <option value="png">PNG (.png)</option>
+                        <option value="pxts">Pixquare Tileset (.pxts)</option>
+                      </select>
+                    </label>
+
+                    {exportFormat === 'png' ? (
+                      <>
+                        <label className="check-row">
+                          <input
+                            type="checkbox"
+                            data-testid="tileset-export-individual"
+                            checked={exportIndividualPngs}
+                            onChange={(e) => setExportIndividualPngs(e.target.checked)}
+                          />
+                          <span>Individual PNGs (.zip)</span>
+                        </label>
+
+                        <div className="tileset-export-stepper-row">
+                          <span>Size multiplier</span>
+                          <div className="tileset-export-stepper">
+                            <button
+                              type="button"
+                              aria-label="Decrease size multiplier"
+                              onClick={() => setExportScale((s) => clampTilesetExportScale(s - 1))}
+                            >
+                              -
+                            </button>
+                            <input
+                              type="number"
+                              data-testid="tileset-export-scale"
+                              aria-label="Size multiplier"
+                              min={1}
+                              max={16}
+                              value={exportScale}
+                              onChange={(e) => setExportScale(clampTilesetExportScale(Number(e.target.value)))}
+                            />
+                            <button
+                              type="button"
+                              aria-label="Increase size multiplier"
+                              onClick={() => setExportScale((s) => clampTilesetExportScale(s + 1))}
+                            >
+                              +
+                            </button>
+                          </div>
+                        </div>
+
+                        {!exportIndividualPngs ? (
+                          <>
+                            <div className="tileset-export-stepper-row">
+                              <span>Border padding</span>
+                              <div className="tileset-export-stepper">
+                                <button
+                                  type="button"
+                                  aria-label="Decrease border padding"
+                                  onClick={() => setExportBorderPadding((p) => clampTilesetExportPadding(p - 1))}
+                                >
+                                  -
+                                </button>
+                                <input
+                                  type="number"
+                                  data-testid="tileset-export-border-padding"
+                                  aria-label="Border padding"
+                                  min={0}
+                                  max={64}
+                                  value={exportBorderPadding}
+                                  onChange={(e) =>
+                                    setExportBorderPadding(clampTilesetExportPadding(Number(e.target.value)))
+                                  }
+                                />
+                                <button
+                                  type="button"
+                                  aria-label="Increase border padding"
+                                  onClick={() => setExportBorderPadding((p) => clampTilesetExportPadding(p + 1))}
+                                >
+                                  +
+                                </button>
+                              </div>
+                            </div>
+
+                            <div className="tileset-export-stepper-row">
+                              <span>Inner padding</span>
+                              <div className="tileset-export-stepper">
+                                <button
+                                  type="button"
+                                  aria-label="Decrease inner padding"
+                                  onClick={() => setExportInnerPadding((p) => clampTilesetExportPadding(p - 1))}
+                                >
+                                  -
+                                </button>
+                                <input
+                                  type="number"
+                                  data-testid="tileset-export-inner-padding"
+                                  aria-label="Inner padding"
+                                  min={0}
+                                  max={64}
+                                  value={exportInnerPadding}
+                                  onChange={(e) =>
+                                    setExportInnerPadding(clampTilesetExportPadding(Number(e.target.value)))
+                                  }
+                                />
+                                <button
+                                  type="button"
+                                  aria-label="Increase inner padding"
+                                  onClick={() => setExportInnerPadding((p) => clampTilesetExportPadding(p + 1))}
+                                >
+                                  +
+                                </button>
+                              </div>
+                            </div>
+                          </>
+                        ) : null}
+                      </>
+                    ) : null}
+
+                    {(() => {
+                      const scale = clampTilesetExportScale(exportScale)
+                      const sheetDims = computeTilesetSheetDimensions(
+                        tiles,
+                        resolvedCols,
+                        arrangement === 'anywhere' ? gridCells : undefined,
+                        {
+                          scale,
+                          borderPadding: exportBorderPadding,
+                          innerPadding: exportInnerPadding,
+                        },
+                      )
+                      const summaryText =
+                        tiles.length === 0
+                          ? 'No tiles available to export'
+                          : exportFormat === 'pxts'
+                            ? `Native tileset (.pxts) · ${tiles.length} tile(s) · ${config.tileWidth}×${config.tileHeight} · ${arrangement === 'anywhere' ? 'Anywhere' : 'Packed'} (${resolvedCols} cols)`
+                            : exportIndividualPngs
+                              ? `${tiles.length} individual PNG(s) in ZIP · ${config.tileWidth * scale} × ${config.tileHeight * scale} px each (${scale}×)`
+                              : `Output preview: ${sheetDims.width} × ${sheetDims.height} px · ${sheetDims.columns}×${sheetDims.rows} grid (${tiles.length} tile(s))`
+                      return (
+                        <p className="panel-note tabular" data-testid="tileset-export-summary">
+                          {summaryText}
+                        </p>
+                      )
+                    })()}
+
+                    <div className="tileset-export-actions">
+                      <button
+                        type="button"
+                        data-testid="tileset-export-cancel"
+                        onClick={() => setExportModalOpen(false)}
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        className="button button-accent"
+                        data-testid="tileset-export-confirm"
+                        disabled={tiles.length === 0}
+                        onClick={() => {
+                          onExportTileset({
+                            format: exportFormat,
+                            individualPngs: exportFormat === 'png' && exportIndividualPngs,
+                            scale: clampTilesetExportScale(exportScale),
+                            borderPadding: clampTilesetExportPadding(exportBorderPadding),
+                            innerPadding: clampTilesetExportPadding(exportInnerPadding),
+                            indicesStartAtZero,
+                          })
+                          setExportModalOpen(false)
+                        }}
+                      >
+                        Export
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>,
+            window.document.body,
+          )
+        : null}
+
+      {pendingImport !== null && typeof window !== 'undefined'
+        ? createPortal(
+            <div
+              className="gallery-backdrop"
+              data-testid="tileset-import-modal"
+              onClick={() => setPendingImport(null)}
+              onPointerDown={(e) => e.stopPropagation()}
+            >
+              <div
+                className="export-dialog tileset-import-dialog bevel-panel"
+                role="dialog"
+                aria-modal="true"
+                aria-label="Import Tileset"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <header className="dock-head">
+                  <Icon name="tiles" />
+                  <span>Import Tileset — {pendingImport.fileName}</span>
+                  <button
+                    type="button"
+                    className="mini-button"
+                    aria-label="Close tileset import"
+                    onClick={() => setPendingImport(null)}
+                  >
+                    <Icon name="chevron" />
+                  </button>
+                </header>
+
+                <div className="export-body">
+                  {pendingImport.kind === 'sheet' && sheetSlicePreview !== null ? (
+                    <div className="settings-group">
+                      <div className="tileset-import-preview-wrap">
+                        <canvas
+                          ref={importPreviewCanvasRef}
+                          className="tileset-import-preview-canvas"
+                          data-testid="tileset-import-preview"
+                        />
+                      </div>
+
+                      <div className="tileset-import-grid-controls">
+                        <label className="tileset-import-num-field">
+                          <span>x</span>
+                          <div className="tileset-export-stepper">
+                            <button
+                              type="button"
+                              aria-label="Decrease slice offset X"
+                              onClick={() => setImportOffsetX((v) => clampImportOffset(v - 1))}
+                            >
+                              -
+                            </button>
+                            <input
+                              type="number"
+                              data-testid="tileset-import-offset-x"
+                              aria-label="Slice offset X"
+                              min={0}
+                              max={4096}
+                              value={importOffsetX}
+                              onChange={(e) => setImportOffsetX(clampImportOffset(Number(e.target.value)))}
+                            />
+                            <button
+                              type="button"
+                              aria-label="Increase slice offset X"
+                              onClick={() => setImportOffsetX((v) => clampImportOffset(v + 1))}
+                            >
+                              +
+                            </button>
+                          </div>
+                        </label>
+
+                        <label className="tileset-import-num-field">
+                          <span>y</span>
+                          <div className="tileset-export-stepper">
+                            <button
+                              type="button"
+                              aria-label="Decrease slice offset Y"
+                              onClick={() => setImportOffsetY((v) => clampImportOffset(v - 1))}
+                            >
+                              -
+                            </button>
+                            <input
+                              type="number"
+                              data-testid="tileset-import-offset-y"
+                              aria-label="Slice offset Y"
+                              min={0}
+                              max={4096}
+                              value={importOffsetY}
+                              onChange={(e) => setImportOffsetY(clampImportOffset(Number(e.target.value)))}
+                            />
+                            <button
+                              type="button"
+                              aria-label="Increase slice offset Y"
+                              onClick={() => setImportOffsetY((v) => clampImportOffset(v + 1))}
+                            >
+                              +
+                            </button>
+                          </div>
+                        </label>
+
+                        <label className="tileset-import-num-field">
+                          <span>Width</span>
+                          <div className="tileset-export-stepper">
+                            <button
+                              type="button"
+                              aria-label="Decrease tile slice width"
+                              onClick={() =>
+                                setImportTileWidth((v) => clampImportTileDim(v - 1, config.tileWidth))
+                              }
+                            >
+                              -
+                            </button>
+                            <input
+                              type="number"
+                              data-testid="tileset-import-width"
+                              aria-label="Tile slice width"
+                              min={1}
+                              max={256}
+                              value={importTileWidth}
+                              onChange={(e) =>
+                                setImportTileWidth(clampImportTileDim(Number(e.target.value), config.tileWidth))
+                              }
+                            />
+                            <button
+                              type="button"
+                              aria-label="Increase tile slice width"
+                              onClick={() =>
+                                setImportTileWidth((v) => clampImportTileDim(v + 1, config.tileWidth))
+                              }
+                            >
+                              +
+                            </button>
+                          </div>
+                        </label>
+
+                        <label className="tileset-import-num-field">
+                          <span>Height</span>
+                          <div className="tileset-export-stepper">
+                            <button
+                              type="button"
+                              aria-label="Decrease tile slice height"
+                              onClick={() =>
+                                setImportTileHeight((v) => clampImportTileDim(v - 1, config.tileHeight))
+                              }
+                            >
+                              -
+                            </button>
+                            <input
+                              type="number"
+                              data-testid="tileset-import-height"
+                              aria-label="Tile slice height"
+                              min={1}
+                              max={256}
+                              value={importTileHeight}
+                              onChange={(e) =>
+                                setImportTileHeight(clampImportTileDim(Number(e.target.value), config.tileHeight))
+                              }
+                            />
+                            <button
+                              type="button"
+                              aria-label="Increase tile slice height"
+                              onClick={() =>
+                                setImportTileHeight((v) => clampImportTileDim(v + 1, config.tileHeight))
+                              }
+                            >
+                              +
+                            </button>
+                          </div>
+                        </label>
+
+                        <label className="tileset-import-num-field">
+                          <span>Horizontal pad</span>
+                          <div className="tileset-export-stepper">
+                            <button
+                              type="button"
+                              aria-label="Decrease horizontal padding"
+                              onClick={() => setImportPadX((v) => clampImportOffset(v - 1))}
+                            >
+                              -
+                            </button>
+                            <input
+                              type="number"
+                              data-testid="tileset-import-pad-x"
+                              aria-label="Horizontal padding"
+                              min={0}
+                              max={256}
+                              value={importPadX}
+                              onChange={(e) => setImportPadX(clampImportOffset(Number(e.target.value)))}
+                            />
+                            <button
+                              type="button"
+                              aria-label="Increase horizontal padding"
+                              onClick={() => setImportPadX((v) => clampImportOffset(v + 1))}
+                            >
+                              +
+                            </button>
+                          </div>
+                        </label>
+
+                        <label className="tileset-import-num-field">
+                          <span>Vertical pad</span>
+                          <div className="tileset-export-stepper">
+                            <button
+                              type="button"
+                              aria-label="Decrease vertical padding"
+                              onClick={() => setImportPadY((v) => clampImportOffset(v - 1))}
+                            >
+                              -
+                            </button>
+                            <input
+                              type="number"
+                              data-testid="tileset-import-pad-y"
+                              aria-label="Vertical padding"
+                              min={0}
+                              max={256}
+                              value={importPadY}
+                              onChange={(e) => setImportPadY(clampImportOffset(Number(e.target.value)))}
+                            />
+                            <button
+                              type="button"
+                              aria-label="Increase vertical padding"
+                              onClick={() => setImportPadY((v) => clampImportOffset(v + 1))}
+                            >
+                              +
+                            </button>
+                          </div>
+                        </label>
+                      </div>
+
+                      <label className="check-row">
+                        <input
+                          type="checkbox"
+                          data-testid="tileset-import-skip-duplicates"
+                          checked={importSkipDuplicates}
+                          onChange={(e) => setImportSkipDuplicates(e.target.checked)}
+                        />
+                        <span>Skip duplicate tiles</span>
+                      </label>
+
+                      <label className="check-row">
+                        <input
+                          type="checkbox"
+                          data-testid="tileset-import-skip-empty"
+                          checked={importSkipEmpty}
+                          onChange={(e) => setImportSkipEmpty(e.target.checked)}
+                        />
+                        <span>Skip empty tiles</span>
+                      </label>
+
+                      {tiles.length > 0 ? (
+                        <label className="check-row">
+                          <input
+                            type="checkbox"
+                            data-testid="tileset-import-replace"
+                            checked={importReplaceExisting}
+                            onChange={(e) => setImportReplaceExisting(e.target.checked)}
+                          />
+                          <span>Replace existing tileset ({tiles.length} tile(s))</span>
+                        </label>
+                      ) : null}
+
+                      {(() => {
+                        const nonEmptyCount = sheetSlicePreview.cells.filter((c) => c.hasPixels).length
+                        const candidateCount = importSkipEmpty ? nonEmptyCount : sheetSlicePreview.cells.length
+                        return (
+                          <p className="panel-note tabular" data-testid="tileset-import-summary">
+                            {sheetSlicePreview.columns}×{sheetSlicePreview.rows} grid · {nonEmptyCount} non-empty tile(s) ({sheetSlicePreview.cells.length} cell(s)) · {sheetSlicePreview.tileWidth}×{sheetSlicePreview.tileHeight} px
+                            {candidateCount === 0 ? ' — Adjust slice bounds' : ''}
+                          </p>
+                        )
+                      })()}
+
+                      <div className="tileset-export-actions">
+                        <button
+                          type="button"
+                          data-testid="tileset-import-cancel"
+                          onClick={() => setPendingImport(null)}
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          className="button button-accent"
+                          data-testid="tileset-import-confirm"
+                          disabled={
+                            (importSkipEmpty
+                              ? sheetSlicePreview.cells.filter((c) => c.hasPixels).length
+                              : sheetSlicePreview.cells.length) === 0
+                          }
+                          onClick={() => {
+                            onImportTileset?.({
+                              kind: 'sheet',
+                              fileName: pendingImport.fileName,
+                              rgba: pendingImport.rgba,
+                              imageWidth: pendingImport.imageWidth,
+                              imageHeight: pendingImport.imageHeight,
+                              options: {
+                                offsetX: importOffsetX,
+                                offsetY: importOffsetY,
+                                tileWidth: importTileWidth,
+                                tileHeight: importTileHeight,
+                                horizontalPadding: importPadX,
+                                verticalPadding: importPadY,
+                                skipEmpty: importSkipEmpty,
+                                skipDuplicates: importSkipDuplicates,
+                                replaceExisting: importReplaceExisting,
+                              },
+                            })
+                            setPendingImport(null)
+                          }}
+                        >
+                          Import
+                        </button>
+                      </div>
+                    </div>
+                  ) : pendingImport.kind === 'individual' ? (
+                    <div className="settings-group">
+                      <div className="tileset-import-batch-thumbs" data-testid="tileset-import-batch-thumbs">
+                        {pendingImport.entries.slice(0, 32).map((entry, idx) => (
+                          <IndividualTilePreviewThumb key={`${entry.name}-${idx}`} entry={entry} />
+                        ))}
+                      </div>
+
+                      <label className="check-row">
+                        <input
+                          type="checkbox"
+                          data-testid="tileset-import-skip-duplicates"
+                          checked={importSkipDuplicates}
+                          onChange={(e) => setImportSkipDuplicates(e.target.checked)}
+                        />
+                        <span>Skip duplicate tiles</span>
+                      </label>
+
+                      <label className="check-row">
+                        <input
+                          type="checkbox"
+                          data-testid="tileset-import-skip-empty"
+                          checked={importSkipEmpty}
+                          onChange={(e) => setImportSkipEmpty(e.target.checked)}
+                        />
+                        <span>Skip empty tiles</span>
+                      </label>
+
+                      {tiles.length > 0 ? (
+                        <label className="check-row">
+                          <input
+                            type="checkbox"
+                            data-testid="tileset-import-replace"
+                            checked={importReplaceExisting}
+                            onChange={(e) => setImportReplaceExisting(e.target.checked)}
+                          />
+                          <span>Replace existing tileset ({tiles.length} tile(s))</span>
+                        </label>
+                      ) : null}
+
+                      {(() => {
+                        const first = pendingImport.entries[0]
+                        const nonEmpty = pendingImport.entries.filter((e) =>
+                          bufferHasOpaqueOrTranslucentPixel(e.rgba),
+                        ).length
+                        return (
+                          <p className="panel-note tabular" data-testid="tileset-import-summary">
+                            {pendingImport.entries.length} tile image(s) · {first ? `${first.width}×${first.height}` : '0×0'} px · {nonEmpty} non-empty
+                          </p>
+                        )
+                      })()}
+
+                      <div className="tileset-export-actions">
+                        <button
+                          type="button"
+                          data-testid="tileset-import-cancel"
+                          onClick={() => setPendingImport(null)}
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          className="button button-accent"
+                          data-testid="tileset-import-confirm"
+                          disabled={pendingImport.entries.length === 0}
+                          onClick={() => {
+                            onImportTileset?.({
+                              kind: 'individual',
+                              fileName: pendingImport.fileName,
+                              entries: pendingImport.entries,
+                              replaceExisting: importReplaceExisting,
+                              skipDuplicates: importSkipDuplicates,
+                              skipEmpty: importSkipEmpty,
+                            })
+                            setPendingImport(null)
+                          }}
+                        >
+                          Import
+                        </button>
+                      </div>
+                    </div>
+                  ) : pendingImport.kind === 'pxts-conflict' ? (
+                    <div className="settings-group">
+                      <p className="panel-note tabular" data-testid="tileset-import-summary">
+                        &ldquo;{pendingImport.tilesetName}&rdquo; uses {pendingImport.tileWidth}×{pendingImport.tileHeight} px tiles ({pendingImport.tileCount} tile(s)), while this layer uses {config.tileWidth}×{config.tileHeight} px.
+                      </p>
+                      <label className="check-row">
+                        <input
+                          type="checkbox"
+                          data-testid="tileset-import-replace"
+                          checked={importReplaceExisting}
+                          onChange={(e) => setImportReplaceExisting(e.target.checked)}
+                        />
+                        <span>Replace existing tileset and update layer tile size</span>
+                      </label>
+                      <div className="tileset-export-actions">
+                        <button
+                          type="button"
+                          data-testid="tileset-import-cancel"
+                          onClick={() => setPendingImport(null)}
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          className="button button-accent"
+                          data-testid="tileset-import-confirm"
+                          disabled={!importReplaceExisting}
+                          onClick={() => {
+                            onImportTileset?.({
+                              kind: 'pxts',
+                              fileName: pendingImport.fileName,
+                              bytes: pendingImport.bytes,
+                              replaceExisting: true,
+                              skipDuplicates: false,
+                            })
+                            setPendingImport(null)
+                          }}
+                        >
+                          Import
+                        </button>
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+            </div>,
+            window.document.body,
+          )
+        : null}
+
+      {mergeModalOpen && typeof window !== 'undefined'
+        ? createPortal(
+            <div
+              className="gallery-backdrop"
+              data-testid="tileset-merge-modal"
+              onClick={() => setMergeModalOpen(false)}
+              onPointerDown={(e) => e.stopPropagation()}
+            >
+              <div
+                className="export-dialog tileset-merge-dialog bevel-panel"
+                role="dialog"
+                aria-modal="true"
+                aria-label="Merge Tilesets"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <header className="dock-head">
+                  <Icon name="tiles" />
+                  <span>
+                    Merge into &ldquo;{tilesetName}&rdquo; ({config.tileWidth}×{config.tileHeight})
+                  </span>
+                  <button
+                    type="button"
+                    className="mini-button"
+                    aria-label="Close tileset merge"
+                    onClick={() => setMergeModalOpen(false)}
+                  >
+                    <Icon name="chevron" />
+                  </button>
+                </header>
+
+                <div className="export-body">
+                  <div className="settings-group">
+                    <div className="tileset-merge-list" data-testid="tileset-merge-list">
+                      {mergeCandidates.length === 0 ? (
+                        <p className="panel-note" data-testid="tileset-merge-empty">
+                          No other tilemap tilesets in this project. You can merge a matching {config.tileWidth}×{config.tileHeight} .pxts file below.
+                        </p>
+                      ) : (
+                        mergeCandidates.map((cand, idx) => {
+                          const isSelected = activeMergeCandidate?.key === cand.key
+                          return (
+                            <button
+                              key={cand.key}
+                              type="button"
+                              className={`tileset-merge-item ${isSelected ? 'active' : ''}`}
+                              data-testid={`tileset-merge-option-${idx}`}
+                              data-compatible={String(cand.compatible)}
+                              data-layer-name={cand.layerName}
+                              disabled={!cand.compatible}
+                              onClick={() => setSelectedMergeKey(cand.key)}
+                            >
+                              <div className="tileset-merge-item-main">
+                                <span className="tileset-merge-item-name">{cand.tilesetName}</span>
+                                <span className="tileset-merge-item-sub">
+                                  {cand.layerName} · {cand.tileCount} tile(s)
+                                </span>
+                              </div>
+                              <span
+                                className={`tileset-merge-badge tabular ${cand.compatible ? 'compatible' : 'incompatible'}`}
+                              >
+                                {cand.compatible
+                                  ? `${cand.tileWidth}×${cand.tileHeight}`
+                                  : `Incompatible · ${cand.tileWidth}×${cand.tileHeight}`}
+                              </span>
+                            </button>
+                          )
+                        })
+                      )}
+                    </div>
+
+                    <label className="check-row">
+                      <input
+                        type="checkbox"
+                        data-testid="tileset-merge-skip-duplicates"
+                        checked={mergeSkipDuplicates}
+                        onChange={(e) => setMergeSkipDuplicates(e.target.checked)}
+                      />
+                      <span>Skip duplicate tiles</span>
+                    </label>
+
+                    <label className="check-row">
+                      <input
+                        type="checkbox"
+                        data-testid="tileset-merge-skip-empty"
+                        checked={mergeSkipEmpty}
+                        onChange={(e) => setMergeSkipEmpty(e.target.checked)}
+                      />
+                      <span>Skip empty tiles</span>
+                    </label>
+
+                    <div className="tileset-merge-pxts-row">
+                      <input
+                        ref={mergePxtsInputRef}
+                        type="file"
+                        accept=".pxts"
+                        className="hidden-input"
+                        data-testid="tileset-merge-pxts-input"
+                        aria-label="Merge from .pxts file"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0]
+                          e.target.value = ''
+                          if (!file) return
+                          void (async () => {
+                            try {
+                              const bytes = new Uint8Array(await file.arrayBuffer())
+                              onMergeTileset?.({
+                                kind: 'pxts',
+                                fileName: file.name,
+                                bytes,
+                                skipDuplicates: mergeSkipDuplicates,
+                                skipEmpty: mergeSkipEmpty,
+                              })
+                              setMergeModalOpen(false)
+                            } catch (err) {
+                              onNotify?.(
+                                err instanceof Error ? err.message : 'Failed to read .pxts file',
+                              )
+                            }
+                          })()
+                        }}
+                      />
+                      <button
+                        type="button"
+                        data-testid="tileset-merge-pxts-btn"
+                        onClick={() => mergePxtsInputRef.current?.click()}
+                      >
+                        Merge from .pxts file...
+                      </button>
+                    </div>
+
+                    <p className="panel-note tabular" data-testid="tileset-merge-summary">
+                      {activeMergeCandidate !== null
+                        ? `Merge ${activeMergeCandidate.tileCount} tile(s) from "${activeMergeCandidate.tilesetName}" (${activeMergeCandidate.tileWidth}×${activeMergeCandidate.tileHeight}) into "${tilesetName}". Source tileset stays unchanged.`
+                        : `Only tilesets with matching ${config.tileWidth}×${config.tileHeight} tile size can be merged.`}
+                    </p>
+
+                    <div className="tileset-export-actions">
+                      <button
+                        type="button"
+                        data-testid="tileset-merge-cancel"
+                        onClick={() => setMergeModalOpen(false)}
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        className="button button-accent"
+                        data-testid="tileset-merge-confirm"
+                        disabled={activeMergeCandidate === null}
+                        onClick={() => {
+                          if (activeMergeCandidate === null) return
+                          onMergeTileset?.({
+                            kind: 'document',
+                            ...(activeMergeCandidate.layerId !== null
+                              ? { layerId: activeMergeCandidate.layerId }
+                              : {}),
+                            ...(activeMergeCandidate.tilesetId !== null
+                              ? { tilesetId: activeMergeCandidate.tilesetId }
+                              : {}),
+                            skipDuplicates: mergeSkipDuplicates,
+                            skipEmpty: mergeSkipEmpty,
+                          })
+                          setMergeModalOpen(false)
+                        }}
+                      >
+                        Merge
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>,
+            window.document.body,
+          )
+        : null}
     </section>
   )
 }

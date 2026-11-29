@@ -66,10 +66,16 @@ import {
   cleanEmptyTilesInDocument,
   dedupeTilesetInDocument,
   ensureTilesetForTilemapLayer,
+  exportTilesetIndividualPngsZipBlob,
   exportTilesetPngBlob,
+  exportTilesetPxtsBlob,
   extractUniqueTilesFromWorking,
+  importIndividualTileRgbasToDocument,
+  importTilesetFromPxtsBytes,
   importTilesetFromRgba,
   insertTilesetGapInDocument,
+  mergeTilesetFromPxtsBytes,
+  mergeTilesetsInDocument,
   removeTilesetGapInDocument,
   reorderTileInTileset,
   reorderTilesBySlotsInDocument,
@@ -91,7 +97,12 @@ import {
   ToolPresetsPopover,
   type ToolPreset,
 } from '../CanvasToolsDialogs'
-import { TilesetPanel, type TileToolMode } from '../TilesetPanel'
+import {
+  TilesetPanel,
+  type TileToolMode,
+  type TilesetImportRequest,
+  type TilesetMergeRequest,
+} from '../TilesetPanel'
 import { HandyJoystick, type JoystickQuickAction } from '../HandyJoystick'
 import type { WorkspacePreferences } from '../SettingsModal'
 import type { SavedProjectEntry } from '../../persistence'
@@ -976,6 +987,7 @@ export function SecondaryToolsModalStack({
           }
         }
         document={documentModel}
+        {...(activeLayer !== undefined ? { activeLayerId: activeLayer.id } : {})}
         onSelectTileTool={(mode) => {
           setTileToolMode(mode)
           if (mode === 'tile-brush') selectTool('brush')
@@ -1219,44 +1231,169 @@ export function SecondaryToolsModalStack({
               : `Tileset has ${res.uniqueCount} unique tile(s)`,
           )
         }}
-        onImportTileset={(file) => {
+        onNotify={notify}
+        onImportTileset={(request: TilesetImportRequest) => {
           if (activeLayer === undefined || activeLayer.kind !== 'tilemap') return
           const targetLayerId = activeLayer.id
-          void createImageBitmap(file)
-            .then((bitmap) => {
-              const offscreen = document.createElement('canvas')
-              offscreen.width = bitmap.width
-              offscreen.height = bitmap.height
-              const ctx = offscreen.getContext('2d')
-              if (!ctx) {
-                bitmap.close()
-                return
-              }
-              ctx.drawImage(bitmap, 0, 0)
-              const imgData = ctx.getImageData(0, 0, bitmap.width, bitmap.height)
-              bitmap.close()
-              const currentDoc = historyRef.current.present.document
+          const current = historyRef.current.present
+          try {
+            let nextDoc: ProjectDocument | null = null
+            let addedCount = 0
+            let toastLabel = ''
+
+            if (request.kind === 'pxts') {
+              const res = importTilesetFromPxtsBytes(current.document, targetLayerId, request.bytes, {
+                replaceExisting: request.replaceExisting,
+                skipDuplicates: request.skipDuplicates,
+              })
+              nextDoc = res.document
+              addedCount = res.addedCount
+              toastLabel = `Imported "${res.tilesetName}" (${res.addedCount} tile(s))`
+            } else if (request.kind === 'sheet') {
               const res = importTilesetFromRgba(
-                currentDoc,
+                current.document,
                 targetLayerId,
-                imgData.data,
-                imgData.width,
-                imgData.height,
+                request.rgba,
+                request.imageWidth,
+                request.imageHeight,
+                request.options,
               )
-              if (res.addedCount > 0) {
-                commitDocument(
-                  { ...historyRef.current.present, document: res.document },
-                  `Imported ${res.addedCount} tile(s) from ${file.name}`,
+              nextDoc = res.document
+              addedCount = res.addedCount
+              toastLabel = `Imported ${res.addedCount} tile(s) from ${request.fileName}`
+            } else {
+              const res = importIndividualTileRgbasToDocument(
+                current.document,
+                targetLayerId,
+                request.entries,
+                {
+                  replaceExisting: request.replaceExisting,
+                  skipDuplicates: request.skipDuplicates,
+                  skipEmpty: request.skipEmpty,
+                },
+              )
+              nextDoc = res.document
+              addedCount = res.addedCount
+              toastLabel = `Imported ${res.addedCount} tile(s) from ${request.fileName}`
+            }
+
+            const replaceRequested =
+              request.kind === 'sheet'
+                ? Boolean(request.options.replaceExisting)
+                : request.replaceExisting
+
+            if (nextDoc !== null && (addedCount > 0 || replaceRequested)) {
+              commitDocument({ ...current, document: nextDoc }, toastLabel)
+              const updatedLayer = nextDoc.layers[targetLayerId]
+              const updatedTs = updatedLayer?.tilesetId
+                ? nextDoc.tilesets?.[updatedLayer.tilesetId]
+                : undefined
+              if (updatedTs !== undefined && updatedTs.tiles.length > 0) {
+                const firstTileIdx = replaceRequested
+                  ? 0
+                  : Math.max(0, updatedTs.tiles.length - addedCount)
+                const selectedAsset = updatedTs.tiles[firstTileIdx] ?? updatedTs.tiles[0]!
+                const extracted = tilesetTileToExtractedTile(
+                  selectedAsset,
+                  firstTileIdx,
+                  nextDoc,
+                  updatedTs.tileWidth,
+                  updatedTs.tileHeight,
                 )
-              } else {
-                notify('No new non-empty tiles found in image')
+                setActiveTile(extracted)
+                setSelectedTileIds([extracted.id])
+                setTileToolMode('tile-brush')
+                selectTool('brush')
               }
-            })
-            .catch(() => {
-              notify('Failed to decode tileset image')
-            })
+              notify(toastLabel)
+            } else {
+              notify('No new tiles found to import')
+            }
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : 'Failed to import tileset'
+            notify(msg)
+          }
         }}
-        onExportTileset={() => {
+        onMergeTileset={(request: TilesetMergeRequest) => {
+          if (activeLayer === undefined || activeLayer.kind !== 'tilemap') return
+          const targetLayerId = activeLayer.id
+          const current = historyRef.current.present
+          try {
+            const res =
+              request.kind === 'pxts'
+                ? mergeTilesetFromPxtsBytes(current.document, targetLayerId, request.bytes, {
+                    skipDuplicates: request.skipDuplicates,
+                    skipEmpty: request.skipEmpty,
+                  })
+                : mergeTilesetsInDocument(
+                    current.document,
+                    targetLayerId,
+                    {
+                      ...(request.layerId !== undefined ? { layerId: request.layerId } : {}),
+                      ...(request.tilesetId !== undefined ? { tilesetId: request.tilesetId } : {}),
+                    },
+                    {
+                      skipDuplicates: request.skipDuplicates,
+                      skipEmpty: request.skipEmpty,
+                    },
+                  )
+
+            if (res.addedCount > 0) {
+              const label = `Merged ${res.addedCount} tile(s) from "${res.sourceName}" into "${res.targetName}"`
+              commitDocument({ ...current, document: res.document }, label)
+              const updatedLayer = res.document.layers[targetLayerId]
+              const updatedTs = updatedLayer?.tilesetId
+                ? res.document.tilesets?.[updatedLayer.tilesetId]
+                : undefined
+              if (updatedTs !== undefined && updatedTs.tiles.length > 0 && activeTile === null) {
+                const firstMergedIdx = Math.max(0, updatedTs.tiles.length - res.addedCount)
+                const selectedAsset = updatedTs.tiles[firstMergedIdx] ?? updatedTs.tiles[0]!
+                const extracted = tilesetTileToExtractedTile(
+                  selectedAsset,
+                  firstMergedIdx,
+                  res.document,
+                  updatedTs.tileWidth,
+                  updatedTs.tileHeight,
+                )
+                setActiveTile(extracted)
+                setSelectedTileIds([extracted.id])
+              }
+              notify(label)
+            } else {
+              notify('No new tiles to merge (all tiles already present or empty)')
+            }
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : 'Failed to merge tilesets'
+            notify(msg)
+          }
+        }}
+        onExportTileset={(options) => {
+          const baseName = tilesetOrg.name.trim() || documentModel.meta.title
+          if (options.format === 'pxts') {
+            const tileLayer =
+              activeLayer?.kind === 'tilemap'
+                ? activeLayer
+                : Object.values(documentModel.layers).find((l) => l.kind === 'tilemap')
+            if (tileLayer === undefined) {
+              notify('Select a tilemap layer to export .pxts')
+              return
+            }
+            const blob = exportTilesetPxtsBlob(documentModel, tileLayer.id)
+            downloadBlob(blob, exportFilename(baseName, 'pxts'))
+            notify(`Exported ${tilesetTiles.length}-tile .pxts tileset`)
+            return
+          }
+
+          if (options.individualPngs) {
+            const blob = exportTilesetIndividualPngsZipBlob([...tilesetTiles], documentModel, {
+              scale: options.scale,
+              indicesStartAtZero: Boolean(options.indicesStartAtZero),
+            })
+            downloadBlob(blob, exportFilename(baseName, 'zip', '-tiles'))
+            notify(`Exported ${tilesetTiles.length} individual tile PNG(s) (${options.scale}×)`)
+            return
+          }
+
           const gridCells =
             tilesetOrg.arrangement === 'anywhere'
               ? buildTilesetGridCells(
@@ -1271,13 +1408,14 @@ export function SecondaryToolsModalStack({
             documentModel,
             tilesetOrg.tilesPerRow,
             gridCells,
+            {
+              scale: options.scale,
+              borderPadding: options.borderPadding,
+              innerPadding: options.innerPadding,
+            },
           ).then((blob) => {
-            const safeSlug = tilesetOrg.name
-              .toLowerCase()
-              .replace(/[^a-z0-9_-]+/g, '-')
-              .replace(/^-|-$/g, '')
-            downloadBlob(blob, pngFilename(safeSlug || documentModel.meta.title, '-tileset'))
-            notify(`Exported ${tilesetTiles.length}-tile tileset PNG`)
+            downloadBlob(blob, pngFilename(baseName, '-tileset'))
+            notify(`Exported ${tilesetTiles.length}-tile tileset PNG (${options.scale}×)`)
           })
         }}
         onClose={() => setTilesetOpen(false)}

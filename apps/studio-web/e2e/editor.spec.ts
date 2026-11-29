@@ -2087,9 +2087,249 @@ test.describe('expectation interface shell', () => {
     await expect(page.getByTestId('tileset-tile-1').locator('img')).toHaveAttribute('src', blueSrc!)
     await expect(page.getByTestId('tileset-tile-2').locator('img')).toHaveAttribute('src', greenSrc!)
   })
+
+  test('TIL-IMP-002: exports tileset as .pxts binary, padded/scaled PNG tilesheet, and individual PNGs ZIP archive', async ({
+    page,
+  }) => {
+    await openEditor(page)
+
+    // 1. Add tilemap layer and paint 2 distinct tiles
+    await page.getByTestId('add-layer-types').click()
+    await page.getByTestId('add-layer-tilemap').click()
+    await page.getByTestId('active-color').fill('#e5484d')
+    await clickPixel(page, 4, 4)
+    await page.getByTestId('active-color').fill('#3e63dd')
+    await clickPixel(page, 12, 4)
+
+    // 2. Open Tileset Panel and open Export modal
+    await page.getByTestId('additional-tools').click()
+    await page.getByRole('button', { name: 'Tileset Panel' }).click()
+    await page.getByTestId('tileset-export-btn').click()
+    await expect(page.getByTestId('tileset-export-modal')).toBeVisible()
+
+    // 3. Export native .pxts binary
+    await page.getByTestId('tileset-export-format').selectOption('pxts')
+    await expect(page.getByTestId('tileset-export-summary')).toContainText('.pxts')
+    const pxtsDownloadPromise = page.waitForEvent('download')
+    await page.getByTestId('tileset-export-confirm').click()
+    const pxtsDownload = await pxtsDownloadPromise
+    expect(pxtsDownload.suggestedFilename()).toMatch(/\.pxts$/)
+    const pxtsPath = await pxtsDownload.path()
+    expect(pxtsPath).toBeTruthy()
+    const pxtsBytes = await readFile(pxtsPath!)
+    expect(pxtsBytes.subarray(0, 4).toString('ascii')).toBe('PXTS')
+    await expect(page.getByTestId('tileset-export-modal')).toHaveCount(0)
+
+    // 4. Export PNG tilesheet with scale=2, borderPadding=2, innerPadding=4 -> (2*2 + 2*8 + 4)*2 = 48 wide x (2*2 + 8)*2 = 24 tall
+    await page.getByTestId('tileset-export-btn').click()
+    await expect(page.getByTestId('tileset-export-modal')).toBeVisible()
+    await page.getByTestId('tileset-export-format').selectOption('png')
+    await page.getByTestId('tileset-export-scale').fill('2')
+    await page.getByTestId('tileset-export-border-padding').fill('2')
+    await page.getByTestId('tileset-export-inner-padding').fill('4')
+    await expect(page.getByTestId('tileset-export-summary')).toContainText('48 × 24 px')
+    const sheetDownloadPromise = page.waitForEvent('download')
+    await page.getByTestId('tileset-export-confirm').click()
+    const sheetDownload = await sheetDownloadPromise
+    expect(sheetDownload.suggestedFilename()).toMatch(/-tileset\.png$/)
+    const sheetPath = await sheetDownload.path()
+    expect(sheetPath).toBeTruthy()
+    const sheetBytes = await readFile(sheetPath!)
+    expect(Array.from(sheetBytes.subarray(0, 8))).toEqual([137, 80, 78, 71, 13, 10, 26, 10])
+    expect(sheetBytes.readUInt32BE(16)).toBe(48)
+    expect(sheetBytes.readUInt32BE(20)).toBe(24)
+
+    // 5. Export Individual PNGs (.zip) with scale=3 -> 24x24 px each
+    await page.getByTestId('tileset-export-btn').click()
+    await page.getByTestId('tileset-export-individual').check()
+    await page.getByTestId('tileset-export-scale').fill('3')
+    await expect(page.getByTestId('tileset-export-border-padding')).toHaveCount(0)
+    await expect(page.getByTestId('tileset-export-summary')).toContainText('2 individual PNG(s) in ZIP · 24 × 24 px each (3×)')
+    const zipDownloadPromise = page.waitForEvent('download')
+    await page.getByTestId('tileset-export-confirm').click()
+    const zipDownload = await zipDownloadPromise
+    expect(zipDownload.suggestedFilename()).toMatch(/-tiles\.zip$/)
+    const zipPath = await zipDownload.path()
+    expect(zipPath).toBeTruthy()
+    const zipBytes = await readFile(zipPath!)
+    expect(zipBytes.subarray(0, 4)).toEqual(Buffer.from([0x50, 0x4b, 0x03, 0x04]))
+    expect(zipBytes.includes(Buffer.from('tile-001.png'))).toBe(true)
+    expect(zipBytes.includes(Buffer.from('tile-002.png'))).toBe(true)
+  })
+
+  test('TIL-IMP-003: imports tileset from .pxts binary, sliced PNG tilesheet (offset/padding preview), ZIP archive, and individual PNGs', async ({
+    page,
+  }) => {
+    await openEditor(page)
+
+    // 1. Source tilemap layer: paint 2 distinct tiles and configure name + cols + Anywhere gap
+    await page.getByTestId('add-layer-types').click()
+    await page.getByTestId('add-layer-tilemap').click()
+    await page.getByTestId('active-color').fill('#e5484d')
+    await clickPixel(page, 4, 4)
+    await page.getByTestId('active-color').fill('#3e63dd')
+    await clickPixel(page, 12, 4)
+
+    await page.getByTestId('additional-tools').click()
+    await page.getByRole('button', { name: 'Tileset Panel' }).click()
+    await page.getByTestId('tileset-rename-btn').click()
+    await page.getByTestId('tileset-name-input').fill('Biome')
+    await page.getByTestId('tileset-name-confirm').click()
+    await page.getByTestId('tileset-tiles-per-row').fill('3')
+    await page.getByTestId('tileset-arrangement-anywhere').click()
+    await page.getByTestId('tileset-add-gap').click()
+    await expect(page.getByTestId('tileset-gap-2')).toBeVisible()
+
+    // Export .pxts, padded PNG tilesheet (border=2, inner=4), and individual PNGs ZIP
+    await page.getByTestId('tileset-export-btn').click()
+    await page.getByTestId('tileset-export-format').selectOption('pxts')
+    const pxtsDlPromise = page.waitForEvent('download')
+    await page.getByTestId('tileset-export-confirm').click()
+    const pxtsBytes = await readFile((await (await pxtsDlPromise).path())!)
+
+    await page.getByTestId('tileset-export-btn').click()
+    await page.getByTestId('tileset-export-format').selectOption('png')
+    await page.getByTestId('tileset-export-scale').fill('1')
+    await page.getByTestId('tileset-export-border-padding').fill('2')
+    await page.getByTestId('tileset-export-inner-padding').fill('4')
+    const sheetDlPromise = page.waitForEvent('download')
+    await page.getByTestId('tileset-export-confirm').click()
+    const sheetBytes = await readFile((await (await sheetDlPromise).path())!)
+
+    await page.getByTestId('tileset-export-btn').click()
+    await page.getByTestId('tileset-export-individual').check()
+    await page.getByTestId('tileset-export-scale').fill('1')
+    const zipDlPromise = page.waitForEvent('download')
+    await page.getByTestId('tileset-export-confirm').click()
+    const zipBytes = await readFile((await (await zipDlPromise).path())!)
+
+    // 2. Import padded PNG tilesheet onto a new clean tilemap layer with slice offset/padding
+    await page.getByTestId('add-layer-types').click()
+    await page.getByTestId('add-layer-tilemap').click()
+    await expect(page.getByTestId('tileset-tile-0')).toHaveCount(0)
+
+    await page.getByTestId('tileset-import-input').setInputFiles({
+      name: 'biome-sheet.png',
+      mimeType: 'image/png',
+      buffer: sheetBytes,
+    })
+    await expect(page.getByTestId('tileset-import-modal')).toBeVisible()
+    await expect(page.getByTestId('tileset-import-preview')).toBeVisible()
+    await page.getByTestId('tileset-import-offset-x').fill('2')
+    await page.getByTestId('tileset-import-offset-y').fill('2')
+    await page.getByTestId('tileset-import-pad-x').fill('4')
+    await page.getByTestId('tileset-import-pad-y').fill('4')
+    await expect(page.getByTestId('tileset-import-summary')).toContainText('2 non-empty tile(s)')
+    await page.getByTestId('tileset-import-confirm').click()
+    await expect(page.getByTestId('tileset-import-modal')).toHaveCount(0)
+    await expect(page.getByTestId('tileset-tile-0')).toBeVisible()
+    await expect(page.getByTestId('tileset-tile-1')).toBeVisible()
+
+    // Stamp imported tile onto clean canvas and confirm it paints the imported red tile center pixel
+    await clickPixel(page, 20, 20)
+    await expectPixel(page, 20, 20, RED)
+
+    // 3. Import ZIP of individual PNGs onto another fresh tilemap layer
+    await page.getByTestId('add-layer-types').click()
+    await page.getByTestId('add-layer-tilemap').click()
+    await expect(page.getByTestId('tileset-tile-0')).toHaveCount(0)
+
+    await page.getByTestId('tileset-import-input').setInputFiles({
+      name: 'biome-tiles.zip',
+      mimeType: 'application/zip',
+      buffer: zipBytes,
+    })
+    await expect(page.getByTestId('tileset-import-modal')).toBeVisible()
+    await expect(page.getByTestId('tileset-import-batch-thumbs')).toBeVisible()
+    await expect(page.getByTestId('tileset-import-summary')).toContainText('2 tile image(s) · 8×8 px · 2 non-empty')
+    await page.getByTestId('tileset-import-confirm').click()
+    await expect(page.getByTestId('tileset-import-modal')).toHaveCount(0)
+    await expect(page.getByTestId('tileset-tile-0')).toBeVisible()
+    await expect(page.getByTestId('tileset-tile-1')).toBeVisible()
+
+    // 4. Direct .pxts import onto a fresh tilemap layer (no modal needed; preserves name, cols, Anywhere + gap)
+    await page.getByTestId('add-layer-types').click()
+    await page.getByTestId('add-layer-tilemap').click()
+    await expect(page.getByTestId('tileset-tile-0')).toHaveCount(0)
+
+    await page.getByTestId('tileset-import-input').setInputFiles({
+      name: 'Biome.pxts',
+      mimeType: 'application/octet-stream',
+      buffer: pxtsBytes,
+    })
+    await expect(page.getByTestId('tileset-import-modal')).toHaveCount(0)
+    await expect(page.getByTestId('tileset-name')).toHaveText('Biome')
+    await expect(page.getByTestId('tileset-tiles-per-row')).toHaveValue('3')
+    await expect(page.getByTestId('tileset-arrangement-anywhere')).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByTestId('tileset-gap-2')).toBeVisible()
+    await expect(page.getByTestId('tileset-tile-0')).toBeVisible()
+    await expect(page.getByTestId('tileset-tile-1')).toBeVisible()
+  })
+
+  test('TIL-IMP-001: merges compatible same-size tilesets non-destructively while blocking incompatible tile sizes', async ({
+    page,
+  }) => {
+    await openEditor(page)
+
+    // 1. Tilemap Layer A (8x8): paint 1 red tile at (4,4)
+    await page.getByTestId('add-layer-types').click()
+    await page.getByTestId('add-layer-tilemap').click()
+    await page.getByTestId('active-color').fill('#e5484d')
+    await clickPixel(page, 4, 4)
+
+    // Open Tileset Panel and verify 1 tile
+    await page.getByTestId('additional-tools').click()
+    await page.getByRole('button', { name: 'Tileset Panel' }).click()
+    await expect(page.getByTestId('tileset-tile-0')).toBeVisible()
+
+    // 2. Tilemap Layer B (8x8): paint 1 blue tile at (4,4)
+    await page.getByTestId('add-layer-types').click()
+    await page.getByTestId('add-layer-tilemap').click()
+    await page.getByTestId('active-color').fill('#3e63dd')
+    await clickPixel(page, 4, 4)
+    await expect(page.getByTestId('tileset-tile-0')).toBeVisible()
+    await expect(page.getByTestId('tileset-tile-1')).toHaveCount(0)
+
+    // 3. Tilemap Layer C (16x16): change grid size to 16x16 and paint 1 green tile at (4,4)
+    await page.getByTestId('add-layer-types').click()
+    await page.getByTestId('add-layer-tilemap').click()
+    await page.locator('.tileset-size-presets button', { hasText: '16' }).click()
+    await page.getByTestId('active-color').fill('#2f9e44')
+    await clickPixel(page, 4, 4)
+    await expect(page.getByTestId('tileset-tile-0')).toBeVisible()
+
+    // 4. Switch back to Tilemap Layer A (layer-row-2) and open Merge modal
+    await page.getByTestId('layer-row-2').click()
+    await expect(page.getByTestId('tileset-tile-0')).toBeVisible()
+    await expect(page.getByTestId('tileset-tile-1')).toHaveCount(0)
+
+    await page.getByTestId('tileset-merge-btn').click()
+    await expect(page.getByTestId('tileset-merge-modal')).toBeVisible()
+
+    // Incompatible 16x16 option must be disabled; compatible 8x8 option must be enabled
+    const incompatibleOption = page.locator('[data-testid^="tileset-merge-option-"][data-compatible="false"]')
+    await expect(incompatibleOption).toHaveCount(1)
+    await expect(incompatibleOption).toBeDisabled()
+    await expect(incompatibleOption).toContainText('Incompatible · 16×16')
+
+    const compatibleOption = page.locator('[data-testid^="tileset-merge-option-"][data-compatible="true"]')
+    await expect(compatibleOption).toHaveCount(1)
+    await expect(compatibleOption).toBeEnabled()
+    await compatibleOption.click()
+
+    await page.getByTestId('tileset-merge-confirm').click()
+    await expect(page.getByTestId('tileset-merge-modal')).toHaveCount(0)
+
+    // 5. Layer A now has both red (0) and merged blue (1) tiles, and stamping tile 1 draws blue onto Layer A
+    await expect(page.getByTestId('tileset-tile-0')).toBeVisible()
+    await expect(page.getByTestId('tileset-tile-1')).toBeVisible()
+    await page.getByTestId('tileset-tile-1').click()
+    await clickPixel(page, 20, 20)
+    await expectPixel(page, 20, 20, BLUE)
+
+    // 6. Switch to source Tilemap Layer B (layer-row-1) and verify its tileset remained unchanged (only 1 tile)
+    await page.getByTestId('layer-row-1').click()
+    await expect(page.getByTestId('tileset-tile-0')).toBeVisible()
+    await expect(page.getByTestId('tileset-tile-1')).toHaveCount(0)
+  })
 })
-
-
-
-
-

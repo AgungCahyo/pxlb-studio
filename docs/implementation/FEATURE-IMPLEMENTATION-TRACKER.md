@@ -6,11 +6,11 @@
 
 | Status | Count | Share |
 | --- | ---: | ---: |
-| PENDING | 25 | 8.0% |
+| PENDING | 22 | 7.0% |
 | IN_PROGRESS | 0 | 0.0% |
 | BLOCKED | 0 | 0.0% |
 | IMPLEMENTED | 275 | 87.6% |
-| VERIFIED | 14 | 4.5% |
+| VERIFIED | 17 | 5.4% |
 | **TOTAL** | **314** | **100.0%** |
 
 ## Complete 314-Feature Tracker
@@ -271,9 +271,9 @@
 | `TIL-ORG-002` | Drag-and-drop Tile Reorder (Move vs Swap modes) | P1 | TIL-ORG-001 | VERIFIED | [TIL-ORG-002](docs/features/tileset/TIL-ORG-002-drag-and-drop-tile-reorder.md) | `pixquareTools.test.ts:649`, Playwright `TIL-ORG-002` (`editor.spec.ts:1996`) |
 | `TIL-ORG-003` | Remove duplicate tiles (with Tilemap index remap) & Remove empties | P2 | TIL-TLS-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `TIL-ORG-004` | Custom Tile Grid appearance configuration | P2 | TIL-TLS-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
-| `TIL-IMP-001` | Merge compatible Tilesets (same tile size) | P1 | TIL-ORG-001 | PENDING | Pending | Pending |
-| `TIL-IMP-002` | Export Tileset (.pxts native, PNG tilesheet, or Individual PNGs) | P1 | TIL-ORG-001 | PENDING | Pending | Pending |
-| `TIL-IMP-003` | Import Tileset (.pxts, PNG tilesheet, or Individual PNGs) | P1 | TIL-NEW-001 | PENDING | Pending | Pending |
+| `TIL-IMP-001` | Merge compatible Tilesets (same tile size) | P1 | TIL-ORG-001 | VERIFIED | [TIL-IMP-001](docs/features/tileset/TIL-IMP-001-merge-compatible-tilesets.md) | `pixquareTools.test.ts:990`, Playwright `TIL-IMP-001` (`editor.spec.ts:2269`) |
+| `TIL-IMP-002` | Export Tileset (.pxts native, PNG tilesheet, or Individual PNGs) | P1 | TIL-ORG-001 | VERIFIED | [TIL-IMP-002](docs/features/tileset/TIL-IMP-002-export-tileset.md) | `pixquareTools.test.ts:710`, Playwright `TIL-IMP-002` (`editor.spec.ts:2091`) |
+| `TIL-IMP-003` | Import Tileset (.pxts, PNG tilesheet, or Individual PNGs) | P1 | TIL-NEW-001 | VERIFIED | [TIL-IMP-003](docs/features/tileset/TIL-IMP-003-import-tileset.md) | `pixquareTools.test.ts:821`, Playwright `TIL-IMP-003` (`editor.spec.ts:2160`) |
 | `FXP-CLR-001` | Additional Tools Hub launcher | P2 | UIW-LAY-005 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `FXP-CLR-002` | Color Replace (Canvas batch & Live Drawing modes) | P2 | FXP-CLR-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `FXP-CLR-003` | Color Adjustment (Tone-filtered HSV/RGB + Alpha sliders & Preview) | P2 | FXP-CLR-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |

@@ -55,27 +55,43 @@ import {
 } from './pixquareTools'
 import {
   applyTilemapCellAssignments,
+  buildIndividualTilePngEntries,
   buildTilesetGridCells,
   clampTilesPerRow,
+  composeTilesetSheetRgba,
+  computeTilesetSheetDimensions,
   convertRasterLayerToTilemap,
+  decodeTilesetPxtsBytes,
   dedupeTilesetInDocument,
+  encodeTilesetPxtsBytes,
   ensureTilesetForTilemapLayer,
+  exportTilesetIndividualPngsZipBlob,
+  exportTilesetPngBlob,
   extractUniqueTilesFromWorking,
   floodFillTileGrid,
   floodFillTileGridWithPlacement,
+  importIndividualTileRgbasToDocument,
+  importTilesetFromPxtsBytes,
+  importTilesetFromRgba,
+  importTilesetFromZipBytes,
   insertTilesetGapInDocument,
+  listMergeableTilesetCandidates,
+  mergeTilesetFromPxtsBytes,
+  mergeTilesetsInDocument,
   removeTilesetGapInDocument,
   reorderTileInTileset,
   reorderTilesBySlotsInDocument,
   resolveSelectedTilesForPlacement,
   resolveTilesetOrganization,
   selectTileForPlacement,
+  sliceTilesetRgbaGrid,
   stampTileIntoWorking,
   stepTileGridCells,
   tilesetTileToExtractedTile,
   UNASSIGNED_TILE_INDEX,
   updateTilesetOrganizationInDocument,
 } from './tileset'
+import { decodePngRgbaBytes, decodeZipArchive, encodeRgbaPngBytes } from './formats'
 import { decodePxBinary, encodePxBinary } from './pxFormat'
 import {
   buildSpriteSheetJsonMetadata,
@@ -707,5 +723,407 @@ describe('Post-FX, Liquify, RotSprite, Drawing Enhancers, Tileset & Extended Exp
     expect(findCel(swappedWithGap, layerId, swappedWithGap.activeFrameId)!.tilemapContent!.tileIndices).toEqual([
       2, 0, 3, 1,
     ])
+  })
+
+  it('exports tilesets as .pxts binary, padded/scaled PNG tilesheet, and individual PNGs ZIP (TIL-IMP-002)', async () => {
+    const base = createEditorDocument(24, 8, 'TilesetExport')
+    const added = addLayer(base.document, {
+      name: 'Terrain',
+      kind: 'tilemap',
+      tilemapConfig: { tileWidth: 8, tileHeight: 8, wrapEdges: true, syncMatchingTiles: false },
+    })
+    const layerId = added.rootLayerIds[added.rootLayerIds.length - 1]!
+    const cel = findCel(added, layerId, added.activeFrameId)!
+    const w = createWorkingFromImmutable(cel.buffer)
+    w.writeByte(1 * 24 + 1, 2) // tile 0 pixel (1,1) = color idx 2
+    w.writeByte(1 * 24 + 9, 3) // tile 1 pixel (1,1) = color idx 3
+    w.writeByte(1 * 24 + 17, 4) // tile 2 pixel (1,1) = color idx 4
+    const withBuf = {
+      ...added,
+      cels: { ...added.cels, [cel.id]: { ...cel, buffer: commitWorkingBuffer(w) } },
+    }
+
+    // 1. Configure name, 2 tiles/row, Anywhere + gap at slot 1
+    let doc = updateTilesetOrganizationInDocument(withBuf, layerId, {
+      name: 'Overworld',
+      tilesPerRow: 2,
+      arrangement: 'anywhere',
+    })
+    doc = insertTilesetGapInDocument(doc, layerId, 1)
+
+    // 2. Native .pxts roundtrip
+    const pxtsBytes = encodeTilesetPxtsBytes(doc, layerId)
+    expect(String.fromCharCode(pxtsBytes[0]!, pxtsBytes[1]!, pxtsBytes[2]!, pxtsBytes[3]!)).toBe('PXTS')
+    const decodedPxts = decodeTilesetPxtsBytes(pxtsBytes)
+    expect(decodedPxts.name).toBe('Overworld')
+    expect(decodedPxts.tileWidth).toBe(8)
+    expect(decodedPxts.tileHeight).toBe(8)
+    expect(decodedPxts.tilesPerRow).toBe(2)
+    expect(decodedPxts.arrangement).toBe('anywhere')
+    expect(decodedPxts.layoutSlots).toEqual([0, null, 1, 2])
+    expect(decodedPxts.tiles.length).toBe(3)
+    expect(decodedPxts.paletteColors.length).toBeGreaterThan(3)
+    expect(decodedPxts.tiles[0]!.rgbaBase64.length).toBeGreaterThan(0)
+
+    // 3. Padded & scaled PNG tilesheet export (2 cols x 2 rows with gap, border=2, inner=4, scale=2 -> 48x48)
+    const ts = doc.tilesets![doc.layers[layerId]!.tilesetId!]!
+    const extracted = ts.tiles.map((t, idx) => tilesetTileToExtractedTile(t, idx, doc, 8, 8))
+    const gridCells = buildTilesetGridCells(extracted, ts.arrangement, ts.layoutSlots, ts.tiles)
+    const sheetDims = computeTilesetSheetDimensions(extracted, ts.tilesPerRow, gridCells, {
+      borderPadding: 2,
+      innerPadding: 4,
+      scale: 2,
+    })
+    expect(sheetDims).toEqual({
+      width: 48,
+      height: 48,
+      columns: 2,
+      rows: 2,
+      tileCount: 3,
+      tileWidth: 8,
+      tileHeight: 8,
+    })
+
+    const composed = composeTilesetSheetRgba(extracted, doc, ts.tilesPerRow, gridCells, {
+      borderPadding: 2,
+      innerPadding: 4,
+      scale: 2,
+    })
+    expect(composed.width).toBe(48)
+    expect(composed.height).toBe(48)
+    expect(pixelAt(composed.pixels, 48, 0, 0).a).toBe(0) // outer border padding stays transparent
+    expect(pixelAt(composed.pixels, 48, 6, 6).a).toBe(255) // tile 0 pixel (1,1) -> (2+1)*2 = 6
+    expect(pixelAt(composed.pixels, 48, 30, 6).a).toBe(0) // gap slot at col 1, row 0 stays empty
+    expect(pixelAt(composed.pixels, 48, 6, 30).a).toBe(255) // tile 1 pixel (1,1) at row 1 -> (2+8+4+1)*2 = 30
+
+    const pngBlob = await exportTilesetPngBlob(extracted, doc, ts.tilesPerRow, gridCells, {
+      borderPadding: 2,
+      innerPadding: 4,
+      scale: 2,
+    })
+    const pngBytes = new Uint8Array(await pngBlob.arrayBuffer())
+    expect(Array.from(pngBytes.subarray(0, 8))).toEqual([137, 80, 78, 71, 13, 10, 26, 10])
+    const ihdrView = new DataView(pngBytes.buffer, pngBytes.byteOffset, pngBytes.byteLength)
+    expect(ihdrView.getUint32(16, false)).toBe(48)
+    expect(ihdrView.getUint32(20, false)).toBe(48)
+
+    // 4. Individual PNGs ZIP export (1-based & 0-based naming, 3x nearest-neighbor scaling)
+    const zeroEntries = buildIndividualTilePngEntries(extracted, doc, {
+      scale: 3,
+      indicesStartAtZero: true,
+    })
+    expect(zeroEntries.map((e) => e.name)).toEqual(['tile-000.png', 'tile-001.png', 'tile-002.png'])
+
+    const zipBlob = exportTilesetIndividualPngsZipBlob(extracted, doc, {
+      scale: 3,
+      indicesStartAtZero: false,
+    })
+    const zipBytes = new Uint8Array(await zipBlob.arrayBuffer())
+    const decodedEntries = decodeZipArchive(zipBytes)
+    expect(decodedEntries.map((e) => e.name)).toEqual(['tile-001.png', 'tile-002.png', 'tile-003.png'])
+    for (const entry of decodedEntries) {
+      expect(Array.from(entry.data.subarray(0, 8))).toEqual([137, 80, 78, 71, 13, 10, 26, 10])
+      const v = new DataView(entry.data.buffer, entry.data.byteOffset, entry.data.byteLength)
+      expect(v.getUint32(16, false)).toBe(24) // 8 * 3
+      expect(v.getUint32(20, false)).toBe(24)
+    }
+  })
+
+  it('imports tilesets from sliced PNG sheets (offset/padding), .pxts binary, ZIP archive, and individual PNGs (TIL-IMP-003)', async () => {
+    // 1. Build a padded 2x1 8x8 tilesheet inside RGBA image: offset (2, 3), hPad=4, vPad=0
+    const imgW = 24
+    const imgH = 13
+    const sheetRgba = new Uint8ClampedArray(imgW * imgH * 4)
+    const setPx = (x: number, y: number, r: number, g: number, b: number, a = 255) => {
+      const o = (y * imgW + x) * 4
+      sheetRgba[o] = r
+      sheetRgba[o + 1] = g
+      sheetRgba[o + 2] = b
+      sheetRgba[o + 3] = a
+    }
+    // Cell (0,0) starts at (2,3): paint at local (1,1) -> (3,4)
+    setPx(3, 4, 229, 72, 77)
+    // Cell (1,0) starts at (2 + 8 + 4 = 14, 3): paint at local (2,2) -> (16,5)
+    setPx(16, 5, 62, 99, 221)
+
+    const sliced = sliceTilesetRgbaGrid(sheetRgba, imgW, imgH, {
+      offsetX: 2,
+      offsetY: 3,
+      tileWidth: 8,
+      tileHeight: 8,
+      horizontalPadding: 4,
+      verticalPadding: 0,
+    })
+    expect(sliced.columns).toBe(2)
+    expect(sliced.rows).toBe(1)
+    expect(sliced.cells.length).toBe(2)
+    expect(sliced.cells[0]!.hasPixels).toBe(true)
+    expect(sliced.cells[1]!.hasPixels).toBe(true)
+
+    // Encode to PNG & roundtrip through decodePngRgbaBytes
+    const encodedSheetPng = encodeRgbaPngBytes(sheetRgba, imgW, imgH)
+    const decodedSheet = decodePngRgbaBytes(encodedSheetPng)
+    expect(decodedSheet.width).toBe(imgW)
+    expect(decodedSheet.height).toBe(imgH)
+    expect(pixelAt(decodedSheet.pixels, imgW, 3, 4)).toEqual({ r: 229, g: 72, b: 77, a: 255 })
+    expect(pixelAt(decodedSheet.pixels, imgW, 16, 5)).toEqual({ r: 62, g: 99, b: 221, a: 255 })
+
+    // 2. Import sliced sheet into an empty 16x16 tilemap layer -> adopts 8x8 tile size
+    const base = createEditorDocument(32, 32, 'ImportHost')
+    const withLayer = addLayer(base.document, {
+      name: 'TilesA',
+      kind: 'tilemap',
+      tilemapConfig: { tileWidth: 16, tileHeight: 16, wrapEdges: true, syncMatchingTiles: false },
+    })
+    const layerA = withLayer.rootLayerIds[withLayer.rootLayerIds.length - 1]!
+    const sheetImport = importTilesetFromRgba(
+      withLayer,
+      layerA,
+      decodedSheet.pixels,
+      decodedSheet.width,
+      decodedSheet.height,
+      {
+        offsetX: 2,
+        offsetY: 3,
+        tileWidth: 8,
+        tileHeight: 8,
+        horizontalPadding: 4,
+        verticalPadding: 0,
+        skipEmpty: true,
+        skipDuplicates: true,
+      },
+    )
+    expect(sheetImport.addedCount).toBe(2)
+    const tsAId = sheetImport.document.layers[layerA]!.tilesetId!
+    const tsA = sheetImport.document.tilesets![tsAId]!
+    expect(tsA.tileWidth).toBe(8)
+    expect(tsA.tileHeight).toBe(8)
+    expect(tsA.tiles.length).toBe(2)
+
+    // 3. Re-importing same sheet with skipDuplicates skips duplicates; skipDuplicates=false appends them
+    const dupSkipped = importTilesetFromRgba(
+      sheetImport.document,
+      layerA,
+      decodedSheet.pixels,
+      decodedSheet.width,
+      decodedSheet.height,
+      {
+        offsetX: 2,
+        offsetY: 3,
+        tileWidth: 8,
+        tileHeight: 8,
+        horizontalPadding: 4,
+        verticalPadding: 0,
+        skipDuplicates: true,
+      },
+    )
+    expect(dupSkipped.addedCount).toBe(0)
+
+    // 4. Native .pxts roundtrip preserving name, columns, and Anywhere gaps
+    let orgDoc = updateTilesetOrganizationInDocument(sheetImport.document, layerA, {
+      name: 'Dungeon',
+      tilesPerRow: 3,
+      arrangement: 'anywhere',
+    })
+    orgDoc = insertTilesetGapInDocument(orgDoc, layerA, 1)
+    const pxtsBytes = encodeTilesetPxtsBytes(orgDoc, layerA)
+
+    const withLayerB = addLayer(orgDoc, {
+      name: 'TilesB',
+      kind: 'tilemap',
+      tilemapConfig: { tileWidth: 16, tileHeight: 16, wrapEdges: true, syncMatchingTiles: false },
+    })
+    const layerB = withLayerB.rootLayerIds[withLayerB.rootLayerIds.length - 1]!
+    const pxtsImport = importTilesetFromPxtsBytes(withLayerB, layerB, pxtsBytes)
+    expect(pxtsImport.addedCount).toBe(2)
+    expect(pxtsImport.tilesetName).toBe('Dungeon')
+    expect(pxtsImport.replaced).toBe(true)
+    const tsB = pxtsImport.document.tilesets![pxtsImport.document.layers[layerB]!.tilesetId!]!
+    expect(tsB.name).toBe('Dungeon')
+    expect(tsB.tileWidth).toBe(8)
+    expect(tsB.tileHeight).toBe(8)
+    expect(tsB.tilesPerRow).toBe(3)
+    expect(tsB.arrangement).toBe('anywhere')
+    expect(tsB.layoutSlots).toEqual([0, null, 1])
+
+    // Mismatched non-empty .pxts import throws unless replaceExisting=true
+    const withLayerC = addLayer(pxtsImport.document, {
+      name: 'TilesC16',
+      kind: 'tilemap',
+      tilemapConfig: { tileWidth: 16, tileHeight: 16, wrapEdges: true, syncMatchingTiles: false },
+    })
+    const layerC = withLayerC.rootLayerIds[withLayerC.rootLayerIds.length - 1]!
+    const nonEmpty16 = importIndividualTileRgbasToDocument(withLayerC, layerC, [
+      {
+        name: 'big.png',
+        width: 16,
+        height: 16,
+        rgba: (() => {
+          const b = new Uint8ClampedArray(16 * 16 * 4)
+          b[3] = 255
+          return b
+        })(),
+      },
+    ])
+    expect(() =>
+      importTilesetFromPxtsBytes(nonEmpty16.document, layerC, pxtsBytes, {
+        replaceExisting: false,
+      }),
+    ).toThrow(/does not match/)
+    const replacedC = importTilesetFromPxtsBytes(nonEmpty16.document, layerC, pxtsBytes, {
+      replaceExisting: true,
+    })
+    expect(replacedC.document.tilesets![replacedC.document.layers[layerC]!.tilesetId!]!.tileWidth).toBe(8)
+
+    // 5. ZIP archive import from exportTilesetIndividualPngsZipBlob
+    const extracted = tsA.tiles.map((t, idx) => tilesetTileToExtractedTile(t, idx, orgDoc, 8, 8))
+    const zipBlob = exportTilesetIndividualPngsZipBlob(extracted, orgDoc, { scale: 1 })
+    const zipBytes = new Uint8Array(await zipBlob.arrayBuffer())
+    const withLayerD = addLayer(orgDoc, {
+      name: 'TilesD',
+      kind: 'tilemap',
+      tilemapConfig: { tileWidth: 8, tileHeight: 8, wrapEdges: true, syncMatchingTiles: false },
+    })
+    const layerD = withLayerD.rootLayerIds[withLayerD.rootLayerIds.length - 1]!
+    const zipImport = importTilesetFromZipBytes(withLayerD, layerD, zipBytes)
+    expect(zipImport.fileCount).toBe(2)
+    expect(zipImport.addedCount).toBe(2)
+    expect(zipImport.document.tilesets![zipImport.document.layers[layerD]!.tilesetId!]!.tiles.length).toBe(2)
+  })
+
+  it('lists compatible/incompatible tilesets and merges matching tilesets non-destructively (TIL-IMP-001)', () => {
+    const base = createEditorDocument(32, 32, 'MergeHost')
+    const redIdx = resolveColorIndex(base.document, '#e5484d')!.index
+    const blueIdx = resolveColorIndex(base.document, '#3e63dd')!.index
+    const greenIdx = resolveColorIndex(base.document, '#2f9e44')!.index
+
+    // Layer A (8x8): 1 red tile painted at (0,0), named "Terrain", Anywhere arrangement with gap after tile 0
+    let doc = addLayer(base.document, {
+      name: 'TerrainLayer',
+      kind: 'tilemap',
+      tilemapConfig: { tileWidth: 8, tileHeight: 8, wrapEdges: true, syncMatchingTiles: false },
+    })
+    const layerA = doc.rootLayerIds[doc.rootLayerIds.length - 1]!
+    const celA = findCel(doc, layerA, doc.activeFrameId)!
+    const wA = createWorkingFromImmutable(celA.buffer)
+    wA.writeByte(1 * 32 + 1, redIdx)
+    doc = {
+      ...doc,
+      cels: {
+        ...doc.cels,
+        [celA.id]: { ...celA, buffer: commitWorkingBuffer(wA) },
+      },
+    }
+    doc = ensureTilesetForTilemapLayer(doc, layerA).document
+    doc = updateTilesetOrganizationInDocument(doc, layerA, {
+      name: 'Terrain',
+      arrangement: 'anywhere',
+    })
+    doc = insertTilesetGapInDocument(doc, layerA, 1)
+
+    // Layer B (8x8): unpainted tilemap layer with a blue tile + duplicate red tile directly on its cel
+    doc = addLayer(doc, {
+      name: 'PropsLayer',
+      kind: 'tilemap',
+      tilemapConfig: { tileWidth: 8, tileHeight: 8, wrapEdges: true, syncMatchingTiles: false },
+    })
+    const layerB = doc.rootLayerIds[doc.rootLayerIds.length - 1]!
+    const celB = findCel(doc, layerB, doc.activeFrameId)!
+    const wB = createWorkingFromImmutable(celB.buffer)
+    // Paint duplicate red tile at grid (0,0) -> (1,1)
+    wB.writeByte(1 * 32 + 1, redIdx)
+    // Paint new blue tile at grid (1,0) -> (9,1)
+    wB.writeByte(1 * 32 + 9, blueIdx)
+    doc = {
+      ...doc,
+      cels: {
+        ...doc.cels,
+        [celB.id]: { ...celB, buffer: commitWorkingBuffer(wB) },
+      },
+    }
+
+    // Layer C (16x16): incompatible size tileset with a green tile
+    doc = addLayer(doc, {
+      name: 'LargeLayer',
+      kind: 'tilemap',
+      tilemapConfig: { tileWidth: 16, tileHeight: 16, wrapEdges: true, syncMatchingTiles: false },
+    })
+    const layerC = doc.rootLayerIds[doc.rootLayerIds.length - 1]!
+    const green16 = new Uint8ClampedArray(16 * 16 * 4)
+    green16[(2 * 16 + 2) * 4] = 47
+    green16[(2 * 16 + 2) * 4 + 1] = 158
+    green16[(2 * 16 + 2) * 4 + 2] = 68
+    green16[(2 * 16 + 2) * 4 + 3] = 255
+    doc = importIndividualTileRgbasToDocument(doc, layerC, [
+      { name: 'green16.png', width: 16, height: 16, rgba: green16 },
+    ]).document
+    expect(greenIdx).toBeGreaterThan(0)
+
+    // 1. Verify candidate listing & strict size compatibility flagging
+    const candidates = listMergeableTilesetCandidates(doc, layerA)
+    const candB = candidates.find((c) => c.layerId === layerB)
+    const candC = candidates.find((c) => c.layerId === layerC)
+    expect(candB).toBeDefined()
+    expect(candB!.compatible).toBe(true)
+    expect(candB!.tileWidth).toBe(8)
+    expect(candB!.tileHeight).toBe(8)
+    expect(candB!.tileCount).toBe(2)
+
+    expect(candC).toBeDefined()
+    expect(candC!.compatible).toBe(false)
+    expect(candC!.tileWidth).toBe(16)
+    expect(candC!.tileHeight).toBe(16)
+
+    // 2. Merging incompatible 16x16 tileset throws strict size error
+    expect(() =>
+      mergeTilesetsInDocument(doc, layerA, { layerId: layerC }),
+    ).toThrow(/different tile sizes/i)
+
+    // 3. Merging compatible 8x8 Layer B into Layer A appends only unique blue tile, preserves gap & cel placements, leaves Layer B unchanged
+    const beforeLayerBTilesetId = doc.layers[layerB]!.tilesetId
+    const beforeCelB = findCel(doc, layerB, doc.activeFrameId)!
+    const merged = mergeTilesetsInDocument(doc, layerA, { layerId: layerB })
+    expect(merged.addedCount).toBe(1) // red skipped as duplicate, blue appended
+    expect(merged.targetName).toBe('Terrain')
+
+    const tsA = merged.document.tilesets![merged.document.layers[layerA]!.tilesetId!]!
+    expect(tsA.tiles.length).toBe(2)
+    expect(tsA.arrangement).toBe('anywhere')
+    expect(tsA.layoutSlots).toEqual([0, null, 1]) // gap preserved, merged tile placed after gap
+
+    // Existing placement and pixel data on Layer A stay intact
+    const celAAfter = findCel(merged.document, layerA, merged.document.activeFrameId)!
+    expect(celAAfter.tilemapContent?.tileIndices[0]).toBe(0)
+    expect(immutableReadPaletteIndex(celAAfter.buffer, 1 * 32 + 1)).toBe(redIdx)
+
+    // Source Layer B and its tileset/cel remain completely unchanged
+    expect(merged.document.layers[layerB]!.tilesetId).toBe(beforeLayerBTilesetId)
+    expect(findCel(merged.document, layerB, merged.document.activeFrameId)).toEqual(beforeCelB)
+
+    // 4. External .pxts merge enforces equal tile size and merges compatible files
+    const pxts16Bytes = encodeTilesetPxtsBytes(doc, layerC)
+    expect(() => mergeTilesetFromPxtsBytes(merged.document, layerA, pxts16Bytes)).toThrow(/Cannot merge/)
+
+    // Build an external 8x8 tileset doc and export .pxts to merge
+    let extDoc = createEditorDocument(16, 16, 'ExtSource').document
+    extDoc = addLayer(extDoc, {
+      name: 'ExtTiles',
+      kind: 'tilemap',
+      tilemapConfig: { tileWidth: 8, tileHeight: 8, wrapEdges: true, syncMatchingTiles: false },
+    })
+    const extLayer = extDoc.rootLayerIds[extDoc.rootLayerIds.length - 1]!
+    const yellow8 = new Uint8ClampedArray(8 * 8 * 4)
+    yellow8[(3 * 8 + 3) * 4] = 245
+    yellow8[(3 * 8 + 3) * 4 + 1] = 158
+    yellow8[(3 * 8 + 3) * 4 + 2] = 11
+    yellow8[(3 * 8 + 3) * 4 + 3] = 255
+    extDoc = importIndividualTileRgbasToDocument(extDoc, extLayer, [
+      { name: 'yellow.png', width: 8, height: 8, rgba: yellow8 },
+    ]).document
+    const pxts8Bytes = encodeTilesetPxtsBytes(extDoc, extLayer)
+
+    const pxtsMerged = mergeTilesetFromPxtsBytes(merged.document, layerA, pxts8Bytes)
+    expect(pxtsMerged.addedCount).toBe(1)
+    expect(pxtsMerged.document.tilesets![pxtsMerged.document.layers[layerA]!.tilesetId!]!.tiles.length).toBe(3)
   })
 })

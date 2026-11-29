@@ -33,7 +33,7 @@ const CRC32_TABLE = (() => {
   return table
 })()
 
-function crc32(bytes: Uint8Array): number {
+export function crc32(bytes: Uint8Array): number {
   let c = 0xffffffff
   for (let i = 0; i < bytes.length; i += 1) {
     c = CRC32_TABLE[(c ^ bytes[i]!) & 0xff]! ^ (c >>> 8)
@@ -182,6 +182,211 @@ export function encodeIndexedPngBytes(
     pos += chunk.length
   }
   return png
+}
+
+/**
+ * Encodes an RGBA pixel buffer as a true PNG Color Type 6 (RGBA, 8-bit) file
+ * without requiring DOM Canvas APIs.
+ */
+export function encodeRgbaPngBytes(
+  rgba: Uint8ClampedArray,
+  width: number,
+  height: number,
+): Uint8Array {
+  const w = Math.max(1, Math.round(width))
+  const h = Math.max(1, Math.round(height))
+  const ihdr = new Uint8Array(13)
+  const ihdrView = new DataView(ihdr.buffer)
+  ihdrView.setUint32(0, w, false)
+  ihdrView.setUint32(4, h, false)
+  ihdr[8] = 8 // Bit depth 8
+  ihdr[9] = 6 // Color Type 6 (RGBA)
+  ihdr[10] = 0
+  ihdr[11] = 0
+  ihdr[12] = 0
+
+  const stride = w * 4
+  const scanlines = new Uint8Array(h * (1 + stride))
+  for (let y = 0; y < h; y += 1) {
+    const rowStart = y * (1 + stride)
+    scanlines[rowStart] = 0 // Filter type 0 (None)
+    const srcStart = y * stride
+    const available = Math.min(stride, Math.max(0, rgba.length - srcStart))
+    if (available > 0) {
+      scanlines.set(rgba.subarray(srcStart, srcStart + available), rowStart + 1)
+    }
+  }
+
+  const idatPayload = zlibCompress(scanlines)
+  const sig = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])
+  const chunks: Uint8Array[] = [
+    sig,
+    makePngChunk('IHDR', ihdr),
+    makePngChunk('IDAT', idatPayload),
+    makePngChunk('IEND', new Uint8Array(0)),
+  ]
+  const totalLen = chunks.reduce((sum, c) => sum + c.length, 0)
+  const png = new Uint8Array(totalLen)
+  let pos = 0
+  for (const chunk of chunks) {
+    png.set(chunk, pos)
+    pos += chunk.length
+  }
+  return png
+}
+
+function pngPaeth(a: number, b: number, c: number): number {
+  const p = a + b - c
+  const pa = Math.abs(p - a)
+  const pb = Math.abs(p - b)
+  const pc = Math.abs(p - c)
+  if (pa <= pb && pa <= pc) return a
+  if (pb <= pc) return b
+  return c
+}
+
+/**
+ * Pure-TypeScript decoder for 8-bit non-interlaced PNGs (Grayscale, RGB, Indexed PLTE/tRNS,
+ * Grayscale+Alpha, RGBA). Returns width, height, and RGBA8 pixel buffer.
+ */
+export function decodePngRgbaBytes(bytes: Uint8Array): {
+  readonly width: number
+  readonly height: number
+  readonly pixels: Uint8ClampedArray
+} {
+  if (
+    bytes.length < 33 ||
+    bytes[0] !== 137 ||
+    bytes[1] !== 80 ||
+    bytes[2] !== 78 ||
+    bytes[3] !== 71 ||
+    bytes[4] !== 13 ||
+    bytes[5] !== 10 ||
+    bytes[6] !== 26 ||
+    bytes[7] !== 10
+  ) {
+    throw new Error('Invalid PNG signature')
+  }
+
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  let width = 0
+  let height = 0
+  let bitDepth = 0
+  let colorType = 0
+  let interlace = 0
+  let plte: Uint8Array | null = null
+  let trns: Uint8Array | null = null
+  const idatChunks: Uint8Array[] = []
+
+  let pos = 8
+  while (pos + 12 <= bytes.length) {
+    const chunkLen = view.getUint32(pos, false)
+    const type = String.fromCharCode(bytes[pos + 4]!, bytes[pos + 5]!, bytes[pos + 6]!, bytes[pos + 7]!)
+    const dataStart = pos + 8
+    const dataEnd = Math.min(bytes.length, dataStart + chunkLen)
+    const chunkData = bytes.subarray(dataStart, dataEnd)
+    pos = dataEnd + 4
+
+    if (type === 'IHDR' && chunkData.length >= 13) {
+      const hv = new DataView(chunkData.buffer, chunkData.byteOffset, chunkData.byteLength)
+      width = hv.getUint32(0, false)
+      height = hv.getUint32(4, false)
+      bitDepth = chunkData[8] ?? 8
+      colorType = chunkData[9] ?? 6
+      interlace = chunkData[12] ?? 0
+    } else if (type === 'PLTE') {
+      plte = chunkData
+    } else if (type === 'tRNS') {
+      trns = chunkData
+    } else if (type === 'IDAT') {
+      idatChunks.push(chunkData)
+    } else if (type === 'IEND') {
+      break
+    }
+  }
+
+  if (width <= 0 || height <= 0 || idatChunks.length === 0) {
+    throw new Error('Invalid PNG structure')
+  }
+  if (bitDepth !== 8 || interlace !== 0) {
+    throw new Error(`Unsupported PNG format (bitDepth=${bitDepth}, interlace=${interlace})`)
+  }
+
+  const channels =
+    colorType === 0 ? 1 : colorType === 2 ? 3 : colorType === 3 ? 1 : colorType === 4 ? 2 : colorType === 6 ? 4 : 0
+  if (channels === 0) {
+    throw new Error(`Unsupported PNG color type ${colorType}`)
+  }
+
+  const totalIdat = idatChunks.reduce((s, c) => s + c.length, 0)
+  const compressed = new Uint8Array(totalIdat)
+  let cOff = 0
+  for (const part of idatChunks) {
+    compressed.set(part, cOff)
+    cOff += part.length
+  }
+  const raw = zlibDecompress(compressed)
+  const bpp = channels
+  const stride = width * bpp
+  const recon = new Uint8Array(height * stride)
+
+  for (let y = 0; y < height; y += 1) {
+    const srcRow = y * (1 + stride)
+    if (srcRow >= raw.length) break
+    const filter = raw[srcRow] ?? 0
+    const dstRow = y * stride
+    const prevRow = (y - 1) * stride
+    for (let x = 0; x < stride; x += 1) {
+      const filt = raw[srcRow + 1 + x] ?? 0
+      const a = x >= bpp ? (recon[dstRow + x - bpp] ?? 0) : 0
+      const b = y > 0 ? (recon[prevRow + x] ?? 0) : 0
+      const c = y > 0 && x >= bpp ? (recon[prevRow + x - bpp] ?? 0) : 0
+      let val = filt
+      if (filter === 1) val = (filt + a) & 0xff
+      else if (filter === 2) val = (filt + b) & 0xff
+      else if (filter === 3) val = (filt + Math.floor((a + b) / 2)) & 0xff
+      else if (filter === 4) val = (filt + pngPaeth(a, b, c)) & 0xff
+      recon[dstRow + x] = val
+    }
+  }
+
+  const out = new Uint8ClampedArray(width * height * 4)
+  for (let i = 0; i < width * height; i += 1) {
+    const o = i * 4
+    if (colorType === 6) {
+      out[o] = recon[o] ?? 0
+      out[o + 1] = recon[o + 1] ?? 0
+      out[o + 2] = recon[o + 2] ?? 0
+      out[o + 3] = recon[o + 3] ?? 255
+    } else if (colorType === 2) {
+      const s = i * 3
+      out[o] = recon[s] ?? 0
+      out[o + 1] = recon[s + 1] ?? 0
+      out[o + 2] = recon[s + 2] ?? 0
+      out[o + 3] = 255
+    } else if (colorType === 3) {
+      const idx = recon[i] ?? 0
+      out[o] = plte?.[idx * 3] ?? 0
+      out[o + 1] = plte?.[idx * 3 + 1] ?? 0
+      out[o + 2] = plte?.[idx * 3 + 2] ?? 0
+      out[o + 3] = trns && idx < trns.length ? (trns[idx] ?? 255) : 255
+    } else if (colorType === 4) {
+      const s = i * 2
+      const v = recon[s] ?? 0
+      out[o] = v
+      out[o + 1] = v
+      out[o + 2] = v
+      out[o + 3] = recon[s + 1] ?? 255
+    } else {
+      const v = recon[i] ?? 0
+      out[o] = v
+      out[o + 1] = v
+      out[o + 2] = v
+      out[o + 3] = 255
+    }
+  }
+
+  return { width, height, pixels: out }
 }
 
 // ============================================================================
@@ -520,7 +725,7 @@ export interface SerializedStampEntry {
 const enc = new TextEncoder()
 const dec = new TextDecoder('utf-8')
 
-function encodeTaggedJsonBytes(magic: string, payload: unknown): Uint8Array {
+export function encodeTaggedJsonBytes(magic: string, payload: unknown): Uint8Array {
   const body = zlibCompress(enc.encode(JSON.stringify(payload)))
   const out = new Uint8Array(8 + body.length)
   out[0] = magic.charCodeAt(0)
@@ -532,7 +737,7 @@ function encodeTaggedJsonBytes(magic: string, payload: unknown): Uint8Array {
   return out
 }
 
-function decodeTaggedJsonBytes(bytes: Uint8Array, expectedMagic: string): unknown {
+export function decodeTaggedJsonBytes(bytes: Uint8Array, expectedMagic: string): unknown {
   if (bytes.length >= 8) {
     const magic = String.fromCharCode(bytes[0]!, bytes[1]!, bytes[2]!, bytes[3]!)
     if (magic === expectedMagic) {
@@ -542,6 +747,139 @@ function decodeTaggedJsonBytes(bytes: Uint8Array, expectedMagic: string): unknow
   }
   // Also tolerate plain UTF-8 JSON exports
   return JSON.parse(dec.decode(bytes))
+}
+
+export interface ZipArchiveEntry {
+  readonly name: string
+  readonly data: Uint8Array
+}
+
+export function encodeZipArchive(entries: readonly ZipArchiveEntry[]): Uint8Array {
+  const localParts: Uint8Array[] = []
+  const centralParts: Uint8Array[] = []
+  let localOffset = 0
+
+  for (const entry of entries) {
+    const nameBytes = enc.encode(entry.name)
+    const data = entry.data
+    const sum = crc32(data)
+
+    const localHeader = new Uint8Array(30 + nameBytes.length)
+    const lv = new DataView(localHeader.buffer)
+    lv.setUint32(0, 0x04034b50, true)
+    lv.setUint16(4, 20, true)
+    lv.setUint16(6, 0x0800, true) // UTF-8 filename flag
+    lv.setUint16(8, 0, true) // Store (no compression)
+    lv.setUint16(10, 0, true)
+    lv.setUint16(12, 0x0021, true)
+    lv.setUint32(14, sum, true)
+    lv.setUint32(18, data.length >>> 0, true)
+    lv.setUint32(22, data.length >>> 0, true)
+    lv.setUint16(26, nameBytes.length, true)
+    lv.setUint16(28, 0, true)
+    localHeader.set(nameBytes, 30)
+
+    localParts.push(localHeader, data)
+
+    const cdHeader = new Uint8Array(46 + nameBytes.length)
+    const cv = new DataView(cdHeader.buffer)
+    cv.setUint32(0, 0x02014b50, true)
+    cv.setUint16(4, 20, true)
+    cv.setUint16(6, 20, true)
+    cv.setUint16(8, 0x0800, true)
+    cv.setUint16(10, 0, true)
+    cv.setUint16(12, 0, true)
+    cv.setUint16(14, 0x0021, true)
+    cv.setUint32(16, sum, true)
+    cv.setUint32(20, data.length >>> 0, true)
+    cv.setUint32(24, data.length >>> 0, true)
+    cv.setUint16(28, nameBytes.length, true)
+    cv.setUint16(30, 0, true)
+    cv.setUint16(32, 0, true)
+    cv.setUint16(34, 0, true)
+    cv.setUint16(36, 0, true)
+    cv.setUint32(38, 0, true)
+    cv.setUint32(42, localOffset >>> 0, true)
+    cdHeader.set(nameBytes, 46)
+
+    centralParts.push(cdHeader)
+    localOffset += localHeader.length + data.length
+  }
+
+  const centralSize = centralParts.reduce((s, p) => s + p.length, 0)
+  const eocd = new Uint8Array(22)
+  const ev = new DataView(eocd.buffer)
+  ev.setUint32(0, 0x06054b50, true)
+  ev.setUint16(4, 0, true)
+  ev.setUint16(6, 0, true)
+  ev.setUint16(8, entries.length, true)
+  ev.setUint16(10, entries.length, true)
+  ev.setUint32(12, centralSize >>> 0, true)
+  ev.setUint32(16, localOffset >>> 0, true)
+  ev.setUint16(20, 0, true)
+
+  const totalSize = localOffset + centralSize + eocd.length
+  const out = new Uint8Array(totalSize)
+  let pos = 0
+  for (const part of localParts) {
+    out.set(part, pos)
+    pos += part.length
+  }
+  for (const part of centralParts) {
+    out.set(part, pos)
+    pos += part.length
+  }
+  out.set(eocd, pos)
+  return out
+}
+
+export function decodeZipArchive(bytes: Uint8Array): ZipArchiveEntry[] {
+  if (bytes.length < 22) throw new Error('Invalid ZIP archive: too short')
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  let eocdOffset = -1
+  const minSearch = Math.max(0, bytes.length - 22 - 65535)
+  for (let i = bytes.length - 22; i >= minSearch; i -= 1) {
+    if (view.getUint32(i, true) === 0x06054b50) {
+      eocdOffset = i
+      break
+    }
+  }
+  if (eocdOffset < 0) throw new Error('Invalid ZIP archive: missing EOCD')
+
+  const totalEntries = view.getUint16(eocdOffset + 10, true)
+  const cdOffset = view.getUint32(eocdOffset + 16, true)
+  const entries: ZipArchiveEntry[] = []
+  let pos = cdOffset
+
+  for (let i = 0; i < totalEntries && pos + 46 <= bytes.length; i += 1) {
+    if (view.getUint32(pos, true) !== 0x02014b50) {
+      throw new Error('Invalid ZIP archive: corrupt central directory entry')
+    }
+    const method = view.getUint16(pos + 10, true)
+    const expectedCrc = view.getUint32(pos + 16, true)
+    const compSize = view.getUint32(pos + 20, true)
+    const nameLen = view.getUint16(pos + 28, true)
+    const extraLen = view.getUint16(pos + 30, true)
+    const commentLen = view.getUint16(pos + 32, true)
+    const localHeaderOff = view.getUint32(pos + 42, true)
+    const name = dec.decode(bytes.subarray(pos + 46, pos + 46 + nameLen))
+    pos += 46 + nameLen + extraLen + commentLen
+
+    if (localHeaderOff + 30 > bytes.length || view.getUint32(localHeaderOff, true) !== 0x04034b50) {
+      throw new Error(`Invalid ZIP archive: missing local header for ${name}`)
+    }
+    const localNameLen = view.getUint16(localHeaderOff + 26, true)
+    const localExtraLen = view.getUint16(localHeaderOff + 28, true)
+    const dataStart = localHeaderOff + 30 + localNameLen + localExtraLen
+    const rawData = bytes.subarray(dataStart, dataStart + compSize)
+    const data = method === 8 ? zlibDecompress(rawData) : new Uint8Array(rawData)
+    if (crc32(data) !== expectedCrc) {
+      throw new Error(`Invalid ZIP archive: CRC mismatch for ${name}`)
+    }
+    entries.push({ name, data })
+  }
+
+  return entries
 }
 
 export function encodePxbrBytes(brushes: readonly SerializedStampEntry[]): Uint8Array {
