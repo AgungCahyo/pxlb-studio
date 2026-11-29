@@ -3,11 +3,15 @@ import { findCel } from '@pxlb/document'
 import { createWorkingFromImmutable, readRgbaPixel, writeRgbaPixel } from '@pxlb/engine'
 import {
   DEFAULT_PREFS,
+  formatDisplayIndex,
+  normalizeExpandedWidthTimeline,
+  normalizeIndicesStartAtZero,
   normalizeLayerOnlyPanel,
   normalizeLayerPanelPosition,
   normalizeQuickShapeHoldLine,
   normalizeWorkspacePrefs,
   resolveEffectiveLayerDockPosition,
+  resolveExpandedWidthTimeline,
 } from './config/workspaceDefaults'
 import { computeNextPlaybackStep } from './hooks/usePlaybackEngine'
 import { createEditorDocument } from './model'
@@ -257,4 +261,106 @@ describe('Quick Shape Hold preference for Poly-line (DRW-LIN-003)', () => {
   })
 })
 
+describe('Workspace Expanded width timeline mode preferences (UIW-LAY-011)', () => {
+  it('defaults expandedWidthTimeline to false, normalizes invalid values, and restricts activation to Bottom dock', () => {
+    expect(DEFAULT_PREFS.expandedWidthTimeline).toBe(false)
+    expect(normalizeExpandedWidthTimeline(true)).toBe(true)
+    expect(normalizeExpandedWidthTimeline(false)).toBe(false)
+    expect(normalizeExpandedWidthTimeline(undefined)).toBe(false)
+    expect(normalizeExpandedWidthTimeline('yes')).toBe(false)
+
+    const validPrefs = normalizeWorkspacePrefs({
+      ...DEFAULT_PREFS,
+      expandedWidthTimeline: true,
+    })
+    expect(validPrefs.expandedWidthTimeline).toBe(true)
+
+    const invalidPrefs = normalizeWorkspacePrefs({
+      ...DEFAULT_PREFS,
+      expandedWidthTimeline: 'true' as unknown as boolean,
+    })
+    expect(invalidPrefs.expandedWidthTimeline).toBe(false)
+
+    expect(
+      resolveExpandedWidthTimeline({
+        expandedWidthTimeline: false,
+        layerPanelPosition: 'bottom',
+        layerOnlyPanel: false,
+        leftHanded: false,
+      }),
+    ).toBe(false)
+
+    expect(
+      resolveExpandedWidthTimeline({
+        expandedWidthTimeline: true,
+        layerPanelPosition: 'bottom',
+        layerOnlyPanel: false,
+        leftHanded: false,
+      }),
+    ).toBe(true)
+
+    expect(
+      resolveExpandedWidthTimeline({
+        expandedWidthTimeline: true,
+        layerPanelPosition: 'left',
+        layerOnlyPanel: false,
+        leftHanded: false,
+      }),
+    ).toBe(false)
+
+    expect(
+      resolveExpandedWidthTimeline({
+        expandedWidthTimeline: true,
+        layerPanelPosition: 'right',
+        layerOnlyPanel: false,
+        leftHanded: true,
+      }),
+    ).toBe(false)
+
+    expect(
+      resolveExpandedWidthTimeline({
+        expandedWidthTimeline: true,
+        layerPanelPosition: 'bottom',
+        layerOnlyPanel: true,
+        leftHanded: false,
+      }),
+    ).toBe(false)
+  })
+})
+
+describe('Workspace 0-based vs 1-based Frame & Tile indices preference (ANI-FRM-008)', () => {
+  it('defaults indicesStartAtZero to false, normalizes invalid values, and formats display indices cleanly', () => {
+    expect(DEFAULT_PREFS.indicesStartAtZero).toBe(false)
+    expect(normalizeIndicesStartAtZero(true)).toBe(true)
+    expect(normalizeIndicesStartAtZero(false)).toBe(false)
+    expect(normalizeIndicesStartAtZero(undefined)).toBe(false)
+    expect(normalizeIndicesStartAtZero('yes')).toBe(false)
+
+    const enabledPrefs = normalizeWorkspacePrefs({
+      ...DEFAULT_PREFS,
+      indicesStartAtZero: true,
+    })
+    expect(enabledPrefs.indicesStartAtZero).toBe(true)
+
+    const invalidPrefs = normalizeWorkspacePrefs({
+      ...DEFAULT_PREFS,
+      indicesStartAtZero: 'true' as unknown as boolean,
+    })
+    expect(invalidPrefs.indicesStartAtZero).toBe(false)
+
+    expect(formatDisplayIndex(0, false)).toBe(1)
+    expect(formatDisplayIndex(1, false)).toBe(2)
+    expect(formatDisplayIndex(9, false)).toBe(10)
+
+    expect(formatDisplayIndex(0, true)).toBe(0)
+    expect(formatDisplayIndex(1, true)).toBe(1)
+    expect(formatDisplayIndex(9, true)).toBe(9)
+
+    // Clamps negative or non-finite inputs safely
+    expect(formatDisplayIndex(-3, false)).toBe(1)
+    expect(formatDisplayIndex(-3, true)).toBe(0)
+    expect(formatDisplayIndex(Number.NaN, true)).toBe(0)
+    expect(formatDisplayIndex(2.8, true)).toBe(2)
+  })
+})
 

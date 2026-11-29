@@ -130,8 +130,14 @@ export function computeActiveTilesetTiles(
   width: number,
   height: number,
 ): ExtractedTile[] {
-  if (!tilesetOpen || activeLayer?.kind !== 'tilemap' || activeLayer.tilemapConfig === undefined) {
+  if (!tilesetOpen || activeLayer?.kind !== 'tilemap') {
     return []
+  }
+  const tileCfg = activeLayer.tilemapConfig ?? {
+    tileWidth: 8,
+    tileHeight: 8,
+    wrapEdges: true,
+    syncMatchingTiles: false,
   }
   const persisted = activeLayer.tilesetId
     ? documentModel.tilesets?.[activeLayer.tilesetId]
@@ -148,8 +154,8 @@ export function computeActiveTilesetTiles(
     working,
     width,
     height,
-    activeLayer.tilemapConfig.tileWidth,
-    activeLayer.tilemapConfig.tileHeight,
+    tileCfg.tileWidth,
+    tileCfg.tileHeight,
     false,
     documentModel,
   )
@@ -944,6 +950,7 @@ export function SecondaryToolsModalStack({
         placementMode={tilePlacementMode}
         tileToolMode={tileToolMode}
         autoNewTiles={autoNewTiles}
+        indicesStartAtZero={Boolean(prefs.indicesStartAtZero)}
         config={
           activeLayer?.tilemapConfig ?? {
             tileWidth: 8,
@@ -953,10 +960,19 @@ export function SecondaryToolsModalStack({
           }
         }
         document={documentModel}
-        onSelectTileTool={setTileToolMode}
+        onSelectTileTool={(mode) => {
+          setTileToolMode(mode)
+          if (mode === 'tile-brush') selectTool('brush')
+          else if (mode === 'tile-eraser') selectTool('eraser')
+          else if (mode === 'tile-eyedropper') selectTool('eyedropper')
+          else if (mode === 'tile-bucket') selectTool('fill')
+        }}
         onSelectTile={(tile) => {
           setActiveTile(tile)
-          setTileToolMode('tile-brush')
+          if (tileToolMode !== 'tile-brush' && tileToolMode !== 'tile-bucket') {
+            setTileToolMode('tile-brush')
+            selectTool('brush')
+          }
         }}
         onSelectTiles={(ids) => setSelectedTileIds([...ids])}
         onChangePlacementMode={setTilePlacementMode}

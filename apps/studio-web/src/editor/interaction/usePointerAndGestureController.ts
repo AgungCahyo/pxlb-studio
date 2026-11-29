@@ -52,7 +52,8 @@ import { drawEditorCanvas, type DrawCanvasOptions } from '../render'
 import {
   eraseTileInWorking,
   extractExtractedTileAtGrid,
-  floodFillTileGrid,
+  floodFillTileGridWithPlacement,
+  resolveSelectedTilesForPlacement,
   selectTileForPlacement,
   stampTileIntoWorking,
   type ExtractedTile,
@@ -924,12 +925,11 @@ export function usePointerAndGestureController({
           return
         }
         if (mode === 'tile-brush' && (activeTileRef.current !== null || tilesetTiles.length > 0)) {
-          const candidateTiles =
-            selectedTileIdsRef.current.length > 0
-              ? tilesetTiles.filter((t) => selectedTileIdsRef.current.includes(t.id))
-              : activeTileRef.current !== null
-                ? [activeTileRef.current]
-                : []
+          const candidateTiles = resolveSelectedTilesForPlacement(
+            tilesetTiles,
+            selectedTileIdsRef.current,
+            activeTileRef.current ?? tilesetTiles[0] ?? null,
+          )
           const tileIndices = candidateTiles.map((_, idx) => idx)
           const pickedIdx = selectTileForPlacement(
             tileIndices,
@@ -976,19 +976,25 @@ export function usePointerAndGestureController({
           event.currentTarget.setPointerCapture(event.pointerId)
           return
         }
-        if (mode === 'tile-bucket' && activeTileRef.current !== null) {
-          if (
-            floodFillTileGrid(
-              working,
-              documentModel,
-              gx,
-              gy,
-              cfg.tileWidth,
-              cfg.tileHeight,
-              activeTileRef.current.indices,
-              activeTileRef.current.rgbaData,
-            )
-          ) {
+        if (mode === 'tile-bucket' && (activeTileRef.current !== null || tilesetTiles.length > 0)) {
+          const candidateTiles = resolveSelectedTilesForPlacement(
+            tilesetTiles,
+            selectedTileIdsRef.current,
+            activeTileRef.current ?? tilesetTiles[0] ?? null,
+          )
+          const fillRes = floodFillTileGridWithPlacement(
+            working,
+            documentModel,
+            gx,
+            gy,
+            cfg.tileWidth,
+            cfg.tileHeight,
+            candidateTiles,
+            tilePlacementModeRef.current,
+            tileStepCounterRef.current,
+          )
+          tileStepCounterRef.current += fillRes.stepsUsed
+          if (fillRes.changed) {
             commitDocument(
               syncLinkedCelBuffer(documentModel, cel.id, commitWorkingBuffer(working), {
                 offsetX: 0,
@@ -1483,12 +1489,11 @@ export function usePointerAndGestureController({
               cfg.tileHeight,
             )
           } else if (ts.mode === 'tile-brush') {
-            const candidateTiles =
-              selectedTileIdsRef.current.length > 0
-                ? tilesetTiles.filter((t) => selectedTileIdsRef.current.includes(t.id))
-                : activeTileRef.current !== null
-                  ? [activeTileRef.current]
-                  : []
+            const candidateTiles = resolveSelectedTilesForPlacement(
+              tilesetTiles,
+              selectedTileIdsRef.current,
+              activeTileRef.current ?? tilesetTiles[0] ?? null,
+            )
             const tileIndices = candidateTiles.map((_, idx) => idx)
             const pickedIdx = selectTileForPlacement(
               tileIndices,

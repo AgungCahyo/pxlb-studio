@@ -100,6 +100,11 @@ export interface UseKeyboardShortcutsParams {
   readonly handleCutSelection: () => void
   readonly handlePasteSelection: () => void
   readonly handleClearSelection: () => void
+  readonly handleAddLayer?: () => void
+  readonly handleDuplicateActiveLayer?: () => void
+  readonly handleMergeActiveLayerDown?: () => void
+  readonly handleToggleActiveLayerVisibility?: () => void
+  readonly stepEditorLayer?: (delta: -1 | 1) => void
   readonly pasteOsImageBlob: (blob: Blob) => Promise<void>
   readonly commitTransformSession: () => void
   readonly enterTransformMode: () => void
@@ -117,6 +122,7 @@ export interface UseKeyboardShortcutsParams {
   readonly setSelection: Dispatch<SetStateAction<EditorSelection | null>>
   readonly setNoUiMode: Dispatch<SetStateAction<boolean>>
   readonly setSettingsOpen: Dispatch<SetStateAction<boolean>>
+  readonly setShortcutsReferenceOpen?: Dispatch<SetStateAction<boolean>>
   readonly setColorPickerOpen: Dispatch<SetStateAction<boolean>>
   readonly setMoreToolsOpen: Dispatch<SetStateAction<boolean>>
   readonly setZoomMenuOpen: Dispatch<SetStateAction<boolean>>
@@ -213,6 +219,7 @@ export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
         }
         if (current.selection !== null) current.setSelection(null)
         current.setSettingsOpen(false)
+        current.setShortcutsReferenceOpen?.(false)
         current.setColorPickerOpen(false)
         current.setMoreToolsOpen(false)
         current.setZoomMenuOpen(false)
@@ -239,7 +246,13 @@ export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
 
       const shortcutMap = resolveKeyboardShortcuts(current.keyboardShortcuts)
       const action = matchCustomShortcutAction(event, shortcutMap)
-      if (action === null) return
+      if (action === null) {
+        if (event.key === '?' && !event.ctrlKey && !event.metaKey && !event.altKey) {
+          event.preventDefault()
+          current.setShortcutsReferenceOpen?.((v) => !v)
+        }
+        return
+      }
 
       switch (action) {
         case 'tool-brush':
@@ -325,6 +338,30 @@ export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
           } else {
             current.enterTransformMode()
           }
+          return
+        case 'layer-new':
+          event.preventDefault()
+          current.handleAddLayer?.()
+          return
+        case 'layer-duplicate':
+          event.preventDefault()
+          current.handleDuplicateActiveLayer?.()
+          return
+        case 'layer-merge-down':
+          event.preventDefault()
+          current.handleMergeActiveLayerDown?.()
+          return
+        case 'layer-toggle-visibility':
+          event.preventDefault()
+          current.handleToggleActiveLayerVisibility?.()
+          return
+        case 'layer-up':
+          event.preventDefault()
+          current.stepEditorLayer?.(-1)
+          return
+        case 'layer-down':
+          event.preventDefault()
+          current.stepEditorLayer?.(1)
           return
         case 'brush-size-down':
           current.setBrushSize((s) => Math.max(1, s - 1))

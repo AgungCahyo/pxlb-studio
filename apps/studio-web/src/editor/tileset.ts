@@ -418,6 +418,104 @@ export function floodFillTileGrid(
   return changed
 }
 
+export function floodFillTileGridWithPlacement(
+  working: WorkingPixelBuffer,
+  doc: ProjectDocument,
+  startGridX: number,
+  startGridY: number,
+  tileWidth: number,
+  tileHeight: number,
+  tiles: readonly Pick<ExtractedTile, 'indices' | 'rgbaData'>[],
+  mode: TilePlacementMode,
+  startStepIndex = 0,
+): { changed: boolean; stepsUsed: number } {
+  if (tiles.length === 0) return { changed: false, stepsUsed: 0 }
+  const { width, height } = doc.canvas
+  const tw = Math.max(1, tileWidth)
+  const th = Math.max(1, tileHeight)
+  const cols = Math.floor(width / tw)
+  const rows = Math.floor(height / th)
+  if (startGridX < 0 || startGridY < 0 || startGridX >= cols || startGridY >= rows) {
+    return { changed: false, stepsUsed: 0 }
+  }
+
+  const effectiveTiles = mode === 'single' || tiles.length === 1 ? [tiles[0]!] : tiles
+  const targetSig = computeTileSignature(
+    extractTileValuesAtGrid(working, width, height, startGridX, startGridY, tw, th),
+  )
+
+  const candidateSigs = effectiveTiles.map((candidate) =>
+    working.kind === 'rgba8' && candidate.rgbaData !== undefined
+      ? computeTileSignature(
+          new Uint32Array(
+            Array.from({ length: tw * th }, (_, i) => {
+              const a = candidate.rgbaData![i * 4 + 3] ?? 0
+              return a === 0
+                ? 0
+                : packRgbaU32(
+                    candidate.rgbaData![i * 4] ?? 0,
+                    candidate.rgbaData![i * 4 + 1] ?? 0,
+                    candidate.rgbaData![i * 4 + 2] ?? 0,
+                    a,
+                  )
+            }),
+          ),
+        )
+      : computeTileSignature(candidate.indices),
+  )
+
+  if (candidateSigs.every((sig) => sig === targetSig)) {
+    return { changed: false, stepsUsed: 0 }
+  }
+
+  const visited = new Uint8Array(cols * rows)
+  const queue: Array<readonly [number, number]> = [[startGridX, startGridY]]
+  visited[startGridY * cols + startGridX] = 1
+  const candidateIndices = effectiveTiles.map((_, idx) => idx)
+  let stepsUsed = 0
+  let changed = false
+
+  for (let head = 0; head < queue.length; head += 1) {
+    const [gx, gy] = queue[head]!
+    const sig = computeTileSignature(extractTileValuesAtGrid(working, width, height, gx, gy, tw, th))
+    if (sig !== targetSig) continue
+
+    const pickedIdx = selectTileForPlacement(
+      candidateIndices,
+      mode,
+      startStepIndex + stepsUsed,
+      gx,
+      gy,
+    )
+    const chosen = pickedIdx !== null ? effectiveTiles[pickedIdx] : effectiveTiles[0]
+    stepsUsed += 1
+    if (
+      chosen !== undefined &&
+      stampTileIntoWorking(working, doc, gx, gy, tw, th, chosen.indices, chosen.rgbaData)
+    ) {
+      changed = true
+    }
+
+    const neighbors: Array<readonly [number, number]> = [
+      [gx - 1, gy],
+      [gx + 1, gy],
+      [gx, gy - 1],
+      [gx, gy + 1],
+    ]
+    for (const [nx, ny] of neighbors) {
+      if (nx < 0 || ny < 0 || nx >= cols || ny >= rows) continue
+      const nKey = ny * cols + nx
+      if (visited[nKey] === 1) continue
+      const nSig = computeTileSignature(extractTileValuesAtGrid(working, width, height, nx, ny, tw, th))
+      if (nSig !== targetSig) continue
+      visited[nKey] = 1
+      queue.push([nx, ny])
+    }
+  }
+
+  return { changed, stepsUsed }
+}
+
 export async function exportTilesetPngBlob(
   tiles: readonly ExtractedTile[],
   doc: ProjectDocument,
@@ -1087,6 +1185,35 @@ export function selectTileForPlacement(
   h ^= h + Math.imul(h ^ (h >>> 7), h | 61)
   const pick = ((h ^ (h >>> 14)) >>> 0) % selectedTileIndices.length
   return selectedTileIndices[pick] ?? null
+}
+
+/**
+ * Resolves user-selected tiles in exact selection sequence (preserving multi-pick badge order).
+ * Falls back to `[activeTile]` when `selectedTileIds` has no matching tiles.
+ */
+export function resolveSelectedTilesForPlacement(
+  tilesetTiles: readonly ExtractedTile[],
+  selectedTileIds: readonly string[],
+  activeTile: ExtractedTile | null,
+): ExtractedTile[] {
+  if (selectedTileIds.length > 0 && tilesetTiles.length > 0) {
+    const byId = new Map<string, ExtractedTile>()
+    for (const tile of tilesetTiles) {
+      byId.set(tile.id, tile)
+    }
+    const ordered: ExtractedTile[] = []
+    const seen = new Set<string>()
+    for (const id of selectedTileIds) {
+      if (seen.has(id)) continue
+      const match = byId.get(id)
+      if (match !== undefined) {
+        seen.add(id)
+        ordered.push(match)
+      }
+    }
+    if (ordered.length > 0) return ordered
+  }
+  return activeTile !== null ? [activeTile] : []
 }
 
 /** Helper used when updating tilemap dimensions via UI tile-size controls. */

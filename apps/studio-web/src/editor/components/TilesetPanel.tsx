@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ProjectDocument, TilemapLayerConfig } from '@pxlb/document'
 import { Icon } from '../icons'
 import { type ExtractedTile, type TilePlacementMode } from '../tileset'
+import { formatDisplayIndex } from '../config/workspaceDefaults'
 import { hexToRgb } from '../model'
 
 export type TileToolMode = 'pixel' | 'tile-brush' | 'tile-eraser' | 'tile-eyedropper' | 'tile-bucket'
@@ -14,6 +15,7 @@ interface TilesetPanelProps {
   readonly placementMode?: TilePlacementMode
   readonly tileToolMode: TileToolMode
   readonly autoNewTiles: boolean
+  readonly indicesStartAtZero?: boolean
   readonly config: TilemapLayerConfig
   readonly document: ProjectDocument
   readonly onSelectTileTool: (mode: TileToolMode) => void
@@ -75,6 +77,7 @@ export function TilesetPanel({
   placementMode = 'single',
   tileToolMode,
   autoNewTiles,
+  indicesStartAtZero = false,
   config,
   document,
   onSelectTileTool,
@@ -198,8 +201,10 @@ export function TilesetPanel({
         {onSelectTiles ? (
           <button
             type="button"
+            data-testid="tileset-multi-pick"
+            aria-pressed={multiPick}
             className={`mini-toggle ${multiPick ? 'active' : ''}`}
-            title="Select multiple tiles for Random / In-Order brush placement"
+            title="Select multiple tiles for Random / In-Order brush & bucket placement"
             onClick={() => setMultiPick((v) => !v)}
           >
             Multi
@@ -219,6 +224,7 @@ export function TilesetPanel({
             <button
               key={mode}
               type="button"
+              aria-pressed={placementMode === mode}
               className={`mini-toggle ${placementMode === mode ? 'active' : ''}`}
               data-testid={`tile-place-${mode}`}
               onClick={() => onChangePlacementMode(mode)}
@@ -266,22 +272,38 @@ export function TilesetPanel({
                 type="button"
                 data-testid={`tileset-tile-${tIdx}`}
                 className={`tile-swatch ${isSelected ? 'active' : ''}`}
-                title={`Tile #${tIdx + 1} (${tile.firstGridX}, ${tile.firstGridY})`}
+                title={`Tile #${formatDisplayIndex(tIdx, indicesStartAtZero)} (${tile.firstGridX}, ${tile.firstGridY})`}
                 onClick={(e) => {
                   if (onSelectTiles && (multiPick || e.shiftKey || e.metaKey || e.ctrlKey)) {
-                    const next = selectedIdSet.has(tile.id)
-                      ? selectedTileIds.filter((id) => id !== tile.id)
-                      : [...selectedTileIds, tile.id]
-                    onSelectTiles(next.length > 0 ? next : [tile.id])
+                    const baseIds =
+                      selectedTileIds.length > 0
+                        ? selectedTileIds
+                        : activeTile !== null
+                          ? [activeTile.id]
+                          : []
+                    const baseSet = new Set(baseIds)
+                    const next = baseSet.has(tile.id)
+                      ? baseIds.filter((id) => id !== tile.id)
+                      : [...baseIds, tile.id]
+                    const finalIds = next.length > 0 ? next : [tile.id]
+                    onSelectTiles(finalIds)
+                    if (!finalIds.includes(activeTile?.id ?? '')) {
+                      const fallbackTile = tiles.find((t) => t.id === finalIds[0]) ?? tile
+                      onSelectTile(fallbackTile)
+                    } else if (activeTile === null) {
+                      onSelectTile(tile)
+                    }
+                  } else {
+                    onSelectTiles?.([tile.id])
+                    onSelectTile(tile)
                   }
-                  onSelectTile(tile)
                 }}
               >
                 <TilePreviewThumb tile={tile} paletteColors={document.palette.colors} />
                 <span className="tile-index-badge tabular">
                   {selectedIdSet.size > 1 && selectedIdSet.has(tile.id)
                     ? `${selectedTileIds.indexOf(tile.id) + 1}`
-                    : `#${tIdx + 1}`}
+                    : `#${formatDisplayIndex(tIdx, indicesStartAtZero)}`}
                 </span>
               </button>
             )

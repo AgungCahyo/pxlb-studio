@@ -12,6 +12,11 @@ import {
   type ToolId,
 } from '../../model'
 import type { AdditionalToolTab } from '../AdditionalToolsModal'
+import {
+  formatShortcutForDisplay,
+  resolveKeyboardShortcuts,
+  type ShortcutActionId,
+} from '../../config/keyboardShortcuts'
 
 export interface NewDocumentDraft {
   readonly title: string
@@ -37,6 +42,7 @@ export interface TopHudBarProps {
   readonly moreToolsOpen: boolean
   readonly additionalToolsOpen: boolean
   readonly colorPickerOpen: boolean
+  readonly keyboardShortcuts?: Partial<Record<ShortcutActionId, string>> | undefined
   readonly draft: NewDocumentDraft
   readonly onOpenGallery: () => void
   readonly onToggleNewDocument: () => void
@@ -84,6 +90,7 @@ export function TopHudBar({
   moreToolsOpen,
   additionalToolsOpen,
   colorPickerOpen,
+  keyboardShortcuts,
   draft,
   onOpenGallery,
   onToggleNewDocument,
@@ -109,6 +116,13 @@ export function TopHudBar({
   onApplyCelOperation,
   children,
 }: TopHudBarProps) {
+  const resolvedShortcuts = resolveKeyboardShortcuts(keyboardShortcuts)
+  const formatToolTip = (name: string, actionId: ShortcutActionId, suffix = ''): string => {
+    const binding = resolvedShortcuts[actionId]
+    if (binding === '') return suffix === '' ? name : `${name} (${suffix})`
+    const display = formatShortcutForDisplay(binding)
+    return suffix === '' ? `${name} (${display})` : `${name} (${display} / ${suffix})`
+  }
   return (
     <header className="top-hud">
       <div className="settings-cluster bevel-panel" data-testid="settings-cluster">
@@ -178,16 +192,20 @@ export function TopHudBar({
       <nav className="toolbox bevel-panel" aria-label="Tools" data-testid="toolbox">
         {(
           [
-            ['move', 'move', 'Move (M)'],
-            ['brush', 'brush', 'Brush (B)'],
-            ['eraser', 'eraser', 'Eraser (E)'],
-            ['line', 'line', 'Line (L)'],
-            ['rect', shapeMode.startsWith('ellipse') ? 'ellipse' : 'rect', 'Shape (R)'],
-            ['selection', 'selection', 'Selection (S)'],
-            ['fill', 'fill', 'Fill (G)'],
-            ['eyedropper', 'eyedropper', 'Eyedropper (I)'],
+            ['move', 'move', formatToolTip('Move', 'tool-move')],
+            ['brush', 'brush', formatToolTip('Brush', 'tool-brush')],
+            ['eraser', 'eraser', formatToolTip('Eraser', 'tool-eraser')],
+            ['line', 'line', formatToolTip('Line', 'tool-line')],
+            [
+              'rect',
+              shapeMode.startsWith('ellipse') ? 'ellipse' : 'rect',
+              formatToolTip('Shape', 'tool-rect'),
+            ],
+            ['selection', 'selection', formatToolTip('Selection', 'tool-selection')],
+            ['fill', 'fill', formatToolTip('Fill', 'tool-fill')],
+            ['eyedropper', 'eyedropper', formatToolTip('Eyedropper', 'tool-eyedropper')],
             ['liquify', 'liquify', 'Liquify (Push/Expand/Shrink)'],
-            ['pan', 'hand', 'Hand (H / Space)'],
+            ['pan', 'hand', formatToolTip('Hand', 'tool-pan', 'Space')],
           ] as const
         ).map(([id, icon, label]) => (
           <button

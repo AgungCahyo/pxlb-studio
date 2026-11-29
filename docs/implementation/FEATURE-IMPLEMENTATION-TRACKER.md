@@ -6,11 +6,11 @@
 
 | Status | Count | Share |
 | --- | ---: | ---: |
-| PENDING | 31 | 9.9% |
+| PENDING | 28 | 8.9% |
 | IN_PROGRESS | 0 | 0.0% |
 | BLOCKED | 0 | 0.0% |
 | IMPLEMENTED | 275 | 87.6% |
-| VERIFIED | 8 | 2.5% |
+| VERIFIED | 11 | 3.5% |
 | **TOTAL** | **314** | **100.0%** |
 
 ## Complete 314-Feature Tracker
@@ -27,7 +27,7 @@
 | `UIW-LAY-008` | Contextual action bar auto-placement | P2 | INP-ACC-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `UIW-LAY-009` | Layer panel dock position selection | P1 | UIW-LAY-002 | VERIFIED | [UIW-LAY-009](docs/features/ui/layout/UIW-LAY-009-layer-panel-dock-position.md) | `wave1.test.ts:157`, Playwright `UIW-LAY-009` (`editor.spec.ts:1032`) |
 | `UIW-LAY-010` | Layer-only panel mode | P1 | UIW-LAY-009 | VERIFIED | [UIW-LAY-010](docs/features/ui/layout/UIW-LAY-010-layer-only-panel-mode.md) | `wave1.test.ts:180`, `model.test.ts:1618`, Playwright `UIW-LAY-010` (`editor.spec.ts:1227`) |
-| `UIW-LAY-011` | Expanded width timeline mode | P2 | UIW-LAY-009 | PENDING | Pending | Pending |
+| `UIW-LAY-011` | Expanded width timeline mode | P2 | UIW-LAY-009 | VERIFIED | [UIW-LAY-011](docs/features/ui/layout/UIW-LAY-011-expanded-width-timeline-mode.md) | `wave1.test.ts:258`, Playwright `UIW-LAY-011` (`editor.spec.ts:1531`) |
 | `UIW-LAY-012` | Stateful bottom panels scroll preservation | P2 | UIW-LAY-002 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `UIW-LAY-013` | Reset UI layout to defaults | P2 | UIW-LAY-003, UIW-LAY-004 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `UIW-LAY-014` | Undo/Redo toolbar buttons visibility toggle | P2 | UIW-LAY-007 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
@@ -77,7 +77,7 @@
 | `INP-QAK-011` | Hold-to-engage Quick Shape modifiers (per-tool toggles) | P2 | DRW-BRS-007, DRW-LIN-003, DRW-SHP-005 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `INP-QAK-012` | iPadOS external Image Drag-and-Drop routing | P2 | LYR-REF-001, AUX-REF-003, FIO-IMP-002 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `INP-QAK-013` | Customizable hardware keyboard shortcuts | P1 | None | VERIFIED | [INP-QAK-013](docs/features/input/quick-actions/INP-QAK-013-custom-keyboard-shortcuts.md) | `wave4.test.ts:109`, Playwright `INP-QAK-013` (`editor.spec.ts:1441`) |
-| `INP-QAK-014` | Default keyboard shortcut key-binding list | P2 | INP-QAK-013 | PENDING | Pending | Pending |
+| `INP-QAK-014` | Default keyboard shortcut key-binding list | P2 | INP-QAK-013 | VERIFIED | [INP-QAK-014](docs/features/input/quick-actions/INP-QAK-014-default-keyboard-shortcut-list.md) | `wave4.test.ts:210`, Playwright `INP-QAK-014` (`editor.spec.ts:1679`) |
 | `INP-ACC-001` | Left-Hand Mode horizontal workspace mirroring | P2 | UIW-LAY-005, UIW-LAY-008 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `INP-ACC-002` | Handy Joystick radial quick-action menu (up to 6 slots) | P2 | None | PENDING | Pending | Pending |
 | `INP-ACC-003` | Handy Joystick 'Reset after' & drag repositioning | P2 | INP-ACC-002 | PENDING | Pending | Pending |
@@ -242,7 +242,7 @@
 | `ANI-FRM-005` | Frame Copy, Cut & Paste via drag drop-boxes | P1 | ANI-FRM-002 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `ANI-FRM-006` | Animation Playback Transport Bar (First, Prev, Play, Scrub, Next, Last) | P1 | ANI-FRM-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `ANI-FRM-007` | Frame navigation looping & Manual navigation ignores tags toggles | P1 | ANI-FRM-006, ANI-TAG-002 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
-| `ANI-FRM-008` | 0-based vs 1-based Frame & Tile indices toggle | P2 | ANI-FRM-001 | PENDING | Pending | Pending |
+| `ANI-FRM-008` | 0-based vs 1-based Frame & Tile indices toggle | P2 | ANI-FRM-001 | VERIFIED | [ANI-FRM-008](docs/features/animation/frames/ANI-FRM-008-zero-based-frame-and-tile-indices.md) | `wave1.test.ts:331`, Playwright `ANI-FRM-008` (`editor.spec.ts:1763`) |
 | `ANI-TAG-001` | Per-frame Duration editing (ms, FPS calculator, drag-label) | P1 | ANI-FRM-002 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `ANI-TAG-002` | Frame Tagging (Name, Color & Scoped Loop Playback) | P1 | ANI-FRM-002 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `ANI-TAG-003` | Frame Tag Playback Direction (Forward/Backward/Ping-pong) & Loop Count | P1 | ANI-TAG-002 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |

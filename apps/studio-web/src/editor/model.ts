@@ -5641,6 +5641,16 @@ export function addLayerAboveActive(
     kind,
     parentId: targetParentId,
     name: options.name ?? `${labelPrefix} ${nextNumber}`,
+    ...(kind === 'tilemap' && options.tilemapConfig === undefined
+      ? {
+          tilemapConfig: {
+            tileWidth: 8,
+            tileHeight: 8,
+            wrapEdges: true,
+            syncMatchingTiles: false,
+          },
+        }
+      : {}),
   })
   const siblings =
     targetParentId === null

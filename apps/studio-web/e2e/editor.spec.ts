@@ -1527,6 +1527,308 @@ test.describe('expectation interface shell', () => {
     await page.keyboard.press('e')
     await expect(page.getByTestId('tool-eraser')).toHaveAttribute('aria-pressed', 'true')
   })
+
+  test('UIW-LAY-011: expanded width timeline mode spans full bottom width, enforces Bottom-only availability, avoids overlap, and persists', async ({
+    page,
+  }) => {
+    await openEditor(page)
+
+    const layers = page.getByTestId('layers-panel')
+    await expect(layers).toHaveAttribute('data-dock-position', 'bottom')
+    await expect(layers).toHaveAttribute('data-expanded-width', 'false')
+
+    // Add several frames so the wider timeline reveals more animation frame columns
+    for (let i = 0; i < 6; i += 1) {
+      await page.getByTestId('add-frame').click()
+    }
+    await expect(page.getByTestId('frame-tab-6')).toBeVisible()
+
+    const baselineBoxes = await page.evaluate(() => ({
+      layers: document.querySelector('[data-testid="layers-panel"]')!.getBoundingClientRect(),
+      framesCol: document.querySelector('.frames-column')!.getBoundingClientRect(),
+    }))
+
+    // Enable Expanded width timeline in Settings -> General
+    await page.getByTestId('settings').click()
+    await page.getByRole('tab', { name: 'General' }).click()
+    const expandedCheckbox = page.getByTestId('settings-expanded-width-timeline')
+    await expect(expandedCheckbox).toBeEnabled()
+    await expect(expandedCheckbox).not.toBeChecked()
+    await expandedCheckbox.check()
+    await page.getByRole('button', { name: 'Close settings' }).click()
+
+    await expect(layers).toHaveAttribute('data-expanded-width', 'true')
+    await expect(layers).toHaveAttribute('data-dock-position', 'bottom')
+
+    // Verify full-width span, wider frames column, zero overlap, and unobscured viewport hit-testing
+    const expandedMetrics = await page.evaluate(() => {
+      const l = document.querySelector('[data-testid="layers-panel"]')!.getBoundingClientRect()
+      const f = document.querySelector('.frames-column')!.getBoundingClientRect()
+      const g = document.querySelector('[data-testid="gesture-pad"]')!.getBoundingClientRect()
+      const p = document.querySelector('[data-testid="palette-panel"]')!.getBoundingClientRect()
+      const dock = document.querySelector('.bottom-dock')!.getBoundingClientRect()
+      const rail = document.querySelector('[data-testid="slider-rail"]')!.getBoundingClientRect()
+      const ctx = document.querySelector('[data-testid="contextual-menu"]')!.getBoundingClientRect()
+      const sym = document.querySelector('[data-testid="toggle-symmetry"]')!.getBoundingClientRect()
+      const ref = document.querySelector('[data-testid="toggle-reference"]')!.getBoundingClientRect()
+      const openAboveRight = document.elementFromPoint(l.right - 40, p.top + p.height / 2)
+      return {
+        l,
+        f,
+        g,
+        p,
+        dock,
+        rail,
+        ctx,
+        sym,
+        ref,
+        openAboveRightClass: openAboveRight?.className ?? '',
+        sw: document.documentElement.scrollWidth,
+        cw: document.documentElement.clientWidth,
+      }
+    })
+
+    expect(expandedMetrics.sw).toBeLessThanOrEqual(expandedMetrics.cw + 1)
+    expect(expandedMetrics.l.left).toBeLessThanOrEqual(10)
+    expect(expandedMetrics.l.right).toBeGreaterThanOrEqual(expandedMetrics.cw - 10)
+    expect(expandedMetrics.l.width).toBeGreaterThan(baselineBoxes.layers.width + 350)
+    expect(expandedMetrics.f.width).toBeGreaterThan(baselineBoxes.framesCol.width + 350)
+    expect(expandedMetrics.l.top).toBeGreaterThanOrEqual(expandedMetrics.g.bottom)
+    expect(expandedMetrics.l.top).toBeGreaterThanOrEqual(expandedMetrics.p.bottom)
+    expect(expandedMetrics.rail.bottom).toBeLessThanOrEqual(expandedMetrics.dock.top)
+    expect(expandedMetrics.ctx.bottom).toBeLessThanOrEqual(expandedMetrics.dock.top)
+    expect(expandedMetrics.l.bottom).toBeLessThanOrEqual(expandedMetrics.sym.top)
+    expect(expandedMetrics.l.bottom).toBeLessThanOrEqual(expandedMetrics.ref.top)
+    expect(expandedMetrics.openAboveRightClass).toContain('viewport')
+
+    // Painting on canvas works cleanly while expanded-width timeline is active
+    await page.getByTestId('active-color').fill('#e5484d')
+    await page.keyboard.press('Escape')
+    await dragPixels(page, { x: 3, y: 3 }, { x: 5, y: 3 })
+    await expectPixel(page, 3, 3, RED)
+    await expectPixel(page, 5, 3, RED)
+
+    // Bottom-only enforcement: disabled when switched to Left dock, re-enabled on Bottom
+    await page.getByTestId('settings').click()
+    await page.getByRole('tab', { name: 'General' }).click()
+    await page.getByTestId('settings-layer-panel-position').selectOption('left')
+    await expect(expandedCheckbox).toBeDisabled()
+    await page.getByRole('button', { name: 'Close settings' }).click()
+    await expect(layers).toHaveAttribute('data-dock-position', 'left')
+    await expect(layers).toHaveAttribute('data-expanded-width', 'false')
+
+    await page.getByTestId('settings').click()
+    await page.getByRole('tab', { name: 'General' }).click()
+    await page.getByTestId('settings-layer-panel-position').selectOption('bottom')
+    await expect(expandedCheckbox).toBeEnabled()
+    await expect(expandedCheckbox).toBeChecked()
+
+    // Layer-only mode auto-docks to side, so Expanded width disables cleanly until Layer-only is turned off
+    await page.getByTestId('settings-layer-only-panel').check()
+    await expect(expandedCheckbox).toBeDisabled()
+    await page.getByTestId('settings-layer-only-panel').uncheck()
+    await expect(expandedCheckbox).toBeEnabled()
+    await page.getByRole('button', { name: 'Close settings' }).click()
+    await expect(layers).toHaveAttribute('data-expanded-width', 'true')
+
+    // Persist across reload
+    await page.reload()
+    await expect(page.getByTestId('editor-canvas')).toBeVisible()
+    await expect(layers).toHaveAttribute('data-expanded-width', 'true')
+    await expect(layers).toHaveAttribute('data-dock-position', 'bottom')
+
+    // Responsive verification at tablet (768x1024) and mobile (375x667)
+    for (const vp of [
+      { width: 768, height: 1024 },
+      { width: 375, height: 667 },
+    ]) {
+      await page.setViewportSize(vp)
+      const metrics = await page.evaluate(() => {
+        const l = document.querySelector('[data-testid="layers-panel"]')!.getBoundingClientRect()
+        const p = document.querySelector('[data-testid="palette-panel"]')!.getBoundingClientRect()
+        const dock = document.querySelector('.bottom-dock')!.getBoundingClientRect()
+        const rail = document.querySelector('[data-testid="slider-rail"]')!.getBoundingClientRect()
+        const canvas = document.querySelector('[data-testid="editor-canvas"]')!.getBoundingClientRect()
+        return {
+          l,
+          p,
+          dock,
+          rail,
+          canvas,
+          sw: document.documentElement.scrollWidth,
+          cw: document.documentElement.clientWidth,
+        }
+      })
+      expect(metrics.sw).toBeLessThanOrEqual(metrics.cw + 1)
+      expect(metrics.l.width).toBeGreaterThanOrEqual(vp.width - 20)
+      expect(metrics.l.top).toBeGreaterThanOrEqual(metrics.p.bottom)
+      expect(metrics.rail.bottom).toBeLessThanOrEqual(metrics.dock.top)
+      expect(metrics.canvas.width).toBeGreaterThan(20)
+    }
+
+    // Reset workspace layout disables Expanded width timeline mode
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.getByTestId('settings').click()
+    await page.getByRole('tab', { name: 'Canvas' }).click()
+    await page.getByRole('button', { name: 'Reset workspace layout' }).click()
+    await expect(layers).toHaveAttribute('data-expanded-width', 'false')
+    const resetLayersBox = await layers.boundingBox()
+    expect(resetLayersBox!.width).toBeLessThan(expandedMetrics.l.width - 300)
+  })
+
+  test('INP-QAK-014: default keyboard shortcut reference list, out-of-the-box layer shortcuts, and default-restore hints work end-to-end', async ({
+    page,
+  }) => {
+    await openEditor(page)
+
+    // 1. Open Default Keyboard Shortcuts reference via '?'
+    await page.keyboard.press('Shift+?')
+    const refModal = page.getByTestId('shortcuts-reference-modal')
+    await expect(refModal).toBeVisible()
+    for (const cat of ['tools', 'edit', 'layers', 'view', 'timeline']) {
+      await expect(page.getByTestId(`shortcuts-ref-cat-${cat}`)).toBeVisible()
+    }
+    await expect(page.getByTestId('shortcuts-ref-structural')).toBeVisible()
+    await expect(page.getByTestId('shortcut-ref-default-layer-new')).toHaveText('Shift + N')
+    await expect(page.getByTestId('shortcut-ref-default-layer-up')).toHaveText('Alt + ↑')
+
+    // Search inside reference modal and close with Escape
+    await page.getByTestId('shortcuts-ref-search').fill('layer')
+    await expect(page.getByTestId('shortcut-ref-row-layer-duplicate')).toBeVisible()
+    await expect(page.getByTestId('shortcut-ref-row-tool-brush')).toHaveCount(0)
+    await page.getByTestId('shortcuts-ref-search').fill('')
+    await page.keyboard.press('Escape')
+    await expect(refModal).toHaveCount(0)
+
+    // 2. Execute out-of-the-box layer shortcuts on canvas
+    const initialLayerCount = await page.locator('.layer-row').count()
+    const initialActiveText = (await page.locator('.status-quiet').textContent()) ?? ''
+    const expectedNewLayerName = `Layer ${initialLayerCount + 1}`
+
+    await page.keyboard.press('Shift+N')
+    await expect(page.locator('.layer-row')).toHaveCount(initialLayerCount + 1)
+    await expect(page.locator('.status-quiet')).toContainText(`Active: ${expectedNewLayerName}`)
+
+    await page.getByTestId('active-color').fill('#e5484d')
+    await page.keyboard.press('Escape')
+    await clickPixel(page, 10, 10)
+    await expectPixel(page, 10, 10, [229, 72, 77, 255])
+
+    // Toggle active layer visibility off then back on
+    await page.keyboard.press('Shift+V')
+    await expectPixel(page, 10, 10, [255, 255, 255, 255])
+    await page.keyboard.press('Shift+V')
+    await expectPixel(page, 10, 10, [229, 72, 77, 255])
+
+    // Step layer selection down to previous layer and back up to newly created layer
+    await page.keyboard.press('Alt+ArrowDown')
+    await expect(page.locator('.status-quiet')).toHaveText(initialActiveText)
+    await page.keyboard.press('Alt+ArrowUp')
+    await expect(page.locator('.status-quiet')).toContainText(`Active: ${expectedNewLayerName}`)
+
+    // Duplicate new layer and Merge Down
+    await page.keyboard.press('Shift+D')
+    await expect(page.locator('.layer-row')).toHaveCount(initialLayerCount + 2)
+    await page.keyboard.press('Shift+M')
+    await expect(page.locator('.layer-row')).toHaveCount(initialLayerCount + 1)
+    await expectPixel(page, 10, 10, [229, 72, 77, 255])
+
+    // 3. Rebind Brush to 'k', verify dynamic tooltip + Default badge + per-row restore
+    await page.keyboard.press('Shift+?')
+    await expect(refModal).toBeVisible()
+    await page.getByTestId('shortcuts-ref-customize').click()
+    await expect(page.getByTestId('settings-keyboard-panel')).toBeVisible()
+    await expect(page.getByTestId('shortcut-bind-layer-new')).toHaveText('Shift + N')
+
+    await page.getByTestId('shortcut-bind-tool-brush').click()
+    await page.keyboard.press('k')
+    await expect(page.getByTestId('shortcut-bind-tool-brush')).toHaveText('K')
+    await expect(page.getByTestId('shortcut-default-tool-brush')).toHaveText('Default: B')
+    await expect(page.getByTestId('tool-brush')).toHaveAttribute('title', 'Brush (K)')
+
+    // Reference modal reflects active 'K' alongside factory default 'B'
+    await page.getByTestId('open-shortcuts-reference').click()
+    await expect(page.getByTestId('shortcuts-reference-modal')).toBeVisible()
+    await expect(page.getByTestId('shortcut-ref-active-tool-brush')).toHaveText('K')
+    await expect(page.getByTestId('shortcut-ref-default-tool-brush')).toHaveText('B')
+
+    // Return to Settings -> Keyboard and restore single shortcut default via ↺
+    await page.getByTestId('shortcuts-ref-customize').click()
+    await page.getByTestId('shortcut-restore-tool-brush').click()
+    await expect(page.getByTestId('shortcut-bind-tool-brush')).toHaveText('B')
+    await expect(page.getByTestId('shortcut-default-tool-brush')).toHaveCount(0)
+    await expect(page.getByTestId('tool-brush')).toHaveAttribute('title', 'Brush (B)')
+  })
+
+  test('ANI-FRM-008: toggles Timeline frame numbers and Tileset indices between 1-based default and 0-based', async ({
+    page,
+  }) => {
+    await openEditor(page)
+
+    // 1. Default 1-based indexing in Timeline
+    await expect(page.getByTestId('frame-tab-0')).toHaveText('1')
+    await expect(page.getByTestId('timeline-frame-counter')).toHaveText('F1/1')
+    await page.getByTestId('add-frame').click()
+    await expect(page.getByTestId('frame-tab-0')).toHaveText('1')
+    await expect(page.getByTestId('frame-tab-1')).toHaveText('2')
+    await expect(page.getByTestId('timeline-frame-counter')).toHaveText('F2/2')
+
+    // 2. Default 1-based indexing in Tileset Panel
+    await page.getByTestId('add-layer-types').click()
+    await page.getByTestId('add-layer-tilemap').click()
+    await page.getByTestId('additional-tools').click()
+    await page.getByRole('button', { name: 'Tileset Panel' }).click()
+    await page.getByTestId('tileset-add-empty').click()
+    await expect(page.getByTestId('tileset-tile-0')).toContainText('#1')
+    await expect(page.getByTestId('tileset-tile-0')).toHaveAttribute('title', /^Tile #1\b/)
+
+    // 3. Toggle Indices start at 0 in Settings -> General
+    await page.getByTestId('settings').click()
+    await page.getByTestId('settings-tab-general').click()
+    const zeroIndexToggle = page.getByTestId('settings-indices-start-at-zero')
+    await expect(zeroIndexToggle).not.toBeChecked()
+    await zeroIndexToggle.check()
+    await page.getByRole('button', { name: 'Close settings' }).click()
+
+    // 4. Verify immediate switch to 0-based in Timeline & Tileset
+    await expect(page.getByTestId('frame-tab-0')).toHaveText('0')
+    await expect(page.getByTestId('frame-tab-1')).toHaveText('1')
+    await expect(page.getByTestId('timeline-frame-counter')).toHaveText('F1/2')
+    await page.getByTestId('frame-tab-0').click()
+    await expect(page.getByTestId('timeline-frame-counter')).toHaveText('F0/2')
+
+    // Frame contextual menu tag label also reflects 0-based range & creates tag with 0-based tooltip
+    await page.getByTestId('frame-tab-0').click()
+    await expect(page.getByTestId('ctx-frame-tag-toggle')).toContainText('Tag (0..0)')
+    await page.getByTestId('ctx-frame-tag-toggle').click()
+    await page.getByTestId('ctx-frame-tag-create').click()
+    const tagPill = page.locator('.frame-tag-pill').first()
+    await expect(tagPill).toHaveAttribute('title', /Frames 0-0/)
+
+    // Tileset badges switch to #0, #1
+    await expect(page.getByTestId('tileset-tile-0')).toContainText('#0')
+    await expect(page.getByTestId('tileset-tile-0')).toHaveAttribute('title', /^Tile #0\b/)
+    await page.getByTestId('tileset-add-empty').click()
+    await expect(page.getByTestId('tileset-tile-1')).toContainText('#1')
+
+    // 5. Wait for auto-save cycle (900ms) to clear recovery snapshot, then verify persistence across reload
+    await page.waitForTimeout(1200)
+    await page.reload()
+    await page.getByTestId('frame-tab-0').waitFor({ state: 'visible' })
+    await expect(page.getByTestId('frame-tab-0')).toHaveText('0')
+    await expect(page.getByTestId('timeline-frame-counter')).toHaveText('F0/1')
+
+    // 6. Toggle back off -> reverts cleanly to 1-based indexing
+    await page.getByTestId('settings').click()
+    await page.getByTestId('settings-tab-general').click()
+    await expect(page.getByTestId('settings-indices-start-at-zero')).toBeChecked()
+    await page.getByTestId('settings-indices-start-at-zero').uncheck()
+    await page.getByRole('button', { name: 'Close settings' }).click()
+
+    await expect(page.getByTestId('frame-tab-0')).toHaveText('1')
+    await expect(page.getByTestId('timeline-frame-counter')).toHaveText('F1/1')
+  })
 })
+
 
 

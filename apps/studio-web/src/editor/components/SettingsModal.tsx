@@ -2,6 +2,7 @@ import type { PixelColorMode } from '@pxlb/document'
 import { useEffect, useState } from 'react'
 import {
   SHORTCUT_CATEGORY_LABELS,
+  SHORTCUT_CATEGORY_ORDER,
   SHORTCUT_DESCRIPTORS,
   assignShortcutBinding,
   extractShortcutOverrides,
@@ -9,8 +10,8 @@ import {
   resolveKeyboardShortcuts,
   shortcutFromKeyboardEvent,
   type ShortcutActionId,
-  type ShortcutCategory,
 } from '../config/keyboardShortcuts'
+import { resolveEffectiveLayerDockPosition } from '../config/workspaceDefaults'
 import { Icon } from '../icons'
 import type { OnionSkinConfig, ToolId } from '../model'
 import type { SqueezeMode } from './QuickActionMenu'
@@ -27,6 +28,7 @@ export interface WorkspacePreferences {
   readonly theme: StudioTheme
   readonly layerPanelPosition: LayerPanelDockPosition
   readonly layerOnlyPanel: boolean
+  readonly expandedWidthTimeline: boolean
   readonly leftHanded: boolean
   readonly autoSave: boolean
   readonly showToasts: boolean
@@ -51,6 +53,7 @@ export interface WorkspacePreferences {
   readonly layerFlashEnabled?: boolean
   readonly pasteAtOriginalCoord?: boolean
   readonly quickShapeHoldLine?: boolean
+  readonly indicesStartAtZero?: boolean
   readonly keyboardShortcuts?: Partial<Record<ShortcutActionId, string>>
   readonly pressureSizeEnabled?: boolean
   readonly pressureDitherEnabled?: boolean
@@ -89,6 +92,8 @@ interface SettingsModalProps {
   readonly onOpenPostProcessing?: () => void
   readonly onCaptureStateChange?: (capturing: boolean) => void
   readonly onNotify?: (message: string) => void
+  readonly onOpenShortcutsReference?: () => void
+  readonly requestedTab?: { readonly tab: SettingsTab; readonly nonce: number } | null
   readonly onClose: () => void
 }
 
@@ -114,11 +119,19 @@ export function SettingsModal({
   onOpenPostProcessing,
   onCaptureStateChange,
   onNotify,
+  onOpenShortcutsReference,
+  requestedTab = null,
   onClose,
 }: SettingsModalProps) {
   const [tab, setTab] = useState<SettingsTab>('features')
   const [shortcutQuery, setShortcutQuery] = useState('')
   const [capturingActionId, setCapturingActionId] = useState<ShortcutActionId | null>(null)
+
+  useEffect(() => {
+    if (requestedTab != null) {
+      setTab(requestedTab.tab)
+    }
+  }, [requestedTab])
 
   useEffect(() => {
     const active = open && tab === 'keyboard' && capturingActionId !== null
@@ -266,6 +279,31 @@ export function SettingsModal({
               />
               Layer-only panel (hide frames, large thumbnails)
             </label>
+            {(() => {
+              const bottomDockActive = resolveEffectiveLayerDockPosition(prefs) === 'bottom'
+              return (
+                <label
+                  className={`check-row ${!bottomDockActive ? 'disabled' : ''}`}
+                  title={
+                    bottomDockActive
+                      ? 'Expand the bottom timeline across the full screen width'
+                      : 'Available only when the layer panel is docked to Bottom'
+                  }
+                >
+                  <input
+                    type="checkbox"
+                    data-testid="settings-expanded-width-timeline"
+                    checked={Boolean(prefs.expandedWidthTimeline)}
+                    disabled={!bottomDockActive}
+                    onChange={(e) => onUpdatePrefs({ expandedWidthTimeline: e.target.checked })}
+                  />
+                  <span>
+                    Expanded width timeline
+                    {!bottomDockActive ? ' (Bottom dock only)' : ''}
+                  </span>
+                </label>
+              )
+            })()}
             <label className="check-row">
               <input
                 type="checkbox"
@@ -297,6 +335,18 @@ export function SettingsModal({
                 onChange={(e) => onUpdatePrefs({ showHistoryButtons: e.target.checked })}
               />
               Undo and redo buttons
+            </label>
+            <label
+              className="check-row"
+              title="Start timeline frame numbers and tileset indices at 0 instead of 1"
+            >
+              <input
+                type="checkbox"
+                data-testid="settings-indices-start-at-zero"
+                checked={Boolean(prefs.indicesStartAtZero)}
+                onChange={(e) => onUpdatePrefs({ indicesStartAtZero: e.target.checked })}
+              />
+              Indices start at 0 (0-based frames &amp; tiles)
             </label>
             <div className="layer-props-section">
               <div className="scope-row">
@@ -844,6 +894,17 @@ export function SettingsModal({
                 value={shortcutQuery}
                 onChange={(e) => setShortcutQuery(e.target.value)}
               />
+              {onOpenShortcutsReference !== undefined ? (
+                <button
+                  type="button"
+                  className="button"
+                  data-testid="open-shortcuts-reference"
+                  title="View complete default keyboard shortcut reference (?)"
+                  onClick={onOpenShortcutsReference}
+                >
+                  Defaults (?)
+                </button>
+              ) : null}
               <button
                 type="button"
                 className="button"
@@ -858,21 +919,24 @@ export function SettingsModal({
               </button>
             </div>
             <p className="panel-note">
-              Click a binding and press any key combo to customize. Press Escape to cancel.
+              Click a binding and press any key combo to customize. Press Escape to cancel, or ? on
+              canvas for the full default list.
             </p>
             {(() => {
               const resolvedMap = resolveKeyboardShortcuts(prefs.keyboardShortcuts)
               const query = shortcutQuery.trim().toLowerCase()
-              const categories: readonly ShortcutCategory[] = ['tools', 'edit', 'view', 'timeline']
-              return categories.map((category) => {
+              return SHORTCUT_CATEGORY_ORDER.map((category) => {
                 const items = SHORTCUT_DESCRIPTORS.filter((desc) => {
                   if (desc.category !== category) return false
                   if (query === '') return true
                   const display = formatShortcutForDisplay(resolvedMap[desc.id]).toLowerCase()
+                  const defaultDisplay = formatShortcutForDisplay(desc.defaultBinding).toLowerCase()
                   return (
                     desc.label.toLowerCase().includes(query) ||
                     display.includes(query) ||
-                    resolvedMap[desc.id].toLowerCase().includes(query)
+                    defaultDisplay.includes(query) ||
+                    resolvedMap[desc.id].toLowerCase().includes(query) ||
+                    desc.defaultBinding.toLowerCase().includes(query)
                   )
                 })
                 if (items.length === 0) return null
@@ -884,13 +948,25 @@ export function SettingsModal({
                     {items.map((desc) => {
                       const binding = resolvedMap[desc.id]
                       const isCapturing = capturingActionId === desc.id
+                      const isCustomized = binding !== desc.defaultBinding
+                      const defaultDisplay = formatShortcutForDisplay(desc.defaultBinding)
                       return (
                         <div
                           key={desc.id}
                           className="shortcut-row"
                           data-testid={`shortcut-row-${desc.id}`}
                         >
-                          <span className="shortcut-label">{desc.label}</span>
+                          <div className="shortcut-label-wrap">
+                            <span className="shortcut-label">{desc.label}</span>
+                            {isCustomized ? (
+                              <span
+                                className="shortcut-default-hint"
+                                data-testid={`shortcut-default-${desc.id}`}
+                              >
+                                Default: {defaultDisplay}
+                              </span>
+                            ) : null}
+                          </div>
                           <div className="shortcut-controls">
                             <button
                               type="button"
@@ -902,6 +978,36 @@ export function SettingsModal({
                             >
                               {isCapturing ? 'Press key...' : formatShortcutForDisplay(binding)}
                             </button>
+                            {isCustomized ? (
+                              <button
+                                type="button"
+                                className="shortcut-clear-btn shortcut-restore-btn"
+                                data-testid={`shortcut-restore-${desc.id}`}
+                                aria-label={`Restore ${desc.label} default (${defaultDisplay})`}
+                                title={`Restore default (${defaultDisplay})`}
+                                onClick={() => {
+                                  setCapturingActionId(null)
+                                  const { nextMap, clearedActionId } = assignShortcutBinding(
+                                    resolvedMap,
+                                    desc.id,
+                                    desc.defaultBinding,
+                                  )
+                                  onUpdatePrefs({
+                                    keyboardShortcuts: extractShortcutOverrides(nextMap),
+                                  })
+                                  if (clearedActionId !== null) {
+                                    const clearedLabel =
+                                      SHORTCUT_DESCRIPTORS.find((d) => d.id === clearedActionId)
+                                        ?.label ?? clearedActionId
+                                    onNotify?.(
+                                      `Restored ${defaultDisplay} (cleared from ${clearedLabel})`,
+                                    )
+                                  }
+                                }}
+                              >
+                                ↺
+                              </button>
+                            ) : null}
                             <button
                               type="button"
                               className="shortcut-clear-btn"

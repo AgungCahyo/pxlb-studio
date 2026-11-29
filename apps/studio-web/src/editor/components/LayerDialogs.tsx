@@ -14,6 +14,7 @@ import type {
   TagDirection,
   TilemapLayerConfig,
 } from '@pxlb/document'
+import { formatDisplayIndex } from '../config/workspaceDefaults'
 import { Icon } from '../icons'
 import {
   hasActiveLayerFx,
@@ -1132,6 +1133,7 @@ interface FrameContextMenuPopoverProps {
   readonly selectedMinIndex: number
   readonly selectedMaxIndex: number
   readonly totalFrames: number
+  readonly indicesStartAtZero?: boolean
   readonly canPasteFrames: boolean
   readonly onChangeDuration: (frameIds: readonly Id[], durationMs: number) => void
   readonly onDuplicate: () => void
@@ -1156,6 +1158,7 @@ export function FrameContextMenuPopover({
   selectedMinIndex,
   selectedMaxIndex,
   totalFrames,
+  indicesStartAtZero = false,
   canPasteFrames,
   onChangeDuration,
   onDuplicate,
@@ -1197,7 +1200,7 @@ export function FrameContextMenuPopover({
       <header className="dock-head">
         <span>
           {selectedFrames.length > 1
-            ? `${selectedFrames.length} Frames (${selectedMinIndex + 1}-${selectedMaxIndex + 1})`
+            ? `${selectedFrames.length} Frames (${formatDisplayIndex(selectedMinIndex, indicesStartAtZero)}-${formatDisplayIndex(selectedMaxIndex, indicesStartAtZero)})`
             : firstFrame.name}
         </span>
         <button
@@ -1283,7 +1286,7 @@ export function FrameContextMenuPopover({
           onClick={() => setTagFormOpen((v) => !v)}
         >
           <Icon name="tag" />
-          <span>Tag ({selectedMinIndex + 1}..{selectedMaxIndex + 1})</span>
+          <span>Tag ({formatDisplayIndex(selectedMinIndex, indicesStartAtZero)}..{formatDisplayIndex(selectedMaxIndex, indicesStartAtZero)})</span>
         </button>
 
         {tagFormOpen ? (
@@ -1435,6 +1438,7 @@ export function FrameContextMenuPopover({
 interface FrameTagPopoverProps {
   readonly tag: FrameTag | undefined
   readonly frameCount: number
+  readonly indicesStartAtZero?: boolean
   readonly onUpdateTag: (
     tagId: Id,
     patch: {
@@ -1453,14 +1457,18 @@ interface FrameTagPopoverProps {
 export function FrameTagPopover({
   tag,
   frameCount,
+  indicesStartAtZero = false,
   onUpdateTag,
   onDeleteTag,
   onClose,
 }: FrameTagPopoverProps) {
+  const indexOffset = indicesStartAtZero ? 0 : 1
+  const minDisplay = indexOffset
+  const maxDisplay = Math.max(indexOffset, frameCount - 1 + indexOffset)
   const [label, setLabel] = useState(tag?.label ?? '')
   const [color, setColor] = useState(tag?.color ?? TAG_SWATCHES[0])
-  const [startNum, setStartNum] = useState((tag?.start ?? 0) + 1)
-  const [endNum, setEndNum] = useState((tag?.end ?? 0) + 1)
+  const [startNum, setStartNum] = useState((tag?.start ?? 0) + indexOffset)
+  const [endNum, setEndNum] = useState((tag?.end ?? 0) + indexOffset)
   const [direction, setDirection] = useState<TagDirection>(tag?.direction ?? 'forward')
   const [loopCount, setLoopCount] = useState(tag?.loopCount ?? 0)
 
@@ -1468,12 +1476,21 @@ export function FrameTagPopover({
     if (tag !== undefined) {
       setLabel(tag.label)
       setColor(tag.color)
-      setStartNum(tag.start + 1)
-      setEndNum(tag.end + 1)
+      setStartNum(tag.start + indexOffset)
+      setEndNum(tag.end + indexOffset)
       setDirection(tag.direction ?? 'forward')
       setLoopCount(tag.loopCount ?? 0)
     }
-  }, [tag?.id, tag?.label, tag?.color, tag?.start, tag?.end, tag?.direction, tag?.loopCount])
+  }, [
+    tag?.id,
+    tag?.label,
+    tag?.color,
+    tag?.start,
+    tag?.end,
+    tag?.direction,
+    tag?.loopCount,
+    indexOffset,
+  ])
 
   if (tag === undefined) return null
 
@@ -1508,20 +1525,34 @@ export function FrameTagPopover({
             <span>From</span>
             <input
               type="number"
-              min={1}
-              max={frameCount}
+              min={minDisplay}
+              max={maxDisplay}
               value={startNum}
-              onChange={(e) => setStartNum(Math.max(1, Math.min(frameCount, Number(e.target.value) || 1)))}
+              onChange={(e) => {
+                const parsed = Number(e.target.value)
+                const fallback = minDisplay
+                const clamped = Number.isFinite(parsed)
+                  ? Math.max(minDisplay, Math.min(maxDisplay, Math.floor(parsed)))
+                  : fallback
+                setStartNum(clamped)
+              }}
             />
           </label>
           <label className="ctx-num-pair">
             <span>To</span>
             <input
               type="number"
-              min={1}
-              max={frameCount}
+              min={minDisplay}
+              max={maxDisplay}
               value={endNum}
-              onChange={(e) => setEndNum(Math.max(1, Math.min(frameCount, Number(e.target.value) || 1)))}
+              onChange={(e) => {
+                const parsed = Number(e.target.value)
+                const fallback = minDisplay
+                const clamped = Number.isFinite(parsed)
+                  ? Math.max(minDisplay, Math.min(maxDisplay, Math.floor(parsed)))
+                  : fallback
+                setEndNum(clamped)
+              }}
             />
           </label>
         </div>
@@ -1585,8 +1616,8 @@ export function FrameTagPopover({
               onUpdateTag(tag.id, {
                 label: label.trim() || tag.label,
                 color,
-                start: startNum - 1,
-                end: endNum - 1,
+                start: startNum - indexOffset,
+                end: endNum - indexOffset,
                 direction,
                 loopCount,
               })

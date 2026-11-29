@@ -185,8 +185,21 @@ export function normalizeLayerOnlyPanel(value: unknown): boolean {
   return value === true
 }
 
+export function normalizeExpandedWidthTimeline(value: unknown): boolean {
+  return value === true
+}
+
 export function normalizeQuickShapeHoldLine(value: unknown): boolean {
   return typeof value === 'boolean' ? value : true
+}
+
+export function normalizeIndicesStartAtZero(value: unknown): boolean {
+  return value === true
+}
+
+export function formatDisplayIndex(zeroBasedIndex: number, indicesStartAtZero = false): number {
+  const safeIndex = Number.isFinite(zeroBasedIndex) ? Math.max(0, Math.floor(zeroBasedIndex)) : 0
+  return indicesStartAtZero ? safeIndex : safeIndex + 1
 }
 
 export function resolveEffectiveLayerDockPosition(
@@ -198,10 +211,24 @@ export function resolveEffectiveLayerDockPosition(
   return prefs.leftHanded ? 'left' : 'right'
 }
 
+export function resolveExpandedWidthTimeline(
+  prefs: Pick<
+    WorkspacePreferences,
+    'expandedWidthTimeline' | 'layerPanelPosition' | 'layerOnlyPanel' | 'leftHanded'
+  >,
+): boolean {
+  return (
+    normalizeExpandedWidthTimeline(prefs.expandedWidthTimeline) &&
+    resolveEffectiveLayerDockPosition(prefs) === 'bottom'
+  )
+}
+
 export function normalizeWorkspacePrefs(prefs: WorkspacePreferences): WorkspacePreferences {
   const normalizedPos = normalizeLayerPanelPosition(prefs.layerPanelPosition)
   const normalizedLayerOnly = normalizeLayerOnlyPanel(prefs.layerOnlyPanel)
+  const normalizedExpandedWidth = normalizeExpandedWidthTimeline(prefs.expandedWidthTimeline)
   const normalizedQuickShapeHoldLine = normalizeQuickShapeHoldLine(prefs.quickShapeHoldLine)
+  const normalizedIndicesStartAtZero = normalizeIndicesStartAtZero(prefs.indicesStartAtZero)
   const normalizedShortcuts = normalizeKeyboardShortcutsPref(prefs.keyboardShortcuts)
   const currentShortcuts = prefs.keyboardShortcuts ?? {}
   const sameShortcuts =
@@ -212,7 +239,9 @@ export function normalizeWorkspacePrefs(prefs: WorkspacePreferences): WorkspaceP
   if (
     normalizedPos === prefs.layerPanelPosition &&
     normalizedLayerOnly === prefs.layerOnlyPanel &&
+    normalizedExpandedWidth === prefs.expandedWidthTimeline &&
     normalizedQuickShapeHoldLine === prefs.quickShapeHoldLine &&
+    normalizedIndicesStartAtZero === prefs.indicesStartAtZero &&
     sameShortcuts
   ) {
     return prefs
@@ -221,7 +250,9 @@ export function normalizeWorkspacePrefs(prefs: WorkspacePreferences): WorkspaceP
     ...prefs,
     layerPanelPosition: normalizedPos,
     layerOnlyPanel: normalizedLayerOnly,
+    expandedWidthTimeline: normalizedExpandedWidth,
     quickShapeHoldLine: normalizedQuickShapeHoldLine,
+    indicesStartAtZero: normalizedIndicesStartAtZero,
     keyboardShortcuts: normalizedShortcuts,
   }
 }
@@ -230,8 +261,10 @@ export const DEFAULT_PREFS: WorkspacePreferences = {
   theme: 'retro-dark',
   layerPanelPosition: 'bottom',
   layerOnlyPanel: false,
+  expandedWidthTimeline: false,
   leftHanded: false,
   autoSave: true,
+  indicesStartAtZero: false,
   showToasts: true,
   showOpacity: true,
   showHistoryButtons: true,

@@ -11,6 +11,7 @@ import {
   type TagDirection,
   type TilemapLayerConfig,
 } from '@pxlb/document'
+import { formatDisplayIndex } from '../config/workspaceDefaults'
 import { Icon } from '../icons'
 import {
   flattenVisibleLayerTree,
@@ -45,6 +46,8 @@ interface TimelinePanelProps {
   readonly canPasteCels: boolean
   readonly dockPosition?: LayerPanelDockPosition
   readonly layerOnly?: boolean
+  readonly expandedWidth?: boolean
+  readonly indicesStartAtZero?: boolean
   readonly dockHeight?: number
   readonly sideWidth?: number
   readonly onResizeHeight?: (height: number) => void
@@ -276,6 +279,8 @@ export function TimelinePanel({
   canPasteCels,
   dockPosition = 'bottom',
   layerOnly = false,
+  expandedWidth = false,
+  indicesStartAtZero = false,
   dockHeight = 170,
   sideWidth = 296,
   onResizeHeight,
@@ -976,10 +981,11 @@ export function TimelinePanel({
 
   return (
     <aside
-      className={`layers-panel dock-panel ${dockPosition !== 'bottom' ? `dock-side dock-side-${dockPosition}` : ''} ${layerOnly ? 'layer-only' : ''} ${open ? 'open' : ''}`}
+      className={`layers-panel dock-panel ${dockPosition !== 'bottom' ? `dock-side dock-side-${dockPosition}` : ''} ${layerOnly ? 'layer-only' : ''} ${expandedWidth && dockPosition === 'bottom' ? 'expanded-width' : ''} ${open ? 'open' : ''}`}
       data-testid="layers-panel"
       data-dock-position={dockPosition}
       data-layer-only={layerOnly ? 'true' : 'false'}
+      data-expanded-width={expandedWidth && dockPosition === 'bottom' ? 'true' : 'false'}
     >
       {dockPosition === 'bottom' && open && onResizeHeight !== undefined ? (
         <div
@@ -1081,8 +1087,9 @@ export function TimelinePanel({
           {documentModel.rootLayerIds.length}
         </span>
         {!layerOnly ? (
-          <span className="panel-subcount tabular">
-            F{activeFrameIndex + 1}/{documentModel.frames.length}
+          <span className="panel-subcount tabular" data-testid="timeline-frame-counter">
+            F{formatDisplayIndex(Math.max(0, activeFrameIndex), indicesStartAtZero)}/
+            {documentModel.frames.length}
           </span>
         ) : null}
         <button
@@ -1922,7 +1929,7 @@ export function TimelinePanel({
                           width: `${spanCols * FRAME_COL_PX - 2}px`,
                           backgroundColor: tag.color,
                         }}
-                        title={`${tag.label} (Frames ${tag.start + 1}-${tag.end + 1}) · Tap to loop, tap again to edit`}
+                        title={`${tag.label} (Frames ${formatDisplayIndex(tag.start, indicesStartAtZero)}-${formatDisplayIndex(tag.end, indicesStartAtZero)}) · Tap to loop, tap again to edit`}
                         onClick={() => {
                           if (isActiveTag) {
                             setEditingTagId(tag.id)
@@ -1985,7 +1992,7 @@ export function TimelinePanel({
                         }
                       }}
                     >
-                      {fIdx + 1}
+                      {formatDisplayIndex(fIdx, indicesStartAtZero)}
                     </button>
                   )
                 })}
@@ -2072,6 +2079,7 @@ export function TimelinePanel({
                 selectedMinIndex={selectedFrameMinIdx}
                 selectedMaxIndex={selectedFrameMaxIdx}
                 totalFrames={documentModel.frames.length}
+                indicesStartAtZero={indicesStartAtZero}
                 canPasteFrames={canPasteFrames}
                 onChangeDuration={onChangeFrameDuration}
                 onDuplicate={() => onDuplicateFrames(effectiveSelectedFrameIds)}
@@ -2086,6 +2094,7 @@ export function TimelinePanel({
               <FrameTagPopover
                 tag={editingTag}
                 frameCount={documentModel.frames.length}
+                indicesStartAtZero={indicesStartAtZero}
                 onUpdateTag={onUpdateFrameTag}
                 onDeleteTag={(tagId) => {
                   onDeleteFrameTag(tagId)

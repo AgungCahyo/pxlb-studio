@@ -1,4 +1,4 @@
-export type ShortcutCategory = 'tools' | 'edit' | 'view' | 'timeline'
+export type ShortcutCategory = 'tools' | 'edit' | 'layers' | 'view' | 'timeline'
 
 export type ShortcutActionId =
   | 'tool-brush'
@@ -17,6 +17,12 @@ export type ShortcutActionId =
   | 'edit-cut'
   | 'edit-paste'
   | 'edit-transform'
+  | 'layer-new'
+  | 'layer-duplicate'
+  | 'layer-merge-down'
+  | 'layer-toggle-visibility'
+  | 'layer-up'
+  | 'layer-down'
   | 'brush-size-down'
   | 'brush-size-up'
   | 'view-quick-menu'
@@ -33,11 +39,27 @@ export interface ShortcutDescriptor {
   readonly defaultBinding: string
 }
 
+export interface StructuralShortcutDescriptor {
+  readonly id: string
+  readonly label: string
+  readonly keys: string
+  readonly scope: string
+}
+
 export type KeyboardShortcutMap = Record<ShortcutActionId, string>
+
+export const SHORTCUT_CATEGORY_ORDER: readonly ShortcutCategory[] = [
+  'tools',
+  'edit',
+  'layers',
+  'view',
+  'timeline',
+]
 
 export const SHORTCUT_CATEGORY_LABELS: Record<ShortcutCategory, string> = {
   tools: 'Tools',
   edit: 'Edit & Selection',
+  layers: 'Layers',
   view: 'Brush & View',
   timeline: 'Timeline & Playback',
 }
@@ -61,6 +83,13 @@ export const SHORTCUT_DESCRIPTORS: readonly ShortcutDescriptor[] = [
   { id: 'edit-paste', label: 'Paste selection', category: 'edit', defaultBinding: 'Mod+V' },
   { id: 'edit-transform', label: 'Free transform', category: 'edit', defaultBinding: 'Mod+T' },
 
+  { id: 'layer-new', label: 'New layer', category: 'layers', defaultBinding: 'Shift+N' },
+  { id: 'layer-duplicate', label: 'Duplicate active layer', category: 'layers', defaultBinding: 'Shift+D' },
+  { id: 'layer-merge-down', label: 'Merge layer down', category: 'layers', defaultBinding: 'Shift+M' },
+  { id: 'layer-toggle-visibility', label: 'Toggle active layer visibility', category: 'layers', defaultBinding: 'Shift+V' },
+  { id: 'layer-up', label: 'Select layer above', category: 'layers', defaultBinding: 'Alt+ArrowUp' },
+  { id: 'layer-down', label: 'Select layer below', category: 'layers', defaultBinding: 'Alt+ArrowDown' },
+
   { id: 'brush-size-down', label: 'Decrease brush size', category: 'view', defaultBinding: '[' },
   { id: 'brush-size-up', label: 'Increase brush size', category: 'view', defaultBinding: ']' },
   { id: 'view-quick-menu', label: 'Toggle quick menu', category: 'view', defaultBinding: 'Q' },
@@ -70,6 +99,63 @@ export const SHORTCUT_DESCRIPTORS: readonly ShortcutDescriptor[] = [
   { id: 'frame-prev', label: 'Previous frame', category: 'timeline', defaultBinding: ',' },
   { id: 'frame-next', label: 'Next frame', category: 'timeline', defaultBinding: '.' },
   { id: 'playback-toggle', label: 'Play / Pause animation', category: 'timeline', defaultBinding: 'P' },
+]
+
+export const STRUCTURAL_SHORTCUTS: readonly StructuralShortcutDescriptor[] = [
+  {
+    id: 'struct-space-pan',
+    label: 'Hold for temporary Hand / Pan (or move live shape)',
+    keys: 'Space',
+    scope: 'Canvas',
+  },
+  {
+    id: 'struct-shift-constrain',
+    label: 'Lock line angle / 1:1 shape ratio / add selection',
+    keys: 'Shift',
+    scope: 'Drawing',
+  },
+  {
+    id: 'struct-alt-rotate',
+    label: 'Rotate live shape while dragging',
+    keys: 'Alt',
+    scope: 'Shape tool',
+  },
+  {
+    id: 'struct-enter-commit',
+    label: 'Commit Curve, Poly-line, Transform, or Polygon selection',
+    keys: 'Enter',
+    scope: 'Overlay',
+  },
+  {
+    id: 'struct-escape-cancel',
+    label: 'Cancel overlay, clear selection, close dialogs, or exit No-UI',
+    keys: 'Escape',
+    scope: 'Global',
+  },
+  {
+    id: 'struct-delete-clear',
+    label: 'Clear pixels inside active selection',
+    keys: 'Delete / Backspace',
+    scope: 'Selection',
+  },
+  {
+    id: 'struct-move-alt',
+    label: 'Alternate Move tool shortcut (when Move is M)',
+    keys: 'V',
+    scope: 'Tools',
+  },
+  {
+    id: 'struct-redo-alt',
+    label: 'Alternate Redo shortcut (when Redo is Ctrl/⌘ + Y)',
+    keys: 'Ctrl/⌘ + Shift + Z',
+    scope: 'Edit',
+  },
+  {
+    id: 'struct-ref-help',
+    label: 'Toggle Default Keyboard Shortcuts reference',
+    keys: '?',
+    scope: 'Help',
+  },
 ]
 
 export const DEFAULT_KEYBOARD_SHORTCUTS: KeyboardShortcutMap = SHORTCUT_DESCRIPTORS.reduce(
@@ -229,7 +315,15 @@ export function formatShortcutForDisplay(binding: string): string {
   if (normalized === '') return 'Unassigned'
   return normalized
     .split('+')
-    .map((token) => (token === 'Mod' ? 'Ctrl/⌘' : token === 'Plus' ? '+' : token))
+    .map((token) => {
+      if (token === 'Mod') return 'Ctrl/⌘'
+      if (token === 'Plus') return '+'
+      if (token === 'ArrowUp') return '↑'
+      if (token === 'ArrowDown') return '↓'
+      if (token === 'ArrowLeft') return '←'
+      if (token === 'ArrowRight') return '→'
+      return token
+    })
     .join(' + ')
 }
 

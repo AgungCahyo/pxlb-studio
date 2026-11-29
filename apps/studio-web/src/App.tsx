@@ -1,17 +1,23 @@
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react'
 import {
   countUniqueColorsInDocument,
+  flattenVisibleLayerTree,
+  getAllLayerIdsBottomToTop,
   invertEditorSelection,
   pixelInsideDocument,
 } from './editor/model'
 import { Icon } from './editor/icons'
 import { extractDroppedImageFiles } from './editor/imageDrop'
-import { SettingsModal } from './editor/components/SettingsModal'
+import { SettingsModal, type SettingsTab } from './editor/components/SettingsModal'
+import { KeyboardShortcutsModal } from './editor/components/KeyboardShortcutsModal'
 import { TimelinePanel } from './editor/components/TimelinePanel'
 import { SelectionOptionsBar } from './editor/components/SelectionOptionsBar'
 import { QuickActionMenu } from './editor/components/QuickActionMenu'
 import { GesturePadPanel, PalettePanel, PreviewWindow, ReferenceBoard } from './editor/components/FloatingPanels'
-import { resolveEffectiveLayerDockPosition } from './editor/config/workspaceDefaults'
+import {
+  resolveEffectiveLayerDockPosition,
+  resolveExpandedWidthTimeline,
+} from './editor/config/workspaceDefaults'
 import { flipWorkingBuffer } from './editor/model'
 import {
   formatPointerCoordinateLabel,
@@ -94,6 +100,11 @@ export default function App() {
     setHistory,
   })
   const [shortcutCaptureActive, setShortcutCaptureActive] = useState(false)
+  const [shortcutsReferenceOpen, setShortcutsReferenceOpen] = useState(false)
+  const [settingsRequestedTab, setSettingsRequestedTab] = useState<{
+    readonly tab: SettingsTab
+    readonly nonce: number
+  } | null>(null)
 
   useEffect(() => {
     ws.syncActiveTagWithDocument(documentModel)
@@ -557,6 +568,25 @@ export default function App() {
     setStatus: ws.setStatus,
   })
 
+  const stepEditorLayer = useCallback(
+    (delta: -1 | 1): void => {
+      const current = historyRef.current.present
+      const visibleIds = flattenVisibleLayerTree(current.document).map((r) => r.layerId)
+      const order = visibleIds.includes(current.activeLayerId)
+        ? visibleIds
+        : [...getAllLayerIdsBottomToTop(current.document)].reverse()
+      if (order.length <= 1) return
+      const idx = order.indexOf(current.activeLayerId)
+      const nextIdx = idx < 0 ? 0 : Math.min(order.length - 1, Math.max(0, idx + delta))
+      const nextId = order[nextIdx]
+      if (nextId === undefined || nextId === current.activeLayerId) return
+      const name = current.document.layers[nextId]?.name ?? 'Layer'
+      commitDocument({ ...current, activeLayerId: nextId }, `Select ${name}`)
+      if (ws.prefsRef.current.layerFlashEnabled ?? true) ws.notify(`Active layer: ${name}`)
+    },
+    [historyRef, commitDocument, ws.prefsRef, ws.notify],
+  )
+
   const { runGestureAction } = useKeyboardShortcuts({
     selection: ws.selection,
     clipboard,
@@ -580,6 +610,14 @@ export default function App() {
     handleCutSelection,
     handlePasteSelection,
     handleClearSelection,
+    handleAddLayer: () => addEditorLayer('raster'),
+    handleDuplicateActiveLayer: () =>
+      duplicateEditorLayers([historyRef.current.present.activeLayerId]),
+    handleMergeActiveLayerDown: () =>
+      handleMergeLayerDown(historyRef.current.present.activeLayerId),
+    handleToggleActiveLayerVisibility: () =>
+      toggleLayerVisibility([historyRef.current.present.activeLayerId]),
+    stepEditorLayer,
     pasteOsImageBlob,
     commitTransformSession,
     enterTransformMode,
@@ -597,6 +635,7 @@ export default function App() {
     setSelection: ws.setSelection,
     setNoUiMode: ws.setNoUiMode,
     setSettingsOpen: ws.setSettingsOpen,
+    setShortcutsReferenceOpen,
     setColorPickerOpen: ws.setColorPickerOpen,
     setMoreToolsOpen: ws.setMoreToolsOpen,
     setZoomMenuOpen: ws.setZoomMenuOpen,
@@ -723,6 +762,7 @@ export default function App() {
     ws.pointer !== null && pixelInsideDocument(documentModel, ws.pointer),
   )
   const effectiveLayerDockPosition = resolveEffectiveLayerDockPosition(ws.prefs)
+  const timelineExpandedWidth = resolveExpandedWidthTimeline(ws.prefs)
 
   const timelinePanelElement = (
     <TimelinePanel
@@ -737,6 +777,8 @@ export default function App() {
       canPasteCels={canPasteCels}
       dockPosition={effectiveLayerDockPosition}
       layerOnly={ws.prefs.layerOnlyPanel}
+      expandedWidth={timelineExpandedWidth}
+      indicesStartAtZero={Boolean(ws.prefs.indicesStartAtZero)}
       dockHeight={ws.dockHeight}
       sideWidth={ws.sideDockWidth}
       onResizeHeight={(nextHeight) => {
@@ -833,7 +875,7 @@ export default function App() {
       data-testid="studio-root"
     >
       <div
-        className={`workspace layers-dock-${effectiveLayerDockPosition} ${ws.prefs.layerOnlyPanel ? 'layer-only-mode' : ''} ${ws.contextOpen ? '' : 'no-context'} ${ws.dockHeightCustomized ? 'dock-resized' : ''} ${ws.layersOpen ? '' : 'layers-collapsed'} ${!ws.gestureOpen && !ws.paletteOpen ? 'side-docks-collapsed' : ''}`}
+        className={`workspace layers-dock-${effectiveLayerDockPosition} ${ws.prefs.layerOnlyPanel ? 'layer-only-mode' : ''} ${timelineExpandedWidth ? 'timeline-expanded-width' : ''} ${ws.contextOpen ? '' : 'no-context'} ${ws.dockHeightCustomized ? 'dock-resized' : ''} ${ws.layersOpen ? '' : 'layers-collapsed'} ${!ws.gestureOpen && !ws.paletteOpen ? 'side-docks-collapsed' : ''}`}
         style={
           {
             '--dock-height': `${ws.dockHeight}px`,
@@ -870,6 +912,7 @@ export default function App() {
           moreToolsOpen={ws.moreToolsOpen}
           additionalToolsOpen={ws.additionalToolsOpen}
           colorPickerOpen={ws.colorPickerOpen}
+          keyboardShortcuts={ws.prefs.keyboardShortcuts}
           draft={ws.draft}
           onOpenGallery={() => {
             ws.setGalleryOpen(true)
@@ -975,6 +1018,7 @@ export default function App() {
                 ...p,
                 layerPanelPosition: 'bottom',
                 layerOnlyPanel: false,
+                expandedWidthTimeline: false,
               }))
               ws.setNoUiMode(false)
               ws.setResetTick((t) => t + 1)
@@ -983,6 +1027,11 @@ export default function App() {
             }}
             onCaptureStateChange={setShortcutCaptureActive}
             onNotify={ws.notify}
+            onOpenShortcutsReference={() => {
+              ws.setSettingsOpen(false)
+              setShortcutsReferenceOpen(true)
+            }}
+            requestedTab={settingsRequestedTab}
             onClose={() => ws.setSettingsOpen(false)}
           />
         </TopHudBar>
@@ -1646,6 +1695,21 @@ export default function App() {
         onDiscardRecovery={handleDiscardRecovery}
         onResolveSyncConflict={(choice) => void handleResolveSyncConflict(choice)}
         onCancelSyncConflict={() => setSyncConflict(null)}
+      />
+
+      <KeyboardShortcutsModal
+        open={shortcutsReferenceOpen}
+        keyboardShortcuts={ws.prefs.keyboardShortcuts}
+        onResetAll={() => {
+          ws.setPrefs((curr) => ({ ...curr, keyboardShortcuts: {} }))
+          ws.notify('Keyboard shortcuts reset to defaults')
+        }}
+        onOpenSettingsKeyboard={() => {
+          setShortcutsReferenceOpen(false)
+          setSettingsRequestedTab((prev) => ({ tab: 'keyboard', nonce: (prev?.nonce ?? 0) + 1 }))
+          ws.setSettingsOpen(true)
+        }}
+        onClose={() => setShortcutsReferenceOpen(false)}
       />
     </div>
   )

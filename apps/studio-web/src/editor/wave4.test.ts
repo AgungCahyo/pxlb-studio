@@ -10,7 +10,9 @@ import {
 } from './controllers/useSelectionClipboard'
 import {
   DEFAULT_KEYBOARD_SHORTCUTS,
+  SHORTCUT_CATEGORY_ORDER,
   SHORTCUT_DESCRIPTORS,
+  STRUCTURAL_SHORTCUTS,
   assignShortcutBinding,
   extractShortcutOverrides,
   formatShortcutForDisplay,
@@ -207,3 +209,51 @@ describe('Customizable hardware keyboard shortcuts (INP-QAK-013)', () => {
     ).toBe('tool-move')
   })
 })
+
+describe('Default keyboard shortcut key-binding list (INP-QAK-014)', () => {
+  it('covers tools, edit, layers, view, and timeline categories with 30 unique out-of-the-box bindings', () => {
+    expect(SHORTCUT_CATEGORY_ORDER).toEqual(['tools', 'edit', 'layers', 'view', 'timeline'])
+    expect(SHORTCUT_DESCRIPTORS.length).toBe(30)
+
+    const categoriesPresent = new Set(SHORTCUT_DESCRIPTORS.map((d) => d.category))
+    expect(categoriesPresent).toEqual(new Set(SHORTCUT_CATEGORY_ORDER))
+
+    const defaultValues = SHORTCUT_DESCRIPTORS.map((d) => DEFAULT_KEYBOARD_SHORTCUTS[d.id])
+    expect(defaultValues.every((v) => v.length > 0)).toBe(true)
+    expect(new Set(defaultValues).size).toBe(SHORTCUT_DESCRIPTORS.length)
+  })
+
+  it('includes default layer action shortcuts and formats arrow bindings clearly', () => {
+    expect(DEFAULT_KEYBOARD_SHORTCUTS['layer-new']).toBe('Shift+N')
+    expect(DEFAULT_KEYBOARD_SHORTCUTS['layer-duplicate']).toBe('Shift+D')
+    expect(DEFAULT_KEYBOARD_SHORTCUTS['layer-merge-down']).toBe('Shift+M')
+    expect(DEFAULT_KEYBOARD_SHORTCUTS['layer-toggle-visibility']).toBe('Shift+V')
+    expect(DEFAULT_KEYBOARD_SHORTCUTS['layer-up']).toBe('Alt+ArrowUp')
+    expect(DEFAULT_KEYBOARD_SHORTCUTS['layer-down']).toBe('Alt+ArrowDown')
+
+    expect(formatShortcutForDisplay('Alt+ArrowUp')).toBe('Alt + ↑')
+    expect(formatShortcutForDisplay('Alt+ArrowDown')).toBe('Alt + ↓')
+    expect(
+      matchCustomShortcutAction(
+        { key: 'ArrowUp', ctrlKey: false, metaKey: false, altKey: true, shiftKey: false },
+        DEFAULT_KEYBOARD_SHORTCUTS,
+      ),
+    ).toBe('layer-up')
+    expect(
+      matchCustomShortcutAction(
+        { key: 'N', ctrlKey: false, metaKey: false, altKey: false, shiftKey: true },
+        DEFAULT_KEYBOARD_SHORTCUTS,
+      ),
+    ).toBe('layer-new')
+  })
+
+  it('exposes built-in structural and modifier shortcut metadata for reference display', () => {
+    expect(STRUCTURAL_SHORTCUTS.length).toBeGreaterThanOrEqual(8)
+    const keys = STRUCTURAL_SHORTCUTS.map((item) => item.keys)
+    expect(keys).toContain('Space')
+    expect(keys).toContain('Escape')
+    expect(keys).toContain('Enter')
+    expect(keys).toContain('?')
+  })
+})
+
