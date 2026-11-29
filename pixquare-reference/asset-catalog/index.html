@@ -1,0 +1,368 @@
+
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+
+<meta charset="UTF-8">
+
+<meta name="viewport"
+content="width=device-width, initial-scale=1">
+
+<title>PXLB - Pixquare Asset Catalog</title>
+
+<style>
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    background: #17191e;
+    color: #f4f4f4;
+    font-family: Arial, sans-serif;
+}
+
+header {
+    padding: 24px;
+    background: #22252c;
+    position: sticky;
+    top: 0;
+    z-index: 5;
+}
+
+h1 {
+    margin: 0 0 8px;
+    font-size: 22px;
+}
+
+.stats {
+    color: #aaa;
+    font-size: 13px;
+    margin-bottom: 18px;
+}
+
+.controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+input, select {
+    padding: 11px;
+    border: 1px solid #444;
+    background: #17191e;
+    color: white;
+    border-radius: 4px;
+}
+
+input {
+    flex: 1;
+    min-width: 200px;
+}
+
+main {
+    padding: 22px;
+}
+
+.grid {
+    display: grid;
+    grid-template-columns:
+        repeat(auto-fill, minmax(230px, 1fr));
+    gap: 16px;
+}
+
+.card {
+    background: #252830;
+    border: 1px solid #383c45;
+    padding: 10px;
+    cursor: pointer;
+    min-width: 0;
+}
+
+.card:hover {
+    border-color: #59bceb;
+}
+
+.card img {
+    width: 100%;
+    height: 190px;
+    object-fit: contain;
+    background: #111318;
+}
+
+.id {
+    color: #59bceb;
+    font-size: 12px;
+    margin-top: 10px;
+}
+
+.name {
+    font-size: 13px;
+    overflow-wrap: anywhere;
+    margin: 6px 0;
+}
+
+.meta {
+    color: #999;
+    font-size: 11px;
+}
+
+.modal {
+    display: none;
+    position: fixed;
+    inset: 0;
+    z-index: 10;
+    background: rgba(0,0,0,.94);
+    overflow: auto;
+    padding: 25px;
+}
+
+.modal img {
+    display: block;
+    max-width: 95%;
+    max-height: 78vh;
+    object-fit: contain;
+    margin: 20px auto;
+}
+
+.modal-content {
+    max-width: 1100px;
+    margin: auto;
+    text-align: center;
+}
+
+.modal button {
+    padding: 10px 20px;
+    cursor: pointer;
+}
+
+.modal p {
+    color: #bbb;
+    overflow-wrap: anywhere;
+}
+
+@media(max-width:600px) {
+
+    main {
+        padding: 12px;
+    }
+
+    header {
+        padding: 15px;
+    }
+
+}
+
+</style>
+
+</head>
+
+<body>
+
+<header>
+
+<h1>PXLB / PIXQUARE ASSET CATALOG</h1>
+
+<div class="stats" id="stats"></div>
+
+<div class="controls">
+
+<input
+id="search"
+placeholder="Search filename, ID, category..."
+>
+
+<select id="category">
+<option value="">All categories</option>
+</select>
+
+<select id="sort">
+<option value="id">Asset ID</option>
+<option value="name">Filename</option>
+<option value="resolution">Resolution</option>
+</select>
+
+</div>
+
+</header>
+
+<main>
+
+<div class="grid" id="grid"></div>
+
+</main>
+
+<div class="modal" id="modal"
+onclick="closeModal(event)">
+
+<div class="modal-content">
+
+<button onclick="hideModal()">
+Close
+</button>
+
+<h2 id="modal-title"></h2>
+
+<img id="modal-image">
+
+<p id="modal-meta"></p>
+
+<p id="modal-path"></p>
+
+<a id="original-link"
+target="_blank">
+Open original image
+</a>
+
+</div>
+
+</div>
+
+<script>
+
+let assets = [];
+
+const grid = document.getElementById("grid");
+const search = document.getElementById("search");
+const category = document.getElementById("category");
+const sort = document.getElementById("sort");
+
+fetch("asset-manifest.json")
+.then(response => response.json())
+.then(data => {
+
+    assets = data;
+
+    const categories = [
+        ...new Set(data.map(x => x.category))
+    ].sort();
+
+    categories.forEach(name => {
+
+        const option = document.createElement("option");
+
+        option.value = name;
+        option.textContent = name;
+
+        category.appendChild(option);
+
+    });
+
+    document.getElementById("stats").textContent =
+        `${data.length} original assets indexed`;
+
+    render();
+
+});
+
+function render() {
+
+    const query = search.value.toLowerCase();
+
+    const selected = category.value;
+
+    let filtered = assets.filter(item => {
+
+        const text = [
+            item.id,
+            item.filename,
+            item.category,
+            item.path
+        ].join(" ").toLowerCase();
+
+        return text.includes(query) &&
+        (!selected || item.category === selected);
+
+    });
+
+    if(sort.value === "name") {
+        filtered.sort((a,b) =>
+            a.filename.localeCompare(b.filename)
+        );
+    }
+
+    if(sort.value === "resolution") {
+        filtered.sort((a,b) =>
+            (b.width*b.height)-(a.width*a.height)
+        );
+    }
+
+    grid.replaceChildren();
+
+    filtered.forEach(item => {
+
+        const card = document.createElement("div");
+        card.className = "card";
+
+        const img = document.createElement("img");
+        img.src = item.thumbnail;
+        img.loading = "lazy";
+
+        const id = document.createElement("div");
+        id.className = "id";
+        id.textContent = item.id;
+
+        const name = document.createElement("div");
+        name.className = "name";
+        name.textContent = item.filename;
+
+        const meta = document.createElement("div");
+        meta.className = "meta";
+        meta.textContent =
+            `${item.width} × ${item.height} | ${item.format} | ${item.category}`;
+
+        card.append(img,id,name,meta);
+
+        card.onclick = () => openModal(item);
+
+        grid.appendChild(card);
+
+    });
+
+    document.getElementById("stats").textContent =
+        `${filtered.length} / ${assets.length} assets`;
+}
+
+function openModal(item) {
+
+    document.getElementById("modal").style.display = "block";
+
+    document.getElementById("modal-title").textContent =
+        item.id + " — " + item.filename;
+
+    document.getElementById("modal-image").src =
+        item.original;
+
+    document.getElementById("modal-meta").textContent =
+        `${item.width} × ${item.height} | ${item.format} | ${item.file_size} bytes`;
+
+    document.getElementById("modal-path").textContent =
+        item.path;
+
+    document.getElementById("original-link").href =
+        item.original;
+
+}
+
+function hideModal() {
+    document.getElementById("modal").style.display = "none";
+}
+
+function closeModal(event) {
+    if(event.target.id === "modal") hideModal();
+}
+
+search.addEventListener("input",render);
+category.addEventListener("change",render);
+sort.addEventListener("change",render);
+
+document.addEventListener("keydown", event => {
+    if(event.key === "Escape") hideModal();
+});
+
+</script>
+
+</body>
+</html>
