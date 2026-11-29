@@ -178,6 +178,9 @@ export function useStorageAndFileSync({
             setStorageQuotaError(res.writeResult.error ?? 'Storage quota exceeded')
           } else {
             setStorageQuotaError(null)
+            if (res.writeResult.ok) {
+              void clearRecoverySnapshot()
+            }
           }
         },
       )

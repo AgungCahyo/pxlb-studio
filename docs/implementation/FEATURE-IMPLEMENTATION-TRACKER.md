@@ -6,11 +6,11 @@
 
 | Status | Count | Share |
 | --- | ---: | ---: |
-| PENDING | 36 | 11.5% |
+| PENDING | 34 | 10.8% |
 | IN_PROGRESS | 0 | 0.0% |
 | BLOCKED | 0 | 0.0% |
 | IMPLEMENTED | 275 | 87.6% |
-| VERIFIED | 3 | 1.0% |
+| VERIFIED | 5 | 1.6% |
 | **TOTAL** | **314** | **100.0%** |
 
 ## Complete 314-Feature Tracker
@@ -25,7 +25,7 @@
 | `UIW-LAY-006` | Top-left Settings, Back, and Manual Save controls | P2 | GAL-STR-003 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `UIW-LAY-007` | Side Size & Opacity sliders and Undo/Redo strip | P2 | UIW-LAY-014, UIW-LAY-015, INP-QAK-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `UIW-LAY-008` | Contextual action bar auto-placement | P2 | INP-ACC-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
-| `UIW-LAY-009` | Layer panel dock position selection | P1 | UIW-LAY-002 | PENDING | Pending | Pending |
+| `UIW-LAY-009` | Layer panel dock position selection | P1 | UIW-LAY-002 | VERIFIED | [UIW-LAY-009](docs/features/ui/layout/UIW-LAY-009-layer-panel-dock-position.md) | `wave1.test.ts:157`, Playwright `UIW-LAY-009` (`editor.spec.ts:1032`) |
 | `UIW-LAY-010` | Layer-only panel mode | P1 | UIW-LAY-009 | PENDING | Pending | Pending |
 | `UIW-LAY-011` | Expanded width timeline mode | P2 | UIW-LAY-009 | PENDING | Pending | Pending |
 | `UIW-LAY-012` | Stateful bottom panels scroll preservation | P2 | UIW-LAY-002 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
@@ -137,7 +137,7 @@
 | `DRW-SHP-004` | Shape Perfect Ratio 1:1 constraint | P1 | DRW-SHP-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `DRW-SHP-005` | Shape Filled vs Outline-only toggle | P1 | DRW-SHP-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `DRW-SHP-006` | Shape Drag Mode (Corner-corner vs Center-corner) | P1 | DRW-SHP-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
-| `DRW-SHP-007` | Live Move & Rotate while dragging Polygon | P1 | DRW-SHP-001 | PENDING | Pending | Pending |
+| `DRW-SHP-007` | Live Move & Rotate while dragging Polygon | P1 | DRW-SHP-001 | VERIFIED | [DRW-SHP-007](docs/features/drawing/shapes/DRW-SHP-007-live-move-and-rotate.md) | `model.test.ts` + Playwright `DRW-SHP-007` |
 | `DRW-BCK-001` | Solid Color Flood Fill | P1 | None | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `DRW-BCK-002` | Contiguous vs Global Flood Fill & Corner-connection config | P1 | DRW-BCK-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `DRW-BCK-003` | Flood Fill Tolerance (RGBA delta vs Indexed index delta) | P1 | DRW-BCK-001, CLR-MOD-001, CLR-MOD-002 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |

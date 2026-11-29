@@ -48,6 +48,7 @@ import {
   floodFill,
   generateColorRamp,
   groupLayersInDocument,
+  hexToRgb,
   hsvToRgb,
   invertEditorSelection,
   isBaseLayer,
@@ -1393,6 +1394,148 @@ describe('Pixquare studio engine capabilities', () => {
     }
     // Must leave background untouched in spots and create multiple opacity-blended red palette shades
     expect(distinctIdx.size).toBeGreaterThanOrEqual(2)
+  })
+
+  it('DRW-BRS-003: preserves chosen colors across sequential multi-color Spray with Opacity strokes without palette exhaustion or hue drift', () => {
+    let snap = createEditorDocument(32, 32, 'MultiColorSpray', undefined, 'indexed8')
+    const strokeColors = ['#e5484d', '#3e63dd', '#30a46c', '#f5a524', '#9333ea'] as const
+    const strokeRegions = [
+      { cx: 6, cy: 6 },
+      { cx: 16, cy: 6 },
+      { cx: 26, cy: 6 },
+      { cx: 10, cy: 18 },
+      { cx: 22, cy: 18 },
+    ] as const
+
+    // Sequential multi-color strokes on separate bands + an overlapping cross-stroke pass
+    for (let s = 0; s < strokeColors.length; s += 1) {
+      const hex = strokeColors[s]!
+      const { cx, cy } = strokeRegions[s]!
+      const res = resolveColorIndex(snap.document, hex)!
+      expect(res).not.toBeNull()
+      snap = { ...snap, document: res.document }
+      const cel = findCel(snap.document, snap.activeLayerId, snap.document.activeFrameId)!
+      const working = createWorkingFromImmutable(cel.buffer)
+      const base = createWorkingFromImmutable(cel.buffer)
+      const compositor = createStrokeCompositor(snap.document, snap.activeLayerId, working, snap.document.palette)
+      const blendCtx = createStrokeOpacityBlendContext(
+        base,
+        compositor.getBackdrop(),
+        snap.document,
+        false,
+        false,
+        { activeHex: hex, activeAlpha: 255, watercolor: false },
+      )
+      for (let step = -2; step <= 2; step += 1) {
+        stampBrush(working, cx + step, cy, 7, res.index, 32, 32, blendCtx.document.palette, 100, false, {
+          shape: 'spray-opacity',
+          sprayIntensity: 85,
+          rngSeed: 1000 + s * 97 + step,
+          blendCtx,
+          activeHex: hex,
+        })
+      }
+      snap = {
+        ...snap,
+        document: setCelBuffer(blendCtx.document, cel.id, commitWorkingBuffer(working)),
+      }
+    }
+
+    // Palette must stay bounded cleanly below 256 slots after 5 sequential colors
+    expect(snap.document.palette.colors.length).toBeLessThan(100)
+
+    const comp = compositeDocument(snap.document)
+    // Verify each region's painted pixels match the chosen hue (blended toward white Paper, never drifted to another stroke's hue)
+    const regionChecks = [
+      { cx: 6, cy: 6, check: (px: { r: number; g: number; b: number }) => px.r > px.g + 25 && px.r > px.b + 25 },
+      { cx: 16, cy: 6, check: (px: { r: number; g: number; b: number }) => px.b > px.r + 25 && px.b > px.g + 15 },
+      { cx: 26, cy: 6, check: (px: { r: number; g: number; b: number }) => px.g > px.r + 15 },
+      { cx: 10, cy: 18, check: (px: { r: number; g: number; b: number }) => px.r >= px.g && px.g > px.b + 25 },
+      { cx: 22, cy: 18, check: (px: { r: number; g: number; b: number }) => px.b > px.g + 25 && px.r > px.g + 10 },
+    ] as const
+    for (const region of regionChecks) {
+      let regionHits = 0
+      let matchingHueHits = 0
+      for (let py = region.cy - 3; py <= region.cy + 3; py += 1) {
+        for (let px = region.cx - 3; px <= region.cx + 3; px += 1) {
+          const c = pixelAt(comp, 32, px, py)
+          if (c.r === 255 && c.g === 255 && c.b === 255) continue
+          regionHits += 1
+          if (region.check({ r: c.r ?? 0, g: c.g ?? 0, b: c.b ?? 0 })) matchingHueHits += 1
+        }
+      }
+      expect(regionHits).toBeGreaterThan(5)
+      expect(matchingHueHits).toBe(regionHits)
+    }
+
+    // Saturated palette (>= 240 auto-blend cap): new color still preserves hue instead of snapping to unrelated existing colors
+    const fillerColors = ['#ffffff', '#000000']
+    for (let i = 0; i < 240; i += 1) {
+      const v = (i * 17) % 180
+      const hex = `#${v.toString(16).padStart(2, '0')}${((v + 40) % 180).toString(16).padStart(2, '0')}${((v + 80) % 180).toString(16).padStart(2, '0')}`
+      if (!fillerColors.includes(hex)) fillerColors.push(hex)
+    }
+    let fullSnap = createEditorDocument(16, 16, 'Saturated', fillerColors.slice(0, 240), 'indexed8')
+    const brightGreen = resolveColorIndex(fullSnap.document, '#00ff22')!
+    expect(brightGreen).not.toBeNull()
+    fullSnap = { ...fullSnap, document: brightGreen.document }
+    const fullCel = findCel(fullSnap.document, fullSnap.activeLayerId, fullSnap.document.activeFrameId)!
+    const fullWorking = createWorkingFromImmutable(fullCel.buffer)
+    const fullCtx = createStrokeOpacityBlendContext(
+      createWorkingFromImmutable(fullCel.buffer),
+      null,
+      fullSnap.document,
+      true,
+      false,
+      { activeHex: '#00ff22', activeAlpha: 255, watercolor: false },
+    )
+    stampBrush(fullWorking, 8, 8, 11, brightGreen.index, 16, 16, fullCtx.document.palette, 100, false, {
+      shape: 'spray-opacity',
+      sprayIntensity: 90,
+      rngSeed: 4242,
+      blendCtx: fullCtx,
+      activeHex: '#00ff22',
+    })
+    // Must not exceed 240 + 1 primary = 241 (no palette exhaustion)
+    expect(fullCtx.document.palette.colors.length).toBeLessThanOrEqual(241)
+    let greenPainted = 0
+    for (let i = 0; i < 16 * 16; i += 1) {
+      const idx = fullWorking.readByte(i)
+      if (idx === 0) continue
+      greenPainted += 1
+      const c = hexToRgb(fullCtx.document.palette.colors[idx]!)
+      expect(c.g).toBeGreaterThan(c.r + 30)
+      expect(c.g).toBeGreaterThan(c.b + 20)
+    }
+    expect(greenPainted).toBeGreaterThan(5)
+
+    // RGBA8 mode: sequential multi-color strokes keep exact source RGB channels
+    const rgbaSnap = createEditorDocument(16, 16, 'RgbaMulti', undefined, 'rgba8')
+    const rgbaCel = findCel(rgbaSnap.document, rgbaSnap.activeLayerId, rgbaSnap.document.activeFrameId)!
+    const rgbaWorking = createWorkingFromImmutable(rgbaCel.buffer)
+    const rgbaTargets = [
+      { cx: 4, cy: 4, hex: '#e5484d', check: (p: { r: number; g: number; b: number }) => p.r === 229 && p.g === 72 && p.b === 77 },
+      { cx: 12, cy: 4, hex: '#3e63dd', check: (p: { r: number; g: number; b: number }) => p.r === 62 && p.g === 99 && p.b === 221 },
+      { cx: 8, cy: 12, hex: '#30a46c', check: (p: { r: number; g: number; b: number }) => p.r === 48 && p.g === 164 && p.b === 108 },
+    ] as const
+    for (const t of rgbaTargets) {
+      stampBrush(rgbaWorking, t.cx, t.cy, 5, 1, 16, 16, rgbaSnap.document.palette, 100, false, {
+        shape: 'spray-opacity',
+        sprayIntensity: 90,
+        rngSeed: 777 + t.cx,
+        activeHex: t.hex,
+      })
+      let hits = 0
+      for (let py = t.cy - 2; py <= t.cy + 2; py += 1) {
+        for (let px = t.cx - 2; px <= t.cx + 2; px += 1) {
+          const p = readRgbaPixel(rgbaWorking, py * 16 + px)
+          if (p.a === 0) continue
+          hits += 1
+          expect(t.check(p)).toBe(true)
+        }
+      }
+      expect(hits).toBeGreaterThan(2)
+    }
   })
 
   it('DRW-SHP-003: rounds corners on rectangles and N-sided polygons when cornerRadius > 0', () => {

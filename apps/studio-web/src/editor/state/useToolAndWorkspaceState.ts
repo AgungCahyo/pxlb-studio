@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { getAllFrameTags, type Id, type PixelColorMode, type ProjectDocument } from '@pxlb/document'
 import {
   DEFAULT_PREFS,
+  normalizeWorkspacePrefs,
   TOOL_LABELS,
   type LineCurveSession,
   type StrokeSession,
@@ -107,7 +108,7 @@ export function useToolAndWorkspaceState() {
   const [toast, setToast] = useState<string | null>(null)
 
   const [prefs, setPrefs, prefsRef] = useSyncedState<WorkspacePreferences>(() =>
-    loadWorkspacePrefs(DEFAULT_PREFS),
+    normalizeWorkspacePrefs(loadWorkspacePrefs(DEFAULT_PREFS)),
   )
 
   const [newDocumentOpen, setNewDocumentOpen] = useState(false)
@@ -134,6 +135,7 @@ export function useToolAndWorkspaceState() {
   const [squeezeMenuOpen, setSqueezeMenuOpen] = useState(false)
   const [dockHeight, setDockHeight] = useState(170)
   const [dockHeightCustomized, setDockHeightCustomized] = useState(false)
+  const [sideDockWidth, setSideDockWidth] = useState(296)
   const [gestureWidth, setGestureWidth] = useState(148)
   const [paletteWidth, setPaletteWidth] = useState(248)
   const [canvasDropActive, setCanvasDropActive] = useState(false)
@@ -449,6 +451,8 @@ export function useToolAndWorkspaceState() {
     setDockHeight,
     dockHeightCustomized,
     setDockHeightCustomized,
+    sideDockWidth,
+    setSideDockWidth,
     gestureWidth,
     setGestureWidth,
     paletteWidth,

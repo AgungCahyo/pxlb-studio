@@ -949,6 +949,67 @@ test.describe('expectation interface shell', () => {
     expect(stats.distinctCount).toBeGreaterThanOrEqual(2)
   })
 
+  test('DRW-BRS-003: sequential multi-color spray with opacity strokes preserve each selected color without hue drift', async ({ page }) => {
+    await openEditor(page)
+
+    await page.getByTestId('brush-mode-spray-opacity').click()
+    await expect(page.getByTestId('brush-mode-spray-opacity')).toHaveClass(/active/)
+    await page.getByTestId('spray-intensity').fill('85')
+    await page.getByTestId('brush-size').fill('7')
+
+    const strokes = [
+      { hex: '#e5484d', from: { x: 4, y: 6 }, to: { x: 10, y: 6 } },
+      { hex: '#3e63dd', from: { x: 20, y: 6 }, to: { x: 26, y: 6 } },
+      { hex: '#30a46c', from: { x: 4, y: 18 }, to: { x: 10, y: 18 } },
+      { hex: '#f5a524', from: { x: 20, y: 18 }, to: { x: 26, y: 18 } },
+    ] as const
+
+    for (const s of strokes) {
+      await page.getByTestId('active-color').fill(s.hex)
+      await page.keyboard.press('Escape')
+      await dragPixels(page, s.from, s.to)
+    }
+
+    // Palette must not blow up near 256 entries after 4 dragged spray-opacity strokes
+    const swatchCount = await page.locator('[data-testid^="palette-swatch-"]').count()
+    expect(swatchCount).toBeLessThan(80)
+
+    const regionResults = await page.evaluate(() => {
+      const canvas = document.querySelector<HTMLCanvasElement>('[data-testid="editor-canvas"]')!
+      const rect = canvas.getBoundingClientRect()
+      const ctx = canvas.getContext('2d')!
+      const bands = [
+        { name: 'red', x0: 3, x1: 11, y0: 4, y1: 8 },
+        { name: 'blue', x0: 19, x1: 27, y0: 4, y1: 8 },
+        { name: 'green', x0: 3, x1: 11, y0: 16, y1: 20 },
+        { name: 'orange', x0: 19, x1: 27, y0: 16, y1: 20 },
+      ]
+      return bands.map((b) => {
+        let totalPainted = 0
+        let hueMatched = 0
+        for (let py = b.y0; py <= b.y1; py += 1) {
+          for (let px = b.x0; px <= b.x1; px += 1) {
+            const sx = Math.floor(((px + 0.5) / 32) * rect.width)
+            const sy = Math.floor(((py + 0.5) / 32) * rect.height)
+            const [r, g, bl] = ctx.getImageData(sx, sy, 1, 1).data
+            if (r === 255 && g === 255 && bl === 255) continue
+            totalPainted += 1
+            if (b.name === 'red' && r! > g! + 20 && r! > bl! + 20) hueMatched += 1
+            if (b.name === 'blue' && bl! > r! + 20 && bl! > g! + 10) hueMatched += 1
+            if (b.name === 'green' && g! > r! + 12) hueMatched += 1
+            if (b.name === 'orange' && r! >= g! && g! > bl! + 20) hueMatched += 1
+          }
+        }
+        return { name: b.name, totalPainted, hueMatched }
+      })
+    })
+
+    for (const r of regionResults) {
+      expect(r.totalPainted).toBeGreaterThan(5)
+      expect(r.hueMatched).toBe(r.totalPainted)
+    }
+  })
+
   test('DRW-SHP-003: shape tool rounds polygon/rect corners and hides corner radius on ellipse', async ({ page }) => {
     await openEditor(page)
 
@@ -1027,5 +1088,139 @@ test.describe('expectation interface shell', () => {
 
     await page.getByTestId('undo').click()
     await expectPixel(page, 14, 9, PAPER)
+  })
+
+  test('UIW-LAY-009: layer panel dock position switches between Bottom, Left, and Right without overlap and persists', async ({ page }) => {
+    await openEditor(page)
+
+    const layers = page.getByTestId('layers-panel')
+    await expect(layers).toHaveAttribute('data-dock-position', 'bottom')
+
+    // Switch to Left dock via Settings -> General -> Layer panel position
+    await page.getByTestId('settings').click()
+    await page.getByRole('tab', { name: 'General' }).click()
+    await expect(page.getByTestId('settings-layer-panel-position')).toHaveValue('bottom')
+    await page.getByTestId('settings-layer-panel-position').selectOption('left')
+    await page.getByRole('button', { name: 'Close settings' }).click()
+
+    await expect(layers).toHaveAttribute('data-dock-position', 'left')
+    await expect(page.getByTestId('dock-width-handle')).toBeVisible()
+
+    const leftBoxes = await page.evaluate(() => {
+      const l = document.querySelector('[data-testid="layers-panel"]')!.getBoundingClientRect()
+      const rail = document.querySelector('[data-testid="slider-rail"]')!.getBoundingClientRect()
+      const canvas = document.querySelector('[data-testid="editor-canvas"]')!.getBoundingClientRect()
+      const dock = document.querySelector('.bottom-dock')!.getBoundingClientRect()
+      const hud = document.querySelector('.top-hud')!.getBoundingClientRect()
+      return { l, rail, canvas, dock, hud, sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }
+    })
+
+    expect(leftBoxes.sw).toBeLessThanOrEqual(leftBoxes.cw + 1)
+    expect(leftBoxes.l.top).toBeGreaterThanOrEqual(leftBoxes.hud.bottom - 1)
+    expect(leftBoxes.l.left).toBeLessThan(leftBoxes.rail.left)
+    expect(leftBoxes.l.right).toBeLessThanOrEqual(leftBoxes.rail.left)
+    expect(leftBoxes.rail.right).toBeLessThan(leftBoxes.canvas.left)
+    expect(leftBoxes.l.right).toBeLessThanOrEqual(leftBoxes.dock.left)
+
+    // Resize width via double-click on dock-width-handle, then collapse/expand cleanly
+    await page.getByTestId('dock-width-handle').dblclick()
+    const widenedWidth = (await layers.boundingBox())!.width
+    expect(widenedWidth).toBeGreaterThan(leftBoxes.l.width + 40)
+
+    await page.getByTestId('toggle-layers').click()
+    await expect(page.getByTestId('layer-row-0')).toBeHidden()
+    const collapsedBoxes = await page.evaluate(() => ({
+      l: document.querySelector('[data-testid="layers-panel"]')!.getBoundingClientRect(),
+      rail: document.querySelector('[data-testid="slider-rail"]')!.getBoundingClientRect(),
+    }))
+    expect(collapsedBoxes.l.bottom).toBeLessThanOrEqual(collapsedBoxes.rail.top)
+
+    await page.getByTestId('toggle-layers').click()
+    await expect(page.getByTestId('layer-row-0')).toBeVisible()
+
+    // Reload and verify Left dock position persists
+    await page.reload()
+    await expect(page.getByTestId('editor-canvas')).toBeVisible()
+    await expect(page.getByTestId('layers-panel')).toHaveAttribute('data-dock-position', 'left')
+
+    // Draw on canvas while docked Left
+    await page.getByTestId('active-color').fill('#e5484d')
+    await page.keyboard.press('Escape')
+    await dragPixels(page, { x: 4, y: 4 }, { x: 6, y: 4 })
+    await expectPixel(page, 4, 4, RED)
+    await expectPixel(page, 6, 4, RED)
+
+    // Switch to Right dock via Settings -> General
+    await page.getByTestId('settings').click()
+    await page.getByRole('tab', { name: 'General' }).click()
+    await page.getByTestId('settings-layer-panel-position').selectOption('right')
+    await page.getByRole('button', { name: 'Close settings' }).click()
+
+    await expect(page.getByTestId('layers-panel')).toHaveAttribute('data-dock-position', 'right')
+    const rightBoxes = await page.evaluate(() => {
+      const l = document.querySelector('[data-testid="layers-panel"]')!.getBoundingClientRect()
+      const ctx = document.querySelector('[data-testid="contextual-menu"]')!.getBoundingClientRect()
+      const canvas = document.querySelector('[data-testid="editor-canvas"]')!.getBoundingClientRect()
+      const dock = document.querySelector('.bottom-dock')!.getBoundingClientRect()
+      return { l, ctx, canvas, dock, sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }
+    })
+
+    expect(rightBoxes.sw).toBeLessThanOrEqual(rightBoxes.cw + 1)
+    expect(rightBoxes.l.left).toBeGreaterThanOrEqual(rightBoxes.ctx.right)
+    expect(rightBoxes.ctx.left).toBeGreaterThan(rightBoxes.canvas.right)
+    expect(rightBoxes.dock.right).toBeLessThanOrEqual(rightBoxes.l.left)
+
+    // Verify responsive tablet (768x1024) & mobile (375x667) side-dock geometry without overflow or overlap
+    for (const vp of [
+      { width: 768, height: 1024 },
+      { width: 375, height: 667 },
+    ]) {
+      await page.setViewportSize(vp)
+      for (const pos of ['left', 'right'] as const) {
+        await page.getByTestId('settings').click()
+        await page.getByRole('tab', { name: 'General' }).click()
+        await page.getByTestId('settings-layer-panel-position').selectOption(pos)
+        await page.getByRole('button', { name: 'Close settings' }).click()
+        await expect(page.getByTestId('layers-panel')).toHaveAttribute('data-dock-position', pos)
+
+        const metrics = await page.evaluate(() => {
+          const l = document.querySelector('[data-testid="layers-panel"]')!.getBoundingClientRect()
+          const rail = document.querySelector('[data-testid="slider-rail"]')!.getBoundingClientRect()
+          const ctx = document.querySelector('[data-testid="contextual-menu"]')!.getBoundingClientRect()
+          const canvas = document.querySelector('[data-testid="editor-canvas"]')!.getBoundingClientRect()
+          const dock = document.querySelector('.bottom-dock')!.getBoundingClientRect()
+          return {
+            l,
+            rail,
+            ctx,
+            canvas,
+            dock,
+            sw: document.documentElement.scrollWidth,
+            cw: document.documentElement.clientWidth,
+          }
+        })
+
+        expect(metrics.sw).toBeLessThanOrEqual(metrics.cw + 1)
+        expect(metrics.canvas.width).toBeGreaterThan(20)
+        expect(metrics.canvas.height).toBeGreaterThan(20)
+        if (pos === 'left') {
+          expect(metrics.l.right).toBeLessThanOrEqual(metrics.rail.left)
+          expect(metrics.l.right).toBeLessThanOrEqual(metrics.dock.left)
+        } else {
+          expect(metrics.ctx.right).toBeLessThanOrEqual(metrics.l.left)
+          expect(metrics.dock.right).toBeLessThanOrEqual(metrics.l.left)
+        }
+        if (vp.width <= 620) {
+          expect(metrics.rail.bottom).toBeLessThanOrEqual(metrics.dock.top)
+        }
+      }
+    }
+
+    // Reset workspace layout restores Bottom dock position
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.getByTestId('settings').click()
+    await page.getByRole('tab', { name: 'Canvas' }).click()
+    await page.getByRole('button', { name: 'Reset workspace layout' }).click()
+    await expect(page.getByTestId('layers-panel')).toHaveAttribute('data-dock-position', 'bottom')
   })
 })

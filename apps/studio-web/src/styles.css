@@ -152,6 +152,27 @@ button:disabled {
   --dock-base-height: 148px;
   --layers-effective-height: min(var(--dock-height, 148px), calc(100vh - 120px));
   --dock-effective-height: max(var(--dock-base-height), var(--layers-effective-height));
+  --layers-side-effective-width: min(var(--layers-side-width, 296px), calc(100vw - 140px));
+  --layers-left-offset: 0px;
+  --layers-right-offset: 0px;
+}
+
+.workspace.layers-dock-left:not(.side-docks-collapsed),
+.workspace.layers-dock-right:not(.side-docks-collapsed) {
+  --dock-effective-height: var(--dock-base-height);
+}
+
+.workspace.layers-dock-left.side-docks-collapsed,
+.workspace.layers-dock-right.side-docks-collapsed {
+  --dock-effective-height: 34px;
+}
+
+.workspace.layers-dock-left:not(.layers-collapsed) {
+  --layers-left-offset: calc(var(--layers-side-effective-width) + 6px);
+}
+
+.workspace.layers-dock-right:not(.layers-collapsed) {
+  --layers-right-offset: calc(var(--layers-side-effective-width) + 6px);
 }
 
 .workspace.side-docks-collapsed {
@@ -519,7 +540,7 @@ button:disabled {
 .slider-rail {
   position: absolute;
   top: 54px;
-  left: 6px;
+  left: calc(6px + var(--layers-left-offset));
   width: 40px;
   display: flex;
   flex-direction: column;
@@ -533,7 +554,12 @@ button:disabled {
 
 .left-handed .slider-rail {
   left: auto;
-  right: 6px;
+  right: calc(6px + var(--layers-right-offset));
+}
+
+.studio:not(.left-handed) .workspace.layers-dock-left.layers-collapsed .slider-rail,
+.studio.left-handed .workspace.layers-dock-right.layers-collapsed .slider-rail {
+  top: 86px;
 }
 
 .shape-live-modifiers {
@@ -787,7 +813,7 @@ button:disabled {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 54px 56px calc(var(--dock-effective-height, var(--dock-height, 148px)) + 14px) 58px;
+  padding: 54px calc(56px + var(--layers-right-offset)) calc(var(--dock-effective-height, var(--dock-height, 148px)) + 14px) calc(58px + var(--layers-left-offset));
   min-width: 0;
   min-height: 0;
   overflow: hidden;
@@ -945,7 +971,7 @@ button:disabled {
 .preview-window {
   position: absolute;
   top: 72px;
-  right: 64px;
+  right: calc(64px + var(--layers-right-offset));
   width: min(var(--preview-width, 176px), calc(100% - 16px));
   max-height: calc(100% - 96px);
   background: var(--panel);
@@ -958,15 +984,15 @@ button:disabled {
 
 .left-handed .preview-window {
   right: auto;
-  left: 64px;
+  left: calc(64px + var(--layers-left-offset));
 }
 
 .no-context .preview-window {
-  right: 10px;
+  right: calc(10px + var(--layers-right-offset));
 }
 
 .left-handed .no-context .preview-window {
-  left: 10px;
+  left: calc(10px + var(--layers-left-offset));
 }
 
 .dock-head {
@@ -1056,8 +1082,8 @@ button:disabled {
 .reference-window {
   position: absolute;
   top: 72px;
-  left: 72px;
-  width: min(var(--ref-panel-width, 236px), calc(100% - 88px));
+  left: calc(72px + var(--layers-left-offset));
+  width: min(var(--ref-panel-width, 236px), calc(100% - 88px - var(--layers-left-offset) - var(--layers-right-offset)));
   max-height: calc(100% - 265px);
   display: flex;
   flex-direction: column;
@@ -1162,7 +1188,7 @@ button:disabled {
 .context-rail {
   position: absolute;
   top: 54px;
-  right: 6px;
+  right: calc(6px + var(--layers-right-offset));
   width: 36px;
   height: fit-content;
   max-height: calc(100% - var(--dock-effective-height, 148px) - 70px);
@@ -1177,7 +1203,12 @@ button:disabled {
 
 .left-handed .context-rail {
   right: auto;
-  left: 6px;
+  left: calc(6px + var(--layers-left-offset));
+}
+
+.studio:not(.left-handed) .workspace.layers-dock-right.layers-collapsed .context-rail,
+.studio.left-handed .workspace.layers-dock-left.layers-collapsed .context-rail {
+  top: 86px;
 }
 
 .context-group {
@@ -1238,10 +1269,10 @@ button:disabled {
    ========================================= */
 .selection-options-bar {
   position: absolute;
-  left: 50%;
+  left: calc(50% + (var(--layers-left-offset) - var(--layers-right-offset)) / 2);
   bottom: calc(var(--dock-effective-height, var(--dock-height, 148px)) + 12px);
   transform: translateX(-50%);
-  max-width: calc(100% - 116px);
+  max-width: calc(100% - 116px - var(--layers-left-offset) - var(--layers-right-offset));
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -1324,8 +1355,8 @@ button:disabled {
    ========================================= */
 .bottom-dock {
   position: absolute;
-  left: 52px;
-  right: 50px;
+  left: calc(52px + var(--layers-left-offset));
+  right: calc(50px + var(--layers-right-offset));
   bottom: 6px;
   height: auto;
   align-items: end;
@@ -1336,9 +1367,14 @@ button:disabled {
   z-index: 7;
 }
 
+.workspace.layers-dock-left .bottom-dock,
+.workspace.layers-dock-right .bottom-dock {
+  grid-template-columns: minmax(84px, var(--gesture-width, 132px)) minmax(150px, var(--palette-width, 216px));
+}
+
 .left-handed .bottom-dock {
-  left: 50px;
-  right: 52px;
+  left: calc(50px + var(--layers-left-offset));
+  right: calc(52px + var(--layers-right-offset));
   direction: rtl;
 }
 
@@ -1347,12 +1383,12 @@ button:disabled {
 }
 
 .no-context .bottom-dock {
-  right: 50px;
+  right: calc(50px + var(--layers-right-offset));
 }
 
 .left-handed .no-context .bottom-dock {
-  left: 50px;
-  right: 52px;
+  left: calc(50px + var(--layers-left-offset));
+  right: calc(52px + var(--layers-right-offset));
 }
 
 .bottom-dock > * {
@@ -1395,6 +1431,73 @@ button:disabled {
 .dock-panel:not(.open) {
   height: auto;
   align-self: end;
+}
+
+/* Side-docked Layer/Timeline Panel (UIW-LAY-009) */
+.layers-panel.dock-side {
+  position: absolute;
+  top: 54px;
+  z-index: 8;
+}
+
+.layers-panel.dock-side.dock-side-left {
+  left: 6px;
+}
+
+.layers-panel.dock-side.dock-side-right {
+  right: 6px;
+}
+
+.layers-panel.dock-side.open {
+  bottom: 6px;
+  width: var(--layers-side-effective-width);
+  height: auto;
+}
+
+.layers-panel.dock-side:not(.open) {
+  bottom: auto;
+  width: auto;
+  min-width: 176px;
+  max-width: min(260px, calc(100vw - 112px));
+  height: auto;
+  z-index: 9;
+}
+
+.layers-panel.dock-side .timeline-toolbar {
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.layers-panel.dock-side .timeline-matrix {
+  grid-template-columns: minmax(156px, 1.6fr) minmax(64px, 1fr);
+}
+
+.layers-panel.dock-side .layer-column {
+  min-width: 0;
+}
+
+.layers-panel.dock-side .layer-visibility,
+.layers-panel.dock-side .layer-flag {
+  width: 20px;
+}
+
+.layers-panel.dock-side .layer-type-popover,
+.layers-panel.dock-side .layer-context-popover {
+  bottom: auto;
+  top: 32px;
+  left: 6px;
+  max-height: calc(100vh - 140px);
+}
+
+.layers-panel.dock-side .frame-context-popover,
+.layers-panel.dock-side .cel-context-popover,
+.layers-panel.dock-side .tag-props-popover {
+  bottom: auto;
+  top: 64px;
+  left: 6px;
+  right: 6px;
+  width: auto;
+  max-height: calc(100vh - 160px);
 }
 
 .panel-count {
@@ -1999,38 +2102,38 @@ button:disabled {
 }
 
 .corner-toggle.left {
-  left: 6px;
+  left: calc(6px + var(--layers-left-offset));
 }
 
 .left-handed .corner-toggle.left {
   left: auto;
-  right: 6px;
+  right: calc(6px + var(--layers-right-offset));
 }
 
 .corner-toggle.right {
-  right: 6px;
+  right: calc(6px + var(--layers-right-offset));
 }
 
 .left-handed .corner-toggle.right {
   right: auto;
-  left: 6px;
+  left: calc(6px + var(--layers-left-offset));
 }
 
 .corner-toggle.right-upper {
-  right: 6px;
+  right: calc(6px + var(--layers-right-offset));
   bottom: 48px;
 }
 
 .left-handed .corner-toggle.right-upper {
   right: auto;
-  left: 6px;
+  left: calc(6px + var(--layers-left-offset));
 }
 
 .symmetry-panel {
   position: absolute;
-  left: 72px;
+  left: calc(72px + var(--layers-left-offset));
   bottom: calc(var(--dock-effective-height, var(--dock-height, 170px)) + 16px);
-  width: min(var(--sym-panel-width, 268px), calc(100% - 88px));
+  width: min(var(--sym-panel-width, 268px), calc(100% - 88px - var(--layers-left-offset) - var(--layers-right-offset)));
   max-height: calc(100% - var(--dock-effective-height, var(--dock-height, 170px)) - 96px);
   overflow: auto;
   background: var(--panel);
@@ -2042,7 +2145,7 @@ button:disabled {
 
 .left-handed .symmetry-panel {
   left: auto;
-  right: 72px;
+  right: calc(72px + var(--layers-right-offset));
 }
 
 .symmetry-list {
@@ -2618,24 +2721,44 @@ button:disabled {
   }
 
   .viewport {
-    padding: 88px 48px calc(var(--dock-effective-height, 142px) + 14px) 48px;
+    padding: 88px calc(48px + var(--layers-right-offset)) calc(var(--dock-effective-height, 142px) + 14px) calc(48px + var(--layers-left-offset));
+  }
+
+  .layers-panel.dock-side {
+    top: 86px;
+  }
+
+  .studio:not(.left-handed) .workspace.layers-dock-left.layers-collapsed .slider-rail,
+  .studio.left-handed .workspace.layers-dock-right.layers-collapsed .slider-rail,
+  .studio:not(.left-handed) .workspace.layers-dock-right.layers-collapsed .context-rail,
+  .studio.left-handed .workspace.layers-dock-left.layers-collapsed .context-rail {
+    top: 118px;
   }
 
   .bottom-dock {
-    left: 48px;
-    right: 48px;
+    left: calc(48px + var(--layers-left-offset));
+    right: calc(48px + var(--layers-right-offset));
     height: auto;
     grid-template-columns: 98px minmax(136px, 168px) minmax(190px, 1fr);
     gap: 5px;
   }
 
+  .workspace.layers-dock-left .bottom-dock,
+  .workspace.layers-dock-right .bottom-dock {
+    grid-template-columns: minmax(80px, 108px) minmax(128px, 1fr);
+  }
+
   .left-handed .bottom-dock {
-    left: 48px;
-    right: 48px;
+    left: calc(48px + var(--layers-left-offset));
+    right: calc(48px + var(--layers-right-offset));
   }
 
   .timeline-matrix {
     grid-template-columns: minmax(140px, 1.25fr) minmax(90px, 1fr);
+  }
+
+  .layers-panel.dock-side .timeline-matrix {
+    grid-template-columns: minmax(146px, 1.55fr) minmax(62px, 1fr);
   }
 
   .panel-width-handle {
@@ -2644,37 +2767,37 @@ button:disabled {
 
   .preview-window {
     top: 104px;
-    right: 56px;
-    width: min(var(--preview-width, 144px), calc(100% - 112px));
+    right: calc(56px + var(--layers-right-offset));
+    width: min(var(--preview-width, 144px), calc(100% - 112px - var(--layers-left-offset) - var(--layers-right-offset)));
   }
 
   .left-handed .preview-window {
-    left: 56px;
+    left: calc(56px + var(--layers-left-offset));
     right: auto;
   }
 
   .reference-window {
     top: 104px;
-    left: 56px;
-    width: min(var(--ref-panel-width, 216px), calc(100% - 112px));
+    left: calc(56px + var(--layers-left-offset));
+    width: min(var(--ref-panel-width, 216px), calc(100% - 112px - var(--layers-left-offset) - var(--layers-right-offset)));
     max-height: calc(100% - var(--dock-effective-height, 158px) - 120px);
   }
 
   .symmetry-panel {
-    left: 56px;
+    left: calc(56px + var(--layers-left-offset));
     bottom: calc(var(--dock-effective-height, 158px) + 14px);
-    width: min(var(--sym-panel-width, 240px), calc(100% - 112px));
+    width: min(var(--sym-panel-width, 240px), calc(100% - 112px - var(--layers-left-offset) - var(--layers-right-offset)));
     max-height: calc(100% - var(--dock-effective-height, 158px) - 124px);
   }
 
   .left-handed .symmetry-panel {
     left: auto;
-    right: 56px;
+    right: calc(56px + var(--layers-right-offset));
   }
 
   .selection-options-bar {
     bottom: calc(var(--dock-effective-height, 158px) + 14px);
-    max-width: calc(100% - 116px);
+    max-width: calc(100% - 116px - var(--layers-left-offset) - var(--layers-right-offset));
   }
 
   .color-picker-modal {
@@ -2707,6 +2830,10 @@ button:disabled {
 }
 
 @media (max-width: 620px) {
+  .workspace {
+    --layers-side-effective-width: min(var(--layers-side-width, 296px), 178px);
+  }
+
   .settings-cluster {
     padding: 2px;
     gap: 2px;
@@ -2731,31 +2858,48 @@ button:disabled {
 
   .slider-rail,
   .context-rail {
-    top: 80px;
+    top: 96px;
     width: 38px;
-    max-height: calc(100% - 220px);
+    max-height: calc(100% - 388px);
+    gap: 4px;
+    overflow-y: auto;
+  }
+
+  .workspace.layers-dock-left .slider-rail,
+  .workspace.layers-dock-left .context-rail,
+  .workspace.layers-dock-right .slider-rail,
+  .workspace.layers-dock-right .context-rail {
+    max-height: calc(100% - 260px);
+  }
+
+  .studio:not(.left-handed) .workspace.layers-dock-left.layers-collapsed .slider-rail,
+  .studio.left-handed .workspace.layers-dock-right.layers-collapsed .slider-rail,
+  .studio:not(.left-handed) .workspace.layers-dock-right.layers-collapsed .context-rail,
+  .studio.left-handed .workspace.layers-dock-left.layers-collapsed .context-rail {
+    top: 128px;
   }
 
   .slider-rail {
-    left: 4px;
+    left: calc(4px + var(--layers-left-offset));
   }
 
   .left-handed .slider-rail {
     left: auto;
-    right: 4px;
+    right: calc(4px + var(--layers-right-offset));
   }
 
   .context-rail {
-    right: 4px;
+    right: calc(4px + var(--layers-right-offset));
   }
 
   .left-handed .context-rail {
     right: auto;
-    left: 4px;
+    left: calc(4px + var(--layers-left-offset));
   }
 
   .px-vslider {
     height: 44px;
+    margin: 0;
   }
 
   .history-pair .icon-button {
@@ -2770,31 +2914,66 @@ button:disabled {
   }
 
   .corner-toggle.left {
-    left: 6px;
+    left: calc(6px + var(--layers-left-offset));
+  }
+
+  .left-handed .corner-toggle.left {
+    left: auto;
+    right: calc(6px + var(--layers-right-offset));
   }
 
   .corner-toggle.right {
-    right: 6px;
+    right: calc(6px + var(--layers-right-offset));
+  }
+
+  .left-handed .corner-toggle.right {
+    right: auto;
+    left: calc(6px + var(--layers-left-offset));
   }
 
   .corner-toggle.right-upper {
-    right: 46px;
+    right: calc(46px + var(--layers-right-offset));
     bottom: 6px;
   }
 
   .left-handed .corner-toggle.right-upper {
-    left: 46px;
+    left: calc(46px + var(--layers-left-offset));
     right: auto;
   }
 
+  .layers-panel.dock-side {
+    top: 96px;
+  }
+
+  .layers-panel.dock-side.open {
+    bottom: 6px;
+    width: var(--layers-side-effective-width);
+    max-height: none;
+  }
+
+  .layers-panel.dock-side.open .timeline-matrix {
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(110px, 1.15fr) minmax(90px, 1fr);
+  }
+
+  .layers-panel.dock-side.open .layer-column {
+    border-right: 0;
+    border-bottom: 2px solid var(--border);
+  }
+
   .bottom-dock {
-    left: 6px;
-    right: 6px;
+    left: calc(6px + var(--layers-left-offset));
+    right: calc(6px + var(--layers-right-offset));
     bottom: 46px;
     height: auto;
     max-height: min(46vh, 280px);
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 4px;
+  }
+
+  .workspace.layers-dock-left .bottom-dock,
+  .workspace.layers-dock-right .bottom-dock {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
   }
 
   .workspace.dock-resized .bottom-dock {
@@ -2805,8 +2984,8 @@ button:disabled {
   .left-handed .bottom-dock,
   .no-context .bottom-dock,
   .left-handed .no-context .bottom-dock {
-    left: 6px;
-    right: 6px;
+    left: calc(6px + var(--layers-left-offset));
+    right: calc(6px + var(--layers-right-offset));
   }
 
   .palette-grid {
@@ -2819,17 +2998,17 @@ button:disabled {
     max-height: min(22vh, 132px);
   }
 
-  .layers-panel {
+  .layers-panel:not(.dock-side) {
     grid-column: 1 / -1;
     max-height: 30vh;
   }
 
-  .layers-panel.dock-panel.open {
+  .layers-panel:not(.dock-side).dock-panel.open {
     height: min(136px, 24vh);
     max-height: 30vh;
   }
 
-  .workspace.dock-resized .layers-panel.open {
+  .workspace.dock-resized .layers-panel:not(.dock-side).open {
     height: min(var(--dock-height, 148px), calc(100vh - 280px));
     max-height: none;
   }
@@ -2839,14 +3018,14 @@ button:disabled {
   }
 
   .viewport {
-    padding: 82px 46px 156px 46px;
+    padding: 82px calc(46px + var(--layers-right-offset)) 156px calc(46px + var(--layers-left-offset));
   }
 
   .selection-options-bar {
     top: auto;
     bottom: 46px;
-    left: 46px;
-    right: 46px;
+    left: calc(46px + var(--layers-left-offset));
+    right: calc(46px + var(--layers-right-offset));
     transform: none;
     max-width: none;
     flex-wrap: nowrap;
@@ -2855,29 +3034,29 @@ button:disabled {
 
   .preview-window {
     top: 96px;
-    right: 52px;
-    width: min(var(--preview-width, 132px), calc(100% - 104px));
+    right: calc(52px + var(--layers-right-offset));
+    width: min(var(--preview-width, 132px), calc(100% - 104px - var(--layers-left-offset) - var(--layers-right-offset)));
   }
 
   .reference-window {
     top: 96px;
-    left: 52px;
-    width: calc(100% - 104px);
+    left: calc(52px + var(--layers-left-offset));
+    width: calc(100% - 104px - var(--layers-left-offset) - var(--layers-right-offset));
     max-height: calc(100% - 170px);
   }
 
   .symmetry-panel {
     top: 96px;
     bottom: auto;
-    left: 52px;
-    width: calc(100% - 104px);
+    left: calc(52px + var(--layers-left-offset));
+    width: calc(100% - 104px - var(--layers-left-offset) - var(--layers-right-offset));
     max-height: calc(100% - 170px);
   }
 
   .slider-bookmark-popover,
   .brush-size-board {
-    left: 50px;
-    max-width: calc(100% - 58px);
+    left: calc(50px + var(--layers-left-offset));
+    max-width: calc(100% - 58px - var(--layers-left-offset));
   }
 
   .zoom-popover {
@@ -2913,7 +3092,7 @@ button:disabled {
   }
 }
 
-@media (max-height: 740px) {
+@media (max-height: 740px) and (min-width: 621px) {
   .workspace {
     --dock-base-height: 146px;
   }
@@ -3012,7 +3191,7 @@ button:disabled {
   }
 
   .viewport {
-    padding: 52px 58px calc(var(--dock-effective-height, 118px) + 14px) 58px;
+    padding: 52px calc(58px + var(--layers-right-offset)) calc(var(--dock-effective-height, 118px) + 14px) calc(58px + var(--layers-left-offset));
   }
 
   .corner-toggle {
@@ -3040,8 +3219,8 @@ button:disabled {
 .slider-bookmark-popover,
 .brush-size-board {
   position: absolute;
-  left: 68px;
-  max-width: calc(100% - 80px);
+  left: calc(68px + var(--layers-left-offset));
+  max-width: calc(100% - 80px - var(--layers-left-offset) - var(--layers-right-offset));
   max-height: calc(100% - 96px);
   z-index: 24;
   overflow-x: hidden;
@@ -3051,7 +3230,7 @@ button:disabled {
 .left-handed .slider-bookmark-popover,
 .left-handed .brush-size-board {
   left: auto;
-  right: 68px;
+  right: calc(68px + var(--layers-right-offset));
 }
 
 .slider-bookmark-popover {
@@ -3205,6 +3384,28 @@ button:disabled {
   background: color-mix(in srgb, var(--accent) 45%, transparent);
 }
 
+.dock-width-handle {
+  position: absolute;
+  top: 28px;
+  bottom: 0;
+  width: 8px;
+  cursor: ew-resize;
+  touch-action: none;
+  z-index: 6;
+}
+
+.dock-width-handle-left {
+  right: -4px;
+}
+
+.dock-width-handle-right {
+  left: -4px;
+}
+
+.dock-width-handle:hover {
+  background: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
 .panel-width-handle {
   position: absolute;
   top: 28px;
@@ -3243,6 +3444,7 @@ button:disabled {
 .studio.no-ui .slider-rail,
 .studio.no-ui .context-rail,
 .studio.no-ui .bottom-dock,
+.studio.no-ui .layers-panel,
 .studio.no-ui .corner-toggle,
 .studio.no-ui .preview-window,
 .studio.no-ui .reference-window,
@@ -4048,9 +4250,9 @@ button:disabled {
 
 .tileset-window {
   position: fixed;
-  right: 54px;
+  right: calc(54px + var(--layers-right-offset));
   top: 58px;
-  width: min(236px, calc(100vw - 24px));
+  width: min(236px, calc(100vw - 24px - var(--layers-left-offset) - var(--layers-right-offset)));
   max-height: min(68vh, calc(100vh - 96px));
   overflow-y: auto;
   display: flex;

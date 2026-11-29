@@ -2328,6 +2328,75 @@ export function createStrokeOpacityBlendContext(
   }
 }
 
+const MAX_AUTO_BLEND_PALETTE_COLORS = 240
+const MAX_BLEND_FALLBACK_RGB_DIST_SQ = 300
+
+function findNearestPaletteColorWithDist(
+  palette: Palette,
+  r: number,
+  g: number,
+  b: number,
+  includeIndexZero: boolean,
+): { readonly index: number; readonly distSq: number } {
+  let bestIndex = includeIndexZero ? 0 : 1
+  let bestDist = Infinity
+  const start = includeIndexZero ? 0 : 1
+  for (let i = start; i < palette.colors.length; i += 1) {
+    const c = hexToRgb(palette.colors[i]!)
+    const dist = (c.r - r) ** 2 + (c.g - g) ** 2 + (c.b - b) ** 2
+    if (dist < bestDist) {
+      bestDist = dist
+      bestIndex = i
+    }
+  }
+  return { index: bestIndex, distSq: bestDist }
+}
+
+function resolveBlendedIndexedIndex(
+  blendCtx: StrokeOpacityBlendContext,
+  r: number,
+  g: number,
+  b: number,
+): number | undefined {
+  const hex = rgbToHex(r, g, b)
+  const cached = blendCtx.colorCache.get(hex)
+  if (cached !== undefined) return cached
+
+  const minIdx = blendCtx.isBaseLayer ? 0 : 1
+  const existingIdx = blendCtx.document.palette.colors.findIndex(
+    (entry, idx) => idx >= minIdx && entry === hex,
+  )
+  if (existingIdx >= minIdx) {
+    blendCtx.colorCache.set(hex, existingIdx)
+    return existingIdx
+  }
+
+  if (
+    !blendCtx.paletteLocked &&
+    blendCtx.document.palette.colors.length < MAX_AUTO_BLEND_PALETTE_COLORS
+  ) {
+    const res = resolveColorIndex(blendCtx.document, hex)
+    if (res !== null) {
+      blendCtx.document = res.document
+      blendCtx.colorCache.set(hex, res.index)
+      return res.index
+    }
+  }
+
+  const nearest = findNearestPaletteColorWithDist(
+    blendCtx.document.palette,
+    r,
+    g,
+    b,
+    blendCtx.isBaseLayer,
+  )
+  if (nearest.distSq <= MAX_BLEND_FALLBACK_RGB_DIST_SQ) {
+    blendCtx.colorCache.set(hex, nearest.index)
+    return nearest.index
+  }
+  return undefined
+}
+
 export function paintPixelWithOpacity(
   working: WorkingPixelBuffer,
   offset: number,
@@ -2403,9 +2472,13 @@ export function paintPixelWithOpacity(
   }
 
   if (opacity >= 100 || blendCtx === undefined) {
+    if (blendCtx !== undefined && !blendCtx.watercolor && blendCtx.touchedMask[offset] === 1) {
+      return false
+    }
     const existing = working.readByte(offset)
     if (alphaLock && existing === 0) return false
     writePaletteIndex(working, offset, targetIndex, palette)
+    if (blendCtx !== undefined) blendCtx.touchedMask[offset] = 1
     return true
   }
 
@@ -2471,21 +2544,20 @@ export function paintPixelWithOpacity(
     const r = Math.round(eraseTarget.r * alpha + dst.r * (1 - alpha))
     const g = Math.round(eraseTarget.g * alpha + dst.g * (1 - alpha))
     const b = Math.round(eraseTarget.b * alpha + dst.b * (1 - alpha))
-    const hex = rgbToHex(r, g, b)
-    let resolved = blendCtx.colorCache.get(hex)
-    if (resolved === undefined) {
-      const res = blendCtx.paletteLocked ? null : resolveColorIndex(blendCtx.document, hex)
-      if (res !== null) {
-        blendCtx.document = res.document
-        resolved = res.index
-      } else {
-        resolved = nearestPaletteIndexForRgb(blendCtx.document.palette, r, g, b)
-      }
-      blendCtx.colorCache.set(hex, resolved)
-    }
-    writePaletteIndex(working, offset, resolved, blendCtx.document.palette)
+    const resolved = resolveBlendedIndexedIndex(blendCtx, r, g, b)
     blendCtx.touchedMask[offset] = 1
-    return true
+    if (resolved !== undefined) {
+      writePaletteIndex(working, offset, resolved, blendCtx.document.palette)
+      return true
+    }
+    const docWidth = Math.max(1, blendCtx.document.canvas.width)
+    const px = offset % docWidth
+    const py = Math.floor(offset / docWidth)
+    if (coversStrokeOpacity(px, py, opacity)) {
+      writePaletteIndex(working, offset, 0, blendCtx.document.palette)
+      return true
+    }
+    return false
   }
 
   if (dst === null) {
@@ -2498,23 +2570,21 @@ export function paintPixelWithOpacity(
   const r = Math.round(src.r * alpha + dst.r * (1 - alpha))
   const g = Math.round(src.g * alpha + dst.g * (1 - alpha))
   const b = Math.round(src.b * alpha + dst.b * (1 - alpha))
-  const hex = rgbToHex(r, g, b)
 
-  let resolved = blendCtx.colorCache.get(hex)
-  if (resolved === undefined) {
-    const res = blendCtx.paletteLocked ? null : resolveColorIndex(blendCtx.document, hex)
-    if (res !== null) {
-      blendCtx.document = res.document
-      resolved = res.index
-    } else {
-      resolved = nearestPaletteIndexForRgb(blendCtx.document.palette, r, g, b)
-    }
-    blendCtx.colorCache.set(hex, resolved)
-  }
-
-  writePaletteIndex(working, offset, resolved, blendCtx.document.palette)
+  const resolved = resolveBlendedIndexedIndex(blendCtx, r, g, b)
   blendCtx.touchedMask[offset] = 1
-  return true
+  if (resolved !== undefined) {
+    writePaletteIndex(working, offset, resolved, blendCtx.document.palette)
+    return true
+  }
+  const docWidth = Math.max(1, blendCtx.document.canvas.width)
+  const px = offset % docWidth
+  const py = Math.floor(offset / docWidth)
+  if (coversStrokeOpacity(px, py, opacity)) {
+    writePaletteIndex(working, offset, targetIndex, blendCtx.document.palette)
+    return true
+  }
+  return false
 }
 
 export interface BrushStampOptions {
@@ -2653,7 +2723,13 @@ export function stampBrush(
               : 0
           const falloff = Math.max(0.35, 1 - distRatio * 0.45)
           const randomWeight = 0.15 + 0.85 * opacityRng()
-          localOpacity = Math.max(5, Math.min(100, Math.round(opacity * falloff * randomWeight)))
+          const rawRatio = Math.max(0.05, Math.min(1, falloff * randomWeight))
+          if (isRgba) {
+            localOpacity = Math.max(5, Math.min(100, Math.round(opacity * rawRatio)))
+          } else {
+            const bandPct = Math.max(1, Math.min(4, Math.ceil(rawRatio * 4))) * 25
+            localOpacity = Math.max(5, Math.min(100, Math.round((opacity * bandPct) / 100)))
+          }
           if (!isRgba && blendCtx === undefined && !coversStrokeOpacity(tx, ty, localOpacity)) continue
         }
       } else if (shape === 'dither') {

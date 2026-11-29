@@ -96,3 +96,11 @@ Ditambahkan 3 suite E2E regresi di `apps/studio-web/e2e/panel-interactions.spec.
 | `npm run build` | PASS | Vite production build selesai dalam 524ms |
 | `data-testid` count | PASS | 268 `data-testid` tetap utuh (awal: 266) |
 | Playwright E2E (`editor.spec.ts` + `panel-interactions.spec.ts`) | PASS (32/32) | 29/29 di `editor.spec.ts` + 3/3 di `panel-interactions.spec.ts` (dijalankan terhadap dev server port `3000` dengan `chromium_headless_shell`) |
+
+---
+
+## Stabilization Addendum (2026-11-29)
+
+- **Root Cause Timeout `panel-interactions.spec.ts:149` (line 204)**: Pada pengujian ke-3, menggambar piksel memicu timer `writeRecoverySnapshot(..., true)` (`350ms`) sekaligus timer `autoSave` (`900ms`) di `apps/studio-web/src/editor/hooks/useStorageAndFileSync.ts`. Ketika `autoSave` selesai menyimpan ke IndexedDB, snapshot crash recovery tidak dibersihkan (`clearRecoverySnapshot()` hanya dipanggil pada manual `handleSaveProject`), sehingga reload ke `/` pada viewport tablet menampilkan modal **Crash Recovery** (`data-testid="recovery-modal"`) yang memblokir `dock-height-handle`.
+- **Perbaikan (`apps/studio-web/src/editor/hooks/useStorageAndFileSync.ts`)**: Memanggil `void clearRecoverySnapshot()` saat `saveProjectToStudioStorage` auto-save berhasil (`res.writeResult.ok`).
+- **Verifikasi Lanjutan**: `npm run test:e2e` lengkap lulus **36/36** (`1.3m`), termasuk `panel-interactions.spec.ts:149` (`5.7s`).

@@ -6,7 +6,7 @@ import type {
   TilemapLayerConfig,
 } from '@pxlb/document'
 import type { WorkingPixelBuffer } from '@pxlb/engine'
-import type { WorkspacePreferences } from '../components/SettingsModal'
+import type { LayerPanelDockPosition, WorkspacePreferences } from '../components/SettingsModal'
 import type { IconName } from '../icons'
 import type {
   BrushMode,
@@ -146,8 +146,22 @@ export const TOOL_LABELS: Record<ToolId, string> = {
   liquify: 'Liquify — push, expand, or shrink pixels',
 }
 
+export function normalizeLayerPanelPosition(value: unknown): LayerPanelDockPosition {
+  return value === 'left' || value === 'right' || value === 'bottom' ? value : 'bottom'
+}
+
+export function normalizeWorkspacePrefs(prefs: WorkspacePreferences): WorkspacePreferences {
+  const normalizedPos = normalizeLayerPanelPosition(prefs.layerPanelPosition)
+  if (normalizedPos === prefs.layerPanelPosition) return prefs
+  return {
+    ...prefs,
+    layerPanelPosition: normalizedPos,
+  }
+}
+
 export const DEFAULT_PREFS: WorkspacePreferences = {
   theme: 'retro-dark',
+  layerPanelPosition: 'bottom',
   leftHanded: false,
   autoSave: true,
   showToasts: true,

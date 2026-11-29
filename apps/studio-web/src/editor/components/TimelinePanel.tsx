@@ -30,6 +30,7 @@ import {
   LayerPropertiesModal,
   NewLayerTypePopover,
 } from './LayerDialogs'
+import type { LayerPanelDockPosition } from './SettingsModal'
 
 interface TimelinePanelProps {
   readonly open: boolean
@@ -41,8 +42,11 @@ interface TimelinePanelProps {
   readonly canPasteLayers: boolean
   readonly canPasteFrames: boolean
   readonly canPasteCels: boolean
+  readonly dockPosition?: LayerPanelDockPosition
   readonly dockHeight?: number
+  readonly sideWidth?: number
   readonly onResizeHeight?: (height: number) => void
+  readonly onResizeSideWidth?: (width: number) => void
   readonly onToggleOpen: () => void
   readonly onSelectLayer: (layerId: Id) => void
   readonly onToggleLayerVisibility: (layerIds: readonly Id[]) => void
@@ -210,8 +214,11 @@ export function TimelinePanel({
   canPasteLayers,
   canPasteFrames,
   canPasteCels,
+  dockPosition = 'bottom',
   dockHeight = 170,
+  sideWidth = 296,
   onResizeHeight,
+  onResizeSideWidth,
   onToggleOpen,
   onSelectLayer,
   onToggleLayerVisibility,
@@ -312,6 +319,7 @@ export function TimelinePanel({
 
   const lastFrameDragEndedAtRef = useRef(0)
   const heightResizeRef = useRef<{ startY: number; origHeight: number } | null>(null)
+  const widthResizeRef = useRef<{ startX: number; origWidth: number } | null>(null)
   const rowDragRef = useRef<{
     pointerId: number
     layerId: Id
@@ -907,10 +915,11 @@ export function TimelinePanel({
 
   return (
     <aside
-      className={`layers-panel dock-panel ${open ? 'open' : ''}`}
+      className={`layers-panel dock-panel ${dockPosition !== 'bottom' ? `dock-side dock-side-${dockPosition}` : ''} ${open ? 'open' : ''}`}
       data-testid="layers-panel"
+      data-dock-position={dockPosition}
     >
-      {open && onResizeHeight !== undefined ? (
+      {dockPosition === 'bottom' && open && onResizeHeight !== undefined ? (
         <div
           className="dock-height-handle"
           data-testid="dock-height-handle"
@@ -953,6 +962,50 @@ export function TimelinePanel({
         >
           <span className="dock-grip-bar" aria-hidden="true" />
         </div>
+      ) : null}
+
+      {dockPosition !== 'bottom' && open && onResizeSideWidth !== undefined ? (
+        <div
+          className={`dock-width-handle dock-width-handle-${dockPosition}`}
+          data-testid="dock-width-handle"
+          title="Drag to resize layer panel width (double-click to toggle width)"
+          onPointerDown={(e) => {
+            e.stopPropagation()
+            const panelWidth =
+              e.currentTarget.closest('.layers-panel')?.getBoundingClientRect().width ?? 0
+            widthResizeRef.current = {
+              startX: e.clientX,
+              origWidth: panelWidth > 0 ? panelWidth : sideWidth,
+            }
+            e.currentTarget.setPointerCapture(e.pointerId)
+          }}
+          onPointerMove={(e) => {
+            if (widthResizeRef.current === null) return
+            const rawDelta = e.clientX - widthResizeRef.current.startX
+            const delta = dockPosition === 'left' ? rawDelta : -rawDelta
+            onResizeSideWidth(
+              Math.max(220, Math.min(460, Math.round(widthResizeRef.current.origWidth + delta))),
+            )
+          }}
+          onPointerUp={(e) => {
+            widthResizeRef.current = null
+            if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+              e.currentTarget.releasePointerCapture(e.pointerId)
+            }
+          }}
+          onPointerCancel={(e) => {
+            widthResizeRef.current = null
+            if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+              e.currentTarget.releasePointerCapture(e.pointerId)
+            }
+          }}
+          onDoubleClick={(e) => {
+            e.stopPropagation()
+            const currentWidth =
+              e.currentTarget.closest('.layers-panel')?.getBoundingClientRect().width ?? sideWidth
+            onResizeSideWidth(currentWidth >= 340 ? 296 : 380)
+          }}
+        />
       ) : null}
 
       <header

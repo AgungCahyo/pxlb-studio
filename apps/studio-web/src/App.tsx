@@ -683,6 +683,109 @@ export default function App() {
     ws.pointer,
     ws.pointer !== null && pixelInsideDocument(documentModel, ws.pointer),
   )
+  const layerDockPosition = ws.prefs.layerPanelPosition ?? 'bottom'
+
+  const timelinePanelElement = (
+    <TimelinePanel
+      open={ws.layersOpen}
+      documentModel={documentModel}
+      activeLayerId={snapshot.activeLayerId}
+      activeTagId={ws.activeTagId}
+      isPlaying={isPlaying}
+      onionEnabled={ws.prefs.onionSkin.enabled}
+      canPasteLayers={canPasteLayers}
+      canPasteFrames={canPasteFrames}
+      canPasteCels={canPasteCels}
+      dockPosition={layerDockPosition}
+      dockHeight={ws.dockHeight}
+      sideWidth={ws.sideDockWidth}
+      onResizeHeight={(nextHeight) => {
+        ws.setDockHeightCustomized(true)
+        ws.setDockHeight(nextHeight)
+      }}
+      onResizeSideWidth={ws.setSideDockWidth}
+      onToggleOpen={() => ws.setLayersOpen((open) => !open)}
+      onSelectLayer={(layerId) => {
+        const name = documentModel.layers[layerId]?.name ?? 'Layer'
+        commitDocument(
+          { ...historyRef.current.present, activeLayerId: layerId },
+          `Select ${name}`,
+        )
+        if (ws.prefs.layerFlashEnabled ?? true) ws.notify(`Active layer: ${name}`)
+      }}
+      onToggleLayerVisibility={toggleLayerVisibility}
+      onToggleLayerLocked={toggleLayerLocked}
+      onToggleLayerAlphaLock={toggleLayerAlphaLock}
+      onToggleLayerLinkOnDuplicate={toggleLayerLinkOnDuplicate}
+      onToggleGroupCollapsed={toggleGroupCollapsed}
+      onRenameLayer={renameEditorLayer}
+      onChangeLayerOpacity={changeLayerOpacity}
+      onChangeLayerBlendMode={handleChangeLayerBlendMode}
+      onChangeLayerColorTag={handleChangeLayerColorTag}
+      onUpdateTilemapConfig={handleUpdateTilemapConfig}
+      onUpdateMagicConfig={handleUpdateMagicConfig}
+      onImportReference={handleImportReferenceLayer}
+      onToggleClippingMask={handleToggleClippingMask}
+      onToggleCroppingMask={handleToggleCroppingMask}
+      onToggleGroupMask={handleToggleGroupMask}
+      onChangeFxOutline={handleChangeFxOutline}
+      onChangeFxColorOverlay={handleChangeFxColorOverlay}
+      onChangeFxPattern={handleChangeFxPattern}
+      onToggleFxAntiAlias={handleToggleFxAntiAlias}
+      onRasterizeLayerFx={handleRasterizeLayerFx}
+      onConvertToTilemap={handleConvertToTilemap}
+      onUpdateReferenceConfig={handleUpdateReferenceConfig}
+      onMoveLayer={moveEditorLayer}
+      onReorderLayers={reorderEditorLayers}
+      onReorderFrame={handleReorderFrame}
+      onAddLayer={addEditorLayer}
+      onDuplicateLayers={duplicateEditorLayers}
+      onMergeLayerDown={handleMergeLayerDown}
+      onMergeSelectedLayers={handleMergeSelectedLayers}
+      onMergeGroup={handleMergeGroup}
+      onGroupLayers={handleGroupLayers}
+      onUngroupLayer={handleUngroupLayer}
+      onRasterizeLayer={handleRasterizeLayer}
+      onCopyLayers={handleCopyLayers}
+      onCutLayers={handleCutLayers}
+      onPasteLayers={handlePasteLayers}
+      onDeleteBaseAttempt={() => ws.setStatus('The base layer cannot be deleted')}
+      onDeleteLayers={deleteEditorLayers}
+      onToggleAllVisibility={toggleAllVisibility}
+      onToggleAllLocked={toggleAllLocked}
+      onSelectFrame={selectEditorFrame}
+      onAddFrames={addEditorFrames}
+      onDuplicateFrames={duplicateEditorFrames}
+      onDeleteFrames={deleteEditorFrames}
+      onCopyFrames={handleCopyFrames}
+      onCutFrames={handleCutFrames}
+      onPasteFrames={handlePasteFrames}
+      onToggleLinkActiveCel={handleToggleLinkActiveCel}
+      onChangeFrameDuration={changeFramesDuration}
+      onTogglePlay={() => setIsPlaying((p) => !p)}
+      onStepFrame={stepEditorFrame}
+      onToggleOnion={() =>
+        ws.setPrefs((p) => ({
+          ...p,
+          onionSkin: { ...p.onionSkin, enabled: !p.onionSkin.enabled },
+        }))
+      }
+      onSelectTag={handleSelectTag}
+      onCreateFrameTag={handleCreateFrameTag}
+      onUpdateFrameTag={handleUpdateFrameTag}
+      onDeleteFrameTag={handleDeleteFrameTag}
+      onChangeCelOpacity={handleChangeCelOpacity}
+      onChangeCelZIndex={handleChangeCelZIndex}
+      onChangeCelCustomData={handleChangeCelCustomData}
+      onShiftCels={handleShiftCels}
+      onLinkCels={handleLinkCels}
+      onUnlinkCels={handleUnlinkCels}
+      onCopyCels={handleCopyCels}
+      onCutCels={handleCutCels}
+      onPasteCels={handlePasteCels}
+      onDeleteCels={handleDeleteCels}
+    />
+  )
 
   return (
     <div
@@ -690,8 +793,13 @@ export default function App() {
       data-testid="studio-root"
     >
       <div
-        className={`workspace ${ws.contextOpen ? '' : 'no-context'} ${ws.dockHeightCustomized ? 'dock-resized' : ''} ${ws.layersOpen ? '' : 'layers-collapsed'} ${!ws.gestureOpen && !ws.paletteOpen ? 'side-docks-collapsed' : ''}`}
-        style={{ '--dock-height': `${ws.dockHeight}px` } as CSSProperties}
+        className={`workspace layers-dock-${layerDockPosition} ${ws.contextOpen ? '' : 'no-context'} ${ws.dockHeightCustomized ? 'dock-resized' : ''} ${ws.layersOpen ? '' : 'layers-collapsed'} ${!ws.gestureOpen && !ws.paletteOpen ? 'side-docks-collapsed' : ''}`}
+        style={
+          {
+            '--dock-height': `${ws.dockHeight}px`,
+            '--layers-side-width': `${ws.sideDockWidth}px`,
+          } as CSSProperties
+        }
       >
         {ws.noUiMode ? (
           <button
@@ -820,8 +928,10 @@ export default function App() {
               ws.setContextOpen(true)
               ws.setDockHeight(170)
               ws.setDockHeightCustomized(false)
+              ws.setSideDockWidth(296)
               ws.setGestureWidth(148)
               ws.setPaletteWidth(248)
+              ws.setPrefs((p) => ({ ...p, layerPanelPosition: 'bottom' }))
               ws.setNoUiMode(false)
               ws.setResetTick((t) => t + 1)
               fitView()
@@ -1237,103 +1347,10 @@ export default function App() {
             onClearPalette={handleClearPalette}
           />
 
-          <TimelinePanel
-            open={ws.layersOpen}
-            documentModel={documentModel}
-            activeLayerId={snapshot.activeLayerId}
-            activeTagId={ws.activeTagId}
-            isPlaying={isPlaying}
-            onionEnabled={ws.prefs.onionSkin.enabled}
-            canPasteLayers={canPasteLayers}
-            canPasteFrames={canPasteFrames}
-            canPasteCels={canPasteCels}
-            dockHeight={ws.dockHeight}
-            onResizeHeight={(nextHeight) => {
-              ws.setDockHeightCustomized(true)
-              ws.setDockHeight(nextHeight)
-            }}
-            onToggleOpen={() => ws.setLayersOpen((open) => !open)}
-            onSelectLayer={(layerId) => {
-              const name = documentModel.layers[layerId]?.name ?? 'Layer'
-              commitDocument(
-                { ...historyRef.current.present, activeLayerId: layerId },
-                `Select ${name}`,
-              )
-              if (ws.prefs.layerFlashEnabled ?? true) ws.notify(`Active layer: ${name}`)
-            }}
-            onToggleLayerVisibility={toggleLayerVisibility}
-            onToggleLayerLocked={toggleLayerLocked}
-            onToggleLayerAlphaLock={toggleLayerAlphaLock}
-            onToggleLayerLinkOnDuplicate={toggleLayerLinkOnDuplicate}
-            onToggleGroupCollapsed={toggleGroupCollapsed}
-            onRenameLayer={renameEditorLayer}
-            onChangeLayerOpacity={changeLayerOpacity}
-            onChangeLayerBlendMode={handleChangeLayerBlendMode}
-            onChangeLayerColorTag={handleChangeLayerColorTag}
-            onUpdateTilemapConfig={handleUpdateTilemapConfig}
-            onUpdateMagicConfig={handleUpdateMagicConfig}
-            onImportReference={handleImportReferenceLayer}
-            onToggleClippingMask={handleToggleClippingMask}
-            onToggleCroppingMask={handleToggleCroppingMask}
-            onToggleGroupMask={handleToggleGroupMask}
-            onChangeFxOutline={handleChangeFxOutline}
-            onChangeFxColorOverlay={handleChangeFxColorOverlay}
-            onChangeFxPattern={handleChangeFxPattern}
-            onToggleFxAntiAlias={handleToggleFxAntiAlias}
-            onRasterizeLayerFx={handleRasterizeLayerFx}
-            onConvertToTilemap={handleConvertToTilemap}
-            onUpdateReferenceConfig={handleUpdateReferenceConfig}
-            onMoveLayer={moveEditorLayer}
-            onReorderLayers={reorderEditorLayers}
-            onReorderFrame={handleReorderFrame}
-            onAddLayer={addEditorLayer}
-            onDuplicateLayers={duplicateEditorLayers}
-            onMergeLayerDown={handleMergeLayerDown}
-            onMergeSelectedLayers={handleMergeSelectedLayers}
-            onMergeGroup={handleMergeGroup}
-            onGroupLayers={handleGroupLayers}
-            onUngroupLayer={handleUngroupLayer}
-            onRasterizeLayer={handleRasterizeLayer}
-            onCopyLayers={handleCopyLayers}
-            onCutLayers={handleCutLayers}
-            onPasteLayers={handlePasteLayers}
-            onDeleteBaseAttempt={() => ws.setStatus('The base layer cannot be deleted')}
-            onDeleteLayers={deleteEditorLayers}
-            onToggleAllVisibility={toggleAllVisibility}
-            onToggleAllLocked={toggleAllLocked}
-            onSelectFrame={selectEditorFrame}
-            onAddFrames={addEditorFrames}
-            onDuplicateFrames={duplicateEditorFrames}
-            onDeleteFrames={deleteEditorFrames}
-            onCopyFrames={handleCopyFrames}
-            onCutFrames={handleCutFrames}
-            onPasteFrames={handlePasteFrames}
-            onToggleLinkActiveCel={handleToggleLinkActiveCel}
-            onChangeFrameDuration={changeFramesDuration}
-            onTogglePlay={() => setIsPlaying((p) => !p)}
-            onStepFrame={stepEditorFrame}
-            onToggleOnion={() =>
-              ws.setPrefs((p) => ({
-                ...p,
-                onionSkin: { ...p.onionSkin, enabled: !p.onionSkin.enabled },
-              }))
-            }
-            onSelectTag={handleSelectTag}
-            onCreateFrameTag={handleCreateFrameTag}
-            onUpdateFrameTag={handleUpdateFrameTag}
-            onDeleteFrameTag={handleDeleteFrameTag}
-            onChangeCelOpacity={handleChangeCelOpacity}
-            onChangeCelZIndex={handleChangeCelZIndex}
-            onChangeCelCustomData={handleChangeCelCustomData}
-            onShiftCels={handleShiftCels}
-            onLinkCels={handleLinkCels}
-            onUnlinkCels={handleUnlinkCels}
-            onCopyCels={handleCopyCels}
-            onCutCels={handleCutCels}
-            onPasteCels={handlePasteCels}
-            onDeleteCels={handleDeleteCels}
-          />
+          {layerDockPosition === 'bottom' ? timelinePanelElement : null}
         </section>
+
+        {layerDockPosition !== 'bottom' ? timelinePanelElement : null}
 
         <button
           type="button"

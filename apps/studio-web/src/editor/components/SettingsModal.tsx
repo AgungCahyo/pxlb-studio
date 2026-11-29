@@ -10,9 +10,11 @@ export type SettingsTab = 'general' | 'canvas' | 'drawing' | 'animation' | 'feat
 
 export type ThreeFingerSlideMode = 'size-opacity' | 'frames' | 'off'
 export type PencilDoubleTapAction = 'eraser' | 'eyedropper' | 'grid' | 'undo'
+export type LayerPanelDockPosition = 'bottom' | 'left' | 'right'
 
 export interface WorkspacePreferences {
   readonly theme: StudioTheme
+  readonly layerPanelPosition: LayerPanelDockPosition
   readonly leftHanded: boolean
   readonly autoSave: boolean
   readonly showToasts: boolean
@@ -158,6 +160,21 @@ export function SettingsModal({
                 <option value="retro-dark">Pixquare Dark</option>
                 <option value="pixquare-classic">Pixquare Classic Gray</option>
                 <option value="dark-citrus">Dark Citrus</option>
+              </select>
+            </label>
+            <label className="select-row">
+              <span>Layer panel position</span>
+              <select
+                data-testid="settings-layer-panel-position"
+                aria-label="Layer panel position"
+                value={prefs.layerPanelPosition ?? 'bottom'}
+                onChange={(e) =>
+                  onUpdatePrefs({ layerPanelPosition: e.target.value as LayerPanelDockPosition })
+                }
+              >
+                <option value="bottom">Bottom</option>
+                <option value="left">Left</option>
+                <option value="right">Right</option>
               </select>
             </label>
             <label className="check-row">

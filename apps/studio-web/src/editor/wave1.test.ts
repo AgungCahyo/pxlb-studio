@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { findCel } from '@pxlb/document'
 import { createWorkingFromImmutable, readRgbaPixel, writeRgbaPixel } from '@pxlb/engine'
-import { DEFAULT_PREFS } from './config/workspaceDefaults'
+import {
+  DEFAULT_PREFS,
+  normalizeLayerPanelPosition,
+  normalizeWorkspacePrefs,
+} from './config/workspaceDefaults'
 import { computeNextPlaybackStep } from './hooks/usePlaybackEngine'
 import { createEditorDocument } from './model'
 import { angleBetween, computeSymmetrySegments, distance, fitZoom, midpoint } from './utils/geometry'
@@ -147,5 +151,26 @@ describe('Wave 1 playback stepper', () => {
       currentLoopCount: 0,
     })
     expect(bounceBack).toEqual({ nextIndex: 2, nextDirection: -1, nextLoopCount: 0, shouldStop: false })
+  })
+})
+
+describe('Workspace layer panel dock position preferences (UIW-LAY-009)', () => {
+  it('defaults layerPanelPosition to bottom and normalizes valid/invalid values', () => {
+    expect(DEFAULT_PREFS.layerPanelPosition).toBe('bottom')
+    expect(normalizeLayerPanelPosition('bottom')).toBe('bottom')
+    expect(normalizeLayerPanelPosition('left')).toBe('left')
+    expect(normalizeLayerPanelPosition('right')).toBe('right')
+    expect(normalizeLayerPanelPosition(undefined)).toBe('bottom')
+    expect(normalizeLayerPanelPosition('top')).toBe('bottom')
+    expect(normalizeLayerPanelPosition(42)).toBe('bottom')
+
+    const leftPrefs = normalizeWorkspacePrefs({ ...DEFAULT_PREFS, layerPanelPosition: 'left' })
+    expect(leftPrefs.layerPanelPosition).toBe('left')
+
+    const invalidPrefs = normalizeWorkspacePrefs({
+      ...DEFAULT_PREFS,
+      layerPanelPosition: 'floating' as unknown as 'bottom',
+    })
+    expect(invalidPrefs.layerPanelPosition).toBe('bottom')
   })
 })

@@ -31,7 +31,8 @@
 ## D. Technical Implementation
 - **Engine & Types (`apps/studio-web/src/editor/model.ts`)**:
   - Extended `BrushMode` union with `'spray-opacity'`.
-  - Updated `stampBrush` to apply `rng()` scatter density consistently for both `'spray'` and `'spray-opacity'` (`isSpray`), and when `isSprayOpacity` (`shape === 'spray-opacity' || (shape === 'spray' && sprayMode === 'opacity')`) compute randomized per-spot `localOpacity` using an independent `opacityRng`.
+  - Updated `stampBrush` to apply `rng()` scatter density consistently for both `'spray'` and `'spray-opacity'` (`isSpray`), and when `isSprayOpacity` (`shape === 'spray-opacity' || (shape === 'spray' && sprayMode === 'opacity')`) compute randomized per-spot `localOpacity` using an independent `opacityRng` (continuous `5..100` on `RGBA8`, quantized into 4 opacity bands `25% / 50% / 75% / 100%` of stroke opacity on `Indexed8` to prevent palette exhaustion across multi-color strokes).
+  - Updated `paintPixelWithOpacity` and `resolveBlendedIndexedIndex`: guarded `opacity >= 100` against overwriting `touchedMask` pixels within non-watercolor strokes, capped auto-generated blend swatches at `240` entries (`MAX_AUTO_BLEND_PALETTE_COLORS`, reserving slots for subsequent primary colors), and tightened fallback palette matching (`MAX_BLEND_FALLBACK_RGB_DIST_SQ = 300`) with `coversStrokeOpacity` dither fallback to the exact selected `targetIndex` so late/saturated-palette strokes never drift toward earlier strokes' hues.
 - **Stroke Session Integration (`apps/studio-web/src/editor/interaction/useStrokeEngine.ts`)**:
   - Preserved `'spray'` and `'spray-opacity'` in `activeBrushMode` for Eraser strokes.
   - Updated `needsBlendCtx` to enable `createStrokeOpacityBlendContext` whenever `isSprayOpacityMode` is active so `Indexed8` layers blend randomized per-pixel opacity even at `100%` master brush opacity.
@@ -44,11 +45,10 @@
 ## E. Testing
 - **Unit & Integration Tests (`apps/studio-web/src/editor/model.test.ts`)**:
   - Verified `DRW-BRS-003` across `RGBA8`, `Indexed8` (with `StrokeOpacityBlendContext`), and `actingAsEraser`: confirmed scatter density vs solid circle, identical spatial scatter between `spray` and `spray-opacity` with the same seed, uniform `255` alpha on regular `spray` vs varied multi-level alpha on `spray-opacity`, intensity scaling (`20` vs `95`), variable-alpha erasure, and palette-blended `Indexed8` tints.
-- **Verification Results**:
-  - `npm run check`: **PASSED** (`tsc` typecheck clean, `guard:boundaries` clean, Vitest **30 test files / 231 tests passed**).
-  - `npm run build`: **PASSED** (`vite build` succeeded cleanly).
-  - Playwright E2E (`apps/studio-web/e2e/editor.spec.ts`): **PASSED** (`3 passed (6.6s)` covering `DRW-BRS-003`, `brush opacity slider`, and `eyedropper` / `eraser` regression).
+  - Added regression test verifying 5 sequential multi-color `spray-opacity` strokes in `Indexed8`, saturated `240+` palette hue preservation via spatial dither fallback, and exact source RGB channels in `RGBA8`.
+- **Playwright E2E (`apps/studio-web/e2e/editor.spec.ts`)**:
+  - Verified `DRW-BRS-003` single-stroke scatter + multi-shade blending and sequential 4-color `spray-opacity` strokes keeping palette swatches bounded (`< 80`) with zero hue drift across Colors 1–4.
 
 ## F. Completion
 - **Status**: `VERIFIED`
-- **All Acceptance Criteria Met**: Yes — engine scatter + per-spot opacity randomization on `RGBA8`, `Indexed8`, and Eraser, synchronized UI controls, preset persistence, unit + Playwright E2E pixel verification, and complete feature documentation.
+- **All Acceptance Criteria Met**: Yes — engine scatter + per-spot opacity randomization on `RGBA8`, `Indexed8`, and Eraser, multi-color palette budget & hue-drift prevention, synchronized UI controls, preset persistence, unit + Playwright E2E pixel verification, and complete feature documentation.
