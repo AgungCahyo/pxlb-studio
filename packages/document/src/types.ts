@@ -105,6 +105,8 @@ export interface TilesetTile {
   readonly signature?: string
 }
 
+export type TilesetArrangement = 'packed' | 'anywhere'
+
 export interface TilesetAsset {
   readonly id: Id
   readonly name: string
@@ -112,6 +114,8 @@ export interface TilesetAsset {
   readonly tileHeight: number
   readonly tiles: readonly TilesetTile[]
   readonly tilesPerRow?: number
+  readonly arrangement?: TilesetArrangement
+  readonly layoutSlots?: readonly (number | null)[]
   readonly gridColor?: string
 }
 

@@ -17,6 +17,7 @@ import {
   type ProjectDocument,
   type TilemapContent,
   type TilemapLayerConfig,
+  type TilesetArrangement,
   type TilesetAsset,
   type TilesetTile,
 } from '@pxlb/document'
@@ -531,21 +532,30 @@ export async function exportTilesetPngBlob(
   tiles: readonly ExtractedTile[],
   doc: ProjectDocument,
   columns = 8,
+  gridCells?: readonly TilesetGridCell[],
 ): Promise<Blob> {
-  if (tiles.length === 0) {
+  const activeTiles =
+    gridCells !== undefined
+      ? gridCells.filter((c): c is Extract<TilesetGridCell, { kind: 'tile' }> => c.kind === 'tile').map((c) => c.tile)
+      : tiles
+  if (activeTiles.length === 0) {
     return encodePng(new Uint8ClampedArray(4), 1, 1)
   }
-  const tw = tiles[0]!.tileWidth
-  const th = tiles[0]!.tileHeight
-  const cols = Math.max(1, Math.min(tiles.length, columns))
-  const rows = Math.ceil(tiles.length / cols)
+  const tw = activeTiles[0]!.tileWidth
+  const th = activeTiles[0]!.tileHeight
+  const totalSlots = gridCells !== undefined ? gridCells.length : tiles.length
+  const cols =
+    gridCells !== undefined
+      ? clampTilesPerRow(columns)
+      : Math.max(1, Math.min(totalSlots, columns))
+  const rows = Math.max(1, Math.ceil(totalSlots / cols))
   const outW = cols * tw
   const outH = rows * th
   const rgba = new Uint8ClampedArray(outW * outH * 4)
 
-  tiles.forEach((tile, idx) => {
-    const gx = idx % cols
-    const gy = Math.floor(idx / cols)
+  const paintTileAt = (tile: ExtractedTile, slotIdx: number) => {
+    const gx = slotIdx % cols
+    const gy = Math.floor(slotIdx / cols)
     for (let y = 0; y < th; y += 1) {
       for (let x = 0; x < tw; x += 1) {
         const cellOff = y * tw + x
@@ -568,7 +578,19 @@ export async function exportTilesetPngBlob(
         }
       }
     }
-  })
+  }
+
+  if (gridCells !== undefined) {
+    gridCells.forEach((cell, slotIdx) => {
+      if (cell.kind === 'tile') {
+        paintTileAt(cell.tile, slotIdx)
+      }
+    })
+  } else {
+    tiles.forEach((tile, idx) => {
+      paintTileAt(tile, idx)
+    })
+  }
 
   return encodePng(rgba, outW, outH)
 }
@@ -894,10 +916,13 @@ export function ensureTilesetForTilemapLayer(
 
     existingTileset = {
       id: tilesetId,
-      name: `${layer?.name ?? 'Tileset'} Tiles`,
+      name: existingTileset?.name ?? `${layer?.name ?? 'Tileset'} Tiles`,
       tileWidth: tw,
       tileHeight: th,
       tiles,
+      ...(existingTileset?.tilesPerRow !== undefined ? { tilesPerRow: existingTileset.tilesPerRow } : {}),
+      ...(existingTileset?.arrangement !== undefined ? { arrangement: existingTileset.arrangement } : {}),
+      ...(existingTileset?.gridColor !== undefined ? { gridColor: existingTileset.gridColor } : {}),
     }
     next = setDocumentTileset(next, existingTileset)
     next = setLayerTilesetId(next, layerId, tilesetId)
@@ -1030,9 +1055,14 @@ export function dedupeTilesetInDocument(
   }
 
   const removedInTileset = Math.max(0, tileset.tiles.length - canonicalTiles.length)
+  const nextSlots =
+    tileset.arrangement === 'anywhere' || tileset.layoutSlots !== undefined
+      ? syncTilesetLayoutSlots(canonicalTiles, tileset.layoutSlots)
+      : undefined
   next = setDocumentTileset(next, {
     ...tileset,
     tiles: canonicalTiles,
+    ...(nextSlots !== undefined ? { layoutSlots: nextSlots } : {}),
   })
   return {
     document: next,
@@ -1119,9 +1149,14 @@ export function cleanEmptyTilesInDocument(
     })
   }
 
+  const nextCleanedSlots =
+    tileset.arrangement === 'anywhere' || tileset.layoutSlots !== undefined
+      ? syncTilesetLayoutSlots(keptTiles, tileset.layoutSlots)
+      : undefined
   next = setDocumentTileset(next, {
     ...tileset,
     tiles: keptTiles,
+    ...(nextCleanedSlots !== undefined ? { layoutSlots: nextCleanedSlots } : {}),
   })
   return { document: next, removedCount }
 }
@@ -1157,7 +1192,24 @@ export function reorderTileInTileset(
     oldToNew.set(oldIdx, idToNewIdx.get(t.id) ?? oldIdx)
   })
 
-  let next = setDocumentTileset(doc, { ...tileset, tiles: nextTiles })
+  let nextLayoutSlots = tileset.layoutSlots ? [...tileset.layoutSlots] : undefined
+  if (nextLayoutSlots !== undefined) {
+    const targetTileId = tileset.tiles[toIndex]?.id
+    const fromSlot = nextLayoutSlots.indexOf(moved.id)
+    const toSlot = targetTileId !== undefined ? nextLayoutSlots.indexOf(targetTileId) : -1
+    if (fromSlot >= 0 && toSlot >= 0 && fromSlot !== toSlot) {
+      nextLayoutSlots.splice(fromSlot, 1)
+      nextLayoutSlots.splice(toSlot, 0, moved.id)
+    } else {
+      nextLayoutSlots = syncTilesetLayoutSlots(nextTiles, nextLayoutSlots)
+    }
+  }
+
+  let next = setDocumentTileset(doc, {
+    ...tileset,
+    tiles: nextTiles,
+    ...(nextLayoutSlots !== undefined ? { layoutSlots: nextLayoutSlots } : {}),
+  })
   for (const layer of Object.values(next.layers)) {
     if (layer.kind !== 'tilemap' || layer.tilesetId !== tilesetId) continue
     for (const frame of next.frames) {
@@ -1405,11 +1457,253 @@ export function importTilesetFromRgba(
     return { document: ensured.document, addedCount: 0 }
   }
 
+  const nextSlots =
+    tileset.arrangement === 'anywhere' || tileset.layoutSlots !== undefined
+      ? syncTilesetLayoutSlots(nextTiles, tileset.layoutSlots)
+      : undefined
+
   const nextDoc = setDocumentTileset(ensured.document, {
     ...tileset,
     tiles: nextTiles,
+    ...(nextSlots !== undefined ? { layoutSlots: nextSlots } : {}),
   })
   return { document: nextDoc, addedCount }
 }
 
-export { UNASSIGNED_TILE_INDEX, type TilemapContent, type TilesetAsset, type TilesetTile }
+export const DEFAULT_TILESET_COLUMNS = 5
+export const MIN_TILESET_COLUMNS = 1
+export const MAX_TILESET_COLUMNS = 16
+
+export type TilesetGridCell =
+  | {
+      readonly slotIndex: number
+      readonly kind: 'tile'
+      readonly tile: ExtractedTile
+      readonly tileIndex: number
+    }
+  | {
+      readonly slotIndex: number
+      readonly kind: 'gap'
+    }
+
+export function clampTilesPerRow(columns: number): number {
+  if (!Number.isFinite(columns)) return DEFAULT_TILESET_COLUMNS
+  return Math.max(MIN_TILESET_COLUMNS, Math.min(MAX_TILESET_COLUMNS, Math.round(columns)))
+}
+
+export function sanitizeTilesetName(name: string, fallback = 'Tileset'): string {
+  const trimmed = name.trim()
+  return trimmed.length > 0 ? trimmed.slice(0, 64) : fallback
+}
+
+export function syncTilesetLayoutSlots(
+  tiles: readonly TilesetTile[],
+  existingSlots?: readonly (number | null)[],
+): (number | null)[] {
+  const validIds = new Set<number>(tiles.map((t) => t.id))
+  const seen = new Set<number>()
+  const result: (number | null)[] = []
+
+  if (existingSlots !== undefined) {
+    for (const slot of existingSlots) {
+      if (slot === null) {
+        result.push(null)
+      } else if (validIds.has(slot) && !seen.has(slot)) {
+        seen.add(slot)
+        result.push(slot)
+      }
+    }
+  }
+
+  for (const tile of tiles) {
+    if (!seen.has(tile.id)) {
+      seen.add(tile.id)
+      result.push(tile.id)
+    }
+  }
+
+  return result
+}
+
+function parseTileNumericId(tile: ExtractedTile, fallbackIndex: number): number {
+  const m = /^tile-(\d+)$/.exec(tile.id)
+  if (m !== null) return Number(m[1])
+  return tile.tileIndex ?? fallbackIndex
+}
+
+export function buildTilesetGridCells(
+  tiles: readonly ExtractedTile[],
+  arrangement: TilesetArrangement = 'packed',
+  layoutSlots?: readonly (number | null)[],
+  assetTiles?: readonly TilesetTile[],
+): TilesetGridCell[] {
+  if (arrangement !== 'anywhere' || layoutSlots === undefined) {
+    return tiles.map((tile, idx) => ({
+      slotIndex: idx,
+      kind: 'tile',
+      tile,
+      tileIndex: idx,
+    }))
+  }
+
+  const byAssetId = new Map<number, { tile: ExtractedTile; tileIndex: number }>()
+  tiles.forEach((tile, idx) => {
+    const assetId =
+      assetTiles !== undefined && assetTiles.length === tiles.length
+        ? assetTiles[idx]!.id
+        : parseTileNumericId(tile, idx)
+    byAssetId.set(assetId, { tile, tileIndex: idx })
+  })
+
+  const cells: TilesetGridCell[] = []
+  const placed = new Set<number>()
+  for (const slot of layoutSlots) {
+    if (slot === null) {
+      cells.push({ slotIndex: cells.length, kind: 'gap' })
+      continue
+    }
+    const matched = byAssetId.get(slot)
+    if (matched !== undefined && !placed.has(slot)) {
+      placed.add(slot)
+      cells.push({
+        slotIndex: cells.length,
+        kind: 'tile',
+        tile: matched.tile,
+        tileIndex: matched.tileIndex,
+      })
+    }
+  }
+
+  tiles.forEach((tile, idx) => {
+    const assetId =
+      assetTiles !== undefined && assetTiles.length === tiles.length
+        ? assetTiles[idx]!.id
+        : parseTileNumericId(tile, idx)
+    if (!placed.has(assetId)) {
+      placed.add(assetId)
+      cells.push({
+        slotIndex: cells.length,
+        kind: 'tile',
+        tile,
+        tileIndex: idx,
+      })
+    }
+  })
+
+  return cells
+}
+
+export function resolveTilesetOrganization(
+  doc: ProjectDocument,
+  layerId: Id | undefined,
+): {
+  readonly name: string
+  readonly arrangement: TilesetArrangement
+  readonly tilesPerRow: number
+  readonly layoutSlots: readonly (number | null)[] | undefined
+  readonly assetTiles: readonly TilesetTile[] | undefined
+} {
+  const layer = layerId !== undefined ? doc.layers[layerId] : undefined
+  const ts = layer?.tilesetId !== undefined ? doc.tilesets?.[layer.tilesetId] : undefined
+  const fallbackName = layer ? `${layer.name} Tiles` : 'Tileset'
+  return {
+    name: ts?.name ?? fallbackName,
+    arrangement: ts?.arrangement ?? 'packed',
+    tilesPerRow: clampTilesPerRow(ts?.tilesPerRow ?? DEFAULT_TILESET_COLUMNS),
+    layoutSlots: ts?.layoutSlots,
+    assetTiles: ts?.tiles,
+  }
+}
+
+export function updateTilesetOrganizationInDocument(
+  doc: ProjectDocument,
+  layerId: Id,
+  patch: {
+    readonly name?: string
+    readonly arrangement?: TilesetArrangement
+    readonly tilesPerRow?: number
+  },
+): ProjectDocument {
+  const layer = doc.layers[layerId]
+  if (layer === undefined || layer.kind !== 'tilemap') return doc
+  const ensured = ensureTilesetForTilemapLayer(doc, layerId)
+  const ts = ensured.tileset
+  const nextName =
+    patch.name !== undefined ? sanitizeTilesetName(patch.name, ts.name) : ts.name
+  const nextArrangement = patch.arrangement ?? ts.arrangement ?? 'packed'
+  const nextTilesPerRow =
+    patch.tilesPerRow !== undefined
+      ? clampTilesPerRow(patch.tilesPerRow)
+      : ts.tilesPerRow
+
+  let nextAsset: TilesetAsset = {
+    ...ts,
+    name: nextName,
+    arrangement: nextArrangement,
+    ...(nextTilesPerRow !== undefined ? { tilesPerRow: nextTilesPerRow } : {}),
+  }
+
+  if (nextArrangement === 'anywhere') {
+    nextAsset = {
+      ...nextAsset,
+      layoutSlots: syncTilesetLayoutSlots(ts.tiles, ts.layoutSlots),
+    }
+  } else {
+    const { layoutSlots: _cleared, ...packedRest } = nextAsset
+    nextAsset = packedRest
+  }
+
+  return setDocumentTileset(ensured.document, nextAsset)
+}
+
+export function insertTilesetGapInDocument(
+  doc: ProjectDocument,
+  layerId: Id,
+  insertAtSlot?: number,
+): ProjectDocument {
+  const layer = doc.layers[layerId]
+  if (layer === undefined || layer.kind !== 'tilemap') return doc
+  const ensured = ensureTilesetForTilemapLayer(doc, layerId)
+  const ts = ensured.tileset
+  const slots = syncTilesetLayoutSlots(ts.tiles, ts.layoutSlots)
+  const idx =
+    insertAtSlot !== undefined
+      ? Math.max(0, Math.min(slots.length, Math.trunc(insertAtSlot)))
+      : slots.length
+  const nextSlots = [...slots]
+  nextSlots.splice(idx, 0, null)
+
+  return setDocumentTileset(ensured.document, {
+    ...ts,
+    arrangement: 'anywhere',
+    layoutSlots: nextSlots,
+  })
+}
+
+export function removeTilesetGapInDocument(
+  doc: ProjectDocument,
+  layerId: Id,
+  slotIndex: number,
+): ProjectDocument {
+  const layer = doc.layers[layerId]
+  if (layer === undefined || layer.kind !== 'tilemap' || !layer.tilesetId) return doc
+  const ts = doc.tilesets?.[layer.tilesetId]
+  if (ts === undefined || ts.layoutSlots === undefined) return doc
+  if (slotIndex < 0 || slotIndex >= ts.layoutSlots.length) return doc
+  if (ts.layoutSlots[slotIndex] !== null) return doc
+
+  const nextSlots = [...ts.layoutSlots]
+  nextSlots.splice(slotIndex, 1)
+  return setDocumentTileset(doc, {
+    ...ts,
+    layoutSlots: nextSlots,
+  })
+}
+
+export {
+  UNASSIGNED_TILE_INDEX,
+  type TilemapContent,
+  type TilesetArrangement,
+  type TilesetAsset,
+  type TilesetTile,
+}

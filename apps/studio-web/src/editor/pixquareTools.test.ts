@@ -55,18 +55,27 @@ import {
 } from './pixquareTools'
 import {
   applyTilemapCellAssignments,
+  buildTilesetGridCells,
+  clampTilesPerRow,
   convertRasterLayerToTilemap,
+  dedupeTilesetInDocument,
   ensureTilesetForTilemapLayer,
   extractUniqueTilesFromWorking,
   floodFillTileGrid,
   floodFillTileGridWithPlacement,
+  insertTilesetGapInDocument,
+  removeTilesetGapInDocument,
+  reorderTileInTileset,
   resolveSelectedTilesForPlacement,
+  resolveTilesetOrganization,
   selectTileForPlacement,
   stampTileIntoWorking,
   stepTileGridCells,
   tilesetTileToExtractedTile,
   UNASSIGNED_TILE_INDEX,
+  updateTilesetOrganizationInDocument,
 } from './tileset'
+import { decodePxBinary, encodePxBinary } from './pxFormat'
 import {
   buildSpriteSheetJsonMetadata,
   encodeBmpBlob,
@@ -563,5 +572,76 @@ describe('Post-FX, Liquify, RotSprite, Drawing Enhancers, Tileset & Extended Exp
     expect(syncedCel.tilemapContent?.tileIndices[0]).toBe(UNASSIGNED_TILE_INDEX)
     expect(syncedCel.tilemapContent?.tileIndices[4]).toBe(2)
     expect(syncedCel.tilemapContent?.tileIndices[5]).toBe(0)
+  })
+
+  it('supports Tileset naming, Packed vs Anywhere gap layout, Tiles per row, and .px roundtrip (TIL-ORG-001)', () => {
+    const base = createEditorDocument(24, 8, 'TilesetOrg')
+    const added = addLayer(base.document, {
+      name: 'World',
+      kind: 'tilemap',
+      tilemapConfig: { tileWidth: 8, tileHeight: 8, wrapEdges: true, syncMatchingTiles: false },
+    })
+    const layerId = added.rootLayerIds[added.rootLayerIds.length - 1]!
+    const cel = findCel(added, layerId, added.activeFrameId)!
+    const w = createWorkingFromImmutable(cel.buffer)
+    w.writeByte(1 * 24 + 1, 2)
+    w.writeByte(1 * 24 + 9, 3)
+    w.writeByte(1 * 24 + 17, 4)
+    const withBuf = {
+      ...added,
+      cels: { ...added.cels, [cel.id]: { ...cel, buffer: commitWorkingBuffer(w) } },
+    }
+
+    // Rename, clamp tilesPerRow, and verify default Packed resolution
+    let orgDoc = updateTilesetOrganizationInDocument(withBuf, layerId, {
+      name: '  Dungeon Floor  ',
+      tilesPerRow: 20,
+    })
+    const org1 = resolveTilesetOrganization(orgDoc, layerId)
+    expect(org1.name).toBe('Dungeon Floor')
+    expect(org1.tilesPerRow).toBe(16)
+    expect(org1.arrangement).toBe('packed')
+    expect(clampTilesPerRow(0)).toBe(1)
+
+    // Blank name keeps existing non-empty fallback
+    orgDoc = updateTilesetOrganizationInDocument(orgDoc, layerId, { name: '   ', tilesPerRow: 2 })
+    expect(resolveTilesetOrganization(orgDoc, layerId).name).toBe('Dungeon Floor')
+    expect(resolveTilesetOrganization(orgDoc, layerId).tilesPerRow).toBe(2)
+
+    // Switch to Anywhere & insert gap after tile 0
+    orgDoc = updateTilesetOrganizationInDocument(orgDoc, layerId, { arrangement: 'anywhere' })
+    orgDoc = insertTilesetGapInDocument(orgDoc, layerId, 1)
+    const tsId = orgDoc.layers[layerId]!.tilesetId!
+    const ts = orgDoc.tilesets![tsId]!
+    expect(ts.arrangement).toBe('anywhere')
+    expect(ts.layoutSlots).toEqual([0, null, 1, 2])
+
+    const extracted = ts.tiles.map((t, idx) => tilesetTileToExtractedTile(t, idx, orgDoc, 8, 8))
+    const anywhereCells = buildTilesetGridCells(extracted, ts.arrangement, ts.layoutSlots, ts.tiles)
+    expect(anywhereCells.map((c) => (c.kind === 'gap' ? 'gap' : c.tileIndex))).toEqual([0, 'gap', 1, 2])
+
+    // .px binary roundtrip preserves name, tilesPerRow, arrangement, and gap layoutSlots
+    const pxBytes = encodePxBinary(orgDoc)
+    const decoded = decodePxBinary(pxBytes, 'tileset-org.px')
+    const decodedLayer = Object.values(decoded.layers).find((l) => l.kind === 'tilemap')!
+    const decodedTs = decoded.tilesets![decodedLayer.tilesetId!]!
+    expect(decodedTs.name).toBe('Dungeon Floor')
+    expect(decodedTs.tilesPerRow).toBe(2)
+    expect(decodedTs.arrangement).toBe('anywhere')
+    expect(decodedTs.layoutSlots).toEqual([0, null, 1, 2])
+
+    // Reordering and deduping preserves arrangement & valid layoutSlots
+    const reordered = reorderTileInTileset(orgDoc, tsId, 0, 1)
+    expect(reordered.tilesets![tsId]!.layoutSlots).toEqual([null, 1, 0, 2])
+    const deduped = dedupeTilesetInDocument(reordered, layerId).document
+    expect(deduped.tilesets![tsId]!.name).toBe('Dungeon Floor')
+    expect(deduped.tilesets![tsId]!.tilesPerRow).toBe(2)
+
+    // Removing the gap and switching back to Packed clears gaps
+    const gapRemoved = removeTilesetGapInDocument(orgDoc, layerId, 1)
+    expect(gapRemoved.tilesets![tsId]!.layoutSlots).toEqual([0, 1, 2])
+    const packed = updateTilesetOrganizationInDocument(gapRemoved, layerId, { arrangement: 'packed' })
+    expect(packed.tilesets![tsId]!.arrangement).toBe('packed')
+    expect(packed.tilesets![tsId]!.layoutSlots).toBeUndefined()
   })
 })

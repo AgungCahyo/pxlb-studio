@@ -98,4 +98,43 @@ describe('document invariants', () => {
     }
     expect(validateDocument(badPaletteIndex).map((item) => item.code)).toContain('PALETTE_INDEX')
   })
+
+  it('validates tileset name, tilesPerRow, arrangement, and layoutSlots', () => {
+    const doc = createDocument({ idFactory: createDeterministicIdFactory(260) })
+    const valid: ProjectDocument = {
+      ...doc,
+      tilesets: {
+        ts1: {
+          id: 'ts1',
+          name: 'Terrain',
+          tileWidth: 8,
+          tileHeight: 8,
+          tiles: [
+            { id: 0, pixels: '' },
+            { id: 1, pixels: '' },
+          ],
+          tilesPerRow: 4,
+          arrangement: 'anywhere',
+          layoutSlots: [0, null, 1],
+        },
+      },
+    }
+    expect(validateDocument(valid)).toEqual([])
+
+    const invalid: ProjectDocument = {
+      ...valid,
+      tilesets: {
+        ts1: {
+          ...valid.tilesets!.ts1!,
+          name: '   ',
+          tilesPerRow: 0,
+          layoutSlots: [0, 99, 0],
+        },
+      },
+    }
+    const codes = validateDocument(invalid).map((item) => item.code)
+    expect(codes).toContain('TILESET_NAME')
+    expect(codes).toContain('TILESET_COLUMNS')
+    expect(codes).toContain('TILESET_LAYOUT_SLOT')
+  })
 })

@@ -62,14 +62,20 @@ import {
   type PostProcessEffect,
 } from '../../pixquareTools'
 import {
+  buildTilesetGridCells,
   cleanEmptyTilesInDocument,
   dedupeTilesetInDocument,
   ensureTilesetForTilemapLayer,
   exportTilesetPngBlob,
   extractUniqueTilesFromWorking,
   importTilesetFromRgba,
+  insertTilesetGapInDocument,
+  removeTilesetGapInDocument,
   reorderTileInTileset,
+  resolveTilesetOrganization,
+  syncTilesetLayoutSlots,
   tilesetTileToExtractedTile,
+  updateTilesetOrganizationInDocument,
   type ExtractedTile,
   type TilePlacementMode,
 } from '../../tileset'
@@ -431,6 +437,10 @@ export function SecondaryToolsModalStack({
   handleImportSpriteSheet,
 }: SecondaryToolsModalStackProps) {
   const activeLayer = documentModel.layers[snapshot.activeLayerId]
+  const tilesetOrg = useMemo(
+    () => resolveTilesetOrganization(documentModel, activeLayer?.id),
+    [documentModel, activeLayer?.id],
+  )
 
   const histogramBins = useMemo(
     () =>
@@ -948,6 +958,11 @@ export function SecondaryToolsModalStack({
         activeTile={activeTile}
         selectedTileIds={[...selectedTileIds]}
         placementMode={tilePlacementMode}
+        tilesetName={tilesetOrg.name}
+        arrangement={tilesetOrg.arrangement}
+        tilesPerRow={tilesetOrg.tilesPerRow}
+        {...(tilesetOrg.layoutSlots !== undefined ? { layoutSlots: tilesetOrg.layoutSlots } : {})}
+        {...(tilesetOrg.assetTiles !== undefined ? { assetTiles: tilesetOrg.assetTiles } : {})}
         tileToolMode={tileToolMode}
         autoNewTiles={autoNewTiles}
         indicesStartAtZero={Boolean(prefs.indicesStartAtZero)}
@@ -982,6 +997,48 @@ export function SecondaryToolsModalStack({
           }
         }}
         onChangePlacementMode={setTilePlacementMode}
+        onRenameTileset={(nextName) => {
+          if (activeLayer === undefined || activeLayer.kind !== 'tilemap') return
+          const current = historyRef.current.present
+          const nextDoc = updateTilesetOrganizationInDocument(current.document, activeLayer.id, {
+            name: nextName,
+          })
+          commitDocument({ ...current, document: nextDoc }, `Rename tileset to "${nextName}"`)
+        }}
+        onChangeArrangement={(nextArrangement) => {
+          if (activeLayer === undefined || activeLayer.kind !== 'tilemap') return
+          const current = historyRef.current.present
+          const nextDoc = updateTilesetOrganizationInDocument(current.document, activeLayer.id, {
+            arrangement: nextArrangement,
+          })
+          commitDocument(
+            { ...current, document: nextDoc },
+            `Tileset arrangement: ${nextArrangement === 'packed' ? 'Packed' : 'Anywhere'}`,
+          )
+        }}
+        onChangeTilesPerRow={(nextCols) => {
+          if (activeLayer === undefined || activeLayer.kind !== 'tilemap') return
+          const current = historyRef.current.present
+          const nextDoc = updateTilesetOrganizationInDocument(current.document, activeLayer.id, {
+            tilesPerRow: nextCols,
+          })
+          commitDocument(
+            { ...current, document: nextDoc },
+            `Tileset columns: ${nextCols} per row`,
+          )
+        }}
+        onInsertGap={(afterSlotIndex) => {
+          if (activeLayer === undefined || activeLayer.kind !== 'tilemap') return
+          const current = historyRef.current.present
+          const nextDoc = insertTilesetGapInDocument(current.document, activeLayer.id, afterSlotIndex)
+          commitDocument({ ...current, document: nextDoc }, 'Insert tileset gap')
+        }}
+        onRemoveGap={(slotIndex) => {
+          if (activeLayer === undefined || activeLayer.kind !== 'tilemap') return
+          const current = historyRef.current.present
+          const nextDoc = removeTilesetGapInDocument(current.document, activeLayer.id, slotIndex)
+          commitDocument({ ...current, document: nextDoc }, 'Remove tileset gap')
+        }}
         onReorderTile={(tileId, delta) => {
           if (activeLayer === undefined || activeLayer.kind !== 'tilemap') return
           const ensured = ensureTilesetForTilemapLayer(documentModel, activeLayer.id)
@@ -1007,9 +1064,15 @@ export function SecondaryToolsModalStack({
           if (activeLayer === undefined || activeLayer.kind !== 'tilemap') return
           const ensured = ensureTilesetForTilemapLayer(documentModel, activeLayer.id)
           const nextTileId = ensured.tileset.tiles.reduce((m, t) => Math.max(m, t.id), -1) + 1
+          const nextTiles = [...ensured.tileset.tiles, { id: nextTileId, pixels: '' }]
+          const nextSlots =
+            ensured.tileset.arrangement === 'anywhere' || ensured.tileset.layoutSlots !== undefined
+              ? syncTilesetLayoutSlots(nextTiles, ensured.tileset.layoutSlots)
+              : undefined
           const updatedTileset = {
             ...ensured.tileset,
-            tiles: [...ensured.tileset.tiles, { id: nextTileId, pixels: '' }],
+            tiles: nextTiles,
+            ...(nextSlots !== undefined ? { layoutSlots: nextSlots } : {}),
           }
           const nextDoc = setDocumentTileset(ensured.document, updatedTileset)
           commitDocument({ ...historyRef.current.present, document: nextDoc }, 'Add empty tileset tile')
@@ -1036,9 +1099,15 @@ export function SecondaryToolsModalStack({
             )
             if (srcTile !== undefined) {
               const nextTileId = ensured.tileset.tiles.reduce((m, t) => Math.max(m, t.id), -1) + 1
+              const nextTiles = [...ensured.tileset.tiles, { ...srcTile, id: nextTileId }]
+              const nextSlots =
+                ensured.tileset.arrangement === 'anywhere' || ensured.tileset.layoutSlots !== undefined
+                  ? syncTilesetLayoutSlots(nextTiles, ensured.tileset.layoutSlots)
+                  : undefined
               const nextTileset = {
                 ...ensured.tileset,
-                tiles: [...ensured.tileset.tiles, { ...srcTile, id: nextTileId }],
+                tiles: nextTiles,
+                ...(nextSlots !== undefined ? { layoutSlots: nextSlots } : {}),
               }
               const nextDoc = setDocumentTileset(ensured.document, nextTileset)
               commitDocument({ ...historyRef.current.present, document: nextDoc }, 'Duplicate tileset tile')
@@ -1130,8 +1199,26 @@ export function SecondaryToolsModalStack({
             })
         }}
         onExportTileset={() => {
-          void exportTilesetPngBlob([...tilesetTiles], documentModel).then((blob) => {
-            downloadBlob(blob, pngFilename(documentModel.meta.title, '-tileset'))
+          const gridCells =
+            tilesetOrg.arrangement === 'anywhere'
+              ? buildTilesetGridCells(
+                  [...tilesetTiles],
+                  tilesetOrg.arrangement,
+                  tilesetOrg.layoutSlots,
+                  tilesetOrg.assetTiles,
+                )
+              : undefined
+          void exportTilesetPngBlob(
+            [...tilesetTiles],
+            documentModel,
+            tilesetOrg.tilesPerRow,
+            gridCells,
+          ).then((blob) => {
+            const safeSlug = tilesetOrg.name
+              .toLowerCase()
+              .replace(/[^a-z0-9_-]+/g, '-')
+              .replace(/^-|-$/g, '')
+            downloadBlob(blob, pngFilename(safeSlug || documentModel.meta.title, '-tileset'))
             notify(`Exported ${tilesetTiles.length}-tile tileset PNG`)
           })
         }}

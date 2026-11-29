@@ -14,6 +14,7 @@ import {
   type ProjectDocument,
   type ReferenceLayerConfig,
   type TilemapContent,
+  type TilesetArrangement,
   type TilesetAsset,
   type TilesetTile,
 } from '@pxlb/document'
@@ -1067,6 +1068,20 @@ export function encodePxBinary(doc: ProjectDocument): Uint8Array {
     }
     tsw.writeU16(ts.tilesPerRow ?? 6)
     writeRgbaTagColor(tsw, ts.gridColor ?? '#000000')
+    if (ts.arrangement === 'anywhere' || ts.layoutSlots !== undefined) {
+      const idToDense = new Map<number, number>()
+      ts.tiles.forEach((tile, denseIdx) => idToDense.set(tile.id, denseIdx))
+      const slots = ts.layoutSlots ?? ts.tiles.map((_, idx) => idx)
+      tsw.writeU8(ts.arrangement === 'anywhere' ? 1 : 0)
+      tsw.writeU16(slots.length)
+      for (const slot of slots) {
+        if (slot === null) {
+          tsw.writeU16(UNASSIGNED_TILE_INDEX)
+        } else {
+          tsw.writeU16(idToDense.get(slot) ?? UNASSIGNED_TILE_INDEX)
+        }
+      }
+    }
     const content = tsw.toUint8Array()
     // Tileset header (32 bytes)
     w.writeU32(content.length)
@@ -1575,6 +1590,29 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
       }
       const tilesPerRow = tsc.remaining >= 2 ? tsc.readU16(6) : 6
       const gridRgba = tsc.remaining >= 4 ? readRgbaTagColor(tsc) : { r: 0, g: 0, b: 0, a: 255 }
+      let arrangement: TilesetArrangement | undefined
+      let layoutSlots: (number | null)[] | undefined
+      if (tsc.remaining >= 3) {
+        arrangement = tsc.readU8(0) === 1 ? 'anywhere' : 'packed'
+        const slotCount = tsc.readU16(0)
+        const rawSlots: (number | null)[] = []
+        const seenSlotIds = new Set<number>()
+        for (let s = 0; s < slotCount && tsc.remaining >= 2; s += 1) {
+          const val = tsc.readU16(UNASSIGNED_TILE_INDEX)
+          if (val === UNASSIGNED_TILE_INDEX || val >= tiles.length || seenSlotIds.has(val)) {
+            rawSlots.push(null)
+          } else {
+            seenSlotIds.add(val)
+            rawSlots.push(val)
+          }
+        }
+        if (arrangement === 'anywhere') {
+          for (let t = 0; t < tiles.length; t += 1) {
+            if (!seenSlotIds.has(t)) rawSlots.push(t)
+          }
+          layoutSlots = rawSlots
+        }
+      }
       tilesets[id] = {
         id,
         name,
@@ -1582,6 +1620,8 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
         tileHeight,
         tiles,
         tilesPerRow,
+        ...(arrangement !== undefined ? { arrangement } : {}),
+        ...(layoutSlots !== undefined ? { layoutSlots } : {}),
         gridColor: rgbToHex(gridRgba.r, gridRgba.g, gridRgba.b),
       }
     }

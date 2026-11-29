@@ -1,7 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { ProjectDocument, TilemapLayerConfig } from '@pxlb/document'
+import type { ProjectDocument, TilemapLayerConfig, TilesetArrangement, TilesetTile } from '@pxlb/document'
 import { Icon } from '../icons'
-import { type ExtractedTile, type TilePlacementMode } from '../tileset'
+import {
+  buildTilesetGridCells,
+  clampTilesPerRow,
+  DEFAULT_TILESET_COLUMNS,
+  MAX_TILESET_COLUMNS,
+  MIN_TILESET_COLUMNS,
+  sanitizeTilesetName,
+  type ExtractedTile,
+  type TilePlacementMode,
+} from '../tileset'
 import { formatDisplayIndex } from '../config/workspaceDefaults'
 import { hexToRgb } from '../model'
 
@@ -13,6 +22,11 @@ interface TilesetPanelProps {
   readonly activeTile: ExtractedTile | null
   readonly selectedTileIds?: readonly string[]
   readonly placementMode?: TilePlacementMode
+  readonly tilesetName?: string
+  readonly arrangement?: TilesetArrangement
+  readonly tilesPerRow?: number
+  readonly layoutSlots?: readonly (number | null)[]
+  readonly assetTiles?: readonly TilesetTile[]
   readonly tileToolMode: TileToolMode
   readonly autoNewTiles: boolean
   readonly indicesStartAtZero?: boolean
@@ -22,6 +36,11 @@ interface TilesetPanelProps {
   readonly onSelectTile: (tile: ExtractedTile) => void
   readonly onSelectTiles?: (tileIds: readonly string[]) => void
   readonly onChangePlacementMode?: (mode: TilePlacementMode) => void
+  readonly onRenameTileset?: (name: string) => void
+  readonly onChangeArrangement?: (mode: TilesetArrangement) => void
+  readonly onChangeTilesPerRow?: (cols: number) => void
+  readonly onInsertGap?: (afterSlotIndex?: number) => void
+  readonly onRemoveGap?: (slotIndex: number) => void
   readonly onReorderTile?: (tileId: string, delta: -1 | 1) => void
   readonly onToggleAutoNewTiles: (val: boolean) => void
   readonly onUpdateConfig: (cfg: TilemapLayerConfig) => void
@@ -75,6 +94,11 @@ export function TilesetPanel({
   activeTile,
   selectedTileIds = [],
   placementMode = 'single',
+  tilesetName = 'Tileset',
+  arrangement = 'packed',
+  tilesPerRow = DEFAULT_TILESET_COLUMNS,
+  layoutSlots,
+  assetTiles,
   tileToolMode,
   autoNewTiles,
   indicesStartAtZero = false,
@@ -84,6 +108,11 @@ export function TilesetPanel({
   onSelectTile,
   onSelectTiles,
   onChangePlacementMode,
+  onRenameTileset,
+  onChangeArrangement,
+  onChangeTilesPerRow,
+  onInsertGap,
+  onRemoveGap,
   onReorderTile,
   onToggleAutoNewTiles,
   onUpdateConfig,
@@ -96,22 +125,45 @@ export function TilesetPanel({
   onClose,
 }: TilesetPanelProps) {
   const [multiPick, setMultiPick] = useState(false)
+  const [renaming, setRenaming] = useState(false)
+  const [nameDraft, setNameDraft] = useState(tilesetName)
+  const [colsDraft, setColsDraft] = useState(String(clampTilesPerRow(tilesPerRow)))
   const [position, setPosition] = useState<{ x: number; y: number } | null>(null)
   const [dimWidthDraft, setDimWidthDraft] = useState(String(config.tileWidth))
   const [dimHeightDraft, setDimHeightDraft] = useState(String(config.tileHeight))
   const dragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null)
   const importInputRef = useRef<HTMLInputElement | null>(null)
+  const nameInputRef = useRef<HTMLInputElement | null>(null)
 
   useEffect(() => {
     setDimWidthDraft(String(config.tileWidth))
     setDimHeightDraft(String(config.tileHeight))
   }, [config.tileWidth, config.tileHeight])
 
+  useEffect(() => {
+    if (!renaming) {
+      setNameDraft(tilesetName)
+    }
+  }, [tilesetName, renaming])
+
+  useEffect(() => {
+    setColsDraft(String(clampTilesPerRow(tilesPerRow)))
+  }, [tilesPerRow])
+
+  useEffect(() => {
+    if (renaming) {
+      nameInputRef.current?.focus()
+      nameInputRef.current?.select()
+    }
+  }, [renaming])
+
   if (!open) return null
 
   const activeSig = activeTile ? activeTile.signature : ''
   const selectedIdSet = new Set(selectedTileIds)
   const activeIdx = activeTile ? tiles.findIndex((t) => t.id === activeTile.id) : -1
+  const resolvedCols = clampTilesPerRow(tilesPerRow)
+  const gridCells = buildTilesetGridCells(tiles, arrangement, layoutSlots, assetTiles)
 
   function commitTileDimensions(nextWStr: string, nextHStr: string) {
     const parsedW = Math.max(1, Math.min(256, Math.round(Number(nextWStr) || config.tileWidth)))
@@ -120,6 +172,23 @@ export function TilesetPanel({
     setDimHeightDraft(String(parsedH))
     if (parsedW !== config.tileWidth || parsedH !== config.tileHeight) {
       onUpdateConfig({ ...config, tileWidth: parsedW, tileHeight: parsedH })
+    }
+  }
+
+  function commitTilesetName() {
+    const cleaned = sanitizeTilesetName(nameDraft, tilesetName)
+    setNameDraft(cleaned)
+    setRenaming(false)
+    if (cleaned !== tilesetName) {
+      onRenameTileset?.(cleaned)
+    }
+  }
+
+  function commitTilesPerRow(rawStr: string) {
+    const parsed = clampTilesPerRow(Number(rawStr) || resolvedCols)
+    setColsDraft(String(parsed))
+    if (parsed !== resolvedCols) {
+      onChangeTilesPerRow?.(parsed)
     }
   }
 
@@ -175,6 +244,84 @@ export function TilesetPanel({
           <Icon name="chevron" />
         </button>
       </header>
+
+      <div className="tileset-name-bar">
+        {renaming ? (
+          <form
+            className="tileset-name-form"
+            onSubmit={(e) => {
+              e.preventDefault()
+              commitTilesetName()
+            }}
+          >
+            <input
+              ref={nameInputRef}
+              type="text"
+              className="tileset-name-input"
+              data-testid="tileset-name-input"
+              aria-label="Tileset name"
+              maxLength={64}
+              value={nameDraft}
+              onChange={(e) => setNameDraft(e.target.value)}
+              onBlur={commitTilesetName}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  setNameDraft(tilesetName)
+                  setRenaming(false)
+                }
+              }}
+            />
+            <button
+              type="submit"
+              className="mini-button active"
+              data-testid="tileset-name-confirm"
+              aria-label="Confirm tileset name"
+              onMouseDown={(e) => e.preventDefault()}
+            >
+              <Icon name="check" />
+            </button>
+          </form>
+        ) : (
+          <>
+            <span
+              className="tileset-name-label"
+              data-testid="tileset-name"
+              title={tilesetName}
+              onDoubleClick={() => {
+                if (onRenameTileset) {
+                  setNameDraft(tilesetName)
+                  setRenaming(true)
+                }
+              }}
+            >
+              {tilesetName}
+            </span>
+            {onRenameTileset ? (
+              <button
+                type="button"
+                className="mini-button"
+                data-testid="tileset-rename-btn"
+                aria-label="Rename tileset"
+                title="Rename tileset"
+                onClick={() => {
+                  setNameDraft(tilesetName)
+                  setRenaming(true)
+                }}
+              >
+                <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+                  <path
+                    d="M11.7 2.3a1 1 0 0 1 1.4 0l.6.6a1 1 0 0 1 0 1.4l-7.2 7.2-2.6.6.6-2.6 7.2-7.2z"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.35"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </button>
+            ) : null}
+          </>
+        )}
+      </div>
 
       <div className="tileset-toolbar">
         {(
@@ -257,11 +404,105 @@ export function TilesetPanel({
         </div>
       ) : null}
 
-      <div className="tileset-grid">
-        {tiles.length === 0 ? (
+      {(onChangeArrangement || onChangeTilesPerRow) ? (
+        <div className="tileset-org-row">
+          {onChangeArrangement ? (
+            <div className="tileset-arrangement-group" role="group" aria-label="Tileset arrangement">
+              {(
+                [
+                  ['packed', 'Packed'],
+                  ['anywhere', 'Anywhere'],
+                ] as const
+              ).map(([mode, label]) => (
+                <button
+                  key={mode}
+                  type="button"
+                  aria-pressed={arrangement === mode}
+                  className={`mini-toggle ${arrangement === mode ? 'active' : ''}`}
+                  data-testid={`tileset-arrangement-${mode}`}
+                  onClick={() => onChangeArrangement(mode)}
+                >
+                  {label}
+                </button>
+              ))}
+              {arrangement === 'anywhere' && onInsertGap ? (
+                <button
+                  type="button"
+                  className="mini-toggle"
+                  data-testid="tileset-add-gap"
+                  title="Insert empty alignment gap after selected tile (or at end)"
+                  onClick={() => {
+                    const activeSlot = activeTile
+                      ? gridCells.findIndex(
+                          (cell) => cell.kind === 'tile' && cell.tile.id === activeTile.id,
+                        )
+                      : -1
+                    onInsertGap(activeSlot >= 0 ? activeSlot + 1 : undefined)
+                  }}
+                >
+                  + Gap
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+          {onChangeTilesPerRow ? (
+            <label className="tileset-cols-field" title="Tiles per row">
+              <span>Cols</span>
+              <input
+                type="number"
+                min={MIN_TILESET_COLUMNS}
+                max={MAX_TILESET_COLUMNS}
+                data-testid="tileset-tiles-per-row"
+                aria-label="Tiles per row"
+                value={colsDraft}
+                onChange={(e) => {
+                  const val = e.target.value
+                  setColsDraft(val)
+                  if (/^\d+$/.test(val.trim())) {
+                    const clamped = clampTilesPerRow(Number(val))
+                    if (clamped !== resolvedCols) {
+                      onChangeTilesPerRow(clamped)
+                    }
+                  }
+                }}
+                onBlur={() => commitTilesPerRow(colsDraft)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') commitTilesPerRow(colsDraft)
+                }}
+              />
+            </label>
+          ) : null}
+        </div>
+      ) : null}
+
+      <div
+        className="tileset-grid"
+        data-testid="tileset-grid"
+        data-arrangement={arrangement}
+        data-columns={resolvedCols}
+        style={{ gridTemplateColumns: `repeat(${resolvedCols}, minmax(0, 1fr))` }}
+      >
+        {gridCells.length === 0 ? (
           <p className="panel-note">No non-empty tiles on canvas yet. Draw on tilemap or click + Empty.</p>
         ) : (
-          tiles.map((tile, tIdx) => {
+          gridCells.map((cell) => {
+            if (cell.kind === 'gap') {
+              return (
+                <button
+                  key={`gap-${cell.slotIndex}`}
+                  type="button"
+                  className="tile-gap-slot"
+                  data-testid={`tileset-gap-${cell.slotIndex}`}
+                  title="Empty alignment gap (click to remove)"
+                  aria-label={`Remove empty gap at slot ${cell.slotIndex + 1}`}
+                  onClick={() => onRemoveGap?.(cell.slotIndex)}
+                >
+                  ×
+                </button>
+              )
+            }
+            const tile = cell.tile
+            const tIdx = cell.tileIndex
             const isSelected =
               selectedIdSet.size > 0
                 ? selectedIdSet.has(tile.id)

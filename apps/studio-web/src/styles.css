@@ -4746,12 +4746,53 @@ button:disabled {
   position: fixed;
   right: calc(54px + var(--layers-right-offset));
   top: 58px;
-  width: min(236px, calc(100vw - 24px - var(--layers-left-offset) - var(--layers-right-offset)));
+  width: min(248px, calc(100vw - 24px - var(--layers-left-offset) - var(--layers-right-offset)));
   max-height: min(68vh, calc(100vh - 96px));
   overflow-y: auto;
   display: flex;
   flex-direction: column;
   z-index: 42;
+}
+
+.tileset-name-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 6px;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--panel-raised) 40%, var(--panel));
+  min-height: 26px;
+}
+
+.tileset-name-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text);
+  cursor: text;
+}
+
+.tileset-name-form {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  width: 100%;
+}
+
+.tileset-name-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 20px;
+  padding: 1px 5px;
+  font-size: 11px;
+  background: var(--viewport-bg);
+  border: 1px solid var(--accent);
+  border-radius: 3px;
+  color: var(--text);
 }
 
 .tileset-toolbar {
@@ -4796,6 +4837,51 @@ button:disabled {
   font-size: 10px;
 }
 
+.tileset-org-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--panel-raised) 35%, var(--panel));
+}
+
+.tileset-arrangement-group {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+}
+
+.tileset-arrangement-group .mini-toggle {
+  min-height: 21px;
+  padding: 0 5px;
+  font-size: 10px;
+}
+
+.tileset-cols-field {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10px;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.tileset-cols-field input[type='number'] {
+  width: 36px;
+  min-height: 21px;
+  padding: 0 3px;
+  text-align: center;
+  background: var(--viewport-bg);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  color: var(--text);
+  font-size: 10px;
+}
+
 .tileset-grid {
   display: grid;
   grid-template-columns: repeat(5, 1fr);
@@ -4803,6 +4889,28 @@ button:disabled {
   padding: 6px;
   max-height: 190px;
   overflow-y: auto;
+}
+
+.tile-gap-slot {
+  aspect-ratio: 1;
+  min-height: 28px;
+  padding: 0;
+  border: 1px dashed var(--border);
+  border-radius: 3px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0.72;
+}
+
+.tile-gap-slot:hover {
+  opacity: 1;
+  border-color: var(--accent);
+  color: var(--text);
 }
 
 .tile-swatch {

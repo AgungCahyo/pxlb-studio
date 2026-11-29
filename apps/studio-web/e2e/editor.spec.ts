@@ -1907,7 +1907,93 @@ test.describe('expectation interface shell', () => {
     await expectPixel(page, 4, 28, BLUE)
     await expectPixel(page, 12, 28, BLUE)
   })
+
+  test('TIL-ORG-001: tileset naming, Packed vs Anywhere gap layout, and Tiles per row persist across reload', async ({
+    page,
+  }) => {
+    await openEditor(page)
+
+    // 1. Add a tilemap layer and paint 3 distinct 8x8 tiles
+    await page.getByTestId('add-layer-types').click()
+    await page.getByTestId('add-layer-tilemap').click()
+    await page.getByTestId('active-color').fill('#e5484d')
+    await clickPixel(page, 4, 4)
+    await page.getByTestId('active-color').fill('#3e63dd')
+    await clickPixel(page, 12, 4)
+    await page.getByTestId('active-color').fill('#30a46c')
+    await clickPixel(page, 20, 4)
+
+    // 2. Open Tileset Panel and rename the tileset
+    await page.getByTestId('additional-tools').click()
+    await page.getByRole('button', { name: 'Tileset Panel' }).click()
+    await expect(page.getByTestId('tileset-name')).toBeVisible()
+    await page.getByTestId('tileset-rename-btn').click()
+    const nameInput = page.getByTestId('tileset-name-input')
+    await nameInput.fill('Dungeon Floor')
+    await nameInput.press('Enter')
+    await expect(page.getByTestId('tileset-name')).toHaveText('Dungeon Floor')
+
+    // 3. Configure Tiles per row = 2 and verify visual 2-column wrap (tile 0 & 1 share row 0, tile 2 wraps to row 1)
+    const colsInput = page.getByTestId('tileset-tiles-per-row')
+    await colsInput.fill('2')
+    await colsInput.press('Enter')
+    await expect(page.getByTestId('tileset-grid')).toHaveAttribute('data-columns', '2')
+    const box0Packed = await page.getByTestId('tileset-tile-0').boundingBox()
+    const box1Packed = await page.getByTestId('tileset-tile-1').boundingBox()
+    const box2Packed = await page.getByTestId('tileset-tile-2').boundingBox()
+    expect(box0Packed).not.toBeNull()
+    expect(box1Packed).not.toBeNull()
+    expect(box2Packed).not.toBeNull()
+    expect(Math.abs(box0Packed!.y - box1Packed!.y)).toBeLessThan(2)
+    expect(box2Packed!.y).toBeGreaterThan(box0Packed!.y + 10)
+
+    // 4. Switch to Anywhere arrangement and insert an alignment gap after Tile #1
+    await page.getByTestId('tileset-arrangement-anywhere').click()
+    await expect(page.getByTestId('tileset-arrangement-anywhere')).toHaveAttribute('aria-pressed', 'true')
+    await page.getByTestId('tileset-tile-0').click()
+    await page.getByTestId('tileset-add-gap').click()
+    const gapSlot = page.getByTestId('tileset-gap-1')
+    await expect(gapSlot).toBeVisible()
+
+    // With gap at slot 1 and 2 cols, tile 1 moves down onto row 1 alongside tile 2
+    const box0Gap = await page.getByTestId('tileset-tile-0').boundingBox()
+    const box1Gap = await page.getByTestId('tileset-tile-1').boundingBox()
+    const boxGap = await gapSlot.boundingBox()
+    expect(Math.abs(box0Gap!.y - boxGap!.y)).toBeLessThan(2)
+    expect(box1Gap!.y).toBeGreaterThan(box0Gap!.y + 10)
+
+    // 5. Save to IndexedDB Gallery, reload, reopen saved artwork from Gallery, activate tilemap layer if needed, and verify state persisted
+    await page.getByTestId('save-project').click()
+    await expect(page.locator('.toast-banner')).toContainText('to Gallery')
+    await page.reload()
+    await page.getByTestId('editor-canvas').waitFor({ state: 'visible' })
+    await page.getByTestId('back').click()
+    await expect(page.getByTestId('gallery-overlay')).toBeVisible()
+    await page.locator('.gallery-card .gallery-thumb-btn').first().click()
+    await expect(page.getByTestId('gallery-overlay')).toHaveCount(0)
+
+    const tilemapRow = page.locator('.layer-row', { hasText: 'Tilemap' }).first()
+    await tilemapRow.waitFor({ state: 'visible' })
+    if (!(await tilemapRow.evaluate((el) => el.classList.contains('active')))) {
+      await tilemapRow.click()
+    }
+
+    await page.getByTestId('additional-tools').click()
+    await page.getByRole('button', { name: 'Tileset Panel' }).click()
+
+    await expect(page.getByTestId('tileset-name')).toHaveText('Dungeon Floor')
+    await expect(page.getByTestId('tileset-tiles-per-row')).toHaveValue('2')
+    await expect(page.getByTestId('tileset-arrangement-anywhere')).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByTestId('tileset-gap-1')).toBeVisible()
+
+    // 6. Remove gap slot directly and switch back to Packed mode
+    await page.getByTestId('tileset-gap-1').click()
+    await expect(page.getByTestId('tileset-gap-1')).toHaveCount(0)
+    await page.getByTestId('tileset-arrangement-packed').click()
+    await expect(page.getByTestId('tileset-arrangement-packed')).toHaveAttribute('aria-pressed', 'true')
+  })
 })
+
 
 
 

@@ -134,11 +134,29 @@ export function validateDocument(doc: ProjectDocument): ValidationIssue[] {
       if (key !== tileset.id) {
         issues.push(issue('TILESET_KEY', path, 'Tileset key must equal tileset.id'))
       }
+      if (typeof tileset.name !== 'string' || tileset.name.trim().length === 0) {
+        issues.push(issue('TILESET_NAME', `${path}.name`, 'Tileset name must not be empty'))
+      }
       if (!Number.isInteger(tileset.tileWidth) || tileset.tileWidth <= 0) {
         issues.push(issue('TILESET_WIDTH', `${path}.tileWidth`, 'tileWidth must be a positive integer'))
       }
       if (!Number.isInteger(tileset.tileHeight) || tileset.tileHeight <= 0) {
         issues.push(issue('TILESET_HEIGHT', `${path}.tileHeight`, 'tileHeight must be a positive integer'))
+      }
+      if (
+        tileset.tilesPerRow !== undefined &&
+        (!Number.isInteger(tileset.tilesPerRow) || tileset.tilesPerRow < 1 || tileset.tilesPerRow > 64)
+      ) {
+        issues.push(issue('TILESET_COLUMNS', `${path}.tilesPerRow`, 'tilesPerRow must be an integer between 1 and 64'))
+      }
+      if (
+        tileset.arrangement !== undefined &&
+        tileset.arrangement !== 'packed' &&
+        tileset.arrangement !== 'anywhere'
+      ) {
+        issues.push(
+          issue('TILESET_ARRANGEMENT', `${path}.arrangement`, 'arrangement must be packed or anywhere'),
+        )
       }
       const seenTileIds = new Set<number>()
       tileset.tiles.forEach((tile, idx) => {
@@ -150,6 +168,29 @@ export function validateDocument(doc: ProjectDocument): ValidationIssue[] {
         }
         seenTileIds.add(tile.id)
       })
+      if (tileset.layoutSlots !== undefined) {
+        const seenSlotIds = new Set<number>()
+        for (let idx = 0; idx < tileset.layoutSlots.length; idx += 1) {
+          const slot = tileset.layoutSlots[idx]
+          if (slot === null) continue
+          if (
+            typeof slot !== 'number' ||
+            !Number.isInteger(slot) ||
+            !seenTileIds.has(slot) ||
+            seenSlotIds.has(slot)
+          ) {
+            issues.push(
+              issue(
+                'TILESET_LAYOUT_SLOT',
+                `${path}.layoutSlots[${idx}]`,
+                'layoutSlots entry must be null or a unique tile id in tileset.tiles',
+              ),
+            )
+            break
+          }
+          seenSlotIds.add(slot)
+        }
+      }
     }
   }
 

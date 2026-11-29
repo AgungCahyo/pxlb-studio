@@ -950,6 +950,9 @@ export function setDocumentTileset(
     [tileset.id]: {
       ...tileset,
       tiles: tileset.tiles.map((t) => ({ ...t })),
+      ...(tileset.layoutSlots !== undefined
+        ? { layoutSlots: [...tileset.layoutSlots] }
+        : {}),
     },
   }
   return finalize(next)
