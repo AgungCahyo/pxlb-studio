@@ -101,7 +101,6 @@ import {
   updateTilesetOrganizationInDocument,
 } from './tileset'
 import { decodePngRgbaBytes, decodeZipArchive, encodeRgbaPngBytes } from './formats'
-import { decodePxBinary, encodePxBinary } from './pxFormat'
 import {
   buildSpriteSheetJsonMetadata,
   encodeBmpBlob,

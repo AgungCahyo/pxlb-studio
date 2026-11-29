@@ -412,6 +412,7 @@ export default function App() {
     handleReducePaletteColors,
     handleRemoveUnusedPaletteColors,
     handleClearPalette,
+    handleApplyPalettePlacement,
   } = usePaletteController({
     documentModel,
     activeColor: ws.activeColor,

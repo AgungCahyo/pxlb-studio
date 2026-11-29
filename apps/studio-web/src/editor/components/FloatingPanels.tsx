@@ -689,9 +689,9 @@ interface PalettePanelProps {
   readonly activeColor: string
   readonly shadingMode: ShadingMode
   readonly paletteLocked?: boolean
-  readonly arrangement?: PaletteArrangement
-  readonly gridColumns?: number
-  readonly layoutSlots?: readonly (string | null)[]
+  readonly arrangement?: PaletteArrangement | undefined
+  readonly gridColumns?: number | undefined
+  readonly layoutSlots?: readonly (string | null)[] | undefined
   readonly width?: number
   readonly onResizeWidth?: (width: number) => void
   readonly onChangeShadingMode: (mode: ShadingMode) => void
@@ -715,7 +715,7 @@ interface PalettePanelProps {
     next: {
       readonly arrangement: PaletteArrangement
       readonly columns: number
-      readonly layoutSlots?: readonly (string | null)[]
+      readonly layoutSlots?: readonly (string | null)[] | undefined
     },
     label?: string,
   ) => void

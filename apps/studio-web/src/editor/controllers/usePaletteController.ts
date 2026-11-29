@@ -246,7 +246,7 @@ export function usePaletteController({
     next: {
       readonly arrangement: PaletteArrangement
       readonly columns: number
-      readonly layoutSlots?: readonly (string | null)[]
+      readonly layoutSlots?: readonly (string | null)[] | undefined
     },
     label?: string,
   ): void {

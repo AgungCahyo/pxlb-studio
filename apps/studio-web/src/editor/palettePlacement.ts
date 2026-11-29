@@ -116,7 +116,7 @@ export function movePalettePlacementSlot(
   }
 
   const target = next[toIndex]
-  if (target === null) {
+  if (target === null || target === undefined) {
     next[toIndex] = moving
     next[fromIndex] = null
     return next

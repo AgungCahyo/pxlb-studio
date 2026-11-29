@@ -6,11 +6,11 @@
 
 | Status | Count | Share |
 | --- | ---: | ---: |
-| PENDING | 22 | 7.0% |
+| PENDING | 21 | 6.7% |
 | IN_PROGRESS | 0 | 0.0% |
 | BLOCKED | 0 | 0.0% |
 | IMPLEMENTED | 275 | 87.6% |
-| VERIFIED | 17 | 5.4% |
+| VERIFIED | 18 | 5.7% |
 | **TOTAL** | **314** | **100.0%** |
 
 ## Complete 314-Feature Tracker
@@ -190,7 +190,7 @@
 | `CLR-GEN-003` | Shading Ramp setup, manual color add & tap-to-reverse | P1 | CLR-PAL-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `CLR-GEN-004` | Drawing tools Shading ramp-shift mode | P1 | CLR-GEN-003, DRW-BRS-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `CLR-ORG-001` | Palette Sorting (8 attributes, Ascending/Descending + Indexed remap) | P1 | CLR-PAL-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
-| `CLR-ORG-002` | Palette Color Placement: Packed vs Anywhere custom board | P1 | CLR-PAL-001 | PENDING | Pending | Pending |
+| `CLR-ORG-002` | Palette Color Placement: Packed vs Anywhere custom board | P1 | CLR-PAL-001 | VERIFIED | [CLR-ORG-002](docs/features/palette/CLR-ORG-002-palette-color-placement.md) | `validation.test.ts:141`, `pixquareTools.test.ts:1139`, Playwright `CLR-ORG-002` (`editor.spec.ts:2336`) |
 | `CLR-ORG-003` | Palette Color Reduction slider (palette-only quantization) | P1 | CLR-PAL-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `CLR-ORG-004` | Remove unused palette colors cleanup | P1 | CLR-PAL-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `CLR-IMP-001` | Lospec palette search by slug, preview & auto-save import | P1 | CLR-PAL-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |

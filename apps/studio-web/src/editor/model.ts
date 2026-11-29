@@ -6239,8 +6239,8 @@ export function reorderPaletteWithRemap(
 
 export interface ApplyPalettePlacementOptions {
   readonly arrangement: PaletteArrangement
-  readonly columns?: number
-  readonly layoutSlots?: readonly (string | null)[]
+  readonly columns?: number | undefined
+  readonly layoutSlots?: readonly (string | null)[] | undefined
 }
 
 /** Apply Packed vs Anywhere palette color placement, keeping indexed8 pixel references safe. */
