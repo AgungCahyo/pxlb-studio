@@ -37,6 +37,7 @@ import {
   type MagicLayerConfig,
   type OffCanvasPixel,
   type Palette,
+  type PaletteArrangement,
   type PixelBuffer,
   type PixelColorMode,
   type ProjectDocument,
@@ -44,6 +45,11 @@ import {
   type TilemapContent,
   type TilemapLayerConfig,
 } from '@pxlb/document'
+import {
+  clampPaletteColumns,
+  resolvePaletteArrangement,
+  syncPaletteLayoutSlots,
+} from './palettePlacement'
 import {
   commitWorkingBuffer,
   convertIndexed8ToRgba8,
@@ -6114,11 +6120,75 @@ export {
 export function replaceDocumentPalette(
   document: ProjectDocument,
   colors: readonly string[],
+  options?: { readonly preservePlacement?: boolean },
 ): ProjectDocument {
-  const normalized = colors.map((c) => c.toLowerCase())
+  const normalized = colors.map((c) => c.toLowerCase()).slice(0, 256)
   if (normalized.length === 0) return document
-  const nextPalette = createPalette(document.palette.id, normalized.slice(0, 256), document.palette.indexed)
+  const preservePlacement = options?.preservePlacement ?? true
+  const prevArrangement = resolvePaletteArrangement(document.palette.arrangement)
+  const layout =
+    preservePlacement && prevArrangement === 'anywhere'
+      ? {
+          arrangement: 'anywhere' as const,
+          columns: clampPaletteColumns(document.palette.columns),
+          layoutSlots: syncPaletteLayoutSlots(normalized, document.palette.layoutSlots),
+        }
+      : {
+          arrangement: 'packed' as const,
+          ...(document.palette.columns !== undefined
+            ? { columns: clampPaletteColumns(document.palette.columns) }
+            : {}),
+        }
+  const nextPalette = createPalette(document.palette.id, normalized, document.palette.indexed, layout)
   return { ...document, palette: nextPalette }
+}
+
+function remapDocumentIndexedCelsForPaletteOrder(
+  document: ProjectDocument,
+  previousColors: readonly string[],
+  nextColors: readonly string[],
+  nextPalette: Palette,
+): ProjectDocument {
+  const remap = new Uint8Array(256)
+  for (let i = 0; i < 256; i += 1) remap[i] = i
+  for (let oldIdx = 0; oldIdx < previousColors.length; oldIdx += 1) {
+    const oldColor = previousColors[oldIdx]
+    if (oldColor === undefined) continue
+    const newIdx = nextColors.findIndex((c) => c.toLowerCase() === oldColor.toLowerCase())
+    if (newIdx >= 0) remap[oldIdx] = newIdx
+  }
+
+  let nextDoc: ProjectDocument = { ...document, palette: nextPalette }
+  let orderChanged = false
+  for (let i = 0; i < previousColors.length; i += 1) {
+    if (remap[i] !== i) {
+      orderChanged = true
+      break
+    }
+  }
+  if (!orderChanged) return nextDoc
+
+  for (const cel of Object.values(document.cels)) {
+    if (cel.buffer.kind !== 'indexed8') continue
+    const working = createWorkingFromImmutable(cel.buffer)
+    const total = working.width * working.height
+    for (let p = 0; p < total; p += 1) {
+      const oldVal = working.readByte(p)
+      const mapped = remap[oldVal] ?? oldVal
+      if (mapped !== oldVal) working.writeByte(p, mapped)
+    }
+    const remappedOffCanvas = cel.offCanvasPixels?.map((pixel) => ({
+      x: pixel.x,
+      y: pixel.y,
+      value: remap[pixel.value] ?? pixel.value,
+    }))
+    nextDoc = setCelBuffer(nextDoc, cel.id, commitWorkingBuffer(working), {
+      offsetX: cel.offsetX,
+      offsetY: cel.offsetY,
+      offCanvasPixels: remappedOffCanvas,
+    })
+  }
+  return nextDoc
 }
 
 /** Reorder a palette color from `fromIndex` to `toIndex` and remap all indexed8 cels safely. */
@@ -6142,39 +6212,101 @@ export function reorderPaletteWithRemap(
   if (moved === undefined) return document
   colors.splice(toIndex, 0, moved)
 
-  const remap = new Uint8Array(256)
-  for (let i = 0; i < 256; i += 1) remap[i] = i
-  // Build inverse mapping: oldColor -> newIndex
-  for (let oldIdx = 0; oldIdx < len; oldIdx += 1) {
-    const oldColor = document.palette.colors[oldIdx]
-    const newIdx = colors.indexOf(oldColor!)
-    if (newIdx >= 0) remap[oldIdx] = newIdx
+  const layout =
+    document.palette.arrangement === 'anywhere'
+      ? {
+          arrangement: 'anywhere' as const,
+          columns: clampPaletteColumns(document.palette.columns),
+          layoutSlots: syncPaletteLayoutSlots(colors, document.palette.layoutSlots),
+        }
+      : {
+          ...(document.palette.arrangement !== undefined
+            ? { arrangement: document.palette.arrangement }
+            : {}),
+          ...(document.palette.columns !== undefined
+            ? { columns: clampPaletteColumns(document.palette.columns) }
+            : {}),
+        }
+
+  const nextPalette = createPalette(document.palette.id, colors, document.palette.indexed, layout)
+  return remapDocumentIndexedCelsForPaletteOrder(
+    document,
+    document.palette.colors,
+    colors,
+    nextPalette,
+  )
+}
+
+export interface ApplyPalettePlacementOptions {
+  readonly arrangement: PaletteArrangement
+  readonly columns?: number
+  readonly layoutSlots?: readonly (string | null)[]
+}
+
+/** Apply Packed vs Anywhere palette color placement, keeping indexed8 pixel references safe. */
+export function applyPalettePlacementToDocument(
+  document: ProjectDocument,
+  options: ApplyPalettePlacementOptions,
+): ProjectDocument {
+  const arrangement = resolvePaletteArrangement(options.arrangement)
+  const columns = clampPaletteColumns(options.columns ?? document.palette.columns)
+  if (arrangement === 'packed') {
+    const nextPalette = createPalette(
+      document.palette.id,
+      document.palette.colors,
+      document.palette.indexed,
+      { arrangement: 'packed', columns },
+    )
+    return { ...document, palette: nextPalette }
   }
 
-  const nextPalette = createPalette(document.palette.id, colors, document.palette.indexed)
-  let nextDoc: ProjectDocument = { ...document, palette: nextPalette }
+  const syncedSlots = syncPaletteLayoutSlots(
+    document.palette.colors,
+    options.layoutSlots ?? document.palette.layoutSlots,
+  )
 
-  for (const cel of Object.values(document.cels)) {
-    if (cel.buffer.kind !== 'indexed8') continue
-    const working = createWorkingFromImmutable(cel.buffer)
-    const total = working.width * working.height
-    for (let p = 0; p < total; p += 1) {
-      const oldVal = working.readByte(p)
-      const mapped = remap[oldVal] ?? oldVal
-      if (mapped !== oldVal) working.writeByte(p, mapped)
+  // Reorder palette.colors[1..N] to match visual non-null board order (keeping index 0 intact for indexed8).
+  const baseColor = document.palette.colors[0]
+  const visualTailColors: string[] = []
+  const placedTail = new Set<string>()
+  const baseLower = baseColor?.toLowerCase() ?? ''
+  const allowedLower = new Set(document.palette.colors.map((c) => c.toLowerCase()))
+
+  for (const slot of syncedSlots) {
+    if (slot === null) continue
+    const lower = slot.toLowerCase()
+    if (lower === baseLower || !allowedLower.has(lower) || placedTail.has(lower)) continue
+    placedTail.add(lower)
+    visualTailColors.push(lower)
+  }
+  for (let i = 1; i < document.palette.colors.length; i += 1) {
+    const lower = document.palette.colors[i]!.toLowerCase()
+    if (!placedTail.has(lower)) {
+      placedTail.add(lower)
+      visualTailColors.push(lower)
     }
-    const remappedOffCanvas = cel.offCanvasPixels?.map((pixel) => ({
-      x: pixel.x,
-      y: pixel.y,
-      value: remap[pixel.value] ?? pixel.value,
-    }))
-    nextDoc = setCelBuffer(nextDoc, cel.id, commitWorkingBuffer(working), {
-      offsetX: cel.offsetX,
-      offsetY: cel.offsetY,
-      offCanvasPixels: remappedOffCanvas,
-    })
   }
-  return nextDoc
+
+  const nextColors =
+    baseColor !== undefined ? [baseColor.toLowerCase(), ...visualTailColors] : visualTailColors
+
+  const nextPalette = createPalette(
+    document.palette.id,
+    nextColors,
+    document.palette.indexed,
+    {
+      arrangement: 'anywhere',
+      columns,
+      layoutSlots: syncedSlots,
+    },
+  )
+
+  return remapDocumentIndexedCelsForPaletteOrder(
+    document,
+    document.palette.colors,
+    nextColors,
+    nextPalette,
+  )
 }
 
 // --- Color model math for Pixquare HSV / HSL / RGB Picker & Ramp Generator ---

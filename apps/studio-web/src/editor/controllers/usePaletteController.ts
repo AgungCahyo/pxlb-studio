@@ -1,6 +1,7 @@
 import type { EditorSnapshot } from '../model'
-import type { ProjectDocument } from '@pxlb/document'
+import type { PaletteArrangement, ProjectDocument } from '@pxlb/document'
 import {
+  applyPalettePlacementToDocument,
   reorderPaletteWithRemap,
   replaceDocumentPalette,
   resolveColorIndex,
@@ -49,7 +50,10 @@ export function usePaletteController({
   function handleRemovePaletteColor(index: number): void {
     if (index <= 0 || documentModel.palette.colors.length <= 2) return
     const colors = documentModel.palette.colors.filter((_, i) => i !== index)
-    commitDocument(replaceDocumentPalette(documentModel, colors), 'Removed palette color')
+    commitDocument(
+      replaceDocumentPalette(documentModel, colors, { preservePlacement: true }),
+      'Removed palette color',
+    )
   }
 
   function handleSortPalette(mode: 'hue' | 'luminance' | 'chroma'): void {
@@ -72,7 +76,7 @@ export function usePaletteController({
     if (nextColors.length === 0) return
     const ensured = nextColors.length === 1 ? [nextColors[0]!, activeColor] : nextColors
     commitDocument(
-      replaceDocumentPalette(documentModel, ensured),
+      replaceDocumentPalette(documentModel, ensured, { preservePlacement: true }),
       `Removed ${dropSet.size} palette swatch${dropSet.size > 1 ? 'es' : ''}`,
     )
   }
@@ -122,7 +126,10 @@ export function usePaletteController({
           notify(`No palette found in "${file.name}"`)
           return
         }
-        commitDocument(replaceDocumentPalette(documentModel, cols), `Imported ${baseName} palette`)
+        commitDocument(
+          replaceDocumentPalette(documentModel, cols, { preservePlacement: false }),
+          `Imported ${baseName} palette`,
+        )
       })
       return
     }
@@ -130,10 +137,22 @@ export function usePaletteController({
       void file.arrayBuffer().then((buf) => {
         try {
           const decoded = decodePxBinary(new Uint8Array(buf), file.name)
-          commitDocument(
-            replaceDocumentPalette(documentModel, decoded.palette.colors),
-            `Imported ${baseName} palette`,
-          )
+          const importedDoc =
+            decoded.palette.arrangement === 'anywhere'
+              ? applyPalettePlacementToDocument(
+                  replaceDocumentPalette(documentModel, decoded.palette.colors, {
+                    preservePlacement: false,
+                  }),
+                  {
+                    arrangement: 'anywhere',
+                    columns: decoded.palette.columns,
+                    layoutSlots: decoded.palette.layoutSlots,
+                  },
+                )
+              : replaceDocumentPalette(documentModel, decoded.palette.colors, {
+                  preservePlacement: false,
+                })
+          commitDocument(importedDoc, `Imported ${baseName} palette`)
         } catch {
           notify(`Could not read palette from "${file.name}"`)
         }
@@ -163,7 +182,7 @@ export function usePaletteController({
           return
         }
         commitDocument(
-          replaceDocumentPalette(documentModel, extracted),
+          replaceDocumentPalette(documentModel, extracted, { preservePlacement: false }),
           `Extracted ${extracted.length} colors`,
         )
       }
@@ -180,12 +199,18 @@ export function usePaletteController({
         notify(`No colors found in "${file.name}"`)
         return
       }
-      commitDocument(replaceDocumentPalette(documentModel, parsed), `Loaded ${baseName} palette`)
+      commitDocument(
+        replaceDocumentPalette(documentModel, parsed, { preservePlacement: false }),
+        `Loaded ${baseName} palette`,
+      )
     })
   }
 
   function handleLoadPalettePreset(presetColors: readonly string[], name: string): void {
-    commitDocument(replaceDocumentPalette(documentModel, presetColors), `Loaded ${name} palette`)
+    commitDocument(
+      replaceDocumentPalette(documentModel, presetColors, { preservePlacement: false }),
+      `Loaded ${name} palette`,
+    )
   }
 
   function handleAppendPaletteColors(extra: readonly string[], label: string): void {
@@ -210,8 +235,28 @@ export function usePaletteController({
 
   function handleClearPalette(): void {
     commitDocument(
-      replaceDocumentPalette(documentModel, ['#ffffff', activeColor]),
+      replaceDocumentPalette(documentModel, ['#ffffff', activeColor], {
+        preservePlacement: false,
+      }),
       'Cleared palette swatches',
+    )
+  }
+
+  function handleApplyPalettePlacement(
+    next: {
+      readonly arrangement: PaletteArrangement
+      readonly columns: number
+      readonly layoutSlots?: readonly (string | null)[]
+    },
+    label?: string,
+  ): void {
+    const updated = applyPalettePlacementToDocument(documentModel, next)
+    commitDocument(
+      updated,
+      label ??
+        (next.arrangement === 'anywhere'
+          ? `Palette placement: Anywhere (${next.columns} cols)`
+          : 'Palette placement: Packed'),
     )
   }
 
@@ -228,5 +273,6 @@ export function usePaletteController({
     handleReducePaletteColors,
     handleRemoveUnusedPaletteColors,
     handleClearPalette,
+    handleApplyPalettePlacement,
   }
 }

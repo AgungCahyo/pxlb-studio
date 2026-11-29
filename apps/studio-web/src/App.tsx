@@ -1420,6 +1420,9 @@ export default function App() {
             activeColor={ws.activeColor}
             shadingMode={ws.shadingMode}
             paletteLocked={ws.paletteLocked}
+            arrangement={documentModel.palette.arrangement}
+            gridColumns={documentModel.palette.columns}
+            layoutSlots={documentModel.palette.layoutSlots}
             width={ws.paletteWidth}
             onResizeWidth={ws.setPaletteWidth}
             onChangeShadingMode={(mode) => {
@@ -1448,6 +1451,7 @@ export default function App() {
             onReduceColors={handleReducePaletteColors}
             onRemoveUnusedColors={handleRemoveUnusedPaletteColors}
             onClearPalette={handleClearPalette}
+            onApplyPlacement={handleApplyPalettePlacement}
           />
 
           {effectiveLayerDockPosition === 'bottom' ? timelinePanelElement : null}

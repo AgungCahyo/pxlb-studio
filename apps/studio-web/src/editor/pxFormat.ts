@@ -10,6 +10,7 @@ import {
   type Guide,
   type Id,
   type LayerNode,
+  type PaletteArrangement,
   type PixelBuffer,
   type ProjectDocument,
   type ReferenceLayerConfig,
@@ -19,6 +20,7 @@ import {
   type TilesetTile,
 } from '@pxlb/document'
 import { hexToRgb, rgbToHex } from './model'
+import { clampPaletteColumns, syncPaletteLayoutSlots } from './palettePlacement'
 
 const makeId = createIdFactory('px')
 
@@ -1206,10 +1208,33 @@ export function encodePxBinary(doc: ProjectDocument): Uint8Array {
   // Post-processors []
   w.writeU64(0)
 
-  // PaletteOrganization Header (16 bytes, Packed = 0)
-  w.writeU16(0)
-  w.writeU8(0)
-  w.writeZeros(13)
+  // PaletteOrganization Header (16 bytes, 0 = Packed, 1 = Anywhere)
+  const palArrangement = doc.palette.arrangement === 'anywhere' ? 'anywhere' : 'packed'
+  const palColumns = doc.palette.columns !== undefined ? clampPaletteColumns(doc.palette.columns) : undefined
+  const palSyncedSlots =
+    palArrangement === 'anywhere'
+      ? syncPaletteLayoutSlots(doc.palette.colors, doc.palette.layoutSlots)
+      : undefined
+  if (palArrangement === 'anywhere' && palSyncedSlots !== undefined) {
+    const cols = palColumns ?? clampPaletteColumns(doc.palette.columns)
+    const rows = Math.max(1, Math.ceil(Math.max(1, palSyncedSlots.length) / cols))
+    const poBody = new BinaryWriter(16 + palSyncedSlots.length)
+    poBody.writeU32(cols)
+    poBody.writeU32(rows)
+    poBody.writeU64(palSyncedSlots.length)
+    for (const slot of palSyncedSlots) {
+      poBody.writeU8(slot === null ? 1 : 0)
+    }
+    const poBytes = poBody.toUint8Array()
+    w.writeU16(poBytes.length)
+    w.writeU8(1)
+    w.writeZeros(13)
+    w.writeBytes(poBytes)
+  } else {
+    w.writeU16(0)
+    w.writeU8(0)
+    w.writeZeros(13)
+  }
 
   // Should record timelapse
   w.writeU8(0)
@@ -1226,6 +1251,19 @@ export function encodePxBinary(doc: ProjectDocument): Uint8Array {
 
   // Magic layers []
   w.writeU64(0)
+
+  // Optional PXLB extension preserving exact sparse Anywhere hex slots & non-packed columns
+  if (palArrangement === 'anywhere' && palSyncedSlots !== undefined) {
+    const extBytes = textEncoder.encode(
+      JSON.stringify({
+        columns: palColumns ?? 8,
+        layoutSlots: palSyncedSlots,
+      }),
+    )
+    w.writeBytes(textEncoder.encode('PXPL'))
+    w.writeU32(extBytes.length)
+    w.writeBytes(extBytes)
+  }
 
   const body = w.toUint8Array()
   const artworkContentSize = docIdBytes.length + 8 + body.length
@@ -1695,6 +1733,114 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
   const colorDepth = r.remaining >= 1 ? r.readU8(0) : 0
   const colorMode: ProjectDocument['colorMode'] = colorDepth === 1 ? 'indexed8' : 'rgba8'
 
+  // Optional trailing sections: Stats -> Ignore byte -> CanvasGrid -> GuideLine -> Post-processors -> PaletteOrganization
+  let paletteArrangement: PaletteArrangement | undefined
+  let paletteColumns: number | undefined
+  let paletteLayoutSlots: (string | null)[] | undefined
+
+  if (r.remaining >= 16) {
+    // Stats (16 byte header + body)
+    const stH = r.slice(16)
+    const stSize = stH.readU16()
+    if (r.remaining >= stSize) r.readBytes(stSize)
+    // Ignore byte
+    if (r.remaining >= 1) r.readU8(0)
+    // CanvasGrid (16 bytes)
+    if (r.remaining >= 16) r.readBytes(16)
+    // GuideLine (14 byte header + body)
+    if (r.remaining >= 14) {
+      const glH = r.slice(14)
+      glH.readU32(0)
+      const glSize = glH.readU16()
+      if (r.remaining >= glSize) r.readBytes(glSize)
+    }
+    // Post-processors
+    if (r.remaining >= 8) {
+      const ppCount = r.readU64(0)
+      for (let i = 0; i < ppCount && r.remaining >= 16; i += 1) {
+        const ppH = r.slice(16)
+        const ppSize = ppH.readU16()
+        if (r.remaining >= ppSize) r.readBytes(ppSize)
+      }
+    }
+    // PaletteOrganization (16 byte header + body)
+    if (r.remaining >= 16) {
+      const poH = r.slice(16)
+      const poSize = poH.readU16()
+      const poType = poH.readU8()
+      if (poType === 1 && poSize > 0 && r.remaining >= poSize) {
+        const poC = r.slice(poSize)
+        const cols = clampPaletteColumns(poC.readU32(8))
+        poC.readU32(1) // rows
+        const boolCount = poC.readU64(0)
+        const parsedSlots: (string | null)[] = []
+        let colorCursor = 0
+        for (let b = 0; b < boolCount && poC.remaining >= 1; b += 1) {
+          const isEmpty = poC.readU8(0) !== 0
+          if (isEmpty) {
+            parsedSlots.push(null)
+          } else if (colorCursor < normalizedPaletteColors.length) {
+            parsedSlots.push(normalizedPaletteColors[colorCursor]!)
+            colorCursor += 1
+          } else {
+            parsedSlots.push(null)
+          }
+        }
+        while (colorCursor < normalizedPaletteColors.length) {
+          parsedSlots.push(normalizedPaletteColors[colorCursor]!)
+          colorCursor += 1
+        }
+        paletteArrangement = 'anywhere'
+        paletteColumns = cols
+        paletteLayoutSlots = syncPaletteLayoutSlots(normalizedPaletteColors, parsedSlots)
+      } else {
+        if (poSize > 0 && r.remaining >= poSize) r.readBytes(poSize)
+        paletteArrangement = 'packed'
+      }
+    }
+    // Advance past Timelapse (1), Tiled corners (1), Modifiers, PixelSize (8), MagicLayers to check optional PXPL extension
+    if (r.remaining >= 2) r.readBytes(2)
+    if (r.remaining >= 8) {
+      const modCount = r.readU64(0)
+      for (let i = 0; i < modCount && r.remaining >= 16; i += 1) {
+        const mh = r.slice(16)
+        const mSize = mh.readU64(0)
+        if (r.remaining >= mSize) r.readBytes(mSize)
+      }
+    }
+    if (r.remaining >= 8) r.readBytes(8) // Pixel size
+    if (r.remaining >= 8) {
+      const mlCount = r.readU64(0)
+      if (mlCount === 0 && r.remaining >= 8) {
+        const magic = r.readDumbString(4)
+        if (magic === 'PXPL' && r.remaining >= 4) {
+          const extLen = r.readU32(0)
+          if (extLen > 0 && r.remaining >= extLen) {
+            const rawExt = r.readDumbString(extLen)
+            try {
+              const parsedExt = JSON.parse(rawExt) as {
+                columns?: number
+                layoutSlots?: (string | null)[]
+              }
+              if (typeof parsedExt.columns === 'number') {
+                paletteColumns = clampPaletteColumns(parsedExt.columns)
+              }
+              if (Array.isArray(parsedExt.layoutSlots)) {
+                paletteArrangement = 'anywhere'
+                paletteLayoutSlots = syncPaletteLayoutSlots(
+                  normalizedPaletteColors,
+                  parsedExt.layoutSlots.map((s) => (typeof s === 'string' ? s : null)),
+                )
+              }
+            } catch {
+              // Ignore malformed extension
+            }
+          }
+        }
+      }
+    }
+  }
+
   // Build frames array from first layer that has frames (or default 1 frame)
   const frameSource =
     parsedRasterLayers[0]?.frames.length
@@ -1997,6 +2143,9 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
       colors: normalizedPaletteColors,
       maxColors: 256,
       indexed: colorMode === 'indexed8',
+      ...(paletteArrangement !== undefined ? { arrangement: paletteArrangement } : {}),
+      ...(paletteColumns !== undefined ? { columns: paletteColumns } : {}),
+      ...(paletteLayoutSlots !== undefined ? { layoutSlots: paletteLayoutSlots } : {}),
     },
     rootLayerIds,
     layers,

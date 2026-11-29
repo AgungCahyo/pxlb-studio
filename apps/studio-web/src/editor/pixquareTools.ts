@@ -17,6 +17,10 @@ import {
   type WorkingPixelBuffer,
 } from '@pxlb/engine'
 import {
+  clampPaletteColumns,
+  syncPaletteLayoutSlots,
+} from './palettePlacement'
+import {
   clearWorkingPixel,
   coversStrokeOpacity,
   ellipsePoints,
@@ -656,7 +660,20 @@ export function remapDocumentToPalette(
 ): ProjectDocument {
   if (targetColors.length === 0) return doc
   const normalized = targetColors.map((c) => c.toLowerCase()).slice(0, 256)
-  const targetPalette = createPalette(doc.palette.id, normalized, doc.palette.indexed)
+  const layout =
+    doc.palette.arrangement === 'anywhere'
+      ? {
+          arrangement: 'anywhere' as const,
+          columns: clampPaletteColumns(doc.palette.columns),
+          layoutSlots: syncPaletteLayoutSlots(normalized, doc.palette.layoutSlots),
+        }
+      : doc.palette.arrangement !== undefined || doc.palette.columns !== undefined
+        ? {
+            ...(doc.palette.arrangement !== undefined ? { arrangement: doc.palette.arrangement } : {}),
+            ...(doc.palette.columns !== undefined ? { columns: clampPaletteColumns(doc.palette.columns) } : {}),
+          }
+        : undefined
+  const targetPalette = createPalette(doc.palette.id, normalized, doc.palette.indexed, layout)
   const oldToNew = new Uint8Array(doc.palette.colors.length)
   oldToNew[0] = 0
   for (let i = 1; i < doc.palette.colors.length; i += 1) {

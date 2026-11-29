@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
+import type { PaletteArrangement } from '@pxlb/document'
 import { Icon } from '../icons'
 import {
   PALETTE_PRESETS,
@@ -8,6 +9,17 @@ import {
   type ShadingMode,
   type SymmetryGroup,
 } from '../model'
+import {
+  MAX_PALETTE_COLUMNS,
+  MIN_PALETTE_COLUMNS,
+  buildAnywhereBoardCells,
+  clampPaletteColumns,
+  movePalettePlacementSlot,
+  resolvePaletteArrangement,
+  syncPaletteLayoutSlots,
+  togglePalettePlacementBox,
+  type PaletteDragMode,
+} from '../palettePlacement'
 import { drawEditorCanvas } from '../render'
 import { extractDroppedImageFiles } from '../imageDrop'
 import {
@@ -677,6 +689,9 @@ interface PalettePanelProps {
   readonly activeColor: string
   readonly shadingMode: ShadingMode
   readonly paletteLocked?: boolean
+  readonly arrangement?: PaletteArrangement
+  readonly gridColumns?: number
+  readonly layoutSlots?: readonly (string | null)[]
   readonly width?: number
   readonly onResizeWidth?: (width: number) => void
   readonly onChangeShadingMode: (mode: ShadingMode) => void
@@ -696,6 +711,14 @@ interface PalettePanelProps {
   readonly onReduceColors?: (targetCount: number) => void
   readonly onRemoveUnusedColors?: () => void
   readonly onClearPalette?: () => void
+  readonly onApplyPlacement?: (
+    next: {
+      readonly arrangement: PaletteArrangement
+      readonly columns: number
+      readonly layoutSlots?: readonly (string | null)[]
+    },
+    label?: string,
+  ) => void
 }
 
 export function PalettePanel({
@@ -704,6 +727,9 @@ export function PalettePanel({
   activeColor,
   shadingMode,
   paletteLocked = false,
+  arrangement,
+  gridColumns,
+  layoutSlots,
   width = 248,
   onResizeWidth,
   onChangeShadingMode,
@@ -723,12 +749,20 @@ export function PalettePanel({
   onReduceColors,
   onRemoveUnusedColors,
   onClearPalette,
+  onApplyPlacement,
 }: PalettePanelProps) {
   const [menuMode, setMenuMode] = useState<'none' | 'presets' | 'more'>('none')
   const [editMode, setEditMode] = useState(false)
-  const [grid2dMode, setGrid2dMode] = useState(false)
-  const [gridColumns, setGridColumns] = useState(8)
-  const [gridSlots, setGridSlots] = useState<(string | null)[]>([])
+  const [placementModalOpen, setPlacementModalOpen] = useState(false)
+  const [draftArrangement, setDraftArrangement] = useState<PaletteArrangement>('packed')
+  const [draftColumns, setDraftColumns] = useState(8)
+  const [draftSlots, setDraftSlots] = useState<(string | null)[]>([])
+  const [draftMinRows, setDraftMinRows] = useState(0)
+  const [placementDragMode, setPlacementDragMode] = useState<PaletteDragMode>('reorder')
+  const [placementDragState, setPlacementDragState] = useState<{
+    readonly startSlot: number
+    readonly hoverSlot: number | null
+  } | null>(null)
   const [multiSwatchMode, setMultiSwatchMode] = useState(false)
   const [selectedSwatchIndices, setSelectedSwatchIndices] = useState<number[]>([])
   const [rampEnd, setRampEnd] = useState('#ffffff')
@@ -739,27 +773,134 @@ export function PalettePanel({
   const [reduceTarget, setReduceTarget] = useState(16)
   const hexInputRef = useRef<HTMLInputElement | null>(null)
   const widthResizeRef = useRef<{ startX: number; origWidth: number } | null>(null)
+  const boardGridRef = useRef<HTMLDivElement | null>(null)
+  const suppressBoardClickRef = useRef(false)
+  const boardDragRef = useRef<{
+    readonly pointerId: number
+    readonly startSlot: number
+    readonly startX: number
+    readonly startY: number
+    active: boolean
+    hoverSlot: number | null
+  } | null>(null)
+  const boardDragCleanupRef = useRef<(() => void) | null>(null)
+  const latestDragModeRef = useRef(placementDragMode)
+  latestDragModeRef.current = placementDragMode
 
-  const syncSlotsWithColors = (colList: readonly string[], current: readonly (string | null)[]): (string | null)[] => {
-    const colorSet = new Set(colList.map((c) => c.toLowerCase()))
-    const kept = current.map((s) => (s !== null && colorSet.has(s.toLowerCase()) ? s : s === null ? null : null))
-    const placed = new Set(kept.filter((s): s is string => s !== null).map((s) => s.toLowerCase()))
-    const result = [...kept]
-    for (const c of colList) {
-      if (!placed.has(c.toLowerCase())) {
-        const firstEmpty = result.indexOf(null)
-        if (firstEmpty >= 0 && result.length > colList.length) {
-          result.push(c)
-        } else {
-          result.push(c)
-        }
-        placed.add(c.toLowerCase())
-      }
+  useEffect(() => {
+    return () => {
+      boardDragCleanupRef.current?.()
     }
-    return result
+  }, [])
+
+  const resolvedArrangement = resolvePaletteArrangement(arrangement)
+  const resolvedColumns = clampPaletteColumns(gridColumns)
+  const grid2dMode = resolvedArrangement === 'anywhere'
+  const effectiveSlots: readonly (string | null)[] = grid2dMode
+    ? syncPaletteLayoutSlots(colors, layoutSlots)
+    : colors
+
+  function openPlacementModal(initialArrangement?: PaletteArrangement) {
+    const nextArrangement = initialArrangement ?? resolvedArrangement
+    setDraftArrangement(nextArrangement)
+    setDraftColumns(resolvedColumns)
+    setDraftSlots(syncPaletteLayoutSlots(colors, layoutSlots))
+    setDraftMinRows(0)
+    setPlacementModalOpen(true)
+    setMenuMode('none')
   }
 
-  const effectiveSlots = grid2dMode ? syncSlotsWithColors(colors, gridSlots) : colors
+  function findPlacementSlotAtPoint(clientX: number, clientY: number): number | null {
+    const gridEl = boardGridRef.current
+    if (gridEl === null) return null
+    const slotEls = gridEl.querySelectorAll<HTMLElement>('[data-placement-slot]')
+    for (const el of slotEls) {
+      const rect = el.getBoundingClientRect()
+      if (
+        clientX >= rect.left &&
+        clientX <= rect.right &&
+        clientY >= rect.top &&
+        clientY <= rect.bottom
+      ) {
+        const raw = el.dataset.placementSlot
+        if (raw !== undefined && /^\d+$/.test(raw)) {
+          return Number(raw)
+        }
+      }
+    }
+    return null
+  }
+
+  function handlePlacementPointerDown(
+    event: ReactPointerEvent<HTMLButtonElement>,
+    slotIndex: number,
+  ): void {
+    if (event.button !== 0 && event.pointerType === 'mouse') return
+    suppressBoardClickRef.current = false
+    boardDragCleanupRef.current?.()
+
+    boardDragRef.current = {
+      pointerId: event.pointerId,
+      startSlot: slotIndex,
+      startX: event.clientX,
+      startY: event.clientY,
+      active: false,
+      hoverSlot: slotIndex,
+    }
+
+    const onWindowPointerMove = (moveEvent: PointerEvent) => {
+      const st = boardDragRef.current
+      if (st === null || st.pointerId !== moveEvent.pointerId) return
+      if (!st.active) {
+        if (Math.hypot(moveEvent.clientX - st.startX, moveEvent.clientY - st.startY) < 5) return
+        st.active = true
+      }
+      const nextHover = findPlacementSlotAtPoint(moveEvent.clientX, moveEvent.clientY)
+      st.hoverSlot = nextHover
+      setPlacementDragState({ startSlot: st.startSlot, hoverSlot: nextHover })
+    }
+
+    const cleanupListeners = () => {
+      window.removeEventListener('pointermove', onWindowPointerMove)
+      window.removeEventListener('pointerup', onWindowPointerUp)
+      window.removeEventListener('pointercancel', onWindowPointerCancel)
+      boardDragCleanupRef.current = null
+    }
+
+    const onWindowPointerUp = (upEvent: PointerEvent) => {
+      const st = boardDragRef.current
+      if (st !== null && st.pointerId !== upEvent.pointerId) return
+      cleanupListeners()
+      boardDragRef.current = null
+      setPlacementDragState(null)
+      if (st === null || !st.active) return
+
+      suppressBoardClickRef.current = true
+      window.setTimeout(() => {
+        suppressBoardClickRef.current = false
+      }, 0)
+
+      const targetSlot = findPlacementSlotAtPoint(upEvent.clientX, upEvent.clientY) ?? st.hoverSlot
+      if (targetSlot !== null && targetSlot !== st.startSlot) {
+        setDraftSlots((prev) =>
+          movePalettePlacementSlot(prev, st.startSlot, targetSlot, latestDragModeRef.current),
+        )
+      }
+    }
+
+    const onWindowPointerCancel = (cancelEvent: PointerEvent) => {
+      const st = boardDragRef.current
+      if (st !== null && st.pointerId !== cancelEvent.pointerId) return
+      cleanupListeners()
+      boardDragRef.current = null
+      setPlacementDragState(null)
+    }
+
+    window.addEventListener('pointermove', onWindowPointerMove)
+    window.addEventListener('pointerup', onWindowPointerUp)
+    window.addEventListener('pointercancel', onWindowPointerCancel)
+    boardDragCleanupRef.current = cleanupListeners
+  }
 
   const handleLoadLospec = async (slug: string) => {
     const clean = slug.trim()
@@ -981,22 +1122,61 @@ export function PalettePanel({
               Sort Chroma
             </button>
           </div>
-          <div className="palette-action-row">
+          <div className="palette-action-row" data-testid="palette-placement-controls">
+            <button
+              type="button"
+              data-testid="palette-placement-packed"
+              className={!grid2dMode ? 'active' : ''}
+              aria-pressed={!grid2dMode}
+              onClick={() =>
+                onApplyPlacement?.({
+                  arrangement: 'packed',
+                  columns: resolvedColumns,
+                })
+              }
+            >
+              Packed
+            </button>
+            <button
+              type="button"
+              data-testid="palette-placement-anywhere"
+              className={grid2dMode ? 'active' : ''}
+              aria-pressed={grid2dMode}
+              onClick={() =>
+                onApplyPlacement?.({
+                  arrangement: 'anywhere',
+                  columns: resolvedColumns,
+                  layoutSlots: syncPaletteLayoutSlots(colors, layoutSlots),
+                })
+              }
+            >
+              Anywhere
+            </button>
             <button
               type="button"
               data-testid="palette-2d-grid-toggle"
               className={grid2dMode ? 'active' : ''}
+              aria-pressed={grid2dMode}
               onClick={() => {
-                setGrid2dMode((v) => {
-                  const next = !v
-                  if (next && gridSlots.length === 0) {
-                    setGridSlots([...colors])
-                  }
-                  return next
+                const nextArrangement: PaletteArrangement = grid2dMode ? 'packed' : 'anywhere'
+                onApplyPlacement?.({
+                  arrangement: nextArrangement,
+                  columns: resolvedColumns,
+                  layoutSlots:
+                    nextArrangement === 'anywhere'
+                      ? syncPaletteLayoutSlots(colors, layoutSlots)
+                      : undefined,
                 })
               }}
             >
               {grid2dMode ? '2D Grid: On' : '2D Grid'}
+            </button>
+            <button
+              type="button"
+              data-testid="palette-placement-modal-btn"
+              onClick={() => openPlacementModal()}
+            >
+              Color Placement...
             </button>
             {grid2dMode ? (
               <>
@@ -1005,18 +1185,32 @@ export function PalettePanel({
                   <input
                     type="number"
                     data-testid="palette-grid-cols"
-                    min={4}
-                    max={16}
-                    value={gridColumns}
-                    onChange={(e) =>
-                      setGridColumns(Math.max(4, Math.min(16, Number(e.target.value) || 8)))
-                    }
+                    min={MIN_PALETTE_COLUMNS}
+                    max={MAX_PALETTE_COLUMNS}
+                    value={resolvedColumns}
+                    onChange={(e) => {
+                      const cols = clampPaletteColumns(Number(e.target.value))
+                      onApplyPlacement?.({
+                        arrangement: 'anywhere',
+                        columns: cols,
+                        layoutSlots: effectiveSlots,
+                      })
+                    }}
                   />
                 </label>
                 <button
                   type="button"
                   data-testid="palette-add-gap"
-                  onClick={() => setGridSlots((prev) => [...syncSlotsWithColors(colors, prev), null])}
+                  onClick={() =>
+                    onApplyPlacement?.(
+                      {
+                        arrangement: 'anywhere',
+                        columns: resolvedColumns,
+                        layoutSlots: [...effectiveSlots, null],
+                      },
+                      'Added empty palette slot',
+                    )
+                  }
                 >
                   + Gap
                 </button>
@@ -1169,7 +1363,14 @@ export function PalettePanel({
       {open ? (
         <div
           className={`palette-grid ${grid2dMode ? 'palette-grid-2d' : ''}`}
-          style={grid2dMode ? ({ gridTemplateColumns: `repeat(${gridColumns}, 1fr)` } as CSSProperties) : undefined}
+          data-testid="palette-grid"
+          data-arrangement={resolvedArrangement}
+          data-columns={grid2dMode ? String(resolvedColumns) : undefined}
+          style={
+            grid2dMode
+              ? ({ gridTemplateColumns: `repeat(${resolvedColumns}, minmax(0, 1fr))` } as CSSProperties)
+              : undefined
+          }
         >
           {effectiveSlots.map((slotColor, slotIdx) => {
             if (slotColor === null) {
@@ -1179,19 +1380,15 @@ export function PalettePanel({
                   type="button"
                   className="palette-swatch palette-gap-slot"
                   data-testid={`palette-gap-${slotIdx}`}
-                  title="Empty grid slot — click to place active color here"
+                  title="Empty space ('x') — click to configure Color Placement"
                   aria-label={`Empty palette slot ${slotIdx}`}
-                  onClick={() => {
-                    const next = [...effectiveSlots]
-                    const existingIdx = next.findIndex((c) => c?.toLowerCase() === activeColor.toLowerCase())
-                    if (existingIdx >= 0) next[existingIdx] = null
-                    next[slotIdx] = activeColor
-                    setGridSlots(next)
-                  }}
-                />
+                  onClick={() => openPlacementModal('anywhere')}
+                >
+                  ×
+                </button>
               )
             }
-            const colorIdx = colors.indexOf(slotColor)
+            const colorIdx = colors.findIndex((c) => c.toLowerCase() === slotColor.toLowerCase())
             const swatchIndex = colorIdx >= 0 ? colorIdx : slotIdx
             const isMulti = selectedSwatchIndices.includes(swatchIndex)
             return (
@@ -1260,6 +1457,246 @@ export function PalettePanel({
             }
           }}
         />
+      ) : null}
+      {placementModalOpen ? (
+        <div
+          className="modal-backdrop"
+          onClick={() => setPlacementModalOpen(false)}
+        >
+          <div
+            className="modal-dialog bevel-panel palette-placement-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Color placement"
+            data-testid="palette-placement-modal"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <header className="dock-head">
+              <span>Color Placement</span>
+              <button
+                type="button"
+                className="mini-button"
+                aria-label="Close color placement"
+                onClick={() => setPlacementModalOpen(false)}
+              >
+                ×
+              </button>
+            </header>
+
+            <div className="palette-placement-body">
+              <div className="palette-placement-mode-row">
+                <span>Placement</span>
+                <div className="palette-placement-mode-tabs">
+                  <button
+                    type="button"
+                    data-testid="palette-modal-packed"
+                    className={draftArrangement === 'packed' ? 'active' : ''}
+                    aria-pressed={draftArrangement === 'packed'}
+                    onClick={() => setDraftArrangement('packed')}
+                  >
+                    Packed
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="palette-modal-anywhere"
+                    className={draftArrangement === 'anywhere' ? 'active' : ''}
+                    aria-pressed={draftArrangement === 'anywhere'}
+                    onClick={() => setDraftArrangement('anywhere')}
+                  >
+                    Anywhere
+                  </button>
+                </div>
+              </div>
+
+              {draftArrangement === 'packed' ? (
+                <p className="palette-placement-summary">
+                  Colors are placed next to each other and wrap automatically to fill the Palette
+                  panel width. Switch to <strong>Anywhere</strong> to configure static columns, empty
+                  (&ldquo;x&rdquo;) spaces, and custom swatch order.
+                </p>
+              ) : (
+                <>
+                  <div className="palette-placement-toolbar">
+                    <div className="palette-placement-cols-control">
+                      <span>Column count</span>
+                      <div className="tileset-export-stepper">
+                        <button
+                          type="button"
+                          data-testid="palette-placement-cols-dec"
+                          aria-label="Decrease column count"
+                          onClick={() =>
+                            setDraftColumns((c) => clampPaletteColumns(c - 1))
+                          }
+                        >
+                          -
+                        </button>
+                        <input
+                          type="number"
+                          data-testid="palette-placement-cols-input"
+                          aria-label="Palette column count"
+                          min={MIN_PALETTE_COLUMNS}
+                          max={MAX_PALETTE_COLUMNS}
+                          value={draftColumns}
+                          onChange={(e) =>
+                            setDraftColumns(clampPaletteColumns(Number(e.target.value)))
+                          }
+                        />
+                        <button
+                          type="button"
+                          data-testid="palette-placement-cols-inc"
+                          aria-label="Increase column count"
+                          onClick={() =>
+                            setDraftColumns((c) => clampPaletteColumns(c + 1))
+                          }
+                        >
+                          +
+                        </button>
+                      </div>
+                    </div>
+                    <div className="palette-placement-tools-right">
+                      <button
+                        type="button"
+                        data-testid="palette-placement-drag-mode"
+                        className={placementDragMode === 'swap' ? 'active' : ''}
+                        title="Toggle drag mode between Reorder (insert) and Swap"
+                        onClick={() =>
+                          setPlacementDragMode((m) => (m === 'reorder' ? 'swap' : 'reorder'))
+                        }
+                      >
+                        Drag: {placementDragMode === 'reorder' ? 'Reorder' : 'Swap'}
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="palette-placement-add-row"
+                        onClick={() =>
+                          setDraftMinRows((r) =>
+                            Math.max(
+                              r,
+                              Math.ceil(Math.max(1, draftSlots.length) / draftColumns),
+                            ) + 1,
+                          )
+                        }
+                      >
+                        + Row
+                      </button>
+                    </div>
+                  </div>
+
+                  <p className="palette-placement-hint">
+                    Tap a box to toggle an empty (&ldquo;x&rdquo;) space · Drag colors to reorder
+                    or drop onto any slot
+                  </p>
+
+                  <div
+                    ref={boardGridRef}
+                    className="palette-placement-board"
+                    data-testid="palette-placement-board"
+                    data-columns={draftColumns}
+                    style={{
+                      gridTemplateColumns: `repeat(${draftColumns}, minmax(0, 1fr))`,
+                    }}
+                  >
+                    {buildAnywhereBoardCells(draftSlots, draftColumns, draftMinRows).map((cell) => {
+                      const isDragOrigin = placementDragState?.startSlot === cell.slotIndex
+                      const isDragTarget =
+                        placementDragState !== null &&
+                        placementDragState.hoverSlot === cell.slotIndex &&
+                        placementDragState.startSlot !== cell.slotIndex
+
+                      if (cell.kind === 'color') {
+                        return (
+                          <button
+                            key={`board-${cell.slotIndex}-${cell.color}`}
+                            type="button"
+                            data-placement-slot={cell.slotIndex}
+                            data-testid={`palette-placement-slot-${cell.slotIndex}`}
+                            data-color={cell.color}
+                            className={`palette-board-cell color ${isDragOrigin ? 'dragging' : ''} ${isDragTarget ? 'drop-target' : ''}`}
+                            style={{ backgroundColor: cell.color }}
+                            title={`${cell.color.toUpperCase()} — Tap to insert 'x' space · Drag to move`}
+                            aria-label={`Slot ${cell.slotIndex}: ${cell.color}`}
+                            onPointerDown={(e) => handlePlacementPointerDown(e, cell.slotIndex)}
+                            onClick={() => {
+                              if (suppressBoardClickRef.current) return
+                              setDraftSlots((prev) =>
+                                togglePalettePlacementBox(prev, cell.slotIndex),
+                              )
+                            }}
+                          />
+                        )
+                      }
+
+                      if (cell.kind === 'gap') {
+                        return (
+                          <button
+                            key={`board-gap-${cell.slotIndex}`}
+                            type="button"
+                            data-placement-slot={cell.slotIndex}
+                            data-testid={`palette-placement-slot-${cell.slotIndex}`}
+                            data-empty="true"
+                            className={`palette-board-cell gap ${isDragTarget ? 'drop-target' : ''}`}
+                            title={`Empty space ('x') at slot ${cell.slotIndex} — Tap to remove or drop color here`}
+                            aria-label={`Empty space slot ${cell.slotIndex}`}
+                            onClick={() => {
+                              if (suppressBoardClickRef.current) return
+                              setDraftSlots((prev) =>
+                                togglePalettePlacementBox(prev, cell.slotIndex),
+                              )
+                            }}
+                          >
+                            ×
+                          </button>
+                        )
+                      }
+
+                      return (
+                        <button
+                          key={`board-pad-${cell.slotIndex}`}
+                          type="button"
+                          data-placement-slot={cell.slotIndex}
+                          data-testid={`palette-placement-slot-${cell.slotIndex}`}
+                          data-pad="true"
+                          className={`palette-board-cell pad ${isDragTarget ? 'drop-target' : ''}`}
+                          title={`Open grid cell ${cell.slotIndex} — Tap to mark 'x' or drop color here`}
+                          aria-label={`Open grid cell ${cell.slotIndex}`}
+                          onClick={() => {
+                            if (suppressBoardClickRef.current) return
+                            setDraftSlots((prev) => togglePalettePlacementBox(prev, cell.slotIndex))
+                          }}
+                        />
+                      )
+                    })}
+                  </div>
+                </>
+              )}
+            </div>
+
+            <div className="recovery-modal-actions">
+              <button
+                type="button"
+                data-testid="palette-placement-cancel"
+                onClick={() => setPlacementModalOpen(false)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="primary-btn"
+                data-testid="palette-placement-apply"
+                onClick={() => {
+                  onApplyPlacement?.({
+                    arrangement: draftArrangement,
+                    columns: draftColumns,
+                    layoutSlots: draftArrangement === 'anywhere' ? draftSlots : undefined,
+                  })
+                  setPlacementModalOpen(false)
+                }}
+              >
+                Apply
+              </button>
+            </div>
+          </div>
+        </div>
       ) : null}
     </div>
   )

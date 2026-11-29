@@ -137,4 +137,41 @@ describe('document invariants', () => {
     expect(codes).toContain('TILESET_COLUMNS')
     expect(codes).toContain('TILESET_LAYOUT_SLOT')
   })
+
+  it('validates palette arrangement, columns, layoutSlots, and keeps addPaletteColor synced', async () => {
+    const { addPaletteColor } = await import('./palette')
+    const doc = createDocument({ idFactory: createDeterministicIdFactory(270) })
+    const valid: ProjectDocument = {
+      ...doc,
+      palette: {
+        ...doc.palette,
+        arrangement: 'anywhere',
+        columns: 6,
+        layoutSlots: [doc.palette.colors[0]!, null, doc.palette.colors[1]!],
+      },
+    }
+    expect(validateDocument(valid)).toEqual([])
+
+    const expanded = addPaletteColor(valid.palette, '#ff00ff')
+    expect(expanded.layoutSlots).toEqual([
+      doc.palette.colors[0]!,
+      null,
+      doc.palette.colors[1]!,
+      '#ff00ff',
+    ])
+
+    const invalid: ProjectDocument = {
+      ...valid,
+      palette: {
+        ...valid.palette,
+        arrangement: 'invalid' as unknown as 'packed',
+        columns: 0,
+        layoutSlots: ['#123456'],
+      },
+    }
+    const codes = validateDocument(invalid).map((item) => item.code)
+    expect(codes).toContain('PALETTE_ARRANGEMENT')
+    expect(codes).toContain('PALETTE_COLUMNS')
+    expect(codes).toContain('PALETTE_LAYOUT_SLOT')
+  })
 })

@@ -2332,4 +2332,97 @@ test.describe('expectation interface shell', () => {
     await expect(page.getByTestId('tileset-tile-0')).toBeVisible()
     await expect(page.getByTestId('tileset-tile-1')).toHaveCount(0)
   })
+
+  test('CLR-ORG-002: switches Packed vs Anywhere palette color placement with static columns, x spacer gaps, drag reorder, and reload persistence', async ({
+    page,
+  }) => {
+    await openEditor(page)
+
+    // Paint distinct indexed pixels before re-organizing swatches to ensure canvas colors remain invariant
+    await page.getByTestId('active-color').fill('#e5484d')
+    await clickPixel(page, 4, 4)
+    await page.getByTestId('active-color').fill('#3e63dd')
+    await clickPixel(page, 10, 4)
+    await expectPixel(page, 4, 4, RED)
+    await expectPixel(page, 10, 4, BLUE)
+
+    const paletteGrid = page.getByTestId('palette-grid')
+    await expect(paletteGrid).toHaveAttribute('data-arrangement', 'packed')
+
+    // 1. Open Palette '...' tools menu -> open Color Placement modal -> switch to Anywhere
+    await page.getByLabel('Palette tools').click()
+    await expect(page.getByTestId('palette-placement-packed')).toHaveAttribute('aria-pressed', 'true')
+    await page.getByTestId('palette-placement-modal-btn').click()
+
+    const modal = page.getByTestId('palette-placement-modal')
+    await expect(modal).toBeVisible()
+    await page.getByTestId('palette-modal-anywhere').click()
+    await expect(page.getByTestId('palette-modal-anywhere')).toHaveAttribute('aria-pressed', 'true')
+
+    // 2. Configure static Column count = 3
+    const colsInput = page.getByTestId('palette-placement-cols-input')
+    await colsInput.fill('3')
+    await expect(page.getByTestId('palette-placement-board')).toHaveAttribute('data-columns', '3')
+
+    // 3. Tap swatch slot 1 to flip/insert an empty 'x' spacer box at slot 1
+    await page.getByTestId('palette-placement-slot-1').click()
+    await expect(page.getByTestId('palette-placement-slot-1')).toHaveAttribute('data-empty', 'true')
+    await expect(page.getByTestId('palette-placement-slot-1')).toHaveText('×')
+
+    // 4. Drag swatch slot 3 onto the empty 'x' box at slot 1 (places that color in slot 1, leaves 'x' at slot 3)
+    const slot3Box = await page.getByTestId('palette-placement-slot-3').boundingBox()
+    const slot1Box = await page.getByTestId('palette-placement-slot-1').boundingBox()
+    expect(slot3Box).not.toBeNull()
+    expect(slot1Box).not.toBeNull()
+    const draggedHex = await page.getByTestId('palette-placement-slot-3').getAttribute('data-color')
+    expect(draggedHex).toBeTruthy()
+
+    await page.mouse.move(slot3Box!.x + slot3Box!.width / 2, slot3Box!.y + slot3Box!.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(slot1Box!.x + slot1Box!.width / 2, slot1Box!.y + slot1Box!.height / 2, {
+      steps: 8,
+    })
+    await page.mouse.up()
+
+    await expect(page.getByTestId('palette-placement-slot-1')).toHaveAttribute('data-color', draggedHex!)
+    await expect(page.getByTestId('palette-placement-slot-3')).toHaveAttribute('data-empty', 'true')
+
+    // 5. Apply placement and verify docked Palette panel updates to Anywhere 3-column grid with empty gap slot
+    await page.getByTestId('palette-placement-apply').click()
+    await expect(modal).toHaveCount(0)
+    await expect(paletteGrid).toHaveAttribute('data-arrangement', 'anywhere')
+    await expect(paletteGrid).toHaveAttribute('data-columns', '3')
+    await expect(page.getByTestId('palette-gap-3')).toBeVisible()
+
+    // Check actual 3-column layout geometry: slot 0 & slot 3 share row 0 vs row 1
+    const dockedSlot0 = await page.getByTestId('palette-swatch-0').boundingBox()
+    const dockedGap3 = await page.getByTestId('palette-gap-3').boundingBox()
+    expect(dockedSlot0).not.toBeNull()
+    expect(dockedGap3).not.toBeNull()
+    expect(dockedGap3!.y).toBeGreaterThan(dockedSlot0!.y + 10)
+
+    // Verify previously painted pixels remained exact red & blue after palette reorder
+    await expectPixel(page, 4, 4, RED)
+    await expectPixel(page, 10, 4, BLUE)
+
+    // 6. Save to IndexedDB Gallery, reload, reopen saved artwork, and verify Anywhere layout persisted
+    await page.getByTestId('save-project').click()
+    await expect(page.locator('.toast-banner')).toContainText('to Gallery')
+    await page.reload()
+    await page.getByTestId('editor-canvas').waitFor({ state: 'visible' })
+    await page.getByTestId('back').click()
+    await expect(page.getByTestId('gallery-overlay')).toBeVisible()
+    await page.locator('.gallery-card .gallery-thumb-btn').first().click()
+    await expect(page.getByTestId('gallery-overlay')).toHaveCount(0)
+
+    await expect(paletteGrid).toHaveAttribute('data-arrangement', 'anywhere')
+    await expect(paletteGrid).toHaveAttribute('data-columns', '3')
+    await expect(page.getByTestId('palette-gap-3')).toBeVisible()
+
+    // 7. Switch back to Packed mode from Palette '...' menu and verify gap disappears
+    await page.getByLabel('Palette tools').click()
+    await page.getByTestId('palette-placement-packed').click()
+    await expect(paletteGrid).toHaveAttribute('data-arrangement', 'packed')
+    await expect(page.getByTestId('palette-gap-3')).toHaveCount(0)
+  })
 })

@@ -71,11 +71,16 @@ export interface CanvasSpec {
   readonly background: 'paper' | 'checker' | 'ink'
 }
 
+export type PaletteArrangement = 'packed' | 'anywhere'
+
 export interface Palette {
   readonly id: Id
   readonly colors: readonly string[]
   readonly maxColors: number
   readonly indexed: boolean
+  readonly arrangement?: PaletteArrangement
+  readonly columns?: number
+  readonly layoutSlots?: readonly (string | null)[]
 }
 
 export type TagDirection = 'forward' | 'reverse' | 'ping-pong'

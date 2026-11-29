@@ -127,6 +127,53 @@ export function validateDocument(doc: ProjectDocument): ValidationIssue[] {
       issues.push(issue('PALETTE_COLOR', `palette.colors[${index}]`, `Invalid color: ${color}`))
     }
   })
+  if (
+    palette.arrangement !== undefined &&
+    palette.arrangement !== 'packed' &&
+    palette.arrangement !== 'anywhere'
+  ) {
+    issues.push(
+      issue('PALETTE_ARRANGEMENT', 'palette.arrangement', 'arrangement must be packed or anywhere'),
+    )
+  }
+  if (
+    palette.columns !== undefined &&
+    (!Number.isInteger(palette.columns) || palette.columns < 1 || palette.columns > 24)
+  ) {
+    issues.push(
+      issue('PALETTE_COLUMNS', 'palette.columns', 'columns must be an integer between 1 and 24'),
+    )
+  }
+  if (palette.layoutSlots !== undefined) {
+    const paletteColorSet = new Set(palette.colors.map((c) => c.toLowerCase()))
+    const seenLayoutColors = new Set<string>()
+    for (let idx = 0; idx < palette.layoutSlots.length; idx += 1) {
+      const slot = palette.layoutSlots[idx]
+      if (slot === null) continue
+      if (typeof slot !== 'string' || !isValidPaletteColor(slot)) {
+        issues.push(
+          issue(
+            'PALETTE_LAYOUT_SLOT',
+            `palette.layoutSlots[${idx}]`,
+            'layoutSlots entry must be null or a valid hex color',
+          ),
+        )
+        break
+      }
+      const lower = slot.toLowerCase()
+      if (!paletteColorSet.has(lower) || seenLayoutColors.has(lower)) {
+        issues.push(
+          issue(
+            'PALETTE_LAYOUT_SLOT',
+            `palette.layoutSlots[${idx}]`,
+            'layoutSlots entry must reference a unique color in palette.colors',
+          ),
+        )
+        break
+      }
+      seenLayoutColors.add(lower)
+    }
+  }
 
   if (doc.tilesets !== undefined) {
     for (const [key, tileset] of Object.entries(doc.tilesets)) {

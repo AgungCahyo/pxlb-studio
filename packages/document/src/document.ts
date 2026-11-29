@@ -170,7 +170,13 @@ function cloneShell(doc: ProjectDocument): MutableProjectDocument {
     ...doc,
     meta: { ...doc.meta, tags: [...doc.meta.tags] },
     canvas: { ...doc.canvas },
-    palette: { ...doc.palette, colors: [...doc.palette.colors] },
+    palette: {
+      ...doc.palette,
+      colors: [...doc.palette.colors],
+      ...(doc.palette.layoutSlots !== undefined
+        ? { layoutSlots: [...doc.palette.layoutSlots] }
+        : {}),
+    },
     rootLayerIds: [...doc.rootLayerIds],
     layers,
     frames: doc.frames.map((frame) => ({

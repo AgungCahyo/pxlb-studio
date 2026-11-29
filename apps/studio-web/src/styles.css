@@ -5471,15 +5471,143 @@ button:disabled {
 }
 
 .palette-gap-slot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   width: 100%;
   min-height: 20px;
   height: 20px;
   padding: 0;
-  border: 1px dashed color-mix(in srgb, var(--border) 65%, transparent);
+  border: 1px dashed color-mix(in srgb, var(--border) 75%, transparent);
   border-radius: 2px;
-  background: transparent;
+  background: color-mix(in srgb, var(--viewport-bg) 55%, transparent);
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1;
   box-shadow: none;
+  opacity: 0.72;
+}
+
+.palette-gap-slot:hover {
+  opacity: 1;
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.palette-action-row button.active {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.palette-placement-dialog {
+  width: min(440px, calc(100vw - 24px));
+  max-height: calc(100vh - 28px);
+  display: flex;
+  flex-direction: column;
+}
+
+.palette-placement-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  overflow-y: auto;
+}
+
+.palette-placement-mode-row,
+.palette-placement-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+
+.palette-placement-mode-tabs,
+.palette-placement-cols-control,
+.palette-placement-tools-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.palette-placement-mode-tabs button,
+.palette-placement-tools-right button {
+  min-height: 26px;
+  padding: 0 10px;
+  font-size: 11px;
+  background: var(--panel-raised);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+}
+
+.palette-placement-mode-tabs button.active,
+.palette-placement-tools-right button.active {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, var(--panel-raised));
+}
+
+.palette-placement-summary,
+.palette-placement-hint {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.palette-placement-board {
+  display: grid;
+  gap: 3px;
+  padding: 8px;
+  background: var(--viewport-bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  max-height: 300px;
+  overflow-y: auto;
+  user-select: none;
+  touch-action: none;
+}
+
+.palette-board-cell {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  min-height: 26px;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+  border-radius: 2px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.palette-board-cell.color {
+  cursor: grab;
+}
+
+.palette-board-cell.color.dragging {
   opacity: 0.45;
+  transform: scale(0.95);
+}
+
+.palette-board-cell.gap {
+  background: color-mix(in srgb, var(--panel-raised) 85%, transparent);
+  border-style: dashed;
+  color: var(--text);
+}
+
+.palette-board-cell.pad {
+  background: color-mix(in srgb, var(--panel) 55%, transparent);
+  opacity: 0.5;
+}
+
+.palette-board-cell.drop-target {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
 }
 
 .palette-swatch.multi-selected {

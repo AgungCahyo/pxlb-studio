@@ -15,13 +15,22 @@ import {
   immutableReadPaletteIndex,
 } from '@pxlb/engine'
 import {
+  applyPalettePlacementToDocument,
   compositeDocument,
   createEditorDocument,
   createStrokeCompositor,
   createStrokeOpacityBlendContext,
   paintSegment,
+  replaceDocumentPalette,
   resolveColorIndex,
 } from './model'
+import {
+  buildAnywhereBoardCells,
+  movePalettePlacementSlot,
+  syncPaletteLayoutSlots,
+  togglePalettePlacementBox,
+} from './palettePlacement'
+import { decodePxBinary, encodePxBinary } from './pxFormat'
 import {
   DEFAULT_COLOR_ADJUSTMENT,
   DEFAULT_LEVELS_PARAMS,
@@ -1125,5 +1134,115 @@ describe('Post-FX, Liquify, RotSprite, Drawing Enhancers, Tileset & Extended Exp
     const pxtsMerged = mergeTilesetFromPxtsBytes(merged.document, layerA, pxts8Bytes)
     expect(pxtsMerged.addedCount).toBe(1)
     expect(pxtsMerged.document.tilesets![pxtsMerged.document.layers[layerA]!.tilesetId!]!.tiles.length).toBe(3)
+  })
+
+  it('supports Packed vs Anywhere palette color placement, x gap toggling, drag move/reorder, indexed8 cel remapping, and .px roundtrip (CLR-ORG-002)', () => {
+    const colors = ['#ffffff', '#000000', '#e5484d', '#3e63dd', '#2f9e44']
+
+    // 1. Sync & box toggling helpers preserve intentional gaps and add new colors cleanly
+    const toggled = togglePalettePlacementBox(colors, 2) // insert 'x' gap before #e5484d
+    expect(toggled).toEqual(['#ffffff', '#000000', null, '#e5484d', '#3e63dd', '#2f9e44'])
+
+    const syncedAfterAdd = syncPaletteLayoutSlots([...colors, '#f59e0b'], toggled)
+    expect(syncedAfterAdd).toEqual([
+      '#ffffff',
+      '#000000',
+      null,
+      '#e5484d',
+      '#3e63dd',
+      '#2f9e44',
+      '#f59e0b',
+    ])
+
+    // Drag moving #2f9e44 into empty gap slot 2 fills that slot and leaves 'x' at origin slot 5
+    const movedIntoGap = movePalettePlacementSlot(toggled, 5, 2, 'reorder')
+    expect(movedIntoGap).toEqual(['#ffffff', '#000000', '#2f9e44', '#e5484d', '#3e63dd', null])
+
+    // Drag moving onto trailing pad cell expands board with 'x' gaps cleanly
+    const movedToTrailing = movePalettePlacementSlot(movedIntoGap, 4, 7, 'reorder')
+    expect(movedToTrailing).toEqual([
+      '#ffffff',
+      '#000000',
+      '#2f9e44',
+      '#e5484d',
+      null,
+      null,
+      null,
+      '#3e63dd',
+    ])
+
+    // Tapping empty 'x' gap collapses it back
+    const collapsedGap = togglePalettePlacementBox(movedIntoGap, 5)
+    expect(collapsedGap).toEqual(['#ffffff', '#000000', '#2f9e44', '#e5484d', '#3e63dd'])
+
+    // Board cells pad out to complete column rows
+    const boardCells = buildAnywhereBoardCells(toggled, 4)
+    expect(boardCells.length).toBe(8)
+    expect(boardCells[2]).toEqual({ kind: 'gap', slotIndex: 2 })
+    expect(boardCells[6]).toEqual({ kind: 'pad', slotIndex: 6 })
+
+    // 2. Applying Anywhere placement in ProjectDocument remaps indexed8 cels safely when swatches reorder
+    const base = createEditorDocument(16, 16, 'PaletteBoard', colors, 'indexed8')
+    const redIdx = resolveColorIndex(base.document, '#e5484d')!.index
+    const greenIdx = resolveColorIndex(base.document, '#2f9e44')!.index
+    const activeLayerId = base.document.rootLayerIds[0]!
+    const cel = findCel(base.document, activeLayerId, base.document.activeFrameId)!
+    const working = createWorkingFromImmutable(cel.buffer)
+    working.writeByte(2 * 16 + 2, redIdx)
+    working.writeByte(3 * 16 + 3, greenIdx)
+    let doc: typeof base.document = {
+      ...base.document,
+      cels: {
+        ...base.document.cels,
+        [cel.id]: { ...cel, buffer: commitWorkingBuffer(working) },
+      },
+    }
+
+    const beforeRedRgb = compositeDocument(doc).slice((2 * 16 + 2) * 4, (2 * 16 + 2) * 4 + 4)
+    const beforeGreenRgb = compositeDocument(doc).slice((3 * 16 + 3) * 4, (3 * 16 + 3) * 4 + 4)
+
+    doc = applyPalettePlacementToDocument(doc, {
+      arrangement: 'anywhere',
+      columns: 3,
+      layoutSlots: ['#ffffff', null, '#2f9e44', '#000000', '#e5484d', '#3e63dd'],
+    })
+
+    expect(doc.palette.arrangement).toBe('anywhere')
+    expect(doc.palette.columns).toBe(3)
+    expect(doc.palette.layoutSlots).toEqual([
+      '#ffffff',
+      null,
+      '#2f9e44',
+      '#000000',
+      '#e5484d',
+      '#3e63dd',
+    ])
+    // Rendered pixel RGB values stay 100% invariant after indexed8 cel remapping
+    const afterRedRgb = compositeDocument(doc).slice((2 * 16 + 2) * 4, (2 * 16 + 2) * 4 + 4)
+    const afterGreenRgb = compositeDocument(doc).slice((3 * 16 + 3) * 4, (3 * 16 + 3) * 4 + 4)
+    expect(Array.from(afterRedRgb)).toEqual(Array.from(beforeRedRgb))
+    expect(Array.from(afterGreenRgb)).toEqual(Array.from(beforeGreenRgb))
+
+    // Removing an unrelated color preserves Anywhere layout & gaps
+    const afterDelete = replaceDocumentPalette(
+      doc,
+      doc.palette.colors.filter((c) => c !== '#3e63dd'),
+      { preservePlacement: true },
+    )
+    expect(afterDelete.palette.arrangement).toBe('anywhere')
+    expect(afterDelete.palette.columns).toBe(3)
+    expect(afterDelete.palette.layoutSlots?.[1]).toBeNull()
+
+    // 3. .px binary roundtrip preserves Anywhere arrangement, static column count, and sparse 'x' gaps
+    const pxBytes = encodePxBinary(doc)
+    const decoded = decodePxBinary(pxBytes, 'PaletteBoard.px')
+    expect(decoded.palette.arrangement).toBe('anywhere')
+    expect(decoded.palette.columns).toBe(3)
+    expect(decoded.palette.layoutSlots).toEqual(doc.palette.layoutSlots)
+
+    // 4. Switching back to Packed returns layoutSlots to packed state
+    const packed = applyPalettePlacementToDocument(doc, { arrangement: 'packed', columns: 3 })
+    expect(packed.palette.arrangement).toBe('packed')
+    expect(packed.palette.layoutSlots).toBeUndefined()
   })
 })
