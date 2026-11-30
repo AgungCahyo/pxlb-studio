@@ -1,8 +1,8 @@
 # PXLB Studio — Agent Handoff Report
 
 **Report Date:** 2026-11-30  
-**Latest verified feature:** `UIW-LOC-001`  
-**Latest session:** `UIW-LOC-001` in-app language switcher. `UIW-THM-004` remains verified.  
+**Latest verified feature:** `UIW-THM-005`  
+**Latest session:** `UIW-THM-005` pixel icon pack. `UIW-LOC-001` remains verified.  
 **Audit Scope:** Read-only repository verification prior to resuming feature implementation.  
 **Rule Applied:** Documented claims are explicitly separated from independently verified facts observed in source code, configuration, and command runs.
 
@@ -12,7 +12,7 @@
 
 ### Documented Claims
 1. **Foundation (`M0`–`M2.0-R1`)**: Core packages `@pxlb/document` and `@pxlb/engine` implement the immutable `ProjectDocument`, `PixelBuffer` (with `Indexed8` and `RGBA8`), `WorkingPixelBuffer` region operations, `Indexed8 ↔ RGBA8` conversion, linked-cel copy-on-write unlinking, and boundary enforcement (`README.md`, `SYSTEM_ARCHITECTURE.md`, `M2_0_EDITOR.md`).
-2. **Post-M2 Feature Expansion & Parity Sprint**: `docs/implementation/FEATURE-IMPLEMENTATION-TRACKER.md` lists **314** Pixquare-parity features, currently reconciled to **275 `IMPLEMENTED`**, **30 `VERIFIED`**, **9 `PENDING`**, **0 `IN_PROGRESS`**, **0 `BLOCKED`**. Latest verified feature is `UIW-LOC-001`.
+2. **Post-M2 Feature Expansion & Parity Sprint**: `docs/implementation/FEATURE-IMPLEMENTATION-TRACKER.md` lists **314** Pixquare-parity features, currently reconciled to **275 `IMPLEMENTED`**, **31 `VERIFIED`**, **8 `PENDING`**, **0 `IN_PROGRESS`**, **0 `BLOCKED`**. Latest verified feature is `UIW-THM-005`.
 3. **`App.tsx` Modular Refactoring**: `docs/architecture/APP-TSX-REFACTORING-PLAN.md` proposed a 6-wave extraction of the 9,459-line `App.tsx` monolith into typed config, utils, state hooks, controllers, interaction hooks, and workspace components.
 4. **Panel Interaction Bugfix**: `docs/bugfix/PANEL-INTERACTION-BUGFIX-REPORT.md` documents fixes for draggable panel close buttons, independent bottom-dock panel expansion, and expanded-panel pointer hit-testing (`FloatingPanels.tsx`, `ColorPickerModal.tsx`, `HandyJoystick.tsx`, `TimelinePanel.tsx`, `styles.css`, `e2e/panel-interactions.spec.ts`).
 
@@ -192,7 +192,7 @@ All commands below were executed directly after completing `GAL-TLM-002`:
 ## E. Documentation Status
 
 ### Features With Complete Dedicated Feature Docs (`docs/features/...`)
-**30 of 314** features now have feature docs matching the tracker's completion standard:
+**31 of 314** features now have feature docs matching the tracker's completion standard:
 1. `docs/features/animation/frames/ANI-FRM-008-zero-based-frame-and-tile-indices.md`
 2. `docs/features/drawing/brush-engine/DRW-BRS-003-spray-with-opacity.md`
 3. `docs/features/drawing/line-curve/DRW-LIN-003-polyline-hold-quick-shape.md`
@@ -223,10 +223,11 @@ All commands below were executed directly after completing `GAL-TLM-002`:
 28. `docs/features/file-format/FIO-ECO-001-new-file-deep-link.md`
 29. `docs/features/ui/themes/UIW-THM-004-custom-ui-color-scheme.md`
 30. `docs/features/ui/localization/UIW-LOC-001-language-switcher.md`
+31. `docs/features/ui/themes/UIW-THM-005-custom-ui-icon-pack.md`
 
 ### Features Missing Individual Feature Docs
 - **275 features marked `IMPLEMENTED`** in `FEATURE-IMPLEMENTATION-TRACKER.md` still show `Pending (docs/features/...)`.
-- **9 remaining `PENDING` features** in the tracker have no feature docs.
+- **8 remaining `PENDING` features** in the tracker have no feature docs.
 
 ### Architectural / Audit Document Drift Warning
 - **Stale Root & Audit Docs**: `M2_0_EDITOR.md`, `SYSTEM_ARCHITECTURE.md`, `IMPLEMENTATION_ROADMAP.md`, `docs/audit/CRITICAL-GAPS.md`, `docs/audit/FEATURE-PARITY-MATRIX.md`, `docs/audit/MASTER-AUDIT.md`, `docs/audit/RECOMMENDED-ROADMAP.md`, and `docs/architecture/APP-TSX-REFACTORING-PLAN.md` all lag behind the current codebase and still report issues/gaps that were later fixed or refactored.
@@ -243,7 +244,7 @@ All commands below were executed directly after completing `GAL-TLM-002`:
 3. **`apps/studio-web/playwright.config.ts` Environment Mismatch — FIXED**: Updated `baseURL` to `process.env.PLAYWRIGHT_BASE_URL ?? 'http://127.0.0.1:3000'` (matching `vite.config.ts` strict port `3000`) and added `resolveBrowserLaunchConfig()` to use `PLAYWRIGHT_EXECUTABLE_PATH` or the container's `/ms-playwright/chrome-headless-shell-linux64/chrome-headless-shell` when present, falling back to `channel: 'chrome'`.
 
 ### 2. Genuinely Unimplemented `PENDING` Features (Confirmed Absent in Code)
-- **Workspace UI**: `UIW-THM-003`, `UIW-THM-005..007` (community themes, icon packs, fonts), `UIW-LOC-002` (user guide). `UIW-THM-004` custom colors and `UIW-LOC-001` language switching are verified.
+- **Workspace UI**: `UIW-THM-003`, `UIW-THM-006..007` (community themes, fonts), `UIW-LOC-002` (user guide). `UIW-THM-004` custom colors, `UIW-THM-005` pixel icon pack, and `UIW-LOC-001` language switching are verified.
 - **Gallery, Telemetry & Formats**: `GAL-STR-001` (Drive/iCloud sync), `GAL-TLM-003` (`.pxtl` recording), `FIO-EXP-008` (timelapse video), `FIO-ECO-002`. `FIO-EXP-009` (GIF, APNG, MOV) and `FIO-ECO-001` (new-file deep link) are verified. `FIO-FMT-005` can read and write a `.pxtl` stream, including a one-frame snapshot. Automatic recording and timelapse video export are still separate. `FIO-FMT-003` and `FIO-FMT-004` are verified. Chromium often caps `navigator.deviceMemory` at 8, so both limits follow that reported value. `GAL-STR-003` auto-backup is verified; its iCloud destination still stores versions on device because the browser has no iCloud Drive.
 
 ### 3. Technical Debt & Build Warnings
@@ -296,12 +297,12 @@ All commands below were executed directly after completing `GAL-TLM-002`:
 ## H. Recommended Next Task
 
 ### Latest Verified Milestone
-- `UIW-LOC-001` (in-app language switcher) is `VERIFIED`. See section AF. Full `npm run test:e2e` was not re-run.
+- `UIW-THM-005` (pixel icon pack) is `VERIFIED`. See section AG. Full Playwright was 105 passed and 5 failed. The failures are the previously reported `TIL-IMP-002`, `CLR-ORG-002`, `GAL-TLM-002`, and `FIO-FMT-003` cases, plus a text-selection touch drag in `text-manipulation.spec.ts`. They are outside the icon pack.
 
 ### Next Logical Feature Implementation Tasks
-1. **`UIW-THM-005` — Custom UI icon pack (`P2`, `PENDING`)**: Depends on implemented `GAL-STR-005` and verified `UIW-THM-004`. `UIW-THM-006` (custom font) is the same kind of follow-up.
+1. **`UIW-THM-006` — Custom UI font (`P2`, `PENDING`)**: Depends on implemented `GAL-STR-005` and verified `UIW-THM-004`. Keep it separate from the icon pack.
 2. **`UIW-LOC-002` — In-app user guide shortcut (`P3`, `PENDING`)**: No dependencies.
-3. **`FIO-EXP-008` / `GAL-TLM-003`**: Timelapse video export and automatic `.pxtl` recording still depend on each other. No remaining `P1` feature has all of its dependencies implemented. Do not start either until that cycle is broken on purpose.
+3. **`FIO-EXP-008` / `GAL-TLM-003`**: Timelapse video export and automatic `.pxtl` recording still depend on each other. No remaining `P1` feature has all of its dependencies implemented.
 
 ---
 
@@ -588,4 +589,18 @@ Files: `locale.ts`, `locale.test.ts`, `localeContext.tsx`, `SettingsModal.tsx`, 
 
 `npm run typecheck` passed. `npm test` passed: 42 files, 290 tests. `e2e/language.spec.ts` passed. The full Playwright suite and the production build were not re-run.
 
-Tracker: `UIW-LOC-001` is `VERIFIED`. Counts are 275 `IMPLEMENTED`, 30 `VERIFIED`, 9 `PENDING`. Next eligible `P2` feature is `UIW-THM-005`. `UIW-LOC-002` has no dependencies and is `P3`.
+Tracker: `UIW-LOC-001` is `VERIFIED`. Counts at the end of that session were 275 `IMPLEMENTED`, 30 `VERIFIED`, 9 `PENDING`. Next eligible `P2` feature was `UIW-THM-005`. `UIW-LOC-002` has no dependencies and is `P3`.
+
+## AG. UIW-THM-005 pixel icon pack (2026-11-30)
+
+The audit found one icon component and no third-party icon library. The pack was split: a 16×16 pixel grid drawn at 18px, and a 24×24 rounded stroke set for most chrome. Extra CSS sizes were 8, 10, 11, 12, 13, and 15.
+
+Every `IconName` is now a 16×16 pixel glyph. `Icon` always renders that grid at `viewBox="0 0 16 16"` with crisp edges and a hidden accessibility attribute. Buttons keep their labels. The default slot is 16px. The layer grip, document badge, and drop-box marks use 8px, which is an exact half. Tool, canvas, document, undo, import, export, theme-color, and locale logic were left alone.
+
+The iOS Files path `Pixquare/themes/Custom/images` is not a PNG loader in the browser. This pack is the studio's own pixel set.
+
+Files: `icons.tsx`, `icons.test.ts`, `styles.css`, `e2e/icon-pack.spec.ts`, `docs/features/ui/themes/UIW-THM-005-custom-ui-icon-pack.md`, `FEATURE-IMPLEMENTATION-TRACKER.md`.
+
+`npm run typecheck` passed. `npm test` passed: 43 files, 292 tests. `e2e/icon-pack.spec.ts` passed, including desktop, small desktop, tablet, phone portrait, and phone landscape. `npm run build` passed. Full Playwright was 105 passed and 5 failed: `TIL-IMP-002`, `CLR-ORG-002`, `GAL-TLM-002`, `FIO-FMT-003`, and the text-selection touch drag. Those five were already outside this icon work.
+
+Tracker: `UIW-THM-005` is `VERIFIED`. Counts are 275 `IMPLEMENTED`, 31 `VERIFIED`, 8 `PENDING`. Next eligible `P2` feature is `UIW-THM-006`.

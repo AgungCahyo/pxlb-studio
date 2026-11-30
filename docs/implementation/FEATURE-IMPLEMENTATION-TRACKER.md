@@ -6,11 +6,11 @@
 
 | Status | Count | Share |
 | --- | ---: | ---: |
-| PENDING | 9 | 2.9% |
+| PENDING | 8 | 2.5% |
 | IN_PROGRESS | 0 | 0.0% |
 | BLOCKED | 0 | 0.0% |
 | IMPLEMENTED | 275 | 87.6% |
-| VERIFIED | 30 | 9.5% |
+| VERIFIED | 31 | 9.9% |
 | **TOTAL** | **314** | **100.0%** |
 
 ## Complete 314-Feature Tracker
@@ -39,7 +39,7 @@
 | `UIW-THM-002` | Six Pre-built UI Theme Presets | P2 | UIW-THM-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `UIW-THM-003` | In-app community theme downloader | P3 | UIW-THM-001 | PENDING | Pending | Pending |
 | `UIW-THM-004` | Custom UI color scheme editor | P2 | UIW-THM-001 | VERIFIED | [UIW-THM-004](docs/features/ui/themes/UIW-THM-004-custom-ui-color-scheme.md) | `themeColors.test.ts`, Playwright `UIW-THM-004` (`e2e/theme-colors.spec.ts`) |
-| `UIW-THM-005` | Custom UI icon/image pack replacement via Files app | P2 | GAL-STR-005, UIW-THM-004 | PENDING | Pending | Pending |
+| `UIW-THM-005` | Custom UI icon/image pack replacement via Files app | P2 | GAL-STR-005, UIW-THM-004 | VERIFIED | [UIW-THM-005](docs/features/ui/themes/UIW-THM-005-custom-ui-icon-pack.md) | `icons.test.ts`, Playwright `UIW-THM-005` (`e2e/icon-pack.spec.ts`) |
 | `UIW-THM-006` | Custom UI font (.ttf) replacement via Files app | P2 | GAL-STR-005, UIW-THM-004 | PENDING | Pending | Pending |
 | `UIW-THM-007` | Community theme contribution workflow | P3 | UIW-THM-003, UIW-THM-005, UIW-THM-006 | PENDING | Pending | Pending |
 | `UIW-LOC-001` | In-app UI language switcher | P2 | None | VERIFIED | [UIW-LOC-001](docs/features/ui/localization/UIW-LOC-001-language-switcher.md) | `locale.test.ts`, Playwright `UIW-LOC-001` (`e2e/language.spec.ts`) |
