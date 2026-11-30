@@ -39,8 +39,20 @@ import {
   normalizeArtworkStats,
 } from '../stats'
 import type { SqueezeMode } from './QuickActionMenu'
+import { STUDIO_LOCALES, type StudioLocale } from '../locale'
+import { useStudioText } from '../localeContext'
+import {
+  THEME_COLOR_KEYS,
+  THEME_COLOR_LABELS,
+  applyThemeColorEdit,
+  resetCustomThemeColors,
+  resolveThemeColors,
+  selectStudioTheme,
+  type StudioTheme,
+  type ThemeColorTokens,
+} from '../themeColors'
 
-export type StudioTheme = 'retro-dark' | 'pixquare-classic' | 'dark-citrus'
+export type { StudioTheme }
 
 export type SettingsTab = 'general' | 'canvas' | 'drawing' | 'animation' | 'features' | 'keyboard'
 
@@ -50,6 +62,8 @@ export type LayerPanelDockPosition = 'bottom' | 'left' | 'right'
 
 export interface WorkspacePreferences {
   readonly theme: StudioTheme
+  readonly customThemeColors?: ThemeColorTokens
+  readonly uiLanguage?: StudioLocale | null
   readonly layerPanelPosition: LayerPanelDockPosition
   readonly layerOnlyPanel: boolean
   readonly expandedWidthTimeline: boolean
@@ -158,6 +172,7 @@ export function SettingsModal({
   requestedTab = null,
   onClose,
 }: SettingsModalProps) {
+  const t = useStudioText()
   const [tab, setTab] = useState<SettingsTab>('features')
   const [statsOpen, setStatsOpen] = useState(false)
   const [shortcutQuery, setShortcutQuery] = useState('')
@@ -239,16 +254,16 @@ export function SettingsModal({
     <div
       className="settings-popover pixquare-settings"
       role="dialog"
-      aria-label="Workspace settings"
+      aria-label={t('settings.dialog')}
       data-testid="settings-dialog"
       onPointerDown={(event) => event.stopPropagation()}
     >
       <header className="dock-head">
-        <span>Settings</span>
+        <span>{t('settings.title')}</span>
         <button
           type="button"
           className="mini-button"
-          aria-label="Close settings"
+          aria-label={t('settings.close')}
           onClick={onClose}
         >
           <Icon name="chevron" />
@@ -258,14 +273,14 @@ export function SettingsModal({
       <div className="settings-tabs" role="tablist">
         {(
           [
-            ['general', 'General'],
-            ['canvas', 'Canvas'],
-            ['drawing', 'Drawing'],
-            ['animation', 'Animation'],
-            ['keyboard', 'Keyboard'],
-            ['features', 'Features'],
+            ['general', 'settings.tab.general'],
+            ['canvas', 'settings.tab.canvas'],
+            ['drawing', 'settings.tab.drawing'],
+            ['animation', 'settings.tab.animation'],
+            ['keyboard', 'settings.tab.keyboard'],
+            ['features', 'settings.tab.features'],
           ] as const
-        ).map(([id, label]) => (
+        ).map(([id, messageId]) => (
           <button
             key={id}
             type="button"
@@ -275,7 +290,7 @@ export function SettingsModal({
             className={`settings-tab ${tab === id ? 'active' : ''}`}
             onClick={() => setTab(id)}
           >
-            {label}
+            {t(messageId)}
           </button>
         ))}
       </div>
@@ -348,32 +363,103 @@ export function SettingsModal({
           ) : (
             <div className="settings-group">
               <label className="select-row">
-                <span>Theme</span>
+                <span>{t('settings.language')}</span>
                 <select
-                  aria-label="Studio theme"
+                  data-testid="settings-language"
+                  aria-label={t('settings.language')}
+                  value={prefs.uiLanguage ?? 'system'}
+                  onChange={(e) => {
+                    const value = e.target.value
+                    onUpdatePrefs({
+                      uiLanguage: value === 'system' ? null : (value as StudioLocale),
+                    })
+                  }}
+                >
+                  <option value="system">{t('settings.language.system')}</option>
+                  {STUDIO_LOCALES.map((entry) => (
+                    <option key={entry.id} value={entry.id}>
+                      {entry.nativeName}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <p className="panel-note" data-testid="settings-language-note">
+                {t('settings.language.note')}
+              </p>
+              <label className="select-row">
+                <span>{t('settings.theme')}</span>
+                <select
+                  data-testid="settings-theme"
+                  aria-label={t('settings.themeAria')}
                   value={prefs.theme}
                   onChange={(e) =>
-                    onUpdatePrefs({ theme: e.target.value as StudioTheme })
+                    onUpdatePrefs(
+                      selectStudioTheme(
+                        e.target.value as StudioTheme,
+                        prefs.theme,
+                        prefs.customThemeColors,
+                      ),
+                    )
                   }
                 >
                   <option value="retro-dark">Pixquare Dark</option>
                   <option value="pixquare-classic">Pixquare Classic Gray</option>
                   <option value="dark-citrus">Dark Citrus</option>
+                  <option value="custom">Custom</option>
                 </select>
               </label>
+              <div className="theme-color-grid" data-testid="theme-color-editor">
+                {THEME_COLOR_KEYS.map((key) => {
+                  const colors = resolveThemeColors(prefs.theme, prefs.customThemeColors)
+                  return (
+                    <div key={key} className="theme-color-row">
+                      <span>{THEME_COLOR_LABELS[key]}</span>
+                      <StudioColorField
+                        label={THEME_COLOR_LABELS[key]}
+                        value={colors[key]}
+                        testId={`theme-color-${key}`}
+                        onChange={(hex) => {
+                          const patch = applyThemeColorEdit(
+                            prefs.theme,
+                            prefs.customThemeColors,
+                            key,
+                            hex,
+                          )
+                          if (patch) onUpdatePrefs(patch)
+                        }}
+                      />
+                    </div>
+                  )
+                })}
+              </div>
+              <p className="panel-note" data-testid="theme-color-note">
+                Editing a color switches the theme to Custom. Built-in themes stay unchanged.
+              </p>
+              {prefs.theme === 'custom' ? (
+                <div className="theme-color-actions">
+                  <button
+                    type="button"
+                    className="mini-button"
+                    data-testid="theme-custom-reset"
+                    onClick={() => onUpdatePrefs(resetCustomThemeColors())}
+                  >
+                    Reset custom colors
+                  </button>
+                </div>
+              ) : null}
               <label className="select-row">
-                <span>Layer panel position</span>
+                <span>{t('settings.layerPanel')}</span>
                 <select
                   data-testid="settings-layer-panel-position"
-                  aria-label="Layer panel position"
+                  aria-label={t('settings.layerPanel')}
                   value={prefs.layerPanelPosition ?? 'bottom'}
                   onChange={(e) =>
                     onUpdatePrefs({ layerPanelPosition: e.target.value as LayerPanelDockPosition })
                   }
                 >
-                  <option value="bottom">Bottom</option>
-                  <option value="left">Left</option>
-                  <option value="right">Right</option>
+                  <option value="bottom">{t('settings.layerPanel.bottom')}</option>
+                  <option value="left">{t('settings.layerPanel.left')}</option>
+                  <option value="right">{t('settings.layerPanel.right')}</option>
                 </select>
               </label>
               <label className="check-row">

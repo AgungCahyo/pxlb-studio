@@ -17,6 +17,8 @@ import {
 } from '../model'
 import { withDocumentStats } from '../stats'
 import { CANVAS_MIN_EDGE, canvasLimitMessage, canvasSizeWithinLimit, currentMaxCanvasEdge } from '../canvasLimits'
+import { parseNewFileDeepLink } from '../deepLink'
+import { fetchLospecPalette } from '../pixquareTools'
 import { evaluateNumericDraft } from '../input/numericDraft'
 import type { LineCurveSession, LinePolylineSession, TransformSession } from '../config/workspaceDefaults'
 import { downloadBlob, exportFilename } from '../export'
@@ -133,6 +135,8 @@ async function writeSyncedFileAndMeta(
     revision: prevRev + 1,
   })
 }
+
+let newFileDeepLinkStarted = false
 
 export function useStorageAndFileSync({
   documentModel,
@@ -305,13 +309,17 @@ export function useStorageAndFileSync({
     nextHeight: number,
     paletteKey = 'Studio Default',
     colorMode: PixelColorMode = 'indexed8',
+    paletteColors?: readonly string[],
   ): void {
     const maxEdge = currentMaxCanvasEdge()
     if (!canvasSizeWithinLimit(nextWidth, nextHeight, maxEdge)) {
       setStatus(canvasLimitMessage(maxEdge))
       return
     }
-    const palette = PALETTE_PRESETS[paletteKey] ?? PALETTE_PRESETS['Studio Default']
+    const palette =
+      paletteColors !== undefined && paletteColors.length > 0
+        ? paletteColors
+        : (PALETTE_PRESETS[paletteKey] ?? PALETTE_PRESETS['Studio Default'])
     let created
     try {
       created = createEditorDocument(nextWidth, nextHeight, title, palette, colorMode)
@@ -367,6 +375,39 @@ export function useStorageAndFileSync({
       draft.colorMode,
     )
   }
+
+  useEffect(() => {
+    if (newFileDeepLinkStarted) return
+    const parsed = parseNewFileDeepLink(window.location.href)
+    if (parsed.kind === 'absent') return
+    newFileDeepLinkStarted = true
+    const clean = `${window.location.origin}/`
+    if (window.location.href !== clean) window.history.replaceState(null, '', clean)
+    if (parsed.kind === 'invalid') {
+      setStatus(parsed.message)
+      return
+    }
+    const link = parsed.link
+    const maxEdge = currentMaxCanvasEdge()
+    if (!canvasSizeWithinLimit(link.width, link.height, maxEdge)) {
+      setStatus(canvasLimitMessage(maxEdge))
+      return
+    }
+    if (link.lospecSlug === null) {
+      createFreshDocument(link.name, link.width, link.height, 'Studio Default', link.colorMode)
+      return
+    }
+    const slug = link.lospecSlug
+    void fetchLospecPalette(slug).then(
+      (entry) => {
+        createFreshDocument(link.name, link.width, link.height, 'Studio Default', link.colorMode, entry.colors)
+      },
+      () => {
+        createFreshDocument(link.name, link.width, link.height, 'Studio Default', link.colorMode)
+        setStatus(`Could not load Lospec palette "${slug}". The new file uses the studio palette.`)
+      },
+    )
+  }, [])
 
   function flushAutoSaveProject(): void {
     const targetDoc = docWithLiveStats()

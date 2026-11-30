@@ -1,9 +1,9 @@
 import { useRef, useState } from 'react'
 import { Icon } from '../icons'
+import { bringFloatingSurface, useFloatingLayer } from './floatingStack'
 import {
   JOYSTICK_ACTION_META,
   clampJoystickPosition,
-  joystickRepositionGesture,
   visibleJoystickSlots,
   type JoystickPosition,
   type JoystickQuickAction,
@@ -37,13 +37,12 @@ export function HandyJoystick({
 }: HandyJoystickProps) {
   const [dragPos, setDragPos] = useState<JoystickPosition | null>(null)
   const [expanded, setExpanded] = useState(true)
+  const zIndex = useFloatingLayer('handy-joystick', open)
   const dragRef = useRef<{
     startX: number
     startY: number
     origX: number
     origY: number
-    startedAt: number
-    armed: boolean
     pointerId: number
     current: JoystickPosition
   } | null>(null)
@@ -57,7 +56,7 @@ export function HandyJoystick({
   const finishDrag = (commit: boolean) => {
     const session = dragRef.current
     dragRef.current = null
-    if (session?.armed && commit) onPositionCommit(session.current)
+    if (session !== null && commit) onPositionCommit(session.current)
     setDragPos(null)
   }
 
@@ -65,8 +64,12 @@ export function HandyJoystick({
     <section
       className="handy-joystick bevel-panel"
       data-testid="handy-joystick"
-      style={{ left: `${shown.x}px`, top: `${shown.y}px` }}
-      onPointerDown={(e) => e.stopPropagation()}
+      data-floating-id="handy-joystick"
+      style={{ left: `${shown.x}px`, top: `${shown.y}px`, zIndex }}
+      onPointerDown={(e) => {
+        e.stopPropagation()
+        bringFloatingSurface('handy-joystick')
+      }}
     >
       <header
         className="dock-head draggable-head"
@@ -75,13 +78,14 @@ export function HandyJoystick({
           if (e.target instanceof Element && e.target.closest('button, input, select, a') !== null) {
             return
           }
+          e.preventDefault()
+          e.stopPropagation()
+          bringFloatingSurface('handy-joystick')
           dragRef.current = {
             startX: e.clientX,
             startY: e.clientY,
             origX: shown.x,
             origY: shown.y,
-            startedAt: performance.now(),
-            armed: false,
             pointerId: e.pointerId,
             current: shown,
           }
@@ -90,17 +94,6 @@ export function HandyJoystick({
         onPointerMove={(e) => {
           const session = dragRef.current
           if (session === null || session.pointerId !== e.pointerId) return
-          const distance = Math.hypot(e.clientX - session.startX, e.clientY - session.startY)
-          const gesture = joystickRepositionGesture(performance.now() - session.startedAt, distance)
-          if (gesture === 'cancel' && !session.armed) {
-            if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-              e.currentTarget.releasePointerCapture(e.pointerId)
-            }
-            dragRef.current = null
-            return
-          }
-          if (gesture !== 'reposition') return
-          session.armed = true
           const next = clampJoystickPosition(
             {
               x: session.origX + e.clientX - session.startX,

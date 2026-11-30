@@ -1,8 +1,8 @@
 # PXLB Studio — Agent Handoff Report
 
 **Report Date:** 2026-11-30  
-**Latest verified feature:** `FIO-FMT-005`  
-**Latest session:** Unified color picker (no feature ID; `FIO-EXP-009` was not started)  
+**Latest verified feature:** `UIW-LOC-001`  
+**Latest session:** `UIW-LOC-001` in-app language switcher. `UIW-THM-004` remains verified.  
 **Audit Scope:** Read-only repository verification prior to resuming feature implementation.  
 **Rule Applied:** Documented claims are explicitly separated from independently verified facts observed in source code, configuration, and command runs.
 
@@ -12,7 +12,7 @@
 
 ### Documented Claims
 1. **Foundation (`M0`–`M2.0-R1`)**: Core packages `@pxlb/document` and `@pxlb/engine` implement the immutable `ProjectDocument`, `PixelBuffer` (with `Indexed8` and `RGBA8`), `WorkingPixelBuffer` region operations, `Indexed8 ↔ RGBA8` conversion, linked-cel copy-on-write unlinking, and boundary enforcement (`README.md`, `SYSTEM_ARCHITECTURE.md`, `M2_0_EDITOR.md`).
-2. **Post-M2 Feature Expansion & Parity Sprint**: `docs/implementation/FEATURE-IMPLEMENTATION-TRACKER.md` lists **314** Pixquare-parity features, currently reconciled to **275 `IMPLEMENTED`**, **26 `VERIFIED`**, **13 `PENDING`**, **0 `IN_PROGRESS`**, **0 `BLOCKED`**. Latest verified feature is `FIO-FMT-005`.
+2. **Post-M2 Feature Expansion & Parity Sprint**: `docs/implementation/FEATURE-IMPLEMENTATION-TRACKER.md` lists **314** Pixquare-parity features, currently reconciled to **275 `IMPLEMENTED`**, **30 `VERIFIED`**, **9 `PENDING`**, **0 `IN_PROGRESS`**, **0 `BLOCKED`**. Latest verified feature is `UIW-LOC-001`.
 3. **`App.tsx` Modular Refactoring**: `docs/architecture/APP-TSX-REFACTORING-PLAN.md` proposed a 6-wave extraction of the 9,459-line `App.tsx` monolith into typed config, utils, state hooks, controllers, interaction hooks, and workspace components.
 4. **Panel Interaction Bugfix**: `docs/bugfix/PANEL-INTERACTION-BUGFIX-REPORT.md` documents fixes for draggable panel close buttons, independent bottom-dock panel expansion, and expanded-panel pointer hit-testing (`FloatingPanels.tsx`, `ColorPickerModal.tsx`, `HandyJoystick.tsx`, `TimelinePanel.tsx`, `styles.css`, `e2e/panel-interactions.spec.ts`).
 
@@ -192,7 +192,7 @@ All commands below were executed directly after completing `GAL-TLM-002`:
 ## E. Documentation Status
 
 ### Features With Complete Dedicated Feature Docs (`docs/features/...`)
-**26 of 314** features now have feature docs matching the tracker's completion standard:
+**30 of 314** features now have feature docs matching the tracker's completion standard:
 1. `docs/features/animation/frames/ANI-FRM-008-zero-based-frame-and-tile-indices.md`
 2. `docs/features/drawing/brush-engine/DRW-BRS-003-spray-with-opacity.md`
 3. `docs/features/drawing/line-curve/DRW-LIN-003-polyline-hold-quick-shape.md`
@@ -219,10 +219,14 @@ All commands below were executed directly after completing `GAL-TLM-002`:
 24. `docs/features/file-format/FIO-FMT-003-max-canvas-dimension.md`
 25. `docs/features/file-format/FIO-FMT-004-cel-memory-guard.md`
 26. `docs/features/file-format/FIO-FMT-005-pxtl-timelapse.md`
+27. `docs/features/file-format/FIO-EXP-009-animated-container-export.md`
+28. `docs/features/file-format/FIO-ECO-001-new-file-deep-link.md`
+29. `docs/features/ui/themes/UIW-THM-004-custom-ui-color-scheme.md`
+30. `docs/features/ui/localization/UIW-LOC-001-language-switcher.md`
 
 ### Features Missing Individual Feature Docs
 - **275 features marked `IMPLEMENTED`** in `FEATURE-IMPLEMENTATION-TRACKER.md` still show `Pending (docs/features/...)`.
-- **13 remaining `PENDING` features** in the tracker have no feature docs.
+- **9 remaining `PENDING` features** in the tracker have no feature docs.
 
 ### Architectural / Audit Document Drift Warning
 - **Stale Root & Audit Docs**: `M2_0_EDITOR.md`, `SYSTEM_ARCHITECTURE.md`, `IMPLEMENTATION_ROADMAP.md`, `docs/audit/CRITICAL-GAPS.md`, `docs/audit/FEATURE-PARITY-MATRIX.md`, `docs/audit/MASTER-AUDIT.md`, `docs/audit/RECOMMENDED-ROADMAP.md`, and `docs/architecture/APP-TSX-REFACTORING-PLAN.md` all lag behind the current codebase and still report issues/gaps that were later fixed or refactored.
@@ -239,8 +243,8 @@ All commands below were executed directly after completing `GAL-TLM-002`:
 3. **`apps/studio-web/playwright.config.ts` Environment Mismatch — FIXED**: Updated `baseURL` to `process.env.PLAYWRIGHT_BASE_URL ?? 'http://127.0.0.1:3000'` (matching `vite.config.ts` strict port `3000`) and added `resolveBrowserLaunchConfig()` to use `PLAYWRIGHT_EXECUTABLE_PATH` or the container's `/ms-playwright/chrome-headless-shell-linux64/chrome-headless-shell` when present, falling back to `channel: 'chrome'`.
 
 ### 2. Genuinely Unimplemented `PENDING` Features (Confirmed Absent in Code)
-- **Workspace UI**: `UIW-THM-003..007` (custom/community themes & fonts), `UIW-LOC-001/002` (language switcher, user guide).
-- **Gallery, Telemetry & Formats**: `GAL-STR-001` (Drive/iCloud sync), `GAL-TLM-003` (`.pxtl` recording), `FIO-EXP-008/009` (timelapse video, APNG/MOV), `FIO-ECO-001/002`. `FIO-FMT-005` can read and write a `.pxtl` stream, including a one-frame snapshot. Automatic recording and video export are still separate. `FIO-FMT-003` and `FIO-FMT-004` are verified. Chromium often caps `navigator.deviceMemory` at 8, so both limits follow that reported value. `GAL-STR-003` auto-backup is verified; its iCloud destination still stores versions on device because the browser has no iCloud Drive.
+- **Workspace UI**: `UIW-THM-003`, `UIW-THM-005..007` (community themes, icon packs, fonts), `UIW-LOC-002` (user guide). `UIW-THM-004` custom colors and `UIW-LOC-001` language switching are verified.
+- **Gallery, Telemetry & Formats**: `GAL-STR-001` (Drive/iCloud sync), `GAL-TLM-003` (`.pxtl` recording), `FIO-EXP-008` (timelapse video), `FIO-ECO-002`. `FIO-EXP-009` (GIF, APNG, MOV) and `FIO-ECO-001` (new-file deep link) are verified. `FIO-FMT-005` can read and write a `.pxtl` stream, including a one-frame snapshot. Automatic recording and timelapse video export are still separate. `FIO-FMT-003` and `FIO-FMT-004` are verified. Chromium often caps `navigator.deviceMemory` at 8, so both limits follow that reported value. `GAL-STR-003` auto-backup is verified; its iCloud destination still stores versions on device because the browser has no iCloud Drive.
 
 ### 3. Technical Debt & Build Warnings
 - **Large Monolithic Editor Files Remaining**: `apps/studio-web/src/editor/model.ts` (6,603 lines), `pixquareTools.ts` (2,488 lines), `TimelinePanel.tsx` (2,076 lines), `LayerDialogs.tsx` (1,889 lines), `pxFormat.ts` (1,973 lines), `formats.ts` (1,863 lines), and `usePointerAndGestureController.ts` (1,804 lines).
@@ -292,12 +296,12 @@ All commands below were executed directly after completing `GAL-TLM-002`:
 ## H. Recommended Next Task
 
 ### Latest Verified Milestone
-- `FIO-FMT-005` (`.pxtl` timelapse stream) is `VERIFIED`. This session: `npm run typecheck` pass, `npm test` **30 files / 238 tests** pass, Playwright `FIO-FMT-005` pass. Full `npm run test:e2e` was not re-run.
+- `UIW-LOC-001` (in-app language switcher) is `VERIFIED`. See section AF. Full `npm run test:e2e` was not re-run.
 
 ### Next Logical Feature Implementation Tasks
-1. **Compact workspace (this session, done):** Phone and tablet chrome was reduced before `FIO-EXP-009`. See section I and `docs/implementations/COMPACT-WORKSPACE.md`.
-2. **`FIO-EXP-009` — Animated container export (`P1`, `PENDING`)**: Dependencies `FIO-EXP-001` and `ANI-TAG-001` are implemented. GIF, APNG, and MOV export is the next pending export feature with resolved dependencies. `GAL-TLM-003` still waits on `FIO-EXP-008`, and those two depend on each other.
-3. **`FIO-ECO-001` — URL deep link for a new file (`P1`, `PENDING`)**: Dependencies `FIO-IMP-001` and `CLR-IMP-001` are implemented.
+1. **`UIW-THM-005` — Custom UI icon pack (`P2`, `PENDING`)**: Depends on implemented `GAL-STR-005` and verified `UIW-THM-004`. `UIW-THM-006` (custom font) is the same kind of follow-up.
+2. **`UIW-LOC-002` — In-app user guide shortcut (`P3`, `PENDING`)**: No dependencies.
+3. **`FIO-EXP-008` / `GAL-TLM-003`**: Timelapse video export and automatic `.pxtl` recording still depend on each other. No remaining `P1` feature has all of its dependencies implemented. Do not start either until that cycle is broken on purpose.
 
 ---
 
@@ -443,3 +447,145 @@ After this pass: Community typecheck passed. The full Community test run failed 
 ## S. Production domains (2026-11-30)
 
 Community production origin is `https://pxlb.fun`. Studio Next production origin is `https://studio.pxlb.fun`. Those values are in `.env.production` for each app. Production code drops localhost from the Studio allowlist and from auth redirect origins. Local defaults stay on ports 3001 and 3000. Studio `vercel.json` builds the monorepo and publishes `apps/studio-web/dist`. DNS was not modified, and `studio.pxlb.fun` was not checked as a live host.
+
+## T. Text tool preview (2026-11-30)
+
+`FXP-GEN-002` and `FXP-GEN-003` were marked IMPLEMENTED, but the text panel only rasterized on Stamp. There was no canvas preview, so size, color, and placement could not be checked against the zoomed canvas. Imported font names with spaces were also written into `ctx.font` without quotes, so the browser dropped them. Indexed anti-aliasing on the base layer still blends with paper (palette index 0). On any other layer, a transparent index stays empty until coverage reaches 96, and a painted pixel blends with the text color.
+
+Preview is a checkbox on the Text tab. It draws the same font shorthand, line spacing, and alpha threshold onto a canvas inside `.canvas-surface`, so pan and zoom move it with the artwork. While preview is on, the additional-tools backdrop stops dimming the canvas and lets wheel events through; the dialog sits at the top right. An open text-color field follows the active color, including a palette pick. A font file that fails to load shows "Could not load that font file" and is not added.
+
+Files: `pixquareTools.ts`, `AdditionalToolsModal.tsx`, `TextPreviewOverlay.tsx`, `SecondaryToolsModalStack.tsx`, `StudioColorField.tsx`, `styles.css`, `textTool.test.ts`, `e2e/text-preview.spec.ts`, `FEATURE-IMPLEMENTATION-TRACKER.md`.
+
+`textTool.test.ts` passed (5). `e2e/text-preview.spec.ts` passed: default "PIXEL" had opaque preview pixels, zoom increased the preview width to match the editor canvas, an empty string cleared the preview, a two-line string painted again, and unchecking Preview removed it. `npm run typecheck` passed. The full unit suite, full Playwright suite, and production build were not re-run. A real `.ttf` import was not loaded in the browser.
+
+Still open: imported fonts live only in `document.fonts` for the session, the Size label is a slider rather than a drag gesture, and stamped text is pixels with no later move, scale, or rotate. Indexed preview is canvas coverage, while the stamp snaps those pixels to the palette. Next text task: keep an imported font with the project so it survives reload.
+
+## U. Floating additional-tool panels (2026-11-30)
+
+Additional tools previously opened one `gallery-backdrop` dialog titled Additional Tools. Tabs switched Color Replace, Adjustment, Levels, Outline, Text, Color Helper, Anti-Alias, Remap, Post-FX, and Modifiers. The backdrop dimmed the canvas. Text preview had a special case that cleared the dimming.
+
+That shell is now `FloatingToolPanel`. The Pixquare Tools menu still chooses the tool. The menu opens only that tool's panel, anchored under the Additional tools button and clamped inside the viewport by `placeFloatingPanel`. Under 620px the same panel is a bottom sheet. There is no backdrop. Escape or the close button dismisses it. Settings stay in `AdditionalToolsModal` state, so closing or switching tools does not clear them, and a tool panel never shows another tool's controls. Resize, guides, presets, export, gallery, settings, and new document stay modal. Brush, spray, shape, and selection settings stay on the contextual rail.
+
+Files: `FloatingToolPanel.tsx`, `placeFloatingPanel.ts`, `placeFloatingPanel.test.ts`, `AdditionalToolsModal.tsx`, `styles.css`, `e2e/tool-panels.spec.ts`, `FEATURE-IMPLEMENTATION-TRACKER.md`.
+
+`placeFloatingPanel.test.ts` passed (3). `e2e/tool-panels.spec.ts` passed: Text kept `HELLO` across close, Escape, and a switch to Outline; a brush click at pixel `(2,2)` painted while the text panel stayed open; the panel stayed inside 320×568, 375×667, 390×844, 430×932, 768×1024, 1024×768, 1280×720, and 1440×900, with the sheet class only at 620px and below; Classic theme used `--panel` (`#c6cbd2`); a tap closed the sheet. `e2e/text-preview.spec.ts` passed again. `npm run typecheck` and `npm run build` passed. The full unit suite and full Playwright suite were not re-run.
+
+Still modal, and left that way: export, gallery, settings, new document, resize, guides, and presets. The additional-tools menu is still a second click before the panel. Next workspace step: open the panel for the last additional tool directly from the tool button, and keep the menu for switching.
+
+## V. Draggable tool panels (2026-11-30)
+
+The color picker, preview window, reference windows, and tileset inspector already drag from `.draggable-head`. Each one repeats the same pointer capture, skips `button, input, select, a`, and clamps with an 8px viewport margin. None of that was a shared function, and positions live only in component state. `FloatingToolPanel` now uses that header class and the same clamp, extracted as `clampPanelOffset` so the tool panel does not invent a second formula. The color picker, preview, and tileset handlers were left as they are.
+
+Drag starts on the header only. The close button is excluded. Body sliders and fields do not move the panel. A dragged position is kept when the tool changes and is clamped again if the viewport changes. It is not saved after the panel closes. Sheets at 620px and below do not drag; they stay pinned to the bottom.
+
+`placeFloatingPanel.test.ts` passed (4). `e2e/tool-panels.spec.ts` passed, including a header drag, a corner clamp, a size slider that changes the label without moving the panel, text `HELLO` kept across Outline and back, and a sheet header drag that stays on the bottom edge. `text-preview.spec.ts`, `panel-interactions.spec.ts`, and `color-picker.spec.ts` passed (12 tests in that run). `npm run typecheck` and `npm run build` passed. The full unit suite and full Playwright suite were not re-run.
+
+## W. Text direct manipulation (2026-11-30)
+
+Text is not a stored object. It is a preview placement (`x`, `y`, integer `fontSize`) that `rasterizeTextToWorking` stamps into the active cel. There is no second transform system. Move and resize update that same placement. `clientToDocumentPosition` converts the pointer using the preview canvas bounds, zoom, and rotation, so pan and zoom stay in document pixels and the result is rounded to integers.
+
+The preview turns on with the Text panel. A dashed box and eight handles appear while the text is selected. Dragging the box moves it. Every handle changes the one font size; corners stay proportional and the opposite edge stays put. Side handles cannot stretch width independently because the model has no separate width scale. Handles are 28 screen pixels. A click on the canvas deselects and does not draw; the next click draws. Ctrl+Z / Ctrl+Y undo placement while the panel is open and the focus is not in a field. Stamp still writes pixels, and document undo removes that stamp. Closing the panel drops the click shield.
+
+Files: `textPlacement.ts`, `textPlacement.test.ts`, `TextPreviewOverlay.tsx`, `AdditionalToolsModal.tsx`, `SecondaryToolsModalStack.tsx`, `styles.css`, `e2e/text-manipulation.spec.ts`, `e2e/tool-panels.spec.ts`, `FEATURE-IMPLEMENTATION-TRACKER.md`.
+
+`textPlacement.test.ts` passed (5). `e2e/text-manipulation.spec.ts` passed: a mouse drag updated position X, the south-east handle changed the size label, Ctrl+Z restored size then position, Ctrl+Y restored the move, zoom grew the box, hand-pan moved the view without changing X, stamp added pixels, and document undo restored the earlier pixel count. A touch drag also increased X. `text-preview.spec.ts` and `tool-panels.spec.ts` passed in the same run (9). `npm run typecheck` and `npm run build` passed. Save/reopen of a live text object was not tested because placement is not stored in the project. North, south, and west handles were covered by the shared scale function, not by a separate browser drag. The full unit suite and full Playwright suite were not re-run.
+
+## X. Text handle and preview lifecycle pass (2026-11-30)
+
+`FXP-GEN-003` stays `IMPLEMENTED`. The preview is still not a stored text object. Stamp still rasterizes pixels.
+
+Handle resize now starts from the pointer-down point. A grab with no movement keeps the same integer size, so the handle center does not jump the text. East, south, and south-east keep the origin. West and south-west keep the right edge. North, north-east, and north-west keep the bottom edge. A corner that crosses its anchored corner clamps to the 5px minimum instead of flipping to a large size. Width and height still share one font size. The maximum remains `textFontMax`.
+
+The preview turns off when the document id changes, and its placement undo stack is cleared. Closing the panel, switching to another tool, and stamping also remove the canvas preview. Reopening Text on the same project restores the draft. The selection shows “Preview — not stamped”, and the panel says the pixels are not part of the artwork until stamp.
+
+Files: `textPlacement.ts`, `textPlacement.test.ts`, `TextPreviewOverlay.tsx`, `AdditionalToolsModal.tsx`, `SecondaryToolsModalStack.tsx`, `styles.css`, `e2e/text-handles.spec.ts`, `FEATURE-IMPLEMENTATION-TRACKER.md`.
+
+`textPlacement.test.ts` is included in the full unit run below. `e2e/text-handles.spec.ts` passed: each of the eight handles changed the size in its own direction and Ctrl+Z restored it; moves at 800% and 400% stayed within two document pixels of the screen delta; closing, switching to Outline, and creating another project removed the preview; font, color, text, and size edits updated the open preview; the first canvas click did not draw; stamp increased ink; the exported PNG contained that ink; document undo and redo changed the pixels without bringing the preview back. A touch drag moved the selection. `e2e/text-manipulation.spec.ts`, `e2e/text-preview.spec.ts`, and `e2e/tool-panels.spec.ts` passed in the same run (14). `npm test` passed: 37 files, 269 tests. `npm run typecheck` and `npm run build` passed. The full Playwright suite was not run. A touch drag on a resize handle timed out and was not completed, so that path is not claimed.
+
+## Y. Floating panel focus (2026-11-30)
+
+Clicking an input or dropdown inside a floating panel only held focus until the next parent render. `FloatingToolPanel` and `ColorPickerModal` focused their dialog in an effect that depended on `onClose`. Callers pass a new `onClose` function on every render, including text preview updates, color changes, and pointer updates. Each run called `focus()` on the dialog and took the caret out of the field, which also closed a native select before an option could be chosen. Drag handling already ignored `button, input, select, textarea, a`. There is no outside-click listener on the tool panel. The color picker backdrop is hidden on desktop and only dismisses the sheet layout.
+
+The effect now focuses the dialog when `open` changes and reads the latest close handler from a ref. Outside-click behavior is unchanged: Escape or the close button closes a tool panel, a desktop click outside leaves it open, and the sheet color picker still closes from its backdrop. A portaled color picker opened from Text stays outside the tool panel and is not treated as a click that closes that panel.
+
+Files: `FloatingToolPanel.tsx`, `ColorPickerModal.tsx`, `e2e/floating-panel-controls.spec.ts`, `FEATURE-IMPLEMENTATION-TRACKER.md`.
+
+`e2e/floating-panel-controls.spec.ts`, `e2e/tool-panels.spec.ts`, and `e2e/color-picker.spec.ts` passed (12). The new file covers typing in Text, a numeric field, the font dropdown and its extra button, the size slider, the nested color picker, Adjustment tone and hue, Levels output black, a desktop click that leaves the panel open, header drag, hex editing, and the sheet backdrop. `npm run typecheck` passed. The full unit suite and full Playwright suite were not re-run for this fix.
+
+## Z. Unified floating position and compact panels (2026-11-30)
+
+RGB Curves and tonal graphs were not added. Color grading, levels, adjustment, and the drawing engine were not changed.
+
+Audit: Additional tool panels share `FloatingToolPanel`. Before this pass, placement ran before the portal host existed, so the panel stayed at the viewport origin until it was dragged. `ColorPickerModal` had its own drag math and a CSS default of `top: 64px; right: 12px`. Preview, reference, and tileset windows already drag from `.draggable-head` and clamp with the same 8px margin. Preview coordinates are relative to its parent, and those three windows keep their own handlers. Symmetry, export, gallery, settings, resize, and guides stay modal. The tools menu was `z-index: 20` under the panel, so a correctly anchored panel covered the menu.
+
+`placeFloatingPanel` and `clampPanelOffset` remain the shared placement. `resolvePanelPosition` adds a per-id memory. Text, Outline, Adjustment, and the other additional tools each remember their own drag. The color picker uses the id `color-picker`, anchored to the swatch that opened it, and does not share a coordinate with tool panels. Sheets at 620px and below still ignore desktop coordinates. Drag is still the existing header pointer capture and still ignores inputs, sliders, dropdowns, and buttons. The top HUD is now `z-index: 32`, above tool panels and below the color picker, so the tools menu stays usable.
+
+Tool panels are 312px wide, with tighter body padding. A label and its value stay on one line, and the slider uses the full row underneath. The color picker field is 104px tall with tighter slider and footer padding. No control was removed and none was put behind a collapsed section.
+
+Files: `placeFloatingPanel.ts`, `placeFloatingPanel.test.ts`, `FloatingToolPanel.tsx`, `AdditionalToolsModal.tsx`, `ColorPickerModal.tsx`, `StudioColorField.tsx`, `styles.css`, `e2e/floating-position.spec.ts`, `e2e/tool-panels.spec.ts`, `FEATURE-IMPLEMENTATION-TRACKER.md`.
+
+`npm test` passed: 37 files, 270 tests. `e2e/floating-position.spec.ts`, `e2e/tool-panels.spec.ts`, `e2e/color-picker.spec.ts`, and `e2e/floating-panel-controls.spec.ts` passed (14). `npm run typecheck` and `npm run build` passed. The full Playwright suite was not run. Preview, reference, and tileset windows were not moved onto the shared memory. Positions last for the page session only. Every theme was not opened; the classic sheet check in `color-picker.spec.ts` still passed. Collapsible advanced groups were not added.
+
+## AA. Compact tool controls (2026-11-30)
+
+The tool panel body no longer adds a second padding box inside the floating panel. The all-frames row is a plain checkbox instead of its own card. Color replace fields stack in the narrow panel. The levels histogram is 40px. Post-FX effects keep every slider and button, without a separate filled card around each effect. Text rendering and outline ignore colors sit in a collapsible group; the primary controls stay outside it.
+
+`e2e/compact-controls.spec.ts` and `e2e/floating-panel-controls.spec.ts` passed (5). The new test opens Rendering, turns anti-aliasing on, opens Ignore colors, checks the histogram height, and checks that a CRT effect has no filled card. `npm run typecheck` passed. The full unit suite, full Playwright suite, and production build were not re-run for this pass.
+
+## AB. FXP-UI-003 Floating multi-window (2026-11-30)
+
+Additional Tools no longer uses a single open flag. `openAdditionalTools` is an ordered list of tabs; opening a tool appends it (or moves it to the front if it is already open). `AdditionalToolsModal` renders one `FloatingToolPanel` per open tab and keeps every tool's settings in the same modal. `floatingStack.ts` assigns z-index as `30 + stack index`. Clicking or dragging a window calls `bringFloatingSurface`. Escape closes only the front Additional Tools window. Stamp Text closes Text only. The Handy Joystick header drags immediately; the hold-to-drag gesture is no longer required. HUD stays at z-index 47 so the tools menu remains clickable; the color picker stays at 50.
+
+Files: `floatingStack.ts`, `floatingStack.test.ts`, `FloatingToolPanel.tsx`, `AdditionalToolsModal.tsx`, `useToolAndWorkspaceState.ts`, `HandyJoystick.tsx`, `placeFloatingPanel.ts`, `SecondaryToolsModalStack.tsx`, `App.tsx`, `styles.css`, `e2e/floating-windows.spec.ts`, `e2e/tool-panels.spec.ts`, `e2e/floating-position.spec.ts`, `e2e/floating-panel-controls.spec.ts`, `e2e/compact-controls.spec.ts`, `e2e/text-handles.spec.ts`, `e2e/text-manipulation.spec.ts`, `e2e/editor.spec.ts`, `docs/features/ui/layout/FXP-UI-003-floating-multi-window.md`.
+
+Ran: `npm run typecheck` passed. `npm test` 38 files / 272 tests passed. Targeted Playwright (`floating-windows`, `tool-panels`, `compact-controls`, `floating-panel-controls`, `floating-position`, `text-handles`, `text-manipulation`) passed after parking the Text window off the canvas handles. Full Playwright 98 passed / 4 failed; the failures are `TIL-IMP-002`, `CLR-ORG-002`, `GAL-TLM-002`, and `FIO-FMT-003` in `editor.spec.ts` and are outside this floating-panel scope. `INP-ACC-003` passed. `npm run build` passed.
+
+`FIO-EXP-009` was not started in that session. It is verified in section AC.
+
+## AC. FIO-EXP-009 animated containers (2026-11-30)
+
+GIF export was already in Export Studio. APNG and MOV were not. The Animation tab now exports all three from the same frame range, direction, and timeline durations.
+
+Opening Export Studio sets the range to every current frame. The dialog stays mounted while it is closed, so the old range stayed on frame 1 after a frame was added.
+
+GIF stays GIF89a, 256 colors, centisecond delays, infinite Netscape loop. APNG is lossless RGBA, loops forever, and uses the `.png` extension; the first frame is a normal PNG. MOV is a QuickTime `raw ` 32-bit ARGB track with timescale 1000. It is lossless. Browsers usually cannot play that raw track, and this session did not open the file in QuickTime or VLC.
+
+Files: `animatedContainers.ts`, `animatedContainers.test.ts`, `ExportModal.tsx`, `useExportImportController.ts`, `TopHudBar.tsx`, `e2e/animated-export.spec.ts`, `docs/features/file-format/FIO-EXP-009-animated-container-export.md`, `FEATURE-IMPLEMENTATION-TRACKER.md`.
+
+`npm run typecheck` passed. `npm test` passed: 39 files, 276 tests. `e2e/animated-export.spec.ts` passed. The full Playwright suite and the production build were not re-run.
+
+Tracker: `FIO-EXP-009` is `VERIFIED`. Counts at the end of that session were 275 `IMPLEMENTED`, 27 `VERIFIED`, 12 `PENDING`.
+
+## AD. FIO-ECO-001 new-file deep link (2026-11-30)
+
+`/new-file` and `pixquare://app.pixquare.art/new-file` share one parser. Optional query fields are `name`, `colorDepth` (`0` RGBA, `1` indexed), `width`, `height`, and `lospecSlug`. Missing fields use Untitled, indexed color, and 32×32. The address bar returns to `/` after the link is read, so a reload does not create another file. A browser cannot register the `pixquare://` scheme; the web path is the launcher.
+
+A bad size, color depth, or slug leaves the default canvas up and writes the reason to the status line. A Lospec slug uses the existing palette fetch. If that fetch fails and the slug is not curated, the file still opens on the studio palette.
+
+Files: `deepLink.ts`, `deepLink.test.ts`, `useStorageAndFileSync.ts`, `e2e/deep-link.spec.ts`, `docs/features/file-format/FIO-ECO-001-new-file-deep-link.md`, `FEATURE-IMPLEMENTATION-TRACKER.md`.
+
+`npm run typecheck` passed. `npm test` passed: 40 files, 278 tests. `e2e/deep-link.spec.ts` passed (4). The full Playwright suite and the production build were not re-run.
+
+Tracker: `FIO-ECO-001` is `VERIFIED`. Counts at the end of that session were 275 `IMPLEMENTED`, 28 `VERIFIED`, 11 `PENDING`. No remaining `P1` feature has all of its dependencies implemented. Next eligible feature was `UIW-THM-004`.
+
+## AE. UIW-THM-004 custom UI colors (2026-11-30)
+
+Settings → General → Theme now includes Custom. The color panel under the dropdown edits the twelve studio tokens, including focus. Editing a color on a built-in theme copies that theme into Custom and switches the dropdown to Custom. The built-in CSS presets stay unchanged. Choosing a built-in theme again restores it, and choosing Custom returns the saved colors. Reset custom colors copies Pixquare Dark and stays on Custom.
+
+Custom colors are inline custom properties on `.studio`. A custom theme with dark text uses a light color scheme and a light canvas checker. Light text keeps the dark checker. Pixquare Classic Gray still uses the light checker. Icon packs and a custom font are not part of this feature.
+
+Files: `themeColors.ts`, `themeColors.test.ts`, `SettingsModal.tsx`, `App.tsx`, `workspaceDefaults.ts`, `pixelOps.ts`, `useEditorHistory.ts`, `styles.css`, `e2e/theme-colors.spec.ts`, `docs/features/ui/themes/UIW-THM-004-custom-ui-color-scheme.md`, `FEATURE-IMPLEMENTATION-TRACKER.md`.
+
+`npm run typecheck` passed. `npm test` passed: 41 files, 285 tests. `e2e/theme-colors.spec.ts` passed. The full Playwright suite and the production build were not re-run.
+
+Tracker: `UIW-THM-004` is `VERIFIED`. Counts at the end of that session were 275 `IMPLEMENTED`, 29 `VERIFIED`, 10 `PENDING`. Next eligible feature was `UIW-LOC-001`. `UIW-THM-005` was also unblocked.
+
+## AF. UIW-LOC-001 language switcher (2026-11-30)
+
+Settings → General → Language lists System and the fourteen languages from the Pixquare App Store listing. System follows the browser, then English. An explicit choice overrides that, is stored with the workspace preferences, and survives reload. The settings shell and the main toolbar use the catalog. `lang` on the document follows the active language. Other studio strings stay English. A browser page cannot open the operating-system per-app language screen, so the choice is this menu.
+
+Files: `locale.ts`, `locale.test.ts`, `localeContext.tsx`, `SettingsModal.tsx`, `TopHudBar.tsx`, `App.tsx`, `workspaceDefaults.ts`, `e2e/language.spec.ts`, `docs/features/ui/localization/UIW-LOC-001-language-switcher.md`, `FEATURE-IMPLEMENTATION-TRACKER.md`.
+
+`npm run typecheck` passed. `npm test` passed: 42 files, 290 tests. `e2e/language.spec.ts` passed. The full Playwright suite and the production build were not re-run.
+
+Tracker: `UIW-LOC-001` is `VERIFIED`. Counts are 275 `IMPLEMENTED`, 30 `VERIFIED`, 9 `PENDING`. Next eligible `P2` feature is `UIW-THM-005`. `UIW-LOC-002` has no dependencies and is `P3`.

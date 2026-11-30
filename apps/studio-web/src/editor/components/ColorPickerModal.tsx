@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from '../icons'
+import { clampPanelOffset, rememberPanelPosition, resolvePanelPosition } from './placeFloatingPanel'
 import {
   hexToRgb,
   hslToRgb,
@@ -30,6 +31,7 @@ interface ColorPickerModalProps {
   readonly onAlphaChange?: (alpha: number) => void
   readonly onClose: () => void
   readonly onSelectPresetPaletteMatch: (hex: string) => void
+  readonly anchorSelector?: string
 }
 
 function nearestPaletteColor(hex: string, palette: readonly string[]): string {
@@ -79,6 +81,7 @@ export function ColorPickerModal({
   onAlphaChange,
   onClose,
   onSelectPresetPaletteMatch,
+  anchorSelector = '[data-testid="color-picker-toggle"]',
 }: ColorPickerModalProps) {
   const [mode, setMode] = useState<ColorPickerMode>('hsv')
   const [compact, setCompact] = useState(false)
@@ -101,17 +104,51 @@ export function ColorPickerModal({
     return () => media.removeEventListener('change', sync)
   }, [])
 
+  useLayoutEffect(() => {
+    if (!open) return
+    const panel = panelRef.current
+    if (panel === null) return
+    const place = (): void => {
+      if (window.matchMedia('(max-width: 620px)').matches) return
+      const anchor = document.querySelector(anchorSelector)
+      const rect = anchor instanceof HTMLElement ? anchor.getBoundingClientRect() : null
+      const next = resolvePanelPosition(
+        'color-picker',
+        rect,
+        { width: panel.offsetWidth, height: panel.offsetHeight },
+        { width: window.innerWidth, height: window.innerHeight },
+      )
+      setPosition((current) => {
+        if (current !== null && current.x === next.left && current.y === next.top) return current
+        return { x: next.left, y: next.top }
+      })
+    }
+    place()
+    const observer = new ResizeObserver(place)
+    observer.observe(panel)
+    window.addEventListener('resize', place)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', place)
+    }
+  }, [anchorSelector, open])
+
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
+
   useEffect(() => {
     if (!open) return
+    // Focus once per open. Parent renders pass a new onClose, and focusing again
+    // would pull the caret out of the hex field and the nested controls.
     panelRef.current?.focus()
     function onKey(event: KeyboardEvent): void {
       if (event.key !== 'Escape') return
       event.preventDefault()
-      onClose()
+      onCloseRef.current()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [open, onClose])
+  }, [open])
 
   useEffect(() => {
     if (supportsAlpha && activeAlpha < 255) {
@@ -267,6 +304,7 @@ export function ColorPickerModal({
     const origX = position?.x ?? (rect ? rect.left : 200)
     const origY = position?.y ?? (rect ? rect.top : 72)
     dragRef.current = { startX: event.clientX, startY: event.clientY, origX, origY }
+    rememberPanelPosition('color-picker', origX, origY)
     event.currentTarget.setPointerCapture(event.pointerId)
   }
 
@@ -276,12 +314,16 @@ export function ColorPickerModal({
     const panel = panelRef.current?.getBoundingClientRect()
     const panelWidth = panel?.width ?? 248
     const panelHeight = panel?.height ?? 320
-    const maxX = Math.max(8, window.innerWidth - panelWidth - 8)
-    const maxY = Math.max(8, window.innerHeight - panelHeight - 8)
-    setPosition({
-      x: Math.max(8, Math.min(maxX, drag.origX + event.clientX - drag.startX)),
-      y: Math.max(8, Math.min(maxY, drag.origY + event.clientY - drag.startY)),
-    })
+    const next = clampPanelOffset(
+      drag.origX + event.clientX - drag.startX,
+      drag.origY + event.clientY - drag.startY,
+      panelWidth,
+      panelHeight,
+      window.innerWidth,
+      window.innerHeight,
+    )
+    rememberPanelPosition('color-picker', next.x, next.y)
+    setPosition({ x: next.x, y: next.y })
   }
 
   function endDrag(event: ReactPointerEvent<HTMLElement>): void {

@@ -28,6 +28,8 @@ import {
   normalizeJoystickSlots,
 } from './joystickSlots'
 import { normalizeKeyboardShortcutsPref } from './keyboardShortcuts'
+import { normalizeCustomThemeColors, normalizeStudioTheme } from '../themeColors'
+import { normalizeUiLanguage } from '../locale'
 import type { IconName } from '../icons'
 import type {
   BrushMode,
@@ -267,6 +269,12 @@ export function normalizeWorkspacePrefs(prefs: WorkspacePreferences): WorkspaceP
     normalizedBackupInterval === (prefs.backupIntervalMinutes ?? DEFAULT_BACKUP_INTERVAL_MINUTES) &&
     normalizedBackupCount === (prefs.backupMaxCount ?? DEFAULT_BACKUP_MAX_COUNT) &&
     normalizedBackupDestination === (prefs.backupDestination ?? 'device')
+  const normalizedTheme = normalizeStudioTheme(prefs.theme)
+  const normalizedCustomColors = normalizeCustomThemeColors(prefs.customThemeColors)
+  const themeChanged = normalizedTheme !== prefs.theme
+  const colorsChanged = normalizedCustomColors !== prefs.customThemeColors
+  const normalizedUiLanguage = normalizeUiLanguage(prefs.uiLanguage)
+  const languageChanged = normalizedUiLanguage !== prefs.uiLanguage
   const currentShortcuts = prefs.keyboardShortcuts ?? {}
   const sameShortcuts =
     Object.keys(normalizedShortcuts).length === Object.keys(currentShortcuts).length &&
@@ -283,12 +291,22 @@ export function normalizeWorkspacePrefs(prefs: WorkspacePreferences): WorkspaceP
     sameJoystickSlots &&
     sameJoystickResetAfter &&
     sameJoystickPosition &&
-    sameBackup
+    sameBackup &&
+    !themeChanged &&
+    !colorsChanged &&
+    !languageChanged
   ) {
     return prefs
   }
   return {
     ...prefs,
+    ...(themeChanged ? { theme: normalizedTheme } : {}),
+    ...(colorsChanged && normalizedCustomColors !== undefined
+      ? { customThemeColors: normalizedCustomColors }
+      : {}),
+    ...(languageChanged && normalizedUiLanguage !== undefined
+      ? { uiLanguage: normalizedUiLanguage }
+      : {}),
     layerPanelPosition: normalizedPos,
     layerOnlyPanel: normalizedLayerOnly,
     expandedWidthTimeline: normalizedExpandedWidth,

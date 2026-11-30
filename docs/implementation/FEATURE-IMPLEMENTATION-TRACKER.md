@@ -6,11 +6,11 @@
 
 | Status | Count | Share |
 | --- | ---: | ---: |
-| PENDING | 13 | 4.1% |
+| PENDING | 9 | 2.9% |
 | IN_PROGRESS | 0 | 0.0% |
 | BLOCKED | 0 | 0.0% |
 | IMPLEMENTED | 275 | 87.6% |
-| VERIFIED | 26 | 8.3% |
+| VERIFIED | 30 | 9.5% |
 | **TOTAL** | **314** | **100.0%** |
 
 ## Complete 314-Feature Tracker
@@ -19,7 +19,7 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | `UIW-LAY-001` | Contextual adaptive UI philosophy | P2 | None | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `UIW-LAY-002` | Three-tier UI element visibility lifecycle | P2 | UIW-LAY-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
-| `UIW-LAY-003` | Floating panel drag-knob repositioning | P2 | UIW-LAY-002 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
+| `UIW-LAY-003` | Floating panel drag-knob repositioning | P2 | UIW-LAY-002 | IMPLEMENTED | [FXP-UI-003](docs/features/ui/layout/FXP-UI-003-floating-multi-window.md) | `placeFloatingPanel.test.ts`, `floatingStack.test.ts`, `e2e/floating-position.spec.ts`, `e2e/floating-windows.spec.ts`, `e2e/compact-controls.spec.ts`, `e2e/tool-panels.spec.ts` |
 | `UIW-LAY-004` | Floating panel corner resize handle | P2 | UIW-LAY-002 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `UIW-LAY-005` | Top-right main Toolbox dock | P2 | UIW-LAY-002 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `UIW-LAY-006` | Top-left Settings, Back, and Manual Save controls | P2 | GAL-STR-003 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
@@ -38,11 +38,11 @@
 | `UIW-THM-001` | Dual-entry Theme Settings access | P2 | None | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `UIW-THM-002` | Six Pre-built UI Theme Presets | P2 | UIW-THM-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `UIW-THM-003` | In-app community theme downloader | P3 | UIW-THM-001 | PENDING | Pending | Pending |
-| `UIW-THM-004` | Custom UI color scheme editor | P2 | UIW-THM-001 | PENDING | Pending | Pending |
+| `UIW-THM-004` | Custom UI color scheme editor | P2 | UIW-THM-001 | VERIFIED | [UIW-THM-004](docs/features/ui/themes/UIW-THM-004-custom-ui-color-scheme.md) | `themeColors.test.ts`, Playwright `UIW-THM-004` (`e2e/theme-colors.spec.ts`) |
 | `UIW-THM-005` | Custom UI icon/image pack replacement via Files app | P2 | GAL-STR-005, UIW-THM-004 | PENDING | Pending | Pending |
 | `UIW-THM-006` | Custom UI font (.ttf) replacement via Files app | P2 | GAL-STR-005, UIW-THM-004 | PENDING | Pending | Pending |
 | `UIW-THM-007` | Community theme contribution workflow | P3 | UIW-THM-003, UIW-THM-005, UIW-THM-006 | PENDING | Pending | Pending |
-| `UIW-LOC-001` | In-app UI language switcher | P2 | None | PENDING | Pending | Pending |
+| `UIW-LOC-001` | In-app UI language switcher | P2 | None | VERIFIED | [UIW-LOC-001](docs/features/ui/localization/UIW-LOC-001-language-switcher.md) | `locale.test.ts`, Playwright `UIW-LOC-001` (`e2e/language.spec.ts`) |
 | `UIW-LOC-002` | In-app User Guide shortcut | P3 | None | PENDING | Pending | Pending |
 | `UIW-LOC-003` | iOS/iPadOS & Apple Silicon macOS platform support | P2 | None | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `INP-GES-001` | Two-finger pan and pinch-to-zoom canvas navigation | P2 | None | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
@@ -80,7 +80,7 @@
 | `INP-QAK-014` | Default keyboard shortcut key-binding list | P2 | INP-QAK-013 | VERIFIED | [INP-QAK-014](docs/features/input/quick-actions/INP-QAK-014-default-keyboard-shortcut-list.md) | `wave4.test.ts:210`, Playwright `INP-QAK-014` (`editor.spec.ts:1679`) |
 | `INP-ACC-001` | Left-Hand Mode horizontal workspace mirroring | P2 | UIW-LAY-005, UIW-LAY-008 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `INP-ACC-002` | Handy Joystick radial quick-action menu (up to 6 slots) | P2 | None | VERIFIED | [INP-ACC-002](docs/features/input/accessibility/INP-ACC-002-handy-joystick-slots.md) | `wave1.test.ts` (`INP-ACC-002`), Playwright `INP-ACC-002` (`editor.spec.ts`) |
-| `INP-ACC-003` | Handy Joystick 'Reset after' & drag repositioning | P2 | INP-ACC-002 | VERIFIED | [INP-ACC-003](docs/features/input/accessibility/INP-ACC-003-handy-joystick-reset-after.md) | `wave1.test.ts` (`INP-ACC-003`), Playwright `INP-ACC-003` (`editor.spec.ts`) |
+| `INP-ACC-003` | Handy Joystick 'Reset after' & drag repositioning | P2 | INP-ACC-002 | VERIFIED | [INP-ACC-003](docs/features/input/accessibility/INP-ACC-003-handy-joystick-reset-after.md) | `wave1.test.ts` (`INP-ACC-003`), Playwright `INP-ACC-003` (`editor.spec.ts`), `e2e/floating-windows.spec.ts` |
 | `INP-ACC-004` | Finger Cursor Mode (on-screen crosshair + mouse pad) | P2 | None | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `CNV-VPT-001` | Floating Preview Window mirror | P1 | UIW-LAY-003, UIW-LAY-004 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `CNV-VPT-002` | Preview Window internal pan, zoom & expand toggle | P1 | CNV-VPT-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
@@ -175,7 +175,7 @@
 | `TRF-LIQ-002` | Liquify Expand & Shrink radial warp modes | P2 | TRF-LIQ-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `TRF-LIQ-003` | Liquify Size, distance falloff & Intensity (0-200% Pressure) | P2 | TRF-LIQ-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `CLR-PCK-001` | Full-Size Color Picker (HSV, HSL, Wheel, RGB types) | P1 | None | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
-| `CLR-PCK-002` | Compact sticky floating Color Picker | P1 | CLR-PCK-001, UIW-LAY-003 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
+| `CLR-PCK-002` | Compact sticky floating Color Picker | P1 | CLR-PCK-001, UIW-LAY-003 | IMPLEMENTED | Pending (`docs/features/...`) | `e2e/color-picker.spec.ts`, `e2e/floating-panel-controls.spec.ts` |
 | `CLR-PCK-003` | Color Picker Quick Color Selection strip (History & Sub-pickers) | P1 | CLR-PCK-001, CLR-PAL-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `CLR-PCK-004` | Hex Color Code input & numeric channel sliders | P1 | CLR-PCK-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `CLR-PCK-005` | Current vs Previous Color comparison swatches | P1 | CLR-PCK-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
@@ -274,15 +274,15 @@
 | `TIL-IMP-001` | Merge compatible Tilesets (same tile size) | P1 | TIL-ORG-001 | VERIFIED | [TIL-IMP-001](docs/features/tileset/TIL-IMP-001-merge-compatible-tilesets.md) | `pixquareTools.test.ts:990`, Playwright `TIL-IMP-001` (`editor.spec.ts:2269`) |
 | `TIL-IMP-002` | Export Tileset (.pxts native, PNG tilesheet, or Individual PNGs) | P1 | TIL-ORG-001 | VERIFIED | [TIL-IMP-002](docs/features/tileset/TIL-IMP-002-export-tileset.md) | `pixquareTools.test.ts:710`, Playwright `TIL-IMP-002` (`editor.spec.ts:2091`) |
 | `TIL-IMP-003` | Import Tileset (.pxts, PNG tilesheet, or Individual PNGs) | P1 | TIL-NEW-001 | VERIFIED | [TIL-IMP-003](docs/features/tileset/TIL-IMP-003-import-tileset.md) | `pixquareTools.test.ts:821`, Playwright `TIL-IMP-003` (`editor.spec.ts:2160`) |
-| `FXP-CLR-001` | Additional Tools Hub launcher | P2 | UIW-LAY-005 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
+| `FXP-CLR-001` | Additional Tools Hub launcher | P2 | UIW-LAY-005 | IMPLEMENTED | [FXP-UI-003](docs/features/ui/layout/FXP-UI-003-floating-multi-window.md) | `e2e/tool-panels.spec.ts`, `e2e/floating-windows.spec.ts` (multi-window Additional Tools) |
 | `FXP-CLR-002` | Color Replace (Canvas batch & Live Drawing modes) | P2 | FXP-CLR-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `FXP-CLR-003` | Color Adjustment (Tone-filtered HSV/RGB + Alpha sliders & Preview) | P2 | FXP-CLR-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `FXP-CLR-004` | Levels Adjustment (Histogram, RGB/R/G/B/A channels, Gamma/Input/Output) | P2 | FXP-CLR-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `FXP-CLR-005` | Color Helper harmony & ramp calculator | P2 | FXP-CLR-001, CLR-PCK-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `FXP-CLR-006` | Color Remap artwork to Saved Palette (with Color count & palette update) | P2 | FXP-CLR-001, CLR-PAL-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `FXP-GEN-001` | Outline Generator (Color, Ignored colors, Corners, Alignment, Watercolor, Preview) | P2 | FXP-CLR-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
-| `FXP-GEN-002` | Text Tool with Built-in fonts & Direct custom font import | P2 | FXP-CLR-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
-| `FXP-GEN-003` | Text Size, Color & Zoom-synced Live Preview | P2 | FXP-GEN-002 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
+| `FXP-GEN-002` | Text Tool with Built-in fonts & Direct custom font import | P2 | FXP-CLR-001 | IMPLEMENTED | Pending (`docs/features/...`) | `textTool.test.ts` (font shorthand). Font-file load is not yet verified. |
+| `FXP-GEN-003` | Text Size, Color & Zoom-synced Live Preview | P2 | FXP-GEN-002 | IMPLEMENTED | Pending (`docs/features/...`) | `e2e/text-preview.spec.ts`, `e2e/text-manipulation.spec.ts`, `e2e/text-handles.spec.ts`, `textPlacement.test.ts` |
 | `FXP-GEN-004` | Text Anti-aliasing toggle & Opacity threshold | P2 | FXP-GEN-002 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `FXP-GEN-005` | Anti-Aliasing (AA) Tool (Canvas & Drawing modes, custom corner masks, Intensity) | P2 | FXP-CLR-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `FXP-GEN-006` | Custom Objects stamp library (Collections, Capture '+', Insert/Drag) | P2 | FXP-CLR-001, SEL-TOL-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
@@ -328,6 +328,6 @@
 | `FIO-EXP-006` | Export 'Only selected area' crop & 'Trimming' transparent edge crop | P2 | FIO-EXP-001, SEL-TOL-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `FIO-EXP-007` | Export 'Made with Pixquare' Artwork Info Footer & OS Share Sheet | P2 | FIO-EXP-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `FIO-EXP-008` | Timelapse Video Export (24fps constant + Speed multiplier) | P1 | GAL-TLM-003, FIO-EXP-005 | PENDING | Pending | Pending |
-| `FIO-EXP-009` | Animated Container & Video Export (GIF, APNG, MOV) | P1 | FIO-EXP-001, ANI-TAG-001 | PENDING | Pending | Pending |
-| `FIO-ECO-001` | URL Deep Link new-file launcher (pixquare://app.pixquare.art/new-file) | P1 | FIO-IMP-001, CLR-IMP-001 | PENDING | Pending | Pending |
+| `FIO-EXP-009` | Animated Container & Video Export (GIF, APNG, MOV) | P1 | FIO-EXP-001, ANI-TAG-001 | VERIFIED | [FIO-EXP-009](docs/features/file-format/FIO-EXP-009-animated-container-export.md) | `animatedContainers.test.ts`, Playwright `FIO-EXP-009` (`e2e/animated-export.spec.ts`) |
+| `FIO-ECO-001` | URL Deep Link new-file launcher (pixquare://app.pixquare.art/new-file) | P1 | FIO-IMP-001, CLR-IMP-001 | VERIFIED | [FIO-ECO-001](docs/features/file-format/FIO-ECO-001-new-file-deep-link.md) | `deepLink.test.ts`, Playwright `FIO-ECO-001` (`e2e/deep-link.spec.ts`) |
 | `FIO-ECO-002` | Community Godot & Unity .px Importer plugins | P3 | FIO-FMT-001 | PENDING | Pending | Pending |

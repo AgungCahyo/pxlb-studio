@@ -10,6 +10,22 @@ export async function openEditor(page: Page): Promise<void> {
   await expect(page.getByTestId('editor-canvas')).toBeVisible()
 }
 
+export function toolDialog(page: Page, title: string) {
+  return page.getByRole('dialog', { name: title, exact: true })
+}
+
+export async function parkToolDialog(page: Page, title: string): Promise<void> {
+  const panel = toolDialog(page, title)
+  const head = panel.locator('.draggable-head')
+  const box = await head.boundingBox()
+  expect(box).not.toBeNull()
+  await page.mouse.move(box!.x + 28, box!.y + box!.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(40, 64, { steps: 6 })
+  await page.mouse.up()
+  await expect.poll(async () => (await panel.boundingBox())?.x ?? 999).toBeLessThan(80)
+}
+
 export async function canvasSize(page: Page): Promise<CanvasSize> {
   const text = await page.getByTestId('status-size').textContent()
   const match = /CANVAS\s+(\d+)\s*×\s*(\d+)/.exec(text ?? '')

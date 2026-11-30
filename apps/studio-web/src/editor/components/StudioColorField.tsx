@@ -8,6 +8,7 @@ export function StudioColorField({
   paletteColors = [],
   recentColors = [],
   testId,
+  onOpenChange,
 }: {
   readonly label: string
   readonly value: string
@@ -15,8 +16,13 @@ export function StudioColorField({
   readonly paletteColors?: readonly string[]
   readonly recentColors?: readonly string[]
   readonly testId?: string
+  readonly onOpenChange?: (open: boolean) => void
 }) {
   const [open, setOpen] = useState(false)
+  const setOpenState = (next: boolean) => {
+    setOpen(next)
+    onOpenChange?.(next)
+  }
   return (
     <>
       <button
@@ -24,8 +30,9 @@ export function StudioColorField({
         className="studio-color-field"
         aria-label={label}
         aria-pressed={open}
+        data-color-anchor={open ? 'true' : undefined}
         {...(testId !== undefined ? { 'data-testid': testId } : {})}
-        onClick={() => setOpen((current) => !current)}
+        onClick={() => setOpenState(!open)}
         onPointerDown={(event) => event.stopPropagation()}
       >
         <span className="swatch" style={{ backgroundColor: value }} />
@@ -38,7 +45,8 @@ export function StudioColorField({
         paletteColors={paletteColors}
         onChange={onChange}
         onSelectPresetPaletteMatch={onChange}
-        onClose={() => setOpen(false)}
+        onClose={() => setOpenState(false)}
+        anchorSelector="[data-color-anchor='true']"
       />
     </>
   )

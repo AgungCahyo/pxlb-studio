@@ -1,6 +1,15 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
 import { Icon } from '../icons'
+import { bringFloatingSurface } from './floatingStack'
+import { FloatingToolPanel } from './FloatingToolPanel'
 import { StudioColorField } from './StudioColorField'
+import {
+  TEXT_FONT_MIN,
+  textFontMax,
+  type TextPlacement,
+  type TextPlacementHandler,
+  type TextPlacementPhase,
+} from './textPlacement'
 import { NumericInput } from '../input/NumericInput'
 import { PALETTE_PRESETS } from '../model'
 import {
@@ -33,19 +42,17 @@ export type AdditionalToolTab =
   | 'modifiers'
 
 interface AdditionalToolsModalProps {
-  readonly open: boolean
-  readonly activeTab: AdditionalToolTab
   readonly activeColor: string
   readonly secondaryColor: string
   readonly paletteColors: readonly string[]
   readonly docWidth: number
   readonly docHeight: number
+  readonly documentId: string
   readonly histogramBins: readonly number[]
   readonly levelsChannel: LevelsChannel
   readonly postProcessing: readonly PostProcessEffect[]
   readonly animationSpeedMultiplier: number
   readonly hasSelection: boolean
-  readonly onSelectTab: (tab: AdditionalToolTab) => void
   readonly onChangeLevelsChannel: (ch: LevelsChannel) => void
   readonly onApplyColorReplace: (opts: {
     fromHex: string
@@ -57,6 +64,8 @@ interface AdditionalToolsModalProps {
   readonly onApplyLevels: (params: LevelsParams, allFrames: boolean) => void
   readonly onApplyOutline: (config: OutlineConfig, allFrames: boolean) => void
   readonly onApplyText: (params: TextToolParams) => void
+  readonly onTextPreview?: (params: TextToolParams | null) => void
+  readonly placementRef?: MutableRefObject<TextPlacementHandler | null>
   readonly onApplyAutoAa: (corners: readonly AaCorner[], intensity: number, allFrames: boolean) => void
   readonly onApplyColorRemap: (colors: readonly string[], targetCount: number) => void
   readonly onSelectColor: (hex: string) => void
@@ -64,7 +73,9 @@ interface AdditionalToolsModalProps {
   readonly onUpdatePostProcessing: (next: readonly PostProcessEffect[]) => void
   readonly onChangeAnimationSpeed: (multiplier: number) => void
   readonly onBakeAnimationSpeed: (multiplier: number) => void
-  readonly onClose: () => void
+  readonly openTabs: readonly AdditionalToolTab[]
+  readonly onActivateTab: (tab: AdditionalToolTab) => void
+  readonly onCloseTab: (tab: AdditionalToolTab) => void
 }
 
 const TOOL_TABS: readonly { readonly id: AdditionalToolTab; readonly label: string }[] = [
@@ -81,25 +92,25 @@ const TOOL_TABS: readonly { readonly id: AdditionalToolTab; readonly label: stri
 ]
 
 export function AdditionalToolsModal({
-  open,
-  activeTab,
   activeColor,
   secondaryColor,
   paletteColors,
   docWidth,
   docHeight,
+  documentId,
   histogramBins,
   levelsChannel,
   postProcessing,
   animationSpeedMultiplier,
   hasSelection,
-  onSelectTab,
   onChangeLevelsChannel,
   onApplyColorReplace,
   onApplyColorAdjustment,
   onApplyLevels,
   onApplyOutline,
   onApplyText,
+  onTextPreview,
+  placementRef,
   onApplyAutoAa,
   onApplyColorRemap,
   onSelectColor,
@@ -107,7 +118,9 @@ export function AdditionalToolsModal({
   onUpdatePostProcessing,
   onChangeAnimationSpeed,
   onBakeAnimationSpeed,
-  onClose,
+  openTabs,
+  onActivateTab,
+  onCloseTab,
 }: AdditionalToolsModalProps) {
   // Shared scope
   const [allFrames, setAllFrames] = useState(false)
@@ -140,7 +153,130 @@ export function AdditionalToolsModal({
   const [textThreshold, setTextThreshold] = useState(128)
   const [textX, setTextX] = useState(2)
   const [textY, setTextY] = useState(4)
+  const [textPreviewOn, setTextPreviewOn] = useState(false)
+  const [textColorActive, setTextColorActive] = useState(false)
+  const [fontImportError, setFontImportError] = useState('')
   const fontInputRef = useRef<HTMLInputElement | null>(null)
+  const liveTextRef = useRef({ x: textX, y: textY, fontSize })
+  const textSnapRef = useRef<TextPlacement | null>(null)
+  const textUndoRef = useRef<TextPlacement[]>([])
+  const textRedoRef = useRef<TextPlacement[]>([])
+  const [boundDocumentId, setBoundDocumentId] = useState(documentId)
+  if (boundDocumentId !== documentId) {
+    setBoundDocumentId(documentId)
+    setTextPreviewOn(false)
+    setTextX((value) => Math.min(value, Math.max(0, docWidth - 1)))
+    setTextY((value) => Math.min(value, Math.max(0, docHeight - 1)))
+    setFontSize((value) => Math.min(textFontMax(docHeight), Math.max(TEXT_FONT_MIN, value)))
+    textUndoRef.current = []
+    textRedoRef.current = []
+  }
+  liveTextRef.current = { x: textX, y: textY, fontSize }
+
+  const applyPlacement = (next: TextPlacement): void => {
+    setTextX(next.x)
+    setTextY(next.y)
+    setFontSize(next.fontSize)
+  }
+
+  useEffect(() => {
+    if (placementRef === undefined) return
+    placementRef.current = (next, phase: TextPlacementPhase) => {
+      if (phase === 'start') {
+        textSnapRef.current = liveTextRef.current
+        return
+      }
+      applyPlacement(next)
+      if (phase !== 'end') return
+      const start = textSnapRef.current
+      textSnapRef.current = null
+      if (start === null) return
+      if (start.x === next.x && start.y === next.y && start.fontSize === next.fontSize) return
+      textUndoRef.current.push(start)
+      textRedoRef.current = []
+    }
+    return () => {
+      placementRef.current = null
+    }
+  }, [placementRef])
+
+  const textOpen = openTabs.includes('text')
+  const frontTab = openTabs[openTabs.length - 1]
+
+  useEffect(() => {
+    if (frontTab !== undefined) bringFloatingSurface(frontTab)
+  }, [frontTab])
+
+  useEffect(() => {
+    if (textOpen) setTextPreviewOn(true)
+  }, [textOpen])
+
+  useEffect(() => {
+    if (!textOpen) return
+    const onKey = (event: KeyboardEvent): void => {
+      const target = event.target
+      if (target instanceof HTMLElement && target.closest('input, textarea, select') !== null) return
+      const mod = event.ctrlKey || event.metaKey
+      if (!mod) return
+      const key = event.key.toLowerCase()
+      const undo = key === 'z' && !event.shiftKey
+      const redo = key === 'y' || (key === 'z' && event.shiftKey)
+      if (!undo && !redo) return
+      if (undo && textUndoRef.current.length === 0) return
+      if (redo && textRedoRef.current.length === 0) return
+      event.preventDefault()
+      event.stopPropagation()
+      const current = liveTextRef.current
+      if (undo) {
+        const previous = textUndoRef.current.pop()
+        if (previous === undefined) return
+        textRedoRef.current.push(current)
+        applyPlacement(previous)
+      } else {
+        const next = textRedoRef.current.pop()
+        if (next === undefined) return
+        textUndoRef.current.push(current)
+        applyPlacement(next)
+      }
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [textOpen])
+
+  useEffect(() => {
+    if (!textColorActive) return
+    setTextColor(activeColor)
+  }, [activeColor, textColorActive])
+
+  useEffect(() => {
+    if (onTextPreview === undefined) return
+    if (!textOpen || !textPreviewOn) {
+      onTextPreview(null)
+      return
+    }
+    onTextPreview({
+      text: textValue,
+      fontFamily,
+      fontSize,
+      color: textColor,
+      antiAlias: textAa,
+      threshold: textThreshold,
+      x: textX,
+      y: textY,
+    })
+  }, [
+    fontFamily,
+    fontSize,
+    onTextPreview,
+    textAa,
+    textColor,
+    textOpen,
+    textPreviewOn,
+    textThreshold,
+    textValue,
+    textX,
+    textY,
+  ])
 
   // Color Helper
   const [helperMode, setHelperMode] = useState<ColorHarmonyMode>('hsl-ramp')
@@ -167,7 +303,7 @@ export function AdditionalToolsModal({
     [histogramBins],
   )
 
-  if (!open) return null
+  if (openTabs.length === 0) return null
 
   const toggleCorner = (c: AaCorner) => {
     setAaCorners((prev) =>
@@ -176,48 +312,29 @@ export function AdditionalToolsModal({
   }
 
   return (
-    <div
-      className="gallery-backdrop"
-      data-testid="additional-tools-modal"
-      onClick={onClose}
-      onPointerDown={(e) => e.stopPropagation()}
+    <>
+      {openTabs.map((tab) => {
+        const panelTitle = TOOL_TABS.find((item) => item.id === tab)?.label ?? 'Tool'
+        return (
+    <FloatingToolPanel
+      key={tab}
+      open
+      title={panelTitle}
+      {...(hasSelection ? { note: 'Selection masked' } : {})}
+      anchorSelector="[data-testid='additional-tools']"
+      positionKey={tab}
+      testId="tool-panel"
+      cascade={openTabs.indexOf(tab)}
+      closeOnEscape={tab === frontTab}
+      onActivate={() => onActivateTab(tab)}
+      onClose={() => onCloseTab(tab)}
     >
-      <div className="additional-tools-dialog bevel-panel" onClick={(e) => e.stopPropagation()}>
-        <header className="dock-head">
-          <Icon name="sliders" />
-          <span>Additional Tools</span>
-          {hasSelection ? <span className="layer-kind-label">Selection Masked</span> : null}
-          <button
-            type="button"
-            className="mini-button"
-            aria-label="Close additional tools"
-            onClick={onClose}
-          >
-            <Icon name="chevron" />
-          </button>
-        </header>
-
-        <div className="additional-tools-tabs" role="tablist">
-          {TOOL_TABS.map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              role="tab"
-              aria-selected={activeTab === t.id}
-              className={`settings-tab ${activeTab === t.id ? 'active' : ''}`}
-              onClick={() => onSelectTab(t.id)}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
-
         <div className="additional-tools-body">
-          {(activeTab === 'color-replace' ||
-            activeTab === 'color-adjustment' ||
-            activeTab === 'levels' ||
-            activeTab === 'outline' ||
-            activeTab === 'anti-aliasing') ? (
+          {(tab === 'color-replace' ||
+            tab === 'color-adjustment' ||
+            tab === 'levels' ||
+            tab === 'outline' ||
+            tab === 'anti-aliasing') ? (
             <label className="check-row scope-row">
               <input
                 type="checkbox"
@@ -228,7 +345,7 @@ export function AdditionalToolsModal({
             </label>
           ) : null}
 
-          {activeTab === 'color-replace' ? (
+          {tab === 'color-replace' ? (
             <div className="settings-group">
               <div className="tool-color-pair">
                 <label className="select-row">
@@ -287,7 +404,7 @@ export function AdditionalToolsModal({
             </div>
           ) : null}
 
-          {activeTab === 'color-adjustment' ? (
+          {tab === 'color-adjustment' ? (
             <div className="settings-group">
               <div className="segment-row">
                 <button
@@ -401,7 +518,7 @@ export function AdditionalToolsModal({
             </div>
           ) : null}
 
-          {activeTab === 'levels' ? (
+          {tab === 'levels' ? (
             <div className="settings-group">
               <div className="segment-row">
                 {(['rgb', 'r', 'g', 'b', 'a'] as const).map((ch) => (
@@ -506,7 +623,7 @@ export function AdditionalToolsModal({
             </div>
           ) : null}
 
-          {activeTab === 'outline' ? (
+          {tab === 'outline' ? (
             <div className="settings-group">
               <label className="select-row">
                 <span>Outline Color</span>
@@ -542,42 +659,45 @@ export function AdditionalToolsModal({
                   <option value="inside">Inside Shape</option>
                 </select>
               </label>
-              <div className="select-row">
-                <span>Ignore Colors</span>
-                <div className="color-chip-row">
-                  <StudioColorField
-                    label="Outline ignore color"
-                    value={ignoreCandidate}
-                    paletteColors={paletteColors}
-                    onChange={setIgnoreCandidate}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const hex = ignoreCandidate.toLowerCase()
-                      if (!ignoredColors.includes(hex)) setIgnoredColors((p) => [...p, hex])
-                    }}
-                  >
-                    + Ignore
-                  </button>
-                </div>
-              </div>
-              {ignoredColors.length > 0 ? (
-                <div className="ignored-swatches-row">
-                  {ignoredColors.map((hex) => (
+              <details className="tool-fold">
+                <summary>Ignore colors</summary>
+                <div className="select-row">
+                  <span>Color</span>
+                  <div className="color-chip-row">
+                    <StudioColorField
+                      label="Outline ignore color"
+                      value={ignoreCandidate}
+                      paletteColors={paletteColors}
+                      onChange={setIgnoreCandidate}
+                    />
                     <button
-                      key={hex}
                       type="button"
-                      className="ignored-chip"
-                      style={{ backgroundColor: hex }}
-                      title={`Remove ${hex} from ignore list`}
-                      onClick={() => setIgnoredColors((p) => p.filter((c) => c !== hex))}
+                      onClick={() => {
+                        const hex = ignoreCandidate.toLowerCase()
+                        if (!ignoredColors.includes(hex)) setIgnoredColors((p) => [...p, hex])
+                      }}
                     >
-                      ×
+                      + Ignore
                     </button>
-                  ))}
+                  </div>
                 </div>
-              ) : null}
+                {ignoredColors.length > 0 ? (
+                  <div className="ignored-swatches-row">
+                    {ignoredColors.map((hex) => (
+                      <button
+                        key={hex}
+                        type="button"
+                        className="ignored-chip"
+                        style={{ backgroundColor: hex }}
+                        title={`Remove ${hex} from ignore list`}
+                        onClick={() => setIgnoredColors((p) => p.filter((c) => c !== hex))}
+                      >
+                        ×
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+              </details>
               <button
                 type="button"
                 className="button button-accent full-width-btn"
@@ -598,7 +718,7 @@ export function AdditionalToolsModal({
             </div>
           ) : null}
 
-          {activeTab === 'text' ? (
+          {tab === 'text' ? (
             <div className="settings-group">
               <label className="select-row">
                 <span>Text</span>
@@ -634,14 +754,20 @@ export function AdditionalToolsModal({
                       const file = e.target.files?.[0]
                       if (!file) return
                       const fontName = file.name.replace(/\.[^.]+$/, '')
-                      void file.arrayBuffer().then((buf) => {
-                        const face = new FontFace(fontName, buf)
-                        return face.load().then((loaded) => {
-                          document.fonts.add(loaded)
-                          setCustomFonts((prev) => (prev.includes(fontName) ? prev : [...prev, fontName]))
-                          setFontFamily(fontName)
+                      void file
+                        .arrayBuffer()
+                        .then((buf) => {
+                          const face = new FontFace(fontName, buf)
+                          return face.load().then((loaded) => {
+                            document.fonts.add(loaded)
+                            setCustomFonts((prev) => (prev.includes(fontName) ? prev : [...prev, fontName]))
+                            setFontFamily(fontName)
+                            setFontImportError('')
+                          })
                         })
-                      })
+                        .catch(() => {
+                          setFontImportError('Could not load that font file')
+                        })
                       e.target.value = ''
                     }}
                   />
@@ -652,7 +778,7 @@ export function AdditionalToolsModal({
                 <input
                   type="range"
                   min={5}
-                  max={Math.max(16, Math.min(96, docHeight))}
+                  max={textFontMax(docHeight)}
                   value={fontSize}
                   onChange={(e) => setFontSize(Number(e.target.value))}
                 />
@@ -665,14 +791,26 @@ export function AdditionalToolsModal({
                     max={Math.max(0, docWidth - 1)}
                     aria-label="Text position X"
                     value={textX}
-                    onCommit={setTextX}
+                    onCommit={(value) => {
+                      const current = liveTextRef.current
+                      if (current.x === value) return
+                      textUndoRef.current.push(current)
+                      textRedoRef.current = []
+                      setTextX(value)
+                    }}
                   />
                   <NumericInput
                     min={0}
                     max={Math.max(0, docHeight - 1)}
                     aria-label="Text position Y"
                     value={textY}
-                    onCommit={setTextY}
+                    onCommit={(value) => {
+                      const current = liveTextRef.current
+                      if (current.y === value) return
+                      textUndoRef.current.push(current)
+                      textRedoRef.current = []
+                      setTextY(value)
+                    }}
                   />
                 </div>
               </label>
@@ -683,28 +821,45 @@ export function AdditionalToolsModal({
                   value={textColor}
                   paletteColors={paletteColors}
                   onChange={setTextColor}
+                  onOpenChange={setTextColorActive}
                 />
               </label>
+              {fontImportError !== '' ? <p className="text-font-error">{fontImportError}</p> : null}
               <label className="check-row">
                 <input
                   type="checkbox"
-                  checked={textAa}
-                  onChange={(e) => setTextAa(e.target.checked)}
+                  data-testid="text-preview-toggle"
+                  checked={textPreviewOn}
+                  onChange={(e) => setTextPreviewOn(e.target.checked)}
                 />
-                <span>Anti-aliasing</span>
+                <span>Preview</span>
               </label>
-              {!textAa ? (
-                <label className="select-row">
-                  <span>Alpha Threshold ({textThreshold})</span>
+              <details className="tool-fold">
+                <summary>Rendering</summary>
+                <label className="check-row">
                   <input
-                    type="range"
-                    min={16}
-                    max={240}
-                    value={textThreshold}
-                    onChange={(e) => setTextThreshold(Number(e.target.value))}
+                    type="checkbox"
+                    checked={textAa}
+                    onChange={(e) => setTextAa(e.target.checked)}
                   />
+                  <span>Anti-aliasing</span>
                 </label>
-              ) : null}
+                {!textAa ? (
+                  <label className="select-row">
+                    <span>Alpha Threshold ({textThreshold})</span>
+                    <input
+                      type="range"
+                      min={16}
+                      max={240}
+                      value={textThreshold}
+                      onChange={(e) => setTextThreshold(Number(e.target.value))}
+                    />
+                  </label>
+                ) : null}
+              </details>
+              <p className="panel-note">
+                Preview only. These pixels are not part of the artwork until you stamp.
+              </p>
               <button
                 type="button"
                 className="button button-accent full-width-btn"
@@ -726,7 +881,7 @@ export function AdditionalToolsModal({
             </div>
           ) : null}
 
-          {activeTab === 'color-helper' ? (
+          {tab === 'color-helper' ? (
             <div className="settings-group">
               <label className="check-row">
                 <input
@@ -793,7 +948,7 @@ export function AdditionalToolsModal({
             </div>
           ) : null}
 
-          {activeTab === 'anti-aliasing' ? (
+          {tab === 'anti-aliasing' ? (
             <div className="settings-group">
               <label className="select-row">
                 <span>Intensity ({aaIntensity}%)</span>
@@ -830,7 +985,7 @@ export function AdditionalToolsModal({
             </div>
           ) : null}
 
-          {activeTab === 'color-remap' ? (
+          {tab === 'color-remap' ? (
             <div className="settings-group">
               <label className="select-row">
                 <span>Target Preset Palette</span>
@@ -880,7 +1035,7 @@ export function AdditionalToolsModal({
             </div>
           ) : null}
 
-          {activeTab === 'post-processing' ? (
+          {tab === 'post-processing' ? (
             <div className="settings-group">
               <div className="fx-add-bar">
                 <span>Add Effect:</span>
@@ -1104,7 +1259,7 @@ export function AdditionalToolsModal({
             </div>
           ) : null}
 
-          {activeTab === 'modifiers' ? (
+          {tab === 'modifiers' ? (
             <div className="settings-group">
               <label className="select-row">
                 <span>Playback Speed Multiplier ({animationSpeedMultiplier.toFixed(2)}×)</span>
@@ -1142,7 +1297,9 @@ export function AdditionalToolsModal({
             </div>
           ) : null}
         </div>
-      </div>
-    </div>
+    </FloatingToolPanel>
+        )
+      })}
+    </>
   )
 }

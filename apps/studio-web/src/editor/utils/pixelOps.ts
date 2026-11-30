@@ -7,6 +7,7 @@ import type {
   PerspectiveGuideOptions,
 } from '../render'
 import type { WorkspacePreferences } from '../components/SettingsModal'
+import { themeUsesLightChecker } from '../themeColors'
 
 export interface RgbColor {
   readonly r: number
@@ -85,7 +86,7 @@ export interface BuildDrawCanvasOptionsParams {
   readonly activeLayerId: Id
   readonly prefs: Pick<
     WorkspacePreferences,
-    'showPixelGrid' | 'gridThreshold' | 'tiledMode' | 'theme'
+    'showPixelGrid' | 'gridThreshold' | 'tiledMode' | 'theme' | 'customThemeColors'
   >
   readonly customGrid: CustomGridOptions
   readonly isometricGrid: IsometricGridOptions
@@ -112,7 +113,7 @@ export function buildDrawCanvasOptions({
     showPixelGrid: prefs.showPixelGrid,
     gridThreshold: prefs.gridThreshold,
     tiledMode: prefs.tiledMode,
-    checkerLight: prefs.theme === 'pixquare-classic',
+    checkerLight: themeUsesLightChecker(prefs.theme, prefs.customThemeColors),
     tileGrid,
     customGrid,
     isometricGrid,

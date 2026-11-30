@@ -1,6 +1,7 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Icon } from '../icons'
 import { NumericInput } from '../input/NumericInput'
+import type { AnimatedContainerFormat } from '../animatedContainers'
 import type {
   AnimationExportDirection,
   ImageExportFormat,
@@ -30,6 +31,7 @@ export interface SpriteSheetExportOptions {
 }
 
 export interface GifExportOptions {
+  readonly format: AnimatedContainerFormat
   readonly scale: number
   readonly direction: AnimationExportDirection
   readonly fromFrame: number
@@ -102,9 +104,19 @@ export function ExportModal({
   const [sliceH, setSliceH] = useState(docHeight)
 
   const [gifScale, setGifScale] = useState(4)
+  const [gifFormat, setGifFormat] = useState<AnimatedContainerFormat>('gif')
   const [gifDirection, setGifDirection] = useState<AnimationExportDirection>('forward')
   const [gifFrom, setGifFrom] = useState(1)
   const [gifTo, setGifTo] = useState(frameCount)
+  const exportWasOpen = useRef(false)
+
+  useEffect(() => {
+    if (open && !exportWasOpen.current) {
+      setGifFrom(1)
+      setGifTo(frameCount)
+    }
+    exportWasOpen.current = open
+  }, [open, frameCount])
 
   const importInputRef = useRef<HTMLInputElement | null>(null)
   const pxtlInputRef = useRef<HTMLInputElement | null>(null)
@@ -158,7 +170,7 @@ export function ExportModal({
             className={`settings-tab ${tab === 'gif' ? 'active' : ''}`}
             onClick={() => setTab('gif')}
           >
-            Animated GIF
+            Animation
           </button>
           <button
             type="button"
@@ -426,8 +438,24 @@ export function ExportModal({
           {tab === 'gif' ? (
             <div className="settings-group">
               <label className="select-row">
-                <span>GIF Scale ({frameCount} frame{frameCount === 1 ? '' : 's'})</span>
-                <select value={gifScale} onChange={(e) => setGifScale(Number(e.target.value))}>
+                <span>Format ({frameCount} frame{frameCount === 1 ? '' : 's'})</span>
+                <select
+                  data-testid="export-animation-format"
+                  value={gifFormat}
+                  onChange={(e) => setGifFormat(e.target.value as AnimatedContainerFormat)}
+                >
+                  <option value="gif">GIF (.gif)</option>
+                  <option value="apng">APNG (.png)</option>
+                  <option value="mov">MOV (.mov)</option>
+                </select>
+              </label>
+              <label className="select-row">
+                <span>Scale</span>
+                <select
+                  data-testid="export-animation-scale"
+                  value={gifScale}
+                  onChange={(e) => setGifScale(Number(e.target.value))}
+                >
                   {[1, 2, 4, 6, 8].map((s) => (
                     <option key={s} value={s}>
                       {s}× ({docWidth * s} × {docHeight * s} px)
@@ -438,6 +466,7 @@ export function ExportModal({
               <label className="select-row">
                 <span>Direction</span>
                 <select
+                  data-testid="export-animation-direction"
                   value={gifDirection}
                   onChange={(e) => setGifDirection(e.target.value as AnimationExportDirection)}
                 >
@@ -452,14 +481,14 @@ export function ExportModal({
                   <NumericInput
                     min={1}
                     max={Math.max(1, frameCount)}
-                    aria-label="GIF from frame"
+                    aria-label="Animation from frame"
                     value={Math.min(gifFrom, Math.max(1, frameCount))}
                     onCommit={setGifFrom}
                   />
                   <NumericInput
                     min={1}
                     max={Math.max(1, frameCount)}
-                    aria-label="GIF to frame"
+                    aria-label="Animation to frame"
                     value={Math.min(gifTo, Math.max(1, frameCount))}
                     onCommit={setGifTo}
                   />
@@ -474,13 +503,19 @@ export function ExportModal({
                 <span>Include &ldquo;Made with PXLB&rdquo; badge</span>
               </label>
               <p className="panel-note">
-                Uses per-frame timeline durations in pure GIF89a with infinite Netscape loop.
+                {gifFormat === 'gif'
+                  ? 'GIF89a, up to 256 colors, infinite loop. Delays follow the timeline in centiseconds.'
+                  : gifFormat === 'apng'
+                    ? 'Lossless APNG saved as .png, infinite loop, full alpha. Other viewers show the first frame.'
+                    : 'QuickTime .mov, lossless 32-bit frames. Desktop players open it. Browsers usually cannot play this raw video.'}
               </p>
               <button
                 type="button"
                 className="button button-accent full-width-btn"
+                data-testid="export-animation-download"
                 onClick={() => {
                   onExportGif({
+                    format: gifFormat,
                     scale: gifScale,
                     direction: gifDirection,
                     fromFrame: Math.min(gifFrom, gifTo),
@@ -490,7 +525,7 @@ export function ExportModal({
                   onClose()
                 }}
               >
-                Download Animated GIF
+                {gifFormat === 'gif' ? 'Download GIF' : gifFormat === 'apng' ? 'Download APNG' : 'Download MOV'}
               </button>
             </div>
           ) : null}

@@ -152,9 +152,26 @@ export function useToolAndWorkspaceState() {
   const [contextOpen, setContextOpen] = useState(true)
   const [resetTick, setResetTick] = useState(0)
 
-  const [additionalToolsOpen, setAdditionalToolsOpen] = useState(false)
-  const [additionalToolsTab, setAdditionalToolsTab] =
-    useState<AdditionalToolTab>('color-adjustment')
+  const [openAdditionalTools, setOpenAdditionalTools] = useState<AdditionalToolTab[]>([])
+  const additionalToolsOpen = openAdditionalTools.length > 0
+  const additionalToolsTab: AdditionalToolTab =
+    openAdditionalTools[openAdditionalTools.length - 1] ?? 'color-adjustment'
+
+  const openAdditionalTool = (tab: AdditionalToolTab): void => {
+    setOpenAdditionalTools((current) => {
+      const next = current.filter((item) => item !== tab)
+      next.push(tab)
+      return next
+    })
+  }
+
+  const closeAdditionalTool = (tab: AdditionalToolTab): void => {
+    setOpenAdditionalTools((current) => current.filter((item) => item !== tab))
+  }
+
+  const closeAllAdditionalTools = (): void => {
+    setOpenAdditionalTools([])
+  }
   const [resizeDialogOpen, setResizeDialogOpen] = useState(false)
   const [guidesDialogOpen, setGuidesDialogOpen] = useState(false)
   const [presetsDialogOpen, setPresetsDialogOpen] = useState(false)
@@ -483,9 +500,11 @@ export function useToolAndWorkspaceState() {
     setResetTick,
     // Secondary tools & grid/guide state
     additionalToolsOpen,
-    setAdditionalToolsOpen,
     additionalToolsTab,
-    setAdditionalToolsTab,
+    openAdditionalTools,
+    openAdditionalTool,
+    closeAdditionalTool,
+    closeAllAdditionalTools,
     resizeDialogOpen,
     setResizeDialogOpen,
     guidesDialogOpen,

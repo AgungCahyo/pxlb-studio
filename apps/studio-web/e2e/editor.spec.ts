@@ -2712,7 +2712,7 @@ test.describe('expectation interface shell', () => {
     await expect(page.locator('[data-testid^="joystick-action-"]')).toHaveCount(6)
   })
 
-  test('INP-ACC-003: reset-after reverts a held joystick action, and a long-press drag repositions it', async ({
+  test('INP-ACC-003: reset-after reverts a held joystick action, and a header drag repositions it', async ({
     page,
   }) => {
     await openEditor(page)
@@ -2761,13 +2761,6 @@ test.describe('expectation interface shell', () => {
     const beforeLeft = await joystick.evaluate((el) => (el as HTMLElement).style.left)
     await page.mouse.move(hx, hy)
     await page.mouse.down()
-    await page.mouse.move(hx + 40, hy + 10, { steps: 3 })
-    await page.mouse.up()
-    await expect.poll(async () => joystick.evaluate((el) => (el as HTMLElement).style.left)).toBe(beforeLeft)
-
-    await page.mouse.move(hx, hy)
-    await page.mouse.down()
-    await page.waitForTimeout(520)
     await page.mouse.move(hx + 50, hy + 40, { steps: 4 })
     await page.mouse.up()
     await expect.poll(async () => joystick.evaluate((el) => (el as HTMLElement).style.left)).not.toBe(beforeLeft)

@@ -333,6 +333,7 @@ export function useEditorCanvasRenderer({
     prefs.gridThreshold,
     prefs.tiledMode,
     prefs.theme,
+    prefs.customThemeColors,
     customGrid,
     isometricGrid,
     perspectiveGuides,

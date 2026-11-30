@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react'
+import { customThemeStyle } from './editor/themeColors'
+import { resolveStudioLocale } from './editor/locale'
+import { LocaleProvider } from './editor/localeContext'
 import {
   countUniqueColorsInDocument,
   flattenVisibleLayerTree,
@@ -907,10 +910,17 @@ export default function App() {
     />
   )
 
+  const uiLocale = resolveStudioLocale(
+    ws.prefs.uiLanguage,
+    typeof navigator === 'undefined' ? [] : navigator.languages,
+  )
+
   return (
+    <LocaleProvider locale={uiLocale}>
     <div
       className={`studio theme-${ws.prefs.theme} ${ws.prefs.leftHanded ? 'left-handed' : ''} ${ws.noUiMode ? 'no-ui' : ''}`}
       data-testid="studio-root"
+      style={ws.prefs.theme === 'custom' ? customThemeStyle(ws.prefs.customThemeColors) : undefined}
     >
       <div
         className={`workspace layers-dock-${effectiveLayerDockPosition} ${ws.prefs.layerOnlyPanel ? 'layer-only-mode' : ''} ${timelineExpandedWidth ? 'timeline-expanded-width' : ''} ${ws.contextOpen ? '' : 'no-context'} ${ws.dockHeightCustomized ? 'dock-resized' : ''} ${ws.layersOpen ? '' : 'layers-collapsed'} ${!ws.gestureOpen && !ws.paletteOpen ? 'side-docks-collapsed' : ''}`}
@@ -980,8 +990,7 @@ export default function App() {
           onChangeDraft={ws.setDraft}
           onCreateDocument={() => handleCreateDocument(ws.draft)}
           onOpenAdditionalTool={(tab) => {
-            ws.setAdditionalToolsTab(tab)
-            ws.setAdditionalToolsOpen(true)
+            ws.openAdditionalTool(tab)
             ws.setMoreToolsOpen(false)
           }}
           onOpenResizeDialog={() => {
@@ -1051,8 +1060,7 @@ export default function App() {
             onOpenResizeCanvas={() => ws.setResizeDialogOpen(true)}
             onOpenGuidesGrids={() => ws.setGuidesDialogOpen(true)}
             onOpenPostProcessing={() => {
-              ws.setAdditionalToolsTab('post-processing')
-              ws.setAdditionalToolsOpen(true)
+              ws.openAdditionalTool('post-processing')
             }}
             onResetLayout={() => {
               ws.setGestureOpen(true)
@@ -1627,10 +1635,9 @@ export default function App() {
           setActiveGalleryFolderId={setActiveGalleryFolderId}
           exportModalOpen={ws.exportModalOpen}
           setExportModalOpen={ws.setExportModalOpen}
-          additionalToolsOpen={ws.additionalToolsOpen}
-          setAdditionalToolsOpen={ws.setAdditionalToolsOpen}
-          additionalToolsTab={ws.additionalToolsTab}
-          setAdditionalToolsTab={ws.setAdditionalToolsTab}
+          openAdditionalTools={ws.openAdditionalTools}
+          openAdditionalTool={ws.openAdditionalTool}
+          closeAdditionalTool={ws.closeAdditionalTool}
           levelsChannel={ws.levelsChannel}
           setLevelsChannel={ws.setLevelsChannel}
           postProcessing={ws.postProcessing}
@@ -1791,5 +1798,6 @@ export default function App() {
         onClose={() => setShortcutsReferenceOpen(false)}
       />
     </div>
+    </LocaleProvider>
   )
 }

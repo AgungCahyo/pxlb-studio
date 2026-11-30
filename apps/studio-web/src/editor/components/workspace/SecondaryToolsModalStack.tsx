@@ -1,6 +1,7 @@
 import {
   useMemo,
   useRef,
+  useState,
   type ComponentProps,
   type Dispatch,
   type MutableRefObject,
@@ -62,7 +63,10 @@ import {
   type CustomObjectStamp,
   type LevelsChannel,
   type PostProcessEffect,
+  type TextToolParams,
 } from '../../pixquareTools'
+import { TextPreviewOverlay } from '../TextPreviewOverlay'
+import type { TextPlacementHandler } from '../textPlacement'
 import {
   buildTilesetGridCells,
   cleanEmptyTilesInDocument,
@@ -120,8 +124,7 @@ import type { MoveSessionState } from '../../interaction/usePointerAndGestureCon
 type ExportModalComponentProps = ComponentProps<typeof ExportModal>
 
 export function computeHistogramBinsForLayer(
-  additionalToolsOpen: boolean,
-  additionalToolsTab: AdditionalToolTab,
+  levelsOpen: boolean,
   documentModel: ProjectDocument,
   activeLayerId: Id,
   width: number,
@@ -129,7 +132,7 @@ export function computeHistogramBinsForLayer(
   levelsChannel: LevelsChannel,
   selectionMask: Uint8Array | null,
 ): number[] {
-  if (!additionalToolsOpen || additionalToolsTab !== 'levels') {
+  if (!levelsOpen) {
     return new Array<number>(256).fill(0)
   }
   const cel = findCel(documentModel, activeLayerId, documentModel.activeFrameId)
@@ -219,10 +222,9 @@ export interface SecondaryToolsModalStackProps {
   readonly setActiveGalleryFolderId: Dispatch<SetStateAction<string | null>>
   readonly exportModalOpen: boolean
   readonly setExportModalOpen: Dispatch<SetStateAction<boolean>>
-  readonly additionalToolsOpen: boolean
-  readonly setAdditionalToolsOpen: Dispatch<SetStateAction<boolean>>
-  readonly additionalToolsTab: AdditionalToolTab
-  readonly setAdditionalToolsTab: Dispatch<SetStateAction<AdditionalToolTab>>
+  readonly openAdditionalTools: readonly AdditionalToolTab[]
+  readonly openAdditionalTool: (tab: AdditionalToolTab) => void
+  readonly closeAdditionalTool: (tab: AdditionalToolTab) => void
   readonly levelsChannel: LevelsChannel
   readonly setLevelsChannel: Dispatch<SetStateAction<LevelsChannel>>
   readonly postProcessing: readonly PostProcessEffect[]
@@ -375,10 +377,9 @@ export function SecondaryToolsModalStack({
   setActiveGalleryFolderId,
   exportModalOpen,
   setExportModalOpen,
-  additionalToolsOpen,
-  setAdditionalToolsOpen,
-  additionalToolsTab,
-  setAdditionalToolsTab,
+  openAdditionalTools,
+  openAdditionalTool,
+  closeAdditionalTool,
   levelsChannel,
   setLevelsChannel,
   postProcessing,
@@ -499,8 +500,7 @@ export function SecondaryToolsModalStack({
   const histogramBins = useMemo(
     () =>
       computeHistogramBinsForLayer(
-        additionalToolsOpen,
-        additionalToolsTab,
+        openAdditionalTools.includes('levels'),
         documentModel,
         snapshot.activeLayerId,
         width,
@@ -509,8 +509,7 @@ export function SecondaryToolsModalStack({
         selection?.mask ?? null,
       ),
     [
-      additionalToolsOpen,
-      additionalToolsTab,
+      openAdditionalTools,
       documentModel,
       snapshot.activeLayerId,
       width,
@@ -519,6 +518,8 @@ export function SecondaryToolsModalStack({
       selection,
     ],
   )
+  const [textPreview, setTextPreview] = useState<TextToolParams | null>(null)
+  const textPlacementRef = useRef<TextPlacementHandler | null>(null)
 
   const engageJoystick = (act: JoystickQuickAction, resetAfter: boolean) => {
     joystickRevertRef.current = null
@@ -653,19 +654,20 @@ export function SecondaryToolsModalStack({
       />
 
       <AdditionalToolsModal
-        open={additionalToolsOpen}
-        activeTab={additionalToolsTab}
         activeColor={activeColor}
         secondaryColor={previousColor}
         paletteColors={documentModel.palette.colors}
         docWidth={width}
         docHeight={height}
+        documentId={documentModel.id}
         histogramBins={histogramBins}
         levelsChannel={levelsChannel}
         postProcessing={[...postProcessing]}
         animationSpeedMultiplier={animationSpeedMultiplier}
         hasSelection={selection !== null}
-        onSelectTab={setAdditionalToolsTab}
+        openTabs={openAdditionalTools}
+        onActivateTab={openAdditionalTool}
+        onCloseTab={closeAdditionalTool}
         onChangeLevelsChannel={setLevelsChannel}
         onApplyColorReplace={(opts) => {
           if (isLayerEffectivelyLocked(documentModel, snapshot.activeLayerId)) {
@@ -761,6 +763,8 @@ export function SecondaryToolsModalStack({
           if (res.changed) commitDocument(res.document, `Outline (${cfg.corners}, ${cfg.alignment})`)
           else notify('No pixels outlined')
         }}
+        onTextPreview={setTextPreview}
+        placementRef={textPlacementRef}
         onApplyText={(params) => {
           const current = historyRef.current.present
           if (isLayerEffectivelyLocked(current.document, current.activeLayerId)) {
@@ -788,7 +792,7 @@ export function SecondaryToolsModalStack({
               }),
               `Rasterized text "${params.text.slice(0, 16)}"`,
             )
-            setAdditionalToolsOpen(false)
+            closeAdditionalTool('text')
           } else {
             notify('Text produced no visible pixels')
           }
@@ -846,7 +850,6 @@ export function SecondaryToolsModalStack({
           )
           setAnimationSpeedMultiplier(1)
         }}
-        onClose={() => setAdditionalToolsOpen(false)}
       />
 
       <CanvasResizeDialog
@@ -1585,6 +1588,14 @@ export function SecondaryToolsModalStack({
           }
         }}
         onClose={() => setHandyJoystickOpen(false)}
+      />
+      <TextPreviewOverlay
+        params={textPreview}
+        width={width}
+        height={height}
+        zoom={zoom}
+        rotation={canvasRotation}
+        onPlacement={(next, phase) => textPlacementRef.current?.(next, phase)}
       />
     </>
   )

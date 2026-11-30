@@ -86,7 +86,6 @@ describe('Wave 6 state, pointer controller, and secondary stack helpers', () => 
     const snap = createEditorDocument(16, 16, 'Idle')
     const bins = computeHistogramBinsForLayer(
       false,
-      'levels',
       snap.document,
       snap.activeLayerId,
       16,

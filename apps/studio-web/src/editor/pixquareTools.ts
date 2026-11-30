@@ -2069,6 +2069,65 @@ export interface TextToolParams {
   readonly y: number
 }
 
+const GENERIC_CANVAS_FAMILIES = new Set([
+  'serif',
+  'sans-serif',
+  'monospace',
+  'cursive',
+  'fantasy',
+  'system-ui',
+  'ui-serif',
+  'ui-sans-serif',
+  'ui-monospace',
+  'emoji',
+  'math',
+  'fangsong',
+])
+
+/** Canvas font shorthand. Generic families stay bare; imported names are quoted. */
+export function canvasFontShorthand(fontSize: number, fontFamily: string): string {
+  const size = Math.max(4, Math.round(fontSize))
+  const family = fontFamily.trim() || 'sans-serif'
+  if (GENERIC_CANVAS_FAMILIES.has(family.toLowerCase())) return `${size}px ${family}`
+  const escaped = family.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
+  return `${size}px "${escaped}"`
+}
+
+export interface TextSampleRgb {
+  readonly r: number
+  readonly g: number
+  readonly b: number
+}
+
+/**
+ * Indexed text sample. `destination` is null when the cel pixel is transparent.
+ * Anti-aliased edges blend with that pixel. Empty pixels stay empty below coverage 96.
+ */
+export function indexedTextSample(
+  coverage: number,
+  antiAlias: boolean,
+  threshold: number,
+  text: TextSampleRgb,
+  destination: TextSampleRgb | null,
+): TextSampleRgb | null {
+  if (coverage <= 0) return null
+  if (!antiAlias) {
+    if (coverage < threshold) return null
+    return text
+  }
+  if (coverage >= 250) return text
+  if (destination === null) {
+    if (coverage < 96) return null
+    return text
+  }
+  const f = coverage / 255
+  return {
+    r: Math.round(destination.r * (1 - f) + text.r * f),
+    g: Math.round(destination.g * (1 - f) + text.g * f),
+    b: Math.round(destination.b * (1 - f) + text.b * f),
+  }
+}
+
 export function rasterizeTextToWorking(
   working: WorkingPixelBuffer,
   doc: ProjectDocument,
@@ -2086,7 +2145,7 @@ export function rasterizeTextToWorking(
 
   ctx.clearRect(0, 0, width, height)
   ctx.fillStyle = params.color
-  ctx.font = `${Math.max(4, Math.round(params.fontSize))}px ${params.fontFamily}`
+  ctx.font = canvasFontShorthand(params.fontSize, params.fontFamily)
   ctx.textBaseline = 'top'
   const lines = params.text.split(/\r?\n/)
   const lineH = Math.max(6, Math.round(params.fontSize * 1.15))
@@ -2096,7 +2155,6 @@ export function rasterizeTextToWorking(
 
   const imgData = ctx.getImageData(0, 0, width, height).data
   const baseRgb = hexToRgb(params.color)
-  const bgRgb = hexToRgb(doc.palette.colors[0] ?? '#ffffff')
   const isRgba = working.kind === 'rgba8'
   let nextDoc = doc
   const cache = new Map<string, number>()
@@ -2122,18 +2180,18 @@ export function rasterizeTextToWorking(
       continue
     }
 
-    let nr = baseRgb.r
-    let ng = baseRgb.g
-    let nb = baseRgb.b
-    if (params.antiAlias && a < 250 && isBase) {
-      const f = a / 255
-      nr = Math.round(bgRgb.r * (1 - f) + baseRgb.r * f)
-      ng = Math.round(bgRgb.g * (1 - f) + baseRgb.g * f)
-      nb = Math.round(bgRgb.b * (1 - f) + baseRgb.b * f)
-    } else if (params.antiAlias && a < 96) {
-      continue
-    }
-    const res = resolveOrNearestIndex(nextDoc, nr, ng, nb, cache)
+    const destIndex = working.readByte(i)
+    const destTransparent = destIndex === 0 && !isBase
+    const destHex = destTransparent ? null : (nextDoc.palette.colors[destIndex] ?? null)
+    const sample = indexedTextSample(
+      a,
+      params.antiAlias,
+      params.threshold,
+      baseRgb,
+      destHex === null ? null : hexToRgb(destHex),
+    )
+    if (sample === null) continue
+    const res = resolveOrNearestIndex(nextDoc, sample.r, sample.g, sample.b, cache)
     nextDoc = res.document
     if (working.readByte(i) !== res.index) {
       writePaletteIndex(working, i, res.index, nextDoc.palette)

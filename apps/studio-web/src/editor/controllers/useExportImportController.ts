@@ -14,6 +14,12 @@ import {
   type PostProcessEffect,
 } from '../pixquareTools'
 import {
+  animatedContainerExtension,
+  animatedContainerMime,
+  encodeAnimatedApng,
+  encodeAnimatedMov,
+} from '../animatedContainers'
+import {
   applyWatermarkRgba,
   buildSpriteSheetMetadataFormatted,
   composeSpriteSheetRgba,
@@ -254,11 +260,29 @@ export function useExportImportController({
           ),
         }
       })
-      const blob = encodeAnimatedGifBlob(gifFrames, gifW, gifH, opts.scale)
-      downloadBlob(blob, exportFilename(documentModel.meta.title, 'gif'))
-      notify(`Exported Animated GIF (${ordered.length} frames, ${opts.scale}×)`)
+      const format = opts.format
+      const label = format === 'apng' ? 'APNG' : format === 'mov' ? 'MOV' : 'GIF'
+      if (format === 'apng') {
+        const bytes = encodeAnimatedApng(gifFrames, gifW, gifH, opts.scale)
+        downloadBlob(
+          new Blob([new Uint8Array(bytes)], { type: animatedContainerMime(format) }),
+          exportFilename(documentModel.meta.title, animatedContainerExtension(format)),
+        )
+      } else if (format === 'mov') {
+        const bytes = encodeAnimatedMov(gifFrames, gifW, gifH, opts.scale)
+        downloadBlob(
+          new Blob([new Uint8Array(bytes)], { type: animatedContainerMime(format) }),
+          exportFilename(documentModel.meta.title, animatedContainerExtension(format)),
+        )
+      } else {
+        const blob = encodeAnimatedGifBlob(gifFrames, gifW, gifH, opts.scale)
+        downloadBlob(blob, exportFilename(documentModel.meta.title, 'gif'))
+      }
+      notify(
+        `Exported ${label} (${ordered.length} frame${ordered.length === 1 ? '' : 's'}, ${opts.scale}×)`,
+      )
     } catch (error) {
-      notify(error instanceof Error ? error.message : 'GIF export failed')
+      notify(error instanceof Error ? error.message : 'Animation export failed')
     }
   }
 

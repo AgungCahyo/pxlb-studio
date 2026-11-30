@@ -18,6 +18,7 @@ import {
   resolveKeyboardShortcuts,
   type ShortcutActionId,
 } from '../../config/keyboardShortcuts'
+import { useStudioText } from '../../localeContext'
 
 export interface NewDocumentDraft {
   readonly title: string
@@ -122,6 +123,7 @@ export function TopHudBar({
   children,
 }: TopHudBarProps) {
   const swatchGesture = useRef<{ id: number; x: number; y: number; moved: boolean } | null>(null)
+  const t = useStudioText()
   const resolvedShortcuts = resolveKeyboardShortcuts(keyboardShortcuts)
   const formatToolTip = (name: string, actionId: ShortcutActionId, suffix = ''): string => {
     const binding = resolvedShortcuts[actionId]
@@ -136,8 +138,8 @@ export function TopHudBar({
           type="button"
           className={`icon-button ${galleryOpen ? 'active' : ''}`}
           data-testid="back"
-          aria-label="Back"
-          title="Open Project Gallery"
+          aria-label={t('hud.back')}
+          title={t('hud.gallery')}
           onClick={onOpenGallery}
         >
           <Icon name="back" />
@@ -146,7 +148,7 @@ export function TopHudBar({
           type="button"
           className={`icon-button ${newDocumentOpen ? 'active' : ''}`}
           data-testid="new-document"
-          aria-label="New document"
+          aria-label={t('hud.newDocument')}
           title="New artwork"
           onClick={onToggleNewDocument}
         >
@@ -156,7 +158,7 @@ export function TopHudBar({
           type="button"
           className="icon-button"
           data-testid="save-project"
-          aria-label="Save project"
+          aria-label={t('hud.save')}
           title="Save artwork to Gallery"
           onClick={onSaveProject}
         >
@@ -166,8 +168,8 @@ export function TopHudBar({
           type="button"
           className={`icon-button ${exportModalOpen ? 'active' : ''}`}
           data-testid="export-studio"
-          aria-label="Export studio"
-          title="Export Studio (PNG Scale, Sprite Sheet, Animated GIF, .pxlb)"
+          aria-label={t('hud.export')}
+          title="Export Studio (PNG, sprite sheet, GIF, APNG, MOV, .pxlb)"
           onClick={onOpenExportModal}
         >
           <Icon name="film" />
@@ -176,7 +178,7 @@ export function TopHudBar({
           type="button"
           className={`icon-button ${settingsOpen ? 'active' : ''}`}
           data-testid="settings"
-          aria-label="Settings"
+          aria-label={t('hud.settings')}
           aria-pressed={settingsOpen}
           title="Settings"
           onClick={onToggleSettings}
@@ -195,23 +197,23 @@ export function TopHudBar({
         </div>
       ) : null}
 
-      <nav className="toolbox bevel-panel" aria-label="Tools" data-testid="toolbox">
+      <nav className="toolbox bevel-panel" aria-label={t('hud.tools')} data-testid="toolbox">
         {(
           [
-            ['move', 'move', formatToolTip('Move', 'tool-move')],
-            ['brush', 'brush', formatToolTip('Brush', 'tool-brush')],
-            ['eraser', 'eraser', formatToolTip('Eraser', 'tool-eraser')],
-            ['line', 'line', formatToolTip('Line', 'tool-line')],
+            ['move', 'move', formatToolTip(t('tool.move'), 'tool-move')],
+            ['brush', 'brush', formatToolTip(t('tool.brush'), 'tool-brush')],
+            ['eraser', 'eraser', formatToolTip(t('tool.eraser'), 'tool-eraser')],
+            ['line', 'line', formatToolTip(t('tool.line'), 'tool-line')],
             [
               'rect',
               shapeMode.startsWith('ellipse') ? 'ellipse' : 'rect',
-              formatToolTip('Shape', 'tool-rect'),
+              formatToolTip(t('tool.shape'), 'tool-rect'),
             ],
-            ['selection', 'selection', formatToolTip('Selection', 'tool-selection')],
-            ['fill', 'fill', formatToolTip('Fill', 'tool-fill')],
-            ['eyedropper', 'eyedropper', formatToolTip('Eyedropper', 'tool-eyedropper')],
+            ['selection', 'selection', formatToolTip(t('tool.selection'), 'tool-selection')],
+            ['fill', 'fill', formatToolTip(t('tool.fill'), 'tool-fill')],
+            ['eyedropper', 'eyedropper', formatToolTip(t('tool.eyedropper'), 'tool-eyedropper')],
             ['liquify', 'liquify', 'Liquify (Push/Expand/Shrink)'],
-            ['pan', 'hand', formatToolTip('Hand', 'tool-pan', 'Space')],
+            ['pan', 'hand', formatToolTip(t('tool.hand'), 'tool-pan', 'Space')],
           ] as const
         ).map(([id, icon, label]) => (
           <button
@@ -232,7 +234,7 @@ export function TopHudBar({
           type="button"
           className={`tool-button ${moreToolsOpen || additionalToolsOpen ? 'active' : ''}`}
           data-testid="additional-tools"
-          aria-label="Additional tools"
+          aria-label={t('hud.additionalTools')}
           title="Additional pixel tools (Adjustments, Levels, Outline, Text, AA, FX, Grids, Presets)"
           onClick={onToggleMoreTools}
         >
