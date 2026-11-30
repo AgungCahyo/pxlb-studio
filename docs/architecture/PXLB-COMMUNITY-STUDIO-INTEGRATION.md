@@ -136,8 +136,8 @@ Community project (`the commons`, Next.js):
 
 Studio project (`studio-engine-pxlb`):
 
-- `vercel.json` builds from the repo root with `npm run build` and publishes `apps/studio-web/dist`. The root has to stay the monorepo root so the workspace packages install. Set the dashboard Root Directory to the repository root, not `apps/studio-web`.
-- Domain to attach: `studio.pxlb.fun`.
+- Root `vercel.json` installs from the repository root and builds `@pxlb/studio-web`. `outputDirectory` is `dist`, relative to the package Vercel detects (`apps/studio-web`). Do not set the dashboard Output Directory to `apps/studio-web/dist`; Vercel appends that path again and then reports that `dist` is missing. Leave Root Directory as the repository root so the workspace packages install. If it is already `apps/studio-web`, `apps/studio-web/vercel.json` uses the same `dist` output.
+- Domain to attach: `studio.pxlb.fun`. This deploy has not been confirmed on that hostname.
 - `VITE_COMMUNITY_ORIGIN=https://pxlb.fun` is in `.env.production` and is baked in at build time. Also set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in the dashboard before building, or refresh will not run.
 - The rewrite sends unknown paths to `index.html` after static files are served.
 
