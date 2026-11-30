@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } f
 import { Icon } from '../icons'
 import { extractDroppedImageFiles } from '../imageDrop'
 import { PALETTE_PRESETS } from '../model'
+import { canvasLimitMessage, canvasSizeWithinLimit, currentMaxCanvasEdge } from '../canvasLimits'
 import {
   countGalleryFolderItems,
   isGalleryFolderDescendant,
@@ -10,6 +11,7 @@ import {
   type GalleryFolder,
   type SavedProjectEntry,
 } from '../persistence'
+import type { ArtworkBackupSummary } from '../backups'
 
 export type GallerySortKey = 'updated' | 'created' | 'name' | 'size'
 
@@ -43,6 +45,8 @@ interface GalleryOverlayProps {
   ) => void
   readonly onOpenProjectFile?: (file: File) => void
   readonly onDropImageFile?: (file: File) => void
+  readonly artworkBackups?: readonly ArtworkBackupSummary[]
+  readonly onRestoreBackup?: (projectId: string, backupId: string) => void
 }
 
 interface GalleryDragSession {
@@ -97,6 +101,8 @@ export function GalleryOverlay({
   onCreateNew,
   onOpenProjectFile,
   onDropImageFile,
+  artworkBackups = [],
+  onRestoreBackup,
 }: GalleryOverlayProps) {
   const [search, setSearch] = useState('')
   const [sortBy, setSortBy] = useState<GallerySortKey>('updated')
@@ -113,6 +119,8 @@ export function GalleryOverlay({
   const [colorMode, setColorMode] = useState<PixelColorMode>('indexed8')
   const [dropActive, setDropActive] = useState(false)
   const [renamingId, setRenamingId] = useState<string | null>(null)
+  const [infoProjectId, setInfoProjectId] = useState<string | null>(null)
+  const [canvasError, setCanvasError] = useState<string | null>(null)
   const [renameDraft, setRenameDraft] = useState('')
   const [renamingFolderId, setRenamingFolderId] = useState<string | null>(null)
   const [renameFolderDraft, setRenameFolderDraft] = useState('')
@@ -628,15 +636,26 @@ export function GalleryOverlay({
                 </button>
               ))}
             </div>
+            <p className="panel-note" data-testid="gallery-canvas-size-limit">
+              Maximum on this device: {currentMaxCanvasEdge()}×{currentMaxCanvasEdge()}
+            </p>
+            {canvasError !== null ? (
+              <p className="panel-note" data-testid="gallery-canvas-limit-error">
+                {canvasError}
+              </p>
+            ) : null}
             <button
               type="button"
               className="button button-accent"
               onClick={() => {
                 const w = Number(width)
                 const h = Number(height)
-                if (!Number.isInteger(w) || !Number.isInteger(h) || w < 8 || h < 8 || w > 512 || h > 512) {
+                const maxEdge = currentMaxCanvasEdge()
+                if (!canvasSizeWithinLimit(w, h, maxEdge)) {
+                  setCanvasError(canvasLimitMessage(maxEdge))
                   return
                 }
+                setCanvasError(null)
                 onCreateNew(title.trim() || 'Untitled', w, h, paletteKey, colorMode)
                 setCreating(false)
               }}
@@ -875,6 +894,15 @@ export function GalleryOverlay({
                         ) : null}
                         <button
                           type="button"
+                          title="Artwork info and backups"
+                          aria-label={`Artwork info ${entry.title}`}
+                          data-testid={`gallery-info-${entry.id}`}
+                          onClick={() => setInfoProjectId(entry.id)}
+                        >
+                          i
+                        </button>
+                        <button
+                          type="button"
                           aria-label={`Delete ${entry.title}`}
                           onClick={() => onDeleteProject(entry.id)}
                         >
@@ -888,6 +916,37 @@ export function GalleryOverlay({
             })
           )}
         </div>
+
+        {infoProjectId !== null ? (
+          <div className="gallery-info-popover bevel-panel" data-testid="gallery-backup-dialog" role="dialog" aria-label="Artwork info">
+            <header className="dock-head">
+              <span>Artwork info</span>
+              <button type="button" className="mini-button" aria-label="Close artwork info" onClick={() => setInfoProjectId(null)}>
+                <Icon name="chevron" />
+              </button>
+            </header>
+            {artworkBackups.filter((item) => item.projectId === infoProjectId).length === 0 ? (
+              <p className="panel-note">No backups yet.</p>
+            ) : (
+              <ul className="gallery-backup-list">
+                {artworkBackups
+                  .filter((item) => item.projectId === infoProjectId)
+                  .map((item) => (
+                    <li key={item.id} data-testid={`gallery-backup-${item.id}`}>
+                      <span>{new Date(item.createdAt).toLocaleString()}</span>
+                      <button
+                        type="button"
+                        data-testid={`gallery-backup-restore-${item.id}`}
+                        onClick={() => onRestoreBackup?.(infoProjectId, item.id)}
+                      >
+                        Restore
+                      </button>
+                    </li>
+                  ))}
+              </ul>
+            )}
+          </div>
+        ) : null}
 
         {dragVisual !== null ? (
           <div

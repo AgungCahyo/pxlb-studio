@@ -37,6 +37,7 @@ import { usePaletteController } from './editor/controllers/usePaletteController'
 import { useExportImportController } from './editor/controllers/useExportImportController'
 import { useLayerController } from './editor/controllers/useLayerController'
 import { useTimelineController } from './editor/controllers/useTimelineController'
+import { canAddCelFrame, canAddCelLayer, countCelBearingLayers } from './editor/canvasLimits'
 import { useOverlaySessions } from './editor/interaction/useOverlaySessions'
 import { useStrokeEngine } from './editor/interaction/useStrokeEngine'
 import { usePointerAndGestureController } from './editor/interaction/usePointerAndGestureController'
@@ -187,6 +188,8 @@ export default function App() {
     flushAutoSaveProject,
     handleSaveProject,
     handleOpenSavedProject,
+    handleRestoreArtworkBackup,
+    artworkBackupSummaries,
     handleRestoreRecovery,
     handleDiscardRecovery,
     handleExportPx,
@@ -213,6 +216,9 @@ export default function App() {
     composite,
     artworkStatsRef,
     autoSave: ws.prefs.autoSave,
+    backupEnabled: ws.prefs.backupEnabled === true,
+    backupIntervalMinutes: ws.prefs.backupIntervalMinutes ?? 15,
+    backupMaxCount: ws.prefs.backupMaxCount ?? 5,
     historyPastLength: history.past.length,
     setHistory,
     applyImmediateZoomPan,
@@ -383,6 +389,7 @@ export default function App() {
     setActiveTagId: ws.setActiveTagId,
     commitDocument,
     notify: ws.notify,
+    setStatus: ws.setStatus,
   })
 
   const {
@@ -393,6 +400,8 @@ export default function App() {
     handleExportGif,
     handleImportSpriteSheet,
     handleExportProjectJson,
+    handleExportPxtl,
+    handleImportPxtlBytes,
     handleImportProjectJson,
   } = useExportImportController({
     documentModel,
@@ -851,6 +860,18 @@ export default function App() {
       onToggleAllVisibility={toggleAllVisibility}
       onToggleAllLocked={toggleAllLocked}
       onSelectFrame={selectEditorFrame}
+      canAddLayer={canAddCelLayer(
+        width,
+        height,
+        countCelBearingLayers(Object.values(documentModel.layers)),
+        documentModel.frames.length,
+      )}
+      canAddFrame={canAddCelFrame(
+        width,
+        height,
+        countCelBearingLayers(Object.values(documentModel.layers)),
+        documentModel.frames.length,
+      )}
       onAddFrames={addEditorFrames}
       onDuplicateFrames={duplicateEditorFrames}
       onDeleteFrames={deleteEditorFrames}
@@ -1653,6 +1674,10 @@ export default function App() {
           setAutoNewTiles={ws.setAutoNewTiles}
           handyJoystickOpen={ws.handyJoystickOpen}
           setHandyJoystickOpen={ws.setHandyJoystickOpen}
+          tool={ws.tool}
+          zoom={ws.zoom}
+          pan={ws.pan}
+          canvasRotation={ws.canvasRotation}
           selection={ws.selection}
           setSelection={ws.setSelection}
           notify={ws.notify}
@@ -1667,6 +1692,8 @@ export default function App() {
           computeFitZoom={computeFitZoom}
           applyImmediateZoomPan={applyImmediateZoomPan}
           handleOpenSavedProject={handleOpenSavedProject}
+          handleRestoreArtworkBackup={handleRestoreArtworkBackup}
+          artworkBackupSummaries={artworkBackupSummaries}
           handleDeleteGalleryProject={handleDeleteGalleryProject}
           handleDuplicateGalleryProject={handleDuplicateGalleryProject}
           handleRenameGalleryProject={handleRenameGalleryProject}
@@ -1686,6 +1713,8 @@ export default function App() {
           handleExportSpriteSheet={handleExportSpriteSheet}
           handleExportGif={handleExportGif}
           handleExportProjectJson={handleExportProjectJson}
+          handleExportPxtl={handleExportPxtl}
+          handleImportPxtlBytes={handleImportPxtlBytes}
           handleImportProjectJson={handleImportProjectJson}
           handleExportPx={handleExportPx}
           handleExportAseprite={handleExportAseprite}

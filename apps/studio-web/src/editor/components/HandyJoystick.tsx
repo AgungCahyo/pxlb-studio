@@ -1,73 +1,124 @@
 import { useRef, useState } from 'react'
-import { Icon, type IconName } from '../icons'
+import { Icon } from '../icons'
+import {
+  JOYSTICK_ACTION_META,
+  clampJoystickPosition,
+  joystickRepositionGesture,
+  visibleJoystickSlots,
+  type JoystickPosition,
+  type JoystickQuickAction,
+  type JoystickSlot,
+} from '../config/joystickSlots'
 
-export type JoystickQuickAction =
-  | 'undo'
-  | 'redo'
-  | 'eyedropper'
-  | 'eraser'
-  | 'flip-h'
-  | 'fit-view'
-
-const ACTION_META: Record<JoystickQuickAction, { label: string; icon: IconName }> = {
-  undo: { label: 'Undo', icon: 'undo' },
-  redo: { label: 'Redo', icon: 'redo' },
-  eyedropper: { label: 'Eyedropper', icon: 'eyedropper' },
-  eraser: { label: 'Eraser', icon: 'eraser' },
-  'flip-h': { label: 'Flip H', icon: 'flip-h' },
-  'fit-view': { label: 'Fit View', icon: 'fit-view' },
-}
+export type { JoystickQuickAction, JoystickSlot }
 
 interface HandyJoystickProps {
   readonly open: boolean
+  readonly slots: readonly JoystickSlot[]
+  readonly resetAfter: readonly boolean[]
+  readonly position: JoystickPosition
   readonly onStep: (dx: number, dy: number) => void
-  readonly onTriggerAction: (action: JoystickQuickAction) => void
+  readonly onPressAction: (action: JoystickQuickAction, resetAfter: boolean) => void
+  readonly onReleaseAction: () => void
+  readonly onPositionCommit: (position: JoystickPosition) => void
   readonly onClose: () => void
 }
 
 export function HandyJoystick({
   open,
+  slots,
+  resetAfter,
+  position,
   onStep,
-  onTriggerAction,
+  onPressAction,
+  onReleaseAction,
+  onPositionCommit,
   onClose,
 }: HandyJoystickProps) {
-  const [pos, setPos] = useState({ x: 88, y: 128 })
+  const [dragPos, setDragPos] = useState<JoystickPosition | null>(null)
   const [expanded, setExpanded] = useState(true)
-  const dragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null)
+  const dragRef = useRef<{
+    startX: number
+    startY: number
+    origX: number
+    origY: number
+    startedAt: number
+    armed: boolean
+    pointerId: number
+    current: JoystickPosition
+  } | null>(null)
 
   if (!open) return null
 
-  const quickActions: JoystickQuickAction[] = ['undo', 'redo', 'eyedropper', 'eraser', 'flip-h', 'fit-view']
+  const quickActions = visibleJoystickSlots(slots, resetAfter)
+  const viewport = { width: window.innerWidth, height: window.innerHeight }
+  const shown = clampJoystickPosition(dragPos ?? position, viewport)
 
-  const clampedX = Math.max(8, Math.min(Math.max(8, window.innerWidth - 160), pos.x))
-  const clampedY = Math.max(56, Math.min(Math.max(56, window.innerHeight - 180), pos.y))
+  const finishDrag = (commit: boolean) => {
+    const session = dragRef.current
+    dragRef.current = null
+    if (session?.armed && commit) onPositionCommit(session.current)
+    setDragPos(null)
+  }
 
   return (
     <section
       className="handy-joystick bevel-panel"
       data-testid="handy-joystick"
-      style={{ left: `${clampedX}px`, top: `${clampedY}px` }}
+      style={{ left: `${shown.x}px`, top: `${shown.y}px` }}
       onPointerDown={(e) => e.stopPropagation()}
     >
       <header
         className="dock-head draggable-head"
+        data-testid="joystick-drag-handle"
         onPointerDown={(e) => {
           if (e.target instanceof Element && e.target.closest('button, input, select, a') !== null) {
             return
           }
-          dragRef.current = { startX: e.clientX, startY: e.clientY, origX: clampedX, origY: clampedY }
+          dragRef.current = {
+            startX: e.clientX,
+            startY: e.clientY,
+            origX: shown.x,
+            origY: shown.y,
+            startedAt: performance.now(),
+            armed: false,
+            pointerId: e.pointerId,
+            current: shown,
+          }
           e.currentTarget.setPointerCapture(e.pointerId)
         }}
         onPointerMove={(e) => {
-          const d = dragRef.current
-          if (!d) return
-          setPos({
-            x: Math.max(8, Math.min(Math.max(8, window.innerWidth - 160), d.origX + e.clientX - d.startX)),
-            y: Math.max(56, Math.min(Math.max(56, window.innerHeight - 180), d.origY + e.clientY - d.startY)),
-          })
+          const session = dragRef.current
+          if (session === null || session.pointerId !== e.pointerId) return
+          const distance = Math.hypot(e.clientX - session.startX, e.clientY - session.startY)
+          const gesture = joystickRepositionGesture(performance.now() - session.startedAt, distance)
+          if (gesture === 'cancel' && !session.armed) {
+            if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+              e.currentTarget.releasePointerCapture(e.pointerId)
+            }
+            dragRef.current = null
+            return
+          }
+          if (gesture !== 'reposition') return
+          session.armed = true
+          const next = clampJoystickPosition(
+            {
+              x: session.origX + e.clientX - session.startX,
+              y: session.origY + e.clientY - session.startY,
+            },
+            { width: window.innerWidth, height: window.innerHeight },
+          )
+          session.current = next
+          setDragPos(next)
         }}
         onPointerUp={(e) => {
-          dragRef.current = null
+          if (dragRef.current?.pointerId === e.pointerId) finishDrag(true)
+          if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+            e.currentTarget.releasePointerCapture(e.pointerId)
+          }
+        }}
+        onPointerCancel={(e) => {
+          if (dragRef.current?.pointerId === e.pointerId) finishDrag(false)
           if (e.currentTarget.hasPointerCapture(e.pointerId)) {
             e.currentTarget.releasePointerCapture(e.pointerId)
           }
@@ -112,7 +163,10 @@ export function HandyJoystick({
           type="button"
           className="joystick-center"
           aria-label="Fit View"
-          onClick={() => onTriggerAction('fit-view')}
+          onClick={() => {
+            onPressAction('fit-view', false)
+            onReleaseAction()
+          }}
         >
           <Icon name="fit-view" />
         </button>
@@ -126,18 +180,40 @@ export function HandyJoystick({
         <span />
       </div>
 
-      {expanded ? (
+      {expanded && quickActions.length > 0 ? (
         <div className="joystick-actions">
-          {quickActions.map((act) => (
+          {quickActions.map((slot, index) => (
             <button
-              key={act}
+              key={`${slot.slotIndex}-${slot.action}`}
               type="button"
               className="mini-button"
-              title={ACTION_META[act].label}
-              aria-label={ACTION_META[act].label}
-              onClick={() => onTriggerAction(act)}
+              data-testid={`joystick-action-${index}`}
+              data-reset-after={slot.resetAfter ? 'true' : 'false'}
+              title={
+                slot.resetAfter
+                  ? `${JOYSTICK_ACTION_META[slot.action].label} (resets on release)`
+                  : JOYSTICK_ACTION_META[slot.action].label
+              }
+              aria-label={JOYSTICK_ACTION_META[slot.action].label}
+              onPointerDown={(e) => {
+                e.stopPropagation()
+                e.currentTarget.setPointerCapture(e.pointerId)
+                onPressAction(slot.action, slot.resetAfter)
+              }}
+              onPointerUp={(e) => {
+                if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                  e.currentTarget.releasePointerCapture(e.pointerId)
+                }
+                onReleaseAction()
+              }}
+              onPointerCancel={() => onReleaseAction()}
+              onClick={(e) => {
+                if (e.detail !== 0) return
+                onPressAction(slot.action, false)
+                onReleaseAction()
+              }}
             >
-              <Icon name={ACTION_META[act].icon} />
+              <Icon name={JOYSTICK_ACTION_META[slot.action].icon} />
             </button>
           ))}
         </div>

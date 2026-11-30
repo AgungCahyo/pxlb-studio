@@ -1,4 +1,5 @@
 import type { ProjectDocument } from '@pxlb/document'
+import { EMPTY_BACKUP_LIBRARY, normalizeBackupLibrary, type ArtworkBackupLibrary } from './backups'
 import {
   buildSavedProjectEntry,
   createGalleryFolderInList,
@@ -28,6 +29,8 @@ const STORE_TRASH = 'trash'
 const STORE_RECOVERY = 'recovery'
 const STORE_META = 'meta'
 const META_FOLDERS_KEY = 'gallery-folders'
+const META_BACKUPS_KEY = 'artwork-backups'
+const BACKUP_LOCAL_KEY = 'pxlb.studio.backups.v1'
 
 export interface RecoverySnapshotRecord {
   readonly id: 'active'
@@ -174,6 +177,7 @@ export async function initStudioStorage(): Promise<{
   readonly trash: SavedProjectEntry[]
   readonly folders: GalleryFolder[]
   readonly recovery: RecoverySnapshotRecord | null
+  readonly backups: ArtworkBackupLibrary
   readonly backend: 'indexeddb' | 'localstorage'
 }> {
   const db = await openStudioDb()
@@ -183,6 +187,7 @@ export async function initStudioStorage(): Promise<{
       trash: sortByUpdatedDesc(loadTrashEntries()),
       folders: loadGalleryFolders(),
       recovery: null,
+      backups: loadBackupLibraryLocal(),
       backend: 'localstorage',
     }
   }
@@ -221,7 +226,15 @@ export async function initStudioStorage(): Promise<{
   const projects = sortByUpdatedDesc(await idbGetAll<SavedProjectEntry>(db, STORE_PROJECTS))
   const trash = sortByUpdatedDesc(await idbGetAll<SavedProjectEntry>(db, STORE_TRASH))
   const recovery = await idbGet<RecoverySnapshotRecord>(db, STORE_RECOVERY, 'active')
-  return { gallery: projects, trash, folders, recovery, backend: 'indexeddb' }
+  const backupRow = await idbGet<{ library?: unknown }>(db, STORE_META, META_BACKUPS_KEY)
+  return {
+    gallery: projects,
+    trash,
+    folders,
+    recovery,
+    backups: normalizeBackupLibrary(backupRow?.library),
+    backend: 'indexeddb',
+  }
 }
 
 export async function saveProjectToStudioStorage(
@@ -520,6 +533,37 @@ export async function loadRecoverySnapshot(): Promise<RecoverySnapshotRecord | n
     }
   }
   return idbGet<RecoverySnapshotRecord>(db, STORE_RECOVERY, 'active')
+}
+
+function loadBackupLibraryLocal(): ArtworkBackupLibrary {
+  try {
+    const raw = window.localStorage.getItem(BACKUP_LOCAL_KEY)
+    if (raw === null) return EMPTY_BACKUP_LIBRARY
+    return normalizeBackupLibrary(JSON.parse(raw) as unknown)
+  } catch {
+    return EMPTY_BACKUP_LIBRARY
+  }
+}
+
+export async function saveArtworkBackupLibrary(
+  library: ArtworkBackupLibrary,
+): Promise<StorageWriteResult> {
+  const db = await openStudioDb()
+  if (db === null) {
+    try {
+      window.localStorage.setItem(BACKUP_LOCAL_KEY, JSON.stringify(library))
+      return { ok: true, quotaExceeded: false }
+    } catch (err) {
+      const quotaExceeded =
+        err instanceof DOMException && (err.name === 'QuotaExceededError' || err.code === 22)
+      return {
+        ok: false,
+        quotaExceeded,
+        error: quotaExceeded ? 'Storage quota exceeded.' : 'Could not store artwork backups',
+      }
+    }
+  }
+  return idbPut(db, STORE_META, { key: META_BACKUPS_KEY, library })
 }
 
 const fileSyncMetaMap = new Map<string, LocalFileSyncMeta>()

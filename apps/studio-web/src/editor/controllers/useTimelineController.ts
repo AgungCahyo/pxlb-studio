@@ -22,6 +22,7 @@ import {
   type TagDirection,
 } from '@pxlb/document'
 import type { EditorHistory } from '../history'
+import { CEL_LIMIT_MESSAGE, celMemoryWithinBudget, countCelBearingLayers } from '../canvasLimits'
 import {
   copyCelsToClipboard,
   copyFramesToClipboard,
@@ -45,6 +46,16 @@ export interface UseTimelineControllerParams {
   readonly setActiveTagId: Dispatch<SetStateAction<Id | null>>
   readonly commitDocument: (next: EditorSnapshot | ProjectDocument, label: string) => void
   readonly notify: (message: string) => void
+  readonly setStatus: Dispatch<SetStateAction<string>>
+}
+
+function frameAddFits(doc: ProjectDocument, extraFrames: number): boolean {
+  return celMemoryWithinBudget(
+    doc.canvas.width,
+    doc.canvas.height,
+    countCelBearingLayers(Object.values(doc.layers)),
+    doc.frames.length + extraFrames,
+  )
 }
 
 export function useTimelineController({
@@ -54,6 +65,7 @@ export function useTimelineController({
   setActiveTagId,
   commitDocument,
   notify,
+  setStatus,
 }: UseTimelineControllerParams) {
   const [frameClipboard, setFrameClipboard] = useState<FrameClipboardEntry[]>([])
   const [celClipboard, setCelClipboard] = useState<CelClipboardEntry[]>([])
@@ -65,6 +77,11 @@ export function useTimelineController({
       .map((id) => doc.frames.findIndex((f) => f.id === id))
       .filter((i) => i >= 0)
       .sort((a, b) => a - b)
+    const adding = indices.length === 0 ? 1 : indices.length
+    if (!frameAddFits(doc, adding)) {
+      setStatus(CEL_LIMIT_MESSAGE)
+      return
+    }
     if (indices.length === 0) {
       commitDocument({ ...current, document: addFrame(doc) }, 'Add frame')
       return
@@ -82,6 +99,10 @@ export function useTimelineController({
     const current = historyRef.current.present
     const doc = current.document
     const targets = doc.frames.filter((f) => frameIds.includes(f.id))
+    if (!frameAddFits(doc, targets.length === 0 ? 1 : targets.length)) {
+      setStatus(CEL_LIMIT_MESSAGE)
+      return
+    }
     if (targets.length === 0) {
       commitDocument(
         { ...current, document: duplicateFrame(doc, doc.activeFrameId) },
@@ -140,6 +161,10 @@ export function useTimelineController({
   function handlePasteFrames(afterFrameId: Id): void {
     if (frameClipboard.length === 0) return
     const current = historyRef.current.present
+    if (!frameAddFits(current.document, frameClipboard.length)) {
+      setStatus(CEL_LIMIT_MESSAGE)
+      return
+    }
     const res = pasteFramesFromClipboard(current.document, frameClipboard, afterFrameId)
     if (res.pastedFrameIds.length === 0) return
     commitDocument(

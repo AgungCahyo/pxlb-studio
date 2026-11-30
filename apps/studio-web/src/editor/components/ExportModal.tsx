@@ -49,6 +49,8 @@ interface ExportModalProps {
   readonly onExportGif: (opts: GifExportOptions) => void
   readonly onExportProjectJson: () => void
   readonly onImportProjectJson: (jsonText: string) => void
+  readonly onExportPxtl?: () => void
+  readonly onImportPxtlBytes?: (bytes: Uint8Array) => void
   readonly onExportPx?: () => void
   readonly onExportAseprite?: () => void
   readonly onExportPsd?: () => void
@@ -70,6 +72,8 @@ export function ExportModal({
   onExportGif,
   onExportProjectJson,
   onImportProjectJson,
+  onExportPxtl,
+  onImportPxtlBytes,
   onExportPx,
   onExportAseprite,
   onExportPsd,
@@ -102,6 +106,7 @@ export function ExportModal({
   const [gifTo, setGifTo] = useState(frameCount)
 
   const importInputRef = useRef<HTMLInputElement | null>(null)
+  const pxtlInputRef = useRef<HTMLInputElement | null>(null)
   const sheetImportRef = useRef<HTMLInputElement | null>(null)
 
   if (!open) return null
@@ -543,6 +548,44 @@ export function ExportModal({
                   Download .psd (Photoshop Layers)
                 </button>
               ) : null}
+              {onExportPxtl ? (
+                <button
+                  type="button"
+                  className="full-width-btn"
+                  data-testid="export-pxtl-btn"
+                  onClick={() => {
+                    onExportPxtl()
+                    onClose()
+                  }}
+                >
+                  Download .pxtl timelapse snapshot
+                </button>
+              ) : null}
+              {onImportPxtlBytes ? (
+                <button
+                  type="button"
+                  className="full-width-btn"
+                  onClick={() => pxtlInputRef.current?.click()}
+                >
+                  Read .pxtl timelapse...
+                </button>
+              ) : null}
+              <input
+                ref={pxtlInputRef}
+                className="hidden-input"
+                type="file"
+                accept=".pxtl"
+                data-testid="import-pxtl"
+                onChange={(e) => {
+                  const file = e.target.files?.[0]
+                  e.target.value = ''
+                  if (file === undefined || onImportPxtlBytes === undefined) return
+                  void file.arrayBuffer().then((buf) => {
+                    onImportPxtlBytes(new Uint8Array(buf))
+                    onClose()
+                  })
+                }}
+              />
               <button
                 type="button"
                 className="full-width-btn"

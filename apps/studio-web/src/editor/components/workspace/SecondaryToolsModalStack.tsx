@@ -1,5 +1,6 @@
 import {
   useMemo,
+  useRef,
   type ComponentProps,
   type Dispatch,
   type MutableRefObject,
@@ -17,7 +18,7 @@ import {
   type TilemapLayerConfig,
 } from '@pxlb/document'
 import { commitWorkingBuffer, type WorkingPixelBuffer } from '@pxlb/engine'
-import type { EditorHistory } from '../../history'
+import { canUndo, canRedo, type EditorHistory } from '../../history'
 import {
   applySelectionMoveToMaterializedCel,
   flipWorkingBuffer,
@@ -36,6 +37,7 @@ import {
   type SymmetryGroup,
   type ToolId,
 } from '../../model'
+import { canvasLimitMessage, canvasSizeWithinLimit, currentMaxCanvasEdge } from '../../canvasLimits'
 import { downloadBlob, exportFilename, pngFilename } from '../../export'
 import { decodePxbrBytes, decodePxpcBytes, encodePxbrBytes, encodePxpcBytes } from '../../formats'
 import type {
@@ -103,9 +105,16 @@ import {
   type TilesetImportRequest,
   type TilesetMergeRequest,
 } from '../TilesetPanel'
+import {
+  DEFAULT_JOYSTICK_POSITION,
+  DEFAULT_JOYSTICK_RESET_AFTER,
+  DEFAULT_JOYSTICK_SLOTS,
+  isJoystickToolAction,
+} from '../../config/joystickSlots'
 import { HandyJoystick, type JoystickQuickAction } from '../HandyJoystick'
 import type { WorkspacePreferences } from '../SettingsModal'
 import type { GalleryFolder, SavedProjectEntry } from '../../persistence'
+import type { ArtworkBackupSummary } from '../../backups'
 import type { MoveSessionState } from '../../interaction/usePointerAndGestureController'
 
 type ExportModalComponentProps = ComponentProps<typeof ExportModal>
@@ -275,6 +284,10 @@ export interface SecondaryToolsModalStackProps {
   readonly setAutoNewTiles: Dispatch<SetStateAction<boolean>>
   readonly handyJoystickOpen: boolean
   readonly setHandyJoystickOpen: Dispatch<SetStateAction<boolean>>
+  readonly tool: ToolId
+  readonly zoom: number
+  readonly pan: Point
+  readonly canvasRotation: number
   readonly selection: EditorSelection | null
   readonly setSelection: Dispatch<SetStateAction<EditorSelection | null>>
   readonly notify: (message: string) => void
@@ -291,8 +304,10 @@ export interface SecondaryToolsModalStackProps {
   readonly handleRedo: () => void
   readonly fitView: () => void
   readonly computeFitZoom: (w: number, h: number) => number
-  readonly applyImmediateZoomPan: (nextZoom: number, nextPan: Point) => void
+  readonly applyImmediateZoomPan: (nextZoom: number, nextPan: Point, nextRotation?: number) => void
   readonly handleOpenSavedProject: (entry: SavedProjectEntry) => void
+  readonly handleRestoreArtworkBackup: (projectId: string, backupId: string) => void
+  readonly artworkBackupSummaries: readonly ArtworkBackupSummary[]
   readonly handleDeleteGalleryProject: (id: Id) => void
   readonly handleDuplicateGalleryProject: (id: Id) => void
   readonly handleRenameGalleryProject: (id: Id, title: string) => void
@@ -318,6 +333,8 @@ export interface SecondaryToolsModalStackProps {
   readonly handleExportSpriteSheet: ExportModalComponentProps['onExportSpriteSheet']
   readonly handleExportGif: ExportModalComponentProps['onExportGif']
   readonly handleExportProjectJson: ExportModalComponentProps['onExportProjectJson']
+  readonly handleExportPxtl: () => void
+  readonly handleImportPxtlBytes: (bytes: Uint8Array) => void
   readonly handleImportProjectJson: ExportModalComponentProps['onImportProjectJson']
   readonly handleExportPx: NonNullable<ExportModalComponentProps['onExportPx']>
   readonly handleExportAseprite: NonNullable<ExportModalComponentProps['onExportAseprite']>
@@ -423,6 +440,10 @@ export function SecondaryToolsModalStack({
   setAutoNewTiles,
   handyJoystickOpen,
   setHandyJoystickOpen,
+  tool,
+  zoom,
+  pan,
+  canvasRotation,
   selection,
   setSelection,
   notify,
@@ -437,6 +458,8 @@ export function SecondaryToolsModalStack({
   computeFitZoom,
   applyImmediateZoomPan,
   handleOpenSavedProject,
+  handleRestoreArtworkBackup,
+  artworkBackupSummaries,
   handleDeleteGalleryProject,
   handleDuplicateGalleryProject,
   handleRenameGalleryProject,
@@ -456,6 +479,8 @@ export function SecondaryToolsModalStack({
   handleExportSpriteSheet,
   handleExportGif,
   handleExportProjectJson,
+  handleExportPxtl,
+  handleImportPxtlBytes,
   handleImportProjectJson,
   handleExportPx,
   handleExportAseprite,
@@ -465,6 +490,7 @@ export function SecondaryToolsModalStack({
   handleImportSpriteSheet,
 }: SecondaryToolsModalStackProps) {
   const activeLayer = documentModel.layers[snapshot.activeLayerId]
+  const joystickRevertRef = useRef<(() => void) | null>(null)
   const tilesetOrg = useMemo(
     () => resolveTilesetOrganization(documentModel, activeLayer?.id),
     [documentModel, activeLayer?.id],
@@ -493,6 +519,58 @@ export function SecondaryToolsModalStack({
       selection,
     ],
   )
+
+  const engageJoystick = (act: JoystickQuickAction, resetAfter: boolean) => {
+    joystickRevertRef.current = null
+    const remember = (revert: () => void) => {
+      if (resetAfter) joystickRevertRef.current = revert
+    }
+    if (act === 'undo') {
+      if (!canUndo(historyRef.current)) return
+      handleUndo()
+      remember(handleRedo)
+      return
+    }
+    if (act === 'redo') {
+      if (!canRedo(historyRef.current)) return
+      handleRedo()
+      remember(handleUndo)
+      return
+    }
+    if (isJoystickToolAction(act)) {
+      const previous = tool
+      selectTool(act)
+      remember(() => selectTool(previous))
+      return
+    }
+    if (act === 'fit-view') {
+      const previousZoom = zoom
+      const previousPan = pan
+      const previousRotation = canvasRotation
+      fitView()
+      remember(() => applyImmediateZoomPan(previousZoom, previousPan, previousRotation))
+      return
+    }
+    const current = historyRef.current.present
+    if (isLayerEffectivelyLocked(current.document, current.activeLayerId)) {
+      notify('Layer is locked')
+      return
+    }
+    const cel = findActiveCel(current)
+    if (cel === null || (cel.buffer.kind !== 'indexed8' && cel.buffer.kind !== 'rgba8')) return
+    const horizontal = act === 'flip-h'
+    applyCelOperation(horizontal ? 'Flip cel horizontally' : 'Flip cel vertically', (w, doc) =>
+      flipWorkingBuffer(
+        w,
+        width,
+        height,
+        horizontal ? 'horizontal' : 'vertical',
+        doc.palette,
+        selection?.rect ?? null,
+      ),
+    )
+    remember(handleUndo)
+  }
 
   return (
     <>
@@ -538,6 +616,8 @@ export function SecondaryToolsModalStack({
         onMoveProjectToFolder={handleMoveProjectToFolder}
         onMoveFolder={handleMoveGalleryFolder}
         onOpenProject={handleOpenSavedProject}
+        artworkBackups={artworkBackupSummaries}
+        onRestoreBackup={handleRestoreArtworkBackup}
         onDeleteProject={handleDeleteGalleryProject}
         onDuplicateProject={handleDuplicateGalleryProject}
         onRenameProject={handleRenameGalleryProject}
@@ -561,6 +641,8 @@ export function SecondaryToolsModalStack({
         onExportSpriteSheet={(opts) => void handleExportSpriteSheet(opts)}
         onExportGif={handleExportGif}
         onExportProjectJson={handleExportProjectJson}
+        onExportPxtl={handleExportPxtl}
+        onImportPxtlBytes={handleImportPxtlBytes}
         onImportProjectJson={handleImportProjectJson}
         onExportPx={handleExportPx}
         onExportAseprite={handleExportAseprite}
@@ -772,6 +854,11 @@ export function SecondaryToolsModalStack({
         currentWidth={width}
         currentHeight={height}
         onApply={(opts) => {
+          const maxEdge = currentMaxCanvasEdge()
+          if (!canvasSizeWithinLimit(opts.width, opts.height, maxEdge)) {
+            notify(canvasLimitMessage(maxEdge))
+            return
+          }
           const nextDoc = resizeDocument(documentModel, opts)
           commitDocument(nextDoc, `Resized canvas to ${opts.width}×${opts.height}`)
           setSelection(null)
@@ -1447,6 +1534,16 @@ export function SecondaryToolsModalStack({
 
       <HandyJoystick
         open={handyJoystickOpen}
+        slots={prefs.joystickSlots ?? DEFAULT_JOYSTICK_SLOTS}
+        resetAfter={prefs.joystickResetAfter ?? DEFAULT_JOYSTICK_RESET_AFTER}
+        position={prefs.joystickPosition ?? DEFAULT_JOYSTICK_POSITION}
+        onPressAction={engageJoystick}
+        onReleaseAction={() => {
+          const revert = joystickRevertRef.current
+          joystickRevertRef.current = null
+          revert?.()
+        }}
+        onPositionCommit={(next) => setPrefs((prev) => ({ ...prev, joystickPosition: next }))}
         onStep={(dx, dy) => {
           const mv = moveSessionRef.current
           if (mv !== null) return
@@ -1484,18 +1581,6 @@ export function SecondaryToolsModalStack({
             commitDocument(
               moveCelBy(current.document, cel.id, dx, dy),
               `Nudge (${dx}, ${dy})`,
-            )
-          }
-        }}
-        onTriggerAction={(act: JoystickQuickAction) => {
-          if (act === 'undo') handleUndo()
-          else if (act === 'redo') handleRedo()
-          else if (act === 'eyedropper') selectTool('eyedropper')
-          else if (act === 'eraser') selectTool('eraser')
-          else if (act === 'fit-view') fitView()
-          else if (act === 'flip-h') {
-            applyCelOperation('Flip cel horizontally', (w, doc) =>
-              flipWorkingBuffer(w, width, height, 'horizontal', doc.palette, selection?.rect ?? null),
             )
           }
         }}

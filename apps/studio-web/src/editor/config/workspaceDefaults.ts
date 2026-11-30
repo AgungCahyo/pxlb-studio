@@ -8,6 +8,25 @@ import type {
 import type { WorkingPixelBuffer } from '@pxlb/engine'
 import type { LayerPanelDockPosition, WorkspacePreferences } from '../components/SettingsModal'
 import type { ShortcutActionId } from './keyboardShortcuts'
+import {
+  DEFAULT_BACKUP_INTERVAL_MINUTES,
+  DEFAULT_BACKUP_MAX_COUNT,
+  normalizeBackupDestination,
+  normalizeBackupEnabled,
+  normalizeBackupIntervalMinutes,
+  normalizeBackupMaxCount,
+} from '../backups'
+import {
+  DEFAULT_JOYSTICK_POSITION,
+  DEFAULT_JOYSTICK_RESET_AFTER,
+  DEFAULT_JOYSTICK_SLOTS,
+  joystickPositionEqual,
+  joystickResetAfterEqual,
+  joystickSlotsEqual,
+  normalizeJoystickPosition,
+  normalizeJoystickResetAfter,
+  normalizeJoystickSlots,
+} from './joystickSlots'
 import { normalizeKeyboardShortcutsPref } from './keyboardShortcuts'
 import type { IconName } from '../icons'
 import type {
@@ -230,6 +249,24 @@ export function normalizeWorkspacePrefs(prefs: WorkspacePreferences): WorkspaceP
   const normalizedQuickShapeHoldLine = normalizeQuickShapeHoldLine(prefs.quickShapeHoldLine)
   const normalizedIndicesStartAtZero = normalizeIndicesStartAtZero(prefs.indicesStartAtZero)
   const normalizedShortcuts = normalizeKeyboardShortcutsPref(prefs.keyboardShortcuts)
+  const normalizedJoystickSlots = normalizeJoystickSlots(prefs.joystickSlots)
+  const sameJoystickSlots = joystickSlotsEqual(prefs.joystickSlots, normalizedJoystickSlots)
+  const normalizedJoystickResetAfter = normalizeJoystickResetAfter(prefs.joystickResetAfter)
+  const sameJoystickResetAfter = joystickResetAfterEqual(
+    prefs.joystickResetAfter,
+    normalizedJoystickResetAfter,
+  )
+  const normalizedJoystickPosition = normalizeJoystickPosition(prefs.joystickPosition)
+  const sameJoystickPosition = joystickPositionEqual(prefs.joystickPosition, normalizedJoystickPosition)
+  const normalizedBackupEnabled = normalizeBackupEnabled(prefs.backupEnabled)
+  const normalizedBackupInterval = normalizeBackupIntervalMinutes(prefs.backupIntervalMinutes)
+  const normalizedBackupCount = normalizeBackupMaxCount(prefs.backupMaxCount)
+  const normalizedBackupDestination = normalizeBackupDestination(prefs.backupDestination)
+  const sameBackup =
+    normalizedBackupEnabled === (prefs.backupEnabled ?? false) &&
+    normalizedBackupInterval === (prefs.backupIntervalMinutes ?? DEFAULT_BACKUP_INTERVAL_MINUTES) &&
+    normalizedBackupCount === (prefs.backupMaxCount ?? DEFAULT_BACKUP_MAX_COUNT) &&
+    normalizedBackupDestination === (prefs.backupDestination ?? 'device')
   const currentShortcuts = prefs.keyboardShortcuts ?? {}
   const sameShortcuts =
     Object.keys(normalizedShortcuts).length === Object.keys(currentShortcuts).length &&
@@ -242,7 +279,11 @@ export function normalizeWorkspacePrefs(prefs: WorkspacePreferences): WorkspaceP
     normalizedExpandedWidth === prefs.expandedWidthTimeline &&
     normalizedQuickShapeHoldLine === prefs.quickShapeHoldLine &&
     normalizedIndicesStartAtZero === prefs.indicesStartAtZero &&
-    sameShortcuts
+    sameShortcuts &&
+    sameJoystickSlots &&
+    sameJoystickResetAfter &&
+    sameJoystickPosition &&
+    sameBackup
   ) {
     return prefs
   }
@@ -254,6 +295,13 @@ export function normalizeWorkspacePrefs(prefs: WorkspacePreferences): WorkspaceP
     quickShapeHoldLine: normalizedQuickShapeHoldLine,
     indicesStartAtZero: normalizedIndicesStartAtZero,
     keyboardShortcuts: normalizedShortcuts,
+    joystickSlots: normalizedJoystickSlots,
+    joystickResetAfter: normalizedJoystickResetAfter,
+    joystickPosition: normalizedJoystickPosition,
+    backupEnabled: normalizedBackupEnabled,
+    backupIntervalMinutes: normalizedBackupInterval,
+    backupMaxCount: normalizedBackupCount,
+    backupDestination: normalizedBackupDestination,
   }
 }
 
@@ -264,6 +312,10 @@ export const DEFAULT_PREFS: WorkspacePreferences = {
   expandedWidthTimeline: false,
   leftHanded: false,
   autoSave: true,
+  backupEnabled: false,
+  backupIntervalMinutes: DEFAULT_BACKUP_INTERVAL_MINUTES,
+  backupMaxCount: DEFAULT_BACKUP_MAX_COUNT,
+  backupDestination: 'device',
   indicesStartAtZero: false,
   showToasts: true,
   showOpacity: true,
@@ -283,6 +335,9 @@ export const DEFAULT_PREFS: WorkspacePreferences = {
   longPressEyedropper: true,
   quickShapeHoldLine: true,
   keyboardShortcuts: {},
+  joystickSlots: DEFAULT_JOYSTICK_SLOTS,
+  joystickResetAfter: DEFAULT_JOYSTICK_RESET_AFTER,
+  joystickPosition: DEFAULT_JOYSTICK_POSITION,
   pencilSqueezeMode: 'tool-customization',
   pencilDoubleTapAction: 'eraser',
   pressureSizeEnabled: true,

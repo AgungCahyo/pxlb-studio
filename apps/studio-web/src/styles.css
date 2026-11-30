@@ -5603,6 +5603,61 @@ button:disabled {
   border-radius: 3px;
 }
 
+.joystick-slot-config {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 2px 0 8px 18px;
+}
+
+.joystick-slot-config .button {
+  align-self: flex-start;
+  margin-top: 4px;
+}
+
+.joystick-slot-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+}
+
+.gallery-card-actions button {
+  min-width: 28px;
+}
+
+.gallery-info-popover {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 80;
+  width: min(280px, calc(100% - 32px));
+  padding-bottom: 8px;
+}
+
+.gallery-backup-list {
+  list-style: none;
+  margin: 0;
+  padding: 0 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.gallery-backup-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+}
+
+.gallery-backup-list button {
+  min-height: 24px;
+  padding: 0 8px;
+}
+
 .handy-joystick {
   position: fixed;
   width: min(152px, calc(100vw - 16px));

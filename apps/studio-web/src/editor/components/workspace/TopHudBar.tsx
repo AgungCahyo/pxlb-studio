@@ -3,6 +3,7 @@ import type { PixelColorMode } from '@pxlb/document'
 import type { WorkingPixelBuffer } from '@pxlb/engine'
 import type { ProjectDocument } from '@pxlb/document'
 import { Icon } from '../../icons'
+import { currentMaxCanvasEdge } from '../../canvasLimits'
 import {
   clearSelectionInWorking,
   flipWorkingBuffer,
@@ -294,6 +295,9 @@ export function TopHudBar({
               onChange={(event) => onChangeDraft({ ...draft, height: event.target.value })}
             />
           </label>
+          <p className="panel-note" data-testid="canvas-size-limit">
+            Maximum on this device: {currentMaxCanvasEdge()}×{currentMaxCanvasEdge()}
+          </p>
           <label>
             Color
             <select

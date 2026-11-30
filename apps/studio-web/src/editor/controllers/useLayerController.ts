@@ -36,6 +36,12 @@ import {
 import { commitWorkingBuffer, type WorkingPixelBuffer } from '@pxlb/engine'
 import type { EditorHistory } from '../history'
 import {
+  CEL_LIMIT_MESSAGE,
+  canAddCelLayer,
+  celMemoryWithinBudget,
+  countCelBearingLayers,
+} from '../canvasLimits'
+import {
   addLayerAboveActive,
   applyOutlineToWorking,
   convertDocumentColorMode,
@@ -82,6 +88,17 @@ export interface UseLayerControllerParams {
   readonly setStatus: Dispatch<SetStateAction<string>>
 }
 
+function celLayerCount(doc: ProjectDocument): number {
+  return countCelBearingLayers(Object.values(doc.layers))
+}
+
+function celLayersUnder(doc: ProjectDocument, layerId: Id): number {
+  const layer = doc.layers[layerId]
+  if (layer === undefined) return 0
+  const self = layer.kind === 'group' ? 0 : 1
+  return self + layer.children.reduce((sum, childId) => sum + celLayersUnder(doc, childId), 0)
+}
+
 export function useLayerController({
   historyRef,
   width,
@@ -101,6 +118,10 @@ export function useLayerController({
 
   function addEditorLayer(kind: LayerKind = 'raster'): void {
     const current = historyRef.current.present
+    if (kind !== 'group' && !canAddCelLayer(width, height, celLayerCount(current.document), current.document.frames.length)) {
+      setStatus(CEL_LIMIT_MESSAGE)
+      return
+    }
     const labelPrefix =
       kind === 'group'
         ? 'Group'
@@ -172,13 +193,21 @@ export function useLayerController({
     const targetIds = layerIds.length > 0 ? layerIds : [current.activeLayerId]
     let doc = current.document
     let lastCreatedId = current.activeLayerId
+    let blocked = false
     for (const id of targetIds) {
+      const extra = celLayersUnder(doc, id)
+      const layers = celLayerCount(doc)
+      if (!celMemoryWithinBudget(doc.canvas.width, doc.canvas.height, layers + extra, doc.frames.length)) {
+        blocked = true
+        break
+      }
       const res = duplicateLayerInDocument(doc, id)
       if (res !== null) {
         doc = res.document
         lastCreatedId = res.newLayerId
       }
     }
+    if (blocked) setStatus(CEL_LIMIT_MESSAGE)
     if (doc === current.document) return
     commitDocument(
       { document: doc, activeLayerId: lastCreatedId },
@@ -547,6 +576,18 @@ export function useLayerController({
   function handlePasteLayers(): void {
     if (layerClipboard.length === 0) return
     const current = historyRef.current.present
+    const doc = current.document
+    if (
+      !celMemoryWithinBudget(
+        doc.canvas.width,
+        doc.canvas.height,
+        celLayerCount(doc) + layerClipboard.length,
+        doc.frames.length,
+      )
+    ) {
+      setStatus(CEL_LIMIT_MESSAGE)
+      return
+    }
     const res = pasteLayersFromClipboard(current.document, layerClipboard, current.activeLayerId)
     const lastId = res.pastedLayerIds[res.pastedLayerIds.length - 1]
     if (lastId === undefined) return

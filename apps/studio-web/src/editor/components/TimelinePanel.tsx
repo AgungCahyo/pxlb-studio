@@ -100,6 +100,8 @@ interface TimelinePanelProps {
   readonly onToggleAllLocked: () => void
   readonly onSelectFrame: (frameId: Id) => void
   readonly onAddFrames: (afterFrameIds: readonly Id[]) => void
+  readonly canAddLayer: boolean
+  readonly canAddFrame: boolean
   readonly onDuplicateFrames: (frameIds: readonly Id[]) => void
   readonly onDeleteFrames: (frameIds: readonly Id[]) => void
   readonly onCopyFrames: (frameIds: readonly Id[]) => void
@@ -329,6 +331,8 @@ export function TimelinePanel({
   onToggleAllLocked,
   onSelectFrame,
   onAddFrames,
+  canAddLayer,
+  canAddFrame,
   onDuplicateFrames,
   onDeleteFrames,
   onCopyFrames,
@@ -1116,8 +1120,9 @@ export function TimelinePanel({
                 type="button"
                 className="mini-tool-btn"
                 data-testid="add-layer"
-                title="Add regular layer"
+                title={canAddLayer ? 'Add regular layer' : 'Cel memory limit reached'}
                 aria-label="Add layer"
+                disabled={!canAddLayer}
                 onClick={() => onAddLayer('raster')}
               >
                 <Icon name="plus" />
@@ -1160,6 +1165,7 @@ export function TimelinePanel({
                 className="mini-tool-btn"
                 title="Duplicate selected layer(s)"
                 aria-label="Duplicate layer"
+                disabled={!canAddLayer}
                 onClick={() => onDuplicateLayers(effectiveSelectedIds)}
               >
                 <Icon name="duplicate" />
@@ -1397,8 +1403,9 @@ export function TimelinePanel({
                 type="button"
                 className="mini-tool-btn"
                 data-testid="add-frame"
-                title="Add empty frame after selected frame(s)"
+                title={canAddFrame ? 'Add empty frame after selected frame(s)' : 'Cel memory limit reached'}
                 aria-label="Add frame"
+                disabled={!canAddFrame}
                 onClick={() => onAddFrames(effectiveSelectedFrameIds)}
               >
                 <Icon name="plus" />
@@ -1409,6 +1416,7 @@ export function TimelinePanel({
                 data-testid="duplicate-frame"
                 title="Duplicate selected frame(s)"
                 aria-label="Duplicate frame"
+                disabled={!canAddFrame}
                 onClick={() => onDuplicateFrames(effectiveSelectedFrameIds)}
               >
                 <Icon name="duplicate" />
@@ -2133,6 +2141,7 @@ export function TimelinePanel({
         <>
           <NewLayerTypePopover
             open={newTypeMenuOpen}
+            celLayerBlocked={!canAddLayer}
             onCreateKind={(kind) => {
               if (kind === 'group' && effectiveSelectedIds.length > 1 && groupableSelectedIds.length > 0) {
                 onGroupLayers(groupableSelectedIds)

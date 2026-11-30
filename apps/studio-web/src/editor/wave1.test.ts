@@ -2,6 +2,20 @@ import { describe, expect, it } from 'vitest'
 import { findCel } from '@pxlb/document'
 import { createWorkingFromImmutable, readRgbaPixel, writeRgbaPixel } from '@pxlb/engine'
 import {
+  DEFAULT_JOYSTICK_POSITION,
+  DEFAULT_JOYSTICK_RESET_AFTER,
+  DEFAULT_JOYSTICK_SLOTS,
+  JOYSTICK_REPOSITION_HOLD_MS,
+  JOYSTICK_SLOT_COUNT,
+  activeJoystickActions,
+  clampJoystickPosition,
+  joystickRepositionGesture,
+  normalizeJoystickPosition,
+  normalizeJoystickResetAfter,
+  normalizeJoystickSlots,
+  visibleJoystickSlots,
+} from './config/joystickSlots'
+import {
   DEFAULT_PREFS,
   formatDisplayIndex,
   normalizeExpandedWidthTimeline,
@@ -325,6 +339,84 @@ describe('Workspace Expanded width timeline mode preferences (UIW-LAY-011)', () 
         leftHanded: false,
       }),
     ).toBe(false)
+  })
+})
+
+describe('Handy joystick quick-action slots (INP-ACC-002)', () => {
+  it('defaults to six factory actions and drops unknown or extra entries', () => {
+    expect(JOYSTICK_SLOT_COUNT).toBe(6)
+    expect(DEFAULT_PREFS.joystickSlots).toEqual(DEFAULT_JOYSTICK_SLOTS)
+    expect(normalizeJoystickSlots(undefined)).toEqual([
+      'undo',
+      'redo',
+      'eyedropper',
+      'eraser',
+      'flip-h',
+      'fit-view',
+    ])
+    expect(normalizeJoystickSlots('undo')).toEqual(DEFAULT_JOYSTICK_SLOTS)
+
+    const custom = normalizeJoystickSlots(['brush', 'nope', null, 'flip-v', 'undo', 'redo', 'extra'])
+    expect(custom).toEqual(['brush', null, null, 'flip-v', 'undo', 'redo'])
+    expect(activeJoystickActions(custom)).toEqual(['brush', 'flip-v', 'undo', 'redo'])
+
+    const cleared = normalizeJoystickSlots([])
+    expect(cleared).toHaveLength(6)
+    expect(activeJoystickActions(cleared)).toEqual([])
+
+    const normalized = normalizeWorkspacePrefs({
+      ...DEFAULT_PREFS,
+      joystickSlots: ['line', 'bogus' as 'undo'],
+    })
+    expect(normalized.joystickSlots).toEqual(['line', null, null, null, null, null])
+
+    const unchanged = normalizeWorkspacePrefs(DEFAULT_PREFS)
+    expect(unchanged).toBe(DEFAULT_PREFS)
+  })
+})
+
+describe('Handy joystick reset-after and reposition (INP-ACC-003)', () => {
+  it('defaults reset-after off, keeps a position, and arms a drag only after the hold', () => {
+    expect(DEFAULT_PREFS.joystickResetAfter).toEqual(DEFAULT_JOYSTICK_RESET_AFTER)
+    expect(DEFAULT_PREFS.joystickPosition).toEqual(DEFAULT_JOYSTICK_POSITION)
+    expect(normalizeJoystickResetAfter(undefined)).toEqual([false, false, false, false, false, false])
+    expect(normalizeJoystickResetAfter([true, 'yes', 1, false])).toEqual([
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+    ])
+    expect(normalizeJoystickPosition(undefined)).toEqual(DEFAULT_JOYSTICK_POSITION)
+    expect(normalizeJoystickPosition({ x: 12, y: Number.NaN })).toEqual(DEFAULT_JOYSTICK_POSITION)
+    expect(normalizeJoystickPosition({ x: 240, y: 80 })).toEqual({ x: 240, y: 80 })
+    expect(clampJoystickPosition({ x: -20, y: 4000 }, { width: 800, height: 600 })).toEqual({
+      x: 8,
+      y: 420,
+    })
+
+    expect(joystickRepositionGesture(0, 0)).toBe('pending')
+    expect(joystickRepositionGesture(JOYSTICK_REPOSITION_HOLD_MS - 1, 20)).toBe('cancel')
+    expect(joystickRepositionGesture(JOYSTICK_REPOSITION_HOLD_MS, 0)).toBe('reposition')
+
+    const visible = visibleJoystickSlots(
+      ['eraser', null, 'undo', null, null, null],
+      [true, true, false, false, false, false],
+    )
+    expect(visible).toEqual([
+      { slotIndex: 0, action: 'eraser', resetAfter: true },
+      { slotIndex: 2, action: 'undo', resetAfter: false },
+    ])
+
+    const normalized = normalizeWorkspacePrefs({
+      ...DEFAULT_PREFS,
+      joystickResetAfter: [true],
+      joystickPosition: { x: 10, y: 70 },
+    })
+    expect(normalized.joystickResetAfter).toEqual([true, false, false, false, false, false])
+    expect(normalized.joystickPosition).toEqual({ x: 10, y: 70 })
+    expect(normalizeWorkspacePrefs(DEFAULT_PREFS)).toBe(DEFAULT_PREFS)
   })
 })
 

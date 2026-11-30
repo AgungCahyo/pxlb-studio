@@ -11,6 +11,23 @@ import {
   shortcutFromKeyboardEvent,
   type ShortcutActionId,
 } from '../config/keyboardShortcuts'
+import {
+  DEFAULT_JOYSTICK_RESET_AFTER,
+  DEFAULT_JOYSTICK_SLOTS,
+  JOYSTICK_ACTIONS,
+  JOYSTICK_ACTION_META,
+  JOYSTICK_SLOT_COUNT,
+  normalizeJoystickResetAfter,
+  normalizeJoystickSlots,
+  type JoystickPosition,
+  type JoystickQuickAction,
+  type JoystickSlot,
+} from '../config/joystickSlots'
+import {
+  BACKUP_COUNT_OPTIONS,
+  BACKUP_INTERVAL_OPTIONS,
+  type BackupDestination,
+} from '../backups'
 import { resolveEffectiveLayerDockPosition } from '../config/workspaceDefaults'
 import { Icon } from '../icons'
 import type { OnionSkinConfig, ToolId } from '../model'
@@ -36,6 +53,10 @@ export interface WorkspacePreferences {
   readonly expandedWidthTimeline: boolean
   readonly leftHanded: boolean
   readonly autoSave: boolean
+  readonly backupEnabled?: boolean
+  readonly backupIntervalMinutes?: number
+  readonly backupMaxCount?: number
+  readonly backupDestination?: BackupDestination
   readonly showToasts: boolean
   readonly showOpacity: boolean
   readonly showHistoryButtons: boolean
@@ -60,6 +81,9 @@ export interface WorkspacePreferences {
   readonly quickShapeHoldLine?: boolean
   readonly indicesStartAtZero?: boolean
   readonly keyboardShortcuts?: Partial<Record<ShortcutActionId, string>>
+  readonly joystickSlots?: readonly JoystickSlot[]
+  readonly joystickResetAfter?: readonly boolean[]
+  readonly joystickPosition?: JoystickPosition
   readonly pressureSizeEnabled?: boolean
   readonly pressureDitherEnabled?: boolean
   readonly pressureCurve?: 'linear' | 'soft' | 'firm' | 'custom'
@@ -384,6 +408,68 @@ export function SettingsModal({
                   </label>
                 )
               })()}
+              <label className="check-row">
+                <input
+                  type="checkbox"
+                  data-testid="settings-auto-backup"
+                  checked={prefs.backupEnabled === true}
+                  onChange={(e) => onUpdatePrefs({ backupEnabled: e.target.checked })}
+                />
+                Auto-backup versions
+              </label>
+              {prefs.backupEnabled === true ? (
+                <div className="joystick-slot-config" data-testid="settings-backup-config">
+                  <label className="select-row">
+                    <span>Interval</span>
+                    <select
+                      data-testid="settings-backup-interval"
+                      aria-label="Backup interval"
+                      value={String(prefs.backupIntervalMinutes ?? 15)}
+                      onChange={(e) => onUpdatePrefs({ backupIntervalMinutes: Number(e.target.value) })}
+                    >
+                      {BACKUP_INTERVAL_OPTIONS.map((minutes) => (
+                        <option key={minutes} value={minutes}>
+                          {minutes === 1 ? '1 minute' : `${minutes} minutes`}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="select-row">
+                    <span>Versions</span>
+                    <select
+                      data-testid="settings-backup-count"
+                      aria-label="Backup version count"
+                      value={String(prefs.backupMaxCount ?? 5)}
+                      onChange={(e) => onUpdatePrefs({ backupMaxCount: Number(e.target.value) })}
+                    >
+                      {BACKUP_COUNT_OPTIONS.map((count) => (
+                        <option key={count} value={count}>
+                          {count}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="select-row">
+                    <span>Storage</span>
+                    <select
+                      data-testid="settings-backup-destination"
+                      aria-label="Backup storage"
+                      value={prefs.backupDestination ?? 'device'}
+                      onChange={(e) =>
+                        onUpdatePrefs({ backupDestination: e.target.value as BackupDestination })
+                      }
+                    >
+                      <option value="device">On this device</option>
+                      <option value="icloud">iCloud</option>
+                    </select>
+                  </label>
+                  {prefs.backupDestination === 'icloud' ? (
+                    <p className="panel-note" data-testid="settings-backup-icloud-note">
+                      This browser has no iCloud Drive. Versions stay in on-device storage.
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
               <label className="check-row">
                 <input
                   type="checkbox"
@@ -971,11 +1057,77 @@ export function SettingsModal({
               <label className="check-row">
                 <input
                   type="checkbox"
+                  data-testid="settings-handy-joystick"
                   checked={modules.handyJoystickOpen}
                   onChange={(e) => onToggleModule('handyJoystickOpen', e.target.checked)}
                 />
                 Handy Joystick
               </label>
+            ) : null}
+            {modules.handyJoystickOpen ? (
+              <div className="joystick-slot-config" data-testid="joystick-slot-config">
+                <p className="panel-note">
+                  Choose up to {JOYSTICK_SLOT_COUNT} joystick actions. Reset after reverts the action when you release it.
+                </p>
+                {normalizeJoystickSlots(prefs.joystickSlots).map((slot, index) => {
+                  const resetAfter = normalizeJoystickResetAfter(prefs.joystickResetAfter)[index] === true
+                  return (
+                    <div className="joystick-slot-row" key={`joystick-slot-${index}`}>
+                      <label className="select-row">
+                        <span>Slot {index + 1}</span>
+                        <select
+                          data-testid={`joystick-slot-${index}`}
+                          aria-label={`Joystick slot ${index + 1}`}
+                          value={slot ?? ''}
+                          onChange={(e) => {
+                            const next = [...normalizeJoystickSlots(prefs.joystickSlots)]
+                            const value = e.target.value
+                            next[index] = value === '' ? null : (value as JoystickQuickAction)
+                            const flags = [...normalizeJoystickResetAfter(prefs.joystickResetAfter)]
+                            if (next[index] === null) flags[index] = false
+                            onUpdatePrefs({ joystickSlots: next, joystickResetAfter: flags })
+                          }}
+                        >
+                          <option value="">None</option>
+                          {JOYSTICK_ACTIONS.map((action) => (
+                            <option key={action} value={action}>
+                              {JOYSTICK_ACTION_META[action].label}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="check-row">
+                        <input
+                          type="checkbox"
+                          data-testid={`joystick-reset-after-${index}`}
+                          aria-label={`Reset after slot ${index + 1}`}
+                          disabled={slot === null}
+                          checked={slot !== null && resetAfter}
+                          onChange={(e) => {
+                            const flags = [...normalizeJoystickResetAfter(prefs.joystickResetAfter)]
+                            flags[index] = e.target.checked
+                            onUpdatePrefs({ joystickResetAfter: flags })
+                          }}
+                        />
+                        Reset after
+                      </label>
+                    </div>
+                  )
+                })}
+                <button
+                  type="button"
+                  className="button"
+                  data-testid="joystick-slots-reset"
+                  onClick={() =>
+                    onUpdatePrefs({
+                      joystickSlots: [...DEFAULT_JOYSTICK_SLOTS],
+                      joystickResetAfter: [...DEFAULT_JOYSTICK_RESET_AFTER],
+                    })
+                  }
+                >
+                  Reset joystick slots
+                </button>
+              </div>
             ) : null}
             <label className="check-row">
               <input

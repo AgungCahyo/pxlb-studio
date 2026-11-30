@@ -1,6 +1,7 @@
 # PXLB Studio — Agent Handoff Report
 
-**Report Date:** 2026-11-29  
+**Report Date:** 2026-11-30  
+**Latest verified feature:** `FIO-FMT-005`  
 **Audit Scope:** Read-only repository verification prior to resuming feature implementation.  
 **Rule Applied:** Documented claims are explicitly separated from independently verified facts observed in source code, configuration, and command runs.
 
@@ -10,7 +11,7 @@
 
 ### Documented Claims
 1. **Foundation (`M0`–`M2.0-R1`)**: Core packages `@pxlb/document` and `@pxlb/engine` implement the immutable `ProjectDocument`, `PixelBuffer` (with `Indexed8` and `RGBA8`), `WorkingPixelBuffer` region operations, `Indexed8 ↔ RGBA8` conversion, linked-cel copy-on-write unlinking, and boundary enforcement (`README.md`, `SYSTEM_ARCHITECTURE.md`, `M2_0_EDITOR.md`).
-2. **Post-M2 Feature Expansion & Parity Sprint**: `docs/implementation/FEATURE-IMPLEMENTATION-TRACKER.md` lists **314** Pixquare-parity features, currently reconciled to **275 `IMPLEMENTED`**, **20 `VERIFIED`**, **19 `PENDING`**, **0 `IN_PROGRESS`**, **0 `BLOCKED`**.
+2. **Post-M2 Feature Expansion & Parity Sprint**: `docs/implementation/FEATURE-IMPLEMENTATION-TRACKER.md` lists **314** Pixquare-parity features, currently reconciled to **275 `IMPLEMENTED`**, **26 `VERIFIED`**, **13 `PENDING`**, **0 `IN_PROGRESS`**, **0 `BLOCKED`**. Latest verified feature is `FIO-FMT-005`.
 3. **`App.tsx` Modular Refactoring**: `docs/architecture/APP-TSX-REFACTORING-PLAN.md` proposed a 6-wave extraction of the 9,459-line `App.tsx` monolith into typed config, utils, state hooks, controllers, interaction hooks, and workspace components.
 4. **Panel Interaction Bugfix**: `docs/bugfix/PANEL-INTERACTION-BUGFIX-REPORT.md` documents fixes for draggable panel close buttons, independent bottom-dock panel expansion, and expanded-panel pointer hit-testing (`FloatingPanels.tsx`, `ColorPickerModal.tsx`, `HandyJoystick.tsx`, `TimelinePanel.tsx`, `styles.css`, `e2e/panel-interactions.spec.ts`).
 
@@ -112,12 +113,9 @@
 
 ## C. Partially Completed Work
 
-Inspection of actual UI/controller code vs `FEATURE-IMPLEMENTATION-TRACKER.md` reveals two remaining features marked `PENDING` that are **partially implemented**:
+Inspection of actual UI/controller code vs `FEATURE-IMPLEMENTATION-TRACKER.md` shows one remaining feature marked `PENDING` that is **partially implemented**:
 
-1. **`INP-ACC-002` / `INP-ACC-003` — Handy Joystick (Marked `PENDING` in tracker)**
-   - **Implemented in code**: Floating draggable radial/D-pad joystick component exists in `HandyJoystick.tsx` (148 lines) with 6 fixed quick actions + 4-way nudge.
-   - **Missing**: User customization of the 6 quick-action slots (`INP-ACC-002`) and `'Reset after'` toggle (`INP-ACC-003`).
-2. **`DEC-08` Cloud Sync / Storage Adapter Boundary (`GAL-STR-001` marked `PENDING`)**
+1. **`DEC-08` Cloud Sync / Storage Adapter Boundary (`GAL-STR-001` marked `PENDING`)**
    - **Implemented in code**: IndexedDB working storage (`storage.ts`) + browser local file sync (`handleSyncProjectFile` in `useStorageAndFileSync.ts`).
    - **Missing**: Google Drive OAuth/`ProjectStorageAdapter`, conflict-resolution UI (`keepLocal`/`useRemote`/`branch`), and standalone `packages/storage` / `packages/integrations`.
 
@@ -134,14 +132,66 @@ All commands below were executed directly after completing `GAL-TLM-002`:
 | **Unit Tests** | `npm test` (`vitest run`) | **PASS** | **32 test files, 270 tests passed** (note: 6 test files under `@pxlb/document/src/` or symlinked `packages/engine/node_modules/@pxlb/document/src/`). |
 | **Combined Check** | `npm run check` | **PASS** | Passed typecheck + boundary guard + 32 Vitest test files (270 tests). |
 | **Production Build** | `npm run build` (`compile_applet`) | **PASS** | `vite build` succeeded cleanly. |
-| **E2E (`npm run test:e2e`)** | `npm run test:e2e` | **53 PASS / 0 FAIL** | All **53** Playwright tests passed against `http://127.0.0.1:3000` using container headless Chromium, including `GAL-TLM-002` (`editor.spec.ts:2546`), `GAL-FIL-003` (`editor.spec.ts:2430`), `CLR-ORG-002` (`editor.spec.ts:2337`), `TIL-IMP-001` (`editor.spec.ts:2270`), `TIL-IMP-003` (`editor.spec.ts:2161`), `TIL-IMP-002` (`editor.spec.ts:2092`), `TIL-ORG-002` (`editor.spec.ts:1997`), `TIL-ORG-001` (`editor.spec.ts:1912`), `TIL-TLS-003` (`editor.spec.ts:1833`), `ANI-FRM-008` (`editor.spec.ts:1764`), `INP-QAK-014` (`editor.spec.ts:1680`), `UIW-LAY-011` (`editor.spec.ts:1532`), `INP-QAK-013` (`editor.spec.ts:1442`), and `DRW-LIN-003` (`editor.spec.ts:1354`). |
+| **E2E (`npm run test:e2e`)** | `npm run test:e2e` | **53 PASS / 0 FAIL** | Historical result from the `GAL-TLM-002` session (53 tests). |
+
+### Latest verification (`INP-ACC-002`, 2026-11-30)
+
+| Check | Command | Outcome | Observed Result |
+|---|---|---|---|
+| **Typecheck** | `npm run typecheck` | **PASS** | `tsc` exited 0. |
+| **Boundary Guard** | `npm run guard:boundaries` | **PASS** | 2 core packages, 32 source files, 0 violations. |
+| **Unit Tests** | `npm test` | **PASS** | 27 files, 233 tests passed. This environment does not double-count the `@pxlb/document` symlink the way the earlier 32-file / 270-test run did. |
+| **Feature E2E** | Playwright `-g INP-ACC-002` | **PASS** | 1 passed. |
+| **Panel regression** | `e2e/panel-interactions.spec.ts` | **PASS** | 3 passed. |
+| **Full E2E** | `npm run test:e2e` | **53 PASS / 1 FAIL, then isolated retry PASS** | First full run: 53 passed, `GAL-FIL-003` timed out because `recovery-modal` intercepted `back` after reload. Isolated rerun of `GAL-FIL-003` passed in 7.1s. `INP-ACC-002` passed inside the full run. |
+
+### Latest verification (`INP-ACC-003`, 2026-11-30)
+
+| Check | Command | Outcome | Observed Result |
+|---|---|---|---|
+| **Typecheck** | `npm run typecheck` | **PASS** | `tsc` exited 0. |
+| **Unit Tests** | `npm test` | **PASS** | 27 files, 234 tests passed. |
+| **Feature E2E** | Playwright `-g INP-ACC-00` | **PASS** | `INP-ACC-002` and `INP-ACC-003` passed. |
+| **Panel regression** | `e2e/panel-interactions.spec.ts` | **PASS** | 3 passed. |
+
+### Latest verification (`GAL-STR-003`, 2026-11-30)
+
+| Check | Command | Outcome | Observed Result |
+|---|---|---|---|
+| **Typecheck** | `npm run typecheck` | **PASS** | `tsc` exited 0. |
+| **Unit Tests** | `npm test` | **PASS** | 28 files, 235 tests passed. |
+| **Feature E2E** | Playwright `-g GAL-STR-003` | **PASS** | 1 passed. |
+
+### Latest verification (`FIO-FMT-003`, 2026-11-30)
+
+| Check | Command | Outcome | Observed Result |
+|---|---|---|---|
+| **Typecheck** | `npm run typecheck` | **PASS** | `tsc` exited 0 on the final canvas-limit change. |
+| **Unit Tests** | `npm test` | **PASS** | 29 files, 236 tests passed. |
+| **Feature E2E** | Playwright `-g FIO-FMT-003` | **PASS** | 1 passed in 2.8s. |
+
+### Latest verification (`FIO-FMT-004`, 2026-11-30)
+
+| Check | Command | Outcome | Observed Result |
+|---|---|---|---|
+| **Typecheck** | `npm run typecheck` | **PASS** | `tsc` exited 0. |
+| **Unit Tests** | `npm test` | **PASS** | 29 files, 237 tests passed. |
+| **Feature E2E** | Playwright `-g FIO-FMT-004` | **PASS** | 1 passed. |
+
+### Latest verification (`FIO-FMT-005`, 2026-11-30)
+
+| Check | Command | Outcome | Observed Result |
+|---|---|---|---|
+| **Typecheck** | `npm run typecheck` | **PASS** | `tsc` exited 0. |
+| **Unit Tests** | `npm test` | **PASS** | 30 files, 238 tests passed. |
+| **Feature E2E** | Playwright `-g FIO-FMT-005` | **PASS** | 1 passed in 4.9s. |
 
 ---
 
 ## E. Documentation Status
 
 ### Features With Complete Dedicated Feature Docs (`docs/features/...`)
-**20 of 314** features now have feature docs matching the tracker's completion standard:
+**26 of 314** features now have feature docs matching the tracker's completion standard:
 1. `docs/features/animation/frames/ANI-FRM-008-zero-based-frame-and-tile-indices.md`
 2. `docs/features/drawing/brush-engine/DRW-BRS-003-spray-with-opacity.md`
 3. `docs/features/drawing/line-curve/DRW-LIN-003-polyline-hold-quick-shape.md`
@@ -162,10 +212,16 @@ All commands below were executed directly after completing `GAL-TLM-002`:
 18. `docs/features/ui/layout/UIW-LAY-009-layer-panel-dock-position.md`
 19. `docs/features/ui/layout/UIW-LAY-010-layer-only-panel-mode.md`
 20. `docs/features/ui/layout/UIW-LAY-011-expanded-width-timeline-mode.md`
+21. `docs/features/input/accessibility/INP-ACC-002-handy-joystick-slots.md`
+22. `docs/features/input/accessibility/INP-ACC-003-handy-joystick-reset-after.md`
+23. `docs/features/gallery/GAL-STR-003-auto-backup.md`
+24. `docs/features/file-format/FIO-FMT-003-max-canvas-dimension.md`
+25. `docs/features/file-format/FIO-FMT-004-cel-memory-guard.md`
+26. `docs/features/file-format/FIO-FMT-005-pxtl-timelapse.md`
 
 ### Features Missing Individual Feature Docs
 - **275 features marked `IMPLEMENTED`** in `FEATURE-IMPLEMENTATION-TRACKER.md` still show `Pending (docs/features/...)`.
-- **19 remaining `PENDING` features** in the tracker (many genuinely unimplemented, plus partial `INP-ACC-002..003` items) have no feature docs.
+- **13 remaining `PENDING` features** in the tracker have no feature docs.
 
 ### Architectural / Audit Document Drift Warning
 - **Stale Root & Audit Docs**: `M2_0_EDITOR.md`, `SYSTEM_ARCHITECTURE.md`, `IMPLEMENTATION_ROADMAP.md`, `docs/audit/CRITICAL-GAPS.md`, `docs/audit/FEATURE-PARITY-MATRIX.md`, `docs/audit/MASTER-AUDIT.md`, `docs/audit/RECOMMENDED-ROADMAP.md`, and `docs/architecture/APP-TSX-REFACTORING-PLAN.md` all lag behind the current codebase and still report issues/gaps that were later fixed or refactored.
@@ -183,8 +239,7 @@ All commands below were executed directly after completing `GAL-TLM-002`:
 
 ### 2. Genuinely Unimplemented `PENDING` Features (Confirmed Absent in Code)
 - **Workspace UI**: `UIW-THM-003..007` (custom/community themes & fonts), `UIW-LOC-001/002` (language switcher, user guide).
-- **Input & Accessibility**: `INP-ACC-002/003` (Handy Joystick slot config & Reset-after).
-- **Gallery, Telemetry & Formats**: `GAL-STR-001` (Drive/iCloud sync), `GAL-STR-003` (versioned auto-backup/restore), `GAL-TLM-003` (`.pxtl` timelapse recording), `FIO-FMT-003..005` (RAM-tier limits, `.pxtl` format), `FIO-EXP-008/009` (timelapse video, APNG/MOV), `FIO-ECO-001/002`.
+- **Gallery, Telemetry & Formats**: `GAL-STR-001` (Drive/iCloud sync), `GAL-TLM-003` (`.pxtl` recording), `FIO-EXP-008/009` (timelapse video, APNG/MOV), `FIO-ECO-001/002`. `FIO-FMT-005` can read and write a `.pxtl` stream, including a one-frame snapshot. Automatic recording and video export are still separate. `FIO-FMT-003` and `FIO-FMT-004` are verified. Chromium often caps `navigator.deviceMemory` at 8, so both limits follow that reported value. `GAL-STR-003` auto-backup is verified; its iCloud destination still stores versions on device because the browser has no iCloud Drive.
 
 ### 3. Technical Debt & Build Warnings
 - **Large Monolithic Editor Files Remaining**: `apps/studio-web/src/editor/model.ts` (6,603 lines), `pixquareTools.ts` (2,488 lines), `TimelinePanel.tsx` (2,076 lines), `LayerDialogs.tsx` (1,889 lines), `pxFormat.ts` (1,973 lines), `formats.ts` (1,863 lines), and `usePointerAndGestureController.ts` (1,804 lines).
@@ -236,9 +291,8 @@ All commands below were executed directly after completing `GAL-TLM-002`:
 ## H. Recommended Next Task
 
 ### Latest Verified Milestone
-- `GAL-TLM-002` (Per-artwork Stats tracker: Time spent, Strokes, Undos, Redos), `GAL-FIL-003` (Gallery Folder creation & Drag-and-drop Move to Folder), `CLR-ORG-002` (Palette Color Placement: Packed vs Anywhere custom board), `TIL-IMP-001` (Merge Compatible Tilesets), `TIL-IMP-003` (Import Tileset: `.pxts`, PNG tilesheet, or Individual PNGs), `TIL-IMP-002` (Export Tileset: `.pxts` native, PNG tilesheet, or Individual PNGs), `TIL-ORG-002` (Drag-and-drop Tile Reorder: Move vs Swap modes), `TIL-ORG-001` (Tileset naming, Packed vs Anywhere layout & Tiles per row), `TIL-TLS-003` (Multi-tile selection & placement strategy: Random vs In-order), `ANI-FRM-008` (0-based vs 1-based Frame & Tile indices toggle), `INP-QAK-014` (Default keyboard shortcut key-binding list), `UIW-LAY-011` (Expanded width timeline mode), `INP-QAK-013` (Customizable hardware keyboard shortcuts), `DRW-LIN-003` (Poly-line chaining via Hold Quick Shape), `UIW-LAY-010` (Layer-only panel mode), and `UIW-LAY-009` (Layer panel dock position selection) are all `VERIFIED`, with `npm run check` (`32/32` files, `270/270` tests), `npm run build`, and `npm run test:e2e` (`53/53`) passing cleanly.
+- `FIO-FMT-005` (`.pxtl` timelapse stream) is `VERIFIED`. This session: `npm run typecheck` pass, `npm test` **30 files / 238 tests** pass, Playwright `FIO-FMT-005` pass. Full `npm run test:e2e` was not re-run.
 
 ### Next Logical Feature Implementation Tasks
-1. **`INP-ACC-002` / `INP-ACC-003` — Handy Joystick slot config & Reset-after (`P2`, `PENDING`)**: Add user customization of the 6 quick-action slots (`INP-ACC-002`) and `'Reset after'` auto-return toggle (`INP-ACC-003`) to `HandyJoystick.tsx`.
-2. **`GAL-STR-003` — Auto-Backup versioned snapshots & Artwork Info restore (`P2`, `PENDING`)**: Store configurable versioned backup snapshots and expose restore UI per artwork.
-3. **`FIO-FMT-003` / `FIO-FMT-004` — Canvas dimension & memory safety guards (`P2`, `PENDING`)**: Enforce configurable max canvas dimensions and dynamic cel memory limits during creation/resize.
+1. **`FIO-EXP-009` — Animated container export (`P1`, `PENDING`)**: Dependencies `FIO-EXP-001` and `ANI-TAG-001` are implemented. GIF, APNG, and MOV export is the next pending export feature with resolved dependencies. `GAL-TLM-003` still waits on `FIO-EXP-008`, and those two depend on each other.
+2. **`FIO-ECO-001` — URL deep link for a new file (`P1`, `PENDING`)**: Dependencies `FIO-IMP-001` and `CLR-IMP-001` are implemented.

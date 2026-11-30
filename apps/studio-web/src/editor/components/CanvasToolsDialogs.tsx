@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { Guide, Id } from '@pxlb/document'
 import { Icon } from '../icons'
 import type { BrushMode, ShapeMode } from '../model'
+import { canvasLimitMessage, canvasSizeWithinLimit, currentMaxCanvasEdge } from '../canvasLimits'
 import type { BrushSpacingMode, CustomBrushStamp, CustomObjectStamp } from '../pixquareTools'
 import type { CustomGridOptions, IsometricGridOptions, PerspectiveGuideOptions } from '../render'
 
@@ -42,6 +43,9 @@ export function CanvasResizeDialog({
 
   if (!open) return null
 
+  const maxEdge = currentMaxCanvasEdge()
+  const overLimit = !canvasSizeWithinLimit(width, height, maxEdge)
+
   const offsetX =
     anchorX === 0 ? 0 : anchorX === 1 ? Math.floor((width - currentWidth) / 2) : width - currentWidth
   const offsetY =
@@ -65,33 +69,33 @@ export function CanvasResizeDialog({
         <div className="export-body">
           <div className="settings-group">
             <label className="select-row">
-              <span>Width (8..512)</span>
+              <span>Width (8..{maxEdge})</span>
               <input
                 type="number"
-                min={8}
-                max={512}
+                data-testid="resize-width"
                 value={width}
                 onChange={(e) => {
-                  const nextW = Math.max(8, Math.min(512, Number(e.target.value) || currentWidth))
-                  setWidth(nextW)
+                  const nextW = Number(e.target.value)
+                  if (!Number.isFinite(nextW)) return
+                  setWidth(Math.round(nextW))
                   if (lockAspect && currentWidth > 0) {
-                    setHeight(Math.max(8, Math.min(512, Math.round((nextW * currentHeight) / currentWidth))))
+                    setHeight(Math.round((nextW * currentHeight) / currentWidth))
                   }
                 }}
               />
             </label>
             <label className="select-row">
-              <span>Height (8..512)</span>
+              <span>Height (8..{maxEdge})</span>
               <input
                 type="number"
-                min={8}
-                max={512}
+                data-testid="resize-height"
                 value={height}
                 onChange={(e) => {
-                  const nextH = Math.max(8, Math.min(512, Number(e.target.value) || currentHeight))
-                  setHeight(nextH)
+                  const nextH = Number(e.target.value)
+                  if (!Number.isFinite(nextH)) return
+                  setHeight(Math.round(nextH))
                   if (lockAspect && currentHeight > 0) {
-                    setWidth(Math.max(8, Math.min(512, Math.round((nextH * currentWidth) / currentHeight))))
+                    setWidth(Math.round((nextH * currentWidth) / currentHeight))
                   }
                 }}
               />
@@ -138,13 +142,26 @@ export function CanvasResizeDialog({
             <button
               type="button"
               className="button button-accent full-width-btn"
+              data-testid="resize-apply"
               onClick={() => {
+                if (!canvasSizeWithinLimit(width, height, maxEdge)) {
+                  return
+                }
                 onApply({ width, height, offsetX, offsetY, rescale })
                 onClose()
               }}
             >
               Resize Canvas
             </button>
+            {overLimit ? (
+              <p className="panel-note" data-testid="resize-limit-error">
+                {canvasLimitMessage(maxEdge)}
+              </p>
+            ) : (
+              <p className="panel-note" data-testid="resize-size-limit">
+                Maximum on this device: {maxEdge}×{maxEdge}
+              </p>
+            )}
           </div>
         </div>
       </div>

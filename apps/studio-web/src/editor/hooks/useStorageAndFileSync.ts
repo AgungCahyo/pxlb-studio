@@ -16,6 +16,7 @@ import {
   type Point,
 } from '../model'
 import { withDocumentStats } from '../stats'
+import { canvasLimitMessage, canvasSizeWithinLimit, currentMaxCanvasEdge } from '../canvasLimits'
 import type { LineCurveSession, LinePolylineSession, TransformSession } from '../config/workspaceDefaults'
 import { downloadBlob, exportFilename } from '../export'
 import {
@@ -28,6 +29,17 @@ import {
   type SavedProjectEntry,
 } from '../persistence'
 import {
+  appendArtworkBackup,
+  backupIsDue,
+  EMPTY_BACKUP_LIBRARY,
+  listBackupSummaries,
+  makeArtworkBackup,
+  normalizeBackupIntervalMinutes,
+  normalizeBackupMaxCount,
+  removeBackupsForProject,
+  type ArtworkBackupLibrary,
+} from '../backups'
+import {
   clearRecoverySnapshot,
   createGalleryFolderStorage,
   deleteGalleryFolderStorage,
@@ -36,6 +48,7 @@ import {
   getFileSyncMeta,
   hasFileSyncConflict,
   initStudioStorage,
+  saveArtworkBackupLibrary,
   moveGalleryFolderStorage,
   moveProjectToFolderStorage,
   moveProjectToTrashStorage,
@@ -74,6 +87,9 @@ export interface UseStorageAndFileSyncParams {
   readonly composite: Uint8ClampedArray
   readonly artworkStatsRef?: MutableRefObject<ArtworkStats>
   readonly autoSave: boolean
+  readonly backupEnabled: boolean
+  readonly backupIntervalMinutes: number
+  readonly backupMaxCount: number
   readonly historyPastLength: number
   readonly setHistory: Dispatch<SetStateAction<EditorHistory>>
   readonly applyImmediateZoomPan: (nextZoom: number, nextPan: Point, nextRot?: number) => void
@@ -122,6 +138,9 @@ export function useStorageAndFileSync({
   composite,
   artworkStatsRef,
   autoSave,
+  backupEnabled,
+  backupIntervalMinutes,
+  backupMaxCount,
   historyPastLength,
   setHistory,
   applyImmediateZoomPan,
@@ -145,6 +164,13 @@ export function useStorageAndFileSync({
   )
   const [trashEntries, setTrashEntries] = useState<SavedProjectEntry[]>(() => loadTrashEntries())
   const [galleryFolders, setGalleryFolders] = useState<GalleryFolder[]>(() => loadGalleryFolders())
+  const [artworkBackups, setArtworkBackups] = useState<ArtworkBackupLibrary>(EMPTY_BACKUP_LIBRARY)
+  const artworkBackupsRef = useRef(artworkBackups)
+  artworkBackupsRef.current = artworkBackups
+  const documentRef = useRef(documentModel)
+  documentRef.current = documentModel
+  const historyPastLengthRef = useRef(historyPastLength)
+  historyPastLengthRef.current = historyPastLength
   const [activeGalleryFolderId, setActiveGalleryFolderId] = useState<string | null>(null)
   const [storageBackend, setStorageBackend] = useState<'indexeddb' | 'localstorage'>('indexeddb')
   const [storageQuotaError, setStorageQuotaError] = useState<string | null>(null)
@@ -175,6 +201,7 @@ export function useStorageAndFileSync({
       if (res.gallery.length > 0) setGalleryEntries(res.gallery)
       if (res.trash.length > 0) setTrashEntries(res.trash)
       setGalleryFolders(res.folders)
+      setArtworkBackups(res.backups)
       if (res.recovery !== null && res.recovery.dirty) {
         setRecoveryCandidate(res.recovery)
       }
@@ -228,6 +255,40 @@ export function useStorageAndFileSync({
     }
   }, [documentModel, composite, artworkStatsRef, autoSave, historyPastLength])
 
+  useEffect(() => {
+    if (!backupEnabled) return
+    const intervalMinutes = normalizeBackupIntervalMinutes(backupIntervalMinutes)
+    const maxCount = normalizeBackupMaxCount(backupMaxCount)
+    const timer = window.setInterval(() => {
+      if (historyPastLengthRef.current === 0) return
+      const now = new Date()
+      const projectId = documentRef.current.id
+      if (!backupIsDue(artworkBackupsRef.current.lastBackupAt[projectId], now.getTime(), intervalMinutes)) {
+        return
+      }
+      const targetDoc = artworkStatsRef
+        ? withDocumentStats(documentRef.current, artworkStatsRef.current)
+        : documentRef.current
+      const createdAt = now.toISOString()
+      const appended = appendArtworkBackup(
+        artworkBackupsRef.current,
+        makeArtworkBackup(targetDoc, createdAt),
+        maxCount,
+        createdAt,
+      )
+      artworkBackupsRef.current = appended.library
+      setArtworkBackups(appended.library)
+      if (!appended.stored) return
+      void saveArtworkBackupLibrary(appended.library).then((res) => {
+        if (!res.ok && res.quotaExceeded) {
+          setStorageQuotaError(res.error ?? 'Storage quota exceeded')
+          notify('Storage quota full — artwork backup was not stored')
+        }
+      })
+    }, intervalMinutes * 60_000)
+    return () => window.clearInterval(timer)
+  }, [artworkStatsRef, backupEnabled, backupIntervalMinutes, backupMaxCount, notify])
+
   const refreshStudioStorage = useCallback(() => {
     void initStudioStorage().then((res) => {
       setStorageBackend(res.backend)
@@ -244,8 +305,19 @@ export function useStorageAndFileSync({
     paletteKey = 'Studio Default',
     colorMode: PixelColorMode = 'indexed8',
   ): void {
+    const maxEdge = currentMaxCanvasEdge()
+    if (!canvasSizeWithinLimit(nextWidth, nextHeight, maxEdge)) {
+      setStatus(canvasLimitMessage(maxEdge))
+      return
+    }
     const palette = PALETTE_PRESETS[paletteKey] ?? PALETTE_PRESETS['Studio Default']
-    const created = createEditorDocument(nextWidth, nextHeight, title, palette, colorMode)
+    let created
+    try {
+      created = createEditorDocument(nextWidth, nextHeight, title, palette, colorMode)
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : canvasLimitMessage(maxEdge))
+      return
+    }
     setHistory(createHistory(created))
     applyImmediateZoomPan(computeFitZoom(nextWidth, nextHeight), { x: 0, y: 0 })
     setPointer(null)
@@ -265,15 +337,9 @@ export function useStorageAndFileSync({
   function handleCreateDocument(draft: NewDocumentDraft): void {
     const nextWidth = Number(draft.width)
     const nextHeight = Number(draft.height)
-    if (
-      !Number.isInteger(nextWidth) ||
-      !Number.isInteger(nextHeight) ||
-      nextWidth < 8 ||
-      nextHeight < 8 ||
-      nextWidth > 512 ||
-      nextHeight > 512
-    ) {
-      setStatus('Canvas size must be two integers from 8 to 512')
+    const maxEdge = currentMaxCanvasEdge()
+    if (!canvasSizeWithinLimit(nextWidth, nextHeight, maxEdge)) {
+      setStatus(canvasLimitMessage(maxEdge))
       return
     }
     createFreshDocument(
@@ -550,7 +616,45 @@ export function useStorageAndFileSync({
     notify(`Overwrote "${handle.name}" with local changes`)
   }
 
+  function handleRestoreArtworkBackup(projectId: string, backupId: string): void {
+    const backup = artworkBackupsRef.current.backups.find(
+      (item) => item.id === backupId && item.projectId === projectId,
+    )
+    if (backup === undefined) {
+      notify('Backup not found')
+      return
+    }
+    const doc = deserializeDocument(backup.documentJson)
+    if (doc === null || doc.id !== projectId) {
+      notify('Could not read artwork backup')
+      return
+    }
+    if (projectId === documentModel.id) {
+      handleOpenLoadedDocument(doc, `backup from ${new Date(backup.createdAt).toLocaleString()}`)
+      return
+    }
+    const entry = galleryEntries.find((item) => item.id === projectId)
+    if (entry === undefined) {
+      notify('Save the artwork before restoring a backup')
+      return
+    }
+    const pixels = Math.max(1, doc.canvas.width * doc.canvas.height)
+    void saveProjectToStudioStorage(
+      doc,
+      new Uint8ClampedArray(pixels * 4),
+      galleryEntries,
+      entry.folderId ?? null,
+    ).then((res) => {
+      setGalleryEntries(res.entries)
+      notify(`Restored a backup of "${backup.title}"`)
+    })
+  }
+
   function handleDeleteGalleryProject(id: string): void {
+    const nextLibrary = removeBackupsForProject(artworkBackupsRef.current, id)
+    artworkBackupsRef.current = nextLibrary
+    setArtworkBackups(nextLibrary)
+    void saveArtworkBackupLibrary(nextLibrary)
     void moveProjectToTrashStorage(id, galleryEntries, trashEntries).then((res) => {
       setGalleryEntries(res.gallery)
       setTrashEntries(res.trash)
@@ -677,6 +781,8 @@ export function useStorageAndFileSync({
     storageQuotaError,
     setStorageQuotaError,
     recoveryCandidate,
+    artworkBackups,
+    artworkBackupSummaries: listBackupSummaries(artworkBackups),
     syncedFileName,
     syncConflict,
     setSyncConflict,
@@ -686,6 +792,7 @@ export function useStorageAndFileSync({
     flushAutoSaveProject,
     handleSaveProject,
     handleOpenSavedProject,
+    handleRestoreArtworkBackup,
     handleOpenLoadedDocument,
     handleRestoreRecovery,
     handleDiscardRecovery,

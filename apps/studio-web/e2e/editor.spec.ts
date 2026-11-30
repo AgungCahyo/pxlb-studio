@@ -2660,4 +2660,264 @@ test.describe('expectation interface shell', () => {
     )
     expect(pxSeconds).toBeGreaterThanOrEqual(1)
   })
+
+  test('INP-ACC-002: handy joystick slots accept up to six actions, update the wheel, and persist', async ({
+    page,
+  }) => {
+    await openEditor(page)
+
+    await page.getByTestId('additional-tools').click()
+    await page.getByText('Handy Joystick').click()
+    const joystick = page.getByTestId('handy-joystick')
+    await expect(joystick).toBeVisible()
+    await expect(page.getByTestId('joystick-action-0')).toHaveAttribute('aria-label', 'Undo')
+    await expect(page.getByTestId('joystick-action-1')).toHaveAttribute('aria-label', 'Redo')
+    await expect(page.getByTestId('joystick-action-5')).toHaveAttribute('aria-label', 'Fit View')
+    await expect(page.locator('[data-testid^="joystick-action-"]')).toHaveCount(6)
+
+    await page.getByTestId('settings').click()
+    await page.getByTestId('settings-tab-features').click()
+    await expect(page.getByTestId('settings-handy-joystick')).toBeChecked()
+    await expect(page.getByTestId('joystick-slot-config')).toBeVisible()
+    await expect(page.getByTestId('joystick-slot-0')).toHaveValue('undo')
+    await page.getByTestId('joystick-slot-0').selectOption('brush')
+    await page.getByTestId('joystick-slot-5').selectOption('')
+    await page.getByRole('button', { name: 'Close settings' }).click()
+
+    await expect(page.getByTestId('joystick-action-0')).toHaveAttribute('aria-label', 'Brush')
+    await expect(page.getByTestId('joystick-action-4')).toHaveAttribute('aria-label', 'Flip H')
+    await expect(page.locator('[data-testid^="joystick-action-"]')).toHaveCount(5)
+    await page.getByTestId('joystick-action-0').click()
+    await expect(page.getByTestId('tool-brush')).toHaveAttribute('aria-pressed', 'true')
+
+    await page.reload()
+    await expect(page.getByTestId('editor-canvas')).toBeVisible()
+    await page.getByTestId('settings').click()
+    await page.getByTestId('settings-tab-features').click()
+    await page.getByTestId('settings-handy-joystick').check()
+    await expect(page.getByTestId('joystick-slot-0')).toHaveValue('brush')
+    await expect(page.getByTestId('joystick-slot-5')).toHaveValue('')
+    await page.getByTestId('joystick-slots-reset').click()
+    await expect(page.getByTestId('joystick-slot-0')).toHaveValue('undo')
+    await expect(page.getByTestId('joystick-slot-5')).toHaveValue('fit-view')
+    await page.getByRole('button', { name: 'Close settings' }).click()
+
+    await expect(joystick).toBeVisible()
+    await expect(page.getByTestId('joystick-action-0')).toHaveAttribute('aria-label', 'Undo')
+    await expect(page.getByTestId('joystick-action-5')).toHaveAttribute('aria-label', 'Fit View')
+    await expect(page.locator('[data-testid^="joystick-action-"]')).toHaveCount(6)
+  })
+
+  test('INP-ACC-003: reset-after reverts a held joystick action, and a long-press drag repositions it', async ({
+    page,
+  }) => {
+    await openEditor(page)
+    await page.getByTestId('additional-tools').click()
+    await page.getByText('Handy Joystick').click()
+    await page.getByTestId('additional-tools').click()
+    const joystick = page.getByTestId('handy-joystick')
+    await expect(joystick).toBeVisible()
+    await expect(page.getByTestId('tool-brush')).toHaveAttribute('aria-pressed', 'true')
+
+    await page.getByTestId('settings').click()
+    await page.getByTestId('settings-tab-features').click()
+    await page.getByTestId('settings-handy-joystick').check()
+    await page.getByTestId('joystick-slot-0').selectOption('eraser')
+    await page.getByTestId('joystick-reset-after-0').check()
+    await expect(page.getByTestId('joystick-reset-after-0')).toBeChecked()
+    await page.getByRole('button', { name: 'Close settings' }).click()
+
+    const action = page.getByTestId('joystick-action-0')
+    await expect(action).toHaveAttribute('aria-label', 'Eraser')
+    await expect(action).toHaveAttribute('data-reset-after', 'true')
+    const actionBox = await action.boundingBox()
+    if (actionBox === null) throw new Error('Joystick action has no box')
+    const ax = actionBox.x + actionBox.width / 2
+    const ay = actionBox.y + actionBox.height / 2
+    await page.mouse.move(ax, ay)
+    await page.mouse.down()
+    await expect(page.getByTestId('tool-eraser')).toHaveAttribute('aria-pressed', 'true')
+    await page.mouse.up()
+    await expect(page.getByTestId('tool-brush')).toHaveAttribute('aria-pressed', 'true')
+
+    await page.getByTestId('settings').click()
+    await page.getByTestId('settings-tab-features').click()
+    await page.getByTestId('joystick-reset-after-0').uncheck()
+    await page.getByRole('button', { name: 'Close settings' }).click()
+    await page.mouse.move(ax, ay)
+    await page.mouse.down()
+    await page.mouse.up()
+    await expect(page.getByTestId('tool-eraser')).toHaveAttribute('aria-pressed', 'true')
+
+    const handle = page.getByTestId('joystick-drag-handle')
+    const handleBox = await handle.boundingBox()
+    if (handleBox === null) throw new Error('Joystick handle has no box')
+    const hx = handleBox.x + 18
+    const hy = handleBox.y + handleBox.height / 2
+    const beforeLeft = await joystick.evaluate((el) => (el as HTMLElement).style.left)
+    await page.mouse.move(hx, hy)
+    await page.mouse.down()
+    await page.mouse.move(hx + 40, hy + 10, { steps: 3 })
+    await page.mouse.up()
+    await expect.poll(async () => joystick.evaluate((el) => (el as HTMLElement).style.left)).toBe(beforeLeft)
+
+    await page.mouse.move(hx, hy)
+    await page.mouse.down()
+    await page.waitForTimeout(520)
+    await page.mouse.move(hx + 50, hy + 40, { steps: 4 })
+    await page.mouse.up()
+    await expect.poll(async () => joystick.evaluate((el) => (el as HTMLElement).style.left)).not.toBe(beforeLeft)
+    const movedLeft = await joystick.evaluate((el) => (el as HTMLElement).style.left)
+
+    await page.reload()
+    await expect(page.getByTestId('editor-canvas')).toBeVisible()
+    await page.getByTestId('additional-tools').click()
+    await page.getByText('Handy Joystick').click()
+    await expect(page.getByTestId('handy-joystick')).toBeVisible()
+    await expect.poll(async () =>
+      page.getByTestId('handy-joystick').evaluate((el) => (el as HTMLElement).style.left),
+    ).toBe(movedLeft)
+  })
+
+  test('GAL-STR-003: auto-backup keeps a capped version list and restores it from artwork info', async ({
+    page,
+  }) => {
+    await page.clock.install()
+    await openEditor(page)
+
+    await page.getByTestId('settings').click()
+    await page.getByTestId('settings-tab-general').click()
+    await page.getByTestId('settings-auto-backup').check()
+    await page.getByTestId('settings-backup-interval').selectOption('1')
+    await page.getByTestId('settings-backup-count').selectOption('2')
+    await page.getByTestId('settings-backup-destination').selectOption('icloud')
+    await expect(page.getByTestId('settings-backup-icloud-note')).toBeVisible()
+    await page.getByTestId('settings-backup-destination').selectOption('device')
+    await page.getByRole('button', { name: 'Close settings' }).click()
+
+    const paint = async (hex: string, x: number, y: number) => {
+      await page.getByTestId('active-color').fill(hex)
+      await page.keyboard.press('Escape')
+      await clickPixel(page, x, y)
+    }
+
+    await paint('#e5484d', 2, 2)
+    await page.clock.fastForward(61_000)
+    await page.getByTestId('back').click()
+    await page.locator('[data-testid^="gallery-info-"]').click()
+    await expect(page.getByTestId('gallery-backup-dialog')).toBeVisible()
+    await expect(page.locator('[data-testid^="gallery-backup-restore-"]')).toHaveCount(1)
+    await page.getByLabel('Close artwork info').click()
+    await page.getByRole('button', { name: 'Canvas' }).click()
+    await expect(page.getByTestId('gallery-overlay')).toHaveCount(0)
+
+    await paint('#3e63dd', 4, 4)
+    await page.clock.fastForward(61_000)
+    await paint('#2ea050', 6, 6)
+    await page.clock.fastForward(61_000)
+
+    await page.getByTestId('back').click()
+    await page.locator('[data-testid^="gallery-info-"]').click()
+    const restores = page.locator('[data-testid^="gallery-backup-restore-"]')
+    await expect(restores).toHaveCount(2)
+    await restores.nth(1).click()
+    await expect(page.getByTestId('gallery-overlay')).toHaveCount(0)
+    await expectPixel(page, 2, 2, RED)
+    await expectPixel(page, 4, 4, BLUE)
+    await expectPixel(page, 6, 6, PAPER)
+  })
+
+  test('FIO-FMT-003: canvas size stays inside the device RAM tier', async ({ page }) => {
+    await openEditor(page)
+    await expect(page.getByTestId('status-size')).toContainText('CANVAS 32 × 32')
+
+    await page.getByTestId('new-document').click()
+    const limit = page.getByTestId('canvas-size-limit')
+    await expect(limit).toBeVisible()
+    const limitText = (await limit.textContent()) ?? ''
+    const maxEdge = Number(/(\d+)/.exec(limitText)?.[1])
+    expect(maxEdge).toBeGreaterThanOrEqual(800)
+    expect(maxEdge).toBeLessThanOrEqual(3000)
+
+    await page.getByTestId('new-width').fill(String(maxEdge + 1))
+    await page.getByTestId('new-height').fill(String(maxEdge + 1))
+    await page.getByTestId('new-create').click()
+    await expect(page.getByTestId('status-message')).toContainText(String(maxEdge))
+    await expect(page.getByTestId('status-size')).toContainText('CANVAS 32 × 32')
+    await expect(page.getByTestId('new-create')).toBeVisible()
+
+    await page.getByTestId('new-width').fill('600')
+    await page.getByTestId('new-height').fill('600')
+    await page.getByTestId('new-create').click()
+    await expect(page.getByTestId('status-size')).toContainText('CANVAS 600 × 600')
+
+    await page.getByTestId('additional-tools').click()
+    await page.getByRole('button', { name: 'Resize Canvas' }).click()
+    await expect(page.getByTestId('canvas-resize-dialog')).toBeVisible()
+    await page.getByTestId('resize-width').fill(String(maxEdge + 40))
+    await expect(page.getByTestId('resize-limit-error')).toBeVisible()
+    await page.getByTestId('resize-apply').click()
+    await expect(page.getByTestId('canvas-resize-dialog')).toBeVisible()
+    await expect(page.getByTestId('status-size')).toContainText('CANVAS 600 × 600')
+
+    await page.getByTestId('resize-width').fill('64')
+    await page.getByTestId('resize-height').fill('64')
+    await page.getByTestId('resize-apply').click()
+    await expect(page.getByTestId('canvas-resize-dialog')).toHaveCount(0)
+    await expect(page.getByTestId('status-size')).toContainText('CANVAS 64 × 64')
+  })
+
+  test('FIO-FMT-004: add layer and add frame grey out at the cel memory budget', async ({ page }) => {
+    await openEditor(page)
+    const addLayer = page.getByTestId('add-layer')
+    const addFrame = page.getByTestId('add-frame')
+    await expect(addLayer).toBeEnabled()
+    await expect(addFrame).toBeEnabled()
+    await addLayer.click()
+    await expect(page.getByTestId('layer-count')).toHaveText('3')
+
+    await page.addInitScript(() => {
+      const tinyRam = { configurable: true, get: () => 0.0001 }
+      try {
+        Object.defineProperty(Navigator.prototype, 'deviceMemory', tinyRam)
+      } catch {
+        Object.defineProperty(navigator, 'deviceMemory', tinyRam)
+      }
+    })
+    await page.reload()
+    await expect(page.getByTestId('editor-canvas')).toBeVisible()
+    await expect(page.getByTestId('add-layer')).toBeDisabled()
+    await expect(page.getByTestId('add-frame')).toBeDisabled()
+    const layerCount = (await page.getByTestId('layer-count').textContent()) ?? ''
+    await page.keyboard.press('Shift+N')
+    await expect(page.getByTestId('layer-count')).toHaveText(layerCount)
+    await expect(page.getByTestId('status-message')).toContainText('Cel memory limit reached')
+  })
+
+  test('FIO-FMT-005: .pxtl snapshot exports and reads back as a timelapse stream', async ({ page }) => {
+    await openEditor(page)
+    await page.getByTestId('active-color').fill('#e5484d')
+    await clickPixel(page, 3, 3)
+
+    await page.getByTestId('export-studio').click()
+    const exportModal = page.getByTestId('export-modal')
+    await exportModal.getByRole('button', { name: 'Project .pxlb' }).click()
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByTestId('export-pxtl-btn').click(),
+    ])
+    expect(download.suggestedFilename()).toBe('untitled.pxtl')
+    const filePath = await download.path()
+    expect(filePath).not.toBeNull()
+    if (filePath === null) return
+    const bytes = await readFile(filePath)
+    expect(bytes.readUInt32LE(0)).toBe(0xffffffff)
+    expect(bytes.readUInt32LE(4)).toBe(32)
+    expect(bytes.readUInt32LE(8)).toBe(32)
+
+    await page.getByTestId('export-studio').click()
+    await page.getByTestId('import-pxtl').setInputFiles(filePath)
+    await expect(page.getByTestId('status-message')).toContainText('Timelapse file: 1 frame, 32×32')
+    await expectPixel(page, 3, 3, RED)
+  })
 })

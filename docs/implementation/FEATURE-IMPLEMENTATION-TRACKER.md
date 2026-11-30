@@ -6,11 +6,11 @@
 
 | Status | Count | Share |
 | --- | ---: | ---: |
-| PENDING | 19 | 6.1% |
+| PENDING | 13 | 4.1% |
 | IN_PROGRESS | 0 | 0.0% |
 | BLOCKED | 0 | 0.0% |
 | IMPLEMENTED | 275 | 87.6% |
-| VERIFIED | 20 | 6.4% |
+| VERIFIED | 26 | 8.3% |
 | **TOTAL** | **314** | **100.0%** |
 
 ## Complete 314-Feature Tracker
@@ -79,8 +79,8 @@
 | `INP-QAK-013` | Customizable hardware keyboard shortcuts | P1 | None | VERIFIED | [INP-QAK-013](docs/features/input/quick-actions/INP-QAK-013-custom-keyboard-shortcuts.md) | `wave4.test.ts:109`, Playwright `INP-QAK-013` (`editor.spec.ts:1441`) |
 | `INP-QAK-014` | Default keyboard shortcut key-binding list | P2 | INP-QAK-013 | VERIFIED | [INP-QAK-014](docs/features/input/quick-actions/INP-QAK-014-default-keyboard-shortcut-list.md) | `wave4.test.ts:210`, Playwright `INP-QAK-014` (`editor.spec.ts:1679`) |
 | `INP-ACC-001` | Left-Hand Mode horizontal workspace mirroring | P2 | UIW-LAY-005, UIW-LAY-008 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
-| `INP-ACC-002` | Handy Joystick radial quick-action menu (up to 6 slots) | P2 | None | PENDING | Pending | Pending |
-| `INP-ACC-003` | Handy Joystick 'Reset after' & drag repositioning | P2 | INP-ACC-002 | PENDING | Pending | Pending |
+| `INP-ACC-002` | Handy Joystick radial quick-action menu (up to 6 slots) | P2 | None | VERIFIED | [INP-ACC-002](docs/features/input/accessibility/INP-ACC-002-handy-joystick-slots.md) | `wave1.test.ts` (`INP-ACC-002`), Playwright `INP-ACC-002` (`editor.spec.ts`) |
+| `INP-ACC-003` | Handy Joystick 'Reset after' & drag repositioning | P2 | INP-ACC-002 | VERIFIED | [INP-ACC-003](docs/features/input/accessibility/INP-ACC-003-handy-joystick-reset-after.md) | `wave1.test.ts` (`INP-ACC-003`), Playwright `INP-ACC-003` (`editor.spec.ts`) |
 | `INP-ACC-004` | Finger Cursor Mode (on-screen crosshair + mouse pad) | P2 | None | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `CNV-VPT-001` | Floating Preview Window mirror | P1 | UIW-LAY-003, UIW-LAY-004 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `CNV-VPT-002` | Preview Window internal pan, zoom & expand toggle | P1 | CNV-VPT-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
@@ -305,7 +305,7 @@
 | `GAL-FIL-003` | Gallery Folder creation & Drag-and-drop Move to Folder | P1 | GAL-BRW-001 | VERIFIED | [GAL-FIL-003](docs/features/gallery/GAL-FIL-003-gallery-folders.md) | `galleryFolders.test.ts:51`, Playwright `GAL-FIL-003` (`editor.spec.ts:2430`) |
 | `GAL-STR-001` | Local On-Device Storage vs iCloud Drive Multi-Device Sync | P2 | GAL-BRW-001 | PENDING | Pending | Pending |
 | `GAL-STR-002` | Auto-Save toggle (and conditional manual Save button) | P2 | UIW-LAY-006 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
-| `GAL-STR-003` | Auto-Backup versioned snapshots & Artwork Info restore | P2 | GAL-FIL-002 | PENDING | Pending | Pending |
+| `GAL-STR-003` | Auto-Backup versioned snapshots & Artwork Info restore | P2 | GAL-FIL-002 | VERIFIED | [GAL-STR-003](docs/features/gallery/GAL-STR-003-auto-backup.md) | `backups.test.ts` (`GAL-STR-003`), Playwright `GAL-STR-003` (`editor.spec.ts`) |
 | `GAL-STR-004` | Recently Deleted trash folder (3-day retention & recovery) | P2 | GAL-FIL-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `GAL-STR-005` | iOS Files app integration for local misc directories & .px safety rule | P2 | GAL-STR-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `GAL-TLM-001` | Undo/Redo History stack, Optional Items filter & Clear History | P2 | None | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
@@ -313,9 +313,9 @@
 | `GAL-TLM-003` | Automatic Timelapse (.pxtl) recording & Clear Timelapse Storage | P1 | FIO-FMT-002, FIO-EXP-008 | PENDING | Pending | Pending |
 | `FIO-FMT-001` | Native .px Artwork binary specification (64-byte header, zlib frames & full models) | P2 | None | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `FIO-FMT-002` | Native .pxpc Custom Object binary format | P2 | FIO-FMT-001, FXP-GEN-006 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
-| `FIO-FMT-003` | RAM-tiered Maximum Canvas Dimension limit (800×800 to 3000×3000) | P2 | FIO-IMP-001 | PENDING | Pending | Pending |
-| `FIO-FMT-004` | Dynamic Max Cels memory safety guard (< 10% device RAM) | P2 | FIO-FMT-003, ANI-FRM-003, LYR-ORG-002 | PENDING | Pending | Pending |
-| `FIO-FMT-005` | Native .pxtl Timelapse streaming binary format | P1 | FIO-FMT-001 | PENDING | Pending | Pending |
+| `FIO-FMT-003` | RAM-tiered Maximum Canvas Dimension limit (800×800 to 3000×3000) | P2 | FIO-IMP-001 | VERIFIED | [FIO-FMT-003](docs/features/file-format/FIO-FMT-003-max-canvas-dimension.md) | `canvasLimits.test.ts`, Playwright `FIO-FMT-003` (`editor.spec.ts`) |
+| `FIO-FMT-004` | Dynamic Max Cels memory safety guard (< 10% device RAM) | P2 | FIO-FMT-003, ANI-FRM-003, LYR-ORG-002 | VERIFIED | [FIO-FMT-004](docs/features/file-format/FIO-FMT-004-cel-memory-guard.md) | `canvasLimits.test.ts`, Playwright `FIO-FMT-004` (`editor.spec.ts`) |
+| `FIO-FMT-005` | Native .pxtl Timelapse streaming binary format | P1 | FIO-FMT-001 | VERIFIED | [FIO-FMT-005](docs/features/file-format/FIO-FMT-005-pxtl-timelapse.md) | `pxtl.test.ts`, Playwright `FIO-FMT-005` (`editor.spec.ts`) |
 | `FIO-IMP-001` | Create New Empty Artwork modal (Name, Dimensions, Presets, Color mode, Palette) | P2 | CLR-MOD-001, FIO-FMT-003 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `FIO-IMP-002` | Import Artwork from Photos, Files & Clipboard (.px, PNG/JPG, GIF) | P2 | GAL-BRW-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `FIO-IMP-003` | Direct native .aseprite/.ase & .psd editing vs .px conversion | P2 | FIO-IMP-002, GAL-STR-002, GAL-STR-003 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |

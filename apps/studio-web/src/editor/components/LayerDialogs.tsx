@@ -25,12 +25,14 @@ import {
 
 interface NewLayerTypePopoverProps {
   readonly open: boolean
+  readonly celLayerBlocked: boolean
   readonly onCreateKind: (kind: LayerKind) => void
   readonly onClose: () => void
 }
 
 export function NewLayerTypePopover({
   open,
+  celLayerBlocked,
   onCreateKind,
   onClose,
 }: NewLayerTypePopoverProps) {
@@ -58,6 +60,7 @@ export function NewLayerTypePopover({
           type="button"
           className="layer-ctx-item"
           data-testid={`add-layer-${item.kind}`}
+          disabled={celLayerBlocked && item.kind !== 'group'}
           onClick={() => {
             onCreateKind(item.kind)
             onClose()
