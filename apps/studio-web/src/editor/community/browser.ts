@@ -1,0 +1,131 @@
+import {
+  communityLogoutUrl,
+  communityOrigin,
+  epochStillValid,
+  parseCommunitySession,
+  readHandoffNonce,
+  readLoggedOut,
+  stripCommunityHash,
+  stripCommunityParams,
+  type CommunitySession,
+} from './contract'
+
+const STORAGE_KEY = 'pxlb.community.session.v1'
+
+export const communityRefreshEnv = {
+  url: (): string => import.meta.env.VITE_SUPABASE_URL?.trim() ?? '',
+  anon: (): string => import.meta.env.VITE_SUPABASE_ANON_KEY?.trim() ?? '',
+}
+
+export function loadCommunitySession(): CommunitySession | null {
+  try {
+    const raw = sessionStorage.getItem(STORAGE_KEY)
+    return raw ? parseCommunitySession(JSON.parse(raw)) : null
+  } catch {
+    return null
+  }
+}
+
+export function storeCommunitySession(session: CommunitySession | null): void {
+  if (session === null) sessionStorage.removeItem(STORAGE_KEY)
+  else sessionStorage.setItem(STORAGE_KEY, JSON.stringify(session))
+}
+
+export async function exchangeHandoffNonce(nonce: string): Promise<CommunitySession | null> {
+  const response = await fetch(`${communityOrigin()}/api/studio/session`, {
+    method: 'POST',
+    referrerPolicy: 'no-referrer',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ nonce }),
+  })
+  if (!response.ok) return null
+  return parseCommunitySession(await response.json())
+}
+
+async function refreshCommunitySession(session: CommunitySession): Promise<CommunitySession | null> {
+  const url = communityRefreshEnv.url()
+  const anon = communityRefreshEnv.anon()
+  if (!url || !anon) return session.expiresAt > Date.now() + 15_000 ? session : null
+  const response = await fetch(`${url.replace(/\/$/, '')}/auth/v1/token?grant_type=refresh_token`, {
+    method: 'POST',
+    headers: { apikey: anon, 'content-type': 'application/json' },
+    body: JSON.stringify({ refresh_token: session.refreshToken }),
+  })
+  if (!response.ok) return null
+  const body = (await response.json()) as {
+    access_token?: string
+    refresh_token?: string
+    expires_in?: number
+  }
+  if (!body.access_token || !body.refresh_token) return null
+  return {
+    ...session,
+    accessToken: body.access_token,
+    refreshToken: body.refresh_token,
+    expiresAt: Date.now() + (body.expires_in ?? 3600) * 1000,
+  }
+}
+
+async function sessionStillCurrent(session: CommunitySession): Promise<CommunitySession | null> {
+  try {
+    const response = await fetch(`${communityOrigin()}/api/studio/epoch`, {
+      method: 'POST',
+      referrerPolicy: 'no-referrer',
+      headers: { authorization: `Bearer ${session.accessToken}` },
+    })
+    const body = (await response.json().catch(() => null)) as { enforced?: boolean; epoch?: number } | null
+    if (!epochStillValid(session.epoch, response.status, body)) return null
+    return session
+  } catch {
+    return session
+  }
+}
+
+export async function currentCommunitySession(): Promise<CommunitySession | null> {
+  const existing = loadCommunitySession()
+  if (!existing) return null
+  const alive = existing.expiresAt > Date.now() + 60_000 ? existing : await refreshCommunitySession(existing)
+  if (!alive) {
+    storeCommunitySession(null)
+    return null
+  }
+  const current = await sessionStillCurrent(alive)
+  storeCommunitySession(current)
+  return current
+}
+
+export async function adoptCommunitySearch(search: string, hash = ''): Promise<CommunitySession | null> {
+  const nonce = readHandoffNonce(hash)
+  const loggedOut = readLoggedOut(search)
+  replaceCommunitySearch()
+  if (loggedOut) {
+    storeCommunitySession(null)
+    return null
+  }
+  if (!nonce) {
+    const existing = loadCommunitySession()
+    if (!existing) return null
+    const current = await sessionStillCurrent(existing)
+    storeCommunitySession(current)
+    return current
+  }
+  try {
+    const session = await exchangeHandoffNonce(nonce)
+    storeCommunitySession(session)
+    return session
+  } catch {
+    storeCommunitySession(null)
+    return null
+  }
+}
+
+export function replaceCommunitySearch(): void {
+  const next = stripCommunityParams(window.location.search)
+  const hash = stripCommunityHash(window.location.hash)
+  window.history.replaceState(null, '', `${window.location.pathname}${next}${hash}`)
+}
+
+export function leaveToCommunityLogout(): void {
+  storeCommunitySession(null)
+  window.location.assign(communityLogoutUrl())
+}

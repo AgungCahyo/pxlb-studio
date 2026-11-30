@@ -11,6 +11,7 @@ import { extractDroppedImageFiles } from './editor/imageDrop'
 import { SettingsModal, type SettingsTab } from './editor/components/SettingsModal'
 import { KeyboardShortcutsModal } from './editor/components/KeyboardShortcutsModal'
 import { TimelinePanel } from './editor/components/TimelinePanel'
+import { CommunityBridge } from './editor/components/workspace/CommunityBridge'
 import { SelectionOptionsBar } from './editor/components/SelectionOptionsBar'
 import { QuickActionMenu } from './editor/components/QuickActionMenu'
 import { GesturePadPanel, PalettePanel, PreviewWindow, ReferenceBoard } from './editor/components/FloatingPanels'
@@ -1083,6 +1084,13 @@ export default function App() {
             }}
             requestedTab={settingsRequestedTab}
             onClose={() => ws.setSettingsOpen(false)}
+          />
+          <CommunityBridge
+            projectId={documentModel.id}
+            title={documentModel.meta.title}
+            width={width}
+            height={height}
+            pixels={composite}
           />
         </TopHudBar>
 

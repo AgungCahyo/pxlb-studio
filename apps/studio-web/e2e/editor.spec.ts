@@ -2924,4 +2924,11 @@ test.describe('expectation interface shell', () => {
     await expect(page.getByTestId('status-message')).toContainText('Timelapse file: 1 frame, 32×32')
     await expectPixel(page, 3, 3, RED)
   })
+
+  test('community bridge offers PXLB sign-in without changing the canvas', async ({ page }) => {
+    await openEditor(page)
+    await expect(page.getByTestId('community-home')).toHaveAttribute('href', /127\.0\.0\.1:3001/)
+    await expect(page.getByTestId('community-login')).toBeVisible()
+    await expect(page.getByTestId('status-size')).toContainText('CANVAS 32 × 32')
+  })
 })

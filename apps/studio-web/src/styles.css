@@ -234,6 +234,24 @@ button:disabled {
   pointer-events: auto;
 }
 
+.community-bridge {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 42vw;
+  min-height: 32px;
+  padding: 0 6px;
+  position: relative;
+}
+
+.community-bridge .new-document {
+  position: absolute;
+  top: 36px;
+  right: 0;
+  z-index: 30;
+  width: 240px;
+}
+
 .settings-cluster {
   display: flex;
   align-items: center;

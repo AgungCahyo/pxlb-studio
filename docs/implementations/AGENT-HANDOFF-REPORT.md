@@ -423,3 +423,23 @@ The top HUD swatch was a native `input type="color"`, so a click opened the brow
 The studio picker already had HSV, HSL, a hue wheel, RGB sliders, a HEX field, optional alpha, recent colors, and palette snap. Those calculations were left as they are. The panel now portals into `.studio`, so it uses the active theme, stays a fixed popover on desktop, and becomes a bottom sheet under 620px instead of a scaled copy of the desktop panel. Escape closes it. A tap on the swatch opens it; movement past 8px is a drag. Mouse drag still uses the existing canvas drop to bucket-fill. A touch drag past that threshold calls the same fill and does not open the picker.
 
 Visible `input type="color"` controls were replaced with `StudioColorField`, which opens the same picker: ramp target, symmetry guide color, replace from/to, outline color, outline ignore color, text color, harmony base, FX outline, FX overlay, and both onion tints. Palette swatches stay direct color selection. The hidden HUD input remains for tests. `color-picker.spec.ts` passed: HEX `#112233` synced to the active color, Escape closed and reopening kept it, a swatch click left pixel `(4,4)` paper, a drag onto pixel `(8,8)` bucket-filled `rgb(17,34,51)`, and at 390×844 the Classic theme sheet used `--panel` (`#c6cbd2`) and sat on the bottom edge. `npm run typecheck` and `npm run build` passed. The full unit suite and full Playwright suite were not re-run.
+
+## Q. Community and Studio Next integration (2026-11-30)
+
+Community stays the Next.js app and the profile source of truth. Studio Next stays the Vite app. They are not merged into one repository. Auth is a 60-second AES-GCM code from `GET /api/studio/handoff` to `POST /api/studio/session`, not a shared cookie and not the service-role key. Logout returns through `/api/studio/logout`. Publish sends a PNG cover into the existing `creations` row and `pixel-creations` bucket. The IndexedDB project is not uploaded. The legacy `/create` playground is still in Community.
+
+Architecture and the exact remaining deploy steps are in `docs/architecture/PXLB-COMMUNITY-STUDIO-INTEGRATION.md`.
+
+Commands run after this change: Community `npm run typecheck` and `npm test` (110 files, 878 tests, including launch gates). Studio `npm run typecheck`, `npm test` (33 files, 249 tests), and one Playwright test that the HUD shows Sign in and a Community link while the 32×32 canvas stays unchanged. Live Google OAuth, live token refresh, and a real Supabase insert were not run. Feature `FIO-FMT-005` remains the latest verified tracker feature. `FIO-EXP-009` was not started.
+
+## R. Integration security hardening (2026-11-30)
+
+The handoff no longer puts the sealed session in the query string. Community stores the AES-GCM payload and sends Studio a UUID in the URL fragment. Studio strips that fragment before redeeming it. Production refuses to issue a ticket unless `studio_handoffs` accepts the insert. Development keeps a process-local ticket when the table is missing. Logout bumps `studio_session_epoch` when that function exists, and Studio drops a stored session when the epoch no longer matches. Publish uploads a non-public pending cover first and deletes a creation it just inserted if a later step fails.
+
+The migration is `the commons/supabase/migrations/20261130120000_studio_handoff.sql`. It was not applied. Details and the command results are in `docs/architecture/PXLB-COMMUNITY-STUDIO-INTEGRATION.md`.
+
+After this pass: Community typecheck passed. The full Community test run failed two tests; `lib/studio/handoff.test.ts` and `lib/pixel-layers-v3.test.ts` then passed together (22). The handoff file passed again after the UUID nonce check (5). Community `npm run typecheck` and `npm run build` passed again after `POST /api/studio/epoch` (85 routes). Studio typecheck and `npm run build` passed after the epoch recheck. The final Studio `npm test` was 34 files / 253 tests, and the community-bridge Playwright test passed in 2.1s. No live Supabase or Google OAuth session was exercised.
+
+## S. Production domains (2026-11-30)
+
+Community production origin is `https://pxlb.fun`. Studio Next production origin is `https://studio.pxlb.fun`. Those values are in `.env.production` for each app. Production code drops localhost from the Studio allowlist and from auth redirect origins. Local defaults stay on ports 3001 and 3000. Studio `vercel.json` builds the monorepo and publishes `apps/studio-web/dist`. DNS was not modified, and `studio.pxlb.fun` was not checked as a live host.
