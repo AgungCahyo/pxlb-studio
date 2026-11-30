@@ -481,58 +481,90 @@ export async function moveGalleryFolderStorage(
   return res
 }
 
-export async function writeRecoverySnapshot(
-  doc: ProjectDocument,
-  dirty: boolean,
-): Promise<StorageWriteResult> {
-  const db = await openStudioDb()
-  const record: RecoverySnapshotRecord = {
-    id: 'active',
-    projectId: doc.id,
-    title: doc.meta.title,
-    updatedAt: new Date().toISOString(),
-    dirty,
-    documentJson: serializeDocument(doc),
-  }
-  if (db === null) {
-    try {
-      window.sessionStorage.setItem('pxlb.recovery.active', JSON.stringify(record))
-      return { ok: true, quotaExceeded: false }
-    } catch (err) {
-      return {
-        ok: false,
-        quotaExceeded: true,
-        error: err instanceof Error ? err.message : 'Recovery snapshot write failed',
-      }
-    }
-  }
-  return idbPut(db, STORE_RECOVERY, record)
+let recoveryQueue: Promise<unknown> = Promise.resolve()
+let recoveryGeneration = 0
+
+function enqueueRecoveryOp<T>(task: () => Promise<T>): Promise<T> {
+  const next = recoveryQueue.then(task, task)
+  recoveryQueue = next.catch(() => undefined)
+  return next
 }
 
-export async function clearRecoverySnapshot(): Promise<void> {
-  const db = await openStudioDb()
-  if (db === null) {
+export function bumpRecoveryGeneration(): number {
+  recoveryGeneration += 1
+  return recoveryGeneration
+}
+
+export function currentRecoveryGeneration(): number {
+  return recoveryGeneration
+}
+
+export function writeRecoverySnapshot(
+  doc: ProjectDocument,
+  dirty: boolean,
+  expectedGeneration?: number,
+): Promise<StorageWriteResult> {
+  const targetGeneration = expectedGeneration ?? recoveryGeneration
+  const serialized = serializeDocument(doc)
+  return enqueueRecoveryOp(async () => {
+    if (targetGeneration !== recoveryGeneration) {
+      return { ok: true, quotaExceeded: false }
+    }
+    const db = await openStudioDb()
+    if (targetGeneration !== recoveryGeneration) {
+      return { ok: true, quotaExceeded: false }
+    }
+    const record: RecoverySnapshotRecord = {
+      id: 'active',
+      projectId: doc.id,
+      title: doc.meta.title,
+      updatedAt: new Date().toISOString(),
+      dirty,
+      documentJson: serialized,
+    }
+    if (db === null) {
+      try {
+        window.sessionStorage.setItem('pxlb.recovery.active', JSON.stringify(record))
+        return { ok: true, quotaExceeded: false }
+      } catch (err) {
+        return {
+          ok: false,
+          quotaExceeded: true,
+          error: err instanceof Error ? err.message : 'Recovery snapshot write failed',
+        }
+      }
+    }
+    return idbPut(db, STORE_RECOVERY, record)
+  })
+}
+
+export function clearRecoverySnapshot(): Promise<void> {
+  bumpRecoveryGeneration()
+  return enqueueRecoveryOp(async () => {
     try {
       window.sessionStorage.removeItem('pxlb.recovery.active')
     } catch {
       // Ignore cleanup error
     }
-    return
-  }
-  await idbDelete(db, STORE_RECOVERY, 'active')
+    const db = await openStudioDb()
+    if (db === null) return
+    await idbDelete(db, STORE_RECOVERY, 'active')
+  })
 }
 
-export async function loadRecoverySnapshot(): Promise<RecoverySnapshotRecord | null> {
-  const db = await openStudioDb()
-  if (db === null) {
-    try {
-      const raw = window.sessionStorage.getItem('pxlb.recovery.active')
-      return raw ? (JSON.parse(raw) as RecoverySnapshotRecord) : null
-    } catch {
-      return null
+export function loadRecoverySnapshot(): Promise<RecoverySnapshotRecord | null> {
+  return enqueueRecoveryOp(async () => {
+    const db = await openStudioDb()
+    if (db === null) {
+      try {
+        const raw = window.sessionStorage.getItem('pxlb.recovery.active')
+        return raw ? (JSON.parse(raw) as RecoverySnapshotRecord) : null
+      } catch {
+        return null
+      }
     }
-  }
-  return idbGet<RecoverySnapshotRecord>(db, STORE_RECOVERY, 'active')
+    return idbGet<RecoverySnapshotRecord>(db, STORE_RECOVERY, 'active')
+  })
 }
 
 function loadBackupLibraryLocal(): ArtworkBackupLibrary {

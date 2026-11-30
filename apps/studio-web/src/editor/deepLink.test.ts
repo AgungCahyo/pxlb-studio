@@ -1,5 +1,13 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { parseNewFileDeepLink } from './deepLink'
+import { createEditorDocument } from './model'
+import { fetchLospecPalette } from './pixquareTools'
+import {
+  bumpRecoveryGeneration,
+  clearRecoverySnapshot,
+  loadRecoverySnapshot,
+  writeRecoverySnapshot,
+} from './storage'
 
 describe('FIO-ECO-001 new-file deep link', () => {
   it('reads the pixquare scheme and treats every parameter as optional', () => {
@@ -37,5 +45,60 @@ describe('FIO-ECO-001 new-file deep link', () => {
       kind: 'invalid',
       message: 'lospecSlug must be a palette slug',
     })
+  })
+
+  it('propagates AbortError from fetchLospecPalette instead of returning curated fallback', async () => {
+    const controller = new AbortController()
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation((_url, init) => {
+      return new Promise((_resolve, reject) => {
+        const sig = init?.signal
+        if (sig?.aborted) {
+          reject(new DOMException('Aborted', 'AbortError'))
+          return
+        }
+        sig?.addEventListener('abort', () => {
+          reject(new DOMException('Aborted', 'AbortError'))
+        })
+      })
+    })
+    try {
+      const pending = fetchLospecPalette('pico-8', { signal: controller.signal })
+      controller.abort()
+      await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
+    } finally {
+      fetchMock.mockRestore()
+    }
+  })
+
+  it('prevents stale recovery snapshot writes from resurrecting cleared recovery state', async () => {
+    const store = new Map<string, string>()
+    const originalWindow = globalThis.window
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: {
+        sessionStorage: {
+          getItem: (k: string) => store.get(k) ?? null,
+          setItem: (k: string, v: string) => {
+            store.set(k, v)
+          },
+          removeItem: (k: string) => {
+            store.delete(k)
+          },
+        },
+      },
+    })
+    try {
+      const doc = createEditorDocument(8, 8, 'RecoveryTest', ['#ffffff', '#000000'], 'indexed8')
+      const staleGen = bumpRecoveryGeneration()
+      const writePromise = writeRecoverySnapshot(doc, true, staleGen)
+      const clearPromise = clearRecoverySnapshot()
+      await Promise.all([writePromise, clearPromise])
+      expect(await loadRecoverySnapshot()).toBeNull()
+    } finally {
+      Object.defineProperty(globalThis, 'window', {
+        configurable: true,
+        value: originalWindow,
+      })
+    }
   })
 })

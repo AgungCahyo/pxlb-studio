@@ -1,4 +1,4 @@
-import { deflateSync } from 'node:zlib'
+import { deflateRawSync, deflateSync } from 'node:zlib'
 import { expect, test, type Page } from '@playwright/test'
 import { clickPixel, expectPixel, openEditor } from './helpers'
 
@@ -56,6 +56,54 @@ function createSolidPng(width: number, height: number, r: number, g: number, b: 
     pngChunk('IDAT', idat),
     pngChunk('IEND', Buffer.alloc(0)),
   ])
+}
+
+function createDeflateZip(entries: readonly { readonly name: string; readonly data: Buffer }[]): Buffer {
+  const locals: Buffer[] = []
+  const centrals: Buffer[] = []
+  let offset = 0
+
+  for (const entry of entries) {
+    const nameBuf = Buffer.from(entry.name, 'utf8')
+    const compressed = deflateRawSync(entry.data)
+    const crc = crc32(entry.data)
+
+    const local = Buffer.alloc(30 + nameBuf.length)
+    local.writeUInt32LE(0x04034b50, 0)
+    local.writeUInt16LE(20, 4)
+    local.writeUInt16LE(8, 8) // raw deflate
+    local.writeUInt32LE(crc, 14)
+    local.writeUInt32LE(compressed.length, 18)
+    local.writeUInt32LE(entry.data.length, 22)
+    local.writeUInt16LE(nameBuf.length, 26)
+    nameBuf.copy(local, 30)
+    locals.push(local, compressed)
+
+    const cd = Buffer.alloc(46 + nameBuf.length)
+    cd.writeUInt32LE(0x02014b50, 0)
+    cd.writeUInt16LE(20, 4)
+    cd.writeUInt16LE(20, 6)
+    cd.writeUInt16LE(8, 10)
+    cd.writeUInt32LE(crc, 16)
+    cd.writeUInt32LE(compressed.length, 20)
+    cd.writeUInt32LE(entry.data.length, 24)
+    cd.writeUInt16LE(nameBuf.length, 28)
+    cd.writeUInt32LE(offset, 42)
+    nameBuf.copy(cd, 46)
+    centrals.push(cd)
+
+    offset += local.length + compressed.length
+  }
+
+  const centralBuf = Buffer.concat(centrals)
+  const eocd = Buffer.alloc(22)
+  eocd.writeUInt32LE(0x06054b50, 0)
+  eocd.writeUInt16LE(entries.length, 8)
+  eocd.writeUInt16LE(entries.length, 10)
+  eocd.writeUInt32LE(centralBuf.length, 12)
+  eocd.writeUInt32LE(offset, 16)
+
+  return Buffer.concat([...locals, centralBuf, eocd])
 }
 
 async function expectCrispIcon(page: Page, testId: string, icon: string): Promise<void> {
@@ -117,7 +165,7 @@ test('UIW-THM-005: pixel icons stay labeled, distinct, and usable', async ({ pag
   }
 })
 
-test('UIW-THM-005: custom icon pack supports image file upload, slot override, fallback, persistence, and reset', async ({
+test('UIW-THM-005: custom icon pack supports image file upload, ZIP/folder import & export, Tileset icons, persistence, and reset', async ({
   page,
 }) => {
   await openEditor(page)
@@ -128,6 +176,7 @@ test('UIW-THM-005: custom icon pack supports image file upload, slot override, f
 
   const orangePng = createSolidPng(16, 16, 255, 107, 69)
   const bluePng = createSolidPng(16, 16, 61, 169, 252)
+  const greenPng = createSolidPng(16, 16, 46, 204, 113)
 
   // Batch upload named image files (matching brush + settings alias -> gear)
   await page.getByTestId('icon-pack-file-input').setInputFiles([
@@ -149,6 +198,20 @@ test('UIW-THM-005: custom icon pack supports image file upload, slot override, f
   )
   await expectCrispIcon(page, 'tool-eraser', 'eraser')
 
+  // Import ZIP archive with nested images/ folder + raw deflate + ignored metadata/unsafe entry
+  const zipArchive = createDeflateZip([
+    { name: 'Custom/images/edit.png', data: greenPng },
+    { name: 'Custom/images/merge.png', data: bluePng },
+    { name: '../evil.png', data: orangePng },
+    { name: 'Custom/images/.DS_Store', data: Buffer.from('junk') },
+  ])
+  await page.getByTestId('icon-pack-zip-input').setInputFiles({
+    name: 'custom-icons.zip',
+    mimeType: 'application/zip',
+    buffer: zipArchive,
+  })
+  await expect(page.getByTestId('icon-pack-status')).toContainText('2 imported')
+
   // Individual per-slot replacement via search + slot file input
   await page.getByTestId('icon-pack-search').fill('eraser')
   await page.getByTestId('icon-slot-input-eraser').setInputFiles({
@@ -160,6 +223,12 @@ test('UIW-THM-005: custom icon pack supports image file upload, slot override, f
     'data-icon',
     'eraser',
   )
+
+  // Export custom icon pack as ZIP download
+  const downloadPromise = page.waitForEvent('download')
+  await page.getByTestId('icon-pack-export-zip').click()
+  const download = await downloadPromise
+  expect(download.suggestedFilename()).toBe('pxlb-custom-icons.zip')
 
   // Switch back to Default pack without losing stored icons, then back to Custom
   await page.getByTestId('settings-icon-pack').selectOption('default')
@@ -180,9 +249,30 @@ test('UIW-THM-005: custom icon pack supports image file upload, slot override, f
     'eraser',
   )
 
-  // Reset restores Default SVG icons
+  // Tileset panel rename/merge buttons use the unified Icon component and pick up edit/merge custom images
+  await page.getByTestId('additional-tools').click()
+  await page.getByRole('button', { name: 'Tileset Panel' }).click()
+  await expect(page.getByTestId('tileset-rename-btn').locator('img.custom-icon-image')).toHaveAttribute(
+    'data-icon',
+    'edit',
+  )
+  await expect(page.getByTestId('tileset-merge-btn').locator('img.custom-icon-image')).toHaveAttribute(
+    'data-icon',
+    'merge',
+  )
+  await page.getByRole('button', { name: 'Close Tileset Panel' }).click()
+
+  // Mobile layout check with Settings icon pack toolbar
+  await page.setViewportSize({ width: 390, height: 844 })
   await page.getByTestId('settings').click()
   await page.getByTestId('settings-tab-general').click()
+  await expect(page.getByTestId('icon-pack-import-zip')).toBeVisible()
+  const mobileOverflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  )
+  expect(mobileOverflow).toBeLessThanOrEqual(1)
+
+  // Reset restores Default SVG icons
   await page.getByTestId('icon-pack-reset').click()
   await expect(page.getByTestId('settings-icon-pack')).toHaveValue('default')
   await expectCrispIcon(page, 'tool-brush', 'brush')

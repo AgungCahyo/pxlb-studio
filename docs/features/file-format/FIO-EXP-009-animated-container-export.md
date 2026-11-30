@@ -26,15 +26,16 @@
 
 ## D. Technical Implementation
 - `apps/studio-web/src/editor/export.ts` — existing GIF89a encoder, nearest scale, and `orderFramesByDirection`.
-- `apps/studio-web/src/editor/animatedContainers.ts` — APNG and QuickTime encoders, file extension, and MIME type.
+- `apps/studio-web/src/editor/animatedContainers.ts` — APNG and QuickTime encoders, `finalizeAnimatedFrames` (applies nearest-neighbor scaling first and optional post-scale watermark bar afterward so container dimensions always stay exact), file extension, and MIME type.
 - `apps/studio-web/src/editor/components/ExportModal.tsx` — Animation tab. Opening the dialog sets the range to every current frame.
-- `apps/studio-web/src/editor/controllers/useExportImportController.ts` — composites the selected frames, applies the speed multiplier, then encodes the chosen container.
+- `apps/studio-web/src/editor/controllers/useExportImportController.ts` — composites the selected frames, applies the speed multiplier, delegates post-scale watermarking + timing normalization to `finalizeAnimatedFrames`, then encodes the chosen container.
 - Frames are ordered before encoding, so direction applies to GIF, APNG, and MOV alike.
 
 ## E. Testing
-- **Unit** (`apps/studio-web/src/editor/animatedContainers.test.ts`, `FIO-EXP-009`): direction ordering; GIF centisecond delays and the 20ms floor; APNG signature, infinite loop, two frame delays, both frames' pixels, and 2× scale; MOV `ftyp`/`qt  `, `raw ` size, timescale 1000, a 0ms delay stored as 20ms, and ARGB samples.
+- **Unit** (`apps/studio-web/src/editor/animatedContainers.test.ts`, `FIO-EXP-009`): direction ordering; GIF centisecond delays and the 20ms floor; APNG signature, infinite loop, two frame delays, both frames' pixels, and 2× scale; MOV `ftyp`/`qt  `, `raw ` size, timescale 1000, a 0ms delay stored as 20ms, ARGB samples, and `finalizeAnimatedFrames` post-scale watermark bar sizing.
 - **Playwright** (`apps/studio-web/e2e/animated-export.spec.ts`, `FIO-EXP-009`): a two-frame document downloads `untitled.gif` (`GIF89a`), `untitled.png` (APNG, 32×32, two frames, infinite loop), and `untitled.mov` (`ftyp` / `qt  ` / `raw `).
+- **Container validation**: Verified `encodeAnimatedMov` output with `ffprobe` and `ffmpeg -f null -` (`codec_name=rawvideo`, `pix_fmt=argb`) on both even (`16×16`) and odd watermarked (`45×45`) streams.
 
 ## F. Completion
 - **Status**: `VERIFIED`
-- **Known limitations**: GIF color is quantized. MOV is uncompressed and is not a browser-playable H.264 or JPEG movie; this session did not open it in QuickTime or VLC. The shared scale control stops at 8×. A delay above 65535ms is clamped. Timelapse video export remains `FIO-EXP-008`.
+- **Known limitations**: GIF color is quantized. MOV uses uncompressed 32-bit ARGB (`raw `), so HTML `<video>` playback depends on QuickTime/VLC/FFmpeg codec support rather than browser H.264 decoders. The shared scale control stops at 8×. A delay above 65535ms is clamped. Timelapse video export remains `FIO-EXP-008`.

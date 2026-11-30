@@ -12,6 +12,22 @@ function publishActiveField(id: string | null): void {
   }
 }
 
+export function closeActiveColorFields(): void {
+  if (activeFieldId !== null) {
+    publishActiveField(null)
+  }
+}
+
+export function onAnyColorFieldOpen(listener: () => void): () => void {
+  const wrapped = (id: string | null) => {
+    if (id !== null) listener()
+  }
+  activeFieldListeners.add(wrapped)
+  return () => {
+    activeFieldListeners.delete(wrapped)
+  }
+}
+
 export function StudioColorField({
   label,
   value,

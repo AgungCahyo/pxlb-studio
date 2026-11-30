@@ -43,6 +43,7 @@ import {
   type ArtworkBackupLibrary,
 } from '../backups'
 import {
+  bumpRecoveryGeneration,
   clearRecoverySnapshot,
   createGalleryFolderStorage,
   deleteGalleryFolderStorage,
@@ -139,6 +140,15 @@ async function writeSyncedFileAndMeta(
 let newFileDeepLinkStarted = false
 let deepLinkSuppressRecovery = false
 let activeDeepLinkEpoch = 0
+let activeDeepLinkAbortController: AbortController | null = null
+
+function abortActiveDeepLinkFetch(): void {
+  activeDeepLinkEpoch += 1
+  if (activeDeepLinkAbortController !== null) {
+    activeDeepLinkAbortController.abort()
+    activeDeepLinkAbortController = null
+  }
+}
 
 export function useStorageAndFileSync({
   documentModel,
@@ -199,6 +209,28 @@ export function useStorageAndFileSync({
     activeGalleryFolderIdRef.current = activeGalleryFolderId
   }, [activeGalleryFolderId])
 
+  const recoveryTimerRef = useRef<number | null>(null)
+  const autoSaveTimerRef = useRef<number | null>(null)
+
+  const cancelPendingRecoveryTimers = useCallback(() => {
+    if (recoveryTimerRef.current !== null) {
+      window.clearTimeout(recoveryTimerRef.current)
+      recoveryTimerRef.current = null
+    }
+    if (autoSaveTimerRef.current !== null) {
+      window.clearTimeout(autoSaveTimerRef.current)
+      autoSaveTimerRef.current = null
+    }
+    bumpRecoveryGeneration()
+  }, [])
+
+  // Cancel any in-flight /new-file Lospec fetch as soon as the user edits the canvas
+  useEffect(() => {
+    if (historyPastLength > 0) {
+      abortActiveDeepLinkFetch()
+    }
+  }, [historyPastLength])
+
   // P1-1: Initialize IndexedDB storage & crash recovery check on mount
   useEffect(() => {
     let active = true
@@ -228,18 +260,22 @@ export function useStorageAndFileSync({
   // Auto-save debounced into IndexedDB + Gallery when enabled + crash recovery journal
   useEffect(() => {
     if (historyPastLength === 0) return
-    const recoveryTimer = window.setTimeout(() => {
+    cancelPendingRecoveryTimers()
+    const scheduledGeneration = bumpRecoveryGeneration()
+    recoveryTimerRef.current = window.setTimeout(() => {
+      recoveryTimerRef.current = null
       const targetDoc = artworkStatsRef
         ? withDocumentStats(documentModel, artworkStatsRef.current)
         : documentModel
-      void writeRecoverySnapshot(targetDoc, true).then((res) => {
+      void writeRecoverySnapshot(targetDoc, true, scheduledGeneration).then((res) => {
         if (!res.ok && res.quotaExceeded) {
           setStorageQuotaError(res.error ?? 'Storage quota exceeded')
         }
       })
     }, 350)
-    if (!autoSave) return () => window.clearTimeout(recoveryTimer)
-    const timer = window.setTimeout(() => {
+    if (!autoSave) return () => cancelPendingRecoveryTimers()
+    autoSaveTimerRef.current = window.setTimeout(() => {
+      autoSaveTimerRef.current = null
       const targetDoc = artworkStatsRef
         ? withDocumentStats(documentModel, artworkStatsRef.current)
         : documentModel
@@ -248,23 +284,23 @@ export function useStorageAndFileSync({
         composite,
         galleryEntriesRef.current,
         activeGalleryFolderIdRef.current,
-      ).then((res) => {
+      ).then(async (res) => {
         setGalleryEntries(res.entries)
         if (!res.writeResult.ok && res.writeResult.quotaExceeded) {
           setStorageQuotaError(res.writeResult.error ?? 'Storage quota exceeded')
         } else {
           setStorageQuotaError(null)
           if (res.writeResult.ok) {
-            void clearRecoverySnapshot()
+            cancelPendingRecoveryTimers()
+            await clearRecoverySnapshot()
           }
         }
       })
     }, 900)
     return () => {
-      window.clearTimeout(recoveryTimer)
-      window.clearTimeout(timer)
+      cancelPendingRecoveryTimers()
     }
-  }, [documentModel, composite, artworkStatsRef, autoSave, historyPastLength])
+  }, [documentModel, composite, artworkStatsRef, autoSave, historyPastLength, cancelPendingRecoveryTimers])
 
   useEffect(() => {
     if (!backupEnabled) return
@@ -319,8 +355,9 @@ export function useStorageAndFileSync({
     opts?: { readonly fromDeepLink?: boolean },
   ): void {
     if (!opts?.fromDeepLink) {
-      activeDeepLinkEpoch += 1
+      abortActiveDeepLinkFetch()
     }
+    cancelPendingRecoveryTimers()
     const maxEdge = currentMaxCanvasEdge()
     if (!canvasSizeWithinLimit(nextWidth, nextHeight, maxEdge)) {
       setStatus(canvasLimitMessage(maxEdge))
@@ -403,6 +440,7 @@ export function useStorageAndFileSync({
     }
     deepLinkSuppressRecovery = true
     setRecoveryCandidate(null)
+    cancelPendingRecoveryTimers()
     void clearRecoverySnapshot()
     const link = parsed.link
     const maxEdge = currentMaxCanvasEdge()
@@ -417,10 +455,22 @@ export function useStorageAndFileSync({
       return
     }
     const slug = link.lospecSlug
-    const launchEpoch = ++activeDeepLinkEpoch
-    void fetchLospecPalette(slug).then(
+    abortActiveDeepLinkFetch()
+    const launchEpoch = activeDeepLinkEpoch
+    const controller = new AbortController()
+    activeDeepLinkAbortController = controller
+    void fetchLospecPalette(slug, { signal: controller.signal }).then(
       (entry) => {
-        if (activeDeepLinkEpoch !== launchEpoch || historyPastLengthRef.current > 0) return
+        if (activeDeepLinkAbortController === controller) {
+          activeDeepLinkAbortController = null
+        }
+        if (
+          controller.signal.aborted ||
+          activeDeepLinkEpoch !== launchEpoch ||
+          historyPastLengthRef.current > 0
+        ) {
+          return
+        }
         createFreshDocument(
           link.name,
           link.width,
@@ -432,8 +482,14 @@ export function useStorageAndFileSync({
         )
       },
       () => {
-        if (activeDeepLinkEpoch !== launchEpoch || historyPastLengthRef.current > 0) {
-          setStatus(`Could not load Lospec palette "${slug}".`)
+        if (activeDeepLinkAbortController === controller) {
+          activeDeepLinkAbortController = null
+        }
+        if (
+          controller.signal.aborted ||
+          activeDeepLinkEpoch !== launchEpoch ||
+          historyPastLengthRef.current > 0
+        ) {
           return
         }
         createFreshDocument(
@@ -448,32 +504,35 @@ export function useStorageAndFileSync({
         setStatus(`Could not load Lospec palette "${slug}". The new file uses the studio palette.`)
       },
     )
-  }, [])
+  }, [cancelPendingRecoveryTimers])
 
   function flushAutoSaveProject(): void {
+    cancelPendingRecoveryTimers()
     const targetDoc = docWithLiveStats()
     void saveProjectToStudioStorage(
       targetDoc,
       composite,
       galleryEntriesRef.current,
       activeGalleryFolderIdRef.current,
-    ).then((res) => {
+    ).then(async (res) => {
       setGalleryEntries(res.entries)
       if (res.writeResult.ok) {
         setStorageQuotaError(null)
-        void clearRecoverySnapshot()
+        cancelPendingRecoveryTimers()
+        await clearRecoverySnapshot()
       }
     })
   }
 
   function handleSaveProject(): void {
+    cancelPendingRecoveryTimers()
     const targetDoc = docWithLiveStats()
     void saveProjectToStudioStorage(
       targetDoc,
       composite,
       galleryEntriesRef.current,
       activeGalleryFolderIdRef.current,
-    ).then((res) => {
+    ).then(async (res) => {
       setGalleryEntries(res.entries)
       if (!res.writeResult.ok && res.writeResult.quotaExceeded) {
         setStorageQuotaError(res.writeResult.error ?? 'Storage quota exceeded')
@@ -481,13 +540,16 @@ export function useStorageAndFileSync({
         return
       }
       setStorageQuotaError(null)
-      void clearRecoverySnapshot()
+      cancelPendingRecoveryTimers()
+      await clearRecoverySnapshot()
+      setRecoveryCandidate(null)
       notify(`Saved "${targetDoc.meta.title}" to Gallery`)
     })
   }
 
   function handleOpenSavedProject(entry: SavedProjectEntry): void {
-    activeDeepLinkEpoch += 1
+    abortActiveDeepLinkFetch()
+    cancelPendingRecoveryTimers()
     const doc = deserializeDocument(entry.documentJson)
     if (doc === null) {
       notify('Could not load project')
@@ -505,12 +567,14 @@ export function useStorageAndFileSync({
     setTransformSession(null)
     transformSessionRef.current = null
     setGalleryOpen(false)
+    setRecoveryCandidate(null)
     void clearRecoverySnapshot()
     notify(`Opened "${doc.meta.title}"`)
   }
 
   function handleOpenLoadedDocument(imported: ProjectDocument, sourceLabel: string): void {
-    activeDeepLinkEpoch += 1
+    abortActiveDeepLinkFetch()
+    cancelPendingRecoveryTimers()
     const fallbackLayer =
       imported.rootLayerIds[imported.rootLayerIds.length - 1] ?? imported.rootLayerIds[0]
     if (fallbackLayer === undefined) return
@@ -527,12 +591,15 @@ export function useStorageAndFileSync({
     setTransformSession(null)
     transformSessionRef.current = null
     setGalleryOpen(false)
+    setRecoveryCandidate(null)
     void clearRecoverySnapshot()
     notify(`Loaded "${imported.meta.title}" (${sourceLabel})`)
   }
 
   function handleRestoreRecovery(): void {
     if (recoveryCandidate === null) return
+    abortActiveDeepLinkFetch()
+    cancelPendingRecoveryTimers()
     const doc = deserializeDocument(recoveryCandidate.documentJson)
     setRecoveryCandidate(null)
     void clearRecoverySnapshot()
@@ -544,6 +611,7 @@ export function useStorageAndFileSync({
   }
 
   function handleDiscardRecovery(): void {
+    cancelPendingRecoveryTimers()
     setRecoveryCandidate(null)
     void clearRecoverySnapshot()
     notify('Discarded recovery snapshot')

@@ -31,9 +31,12 @@ import {
   type BackupDestination,
 } from '../backups'
 import { resolveEffectiveLayerDockPosition } from '../config/workspaceDefaults'
+import { downloadBlob } from '../export'
 import { ICON_NAMES, Icon, type IconName } from '../icons'
 import {
-  matchIconNameFromFileName,
+  exportCustomIconsZip,
+  importCustomIconsFromFiles,
+  importCustomIconsFromZip,
   rasterizeIconFile,
   type CustomIconMap,
   type IconPackMode,
@@ -206,6 +209,8 @@ export function SettingsModal({
   const [iconSearch, setIconSearch] = useState('')
   const [iconPackStatus, setIconPackStatus] = useState<string | null>(null)
   const batchIconInputRef = useRef<HTMLInputElement | null>(null)
+  const folderIconInputRef = useRef<HTMLInputElement | null>(null)
+  const zipIconInputRef = useRef<HTMLInputElement | null>(null)
 
   useEffect(() => {
     if (requestedTab != null) {
@@ -513,35 +518,120 @@ export function SettingsModal({
                       e.target.value = ''
                       if (files.length === 0) return
                       void (async () => {
-                        const nextIcons: Partial<Record<IconName, string>> = { ...customIcons }
-                        let matched = 0
-                        let unmatched = 0
-                        for (const file of files) {
-                          const iconName = matchIconNameFromFileName(file.name)
-                          if (iconName === null) {
-                            unmatched += 1
-                            continue
-                          }
-                          try {
-                            nextIcons[iconName] = await rasterizeIconFile(file)
-                            matched += 1
-                          } catch {
-                            unmatched += 1
-                          }
-                        }
-                        if (matched > 0) {
-                          onUpdateCustomIcons?.(nextIcons)
+                        const result = await importCustomIconsFromFiles(files, customIcons)
+                        if (result.matched > 0) {
+                          onUpdateCustomIcons?.(result.icons)
                           onUpdatePrefs({ iconPack: 'custom' })
-                          onNotify?.(`Imported ${matched} custom icon${matched === 1 ? '' : 's'}`)
+                          onNotify?.(
+                            `Imported ${result.matched} custom icon${result.matched === 1 ? '' : 's'}`,
+                          )
                         }
+                        const ignored = result.skipped + result.rejected
                         setIconPackStatus(
-                          unmatched > 0
-                            ? `${matched} matched, ${unmatched} unmatched`
-                            : `${matched} imported`,
+                          ignored > 0
+                            ? `${result.matched} imported (${ignored} skipped)`
+                            : `${result.matched} imported`,
                         )
                       })()
                     }}
                   />
+                  <button
+                    type="button"
+                    className="mini-button"
+                    data-testid="icon-pack-import-folder"
+                    onClick={() => folderIconInputRef.current?.click()}
+                  >
+                    {t('settings.iconPack.importFolder')}
+                  </button>
+                  <input
+                    ref={folderIconInputRef}
+                    className="hidden-input"
+                    type="file"
+                    multiple
+                    {...({ webkitdirectory: '', directory: '' } as Record<string, string>)}
+                    data-testid="icon-pack-folder-input"
+                    onChange={(e) => {
+                      const files = e.target.files ? Array.from(e.target.files) : []
+                      e.target.value = ''
+                      if (files.length === 0) return
+                      void (async () => {
+                        const result = await importCustomIconsFromFiles(files, customIcons)
+                        if (result.matched > 0) {
+                          onUpdateCustomIcons?.(result.icons)
+                          onUpdatePrefs({ iconPack: 'custom' })
+                          onNotify?.(
+                            `Imported ${result.matched} custom icon${result.matched === 1 ? '' : 's'}`,
+                          )
+                        }
+                        const ignored = result.skipped + result.rejected
+                        setIconPackStatus(
+                          ignored > 0
+                            ? `${result.matched} imported (${ignored} skipped)`
+                            : `${result.matched} imported`,
+                        )
+                      })()
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="mini-button"
+                    data-testid="icon-pack-import-zip"
+                    onClick={() => zipIconInputRef.current?.click()}
+                  >
+                    {t('settings.iconPack.importZip')}
+                  </button>
+                  <input
+                    ref={zipIconInputRef}
+                    className="hidden-input"
+                    type="file"
+                    accept=".zip,application/zip"
+                    data-testid="icon-pack-zip-input"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0]
+                      e.target.value = ''
+                      if (!file) return
+                      void (async () => {
+                        try {
+                          const bytes = new Uint8Array(await file.arrayBuffer())
+                          const result = await importCustomIconsFromZip(bytes, customIcons)
+                          if (result.matched > 0) {
+                            onUpdateCustomIcons?.(result.icons)
+                            onUpdatePrefs({ iconPack: 'custom' })
+                            onNotify?.(
+                              `Imported ${result.matched} custom icon${result.matched === 1 ? '' : 's'}`,
+                            )
+                          }
+                          const ignored = result.skipped + result.rejected
+                          setIconPackStatus(
+                            ignored > 0
+                              ? `${result.matched} imported (${ignored} skipped)`
+                              : `${result.matched} imported`,
+                          )
+                        } catch (err) {
+                          const message =
+                            err instanceof Error ? err.message : 'Invalid custom icon archive'
+                          setIconPackStatus(message)
+                          onNotify?.(message)
+                        }
+                      })()
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="mini-button"
+                    data-testid="icon-pack-export-zip"
+                    disabled={Object.keys(customIcons).length === 0}
+                    onClick={() => {
+                      const zipBytes = exportCustomIconsZip(customIcons)
+                      downloadBlob(
+                        new Blob([new Uint8Array(zipBytes)], { type: 'application/zip' }),
+                        'pxlb-custom-icons.zip',
+                      )
+                      onNotify?.('Exported custom icon pack ZIP')
+                    }}
+                  >
+                    {t('settings.iconPack.exportZip')}
+                  </button>
                   <button
                     type="button"
                     className="mini-button"

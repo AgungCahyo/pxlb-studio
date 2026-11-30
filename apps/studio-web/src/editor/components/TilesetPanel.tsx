@@ -757,15 +757,7 @@ export function TilesetPanel({
                   setRenaming(true)
                 }}
               >
-                <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
-                  <path
-                    d="M11.7 2.3a1 1 0 0 1 1.4 0l.6.6a1 1 0 0 1 0 1.4l-7.2 7.2-2.6.6.6-2.6 7.2-7.2z"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.35"
-                    strokeLinejoin="round"
-                  />
-                </svg>
+                <Icon name="edit" />
               </button>
             ) : null}
             {onMergeTileset ? (
@@ -782,16 +774,7 @@ export function TilesetPanel({
                   setMergeModalOpen(true)
                 }}
               >
-                <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
-                  <path
-                    d="M3 4.5h3.2L8 6.8l1.8-2.3H13M8 6.8v5.7M5.7 10.3L8 12.6l2.3-2.3"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.35"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                </svg>
+                <Icon name="merge" />
               </button>
             ) : null}
           </>

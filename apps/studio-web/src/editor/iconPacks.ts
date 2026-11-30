@@ -1,3 +1,4 @@
+import { decodeZipArchive, encodeZipArchive } from './formats'
 import { ICON_NAMES, type IconName } from './icons'
 
 export type IconPackMode = 'default' | 'custom'
@@ -5,6 +6,11 @@ export type CustomIconMap = Partial<Record<IconName, string>>
 
 export const CUSTOM_ICONS_STORAGE_KEY = 'pxlb.studio.customIcons.v1'
 export const CUSTOM_ICON_MAX_EDGE = 64
+export const MAX_ICON_PACK_ENTRIES = 256
+export const MAX_ICON_PACK_FILE_BYTES = 512 * 1024
+export const MAX_ICON_PACK_TOTAL_BYTES = 8 * 1024 * 1024
+
+const RASTER_ICON_EXT_RE = /\.(?:png|jpe?g|webp|gif)$/i
 
 const ICON_NAME_SET = new Set<string>(ICON_NAMES)
 
@@ -61,6 +67,94 @@ export function normalizeCustomIcons(raw: unknown): CustomIconMap {
     }
   }
   return next
+}
+
+export function isSafeIconPackEntryPath(rawPath: string): {
+  readonly safe: boolean
+  readonly skipReason?: 'directory' | 'metadata' | 'unsafe' | 'non-raster'
+  readonly fileName: string
+} {
+  const normalized = rawPath.replace(/\\/g, '/')
+  if (!normalized || /[\x00-\x1f\x7f]/.test(normalized)) {
+    return { safe: false, skipReason: 'unsafe', fileName: '' }
+  }
+  if (normalized.endsWith('/')) {
+    return { safe: false, skipReason: 'directory', fileName: '' }
+  }
+  if (normalized.startsWith('/') || /^[a-z]:/i.test(normalized)) {
+    return { safe: false, skipReason: 'unsafe', fileName: '' }
+  }
+  const segments = normalized.split('/')
+  if (segments.some((seg) => seg === '..' || seg === '.')) {
+    return { safe: false, skipReason: 'unsafe', fileName: '' }
+  }
+  if (segments[0] === '__MACOSX') {
+    return { safe: false, skipReason: 'metadata', fileName: '' }
+  }
+  const base = segments[segments.length - 1] ?? ''
+  if (!base || base.startsWith('._') || base === '.DS_Store') {
+    return { safe: false, skipReason: 'metadata', fileName: base }
+  }
+  if (!RASTER_ICON_EXT_RE.test(base)) {
+    return { safe: false, skipReason: 'non-raster', fileName: base }
+  }
+  return { safe: true, fileName: base }
+}
+
+export function detectRasterMime(bytes: Uint8Array): 'image/png' | 'image/gif' | 'image/jpeg' | 'image/webp' | null {
+  if (
+    bytes.length >= 8 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47
+  ) {
+    return 'image/png'
+  }
+  if (
+    bytes.length >= 6 &&
+    bytes[0] === 0x47 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x38
+  ) {
+    return 'image/gif'
+  }
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return 'image/jpeg'
+  }
+  if (
+    bytes.length >= 12 &&
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  ) {
+    return 'image/webp'
+  }
+  return null
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let bin = ''
+  const CHUNK = 0x8000
+  for (let i = 0; i < bytes.length; i += CHUNK) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + CHUNK))
+  }
+  return btoa(bin)
+}
+
+function base64ToBytes(b64: string): Uint8Array {
+  const bin = atob(b64)
+  const out = new Uint8Array(bin.length)
+  for (let i = 0; i < bin.length; i += 1) {
+    out[i] = bin.charCodeAt(i)
+  }
+  return out
 }
 
 export function matchIconNameFromFileName(fileName: string): IconName | null {
@@ -131,6 +225,9 @@ function loadImageElementFromBlob(blob: Blob): Promise<HTMLImageElement> {
 }
 
 export async function rasterizeIconFile(file: File): Promise<string> {
+  if (file.size > MAX_ICON_PACK_FILE_BYTES * 8) {
+    throw new Error(`Icon file "${file.name}" exceeds maximum size`)
+  }
   let width = 16
   let height = 16
   let drawSource: CanvasImageSource
@@ -170,4 +267,127 @@ export async function rasterizeIconFile(file: File): Promise<string> {
       drawSource.close()
     }
   }
+}
+
+export interface IconPackImportResult {
+  readonly icons: CustomIconMap
+  readonly matched: number
+  readonly skipped: number
+  readonly rejected: number
+}
+
+export async function importCustomIconsFromFiles(
+  files: readonly File[],
+  currentIcons: CustomIconMap,
+  rasterizeFn: (file: File) => Promise<string> = rasterizeIconFile,
+): Promise<IconPackImportResult> {
+  const nextIcons: Partial<Record<IconName, string>> = { ...currentIcons }
+  let matched = 0
+  let skipped = 0
+  let rejected = 0
+  let processed = 0
+
+  for (const file of files) {
+    if (processed >= MAX_ICON_PACK_ENTRIES) {
+      rejected += 1
+      continue
+    }
+    processed += 1
+    const relPath =
+      ((file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name).trim()
+    const pathCheck = isSafeIconPackEntryPath(relPath)
+    if (!pathCheck.safe) {
+      if (pathCheck.skipReason === 'unsafe') rejected += 1
+      else skipped += 1
+      continue
+    }
+    const iconName = matchIconNameFromFileName(pathCheck.fileName)
+    if (iconName === null) {
+      skipped += 1
+      continue
+    }
+    try {
+      const dataUrl = await rasterizeFn(file)
+      if (isSafeCustomIconDataUrl(dataUrl)) {
+        nextIcons[iconName] = dataUrl
+        matched += 1
+      } else {
+        rejected += 1
+      }
+    } catch {
+      rejected += 1
+    }
+  }
+
+  return { icons: nextIcons, matched, skipped, rejected }
+}
+
+export async function importCustomIconsFromZip(
+  zipBytes: Uint8Array,
+  currentIcons: CustomIconMap,
+  rasterizeBytesFn?: (bytes: Uint8Array, fileName: string, mime: string) => Promise<string>,
+): Promise<IconPackImportResult> {
+  const entries = decodeZipArchive(zipBytes, {
+    maxEntries: MAX_ICON_PACK_ENTRIES,
+    maxTotalBytes: MAX_ICON_PACK_TOTAL_BYTES,
+    maxEntryBytes: MAX_ICON_PACK_FILE_BYTES,
+  })
+  const nextIcons: Partial<Record<IconName, string>> = { ...currentIcons }
+  let matched = 0
+  let skipped = 0
+  let rejected = 0
+
+  for (const entry of entries) {
+    const pathCheck = isSafeIconPackEntryPath(entry.name)
+    if (!pathCheck.safe) {
+      if (pathCheck.skipReason === 'unsafe') rejected += 1
+      else if (pathCheck.skipReason !== 'directory' && pathCheck.skipReason !== 'metadata') skipped += 1
+      continue
+    }
+    const iconName = matchIconNameFromFileName(pathCheck.fileName)
+    if (iconName === null) {
+      skipped += 1
+      continue
+    }
+    const mime = detectRasterMime(entry.data)
+    if (mime === null || entry.data.length > MAX_ICON_PACK_FILE_BYTES) {
+      rejected += 1
+      continue
+    }
+    try {
+      let dataUrl: string
+      if (rasterizeBytesFn !== undefined) {
+        dataUrl = await rasterizeBytesFn(entry.data, pathCheck.fileName, mime)
+      } else if (typeof createImageBitmap === 'function' && typeof document !== 'undefined') {
+        const copy = new Uint8Array(entry.data)
+        const file = new File([copy], pathCheck.fileName, { type: mime })
+        dataUrl = await rasterizeIconFile(file)
+      } else {
+        dataUrl = `data:${mime};base64,${bytesToBase64(entry.data)}`
+      }
+      if (isSafeCustomIconDataUrl(dataUrl)) {
+        nextIcons[iconName] = dataUrl
+        matched += 1
+      } else {
+        rejected += 1
+      }
+    } catch {
+      rejected += 1
+    }
+  }
+
+  return { icons: nextIcons, matched, skipped, rejected }
+}
+
+export function exportCustomIconsZip(icons: CustomIconMap): Uint8Array {
+  const normalized = normalizeCustomIcons(icons)
+  const entries = Object.entries(normalized).flatMap(([name, url]) => {
+    if (!isIconName(name) || typeof url !== 'string') return []
+    const match = /^data:image\/(png|webp|gif|jpeg);base64,([A-Za-z0-9+/=]+)$/i.exec(url)
+    if (!match) return []
+    const ext = match[1] === 'jpeg' ? 'jpg' : match[1]!.toLowerCase()
+    const data = base64ToBytes(match[2]!)
+    return [{ name: `images/${name}.${ext}`, data }]
+  })
+  return encodeZipArchive(entries)
 }

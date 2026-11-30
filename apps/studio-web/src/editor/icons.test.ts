@@ -1,8 +1,18 @@
+import { deflateRawSync } from 'node:zlib'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_PREFS, normalizeWorkspacePrefs } from './config/workspaceDefaults'
-import { matchIconNameFromFileName, normalizeCustomIcons, normalizeIconPackMode } from './iconPacks'
+import { decodeZipArchive } from './formats'
+import {
+  exportCustomIconsZip,
+  importCustomIconsFromFiles,
+  importCustomIconsFromZip,
+  isSafeIconPackEntryPath,
+  matchIconNameFromFileName,
+  normalizeCustomIcons,
+  normalizeIconPackMode,
+} from './iconPacks'
 import { ICON_NAMES, ICON_SIZE, Icon, IconPackProvider, iconRects, type IconName } from './icons'
 
 const TOOL_ICONS: readonly IconName[] = [
@@ -23,6 +33,46 @@ function signature(name: IconName): string {
   return iconRects(name)
     .map((cell) => `${cell.x},${cell.y},${cell.width},${cell.height}`)
     .join('|')
+}
+
+function makeDeflateZipEntry(name: string, data: Uint8Array): Uint8Array {
+  const nameBytes = new TextEncoder().encode(name)
+  const compressed = new Uint8Array(deflateRawSync(data))
+  const local = new Uint8Array(30 + nameBytes.length + compressed.length)
+  const lv = new DataView(local.buffer)
+  lv.setUint32(0, 0x04034b50, true)
+  lv.setUint16(4, 20, true)
+  lv.setUint16(8, 8, true) // deflate method 8
+  lv.setUint32(18, compressed.length, true)
+  lv.setUint32(22, data.length, true)
+  lv.setUint16(26, nameBytes.length, true)
+  local.set(nameBytes, 30)
+  local.set(compressed, 30 + nameBytes.length)
+
+  const cd = new Uint8Array(46 + nameBytes.length)
+  const cv = new DataView(cd.buffer)
+  cv.setUint32(0, 0x02014b50, true)
+  cv.setUint16(4, 20, true)
+  cv.setUint16(6, 20, true)
+  cv.setUint16(10, 8, true)
+  cv.setUint32(20, compressed.length, true)
+  cv.setUint32(24, data.length, true)
+  cv.setUint16(28, nameBytes.length, true)
+  cd.set(nameBytes, 46)
+
+  const eocd = new Uint8Array(22)
+  const ev = new DataView(eocd.buffer)
+  ev.setUint32(0, 0x06054b50, true)
+  ev.setUint16(8, 1, true)
+  ev.setUint16(10, 1, true)
+  ev.setUint32(12, cd.length, true)
+  ev.setUint32(16, local.length, true)
+
+  const out = new Uint8Array(local.length + cd.length + eocd.length)
+  out.set(local, 0)
+  out.set(cd, local.length)
+  out.set(eocd, local.length + cd.length)
+  return out
 }
 
 describe('UIW-THM-005 icon pack', () => {
@@ -81,6 +131,99 @@ describe('UIW-THM-005 icon pack', () => {
     expect(normalizeWorkspacePrefs({ ...DEFAULT_PREFS, iconPack: 'broken' as 'default' }).iconPack).toBe(
       'default',
     )
+  })
+
+  it('validates icon pack entry paths against traversal, OS metadata, and non-raster payloads', () => {
+    expect(isSafeIconPackEntryPath('Pixquare/themes/Custom/images/brush.png')).toEqual({
+      safe: true,
+      fileName: 'brush.png',
+    })
+    expect(isSafeIconPackEntryPath('../evil.png')).toEqual({
+      safe: false,
+      skipReason: 'unsafe',
+      fileName: '',
+    })
+    expect(isSafeIconPackEntryPath('/etc/passwd')).toEqual({
+      safe: false,
+      skipReason: 'unsafe',
+      fileName: '',
+    })
+    expect(isSafeIconPackEntryPath('images\\..\\evil.png')).toEqual({
+      safe: false,
+      skipReason: 'unsafe',
+      fileName: '',
+    })
+    expect(isSafeIconPackEntryPath('brush.svg')).toEqual({
+      safe: false,
+      skipReason: 'non-raster',
+      fileName: 'brush.svg',
+    })
+    expect(isSafeIconPackEntryPath('__MACOSX/images/._brush.png')).toEqual({
+      safe: false,
+      skipReason: 'metadata',
+      fileName: '',
+    })
+    expect(isSafeIconPackEntryPath('images/.DS_Store')).toEqual({
+      safe: false,
+      skipReason: 'metadata',
+      fileName: '.DS_Store',
+    })
+  })
+
+  it('imports Files-folder icons via webkitRelativePath and skips OS metadata cleanly', async () => {
+    const brushFile = Object.assign(new File([new Uint8Array([137, 80, 78, 71])], 'brush.png', { type: 'image/png' }), {
+      webkitRelativePath: 'Pixquare/themes/Custom/images/brush.png',
+    })
+    const dsStoreFile = Object.assign(new File([new Uint8Array([0])], '.DS_Store'), {
+      webkitRelativePath: 'Pixquare/themes/Custom/images/.DS_Store',
+    })
+    const svgFile = Object.assign(new File([new TextEncoder().encode('<svg/>')], 'eraser.svg', { type: 'image/svg+xml' }), {
+      webkitRelativePath: 'Pixquare/themes/Custom/images/eraser.svg',
+    })
+    const result = await importCustomIconsFromFiles(
+      [brushFile, dsStoreFile, svgFile],
+      {},
+      async (file) => `data:image/png;base64,${Buffer.from(file.name).toString('base64')}`,
+    )
+    expect(result.matched).toBe(1)
+    expect(result.skipped).toBe(2)
+    expect(result.rejected).toBe(0)
+    expect(result.icons.brush).toMatch(/^data:image\/png;base64,/)
+    expect(result.icons.eraser).toBeUndefined()
+  })
+
+  it('exports and re-imports ZIP icon packs, including raw-deflate entries and malformed rejections', async () => {
+    const validPngBytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13])
+    const pngUrl = `data:image/png;base64,${Buffer.from(validPngBytes).toString('base64')}`
+
+    const exportedZip = exportCustomIconsZip({ brush: pngUrl, edit: pngUrl })
+    const decodedEntries = decodeZipArchive(exportedZip)
+    expect(decodedEntries.map((entry) => entry.name).sort()).toEqual([
+      'images/brush.png',
+      'images/edit.png',
+    ])
+
+    const reimported = await importCustomIconsFromZip(exportedZip, {})
+    expect(reimported.matched).toBe(2)
+    expect(reimported.icons.brush).toBe(pngUrl)
+    expect(reimported.icons.edit).toBe(pngUrl)
+
+    // Raw RFC-1951 deflate ZIP entry (standard OS-created compressed ZIP archive)
+    const deflatedZip = makeDeflateZipEntry('Custom/images/merge.png', validPngBytes)
+    const reimportedDeflated = await importCustomIconsFromZip(deflatedZip, {})
+    expect(reimportedDeflated.matched).toBe(1)
+    expect(reimportedDeflated.icons.merge).toBe(pngUrl)
+
+    // Corrupt/fake-extension PNG header should be rejected cleanly
+    const fakePngZip = makeDeflateZipEntry('images/brush.png', new TextEncoder().encode('<svg/>'))
+    const fakeResult = await importCustomIconsFromZip(fakePngZip, {})
+    expect(fakeResult.matched).toBe(0)
+    expect(fakeResult.rejected).toBe(1)
+
+    // Entry cap enforcement in decodeZipArchive
+    expect(() =>
+      decodeZipArchive(exportedZip, { maxEntries: 1 }),
+    ).toThrow(/maximum entry count/i)
   })
 
   it('renders custom raster images inside IconPackProvider when mode is custom and falls back to SVG', () => {

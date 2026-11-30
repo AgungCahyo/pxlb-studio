@@ -1002,32 +1002,58 @@ export const CURATED_LOSPEC_PALETTES: readonly LospecPaletteEntry[] = [
   },
 ]
 
-export async function fetchLospecPalette(slugInput: string): Promise<LospecPaletteEntry> {
+export async function fetchLospecPalette(
+  slugInput: string,
+  options?: { readonly signal?: AbortSignal },
+): Promise<LospecPaletteEntry> {
+  const signal = options?.signal
+  if (signal?.aborted) {
+    throw new DOMException('Lospec fetch aborted', 'AbortError')
+  }
   const slug = slugInput
     .trim()
     .toLowerCase()
     .replace(/^https?:\/\/lospec\.com\/palette-list\//, '')
+    .replace(/\.json$/i, '')
     .replace(/[^a-z0-9-]+/g, '-')
     .replace(/^-+|-+$/g, '')
-  if (!slug) throw new Error('Enter a Lospec palette slug (e.g. endesga-32)')
+  if (!slug || !/^[a-z0-9-]+$/.test(slug)) {
+    throw new Error('Enter a Lospec palette slug (e.g. endesga-32)')
+  }
   const curated = CURATED_LOSPEC_PALETTES.find((p) => p.slug === slug)
   try {
-    const res = await fetch(`https://lospec.com/palette-list/${slug}.json`)
+    const res = await fetch(`https://lospec.com/palette-list/${encodeURIComponent(slug)}.json`, {
+      signal,
+    })
+    if (signal?.aborted) {
+      throw new DOMException('Lospec fetch aborted', 'AbortError')
+    }
     if (!res.ok) {
       if (curated) return curated
       throw new Error(`Palette "${slug}" not found on Lospec`)
     }
-    const data = (await res.json()) as { name?: string; author?: string; colors?: string[] }
+    const data = (await res.json()) as { name?: string; author?: string; colors?: unknown[] }
+    if (signal?.aborted) {
+      throw new DOMException('Lospec fetch aborted', 'AbortError')
+    }
     const rawColors = Array.isArray(data.colors) ? data.colors : []
-    const normalized = ['#ffffff', ...rawColors.map((c) => (c.startsWith('#') ? c : `#${c}`).toLowerCase())]
+    const validHex = rawColors.flatMap((c) => {
+      if (typeof c !== 'string') return []
+      const cleaned = c.trim().replace(/^#/, '').toLowerCase()
+      return /^[0-9a-f]{6}$/.test(cleaned) ? [`#${cleaned}`] : []
+    })
+    const normalized = ['#ffffff', ...validHex]
     const deduped = [...new Set(normalized)].slice(0, 256)
     return {
       slug,
-      name: data.name ?? slug,
-      author: data.author ?? 'Lospec',
+      name: typeof data.name === 'string' && data.name.trim() ? data.name.trim() : slug,
+      author: typeof data.author === 'string' && data.author.trim() ? data.author.trim() : 'Lospec',
       colors: deduped,
     }
   } catch (err) {
+    if (signal?.aborted || (err instanceof Error && err.name === 'AbortError')) {
+      throw err instanceof Error ? err : new DOMException('Lospec fetch aborted', 'AbortError')
+    }
     if (curated) return curated
     throw err instanceof Error ? err : new Error('Failed to fetch Lospec palette')
   }

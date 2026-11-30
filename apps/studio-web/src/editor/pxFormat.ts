@@ -153,16 +153,12 @@ const DIST_EXTRA = [
 ]
 const CL_ORDER = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15]
 
-/** Decompress RFC 1950 zlib stream (stored, fixed Huffman, and dynamic Huffman). */
-export function zlibDecompress(src: Uint8Array): Uint8Array {
-  if (src.length < 6) throw new Error('Invalid zlib stream: too short')
-  const cmf = src[0]!
-  const flg = src[1]!
-  if ((cmf & 0x0f) !== 8 || ((cmf << 8) | flg) % 31 !== 0) {
-    throw new Error('Invalid zlib header')
-  }
-  const hasFdict = (flg & 0x20) !== 0
-  let bytePos = hasFdict ? 6 : 2
+export function deflateRawDecompress(
+  src: Uint8Array,
+  startOffset = 0,
+  maxBytes = 64 * 1024 * 1024,
+): Uint8Array {
+  let bytePos = startOffset
   let bitBuf = 0
   let bitCount = 0
 
@@ -207,6 +203,13 @@ export function zlibDecompress(src: Uint8Array): Uint8Array {
   }
 
   const out: number[] = []
+  const pushByte = (b: number) => {
+    if (out.length >= maxBytes) {
+      throw new Error('Deflate stream exceeds maximum allowed size')
+    }
+    out.push(b)
+  }
+
   let bfinal = 0
   while (bfinal === 0) {
     bfinal = readBits(1)
@@ -219,7 +222,7 @@ export function zlibDecompress(src: Uint8Array): Uint8Array {
       bytePos += 4
       if ((len ^ 0xffff) !== nlen) throw new Error('Corrupt stored block length')
       if (bytePos + len > src.length) throw new Error('Truncated stored block data')
-      for (let i = 0; i < len; i += 1) out.push(src[bytePos++]!)
+      for (let i = 0; i < len; i += 1) pushByte(src[bytePos++]!)
     } else if (btype === 1 || btype === 2) {
       let litTree = FIXED_LIT_TREE
       let distTree = FIXED_DIST_TREE
@@ -258,7 +261,7 @@ export function zlibDecompress(src: Uint8Array): Uint8Array {
       while (true) {
         const sym = decodeSymbol(litTree)
         if (sym < 256) {
-          out.push(sym)
+          pushByte(sym)
         } else if (sym === 256) {
           break
         } else {
@@ -274,7 +277,7 @@ export function zlibDecompress(src: Uint8Array): Uint8Array {
           const distance = DIST_BASE[distSym]! + readBits(DIST_EXTRA[distSym]!)
           for (let i = 0; i < length; i += 1) {
             const ref = out.length - distance
-            out.push(ref >= 0 ? out[ref]! : 0)
+            pushByte(ref >= 0 ? out[ref]! : 0)
           }
         }
       }
@@ -284,6 +287,18 @@ export function zlibDecompress(src: Uint8Array): Uint8Array {
   }
 
   return new Uint8Array(out)
+}
+
+/** Decompress RFC 1950 zlib stream (stored, fixed Huffman, and dynamic Huffman). */
+export function zlibDecompress(src: Uint8Array): Uint8Array {
+  if (src.length < 6) throw new Error('Invalid zlib stream: too short')
+  const cmf = src[0]!
+  const flg = src[1]!
+  if ((cmf & 0x0f) !== 8 || ((cmf << 8) | flg) % 31 !== 0) {
+    throw new Error('Invalid zlib header')
+  }
+  const hasFdict = (flg & 0x20) !== 0
+  return deflateRawDecompress(src, hasFdict ? 6 : 2)
 }
 
 // ============================================================================

@@ -13,7 +13,7 @@ import {
   type TagDirection,
 } from '@pxlb/document'
 import { hexToRgb, rgbToHex } from './model'
-import { zlibCompress, zlibDecompress } from './pxFormat'
+import { deflateRawDecompress, zlibCompress, zlibDecompress } from './pxFormat'
 
 const makeFmtId = createIdFactory('fmt')
 
@@ -833,8 +833,17 @@ export function encodeZipArchive(entries: readonly ZipArchiveEntry[]): Uint8Arra
   return out
 }
 
-export function decodeZipArchive(bytes: Uint8Array): ZipArchiveEntry[] {
+export interface ZipDecodeLimits {
+  readonly maxEntries?: number
+  readonly maxTotalBytes?: number
+  readonly maxEntryBytes?: number
+}
+
+export function decodeZipArchive(bytes: Uint8Array, limits?: ZipDecodeLimits): ZipArchiveEntry[] {
   if (bytes.length < 22) throw new Error('Invalid ZIP archive: too short')
+  const maxEntries = limits?.maxEntries ?? 1024
+  const maxTotalBytes = limits?.maxTotalBytes ?? 64 * 1024 * 1024
+  const maxEntryBytes = limits?.maxEntryBytes ?? 16 * 1024 * 1024
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   let eocdOffset = -1
   const minSearch = Math.max(0, bytes.length - 22 - 65535)
@@ -847,32 +856,56 @@ export function decodeZipArchive(bytes: Uint8Array): ZipArchiveEntry[] {
   if (eocdOffset < 0) throw new Error('Invalid ZIP archive: missing EOCD')
 
   const totalEntries = view.getUint16(eocdOffset + 10, true)
+  if (totalEntries > maxEntries) {
+    throw new Error(`ZIP archive exceeds maximum entry limit (${maxEntries})`)
+  }
   const cdOffset = view.getUint32(eocdOffset + 16, true)
+  if (cdOffset > eocdOffset) throw new Error('Invalid ZIP archive: corrupt central directory offset')
   const entries: ZipArchiveEntry[] = []
   let pos = cdOffset
+  let totalDecompressed = 0
 
-  for (let i = 0; i < totalEntries && pos + 46 <= bytes.length; i += 1) {
+  for (let i = 0; i < totalEntries && pos + 46 <= eocdOffset; i += 1) {
     if (view.getUint32(pos, true) !== 0x02014b50) {
       throw new Error('Invalid ZIP archive: corrupt central directory entry')
     }
     const method = view.getUint16(pos + 10, true)
     const expectedCrc = view.getUint32(pos + 16, true)
     const compSize = view.getUint32(pos + 20, true)
+    const uncompSize = view.getUint32(pos + 24, true)
     const nameLen = view.getUint16(pos + 28, true)
     const extraLen = view.getUint16(pos + 30, true)
     const commentLen = view.getUint16(pos + 32, true)
     const localHeaderOff = view.getUint32(pos + 42, true)
+    if (pos + 46 + nameLen + extraLen + commentLen > eocdOffset) {
+      throw new Error('Invalid ZIP archive: truncated central directory entry')
+    }
     const name = dec.decode(bytes.subarray(pos + 46, pos + 46 + nameLen))
     pos += 46 + nameLen + extraLen + commentLen
 
+    if (method !== 0 && method !== 8) {
+      throw new Error(`Unsupported ZIP compression method (${method}) for ${name}`)
+    }
+    if (uncompSize > maxEntryBytes || totalDecompressed + uncompSize > maxTotalBytes) {
+      throw new Error(`ZIP archive exceeds decompressed size limit for ${name}`)
+    }
     if (localHeaderOff + 30 > bytes.length || view.getUint32(localHeaderOff, true) !== 0x04034b50) {
       throw new Error(`Invalid ZIP archive: missing local header for ${name}`)
     }
     const localNameLen = view.getUint16(localHeaderOff + 26, true)
     const localExtraLen = view.getUint16(localHeaderOff + 28, true)
     const dataStart = localHeaderOff + 30 + localNameLen + localExtraLen
+    if (dataStart + compSize > bytes.length) {
+      throw new Error(`Invalid ZIP archive: truncated payload for ${name}`)
+    }
     const rawData = bytes.subarray(dataStart, dataStart + compSize)
-    const data = method === 8 ? zlibDecompress(rawData) : new Uint8Array(rawData)
+    const remainingBudget = Math.min(maxEntryBytes, maxTotalBytes - totalDecompressed)
+    const data =
+      method === 8 ? deflateRawDecompress(rawData, 0, remainingBudget) : new Uint8Array(rawData)
+    if (data.length > remainingBudget) {
+      throw new Error(`ZIP archive exceeds decompressed size limit for ${name}`)
+    }
+    totalDecompressed += data.length
     if (crc32(data) !== expectedCrc) {
       throw new Error(`Invalid ZIP archive: CRC mismatch for ${name}`)
     }

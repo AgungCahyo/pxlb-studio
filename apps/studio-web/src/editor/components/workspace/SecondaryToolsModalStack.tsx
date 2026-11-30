@@ -1,4 +1,5 @@
 import {
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -94,6 +95,7 @@ import {
 } from '../../tileset'
 import { SymmetryPanel } from '../FloatingPanels'
 import { ColorPickerModal } from '../ColorPickerModal'
+import { closeActiveColorFields, onAnyColorFieldOpen } from '../StudioColorField'
 import { GalleryOverlay } from '../GalleryOverlay'
 import { ExportModal } from '../ExportModal'
 import { AdditionalToolsModal, type AdditionalToolTab } from '../AdditionalToolsModal'
@@ -572,6 +574,18 @@ export function SecondaryToolsModalStack({
     )
     remember(handleUndo)
   }
+
+  useEffect(() => {
+    if (colorPickerOpen) {
+      closeActiveColorFields()
+    }
+  }, [colorPickerOpen])
+
+  useEffect(() => {
+    return onAnyColorFieldOpen(() => {
+      setColorPickerOpen(false)
+    })
+  }, [setColorPickerOpen])
 
   return (
     <>
