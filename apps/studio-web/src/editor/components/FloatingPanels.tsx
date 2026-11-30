@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
 import type { PaletteArrangement } from '@pxlb/document'
 import { Icon } from '../icons'
+import { NumericInput } from '../input/NumericInput'
 import {
   PALETTE_PRESETS,
   generateColorRamp,
@@ -1182,20 +1183,19 @@ export function PalettePanel({
               <>
                 <label className="ctx-num-pair">
                   <span>Cols</span>
-                  <input
-                    type="number"
+                  <NumericInput
                     data-testid="palette-grid-cols"
                     min={MIN_PALETTE_COLUMNS}
                     max={MAX_PALETTE_COLUMNS}
+                    aria-label="Palette columns"
                     value={resolvedColumns}
-                    onChange={(e) => {
-                      const cols = clampPaletteColumns(Number(e.target.value))
+                    onCommit={(columns) =>
                       onApplyPlacement?.({
                         arrangement: 'anywhere',
-                        columns: cols,
+                        columns,
                         layoutSlots: effectiveSlots,
                       })
-                    }}
+                    }
                   />
                 </label>
                 <button
@@ -1283,13 +1283,12 @@ export function PalettePanel({
               value={rampEnd}
               onChange={(e) => setRampEnd(e.target.value)}
             />
-            <input
-              type="number"
+            <NumericInput
               min={3}
               max={10}
               aria-label="Ramp steps"
               value={rampSteps}
-              onChange={(e) => setRampSteps(Math.max(3, Math.min(10, Number(e.target.value) || 5)))}
+              onCommit={setRampSteps}
             />
             <button
               type="button"
@@ -1305,13 +1304,12 @@ export function PalettePanel({
           {onReduceColors !== undefined ? (
             <div className="ramp-row">
               <span>Reduce</span>
-              <input
-                type="number"
+              <NumericInput
                 min={2}
                 max={128}
                 aria-label="Target color count"
                 value={reduceTarget}
-                onChange={(e) => setReduceTarget(Math.max(2, Math.min(128, Number(e.target.value) || 16)))}
+                onCommit={setReduceTarget}
               />
               <button
                 type="button"
@@ -1530,16 +1528,13 @@ export function PalettePanel({
                         >
                           -
                         </button>
-                        <input
-                          type="number"
+                        <NumericInput
                           data-testid="palette-placement-cols-input"
                           aria-label="Palette column count"
                           min={MIN_PALETTE_COLUMNS}
                           max={MAX_PALETTE_COLUMNS}
                           value={draftColumns}
-                          onChange={(e) =>
-                            setDraftColumns(clampPaletteColumns(Number(e.target.value)))
-                          }
+                          onCommit={setDraftColumns}
                         />
                         <button
                           type="button"
@@ -1983,14 +1978,12 @@ export function SymmetryPanel({
                   <option value="mirror">Mirror</option>
                   <option value="rotate">Rotate</option>
                 </select>
-                <input
-                  type="number"
+                <NumericInput
                   className="angle-input"
+                  integer={false}
                   aria-label="Symmetry angle"
                   value={group.angle}
-                  onChange={(e) =>
-                    onUpdateGroup(group.id, { angle: Number(e.target.value) || 0 })
-                  }
+                  onCommit={(angle) => onUpdateGroup(group.id, { angle })}
                 />
               </div>
             </div>

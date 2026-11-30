@@ -3,7 +3,8 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } f
 import { Icon } from '../icons'
 import { extractDroppedImageFiles } from '../imageDrop'
 import { PALETTE_PRESETS } from '../model'
-import { canvasLimitMessage, canvasSizeWithinLimit, currentMaxCanvasEdge } from '../canvasLimits'
+import { CANVAS_MIN_EDGE, canvasLimitMessage, canvasSizeWithinLimit, currentMaxCanvasEdge } from '../canvasLimits'
+import { evaluateNumericDraft } from '../input/numericDraft'
 import {
   countGalleryFolderItems,
   isGalleryFolderDescendant,
@@ -587,7 +588,10 @@ export function GalleryOverlay({
             <label>
               Width
               <input
+                className="numeric-input"
                 inputMode="numeric"
+                autoComplete="off"
+                aria-label="New artwork width"
                 value={width}
                 onChange={(e) => setWidth(e.target.value)}
               />
@@ -595,7 +599,10 @@ export function GalleryOverlay({
             <label>
               Height
               <input
+                className="numeric-input"
                 inputMode="numeric"
+                autoComplete="off"
+                aria-label="New artwork height"
                 value={height}
                 onChange={(e) => setHeight(e.target.value)}
               />
@@ -648,15 +655,23 @@ export function GalleryOverlay({
               type="button"
               className="button button-accent"
               onClick={() => {
-                const w = Number(width)
-                const h = Number(height)
                 const maxEdge = currentMaxCanvasEdge()
-                if (!canvasSizeWithinLimit(w, h, maxEdge)) {
+                const w = evaluateNumericDraft(width, { min: CANVAS_MIN_EDGE, max: maxEdge, integer: true })
+                const h = evaluateNumericDraft(height, { min: CANVAS_MIN_EDGE, max: maxEdge, integer: true })
+                if (!w.ok) {
+                  setCanvasError(w.message)
+                  return
+                }
+                if (!h.ok) {
+                  setCanvasError(h.message)
+                  return
+                }
+                if (!canvasSizeWithinLimit(w.value, h.value, maxEdge)) {
                   setCanvasError(canvasLimitMessage(maxEdge))
                   return
                 }
                 setCanvasError(null)
-                onCreateNew(title.trim() || 'Untitled', w, h, paletteKey, colorMode)
+                onCreateNew(title.trim() || 'Untitled', w.value, h.value, paletteKey, colorMode)
                 setCreating(false)
               }}
             >

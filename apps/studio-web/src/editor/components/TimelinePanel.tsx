@@ -13,6 +13,7 @@ import {
 } from '@pxlb/document'
 import { formatDisplayIndex } from '../config/workspaceDefaults'
 import { Icon } from '../icons'
+import { NumericInput } from '../input/NumericInput'
 import {
   flattenVisibleLayerTree,
   hasActiveLayerFx,
@@ -1516,18 +1517,14 @@ export function TimelinePanel({
 
               {activeFrame !== undefined ? (
                 <label className="frame-duration-label" title="Frame duration (ms)">
-                  <input
-                    type="number"
+                  <NumericInput
                     min={20}
                     max={5000}
                     step={10}
                     aria-label="Frame duration ms"
                     value={activeFrame.durationMs}
-                    onChange={(e) =>
-                      onChangeFrameDuration(
-                        effectiveSelectedFrameIds,
-                        Math.max(20, Math.min(5000, Number(e.target.value) || 100)),
-                      )
+                    onCommit={(durationMs) =>
+                      onChangeFrameDuration(effectiveSelectedFrameIds, durationMs)
                     }
                   />
                   <span>ms</span>

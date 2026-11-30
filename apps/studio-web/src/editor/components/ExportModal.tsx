@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { Icon } from '../icons'
+import { NumericInput } from '../input/NumericInput'
 import type {
   AnimationExportDirection,
   ImageExportFormat,
@@ -283,12 +284,12 @@ export function ExportModal({
               {sheetLayout === 'grid' ? (
                 <label className="select-row">
                   <span>Columns</span>
-                  <input
-                    type="number"
+                  <NumericInput
                     min={1}
                     max={32}
+                    aria-label="Sprite sheet columns"
                     value={sheetColumns}
-                    onChange={(e) => setSheetColumns(Math.max(1, Number(e.target.value) || 4))}
+                    onCommit={setSheetColumns}
                   />
                 </label>
               ) : null}
@@ -306,19 +307,19 @@ export function ExportModal({
               <label className="select-row">
                 <span>Outer / Inner Spacing</span>
                 <div className="layer-props-pair">
-                  <input
-                    type="number"
+                  <NumericInput
                     min={0}
                     max={32}
+                    aria-label="Outer spacing"
                     value={outerPadding}
-                    onChange={(e) => setOuterPadding(Math.max(0, Number(e.target.value) || 0))}
+                    onCommit={setOuterPadding}
                   />
-                  <input
-                    type="number"
+                  <NumericInput
                     min={0}
                     max={32}
+                    aria-label="Inner spacing"
                     value={innerPadding}
-                    onChange={(e) => setInnerPadding(Math.max(0, Number(e.target.value) || 0))}
+                    onCommit={setInnerPadding}
                   />
                 </div>
               </label>
@@ -380,19 +381,19 @@ export function ExportModal({
                   <label className="select-row">
                     <span>Import Slice Size (W × H)</span>
                     <div className="layer-props-pair">
-                      <input
-                        type="number"
+                      <NumericInput
                         min={4}
                         max={256}
+                        aria-label="Import slice width"
                         value={sliceW}
-                        onChange={(e) => setSliceW(Math.max(4, Number(e.target.value) || docWidth))}
+                        onCommit={setSliceW}
                       />
-                      <input
-                        type="number"
+                      <NumericInput
                         min={4}
                         max={256}
+                        aria-label="Import slice height"
                         value={sliceH}
-                        onChange={(e) => setSliceH(Math.max(4, Number(e.target.value) || docHeight))}
+                        onCommit={setSliceH}
                       />
                     </div>
                   </label>
@@ -448,19 +449,19 @@ export function ExportModal({
               <label className="select-row">
                 <span>Frame Range</span>
                 <div className="layer-props-pair">
-                  <input
-                    type="number"
+                  <NumericInput
                     min={1}
-                    max={frameCount}
-                    value={Math.min(gifFrom, frameCount)}
-                    onChange={(e) => setGifFrom(Math.max(1, Math.min(frameCount, Number(e.target.value) || 1)))}
+                    max={Math.max(1, frameCount)}
+                    aria-label="GIF from frame"
+                    value={Math.min(gifFrom, Math.max(1, frameCount))}
+                    onCommit={setGifFrom}
                   />
-                  <input
-                    type="number"
+                  <NumericInput
                     min={1}
-                    max={frameCount}
-                    value={Math.min(gifTo, frameCount)}
-                    onChange={(e) => setGifTo(Math.max(1, Math.min(frameCount, Number(e.target.value) || frameCount)))}
+                    max={Math.max(1, frameCount)}
+                    aria-label="GIF to frame"
+                    value={Math.min(gifTo, Math.max(1, frameCount))}
+                    onCommit={setGifTo}
                   />
                 </div>
               </label>

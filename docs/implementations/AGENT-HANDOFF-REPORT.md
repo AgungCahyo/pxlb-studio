@@ -2,6 +2,7 @@
 
 **Report Date:** 2026-11-30  
 **Latest verified feature:** `FIO-FMT-005`  
+**Latest session:** Compact & responsive workspace optimization (no feature ID; `FIO-EXP-009` was not started)  
 **Audit Scope:** Read-only repository verification prior to resuming feature implementation.  
 **Rule Applied:** Documented claims are explicitly separated from independently verified facts observed in source code, configuration, and command runs.
 
@@ -294,5 +295,85 @@ All commands below were executed directly after completing `GAL-TLM-002`:
 - `FIO-FMT-005` (`.pxtl` timelapse stream) is `VERIFIED`. This session: `npm run typecheck` pass, `npm test` **30 files / 238 tests** pass, Playwright `FIO-FMT-005` pass. Full `npm run test:e2e` was not re-run.
 
 ### Next Logical Feature Implementation Tasks
-1. **`FIO-EXP-009` — Animated container export (`P1`, `PENDING`)**: Dependencies `FIO-EXP-001` and `ANI-TAG-001` are implemented. GIF, APNG, and MOV export is the next pending export feature with resolved dependencies. `GAL-TLM-003` still waits on `FIO-EXP-008`, and those two depend on each other.
-2. **`FIO-ECO-001` — URL deep link for a new file (`P1`, `PENDING`)**: Dependencies `FIO-IMP-001` and `CLR-IMP-001` are implemented.
+1. **Compact workspace (this session, done):** Phone and tablet chrome was reduced before `FIO-EXP-009`. See section I and `docs/implementations/COMPACT-WORKSPACE.md`.
+2. **`FIO-EXP-009` — Animated container export (`P1`, `PENDING`)**: Dependencies `FIO-EXP-001` and `ANI-TAG-001` are implemented. GIF, APNG, and MOV export is the next pending export feature with resolved dependencies. `GAL-TLM-003` still waits on `FIO-EXP-008`, and those two depend on each other.
+3. **`FIO-ECO-001` — URL deep link for a new file (`P1`, `PENDING`)**: Dependencies `FIO-IMP-001` and `CLR-IMP-001` are implemented.
+
+---
+
+## I. Compact & Responsive Workspace (2026-11-30)
+
+This session did not implement `FIO-EXP-009`. The feature tracker was not changed because this optimization has no tracker ID.
+
+### Problems identified in the existing CSS
+
+- At `max-width: 820px`, `.top-hud` wrapped the toolbox onto a second row (`height: auto`, `order: 2`), so the tool strip sat above the canvas.
+- At `max-width: 620px`, gesture, palette, and timeline stayed open and stacked. The dock was lifted `46px` for corner toggles, while `.viewport` padding-bottom was a fixed `156px`. The stacked dock (`max-height: min(46vh, 280px)` plus that lift) was taller than the reserved padding, so the dock competed with the canvas.
+- Phone rail `max-height: calc(100% - 388px)` assumed that tall dock even when the panels were shorter.
+- `@media (max-height: 540px)` also matched narrow landscape phones and raised `--dock-base-height` back to `118px`. It is now limited to `min-width: 621px`, matching the earlier `740px` fix.
+- Preview starts open in `useToolAndWorkspaceState` and floats over the canvas. On a fresh load at `max-width: 620px` it now starts closed. Resizing a wide window down does not auto-close it. At `<=620px` the preview window is capped at `112px` / `28vh`.
+
+### Changes
+
+- `apps/studio-web/src/styles.css`: single-row scrolling HUD at `<=820px`; phone dock heights use `clamp` and `--dock-effective-height` for canvas padding and rails; corner toggles sit in the `40px` status row at `<=620px`; settings, new-document, more-tools, and the color picker are `position: fixed` inside the viewport; landscape phones (`<=700×420`) place gesture, palette, and timeline on one dock row.
+- `apps/studio-web/src/editor/state/useToolAndWorkspaceState.ts`: preview starts closed when the first viewport is `max-width: 620px`.
+- `apps/studio-web/e2e/compact-workspace.spec.ts`: geometry across the requested viewports, plus paint, tool, layer, frame, palette, settings, color picker, and preview checks at `390×844`.
+- Desktop rules above `820px` were left in place. `1280×720` still uses the existing short-height dock.
+
+### Viewports measured
+
+Playwright (`channel: chrome`, headless) loaded the editor and read bounding boxes. Overflow was `0` at every size. The canvas center hit `editor-canvas`. Canvas bottom stayed above the dock (`gap` is dock top minus canvas bottom).
+
+| Viewport | Canvas | Dock height | HUD height | Gap above dock |
+|---|---|---|---|---|
+| 320×568 | 192×192 | 220 | 40 | 33 |
+| 568×320 | 112×112 | 108 | 36 | 6 |
+| 375×667 | 256×256 | 225 | 40 | 48 |
+| 667×375 | 160×160 | 108 | 36 | 18 |
+| 390×844 | 272×272 | 244 | 40 | 119 |
+| 844×390 | 144×144 | 118 | 42 | 27 |
+| 430×932 | 304×304 | 244 | 40 | 147 |
+| 932×430 | 192×192 | 118 | 42 | 23 |
+| 768×1024 | 384×384 | 128 | 44 | 218 |
+| 1024×768 | 384×384 | 170 | 40 | 69 |
+| 1280×720 | 384×384 | 146 | 40 | 59 |
+| 1440×900 | 384×384 | 170 | 40 | 135 |
+
+On portrait phones the fitted canvas is the full square that fits between the single tool row and the dock. These numbers are for the default open gesture, palette, and timeline panels. There is no paired before-screenshot from this session; the overlap risk is from the previous fixed `156px` padding versus the stacked dock.
+
+### Interactions tested
+
+At `390×844` (Playwright `compact-workspace.spec.ts`): brush/eraser selection, one red pixel at `(4,4)`, add layer, collapse/expand layers, add frame, collapse/expand palette and pick swatch 2, settings dialog inside the viewport, color picker inside the viewport, preview toggle inside the viewport. Preview was hidden on first load at that width.
+
+Layout regressions that also passed: shell placement, collapsible modules, dock resize at `1280×720` and `768×1024`, overflow at `1280×720` / `768×1024` / `375×667`, `UIW-LAY-009`, `UIW-LAY-010`, `UIW-LAY-011`, and `e2e/panel-interactions.spec.ts` (3 tests).
+
+### Test results
+
+| Check | Result |
+|---|---|
+| `npm run typecheck` | Pass |
+| `npm test` | 30 files, 238 tests passed |
+| `npm run build` | Pass (existing chunk-size warning, JS ~1,009 kB) |
+| Compact + layout Playwright listed above | 9 passed |
+| Full `npm run test:e2e` | Not re-run |
+
+### Remaining responsive issues
+
+- `568×320` and `667×375` keep a short canvas (`112` and `160` CSS pixels) because the status row, tool row, and dock share a short edge. They do not overlap.
+- Phone palette and gesture bodies are one short scrolling region (`clamp(88px, 14vh, 112px)`). Gesture swipe distance was not separately exercised.
+- A physical touch device was not used. Playwright supplied mouse clicks and layout boxes.
+- Wide-to-narrow resize leaves preview open until the user closes it.
+
+### Follow-up: palette header and timeline buttons (same day)
+
+Dragging the palette narrower, or shrinking the window through the `1080px` and `820px` dock rules, did not change the header or toolbar. Those rules replaced `--palette-width` / `--gesture-width` with fixed tracks (`156–192px`, `136–168px`, timeline `minmax(250px, 1fr)`), and `.dock-head` / `.timeline-toolbar` kept a content minimum, so buttons were clipped or drawn past the panel.
+
+The dock tracks now shrink with `minmax(0, …)` and still follow the resize variables. The palette header scrolls its action buttons inside the panel and hides the "Palette" label under a `200px` container. The timeline toolbar is constrained to the panel width; a bottom timeline scrolls its buttons, and a side timeline wraps them. `compact-workspace.spec.ts` checks that the header and toolbar stay inside their panels at the same viewports, and that a palette-handle drag at `1280×720` narrows the panel without letting the header spill.
+
+## J. Numeric input drafts (2026-11-30)
+
+Fields that clamped in `onChange` (`Math.max` / `Math.min`, or `Number(value) || fallback`) replaced a first digit such as `1` before the user could finish `16`. Canvas create and resize now keep the typed text until Create, Apply, Enter, or blur. Other constrained fields use `NumericInput`, which commits only a value that already passes `evaluateNumericDraft`. Invalid drafts stay out of the document. Details and exceptions are in `docs/implementations/NUMERIC-INPUT.md`.
+
+## K. Stroke stabilizer rail control (2026-11-30)
+
+The brush stabilizer was a native range in the 36px context rail (`0–100`, step `5`, default `0` from `useSyncedState`). The engine still clamps the smoothing factor at 95 and was not changed. The rail now shows an `St` trigger with the current value. The slider and percent readout open in a fixed popover that stays inside the viewport, including a 320px-wide window. Switching away from the brush and back keeps the value.

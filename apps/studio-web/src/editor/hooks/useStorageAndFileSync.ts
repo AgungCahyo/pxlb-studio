@@ -16,7 +16,8 @@ import {
   type Point,
 } from '../model'
 import { withDocumentStats } from '../stats'
-import { canvasLimitMessage, canvasSizeWithinLimit, currentMaxCanvasEdge } from '../canvasLimits'
+import { CANVAS_MIN_EDGE, canvasLimitMessage, canvasSizeWithinLimit, currentMaxCanvasEdge } from '../canvasLimits'
+import { evaluateNumericDraft } from '../input/numericDraft'
 import type { LineCurveSession, LinePolylineSession, TransformSession } from '../config/workspaceDefaults'
 import { downloadBlob, exportFilename } from '../export'
 import {
@@ -335,17 +336,33 @@ export function useStorageAndFileSync({
   }
 
   function handleCreateDocument(draft: NewDocumentDraft): void {
-    const nextWidth = Number(draft.width)
-    const nextHeight = Number(draft.height)
     const maxEdge = currentMaxCanvasEdge()
-    if (!canvasSizeWithinLimit(nextWidth, nextHeight, maxEdge)) {
+    const nextWidth = evaluateNumericDraft(draft.width, {
+      min: CANVAS_MIN_EDGE,
+      max: maxEdge,
+      integer: true,
+    })
+    const nextHeight = evaluateNumericDraft(draft.height, {
+      min: CANVAS_MIN_EDGE,
+      max: maxEdge,
+      integer: true,
+    })
+    if (!nextWidth.ok) {
+      setStatus(nextWidth.message)
+      return
+    }
+    if (!nextHeight.ok) {
+      setStatus(nextHeight.message)
+      return
+    }
+    if (!canvasSizeWithinLimit(nextWidth.value, nextHeight.value, maxEdge)) {
       setStatus(canvasLimitMessage(maxEdge))
       return
     }
     createFreshDocument(
       draft.title.trim() || 'Untitled',
-      nextWidth,
-      nextHeight,
+      nextWidth.value,
+      nextHeight.value,
       'Studio Default',
       draft.colorMode,
     )

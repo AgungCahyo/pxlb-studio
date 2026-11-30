@@ -281,7 +281,9 @@ export function TopHudBar({
             Width
             <input
               data-testid="new-width"
+              className="numeric-input"
               inputMode="numeric"
+              autoComplete="off"
               value={draft.width}
               onChange={(event) => onChangeDraft({ ...draft, width: event.target.value })}
             />
@@ -290,7 +292,9 @@ export function TopHudBar({
             Height
             <input
               data-testid="new-height"
+              className="numeric-input"
               inputMode="numeric"
+              autoComplete="off"
               value={draft.height}
               onChange={(event) => onChangeDraft({ ...draft, height: event.target.value })}
             />

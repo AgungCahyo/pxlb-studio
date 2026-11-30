@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from 'react'
 import { Icon } from '../icons'
+import { NumericInput } from '../input/NumericInput'
 import { PALETTE_PRESETS } from '../model'
 import {
   DEFAULT_COLOR_ADJUSTMENT,
@@ -473,19 +474,19 @@ export function AdditionalToolsModal({
               <label className="select-row">
                 <span>Output Range ({levels.outBlack}..{levels.outWhite})</span>
                 <div className="layer-props-pair">
-                  <input
-                    type="number"
+                  <NumericInput
                     min={0}
                     max={254}
+                    aria-label="Levels output black"
                     value={levels.outBlack}
-                    onChange={(e) => setLevels((p) => ({ ...p, outBlack: Math.max(0, Math.min(254, Number(e.target.value) || 0)) }))}
+                    onCommit={(outBlack) => setLevels((p) => ({ ...p, outBlack }))}
                   />
-                  <input
-                    type="number"
+                  <NumericInput
                     min={1}
                     max={255}
+                    aria-label="Levels output white"
                     value={levels.outWhite}
-                    onChange={(e) => setLevels((p) => ({ ...p, outWhite: Math.max(1, Math.min(255, Number(e.target.value) || 255)) }))}
+                    onCommit={(outWhite) => setLevels((p) => ({ ...p, outWhite }))}
                   />
                 </div>
               </label>
@@ -657,19 +658,19 @@ export function AdditionalToolsModal({
               <label className="select-row">
                 <span>Position (X, Y)</span>
                 <div className="layer-props-pair">
-                  <input
-                    type="number"
+                  <NumericInput
                     min={0}
                     max={Math.max(0, docWidth - 1)}
+                    aria-label="Text position X"
                     value={textX}
-                    onChange={(e) => setTextX(Number(e.target.value) || 0)}
+                    onCommit={setTextX}
                   />
-                  <input
-                    type="number"
+                  <NumericInput
                     min={0}
                     max={Math.max(0, docHeight - 1)}
+                    aria-label="Text position Y"
                     value={textY}
-                    onChange={(e) => setTextY(Number(e.target.value) || 0)}
+                    onCommit={setTextY}
                   />
                 </div>
               </label>

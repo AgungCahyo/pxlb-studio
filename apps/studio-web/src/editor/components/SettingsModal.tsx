@@ -1,5 +1,6 @@
 import type { ArtworkStats, PixelColorMode } from '@pxlb/document'
 import { useEffect, useState } from 'react'
+import { NumericInput } from '../input/NumericInput'
 import {
   SHORTCUT_CATEGORY_LABELS,
   SHORTCUT_CATEGORY_ORDER,
@@ -583,14 +584,12 @@ export function SettingsModal({
             </label>
             <label className="select-row">
               <span>Grid zoom threshold</span>
-              <input
-                type="number"
+              <NumericInput
                 min={2}
                 max={16}
+                aria-label="Grid zoom threshold"
                 value={prefs.gridThreshold}
-                onChange={(e) =>
-                  onUpdatePrefs({ gridThreshold: Math.max(2, Math.min(16, Number(e.target.value) || 6)) })
-                }
+                onCommit={(gridThreshold) => onUpdatePrefs({ gridThreshold })}
               />
             </label>
             <label className="check-row">
@@ -885,52 +884,37 @@ export function SettingsModal({
             </label>
             <label className="select-row">
               <span>Backward frames</span>
-              <input
-                type="number"
+              <NumericInput
                 min={0}
                 max={4}
+                aria-label="Onion skin backward frames"
                 value={prefs.onionSkin.backward}
-                onChange={(e) =>
-                  onUpdatePrefs({
-                    onionSkin: {
-                      ...prefs.onionSkin,
-                      backward: Math.max(0, Math.min(4, Number(e.target.value) || 0)),
-                    },
-                  })
+                onCommit={(backward) =>
+                  onUpdatePrefs({ onionSkin: { ...prefs.onionSkin, backward } })
                 }
               />
             </label>
             <label className="select-row">
               <span>Forward frames</span>
-              <input
-                type="number"
+              <NumericInput
                 min={0}
                 max={4}
+                aria-label="Onion skin forward frames"
                 value={prefs.onionSkin.forward}
-                onChange={(e) =>
-                  onUpdatePrefs({
-                    onionSkin: {
-                      ...prefs.onionSkin,
-                      forward: Math.max(0, Math.min(4, Number(e.target.value) || 0)),
-                    },
-                  })
+                onCommit={(forward) =>
+                  onUpdatePrefs({ onionSkin: { ...prefs.onionSkin, forward } })
                 }
               />
             </label>
             <label className="select-row">
               <span>Onion opacity (%)</span>
-              <input
-                type="number"
+              <NumericInput
                 min={10}
                 max={80}
+                aria-label="Onion skin opacity"
                 value={prefs.onionSkin.opacity}
-                onChange={(e) =>
-                  onUpdatePrefs({
-                    onionSkin: {
-                      ...prefs.onionSkin,
-                      opacity: Math.max(10, Math.min(80, Number(e.target.value) || 35)),
-                    },
-                  })
+                onCommit={(opacity) =>
+                  onUpdatePrefs({ onionSkin: { ...prefs.onionSkin, opacity } })
                 }
               />
             </label>

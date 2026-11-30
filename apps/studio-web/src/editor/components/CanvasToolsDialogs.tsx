@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import type { Guide, Id } from '@pxlb/document'
 import { Icon } from '../icons'
 import type { BrushMode, ShapeMode } from '../model'
-import { canvasLimitMessage, canvasSizeWithinLimit, currentMaxCanvasEdge } from '../canvasLimits'
+import { CANVAS_MIN_EDGE, canvasLimitMessage, canvasSizeWithinLimit, currentMaxCanvasEdge } from '../canvasLimits'
+import { NumericInput } from '../input/NumericInput'
+import { useNumericField } from '../input/useNumericField'
 import type { BrushSpacingMode, CustomBrushStamp, CustomObjectStamp } from '../pixquareTools'
 import type { CustomGridOptions, IsometricGridOptions, PerspectiveGuideOptions } from '../render'
 
@@ -27,24 +29,78 @@ export function CanvasResizeDialog({
   onApply,
   onClose,
 }: CanvasResizeDialogProps) {
-  const [width, setWidth] = useState(currentWidth)
-  const [height, setHeight] = useState(currentHeight)
   const [anchorX, setAnchorX] = useState<0 | 1 | 2>(1) // 0=left, 1=center, 2=right
   const [anchorY, setAnchorY] = useState<0 | 1 | 2>(1)
   const [lockAspect, setLockAspect] = useState(false)
   const [rescale, setRescale] = useState(false)
+  const [formError, setFormError] = useState<string | null>(null)
+  const maxEdge = currentMaxCanvasEdge()
+  const widthField = useNumericField(
+    currentWidth,
+    { min: CANVAS_MIN_EDGE, max: maxEdge, integer: true },
+    1,
+    open,
+  )
+  const heightField = useNumericField(
+    currentHeight,
+    { min: CANVAS_MIN_EDGE, max: maxEdge, integer: true },
+    1,
+    open,
+  )
 
   useEffect(() => {
-    if (open) {
-      setWidth(currentWidth)
-      setHeight(currentHeight)
-    }
+    if (open) setFormError(null)
   }, [open, currentWidth, currentHeight])
 
   if (!open) return null
 
-  const maxEdge = currentMaxCanvasEdge()
-  const overLimit = !canvasSizeWithinLimit(width, height, maxEdge)
+  const widthCommit = Number(widthField.draft)
+  const heightCommit = Number(heightField.draft)
+  const widthReady =
+    Number.isInteger(widthCommit) && widthCommit >= CANVAS_MIN_EDGE && widthCommit <= maxEdge
+  const heightReady =
+    Number.isInteger(heightCommit) && heightCommit >= CANVAS_MIN_EDGE && heightCommit <= maxEdge
+  const width = widthReady ? widthCommit : currentWidth
+  const height = heightReady ? heightCommit : currentHeight
+  const overLimit = widthReady && heightReady && !canvasSizeWithinLimit(width, height, maxEdge)
+
+  function applyResize(): void {
+    const nextWidth = widthField.validate()
+    const nextHeight = heightField.validate()
+    if (!nextWidth.ok) {
+      setFormError(nextWidth.message)
+      return
+    }
+    if (!nextHeight.ok) {
+      setFormError(nextHeight.message)
+      return
+    }
+    if (!canvasSizeWithinLimit(nextWidth.value, nextHeight.value, maxEdge)) {
+      setFormError(canvasLimitMessage(maxEdge))
+      return
+    }
+    const offsetX =
+      anchorX === 0
+        ? 0
+        : anchorX === 1
+          ? Math.floor((nextWidth.value - currentWidth) / 2)
+          : nextWidth.value - currentWidth
+    const offsetY =
+      anchorY === 0
+        ? 0
+        : anchorY === 1
+          ? Math.floor((nextHeight.value - currentHeight) / 2)
+          : nextHeight.value - currentHeight
+    setFormError(null)
+    onApply({
+      width: nextWidth.value,
+      height: nextHeight.value,
+      offsetX,
+      offsetY,
+      rescale,
+    })
+    onClose()
+  }
 
   const offsetX =
     anchorX === 0 ? 0 : anchorX === 1 ? Math.floor((width - currentWidth) / 2) : width - currentWidth
@@ -71,32 +127,38 @@ export function CanvasResizeDialog({
             <label className="select-row">
               <span>Width (8..{maxEdge})</span>
               <input
-                type="number"
+                {...widthField.inputProps}
                 data-testid="resize-width"
-                value={width}
-                onChange={(e) => {
-                  const nextW = Number(e.target.value)
-                  if (!Number.isFinite(nextW)) return
-                  setWidth(Math.round(nextW))
-                  if (lockAspect && currentWidth > 0) {
-                    setHeight(Math.round((nextW * currentHeight) / currentWidth))
-                  }
+                aria-label="Resize width"
+                onBlur={() => {
+                  widthField.inputProps.onBlur()
+                  if (!lockAspect || currentWidth <= 0) return
+                  const nextW = widthField.validate()
+                  if (!nextW.ok) return
+                  heightField.setDraft(String(Math.round((nextW.value * currentHeight) / currentWidth)))
+                }}
+                onKeyDown={(event) => {
+                  widthField.inputProps.onKeyDown(event)
+                  if (event.key === 'Enter') applyResize()
                 }}
               />
             </label>
             <label className="select-row">
               <span>Height (8..{maxEdge})</span>
               <input
-                type="number"
+                {...heightField.inputProps}
                 data-testid="resize-height"
-                value={height}
-                onChange={(e) => {
-                  const nextH = Number(e.target.value)
-                  if (!Number.isFinite(nextH)) return
-                  setHeight(Math.round(nextH))
-                  if (lockAspect && currentHeight > 0) {
-                    setWidth(Math.round((nextH * currentWidth) / currentHeight))
-                  }
+                aria-label="Resize height"
+                onBlur={() => {
+                  heightField.inputProps.onBlur()
+                  if (!lockAspect || currentHeight <= 0) return
+                  const nextH = heightField.validate()
+                  if (!nextH.ok) return
+                  widthField.setDraft(String(Math.round((nextH.value * currentWidth) / currentHeight)))
+                }}
+                onKeyDown={(event) => {
+                  heightField.inputProps.onKeyDown(event)
+                  if (event.key === 'Enter') applyResize()
                 }}
               />
             </label>
@@ -143,19 +205,13 @@ export function CanvasResizeDialog({
               type="button"
               className="button button-accent full-width-btn"
               data-testid="resize-apply"
-              onClick={() => {
-                if (!canvasSizeWithinLimit(width, height, maxEdge)) {
-                  return
-                }
-                onApply({ width, height, offsetX, offsetY, rescale })
-                onClose()
-              }}
+              onClick={applyResize}
             >
               Resize Canvas
             </button>
-            {overLimit ? (
+            {formError !== null || overLimit ? (
               <p className="panel-note" data-testid="resize-limit-error">
-                {canvasLimitMessage(maxEdge)}
+                {formError ?? canvasLimitMessage(maxEdge)}
               </p>
             ) : (
               <p className="panel-note" data-testid="resize-size-limit">
@@ -249,12 +305,12 @@ export function GuideLinesGridsDialog({
               <div className="select-row">
                 <span>Add Guide at px</span>
                 <div className="color-chip-row">
-                  <input
-                    type="number"
+                  <NumericInput
                     min={0}
                     max={Math.max(docWidth, docHeight)}
                     value={newGuidePos}
-                    onChange={(e) => setNewGuidePos(Math.max(0, Number(e.target.value) || 0))}
+                    aria-label="Guide position"
+                    onCommit={setNewGuidePos}
                   />
                   <button type="button" onClick={() => onAddGuide('vertical', newGuidePos)}>
                     + Vert
@@ -296,38 +352,38 @@ export function GuideLinesGridsDialog({
               <label className="select-row">
                 <span>Cell Size (W × H)</span>
                 <div className="layer-props-pair">
-                  <input
-                    type="number"
+                  <NumericInput
                     min={2}
                     max={128}
                     value={customGrid.width}
-                    onChange={(e) => onUpdateCustomGrid({ ...customGrid, width: Math.max(2, Number(e.target.value) || 8) })}
+                    aria-label="Custom grid width"
+                    onCommit={(width) => onUpdateCustomGrid({ ...customGrid, width })}
                   />
-                  <input
-                    type="number"
+                  <NumericInput
                     min={2}
                     max={128}
                     value={customGrid.height}
-                    onChange={(e) => onUpdateCustomGrid({ ...customGrid, height: Math.max(2, Number(e.target.value) || 8) })}
+                    aria-label="Custom grid height"
+                    onCommit={(height) => onUpdateCustomGrid({ ...customGrid, height })}
                   />
                 </div>
               </label>
               <label className="select-row">
                 <span>Offset (X, Y)</span>
                 <div className="layer-props-pair">
-                  <input
-                    type="number"
+                  <NumericInput
                     min={0}
                     max={64}
+                    aria-label="Custom grid offset X"
                     value={customGrid.offsetX}
-                    onChange={(e) => onUpdateCustomGrid({ ...customGrid, offsetX: Number(e.target.value) || 0 })}
+                    onCommit={(offsetX) => onUpdateCustomGrid({ ...customGrid, offsetX })}
                   />
-                  <input
-                    type="number"
+                  <NumericInput
                     min={0}
                     max={64}
+                    aria-label="Custom grid offset Y"
                     value={customGrid.offsetY}
-                    onChange={(e) => onUpdateCustomGrid({ ...customGrid, offsetY: Number(e.target.value) || 0 })}
+                    onCommit={(offsetY) => onUpdateCustomGrid({ ...customGrid, offsetY })}
                   />
                 </div>
               </label>
@@ -342,12 +398,12 @@ export function GuideLinesGridsDialog({
               </label>
               <label className="select-row">
                 <span>Isometric Spacing</span>
-                <input
-                  type="number"
+                <NumericInput
                   min={4}
                   max={64}
+                  aria-label="Isometric spacing"
                   value={isometricGrid.size}
-                  onChange={(e) => onUpdateIsometricGrid({ ...isometricGrid, size: Math.max(4, Number(e.target.value) || 8) })}
+                  onCommit={(size) => onUpdateIsometricGrid({ ...isometricGrid, size })}
                 />
               </label>
             </div>
@@ -378,26 +434,28 @@ export function GuideLinesGridsDialog({
                   <div key={pt.id} className="guide-row">
                     <span>Point {idx + 1}</span>
                     <div className="layer-props-pair">
-                      <input
-                        type="number"
+                      <NumericInput
+                        integer={false}
+                        aria-label={`Perspective point ${idx + 1} X`}
                         value={pt.x}
-                        onChange={(e) =>
+                        onCommit={(x) =>
                           onUpdatePerspectiveGuides({
                             ...perspectiveGuides,
                             points: perspectiveGuides.points.map((p) =>
-                              p.id === pt.id ? { ...p, x: Number(e.target.value) || 0 } : p,
+                              p.id === pt.id ? { ...p, x } : p,
                             ),
                           })
                         }
                       />
-                      <input
-                        type="number"
+                      <NumericInput
+                        integer={false}
+                        aria-label={`Perspective point ${idx + 1} Y`}
                         value={pt.y}
-                        onChange={(e) =>
+                        onCommit={(y) =>
                           onUpdatePerspectiveGuides({
                             ...perspectiveGuides,
                             points: perspectiveGuides.points.map((p) =>
-                              p.id === pt.id ? { ...p, y: Number(e.target.value) || 0 } : p,
+                              p.id === pt.id ? { ...p, y } : p,
                             ),
                           })
                         }
@@ -637,13 +695,12 @@ export function ToolPresetsPopover({
                     <option value="aligned">Aligned</option>
                   </select>
                   {spacingMode === 'aligned' ? (
-                    <input
-                      type="number"
+                    <NumericInput
                       min={1}
                       max={64}
                       aria-label="Aligned spacing px"
                       value={spacingPx}
-                      onChange={(e) => setSpacingPx(Math.max(1, Math.min(64, Number(e.target.value) || 4)))}
+                      onCommit={setSpacingPx}
                     />
                   ) : null}
                 </div>

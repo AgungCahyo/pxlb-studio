@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointer
 import { createPortal } from 'react-dom'
 import type { Id, ProjectDocument, TilemapLayerConfig, TilesetArrangement, TilesetTile } from '@pxlb/document'
 import { Icon } from '../icons'
+import { NumericInput } from '../input/NumericInput'
+import { evaluateNumericDraft } from '../input/numericDraft'
 import {
   buildTilesetGridCells,
   clampTilesetExportPadding,
@@ -286,8 +288,8 @@ export function TilesetPanel({
   const [reorderMode, setReorderMode] = useState<TileReorderMode>('move')
   const [renaming, setRenaming] = useState(false)
   const [nameDraft, setNameDraft] = useState(tilesetName)
-  const [colsDraft, setColsDraft] = useState(String(clampTilesPerRow(tilesPerRow)))
   const [position, setPosition] = useState<{ x: number; y: number } | null>(null)
+  const [dimError, setDimError] = useState<string | null>(null)
   const [dimWidthDraft, setDimWidthDraft] = useState(String(config.tileWidth))
   const [dimHeightDraft, setDimHeightDraft] = useState(String(config.tileHeight))
   const [exportModalOpen, setExportModalOpen] = useState(false)
@@ -342,10 +344,6 @@ export function TilesetPanel({
       setNameDraft(tilesetName)
     }
   }, [tilesetName, renaming])
-
-  useEffect(() => {
-    setColsDraft(String(clampTilesPerRow(tilesPerRow)))
-  }, [tilesPerRow])
 
   useEffect(() => {
     if (renaming) {
@@ -617,12 +615,20 @@ export function TilesetPanel({
   }
 
   function commitTileDimensions(nextWStr: string, nextHStr: string) {
-    const parsedW = Math.max(1, Math.min(256, Math.round(Number(nextWStr) || config.tileWidth)))
-    const parsedH = Math.max(1, Math.min(256, Math.round(Number(nextHStr) || config.tileHeight)))
-    setDimWidthDraft(String(parsedW))
-    setDimHeightDraft(String(parsedH))
-    if (parsedW !== config.tileWidth || parsedH !== config.tileHeight) {
-      onUpdateConfig({ ...config, tileWidth: parsedW, tileHeight: parsedH })
+    const parsedW = evaluateNumericDraft(nextWStr, { min: 1, max: 256, integer: true })
+    const parsedH = evaluateNumericDraft(nextHStr, { min: 1, max: 256, integer: true })
+    if (!parsedW.ok || !parsedH.ok) {
+      const failed = !parsedW.ok ? parsedW : parsedH
+      setDimError(failed.ok ? 'Enter a number' : failed.message)
+      setDimWidthDraft(String(config.tileWidth))
+      setDimHeightDraft(String(config.tileHeight))
+      return
+    }
+    setDimError(null)
+    setDimWidthDraft(String(parsedW.value))
+    setDimHeightDraft(String(parsedH.value))
+    if (parsedW.value !== config.tileWidth || parsedH.value !== config.tileHeight) {
+      onUpdateConfig({ ...config, tileWidth: parsedW.value, tileHeight: parsedH.value })
     }
   }
 
@@ -632,14 +638,6 @@ export function TilesetPanel({
     setRenaming(false)
     if (cleaned !== tilesetName) {
       onRenameTileset?.(cleaned)
-    }
-  }
-
-  function commitTilesPerRow(rawStr: string) {
-    const parsed = clampTilesPerRow(Number(rawStr) || resolvedCols)
-    setColsDraft(String(parsed))
-    if (parsed !== resolvedCols) {
-      onChangeTilesPerRow?.(parsed)
     }
   }
 
@@ -941,27 +939,13 @@ export function TilesetPanel({
           {onChangeTilesPerRow ? (
             <label className="tileset-cols-field" title="Tiles per row">
               <span>Cols</span>
-              <input
-                type="number"
+              <NumericInput
                 min={MIN_TILESET_COLUMNS}
                 max={MAX_TILESET_COLUMNS}
                 data-testid="tileset-tiles-per-row"
                 aria-label="Tiles per row"
-                value={colsDraft}
-                onChange={(e) => {
-                  const val = e.target.value
-                  setColsDraft(val)
-                  if (/^\d+$/.test(val.trim())) {
-                    const clamped = clampTilesPerRow(Number(val))
-                    if (clamped !== resolvedCols) {
-                      onChangeTilesPerRow(clamped)
-                    }
-                  }
-                }}
-                onBlur={() => commitTilesPerRow(colsDraft)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') commitTilesPerRow(colsDraft)
-                }}
+                value={resolvedCols}
+                onCommit={(columns) => onChangeTilesPerRow?.(columns)}
               />
             </label>
           ) : null}
@@ -1118,12 +1102,18 @@ export function TilesetPanel({
         <div className="tileset-size-row">
           <span>Grid</span>
           <input
-            type="number"
-            min={1}
-            max={256}
+            className="numeric-input"
+            type="text"
+            inputMode="numeric"
+            autoComplete="off"
             aria-label="Tileset width"
+            title={dimError ?? undefined}
+            aria-invalid={dimError !== null || undefined}
             value={dimWidthDraft}
-            onChange={(e) => setDimWidthDraft(e.target.value)}
+            onChange={(e) => {
+              setDimWidthDraft(e.target.value)
+              setDimError(null)
+            }}
             onBlur={() => commitTileDimensions(dimWidthDraft, dimHeightDraft)}
             onKeyDown={(e) => {
               if (e.key === 'Enter') commitTileDimensions(dimWidthDraft, dimHeightDraft)
@@ -1131,12 +1121,18 @@ export function TilesetPanel({
           />
           <span className="tileset-size-sep">×</span>
           <input
-            type="number"
-            min={1}
-            max={256}
+            className="numeric-input"
+            type="text"
+            inputMode="numeric"
+            autoComplete="off"
             aria-label="Tileset height"
+            title={dimError ?? undefined}
+            aria-invalid={dimError !== null || undefined}
             value={dimHeightDraft}
-            onChange={(e) => setDimHeightDraft(e.target.value)}
+            onChange={(e) => {
+              setDimHeightDraft(e.target.value)
+              setDimError(null)
+            }}
             onBlur={() => commitTileDimensions(dimWidthDraft, dimHeightDraft)}
             onKeyDown={(e) => {
               if (e.key === 'Enter') commitTileDimensions(dimWidthDraft, dimHeightDraft)
@@ -1155,6 +1151,7 @@ export function TilesetPanel({
               </button>
             ))}
           </div>
+          {dimError !== null ? <span className="panel-note">{dimError}</span> : null}
         </div>
         <label className="check-row">
           <input
@@ -1431,14 +1428,13 @@ export function TilesetPanel({
                             >
                               -
                             </button>
-                            <input
-                              type="number"
+                            <NumericInput
                               data-testid="tileset-export-scale"
                               aria-label="Size multiplier"
                               min={1}
                               max={16}
                               value={exportScale}
-                              onChange={(e) => setExportScale(clampTilesetExportScale(Number(e.target.value)))}
+                              onCommit={setExportScale}
                             />
                             <button
                               type="button"
@@ -1462,16 +1458,13 @@ export function TilesetPanel({
                                 >
                                   -
                                 </button>
-                                <input
-                                  type="number"
+                                <NumericInput
                                   data-testid="tileset-export-border-padding"
                                   aria-label="Border padding"
                                   min={0}
                                   max={64}
                                   value={exportBorderPadding}
-                                  onChange={(e) =>
-                                    setExportBorderPadding(clampTilesetExportPadding(Number(e.target.value)))
-                                  }
+                                  onCommit={setExportBorderPadding}
                                 />
                                 <button
                                   type="button"
@@ -1493,16 +1486,13 @@ export function TilesetPanel({
                                 >
                                   -
                                 </button>
-                                <input
-                                  type="number"
+                                <NumericInput
                                   data-testid="tileset-export-inner-padding"
                                   aria-label="Inner padding"
                                   min={0}
                                   max={64}
                                   value={exportInnerPadding}
-                                  onChange={(e) =>
-                                    setExportInnerPadding(clampTilesetExportPadding(Number(e.target.value)))
-                                  }
+                                  onCommit={setExportInnerPadding}
                                 />
                                 <button
                                   type="button"
@@ -1631,14 +1621,13 @@ export function TilesetPanel({
                             >
                               -
                             </button>
-                            <input
-                              type="number"
+                            <NumericInput
                               data-testid="tileset-import-offset-x"
                               aria-label="Slice offset X"
                               min={0}
                               max={4096}
                               value={importOffsetX}
-                              onChange={(e) => setImportOffsetX(clampImportOffset(Number(e.target.value)))}
+                              onCommit={setImportOffsetX}
                             />
                             <button
                               type="button"
@@ -1660,14 +1649,13 @@ export function TilesetPanel({
                             >
                               -
                             </button>
-                            <input
-                              type="number"
+                            <NumericInput
                               data-testid="tileset-import-offset-y"
                               aria-label="Slice offset Y"
                               min={0}
                               max={4096}
                               value={importOffsetY}
-                              onChange={(e) => setImportOffsetY(clampImportOffset(Number(e.target.value)))}
+                              onCommit={setImportOffsetY}
                             />
                             <button
                               type="button"
@@ -1691,16 +1679,13 @@ export function TilesetPanel({
                             >
                               -
                             </button>
-                            <input
-                              type="number"
+                            <NumericInput
                               data-testid="tileset-import-width"
                               aria-label="Tile slice width"
                               min={1}
                               max={256}
                               value={importTileWidth}
-                              onChange={(e) =>
-                                setImportTileWidth(clampImportTileDim(Number(e.target.value), config.tileWidth))
-                              }
+                              onCommit={setImportTileWidth}
                             />
                             <button
                               type="button"
@@ -1726,16 +1711,13 @@ export function TilesetPanel({
                             >
                               -
                             </button>
-                            <input
-                              type="number"
+                            <NumericInput
                               data-testid="tileset-import-height"
                               aria-label="Tile slice height"
                               min={1}
                               max={256}
                               value={importTileHeight}
-                              onChange={(e) =>
-                                setImportTileHeight(clampImportTileDim(Number(e.target.value), config.tileHeight))
-                              }
+                              onCommit={setImportTileHeight}
                             />
                             <button
                               type="button"
@@ -1759,14 +1741,13 @@ export function TilesetPanel({
                             >
                               -
                             </button>
-                            <input
-                              type="number"
+                            <NumericInput
                               data-testid="tileset-import-pad-x"
                               aria-label="Horizontal padding"
                               min={0}
                               max={256}
                               value={importPadX}
-                              onChange={(e) => setImportPadX(clampImportOffset(Number(e.target.value)))}
+                              onCommit={setImportPadX}
                             />
                             <button
                               type="button"
@@ -1788,14 +1769,13 @@ export function TilesetPanel({
                             >
                               -
                             </button>
-                            <input
-                              type="number"
+                            <NumericInput
                               data-testid="tileset-import-pad-y"
                               aria-label="Vertical padding"
                               min={0}
                               max={256}
                               value={importPadY}
-                              onChange={(e) => setImportPadY(clampImportOffset(Number(e.target.value)))}
+                              onCommit={setImportPadY}
                             />
                             <button
                               type="button"

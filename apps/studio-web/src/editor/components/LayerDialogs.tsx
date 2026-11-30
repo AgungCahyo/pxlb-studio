@@ -16,6 +16,8 @@ import type {
 } from '@pxlb/document'
 import { formatDisplayIndex } from '../config/workspaceDefaults'
 import { Icon } from '../icons'
+import { NumericInput } from '../input/NumericInput'
+import { evaluateNumericDraft } from '../input/numericDraft'
 import {
   hasActiveLayerFx,
   LAYER_BLEND_MODES,
@@ -868,16 +870,15 @@ export function LayerPropertiesModal({
                 <>
                   <div className="layer-props-row">
                     <span className="layer-props-label">Tween Y Offset</span>
-                    <input
-                      type="number"
+                    <NumericInput
                       min={-128}
                       max={128}
                       aria-label="Magic tween Y"
                       value={magicCfg.tweenY ?? 0}
-                      onChange={(e) =>
+                      onCommit={(tweenY) =>
                         onUpdateMagicConfig(layer.id, {
                           ...magicCfg,
-                          tweenY: Number(e.target.value) || 0,
+                          tweenY,
                         })
                       }
                     />
@@ -915,25 +916,23 @@ export function LayerPropertiesModal({
                   <div className="layer-props-row">
                     <span className="layer-props-label">Offset X / Y</span>
                     <div className="layer-props-pair">
-                      <input
-                        type="number"
+                      <NumericInput
                         aria-label="Reference offset X"
                         value={layer.referenceConfig.offsetX}
-                        onChange={(e) =>
+                        onCommit={(offsetX) =>
                           onUpdateReferenceConfig(layer.id, {
                             ...layer.referenceConfig!,
-                            offsetX: Number(e.target.value) || 0,
+                            offsetX,
                           })
                         }
                       />
-                      <input
-                        type="number"
+                      <NumericInput
                         aria-label="Reference offset Y"
                         value={layer.referenceConfig.offsetY}
-                        onChange={(e) =>
+                        onCommit={(offsetY) =>
                           onUpdateReferenceConfig(layer.id, {
                             ...layer.referenceConfig!,
-                            offsetY: Number(e.target.value) || 0,
+                            offsetY,
                           })
                         }
                       />
@@ -1247,15 +1246,14 @@ export function FrameContextMenuPopover({
             &lt; Duration &gt;
           </span>
           <label className="ctx-num-pair">
-            <input
-              type="number"
+            <NumericInput
               data-testid="ctx-frame-duration-ms"
               min={20}
               max={5000}
               step={10}
+              aria-label="Frame duration ms"
               value={durationDraft}
-              onChange={(e) => {
-                const ms = Math.max(20, Math.min(5000, Number(e.target.value) || 100))
+              onCommit={(ms) => {
                 setDurationDraft(ms)
                 onChangeDuration(frameIds, ms)
               }}
@@ -1263,14 +1261,13 @@ export function FrameContextMenuPopover({
             <span>ms</span>
           </label>
           <label className="ctx-num-pair">
-            <input
-              type="number"
+            <NumericInput
               data-testid="ctx-frame-fps"
               min={1}
               max={60}
+              aria-label="Frame rate"
               value={fps}
-              onChange={(e) => {
-                const nextFps = Math.max(1, Math.min(60, Number(e.target.value) || 10))
+              onCommit={(nextFps) => {
                 const ms = Math.max(20, Math.min(5000, Math.round(1000 / nextFps)))
                 setDurationDraft(ms)
                 onChangeDuration(frameIds, ms)
@@ -1328,16 +1325,14 @@ export function FrameContextMenuPopover({
               </label>
               <label className="ctx-num-pair">
                 <span>Loops</span>
-                <input
-                  type="number"
+                <NumericInput
                   data-testid="ctx-frame-tag-loops"
                   min={0}
                   max={99}
-                  value={tagLoopCount}
+                  aria-label="Frame tag loop count"
                   title="0 = infinite"
-                  onChange={(e) =>
-                    setTagLoopCount(Math.max(0, Math.min(99, Number(e.target.value) || 0)))
-                  }
+                  value={tagLoopCount}
+                  onCommit={setTagLoopCount}
                 />
               </label>
             </div>
@@ -1526,36 +1521,22 @@ export function FrameTagPopover({
         <div className="ctx-range-row">
           <label className="ctx-num-pair">
             <span>From</span>
-            <input
-              type="number"
+            <NumericInput
               min={minDisplay}
               max={maxDisplay}
+              aria-label="Tag from frame"
               value={startNum}
-              onChange={(e) => {
-                const parsed = Number(e.target.value)
-                const fallback = minDisplay
-                const clamped = Number.isFinite(parsed)
-                  ? Math.max(minDisplay, Math.min(maxDisplay, Math.floor(parsed)))
-                  : fallback
-                setStartNum(clamped)
-              }}
+              onCommit={setStartNum}
             />
           </label>
           <label className="ctx-num-pair">
             <span>To</span>
-            <input
-              type="number"
+            <NumericInput
               min={minDisplay}
               max={maxDisplay}
+              aria-label="Tag to frame"
               value={endNum}
-              onChange={(e) => {
-                const parsed = Number(e.target.value)
-                const fallback = minDisplay
-                const clamped = Number.isFinite(parsed)
-                  ? Math.max(minDisplay, Math.min(maxDisplay, Math.floor(parsed)))
-                  : fallback
-                setEndNum(clamped)
-              }}
+              onCommit={setEndNum}
             />
           </label>
         </div>
@@ -1574,16 +1555,14 @@ export function FrameTagPopover({
           </label>
           <label className="ctx-num-pair">
             <span>Loops</span>
-            <input
-              type="number"
+            <NumericInput
               data-testid="tag-edit-loops"
               min={0}
               max={99}
-              value={loopCount}
+              aria-label="Tag loop count"
               title="0 = infinite"
-              onChange={(e) =>
-                setLoopCount(Math.max(0, Math.min(99, Number(e.target.value) || 0)))
-              }
+              value={loopCount}
+              onCommit={setLoopCount}
             />
           </label>
         </div>
@@ -1680,6 +1659,7 @@ export function CelContextMenuPopover({
 }: CelContextMenuPopoverProps) {
   const [swapping, setSwapping] = useState(false)
   const [zDraft, setZDraft] = useState(primaryCel?.zIndexOverride !== null && primaryCel?.zIndexOverride !== undefined ? String(primaryCel.zIndexOverride) : '')
+  const [zError, setZError] = useState<string | null>(null)
   const [dataDraft, setDataDraft] = useState(primaryCel?.customData ?? '')
 
   useEffect(() => {
@@ -1740,18 +1720,37 @@ export function CelContextMenuPopover({
         <div className="ctx-field-row">
           <span className="ctx-field-label">Z-index</span>
           <input
-            type="number"
+            className="numeric-input"
+            type="text"
+            inputMode="numeric"
+            autoComplete="off"
             data-testid="ctx-cel-zindex"
+            aria-label="Cel z-index"
             placeholder="auto"
+            title={zError ?? undefined}
+            aria-invalid={zError !== null || undefined}
             value={zDraft}
             onChange={(e) => {
               setZDraft(e.target.value)
-              if (e.target.value.trim() === '') {
+              setZError(null)
+            }}
+            onBlur={() => {
+              if (zDraft.trim() === '') {
+                setZError(null)
                 onChangeCelZIndex(null)
-              } else {
-                const parsed = Number(e.target.value)
-                if (Number.isFinite(parsed)) onChangeCelZIndex(Math.round(parsed))
+                return
               }
+              const parsed = evaluateNumericDraft(zDraft, { integer: true })
+              if (!parsed.ok) {
+                setZError(parsed.message)
+                return
+              }
+              setZError(null)
+              onChangeCelZIndex(parsed.value)
+            }}
+            onKeyDown={(e) => {
+              if (e.key !== 'Enter') return
+              e.currentTarget.blur()
             }}
           />
           {primaryCel.zIndexOverride !== null ? (

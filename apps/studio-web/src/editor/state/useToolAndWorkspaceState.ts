@@ -144,7 +144,9 @@ export function useToolAndWorkspaceState() {
   const [layersOpen, setLayersOpen] = useState(true)
   const [gestureOpen, setGestureOpen] = useState(true)
   const [paletteOpen, setPaletteOpen] = useState(true)
-  const [previewOpen, setPreviewOpen] = useState(true)
+  const [previewOpen, setPreviewOpen] = useState(
+    () => typeof window === 'undefined' || !window.matchMedia('(max-width: 620px)').matches,
+  )
   const [symmetryOpen, setSymmetryOpen, symmetryOpenRef] = useSyncedState(false)
   const [referenceOpen, setReferenceOpen] = useState(false)
   const [contextOpen, setContextOpen] = useState(true)

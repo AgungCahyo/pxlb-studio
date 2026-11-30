@@ -1,4 +1,5 @@
-import type { Dispatch, SetStateAction } from 'react'
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
+import { createPortal } from 'react-dom'
 import type { Id, ProjectDocument } from '@pxlb/document'
 import type { WorkingPixelBuffer } from '@pxlb/engine'
 import { Icon } from '../../icons'
@@ -19,6 +20,117 @@ import {
 } from '../../model'
 import { rotateWorkingBufferAngle, type LiquifyMode } from '../../pixquareTools'
 import type { WorkspacePreferences } from '../SettingsModal'
+
+function StrokeStabilizerControl({
+  value,
+  onChange,
+}: {
+  readonly value: number
+  readonly onChange: (value: number) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const [place, setPlace] = useState<{ top: number; left: number; width: number } | null>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const popoverRef = useRef<HTMLDivElement>(null)
+  const sliderRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    if (!open) return
+    function placePopover(): void {
+      const trigger = triggerRef.current
+      if (trigger === null) return
+      const rect = trigger.getBoundingClientRect()
+      const width = Math.min(176, window.innerWidth - 16)
+      const leftHanded = trigger.closest('.left-handed') !== null
+      const preferred = leftHanded ? rect.right + 8 : rect.left - width - 8
+      const left = Math.max(8, Math.min(preferred, window.innerWidth - width - 8))
+      const top = Math.max(8, Math.min(rect.top, window.innerHeight - 78))
+      setPlace({ top, left, width })
+    }
+    placePopover()
+    sliderRef.current?.focus()
+    function onPointerDown(event: PointerEvent): void {
+      const target = event.target
+      if (!(target instanceof Node)) return
+      if (triggerRef.current?.contains(target) || popoverRef.current?.contains(target)) return
+      setOpen(false)
+    }
+    function onKey(event: KeyboardEvent): void {
+      if (event.key !== 'Escape') return
+      setOpen(false)
+      triggerRef.current?.focus()
+    }
+    window.addEventListener('pointerdown', onPointerDown)
+    window.addEventListener('keydown', onKey)
+    window.addEventListener('resize', placePopover)
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown)
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('resize', placePopover)
+    }
+  }, [open])
+
+  return (
+    <div className="stabilizer-anchor">
+      <button
+        ref={triggerRef}
+        type="button"
+        className={`stabilizer-trigger ${value > 0 ? 'active' : ''} ${open ? 'open' : ''}`}
+        data-testid="brush-stabilizer-toggle"
+        aria-expanded={open}
+        aria-controls="stroke-stabilizer-popover"
+        title="Stroke stabilizer. Smooths the pointer path. 0% is off."
+        aria-label={`Stroke stabilizer ${value}%`}
+        onClick={() => setOpen((current) => !current)}
+        onPointerDown={(event) => event.stopPropagation()}
+      >
+        <span>St</span>
+        <span className="tabular">{value}</span>
+      </button>
+      {open
+        ? createPortal(
+            <div
+              ref={popoverRef}
+              id="stroke-stabilizer-popover"
+              className="stabilizer-popover bevel-panel"
+              role="dialog"
+              aria-label="Stroke stabilizer"
+              data-testid="brush-stabilizer-popover"
+              style={
+                place === null
+                  ? undefined
+                  : { top: place.top, left: place.left, width: place.width }
+              }
+              onPointerDown={(event) => event.stopPropagation()}
+            >
+              <div className="stabilizer-popover-head">
+                <span>Stabilizer</span>
+                <span className="tabular" data-testid="brush-stabilizer-value">
+                  {value}%
+                </span>
+              </div>
+              <input
+                ref={sliderRef}
+                type="range"
+                min={0}
+                max={100}
+                step={5}
+                value={value}
+                data-testid="brush-stabilizer"
+                aria-label="Stroke stabilizer"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={value}
+                aria-valuetext={`${value}%`}
+                onChange={(event) => onChange(Number(event.target.value))}
+              />
+            </div>,
+            document.body,
+          )
+        : null}
+    </div>
+  )
+}
 
 export interface ContextActionRailProps {
   readonly tool: ToolId
@@ -410,19 +522,7 @@ export function ContextActionRail({
           >
             AA
           </button>
-          <label className="context-range-wrap" title={`Stroke stabilizer: ${stabilizer}%`}>
-            <span className="tabular">St{stabilizer}</span>
-            <input
-              type="range"
-              min={0}
-              max={100}
-              step={5}
-              value={stabilizer}
-              data-testid="brush-stabilizer"
-              aria-label="Brush stabilizer"
-              onChange={(e) => onSetStabilizer(Number(e.target.value))}
-            />
-          </label>
+          <StrokeStabilizerControl value={stabilizer} onChange={onSetStabilizer} />
         </div>
       ) : null}
 
