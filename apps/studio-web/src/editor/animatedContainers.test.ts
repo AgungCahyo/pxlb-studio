@@ -4,6 +4,7 @@ import {
   clampAnimationDelayMs,
   encodeAnimatedApng,
   encodeAnimatedMov,
+  finalizeAnimatedFrames,
 } from './animatedContainers'
 import { encodeAnimatedGif, orderFramesByDirection } from './export'
 import { crc32, decodePngRgbaBytes } from './formats'
@@ -204,6 +205,20 @@ describe('FIO-EXP-009 animated containers', () => {
     const offset = view.getUint32(stco.payload + 8, false)
     expect(Array.from(mov.subarray(offset, offset + 4))).toEqual([255, 255, 0, 0])
     expect(Array.from(mov.subarray(offset + 16 + 4, offset + 16 + 8))).toEqual([255, 0, 255, 0])
+    const hdlr = findAtom(mov, 'hdlr', moov.payload, moov.end)
+    expect(mov[hdlr.payload + 24]).toBe('VideoHandler'.length)
+    expect(hdlr.end - (hdlr.payload + 25)).toBe('VideoHandler'.length)
     expect(animatedContainerExtension('mov')).toBe('mov')
+  })
+
+  it('scales animated frames before stamping a fixed-height watermark bar', () => {
+    const finalized = finalizeAnimatedFrames(frames, 2, 2, 4, (_pixels, w, h) => {
+      const nextH = h + 14
+      return { pixels: new Uint8ClampedArray(w * nextH * 4), width: w, height: nextH }
+    })
+    expect(finalized.width).toBe(8)
+    expect(finalized.height).toBe(22)
+    expect(finalized.frames).toHaveLength(2)
+    expect(finalized.frames[0]!.pixels.length).toBe(8 * 22 * 4)
   })
 })

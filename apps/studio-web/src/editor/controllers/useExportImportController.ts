@@ -18,6 +18,7 @@ import {
   animatedContainerMime,
   encodeAnimatedApng,
   encodeAnimatedMov,
+  finalizeAnimatedFrames,
 } from '../animatedContainers'
 import {
   applyWatermarkRgba,
@@ -239,18 +240,10 @@ export function useExportImportController({
       )
       const slice = documentModel.frames.slice(startIdx, endIdx + 1)
       const ordered = orderFramesByDirection(slice, opts.direction)
-      let gifW = width
-      let gifH = height
-      const gifFrames = ordered.map((frame) => {
+      const rawFrames = ordered.map((frame) => {
         let pixels = compositeDocument(documentModel, frame.id)
         if (postProcessing.some((e) => e.enabled)) {
           pixels = applyPostProcessingPipeline(pixels, width, height, postProcessing)
-        }
-        if (opts.watermark) {
-          const wm = applyWatermarkRgba(pixels, width, height)
-          gifW = wm.width
-          gifH = wm.height
-          pixels = wm.pixels
         }
         return {
           pixels,
@@ -260,22 +253,29 @@ export function useExportImportController({
           ),
         }
       })
+      const finalized = finalizeAnimatedFrames(
+        rawFrames,
+        width,
+        height,
+        opts.scale,
+        opts.watermark ? applyWatermarkRgba : undefined,
+      )
       const format = opts.format
       const label = format === 'apng' ? 'APNG' : format === 'mov' ? 'MOV' : 'GIF'
       if (format === 'apng') {
-        const bytes = encodeAnimatedApng(gifFrames, gifW, gifH, opts.scale)
+        const bytes = encodeAnimatedApng(finalized.frames, finalized.width, finalized.height, 1)
         downloadBlob(
           new Blob([new Uint8Array(bytes)], { type: animatedContainerMime(format) }),
           exportFilename(documentModel.meta.title, animatedContainerExtension(format)),
         )
       } else if (format === 'mov') {
-        const bytes = encodeAnimatedMov(gifFrames, gifW, gifH, opts.scale)
+        const bytes = encodeAnimatedMov(finalized.frames, finalized.width, finalized.height, 1)
         downloadBlob(
           new Blob([new Uint8Array(bytes)], { type: animatedContainerMime(format) }),
           exportFilename(documentModel.meta.title, animatedContainerExtension(format)),
         )
       } else {
-        const blob = encodeAnimatedGifBlob(gifFrames, gifW, gifH, opts.scale)
+        const blob = encodeAnimatedGifBlob(finalized.frames, finalized.width, finalized.height, 1)
         downloadBlob(blob, exportFilename(documentModel.meta.title, 'gif'))
       }
       notify(

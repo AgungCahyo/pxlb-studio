@@ -1563,6 +1563,7 @@ export function PalettePanel({
                           -
                         </button>
                         <NumericInput
+                          commitOnValidChange
                           data-testid="palette-placement-cols-input"
                           aria-label="Palette column count"
                           min={MIN_PALETTE_COLUMNS}

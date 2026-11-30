@@ -62,7 +62,10 @@ export function CanvasResizeDialog({
     Number.isInteger(heightCommit) && heightCommit >= CANVAS_MIN_EDGE && heightCommit <= maxEdge
   const width = widthReady ? widthCommit : currentWidth
   const height = heightReady ? heightCommit : currentHeight
-  const overLimit = widthReady && heightReady && !canvasSizeWithinLimit(width, height, maxEdge)
+  const overLimit =
+    (Number.isInteger(widthCommit) && widthCommit > maxEdge) ||
+    (Number.isInteger(heightCommit) && heightCommit > maxEdge) ||
+    (widthReady && heightReady && !canvasSizeWithinLimit(width, height, maxEdge))
 
   function applyResize(): void {
     const nextWidth = widthField.validate()

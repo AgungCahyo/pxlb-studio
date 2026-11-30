@@ -12,6 +12,8 @@ export interface NumericInputProps extends NativeInputProps {
   readonly max?: number
   readonly integer?: boolean
   readonly step?: number
+  /** When true, calls onCommit during typing whenever the draft parses into a valid value. */
+  readonly commitOnValidChange?: boolean
   /** Called only with a value that already satisfies the constraints. */
   readonly onCommit: (value: number) => void
 }
@@ -22,6 +24,7 @@ export function NumericInput({
   max,
   integer = true,
   step = 1,
+  commitOnValidChange = false,
   onCommit,
   className,
   title,
@@ -103,8 +106,15 @@ export function NumericInput({
         onFocus?.(event)
       }}
       onChange={(event) => {
-        setDraft(event.target.value)
+        const nextRaw = event.target.value
+        setDraft(nextRaw)
         setError(null)
+        if (commitOnValidChange) {
+          const parsed = evaluateNumericDraft(nextRaw, constraint)
+          if (parsed.ok && parsed.value !== value) {
+            onCommit(parsed.value)
+          }
+        }
       }}
       onBlur={(event) => {
         focused.current = false

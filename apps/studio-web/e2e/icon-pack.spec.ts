@@ -1,7 +1,62 @@
+import { deflateSync } from 'node:zlib'
 import { expect, test, type Page } from '@playwright/test'
 import { clickPixel, expectPixel, openEditor } from './helpers'
 
 const RED = [229, 72, 77, 255] as const
+
+function crc32(bytes: Uint8Array): number {
+  let c = 0xffffffff
+  for (const byte of bytes) {
+    c ^= byte
+    for (let k = 0; k < 8; k += 1) {
+      c = (c & 1) !== 0 ? 0xedb88320 ^ (c >>> 1) : c >>> 1
+    }
+  }
+  return (c ^ 0xffffffff) >>> 0
+}
+
+function pngChunk(type: string, data: Buffer): Buffer {
+  const typeBuf = Buffer.from(type, 'ascii')
+  const lenBuf = Buffer.alloc(4)
+  lenBuf.writeUInt32BE(data.length, 0)
+  const crcInput = Buffer.concat([typeBuf, data])
+  const crcBuf = Buffer.alloc(4)
+  crcBuf.writeUInt32BE(crc32(crcInput), 0)
+  return Buffer.concat([lenBuf, typeBuf, data, crcBuf])
+}
+
+function createSolidPng(width: number, height: number, r: number, g: number, b: number): Buffer {
+  const sig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])
+  const ihdr = Buffer.alloc(13)
+  ihdr.writeUInt32BE(width, 0)
+  ihdr.writeUInt32BE(height, 4)
+  ihdr[8] = 8 // bit depth
+  ihdr[9] = 6 // RGBA
+  ihdr[10] = 0
+  ihdr[11] = 0
+  ihdr[12] = 0
+
+  const rowStride = 1 + width * 4
+  const raw = Buffer.alloc(rowStride * height)
+  for (let y = 0; y < height; y += 1) {
+    const rowStart = y * rowStride
+    raw[rowStart] = 0
+    for (let x = 0; x < width; x += 1) {
+      const px = rowStart + 1 + x * 4
+      raw[px] = r
+      raw[px + 1] = g
+      raw[px + 2] = b
+      raw[px + 3] = 255
+    }
+  }
+  const idat = deflateSync(raw)
+  return Buffer.concat([
+    sig,
+    pngChunk('IHDR', ihdr),
+    pngChunk('IDAT', idat),
+    pngChunk('IEND', Buffer.alloc(0)),
+  ])
+}
 
 async function expectCrispIcon(page: Page, testId: string, icon: string): Promise<void> {
   const svg = page.getByTestId(testId).locator('svg.pixel-icon')
@@ -60,4 +115,76 @@ test('UIW-THM-005: pixel icons stay labeled, distinct, and usable', async ({ pag
     })
     expect(overflow).toBeLessThanOrEqual(1)
   }
+})
+
+test('UIW-THM-005: custom icon pack supports image file upload, slot override, fallback, persistence, and reset', async ({
+  page,
+}) => {
+  await openEditor(page)
+  await page.getByTestId('settings').click()
+  await page.getByTestId('settings-tab-general').click()
+
+  await expect(page.getByTestId('settings-icon-pack')).toHaveValue('default')
+
+  const orangePng = createSolidPng(16, 16, 255, 107, 69)
+  const bluePng = createSolidPng(16, 16, 61, 169, 252)
+
+  // Batch upload named image files (matching brush + settings alias -> gear)
+  await page.getByTestId('icon-pack-file-input').setInputFiles([
+    { name: 'brush.png', mimeType: 'image/png', buffer: orangePng },
+    { name: 'settings.png', mimeType: 'image/png', buffer: bluePng },
+  ])
+
+  await expect(page.getByTestId('settings-icon-pack')).toHaveValue('custom')
+  await expect(page.getByTestId('icon-pack-status')).toContainText('2 imported')
+
+  // Replaced icons render custom <img>; unreplaced icons fall back to crisp SVG
+  const brushImg = page.getByTestId('tool-brush').locator('img.custom-icon-image')
+  await expect(brushImg).toHaveAttribute('data-icon', 'brush')
+  await expect(brushImg).toHaveAttribute('data-icon-source', 'custom')
+  await expect(brushImg).toHaveAttribute('src', /^data:image\/png;base64,/)
+  await expect(page.getByTestId('settings').locator('img.custom-icon-image')).toHaveAttribute(
+    'data-icon',
+    'gear',
+  )
+  await expectCrispIcon(page, 'tool-eraser', 'eraser')
+
+  // Individual per-slot replacement via search + slot file input
+  await page.getByTestId('icon-pack-search').fill('eraser')
+  await page.getByTestId('icon-slot-input-eraser').setInputFiles({
+    name: 'custom-eraser.png',
+    mimeType: 'image/png',
+    buffer: bluePng,
+  })
+  await expect(page.getByTestId('tool-eraser').locator('img.custom-icon-image')).toHaveAttribute(
+    'data-icon',
+    'eraser',
+  )
+
+  // Switch back to Default pack without losing stored icons, then back to Custom
+  await page.getByTestId('settings-icon-pack').selectOption('default')
+  await expectCrispIcon(page, 'tool-brush', 'brush')
+  await expectCrispIcon(page, 'tool-eraser', 'eraser')
+  await page.getByTestId('settings-icon-pack').selectOption('custom')
+  await expect(page.getByTestId('tool-brush').locator('img.custom-icon-image')).toBeVisible()
+
+  // Persistence across reload
+  await page.reload()
+  await expect(page.getByTestId('editor-canvas')).toBeVisible()
+  await expect(page.getByTestId('tool-brush').locator('img.custom-icon-image')).toHaveAttribute(
+    'data-icon',
+    'brush',
+  )
+  await expect(page.getByTestId('tool-eraser').locator('img.custom-icon-image')).toHaveAttribute(
+    'data-icon',
+    'eraser',
+  )
+
+  // Reset restores Default SVG icons
+  await page.getByTestId('settings').click()
+  await page.getByTestId('settings-tab-general').click()
+  await page.getByTestId('icon-pack-reset').click()
+  await expect(page.getByTestId('settings-icon-pack')).toHaveValue('default')
+  await expectCrispIcon(page, 'tool-brush', 'brush')
+  await expectCrispIcon(page, 'tool-eraser', 'eraser')
 })

@@ -1,5 +1,5 @@
 import type { ArtworkStats, PixelColorMode } from '@pxlb/document'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { StudioColorField } from './StudioColorField'
 import { NumericInput } from '../input/NumericInput'
 import {
@@ -31,7 +31,13 @@ import {
   type BackupDestination,
 } from '../backups'
 import { resolveEffectiveLayerDockPosition } from '../config/workspaceDefaults'
-import { Icon } from '../icons'
+import { ICON_NAMES, Icon, type IconName } from '../icons'
+import {
+  matchIconNameFromFileName,
+  rasterizeIconFile,
+  type CustomIconMap,
+  type IconPackMode,
+} from '../iconPacks'
 import type { OnionSkinConfig, ToolId } from '../model'
 import {
   DEFAULT_ARTWORK_STATS,
@@ -39,20 +45,35 @@ import {
   normalizeArtworkStats,
 } from '../stats'
 import type { SqueezeMode } from './QuickActionMenu'
-import { STUDIO_LOCALES, type StudioLocale } from '../locale'
+import { STUDIO_LOCALES, type MessageId, type StudioLocale } from '../locale'
 import { useStudioText } from '../localeContext'
 import {
   THEME_COLOR_KEYS,
-  THEME_COLOR_LABELS,
   applyThemeColorEdit,
   resetCustomThemeColors,
   resolveThemeColors,
   selectStudioTheme,
   type StudioTheme,
+  type ThemeColorKey,
   type ThemeColorTokens,
 } from '../themeColors'
 
 export type { StudioTheme }
+
+const THEME_COLOR_MESSAGE_IDS: Record<ThemeColorKey, MessageId> = {
+  bg: 'theme.color.bg',
+  viewport: 'theme.color.viewportBg',
+  panel: 'theme.color.panel',
+  panelRaised: 'theme.color.panelRaised',
+  bevelHi: 'theme.color.bevelHi',
+  bevelLo: 'theme.color.bevelLo',
+  border: 'theme.color.border',
+  text: 'theme.color.text',
+  muted: 'theme.color.muted',
+  accent: 'theme.color.accent',
+  accentInk: 'theme.color.accentInk',
+  focus: 'theme.color.focusRing',
+}
 
 export type SettingsTab = 'general' | 'canvas' | 'drawing' | 'animation' | 'features' | 'keyboard'
 
@@ -63,6 +84,7 @@ export type LayerPanelDockPosition = 'bottom' | 'left' | 'right'
 export interface WorkspacePreferences {
   readonly theme: StudioTheme
   readonly customThemeColors?: ThemeColorTokens
+  readonly iconPack?: IconPackMode
   readonly uiLanguage?: StudioLocale | null
   readonly layerPanelPosition: LayerPanelDockPosition
   readonly layerOnlyPanel: boolean
@@ -109,6 +131,7 @@ export interface WorkspacePreferences {
 interface SettingsModalProps {
   readonly open: boolean
   readonly prefs: WorkspacePreferences
+  readonly customIcons?: CustomIconMap
   readonly colorMode?: PixelColorMode
   readonly uniqueColorCount?: number
   readonly artworkTitle?: string
@@ -127,6 +150,7 @@ interface SettingsModalProps {
     readonly handyJoystickOpen?: boolean
   }
   readonly onUpdatePrefs: (patch: Partial<WorkspacePreferences>) => void
+  readonly onUpdateCustomIcons?: (next: CustomIconMap) => void
   readonly onToggleModule: (key: keyof SettingsModalProps['modules'], value: boolean) => void
   readonly onFlipCanvas: (direction: 'horizontal' | 'vertical') => void
   readonly onResetLayout: () => void
@@ -147,6 +171,7 @@ interface SettingsModalProps {
 export function SettingsModal({
   open,
   prefs,
+  customIcons = {},
   colorMode = 'indexed8',
   uniqueColorCount = 0,
   artworkTitle = 'Untitled',
@@ -156,6 +181,7 @@ export function SettingsModal({
   syncedFileName = null,
   modules,
   onUpdatePrefs,
+  onUpdateCustomIcons,
   onToggleModule,
   onFlipCanvas,
   onResetLayout,
@@ -177,6 +203,9 @@ export function SettingsModal({
   const [statsOpen, setStatsOpen] = useState(false)
   const [shortcutQuery, setShortcutQuery] = useState('')
   const [capturingActionId, setCapturingActionId] = useState<ShortcutActionId | null>(null)
+  const [iconSearch, setIconSearch] = useState('')
+  const [iconPackStatus, setIconPackStatus] = useState<string | null>(null)
+  const batchIconInputRef = useRef<HTMLInputElement | null>(null)
 
   useEffect(() => {
     if (requestedTab != null) {
@@ -309,7 +338,7 @@ export function SettingsModal({
                       data-testid="stats-back-btn"
                       onClick={() => setStatsOpen(false)}
                     >
-                      &larr; General
+                      &larr; {t('settings.stats.generalBack')}
                     </button>
                     <span className="artwork-stats-title" title={artworkTitle}>
                       {artworkTitle}
@@ -317,7 +346,7 @@ export function SettingsModal({
                   </div>
                   <div className="artwork-stats-list">
                     <div className="artwork-stats-row">
-                      <span>Time spent</span>
+                      <span>{t('settings.stats.timeSpent')}</span>
                       <strong
                         className="artwork-stats-value tabular"
                         data-testid="stats-time-spent"
@@ -327,7 +356,7 @@ export function SettingsModal({
                       </strong>
                     </div>
                     <div className="artwork-stats-row">
-                      <span>Stroke count</span>
+                      <span>{t('settings.stats.strokeCount')}</span>
                       <strong
                         className="artwork-stats-value tabular"
                         data-testid="stats-stroke-count"
@@ -336,7 +365,7 @@ export function SettingsModal({
                       </strong>
                     </div>
                     <div className="artwork-stats-row">
-                      <span>Undos</span>
+                      <span>{t('settings.stats.undos')}</span>
                       <strong
                         className="artwork-stats-value tabular"
                         data-testid="stats-undo-count"
@@ -345,7 +374,7 @@ export function SettingsModal({
                       </strong>
                     </div>
                     <div className="artwork-stats-row">
-                      <span>Redos</span>
+                      <span>{t('settings.stats.redos')}</span>
                       <strong
                         className="artwork-stats-value tabular"
                         data-testid="stats-redo-count"
@@ -355,7 +384,7 @@ export function SettingsModal({
                     </div>
                   </div>
                   <p className="panel-note">
-                    Recorded automatically per artwork and saved inside native .px files and Gallery entries.
+                    {t('settings.stats.note')}
                   </p>
                 </div>
               )
@@ -402,20 +431,21 @@ export function SettingsModal({
                     )
                   }
                 >
-                  <option value="retro-dark">Pixquare Dark</option>
-                  <option value="pixquare-classic">Pixquare Classic Gray</option>
-                  <option value="dark-citrus">Dark Citrus</option>
-                  <option value="custom">Custom</option>
+                  <option value="retro-dark">{t('settings.theme.dark')}</option>
+                  <option value="pixquare-classic">{t('settings.theme.classic')}</option>
+                  <option value="dark-citrus">{t('settings.theme.citrus')}</option>
+                  <option value="custom">{t('settings.theme.custom')}</option>
                 </select>
               </label>
               <div className="theme-color-grid" data-testid="theme-color-editor">
                 {THEME_COLOR_KEYS.map((key) => {
                   const colors = resolveThemeColors(prefs.theme, prefs.customThemeColors)
+                  const colorLabel = t(THEME_COLOR_MESSAGE_IDS[key])
                   return (
                     <div key={key} className="theme-color-row">
-                      <span>{THEME_COLOR_LABELS[key]}</span>
+                      <span>{colorLabel}</span>
                       <StudioColorField
-                        label={THEME_COLOR_LABELS[key]}
+                        label={colorLabel}
                         value={colors[key]}
                         testId={`theme-color-${key}`}
                         onChange={(hex) => {
@@ -433,7 +463,7 @@ export function SettingsModal({
                 })}
               </div>
               <p className="panel-note" data-testid="theme-color-note">
-                Editing a color switches the theme to Custom. Built-in themes stay unchanged.
+                {t('settings.theme.colorNote')}
               </p>
               {prefs.theme === 'custom' ? (
                 <div className="theme-color-actions">
@@ -443,10 +473,169 @@ export function SettingsModal({
                     data-testid="theme-custom-reset"
                     onClick={() => onUpdatePrefs(resetCustomThemeColors())}
                   >
-                    Reset custom colors
+                    {t('settings.theme.resetColors')}
                   </button>
                 </div>
               ) : null}
+              <label className="select-row">
+                <span>{t('settings.iconPack')}</span>
+                <select
+                  data-testid="settings-icon-pack"
+                  aria-label={t('settings.iconPack')}
+                  value={prefs.iconPack ?? 'default'}
+                  onChange={(e) =>
+                    onUpdatePrefs({ iconPack: e.target.value as IconPackMode })
+                  }
+                >
+                  <option value="default">{t('settings.iconPack.default')}</option>
+                  <option value="custom">{t('settings.iconPack.custom')}</option>
+                </select>
+              </label>
+              <div className="icon-pack-section" data-testid="icon-pack-section">
+                <div className="icon-pack-toolbar">
+                  <button
+                    type="button"
+                    className="mini-button"
+                    data-testid="icon-pack-import-files"
+                    onClick={() => batchIconInputRef.current?.click()}
+                  >
+                    {t('settings.iconPack.importFiles')}
+                  </button>
+                  <input
+                    ref={batchIconInputRef}
+                    className="hidden-input"
+                    type="file"
+                    multiple
+                    accept="image/png,image/jpeg,image/webp,image/gif"
+                    data-testid="icon-pack-file-input"
+                    onChange={(e) => {
+                      const files = e.target.files ? Array.from(e.target.files) : []
+                      e.target.value = ''
+                      if (files.length === 0) return
+                      void (async () => {
+                        const nextIcons: Partial<Record<IconName, string>> = { ...customIcons }
+                        let matched = 0
+                        let unmatched = 0
+                        for (const file of files) {
+                          const iconName = matchIconNameFromFileName(file.name)
+                          if (iconName === null) {
+                            unmatched += 1
+                            continue
+                          }
+                          try {
+                            nextIcons[iconName] = await rasterizeIconFile(file)
+                            matched += 1
+                          } catch {
+                            unmatched += 1
+                          }
+                        }
+                        if (matched > 0) {
+                          onUpdateCustomIcons?.(nextIcons)
+                          onUpdatePrefs({ iconPack: 'custom' })
+                          onNotify?.(`Imported ${matched} custom icon${matched === 1 ? '' : 's'}`)
+                        }
+                        setIconPackStatus(
+                          unmatched > 0
+                            ? `${matched} matched, ${unmatched} unmatched`
+                            : `${matched} imported`,
+                        )
+                      })()
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="mini-button"
+                    data-testid="icon-pack-reset"
+                    onClick={() => {
+                      onUpdateCustomIcons?.({})
+                      onUpdatePrefs({ iconPack: 'default' })
+                      setIconPackStatus(null)
+                      onNotify?.('Custom icon pack reset')
+                    }}
+                  >
+                    {t('settings.iconPack.reset')}
+                  </button>
+                </div>
+                <p className="panel-note" data-testid="icon-pack-status">
+                  {iconPackStatus ??
+                    `${Object.keys(customIcons).length} / ${ICON_NAMES.length} · ${t('settings.iconPack.note')}`}
+                </p>
+                <input
+                  type="search"
+                  className="icon-pack-search"
+                  data-testid="icon-pack-search"
+                  aria-label={t('settings.iconPack.searchPlaceholder')}
+                  placeholder={t('settings.iconPack.searchPlaceholder')}
+                  value={iconSearch}
+                  onChange={(e) => setIconSearch(e.target.value)}
+                />
+                <div className="icon-pack-slots" data-testid="icon-pack-slots">
+                  {ICON_NAMES.filter((name) =>
+                    iconSearch.trim() === ''
+                      ? true
+                      : name.includes(iconSearch.trim().toLowerCase()),
+                  ).map((name) => {
+                    const hasCustom = Boolean(customIcons[name])
+                    const slotInputId = `icon-slot-input-${name}`
+                    return (
+                      <div
+                        key={name}
+                        className={`icon-pack-slot ${hasCustom ? 'customized' : ''}`}
+                        data-testid={`icon-slot-${name}`}
+                      >
+                        <span className="icon-pack-slot-preview">
+                          <Icon name={name} />
+                        </span>
+                        <span className="icon-pack-slot-name">{name}</span>
+                        <input
+                          id={slotInputId}
+                          className="hidden-input"
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp,image/gif"
+                          data-testid={`icon-slot-input-${name}`}
+                          onChange={(e) => {
+                            const file = e.target.files?.[0]
+                            e.target.value = ''
+                            if (!file) return
+                            void (async () => {
+                              try {
+                                const dataUrl = await rasterizeIconFile(file)
+                                onUpdateCustomIcons?.({ ...customIcons, [name]: dataUrl })
+                                onUpdatePrefs({ iconPack: 'custom' })
+                                setIconPackStatus(`Updated ${name}`)
+                              } catch {
+                                setIconPackStatus(`Could not load ${file.name}`)
+                              }
+                            })()
+                          }}
+                        />
+                        <label
+                          htmlFor={slotInputId}
+                          className="mini-button"
+                          data-testid={`icon-slot-upload-${name}`}
+                        >
+                          {t('settings.iconPack.replace')}
+                        </label>
+                        {hasCustom ? (
+                          <button
+                            type="button"
+                            className="mini-button"
+                            data-testid={`icon-slot-clear-${name}`}
+                            onClick={() => {
+                              const nextIcons = { ...customIcons }
+                              delete nextIcons[name]
+                              onUpdateCustomIcons?.(nextIcons)
+                              setIconPackStatus(`Cleared ${name}`)
+                            }}
+                          >
+                            {t('settings.iconPack.clear')}
+                          </button>
+                        ) : null}
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
               <label className="select-row">
                 <span>{t('settings.layerPanel')}</span>
                 <select
@@ -469,7 +658,7 @@ export function SettingsModal({
                   checked={prefs.layerOnlyPanel}
                   onChange={(e) => onUpdatePrefs({ layerOnlyPanel: e.target.checked })}
                 />
-                Layer-only panel (hide frames, large thumbnails)
+                {t('settings.layerOnlyPanel')}
               </label>
               {(() => {
                 const bottomDockActive = resolveEffectiveLayerDockPosition(prefs) === 'bottom'
@@ -490,8 +679,8 @@ export function SettingsModal({
                       onChange={(e) => onUpdatePrefs({ expandedWidthTimeline: e.target.checked })}
                     />
                     <span>
-                      Expanded width timeline
-                      {!bottomDockActive ? ' (Bottom dock only)' : ''}
+                      {t('settings.expandedWidthTimeline')}
+                      {!bottomDockActive ? t('settings.expandedWidthTimeline.bottomOnly') : ''}
                     </span>
                   </label>
                 )
@@ -503,15 +692,15 @@ export function SettingsModal({
                   checked={prefs.backupEnabled === true}
                   onChange={(e) => onUpdatePrefs({ backupEnabled: e.target.checked })}
                 />
-                Auto-backup versions
+                {t('settings.autoBackup')}
               </label>
               {prefs.backupEnabled === true ? (
                 <div className="joystick-slot-config" data-testid="settings-backup-config">
                   <label className="select-row">
-                    <span>Interval</span>
+                    <span>{t('settings.backup.interval')}</span>
                     <select
                       data-testid="settings-backup-interval"
-                      aria-label="Backup interval"
+                      aria-label={t('settings.backup.interval')}
                       value={String(prefs.backupIntervalMinutes ?? 15)}
                       onChange={(e) => onUpdatePrefs({ backupIntervalMinutes: Number(e.target.value) })}
                     >
@@ -523,10 +712,10 @@ export function SettingsModal({
                     </select>
                   </label>
                   <label className="select-row">
-                    <span>Versions</span>
+                    <span>{t('settings.backup.versions')}</span>
                     <select
                       data-testid="settings-backup-count"
-                      aria-label="Backup version count"
+                      aria-label={t('settings.backup.versions')}
                       value={String(prefs.backupMaxCount ?? 5)}
                       onChange={(e) => onUpdatePrefs({ backupMaxCount: Number(e.target.value) })}
                     >
@@ -538,22 +727,22 @@ export function SettingsModal({
                     </select>
                   </label>
                   <label className="select-row">
-                    <span>Storage</span>
+                    <span>{t('settings.backup.storage')}</span>
                     <select
                       data-testid="settings-backup-destination"
-                      aria-label="Backup storage"
+                      aria-label={t('settings.backup.storage')}
                       value={prefs.backupDestination ?? 'device'}
                       onChange={(e) =>
                         onUpdatePrefs({ backupDestination: e.target.value as BackupDestination })
                       }
                     >
-                      <option value="device">On this device</option>
-                      <option value="icloud">iCloud</option>
+                      <option value="device">{t('settings.backup.device')}</option>
+                      <option value="icloud">{t('settings.backup.icloud')}</option>
                     </select>
                   </label>
                   {prefs.backupDestination === 'icloud' ? (
                     <p className="panel-note" data-testid="settings-backup-icloud-note">
-                      This browser has no iCloud Drive. Versions stay in on-device storage.
+                      {t('settings.backup.icloudNote')}
                     </p>
                   ) : null}
                 </div>
@@ -564,7 +753,7 @@ export function SettingsModal({
                   checked={prefs.autoSave}
                   onChange={(e) => onUpdatePrefs({ autoSave: e.target.checked })}
                 />
-                Auto-save to gallery
+                {t('settings.autoSave')}
               </label>
               <label className="check-row">
                 <input
@@ -572,7 +761,7 @@ export function SettingsModal({
                   checked={prefs.showToasts}
                   onChange={(e) => onUpdatePrefs({ showToasts: e.target.checked })}
                 />
-                Toast notifications
+                {t('settings.showToasts')}
               </label>
               <label className="check-row">
                 <input
@@ -580,7 +769,7 @@ export function SettingsModal({
                   checked={prefs.showOpacity}
                   onChange={(e) => onUpdatePrefs({ showOpacity: e.target.checked })}
                 />
-                Stroke opacity slider
+                {t('settings.showOpacity')}
               </label>
               <label className="check-row">
                 <input
@@ -588,7 +777,7 @@ export function SettingsModal({
                   checked={prefs.showHistoryButtons}
                   onChange={(e) => onUpdatePrefs({ showHistoryButtons: e.target.checked })}
                 />
-                Undo and redo buttons
+                {t('settings.showHistory')}
               </label>
               <label
                 className="check-row"
@@ -600,7 +789,7 @@ export function SettingsModal({
                   checked={Boolean(prefs.indicesStartAtZero)}
                   onChange={(e) => onUpdatePrefs({ indicesStartAtZero: e.target.checked })}
                 />
-                Indices start at 0 (0-based frames &amp; tiles)
+                {t('settings.indicesZero')}
               </label>
               {(() => {
                 const resolvedStats = normalizeArtworkStats(artworkStats)
@@ -608,11 +797,11 @@ export function SettingsModal({
                   <div className="layer-props-section">
                     <div className="scope-row">
                       <span>
-                        Artwork Stats
+                        {t('settings.stats')}
                         <span className="artwork-stats-inline-hint tabular">
                           {' '}
                           ({formatTimeSpent(resolvedStats.timeSpentSeconds)} &middot;{' '}
-                          {resolvedStats.strokeCount} strokes)
+                          {resolvedStats.strokeCount})
                         </span>
                       </span>
                       <button
@@ -621,7 +810,7 @@ export function SettingsModal({
                         data-testid="settings-open-stats"
                         onClick={() => setStatsOpen(true)}
                       >
-                        Stats
+                        {t('settings.stats.open')}
                       </button>
                     </div>
                   </div>
@@ -629,8 +818,12 @@ export function SettingsModal({
               })()}
               <div className="layer-props-section">
                 <div className="scope-row">
-                  <span>Local Storage</span>
-                  <span className="tabular">{storageBackend === 'indexeddb' ? 'IndexedDB (Unlimited)' : 'Browser Fallback'}</span>
+                  <span>{t('settings.localStorage')}</span>
+                  <span className="tabular">
+                    {storageBackend === 'indexeddb'
+                      ? t('settings.storage.indexeddb')
+                      : t('settings.storage.fallback')}
+                  </span>
                 </div>
                 {onSyncProjectFile || onSaveProjectCopy ? (
                   <div className="settings-inline-actions">
@@ -640,7 +833,7 @@ export function SettingsModal({
                         data-testid="settings-sync-file"
                         onClick={onSyncProjectFile}
                       >
-                        {syncedFileName ? `Sync: ${syncedFileName}` : 'Sync Project File (.pxlb/.px)'}
+                        {syncedFileName ? `Sync: ${syncedFileName}` : t('settings.syncFile')}
                       </button>
                     ) : null}
                     {onSaveProjectCopy ? (
@@ -649,7 +842,7 @@ export function SettingsModal({
                         data-testid="settings-save-copy"
                         onClick={onSaveProjectCopy}
                       >
-                        Save Copy
+                        {t('settings.saveCopy')}
                       </button>
                     ) : null}
                   </div>
@@ -667,14 +860,14 @@ export function SettingsModal({
                 checked={prefs.showPixelGrid}
                 onChange={(e) => onUpdatePrefs({ showPixelGrid: e.target.checked })}
               />
-              Pixel grid overlay
+              {t('settings.canvas.pixelGrid')}
             </label>
             <label className="select-row">
-              <span>Grid zoom threshold</span>
+              <span>{t('settings.canvas.gridThreshold')}</span>
               <NumericInput
                 min={2}
                 max={16}
-                aria-label="Grid zoom threshold"
+                aria-label={t('settings.canvas.gridThreshold')}
                 value={prefs.gridThreshold}
                 onCommit={(gridThreshold) => onUpdatePrefs({ gridThreshold })}
               />
@@ -685,7 +878,7 @@ export function SettingsModal({
                 checked={prefs.tiledMode}
                 onChange={(e) => onUpdatePrefs({ tiledMode: e.target.checked })}
               />
-              Tiled mode (3×3 preview)
+              {t('settings.canvas.tiledMode')}
             </label>
             <label className="check-row">
               <input
@@ -693,7 +886,7 @@ export function SettingsModal({
                 checked={prefs.quickPinchFit}
                 onChange={(e) => onUpdatePrefs({ quickPinchFit: e.target.checked })}
               />
-              Quick pinch to fit canvas
+              {t('settings.canvas.quickPinchFit')}
             </label>
             <label className="check-row">
               <input
@@ -701,14 +894,14 @@ export function SettingsModal({
                 checked={prefs.canvasRotationEnabled}
                 onChange={(e) => onUpdatePrefs({ canvasRotationEnabled: e.target.checked })}
               />
-              Two-finger canvas rotation
+              {t('settings.canvas.rotation')}
             </label>
             <div className="settings-inline-actions">
               <button type="button" onClick={() => onFlipCanvas('horizontal')}>
-                <Icon name="flip-h" /> Flip H
+                <Icon name="flip-h" /> {t('settings.canvas.flipH')}
               </button>
               <button type="button" onClick={() => onFlipCanvas('vertical')}>
-                <Icon name="flip-v" /> Flip V
+                <Icon name="flip-v" /> {t('settings.canvas.flipV')}
               </button>
             </div>
             {(onOpenResizeCanvas !== undefined || onOpenGuidesGrids !== undefined || onOpenPostProcessing !== undefined) ? (
@@ -721,7 +914,7 @@ export function SettingsModal({
                       onOpenResizeCanvas()
                     }}
                   >
-                    Resize Canvas
+                    {t('settings.canvas.resize')}
                   </button>
                 ) : null}
                 {onOpenGuidesGrids !== undefined ? (
@@ -732,7 +925,7 @@ export function SettingsModal({
                       onOpenGuidesGrids()
                     }}
                   >
-                    Guides &amp; Grids
+                    {t('settings.canvas.guidesGrids')}
                   </button>
                 ) : null}
                 {onOpenPostProcessing !== undefined ? (
@@ -743,7 +936,7 @@ export function SettingsModal({
                       onOpenPostProcessing()
                     }}
                   >
-                    FX Pipeline
+                    {t('settings.canvas.fxPipeline')}
                   </button>
                 ) : null}
               </div>
@@ -751,15 +944,15 @@ export function SettingsModal({
             {onConvertColorMode ? (
               <div className="layer-props-section">
                 <label className="select-row">
-                  <span>Color Mode</span>
+                  <span>{t('settings.canvas.colorMode')}</span>
                   <select
-                    aria-label="Document color mode"
+                    aria-label={t('settings.canvas.colorMode')}
                     data-testid="settings-color-mode"
                     value={colorMode}
                     onChange={(e) => onConvertColorMode(e.target.value as PixelColorMode)}
                   >
-                    <option value="indexed8">Indexed (256-color palette)</option>
-                    <option value="rgba8">RGBA (Full 32-bit True Color + Alpha)</option>
+                    <option value="indexed8">{t('settings.canvas.indexed')}</option>
+                    <option value="rgba8">{t('settings.canvas.rgba')}</option>
                   </select>
                 </label>
                 {colorMode === 'rgba8' && uniqueColorCount > 256 ? (
@@ -770,7 +963,7 @@ export function SettingsModal({
               </div>
             ) : null}
             <button type="button" className="full-width-btn" onClick={onResetLayout}>
-              Reset workspace layout
+              {t('settings.canvas.resetLayout')}
             </button>
           </div>
         ) : null}
@@ -783,7 +976,7 @@ export function SettingsModal({
                 checked={prefs.pixelPerfect}
                 onChange={(e) => onUpdatePrefs({ pixelPerfect: e.target.checked })}
               />
-              Pixel-perfect 1px brush
+              {t('settings.drawing.pixelPerfect')}
             </label>
             <label className="check-row">
               <input
@@ -791,38 +984,38 @@ export function SettingsModal({
                 checked={prefs.returnAfterEyedropper}
                 onChange={(e) => onUpdatePrefs({ returnAfterEyedropper: e.target.checked })}
               />
-              Return to previous tool after eyedropper
+              {t('settings.drawing.returnEyedropper')}
             </label>
             <label className="select-row">
-              <span>Slider quick tool</span>
+              <span>{t('settings.drawing.sliderQuickTool')}</span>
               <select
-                aria-label="Slider quick tool"
+                aria-label={t('settings.drawing.sliderQuickTool')}
                 value={prefs.sliderQuickTool}
                 onChange={(e) =>
                   onUpdatePrefs({ sliderQuickTool: e.target.value as ToolId })
                 }
               >
-                <option value="eyedropper">Eyedropper</option>
-                <option value="eraser">Eraser</option>
-                <option value="brush">Brush</option>
-                <option value="fill">Color Bucket</option>
-                <option value="selection">Selection</option>
-                <option value="move">Move</option>
-                <option value="pan">Hand / Pan</option>
+                <option value="eyedropper">{t('tool.eyedropper')}</option>
+                <option value="eraser">{t('tool.eraser')}</option>
+                <option value="brush">{t('tool.brush')}</option>
+                <option value="fill">{t('tool.fill')}</option>
+                <option value="selection">{t('tool.selection')}</option>
+                <option value="move">{t('tool.move')}</option>
+                <option value="pan">{t('tool.hand')}</option>
               </select>
             </label>
             <label className="select-row">
-              <span>Three-finger slide</span>
+              <span>{t('settings.drawing.threeFingerSlide')}</span>
               <select
-                aria-label="Three-finger slide"
+                aria-label={t('settings.drawing.threeFingerSlide')}
                 value={prefs.threeFingerSlide}
                 onChange={(e) =>
                   onUpdatePrefs({ threeFingerSlide: e.target.value as ThreeFingerSlideMode })
                 }
               >
-                <option value="size-opacity">Size / Opacity</option>
-                <option value="frames">Navigate Frames</option>
-                <option value="off">Disabled</option>
+                <option value="size-opacity">{t('settings.drawing.slideSizeOpacity')}</option>
+                <option value="frames">{t('settings.drawing.slideFrames')}</option>
+                <option value="off">{t('settings.drawing.slideOff')}</option>
               </select>
             </label>
             <label className="check-row">
@@ -831,7 +1024,7 @@ export function SettingsModal({
                 checked={prefs.swipeNavigateFrames}
                 onChange={(e) => onUpdatePrefs({ swipeNavigateFrames: e.target.checked })}
               />
-              Swipe to navigate frames
+              {t('settings.drawing.swipeFrames')}
             </label>
             <label className="check-row">
               <input
@@ -839,7 +1032,7 @@ export function SettingsModal({
                 checked={prefs.longPressEyedropper}
                 onChange={(e) => onUpdatePrefs({ longPressEyedropper: e.target.checked })}
               />
-              Long-press quick eyedropper
+              {t('settings.drawing.longPressEyedropper')}
             </label>
             <label className="check-row">
               <input
@@ -848,34 +1041,34 @@ export function SettingsModal({
                 checked={prefs.quickShapeHoldLine ?? true}
                 onChange={(e) => onUpdatePrefs({ quickShapeHoldLine: e.target.checked })}
               />
-              Hold Quick Shape on Line tool (Poly-line chaining)
+              {t('settings.drawing.quickShapeLine')}
             </label>
             <label className="select-row">
-              <span>Pencil squeeze action</span>
+              <span>{t('settings.drawing.pencilSqueeze')}</span>
               <select
-                aria-label="Pencil squeeze action"
+                aria-label={t('settings.drawing.pencilSqueeze')}
                 value={prefs.pencilSqueezeMode}
                 onChange={(e) =>
                   onUpdatePrefs({ pencilSqueezeMode: e.target.value as SqueezeMode })
                 }
               >
-                <option value="tool-customization">Tool customization</option>
-                <option value="color-palette">Quick palette</option>
+                <option value="tool-customization">{t('settings.drawing.squeezeTools')}</option>
+                <option value="color-palette">{t('settings.drawing.squeezePalette')}</option>
               </select>
             </label>
             <label className="select-row">
-              <span>Pencil double-tap</span>
+              <span>{t('settings.drawing.pencilDoubleTap')}</span>
               <select
-                aria-label="Pencil double-tap"
+                aria-label={t('settings.drawing.pencilDoubleTap')}
                 value={prefs.pencilDoubleTapAction}
                 onChange={(e) =>
                   onUpdatePrefs({ pencilDoubleTapAction: e.target.value as PencilDoubleTapAction })
                 }
               >
-                <option value="eraser">Switch to Eraser</option>
-                <option value="eyedropper">Quick Eyedropper</option>
-                <option value="grid">Toggle Pixel Grid</option>
-                <option value="undo">Undo</option>
+                <option value="eraser">{t('settings.drawing.doubleTapEraser')}</option>
+                <option value="eyedropper">{t('settings.drawing.doubleTapEyedropper')}</option>
+                <option value="grid">{t('settings.drawing.doubleTapGrid')}</option>
+                <option value="undo">{t('settings.drawing.doubleTapUndo')}</option>
               </select>
             </label>
             <label className="check-row">
@@ -884,7 +1077,7 @@ export function SettingsModal({
                 checked={prefs.pasteAtOriginalCoord ?? true}
                 onChange={(e) => onUpdatePrefs({ pasteAtOriginalCoord: e.target.checked })}
               />
-              Paste selection at original coordinates
+              {t('settings.drawing.pasteOriginal')}
             </label>
             <label className="check-row">
               <input
@@ -893,7 +1086,7 @@ export function SettingsModal({
                 checked={prefs.pressureSizeEnabled ?? true}
                 onChange={(e) => onUpdatePrefs({ pressureSizeEnabled: e.target.checked })}
               />
-              Stylus pressure affects brush size
+              {t('settings.drawing.pressureSize')}
             </label>
             <label className="check-row">
               <input
@@ -902,12 +1095,12 @@ export function SettingsModal({
                 checked={prefs.pressureDitherEnabled ?? false}
                 onChange={(e) => onUpdatePrefs({ pressureDitherEnabled: e.target.checked })}
               />
-              Pressure-driven dithering density
+              {t('settings.drawing.pressureDither')}
             </label>
             <label className="select-row">
-              <span>Stylus pressure curve</span>
+              <span>{t('settings.drawing.pressureCurve')}</span>
               <select
-                aria-label="Stylus pressure curve"
+                aria-label={t('settings.drawing.pressureCurve')}
                 data-testid="settings-pressure-curve"
                 value={prefs.pressureCurve ?? 'linear'}
                 onChange={(e) =>
@@ -916,10 +1109,10 @@ export function SettingsModal({
                   })
                 }
               >
-                <option value="linear">Linear</option>
-                <option value="soft">Soft (Light Touch)</option>
-                <option value="firm">Firm (Heavy Touch)</option>
-                <option value="custom">Custom Gamma</option>
+                <option value="linear">{t('settings.drawing.curveLinear')}</option>
+                <option value="soft">{t('settings.drawing.curveSoft')}</option>
+                <option value="firm">{t('settings.drawing.curveFirm')}</option>
+                <option value="custom">{t('settings.drawing.curveCustom')}</option>
               </select>
             </label>
             {(prefs.pressureCurve ?? 'linear') === 'custom' ? (
@@ -946,7 +1139,9 @@ export function SettingsModal({
                 disabled={!hasPersistedClipboard}
                 onClick={onClearPersistedClipboard}
               >
-                {hasPersistedClipboard ? 'Clear Saved Clipboard' : 'Saved Clipboard Empty'}
+                {hasPersistedClipboard
+                  ? t('settings.drawing.clearClipboard')
+                  : t('settings.drawing.clipboardEmpty')}
               </button>
             ) : null}
             <p className="panel-note">
@@ -967,10 +1162,10 @@ export function SettingsModal({
                   })
                 }
               />
-              Enable onion skinning
+              {t('settings.anim.onionEnabled')}
             </label>
             <label className="select-row">
-              <span>Backward frames</span>
+              <span>{t('settings.anim.backwardFrames')}</span>
               <NumericInput
                 min={0}
                 max={4}
@@ -982,7 +1177,7 @@ export function SettingsModal({
               />
             </label>
             <label className="select-row">
-              <span>Forward frames</span>
+              <span>{t('settings.anim.forwardFrames')}</span>
               <NumericInput
                 min={0}
                 max={4}
@@ -994,7 +1189,7 @@ export function SettingsModal({
               />
             </label>
             <label className="select-row">
-              <span>Onion opacity (%)</span>
+              <span>{t('settings.anim.opacity')}</span>
               <NumericInput
                 min={10}
                 max={80}
@@ -1006,7 +1201,7 @@ export function SettingsModal({
               />
             </label>
             <label className="select-row">
-              <span>Backward tint</span>
+              <span>{t('settings.anim.backwardTint')}</span>
               <StudioColorField
                 testId="settings-onion-backward-color"
                 label="Backward onion tint color"
@@ -1022,7 +1217,7 @@ export function SettingsModal({
               />
             </label>
             <label className="select-row">
-              <span>Forward tint</span>
+              <span>{t('settings.anim.forwardTint')}</span>
               <StudioColorField
                 testId="settings-onion-forward-color"
                 label="Forward onion tint color"
@@ -1051,7 +1246,7 @@ export function SettingsModal({
                   })
                 }
               />
-              Loop-wrap onion skin around first/last frame
+              {t('settings.anim.loopWrap')}
             </label>
           </div>
         ) : null}
@@ -1064,7 +1259,7 @@ export function SettingsModal({
                 checked={prefs.leftHanded}
                 onChange={(e) => onUpdatePrefs({ leftHanded: e.target.checked })}
               />
-              Left-hand mode
+              {t('settings.features.leftHanded')}
             </label>
             <label className="check-row">
               <input
@@ -1072,7 +1267,7 @@ export function SettingsModal({
                 checked={modules.gestureOpen}
                 onChange={(e) => onToggleModule('gestureOpen', e.target.checked)}
               />
-              Gesture pad
+              {t('settings.features.gesturePad')}
             </label>
             <label className="check-row">
               <input
@@ -1080,7 +1275,7 @@ export function SettingsModal({
                 checked={modules.paletteOpen}
                 onChange={(e) => onToggleModule('paletteOpen', e.target.checked)}
               />
-              Palette
+              {t('settings.features.palette')}
             </label>
             <label className="check-row">
               <input
@@ -1088,7 +1283,7 @@ export function SettingsModal({
                 checked={modules.layersOpen}
                 onChange={(e) => onToggleModule('layersOpen', e.target.checked)}
               />
-              Timeline and layers
+              {t('settings.features.timelineLayers')}
             </label>
             <label className="check-row">
               <input
@@ -1096,7 +1291,7 @@ export function SettingsModal({
                 checked={modules.previewOpen}
                 onChange={(e) => onToggleModule('previewOpen', e.target.checked)}
               />
-              Preview
+              {t('settings.features.preview')}
             </label>
             <label className="check-row">
               <input
@@ -1104,7 +1299,7 @@ export function SettingsModal({
                 checked={modules.symmetryOpen}
                 onChange={(e) => onToggleModule('symmetryOpen', e.target.checked)}
               />
-              Symmetry guides
+              {t('settings.features.symmetry')}
             </label>
             <label className="check-row">
               <input
@@ -1112,7 +1307,7 @@ export function SettingsModal({
                 checked={modules.referenceOpen}
                 onChange={(e) => onToggleModule('referenceOpen', e.target.checked)}
               />
-              Reference images
+              {t('settings.features.reference')}
             </label>
             <label className="check-row">
               <input
@@ -1120,7 +1315,7 @@ export function SettingsModal({
                 checked={modules.contextOpen}
                 onChange={(e) => onToggleModule('contextOpen', e.target.checked)}
               />
-              Contextual menu
+              {t('settings.features.contextMenu')}
             </label>
             {modules.handyJoystickOpen !== undefined ? (
               <label className="check-row">
@@ -1130,7 +1325,7 @@ export function SettingsModal({
                   checked={modules.handyJoystickOpen}
                   onChange={(e) => onToggleModule('handyJoystickOpen', e.target.checked)}
                 />
-                Handy Joystick
+                {t('settings.features.handyJoystick')}
               </label>
             ) : null}
             {modules.handyJoystickOpen ? (
@@ -1143,7 +1338,7 @@ export function SettingsModal({
                   return (
                     <div className="joystick-slot-row" key={`joystick-slot-${index}`}>
                       <label className="select-row">
-                        <span>Slot {index + 1}</span>
+                        <span>{t('settings.features.slot')} {index + 1}</span>
                         <select
                           data-testid={`joystick-slot-${index}`}
                           aria-label={`Joystick slot ${index + 1}`}
@@ -1157,7 +1352,7 @@ export function SettingsModal({
                             onUpdatePrefs({ joystickSlots: next, joystickResetAfter: flags })
                           }}
                         >
-                          <option value="">None</option>
+                          <option value="">{t('settings.features.none')}</option>
                           {JOYSTICK_ACTIONS.map((action) => (
                             <option key={action} value={action}>
                               {JOYSTICK_ACTION_META[action].label}
@@ -1178,7 +1373,7 @@ export function SettingsModal({
                             onUpdatePrefs({ joystickResetAfter: flags })
                           }}
                         />
-                        Reset after
+                        {t('settings.features.resetAfter')}
                       </label>
                     </div>
                   )
@@ -1194,7 +1389,7 @@ export function SettingsModal({
                     })
                   }
                 >
-                  Reset joystick slots
+                  {t('settings.features.resetJoystick')}
                 </button>
               </div>
             ) : null}
@@ -1204,7 +1399,7 @@ export function SettingsModal({
                 checked={prefs.layerFlashEnabled ?? true}
                 onChange={(e) => onUpdatePrefs({ layerFlashEnabled: e.target.checked })}
               />
-              Flash active layer on switch
+              {t('settings.features.layerFlash')}
             </label>
           </div>
         ) : null}
@@ -1217,7 +1412,7 @@ export function SettingsModal({
                 className="shortcuts-search"
                 data-testid="shortcuts-search"
                 aria-label="Filter keyboard shortcuts"
-                placeholder="Search actions or keys..."
+                placeholder={t('settings.keyboard.searchPlaceholder')}
                 value={shortcutQuery}
                 onChange={(e) => setShortcutQuery(e.target.value)}
               />
@@ -1229,7 +1424,7 @@ export function SettingsModal({
                   title="View complete default keyboard shortcut reference (?)"
                   onClick={onOpenShortcutsReference}
                 >
-                  Defaults (?)
+                  {t('settings.keyboard.defaults')}
                 </button>
               ) : null}
               <button
@@ -1242,12 +1437,11 @@ export function SettingsModal({
                   onNotify?.('Keyboard shortcuts reset to defaults')
                 }}
               >
-                Reset
+                {t('settings.keyboard.reset')}
               </button>
             </div>
             <p className="panel-note">
-              Click a binding and press any key combo to customize. Press Escape to cancel, or ? on
-              canvas for the full default list.
+              {t('settings.keyboard.note')}
             </p>
             {(() => {
               const resolvedMap = resolveKeyboardShortcuts(prefs.keyboardShortcuts)
@@ -1290,7 +1484,7 @@ export function SettingsModal({
                                 className="shortcut-default-hint"
                                 data-testid={`shortcut-default-${desc.id}`}
                               >
-                                Default: {defaultDisplay}
+                                {t('settings.keyboard.defaultLabel')} {defaultDisplay}
                               </span>
                             ) : null}
                           </div>
@@ -1303,7 +1497,9 @@ export function SettingsModal({
                                 setCapturingActionId((curr) => (curr === desc.id ? null : desc.id))
                               }
                             >
-                              {isCapturing ? 'Press key...' : formatShortcutForDisplay(binding)}
+                              {isCapturing
+                                ? t('settings.keyboard.pressKey')
+                                : formatShortcutForDisplay(binding)}
                             </button>
                             {isCustomized ? (
                               <button

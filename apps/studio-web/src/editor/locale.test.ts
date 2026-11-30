@@ -2,19 +2,11 @@ import { describe, expect, it } from 'vitest'
 import { DEFAULT_PREFS, normalizeWorkspacePrefs } from './config/workspaceDefaults'
 import {
   STUDIO_LOCALES,
+  STUDIO_MESSAGE_IDS,
   normalizeUiLanguage,
   resolveStudioLocale,
   translate,
-  type MessageId,
 } from './locale'
-
-const MESSAGE_IDS = Object.keys({
-  'settings.title': true,
-  'settings.tab.general': true,
-  'settings.language': true,
-  'hud.settings': true,
-  'tool.brush': true,
-}) as MessageId[]
 
 describe('UIW-LOC-001 in-app language switcher', () => {
   it('lists the fourteen Pixquare App Store languages, with English first', () => {
@@ -43,17 +35,27 @@ describe('UIW-LOC-001 in-app language switcher', () => {
     expect(translate('en', 'settings.themeAria')).toBe('Studio theme')
     expect(translate('en', 'hud.settings')).toBe('Settings')
     expect(translate('en', 'tool.brush')).toBe('Brush')
+    expect(translate('en', 'tool.liquify')).toBe('Liquify (Push/Expand/Shrink)')
+    expect(translate('en', 'status.canvas')).toBe('CANVAS')
   })
 
-  it('translates the settings shell and toolbar for every language', () => {
+  it('translates every catalog message key across all fourteen languages', () => {
+    expect(STUDIO_MESSAGE_IDS.length).toBeGreaterThan(200)
     for (const entry of STUDIO_LOCALES) {
-      for (const id of MESSAGE_IDS) {
-        expect(translate(entry.id, id).length).toBeGreaterThan(0)
+      for (const id of STUDIO_MESSAGE_IDS) {
+        expect(translate(entry.id, id).trim().length, `${entry.id}:${id}`).toBeGreaterThan(0)
       }
     }
     expect(translate('id', 'settings.tab.general')).toBe('Umum')
     expect(translate('id', 'tool.brush')).toBe('Kuas')
+    expect(translate('id', 'settings.iconPack')).toBe('Paket ikon')
+    expect(translate('id', 'hud.newDoc.create')).toBe('Buat')
+    expect(translate('id', 'export.tab.animation')).toBe('Animasi')
+    expect(translate('id', 'gallery.title')).toBe('Galeri')
+    expect(translate('id', 'status.canvas')).toBe('KANVAS')
+    expect(translate('id', 'recovery.restore')).toBe('Pulihkan Karya')
     expect(translate('ja', 'settings.tab.general')).toBe('一般')
+    expect(translate('ja', 'export.tab.animation')).toBe('アニメーション')
     expect(translate('zh-Hans', 'settings.title')).toBe('设置')
     expect(translate('zh-Hant', 'settings.title')).toBe('設定')
     expect(translate('th', 'settings.language')).toBe('ภาษา')

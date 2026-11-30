@@ -1,5 +1,16 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ColorPickerModal } from './ColorPickerModal'
+
+let nextAnchorSeq = 0
+let activeFieldId: string | null = null
+const activeFieldListeners = new Set<(id: string | null) => void>()
+
+function publishActiveField(id: string | null): void {
+  activeFieldId = id
+  for (const listener of activeFieldListeners) {
+    listener(id)
+  }
+}
 
 export function StudioColorField({
   label,
@@ -18,11 +29,44 @@ export function StudioColorField({
   readonly testId?: string
   readonly onOpenChange?: (open: boolean) => void
 }) {
+  const fieldIdRef = useRef<string | null>(null)
+  if (fieldIdRef.current === null) {
+    nextAnchorSeq += 1
+    fieldIdRef.current = `field-${nextAnchorSeq}`
+  }
+  const fieldId = fieldIdRef.current
   const [open, setOpen] = useState(false)
+  const onOpenChangeRef = useRef(onOpenChange)
+  onOpenChangeRef.current = onOpenChange
+
+  useEffect(() => {
+    const onActiveChange = (nextActiveId: string | null): void => {
+      if (nextActiveId !== fieldId) {
+        setOpen((prev) => {
+          if (prev) onOpenChangeRef.current?.(false)
+          return false
+        })
+      }
+    }
+    activeFieldListeners.add(onActiveChange)
+    return () => {
+      activeFieldListeners.delete(onActiveChange)
+      if (activeFieldId === fieldId) {
+        publishActiveField(null)
+      }
+    }
+  }, [fieldId])
+
   const setOpenState = (next: boolean) => {
     setOpen(next)
     onOpenChange?.(next)
+    if (next) {
+      publishActiveField(fieldId)
+    } else if (activeFieldId === fieldId) {
+      publishActiveField(null)
+    }
   }
+
   return (
     <>
       <button
@@ -30,7 +74,7 @@ export function StudioColorField({
         className="studio-color-field"
         aria-label={label}
         aria-pressed={open}
-        data-color-anchor={open ? 'true' : undefined}
+        data-color-anchor={open ? fieldId : undefined}
         {...(testId !== undefined ? { 'data-testid': testId } : {})}
         onClick={() => setOpenState(!open)}
         onPointerDown={(event) => event.stopPropagation()}
@@ -46,7 +90,7 @@ export function StudioColorField({
         onChange={onChange}
         onSelectPresetPaletteMatch={onChange}
         onClose={() => setOpenState(false)}
-        anchorSelector="[data-color-anchor='true']"
+        anchorSelector={`[data-color-anchor='${fieldId}']`}
       />
     </>
   )

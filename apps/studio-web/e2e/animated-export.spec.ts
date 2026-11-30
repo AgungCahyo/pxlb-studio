@@ -2,12 +2,20 @@ import { readFile } from 'node:fs/promises'
 import { expect, test, type Download, type Page } from '@playwright/test'
 import { openEditor } from './helpers'
 
-async function downloadAnimation(page: Page, format: 'gif' | 'apng' | 'mov'): Promise<Download> {
+async function downloadAnimation(
+  page: Page,
+  format: 'gif' | 'apng' | 'mov',
+  scale = '1',
+  watermark = false,
+): Promise<Download> {
   await page.getByTestId('export-studio').click()
   const modal = page.getByTestId('export-modal')
   await modal.getByRole('button', { name: 'Animation' }).click()
   await page.getByTestId('export-animation-format').selectOption(format)
-  await page.getByTestId('export-animation-scale').selectOption('1')
+  await page.getByTestId('export-animation-scale').selectOption(scale)
+  const badge = modal.getByLabel('Include “Made with PXLB” badge')
+  if (watermark) await badge.check()
+  else await badge.uncheck()
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     page.getByTestId('export-animation-download').click(),
@@ -57,4 +65,13 @@ test('FIO-EXP-009: GIF, APNG, and MOV export the timeline', async ({ page }) => 
   expect(movBytes.includes(Buffer.from('moov'))).toBe(true)
   expect(movBytes.includes(Buffer.from('raw '))).toBe(true)
   await expect(page.getByTestId('status-message')).toContainText('Exported MOV (2 frames, 1×)')
+
+  // Watermark stamps at final scaled resolution (32*2 x 32*2+14 = 64x78), not scaled 14*2
+  const watermarkedApng = await downloadAnimation(page, 'apng', '2', true)
+  const wmPath = await watermarkedApng.path()
+  expect(wmPath).not.toBeNull()
+  if (wmPath === null) return
+  const wmBytes = await readFile(wmPath)
+  expect(wmBytes.readUInt32BE(16)).toBe(64)
+  expect(wmBytes.readUInt32BE(20)).toBe(78)
 })

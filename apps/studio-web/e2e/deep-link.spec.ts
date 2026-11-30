@@ -47,3 +47,55 @@ test('FIO-ECO-001: a normal page query does not create a file', async ({ page })
   await expect(page.getByTestId('document-title')).toHaveText('Untitled')
   await expect(page.getByTestId('status-size')).toContainText('CANVAS 32 × 32')
 })
+
+test('FIO-ECO-001: /new-file suppresses crash recovery modal and cancels slow Lospec if user draws first', async ({
+  page,
+}) => {
+  await openEditor(page)
+  await page.evaluate(() => {
+    const req = indexedDB.open('pxlb-studio-db', 1)
+    req.onsuccess = () => {
+      const db = req.result
+      if (db.objectStoreNames.contains('recovery')) {
+        const tx = db.transaction('recovery', 'readwrite')
+        tx.objectStore('recovery').put({
+          id: 'active',
+          projectId: 'stale-crash',
+          title: 'Stale Crash',
+          updatedAt: new Date().toISOString(),
+          dirty: true,
+          documentJson: '{}',
+        })
+      }
+      db.close()
+    }
+  })
+
+  await page.goto('/new-file?name=CleanLaunch&colorDepth=0&width=16&height=16')
+  await expect(page.getByTestId('document-title')).toHaveText('CleanLaunch')
+  await expect(page.getByTestId('status-size')).toContainText('CANVAS 16 × 16')
+  await page.waitForTimeout(400)
+  await expect(page.getByTestId('recovery-modal')).toHaveCount(0)
+
+  // Slow Lospec fetch must not wipe user drawing started before fetch finishes
+  let releaseLospec!: () => void
+  await page.route('https://lospec.com/palette-list/slow-link-test.json', async (route) => {
+    await new Promise<void>((resolve) => {
+      releaseLospec = resolve
+    })
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ name: 'Slow Test', colors: ['112233', '445566'] }),
+    })
+  })
+  await page.goto('/new-file?name=ShouldNotClobber&colorDepth=1&width=8&height=8&lospecSlug=slow-link-test')
+  await expect(page.getByTestId('editor-canvas')).toBeVisible()
+  await page.getByTestId('active-color').fill('#e5484d')
+  await clickPixel(page, 2, 2)
+  await expectPixel(page, 2, 2, RED)
+  releaseLospec()
+  await page.waitForTimeout(300)
+  await expect(page.getByTestId('document-title')).toHaveText('Untitled')
+  await expectPixel(page, 2, 2, RED)
+})

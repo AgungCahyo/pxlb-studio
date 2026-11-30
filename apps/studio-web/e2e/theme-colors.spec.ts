@@ -64,4 +64,13 @@ test('UIW-THM-004: editing a color clones that preset into Custom', async ({ pag
   await setThemeColor(page, 'text', '#111111')
   const scheme = await page.getByTestId('studio-root').evaluate((el) => getComputedStyle(el).colorScheme)
   expect(scheme).toContain('light')
+
+  // Opening a second StudioColorField closes the first picker and moves the unique anchor
+  await page.getByTestId('theme-color-bg').click()
+  await expect(page.getByTestId('color-picker-modal')).toHaveCount(1)
+  await expect(page.getByTestId('theme-color-bg')).toHaveAttribute('data-color-anchor', /.+/)
+  await page.getByTestId('theme-color-accent').click()
+  await expect(page.getByTestId('color-picker-modal')).toHaveCount(1)
+  await expect(page.getByTestId('theme-color-bg')).not.toHaveAttribute('data-color-anchor')
+  await expect(page.getByTestId('theme-color-accent')).toHaveAttribute('data-color-anchor', /.+/)
 })

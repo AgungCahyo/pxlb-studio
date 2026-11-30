@@ -137,6 +137,8 @@ async function writeSyncedFileAndMeta(
 }
 
 let newFileDeepLinkStarted = false
+let deepLinkSuppressRecovery = false
+let activeDeepLinkEpoch = 0
 
 export function useStorageAndFileSync({
   documentModel,
@@ -200,6 +202,10 @@ export function useStorageAndFileSync({
   // P1-1: Initialize IndexedDB storage & crash recovery check on mount
   useEffect(() => {
     let active = true
+    const hasDeepLinkLaunch = parseNewFileDeepLink(window.location.href).kind === 'ready'
+    if (hasDeepLinkLaunch) {
+      deepLinkSuppressRecovery = true
+    }
     void initStudioStorage().then((res) => {
       if (!active) return
       setStorageBackend(res.backend)
@@ -207,7 +213,7 @@ export function useStorageAndFileSync({
       if (res.trash.length > 0) setTrashEntries(res.trash)
       setGalleryFolders(res.folders)
       setArtworkBackups(res.backups)
-      if (res.recovery !== null && res.recovery.dirty) {
+      if (!deepLinkSuppressRecovery && res.recovery !== null && res.recovery.dirty) {
         setRecoveryCandidate(res.recovery)
       }
     })
@@ -310,7 +316,11 @@ export function useStorageAndFileSync({
     paletteKey = 'Studio Default',
     colorMode: PixelColorMode = 'indexed8',
     paletteColors?: readonly string[],
+    opts?: { readonly fromDeepLink?: boolean },
   ): void {
+    if (!opts?.fromDeepLink) {
+      activeDeepLinkEpoch += 1
+    }
     const maxEdge = currentMaxCanvasEdge()
     if (!canvasSizeWithinLimit(nextWidth, nextHeight, maxEdge)) {
       setStatus(canvasLimitMessage(maxEdge))
@@ -340,6 +350,10 @@ export function useStorageAndFileSync({
     resetSymmetryCenter(nextWidth, nextHeight)
     setNewDocumentOpen(false)
     setGalleryOpen(false)
+    if (opts?.fromDeepLink) {
+      setRecoveryCandidate(null)
+      void clearRecoverySnapshot()
+    }
     notify(`New ${nextWidth}×${nextHeight} ${colorMode === 'rgba8' ? 'RGBA' : 'Indexed'} document`)
   }
 
@@ -387,6 +401,9 @@ export function useStorageAndFileSync({
       setStatus(parsed.message)
       return
     }
+    deepLinkSuppressRecovery = true
+    setRecoveryCandidate(null)
+    void clearRecoverySnapshot()
     const link = parsed.link
     const maxEdge = currentMaxCanvasEdge()
     if (!canvasSizeWithinLimit(link.width, link.height, maxEdge)) {
@@ -394,16 +411,40 @@ export function useStorageAndFileSync({
       return
     }
     if (link.lospecSlug === null) {
-      createFreshDocument(link.name, link.width, link.height, 'Studio Default', link.colorMode)
+      createFreshDocument(link.name, link.width, link.height, 'Studio Default', link.colorMode, undefined, {
+        fromDeepLink: true,
+      })
       return
     }
     const slug = link.lospecSlug
+    const launchEpoch = ++activeDeepLinkEpoch
     void fetchLospecPalette(slug).then(
       (entry) => {
-        createFreshDocument(link.name, link.width, link.height, 'Studio Default', link.colorMode, entry.colors)
+        if (activeDeepLinkEpoch !== launchEpoch || historyPastLengthRef.current > 0) return
+        createFreshDocument(
+          link.name,
+          link.width,
+          link.height,
+          'Studio Default',
+          link.colorMode,
+          entry.colors,
+          { fromDeepLink: true },
+        )
       },
       () => {
-        createFreshDocument(link.name, link.width, link.height, 'Studio Default', link.colorMode)
+        if (activeDeepLinkEpoch !== launchEpoch || historyPastLengthRef.current > 0) {
+          setStatus(`Could not load Lospec palette "${slug}".`)
+          return
+        }
+        createFreshDocument(
+          link.name,
+          link.width,
+          link.height,
+          'Studio Default',
+          link.colorMode,
+          undefined,
+          { fromDeepLink: true },
+        )
         setStatus(`Could not load Lospec palette "${slug}". The new file uses the studio palette.`)
       },
     )
@@ -446,6 +487,7 @@ export function useStorageAndFileSync({
   }
 
   function handleOpenSavedProject(entry: SavedProjectEntry): void {
+    activeDeepLinkEpoch += 1
     const doc = deserializeDocument(entry.documentJson)
     if (doc === null) {
       notify('Could not load project')
@@ -468,6 +510,7 @@ export function useStorageAndFileSync({
   }
 
   function handleOpenLoadedDocument(imported: ProjectDocument, sourceLabel: string): void {
+    activeDeepLinkEpoch += 1
     const fallbackLayer =
       imported.rootLayerIds[imported.rootLayerIds.length - 1] ?? imported.rootLayerIds[0]
     if (fallbackLayer === undefined) return

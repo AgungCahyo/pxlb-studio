@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { customThemeStyle } from './editor/themeColors'
-import { resolveStudioLocale } from './editor/locale'
+import { translate, resolveStudioLocale } from './editor/locale'
 import { LocaleProvider } from './editor/localeContext'
 import {
   countUniqueColorsInDocument,
@@ -9,7 +9,7 @@ import {
   invertEditorSelection,
   pixelInsideDocument,
 } from './editor/model'
-import { Icon } from './editor/icons'
+import { Icon, IconPackProvider } from './editor/icons'
 import { extractDroppedImageFiles } from './editor/imageDrop'
 import { SettingsModal, type SettingsTab } from './editor/components/SettingsModal'
 import { KeyboardShortcutsModal } from './editor/components/KeyboardShortcutsModal'
@@ -917,6 +917,7 @@ export default function App() {
 
   return (
     <LocaleProvider locale={uiLocale}>
+    <IconPackProvider mode={ws.prefs.iconPack ?? 'default'} customIcons={ws.customIcons}>
     <div
       className={`studio theme-${ws.prefs.theme} ${ws.prefs.leftHanded ? 'left-handed' : ''} ${ws.noUiMode ? 'no-ui' : ''}`}
       data-testid="studio-root"
@@ -939,7 +940,7 @@ export default function App() {
             title="Restore UI (Tab / 4-finger tap)"
             onClick={() => ws.setNoUiMode(false)}
           >
-            Show UI
+            {translate(uiLocale, 'hud.showUi')}
           </button>
         ) : null}
 
@@ -1020,6 +1021,7 @@ export default function App() {
           <SettingsModal
             open={ws.settingsOpen}
             prefs={ws.prefs}
+            customIcons={ws.customIcons}
             colorMode={documentModel.colorMode}
             uniqueColorCount={uniqueColorCount}
             artworkTitle={documentModel.meta.title}
@@ -1038,6 +1040,7 @@ export default function App() {
               handyJoystickOpen: ws.handyJoystickOpen,
             }}
             onUpdatePrefs={(patch) => ws.setPrefs((curr) => ({ ...curr, ...patch }))}
+            onUpdateCustomIcons={ws.setCustomIcons}
             onToggleModule={(key, value) => {
               if (key === 'gestureOpen') ws.setGestureOpen(value)
               else if (key === 'paletteOpen') ws.setPaletteOpen(value)
@@ -1798,6 +1801,7 @@ export default function App() {
         onClose={() => setShortcutsReferenceOpen(false)}
       />
     </div>
+    </IconPackProvider>
     </LocaleProvider>
   )
 }

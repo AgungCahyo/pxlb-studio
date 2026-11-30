@@ -30,6 +30,7 @@ import {
 import { normalizeKeyboardShortcutsPref } from './keyboardShortcuts'
 import { normalizeCustomThemeColors, normalizeStudioTheme } from '../themeColors'
 import { normalizeUiLanguage } from '../locale'
+import { normalizeIconPackMode } from '../iconPacks'
 import type { IconName } from '../icons'
 import type {
   BrushMode,
@@ -275,6 +276,8 @@ export function normalizeWorkspacePrefs(prefs: WorkspacePreferences): WorkspaceP
   const colorsChanged = normalizedCustomColors !== prefs.customThemeColors
   const normalizedUiLanguage = normalizeUiLanguage(prefs.uiLanguage)
   const languageChanged = normalizedUiLanguage !== prefs.uiLanguage
+  const normalizedIconPack = normalizeIconPackMode(prefs.iconPack)
+  const iconPackChanged = normalizedIconPack !== prefs.iconPack
   const currentShortcuts = prefs.keyboardShortcuts ?? {}
   const sameShortcuts =
     Object.keys(normalizedShortcuts).length === Object.keys(currentShortcuts).length &&
@@ -294,7 +297,8 @@ export function normalizeWorkspacePrefs(prefs: WorkspacePreferences): WorkspaceP
     sameBackup &&
     !themeChanged &&
     !colorsChanged &&
-    !languageChanged
+    !languageChanged &&
+    !iconPackChanged
   ) {
     return prefs
   }
@@ -306,6 +310,9 @@ export function normalizeWorkspacePrefs(prefs: WorkspacePreferences): WorkspaceP
       : {}),
     ...(languageChanged && normalizedUiLanguage !== undefined
       ? { uiLanguage: normalizedUiLanguage }
+      : {}),
+    ...(iconPackChanged && normalizedIconPack !== undefined
+      ? { iconPack: normalizedIconPack }
       : {}),
     layerPanelPosition: normalizedPos,
     layerOnlyPanel: normalizedLayerOnly,

@@ -1,4 +1,5 @@
 import type { Point, ToolId } from '../../model'
+import { useStudioText } from '../../localeContext'
 
 export interface StatusBarAndPopoversProps {
   readonly width: number
@@ -39,14 +40,15 @@ export function StatusBarAndPopovers({
   onSaveProjectCopy,
   onDismissQuotaError,
 }: StatusBarAndPopoversProps) {
+  const t = useStudioText()
   return (
     <>
       <footer className="statusbar">
         <span data-testid="status-size" className="tabular">
-          CANVAS {width} × {height}
+          {t('status.canvas')} {width} × {height}
         </span>
         <span data-testid="status-pointer" className="tabular">
-          POINTER {pointerLabel}
+          {t('status.pointer')} {pointerLabel}
         </span>
         <button
           type="button"
@@ -57,7 +59,7 @@ export function StatusBarAndPopovers({
           <span data-testid="zoom-value">{Math.round(zoom * 100)}%</span>
         </button>
         <span data-testid="status-zoom" className="tabular">
-          ZOOM {Math.round(zoom * 100)}%
+          {t('status.zoom')} {Math.round(zoom * 100)}%
         </span>
         {canvasRotation !== 0 ? (
           <button
@@ -70,11 +72,11 @@ export function StatusBarAndPopovers({
             {Math.round(canvasRotation)}° ×
           </button>
         ) : null}
-        <span data-testid="status-tool">TOOL {tool.toUpperCase()}</span>
+        <span data-testid="status-tool">{t('status.tool')} {tool.toUpperCase()}</span>
         <span className="status-message" data-testid="status-message">
           {status}
         </span>
-        <span className="status-quiet">Active: {activeLayerName}</span>
+        <span className="status-quiet">{t('status.active')}: {activeLayerName}</span>
       </footer>
 
       {zoomMenuOpen ? (
@@ -99,7 +101,7 @@ export function StatusBarAndPopovers({
               onCloseZoomMenu()
             }}
           >
-            Fit
+            {t('status.fit')}
           </button>
         </div>
       ) : null}
@@ -117,10 +119,10 @@ export function StatusBarAndPopovers({
               className="button button-accent"
               onClick={onSaveProjectCopy}
             >
-              Save Local Copy
+              {t('status.saveCopy')}
             </button>
             <button type="button" className="button" onClick={onDismissQuotaError}>
-              Dismiss
+              {t('status.dismiss')}
             </button>
           </div>
         </div>

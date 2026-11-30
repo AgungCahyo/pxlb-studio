@@ -942,6 +942,7 @@ export function TilesetPanel({
               <NumericInput
                 min={MIN_TILESET_COLUMNS}
                 max={MAX_TILESET_COLUMNS}
+                commitOnValidChange
                 data-testid="tileset-tiles-per-row"
                 aria-label="Tiles per row"
                 value={resolvedCols}
@@ -1429,6 +1430,7 @@ export function TilesetPanel({
                               -
                             </button>
                             <NumericInput
+                              commitOnValidChange
                               data-testid="tileset-export-scale"
                               aria-label="Size multiplier"
                               min={1}
@@ -1459,6 +1461,7 @@ export function TilesetPanel({
                                   -
                                 </button>
                                 <NumericInput
+                                  commitOnValidChange
                                   data-testid="tileset-export-border-padding"
                                   aria-label="Border padding"
                                   min={0}
@@ -1487,6 +1490,7 @@ export function TilesetPanel({
                                   -
                                 </button>
                                 <NumericInput
+                                  commitOnValidChange
                                   data-testid="tileset-export-inner-padding"
                                   aria-label="Inner padding"
                                   min={0}
@@ -1622,6 +1626,7 @@ export function TilesetPanel({
                               -
                             </button>
                             <NumericInput
+                              commitOnValidChange
                               data-testid="tileset-import-offset-x"
                               aria-label="Slice offset X"
                               min={0}
@@ -1650,6 +1655,7 @@ export function TilesetPanel({
                               -
                             </button>
                             <NumericInput
+                              commitOnValidChange
                               data-testid="tileset-import-offset-y"
                               aria-label="Slice offset Y"
                               min={0}
@@ -1680,6 +1686,7 @@ export function TilesetPanel({
                               -
                             </button>
                             <NumericInput
+                              commitOnValidChange
                               data-testid="tileset-import-width"
                               aria-label="Tile slice width"
                               min={1}
@@ -1712,6 +1719,7 @@ export function TilesetPanel({
                               -
                             </button>
                             <NumericInput
+                              commitOnValidChange
                               data-testid="tileset-import-height"
                               aria-label="Tile slice height"
                               min={1}
@@ -1742,6 +1750,7 @@ export function TilesetPanel({
                               -
                             </button>
                             <NumericInput
+                              commitOnValidChange
                               data-testid="tileset-import-pad-x"
                               aria-label="Horizontal padding"
                               min={0}
@@ -1770,6 +1779,7 @@ export function TilesetPanel({
                               -
                             </button>
                             <NumericInput
+                              commitOnValidChange
                               data-testid="tileset-import-pad-y"
                               aria-label="Vertical padding"
                               min={0}

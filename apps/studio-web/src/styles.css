@@ -978,7 +978,7 @@ button:disabled {
   padding: 6px 6px;
   border-radius: 6px;
   border: 1px solid var(--border);
-  background: var(--surface-2);
+  background: var(--panel-raised);
   color: var(--text);
   font-size: 10px;
   font-weight: 600;
@@ -989,7 +989,7 @@ button:disabled {
 .shape-live-mod-btn.active {
   background: var(--accent);
   border-color: var(--accent);
-  color: #ffffff;
+  color: var(--accent-ink);
 }
 
 .vslider.inactive-stroke {
@@ -6766,3 +6766,94 @@ button:disabled {
     max-width: 100vw;
   }
 }
+
+.custom-icon-image {
+  display: block;
+  object-fit: contain;
+  image-rendering: pixelated;
+  pointer-events: none;
+  user-select: none;
+}
+
+.icon-pack-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.icon-pack-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.icon-pack-search {
+  flex: 1 1 120px;
+  min-width: 0;
+  padding: 4px 8px;
+  border-radius: 3px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.icon-pack-slots {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
+  gap: 6px;
+  max-height: 184px;
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg);
+}
+
+.icon-pack-slot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--panel-raised);
+  min-width: 0;
+}
+
+.icon-pack-slot.customized {
+  border-color: var(--accent);
+}
+
+.icon-pack-slot-preview {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  flex: none;
+  color: var(--text);
+}
+
+.icon-pack-slot-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.icon-pack-slot-actions {
+  display: flex;
+  gap: 3px;
+  flex: none;
+}
+
+.icon-pack-slot-actions .mini-button {
+  min-width: 22px;
+  min-height: 22px;
+  padding: 2px 5px;
+  font-size: 10px;
+}
+

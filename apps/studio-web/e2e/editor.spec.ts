@@ -2644,7 +2644,7 @@ test.describe('expectation interface shell', () => {
 
     await page.getByTestId('export-studio').click()
     await page.getByTestId('export-modal').getByRole('button', { name: 'Project .pxlb' }).click()
-    await page.getByTestId('export-modal').locator('input[type="file"]').setInputFiles({
+    await page.getByTestId('import-project-input').setInputFiles({
       name: 'roundtrip-stats.px',
       mimeType: 'application/octet-stream',
       buffer: pxBytes,

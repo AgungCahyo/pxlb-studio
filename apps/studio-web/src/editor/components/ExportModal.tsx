@@ -9,6 +9,7 @@ import type {
   SpriteSheetMetadataFormat,
 } from '../export'
 import type { EditorSelection } from '../model'
+import { useStudioText } from '../localeContext'
 
 export interface PngExportOptions {
   readonly scale: number
@@ -84,6 +85,7 @@ export function ExportModal({
   onImportPxBytes,
   onImportSpriteSheet,
 }: ExportModalProps) {
+  const t = useStudioText()
   const [tab, setTab] = useState<'png' | 'sheet' | 'gif' | 'backup'>('png')
   const [pngScale, setPngScale] = useState(4)
   const [pngFormat, setPngFormat] = useState<ImageExportFormat>('png')
@@ -143,7 +145,7 @@ export function ExportModal({
           <button
             type="button"
             className="mini-button"
-            aria-label="Close export studio"
+            aria-label={t('export.close')}
             onClick={onClose}
           >
             <Icon name="chevron" />
@@ -156,28 +158,28 @@ export function ExportModal({
             className={`settings-tab ${tab === 'png' ? 'active' : ''}`}
             onClick={() => setTab('png')}
           >
-            Image
+            {t('export.tab.image')}
           </button>
           <button
             type="button"
             className={`settings-tab ${tab === 'sheet' ? 'active' : ''}`}
             onClick={() => setTab('sheet')}
           >
-            Sprite Sheet
+            {t('export.tab.sheet')}
           </button>
           <button
             type="button"
             className={`settings-tab ${tab === 'gif' ? 'active' : ''}`}
             onClick={() => setTab('gif')}
           >
-            Animation
+            {t('export.tab.animation')}
           </button>
           <button
             type="button"
             className={`settings-tab ${tab === 'backup' ? 'active' : ''}`}
             onClick={() => setTab('backup')}
           >
-            Project .pxlb
+            {t('export.tab.project')}
           </button>
         </div>
 
@@ -185,7 +187,7 @@ export function ExportModal({
           {tab === 'png' ? (
             <div className="settings-group">
               <label className="select-row">
-                <span>Format</span>
+                <span>{t('export.format')}</span>
                 <select value={pngFormat} onChange={(e) => setPngFormat(e.target.value as ImageExportFormat)}>
                   <option value="png">PNG (Lossless Alpha)</option>
                   <option value="bmp">BMP (Bitmap)</option>
@@ -239,7 +241,7 @@ export function ExportModal({
                   checked={watermark}
                   onChange={(e) => setWatermark(e.target.checked)}
                 />
-                <span>Include &ldquo;Made with PXLB&rdquo; badge</span>
+                <span>{t('export.watermark')}</span>
               </label>
               <p className="panel-note tabular">
                 Output preview: {trimEdges ? 'Auto-cropped · ' : ''}
@@ -306,14 +308,14 @@ export function ExportModal({
                 </label>
               ) : null}
               <label className="select-row">
-                <span>Direction</span>
+                <span>{t('export.direction')}</span>
                 <select
                   value={sheetDirection}
                   onChange={(e) => setSheetDirection(e.target.value as AnimationExportDirection)}
                 >
-                  <option value="forward">Forward</option>
-                  <option value="reverse">Reverse</option>
-                  <option value="ping-pong">Ping-Pong</option>
+                  <option value="forward">{t('export.direction.forward')}</option>
+                  <option value="reverse">{t('export.direction.reverse')}</option>
+                  <option value="ping-pong">{t('export.direction.pingPong')}</option>
                 </select>
               </label>
               <label className="select-row">
@@ -438,7 +440,7 @@ export function ExportModal({
           {tab === 'gif' ? (
             <div className="settings-group">
               <label className="select-row">
-                <span>Format ({frameCount} frame{frameCount === 1 ? '' : 's'})</span>
+                <span>{t('export.format')} ({frameCount})</span>
                 <select
                   data-testid="export-animation-format"
                   value={gifFormat}
@@ -450,7 +452,7 @@ export function ExportModal({
                 </select>
               </label>
               <label className="select-row">
-                <span>Scale</span>
+                <span>{t('export.scale')}</span>
                 <select
                   data-testid="export-animation-scale"
                   value={gifScale}
@@ -464,19 +466,19 @@ export function ExportModal({
                 </select>
               </label>
               <label className="select-row">
-                <span>Direction</span>
+                <span>{t('export.direction')}</span>
                 <select
                   data-testid="export-animation-direction"
                   value={gifDirection}
                   onChange={(e) => setGifDirection(e.target.value as AnimationExportDirection)}
                 >
-                  <option value="forward">Forward</option>
-                  <option value="reverse">Reverse</option>
-                  <option value="ping-pong">Ping-Pong</option>
+                  <option value="forward">{t('export.direction.forward')}</option>
+                  <option value="reverse">{t('export.direction.reverse')}</option>
+                  <option value="ping-pong">{t('export.direction.pingPong')}</option>
                 </select>
               </label>
               <label className="select-row">
-                <span>Frame Range</span>
+                <span>{t('export.frameRange')}</span>
                 <div className="layer-props-pair">
                   <NumericInput
                     min={1}
@@ -500,7 +502,7 @@ export function ExportModal({
                   checked={watermark}
                   onChange={(e) => setWatermark(e.target.checked)}
                 />
-                <span>Include &ldquo;Made with PXLB&rdquo; badge</span>
+                <span>{t('export.watermark')}</span>
               </label>
               <p className="panel-note">
                 {gifFormat === 'gif'
@@ -525,7 +527,11 @@ export function ExportModal({
                   onClose()
                 }}
               >
-                {gifFormat === 'gif' ? 'Download GIF' : gifFormat === 'apng' ? 'Download APNG' : 'Download MOV'}
+                {gifFormat === 'gif'
+                  ? t('export.downloadGif')
+                  : gifFormat === 'apng'
+                    ? t('export.downloadApng')
+                    : t('export.downloadMov')}
               </button>
             </div>
           ) : null}
@@ -633,6 +639,7 @@ export function ExportModal({
                 ref={importInputRef}
                 className="hidden-input"
                 type="file"
+                data-testid="import-project-input"
                 accept=".json,.pxlb,.pxlb.json,.px,.ase,.aseprite,.psd"
                 onChange={(e) => {
                   const file = e.target.files?.[0]

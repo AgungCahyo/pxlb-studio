@@ -22,6 +22,11 @@ import type {
   ToolId,
 } from '../model'
 import {
+  loadCustomIcons,
+  saveCustomIcons,
+  type CustomIconMap,
+} from '../iconPacks'
+import {
   loadCustomBrushes,
   loadCustomObjects,
   loadToolPresets,
@@ -111,6 +116,7 @@ export function useToolAndWorkspaceState() {
   const [prefs, setPrefs, prefsRef] = useSyncedState<WorkspacePreferences>(() =>
     normalizeWorkspacePrefs(loadWorkspacePrefs(DEFAULT_PREFS)),
   )
+  const [customIcons, setCustomIcons] = useState<CustomIconMap>(() => loadCustomIcons())
 
   const [newDocumentOpen, setNewDocumentOpen] = useState(false)
   const [draft, setDraft] = useState<{
@@ -322,6 +328,9 @@ export function useToolAndWorkspaceState() {
   useEffect(() => {
     saveWorkspacePrefs(prefs)
   }, [prefs])
+  useEffect(() => {
+    saveCustomIcons(customIcons)
+  }, [customIcons])
 
   const notify = useCallback((message: string) => {
     setStatus(message)
@@ -444,6 +453,8 @@ export function useToolAndWorkspaceState() {
     prefs,
     setPrefs,
     prefsRef,
+    customIcons,
+    setCustomIcons,
     // Dialogs & panels
     newDocumentOpen,
     setNewDocumentOpen,

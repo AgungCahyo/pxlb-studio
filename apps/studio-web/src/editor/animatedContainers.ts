@@ -98,6 +98,30 @@ function scaleAnimation(
   }
 }
 
+export function finalizeAnimatedFrames(
+  frames: readonly GifFrameInput[],
+  width: number,
+  height: number,
+  scale: number,
+  watermark?: (
+    pixels: Uint8ClampedArray,
+    width: number,
+    height: number,
+  ) => { readonly pixels: Uint8ClampedArray; readonly width: number; readonly height: number },
+): ScaledAnimation {
+  const scaled = scaleAnimation(frames, width, height, scale)
+  if (watermark === undefined) return scaled
+  let outW = scaled.width
+  let outH = scaled.height
+  const stamped = scaled.frames.map((frame) => {
+    const next = watermark(frame.pixels, scaled.width, scaled.height)
+    outW = next.width
+    outH = next.height
+    return { pixels: next.pixels, delayMs: frame.delayMs }
+  })
+  return { width: outW, height: outH, frames: stamped }
+}
+
 /**
  * Lossless APNG (color type 6). The first frame is the default PNG image.
  * Later frames use `fdAT`. `num_plays` is 0 so the animation loops.
@@ -252,7 +276,7 @@ export function encodeAnimatedMov(
   mdhdView.setUint16(20, 0x15c7, false)
 
   const handlerName = ascii('VideoHandler')
-  const hdlr = new Uint8Array(24 + 1 + handlerName.length + 1)
+  const hdlr = new Uint8Array(24 + 1 + handlerName.length)
   hdlr.set(ascii('mhlr'), 4)
   hdlr.set(ascii('vide'), 8)
   hdlr[24] = handlerName.length

@@ -1,7 +1,9 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { ICON_NAMES, ICON_SIZE, Icon, iconRects, type IconName } from './icons'
+import { DEFAULT_PREFS, normalizeWorkspacePrefs } from './config/workspaceDefaults'
+import { matchIconNameFromFileName, normalizeCustomIcons, normalizeIconPackMode } from './iconPacks'
+import { ICON_NAMES, ICON_SIZE, Icon, IconPackProvider, iconRects, type IconName } from './icons'
 
 const TOOL_ICONS: readonly IconName[] = [
   'move',
@@ -53,5 +55,62 @@ describe('UIW-THM-005 icon pack', () => {
     expect(html).toContain('aria-hidden="true"')
     expect(html).not.toContain('stroke-width')
     expect(html).not.toContain('viewBox="0 0 24 24"')
+  })
+
+  it('matches icon filenames, sanitizes stored custom icons, and normalizes prefs', () => {
+    expect(matchIconNameFromFileName('brush.png')).toBe('brush')
+    expect(matchIconNameFromFileName('/tmp/flip_h.PNG')).toBe('flip-h')
+    expect(matchIconNameFromFileName('settings.webp')).toBe('gear')
+    expect(matchIconNameFromFileName('pan.png')).toBe('hand')
+    expect(matchIconNameFromFileName('bucket.png')).toBe('fill')
+    expect(matchIconNameFromFileName('not-an-icon.png')).toBeNull()
+
+    const validPng = 'data:image/png;base64,iVBORw0KGgo='
+    const normalized = normalizeCustomIcons({
+      brush: validPng,
+      unknownIcon: validPng,
+      eraser: 'javascript:alert(1)',
+      gear: 'data:image/svg+xml;base64,PHN2Zz4=',
+    })
+    expect(normalized).toEqual({ brush: validPng })
+
+    expect(normalizeIconPackMode(undefined)).toBeUndefined()
+    expect(normalizeIconPackMode('custom')).toBe('custom')
+    expect(normalizeIconPackMode('broken')).toBe('default')
+    expect(normalizeWorkspacePrefs(DEFAULT_PREFS)).toBe(DEFAULT_PREFS)
+    expect(normalizeWorkspacePrefs({ ...DEFAULT_PREFS, iconPack: 'broken' as 'default' }).iconPack).toBe(
+      'default',
+    )
+  })
+
+  it('renders custom raster images inside IconPackProvider when mode is custom and falls back to SVG', () => {
+    const sampleUrl = 'data:image/png;base64,iVBORw0KGgo='
+    const customHtml = renderToStaticMarkup(
+      createElement(
+        IconPackProvider,
+        { mode: 'custom', customIcons: { brush: sampleUrl } },
+        createElement(
+          'div',
+          null,
+          createElement(Icon, { name: 'brush' }),
+          createElement(Icon, { name: 'eraser' }),
+        ),
+      ),
+    )
+    expect(customHtml).toContain('class="icon pixel-icon custom-icon-image"')
+    expect(customHtml).toContain('data-icon="brush"')
+    expect(customHtml).toContain('data-icon-source="custom"')
+    expect(customHtml).toContain(`src="${sampleUrl}"`)
+    expect(customHtml).toContain('<svg class="icon pixel-icon" viewBox="0 0 16 16" data-icon="eraser"')
+
+    const defaultHtml = renderToStaticMarkup(
+      createElement(
+        IconPackProvider,
+        { mode: 'default', customIcons: { brush: sampleUrl } },
+        createElement(Icon, { name: 'brush' }),
+      ),
+    )
+    expect(defaultHtml).toContain('<svg class="icon pixel-icon" viewBox="0 0 16 16" data-icon="brush"')
+    expect(defaultHtml).not.toContain('custom-icon-image')
   })
 })

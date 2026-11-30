@@ -1,5 +1,6 @@
 import type { RefObject } from 'react'
 import type { RecoverySnapshotRecord } from '../../storage'
+import { useStudioText } from '../../localeContext'
 
 export interface SyncConflictInfo {
   readonly filename: string
@@ -32,6 +33,7 @@ export function WorkspaceModals({
   onResolveSyncConflict,
   onCancelSyncConflict,
 }: WorkspaceModalsProps) {
+  const t = useStudioText()
   return (
     <>
       <input
@@ -63,11 +65,11 @@ export function WorkspaceModals({
         <div
           className="modal-backdrop"
           role="dialog"
-          aria-label="Crash Recovery"
+          aria-label={t('recovery.title')}
           data-testid="recovery-modal"
         >
           <div className="recovery-modal-card bevel-panel">
-            <h3>Recover Unsaved Artwork?</h3>
+            <h3>{t('recovery.heading')}</h3>
             <p>
               Unsaved changes for <strong>{recoveryCandidate.title}</strong> were found from{' '}
               {new Date(recoveryCandidate.updatedAt).toLocaleString()}.
@@ -79,7 +81,7 @@ export function WorkspaceModals({
                 data-testid="recovery-restore"
                 onClick={onRestoreRecovery}
               >
-                Restore Work
+                {t('recovery.restore')}
               </button>
               <button
                 type="button"
@@ -87,7 +89,7 @@ export function WorkspaceModals({
                 data-testid="recovery-discard"
                 onClick={onDiscardRecovery}
               >
-                Discard
+                {t('recovery.discard')}
               </button>
             </div>
           </div>
@@ -98,11 +100,11 @@ export function WorkspaceModals({
         <div
           className="modal-backdrop"
           role="dialog"
-          aria-label="Local File Sync Conflict"
+          aria-label={t('sync.title')}
           data-testid="sync-conflict-modal"
         >
           <div className="recovery-modal-card bevel-panel">
-            <h3>File Changed on Disk</h3>
+            <h3>{t('sync.heading')}</h3>
             <p>
               <strong>{syncConflict.filename}</strong> was modified externally since your last sync.
               Choose which version to keep.
@@ -114,7 +116,7 @@ export function WorkspaceModals({
                 data-testid="sync-keep-local"
                 onClick={() => onResolveSyncConflict('keep-local')}
               >
-                Overwrite Disk (Keep Local)
+                {t('sync.keepLocal')}
               </button>
               <button
                 type="button"
@@ -122,10 +124,10 @@ export function WorkspaceModals({
                 data-testid="sync-use-disk"
                 onClick={() => onResolveSyncConflict('use-disk')}
               >
-                Load Disk Version
+                {t('sync.useDisk')}
               </button>
               <button type="button" className="button" onClick={onCancelSyncConflict}>
-                Cancel
+                {t('sync.cancel')}
               </button>
             </div>
           </div>

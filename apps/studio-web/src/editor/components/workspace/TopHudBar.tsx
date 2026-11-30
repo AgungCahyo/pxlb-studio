@@ -149,7 +149,7 @@ export function TopHudBar({
           className={`icon-button ${newDocumentOpen ? 'active' : ''}`}
           data-testid="new-document"
           aria-label={t('hud.newDocument')}
-          title="New artwork"
+          title={t('hud.newDocument')}
           onClick={onToggleNewDocument}
         >
           <Icon name="new" />
@@ -159,7 +159,7 @@ export function TopHudBar({
           className="icon-button"
           data-testid="save-project"
           aria-label={t('hud.save')}
-          title="Save artwork to Gallery"
+          title={t('hud.save')}
           onClick={onSaveProject}
         >
           <Icon name="save" />
@@ -169,7 +169,7 @@ export function TopHudBar({
           className={`icon-button ${exportModalOpen ? 'active' : ''}`}
           data-testid="export-studio"
           aria-label={t('hud.export')}
-          title="Export Studio (PNG, sprite sheet, GIF, APNG, MOV, .pxlb)"
+          title={t('hud.export')}
           onClick={onOpenExportModal}
         >
           <Icon name="film" />
@@ -180,7 +180,7 @@ export function TopHudBar({
           data-testid="settings"
           aria-label={t('hud.settings')}
           aria-pressed={settingsOpen}
-          title="Settings"
+          title={t('hud.settings')}
           onClick={onToggleSettings}
         >
           <Icon name="gear" />
@@ -212,7 +212,7 @@ export function TopHudBar({
             ['selection', 'selection', formatToolTip(t('tool.selection'), 'tool-selection')],
             ['fill', 'fill', formatToolTip(t('tool.fill'), 'tool-fill')],
             ['eyedropper', 'eyedropper', formatToolTip(t('tool.eyedropper'), 'tool-eyedropper')],
-            ['liquify', 'liquify', 'Liquify (Push/Expand/Shrink)'],
+            ['liquify', 'liquify', t('tool.liquify')],
             ['pan', 'hand', formatToolTip(t('tool.hand'), 'tool-pan', 'Space')],
           ] as const
         ).map(([id, icon, label]) => (
@@ -306,11 +306,11 @@ export function TopHudBar({
         <div
           className="new-document bevel-panel"
           role="dialog"
-          aria-label="New document"
+          aria-label={t('hud.newDocument')}
           onPointerDown={(e) => e.stopPropagation()}
         >
           <label>
-            Name
+            {t('hud.newDoc.name')}
             <input
               data-testid="new-name"
               value={draft.title}
@@ -318,7 +318,7 @@ export function TopHudBar({
             />
           </label>
           <label>
-            Width
+            {t('hud.newDoc.width')}
             <input
               data-testid="new-width"
               className="numeric-input"
@@ -329,7 +329,7 @@ export function TopHudBar({
             />
           </label>
           <label>
-            Height
+            {t('hud.newDoc.height')}
             <input
               data-testid="new-height"
               className="numeric-input"
@@ -343,17 +343,17 @@ export function TopHudBar({
             Maximum on this device: {currentMaxCanvasEdge()}×{currentMaxCanvasEdge()}
           </p>
           <label>
-            Color
+            {t('hud.newDoc.color')}
             <select
               data-testid="new-color-mode"
-              aria-label="Color mode"
+              aria-label={t('hud.newDoc.color')}
               value={draft.colorMode}
               onChange={(event) =>
                 onChangeDraft({ ...draft, colorMode: event.target.value as PixelColorMode })
               }
             >
-              <option value="indexed8">Indexed (256)</option>
-              <option value="rgba8">RGBA True Color</option>
+              <option value="indexed8">{t('hud.newDoc.indexed')}</option>
+              <option value="rgba8">{t('hud.newDoc.rgba')}</option>
             </select>
           </label>
           <button
@@ -362,7 +362,7 @@ export function TopHudBar({
             data-testid="new-create"
             onClick={onCreateDocument}
           >
-            Create
+            {t('hud.newDoc.create')}
           </button>
         </div>
       ) : null}
@@ -371,15 +371,15 @@ export function TopHudBar({
         <div
           className="more-tools-popover bevel-panel"
           role="dialog"
-          aria-label="Additional tools"
+          aria-label={t('hud.additionalTools')}
           onPointerDown={(e) => e.stopPropagation()}
         >
           <header className="dock-head">
-            <span>Pixquare Tools</span>
+            <span>{t('hud.more.title')}</span>
             <button
               type="button"
               className="mini-button"
-              aria-label="Close additional tools"
+              aria-label={t('hud.more.close')}
               onClick={onCloseMoreTools}
             >
               <Icon name="chevron" />
@@ -388,67 +388,67 @@ export function TopHudBar({
           <div className="more-tools-grid">
             <button type="button" onClick={() => onOpenAdditionalTool('color-adjustment')}>
               <Icon name="adjust" />
-              <span>Color Adjust</span>
+              <span>{t('hud.more.colorAdjust')}</span>
             </button>
             <button type="button" onClick={() => onOpenAdditionalTool('levels')}>
               <Icon name="levels" />
-              <span>Levels</span>
+              <span>{t('hud.more.levels')}</span>
             </button>
             <button type="button" onClick={() => onOpenAdditionalTool('outline')}>
               <Icon name="outline" />
-              <span>Outline FX</span>
+              <span>{t('hud.more.outlineFx')}</span>
             </button>
             <button type="button" onClick={() => onOpenAdditionalTool('color-replace')}>
               <Icon name="fill" />
-              <span>Replace Color</span>
+              <span>{t('hud.more.replaceColor')}</span>
             </button>
             <button type="button" onClick={() => onOpenAdditionalTool('text')}>
               <Icon name="text" />
-              <span>Text Tool</span>
+              <span>{t('hud.more.textTool')}</span>
             </button>
             <button type="button" onClick={() => onOpenAdditionalTool('anti-aliasing')}>
               <Icon name="aa" />
-              <span>Auto AA</span>
+              <span>{t('hud.more.autoAa')}</span>
             </button>
             <button type="button" onClick={() => onOpenAdditionalTool('color-helper')}>
               <Icon name="palette-load" />
-              <span>Color Helper</span>
+              <span>{t('hud.more.colorHelper')}</span>
             </button>
             <button type="button" onClick={() => onOpenAdditionalTool('color-remap')}>
               <Icon name="remap" />
-              <span>Color Remap</span>
+              <span>{t('hud.more.colorRemap')}</span>
             </button>
             <button type="button" onClick={() => onOpenAdditionalTool('post-processing')}>
               <Icon name="fx" />
-              <span>Post-FX</span>
+              <span>{t('hud.more.postFx')}</span>
             </button>
             <button type="button" onClick={() => onOpenAdditionalTool('modifiers')}>
               <Icon name="film" />
-              <span>Modifiers</span>
+              <span>{t('hud.more.modifiers')}</span>
             </button>
             <button type="button" onClick={onOpenResizeDialog}>
               <Icon name="resize" />
-              <span>Resize Canvas</span>
+              <span>{t('hud.more.resizeCanvas')}</span>
             </button>
             <button type="button" onClick={onOpenGuidesDialog}>
               <Icon name="grid" />
-              <span>Guides &amp; Grids</span>
+              <span>{t('hud.more.guidesGrids')}</span>
             </button>
             <button type="button" onClick={onOpenPresetsDialog}>
               <Icon name="preset" />
-              <span>Presets / Brush</span>
+              <span>{t('hud.more.presetsBrush')}</span>
             </button>
             <button type="button" onClick={onToggleTileset}>
               <Icon name="tiles" />
-              <span>Tileset Panel</span>
+              <span>{t('hud.more.tilesetPanel')}</span>
             </button>
             <button type="button" onClick={onToggleHandyJoystick}>
               <Icon name="joystick" />
-              <span>Handy Joystick</span>
+              <span>{t('hud.more.handyJoystick')}</span>
             </button>
             <button type="button" onClick={onApplyOutline}>
               <Icon name="outline" />
-              <span>Quick 1px Out</span>
+              <span>{t('hud.more.quickOutline')}</span>
             </button>
             <button
               type="button"
@@ -456,7 +456,7 @@ export function TopHudBar({
               onClick={onColorReplace}
             >
               <Icon name="fill" />
-              <span>Quick Replace</span>
+              <span>{t('hud.more.quickReplace')}</span>
             </button>
             <button
               type="button"
@@ -474,7 +474,7 @@ export function TopHudBar({
               }
             >
               <Icon name="flip-h" />
-              <span>Flip H</span>
+              <span>{t('hud.more.flipH')}</span>
             </button>
             <button
               type="button"
@@ -492,7 +492,7 @@ export function TopHudBar({
               }
             >
               <Icon name="flip-v" />
-              <span>Flip V</span>
+              <span>{t('hud.more.flipV')}</span>
             </button>
             <button
               type="button"
@@ -503,7 +503,7 @@ export function TopHudBar({
               }
             >
               <Icon name="rotate-cw" />
-              <span>Rotate 90°</span>
+              <span>{t('hud.more.rotate90')}</span>
             </button>
             <button
               type="button"
@@ -523,7 +523,7 @@ export function TopHudBar({
               }
             >
               <Icon name="trash" />
-              <span>Clear Cel</span>
+              <span>{t('hud.more.clearCel')}</span>
             </button>
           </div>
         </div>

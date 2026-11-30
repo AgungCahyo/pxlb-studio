@@ -13,6 +13,7 @@ import {
   type SavedProjectEntry,
 } from '../persistence'
 import type { ArtworkBackupSummary } from '../backups'
+import { useStudioText } from '../localeContext'
 
 export type GallerySortKey = 'updated' | 'created' | 'name' | 'size'
 
@@ -105,6 +106,7 @@ export function GalleryOverlay({
   artworkBackups = [],
   onRestoreBackup,
 }: GalleryOverlayProps) {
+  const t = useStudioText()
   const [search, setSearch] = useState('')
   const [sortBy, setSortBy] = useState<GallerySortKey>('updated')
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid')
@@ -389,15 +391,15 @@ export function GalleryOverlay({
           <div className="gallery-title-row">
             <button type="button" className="button" onClick={onClose}>
               <Icon name="back" />
-              <span>Canvas</span>
+              <span>{t('gallery.canvas')}</span>
             </button>
-            <h2>{showTrash ? 'Recently Deleted' : 'Gallery'}</h2>
+            <h2>{showTrash ? t('gallery.trashTitle') : t('gallery.title')}</h2>
           </div>
           <div className="gallery-controls">
             <input
               type="search"
-              placeholder="Search artworks..."
-              aria-label="Search artworks"
+              placeholder={t('gallery.searchPlaceholder')}
+              aria-label={t('gallery.searchPlaceholder')}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -406,17 +408,17 @@ export function GalleryOverlay({
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as GallerySortKey)}
             >
-              <option value="updated">Updated</option>
-              <option value="created">Created</option>
-              <option value="name">Name</option>
-              <option value="size">Canvas Size</option>
+              <option value="updated">{t('gallery.sort.updated')}</option>
+              <option value="created">{t('gallery.sort.created')}</option>
+              <option value="name">{t('gallery.sort.name')}</option>
+              <option value="size">{t('gallery.sort.size')}</option>
             </select>
             <button
               type="button"
               className={`button ${viewMode === 'grid' ? 'active' : ''}`}
               onClick={() => setViewMode((m) => (m === 'grid' ? 'list' : 'grid'))}
             >
-              {viewMode === 'grid' ? 'Grid' : 'List'}
+              {viewMode === 'grid' ? t('gallery.view.grid') : t('gallery.view.list')}
             </button>
             <button
               type="button"
@@ -424,11 +426,11 @@ export function GalleryOverlay({
               onClick={() => setShowTrash((v) => !v)}
             >
               <Icon name="trash" />
-              <span>Trash ({trashEntries.length})</span>
+              <span>{t('gallery.trash')} ({trashEntries.length})</span>
             </button>
             {showTrash && trashEntries.length > 0 && onEmptyTrash ? (
               <button type="button" className="button danger-btn" onClick={onEmptyTrash}>
-                Empty Trash
+                {t('gallery.emptyTrash')}
               </button>
             ) : null}
             {!showTrash && onOpenProjectFile ? (
@@ -439,7 +441,7 @@ export function GalleryOverlay({
                   data-testid="gallery-open-file"
                   onClick={() => openFileRef.current?.click()}
                 >
-                  Open .px/.ase/.psd
+                  {t('gallery.openFile')}
                 </button>
                 <input
                   ref={openFileRef}
@@ -462,7 +464,7 @@ export function GalleryOverlay({
                 onClick={() => setCreatingFolder((v) => !v)}
               >
                 <Icon name="folder-plus" />
-                <span>Folder</span>
+                <span>{t('gallery.newFolder')}</span>
               </button>
             ) : null}
             {!showTrash ? (
@@ -472,7 +474,7 @@ export function GalleryOverlay({
                 onClick={() => setCreating((v) => !v)}
               >
                 <Icon name="plus" />
-                <span>Artwork</span>
+                <span>{t('gallery.newArtwork')}</span>
               </button>
             ) : null}
           </div>
@@ -492,7 +494,7 @@ export function GalleryOverlay({
               onClick={() => setActiveFolder(null)}
             >
               <Icon name="folder" />
-              <span>Gallery</span>
+              <span>{t('gallery.title')}</span>
             </button>
             {breadcrumbs.map((crumb, index) => {
               const isCurrent = index === breadcrumbs.length - 1
@@ -675,7 +677,7 @@ export function GalleryOverlay({
                 setCreating(false)
               }}
             >
-              Create Artwork
+              {t('gallery.createArtwork')}
             </button>
           </div>
         ) : null}
@@ -745,7 +747,7 @@ export function GalleryOverlay({
                       setActiveFolder(folder.id)
                     }}
                   >
-                    Open
+                    {t('gallery.open')}
                   </button>
                   {onRenameFolder ? (
                     <button
@@ -781,10 +783,10 @@ export function GalleryOverlay({
             <div className="gallery-empty">
               <p>
                 {showTrash
-                  ? 'Trash is empty.'
+                  ? t('gallery.trashEmpty')
                   : resolvedFolderId !== null
                     ? 'This folder is empty.'
-                    : 'No saved artworks yet.'}
+                    : t('gallery.empty')}
               </p>
               <p className="panel-note">
                 {showTrash
@@ -866,7 +868,7 @@ export function GalleryOverlay({
                       <>
                         {onRestoreTrash ? (
                           <button type="button" onClick={() => onRestoreTrash(entry.id)}>
-                            <Icon name="restore" /> Restore
+                            <Icon name="restore" /> {t('gallery.restore')}
                           </button>
                         ) : null}
                         {onPermanentDeleteTrash ? (
@@ -882,7 +884,7 @@ export function GalleryOverlay({
                     ) : (
                       <>
                         <button type="button" onClick={() => onOpenProject(entry)}>
-                          Open
+                          {t('gallery.open')}
                         </button>
                         {onDuplicateProject ? (
                           <button
@@ -933,15 +935,15 @@ export function GalleryOverlay({
         </div>
 
         {infoProjectId !== null ? (
-          <div className="gallery-info-popover bevel-panel" data-testid="gallery-backup-dialog" role="dialog" aria-label="Artwork info">
+          <div className="gallery-info-popover bevel-panel" data-testid="gallery-backup-dialog" role="dialog" aria-label={t('gallery.info')}>
             <header className="dock-head">
-              <span>Artwork info</span>
+              <span>{t('gallery.info')}</span>
               <button type="button" className="mini-button" aria-label="Close artwork info" onClick={() => setInfoProjectId(null)}>
                 <Icon name="chevron" />
               </button>
             </header>
             {artworkBackups.filter((item) => item.projectId === infoProjectId).length === 0 ? (
-              <p className="panel-note">No backups yet.</p>
+              <p className="panel-note">{t('gallery.noBackups')}</p>
             ) : (
               <ul className="gallery-backup-list">
                 {artworkBackups
@@ -954,7 +956,7 @@ export function GalleryOverlay({
                         data-testid={`gallery-backup-restore-${item.id}`}
                         onClick={() => onRestoreBackup?.(infoProjectId, item.id)}
                       >
-                        Restore
+                        {t('gallery.restore')}
                       </button>
                     </li>
                   ))}

@@ -1,4 +1,4 @@
-import type { ReactElement } from 'react'
+import { createContext, useContext, type ReactElement, type ReactNode } from 'react'
 
 export type IconName =
   | 'move'
@@ -463,7 +463,48 @@ export function iconRects(name: IconName): readonly { x: number; y: number; widt
   })
 }
 
+export interface IconPackContextValue {
+  readonly mode: 'default' | 'custom'
+  readonly customIcons: Partial<Record<IconName, string>>
+}
+
+const IconPackContext = createContext<IconPackContextValue>({
+  mode: 'default',
+  customIcons: {},
+})
+
+export function IconPackProvider({
+  mode,
+  customIcons,
+  children,
+}: {
+  readonly mode: 'default' | 'custom'
+  readonly customIcons: Partial<Record<IconName, string>>
+  readonly children?: ReactNode
+}) {
+  return (
+    <IconPackContext.Provider value={{ mode, customIcons }}>
+      {children}
+    </IconPackContext.Provider>
+  )
+}
+
 export function Icon({ name }: { readonly name: IconName }) {
+  const { mode, customIcons } = useContext(IconPackContext)
+  const customUrl = mode === 'custom' ? customIcons[name] : undefined
+  if (typeof customUrl === 'string' && customUrl.length > 0) {
+    return (
+      <img
+        className="icon pixel-icon custom-icon-image"
+        src={customUrl}
+        data-icon={name}
+        data-icon-source="custom"
+        alt=""
+        aria-hidden="true"
+        draggable={false}
+      />
+    )
+  }
   const pixelRects = PIXEL_ICONS[name] ?? []
   return (
     <svg
