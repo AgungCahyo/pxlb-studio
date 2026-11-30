@@ -2,7 +2,7 @@
 
 **Report Date:** 2026-11-30  
 **Latest verified feature:** `FIO-FMT-005`  
-**Latest session:** Compact & responsive workspace optimization (no feature ID; `FIO-EXP-009` was not started)  
+**Latest session:** Unified color picker (no feature ID; `FIO-EXP-009` was not started)  
 **Audit Scope:** Read-only repository verification prior to resuming feature implementation.  
 **Rule Applied:** Documented claims are explicitly separated from independently verified facts observed in source code, configuration, and command runs.
 
@@ -376,4 +376,50 @@ Fields that clamped in `onChange` (`Math.max` / `Math.min`, or `Number(value) ||
 
 ## K. Stroke stabilizer rail control (2026-11-30)
 
-The brush stabilizer was a native range in the 36px context rail (`0–100`, step `5`, default `0` from `useSyncedState`). The engine still clamps the smoothing factor at 95 and was not changed. The rail now shows an `St` trigger with the current value. The slider and percent readout open in a fixed popover that stays inside the viewport, including a 320px-wide window. Switching away from the brush and back keeps the value.
+The brush stabilizer was a native range in the 36px context rail (`0–100`, step `5`, default `0` from `useSyncedState`). The smoothing factor stays clamped at 95. The rail now shows an `St` trigger with the current value. The slider and percent readout open in a fixed popover that stays inside the viewport, including a 320px-wide window. Switching away from the brush and back keeps the value. Section L covers the later follow-path and theme fixes.
+
+## L. Stabilizer performance and theme (2026-11-30)
+
+The popover was portaled to `document.body`, outside `.studio.theme-*`, so it kept the `:root` dark tokens in every theme. It is now portaled into `.studio`. `.theme-pixquare-classic` sets `color-scheme: light`, which the native range inherits. Popover text uses `var(--text)`. No stabilizer-specific palette was added.
+
+The smoothing factor is unchanged: `alpha = 1 - min(95, value) / 100`. A one-step call at 50 from `(0,0)` to `(10,10)` is still `(5,5)`. What changed is the state between steps. `stabilizePoint` rounded every step and discarded the fraction, so a gap of 8px at value 100 stayed at the origin for 40 repeated calls (`round(8 * 0.05) = 0`). The stroke now keeps a fractional cursor and rounds only the pixel it stamps. While the pointer is held and idle for 32ms, the same step runs once per animation frame until the cursor is within 0.5px. Releasing the pointer cancels that follow, so a quick stroke still commits at the filtered position.
+
+Measured on one 200-sample path (cursor advances 1px per sample) in `stabilizerFollow.test.ts`:
+
+| Value | Pixels stamped | Samples with no new pixel | Brush x after 200 samples | Math time | Steps to close a separate 40px gap |
+| --- | --- | --- | --- | --- | --- |
+| 0 | 200 | 0 | 200 | 0.054ms | 1 |
+| 25 | 200 | 0 | 200 | 0.042ms | 4 |
+| 50 | 199 | 1 | 199 | 0.069ms | 7 |
+| 75 | 197 | 3 | 197 | 0.054ms | 16 |
+| 100 | 181 | 19 | 181 | 0.041ms | 86 |
+
+The 19px trail at value 100, and the 86 follow steps for a 40px gap, are the filter. At one step per frame that gap is on the order of 1.4s. The arithmetic for 200 samples stayed under 0.07ms at every level. Stamping those 19 unchanged pixels on a 32×32 buffer with an 8px square brush took 2.113ms. That figure is the stamp loop only. The stamp and `renderPreview` are both skipped when the rounded pixel does not change. That is the measured overhead removed. It is not a claim that high stabilizer values draw as quickly as 0. The trail remains.
+
+`stabilizer-rail.spec.ts` checked Pixquare Classic, Dark Citrus, and Pixquare Dark: popover background, text, border, and slider accent match the active theme tokens, and the range `color-scheme` is light only for Classic. A stabilizer-100 drag from pixel `(4,12)` to `(20,12)` reached pixel `(18,12)` while the button stayed down for 1.2s.
+
+Commands run: `npm test` (32 files, 247 tests), `npm run typecheck`, `npm run build`, and `playwright test apps/studio-web/e2e/stabilizer-rail.spec.ts` (4 passed). The full Playwright suite was not re-run. Follow-up stops on pointer release. The 95 clamp was not lowered. The stamp timing is a 32×32 buffer, not a full compositor preview of a large canvas. `color-scheme: light` on Classic also applies to other native controls in that theme.
+
+## M. Reference image rendering (2026-11-30)
+
+Floating reference images keep the original file as a blob URL. Nothing in that path resamples, compresses, or builds a preview bitmap. The blur was the browser's default `image-rendering: auto` while CSS scaled the `<img>` into the panel and floating board. An 8×8 PNG was displayed in a 232×165 CSS px box (`object-fit: contain` fits the square to 165px, about 20 CSS px per source pixel). On a 390×844 viewport at device pixel ratio 2, the same 8px source was 282 CSS px wide and the screenshot was 564 device px. Color sampling already reads `naturalWidth` / `naturalHeight`, so it was not the blur.
+
+Sharp is now the default (`image-rendering: pixelated`). Smooth uses `image-rendering: auto` (the browser's bilinear scaling). There is no separate bicubic filter in the app. The control is per image and does not change the artwork canvas, which stayed `pixelated`.
+
+Screenshot checks in `reference-rendering.spec.ts`: the center of a red source pixel stayed above 240 red and below 16 on the other channels in Sharp mode, including after the floating board was resized from the default width to 262 CSS px and on the high-DPI phone screenshot. Smooth mode mixed red and green on 13 pixels around that seam. An 80×20 gradient had 79 sampled colors in Sharp and 114 in Smooth. A transparent quadrant showed the panel background rather than an opaque fill. `npm run typecheck` passed. The full unit suite and the full Playwright suite were not re-run for this change.
+
+Reference layers are a different path. `decodeImageFileToReferenceFrames` still nearest-neighbor fits the file into the document canvas and stores that bitmap. That was not changed, so existing projects stay compatible and the main canvas composite is untouched. Details are in `docs/implementations/REFERENCE-RENDERING.md`.
+
+## N. Spray density rail control (2026-11-30)
+
+The spray density range (`10–100`, step `1`, default `65`) sat in the 36px context rail for both the brush and the eraser. It now uses the same themed popover as the stabilizer: an `Sp` trigger shows the current value, and the slider opens beside the rail. The density value and the spray stamp are unchanged. Switching to the spray eraser keeps the value. `stabilizer-rail.spec.ts` covers the popover, Home/End/Arrow, Escape, and the eraser handoff. The two `DRW-BRS-003` tests open the popover before setting 75 and 85.
+
+## O. One HUD color picker (2026-11-30)
+
+The top HUD swatch was a native `input type="color"`, so a click opened the browser color dialog. The chevron beside it opened the studio HSV/HSL/RGB picker. Both set the same active color. The chevron is gone. The swatch is the only control and opens the studio picker. The native input remains in the DOM only so tests can still set a hex value; it no longer receives clicks. Dragging the swatch onto the canvas still starts a bucket fill.
+
+## P. Unified color picker (2026-11-30)
+
+The studio picker already had HSV, HSL, a hue wheel, RGB sliders, a HEX field, optional alpha, recent colors, and palette snap. Those calculations were left as they are. The panel now portals into `.studio`, so it uses the active theme, stays a fixed popover on desktop, and becomes a bottom sheet under 620px instead of a scaled copy of the desktop panel. Escape closes it. A tap on the swatch opens it; movement past 8px is a drag. Mouse drag still uses the existing canvas drop to bucket-fill. A touch drag past that threshold calls the same fill and does not open the picker.
+
+Visible `input type="color"` controls were replaced with `StudioColorField`, which opens the same picker: ramp target, symmetry guide color, replace from/to, outline color, outline ignore color, text color, harmony base, FX outline, FX overlay, and both onion tints. Palette swatches stay direct color selection. The hidden HUD input remains for tests. `color-picker.spec.ts` passed: HEX `#112233` synced to the active color, Escape closed and reopening kept it, a swatch click left pixel `(4,4)` paper, a drag onto pixel `(8,8)` bucket-filled `rgb(17,34,51)`, and at 390×844 the Classic theme sheet used `--panel` (`#c6cbd2`) and sat on the bottom edge. `npm run typecheck` and `npm run build` passed. The full unit suite and full Playwright suite were not re-run.

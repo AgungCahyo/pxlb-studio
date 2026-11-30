@@ -905,7 +905,9 @@ test.describe('expectation interface shell', () => {
     await page.getByTestId('brush-mode-spray-opacity').click()
     await expect(page.getByTestId('brush-mode-spray-opacity')).toHaveClass(/active/)
     await expect(page.getByTestId('spray-mode')).toHaveText('SprAlpha')
+    await page.getByTestId('spray-intensity-toggle').click()
     await page.getByTestId('spray-intensity').fill('75')
+    await page.keyboard.press('Escape')
     await page.getByTestId('brush-size').fill('9')
 
     // Toggle SprAlpha <-> SprSize stays synchronized with brush mode buttons
@@ -954,7 +956,9 @@ test.describe('expectation interface shell', () => {
 
     await page.getByTestId('brush-mode-spray-opacity').click()
     await expect(page.getByTestId('brush-mode-spray-opacity')).toHaveClass(/active/)
+    await page.getByTestId('spray-intensity-toggle').click()
     await page.getByTestId('spray-intensity').fill('85')
+    await page.keyboard.press('Escape')
     await page.getByTestId('brush-size').fill('7')
 
     const strokes = [

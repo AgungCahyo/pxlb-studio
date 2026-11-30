@@ -250,6 +250,7 @@ export default function App() {
     toggleReferencePin,
     movePinnedReference,
     resizePinnedReference,
+    setReferenceSampling,
   } = useReferenceBoardController({
     documentModel,
     commitDocument,
@@ -965,6 +966,14 @@ export default function App() {
           onToggleMoreTools={() => ws.setMoreToolsOpen((v) => !v)}
           onCloseMoreTools={() => ws.setMoreToolsOpen(false)}
           onStartDragSwatch={ws.setDraggedSwatch}
+          onCancelSwatchDrag={() => ws.setDraggedSwatch(null)}
+          onDropSwatch={(clientX, clientY) => {
+            const dropPt = documentPoint({ clientX, clientY })
+            if (pixelInsideDocument(documentModel, dropPt)) {
+              performBucketFillAt(dropPt, dropPt, ws.activeColor)
+              ws.selectColor(ws.activeColor)
+            }
+          }}
           onSelectColor={ws.selectColor}
           onToggleColorPicker={() => ws.setColorPickerOpen((v) => !v)}
           onChangeDraft={ws.setDraft}
@@ -1280,6 +1289,7 @@ export default function App() {
             onTogglePin={toggleReferencePin}
             onMovePinned={movePinnedReference}
             onResizePinned={resizePinnedReference}
+            onSetSampling={setReferenceSampling}
             onRemove={removeReference}
             onTriggerAdd={() => ws.referenceInputRef.current?.click()}
             onDropFiles={(files) => addDroppedReferenceFiles(files)}

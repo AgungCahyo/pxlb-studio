@@ -1490,14 +1490,30 @@ export function applyBlurStamp(
   return { document: nextDoc, changed }
 }
 
-export function stabilizePoint(prev: Point, target: Point, stabilizer0to100: number): Point {
+/**
+ * One exponential follow step. The smoothing factor is still clamped to 95 so a
+ * value of 100 keeps moving. The fractional position is kept; callers round only
+ * when choosing the pixel to stamp.
+ */
+export function advanceStabilizer(
+  prevX: number,
+  prevY: number,
+  targetX: number,
+  targetY: number,
+  stabilizer0to100: number,
+): { x: number; y: number } {
   const s = Math.max(0, Math.min(95, stabilizer0to100)) / 100
-  if (s <= 0) return target
+  if (s <= 0) return { x: targetX, y: targetY }
   const alpha = 1 - s
   return {
-    x: Math.round(prev.x + (target.x - prev.x) * alpha),
-    y: Math.round(prev.y + (target.y - prev.y) * alpha),
+    x: prevX + (targetX - prevX) * alpha,
+    y: prevY + (targetY - prevY) * alpha,
   }
+}
+
+export function stabilizePoint(prev: Point, target: Point, stabilizer0to100: number): Point {
+  const next = advanceStabilizer(prev.x, prev.y, target.x, target.y, stabilizer0to100)
+  return { x: Math.round(next.x), y: Math.round(next.y) }
 }
 
 export function snapPointToPixelAngle(origin: Point, target: Point): Point {

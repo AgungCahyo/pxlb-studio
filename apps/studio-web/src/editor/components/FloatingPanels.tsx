@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
 import type { PaletteArrangement } from '@pxlb/document'
 import { Icon } from '../icons'
+import { StudioColorField } from './StudioColorField'
 import { NumericInput } from '../input/NumericInput'
 import {
   PALETTE_PRESETS,
@@ -29,6 +30,8 @@ import {
   parsePaletteFileText,
 } from '../pixquareTools'
 
+export type ReferenceSampling = 'nearest' | 'bilinear'
+
 export interface ReferenceImage {
   readonly id: string
   readonly name: string
@@ -37,6 +40,8 @@ export interface ReferenceImage {
   x: number
   y: number
   width: number
+  /** Display scaling only. The stored image is the original file. */
+  sampling: ReferenceSampling
 }
 
 // ==========================================
@@ -410,6 +415,7 @@ interface ReferenceBoardProps {
   readonly onTogglePin: (id: string) => void
   readonly onMovePinned: (id: string, x: number, y: number) => void
   readonly onResizePinned: (id: string, width: number) => void
+  readonly onSetSampling: (id: string, sampling: ReferenceSampling) => void
   readonly onRemove: (id: string) => void
   readonly onTriggerAdd: () => void
   readonly onDropFiles?: (files: readonly File[]) => void
@@ -449,6 +455,7 @@ export function ReferenceBoard({
   onTogglePin,
   onMovePinned,
   onResizePinned,
+  onSetSampling,
   onRemove,
   onTriggerAdd,
   onDropFiles,
@@ -506,6 +513,9 @@ export function ReferenceBoard({
               <img
                 src={activeReference.url}
                 alt={activeReference.name}
+                data-testid="reference-preview"
+                data-sampling={activeReference.sampling}
+                className={activeReference.sampling === 'nearest' ? 'reference-nearest' : undefined}
                 title="Click image to sample color"
                 onClick={(e) => {
                   const hex = sampleImageAtClientPoint(e.currentTarget, e.clientX, e.clientY)
@@ -521,7 +531,12 @@ export function ReferenceBoard({
                     aria-label={`Show reference ${image.name}`}
                     onClick={() => onSelectActive(image.id)}
                   >
-                    <img src={image.url} alt="" />
+                    <img
+                      src={image.url}
+                      alt=""
+                      data-sampling={image.sampling}
+                      className={image.sampling === 'nearest' ? 'reference-nearest' : undefined}
+                    />
                   </button>
                 ))}
               </div>
@@ -544,6 +559,22 @@ export function ReferenceBoard({
                 onClick={() => onTogglePin(activeReference.id)}
               >
                 {activeReference.pinned ? 'Unpin' : 'Float'}
+              </button>
+            ) : null}
+            {activeReference !== undefined ? (
+              <button
+                type="button"
+                data-testid="reference-sampling"
+                aria-pressed={activeReference.sampling === 'nearest'}
+                title="Sharp keeps source pixels. Smooth uses browser bilinear scaling."
+                onClick={() =>
+                  onSetSampling(
+                    activeReference.id,
+                    activeReference.sampling === 'nearest' ? 'bilinear' : 'nearest',
+                  )
+                }
+              >
+                {activeReference.sampling === 'nearest' ? 'Sharp' : 'Smooth'}
               </button>
             ) : null}
             <button type="button" onClick={onTriggerAdd}>
@@ -644,6 +675,9 @@ export function ReferenceBoard({
           <img
             src={refImg.url}
             alt={refImg.name}
+            data-testid="reference-board-image"
+            data-sampling={refImg.sampling}
+            className={refImg.sampling === 'nearest' ? 'reference-nearest' : undefined}
             title="Click to sample color from reference"
             onClick={(e) => {
               const hex = sampleImageAtClientPoint(e.currentTarget, e.clientX, e.clientY)
@@ -1277,11 +1311,11 @@ export function PalettePanel({
           ) : null}
           <div className="ramp-row">
             <span>Ramp</span>
-            <input
-              type="color"
-              aria-label="Ramp target color"
+            <StudioColorField
+              label="Ramp target color"
               value={rampEnd}
-              onChange={(e) => setRampEnd(e.target.value)}
+              paletteColors={colors}
+              onChange={setRampEnd}
             />
             <NumericInput
               min={3}
@@ -1936,12 +1970,10 @@ export function SymmetryPanel({
                 <span className="symmetry-coords tabular">
                   (x: {group.centerX.toFixed(1)}, y: {group.centerY.toFixed(1)}) | {group.angle}°
                 </span>
-                <input
-                  type="color"
-                  className="symmetry-color-input"
-                  aria-label={`Symmetry group ${group.id} color`}
+                <StudioColorField
+                  label={`Symmetry group ${group.id} color`}
                   value={group.color}
-                  onChange={(e) => onUpdateGroup(group.id, { color: e.target.value })}
+                  onChange={(color) => onUpdateGroup(group.id, { color })}
                 />
               </div>
               <div className="symmetry-card-bottom">

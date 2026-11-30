@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { createPortal } from 'react-dom'
 import { Icon } from '../icons'
 import {
   hexToRgb,
@@ -84,11 +85,33 @@ export function ColorPickerModal({
   const [paletteMatch, setPaletteMatch] = useState(false)
   const [hexDraft, setHexDraft] = useState(color)
   const [position, setPosition] = useState<{ x: number; y: number } | null>(null)
+  const panelRef = useRef<HTMLElement | null>(null)
   const dragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null)
+  const [sheet, setSheet] = useState(false)
   const svCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const wheelCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const svDraggingRef = useRef(false)
   const wheelDragModeRef = useRef<'hue' | 'sv' | null>(null)
+
+  useEffect(() => {
+    const media = window.matchMedia('(max-width: 620px)')
+    const sync = (): void => setSheet(media.matches)
+    sync()
+    media.addEventListener('change', sync)
+    return () => media.removeEventListener('change', sync)
+  }, [])
+
+  useEffect(() => {
+    if (!open) return
+    panelRef.current?.focus()
+    function onKey(event: KeyboardEvent): void {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      onClose()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [open, onClose])
 
   useEffect(() => {
     if (supportsAlpha && activeAlpha < 255) {
@@ -250,8 +273,11 @@ export function ColorPickerModal({
   function moveDrag(event: ReactPointerEvent<HTMLElement>): void {
     const drag = dragRef.current
     if (drag === null) return
-    const maxX = Math.max(8, window.innerWidth - Math.min(248, window.innerWidth - 16) - 8)
-    const maxY = Math.max(8, window.innerHeight - 160)
+    const panel = panelRef.current?.getBoundingClientRect()
+    const panelWidth = panel?.width ?? 248
+    const panelHeight = panel?.height ?? 320
+    const maxX = Math.max(8, window.innerWidth - panelWidth - 8)
+    const maxY = Math.max(8, window.innerHeight - panelHeight - 8)
     setPosition({
       x: Math.max(8, Math.min(maxX, drag.origX + event.clientX - drag.startX)),
       y: Math.max(8, Math.min(maxY, drag.origY + event.clientY - drag.startY)),
@@ -265,13 +291,29 @@ export function ColorPickerModal({
     }
   }
 
-  return (
+  return createPortal(
+    <>
+    <div
+      className="color-picker-backdrop"
+      data-testid="color-picker-backdrop"
+      onPointerDown={(event) => {
+        event.stopPropagation()
+        onClose()
+      }}
+    />
     <section
-      className={`color-picker-modal ${compact ? 'compact' : ''}`}
+      ref={panelRef}
+      className={`color-picker-modal ${compact ? 'compact' : ''} ${sheet ? 'sheet' : ''}`}
       data-testid="color-picker-modal"
       role="dialog"
+      aria-modal="true"
       aria-label="Color Picker"
-      style={position !== null ? { left: `${position.x}px`, top: `${position.y}px`, right: 'auto' } : undefined}
+      tabIndex={-1}
+      style={
+        sheet || position === null
+          ? undefined
+          : { left: `${position.x}px`, top: `${position.y}px`, right: 'auto' }
+      }
       onPointerDown={(event) => event.stopPropagation()}
     >
       <header
@@ -617,5 +659,7 @@ export function ColorPickerModal({
         </div>
       ) : null}
     </section>
+    </>,
+    document.querySelector('.studio') ?? document.body,
   )
 }

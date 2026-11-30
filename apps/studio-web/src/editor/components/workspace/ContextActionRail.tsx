@@ -21,11 +21,29 @@ import {
 import { rotateWorkingBufferAngle, type LiquifyMode } from '../../pixquareTools'
 import type { WorkspacePreferences } from '../SettingsModal'
 
-function StrokeStabilizerControl({
+function RailRangeControl({
   value,
+  min,
+  max,
+  step,
+  glyph,
+  title,
+  dialogLabel,
+  testId,
+  popoverId,
+  active,
   onChange,
 }: {
   readonly value: number
+  readonly min: number
+  readonly max: number
+  readonly step: number
+  readonly glyph: string
+  readonly title: string
+  readonly dialogLabel: string
+  readonly testId: string
+  readonly popoverId: string
+  readonly active: boolean
   readonly onChange: (value: number) => void
 }) {
   const [open, setOpen] = useState(false)
@@ -75,27 +93,27 @@ function StrokeStabilizerControl({
       <button
         ref={triggerRef}
         type="button"
-        className={`stabilizer-trigger ${value > 0 ? 'active' : ''} ${open ? 'open' : ''}`}
-        data-testid="brush-stabilizer-toggle"
+        className={`stabilizer-trigger ${active ? 'active' : ''} ${open ? 'open' : ''}`}
+        data-testid={`${testId}-toggle`}
         aria-expanded={open}
-        aria-controls="stroke-stabilizer-popover"
-        title="Stroke stabilizer. Smooths the pointer path. 0% is off."
-        aria-label={`Stroke stabilizer ${value}%`}
+        aria-controls={popoverId}
+        title={title}
+        aria-label={`${dialogLabel} ${value}%`}
         onClick={() => setOpen((current) => !current)}
         onPointerDown={(event) => event.stopPropagation()}
       >
-        <span>St</span>
+        <span>{glyph}</span>
         <span className="tabular">{value}</span>
       </button>
       {open
         ? createPortal(
             <div
               ref={popoverRef}
-              id="stroke-stabilizer-popover"
+              id={popoverId}
               className="stabilizer-popover bevel-panel"
               role="dialog"
-              aria-label="Stroke stabilizer"
-              data-testid="brush-stabilizer-popover"
+              aria-label={dialogLabel}
+              data-testid={`${testId}-popover`}
               style={
                 place === null
                   ? undefined
@@ -104,28 +122,28 @@ function StrokeStabilizerControl({
               onPointerDown={(event) => event.stopPropagation()}
             >
               <div className="stabilizer-popover-head">
-                <span>Stabilizer</span>
-                <span className="tabular" data-testid="brush-stabilizer-value">
+                <span>{dialogLabel}</span>
+                <span className="tabular" data-testid={`${testId}-value`}>
                   {value}%
                 </span>
               </div>
               <input
                 ref={sliderRef}
                 type="range"
-                min={0}
-                max={100}
-                step={5}
+                min={min}
+                max={max}
+                step={step}
                 value={value}
-                data-testid="brush-stabilizer"
-                aria-label="Stroke stabilizer"
-                aria-valuemin={0}
-                aria-valuemax={100}
+                data-testid={testId}
+                aria-label={dialogLabel}
+                aria-valuemin={min}
+                aria-valuemax={max}
                 aria-valuenow={value}
                 aria-valuetext={`${value}%`}
                 onChange={(event) => onChange(Number(event.target.value))}
               />
             </div>,
-            document.body,
+            triggerRef.current?.closest('.studio') ?? document.querySelector('.studio') ?? document.body,
           )
         : null}
     </div>
@@ -474,18 +492,19 @@ export function ContextActionRail({
               >
                 {brushMode === 'spray-opacity' || sprayMode === 'opacity' ? 'SprAlpha' : 'SprSize'}
               </button>
-              <label className="context-range-wrap" title={`Spray density ${sprayIntensity}%`}>
-                <span>Sp</span>
-                <input
-                  type="range"
-                  min={10}
-                  max={100}
-                  value={sprayIntensity}
-                  data-testid="spray-intensity"
-                  aria-label="Spray intensity"
-                  onChange={(e) => onSetSprayIntensity(Number(e.target.value))}
-                />
-              </label>
+              <RailRangeControl
+                value={sprayIntensity}
+                min={10}
+                max={100}
+                step={1}
+                glyph="Sp"
+                title="Spray density. Higher values place more droplets."
+                dialogLabel="Spray density"
+                testId="spray-intensity"
+                popoverId="spray-density-popover"
+                active={false}
+                onChange={onSetSprayIntensity}
+              />
             </>
           ) : null}
           <button
@@ -522,7 +541,19 @@ export function ContextActionRail({
           >
             AA
           </button>
-          <StrokeStabilizerControl value={stabilizer} onChange={onSetStabilizer} />
+          <RailRangeControl
+            value={stabilizer}
+            min={0}
+            max={100}
+            step={5}
+            glyph="St"
+            title="Stroke stabilizer. Smooths the pointer path. 0% is off."
+            dialogLabel="Stroke stabilizer"
+            testId="brush-stabilizer"
+            popoverId="stroke-stabilizer-popover"
+            active={stabilizer > 0}
+            onChange={onSetStabilizer}
+          />
         </div>
       ) : null}
 
@@ -577,18 +608,19 @@ export function ContextActionRail({
             <Icon name="spray-opacity" />
           </button>
           {brushMode === 'spray' || brushMode === 'spray-opacity' ? (
-            <label className="context-range-wrap" title={`Spray density ${sprayIntensity}%`}>
-              <span>Sp</span>
-              <input
-                type="range"
-                min={10}
-                max={100}
-                value={sprayIntensity}
-                data-testid="eraser-spray-intensity"
-                aria-label="Spray intensity"
-                onChange={(e) => onSetSprayIntensity(Number(e.target.value))}
-              />
-            </label>
+            <RailRangeControl
+              value={sprayIntensity}
+              min={10}
+              max={100}
+              step={1}
+              glyph="Sp"
+              title="Spray density. Higher values place more droplets."
+              dialogLabel="Spray density"
+              testId="eraser-spray-intensity"
+              popoverId="eraser-spray-density-popover"
+              active={false}
+              onChange={onSetSprayIntensity}
+            />
           ) : null}
           <button
             type="button"

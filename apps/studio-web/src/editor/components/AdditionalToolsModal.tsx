@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from 'react'
 import { Icon } from '../icons'
+import { StudioColorField } from './StudioColorField'
 import { NumericInput } from '../input/NumericInput'
 import { PALETTE_PRESETS } from '../model'
 import {
@@ -233,11 +234,11 @@ export function AdditionalToolsModal({
                 <label className="select-row">
                   <span>From Color</span>
                   <div className="color-chip-row">
-                    <input
-                      type="color"
-                      aria-label="Replace from color"
+                    <StudioColorField
+                      label="Replace from color"
                       value={replaceFrom}
-                      onChange={(e) => setReplaceFrom(e.target.value)}
+                      paletteColors={paletteColors}
+                      onChange={setReplaceFrom}
                     />
                     <button type="button" onClick={() => setReplaceFrom(activeColor)}>
                       Use Primary
@@ -247,11 +248,11 @@ export function AdditionalToolsModal({
                 <label className="select-row">
                   <span>To Color</span>
                   <div className="color-chip-row">
-                    <input
-                      type="color"
-                      aria-label="Replace to color"
+                    <StudioColorField
+                      label="Replace to color"
                       value={replaceTo}
-                      onChange={(e) => setReplaceTo(e.target.value)}
+                      paletteColors={paletteColors}
+                      onChange={setReplaceTo}
                     />
                     <button type="button" onClick={() => setReplaceTo(secondaryColor)}>
                       Use Secondary
@@ -510,11 +511,11 @@ export function AdditionalToolsModal({
               <label className="select-row">
                 <span>Outline Color</span>
                 <div className="color-chip-row">
-                  <input
-                    type="color"
-                    aria-label="Outline color"
+                  <StudioColorField
+                    label="Outline color"
                     value={outlineColor}
-                    onChange={(e) => setOutlineColor(e.target.value)}
+                    paletteColors={paletteColors}
+                    onChange={setOutlineColor}
                   />
                   <button type="button" onClick={() => setOutlineColor(activeColor)}>
                     Active Color
@@ -544,10 +545,11 @@ export function AdditionalToolsModal({
               <div className="select-row">
                 <span>Ignore Colors</span>
                 <div className="color-chip-row">
-                  <input
-                    type="color"
+                  <StudioColorField
+                    label="Outline ignore color"
                     value={ignoreCandidate}
-                    onChange={(e) => setIgnoreCandidate(e.target.value)}
+                    paletteColors={paletteColors}
+                    onChange={setIgnoreCandidate}
                   />
                   <button
                     type="button"
@@ -676,10 +678,11 @@ export function AdditionalToolsModal({
               </label>
               <label className="select-row">
                 <span>Color</span>
-                <input
-                  type="color"
+                <StudioColorField
+                  label="Text color"
                   value={textColor}
-                  onChange={(e) => setTextColor(e.target.value)}
+                  paletteColors={paletteColors}
+                  onChange={setTextColor}
                 />
               </label>
               <label className="check-row">
@@ -736,10 +739,11 @@ export function AdditionalToolsModal({
               {!helperAutoUpdate ? (
                 <label className="select-row">
                   <span>Base Color</span>
-                  <input
-                    type="color"
+                  <StudioColorField
+                    label="Harmony base color"
                     value={helperBase}
-                    onChange={(e) => setHelperBase(e.target.value)}
+                    paletteColors={paletteColors}
+                    onChange={setHelperBase}
                   />
                 </label>
               ) : null}

@@ -1,4 +1,4 @@
-import type { Dispatch, ReactNode, SetStateAction } from 'react'
+import { useRef, type Dispatch, type ReactNode, type SetStateAction } from 'react'
 import type { PixelColorMode } from '@pxlb/document'
 import type { WorkingPixelBuffer } from '@pxlb/engine'
 import type { ProjectDocument } from '@pxlb/document'
@@ -54,6 +54,8 @@ export interface TopHudBarProps {
   readonly onToggleMoreTools: () => void
   readonly onCloseMoreTools: () => void
   readonly onStartDragSwatch: (hex: string) => void
+  readonly onDropSwatch: (clientX: number, clientY: number) => void
+  readonly onCancelSwatchDrag: () => void
   readonly onSelectColor: (hex: string) => void
   readonly onToggleColorPicker: () => void
   readonly onChangeDraft: Dispatch<SetStateAction<NewDocumentDraft>>
@@ -102,6 +104,8 @@ export function TopHudBar({
   onToggleMoreTools,
   onCloseMoreTools,
   onStartDragSwatch,
+  onDropSwatch,
+  onCancelSwatchDrag,
   onSelectColor,
   onToggleColorPicker,
   onChangeDraft,
@@ -117,6 +121,7 @@ export function TopHudBar({
   onApplyCelOperation,
   children,
 }: TopHudBarProps) {
+  const swatchGesture = useRef<{ id: number; x: number; y: number; moved: boolean } | null>(null)
   const resolvedShortcuts = resolveKeyboardShortcuts(keyboardShortcuts)
   const formatToolTip = (name: string, actionId: ShortcutActionId, suffix = ''): string => {
     const binding = resolvedShortcuts[actionId]
@@ -235,30 +240,63 @@ export function TopHudBar({
         </button>
 
         <div className="color-cluster">
-          <label
+          <div
             className="color-control"
-            title="Active color (drag swatch onto canvas to bucket fill)"
+            title="Active color. Tap to open the color picker. Drag onto the canvas to bucket fill."
             draggable
-            onDragStart={() => onStartDragSwatch(activeColor)}
+            onDragStart={(event) => {
+              if (swatchGesture.current !== null) swatchGesture.current.moved = true
+              event.dataTransfer.setData('text/plain', activeColor)
+              event.dataTransfer.effectAllowed = 'copy'
+              onStartDragSwatch(activeColor)
+            }}
+            onDragEnd={onCancelSwatchDrag}
           >
-            <span className="swatch" style={{ backgroundColor: activeColor }} />
+            <button
+              type="button"
+              className={`swatch-button ${colorPickerOpen ? 'active' : ''}`}
+              data-testid="color-picker-toggle"
+              aria-label="Open color picker"
+              aria-pressed={colorPickerOpen}
+              onPointerDown={(event) => {
+                event.stopPropagation()
+                swatchGesture.current = {
+                  id: event.pointerId,
+                  x: event.clientX,
+                  y: event.clientY,
+                  moved: false,
+                }
+              }}
+              onPointerMove={(event) => {
+                const gesture = swatchGesture.current
+                if (gesture === null || gesture.id !== event.pointerId) return
+                if (Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) > 8) {
+                  gesture.moved = true
+                }
+              }}
+              onPointerUp={(event) => {
+                const gesture = swatchGesture.current
+                swatchGesture.current = null
+                if (gesture === null) return
+                if (gesture.moved && event.pointerType !== 'mouse') {
+                  onDropSwatch(event.clientX, event.clientY)
+                  return
+                }
+                if (!gesture.moved) onToggleColorPicker()
+              }}
+              onClick={(event) => event.preventDefault()}
+            >
+              <span className="swatch" style={{ backgroundColor: activeColor }} />
+            </button>
             <input
               data-testid="active-color"
               type="color"
               value={activeColor}
               aria-label="Active color"
+              tabIndex={-1}
               onChange={(event) => onSelectColor(event.target.value)}
             />
-          </label>
-          <button
-            type="button"
-            className={`mini-button picker-trigger ${colorPickerOpen ? 'active' : ''}`}
-            aria-label="Open Pixquare color picker"
-            title="Open HSV/HSL/RGB Color Picker"
-            onClick={onToggleColorPicker}
-          >
-            <Icon name="chevron" />
-          </button>
+          </div>
         </div>
       </nav>
 

@@ -15,7 +15,7 @@ test.describe('Panel interaction regression suite', () => {
     await page.getByLabel('Collapse preview').click()
     await expect(page.getByTestId('preview-panel')).toBeHidden()
 
-    await page.locator('.picker-trigger').click()
+    await page.getByTestId('color-picker-toggle').click()
     await expect(page.getByTestId('color-picker-modal')).toBeVisible()
     await page.getByLabel('Toggle compact color picker').click()
     await expect(page.getByTestId('color-picker-modal')).toHaveClass(/compact/)

@@ -19,6 +19,7 @@
 }
 
 .theme-pixquare-classic {
+  color-scheme: light;
   --bg: #6f737a;
   --viewport-bg: #7a7e86;
   --panel: #c6cbd2;
@@ -352,18 +353,32 @@ button:disabled {
   box-shadow: inset 1px 1px 0 rgb(255 255 255 / 30%);
 }
 
-.color-control input {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  opacity: 0;
-  cursor: pointer;
+.swatch-button {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  min-height: 30px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  touch-action: none;
 }
 
-.picker-trigger {
-  width: 18px;
-  min-height: 30px;
+.swatch-button.active .swatch {
+  border-color: var(--accent);
+}
+
+.color-control input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
 }
 
 /* Popovers from Top HUD */
@@ -1453,6 +1468,7 @@ button:disabled {
   object-fit: contain;
   background: var(--viewport-bg);
   cursor: crosshair;
+  image-rendering: auto;
 }
 
 .reference-floating-board {
@@ -1473,6 +1489,7 @@ button:disabled {
   height: auto;
   object-fit: contain;
   cursor: crosshair;
+  image-rendering: auto;
 }
 
 .floating-resize-knob {
@@ -1507,6 +1524,13 @@ button:disabled {
   width: 100%;
   height: 100%;
   object-fit: contain;
+  image-rendering: auto;
+}
+
+.reference-window > img.reference-nearest,
+.reference-floating-board > img.reference-nearest,
+.reference-thumb img.reference-nearest {
+  image-rendering: pixelated;
 }
 
 .reference-empty {
@@ -1647,6 +1671,7 @@ button:disabled {
   display: grid;
   gap: 6px;
   padding: 6px 8px 8px;
+  color: var(--text);
 }
 
 .stabilizer-popover-head {
@@ -2816,17 +2841,22 @@ button:disabled {
 /* =========================================
    COLOR PICKER MODAL
    ========================================= */
+.color-picker-backdrop {
+  display: none;
+}
+
 .color-picker-modal {
-  position: absolute;
+  position: fixed;
   top: 64px;
   right: 12px;
   width: min(248px, calc(100vw - 16px));
   max-height: calc(100vh - 96px);
   background: var(--panel);
+  color: var(--text);
   border: 2px solid var(--border);
   border-radius: 4px;
   box-shadow: 0 14px 36px rgb(0 0 0 / 55%);
-  z-index: 25;
+  z-index: 40;
   overflow-x: hidden;
   overflow-y: auto;
 }
@@ -2895,6 +2925,21 @@ button:disabled {
 .channel-row input[type='range'] {
   width: 100%;
   accent-color: var(--accent);
+  touch-action: none;
+}
+
+.studio-color-field {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0;
+}
+
+.studio-color-field .swatch {
+  width: 20px;
+  height: 18px;
 }
 
 .picker-footer {
@@ -3626,9 +3671,11 @@ button:disabled {
     min-height: 30px;
   }
 
-  .color-control {
+  .color-control,
+  .swatch-button {
     width: 28px;
     height: 28px;
+    min-height: 28px;
   }
 
   .swatch {
@@ -4266,7 +4313,38 @@ button:disabled {
     max-height: calc(100% - var(--dock-effective-height) - 56px);
   }
 
-  .color-picker-modal,
+  .color-picker-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 39;
+    background: rgb(0 0 0 / 45%);
+  }
+
+  .color-picker-modal.sheet {
+    top: auto;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+    max-width: none;
+    max-height: min(78vh, 640px);
+    border-radius: 12px 12px 0 0;
+    padding-bottom: 8px;
+  }
+
+  .color-picker-modal.sheet .sv-canvas,
+  .color-picker-modal.sheet .wheel-canvas {
+    height: 168px;
+  }
+
+  .color-picker-modal.sheet .picker-tab,
+  .color-picker-modal.sheet .channel-row input[type='range'],
+  .color-picker-modal.sheet .hex-input {
+    min-height: 36px;
+    font-size: 16px;
+  }
+
   .settings-popover,
   .more-tools-popover,
   .new-document {

@@ -1,5 +1,6 @@
 import type { ArtworkStats, PixelColorMode } from '@pxlb/document'
 import { useEffect, useState } from 'react'
+import { StudioColorField } from './StudioColorField'
 import { NumericInput } from '../input/NumericInput'
 import {
   SHORTCUT_CATEGORY_LABELS,
@@ -920,16 +921,15 @@ export function SettingsModal({
             </label>
             <label className="select-row">
               <span>Backward tint</span>
-              <input
-                type="color"
-                data-testid="settings-onion-backward-color"
-                aria-label="Backward onion tint color"
+              <StudioColorField
+                testId="settings-onion-backward-color"
+                label="Backward onion tint color"
                 value={prefs.onionSkin.backwardColor ?? '#3b82f6'}
-                onChange={(e) =>
+                onChange={(backwardColor) =>
                   onUpdatePrefs({
                     onionSkin: {
                       ...prefs.onionSkin,
-                      backwardColor: e.target.value,
+                      backwardColor,
                     },
                   })
                 }
@@ -937,16 +937,15 @@ export function SettingsModal({
             </label>
             <label className="select-row">
               <span>Forward tint</span>
-              <input
-                type="color"
-                data-testid="settings-onion-forward-color"
-                aria-label="Forward onion tint color"
+              <StudioColorField
+                testId="settings-onion-forward-color"
+                label="Forward onion tint color"
                 value={prefs.onionSkin.forwardColor ?? '#22c55e'}
-                onChange={(e) =>
+                onChange={(forwardColor) =>
                   onUpdatePrefs({
                     onionSkin: {
                       ...prefs.onionSkin,
-                      forwardColor: e.target.value,
+                      forwardColor,
                     },
                   })
                 }

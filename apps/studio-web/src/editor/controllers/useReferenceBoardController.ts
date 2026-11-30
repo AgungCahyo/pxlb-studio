@@ -45,6 +45,7 @@ export function useReferenceBoardController({
         x: 90 + idx * 24,
         y: 90 + idx * 24,
         width: 180,
+        sampling: 'nearest',
       }))
       setReferences((current) => [...current, ...added])
       const first = added[0]
@@ -135,6 +136,10 @@ export function useReferenceBoardController({
     setReferences((prev) => prev.map((img) => (img.id === id ? { ...img, width: w } : img)))
   }, [])
 
+  const setReferenceSampling = useCallback((id: string, sampling: ReferenceImage['sampling']): void => {
+    setReferences((prev) => prev.map((img) => (img.id === id ? { ...img, sampling } : img)))
+  }, [])
+
   return {
     references,
     setReferences,
@@ -148,5 +153,6 @@ export function useReferenceBoardController({
     toggleReferencePin,
     movePinnedReference,
     resizePinnedReference,
+    setReferenceSampling,
   }
 }

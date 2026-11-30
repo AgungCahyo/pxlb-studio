@@ -58,8 +58,8 @@ import {
   evaluatePressureCurve,
   rasterizeShapePoints,
   resolveShapeBounds,
+  advanceStabilizer,
   snapPointToPixelAngle,
-  stabilizePoint,
   stampCustomBrush,
   stampCustomObject,
   type CustomBrushStamp,
@@ -271,6 +271,20 @@ export function useStrokeEngine({
   notify,
   setStatus,
 }: UseStrokeEngineParams) {
+  const stabilizerFollowRef = useRef<{
+    session: StrokeSession
+    x: number
+    y: number
+    targetX: number
+    targetY: number
+    pressure: number
+  } | null>(null)
+  const stabilizerSerialRef = useRef(0)
+  const stabilizerPointerAtRef = useRef(0)
+  const stabilizerCatchUpInvokeRef = useRef(false)
+  const continueStrokeRef = useRef<(point: Point, pressure?: number, render?: boolean) => boolean>(() => false)
+  const scheduleStabilizerCatchUpRef = useRef<() => void>(() => {})
+
   const snapPointWithGuides = useCallback(
     (pt: Point, doc: ProjectDocument): Point => {
       return snapPointToActiveGuides(pt, {
@@ -680,10 +694,45 @@ export function useStrokeEngine({
       const session = strokeRef.current
       if (session === null) return false
       const { width: docWidth, height: docHeight } = session.colorDocument.canvas
-      const point =
-        (session.tool === 'brush' || session.tool === 'eraser') && stabilizerRef.current > 0
-          ? stabilizePoint(session.last, rawPoint, stabilizerRef.current)
-          : rawPoint
+      let point = rawPoint
+      if ((session.tool === 'brush' || session.tool === 'eraser') && stabilizerRef.current > 0) {
+        if (!stabilizerCatchUpInvokeRef.current) {
+          stabilizerPointerAtRef.current = performance.now()
+        }
+        let follow = stabilizerFollowRef.current
+        if (follow === null || follow.session !== session) {
+          follow = {
+            session,
+            x: session.last.x,
+            y: session.last.y,
+            targetX: rawPoint.x,
+            targetY: rawPoint.y,
+            pressure,
+          }
+          stabilizerFollowRef.current = follow
+        }
+        follow.targetX = rawPoint.x
+        follow.targetY = rawPoint.y
+        follow.pressure = pressure
+        const next = advanceStabilizer(
+          follow.x,
+          follow.y,
+          rawPoint.x,
+          rawPoint.y,
+          stabilizerRef.current,
+        )
+        follow.x = next.x
+        follow.y = next.y
+        const pixelX = Math.round(next.x)
+        const pixelY = Math.round(next.y)
+        const remainX = rawPoint.x - next.x
+        const remainY = rawPoint.y - next.y
+        if (remainX * remainX + remainY * remainY >= 0.25) {
+          scheduleStabilizerCatchUpRef.current()
+        }
+        if (pixelX === session.last.x && pixelY === session.last.y) return false
+        point = { x: pixelX, y: pixelY }
+      }
 
       const clampedPressure = Math.max(0.05, Math.min(1, Number.isFinite(pressure) ? pressure : 1))
       const activeStrokeBrushSize = computeEffectiveBrushSize({
@@ -1048,6 +1097,31 @@ export function useStrokeEngine({
     ],
   )
 
+  continueStrokeRef.current = continueStroke
+  scheduleStabilizerCatchUpRef.current = () => {
+    const serial = ++stabilizerSerialRef.current
+    const tick = (): void => {
+      if (stabilizerSerialRef.current !== serial) return
+      const follow = stabilizerFollowRef.current
+      const session = strokeRef.current
+      if (follow === null || session === null || follow.session !== session) return
+      const dx = follow.targetX - follow.x
+      const dy = follow.targetY - follow.y
+      if (dx * dx + dy * dy < 0.25) return
+      if (performance.now() - stabilizerPointerAtRef.current < 32) {
+        requestAnimationFrame(tick)
+        return
+      }
+      stabilizerCatchUpInvokeRef.current = true
+      try {
+        continueStrokeRef.current({ x: follow.targetX, y: follow.targetY }, follow.pressure)
+      } finally {
+        stabilizerCatchUpInvokeRef.current = false
+      }
+    }
+    requestAnimationFrame(tick)
+  }
+
   const strokePathRef = useRef<{ session: StrokeSession; path: StrokePathState } | null>(null)
 
   /**
@@ -1110,6 +1184,7 @@ export function useStrokeEngine({
   const finishStroke = useCallback((): void => {
     const session = strokeRef.current
     if (session === null) return
+    stabilizerSerialRef.current += 1
     strokeRef.current = null
     onShapeDragChange?.(false)
     if (

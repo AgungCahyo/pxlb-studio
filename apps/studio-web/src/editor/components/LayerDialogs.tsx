@@ -16,6 +16,7 @@ import type {
 } from '@pxlb/document'
 import { formatDisplayIndex } from '../config/workspaceDefaults'
 import { Icon } from '../icons'
+import { StudioColorField } from './StudioColorField'
 import { NumericInput } from '../input/NumericInput'
 import { evaluateNumericDraft } from '../input/numericDraft'
 import {
@@ -644,11 +645,10 @@ export function LayerPropertiesModal({
                       <span>Enable</span>
                     </label>
                     {layer.fxOutline !== null && layer.fxOutline !== undefined ? (
-                      <input
-                        type="color"
-                        aria-label="FX outline color"
+                      <StudioColorField
+                        label="FX outline color"
                         value={layer.fxOutline}
-                        onChange={(e) => onChangeFxOutline(layer.id, e.target.value)}
+                        onChange={(color) => onChangeFxOutline(layer.id, color)}
                       />
                     ) : null}
                   </div>
@@ -671,11 +671,10 @@ export function LayerPropertiesModal({
                       <span>Enable</span>
                     </label>
                     {layer.fxColorOverlay !== null && layer.fxColorOverlay !== undefined ? (
-                      <input
-                        type="color"
-                        aria-label="FX color overlay"
+                      <StudioColorField
+                        label="FX color overlay"
                         value={layer.fxColorOverlay}
-                        onChange={(e) => onChangeFxColorOverlay(layer.id, e.target.value)}
+                        onChange={(color) => onChangeFxColorOverlay(layer.id, color)}
                       />
                     ) : null}
                   </div>

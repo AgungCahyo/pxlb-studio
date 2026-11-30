@@ -174,7 +174,7 @@ test.describe('compact responsive workspace', () => {
     expect(settingsBox.y + settingsBox.height).toBeLessThanOrEqual(844 + 1)
     await page.getByRole('button', { name: 'Close settings' }).click()
 
-    await page.getByLabel('Open Pixquare color picker').click()
+    await page.getByTestId('color-picker-toggle').click()
     const picker = page.getByTestId('color-picker-modal')
     await expect(picker).toBeVisible()
     const pickerBox = (await picker.boundingBox())!
