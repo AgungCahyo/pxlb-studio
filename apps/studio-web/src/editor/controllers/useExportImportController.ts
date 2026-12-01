@@ -41,6 +41,7 @@ import { deserializeDocument, serializeDocument } from '../persistence'
 import { decodeTimelapse, encodeTimelapse, timelapseStatus, type TimelapseFrame } from '../pxtl'
 import { flushTimelapseQueue, loadTimelapseRecord } from '../timelapseStorage'
 import { encodeTimelapseVideo } from '../timelapseVideo'
+import { translateActive } from '../locale'
 import type {
   GifExportOptions,
   PngExportOptions,
@@ -168,7 +169,7 @@ export function useExportImportController({
         `Exported ${scaled.width}×${scaled.height} ${opts.indexed && opts.format === 'png' ? 'Indexed PNG' : opts.format.toUpperCase()}`,
       )
     } catch (error) {
-      notify(error instanceof Error ? error.message : 'Image export failed')
+      notify(error instanceof Error ? error.message : translateActive('msg.imageExportFailed'))
     }
   }
 
@@ -186,9 +187,9 @@ export function useExportImportController({
       const safeLayer =
         targetLayer.name.replace(/[^a-z0-9-_]+/gi, '-').replace(/^-+|-+$/g, '') || 'layer'
       downloadBlob(blob, exportFilename(`${documentModel.meta.title}-${safeLayer}`, 'png'))
-      notify(`Exported active layer "${targetLayer.name}" PNG`)
+      notify(translateActive('msg.exportedActiveLayer', { name: targetLayer.name }))
     } catch (error) {
-      notify(error instanceof Error ? error.message : 'Active layer export failed')
+      notify(error instanceof Error ? error.message : translateActive('msg.activeLayerExportFailed'))
     }
   }
 
@@ -228,9 +229,9 @@ export function useExportImportController({
           exportFilename(`${documentModel.meta.title}-sheet`, 'json'),
         )
       }
-      notify(`Exported ${framesData.length}-frame sprite sheet`)
+      notify(translateActive('msg.exportedSheet', { count: framesData.length }))
     } catch (error) {
-      notify(error instanceof Error ? error.message : 'Sprite sheet export failed')
+      notify(error instanceof Error ? error.message : translateActive('msg.sheetExportFailed'))
     }
   }
 
@@ -285,7 +286,7 @@ export function useExportImportController({
         `Exported ${label} (${ordered.length} frame${ordered.length === 1 ? '' : 's'}, ${opts.scale}×)`,
       )
     } catch (error) {
-      notify(error instanceof Error ? error.message : 'Animation export failed')
+      notify(error instanceof Error ? error.message : translateActive('msg.animExportFailed'))
     }
   }
 
@@ -330,11 +331,11 @@ export function useExportImportController({
       setHistory(createHistory({ document: doc, activeLayerId: baseLayerId }))
       applyImmediateZoomPan(computeFitZoom(doc.canvas.width, doc.canvas.height), { x: 0, y: 0 })
       setExportModalOpen(false)
-      notify(`Imported ${totalFrames}-frame sprite sheet`)
+      notify(translateActive('msg.importedSheet', { count: totalFrames }))
     }
     img.onerror = () => {
       URL.revokeObjectURL(url)
-      notify('Could not decode sprite sheet image')
+      notify(translateActive('msg.decodeSheetFailed'))
     }
     img.src = url
   }
@@ -346,7 +347,7 @@ export function useExportImportController({
     const json = serializeDocument(targetDoc)
     const blob = new Blob([json], { type: 'application/json' })
     downloadBlob(blob, exportFilename(targetDoc.meta.title, 'pxlb.json'))
-    notify('Exported .pxlb.json project backup')
+    notify(translateActive('msg.exportedPxlbBackup'))
   }
 
   async function handleExportPxtl(): Promise<void> {
@@ -413,7 +414,7 @@ export function useExportImportController({
         `Exported timelapse ${formatLabel} (${encoded.outputFrameCount} ${encoded.outputFrameCount === 1 ? 'frame' : 'frames'} @ ${encoded.fps}fps, ${encoded.speedMultiplier}×, ${opts.scale}×)`,
       )
     } catch (error) {
-      notify(error instanceof Error ? error.message : 'Timelapse video export failed')
+      notify(error instanceof Error ? error.message : translateActive('msg.timelapseVideoFailed'))
     }
   }
 
@@ -424,7 +425,7 @@ export function useExportImportController({
   function handleImportProjectJson(jsonText: string): void {
     const imported = deserializeDocument(jsonText)
     if (imported === null) {
-      notify('Invalid .pxlb.json project file')
+      notify(translateActive('msg.invalidPxlbFile'))
       return
     }
     const fallbackLayer =
@@ -436,7 +437,7 @@ export function useExportImportController({
       y: 0,
     })
     setSelection(null)
-    notify(`Imported "${imported.meta.title}"`)
+    notify(translateActive('msg.importedProject', { title: imported.meta.title }))
   }
 
   return {

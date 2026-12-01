@@ -1,4 +1,5 @@
 import type { IconName } from '../icons'
+import { translateActive } from '../locale'
 
 /** Pixquare Handy joystick holds at most six quick actions. */
 export const JOYSTICK_SLOT_COUNT = 6
@@ -23,20 +24,25 @@ export type JoystickQuickAction = (typeof JOYSTICK_ACTIONS)[number]
 
 export type JoystickSlot = JoystickQuickAction | null
 
-export const JOYSTICK_ACTION_META: Record<JoystickQuickAction, { label: string; icon: IconName }> = {
-  undo: { label: 'Undo', icon: 'undo' },
-  redo: { label: 'Redo', icon: 'redo' },
-  brush: { label: 'Brush', icon: 'brush' },
-  eraser: { label: 'Eraser', icon: 'eraser' },
-  eyedropper: { label: 'Eyedropper', icon: 'eyedropper' },
-  line: { label: 'Line', icon: 'line' },
-  fill: { label: 'Fill', icon: 'fill' },
-  selection: { label: 'Selection', icon: 'selection' },
-  move: { label: 'Move', icon: 'move' },
-  pan: { label: 'Pan', icon: 'hand' },
-  'flip-h': { label: 'Flip H', icon: 'flip-h' },
-  'flip-v': { label: 'Flip V', icon: 'flip-v' },
-  'fit-view': { label: 'Fit View', icon: 'fit-view' },
+export function getJoystickActionLabel(action: JoystickQuickAction): string {
+  const key = `joystickActionLabel.${action}` as const
+  return translateActive(key as any)
+}
+
+export const JOYSTICK_ACTION_META: Record<JoystickQuickAction, { readonly label: string; readonly icon: IconName }> = {
+  undo: { get label() { return getJoystickActionLabel('undo') }, icon: 'undo' },
+  redo: { get label() { return getJoystickActionLabel('redo') }, icon: 'redo' },
+  brush: { get label() { return getJoystickActionLabel('brush') }, icon: 'brush' },
+  eraser: { get label() { return getJoystickActionLabel('eraser') }, icon: 'eraser' },
+  eyedropper: { get label() { return getJoystickActionLabel('eyedropper') }, icon: 'eyedropper' },
+  line: { get label() { return getJoystickActionLabel('line') }, icon: 'line' },
+  fill: { get label() { return getJoystickActionLabel('fill') }, icon: 'fill' },
+  selection: { get label() { return getJoystickActionLabel('selection') }, icon: 'selection' },
+  move: { get label() { return getJoystickActionLabel('move') }, icon: 'move' },
+  pan: { get label() { return getJoystickActionLabel('pan') }, icon: 'hand' },
+  'flip-h': { get label() { return getJoystickActionLabel('flip-h') }, icon: 'flip-h' },
+  'flip-v': { get label() { return getJoystickActionLabel('flip-v') }, icon: 'flip-v' },
+  'fit-view': { get label() { return getJoystickActionLabel('fit-view') }, icon: 'fit-view' },
 }
 
 export const DEFAULT_JOYSTICK_SLOTS: readonly JoystickSlot[] = [

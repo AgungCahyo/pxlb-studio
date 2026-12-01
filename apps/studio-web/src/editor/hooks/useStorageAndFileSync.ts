@@ -18,6 +18,7 @@ import {
 } from '../model'
 import { withDocumentStats } from '../stats'
 import { CANVAS_MIN_EDGE, canvasLimitMessage, canvasSizeWithinLimit, currentMaxCanvasEdge } from '../canvasLimits'
+import { translateActive } from '../locale'
 import { parseNewFileDeepLink } from '../deepLink'
 import { fetchLospecPalette } from '../pixquareTools'
 import { evaluateNumericDraft } from '../input/numericDraft'
@@ -350,7 +351,7 @@ export function useStorageAndFileSync({
       void saveArtworkBackupLibrary(appended.library).then((res) => {
         if (!res.ok && res.quotaExceeded) {
           setStorageQuotaError(res.error ?? 'Storage quota exceeded')
-          notify('Storage quota full — artwork backup was not stored')
+          notify(translateActive('msg.storageQuotaFullBackup'))
         }
       })
     }, intervalMinutes * 60_000)
@@ -370,7 +371,7 @@ export function useStorageAndFileSync({
       if (res.recorded) {
         void listTimelapseStorageStats().then(setTimelapseStats)
       } else if (res.quotaExceeded) {
-        notify('Timelapse storage full — clear timelapse storage to free space')
+        notify(translateActive('msg.timelapseStorageFull'))
       }
     })
   }, [commitRevision, documentModel, notify, timelapseEnabled])

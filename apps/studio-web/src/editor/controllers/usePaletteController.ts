@@ -20,6 +20,7 @@ import {
   reduceDocumentPalette,
   removeUnusedPaletteColors,
 } from '../pixquareTools'
+import { translateActive } from '../locale'
 
 export interface UsePaletteControllerParams {
   readonly documentModel: ProjectDocument
@@ -37,13 +38,13 @@ export function usePaletteController({
   function handleAddActiveToPalette(): void {
     const res = resolveColorIndex(documentModel, activeColor)
     if (res === null) {
-      notify('Palette is full (256 max)')
+      notify(translateActive('msg.paletteFullMax'))
       return
     }
     if (res.document !== documentModel) {
       commitDocument(res.document, `Added ${activeColor.toUpperCase()} to palette`)
     } else {
-      notify(`${activeColor.toUpperCase()} is already in palette`)
+      notify(translateActive('msg.alreadyInPalette', { hex: activeColor.toUpperCase() }))
     }
   }
 
@@ -85,7 +86,7 @@ export function usePaletteController({
     const content = documentModel.palette.colors.map((c) => c.replace('#', '')).join('\n')
     const blob = new Blob([content], { type: 'text/plain' })
     downloadBlob(blob, exportFilename(documentModel.meta.title, 'hex'))
-    notify('Exported .hex palette')
+    notify(translateActive('msg.exportedHexPalette'))
   }
 
   async function handleExportPalette(format: 'hex' | 'gpl' | 'pal' | 'png'): Promise<void> {
@@ -99,7 +100,7 @@ export function usePaletteController({
         new Blob([text], { type: 'text/plain' }),
         exportFilename(documentModel.meta.title, 'gpl'),
       )
-      notify('Exported .gpl palette')
+      notify(translateActive('msg.exportedGplPalette'))
       return
     }
     if (format === 'pal') {
@@ -108,12 +109,12 @@ export function usePaletteController({
         new Blob([text], { type: 'text/plain' }),
         exportFilename(documentModel.meta.title, 'pal'),
       )
-      notify('Exported .pal palette')
+      notify(translateActive('msg.exportedPalPalette'))
       return
     }
     const blob = await encodePalettePngBlob(documentModel.palette.colors)
     downloadBlob(blob, exportFilename(`${documentModel.meta.title}-palette`, 'png'))
-    notify('Exported palette PNG')
+    notify(translateActive('msg.exportedPalettePng'))
   }
 
   function handleImportPaletteFile(file: File): void {
@@ -123,7 +124,7 @@ export function usePaletteController({
       void file.arrayBuffer().then((buf) => {
         const cols = decodeAsepritePalette(new Uint8Array(buf))
         if (cols.length === 0) {
-          notify(`No palette found in "${file.name}"`)
+          notify(translateActive('msg.noPaletteFoundIn', { name: file.name }))
           return
         }
         commitDocument(
@@ -154,7 +155,7 @@ export function usePaletteController({
                 })
           commitDocument(importedDoc, `Imported ${baseName} palette`)
         } catch {
-          notify(`Could not read palette from "${file.name}"`)
+          notify(translateActive('msg.couldNotReadPalette', { name: file.name }))
         }
       })
       return
@@ -178,7 +179,7 @@ export function usePaletteController({
         const rgba = ctx.getImageData(0, 0, c.width, c.height).data
         const extracted = extractPaletteFromRgba(rgba, c.width, c.height, 256)
         if (extracted.length === 0) {
-          notify(`No opaque colors found in "${file.name}"`)
+          notify(translateActive('msg.noOpaqueColorsIn', { name: file.name }))
           return
         }
         commitDocument(
@@ -188,7 +189,7 @@ export function usePaletteController({
       }
       img.onerror = () => {
         URL.revokeObjectURL(url)
-        notify(`Could not decode image "${file.name}"`)
+        notify(translateActive('msg.couldNotDecodeImage', { name: file.name }))
       }
       img.src = url
       return
@@ -196,7 +197,7 @@ export function usePaletteController({
     void file.text().then((txt) => {
       const parsed = parsePaletteFileText(txt, file.name)
       if (parsed.length === 0) {
-        notify(`No colors found in "${file.name}"`)
+        notify(translateActive('msg.noColorsFoundIn', { name: file.name }))
         return
       }
       commitDocument(

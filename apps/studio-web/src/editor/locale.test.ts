@@ -61,6 +61,34 @@ describe('UIW-LOC-001 in-app language switcher', () => {
     expect(translate('th', 'settings.language')).toBe('ภาษา')
   })
 
+  it('preserves exact variable placeholders between en and all other locales', () => {
+    const extractVars = (str: string) => {
+      const matches = str.match(/\{(\w+)\}/g) || []
+      return matches.sort()
+    }
+
+    for (const entry of STUDIO_LOCALES) {
+      if (entry.id === 'en') continue
+      for (const id of STUDIO_MESSAGE_IDS) {
+        const enVars = extractVars(translate('en', id))
+        const locVars = extractVars(translate(entry.id, id))
+        expect(locVars, `Variable mismatch in ${entry.id} for key ${id}`).toEqual(enVars)
+      }
+    }
+  })
+
+  it('interpolates variables properly in translate', () => {
+    expect(translate('en', 'limits.canvas', { min: 8, max: 2048 })).toBe(
+      'Canvas size must be two integers from 8 to 2048',
+    )
+    expect(translate('id', 'limits.canvas', { min: 8, max: 2048 })).toBe(
+      'Ukuran kanvas harus berupa dua bilangan bulat dari 8 hingga 2048',
+    )
+    expect(translate('ja', 'limits.canvas', { min: 8, max: 2048 })).toBe(
+      'キャンバスサイズは 8 〜 2048 の2つの整数で指定してください',
+    )
+  })
+
   it('uses an explicit choice, then the browser, then English', () => {
     expect(resolveStudioLocale('ja', ['en-US'])).toBe('ja')
     expect(resolveStudioLocale(undefined, ['id-ID', 'en-US'])).toBe('id')

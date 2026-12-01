@@ -5,6 +5,7 @@ import { createHistory, type EditorHistory } from '../history'
 import { createDocumentFromImageFile, importImageFileAsLayer } from '../imageDrop'
 import { compositeDocument, type EditorSelection, type EditorSnapshot, type Point } from '../model'
 import { saveProjectToGallery, type SavedProjectEntry } from '../persistence'
+import { translateActive } from '../locale'
 
 export interface UseReferenceBoardControllerParams {
   readonly documentModel: ProjectDocument
@@ -51,7 +52,7 @@ export function useReferenceBoardController({
       const first = added[0]
       if (first !== undefined) setActiveReferenceId(first.id)
       setReferenceOpen(true)
-      notify(`Imported ${added.length} reference image${added.length === 1 ? '' : 's'}`)
+      notify(translateActive('msg.importedRefs', { count: added.length }))
     },
     [notify, setReferenceOpen],
   )
@@ -68,7 +69,7 @@ export function useReferenceBoardController({
     (file: File): void => {
       void importImageFileAsLayer(documentModel, file).then((res) => {
         if (res === null) {
-          notify(`Could not decode image "${file.name}"`)
+          notify(translateActive('msg.decodeImageFailed', { name: file.name }))
           return
         }
         commitDocument(
@@ -84,7 +85,7 @@ export function useReferenceBoardController({
     (file: File): void => {
       void createDocumentFromImageFile(file).then((snap) => {
         if (snap === null) {
-          notify(`Could not decode image "${file.name}"`)
+          notify(translateActive('msg.decodeImageFailed', { name: file.name }))
           return
         }
         setHistory(createHistory(snap))
@@ -97,7 +98,7 @@ export function useReferenceBoardController({
         )
         setSelection(null)
         setGalleryOpen(false)
-        notify(`Imported "${snap.document.meta.title}"`)
+        notify(translateActive('msg.importedProject', { title: snap.document.meta.title }))
       })
     },
     [

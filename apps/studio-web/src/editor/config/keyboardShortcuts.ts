@@ -1,3 +1,5 @@
+import { translateActive } from '../locale'
+
 export type ShortcutCategory = 'tools' | 'edit' | 'layers' | 'view' | 'timeline'
 
 export type ShortcutActionId =
@@ -56,105 +58,195 @@ export const SHORTCUT_CATEGORY_ORDER: readonly ShortcutCategory[] = [
   'timeline',
 ]
 
+export function getShortcutCategoryLabel(cat: ShortcutCategory): string {
+  switch (cat) {
+    case 'tools':
+      return translateActive('shortcuts.cat.tools')
+    case 'edit':
+      return translateActive('shortcuts.cat.edit')
+    case 'layers':
+      return translateActive('shortcuts.cat.layers')
+    case 'view':
+      return translateActive('shortcuts.cat.view')
+    case 'timeline':
+      return translateActive('shortcuts.cat.timeline')
+  }
+}
+
+export function getShortcutActionLabel(id: ShortcutActionId): string {
+  switch (id) {
+    case 'tool-brush':
+      return translateActive('shortcuts.action.tool-brush')
+    case 'tool-eraser':
+      return translateActive('shortcuts.action.tool-eraser')
+    case 'tool-line':
+      return translateActive('shortcuts.action.tool-line')
+    case 'tool-rect':
+      return translateActive('shortcuts.action.tool-rect')
+    case 'tool-selection':
+      return translateActive('shortcuts.action.tool-selection')
+    case 'tool-fill':
+      return translateActive('shortcuts.action.tool-fill')
+    case 'tool-eyedropper':
+      return translateActive('shortcuts.action.tool-eyedropper')
+    case 'tool-move':
+      return translateActive('shortcuts.action.tool-move')
+    case 'tool-pan':
+      return translateActive('shortcuts.action.tool-pan')
+    case 'edit-undo':
+      return translateActive('shortcuts.action.edit-undo')
+    case 'edit-redo':
+      return translateActive('shortcuts.action.edit-redo')
+    case 'edit-select-all':
+      return translateActive('shortcuts.action.edit-select-all')
+    case 'edit-copy':
+      return translateActive('shortcuts.action.edit-copy')
+    case 'edit-cut':
+      return translateActive('shortcuts.action.edit-cut')
+    case 'edit-paste':
+      return translateActive('shortcuts.action.edit-paste')
+    case 'edit-transform':
+      return translateActive('shortcuts.action.edit-transform')
+    case 'layer-new':
+      return translateActive('shortcuts.action.layer-new')
+    case 'layer-duplicate':
+      return translateActive('shortcuts.action.layer-duplicate')
+    case 'layer-merge-down':
+      return translateActive('shortcuts.action.layer-merge-down')
+    case 'layer-toggle-visibility':
+      return translateActive('shortcuts.action.layer-toggle-visibility')
+    case 'layer-up':
+      return translateActive('shortcuts.action.layer-up')
+    case 'layer-down':
+      return translateActive('shortcuts.action.layer-down')
+    case 'brush-size-down':
+      return translateActive('shortcuts.action.brush-size-down')
+    case 'brush-size-up':
+      return translateActive('shortcuts.action.brush-size-up')
+    case 'view-quick-menu':
+      return translateActive('shortcuts.action.view-quick-menu')
+    case 'view-no-ui':
+      return translateActive('shortcuts.action.view-no-ui')
+    case 'view-fit':
+      return translateActive('shortcuts.action.view-fit')
+    case 'frame-prev':
+      return translateActive('shortcuts.action.frame-prev')
+    case 'frame-next':
+      return translateActive('shortcuts.action.frame-next')
+    case 'playback-toggle':
+      return translateActive('shortcuts.action.playback-toggle')
+  }
+}
+
 export const SHORTCUT_CATEGORY_LABELS: Record<ShortcutCategory, string> = {
-  tools: 'Tools',
-  edit: 'Edit & Selection',
-  layers: 'Layers',
-  view: 'Brush & View',
-  timeline: 'Timeline & Playback',
+  get tools() {
+    return getShortcutCategoryLabel('tools')
+  },
+  get edit() {
+    return getShortcutCategoryLabel('edit')
+  },
+  get layers() {
+    return getShortcutCategoryLabel('layers')
+  },
+  get view() {
+    return getShortcutCategoryLabel('view')
+  },
+  get timeline() {
+    return getShortcutCategoryLabel('timeline')
+  },
 }
 
 export const SHORTCUT_DESCRIPTORS: readonly ShortcutDescriptor[] = [
-  { id: 'tool-brush', label: 'Brush tool', category: 'tools', defaultBinding: 'B' },
-  { id: 'tool-eraser', label: 'Eraser tool', category: 'tools', defaultBinding: 'E' },
-  { id: 'tool-line', label: 'Line tool', category: 'tools', defaultBinding: 'L' },
-  { id: 'tool-rect', label: 'Shape tool', category: 'tools', defaultBinding: 'R' },
-  { id: 'tool-selection', label: 'Selection tool', category: 'tools', defaultBinding: 'S' },
-  { id: 'tool-fill', label: 'Color bucket tool', category: 'tools', defaultBinding: 'G' },
-  { id: 'tool-eyedropper', label: 'Eyedropper tool', category: 'tools', defaultBinding: 'I' },
-  { id: 'tool-move', label: 'Move tool', category: 'tools', defaultBinding: 'M' },
-  { id: 'tool-pan', label: 'Hand / Pan tool', category: 'tools', defaultBinding: 'H' },
+  { id: 'tool-brush', get label() { return getShortcutActionLabel('tool-brush') }, category: 'tools', defaultBinding: 'B' },
+  { id: 'tool-eraser', get label() { return getShortcutActionLabel('tool-eraser') }, category: 'tools', defaultBinding: 'E' },
+  { id: 'tool-line', get label() { return getShortcutActionLabel('tool-line') }, category: 'tools', defaultBinding: 'L' },
+  { id: 'tool-rect', get label() { return getShortcutActionLabel('tool-rect') }, category: 'tools', defaultBinding: 'R' },
+  { id: 'tool-selection', get label() { return getShortcutActionLabel('tool-selection') }, category: 'tools', defaultBinding: 'S' },
+  { id: 'tool-fill', get label() { return getShortcutActionLabel('tool-fill') }, category: 'tools', defaultBinding: 'G' },
+  { id: 'tool-eyedropper', get label() { return getShortcutActionLabel('tool-eyedropper') }, category: 'tools', defaultBinding: 'I' },
+  { id: 'tool-move', get label() { return getShortcutActionLabel('tool-move') }, category: 'tools', defaultBinding: 'M' },
+  { id: 'tool-pan', get label() { return getShortcutActionLabel('tool-pan') }, category: 'tools', defaultBinding: 'H' },
 
-  { id: 'edit-undo', label: 'Undo', category: 'edit', defaultBinding: 'Mod+Z' },
-  { id: 'edit-redo', label: 'Redo', category: 'edit', defaultBinding: 'Mod+Y' },
-  { id: 'edit-select-all', label: 'Select all layer content', category: 'edit', defaultBinding: 'Mod+A' },
-  { id: 'edit-copy', label: 'Copy selection', category: 'edit', defaultBinding: 'Mod+C' },
-  { id: 'edit-cut', label: 'Cut selection', category: 'edit', defaultBinding: 'Mod+X' },
-  { id: 'edit-paste', label: 'Paste selection', category: 'edit', defaultBinding: 'Mod+V' },
-  { id: 'edit-transform', label: 'Free transform', category: 'edit', defaultBinding: 'Mod+T' },
+  { id: 'edit-undo', get label() { return getShortcutActionLabel('edit-undo') }, category: 'edit', defaultBinding: 'Mod+Z' },
+  { id: 'edit-redo', get label() { return getShortcutActionLabel('edit-redo') }, category: 'edit', defaultBinding: 'Mod+Y' },
+  { id: 'edit-select-all', get label() { return getShortcutActionLabel('edit-select-all') }, category: 'edit', defaultBinding: 'Mod+A' },
+  { id: 'edit-copy', get label() { return getShortcutActionLabel('edit-copy') }, category: 'edit', defaultBinding: 'Mod+C' },
+  { id: 'edit-cut', get label() { return getShortcutActionLabel('edit-cut') }, category: 'edit', defaultBinding: 'Mod+X' },
+  { id: 'edit-paste', get label() { return getShortcutActionLabel('edit-paste') }, category: 'edit', defaultBinding: 'Mod+V' },
+  { id: 'edit-transform', get label() { return getShortcutActionLabel('edit-transform') }, category: 'edit', defaultBinding: 'Mod+T' },
 
-  { id: 'layer-new', label: 'New layer', category: 'layers', defaultBinding: 'Shift+N' },
-  { id: 'layer-duplicate', label: 'Duplicate active layer', category: 'layers', defaultBinding: 'Shift+D' },
-  { id: 'layer-merge-down', label: 'Merge layer down', category: 'layers', defaultBinding: 'Shift+M' },
-  { id: 'layer-toggle-visibility', label: 'Toggle active layer visibility', category: 'layers', defaultBinding: 'Shift+V' },
-  { id: 'layer-up', label: 'Select layer above', category: 'layers', defaultBinding: 'Alt+ArrowUp' },
-  { id: 'layer-down', label: 'Select layer below', category: 'layers', defaultBinding: 'Alt+ArrowDown' },
+  { id: 'layer-new', get label() { return getShortcutActionLabel('layer-new') }, category: 'layers', defaultBinding: 'Shift+N' },
+  { id: 'layer-duplicate', get label() { return getShortcutActionLabel('layer-duplicate') }, category: 'layers', defaultBinding: 'Shift+D' },
+  { id: 'layer-merge-down', get label() { return getShortcutActionLabel('layer-merge-down') }, category: 'layers', defaultBinding: 'Shift+M' },
+  { id: 'layer-toggle-visibility', get label() { return getShortcutActionLabel('layer-toggle-visibility') }, category: 'layers', defaultBinding: 'Shift+V' },
+  { id: 'layer-up', get label() { return getShortcutActionLabel('layer-up') }, category: 'layers', defaultBinding: 'Alt+ArrowUp' },
+  { id: 'layer-down', get label() { return getShortcutActionLabel('layer-down') }, category: 'layers', defaultBinding: 'Alt+ArrowDown' },
 
-  { id: 'brush-size-down', label: 'Decrease brush size', category: 'view', defaultBinding: '[' },
-  { id: 'brush-size-up', label: 'Increase brush size', category: 'view', defaultBinding: ']' },
-  { id: 'view-quick-menu', label: 'Toggle quick menu', category: 'view', defaultBinding: 'Q' },
-  { id: 'view-no-ui', label: 'Toggle No-UI mode', category: 'view', defaultBinding: 'Tab' },
-  { id: 'view-fit', label: 'Fit canvas to screen', category: 'view', defaultBinding: 'Mod+0' },
+  { id: 'brush-size-down', get label() { return getShortcutActionLabel('brush-size-down') }, category: 'view', defaultBinding: '[' },
+  { id: 'brush-size-up', get label() { return getShortcutActionLabel('brush-size-up') }, category: 'view', defaultBinding: ']' },
+  { id: 'view-quick-menu', get label() { return getShortcutActionLabel('view-quick-menu') }, category: 'view', defaultBinding: 'Q' },
+  { id: 'view-no-ui', get label() { return getShortcutActionLabel('view-no-ui') }, category: 'view', defaultBinding: 'Tab' },
+  { id: 'view-fit', get label() { return getShortcutActionLabel('view-fit') }, category: 'view', defaultBinding: 'Mod+0' },
 
-  { id: 'frame-prev', label: 'Previous frame', category: 'timeline', defaultBinding: ',' },
-  { id: 'frame-next', label: 'Next frame', category: 'timeline', defaultBinding: '.' },
-  { id: 'playback-toggle', label: 'Play / Pause animation', category: 'timeline', defaultBinding: 'P' },
+  { id: 'frame-prev', get label() { return getShortcutActionLabel('frame-prev') }, category: 'timeline', defaultBinding: ',' },
+  { id: 'frame-next', get label() { return getShortcutActionLabel('frame-next') }, category: 'timeline', defaultBinding: '.' },
+  { id: 'playback-toggle', get label() { return getShortcutActionLabel('playback-toggle') }, category: 'timeline', defaultBinding: 'P' },
 ]
 
 export const STRUCTURAL_SHORTCUTS: readonly StructuralShortcutDescriptor[] = [
   {
     id: 'struct-space-pan',
-    label: 'Hold for temporary Hand / Pan (or move live shape)',
+    get label() { return translateActive('shortcuts.struct.spacePanLabel') },
     keys: 'Space',
-    scope: 'Canvas',
+    get scope() { return translateActive('shortcuts.scope.canvas') },
   },
   {
     id: 'struct-shift-constrain',
-    label: 'Lock line angle / 1:1 shape ratio / add selection',
+    get label() { return translateActive('shortcuts.struct.shiftConstrainLabel') },
     keys: 'Shift',
-    scope: 'Drawing',
+    get scope() { return translateActive('shortcuts.scope.drawing') },
   },
   {
     id: 'struct-alt-rotate',
-    label: 'Rotate live shape while dragging',
+    get label() { return translateActive('shortcuts.struct.altRotateLabel') },
     keys: 'Alt',
-    scope: 'Shape tool',
+    get scope() { return translateActive('shortcuts.scope.shapeTool') },
   },
   {
     id: 'struct-enter-commit',
-    label: 'Commit Curve, Poly-line, Transform, or Polygon selection',
+    get label() { return translateActive('shortcuts.struct.enterCommitLabel') },
     keys: 'Enter',
-    scope: 'Overlay',
+    get scope() { return translateActive('shortcuts.scope.overlay') },
   },
   {
     id: 'struct-escape-cancel',
-    label: 'Cancel overlay, clear selection, close dialogs, or exit No-UI',
+    get label() { return translateActive('shortcuts.struct.escapeCancelLabel') },
     keys: 'Escape',
-    scope: 'Global',
+    get scope() { return translateActive('shortcuts.scope.global') },
   },
   {
     id: 'struct-delete-clear',
-    label: 'Clear pixels inside active selection',
-    keys: 'Delete / Backspace',
-    scope: 'Selection',
+    get label() { return translateActive('shortcuts.struct.deleteClearLabel') },
+    get keys() { return translateActive('shortcuts.keys.deleteBackspace') },
+    get scope() { return translateActive('shortcuts.scope.selection') },
   },
   {
     id: 'struct-move-alt',
-    label: 'Alternate Move tool shortcut (when Move is M)',
+    get label() { return translateActive('shortcuts.struct.moveAltLabel') },
     keys: 'V',
-    scope: 'Tools',
+    get scope() { return translateActive('shortcuts.scope.tools') },
   },
   {
     id: 'struct-redo-alt',
-    label: 'Alternate Redo shortcut (when Redo is Ctrl/⌘ + Y)',
+    get label() { return translateActive('shortcuts.struct.redoAltLabel') },
     keys: 'Ctrl/⌘ + Shift + Z',
-    scope: 'Edit',
+    get scope() { return translateActive('shortcuts.scope.edit') },
   },
   {
     id: 'struct-ref-help',
-    label: 'Toggle Default Keyboard Shortcuts reference',
+    get label() { return translateActive('shortcuts.struct.refHelpLabel') },
     keys: '?',
-    scope: 'Help',
+    get scope() { return translateActive('shortcuts.scope.help') },
   },
 ]
 

@@ -1,4 +1,5 @@
 import { CANVAS_MAX_EDGE_CEILING } from './canvasLimits'
+import { translateActive } from './locale'
 import { zlibCompress, zlibDecompress } from './pxFormat'
 
 /** Current timelapse frames start with this signature. Anything else is a legacy frame. */
@@ -82,10 +83,10 @@ function dimensionsFit(width: number, height: number): boolean {
 
 export function encodeTimelapseFrame(frame: TimelapseFrame): Uint8Array {
   if (!dimensionsFit(frame.width, frame.height)) {
-    throw new Error('Timelapse frame size is outside the canvas ceiling')
+    throw new Error(translateActive('pxtl.sizeOutsideCeiling'))
   }
   if (frame.rgba.length !== frame.width * frame.height * 4) {
-    throw new Error('Timelapse frame color data does not match its size')
+    throw new Error(translateActive('pxtl.colorMismatch'))
   }
   const compressed = zlibCompress(premultiply(frame.rgba))
   const out = new Uint8Array(16 + compressed.length)
@@ -139,11 +140,18 @@ export function decodeTimelapse(bytes: Uint8Array): TimelapseDecodeResult {
 
 export function timelapseStatus(result: TimelapseDecodeResult): string {
   if (!result.ok) {
-    if (result.reason === 'legacy') return 'This timelapse file is a legacy format and was ignored'
-    return 'Invalid .pxtl timelapse file'
+    if (result.reason === 'empty') return translateActive('pxtl.status.empty')
+    if (result.reason === 'legacy') return translateActive('pxtl.status.legacy', { bytes: 0 })
+    if (result.reason === 'truncated') return translateActive('pxtl.status.truncated')
+    if (result.reason === 'color-size') return translateActive('pxtl.status.colorSize')
+    if (result.reason === 'dimensions') return translateActive('pxtl.status.dimensions')
+    return translateActive('pxtl.status.colorSize')
   }
   const first = result.frames[0]
-  if (first === undefined) return 'Invalid .pxtl timelapse file'
-  const label = result.frames.length === 1 ? 'frame' : 'frames'
-  return `Timelapse file: ${result.frames.length} ${label}, ${first.width}×${first.height}`
+  if (first === undefined) return translateActive('pxtl.status.colorSize')
+  return translateActive('pxtl.status.valid', {
+    count: result.frames.length,
+    width: first.width,
+    height: first.height,
+  })
 }

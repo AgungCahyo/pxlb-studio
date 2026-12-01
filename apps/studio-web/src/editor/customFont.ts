@@ -1,4 +1,5 @@
 import type { CSSProperties } from 'react'
+import { translateActive } from './locale'
 
 export type UiFontMode = 'default' | 'custom'
 
@@ -51,7 +52,7 @@ export function sanitizeFontDisplayName(fileName: string): string {
     ?.replace(TTF_EXT_RE, '')
     .replace(/[\x00-\x1f\x7f]/g, '')
     .trim()
-  if (!base) return 'Custom Font'
+  if (!base) return translateActive('font.customName')
   return base.slice(0, 64)
 }
 
@@ -174,16 +175,16 @@ export async function importCustomUiFontFromBytes(
 ): Promise<CustomUiFont> {
   const pathCheck = isSafeFontEntryPath(fileName)
   if (!pathCheck.safe) {
-    throw new Error('Select a valid .ttf font file')
+    throw new Error(translateActive('font.selectValidTtf'))
   }
   if (bytes.byteLength === 0) {
-    throw new Error(`Font file "${pathCheck.fileName}" is empty`)
+    throw new Error(translateActive('font.fileEmpty', { name: pathCheck.fileName }))
   }
   if (bytes.byteLength > MAX_CUSTOM_FONT_BYTES) {
-    throw new Error(`Font file "${pathCheck.fileName}" exceeds 3 MB limit`)
+    throw new Error(translateActive('font.fileTooLarge', { name: pathCheck.fileName }))
   }
   if (!isValidTtfMagic(bytes)) {
-    throw new Error(`Font file "${pathCheck.fileName}" is not a valid TrueType (.ttf) font`)
+    throw new Error(translateActive('font.invalidTtfFile', { name: pathCheck.fileName }))
   }
 
   const copy = new Uint8Array(bytes.byteLength)
@@ -198,7 +199,7 @@ export async function importCustomUiFontFromBytes(
 
   const dataUrl = `data:font/ttf;base64,${bytesToBase64(copy)}`
   if (!isSafeCustomFontDataUrl(dataUrl)) {
-    throw new Error('Unable to encode custom font data')
+    throw new Error(translateActive('font.encodeFailed'))
   }
 
   return {
@@ -213,7 +214,7 @@ export async function importCustomUiFontFromFile(
   verifyFontFace?: (family: string, buffer: ArrayBuffer) => Promise<void>,
 ): Promise<CustomUiFont> {
   if (file.size > MAX_CUSTOM_FONT_BYTES) {
-    throw new Error(`Font file "${file.name}" exceeds 3 MB limit`)
+    throw new Error(translateActive('font.fileTooLarge', { name: file.name }))
   }
   const buffer = await file.arrayBuffer()
   return importCustomUiFontFromBytes(new Uint8Array(buffer), file.name, verifyFontFace)
@@ -263,7 +264,7 @@ export async function importCustomUiFontFromFiles(
       font: null,
       skipped,
       rejected,
-      error: 'No .ttf font file found in selection',
+      error: translateActive('font.noneInSelection'),
     }
   }
 
@@ -272,11 +273,11 @@ export async function importCustomUiFontFromFiles(
     return a.normalizedPath.localeCompare(b.normalizedPath)
   })
 
-  let lastError = 'No valid .ttf font file found'
+  let lastError = translateActive('font.noValidFound')
   for (const candidate of candidates) {
     try {
       if (candidate.file.size > MAX_CUSTOM_FONT_BYTES) {
-        throw new Error(`Font file "${candidate.fileName}" exceeds 3 MB limit`)
+        throw new Error(translateActive('font.fileTooLarge', { name: candidate.fileName }))
       }
       const bytes = new Uint8Array(await candidate.file.arrayBuffer())
       const font = await importCustomUiFontFromBytes(bytes, candidate.fileName, verifyFontFace)

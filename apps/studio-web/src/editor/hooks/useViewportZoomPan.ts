@@ -10,6 +10,7 @@ import {
 } from 'react'
 import { clampZoom, computeAnchoredZoomPan, type Point } from '../model'
 import { fitZoom } from '../utils/geometry'
+import { translateActive } from '../locale'
 
 export function computeWheelZoomFactor(deltaY: number, deltaMode: number): number | null {
   const modeScale = deltaMode === 1 ? 32 : deltaMode === 2 ? 400 : 1
@@ -280,14 +281,14 @@ export function useViewportZoomPan({
       panStateRef.current = next
       setPan(next)
       applySurfaceTransform(next, zoomRef.current, canvasRotationRef.current)
-      notify(`Preview moved view to ${pixelX}, ${pixelY}`)
+      notify(translateActive('msg.previewMoved', { x: pixelX, y: pixelY }))
     },
     [applySurfaceTransform, canvasRotationRef, height, notify, panStateRef, setPan, width, zoomRef],
   )
 
   const fitView = useCallback((): void => {
     applyImmediateZoomPan(computeFitZoom(width, height), { x: 0, y: 0 }, 0)
-    notify('View reset')
+    notify(translateActive('msg.viewReset'))
   }, [applyImmediateZoomPan, computeFitZoom, height, notify, width])
 
   const resetCanvasRotation = useCallback((): void => {

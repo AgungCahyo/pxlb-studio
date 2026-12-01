@@ -38,9 +38,11 @@ import type { EditorHistory } from '../history'
 import {
   CEL_LIMIT_MESSAGE,
   canAddCelLayer,
+  celLimitMessage,
   celMemoryWithinBudget,
   countCelBearingLayers,
 } from '../canvasLimits'
+import { translateActive } from '../locale'
 import {
   addLayerAboveActive,
   applyOutlineToWorking,
@@ -119,7 +121,7 @@ export function useLayerController({
   function addEditorLayer(kind: LayerKind = 'raster'): void {
     const current = historyRef.current.present
     if (kind !== 'group' && !canAddCelLayer(width, height, celLayerCount(current.document), current.document.frames.length)) {
-      setStatus(CEL_LIMIT_MESSAGE)
+      setStatus(celLimitMessage())
       return
     }
     const labelPrefix =
@@ -160,7 +162,7 @@ export function useLayerController({
     void decodeImageFileToReferenceFrames(file, doc.canvas.width, doc.canvas.height).then(
       (frames) => {
         if (frames.length === 0) {
-          notify(`Could not decode reference "${file.name}"`)
+          notify(translateActive('msg.decodeRefFailed', { name: file.name }))
           return
         }
         const current = historyRef.current.present
@@ -207,7 +209,7 @@ export function useLayerController({
         lastCreatedId = res.newLayerId
       }
     }
-    if (blocked) setStatus(CEL_LIMIT_MESSAGE)
+    if (blocked) setStatus(celLimitMessage())
     if (doc === current.document) return
     commitDocument(
       { document: doc, activeLayerId: lastCreatedId },
@@ -220,7 +222,7 @@ export function useLayerController({
     const targetIds = layerIds.length > 0 ? layerIds : [current.activeLayerId]
     const res = deleteLayersInDocument(current.document, targetIds)
     if (res.deletedCount === 0) {
-      if (res.skippedBase) setStatus('The base layer cannot be deleted')
+      if (res.skippedBase) setStatus(translateActive('msg.baseLayerNoDelete'))
       return
     }
     commitDocument(
@@ -232,7 +234,7 @@ export function useLayerController({
   function moveEditorLayer(layerId: Id, direction: 1 | -1): void {
     const current = historyRef.current.present
     if (isBaseLayer(current.document, layerId)) {
-      setStatus('The base layer stays at the bottom')
+      setStatus(translateActive('msg.baseLayerBottom'))
       return
     }
     const layer = current.document.layers[layerId]
@@ -307,7 +309,7 @@ export function useLayerController({
   function toggleLayerAlphaLock(layerId: Id): void {
     const current = historyRef.current.present
     if (isBaseLayer(current.document, layerId)) {
-      notify('Alpha lock unavailable on base layer')
+      notify(translateActive('msg.baseLayerNoAlphaLock'))
       return
     }
     const layer = current.document.layers[layerId]
@@ -460,7 +462,7 @@ export function useLayerController({
     const current = historyRef.current.present
     const res = rasterizeLayerFxInDocument(current.document, layerId)
     if (res === null) {
-      notify('No active FX to rasterize')
+      notify(translateActive('msg.noActiveFx'))
       return
     }
     commitDocument({ ...current, document: res }, 'Rasterized Layer FX')
@@ -470,7 +472,7 @@ export function useLayerController({
     const current = historyRef.current.present
     const res = convertRasterLayerToTilemap(current.document, layerId)
     if (res === null) {
-      notify('Cannot convert base layer to tilemap')
+      notify(translateActive('msg.baseLayerNoTilemap'))
       return
     }
     commitDocument(
@@ -495,7 +497,7 @@ export function useLayerController({
     const current = historyRef.current.present
     const merged = mergeLayerDown(current.document, layerId)
     if (merged === null) {
-      notify('Cannot merge base layer down')
+      notify(translateActive('msg.baseLayerNoMergeDown'))
       return
     }
     commitDocument(
@@ -554,7 +556,7 @@ export function useLayerController({
     const entries = copyLayersToClipboard(current.document, layerIds)
     if (entries.length === 0) return
     setLayerClipboard(entries)
-    notify(`Copied ${entries.length} layer${entries.length > 1 ? 's' : ''}`)
+    notify(translateActive('msg.copiedLayers', { count: entries.length }))
   }
 
   function handleCutLayers(layerIds: readonly Id[]): void {
@@ -569,7 +571,7 @@ export function useLayerController({
         `Cut ${res.deletedCount} layer${res.deletedCount > 1 ? 's' : ''}`,
       )
     } else if (res.skippedBase) {
-      notify('Copied base layer (base layer cannot be deleted)')
+      notify(translateActive('msg.copiedBaseLayer'))
     }
   }
 
@@ -585,7 +587,7 @@ export function useLayerController({
         doc.frames.length,
       )
     ) {
-      setStatus(CEL_LIMIT_MESSAGE)
+      setStatus(celLimitMessage())
       return
     }
     const res = pasteLayersFromClipboard(current.document, layerClipboard, current.activeLayerId)
@@ -669,7 +671,7 @@ export function useLayerController({
   ): void {
     const current = historyRef.current.present
     if (isLayerEffectivelyLocked(current.document, current.activeLayerId)) {
-      setStatus('Layer is locked')
+      setStatus(translateActive('msg.layerLocked'))
       return
     }
     const cel = findActiveCel(current)
@@ -689,7 +691,7 @@ export function useLayerController({
   function handleApplyOutline(): void {
     const current = historyRef.current.present
     if (isLayerEffectivelyLocked(current.document, current.activeLayerId)) {
-      setStatus('Layer is locked')
+      setStatus(translateActive('msg.layerLocked'))
       return
     }
     const cel = findActiveCel(current)
@@ -704,7 +706,7 @@ export function useLayerController({
         activeAlpha,
       )
       if (!changed) {
-        notify('No pixels to outline')
+        notify(translateActive('msg.noPixelsToOutline'))
         return
       }
       commitDocument(
@@ -719,7 +721,7 @@ export function useLayerController({
     }
     const res = resolveColorIndex(current.document, activeColor)
     if (res === null) {
-      notify('Palette is full')
+      notify(translateActive('msg.paletteFull'))
       return
     }
     const { working, preservedOffCanvas } = materializeCelForCanvasEdit(res.document, cel)
@@ -731,7 +733,7 @@ export function useLayerController({
       res.document.palette,
     )
     if (!changed) {
-      notify('No pixels to outline')
+      notify(translateActive('msg.noPixelsToOutline'))
       return
     }
     commitDocument(
@@ -747,7 +749,7 @@ export function useLayerController({
   function handleColorReplace(): void {
     const current = historyRef.current.present
     if (isLayerEffectivelyLocked(current.document, current.activeLayerId)) {
-      setStatus('Layer is locked')
+      setStatus(translateActive('msg.layerLocked'))
       return
     }
     const cel = findActiveCel(current)
@@ -766,7 +768,7 @@ export function useLayerController({
         activeAlpha,
       )
       if (!changed) {
-        notify(`No ${previousColor.toUpperCase()} pixels found on active cel`)
+        notify(translateActive('msg.noHexPixels', { hex: previousColor.toUpperCase() }))
         return
       }
       commitDocument(
@@ -792,7 +794,7 @@ export function useLayerController({
       prevRes.document.palette,
     )
     if (!changed) {
-      notify(`No ${previousColor.toUpperCase()} pixels found on active cel`)
+      notify(translateActive('msg.noHexPixels', { hex: previousColor.toUpperCase() }))
       return
     }
     commitDocument(

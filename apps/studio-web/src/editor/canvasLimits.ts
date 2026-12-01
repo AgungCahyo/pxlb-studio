@@ -47,13 +47,19 @@ export function canvasSizeWithinLimit(width: number, height: number, maxEdge: nu
   )
 }
 
+import { translateActive } from './locale'
+
 export function canvasLimitMessage(maxEdge: number): string {
-  return `Canvas size must be two integers from ${CANVAS_MIN_EDGE} to ${maxEdge}`
+  return translateActive('limits.canvas', { min: CANVAS_MIN_EDGE, max: maxEdge })
 }
 
 /** Pixquare cel budget: width * height * 4 * layers * frames must stay under this share of RAM. */
 export const CEL_MEMORY_BUDGET_FRACTION = 0.1
 export const CEL_LIMIT_MESSAGE = 'Cel memory limit reached for this device'
+
+export function celLimitMessage(): string {
+  return translateActive('limits.cel')
+}
 
 export function deviceRamBytes(ramGb?: number): number {
   return readDeviceRamGb(ramGb) * 1024 * 1024 * 1024

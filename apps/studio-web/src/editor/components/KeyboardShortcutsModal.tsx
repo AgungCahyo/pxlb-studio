@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useStudioText } from '../localeContext'
 import {
   SHORTCUT_CATEGORY_LABELS,
   SHORTCUT_CATEGORY_ORDER,
@@ -25,6 +26,7 @@ export function KeyboardShortcutsModal({
   onOpenSettingsKeyboard,
   onClose,
 }: KeyboardShortcutsModalProps) {
+  const t = useStudioText()
   const [query, setQuery] = useState('')
 
   useEffect(() => {
@@ -59,7 +61,7 @@ export function KeyboardShortcutsModal({
     <div
       className="modal-backdrop"
       role="dialog"
-      aria-label="Default keyboard shortcuts"
+      aria-label={t('shortcutsModal.extra.aria')}
       data-testid="shortcuts-reference-modal"
       onClick={onClose}
     >
@@ -70,18 +72,22 @@ export function KeyboardShortcutsModal({
       >
         <header className="shortcuts-ref-header">
           <div>
-            <h3>Default Keyboard Shortcuts</h3>
+            <h3>{t('shortcutsModal.extra.title')}</h3>
             <p className="shortcuts-ref-subtitle">
-              {SHORTCUT_DESCRIPTORS.length} customizable bindings · {STRUCTURAL_SHORTCUTS.length}{' '}
-              built-in canvas keys
-              {overrideCount > 0 ? ` · ${overrideCount} customized` : ' · All factory defaults'}
+              {t('shortcutsModal.extra.subtitle', {
+                customCount: SHORTCUT_DESCRIPTORS.length,
+                fixedCount: STRUCTURAL_SHORTCUTS.length,
+              })}
+              {overrideCount > 0
+                ? t('shortcutsModal.extra.customizedSuffix', { count: overrideCount })
+                : t('shortcutsModal.extra.allDefaultsSuffix')}
             </p>
           </div>
           <button
             type="button"
             className="mini-button"
             data-testid="shortcuts-ref-close"
-            aria-label="Close keyboard shortcuts"
+            aria-label={t('shortcutsModal.close')}
             onClick={onClose}
           >
             ×
@@ -93,8 +99,8 @@ export function KeyboardShortcutsModal({
             type="search"
             className="shortcuts-search"
             data-testid="shortcuts-ref-search"
-            aria-label="Filter default keyboard shortcuts"
-            placeholder="Filter by action, key, or category..."
+            aria-label={t('shortcutsModal.extra.filterAria')}
+            placeholder={t('shortcutsModal.extra.filterPlaceholder')}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -104,7 +110,7 @@ export function KeyboardShortcutsModal({
             data-testid="shortcuts-ref-customize"
             onClick={onOpenSettingsKeyboard}
           >
-            Customize in Settings
+            {t('shortcutsModal.customize')}
           </button>
           <button
             type="button"
@@ -113,7 +119,7 @@ export function KeyboardShortcutsModal({
             disabled={overrideCount === 0}
             onClick={onResetAll}
           >
-            Reset Defaults
+            {t('shortcutsModal.resetDefaults')}
           </button>
         </div>
 
@@ -144,8 +150,8 @@ export function KeyboardShortcutsModal({
                 <div className="shortcuts-ref-cat-header">
                   <span>{categoryLabel}</span>
                   <span className="shortcuts-ref-cols-head">
-                    <span>Active</span>
-                    <span>Default</span>
+                    <span>{t('shortcutsModal.active')}</span>
+                    <span>{t('shortcutsModal.default')}</span>
                   </span>
                 </div>
                 {items.map((desc) => {
@@ -159,7 +165,9 @@ export function KeyboardShortcutsModal({
                     >
                       <span className="shortcuts-ref-action">
                         {desc.label}
-                        {customized ? <span className="shortcuts-ref-badge">Modified</span> : null}
+                        {customized ? (
+                          <span className="shortcuts-ref-badge">{t('shortcutsModal.modified')}</span>
+                        ) : null}
                       </span>
                       <span className="shortcuts-ref-keys">
                         <kbd
@@ -188,10 +196,10 @@ export function KeyboardShortcutsModal({
               data-testid="shortcuts-ref-structural"
             >
               <div className="shortcuts-ref-cat-header">
-                <span>Canvas & Structural Keys (Fixed)</span>
+                <span>{t('shortcutsModal.fixedHeading')}</span>
                 <span className="shortcuts-ref-cols-head">
-                  <span>Scope</span>
-                  <span>Binding</span>
+                  <span>{t('shortcutsModal.extra.colScope')}</span>
+                  <span>{t('shortcutsModal.extra.colBinding')}</span>
                 </span>
               </div>
               {filteredStructural.map((item) => (

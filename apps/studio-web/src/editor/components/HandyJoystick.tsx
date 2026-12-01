@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { Icon } from '../icons'
+import { useStudioText } from '../localeContext'
 import { bringFloatingSurface, useFloatingLayer } from './floatingStack'
 import {
   JOYSTICK_ACTION_META,
@@ -35,6 +36,7 @@ export function HandyJoystick({
   onPositionCommit,
   onClose,
 }: HandyJoystickProps) {
+  const t = useStudioText()
   const [dragPos, setDragPos] = useState<JoystickPosition | null>(null)
   const [expanded, setExpanded] = useState(true)
   const zIndex = useFloatingLayer('handy-joystick', open)
@@ -74,6 +76,7 @@ export function HandyJoystick({
       <header
         className="dock-head draggable-head"
         data-testid="joystick-drag-handle"
+        title={t('joystick.dragTitle')}
         onPointerDown={(e) => {
           if (e.target instanceof Element && e.target.closest('button, input, select, a') !== null) {
             return
@@ -118,11 +121,11 @@ export function HandyJoystick({
         }}
       >
         <Icon name="joystick" />
-        <span>Joystick</span>
+        <span>{t('joystick.title')}</span>
         <button
           type="button"
           className="mini-button"
-          aria-label="Toggle joystick radial"
+          aria-label={t('joystick.extra.toggleRadialAria')}
           onClick={(e) => {
             e.stopPropagation()
             setExpanded((v) => !v)
@@ -133,7 +136,7 @@ export function HandyJoystick({
         <button
           type="button"
           className="mini-button"
-          aria-label="Close joystick"
+          aria-label={t('joystick.extra.closeAria')}
           onClick={(e) => {
             e.stopPropagation()
             onClose()
@@ -143,19 +146,19 @@ export function HandyJoystick({
         </button>
       </header>
 
-      <div className="joystick-dpad" role="group" aria-label="Pixel nudge and navigation">
+      <div className="joystick-dpad" role="group" aria-label={t('joystick.extra.dpadAria')}>
         <span />
-        <button type="button" aria-label="Nudge Up" onClick={() => onStep(0, -1)}>
+        <button type="button" aria-label={t('joystick.nudgeUp')} onClick={() => onStep(0, -1)}>
           <Icon name="up" />
         </button>
         <span />
-        <button type="button" aria-label="Nudge Left" onClick={() => onStep(-1, 0)}>
+        <button type="button" aria-label={t('joystick.nudgeLeft')} onClick={() => onStep(-1, 0)}>
           <Icon name="left" />
         </button>
         <button
           type="button"
           className="joystick-center"
-          aria-label="Fit View"
+          aria-label={t('joystick.fitView')}
           onClick={() => {
             onPressAction('fit-view', false)
             onReleaseAction()
@@ -163,11 +166,11 @@ export function HandyJoystick({
         >
           <Icon name="fit-view" />
         </button>
-        <button type="button" aria-label="Nudge Right" onClick={() => onStep(1, 0)}>
+        <button type="button" aria-label={t('joystick.nudgeRight')} onClick={() => onStep(1, 0)}>
           <Icon name="right" />
         </button>
         <span />
-        <button type="button" aria-label="Nudge Down" onClick={() => onStep(0, 1)}>
+        <button type="button" aria-label={t('joystick.nudgeDown')} onClick={() => onStep(0, 1)}>
           <Icon name="down" />
         </button>
         <span />
@@ -184,7 +187,7 @@ export function HandyJoystick({
               data-reset-after={slot.resetAfter ? 'true' : 'false'}
               title={
                 slot.resetAfter
-                  ? `${JOYSTICK_ACTION_META[slot.action].label} (resets on release)`
+                  ? t('joystick.extra.resetsOnRelease', { label: JOYSTICK_ACTION_META[slot.action].label })
                   : JOYSTICK_ACTION_META[slot.action].label
               }
               aria-label={JOYSTICK_ACTION_META[slot.action].label}

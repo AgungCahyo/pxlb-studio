@@ -1,3 +1,36 @@
+import { EXTRA_EN, type ExtraMessageId } from './locales/extraKeys'
+import { EXTRA_NL } from './locales/extraNl'
+import { EXTRA_FR } from './locales/extraFr'
+import { EXTRA_DE } from './locales/extraDe'
+import { EXTRA_ID } from './locales/extraId'
+import { EXTRA_IT } from './locales/extraIt'
+import { EXTRA_JA } from './locales/extraJa'
+import { EXTRA_KO } from './locales/extraKo'
+import { EXTRA_PL } from './locales/extraPl'
+import { EXTRA_PT } from './locales/extraPt'
+import { EXTRA_ZH_HANS } from './locales/extraZhHans'
+import { EXTRA_ES } from './locales/extraEs'
+import { EXTRA_TH } from './locales/extraTh'
+import { EXTRA_ZH_HANT } from './locales/extraZhHant'
+
+import { DELTA_EN, type DeltaMessageId } from './locales/deltaKeys'
+import { DELTA_NL } from './locales/deltaNl'
+import { DELTA_FR } from './locales/deltaFr'
+import { DELTA_DE } from './locales/deltaDe'
+import { DELTA_ID } from './locales/deltaId'
+import { DELTA_IT } from './locales/deltaIt'
+import { DELTA_JA } from './locales/deltaJa'
+import { DELTA_KO } from './locales/deltaKo'
+import { DELTA_PL } from './locales/deltaPl'
+import { DELTA_PT } from './locales/deltaPt'
+import { DELTA_ZH_HANS } from './locales/deltaZhHans'
+import { DELTA_ES } from './locales/deltaEs'
+import { DELTA_TH } from './locales/deltaTh'
+import { DELTA_ZH_HANT } from './locales/deltaZhHant'
+
+export type { ExtraMessageId }
+export type { DeltaMessageId }
+
 export const STUDIO_LOCALES = [
   { id: 'en', nativeName: 'English', htmlLang: 'en' },
   { id: 'nl', nativeName: 'Nederlands', htmlLang: 'nl' },
@@ -285,11 +318,19 @@ const EN = {
   'sync.cancel': 'Cancel',
 } as const
 
-export type MessageId = keyof typeof EN
+export type BaseMessageId = keyof typeof EN
 
-export const STUDIO_MESSAGE_IDS = Object.keys(EN) as readonly MessageId[]
+export const ALL_EN = {
+  ...EN,
+  ...EXTRA_EN,
+  ...DELTA_EN,
+} as const
 
-const NL: Record<MessageId, string> = {
+export type MessageId = BaseMessageId | ExtraMessageId | DeltaMessageId
+
+export const STUDIO_MESSAGE_IDS = Object.keys(ALL_EN) as readonly MessageId[]
+
+const NL: Record<BaseMessageId, string> = {
   'settings.title': 'Instellingen',
   'settings.close': 'Instellingen sluiten',
   'settings.dialog': 'Werkruimte-instellingen',
@@ -557,7 +598,7 @@ const NL: Record<MessageId, string> = {
   'sync.cancel': 'Annuleren',
 }
 
-const FR: Record<MessageId, string> = {
+const FR: Record<BaseMessageId, string> = {
   'settings.title': 'Réglages',
   'settings.close': 'Fermer les réglages',
   'settings.dialog': "Réglages de l'espace de travail",
@@ -825,7 +866,7 @@ const FR: Record<MessageId, string> = {
   'sync.cancel': 'Annuler',
 }
 
-const DE: Record<MessageId, string> = {
+const DE: Record<BaseMessageId, string> = {
   'settings.title': 'Einstellungen',
   'settings.close': 'Einstellungen schließen',
   'settings.dialog': 'Arbeitsbereich-Einstellungen',
@@ -1093,7 +1134,7 @@ const DE: Record<MessageId, string> = {
   'sync.cancel': 'Abbrechen',
 }
 
-const ID: Record<MessageId, string> = {
+const ID: Record<BaseMessageId, string> = {
   'settings.title': 'Pengaturan',
   'settings.close': 'Tutup pengaturan',
   'settings.dialog': 'Pengaturan ruang kerja',
@@ -1361,7 +1402,7 @@ const ID: Record<MessageId, string> = {
   'sync.cancel': 'Batal',
 }
 
-const IT: Record<MessageId, string> = {
+const IT: Record<BaseMessageId, string> = {
   'settings.title': 'Impostazioni',
   'settings.close': 'Chiudi impostazioni',
   'settings.dialog': "Impostazioni dell'area di lavoro",
@@ -1629,7 +1670,7 @@ const IT: Record<MessageId, string> = {
   'sync.cancel': 'Annulla',
 }
 
-const JA: Record<MessageId, string> = {
+const JA: Record<BaseMessageId, string> = {
   'settings.title': '設定',
   'settings.close': '設定を閉じる',
   'settings.dialog': 'ワークスペース設定',
@@ -1897,7 +1938,7 @@ const JA: Record<MessageId, string> = {
   'sync.cancel': 'キャンセル',
 }
 
-const KO: Record<MessageId, string> = {
+const KO: Record<BaseMessageId, string> = {
   'settings.title': '설정',
   'settings.close': '설정 닫기',
   'settings.dialog': '작업 공간 설정',
@@ -2165,7 +2206,7 @@ const KO: Record<MessageId, string> = {
   'sync.cancel': '취소',
 }
 
-const PL: Record<MessageId, string> = {
+const PL: Record<BaseMessageId, string> = {
   'settings.title': 'Ustawienia',
   'settings.close': 'Zamknij ustawienia',
   'settings.dialog': 'Ustawienia przestrzeni roboczej',
@@ -2433,7 +2474,7 @@ const PL: Record<MessageId, string> = {
   'sync.cancel': 'Anuluj',
 }
 
-const PT: Record<MessageId, string> = {
+const PT: Record<BaseMessageId, string> = {
   'settings.title': 'Configurações',
   'settings.close': 'Fechar configurações',
   'settings.dialog': 'Configurações do espaço de trabalho',
@@ -2701,7 +2742,7 @@ const PT: Record<MessageId, string> = {
   'sync.cancel': 'Cancelar',
 }
 
-const ZH_HANS: Record<MessageId, string> = {
+const ZH_HANS: Record<BaseMessageId, string> = {
   'settings.title': '设置',
   'settings.close': '关闭设置',
   'settings.dialog': '工作区设置',
@@ -2969,7 +3010,7 @@ const ZH_HANS: Record<MessageId, string> = {
   'sync.cancel': '取消',
 }
 
-const ES: Record<MessageId, string> = {
+const ES: Record<BaseMessageId, string> = {
   'settings.title': 'Ajustes',
   'settings.close': 'Cerrar ajustes',
   'settings.dialog': 'Ajustes del espacio de trabajo',
@@ -3237,7 +3278,7 @@ const ES: Record<MessageId, string> = {
   'sync.cancel': 'Cancelar',
 }
 
-const TH: Record<MessageId, string> = {
+const TH: Record<BaseMessageId, string> = {
   'settings.title': 'การตั้งค่า',
   'settings.close': 'ปิดการตั้งค่า',
   'settings.dialog': 'การตั้งค่าพื้นที่ทำงาน',
@@ -3505,7 +3546,7 @@ const TH: Record<MessageId, string> = {
   'sync.cancel': 'ยกเลิก',
 }
 
-const ZH_HANT: Record<MessageId, string> = {
+const ZH_HANT: Record<BaseMessageId, string> = {
   'settings.title': '設定',
   'settings.close': '關閉設定',
   'settings.dialog': '工作區設定',
@@ -3774,20 +3815,20 @@ const ZH_HANT: Record<MessageId, string> = {
 }
 
 const CATALOGS: Record<StudioLocale, Record<MessageId, string>> = {
-  en: EN,
-  nl: NL,
-  fr: FR,
-  de: DE,
-  id: ID,
-  it: IT,
-  ja: JA,
-  ko: KO,
-  pl: PL,
-  pt: PT,
-  'zh-Hans': ZH_HANS,
-  es: ES,
-  th: TH,
-  'zh-Hant': ZH_HANT,
+  en: ALL_EN,
+  nl: { ...NL, ...EXTRA_NL, ...DELTA_NL },
+  fr: { ...FR, ...EXTRA_FR, ...DELTA_FR },
+  de: { ...DE, ...EXTRA_DE, ...DELTA_DE },
+  id: { ...ID, ...EXTRA_ID, ...DELTA_ID },
+  it: { ...IT, ...EXTRA_IT, ...DELTA_IT },
+  ja: { ...JA, ...EXTRA_JA, ...DELTA_JA },
+  ko: { ...KO, ...EXTRA_KO, ...DELTA_KO },
+  pl: { ...PL, ...EXTRA_PL, ...DELTA_PL },
+  pt: { ...PT, ...EXTRA_PT, ...DELTA_PT },
+  'zh-Hans': { ...ZH_HANS, ...EXTRA_ZH_HANS, ...DELTA_ZH_HANS },
+  es: { ...ES, ...EXTRA_ES, ...DELTA_ES },
+  th: { ...TH, ...EXTRA_TH, ...DELTA_TH },
+  'zh-Hant': { ...ZH_HANT, ...EXTRA_ZH_HANT, ...DELTA_ZH_HANT },
 }
 
 const LOCALE_IDS = new Set<string>(STUDIO_LOCALES.map((entry) => entry.id))
@@ -3843,6 +3884,37 @@ export function resolveStudioLocale(
   return 'en'
 }
 
-export function translate(locale: StudioLocale, id: MessageId): string {
-  return CATALOGS[locale][id] ?? EN[id]
+let activeStudioLocale: StudioLocale = 'en'
+
+export function setActiveStudioLocale(locale: StudioLocale): void {
+  activeStudioLocale = locale
 }
+
+export function getActiveStudioLocale(): StudioLocale {
+  return activeStudioLocale
+}
+
+export function translate(
+  locale: StudioLocale,
+  id: MessageId,
+  vars?: Record<string, string | number>,
+): string {
+  const catalog = CATALOGS[locale]
+  let template: string | undefined = catalog ? catalog[id] : undefined
+  if (template === undefined) {
+    template = ALL_EN[id] ?? id
+  }
+  if (!vars) return template
+  return template.replace(/\{(\w+)\}/g, (match, key) => {
+    const val = vars[key]
+    return val !== undefined ? String(val) : match
+  })
+}
+
+export function translateActive(
+  id: MessageId,
+  vars?: Record<string, string | number>,
+): string {
+  return translate(activeStudioLocale, id, vars)
+}
+

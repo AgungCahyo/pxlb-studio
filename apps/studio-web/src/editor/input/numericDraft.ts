@@ -17,29 +17,31 @@ const NUMBER_PATTERN = /^[+-]?(?:\d+\.?\d*|\.\d+)$/
  * Parse a numeric draft without clamping.
  * Incomplete values ("", "-", "1" while the minimum is 8) stay uncommitted.
  */
+import { translateActive } from '../locale'
+
 export function evaluateNumericDraft(
   raw: string,
   constraint: NumericConstraint = {},
 ): NumericCommit {
   const text = raw.trim()
   if (text === '' || text === '-' || text === '+' || text === '.' || text === '-.' || text === '+.') {
-    return { ok: false, reason: 'empty', message: 'Enter a number' }
+    return { ok: false, reason: 'empty', message: translateActive('num.enterNumber') }
   }
   if (!NUMBER_PATTERN.test(text)) {
-    return { ok: false, reason: 'invalid', message: 'Enter a number' }
+    return { ok: false, reason: 'invalid', message: translateActive('num.enterNumber') }
   }
   const value = Number(text)
   if (!Number.isFinite(value)) {
-    return { ok: false, reason: 'invalid', message: 'Enter a number' }
+    return { ok: false, reason: 'invalid', message: translateActive('num.enterNumber') }
   }
   if (constraint.integer !== false && !Number.isInteger(value)) {
-    return { ok: false, reason: 'decimal', message: 'Enter a whole number' }
+    return { ok: false, reason: 'decimal', message: translateActive('num.enterWhole') }
   }
   if (constraint.min !== undefined && value < constraint.min) {
-    return { ok: false, reason: 'below-min', message: `Minimum is ${constraint.min}` }
+    return { ok: false, reason: 'below-min', message: translateActive('num.minVal', { min: constraint.min }) }
   }
   if (constraint.max !== undefined && value > constraint.max) {
-    return { ok: false, reason: 'above-max', message: `Maximum is ${constraint.max}` }
+    return { ok: false, reason: 'above-max', message: translateActive('num.maxVal', { max: constraint.max }) }
   }
   return { ok: true, value }
 }
