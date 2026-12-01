@@ -56,9 +56,18 @@ let cachedAccessToken: string | null = null
 let isSigningIn = false
 let cachedAppFolderId: string | null = null
 
+const resolvedFirebaseConfig = {
+  apiKey: (import.meta.env.VITE_FIREBASE_API_KEY as string | undefined) || firebaseConfig.apiKey,
+  authDomain: (import.meta.env.VITE_FIREBASE_AUTH_DOMAIN as string | undefined) || firebaseConfig.authDomain,
+  projectId: (import.meta.env.VITE_FIREBASE_PROJECT_ID as string | undefined) || firebaseConfig.projectId,
+  storageBucket: (import.meta.env.VITE_FIREBASE_STORAGE_BUCKET as string | undefined) || firebaseConfig.storageBucket,
+  messagingSenderId: (import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID as string | undefined) || firebaseConfig.messagingSenderId,
+  appId: (import.meta.env.VITE_FIREBASE_APP_ID as string | undefined) || firebaseConfig.appId,
+}
+
 function getDriveAuthResources(): { readonly auth: Auth; readonly provider: GoogleAuthProvider } {
   if (firebaseAppInstance === null) {
-    firebaseAppInstance = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig)
+    firebaseAppInstance = getApps().length > 0 ? getApp() : initializeApp(resolvedFirebaseConfig)
   }
   if (firebaseAuthInstance === null) {
     firebaseAuthInstance = getAuth(firebaseAppInstance)
