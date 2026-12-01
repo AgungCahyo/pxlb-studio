@@ -122,9 +122,9 @@ export function useExportImportController({
     try {
       const blob = await encodePng(composite, width, height)
       downloadBlob(blob, pngFilename(documentModel.meta.title))
-      notify(`Exported ${width}×${height} PNG`)
+      notify(translateActive('msg.exportedPngDim', { w: width, h: height }))
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : 'Export failed')
+      setStatus(error instanceof Error ? error.message : translateActive('msg.exportFailed'))
     }
   }
 
@@ -166,7 +166,14 @@ export function useExportImportController({
       const suffix = opts.scale > 1 ? `-${opts.scale}x` : ''
       downloadBlob(blob, exportFilename(`${documentModel.meta.title}${suffix}`, ext))
       notify(
-        `Exported ${scaled.width}×${scaled.height} ${opts.indexed && opts.format === 'png' ? 'Indexed PNG' : opts.format.toUpperCase()}`,
+        translateActive('msg.exportedScaled', {
+          w: scaled.width,
+          h: scaled.height,
+          format:
+            opts.indexed && opts.format === 'png'
+              ? translateActive('msg.indexedPngLabel')
+              : opts.format.toUpperCase(),
+        }),
       )
     } catch (error) {
       notify(error instanceof Error ? error.message : translateActive('msg.imageExportFailed'))
@@ -283,7 +290,15 @@ export function useExportImportController({
         downloadBlob(blob, exportFilename(documentModel.meta.title, 'gif'))
       }
       notify(
-        `Exported ${label} (${ordered.length} frame${ordered.length === 1 ? '' : 's'}, ${opts.scale}×)`,
+        translateActive('msg.exportedAnimCommit', {
+          label,
+          count: ordered.length,
+          unit:
+            ordered.length === 1
+              ? translateActive('msg.frameUnitSingle')
+              : translateActive('msg.frameUnitPlural'),
+          scale: opts.scale,
+        }),
       )
     } catch (error) {
       notify(error instanceof Error ? error.message : translateActive('msg.animExportFailed'))
@@ -369,8 +384,8 @@ export function useExportImportController({
     downloadBlob(new Blob([body]), exportFilename(documentModel.meta.title, 'pxtl'))
     notify(
       recordedFrames > 1
-        ? `Exported recorded timelapse (${recordedFrames} frames, .pxtl)`
-        : 'Exported timelapse snapshot (.pxtl)',
+        ? translateActive('msg.exportedPxtlRec', { count: recordedFrames })
+        : translateActive('msg.exportedPxtlSnap'),
     )
   }
 
@@ -411,7 +426,17 @@ export function useExportImportController({
       )
       const formatLabel = encoded.format === 'apng' ? 'APNG' : encoded.format.toUpperCase()
       notify(
-        `Exported timelapse ${formatLabel} (${encoded.outputFrameCount} ${encoded.outputFrameCount === 1 ? 'frame' : 'frames'} @ ${encoded.fps}fps, ${encoded.speedMultiplier}×, ${opts.scale}×)`,
+        translateActive('msg.exportedTimelapse', {
+          format: formatLabel,
+          count: encoded.outputFrameCount,
+          unit:
+            encoded.outputFrameCount === 1
+              ? translateActive('msg.frameUnitSingle')
+              : translateActive('msg.frameUnitPlural'),
+          fps: encoded.fps,
+          speed: encoded.speedMultiplier,
+          scale: opts.scale,
+        }),
       )
     } catch (error) {
       notify(error instanceof Error ? error.message : translateActive('msg.timelapseVideoFailed'))

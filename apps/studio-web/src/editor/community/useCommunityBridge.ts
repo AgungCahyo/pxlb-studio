@@ -9,6 +9,7 @@ import {
 } from './browser'
 import { buildPublishForm } from './publishForm'
 import { communityHomeUrl, communityLoginUrl, communityOrigin, type CommunitySession } from './contract'
+import { translateActive } from '../locale'
 
 export function useCommunityBridge() {
   const [session, setSession] = useState<CommunitySession | null>(null)
@@ -37,7 +38,7 @@ export function useCommunityBridge() {
     const active = await currentCommunitySession()
     setSession(active)
     if (!active) {
-      setStatus('Sign in on PXLB before publishing')
+      setStatus(translateActive('community.extra.signInFirst'))
       return
     }
     const png = await encodePng(input.pixels, input.width, input.height)
@@ -60,10 +61,14 @@ export function useCommunityBridge() {
       setSession(null)
     }
     if (!response.ok || !payload?.url) {
-      setStatus(payload?.error === 'invalid_cover' ? 'This canvas is too large to publish' : 'Publish failed')
+      setStatus(
+        payload?.error === 'invalid_cover'
+          ? translateActive('community.extra.tooLarge')
+          : translateActive('community.extra.publishFailed'),
+      )
       return
     }
-    setStatus('Published to PXLB')
+    setStatus(translateActive('community.extra.published'))
     window.open(payload.url, '_blank', 'noopener')
   }
 

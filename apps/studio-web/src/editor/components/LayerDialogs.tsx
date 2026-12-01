@@ -16,6 +16,8 @@ import type {
 } from '@pxlb/document'
 import { formatDisplayIndex } from '../config/workspaceDefaults'
 import { Icon } from '../icons'
+import type { MessageId } from '../locale'
+import { useStudioText } from '../localeContext'
 import { StudioColorField } from './StudioColorField'
 import { NumericInput } from '../input/NumericInput'
 import { evaluateNumericDraft } from '../input/numericDraft'
@@ -39,21 +41,22 @@ export function NewLayerTypePopover({
   onCreateKind,
   onClose,
 }: NewLayerTypePopoverProps) {
+  const t = useStudioText()
   if (!open) return null
 
-  const items: readonly { readonly kind: LayerKind; readonly label: string; readonly icon: 'plus' | 'image' | 'tiles' | 'magic' | 'folder' }[] = [
-    { kind: 'raster', label: 'Regular Layer', icon: 'plus' },
-    { kind: 'reference', label: 'Reference Image / GIF', icon: 'image' },
-    { kind: 'tilemap', label: 'Tilemap Layer', icon: 'tiles' },
-    { kind: 'magic', label: 'Magic Layer', icon: 'magic' },
-    { kind: 'group', label: 'Layer Group', icon: 'folder' },
+  const items: readonly { readonly kind: LayerKind; readonly labelKey: MessageId; readonly icon: 'plus' | 'image' | 'tiles' | 'magic' | 'folder' }[] = [
+    { kind: 'raster', labelKey: 'layer.type.raster', icon: 'plus' },
+    { kind: 'reference', labelKey: 'layer.type.reference', icon: 'image' },
+    { kind: 'tilemap', labelKey: 'layer.type.tilemap', icon: 'tiles' },
+    { kind: 'magic', labelKey: 'layer.type.magic', icon: 'magic' },
+    { kind: 'group', labelKey: 'layer.type.group', icon: 'folder' },
   ]
 
   return (
     <div
       className="layer-type-popover bevel-panel"
       role="menu"
-      aria-label="New layer type"
+      aria-label={t('layer.newTypeAria')}
       data-testid="layer-type-popover"
       onPointerDown={(e) => e.stopPropagation()}
     >
@@ -70,7 +73,7 @@ export function NewLayerTypePopover({
           }}
         >
           <Icon name={item.icon} />
-          <span>{item.label}</span>
+          <span>{t(item.labelKey)}</span>
         </button>
       ))}
     </div>
@@ -136,24 +139,25 @@ export function LayerContextMenuPopover({
   onRequestDelete,
   onClose,
 }: LayerContextMenuPopoverProps) {
+  const t = useStudioText()
   if (!open || targetLayer === undefined) return null
 
   return (
     <div
       className="layer-context-popover bevel-panel"
       role="menu"
-      aria-label="Layer contextual menu"
+      aria-label={t('layer.menuAria')}
       data-testid="layer-context-menu"
       onPointerDown={(e) => e.stopPropagation()}
     >
       <header className="dock-head">
         <span>
-          {selectedCount > 1 ? `${selectedCount} Layers` : targetLayer.name}
+          {selectedCount > 1 ? t('layer.countLabel', { count: selectedCount }) : targetLayer.name}
         </span>
         <button
           type="button"
           className="mini-button"
-          aria-label="Close layer menu"
+          aria-label={t('layer.closeMenu')}
           onClick={onClose}
         >
           <Icon name="chevron" />
@@ -171,7 +175,7 @@ export function LayerContextMenuPopover({
             }}
           >
             <Icon name="sliders" />
-            <span>Properties</span>
+            <span>{t('layer.properties')}</span>
           </button>
         ) : null}
 
@@ -185,7 +189,7 @@ export function LayerContextMenuPopover({
           }}
         >
           <Icon name="duplicate" />
-          <span>Duplicate</span>
+          <span>{t('common.duplicate')}</span>
         </button>
 
         {selectedCount <= 1 && hasNonBaseSelection && onToggleCroppingMask !== undefined ? (
@@ -200,7 +204,7 @@ export function LayerContextMenuPopover({
             }}
           >
             <Icon name={targetLayer.croppingMask ? 'check' : 'alpha-lock'} />
-            <span>{targetLayer.croppingMask ? 'Disable Cropping Mask' : 'Cropping Mask'}</span>
+            <span>{targetLayer.croppingMask ? t('layer.disableCroppingMask') : t('layer.croppingMask')}</span>
           </button>
         ) : null}
 
@@ -215,7 +219,7 @@ export function LayerContextMenuPopover({
             }}
           >
             <Icon name="merge" />
-            <span>Merge Selected</span>
+            <span>{t('layer.mergeSelected')}</span>
           </button>
         ) : canMergeGroup ? (
           <button
@@ -228,7 +232,7 @@ export function LayerContextMenuPopover({
             }}
           >
             <Icon name="merge" />
-            <span>Merge Group</span>
+            <span>{t('layer.mergeGroup')}</span>
           </button>
         ) : canMergeDown ? (
           <button
@@ -241,7 +245,7 @@ export function LayerContextMenuPopover({
             }}
           >
             <Icon name="merge" />
-            <span>Merge Down</span>
+            <span>{t('layer.mergeDown')}</span>
           </button>
         ) : null}
 
@@ -256,7 +260,7 @@ export function LayerContextMenuPopover({
             }}
           >
             <Icon name="folder" />
-            <span>Group</span>
+            <span>{t('layer.group')}</span>
           </button>
         ) : null}
 
@@ -271,7 +275,7 @@ export function LayerContextMenuPopover({
             }}
           >
             <Icon name="folder" />
-            <span>Ungroup</span>
+            <span>{t('layer.ungroup')}</span>
           </button>
         ) : null}
 
@@ -286,7 +290,7 @@ export function LayerContextMenuPopover({
             }}
           >
             <Icon name="brush" />
-            <span>Rasterize</span>
+            <span>{t('layer.rasterize')}</span>
           </button>
         ) : null}
 
@@ -301,7 +305,7 @@ export function LayerContextMenuPopover({
             }}
           >
             <Icon name="fx" />
-            <span>Rasterize FX</span>
+            <span>{t('layer.rasterizeFx')}</span>
           </button>
         ) : null}
 
@@ -317,7 +321,7 @@ export function LayerContextMenuPopover({
           }}
         >
           <Icon name="duplicate" />
-          <span>Copy</span>
+          <span>{t('common.copy')}</span>
         </button>
 
         <button
@@ -331,7 +335,7 @@ export function LayerContextMenuPopover({
           }}
         >
           <Icon name="cut" />
-          <span>Cut</span>
+          <span>{t('common.cut')}</span>
         </button>
 
         {canPaste ? (
@@ -345,7 +349,7 @@ export function LayerContextMenuPopover({
             }}
           >
             <Icon name="paste" />
-            <span>Paste</span>
+            <span>{t('common.paste')}</span>
           </button>
         ) : null}
 
@@ -362,7 +366,7 @@ export function LayerContextMenuPopover({
           }}
         >
           <Icon name="trash" />
-          <span>Delete</span>
+          <span>{t('common.delete')}</span>
         </button>
       </div>
     </div>
@@ -393,23 +397,23 @@ interface LayerPropertiesModalProps {
   readonly onClose: () => void
 }
 
-const MAGIC_EFFECTS: readonly { readonly id: MagicLayerEffect; readonly label: string }[] = [
-  { id: 'static', label: 'Static (All Frames)' },
-  { id: 'float', label: 'Float Wave' },
-  { id: 'bounce', label: 'Bounce' },
-  { id: 'scroll-x', label: 'Scroll Horizontal' },
-  { id: 'scroll-y', label: 'Scroll Vertical' },
-  { id: 'shake', label: 'Shake' },
-  { id: 'wave', label: 'Wave Distortion' },
-  { id: 'skew', label: 'Skew' },
-  { id: 'tween', label: 'Tween' },
+const MAGIC_EFFECTS: readonly { readonly id: MagicLayerEffect; readonly labelKey: MessageId }[] = [
+  { id: 'static', labelKey: 'layerProps.magic.static' },
+  { id: 'float', labelKey: 'layerProps.magic.float' },
+  { id: 'bounce', labelKey: 'layerProps.magic.bounce' },
+  { id: 'scroll-x', labelKey: 'layerProps.magic.scrollX' },
+  { id: 'scroll-y', labelKey: 'layerProps.magic.scrollY' },
+  { id: 'shake', labelKey: 'layerProps.magic.shake' },
+  { id: 'wave', labelKey: 'layerProps.magic.wave' },
+  { id: 'skew', labelKey: 'layerProps.magic.skew' },
+  { id: 'tween', labelKey: 'layerProps.magic.tween' },
 ]
 
-const MAGIC_EASINGS: readonly { readonly id: MagicEasing; readonly label: string }[] = [
-  { id: 'linear', label: 'Linear' },
-  { id: 'ease-in', label: 'Ease In' },
-  { id: 'ease-out', label: 'Ease Out' },
-  { id: 'ease-in-out', label: 'Ease In-Out' },
+const MAGIC_EASINGS: readonly { readonly id: MagicEasing; readonly labelKey: MessageId }[] = [
+  { id: 'linear', labelKey: 'layerProps.easing.linear' },
+  { id: 'ease-in', labelKey: 'layerProps.easing.easeIn' },
+  { id: 'ease-out', labelKey: 'layerProps.easing.easeOut' },
+  { id: 'ease-in-out', labelKey: 'layerProps.easing.easeInOut' },
 ]
 
 export function LayerPropertiesModal({
@@ -435,6 +439,7 @@ export function LayerPropertiesModal({
   onRasterize,
   onClose,
 }: LayerPropertiesModalProps) {
+  const t = useStudioText()
   const [editingName, setEditingName] = useState(false)
   const [nameDraft, setNameDraft] = useState(layer?.name ?? '')
 
@@ -466,17 +471,17 @@ export function LayerPropertiesModal({
       <div
         className="modal-dialog layer-props-dialog bevel-panel"
         role="dialog"
-        aria-label="Layer properties"
+        aria-label={t('layerProps.aria')}
         data-testid="layer-properties-modal"
         onClick={(e) => e.stopPropagation()}
       >
         <header className="dock-head">
-          <span>Layer Properties</span>
+          <span>{t('layerProps.title')}</span>
           <span className="layer-kind-label">{layer.kind}</span>
           <button
             type="button"
             className="mini-button"
-            aria-label="Close properties"
+            aria-label={t('layerProps.close')}
             onClick={onClose}
           >
             <Icon name="chevron" />
@@ -485,7 +490,7 @@ export function LayerPropertiesModal({
 
         <div className="layer-props-body">
           <div className="layer-props-row">
-            <span className="layer-props-label">Name</span>
+            <span className="layer-props-label">{t('layerProps.name')}</span>
             {editingName ? (
               <div className="layer-props-name-edit">
                 <input
@@ -506,7 +511,7 @@ export function LayerPropertiesModal({
                 <button
                   type="button"
                   className="mini-tool-btn"
-                  aria-label="Save name"
+                  aria-label={t('layerDialog.extra.saveNameAria')}
                   onClick={() => {
                     if (nameDraft.trim()) onRename(layer.id, nameDraft.trim())
                     setEditingName(false)
@@ -523,8 +528,8 @@ export function LayerPropertiesModal({
                     type="button"
                     className="mini-tool-btn"
                     data-testid="layer-props-rename-btn"
-                    aria-label="Rename layer"
-                    title="Rename layer"
+                    aria-label={t('layerDialog.extra.renameLayerAria')}
+                    title={t('layerDialog.extra.renameLayerAria')}
                     onClick={() => {
                       setNameDraft(layer.name)
                       setEditingName(true)
@@ -538,7 +543,7 @@ export function LayerPropertiesModal({
           </div>
 
           <div className="layer-props-row">
-            <span className="layer-props-label">Opacity</span>
+            <span className="layer-props-label">{t('layerProps.opacity')}</span>
             <div className="layer-props-slider">
               <input
                 type="range"
@@ -553,7 +558,7 @@ export function LayerPropertiesModal({
           </div>
 
           <div className="layer-props-row">
-            <span className="layer-props-label">Blend Mode</span>
+            <span className="layer-props-label">{t('layerProps.blendMode')}</span>
             <select
               className="layer-blend-select"
               data-testid="layer-props-blend"
@@ -569,8 +574,8 @@ export function LayerPropertiesModal({
           </div>
 
           <div className="layer-props-row">
-            <span className="layer-props-label">Row Color</span>
-            <div className="layer-color-tags" role="group" aria-label="Layer row color tag">
+            <span className="layer-props-label">{t('layerProps.rowColor')}</span>
+            <div className="layer-color-tags" role="group" aria-label={t('layerDialog.extra.rowColorAria')}>
               {LAYER_COLOR_TAGS.map((tag) => {
                 const selected = (layer.colorTag ?? null) === tag.hex
                 return (
@@ -580,7 +585,7 @@ export function LayerPropertiesModal({
                     className={`layer-color-swatch ${selected ? 'active' : ''} ${tag.hex === null ? 'clear' : ''}`}
                     data-testid={`layer-color-tag-${tag.id}`}
                     title={tag.label}
-                    aria-label={`Color tag ${tag.label}`}
+                    aria-label={t('layerDialog.extra.colorTagAria', { label: tag.label })}
                     style={tag.hex !== null ? { backgroundColor: tag.hex } : undefined}
                     onClick={() => onChangeColorTag(layer.id, tag.hex)}
                   >
@@ -599,7 +604,7 @@ export function LayerPropertiesModal({
                 checked={Boolean(layer.groupMask)}
                 onChange={(e) => onToggleGroupMask(layer.id, e.target.checked)}
               />
-              <span>Group as Mask (bottom child clips group)</span>
+              <span>{t('layerProps.groupMask')}</span>
             </label>
           ) : null}
 
@@ -611,7 +616,7 @@ export function LayerPropertiesModal({
                 checked={Boolean(layer.clippingMask)}
                 onChange={(e) => onToggleClippingMask(layer.id, e.target.checked)}
               />
-              <span>Clipping Mask (clip to layer below)</span>
+              <span>{t('layerProps.clipMask')}</span>
             </label>
           ) : null}
 
@@ -623,7 +628,7 @@ export function LayerPropertiesModal({
                 checked={Boolean(layer.croppingMask)}
                 onChange={(e) => onToggleCroppingMask(layer.id, e.target.checked)}
               />
-              <span>Cropping Mask (alpha-only crop to layer below)</span>
+              <span>{t('layerProps.cropMask')}</span>
             </label>
           ) : null}
 
@@ -631,7 +636,7 @@ export function LayerPropertiesModal({
             <div className="layer-props-section">
               {onChangeFxOutline !== undefined ? (
                 <div className="layer-props-row">
-                  <span className="layer-props-label">FX Outline</span>
+                  <span className="layer-props-label">{t('layerProps.fxOutline')}</span>
                   <div className="layer-props-pair">
                     <label className="layer-props-check">
                       <input
@@ -642,11 +647,11 @@ export function LayerPropertiesModal({
                           onChangeFxOutline(layer.id, e.target.checked ? '#000000' : null)
                         }
                       />
-                      <span>Enable</span>
+                      <span>{t('common.enable')}</span>
                     </label>
                     {layer.fxOutline !== null && layer.fxOutline !== undefined ? (
                       <StudioColorField
-                        label="FX outline color"
+                        label={t('layerDialog.extra.fxOutlineAria')}
                         value={layer.fxOutline}
                         onChange={(color) => onChangeFxOutline(layer.id, color)}
                       />
@@ -657,7 +662,7 @@ export function LayerPropertiesModal({
 
               {onChangeFxColorOverlay !== undefined ? (
                 <div className="layer-props-row">
-                  <span className="layer-props-label">FX Color Overlay</span>
+                  <span className="layer-props-label">{t('layerProps.fxOverlay')}</span>
                   <div className="layer-props-pair">
                     <label className="layer-props-check">
                       <input
@@ -668,11 +673,11 @@ export function LayerPropertiesModal({
                           onChangeFxColorOverlay(layer.id, e.target.checked ? '#ff4d6d' : null)
                         }
                       />
-                      <span>Enable</span>
+                      <span>{t('common.enable')}</span>
                     </label>
                     {layer.fxColorOverlay !== null && layer.fxColorOverlay !== undefined ? (
                       <StudioColorField
-                        label="FX color overlay"
+                        label={t('layerDialog.extra.fxOverlayAria')}
                         value={layer.fxColorOverlay}
                         onChange={(color) => onChangeFxColorOverlay(layer.id, color)}
                       />
@@ -683,10 +688,10 @@ export function LayerPropertiesModal({
 
               {onChangeFxPattern !== undefined ? (
                 <div className="layer-props-row">
-                  <span className="layer-props-label">FX Pattern</span>
+                  <span className="layer-props-label">{t('layerProps.fxPattern')}</span>
                   <select
                     data-testid="layer-props-fx-pattern"
-                    aria-label="FX pattern fill"
+                    aria-label={t('layerDialog.extra.fxPatternAria')}
                     value={layer.fxPattern ?? ''}
                     onChange={(e) =>
                       onChangeFxPattern(
@@ -695,10 +700,10 @@ export function LayerPropertiesModal({
                       )
                     }
                   >
-                    <option value="">None</option>
-                    <option value="checker">Checker</option>
-                    <option value="stripes">Stripes</option>
-                    <option value="dots">Dots</option>
+                    <option value="">{t('common.none')}</option>
+                    <option value="checker">{t('layerProps.pattern.checker')}</option>
+                    <option value="stripes">{t('layerProps.pattern.stripes')}</option>
+                    <option value="dots">{t('layerProps.pattern.dots')}</option>
                   </select>
                 </div>
               ) : null}
@@ -711,7 +716,7 @@ export function LayerPropertiesModal({
                     checked={Boolean(layer.fxAntiAlias)}
                     onChange={(e) => onToggleFxAntiAlias(layer.id, e.target.checked)}
                   />
-                  <span>FX Auto Anti-Alias Edges</span>
+                  <span>{t('layerProps.fxAa')}</span>
                 </label>
               ) : null}
 
@@ -724,7 +729,7 @@ export function LayerPropertiesModal({
                     onClose()
                   }}
                 >
-                  Rasterize Layer FX
+                  {t('layerProps.rasterizeFx')}
                 </button>
               ) : null}
             </div>
@@ -733,11 +738,11 @@ export function LayerPropertiesModal({
           {layer.kind === 'tilemap' ? (
             <div className="layer-props-section">
               <div className="layer-props-row">
-                <span className="layer-props-label">Tile Size</span>
+                <span className="layer-props-label">{t('layerProps.tileSize')}</span>
                 <div className="layer-props-pair">
                   <select
                     value={tileCfg.tileWidth}
-                    aria-label="Tile width"
+                    aria-label={t('layerDialog.extra.tileWidthAria')}
                     onChange={(e) =>
                       onUpdateTilemapConfig(layer.id, {
                         ...tileCfg,
@@ -753,7 +758,7 @@ export function LayerPropertiesModal({
                   </select>
                   <select
                     value={tileCfg.tileHeight}
-                    aria-label="Tile height"
+                    aria-label={t('layerDialog.extra.tileHeightAria')}
                     onChange={(e) =>
                       onUpdateTilemapConfig(layer.id, {
                         ...tileCfg,
@@ -777,7 +782,7 @@ export function LayerPropertiesModal({
                     onUpdateTilemapConfig(layer.id, { ...tileCfg, wrapEdges: e.target.checked })
                   }
                 />
-                <span>Wrap strokes seamlessly at tile edges</span>
+                <span>{t('layerProps.wrapTileEdges')}</span>
               </label>
               <label className="layer-props-check">
                 <input
@@ -790,7 +795,7 @@ export function LayerPropertiesModal({
                     })
                   }
                 />
-                <span>Auto-sync matching tile instances</span>
+                <span>{t('layerProps.syncTileInstances')}</span>
               </label>
             </div>
           ) : null}
@@ -798,7 +803,7 @@ export function LayerPropertiesModal({
           {layer.kind === 'magic' ? (
             <div className="layer-props-section">
               <div className="layer-props-row">
-                <span className="layer-props-label">Animation</span>
+                <span className="layer-props-label">{t('layerProps.magicAnim')}</span>
                 <select
                   value={magicCfg.effect}
                   onChange={(e) =>
@@ -810,13 +815,13 @@ export function LayerPropertiesModal({
                 >
                   {MAGIC_EFFECTS.map((ef) => (
                     <option key={ef.id} value={ef.id}>
-                      {ef.label}
+                      {t(ef.labelKey)}
                     </option>
                   ))}
                 </select>
               </div>
               <div className="layer-props-row">
-                <span className="layer-props-label">Speed</span>
+                <span className="layer-props-label">{t('layerProps.magicSpeed')}</span>
                 <input
                   type="range"
                   min={1}
@@ -831,7 +836,7 @@ export function LayerPropertiesModal({
                 />
               </div>
               <div className="layer-props-row">
-                <span className="layer-props-label">Amplitude</span>
+                <span className="layer-props-label">{t('layerProps.magicAmp')}</span>
                 <input
                   type="range"
                   min={1}
@@ -846,9 +851,9 @@ export function LayerPropertiesModal({
                 />
               </div>
               <div className="layer-props-row">
-                <span className="layer-props-label">Easing</span>
+                <span className="layer-props-label">{t('layerProps.magicEasing')}</span>
                 <select
-                  aria-label="Magic easing"
+                  aria-label={t('layerDialog.extra.magicEasingAria')}
                   data-testid="layer-props-magic-easing"
                   value={magicCfg.easing ?? 'linear'}
                   onChange={(e) =>
@@ -860,7 +865,7 @@ export function LayerPropertiesModal({
                 >
                   {MAGIC_EASINGS.map((es) => (
                     <option key={es.id} value={es.id}>
-                      {es.label}
+                      {t(es.labelKey)}
                     </option>
                   ))}
                 </select>
@@ -868,11 +873,11 @@ export function LayerPropertiesModal({
               {magicCfg.effect === 'tween' ? (
                 <>
                   <div className="layer-props-row">
-                    <span className="layer-props-label">Tween Y Offset</span>
+                    <span className="layer-props-label">{t('layerProps.magicTweenY')}</span>
                     <NumericInput
                       min={-128}
                       max={128}
-                      aria-label="Magic tween Y"
+                      aria-label={t('layerDialog.extra.magicTweenYAria')}
                       value={magicCfg.tweenY ?? 0}
                       onCommit={(tweenY) =>
                         onUpdateMagicConfig(layer.id, {
@@ -893,7 +898,7 @@ export function LayerPropertiesModal({
                         })
                       }
                     />
-                    <span>Tween Opacity Fade-Out</span>
+                    <span>{t('layerProps.magicTweenFade')}</span>
                   </label>
                 </>
               ) : null}
@@ -903,20 +908,20 @@ export function LayerPropertiesModal({
           {layer.kind === 'reference' ? (
             <div className="layer-props-section">
               <div className="layer-props-row">
-                <span className="layer-props-label">Source</span>
+                <span className="layer-props-label">{t('layerProps.refSource')}</span>
                 <span className="layer-props-hint tabular">
                   {(layer.referenceConfig?.frames.length ?? 0) > 0
-                    ? `${layer.referenceConfig!.frames.length} frame(s) loaded`
-                    : 'No image/GIF imported'}
+                    ? t('layerProps.refLoadedCount', { count: layer.referenceConfig!.frames.length })
+                    : t('layerProps.refNone')}
                 </span>
               </div>
               {layer.referenceConfig !== undefined && onUpdateReferenceConfig !== undefined ? (
                 <>
                   <div className="layer-props-row">
-                    <span className="layer-props-label">Offset X / Y</span>
+                    <span className="layer-props-label">{t('layerProps.refOffset')}</span>
                     <div className="layer-props-pair">
                       <NumericInput
-                        aria-label="Reference offset X"
+                        aria-label={t('layerDialog.extra.refOffsetXAria')}
                         value={layer.referenceConfig.offsetX}
                         onCommit={(offsetX) =>
                           onUpdateReferenceConfig(layer.id, {
@@ -926,7 +931,7 @@ export function LayerPropertiesModal({
                         }
                       />
                       <NumericInput
-                        aria-label="Reference offset Y"
+                        aria-label={t('layerDialog.extra.refOffsetYAria')}
                         value={layer.referenceConfig.offsetY}
                         onCommit={(offsetY) =>
                           onUpdateReferenceConfig(layer.id, {
@@ -938,13 +943,13 @@ export function LayerPropertiesModal({
                     </div>
                   </div>
                   <div className="layer-props-row">
-                    <span className="layer-props-label">Scale</span>
+                    <span className="layer-props-label">{t('layerProps.refScale')}</span>
                     <div className="layer-props-pair">
                       <input
                         type="range"
                         min={25}
                         max={400}
-                        aria-label="Reference scale percent"
+                        aria-label={t('layerDialog.extra.refScaleAria')}
                         value={Math.round((layer.referenceConfig.scale ?? 1) * 100)}
                         onChange={(e) =>
                           onUpdateReferenceConfig(layer.id, {
@@ -970,18 +975,18 @@ export function LayerPropertiesModal({
                           })
                         }
                       >
-                        Reset
+                        {t('common.reset')}
                       </button>
                     </div>
                   </div>
                   <div className="layer-props-row">
-                    <span className="layer-props-label">Rotation</span>
+                    <span className="layer-props-label">{t('layerProps.refRot')}</span>
                     <div className="layer-props-pair">
                       <input
                         type="range"
                         min={-180}
                         max={180}
-                        aria-label="Reference rotation degrees"
+                        aria-label={t('layerDialog.extra.refRotAria')}
                         value={layer.referenceConfig.rotation ?? 0}
                         onChange={(e) =>
                           onUpdateReferenceConfig(layer.id, {
@@ -1005,7 +1010,7 @@ export function LayerPropertiesModal({
                           })
                         }
                       />
-                      <span>Flip H</span>
+                      <span>{t('layerDialog.extra.flipH')}</span>
                     </label>
                     <label className="layer-props-check">
                       <input
@@ -1018,7 +1023,7 @@ export function LayerPropertiesModal({
                           })
                         }
                       />
-                      <span>Flip V</span>
+                      <span>{t('layerDialog.extra.flipV')}</span>
                     </label>
                   </div>
                 </>
@@ -1030,8 +1035,8 @@ export function LayerPropertiesModal({
                   onClick={() => onImportReference(layer.id)}
                 >
                   {(layer.referenceConfig?.frames.length ?? 0) > 0
-                    ? 'Replace Reference Image / GIF'
-                    : 'Import Reference Image / GIF'}
+                    ? t('layerProps.refReplace')
+                    : t('layerProps.refImport')}
                 </button>
               ) : null}
             </div>
@@ -1047,7 +1052,7 @@ export function LayerPropertiesModal({
                   onClose()
                 }}
               >
-                Convert to Tilemap
+                {t('layerProps.convertTilemap')}
               </button>
             </div>
           ) : null}
@@ -1063,7 +1068,7 @@ export function LayerPropertiesModal({
                   onClose()
                 }}
               >
-                Rasterize to Regular Layer
+                {t('layerProps.rasterizeToRegular')}
               </button>
             </div>
           ) : null}
@@ -1088,28 +1093,31 @@ export function DeleteLayersConfirmModal({
   onConfirm,
   onCancel,
 }: DeleteLayersConfirmModalProps) {
+  const t = useStudioText()
   if (!open) return null
+
+  const more = names.length > 3 ? t('layerDelete.moreSuffix', { count: names.length - 3 }) : ''
+  const displayNames = `${names.slice(0, 3).join(', ')}${more}`
 
   return (
     <div className="modal-backdrop" role="presentation" onClick={onCancel}>
       <div
         className="modal-dialog bevel-panel"
         role="alertdialog"
-        aria-label="Confirm layer deletion"
+        aria-label={t('layerDelete.aria')}
         data-testid="delete-layer-confirm-modal"
         onClick={(e) => e.stopPropagation()}
       >
         <header className="dock-head">
-          <span>Delete {count > 1 ? `${count} Layers` : 'Layer'}?</span>
+          <span>
+            {count > 1 ? t('layerDelete.titlePlural', { count }) : t('layerDelete.titleSingle')}
+          </span>
         </header>
         <div className="layer-confirm-body">
-          <p>
-            Remove {names.slice(0, 3).join(', ')}
-            {names.length > 3 ? ` +${names.length - 3} more` : ''}? This can be undone.
-          </p>
+          <p>{t('layerDelete.undoNote', { names: displayNames })}</p>
           <div className="layer-confirm-actions">
             <button type="button" onClick={onCancel}>
-              Cancel
+              {t('common.cancel')}
             </button>
             <button
               type="button"
@@ -1117,7 +1125,7 @@ export function DeleteLayersConfirmModal({
               data-testid="confirm-delete-layers"
               onClick={onConfirm}
             >
-              Delete
+              {t('common.delete')}
             </button>
           </div>
         </div>
@@ -1170,6 +1178,7 @@ export function FrameContextMenuPopover({
   onCreateTag,
   onClose,
 }: FrameContextMenuPopoverProps) {
+  const t = useStudioText()
   const firstFrame = selectedFrames[0]
   const [durationDraft, setDurationDraft] = useState(firstFrame?.durationMs ?? 100)
   const [tagFormOpen, setTagFormOpen] = useState(false)
@@ -1189,25 +1198,31 @@ export function FrameContextMenuPopover({
 
   const fps = Math.max(1, Math.min(60, Math.round(1000 / Math.max(20, durationDraft))))
   const frameIds = selectedFrames.map((f) => f.id)
+  const fromDisplay = formatDisplayIndex(selectedMinIndex, indicesStartAtZero)
+  const toDisplay = formatDisplayIndex(selectedMaxIndex, indicesStartAtZero)
 
   return (
     <div
       className="frame-context-popover bevel-panel"
       role="menu"
-      aria-label="Frame contextual menu"
+      aria-label={t('frameMenu.aria')}
       data-testid="frame-context-menu"
       onPointerDown={(e) => e.stopPropagation()}
     >
       <header className="dock-head">
         <span>
           {selectedFrames.length > 1
-            ? `${selectedFrames.length} Frames (${formatDisplayIndex(selectedMinIndex, indicesStartAtZero)}-${formatDisplayIndex(selectedMaxIndex, indicesStartAtZero)})`
+            ? t('layerDialog.extra.frameCountRange', {
+                count: selectedFrames.length,
+                from: fromDisplay,
+                to: toDisplay,
+              })
             : firstFrame.name}
         </span>
         <button
           type="button"
           className="mini-button"
-          aria-label="Close frame menu"
+          aria-label={t('frameMenu.close')}
           onClick={onClose}
         >
           <Icon name="chevron" />
@@ -1218,7 +1233,7 @@ export function FrameContextMenuPopover({
         <div className="ctx-duration-row">
           <span
             className="ctx-drag-label"
-            title="Drag horizontally to adjust frame duration"
+            title={t('frameMenu.durationTitle')}
             onPointerDown={(e) => {
               e.stopPropagation()
               e.currentTarget.setPointerCapture(e.pointerId)
@@ -1242,7 +1257,7 @@ export function FrameContextMenuPopover({
               }
             }}
           >
-            &lt; Duration &gt;
+            {t('frameMenu.durationLabel')}
           </span>
           <label className="ctx-num-pair">
             <NumericInput
@@ -1250,21 +1265,21 @@ export function FrameContextMenuPopover({
               min={20}
               max={5000}
               step={10}
-              aria-label="Frame duration ms"
+              aria-label={t('layerDialog.extra.frameDurAria')}
               value={durationDraft}
               onCommit={(ms) => {
                 setDurationDraft(ms)
                 onChangeDuration(frameIds, ms)
               }}
             />
-            <span>ms</span>
+            <span>{t('layerDialog.extra.msUnit')}</span>
           </label>
           <label className="ctx-num-pair">
             <NumericInput
               data-testid="ctx-frame-fps"
               min={1}
               max={60}
-              aria-label="Frame rate"
+              aria-label={t('layerDialog.extra.frameRateAria')}
               value={fps}
               onCommit={(nextFps) => {
                 const ms = Math.max(20, Math.min(5000, Math.round(1000 / nextFps)))
@@ -1272,7 +1287,7 @@ export function FrameContextMenuPopover({
                 onChangeDuration(frameIds, ms)
               }}
             />
-            <span>fps</span>
+            <span>{t('frameMenu.fps')}</span>
           </label>
         </div>
       </div>
@@ -1285,7 +1300,7 @@ export function FrameContextMenuPopover({
           onClick={() => setTagFormOpen((v) => !v)}
         >
           <Icon name="tag" />
-          <span>Tag ({formatDisplayIndex(selectedMinIndex, indicesStartAtZero)}..{formatDisplayIndex(selectedMaxIndex, indicesStartAtZero)})</span>
+          <span>{t('frameMenu.tagBtn', { from: fromDisplay, to: toDisplay })}</span>
         </button>
 
         {tagFormOpen ? (
@@ -1293,7 +1308,7 @@ export function FrameContextMenuPopover({
             <input
               type="text"
               data-testid="ctx-frame-tag-label"
-              placeholder="Tag name"
+              placeholder={t('frameMenu.tagPlaceholder')}
               value={tagLabel}
               onChange={(e) => setTagLabel(e.target.value)}
             />
@@ -1304,32 +1319,32 @@ export function FrameContextMenuPopover({
                   type="button"
                   className={`layer-color-swatch ${tagColor === hex ? 'active' : ''}`}
                   style={{ backgroundColor: hex }}
-                  aria-label={`Tag color ${hex}`}
+                  aria-label={t('layerDialog.extra.tagColorAria', { hex })}
                   onClick={() => setTagColor(hex)}
                 />
               ))}
             </div>
             <div className="ctx-range-row">
               <label className="ctx-num-pair">
-                <span>Dir</span>
+                <span>{t('frameMenu.dir')}</span>
                 <select
                   data-testid="ctx-frame-tag-direction"
                   value={tagDirection}
                   onChange={(e) => setTagDirection(e.target.value as TagDirection)}
                 >
-                  <option value="forward">Forward</option>
-                  <option value="reverse">Reverse</option>
-                  <option value="ping-pong">Ping-Pong</option>
+                  <option value="forward">{t('export.direction.forward')}</option>
+                  <option value="reverse">{t('export.direction.reverse')}</option>
+                  <option value="ping-pong">{t('export.direction.pingPong')}</option>
                 </select>
               </label>
               <label className="ctx-num-pair">
-                <span>Loops</span>
+                <span>{t('frameMenu.loops')}</span>
                 <NumericInput
                   data-testid="ctx-frame-tag-loops"
                   min={0}
                   max={99}
-                  aria-label="Frame tag loop count"
-                  title="0 = infinite"
+                  aria-label={t('layerDialog.extra.tagLoopsAria')}
+                  title={t('layerDialog.extra.zeroInfiniteTitle')}
                   value={tagLoopCount}
                   onCommit={setTagLoopCount}
                 />
@@ -1352,7 +1367,7 @@ export function FrameContextMenuPopover({
                 onClose()
               }}
             >
-              Create Tag
+              {t('frameMenu.createTag')}
             </button>
           </div>
         ) : null}
@@ -1367,7 +1382,7 @@ export function FrameContextMenuPopover({
           }}
         >
           <Icon name="duplicate" />
-          <span>Duplicate</span>
+          <span>{t('common.duplicate')}</span>
         </button>
 
         <button
@@ -1380,7 +1395,7 @@ export function FrameContextMenuPopover({
           }}
         >
           <Icon name="duplicate" />
-          <span>Copy</span>
+          <span>{t('common.copy')}</span>
         </button>
 
         <button
@@ -1394,7 +1409,7 @@ export function FrameContextMenuPopover({
           }}
         >
           <Icon name="cut" />
-          <span>Cut</span>
+          <span>{t('common.cut')}</span>
         </button>
 
         {canPasteFrames ? (
@@ -1408,7 +1423,7 @@ export function FrameContextMenuPopover({
             }}
           >
             <Icon name="paste" />
-            <span>Paste</span>
+            <span>{t('common.paste')}</span>
           </button>
         ) : null}
 
@@ -1425,7 +1440,7 @@ export function FrameContextMenuPopover({
           }}
         >
           <Icon name="trash" />
-          <span>Delete</span>
+          <span>{t('common.delete')}</span>
         </button>
       </div>
     </div>
@@ -1459,6 +1474,7 @@ export function FrameTagPopover({
   onDeleteTag,
   onClose,
 }: FrameTagPopoverProps) {
+  const t = useStudioText()
   const indexOffset = indicesStartAtZero ? 0 : 1
   const minDisplay = indexOffset
   const maxDisplay = Math.max(indexOffset, frameCount - 1 + indexOffset)
@@ -1495,16 +1511,16 @@ export function FrameTagPopover({
     <div
       className="tag-props-popover bevel-panel"
       role="dialog"
-      aria-label="Edit frame tag"
+      aria-label={t('tagPopover.aria')}
       data-testid="frame-tag-popover"
       onPointerDown={(e) => e.stopPropagation()}
     >
       <header className="dock-head">
-        <span>Tag Properties</span>
+        <span>{t('tagPopover.title')}</span>
         <button
           type="button"
           className="mini-button"
-          aria-label="Close tag properties"
+          aria-label={t('tagPopover.close')}
           onClick={onClose}
         >
           <Icon name="chevron" />
@@ -1519,21 +1535,21 @@ export function FrameTagPopover({
         />
         <div className="ctx-range-row">
           <label className="ctx-num-pair">
-            <span>From</span>
+            <span>{t('tagPopover.from')}</span>
             <NumericInput
               min={minDisplay}
               max={maxDisplay}
-              aria-label="Tag from frame"
+              aria-label={t('layerDialog.extra.tagFromAria')}
               value={startNum}
               onCommit={setStartNum}
             />
           </label>
           <label className="ctx-num-pair">
-            <span>To</span>
+            <span>{t('tagPopover.to')}</span>
             <NumericInput
               min={minDisplay}
               max={maxDisplay}
-              aria-label="Tag to frame"
+              aria-label={t('layerDialog.extra.tagToAria')}
               value={endNum}
               onCommit={setEndNum}
             />
@@ -1541,25 +1557,25 @@ export function FrameTagPopover({
         </div>
         <div className="ctx-range-row">
           <label className="ctx-num-pair">
-            <span>Dir</span>
+            <span>{t('frameMenu.dir')}</span>
             <select
               data-testid="tag-edit-direction"
               value={direction}
               onChange={(e) => setDirection(e.target.value as TagDirection)}
             >
-              <option value="forward">Forward</option>
-              <option value="reverse">Reverse</option>
-              <option value="ping-pong">Ping-Pong</option>
+              <option value="forward">{t('export.direction.forward')}</option>
+              <option value="reverse">{t('export.direction.reverse')}</option>
+              <option value="ping-pong">{t('export.direction.pingPong')}</option>
             </select>
           </label>
           <label className="ctx-num-pair">
-            <span>Loops</span>
+            <span>{t('frameMenu.loops')}</span>
             <NumericInput
               data-testid="tag-edit-loops"
               min={0}
               max={99}
-              aria-label="Tag loop count"
-              title="0 = infinite"
+              aria-label={t('layerDialog.extra.tagEditLoopsAria')}
+              title={t('layerDialog.extra.zeroInfiniteTitle')}
               value={loopCount}
               onCommit={setLoopCount}
             />
@@ -1572,7 +1588,7 @@ export function FrameTagPopover({
               type="button"
               className={`layer-color-swatch ${color === hex ? 'active' : ''}`}
               style={{ backgroundColor: hex }}
-              aria-label={`Tag color ${hex}`}
+              aria-label={t('layerDialog.extra.tagColorAria', { hex })}
               onClick={() => setColor(hex)}
             />
           ))}
@@ -1587,7 +1603,7 @@ export function FrameTagPopover({
               onClose()
             }}
           >
-            Delete
+            {t('common.delete')}
           </button>
           <button
             type="button"
@@ -1605,7 +1621,7 @@ export function FrameTagPopover({
               onClose()
             }}
           >
-            Save
+            {t('common.save')}
           </button>
         </div>
       </div>
@@ -1656,6 +1672,7 @@ export function CelContextMenuPopover({
   onDeleteCels,
   onClose,
 }: CelContextMenuPopoverProps) {
+  const t = useStudioText()
   const [swapping, setSwapping] = useState(false)
   const [zDraft, setZDraft] = useState(primaryCel?.zIndexOverride !== null && primaryCel?.zIndexOverride !== undefined ? String(primaryCel.zIndexOverride) : '')
   const [zError, setZError] = useState<string | null>(null)
@@ -1676,16 +1693,20 @@ export function CelContextMenuPopover({
     <div
       className="cel-context-popover bevel-panel"
       role="menu"
-      aria-label="Cel contextual menu"
+      aria-label={t('celMenu.aria')}
       data-testid="cel-context-menu"
       onPointerDown={(e) => e.stopPropagation()}
     >
       <header className="dock-head">
-        <span>{selectedCount > 1 ? `${selectedCount} Cels` : 'Cel Options'}</span>
+        <span>
+          {selectedCount > 1
+            ? t('celMenu.titlePlural', { count: selectedCount })
+            : t('celMenu.titleSingle')}
+        </span>
         <button
           type="button"
           className="mini-button"
-          aria-label="Close cel menu"
+          aria-label={t('celMenu.close')}
           onClick={onClose}
         >
           <Icon name="chevron" />
@@ -1694,7 +1715,7 @@ export function CelContextMenuPopover({
 
       <div className="ctx-section">
         <div className="ctx-field-row">
-          <span className="ctx-field-label">Opacity</span>
+          <span className="ctx-field-label">{t('layerProps.opacity')}</span>
           <input
             type="range"
             data-testid="ctx-cel-opacity"
@@ -1708,8 +1729,8 @@ export function CelContextMenuPopover({
             type="button"
             className="mini-button"
             data-testid="ctx-cel-opacity-reset"
-            title="Reset cel opacity to inherit layer opacity (100%)"
-            aria-label="Reset cel opacity"
+            title={t('layerDialog.extra.resetCelOpacityTitle')}
+            aria-label={t('layerDialog.extra.resetCelOpacityAria')}
             onClick={() => onChangeCelOpacity(100)}
           >
             ×
@@ -1717,15 +1738,15 @@ export function CelContextMenuPopover({
         </div>
 
         <div className="ctx-field-row">
-          <span className="ctx-field-label">Z-index</span>
+          <span className="ctx-field-label">{t('celMenu.zIndex')}</span>
           <input
             className="numeric-input"
             type="text"
             inputMode="numeric"
             autoComplete="off"
             data-testid="ctx-cel-zindex"
-            aria-label="Cel z-index"
-            placeholder="auto"
+            aria-label={t('layerDialog.extra.celZIndexAria')}
+            placeholder={t('celMenu.zIndexAuto')}
             title={zError ?? undefined}
             aria-invalid={zError !== null || undefined}
             value={zDraft}
@@ -1756,8 +1777,8 @@ export function CelContextMenuPopover({
             <button
               type="button"
               className="mini-button"
-              title="Clear z-index override"
-              aria-label="Clear z-index"
+              title={t('layerDialog.extra.clearZIndexTitle')}
+              aria-label={t('layerDialog.extra.clearZIndexAria')}
               onClick={() => {
                 setZDraft('')
                 onChangeCelZIndex(null)
@@ -1769,11 +1790,11 @@ export function CelContextMenuPopover({
         </div>
 
         <div className="ctx-field-row">
-          <span className="ctx-field-label">Data</span>
+          <span className="ctx-field-label">{t('celMenu.data')}</span>
           <input
             type="text"
             data-testid="ctx-cel-custom-data"
-            placeholder="Custom string..."
+            placeholder={t('celMenu.dataPlaceholder')}
             value={dataDraft}
             onChange={(e) => {
               setDataDraft(e.target.value)
@@ -1784,8 +1805,8 @@ export function CelContextMenuPopover({
             <button
               type="button"
               className="mini-button"
-              title="Clear custom data"
-              aria-label="Clear custom data"
+              title={t('layerDialog.extra.clearDataTitle')}
+              aria-label={t('layerDialog.extra.clearDataAria')}
               onClick={() => {
                 setDataDraft('')
                 onChangeCelCustomData(null)
@@ -1802,7 +1823,7 @@ export function CelContextMenuPopover({
             className="mini-tool-btn"
             data-testid="ctx-cel-shift-left"
             disabled={!canShiftLeft}
-            title="Shift selected cel(s) left"
+            title={t('celMenu.shiftLeftTitle')}
             onClick={() => onShiftCels(-1, swapping)}
           >
             <Icon name="shift-left" />
@@ -1812,19 +1833,19 @@ export function CelContextMenuPopover({
             className="mini-tool-btn"
             data-testid="ctx-cel-shift-right"
             disabled={!canShiftRight}
-            title="Shift selected cel(s) right"
+            title={t('celMenu.shiftRightTitle')}
             onClick={() => onShiftCels(1, swapping)}
           >
             <Icon name="shift-right" />
           </button>
-          <label className="swapping-toggle" title="Swap with neighbor cel when shifting">
+          <label className="swapping-toggle" title={t('celMenu.swappingTitle')}>
             <input
               type="checkbox"
               data-testid="ctx-cel-swapping"
               checked={swapping}
               onChange={(e) => setSwapping(e.target.checked)}
             />
-            <span>Swapping</span>
+            <span>{t('celMenu.swapping')}</span>
           </label>
         </div>
       </div>
@@ -1841,7 +1862,7 @@ export function CelContextMenuPopover({
             }}
           >
             <Icon name="link" />
-            <span>Link Cels</span>
+            <span>{t('celMenu.linkCels')}</span>
           </button>
         ) : null}
 
@@ -1856,7 +1877,7 @@ export function CelContextMenuPopover({
             }}
           >
             <Icon name="unlink" />
-            <span>Unlink</span>
+            <span>{t('celMenu.unlink')}</span>
           </button>
         ) : null}
 
@@ -1870,7 +1891,7 @@ export function CelContextMenuPopover({
           }}
         >
           <Icon name="duplicate" />
-          <span>Copy</span>
+          <span>{t('common.copy')}</span>
         </button>
 
         <button
@@ -1883,7 +1904,7 @@ export function CelContextMenuPopover({
           }}
         >
           <Icon name="cut" />
-          <span>Cut</span>
+          <span>{t('common.cut')}</span>
         </button>
 
         {canPasteCels ? (
@@ -1897,7 +1918,7 @@ export function CelContextMenuPopover({
             }}
           >
             <Icon name="paste" />
-            <span>Paste</span>
+            <span>{t('common.paste')}</span>
           </button>
         ) : null}
 
@@ -1913,7 +1934,7 @@ export function CelContextMenuPopover({
           }}
         >
           <Icon name="trash" />
-          <span>Delete &amp; Shift Left</span>
+          <span>{t('celMenu.deleteShift')}</span>
         </button>
       </div>
     </div>

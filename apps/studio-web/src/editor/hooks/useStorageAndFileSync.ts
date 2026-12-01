@@ -291,7 +291,7 @@ export function useStorageAndFileSync({
         : documentModel
       void writeRecoverySnapshot(targetDoc, true, scheduledGeneration).then((res) => {
         if (!res.ok && res.quotaExceeded) {
-          setStorageQuotaError(res.error ?? 'Storage quota exceeded')
+          setStorageQuotaError(res.error ?? translateActive('msg.storageQuotaExceeded'))
         }
       })
     }, 350)
@@ -309,7 +309,7 @@ export function useStorageAndFileSync({
       ).then(async (res) => {
         setGalleryEntries(res.entries)
         if (!res.writeResult.ok && res.writeResult.quotaExceeded) {
-          setStorageQuotaError(res.writeResult.error ?? 'Storage quota exceeded')
+          setStorageQuotaError(res.writeResult.error ?? translateActive('msg.storageQuotaExceeded'))
         } else {
           setStorageQuotaError(null)
           if (res.writeResult.ok) {
@@ -350,8 +350,8 @@ export function useStorageAndFileSync({
       if (!appended.stored) return
       void saveArtworkBackupLibrary(appended.library).then((res) => {
         if (!res.ok && res.quotaExceeded) {
-          setStorageQuotaError(res.error ?? 'Storage quota exceeded')
-          notify(translateActive('msg.storageQuotaFullBackup'))
+          setStorageQuotaError(res.error ?? translateActive('msg.storageQuotaExceeded'))
+          notify(translateActive('msg.quotaBackupSkipped'))
         }
       })
     }, intervalMinutes * 60_000)
@@ -433,7 +433,16 @@ export function useStorageAndFileSync({
       setRecoveryCandidate(null)
       void clearRecoverySnapshot()
     }
-    notify(`New ${nextWidth}×${nextHeight} ${colorMode === 'rgba8' ? 'RGBA' : 'Indexed'} document`)
+    notify(
+      translateActive('msg.newDocumentNotify', {
+        w: nextWidth,
+        h: nextHeight,
+        mode:
+          colorMode === 'rgba8'
+            ? translateActive('msg.modeRgbaShort')
+            : translateActive('msg.modeIndexedShort'),
+      }),
+    )
   }
 
   function handleCreateDocument(draft: NewDocumentDraft): void {
@@ -543,7 +552,7 @@ export function useStorageAndFileSync({
           undefined,
           { fromDeepLink: true },
         )
-        setStatus(`Could not load Lospec palette "${slug}". The new file uses the studio palette.`)
+        setStatus(translateActive('msg.lospecNewFileFallback', { slug }))
       },
     )
   }, [cancelPendingRecoveryTimers])
@@ -578,15 +587,15 @@ export function useStorageAndFileSync({
     ).then(async (res) => {
       setGalleryEntries(res.entries)
       if (!res.writeResult.ok && res.writeResult.quotaExceeded) {
-        setStorageQuotaError(res.writeResult.error ?? 'Storage quota exceeded')
-        notify('Storage quota full — save a local copy or remove old projects')
+        setStorageQuotaError(res.writeResult.error ?? translateActive('msg.storageQuotaExceeded'))
+        notify(translateActive('msg.quotaSaveFailed'))
         return
       }
       setStorageQuotaError(null)
       cancelPendingRecoveryTimers()
       await clearRecoverySnapshot()
       setRecoveryCandidate(null)
-      notify(`Saved "${targetDoc.meta.title}" to Gallery`)
+      notify(translateActive('msg.savedToGallery', { title: targetDoc.meta.title }))
     })
   }
 
@@ -595,7 +604,7 @@ export function useStorageAndFileSync({
     cancelPendingRecoveryTimers()
     const doc = deserializeDocument(entry.documentJson)
     if (doc === null) {
-      notify('Could not load project')
+      notify(translateActive('msg.couldNotLoadProject'))
       return
     }
     const fallbackLayer = doc.rootLayerIds[doc.rootLayerIds.length - 1] ?? doc.rootLayerIds[0]
@@ -613,7 +622,7 @@ export function useStorageAndFileSync({
     setGalleryOpen(false)
     setRecoveryCandidate(null)
     void clearRecoverySnapshot()
-    notify(`Opened "${doc.meta.title}"`)
+    notify(translateActive('msg.openedProject', { title: doc.meta.title }))
   }
 
   function handleOpenLoadedDocument(
@@ -642,7 +651,7 @@ export function useStorageAndFileSync({
     setGalleryOpen(false)
     setRecoveryCandidate(null)
     void clearRecoverySnapshot()
-    notify(`Loaded "${imported.meta.title}" (${sourceLabel})`)
+    notify(translateActive('msg.loadedImported', { title: imported.meta.title, source: sourceLabel }))
   }
 
   function handleRestoreRecovery(): void {
@@ -653,17 +662,17 @@ export function useStorageAndFileSync({
     setRecoveryCandidate(null)
     void clearRecoverySnapshot()
     if (doc === null) {
-      notify('Could not parse crash recovery snapshot')
+      notify(translateActive('msg.recoveryParseFailed'))
       return
     }
-    handleOpenLoadedDocument(doc, 'Recovered unsaved work')
+    handleOpenLoadedDocument(doc, translateActive('msg.recoveredUnsavedWork'))
   }
 
   function handleDiscardRecovery(): void {
     cancelPendingRecoveryTimers()
     setRecoveryCandidate(null)
     void clearRecoverySnapshot()
-    notify('Discarded recovery snapshot')
+    notify(translateActive('msg.recoveryDiscarded'))
   }
 
   function handleExportPx(): void {
@@ -676,9 +685,9 @@ export function useStorageAndFileSync({
         { type: 'application/octet-stream' },
       )
       downloadBlob(blob, exportFilename(targetDoc.meta.title, 'px'))
-      notify('Exported native .px project')
+      notify(translateActive('msg.exportedPx'))
     } catch (error) {
-      notify(error instanceof Error ? error.message : '.px export failed')
+      notify(error instanceof Error ? error.message : translateActive('msg.pxExportFailed'))
     }
   }
 
@@ -697,7 +706,7 @@ export function useStorageAndFileSync({
         externalSourceFormat: isAse ? 'aseprite' : isPsd ? 'psd' : null,
       })
     } catch (error) {
-      notify(error instanceof Error ? error.message : 'Invalid project file')
+      notify(error instanceof Error ? error.message : translateActive('msg.invalidProjectFile'))
     }
   }
 
@@ -709,9 +718,9 @@ export function useStorageAndFileSync({
         { type: 'application/octet-stream' },
       )
       downloadBlob(blob, exportFilename(documentModel.meta.title, 'aseprite'))
-      notify('Exported .aseprite project')
+      notify(translateActive('msg.exportedAseprite'))
     } catch (error) {
-      notify(error instanceof Error ? error.message : '.aseprite export failed')
+      notify(error instanceof Error ? error.message : translateActive('msg.asepriteExportFailed'))
     }
   }
 
@@ -723,9 +732,9 @@ export function useStorageAndFileSync({
         { type: 'application/octet-stream' },
       )
       downloadBlob(blob, exportFilename(documentModel.meta.title, 'psd'))
-      notify('Exported Photoshop .psd')
+      notify(translateActive('msg.exportedPsd'))
     } catch (error) {
-      notify(error instanceof Error ? error.message : '.psd export failed')
+      notify(error instanceof Error ? error.message : translateActive('msg.psdExportFailed'))
     }
   }
 
@@ -746,7 +755,7 @@ export function useStorageAndFileSync({
     void file.text().then((text) => {
       const doc = deserializeDocument(text)
       if (doc === null) {
-        notify(`Unsupported or corrupt project file "${file.name}"`)
+        notify(translateActive('msg.unsupportedProjectFile', { name: file.name }))
         return
       }
       handleOpenLoadedDocument(doc, file.name)
@@ -758,7 +767,7 @@ export function useStorageAndFileSync({
     const json = serializeDocument(targetDoc)
     const blob = new Blob([json], { type: 'application/json' })
     downloadBlob(blob, exportFilename(targetDoc.meta.title, 'pxlb.json'))
-    notify('Saved local copy (.pxlb.json)')
+    notify(translateActive('msg.savedLocalCopy'))
   }
 
   async function handleSyncProjectFile(): Promise<void> {
@@ -807,10 +816,10 @@ export function useStorageAndFileSync({
         }
         const targetDoc = docWithLiveStats()
         await writeSyncedFileAndMeta(handle, targetDoc)
-        notify(`Synced to "${handle.name}"`)
+        notify(translateActive('msg.syncedToFile', { name: handle.name }))
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') return
-        notify(err instanceof Error ? err.message : 'Local file sync failed')
+        notify(err instanceof Error ? err.message : translateActive('msg.syncFailed'))
       }
       return
     }
@@ -835,7 +844,7 @@ export function useStorageAndFileSync({
     const handle = syncedFileHandleRef.current
     if (handle === null) return
     await writeSyncedFileAndMeta(handle, docWithLiveStats())
-    notify(`Overwrote "${handle.name}" with local changes`)
+    notify(translateActive('msg.overwroteDiskFile', { name: handle.name }))
   }
 
   function handleRestoreArtworkBackup(projectId: string, backupId: string): void {
@@ -843,12 +852,12 @@ export function useStorageAndFileSync({
       (item) => item.id === backupId && item.projectId === projectId,
     )
     if (backup === undefined) {
-      notify('Backup not found')
+      notify(translateActive('msg.backupNotFound'))
       return
     }
     const doc = deserializeDocument(backup.documentJson)
     if (doc === null || doc.id !== projectId) {
-      notify('Could not read artwork backup')
+      notify(translateActive('msg.backupReadFailed'))
       return
     }
     if (projectId === documentModel.id) {
@@ -857,7 +866,7 @@ export function useStorageAndFileSync({
     }
     const entry = galleryEntries.find((item) => item.id === projectId)
     if (entry === undefined) {
-      notify('Save the artwork before restoring a backup')
+      notify(translateActive('msg.saveBeforeRestore'))
       return
     }
     const pixels = Math.max(1, doc.canvas.width * doc.canvas.height)
@@ -868,7 +877,7 @@ export function useStorageAndFileSync({
       entry.folderId ?? null,
     ).then((res) => {
       setGalleryEntries(res.entries)
-      notify(`Restored a backup of "${backup.title}"`)
+      notify(translateActive('msg.restoredBackup', { title: backup.title }))
     })
   }
 
@@ -880,21 +889,21 @@ export function useStorageAndFileSync({
     void moveProjectToTrashStorage(id, galleryEntries, trashEntries).then((res) => {
       setGalleryEntries(res.gallery)
       setTrashEntries(res.trash)
-      notify('Moved artwork to Trash')
+      notify(translateActive('msg.movedToTrash'))
     })
   }
 
   function handleDuplicateGalleryProject(id: string): void {
     void duplicateProjectInStorage(id, galleryEntries).then((next) => {
       setGalleryEntries(next)
-      notify('Duplicated artwork in Gallery')
+      notify(translateActive('msg.duplicatedInGallery'))
     })
   }
 
   function handleRenameGalleryProject(id: string, nextTitle: string): void {
     void renameProjectInStorage(id, nextTitle, galleryEntries).then((next) => {
       setGalleryEntries(next)
-      notify(`Renamed artwork to "${nextTitle}"`)
+      notify(translateActive('msg.renamedArtwork', { title: nextTitle }))
     })
   }
 
@@ -907,7 +916,7 @@ export function useStorageAndFileSync({
     ).then((res) => {
       setGalleryEntries(res.gallery)
       setTrashEntries(res.trash)
-      notify('Restored artwork from Trash')
+      notify(translateActive('msg.restoredFromTrash'))
     })
   }
 
@@ -915,7 +924,7 @@ export function useStorageAndFileSync({
     void permanentlyDeleteFromTrashStorage(id, trashEntries).then((next) => {
       setTrashEntries(next)
       void listTimelapseStorageStats().then(setTimelapseStats)
-      notify('Permanently deleted artwork')
+      notify(translateActive('msg.deletedPermanently'))
     })
   }
 
@@ -923,21 +932,21 @@ export function useStorageAndFileSync({
     void emptyTrashStorage().then((next) => {
       setTrashEntries(next)
       void listTimelapseStorageStats().then(setTimelapseStats)
-      notify('Emptied Trash')
+      notify(translateActive('msg.emptiedTrash'))
     })
   }
 
   function handleClearAllTimelapse(): void {
     void clearAllTimelapseRecordings().then((stats) => {
       setTimelapseStats(stats)
-      notify('Cleared timelapse storage')
+      notify(translateActive('msg.clearedTimelapseAll'))
     })
   }
 
   function handleClearProjectTimelapse(projectId: string): void {
     void deleteTimelapseRecording(projectId).then((stats) => {
       setTimelapseStats(stats)
-      notify('Cleared artwork timelapse recording')
+      notify(translateActive('msg.clearedTimelapseProject'))
     })
   }
 
@@ -946,7 +955,7 @@ export function useStorageAndFileSync({
     void createGalleryFolderStorage(name, resolvedParent, galleryFoldersRef.current).then((res) => {
       setGalleryFolders(res.folders)
       if (res.created !== null) {
-        notify(`Created folder "${res.created.name}"`)
+        notify(translateActive('msg.createdFolder', { name: res.created.name }))
       }
     })
   }
@@ -955,7 +964,7 @@ export function useStorageAndFileSync({
     void renameGalleryFolderStorage(folderId, nextName, galleryFoldersRef.current).then((next) => {
       setGalleryFolders(next)
       const trimmed = nextName.trim()
-      if (trimmed) notify(`Renamed folder to "${trimmed}"`)
+      if (trimmed) notify(translateActive('msg.renamedFolder', { name: trimmed }))
     })
   }
 
@@ -971,7 +980,11 @@ export function useStorageAndFileSync({
       if (activeGalleryFolderIdRef.current === folderId) {
         setActiveGalleryFolderId(res.fallbackParentId)
       }
-      notify(folderName ? `Deleted folder "${folderName}"` : 'Deleted folder')
+      notify(
+        folderName
+          ? translateActive('msg.deletedFolderNamed', { name: folderName })
+          : translateActive('msg.deletedFolder'),
+      )
     })
   }
 
@@ -986,9 +999,10 @@ export function useStorageAndFileSync({
       if (res.moved !== null) {
         const destName =
           targetFolderId === null
-            ? 'Gallery Root'
-            : (galleryFoldersRef.current.find((f) => f.id === targetFolderId)?.name ?? 'Folder')
-        notify(`Moved "${res.moved.title}" to "${destName}"`)
+            ? translateActive('msg.galleryRootName')
+            : (galleryFoldersRef.current.find((f) => f.id === targetFolderId)?.name ??
+              translateActive('msg.folderFallback'))
+        notify(translateActive('msg.movedProjectToFolder', { title: res.moved.title, dest: destName }))
       }
     })
   }
@@ -1000,9 +1014,10 @@ export function useStorageAndFileSync({
         if (res.moved !== null) {
           const destName =
             targetParentId === null
-              ? 'Gallery Root'
-              : (res.folders.find((f) => f.id === targetParentId)?.name ?? 'Folder')
-          notify(`Moved folder "${res.moved.name}" to "${destName}"`)
+              ? translateActive('msg.galleryRootName')
+              : (res.folders.find((f) => f.id === targetParentId)?.name ??
+                translateActive('msg.folderFallback'))
+          notify(translateActive('msg.movedFolderToFolder', { name: res.moved.name, dest: destName }))
         }
       },
     )

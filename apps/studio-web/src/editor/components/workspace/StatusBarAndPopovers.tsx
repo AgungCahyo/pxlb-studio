@@ -54,7 +54,7 @@ export function StatusBarAndPopovers({
           type="button"
           className="zoom-pill-btn tabular"
           onClick={onToggleZoomMenu}
-          title="Quick zoom presets"
+          title={t('status.extra.zoomPresetsTitle')}
         >
           <span data-testid="zoom-value">{Math.round(zoom * 100)}%</span>
         </button>
@@ -66,7 +66,7 @@ export function StatusBarAndPopovers({
             type="button"
             className="zoom-pill-btn tabular"
             data-testid="reset-rotation"
-            title="Reset canvas rotation"
+            title={t('status.extra.resetRotationTitle')}
             onClick={onResetRotation}
           >
             {Math.round(canvasRotation)}° ×

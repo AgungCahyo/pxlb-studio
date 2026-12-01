@@ -74,7 +74,7 @@ export function useReferenceBoardController({
         }
         commitDocument(
           { document: res.document, activeLayerId: res.layerId },
-          `Imported "${file.name}" as layer`,
+          translateActive('msg.importedAsLayerCommit', { name: file.name }),
         )
       })
     },

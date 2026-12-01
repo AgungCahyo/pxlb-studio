@@ -9,6 +9,7 @@ import {
   type StrokeSession,
   type TransformSession,
 } from '../config/workspaceDefaults'
+import { translateActive } from '../locale'
 import type {
   BrushMode,
   BucketOptions,
@@ -116,7 +117,7 @@ export function useToolAndWorkspaceState() {
   const [pan, setPan, panStateRef] = useImmediateRefState<Point>({ x: 0, y: 0 })
   const [canvasRotation, setCanvasRotation, canvasRotationRef] = useImmediateRefState(0)
   const [pointer, setPointer] = useState<Point | null>(null)
-  const [status, setStatus] = useState('Ready')
+  const [status, setStatus] = useState(() => translateActive('msg.ready'))
   const [toast, setToast] = useState<string | null>(null)
 
   const [prefs, setPrefs, prefsRef] = useSyncedState<WorkspacePreferences>(() =>

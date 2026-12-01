@@ -1,5 +1,7 @@
 import { Icon, type IconName } from '../icons'
 import type { ShadingMode, ToolId } from '../model'
+import { useStudioText } from '../localeContext'
+import type { MessageId } from '../locale'
 
 export type SqueezeMode = 'tool-customization' | 'color-palette'
 
@@ -21,15 +23,15 @@ interface QuickActionMenuProps {
   readonly onClose: () => void
 }
 
-const SQUEEZE_TOOLS: readonly (readonly [ToolId, IconName, string])[] = [
-  ['brush', 'brush', 'Brush'],
-  ['eraser', 'eraser', 'Eraser'],
-  ['eyedropper', 'eyedropper', 'Picker'],
-  ['fill', 'fill', 'Bucket'],
-  ['line', 'line', 'Line'],
-  ['rect', 'rect', 'Shape'],
-  ['selection', 'selection', 'Select'],
-  ['move', 'move', 'Move'],
+const SQUEEZE_TOOLS: readonly (readonly [ToolId, IconName, MessageId])[] = [
+  ['brush', 'brush', 'tool.brush'],
+  ['eraser', 'eraser', 'tool.eraser'],
+  ['eyedropper', 'eyedropper', 'quickMenu.extra.picker'],
+  ['fill', 'fill', 'quickMenu.extra.bucket'],
+  ['line', 'line', 'tool.line'],
+  ['rect', 'rect', 'tool.shape'],
+  ['selection', 'selection', 'quickMenu.extra.select'],
+  ['move', 'move', 'tool.move'],
 ]
 
 export function QuickActionMenu({
@@ -49,37 +51,38 @@ export function QuickActionMenu({
   onHoverActionChange,
   onClose,
 }: QuickActionMenuProps) {
+  const t = useStudioText()
   if (!open) return null
 
   return (
     <div
       className="quick-squeeze-menu bevel-panel"
       role="dialog"
-      aria-label="Quick action squeeze menu"
+      aria-label={t('quickMenu.extra.aria')}
       data-testid="quick-squeeze-menu"
       onPointerDown={(e) => e.stopPropagation()}
     >
       <header className="dock-head">
-        <span>Quick Actions</span>
+        <span>{t('quickMenu.title')}</span>
         <div className="head-actions">
           <button
             type="button"
             className={`mini-text-btn ${mode === 'tool-customization' ? 'active' : ''}`}
             onClick={() => onToggleMode('tool-customization')}
           >
-            Tools
+            {t('quickMenu.tools')}
           </button>
           <button
             type="button"
             className={`mini-text-btn ${mode === 'color-palette' ? 'active' : ''}`}
             onClick={() => onToggleMode('color-palette')}
           >
-            Palette
+            {t('quickMenu.palette')}
           </button>
           <button
             type="button"
             className="mini-button"
-            aria-label="Close quick actions"
+            aria-label={t('quickMenu.extra.closeAria')}
             onClick={onClose}
           >
             <Icon name="chevron" />
@@ -89,7 +92,7 @@ export function QuickActionMenu({
 
       {mode === 'tool-customization' ? (
         <div className="squeeze-tools-grid">
-          {SQUEEZE_TOOLS.map(([id, icon, label]) => {
+          {SQUEEZE_TOOLS.map(([id, icon, labelKey]) => {
             const act = () => {
               onSelectTool(id)
               onClose()
@@ -104,7 +107,7 @@ export function QuickActionMenu({
                 onClick={act}
               >
                 <Icon name={icon} />
-                <span>{label}</span>
+                <span>{t(labelKey)}</span>
               </button>
             )
           })}
@@ -124,7 +127,7 @@ export function QuickActionMenu({
             }}
           >
             <Icon name="undo" />
-            <span>Undo</span>
+            <span>{t('quickMenu.undo')}</span>
           </button>
           <button
             type="button"
@@ -142,7 +145,7 @@ export function QuickActionMenu({
             }}
           >
             <Icon name="redo" />
-            <span>Redo</span>
+            <span>{t('quickMenu.redo')}</span>
           </button>
         </div>
       ) : (
@@ -159,7 +162,7 @@ export function QuickActionMenu({
                   type="button"
                   className={`palette-swatch ${activeColor.toLowerCase() === hex.toLowerCase() ? 'active' : ''}`}
                   style={{ backgroundColor: hex }}
-                  aria-label={`Quick color ${hex}`}
+                  aria-label={t('quickMenu.extra.quickColorAria', { hex })}
                   onPointerEnter={() => onHoverActionChange(() => act)}
                   onPointerLeave={() => onHoverActionChange(null)}
                   onClick={act}
@@ -169,7 +172,7 @@ export function QuickActionMenu({
           </div>
           {recentColors.length > 0 ? (
             <div className="squeeze-recent">
-              <span>Recent</span>
+              <span>{t('quickMenu.recent')}</span>
               <div className="recent-strip">
                 {recentColors.slice(0, 8).map((hex) => (
                   <button
@@ -177,7 +180,7 @@ export function QuickActionMenu({
                     type="button"
                     className="recent-chip"
                     style={{ backgroundColor: hex }}
-                    aria-label={`Recent color ${hex}`}
+                    aria-label={t('quickMenu.extra.recentColorAria', { hex })}
                     onClick={() => {
                       onSelectColor(hex)
                       onClose()
@@ -188,7 +191,7 @@ export function QuickActionMenu({
             </div>
           ) : null}
           <div className="shading-row">
-            <span>Shade:</span>
+            <span>{t('quickMenu.shadeLabel')}</span>
             {(['off', 'lighten', 'darken'] as const).map((m) => (
               <button
                 key={m}
@@ -196,7 +199,7 @@ export function QuickActionMenu({
                 className={shadingMode === m ? 'active' : ''}
                 onClick={() => onChangeShadingMode(m)}
               >
-                {m === 'off' ? 'Off' : m === 'lighten' ? '+' : '-'}
+                {m === 'off' ? t('common.off') : m === 'lighten' ? '+' : '-'}
               </button>
             ))}
           </div>

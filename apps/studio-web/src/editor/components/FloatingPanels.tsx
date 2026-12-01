@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
 import type { PaletteArrangement } from '@pxlb/document'
 import { Icon } from '../icons'
+import type { MessageId } from '../locale'
+import { useStudioText } from '../localeContext'
 import { StudioColorField } from './StudioColorField'
 import { NumericInput } from '../input/NumericInput'
 import {
@@ -79,6 +81,7 @@ export function PreviewWindow({
   onFocusPixel,
   onTogglePlay,
 }: PreviewWindowProps) {
+  const t = useStudioText()
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   // Offscreen copy of the composite, re-uploaded only when the composite itself changes
   // (not on every pan/zoom/viewport-frame redraw).
@@ -267,13 +270,13 @@ export function PreviewWindow({
         }}
       >
         <Icon name="grip" />
-        <span>Preview</span>
+        <span>{t('previewPanel.title')}</span>
         <div className="head-actions">
           <button
             type="button"
             className={`mini-button ${isPlaying ? 'active' : ''}`}
-            title="Play preview animation"
-            aria-label="Play preview"
+            title={t('floating.extra.playPreviewAria')}
+            aria-label={t('previewPanel.playAria')}
             onClick={(e) => {
               e.stopPropagation()
               onTogglePlay()
@@ -284,7 +287,7 @@ export function PreviewWindow({
           <button
             type="button"
             className="mini-button"
-            aria-label="Collapse preview"
+            aria-label={t('previewPanel.collapseAria')}
             onClick={(e) => {
               e.stopPropagation()
               onClose()
@@ -298,7 +301,7 @@ export function PreviewWindow({
         <canvas
           ref={canvasRef}
           className="preview-canvas"
-          aria-label="Artwork preview"
+          aria-label={t('floating.extra.artworkPreviewAria')}
           style={{
             cursor: !syncCenter && zoomScale > 1 ? 'grab' : 'crosshair',
             touchAction: 'none',
@@ -351,7 +354,7 @@ export function PreviewWindow({
         <button
           type="button"
           className="mini-button"
-          aria-label="Preview zoom out"
+          aria-label={t('previewPanel.zoomOutAria')}
           onClick={() => setZoomScale((z) => Math.max(1, z - 1))}
         >
           <Icon name="minus" />
@@ -360,7 +363,7 @@ export function PreviewWindow({
         <button
           type="button"
           className="mini-button"
-          aria-label="Preview zoom in"
+          aria-label={t('previewPanel.zoomInAria')}
           onClick={() => setZoomScale((z) => Math.min(4, z + 1))}
         >
           <Icon name="plus" />
@@ -369,8 +372,8 @@ export function PreviewWindow({
           type="button"
           className={`mini-button ${syncCenter ? 'active' : ''}`}
           data-testid="preview-sync-center"
-          title={syncCenter ? 'Sync view center (ON)' : 'Independent preview pan (OFF)'}
-          aria-label="Sync preview"
+          title={syncCenter ? t('floating.extra.syncCenterTitle') : t('floating.extra.syncFreeTitle')}
+          aria-label={t('previewPanel.syncAria')}
           aria-pressed={syncCenter}
           onClick={() => setSyncCenter((s) => !s)}
         >
@@ -378,7 +381,7 @@ export function PreviewWindow({
         </button>
         <span
           className="resize-corner"
-          title="Drag to resize preview"
+          title={t('floating.extra.dragResizePreviewTitle')}
           onPointerDown={(e) => {
             e.stopPropagation()
             resizeRef.current = { startX: e.clientX, origSize: size }
@@ -462,6 +465,7 @@ export function ReferenceBoard({
   onSampleColor,
   onClose,
 }: ReferenceBoardProps) {
+  const t = useStudioText()
   const [editing, setEditing] = useState(false)
   const [panelWidth, setPanelWidth] = useState(236)
   const [dropActive, setDropActive] = useState(false)
@@ -498,11 +502,11 @@ export function ReferenceBoard({
           }}
         >
           <header className="dock-head">
-            <span>Reference</span>
+            <span>{t('refPanel.title')}</span>
             <button
               type="button"
               className="mini-button"
-              aria-label="Hide reference manager"
+              aria-label={t('refPanel.hideAria')}
               onClick={onClose}
             >
               <Icon name="chevron" />
@@ -516,7 +520,7 @@ export function ReferenceBoard({
                 data-testid="reference-preview"
                 data-sampling={activeReference.sampling}
                 className={activeReference.sampling === 'nearest' ? 'reference-nearest' : undefined}
-                title="Click image to sample color"
+                title={t('floating.extra.sampleColorHint')}
                 onClick={(e) => {
                   const hex = sampleImageAtClientPoint(e.currentTarget, e.clientX, e.clientY)
                   if (hex !== null) onSampleColor(hex)
@@ -528,7 +532,7 @@ export function ReferenceBoard({
                     key={image.id}
                     type="button"
                     className={`reference-thumb ${image.id === activeReference.id ? 'active' : ''}`}
-                    aria-label={`Show reference ${image.name}`}
+                    aria-label={t('floating.extra.showRefAria', { name: image.name })}
                     onClick={() => onSelectActive(image.id)}
                   >
                     <img
@@ -542,7 +546,7 @@ export function ReferenceBoard({
               </div>
             </>
           ) : (
-            <p className="reference-empty">No reference images yet. Drop image here or click + Add.</p>
+            <p className="reference-empty">{t('refPanel.empty')}</p>
           )}
           <div className="reference-actions">
             <button
@@ -550,7 +554,7 @@ export function ReferenceBoard({
               disabled={activeReference === undefined}
               onClick={() => setEditing((value) => !value)}
             >
-              Edit
+              {t('refPanel.edit')}
             </button>
             {activeReference !== undefined ? (
               <button
@@ -558,7 +562,7 @@ export function ReferenceBoard({
                 className={activeReference.pinned ? 'active' : ''}
                 onClick={() => onTogglePin(activeReference.id)}
               >
-                {activeReference.pinned ? 'Unpin' : 'Float'}
+                {activeReference.pinned ? t('refPanel.unpin') : t('refPanel.float')}
               </button>
             ) : null}
             {activeReference !== undefined ? (
@@ -566,7 +570,7 @@ export function ReferenceBoard({
                 type="button"
                 data-testid="reference-sampling"
                 aria-pressed={activeReference.sampling === 'nearest'}
-                title="Sharp keeps source pixels. Smooth uses browser bilinear scaling."
+                title={t('floating.extra.samplingSharpTitle')}
                 onClick={() =>
                   onSetSampling(
                     activeReference.id,
@@ -574,15 +578,15 @@ export function ReferenceBoard({
                   )
                 }
               >
-                {activeReference.sampling === 'nearest' ? 'Sharp' : 'Smooth'}
+                {activeReference.sampling === 'nearest' ? t('refPanel.sharp') : t('refPanel.smooth')}
               </button>
             ) : null}
             <button type="button" onClick={onTriggerAdd}>
-              + Add
+              {t('refPanel.add')}
             </button>
             <span
               className="resize-corner"
-              title="Drag to resize reference panel"
+              title={t('floating.extra.dragResizeRefPanelTitle')}
               onPointerDown={(e) => {
                 e.stopPropagation()
                 managerResizeRef.current = { startX: e.clientX, origWidth: panelWidth }
@@ -612,7 +616,7 @@ export function ReferenceBoard({
                   type="button"
                   onClick={() => onRemove(image.id)}
                 >
-                  Remove {image.name}
+                  {t('refPanel.removeItem', { name: image.name })}
                 </button>
               ))}
             </div>
@@ -663,7 +667,7 @@ export function ReferenceBoard({
             <button
               type="button"
               className="mini-button"
-              aria-label={`Unpin ${refImg.name}`}
+              aria-label={t('floating.extra.unpinAria', { name: refImg.name })}
               onClick={(e) => {
                 e.stopPropagation()
                 onTogglePin(refImg.id)
@@ -678,7 +682,7 @@ export function ReferenceBoard({
             data-testid="reference-board-image"
             data-sampling={refImg.sampling}
             className={refImg.sampling === 'nearest' ? 'reference-nearest' : undefined}
-            title="Click to sample color from reference"
+            title={t('floating.extra.sampleRefAria')}
             onClick={(e) => {
               const hex = sampleImageAtClientPoint(e.currentTarget, e.clientX, e.clientY)
               if (hex !== null) onSampleColor(hex)
@@ -686,7 +690,7 @@ export function ReferenceBoard({
           />
           <span
             className="floating-resize-knob"
-            title="Drag to resize reference"
+            title={t('floating.extra.dragResizeRefTitle')}
             onPointerDown={(e) => {
               e.stopPropagation()
               resizeRef.current = { id: refImg.id, startX: e.clientX, origWidth: refImg.width }
@@ -786,6 +790,7 @@ export function PalettePanel({
   onClearPalette,
   onApplyPlacement,
 }: PalettePanelProps) {
+  const t = useStudioText()
   const [menuMode, setMenuMode] = useState<'none' | 'presets' | 'more'>('none')
   const [editMode, setEditMode] = useState(false)
   const [placementModalOpen, setPlacementModalOpen] = useState(false)
@@ -948,10 +953,10 @@ export function PalettePanel({
         onLoadPreset(res.colors, `Lospec: ${res.name}`)
         setMenuMode('none')
       } else {
-        setLospecError('Empty palette')
+        setLospecError(t('floating.extra.emptyPalette'))
       }
     } catch {
-      setLospecError('Could not fetch from Lospec')
+      setLospecError(t('floating.extra.lospecFetchError'))
     } finally {
       setLospecLoading(false)
     }
@@ -965,7 +970,7 @@ export function PalettePanel({
           if (!open) onToggleOpen()
         }}
       >
-        <span>Palette</span>
+        <span>{t('palettePanel.title')}</span>
         <span className="panel-count" data-testid="palette-count">
           {colors.length}/256
         </span>
@@ -974,8 +979,15 @@ export function PalettePanel({
             <button
               type="button"
               className={`mini-button ${shadingMode !== 'off' ? 'active' : ''}`}
-              title={`Shading brush (${shadingMode}) — click to cycle Off / Lighten / Darken`}
-              aria-label="Toggle shading brush"
+              title={t('floating.extra.shadingCycleTitle', {
+                mode:
+                  shadingMode === 'off'
+                    ? t('common.off')
+                    : shadingMode === 'lighten'
+                      ? t('floating.extra.shadePlus')
+                      : t('floating.extra.shadeMinus'),
+              })}
+              aria-label={t('floating.extra.toggleShadingAria')}
               onClick={() => {
                 const next: ShadingMode =
                   shadingMode === 'off' ? 'lighten' : shadingMode === 'lighten' ? 'darken' : 'off'
@@ -987,8 +999,8 @@ export function PalettePanel({
             <button
               type="button"
               className={`mini-button ${menuMode === 'presets' ? 'active' : ''}`}
-              title="Load palette preset or .hex file"
-              aria-label="Load palette"
+              title={t('floating.extra.loadPaletteTitle')}
+              aria-label={t('palettePanel.loadAria')}
               onClick={() => setMenuMode((m) => (m === 'presets' ? 'none' : 'presets'))}
             >
               <Icon name="palette-load" />
@@ -996,8 +1008,8 @@ export function PalettePanel({
             <button
               type="button"
               className="mini-button"
-              title="Export .hex palette"
-              aria-label="Export palette"
+              title={t('floating.extra.exportPaletteTitle')}
+              aria-label={t('palettePanel.exportAria')}
               onClick={onExportHex}
             >
               <Icon name="save" />
@@ -1005,8 +1017,8 @@ export function PalettePanel({
             <button
               type="button"
               className={`mini-button ${menuMode === 'more' ? 'active' : ''}`}
-              title="Ramp, Sort & Shading"
-              aria-label="Palette tools"
+              title={t('floating.extra.paletteToolsTitle')}
+              aria-label={t('palettePanel.toolsAria')}
               onClick={() => setMenuMode((m) => (m === 'more' ? 'none' : 'more'))}
             >
               <Icon name="more" />
@@ -1014,8 +1026,8 @@ export function PalettePanel({
             <button
               type="button"
               className={`mini-button ${editMode ? 'active' : ''}`}
-              title="Toggle delete-swatch mode"
-              aria-label="Edit palette swatches"
+              title={t('floating.extra.toggleEditPaletteTitle')}
+              aria-label={t('palettePanel.editAria')}
               onClick={() => setEditMode((e) => !e)}
             >
               <Icon name={editMode ? 'unlock' : 'lock'} />
@@ -1025,9 +1037,9 @@ export function PalettePanel({
         <button
           type="button"
           className="mini-button"
-          aria-label="Collapse palette"
+          aria-label={t('palettePanel.collapseAria')}
           aria-expanded={open}
-          title={open ? 'Collapse palette' : 'Expand palette'}
+          title={t('palettePanel.collapseAria')}
           onClick={(e) => {
             e.stopPropagation()
             onToggleOpen()
@@ -1056,7 +1068,7 @@ export function PalettePanel({
               <button
                 key={p.slug}
                 type="button"
-                title={`Load Lospec: ${p.name} (${p.author})`}
+                title={t('floating.extra.loadLospecCommit', { name: p.name, author: p.author })}
                 onClick={() => {
                   onLoadPreset(p.colors, p.name)
                   setMenuMode('none')
@@ -1069,8 +1081,8 @@ export function PalettePanel({
           <div className="lospec-row">
             <input
               type="text"
-              aria-label="Lospec palette slug"
-              placeholder="lospec slug (e.g. pico-8)"
+              aria-label={t('floating.extra.lospecSlugAria')}
+              placeholder={t('floating.extra.lospecSlugPlaceholder')}
               value={lospecSlug}
               onChange={(e) => setLospecSlug(e.target.value)}
             />
@@ -1079,12 +1091,12 @@ export function PalettePanel({
               disabled={lospecLoading}
               onClick={() => void handleLoadLospec(lospecSlug)}
             >
-              {lospecLoading ? '...' : 'Fetch'}
+              {lospecLoading ? '...' : t('palettePanel.fetch')}
             </button>
           </div>
           {lospecError !== null ? <span className="panel-note">{lospecError}</span> : null}
           <button type="button" onClick={() => hexInputRef.current?.click()}>
-            Import .hex / .gpl / .pal / PNG / .aseprite...
+            {t('palettePanel.importFile')}
           </button>
           <input
             ref={hexInputRef}
@@ -1115,7 +1127,7 @@ export function PalettePanel({
       {open && menuMode === 'more' ? (
         <div className="palette-submenu">
           <div className="shading-row">
-            <span>Shading:</span>
+            <span>{t('floating.extra.shadingLabel')}</span>
             {(['off', 'lighten', 'darken'] as const).map((mode) => (
               <button
                 key={mode}
@@ -1123,7 +1135,11 @@ export function PalettePanel({
                 className={shadingMode === mode ? 'active' : ''}
                 onClick={() => onChangeShadingMode(mode)}
               >
-                {mode === 'off' ? 'Off' : mode === 'lighten' ? 'Shade +' : 'Shade -'}
+                {mode === 'off'
+                  ? t('common.off')
+                  : mode === 'lighten'
+                    ? t('floating.extra.shadePlus')
+                    : t('floating.extra.shadeMinus')}
               </button>
             ))}
           </div>
@@ -1135,7 +1151,7 @@ export function PalettePanel({
                 setMenuMode('none')
               }}
             >
-              Sort Hue
+              {t('palettePanel.sortHue')}
             </button>
             <button
               type="button"
@@ -1144,7 +1160,7 @@ export function PalettePanel({
                 setMenuMode('none')
               }}
             >
-              Sort Luma
+              {t('palettePanel.sortLuma')}
             </button>
             <button
               type="button"
@@ -1154,7 +1170,7 @@ export function PalettePanel({
                 setMenuMode('none')
               }}
             >
-              Sort Chroma
+              {t('palettePanel.sortChroma')}
             </button>
           </div>
           <div className="palette-action-row" data-testid="palette-placement-controls">
@@ -1170,7 +1186,7 @@ export function PalettePanel({
                 })
               }
             >
-              Packed
+              {t('palettePanel.packed')}
             </button>
             <button
               type="button"
@@ -1185,7 +1201,7 @@ export function PalettePanel({
                 })
               }
             >
-              Anywhere
+              {t('palettePanel.anywhere')}
             </button>
             <button
               type="button"
@@ -1204,24 +1220,24 @@ export function PalettePanel({
                 })
               }}
             >
-              {grid2dMode ? '2D Grid: On' : '2D Grid'}
+              {grid2dMode ? t('palettePanel.grid2dOn') : t('palettePanel.grid2d')}
             </button>
             <button
               type="button"
               data-testid="palette-placement-modal-btn"
               onClick={() => openPlacementModal()}
             >
-              Color Placement...
+              {t('palettePanel.placementBtn')}
             </button>
             {grid2dMode ? (
               <>
                 <label className="ctx-num-pair">
-                  <span>Cols</span>
+                  <span>{t('palettePanel.cols')}</span>
                   <NumericInput
                     data-testid="palette-grid-cols"
                     min={MIN_PALETTE_COLUMNS}
                     max={MAX_PALETTE_COLUMNS}
-                    aria-label="Palette columns"
+                    aria-label={t('paletteModal.colCount')}
                     value={resolvedColumns}
                     onCommit={(columns) =>
                       onApplyPlacement?.({
@@ -1242,11 +1258,11 @@ export function PalettePanel({
                         columns: resolvedColumns,
                         layoutSlots: [...effectiveSlots, null],
                       },
-                      'Added empty palette slot',
+                      t('floating.extra.emptySlotCommit'),
                     )
                   }
                 >
-                  + Gap
+                  {t('palettePanel.addGap')}
                 </button>
               </>
             ) : null}
@@ -1259,7 +1275,7 @@ export function PalettePanel({
                 setSelectedSwatchIndices([])
               }}
             >
-              Multi ({selectedSwatchIndices.length})
+              {t('palettePanel.multiCount', { count: selectedSwatchIndices.length })}
             </button>
           </div>
           {multiSwatchMode && selectedSwatchIndices.length > 0 ? (
@@ -1272,11 +1288,14 @@ export function PalettePanel({
                     const cA = colors[selectedSwatchIndices[0]!] ?? activeColor
                     const cB = colors[selectedSwatchIndices[1]!] ?? rampEnd
                     const ramp = generateColorRamp(cA, cB, rampSteps)
-                    onAppendColors(ramp, `Added ${ramp.length}-step ramp between selected`)
+                    onAppendColors(
+                      ramp,
+                      t('floating.extra.rampBetweenCommit', { count: ramp.length }),
+                    )
                     setSelectedSwatchIndices([])
                   }}
                 >
-                  Ramp Between 2
+                  {t('palettePanel.rampBetween2')}
                 </button>
               ) : null}
               {onBatchRemoveColors !== undefined ? (
@@ -1288,7 +1307,7 @@ export function PalettePanel({
                     setSelectedSwatchIndices([])
                   }}
                 >
-                  Delete Selected ({selectedSwatchIndices.length})
+                  {t('palettePanel.deleteSelected', { count: selectedSwatchIndices.length })}
                 </button>
               ) : null}
             </div>
@@ -1310,9 +1329,9 @@ export function PalettePanel({
             </div>
           ) : null}
           <div className="ramp-row">
-            <span>Ramp</span>
+            <span>{t('palettePanel.ramp')}</span>
             <StudioColorField
-              label="Ramp target color"
+              label={t('floating.extra.rampTargetAria')}
               value={rampEnd}
               paletteColors={colors}
               onChange={setRampEnd}
@@ -1320,7 +1339,7 @@ export function PalettePanel({
             <NumericInput
               min={3}
               max={10}
-              aria-label="Ramp steps"
+              aria-label={t('floating.extra.rampStepsAria')}
               value={rampSteps}
               onCommit={setRampSteps}
             />
@@ -1328,20 +1347,20 @@ export function PalettePanel({
               type="button"
               onClick={() => {
                 const ramp = generateColorRamp(activeColor, rampEnd, rampSteps)
-                onAppendColors(ramp, `Added ${ramp.length}-step gradient ramp`)
+                onAppendColors(ramp, t('floating.extra.rampGradientCommit', { count: ramp.length }))
                 setMenuMode('none')
               }}
             >
-              Add
+              {t('palettePanel.add')}
             </button>
           </div>
           {onReduceColors !== undefined ? (
             <div className="ramp-row">
-              <span>Reduce</span>
+              <span>{t('palettePanel.reduce')}</span>
               <NumericInput
                 min={2}
                 max={128}
-                aria-label="Target color count"
+                aria-label={t('floating.extra.reduceTargetAria')}
                 value={reduceTarget}
                 onCommit={setReduceTarget}
               />
@@ -1352,7 +1371,7 @@ export function PalettePanel({
                   setMenuMode('none')
                 }}
               >
-                Apply
+                {t('common.apply')}
               </button>
             </div>
           ) : null}
@@ -1363,7 +1382,7 @@ export function PalettePanel({
                 className={paletteLocked ? 'active' : ''}
                 onClick={onTogglePaletteLock}
               >
-                {paletteLocked ? 'Unlock Palette' : 'Lock Palette'}
+                {paletteLocked ? t('palettePanel.unlockPalette') : t('palettePanel.lockPalette')}
               </button>
             ) : null}
             {onRemoveUnusedColors !== undefined ? (
@@ -1374,7 +1393,7 @@ export function PalettePanel({
                   setMenuMode('none')
                 }}
               >
-                Remove Unused
+                {t('palettePanel.removeUnused')}
               </button>
             ) : null}
             {onClearPalette !== undefined ? (
@@ -1385,7 +1404,7 @@ export function PalettePanel({
                   setMenuMode('none')
                 }}
               >
-                Clear
+                {t('palettePanel.clear')}
               </button>
             ) : null}
           </div>
@@ -1412,8 +1431,8 @@ export function PalettePanel({
                   type="button"
                   className="palette-swatch palette-gap-slot"
                   data-testid={`palette-gap-${slotIdx}`}
-                  title="Empty space ('x') — click to configure Color Placement"
-                  aria-label={`Empty palette slot ${slotIdx}`}
+                  title={t('floating.extra.gapCellTitle')}
+                  aria-label={t('floating.extra.emptySlotAria', { slot: slotIdx })}
                   onClick={() => openPlacementModal('anywhere')}
                 >
                   ×
@@ -1431,11 +1450,11 @@ export function PalettePanel({
                 className={`palette-swatch ${activeColor.toLowerCase() === slotColor.toLowerCase() ? 'active' : ''} ${isMulti ? 'multi-selected' : ''} ${editMode && swatchIndex > 0 ? 'editable' : ''}`}
                 data-testid={`palette-swatch-${swatchIndex}`}
                 style={{ backgroundColor: slotColor }}
-                aria-label={`Select palette color ${slotColor}`}
+                aria-label={t('floating.extra.selectSwatchAria', { hex: slotColor })}
                 title={
                   editMode && swatchIndex > 0
-                    ? `Click to remove ${slotColor.toUpperCase()}`
-                    : `${slotColor.toUpperCase()} (drag onto canvas to fill)`
+                    ? t('floating.extra.removeSwatchAria', { hex: slotColor.toUpperCase() })
+                    : slotColor.toUpperCase()
                 }
                 onDragStart={() => onDragSwatchStart(slotColor)}
                 onClick={() => {
@@ -1459,8 +1478,8 @@ export function PalettePanel({
           <button
             type="button"
             className="palette-swatch palette-add"
-            title="Add active color to palette"
-            aria-label="Add active color to palette"
+            title={t('palettePanel.addActiveAria')}
+            aria-label={t('palettePanel.addActiveAria')}
             onClick={onAddActiveColor}
           >
             +
@@ -1470,7 +1489,7 @@ export function PalettePanel({
       {open && onResizeWidth !== undefined ? (
         <div
           className="panel-width-handle"
-          title="Drag to resize palette panel"
+          title={t('floating.extra.dragResizePaletteTitle')}
           onPointerDown={(e) => {
             e.stopPropagation()
             widthResizeRef.current = { startX: e.clientX, origWidth: width }
@@ -1499,16 +1518,16 @@ export function PalettePanel({
             className="modal-dialog bevel-panel palette-placement-dialog"
             role="dialog"
             aria-modal="true"
-            aria-label="Color placement"
+            aria-label={t('paletteModal.title')}
             data-testid="palette-placement-modal"
             onClick={(e) => e.stopPropagation()}
           >
             <header className="dock-head">
-              <span>Color Placement</span>
+              <span>{t('paletteModal.title')}</span>
               <button
                 type="button"
                 className="mini-button"
-                aria-label="Close color placement"
+                aria-label={t('floating.extra.closePlacementAria')}
                 onClick={() => setPlacementModalOpen(false)}
               >
                 ×
@@ -1517,7 +1536,7 @@ export function PalettePanel({
 
             <div className="palette-placement-body">
               <div className="palette-placement-mode-row">
-                <span>Placement</span>
+                <span>{t('paletteModal.placementLabel')}</span>
                 <div className="palette-placement-mode-tabs">
                   <button
                     type="button"
@@ -1526,7 +1545,7 @@ export function PalettePanel({
                     aria-pressed={draftArrangement === 'packed'}
                     onClick={() => setDraftArrangement('packed')}
                   >
-                    Packed
+                    {t('palettePanel.packed')}
                   </button>
                   <button
                     type="button"
@@ -1535,27 +1554,25 @@ export function PalettePanel({
                     aria-pressed={draftArrangement === 'anywhere'}
                     onClick={() => setDraftArrangement('anywhere')}
                   >
-                    Anywhere
+                    {t('palettePanel.anywhere')}
                   </button>
                 </div>
               </div>
 
               {draftArrangement === 'packed' ? (
                 <p className="palette-placement-summary">
-                  Colors are placed next to each other and wrap automatically to fill the Palette
-                  panel width. Switch to <strong>Anywhere</strong> to configure static columns, empty
-                  (&ldquo;x&rdquo;) spaces, and custom swatch order.
+                  {t('paletteModal.packedSummary')}
                 </p>
               ) : (
                 <>
                   <div className="palette-placement-toolbar">
                     <div className="palette-placement-cols-control">
-                      <span>Column count</span>
+                      <span>{t('paletteModal.colCount')}</span>
                       <div className="tileset-export-stepper">
                         <button
                           type="button"
                           data-testid="palette-placement-cols-dec"
-                          aria-label="Decrease column count"
+                          aria-label={t('floating.extra.decColsAria')}
                           onClick={() =>
                             setDraftColumns((c) => clampPaletteColumns(c - 1))
                           }
@@ -1565,7 +1582,7 @@ export function PalettePanel({
                         <NumericInput
                           commitOnValidChange
                           data-testid="palette-placement-cols-input"
-                          aria-label="Palette column count"
+                          aria-label={t('paletteModal.colCount')}
                           min={MIN_PALETTE_COLUMNS}
                           max={MAX_PALETTE_COLUMNS}
                           value={draftColumns}
@@ -1574,7 +1591,7 @@ export function PalettePanel({
                         <button
                           type="button"
                           data-testid="palette-placement-cols-inc"
-                          aria-label="Increase column count"
+                          aria-label={t('floating.extra.incColsAria')}
                           onClick={() =>
                             setDraftColumns((c) => clampPaletteColumns(c + 1))
                           }
@@ -1588,12 +1605,17 @@ export function PalettePanel({
                         type="button"
                         data-testid="palette-placement-drag-mode"
                         className={placementDragMode === 'swap' ? 'active' : ''}
-                        title="Toggle drag mode between Reorder (insert) and Swap"
+                        title={t('floating.extra.togglePlacementDragTitle')}
                         onClick={() =>
                           setPlacementDragMode((m) => (m === 'reorder' ? 'swap' : 'reorder'))
                         }
                       >
-                        Drag: {placementDragMode === 'reorder' ? 'Reorder' : 'Swap'}
+                        {t('paletteModal.dragMode', {
+                          mode:
+                            placementDragMode === 'reorder'
+                              ? t('paletteModal.reorder')
+                              : t('paletteModal.swap'),
+                        })}
                       </button>
                       <button
                         type="button"
@@ -1607,14 +1629,13 @@ export function PalettePanel({
                           )
                         }
                       >
-                        + Row
+                        {t('paletteModal.addRow')}
                       </button>
                     </div>
                   </div>
 
                   <p className="palette-placement-hint">
-                    Tap a box to toggle an empty (&ldquo;x&rdquo;) space · Drag colors to reorder
-                    or drop onto any slot
+                    {t('paletteModal.hint')}
                   </p>
 
                   <div
@@ -1643,8 +1664,11 @@ export function PalettePanel({
                             data-color={cell.color}
                             className={`palette-board-cell color ${isDragOrigin ? 'dragging' : ''} ${isDragTarget ? 'drop-target' : ''}`}
                             style={{ backgroundColor: cell.color }}
-                            title={`${cell.color.toUpperCase()} — Tap to insert 'x' space · Drag to move`}
-                            aria-label={`Slot ${cell.slotIndex}: ${cell.color}`}
+                            title={t('floating.extra.placementColorTitle', { hex: cell.color.toUpperCase() })}
+                            aria-label={t('floating.extra.placementSlotAria', {
+                              slot: cell.slotIndex,
+                              hex: cell.color,
+                            })}
                             onPointerDown={(e) => handlePlacementPointerDown(e, cell.slotIndex)}
                             onClick={() => {
                               if (suppressBoardClickRef.current) return
@@ -1665,8 +1689,8 @@ export function PalettePanel({
                             data-testid={`palette-placement-slot-${cell.slotIndex}`}
                             data-empty="true"
                             className={`palette-board-cell gap ${isDragTarget ? 'drop-target' : ''}`}
-                            title={`Empty space ('x') at slot ${cell.slotIndex} — Tap to remove or drop color here`}
-                            aria-label={`Empty space slot ${cell.slotIndex}`}
+                            title={t('floating.extra.placementEmptyTitle', { slot: cell.slotIndex })}
+                            aria-label={t('floating.extra.placementEmptyAria', { slot: cell.slotIndex })}
                             onClick={() => {
                               if (suppressBoardClickRef.current) return
                               setDraftSlots((prev) =>
@@ -1687,8 +1711,8 @@ export function PalettePanel({
                           data-testid={`palette-placement-slot-${cell.slotIndex}`}
                           data-pad="true"
                           className={`palette-board-cell pad ${isDragTarget ? 'drop-target' : ''}`}
-                          title={`Open grid cell ${cell.slotIndex} — Tap to mark 'x' or drop color here`}
-                          aria-label={`Open grid cell ${cell.slotIndex}`}
+                          title={t('floating.extra.placementOpenTitle', { slot: cell.slotIndex })}
+                          aria-label={t('floating.extra.placementOpenAria', { slot: cell.slotIndex })}
                           onClick={() => {
                             if (suppressBoardClickRef.current) return
                             setDraftSlots((prev) => togglePalettePlacementBox(prev, cell.slotIndex))
@@ -1707,7 +1731,7 @@ export function PalettePanel({
                 data-testid="palette-placement-cancel"
                 onClick={() => setPlacementModalOpen(false)}
               >
-                Cancel
+                {t('common.cancel')}
               </button>
               <button
                 type="button"
@@ -1722,7 +1746,7 @@ export function PalettePanel({
                   setPlacementModalOpen(false)
                 }}
               >
-                Apply
+                {t('common.apply')}
               </button>
             </div>
           </div>
@@ -1753,15 +1777,15 @@ export interface GestureConfig {
   readonly down: GestureAction
 }
 
-const GESTURE_OPTIONS: Array<{ value: GestureAction; label: string }> = [
-  { value: 'undo', label: 'Undo' },
-  { value: 'redo', label: 'Redo' },
-  { value: 'brush', label: 'Brush' },
-  { value: 'eraser', label: 'Eraser' },
-  { value: 'eyedropper', label: 'Eyedropper' },
-  { value: 'next-frame', label: 'Next Frame' },
-  { value: 'prev-frame', label: 'Prev Frame' },
-  { value: 'fit-view', label: 'Fit View' },
+const GESTURE_OPTIONS: Array<{ value: GestureAction; labelKey: MessageId }> = [
+  { value: 'undo', labelKey: 'gesturePanel.action.undo' },
+  { value: 'redo', labelKey: 'gesturePanel.action.redo' },
+  { value: 'brush', labelKey: 'gesturePanel.action.brush' },
+  { value: 'eraser', labelKey: 'gesturePanel.action.eraser' },
+  { value: 'eyedropper', labelKey: 'gesturePanel.action.eyedropper' },
+  { value: 'next-frame', labelKey: 'gesturePanel.action.nextFrame' },
+  { value: 'prev-frame', labelKey: 'gesturePanel.action.prevFrame' },
+  { value: 'fit-view', labelKey: 'gesturePanel.action.fitView' },
 ]
 
 interface GesturePadPanelProps {
@@ -1783,6 +1807,7 @@ export function GesturePadPanel({
   onToggleOpen,
   onTriggerAction,
 }: GesturePadPanelProps) {
+  const t = useStudioText()
   const [infoOpen, setInfoOpen] = useState(false)
   const swipeOriginRef = useRef<Point | null>(null)
   const widthResizeRef = useRef<{ startX: number; origWidth: number } | null>(null)
@@ -1809,13 +1834,13 @@ export function GesturePadPanel({
           if (!open) onToggleOpen()
         }}
       >
-        <span>Gesture</span>
+        <span>{t('gesturePanel.title')}</span>
         {open ? (
           <button
             type="button"
             className={`mini-button ${infoOpen ? 'active' : ''}`}
-            aria-label="Configure gesture pad"
-            title="Configure swipe actions"
+            aria-label={t('gesturePanel.configAria')}
+            title={t('floating.extra.configSwipeTitle')}
             onClick={(e) => {
               e.stopPropagation()
               setInfoOpen((v) => !v)
@@ -1827,9 +1852,9 @@ export function GesturePadPanel({
         <button
           type="button"
           className="mini-button"
-          aria-label="Collapse gesture pad"
+          aria-label={t('gesturePanel.collapseAria')}
           aria-expanded={open}
-          title={open ? 'Collapse gesture pad' : 'Expand gesture pad'}
+          title={open ? t('gesturePanel.collapseAria') : t('floating.extra.expandGestureTitle')}
           onClick={(e) => {
             e.stopPropagation()
             onToggleOpen()
@@ -1843,7 +1868,7 @@ export function GesturePadPanel({
           <div className="gesture-config">
             {(['left', 'right', 'up', 'down'] as const).map((dir) => (
               <label key={dir}>
-                <span>{dir}</span>
+                <span>{t(`gesturePanel.${dir}` as MessageId)}</span>
                 <select
                   value={config[dir]}
                   onChange={(e) =>
@@ -1852,7 +1877,7 @@ export function GesturePadPanel({
                 >
                   {GESTURE_OPTIONS.map((opt) => (
                     <option key={opt.value} value={opt.value}>
-                      {opt.label}
+                      {t(opt.labelKey)}
                     </option>
                   ))}
                 </select>
@@ -1868,14 +1893,14 @@ export function GesturePadPanel({
             }}
             onPointerUp={handlePointerUp}
           >
-            Swipe me
+            {t('gesturePanel.swipeMe')}
           </div>
         )
       ) : null}
       {open && onResizeWidth !== undefined ? (
         <div
           className="panel-width-handle"
-          title="Drag to resize gesture pad"
+          title={t('floating.extra.dragResizeGestureTitle')}
           onPointerDown={(e) => {
             e.stopPropagation()
             widthResizeRef.current = { startX: e.clientX, origWidth: width }
@@ -1928,6 +1953,7 @@ export function SymmetryPanel({
   onRemoveGroup,
   onClose,
 }: SymmetryPanelProps) {
+  const t = useStudioText()
   const [panelWidth, setPanelWidth] = useState(268)
   const symResizeRef = useRef<{ startX: number; origWidth: number } | null>(null)
   if (!open) return null
@@ -1942,11 +1968,11 @@ export function SymmetryPanel({
       onPointerDown={(e) => e.stopPropagation()}
     >
       <header className="dock-head">
-        <span>Symmetry</span>
+        <span>{t('symmetryPanel.title')}</span>
         <button
           type="button"
           className="mini-button"
-          aria-label="Hide symmetry"
+          aria-label={t('symmetryPanel.hideAria')}
           onClick={onClose}
         >
           <Icon name="chevron" />
@@ -1963,7 +1989,7 @@ export function SymmetryPanel({
                 <input
                   type="checkbox"
                   checked={group.enabled}
-                  aria-label={`Enable symmetry group ${group.id}`}
+                  aria-label={t('floating.extra.enableSymAria', { id: group.id })}
                   onChange={(event) =>
                     onUpdateGroup(group.id, { enabled: event.target.checked })
                   }
@@ -1972,7 +1998,7 @@ export function SymmetryPanel({
                   (x: {group.centerX.toFixed(1)}, y: {group.centerY.toFixed(1)}) | {group.angle}°
                 </span>
                 <StudioColorField
-                  label={`Symmetry group ${group.id} color`}
+                  label={t('floating.extra.symColorAria', { id: group.id })}
                   value={group.color}
                   onChange={(color) => onUpdateGroup(group.id, { color })}
                 />
@@ -1981,7 +2007,7 @@ export function SymmetryPanel({
                 <div className="stepper">
                   <button
                     type="button"
-                    aria-label="Decrease symmetry lines"
+                    aria-label={t('floating.extra.decSymLinesAria')}
                     onClick={() =>
                       onUpdateGroup(group.id, { count: Math.max(1, group.count - 1) })
                     }
@@ -1991,7 +2017,7 @@ export function SymmetryPanel({
                   <span className="tabular">{group.count}</span>
                   <button
                     type="button"
-                    aria-label="Increase symmetry lines"
+                    aria-label={t('floating.extra.incSymLinesAria')}
                     onClick={() =>
                       onUpdateGroup(group.id, { count: Math.min(16, group.count + 1) })
                     }
@@ -2000,7 +2026,7 @@ export function SymmetryPanel({
                   </button>
                 </div>
                 <select
-                  aria-label="Symmetry mode"
+                  aria-label={t('floating.extra.symModeAria')}
                   value={group.mode}
                   onChange={(e) =>
                     onUpdateGroup(group.id, {
@@ -2008,13 +2034,13 @@ export function SymmetryPanel({
                     })
                   }
                 >
-                  <option value="mirror">Mirror</option>
-                  <option value="rotate">Rotate</option>
+                  <option value="mirror">{t('symmetryPanel.mirror')}</option>
+                  <option value="rotate">{t('symmetryPanel.rotate')}</option>
                 </select>
                 <NumericInput
                   className="angle-input"
                   integer={false}
-                  aria-label="Symmetry angle"
+                  aria-label={t('floating.extra.symAngleAria')}
                   value={group.angle}
                   onCommit={(angle) => onUpdateGroup(group.id, { angle })}
                 />
@@ -2034,17 +2060,17 @@ export function SymmetryPanel({
             })
           }
         >
-          Reset
+          {t('common.reset')}
         </button>
         <button type="button" onClick={() => onRemoveGroup(selected.id)}>
-          - Remove
+          {t('symmetryPanel.removeBtn')}
         </button>
         <button type="button" onClick={onAddGroup}>
-          + Add
+          {t('refPanel.add')}
         </button>
         <span
           className="resize-corner"
-          title="Drag to resize symmetry panel"
+          title={t('floating.extra.dragResizeSymTitle')}
           onPointerDown={(e) => {
             e.stopPropagation()
             symResizeRef.current = { startX: e.clientX, origWidth: panelWidth }

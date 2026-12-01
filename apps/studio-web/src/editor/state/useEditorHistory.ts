@@ -44,6 +44,7 @@ import {
   withDocumentStats,
 } from '../stats'
 import { buildDrawCanvasOptions } from '../utils/pixelOps'
+import { translateActive } from '../locale'
 import { useImmediateRefState, useSyncedState } from './useSyncedState'
 
 export function resolveNextHistorySnapshot(
@@ -141,7 +142,7 @@ export function useEditorHistory({
 
   const handleUndo = useCallback(() => {
     if (!canUndo(historyRef.current)) {
-      notify('Undo')
+      notify(translateActive('msg.undo'))
       return
     }
     setArtworkStats((curr) => incrementUndoStats(curr))
@@ -157,12 +158,12 @@ export function useEditorHistory({
         },
       }
     })
-    notify('Undo')
+    notify(translateActive('msg.undo'))
   }, [artworkStatsRef, historyRef, notify, setArtworkStats, setRawHistory])
 
   const handleRedo = useCallback(() => {
     if (!canRedo(historyRef.current)) {
-      notify('Redo')
+      notify(translateActive('msg.redo'))
       return
     }
     setArtworkStats((curr) => incrementRedoStats(curr))
@@ -178,7 +179,7 @@ export function useEditorHistory({
         },
       }
     })
-    notify('Redo')
+    notify(translateActive('msg.redo'))
   }, [artworkStatsRef, historyRef, notify, setArtworkStats, setRawHistory])
 
   const getDocumentWithStats = useCallback(

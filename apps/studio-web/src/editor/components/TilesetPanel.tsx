@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import type { Id, ProjectDocument, TilemapLayerConfig, TilesetArrangement, TilesetTile } from '@pxlb/document'
 import { Icon } from '../icons'
 import { NumericInput } from '../input/NumericInput'
+import { useStudioText } from '../localeContext'
 import { evaluateNumericDraft } from '../input/numericDraft'
 import {
   buildTilesetGridCells,
@@ -144,6 +145,7 @@ async function decodeImageFileToRgba(file: File): Promise<{
 }
 
 function IndividualTilePreviewThumb({ entry }: { readonly entry: IndividualTileImageInput }) {
+  const t = useStudioText()
   const dataUrl = useMemo(() => {
     const canvas = document.createElement('canvas')
     canvas.width = Math.max(1, entry.width)
@@ -157,7 +159,10 @@ function IndividualTilePreviewThumb({ entry }: { readonly entry: IndividualTileI
   }, [entry])
 
   return (
-    <div className="tileset-import-batch-thumb" title={`${entry.name} (${entry.width}×${entry.height})`}>
+    <div
+      className="tileset-import-batch-thumb"
+      title={t('tileset.extra.thumbTitle', { name: entry.name, w: entry.width, h: entry.height })}
+    >
       <img src={dataUrl} alt={entry.name} draggable={false} />
     </div>
   )
@@ -284,6 +289,7 @@ export function TilesetPanel({
   onExportTileset,
   onClose,
 }: TilesetPanelProps) {
+  const t = useStudioText()
   const [multiPick, setMultiPick] = useState(false)
   const [reorderMode, setReorderMode] = useState<TileReorderMode>('move')
   const [renaming, setRenaming] = useState(false)
@@ -619,7 +625,7 @@ export function TilesetPanel({
     const parsedH = evaluateNumericDraft(nextHStr, { min: 1, max: 256, integer: true })
     if (!parsedW.ok || !parsedH.ok) {
       const failed = !parsedW.ok ? parsedW : parsedH
-      setDimError(failed.ok ? 'Enter a number' : failed.message)
+      setDimError(failed.ok ? t('tileset.err.enterNumber') : failed.message)
       setDimWidthDraft(String(config.tileWidth))
       setDimHeightDraft(String(config.tileHeight))
       return
@@ -645,7 +651,7 @@ export function TilesetPanel({
     <section
       className="tileset-window bevel-panel"
       data-testid="tileset-panel"
-      aria-label="Tileset inspector"
+      aria-label={t('tileset.inspectorAria')}
       style={
         position !== null
           ? { left: `${position.x}px`, top: `${position.y}px`, right: 'auto' }
@@ -687,9 +693,9 @@ export function TilesetPanel({
       >
         <Icon name="grip" />
         <Icon name="tiles" />
-        <span>Tileset ({config.tileWidth}×{config.tileHeight})</span>
+        <span>{t('tileset.title', { w: config.tileWidth, h: config.tileHeight })}</span>
         <span className="panel-subcount tabular">{tiles.length}</span>
-        <button type="button" className="mini-button" aria-label="Hide tileset" onClick={onClose}>
+        <button type="button" className="mini-button" aria-label={t('tileset.extra.hidePanelAria')} onClick={onClose}>
           <Icon name="chevron" />
         </button>
       </header>
@@ -708,7 +714,7 @@ export function TilesetPanel({
               type="text"
               className="tileset-name-input"
               data-testid="tileset-name-input"
-              aria-label="Tileset name"
+              aria-label={t('tileset.nameAria')}
               maxLength={64}
               value={nameDraft}
               onChange={(e) => setNameDraft(e.target.value)}
@@ -724,7 +730,7 @@ export function TilesetPanel({
               type="submit"
               className="mini-button active"
               data-testid="tileset-name-confirm"
-              aria-label="Confirm tileset name"
+              aria-label={t('tileset.confirmNameAria')}
               onMouseDown={(e) => e.preventDefault()}
             >
               <Icon name="check" />
@@ -750,8 +756,8 @@ export function TilesetPanel({
                 type="button"
                 className="mini-button"
                 data-testid="tileset-rename-btn"
-                aria-label="Rename tileset"
-                title="Rename tileset"
+                aria-label={t('tileset.renameBtn')}
+                title={t('tileset.renameBtn')}
                 onClick={() => {
                   setNameDraft(tilesetName)
                   setRenaming(true)
@@ -765,8 +771,8 @@ export function TilesetPanel({
                 type="button"
                 className="mini-button"
                 data-testid="tileset-merge-btn"
-                aria-label="Merge tilesets"
-                title="Merge compatible tileset (same tile size)"
+                aria-label={t('tileset.mergeBtn')}
+                title={t('tileset.mergeBtnTitle')}
                 onClick={() => {
                   setSelectedMergeKey(null)
                   setMergeSkipDuplicates(true)
@@ -784,20 +790,20 @@ export function TilesetPanel({
       <div className="tileset-toolbar">
         {(
           [
-            ['pixel', 'Edit Pixels', 'brush'],
-            ['tile-brush', 'Tile Brush', 'tiles'],
-            ['tile-eraser', 'Tile Eraser', 'eraser'],
-            ['tile-eyedropper', 'Tile Pick', 'eyedropper'],
-            ['tile-bucket', 'Tile Bucket', 'fill'],
+            ['pixel', 'tileset.tool.editPixels', 'brush'],
+            ['tile-brush', 'tileset.tool.brush', 'tiles'],
+            ['tile-eraser', 'tileset.tool.eraser', 'eraser'],
+            ['tile-eyedropper', 'tileset.tool.pick', 'eyedropper'],
+            ['tile-bucket', 'tileset.tool.bucket', 'fill'],
           ] as const
-        ).map(([mode, title, icon]) => (
+        ).map(([mode, titleKey, icon]) => (
           <button
             key={mode}
             type="button"
             className={`mini-button ${tileToolMode === mode ? 'active' : ''}`}
             data-testid={`tileset-tool-${mode}`}
-            title={title}
-            aria-label={title}
+            title={t(titleKey)}
+            aria-label={t(titleKey)}
             onClick={() => onSelectTileTool(mode)}
           >
             <Icon name={icon} />
@@ -809,21 +815,21 @@ export function TilesetPanel({
             data-testid="tileset-multi-pick"
             aria-pressed={multiPick}
             className={`mini-toggle ${multiPick ? 'active' : ''}`}
-            title="Select multiple tiles for Random / In-Order brush & bucket placement"
+            title={t('tileset.multiTitle')}
             onClick={() => setMultiPick((v) => !v)}
           >
-            {selectedIdSet.size > 1 ? `Multi (${selectedIdSet.size})` : 'Multi'}
+            {selectedIdSet.size > 1 ? t('tileset.multiCount', { count: selectedIdSet.size }) : t('tileset.multi')}
           </button>
         ) : null}
       </div>
 
       {onChangePlacementMode ? (
-        <div className="tileset-placement-row" role="group" aria-label="Tile placement mode">
+        <div className="tileset-placement-row" role="group" aria-label={t('tileset.placeModeAria')}>
           {(
             [
-              ['single', 'Single'],
-              ['random', 'Random'],
-              ['order', 'Order'],
+              ['single', t('tileset.place.single')],
+              ['random', t('tileset.place.random')],
+              ['order', t('tileset.place.order')],
             ] as const
           ).map(([mode, label]) => (
             <button
@@ -842,7 +848,7 @@ export function TilesetPanel({
               <button
                 type="button"
                 className="mini-button"
-                aria-label="Move tile earlier"
+                aria-label={t('tileset.moveEarlier')}
                 disabled={onReorderTilesBySlots ? activeSlotIdx <= 0 : activeIdx <= 0}
                 onClick={() => {
                   if (onReorderTilesBySlots && activeSlotIdx > 0) {
@@ -857,7 +863,7 @@ export function TilesetPanel({
               <button
                 type="button"
                 className="mini-button"
-                aria-label="Move tile later"
+                aria-label={t('tileset.moveLater')}
                 disabled={
                   onReorderTilesBySlots
                     ? activeSlotIdx < 0 || activeSlotIdx >= gridCells.length - 1
@@ -881,11 +887,11 @@ export function TilesetPanel({
       {(onChangeArrangement || onChangeTilesPerRow) ? (
         <div className="tileset-org-row">
           {onChangeArrangement ? (
-            <div className="tileset-arrangement-group" role="group" aria-label="Tileset arrangement">
+            <div className="tileset-arrangement-group" role="group" aria-label={t('tileset.orgAria')}>
               {(
                 [
-                  ['packed', 'Packed'],
-                  ['anywhere', 'Anywhere'],
+                  ['packed', t('tileset.org.packed')],
+                  ['anywhere', t('tileset.org.anywhere')],
                 ] as const
               ).map(([mode, label]) => (
                 <button
@@ -904,7 +910,7 @@ export function TilesetPanel({
                   type="button"
                   className="mini-toggle"
                   data-testid="tileset-add-gap"
-                  title="Insert empty alignment gap after selected tile (or at end)"
+                  title={t('tileset.addGapTitle')}
                   onClick={() => {
                     const activeSlot = activeTile
                       ? gridCells.findIndex(
@@ -914,20 +920,20 @@ export function TilesetPanel({
                     onInsertGap(activeSlot >= 0 ? activeSlot + 1 : undefined)
                   }}
                 >
-                  + Gap
+                  {t('tileset.addGap')}
                 </button>
               ) : null}
             </div>
           ) : null}
           {onChangeTilesPerRow ? (
-            <label className="tileset-cols-field" title="Tiles per row">
-              <span>Cols</span>
+            <label className="tileset-cols-field" title={t('tileset.colsTitle')}>
+              <span>{t('tileset.cols')}</span>
               <NumericInput
                 min={MIN_TILESET_COLUMNS}
                 max={MAX_TILESET_COLUMNS}
                 commitOnValidChange
                 data-testid="tileset-tiles-per-row"
-                aria-label="Tiles per row"
+                aria-label={t('tileset.colsTitle')}
                 value={resolvedCols}
                 onCommit={(columns) => onChangeTilesPerRow?.(columns)}
               />
@@ -938,12 +944,12 @@ export function TilesetPanel({
 
       {onReorderTilesBySlots ? (
         <div className="tileset-reorder-row">
-          <span className="tileset-reorder-label">Reorder</span>
-          <div className="tileset-reorder-group" role="group" aria-label="Tile reorder mode">
+          <span className="tileset-reorder-label">{t('tileset.reorder')}</span>
+          <div className="tileset-reorder-group" role="group" aria-label={t('tileset.reorderAria')}>
             {(
               [
-                ['move', 'Move'],
-                ['swap', 'Swap'],
+                ['move', t('tileset.reorder.move')],
+                ['swap', t('tileset.reorder.swap')],
               ] as const
             ).map(([mode, label]) => (
               <button
@@ -954,8 +960,8 @@ export function TilesetPanel({
                 data-testid={`tileset-reorder-${mode}`}
                 title={
                   mode === 'move'
-                    ? 'Drag tile(s) to move and shift in-between tiles'
-                    : 'Drag tile onto target slot to swap positions'
+                    ? t('tileset.reorder.moveTitle')
+                    : t('tileset.reorder.swapTitle')
                 }
                 onClick={() => setReorderMode(mode)}
               >
@@ -977,7 +983,7 @@ export function TilesetPanel({
         style={{ gridTemplateColumns: `repeat(${resolvedCols}, minmax(0, 1fr))` }}
       >
         {gridCells.length === 0 ? (
-          <p className="panel-note">No non-empty tiles on canvas yet. Draw on tilemap or click + Empty.</p>
+          <p className="panel-note">{t('tileset.emptyNote')}</p>
         ) : (
           gridCells.map((cell) => {
             if (cell.kind === 'gap') {
@@ -993,8 +999,8 @@ export function TilesetPanel({
                   data-testid={`tileset-gap-${cell.slotIndex}`}
                   data-tileset-slot={cell.slotIndex}
                   data-drop-target={isGapDropTarget ? 'true' : undefined}
-                  title="Empty alignment gap (click to remove or drop tile here)"
-                  aria-label={`Remove empty gap at slot ${cell.slotIndex + 1}`}
+                  title={t('tileset.gapTitle')}
+                  aria-label={t('tileset.gapRemoveAria', { slot: cell.slotIndex + 1 })}
                   onClick={() => onRemoveGap?.(cell.slotIndex)}
                 >
                   ×
@@ -1019,6 +1025,7 @@ export function TilesetPanel({
               tileDragState !== null &&
               tileDragState.hoverSlot === cell.slotIndex &&
               !isDraggingSource
+            const displayIdx = formatDisplayIndex(tIdx, indicesStartAtZero)
             return (
               <button
                 key={tile.id}
@@ -1030,8 +1037,17 @@ export function TilesetPanel({
                 className={`tile-swatch ${isSelected ? 'active' : ''} ${isDraggingSource ? 'tile-dragging' : ''} ${isDropTarget ? `tile-drop-target tile-drop-${reorderMode}` : ''}`}
                 title={
                   selOrder >= 0
-                    ? `Tile #${formatDisplayIndex(tIdx, indicesStartAtZero)} (${tile.firstGridX}, ${tile.firstGridY}) · Selected #${selOrder + 1}`
-                    : `Tile #${formatDisplayIndex(tIdx, indicesStartAtZero)} (${tile.firstGridX}, ${tile.firstGridY})`
+                    ? t('tileset.tileSelectedTitle', {
+                        idx: displayIdx,
+                        gx: tile.firstGridX,
+                        gy: tile.firstGridY,
+                        sel: selOrder + 1,
+                      })
+                    : t('tileset.tileTitle', {
+                        idx: displayIdx,
+                        gx: tile.firstGridX,
+                        gy: tile.firstGridY,
+                      })
                 }
                 draggable={false}
                 onDragStart={(e) => e.preventDefault()}
@@ -1074,7 +1090,7 @@ export function TilesetPanel({
                 <span className="tile-index-badge tabular">
                   {selOrder >= 0
                     ? `${selOrder + 1}`
-                    : `#${formatDisplayIndex(tIdx, indicesStartAtZero)}`}
+                    : `#${displayIdx}`}
                 </span>
               </button>
             )
@@ -1084,13 +1100,13 @@ export function TilesetPanel({
 
       <div className="tileset-options">
         <div className="tileset-size-row">
-          <span>Grid</span>
+          <span>{t('tileset.grid')}</span>
           <input
             className="numeric-input"
             type="text"
             inputMode="numeric"
             autoComplete="off"
-            aria-label="Tileset width"
+            aria-label={t('tileset.widthAria')}
             title={dimError ?? undefined}
             aria-invalid={dimError !== null || undefined}
             value={dimWidthDraft}
@@ -1109,7 +1125,7 @@ export function TilesetPanel({
             type="text"
             inputMode="numeric"
             autoComplete="off"
-            aria-label="Tileset height"
+            aria-label={t('tileset.heightAria')}
             title={dimError ?? undefined}
             aria-invalid={dimError !== null || undefined}
             value={dimHeightDraft}
@@ -1128,7 +1144,7 @@ export function TilesetPanel({
                 key={sz}
                 type="button"
                 className={config.tileWidth === sz && config.tileHeight === sz ? 'active' : ''}
-                title={`Set ${sz}×${sz} tiles`}
+                title={t('tileset.presetTitle', { size: sz })}
                 onClick={() => onUpdateConfig({ ...config, tileWidth: sz, tileHeight: sz })}
               >
                 {sz}
@@ -1143,7 +1159,7 @@ export function TilesetPanel({
             checked={autoNewTiles}
             onChange={(e) => onToggleAutoNewTiles(e.target.checked)}
           />
-          <span>Auto detect tiles</span>
+          <span>{t('tileset.autoDetect')}</span>
         </label>
         <label className="check-row">
           <input
@@ -1153,7 +1169,7 @@ export function TilesetPanel({
               onUpdateConfig({ ...config, syncMatchingTiles: e.target.checked })
             }
           />
-          <span>Sync matching instances</span>
+          <span>{t('tileset.syncInstances')}</span>
         </label>
         <label className="check-row">
           <input
@@ -1163,13 +1179,13 @@ export function TilesetPanel({
               onUpdateConfig({ ...config, wrapEdges: e.target.checked })
             }
           />
-          <span>Wrap strokes at tile edges</span>
+          <span>{t('tileset.wrapEdges')}</span>
         </label>
       </div>
 
       <div className="tileset-actions">
         <button type="button" data-testid="tileset-add-empty" onClick={onAddEmptyTile}>
-          + Empty
+          {t('tileset.addEmpty')}
         </button>
         <button
           type="button"
@@ -1177,13 +1193,13 @@ export function TilesetPanel({
           disabled={activeTile === null}
           onClick={onDuplicateActiveTile}
         >
-          Duplicate
+          {t('tileset.duplicate')}
         </button>
         <button type="button" data-testid="tileset-dedupe" onClick={onRemoveDuplicateTiles}>
-          Dedupe
+          {t('tileset.dedupe')}
         </button>
         <button type="button" data-testid="tileset-clean-empty" onClick={onRemoveEmptyTiles}>
-          Clean Empty
+          {t('tileset.cleanEmpty')}
         </button>
         {onImportTileset ? (
           <>
@@ -1194,7 +1210,7 @@ export function TilesetPanel({
               accept=".pxts,.zip,.png,image/*"
               className="hidden-input"
               data-testid="tileset-import-input"
-              aria-label="Import tileset"
+              aria-label={t('tileset.importModal.aria')}
               onChange={(e) => {
                 const fileList = e.target.files ? Array.from(e.target.files) : []
                 e.target.value = ''
@@ -1247,7 +1263,7 @@ export function TilesetPanel({
                           a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }),
                         )
                       if (pngEntries.length === 0) {
-                        onNotify?.('No PNG files found inside ZIP archive')
+                        onNotify?.(t('tileset.err.noPngInZip'))
                         return
                       }
                       const decodedEntries: IndividualTileImageInput[] = pngEntries.map((entry) => {
@@ -1277,7 +1293,7 @@ export function TilesetPanel({
                           a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }),
                         )
                       if (sortedFiles.length === 0) {
-                        onNotify?.('No image files found in selection')
+                        onNotify?.(t('tileset.err.noImages'))
                         return
                       }
                       const decodedEntries: IndividualTileImageInput[] = await Promise.all(
@@ -1296,7 +1312,11 @@ export function TilesetPanel({
                       setImportReplaceExisting(tiles.length === 0)
                       setPendingImport({
                         kind: 'individual',
-                        fileName: `${sortedFiles.length} tile image(s)`,
+                        fileName: t('tileset.importModal.batchSummary', {
+                          count: sortedFiles.length,
+                          dims: `${decodedEntries[0]?.width ?? config.tileWidth}×${decodedEntries[0]?.height ?? config.tileHeight}`,
+                          nonEmpty: decodedEntries.length,
+                        }).split(' · ')[0] ?? `${sortedFiles.length}`,
                         entries: decodedEntries,
                       })
                       return
@@ -1321,7 +1341,7 @@ export function TilesetPanel({
                       imageHeight: decoded.height,
                     })
                   } catch (err) {
-                    const msg = err instanceof Error ? err.message : 'Failed to read tileset file'
+                    const msg = err instanceof Error ? err.message : t('tileset.err.readFailed')
                     onNotify?.(msg)
                   }
                 })()
@@ -1330,10 +1350,10 @@ export function TilesetPanel({
             <button
               type="button"
               data-testid="tileset-import"
-              title="Import .pxts tileset, PNG tilesheet, ZIP, or multiple tile PNGs"
+              title={t('tileset.importBtnTitle')}
               onClick={() => importInputRef.current?.click()}
             >
-              Import...
+              {t('tileset.importBtn')}
             </button>
           </>
         ) : null}
@@ -1343,7 +1363,7 @@ export function TilesetPanel({
           data-testid="tileset-export-btn"
           onClick={() => setExportModalOpen(true)}
         >
-          Export...
+          {t('tileset.exportBtn')}
         </button>
       </div>
 
@@ -1359,16 +1379,16 @@ export function TilesetPanel({
                 className="export-dialog tileset-export-dialog bevel-panel"
                 role="dialog"
                 aria-modal="true"
-                aria-label="Export Tileset"
+                aria-label={t('tileset.exportModal.aria')}
                 onClick={(e) => e.stopPropagation()}
               >
                 <header className="dock-head">
                   <Icon name="export" />
-                  <span>Export Tileset — {tilesetName}</span>
+                  <span>{t('tileset.exportModal.title', { name: tilesetName })}</span>
                   <button
                     type="button"
                     className="mini-button"
-                    aria-label="Close tileset export"
+                    aria-label={t('tileset.exportModal.close')}
                     onClick={() => setExportModalOpen(false)}
                   >
                     <Icon name="chevron" />
@@ -1378,15 +1398,15 @@ export function TilesetPanel({
                 <div className="export-body">
                   <div className="settings-group">
                     <label className="select-row">
-                      <span>File type</span>
+                      <span>{t('tileset.exportModal.fileType')}</span>
                       <select
                         data-testid="tileset-export-format"
-                        aria-label="File type"
+                        aria-label={t('tileset.exportModal.fileType')}
                         value={exportFormat}
                         onChange={(e) => setExportFormat(e.target.value as TilesetExportFormat)}
                       >
-                        <option value="png">PNG (.png)</option>
-                        <option value="pxts">Pixquare Tileset (.pxts)</option>
+                        <option value="png">{t('tileset.exportModal.typePng')}</option>
+                        <option value="pxts">{t('tileset.exportModal.typePxts')}</option>
                       </select>
                     </label>
 
@@ -1399,15 +1419,15 @@ export function TilesetPanel({
                             checked={exportIndividualPngs}
                             onChange={(e) => setExportIndividualPngs(e.target.checked)}
                           />
-                          <span>Individual PNGs (.zip)</span>
+                          <span>{t('tileset.exportModal.individualPngs')}</span>
                         </label>
 
                         <div className="tileset-export-stepper-row">
-                          <span>Size multiplier</span>
+                          <span>{t('tileset.exportModal.sizeMultiplier')}</span>
                           <div className="tileset-export-stepper">
                             <button
                               type="button"
-                              aria-label="Decrease size multiplier"
+                              aria-label={t('tileset.exportModal.decScale')}
                               onClick={() => setExportScale((s) => clampTilesetExportScale(s - 1))}
                             >
                               -
@@ -1415,7 +1435,7 @@ export function TilesetPanel({
                             <NumericInput
                               commitOnValidChange
                               data-testid="tileset-export-scale"
-                              aria-label="Size multiplier"
+                              aria-label={t('tileset.exportModal.sizeMultiplier')}
                               min={1}
                               max={16}
                               value={exportScale}
@@ -1423,7 +1443,7 @@ export function TilesetPanel({
                             />
                             <button
                               type="button"
-                              aria-label="Increase size multiplier"
+                              aria-label={t('tileset.exportModal.incScale')}
                               onClick={() => setExportScale((s) => clampTilesetExportScale(s + 1))}
                             >
                               +
@@ -1434,11 +1454,11 @@ export function TilesetPanel({
                         {!exportIndividualPngs ? (
                           <>
                             <div className="tileset-export-stepper-row">
-                              <span>Border padding</span>
+                              <span>{t('tileset.exportModal.borderPadding')}</span>
                               <div className="tileset-export-stepper">
                                 <button
                                   type="button"
-                                  aria-label="Decrease border padding"
+                                  aria-label={t('tileset.exportModal.decBorder')}
                                   onClick={() => setExportBorderPadding((p) => clampTilesetExportPadding(p - 1))}
                                 >
                                   -
@@ -1446,7 +1466,7 @@ export function TilesetPanel({
                                 <NumericInput
                                   commitOnValidChange
                                   data-testid="tileset-export-border-padding"
-                                  aria-label="Border padding"
+                                  aria-label={t('tileset.exportModal.borderPadding')}
                                   min={0}
                                   max={64}
                                   value={exportBorderPadding}
@@ -1454,7 +1474,7 @@ export function TilesetPanel({
                                 />
                                 <button
                                   type="button"
-                                  aria-label="Increase border padding"
+                                  aria-label={t('tileset.exportModal.incBorder')}
                                   onClick={() => setExportBorderPadding((p) => clampTilesetExportPadding(p + 1))}
                                 >
                                   +
@@ -1463,11 +1483,11 @@ export function TilesetPanel({
                             </div>
 
                             <div className="tileset-export-stepper-row">
-                              <span>Inner padding</span>
+                              <span>{t('tileset.exportModal.innerPadding')}</span>
                               <div className="tileset-export-stepper">
                                 <button
                                   type="button"
-                                  aria-label="Decrease inner padding"
+                                  aria-label={t('tileset.exportModal.decInner')}
                                   onClick={() => setExportInnerPadding((p) => clampTilesetExportPadding(p - 1))}
                                 >
                                   -
@@ -1475,7 +1495,7 @@ export function TilesetPanel({
                                 <NumericInput
                                   commitOnValidChange
                                   data-testid="tileset-export-inner-padding"
-                                  aria-label="Inner padding"
+                                  aria-label={t('tileset.exportModal.innerPadding')}
                                   min={0}
                                   max={64}
                                   value={exportInnerPadding}
@@ -1483,7 +1503,7 @@ export function TilesetPanel({
                                 />
                                 <button
                                   type="button"
-                                  aria-label="Increase inner padding"
+                                  aria-label={t('tileset.exportModal.incInner')}
                                   onClick={() => setExportInnerPadding((p) => clampTilesetExportPadding(p + 1))}
                                 >
                                   +
@@ -1509,12 +1529,29 @@ export function TilesetPanel({
                       )
                       const summaryText =
                         tiles.length === 0
-                          ? 'No tiles available to export'
+                          ? t('tileset.exportModal.emptySummary')
                           : exportFormat === 'pxts'
-                            ? `Native tileset (.pxts) · ${tiles.length} tile(s) · ${config.tileWidth}×${config.tileHeight} · ${arrangement === 'anywhere' ? 'Anywhere' : 'Packed'} (${resolvedCols} cols)`
+                            ? t('tileset.exportModal.pxtsSummary', {
+                                count: tiles.length,
+                                w: config.tileWidth,
+                                h: config.tileHeight,
+                                org: arrangement === 'anywhere' ? t('tileset.org.anywhere') : t('tileset.org.packed'),
+                                cols: resolvedCols,
+                              })
                             : exportIndividualPngs
-                              ? `${tiles.length} individual PNG(s) in ZIP · ${config.tileWidth * scale} × ${config.tileHeight * scale} px each (${scale}×)`
-                              : `Output preview: ${sheetDims.width} × ${sheetDims.height} px · ${sheetDims.columns}×${sheetDims.rows} grid (${tiles.length} tile(s))`
+                              ? t('tileset.exportModal.individualSummary', {
+                                  count: tiles.length,
+                                  w: config.tileWidth * scale,
+                                  h: config.tileHeight * scale,
+                                  scale,
+                                })
+                              : t('tileset.exportModal.sheetSummary', {
+                                  w: sheetDims.width,
+                                  h: sheetDims.height,
+                                  cols: sheetDims.columns,
+                                  rows: sheetDims.rows,
+                                  count: tiles.length,
+                                })
                       return (
                         <p className="panel-note tabular" data-testid="tileset-export-summary">
                           {summaryText}
@@ -1528,7 +1565,7 @@ export function TilesetPanel({
                         data-testid="tileset-export-cancel"
                         onClick={() => setExportModalOpen(false)}
                       >
-                        Cancel
+                        {t('common.cancel')}
                       </button>
                       <button
                         type="button"
@@ -1547,7 +1584,7 @@ export function TilesetPanel({
                           setExportModalOpen(false)
                         }}
                       >
-                        Export
+                        {t('tileset.exportModal.confirm')}
                       </button>
                     </div>
                   </div>
@@ -1570,16 +1607,16 @@ export function TilesetPanel({
                 className="export-dialog tileset-import-dialog bevel-panel"
                 role="dialog"
                 aria-modal="true"
-                aria-label="Import Tileset"
+                aria-label={t('tileset.importModal.aria')}
                 onClick={(e) => e.stopPropagation()}
               >
                 <header className="dock-head">
                   <Icon name="tiles" />
-                  <span>Import Tileset — {pendingImport.fileName}</span>
+                  <span>{t('tileset.importModal.title', { name: pendingImport.fileName })}</span>
                   <button
                     type="button"
                     className="mini-button"
-                    aria-label="Close tileset import"
+                    aria-label={t('tileset.importModal.close')}
                     onClick={() => setPendingImport(null)}
                   >
                     <Icon name="chevron" />
@@ -1603,7 +1640,7 @@ export function TilesetPanel({
                           <div className="tileset-export-stepper">
                             <button
                               type="button"
-                              aria-label="Decrease slice offset X"
+                              aria-label={t('tileset.extra.decOffsetX')}
                               onClick={() => setImportOffsetX((v) => clampImportOffset(v - 1))}
                             >
                               -
@@ -1611,7 +1648,7 @@ export function TilesetPanel({
                             <NumericInput
                               commitOnValidChange
                               data-testid="tileset-import-offset-x"
-                              aria-label="Slice offset X"
+                              aria-label={t('tileset.extra.offsetX')}
                               min={0}
                               max={4096}
                               value={importOffsetX}
@@ -1619,7 +1656,7 @@ export function TilesetPanel({
                             />
                             <button
                               type="button"
-                              aria-label="Increase slice offset X"
+                              aria-label={t('tileset.extra.incOffsetX')}
                               onClick={() => setImportOffsetX((v) => clampImportOffset(v + 1))}
                             >
                               +
@@ -1632,7 +1669,7 @@ export function TilesetPanel({
                           <div className="tileset-export-stepper">
                             <button
                               type="button"
-                              aria-label="Decrease slice offset Y"
+                              aria-label={t('tileset.extra.decOffsetY')}
                               onClick={() => setImportOffsetY((v) => clampImportOffset(v - 1))}
                             >
                               -
@@ -1640,7 +1677,7 @@ export function TilesetPanel({
                             <NumericInput
                               commitOnValidChange
                               data-testid="tileset-import-offset-y"
-                              aria-label="Slice offset Y"
+                              aria-label={t('tileset.extra.offsetY')}
                               min={0}
                               max={4096}
                               value={importOffsetY}
@@ -1648,7 +1685,7 @@ export function TilesetPanel({
                             />
                             <button
                               type="button"
-                              aria-label="Increase slice offset Y"
+                              aria-label={t('tileset.extra.incOffsetY')}
                               onClick={() => setImportOffsetY((v) => clampImportOffset(v + 1))}
                             >
                               +
@@ -1657,11 +1694,11 @@ export function TilesetPanel({
                         </label>
 
                         <label className="tileset-import-num-field">
-                          <span>Width</span>
+                          <span>{t('tileset.importModal.width')}</span>
                           <div className="tileset-export-stepper">
                             <button
                               type="button"
-                              aria-label="Decrease tile slice width"
+                              aria-label={t('tileset.importModal.width')}
                               onClick={() =>
                                 setImportTileWidth((v) => clampImportTileDim(v - 1, config.tileWidth))
                               }
@@ -1671,7 +1708,7 @@ export function TilesetPanel({
                             <NumericInput
                               commitOnValidChange
                               data-testid="tileset-import-width"
-                              aria-label="Tile slice width"
+                              aria-label={t('tileset.importModal.width')}
                               min={1}
                               max={256}
                               value={importTileWidth}
@@ -1679,7 +1716,7 @@ export function TilesetPanel({
                             />
                             <button
                               type="button"
-                              aria-label="Increase tile slice width"
+                              aria-label={t('tileset.importModal.width')}
                               onClick={() =>
                                 setImportTileWidth((v) => clampImportTileDim(v + 1, config.tileWidth))
                               }
@@ -1690,11 +1727,11 @@ export function TilesetPanel({
                         </label>
 
                         <label className="tileset-import-num-field">
-                          <span>Height</span>
+                          <span>{t('tileset.importModal.height')}</span>
                           <div className="tileset-export-stepper">
                             <button
                               type="button"
-                              aria-label="Decrease tile slice height"
+                              aria-label={t('tileset.importModal.height')}
                               onClick={() =>
                                 setImportTileHeight((v) => clampImportTileDim(v - 1, config.tileHeight))
                               }
@@ -1704,7 +1741,7 @@ export function TilesetPanel({
                             <NumericInput
                               commitOnValidChange
                               data-testid="tileset-import-height"
-                              aria-label="Tile slice height"
+                              aria-label={t('tileset.importModal.height')}
                               min={1}
                               max={256}
                               value={importTileHeight}
@@ -1712,7 +1749,7 @@ export function TilesetPanel({
                             />
                             <button
                               type="button"
-                              aria-label="Increase tile slice height"
+                              aria-label={t('tileset.importModal.height')}
                               onClick={() =>
                                 setImportTileHeight((v) => clampImportTileDim(v + 1, config.tileHeight))
                               }
@@ -1723,11 +1760,11 @@ export function TilesetPanel({
                         </label>
 
                         <label className="tileset-import-num-field">
-                          <span>Horizontal pad</span>
+                          <span>{t('tileset.importModal.horizPad')}</span>
                           <div className="tileset-export-stepper">
                             <button
                               type="button"
-                              aria-label="Decrease horizontal padding"
+                              aria-label={t('tileset.importModal.horizPad')}
                               onClick={() => setImportPadX((v) => clampImportOffset(v - 1))}
                             >
                               -
@@ -1735,7 +1772,7 @@ export function TilesetPanel({
                             <NumericInput
                               commitOnValidChange
                               data-testid="tileset-import-pad-x"
-                              aria-label="Horizontal padding"
+                              aria-label={t('tileset.importModal.horizPad')}
                               min={0}
                               max={256}
                               value={importPadX}
@@ -1743,7 +1780,7 @@ export function TilesetPanel({
                             />
                             <button
                               type="button"
-                              aria-label="Increase horizontal padding"
+                              aria-label={t('tileset.importModal.horizPad')}
                               onClick={() => setImportPadX((v) => clampImportOffset(v + 1))}
                             >
                               +
@@ -1752,11 +1789,11 @@ export function TilesetPanel({
                         </label>
 
                         <label className="tileset-import-num-field">
-                          <span>Vertical pad</span>
+                          <span>{t('tileset.importModal.vertPad')}</span>
                           <div className="tileset-export-stepper">
                             <button
                               type="button"
-                              aria-label="Decrease vertical padding"
+                              aria-label={t('tileset.importModal.vertPad')}
                               onClick={() => setImportPadY((v) => clampImportOffset(v - 1))}
                             >
                               -
@@ -1764,7 +1801,7 @@ export function TilesetPanel({
                             <NumericInput
                               commitOnValidChange
                               data-testid="tileset-import-pad-y"
-                              aria-label="Vertical padding"
+                              aria-label={t('tileset.importModal.vertPad')}
                               min={0}
                               max={256}
                               value={importPadY}
@@ -1772,7 +1809,7 @@ export function TilesetPanel({
                             />
                             <button
                               type="button"
-                              aria-label="Increase vertical padding"
+                              aria-label={t('tileset.importModal.vertPad')}
                               onClick={() => setImportPadY((v) => clampImportOffset(v + 1))}
                             >
                               +
@@ -1788,7 +1825,7 @@ export function TilesetPanel({
                           checked={importSkipDuplicates}
                           onChange={(e) => setImportSkipDuplicates(e.target.checked)}
                         />
-                        <span>Skip duplicate tiles</span>
+                        <span>{t('tileset.importModal.skipDupes')}</span>
                       </label>
 
                       <label className="check-row">
@@ -1798,7 +1835,7 @@ export function TilesetPanel({
                           checked={importSkipEmpty}
                           onChange={(e) => setImportSkipEmpty(e.target.checked)}
                         />
-                        <span>Skip empty tiles</span>
+                        <span>{t('tileset.importModal.skipEmpty')}</span>
                       </label>
 
                       {tiles.length > 0 ? (
@@ -1809,7 +1846,7 @@ export function TilesetPanel({
                             checked={importReplaceExisting}
                             onChange={(e) => setImportReplaceExisting(e.target.checked)}
                           />
-                          <span>Replace existing tileset ({tiles.length} tile(s))</span>
+                          <span>{t('tileset.importModal.replaceExisting', { count: tiles.length })}</span>
                         </label>
                       ) : null}
 
@@ -1818,8 +1855,15 @@ export function TilesetPanel({
                         const candidateCount = importSkipEmpty ? nonEmptyCount : sheetSlicePreview.cells.length
                         return (
                           <p className="panel-note tabular" data-testid="tileset-import-summary">
-                            {sheetSlicePreview.columns}×{sheetSlicePreview.rows} grid · {nonEmptyCount} non-empty tile(s) ({sheetSlicePreview.cells.length} cell(s)) · {sheetSlicePreview.tileWidth}×{sheetSlicePreview.tileHeight} px
-                            {candidateCount === 0 ? ' — Adjust slice bounds' : ''}
+                            {t('tileset.importModal.sheetSummary', {
+                              cols: sheetSlicePreview.columns,
+                              rows: sheetSlicePreview.rows,
+                              nonEmpty: nonEmptyCount,
+                              cells: sheetSlicePreview.cells.length,
+                              w: sheetSlicePreview.tileWidth,
+                              h: sheetSlicePreview.tileHeight,
+                            })}
+                            {candidateCount === 0 ? t('tileset.importModal.adjustBounds') : ''}
                           </p>
                         )
                       })()}
@@ -1830,7 +1874,7 @@ export function TilesetPanel({
                           data-testid="tileset-import-cancel"
                           onClick={() => setPendingImport(null)}
                         >
-                          Cancel
+                          {t('common.cancel')}
                         </button>
                         <button
                           type="button"
@@ -1863,7 +1907,7 @@ export function TilesetPanel({
                             setPendingImport(null)
                           }}
                         >
-                          Import
+                          {t('tileset.importModal.confirm')}
                         </button>
                       </div>
                     </div>
@@ -1882,7 +1926,7 @@ export function TilesetPanel({
                           checked={importSkipDuplicates}
                           onChange={(e) => setImportSkipDuplicates(e.target.checked)}
                         />
-                        <span>Skip duplicate tiles</span>
+                        <span>{t('tileset.importModal.skipDupes')}</span>
                       </label>
 
                       <label className="check-row">
@@ -1892,7 +1936,7 @@ export function TilesetPanel({
                           checked={importSkipEmpty}
                           onChange={(e) => setImportSkipEmpty(e.target.checked)}
                         />
-                        <span>Skip empty tiles</span>
+                        <span>{t('tileset.importModal.skipEmpty')}</span>
                       </label>
 
                       {tiles.length > 0 ? (
@@ -1903,7 +1947,7 @@ export function TilesetPanel({
                             checked={importReplaceExisting}
                             onChange={(e) => setImportReplaceExisting(e.target.checked)}
                           />
-                          <span>Replace existing tileset ({tiles.length} tile(s))</span>
+                          <span>{t('tileset.importModal.replaceExisting', { count: tiles.length })}</span>
                         </label>
                       ) : null}
 
@@ -1914,7 +1958,11 @@ export function TilesetPanel({
                         ).length
                         return (
                           <p className="panel-note tabular" data-testid="tileset-import-summary">
-                            {pendingImport.entries.length} tile image(s) · {first ? `${first.width}×${first.height}` : '0×0'} px · {nonEmpty} non-empty
+                            {t('tileset.importModal.batchSummary', {
+                              count: pendingImport.entries.length,
+                              dims: first ? `${first.width}×${first.height}` : '0×0',
+                              nonEmpty,
+                            })}
                           </p>
                         )
                       })()}
@@ -1925,7 +1973,7 @@ export function TilesetPanel({
                           data-testid="tileset-import-cancel"
                           onClick={() => setPendingImport(null)}
                         >
-                          Cancel
+                          {t('common.cancel')}
                         </button>
                         <button
                           type="button"
@@ -1944,14 +1992,21 @@ export function TilesetPanel({
                             setPendingImport(null)
                           }}
                         >
-                          Import
+                          {t('tileset.importModal.confirm')}
                         </button>
                       </div>
                     </div>
                   ) : pendingImport.kind === 'pxts-conflict' ? (
                     <div className="settings-group">
                       <p className="panel-note tabular" data-testid="tileset-import-summary">
-                        &ldquo;{pendingImport.tilesetName}&rdquo; uses {pendingImport.tileWidth}×{pendingImport.tileHeight} px tiles ({pendingImport.tileCount} tile(s)), while this layer uses {config.tileWidth}×{config.tileHeight} px.
+                        {t('tileset.importModal.conflictSummary', {
+                          name: pendingImport.tilesetName,
+                          w: pendingImport.tileWidth,
+                          h: pendingImport.tileHeight,
+                          count: pendingImport.tileCount,
+                          curW: config.tileWidth,
+                          curH: config.tileHeight,
+                        })}
                       </p>
                       <label className="check-row">
                         <input
@@ -1960,7 +2015,7 @@ export function TilesetPanel({
                           checked={importReplaceExisting}
                           onChange={(e) => setImportReplaceExisting(e.target.checked)}
                         />
-                        <span>Replace existing tileset and update layer tile size</span>
+                        <span>{t('tileset.importModal.conflictReplace')}</span>
                       </label>
                       <div className="tileset-export-actions">
                         <button
@@ -1968,7 +2023,7 @@ export function TilesetPanel({
                           data-testid="tileset-import-cancel"
                           onClick={() => setPendingImport(null)}
                         >
-                          Cancel
+                          {t('common.cancel')}
                         </button>
                         <button
                           type="button"
@@ -1986,7 +2041,7 @@ export function TilesetPanel({
                             setPendingImport(null)
                           }}
                         >
-                          Import
+                          {t('tileset.importModal.confirm')}
                         </button>
                       </div>
                     </div>
@@ -2010,18 +2065,22 @@ export function TilesetPanel({
                 className="export-dialog tileset-merge-dialog bevel-panel"
                 role="dialog"
                 aria-modal="true"
-                aria-label="Merge Tilesets"
+                aria-label={t('tileset.mergeModal.aria')}
                 onClick={(e) => e.stopPropagation()}
               >
                 <header className="dock-head">
                   <Icon name="tiles" />
                   <span>
-                    Merge into &ldquo;{tilesetName}&rdquo; ({config.tileWidth}×{config.tileHeight})
+                    {t('tileset.mergeModal.title', {
+                      name: tilesetName,
+                      w: config.tileWidth,
+                      h: config.tileHeight,
+                    })}
                   </span>
                   <button
                     type="button"
                     className="mini-button"
-                    aria-label="Close tileset merge"
+                    aria-label={t('tileset.mergeModal.close')}
                     onClick={() => setMergeModalOpen(false)}
                   >
                     <Icon name="chevron" />
@@ -2033,7 +2092,10 @@ export function TilesetPanel({
                     <div className="tileset-merge-list" data-testid="tileset-merge-list">
                       {mergeCandidates.length === 0 ? (
                         <p className="panel-note" data-testid="tileset-merge-empty">
-                          No other tilemap tilesets in this project. You can merge a matching {config.tileWidth}×{config.tileHeight} .pxts file below.
+                          {t('tileset.mergeModal.empty', {
+                            w: config.tileWidth,
+                            h: config.tileHeight,
+                          })}
                         </p>
                       ) : (
                         mergeCandidates.map((cand, idx) => {
@@ -2052,7 +2114,10 @@ export function TilesetPanel({
                               <div className="tileset-merge-item-main">
                                 <span className="tileset-merge-item-name">{cand.tilesetName}</span>
                                 <span className="tileset-merge-item-sub">
-                                  {cand.layerName} · {cand.tileCount} tile(s)
+                                  {t('tileset.mergeModal.tileCountSub', {
+                                    layer: cand.layerName,
+                                    count: cand.tileCount,
+                                  })}
                                 </span>
                               </div>
                               <span
@@ -2060,7 +2125,10 @@ export function TilesetPanel({
                               >
                                 {cand.compatible
                                   ? `${cand.tileWidth}×${cand.tileHeight}`
-                                  : `Incompatible · ${cand.tileWidth}×${cand.tileHeight}`}
+                                  : t('tileset.mergeModal.incompatible', {
+                                      w: cand.tileWidth,
+                                      h: cand.tileHeight,
+                                    })}
                               </span>
                             </button>
                           )
@@ -2075,7 +2143,7 @@ export function TilesetPanel({
                         checked={mergeSkipDuplicates}
                         onChange={(e) => setMergeSkipDuplicates(e.target.checked)}
                       />
-                      <span>Skip duplicate tiles</span>
+                      <span>{t('tileset.importModal.skipDupes')}</span>
                     </label>
 
                     <label className="check-row">
@@ -2085,7 +2153,7 @@ export function TilesetPanel({
                         checked={mergeSkipEmpty}
                         onChange={(e) => setMergeSkipEmpty(e.target.checked)}
                       />
-                      <span>Skip empty tiles</span>
+                      <span>{t('tileset.importModal.skipEmpty')}</span>
                     </label>
 
                     <div className="tileset-merge-pxts-row">
@@ -2095,7 +2163,7 @@ export function TilesetPanel({
                         accept=".pxts"
                         className="hidden-input"
                         data-testid="tileset-merge-pxts-input"
-                        aria-label="Merge from .pxts file"
+                        aria-label={t('tileset.mergeModal.fromPxts')}
                         onChange={(e) => {
                           const file = e.target.files?.[0]
                           e.target.value = ''
@@ -2113,7 +2181,7 @@ export function TilesetPanel({
                               setMergeModalOpen(false)
                             } catch (err) {
                               onNotify?.(
-                                err instanceof Error ? err.message : 'Failed to read .pxts file',
+                                err instanceof Error ? err.message : t('tileset.err.readPxtsFailed'),
                               )
                             }
                           })()
@@ -2124,14 +2192,23 @@ export function TilesetPanel({
                         data-testid="tileset-merge-pxts-btn"
                         onClick={() => mergePxtsInputRef.current?.click()}
                       >
-                        Merge from .pxts file...
+                        {t('tileset.mergeModal.fromPxts')}
                       </button>
                     </div>
 
                     <p className="panel-note tabular" data-testid="tileset-merge-summary">
                       {activeMergeCandidate !== null
-                        ? `Merge ${activeMergeCandidate.tileCount} tile(s) from "${activeMergeCandidate.tilesetName}" (${activeMergeCandidate.tileWidth}×${activeMergeCandidate.tileHeight}) into "${tilesetName}". Source tileset stays unchanged.`
-                        : `Only tilesets with matching ${config.tileWidth}×${config.tileHeight} tile size can be merged.`}
+                        ? t('tileset.mergeModal.summaryMatch', {
+                            count: activeMergeCandidate.tileCount,
+                            src: activeMergeCandidate.tilesetName,
+                            w: activeMergeCandidate.tileWidth,
+                            h: activeMergeCandidate.tileHeight,
+                            dst: tilesetName,
+                          })
+                        : t('tileset.mergeModal.summaryHint', {
+                            w: config.tileWidth,
+                            h: config.tileHeight,
+                          })}
                     </p>
 
                     <div className="tileset-export-actions">
@@ -2140,7 +2217,7 @@ export function TilesetPanel({
                         data-testid="tileset-merge-cancel"
                         onClick={() => setMergeModalOpen(false)}
                       >
-                        Cancel
+                        {t('common.cancel')}
                       </button>
                       <button
                         type="button"
@@ -2163,7 +2240,7 @@ export function TilesetPanel({
                           setMergeModalOpen(false)
                         }}
                       >
-                        Merge
+                        {t('tileset.mergeModal.confirm')}
                       </button>
                     </div>
                   </div>

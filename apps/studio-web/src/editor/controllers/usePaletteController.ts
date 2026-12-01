@@ -42,7 +42,10 @@ export function usePaletteController({
       return
     }
     if (res.document !== documentModel) {
-      commitDocument(res.document, `Added ${activeColor.toUpperCase()} to palette`)
+      commitDocument(
+        res.document,
+        translateActive('msg.addedColorToPalette', { hex: activeColor.toUpperCase() }),
+      )
     } else {
       notify(translateActive('msg.alreadyInPalette', { hex: activeColor.toUpperCase() }))
     }
@@ -53,7 +56,7 @@ export function usePaletteController({
     const colors = documentModel.palette.colors.filter((_, i) => i !== index)
     commitDocument(
       replaceDocumentPalette(documentModel, colors, { preservePlacement: true }),
-      'Removed palette color',
+      translateActive('msg.removedPaletteColor'),
     )
   }
 
@@ -67,7 +70,7 @@ export function usePaletteController({
         doc = reorderPaletteWithRemap(doc, currentIdx, targetIdx)
       }
     }
-    commitDocument(doc, `Sorted palette by ${mode}`)
+    commitDocument(doc, translateActive('msg.sortedPaletteBy', { mode }))
   }
 
   function handleBatchRemoveColors(indices: readonly number[]): void {
@@ -78,7 +81,7 @@ export function usePaletteController({
     const ensured = nextColors.length === 1 ? [nextColors[0]!, activeColor] : nextColors
     commitDocument(
       replaceDocumentPalette(documentModel, ensured, { preservePlacement: true }),
-      `Removed ${dropSet.size} palette swatch${dropSet.size > 1 ? 'es' : ''}`,
+      translateActive('msg.removedPaletteSwatches', { count: dropSet.size }),
     )
   }
 
@@ -86,7 +89,7 @@ export function usePaletteController({
     const content = documentModel.palette.colors.map((c) => c.replace('#', '')).join('\n')
     const blob = new Blob([content], { type: 'text/plain' })
     downloadBlob(blob, exportFilename(documentModel.meta.title, 'hex'))
-    notify(translateActive('msg.exportedHexPalette'))
+    notify(translateActive('msg.exportedHex'))
   }
 
   async function handleExportPalette(format: 'hex' | 'gpl' | 'pal' | 'png'): Promise<void> {
@@ -100,7 +103,7 @@ export function usePaletteController({
         new Blob([text], { type: 'text/plain' }),
         exportFilename(documentModel.meta.title, 'gpl'),
       )
-      notify(translateActive('msg.exportedGplPalette'))
+      notify(translateActive('msg.exportedGpl'))
       return
     }
     if (format === 'pal') {
@@ -109,7 +112,7 @@ export function usePaletteController({
         new Blob([text], { type: 'text/plain' }),
         exportFilename(documentModel.meta.title, 'pal'),
       )
-      notify(translateActive('msg.exportedPalPalette'))
+      notify(translateActive('msg.exportedPal'))
       return
     }
     const blob = await encodePalettePngBlob(documentModel.palette.colors)
@@ -124,12 +127,12 @@ export function usePaletteController({
       void file.arrayBuffer().then((buf) => {
         const cols = decodeAsepritePalette(new Uint8Array(buf))
         if (cols.length === 0) {
-          notify(translateActive('msg.noPaletteFoundIn', { name: file.name }))
+          notify(translateActive('msg.noPaletteFound', { name: file.name }))
           return
         }
         commitDocument(
           replaceDocumentPalette(documentModel, cols, { preservePlacement: false }),
-          `Imported ${baseName} palette`,
+          translateActive('msg.importedPaletteName', { name: baseName }),
         )
       })
       return
@@ -153,7 +156,7 @@ export function usePaletteController({
               : replaceDocumentPalette(documentModel, decoded.palette.colors, {
                   preservePlacement: false,
                 })
-          commitDocument(importedDoc, `Imported ${baseName} palette`)
+          commitDocument(importedDoc, translateActive('msg.importedPaletteName', { name: baseName }))
         } catch {
           notify(translateActive('msg.couldNotReadPalette', { name: file.name }))
         }
@@ -179,17 +182,17 @@ export function usePaletteController({
         const rgba = ctx.getImageData(0, 0, c.width, c.height).data
         const extracted = extractPaletteFromRgba(rgba, c.width, c.height, 256)
         if (extracted.length === 0) {
-          notify(translateActive('msg.noOpaqueColorsIn', { name: file.name }))
+          notify(translateActive('msg.noOpaqueColorsFound', { name: file.name }))
           return
         }
         commitDocument(
           replaceDocumentPalette(documentModel, extracted, { preservePlacement: false }),
-          `Extracted ${extracted.length} colors`,
+          translateActive('msg.extractedColorsCommit', { count: extracted.length }),
         )
       }
       img.onerror = () => {
         URL.revokeObjectURL(url)
-        notify(translateActive('msg.couldNotDecodeImage', { name: file.name }))
+        notify(translateActive('msg.decodeImageFailed', { name: file.name }))
       }
       img.src = url
       return
@@ -197,12 +200,12 @@ export function usePaletteController({
     void file.text().then((txt) => {
       const parsed = parsePaletteFileText(txt, file.name)
       if (parsed.length === 0) {
-        notify(translateActive('msg.noColorsFoundIn', { name: file.name }))
+        notify(translateActive('msg.noColorsFound', { name: file.name }))
         return
       }
       commitDocument(
         replaceDocumentPalette(documentModel, parsed, { preservePlacement: false }),
-        `Loaded ${baseName} palette`,
+        translateActive('msg.loadedPaletteCommit', { name: baseName }),
       )
     })
   }
@@ -210,7 +213,7 @@ export function usePaletteController({
   function handleLoadPalettePreset(presetColors: readonly string[], name: string): void {
     commitDocument(
       replaceDocumentPalette(documentModel, presetColors, { preservePlacement: false }),
-      `Loaded ${name} palette`,
+      translateActive('msg.loadedPaletteCommit', { name }),
     )
   }
 
@@ -226,12 +229,15 @@ export function usePaletteController({
   function handleReducePaletteColors(target: number): void {
     commitDocument(
       reduceDocumentPalette(documentModel, target),
-      `Reduced palette to ${target} colors`,
+      translateActive('msg.reducedPaletteCommit', { count: target }),
     )
   }
 
   function handleRemoveUnusedPaletteColors(): void {
-    commitDocument(removeUnusedPaletteColors(documentModel), 'Removed unused palette colors')
+    commitDocument(
+      removeUnusedPaletteColors(documentModel),
+      translateActive('msg.removedUnusedPalette'),
+    )
   }
 
   function handleClearPalette(): void {
@@ -239,7 +245,7 @@ export function usePaletteController({
       replaceDocumentPalette(documentModel, ['#ffffff', activeColor], {
         preservePlacement: false,
       }),
-      'Cleared palette swatches',
+      translateActive('msg.clearedPaletteSwatches'),
     )
   }
 
@@ -256,8 +262,8 @@ export function usePaletteController({
       updated,
       label ??
         (next.arrangement === 'anywhere'
-          ? `Palette placement: Anywhere (${next.columns} cols)`
-          : 'Palette placement: Packed'),
+          ? translateActive('msg.palettePlacementAnywhere', { cols: next.columns })
+          : translateActive('msg.palettePlacementPacked')),
     )
   }
 

@@ -281,7 +281,7 @@ export function SettingsModal({
       }
       const combo = shortcutFromKeyboardEvent(event)
       if (combo === null) {
-        onNotify?.('Press a letter, number, function, arrow, or punctuation key')
+        onNotify?.(t('settings.extra.pressValidKey'))
         return
       }
       const currentMap = resolveKeyboardShortcuts(prefs.keyboardShortcuts)
@@ -296,7 +296,10 @@ export function SettingsModal({
         const clearedLabel =
           SHORTCUT_DESCRIPTORS.find((d) => d.id === clearedActionId)?.label ?? clearedActionId
         onNotify?.(
-          `Assigned ${formatShortcutForDisplay(combo)} (cleared from ${clearedLabel})`,
+          t('settings.extra.assignedCleared', {
+            combo: formatShortcutForDisplay(combo),
+            label: clearedLabel,
+          }),
         )
       }
     }
@@ -379,7 +382,9 @@ export function SettingsModal({
                       <strong
                         className="artwork-stats-value tabular"
                         data-testid="stats-time-spent"
-                        title={`${resolvedStats.timeSpentSeconds} seconds`}
+                        title={t('settings.extra.statsSecondsTitle', {
+                          seconds: resolvedStats.timeSpentSeconds,
+                        })}
                       >
                         {formatTimeSpent(resolvedStats.timeSpentSeconds)}
                       </strong>
@@ -546,15 +551,16 @@ export function SettingsModal({
                         if (result.matched > 0) {
                           onUpdateCustomIcons?.(result.icons)
                           onUpdatePrefs({ iconPack: 'custom' })
-                          onNotify?.(
-                            `Imported ${result.matched} custom icon${result.matched === 1 ? '' : 's'}`,
-                          )
+                          onNotify?.(t('settings.iconPack.importedToast', { count: result.matched }))
                         }
                         const ignored = result.skipped + result.rejected
                         setIconPackStatus(
                           ignored > 0
-                            ? `${result.matched} imported (${ignored} skipped)`
-                            : `${result.matched} imported`,
+                            ? t('settings.iconPack.importedSkippedStatus', {
+                                matched: result.matched,
+                                ignored,
+                              })
+                            : t('settings.iconPack.importedStatus', { matched: result.matched }),
                         )
                       })()
                     }}
@@ -583,15 +589,16 @@ export function SettingsModal({
                         if (result.matched > 0) {
                           onUpdateCustomIcons?.(result.icons)
                           onUpdatePrefs({ iconPack: 'custom' })
-                          onNotify?.(
-                            `Imported ${result.matched} custom icon${result.matched === 1 ? '' : 's'}`,
-                          )
+                          onNotify?.(t('settings.iconPack.importedToast', { count: result.matched }))
                         }
                         const ignored = result.skipped + result.rejected
                         setIconPackStatus(
                           ignored > 0
-                            ? `${result.matched} imported (${ignored} skipped)`
-                            : `${result.matched} imported`,
+                            ? t('settings.iconPack.importedSkippedStatus', {
+                                matched: result.matched,
+                                ignored,
+                              })
+                            : t('settings.iconPack.importedStatus', { matched: result.matched }),
                         )
                       })()
                     }}
@@ -622,18 +629,23 @@ export function SettingsModal({
                             onUpdateCustomIcons?.(result.icons)
                             onUpdatePrefs({ iconPack: 'custom' })
                             onNotify?.(
-                              `Imported ${result.matched} custom icon${result.matched === 1 ? '' : 's'}`,
+                              t('settings.iconPack.importedToast', { count: result.matched }),
                             )
                           }
                           const ignored = result.skipped + result.rejected
                           setIconPackStatus(
                             ignored > 0
-                              ? `${result.matched} imported (${ignored} skipped)`
-                              : `${result.matched} imported`,
+                              ? t('settings.iconPack.importedSkippedStatus', {
+                                  matched: result.matched,
+                                  ignored,
+                                })
+                              : t('settings.iconPack.importedStatus', { matched: result.matched }),
                           )
                         } catch (err) {
                           const message =
-                            err instanceof Error ? err.message : 'Invalid custom icon archive'
+                            err instanceof Error
+                              ? err.message
+                              : t('settings.iconPack.invalidArchive')
                           setIconPackStatus(message)
                           onNotify?.(message)
                         }
@@ -651,7 +663,7 @@ export function SettingsModal({
                         new Blob([new Uint8Array(zipBytes)], { type: 'application/zip' }),
                         'pxlb-custom-icons.zip',
                       )
-                      onNotify?.('Exported custom icon pack ZIP')
+                      onNotify?.(t('settings.iconPack.exportedZipToast'))
                     }}
                   >
                     {t('settings.iconPack.exportZip')}
@@ -664,7 +676,7 @@ export function SettingsModal({
                       onUpdateCustomIcons?.({})
                       onUpdatePrefs({ iconPack: 'default' })
                       setIconPackStatus(null)
-                      onNotify?.('Custom icon pack reset')
+                      onNotify?.(t('settings.iconPack.resetToast'))
                     }}
                   >
                     {t('settings.iconPack.reset')}
@@ -716,9 +728,11 @@ export function SettingsModal({
                                 const dataUrl = await rasterizeIconFile(file)
                                 onUpdateCustomIcons?.({ ...customIcons, [name]: dataUrl })
                                 onUpdatePrefs({ iconPack: 'custom' })
-                                setIconPackStatus(`Updated ${name}`)
+                                setIconPackStatus(t('settings.extra.iconUpdated', { name }))
                               } catch {
-                                setIconPackStatus(`Could not load ${file.name}`)
+                                setIconPackStatus(
+                                  t('settings.extra.iconLoadFailed', { name: file.name }),
+                                )
                               }
                             })()
                           }}
@@ -739,7 +753,7 @@ export function SettingsModal({
                               const nextIcons = { ...customIcons }
                               delete nextIcons[name]
                               onUpdateCustomIcons?.(nextIcons)
-                              setIconPackStatus(`Cleared ${name}`)
+                              setIconPackStatus(t('settings.extra.iconCleared', { name }))
                             }}
                           >
                             {t('settings.iconPack.clear')}
@@ -791,10 +805,10 @@ export function SettingsModal({
                           onUpdateCustomUiFont?.(font)
                           onUpdatePrefs({ uiFontMode: 'custom' })
                           setUiFontStatus(`${font.name} (${font.fileName})`)
-                          onNotify?.(`Applied custom UI font: ${font.name}`)
+                          onNotify?.(t('settings.extra.uiFontApplied', { name: font.name }))
                         } catch (err) {
                           const message =
-                            err instanceof Error ? err.message : 'Invalid .ttf font file'
+                            err instanceof Error ? err.message : t('settings.extra.invalidTtf')
                           setUiFontStatus(message)
                           onNotify?.(message)
                         }
@@ -826,9 +840,9 @@ export function SettingsModal({
                           onUpdateCustomUiFont?.(result.font)
                           onUpdatePrefs({ uiFontMode: 'custom' })
                           setUiFontStatus(`${result.font.name} (${result.font.fileName})`)
-                          onNotify?.(`Applied custom UI font: ${result.font.name}`)
+                          onNotify?.(t('settings.extra.uiFontApplied', { name: result.font.name }))
                         } else {
-                          const message = result.error ?? 'No valid .ttf font found'
+                          const message = result.error ?? t('settings.extra.noValidFont')
                           setUiFontStatus(message)
                           onNotify?.(message)
                         }
@@ -843,7 +857,7 @@ export function SettingsModal({
                       onUpdateCustomUiFont?.(null)
                       onUpdatePrefs({ uiFontMode: 'default' })
                       setUiFontStatus(null)
-                      onNotify?.('Custom UI font reset')
+                      onNotify?.(t('settings.extra.uiFontReset'))
                     }}
                   >
                     {t('settings.uiFont.reset')}
@@ -887,8 +901,8 @@ export function SettingsModal({
                     className={`check-row ${!bottomDockActive ? 'disabled' : ''}`}
                     title={
                       bottomDockActive
-                        ? 'Expand the bottom timeline across the full screen width'
-                        : 'Available only when the layer panel is docked to Bottom'
+                        ? t('settings.timeline.expandedTitle')
+                        : t('settings.timeline.expandedBottomOnlyTitle')
                     }
                   >
                     <input
@@ -926,7 +940,9 @@ export function SettingsModal({
                     >
                       {BACKUP_INTERVAL_OPTIONS.map((minutes) => (
                         <option key={minutes} value={minutes}>
-                          {minutes === 1 ? '1 minute' : `${minutes} minutes`}
+                          {minutes === 1
+                            ? t('settings.backup.everyOneMin')
+                            : t('settings.backup.everyNMin', { minutes })}
                         </option>
                       ))}
                     </select>
@@ -990,7 +1006,10 @@ export function SettingsModal({
                     {t('settings.timelapseStorage')}
                     <span className="artwork-stats-inline-hint tabular" data-testid="settings-timelapse-usage">
                       {' '}
-                      ({timelapseStats.totalFrames}F &middot; {formatTimelapseBytes(timelapseStats.totalBytes)})
+                      {t('settings.extra.timelapseUsageParens', {
+                        frames: timelapseStats.totalFrames,
+                        size: formatTimelapseBytes(timelapseStats.totalBytes),
+                      })}
                     </span>
                   </span>
                   {onClearTimelapseStorage ? (
@@ -1032,7 +1051,7 @@ export function SettingsModal({
               </label>
               <label
                 className="check-row"
-                title="Start timeline frame numbers and tileset indices at 0 instead of 1"
+                title={t('settings.extra.indicesTitle')}
               >
                 <input
                   type="checkbox"
@@ -1084,7 +1103,9 @@ export function SettingsModal({
                         data-testid="settings-sync-file"
                         onClick={onSyncProjectFile}
                       >
-                        {syncedFileName ? `Sync: ${syncedFileName}` : t('settings.syncFile')}
+                        {syncedFileName
+                          ? t('settings.sync.activeFile', { name: syncedFileName })
+                          : t('settings.syncFile')}
                       </button>
                     ) : null}
                     {onSaveProjectCopy ? (
@@ -1208,7 +1229,7 @@ export function SettingsModal({
                 </label>
                 {colorMode === 'rgba8' && uniqueColorCount > 256 ? (
                   <p className="panel-note" data-testid="rgba-quantize-warning">
-                    This artwork uses {uniqueColorCount} unique colors; converting to Indexed quantizes to 256 palette colors.
+                    {t('settings.extra.rgbaQuantizeDetailed', { count: uniqueColorCount })}
                   </p>
                 ) : null}
               </div>
@@ -1368,7 +1389,11 @@ export function SettingsModal({
             </label>
             {(prefs.pressureCurve ?? 'linear') === 'custom' ? (
               <label className="select-row">
-                <span>Custom curve gamma ({(prefs.pressureCurveGamma ?? 1).toFixed(2)})</span>
+                <span>
+                  {t('settings.drawing.curveCustomGamma', {
+                    gamma: (prefs.pressureCurveGamma ?? 1).toFixed(2),
+                  })}
+                </span>
                 <input
                   type="range"
                   data-testid="settings-pressure-gamma"
@@ -1396,7 +1421,7 @@ export function SettingsModal({
               </button>
             ) : null}
             <p className="panel-note">
-              Shortcuts: B Brush · E Eraser · L Line · R Shape · S Select · G Fill · I Eyedropper · M Move · H Hand · [ ] Size · Q Quick Menu · Tab No-UI · Ctrl+Z/Y Undo/Redo
+              {t('settings.extra.drawingShortcutsNote')}
             </p>
           </div>
         ) : null}
@@ -1420,7 +1445,7 @@ export function SettingsModal({
               <NumericInput
                 min={0}
                 max={4}
-                aria-label="Onion skin backward frames"
+                aria-label={t('settings.onion.backwardCount')}
                 value={prefs.onionSkin.backward}
                 onCommit={(backward) =>
                   onUpdatePrefs({ onionSkin: { ...prefs.onionSkin, backward } })
@@ -1432,7 +1457,7 @@ export function SettingsModal({
               <NumericInput
                 min={0}
                 max={4}
-                aria-label="Onion skin forward frames"
+                aria-label={t('settings.onion.forwardCount')}
                 value={prefs.onionSkin.forward}
                 onCommit={(forward) =>
                   onUpdatePrefs({ onionSkin: { ...prefs.onionSkin, forward } })
@@ -1444,7 +1469,7 @@ export function SettingsModal({
               <NumericInput
                 min={10}
                 max={80}
-                aria-label="Onion skin opacity"
+                aria-label={t('settings.onion.opacityLabel')}
                 value={prefs.onionSkin.opacity}
                 onCommit={(opacity) =>
                   onUpdatePrefs({ onionSkin: { ...prefs.onionSkin, opacity } })
@@ -1455,7 +1480,7 @@ export function SettingsModal({
               <span>{t('settings.anim.backwardTint')}</span>
               <StudioColorField
                 testId="settings-onion-backward-color"
-                label="Backward onion tint color"
+                label={t('settings.extra.backwardTintAria')}
                 value={prefs.onionSkin.backwardColor ?? '#3b82f6'}
                 onChange={(backwardColor) =>
                   onUpdatePrefs({
@@ -1471,7 +1496,7 @@ export function SettingsModal({
               <span>{t('settings.anim.forwardTint')}</span>
               <StudioColorField
                 testId="settings-onion-forward-color"
-                label="Forward onion tint color"
+                label={t('settings.extra.forwardTintAria')}
                 value={prefs.onionSkin.forwardColor ?? '#22c55e'}
                 onChange={(forwardColor) =>
                   onUpdatePrefs({
@@ -1582,7 +1607,7 @@ export function SettingsModal({
             {modules.handyJoystickOpen ? (
               <div className="joystick-slot-config" data-testid="joystick-slot-config">
                 <p className="panel-note">
-                  Choose up to {JOYSTICK_SLOT_COUNT} joystick actions. Reset after reverts the action when you release it.
+                  {t('settings.extra.joystickSlotsNote', { count: JOYSTICK_SLOT_COUNT })}
                 </p>
                 {normalizeJoystickSlots(prefs.joystickSlots).map((slot, index) => {
                   const resetAfter = normalizeJoystickResetAfter(prefs.joystickResetAfter)[index] === true
@@ -1592,7 +1617,7 @@ export function SettingsModal({
                         <span>{t('settings.features.slot')} {index + 1}</span>
                         <select
                           data-testid={`joystick-slot-${index}`}
-                          aria-label={`Joystick slot ${index + 1}`}
+                          aria-label={t('settings.joystick.slotAria', { slot: index + 1 })}
                           value={slot ?? ''}
                           onChange={(e) => {
                             const next = [...normalizeJoystickSlots(prefs.joystickSlots)]
@@ -1615,7 +1640,7 @@ export function SettingsModal({
                         <input
                           type="checkbox"
                           data-testid={`joystick-reset-after-${index}`}
-                          aria-label={`Reset after slot ${index + 1}`}
+                          aria-label={t('settings.extra.joystickResetAfterAria', { slot: index + 1 })}
                           disabled={slot === null}
                           checked={slot !== null && resetAfter}
                           onChange={(e) => {
@@ -1662,7 +1687,7 @@ export function SettingsModal({
                 type="search"
                 className="shortcuts-search"
                 data-testid="shortcuts-search"
-                aria-label="Filter keyboard shortcuts"
+                aria-label={t('settings.extra.filterShortcutsAria')}
                 placeholder={t('settings.keyboard.searchPlaceholder')}
                 value={shortcutQuery}
                 onChange={(e) => setShortcutQuery(e.target.value)}
@@ -1672,7 +1697,7 @@ export function SettingsModal({
                   type="button"
                   className="button"
                   data-testid="open-shortcuts-reference"
-                  title="View complete default keyboard shortcut reference (?)"
+                  title={t('settings.extra.defaultsRefTitle')}
                   onClick={onOpenShortcutsReference}
                 >
                   {t('settings.keyboard.defaults')}
@@ -1685,7 +1710,7 @@ export function SettingsModal({
                 onClick={() => {
                   setCapturingActionId(null)
                   onUpdatePrefs({ keyboardShortcuts: {} })
-                  onNotify?.('Keyboard shortcuts reset to defaults')
+                  onNotify?.(t('settings.extra.shortcutsResetToast'))
                 }}
               >
                 {t('settings.keyboard.reset')}
@@ -1757,8 +1782,13 @@ export function SettingsModal({
                                 type="button"
                                 className="shortcut-clear-btn shortcut-restore-btn"
                                 data-testid={`shortcut-restore-${desc.id}`}
-                                aria-label={`Restore ${desc.label} default (${defaultDisplay})`}
-                                title={`Restore default (${defaultDisplay})`}
+                                aria-label={t('settings.extra.restoreDefaultAria', {
+                                  label: desc.label,
+                                  combo: defaultDisplay,
+                                })}
+                                title={t('settings.extra.restoreDefaultTitle', {
+                                  combo: defaultDisplay,
+                                })}
                                 onClick={() => {
                                   setCapturingActionId(null)
                                   const { nextMap, clearedActionId } = assignShortcutBinding(
@@ -1774,7 +1804,10 @@ export function SettingsModal({
                                       SHORTCUT_DESCRIPTORS.find((d) => d.id === clearedActionId)
                                         ?.label ?? clearedActionId
                                     onNotify?.(
-                                      `Restored ${defaultDisplay} (cleared from ${clearedLabel})`,
+                                      t('settings.extra.restoredCleared', {
+                                        combo: defaultDisplay,
+                                        label: clearedLabel,
+                                      }),
                                     )
                                   }
                                 }}
@@ -1786,7 +1819,9 @@ export function SettingsModal({
                               type="button"
                               className="shortcut-clear-btn"
                               data-testid={`shortcut-clear-${desc.id}`}
-                              aria-label={`Clear ${desc.label} shortcut`}
+                              aria-label={t('settings.keyboard.clearKeyAria', {
+                                label: desc.label,
+                              })}
                               disabled={binding === ''}
                               onClick={() => {
                                 setCapturingActionId(null)

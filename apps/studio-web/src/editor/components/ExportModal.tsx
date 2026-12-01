@@ -167,7 +167,7 @@ export function ExportModal({
       <div className="export-dialog bevel-panel" onClick={(e) => e.stopPropagation()}>
         <header className="dock-head">
           <Icon name="export" />
-          <span>Export Studio — {docTitle}</span>
+          <span>{t('export.extra.title', { title: docTitle })}</span>
           <button
             type="button"
             className="mini-button"
@@ -225,17 +225,21 @@ export function ExportModal({
               <label className="select-row">
                 <span>{t('export.format')}</span>
                 <select value={pngFormat} onChange={(e) => setPngFormat(e.target.value as ImageExportFormat)}>
-                  <option value="png">PNG (Lossless Alpha)</option>
-                  <option value="bmp">BMP (Bitmap)</option>
-                  <option value="jpeg">JPEG</option>
+                  <option value="png">{t('export.extra.fmtPng')}</option>
+                  <option value="bmp">{t('export.extra.fmtBmp')}</option>
+                  <option value="jpeg">{t('export.extra.fmtJpeg')}</option>
                 </select>
               </label>
               <label className="select-row">
-                <span>Pixel Scale (Nearest)</span>
+                <span>{t('export.extra.pixelScale')}</span>
                 <select value={pngScale} onChange={(e) => setPngScale(Number(e.target.value))}>
                   {[1, 2, 4, 8, 12, 16].map((s) => (
                     <option key={s} value={s}>
-                      {s}× ({docWidth * s} × {docHeight * s} px)
+                      {t('export.extra.scaleDim', {
+                        scale: s,
+                        w: docWidth * s,
+                        h: docHeight * s,
+                      })}
                     </option>
                   ))}
                 </select>
@@ -246,7 +250,7 @@ export function ExportModal({
                   checked={trimEdges}
                   onChange={(e) => setTrimEdges(e.target.checked)}
                 />
-                <span>Trim transparent borders</span>
+                <span>{t('export.trim')}</span>
               </label>
               <label className="check-row">
                 <input
@@ -256,8 +260,10 @@ export function ExportModal({
                   onChange={(e) => setSelectionOnly(e.target.checked)}
                 />
                 <span>
-                  Selection region only{' '}
-                  {selection !== null ? `(${selection.rect.width}×${selection.rect.height})` : '(none active)'}
+                  {t('export.extra.selectionRegion')}{' '}
+                  {selection !== null
+                    ? `(${selection.rect.width}×${selection.rect.height})`
+                    : t('export.extra.noneActive')}
                 </span>
               </label>
               {pngFormat === 'png' ? (
@@ -268,7 +274,7 @@ export function ExportModal({
                     checked={pngIndexed}
                     onChange={(e) => setPngIndexed(e.target.checked)}
                   />
-                  <span>Indexed Palette PNG (Color Type 3)</span>
+                  <span>{t('export.extra.indexedPlte')}</span>
                 </label>
               ) : null}
               <label className="check-row">
@@ -280,8 +286,13 @@ export function ExportModal({
                 <span>{t('export.watermark')}</span>
               </label>
               <p className="panel-note tabular">
-                Output preview: {trimEdges ? 'Auto-cropped · ' : ''}
-                {outPngW} × {outPngH} px {pngFormat.toUpperCase()}
+                {t('export.extra.previewLine', {
+                  label: t('export.previewLabel'),
+                  cropped: trimEdges ? t('export.extra.autoCropped') : '',
+                  w: outPngW,
+                  h: outPngH,
+                  format: pngFormat.toUpperCase(),
+                })}
               </p>
               <button
                 type="button"
@@ -298,7 +309,7 @@ export function ExportModal({
                   onClose()
                 }}
               >
-                Download Scaled {pngFormat.toUpperCase()}
+                {t('export.downloadScaled', { format: pngFormat.toUpperCase() })}
               </button>
               {onExportActiveLayerPng !== undefined ? (
                 <button
@@ -310,7 +321,7 @@ export function ExportModal({
                     onClose()
                   }}
                 >
-                  Download Active Layer Only PNG
+                  {t('export.downloadActiveLayer')}
                 </button>
               ) : null}
             </div>
@@ -319,25 +330,25 @@ export function ExportModal({
           {tab === 'sheet' ? (
             <div className="settings-group">
               <label className="select-row">
-                <span>Sheet Layout ({frameCount} frames)</span>
+                <span>{t('export.extra.sheetLayoutCount', { count: frameCount })}</span>
                 <select
                   data-testid="sheet-layout-select"
                   value={sheetLayout}
                   onChange={(e) => setSheetLayout(e.target.value as SpriteSheetLayout)}
                 >
-                  <option value="horizontal">Horizontal Strip</option>
-                  <option value="vertical">Vertical Strip</option>
-                  <option value="grid">Grid Matrix</option>
-                  <option value="packed">Packed (Trimmed Atlas)</option>
+                  <option value="horizontal">{t('export.layout.horizontal')}</option>
+                  <option value="vertical">{t('export.layout.vertical')}</option>
+                  <option value="grid">{t('export.layout.grid')}</option>
+                  <option value="packed">{t('export.extra.layoutPackedAtlas')}</option>
                 </select>
               </label>
               {sheetLayout === 'grid' ? (
                 <label className="select-row">
-                  <span>Columns</span>
+                  <span>{t('export.columns')}</span>
                   <NumericInput
                     min={1}
                     max={32}
-                    aria-label="Sprite sheet columns"
+                    aria-label={t('export.extra.colsAria')}
                     value={sheetColumns}
                     onCommit={setSheetColumns}
                   />
@@ -355,26 +366,26 @@ export function ExportModal({
                 </select>
               </label>
               <label className="select-row">
-                <span>Outer / Inner Spacing</span>
+                <span>{t('export.extra.outerInnerSpacing')}</span>
                 <div className="layer-props-pair">
                   <NumericInput
                     min={0}
                     max={32}
-                    aria-label="Outer spacing"
+                    aria-label={t('export.extra.outerSpacingAria')}
                     value={outerPadding}
                     onCommit={setOuterPadding}
                   />
                   <NumericInput
                     min={0}
                     max={32}
-                    aria-label="Inner spacing"
+                    aria-label={t('export.extra.innerSpacingAria')}
                     value={innerPadding}
                     onCommit={setInnerPadding}
                   />
                 </div>
               </label>
               <label className="select-row">
-                <span>Export Scale</span>
+                <span>{t('export.exportScale')}</span>
                 <select value={sheetScale} onChange={(e) => setSheetScale(Number(e.target.value))}>
                   {[1, 2, 4, 8].map((s) => (
                     <option key={s} value={s}>
@@ -389,20 +400,20 @@ export function ExportModal({
                   checked={sheetJson}
                   onChange={(e) => setSheetJson(e.target.checked)}
                 />
-                <span>Also download frame coordinates JSON</span>
+                <span>{t('export.includeJson')}</span>
               </label>
               {sheetJson ? (
                 <label className="select-row">
-                  <span>Metadata Format</span>
+                  <span>{t('export.metaFormat')}</span>
                   <select
                     data-testid="sheet-metadata-format"
                     value={sheetMetaFormat}
                     onChange={(e) => setSheetMetaFormat(e.target.value as SpriteSheetMetadataFormat)}
                   >
-                    <option value="pxlb">PXLB JSON</option>
-                    <option value="aseprite">Aseprite JSON Hash</option>
-                    <option value="unity">Unity Sprite JSON</option>
-                    <option value="godot">Godot SpriteFrames JSON</option>
+                    <option value="pxlb">{t('export.extra.metaPxlb')}</option>
+                    <option value="aseprite">{t('export.extra.metaAse')}</option>
+                    <option value="unity">{t('export.extra.metaUnity')}</option>
+                    <option value="godot">{t('export.extra.metaGodot')}</option>
                   </select>
                 </label>
               ) : null}
@@ -423,25 +434,25 @@ export function ExportModal({
                   onClose()
                 }}
               >
-                Download Sprite Sheet PNG
+                {t('export.downloadSheet')}
               </button>
               {onImportSpriteSheet ? (
                 <>
                   <hr className="menu-divider" />
                   <label className="select-row">
-                    <span>Import Slice Size (W × H)</span>
+                    <span>{t('export.importSliceSize')}</span>
                     <div className="layer-props-pair">
                       <NumericInput
                         min={4}
                         max={256}
-                        aria-label="Import slice width"
+                        aria-label={t('export.extra.sliceWidthAria')}
                         value={sliceW}
                         onCommit={setSliceW}
                       />
                       <NumericInput
                         min={4}
                         max={256}
-                        aria-label="Import slice height"
+                        aria-label={t('export.extra.sliceHeightAria')}
                         value={sliceH}
                         onCommit={setSliceH}
                       />
@@ -452,7 +463,7 @@ export function ExportModal({
                     className="full-width-btn"
                     onClick={() => sheetImportRef.current?.click()}
                   >
-                    Import Sprite Sheet as Frames...
+                    {t('export.importSheetBtn')}
                   </button>
                   <input
                     ref={sheetImportRef}
@@ -482,9 +493,9 @@ export function ExportModal({
                   value={gifFormat}
                   onChange={(e) => setGifFormat(e.target.value as AnimatedContainerFormat)}
                 >
-                  <option value="gif">GIF (.gif)</option>
-                  <option value="apng">APNG (.png)</option>
-                  <option value="mov">MOV (.mov)</option>
+                  <option value="gif">{t('export.extra.animFmtGif')}</option>
+                  <option value="apng">{t('export.extra.animFmtApng')}</option>
+                  <option value="mov">{t('export.extra.animFmtMov')}</option>
                 </select>
               </label>
               <label className="select-row">
@@ -496,7 +507,11 @@ export function ExportModal({
                 >
                   {[1, 2, 4, 6, 8].map((s) => (
                     <option key={s} value={s}>
-                      {s}× ({docWidth * s} × {docHeight * s} px)
+                      {t('export.extra.scaleDim', {
+                        scale: s,
+                        w: docWidth * s,
+                        h: docHeight * s,
+                      })}
                     </option>
                   ))}
                 </select>
@@ -519,14 +534,14 @@ export function ExportModal({
                   <NumericInput
                     min={1}
                     max={Math.max(1, frameCount)}
-                    aria-label="Animation from frame"
+                    aria-label={t('export.extra.animFromAria')}
                     value={Math.min(gifFrom, Math.max(1, frameCount))}
                     onCommit={setGifFrom}
                   />
                   <NumericInput
                     min={1}
                     max={Math.max(1, frameCount)}
-                    aria-label="Animation to frame"
+                    aria-label={t('export.extra.animToAria')}
                     value={Math.min(gifTo, Math.max(1, frameCount))}
                     onCommit={setGifTo}
                   />
@@ -542,10 +557,10 @@ export function ExportModal({
               </label>
               <p className="panel-note">
                 {gifFormat === 'gif'
-                  ? 'GIF89a, up to 256 colors, infinite loop. Delays follow the timeline in centiseconds.'
+                  ? t('export.extra.gifNote')
                   : gifFormat === 'apng'
-                    ? 'Lossless APNG saved as .png, infinite loop, full alpha. Other viewers show the first frame.'
-                    : 'QuickTime .mov, lossless 32-bit frames. Desktop players open it. Browsers usually cannot play this raw video.'}
+                    ? t('export.extra.apngNote')
+                    : t('export.extra.movNote')}
               </p>
               <button
                 type="button"
@@ -576,8 +591,16 @@ export function ExportModal({
             <div className="settings-group">
               <p className="panel-note tabular" data-testid="export-timelapse-meta">
                 {timelapseFrameCount > 0
-                  ? `Recorded stream: ${timelapseFrameCount} ${timelapseFrameCount === 1 ? 'frame' : 'frames'} · ${formatTimelapseBytes(timelapseByteLength)}`
-                  : 'No automatic frames stored yet — exports current 1-frame canvas snapshot.'}
+                  ? timelapseFrameCount === 1
+                    ? t('export.extra.tlRecordedSingle', {
+                        count: timelapseFrameCount,
+                        size: formatTimelapseBytes(timelapseByteLength),
+                      })
+                    : t('export.extra.tlRecordedPlural', {
+                        count: timelapseFrameCount,
+                        size: formatTimelapseBytes(timelapseByteLength),
+                      })
+                  : t('export.extra.tlEmptyNote')}
               </p>
               <label className="select-row">
                 <span>{t('export.format')}</span>
@@ -586,9 +609,9 @@ export function ExportModal({
                   value={timelapseFormat}
                   onChange={(e) => setTimelapseFormat(e.target.value as TimelapseVideoFormat)}
                 >
-                  <option value="mov">MOV (.mov · 24fps Video)</option>
-                  <option value="apng">APNG (.png · 24fps)</option>
-                  <option value="gif">GIF (.gif · 24fps)</option>
+                  <option value="mov">{t('export.extra.tlFmtMov')}</option>
+                  <option value="apng">{t('export.extra.tlFmtApng')}</option>
+                  <option value="gif">{t('export.extra.tlFmtGif')}</option>
                 </select>
               </label>
               <label className="select-row">
@@ -600,7 +623,7 @@ export function ExportModal({
                 >
                   {TIMELAPSE_SPEED_PRESETS.map((speed) => (
                     <option key={speed} value={String(speed)}>
-                      {speed === 1 ? '1× (24 fps)' : `${speed}×`}
+                      {speed === 1 ? t('export.extra.tlSpeed1x') : `${speed}×`}
                     </option>
                   ))}
                 </select>
@@ -614,7 +637,11 @@ export function ExportModal({
                 >
                   {[1, 2, 4, 6, 8].map((s) => (
                     <option key={s} value={s}>
-                      {s}× ({docWidth * s} × {docHeight * s} px)
+                      {t('export.extra.scaleDim', {
+                        scale: s,
+                        w: docWidth * s,
+                        h: docHeight * s,
+                      })}
                     </option>
                   ))}
                 </select>
@@ -629,13 +656,24 @@ export function ExportModal({
                 <span>{t('export.watermark')}</span>
               </label>
               <p className="panel-note tabular" data-testid="export-timelapse-preview">
-                Output: {timelapseSummary.outputFrames}{' '}
-                {timelapseSummary.outputFrames === 1 ? 'frame' : 'frames'} · 24 fps constant ·{' '}
-                {timelapseSummary.durationSeconds.toFixed(2)}s · {timelapseSummary.width} ×{' '}
-                {timelapseSummary.height} px {timelapseFormat.toUpperCase()}
+                {timelapseSummary.outputFrames === 1
+                  ? t('export.extra.tlOutputSingle', {
+                      count: timelapseSummary.outputFrames,
+                      sec: timelapseSummary.durationSeconds.toFixed(2),
+                      w: timelapseSummary.width,
+                      h: timelapseSummary.height,
+                      format: timelapseFormat.toUpperCase(),
+                    })
+                  : t('export.extra.tlOutputPlural', {
+                      count: timelapseSummary.outputFrames,
+                      sec: timelapseSummary.durationSeconds.toFixed(2),
+                      w: timelapseSummary.width,
+                      h: timelapseSummary.height,
+                      format: timelapseFormat.toUpperCase(),
+                    })}
               </p>
               <p className="panel-note">
-                Constant 24 fps playback. Repeats frames below 1× and skips frames above 1×.
+                {t('export.extra.tlPlaybackNote')}
               </p>
               <button
                 type="button"
@@ -659,7 +697,7 @@ export function ExportModal({
           {tab === 'backup' ? (
             <div className="settings-group">
               <p className="panel-note">
-                Save or restore full multi-layer, multi-frame `.pxlb.json`, `.px`, `.aseprite`, or `.psd` files.
+                {t('export.extra.backupIntro')}
               </p>
               <button
                 type="button"
@@ -669,7 +707,7 @@ export function ExportModal({
                   onClose()
                 }}
               >
-                Download .pxlb.json Project
+                {t('export.extra.downloadPxlbBtn')}
               </button>
               {onExportPx ? (
                 <button
@@ -681,7 +719,7 @@ export function ExportModal({
                     onClose()
                   }}
                 >
-                  Download .px (Pixquare Binary)
+                  {t('export.extra.downloadPxBtn')}
                 </button>
               ) : null}
               {onExportAseprite ? (
@@ -694,7 +732,7 @@ export function ExportModal({
                     onClose()
                   }}
                 >
-                  Download .aseprite
+                  {t('export.extra.downloadAseBtn')}
                 </button>
               ) : null}
               {onExportPsd ? (
@@ -707,7 +745,7 @@ export function ExportModal({
                     onClose()
                   }}
                 >
-                  Download .psd (Photoshop Layers)
+                  {t('export.extra.downloadPsdBtn')}
                 </button>
               ) : null}
               {onExportPxtl ? (
@@ -722,13 +760,21 @@ export function ExportModal({
                     }}
                   >
                     {timelapseFrameCount > 0
-                      ? 'Download .pxtl timelapse recording'
-                      : 'Download .pxtl timelapse snapshot'}
+                      ? t('export.extra.downloadPxtlRecBtn')
+                      : t('export.extra.downloadPxtlSnapBtn')}
                   </button>
                   <p className="panel-note tabular" data-testid="export-pxtl-meta">
                     {timelapseFrameCount > 0
-                      ? `Recorded stream: ${timelapseFrameCount} ${timelapseFrameCount === 1 ? 'frame' : 'frames'} · ${formatTimelapseBytes(timelapseByteLength)}`
-                      : 'No automatic frames stored yet — exports current 1-frame canvas snapshot.'}
+                      ? timelapseFrameCount === 1
+                        ? t('export.extra.tlRecordedSingle', {
+                            count: timelapseFrameCount,
+                            size: formatTimelapseBytes(timelapseByteLength),
+                          })
+                        : t('export.extra.tlRecordedPlural', {
+                            count: timelapseFrameCount,
+                            size: formatTimelapseBytes(timelapseByteLength),
+                          })
+                      : t('export.extra.tlEmptyNote')}
                   </p>
                 </>
               ) : null}
@@ -738,7 +784,7 @@ export function ExportModal({
                   className="full-width-btn"
                   onClick={() => pxtlInputRef.current?.click()}
                 >
-                  Read .pxtl timelapse...
+                  {t('export.extra.readPxtlBtn')}
                 </button>
               ) : null}
               <input
@@ -762,7 +808,7 @@ export function ExportModal({
                 className="full-width-btn"
                 onClick={() => importInputRef.current?.click()}
               >
-                Import .pxlb.json / .px / .aseprite / .psd...
+                {t('export.extra.importProjectBtn')}
               </button>
               <input
                 ref={importInputRef}

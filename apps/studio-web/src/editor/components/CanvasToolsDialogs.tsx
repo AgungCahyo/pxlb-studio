@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Guide, Id } from '@pxlb/document'
 import { Icon } from '../icons'
+import { useStudioText } from '../localeContext'
 import type { BrushMode, ShapeMode } from '../model'
 import { CANVAS_MIN_EDGE, canvasLimitMessage, canvasSizeWithinLimit, currentMaxCanvasEdge } from '../canvasLimits'
 import { NumericInput } from '../input/NumericInput'
@@ -29,6 +30,7 @@ export function CanvasResizeDialog({
   onApply,
   onClose,
 }: CanvasResizeDialogProps) {
+  const t = useStudioText()
   const [anchorX, setAnchorX] = useState<0 | 1 | 2>(1) // 0=left, 1=center, 2=right
   const [anchorY, setAnchorY] = useState<0 | 1 | 2>(1)
   const [lockAspect, setLockAspect] = useState(false)
@@ -120,19 +122,19 @@ export function CanvasResizeDialog({
       <div className="export-dialog bevel-panel" onClick={(e) => e.stopPropagation()}>
         <header className="dock-head">
           <Icon name="resize" />
-          <span>Resize Canvas ({currentWidth}×{currentHeight})</span>
-          <button type="button" className="mini-button" aria-label="Close resize dialog" onClick={onClose}>
+          <span>{t('resize.title', { w: currentWidth, h: currentHeight })}</span>
+          <button type="button" className="mini-button" aria-label={t('canvasTools.extra.closeResizeAria')} onClick={onClose}>
             <Icon name="chevron" />
           </button>
         </header>
         <div className="export-body">
           <div className="settings-group">
             <label className="select-row">
-              <span>Width (8..{maxEdge})</span>
+              <span>{t('canvasTools.extra.widthRange', { max: maxEdge })}</span>
               <input
                 {...widthField.inputProps}
                 data-testid="resize-width"
-                aria-label="Resize width"
+                aria-label={t('canvasTools.extra.resizeWidthAria')}
                 onBlur={() => {
                   widthField.inputProps.onBlur()
                   if (!lockAspect || currentWidth <= 0) return
@@ -147,11 +149,11 @@ export function CanvasResizeDialog({
               />
             </label>
             <label className="select-row">
-              <span>Height (8..{maxEdge})</span>
+              <span>{t('canvasTools.extra.heightRange', { max: maxEdge })}</span>
               <input
                 {...heightField.inputProps}
                 data-testid="resize-height"
-                aria-label="Resize height"
+                aria-label={t('canvasTools.extra.resizeHeightAria')}
                 onBlur={() => {
                   heightField.inputProps.onBlur()
                   if (!lockAspect || currentHeight <= 0) return
@@ -171,7 +173,7 @@ export function CanvasResizeDialog({
                 checked={lockAspect}
                 onChange={(e) => setLockAspect(e.target.checked)}
               />
-              <span>Lock aspect ratio</span>
+              <span>{t('resize.lockAspect')}</span>
             </label>
             <label className="check-row">
               <input
@@ -179,11 +181,16 @@ export function CanvasResizeDialog({
                 checked={rescale}
                 onChange={(e) => setRescale(e.target.checked)}
               />
-              <span>Rescale artwork pixels (Nearest-Neighbor)</span>
+              <span>{t('canvasTools.extra.rescalePixels')}</span>
             </label>
             {!rescale ? (
               <div className="select-row">
-                <span>Anchor ({offsetX >= 0 ? `+${offsetX}` : offsetX}, {offsetY >= 0 ? `+${offsetY}` : offsetY})</span>
+                <span>
+                  {t('canvasTools.extra.anchorXYTitle', {
+                    x: offsetX >= 0 ? `+${offsetX}` : offsetX,
+                    y: offsetY >= 0 ? `+${offsetY}` : offsetY,
+                  })}
+                </span>
                 <div className="anchor-grid-3x3">
                   {([0, 1, 2] as const).map((ay) =>
                     ([0, 1, 2] as const).map((ax) => (
@@ -191,7 +198,7 @@ export function CanvasResizeDialog({
                         key={`${ax}-${ay}`}
                         type="button"
                         className={anchorX === ax && anchorY === ay ? 'active' : ''}
-                        aria-label={`Anchor ${ax},${ay}`}
+                        aria-label={t('canvasTools.extra.anchorXYAria', { x: ax, y: ay })}
                         onClick={() => {
                           setAnchorX(ax)
                           setAnchorY(ay)
@@ -210,7 +217,7 @@ export function CanvasResizeDialog({
               data-testid="resize-apply"
               onClick={applyResize}
             >
-              Resize Canvas
+              {t('resize.submitBtn')}
             </button>
             {formError !== null || overLimit ? (
               <p className="panel-note" data-testid="resize-limit-error">
@@ -218,7 +225,7 @@ export function CanvasResizeDialog({
               </p>
             ) : (
               <p className="panel-note" data-testid="resize-size-limit">
-                Maximum on this device: {maxEdge}×{maxEdge}
+                {t('gallery.extra.maxDevice', { max: maxEdge })}
               </p>
             )}
           </div>
@@ -263,6 +270,7 @@ export function GuideLinesGridsDialog({
   onUpdatePerspectiveGuides,
   onClose,
 }: GuideLinesGridsDialogProps) {
+  const t = useStudioText()
   const [tab, setTab] = useState<'guides' | 'grids' | 'perspective'>('guides')
   const [newGuidePos, setNewGuidePos] = useState(Math.round(docWidth / 2))
 
@@ -278,20 +286,20 @@ export function GuideLinesGridsDialog({
       <div className="export-dialog bevel-panel" onClick={(e) => e.stopPropagation()}>
         <header className="dock-head">
           <Icon name="grid" />
-          <span>Guides &amp; Grids</span>
-          <button type="button" className="mini-button" aria-label="Close guides dialog" onClick={onClose}>
+          <span>{t('guides.title')}</span>
+          <button type="button" className="mini-button" aria-label={t('canvasTools.extra.closeGuidesAria')} onClick={onClose}>
             <Icon name="chevron" />
           </button>
         </header>
         <div className="settings-tabs">
           <button type="button" className={`settings-tab ${tab === 'guides' ? 'active' : ''}`} onClick={() => setTab('guides')}>
-            Guide Lines
+            {t('guides.tab.lines')}
           </button>
           <button type="button" className={`settings-tab ${tab === 'grids' ? 'active' : ''}`} onClick={() => setTab('grids')}>
-            Custom &amp; Iso Grids
+            {t('guides.tab.grids')}
           </button>
           <button type="button" className={`settings-tab ${tab === 'perspective' ? 'active' : ''}`} onClick={() => setTab('perspective')}>
-            Perspective
+            {t('guides.tab.perspective')}
           </button>
         </div>
         <div className="export-body">
@@ -303,34 +311,36 @@ export function GuideLinesGridsDialog({
                   checked={snapToGuides}
                   onChange={(e) => onToggleSnapToGuides(e.target.checked)}
                 />
-                <span>Snap Move &amp; Shape tools to guides</span>
+                <span>{t('guides.snap')}</span>
               </label>
               <div className="select-row">
-                <span>Add Guide at px</span>
+                <span>{t('guides.addAt')}</span>
                 <div className="color-chip-row">
                   <NumericInput
                     min={0}
                     max={Math.max(docWidth, docHeight)}
                     value={newGuidePos}
-                    aria-label="Guide position"
+                    aria-label={t('canvasTools.extra.guidePosAria')}
                     onCommit={setNewGuidePos}
                   />
                   <button type="button" onClick={() => onAddGuide('vertical', newGuidePos)}>
-                    + Vert
+                    {t('guides.addVert')}
                   </button>
                   <button type="button" onClick={() => onAddGuide('horizontal', newGuidePos)}>
-                    + Horiz
+                    {t('guides.addHoriz')}
                   </button>
                 </div>
               </div>
               <div className="guides-list">
                 {guides.length === 0 ? (
-                  <p className="panel-note">No guide lines added yet.</p>
+                  <p className="panel-note">{t('guides.noneLines')}</p>
                 ) : (
                   guides.map((g) => (
                     <div key={g.id} className="guide-row">
                       <span className="tabular">
-                        {g.orientation === 'vertical' ? `Vertical X = ${g.position}` : `Horizontal Y = ${g.position}`}
+                        {g.orientation === 'vertical'
+                          ? t('canvasTools.extra.guideVert', { pos: g.position })
+                          : t('canvasTools.extra.guideHoriz', { pos: g.position })}
                       </span>
                       <button type="button" className="mini-button" onClick={() => onRemoveGuide(g.id)}>
                         <Icon name="trash" />
@@ -350,41 +360,41 @@ export function GuideLinesGridsDialog({
                   checked={customGrid.enabled}
                   onChange={(e) => onUpdateCustomGrid({ ...customGrid, enabled: e.target.checked })}
                 />
-                <span>Custom Rectangular Grid</span>
+                <span>{t('guides.rectGrid')}</span>
               </label>
               <label className="select-row">
-                <span>Cell Size (W × H)</span>
+                <span>{t('canvasTools.extra.cellSizeWH')}</span>
                 <div className="layer-props-pair">
                   <NumericInput
                     min={2}
                     max={128}
                     value={customGrid.width}
-                    aria-label="Custom grid width"
+                    aria-label={t('canvasTools.extra.gridWidthAria')}
                     onCommit={(width) => onUpdateCustomGrid({ ...customGrid, width })}
                   />
                   <NumericInput
                     min={2}
                     max={128}
                     value={customGrid.height}
-                    aria-label="Custom grid height"
+                    aria-label={t('canvasTools.extra.gridHeightAria')}
                     onCommit={(height) => onUpdateCustomGrid({ ...customGrid, height })}
                   />
                 </div>
               </label>
               <label className="select-row">
-                <span>Offset (X, Y)</span>
+                <span>{t('canvasTools.extra.offsetXY')}</span>
                 <div className="layer-props-pair">
                   <NumericInput
                     min={0}
                     max={64}
-                    aria-label="Custom grid offset X"
+                    aria-label={t('canvasTools.extra.gridOffsetXAria')}
                     value={customGrid.offsetX}
                     onCommit={(offsetX) => onUpdateCustomGrid({ ...customGrid, offsetX })}
                   />
                   <NumericInput
                     min={0}
                     max={64}
-                    aria-label="Custom grid offset Y"
+                    aria-label={t('canvasTools.extra.gridOffsetYAria')}
                     value={customGrid.offsetY}
                     onCommit={(offsetY) => onUpdateCustomGrid({ ...customGrid, offsetY })}
                   />
@@ -397,14 +407,14 @@ export function GuideLinesGridsDialog({
                   checked={isometricGrid.enabled}
                   onChange={(e) => onUpdateIsometricGrid({ ...isometricGrid, enabled: e.target.checked })}
                 />
-                <span>Isometric Grid Overlay</span>
+                <span>{t('guides.isoGrid')}</span>
               </label>
               <label className="select-row">
-                <span>Isometric Spacing</span>
+                <span>{t('guides.isoSpacing')}</span>
                 <NumericInput
                   min={4}
                   max={64}
-                  aria-label="Isometric spacing"
+                  aria-label={t('canvasTools.extra.isoSpacingAria')}
                   value={isometricGrid.size}
                   onCommit={(size) => onUpdateIsometricGrid({ ...isometricGrid, size })}
                 />
@@ -420,10 +430,10 @@ export function GuideLinesGridsDialog({
                   checked={perspectiveGuides.enabled}
                   onChange={(e) => onUpdatePerspectiveGuides({ ...perspectiveGuides, enabled: e.target.checked })}
                 />
-                <span>Show Perspective Vanishing Lines</span>
+                <span>{t('guides.perspShow')}</span>
               </label>
               <label className="select-row">
-                <span>Ray Count ({perspectiveGuides.lineCount})</span>
+                <span>{t('canvasTools.extra.rayCountVal', { count: perspectiveGuides.lineCount })}</span>
                 <input
                   type="range"
                   min={4}
@@ -435,11 +445,11 @@ export function GuideLinesGridsDialog({
               <div className="guides-list">
                 {perspectiveGuides.points.map((pt, idx) => (
                   <div key={pt.id} className="guide-row">
-                    <span>Point {idx + 1}</span>
+                    <span>{t('guides.pointLabel', { n: idx + 1 })}</span>
                     <div className="layer-props-pair">
                       <NumericInput
                         integer={false}
-                        aria-label={`Perspective point ${idx + 1} X`}
+                        aria-label={t('canvasTools.extra.perspPtXAria', { n: idx + 1 })}
                         value={pt.x}
                         onCommit={(x) =>
                           onUpdatePerspectiveGuides({
@@ -452,7 +462,7 @@ export function GuideLinesGridsDialog({
                       />
                       <NumericInput
                         integer={false}
-                        aria-label={`Perspective point ${idx + 1} Y`}
+                        aria-label={t('canvasTools.extra.perspPtYAria', { n: idx + 1 })}
                         value={pt.y}
                         onCommit={(y) =>
                           onUpdatePerspectiveGuides({
@@ -498,7 +508,7 @@ export function GuideLinesGridsDialog({
                     })
                   }
                 >
-                  + Add Vanishing Point (max 3)
+                  {t('guides.addPoint')}
                 </button>
               ) : null}
             </div>
@@ -572,9 +582,12 @@ export function ToolPresetsPopover({
   onExportPxpc,
   onClose,
 }: ToolPresetsPopoverProps) {
+  const t = useStudioText()
+  const defaultCollection = t('canvasTools.extra.defaultCollection')
+  const ALL_COLLECTION = '__all__'
   const [name, setName] = useState('')
-  const [collectionDraft, setCollectionDraft] = useState('Default')
-  const [collectionFilter, setCollectionFilter] = useState('All')
+  const [collectionDraft, setCollectionDraft] = useState(defaultCollection)
+  const [collectionFilter, setCollectionFilter] = useState(ALL_COLLECTION)
   const [spacingMode, setSpacingMode] = useState<BrushSpacingMode>('continuous')
   const [spacingPx, setSpacingPx] = useState(4)
   const [tab, setTab] = useState<'presets' | 'brushes' | 'objects'>('presets')
@@ -583,16 +596,16 @@ export function ToolPresetsPopover({
 
   if (!open) return null
 
-  const brushCollections = ['All', ...Array.from(new Set(customBrushes.map((b) => b.collection || 'Default')))]
+  const brushCollections = [ALL_COLLECTION, ...Array.from(new Set(customBrushes.map((b) => b.collection || defaultCollection)))]
   const filteredBrushes =
-    collectionFilter === 'All'
+    collectionFilter === ALL_COLLECTION
       ? customBrushes
-      : customBrushes.filter((b) => (b.collection || 'Default') === collectionFilter)
-  const objCollections = ['All', ...Array.from(new Set(customObjects.map((o) => o.collection || 'Default')))]
+      : customBrushes.filter((b) => (b.collection || defaultCollection) === collectionFilter)
+  const objCollections = [ALL_COLLECTION, ...Array.from(new Set(customObjects.map((o) => o.collection || defaultCollection)))]
   const filteredObjects =
-    collectionFilter === 'All'
+    collectionFilter === ALL_COLLECTION
       ? customObjects
-      : customObjects.filter((o) => (o.collection || 'Default') === collectionFilter)
+      : customObjects.filter((o) => (o.collection || defaultCollection) === collectionFilter)
 
   return (
     <div
@@ -604,21 +617,21 @@ export function ToolPresetsPopover({
       <div className="export-dialog bevel-panel" onClick={(e) => e.stopPropagation()}>
         <header className="dock-head">
           <Icon name="preset" />
-          <span>Presets, Brushes &amp; Objects</span>
-          <button type="button" className="mini-button" aria-label="Close presets" onClick={onClose}>
+          <span>{t('presets.title')}</span>
+          <button type="button" className="mini-button" aria-label={t('canvasTools.extra.closePresetsAria')} onClick={onClose}>
             <Icon name="chevron" />
           </button>
         </header>
         <div className="settings-tabs">
           <button type="button" className={`settings-tab ${tab === 'presets' ? 'active' : ''}`} onClick={() => setTab('presets')}>
-            Presets
+            {t('presets.tab.presets')}
           </button>
           <button type="button" className={`settings-tab ${tab === 'brushes' ? 'active' : ''}`} onClick={() => setTab('brushes')}>
-            Brushes ({customBrushes.length})
+            {t('presets.tab.brushes', { count: customBrushes.length })}
           </button>
           {onCaptureCustomObject !== undefined ? (
             <button type="button" className={`settings-tab ${tab === 'objects' ? 'active' : ''}`} onClick={() => setTab('objects')}>
-              Objects ({customObjects.length})
+              {t('presets.tab.objects', { count: customObjects.length })}
             </button>
           ) : null}
         </div>
@@ -628,7 +641,7 @@ export function ToolPresetsPopover({
               <div className="select-row">
                 <input
                   type="text"
-                  placeholder="Preset name..."
+                  placeholder={t('canvasTools.extra.presetNamePlaceholder')}
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                 />
@@ -636,16 +649,16 @@ export function ToolPresetsPopover({
                   type="button"
                   className="button button-accent"
                   onClick={() => {
-                    onSaveCurrentPreset(name.trim() || `Preset ${presets.length + 1}`)
+                    onSaveCurrentPreset(name.trim() || t('canvasTools.extra.defaultPreset', { n: presets.length + 1 }))
                     setName('')
                   }}
                 >
-                  Save Current
+                  {t('presets.saveCurrent')}
                 </button>
               </div>
               <div className="guides-list">
                 {presets.length === 0 ? (
-                  <p className="panel-note">No saved tool presets yet.</p>
+                  <p className="panel-note">{t('presets.emptyPresets')}</p>
                 ) : (
                   presets.map((p) => (
                     <div key={p.id} className="guide-row">
@@ -673,35 +686,35 @@ export function ToolPresetsPopover({
               <div className="select-row">
                 <input
                   type="text"
-                  placeholder="Brush name..."
+                  placeholder={t('canvasTools.extra.brushNamePlaceholder')}
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                 />
                 <input
                   type="text"
-                  placeholder="Collection"
-                  aria-label="Brush collection"
+                  placeholder={t('canvasTools.extra.collectionPlaceholder')}
+                  aria-label={t('canvasTools.extra.brushCollectionAria')}
                   value={collectionDraft}
                   onChange={(e) => setCollectionDraft(e.target.value)}
                 />
               </div>
               <div className="select-row">
-                <span>Spacing</span>
+                <span>{t('presets.spacing')}</span>
                 <div className="layer-props-pair">
                   <select
-                    aria-label="Brush spacing mode"
+                    aria-label={t('canvasTools.extra.brushSpacingAria')}
                     data-testid="custom-brush-spacing-mode"
                     value={spacingMode}
                     onChange={(e) => setSpacingMode(e.target.value as BrushSpacingMode)}
                   >
-                    <option value="continuous">Continuous</option>
-                    <option value="aligned">Aligned</option>
+                    <option value="continuous">{t('presets.dither.continuous')}</option>
+                    <option value="aligned">{t('presets.dither.aligned')}</option>
                   </select>
                   {spacingMode === 'aligned' ? (
                     <NumericInput
                       min={1}
                       max={64}
-                      aria-label="Aligned spacing px"
+                      aria-label={t('canvasTools.extra.alignedSpacingAria')}
                       value={spacingPx}
                       onCommit={setSpacingPx}
                     />
@@ -712,35 +725,35 @@ export function ToolPresetsPopover({
                 type="button"
                 className="button button-accent full-width-btn"
                 onClick={() =>
-                  onCaptureCustomBrush(name.trim() || `Stamp ${customBrushes.length + 1}`, {
-                    collection: collectionDraft.trim() || 'Default',
+                  onCaptureCustomBrush(name.trim() || t('canvasTools.extra.defaultBrush', { n: customBrushes.length + 1 }), {
+                    collection: collectionDraft.trim() || defaultCollection,
                     spacingMode,
                     spacingPx,
                   })
                 }
               >
-                {canCaptureBrush ? 'Capture Brush from Selection' : 'Capture Brush from Active Cel'}
+                {canCaptureBrush ? t('canvasTools.extra.captureBrushSel') : t('canvasTools.extra.captureBrushCel')}
               </button>
               <div className="settings-inline-actions">
                 <select
-                  aria-label="Filter brush collection"
+                  aria-label={t('canvasTools.extra.filterBrushAria')}
                   value={collectionFilter}
                   onChange={(e) => setCollectionFilter(e.target.value)}
                 >
                   {brushCollections.map((c) => (
                     <option key={c} value={c}>
-                      {c}
+                      {c === ALL_COLLECTION ? t('common.all') : c}
                     </option>
                   ))}
                 </select>
                 {onImportPxbr ? (
                   <button type="button" onClick={() => pxbrInputRef.current?.click()}>
-                    Import .pxbr
+                    {t('presets.importPxbr')}
                   </button>
                 ) : null}
                 {onExportPxbr && customBrushes.length > 0 ? (
                   <button type="button" data-testid="export-pxbr-btn" onClick={onExportPxbr}>
-                    Export .pxbr
+                    {t('presets.exportPxbr')}
                   </button>
                 ) : null}
                 <input
@@ -759,7 +772,7 @@ export function ToolPresetsPopover({
               </div>
               <div className="guides-list">
                 {filteredBrushes.length === 0 ? (
-                  <p className="panel-note">Draw a sprite, optionally select it, and capture it as a stamp brush.</p>
+                  <p className="panel-note">{t('canvasTools.extra.brushCaptureHint')}</p>
                 ) : (
                   filteredBrushes.map((b) => (
                     <div key={b.id} className="guide-row">
@@ -773,7 +786,7 @@ export function ToolPresetsPopover({
                       >
                         <strong>{b.name}</strong>
                         <span className="tabular">
-                          {b.width}×{b.height} · {b.collection || 'Default'} · {b.spacingMode || 'continuous'}
+                          {b.width}×{b.height} · {b.collection || defaultCollection} · {(b.spacingMode || 'continuous') === 'aligned' ? t('presets.dither.aligned') : t('presets.dither.continuous')}
                         </span>
                       </button>
                       <button type="button" className="mini-button" onClick={() => onDeleteCustomBrush(b.id)}>
@@ -789,14 +802,14 @@ export function ToolPresetsPopover({
               <div className="select-row">
                 <input
                   type="text"
-                  placeholder="Object name..."
+                  placeholder={t('canvasTools.extra.objectNamePlaceholder')}
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                 />
                 <input
                   type="text"
-                  placeholder="Collection"
-                  aria-label="Object collection"
+                  placeholder={t('canvasTools.extra.collectionPlaceholder')}
+                  aria-label={t('canvasTools.extra.objectCollectionAria')}
                   value={collectionDraft}
                   onChange={(e) => setCollectionDraft(e.target.value)}
                 />
@@ -807,34 +820,34 @@ export function ToolPresetsPopover({
                 data-testid="capture-custom-object-btn"
                 onClick={() => {
                   onCaptureCustomObject?.(
-                    name.trim() || `Object ${customObjects.length + 1}`,
-                    collectionDraft.trim() || 'Default',
+                    name.trim() || t('canvasTools.extra.defaultObject', { n: customObjects.length + 1 }),
+                    collectionDraft.trim() || defaultCollection,
                   )
                   setName('')
                 }}
               >
-                {canCaptureBrush ? 'Capture Object from Selection' : 'Capture Object from Active Cel'}
+                {canCaptureBrush ? t('canvasTools.extra.captureObjSel') : t('canvasTools.extra.captureObjCel')}
               </button>
               <div className="settings-inline-actions">
                 <select
-                  aria-label="Filter object collection"
+                  aria-label={t('canvasTools.extra.filterObjectAria')}
                   value={collectionFilter}
                   onChange={(e) => setCollectionFilter(e.target.value)}
                 >
                   {objCollections.map((c) => (
                     <option key={c} value={c}>
-                      {c}
+                      {c === ALL_COLLECTION ? t('common.all') : c}
                     </option>
                   ))}
                 </select>
                 {onImportPxpc ? (
                   <button type="button" onClick={() => pxpcInputRef.current?.click()}>
-                    Import .pxpc
+                    {t('presets.importPxpc')}
                   </button>
                 ) : null}
                 {onExportPxpc && customObjects.length > 0 ? (
                   <button type="button" data-testid="export-pxpc-btn" onClick={onExportPxpc}>
-                    Export .pxpc
+                    {t('presets.exportPxpc')}
                   </button>
                 ) : null}
                 <input
@@ -853,7 +866,7 @@ export function ToolPresetsPopover({
               </div>
               <div className="guides-list">
                 {filteredObjects.length === 0 ? (
-                  <p className="panel-note">Capture reusable pixel art objects (.pxpc) to stamp them across frames or layers.</p>
+                  <p className="panel-note">{t('canvasTools.extra.objectCaptureHint')}</p>
                 ) : (
                   filteredObjects.map((o) => (
                     <div key={o.id} className="guide-row">

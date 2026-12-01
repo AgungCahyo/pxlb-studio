@@ -42,7 +42,7 @@ export function WorkspaceModals({
         type="file"
         accept="image/*"
         multiple
-        aria-label="Import reference images"
+        aria-label={t('workspace.extra.importRefAria')}
         onChange={(event) => {
           onAddReferenceFiles(event.target.files)
           event.target.value = ''
@@ -54,7 +54,7 @@ export function WorkspaceModals({
         className="hidden-input"
         type="file"
         accept="image/*,.gif"
-        aria-label="Import reference layer image or GIF"
+        aria-label={t('workspace.extra.importRefLayerAria')}
         onChange={(event) => {
           onReferenceLayerFileChange(event.target.files)
           event.target.value = ''
@@ -71,8 +71,10 @@ export function WorkspaceModals({
           <div className="recovery-modal-card bevel-panel">
             <h3>{t('recovery.heading')}</h3>
             <p>
-              Unsaved changes for <strong>{recoveryCandidate.title}</strong> were found from{' '}
-              {new Date(recoveryCandidate.updatedAt).toLocaleString()}.
+              {t('workspace.extra.recoveryText', {
+                title: recoveryCandidate.title,
+                time: new Date(recoveryCandidate.updatedAt).toLocaleString(),
+              })}
             </p>
             <div className="recovery-modal-actions">
               <button
@@ -105,10 +107,7 @@ export function WorkspaceModals({
         >
           <div className="recovery-modal-card bevel-panel">
             <h3>{t('sync.heading')}</h3>
-            <p>
-              <strong>{syncConflict.filename}</strong> was modified externally since your last sync.
-              Choose which version to keep.
-            </p>
+            <p>{t('workspace.extra.syncText', { filename: syncConflict.filename })}</p>
             <div className="recovery-modal-actions">
               <button
                 type="button"

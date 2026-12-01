@@ -13,6 +13,7 @@ import {
 } from '@pxlb/document'
 import { formatDisplayIndex } from '../config/workspaceDefaults'
 import { Icon } from '../icons'
+import { useStudioText } from '../localeContext'
 import { NumericInput } from '../input/NumericInput'
 import {
   flattenVisibleLayerTree,
@@ -359,6 +360,7 @@ export function TimelinePanel({
   onPasteCels,
   onDeleteCels,
 }: TimelinePanelProps) {
+  const t = useStudioText()
   const [editingLayerId, setEditingLayerId] = useState<Id | null>(null)
   const [nameDraft, setNameDraft] = useState('')
   const [multiSelect, setMultiSelect] = useState(false)
@@ -996,7 +998,7 @@ export function TimelinePanel({
         <div
           className="dock-height-handle"
           data-testid="dock-height-handle"
-          title="Drag to resize timeline & dock height (double-click to toggle size)"
+          title={t('timeline.extra.dragResizeHeightTitle')}
           onPointerDown={(e) => {
             e.stopPropagation()
             const panelHeight =
@@ -1041,7 +1043,7 @@ export function TimelinePanel({
         <div
           className={`dock-width-handle dock-width-handle-${dockPosition}`}
           data-testid="dock-width-handle"
-          title="Drag to resize layer panel width (double-click to toggle width)"
+          title={t('timeline.extra.dragResizeWidthTitle')}
           onPointerDown={(e) => {
             e.stopPropagation()
             const panelWidth =
@@ -1087,7 +1089,7 @@ export function TimelinePanel({
           if (!open) onToggleOpen()
         }}
       >
-        <span>{layerOnly ? 'Layers' : 'Timeline & Layers'}</span>
+        <span>{layerOnly ? t('timeline.titleLayers') : t('timeline.titleFull')}</span>
         <span className="panel-count" data-testid="layer-count">
           {documentModel.rootLayerIds.length}
         </span>
@@ -1101,9 +1103,9 @@ export function TimelinePanel({
           type="button"
           className="mini-button"
           data-testid="toggle-layers"
-          aria-label="Toggle layers panel"
+          aria-label={t('timeline.toggleAria')}
           aria-expanded={open}
-          title={open ? 'Collapse layers panel' : 'Expand layers panel'}
+          title={t('timeline.toggleAria')}
           onClick={(e) => {
             e.stopPropagation()
             onToggleOpen()
@@ -1121,8 +1123,8 @@ export function TimelinePanel({
                 type="button"
                 className="mini-tool-btn"
                 data-testid="add-layer"
-                title={canAddLayer ? 'Add regular layer' : 'Cel memory limit reached'}
-                aria-label="Add layer"
+                title={canAddLayer ? t('timeline.addLayer') : t('timeline.extra.celLimitShort')}
+                aria-label={t('timeline.addLayer')}
                 disabled={!canAddLayer}
                 onClick={() => onAddLayer('raster')}
               >
@@ -1132,8 +1134,8 @@ export function TimelinePanel({
                 type="button"
                 className={`mini-tool-btn ${newTypeMenuOpen ? 'active' : ''}`}
                 data-testid="add-layer-types"
-                title="Add Reference, Tilemap, Magic, or Group layer"
-                aria-label="New layer types"
+                title={t('timeline.newTypes')}
+                aria-label={t('timeline.newTypes')}
                 onClick={() => setNewTypeMenuOpen((v) => !v)}
               >
                 <Icon name="down" />
@@ -1142,12 +1144,8 @@ export function TimelinePanel({
                 type="button"
                 className="mini-tool-btn"
                 data-testid="add-group"
-                title={
-                  effectiveSelectedIds.length > 1 && groupableSelectedIds.length > 0
-                    ? 'Move selected layers into a new group'
-                    : 'Add new empty layer group'
-                }
-                aria-label="New group"
+                title={t('timeline.newGroup')}
+                aria-label={t('timeline.newGroup')}
                 onClick={() => {
                   if (effectiveSelectedIds.length > 1 && groupableSelectedIds.length > 0) {
                     onGroupLayers(groupableSelectedIds)
@@ -1164,8 +1162,8 @@ export function TimelinePanel({
               <button
                 type="button"
                 className="mini-tool-btn"
-                title="Duplicate selected layer(s)"
-                aria-label="Duplicate layer"
+                title={t('timeline.dupLayer')}
+                aria-label={t('timeline.dupLayer')}
                 disabled={!canAddLayer}
                 onClick={() => onDuplicateLayers(effectiveSelectedIds)}
               >
@@ -1177,12 +1175,12 @@ export function TimelinePanel({
                 data-testid="merge-layer-down"
                 title={
                   effectiveSelectedIds.length > 1
-                    ? 'Merge selected layers'
+                    ? t('layer.mergeSelected')
                     : canMergeGroup
-                      ? 'Merge group children into 1 layer'
-                      : 'Merge active layer down'
+                      ? t('layer.mergeGroup')
+                      : t('layer.mergeDown')
                 }
-                aria-label="Merge down"
+                aria-label={t('timeline.mergeDown')}
                 disabled={
                   effectiveSelectedIds.length > 1
                     ? mergeableSelectedCount < 2
@@ -1205,8 +1203,8 @@ export function TimelinePanel({
                 type="button"
                 className="mini-tool-btn"
                 data-testid="delete-layer"
-                title="Delete selected layer(s)"
-                aria-label="Delete"
+                title={t('timeline.deleteLayer')}
+                aria-label={t('timeline.deleteLayer')}
                 onClick={() => requestDeleteIds(effectiveSelectedIds)}
               >
                 <Icon name="trash" />
@@ -1216,8 +1214,8 @@ export function TimelinePanel({
                   type="button"
                   className="mini-tool-btn accent"
                   data-testid="paste-layers"
-                  title="Paste copied/cut layers"
-                  aria-label="Paste layers"
+                  title={t('timeline.pasteLayers')}
+                  aria-label={t('timeline.pasteLayers')}
                   onClick={onPasteLayers}
                 >
                   <Icon name="paste" />
@@ -1228,8 +1226,8 @@ export function TimelinePanel({
                 <select
                   className="layer-blend-select"
                   data-testid="layer-blend-select"
-                  aria-label="Active layer blend mode"
-                  title="Blend mode"
+                  aria-label={t('layerProps.blendMode')}
+                  title={t('layerProps.blendMode')}
                   value={activeLayer.blend}
                   onChange={(e) =>
                     onChangeLayerBlendMode(activeLayerId, e.target.value as LayerBlendMode)
@@ -1256,11 +1254,11 @@ export function TimelinePanel({
                   })
                 }}
               >
-                {multiSelect ? 'Done' : 'Select'}
+                {multiSelect ? t('common.done') : t('common.select')}
               </button>
 
               {multiSelect ? (
-                <label className="layer-select-all" title="Select / deselect all layers">
+                <label className="layer-select-all" title={t('common.all')}>
                   <input
                     type="checkbox"
                     data-testid="layer-select-all"
@@ -1276,15 +1274,15 @@ export function TimelinePanel({
                       }
                     }}
                   />
-                  <span>All</span>
+                  <span>{t('common.all')}</span>
                 </label>
               ) : null}
 
               <button
                 type="button"
                 className="mini-tool-btn"
-                title="Toggle all layers visibility"
-                aria-label="Toggle all visibility"
+                title={t('timeline.toggleAllVis')}
+                aria-label={t('timeline.toggleAllVis')}
                 onClick={onToggleAllVisibility}
               >
                 <Icon name="eye" />
@@ -1292,8 +1290,8 @@ export function TimelinePanel({
               <button
                 type="button"
                 className="mini-tool-btn"
-                title="Toggle all layers lock"
-                aria-label="Toggle all lock"
+                title={t('timeline.toggleAllLock')}
+                aria-label={t('timeline.toggleAllLock')}
                 onClick={onToggleAllLocked}
               >
                 <Icon name="lock" />
@@ -1306,8 +1304,8 @@ export function TimelinePanel({
                 type="button"
                 className="mini-tool-btn"
                 data-testid="first-frame"
-                title="First frame"
-                aria-label="First frame"
+                title={t('timeline.firstFrame')}
+                aria-label={t('timeline.firstFrame')}
                 onClick={() => onStepFrame('first')}
               >
                 <Icon name="first-frame" />
@@ -1316,8 +1314,8 @@ export function TimelinePanel({
                 type="button"
                 className="mini-tool-btn"
                 data-testid="prev-frame"
-                title="Previous frame"
-                aria-label="Previous frame"
+                title={t('timeline.prevFrame')}
+                aria-label={t('timeline.prevFrame')}
                 onClick={() => onStepFrame(-1)}
               >
                 <Icon name="left" />
@@ -1326,8 +1324,8 @@ export function TimelinePanel({
                 type="button"
                 className={`mini-tool-btn ${isPlaying ? 'active' : ''}`}
                 data-testid="play-animation"
-                title={isPlaying ? 'Pause animation' : 'Play animation'}
-                aria-label={isPlaying ? 'Pause animation' : 'Play animation'}
+                title={isPlaying ? t('timeline.pause') : t('timeline.play')}
+                aria-label={isPlaying ? t('timeline.pause') : t('timeline.play')}
                 onClick={onTogglePlay}
               >
                 <Icon name={isPlaying ? 'pause' : 'play'} />
@@ -1336,8 +1334,8 @@ export function TimelinePanel({
                 type="button"
                 className="mini-tool-btn"
                 data-testid="frame-scrub"
-                title="Drag left or right to scrub through frames"
-                aria-label="Scrub frames"
+                title={t('timeline.scrub')}
+                aria-label={t('timeline.scrub')}
                 style={{ cursor: 'ew-resize', touchAction: 'none' }}
                 onPointerDown={(e) => {
                   e.stopPropagation()
@@ -1374,8 +1372,8 @@ export function TimelinePanel({
                 type="button"
                 className="mini-tool-btn"
                 data-testid="next-frame"
-                title="Next frame"
-                aria-label="Next frame"
+                title={t('timeline.nextFrame')}
+                aria-label={t('timeline.nextFrame')}
                 onClick={() => onStepFrame(1)}
               >
                 <Icon name="right" />
@@ -1384,8 +1382,8 @@ export function TimelinePanel({
                 type="button"
                 className="mini-tool-btn"
                 data-testid="last-frame"
-                title="Last frame"
-                aria-label="Last frame"
+                title={t('timeline.lastFrame')}
+                aria-label={t('timeline.lastFrame')}
                 onClick={() => onStepFrame('last')}
               >
                 <Icon name="last-frame" />
@@ -1394,8 +1392,8 @@ export function TimelinePanel({
                 type="button"
                 className={`mini-tool-btn ${onionEnabled ? 'active' : ''}`}
                 data-testid="toggle-onion"
-                title="Toggle onion skin"
-                aria-label="Toggle onion skin"
+                title={t('timeline.onion')}
+                aria-label={t('timeline.onion')}
                 onClick={onToggleOnion}
               >
                 <Icon name="onion" />
@@ -1404,8 +1402,8 @@ export function TimelinePanel({
                 type="button"
                 className="mini-tool-btn"
                 data-testid="add-frame"
-                title={canAddFrame ? 'Add empty frame after selected frame(s)' : 'Cel memory limit reached'}
-                aria-label="Add frame"
+                title={canAddFrame ? t('timeline.extra.addFrameTitle') : t('timeline.extra.celLimitShort')}
+                aria-label={t('timeline.addFrame')}
                 disabled={!canAddFrame}
                 onClick={() => onAddFrames(effectiveSelectedFrameIds)}
               >
@@ -1415,8 +1413,8 @@ export function TimelinePanel({
                 type="button"
                 className="mini-tool-btn"
                 data-testid="duplicate-frame"
-                title="Duplicate selected frame(s)"
-                aria-label="Duplicate frame"
+                title={t('timeline.extra.dupFrameTitle')}
+                aria-label={t('timeline.dupFrame')}
                 disabled={!canAddFrame}
                 onClick={() => onDuplicateFrames(effectiveSelectedFrameIds)}
               >
@@ -1426,12 +1424,8 @@ export function TimelinePanel({
                 type="button"
                 className={`mini-tool-btn ${activeCel?.linkedFrom ? 'active' : ''}`}
                 data-testid="link-cel"
-                title={
-                  activeCel?.linkedFrom
-                    ? 'Unlink active cel from source'
-                    : 'Link active cel to previous frame'
-                }
-                aria-label={activeCel?.linkedFrom ? 'Unlink cel' : 'Link cel'}
+                title={activeCel?.linkedFrom ? t('timeline.unlinkCel') : t('timeline.linkCel')}
+                aria-label={activeCel?.linkedFrom ? t('timeline.unlinkCel') : t('timeline.linkCel')}
                 disabled={documentModel.frames.length < 2 || activeCel === null}
                 onClick={onToggleLinkActiveCel}
               >
@@ -1441,8 +1435,8 @@ export function TimelinePanel({
                 type="button"
                 className="mini-tool-btn"
                 data-testid="delete-frame"
-                title="Delete selected frame(s)"
-                aria-label="Delete frame"
+                title={t('timeline.extra.delFrameTitle')}
+                aria-label={t('timeline.deleteFrame')}
                 disabled={documentModel.frames.length <= 1}
                 onClick={() => onDeleteFrames(effectiveSelectedFrameIds)}
               >
@@ -1454,8 +1448,8 @@ export function TimelinePanel({
                   type="button"
                   className="mini-tool-btn accent"
                   data-testid="paste-frames"
-                  title="Paste copied/cut frame(s)"
-                  aria-label="Paste frames"
+                  title={t('timeline.extra.pasteFramesTitle')}
+                  aria-label={t('timeline.pasteFrames')}
                   onClick={() => onPasteFrames(documentModel.activeFrameId)}
                 >
                   <Icon name="paste" />
@@ -1467,8 +1461,8 @@ export function TimelinePanel({
                   type="button"
                   className="mini-tool-btn accent"
                   data-testid="paste-cels"
-                  title="Paste copied/cut cel(s)"
-                  aria-label="Paste cels"
+                  title={t('timeline.extra.pasteCelsTitle')}
+                  aria-label={t('timeline.pasteCels')}
                   onClick={() => onPasteCels(effectiveSelectedCels)}
                 >
                   <Icon name="paste" />
@@ -1490,10 +1484,10 @@ export function TimelinePanel({
                       })
                     }}
                   >
-                    {frameMultiSelect ? 'Done' : 'Select'}
+                    {frameMultiSelect ? t('common.done') : t('common.select')}
                   </button>
                   {frameMultiSelect ? (
-                    <label className="layer-select-all" title="Select / deselect all frames">
+                    <label className="layer-select-all" title={t('timeline.extra.selectAllFramesTitle')}>
                       <input
                         type="checkbox"
                         data-testid="frame-select-all"
@@ -1509,25 +1503,25 @@ export function TimelinePanel({
                           }
                         }}
                       />
-                      <span>All</span>
+                      <span>{t('common.all')}</span>
                     </label>
                   ) : null}
                 </div>
               ) : null}
 
               {activeFrame !== undefined ? (
-                <label className="frame-duration-label" title="Frame duration (ms)">
+                <label className="frame-duration-label" title={t('timeline.extra.frameDurationTitle')}>
                   <NumericInput
                     min={20}
                     max={5000}
                     step={10}
-                    aria-label="Frame duration ms"
+                    aria-label={t('layerDialog.extra.frameDurAria')}
                     value={activeFrame.durationMs}
                     onCommit={(durationMs) =>
                       onChangeFrameDuration(effectiveSelectedFrameIds, durationMs)
                     }
                   />
-                  <span>ms</span>
+                  <span>{t('layerDialog.extra.msUnit')}</span>
                 </label>
               ) : null}
             </div>
@@ -1537,7 +1531,7 @@ export function TimelinePanel({
           <div className="timeline-matrix">
             <div className="layer-column" style={{ position: 'relative' }}>
               <div className="matrix-header-cell">
-                <span>Layers</span>
+                <span>{t('timeline.layersCol')}</span>
                 {draggingLayerIds !== null ? (
                   <div className="layer-drag-dropboxes">
                     <div
@@ -1546,7 +1540,7 @@ export function TimelinePanel({
                       className={`layer-dropbox copy ${dropTarget?.kind === 'copy' ? 'over' : ''}`}
                     >
                       <Icon name="duplicate" />
-                      <span>Copy</span>
+                      <span>{t('common.copy')}</span>
                     </div>
                     <div
                       ref={cutBoxRef}
@@ -1554,7 +1548,7 @@ export function TimelinePanel({
                       className={`layer-dropbox cut ${dropTarget?.kind === 'cut' ? 'over' : ''}`}
                     >
                       <Icon name="cut" />
-                      <span>Cut</span>
+                      <span>{t('common.cut')}</span>
                     </div>
                   </div>
                 ) : null}
@@ -1622,7 +1616,7 @@ export function TimelinePanel({
                       {!base ? (
                         <span
                           className="layer-drag-grip"
-                          title="Drag to reorder, or drop onto Copy / Cut"
+                          title={t('timeline.extra.dragLayerTitle')}
                           onPointerDown={(e) => handleGripPointerDown(e, layerId)}
                           onPointerMove={handleGripPointerMove}
                           onPointerUp={handleGripPointerUp}
@@ -1640,7 +1634,7 @@ export function TimelinePanel({
                           type="checkbox"
                           className="layer-row-check"
                           checked={selected}
-                          aria-label={`Select ${layer.name}`}
+                          aria-label={t('timeline.extra.selectLayerAria', { name: layer.name })}
                           onClick={(e) => e.stopPropagation()}
                           onPointerDown={(e) => e.stopPropagation()}
                           onChange={() => {
@@ -1659,7 +1653,11 @@ export function TimelinePanel({
                         <button
                           type="button"
                           className="layer-flag"
-                          aria-label={`${layer.collapsed ? 'Expand' : 'Collapse'} ${layer.name}`}
+                          aria-label={
+                            layer.collapsed
+                              ? t('timeline.extra.expandLayerAria', { name: layer.name })
+                              : t('timeline.extra.collapseLayerAria', { name: layer.name })
+                          }
                           onPointerDown={(e) => e.stopPropagation()}
                           onClick={(e) => {
                             e.stopPropagation()
@@ -1671,7 +1669,10 @@ export function TimelinePanel({
                       ) : null}
 
                       {layer.kind !== 'raster' ? (
-                        <span className="layer-kind-icon" title={`${layer.kind} layer`}>
+                        <span
+                          className="layer-kind-icon"
+                          title={t('timeline.extra.layerKindTitle', { kind: layer.kind })}
+                        >
                           <Icon
                             name={
                               layer.kind === 'group'
@@ -1690,7 +1691,11 @@ export function TimelinePanel({
                         type="button"
                         className="layer-visibility"
                         data-testid={`layer-visibility-${visualIndex}`}
-                        aria-label={`${layer.visible ? 'Hide' : 'Show'} ${layer.name}`}
+                        aria-label={
+                          layer.visible
+                            ? t('timeline.extra.hideLayerAria', { name: layer.name })
+                            : t('timeline.extra.showLayerAria', { name: layer.name })
+                        }
                         onPointerDown={(e) => e.stopPropagation()}
                         onClick={(event) => {
                           event.stopPropagation()
@@ -1707,13 +1712,15 @@ export function TimelinePanel({
                       <button
                         type="button"
                         className={`layer-flag ${inheritedLocked ? 'active' : ''}`}
-                        aria-label={`${layer.locked ? 'Unlock' : 'Lock'} ${layer.name}`}
+                        aria-label={
+                          layer.locked
+                            ? t('timeline.extra.unlockLayerAria', { name: layer.name })
+                            : t('timeline.extra.lockLayerAria', { name: layer.name })
+                        }
                         title={
-                          inheritedLocked && !layer.locked
-                            ? 'Locked by parent group'
-                            : layer.locked
-                              ? 'Unlock layer'
-                              : 'Lock layer'
+                          layer.locked
+                            ? t('timeline.extra.unlockLayerAria', { name: layer.name })
+                            : t('timeline.extra.lockLayerAria', { name: layer.name })
                         }
                         onPointerDown={(e) => e.stopPropagation()}
                         onClick={(event) => {
@@ -1732,11 +1739,15 @@ export function TimelinePanel({
                         <button
                           type="button"
                           className={`layer-flag ${!base && layer.alphaLock ? 'active' : ''} ${base ? 'disabled-flag' : ''}`}
-                          aria-label={base ? 'Alpha lock unavailable on base layer' : `Alpha lock ${layer.name}`}
+                          aria-label={
+                            base
+                              ? t('timeline.extra.alphaBaseAria')
+                              : t('timeline.extra.alphaLayerAria', { name: layer.name })
+                          }
                           title={
                             base
-                              ? 'Alpha lock is disabled on Paper Base layer'
-                              : 'Alpha lock (preserve transparent pixels)'
+                              ? t('timeline.extra.alphaBaseAria')
+                              : t('timeline.extra.alphaLayerAria', { name: layer.name })
                           }
                           disabled={base}
                           onPointerDown={(e) => e.stopPropagation()}
@@ -1754,13 +1765,9 @@ export function TimelinePanel({
                           type="button"
                           className={`layer-autolink-btn ${layer.linkOnDuplicate ? 'active' : ''}`}
                           data-testid={`layer-autolink-${visualIndex}`}
-                          aria-label={`Link cels on duplicate for ${layer.name}`}
+                          aria-label={t('timeline.extra.linkDupAria', { name: layer.name })}
                           aria-pressed={Boolean(layer.linkOnDuplicate)}
-                          title={
-                            layer.linkOnDuplicate
-                              ? 'Auto-link new cels when duplicating frame (ON)'
-                              : 'Auto-link new cels when duplicating frame (OFF)'
-                          }
+                          title={t('timeline.extra.linkDupAria', { name: layer.name })}
                           onPointerDown={(e) => e.stopPropagation()}
                           onClick={(event) => {
                             event.stopPropagation()
@@ -1809,7 +1816,7 @@ export function TimelinePanel({
                         ) : (
                           <span
                             className="layer-name"
-                            title="Double-click to rename · Tap active row for menu"
+                            title={t('timeline.extra.rowHintTitle')}
                             onDoubleClick={(e) => {
                               e.stopPropagation()
                               setEditingLayerId(layerId)
@@ -1823,7 +1830,7 @@ export function TimelinePanel({
                           <span
                             className="layer-mask-badge cropping"
                             data-testid={`layer-mask-badge-${visualIndex}`}
-                            title="Cropping Mask (alpha-only crop to layer below)"
+                            title={t('timeline.extra.cropBadgeTitle')}
                           >
                             CROP
                           </span>
@@ -1831,7 +1838,7 @@ export function TimelinePanel({
                           <span
                             className="layer-mask-badge clipping"
                             data-testid={`layer-mask-badge-${visualIndex}`}
-                            title="Clipping Mask (clipped to layer below)"
+                            title={t('timeline.extra.clipBadgeTitle')}
                           >
                             CLIP
                           </span>
@@ -1839,7 +1846,7 @@ export function TimelinePanel({
                           <span
                             className="layer-mask-badge group-mask"
                             data-testid={`layer-mask-badge-${visualIndex}`}
-                            title="Group as Mask"
+                            title={t('timeline.extra.groupMaskBadgeTitle')}
                           >
                             MASK
                           </span>
@@ -1858,7 +1865,7 @@ export function TimelinePanel({
                           type="button"
                           className="mini-button"
                           data-testid={`layer-up-${visualIndex}`}
-                          aria-label={`Move ${layer.name} up`}
+                          aria-label={t('timeline.extra.moveUpAria', { name: layer.name })}
                           disabled={base || siblingIndex >= siblings.length - 1}
                           onPointerDown={(e) => e.stopPropagation()}
                           onClick={(event) => {
@@ -1872,7 +1879,7 @@ export function TimelinePanel({
                           type="button"
                           className="mini-button"
                           data-testid={`layer-down-${visualIndex}`}
-                          aria-label={`Move ${layer.name} down`}
+                          aria-label={t('timeline.extra.moveDownAria', { name: layer.name })}
                           disabled={
                             base ||
                             (layer.parentId === null ? siblingIndex <= 1 : siblingIndex <= 0)
@@ -1902,7 +1909,7 @@ export function TimelinePanel({
                     className={`layer-dropbox copy ${timelineDropTarget === 'copy' ? 'over' : ''}`}
                   >
                     <Icon name="duplicate" />
-                    <span>Copy {draggingFrameIds !== null ? 'Frame' : 'Cel'}</span>
+                    <span>{draggingFrameIds !== null ? t('timeline.copyFrame') : t('timeline.copyCel')}</span>
                   </div>
                   <div
                     ref={timelineCutBoxRef}
@@ -1910,7 +1917,7 @@ export function TimelinePanel({
                     className={`layer-dropbox cut ${timelineDropTarget === 'cut' ? 'over' : ''}`}
                   >
                     <Icon name="cut" />
-                    <span>Cut {draggingFrameIds !== null ? 'Frame' : 'Cel'}</span>
+                    <span>{draggingFrameIds !== null ? t('timeline.cutFrame') : t('timeline.cutCel')}</span>
                   </div>
                 </div>
               ) : null}
@@ -1934,7 +1941,11 @@ export function TimelinePanel({
                           width: `${spanCols * FRAME_COL_PX - 2}px`,
                           backgroundColor: tag.color,
                         }}
-                        title={`${tag.label} (Frames ${formatDisplayIndex(tag.start, indicesStartAtZero)}-${formatDisplayIndex(tag.end, indicesStartAtZero)}) · Tap to loop, tap again to edit`}
+                        title={t('timeline.extra.tagBarTitle', {
+                          label: tag.label,
+                          from: formatDisplayIndex(tag.start, indicesStartAtZero),
+                          to: formatDisplayIndex(tag.end, indicesStartAtZero),
+                        })}
                         onClick={() => {
                           if (isActiveTag) {
                             setEditingTagId(tag.id)
@@ -2019,7 +2030,10 @@ export function TimelinePanel({
                           type="button"
                           data-testid={`cel-cell-${visualIndex}-${fIdx}`}
                           className={`cel-cell ${isCurrent ? 'active' : ''} ${isMultiCel ? 'multi-selected' : ''} ${info.filled ? 'filled' : ''} ${info.opacity < 100 ? 'cel-opacity-tint' : ''}`}
-                          aria-label={`Cel ${documentModel.layers[row.layerId]?.name ?? ''} ${frame.name}`}
+                          aria-label={t('timeline.extra.celAria', {
+                            layer: documentModel.layers[row.layerId]?.name ?? '',
+                            frame: frame.name,
+                          })}
                           onPointerDown={(e) => handleCelPointerDown(e, coord)}
                           onPointerMove={handleCelPointerMove}
                           onPointerUp={handleCelPointerUp}

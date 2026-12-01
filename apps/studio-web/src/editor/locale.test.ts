@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_PREFS, normalizeWorkspacePrefs } from './config/workspaceDefaults'
 import {
+  CATALOGS,
   STUDIO_LOCALES,
   STUDIO_MESSAGE_IDS,
   normalizeUiLanguage,
@@ -40,10 +41,14 @@ describe('UIW-LOC-001 in-app language switcher', () => {
   })
 
   it('translates every catalog message key across all fourteen languages', () => {
-    expect(STUDIO_MESSAGE_IDS.length).toBeGreaterThan(200)
+    expect(STUDIO_MESSAGE_IDS.length).toBeGreaterThan(2000)
     for (const entry of STUDIO_LOCALES) {
+      const catalog = CATALOGS[entry.id]
+      expect(catalog, `Missing catalog for ${entry.id}`).toBeDefined()
       for (const id of STUDIO_MESSAGE_IDS) {
-        expect(translate(entry.id, id).trim().length, `${entry.id}:${id}`).toBeGreaterThan(0)
+        const val = catalog[id]
+        expect(val, `Missing direct key in catalog ${entry.id}:${id}`).toBeDefined()
+        expect(val.trim().length, `Empty message in ${entry.id}:${id}`).toBeGreaterThan(0)
       }
     }
     expect(translate('id', 'settings.tab.general')).toBe('Umum')

@@ -36,7 +36,6 @@ import {
 import { commitWorkingBuffer, type WorkingPixelBuffer } from '@pxlb/engine'
 import type { EditorHistory } from '../history'
 import {
-  CEL_LIMIT_MESSAGE,
   canAddCelLayer,
   celLimitMessage,
   celMemoryWithinBudget,
@@ -126,20 +125,20 @@ export function useLayerController({
     }
     const labelPrefix =
       kind === 'group'
-        ? 'Group'
+        ? translateActive('msg.layerPrefix.group')
         : kind === 'reference'
-          ? 'Reference'
+          ? translateActive('msg.layerPrefix.reference')
           : kind === 'tilemap'
-            ? 'Tilemap'
+            ? translateActive('msg.layerPrefix.tilemap')
             : kind === 'magic'
-              ? 'Magic'
-              : 'Layer'
+              ? translateActive('msg.layerPrefix.magic')
+              : translateActive('msg.layerPrefix.layer')
     const res = addLayerAboveActive(current.document, current.activeLayerId, kind, {
       name: `${labelPrefix} ${Object.keys(current.document.layers).length + 1}`,
     })
     commitDocument(
       { document: res.document, activeLayerId: res.newLayerId },
-      `Add ${labelPrefix.toLowerCase()}`,
+      translateActive('msg.addLayerCommit', { kind: labelPrefix.toLowerCase() }),
     )
     if (kind === 'reference') {
       pendingRefImportLayerIdRef.current = res.newLayerId
@@ -184,7 +183,7 @@ export function useLayerController({
               },
             }),
           },
-          `Imported reference "${file.name}"`,
+          translateActive('msg.importedRefCommit', { name: file.name }),
         )
       },
     )
@@ -213,7 +212,9 @@ export function useLayerController({
     if (doc === current.document) return
     commitDocument(
       { document: doc, activeLayerId: lastCreatedId },
-      targetIds.length > 1 ? 'Duplicate layers' : 'Duplicate layer',
+      targetIds.length > 1
+        ? translateActive('msg.duplicateLayersCommit')
+        : translateActive('msg.duplicateLayerCommit'),
     )
   }
 
@@ -227,7 +228,9 @@ export function useLayerController({
     }
     commitDocument(
       { document: res.document, activeLayerId: res.nextActiveLayerId },
-      res.deletedCount > 1 ? `Delete ${res.deletedCount} layers` : 'Delete layer',
+      res.deletedCount > 1
+        ? translateActive('msg.deleteLayersCommit', { count: res.deletedCount })
+        : translateActive('msg.deleteLayerCommit'),
     )
   }
 
@@ -257,7 +260,7 @@ export function useLayerController({
       parentId,
       index: insertAt,
     })
-    commitDocument({ ...current, document: nextDocument }, 'Move layer')
+    commitDocument({ ...current, document: nextDocument }, translateActive('msg.moveLayerCommit'))
   }
 
   function reorderEditorLayers(
@@ -273,7 +276,7 @@ export function useLayerController({
       targetIndex,
     )
     if (nextDocument === current.document) return
-    commitDocument({ ...current, document: nextDocument }, 'Reorder layers')
+    commitDocument({ ...current, document: nextDocument }, translateActive('msg.reorderLayersCommit'))
   }
 
   function toggleLayerVisibility(layerIds: readonly Id[]): void {
@@ -288,7 +291,7 @@ export function useLayerController({
         doc = setLayerVisibility(doc, id, nextVisible)
       }
     }
-    commitDocument({ ...current, document: doc }, 'Toggle layer visibility')
+    commitDocument({ ...current, document: doc }, translateActive('msg.toggleLayerVisCommit'))
   }
 
   function toggleLayerLocked(layerIds: readonly Id[]): void {
@@ -303,7 +306,10 @@ export function useLayerController({
         doc = setLayerLocked(doc, id, nextLocked)
       }
     }
-    commitDocument({ ...current, document: doc }, nextLocked ? 'Lock layer' : 'Unlock layer')
+    commitDocument(
+      { ...current, document: doc },
+      nextLocked ? translateActive('msg.lockLayerCommit') : translateActive('msg.unlockLayerCommit'),
+    )
   }
 
   function toggleLayerAlphaLock(layerId: Id): void {
@@ -321,7 +327,7 @@ export function useLayerController({
     }
     commitDocument(
       { ...current, document: setLayerAlphaLock(current.document, layerId, !layer.alphaLock) },
-      layer.alphaLock ? 'Alpha lock off' : 'Alpha lock on',
+      layer.alphaLock ? translateActive('msg.alphaLockOff') : translateActive('msg.alphaLockOn'),
     )
   }
 
@@ -334,7 +340,7 @@ export function useLayerController({
         ...current,
         document: setLayerCollapsed(current.document, groupId, !(layer.collapsed ?? false)),
       },
-      layer.collapsed ? 'Expand group' : 'Collapse group',
+      layer.collapsed ? translateActive('msg.expandGroup') : translateActive('msg.collapseGroup'),
     )
   }
 
@@ -342,7 +348,7 @@ export function useLayerController({
     const current = historyRef.current.present
     commitDocument(
       { ...current, document: renameLayer(current.document, layerId, name) },
-      `Renamed layer to ${name}`,
+      translateActive('msg.renamedLayerCommit', { name }),
     )
   }
 
@@ -353,7 +359,7 @@ export function useLayerController({
     if (layer === undefined || layer.opacity === clamped) return
     commitDocument(
       { ...current, document: setLayerOpacity(current.document, layerId, clamped) },
-      `Layer opacity ${clamped}%`,
+      translateActive('msg.layerOpacityCommit', { opacity: clamped }),
     )
   }
 
@@ -361,7 +367,10 @@ export function useLayerController({
     const current = historyRef.current.present
     const nextDoc = setLayerBlendMode(current.document, layerId, blend)
     if (nextDoc === current.document) return
-    commitDocument({ ...current, document: nextDoc }, `Blend mode: ${blend}`)
+    commitDocument(
+      { ...current, document: nextDoc },
+      translateActive('msg.blendModeCommit', { blend }),
+    )
   }
 
   function handleChangeLayerColorTag(layerId: Id, colorTag: string | null): void {
@@ -369,7 +378,7 @@ export function useLayerController({
     if (current.document.layers[layerId] === undefined) return
     commitDocument(
       { ...current, document: setLayerColorTag(current.document, layerId, colorTag) },
-      'Update layer color tag',
+      translateActive('msg.updateLayerColorTag'),
     )
   }
 
@@ -385,7 +394,7 @@ export function useLayerController({
     ) {
       nextDoc = updateTilemapGridDimensions(nextDoc, layerId, cfg.tileWidth, cfg.tileHeight)
     }
-    commitDocument({ ...current, document: nextDoc }, 'Update tilemap settings')
+    commitDocument({ ...current, document: nextDoc }, translateActive('msg.tilemapSettingsCommit'))
   }
 
   function handleUpdateMagicConfig(layerId: Id, cfg: MagicLayerConfig): void {
@@ -393,7 +402,7 @@ export function useLayerController({
     if (current.document.layers[layerId] === undefined) return
     commitDocument(
       { ...current, document: setLayerMetadata(current.document, layerId, { magicConfig: cfg }) },
-      'Update magic layer settings',
+      translateActive('msg.updateMagicSettings'),
     )
   }
 
@@ -402,7 +411,7 @@ export function useLayerController({
     if (current.document.layers[layerId] === undefined || isBaseLayer(current.document, layerId)) return
     commitDocument(
       { ...current, document: setLayerClippingMask(current.document, layerId, value) },
-      value ? 'Clipping mask ON' : 'Clipping mask OFF',
+      value ? translateActive('msg.clippingMaskOn') : translateActive('msg.clippingMaskOff'),
     )
   }
 
@@ -411,7 +420,7 @@ export function useLayerController({
     if (current.document.layers[layerId] === undefined || isBaseLayer(current.document, layerId)) return
     commitDocument(
       { ...current, document: setLayerCroppingMask(current.document, layerId, value) },
-      value ? 'Cropping mask ON' : 'Cropping mask OFF',
+      value ? translateActive('msg.croppingMaskOn') : translateActive('msg.croppingMaskOff'),
     )
   }
 
@@ -419,7 +428,9 @@ export function useLayerController({
     const current = historyRef.current.present
     commitDocument(
       { ...current, document: setLayerFxOutline(current.document, layerId, color) },
-      color === null ? 'Layer FX outline OFF' : `Layer FX outline ${color.toUpperCase()}`,
+      color === null
+        ? translateActive('msg.layerFxOutlineOff')
+        : translateActive('msg.layerFxOutlineColor', { color: color.toUpperCase() }),
     )
   }
 
@@ -427,7 +438,7 @@ export function useLayerController({
     const current = historyRef.current.present
     commitDocument(
       { ...current, document: setLayerMetadata(current.document, layerId, { groupMask: value }) },
-      value ? 'Group mask ON' : 'Group mask OFF',
+      value ? translateActive('msg.groupMaskOn') : translateActive('msg.groupMaskOff'),
     )
   }
 
@@ -438,7 +449,9 @@ export function useLayerController({
         ...current,
         document: setLayerMetadata(current.document, layerId, { fxColorOverlay: color }),
       },
-      color === null ? 'Color overlay OFF' : `Color overlay ${color.toUpperCase()}`,
+      color === null
+        ? translateActive('msg.colorOverlayOff')
+        : translateActive('msg.colorOverlayColor', { color: color.toUpperCase() }),
     )
   }
 
@@ -446,7 +459,9 @@ export function useLayerController({
     const current = historyRef.current.present
     commitDocument(
       { ...current, document: setLayerMetadata(current.document, layerId, { fxPattern: pattern }) },
-      pattern === null ? 'Pattern FX OFF' : `Pattern FX (${pattern})`,
+      pattern === null
+        ? translateActive('msg.patternFxOff')
+        : translateActive('msg.patternFxMode', { pattern }),
     )
   }
 
@@ -454,7 +469,7 @@ export function useLayerController({
     const current = historyRef.current.present
     commitDocument(
       { ...current, document: setLayerMetadata(current.document, layerId, { fxAntiAlias: value }) },
-      value ? 'Layer Anti-Alias ON' : 'Layer Anti-Alias OFF',
+      value ? translateActive('msg.layerAaOn') : translateActive('msg.layerAaOff'),
     )
   }
 
@@ -465,7 +480,7 @@ export function useLayerController({
       notify(translateActive('msg.noActiveFx'))
       return
     }
-    commitDocument({ ...current, document: res }, 'Rasterized Layer FX')
+    commitDocument({ ...current, document: res }, translateActive('msg.rasterizedFxCommit'))
   }
 
   function handleConvertToTilemap(layerId: Id): void {
@@ -477,7 +492,7 @@ export function useLayerController({
     }
     commitDocument(
       { document: res.document, activeLayerId: res.newLayerId },
-      'Converted layer to Tilemap',
+      translateActive('msg.convertedToTilemap'),
     )
     setTilesetOpen(true)
   }
@@ -489,7 +504,7 @@ export function useLayerController({
         ...current,
         document: setLayerMetadata(current.document, layerId, { referenceConfig: cfg }),
       },
-      'Update reference transform',
+      translateActive('msg.updateRefTransform'),
     )
   }
 
@@ -502,7 +517,7 @@ export function useLayerController({
     }
     commitDocument(
       { document: merged.document, activeLayerId: merged.nextActiveLayerId },
-      'Merged layer down',
+      translateActive('msg.mergedLayerDown'),
     )
   }
 
@@ -512,7 +527,7 @@ export function useLayerController({
     if (merged === null) return
     commitDocument(
       { document: merged.document, activeLayerId: merged.nextActiveLayerId },
-      'Merged selected layers',
+      translateActive('msg.mergedSelectedLayers'),
     )
   }
 
@@ -522,16 +537,19 @@ export function useLayerController({
     if (merged === null) return
     commitDocument(
       { document: merged.document, activeLayerId: merged.nextActiveLayerId },
-      'Merged group',
+      translateActive('msg.mergedGroup'),
     )
   }
 
   function handleGroupLayers(layerIds: readonly Id[]): void {
     const current = historyRef.current.present
-    const groupName = `Group ${Object.keys(current.document.layers).length + 1}`
+    const groupName = `${translateActive('msg.layerPrefix.group')} ${Object.keys(current.document.layers).length + 1}`
     const res = groupLayersInDocument(current.document, layerIds, groupName)
     if (res === null) return
-    commitDocument({ document: res.document, activeLayerId: res.groupId }, 'Grouped layers')
+    commitDocument(
+      { document: res.document, activeLayerId: res.groupId },
+      translateActive('msg.groupedLayersCommit'),
+    )
   }
 
   function handleUngroupLayer(groupId: Id): void {
@@ -540,7 +558,7 @@ export function useLayerController({
     if (res === null) return
     commitDocument(
       { document: res.document, activeLayerId: res.nextActiveLayerId },
-      'Ungrouped layers',
+      translateActive('msg.ungroupedLayers'),
     )
   }
 
@@ -548,7 +566,10 @@ export function useLayerController({
     const current = historyRef.current.present
     const res = rasterizeLayerInDocument(current.document, layerId)
     if (res === null) return
-    commitDocument({ document: res.document, activeLayerId: res.newLayerId }, 'Rasterized layer')
+    commitDocument(
+      { document: res.document, activeLayerId: res.newLayerId },
+      translateActive('msg.rasterizedLayerCommit'),
+    )
   }
 
   function handleCopyLayers(layerIds: readonly Id[]): void {
@@ -568,7 +589,7 @@ export function useLayerController({
     if (res.deletedCount > 0) {
       commitDocument(
         { document: res.document, activeLayerId: res.nextActiveLayerId },
-        `Cut ${res.deletedCount} layer${res.deletedCount > 1 ? 's' : ''}`,
+        translateActive('msg.cutLayersCommit', { count: res.deletedCount }),
       )
     } else if (res.skippedBase) {
       notify(translateActive('msg.copiedBaseLayer'))
@@ -595,7 +616,7 @@ export function useLayerController({
     if (lastId === undefined) return
     commitDocument(
       { document: res.document, activeLayerId: lastId },
-      `Pasted ${res.pastedLayerIds.length} layer${res.pastedLayerIds.length > 1 ? 's' : ''}`,
+      translateActive('msg.pastedLayersCommit', { count: res.pastedLayerIds.length }),
     )
   }
 
@@ -606,7 +627,10 @@ export function useLayerController({
     const cel = findActiveCel(current)
     if (cel === null) return
     if (cel.linkedFrom !== null) {
-      commitDocument({ ...current, document: unlinkCel(doc, cel.id) }, 'Unlinked cel')
+      commitDocument(
+        { ...current, document: unlinkCel(doc, cel.id) },
+        translateActive('msg.unlinkedCelCommit'),
+      )
       return
     }
     const idx = doc.frames.findIndex((f) => f.id === doc.activeFrameId)
@@ -619,7 +643,7 @@ export function useLayerController({
         ...current,
         document: linkCel(doc, cel.id, { sourceCelId: sourceCel.id, confirmReplace: true }),
       },
-      `Linked cel to ${neighborFrame.name}`,
+      translateActive('msg.linkedCelToFrame', { frame: neighborFrame.name }),
     )
   }
 
@@ -634,7 +658,7 @@ export function useLayerController({
     }
     commitDocument(
       { ...current, document: doc },
-      anyHidden ? 'Show all layers' : 'Hide all layers',
+      anyHidden ? translateActive('msg.showAllLayers') : translateActive('msg.hideAllLayers'),
     )
   }
 
@@ -649,7 +673,7 @@ export function useLayerController({
     }
     commitDocument(
       { ...current, document: doc },
-      anyUnlocked ? 'Lock all layers' : 'Unlock all layers',
+      anyUnlocked ? translateActive('msg.lockAllLayers') : translateActive('msg.unlockAllLayers'),
     )
   }
 
@@ -660,7 +684,7 @@ export function useLayerController({
     const nextVal = !(layer.linkOnDuplicate ?? false)
     commitDocument(
       { ...current, document: setLayerLinkOnDuplicate(current.document, layerId, nextVal) },
-      nextVal ? 'Link cels on duplicate ON' : 'Link cels on duplicate OFF',
+      nextVal ? translateActive('msg.linkCelsDupOn') : translateActive('msg.linkCelsDupOff'),
     )
   }
 
@@ -715,7 +739,7 @@ export function useLayerController({
           offsetY: 0,
           offCanvasPixels: preservedOffCanvas,
         }),
-        'Applied 1px pixel outline',
+        translateActive('msg.applied1pxOutline'),
       )
       return
     }
@@ -742,7 +766,7 @@ export function useLayerController({
         offsetY: 0,
         offCanvasPixels: preservedOffCanvas,
       }),
-      'Applied 1px pixel outline',
+      translateActive('msg.applied1pxOutline'),
     )
   }
 
@@ -777,7 +801,10 @@ export function useLayerController({
           offsetY: 0,
           offCanvasPixels: preservedOffCanvas,
         }),
-        `Replaced ${previousColor.toUpperCase()} with ${activeColor.toUpperCase()}`,
+        translateActive('msg.replacedColorCommit', {
+          from: previousColor.toUpperCase(),
+          to: activeColor.toUpperCase(),
+        }),
       )
       return
     }
@@ -803,7 +830,10 @@ export function useLayerController({
         offsetY: 0,
         offCanvasPixels: preservedOffCanvas,
       }),
-      `Replaced ${previousColor.toUpperCase()} with ${activeColor.toUpperCase()}`,
+      translateActive('msg.replacedColorCommit', {
+        from: previousColor.toUpperCase(),
+        to: activeColor.toUpperCase(),
+      }),
     )
   }
 
@@ -813,7 +843,12 @@ export function useLayerController({
     const converted = convertDocumentColorMode(current.document, targetMode)
     commitDocument(
       { ...current, document: converted },
-      `Converted color mode to ${targetMode === 'rgba8' ? 'RGBA True Color' : 'Indexed (256)'}`,
+      translateActive('msg.convertedColorMode', {
+        mode:
+          targetMode === 'rgba8'
+            ? translateActive('hud.newDoc.rgba')
+            : translateActive('hud.newDoc.indexed'),
+      }),
     )
   }
 

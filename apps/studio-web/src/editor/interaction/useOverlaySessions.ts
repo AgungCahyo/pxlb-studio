@@ -48,6 +48,7 @@ import {
   type PerspectiveCorners,
   type SelectionTransformParams,
 } from '../pixquareTools'
+import { translateActive } from '../locale'
 
 export function computeRotatedCanvasPoint(
   clientX: number,
@@ -344,7 +345,7 @@ export function useOverlaySessions({
     )
     commitDocument(
       { ...historyRef.current.present, document: nextDocument },
-      'Bezier Curve',
+      translateActive('msg.bezierCurveCommit'),
       { countAsStroke: true },
     )
   }, [
@@ -363,7 +364,7 @@ export function useOverlaySessions({
     lineCurveSessionRef.current = null
     curveHandleDragRef.current = null
     renderCompositeToCanvas(composite)
-    setStatus('Curve cancelled')
+    setStatus(translateActive('msg.curveCancelled'))
   }, [
     composite,
     curveHandleDragRef,
@@ -453,7 +454,7 @@ export function useOverlaySessions({
       setLinePolylineSession(next)
       redrawLinePolylineSession(next)
       setStatus(
-        `Poly-line: ${next.vertices.length} pts (tap next point, double-tap or Finish to apply)`,
+        translateActive('msg.polylineTapNextHint', { count: next.vertices.length }),
       )
     },
     [linePolylineSessionRef, redrawLinePolylineSession, setLinePolylineSession, setStatus],
@@ -463,7 +464,7 @@ export function useOverlaySessions({
     const poly = linePolylineSessionRef.current
     if (poly === null) return
     if (poly.vertices.length <= 2) {
-      setStatus('Poly-line requires at least 2 points')
+      setStatus(translateActive('msg.polylineMinPts'))
       return
     }
     const next: LinePolylineSession = {
@@ -473,7 +474,7 @@ export function useOverlaySessions({
     linePolylineSessionRef.current = next
     setLinePolylineSession(next)
     redrawLinePolylineSession(next)
-    setStatus(`Poly-line: removed last point (${next.vertices.length} pts)`)
+    setStatus(translateActive('msg.polylineRemovedLast', { count: next.vertices.length }))
   }, [linePolylineSessionRef, redrawLinePolylineSession, setLinePolylineSession, setStatus])
 
   const commitLinePolylineSession = useCallback((): void => {
@@ -507,7 +508,7 @@ export function useOverlaySessions({
     )
     commitDocument(
       { ...historyRef.current.present, document: nextDocument },
-      'Poly-line',
+      translateActive('msg.polylineCommit'),
       { countAsStroke: true },
     )
   }, [
@@ -524,7 +525,7 @@ export function useOverlaySessions({
     setLinePolylineSession(null)
     linePolylineSessionRef.current = null
     renderCompositeToCanvas(composite)
-    setStatus('Poly-line cancelled')
+    setStatus(translateActive('msg.polylineCancelled'))
   }, [
     composite,
     linePolylineSessionRef,
@@ -578,7 +579,7 @@ export function useOverlaySessions({
     if (transformSessionRef.current !== null) return
     const current = historyRef.current.present
     if (isLayerEffectivelyLocked(current.document, current.activeLayerId)) {
-      notify('Layer is locked')
+      notify(translateActive('msg.layerLocked'))
       return
     }
     const cel = findActiveCel(current)
@@ -588,7 +589,7 @@ export function useOverlaySessions({
     if (activeSel === null) {
       const mask = createLayerContentSelectionMask(working, width, height)
       if (mask === null) {
-        notify('Select pixels or draw on active layer to transform')
+        notify(translateActive('msg.transformNeedPixels'))
         return
       }
       activeSel = buildEditorSelectionFromMask(mask, width, height)
@@ -623,7 +624,7 @@ export function useOverlaySessions({
     }
     transformSessionRef.current = session
     setTransformSession(session)
-    notify('Free Transform active — drag handles, Enter to apply, Esc to cancel')
+    notify(translateActive('msg.transformActiveHint'))
   }, [
     findActiveCel,
     height,
@@ -669,7 +670,9 @@ export function useOverlaySessions({
         offsetY: 0,
         offCanvasPixels: res.offCanvasPixels,
       }),
-      tr.perspectiveMode ? 'Perspective transform' : 'Free transform',
+      tr.perspectiveMode
+        ? translateActive('msg.perspTransformCommit')
+        : translateActive('msg.freeTransformCommit'),
     )
   }, [
     commitDocument,
@@ -688,7 +691,7 @@ export function useOverlaySessions({
     setTransformSession(null)
     transformDragRef.current = null
     renderCompositeToCanvas(composite)
-    setStatus('Transform cancelled')
+    setStatus(translateActive('msg.transformCancelled'))
   }, [
     composite,
     renderCompositeToCanvas,

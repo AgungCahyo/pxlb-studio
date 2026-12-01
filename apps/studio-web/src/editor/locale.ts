@@ -3814,7 +3814,7 @@ const ZH_HANT: Record<BaseMessageId, string> = {
   'sync.cancel': '取消',
 }
 
-const CATALOGS: Record<StudioLocale, Record<MessageId, string>> = {
+export const CATALOGS: Record<StudioLocale, Record<MessageId, string>> = {
   en: ALL_EN,
   nl: { ...NL, ...EXTRA_NL, ...DELTA_NL },
   fr: { ...FR, ...EXTRA_FR, ...DELTA_FR },

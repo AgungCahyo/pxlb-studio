@@ -22,7 +22,8 @@ import {
   type TagDirection,
 } from '@pxlb/document'
 import type { EditorHistory } from '../history'
-import { CEL_LIMIT_MESSAGE, celMemoryWithinBudget, countCelBearingLayers } from '../canvasLimits'
+import { celLimitMessage, celMemoryWithinBudget, countCelBearingLayers } from '../canvasLimits'
+import { translateActive } from '../locale'
 import {
   copyCelsToClipboard,
   copyFramesToClipboard,
@@ -79,11 +80,11 @@ export function useTimelineController({
       .sort((a, b) => a - b)
     const adding = indices.length === 0 ? 1 : indices.length
     if (!frameAddFits(doc, adding)) {
-      setStatus(CEL_LIMIT_MESSAGE)
+      setStatus(celLimitMessage())
       return
     }
     if (indices.length === 0) {
-      commitDocument({ ...current, document: addFrame(doc) }, 'Add frame')
+      commitDocument({ ...current, document: addFrame(doc) }, translateActive('msg.addFrame'))
       return
     }
     let offset = 0
@@ -92,7 +93,10 @@ export function useTimelineController({
       doc = addFrame(doc, { insertAt, activate: true })
       offset += 1
     }
-    commitDocument({ ...current, document: doc }, indices.length > 1 ? 'Add frames' : 'Add frame')
+    commitDocument(
+      { ...current, document: doc },
+      indices.length > 1 ? translateActive('msg.addFrames') : translateActive('msg.addFrame'),
+    )
   }
 
   function duplicateEditorFrames(frameIds: readonly Id[]): void {
@@ -100,13 +104,13 @@ export function useTimelineController({
     const doc = current.document
     const targets = doc.frames.filter((f) => frameIds.includes(f.id))
     if (!frameAddFits(doc, targets.length === 0 ? 1 : targets.length)) {
-      setStatus(CEL_LIMIT_MESSAGE)
+      setStatus(celLimitMessage())
       return
     }
     if (targets.length === 0) {
       commitDocument(
         { ...current, document: duplicateFrame(doc, doc.activeFrameId) },
-        'Duplicate frame',
+        translateActive('msg.dupFrameCommit'),
       )
       return
     }
@@ -119,7 +123,9 @@ export function useTimelineController({
     }
     commitDocument(
       { ...current, document: next },
-      targets.length > 1 ? `Duplicate ${targets.length} frames` : 'Duplicate frame',
+      targets.length > 1
+        ? translateActive('msg.dupFramesCommit', { count: targets.length })
+        : translateActive('msg.dupFrameCommit'),
     )
   }
 
@@ -130,7 +136,7 @@ export function useTimelineController({
     if (next === current.document) return
     commitDocument(
       { ...current, document: next },
-      frameIds.length > 1 ? 'Delete frames' : 'Delete frame',
+      frameIds.length > 1 ? translateActive('msg.delFramesCommit') : translateActive('msg.delFrameCommit'),
     )
   }
 
@@ -139,7 +145,7 @@ export function useTimelineController({
     const entries = copyFramesToClipboard(current.document, frameIds)
     if (entries.length === 0) return
     setFrameClipboard(entries)
-    notify(`Copied ${entries.length} frame${entries.length > 1 ? 's' : ''}`)
+    notify(translateActive('msg.copiedFrames', { count: entries.length }))
   }
 
   function handleCutFrames(frameIds: readonly Id[]): void {
@@ -148,13 +154,13 @@ export function useTimelineController({
     if (entries.length === 0) return
     setFrameClipboard(entries)
     if (current.document.frames.length <= entries.length) {
-      notify('Copied frame (cannot delete the last remaining frame)')
+      notify(translateActive('msg.copiedLastFrame'))
       return
     }
     const next = deleteFramesInDocument(current.document, frameIds)
     commitDocument(
       { ...current, document: next },
-      `Cut ${entries.length} frame${entries.length > 1 ? 's' : ''}`,
+      translateActive('msg.cutFramesCommit', { count: entries.length }),
     )
   }
 
@@ -162,14 +168,14 @@ export function useTimelineController({
     if (frameClipboard.length === 0) return
     const current = historyRef.current.present
     if (!frameAddFits(current.document, frameClipboard.length)) {
-      setStatus(CEL_LIMIT_MESSAGE)
+      setStatus(celLimitMessage())
       return
     }
     const res = pasteFramesFromClipboard(current.document, frameClipboard, afterFrameId)
     if (res.pastedFrameIds.length === 0) return
     commitDocument(
       { ...current, document: res.document },
-      `Pasted ${res.pastedFrameIds.length} frame${res.pastedFrameIds.length > 1 ? 's' : ''}`,
+      translateActive('msg.pastedFramesCommit', { count: res.pastedFrameIds.length }),
     )
   }
 
@@ -178,7 +184,7 @@ export function useTimelineController({
     if (current.document.activeFrameId === frameId) return
     commitDocument(
       { ...current, document: setActiveFrame(current.document, frameId) },
-      'Select frame',
+      translateActive('msg.selectFrameCommit'),
     )
   }
 
@@ -204,7 +210,7 @@ export function useTimelineController({
     )
     commitDocument(
       { ...current, document: { ...current.document, frames: nextFrames } },
-      `Frame duration ${durationMs}ms`,
+      translateActive('msg.frameDurCommit', { ms: durationMs }),
     )
   }
 
@@ -221,14 +227,23 @@ export function useTimelineController({
       const targetFrame = current.document.frames[tag.start]
       if (targetFrame !== undefined) selectEditorFrame(targetFrame.id)
     }
-    notify(`Tag "${tag.label}" (${tag.start + 1}-${tag.end + 1})`)
+    notify(
+      translateActive('msg.tagRangeNotify', {
+        label: tag.label,
+        from: tag.start + 1,
+        to: tag.end + 1,
+      }),
+    )
   }
 
   function handleReorderFrame(frameId: Id, targetIndex: number): void {
     const current = historyRef.current.present
     const nextDoc = reorderFrame(current.document, frameId, targetIndex)
     if (nextDoc === current.document) return
-    commitDocument({ ...current, document: nextDoc }, `Move frame to #${targetIndex + 1}`)
+    commitDocument(
+      { ...current, document: nextDoc },
+      translateActive('msg.moveFrameCommit', { index: targetIndex + 1 }),
+    )
   }
 
   function handleCreateFrameTag(
@@ -249,7 +264,10 @@ export function useTimelineController({
       ...(loopCount !== undefined ? { loopCount } : {}),
     })
     const created = getAllFrameTags(nextDoc).slice(-1)[0]
-    commitDocument({ ...current, document: nextDoc }, `Tagged frames "${label}"`)
+    commitDocument(
+      { ...current, document: nextDoc },
+      translateActive('msg.taggedFramesCommit', { label }),
+    )
     if (created !== undefined) setActiveTagId(created.id)
   }
 
@@ -267,7 +285,7 @@ export function useTimelineController({
     const current = historyRef.current.present
     commitDocument(
       { ...current, document: updateFrameTag(current.document, tagId, patch) },
-      `Updated tag "${patch.label}"`,
+      translateActive('msg.updatedTagCommit', { label: patch.label }),
     )
   }
 
@@ -276,7 +294,7 @@ export function useTimelineController({
     if (activeTagId === tagId) setActiveTagId(null)
     commitDocument(
       { ...current, document: removeFrameTag(current.document, tagId) },
-      'Deleted frame tag',
+      translateActive('msg.deletedFrameTag'),
     )
   }
 
@@ -288,7 +306,10 @@ export function useTimelineController({
       if (cel !== null) doc = setCelOpacity(doc, cel.id, opacity)
     }
     if (doc !== current.document) {
-      commitDocument({ ...current, document: doc }, `Cel opacity ${opacity}%`)
+      commitDocument(
+        { ...current, document: doc },
+        translateActive('msg.celOpacityCommit', { opacity }),
+      )
     }
   }
 
@@ -302,7 +323,9 @@ export function useTimelineController({
     if (doc !== current.document) {
       commitDocument(
         { ...current, document: doc },
-        zIndex === null ? 'Reset cel Z-index' : `Cel Z-index ${zIndex}`,
+        zIndex === null
+          ? translateActive('msg.resetCelZIndex')
+          : translateActive('msg.celZIndexCommit', { z: zIndex }),
       )
     }
   }
@@ -315,7 +338,7 @@ export function useTimelineController({
       if (cel !== null) doc = setCelCustomData(doc, cel.id, customData)
     }
     if (doc !== current.document) {
-      commitDocument({ ...current, document: doc }, 'Update cel custom data')
+      commitDocument({ ...current, document: doc }, translateActive('msg.celDataCommit'))
     }
   }
 
@@ -325,7 +348,10 @@ export function useTimelineController({
     if (nextDoc !== current.document) {
       commitDocument(
         { ...current, document: nextDoc },
-        `Shift cel(s) ${delta < 0 ? 'left' : 'right'}${swapping ? ' (swap)' : ''}`,
+        translateActive('msg.shiftCelsCommit', {
+          dir: delta < 0 ? translateActive('msg.dirLeft') : translateActive('msg.dirRight'),
+          swap: swapping ? translateActive('msg.shiftSwapSuffix') : '',
+        }),
       )
     }
   }
@@ -334,7 +360,7 @@ export function useTimelineController({
     const current = historyRef.current.present
     const nextDoc = linkSelectedCels(current.document, coords)
     if (nextDoc !== current.document) {
-      commitDocument({ ...current, document: nextDoc }, 'Linked cel(s)')
+      commitDocument({ ...current, document: nextDoc }, translateActive('msg.linkedCelsCommit'))
     }
   }
 
@@ -342,7 +368,7 @@ export function useTimelineController({
     const current = historyRef.current.present
     const nextDoc = unlinkSelectedCels(current.document, coords)
     if (nextDoc !== current.document) {
-      commitDocument({ ...current, document: nextDoc }, 'Unlinked cel(s)')
+      commitDocument({ ...current, document: nextDoc }, translateActive('msg.unlinkedCelsCommit'))
     }
   }
 
@@ -351,7 +377,7 @@ export function useTimelineController({
     const entries = copyCelsToClipboard(current.document, coords)
     if (entries.length === 0) return
     setCelClipboard(entries)
-    notify(`Copied ${entries.length} cel${entries.length > 1 ? 's' : ''}`)
+    notify(translateActive('msg.copiedCels', { count: entries.length }))
   }
 
   function handleCutCels(coords: readonly CelCoord[]): void {
@@ -362,7 +388,7 @@ export function useTimelineController({
     const nextDoc = deleteCelsAndShiftLeft(current.document, coords)
     commitDocument(
       { ...current, document: nextDoc },
-      `Cut ${entries.length} cel${entries.length > 1 ? 's' : ''}`,
+      translateActive('msg.cutCelsCommit', { count: entries.length }),
     )
   }
 
@@ -371,7 +397,7 @@ export function useTimelineController({
     const current = historyRef.current.present
     const nextDoc = pasteCelsFromClipboard(current.document, celClipboard, coords)
     if (nextDoc !== current.document) {
-      commitDocument({ ...current, document: nextDoc }, 'Pasted cel(s)')
+      commitDocument({ ...current, document: nextDoc }, translateActive('msg.pastedCelsCommit'))
     }
   }
 
@@ -379,7 +405,10 @@ export function useTimelineController({
     const current = historyRef.current.present
     const nextDoc = deleteCelsAndShiftLeft(current.document, coords)
     if (nextDoc !== current.document) {
-      commitDocument({ ...current, document: nextDoc }, 'Delete & shift cel(s) left')
+      commitDocument(
+        { ...current, document: nextDoc },
+        translateActive('msg.deleteShiftCelsCommit'),
+      )
     }
   }
 

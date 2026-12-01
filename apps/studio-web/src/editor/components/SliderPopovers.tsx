@@ -1,5 +1,6 @@
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { Icon } from '../icons'
+import { useStudioText } from '../localeContext'
 
 interface VerticalPixelSliderProps {
   readonly testId: string
@@ -147,6 +148,7 @@ export function VerticalPixelSlider({
 interface SliderBookmarkPopoverProps {
   readonly open: boolean
   readonly label: string
+  readonly testIdKey?: string
   readonly unit: string
   readonly currentValue: number
   readonly bookmarks: readonly number[]
@@ -160,6 +162,7 @@ interface SliderBookmarkPopoverProps {
 export function SliderBookmarkPopover({
   open,
   label,
+  testIdKey,
   unit,
   currentValue,
   bookmarks,
@@ -169,7 +172,9 @@ export function SliderBookmarkPopover({
   onRemoveBookmark,
   onClose,
 }: SliderBookmarkPopoverProps) {
+  const t = useStudioText()
   const [armedForDelete, setArmedForDelete] = useState<number | null>(null)
+  const resolvedTestIdKey = testIdKey ?? label.toLowerCase()
 
   if (!open) return null
 
@@ -180,16 +185,16 @@ export function SliderBookmarkPopover({
       className="slider-bookmark-popover bevel-panel"
       style={{ top: `min(${topOffsetPx}px, calc(100% - 140px))` }}
       role="dialog"
-      aria-label={`${label} bookmarks`}
-      data-testid={`bookmark-popover-${label.toLowerCase()}`}
+      aria-label={t('slider.extra.bookmarksAria', { label })}
+      data-testid={`bookmark-popover-${resolvedTestIdKey}`}
       onPointerDown={(e) => e.stopPropagation()}
     >
       <header className="dock-head">
-        <span>{label} Bookmarks</span>
+        <span>{t('popover.bookmark.title', { label })}</span>
         <button
           type="button"
           className="mini-button"
-          aria-label={`Close ${label} bookmarks`}
+          aria-label={t('slider.extra.closeBookmarksAria', { label })}
           onClick={onClose}
         >
           <Icon name="chevron" />
@@ -207,8 +212,8 @@ export function SliderBookmarkPopover({
                 className={`bookmark-chip tabular ${isCurrent ? 'active' : ''} ${isArmed ? 'armed-remove' : ''}`}
                 title={
                   isArmed
-                    ? 'Tap again or click - to remove bookmark'
-                    : `Jump to ${val}${unit} (tap twice to mark for removal)`
+                    ? t('slider.extra.armedTitle')
+                    : t('slider.extra.jumpTitle', { val, unit })
                 }
                 onClick={() => {
                   if (isCurrent) {
@@ -229,10 +234,10 @@ export function SliderBookmarkPopover({
           <button
             type="button"
             className="mini-tool-btn"
-            data-testid={`bookmark-add-${label.toLowerCase()}`}
+            data-testid={`bookmark-add-${resolvedTestIdKey}`}
             disabled={alreadyBookmarked}
-            title={`Add ${currentValue}${unit} bookmark`}
-            aria-label={`Add ${label} bookmark`}
+            title={t('slider.extra.addTitle', { val: currentValue, unit })}
+            aria-label={t('slider.extra.addAria', { label })}
             onClick={() => {
               onAddBookmark(currentValue)
               setArmedForDelete(null)
@@ -243,10 +248,10 @@ export function SliderBookmarkPopover({
           <button
             type="button"
             className="mini-tool-btn"
-            data-testid={`bookmark-remove-${label.toLowerCase()}`}
+            data-testid={`bookmark-remove-${resolvedTestIdKey}`}
             disabled={armedForDelete === null && !alreadyBookmarked}
-            title="Remove selected bookmark (tap bookmark twice, then -)"
-            aria-label={`Remove ${label} bookmark`}
+            title={t('slider.extra.removeTitle')}
+            aria-label={t('slider.extra.removeAria', { label })}
             onClick={() => {
               const target = armedForDelete ?? (alreadyBookmarked ? currentValue : null)
               if (target !== null) {
@@ -282,23 +287,28 @@ export function BrushSizeBoardPopover({
   onToggleBookmark,
   onClose,
 }: BrushSizeBoardPopoverProps) {
+  const t = useStudioText()
   if (!open) return null
 
   return (
     <div
       className="brush-size-board bevel-panel"
       role="dialog"
-      aria-label="Brush size board"
+      aria-label={t('popover.brushBoard.aria')}
       data-testid="brush-size-board"
       onPointerDown={(e) => e.stopPropagation()}
     >
       <header className="dock-head">
-        <span>Brush Size Board</span>
+        <span>{t('popover.brushBoard.title')}</span>
         <button
           type="button"
           className="mini-button"
-          title={bookmarks.includes(brushSize) ? `Remove ${brushSize}px bookmark` : `Bookmark ${brushSize}px`}
-          aria-label="Toggle current size bookmark"
+          title={
+            bookmarks.includes(brushSize)
+              ? t('slider.extra.removeBoardTitle', { size: brushSize })
+              : t('slider.extra.addBoardTitle', { size: brushSize })
+          }
+          aria-label={t('slider.extra.toggleBoardAria')}
           onClick={() => onToggleBookmark(brushSize)}
         >
           <Icon name={bookmarks.includes(brushSize) ? 'minus' : 'plus'} />
@@ -306,7 +316,7 @@ export function BrushSizeBoardPopover({
         <button
           type="button"
           className="mini-button"
-          aria-label="Close brush size board"
+          aria-label={t('slider.extra.closeBoardAria')}
           onClick={onClose}
         >
           <Icon name="chevron" />

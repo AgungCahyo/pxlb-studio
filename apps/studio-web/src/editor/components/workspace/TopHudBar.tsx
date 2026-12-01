@@ -235,7 +235,7 @@ export function TopHudBar({
           className={`tool-button ${moreToolsOpen || additionalToolsOpen ? 'active' : ''}`}
           data-testid="additional-tools"
           aria-label={t('hud.additionalTools')}
-          title="Additional pixel tools (Adjustments, Levels, Outline, Text, AA, FX, Grids, Presets)"
+          title={t('hud.extra.additionalTitle')}
           onClick={onToggleMoreTools}
         >
           <Icon name="more" />
@@ -244,7 +244,7 @@ export function TopHudBar({
         <div className="color-cluster">
           <div
             className="color-control"
-            title="Active color. Tap to open the color picker. Drag onto the canvas to bucket fill."
+            title={t('hud.extra.colorControlTitle')}
             draggable
             onDragStart={(event) => {
               if (swatchGesture.current !== null) swatchGesture.current.moved = true
@@ -258,7 +258,7 @@ export function TopHudBar({
               type="button"
               className={`swatch-button ${colorPickerOpen ? 'active' : ''}`}
               data-testid="color-picker-toggle"
-              aria-label="Open color picker"
+              aria-label={t('hud.extra.openPickerAria')}
               aria-pressed={colorPickerOpen}
               onPointerDown={(event) => {
                 event.stopPropagation()
@@ -294,7 +294,7 @@ export function TopHudBar({
               data-testid="active-color"
               type="color"
               value={activeColor}
-              aria-label="Active color"
+              aria-label={t('hud.extra.activeColorAria')}
               tabIndex={-1}
               onChange={(event) => onSelectColor(event.target.value)}
             />
@@ -340,7 +340,7 @@ export function TopHudBar({
             />
           </label>
           <p className="panel-note" data-testid="canvas-size-limit">
-            Maximum on this device: {currentMaxCanvasEdge()}×{currentMaxCanvasEdge()}
+            {t('hud.newDoc.maxDevice', { max: currentMaxCanvasEdge() })}
           </p>
           <label>
             {t('hud.newDoc.color')}
@@ -452,7 +452,10 @@ export function TopHudBar({
             </button>
             <button
               type="button"
-              title={`Replace ${previousColor.toUpperCase()} with ${activeColor.toUpperCase()}`}
+              title={t('hud.more.quickReplaceTitle', {
+                from: previousColor.toUpperCase(),
+                to: activeColor.toUpperCase(),
+              })}
               onClick={onColorReplace}
             >
               <Icon name="fill" />
@@ -461,7 +464,7 @@ export function TopHudBar({
             <button
               type="button"
               onClick={() =>
-                onApplyCelOperation('Flip cel horizontally', (w, doc) =>
+                onApplyCelOperation(t('hud.extra.flipCelH'), (w, doc) =>
                   flipWorkingBuffer(
                     w,
                     width,
@@ -479,7 +482,7 @@ export function TopHudBar({
             <button
               type="button"
               onClick={() =>
-                onApplyCelOperation('Flip cel vertically', (w, doc) =>
+                onApplyCelOperation(t('hud.extra.flipCelV'), (w, doc) =>
                   flipWorkingBuffer(
                     w,
                     width,
@@ -497,7 +500,7 @@ export function TopHudBar({
             <button
               type="button"
               onClick={() =>
-                onApplyCelOperation('Rotate cel 90° CW', (w, doc) =>
+                onApplyCelOperation(t('hud.extra.rotCel90'), (w, doc) =>
                   rotateWorkingBuffer90(w, width, height, doc.palette),
                 )
               }
@@ -509,7 +512,7 @@ export function TopHudBar({
               type="button"
               onClick={() =>
                 onApplyCelOperation(
-                  'Clear active cel',
+                  t('hud.extra.clearCelOp'),
                   (w, doc) => {
                     clearSelectionInWorking(
                       w,

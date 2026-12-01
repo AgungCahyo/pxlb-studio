@@ -1,5 +1,7 @@
 import { Icon, type IconName } from '../icons'
 import type { SamplingMode, SelectionCombineMode, SelectionShapeType } from '../model'
+import { useStudioText } from '../localeContext'
+import type { MessageId } from '../locale'
 
 export interface WandOptions {
   readonly contiguous: boolean
@@ -27,20 +29,20 @@ interface SelectionOptionsBarProps {
   readonly onDeselect: () => void
 }
 
-const SELECTION_TYPES: readonly (readonly [SelectionShapeType, IconName, string, string])[] = [
-  ['box', 'selection', 'Box', 'Box — drag to select rectangle'],
-  ['ellipse', 'ellipse', 'Ellipse', 'Ellipse — drag to select ellipse'],
-  ['lasso', 'lasso', 'Lasso', 'Lasso — freehand contour selection'],
-  ['polygon', 'polygon', 'Polygon', 'Polygon — tap/drag corners, click 1st corner or Apply to close'],
-  ['wand', 'wand', 'Wand', 'Magic Wand — tap to select matching color'],
+const SELECTION_TYPES: readonly (readonly [SelectionShapeType, IconName, MessageId, MessageId])[] = [
+  ['box', 'selection', 'selBar.extra.box', 'selBar.extra.boxTitle'],
+  ['ellipse', 'ellipse', 'selectionBar.type.ellipse', 'selBar.extra.ellipseTitle'],
+  ['lasso', 'lasso', 'selectionBar.type.lasso', 'selBar.extra.lassoTitle'],
+  ['polygon', 'polygon', 'selectionBar.type.polygon', 'selBar.extra.polyTitle'],
+  ['wand', 'wand', 'selBar.extra.wand', 'selBar.extra.wandTitle'],
 ]
 
-const SELECTION_MODES: readonly (readonly [SelectionCombineMode, string, string])[] = [
-  ['replace', 'Replace', 'Replace (Individual)'],
-  ['add', 'Add', 'Add (Union)'],
-  ['subtract', 'Sub', 'Subtract'],
-  ['intersect', 'Int', 'Intersect'],
-  ['xor', 'Xor', 'Exclusive'],
+const SELECTION_MODES: readonly (readonly [SelectionCombineMode, MessageId, MessageId])[] = [
+  ['replace', 'selBar.extra.modeReplace', 'selBar.extra.modeReplaceTitle'],
+  ['add', 'selectionBar.mode.add', 'selBar.extra.modeAddTitle'],
+  ['subtract', 'selBar.extra.modeSub', 'selectionBar.mode.subtract'],
+  ['intersect', 'selBar.extra.modeInt', 'selectionBar.mode.intersect'],
+  ['xor', 'selBar.extra.modeXor', 'selBar.extra.modeXorTitle'],
 ]
 
 export function SelectionOptionsBar({
@@ -62,73 +64,81 @@ export function SelectionOptionsBar({
   onInvert,
   onDeselect,
 }: SelectionOptionsBarProps) {
+  const t = useStudioText()
+
   return (
     <section
       className="selection-options-bar bevel-panel"
-      aria-label="Selection tool options"
+      aria-label={t('selBar.extra.barAria')}
       data-testid="selection-options-panel"
       onPointerDown={(event) => event.stopPropagation()}
     >
-      <div className="sel-opt-group" role="group" aria-label="Selection type">
-        {SELECTION_TYPES.map(([id, icon, label, title]) => (
-          <button
-            key={id}
-            type="button"
-            className={`sel-opt-btn ${selectionType === id ? 'active' : ''}`}
-            data-testid={`sel-type-${id}`}
-            aria-label={title}
-            aria-pressed={selectionType === id}
-            title={title}
-            onClick={() => onChangeType(id)}
-          >
-            <Icon name={icon} />
-            <span>{label}</span>
-          </button>
-        ))}
+      <div className="sel-opt-group" role="group" aria-label={t('selBar.extra.typeGroupAria')}>
+        {SELECTION_TYPES.map(([id, icon, labelKey, titleKey]) => {
+          const title = t(titleKey)
+          return (
+            <button
+              key={id}
+              type="button"
+              className={`sel-opt-btn ${selectionType === id ? 'active' : ''}`}
+              data-testid={`sel-type-${id}`}
+              aria-label={title}
+              aria-pressed={selectionType === id}
+              title={title}
+              onClick={() => onChangeType(id)}
+            >
+              <Icon name={icon} />
+              <span>{t(labelKey)}</span>
+            </button>
+          )
+        })}
       </div>
 
       <span className="sel-opt-sep" aria-hidden="true" />
 
-      <div className="sel-opt-group" role="group" aria-label="Selection mode">
-        {SELECTION_MODES.map(([id, label, title]) => (
-          <button
-            key={id}
-            type="button"
-            className={`sel-opt-btn ${selectionMode === id ? 'active' : ''}`}
-            data-testid={`sel-mode-${id}`}
-            aria-label={title}
-            aria-pressed={selectionMode === id}
-            title={title}
-            onClick={() => onChangeMode(id)}
-          >
-            <span>{label}</span>
-          </button>
-        ))}
+      <div className="sel-opt-group" role="group" aria-label={t('selBar.extra.modeGroupAria')}>
+        {SELECTION_MODES.map(([id, labelKey, titleKey]) => {
+          const title = t(titleKey)
+          return (
+            <button
+              key={id}
+              type="button"
+              className={`sel-opt-btn ${selectionMode === id ? 'active' : ''}`}
+              data-testid={`sel-mode-${id}`}
+              aria-label={title}
+              aria-pressed={selectionMode === id}
+              title={title}
+              onClick={() => onChangeMode(id)}
+            >
+              <span>{t(labelKey)}</span>
+            </button>
+          )
+        })}
       </div>
 
       {selectionType === 'wand' ? (
         <>
           <span className="sel-opt-sep" aria-hidden="true" />
-          <div className="sel-opt-group" role="group" aria-label="Magic wand options">
+          <div className="sel-opt-group" role="group" aria-label={t('selBar.extra.wandGroupAria')}>
             <button
               type="button"
               className={`sel-opt-btn ${wandOptions.contiguous ? 'active' : ''}`}
               data-testid="wand-contiguous"
               aria-pressed={wandOptions.contiguous}
-              title="Contiguous (connected pixels) vs Global (all matching pixels)"
+              title={t('selBar.extra.contiguousTitle')}
               onClick={() => onChangeWandOptions({ contiguous: !wandOptions.contiguous })}
             >
-              <span>{wandOptions.contiguous ? 'Contiguous' : 'Global'}</span>
+              <span>{wandOptions.contiguous ? t('selectionBar.contiguous') : t('selectionBar.global')}</span>
             </button>
-            <label className="sel-opt-slider" title="Color similarity tolerance (0–64)">
-              <span>Tol</span>
+            <label className="sel-opt-slider" title={t('selBar.extra.tolTitle')}>
+              <span>{t('selectionBar.tol')}</span>
               <input
                 type="range"
                 min={0}
                 max={64}
                 value={wandOptions.tolerance}
                 data-testid="wand-tolerance"
-                aria-label="Magic wand tolerance"
+                aria-label={t('selBar.extra.tolAria')}
                 onChange={(e) => onChangeWandOptions({ tolerance: Number(e.target.value) })}
               />
               <span className="tabular sel-opt-val">{wandOptions.tolerance}</span>
@@ -138,7 +148,7 @@ export function SelectionOptionsBar({
               className={`sel-opt-btn ${wandOptions.samplingMode === 'all-layers' ? 'active' : ''}`}
               data-testid="wand-sampling"
               aria-pressed={wandOptions.samplingMode === 'all-layers'}
-              title="Sample active layer only vs composite of all visible layers"
+              title={t('selBar.extra.samplingTitle')}
               onClick={() =>
                 onChangeWandOptions({
                   samplingMode:
@@ -146,7 +156,7 @@ export function SelectionOptionsBar({
                 })
               }
             >
-              <span>{wandOptions.samplingMode === 'all-layers' ? 'All Layers' : 'Curr Layer'}</span>
+              <span>{wandOptions.samplingMode === 'all-layers' ? t('selectionBar.allLayers') : t('selectionBar.currLayer')}</span>
             </button>
           </div>
         </>
@@ -155,31 +165,33 @@ export function SelectionOptionsBar({
       {selectionType === 'polygon' ? (
         <>
           <span className="sel-opt-sep" aria-hidden="true" />
-          <div className="sel-opt-group" role="group" aria-label="Polygon selection actions">
+          <div className="sel-opt-group" role="group" aria-label={t('selBar.extra.polyGroupAria')}>
             <span className="sel-opt-hint tabular">
               {polygonPointCount === 0
-                ? 'Tap corners'
-                : `${polygonPointCount} pt${polygonPointCount === 1 ? '' : 's'}`}
+                ? t('selectionBar.polyHint')
+                : polygonPointCount === 1
+                  ? t('selBar.extra.polyPtsSingle', { count: polygonPointCount })
+                  : t('selBar.extra.polyPtsPlural', { count: polygonPointCount })}
             </span>
             <button
               type="button"
               className="sel-opt-btn active"
               data-testid="polygon-commit"
               disabled={polygonPointCount < 3}
-              title="Close and apply polygon selection (Enter)"
+              title={t('selBar.extra.applyPolyTitle')}
               onClick={onCommitPolygon}
             >
-              <span>Apply</span>
+              <span>{t('common.apply')}</span>
             </button>
             {polygonPointCount > 0 ? (
               <button
                 type="button"
                 className="sel-opt-btn"
                 data-testid="polygon-cancel"
-                title="Cancel polygon vertices (Esc)"
+                title={t('selBar.extra.cancelPolyTitle')}
                 onClick={onCancelPolygon}
               >
-                <span>Cancel</span>
+                <span>{t('common.cancel')}</span>
               </button>
             ) : null}
           </div>
@@ -188,24 +200,24 @@ export function SelectionOptionsBar({
 
       <span className="sel-opt-sep" aria-hidden="true" />
 
-      <div className="sel-opt-group" role="group" aria-label="Selection actions">
+      <div className="sel-opt-group" role="group" aria-label={t('selBar.extra.actionsGroupAria')}>
         <button
           type="button"
           className="sel-opt-btn"
           data-testid="sel-select-all"
-          title="Select all drawn content on the current layer (Ctrl+A)"
+          title={t('selBar.extra.selectAllTitle')}
           onClick={onSelectAll}
         >
-          <span>Select All</span>
+          <span>{t('selectionBar.selectAll')}</span>
         </button>
         <button
           type="button"
           className="sel-opt-btn"
           data-testid="sel-invert"
-          title="Invert selection"
+          title={t('selBar.extra.invertTitle')}
           onClick={onInvert}
         >
-          <span>Invert</span>
+          <span>{t('selectionBar.invert')}</span>
         </button>
         {onEnterTransform ? (
           <button
@@ -213,10 +225,10 @@ export function SelectionOptionsBar({
             className={`sel-opt-btn ${transformActive ? 'active' : ''}`}
             data-testid="sel-transform-toggle"
             disabled={!hasSelection}
-            title="Free Transform / Scale / Rotate / Perspective (Ctrl+T)"
+            title={t('selBar.extra.transformTitle')}
             onClick={onEnterTransform}
           >
-            <span>Transform</span>
+            <span>{t('selectionBar.transform')}</span>
           </button>
         ) : null}
         <button
@@ -224,10 +236,10 @@ export function SelectionOptionsBar({
           className="sel-opt-btn"
           data-testid="sel-deselect"
           disabled={!hasSelection}
-          title="Deselect (tap canvas or Esc)"
+          title={t('selBar.extra.deselectTitle')}
           onClick={onDeselect}
         >
-          <span>Deselect</span>
+          <span>{t('selectionBar.deselect')}</span>
         </button>
       </div>
 
@@ -235,16 +247,16 @@ export function SelectionOptionsBar({
 
       <label
         className="sel-opt-slider"
-        title="Adjust marching ants animated border opacity"
+        title={t('selBar.extra.antsTitle')}
       >
-        <span>Ants</span>
+        <span>{t('selectionBar.ants')}</span>
         <input
           type="range"
           min={0}
           max={100}
           value={marchingAntsOpacity}
           data-testid="marching-ants-opacity"
-          aria-label="Marching ants opacity"
+          aria-label={t('selBar.extra.antsAria')}
           onChange={(e) => onChangeAntsOpacity(Number(e.target.value))}
         />
         <span className="tabular sel-opt-val" data-testid="marching-ants-opacity-value">

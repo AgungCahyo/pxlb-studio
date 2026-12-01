@@ -53,6 +53,15 @@ test('UIW-LOC-001: a language choice changes the studio chrome and persists', as
   await expect(gallery.getByRole('heading', { name: 'Galeri' })).toBeVisible()
   await gallery.getByRole('button', { name: 'Kanvas' }).click()
 
+  // Verify corner toggles, SelectionOptionsBar, and localized toast notifications in Indonesian
+  await expect(page.getByTestId('toggle-symmetry')).toHaveAttribute('aria-label', 'Simetri')
+  await expect(page.getByTestId('toggle-reference')).toHaveAttribute('aria-label', 'Gambar referensi')
+  await page.getByTestId('tool-selection').click()
+  await expect(page.getByTestId('selection-options-panel')).toBeVisible()
+  await expect(page.getByTestId('sel-type-ellipse')).toContainText('Elips')
+  await page.getByTestId('sel-type-ellipse').click()
+  await expect(page.locator('.toast-banner')).toContainText('Seleksi: Elips')
+
   await page.reload()
   await expect(page.getByTestId('editor-canvas')).toBeVisible()
   await expect(page.locator('html')).toHaveAttribute('lang', 'id')
@@ -61,6 +70,17 @@ test('UIW-LOC-001: a language choice changes the studio chrome and persists', as
   await page.getByTestId('settings').click()
   await page.getByTestId('settings-tab-general').click()
   await expect(page.getByTestId('settings-language')).toHaveValue('id')
+
+  // Verify Thai and Traditional Chinese locales also localize chrome & corner toggles
+  await page.getByTestId('settings-language').selectOption('th')
+  await expect(page.locator('html')).toHaveAttribute('lang', 'th')
+  await expect(page.getByTestId('settings-tab-general')).toHaveText('ทั่วไป')
+  await expect(page.getByTestId('toggle-symmetry')).toHaveAttribute('aria-label', 'สมมาตร')
+
+  await page.getByTestId('settings-language').selectOption('zh-Hant')
+  await expect(page.locator('html')).toHaveAttribute('lang', 'zh-Hant')
+  await expect(page.getByTestId('settings-tab-general')).toHaveText('一般')
+  await expect(page.getByTestId('toggle-symmetry')).toHaveAttribute('aria-label', '對稱')
 
   await page.getByTestId('settings-language').selectOption('en')
   await expect(page.getByTestId('settings-tab-general')).toHaveText('General')

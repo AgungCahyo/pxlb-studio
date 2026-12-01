@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import type { Id, ProjectDocument } from '@pxlb/document'
 import type { WorkingPixelBuffer } from '@pxlb/engine'
 import { Icon } from '../../icons'
+import { useStudioText } from '../../localeContext'
 import {
   clearSelectionInWorking,
   flipWorkingBuffer,
@@ -29,6 +30,7 @@ function RailRangeControl({
   glyph,
   title,
   dialogLabel,
+  triggerAriaLabel,
   testId,
   popoverId,
   active,
@@ -41,6 +43,7 @@ function RailRangeControl({
   readonly glyph: string
   readonly title: string
   readonly dialogLabel: string
+  readonly triggerAriaLabel?: string
   readonly testId: string
   readonly popoverId: string
   readonly active: boolean
@@ -98,7 +101,7 @@ function RailRangeControl({
         aria-expanded={open}
         aria-controls={popoverId}
         title={title}
-        aria-label={`${dialogLabel} ${value}%`}
+        aria-label={triggerAriaLabel ?? `${dialogLabel} ${value}%`}
         onClick={() => setOpen((current) => !current)}
         onPointerDown={(event) => event.stopPropagation()}
       >
@@ -271,22 +274,37 @@ export function ContextActionRail({
   onTogglePreview,
   onExport,
 }: ContextActionRailProps) {
+  const t = useStudioText()
+  const stabilizerTitleAmount =
+    stabilizer === 0 ? t('ctxRail.extra.stabilizerOff') : `${stabilizer}%`
+  const stabilizerLabel = t('ctxRail.stabilizer', { amount: '' }).replace('%', '').trim()
+
+  const ditherLabels: Record<DitherPattern, string> = {
+    'bayer-4x4': '4×4',
+    'bayer-2x2': '2×2',
+    'checker-50': '50%',
+    diagonal: t('ctxRail.extra.ditherDia'),
+    'stripe-h': t('ctxRail.extra.ditherHLin'),
+    'stripe-v': t('ctxRail.extra.ditherVLin'),
+    noise: t('ctxRail.extra.ditherNoise'),
+  }
+
   return (
     <aside
       className="context-rail bevel-panel"
-      aria-label="Contextual actions"
+      aria-label={t('ctxRail.aria')}
       data-testid="contextual-menu"
     >
       {tool === 'rect' ? (
         <div className="context-group">
           {(
             [
-              ['rect-outline', 'rect', 'Rectangle outline'],
-              ['rect-filled', 'rect-filled', 'Filled rectangle'],
-              ['ellipse-outline', 'ellipse', 'Ellipse outline'],
-              ['ellipse-filled', 'ellipse-filled', 'Filled ellipse'],
-              ['polygon-outline', 'polygon', 'Polygon outline'],
-              ['polygon-filled', 'polygon', 'Filled polygon'],
+              ['rect-outline', 'rect', `${t('ctxRail.shape.square')} (${t('ctxRail.shapeMode.outline')})`],
+              ['rect-filled', 'rect-filled', `${t('ctxRail.shape.square')} (${t('ctxRail.shapeMode.filled')})`],
+              ['ellipse-outline', 'ellipse', `${t('ctxRail.shape.circle')} (${t('ctxRail.shapeMode.outline')})`],
+              ['ellipse-filled', 'ellipse-filled', `${t('ctxRail.shape.circle')} (${t('ctxRail.shapeMode.filled')})`],
+              ['polygon-outline', 'polygon', `${t('ctxRail.shape.poly')} (${t('ctxRail.shapeMode.outline')})`],
+              ['polygon-filled', 'polygon', `${t('ctxRail.shape.poly')} (${t('ctxRail.shapeMode.filled')})`],
             ] as const
           ).map(([modeId, icon, label]) => (
             <button
@@ -309,16 +327,17 @@ export function ContextActionRail({
               type="button"
               className="context-pill-btn tabular"
               data-testid="shape-polygon-sides"
-              title="Cycle polygon sides (3..10)"
+              title={t('ctxRail.extra.polygonSidesTitle')}
               onClick={() => onSetPolygonSides((s) => (s >= 10 ? 3 : s + 1))}
             >
-              {polygonSides}pts
+              {polygonSides}
+              {t('ctxRail.shape.pts')}
             </button>
           ) : null}
           {!shapeMode.startsWith('ellipse') ? (
             <label
               className="context-range-wrap"
-              title={`Polygon corner radius: ${polygonCornerRadius}px`}
+              title={t('ctxRail.extra.polygonRadiusTitle', { radius: polygonCornerRadius })}
             >
               <span className="tabular">R{polygonCornerRadius}</span>
               <input
@@ -328,7 +347,7 @@ export function ContextActionRail({
                 step={1}
                 value={polygonCornerRadius}
                 data-testid="shape-corner-radius"
-                aria-label="Polygon corner radius"
+                aria-label={t('ctxRail.extra.polygonRadiusAria')}
                 onChange={(e) => onSetPolygonCornerRadius(Number(e.target.value))}
               />
             </label>
@@ -336,27 +355,27 @@ export function ContextActionRail({
           <button
             type="button"
             className={`context-pill-btn ${shapePerfectRatio ? 'active' : ''}`}
-            title="Lock 1:1 Square / Circle aspect ratio"
+            title={t('ctxRail.extra.constrainTitle')}
             onClick={onToggleShapePerfectRatio}
           >
-            1:1
+            {t('ctxRail.shape.constrain')}
           </button>
           <button
             type="button"
             className={`context-pill-btn ${shapeCenterOrigin ? 'active' : ''}`}
-            title="Draw shape from center"
+            title={t('ctxRail.extra.centerOriginTitle')}
             onClick={onToggleShapeCenterOrigin}
           >
-            Ctr
+            {t('ctxRail.shape.center')}
           </button>
           <button
             type="button"
             className={`context-pill-btn ${strokeAutoAa ? 'active' : ''}`}
             data-testid="ctx-auto-aa"
-            title="Live Auto Anti-Aliasing on shape commit"
+            title={t('ctxRail.extra.autoAaTitle')}
             onClick={onToggleStrokeAutoAa}
           >
-            AA
+            {t('ctxRail.shape.aa')}
           </button>
         </div>
       ) : null}
@@ -366,16 +385,16 @@ export function ContextActionRail({
           <button
             type="button"
             className={`context-pill-btn ${perfectAngle ? 'active' : ''}`}
-            title="Perfect pixel-art angles (0°, 26.6°, 45°, 63.4°, 90°)"
+            title={t('ctxRail.extra.perfectAngleTitle')}
             onClick={onTogglePerfectAngle}
           >
-            Ang
+            {t('ctxRail.shape.angle')}
           </button>
           <button
             type="button"
             className={`context-btn ${lineCurveMode ? 'active' : ''}`}
-            title="Toggle Cubic Bezier Curve mode"
-            aria-label="Toggle curve mode"
+            title={t('ctxRail.extra.curveModeTitle')}
+            aria-label={t('ctxRail.extra.curveModeAria')}
             onClick={onToggleLineCurveMode}
           >
             <Icon name="curve" />
@@ -384,30 +403,44 @@ export function ContextActionRail({
             type="button"
             className={`context-pill-btn ${strokeAutoAa ? 'active' : ''}`}
             data-testid="ctx-auto-aa"
-            title="Live Auto Anti-Aliasing on line commit"
+            title={t('ctxRail.extra.lineAaTitle')}
             onClick={onToggleStrokeAutoAa}
           >
-            AA
+            {t('ctxRail.shape.aa')}
           </button>
         </div>
       ) : null}
 
       {tool === 'liquify' ? (
         <div className="context-group">
-          {(['push', 'expand', 'shrink'] as const).map((m) => (
-            <button
-              key={m}
-              type="button"
-              className={`context-pill-btn ${liquifyMode === m ? 'active' : ''}`}
-              title={`Liquify mode: ${m}`}
-              onClick={() => {
-                onSetLiquifyMode(m)
-                notify(`Liquify: ${m}`)
-              }}
-            >
-              {m === 'push' ? 'Push' : m === 'expand' ? 'Exp' : 'Shrk'}
-            </button>
-          ))}
+          {(['push', 'expand', 'shrink'] as const).map((m) => {
+            const fullLabel =
+              m === 'push'
+                ? t('ctxRail.liquify.push')
+                : m === 'expand'
+                  ? t('ctxRail.liquify.expand')
+                  : t('ctxRail.liquify.shrink')
+            const shortLabel =
+              m === 'push'
+                ? t('ctxRail.liquify.push')
+                : m === 'expand'
+                  ? t('ctxRail.extra.liquifyExpShort')
+                  : t('ctxRail.extra.liquifyShrkShort')
+            return (
+              <button
+                key={m}
+                type="button"
+                className={`context-pill-btn ${liquifyMode === m ? 'active' : ''}`}
+                title={t('ctxRail.extra.liquifyNotify', { mode: fullLabel })}
+                onClick={() => {
+                  onSetLiquifyMode(m)
+                  notify(t('ctxRail.extra.liquifyNotify', { mode: fullLabel }))
+                }}
+              >
+                {shortLabel}
+              </button>
+            )
+          })}
         </div>
       ) : null}
 
@@ -415,15 +448,15 @@ export function ContextActionRail({
         <div className="context-group">
           {(
             [
-              ['square', 'rect', 'Square brush'],
-              ['round', 'ellipse', 'Round brush'],
-              ['dither', 'dither', 'Dither brush'],
-              ['spray', 'spray', 'Spray brush'],
-              ['spray-opacity', 'spray-opacity', 'Spray with opacity brush'],
-              ['jumble', 'tiles', 'Jumble / scatter brush'],
-              ['contour', 'lasso', 'Contour polygon fill brush'],
-              ['blur', 'blur', 'Blur smoothing brush'],
-              ['custom', 'preset', 'Custom captured stamp brush'],
+              ['square', 'rect', t('ctxRail.brush.square')],
+              ['round', 'ellipse', t('ctxRail.brush.round')],
+              ['dither', 'dither', t('ctxRail.brush.dither')],
+              ['spray', 'spray', t('ctxRail.brush.spray')],
+              ['spray-opacity', 'spray-opacity', t('ctxRail.brush.sprayOpacity')],
+              ['jumble', 'tiles', t('ctxRail.brush.jumble')],
+              ['contour', 'lasso', t('ctxRail.brush.contour')],
+              ['blur', 'blur', t('ctxRail.brush.blur')],
+              ['custom', 'preset', t('ctxRail.brush.custom')],
             ] as const
           ).map(([modeId, icon, label]) => (
             <button
@@ -443,8 +476,8 @@ export function ContextActionRail({
               type="button"
               className="context-pill-btn tabular"
               data-testid="brush-dither-pattern"
-              title="Cycle dither pattern"
-              aria-label="Cycle dither pattern"
+              title={t('ctxRail.extra.ditherCycleTitle')}
+              aria-label={t('ctxRail.extra.ditherCycleTitle')}
               onClick={() => {
                 const patterns: readonly DitherPattern[] = [
                   'bayer-4x4',
@@ -458,22 +491,10 @@ export function ContextActionRail({
                 const next =
                   patterns[(patterns.indexOf(ditherPattern) + 1) % patterns.length] ?? 'bayer-4x4'
                 onSetDitherPattern(next)
-                notify(`Dither: ${next}`)
+                notify(`${t('ctxRail.brush.dither')}: ${ditherLabels[next]}`)
               }}
             >
-              {ditherPattern === 'bayer-4x4'
-                ? '4×4'
-                : ditherPattern === 'bayer-2x2'
-                  ? '2×2'
-                  : ditherPattern === 'checker-50'
-                    ? '50%'
-                    : ditherPattern === 'diagonal'
-                      ? 'Dia'
-                      : ditherPattern === 'stripe-h'
-                        ? 'H-Lin'
-                        : ditherPattern === 'stripe-v'
-                          ? 'V-Lin'
-                          : 'Noise'}
+              {ditherLabels[ditherPattern]}
             </button>
           ) : null}
           {brushMode === 'spray' || brushMode === 'spray-opacity' ? (
@@ -482,7 +503,7 @@ export function ContextActionRail({
                 type="button"
                 className={`context-pill-btn ${brushMode === 'spray-opacity' || sprayMode === 'opacity' ? 'active' : ''}`}
                 data-testid="spray-mode"
-                title="Toggle Spray Mode: Size vs Opacity"
+                title={`${t('ctxRail.spraySize')} / ${t('ctxRail.sprayAlpha')}`}
                 onClick={() => {
                   const isOpacityActive = brushMode === 'spray-opacity' || sprayMode === 'opacity'
                   const next = isOpacityActive ? 'size' : 'opacity'
@@ -490,7 +511,9 @@ export function ContextActionRail({
                   onSelectBrushMode(next === 'opacity' ? 'spray-opacity' : 'spray')
                 }}
               >
-                {brushMode === 'spray-opacity' || sprayMode === 'opacity' ? 'SprAlpha' : 'SprSize'}
+                {brushMode === 'spray-opacity' || sprayMode === 'opacity'
+                  ? t('ctxRail.extra.sprAlphaShort')
+                  : t('ctxRail.extra.sprSizeShort')}
               </button>
               <RailRangeControl
                 value={sprayIntensity}
@@ -498,8 +521,8 @@ export function ContextActionRail({
                 max={100}
                 step={1}
                 glyph="Sp"
-                title="Spray density. Higher values place more droplets."
-                dialogLabel="Spray density"
+                title={t('ctxRail.extra.sprayDensityTitle')}
+                dialogLabel={t('ctxRail.sprayDensity')}
                 testId="spray-intensity"
                 popoverId="spray-density-popover"
                 active={false}
@@ -511,8 +534,8 @@ export function ContextActionRail({
             type="button"
             className={`context-pill-btn ${watercolorMode ? 'active' : ''}`}
             data-testid="brush-watercolor"
-            title="Watercolor accumulation mode (build up opacity across stroke)"
-            aria-label="Toggle watercolor brush mode"
+            title={t('ctxRail.extra.watercolorTitle')}
+            aria-label={t('ctxRail.watercolor')}
             onClick={onToggleWatercolorMode}
           >
             WC
@@ -520,12 +543,16 @@ export function ContextActionRail({
           <button
             type="button"
             className={`context-btn ${prefs.pixelPerfect ? 'active' : ''}`}
-            title="Pixel-perfect 1px brush"
-            aria-label="Pixel perfect brush"
+            title={t('ctxRail.pixelPerfect')}
+            aria-label={t('ctxRail.pixelPerfect')}
             onClick={() =>
               onUpdatePrefs((p) => {
                 const next = !p.pixelPerfect
-                notify(next ? 'Pixel-perfect ON' : 'Pixel-perfect OFF')
+                notify(
+                  next
+                    ? t('ctxRail.extra.pixelPerfectOnNotify')
+                    : t('ctxRail.extra.pixelPerfectOffNotify'),
+                )
                 return { ...p, pixelPerfect: next }
               })
             }
@@ -536,10 +563,10 @@ export function ContextActionRail({
             type="button"
             className={`context-pill-btn ${strokeAutoAa ? 'active' : ''}`}
             data-testid="ctx-auto-aa"
-            title="Live Auto Anti-Aliasing on stroke release"
+            title={t('ctxRail.extra.autoAaTitle')}
             onClick={onToggleStrokeAutoAa}
           >
-            AA
+            {t('ctxRail.shape.aa')}
           </button>
           <RailRangeControl
             value={stabilizer}
@@ -547,8 +574,9 @@ export function ContextActionRail({
             max={100}
             step={5}
             glyph="St"
-            title="Stroke stabilizer. Smooths the pointer path. 0% is off."
-            dialogLabel="Stroke stabilizer"
+            title={t('ctxRail.extra.stabilizerTitle', { amount: stabilizerTitleAmount })}
+            dialogLabel={stabilizerLabel}
+            triggerAriaLabel={t('ctxRail.stabilizer', { amount: stabilizer })}
             testId="brush-stabilizer"
             popoverId="stroke-stabilizer-popover"
             active={stabilizer > 0}
@@ -562,11 +590,11 @@ export function ContextActionRail({
           <button
             type="button"
             className={`context-btn ${brushMode !== 'round' && brushMode !== 'spray' && brushMode !== 'spray-opacity' ? 'active' : ''}`}
-            title="Square eraser tip"
-            aria-label="Square eraser tip"
+            title={t('ctxRail.extra.eraserSquare')}
+            aria-label={t('ctxRail.extra.eraserSquare')}
             onClick={() => {
               onSelectBrushMode('square')
-              notify('Square eraser')
+              notify(t('ctxRail.extra.eraserSquare'))
             }}
           >
             <Icon name="rect" />
@@ -574,11 +602,11 @@ export function ContextActionRail({
           <button
             type="button"
             className={`context-btn ${brushMode === 'round' ? 'active' : ''}`}
-            title="Round eraser tip"
-            aria-label="Round eraser tip"
+            title={t('ctxRail.extra.eraserRound')}
+            aria-label={t('ctxRail.extra.eraserRound')}
             onClick={() => {
               onSelectBrushMode('round')
-              notify('Round eraser')
+              notify(t('ctxRail.extra.eraserRound'))
             }}
           >
             <Icon name="ellipse" />
@@ -586,11 +614,11 @@ export function ContextActionRail({
           <button
             type="button"
             className={`context-btn ${brushMode === 'spray' ? 'active' : ''}`}
-            title="Spray eraser tip"
-            aria-label="Spray eraser tip"
+            title={t('ctxRail.extra.eraserSpray')}
+            aria-label={t('ctxRail.extra.eraserSpray')}
             onClick={() => {
               onSelectBrushMode('spray')
-              notify('Spray eraser')
+              notify(t('ctxRail.extra.eraserSpray'))
             }}
           >
             <Icon name="spray" />
@@ -598,11 +626,11 @@ export function ContextActionRail({
           <button
             type="button"
             className={`context-btn ${brushMode === 'spray-opacity' ? 'active' : ''}`}
-            title="Spray with opacity eraser tip"
-            aria-label="Spray with opacity eraser tip"
+            title={t('ctxRail.extra.eraserSprayOpacity')}
+            aria-label={t('ctxRail.extra.eraserSprayOpacity')}
             onClick={() => {
               onSelectBrushMode('spray-opacity')
-              notify('Spray with opacity eraser')
+              notify(t('ctxRail.extra.eraserSprayOpacity'))
             }}
           >
             <Icon name="spray-opacity" />
@@ -614,8 +642,8 @@ export function ContextActionRail({
               max={100}
               step={1}
               glyph="Sp"
-              title="Spray density. Higher values place more droplets."
-              dialogLabel="Spray density"
+              title={t('ctxRail.extra.sprayDensityTitle')}
+              dialogLabel={t('ctxRail.sprayDensity')}
               testId="eraser-spray-intensity"
               popoverId="eraser-spray-density-popover"
               active={false}
@@ -625,12 +653,16 @@ export function ContextActionRail({
           <button
             type="button"
             className={`context-btn ${prefs.pixelPerfect ? 'active' : ''}`}
-            title="Pixel-perfect 1px eraser"
-            aria-label="Pixel perfect eraser"
+            title={t('ctxRail.pixelPerfect')}
+            aria-label={t('ctxRail.pixelPerfect')}
             onClick={() =>
               onUpdatePrefs((p) => {
                 const next = !p.pixelPerfect
-                notify(next ? 'Pixel-perfect ON' : 'Pixel-perfect OFF')
+                notify(
+                  next
+                    ? t('ctxRail.extra.pixelPerfectOnNotify')
+                    : t('ctxRail.extra.pixelPerfectOffNotify'),
+                )
                 return { ...p, pixelPerfect: next }
               })
             }
@@ -645,10 +677,10 @@ export function ContextActionRail({
           <button
             type="button"
             className="context-btn"
-            title="Flip horizontally"
-            aria-label="Flip horizontally"
+            title={t('ctxRail.move.flipH')}
+            aria-label={t('ctxRail.move.flipH')}
             onClick={() =>
-              onApplyCelOperation('Flip cel horizontally', (w, doc) =>
+              onApplyCelOperation(t('ctxRail.extra.flipHCelLabel'), (w, doc) =>
                 flipWorkingBuffer(
                   w,
                   width,
@@ -665,10 +697,10 @@ export function ContextActionRail({
           <button
             type="button"
             className="context-btn"
-            title="Flip vertically"
-            aria-label="Flip vertically"
+            title={t('ctxRail.move.flipV')}
+            aria-label={t('ctxRail.move.flipV')}
             onClick={() =>
-              onApplyCelOperation('Flip cel vertically', (w, doc) =>
+              onApplyCelOperation(t('ctxRail.extra.flipVCelLabel'), (w, doc) =>
                 flipWorkingBuffer(
                   w,
                   width,
@@ -685,10 +717,10 @@ export function ContextActionRail({
           <button
             type="button"
             className="context-btn"
-            title="Rotate 90° clockwise"
-            aria-label="Rotate 90 degrees"
+            title={t('ctxRail.move.rotate90')}
+            aria-label={t('ctxRail.extra.rotate90Title')}
             onClick={() =>
-              onApplyCelOperation('Rotate cel 90° CW', (w, doc) =>
+              onApplyCelOperation(t('ctxRail.extra.rot90CelLabel'), (w, doc) =>
                 rotateWorkingBuffer90(w, width, height, doc.palette),
               )
             }
@@ -698,10 +730,10 @@ export function ContextActionRail({
           <button
             type="button"
             className="context-btn"
-            title={`RotSprite Crisp Rotate +${rotAngleDeg}°`}
-            aria-label="RotSprite rotate"
+            title={t('ctxRail.extra.rotSpriteTitle', { deg: rotAngleDeg })}
+            aria-label={t('ctxRail.extra.rotSpriteAria')}
             onClick={() =>
-              onApplyCelOperation(`RotSprite rotate +${rotAngleDeg}°`, (w, doc) =>
+              onApplyCelOperation(t('ctxRail.extra.rotSpriteCommit', { deg: rotAngleDeg }), (w, doc) =>
                 rotateWorkingBufferAngle(w, width, height, rotAngleDeg, doc, selection?.rect ?? null),
               )
             }
@@ -711,7 +743,8 @@ export function ContextActionRail({
           <button
             type="button"
             className="context-pill-btn tabular"
-            title="Cycle RotSprite step angle (15° / 30° / 45° / -15°)"
+            aria-label={t('ctxRail.extra.rotSpriteStepAria')}
+            title={t('ctxRail.extra.rotSpriteStepTitle')}
             onClick={() => {
               const angles = [15, 30, 45, -15]
               const next = angles[(angles.indexOf(rotAngleDeg) + 1) % angles.length] ?? 15
@@ -723,14 +756,14 @@ export function ContextActionRail({
           <button
             type="button"
             className="context-btn"
-            title="Clear active cel"
-            aria-label="Clear active cel"
+            title={t('ctxRail.extra.clearCelLabel')}
+            aria-label={t('ctxRail.extra.clearCelLabel')}
             onClick={() => {
               if (selection !== null) {
                 onClearSelection()
               } else {
                 onApplyCelOperation(
-                  'Clear active cel',
+                  t('ctxRail.extra.clearCelLabel'),
                   (w, doc) => {
                     clearSelectionInWorking(
                       w,
@@ -754,23 +787,27 @@ export function ContextActionRail({
           <button
             type="button"
             className={`context-pill-btn ${bucketOptions.contiguous ? 'active' : ''}`}
-            title="Contiguous vs Global color fill"
-            aria-label="Toggle contiguous bucket"
+            title={`${t('ctxRail.fill.contiguous')} / ${t('ctxRail.fill.global')}`}
+            aria-label={`${t('ctxRail.fill.contiguous')} / ${t('ctxRail.fill.global')}`}
             onClick={() =>
               onUpdateBucketOptions((o) => {
                 const next = !o.contiguous
-                notify(next ? 'Bucket: Contiguous' : 'Bucket: Global')
+                notify(
+                  next
+                    ? t('ctxRail.extra.bucketContigNotify')
+                    : t('ctxRail.extra.bucketGlobalNotify'),
+                )
                 return { ...o, contiguous: next }
               })
             }
           >
-            {bucketOptions.contiguous ? 'Cont' : 'Glob'}
+            {bucketOptions.contiguous ? t('ctxRail.fill.contiguous') : t('ctxRail.fill.global')}
           </button>
           <button
             type="button"
             className={`context-pill-btn ${bucketOptions.fillMode !== 'solid' ? 'active' : ''}`}
-            title="Cycle Fill Mode: Solid / Linear Gradient / Radial Gradient"
-            aria-label="Cycle bucket fill mode"
+            title={`${t('ctxRail.fill.solid')} / ${t('ctxRail.fill.linear')} / ${t('ctxRail.fill.radial')}`}
+            aria-label={t('ctxRail.fill.solid')}
             onClick={() =>
               onUpdateBucketOptions((o) => {
                 const next =
@@ -779,27 +816,33 @@ export function ContextActionRail({
                     : o.fillMode === 'linear-gradient'
                       ? 'radial-gradient'
                       : 'solid'
-                notify(`Bucket mode: ${next}`)
+                const modeLabel =
+                  next === 'solid'
+                    ? t('ctxRail.fill.solid')
+                    : next === 'linear-gradient'
+                      ? t('ctxRail.fill.linear')
+                      : t('ctxRail.fill.radial')
+                notify(t('ctxRail.extra.bucketModeNotify', { mode: modeLabel }))
                 return { ...o, fillMode: next }
               })
             }
           >
             {bucketOptions.fillMode === 'solid'
-              ? 'Solid'
+              ? t('ctxRail.extra.bucketSolidShort')
               : bucketOptions.fillMode === 'linear-gradient'
-                ? 'Lin'
-                : 'Rad'}
+                ? t('ctxRail.extra.bucketLinShort')
+                : t('ctxRail.extra.bucketRadShort')}
           </button>
           <button
             type="button"
             className={`context-pill-btn tabular ${bucketOptions.tolerance > 0 ? 'active' : ''}`}
-            title="Cycle color tolerance (0 / 16 / 32 / 48)"
-            aria-label="Cycle bucket tolerance"
+            title={t('ctxRail.extra.bucketTolNotify', { val: bucketOptions.tolerance })}
+            aria-label={t('ctxRail.extra.bucketTolNotify', { val: bucketOptions.tolerance })}
             onClick={() =>
               onUpdateBucketOptions((o) => {
                 const steps = [0, 16, 32, 48]
                 const next = steps[(steps.indexOf(o.tolerance) + 1) % steps.length] ?? 0
-                notify(`Bucket tolerance: ${next}`)
+                notify(t('ctxRail.extra.bucketTolNotify', { val: next }))
                 return { ...o, tolerance: next }
               })
             }
@@ -810,24 +853,28 @@ export function ContextActionRail({
             type="button"
             className={`context-pill-btn ${bucketOptions.diagonal ? 'active' : ''}`}
             data-testid="bucket-diagonal"
-            title="Diagonal 8-way flood connectivity"
-            aria-label="Toggle diagonal bucket connectivity"
+            title={t('ctxRail.extra.bucketDiagNotify')}
+            aria-label={t('ctxRail.extra.bucketDiagNotify')}
             onClick={() =>
               onUpdateBucketOptions((o) => {
                 const next = !o.diagonal
-                notify(next ? 'Bucket: 8-way Diagonal' : 'Bucket: 4-way')
+                notify(
+                  next
+                    ? t('ctxRail.extra.bucketDiagNotify')
+                    : t('ctxRail.extra.bucket4wayNotify'),
+                )
                 return { ...o, diagonal: next }
               })
             }
           >
-            {bucketOptions.diagonal ? '8-Way' : '4-Way'}
+            {bucketOptions.diagonal ? t('ctxRail.fill.8way') : t('ctxRail.fill.4way')}
           </button>
           <button
             type="button"
             className={`context-pill-btn ${bucketOptions.samplingMode && bucketOptions.samplingMode !== 'current-layer' ? 'active' : ''}`}
             data-testid="bucket-sampling-mode"
-            title="Sampling mode: Current Layer / All Layers / Specific Layer"
-            aria-label="Cycle bucket sampling mode"
+            title={`${t('ctxRail.fill.layer')} / ${t('ctxRail.fill.all')} / ${t('ctxRail.fill.specific')}`}
+            aria-label={t('ctxRail.fill.layer')}
             onClick={() =>
               onUpdateBucketOptions((o) => {
                 const order: readonly SamplingMode[] = [
@@ -843,10 +890,10 @@ export function ContextActionRail({
                     : o.samplingLayerId
                 notify(
                   next === 'all-layers'
-                    ? 'Bucket: All Layers'
+                    ? t('ctxRail.extra.bucketSourceAllNotify')
                     : next === 'specific-layer'
-                      ? 'Bucket: Specific Layer'
-                      : 'Bucket: Current Layer',
+                      ? t('ctxRail.extra.bucketSourceSpecificNotify')
+                      : t('ctxRail.extra.bucketSourceCurrNotify'),
                 )
                 return {
                   ...o,
@@ -857,16 +904,16 @@ export function ContextActionRail({
             }
           >
             {bucketOptions.samplingMode === 'all-layers'
-              ? 'All'
+              ? t('ctxRail.fill.all')
               : bucketOptions.samplingMode === 'specific-layer'
-                ? 'Spec'
-                : 'Layer'}
+                ? t('ctxRail.fill.specific')
+                : t('ctxRail.fill.layer')}
           </button>
           {bucketOptions.samplingMode === 'specific-layer' ? (
             <select
               className="context-layer-select"
               data-testid="bucket-sampling-layer"
-              aria-label="Specific reference layer for bucket sampling"
+              aria-label={t('ctxRail.extra.bucketRefLayerAria')}
               value={bucketOptions.samplingLayerId ?? activeLayerId}
               onChange={(e) =>
                 onUpdateBucketOptions((o) => ({ ...o, samplingLayerId: e.target.value }))
@@ -884,8 +931,8 @@ export function ContextActionRail({
               type="button"
               className={`context-pill-btn ${bucketOptions.ditherPattern !== 'none' ? 'active' : ''}`}
               data-testid="bucket-gradient-dither"
-              title="Cycle gradient dither: None / Bayer 4×4 / Noise / Stripe-H"
-              aria-label="Cycle gradient dither"
+              title={t('ctxRail.extra.ditherCycleTitle')}
+              aria-label={t('ctxRail.extra.ditherCycleTitle')}
               onClick={() =>
                 onUpdateBucketOptions((o) => {
                   const list: readonly ('none' | DitherPattern)[] = [
@@ -900,12 +947,12 @@ export function ContextActionRail({
               }
             >
               {bucketOptions.ditherPattern === 'none'
-                ? 'NoDth'
+                ? t('ctxRail.extra.gradDitherLinear')
                 : bucketOptions.ditherPattern === 'bayer-4x4'
-                  ? 'Dth4x4'
+                  ? t('ctxRail.extra.gradDitherBayer4')
                   : bucketOptions.ditherPattern === 'noise'
-                    ? 'DthNoi'
-                    : 'DthLin'}
+                    ? t('ctxRail.extra.ditherNoise')
+                    : t('ctxRail.extra.ditherHLin')}
             </button>
           ) : null}
         </div>
@@ -915,11 +962,11 @@ export function ContextActionRail({
         <div className="context-group">
           {(
             [
-              ['box', 'selection', 'Box marquee selection'],
-              ['ellipse', 'ellipse', 'Ellipse selection'],
-              ['lasso', 'lasso', 'Freehand lasso selection'],
-              ['polygon', 'polygon', 'Polygon selection'],
-              ['wand', 'wand', 'Magic wand selection'],
+              ['box', 'selection', t('ctxRail.extra.selBoxTitle')],
+              ['ellipse', 'ellipse', t('ctxRail.extra.selEllipseTitle')],
+              ['lasso', 'lasso', t('ctxRail.extra.selLassoTitle')],
+              ['polygon', 'polygon', t('ctxRail.extra.selPolyTitle')],
+              ['wand', 'wand', t('ctxRail.extra.selWandTitle')],
             ] as const
           ).map(([typeId, icon, label]) => (
             <button
@@ -930,7 +977,7 @@ export function ContextActionRail({
               aria-label={label}
               onClick={() => {
                 onSetSelectionType(typeId)
-                notify(label)
+                notify(t('ctxRail.extra.selTypeNotify', { type: label }))
               }}
             >
               <Icon name={icon} />
@@ -939,8 +986,8 @@ export function ContextActionRail({
           <button
             type="button"
             className={`context-pill-btn ${selectionMode !== 'replace' ? 'active' : ''}`}
-            title={`Selection mode: ${selectionMode} (click to cycle Replace / Add / Subtract / Intersect / Exclusive)`}
-            aria-label="Cycle selection combine mode"
+            title={t('ctxRail.extra.selModeNotify', { mode: selectionMode })}
+            aria-label={t('ctxRail.extra.selModeNotify', { mode: selectionMode })}
             onClick={() => {
               const modes: readonly SelectionCombineMode[] = [
                 'replace',
@@ -951,24 +998,24 @@ export function ContextActionRail({
               ]
               const next = modes[(modes.indexOf(selectionMode) + 1) % modes.length] ?? 'replace'
               onSetSelectionMode(next)
-              notify(`Selection mode: ${next}`)
+              notify(t('ctxRail.extra.selModeNotify', { mode: next }))
             }}
           >
             {selectionMode === 'replace'
-              ? 'New'
+              ? t('selectionBar.mode.new')
               : selectionMode === 'add'
-                ? 'Add'
+                ? t('selectionBar.mode.add')
                 : selectionMode === 'subtract'
-                  ? 'Sub'
+                  ? t('selectionBar.mode.subtract')
                   : selectionMode === 'intersect'
-                    ? 'Int'
+                    ? t('selectionBar.mode.intersect')
                     : 'Xor'}
           </button>
           <button
             type="button"
             className="context-btn"
-            title="Select all drawn content on current layer (Ctrl+A)"
-            aria-label="Select all layer content"
+            title={t('ctxRail.extra.selAllTitle')}
+            aria-label={t('ctxRail.extra.selAllTitle')}
             onClick={onSelectAllLayerContent}
           >
             <Icon name="select-all" />
@@ -976,11 +1023,11 @@ export function ContextActionRail({
           <button
             type="button"
             className="context-btn"
-            title="Invert selection mask"
-            aria-label="Invert selection"
+            title={t('ctxRail.extra.selInvertTitle')}
+            aria-label={t('ctxRail.extra.selInvertTitle')}
             onClick={() => {
               onUpdateSelection((curr) => invertEditorSelection(curr, width, height))
-              notify('Inverted selection')
+              notify(t('ctxRail.extra.selInvertedNotify'))
             }}
           >
             <Icon name="invert" />
@@ -993,8 +1040,8 @@ export function ContextActionRail({
           <button
             type="button"
             className="context-btn"
-            title="Copy selection (Ctrl+C)"
-            aria-label="Copy selection"
+            title={t('ctxRail.extra.selCopyTitle')}
+            aria-label={t('ctxRail.extra.selCopyTitle')}
             onClick={onCopySelection}
           >
             <Icon name="duplicate" />
@@ -1002,8 +1049,8 @@ export function ContextActionRail({
           <button
             type="button"
             className="context-btn"
-            title="Clear selection (Del)"
-            aria-label="Clear selection"
+            title={t('ctxRail.extra.selClearTitle')}
+            aria-label={t('ctxRail.extra.selClearTitle')}
             onClick={onClearSelection}
           >
             <Icon name="trash" />
@@ -1015,8 +1062,8 @@ export function ContextActionRail({
         <button
           type="button"
           className={`context-btn ${prefs.showPixelGrid ? 'active' : ''}`}
-          title="Toggle pixel grid"
-          aria-label="Toggle pixel grid"
+          title={t('ctxRail.toggleGridTitle')}
+          aria-label={t('ctxRail.toggleGrid')}
           onClick={() => onUpdatePrefs((p) => ({ ...p, showPixelGrid: !p.showPixelGrid }))}
         >
           <Icon name="grid" />
@@ -1024,8 +1071,8 @@ export function ContextActionRail({
         <button
           type="button"
           className={`context-btn ${prefs.tiledMode ? 'active' : ''}`}
-          title="Toggle 3×3 tiled mode"
-          aria-label="Toggle tiled mode"
+          title={t('ctxRail.toggleTiledTitle')}
+          aria-label={t('ctxRail.toggleTiled')}
           onClick={() => onUpdatePrefs((p) => ({ ...p, tiledMode: !p.tiledMode }))}
         >
           <Icon name="tiles" />
@@ -1033,8 +1080,8 @@ export function ContextActionRail({
         <button
           type="button"
           className="context-btn"
-          aria-label="Fit view"
-          title="Fit view"
+          aria-label={t('ctxRail.fitView')}
+          title={t('ctxRail.fitViewTitle')}
           onClick={onFitView}
         >
           <Icon name="fit-view" />
@@ -1042,8 +1089,8 @@ export function ContextActionRail({
         <button
           type="button"
           className={`context-btn ${previewOpen ? 'active' : ''}`}
-          aria-label="Toggle preview"
-          title="Toggle preview"
+          aria-label={t('ctxRail.togglePreview')}
+          title={t('ctxRail.togglePreviewTitle')}
           onClick={onTogglePreview}
         >
           <Icon name="eye" />
@@ -1052,8 +1099,8 @@ export function ContextActionRail({
           type="button"
           className="context-btn"
           data-testid="export"
-          aria-label="Export PNG"
-          title="Export PNG"
+          aria-label={t('ctxRail.exportPng')}
+          title={t('ctxRail.exportPngTitle')}
           onClick={onExport}
         >
           <Icon name="export" />

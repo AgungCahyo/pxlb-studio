@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
 import { Icon } from '../icons'
+import type { MessageId } from '../locale'
+import { useStudioText } from '../localeContext'
 import { bringFloatingSurface } from './floatingStack'
 import { FloatingToolPanel } from './FloatingToolPanel'
 import { StudioColorField } from './StudioColorField'
@@ -78,17 +80,17 @@ interface AdditionalToolsModalProps {
   readonly onCloseTab: (tab: AdditionalToolTab) => void
 }
 
-const TOOL_TABS: readonly { readonly id: AdditionalToolTab; readonly label: string }[] = [
-  { id: 'color-replace', label: 'Color Replace' },
-  { id: 'color-adjustment', label: 'Adjustment' },
-  { id: 'levels', label: 'Levels' },
-  { id: 'outline', label: 'Outline' },
-  { id: 'text', label: 'Text' },
-  { id: 'color-helper', label: 'Color Helper' },
-  { id: 'anti-aliasing', label: 'Anti-Alias' },
-  { id: 'color-remap', label: 'Remap' },
-  { id: 'post-processing', label: 'Post-FX' },
-  { id: 'modifiers', label: 'Modifiers' },
+const TOOL_TABS: readonly { readonly id: AdditionalToolTab; readonly labelKey: MessageId }[] = [
+  { id: 'color-replace', labelKey: 'addTools.tab.replace' },
+  { id: 'color-adjustment', labelKey: 'addTools.tab.adjust' },
+  { id: 'levels', labelKey: 'addTools.tab.levels' },
+  { id: 'outline', labelKey: 'addTools.tab.outline' },
+  { id: 'text', labelKey: 'addTools.tab.text' },
+  { id: 'color-helper', labelKey: 'addTools.tab.colorHelper' },
+  { id: 'anti-aliasing', labelKey: 'addTools.extra.tabAaShort' },
+  { id: 'color-remap', labelKey: 'addTools.extra.tabRemapShort' },
+  { id: 'post-processing', labelKey: 'addTools.tab.postFx' },
+  { id: 'modifiers', labelKey: 'addTools.tab.modifiers' },
 ]
 
 export function AdditionalToolsModal({
@@ -122,6 +124,7 @@ export function AdditionalToolsModal({
   onActivateTab,
   onCloseTab,
 }: AdditionalToolsModalProps) {
+  const t = useStudioText()
   // Shared scope
   const [allFrames, setAllFrames] = useState(false)
 
@@ -314,13 +317,14 @@ export function AdditionalToolsModal({
   return (
     <>
       {openTabs.map((tab) => {
-        const panelTitle = TOOL_TABS.find((item) => item.id === tab)?.label ?? 'Tool'
+        const tabEntry = TOOL_TABS.find((item) => item.id === tab)
+        const panelTitle = tabEntry !== undefined ? t(tabEntry.labelKey) : ''
         return (
     <FloatingToolPanel
       key={tab}
       open
       title={panelTitle}
-      {...(hasSelection ? { note: 'Selection masked' } : {})}
+      {...(hasSelection ? { note: t('addTools.selectionMasked') } : {})}
       anchorSelector="[data-testid='additional-tools']"
       positionKey={tab}
       testId="tool-panel"
@@ -341,7 +345,7 @@ export function AdditionalToolsModal({
                 checked={allFrames}
                 onChange={(e) => setAllFrames(e.target.checked)}
               />
-              <span>Apply to all frames on active layer</span>
+              <span>{t('addTools.applyAllFrames')}</span>
             </label>
           ) : null}
 
@@ -349,36 +353,36 @@ export function AdditionalToolsModal({
             <div className="settings-group">
               <div className="tool-color-pair">
                 <label className="select-row">
-                  <span>From Color</span>
+                  <span>{t('addTools.replace.from')}</span>
                   <div className="color-chip-row">
                     <StudioColorField
-                      label="Replace from color"
+                      label={t('addTools.extra.replaceFromAria')}
                       value={replaceFrom}
                       paletteColors={paletteColors}
                       onChange={setReplaceFrom}
                     />
                     <button type="button" onClick={() => setReplaceFrom(activeColor)}>
-                      Use Primary
+                      {t('addTools.replace.usePrimary')}
                     </button>
                   </div>
                 </label>
                 <label className="select-row">
-                  <span>To Color</span>
+                  <span>{t('addTools.replace.to')}</span>
                   <div className="color-chip-row">
                     <StudioColorField
-                      label="Replace to color"
+                      label={t('addTools.extra.replaceToAria')}
                       value={replaceTo}
                       paletteColors={paletteColors}
                       onChange={setReplaceTo}
                     />
                     <button type="button" onClick={() => setReplaceTo(secondaryColor)}>
-                      Use Secondary
+                      {t('addTools.replace.useSecondary')}
                     </button>
                   </div>
                 </label>
               </div>
               <label className="select-row">
-                <span>Tolerance ({replaceTol})</span>
+                <span>{t('addTools.replace.tol')} ({replaceTol})</span>
                 <input
                   type="range"
                   min={0}
@@ -399,7 +403,7 @@ export function AdditionalToolsModal({
                   })
                 }
               >
-                Apply Color Replace
+                {t('addTools.replace.apply')}
               </button>
             </div>
           ) : null}
@@ -423,23 +427,23 @@ export function AdditionalToolsModal({
                 </button>
               </div>
               <label className="select-row">
-                <span>Tone Range</span>
+                <span>{t('addTools.adjust.toneRange')}</span>
                 <select
                   value={adj.tone}
                   onChange={(e) =>
                     setAdj((p) => ({ ...p, tone: e.target.value as ColorAdjustmentTone }))
                   }
                 >
-                  <option value="all">All Tones</option>
-                  <option value="highlights">Highlights</option>
-                  <option value="midtones">Midtones</option>
-                  <option value="shadows">Shadows</option>
+                  <option value="all">{t('addTools.adjust.all')}</option>
+                  <option value="highlights">{t('addTools.adjust.highlights')}</option>
+                  <option value="midtones">{t('addTools.adjust.midtones')}</option>
+                  <option value="shadows">{t('addTools.adjust.shadows')}</option>
                 </select>
               </label>
               {adj.mode === 'hsv' ? (
                 <>
                   <label className="select-row">
-                    <span>Hue ({adj.hue}°)</span>
+                    <span>{t('addTools.adjust.hue')} ({adj.hue}°)</span>
                     <input
                       type="range"
                       min={-180}
@@ -449,7 +453,7 @@ export function AdditionalToolsModal({
                     />
                   </label>
                   <label className="select-row">
-                    <span>Saturation ({adj.saturation})</span>
+                    <span>{t('addTools.adjust.saturation')} ({adj.saturation})</span>
                     <input
                       type="range"
                       min={-100}
@@ -459,7 +463,7 @@ export function AdditionalToolsModal({
                     />
                   </label>
                   <label className="select-row">
-                    <span>Brightness ({adj.brightness})</span>
+                    <span>{t('addTools.adjust.brightness')} ({adj.brightness})</span>
                     <input
                       type="range"
                       min={-100}
@@ -472,7 +476,7 @@ export function AdditionalToolsModal({
               ) : (
                 <>
                   <label className="select-row">
-                    <span>Red ({adj.red})</span>
+                    <span>{t('addTools.adjust.red')} ({adj.red})</span>
                     <input
                       type="range"
                       min={-255}
@@ -482,7 +486,7 @@ export function AdditionalToolsModal({
                     />
                   </label>
                   <label className="select-row">
-                    <span>Green ({adj.green})</span>
+                    <span>{t('addTools.adjust.green')} ({adj.green})</span>
                     <input
                       type="range"
                       min={-255}
@@ -492,7 +496,7 @@ export function AdditionalToolsModal({
                     />
                   </label>
                   <label className="select-row">
-                    <span>Blue ({adj.blue})</span>
+                    <span>{t('addTools.adjust.blue')} ({adj.blue})</span>
                     <input
                       type="range"
                       min={-255}
@@ -505,14 +509,14 @@ export function AdditionalToolsModal({
               )}
               <div className="settings-inline-actions">
                 <button type="button" onClick={() => setAdj(DEFAULT_COLOR_ADJUSTMENT)}>
-                  Reset
+                  {t('common.reset')}
                 </button>
                 <button
                   type="button"
                   className="button button-accent"
                   onClick={() => onApplyColorAdjustment(adj, allFrames)}
                 >
-                  Apply Adjustment
+                  {t('addTools.adjust.apply')}
                 </button>
               </div>
             </div>
@@ -560,7 +564,7 @@ export function AdditionalToolsModal({
                 })}
               </svg>
               <label className="select-row">
-                <span>Input Black ({levels.inBlack})</span>
+                <span>{t('addTools.levels.black')} ({levels.inBlack})</span>
                 <input
                   type="range"
                   min={0}
@@ -570,7 +574,7 @@ export function AdditionalToolsModal({
                 />
               </label>
               <label className="select-row">
-                <span>Gamma ({levels.gamma.toFixed(2)})</span>
+                <span>{t('addTools.levels.gamma')} ({levels.gamma.toFixed(2)})</span>
                 <input
                   type="range"
                   min={20}
@@ -580,7 +584,7 @@ export function AdditionalToolsModal({
                 />
               </label>
               <label className="select-row">
-                <span>Input White ({levels.inWhite})</span>
+                <span>{t('addTools.levels.white')} ({levels.inWhite})</span>
                 <input
                   type="range"
                   min={5}
@@ -590,19 +594,19 @@ export function AdditionalToolsModal({
                 />
               </label>
               <label className="select-row">
-                <span>Output Range ({levels.outBlack}..{levels.outWhite})</span>
+                <span>{t('addTools.levels.output')} ({levels.outBlack}..{levels.outWhite})</span>
                 <div className="layer-props-pair">
                   <NumericInput
                     min={0}
                     max={254}
-                    aria-label="Levels output black"
+                    aria-label={t('addTools.extra.outBlackAria')}
                     value={levels.outBlack}
                     onCommit={(outBlack) => setLevels((p) => ({ ...p, outBlack }))}
                   />
                   <NumericInput
                     min={1}
                     max={255}
-                    aria-label="Levels output white"
+                    aria-label={t('addTools.extra.outWhiteAria')}
                     value={levels.outWhite}
                     onCommit={(outWhite) => setLevels((p) => ({ ...p, outWhite }))}
                   />
@@ -610,14 +614,14 @@ export function AdditionalToolsModal({
               </label>
               <div className="settings-inline-actions">
                 <button type="button" onClick={() => setLevels({ ...DEFAULT_LEVELS_PARAMS, channel: levelsChannel })}>
-                  Reset
+                  {t('common.reset')}
                 </button>
                 <button
                   type="button"
                   className="button button-accent"
                   onClick={() => onApplyLevels({ ...levels, channel: levelsChannel }, allFrames)}
                 >
-                  Apply Levels
+                  {t('addTools.levels.apply')}
                 </button>
               </div>
             </div>
@@ -626,46 +630,46 @@ export function AdditionalToolsModal({
           {tab === 'outline' ? (
             <div className="settings-group">
               <label className="select-row">
-                <span>Outline Color</span>
+                <span>{t('addTools.outline.color')}</span>
                 <div className="color-chip-row">
                   <StudioColorField
-                    label="Outline color"
+                    label={t('addTools.outline.color')}
                     value={outlineColor}
                     paletteColors={paletteColors}
                     onChange={setOutlineColor}
                   />
                   <button type="button" onClick={() => setOutlineColor(activeColor)}>
-                    Active Color
+                    {t('addTools.outline.activeColor')}
                   </button>
                 </div>
               </label>
               <label className="select-row">
-                <span>Corners</span>
+                <span>{t('addTools.outline.corners')}</span>
                 <select
                   value={outlineCorners}
                   onChange={(e) => setOutlineCorners(e.target.value as '4-way' | '8-way')}
                 >
-                  <option value="4-way">4-Way (Cardinal)</option>
-                  <option value="8-way">8-Way (Include Diagonals)</option>
+                  <option value="4-way">{t('addTools.extra.outline4way')}</option>
+                  <option value="8-way">{t('addTools.extra.outline8way')}</option>
                 </select>
               </label>
               <label className="select-row">
-                <span>Alignment</span>
+                <span>{t('addTools.outline.alignment')}</span>
                 <select
                   value={outlineAlign}
                   onChange={(e) => setOutlineAlign(e.target.value as 'outside' | 'inside')}
                 >
-                  <option value="outside">Outside Shape</option>
-                  <option value="inside">Inside Shape</option>
+                  <option value="outside">{t('addTools.outline.outside')}</option>
+                  <option value="inside">{t('addTools.outline.inside')}</option>
                 </select>
               </label>
               <details className="tool-fold">
-                <summary>Ignore colors</summary>
+                <summary>{t('addTools.outline.ignore')}</summary>
                 <div className="select-row">
-                  <span>Color</span>
+                  <span>{t('addTools.text.color')}</span>
                   <div className="color-chip-row">
                     <StudioColorField
-                      label="Outline ignore color"
+                      label={t('addTools.outline.ignore')}
                       value={ignoreCandidate}
                       paletteColors={paletteColors}
                       onChange={setIgnoreCandidate}
@@ -677,7 +681,7 @@ export function AdditionalToolsModal({
                         if (!ignoredColors.includes(hex)) setIgnoredColors((p) => [...p, hex])
                       }}
                     >
-                      + Ignore
+                      {t('addTools.outline.addIgnore')}
                     </button>
                   </div>
                 </div>
@@ -689,7 +693,7 @@ export function AdditionalToolsModal({
                         type="button"
                         className="ignored-chip"
                         style={{ backgroundColor: hex }}
-                        title={`Remove ${hex} from ignore list`}
+                        title={t('addTools.extra.removeIgnoreTitle', { hex })}
                         onClick={() => setIgnoredColors((p) => p.filter((c) => c !== hex))}
                       >
                         ×
@@ -713,7 +717,7 @@ export function AdditionalToolsModal({
                   )
                 }
               >
-                Apply Outline
+                {t('addTools.outline.apply')}
               </button>
             </div>
           ) : null}
@@ -721,21 +725,21 @@ export function AdditionalToolsModal({
           {tab === 'text' ? (
             <div className="settings-group">
               <label className="select-row">
-                <span>Text</span>
+                <span>{t('addTools.text.label')}</span>
                 <input
                   type="text"
                   value={textValue}
                   onChange={(e) => setTextValue(e.target.value)}
-                  placeholder="Enter pixel text..."
+                  placeholder={t('addTools.extra.textPlaceholder')}
                 />
               </label>
               <label className="select-row">
-                <span>Font</span>
+                <span>{t('addTools.text.font')}</span>
                 <div className="color-chip-row">
                   <select value={fontFamily} onChange={(e) => setFontFamily(e.target.value)}>
-                    <option value="monospace">Monospace</option>
-                    <option value="sans-serif">Sans-Serif</option>
-                    <option value="serif">Serif</option>
+                    <option value="monospace">{t('addTools.text.fontMono')}</option>
+                    <option value="sans-serif">{t('addTools.text.fontSans')}</option>
+                    <option value="serif">{t('addTools.text.fontSerif')}</option>
                     {customFonts.map((f) => (
                       <option key={f} value={f}>
                         {f}
@@ -743,7 +747,7 @@ export function AdditionalToolsModal({
                     ))}
                   </select>
                   <button type="button" onClick={() => fontInputRef.current?.click()}>
-                    + Font
+                    {t('addTools.text.addFont')}
                   </button>
                   <input
                     ref={fontInputRef}
@@ -766,7 +770,7 @@ export function AdditionalToolsModal({
                           })
                         })
                         .catch(() => {
-                          setFontImportError('Could not load that font file')
+                          setFontImportError(t('addTools.extra.fontLoadError'))
                         })
                       e.target.value = ''
                     }}
@@ -774,7 +778,7 @@ export function AdditionalToolsModal({
                 </div>
               </label>
               <label className="select-row">
-                <span>Size ({fontSize}px)</span>
+                <span>{t('addTools.text.size', { px: fontSize })}</span>
                 <input
                   type="range"
                   min={5}
@@ -784,12 +788,12 @@ export function AdditionalToolsModal({
                 />
               </label>
               <label className="select-row">
-                <span>Position (X, Y)</span>
+                <span>{t('addTools.text.pos')}</span>
                 <div className="layer-props-pair">
                   <NumericInput
                     min={0}
                     max={Math.max(0, docWidth - 1)}
-                    aria-label="Text position X"
+                    aria-label={t('addTools.text.posXAria')}
                     value={textX}
                     onCommit={(value) => {
                       const current = liveTextRef.current
@@ -802,7 +806,7 @@ export function AdditionalToolsModal({
                   <NumericInput
                     min={0}
                     max={Math.max(0, docHeight - 1)}
-                    aria-label="Text position Y"
+                    aria-label={t('addTools.text.posYAria')}
                     value={textY}
                     onCommit={(value) => {
                       const current = liveTextRef.current
@@ -815,9 +819,9 @@ export function AdditionalToolsModal({
                 </div>
               </label>
               <label className="select-row">
-                <span>Color</span>
+                <span>{t('addTools.text.color')}</span>
                 <StudioColorField
-                  label="Text color"
+                  label={t('addTools.text.color')}
                   value={textColor}
                   paletteColors={paletteColors}
                   onChange={setTextColor}
@@ -832,21 +836,21 @@ export function AdditionalToolsModal({
                   checked={textPreviewOn}
                   onChange={(e) => setTextPreviewOn(e.target.checked)}
                 />
-                <span>Preview</span>
+                <span>{t('addTools.text.preview')}</span>
               </label>
               <details className="tool-fold">
-                <summary>Rendering</summary>
+                <summary>{t('addTools.text.rendering')}</summary>
                 <label className="check-row">
                   <input
                     type="checkbox"
                     checked={textAa}
                     onChange={(e) => setTextAa(e.target.checked)}
                   />
-                  <span>Anti-aliasing</span>
+                  <span>{t('addTools.text.aa')}</span>
                 </label>
                 {!textAa ? (
                   <label className="select-row">
-                    <span>Alpha Threshold ({textThreshold})</span>
+                    <span>{t('addTools.text.alphaThresh')} ({textThreshold})</span>
                     <input
                       type="range"
                       min={16}
@@ -858,7 +862,7 @@ export function AdditionalToolsModal({
                 ) : null}
               </details>
               <p className="panel-note">
-                Preview only. These pixels are not part of the artwork until you stamp.
+                {t('addTools.extra.textPreviewNote')}
               </p>
               <button
                 type="button"
@@ -876,7 +880,7 @@ export function AdditionalToolsModal({
                   })
                 }
               >
-                Stamp Text onto Active Cel
+                {t('addTools.text.stampBtn')}
               </button>
             </div>
           ) : null}
@@ -889,13 +893,13 @@ export function AdditionalToolsModal({
                   checked={helperAutoUpdate}
                   onChange={(e) => setHelperAutoUpdate(e.target.checked)}
                 />
-                <span>Auto-update from active primary color</span>
+                <span>{t('addTools.extra.autoUpdatePrimary')}</span>
               </label>
               {!helperAutoUpdate ? (
                 <label className="select-row">
-                  <span>Base Color</span>
+                  <span>{t('addTools.helper.baseColor')}</span>
                   <StudioColorField
-                    label="Harmony base color"
+                    label={t('addTools.helper.baseColor')}
                     value={helperBase}
                     paletteColors={paletteColors}
                     onChange={setHelperBase}
@@ -903,21 +907,21 @@ export function AdditionalToolsModal({
                 </label>
               ) : null}
               <label className="select-row">
-                <span>Harmony Mode</span>
+                <span>{t('addTools.helper.mode')}</span>
                 <select
                   value={helperMode}
                   onChange={(e) => setHelperMode(e.target.value as ColorHarmonyMode)}
                 >
-                  <option value="hsl-ramp">Hue-Shifted Ramp</option>
-                  <option value="complementary">Complementary</option>
-                  <option value="analogous">Analogous</option>
-                  <option value="triadic">Triadic</option>
-                  <option value="tetradic">Tetradic</option>
-                  <option value="shades-tints">Shades &amp; Tints</option>
+                  <option value="hsl-ramp">{t('addTools.extra.harmonyHueShift')}</option>
+                  <option value="complementary">{t('addTools.helper.comp')}</option>
+                  <option value="analogous">{t('addTools.helper.analog')}</option>
+                  <option value="triadic">{t('addTools.helper.triad')}</option>
+                  <option value="tetradic">{t('addTools.helper.tetrad')}</option>
+                  <option value="shades-tints">{t('addTools.extra.harmonyShadesTints')}</option>
                 </select>
               </label>
               <label className="select-row">
-                <span>Swatch Count ({helperCount})</span>
+                <span>{t('addTools.helper.swatches')} ({helperCount})</span>
                 <input
                   type="range"
                   min={2}
@@ -933,7 +937,7 @@ export function AdditionalToolsModal({
                     type="button"
                     className="harmony-swatch"
                     style={{ backgroundColor: hex }}
-                    title={`Select ${hex.toUpperCase()}`}
+                    title={t('addTools.extra.selectHexTitle', { hex: hex.toUpperCase() })}
                     onClick={() => onSelectColor(hex)}
                   />
                 ))}
@@ -941,9 +945,14 @@ export function AdditionalToolsModal({
               <button
                 type="button"
                 className="button button-accent full-width-btn"
-                onClick={() => onAppendPaletteColors(harmonySwatches, `Added ${harmonySwatches.length} harmony colors`)}
+                onClick={() =>
+                  onAppendPaletteColors(
+                    harmonySwatches,
+                    t('addTools.extra.addedHarmonies', { count: harmonySwatches.length }),
+                  )
+                }
               >
-                Add All Harmonies to Palette
+                {t('addTools.helper.addAll')}
               </button>
             </div>
           ) : null}
@@ -951,7 +960,7 @@ export function AdditionalToolsModal({
           {tab === 'anti-aliasing' ? (
             <div className="settings-group">
               <label className="select-row">
-                <span>Intensity ({aaIntensity}%)</span>
+                <span>{t('addTools.aa.intensity')} ({aaIntensity}%)</span>
                 <input
                   type="range"
                   min={10}
@@ -961,7 +970,7 @@ export function AdditionalToolsModal({
                 />
               </label>
               <div className="select-row">
-                <span>Target L-Corners</span>
+                <span>{t('addTools.aa.corners')}</span>
                 <div className="segment-row">
                   {(['tl', 'tr', 'bl', 'br'] as const).map((corner) => (
                     <button
@@ -980,7 +989,7 @@ export function AdditionalToolsModal({
                 className="button button-accent full-width-btn"
                 onClick={() => onApplyAutoAa(aaCorners, aaIntensity, allFrames)}
               >
-                Apply Auto Anti-Aliasing
+                {t('addTools.aa.apply')}
               </button>
             </div>
           ) : null}
@@ -988,12 +997,14 @@ export function AdditionalToolsModal({
           {tab === 'color-remap' ? (
             <div className="settings-group">
               <label className="select-row">
-                <span>Target Preset Palette</span>
+                <span>{t('addTools.remap.targetPreset')}</span>
                 <select
                   value={remapPresetKey}
                   onChange={(e) => setRemapPresetKey(e.target.value)}
                 >
-                  <option value="__current__">Current Palette ({paletteColors.length})</option>
+                  <option value="__current__">
+                    {t('addTools.extra.currentPaletteCount', { count: paletteColors.length })}
+                  </option>
                   {Object.keys(PALETTE_PRESETS).map((k) => (
                     <option key={k} value={k}>
                       {k}
@@ -1002,7 +1013,7 @@ export function AdditionalToolsModal({
                 </select>
               </label>
               <label className="select-row">
-                <span>Reduce Palette Colors ({remapTargetCount})</span>
+                <span>{t('addTools.remap.reduceColors')} ({remapTargetCount})</span>
                 <input
                   type="range"
                   min={2}
@@ -1016,7 +1027,7 @@ export function AdditionalToolsModal({
                   type="button"
                   onClick={() => onApplyColorRemap(paletteColors, remapTargetCount)}
                 >
-                  Reduce to {remapTargetCount} Colors
+                  {t('addTools.remap.reduceBtn', { count: remapTargetCount })}
                 </button>
                 <button
                   type="button"
@@ -1029,7 +1040,7 @@ export function AdditionalToolsModal({
                     onApplyColorRemap(colors, colors.length)
                   }}
                 >
-                  Remap to Selected Palette
+                  {t('addTools.remap.remapBtn')}
                 </button>
               </div>
             </div>
@@ -1038,15 +1049,15 @@ export function AdditionalToolsModal({
           {tab === 'post-processing' ? (
             <div className="settings-group">
               <div className="fx-add-bar">
-                <span>Add Effect:</span>
+                <span>{t('addTools.postFx.addEffect')}</span>
                 {(
                   [
-                    ['crt', 'CRT'],
-                    ['vignette', 'Vignette'],
-                    ['bloom', 'Bloom'],
-                    ['round-pixel', 'Round Pixel'],
+                    ['crt', 'addTools.extra.effectCrt'],
+                    ['vignette', 'addTools.extra.effectVignette'],
+                    ['bloom', 'addTools.extra.effectBloom'],
+                    ['round-pixel', 'addTools.extra.effectRoundPixel'],
                   ] as const
-                ).map(([type, label]) => (
+                ).map(([type, labelKey]) => (
                   <button
                     key={type}
                     type="button"
@@ -1054,13 +1065,13 @@ export function AdditionalToolsModal({
                       onUpdatePostProcessing([...postProcessing, createDefaultPostProcessEffect(type)])
                     }
                   >
-                    + {label}
+                    + {t(labelKey)}
                   </button>
                 ))}
               </div>
               {postProcessing.length === 0 ? (
                 <p className="panel-note">
-                  No active post-processing effects. Add CRT, Vignette, Bloom, or Round Pixel above.
+                  {t('addTools.extra.postFxEmpty')}
                 </p>
               ) : (
                 <div className="fx-stack-list">
@@ -1086,7 +1097,7 @@ export function AdditionalToolsModal({
                             <button
                               type="button"
                               className="mini-button"
-                              aria-label="Move effect up"
+                              aria-label={t('addTools.extra.moveEffectUp')}
                               onClick={() => {
                                 const next = [...postProcessing]
                                 const tmp = next[idx - 1]!
@@ -1101,7 +1112,7 @@ export function AdditionalToolsModal({
                           <button
                             type="button"
                             className="mini-button"
-                            aria-label="Remove effect"
+                            aria-label={t('addTools.extra.removeEffect')}
                             onClick={() =>
                               onUpdatePostProcessing(postProcessing.filter((item) => item.id !== fx.id))
                             }
@@ -1113,7 +1124,7 @@ export function AdditionalToolsModal({
                       {fx.type === 'crt' ? (
                         <div className="fx-sliders">
                           <label className="select-row">
-                            <span>Scanlines ({fx.scanlineOpacity}%)</span>
+                            <span>{t('addTools.postFx.scanlines')} ({fx.scanlineOpacity}%)</span>
                             <input
                               type="range"
                               min={0}
@@ -1131,7 +1142,7 @@ export function AdditionalToolsModal({
                             />
                           </label>
                           <label className="select-row">
-                            <span>Chromatic Shift ({fx.chromatic}px)</span>
+                            <span>{t('addTools.postFx.chroma')} ({fx.chromatic}px)</span>
                             <input
                               type="range"
                               min={0}
@@ -1153,7 +1164,7 @@ export function AdditionalToolsModal({
                       {fx.type === 'vignette' ? (
                         <div className="fx-sliders">
                           <label className="select-row">
-                            <span>Intensity ({fx.intensity}%)</span>
+                            <span>{t('addTools.postFx.intensity')} ({fx.intensity}%)</span>
                             <input
                               type="range"
                               min={10}
@@ -1171,7 +1182,7 @@ export function AdditionalToolsModal({
                             />
                           </label>
                           <label className="select-row">
-                            <span>Radius ({fx.radius}%)</span>
+                            <span>{t('addTools.postFx.radius')} ({fx.radius}%)</span>
                             <input
                               type="range"
                               min={20}
@@ -1193,7 +1204,7 @@ export function AdditionalToolsModal({
                       {fx.type === 'bloom' ? (
                         <div className="fx-sliders">
                           <label className="select-row">
-                            <span>Threshold ({fx.threshold})</span>
+                            <span>{t('addTools.postFx.threshold')} ({fx.threshold})</span>
                             <input
                               type="range"
                               min={60}
@@ -1211,7 +1222,7 @@ export function AdditionalToolsModal({
                             />
                           </label>
                           <label className="select-row">
-                            <span>Intensity ({fx.intensity}%)</span>
+                            <span>{t('addTools.postFx.intensity')} ({fx.intensity}%)</span>
                             <input
                               type="range"
                               min={10}
@@ -1233,7 +1244,7 @@ export function AdditionalToolsModal({
                       {fx.type === 'round-pixel' ? (
                         <div className="fx-sliders">
                           <label className="select-row">
-                            <span>Roundness ({fx.roundness}%)</span>
+                            <span>{t('addTools.postFx.roundness')} ({fx.roundness}%)</span>
                             <input
                               type="range"
                               min={10}
@@ -1262,7 +1273,7 @@ export function AdditionalToolsModal({
           {tab === 'modifiers' ? (
             <div className="settings-group">
               <label className="select-row">
-                <span>Playback Speed Multiplier ({animationSpeedMultiplier.toFixed(2)}×)</span>
+                <span>{t('addTools.modifiers.speedMult')} ({animationSpeedMultiplier.toFixed(2)}×)</span>
                 <input
                   type="range"
                   min={25}
@@ -1289,10 +1300,10 @@ export function AdditionalToolsModal({
                 className="button button-accent full-width-btn"
                 onClick={() => onBakeAnimationSpeed(animationSpeedMultiplier)}
               >
-                Bake Speed Into All Frame Durations
+                {t('addTools.modifiers.bakeBtn')}
               </button>
               <p className="panel-note">
-                Adjusting playback multiplier previews animation speed non-destructively. Baking scales every frame&apos;s millisecond duration permanently (undoable).
+                {t('addTools.modifiers.note')}
               </p>
             </div>
           ) : null}

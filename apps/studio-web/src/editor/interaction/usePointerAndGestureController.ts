@@ -77,6 +77,7 @@ import type {
   TransformSession,
 } from '../config/workspaceDefaults'
 import { angleBetween, distance, midpoint } from '../utils/geometry'
+import { translateActive } from '../locale'
 
 const QUICK_SHAPE_HOLD_MS = 450
 const QUICK_SHAPE_MOVE_TOLERANCE_PX = 5
@@ -556,7 +557,7 @@ export function usePointerAndGestureController({
     if (sampled !== null && sampled.a > 0) {
       const color = colorToHex(sampled)
       selectColor(color)
-      setStatus(`Quick picker sampled ${color}`)
+      setStatus(translateActive('msg.quickPickerSampled', { hex: color }))
     }
   }
 
@@ -609,7 +610,7 @@ export function usePointerAndGestureController({
     ) {
       gestureRef.current = null
       fitView()
-      notify('Quick pinch: fit canvas')
+      notify(translateActive('msg.quickPinchFit'))
       return
     }
 
@@ -655,7 +656,7 @@ export function usePointerAndGestureController({
     } else if (action === 'grid') {
       setPrefs((p) => {
         const next = !p.showPixelGrid
-        notify(next ? 'Pixel grid ON' : 'Pixel grid OFF')
+        notify(next ? translateActive('msg.pixelGridOn') : translateActive('msg.pixelGridOff'))
         return { ...p, showPixelGrid: next }
       })
     } else if (action === 'undo') {
@@ -819,7 +820,7 @@ export function usePointerAndGestureController({
       panRef.current = { pointerId: event.pointerId, lastX: event.clientX, lastY: event.clientY }
       viewportRef.current?.classList.add('panning')
       event.currentTarget.setPointerCapture(event.pointerId)
-      setStatus('Panning')
+      setStatus(translateActive('msg.panning'))
       return
     }
     if (event.pointerType === 'mouse' && event.button !== 0) return
@@ -859,7 +860,7 @@ export function usePointerAndGestureController({
       if (toolRef.current === 'selection' && selectionModeRef.current === 'replace') {
         setSelection(null)
       }
-      setStatus('Pointer outside canvas')
+      setStatus(translateActive('msg.pointerOutside'))
       return
     }
 
@@ -921,7 +922,7 @@ export function usePointerAndGestureController({
           setActiveTile(picked)
           setSelectedTileIds([picked.id])
           setTileToolMode('tile-brush')
-          notify(`Picked tile (${gx}, ${gy})`)
+          notify(translateActive('msg.pickedTile', { x: gx, y: gy }))
           return
         }
         if (mode === 'tile-eraser') {
@@ -1047,7 +1048,7 @@ export function usePointerAndGestureController({
             const tileAssignments = fillRes.placedCells
               .filter((c): c is { gx: number; gy: number; tileIndex: number } => c.tileIndex !== undefined)
             nextDoc = applyTilemapCellAssignments(nextDoc, snapshot.activeLayerId, cel.id, tileAssignments)
-            commitDocument(nextDoc, `Tile flood fill (${gx}, ${gy})`, { countAsStroke: true })
+            commitDocument(nextDoc, translateActive('msg.tileFloodFill', { x: gx, y: gy }), { countAsStroke: true })
           }
           return
         }
@@ -1057,13 +1058,13 @@ export function usePointerAndGestureController({
     if (toolRef.current === 'eyedropper') {
       const sampled = sampleComposite(documentModel, point.x, point.y)
       if (sampled === null || sampled.a === 0) {
-        setStatus('No opaque pixel to sample')
+        setStatus(translateActive('msg.noOpaquePixelSample'))
         return
       }
       const color = colorToHex(sampled)
       selectColor(color)
       if (documentModel.colorMode === 'rgba8') setActiveAlpha(sampled.a)
-      setStatus(`Sampled ${color} from composite`)
+      setStatus(translateActive('msg.sampledFromComposite', { hex: color }))
       if (prefsRef.current.returnAfterEyedropper) {
         setTool(previousTool)
       }
@@ -1080,7 +1081,7 @@ export function usePointerAndGestureController({
           return
         }
         if (isLayerEffectivelyLocked(current.document, current.activeLayerId)) {
-          setStatus('Layer is locked')
+          setStatus(translateActive('msg.layerLocked'))
           return
         }
         const { working, preservedOffCanvas } = materializeCelForCanvasEdit(current.document, cel)
@@ -1129,8 +1130,11 @@ export function usePointerAndGestureController({
         setSelection(nextSel)
         setStatus(
           nextSel !== null
-            ? `Magic Wand selected ${nextSel.rect.width}×${nextSel.rect.height}`
-            : 'Selection cleared',
+            ? translateActive('msg.magicWandSelected', {
+                w: nextSel.rect.width,
+                h: nextSel.rect.height,
+              })
+            : translateActive('msg.selectionCleared'),
         )
         return
       }
@@ -1151,8 +1155,8 @@ export function usePointerAndGestureController({
         setPolygonHover(point)
         setStatus(
           nextPts.length >= 3
-            ? `Polygon: ${nextPts.length} pts (click 1st point, double-click, or Apply)`
-            : `Polygon: ${nextPts.length} pt${nextPts.length === 1 ? '' : 's'} — tap corners`,
+            ? translateActive('msg.polygonReadyHint', { count: nextPts.length })
+            : translateActive('msg.polygonTapCorners', { count: nextPts.length }),
         )
         if (!event.currentTarget.hasPointerCapture(event.pointerId)) {
           event.currentTarget.setPointerCapture(event.pointerId)
@@ -1178,7 +1182,7 @@ export function usePointerAndGestureController({
     if (toolRef.current === 'move') {
       const current = historyRef.current.present
       if (isLayerEffectivelyLocked(current.document, current.activeLayerId)) {
-        setStatus('Layer is locked')
+        setStatus(translateActive('msg.layerLocked'))
         return
       }
       const activeLayerNode = current.document.layers[current.activeLayerId]
@@ -1189,7 +1193,7 @@ export function usePointerAndGestureController({
           current.activeLayerId,
         )
         if (groupLeaves.length === 0) {
-          setStatus('Group has no layers to move')
+          setStatus(translateActive('msg.groupEmptyMove'))
           return
         }
         moveSessionRef.current = {
@@ -1359,7 +1363,7 @@ export function usePointerAndGestureController({
         ) {
           stepEditorFrame(dx < 0 ? 1 : -1)
           slide.frameSwitched = true
-          notify(dx < 0 ? 'Next frame' : 'Previous frame')
+          notify(dx < 0 ? translateActive('msg.nextFrame') : translateActive('msg.prevFrame'))
         } else if (prefsRef.current.threeFingerSlide === 'size-opacity') {
           setBrushSize(Math.max(1, Math.min(32, Math.round(slide.startSize + dx / 14))))
           const nextOpacity = Math.max(0, Math.min(100, Math.round(slide.startOpacity - dy / 2)))
@@ -1820,9 +1824,15 @@ export function usePointerAndGestureController({
           offCanvasPixels: ts.preservedOffCanvas,
         })
         nextDoc = applyTilemapCellAssignments(nextDoc, ts.layerId, ts.celId, ts.assignments)
-        commitDocument(nextDoc, ts.mode === 'tile-eraser' ? 'Erase tiles' : 'Paint tiles', {
-          countAsStroke: true,
-        })
+        commitDocument(
+          nextDoc,
+          ts.mode === 'tile-eraser'
+            ? translateActive('msg.eraseTiles')
+            : translateActive('msg.paintTiles'),
+          {
+            countAsStroke: true,
+          },
+        )
       } else if (cancelled) {
         renderCompositeToCanvas(composite)
       }
@@ -1932,7 +1942,7 @@ export function usePointerAndGestureController({
       panRef.current = null
       viewportRef.current?.classList.remove('panning')
       setPan(panStateRef.current)
-      setStatus(cancelled ? 'Pan cancelled' : 'Ready')
+      setStatus(cancelled ? translateActive('msg.panCancelled') : translateActive('msg.ready'))
     }
 
     if (bucketDragRef.current !== null) {
@@ -1978,7 +1988,7 @@ export function usePointerAndGestureController({
 
       if (wasTapWithActiveSelection && selectionModeRef.current === 'replace') {
         setSelection(null)
-        setStatus('Selection cleared')
+        setStatus(translateActive('msg.selectionCleared'))
       } else {
         if (
           wasTapWithoutSelection &&
@@ -1990,9 +2000,16 @@ export function usePointerAndGestureController({
         }
         const sel = selectionRef.current
         if (sel !== null) {
-          setStatus(`Selected ${sel.rect.width}×${sel.rect.height} at (${sel.rect.x}, ${sel.rect.y})`)
+          setStatus(
+            translateActive('msg.selectedRect', {
+              w: sel.rect.width,
+              h: sel.rect.height,
+              x: sel.rect.x,
+              y: sel.rect.y,
+            }),
+          )
         } else {
-          setStatus('Selection cleared')
+          setStatus(translateActive('msg.selectionCleared'))
         }
       }
     }
@@ -2002,7 +2019,7 @@ export function usePointerAndGestureController({
       moveSessionRef.current = null
       if (cancelled) {
         renderCompositeToCanvas(composite)
-        setStatus('Move cancelled')
+        setStatus(translateActive('msg.moveCancelled'))
       } else if (mv.lastDx !== 0 || mv.lastDy !== 0) {
         const current = historyRef.current.present
         if (mv.groupLayerIds !== null) {
@@ -2014,7 +2031,7 @@ export function usePointerAndGestureController({
               mv.lastDx,
               mv.lastDy,
             ),
-            `Move group (${mv.lastDx}, ${mv.lastDy})`,
+            translateActive('msg.moveGroup', { dx: mv.lastDx, dy: mv.lastDy }),
           )
         } else if (mv.selectionSnapshot !== null && mv.baseWorking !== null && mv.celId !== null) {
           const moved = applySelectionMoveToMaterializedCel(
@@ -2034,12 +2051,12 @@ export function usePointerAndGestureController({
               offsetY: 0,
               offCanvasPixels: moved.offCanvasPixels,
             }),
-            `Move selection (${mv.lastDx}, ${mv.lastDy})`,
+            translateActive('msg.moveSelection', { dx: mv.lastDx, dy: mv.lastDy }),
           )
         } else if (mv.celId !== null) {
           commitDocument(
             moveCelBy(current.document, mv.celId, mv.lastDx, mv.lastDy),
-            `Move layer (${mv.lastDx}, ${mv.lastDy})`,
+            translateActive('msg.moveLayer', { dx: mv.lastDx, dy: mv.lastDy }),
           )
         }
       }
@@ -2060,7 +2077,7 @@ export function usePointerAndGestureController({
             getCanvasRenderOptions(),
           )
         }
-        setStatus('Stroke cancelled')
+        setStatus(translateActive('msg.strokeCancelled'))
       } else {
         finishStroke()
       }

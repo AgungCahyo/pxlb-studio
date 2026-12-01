@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useCommunityBridge } from '../../community/useCommunityBridge'
+import { useStudioText } from '../../localeContext'
 
 export function CommunityBridge({
   projectId,
@@ -14,6 +15,7 @@ export function CommunityBridge({
   readonly height: number
   readonly pixels: Uint8ClampedArray
 }) {
+  const t = useStudioText()
   const community = useCommunityBridge()
   const [open, setOpen] = useState(false)
   const [caption, setCaption] = useState('')
@@ -28,15 +30,15 @@ export function CommunityBridge({
         <>
           <span data-testid="community-user">{name}</span>
           <button type="button" className="mini-button" data-testid="community-publish" onClick={() => setOpen(true)}>
-            Publish
+            {t('community.publish')}
           </button>
           <button type="button" className="mini-button" data-testid="community-logout" onClick={community.logout}>
-            Sign out
+            {t('community.signOut')}
           </button>
         </>
       ) : (
         <a className="mini-button" data-testid="community-login" href={community.loginUrl}>
-          Sign in
+          {t('community.signIn')}
         </a>
       )}
       {community.status ? <span data-testid="community-status">{community.status}</span> : null}
@@ -51,7 +53,7 @@ export function CommunityBridge({
           }}
         >
           <label>
-            Caption
+            {t('community.captionLabel')}
             <input
               data-testid="community-caption"
               value={caption}
@@ -60,7 +62,7 @@ export function CommunityBridge({
             />
           </label>
           <button type="submit" className="button button-accent" data-testid="community-publish-confirm">
-            Publish to PXLB
+            {t('community.publishTitle')}
           </button>
         </form>
       ) : null}

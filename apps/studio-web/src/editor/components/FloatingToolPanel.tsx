@@ -8,6 +8,7 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from '../icons'
+import { useStudioText } from '../localeContext'
 import { bringFloatingSurface, useFloatingLayer } from './floatingStack'
 import { clampPanelOffset, rememberPanelPosition, resolvePanelPosition } from './placeFloatingPanel'
 
@@ -38,6 +39,7 @@ export function FloatingToolPanel({
   readonly onClose: () => void
   readonly children: ReactNode
 }) {
+  const t = useStudioText()
   const panelRef = useRef<HTMLDivElement | null>(null)
   const dragRef = useRef<{
     startX: number
@@ -191,7 +193,7 @@ export function FloatingToolPanel({
         <button
           type="button"
           className="mini-button tool-panel-close"
-          aria-label={`Close ${title}`}
+          aria-label={t('panel.closeSpecific', { title })}
           onClick={onClose}
         >
           <Icon name="chevron" />

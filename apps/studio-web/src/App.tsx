@@ -1,14 +1,19 @@
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { customThemeStyle } from './editor/themeColors'
 import { customUiFontStyle } from './editor/customFont'
-import { translate, resolveStudioLocale } from './editor/locale'
+import { translate, resolveStudioLocale, type MessageId } from './editor/locale'
 import { LocaleProvider } from './editor/localeContext'
 import {
   countUniqueColorsInDocument,
   flattenVisibleLayerTree,
+  flipWorkingBuffer,
   getAllLayerIdsBottomToTop,
   invertEditorSelection,
   pixelInsideDocument,
+  type SelectionCombineMode,
+  type SelectionShapeType,
+  type ShadingMode,
+  type ToolId,
 } from './editor/model'
 import { Icon, IconPackProvider } from './editor/icons'
 import { extractDroppedImageFiles } from './editor/imageDrop'
@@ -23,7 +28,6 @@ import {
   resolveEffectiveLayerDockPosition,
   resolveExpandedWidthTimeline,
 } from './editor/config/workspaceDefaults'
-import { flipWorkingBuffer } from './editor/model'
 import {
   formatPointerCoordinateLabel,
   resolveActiveLayerName,
@@ -57,8 +61,47 @@ import {
   SecondaryToolsModalStack,
 } from './editor/components/workspace/SecondaryToolsModalStack'
 
+const TOOL_MESSAGE_IDS: Record<ToolId, MessageId> = {
+  move: 'tool.move',
+  brush: 'tool.brush',
+  eraser: 'tool.eraser',
+  line: 'tool.line',
+  rect: 'tool.shape',
+  selection: 'tool.selection',
+  fill: 'tool.fill',
+  eyedropper: 'tool.eyedropper',
+  liquify: 'tool.liquify',
+  pan: 'tool.hand',
+}
+
+const SELECTION_TYPE_MESSAGE_IDS: Record<SelectionShapeType, MessageId> = {
+  box: 'selectionBar.type.rect',
+  ellipse: 'selectionBar.type.ellipse',
+  lasso: 'selectionBar.type.lasso',
+  polygon: 'selectionBar.type.polygon',
+  wand: 'selectionBar.type.wand',
+}
+
+const SELECTION_MODE_MESSAGE_IDS: Record<SelectionCombineMode, MessageId> = {
+  replace: 'selBar.extra.modeReplace',
+  add: 'selectionBar.mode.add',
+  subtract: 'selectionBar.mode.subtract',
+  intersect: 'selectionBar.mode.intersect',
+  xor: 'selBar.extra.modeXor',
+}
+
+const SHADING_MODE_MESSAGE_IDS: Record<ShadingMode, MessageId> = {
+  off: 'common.off',
+  lighten: 'floating.extra.shadePlus',
+  darken: 'floating.extra.shadeMinus',
+}
+
 export default function App() {
   const ws = useToolAndWorkspaceState()
+  const uiLocale = resolveStudioLocale(
+    ws.prefs.uiLanguage,
+    typeof navigator === 'undefined' ? [] : navigator.languages,
+  )
 
   const {
     history,
@@ -617,11 +660,17 @@ export default function App() {
       const nextIdx = idx < 0 ? 0 : Math.min(order.length - 1, Math.max(0, idx + delta))
       const nextId = order[nextIdx]
       if (nextId === undefined || nextId === current.activeLayerId) return
-      const name = current.document.layers[nextId]?.name ?? 'Layer'
-      commitDocument({ ...current, activeLayerId: nextId }, `Select ${name}`)
-      if (ws.prefsRef.current.layerFlashEnabled ?? true) ws.notify(`Active layer: ${name}`)
+      const name =
+        current.document.layers[nextId]?.name ?? translate(uiLocale, 'msg.layerPrefix.layer')
+      commitDocument(
+        { ...current, activeLayerId: nextId },
+        translate(uiLocale, 'msg.selectLayer', { name }),
+      )
+      if (ws.prefsRef.current.layerFlashEnabled ?? true) {
+        ws.notify(translate(uiLocale, 'msg.activeLayer', { name }))
+      }
     },
-    [historyRef, commitDocument, ws.prefsRef, ws.notify],
+    [historyRef, commitDocument, ws.prefsRef, ws.notify, uiLocale],
   )
 
   const { runGestureAction } = useKeyboardShortcuts({
@@ -825,12 +874,15 @@ export default function App() {
       onResizeSideWidth={ws.setSideDockWidth}
       onToggleOpen={() => ws.setLayersOpen((open) => !open)}
       onSelectLayer={(layerId) => {
-        const name = documentModel.layers[layerId]?.name ?? 'Layer'
+        const name =
+          documentModel.layers[layerId]?.name ?? translate(uiLocale, 'msg.layerPrefix.layer')
         commitDocument(
           { ...historyRef.current.present, activeLayerId: layerId },
-          `Select ${name}`,
+          translate(uiLocale, 'msg.selectLayer', { name }),
         )
-        if (ws.prefs.layerFlashEnabled ?? true) ws.notify(`Active layer: ${name}`)
+        if (ws.prefs.layerFlashEnabled ?? true) {
+          ws.notify(translate(uiLocale, 'msg.activeLayer', { name }))
+        }
       }}
       onToggleLayerVisibility={toggleLayerVisibility}
       onToggleLayerLocked={toggleLayerLocked}
@@ -868,7 +920,7 @@ export default function App() {
       onCopyLayers={handleCopyLayers}
       onCutLayers={handleCutLayers}
       onPasteLayers={handlePasteLayers}
-      onDeleteBaseAttempt={() => ws.setStatus('The base layer cannot be deleted')}
+      onDeleteBaseAttempt={() => ws.setStatus(translate(uiLocale, 'msg.baseLayerNoDelete'))}
       onDeleteLayers={deleteEditorLayers}
       onToggleAllVisibility={toggleAllVisibility}
       onToggleAllLocked={toggleAllLocked}
@@ -918,11 +970,6 @@ export default function App() {
     />
   )
 
-  const uiLocale = resolveStudioLocale(
-    ws.prefs.uiLanguage,
-    typeof navigator === 'undefined' ? [] : navigator.languages,
-  )
-
   const customFontApplied =
     ws.prefs.uiFontMode === 'custom' && ws.customUiFont !== null
   const studioRootStyle: CSSProperties | undefined = (() => {
@@ -956,7 +1003,7 @@ export default function App() {
             type="button"
             className="no-ui-restore-btn bevel-panel"
             data-testid="restore-ui"
-            title="Restore UI (Tab / 4-finger tap)"
+            title={translate(uiLocale, 'msg.restoreUiHint')}
             onClick={() => ws.setNoUiMode(false)}
           >
             {translate(uiLocale, 'hud.showUi')}
@@ -1074,8 +1121,9 @@ export default function App() {
               else if (key === 'handyJoystickOpen') ws.setHandyJoystickOpen(value)
             }}
             onFlipCanvas={(dir) =>
-              applyCelOperation(`Flip ${dir}`, (w, doc) =>
-                flipWorkingBuffer(w, width, height, dir, doc.palette),
+              applyCelOperation(
+                translate(uiLocale, dir === 'horizontal' ? 'ctxRail.move.flipH' : 'ctxRail.move.flipV'),
+                (w, doc) => flipWorkingBuffer(w, width, height, dir, doc.palette),
               )
             }
             onConvertColorMode={handleConvertColorMode}
@@ -1108,7 +1156,7 @@ export default function App() {
               ws.setNoUiMode(false)
               ws.setResetTick((t) => t + 1)
               fitView()
-              ws.notify('Workspace layout reset')
+              ws.notify(translate(uiLocale, 'msg.workspaceReset'))
             }}
             onCaptureStateChange={setShortcutCaptureActive}
             onNotify={ws.notify}
@@ -1153,7 +1201,13 @@ export default function App() {
           onSelectTool={ws.selectTool}
           onRestoreQuickTool={(prevTool, silent) => {
             ws.setTool(prevTool)
-            if (!silent) ws.notify(`Restored ${prevTool}`)
+            if (!silent) {
+              ws.notify(
+                translate(uiLocale, 'msg.restoredTool', {
+                  tool: translate(uiLocale, TOOL_MESSAGE_IDS[prevTool]),
+                }),
+              )
+            }
           }}
           onUpdatePrefs={ws.setPrefs}
           onUndo={handleUndo}
@@ -1251,7 +1305,7 @@ export default function App() {
               ref={ws.canvasRef}
               data-testid="editor-canvas"
               className={`editor-canvas tool-${ws.tool}`}
-              aria-label="Pixel art canvas"
+              aria-label={translate(uiLocale, 'app.canvasAria')}
             />
 
             <CanvasViewportOverlays
@@ -1337,7 +1391,7 @@ export default function App() {
             onDropFiles={(files) => addDroppedReferenceFiles(files)}
             onSampleColor={(hex) => {
               ws.selectColor(hex)
-              ws.notify(`Sampled ${hex.toUpperCase()} from reference`)
+              ws.notify(translate(uiLocale, 'msg.sampledFromRef', { hex: hex.toUpperCase() }))
             }}
             onClose={() => ws.setReferenceOpen(false)}
           />
@@ -1381,15 +1435,17 @@ export default function App() {
             onToggleStrokeAutoAa={() => {
               const next = !ws.strokeAutoAa
               ws.setStrokeAutoAa(next)
-              ws.notify(next ? 'Live Auto-AA ON' : 'Live Auto-AA OFF')
+              ws.notify(translate(uiLocale, next ? 'msg.liveAaOn' : 'msg.liveAaOff'))
             }}
             onTogglePerfectAngle={() => {
               ws.setPerfectAngle((v) => !v)
-              ws.notify(!ws.perfectAngle ? 'Perfect angle snap ON' : 'Perfect angle snap OFF')
+              ws.notify(
+                translate(uiLocale, !ws.perfectAngle ? 'msg.perfectAngleOn' : 'msg.perfectAngleOff'),
+              )
             }}
             onToggleLineCurveMode={() => {
               ws.setLineCurveMode((v) => !v)
-              ws.notify(!ws.lineCurveMode ? 'Bezier Curve mode ON' : 'Straight Line mode')
+              ws.notify(translate(uiLocale, !ws.lineCurveMode ? 'msg.bezierOn' : 'msg.straightLineMode'))
             }}
             onSetLiquifyMode={ws.setLiquifyMode}
             onSelectBrushMode={(modeId) => {
@@ -1402,23 +1458,26 @@ export default function App() {
               if (ws.tool === 'brush') {
                 ws.setActiveCustomObjectId(null)
                 ws.notify(
-                  modeId === 'square'
-                    ? 'Square brush'
-                    : modeId === 'round'
-                      ? 'Round brush'
-                      : modeId === 'dither'
-                        ? 'Dither brush'
-                        : modeId === 'spray'
-                          ? 'Spray brush'
-                          : modeId === 'spray-opacity'
-                            ? 'Spray with opacity brush'
-                            : modeId === 'jumble'
-                              ? 'Jumble / scatter brush'
-                              : modeId === 'contour'
-                                ? 'Contour polygon fill brush'
-                                : modeId === 'blur'
-                                  ? 'Blur smoothing brush'
-                                  : 'Custom captured stamp brush',
+                  translate(
+                    uiLocale,
+                    modeId === 'square'
+                      ? 'ctxRail.brush.square'
+                      : modeId === 'round'
+                        ? 'ctxRail.brush.round'
+                        : modeId === 'dither'
+                          ? 'ctxRail.brush.dither'
+                          : modeId === 'spray'
+                            ? 'ctxRail.brush.spray'
+                            : modeId === 'spray-opacity'
+                              ? 'ctxRail.brush.sprayOpacity'
+                              : modeId === 'jumble'
+                                ? 'ctxRail.brush.jumble'
+                                : modeId === 'contour'
+                                  ? 'ctxRail.brush.contour'
+                                  : modeId === 'blur'
+                                    ? 'ctxRail.brush.blur'
+                                    : 'ctxRail.brush.custom',
+                  ),
                 )
                 if (modeId === 'custom' && ws.customBrushes.length === 0) {
                   ws.setPresetsDialogOpen(true)
@@ -1431,7 +1490,7 @@ export default function App() {
             onToggleWatercolorMode={() => {
               const next = !ws.watercolorMode
               ws.setWatercolorMode(next)
-              ws.notify(next ? 'Watercolor mode ON' : 'Watercolor mode OFF')
+              ws.notify(translate(uiLocale, next ? 'msg.watercolorOn' : 'msg.watercolorOff'))
             }}
             onSetStabilizer={ws.setStabilizer}
             onSetRotAngleDeg={ws.setRotAngleDeg}
@@ -1461,11 +1520,19 @@ export default function App() {
             transformActive={ws.transformSession !== null}
             onChangeType={(nextType) => {
               ws.setSelectionType(nextType)
-              ws.notify(`Selection: ${nextType}`)
+              ws.notify(
+                translate(uiLocale, 'ctxRail.extra.selTypeNotify', {
+                  type: translate(uiLocale, SELECTION_TYPE_MESSAGE_IDS[nextType]),
+                }),
+              )
             }}
             onChangeMode={(nextMode) => {
               ws.setSelectionMode(nextMode)
-              ws.notify(`Selection mode: ${nextMode}`)
+              ws.notify(
+                translate(uiLocale, 'ctxRail.extra.selModeNotify', {
+                  mode: translate(uiLocale, SELECTION_MODE_MESSAGE_IDS[nextMode]),
+                }),
+              )
             }}
             onChangeWandOptions={(patch) =>
               ws.setWandOptions((curr) => ({ ...curr, ...patch }))
@@ -1477,18 +1544,18 @@ export default function App() {
             onSelectAll={handleSelectAllLayerContent}
             onInvert={() => {
               ws.setSelection((curr) => invertEditorSelection(curr, width, height))
-              ws.notify('Inverted selection')
+              ws.notify(translate(uiLocale, 'ctxRail.extra.selInvertedNotify'))
             }}
             onDeselect={() => {
               ws.setSelection(null)
-              ws.notify('Selection cleared')
+              ws.notify(translate(uiLocale, 'msg.selectionCleared'))
             }}
           />
         ) : null}
 
         <section
           className="bottom-dock"
-          aria-label="Dock"
+          aria-label={translate(uiLocale, 'app.dockAria')}
           style={
             {
               '--dock-height': `${ws.dockHeight}px`,
@@ -1520,12 +1587,18 @@ export default function App() {
             onResizeWidth={ws.setPaletteWidth}
             onChangeShadingMode={(mode) => {
               ws.setShadingMode(mode)
-              ws.notify(`Shading mode: ${mode}`)
+              ws.notify(
+                translate(uiLocale, 'msg.shadingMode', {
+                  mode: translate(uiLocale, SHADING_MODE_MESSAGE_IDS[mode]),
+                }),
+              )
             }}
             onToggleOpen={() => ws.setPaletteOpen((open) => !open)}
             onSelectColor={(color) => {
               ws.selectColor(color)
-              ws.setStatus(`Selected palette color ${color.toUpperCase()}`)
+              ws.setStatus(
+                translate(uiLocale, 'msg.selectedPaletteColor', { hex: color.toUpperCase() }),
+              )
             }}
             onAddActiveColor={handleAddActiveToPalette}
             onRemoveColor={handleRemovePaletteColor}
@@ -1539,7 +1612,7 @@ export default function App() {
             onDragSwatchStart={ws.setDraggedSwatch}
             onTogglePaletteLock={() => {
               ws.setPaletteLocked((v) => !v)
-              ws.notify(!ws.paletteLocked ? 'Palette locked' : 'Palette unlocked')
+              ws.notify(translate(uiLocale, !ws.paletteLocked ? 'msg.paletteLocked' : 'msg.paletteUnlocked'))
             }}
             onReduceColors={handleReducePaletteColors}
             onRemoveUnusedColors={handleRemoveUnusedPaletteColors}
@@ -1556,9 +1629,9 @@ export default function App() {
           type="button"
           className={`corner-toggle left bevel-panel ${ws.symmetryOpen ? 'active' : ''}`}
           data-testid="toggle-symmetry"
-          aria-label="Symmetry"
+          aria-label={translate(uiLocale, 'app.toggleSymmetryAria')}
           aria-pressed={ws.symmetryOpen}
-          title="Symmetry tool"
+          title={translate(uiLocale, 'app.toggleSymmetryTitle')}
           onClick={() => ws.setSymmetryOpen((open) => !open)}
         >
           <Icon name="mirror" />
@@ -1567,8 +1640,8 @@ export default function App() {
         <button
           type="button"
           className={`corner-toggle right-upper bevel-panel ${ws.previewOpen ? 'active' : ''}`}
-          aria-label="Preview quick toggle"
-          title="Tap: toggle preview · Hold: temporary 100% zoom centered"
+          aria-label={translate(uiLocale, 'app.openPreviewAria')}
+          title={translate(uiLocale, 'app.togglePreviewTitle')}
           onPointerDown={() => {
             const savedZoom = ws.zoomRef.current
             const savedPan = { ...ws.panStateRef.current }
@@ -1611,9 +1684,9 @@ export default function App() {
           type="button"
           className={`corner-toggle right bevel-panel ${ws.referenceOpen ? 'active' : ''}`}
           data-testid="toggle-reference"
-          aria-label="Reference images"
+          aria-label={translate(uiLocale, 'app.openRefAria')}
           aria-pressed={ws.referenceOpen}
-          title="Reference images (also accepts dropped image files)"
+          title={translate(uiLocale, 'app.toggleRefTitle')}
           onClick={() => ws.setReferenceOpen((open) => !open)}
           onDragOver={(e) => {
             if (e.dataTransfer.types.includes('Files')) e.preventDefault()
@@ -1818,7 +1891,7 @@ export default function App() {
         keyboardShortcuts={ws.prefs.keyboardShortcuts}
         onResetAll={() => {
           ws.setPrefs((curr) => ({ ...curr, keyboardShortcuts: {} }))
-          ws.notify('Keyboard shortcuts reset to defaults')
+          ws.notify(translate(uiLocale, 'settings.extra.shortcutsResetToast'))
         }}
         onOpenSettingsKeyboard={() => {
           setShortcutsReferenceOpen(false)

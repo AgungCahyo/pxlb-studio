@@ -42,6 +42,7 @@ import {
 import { canvasLimitMessage, canvasSizeWithinLimit, currentMaxCanvasEdge } from '../../canvasLimits'
 import { downloadBlob, exportFilename, pngFilename } from '../../export'
 import { decodePxbrBytes, decodePxpcBytes, encodePxbrBytes, encodePxpcBytes } from '../../formats'
+import { translateActive } from '../../locale'
 import type {
   CustomGridOptions,
   IsometricGridOptions,
@@ -565,13 +566,15 @@ export function SecondaryToolsModalStack({
     }
     const current = historyRef.current.present
     if (isLayerEffectivelyLocked(current.document, current.activeLayerId)) {
-      notify('Layer is locked')
+      notify(translateActive('msg.layerLocked'))
       return
     }
     const cel = findActiveCel(current)
     if (cel === null || (cel.buffer.kind !== 'indexed8' && cel.buffer.kind !== 'rgba8')) return
     const horizontal = act === 'flip-h'
-    applyCelOperation(horizontal ? 'Flip cel horizontally' : 'Flip cel vertically', (w, doc) =>
+    applyCelOperation(
+      horizontal ? translateActive('hud.extra.flipCelH') : translateActive('hud.extra.flipCelV'),
+      (w, doc) =>
       flipWorkingBuffer(
         w,
         width,
@@ -706,7 +709,7 @@ export function SecondaryToolsModalStack({
         onChangeLevelsChannel={setLevelsChannel}
         onApplyColorReplace={(opts) => {
           if (isLayerEffectivelyLocked(documentModel, snapshot.activeLayerId)) {
-            notify('Layer is locked')
+            notify(translateActive('msg.layerLocked'))
             return
           }
           const res = applyOpAcrossFrames(
@@ -726,12 +729,12 @@ export function SecondaryToolsModalStack({
                 selection?.mask ?? null,
               ),
           )
-          if (res.changed) commitDocument(res.document, 'Color Replace')
-          else notify('No matching pixels found')
+          if (res.changed) commitDocument(res.document, translateActive('addTools.tab.replace'))
+          else notify(translateActive('msg.noMatchingPixels'))
         }}
         onApplyColorAdjustment={(params, allFrames) => {
           if (isLayerEffectivelyLocked(documentModel, snapshot.activeLayerId)) {
-            notify('Layer is locked')
+            notify(translateActive('msg.layerLocked'))
             return
           }
           const res = applyOpAcrossFrames(
@@ -749,12 +752,12 @@ export function SecondaryToolsModalStack({
                 selection?.mask ?? null,
               ),
           )
-          if (res.changed) commitDocument(res.document, 'Color Adjustment')
-          else notify('No pixels adjusted')
+          if (res.changed) commitDocument(res.document, translateActive('msg.colorAdjustCommit'))
+          else notify(translateActive('msg.noPixelsAdjusted'))
         }}
         onApplyLevels={(params, allFrames) => {
           if (isLayerEffectivelyLocked(documentModel, snapshot.activeLayerId)) {
-            notify('Layer is locked')
+            notify(translateActive('msg.layerLocked'))
             return
           }
           const res = applyOpAcrossFrames(
@@ -772,12 +775,12 @@ export function SecondaryToolsModalStack({
                 selection?.mask ?? null,
               ),
           )
-          if (res.changed) commitDocument(res.document, 'Levels Adjustment')
-          else notify('No pixels adjusted')
+          if (res.changed) commitDocument(res.document, translateActive('msg.levelsAdjustCommit'))
+          else notify(translateActive('msg.noPixelsAdjusted'))
         }}
         onApplyOutline={(cfg, allFrames) => {
           if (isLayerEffectivelyLocked(documentModel, snapshot.activeLayerId)) {
-            notify('Layer is locked')
+            notify(translateActive('msg.layerLocked'))
             return
           }
           const res = applyOpAcrossFrames(
@@ -795,15 +798,24 @@ export function SecondaryToolsModalStack({
                 selection?.mask ?? null,
               ),
           )
-          if (res.changed) commitDocument(res.document, `Outline (${cfg.corners}, ${cfg.alignment})`)
-          else notify('No pixels outlined')
+          if (res.changed) {
+            commitDocument(
+              res.document,
+              translateActive('msg.outlineCommit', {
+                corners: cfg.corners,
+                alignment: cfg.alignment,
+              }),
+            )
+          } else {
+            notify(translateActive('msg.noPixelsOutlined'))
+          }
         }}
         onTextPreview={setTextPreview}
         placementRef={textPlacementRef}
         onApplyText={(params) => {
           const current = historyRef.current.present
           if (isLayerEffectivelyLocked(current.document, current.activeLayerId)) {
-            notify('Layer is locked')
+            notify(translateActive('msg.layerLocked'))
             return
           }
           const cel = findActiveCel(current)
@@ -825,16 +837,18 @@ export function SecondaryToolsModalStack({
                 offsetY: 0,
                 offCanvasPixels: preservedOffCanvas,
               }),
-              `Rasterized text "${params.text.slice(0, 16)}"`,
+              translateActive('msg.rasterizedTextCommit', {
+                text: params.text.slice(0, 16),
+              }),
             )
             closeAdditionalTool('text')
           } else {
-            notify('Text produced no visible pixels')
+            notify(translateActive('msg.textNoVisiblePixels'))
           }
         }}
         onApplyAutoAa={(corners, intensity, allFrames) => {
           if (isLayerEffectivelyLocked(documentModel, snapshot.activeLayerId)) {
-            notify('Layer is locked')
+            notify(translateActive('msg.layerLocked'))
             return
           }
           const res = applyOpAcrossFrames(
@@ -852,13 +866,16 @@ export function SecondaryToolsModalStack({
                 selection?.mask ?? null,
               ),
           )
-          if (res.changed) commitDocument(res.document, 'Auto Anti-Aliasing')
-          else notify('No jagged corners detected')
+          if (res.changed) commitDocument(res.document, translateActive('msg.autoAaCommit'))
+          else notify(translateActive('msg.noJaggedCorners'))
         }}
         onApplyColorRemap={(colors, targetCount) => {
           const target =
             targetCount > 0 ? reduceDocumentPalette(documentModel, targetCount) : documentModel
-          commitDocument(remapDocumentToPalette(target, colors), 'Remapped artwork palette')
+          commitDocument(
+            remapDocumentToPalette(target, colors),
+            translateActive('msg.remappedPaletteCommit'),
+          )
         }}
         onSelectColor={selectColor}
         onAppendPaletteColors={(extra, label) => {
@@ -881,7 +898,7 @@ export function SecondaryToolsModalStack({
           }))
           commitDocument(
             { ...documentModel, frames: nextFrames },
-            `Baked ${mult}× animation speed`,
+            translateActive('msg.bakedAnimSpeedCommit', { mult }),
           )
           setAnimationSpeedMultiplier(1)
         }}
@@ -898,7 +915,10 @@ export function SecondaryToolsModalStack({
             return
           }
           const nextDoc = resizeDocument(documentModel, opts)
-          commitDocument(nextDoc, `Resized canvas to ${opts.width}×${opts.height}`)
+          commitDocument(
+            nextDoc,
+            translateActive('msg.resizedCanvasCommit', { w: opts.width, h: opts.height }),
+          )
           setSelection(null)
           applyImmediateZoomPan(computeFitZoom(opts.width, opts.height), { x: 0, y: 0 })
           setResizeDialogOpen(false)
@@ -919,11 +939,17 @@ export function SecondaryToolsModalStack({
         onAddGuide={(orientation, position) => {
           commitDocument(
             addGuide(documentModel, orientation, position),
-            `Added ${orientation} guide at ${position}`,
+            translateActive('msg.addedGuideCommit', {
+              orientation:
+                orientation === 'horizontal'
+                  ? translateActive('msg.dirHorizontal')
+                  : translateActive('msg.dirVertical'),
+              position,
+            }),
           )
         }}
         onRemoveGuide={(id) => {
-          commitDocument(removeGuide(documentModel, id), 'Removed guide line')
+          commitDocument(removeGuide(documentModel, id), translateActive('msg.removedGuideCommit'))
         }}
         onUpdateCustomGrid={setCustomGrid}
         onUpdateIsometricGrid={setIsometricGrid}
@@ -953,7 +979,7 @@ export function SecondaryToolsModalStack({
             sprayIntensity,
           }
           setToolPresets((prev) => [preset, ...prev])
-          notify(`Saved preset "${name}"`)
+          notify(translateActive('msg.savedPreset', { name }))
         }}
         onApplyPreset={(p) => {
           setBrushSize(p.brushSize)
@@ -973,7 +999,7 @@ export function SecondaryToolsModalStack({
           setPrefs((curr) => ({ ...curr, pixelPerfect: p.pixelPerfect }))
           setStabilizer(p.stabilizer)
           setShapeMode(p.shapeMode)
-          notify(`Loaded preset "${p.name}"`)
+          notify(translateActive('msg.loadedPreset', { name: p.name }))
         }}
         onDeletePreset={(id) => setToolPresets((prev) => prev.filter((p) => p.id !== id))}
         onCaptureCustomBrush={(name, opts) => {
@@ -994,7 +1020,7 @@ export function SecondaryToolsModalStack({
             opts,
           )
           if (captured === null) {
-            notify('No drawn pixels to capture')
+            notify(translateActive('msg.noDrawnPixelsCapture'))
             return
           }
           setCustomBrushes((prev) => [captured, ...prev])
@@ -1002,7 +1028,13 @@ export function SecondaryToolsModalStack({
           setActiveCustomObjectId(null)
           setBrushMode('custom')
           selectTool('brush')
-          notify(`Captured "${captured.name}" (${captured.width}×${captured.height})`)
+          notify(
+            translateActive('msg.capturedBrush', {
+              name: captured.name,
+              w: captured.width,
+              h: captured.height,
+            }),
+          )
         }}
         onSelectCustomBrush={(id) => {
           setActiveCustomBrushId(id)
@@ -1027,13 +1059,13 @@ export function SecondaryToolsModalStack({
               ...(b.spacingPx !== undefined ? { spacingPx: b.spacingPx } : {}),
             }))
             if (imported.length === 0) {
-              notify('No custom brushes found in .pxbr file')
+              notify(translateActive('msg.noBrushesPxbr'))
               return
             }
             setCustomBrushes((prev) => [...imported, ...prev])
-            notify(`Imported ${imported.length} custom brush${imported.length > 1 ? 'es' : ''}`)
+            notify(translateActive('msg.importedBrushes', { count: imported.length }))
           } catch {
-            notify('Invalid .pxbr custom brush file')
+            notify(translateActive('msg.invalidPxbr'))
           }
         }}
         onExportPxbr={() => {
@@ -1043,7 +1075,7 @@ export function SecondaryToolsModalStack({
             { type: 'application/octet-stream' },
           )
           downloadBlob(blob, exportFilename(`${documentModel.meta.title}-brushes`, 'pxbr'))
-          notify(`Exported ${customBrushes.length} brushes (.pxbr)`)
+          notify(translateActive('msg.exportedBrushes', { count: customBrushes.length }))
         }}
         onCaptureCustomObject={(name, collection) => {
           const current = historyRef.current.present
@@ -1063,14 +1095,20 @@ export function SecondaryToolsModalStack({
             collection,
           )
           if (captured === null) {
-            notify('No drawn pixels to capture')
+            notify(translateActive('msg.noDrawnPixelsCapture'))
             return
           }
           setCustomObjects((prev) => [captured, ...prev])
           setActiveCustomObjectId(captured.id)
           setActiveCustomBrushId(null)
           selectTool('brush')
-          notify(`Captured object "${captured.name}" (${captured.width}×${captured.height})`)
+          notify(
+            translateActive('msg.capturedObject', {
+              name: captured.name,
+              w: captured.width,
+              h: captured.height,
+            }),
+          )
         }}
         onSelectCustomObject={(id) => {
           setActiveCustomObjectId(id)
@@ -1086,19 +1124,19 @@ export function SecondaryToolsModalStack({
             const imported: CustomObjectStamp[] = decodePxpcBytes(bytes).map((o) => ({
               id: o.id,
               name: o.name,
-              collection: o.collection || 'Default',
+              collection: o.collection || translateActive('canvasTools.extra.defaultCollection'),
               width: o.width,
               height: o.height,
               pixels: o.pixels,
             }))
             if (imported.length === 0) {
-              notify('No custom objects found in .pxpc file')
+              notify(translateActive('msg.noObjectsPxpc'))
               return
             }
             setCustomObjects((prev) => [...imported, ...prev])
-            notify(`Imported ${imported.length} custom object${imported.length > 1 ? 's' : ''}`)
+            notify(translateActive('msg.importedObjects', { count: imported.length }))
           } catch {
-            notify('Invalid .pxpc custom object file')
+            notify(translateActive('msg.invalidPxpc'))
           }
         }}
         onExportPxpc={() => {
@@ -1108,7 +1146,7 @@ export function SecondaryToolsModalStack({
             { type: 'application/octet-stream' },
           )
           downloadBlob(blob, exportFilename(`${documentModel.meta.title}-objects`, 'pxpc'))
-          notify(`Exported ${customObjects.length} objects (.pxpc)`)
+          notify(translateActive('msg.exportedObjects', { count: customObjects.length }))
         }}
         onClose={() => setPresetsDialogOpen(false)}
       />
@@ -1165,7 +1203,10 @@ export function SecondaryToolsModalStack({
           const nextDoc = updateTilesetOrganizationInDocument(current.document, activeLayer.id, {
             name: nextName,
           })
-          commitDocument({ ...current, document: nextDoc }, `Rename tileset to "${nextName}"`)
+          commitDocument(
+            { ...current, document: nextDoc },
+            translateActive('msg.renameTilesetCommit', { name: nextName }),
+          )
         }}
         onChangeArrangement={(nextArrangement) => {
           if (activeLayer === undefined || activeLayer.kind !== 'tilemap') return
@@ -1175,7 +1216,9 @@ export function SecondaryToolsModalStack({
           })
           commitDocument(
             { ...current, document: nextDoc },
-            `Tileset arrangement: ${nextArrangement === 'packed' ? 'Packed' : 'Anywhere'}`,
+            nextArrangement === 'packed'
+              ? translateActive('msg.tilesetPacked')
+              : translateActive('msg.tilesetAnywhere'),
           )
         }}
         onChangeTilesPerRow={(nextCols) => {
@@ -1186,20 +1229,20 @@ export function SecondaryToolsModalStack({
           })
           commitDocument(
             { ...current, document: nextDoc },
-            `Tileset columns: ${nextCols} per row`,
+            translateActive('msg.tilesetColsCommit', { cols: nextCols }),
           )
         }}
         onInsertGap={(afterSlotIndex) => {
           if (activeLayer === undefined || activeLayer.kind !== 'tilemap') return
           const current = historyRef.current.present
           const nextDoc = insertTilesetGapInDocument(current.document, activeLayer.id, afterSlotIndex)
-          commitDocument({ ...current, document: nextDoc }, 'Insert tileset gap')
+          commitDocument({ ...current, document: nextDoc }, translateActive('msg.insertTilesetGap'))
         }}
         onRemoveGap={(slotIndex) => {
           if (activeLayer === undefined || activeLayer.kind !== 'tilemap') return
           const current = historyRef.current.present
           const nextDoc = removeTilesetGapInDocument(current.document, activeLayer.id, slotIndex)
-          commitDocument({ ...current, document: nextDoc }, 'Remove tileset gap')
+          commitDocument({ ...current, document: nextDoc }, translateActive('msg.removeTilesetGap'))
         }}
         onReorderTile={(tileId, delta) => {
           if (activeLayer === undefined || activeLayer.kind !== 'tilemap') return
@@ -1216,7 +1259,10 @@ export function SecondaryToolsModalStack({
             idx,
             targetIdx,
           )
-          commitDocument({ ...historyRef.current.present, document: reordered }, 'Reorder tileset tile')
+          commitDocument(
+            { ...historyRef.current.present, document: reordered },
+            translateActive('msg.reorderTilesetTile'),
+          )
         }}
         onReorderTilesBySlots={(fromSlotIndex, toSlotIndex, mode, selIds) => {
           if (activeLayer === undefined || activeLayer.kind !== 'tilemap') return
@@ -1247,7 +1293,9 @@ export function SecondaryToolsModalStack({
           }
           commitDocument(
             { ...current, document: reordered },
-            mode === 'swap' ? 'Swap tileset slots' : 'Move tileset tile(s)',
+            mode === 'swap'
+              ? translateActive('msg.swapTilesetSlots')
+              : translateActive('msg.moveTilesetTiles'),
           )
           const updatedLayer = reordered.layers[activeLayer.id]
           const updatedTs = updatedLayer?.tilesetId
@@ -1294,7 +1342,10 @@ export function SecondaryToolsModalStack({
             ...(nextSlots !== undefined ? { layoutSlots: nextSlots } : {}),
           }
           const nextDoc = setDocumentTileset(ensured.document, updatedTileset)
-          commitDocument({ ...historyRef.current.present, document: nextDoc }, 'Add empty tileset tile')
+          commitDocument(
+            { ...historyRef.current.present, document: nextDoc },
+            translateActive('msg.addEmptyTile'),
+          )
           const extracted = tilesetTileToExtractedTile(
             updatedTileset.tiles[updatedTileset.tiles.length - 1]!,
             updatedTileset.tiles.length - 1,
@@ -1329,7 +1380,10 @@ export function SecondaryToolsModalStack({
                 ...(nextSlots !== undefined ? { layoutSlots: nextSlots } : {}),
               }
               const nextDoc = setDocumentTileset(ensured.document, nextTileset)
-              commitDocument({ ...historyRef.current.present, document: nextDoc }, 'Duplicate tileset tile')
+              commitDocument(
+                { ...historyRef.current.present, document: nextDoc },
+                translateActive('msg.dupTilesetTile'),
+              )
               const extracted = tilesetTileToExtractedTile(
                 nextTileset.tiles[nextTileset.tiles.length - 1]!,
                 nextTileset.tiles.length - 1,
@@ -1361,7 +1415,7 @@ export function SecondaryToolsModalStack({
           setSelectedTileIds((prev) => prev.filter((id) => remainingIds.has(id)))
           commitDocument(
             { ...historyRef.current.present, document: res.document },
-            `Cleaned ${res.removedCount} empty tile(s)`,
+            translateActive('msg.cleanedEmptyTiles', { count: res.removedCount }),
           )
         }}
         onRemoveDuplicateTiles={() => {
@@ -1376,8 +1430,11 @@ export function SecondaryToolsModalStack({
           commitDocument(
             { ...historyRef.current.present, document: res.document },
             res.removedCount > 0
-              ? `Deduplicated ${res.removedCount} tile(s) (${res.uniqueCount} unique)`
-              : `Tileset has ${res.uniqueCount} unique tile(s)`,
+              ? translateActive('msg.dedupedTiles', {
+                  removed: res.removedCount,
+                  unique: res.uniqueCount,
+                })
+              : translateActive('msg.tilesetUniqueCount', { unique: res.uniqueCount }),
           )
         }}
         onNotify={notify}
@@ -1397,7 +1454,10 @@ export function SecondaryToolsModalStack({
               })
               nextDoc = res.document
               addedCount = res.addedCount
-              toastLabel = `Imported "${res.tilesetName}" (${res.addedCount} tile(s))`
+              toastLabel = translateActive('msg.importedTilesetName', {
+                name: res.tilesetName,
+                count: res.addedCount,
+              })
             } else if (request.kind === 'sheet') {
               const res = importTilesetFromRgba(
                 current.document,
@@ -1409,7 +1469,10 @@ export function SecondaryToolsModalStack({
               )
               nextDoc = res.document
               addedCount = res.addedCount
-              toastLabel = `Imported ${res.addedCount} tile(s) from ${request.fileName}`
+              toastLabel = translateActive('msg.importedTilesFrom', {
+                count: res.addedCount,
+                name: request.fileName,
+              })
             } else {
               const res = importIndividualTileRgbasToDocument(
                 current.document,
@@ -1423,7 +1486,10 @@ export function SecondaryToolsModalStack({
               )
               nextDoc = res.document
               addedCount = res.addedCount
-              toastLabel = `Imported ${res.addedCount} tile(s) from ${request.fileName}`
+              toastLabel = translateActive('msg.importedTilesFrom', {
+                count: res.addedCount,
+                name: request.fileName,
+              })
             }
 
             const replaceRequested =
@@ -1456,10 +1522,10 @@ export function SecondaryToolsModalStack({
               }
               notify(toastLabel)
             } else {
-              notify('No new tiles found to import')
+              notify(translateActive('msg.noNewTilesImport'))
             }
           } catch (err) {
-            const msg = err instanceof Error ? err.message : 'Failed to import tileset'
+            const msg = err instanceof Error ? err.message : translateActive('msg.tilesetImportFailed')
             notify(msg)
           }
         }}
@@ -1488,7 +1554,11 @@ export function SecondaryToolsModalStack({
                   )
 
             if (res.addedCount > 0) {
-              const label = `Merged ${res.addedCount} tile(s) from "${res.sourceName}" into "${res.targetName}"`
+              const label = translateActive('msg.mergedTilesetCount', {
+                count: res.addedCount,
+                src: res.sourceName,
+                dst: res.targetName,
+              })
               commitDocument({ ...current, document: res.document }, label)
               const updatedLayer = res.document.layers[targetLayerId]
               const updatedTs = updatedLayer?.tilesetId
@@ -1509,10 +1579,10 @@ export function SecondaryToolsModalStack({
               }
               notify(label)
             } else {
-              notify('No new tiles to merge (all tiles already present or empty)')
+              notify(translateActive('msg.noNewTilesMerge'))
             }
           } catch (err) {
-            const msg = err instanceof Error ? err.message : 'Failed to merge tilesets'
+            const msg = err instanceof Error ? err.message : translateActive('msg.tilesetMergeFailed')
             notify(msg)
           }
         }}
@@ -1524,12 +1594,12 @@ export function SecondaryToolsModalStack({
                 ? activeLayer
                 : Object.values(documentModel.layers).find((l) => l.kind === 'tilemap')
             if (tileLayer === undefined) {
-              notify('Select a tilemap layer to export .pxts')
+              notify(translateActive('msg.selectTilemapPxts'))
               return
             }
             const blob = exportTilesetPxtsBlob(documentModel, tileLayer.id)
             downloadBlob(blob, exportFilename(baseName, 'pxts'))
-            notify(`Exported ${tilesetTiles.length}-tile .pxts tileset`)
+            notify(translateActive('msg.exportedPxts', { count: tilesetTiles.length }))
             return
           }
 
@@ -1539,7 +1609,12 @@ export function SecondaryToolsModalStack({
               indicesStartAtZero: Boolean(options.indicesStartAtZero),
             })
             downloadBlob(blob, exportFilename(baseName, 'zip', '-tiles'))
-            notify(`Exported ${tilesetTiles.length} individual tile PNG(s) (${options.scale}×)`)
+            notify(
+              translateActive('msg.exportedTilePngs', {
+                count: tilesetTiles.length,
+                scale: options.scale,
+              }),
+            )
             return
           }
 
@@ -1564,7 +1639,12 @@ export function SecondaryToolsModalStack({
             },
           ).then((blob) => {
             downloadBlob(blob, pngFilename(baseName, '-tileset'))
-            notify(`Exported ${tilesetTiles.length}-tile tileset PNG (${options.scale}×)`)
+            notify(
+              translateActive('msg.exportedTilesetPng', {
+                count: tilesetTiles.length,
+                scale: options.scale,
+              }),
+            )
           })
         }}
         onClose={() => setTilesetOpen(false)}
@@ -1587,7 +1667,7 @@ export function SecondaryToolsModalStack({
           if (mv !== null) return
           const current = historyRef.current.present
           if (isLayerEffectivelyLocked(current.document, current.activeLayerId)) {
-            notify('Layer is locked')
+            notify(translateActive('msg.layerLocked'))
             return
           }
           const cel = findActiveCel(current)
@@ -1613,12 +1693,12 @@ export function SecondaryToolsModalStack({
                 offsetY: 0,
                 offCanvasPixels: moved.offCanvasPixels,
               }),
-              `Nudge (${dx}, ${dy})`,
+              translateActive('msg.nudgeCommit', { dx, dy }),
             )
           } else {
             commitDocument(
               moveCelBy(current.document, cel.id, dx, dy),
-              `Nudge (${dx}, ${dy})`,
+              translateActive('msg.nudgeCommit', { dx, dy }),
             )
           }
         }}

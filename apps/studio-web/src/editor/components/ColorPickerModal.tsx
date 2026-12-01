@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from '../icons'
+import { useStudioText } from '../localeContext'
 import { clampPanelOffset, rememberPanelPosition, resolvePanelPosition } from './placeFloatingPanel'
 import {
   hexToRgb,
@@ -83,6 +84,7 @@ export function ColorPickerModal({
   onSelectPresetPaletteMatch,
   anchorSelector = '[data-testid="color-picker-toggle"]',
 }: ColorPickerModalProps) {
+  const t = useStudioText()
   const [mode, setMode] = useState<ColorPickerMode>('hsv')
   const [compact, setCompact] = useState(false)
   const [paletteMatch, setPaletteMatch] = useState(false)
@@ -349,7 +351,7 @@ export function ColorPickerModal({
       data-testid="color-picker-modal"
       role="dialog"
       aria-modal="true"
-      aria-label="Color Picker"
+      aria-label={t('colorPicker.title')}
       tabIndex={-1}
       style={
         sheet || position === null
@@ -365,13 +367,13 @@ export function ColorPickerModal({
         onPointerUp={endDrag}
       >
         <Icon name="grip" />
-        <span>Color Picker</span>
+        <span>{t('colorPicker.title')}</span>
         <div className="head-actions">
           <button
             type="button"
             className={`mini-button ${compact ? 'active' : ''}`}
-            title={compact ? 'Expand Color Picker' : 'Compact Sticky Mode'}
-            aria-label="Toggle compact color picker"
+            title={compact ? t('colorPicker.extra.expandTitle') : t('colorPicker.extra.compactTitle')}
+            aria-label={t('colorPicker.extra.toggleCompactAria')}
             onClick={(event) => {
               event.stopPropagation()
               setCompact((c) => !c)
@@ -382,7 +384,7 @@ export function ColorPickerModal({
           <button
             type="button"
             className="mini-button"
-            aria-label="Close color picker"
+            aria-label={t('colorPicker.close')}
             onClick={(event) => {
               event.stopPropagation()
               onClose()
@@ -629,7 +631,7 @@ export function ColorPickerModal({
               max={255}
               value={activeAlpha}
               data-testid="picker-alpha-slider"
-              aria-label="Color alpha"
+              aria-label={t('colorPicker.extra.alphaAria')}
               onChange={(e) => onAlphaChange(Number(e.target.value))}
             />
             <span className="tabular">{activeAlpha}</span>
@@ -638,7 +640,7 @@ export function ColorPickerModal({
       </div>
 
       <div className="picker-footer">
-        <div className="compare-swatches" title="Current / Previous color">
+        <div className="compare-swatches" title={t('colorPicker.extra.compareTitle')}>
           <span
             className="compare-box"
             style={{ backgroundColor: color, opacity: supportsAlpha ? activeAlpha / 255 : 1 }}
@@ -647,14 +649,14 @@ export function ColorPickerModal({
             type="button"
             className="compare-box"
             style={{ backgroundColor: previousColor }}
-            aria-label={`Revert to previous color ${previousColor}`}
+            aria-label={t('colorPicker.extra.revertAria', { hex: previousColor })}
             onClick={() => onChange(previousColor)}
           />
         </div>
         <input
           type="text"
           className="hex-input"
-          aria-label="Hex color"
+          aria-label={t('colorPicker.extra.hexAria')}
           value={hexDraft}
           onChange={(e) => {
             const val = e.target.value
@@ -672,20 +674,20 @@ export function ColorPickerModal({
         <button
           type="button"
           className={`mini-toggle ${paletteMatch ? 'active' : ''}`}
-          title="Snap picked colors to nearest palette swatch"
+          title={t('colorPicker.extra.snapTitle')}
           onClick={() => {
             const next = !paletteMatch
             setPaletteMatch(next)
             if (next) onSelectPresetPaletteMatch(nearestPaletteColor(color, paletteColors))
           }}
         >
-          Match
+          {t('colorPicker.matchLabel')}
         </button>
       </div>
 
       {!compact && recentColors.length > 0 ? (
         <div className="recent-colors">
-          <span className="recent-label">History</span>
+          <span className="recent-label">{t('colorPicker.history')}</span>
           <div className="recent-strip">
             {recentColors.slice(0, 10).map((recent) => (
               <button
@@ -693,7 +695,7 @@ export function ColorPickerModal({
                 type="button"
                 className={`recent-chip ${recent.toLowerCase() === color.toLowerCase() ? 'active' : ''}`}
                 style={{ backgroundColor: recent }}
-                aria-label={`Recent color ${recent}`}
+                aria-label={t('colorPicker.extra.recentAria', { hex: recent })}
                 onClick={() => onChange(recent)}
               />
             ))}

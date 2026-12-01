@@ -404,7 +404,7 @@ export function shortcutFromKeyboardEvent(
 
 export function formatShortcutForDisplay(binding: string): string {
   const normalized = normalizeShortcutBinding(binding)
-  if (normalized === '') return 'Unassigned'
+  if (normalized === '') return translateActive('shortcuts.unassigned')
   return normalized
     .split('+')
     .map((token) => {

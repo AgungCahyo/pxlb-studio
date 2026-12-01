@@ -76,6 +76,7 @@ import {
   buildDefaultBezierControlPoints,
   type PaintWithSymmetryStampOptions,
 } from './useOverlaySessions'
+import { translateActive } from '../locale'
 
 export function resolveStrokeActionLabel({
   erasing,
@@ -101,18 +102,26 @@ export function resolveStrokeActionLabel({
   readonly activeShading: ShadingMode
 }): string {
   if (erasing) {
-    return zeroOpacityErase ? 'Erase (0% opacity)' : 'Erase'
+    return zeroOpacityErase ? translateActive('msg.stroke.eraseZero') : translateActive('msg.stroke.erase')
   }
-  if (activeObjectName !== null) return `Stamp ${activeObjectName}`
-  if (activeTool === 'liquify') return `Liquify (${liquifyMode})`
-  if (activeTool === 'line') return lineCurveMode ? 'Bezier Curve' : 'Line'
+  if (activeObjectName !== null) {
+    return translateActive('msg.stroke.stamp', { name: activeObjectName })
+  }
+  if (activeTool === 'liquify') {
+    return translateActive('msg.stroke.liquify', { mode: liquifyMode })
+  }
+  if (activeTool === 'line') {
+    return lineCurveMode ? translateActive('msg.bezierCurveCommit') : translateActive('msg.stroke.line')
+  }
   if (activeTool === 'rect') {
-    return shapeMode.startsWith('polygon') ? 'Polygon' : 'Shape'
+    return shapeMode.startsWith('polygon')
+      ? translateActive('msg.stroke.polygon')
+      : translateActive('msg.stroke.shape')
   }
-  if (activeBrushMode === 'blur') return 'Blur stroke'
-  if (isContour) return 'Contour fill'
-  if (activeShading !== 'off') return `Shade (${activeShading})`
-  return 'Brush stroke'
+  if (activeBrushMode === 'blur') return translateActive('msg.stroke.blur')
+  if (isContour) return translateActive('msg.stroke.contour')
+  if (activeShading !== 'off') return translateActive('msg.stroke.shade', { mode: activeShading })
+  return translateActive('msg.stroke.brush')
 }
 
 export function computeEffectiveBrushSize({
@@ -305,16 +314,20 @@ export function useStrokeEngine({
       const current = historyRef.current.present
       const layer = current.document.layers[current.activeLayerId]
       if (layer?.kind === 'reference' || layer?.kind === 'group') {
-        setStatus(`Cannot draw on a ${layer.kind} layer`)
+        setStatus(
+          translateActive('msg.cannotDrawKind', {
+            kind: translateActive(`msg.layerKind.${layer.kind}`),
+          }),
+        )
         return
       }
       const cel = current.activeLayerId ? findActiveCel(current) : null
       if (cel === null || (cel.buffer.kind !== 'indexed8' && cel.buffer.kind !== 'rgba8')) {
-        setStatus('Active layer has no editable cel')
+        setStatus(translateActive('msg.noEditableCel'))
         return
       }
       if (isLayerEffectivelyLocked(current.document, current.activeLayerId)) {
-        setStatus('Layer is locked')
+        setStatus(translateActive('msg.layerLocked'))
         return
       }
 
@@ -350,7 +363,7 @@ export function useStrokeEngine({
         resolution?.index ?? 0,
       )
       if (!opacityParams.actingAsEraser && resolution === null) {
-        setStatus('Palette is full — choose an existing color')
+        setStatus(translateActive('msg.paletteFullChooseExisting'))
         return
       }
       const erasing = opacityParams.actingAsEraser
@@ -1255,7 +1268,7 @@ export function useStrokeEngine({
       lineCurveSessionRef.current = nextCurve
       setLineCurveSession(nextCurve)
       redrawLineCurveSession(nextCurve)
-      notify('Drag curve handles, press Enter or Apply to commit')
+      notify(translateActive('msg.curveDragHint'))
       return
     }
 
@@ -1365,7 +1378,7 @@ export function useStrokeEngine({
     linePolylineSessionRef.current = nextPolyline
     setLinePolylineSession(nextPolyline)
     redrawLinePolylineSession(nextPolyline)
-    notify('Poly-line active — tap to chain points, double-tap or Finish to apply')
+    notify(translateActive('msg.polylineActiveHint'))
     return true
   }, [
     lineCurveModeRef,
@@ -1384,16 +1397,20 @@ export function useStrokeEngine({
       const current = historyRef.current.present
       const layer = current.document.layers[current.activeLayerId]
       if (layer?.kind === 'reference' || layer?.kind === 'group') {
-        setStatus(`Cannot fill a ${layer.kind} layer`)
+        setStatus(
+          translateActive('msg.cannotFillKind', {
+            kind: translateActive(`msg.layerKind.${layer.kind}`),
+          }),
+        )
         return
       }
       const cel = current.activeLayerId ? findActiveCel(current) : null
       if (cel === null || (cel.buffer.kind !== 'indexed8' && cel.buffer.kind !== 'rgba8')) {
-        setStatus('Active layer has no editable cel')
+        setStatus(translateActive('msg.noEditableCel'))
         return
       }
       if (isLayerEffectivelyLocked(current.document, current.activeLayerId)) {
-        setStatus('Layer is locked')
+        setStatus(translateActive('msg.layerLocked'))
         return
       }
       const { working, preservedOffCanvas } = materializeCelForCanvasEdit(current.document, cel)
@@ -1454,7 +1471,7 @@ export function useStrokeEngine({
       }
 
       if (!anyChanged) {
-        setStatus('Nothing to fill')
+        setStatus(translateActive('msg.nothingToFill'))
         return
       }
       if (syncTilemap && baseWorking !== null && layer.tilemapConfig !== undefined) {
@@ -1477,7 +1494,9 @@ export function useStrokeEngine({
       )
       commitDocument(
         { ...current, document: nextDocument },
-        opts.fillMode === 'solid' ? 'Color bucket fill' : `Gradient fill (${opts.fillMode})`,
+        opts.fillMode === 'solid'
+          ? translateActive('msg.colorBucketFill')
+          : translateActive('msg.gradientFill', { mode: opts.fillMode }),
         { countAsStroke: true },
       )
     },

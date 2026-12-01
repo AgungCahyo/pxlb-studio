@@ -4,6 +4,7 @@ import type {
   LinePolylineSession,
   TransformSession,
 } from '../../config/workspaceDefaults'
+import { useStudioText } from '../../localeContext'
 import {
   selectionMaskToSvgPath,
   type EditorSelection,
@@ -100,6 +101,7 @@ export function CanvasViewportOverlays({
   onCommitTransformSession,
   onCancelTransformSession,
 }: CanvasViewportOverlaysProps) {
+  const t = useStudioText()
   return (
     <>
       {selection !== null ? (
@@ -221,8 +223,8 @@ export function CanvasViewportOverlays({
               <button
                 type="button"
                 className="symmetry-knob center"
-                aria-label="Drag symmetry center"
-                title="Drag to move symmetry center"
+                aria-label={t('viewport.extra.dragSymCenterAria')}
+                title={t('viewport.symmetryCenter')}
                 style={{
                   left: `${selectedSymGroup.centerX * renderedZoom}px`,
                   top: `${selectedSymGroup.centerY * renderedZoom}px`,
@@ -233,8 +235,8 @@ export function CanvasViewportOverlays({
               <button
                 type="button"
                 className="symmetry-knob rotate"
-                aria-label="Drag symmetry rotation"
-                title="Drag to rotate symmetry axes"
+                aria-label={t('viewport.extra.dragSymRotAria')}
+                title={t('viewport.symmetryRot')}
                 style={{
                   left: `${(selectedSymGroup.centerX + Math.cos((selectedSymGroup.angle * Math.PI) / 180) * 6) * renderedZoom}px`,
                   top: `${(selectedSymGroup.centerY + Math.sin((selectedSymGroup.angle * Math.PI) / 180) * 6) * renderedZoom}px`,
@@ -278,7 +280,7 @@ export function CanvasViewportOverlays({
             type="button"
             className="curve-handle"
             data-testid="curve-handle-1"
-            aria-label="Bezier control point 1"
+            aria-label={t('viewport.curveCtrl1')}
             style={{
               left: `${(lineCurveSession.c1.x + 0.5) * renderedZoom}px`,
               top: `${(lineCurveSession.c1.y + 0.5) * renderedZoom}px`,
@@ -289,7 +291,7 @@ export function CanvasViewportOverlays({
             type="button"
             className="curve-handle"
             data-testid="curve-handle-2"
-            aria-label="Bezier control point 2"
+            aria-label={t('viewport.curveCtrl2')}
             style={{
               left: `${(lineCurveSession.c2.x + 0.5) * renderedZoom}px`,
               top: `${(lineCurveSession.c2.y + 0.5) * renderedZoom}px`,
@@ -298,6 +300,7 @@ export function CanvasViewportOverlays({
           />
           <div
             className="curve-toolbar bevel-panel"
+            aria-label={t('viewport.extra.curveToolbarAria')}
             onPointerDown={(e) => e.stopPropagation()}
           >
             <button
@@ -306,7 +309,7 @@ export function CanvasViewportOverlays({
               data-testid="curve-apply"
               onClick={onCommitLineCurveSession}
             >
-              Apply Curve
+              {t('viewport.applyCurve')}
             </button>
             <button
               type="button"
@@ -314,7 +317,7 @@ export function CanvasViewportOverlays({
               data-testid="curve-cancel"
               onClick={onCancelLineCurveSession}
             >
-              Cancel
+              {t('common.cancel')}
             </button>
           </div>
         </>
@@ -360,10 +363,11 @@ export function CanvasViewportOverlays({
           <div
             className="polyline-toolbar bevel-panel"
             data-testid="polyline-toolbar"
+            aria-label={t('viewport.extra.polylineToolbarAria')}
             onPointerDown={(e) => e.stopPropagation()}
           >
             <span className="tabular" data-testid="polyline-point-count">
-              {linePolylineSession.vertices.length} pts
+              {t('viewport.extra.polylinePtsBadge', { count: linePolylineSession.vertices.length })}
             </span>
             <button
               type="button"
@@ -372,7 +376,7 @@ export function CanvasViewportOverlays({
               disabled={linePolylineSession.vertices.length <= 2}
               onClick={onUndoLinePolylinePoint}
             >
-              Undo Pt
+              {t('viewport.undoPt')}
             </button>
             <button
               type="button"
@@ -380,7 +384,7 @@ export function CanvasViewportOverlays({
               data-testid="polyline-apply"
               onClick={onCommitLinePolylineSession}
             >
-              Finish
+              {t('viewport.finish')}
             </button>
             <button
               type="button"
@@ -388,7 +392,7 @@ export function CanvasViewportOverlays({
               data-testid="polyline-cancel"
               onClick={onCancelLinePolylineSession}
             >
-              Cancel
+              {t('common.cancel')}
             </button>
           </div>
         </>
@@ -459,7 +463,7 @@ export function CanvasViewportOverlays({
                   type="button"
                   className="transform-body-hit"
                   data-testid="transform-move-area"
-                  aria-label="Drag to move transform selection"
+                  aria-label={t('viewport.transformBoxAria')}
                   style={{
                     left: `${Math.min(corners.tl.x, corners.tr.x, corners.br.x, corners.bl.x) * renderedZoom}px`,
                     top: `${Math.min(corners.tl.y, corners.tr.y, corners.br.y, corners.bl.y) * renderedZoom}px`,
@@ -475,7 +479,7 @@ export function CanvasViewportOverlays({
                       type="button"
                       className="transform-handle perspective"
                       data-testid={`transform-handle-${cornerKey}`}
-                      aria-label={`Perspective corner ${cornerKey}`}
+                      aria-label={t('viewport.extra.perspCornerAria', { corner: cornerKey })}
                       style={{
                         left: `${corners[cornerKey].x * renderedZoom}px`,
                         top: `${corners[cornerKey].y * renderedZoom}px`,
@@ -491,7 +495,7 @@ export function CanvasViewportOverlays({
                         type="button"
                         className="transform-handle"
                         data-testid={`transform-handle-${hKind}`}
-                        aria-label={`Scale handle ${hKind}`}
+                        aria-label={t('viewport.extra.scaleHandleAria', { handle: hKind })}
                         style={{
                           left: `${pt.x * renderedZoom}px`,
                           top: `${pt.y * renderedZoom}px`,
@@ -503,7 +507,7 @@ export function CanvasViewportOverlays({
                       type="button"
                       className="transform-handle rotate"
                       data-testid="transform-rotate"
-                      aria-label="Rotate selection"
+                      aria-label={t('viewport.extra.rotHandleAria')}
                       style={{
                         left: `${rotHandlePt.x * renderedZoom}px`,
                         top: `${rotHandlePt.y * renderedZoom}px`,
@@ -527,16 +531,16 @@ export function CanvasViewportOverlays({
                       }))
                     }
                   >
-                    Perspective
+                    {t('viewport.perspectiveBadge')}
                   </button>
-                  <span className="tabular">Rot {tr.rotationDeg}°</span>
+                  <span className="tabular">{t('viewport.rotLabel', { deg: tr.rotationDeg })}</span>
                   <button
                     type="button"
                     className="button button-accent"
                     data-testid="transform-apply"
                     onClick={onCommitTransformSession}
                   >
-                    Apply
+                    {t('common.apply')}
                   </button>
                   <button
                     type="button"
@@ -544,7 +548,7 @@ export function CanvasViewportOverlays({
                     data-testid="transform-cancel"
                     onClick={onCancelTransformSession}
                   >
-                    Cancel
+                    {t('common.cancel')}
                   </button>
                 </div>
               </>

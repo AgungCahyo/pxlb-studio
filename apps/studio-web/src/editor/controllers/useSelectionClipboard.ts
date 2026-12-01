@@ -35,6 +35,7 @@ import {
   loadPersistedClipboard,
   savePersistedClipboard,
 } from '../persistence'
+import { translateActive } from '../locale'
 
 export function dedupePolygonPoints(rawPts: readonly Point[]): Point[] {
   const uniquePts: Point[] = []
@@ -180,7 +181,7 @@ export function useSelectionClipboard({
         setClipboard(osClip)
         const current = historyRef.current.present
         if (isLayerEffectivelyLocked(current.document, current.activeLayerId)) {
-          notify('Layer is locked')
+          notify(translateActive('msg.layerLocked'))
           return
         }
         const cel = findActiveCel(current)
@@ -205,10 +206,10 @@ export function useSelectionClipboard({
             offsetY: 0,
             offCanvasPixels: preservedOffCanvas,
           }),
-          `Paste ${imgW}×${imgH} OS image`,
+          translateActive('msg.pasteOsImageCommit', { w: imgW, h: imgH }),
         )
       } catch {
-        notify('Could not read image from OS clipboard')
+        notify(translateActive('msg.couldNotReadClipboard'))
       }
     },
     [commitDocument, findActiveCel, historyRef, notify, selectionRef],
@@ -238,10 +239,15 @@ export function useSelectionClipboard({
     )
     setHasPersistedClipboard(res.ok || hasPersistedClipboard)
     if (!res.ok && res.quotaExceeded) {
-      setStorageQuotaError(res.error ?? 'Storage quota exceeded while saving clipboard')
+      setStorageQuotaError(res.error ?? translateActive('msg.quotaClipboardFailed'))
     }
     void writeRgbaToOsClipboard(rgbaForClip, clip.width, clip.height)
-    notify(`Copied ${selection.rect.width}×${selection.rect.height} selection`)
+    notify(
+      translateActive('msg.copiedSelection', {
+        w: selection.rect.width,
+        h: selection.rect.height,
+      }),
+    )
   }, [
     selection,
     historyRef,
@@ -256,7 +262,7 @@ export function useSelectionClipboard({
     if (selection === null) return
     const current = historyRef.current.present
     if (isLayerEffectivelyLocked(current.document, current.activeLayerId)) {
-      notify('Layer is locked')
+      notify(translateActive('msg.layerLocked'))
       return
     }
     const cel = findActiveCel(current)
@@ -297,7 +303,7 @@ export function useSelectionClipboard({
         offsetY: 0,
         offCanvasPixels: nextOffCanvas,
       }),
-      'Cut selection',
+      translateActive('msg.cutSelectionCommit'),
     )
   }, [
     selection,
@@ -313,7 +319,7 @@ export function useSelectionClipboard({
     if (selection === null) return
     const current = historyRef.current.present
     if (isLayerEffectivelyLocked(current.document, current.activeLayerId)) {
-      notify('Layer is locked')
+      notify(translateActive('msg.layerLocked'))
       return
     }
     const cel = findActiveCel(current)
@@ -336,7 +342,7 @@ export function useSelectionClipboard({
         offsetY: 0,
         offCanvasPixels: nextOffCanvas,
       }),
-      'Clear selection',
+      translateActive('msg.clearSelectionCommit'),
     )
   }, [selection, historyRef, findActiveCel, commitDocument, notify])
 
@@ -355,7 +361,7 @@ export function useSelectionClipboard({
     if (sourceClip === null) return
     const current = historyRef.current.present
     if (isLayerEffectivelyLocked(current.document, current.activeLayerId)) {
-      notify('Layer is locked')
+      notify(translateActive('msg.layerLocked'))
       return
     }
     const cel = findActiveCel(current)
@@ -379,7 +385,7 @@ export function useSelectionClipboard({
         offsetY: 0,
         offCanvasPixels: preservedOffCanvas,
       }),
-      'Paste pixels',
+      translateActive('msg.pastePixelsCommit'),
     )
   }, [clipboard, selection, historyRef, findActiveCel, prefsRef, commitDocument, notify])
 
@@ -391,13 +397,18 @@ export function useSelectionClipboard({
     const { width: docW, height: docH } = current.document.canvas
     const mask = createLayerContentSelectionMask(working, docW, docH)
     if (mask === null) {
-      notify('Current layer has no drawn content to select')
+      notify(translateActive('msg.noLayerContentSelect'))
       return
     }
     const nextSel = buildEditorSelectionFromMask(mask, docW, docH)
     setSelection(nextSel)
     if (nextSel !== null) {
-      notify(`Selected layer content (${nextSel.rect.width}×${nextSel.rect.height})`)
+      notify(
+        translateActive('msg.selectedLayerContent', {
+          w: nextSel.rect.width,
+          h: nextSel.rect.height,
+        }),
+      )
     }
   }, [historyRef, findActiveCel, setSelection, notify])
 
@@ -409,7 +420,7 @@ export function useSelectionClipboard({
       setPolygonDraft([])
       setPolygonHover(null)
       if (uniquePts.length < 3) {
-        notify('Polygon needs at least 3 corners')
+        notify(translateActive('msg.polyNeedCorners'))
         return
       }
       const { width: docW, height: docH } = historyRef.current.present.document.canvas
@@ -424,8 +435,11 @@ export function useSelectionClipboard({
       setSelection(nextSel)
       notify(
         nextSel !== null
-          ? `Polygon selected ${nextSel.rect.width}×${nextSel.rect.height}`
-          : 'Selection cleared',
+          ? translateActive('msg.polygonSelected', {
+              w: nextSel.rect.width,
+              h: nextSel.rect.height,
+            })
+          : translateActive('msg.selectionCleared'),
       )
     },
     [
@@ -446,13 +460,13 @@ export function useSelectionClipboard({
     polygonDraggingVertexRef.current = false
     setPolygonDraft([])
     setPolygonHover(null)
-    notify('Polygon selection cancelled')
+    notify(translateActive('msg.polyCancelled'))
   }, [notify, polygonDraftRef, polygonDraggingVertexRef, setPolygonDraft, setPolygonHover])
 
   const clearSavedClipboard = useCallback(() => {
     clearPersistedClipboard()
     setHasPersistedClipboard(false)
-    notify('Cleared saved clipboard')
+    notify(translateActive('msg.clearedSavedClipboard'))
   }, [notify])
 
   return {

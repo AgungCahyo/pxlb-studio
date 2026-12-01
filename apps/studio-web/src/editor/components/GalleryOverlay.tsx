@@ -372,7 +372,7 @@ export function GalleryOverlay({
     <div
       className="gallery-backdrop"
       role="dialog"
-      aria-label="Pixquare Gallery"
+      aria-label={t('gallery.extra.windowAria')}
       data-testid="gallery-overlay"
       onPointerDown={(e) => e.stopPropagation()}
       onDragOver={(e) => {
@@ -415,7 +415,7 @@ export function GalleryOverlay({
               onChange={(e) => setSearch(e.target.value)}
             />
             <select
-              aria-label="Sort artworks"
+              aria-label={t('gallery.sortAria')}
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as GallerySortKey)}
             >
@@ -494,7 +494,7 @@ export function GalleryOverlay({
         {!showTrash && (folders.length > 0 || resolvedFolderId !== null) ? (
           <nav
             className="gallery-breadcrumbs"
-            aria-label="Gallery folder navigation"
+            aria-label={t('gallery.extra.breadcrumbsAria')}
             data-testid="gallery-breadcrumbs"
           >
             <button
@@ -533,9 +533,9 @@ export function GalleryOverlay({
                 data-testid="gallery-folder-up"
                 data-folder-drop-target={parentFolderId ?? 'root'}
                 onClick={() => setActiveFolder(parentFolderId)}
-                title="Move up or drop item to move out"
+                title={t('gallery.extra.folderUpTitle')}
               >
-                .. Up
+                {t('gallery.extra.folderUpLabel')}
               </button>
             ) : null}
           </nav>
@@ -555,11 +555,11 @@ export function GalleryOverlay({
             }}
           >
             <label>
-              Folder Name
+              {t('gallery.folderName')}
               <input
                 type="text"
                 data-testid="gallery-folder-name-input"
-                placeholder="Sprites, Tilesets..."
+                placeholder={t('gallery.extra.folderNamePlaceholder')}
                 maxLength={64}
                 autoFocus
                 value={folderNameDraft}
@@ -577,7 +577,7 @@ export function GalleryOverlay({
               className="button button-accent"
               data-testid="gallery-folder-create-confirm"
             >
-              Create Folder
+              {t('gallery.createFolderBtn')}
             </button>
             <button
               type="button"
@@ -587,7 +587,7 @@ export function GalleryOverlay({
                 setFolderNameDraft('')
               }}
             >
-              Cancel
+              {t('common.cancel')}
             </button>
           </form>
         ) : null}
@@ -595,33 +595,33 @@ export function GalleryOverlay({
         {creating && !showTrash ? (
           <div className="gallery-new-form">
             <label>
-              Title
+              {t('gallery.extra.newTitle')}
               <input value={title} onChange={(e) => setTitle(e.target.value)} />
             </label>
             <label>
-              Width
+              {t('gallery.extra.newWidth')}
               <input
                 className="numeric-input"
                 inputMode="numeric"
                 autoComplete="off"
-                aria-label="New artwork width"
+                aria-label={t('gallery.extra.newWidthAria')}
                 value={width}
                 onChange={(e) => setWidth(e.target.value)}
               />
             </label>
             <label>
-              Height
+              {t('gallery.extra.newHeight')}
               <input
                 className="numeric-input"
                 inputMode="numeric"
                 autoComplete="off"
-                aria-label="New artwork height"
+                aria-label={t('gallery.extra.newHeightAria')}
                 value={height}
                 onChange={(e) => setHeight(e.target.value)}
               />
             </label>
             <label>
-              Palette
+              {t('gallery.paletteLabel')}
               <select value={paletteKey} onChange={(e) => setPaletteKey(e.target.value)}>
                 {Object.keys(PALETTE_PRESETS).map((key) => (
                   <option key={key} value={key}>
@@ -631,15 +631,15 @@ export function GalleryOverlay({
               </select>
             </label>
             <label>
-              Color Mode
+              {t('gallery.colorModeLabel')}
               <select
-                aria-label="Artwork color mode"
+                aria-label={t('gallery.extra.colorModeAria')}
                 data-testid="gallery-color-mode"
                 value={colorMode}
                 onChange={(e) => setColorMode(e.target.value as PixelColorMode)}
               >
-                <option value="indexed8">Indexed (256 palette)</option>
-                <option value="rgba8">RGBA (Full 32-bit + Alpha)</option>
+                <option value="indexed8">{t('gallery.extra.modeIndexed')}</option>
+                <option value="rgba8">{t('gallery.extra.modeRgba')}</option>
               </select>
             </label>
             <div className="preset-chips">
@@ -657,7 +657,7 @@ export function GalleryOverlay({
               ))}
             </div>
             <p className="panel-note" data-testid="gallery-canvas-size-limit">
-              Maximum on this device: {currentMaxCanvasEdge()}×{currentMaxCanvasEdge()}
+              {t('gallery.extra.maxDevice', { max: currentMaxCanvasEdge() })}
             </p>
             {canvasError !== null ? (
               <p className="panel-note" data-testid="gallery-canvas-limit-error">
@@ -747,7 +747,9 @@ export function GalleryOverlay({
                     <strong>{folder.name}</strong>
                   )}
                   <span className="tabular">
-                    {itemCount} {itemCount === 1 ? 'item' : 'items'}
+                    {itemCount === 1
+                      ? t('gallery.extra.itemSingle', { count: itemCount })
+                      : t('gallery.extra.itemPlural', { count: itemCount })}
                   </span>
                 </div>
                 <div className="gallery-folder-actions">
@@ -763,8 +765,8 @@ export function GalleryOverlay({
                   {onRenameFolder ? (
                     <button
                       type="button"
-                      title="Rename folder"
-                      aria-label={`Rename folder ${folder.name}`}
+                      title={t('gallery.extra.renameFolderTitle')}
+                      aria-label={t('gallery.extra.renameFolderAria', { name: folder.name })}
                       data-testid={`gallery-folder-rename-${folder.id}`}
                       onClick={() => {
                         setRenamingFolderId(folder.id)
@@ -777,8 +779,8 @@ export function GalleryOverlay({
                   {onDeleteFolder ? (
                     <button
                       type="button"
-                      title="Delete folder (keeps artworks)"
-                      aria-label={`Delete folder ${folder.name}`}
+                      title={t('gallery.extra.deleteFolderTitle')}
+                      aria-label={t('gallery.extra.deleteFolderAria', { name: folder.name })}
                       data-testid={`gallery-folder-delete-${folder.id}`}
                       onClick={() => onDeleteFolder(folder.id)}
                     >
@@ -796,15 +798,15 @@ export function GalleryOverlay({
                 {showTrash
                   ? t('gallery.trashEmpty')
                   : resolvedFolderId !== null
-                    ? 'This folder is empty.'
+                    ? t('gallery.emptyFolder')
                     : t('gallery.empty')}
               </p>
               <p className="panel-note">
                 {showTrash
-                  ? 'Deleted artworks stay here so you can restore them later.'
+                  ? t('gallery.extra.trashHint')
                   : resolvedFolderId !== null
-                    ? 'Drag artworks onto folders or use + Artwork to save inside this folder.'
-                    : 'Use Save in the top-left cluster or enable Auto-save in Settings to keep projects in your Gallery.'}
+                    ? t('gallery.extra.folderEmptyHint')
+                    : t('gallery.extra.rootEmptyHint')}
               </p>
             </div>
           ) : (
@@ -870,7 +872,12 @@ export function GalleryOverlay({
                       <strong>{entry.title}</strong>
                     )}
                     <span className="tabular">
-                      {entry.width}×{entry.height} · {entry.layerCount}L · {entry.frameCount}F
+                      {t('gallery.extra.cardStats', {
+                        w: entry.width,
+                        h: entry.height,
+                        layers: entry.layerCount,
+                        frames: entry.frameCount,
+                      })}
                       {entryFolderName ? ` · ${entryFolderName}` : ''}
                     </span>
                   </div>
@@ -885,7 +892,7 @@ export function GalleryOverlay({
                         {onPermanentDeleteTrash ? (
                           <button
                             type="button"
-                            aria-label={`Delete ${entry.title} forever`}
+                            aria-label={t('gallery.extra.deleteForeverAria', { title: entry.title })}
                             onClick={() => onPermanentDeleteTrash(entry.id)}
                           >
                             <Icon name="trash" />
@@ -900,8 +907,8 @@ export function GalleryOverlay({
                         {onDuplicateProject ? (
                           <button
                             type="button"
-                            title="Duplicate artwork"
-                            aria-label={`Duplicate ${entry.title}`}
+                            title={t('gallery.extra.dupArtworkTitle')}
+                            aria-label={t('gallery.extra.dupArtworkAria', { title: entry.title })}
                             onClick={() => onDuplicateProject(entry.id)}
                           >
                             <Icon name="duplicate" />
@@ -910,8 +917,10 @@ export function GalleryOverlay({
                         {onRenameProject ? (
                           <button
                             type="button"
-                            title="Rename artwork"
-                            aria-label={`Rename ${entry.title}`}
+                            title={t('gallery.extra.renameArtworkTitle')}
+                            aria-label={t('gallery.extra.renameArtworkAria', {
+                              title: entry.title,
+                            })}
                             onClick={() => {
                               setRenamingId(entry.id)
                               setRenameDraft(entry.title)
@@ -922,8 +931,8 @@ export function GalleryOverlay({
                         ) : null}
                         <button
                           type="button"
-                          title="Artwork info and backups"
-                          aria-label={`Artwork info ${entry.title}`}
+                          title={t('gallery.extra.infoTitle')}
+                          aria-label={t('gallery.extra.infoAria', { title: entry.title })}
                           data-testid={`gallery-info-${entry.id}`}
                           onClick={() => setInfoProjectId(entry.id)}
                         >
@@ -931,7 +940,7 @@ export function GalleryOverlay({
                         </button>
                         <button
                           type="button"
-                          aria-label={`Delete ${entry.title}`}
+                          aria-label={t('gallery.extra.deleteArtworkAria', { title: entry.title })}
                           onClick={() => onDeleteProject(entry.id)}
                         >
                           <Icon name="trash" />
@@ -949,7 +958,7 @@ export function GalleryOverlay({
           <div className="gallery-info-popover bevel-panel" data-testid="gallery-backup-dialog" role="dialog" aria-label={t('gallery.info')}>
             <header className="dock-head">
               <span>{t('gallery.info')}</span>
-              <button type="button" className="mini-button" aria-label="Close artwork info" onClick={() => setInfoProjectId(null)}>
+              <button type="button" className="mini-button" aria-label={t('gallery.closeInfoAria')} onClick={() => setInfoProjectId(null)}>
                 <Icon name="chevron" />
               </button>
             </header>
@@ -959,7 +968,10 @@ export function GalleryOverlay({
                 <div className="gallery-info-timelapse" data-testid="gallery-info-timelapse">
                   <span className="tabular">
                     {projectTimelapse !== undefined
-                      ? `Timelapse: ${projectTimelapse.frameCount}F · ${formatTimelapseBytes(projectTimelapse.byteLength)}`
+                      ? t('gallery.extra.tlSummaryLine', {
+                          frames: projectTimelapse.frameCount,
+                          size: formatTimelapseBytes(projectTimelapse.byteLength),
+                        })
                       : t('gallery.timelapseNone')}
                   </span>
                   {projectTimelapse !== undefined && onClearProjectTimelapse ? (
@@ -969,7 +981,7 @@ export function GalleryOverlay({
                       data-testid="gallery-info-clear-timelapse"
                       onClick={() => onClearProjectTimelapse(infoProjectId)}
                     >
-                      Clear
+                      {t('gallery.extra.clearBtn')}
                     </button>
                   ) : null}
                 </div>
@@ -1003,12 +1015,15 @@ export function GalleryOverlay({
             <div className="gallery-timelapse-summary">
               <span>{t('gallery.timelapseUsage')}:</span>
               <strong className="tabular" data-testid="gallery-timelapse-usage">
-                {timelapseStats.totalFrames} {timelapseStats.totalFrames === 1 ? 'frame' : 'frames'} ·{' '}
-                {formatTimelapseBytes(timelapseStats.totalBytes)}
+                {timelapseStats.totalFrames === 1
+                  ? t('gallery.extra.frameSingle', { count: timelapseStats.totalFrames })
+                  : t('gallery.extra.framePlural', { count: timelapseStats.totalFrames })}{' '}
+                · {formatTimelapseBytes(timelapseStats.totalBytes)}
               </strong>
               <span className="panel-note">
-                ({timelapseStats.projectCount}{' '}
-                {timelapseStats.projectCount === 1 ? 'artwork' : 'artworks'})
+                {timelapseStats.projectCount === 1
+                  ? t('gallery.extra.artworkSingle', { count: timelapseStats.projectCount })
+                  : t('gallery.extra.artworkPlural', { count: timelapseStats.projectCount })}
               </span>
             </div>
             <button
@@ -1034,7 +1049,7 @@ export function GalleryOverlay({
             }}
           >
             <Icon name={dragVisual.kind === 'folder' ? 'folder' : 'image'} />
-            <span>Moving &ldquo;{dragVisual.label}&rdquo;</span>
+            <span>{t('gallery.extra.movingBadge', { label: dragVisual.label })}</span>
           </div>
         ) : null}
       </div>

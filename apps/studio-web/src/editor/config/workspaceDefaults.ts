@@ -29,7 +29,7 @@ import {
 } from './joystickSlots'
 import { normalizeKeyboardShortcutsPref } from './keyboardShortcuts'
 import { normalizeCustomThemeColors, normalizeStudioTheme } from '../themeColors'
-import { normalizeUiLanguage } from '../locale'
+import { normalizeUiLanguage, translateActive } from '../locale'
 import { normalizeIconPackMode } from '../iconPacks'
 import { normalizeUiFontMode } from '../customFont'
 import { normalizeTimelapseEnabled } from '../timelapseStorage'
@@ -189,16 +189,36 @@ export const TOOL_ICON_MAP: Record<ToolId, IconName> = {
 }
 
 export const TOOL_LABELS: Record<ToolId, string> = {
-  move: 'Move — drag layer or selection pixels',
-  brush: 'Brush — draw with the active color',
-  eraser: 'Eraser — Paper on Base, transparent on upper layers',
-  line: 'Line — drag to draw a straight line',
-  rect: 'Shape — draw rectangle, ellipse, or polygon',
-  selection: 'Selection — drag marquee to select pixels',
-  fill: 'Fill — flood fill contiguous area',
-  eyedropper: 'Eyedropper — sample the visible composite',
-  pan: 'Hand — drag to pan',
-  liquify: 'Liquify — push, expand, or shrink pixels',
+  get move() {
+    return translateActive('toolDesc.move')
+  },
+  get brush() {
+    return translateActive('toolDesc.brush')
+  },
+  get eraser() {
+    return translateActive('toolDesc.eraser')
+  },
+  get line() {
+    return translateActive('toolDesc.line')
+  },
+  get rect() {
+    return translateActive('toolDesc.rect')
+  },
+  get selection() {
+    return translateActive('toolDesc.selection')
+  },
+  get fill() {
+    return translateActive('toolDesc.fill')
+  },
+  get eyedropper() {
+    return translateActive('toolDesc.eyedropper')
+  },
+  get pan() {
+    return translateActive('toolDesc.pan')
+  },
+  get liquify() {
+    return translateActive('toolDesc.liquify')
+  },
 }
 
 export function normalizeLayerPanelPosition(value: unknown): LayerPanelDockPosition {

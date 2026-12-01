@@ -11,6 +11,7 @@ import {
   type TextPlacementHandler,
   type TextPlacementPhase,
 } from './textPlacement'
+import { useStudioText } from '../localeContext'
 
 const HANDLES: readonly TextHandle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']
 
@@ -138,6 +139,8 @@ export function TextPreviewOverlay({
     return () => window.removeEventListener('pointerdown', onDown, true)
   }, [params, selected])
 
+  const t = useStudioText()
+
   if (params === null || host === null) return null
   latestRef.current = { x: params.x, y: params.y, fontSize: params.fontSize }
   const displayWidth = Math.max(1, Math.round(width * zoom))
@@ -226,7 +229,7 @@ export function TextPreviewOverlay({
       <div
         className={`text-selection${selected ? ' selected' : ''}`}
         data-testid="text-selection"
-        aria-label={selected ? 'Text preview, not stamped' : 'Text preview'}
+        aria-label={selected ? t('textOverlay.extra.selectedAria') : t('textOverlay.extra.idleAria')}
         style={{
           left: (params.x / width) * displayWidth,
           top: (params.y / height) * displayHeight,
@@ -244,7 +247,7 @@ export function TextPreviewOverlay({
             data-testid="text-preview-status"
             style={{ transform: `translateY(-100%) scale(${1 / Math.max(zoom, 0.01)})` }}
           >
-            Preview — not stamped
+            {t('textOverlay.previewHint')}
           </span>
         ) : null}
         {selected
@@ -254,7 +257,7 @@ export function TextPreviewOverlay({
                 type="button"
                 className={`text-selection-handle handle-${handle}`}
                 data-testid={`text-handle-${handle}`}
-                aria-label={`Resize text ${handle}`}
+                aria-label={t('textOverlay.resizeHandle', { handle })}
                 style={{ width: handleSize, height: handleSize }}
                 onPointerDown={(event) => begin(event, handle)}
                 onPointerMove={move}

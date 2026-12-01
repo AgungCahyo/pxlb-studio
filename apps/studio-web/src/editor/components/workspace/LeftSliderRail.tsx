@@ -2,6 +2,8 @@ import type { Dispatch, MutableRefObject, SetStateAction } from 'react'
 import { TOOL_ICON_MAP } from '../../config/workspaceDefaults'
 import { canRedo, canUndo, type EditorHistory } from '../../history'
 import { Icon } from '../../icons'
+import type { MessageId } from '../../locale'
+import { useStudioText } from '../../localeContext'
 import type { ToolId } from '../../model'
 import type { WorkspacePreferences } from '../SettingsModal'
 import {
@@ -9,6 +11,19 @@ import {
   SliderBookmarkPopover,
   VerticalPixelSlider,
 } from '../SliderPopovers'
+
+const TOOL_LABEL_KEYS: Record<ToolId, MessageId> = {
+  move: 'tool.move',
+  brush: 'tool.brush',
+  eraser: 'tool.eraser',
+  line: 'tool.line',
+  rect: 'tool.shape',
+  selection: 'tool.selection',
+  fill: 'tool.fill',
+  eyedropper: 'tool.eyedropper',
+  liquify: 'tool.liquify',
+  pan: 'tool.hand',
+}
 
 export interface SliderQuickState {
   readonly prevTool: ToolId
@@ -70,6 +85,8 @@ export function LeftSliderRail({
   onUndo,
   onRedo,
 }: LeftSliderRailProps) {
+  const t = useStudioText()
+  const quickToolLabel = t(TOOL_LABEL_KEYS[prefs.sliderQuickTool])
   const strokeActive =
     tool === 'brush' ||
     tool === 'eraser' ||
@@ -81,19 +98,19 @@ export function LeftSliderRail({
     <>
       <aside
         className="slider-rail"
-        aria-label="Size and opacity controls"
+        aria-label={t('rail.controlsAria')}
         data-testid="slider-rail"
       >
         <div
           className={`vslider ${strokeActive ? '' : 'inactive-stroke'}`}
-          title="Stroke size ([ / ]) · Tap readout for bookmarks · Swipe slider sideways for Size Board"
+          title={t('rail.brushSize')}
         >
           <div className="slider-head-row">
             <button
               type="button"
               className={`slider-val-btn tabular ${bookmarkPopover === 'size' ? 'active' : ''}`}
               data-testid="brush-size-value"
-              aria-label="Brush size bookmarks"
+              aria-label={t('rail.extra.sizeBookmarksBtnAria')}
               onClick={() => onToggleBookmarkPopover('size')}
             >
               {brushSize}px
@@ -102,8 +119,8 @@ export function LeftSliderRail({
               type="button"
               className={`slider-board-trigger ${sizeBoardOpen ? 'active' : ''}`}
               data-testid="brush-size-board-trigger"
-              title="Open 1–32px Brush Size Board"
-              aria-label="Open brush size board"
+              title={t('popover.brushBoard.title')}
+              aria-label={t('rail.openBrushBoard')}
               onClick={onToggleSizeBoard}
             >
               <Icon name="board" />
@@ -111,7 +128,7 @@ export function LeftSliderRail({
           </div>
           <VerticalPixelSlider
             testId="brush-size"
-            ariaLabel="Brush size"
+            ariaLabel={t('rail.brushSize')}
             min={1}
             max={32}
             value={brushSize}
@@ -125,8 +142,8 @@ export function LeftSliderRail({
           type="button"
           className={`quick-eyedropper ${tool === prefs.sliderQuickTool ? 'active' : ''}`}
           data-testid="quick-eyedropper"
-          aria-label={`Quick tool (${prefs.sliderQuickTool})`}
-          title={`Tap or hold for quick ${prefs.sliderQuickTool} (configurable in Settings > Drawing)`}
+          aria-label={t('rail.quickToolAria', { tool: quickToolLabel })}
+          title={t('rail.quickToolTitle', { tool: quickToolLabel })}
           onPointerDown={() => {
             const prevTool = toolRef.current
             const quickTool = prefs.sliderQuickTool
@@ -163,20 +180,20 @@ export function LeftSliderRail({
         {prefs.showOpacity ? (
           <div
             className={`vslider ${strokeActive ? '' : 'inactive-stroke'}`}
-            title="Brush opacity · Tap readout for bookmarks"
+            title={t('rail.brushOpacity')}
           >
             <button
               type="button"
               className={`slider-val-btn tabular ${bookmarkPopover === 'opacity' ? 'active' : ''}`}
               data-testid="brush-opacity-value"
-              aria-label="Brush opacity bookmarks"
+              aria-label={t('rail.extra.opacityBookmarksBtnAria')}
               onClick={() => onToggleBookmarkPopover('opacity')}
             >
               {brushOpacity}%
             </button>
             <VerticalPixelSlider
               testId="brush-opacity"
-              ariaLabel="Brush opacity"
+              ariaLabel={t('rail.brushOpacity')}
               min={0}
               max={100}
               value={brushOpacity}
@@ -192,8 +209,8 @@ export function LeftSliderRail({
               type="button"
               className="icon-button"
               data-testid="undo"
-              aria-label="Undo"
-              title="Undo (2-finger tap)"
+              aria-label={t('rail.undo')}
+              title={t('rail.undo')}
               disabled={!canUndo(history)}
               onClick={onUndo}
             >
@@ -203,8 +220,8 @@ export function LeftSliderRail({
               type="button"
               className="icon-button"
               data-testid="redo"
-              aria-label="Redo"
-              title="Redo (3-finger tap)"
+              aria-label={t('rail.redo')}
+              title={t('rail.redo')}
               disabled={!canRedo(history)}
               onClick={onRedo}
             >
@@ -216,14 +233,14 @@ export function LeftSliderRail({
           <div
             className="shape-live-modifiers"
             data-testid="shape-live-modifiers"
-            aria-label="Live shape move and rotate modifiers"
+            aria-label={`${t('rail.moveShape')} / ${t('rail.rotateShape')}`}
           >
             <button
               type="button"
               className={`shape-live-mod-btn ${shapeModifier === 'move' ? 'active' : ''}`}
               data-testid="shape-live-move"
-              aria-label="Hold to move shape"
-              title="Hold (or hold Space) while dragging to move shape"
+              aria-label={t('rail.extra.moveShapeHint')}
+              title={t('rail.moveShapeTitle')}
               onPointerDown={(e) => {
                 e.stopPropagation()
                 if (typeof e.currentTarget.setPointerCapture === 'function') {
@@ -240,14 +257,14 @@ export function LeftSliderRail({
               onLostPointerCapture={() => onSetShapeModifier('none')}
             >
               <Icon name="move" />
-              <span>Move</span>
+              <span>{t('rail.moveShape')}</span>
             </button>
             <button
               type="button"
               className={`shape-live-mod-btn ${shapeModifier === 'rotate' ? 'active' : ''}`}
               data-testid="shape-live-rotate"
-              aria-label="Hold to rotate shape"
-              title="Hold (or hold Alt) while dragging to rotate shape"
+              aria-label={t('rail.extra.rotShapeHint')}
+              title={t('rail.rotateShapeTitle')}
               onPointerDown={(e) => {
                 e.stopPropagation()
                 if (typeof e.currentTarget.setPointerCapture === 'function') {
@@ -264,7 +281,7 @@ export function LeftSliderRail({
               onLostPointerCapture={() => onSetShapeModifier('none')}
             >
               <Icon name="rotate-free" />
-              <span>Rotate</span>
+              <span>{t('rail.rotateShape')}</span>
             </button>
           </div>
         ) : null}
@@ -272,7 +289,8 @@ export function LeftSliderRail({
 
       <SliderBookmarkPopover
         open={bookmarkPopover === 'size'}
-        label="Size"
+        label={t('rail.brushSize')}
+        testIdKey="size"
         unit="px"
         currentValue={brushSize}
         bookmarks={prefs.sizeBookmarks}
@@ -295,7 +313,8 @@ export function LeftSliderRail({
 
       <SliderBookmarkPopover
         open={bookmarkPopover === 'opacity'}
-        label="Opacity"
+        label={t('layerProps.opacity')}
+        testIdKey="opacity"
         unit="%"
         currentValue={brushOpacity}
         bookmarks={prefs.opacityBookmarks}
