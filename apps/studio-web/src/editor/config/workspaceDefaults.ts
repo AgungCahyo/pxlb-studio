@@ -33,6 +33,7 @@ import { normalizeUiLanguage, translateActive } from '../locale'
 import { normalizeIconPackMode } from '../iconPacks'
 import { normalizeUiFontMode } from '../customFont'
 import { normalizeTimelapseEnabled } from '../timelapseStorage'
+import { normalizeStorageLocation } from '../storage/storageContracts'
 import type { IconName } from '../icons'
 import type {
   BrushMode,
@@ -304,6 +305,8 @@ export function normalizeWorkspacePrefs(prefs: WorkspacePreferences): WorkspaceP
   const uiFontModeChanged = normalizedUiFontMode !== prefs.uiFontMode
   const normalizedTimelapseEnabled = normalizeTimelapseEnabled(prefs.timelapseEnabled)
   const sameTimelapseEnabled = normalizedTimelapseEnabled === (prefs.timelapseEnabled ?? true)
+  const normalizedStorageLocation = normalizeStorageLocation(prefs.storageLocation)
+  const sameStorageLocation = normalizedStorageLocation === (prefs.storageLocation ?? 'device')
   const currentShortcuts = prefs.keyboardShortcuts ?? {}
   const sameShortcuts =
     Object.keys(normalizedShortcuts).length === Object.keys(currentShortcuts).length &&
@@ -322,6 +325,7 @@ export function normalizeWorkspacePrefs(prefs: WorkspacePreferences): WorkspaceP
     sameJoystickPosition &&
     sameBackup &&
     sameTimelapseEnabled &&
+    sameStorageLocation &&
     !themeChanged &&
     !colorsChanged &&
     !languageChanged &&
@@ -351,6 +355,7 @@ export function normalizeWorkspacePrefs(prefs: WorkspacePreferences): WorkspaceP
     quickShapeHoldLine: normalizedQuickShapeHoldLine,
     indicesStartAtZero: normalizedIndicesStartAtZero,
     timelapseEnabled: normalizedTimelapseEnabled,
+    storageLocation: normalizedStorageLocation,
     keyboardShortcuts: normalizedShortcuts,
     joystickSlots: normalizedJoystickSlots,
     joystickResetAfter: normalizedJoystickResetAfter,
@@ -370,6 +375,7 @@ export const DEFAULT_PREFS: WorkspacePreferences = {
   leftHanded: false,
   autoSave: true,
   timelapseEnabled: true,
+  storageLocation: 'device',
   backupEnabled: false,
   backupIntervalMinutes: DEFAULT_BACKUP_INTERVAL_MINUTES,
   backupMaxCount: DEFAULT_BACKUP_MAX_COUNT,

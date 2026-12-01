@@ -32,6 +32,8 @@ const STORE_TIMELAPSE = 'timelapse'
 const META_FOLDERS_KEY = 'gallery-folders'
 const META_BACKUPS_KEY = 'artwork-backups'
 const BACKUP_LOCAL_KEY = 'pxlb.studio.backups.v1'
+const META_CLOUD_SYNC_KEY = 'cloud-sync-meta-v1'
+const CLOUD_SYNC_LOCAL_KEY = 'pxlb.studio.cloudsync.meta.v1'
 
 export interface RecoverySnapshotRecord {
   readonly id: 'active'
@@ -269,6 +271,22 @@ export async function saveProjectToStudioStorage(
   // Best-effort mirror to localStorage only when small; never hide IDB errors.
   saveProjectToGalleryChecked(doc, composite, resolvedFolderId)
   return { entries: nextEntries, writeResult, savedEntry }
+}
+
+export async function upsertProjectEntryInStorage(
+  entry: SavedProjectEntry,
+  existingEntries: readonly SavedProjectEntry[],
+): Promise<SavedProjectEntry[]> {
+  const nextEntries = sortByUpdatedDesc([
+    entry,
+    ...existingEntries.filter((item) => item.id !== entry.id),
+  ])
+  const db = await openStudioDb()
+  if (db !== null) {
+    await idbPut(db, STORE_PROJECTS, entry)
+  }
+  writeGalleryEntriesLocal(nextEntries)
+  return nextEntries
 }
 
 export async function moveProjectToTrashStorage(
@@ -611,6 +629,39 @@ export async function saveArtworkBackupLibrary(
     }
   }
   return idbPut(db, STORE_META, { key: META_BACKUPS_KEY, library })
+}
+
+export async function loadCloudSyncMetaRaw(): Promise<unknown> {
+  const db = await openStudioDb()
+  if (db === null) {
+    try {
+      const raw = window.localStorage.getItem(CLOUD_SYNC_LOCAL_KEY)
+      return raw ? (JSON.parse(raw) as unknown) : null
+    } catch {
+      return null
+    }
+  }
+  const row = await idbGet<{ meta?: unknown }>(db, STORE_META, META_CLOUD_SYNC_KEY)
+  return row?.meta ?? null
+}
+
+export async function saveCloudSyncMetaRaw(meta: unknown): Promise<StorageWriteResult> {
+  const db = await openStudioDb()
+  if (db === null) {
+    try {
+      window.localStorage.setItem(CLOUD_SYNC_LOCAL_KEY, JSON.stringify(meta))
+      return { ok: true, quotaExceeded: false }
+    } catch (err) {
+      const quotaExceeded =
+        err instanceof DOMException && (err.name === 'QuotaExceededError' || err.code === 22)
+      return {
+        ok: false,
+        quotaExceeded,
+        error: quotaExceeded ? 'Storage quota exceeded.' : 'Could not store cloud sync metadata',
+      }
+    }
+  }
+  return idbPut(db, STORE_META, { key: META_CLOUD_SYNC_KEY, meta })
 }
 
 const fileSyncMetaMap = new Map<string, LocalFileSyncMeta>()

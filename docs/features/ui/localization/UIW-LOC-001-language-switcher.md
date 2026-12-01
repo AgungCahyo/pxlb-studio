@@ -12,7 +12,7 @@
 - Settings → General → Language lists System plus the fourteen languages on the Pixquare App Store listing: English, Dutch, French, German, Indonesian, Italian, Japanese, Korean, Polish, Portuguese, Simplified Chinese, Spanish, Thai, and Traditional Chinese.
 - System follows the browser language list. Traditional Chinese matches `zh-TW`, `zh-HK`, and `zh-MO`. Simplified Chinese matches `zh`, `zh-CN`, and `zh-SG`. An unsupported browser language uses English.
 - Choosing a language overrides the browser. The choice is saved with the other workspace preferences and still applies after reload.
-- The translated surface is the settings shell (title, close, dialog name, tabs, language note, theme, layer-panel position) and the main toolbar (gallery, new document, save, export, settings, tools, and the primary tool names).
+- The translated surface spans the full studio workspace (`UIW-UX-001`): Settings, main toolbar, corner toggles, side rails, Floating Panels, Additional Tools, Color Picker, Export Studio, Gallery, Timeline, Tileset, Layer/Canvas dialogs, Keyboard Shortcuts, Handy Joystick, Quick Action Menu, and runtime toast/status/history notifications.
 - `document.documentElement.lang` follows the active language.
 
 ## C. User Workflow
@@ -23,17 +23,17 @@
 5. Choose English, or System when the browser is English, to return to the English chrome.
 
 ## D. Technical Implementation
-- `apps/studio-web/src/editor/locale.ts` — language list, browser matching, catalogs, and `translate`.
-- `apps/studio-web/src/editor/localeContext.tsx` — provides the active language and sets `lang` on the document.
+- `apps/studio-web/src/editor/locale.ts` — merges core, `EXTRA_*` (`locales/extraKeys.ts` + 13 `extra*.ts`), and `DELTA_*` (`locales/deltaKeys.ts` + 13 `delta*.ts`) catalogs across all 14 languages (2,079 total keys), browser matching, `translate`, and `translateActive`.
+- `apps/studio-web/src/editor/localeContext.tsx` — provides `LocaleProvider`, `useStudioText`, and synchronizes `setActiveStudioLocale` and `<html lang>`.
 - `apps/studio-web/src/editor/components/SettingsModal.tsx` — the Language menu.
-- `apps/studio-web/src/editor/components/workspace/TopHudBar.tsx` — toolbar names.
+- `apps/studio-web/src/editor/components/workspace/TopHudBar.tsx` and the full studio component/controller tree (`UIW-UX-001`).
 - `apps/studio-web/src/App.tsx` — resolves System against `navigator.languages`.
 - `apps/studio-web/src/editor/config/workspaceDefaults.ts` — drops an unknown stored language. Unchanged preferences keep the same object.
 
 ## E. Testing
-- **Unit** (`apps/studio-web/src/editor/locale.test.ts`, `UIW-LOC-001`): the fourteen language ids, English chrome strings, Indonesian, Japanese, and both Chinese catalogs, browser matching, and preference normalization.
-- **Playwright** (`apps/studio-web/e2e/language.spec.ts`, `UIW-LOC-001`): fifteen menu entries, English chrome, Indonesian chrome on the tab, dialog, settings button, brush, note, and `lang`, then the same Indonesian chrome after reload, then English again.
+- **Unit** (`apps/studio-web/src/editor/locale.test.ts`, `UIW-LOC-001`): the fourteen language ids, English chrome strings, complete non-empty translation & placeholder parity across all 2,079 keys and 14 languages, variable interpolation, browser matching, and preference normalization.
+- **Playwright** (`apps/studio-web/e2e/language.spec.ts`, `UIW-LOC-001`): fifteen menu entries, English chrome, Indonesian chrome across Settings tabs, Canvas tab, New Document, Export Studio, Gallery, corner toggles, Selection Options Bar, and `.toast-banner`, reload persistence, Thai (`th`) and Traditional Chinese (`zh-Hant`) checks, then English again.
 
 ## F. Completion
-- **Status**: `VERIFIED`
-- **Known limitations**: Strings outside this catalog stay English. The catalogs are studio translations of that chrome. They are not a copy of Pixquare's private string tables. A browser page cannot open the operating-system per-app language screen, so the choice lives in this menu.
+- **Status**: `VERIFIED` (expanded studio-wide via `docs/features/ui/localization/UIW-UX-001-localization-completeness.md`)
+- **Known limitations**: Internal sentinels (`'Document opened'`), internal parser throws, `deepLink.ts` error strings tested by `deepLink.test.ts`, and the `'Made with PXLB'` export watermark (`FIO-EXP-007`) remain English. The catalogs are studio translations, not a copy of Pixquare's private string tables. A browser page cannot open the operating-system per-app language screen, so the choice lives in this menu.

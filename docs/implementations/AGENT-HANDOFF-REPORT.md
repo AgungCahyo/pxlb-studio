@@ -639,3 +639,45 @@ Implemented **`FIO-EXP-008`** (*Timelapse Video Export (24fps constant + Speed m
 Verification: `npm run check` passed (**51 test files / 353 tests passed**, `tsc` 0 errors, `guard:boundaries` 0 violations), `npm run build` passed, `ffprobe`/`ffmpeg -f null -` validated exact `24/1` fps `rawvideo` (`argb`) MOV output, and Playwright E2E (`e2e/timelapse-export.spec.ts`, `e2e/timelapse-recording.spec.ts`, `e2e/animated-export.spec.ts`, `e2e/language.spec.ts`) passed (**4/4**).
 
 Tracker: `FIO-EXP-008` is `VERIFIED`. Counts are **275 `IMPLEMENTED`**, **34 `VERIFIED`**, **5 `PENDING`**. No `P1` features remain pending; **`GAL-STR-001`** (*Local On-Device Storage vs iCloud Drive Multi-Device Sync*, `P2`, dependency `GAL-BRW-001` satisfied) is the sole remaining `P2` feature (followed by `P3` features `UIW-LOC-002`, `UIW-THM-003`, `FIO-ECO-002`, and `UIW-THM-007`).
+
+## AK. UIW-UX-001 Localization Completeness (14 Languages) (2026-12-01)
+
+Completed Workstream **`UIW-UX-001`** (*Localization Completeness across all 14 Studio Languages*), extending `UIW-LOC-001` from Settings and Top HUD to the entire PXLB Studio workspace:
+- **Catalog Architecture**: Wired `apps/studio-web/src/editor/locales/extraKeys.ts` (`873` keys) and all 13 `extra*.ts` files (including newly created `extraTh.ts` and `extraZhHant.ts`), plus `deltaKeys.ts` (`944` keys) and all 13 `delta*.ts` catalogs into `locale.ts` (`262` core + `873` extra + `944` delta = **2,079** keys × 14 locales = **29,106** localized strings).
+- **Studio Coverage**: Wired `useStudioText()` and `translateActive()` across all remaining components, floating panels, modals, side rails, workspace helpers, hooks, controllers, interaction engines, and format helpers (`App.tsx`, `AdditionalToolsModal.tsx`, `CanvasToolsDialogs.tsx`, `ColorPickerModal.tsx`, `ExportModal.tsx`, `FloatingPanels.tsx`, `FloatingToolPanel.tsx`, `GalleryOverlay.tsx`, `HandyJoystick.tsx`, `KeyboardShortcutsModal.tsx`, `LayerDialogs.tsx`, `QuickActionMenu.tsx`, `SelectionOptionsBar.tsx`, `SliderPopovers.tsx`, `TextPreviewOverlay.tsx`, `TilesetPanel.tsx`, `TimelinePanel.tsx`, `CanvasViewportOverlays.tsx`, `ContextActionRail.tsx`, `LeftSliderRail.tsx`, `SecondaryToolsModalStack.tsx`, `StatusBarAndPopovers.tsx`, `WorkspaceModals.tsx`, `pxtl.ts`, `customFont.ts`, `canvasLimits.ts`, `keyboardShortcuts.ts`, `joystickSlots.ts`, `workspaceDefaults.ts`, `useToolAndWorkspaceState.ts`, `useEditorHistory.ts`, `usePaletteController.ts`, `useReferenceBoardController.ts`, `useExportImportController.ts`, `useSelectionClipboard.ts`, `useTimelineController.ts`, `useLayerController.ts`, `useStorageAndFileSync.ts`, `useViewportZoomPan.ts`, `useOverlaySessions.ts`, `useStrokeEngine.ts`, `usePointerAndGestureController.ts`). Fixed `'hand'`/`'pan'` `ToolId` key mismatch in `LeftSliderRail.tsx`, `.pxtl` singular/plural unit formatting (`pxtl.status.valid`), and dedicated `addTools.text.colorAria` ARIA label for the Text tool color button.
+- **Sentinels Preserved**: Internal history sentinel `'Document opened'`, internal parser throws, `deepLink.ts` error strings asserted by `deepLink.test.ts`, and `FIO-EXP-007` badge `'Made with PXLB'` remain intentionally English.
+
+Verification: `npm run check` passed (**51 test files / 355 tests passed**, `tsc` 0 errors, `guard:boundaries` 0 violations), `npm run build` passed (751ms), `compile_applet` + `lint_applet` passed cleanly, and all 23 Playwright E2E spec files (**115/115 tests**) passed (`editor.spec.ts` 57/57, `language.spec.ts` 1/1 across `en`/`id`/`th`/`zh-Hant`, `floating-panel-controls.spec.ts` 4/4, Batch A & Batch B).
+
+Docs: Added `docs/features/ui/localization/UIW-UX-001-localization-completeness.md`, updated `UIW-LOC-001-language-switcher.md`, and linked both in `FEATURE-IMPLEMENTATION-TRACKER.md`. Tracker counts at the time were **275 `IMPLEMENTED`**, **34 `VERIFIED`**, **5 `PENDING`**. Next eligible feature was `GAL-STR-001`.
+
+## AL. GAL-STR-001 Local On-Device Storage vs Google Drive Multi-Device Sync (2026-12-01)
+
+Implemented **`GAL-STR-001`** (*Local On-Device Storage vs iCloud Drive Multi-Device Sync*, implemented for the web runtime using On-Device IndexedDB + Google Drive REST v3 API, Priority `P2`, dependency `GAL-BRW-001` satisfied):
+- **Architecture & Dual Storage Engine (`storageContracts.ts`, `projectSyncService.ts`, `storage.ts`, `workspaceDefaults.ts`)**:
+  - Normalized `StorageLocationMode` (`'device' | 'google-drive'`), defaulting strictly to `'device'`.
+  - Versioned `ProjectEnvelope` representation (`projectVersion`, `pixelVersion`, `engineVersion`, `projectId`, `title`, `folderId`, `createdAt`, `updatedAt`, `width`, `height`, `layerCount`, `frameCount`, `thumbnailUrl`, `documentJson`). Packages under `packages/*` remain pure TypeScript with zero DOM/Firebase/Google imports.
+  - `IndexedDbWorkingStorageAdapter` maintains active working copies and recovery journals (`snapshot`, `sync-conflict`, `branch`, `remote-pull`) locally so unsaved or offline edits survive cleanly.
+- **Google Drive v3 REST & Scoped OAuth Security (`googleDriveSync.ts`)**:
+  - Integrated Firebase Authentication with `GoogleAuthProvider` scoped strictly to `https://www.googleapis.com/auth/drive.file`.
+  - Enforced strict in-memory-only token isolation: `cachedAccessToken` is never serialized to `localStorage`, `sessionStorage`, project JSON, history, or envelopes, and is wiped on sign-out and HTTP 401 responses.
+  - Managed `PXLB Studio` root app folder with multipart upload/patch, list, read, and delete endpoints with optimistic revision tokens (`expectedRevision`).
+- **Offline Queueing & Automatic Replay (`ProjectSyncManager`, `useStorageAndFileSync.ts`)**:
+  - Local IndexedDB saves commit immediately; if `storageLocation === 'google-drive'`, sync is enqueued or flushed in background.
+  - Offline changes queue locally (`pendingSync: true`, persisted via `saveCloudSyncMetaRaw()`) and replay automatically upon reconnect or via manual **Sync now**.
+- **Four-Way Conflict Modal & Explicit Confirmation Gates (`WorkspaceModals.tsx`, `useStorageAndFileSync.ts`)**:
+  - Revision mismatches trigger `cloud-sync-conflict-modal`:
+    - **Save Both (Branch Copy)**: Forks local edits into a new `… (Local branch)` project in Gallery, loads the remote version, and uploads the branch copy.
+    - **Use Remote (Backup Local)**: Saves an automatic local backup (visible under Artwork Info → **i**) before replacing with the remote version.
+    - **Recover Working Copy**: Restores local state from `WorkingStorageAdapter`.
+    - **Keep Local**: Strictly gated behind `drive-confirm-modal` (`overwrite-remote`) with Cancel/Proceed before overwriting the remote revision on Drive.
+  - Permanent Trash deletions of synced artworks strictly require `drive-confirm-modal` (`delete-remote`) before deleting from Google Drive (`confirmedMutation: true`) and IndexedDB.
+- **Settings, Gallery UI & 14-Language Localization (`SettingsModal.tsx`, `GalleryOverlay.tsx`, `deltaKeys.ts`, `styles.css`)**:
+  - Added storage switcher in both Settings → General and Gallery, official Google Identity `.gsi-material-button`, live connection and sync status badges (`Ready`, `Syncing...`, `Synced`, `Queued locally`, `Offline`, `Conflict`), manual **Sync now**, **Sign out**, and local-only misc asset notice (brushes, objects, themes, fonts, timelapse).
+  - Added 47 localized keys across all 14 languages in `deltaKeys.ts` and all 13 `delta*.ts` catalogs.
+  - Mobile responsive rules enforce `>=44px` touch targets with zero horizontal overflow.
+
+Verification: `npm run check` passed (**52 test files / 362 tests passed**, `tsc` 0 errors, `guard:boundaries` 0 violations), `npm run build` passed, `compile_applet` + `lint_applet` passed cleanly, and Playwright E2E (`e2e/storage-location.spec.ts`) passed 2/2 tests (desktop + mobile touch targets).
+
+Tracker: `GAL-STR-001` is `VERIFIED`. Counts are **275 `IMPLEMENTED`**, **35 `VERIFIED`**, **4 `PENDING`**. All `P1` and `P2` features with satisfied dependencies are complete. Only `P3` features remain pending (`UIW-LOC-002`, `UIW-THM-003`, `FIO-ECO-002`, `UIW-THM-007`).
+

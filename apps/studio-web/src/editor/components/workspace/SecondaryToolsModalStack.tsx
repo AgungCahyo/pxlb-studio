@@ -124,6 +124,11 @@ import type { GalleryFolder, SavedProjectEntry } from '../../persistence'
 import type { ArtworkBackupSummary } from '../../backups'
 import type { TimelapseStorageStats } from '../../timelapseStorage'
 import type { MoveSessionState } from '../../interaction/usePointerAndGestureController'
+import type {
+  ProjectSyncMetadata,
+  StorageLocationMode,
+  SyncStatusState,
+} from '../../storage/storageContracts'
 
 type ExportModalComponentProps = ComponentProps<typeof ExportModal>
 
@@ -352,6 +357,16 @@ export interface SecondaryToolsModalStackProps {
   readonly handleExportActiveLayerPng: () => Promise<void> | void
   readonly handleImportPxBytes: NonNullable<ExportModalComponentProps['onImportPxBytes']>
   readonly handleImportSpriteSheet: NonNullable<ExportModalComponentProps['onImportSpriteSheet']>
+  readonly driveNeedsAuth?: boolean
+  readonly driveUserEmail?: string | null
+  readonly driveSyncStatus?: SyncStatusState
+  readonly driveSigningIn?: boolean
+  readonly syncMetaByProject?: Readonly<Record<string, ProjectSyncMetadata>>
+  readonly cloudConflictProjectId?: string | null
+  readonly onChangeStorageLocation?: (next: StorageLocationMode) => void
+  readonly onSignInDrive?: () => void
+  readonly onSignOutDrive?: () => void
+  readonly onSyncDriveNow?: () => void
 }
 
 export function SecondaryToolsModalStack({
@@ -501,6 +516,16 @@ export function SecondaryToolsModalStack({
   handleExportActiveLayerPng,
   handleImportPxBytes,
   handleImportSpriteSheet,
+  driveNeedsAuth,
+  driveUserEmail,
+  driveSyncStatus,
+  driveSigningIn,
+  syncMetaByProject,
+  cloudConflictProjectId,
+  onChangeStorageLocation,
+  onSignInDrive,
+  onSignOutDrive,
+  onSyncDriveNow,
 }: SecondaryToolsModalStackProps) {
   const activeLayer = documentModel.layers[snapshot.activeLayerId]
   const joystickRevertRef = useRef<(() => void) | null>(null)
@@ -661,6 +686,17 @@ export function SecondaryToolsModalStack({
         onCreateNew={(t, w, h, p, cm) => createFreshDocument(t, w, h, p, cm ?? 'indexed8')}
         onOpenProjectFile={handleOpenProjectFile}
         onDropImageFile={handleDropImageAsArtwork}
+        storageLocation={prefs.storageLocation ?? 'device'}
+        {...(onChangeStorageLocation !== undefined ? { onChangeStorageLocation } : {})}
+        {...(driveNeedsAuth !== undefined ? { driveNeedsAuth } : {})}
+        {...(driveUserEmail !== undefined ? { driveUserEmail } : {})}
+        {...(driveSyncStatus !== undefined ? { driveSyncStatus } : {})}
+        {...(driveSigningIn !== undefined ? { driveSigningIn } : {})}
+        {...(syncMetaByProject !== undefined ? { syncMetaByProject } : {})}
+        {...(cloudConflictProjectId !== undefined ? { cloudConflictProjectId } : {})}
+        {...(onSignInDrive !== undefined ? { onSignInDrive } : {})}
+        {...(onSignOutDrive !== undefined ? { onSignOutDrive } : {})}
+        {...(onSyncDriveNow !== undefined ? { onSyncDriveNow } : {})}
       />
 
       <ExportModal

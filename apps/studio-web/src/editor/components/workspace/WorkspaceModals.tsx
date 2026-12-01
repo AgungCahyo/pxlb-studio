@@ -1,6 +1,11 @@
 import type { RefObject } from 'react'
 import type { RecoverySnapshotRecord } from '../../storage'
 import { useStudioText } from '../../localeContext'
+import type {
+  CloudSyncConflict,
+  CloudSyncResolutionChoice,
+  PendingDriveMutation,
+} from '../../storage/storageContracts'
 
 export interface SyncConflictInfo {
   readonly filename: string
@@ -13,12 +18,18 @@ export interface WorkspaceModalsProps {
   readonly refLayerInputRef: RefObject<HTMLInputElement | null>
   readonly recoveryCandidate: RecoverySnapshotRecord | null
   readonly syncConflict: SyncConflictInfo | null
+  readonly cloudSyncConflict?: CloudSyncConflict | null
+  readonly pendingDriveMutation?: PendingDriveMutation | null
   readonly onAddReferenceFiles: (files: FileList | null) => void
   readonly onReferenceLayerFileChange: (files: FileList | null) => void
   readonly onRestoreRecovery: () => void
   readonly onDiscardRecovery: () => void
   readonly onResolveSyncConflict: (choice: 'keep-local' | 'use-disk') => void
   readonly onCancelSyncConflict: () => void
+  readonly onResolveCloudSyncConflict?: (choice: CloudSyncResolutionChoice) => void
+  readonly onCancelCloudSyncConflict?: () => void
+  readonly onConfirmDriveMutation?: () => void
+  readonly onCancelDriveMutation?: () => void
 }
 
 export function WorkspaceModals({
@@ -26,12 +37,18 @@ export function WorkspaceModals({
   refLayerInputRef,
   recoveryCandidate,
   syncConflict,
+  cloudSyncConflict = null,
+  pendingDriveMutation = null,
   onAddReferenceFiles,
   onReferenceLayerFileChange,
   onRestoreRecovery,
   onDiscardRecovery,
   onResolveSyncConflict,
   onCancelSyncConflict,
+  onResolveCloudSyncConflict,
+  onCancelCloudSyncConflict,
+  onConfirmDriveMutation,
+  onCancelDriveMutation,
 }: WorkspaceModalsProps) {
   const t = useStudioText()
   return (
@@ -127,6 +144,122 @@ export function WorkspaceModals({
               </button>
               <button type="button" className="button" onClick={onCancelSyncConflict}>
                 {t('sync.cancel')}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {cloudSyncConflict !== null && pendingDriveMutation === null ? (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-label={t('cloudConflict.title')}
+          data-testid="cloud-sync-conflict-modal"
+        >
+          <div className="recovery-modal-card cloud-conflict-card bevel-panel">
+            <h3>{t('cloudConflict.heading')}</h3>
+            <p>
+              {t('cloudConflict.body', {
+                title: cloudSyncConflict.title,
+                localTime: new Date(cloudSyncConflict.localEnvelope.updatedAt).toLocaleString(),
+                remoteTime: new Date(cloudSyncConflict.remoteProject.envelope.updatedAt).toLocaleString(),
+              })}
+            </p>
+            <div className="cloud-conflict-actions">
+              <button
+                type="button"
+                className="button button-accent"
+                data-testid="cloud-conflict-keep-local"
+                onClick={() => onResolveCloudSyncConflict?.('keepLocal')}
+              >
+                {t('cloudConflict.keepLocal')}
+              </button>
+              <button
+                type="button"
+                className="button"
+                data-testid="cloud-conflict-use-remote"
+                onClick={() => onResolveCloudSyncConflict?.('useRemote')}
+              >
+                {t('cloudConflict.useRemote')}
+              </button>
+              <button
+                type="button"
+                className="button"
+                data-testid="cloud-conflict-branch"
+                onClick={() => onResolveCloudSyncConflict?.('branch')}
+              >
+                {t('cloudConflict.branch')}
+              </button>
+              <button
+                type="button"
+                className="button"
+                data-testid="cloud-conflict-recover"
+                onClick={() => onResolveCloudSyncConflict?.('recover')}
+              >
+                {t('cloudConflict.recover')}
+              </button>
+              <button
+                type="button"
+                className="button"
+                data-testid="cloud-conflict-cancel"
+                onClick={() => onCancelCloudSyncConflict?.()}
+              >
+                {t('cloudConflict.cancel')}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {pendingDriveMutation !== null ? (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-label={t('driveConfirm.title')}
+          data-testid="drive-confirm-modal"
+        >
+          <div className="recovery-modal-card bevel-panel">
+            <h3>
+              {pendingDriveMutation.kind === 'overwrite-remote'
+                ? t('driveConfirm.overwriteHeading')
+                : pendingDriveMutation.items.length === 1
+                  ? t('driveConfirm.deleteSingleHeading')
+                  : t('driveConfirm.deleteManyHeading', {
+                      count: pendingDriveMutation.items.length,
+                    })}
+            </h3>
+            <p>
+              {pendingDriveMutation.kind === 'overwrite-remote'
+                ? t('driveConfirm.overwriteBody', {
+                    title: pendingDriveMutation.title,
+                    revision: pendingDriveMutation.remoteRevision,
+                  })
+                : pendingDriveMutation.items.length === 1
+                  ? t('driveConfirm.deleteSingleBody', {
+                      title: pendingDriveMutation.items[0]?.title ?? 'Untitled',
+                    })
+                  : t('driveConfirm.deleteManyBody', {
+                      count: pendingDriveMutation.items.length,
+                      names: pendingDriveMutation.items.map((item) => item.title).join(', '),
+                    })}
+            </p>
+            <div className="recovery-modal-actions">
+              <button
+                type="button"
+                className="button danger-btn"
+                data-testid="drive-confirm-proceed"
+                onClick={() => onConfirmDriveMutation?.()}
+              >
+                {t('driveConfirm.confirm')}
+              </button>
+              <button
+                type="button"
+                className="button"
+                data-testid="drive-confirm-cancel"
+                onClick={() => onCancelDriveMutation?.()}
+              >
+                {t('driveConfirm.cancel')}
               </button>
             </div>
           </div>

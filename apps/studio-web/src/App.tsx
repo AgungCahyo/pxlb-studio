@@ -231,6 +231,13 @@ export default function App() {
     syncedFileName,
     syncConflict,
     setSyncConflict,
+    driveNeedsAuth,
+    driveSigningIn,
+    driveUserEmail,
+    driveSyncStatus,
+    syncMetaByProject,
+    cloudSyncConflict,
+    pendingDriveMutation,
     timelapseStats,
     handleClearAllTimelapse,
     handleClearProjectTimelapse,
@@ -252,6 +259,13 @@ export default function App() {
     handleSaveProjectCopy,
     handleSyncProjectFile,
     handleResolveSyncConflict,
+    handleSignInDrive,
+    handleSignOutDrive,
+    handleSyncDriveNow,
+    handleResolveCloudSyncConflict,
+    handleCancelCloudSyncConflict,
+    handleConfirmDriveMutation,
+    handleCancelDriveMutation,
     handleDeleteGalleryProject,
     handleDuplicateGalleryProject,
     handleRenameGalleryProject,
@@ -268,6 +282,7 @@ export default function App() {
     composite,
     artworkStatsRef,
     autoSave: ws.prefs.autoSave,
+    storageLocation: ws.prefs.storageLocation ?? 'device',
     timelapseEnabled: ws.prefs.timelapseEnabled !== false,
     backupEnabled: ws.prefs.backupEnabled === true,
     backupIntervalMinutes: ws.prefs.backupIntervalMinutes ?? 15,
@@ -1097,6 +1112,10 @@ export default function App() {
             storageBackend={storageBackend}
             syncedFileName={syncedFileName}
             timelapseStats={timelapseStats}
+            driveNeedsAuth={driveNeedsAuth}
+            driveUserEmail={driveUserEmail}
+            driveSyncStatus={driveSyncStatus}
+            driveSigningIn={driveSigningIn}
             modules={{
               gestureOpen: ws.gestureOpen,
               paletteOpen: ws.paletteOpen,
@@ -1129,6 +1148,9 @@ export default function App() {
             onConvertColorMode={handleConvertColorMode}
             onSyncProjectFile={() => void handleSyncProjectFile()}
             onSaveProjectCopy={handleSaveProjectCopy}
+            onSignInDrive={() => void handleSignInDrive()}
+            onSignOutDrive={() => void handleSignOutDrive()}
+            onSyncDriveNow={() => void handleSyncDriveNow()}
             onClearPersistedClipboard={clearSavedClipboard}
             onClearTimelapseStorage={handleClearAllTimelapse}
             onOpenResizeCanvas={() => ws.setResizeDialogOpen(true)}
@@ -1850,6 +1872,18 @@ export default function App() {
           handleExportActiveLayerPng={handleExportActiveLayerPng}
           handleImportPxBytes={handleImportPxBytes}
           handleImportSpriteSheet={handleImportSpriteSheet}
+          driveNeedsAuth={driveNeedsAuth}
+          driveUserEmail={driveUserEmail}
+          driveSyncStatus={driveSyncStatus}
+          driveSigningIn={driveSigningIn}
+          syncMetaByProject={syncMetaByProject}
+          cloudConflictProjectId={cloudSyncConflict?.projectId ?? null}
+          onChangeStorageLocation={(next) =>
+            ws.setPrefs((curr) => ({ ...curr, storageLocation: next }))
+          }
+          onSignInDrive={() => void handleSignInDrive()}
+          onSignOutDrive={() => void handleSignOutDrive()}
+          onSyncDriveNow={() => void handleSyncDriveNow()}
         />
       </div>
 
@@ -1878,12 +1912,18 @@ export default function App() {
         refLayerInputRef={ws.refLayerInputRef}
         recoveryCandidate={recoveryCandidate}
         syncConflict={syncConflict}
+        cloudSyncConflict={cloudSyncConflict}
+        pendingDriveMutation={pendingDriveMutation}
         onAddReferenceFiles={addReferenceFiles}
         onReferenceLayerFileChange={handleReferenceLayerFileChange}
         onRestoreRecovery={handleRestoreRecovery}
         onDiscardRecovery={handleDiscardRecovery}
         onResolveSyncConflict={(choice) => void handleResolveSyncConflict(choice)}
         onCancelSyncConflict={() => setSyncConflict(null)}
+        onResolveCloudSyncConflict={(choice) => void handleResolveCloudSyncConflict(choice)}
+        onCancelCloudSyncConflict={handleCancelCloudSyncConflict}
+        onConfirmDriveMutation={() => void handleConfirmDriveMutation()}
+        onCancelDriveMutation={handleCancelDriveMutation}
       />
 
       <KeyboardShortcutsModal

@@ -7,7 +7,15 @@ import {
   type MutableRefObject,
   type SetStateAction,
 } from 'react'
-import type { ArtworkStats, PixelColorMode, ProjectDocument } from '@pxlb/document'
+import {
+  DEFAULT_ENGINE_VERSION,
+  PIXEL_VERSION_INDEXED8,
+  PIXEL_VERSION_RGBA8,
+  PROJECT_FORMAT_VERSION,
+  type ArtworkStats,
+  type PixelColorMode,
+  type ProjectDocument,
+} from '@pxlb/document'
 import { createHistory, type EditorHistory } from '../history'
 import {
   PALETTE_PRESETS,
@@ -54,7 +62,9 @@ import {
   getFileSyncMeta,
   hasFileSyncConflict,
   initStudioStorage,
+  loadCloudSyncMetaRaw,
   saveArtworkBackupLibrary,
+  saveCloudSyncMetaRaw,
   moveGalleryFolderStorage,
   moveProjectToFolderStorage,
   moveProjectToTrashStorage,
@@ -64,9 +74,34 @@ import {
   restoreProjectFromTrashStorage,
   saveProjectToStudioStorage,
   setFileSyncMeta,
+  upsertProjectEntryInStorage,
   writeRecoverySnapshot,
   type RecoverySnapshotRecord,
 } from '../storage'
+import type {
+  CloudSyncConflict,
+  CloudSyncResolutionChoice,
+  PendingDriveMutation,
+  ProjectEnvelope,
+  ProjectSyncMetadata,
+  StorageLocationMode,
+  SyncStatusState,
+} from '../storage/storageContracts'
+import {
+  IndexedDbWorkingStorageAdapter,
+  ProjectSyncManager,
+  normalizeCloudSyncMetaMap,
+  savedEntryFromEnvelope,
+} from '../storage/projectSyncService'
+import {
+  GoogleDriveProjectStorageAdapter,
+  getDriveAccessToken,
+  getDriveTestAdapterOverride,
+  getDriveTestAuthOverride,
+  googleDriveSignIn,
+  googleDriveSignOut,
+  initDriveAuth,
+} from '../integrations/googleDriveSync'
 import { decodePxBinary, encodePxBinary } from '../pxFormat'
 import {
   decodeAsepriteDocument,
@@ -103,6 +138,7 @@ export interface UseStorageAndFileSyncParams {
   readonly composite: Uint8ClampedArray
   readonly artworkStatsRef?: MutableRefObject<ArtworkStats>
   readonly autoSave: boolean
+  readonly storageLocation?: StorageLocationMode
   readonly timelapseEnabled?: boolean
   readonly backupEnabled: boolean
   readonly backupIntervalMinutes: number
@@ -125,6 +161,52 @@ export interface UseStorageAndFileSyncParams {
   readonly setGalleryOpen: Dispatch<SetStateAction<boolean>>
   readonly notify: (message: string) => void
   readonly setStatus: Dispatch<SetStateAction<string>>
+}
+
+function savedEntryToEnvelope(
+  entry: SavedProjectEntry,
+  fallbackDoc?: ProjectDocument,
+): ProjectEnvelope {
+  let projectVersion: ProjectEnvelope['projectVersion'] = PROJECT_FORMAT_VERSION
+  let pixelVersion: ProjectEnvelope['pixelVersion'] = PIXEL_VERSION_INDEXED8
+  let engineVersion: ProjectEnvelope['engineVersion'] = DEFAULT_ENGINE_VERSION
+  let metaCreatedAt: string | undefined
+
+  if (fallbackDoc !== undefined && fallbackDoc.id === entry.id) {
+    projectVersion = fallbackDoc.projectVersion
+    pixelVersion = fallbackDoc.pixelVersion
+    engineVersion = fallbackDoc.engineVersion
+    metaCreatedAt = fallbackDoc.meta.createdAt
+  } else {
+    try {
+      const parsed = JSON.parse(entry.documentJson) as Partial<ProjectDocument>
+      if (parsed.projectVersion === PROJECT_FORMAT_VERSION) projectVersion = parsed.projectVersion
+      if (parsed.pixelVersion === PIXEL_VERSION_INDEXED8 || parsed.pixelVersion === PIXEL_VERSION_RGBA8) {
+        pixelVersion = parsed.pixelVersion
+      }
+      if (typeof parsed.engineVersion === 'string') engineVersion = parsed.engineVersion
+      if (typeof parsed.meta?.createdAt === 'string') metaCreatedAt = parsed.meta.createdAt
+    } catch {
+      // Keep safe defaults for legacy/corrupt JSON strings
+    }
+  }
+
+  return {
+    projectVersion,
+    pixelVersion,
+    engineVersion,
+    projectId: entry.id,
+    title: entry.title,
+    folderId: entry.folderId ?? null,
+    createdAt: entry.createdAt ?? metaCreatedAt ?? entry.updatedAt,
+    updatedAt: entry.updatedAt,
+    width: entry.width,
+    height: entry.height,
+    layerCount: entry.layerCount,
+    frameCount: entry.frameCount,
+    thumbnailUrl: entry.thumbnailUrl,
+    documentJson: entry.documentJson,
+  }
 }
 
 async function writeSyncedFileAndMeta(
@@ -169,6 +251,7 @@ export function useStorageAndFileSync({
   composite,
   artworkStatsRef,
   autoSave,
+  storageLocation = 'device',
   timelapseEnabled = true,
   backupEnabled,
   backupIntervalMinutes,
@@ -196,6 +279,8 @@ export function useStorageAndFileSync({
     loadGalleryEntries(),
   )
   const [trashEntries, setTrashEntries] = useState<SavedProjectEntry[]>(() => loadTrashEntries())
+  const trashEntriesRef = useRef(trashEntries)
+  trashEntriesRef.current = trashEntries
   const [galleryFolders, setGalleryFolders] = useState<GalleryFolder[]>(() => loadGalleryFolders())
   const [artworkBackups, setArtworkBackups] = useState<ArtworkBackupLibrary>(EMPTY_BACKUP_LIBRARY)
   const artworkBackupsRef = useRef(artworkBackups)
@@ -204,6 +289,8 @@ export function useStorageAndFileSync({
   documentRef.current = documentModel
   const historyPastLengthRef = useRef(historyPastLength)
   historyPastLengthRef.current = historyPastLength
+  const storageLocationRef = useRef(storageLocation)
+  storageLocationRef.current = storageLocation
   const [activeGalleryFolderId, setActiveGalleryFolderId] = useState<string | null>(null)
   const [storageBackend, setStorageBackend] = useState<'indexeddb' | 'localstorage'>('indexeddb')
   const [storageQuotaError, setStorageQuotaError] = useState<string | null>(null)
@@ -211,6 +298,188 @@ export function useStorageAndFileSync({
   const [syncedFileName, setSyncedFileName] = useState<string | null>(null)
   const [syncConflict, setSyncConflict] = useState<SyncConflictState | null>(null)
   const [timelapseStats, setTimelapseStats] = useState<TimelapseStorageStats>(EMPTY_TIMELAPSE_STATS)
+
+  const [driveNeedsAuth, setDriveNeedsAuth] = useState<boolean>(
+    () => !(getDriveTestAuthOverride()?.signedIn ?? false),
+  )
+  const driveNeedsAuthRef = useRef(driveNeedsAuth)
+  driveNeedsAuthRef.current = driveNeedsAuth
+  const [driveSigningIn, setDriveSigningIn] = useState(false)
+  const [driveUserEmail, setDriveUserEmail] = useState<string | null>(
+    () => getDriveTestAuthOverride()?.email ?? null,
+  )
+  const [syncMetaByProject, setSyncMetaByProject] = useState<Readonly<Record<string, ProjectSyncMetadata>>>(
+    {},
+  )
+  const [driveSyncStatus, setDriveSyncStatus] = useState<SyncStatusState>({
+    state: 'idle',
+    pendingCount: 0,
+  })
+  const [cloudSyncConflict, setCloudSyncConflict] = useState<CloudSyncConflict | null>(null)
+  const [pendingDriveMutation, setPendingDriveMutation] = useState<PendingDriveMutation | null>(null)
+
+  const workingStorageRef = useRef<IndexedDbWorkingStorageAdapter | null>(null)
+  if (workingStorageRef.current === null) {
+    workingStorageRef.current = new IndexedDbWorkingStorageAdapter()
+  }
+  const defaultDriveAdapterRef = useRef<GoogleDriveProjectStorageAdapter | null>(null)
+  if (defaultDriveAdapterRef.current === null) {
+    defaultDriveAdapterRef.current = new GoogleDriveProjectStorageAdapter()
+  }
+  const syncManagerRef = useRef<ProjectSyncManager | null>(null)
+  if (syncManagerRef.current === null) {
+    syncManagerRef.current = new ProjectSyncManager({
+      adapter: getDriveTestAdapterOverride() ?? defaultDriveAdapterRef.current,
+      workingStorage: workingStorageRef.current,
+      onPersistMeta: (meta) => {
+        setSyncMetaByProject({ ...meta })
+        void saveCloudSyncMetaRaw(meta)
+      },
+    })
+  }
+
+  const refreshCloudSyncUiState = useCallback(() => {
+    const mgr = syncManagerRef.current
+    if (mgr === null) return
+    setSyncMetaByProject({ ...mgr.getAllMetadata() })
+    setDriveSyncStatus(mgr.status())
+    setCloudSyncConflict(mgr.getConflict())
+  }, [])
+
+  const resolveActiveDriveAdapter = useCallback(() => {
+    const mgr = syncManagerRef.current!
+    const adapter = getDriveTestAdapterOverride() ?? defaultDriveAdapterRef.current!
+    mgr.setAdapter(adapter)
+    return adapter
+  }, [])
+
+  const applyPulledEnvelopesLocally = useCallback(
+    async (envelopes: readonly ProjectEnvelope[], activateMatch: boolean) => {
+      for (const envelope of envelopes) {
+        const entry = savedEntryFromEnvelope(envelope)
+        const nextEntries = await upsertProjectEntryInStorage(entry, galleryEntriesRef.current)
+        galleryEntriesRef.current = nextEntries
+        setGalleryEntries(nextEntries)
+        if (activateMatch && envelope.projectId === documentRef.current.id) {
+          const doc = deserializeDocument(envelope.documentJson)
+          if (doc !== null) {
+            const fallbackLayer =
+              doc.rootLayerIds[doc.rootLayerIds.length - 1] ?? doc.rootLayerIds[0]
+            if (fallbackLayer !== undefined) {
+              setHistory(createHistory({ document: doc, activeLayerId: fallbackLayer }))
+            }
+          }
+        }
+      }
+    },
+    [setHistory],
+  )
+
+  const flushEntryToDriveIfEnabled = useCallback(
+    async (entry: SavedProjectEntry, fallbackDoc?: ProjectDocument): Promise<void> => {
+      if (storageLocationRef.current !== 'google-drive') return
+      const mgr = syncManagerRef.current
+      const workingStorage = workingStorageRef.current
+      if (mgr === null || workingStorage === null) return
+      resolveActiveDriveAdapter()
+      const envelope = savedEntryToEnvelope(entry, fallbackDoc)
+      await workingStorage.appendJournal({
+        id: `snap-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+        projectId: entry.id,
+        kind: 'snapshot',
+        timestamp: entry.updatedAt,
+        envelope,
+      })
+      mgr.markDirty(entry.id)
+      refreshCloudSyncUiState()
+      const res = await mgr.flush(entry.id, () => envelope)
+      if (res.outcome === 'auth-required') {
+        setDriveNeedsAuth(true)
+        driveNeedsAuthRef.current = true
+      } else if (res.outcome === 'conflict') {
+        notify(translateActive('msg.driveConflictFound', { title: entry.title }))
+      }
+      refreshCloudSyncUiState()
+    },
+    [notify, refreshCloudSyncUiState, resolveActiveDriveAdapter],
+  )
+
+  const syncDriveNowInternal = useCallback(
+    async (opts?: { readonly silentIfIdle?: boolean }): Promise<void> => {
+      if (storageLocationRef.current !== 'google-drive') return
+      const mgr = syncManagerRef.current
+      if (mgr === null) return
+      resolveActiveDriveAdapter()
+      const token = await getDriveAccessToken()
+      if (token === null) {
+        setDriveNeedsAuth(true)
+        driveNeedsAuthRef.current = true
+        refreshCloudSyncUiState()
+        if (!opts?.silentIfIdle) {
+          notify(translateActive('storage.drive.needsSignIn'))
+        }
+        return
+      }
+      setDriveNeedsAuth(false)
+      driveNeedsAuthRef.current = false
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        refreshCloudSyncUiState()
+        if (!opts?.silentIfIdle) {
+          notify(translateActive('msg.driveQueuedOffline'))
+        }
+        return
+      }
+
+      const localEnvelopesById: Record<string, ProjectEnvelope> = {}
+      for (const entry of galleryEntriesRef.current) {
+        localEnvelopesById[entry.id] = savedEntryToEnvelope(entry, documentRef.current)
+      }
+
+      const pullRes = await mgr.pullRemoteUpdates(localEnvelopesById)
+      if (pullRes.updatedEnvelopes.length > 0) {
+        await applyPulledEnvelopesLocally(
+          pullRes.updatedEnvelopes,
+          historyPastLengthRef.current === 0,
+        )
+      }
+      if (pullRes.conflict !== null) {
+        refreshCloudSyncUiState()
+        notify(translateActive('msg.driveConflictFound', { title: pullRes.conflict.title }))
+        return
+      }
+
+      for (const entry of galleryEntriesRef.current) {
+        const meta = mgr.getProjectMetadata(entry.id)
+        if (meta?.lastSyncedRevision === undefined) {
+          mgr.markDirty(entry.id)
+        }
+        localEnvelopesById[entry.id] = savedEntryToEnvelope(entry, documentRef.current)
+      }
+
+      const queueRes = await mgr.flushPendingQueue((id) => localEnvelopesById[id] ?? null)
+      if (queueRes.authRequired) {
+        setDriveNeedsAuth(true)
+        driveNeedsAuthRef.current = true
+      }
+      refreshCloudSyncUiState()
+      if (queueRes.conflict !== null) {
+        notify(translateActive('msg.driveConflictFound', { title: queueRes.conflict.title }))
+        return
+      }
+      if (!opts?.silentIfIdle) {
+        if (queueRes.queuedIds.length > 0 && typeof navigator !== 'undefined' && navigator.onLine === false) {
+          notify(translateActive('msg.driveQueuedOffline'))
+        } else {
+          notify(
+            translateActive('msg.driveSyncedCount', {
+              count: pullRes.updatedEnvelopes.length + queueRes.syncedIds.length,
+            }),
+          )
+        }
+      }
+    },
+    [applyPulledEnvelopesLocally, notify, refreshCloudSyncUiState, resolveActiveDriveAdapter],
+  )
 
   const externalSourceFormatRef = useRef<ExternalSourceFormat>(null)
   const lastTimelapseRevisionRef = useRef(0)
@@ -250,7 +519,7 @@ export function useStorageAndFileSync({
     }
   }, [historyPastLength])
 
-  // P1-1: Initialize IndexedDB storage & crash recovery check on mount
+  // P1-1: Initialize IndexedDB storage, cloud sync metadata & crash recovery check on mount
   useEffect(() => {
     let active = true
     const hasDeepLinkLaunch = parseNewFileDeepLink(window.location.href).kind === 'ready'
@@ -260,13 +529,22 @@ export function useStorageAndFileSync({
     void initStudioStorage().then((res) => {
       if (!active) return
       setStorageBackend(res.backend)
-      if (res.gallery.length > 0) setGalleryEntries(res.gallery)
+      if (res.gallery.length > 0) {
+        galleryEntriesRef.current = res.gallery
+        setGalleryEntries(res.gallery)
+      }
       if (res.trash.length > 0) setTrashEntries(res.trash)
       setGalleryFolders(res.folders)
       setArtworkBackups(res.backups)
       if (!deepLinkSuppressRecovery && res.recovery !== null && res.recovery.dirty) {
         setRecoveryCandidate(res.recovery)
       }
+      void loadCloudSyncMetaRaw().then((rawMeta) => {
+        if (!active || syncManagerRef.current === null) return
+        const meta = normalizeCloudSyncMetaMap(rawMeta)
+        syncManagerRef.current.replaceMetadata(meta)
+        refreshCloudSyncUiState()
+      })
       void listTimelapseStorageStats().then((stats) => {
         if (active) setTimelapseStats(stats)
       })
@@ -274,7 +552,42 @@ export function useStorageAndFileSync({
     return () => {
       active = false
     }
-  }, [])
+  }, [refreshCloudSyncUiState])
+
+  // Google Drive auth & online/offline queue replay lifecycle
+  useEffect(() => {
+    const unsubscribe = initDriveAuth(
+      (user) => {
+        setDriveNeedsAuth(false)
+        driveNeedsAuthRef.current = false
+        setDriveUserEmail(user.email ?? user.displayName ?? null)
+        if (storageLocation === 'google-drive') {
+          void syncDriveNowInternal({ silentIfIdle: true })
+        }
+      },
+      () => {
+        setDriveNeedsAuth(true)
+        driveNeedsAuthRef.current = true
+        setDriveUserEmail(null)
+      },
+    )
+    const handleOnline = () => {
+      refreshCloudSyncUiState()
+      if (storageLocationRef.current === 'google-drive' && !driveNeedsAuthRef.current) {
+        void syncDriveNowInternal({ silentIfIdle: true })
+      }
+    }
+    const handleOffline = () => {
+      refreshCloudSyncUiState()
+    }
+    window.addEventListener('online', handleOnline)
+    window.addEventListener('offline', handleOffline)
+    return () => {
+      unsubscribe()
+      window.removeEventListener('online', handleOnline)
+      window.removeEventListener('offline', handleOffline)
+    }
+  }, [storageLocation, refreshCloudSyncUiState, syncDriveNowInternal])
 
   const docWithLiveStats = (): ProjectDocument =>
     artworkStatsRef ? withDocumentStats(documentModel, artworkStatsRef.current) : documentModel
@@ -308,6 +621,7 @@ export function useStorageAndFileSync({
         activeGalleryFolderIdRef.current,
       ).then(async (res) => {
         setGalleryEntries(res.entries)
+        galleryEntriesRef.current = res.entries
         if (!res.writeResult.ok && res.writeResult.quotaExceeded) {
           setStorageQuotaError(res.writeResult.error ?? translateActive('msg.storageQuotaExceeded'))
         } else {
@@ -315,6 +629,7 @@ export function useStorageAndFileSync({
           if (res.writeResult.ok) {
             cancelPendingRecoveryTimers()
             await clearRecoverySnapshot()
+            void flushEntryToDriveIfEnabled(res.savedEntry, targetDoc)
           }
         }
       })
@@ -322,7 +637,15 @@ export function useStorageAndFileSync({
     return () => {
       cancelPendingRecoveryTimers()
     }
-  }, [documentModel, composite, artworkStatsRef, autoSave, historyPastLength, cancelPendingRecoveryTimers])
+  }, [
+    documentModel,
+    composite,
+    artworkStatsRef,
+    autoSave,
+    historyPastLength,
+    cancelPendingRecoveryTimers,
+    flushEntryToDriveIfEnabled,
+  ])
 
   useEffect(() => {
     if (!backupEnabled) return
@@ -566,11 +889,13 @@ export function useStorageAndFileSync({
       galleryEntriesRef.current,
       activeGalleryFolderIdRef.current,
     ).then(async (res) => {
+      galleryEntriesRef.current = res.entries
       setGalleryEntries(res.entries)
       if (res.writeResult.ok) {
         setStorageQuotaError(null)
         cancelPendingRecoveryTimers()
         await clearRecoverySnapshot()
+        void flushEntryToDriveIfEnabled(res.savedEntry, targetDoc)
       }
     })
   }
@@ -585,6 +910,7 @@ export function useStorageAndFileSync({
       galleryEntriesRef.current,
       activeGalleryFolderIdRef.current,
     ).then(async (res) => {
+      galleryEntriesRef.current = res.entries
       setGalleryEntries(res.entries)
       if (!res.writeResult.ok && res.writeResult.quotaExceeded) {
         setStorageQuotaError(res.writeResult.error ?? translateActive('msg.storageQuotaExceeded'))
@@ -596,6 +922,7 @@ export function useStorageAndFileSync({
       await clearRecoverySnapshot()
       setRecoveryCandidate(null)
       notify(translateActive('msg.savedToGallery', { title: targetDoc.meta.title }))
+      void flushEntryToDriveIfEnabled(res.savedEntry, targetDoc)
     })
   }
 
@@ -894,16 +1221,27 @@ export function useStorageAndFileSync({
   }
 
   function handleDuplicateGalleryProject(id: string): void {
+    const prevIds = new Set(galleryEntriesRef.current.map((entry) => entry.id))
     void duplicateProjectInStorage(id, galleryEntries).then((next) => {
+      galleryEntriesRef.current = next
       setGalleryEntries(next)
       notify(translateActive('msg.duplicatedInGallery'))
+      const duplicated = next.find((entry) => !prevIds.has(entry.id))
+      if (duplicated !== undefined) {
+        void flushEntryToDriveIfEnabled(duplicated)
+      }
     })
   }
 
   function handleRenameGalleryProject(id: string, nextTitle: string): void {
     void renameProjectInStorage(id, nextTitle, galleryEntries).then((next) => {
+      galleryEntriesRef.current = next
       setGalleryEntries(next)
       notify(translateActive('msg.renamedArtwork', { title: nextTitle }))
+      const renamed = next.find((entry) => entry.id === id)
+      if (renamed !== undefined) {
+        void flushEntryToDriveIfEnabled(renamed)
+      }
     })
   }
 
@@ -914,6 +1252,7 @@ export function useStorageAndFileSync({
       trashEntries,
       galleryFoldersRef.current,
     ).then((res) => {
+      galleryEntriesRef.current = res.gallery
       setGalleryEntries(res.gallery)
       setTrashEntries(res.trash)
       notify(translateActive('msg.restoredFromTrash'))
@@ -921,7 +1260,26 @@ export function useStorageAndFileSync({
   }
 
   function handlePermanentDeleteTrashProject(id: string): void {
-    void permanentlyDeleteFromTrashStorage(id, trashEntries).then((next) => {
+    const mgr = syncManagerRef.current
+    const meta = mgr?.getProjectMetadata(id)
+    if (storageLocationRef.current === 'google-drive' && meta?.remoteFileId !== undefined) {
+      const target = trashEntriesRef.current.find((item) => item.id === id)
+      setPendingDriveMutation({
+        kind: 'delete-remote',
+        scope: 'single',
+        items: [
+          {
+            projectId: id,
+            title: target?.title ?? 'Untitled',
+            remoteFileId: meta.remoteFileId,
+          },
+        ],
+      })
+      return
+    }
+    mgr?.clearProjectMetadata(id)
+    refreshCloudSyncUiState()
+    void permanentlyDeleteFromTrashStorage(id, trashEntriesRef.current).then((next) => {
       setTrashEntries(next)
       void listTimelapseStorageStats().then(setTimelapseStats)
       notify(translateActive('msg.deletedPermanently'))
@@ -929,6 +1287,32 @@ export function useStorageAndFileSync({
   }
 
   function handleEmptyTrashProjects(): void {
+    const mgr = syncManagerRef.current
+    if (storageLocationRef.current === 'google-drive' && mgr !== null) {
+      const remoteItems = trashEntriesRef.current
+        .map((item) => {
+          const remoteFileId = mgr.getProjectMetadata(item.id)?.remoteFileId
+          if (!remoteFileId) return null
+          return {
+            projectId: item.id,
+            title: item.title,
+            remoteFileId,
+          }
+        })
+        .filter((item): item is NonNullable<typeof item> => item !== null)
+      if (remoteItems.length > 0) {
+        setPendingDriveMutation({
+          kind: 'delete-remote',
+          scope: 'trash-empty',
+          items: remoteItems,
+        })
+        return
+      }
+    }
+    for (const item of trashEntriesRef.current) {
+      mgr?.clearProjectMetadata(item.id)
+    }
+    refreshCloudSyncUiState()
     void emptyTrashStorage().then((next) => {
       setTrashEntries(next)
       void listTimelapseStorageStats().then(setTimelapseStats)
@@ -995,6 +1379,7 @@ export function useStorageAndFileSync({
       galleryFoldersRef.current,
       galleryEntriesRef.current,
     ).then((res) => {
+      galleryEntriesRef.current = res.gallery
       setGalleryEntries(res.gallery)
       if (res.moved !== null) {
         const destName =
@@ -1003,6 +1388,7 @@ export function useStorageAndFileSync({
             : (galleryFoldersRef.current.find((f) => f.id === targetFolderId)?.name ??
               translateActive('msg.folderFallback'))
         notify(translateActive('msg.movedProjectToFolder', { title: res.moved.title, dest: destName }))
+        void flushEntryToDriveIfEnabled(res.moved)
       }
     })
   }
@@ -1023,6 +1409,244 @@ export function useStorageAndFileSync({
     )
   }
 
+  async function saveLocalConflictBackup(envelope: ProjectEnvelope): Promise<void> {
+    const fallbackDoc =
+      documentRef.current.id === envelope.projectId
+        ? documentRef.current
+        : deserializeDocument(envelope.documentJson)
+    if (fallbackDoc === null) return
+    const nowIso = new Date().toISOString()
+    const appended = appendArtworkBackup(
+      artworkBackupsRef.current,
+      makeArtworkBackup(fallbackDoc, nowIso),
+      normalizeBackupMaxCount(backupMaxCount),
+      nowIso,
+    )
+    artworkBackupsRef.current = appended.library
+    setArtworkBackups(appended.library)
+    if (appended.stored) {
+      await saveArtworkBackupLibrary(appended.library)
+    }
+  }
+
+  async function applyResolvedEnvelopeLocally(
+    envelope: ProjectEnvelope,
+    makeActive: boolean,
+  ): Promise<void> {
+    const entry = savedEntryFromEnvelope(envelope)
+    const nextEntries = await upsertProjectEntryInStorage(entry, galleryEntriesRef.current)
+    galleryEntriesRef.current = nextEntries
+    setGalleryEntries(nextEntries)
+    if (makeActive) {
+      const doc = deserializeDocument(envelope.documentJson)
+      if (doc !== null) {
+        const fallbackLayer =
+          doc.rootLayerIds[doc.rootLayerIds.length - 1] ?? doc.rootLayerIds[0]
+        if (fallbackLayer !== undefined) {
+          setHistory(createHistory({ document: doc, activeLayerId: fallbackLayer }))
+          applyImmediateZoomPan(computeFitZoom(doc.canvas.width, doc.canvas.height), { x: 0, y: 0 })
+        }
+      }
+    }
+  }
+
+  async function createBranchLocalEnvelope(
+    localEnvelope: ProjectEnvelope,
+  ): Promise<ProjectEnvelope> {
+    const nowIso = new Date().toISOString()
+    const branchId = `${localEnvelope.projectId}-branch-${Date.now().toString(36)}`
+    const branchTitle = `${localEnvelope.title} (Local branch)`
+    const parsedDoc = deserializeDocument(localEnvelope.documentJson)
+    const nextDocJson =
+      parsedDoc !== null
+        ? serializeDocument({
+            ...parsedDoc,
+            id: branchId,
+            meta: {
+              ...parsedDoc.meta,
+              title: branchTitle,
+              createdAt: nowIso,
+              updatedAt: nowIso,
+            },
+          })
+        : localEnvelope.documentJson
+    const branchEnvelope: ProjectEnvelope = {
+      ...localEnvelope,
+      projectId: branchId,
+      title: branchTitle,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      documentJson: nextDocJson,
+    }
+    const nextEntries = await upsertProjectEntryInStorage(
+      savedEntryFromEnvelope(branchEnvelope),
+      galleryEntriesRef.current,
+    )
+    galleryEntriesRef.current = nextEntries
+    setGalleryEntries(nextEntries)
+    return branchEnvelope
+  }
+
+  async function handleSignInDrive(): Promise<void> {
+    setDriveSigningIn(true)
+    try {
+      resolveActiveDriveAdapter()
+      const res = await googleDriveSignIn()
+      if (res === null) {
+        setDriveNeedsAuth(true)
+        driveNeedsAuthRef.current = true
+        notify(translateActive('msg.driveSignInFailed'))
+        return
+      }
+      setDriveNeedsAuth(false)
+      driveNeedsAuthRef.current = false
+      setDriveUserEmail(res.user.email ?? res.user.displayName ?? null)
+      notify(
+        translateActive('msg.driveSignedIn', {
+          email: res.user.email ?? res.user.displayName ?? 'Google Drive',
+        }),
+      )
+      await syncDriveNowInternal({ silentIfIdle: true })
+    } catch {
+      setDriveNeedsAuth(true)
+      driveNeedsAuthRef.current = true
+      notify(translateActive('msg.driveSignInFailed'))
+    } finally {
+      setDriveSigningIn(false)
+    }
+  }
+
+  async function handleSignOutDrive(): Promise<void> {
+    await googleDriveSignOut()
+    setDriveNeedsAuth(true)
+    driveNeedsAuthRef.current = true
+    setDriveUserEmail(null)
+    refreshCloudSyncUiState()
+    notify(translateActive('msg.driveSignedOut'))
+  }
+
+  async function handleSyncDriveNow(): Promise<void> {
+    await syncDriveNowInternal({ silentIfIdle: false })
+  }
+
+  async function handleResolveCloudSyncConflict(choice: CloudSyncResolutionChoice): Promise<void> {
+    const conflict = cloudSyncConflict
+    if (conflict === null) return
+    const mgr = syncManagerRef.current
+    if (mgr === null) return
+    resolveActiveDriveAdapter()
+
+    if (choice === 'keepLocal') {
+      setPendingDriveMutation({
+        kind: 'overwrite-remote',
+        projectId: conflict.projectId,
+        title: conflict.title,
+        remoteRevision: conflict.remoteProject.revision,
+        conflict,
+      })
+      return
+    }
+
+    const res = await mgr.resolveConflict(conflict, choice, {
+      saveLocalBackup: saveLocalConflictBackup,
+      applyEnvelopeLocally: applyResolvedEnvelopeLocally,
+      createBranchEnvelope: createBranchLocalEnvelope,
+    })
+    refreshCloudSyncUiState()
+    if (choice === 'useRemote') {
+      notify(translateActive('msg.driveResolvedRemote', { title: conflict.title }))
+    } else if (choice === 'branch') {
+      const branchEntry = galleryEntriesRef.current.find((e) =>
+        e.id.startsWith(`${conflict.projectId}-branch-`),
+      )
+      notify(
+        translateActive('msg.driveResolvedBranch', {
+          branchTitle: branchEntry?.title ?? `${conflict.title} (Local branch)`,
+        }),
+      )
+    } else if (res.outcome === 'recovered') {
+      notify(translateActive('msg.driveResolvedRecover', { title: conflict.title }))
+    }
+  }
+
+  function handleCancelCloudSyncConflict(): void {
+    syncManagerRef.current?.clearConflict()
+    setPendingDriveMutation(null)
+    refreshCloudSyncUiState()
+  }
+
+  async function handleConfirmDriveMutation(): Promise<void> {
+    const mutation = pendingDriveMutation
+    if (mutation === null) return
+    setPendingDriveMutation(null)
+    const mgr = syncManagerRef.current
+    if (mgr === null) return
+    const adapter = resolveActiveDriveAdapter()
+
+    if (mutation.kind === 'overwrite-remote') {
+      const res = await mgr.resolveConflict(mutation.conflict, 'keepLocal', {
+        saveLocalBackup: saveLocalConflictBackup,
+        applyEnvelopeLocally: applyResolvedEnvelopeLocally,
+        createBranchEnvelope: createBranchLocalEnvelope,
+        confirmedRemoteOverwrite: true,
+      })
+      if ('outcome' in res && res.outcome === 'auth-required') {
+        setDriveNeedsAuth(true)
+        driveNeedsAuthRef.current = true
+        notify(translateActive('storage.drive.needsSignIn'))
+      } else {
+        notify(translateActive('msg.driveResolvedLocal', { title: mutation.title }))
+      }
+      refreshCloudSyncUiState()
+      return
+    }
+
+    // mutation.kind === 'delete-remote'
+    for (const item of mutation.items) {
+      const delRes = await adapter.deleteProject(
+        {
+          projectId: item.projectId,
+          title: item.title,
+          remoteFileId: item.remoteFileId,
+          updatedAt: new Date().toISOString(),
+        },
+        { confirmedMutation: true },
+      )
+      if (delRes.authRequired) {
+        setDriveNeedsAuth(true)
+        driveNeedsAuthRef.current = true
+        notify(translateActive('storage.drive.needsSignIn'))
+        return
+      }
+      if (!delRes.deleted && delRes.error) {
+        notify(delRes.error)
+        return
+      }
+    }
+
+    for (const item of mutation.items) {
+      mgr.clearProjectMetadata(item.projectId)
+    }
+    refreshCloudSyncUiState()
+
+    if (mutation.scope === 'single' && mutation.items[0] !== undefined) {
+      const next = await permanentlyDeleteFromTrashStorage(
+        mutation.items[0].projectId,
+        trashEntriesRef.current,
+      )
+      setTrashEntries(next)
+    } else {
+      const next = await emptyTrashStorage()
+      setTrashEntries(next)
+    }
+    void listTimelapseStorageStats().then(setTimelapseStats)
+    notify(translateActive('msg.driveDeletedRemote'))
+  }
+
+  function handleCancelDriveMutation(): void {
+    setPendingDriveMutation(null)
+  }
+
   return {
     galleryEntries,
     setGalleryEntries,
@@ -1039,6 +1663,13 @@ export function useStorageAndFileSync({
     syncedFileName,
     syncConflict,
     setSyncConflict,
+    driveNeedsAuth,
+    driveSigningIn,
+    driveUserEmail,
+    driveSyncStatus,
+    syncMetaByProject,
+    cloudSyncConflict,
+    pendingDriveMutation,
     timelapseStats,
     handleClearAllTimelapse,
     handleClearProjectTimelapse,
@@ -1060,6 +1691,13 @@ export function useStorageAndFileSync({
     handleSaveProjectCopy,
     handleSyncProjectFile,
     handleResolveSyncConflict,
+    handleSignInDrive,
+    handleSignOutDrive,
+    handleSyncDriveNow,
+    handleResolveCloudSyncConflict,
+    handleCancelCloudSyncConflict,
+    handleConfirmDriveMutation,
+    handleCancelDriveMutation,
     handleDeleteGalleryProject,
     handleDuplicateGalleryProject,
     handleRenameGalleryProject,

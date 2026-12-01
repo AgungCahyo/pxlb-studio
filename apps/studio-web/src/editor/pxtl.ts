@@ -151,6 +151,10 @@ export function timelapseStatus(result: TimelapseDecodeResult): string {
   if (first === undefined) return translateActive('pxtl.status.colorSize')
   return translateActive('pxtl.status.valid', {
     count: result.frames.length,
+    unit:
+      result.frames.length === 1
+        ? translateActive('msg.frameUnitSingle')
+        : translateActive('msg.frameUnitPlural'),
     width: first.width,
     height: first.height,
   })

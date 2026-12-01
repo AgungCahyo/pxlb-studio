@@ -6,11 +6,11 @@
 
 | Status | Count | Share |
 | --- | ---: | ---: |
-| PENDING | 5 | 1.6% |
+| PENDING | 4 | 1.3% |
 | IN_PROGRESS | 0 | 0.0% |
 | BLOCKED | 0 | 0.0% |
 | IMPLEMENTED | 275 | 87.6% |
-| VERIFIED | 34 | 10.8% |
+| VERIFIED | 35 | 11.1% |
 | **TOTAL** | **314** | **100.0%** |
 
 ## Complete 314-Feature Tracker
@@ -42,7 +42,7 @@
 | `UIW-THM-005` | Custom UI icon/image pack replacement via Files app | P2 | GAL-STR-005, UIW-THM-004 | VERIFIED | [UIW-THM-005](docs/features/ui/themes/UIW-THM-005-custom-ui-icon-pack.md) | `icons.test.ts`, Playwright `UIW-THM-005` (`e2e/icon-pack.spec.ts`) |
 | `UIW-THM-006` | Custom UI font (.ttf) replacement via Files app | P2 | GAL-STR-005, UIW-THM-004 | VERIFIED | [UIW-THM-006](docs/features/ui/themes/UIW-THM-006-custom-ui-font.md) | `customFont.test.ts`, Playwright `UIW-THM-006` (`e2e/custom-font.spec.ts`) |
 | `UIW-THM-007` | Community theme contribution workflow | P3 | UIW-THM-003, UIW-THM-005, UIW-THM-006 | PENDING | Pending | Pending |
-| `UIW-LOC-001` | In-app UI language switcher | P2 | None | VERIFIED | [UIW-LOC-001](docs/features/ui/localization/UIW-LOC-001-language-switcher.md) | `locale.test.ts`, Playwright `UIW-LOC-001` (`e2e/language.spec.ts`) |
+| `UIW-LOC-001` | In-app UI language switcher | P2 | None | VERIFIED | [UIW-LOC-001](docs/features/ui/localization/UIW-LOC-001-language-switcher.md), [UIW-UX-001](docs/features/ui/localization/UIW-UX-001-localization-completeness.md) | `locale.test.ts`, Playwright `UIW-LOC-001` (`e2e/language.spec.ts`) |
 | `UIW-LOC-002` | In-app User Guide shortcut | P3 | None | PENDING | Pending | Pending |
 | `UIW-LOC-003` | iOS/iPadOS & Apple Silicon macOS platform support | P2 | None | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `INP-GES-001` | Two-finger pan and pinch-to-zoom canvas navigation | P2 | None | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
@@ -303,7 +303,7 @@
 | `GAL-FIL-001` | Gallery Multi-Select File Operations (Rename, Copy, Duplicate, Cut, Paste, Delete) | P2 | GAL-BRW-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `GAL-FIL-002` | Gallery Export, Share .px, Reveal in Files & Artwork Info ('i') | P2 | GAL-FIL-001, FIO-EXP-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `GAL-FIL-003` | Gallery Folder creation & Drag-and-drop Move to Folder | P1 | GAL-BRW-001 | VERIFIED | [GAL-FIL-003](docs/features/gallery/GAL-FIL-003-gallery-folders.md) | `galleryFolders.test.ts:51`, Playwright `GAL-FIL-003` (`editor.spec.ts:2430`) |
-| `GAL-STR-001` | Local On-Device Storage vs iCloud Drive Multi-Device Sync | P2 | GAL-BRW-001 | PENDING | Pending | Pending |
+| `GAL-STR-001` | Local On-Device Storage vs Google Drive Multi-Device Sync | P2 | GAL-BRW-001 | VERIFIED | [GAL-STR-001](docs/features/gallery/GAL-STR-001-storage-location.md) | `projectSync.test.ts`, `e2e/storage-location.spec.ts` |
 | `GAL-STR-002` | Auto-Save toggle (and conditional manual Save button) | P2 | UIW-LAY-006 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `GAL-STR-003` | Auto-Backup versioned snapshots & Artwork Info restore | P2 | GAL-FIL-002 | VERIFIED | [GAL-STR-003](docs/features/gallery/GAL-STR-003-auto-backup.md) | `backups.test.ts` (`GAL-STR-003`), Playwright `GAL-STR-003` (`editor.spec.ts`) |
 | `GAL-STR-004` | Recently Deleted trash folder (3-day retention & recovery) | P2 | GAL-FIL-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |

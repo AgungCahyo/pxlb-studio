@@ -821,7 +821,7 @@ export function AdditionalToolsModal({
               <label className="select-row">
                 <span>{t('addTools.text.color')}</span>
                 <StudioColorField
-                  label={t('addTools.text.color')}
+                  label={t('addTools.text.colorAria')}
                   value={textColor}
                   paletteColors={paletteColors}
                   onChange={setTextColor}
