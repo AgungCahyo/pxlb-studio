@@ -14,4 +14,26 @@ export default defineConfig({
     port: 3000,
     strictPort: true,
   },
+  build: {
+    sourcemap: false,
+    chunkSizeWarningLimit: 900,
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              name: 'vendor-firebase',
+              test: /[\\/]node_modules[\\/](firebase|@firebase)[\\/]/,
+              priority: 20,
+            },
+            {
+              name: 'vendor-react',
+              test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/,
+              priority: 15,
+            },
+          ],
+        },
+      },
+    },
+  },
 })

@@ -3,6 +3,7 @@ import {
   epochStillValid,
   parseCommunitySession,
   resolveCommunityOrigin,
+  resolveStudioOrigin,
   readHandoffNonce,
   readLoggedOut,
   stripCommunityHash,
@@ -25,6 +26,10 @@ describe('PXLB community session contract', () => {
     expect(resolveCommunityOrigin('http://127.0.0.1:3001', true)).toBe('https://pxlb.fun')
     expect(resolveCommunityOrigin(undefined, true)).toBe('https://pxlb.fun')
     expect(resolveCommunityOrigin('https://pxlb.fun/', true)).toBe('https://pxlb.fun')
+    expect(resolveStudioOrigin(undefined, false)).toBe('http://127.0.0.1:3000')
+    expect(resolveStudioOrigin('http://127.0.0.1:3000', true)).toBe('https://studio.pxlb.fun')
+    expect(resolveStudioOrigin(undefined, true)).toBe('https://studio.pxlb.fun')
+    expect(resolveStudioOrigin('https://studio.pxlb.fun/', true)).toBe('https://studio.pxlb.fun')
   })
 
   it('keeps profile identity and rejects a payload without a user id', () => {

@@ -15,7 +15,9 @@ export type CommunitySession = {
 }
 
 export const PRODUCTION_COMMUNITY_ORIGIN = 'https://pxlb.fun'
+export const PRODUCTION_STUDIO_ORIGIN = 'https://studio.pxlb.fun'
 const DEVELOPMENT_COMMUNITY_ORIGIN = 'http://127.0.0.1:3001'
+const DEVELOPMENT_STUDIO_ORIGIN = 'http://127.0.0.1:3000'
 
 function isLocalHost(value: string): boolean {
   try {
@@ -36,14 +38,29 @@ export function resolveCommunityOrigin(configured: string | undefined, productio
   return value.length > 0 ? value : DEVELOPMENT_COMMUNITY_ORIGIN
 }
 
+export function resolveStudioOrigin(configured: string | undefined, production: boolean): string {
+  const value = configured?.trim().replace(/\/$/, '') ?? ''
+  if (production) {
+    if (value.length > 0 && !isLocalHost(value)) return value
+    return PRODUCTION_STUDIO_ORIGIN
+  }
+  return value.length > 0 ? value : DEVELOPMENT_STUDIO_ORIGIN
+}
+
 export function communityOrigin(): string {
   const configured = import.meta.env.VITE_COMMUNITY_ORIGIN
   if (import.meta.env.PROD) {
-    const value = configured?.trim().replace(/\/$/, '') ?? ''
-    if (value.length > 0 && !isLocalHost(value)) return value
-    return PRODUCTION_COMMUNITY_ORIGIN
+    return resolveCommunityOrigin(configured, true)
   }
   return resolveCommunityOrigin(configured, false)
+}
+
+export function studioOrigin(): string {
+  const configured = import.meta.env.VITE_STUDIO_ORIGIN
+  if (import.meta.env.PROD) {
+    return resolveStudioOrigin(configured, true)
+  }
+  return resolveStudioOrigin(configured, false)
 }
 
 const HANDOFF_NONCE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
@@ -87,7 +104,8 @@ export function communityLoginUrl(): string {
 }
 
 export function communityLogoutUrl(): string {
-  return `${communityOrigin()}/api/studio/logout?return_to=${encodeURIComponent(window.location.origin)}`
+  const returnTo = typeof window !== 'undefined' ? window.location.origin : studioOrigin()
+  return `${communityOrigin()}/api/studio/logout?return_to=${encodeURIComponent(returnTo)}`
 }
 
 export function epochStillValid(
