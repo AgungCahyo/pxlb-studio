@@ -413,6 +413,7 @@ export default function App() {
     handleImportSpriteSheet,
     handleExportProjectJson,
     handleExportPxtl,
+    handleExportTimelapseVideo,
     handleImportPxtlBytes,
     handleImportProjectJson,
   } = useExportImportController({
@@ -1764,6 +1765,7 @@ export default function App() {
           handleExportGif={handleExportGif}
           handleExportProjectJson={handleExportProjectJson}
           handleExportPxtl={handleExportPxtl}
+          handleExportTimelapseVideo={handleExportTimelapseVideo}
           timelapseStats={timelapseStats}
           handleClearAllTimelapse={handleClearAllTimelapse}
           handleClearProjectTimelapse={handleClearProjectTimelapse}

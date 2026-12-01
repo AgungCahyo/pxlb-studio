@@ -122,6 +122,56 @@ export function finalizeAnimatedFrames(
   return { width: outW, height: outH, frames: stamped }
 }
 
+/** Constant 24 fps frame rate used by Pixquare timelapse video exports. */
+export const TIMELAPSE_VIDEO_FPS = 24
+
+function encodeApngInternal(
+  frames: readonly { readonly pixels: Uint8ClampedArray; readonly delayNum: number; readonly delayDen: number }[],
+  width: number,
+  height: number,
+): Uint8Array {
+  const ihdr = new Uint8Array(13)
+  const ihdrView = new DataView(ihdr.buffer)
+  ihdrView.setUint32(0, width, false)
+  ihdrView.setUint32(4, height, false)
+  ihdr[8] = 8
+  ihdr[9] = 6
+  const actl = concatBytes([
+    u32(frames.length),
+    u32(0),
+  ])
+  const chunks: Uint8Array[] = [
+    new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]),
+    pngChunk('IHDR', ihdr),
+    pngChunk('acTL', actl),
+  ]
+  let sequence = 0
+  for (let index = 0; index < frames.length; index += 1) {
+    const frame = frames[index]!
+    const fctl = new Uint8Array(26)
+    const fctlView = new DataView(fctl.buffer)
+    fctlView.setUint32(0, sequence, false)
+    sequence += 1
+    fctlView.setUint32(4, width, false)
+    fctlView.setUint32(8, height, false)
+    fctlView.setUint16(20, frame.delayNum, false)
+    fctlView.setUint16(22, frame.delayDen, false)
+    fctl[24] = 0
+    fctl[25] = 0
+    chunks.push(pngChunk('fcTL', fctl))
+    const compressed = zlibCompress(rgbaScanlines(frame.pixels, width, height))
+    if (index === 0) {
+      chunks.push(pngChunk('IDAT', compressed))
+    } else {
+      const fdat = concatBytes([u32(sequence), compressed])
+      sequence += 1
+      chunks.push(pngChunk('fdAT', fdat))
+    }
+  }
+  chunks.push(pngChunk('IEND', new Uint8Array(0)))
+  return concatBytes(chunks)
+}
+
 /**
  * Lossless APNG (color type 6). The first frame is the default PNG image.
  * Later frames use `fdAT`. `num_plays` is 0 so the animation loops.
@@ -134,46 +184,32 @@ export function encodeAnimatedApng(
   scale = 1,
 ): Uint8Array {
   const animation = scaleAnimation(frames, width, height, scale)
-  const ihdr = new Uint8Array(13)
-  const ihdrView = new DataView(ihdr.buffer)
-  ihdrView.setUint32(0, animation.width, false)
-  ihdrView.setUint32(4, animation.height, false)
-  ihdr[8] = 8
-  ihdr[9] = 6
-  const actl = concatBytes([
-    u32(animation.frames.length),
-    u32(0),
-  ])
-  const chunks: Uint8Array[] = [
-    new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]),
-    pngChunk('IHDR', ihdr),
-    pngChunk('acTL', actl),
-  ]
-  let sequence = 0
-  for (let index = 0; index < animation.frames.length; index += 1) {
-    const frame = animation.frames[index]!
-    const fctl = new Uint8Array(26)
-    const fctlView = new DataView(fctl.buffer)
-    fctlView.setUint32(0, sequence, false)
-    sequence += 1
-    fctlView.setUint32(4, animation.width, false)
-    fctlView.setUint32(8, animation.height, false)
-    fctlView.setUint16(20, frame.delayMs, false)
-    fctlView.setUint16(22, 1000, false)
-    fctl[24] = 0
-    fctl[25] = 0
-    chunks.push(pngChunk('fcTL', fctl))
-    const compressed = zlibCompress(rgbaScanlines(frame.pixels, animation.width, animation.height))
-    if (index === 0) {
-      chunks.push(pngChunk('IDAT', compressed))
-    } else {
-      const fdat = concatBytes([u32(sequence), compressed])
-      sequence += 1
-      chunks.push(pngChunk('fdAT', fdat))
-    }
-  }
-  chunks.push(pngChunk('IEND', new Uint8Array(0)))
-  return concatBytes(chunks)
+  return encodeApngInternal(
+    animation.frames.map((frame) => ({ pixels: frame.pixels, delayNum: frame.delayMs, delayDen: 1000 })),
+    animation.width,
+    animation.height,
+  )
+}
+
+/** Lossless constant-FPS APNG (default 24fps: delay fraction 1/24s per frame). */
+export function encodeConstantFpsApng(
+  frames: readonly Uint8ClampedArray[],
+  width: number,
+  height: number,
+  fps = TIMELAPSE_VIDEO_FPS,
+  scale = 1,
+): Uint8Array {
+  if (frames.length === 0) throw new Error('Animated export needs at least one frame')
+  const safeFps = Math.max(1, Math.min(240, Math.round(fps)))
+  const sourceWidth = Math.max(1, Math.round(width))
+  const sourceHeight = Math.max(1, Math.round(height))
+  const scaled = frames.map((pixels) => scaleRgbaNearest(pixels, sourceWidth, sourceHeight, scale))
+  const first = scaled[0]!
+  return encodeApngInternal(
+    scaled.map((frame) => ({ pixels: frame.pixels, delayNum: 1, delayDen: safeFps })),
+    first.width,
+    first.height,
+  )
 }
 
 function beAtom(type: string, payload: Uint8Array): Uint8Array {
@@ -226,21 +262,14 @@ function groupDelays(delays: readonly number[]): { count: number; delta: number 
   return groups
 }
 
-/**
- * QuickTime `.mov` with one video track of uncompressed 32-bit ARGB (`raw `).
- * Timescale is 1000, so each sample delta is the frame delay in milliseconds.
- * The file is lossless. Browsers usually cannot play this raw video track.
- */
-export function encodeAnimatedMov(
-  frames: readonly GifFrameInput[],
+function encodeMovSamples(
+  samples: readonly Uint8Array[],
+  delays: readonly number[],
   width: number,
   height: number,
-  scale = 1,
+  timescale: number,
 ): Uint8Array {
-  const animation = scaleAnimation(frames, width, height, scale)
-  const samples = animation.frames.map((frame) => argbFrame(frame.pixels, animation.width, animation.height))
-  const sampleSize = animation.width * animation.height * 4
-  const delays = animation.frames.map((frame) => frame.delayMs)
+  const sampleSize = width * height * 4
   const duration = delays.reduce((sum, delay) => sum + delay, 0)
   if (duration > 0xffffffff) throw new Error('Animation duration exceeds the QuickTime limit')
 
@@ -253,7 +282,7 @@ export function encodeAnimatedMov(
 
   const mvhd = new Uint8Array(100)
   const mvhdView = new DataView(mvhd.buffer)
-  mvhdView.setUint32(12, 1000, false)
+  mvhdView.setUint32(12, timescale, false)
   mvhdView.setUint32(16, duration, false)
   mvhdView.setUint32(20, 0x00010000, false)
   mvhdView.setUint16(24, 0x0100, false)
@@ -266,12 +295,12 @@ export function encodeAnimatedMov(
   tkhdView.setUint32(12, 1, false)
   tkhdView.setUint32(20, duration, false)
   tkhd.set(identityMatrix(), 40)
-  tkhdView.setUint32(76, animation.width * 0x10000, false)
-  tkhdView.setUint32(80, animation.height * 0x10000, false)
+  tkhdView.setUint32(76, width * 0x10000, false)
+  tkhdView.setUint32(80, height * 0x10000, false)
 
   const mdhd = new Uint8Array(24)
   const mdhdView = new DataView(mdhd.buffer)
-  mdhdView.setUint32(12, 1000, false)
+  mdhdView.setUint32(12, timescale, false)
   mdhdView.setUint32(16, duration, false)
   mdhdView.setUint16(20, 0x15c7, false)
 
@@ -297,8 +326,8 @@ export function encodeAnimatedMov(
   sampleView.setUint32(0, 86, false)
   sample.set(ascii('raw '), 4)
   sampleView.setUint16(14, 1, false)
-  sampleView.setUint16(32, animation.width, false)
-  sampleView.setUint16(34, animation.height, false)
+  sampleView.setUint16(32, width, false)
+  sampleView.setUint16(34, height, false)
   sampleView.setUint32(36, 0x00480000, false)
   sampleView.setUint32(40, 0x00480000, false)
   sampleView.setUint16(48, 1, false)
@@ -325,13 +354,13 @@ export function encodeAnimatedMov(
   const stscView = new DataView(stscBody.buffer)
   stscView.setUint32(4, 1, false)
   stscView.setUint32(8, 1, false)
-  stscView.setUint32(12, animation.frames.length, false)
+  stscView.setUint32(12, samples.length, false)
   stscView.setUint32(16, 1, false)
 
   const stszBody = new Uint8Array(12)
   const stszView = new DataView(stszBody.buffer)
   stszView.setUint32(4, sampleSize, false)
-  stszView.setUint32(8, animation.frames.length, false)
+  stszView.setUint32(8, samples.length, false)
 
   const stcoBody = new Uint8Array(12)
   const stcoView = new DataView(stcoBody.buffer)
@@ -353,4 +382,43 @@ export function encodeAnimatedMov(
   const trak = beAtom('trak', concatBytes([beAtom('tkhd', tkhd), mdia]))
   const moov = beAtom('moov', concatBytes([beAtom('mvhd', mvhd), trak]))
   return concatBytes([ftyp, mdat, moov])
+}
+
+/**
+ * QuickTime `.mov` with one video track of uncompressed 32-bit ARGB (`raw `).
+ * Timescale is 1000, so each sample delta is the frame delay in milliseconds.
+ * The file is lossless. Browsers usually cannot play this raw video track.
+ */
+export function encodeAnimatedMov(
+  frames: readonly GifFrameInput[],
+  width: number,
+  height: number,
+  scale = 1,
+): Uint8Array {
+  const animation = scaleAnimation(frames, width, height, scale)
+  const samples = animation.frames.map((frame) => argbFrame(frame.pixels, animation.width, animation.height))
+  const delays = animation.frames.map((frame) => frame.delayMs)
+  return encodeMovSamples(samples, delays, animation.width, animation.height, 1000)
+}
+
+/**
+ * QuickTime `.mov` with exact constant frame rate (default 24fps).
+ * Uses `timescale = fps` and `sampleDelta = 1` so every frame duration is exact `1/fps`s.
+ */
+export function encodeConstantFpsMov(
+  frames: readonly Uint8ClampedArray[],
+  width: number,
+  height: number,
+  fps = TIMELAPSE_VIDEO_FPS,
+  scale = 1,
+): Uint8Array {
+  if (frames.length === 0) throw new Error('Animated export needs at least one frame')
+  const safeFps = Math.max(1, Math.min(240, Math.round(fps)))
+  const sourceWidth = Math.max(1, Math.round(width))
+  const sourceHeight = Math.max(1, Math.round(height))
+  const scaled = frames.map((pixels) => scaleRgbaNearest(pixels, sourceWidth, sourceHeight, scale))
+  const first = scaled[0]!
+  const samples = scaled.map((frame) => argbFrame(frame.pixels, first.width, first.height))
+  const delays = scaled.map(() => 1)
+  return encodeMovSamples(samples, delays, first.width, first.height, safeFps)
 }

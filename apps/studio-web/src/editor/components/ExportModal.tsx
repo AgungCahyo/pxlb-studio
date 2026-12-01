@@ -11,6 +11,12 @@ import type {
 import type { EditorSelection } from '../model'
 import { useStudioText } from '../localeContext'
 import { formatTimelapseBytes } from '../timelapseStorage'
+import {
+  TIMELAPSE_SPEED_PRESETS,
+  computeTimelapseVideoSummary,
+  type TimelapseVideoFormat,
+  type TimelapseVideoOptions,
+} from '../timelapseVideo'
 
 export interface PngExportOptions {
   readonly scale: number
@@ -41,6 +47,8 @@ export interface GifExportOptions {
   readonly watermark: boolean
 }
 
+export type TimelapseVideoExportOptions = TimelapseVideoOptions
+
 interface ExportModalProps {
   readonly open: boolean
   readonly docTitle: string
@@ -52,6 +60,7 @@ interface ExportModalProps {
   readonly onExportPng: (opts: PngExportOptions) => void
   readonly onExportSpriteSheet: (opts: SpriteSheetExportOptions) => void
   readonly onExportGif: (opts: GifExportOptions) => void
+  readonly onExportTimelapseVideo?: (opts: TimelapseVideoExportOptions) => Promise<void> | void
   readonly onExportProjectJson: () => void
   readonly onImportProjectJson: (jsonText: string) => void
   readonly onExportPxtl?: () => Promise<void> | void
@@ -77,6 +86,7 @@ export function ExportModal({
   onExportPng,
   onExportSpriteSheet,
   onExportGif,
+  onExportTimelapseVideo,
   onExportProjectJson,
   onImportProjectJson,
   onExportPxtl,
@@ -91,7 +101,7 @@ export function ExportModal({
   onImportSpriteSheet,
 }: ExportModalProps) {
   const t = useStudioText()
-  const [tab, setTab] = useState<'png' | 'sheet' | 'gif' | 'backup'>('png')
+  const [tab, setTab] = useState<'png' | 'sheet' | 'gif' | 'timelapse' | 'backup'>('png')
   const [pngScale, setPngScale] = useState(4)
   const [pngFormat, setPngFormat] = useState<ImageExportFormat>('png')
   const [pngIndexed, setPngIndexed] = useState(false)
@@ -115,6 +125,9 @@ export function ExportModal({
   const [gifDirection, setGifDirection] = useState<AnimationExportDirection>('forward')
   const [gifFrom, setGifFrom] = useState(1)
   const [gifTo, setGifTo] = useState(frameCount)
+  const [timelapseFormat, setTimelapseFormat] = useState<TimelapseVideoFormat>('mov')
+  const [timelapseSpeed, setTimelapseSpeed] = useState(1)
+  const [timelapseScale, setTimelapseScale] = useState(4)
   const exportWasOpen = useRef(false)
 
   useEffect(() => {
@@ -135,6 +148,14 @@ export function ExportModal({
     selectionOnly && selection !== null ? selection.rect.width * pngScale : docWidth * pngScale
   const outPngH =
     selectionOnly && selection !== null ? selection.rect.height * pngScale : docHeight * pngScale
+  const timelapseSummary = computeTimelapseVideoSummary(
+    timelapseFrameCount,
+    docWidth,
+    docHeight,
+    timelapseSpeed,
+    timelapseScale,
+    watermark,
+  )
 
   return (
     <div
@@ -179,6 +200,16 @@ export function ExportModal({
           >
             {t('export.tab.animation')}
           </button>
+          {onExportTimelapseVideo !== undefined ? (
+            <button
+              type="button"
+              className={`settings-tab ${tab === 'timelapse' ? 'active' : ''}`}
+              data-testid="export-tab-timelapse"
+              onClick={() => setTab('timelapse')}
+            >
+              {t('export.tab.timelapse')}
+            </button>
+          ) : null}
           <button
             type="button"
             className={`settings-tab ${tab === 'backup' ? 'active' : ''}`}
@@ -537,6 +568,90 @@ export function ExportModal({
                   : gifFormat === 'apng'
                     ? t('export.downloadApng')
                     : t('export.downloadMov')}
+              </button>
+            </div>
+          ) : null}
+
+          {tab === 'timelapse' && onExportTimelapseVideo !== undefined ? (
+            <div className="settings-group">
+              <p className="panel-note tabular" data-testid="export-timelapse-meta">
+                {timelapseFrameCount > 0
+                  ? `Recorded stream: ${timelapseFrameCount} ${timelapseFrameCount === 1 ? 'frame' : 'frames'} · ${formatTimelapseBytes(timelapseByteLength)}`
+                  : 'No automatic frames stored yet — exports current 1-frame canvas snapshot.'}
+              </p>
+              <label className="select-row">
+                <span>{t('export.format')}</span>
+                <select
+                  data-testid="export-timelapse-format"
+                  value={timelapseFormat}
+                  onChange={(e) => setTimelapseFormat(e.target.value as TimelapseVideoFormat)}
+                >
+                  <option value="mov">MOV (.mov · 24fps Video)</option>
+                  <option value="apng">APNG (.png · 24fps)</option>
+                  <option value="gif">GIF (.gif · 24fps)</option>
+                </select>
+              </label>
+              <label className="select-row">
+                <span>{t('export.speedMultiplier')}</span>
+                <select
+                  data-testid="export-timelapse-speed"
+                  value={String(timelapseSpeed)}
+                  onChange={(e) => setTimelapseSpeed(Number(e.target.value))}
+                >
+                  {TIMELAPSE_SPEED_PRESETS.map((speed) => (
+                    <option key={speed} value={String(speed)}>
+                      {speed === 1 ? '1× (24 fps)' : `${speed}×`}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="select-row">
+                <span>{t('export.scale')}</span>
+                <select
+                  data-testid="export-timelapse-scale"
+                  value={timelapseScale}
+                  onChange={(e) => setTimelapseScale(Number(e.target.value))}
+                >
+                  {[1, 2, 4, 6, 8].map((s) => (
+                    <option key={s} value={s}>
+                      {s}× ({docWidth * s} × {docHeight * s} px)
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="check-row">
+                <input
+                  type="checkbox"
+                  data-testid="export-timelapse-watermark"
+                  checked={watermark}
+                  onChange={(e) => setWatermark(e.target.checked)}
+                />
+                <span>{t('export.watermark')}</span>
+              </label>
+              <p className="panel-note tabular" data-testid="export-timelapse-preview">
+                Output: {timelapseSummary.outputFrames}{' '}
+                {timelapseSummary.outputFrames === 1 ? 'frame' : 'frames'} · 24 fps constant ·{' '}
+                {timelapseSummary.durationSeconds.toFixed(2)}s · {timelapseSummary.width} ×{' '}
+                {timelapseSummary.height} px {timelapseFormat.toUpperCase()}
+              </p>
+              <p className="panel-note">
+                Constant 24 fps playback. Repeats frames below 1× and skips frames above 1×.
+              </p>
+              <button
+                type="button"
+                className="button button-accent full-width-btn"
+                data-testid="export-timelapse-download"
+                onClick={() => {
+                  void onExportTimelapseVideo({
+                    format: timelapseFormat,
+                    speedMultiplier: timelapseSpeed,
+                    scale: timelapseScale,
+                    watermark,
+                  })
+                  onClose()
+                }}
+              >
+                {t('export.downloadTimelapse')}
               </button>
             </div>
           ) : null}

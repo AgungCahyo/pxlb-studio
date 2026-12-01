@@ -1,8 +1,8 @@
 # PXLB Studio — Agent Handoff Report
 
 **Report Date:** 2026-11-30  
-**Latest verified feature:** `GAL-TLM-003`  
-**Latest session:** Implemented and verified `GAL-TLM-003` (*Automatic Timelapse (.pxtl) recording & Clear Timelapse Storage*).  
+**Latest verified feature:** `FIO-EXP-008`  
+**Latest session:** Implemented and verified `FIO-EXP-008` (*Timelapse Video Export (24fps constant + Speed multiplier)*).  
 **Audit Scope:** Repository checkpoint verification and single-feature continuation.  
 **Rule Applied:** Documented claims are explicitly separated from independently verified facts observed in source code, configuration, and command runs.
 
@@ -12,7 +12,7 @@
 
 ### Documented Claims
 1. **Foundation (`M0`–`M2.0-R1`)**: Core packages `@pxlb/document` and `@pxlb/engine` implement the immutable `ProjectDocument`, `PixelBuffer` (with `Indexed8` and `RGBA8`), `WorkingPixelBuffer` region operations, `Indexed8 ↔ RGBA8` conversion, linked-cel copy-on-write unlinking, and boundary enforcement (`README.md`, `SYSTEM_ARCHITECTURE.md`, `M2_0_EDITOR.md`).
-2. **Post-M2 Feature Expansion & Parity Sprint**: `docs/implementation/FEATURE-IMPLEMENTATION-TRACKER.md` lists **314** Pixquare-parity features, currently reconciled to **275 `IMPLEMENTED`**, **33 `VERIFIED`**, **6 `PENDING`**, **0 `IN_PROGRESS`**, **0 `BLOCKED`**. Latest verified feature is `GAL-TLM-003`.
+2. **Post-M2 Feature Expansion & Parity Sprint**: `docs/implementation/FEATURE-IMPLEMENTATION-TRACKER.md` lists **314** Pixquare-parity features, currently reconciled to **275 `IMPLEMENTED`**, **34 `VERIFIED`**, **5 `PENDING`**, **0 `IN_PROGRESS`**, **0 `BLOCKED`**. Latest verified feature is `FIO-EXP-008`.
 3. **`App.tsx` Modular Refactoring**: `docs/architecture/APP-TSX-REFACTORING-PLAN.md` proposed a 6-wave extraction of the 9,459-line `App.tsx` monolith into typed config, utils, state hooks, controllers, interaction hooks, and workspace components.
 4. **Panel Interaction Bugfix**: `docs/bugfix/PANEL-INTERACTION-BUGFIX-REPORT.md` documents fixes for draggable panel close buttons, independent bottom-dock panel expansion, and expanded-panel pointer hit-testing (`FloatingPanels.tsx`, `ColorPickerModal.tsx`, `HandyJoystick.tsx`, `TimelinePanel.tsx`, `styles.css`, `e2e/panel-interactions.spec.ts`).
 
@@ -628,3 +628,14 @@ Implemented **`GAL-TLM-003`** (*Automatic Timelapse (.pxtl) recording & Clear Ti
 Verification: `npm run check` passed (**50 test files / 349 tests passed**, `tsc` 0 errors, `guard:boundaries` 0 violations), `npm run build` passed, `e2e/timelapse-recording.spec.ts` (`GAL-TLM-003`) passed (**1/1**), and `e2e/editor.spec.ts` (`GAL-TLM-002`, `GAL-STR-003`, `FIO-FMT-005`) passed (**3/3**).
 
 Tracker: `GAL-TLM-003` is `VERIFIED`. Counts are **275 `IMPLEMENTED`**, **33 `VERIFIED`**, **6 `PENDING`**. `FIO-EXP-008` (*Timelapse Video Export (24fps constant + Speed multiplier)*, P1) now has its dependencies (`GAL-TLM-003`, `FIO-EXP-005`) satisfied and is the next eligible P1 feature.
+
+## AJ. FIO-EXP-008 Timelapse Video Export (24fps constant + Speed multiplier) (2026-11-30)
+
+Implemented **`FIO-EXP-008`** (*Timelapse Video Export (24fps constant + Speed multiplier)*, Priority `P1`):
+- `animatedContainers.ts`: Added `TIMELAPSE_VIDEO_FPS = 24`, `encodeConstantFpsMov` (QuickTime `raw ` 32-bit ARGB with exact `timescale = 24`, `stts` `delta = 1`), and `encodeConstantFpsApng` (`fcTL` exact `1/24` delay fraction).
+- `timelapseVideo.ts`: Added pure TS timelapse resampling (`resampleTimelapseFrames`), mixed-dimension `.pxtl` canvas normalization (`normalizeTimelapseFrameToCanvas`), live preview metrics (`computeTimelapseVideoSummary`), and `encodeTimelapseVideo` supporting `0.25×`–`16×` Speed multiplier presets (repeating frames below `1×`, skipping frames above `1×` while preserving opening and final frames), `1×`–`8×` nearest-neighbor pixel scale, optional `"Made with PXLB"` watermark footer, and MOV/APNG/GIF output at constant 24 fps.
+- `ExportModal.tsx`, `useExportImportController.ts`, `SecondaryToolsModalStack.tsx`, `App.tsx`, `locale.ts`: Added Export Studio **Timelapse** tab (`export-tab-timelapse`), format/speed/scale/watermark controls, live constant-24fps output summary (`export-timelapse-preview`), recorded stream flushing/decoding with 1-frame composite fallback (`handleExportTimelapseVideo`), and 14-language localization.
+
+Verification: `npm run check` passed (**51 test files / 353 tests passed**, `tsc` 0 errors, `guard:boundaries` 0 violations), `npm run build` passed, `ffprobe`/`ffmpeg -f null -` validated exact `24/1` fps `rawvideo` (`argb`) MOV output, and Playwright E2E (`e2e/timelapse-export.spec.ts`, `e2e/timelapse-recording.spec.ts`, `e2e/animated-export.spec.ts`, `e2e/language.spec.ts`) passed (**4/4**).
+
+Tracker: `FIO-EXP-008` is `VERIFIED`. Counts are **275 `IMPLEMENTED`**, **34 `VERIFIED`**, **5 `PENDING`**. No `P1` features remain pending; **`GAL-STR-001`** (*Local On-Device Storage vs iCloud Drive Multi-Device Sync*, `P2`, dependency `GAL-BRW-001` satisfied) is the sole remaining `P2` feature (followed by `P3` features `UIW-LOC-002`, `UIW-THM-003`, `FIO-ECO-002`, and `UIW-THM-007`).

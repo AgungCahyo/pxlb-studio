@@ -38,12 +38,14 @@ import {
 } from '../export'
 import { quantizeRgbaIntoCel } from '../imageDrop'
 import { deserializeDocument, serializeDocument } from '../persistence'
-import { decodeTimelapse, encodeTimelapse, timelapseStatus } from '../pxtl'
+import { decodeTimelapse, encodeTimelapse, timelapseStatus, type TimelapseFrame } from '../pxtl'
 import { flushTimelapseQueue, loadTimelapseRecord } from '../timelapseStorage'
+import { encodeTimelapseVideo } from '../timelapseVideo'
 import type {
   GifExportOptions,
   PngExportOptions,
   SpriteSheetExportOptions,
+  TimelapseVideoExportOptions,
 } from '../components/ExportModal'
 
 export function buildIsolatedLayerDocument(
@@ -371,6 +373,50 @@ export function useExportImportController({
     )
   }
 
+  async function handleExportTimelapseVideo(opts: TimelapseVideoExportOptions): Promise<void> {
+    try {
+      await flushTimelapseQueue(documentModel.id)
+      const recorded = await loadTimelapseRecord(documentModel.id)
+      let sourceFrames: readonly TimelapseFrame[] = []
+      if (recorded !== null && recorded.frameCount > 0 && recorded.bytes.byteLength > 0) {
+        const decoded = decodeTimelapse(recorded.bytes)
+        if (decoded.ok && decoded.frames.length > 0) {
+          sourceFrames = decoded.frames
+        }
+      }
+      if (sourceFrames.length === 0) {
+        let fallback = compositeDocument(documentModel, documentModel.activeFrameId)
+        if (postProcessing.some((e) => e.enabled)) {
+          fallback = applyPostProcessingPipeline(fallback, width, height, postProcessing)
+        }
+        sourceFrames = [
+          {
+            width,
+            height,
+            rgba: new Uint8Array(fallback.buffer, fallback.byteOffset, fallback.byteLength),
+          },
+        ]
+      }
+      const encoded = encodeTimelapseVideo(
+        sourceFrames,
+        opts,
+        opts.watermark ? applyWatermarkRgba : undefined,
+      )
+      const body = new ArrayBuffer(encoded.bytes.byteLength)
+      new Uint8Array(body).set(encoded.bytes)
+      downloadBlob(
+        new Blob([body], { type: encoded.mime }),
+        exportFilename(`${documentModel.meta.title}-timelapse`, encoded.extension),
+      )
+      const formatLabel = encoded.format === 'apng' ? 'APNG' : encoded.format.toUpperCase()
+      notify(
+        `Exported timelapse ${formatLabel} (${encoded.outputFrameCount} ${encoded.outputFrameCount === 1 ? 'frame' : 'frames'} @ ${encoded.fps}fps, ${encoded.speedMultiplier}×, ${opts.scale}×)`,
+      )
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'Timelapse video export failed')
+    }
+  }
+
   function handleImportPxtlBytes(bytes: Uint8Array): void {
     setStatus(timelapseStatus(decodeTimelapse(bytes)))
   }
@@ -402,6 +448,7 @@ export function useExportImportController({
     handleImportSpriteSheet,
     handleExportProjectJson,
     handleExportPxtl,
+    handleExportTimelapseVideo,
     handleImportPxtlBytes,
     handleImportProjectJson,
   }

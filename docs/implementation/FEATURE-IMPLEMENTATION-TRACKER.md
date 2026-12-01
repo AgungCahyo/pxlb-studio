@@ -6,11 +6,11 @@
 
 | Status | Count | Share |
 | --- | ---: | ---: |
-| PENDING | 6 | 1.9% |
+| PENDING | 5 | 1.6% |
 | IN_PROGRESS | 0 | 0.0% |
 | BLOCKED | 0 | 0.0% |
 | IMPLEMENTED | 275 | 87.6% |
-| VERIFIED | 33 | 10.5% |
+| VERIFIED | 34 | 10.8% |
 | **TOTAL** | **314** | **100.0%** |
 
 ## Complete 314-Feature Tracker
@@ -327,7 +327,7 @@
 | `FIO-EXP-005` | Export Filters (Layers, Frames), Integer Size Multiplier & Animation Direction | P2 | FIO-EXP-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `FIO-EXP-006` | Export 'Only selected area' crop & 'Trimming' transparent edge crop | P2 | FIO-EXP-001, SEL-TOL-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `FIO-EXP-007` | Export 'Made with Pixquare' Artwork Info Footer & OS Share Sheet | P2 | FIO-EXP-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
-| `FIO-EXP-008` | Timelapse Video Export (24fps constant + Speed multiplier) | P1 | GAL-TLM-003, FIO-EXP-005 | PENDING | Pending | Pending |
+| `FIO-EXP-008` | Timelapse Video Export (24fps constant + Speed multiplier) | P1 | GAL-TLM-003, FIO-EXP-005 | VERIFIED | [FIO-EXP-008](docs/features/file-format/FIO-EXP-008-timelapse-video-export.md) | `timelapseVideo.test.ts`, Playwright `FIO-EXP-008` (`e2e/timelapse-export.spec.ts`) |
 | `FIO-EXP-009` | Animated Container & Video Export (GIF, APNG, MOV) | P1 | FIO-EXP-001, ANI-TAG-001 | VERIFIED | [FIO-EXP-009](docs/features/file-format/FIO-EXP-009-animated-container-export.md) | `animatedContainers.test.ts`, Playwright `FIO-EXP-009` (`e2e/animated-export.spec.ts`) |
 | `FIO-ECO-001` | URL Deep Link new-file launcher (pixquare://app.pixquare.art/new-file) | P1 | FIO-IMP-001, CLR-IMP-001 | VERIFIED | [FIO-ECO-001](docs/features/file-format/FIO-ECO-001-new-file-deep-link.md) | `deepLink.test.ts`, Playwright `FIO-ECO-001` (`e2e/deep-link.spec.ts`) |
 | `FIO-ECO-002` | Community Godot & Unity .px Importer plugins | P3 | FIO-FMT-001 | PENDING | Pending | Pending |
