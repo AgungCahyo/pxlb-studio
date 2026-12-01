@@ -23,11 +23,12 @@ import {
 } from './persistence'
 
 const DB_NAME = 'pxlb-studio-db'
-const DB_VERSION = 1
+const DB_VERSION = 2
 const STORE_PROJECTS = 'projects'
 const STORE_TRASH = 'trash'
 const STORE_RECOVERY = 'recovery'
 const STORE_META = 'meta'
+const STORE_TIMELAPSE = 'timelapse'
 const META_FOLDERS_KEY = 'gallery-folders'
 const META_BACKUPS_KEY = 'artwork-backups'
 const BACKUP_LOCAL_KEY = 'pxlb.studio.backups.v1'
@@ -70,6 +71,9 @@ function openStudioDb(): Promise<IDBDatabase | null> {
         }
         if (!db.objectStoreNames.contains(STORE_META)) {
           db.createObjectStore(STORE_META, { keyPath: 'key' })
+        }
+        if (!db.objectStoreNames.contains(STORE_TIMELAPSE)) {
+          db.createObjectStore(STORE_TIMELAPSE, { keyPath: 'projectId' })
         }
       }
       req.onsuccess = () => resolve(req.result)
@@ -325,14 +329,25 @@ export async function permanentlyDeleteFromTrashStorage(
 ): Promise<SavedProjectEntry[]> {
   const nextTrash = currentTrash.filter((item) => item.id !== id)
   const db = await openStudioDb()
-  if (db !== null) await idbDelete(db, STORE_TRASH, id)
+  if (db !== null) {
+    await idbDelete(db, STORE_TRASH, id)
+    await idbDelete(db, STORE_TIMELAPSE, id)
+  }
   writeTrashEntriesLocal(nextTrash)
   return nextTrash
 }
 
 export async function emptyTrashStorage(): Promise<SavedProjectEntry[]> {
+  const trashIds = loadTrashEntries().map((item) => item.id)
   const db = await openStudioDb()
-  if (db !== null) await idbClear(db, STORE_TRASH)
+  if (db !== null) {
+    const idbTrash = await idbGetAll<SavedProjectEntry>(db, STORE_TRASH)
+    const allTrashIds = new Set([...trashIds, ...idbTrash.map((item) => item.id)])
+    for (const id of allTrashIds) {
+      await idbDelete(db, STORE_TIMELAPSE, id)
+    }
+    await idbClear(db, STORE_TRASH)
+  }
   writeTrashEntriesLocal([])
   return []
 }
@@ -618,4 +633,61 @@ export function hasFileSyncConflict(
   const localTs = Date.parse(localUpdatedAt)
   const syncTs = Date.parse(prev.syncedAt)
   return diskLastModified > prev.lastModified && Number.isFinite(localTs) && localTs > syncTs
+}
+
+export interface RawTimelapseIdbRecord {
+  readonly projectId: string
+  readonly bytes: Uint8Array
+  readonly frameCount: number
+  readonly width: number
+  readonly height: number
+  readonly byteLength: number
+  readonly lastHash: string
+  readonly updatedAt: string
+}
+
+export async function readTimelapseIdbRecord(
+  projectId: string,
+): Promise<{ readonly available: boolean; readonly record: RawTimelapseIdbRecord | null }> {
+  const db = await openStudioDb()
+  if (db === null) return { available: false, record: null }
+  const record = await idbGet<RawTimelapseIdbRecord>(db, STORE_TIMELAPSE, projectId)
+  return { available: true, record }
+}
+
+export async function listTimelapseIdbRecords(): Promise<{
+  readonly available: boolean
+  readonly records: RawTimelapseIdbRecord[]
+}> {
+  const db = await openStudioDb()
+  if (db === null) return { available: false, records: [] }
+  try {
+    const records = await idbGetAll<RawTimelapseIdbRecord>(db, STORE_TIMELAPSE)
+    return { available: true, records }
+  } catch {
+    return { available: true, records: [] }
+  }
+}
+
+export async function writeTimelapseIdbRecord(
+  record: RawTimelapseIdbRecord,
+): Promise<{ readonly available: boolean; readonly result: StorageWriteResult }> {
+  const db = await openStudioDb()
+  if (db === null) {
+    return { available: false, result: { ok: false, quotaExceeded: false } }
+  }
+  const result = await idbPut(db, STORE_TIMELAPSE, record)
+  return { available: true, result }
+}
+
+export async function deleteTimelapseIdbRecord(projectId: string): Promise<boolean> {
+  const db = await openStudioDb()
+  if (db === null) return false
+  return idbDelete(db, STORE_TIMELAPSE, projectId)
+}
+
+export async function clearAllTimelapseIdbRecords(): Promise<boolean> {
+  const db = await openStudioDb()
+  if (db === null) return false
+  return idbClear(db, STORE_TIMELAPSE)
 }

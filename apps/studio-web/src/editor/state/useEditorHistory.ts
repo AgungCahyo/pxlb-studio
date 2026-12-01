@@ -3,6 +3,7 @@ import {
   useEffect,
   useLayoutEffect,
   useMemo,
+  useState,
   type Dispatch,
   type MutableRefObject,
   type RefObject,
@@ -86,6 +87,7 @@ export function useEditorHistory({
   const [artworkStats, setArtworkStats, artworkStatsRef] = useImmediateRefState<ArtworkStats>(
     () => normalizeArtworkStats(historyRef.current.present.document.stats),
   )
+  const [commitRevision, setCommitRevision] = useState(0)
 
   const setHistory = useCallback<Dispatch<SetStateAction<EditorHistory>>>(
     (action) => {
@@ -131,6 +133,7 @@ export function useEditorHistory({
         const docWithStats = withDocumentStats(resolved.document, latestStats)
         return commitHistory(current, { ...resolved, document: docWithStats }, label)
       })
+      setCommitRevision((r) => r + 1)
       setStatus(label)
     },
     [artworkStatsRef, setArtworkStats, setRawHistory, setStatus],
@@ -195,6 +198,7 @@ export function useEditorHistory({
     activeLayer,
     artworkStats,
     artworkStatsRef,
+    commitRevision,
     getDocumentWithStats,
     commitDocument,
     handleUndo,

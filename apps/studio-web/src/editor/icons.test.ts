@@ -3,7 +3,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_PREFS, normalizeWorkspacePrefs } from './config/workspaceDefaults'
-import { decodeZipArchive } from './formats'
+import { crc32, decodeZipArchive } from './formats'
 import {
   exportCustomIconsZip,
   importCustomIconsFromFiles,
@@ -38,11 +38,13 @@ function signature(name: IconName): string {
 function makeDeflateZipEntry(name: string, data: Uint8Array): Uint8Array {
   const nameBytes = new TextEncoder().encode(name)
   const compressed = new Uint8Array(deflateRawSync(data))
+  const crc = crc32(data)
   const local = new Uint8Array(30 + nameBytes.length + compressed.length)
   const lv = new DataView(local.buffer)
   lv.setUint32(0, 0x04034b50, true)
   lv.setUint16(4, 20, true)
   lv.setUint16(8, 8, true) // deflate method 8
+  lv.setUint32(14, crc, true)
   lv.setUint32(18, compressed.length, true)
   lv.setUint32(22, data.length, true)
   lv.setUint16(26, nameBytes.length, true)
@@ -55,6 +57,7 @@ function makeDeflateZipEntry(name: string, data: Uint8Array): Uint8Array {
   cv.setUint16(4, 20, true)
   cv.setUint16(6, 20, true)
   cv.setUint16(10, 8, true)
+  cv.setUint32(16, crc, true)
   cv.setUint32(20, compressed.length, true)
   cv.setUint32(24, data.length, true)
   cv.setUint16(28, nameBytes.length, true)
@@ -223,7 +226,7 @@ describe('UIW-THM-005 icon pack', () => {
     // Entry cap enforcement in decodeZipArchive
     expect(() =>
       decodeZipArchive(exportedZip, { maxEntries: 1 }),
-    ).toThrow(/maximum entry count/i)
+    ).toThrow(/maximum entry limit/i)
   })
 
   it('renders custom raster images inside IconPackProvider when mode is custom and falls back to SVG', () => {

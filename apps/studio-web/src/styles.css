@@ -68,9 +68,14 @@ body,
   overflow: hidden;
 }
 
+.studio {
+  font-family: var(--ui-font, "DM Sans", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif);
+}
+
 button,
 input,
-select {
+select,
+textarea {
   font: inherit;
   color: inherit;
 }
@@ -6468,6 +6473,37 @@ button:disabled {
 .gallery-backup-list button {
   min-height: 24px;
   padding: 0 8px;
+}
+
+.gallery-info-timelapse {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+  font-size: 11px;
+}
+
+.gallery-footer {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--panel-raised);
+  border-top: 2px solid var(--border);
+  font-size: 12px;
+}
+
+.gallery-timelapse-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .handy-joystick {

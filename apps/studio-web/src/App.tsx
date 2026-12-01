@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { customThemeStyle } from './editor/themeColors'
+import { customUiFontStyle } from './editor/customFont'
 import { translate, resolveStudioLocale } from './editor/locale'
 import { LocaleProvider } from './editor/localeContext'
 import {
@@ -70,6 +71,7 @@ export default function App() {
     activeLayer,
     artworkStats,
     artworkStatsRef,
+    commitRevision,
     commitDocument,
     handleUndo,
     handleRedo,
@@ -186,6 +188,9 @@ export default function App() {
     syncedFileName,
     syncConflict,
     setSyncConflict,
+    timelapseStats,
+    handleClearAllTimelapse,
+    handleClearProjectTimelapse,
     refreshStudioStorage,
     createFreshDocument,
     handleCreateDocument,
@@ -220,10 +225,12 @@ export default function App() {
     composite,
     artworkStatsRef,
     autoSave: ws.prefs.autoSave,
+    timelapseEnabled: ws.prefs.timelapseEnabled !== false,
     backupEnabled: ws.prefs.backupEnabled === true,
     backupIntervalMinutes: ws.prefs.backupIntervalMinutes ?? 15,
     backupMaxCount: ws.prefs.backupMaxCount ?? 5,
     historyPastLength: history.past.length,
+    commitRevision,
     setHistory,
     applyImmediateZoomPan,
     computeFitZoom,
@@ -915,13 +922,24 @@ export default function App() {
     typeof navigator === 'undefined' ? [] : navigator.languages,
   )
 
+  const customFontApplied =
+    ws.prefs.uiFontMode === 'custom' && ws.customUiFont !== null
+  const studioRootStyle: CSSProperties | undefined = (() => {
+    const themeVars =
+      ws.prefs.theme === 'custom' ? customThemeStyle(ws.prefs.customThemeColors) : undefined
+    const fontVars = customUiFontStyle(ws.prefs.uiFontMode, ws.customUiFont)
+    if (!themeVars && !fontVars) return undefined
+    return { ...(themeVars ?? {}), ...(fontVars ?? {}) }
+  })()
+
   return (
     <LocaleProvider locale={uiLocale}>
     <IconPackProvider mode={ws.prefs.iconPack ?? 'default'} customIcons={ws.customIcons}>
     <div
-      className={`studio theme-${ws.prefs.theme} ${ws.prefs.leftHanded ? 'left-handed' : ''} ${ws.noUiMode ? 'no-ui' : ''}`}
+      className={`studio theme-${ws.prefs.theme} ${customFontApplied ? 'custom-ui-font' : ''} ${ws.prefs.leftHanded ? 'left-handed' : ''} ${ws.noUiMode ? 'no-ui' : ''}`}
       data-testid="studio-root"
-      style={ws.prefs.theme === 'custom' ? customThemeStyle(ws.prefs.customThemeColors) : undefined}
+      data-ui-font={customFontApplied ? ws.customUiFont!.name : 'default'}
+      style={studioRootStyle}
     >
       <div
         className={`workspace layers-dock-${effectiveLayerDockPosition} ${ws.prefs.layerOnlyPanel ? 'layer-only-mode' : ''} ${timelineExpandedWidth ? 'timeline-expanded-width' : ''} ${ws.contextOpen ? '' : 'no-context'} ${ws.dockHeightCustomized ? 'dock-resized' : ''} ${ws.layersOpen ? '' : 'layers-collapsed'} ${!ws.gestureOpen && !ws.paletteOpen ? 'side-docks-collapsed' : ''}`}
@@ -1022,6 +1040,7 @@ export default function App() {
             open={ws.settingsOpen}
             prefs={ws.prefs}
             customIcons={ws.customIcons}
+            customUiFont={ws.customUiFont}
             colorMode={documentModel.colorMode}
             uniqueColorCount={uniqueColorCount}
             artworkTitle={documentModel.meta.title}
@@ -1029,6 +1048,7 @@ export default function App() {
             hasPersistedClipboard={hasPersistedClipboard}
             storageBackend={storageBackend}
             syncedFileName={syncedFileName}
+            timelapseStats={timelapseStats}
             modules={{
               gestureOpen: ws.gestureOpen,
               paletteOpen: ws.paletteOpen,
@@ -1041,6 +1061,7 @@ export default function App() {
             }}
             onUpdatePrefs={(patch) => ws.setPrefs((curr) => ({ ...curr, ...patch }))}
             onUpdateCustomIcons={ws.setCustomIcons}
+            onUpdateCustomUiFont={ws.setCustomUiFont}
             onToggleModule={(key, value) => {
               if (key === 'gestureOpen') ws.setGestureOpen(value)
               else if (key === 'paletteOpen') ws.setPaletteOpen(value)
@@ -1060,6 +1081,7 @@ export default function App() {
             onSyncProjectFile={() => void handleSyncProjectFile()}
             onSaveProjectCopy={handleSaveProjectCopy}
             onClearPersistedClipboard={clearSavedClipboard}
+            onClearTimelapseStorage={handleClearAllTimelapse}
             onOpenResizeCanvas={() => ws.setResizeDialogOpen(true)}
             onOpenGuidesGrids={() => ws.setGuidesDialogOpen(true)}
             onOpenPostProcessing={() => {
@@ -1742,6 +1764,9 @@ export default function App() {
           handleExportGif={handleExportGif}
           handleExportProjectJson={handleExportProjectJson}
           handleExportPxtl={handleExportPxtl}
+          timelapseStats={timelapseStats}
+          handleClearAllTimelapse={handleClearAllTimelapse}
+          handleClearProjectTimelapse={handleClearProjectTimelapse}
           handleImportPxtlBytes={handleImportPxtlBytes}
           handleImportProjectJson={handleImportProjectJson}
           handleExportPx={handleExportPx}

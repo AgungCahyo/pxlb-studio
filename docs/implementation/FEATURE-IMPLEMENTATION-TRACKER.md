@@ -6,11 +6,11 @@
 
 | Status | Count | Share |
 | --- | ---: | ---: |
-| PENDING | 8 | 2.5% |
+| PENDING | 6 | 1.9% |
 | IN_PROGRESS | 0 | 0.0% |
 | BLOCKED | 0 | 0.0% |
 | IMPLEMENTED | 275 | 87.6% |
-| VERIFIED | 31 | 9.9% |
+| VERIFIED | 33 | 10.5% |
 | **TOTAL** | **314** | **100.0%** |
 
 ## Complete 314-Feature Tracker
@@ -40,7 +40,7 @@
 | `UIW-THM-003` | In-app community theme downloader | P3 | UIW-THM-001 | PENDING | Pending | Pending |
 | `UIW-THM-004` | Custom UI color scheme editor | P2 | UIW-THM-001 | VERIFIED | [UIW-THM-004](docs/features/ui/themes/UIW-THM-004-custom-ui-color-scheme.md) | `themeColors.test.ts`, Playwright `UIW-THM-004` (`e2e/theme-colors.spec.ts`) |
 | `UIW-THM-005` | Custom UI icon/image pack replacement via Files app | P2 | GAL-STR-005, UIW-THM-004 | VERIFIED | [UIW-THM-005](docs/features/ui/themes/UIW-THM-005-custom-ui-icon-pack.md) | `icons.test.ts`, Playwright `UIW-THM-005` (`e2e/icon-pack.spec.ts`) |
-| `UIW-THM-006` | Custom UI font (.ttf) replacement via Files app | P2 | GAL-STR-005, UIW-THM-004 | PENDING | Pending | Pending |
+| `UIW-THM-006` | Custom UI font (.ttf) replacement via Files app | P2 | GAL-STR-005, UIW-THM-004 | VERIFIED | [UIW-THM-006](docs/features/ui/themes/UIW-THM-006-custom-ui-font.md) | `customFont.test.ts`, Playwright `UIW-THM-006` (`e2e/custom-font.spec.ts`) |
 | `UIW-THM-007` | Community theme contribution workflow | P3 | UIW-THM-003, UIW-THM-005, UIW-THM-006 | PENDING | Pending | Pending |
 | `UIW-LOC-001` | In-app UI language switcher | P2 | None | VERIFIED | [UIW-LOC-001](docs/features/ui/localization/UIW-LOC-001-language-switcher.md) | `locale.test.ts`, Playwright `UIW-LOC-001` (`e2e/language.spec.ts`) |
 | `UIW-LOC-002` | In-app User Guide shortcut | P3 | None | PENDING | Pending | Pending |
@@ -310,7 +310,7 @@
 | `GAL-STR-005` | iOS Files app integration for local misc directories & .px safety rule | P2 | GAL-STR-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `GAL-TLM-001` | Undo/Redo History stack, Optional Items filter & Clear History | P2 | None | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `GAL-TLM-002` | Per-artwork Stats tracker (Time spent, Strokes, Undos, Redos) | P1 | FIO-FMT-001 | VERIFIED | [GAL-TLM-002](docs/features/gallery/GAL-TLM-002-per-artwork-stats.md) | `validation.test.ts`, `stats.test.ts`, Playwright `GAL-TLM-002` (`editor.spec.ts:2546`) |
-| `GAL-TLM-003` | Automatic Timelapse (.pxtl) recording & Clear Timelapse Storage | P1 | FIO-FMT-002, FIO-EXP-008 | PENDING | Pending | Pending |
+| `GAL-TLM-003` | Automatic Timelapse (.pxtl) recording & Clear Timelapse Storage | P1 | FIO-FMT-005 | VERIFIED | [GAL-TLM-003](docs/features/gallery/GAL-TLM-003-automatic-timelapse-recording.md) | `timelapseStorage.test.ts`, Playwright `GAL-TLM-003` (`e2e/timelapse-recording.spec.ts`) |
 | `FIO-FMT-001` | Native .px Artwork binary specification (64-byte header, zlib frames & full models) | P2 | None | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `FIO-FMT-002` | Native .pxpc Custom Object binary format | P2 | FIO-FMT-001, FXP-GEN-006 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `FIO-FMT-003` | RAM-tiered Maximum Canvas Dimension limit (800×800 to 3000×3000) | P2 | FIO-IMP-001 | VERIFIED | [FIO-FMT-003](docs/features/file-format/FIO-FMT-003-max-canvas-dimension.md) | `canvasLimits.test.ts`, Playwright `FIO-FMT-003` (`editor.spec.ts`) |

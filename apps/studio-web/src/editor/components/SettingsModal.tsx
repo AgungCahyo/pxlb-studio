@@ -32,7 +32,7 @@ import {
 } from '../backups'
 import { resolveEffectiveLayerDockPosition } from '../config/workspaceDefaults'
 import { downloadBlob } from '../export'
-import { ICON_NAMES, Icon, type IconName } from '../icons'
+import { ICON_NAMES, Icon } from '../icons'
 import {
   exportCustomIconsZip,
   importCustomIconsFromFiles,
@@ -41,12 +41,23 @@ import {
   type CustomIconMap,
   type IconPackMode,
 } from '../iconPacks'
+import {
+  importCustomUiFontFromFile,
+  importCustomUiFontFromFiles,
+  type CustomUiFont,
+  type UiFontMode,
+} from '../customFont'
 import type { OnionSkinConfig, ToolId } from '../model'
 import {
   DEFAULT_ARTWORK_STATS,
   formatTimeSpent,
   normalizeArtworkStats,
 } from '../stats'
+import {
+  EMPTY_TIMELAPSE_STATS,
+  formatTimelapseBytes,
+  type TimelapseStorageStats,
+} from '../timelapseStorage'
 import type { SqueezeMode } from './QuickActionMenu'
 import { STUDIO_LOCALES, type MessageId, type StudioLocale } from '../locale'
 import { useStudioText } from '../localeContext'
@@ -88,12 +99,14 @@ export interface WorkspacePreferences {
   readonly theme: StudioTheme
   readonly customThemeColors?: ThemeColorTokens
   readonly iconPack?: IconPackMode
+  readonly uiFontMode?: UiFontMode
   readonly uiLanguage?: StudioLocale | null
   readonly layerPanelPosition: LayerPanelDockPosition
   readonly layerOnlyPanel: boolean
   readonly expandedWidthTimeline: boolean
   readonly leftHanded: boolean
   readonly autoSave: boolean
+  readonly timelapseEnabled?: boolean
   readonly backupEnabled?: boolean
   readonly backupIntervalMinutes?: number
   readonly backupMaxCount?: number
@@ -135,6 +148,7 @@ interface SettingsModalProps {
   readonly open: boolean
   readonly prefs: WorkspacePreferences
   readonly customIcons?: CustomIconMap
+  readonly customUiFont?: CustomUiFont | null
   readonly colorMode?: PixelColorMode
   readonly uniqueColorCount?: number
   readonly artworkTitle?: string
@@ -142,6 +156,7 @@ interface SettingsModalProps {
   readonly hasPersistedClipboard?: boolean
   readonly storageBackend?: 'indexeddb' | 'localstorage'
   readonly syncedFileName?: string | null
+  readonly timelapseStats?: TimelapseStorageStats
   readonly modules: {
     readonly gestureOpen: boolean
     readonly paletteOpen: boolean
@@ -154,6 +169,7 @@ interface SettingsModalProps {
   }
   readonly onUpdatePrefs: (patch: Partial<WorkspacePreferences>) => void
   readonly onUpdateCustomIcons?: (next: CustomIconMap) => void
+  readonly onUpdateCustomUiFont?: (next: CustomUiFont | null) => void
   readonly onToggleModule: (key: keyof SettingsModalProps['modules'], value: boolean) => void
   readonly onFlipCanvas: (direction: 'horizontal' | 'vertical') => void
   readonly onResetLayout: () => void
@@ -161,6 +177,7 @@ interface SettingsModalProps {
   readonly onSyncProjectFile?: () => void
   readonly onSaveProjectCopy?: () => void
   readonly onClearPersistedClipboard?: () => void
+  readonly onClearTimelapseStorage?: () => void
   readonly onOpenResizeCanvas?: () => void
   readonly onOpenGuidesGrids?: () => void
   readonly onOpenPostProcessing?: () => void
@@ -175,6 +192,7 @@ export function SettingsModal({
   open,
   prefs,
   customIcons = {},
+  customUiFont = null,
   colorMode = 'indexed8',
   uniqueColorCount = 0,
   artworkTitle = 'Untitled',
@@ -182,9 +200,11 @@ export function SettingsModal({
   hasPersistedClipboard = false,
   storageBackend = 'indexeddb',
   syncedFileName = null,
+  timelapseStats = EMPTY_TIMELAPSE_STATS,
   modules,
   onUpdatePrefs,
   onUpdateCustomIcons,
+  onUpdateCustomUiFont,
   onToggleModule,
   onFlipCanvas,
   onResetLayout,
@@ -192,6 +212,7 @@ export function SettingsModal({
   onSyncProjectFile,
   onSaveProjectCopy,
   onClearPersistedClipboard,
+  onClearTimelapseStorage,
   onOpenResizeCanvas,
   onOpenGuidesGrids,
   onOpenPostProcessing,
@@ -208,9 +229,12 @@ export function SettingsModal({
   const [capturingActionId, setCapturingActionId] = useState<ShortcutActionId | null>(null)
   const [iconSearch, setIconSearch] = useState('')
   const [iconPackStatus, setIconPackStatus] = useState<string | null>(null)
+  const [uiFontStatus, setUiFontStatus] = useState<string | null>(null)
   const batchIconInputRef = useRef<HTMLInputElement | null>(null)
   const folderIconInputRef = useRef<HTMLInputElement | null>(null)
   const zipIconInputRef = useRef<HTMLInputElement | null>(null)
+  const fileUiFontInputRef = useRef<HTMLInputElement | null>(null)
+  const folderUiFontInputRef = useRef<HTMLInputElement | null>(null)
 
   useEffect(() => {
     if (requestedTab != null) {
@@ -727,6 +751,112 @@ export function SettingsModal({
                 </div>
               </div>
               <label className="select-row">
+                <span>{t('settings.uiFont')}</span>
+                <select
+                  data-testid="settings-ui-font"
+                  aria-label={t('settings.uiFont')}
+                  value={prefs.uiFontMode ?? 'default'}
+                  onChange={(e) => {
+                    setUiFontStatus(null)
+                    onUpdatePrefs({ uiFontMode: e.target.value as UiFontMode })
+                  }}
+                >
+                  <option value="default">{t('settings.uiFont.default')}</option>
+                  <option value="custom">{t('settings.uiFont.custom')}</option>
+                </select>
+              </label>
+              <div className="icon-pack-section" data-testid="ui-font-section">
+                <div className="icon-pack-toolbar">
+                  <button
+                    type="button"
+                    className="mini-button"
+                    data-testid="ui-font-import-file"
+                    onClick={() => fileUiFontInputRef.current?.click()}
+                  >
+                    {t('settings.uiFont.importFile')}
+                  </button>
+                  <input
+                    ref={fileUiFontInputRef}
+                    className="hidden-input"
+                    type="file"
+                    accept=".ttf,font/ttf,application/font-sfnt,application/x-font-ttf"
+                    data-testid="ui-font-file-input"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0]
+                      e.target.value = ''
+                      if (!file) return
+                      void (async () => {
+                        try {
+                          const font = await importCustomUiFontFromFile(file)
+                          onUpdateCustomUiFont?.(font)
+                          onUpdatePrefs({ uiFontMode: 'custom' })
+                          setUiFontStatus(`${font.name} (${font.fileName})`)
+                          onNotify?.(`Applied custom UI font: ${font.name}`)
+                        } catch (err) {
+                          const message =
+                            err instanceof Error ? err.message : 'Invalid .ttf font file'
+                          setUiFontStatus(message)
+                          onNotify?.(message)
+                        }
+                      })()
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="mini-button"
+                    data-testid="ui-font-import-folder"
+                    onClick={() => folderUiFontInputRef.current?.click()}
+                  >
+                    {t('settings.uiFont.importFolder')}
+                  </button>
+                  <input
+                    ref={folderUiFontInputRef}
+                    className="hidden-input"
+                    type="file"
+                    multiple
+                    {...({ webkitdirectory: '', directory: '' } as Record<string, string>)}
+                    data-testid="ui-font-folder-input"
+                    onChange={(e) => {
+                      const files = e.target.files ? Array.from(e.target.files) : []
+                      e.target.value = ''
+                      if (files.length === 0) return
+                      void (async () => {
+                        const result = await importCustomUiFontFromFiles(files)
+                        if (result.font !== null) {
+                          onUpdateCustomUiFont?.(result.font)
+                          onUpdatePrefs({ uiFontMode: 'custom' })
+                          setUiFontStatus(`${result.font.name} (${result.font.fileName})`)
+                          onNotify?.(`Applied custom UI font: ${result.font.name}`)
+                        } else {
+                          const message = result.error ?? 'No valid .ttf font found'
+                          setUiFontStatus(message)
+                          onNotify?.(message)
+                        }
+                      })()
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="mini-button"
+                    data-testid="ui-font-reset"
+                    onClick={() => {
+                      onUpdateCustomUiFont?.(null)
+                      onUpdatePrefs({ uiFontMode: 'default' })
+                      setUiFontStatus(null)
+                      onNotify?.('Custom UI font reset')
+                    }}
+                  >
+                    {t('settings.uiFont.reset')}
+                  </button>
+                </div>
+                <p className="panel-note" data-testid="ui-font-status">
+                  {uiFontStatus ??
+                    (customUiFont !== null
+                      ? `${customUiFont.name} (${customUiFont.fileName})`
+                      : t('settings.uiFont.note'))}
+                </p>
+              </div>
+              <label className="select-row">
                 <span>{t('settings.layerPanel')}</span>
                 <select
                   data-testid="settings-layer-panel-position"
@@ -845,6 +975,37 @@ export function SettingsModal({
                 />
                 {t('settings.autoSave')}
               </label>
+              <label className="check-row">
+                <input
+                  type="checkbox"
+                  data-testid="settings-timelapse-recording"
+                  checked={prefs.timelapseEnabled !== false}
+                  onChange={(e) => onUpdatePrefs({ timelapseEnabled: e.target.checked })}
+                />
+                {t('settings.timelapseRecording')}
+              </label>
+              <div className="layer-props-section">
+                <div className="scope-row">
+                  <span>
+                    {t('settings.timelapseStorage')}
+                    <span className="artwork-stats-inline-hint tabular" data-testid="settings-timelapse-usage">
+                      {' '}
+                      ({timelapseStats.totalFrames}F &middot; {formatTimelapseBytes(timelapseStats.totalBytes)})
+                    </span>
+                  </span>
+                  {onClearTimelapseStorage ? (
+                    <button
+                      type="button"
+                      className="button"
+                      data-testid="settings-clear-timelapse"
+                      disabled={timelapseStats.totalBytes === 0}
+                      onClick={onClearTimelapseStorage}
+                    >
+                      {t('settings.timelapseClear')}
+                    </button>
+                  ) : null}
+                </div>
+              </div>
               <label className="check-row">
                 <input
                   type="checkbox"

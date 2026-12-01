@@ -88,7 +88,7 @@ describe('FIO-ECO-001 new-file deep link', () => {
       },
     })
     try {
-      const doc = createEditorDocument(8, 8, 'RecoveryTest', ['#ffffff', '#000000'], 'indexed8')
+      const { document: doc } = createEditorDocument(8, 8, 'RecoveryTest', ['#ffffff', '#000000'], 'indexed8')
       const staleGen = bumpRecoveryGeneration()
       const writePromise = writeRecoverySnapshot(doc, true, staleGen)
       const clearPromise = clearRecoverySnapshot()

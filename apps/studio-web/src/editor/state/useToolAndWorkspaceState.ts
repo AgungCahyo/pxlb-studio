@@ -27,6 +27,12 @@ import {
   type CustomIconMap,
 } from '../iconPacks'
 import {
+  loadCustomUiFont,
+  saveCustomUiFont,
+  syncCustomUiFontFace,
+  type CustomUiFont,
+} from '../customFont'
+import {
   loadCustomBrushes,
   loadCustomObjects,
   loadToolPresets,
@@ -117,6 +123,7 @@ export function useToolAndWorkspaceState() {
     normalizeWorkspacePrefs(loadWorkspacePrefs(DEFAULT_PREFS)),
   )
   const [customIcons, setCustomIcons] = useState<CustomIconMap>(() => loadCustomIcons())
+  const [customUiFont, setCustomUiFont] = useState<CustomUiFont | null>(() => loadCustomUiFont())
 
   const [newDocumentOpen, setNewDocumentOpen] = useState(false)
   const [draft, setDraft] = useState<{
@@ -331,6 +338,14 @@ export function useToolAndWorkspaceState() {
   useEffect(() => {
     saveCustomIcons(customIcons)
   }, [customIcons])
+  useEffect(() => {
+    saveCustomUiFont(customUiFont)
+  }, [customUiFont])
+  useEffect(() => {
+    void syncCustomUiFontFace(customUiFont, prefs.uiFontMode).catch(() => {
+      // Ignore font load errors on corrupted stored fonts
+    })
+  }, [customUiFont, prefs.uiFontMode])
 
   const notify = useCallback((message: string) => {
     setStatus(message)
@@ -455,6 +470,8 @@ export function useToolAndWorkspaceState() {
     prefsRef,
     customIcons,
     setCustomIcons,
+    customUiFont,
+    setCustomUiFont,
     // Dialogs & panels
     newDocumentOpen,
     setNewDocumentOpen,

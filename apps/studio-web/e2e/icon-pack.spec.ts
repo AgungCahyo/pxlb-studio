@@ -250,6 +250,8 @@ test('UIW-THM-005: custom icon pack supports image file upload, ZIP/folder impor
   )
 
   // Tileset panel rename/merge buttons use the unified Icon component and pick up edit/merge custom images
+  await page.getByTestId('add-layer-types').click()
+  await page.getByTestId('add-layer-tilemap').click()
   await page.getByTestId('additional-tools').click()
   await page.getByRole('button', { name: 'Tileset Panel' }).click()
   await expect(page.getByTestId('tileset-rename-btn').locator('img.custom-icon-image')).toHaveAttribute(
@@ -260,7 +262,7 @@ test('UIW-THM-005: custom icon pack supports image file upload, ZIP/folder impor
     'data-icon',
     'merge',
   )
-  await page.getByRole('button', { name: 'Close Tileset Panel' }).click()
+  await page.getByRole('button', { name: 'Hide tileset' }).click()
 
   // Mobile layout check with Settings icon pack toolbar
   await page.setViewportSize({ width: 390, height: 844 })

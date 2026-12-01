@@ -14,6 +14,11 @@ import {
 } from '../persistence'
 import type { ArtworkBackupSummary } from '../backups'
 import { useStudioText } from '../localeContext'
+import {
+  EMPTY_TIMELAPSE_STATS,
+  formatTimelapseBytes,
+  type TimelapseStorageStats,
+} from '../timelapseStorage'
 
 export type GallerySortKey = 'updated' | 'created' | 'name' | 'size'
 
@@ -49,6 +54,9 @@ interface GalleryOverlayProps {
   readonly onDropImageFile?: (file: File) => void
   readonly artworkBackups?: readonly ArtworkBackupSummary[]
   readonly onRestoreBackup?: (projectId: string, backupId: string) => void
+  readonly timelapseStats?: TimelapseStorageStats
+  readonly onClearTimelapseStorage?: () => void
+  readonly onClearProjectTimelapse?: (projectId: string) => void
 }
 
 interface GalleryDragSession {
@@ -105,6 +113,9 @@ export function GalleryOverlay({
   onDropImageFile,
   artworkBackups = [],
   onRestoreBackup,
+  timelapseStats = EMPTY_TIMELAPSE_STATS,
+  onClearTimelapseStorage,
+  onClearProjectTimelapse,
 }: GalleryOverlayProps) {
   const t = useStudioText()
   const [search, setSearch] = useState('')
@@ -942,6 +953,28 @@ export function GalleryOverlay({
                 <Icon name="chevron" />
               </button>
             </header>
+            {(() => {
+              const projectTimelapse = timelapseStats.byProjectId[infoProjectId]
+              return (
+                <div className="gallery-info-timelapse" data-testid="gallery-info-timelapse">
+                  <span className="tabular">
+                    {projectTimelapse !== undefined
+                      ? `Timelapse: ${projectTimelapse.frameCount}F · ${formatTimelapseBytes(projectTimelapse.byteLength)}`
+                      : t('gallery.timelapseNone')}
+                  </span>
+                  {projectTimelapse !== undefined && onClearProjectTimelapse ? (
+                    <button
+                      type="button"
+                      className="mini-button"
+                      data-testid="gallery-info-clear-timelapse"
+                      onClick={() => onClearProjectTimelapse(infoProjectId)}
+                    >
+                      Clear
+                    </button>
+                  ) : null}
+                </div>
+              )
+            })()}
             {artworkBackups.filter((item) => item.projectId === infoProjectId).length === 0 ? (
               <p className="panel-note">{t('gallery.noBackups')}</p>
             ) : (
@@ -963,6 +996,32 @@ export function GalleryOverlay({
               </ul>
             )}
           </div>
+        ) : null}
+
+        {onClearTimelapseStorage ? (
+          <footer className="gallery-footer" data-testid="gallery-timelapse-bar">
+            <div className="gallery-timelapse-summary">
+              <span>{t('gallery.timelapseUsage')}:</span>
+              <strong className="tabular" data-testid="gallery-timelapse-usage">
+                {timelapseStats.totalFrames} {timelapseStats.totalFrames === 1 ? 'frame' : 'frames'} ·{' '}
+                {formatTimelapseBytes(timelapseStats.totalBytes)}
+              </strong>
+              <span className="panel-note">
+                ({timelapseStats.projectCount}{' '}
+                {timelapseStats.projectCount === 1 ? 'artwork' : 'artworks'})
+              </span>
+            </div>
+            <button
+              type="button"
+              className="button"
+              data-testid="gallery-clear-timelapse"
+              disabled={timelapseStats.totalBytes === 0}
+              onClick={onClearTimelapseStorage}
+            >
+              <Icon name="trash" />
+              <span>{t('gallery.timelapseClear')}</span>
+            </button>
+          </footer>
         ) : null}
 
         {dragVisual !== null ? (

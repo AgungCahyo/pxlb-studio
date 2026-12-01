@@ -39,6 +39,7 @@ import {
 import { quantizeRgbaIntoCel } from '../imageDrop'
 import { deserializeDocument, serializeDocument } from '../persistence'
 import { decodeTimelapse, encodeTimelapse, timelapseStatus } from '../pxtl'
+import { flushTimelapseQueue, loadTimelapseRecord } from '../timelapseStorage'
 import type {
   GifExportOptions,
   PngExportOptions,
@@ -346,15 +347,28 @@ export function useExportImportController({
     notify('Exported .pxlb.json project backup')
   }
 
-  function handleExportPxtl(): void {
-    const raw = compositeDocument(documentModel, documentModel.activeFrameId)
-    const bytes = encodeTimelapse([
-      { width, height, rgba: new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength) },
-    ])
+  async function handleExportPxtl(): Promise<void> {
+    await flushTimelapseQueue(documentModel.id)
+    const recorded = await loadTimelapseRecord(documentModel.id)
+    let bytes: Uint8Array
+    let recordedFrames = 1
+    if (recorded !== null && recorded.frameCount > 0 && recorded.bytes.byteLength > 0) {
+      bytes = recorded.bytes
+      recordedFrames = recorded.frameCount
+    } else {
+      const raw = compositeDocument(documentModel, documentModel.activeFrameId)
+      bytes = encodeTimelapse([
+        { width, height, rgba: new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength) },
+      ])
+    }
     const body = new ArrayBuffer(bytes.byteLength)
     new Uint8Array(body).set(bytes)
     downloadBlob(new Blob([body]), exportFilename(documentModel.meta.title, 'pxtl'))
-    notify('Exported timelapse snapshot (.pxtl)')
+    notify(
+      recordedFrames > 1
+        ? `Exported recorded timelapse (${recordedFrames} frames, .pxtl)`
+        : 'Exported timelapse snapshot (.pxtl)',
+    )
   }
 
   function handleImportPxtlBytes(bytes: Uint8Array): void {

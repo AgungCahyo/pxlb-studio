@@ -31,6 +31,8 @@ import { normalizeKeyboardShortcutsPref } from './keyboardShortcuts'
 import { normalizeCustomThemeColors, normalizeStudioTheme } from '../themeColors'
 import { normalizeUiLanguage } from '../locale'
 import { normalizeIconPackMode } from '../iconPacks'
+import { normalizeUiFontMode } from '../customFont'
+import { normalizeTimelapseEnabled } from '../timelapseStorage'
 import type { IconName } from '../icons'
 import type {
   BrushMode,
@@ -278,6 +280,10 @@ export function normalizeWorkspacePrefs(prefs: WorkspacePreferences): WorkspaceP
   const languageChanged = normalizedUiLanguage !== prefs.uiLanguage
   const normalizedIconPack = normalizeIconPackMode(prefs.iconPack)
   const iconPackChanged = normalizedIconPack !== prefs.iconPack
+  const normalizedUiFontMode = normalizeUiFontMode(prefs.uiFontMode)
+  const uiFontModeChanged = normalizedUiFontMode !== prefs.uiFontMode
+  const normalizedTimelapseEnabled = normalizeTimelapseEnabled(prefs.timelapseEnabled)
+  const sameTimelapseEnabled = normalizedTimelapseEnabled === (prefs.timelapseEnabled ?? true)
   const currentShortcuts = prefs.keyboardShortcuts ?? {}
   const sameShortcuts =
     Object.keys(normalizedShortcuts).length === Object.keys(currentShortcuts).length &&
@@ -295,10 +301,12 @@ export function normalizeWorkspacePrefs(prefs: WorkspacePreferences): WorkspaceP
     sameJoystickResetAfter &&
     sameJoystickPosition &&
     sameBackup &&
+    sameTimelapseEnabled &&
     !themeChanged &&
     !colorsChanged &&
     !languageChanged &&
-    !iconPackChanged
+    !iconPackChanged &&
+    !uiFontModeChanged
   ) {
     return prefs
   }
@@ -314,11 +322,15 @@ export function normalizeWorkspacePrefs(prefs: WorkspacePreferences): WorkspaceP
     ...(iconPackChanged && normalizedIconPack !== undefined
       ? { iconPack: normalizedIconPack }
       : {}),
+    ...(uiFontModeChanged && normalizedUiFontMode !== undefined
+      ? { uiFontMode: normalizedUiFontMode }
+      : {}),
     layerPanelPosition: normalizedPos,
     layerOnlyPanel: normalizedLayerOnly,
     expandedWidthTimeline: normalizedExpandedWidth,
     quickShapeHoldLine: normalizedQuickShapeHoldLine,
     indicesStartAtZero: normalizedIndicesStartAtZero,
+    timelapseEnabled: normalizedTimelapseEnabled,
     keyboardShortcuts: normalizedShortcuts,
     joystickSlots: normalizedJoystickSlots,
     joystickResetAfter: normalizedJoystickResetAfter,
@@ -337,6 +349,7 @@ export const DEFAULT_PREFS: WorkspacePreferences = {
   expandedWidthTimeline: false,
   leftHanded: false,
   autoSave: true,
+  timelapseEnabled: true,
   backupEnabled: false,
   backupIntervalMinutes: DEFAULT_BACKUP_INTERVAL_MINUTES,
   backupMaxCount: DEFAULT_BACKUP_MAX_COUNT,

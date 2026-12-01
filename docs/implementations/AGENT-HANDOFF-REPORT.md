@@ -1,9 +1,9 @@
 # PXLB Studio — Agent Handoff Report
 
 **Report Date:** 2026-11-30  
-**Latest verified feature:** `UIW-THM-005`  
-**Latest session:** `UIW-THM-005` pixel icon pack. `UIW-LOC-001` remains verified.  
-**Audit Scope:** Read-only repository verification prior to resuming feature implementation.  
+**Latest verified feature:** `GAL-TLM-003`  
+**Latest session:** Implemented and verified `GAL-TLM-003` (*Automatic Timelapse (.pxtl) recording & Clear Timelapse Storage*).  
+**Audit Scope:** Repository checkpoint verification and single-feature continuation.  
 **Rule Applied:** Documented claims are explicitly separated from independently verified facts observed in source code, configuration, and command runs.
 
 ---
@@ -12,7 +12,7 @@
 
 ### Documented Claims
 1. **Foundation (`M0`–`M2.0-R1`)**: Core packages `@pxlb/document` and `@pxlb/engine` implement the immutable `ProjectDocument`, `PixelBuffer` (with `Indexed8` and `RGBA8`), `WorkingPixelBuffer` region operations, `Indexed8 ↔ RGBA8` conversion, linked-cel copy-on-write unlinking, and boundary enforcement (`README.md`, `SYSTEM_ARCHITECTURE.md`, `M2_0_EDITOR.md`).
-2. **Post-M2 Feature Expansion & Parity Sprint**: `docs/implementation/FEATURE-IMPLEMENTATION-TRACKER.md` lists **314** Pixquare-parity features, currently reconciled to **275 `IMPLEMENTED`**, **31 `VERIFIED`**, **8 `PENDING`**, **0 `IN_PROGRESS`**, **0 `BLOCKED`**. Latest verified feature is `UIW-THM-005`.
+2. **Post-M2 Feature Expansion & Parity Sprint**: `docs/implementation/FEATURE-IMPLEMENTATION-TRACKER.md` lists **314** Pixquare-parity features, currently reconciled to **275 `IMPLEMENTED`**, **33 `VERIFIED`**, **6 `PENDING`**, **0 `IN_PROGRESS`**, **0 `BLOCKED`**. Latest verified feature is `GAL-TLM-003`.
 3. **`App.tsx` Modular Refactoring**: `docs/architecture/APP-TSX-REFACTORING-PLAN.md` proposed a 6-wave extraction of the 9,459-line `App.tsx` monolith into typed config, utils, state hooks, controllers, interaction hooks, and workspace components.
 4. **Panel Interaction Bugfix**: `docs/bugfix/PANEL-INTERACTION-BUGFIX-REPORT.md` documents fixes for draggable panel close buttons, independent bottom-dock panel expansion, and expanded-panel pointer hit-testing (`FloatingPanels.tsx`, `ColorPickerModal.tsx`, `HandyJoystick.tsx`, `TimelinePanel.tsx`, `styles.css`, `e2e/panel-interactions.spec.ts`).
 
@@ -604,3 +604,27 @@ Files: `icons.tsx`, `icons.test.ts`, `styles.css`, `e2e/icon-pack.spec.ts`, `doc
 `npm run typecheck` passed. `npm test` passed: 43 files, 292 tests. `e2e/icon-pack.spec.ts` passed, including desktop, small desktop, tablet, phone portrait, and phone landscape. `npm run build` passed. Full Playwright was 105 passed and 5 failed: `TIL-IMP-002`, `CLR-ORG-002`, `GAL-TLM-002`, `FIO-FMT-003`, and the text-selection touch drag. Those five were already outside this icon work.
 
 Tracker: `UIW-THM-005` is `VERIFIED`. Counts are 275 `IMPLEMENTED`, 31 `VERIFIED`, 8 `PENDING`. Next eligible `P2` feature is `UIW-THM-006`.
+
+## AH. Baseline Stabilization & UIW-THM-006 Custom UI Font (.ttf) (2026-11-30)
+
+Prior to implementing `UIW-THM-006`, baseline checks uncovered broken TypeScript, unit-test, and E2E assertions across recent theme/locale additions (`SettingsModal.tsx` unused `IconName` import, missing `settings.iconPack.{importFolder,importZip,exportZip}` translations in `locale.ts`, `exactOptionalPropertyTypes` issue on `fetch` in `pixquareTools.ts`, `createEditorDocument` destructuring in `deepLink.test.ts`, missing `crc32` + entry-limit regex in `icons.test.ts`, Indonesian string mismatches on `settings.tab.keyboard`/`settings.canvas.pixelGrid`/`status.zoom` in `locale.ts`, and missing tilemap layer setup / `'Hide tileset'` label in `e2e/icon-pack.spec.ts`). All baseline regressions were resolved cleanly.
+
+Implemented **`UIW-THM-006`** (*Custom UI font (.ttf) replacement via Files app*):
+- `customFont.ts`: `.ttf`/sfnt magic-byte validation (`0x00010000`, `true`, `OTTO`), safe path filtering (`isSafeFontEntryPath` rejecting traversal/absolute/metadata entries and prioritizing `Pixquare/themes/Custom/font/*.ttf`), 3 MB file size cap, `FontFace.load()` validation, race-guarded `syncCustomUiFontFace` under isolated family `'PXLB-Custom-UI-Font'`, `localStorage` persistence (`pxlb.studio.customUiFont.v1`), and `--ui-font` token helper (`customUiFontStyle`).
+- `SettingsModal.tsx`, `App.tsx`, `styles.css`, `workspaceDefaults.ts`, `useToolAndWorkspaceState.ts`, `locale.ts`: General settings **UI font** mode selector (`Default` / `Custom`), **Import .ttf...**, **Import folder...**, **Reset custom font**, full 14-language localization, `.studio` CSS `--ui-font` inheritance, and full isolation from Text tool custom fonts (`AdditionalToolsModal.tsx`) and custom icon packs (`UIW-THM-005`).
+
+Verification: `npm run check` passed (**49 test files / 344 tests passed**, `tsc` 0 errors, `guard:boundaries` 0 violations), `npm run build` passed, and Playwright E2E (`e2e/custom-font.spec.ts`, `e2e/icon-pack.spec.ts`, `e2e/language.spec.ts`, `e2e/theme-colors.spec.ts`) passed (**5/5**).
+
+Tracker: `UIW-THM-006` is `VERIFIED`. Counts are **275 `IMPLEMENTED`**, **32 `VERIFIED`**, **7 `PENDING`**. All remaining `P2` features with satisfied dependencies in `FEATURE-IMPLEMENTATION-TRACKER.md` should be checked before selecting the next `P3` feature (such as `UIW-THM-007` once `UIW-THM-003` is completed, or `UIW-LOC-002`).
+
+## AI. GAL-TLM-003 Automatic Timelapse (.pxtl) Recording & Clear Timelapse Storage (2026-11-30)
+
+Implemented **`GAL-TLM-003`** (*Automatic Timelapse (.pxtl) recording & Clear Timelapse Storage*, Priority `P1`):
+- `storage.ts`: Upgraded IndexedDB `pxlb-studio-db` to `DB_VERSION = 2` with `STORE_TIMELAPSE = 'timelapse'` (`keyPath: 'projectId'`), raw CRUD helpers, quota-error propagation, and timelapse cleanup inside `permanentlyDeleteFromTrashStorage` / `emptyTrashStorage`.
+- `timelapseStorage.ts`: Incremental frame append using `encodeTimelapseFrame` / `appendTimelapseFrame`, visual hash deduplication (`hashRgbaComposite`), safety caps (`5000` frames / `32 MiB`), serialized `enqueueTimelapseCapture` / `flushTimelapseQueue` with stale-epoch guards, session eligibility exclusion (`isTimelapseSessionEligible`) for `.ase`/`.aseprite`/`.psd`, and in-memory fallback when IndexedDB is unavailable.
+- `useEditorHistory.ts` & `useStorageAndFileSync.ts`: Added monotonic `commitRevision` (commits only, excluding undo/redo/playback/load) and active-frame-only capture (`compositeDocument(documentModel, documentModel.activeFrameId)`) so onion-skin overlays are excluded.
+- `SettingsModal.tsx`, `GalleryOverlay.tsx`, `ExportModal.tsx`, `useExportImportController.ts`, `workspaceDefaults.ts`, `locale.ts`, `SecondaryToolsModalStack.tsx`, `App.tsx`, `styles.css`: Exposed Settings → General toggle & storage readout (`settings-timelapse-recording`, `settings-timelapse-usage`, `settings-clear-timelapse`), Gallery footer storage bar + **Clear Timelapse Storage** (`gallery-timelapse-usage`, `gallery-clear-timelapse`), per-artwork timelapse readout & clear inside Artwork Info (`gallery-info-timelapse`, `gallery-info-clear-timelapse`), Export Studio `.pxtl` recorded stream metadata + multi-frame export (with 1-frame snapshot fallback), and 14-language localization.
+
+Verification: `npm run check` passed (**50 test files / 349 tests passed**, `tsc` 0 errors, `guard:boundaries` 0 violations), `npm run build` passed, `e2e/timelapse-recording.spec.ts` (`GAL-TLM-003`) passed (**1/1**), and `e2e/editor.spec.ts` (`GAL-TLM-002`, `GAL-STR-003`, `FIO-FMT-005`) passed (**3/3**).
+
+Tracker: `GAL-TLM-003` is `VERIFIED`. Counts are **275 `IMPLEMENTED`**, **33 `VERIFIED`**, **6 `PENDING`**. `FIO-EXP-008` (*Timelapse Video Export (24fps constant + Speed multiplier)*, P1) now has its dependencies (`GAL-TLM-003`, `FIO-EXP-005`) satisfied and is the next eligible P1 feature.

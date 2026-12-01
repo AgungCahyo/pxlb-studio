@@ -11,6 +11,7 @@ import type { ArtworkStats, PixelColorMode, ProjectDocument } from '@pxlb/docume
 import { createHistory, type EditorHistory } from '../history'
 import {
   PALETTE_PRESETS,
+  compositeDocument,
   createEditorDocument,
   type EditorSelection,
   type Point,
@@ -72,6 +73,16 @@ import {
   encodeAsepriteBytes,
   encodePsdBytes,
 } from '../formats'
+import {
+  EMPTY_TIMELAPSE_STATS,
+  clearAllTimelapseRecordings,
+  deleteTimelapseRecording,
+  enqueueTimelapseCapture,
+  isTimelapseSessionEligible,
+  listTimelapseStorageStats,
+  type ExternalSourceFormat,
+  type TimelapseStorageStats,
+} from '../timelapseStorage'
 
 export interface SyncConflictState {
   readonly filename: string
@@ -91,10 +102,12 @@ export interface UseStorageAndFileSyncParams {
   readonly composite: Uint8ClampedArray
   readonly artworkStatsRef?: MutableRefObject<ArtworkStats>
   readonly autoSave: boolean
+  readonly timelapseEnabled?: boolean
   readonly backupEnabled: boolean
   readonly backupIntervalMinutes: number
   readonly backupMaxCount: number
   readonly historyPastLength: number
+  readonly commitRevision?: number
   readonly setHistory: Dispatch<SetStateAction<EditorHistory>>
   readonly applyImmediateZoomPan: (nextZoom: number, nextPan: Point, nextRot?: number) => void
   readonly computeFitZoom: (w: number, h: number) => number
@@ -155,10 +168,12 @@ export function useStorageAndFileSync({
   composite,
   artworkStatsRef,
   autoSave,
+  timelapseEnabled = true,
   backupEnabled,
   backupIntervalMinutes,
   backupMaxCount,
   historyPastLength,
+  commitRevision = 0,
   setHistory,
   applyImmediateZoomPan,
   computeFitZoom,
@@ -194,7 +209,10 @@ export function useStorageAndFileSync({
   const [recoveryCandidate, setRecoveryCandidate] = useState<RecoverySnapshotRecord | null>(null)
   const [syncedFileName, setSyncedFileName] = useState<string | null>(null)
   const [syncConflict, setSyncConflict] = useState<SyncConflictState | null>(null)
+  const [timelapseStats, setTimelapseStats] = useState<TimelapseStorageStats>(EMPTY_TIMELAPSE_STATS)
 
+  const externalSourceFormatRef = useRef<ExternalSourceFormat>(null)
+  const lastTimelapseRevisionRef = useRef(0)
   const syncedFileHandleRef = useRef<FileSystemFileHandle | null>(null)
   const galleryEntriesRef = useRef(galleryEntries)
   useEffect(() => {
@@ -248,6 +266,9 @@ export function useStorageAndFileSync({
       if (!deepLinkSuppressRecovery && res.recovery !== null && res.recovery.dirty) {
         setRecoveryCandidate(res.recovery)
       }
+      void listTimelapseStorageStats().then((stats) => {
+        if (active) setTimelapseStats(stats)
+      })
     })
     return () => {
       active = false
@@ -336,12 +357,31 @@ export function useStorageAndFileSync({
     return () => window.clearInterval(timer)
   }, [artworkStatsRef, backupEnabled, backupIntervalMinutes, backupMaxCount, notify])
 
+  useEffect(() => {
+    if (commitRevision <= 0 || commitRevision === lastTimelapseRevisionRef.current) return
+    lastTimelapseRevisionRef.current = commitRevision
+    if (!isTimelapseSessionEligible(timelapseEnabled, externalSourceFormatRef.current)) return
+    const raw = compositeDocument(documentModel, documentModel.activeFrameId)
+    void enqueueTimelapseCapture(documentModel.id, {
+      width: documentModel.canvas.width,
+      height: documentModel.canvas.height,
+      rgba: new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength),
+    }).then((res) => {
+      if (res.recorded) {
+        void listTimelapseStorageStats().then(setTimelapseStats)
+      } else if (res.quotaExceeded) {
+        notify('Timelapse storage full — clear timelapse storage to free space')
+      }
+    })
+  }, [commitRevision, documentModel, notify, timelapseEnabled])
+
   const refreshStudioStorage = useCallback(() => {
     void initStudioStorage().then((res) => {
       setStorageBackend(res.backend)
       if (res.gallery.length > 0) setGalleryEntries(res.gallery)
       if (res.trash.length > 0) setTrashEntries(res.trash)
       setGalleryFolders(res.folders)
+      void listTimelapseStorageStats().then(setTimelapseStats)
     })
   }, [])
 
@@ -374,6 +414,7 @@ export function useStorageAndFileSync({
       setStatus(error instanceof Error ? error.message : canvasLimitMessage(maxEdge))
       return
     }
+    externalSourceFormatRef.current = null
     setHistory(createHistory(created))
     applyImmediateZoomPan(computeFitZoom(nextWidth, nextHeight), { x: 0, y: 0 })
     setPointer(null)
@@ -526,6 +567,7 @@ export function useStorageAndFileSync({
 
   function handleSaveProject(): void {
     cancelPendingRecoveryTimers()
+    externalSourceFormatRef.current = null
     const targetDoc = docWithLiveStats()
     void saveProjectToStudioStorage(
       targetDoc,
@@ -557,6 +599,7 @@ export function useStorageAndFileSync({
     }
     const fallbackLayer = doc.rootLayerIds[doc.rootLayerIds.length - 1] ?? doc.rootLayerIds[0]
     if (fallbackLayer === undefined) return
+    externalSourceFormatRef.current = null
     setHistory(createHistory({ document: doc, activeLayerId: fallbackLayer }))
     applyImmediateZoomPan(computeFitZoom(doc.canvas.width, doc.canvas.height), { x: 0, y: 0 })
     setSelection(null)
@@ -572,12 +615,17 @@ export function useStorageAndFileSync({
     notify(`Opened "${doc.meta.title}"`)
   }
 
-  function handleOpenLoadedDocument(imported: ProjectDocument, sourceLabel: string): void {
+  function handleOpenLoadedDocument(
+    imported: ProjectDocument,
+    sourceLabel: string,
+    options?: { readonly externalSourceFormat?: ExternalSourceFormat },
+  ): void {
     abortActiveDeepLinkFetch()
     cancelPendingRecoveryTimers()
     const fallbackLayer =
       imported.rootLayerIds[imported.rootLayerIds.length - 1] ?? imported.rootLayerIds[0]
     if (fallbackLayer === undefined) return
+    externalSourceFormatRef.current = options?.externalSourceFormat ?? null
     setHistory(createHistory({ document: imported, activeLayerId: fallbackLayer }))
     applyImmediateZoomPan(computeFitZoom(imported.canvas.width, imported.canvas.height), {
       x: 0,
@@ -619,6 +667,7 @@ export function useStorageAndFileSync({
 
   function handleExportPx(): void {
     try {
+      externalSourceFormatRef.current = null
       const targetDoc = docWithLiveStats()
       const bytes = encodePxBinary(targetDoc)
       const blob = new Blob(
@@ -636,13 +685,16 @@ export function useStorageAndFileSync({
     try {
       const lower = fileName.toLowerCase()
       const titleHint = fileName.replace(/\.[^.]+$/, '') || 'Imported'
-      const doc =
-        lower.endsWith('.ase') || lower.endsWith('.aseprite')
-          ? decodeAsepriteDocument(bytes, titleHint)
-          : lower.endsWith('.psd')
-            ? decodePsdDocument(bytes, titleHint)
-            : decodePxBinary(bytes, fileName)
-      handleOpenLoadedDocument(doc, fileName)
+      const isAse = lower.endsWith('.ase') || lower.endsWith('.aseprite')
+      const isPsd = lower.endsWith('.psd')
+      const doc = isAse
+        ? decodeAsepriteDocument(bytes, titleHint)
+        : isPsd
+          ? decodePsdDocument(bytes, titleHint)
+          : decodePxBinary(bytes, fileName)
+      handleOpenLoadedDocument(doc, fileName, {
+        externalSourceFormat: isAse ? 'aseprite' : isPsd ? 'psd' : null,
+      })
     } catch (error) {
       notify(error instanceof Error ? error.message : 'Invalid project file')
     }
@@ -861,6 +913,7 @@ export function useStorageAndFileSync({
   function handlePermanentDeleteTrashProject(id: string): void {
     void permanentlyDeleteFromTrashStorage(id, trashEntries).then((next) => {
       setTrashEntries(next)
+      void listTimelapseStorageStats().then(setTimelapseStats)
       notify('Permanently deleted artwork')
     })
   }
@@ -868,7 +921,22 @@ export function useStorageAndFileSync({
   function handleEmptyTrashProjects(): void {
     void emptyTrashStorage().then((next) => {
       setTrashEntries(next)
+      void listTimelapseStorageStats().then(setTimelapseStats)
       notify('Emptied Trash')
+    })
+  }
+
+  function handleClearAllTimelapse(): void {
+    void clearAllTimelapseRecordings().then((stats) => {
+      setTimelapseStats(stats)
+      notify('Cleared timelapse storage')
+    })
+  }
+
+  function handleClearProjectTimelapse(projectId: string): void {
+    void deleteTimelapseRecording(projectId).then((stats) => {
+      setTimelapseStats(stats)
+      notify('Cleared artwork timelapse recording')
     })
   }
 
@@ -955,6 +1023,9 @@ export function useStorageAndFileSync({
     syncedFileName,
     syncConflict,
     setSyncConflict,
+    timelapseStats,
+    handleClearAllTimelapse,
+    handleClearProjectTimelapse,
     refreshStudioStorage,
     createFreshDocument,
     handleCreateDocument,

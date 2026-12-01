@@ -10,6 +10,7 @@ import type {
 } from '../export'
 import type { EditorSelection } from '../model'
 import { useStudioText } from '../localeContext'
+import { formatTimelapseBytes } from '../timelapseStorage'
 
 export interface PngExportOptions {
   readonly scale: number
@@ -53,7 +54,9 @@ interface ExportModalProps {
   readonly onExportGif: (opts: GifExportOptions) => void
   readonly onExportProjectJson: () => void
   readonly onImportProjectJson: (jsonText: string) => void
-  readonly onExportPxtl?: () => void
+  readonly onExportPxtl?: () => Promise<void> | void
+  readonly timelapseFrameCount?: number
+  readonly timelapseByteLength?: number
   readonly onImportPxtlBytes?: (bytes: Uint8Array) => void
   readonly onExportPx?: () => void
   readonly onExportAseprite?: () => void
@@ -77,6 +80,8 @@ export function ExportModal({
   onExportProjectJson,
   onImportProjectJson,
   onExportPxtl,
+  timelapseFrameCount = 0,
+  timelapseByteLength = 0,
   onImportPxtlBytes,
   onExportPx,
   onExportAseprite,
@@ -591,17 +596,26 @@ export function ExportModal({
                 </button>
               ) : null}
               {onExportPxtl ? (
-                <button
-                  type="button"
-                  className="full-width-btn"
-                  data-testid="export-pxtl-btn"
-                  onClick={() => {
-                    onExportPxtl()
-                    onClose()
-                  }}
-                >
-                  Download .pxtl timelapse snapshot
-                </button>
+                <>
+                  <button
+                    type="button"
+                    className="full-width-btn"
+                    data-testid="export-pxtl-btn"
+                    onClick={() => {
+                      void onExportPxtl()
+                      onClose()
+                    }}
+                  >
+                    {timelapseFrameCount > 0
+                      ? 'Download .pxtl timelapse recording'
+                      : 'Download .pxtl timelapse snapshot'}
+                  </button>
+                  <p className="panel-note tabular" data-testid="export-pxtl-meta">
+                    {timelapseFrameCount > 0
+                      ? `Recorded stream: ${timelapseFrameCount} ${timelapseFrameCount === 1 ? 'frame' : 'frames'} · ${formatTimelapseBytes(timelapseByteLength)}`
+                      : 'No automatic frames stored yet — exports current 1-frame canvas snapshot.'}
+                  </p>
+                </>
               ) : null}
               {onImportPxtlBytes ? (
                 <button

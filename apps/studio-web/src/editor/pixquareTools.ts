@@ -1022,9 +1022,10 @@ export async function fetchLospecPalette(
   }
   const curated = CURATED_LOSPEC_PALETTES.find((p) => p.slug === slug)
   try {
-    const res = await fetch(`https://lospec.com/palette-list/${encodeURIComponent(slug)}.json`, {
-      signal,
-    })
+    const res = await fetch(
+      `https://lospec.com/palette-list/${encodeURIComponent(slug)}.json`,
+      signal ? { signal } : undefined,
+    )
     if (signal?.aborted) {
       throw new DOMException('Lospec fetch aborted', 'AbortError')
     }

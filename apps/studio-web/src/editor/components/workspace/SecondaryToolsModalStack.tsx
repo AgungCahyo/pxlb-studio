@@ -121,6 +121,7 @@ import { HandyJoystick, type JoystickQuickAction } from '../HandyJoystick'
 import type { WorkspacePreferences } from '../SettingsModal'
 import type { GalleryFolder, SavedProjectEntry } from '../../persistence'
 import type { ArtworkBackupSummary } from '../../backups'
+import type { TimelapseStorageStats } from '../../timelapseStorage'
 import type { MoveSessionState } from '../../interaction/usePointerAndGestureController'
 
 type ExportModalComponentProps = ComponentProps<typeof ExportModal>
@@ -337,7 +338,10 @@ export interface SecondaryToolsModalStackProps {
   readonly handleExportSpriteSheet: ExportModalComponentProps['onExportSpriteSheet']
   readonly handleExportGif: ExportModalComponentProps['onExportGif']
   readonly handleExportProjectJson: ExportModalComponentProps['onExportProjectJson']
-  readonly handleExportPxtl: () => void
+  readonly handleExportPxtl: () => Promise<void> | void
+  readonly timelapseStats?: TimelapseStorageStats
+  readonly handleClearAllTimelapse?: () => void
+  readonly handleClearProjectTimelapse?: (projectId: string) => void
   readonly handleImportPxtlBytes: (bytes: Uint8Array) => void
   readonly handleImportProjectJson: ExportModalComponentProps['onImportProjectJson']
   readonly handleExportPx: NonNullable<ExportModalComponentProps['onExportPx']>
@@ -483,6 +487,9 @@ export function SecondaryToolsModalStack({
   handleExportGif,
   handleExportProjectJson,
   handleExportPxtl,
+  timelapseStats,
+  handleClearAllTimelapse,
+  handleClearProjectTimelapse,
   handleImportPxtlBytes,
   handleImportProjectJson,
   handleExportPx,
@@ -633,6 +640,13 @@ export function SecondaryToolsModalStack({
         onOpenProject={handleOpenSavedProject}
         artworkBackups={artworkBackupSummaries}
         onRestoreBackup={handleRestoreArtworkBackup}
+        {...(timelapseStats !== undefined ? { timelapseStats } : {})}
+        {...(handleClearAllTimelapse !== undefined
+          ? { onClearTimelapseStorage: handleClearAllTimelapse }
+          : {})}
+        {...(handleClearProjectTimelapse !== undefined
+          ? { onClearProjectTimelapse: handleClearProjectTimelapse }
+          : {})}
         onDeleteProject={handleDeleteGalleryProject}
         onDuplicateProject={handleDuplicateGalleryProject}
         onRenameProject={handleRenameGalleryProject}
@@ -657,6 +671,8 @@ export function SecondaryToolsModalStack({
         onExportGif={handleExportGif}
         onExportProjectJson={handleExportProjectJson}
         onExportPxtl={handleExportPxtl}
+        timelapseFrameCount={timelapseStats?.byProjectId[documentModel.id]?.frameCount ?? 0}
+        timelapseByteLength={timelapseStats?.byProjectId[documentModel.id]?.byteLength ?? 0}
         onImportPxtlBytes={handleImportPxtlBytes}
         onImportProjectJson={handleImportProjectJson}
         onExportPx={handleExportPx}
