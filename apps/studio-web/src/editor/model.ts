@@ -321,27 +321,42 @@ export function clampZoom(zoom: number): number {
   return Math.round(clamped * 1000) / 1000
 }
 
+export type NewDocumentBackground =
+  | { readonly kind: 'solid'; readonly color: string }
+  | { readonly kind: 'transparent' }
+
 export function createEditorDocument(
   width = 32,
   height = 32,
   title = 'Untitled',
   paletteColors: readonly string[] = STUDIO_PALETTE,
   colorMode: PixelColorMode = 'indexed8',
+  background?: NewDocumentBackground,
 ): EditorSnapshot {
+  const effectivePalette =
+    colorMode === 'indexed8' && background?.kind === 'solid'
+      ? [background.color, ...paletteColors.slice(1)]
+      : [...paletteColors]
   let document = createDocument({
     width,
     height,
     title,
     colorMode,
-    paletteColors: [...paletteColors],
+    paletteColors: effectivePalette,
   })
   const baseId = document.rootLayerIds[0]
   if (baseId === undefined) throw new Error('Document has no base layer')
   document = renameLayer(document, baseId, 'Base')
-  if (colorMode === 'rgba8') {
+  if (background?.kind === 'transparent') {
+    if (colorMode === 'indexed8') {
+      document = setLayerVisibility(document, baseId, false)
+    }
+  } else if (colorMode === 'rgba8') {
     const baseCel = findCel(document, baseId, document.activeFrameId)
     if (baseCel !== null) {
-      const paper = hexToRgb(document.palette.colors[0] ?? '#ffffff')
+      const paperHex =
+        background?.kind === 'solid' ? background.color : (document.palette.colors[0] ?? '#ffffff')
+      const paper = hexToRgb(paperHex)
       const working = createWorkingFromImmutable(baseCel.buffer)
       for (let p = 0; p < width * height; p += 1) {
         writeRgbaPixel(working, p, { r: paper.r, g: paper.g, b: paper.b, a: 255 })

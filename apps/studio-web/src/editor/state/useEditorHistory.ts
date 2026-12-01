@@ -75,15 +75,17 @@ export interface UseEditorHistoryOptions {
   readonly setStatus: (message: string) => void
   readonly notify: (message: string) => void
   readonly trackTimeActive?: boolean
+  readonly initialSnapshot?: EditorSnapshot
 }
 
 export function useEditorHistory({
   setStatus,
   notify,
   trackTimeActive = true,
+  initialSnapshot,
 }: UseEditorHistoryOptions) {
   const [history, setRawHistory, historyRef] = useSyncedState<EditorHistory>(() =>
-    createHistory(createEditorDocument(32, 32, 'Untitled')),
+    createHistory(initialSnapshot ?? createEditorDocument(32, 32, 'Untitled')),
   )
   const [artworkStats, setArtworkStats, artworkStatsRef] = useImmediateRefState<ArtworkStats>(
     () => normalizeArtworkStats(historyRef.current.present.document.stats),
@@ -228,6 +230,7 @@ export interface UseEditorCanvasRendererOptions {
   readonly postProcessingRef: MutableRefObject<PostProcessEffect[]>
   readonly previewPlaying: boolean
   readonly previewFrameIdx: number
+  readonly editorActive?: boolean
 }
 
 export function useEditorCanvasRenderer({
@@ -251,6 +254,7 @@ export function useEditorCanvasRenderer({
   postProcessingRef,
   previewPlaying,
   previewFrameIdx,
+  editorActive = true,
 }: UseEditorCanvasRendererOptions) {
   const composite = useMemo(() => {
     const base = compositeWithOnionSkin(documentModel, prefs.onionSkin)
@@ -342,6 +346,7 @@ export function useEditorCanvasRenderer({
     customGrid,
     isometricGrid,
     perspectiveGuides,
+    editorActive,
   ])
 
   return {

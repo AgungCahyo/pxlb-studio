@@ -131,4 +131,30 @@ describe('community session lifecycle', () => {
     expect(await adoptCommunitySearch('', '')).toBeNull()
     expect(loadCommunitySession()).toBeNull()
   })
+
+  it('reuses the in-flight nonce exchange across StrictMode double mounts', async () => {
+    const location = installBrowser()
+    const fetchMock = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          user: { id: 'user-2', username: 'strict', displayName: 'Strict User', avatarUrl: null, role: 'member' },
+          accessToken: 'access-strict',
+          refreshToken: 'refresh-strict',
+          expiresAt: Date.now() + 60_000,
+          epoch: 4,
+        }),
+        { status: 200 },
+      ),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const first = adoptCommunitySearch(location.search, `#pxlb_nonce=${NONCE}`)
+    // Second mount runs after replaceState already cleared location.hash
+    const second = adoptCommunitySearch(location.search, location.hash)
+
+    const [firstResult, secondResult] = await Promise.all([first, second])
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(firstResult?.user.displayName).toBe('Strict User')
+    expect(secondResult?.user.displayName).toBe('Strict User')
+  })
 })

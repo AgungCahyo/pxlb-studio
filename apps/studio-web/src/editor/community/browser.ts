@@ -94,29 +94,44 @@ export async function currentCommunitySession(): Promise<CommunitySession | null
   return current
 }
 
+let pendingNonceExchange: Promise<CommunitySession | null> | null = null
+
 export async function adoptCommunitySearch(search: string, hash = ''): Promise<CommunitySession | null> {
   const nonce = readHandoffNonce(hash)
   const loggedOut = readLoggedOut(search)
   replaceCommunitySearch()
   if (loggedOut) {
+    pendingNonceExchange = null
     storeCommunitySession(null)
     return null
   }
   if (!nonce) {
+    if (pendingNonceExchange !== null) {
+      return pendingNonceExchange
+    }
     const existing = loadCommunitySession()
     if (!existing) return null
     const current = await sessionStillCurrent(existing)
     storeCommunitySession(current)
     return current
   }
-  try {
-    const session = await exchangeHandoffNonce(nonce)
-    storeCommunitySession(session)
-    return session
-  } catch {
-    storeCommunitySession(null)
-    return null
-  }
+  const task = (async (): Promise<CommunitySession | null> => {
+    try {
+      const session = await exchangeHandoffNonce(nonce)
+      storeCommunitySession(session)
+      return session
+    } catch {
+      storeCommunitySession(null)
+      return null
+    }
+  })()
+  pendingNonceExchange = task
+  task.finally(() => {
+    if (pendingNonceExchange === task) {
+      pendingNonceExchange = null
+    }
+  })
+  return task
 }
 
 export function replaceCommunitySearch(): void {

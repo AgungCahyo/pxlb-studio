@@ -9,8 +9,8 @@
 | PENDING | 4 | 1.3% |
 | IN_PROGRESS | 0 | 0.0% |
 | BLOCKED | 0 | 0.0% |
-| IMPLEMENTED | 275 | 87.6% |
-| VERIFIED | 35 | 11.1% |
+| IMPLEMENTED | 274 | 87.3% |
+| VERIFIED | 36 | 11.5% |
 | **TOTAL** | **314** | **100.0%** |
 
 ## Complete 314-Feature Tracker
@@ -316,7 +316,7 @@
 | `FIO-FMT-003` | RAM-tiered Maximum Canvas Dimension limit (800×800 to 3000×3000) | P2 | FIO-IMP-001 | VERIFIED | [FIO-FMT-003](docs/features/file-format/FIO-FMT-003-max-canvas-dimension.md) | `canvasLimits.test.ts`, Playwright `FIO-FMT-003` (`editor.spec.ts`) |
 | `FIO-FMT-004` | Dynamic Max Cels memory safety guard (< 10% device RAM) | P2 | FIO-FMT-003, ANI-FRM-003, LYR-ORG-002 | VERIFIED | [FIO-FMT-004](docs/features/file-format/FIO-FMT-004-cel-memory-guard.md) | `canvasLimits.test.ts`, Playwright `FIO-FMT-004` (`editor.spec.ts`) |
 | `FIO-FMT-005` | Native .pxtl Timelapse streaming binary format | P1 | FIO-FMT-001 | VERIFIED | [FIO-FMT-005](docs/features/file-format/FIO-FMT-005-pxtl-timelapse.md) | `pxtl.test.ts`, Playwright `FIO-FMT-005` (`editor.spec.ts`) |
-| `FIO-IMP-001` | Create New Empty Artwork modal (Name, Dimensions, Presets, Color mode, Palette) | P2 | CLR-MOD-001, FIO-FMT-003 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
+| `FIO-IMP-001` | Create New Empty Artwork modal (Name, Dimensions, Presets, Color mode, Palette) | P2 | CLR-MOD-001, FIO-FMT-003 | VERIFIED | [FIO-IMP-001](docs/features/file-format/FIO-IMP-001-create-new-artwork.md) | `numericDraft.test.ts`, `production-workflow.spec.ts` (`CreateProjectPage`), `editor.spec.ts:213` |
 | `FIO-IMP-002` | Import Artwork from Photos, Files & Clipboard (.px, PNG/JPG, GIF) | P2 | GAL-BRW-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `FIO-IMP-003` | Direct native .aseprite/.ase & .psd editing vs .px conversion | P2 | FIO-IMP-002, GAL-STR-002, GAL-STR-003 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `FIO-IMP-004` | Import Sprite Sheet slicer (grid parameters -> 100ms animated frames) | P2 | ANI-FRM-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |

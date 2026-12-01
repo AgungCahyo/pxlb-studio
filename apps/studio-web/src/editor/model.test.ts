@@ -1677,6 +1677,74 @@ describe('Pixquare studio engine capabilities', () => {
     const keys = chained.map((p) => `${p.x},${p.y}`)
     expect(new Set(keys).size).toBe(chained.length)
   })
+
+  it('supports solid custom color and transparent canvas backgrounds on creation for indexed8 and rgba8', () => {
+    const indexedSolid = createEditorDocument(
+      8,
+      8,
+      'Solid Indexed',
+      ['#ffffff', '#000000'],
+      'indexed8',
+      { kind: 'solid', color: '#ff00aa' },
+    )
+    expect(indexedSolid.document.palette.colors[0]).toBe('#ff00aa')
+    expect(pixelAt(compositeDocument(indexedSolid.document), 8, 0, 0)).toEqual({
+      r: 255,
+      g: 0,
+      b: 170,
+      a: 255,
+    })
+
+    const indexedTransparent = createEditorDocument(
+      8,
+      8,
+      'Transparent Indexed',
+      ['#ffffff', '#000000'],
+      'indexed8',
+      { kind: 'transparent' },
+    )
+    const indexedBaseId = indexedTransparent.document.rootLayerIds[0]!
+    expect(indexedTransparent.document.layers[indexedBaseId]?.visible).toBe(false)
+    expect(pixelAt(compositeDocument(indexedTransparent.document), 8, 0, 0)).toEqual({
+      r: 0,
+      g: 0,
+      b: 0,
+      a: 0,
+    })
+
+    const rgbaSolid = createEditorDocument(
+      8,
+      8,
+      'Solid RGBA',
+      ['#ffffff', '#000000'],
+      'rgba8',
+      { kind: 'solid', color: '#ff00aa' },
+    )
+    expect(pixelAt(compositeDocument(rgbaSolid.document), 8, 3, 4)).toEqual({
+      r: 255,
+      g: 0,
+      b: 170,
+      a: 255,
+    })
+
+    const rgbaTransparent = createEditorDocument(
+      8,
+      8,
+      'Transparent RGBA',
+      ['#ffffff', '#000000'],
+      'rgba8',
+      { kind: 'transparent' },
+    )
+    const rgbaBaseId = rgbaTransparent.document.rootLayerIds[0]!
+    expect(rgbaTransparent.document.layers[rgbaBaseId]?.visible).toBe(true)
+    expect(pixelAt(compositeDocument(rgbaTransparent.document), 8, 3, 4)).toEqual({
+      r: 0,
+      g: 0,
+      b: 0,
+      a: 0,
+    })
+  })
 })
+
 
 

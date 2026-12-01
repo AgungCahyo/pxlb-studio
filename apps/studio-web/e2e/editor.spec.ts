@@ -1816,12 +1816,13 @@ test.describe('expectation interface shell', () => {
     await page.getByTestId('tileset-add-empty').click()
     await expect(page.getByTestId('tileset-tile-1')).toContainText('#1')
 
-    // 5. Wait for auto-save cycle (900ms) to clear recovery snapshot, then verify persistence across reload
+    // 5. Wait for auto-save cycle (900ms) to persist the 2-frame project, then verify persistence across reload
     await page.waitForTimeout(1200)
     await page.reload()
     await page.getByTestId('frame-tab-0').waitFor({ state: 'visible' })
     await expect(page.getByTestId('frame-tab-0')).toHaveText('0')
-    await expect(page.getByTestId('timeline-frame-counter')).toHaveText('F0/1')
+    await expect(page.getByTestId('frame-tab-1')).toHaveText('1')
+    await expect(page.getByTestId('timeline-frame-counter')).toHaveText('F0/2')
 
     // 6. Toggle back off -> reverts cleanly to 1-based indexing
     await page.getByTestId('settings').click()
@@ -1831,7 +1832,8 @@ test.describe('expectation interface shell', () => {
     await page.getByRole('button', { name: 'Close settings' }).click()
 
     await expect(page.getByTestId('frame-tab-0')).toHaveText('1')
-    await expect(page.getByTestId('timeline-frame-counter')).toHaveText('F1/1')
+    await expect(page.getByTestId('frame-tab-1')).toHaveText('2')
+    await expect(page.getByTestId('timeline-frame-counter')).toHaveText('F1/2')
   })
 
   test('TIL-TLS-003: multi-tile selection stamps sequentially in Order mode and varies in Random mode across Tile Brush and Tile Bucket', async ({
@@ -2480,10 +2482,8 @@ test.describe('expectation interface shell', () => {
     await expect(page.locator('.gallery-card')).toHaveCount(0)
     await expect(folderCard).toContainText('1 item')
 
-    // 3. Reload page and verify folder + artwork assignment persist in IndexedDB
+    // 3. Reload page on /dashboard and verify folder + artwork assignment persist in IndexedDB
     await page.reload()
-    await page.getByTestId('editor-canvas').waitFor({ state: 'visible' })
-    await page.getByTestId('back').click()
     await expect(page.getByTestId('gallery-overlay')).toBeVisible()
 
     const reloadedFolder = page.getByTestId(`gallery-folder-${folderId!}`)
@@ -2920,7 +2920,10 @@ test.describe('expectation interface shell', () => {
 
   test('community bridge offers PXLB sign-in without changing the canvas', async ({ page }) => {
     await openEditor(page)
-    await expect(page.getByTestId('community-home')).toHaveAttribute('href', /127\.0\.0\.1:3001/)
+    await expect(page.getByTestId('community-home')).toHaveAttribute(
+      'href',
+      /https?:\/\/(?:127\.0\.0\.1:3001|pxlb\.fun)/,
+    )
     await expect(page.getByTestId('community-login')).toBeVisible()
     await expect(page.getByTestId('status-size')).toContainText('CANVAS 32 × 32')
   })

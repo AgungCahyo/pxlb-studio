@@ -9,7 +9,7 @@ test('FIO-ECO-001: /new-file creates the named canvas and leaves the path', asyn
   await expect(page.getByTestId('document-title')).toHaveText('Link Study')
   await expect(page.getByTestId('status-size')).toContainText('CANVAS 16 × 24')
   await expect(page.getByTestId('status-message')).toContainText('New 16×24 RGBA document')
-  await expect(page).toHaveURL(/\/$/)
+  await expect(page).toHaveURL(/\/editor(?:\?project=.+)?$/)
   expect(page.url()).not.toContain('new-file')
 
   await page.getByTestId('active-color').fill('#e5484d')
@@ -43,9 +43,14 @@ test('FIO-ECO-001: a bad size stays on the default canvas', async ({ page }) => 
 
 test('FIO-ECO-001: a normal page query does not create a file', async ({ page }) => {
   await openEditor(page)
-  await page.goto('/?name=Nope&width=16&height=16&colorDepth=0')
+  await page.goto('/editor?name=Nope&width=16&height=16&colorDepth=0')
+  await expect(page.getByTestId('editor-canvas')).toBeVisible()
   await expect(page.getByTestId('document-title')).toHaveText('Untitled')
   await expect(page.getByTestId('status-size')).toContainText('CANVAS 32 × 32')
+
+  await page.goto('/?name=Nope&width=16&height=16&colorDepth=0')
+  await expect(page.getByTestId('studio-landing-page')).toBeVisible()
+  await expect(page.getByTestId('editor-canvas')).toHaveCount(0)
 })
 
 test('FIO-ECO-001: /new-file suppresses crash recovery modal and cancels slow Lospec if user draws first', async ({

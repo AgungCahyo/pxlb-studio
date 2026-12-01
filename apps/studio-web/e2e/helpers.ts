@@ -7,6 +7,24 @@ export interface CanvasSize {
 
 export async function openEditor(page: Page): Promise<void> {
   await page.goto('/')
+  await expect(page.getByTestId('studio-landing-page')).toBeVisible()
+  await page.getByTestId('landing-start-creating').click()
+
+  const onboarding = page.getByTestId('onboarding-modal')
+  const dashboard = page.getByTestId('studio-dashboard-page')
+  await Promise.race([
+    onboarding.waitFor({ state: 'visible' }),
+    dashboard.waitFor({ state: 'visible' }),
+  ])
+  if (await onboarding.isVisible()) {
+    await page.getByTestId('onboarding-continue-guest').click()
+    await page.getByTestId('onboarding-finish').click()
+  }
+
+  await expect(dashboard).toBeVisible()
+  await page.getByTestId('dashboard-create-project').click()
+  await expect(page.getByTestId('create-project-page')).toBeVisible()
+  await page.getByTestId('create-project-submit').click()
   await expect(page.getByTestId('editor-canvas')).toBeVisible()
 }
 

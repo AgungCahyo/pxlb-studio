@@ -6,6 +6,7 @@ import { createDocumentFromImageFile, importImageFileAsLayer } from '../imageDro
 import { compositeDocument, type EditorSelection, type EditorSnapshot, type Point } from '../model'
 import { saveProjectToGallery, type SavedProjectEntry } from '../persistence'
 import { translateActive } from '../locale'
+import { editorPathForProject, navigateTo } from '../routing'
 
 export interface UseReferenceBoardControllerParams {
   readonly documentModel: ProjectDocument
@@ -98,6 +99,7 @@ export function useReferenceBoardController({
         )
         setSelection(null)
         setGalleryOpen(false)
+        navigateTo(editorPathForProject(snap.document.id))
         notify(translateActive('msg.importedProject', { title: snap.document.meta.title }))
       })
     },

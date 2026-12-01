@@ -1002,6 +1002,7 @@ export function SettingsModal({
               <label className="check-row">
                 <input
                   type="checkbox"
+                  data-testid="settings-auto-save"
                   checked={prefs.autoSave}
                   onChange={(e) => onUpdatePrefs({ autoSave: e.target.checked })}
                 />

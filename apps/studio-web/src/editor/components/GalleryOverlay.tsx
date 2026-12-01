@@ -29,6 +29,8 @@ export type GallerySortKey = 'updated' | 'created' | 'name' | 'size'
 
 interface GalleryOverlayProps {
   readonly open: boolean
+  readonly embedded?: boolean
+  readonly hasActiveCanvas?: boolean
   readonly entries: readonly SavedProjectEntry[]
   readonly trashEntries?: readonly SavedProjectEntry[]
   readonly folders?: readonly GalleryFolder[]
@@ -105,6 +107,8 @@ const SIZE_PRESETS = [
 
 export function GalleryOverlay({
   open,
+  embedded = false,
+  hasActiveCanvas = true,
   entries,
   trashEntries = [],
   folders = [],
@@ -397,11 +401,13 @@ export function GalleryOverlay({
 
   return (
     <div
-      className="gallery-backdrop"
-      role="dialog"
+      className={embedded ? 'gallery-backdrop gallery-embedded' : 'gallery-backdrop'}
+      role={embedded ? 'region' : 'dialog'}
       aria-label={t('gallery.extra.windowAria')}
       data-testid="gallery-overlay"
-      onPointerDown={(e) => e.stopPropagation()}
+      onPointerDown={(e) => {
+        if (!embedded) e.stopPropagation()
+      }}
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes('Files')) {
           e.preventDefault()
@@ -427,10 +433,12 @@ export function GalleryOverlay({
       >
         <header className="gallery-header">
           <div className="gallery-title-row">
-            <button type="button" className="button" onClick={onClose}>
-              <Icon name="back" />
-              <span>{t('gallery.canvas')}</span>
-            </button>
+            {!embedded || hasActiveCanvas ? (
+              <button type="button" className="button" onClick={onClose}>
+                <Icon name="back" />
+                <span>{t('gallery.canvas')}</span>
+              </button>
+            ) : null}
             <h2>{showTrash ? t('gallery.trashTitle') : t('gallery.title')}</h2>
           </div>
           <div className="gallery-controls">

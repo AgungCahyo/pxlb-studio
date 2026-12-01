@@ -60,11 +60,8 @@ test('GAL-TLM-003: automatic .pxtl recording across strokes, persistence on relo
   await expect(page.getByTestId('gallery-overlay')).toBeVisible()
   await expect(page.getByTestId('gallery-timelapse-usage')).toContainText('4 frames')
 
-  // Reload and confirm timelapse storage survived in IndexedDB
+  // Reload on /dashboard and confirm timelapse storage survived in IndexedDB
   await page.reload()
-  await expect(page.getByTestId('editor-canvas')).toBeVisible()
-
-  await page.getByTestId('back').click()
   const gallery = page.getByTestId('gallery-overlay')
   await expect(gallery).toBeVisible()
   await expect(page.getByTestId('gallery-timelapse-usage')).toContainText('4 frames')

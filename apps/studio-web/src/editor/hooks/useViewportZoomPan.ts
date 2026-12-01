@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type Dispatch,
@@ -64,6 +65,7 @@ export interface UseViewportZoomPanParams {
   readonly setPan: Dispatch<SetStateAction<Point>>
   readonly setCanvasRotation: Dispatch<SetStateAction<number>>
   readonly notify: (message: string) => void
+  readonly editorActive?: boolean
 }
 
 /** Single source of truth for the canvas surface transform (also used by the React render). */
@@ -95,6 +97,7 @@ export function useViewportZoomPan({
   setPan,
   setCanvasRotation,
   notify,
+  editorActive = true,
 }: UseViewportZoomPanParams) {
   const [viewportSize, setViewportSize] = useState<{ width: number; height: number }>({
     width: 0,
@@ -105,6 +108,7 @@ export function useViewportZoomPan({
 
   // P0-4: Track live viewport size for PreviewWindow SyncCenter reticle
   useEffect(() => {
+    if (!editorActive) return
     const el = viewportRef.current
     if (el === null || typeof ResizeObserver === 'undefined') return
     const updateSize = () => {
@@ -115,7 +119,7 @@ export function useViewportZoomPan({
     const obs = new ResizeObserver(updateSize)
     obs.observe(el)
     return () => obs.disconnect()
-  }, [viewportRef])
+  }, [viewportRef, editorActive])
 
   const applySurfaceTransform = useCallback(
     (
@@ -197,14 +201,19 @@ export function useViewportZoomPan({
     }
   }, [])
 
-  useEffect(() => {
+  const wasEditorActiveRef = useRef(false)
+  useLayoutEffect(() => {
+    if (!editorActive) {
+      wasEditorActiveRef.current = false
+      return
+    }
+    if (wasEditorActiveRef.current) return
+    wasEditorActiveRef.current = true
     const fitted = computeFitZoom(width, height)
     if (fitted < zoomRef.current) {
       applyImmediateZoomPan(fitted, { x: 0, y: 0 })
     }
-    // Only adjust on initial mount if viewport is narrower/shorter than initial default fitZoom.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [editorActive, width, height, computeFitZoom, applyImmediateZoomPan, zoomRef])
 
   const zoomAt = useCallback(
     (localX: number, localY: number, factor: number) => {
@@ -262,6 +271,7 @@ export function useViewportZoomPan({
   )
 
   useEffect(() => {
+    if (!editorActive) return
     const viewport = viewportRef.current
     if (viewport === null) return
     const onWheel = (event: WheelEvent): void => {
@@ -273,7 +283,7 @@ export function useViewportZoomPan({
     }
     viewport.addEventListener('wheel', onWheel, { passive: false })
     return () => viewport.removeEventListener('wheel', onWheel)
-  }, [viewportRef, zoomAt])
+  }, [viewportRef, zoomAt, editorActive])
 
   const focusPixel = useCallback(
     (pixelX: number, pixelY: number): void => {

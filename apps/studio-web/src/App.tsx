@@ -60,6 +60,24 @@ import {
   computeActiveTilesetTiles,
   SecondaryToolsModalStack,
 } from './editor/components/workspace/SecondaryToolsModalStack'
+import { useCommunityBridge } from './editor/community/useCommunityBridge'
+import { parseNewFileDeepLink } from './editor/deepLink'
+import { loadActiveDraftSession, loadOnboardingState, saveActiveDraftSession } from './editor/onboarding'
+import { deserializeDocument, loadGalleryEntries, serializeDocument } from './editor/persistence'
+import {
+  ROUTE_EVENT,
+  editorPathForProject,
+  isPublicLegalRoute,
+  navigateTo,
+  readEditorProjectId,
+  resolveStudioRoute,
+} from './editor/routing'
+import { LegalPage } from './editor/components/pages/LegalPages'
+import { StudioLandingPage } from './editor/components/pages/StudioLandingPage'
+import { OnboardingModal } from './editor/components/pages/OnboardingModal'
+import { StudioDashboardPage } from './editor/components/pages/StudioDashboardPage'
+import { CreateProjectPage } from './editor/components/pages/CreateProjectPage'
+import { createEditorDocument, type EditorSnapshot } from './editor/model'
 
 const TOOL_MESSAGE_IDS: Record<ToolId, MessageId> = {
   move: 'tool.move',
@@ -102,6 +120,65 @@ export default function App() {
     ws.prefs.uiLanguage,
     typeof navigator === 'undefined' ? [] : navigator.languages,
   )
+  const community = useCommunityBridge()
+
+  const [locationKey, setLocationKey] = useState(() =>
+    typeof window === 'undefined' ? '/' : `${window.location.pathname}${window.location.search}`,
+  )
+  useEffect(() => {
+    const syncRoute = () => {
+      setLocationKey(`${window.location.pathname}${window.location.search}`)
+    }
+    window.addEventListener('popstate', syncRoute)
+    window.addEventListener(ROUTE_EVENT, syncRoute)
+    return () => {
+      window.removeEventListener('popstate', syncRoute)
+      window.removeEventListener(ROUTE_EVENT, syncRoute)
+    }
+  }, [])
+
+  const route = useMemo(() => {
+    const pathname = typeof window === 'undefined' ? '/' : window.location.pathname
+    return resolveStudioRoute(pathname)
+  }, [locationKey])
+
+  const requestedProjectId = useMemo(() => {
+    const search = typeof window === 'undefined' ? '' : window.location.search
+    return readEditorProjectId(search)
+  }, [locationKey])
+
+  const [onboardingOpen, setOnboardingOpen] = useState(false)
+  const [unsavedChangesOpen, setUnsavedChangesOpen] = useState(false)
+
+  const initialSnapshot = useMemo<EditorSnapshot | undefined>(() => {
+    if (typeof window === 'undefined') return undefined
+    if (resolveStudioRoute(window.location.pathname) !== 'editor') return undefined
+    if (parseNewFileDeepLink(window.location.href).kind !== 'absent') return undefined
+    const requestedId = readEditorProjectId(window.location.search)
+    const draft = loadActiveDraftSession()
+    if (draft !== null && (requestedId === null || draft.projectId === requestedId)) {
+      const parsed = deserializeDocument(draft.documentJson)
+      if (parsed !== null) {
+        const layerId = parsed.rootLayerIds[parsed.rootLayerIds.length - 1] ?? parsed.rootLayerIds[0]
+        if (layerId !== undefined) {
+          return { document: parsed, activeLayerId: layerId }
+        }
+      }
+    }
+    if (requestedId !== null) {
+      const saved = loadGalleryEntries().find((item) => item.id === requestedId)
+      if (saved !== undefined) {
+        const parsed = deserializeDocument(saved.documentJson)
+        if (parsed !== null) {
+          const layerId = parsed.rootLayerIds[parsed.rootLayerIds.length - 1] ?? parsed.rootLayerIds[0]
+          if (layerId !== undefined) {
+            return { document: parsed, activeLayerId: layerId }
+          }
+        }
+      }
+    }
+    return createEditorDocument(32, 32, 'Untitled')
+  }, [])
 
   const {
     history,
@@ -121,7 +198,8 @@ export default function App() {
   } = useEditorHistory({
     setStatus: ws.setStatus,
     notify: ws.notify,
-    trackTimeActive: !ws.galleryOpen && !ws.newDocumentOpen,
+    trackTimeActive: route === 'editor' && !ws.galleryOpen && !ws.newDocumentOpen,
+    ...(initialSnapshot !== undefined ? { initialSnapshot } : {}),
   })
 
   const {
@@ -189,6 +267,7 @@ export default function App() {
     postProcessingRef: ws.postProcessingRef,
     previewPlaying,
     previewFrameIdx,
+    editorActive: route === 'editor',
   })
 
   const {
@@ -215,6 +294,7 @@ export default function App() {
     setPan: ws.setPan,
     setCanvasRotation: ws.setCanvasRotation,
     notify: ws.notify,
+    editorActive: route === 'editor',
   })
 
   const {
@@ -225,6 +305,9 @@ export default function App() {
     activeGalleryFolderId,
     setActiveGalleryFolderId,
     storageBackend,
+    storageInitialized,
+    deepLinkActive,
+    lastSavedSignature,
     storageQuotaError,
     setStorageQuotaError,
     recoveryCandidate,
@@ -985,6 +1068,59 @@ export default function App() {
     />
   )
 
+  const currentDocSignature = `${documentModel.id}:${history.past.length}:${commitRevision}`
+  const hasUnsavedChanges =
+    route === 'editor' && history.past.length > 0 && currentDocSignature !== lastSavedSignature
+
+  useEffect(() => {
+    if (route !== 'editor') return
+    if (parseNewFileDeepLink(window.location.href).kind !== 'absent') return
+    saveActiveDraftSession({
+      projectId: documentModel.id,
+      documentJson: serializeDocument(documentModel),
+      updatedAt: documentModel.meta.updatedAt,
+      dirty: hasUnsavedChanges,
+    })
+  }, [route, documentModel, hasUnsavedChanges])
+
+  useEffect(() => {
+    if (route !== 'editor' || !hasUnsavedChanges) return
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault()
+      event.returnValue = ''
+    }
+    window.addEventListener('beforeunload', handleBeforeUnload)
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload)
+  }, [route, hasUnsavedChanges])
+
+  useEffect(() => {
+    if (route !== 'editor' || !storageInitialized) return
+    if (deepLinkActive || parseNewFileDeepLink(window.location.href).kind !== 'absent') return
+    if (requestedProjectId !== null) {
+      if (documentModel.id === requestedProjectId) return
+      const matchingEntry = galleryEntries.find((entry) => entry.id === requestedProjectId)
+      if (matchingEntry !== undefined) {
+        handleOpenSavedProject(matchingEntry)
+        return
+      }
+      navigateTo('/dashboard', { replace: true })
+      return
+    }
+    const activeDraft = loadActiveDraftSession()
+    if (activeDraft !== null && activeDraft.projectId === documentModel.id) {
+      navigateTo(editorPathForProject(documentModel.id), { replace: true })
+      return
+    }
+    navigateTo('/dashboard', { replace: true })
+  }, [
+    route,
+    storageInitialized,
+    deepLinkActive,
+    requestedProjectId,
+    documentModel.id,
+    galleryEntries,
+  ])
+
   const customFontApplied =
     ws.prefs.uiFontMode === 'custom' && ws.customUiFont !== null
   const studioRootStyle: CSSProperties | undefined = (() => {
@@ -994,6 +1130,232 @@ export default function App() {
     if (!themeVars && !fontVars) return undefined
     return { ...(themeVars ?? {}), ...(fontVars ?? {}) }
   })()
+
+  const activeDraftSession = loadActiveDraftSession()
+  const mostRecentEntry =
+    galleryEntries.length > 0
+      ? [...galleryEntries].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0]
+      : undefined
+  const hasActiveDraft =
+    activeDraftSession !== null && activeDraftSession.projectId === documentModel.id
+  const hasContinueTarget = hasActiveDraft || mostRecentEntry !== undefined
+  const continueProjectTitle = hasActiveDraft
+    ? documentModel.meta.title
+    : (mostRecentEntry?.title ?? documentModel.meta.title)
+  const continueProjectId = hasActiveDraft
+    ? documentModel.id
+    : (mostRecentEntry?.id ?? documentModel.id)
+
+  const handleContinueEditingFromDashboard = () => {
+    if (hasActiveDraft) {
+      navigateTo(editorPathForProject(documentModel.id))
+      return
+    }
+    if (mostRecentEntry !== undefined) {
+      handleOpenSavedProject(mostRecentEntry)
+    }
+  }
+
+  const handleRequestLeaveEditor = () => {
+    if (!ws.prefs.autoSave && hasUnsavedChanges) {
+      setUnsavedChangesOpen(true)
+      return
+    }
+    if (ws.prefs.autoSave && history.past.length > 0) {
+      flushAutoSaveProject()
+    }
+    refreshStudioStorage()
+    navigateTo('/dashboard')
+  }
+
+  const startCreatingFromLanding = () => {
+    const onboarding = loadOnboardingState()
+    if (onboarding?.completed) {
+      navigateTo('/dashboard')
+      return
+    }
+    setOnboardingOpen(true)
+  }
+
+  if (isPublicLegalRoute(route)) {
+    return (
+      <LocaleProvider locale={uiLocale}>
+        <IconPackProvider mode={ws.prefs.iconPack ?? 'default'} customIcons={ws.customIcons}>
+          <div
+            className={`studio theme-${ws.prefs.theme} ${customFontApplied ? 'custom-ui-font' : ''}`}
+            data-testid="studio-root"
+            style={studioRootStyle}
+          >
+            <LegalPage
+              route={route}
+              locale={uiLocale}
+              communityUrl={community.homeUrl}
+            />
+          </div>
+        </IconPackProvider>
+      </LocaleProvider>
+    )
+  }
+
+  if (route === 'landing') {
+    return (
+      <LocaleProvider locale={uiLocale}>
+        <IconPackProvider mode={ws.prefs.iconPack ?? 'default'} customIcons={ws.customIcons}>
+          <div
+            className={`studio theme-${ws.prefs.theme} ${customFontApplied ? 'custom-ui-font' : ''}`}
+            data-testid="studio-root"
+            style={studioRootStyle}
+          >
+            <StudioLandingPage
+              locale={uiLocale}
+              communitySession={community.session}
+              communityHomeUrl={community.homeUrl}
+              communityLoginUrl={community.loginUrl}
+              onLogoutCommunity={community.logout}
+              onStartCreating={startCreatingFromLanding}
+              savedProjectCount={galleryEntries.length}
+            />
+            <OnboardingModal
+              open={onboardingOpen}
+              locale={uiLocale}
+              communitySession={community.session}
+              communityLoginUrl={community.loginUrl}
+              initialStorageLocation={ws.prefs.storageLocation ?? 'device'}
+              onSelectStorageLocation={(next) =>
+                ws.setPrefs((curr) => ({ ...curr, storageLocation: next }))
+              }
+              onComplete={() => {
+                setOnboardingOpen(false)
+                navigateTo('/dashboard')
+              }}
+              onClose={() => setOnboardingOpen(false)}
+            />
+          </div>
+        </IconPackProvider>
+      </LocaleProvider>
+    )
+  }
+
+  if (route === 'new-project') {
+    return (
+      <LocaleProvider locale={uiLocale}>
+        <IconPackProvider mode={ws.prefs.iconPack ?? 'default'} customIcons={ws.customIcons}>
+          <div
+            className={`studio theme-${ws.prefs.theme} ${customFontApplied ? 'custom-ui-font' : ''}`}
+            data-testid="studio-root"
+            style={studioRootStyle}
+          >
+            <CreateProjectPage
+              locale={uiLocale}
+              communityUrl={community.homeUrl}
+              onCreateProject={(config) => {
+                createFreshDocument(
+                  config.title,
+                  config.width,
+                  config.height,
+                  config.paletteKey,
+                  config.colorMode,
+                  undefined,
+                  {
+                    background: config.background,
+                    navigateToEditor: true,
+                  },
+                )
+              }}
+            />
+          </div>
+        </IconPackProvider>
+      </LocaleProvider>
+    )
+  }
+
+  if (route === 'dashboard') {
+    return (
+      <LocaleProvider locale={uiLocale}>
+        <IconPackProvider mode={ws.prefs.iconPack ?? 'default'} customIcons={ws.customIcons}>
+          <div
+            className={`studio theme-${ws.prefs.theme} ${customFontApplied ? 'custom-ui-font' : ''}`}
+            data-testid="studio-root"
+            style={studioRootStyle}
+          >
+            <StudioDashboardPage
+              locale={uiLocale}
+              communitySession={community.session}
+              communityHomeUrl={community.homeUrl}
+              communityLoginUrl={community.loginUrl}
+              onLogoutCommunity={community.logout}
+              entries={galleryEntries}
+              trashEntries={trashEntries}
+              folders={galleryFolders}
+              activeFolderId={activeGalleryFolderId}
+              activeDocumentId={documentModel.id}
+              hasContinueTarget={hasContinueTarget}
+              continueProjectTitle={continueProjectTitle}
+              continueProjectId={continueProjectId}
+              storageBackend={storageBackend}
+              storageLocation={ws.prefs.storageLocation ?? 'device'}
+              driveNeedsAuth={driveNeedsAuth}
+              driveUserEmail={driveUserEmail}
+              driveSyncStatus={driveSyncStatus}
+              driveSigningIn={driveSigningIn}
+              syncMetaByProject={syncMetaByProject}
+              cloudConflictProjectId={cloudSyncConflict?.projectId ?? null}
+              artworkBackups={artworkBackupSummaries}
+              timelapseStats={timelapseStats}
+              onChangeFolder={setActiveGalleryFolderId}
+              onCreateFolder={handleCreateGalleryFolder}
+              onRenameFolder={handleRenameGalleryFolder}
+              onDeleteFolder={handleDeleteGalleryFolder}
+              onMoveProjectToFolder={handleMoveProjectToFolder}
+              onMoveFolder={handleMoveGalleryFolder}
+              onOpenProject={handleOpenSavedProject}
+              onContinueEditing={handleContinueEditingFromDashboard}
+              onDeleteProject={handleDeleteGalleryProject}
+              onDuplicateProject={handleDuplicateGalleryProject}
+              onRenameProject={handleRenameGalleryProject}
+              onRestoreTrash={handleRestoreTrashProject}
+              onPermanentDeleteTrash={handlePermanentDeleteTrashProject}
+              onEmptyTrash={handleEmptyTrashProjects}
+              onQuickCreateNew={(t, w, h, p, cm) => {
+                createFreshDocument(t, w, h, p, cm ?? 'indexed8', undefined, {
+                  navigateToEditor: true,
+                })
+              }}
+              onOpenProjectFile={handleOpenProjectFile}
+              onDropImageFile={handleDropImageAsArtwork}
+              onRestoreBackup={handleRestoreArtworkBackup}
+              onClearTimelapseStorage={handleClearAllTimelapse}
+              onClearProjectTimelapse={handleClearProjectTimelapse}
+              onChangeStorageLocation={(next) =>
+                ws.setPrefs((curr) => ({ ...curr, storageLocation: next }))
+              }
+              onSignInDrive={() => void handleSignInDrive()}
+              onSignOutDrive={() => void handleSignOutDrive()}
+              onSyncDriveNow={() => void handleSyncDriveNow()}
+            />
+            <WorkspaceModals
+              referenceInputRef={ws.referenceInputRef}
+              refLayerInputRef={ws.refLayerInputRef}
+              recoveryCandidate={null}
+              syncConflict={syncConflict}
+              cloudSyncConflict={cloudSyncConflict}
+              pendingDriveMutation={pendingDriveMutation}
+              onAddReferenceFiles={addReferenceFiles}
+              onReferenceLayerFileChange={handleReferenceLayerFileChange}
+              onRestoreRecovery={handleRestoreRecovery}
+              onDiscardRecovery={handleDiscardRecovery}
+              onResolveSyncConflict={(choice) => void handleResolveSyncConflict(choice)}
+              onCancelSyncConflict={() => setSyncConflict(null)}
+              onResolveCloudSyncConflict={(choice) => void handleResolveCloudSyncConflict(choice)}
+              onCancelCloudSyncConflict={handleCancelCloudSyncConflict}
+              onConfirmDriveMutation={() => void handleConfirmDriveMutation()}
+              onCancelDriveMutation={handleCancelDriveMutation}
+            />
+          </div>
+        </IconPackProvider>
+      </LocaleProvider>
+    )
+  }
 
   return (
     <LocaleProvider locale={uiLocale}>
@@ -1044,13 +1406,7 @@ export default function App() {
           colorPickerOpen={ws.colorPickerOpen}
           keyboardShortcuts={ws.prefs.keyboardShortcuts}
           draft={ws.draft}
-          onOpenGallery={() => {
-            if (ws.prefs.autoSave && history.past.length > 0) {
-              flushAutoSaveProject()
-            }
-            ws.setGalleryOpen(true)
-            refreshStudioStorage()
-          }}
+          onOpenGallery={handleRequestLeaveEditor}
           onToggleNewDocument={() => ws.setNewDocumentOpen((open) => !open)}
           onSaveProject={handleSaveProject}
           onOpenExportModal={() => ws.setExportModalOpen(true)}
@@ -1195,6 +1551,7 @@ export default function App() {
             width={width}
             height={height}
             pixels={composite}
+            bridge={community}
           />
         </TopHudBar>
 
@@ -1914,6 +2271,8 @@ export default function App() {
         syncConflict={syncConflict}
         cloudSyncConflict={cloudSyncConflict}
         pendingDriveMutation={pendingDriveMutation}
+        unsavedChangesOpen={unsavedChangesOpen}
+        unsavedProjectTitle={documentModel.meta.title}
         onAddReferenceFiles={addReferenceFiles}
         onReferenceLayerFileChange={handleReferenceLayerFileChange}
         onRestoreRecovery={handleRestoreRecovery}
@@ -1924,6 +2283,18 @@ export default function App() {
         onCancelCloudSyncConflict={handleCancelCloudSyncConflict}
         onConfirmDriveMutation={() => void handleConfirmDriveMutation()}
         onCancelDriveMutation={handleCancelDriveMutation}
+        onSaveAndLeave={() => {
+          setUnsavedChangesOpen(false)
+          flushAutoSaveProject()
+          refreshStudioStorage()
+          navigateTo('/dashboard')
+        }}
+        onDiscardAndLeave={() => {
+          setUnsavedChangesOpen(false)
+          saveActiveDraftSession(null)
+          navigateTo('/dashboard')
+        }}
+        onCancelUnsavedLeave={() => setUnsavedChangesOpen(false)}
       />
 
       <KeyboardShortcutsModal

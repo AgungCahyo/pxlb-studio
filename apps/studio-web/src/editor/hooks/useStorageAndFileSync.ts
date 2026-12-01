@@ -22,12 +22,15 @@ import {
   compositeDocument,
   createEditorDocument,
   type EditorSelection,
+  type NewDocumentBackground,
   type Point,
 } from '../model'
 import { withDocumentStats } from '../stats'
 import { CANVAS_MIN_EDGE, canvasLimitMessage, canvasSizeWithinLimit, currentMaxCanvasEdge } from '../canvasLimits'
 import { translateActive } from '../locale'
 import { parseNewFileDeepLink } from '../deepLink'
+import { saveActiveDraftSession } from '../onboarding'
+import { editorPathForProject, navigateTo, resolveStudioRoute } from '../routing'
 import { fetchLospecPalette } from '../pixquareTools'
 import { evaluateNumericDraft } from '../input/numericDraft'
 import type { LineCurveSession, LinePolylineSession, TransformSession } from '../config/workspaceDefaults'
@@ -293,6 +296,11 @@ export function useStorageAndFileSync({
   storageLocationRef.current = storageLocation
   const [activeGalleryFolderId, setActiveGalleryFolderId] = useState<string | null>(null)
   const [storageBackend, setStorageBackend] = useState<'indexeddb' | 'localstorage'>('indexeddb')
+  const [storageInitialized, setStorageInitialized] = useState(false)
+  const [deepLinkActive, setDeepLinkActive] = useState(
+    () => newFileDeepLinkStarted || parseNewFileDeepLink(window.location.href).kind !== 'absent',
+  )
+  const [lastSavedSignature, setLastSavedSignature] = useState<string>('')
   const [storageQuotaError, setStorageQuotaError] = useState<string | null>(null)
   const [recoveryCandidate, setRecoveryCandidate] = useState<RecoverySnapshotRecord | null>(null)
   const [syncedFileName, setSyncedFileName] = useState<string | null>(null)
@@ -529,6 +537,7 @@ export function useStorageAndFileSync({
     void initStudioStorage().then((res) => {
       if (!active) return
       setStorageBackend(res.backend)
+      setStorageInitialized(true)
       if (res.gallery.length > 0) {
         galleryEntriesRef.current = res.gallery
         setGalleryEntries(res.gallery)
@@ -536,7 +545,12 @@ export function useStorageAndFileSync({
       if (res.trash.length > 0) setTrashEntries(res.trash)
       setGalleryFolders(res.folders)
       setArtworkBackups(res.backups)
-      if (!deepLinkSuppressRecovery && res.recovery !== null && res.recovery.dirty) {
+      if (
+        !deepLinkSuppressRecovery &&
+        resolveStudioRoute(window.location.pathname) === 'editor' &&
+        res.recovery !== null &&
+        res.recovery.dirty
+      ) {
         setRecoveryCandidate(res.recovery)
       }
       void loadCloudSyncMetaRaw().then((rawMeta) => {
@@ -627,6 +641,7 @@ export function useStorageAndFileSync({
         } else {
           setStorageQuotaError(null)
           if (res.writeResult.ok) {
+            setLastSavedSignature(`${targetDoc.id}:${historyPastLengthRef.current}:${commitRevision}`)
             cancelPendingRecoveryTimers()
             await clearRecoverySnapshot()
             void flushEntryToDriveIfEnabled(res.savedEntry, targetDoc)
@@ -716,8 +731,12 @@ export function useStorageAndFileSync({
     paletteKey = 'Studio Default',
     colorMode: PixelColorMode = 'indexed8',
     paletteColors?: readonly string[],
-    opts?: { readonly fromDeepLink?: boolean },
-  ): void {
+    opts?: {
+      readonly fromDeepLink?: boolean
+      readonly background?: NewDocumentBackground
+      readonly navigateToEditor?: boolean
+    },
+  ): ProjectDocument | null {
     if (!opts?.fromDeepLink) {
       abortActiveDeepLinkFetch()
     }
@@ -725,7 +744,7 @@ export function useStorageAndFileSync({
     const maxEdge = currentMaxCanvasEdge()
     if (!canvasSizeWithinLimit(nextWidth, nextHeight, maxEdge)) {
       setStatus(canvasLimitMessage(maxEdge))
-      return
+      return null
     }
     const palette =
       paletteColors !== undefined && paletteColors.length > 0
@@ -733,13 +752,27 @@ export function useStorageAndFileSync({
         : (PALETTE_PRESETS[paletteKey] ?? PALETTE_PRESETS['Studio Default'])
     let created
     try {
-      created = createEditorDocument(nextWidth, nextHeight, title, palette, colorMode)
+      created = createEditorDocument(
+        nextWidth,
+        nextHeight,
+        title,
+        palette,
+        colorMode,
+        opts?.background,
+      )
     } catch (error) {
       setStatus(error instanceof Error ? error.message : canvasLimitMessage(maxEdge))
-      return
+      return null
     }
     externalSourceFormatRef.current = null
     setHistory(createHistory(created))
+    setLastSavedSignature(`${created.document.id}:0:0`)
+    saveActiveDraftSession({
+      projectId: created.document.id,
+      documentJson: serializeDocument(created.document),
+      updatedAt: created.document.meta.updatedAt,
+      dirty: false,
+    })
     applyImmediateZoomPan(computeFitZoom(nextWidth, nextHeight), { x: 0, y: 0 })
     setPointer(null)
     setSelection(null)
@@ -756,6 +789,11 @@ export function useStorageAndFileSync({
       setRecoveryCandidate(null)
       void clearRecoverySnapshot()
     }
+    if (opts?.navigateToEditor || resolveStudioRoute(window.location.pathname) === 'editor') {
+      navigateTo(editorPathForProject(created.document.id), {
+        replace: opts?.fromDeepLink === true,
+      })
+    }
     notify(
       translateActive('msg.newDocumentNotify', {
         w: nextWidth,
@@ -766,6 +804,7 @@ export function useStorageAndFileSync({
             : translateActive('msg.modeIndexedShort'),
       }),
     )
+    return created.document
   }
 
   function handleCreateDocument(draft: NewDocumentDraft): void {
@@ -806,7 +845,8 @@ export function useStorageAndFileSync({
     const parsed = parseNewFileDeepLink(window.location.href)
     if (parsed.kind === 'absent') return
     newFileDeepLinkStarted = true
-    const clean = `${window.location.origin}/`
+    setDeepLinkActive(true)
+    const clean = `${window.location.origin}/editor`
     if (window.location.href !== clean) window.history.replaceState(null, '', clean)
     if (parsed.kind === 'invalid') {
       setStatus(parsed.message)
@@ -883,6 +923,13 @@ export function useStorageAndFileSync({
   function flushAutoSaveProject(): void {
     cancelPendingRecoveryTimers()
     const targetDoc = docWithLiveStats()
+    setLastSavedSignature(`${targetDoc.id}:${historyPastLengthRef.current}:${commitRevision}`)
+    saveActiveDraftSession({
+      projectId: targetDoc.id,
+      documentJson: serializeDocument(targetDoc),
+      updatedAt: targetDoc.meta.updatedAt,
+      dirty: false,
+    })
     void saveProjectToStudioStorage(
       targetDoc,
       composite,
@@ -904,6 +951,13 @@ export function useStorageAndFileSync({
     cancelPendingRecoveryTimers()
     externalSourceFormatRef.current = null
     const targetDoc = docWithLiveStats()
+    setLastSavedSignature(`${targetDoc.id}:${historyPastLengthRef.current}:${commitRevision}`)
+    saveActiveDraftSession({
+      projectId: targetDoc.id,
+      documentJson: serializeDocument(targetDoc),
+      updatedAt: targetDoc.meta.updatedAt,
+      dirty: false,
+    })
     void saveProjectToStudioStorage(
       targetDoc,
       composite,
@@ -938,6 +992,13 @@ export function useStorageAndFileSync({
     if (fallbackLayer === undefined) return
     externalSourceFormatRef.current = null
     setHistory(createHistory({ document: doc, activeLayerId: fallbackLayer }))
+    setLastSavedSignature(`${doc.id}:0:${commitRevision}`)
+    saveActiveDraftSession({
+      projectId: doc.id,
+      documentJson: entry.documentJson,
+      updatedAt: doc.meta.updatedAt,
+      dirty: false,
+    })
     applyImmediateZoomPan(computeFitZoom(doc.canvas.width, doc.canvas.height), { x: 0, y: 0 })
     setSelection(null)
     setLineCurveSession(null)
@@ -949,6 +1010,7 @@ export function useStorageAndFileSync({
     setGalleryOpen(false)
     setRecoveryCandidate(null)
     void clearRecoverySnapshot()
+    navigateTo(editorPathForProject(doc.id))
     notify(translateActive('msg.openedProject', { title: doc.meta.title }))
   }
 
@@ -964,6 +1026,13 @@ export function useStorageAndFileSync({
     if (fallbackLayer === undefined) return
     externalSourceFormatRef.current = options?.externalSourceFormat ?? null
     setHistory(createHistory({ document: imported, activeLayerId: fallbackLayer }))
+    setLastSavedSignature(`${imported.id}:0:${commitRevision}`)
+    saveActiveDraftSession({
+      projectId: imported.id,
+      documentJson: serializeDocument(imported),
+      updatedAt: imported.meta.updatedAt,
+      dirty: false,
+    })
     applyImmediateZoomPan(computeFitZoom(imported.canvas.width, imported.canvas.height), {
       x: 0,
       y: 0,
@@ -978,6 +1047,7 @@ export function useStorageAndFileSync({
     setGalleryOpen(false)
     setRecoveryCandidate(null)
     void clearRecoverySnapshot()
+    navigateTo(editorPathForProject(imported.id))
     notify(translateActive('msg.loadedImported', { title: imported.meta.title, source: sourceLabel }))
   }
 
@@ -1655,6 +1725,9 @@ export function useStorageAndFileSync({
     activeGalleryFolderId,
     setActiveGalleryFolderId,
     storageBackend,
+    storageInitialized,
+    deepLinkActive,
+    lastSavedSignature,
     storageQuotaError,
     setStorageQuotaError,
     recoveryCandidate,

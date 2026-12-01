@@ -30,6 +30,11 @@ export interface WorkspaceModalsProps {
   readonly onCancelCloudSyncConflict?: () => void
   readonly onConfirmDriveMutation?: () => void
   readonly onCancelDriveMutation?: () => void
+  readonly unsavedChangesOpen?: boolean
+  readonly unsavedProjectTitle?: string
+  readonly onSaveAndLeave?: () => void
+  readonly onDiscardAndLeave?: () => void
+  readonly onCancelUnsavedLeave?: () => void
 }
 
 export function WorkspaceModals({
@@ -49,6 +54,11 @@ export function WorkspaceModals({
   onCancelCloudSyncConflict,
   onConfirmDriveMutation,
   onCancelDriveMutation,
+  unsavedChangesOpen = false,
+  unsavedProjectTitle = 'Untitled',
+  onSaveAndLeave,
+  onDiscardAndLeave,
+  onCancelUnsavedLeave,
 }: WorkspaceModalsProps) {
   const t = useStudioText()
   return (
@@ -260,6 +270,49 @@ export function WorkspaceModals({
                 onClick={() => onCancelDriveMutation?.()}
               >
                 {t('driveConfirm.cancel')}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+      {unsavedChangesOpen ? (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Unsaved changes"
+          data-testid="unsaved-changes-modal"
+          onPointerDown={(event) => event.stopPropagation()}
+        >
+          <div className="recovery-modal-card bevel-panel">
+            <h3>Unsaved Changes</h3>
+            <p>
+              &ldquo;{unsavedProjectTitle}&rdquo; has unsaved edits. Save before returning to the Dashboard?
+            </p>
+            <div className="recovery-modal-actions">
+              <button
+                type="button"
+                className="button button-accent"
+                data-testid="unsaved-save-leave"
+                onClick={() => onSaveAndLeave?.()}
+              >
+                Save &amp; Leave
+              </button>
+              <button
+                type="button"
+                className="button danger-btn"
+                data-testid="unsaved-discard-leave"
+                onClick={() => onDiscardAndLeave?.()}
+              >
+                Discard Changes
+              </button>
+              <button
+                type="button"
+                className="button"
+                data-testid="unsaved-cancel"
+                onClick={() => onCancelUnsavedLeave?.()}
+              >
+                Cancel
               </button>
             </div>
           </div>

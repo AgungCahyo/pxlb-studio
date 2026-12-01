@@ -142,7 +142,7 @@ test('the color picker keeps its field focused and still closes from the backdro
   const afterType = await picker.boundingBox()
   expect(Math.abs((afterType?.x ?? 0) - (moved?.x ?? 0))).toBeLessThan(2)
 
-  await page.mouse.click(12, 12)
+  await page.mouse.click(80, 120)
   await expect(picker).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(picker).toBeHidden()
