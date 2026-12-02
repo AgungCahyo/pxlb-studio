@@ -2,15 +2,21 @@ import {
   communityLogoutUrl,
   communityOrigin,
   epochStillValid,
+  mergeCommunityLaunchContext,
   parseCommunitySession,
+  readCommunityLaunchContext,
   readHandoffNonce,
   readLoggedOut,
   stripCommunityHash,
   stripCommunityParams,
+  type CommunityLaunchContext,
   type CommunitySession,
 } from './contract'
 
 const STORAGE_KEY = 'pxlb.community.session.v1'
+const CONTEXT_STORAGE_KEY = 'pxlb.community.context.v1'
+
+export type CommunityReauthReason = 'revoked' | 'expired'
 
 export const communityRefreshEnv = {
   url: (): string => import.meta.env.VITE_SUPABASE_URL?.trim() ?? '',
@@ -27,8 +33,32 @@ export function loadCommunitySession(): CommunitySession | null {
 }
 
 export function storeCommunitySession(session: CommunitySession | null): void {
-  if (session === null) sessionStorage.removeItem(STORAGE_KEY)
-  else sessionStorage.setItem(STORAGE_KEY, JSON.stringify(session))
+  try {
+    if (session === null) sessionStorage.removeItem(STORAGE_KEY)
+    else sessionStorage.setItem(STORAGE_KEY, JSON.stringify(session))
+  } catch {
+    // Ignore storage unavailability cleanly
+  }
+}
+
+export function loadCommunityLaunchContext(): CommunityLaunchContext | null {
+  try {
+    const raw = sessionStorage.getItem(CONTEXT_STORAGE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as CommunityLaunchContext | null
+    return parsed && typeof parsed === 'object' ? parsed : null
+  } catch {
+    return null
+  }
+}
+
+export function storeCommunityLaunchContext(context: CommunityLaunchContext | null): void {
+  try {
+    if (context === null) sessionStorage.removeItem(CONTEXT_STORAGE_KEY)
+    else sessionStorage.setItem(CONTEXT_STORAGE_KEY, JSON.stringify(context))
+  } catch {
+    // Ignore storage unavailability cleanly
+  }
 }
 
 export async function exchangeHandoffNonce(nonce: string): Promise<CommunitySession | null> {
@@ -43,6 +73,9 @@ export async function exchangeHandoffNonce(nonce: string): Promise<CommunitySess
 }
 
 async function refreshCommunitySession(session: CommunitySession): Promise<CommunitySession | null> {
+  if (session.sessionMode === 'access_token_only' || !session.refreshToken) {
+    return session.expiresAt > Date.now() + 15_000 ? session : null
+  }
   const url = communityRefreshEnv.url()
   const anon = communityRefreshEnv.anon()
   if (!url || !anon) return session.expiresAt > Date.now() + 15_000 ? session : null
@@ -81,22 +114,38 @@ async function sessionStillCurrent(session: CommunitySession): Promise<Community
   }
 }
 
-export async function currentCommunitySession(): Promise<CommunitySession | null> {
+export async function verifyCommunitySession(): Promise<{
+  readonly session: CommunitySession | null
+  readonly reauthRequired: CommunityReauthReason | null
+  readonly reauthPath?: string
+}> {
   const existing = loadCommunitySession()
-  if (!existing) return null
+  if (!existing) return { session: null, reauthRequired: null }
   const alive = existing.expiresAt > Date.now() + 60_000 ? existing : await refreshCommunitySession(existing)
   if (!alive) {
     storeCommunitySession(null)
-    return null
+    return { session: null, reauthRequired: 'expired', reauthPath: existing.reauthPath }
   }
   const current = await sessionStillCurrent(alive)
   storeCommunitySession(current)
-  return current
+  if (!current) {
+    return { session: null, reauthRequired: 'revoked', reauthPath: existing.reauthPath }
+  }
+  return { session: current, reauthRequired: null }
+}
+
+export async function currentCommunitySession(): Promise<CommunitySession | null> {
+  const result = await verifyCommunitySession()
+  return result.session
 }
 
 let pendingNonceExchange: Promise<CommunitySession | null> | null = null
 
 export async function adoptCommunitySearch(search: string, hash = ''): Promise<CommunitySession | null> {
+  const urlContext = readCommunityLaunchContext(hash, search)
+  if (urlContext) {
+    storeCommunityLaunchContext(mergeCommunityLaunchContext(loadCommunityLaunchContext(), urlContext))
+  }
   const nonce = readHandoffNonce(hash)
   const loggedOut = readLoggedOut(search)
   replaceCommunitySearch()
@@ -119,6 +168,11 @@ export async function adoptCommunitySearch(search: string, hash = ''): Promise<C
     try {
       const session = await exchangeHandoffNonce(nonce)
       storeCommunitySession(session)
+      if (session?.context) {
+        storeCommunityLaunchContext(
+          mergeCommunityLaunchContext(loadCommunityLaunchContext(), session.context),
+        )
+      }
       return session
     } catch {
       storeCommunitySession(null)
@@ -132,6 +186,31 @@ export async function adoptCommunitySearch(search: string, hash = ''): Promise<C
     }
   })
   return task
+}
+
+export async function adoptCommunityState(
+  search: string,
+  hash = '',
+): Promise<{
+  readonly session: CommunitySession | null
+  readonly context: CommunityLaunchContext | null
+  readonly reauthRequired: CommunityReauthReason | null
+  readonly reauthPath?: string
+}> {
+  const previous = loadCommunitySession()
+  const hadNonce = readHandoffNonce(hash) !== null
+  const loggedOut = readLoggedOut(search)
+  const session = await adoptCommunitySearch(search, hash)
+  const context = loadCommunityLaunchContext()
+  if (!loggedOut && !hadNonce && previous !== null && session === null) {
+    return {
+      session: null,
+      context,
+      reauthRequired: previous.expiresAt <= Date.now() + 15_000 ? 'expired' : 'revoked',
+      reauthPath: previous.reauthPath,
+    }
+  }
+  return { session, context, reauthRequired: null }
 }
 
 export function replaceCommunitySearch(): void {

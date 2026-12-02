@@ -91,9 +91,10 @@ export function readEditorProjectId(search: string): string | null {
   }
 }
 
-export function editorPathForProject(projectId?: string | null): string {
-  if (!projectId) return '/editor'
-  return `/editor?project=${encodeURIComponent(projectId)}`
+export function editorPathForProject(projectId?: string | null, hash?: string): string {
+  const hashPart = hash ? (hash.startsWith('#') ? hash : `#${hash}`) : ''
+  if (!projectId) return `/editor${hashPart}`
+  return `/editor?project=${encodeURIComponent(projectId)}${hashPart}`
 }
 
 export function navigateTo(path: string, options?: { readonly replace?: boolean }): void {

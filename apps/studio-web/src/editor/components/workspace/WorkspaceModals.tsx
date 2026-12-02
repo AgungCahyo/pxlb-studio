@@ -1,4 +1,5 @@
 import type { RefObject } from 'react'
+import type { CommunityLaunchContext } from '../../community/contract'
 import type { RecoverySnapshotRecord } from '../../storage'
 import { useStudioText } from '../../localeContext'
 import type {
@@ -35,6 +36,15 @@ export interface WorkspaceModalsProps {
   readonly onSaveAndLeave?: () => void
   readonly onDiscardAndLeave?: () => void
   readonly onCancelUnsavedLeave?: () => void
+  readonly missingProjectId?: string | null
+  readonly missingProjectContext?: CommunityLaunchContext | null
+  readonly driveNeedsAuth?: boolean
+  readonly driveSigningIn?: boolean
+  readonly driveUserEmail?: string | null
+  readonly onRecoverProjectFromDrive?: () => void
+  readonly onRecoverProjectCrashSnapshot?: () => void
+  readonly onRecoverProjectDashboard?: () => void
+  readonly onStartFreshFromMissingProject?: () => void
 }
 
 export function WorkspaceModals({
@@ -59,8 +69,19 @@ export function WorkspaceModals({
   onSaveAndLeave,
   onDiscardAndLeave,
   onCancelUnsavedLeave,
+  missingProjectId = null,
+  missingProjectContext = null,
+  driveNeedsAuth = true,
+  driveSigningIn = false,
+  driveUserEmail = null,
+  onRecoverProjectFromDrive,
+  onRecoverProjectCrashSnapshot,
+  onRecoverProjectDashboard,
+  onStartFreshFromMissingProject,
 }: WorkspaceModalsProps) {
   const t = useStudioText()
+  const hasCrashRecoveryMatch =
+    missingProjectId !== null && recoveryCandidate !== null && recoveryCandidate.projectId === missingProjectId
   return (
     <>
       <input
@@ -271,6 +292,98 @@ export function WorkspaceModals({
               >
                 {t('driveConfirm.cancel')}
               </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+      {missingProjectId !== null ? (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Recover missing project"
+          data-testid="project-recovery-modal"
+          onPointerDown={(event) => event.stopPropagation()}
+        >
+          <div className="recovery-modal-card bevel-panel">
+            <h3>Project Not Found Locally</h3>
+            <p>
+              Project <code className="tabular">{missingProjectId}</code> was not found in this
+              browser&apos;s IndexedDB storage. Recover it from Google Drive, restore a local snapshot,
+              or start a fresh canvas using this project ID.
+            </p>
+            {missingProjectContext &&
+            (missingProjectContext.challenge ||
+              missingProjectContext.group ||
+              missingProjectContext.canvasLabel ||
+              missingProjectContext.remixFrom) ? (
+              <div className="community-context-box">
+                {missingProjectContext.challenge ? (
+                  <span className="community-context-chip">
+                    Challenge: {missingProjectContext.challenge}
+                  </span>
+                ) : null}
+                {missingProjectContext.group ? (
+                  <span className="community-context-chip">Group: {missingProjectContext.group}</span>
+                ) : null}
+                {missingProjectContext.canvasLabel ? (
+                  <span className="community-context-chip">
+                    Canvas: {missingProjectContext.canvasLabel}
+                  </span>
+                ) : null}
+                {missingProjectContext.remixFrom ? (
+                  <span className="community-context-chip">
+                    Remix of: {missingProjectContext.remixFrom}
+                  </span>
+                ) : null}
+              </div>
+            ) : null}
+            <div className="cloud-conflict-actions">
+              {hasCrashRecoveryMatch && onRecoverProjectCrashSnapshot ? (
+                <button
+                  type="button"
+                  className="button button-accent"
+                  data-testid="project-recovery-restore-crash"
+                  onClick={onRecoverProjectCrashSnapshot}
+                >
+                  Restore Crash Snapshot
+                </button>
+              ) : null}
+              {onRecoverProjectFromDrive ? (
+                <button
+                  type="button"
+                  className="button button-accent"
+                  data-testid="project-recovery-drive"
+                  disabled={driveSigningIn}
+                  onClick={onRecoverProjectFromDrive}
+                >
+                  {driveSigningIn
+                    ? 'Connecting Drive…'
+                    : driveNeedsAuth
+                      ? 'Connect Google Drive & Check Sync'
+                      : `Check Google Drive (${driveUserEmail || 'Connected'})`}
+                </button>
+              ) : null}
+              {onStartFreshFromMissingProject ? (
+                <button
+                  type="button"
+                  className="button"
+                  data-testid="project-recovery-fresh"
+                  onClick={onStartFreshFromMissingProject}
+                >
+                  Start Fresh Canvas
+                </button>
+              ) : null}
+              {onRecoverProjectDashboard ? (
+                <button
+                  type="button"
+                  className="button"
+                  data-testid="project-recovery-dashboard"
+                  onClick={onRecoverProjectDashboard}
+                >
+                  Open Project Dashboard
+                </button>
+              ) : null}
             </div>
           </div>
         </div>

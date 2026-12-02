@@ -309,6 +309,28 @@ export const PALETTE_PRESETS: Record<string, readonly string[]> = {
   ],
 }
 
+export function resolveCommunityPalettePreset(
+  hint: string | null | undefined,
+): { readonly presetKey: string; readonly colors: readonly string[] } | null {
+  if (!hint) return null
+  const norm = hint
+    .trim()
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, '')
+    .replace(/[^a-z0-9]+/g, '')
+  if (norm === '') return null
+  for (const [key, colors] of Object.entries(PALETTE_PRESETS)) {
+    const keyNorm = key
+      .toLowerCase()
+      .replace(/\([^)]*\)/g, '')
+      .replace(/[^a-z0-9]+/g, '')
+    if (keyNorm === norm || keyNorm.includes(norm) || norm.includes(keyNorm)) {
+      return { presetKey: key, colors }
+    }
+  }
+  return null
+}
+
 const EMPTY_INDEX_0: IndexedTransparencyPolicy = Object.freeze({ mode: 'empty-index-0' })
 const PAPER_INDEX_0: IndexedTransparencyPolicy = Object.freeze({ mode: 'paper-index-0' })
 
@@ -332,12 +354,14 @@ export function createEditorDocument(
   paletteColors: readonly string[] = STUDIO_PALETTE,
   colorMode: PixelColorMode = 'indexed8',
   background?: NewDocumentBackground,
+  id?: string,
 ): EditorSnapshot {
   const effectivePalette =
     colorMode === 'indexed8' && background?.kind === 'solid'
       ? [background.color, ...paletteColors.slice(1)]
       : [...paletteColors]
   let document = createDocument({
+    ...(id ? { id } : {}),
     width,
     height,
     title,

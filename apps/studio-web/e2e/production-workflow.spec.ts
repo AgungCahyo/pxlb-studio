@@ -226,7 +226,9 @@ test.describe('PXLB Production Workflow & Portal Readiness', () => {
         contentType: 'application/json',
         body: JSON.stringify({
           accessToken: 'community-token-e2e',
-          refreshToken: 'community-refresh-e2e',
+          refreshToken: null,
+          sessionMode: 'access_token_only',
+          reauthPath: '/api/studio/handoff',
           epoch: 7,
           expiresAt: Date.now() + 3600_000,
           user: {
@@ -257,7 +259,7 @@ test.describe('PXLB Production Workflow & Portal Readiness', () => {
         contentType: 'application/json',
         body: JSON.stringify({
           id: 'post-99',
-          url: `${publishedOrigin}/artworks/post-99`,
+          url: `${publishedOrigin}/artworks/post-99?v=1700000001`,
         }),
       })
     })
@@ -286,22 +288,156 @@ test.describe('PXLB Production Workflow & Portal Readiness', () => {
     await expect(page.getByTestId('community-publish-dialog')).toBeVisible()
     await expect(page.getByTestId('community-publish-preview')).toBeVisible()
     await expect(page.getByTestId('community-title')).toHaveValue('Forest Crest')
+    await expect(page.getByTestId('community-color-usage')).toBeVisible()
 
     await page.getByTestId('community-title').fill('Forest Crest Final')
     await page.getByTestId('community-caption').fill('16-color sprite crest')
+    await page.getByTestId('community-tags').fill('sprite, forest')
     await page.getByTestId('community-publish-confirm').click()
 
     await expect(page.getByTestId('community-publish-success')).toBeVisible()
     await expect(page.getByTestId('community-published-link')).toHaveAttribute(
       'href',
-      `${publishedOrigin}/artworks/post-99`,
+      `${publishedOrigin}/artworks/post-99?v=1700000001`,
     )
-    expect(publishedFormKeys).toEqual(['caption', 'cover', 'epoch', 'projectId', 'title'])
+    expect(publishedFormKeys).toEqual([
+      'allowPngDownload',
+      'caption',
+      'colorUsage',
+      'cover',
+      'epoch',
+      'projectId',
+      'tags',
+      'title',
+    ])
 
     windowOpenCalled = await page.evaluate(
       () => (window as unknown as { __windowOpenCalled?: boolean }).__windowOpenCalled === true,
     )
     expect(windowOpenCalled).toBe(false)
+  })
+
+  test('community launch context auto-configures canvas, attaches challenge/group/remix metadata, handles epoch revocation non-destructively, and shows missing-project recovery', async ({
+    page,
+  }) => {
+    const testNonce = '22222222-3333-4444-8555-666666666666'
+    let epochRevoked = false
+    let publishedOrigin = ''
+    let capturedFormBody = ''
+
+    await page.route('**/api/studio/session', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          accessToken: 'ctx-access-token',
+          refreshToken: null,
+          sessionMode: 'access_token_only',
+          reauthPath: '/api/studio/handoff',
+          epoch: 12,
+          expiresAt: Date.now() + 3600_000,
+          user: {
+            id: 'artist-77',
+            username: 'pix_hero',
+            displayName: 'Pix Hero',
+            avatarUrl: null,
+          },
+        }),
+      })
+    })
+
+    await page.route('**/api/studio/epoch', async (route) => {
+      await route.fulfill({
+        status: epochRevoked ? 401 : 200,
+        contentType: 'application/json',
+        body: JSON.stringify(epochRevoked ? { error: 'session_revoked' } : { enforced: true, epoch: 12 }),
+      })
+    })
+
+    await page.route('**/api/studio/publish', async (route) => {
+      publishedOrigin = new URL(route.request().url()).origin
+      capturedFormBody = route.request().postDataBuffer()?.toString('utf8') ?? ''
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          id: 'entry-55',
+          url: `${publishedOrigin}/p/entry-55?v=1700000099`,
+          challengeUrl: `${publishedOrigin}/challenges/spring-jam?tab=entries`,
+          groupUrl: `${publishedOrigin}/groups/pixel-club`,
+        }),
+      })
+    })
+
+    // 1. Launch with challenge, group, canvas=16x16, palette=pico-8, theme, return_to, remix_from, plus non-community #panel=1
+    await page.goto(
+      `/#pxlb_nonce=${testNonce}&challenge=spring-jam&group=pixel-club&canvas=16x16&palette=pico-8&theme=Lantern%20Spirit&return_to=/challenges/spring-jam&remix_from=art-77&panel=1`,
+    )
+
+    await expect(page.getByTestId('editor-canvas')).toBeVisible()
+    await expect(page.getByTestId('document-title')).toHaveText('Lantern Spirit')
+    await expect(page.getByTestId('status-size')).toContainText('CANVAS 16 × 16')
+    await expect(page.getByTestId('palette-count')).toHaveText('16/256')
+    await expect(page.getByTestId('community-context-challenge')).toContainText('Challenge: spring-jam')
+    await expect(page.getByTestId('community-context-group')).toContainText('Group: pixel-club')
+    await expect(page.getByTestId('community-return')).toHaveAttribute(
+      'href',
+      /\/challenges\/spring-jam$/,
+    )
+    expect(page.url()).toContain('#panel=1')
+    expect(page.url()).not.toContain('pxlb_nonce')
+    expect(page.url()).not.toContain('challenge=')
+
+    // 2. Draw & publish with full context metadata
+    await page.getByTestId('active-color').fill('#e5484d')
+    await clickPixel(page, 2, 2)
+    await expectPixel(page, 2, 2, [229, 72, 77, 255])
+
+    await page.getByTestId('community-publish').click()
+    await expect(page.getByTestId('community-remix-pill')).toContainText('Remix of: art-77')
+    await expect(page.getByTestId('community-attach-challenge')).toBeChecked()
+    await expect(page.getByTestId('community-attach-group')).toBeChecked()
+    await page.getByTestId('community-tags').fill('lantern, jam')
+    await page.getByTestId('community-publish-confirm').click()
+
+    await expect(page.getByTestId('community-publish-success')).toBeVisible()
+    await expect(page.getByTestId('community-published-link')).toHaveAttribute(
+      'href',
+      `${publishedOrigin}/p/entry-55?v=1700000099`,
+    )
+    await expect(page.getByTestId('community-published-challenge-link')).toHaveAttribute(
+      'href',
+      `${publishedOrigin}/challenges/spring-jam?tab=entries`,
+    )
+    await expect(page.getByTestId('community-published-group-link')).toHaveAttribute(
+      'href',
+      `${publishedOrigin}/groups/pixel-club`,
+    )
+    await expect(page.getByTestId('community-published-return-link')).toBeVisible()
+    expect(capturedFormBody).toContain('name="challengeId"')
+    expect(capturedFormBody).toContain('name="groupId"')
+    expect(capturedFormBody).toContain('name="forkedFrom"')
+    expect(capturedFormBody).toContain('name="colorUsage"')
+    expect(capturedFormBody).toContain('name="allowPngDownload"')
+
+    // Close publish dialog and trigger epoch revocation on window focus
+    await page.getByTestId('community-publish-close').click()
+    epochRevoked = true
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await expect(page.getByTestId('community-reauth-banner')).toBeVisible()
+    await expect(page.getByTestId('community-reauth')).toHaveAttribute(
+      'href',
+      /\/api\/studio\/handoff\?.*challenge=spring-jam/,
+    )
+    // Local pixel work in IndexedDB remains intact after revocation
+    await expectPixel(page, 2, 2, [229, 72, 77, 255])
+
+    // 3. Open missing #project=missing-404 and recover cleanly with Start Fresh Canvas
+    await page.goto('/#project=missing-404')
+    await expect(page.getByTestId('project-recovery-modal')).toBeVisible()
+    await page.getByTestId('project-recovery-fresh').click()
+    await expect(page.getByTestId('project-recovery-modal')).toHaveCount(0)
+    await expect(page).toHaveURL(/\/editor\?project=missing-404$/)
   })
 
   test('desktop (1280x800) and mobile (390x844) render portal, dashboard, new project, and legal pages with zero horizontal overflow and >=44px mobile touch targets', async ({

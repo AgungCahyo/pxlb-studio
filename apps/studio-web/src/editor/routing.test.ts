@@ -39,6 +39,8 @@ describe('studio production SPA routing', () => {
     expect(readEditorProjectId('?project=')).toBeNull()
     expect(readEditorProjectId('')).toBeNull()
     expect(editorPathForProject('sprite 1')).toBe('/editor?project=sprite%201')
+    expect(editorPathForProject('sprite 1', '#panel=1')).toBe('/editor?project=sprite%201#panel=1')
+    expect(editorPathForProject(null, 'panel=1')).toBe('/editor#panel=1')
     expect(editorPathForProject(null)).toBe('/editor')
     expect(normalizePathname('privacy/')).toBe('/privacy')
   })

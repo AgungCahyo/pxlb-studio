@@ -1,10 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   adoptCommunitySearch,
+  adoptCommunityState,
   communityRefreshEnv,
   currentCommunitySession,
+  loadCommunityLaunchContext,
   loadCommunitySession,
   storeCommunitySession,
+  verifyCommunitySession,
 } from './browser'
 
 const NONCE = '11111111-1111-4111-8111-111111111111'
@@ -59,6 +62,8 @@ describe('community session lifecycle', () => {
           user: { id: 'user-1', username: 'ada', displayName: 'Ada', avatarUrl: null, role: 'member' },
           accessToken: 'access-1',
           refreshToken: 'refresh-1',
+          sessionMode: 'refresh_token',
+          reauthPath: '/api/studio/handoff',
           expiresAt: Date.now() + 10_000,
           epoch: 3,
         }),
@@ -83,12 +88,58 @@ describe('community session lifecycle', () => {
     expect(refreshed?.epoch).toBe(3)
   })
 
+  it('supports access_token_only session handoff with launch context and clean hash stripping', async () => {
+    const location = installBrowser()
+    location.search = '?tool=brush'
+    location.hash = `#pxlb_nonce=${NONCE}&challenge=spring-jam&canvas=16x16&palette=pico-8&return_to=/challenges/spring-jam&panel=1`
+    const fetchMock = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          user: { id: 'user-9', username: 'cahyo', displayName: 'Cahyo', avatarUrl: null, role: 'member' },
+          accessToken: 'access-only-token',
+          refreshToken: null,
+          sessionMode: 'access_token_only',
+          reauthPath: '/api/studio/handoff',
+          expiresAt: Date.now() + 120_000,
+          epoch: 5,
+        }),
+        { status: 200 },
+      ),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    const state = await adoptCommunityState(location.search, location.hash)
+    expect(state.session?.sessionMode).toBe('access_token_only')
+    expect(state.session?.refreshToken).toBeNull()
+    expect(state.reauthRequired).toBeNull()
+    expect(location.hash).toBe('#panel=1')
+    expect(state.context?.challenge).toBe('spring-jam')
+    expect(state.context?.canvasWidth).toBe(16)
+    expect(loadCommunityLaunchContext()?.returnTo).toBe('/challenges/spring-jam')
+
+    // Expired access_token_only triggers reauthRequired='expired' without calling Supabase refresh
+    storeCommunitySession({
+      user: { id: 'user-9', username: 'cahyo', displayName: 'Cahyo', avatarUrl: null, role: 'member' },
+      accessToken: 'access-only-token',
+      refreshToken: null,
+      sessionMode: 'access_token_only',
+      reauthPath: '/api/studio/handoff',
+      expiresAt: Date.now() + 5_000,
+      epoch: 5,
+    })
+    const expired = await verifyCommunitySession()
+    expect(expired.session).toBeNull()
+    expect(expired.reauthRequired).toBe('expired')
+    expect(expired.reauthPath).toBe('/api/studio/handoff')
+  })
+
   it('clears a stored session when refresh fails, the session is expired, or Community logs out', async () => {
     installBrowser()
     storeCommunitySession({
       user: { id: 'user-1', username: 'ada', displayName: 'Ada', avatarUrl: null, role: 'member' },
       accessToken: 'access-1',
       refreshToken: 'refresh-1',
+      sessionMode: 'refresh_token',
+      reauthPath: '/api/studio/handoff',
       expiresAt: Date.now() + 1_000,
       epoch: 1,
     })
@@ -100,6 +151,8 @@ describe('community session lifecycle', () => {
       user: { id: 'user-1', username: 'ada', displayName: null, avatarUrl: null, role: 'member' },
       accessToken: 'access-1',
       refreshToken: 'refresh-1',
+      sessionMode: 'refresh_token',
+      reauthPath: '/api/studio/handoff',
       expiresAt: Date.now() - 1_000,
       epoch: 1,
     })
@@ -111,6 +164,8 @@ describe('community session lifecycle', () => {
       user: { id: 'user-1', username: 'ada', displayName: null, avatarUrl: null, role: 'member' },
       accessToken: 'access-1',
       refreshToken: 'refresh-1',
+      sessionMode: 'refresh_token',
+      reauthPath: '/api/studio/handoff',
       expiresAt: Date.now() + 120_000,
       epoch: 1,
     })
@@ -118,17 +173,21 @@ describe('community session lifecycle', () => {
     expect(loadCommunitySession()).toBeNull()
   })
 
-  it('drops a stored session when Community has bumped the epoch', async () => {
+  it('drops a stored session and flags reauthRequired when Community has bumped the epoch', async () => {
     installBrowser()
     storeCommunitySession({
       user: { id: 'user-1', username: 'ada', displayName: null, avatarUrl: null, role: 'member' },
       accessToken: 'access-1',
-      refreshToken: 'refresh-1',
+      refreshToken: null,
+      sessionMode: 'access_token_only',
+      reauthPath: '/api/studio/handoff',
       expiresAt: Date.now() + 120_000,
       epoch: 1,
     })
     vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ enforced: true, epoch: 2 }), { status: 200 }))
-    expect(await adoptCommunitySearch('', '')).toBeNull()
+    const verified = await verifyCommunitySession()
+    expect(verified.session).toBeNull()
+    expect(verified.reauthRequired).toBe('revoked')
     expect(loadCommunitySession()).toBeNull()
   })
 
@@ -139,7 +198,9 @@ describe('community session lifecycle', () => {
         JSON.stringify({
           user: { id: 'user-2', username: 'strict', displayName: 'Strict User', avatarUrl: null, role: 'member' },
           accessToken: 'access-strict',
-          refreshToken: 'refresh-strict',
+          refreshToken: null,
+          sessionMode: 'access_token_only',
+          reauthPath: '/api/studio/handoff',
           expiresAt: Date.now() + 60_000,
           epoch: 4,
         }),
@@ -149,7 +210,6 @@ describe('community session lifecycle', () => {
     vi.stubGlobal('fetch', fetchMock)
 
     const first = adoptCommunitySearch(location.search, `#pxlb_nonce=${NONCE}`)
-    // Second mount runs after replaceState already cleared location.hash
     const second = adoptCommunitySearch(location.search, location.hash)
 
     const [firstResult, secondResult] = await Promise.all([first, second])

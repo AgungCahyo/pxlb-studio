@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { PixelColorMode } from '@pxlb/document'
 import { CANVAS_MIN_EDGE, canvasLimitMessage, canvasSizeWithinLimit, currentMaxCanvasEdge } from '../../canvasLimits'
+import type { CommunityLaunchContext } from '../../community/contract'
 import { evaluateNumericDraft } from '../../input/numericDraft'
 import type { StudioLocale } from '../../locale'
-import { PALETTE_PRESETS } from '../../model'
+import { PALETTE_PRESETS, resolveCommunityPalettePreset } from '../../model'
 import { navigateTo } from '../../routing'
 import { PublicFooter } from './PublicFooter'
 import { usePortalLang } from './portalCopy'
@@ -14,6 +15,7 @@ export interface NewProjectConfig {
   readonly height: number
   readonly colorMode: PixelColorMode
   readonly paletteKey: string
+  readonly paletteColors?: readonly string[]
   readonly background: { readonly kind: 'transparent' } | { readonly kind: 'solid'; readonly color: string }
 }
 
@@ -27,21 +29,39 @@ const SIZE_PRESETS: readonly (readonly [number, number])[] = [
 export function CreateProjectPage({
   locale,
   communityUrl,
+  launchContext = null,
   onCreateProject,
 }: {
   readonly locale: StudioLocale
   readonly communityUrl: string
+  readonly launchContext?: CommunityLaunchContext | null
   readonly onCreateProject: (config: NewProjectConfig) => void
 }) {
   const lang = usePortalLang(locale)
-  const [title, setTitle] = useState('Untitled')
-  const [width, setWidth] = useState('32')
-  const [height, setHeight] = useState('32')
+  const matchedPreset = resolveCommunityPalettePreset(launchContext?.palette)
+  const [title, setTitle] = useState(() => launchContext?.theme || 'Untitled')
+  const [width, setWidth] = useState(() => String(launchContext?.canvasWidth ?? 32))
+  const [height, setHeight] = useState(() => String(launchContext?.canvasHeight ?? 32))
   const [colorMode, setColorMode] = useState<PixelColorMode>('indexed8')
-  const [paletteKey, setPaletteKey] = useState('Studio Default')
+  const [paletteKey, setPaletteKey] = useState(() => matchedPreset?.presetKey ?? 'Studio Default')
   const [backgroundKind, setBackgroundKind] = useState<'solid' | 'transparent'>('solid')
   const [backgroundColor, setBackgroundColor] = useState('#ffffff')
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!launchContext) return
+    if (launchContext.canvasWidth && launchContext.canvasHeight) {
+      setWidth(String(launchContext.canvasWidth))
+      setHeight(String(launchContext.canvasHeight))
+    }
+    if (launchContext.theme && title === 'Untitled') {
+      setTitle(launchContext.theme)
+    }
+    const nextPreset = resolveCommunityPalettePreset(launchContext.palette)
+    if (nextPreset) {
+      setPaletteKey(nextPreset.presetKey)
+    }
+  }, [launchContext, title])
 
   const maxEdge = currentMaxCanvasEdge()
 
@@ -68,6 +88,9 @@ export function CreateProjectPage({
       height: h.value,
       colorMode,
       paletteKey,
+      ...(launchContext?.paletteColors && paletteKey === 'Studio Default'
+        ? { paletteColors: launchContext.paletteColors }
+        : {}),
       background:
         backgroundKind === 'transparent'
           ? { kind: 'transparent' }
@@ -111,6 +134,19 @@ export function CreateProjectPage({
               ? 'Atur nama kanvas, dimensi piksel, mode warna, palet, dan latar belakang sebelum membuka editor.'
               : 'Configure canvas dimensions, color depth, palette, and initial background before launching the editor.'}
           </p>
+          {launchContext && (launchContext.challenge || launchContext.group || launchContext.remixFrom) ? (
+            <div className="community-context-box" data-testid="create-project-community-context">
+              {launchContext.challenge ? (
+                <span className="community-context-chip">Challenge: {launchContext.challenge}</span>
+              ) : null}
+              {launchContext.group ? (
+                <span className="community-context-chip">Group: {launchContext.group}</span>
+              ) : null}
+              {launchContext.remixFrom ? (
+                <span className="community-context-chip">Remix of: {launchContext.remixFrom}</span>
+              ) : null}
+            </div>
+          ) : null}
 
           <div className="create-project-grid">
             <label className="create-field create-field-full">

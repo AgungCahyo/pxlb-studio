@@ -40,9 +40,11 @@ Until that migration is applied, production handoff returns 503 `handoff_store_u
 
 `STUDIO_HANDOFF_SECRET` must be at least 32 characters. In `NODE_ENV=development` a fixed dev secret is used when the variable is missing. In production a missing secret returns 503 `handoff_not_configured`.
 
-Studio stores the session in `sessionStorage` under `pxlb.community.session.v1`. If `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` are set, refresh calls the public Supabase token endpoint with the anon key. A failed refresh clears the stored session. If those public values are absent, a session whose access token expires within 15 seconds is cleared. There is no analytics client in Studio. The handoff page loads no third-party script.
+Studio stores the session in `sessionStorage` under `pxlb.community.session.v1` and any incoming launch context under `pxlb.community.context.v1`. Sessions returned from `POST /api/studio/session` support `sessionMode: "access_token_only"` (with `refreshToken: null` and `reauthPath`, defaulting to `"/api/studio/handoff"`) as well as legacy `refresh_token` sessions when Supabase client env vars are configured. Studio polls `POST /api/studio/epoch` periodically (every 45 seconds) and on `window` `focus` / `visibilitychange`. When an epoch mismatch, `401`, or expired access token occurs, Studio clears the stored session non-destructively—keeping IndexedDB artwork edits completely intact—and displays inline/modal **Re-auth** prompts linking to `reauthPath` with the preserved launch context.
 
-Logout from Studio navigates to `GET /api/studio/logout?return_to={studio origin}`. `return_to` must be an allowlisted origin with no path. Community bumps `studio_session_epoch` when the function exists, signs out locally, and redirects back with `?pxlb_logged_out=1`. Studio clears `sessionStorage` before and after that navigation. Community logout, sign-out of other devices, and sign-out everywhere call the same epoch bump. Reopening Studio calls `POST /api/studio/epoch`. A bumped epoch or a 401 clears the Studio session. If the epoch table is not installed, the route reports `enforced: false` and the older gap remains: Community local logout does not revoke the refresh token held by Studio.
+Incoming launch fragments from Community (`#pxlb_nonce=...&challenge=...&group=...&canvas=...&palette=...&theme=...&return_to=...&project=...&remix_from=...`, plus `session.context`) are parsed by `readCommunityLaunchContext` and stripped cleanly from browser history while preserving unrelated fragment parameters (such as `#panel=1`). Creation context parameters auto-configure the initial canvas dimensions, title, and palette preset (with Lospec slug fallback) and launch the editor; `#project=<id>` locates the project in IndexedDB or presents the **Project Recovery Modal** (`project-recovery-modal`) offering Google Drive sync recovery, crash-snapshot restore, fresh canvas creation with the target `projectId`, or Dashboard navigation. `return_to` is strictly sanitized against `communityOrigin()` (same-origin URLs or `/` paths without `//`) and surfaces `← Back to PXLB` return links across the Landing, Dashboard, HUD, and Publish Success views.
+
+Logout from Studio navigates to `GET /api/studio/logout?return_to={studio origin}`. `return_to` must be an allowlisted origin with no path. Community bumps `studio_session_epoch` when the function exists, signs out locally, and redirects back with `?pxlb_logged_out=1`. Studio clears `sessionStorage` before and after that navigation. Community logout, sign-out of other devices, and sign-out everywhere call the same epoch bump.
 
 Existing Community login and the Google OAuth callback are unchanged. The Studio login link goes to Community `/en/login?next=/api/studio/handoff`.
 
@@ -54,11 +56,11 @@ The Community `profiles` row is the identity source. Studio does not create a us
 
 Community desktop nav (`data-testid="nav-studio"`) and mobile menu (`data-testid="nav-studio-mobile"`) point at `/api/studio/handoff` for a member, and at login with that path as `next` for a guest. The create page also links to Studio Next. The legacy New Artwork dialog stays.
 
-Studio HUD (`data-testid="community-bridge"`) links home to the Community origin and offers Sign in, the signed-in name, Publish, and Log out.
+Studio HUD (`data-testid="community-bridge"`) links home to the Community origin, shows `← Back to PXLB` when `return_to` is present, displays active `Challenge:`/`Group:` chips and `Re-auth` prompts when revoked/expired, and offers Sign in, the signed-in name, Publish, and Log out.
 
 ## Publishing
 
-Publishing is an explicit HUD action. Studio sends a PNG cover, title, caption, and project id. It does not send the IndexedDB document, frames, layers, or cels.
+Publishing is an explicit HUD action. Studio sends a 1× flattened PNG cover plus public metadata: `title`, `caption`, `projectId`, `epoch`, `colorUsage` (extracted from opaque pixels), `allowPngDownload`, and optional `tags`, `forkedFrom`, `challengeId`, and `groupId`. Returned `url`, `challengeUrl`, and `groupUrl` values are resolved while preserving cache-busting query strings (e.g. `?v=...`). Studio never sends the IndexedDB `ProjectDocument`, frames, layers, or cels.
 
 Community `POST /api/studio/publish`:
 
@@ -94,9 +96,10 @@ Community (`the commons`):
 Studio Next:
 
 - `apps/studio-web/src/editor/community/contract.ts`, `contract.test.ts`, `browser.ts`, `browser.test.ts`, `publishForm.ts`, `useCommunityBridge.ts`
-- `apps/studio-web/src/editor/components/workspace/CommunityBridge.tsx`
-- `apps/studio-web/src/App.tsx`, `apps/studio-web/src/styles.css`, `apps/studio-web/src/vite-env.d.ts`
-- `apps/studio-web/e2e/editor.spec.ts` (bridge chrome)
+- `apps/studio-web/src/editor/components/workspace/{CommunityBridge,WorkspaceModals}.tsx`
+- `apps/studio-web/src/editor/components/pages/{StudioLandingPage,StudioDashboardPage,CreateProjectPage}.tsx`
+- `apps/studio-web/src/App.tsx`, `apps/studio-web/src/editor/model.ts`, `apps/studio-web/src/editor/hooks/useStorageAndFileSync.ts`, `apps/studio-web/src/styles.css`, `apps/studio-web/src/vite-env.d.ts`
+- `apps/studio-web/e2e/editor.spec.ts` (bridge chrome), `apps/studio-web/e2e/production-workflow.spec.ts` (handoff, context launch, publish, epoch revocation, missing-project recovery)
 - `apps/studio-web/.env.example`
 
 ## Verification on 2026-11-30

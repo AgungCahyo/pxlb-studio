@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { customThemeStyle } from './editor/themeColors'
 import { customUiFontStyle } from './editor/customFont'
 import { translate, resolveStudioLocale, type MessageId } from './editor/locale'
@@ -10,6 +10,7 @@ import {
   getAllLayerIdsBottomToTop,
   invertEditorSelection,
   pixelInsideDocument,
+  resolveCommunityPalettePreset,
   type SelectionCombineMode,
   type SelectionShapeType,
   type ShadingMode,
@@ -46,7 +47,13 @@ import { usePaletteController } from './editor/controllers/usePaletteController'
 import { useExportImportController } from './editor/controllers/useExportImportController'
 import { useLayerController } from './editor/controllers/useLayerController'
 import { useTimelineController } from './editor/controllers/useTimelineController'
-import { canAddCelFrame, canAddCelLayer, countCelBearingLayers } from './editor/canvasLimits'
+import {
+  canvasSizeWithinLimit,
+  canAddCelFrame,
+  canAddCelLayer,
+  countCelBearingLayers,
+  currentMaxCanvasEdge,
+} from './editor/canvasLimits'
 import { useOverlaySessions } from './editor/interaction/useOverlaySessions'
 import { useStrokeEngine } from './editor/interaction/useStrokeEngine'
 import { usePointerAndGestureController } from './editor/interaction/usePointerAndGestureController'
@@ -60,8 +67,10 @@ import {
   computeActiveTilesetTiles,
   SecondaryToolsModalStack,
 } from './editor/components/workspace/SecondaryToolsModalStack'
+import { hasCommunityCreationContext } from './editor/community/contract'
 import { useCommunityBridge } from './editor/community/useCommunityBridge'
 import { parseNewFileDeepLink } from './editor/deepLink'
+import { fetchLospecPalette } from './editor/pixquareTools'
 import { loadActiveDraftSession, loadOnboardingState, saveActiveDraftSession } from './editor/onboarding'
 import { deserializeDocument, loadGalleryEntries, serializeDocument } from './editor/persistence'
 import {
@@ -149,6 +158,17 @@ export default function App() {
 
   const [onboardingOpen, setOnboardingOpen] = useState(false)
   const [unsavedChangesOpen, setUnsavedChangesOpen] = useState(false)
+  const [missingProjectId, setMissingProjectId] = useState<string | null>(null)
+  const handledCommunityLaunchSigRef = useRef<string | null>(
+    (() => {
+      try {
+        return sessionStorage.getItem('pxlb.community.autoLaunchedSig.v1')
+      } catch {
+        return null
+      }
+    })(),
+  )
+  const communityLospecAbortRef = useRef<AbortController | null>(null)
 
   const initialSnapshot = useMemo<EditorSnapshot | undefined>(() => {
     if (typeof window === 'undefined') return undefined
@@ -1097,15 +1117,20 @@ export default function App() {
     if (route !== 'editor' || !storageInitialized) return
     if (deepLinkActive || parseNewFileDeepLink(window.location.href).kind !== 'absent') return
     if (requestedProjectId !== null) {
-      if (documentModel.id === requestedProjectId) return
+      if (documentModel.id === requestedProjectId) {
+        if (missingProjectId !== null) setMissingProjectId(null)
+        return
+      }
       const matchingEntry = galleryEntries.find((entry) => entry.id === requestedProjectId)
       if (matchingEntry !== undefined) {
+        setMissingProjectId(null)
         handleOpenSavedProject(matchingEntry)
         return
       }
-      navigateTo('/dashboard', { replace: true })
+      setMissingProjectId(requestedProjectId)
       return
     }
+    setMissingProjectId(null)
     const activeDraft = loadActiveDraftSession()
     if (activeDraft !== null && activeDraft.projectId === documentModel.id) {
       navigateTo(editorPathForProject(documentModel.id), { replace: true })
@@ -1119,7 +1144,167 @@ export default function App() {
     requestedProjectId,
     documentModel.id,
     galleryEntries,
+    missingProjectId,
   ])
+
+  useEffect(() => {
+    if (!storageInitialized) return
+    if (deepLinkActive || parseNewFileDeepLink(window.location.href).kind !== 'absent') return
+    const ctx = community.launchContext
+    if (!ctx || !hasCommunityCreationContext(ctx)) return
+    const launchSig = JSON.stringify({
+      challenge: ctx.challenge ?? null,
+      group: ctx.group ?? null,
+      canvasWidth: ctx.canvasWidth ?? null,
+      canvasHeight: ctx.canvasHeight ?? null,
+      palette: ctx.palette ?? null,
+      paletteColors: ctx.paletteColors ?? null,
+      theme: ctx.theme ?? null,
+      projectId: ctx.projectId ?? null,
+      remixFrom: ctx.remixFrom ?? null,
+    })
+    if (handledCommunityLaunchSigRef.current === launchSig) return
+
+    if (ctx.projectId) {
+      if (route === 'editor' && requestedProjectId === ctx.projectId) {
+        handledCommunityLaunchSigRef.current = launchSig
+        try {
+          sessionStorage.setItem('pxlb.community.autoLaunchedSig.v1', launchSig)
+        } catch {
+          // Ignore storage unavailability
+        }
+        return
+      }
+      if (route === 'landing' || route === 'dashboard') {
+        handledCommunityLaunchSigRef.current = launchSig
+        try {
+          sessionStorage.setItem('pxlb.community.autoLaunchedSig.v1', launchSig)
+        } catch {
+          // Ignore storage unavailability
+        }
+        const currentHash = typeof window !== 'undefined' ? window.location.hash : ''
+        if (documentModel.id === ctx.projectId) {
+          navigateTo(editorPathForProject(ctx.projectId, currentHash))
+          return
+        }
+        const match = galleryEntries.find((entry) => entry.id === ctx.projectId)
+        if (match !== undefined) {
+          handleOpenSavedProject(match)
+          return
+        }
+        setMissingProjectId(ctx.projectId)
+        navigateTo(editorPathForProject(ctx.projectId, currentHash))
+      }
+      return
+    }
+
+    if (route !== 'landing') return
+    handledCommunityLaunchSigRef.current = launchSig
+    try {
+      sessionStorage.setItem('pxlb.community.autoLaunchedSig.v1', launchSig)
+    } catch {
+      // Ignore storage unavailability
+    }
+
+    const maxEdge = currentMaxCanvasEdge()
+    const rawW = ctx.canvasWidth ?? 32
+    const rawH = ctx.canvasHeight ?? 32
+    const safeW = canvasSizeWithinLimit(rawW, rawH, maxEdge) ? rawW : 32
+    const safeH = canvasSizeWithinLimit(rawW, rawH, maxEdge) ? rawH : 32
+    const title = ctx.theme?.trim() || (ctx.remixFrom ? 'Remix' : 'Untitled')
+    const matchedPreset = resolveCommunityPalettePreset(ctx.palette)
+
+    if (ctx.paletteColors && ctx.paletteColors.length >= 2) {
+      createFreshDocument(title, safeW, safeH, 'Studio Default', 'indexed8', ctx.paletteColors, {
+        navigateToEditor: true,
+      })
+      return
+    }
+    if (matchedPreset) {
+      createFreshDocument(title, safeW, safeH, matchedPreset.presetKey, 'indexed8', undefined, {
+        navigateToEditor: true,
+      })
+      return
+    }
+
+    const paletteHint = ctx.palette?.trim()
+    if (paletteHint && /^[a-z0-9-]+$/i.test(paletteHint)) {
+      communityLospecAbortRef.current?.abort()
+      const controller = new AbortController()
+      communityLospecAbortRef.current = controller
+      void fetchLospecPalette(paletteHint, { signal: controller.signal }).then(
+        (entry) => {
+          if (controller.signal.aborted) return
+          createFreshDocument(title, safeW, safeH, 'Studio Default', 'indexed8', entry.colors, {
+            navigateToEditor: true,
+          })
+        },
+        () => {
+          if (controller.signal.aborted) return
+          createFreshDocument(title, safeW, safeH, 'Studio Default', 'indexed8', undefined, {
+            navigateToEditor: true,
+          })
+        },
+      )
+      return
+    }
+
+    createFreshDocument(title, safeW, safeH, 'Studio Default', 'indexed8', undefined, {
+      navigateToEditor: true,
+    })
+  }, [
+    storageInitialized,
+    deepLinkActive,
+    route,
+    requestedProjectId,
+    community.launchContext,
+    documentModel.id,
+    galleryEntries,
+  ])
+
+  const handleRecoverProjectFromDrive = useCallback(() => {
+    if ((ws.prefs.storageLocation ?? 'device') !== 'google-drive') {
+      ws.setPrefs((curr) => ({ ...curr, storageLocation: 'google-drive' }))
+    }
+    if (driveNeedsAuth) {
+      void handleSignInDrive()
+    } else {
+      void handleSyncDriveNow()
+    }
+  }, [ws.prefs.storageLocation, ws.setPrefs, driveNeedsAuth, handleSignInDrive, handleSyncDriveNow])
+
+  const handleRecoverProjectCrashSnapshot = useCallback(() => {
+    setMissingProjectId(null)
+    handleRestoreRecovery()
+  }, [handleRestoreRecovery])
+
+  const handleStartFreshFromMissingProject = useCallback(() => {
+    if (!missingProjectId) return
+    const ctx = community.launchContext
+    const preset = resolveCommunityPalettePreset(ctx?.palette)
+    const maxEdge = currentMaxCanvasEdge()
+    const rawW = ctx?.canvasWidth ?? 32
+    const rawH = ctx?.canvasHeight ?? 32
+    const safeW = canvasSizeWithinLimit(rawW, rawH, maxEdge) ? rawW : 32
+    const safeH = canvasSizeWithinLimit(rawW, rawH, maxEdge) ? rawH : 32
+    const created = createFreshDocument(
+      ctx?.theme?.trim() || 'Untitled',
+      safeW,
+      safeH,
+      preset?.presetKey ?? 'Studio Default',
+      'indexed8',
+      ctx?.paletteColors ?? undefined,
+      { id: missingProjectId, navigateToEditor: true },
+    )
+    if (created) {
+      setMissingProjectId(null)
+    }
+  }, [missingProjectId, community.launchContext, createFreshDocument])
+
+  const handleRecoverProjectDashboard = useCallback(() => {
+    setMissingProjectId(null)
+    navigateTo('/dashboard')
+  }, [])
 
   const customFontApplied =
     ws.prefs.uiFontMode === 'custom' && ws.customUiFont !== null
@@ -1211,6 +1396,9 @@ export default function App() {
               communitySession={community.session}
               communityHomeUrl={community.homeUrl}
               communityLoginUrl={community.loginUrl}
+              communityReturnUrl={community.returnUrl}
+              communityReauthRequired={community.reauthRequired}
+              communityReauthUrl={community.reauthUrl}
               onLogoutCommunity={community.logout}
               onStartCreating={startCreatingFromLanding}
               savedProjectCount={galleryEntries.length}
@@ -1248,6 +1436,7 @@ export default function App() {
             <CreateProjectPage
               locale={uiLocale}
               communityUrl={community.homeUrl}
+              launchContext={community.launchContext}
               onCreateProject={(config) => {
                 createFreshDocument(
                   config.title,
@@ -1255,7 +1444,7 @@ export default function App() {
                   config.height,
                   config.paletteKey,
                   config.colorMode,
-                  undefined,
+                  config.paletteColors,
                   {
                     background: config.background,
                     navigateToEditor: true,
@@ -1283,6 +1472,9 @@ export default function App() {
               communitySession={community.session}
               communityHomeUrl={community.homeUrl}
               communityLoginUrl={community.loginUrl}
+              communityReturnUrl={community.returnUrl}
+              communityReauthRequired={community.reauthRequired}
+              communityReauthUrl={community.reauthUrl}
               onLogoutCommunity={community.logout}
               entries={galleryEntries}
               trashEntries={trashEntries}
@@ -2273,6 +2465,11 @@ export default function App() {
         pendingDriveMutation={pendingDriveMutation}
         unsavedChangesOpen={unsavedChangesOpen}
         unsavedProjectTitle={documentModel.meta.title}
+        missingProjectId={missingProjectId}
+        missingProjectContext={community.launchContext}
+        driveNeedsAuth={driveNeedsAuth}
+        driveSigningIn={driveSigningIn}
+        driveUserEmail={driveUserEmail}
         onAddReferenceFiles={addReferenceFiles}
         onReferenceLayerFileChange={handleReferenceLayerFileChange}
         onRestoreRecovery={handleRestoreRecovery}
@@ -2283,6 +2480,10 @@ export default function App() {
         onCancelCloudSyncConflict={handleCancelCloudSyncConflict}
         onConfirmDriveMutation={() => void handleConfirmDriveMutation()}
         onCancelDriveMutation={handleCancelDriveMutation}
+        onRecoverProjectFromDrive={handleRecoverProjectFromDrive}
+        onRecoverProjectCrashSnapshot={handleRecoverProjectCrashSnapshot}
+        onStartFreshFromMissingProject={handleStartFreshFromMissingProject}
+        onRecoverProjectDashboard={handleRecoverProjectDashboard}
         onSaveAndLeave={() => {
           setUnsavedChangesOpen(false)
           flushAutoSaveProject()

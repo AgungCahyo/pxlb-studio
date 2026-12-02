@@ -10,6 +10,9 @@ export interface StudioLandingPageProps {
   readonly communitySession: CommunitySession | null
   readonly communityHomeUrl: string
   readonly communityLoginUrl: string
+  readonly communityReturnUrl?: string | null
+  readonly communityReauthRequired?: 'revoked' | 'expired' | null
+  readonly communityReauthUrl?: string
   readonly onLogoutCommunity: () => void
   readonly onStartCreating: () => void
   readonly savedProjectCount: number
@@ -20,6 +23,9 @@ export function StudioLandingPage({
   communitySession,
   communityHomeUrl,
   communityLoginUrl,
+  communityReturnUrl = null,
+  communityReauthRequired = null,
+  communityReauthUrl,
   onLogoutCommunity,
   onStartCreating,
   savedProjectCount,
@@ -86,6 +92,25 @@ export function StudioLandingPage({
         </a>
 
         <nav className="portal-topbar-actions" aria-label="Studio navigation">
+          {communityReturnUrl ? (
+            <a
+              href={communityReturnUrl}
+              className="button"
+              data-testid="landing-return-community"
+              rel="noopener noreferrer"
+            >
+              ← Back to PXLB
+            </a>
+          ) : null}
+          {communityReauthRequired && communityReauthUrl ? (
+            <a
+              href={communityReauthUrl}
+              className="button button-accent"
+              data-testid="landing-reauth"
+            >
+              {lang === 'id' ? 'Masuk Ulang PXLB' : 'Re-authenticate PXLB'}
+            </a>
+          ) : null}
           {communitySession ? (
             <>
               <span className="portal-user-badge" data-testid="landing-auth-user">

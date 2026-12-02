@@ -732,6 +732,7 @@ export function useStorageAndFileSync({
     colorMode: PixelColorMode = 'indexed8',
     paletteColors?: readonly string[],
     opts?: {
+      readonly id?: string
       readonly fromDeepLink?: boolean
       readonly background?: NewDocumentBackground
       readonly navigateToEditor?: boolean
@@ -759,6 +760,7 @@ export function useStorageAndFileSync({
         palette,
         colorMode,
         opts?.background,
+        opts?.id,
       )
     } catch (error) {
       setStatus(error instanceof Error ? error.message : canvasLimitMessage(maxEdge))
@@ -790,7 +792,8 @@ export function useStorageAndFileSync({
       void clearRecoverySnapshot()
     }
     if (opts?.navigateToEditor || resolveStudioRoute(window.location.pathname) === 'editor') {
-      navigateTo(editorPathForProject(created.document.id), {
+      const currentHash = typeof window !== 'undefined' ? window.location.hash : ''
+      navigateTo(editorPathForProject(created.document.id, currentHash), {
         replace: opts?.fromDeepLink === true,
       })
     }

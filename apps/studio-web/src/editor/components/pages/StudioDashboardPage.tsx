@@ -20,6 +20,9 @@ export interface StudioDashboardPageProps {
   readonly communitySession: CommunitySession | null
   readonly communityHomeUrl: string
   readonly communityLoginUrl: string
+  readonly communityReturnUrl?: string | null
+  readonly communityReauthRequired?: 'revoked' | 'expired' | null
+  readonly communityReauthUrl?: string
   readonly onLogoutCommunity: () => void
   readonly entries: readonly SavedProjectEntry[]
   readonly trashEntries: readonly SavedProjectEntry[]
@@ -76,6 +79,9 @@ export function StudioDashboardPage({
   communitySession,
   communityHomeUrl,
   communityLoginUrl,
+  communityReturnUrl = null,
+  communityReauthRequired = null,
+  communityReauthUrl,
   onLogoutCommunity,
   entries,
   trashEntries,
@@ -151,6 +157,25 @@ export function StudioDashboardPage({
         </a>
 
         <nav className="portal-topbar-actions" aria-label="Dashboard account and navigation">
+          {communityReturnUrl ? (
+            <a
+              href={communityReturnUrl}
+              className="button"
+              data-testid="dashboard-return-community"
+              rel="noopener noreferrer"
+            >
+              ← Back to PXLB
+            </a>
+          ) : null}
+          {communityReauthRequired && communityReauthUrl ? (
+            <a
+              href={communityReauthUrl}
+              className="button button-accent"
+              data-testid="dashboard-reauth"
+            >
+              {lang === 'id' ? 'Masuk Ulang PXLB' : 'Re-authenticate PXLB'}
+            </a>
+          ) : null}
           <a
             href={communityHomeUrl}
             className="button"

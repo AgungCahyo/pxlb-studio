@@ -681,3 +681,30 @@ Verification: `npm run check` passed (**52 test files / 362 tests passed**, `tsc
 
 Tracker: `GAL-STR-001` is `VERIFIED`. Counts are **275 `IMPLEMENTED`**, **35 `VERIFIED`**, **4 `PENDING`**. All `P1` and `P2` features with satisfied dependencies are complete. Only `P3` features remain pending (`UIW-LOC-002`, `UIW-THM-003`, `FIO-ECO-002`, `UIW-THM-007`).
 
+## AM. PXLB Ecosystem Overhaul — Studio Bridge & Context Integration (2026-12-01)
+
+Completed the Studio client counterpart of the **PXLB Ecosystem Overhaul**, cleanly integrating PXLB Studio (`studio-engine-pxlb` / `/app/applet`) with the upgraded PXLB Community endpoints (`/api/studio/handoff`, `/api/studio/session`, `/api/studio/epoch`, `/api/studio/publish`, `/api/studio/logout`) and rich creation context parameters:
+
+1. **`#pxlb_nonce` + Context Hash Parsing & Clean Fragment Preservation**:
+   - `contract.ts` & `browser.ts`: Added `readCommunityLaunchContext`, `stripCommunityHash`, `mergeCommunityLaunchContext`, and `hasCommunityCreationContext`. Parses `#pxlb_nonce=...`, `#challenge=...`, `#group=...`, `#canvas=...`, `#palette=...`, `#theme=...`, `#return_to=...`, `#project=...`, `#remix_from=...` (plus `session.context`).
+   - Nonce and consumed community keys are stripped immediately from browser history via `history.replaceState` while preserving unrelated non-community fragment hashes (e.g. `#panel=1`).
+2. **Access-Token-Only Session Mode & Periodic Epoch Polling with Non-Destructive Re-Auth**:
+   - `contract.ts`: `parseCommunitySession` accepts sessions without `refreshToken`, defaults `sessionMode: 'access_token_only'` and `reauthPath: '/api/studio/handoff'`, and normalizes session context.
+   - `browser.ts`: `refreshCommunitySession` checks access token lifetime without requiring client Supabase credentials when in `access_token_only` mode. `verifyCommunitySession` checks token lifetime and `POST /api/studio/epoch`.
+   - `useCommunityBridge.ts`: Polls `/api/studio/epoch` periodically (every 45s) and on `window` `focus` / `visibilitychange`. If expired or revoked (`401` / `session_revoked`), local IndexedDB canvas edits remain untouched, and inline (`community-reauth-banner`) and modal (`community-modal-reauth`) prompts link directly to `communityReauthUrl(session, launchContext)`.
+3. **IndexedDB / Google Drive Project Recovery UI (`#project=` / `#remix_from=`)**:
+   - `WorkspaceModals.tsx`: Added `project-recovery-modal` rendered whenever `#project=<id>` is missing from local IndexedDB. Offers **Restore Crash Snapshot**, **Connect Google Drive & Check Sync**, **Start Fresh Canvas** (creating an active canvas preserving the target `projectId`), or **Open Project Dashboard**.
+   - `App.tsx`: Auto-configures canvas dimensions (`canvasWidth` × `canvasHeight`), title/theme, and palette (via `resolveCommunityPalettePreset` matching PICO-8, Sweetie 16, Endesga 32, Apollo, etc., hex arrays, or `fetchLospecPalette` slug queries with fallback).
+4. **Full `/api/studio/publish` FormData + 1× Cover PNG & Pixel Color Usage**:
+   - `publishForm.ts`: Computes `colorUsage` (`totalOpaquePixels`, `uniqueColors`, top hex swatches with percentages) from opaque pixels and normalizes tags.
+   - `useCommunityBridge.ts` & `CommunityBridge.tsx`: Builds multipart form payload containing `cover.png`, `title`, `caption`, `projectId`, `epoch`, `colorUsage`, `allowPngDownload`, and optional `tags`, `forkedFrom`, `challengeId`, `groupId`.
+   - Preserves `?v=` query strings on returned publication URLs and displays dedicated post-publish links to the Community post, Challenge entry (`community-published-challenge-link`), Group post (`community-published-group-link`), and `← Back to PXLB` (`community-published-return-link`).
+5. **Safe Return Navigation**:
+   - `contract.ts`: `sanitizeCommunityReturnTo` and `communityReturnUrl` strictly validate return targets against `communityOrigin()` (same-origin URLs or relative `/...` paths without `//`).
+   - Surfaces `← Back to PXLB` return links across Top HUD (`community-return`), Landing Page (`landing-return-community`), Dashboard (`dashboard-return-community`), and Publish Success.
+
+**Verification Evidence**:
+- `npm run check`: **PASS** (`tsc` passed cleanly with 0 errors, `guard:boundaries` scanned 2 packages / 32 source files with 0 violations, and all 55 Vitest test files / 375 tests passed).
+- `compile_applet` & `lint_applet`: **PASS** (production Vite build compiled cleanly; ESLint / typecheck succeeded).
+- Playwright E2E (`e2e/production-workflow.spec.ts`, `e2e/deep-link.spec.ts`, `e2e/editor.spec.ts`): **PASS** (all 7/7 production workflow tests passed including the full community context launch, publishing with color usage and download flag, epoch revocation re-auth prompt, and missing project recovery; all 5 deep link tests passed; community bridge sign-in passed).
+
