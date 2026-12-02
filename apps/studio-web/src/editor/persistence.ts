@@ -4,6 +4,7 @@ import {
   type ArtworkStats,
   type ProjectDocument,
 } from '@pxlb/document'
+import { normalizeProject3DSettings } from './three/settings'
 
 const GALLERY_KEY = 'pxlb.studio.gallery.v1'
 const TRASH_KEY = 'pxlb.studio.trash.v1'
@@ -126,6 +127,7 @@ export function deserializeDocument(json: string): ProjectDocument | null {
       ...parsed,
       cels,
       ...(parsed.stats !== undefined ? { stats: normalizeArtworkStats(parsed.stats) } : {}),
+      ...(parsed.threeD !== undefined ? { threeD: normalizeProject3DSettings(parsed.threeD) } : {}),
     }
   } catch {
     return null

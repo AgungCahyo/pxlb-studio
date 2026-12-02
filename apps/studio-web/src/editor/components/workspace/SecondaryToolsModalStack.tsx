@@ -99,6 +99,7 @@ import { ColorPickerModal } from '../ColorPickerModal'
 import { closeActiveColorFields, onAnyColorFieldOpen } from '../StudioColorField'
 import { GalleryOverlay } from '../GalleryOverlay'
 import { ExportModal } from '../ExportModal'
+import { normalizeProject3DSettings } from '../../three/settings'
 import { AdditionalToolsModal, type AdditionalToolTab } from '../AdditionalToolsModal'
 import {
   CanvasResizeDialog,
@@ -356,6 +357,7 @@ export interface SecondaryToolsModalStackProps {
   readonly handleExportPx: NonNullable<ExportModalComponentProps['onExportPx']>
   readonly handleExportAseprite: NonNullable<ExportModalComponentProps['onExportAseprite']>
   readonly handleExportPsd: NonNullable<ExportModalComponentProps['onExportPsd']>
+  readonly handleExportGlb?: ExportModalComponentProps['onExportGlb']
   readonly handleExportActiveLayerPng: () => Promise<void> | void
   readonly handleImportPxBytes: NonNullable<ExportModalComponentProps['onImportPxBytes']>
   readonly handleImportSpriteSheet: NonNullable<ExportModalComponentProps['onImportSpriteSheet']>
@@ -521,6 +523,7 @@ export function SecondaryToolsModalStack({
   handleExportPx,
   handleExportAseprite,
   handleExportPsd,
+  handleExportGlb,
   handleExportActiveLayerPng,
   handleImportPxBytes,
   handleImportSpriteSheet,
@@ -738,6 +741,8 @@ export function SecondaryToolsModalStack({
         onExportPx={handleExportPx}
         onExportAseprite={handleExportAseprite}
         onExportPsd={handleExportPsd}
+        threeDSettings={normalizeProject3DSettings(documentModel.threeD)}
+        {...(handleExportGlb !== undefined ? { onExportGlb: handleExportGlb } : {})}
         onExportActiveLayerPng={() => void handleExportActiveLayerPng()}
         onImportPxBytes={handleImportPxBytes}
         onImportSpriteSheet={handleImportSpriteSheet}

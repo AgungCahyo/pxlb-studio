@@ -1,3 +1,7 @@
+import type { Project3DSettings } from '@pxlb/document'
+
+export type CommunityPublishOutputMode = '2d' | '3d' | 'both'
+
 export interface CommunityColorUsageEntry {
   readonly hex: string
   readonly count: number
@@ -70,6 +74,9 @@ export function buildPublishForm(input: {
   projectId: string
   epoch: number
   png: Blob
+  outputMode?: CommunityPublishOutputMode
+  glb?: Blob
+  threeDSettings?: Project3DSettings
   tags?: string | readonly string[]
   colorUsage?: CommunityColorUsageSummary | readonly CommunityColorUsageEntry[]
   allowPngDownload?: boolean
@@ -83,6 +90,16 @@ export function buildPublishForm(input: {
   body.set('projectId', input.projectId)
   body.set('epoch', String(input.epoch))
   body.set('cover', input.png, 'cover.png')
+
+  if (input.glb !== undefined) {
+    body.set('model3d', input.glb, 'model.glb')
+    body.set('outputMode', input.outputMode ?? 'both')
+    if (input.threeDSettings !== undefined) {
+      body.set('threeDSettings', JSON.stringify(input.threeDSettings))
+    }
+  } else if (input.outputMode !== undefined && input.outputMode !== '2d') {
+    body.set('outputMode', input.outputMode)
+  }
 
   if (input.tags !== undefined) {
     const normalizedTags = normalizePublishTags(input.tags)

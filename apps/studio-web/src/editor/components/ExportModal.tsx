@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
+import type { Project3DSettings, ThreeDMaterialFinish, ThreeDOutputMode } from '@pxlb/document'
 import { Icon } from '../icons'
 import { NumericInput } from '../input/NumericInput'
+import { DEFAULT_3D_SETTINGS, THREE_FINISH_PRESETS, normalizeProject3DSettings } from '../three/settings'
 import type { AnimatedContainerFormat } from '../animatedContainers'
 import type {
   AnimationExportDirection,
@@ -70,6 +72,8 @@ interface ExportModalProps {
   readonly onExportPx?: () => void
   readonly onExportAseprite?: () => void
   readonly onExportPsd?: () => void
+  readonly onExportGlb?: (opts: Project3DSettings) => Promise<void> | void
+  readonly threeDSettings?: Project3DSettings
   readonly onExportActiveLayerPng?: () => void
   readonly onImportPxBytes?: (bytes: Uint8Array, fileName: string) => void
   readonly onImportSpriteSheet?: (file: File, sliceW: number, sliceH: number) => void
@@ -96,12 +100,17 @@ export function ExportModal({
   onExportPx,
   onExportAseprite,
   onExportPsd,
+  onExportGlb,
+  threeDSettings,
   onExportActiveLayerPng,
   onImportPxBytes,
   onImportSpriteSheet,
 }: ExportModalProps) {
   const t = useStudioText()
-  const [tab, setTab] = useState<'png' | 'sheet' | 'gif' | 'timelapse' | 'backup'>('png')
+  const [tab, setTab] = useState<'png' | 'sheet' | 'gif' | 'timelapse' | '3d' | 'backup'>('png')
+  const [glbOpts, setGlbOpts] = useState<Project3DSettings>(() =>
+    normalizeProject3DSettings(threeDSettings ?? DEFAULT_3D_SETTINGS),
+  )
   const [pngScale, setPngScale] = useState(4)
   const [pngFormat, setPngFormat] = useState<ImageExportFormat>('png')
   const [pngIndexed, setPngIndexed] = useState(false)
@@ -134,9 +143,12 @@ export function ExportModal({
     if (open && !exportWasOpen.current) {
       setGifFrom(1)
       setGifTo(frameCount)
+      if (threeDSettings !== undefined) {
+        setGlbOpts(normalizeProject3DSettings(threeDSettings))
+      }
     }
     exportWasOpen.current = open
-  }, [open, frameCount])
+  }, [open, frameCount, threeDSettings])
 
   const importInputRef = useRef<HTMLInputElement | null>(null)
   const pxtlInputRef = useRef<HTMLInputElement | null>(null)
@@ -208,6 +220,16 @@ export function ExportModal({
               onClick={() => setTab('timelapse')}
             >
               {t('export.tab.timelapse')}
+            </button>
+          ) : null}
+          {onExportGlb !== undefined ? (
+            <button
+              type="button"
+              className={`settings-tab ${tab === '3d' ? 'active' : ''}`}
+              data-testid="export-tab-3d"
+              onClick={() => setTab('3d')}
+            >
+              {t('export.tab.threeD')}
             </button>
           ) : null}
           <button
@@ -690,6 +712,125 @@ export function ExportModal({
                 }}
               >
                 {t('export.downloadTimelapse')}
+              </button>
+            </div>
+          ) : null}
+
+          {tab === '3d' && onExportGlb !== undefined ? (
+            <div className="settings-group">
+              <p className="panel-note">{t('export.threeD.desc')}</p>
+              <label className="select-row">
+                <span>{t('three.modeLabel')}</span>
+                <select
+                  data-testid="export-3d-mode"
+                  value={glbOpts.mode}
+                  onChange={(e) =>
+                    setGlbOpts((prev) => ({
+                      ...prev,
+                      mode: e.target.value as ThreeDOutputMode,
+                    }))
+                  }
+                >
+                  <option value="extruded">{t('three.mode.extruded')}</option>
+                  <option value="layered">{t('three.mode.layered')}</option>
+                  <option value="voxels">{t('three.mode.voxels')}</option>
+                </select>
+              </label>
+              <label className="select-row">
+                <span>
+                  {t('three.depthLabel')} ({glbOpts.extrusionDepth.toFixed(1)}×)
+                </span>
+                <input
+                  type="range"
+                  data-testid="export-3d-depth"
+                  min={0.2}
+                  max={6.0}
+                  step={0.1}
+                  value={glbOpts.extrusionDepth}
+                  onChange={(e) =>
+                    setGlbOpts((prev) => ({
+                      ...prev,
+                      extrusionDepth: parseFloat(e.target.value),
+                    }))
+                  }
+                />
+              </label>
+              {glbOpts.mode === 'layered' ? (
+                <label className="select-row">
+                  <span>
+                    {t('three.layerSpacingLabel')} ({glbOpts.layerSpacing.toFixed(1)}×)
+                  </span>
+                  <input
+                    type="range"
+                    data-testid="export-3d-layer-spacing"
+                    min={0.1}
+                    max={3.0}
+                    step={0.1}
+                    value={glbOpts.layerSpacing}
+                    onChange={(e) =>
+                      setGlbOpts((prev) => ({
+                        ...prev,
+                        layerSpacing: parseFloat(e.target.value),
+                      }))
+                    }
+                  />
+                </label>
+              ) : null}
+              <label className="select-row">
+                <span>{t('three.finishLabel')}</span>
+                <select
+                  data-testid="export-3d-finish"
+                  value={glbOpts.finish}
+                  onChange={(e) => {
+                    const finish = e.target.value as ThreeDMaterialFinish
+                    const preset = THREE_FINISH_PRESETS[finish]
+                    setGlbOpts((prev) => ({
+                      ...prev,
+                      finish,
+                      roughness: preset.roughness,
+                      metalness: preset.metalness,
+                    }))
+                  }}
+                >
+                  <option value="matte">{t('three.finish.matte')}</option>
+                  <option value="satin">{t('three.finish.satin')}</option>
+                  <option value="gloss">{t('three.finish.gloss')}</option>
+                  <option value="metallic">{t('three.finish.metallic')}</option>
+                </select>
+              </label>
+              <label className="check-row">
+                <input
+                  type="checkbox"
+                  data-testid="export-3d-bevel"
+                  checked={glbOpts.bevel}
+                  onChange={(e) => setGlbOpts((prev) => ({ ...prev, bevel: e.target.checked }))}
+                />
+                <span>{t('three.bevel')}</span>
+              </label>
+              <label className="check-row">
+                <input
+                  type="checkbox"
+                  data-testid="export-3d-exclude-base"
+                  checked={Boolean(glbOpts.excludePaperBackground)}
+                  onChange={(e) =>
+                    setGlbOpts((prev) => ({
+                      ...prev,
+                      excludePaperBackground: e.target.checked,
+                    }))
+                  }
+                />
+                <span>{t('three.excludeBase')}</span>
+              </label>
+              <button
+                type="button"
+                className="button button-accent full-width-btn"
+                data-testid="export-glb-download"
+                onClick={() => {
+                  void onExportGlb(glbOpts)
+                  onClose()
+                }}
+              >
+                {t('export.threeD.downloadBtn')}
               </button>
             </div>
           ) : null}

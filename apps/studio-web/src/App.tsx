@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
+import type { Project3DSettings } from '@pxlb/document'
 import { customThemeStyle } from './editor/themeColors'
 import { customUiFontStyle } from './editor/customFont'
+import { normalizeProject3DSettings } from './editor/three/settings'
 import { translate, resolveStudioLocale, type MessageId, type StudioLocale } from './editor/locale'
 import { LocaleProvider } from './editor/localeContext'
 import {
@@ -83,6 +85,7 @@ import {
   computeActiveTilesetTiles,
   SecondaryToolsModalStack,
 } from './editor/components/workspace/SecondaryToolsModalStack'
+import { ThreeCanvasViewport } from './editor/components/workspace/ThreeCanvasViewport'
 import { hasCommunityCreationContext } from './editor/community/contract'
 import { useCommunityBridge } from './editor/community/useCommunityBridge'
 import { parseNewFileDeepLink } from './editor/deepLink'
@@ -175,6 +178,7 @@ export default function App() {
   const [onboardingOpen, setOnboardingOpen] = useState(false)
   const [unsavedChangesOpen, setUnsavedChangesOpen] = useState(false)
   const [missingProjectId, setMissingProjectId] = useState<string | null>(null)
+  const [activeView, setActiveView] = useState<'2d' | '3d' | 'split'>('2d')
   const handledCommunityLaunchSigRef = useRef<string | null>(
     (() => {
       try {
@@ -237,6 +241,27 @@ export default function App() {
     trackTimeActive: route === 'editor' && !ws.galleryOpen && !ws.newDocumentOpen,
     ...(initialSnapshot !== undefined ? { initialSnapshot } : {}),
   })
+
+  const threeDSettings = useMemo(
+    () => normalizeProject3DSettings(documentModel.threeD),
+    [documentModel.threeD],
+  )
+  const handleUpdateThreeDSettings = useCallback(
+    (next: Project3DSettings) => {
+      const normalized = normalizeProject3DSettings(next)
+      setHistory((current) => ({
+        ...current,
+        present: {
+          ...current.present,
+          document: {
+            ...current.present.document,
+            threeD: normalized,
+          },
+        },
+      }))
+    },
+    [setHistory],
+  )
 
   const {
     symmetryGroups,
@@ -590,6 +615,7 @@ export default function App() {
     handleExportActiveLayerPng,
     handleExportSpriteSheet,
     handleExportGif,
+    handleExportGlb,
     handleImportSpriteSheet,
     handleExportProjectJson,
     handleExportPxtl,
@@ -1838,7 +1864,7 @@ export default function App() {
       style={studioRootStyle}
     >
       <div
-        className={`workspace layers-dock-${effectiveLayerDockPosition} dock-align-${bottomDockAlignment} timeline-row-${timelineRowPlacement} ${ws.prefs.layerOnlyPanel ? 'layer-only-mode' : ''} ${timelineExpandedWidth ? 'timeline-expanded-width' : ''} ${ws.contextOpen ? '' : 'no-context'} ${ws.dockHeightCustomized ? 'dock-resized' : ''} ${ws.gestureHeight !== null ? 'gesture-height-custom' : ''} ${ws.paletteHeight !== null ? 'palette-height-custom' : ''} ${ws.layersOpen ? '' : 'layers-collapsed'} ${!ws.gestureOpen && !ws.paletteOpen ? 'side-docks-collapsed' : ''}`}
+        className={`workspace view-${activeView} layers-dock-${effectiveLayerDockPosition} dock-align-${bottomDockAlignment} timeline-row-${timelineRowPlacement} ${ws.prefs.layerOnlyPanel ? 'layer-only-mode' : ''} ${timelineExpandedWidth ? 'timeline-expanded-width' : ''} ${ws.contextOpen ? '' : 'no-context'} ${ws.dockHeightCustomized ? 'dock-resized' : ''} ${ws.gestureHeight !== null ? 'gesture-height-custom' : ''} ${ws.paletteHeight !== null ? 'palette-height-custom' : ''} ${ws.layersOpen ? '' : 'layers-collapsed'} ${!ws.gestureOpen && !ws.paletteOpen ? 'side-docks-collapsed' : ''}`}
         style={
           {
             '--dock-height': `${ws.dockHeight}px`,
@@ -1883,6 +1909,8 @@ export default function App() {
           colorPickerOpen={ws.colorPickerOpen}
           handyJoystickOpen={ws.handyJoystickOpen}
           keyboardShortcuts={ws.prefs.keyboardShortcuts}
+          activeView={activeView}
+          onViewChange={setActiveView}
           draft={ws.draft}
           onOpenGallery={handleRequestLeaveEditor}
           onToggleNewDocument={() => ws.setNewDocumentOpen((open) => !open)}
@@ -2047,6 +2075,8 @@ export default function App() {
             width={width}
             height={height}
             pixels={composite}
+            documentModel={documentModel}
+            threeDSettings={threeDSettings}
             bridge={community}
           />
         </TopHudBar>
@@ -2271,6 +2301,20 @@ export default function App() {
             onClose={() => ws.setReferenceOpen(false)}
           />
         </main>
+
+        {activeView !== '2d' ? (
+          <ThreeCanvasViewport
+            documentModel={documentModel}
+            composite={composite}
+            width={width}
+            height={height}
+            title={documentModel.meta.title}
+            activeView={activeView}
+            threeDSettings={threeDSettings}
+            onChangeThreeDSettings={handleUpdateThreeDSettings}
+            onExportGlb={() => handleExportGlb(threeDSettings)}
+          />
+        ) : null}
 
         {ws.contextOpen ? (
           <ContextActionRail
@@ -2788,6 +2832,7 @@ export default function App() {
           handleExportScaledPng={handleExportScaledPng}
           handleExportSpriteSheet={handleExportSpriteSheet}
           handleExportGif={handleExportGif}
+          handleExportGlb={handleExportGlb}
           handleExportProjectJson={handleExportProjectJson}
           handleExportPxtl={handleExportPxtl}
           handleExportTimelapseVideo={handleExportTimelapseVideo}

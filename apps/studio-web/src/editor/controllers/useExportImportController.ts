@@ -1,5 +1,11 @@
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react'
-import { addFrame, type ArtworkStats, type Id, type ProjectDocument } from '@pxlb/document'
+import {
+  addFrame,
+  type ArtworkStats,
+  type Id,
+  type Project3DSettings,
+  type ProjectDocument,
+} from '@pxlb/document'
 import { withDocumentStats } from '../stats'
 import { createHistory, type EditorHistory } from '../history'
 import {
@@ -42,6 +48,9 @@ import { decodeTimelapse, encodeTimelapse, timelapseStatus, type TimelapseFrame 
 import { flushTimelapseQueue, loadTimelapseRecord } from '../timelapseStorage'
 import { encodeTimelapseVideo } from '../timelapseVideo'
 import { translateActive } from '../locale'
+import { exportDocumentToGlb } from '../three/export3d'
+import { projectSettingsToGenerationOptions } from '../three/geometryBuilder'
+import { normalizeProject3DSettings } from '../three/settings'
 import type {
   GifExportOptions,
   PngExportOptions,
@@ -465,12 +474,29 @@ export function useExportImportController({
     notify(translateActive('msg.importedProject', { title: imported.meta.title }))
   }
 
+  async function handleExportGlb(settingsOverride?: Project3DSettings): Promise<void> {
+    try {
+      const resolved = normalizeProject3DSettings(settingsOverride ?? documentModel.threeD)
+      const options = projectSettingsToGenerationOptions(resolved)
+      const blob = await exportDocumentToGlb(
+        documentModel,
+        documentModel.activeFrameId,
+        options,
+      )
+      downloadBlob(blob, exportFilename(documentModel.meta.title, 'glb', '-3d'))
+      notify(translateActive('msg.exportedGlb'))
+    } catch (error) {
+      notify(error instanceof Error ? error.message : translateActive('msg.glbExportFailed'))
+    }
+  }
+
   return {
     handleExport,
     handleExportScaledPng,
     handleExportActiveLayerPng,
     handleExportSpriteSheet,
     handleExportGif,
+    handleExportGlb,
     handleImportSpriteSheet,
     handleExportProjectJson,
     handleExportPxtl,

@@ -171,5 +171,36 @@ describe('PXLB community session contract', () => {
     ])
     expect(fullBody.get('allowPngDownload')).toBe('true')
     expect(fullBody.get('tags')).toBe('["pixel-art","sprite"]')
+
+    const dualBody = buildPublishForm({
+      title: 'Ada3D',
+      caption: 'dual output',
+      projectId: 'project-12345678',
+      epoch: 5,
+      png: new Blob([new Uint8Array([1, 2, 3])], { type: 'image/png' }),
+      outputMode: 'both',
+      glb: new Blob([new Uint8Array([0x67, 0x6c, 0x54, 0x46])], { type: 'model/gltf-binary' }),
+      threeDSettings: {
+        mode: 'extruded',
+        extrusionDepth: 1.5,
+        layerSpacing: 0.7,
+        bevel: true,
+        finish: 'satin',
+        roughness: 0.42,
+        metalness: 0.08,
+      },
+    })
+    expect([...dualBody.keys()].sort()).toEqual([
+      'caption',
+      'cover',
+      'epoch',
+      'model3d',
+      'outputMode',
+      'projectId',
+      'threeDSettings',
+      'title',
+    ])
+    expect(dualBody.get('outputMode')).toBe('both')
+    expect(JSON.stringify([...dualBody.keys()])).not.toMatch(/document|frames|layers|cels/)
   })
 })

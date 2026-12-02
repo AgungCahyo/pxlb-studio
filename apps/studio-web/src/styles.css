@@ -430,8 +430,39 @@ input[type='checkbox']:checked::after {
 .settings-cluster {
   display: flex;
   align-items: center;
+  flex-shrink: 0;
   gap: 2px;
   padding: 2px;
+}
+
+.view-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  margin-left: 3px;
+  padding: 1px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--viewport-bg);
+}
+
+.view-mode-switch .view-mode-btn {
+  min-width: 0;
+  min-height: 24px;
+  padding: 0 6px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  color: var(--muted);
+}
+
+.view-mode-switch .view-mode-btn.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
 }
 
 .button,
@@ -551,7 +582,7 @@ input[type='checkbox']:checked::after {
   flex: 0 1 auto;
   min-width: 0;
   gap: 2px;
-  max-width: calc(100% - 172px);
+  max-width: calc(100% - 280px);
   padding: 2px;
   overflow-x: auto;
   touch-action: pan-x;
@@ -4178,7 +4209,7 @@ input[type='checkbox']:checked::after {
 
 @media (max-width: 1080px) {
   .toolbox {
-    max-width: calc(100% - 170px);
+    max-width: calc(100% - 270px);
   }
 
   .bottom-dock {
@@ -8884,6 +8915,256 @@ input[type='checkbox']:checked::after {
     grid-template-columns: 1fr;
   }
 }
+
+/* =========================================
+   2D & 3D DUAL OUTPUT WORKSPACE
+   ========================================= */
+.workspace.view-split .viewport {
+  right: 50%;
+  padding-right: 12px;
+}
+
+.left-handed .workspace.view-split .viewport {
+  left: 50%;
+  right: 0;
+  padding-left: 12px;
+  padding-right: calc(56px + var(--layers-right-offset));
+}
+
+.workspace.view-3d .viewport {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.three-preview-pane {
+  position: absolute;
+  top: 54px;
+  left: 50%;
+  right: calc(52px + var(--layers-right-offset));
+  bottom: calc(var(--dock-effective-height, var(--dock-height, 148px)) + 14px);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  z-index: 8;
+  min-width: 0;
+  min-height: 0;
+}
+
+.left-handed .workspace.view-split .three-preview-pane {
+  left: calc(52px + var(--layers-left-offset));
+  right: 50%;
+}
+
+.workspace.view-3d .three-preview-pane {
+  left: calc(52px + var(--layers-left-offset));
+  right: calc(52px + var(--layers-right-offset));
+}
+
+.workspace.no-context .three-preview-pane {
+  right: calc(10px + var(--layers-right-offset));
+}
+
+.left-handed .workspace.no-context.view-3d .three-preview-pane {
+  left: calc(10px + var(--layers-left-offset));
+}
+
+.studio.no-ui .three-preview-pane {
+  top: 10px;
+  left: 10px;
+  right: 10px;
+  bottom: 10px;
+}
+
+.three-stage-wrap {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: radial-gradient(circle at 50% 42%, var(--panel-raised, #242a38) 0%, var(--viewport-bg, #13161e) 76%);
+  box-shadow: inset 1px 1px 0 var(--bevel-hi), inset -1px -1px 0 var(--bevel-lo);
+  overflow: hidden;
+}
+
+.three-stage,
+.three-webgl-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  outline: none;
+  touch-action: none;
+}
+
+.three-top-overlay {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  right: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.three-top-overlay > * {
+  pointer-events: auto;
+}
+
+.three-stats-badge {
+  padding: 4px 8px;
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.three-action-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+}
+
+.three-action-strip .mini-button {
+  min-height: 24px;
+  padding: 0 7px;
+  font-size: 11px;
+}
+
+.three-action-strip .mini-button .icon {
+  width: 13px;
+  height: 13px;
+}
+
+.three-overlay-message {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  padding: 10px 14px;
+  max-width: min(320px, 84%);
+  text-align: center;
+  font-size: 12px;
+  color: var(--muted);
+  z-index: 4;
+  pointer-events: none;
+}
+
+.three-overlay-message p {
+  margin: 0;
+}
+
+.three-control-dock {
+  flex: 0 0 auto;
+  padding: 6px 8px;
+  overflow-x: auto;
+}
+
+.three-control-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.three-control-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.three-control-label {
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.three-segmented {
+  display: inline-flex;
+  align-items: stretch;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--viewport-bg);
+}
+
+.three-segmented .mini-button {
+  min-height: 22px;
+  padding: 0 7px;
+  font-size: 11px;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  color: var(--muted);
+}
+
+.three-segmented .mini-button.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 700;
+}
+
+.three-slider-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.three-slider-group input[type='range'] {
+  width: 96px;
+  accent-color: var(--accent);
+}
+
+.three-check-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.three-check-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--text);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+@media (max-width: 820px) {
+  .workspace.view-split .viewport,
+  .left-handed .workspace.view-split .viewport {
+    left: 0;
+    right: 0;
+    bottom: 50%;
+    padding-right: calc(48px + var(--layers-right-offset));
+    padding-left: calc(48px + var(--layers-left-offset));
+    padding-bottom: 8px;
+  }
+
+  .workspace.view-split .three-preview-pane,
+  .left-handed .workspace.view-split .three-preview-pane {
+    top: 50%;
+    left: calc(46px + var(--layers-left-offset));
+    right: calc(46px + var(--layers-right-offset));
+    bottom: calc(var(--dock-effective-height, 142px) + 12px);
+  }
+
+  .workspace.view-3d .three-preview-pane {
+    top: 88px;
+    left: calc(46px + var(--layers-left-offset));
+    right: calc(46px + var(--layers-right-offset));
+    bottom: calc(var(--dock-effective-height, 142px) + 12px);
+  }
+}
+
 
 
 

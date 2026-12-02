@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import type { Project3DSettings, ProjectDocument } from '@pxlb/document'
 import { encodePng } from '../export'
+import { exportDocumentToGlb, exportSceneToGlb } from '../three/export3d'
+import { projectSettingsToGenerationOptions } from '../three/geometryBuilder'
+import { normalizeProject3DSettings } from '../three/settings'
 import {
   adoptCommunityState,
   loadCommunityLaunchContext,
@@ -11,7 +15,11 @@ import {
   verifyCommunitySession,
   type CommunityReauthReason,
 } from './browser'
-import { buildPublishForm, computeColorUsageFromPixels } from './publishForm'
+import {
+  buildPublishForm,
+  computeColorUsageFromPixels,
+  type CommunityPublishOutputMode,
+} from './publishForm'
 import {
   communityHomeUrl,
   communityLoginUrl,
@@ -51,6 +59,9 @@ export interface CommunityPublishInput {
   readonly width: number
   readonly height: number
   readonly pixels: Uint8ClampedArray
+  readonly outputMode?: CommunityPublishOutputMode
+  readonly documentModel?: ProjectDocument
+  readonly threeDSettings?: Project3DSettings
   readonly tags?: string | readonly string[]
   readonly allowPngDownload?: boolean
   readonly forkedFrom?: string | null
@@ -242,12 +253,29 @@ export function useCommunityBridge(
     try {
       const png = await encodePng(input.pixels, input.width, input.height)
       const colorUsage = computeColorUsageFromPixels(input.pixels)
+      const outputMode: CommunityPublishOutputMode = input.outputMode ?? '2d'
+      let glb: Blob | undefined
+      let resolved3D: Project3DSettings | undefined
+      if (outputMode === '3d' || outputMode === 'both') {
+        resolved3D = normalizeProject3DSettings(input.threeDSettings ?? input.documentModel?.threeD)
+        const genOpts = projectSettingsToGenerationOptions(resolved3D)
+        glb = input.documentModel
+          ? await exportDocumentToGlb(
+              input.documentModel,
+              input.documentModel.activeFrameId,
+              genOpts,
+              input.pixels,
+            )
+          : await exportSceneToGlb(input.pixels, input.width, input.height, genOpts)
+      }
       const body = buildPublishForm({
         title: input.title,
         caption: input.caption,
         projectId: input.projectId,
         epoch: active.epoch,
         png,
+        ...(glb !== undefined ? { outputMode, glb } : {}),
+        ...(resolved3D !== undefined ? { threeDSettings: resolved3D } : {}),
         ...(input.tags !== undefined ? { tags: input.tags } : {}),
         colorUsage,
         allowPngDownload: input.allowPngDownload ?? false,

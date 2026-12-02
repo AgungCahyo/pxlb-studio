@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises'
+import { mkdir, readFile } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
 import {
   canvasSize,
@@ -2927,4 +2927,253 @@ test.describe('expectation interface shell', () => {
     await expect(page.getByTestId('community-login')).toBeVisible()
     await expect(page.getByTestId('status-size')).toContainText('CANVAS 32 × 32')
   })
+
+  test('DUAL-2D3D-001: preserves 2D drawing workflow, syncs live greedy-meshed 3D geometry in split/3D view, and exports binary .glb independently', async ({
+    page,
+  }) => {
+    const pageErrors: string[] = []
+    page.on('pageerror', (err) => pageErrors.push(err.message))
+
+    await openEditor(page)
+    await expect(page.getByTestId('toggle-3d-view')).toBeVisible()
+    await expect(page.getByTestId('view-mode-2d')).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByTestId('three-preview-pane')).toHaveCount(0)
+
+    // Switch to 2D+3D split view: 2D canvas stays visible & drawable alongside 3D preview
+    await page.getByTestId('view-mode-split').click()
+    await expect(page.getByTestId('view-mode-split')).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByTestId('editor-canvas')).toBeVisible()
+    await expect(page.getByTestId('three-preview-pane')).toBeVisible()
+
+    const readTriCount = async (): Promise<number> => {
+      const text = (await page.getByTestId('three-preview-stats').textContent()) ?? ''
+      const match = /([\d,]+)\s+tris/i.exec(text)
+      if (!match) throw new Error(`Expected triangle count in 3D stats, got: "${text}"`)
+      return Number(match[1]!.replace(/,/g, ''))
+    }
+
+    // Default 32x32 opaque paper base with bevel on generates >12 tris; disabling bevel greedy-meshes to 12 tris
+    await expect.poll(readTriCount).toBeGreaterThan(12)
+    await page.getByTestId('three-bevel-toggle').uncheck()
+    await expect.poll(readTriCount).toBe(12)
+    await page.getByTestId('three-bevel-toggle').check()
+
+    // Draw on the 2D canvas while Split View is active -> 3D mesh updates live
+    const beforePaintTris = await readTriCount()
+    await page.getByTestId('active-color').fill('#e5484d')
+    await clickPixel(page, 6, 6)
+    await expectPixel(page, 6, 6, RED)
+    await expect.poll(readTriCount).toBeGreaterThan(beforePaintTris)
+
+    // Exclude base paper so only transparent-backed artwork pixels produce geometry (1 voxel = 12 tris)
+    await page.getByTestId('three-exclude-base-toggle').check()
+    await expect.poll(readTriCount).toBe(12)
+
+    // Paint a contiguous 4-pixel blue line -> extruded greedy-meshes it into 1 prism (+12 = 24 tris)
+    await page.getByTestId('active-color').fill('#3e63dd')
+    await dragPixels(page, { x: 20, y: 20 }, { x: 23, y: 20 })
+    await expectPixel(page, 20, 20, BLUE)
+    await expect.poll(readTriCount).toBe(24)
+
+    // Switch 3D generation modes and finishes cleanly (voxels breaks the 4-pixel bar into individual voxel cubes > 24 tris)
+    await page.getByTestId('three-mode-voxels').click()
+    await expect.poll(readTriCount).toBeGreaterThan(24)
+    await page.getByTestId('three-mode-layered').click()
+    await expect.poll(readTriCount).toBeGreaterThanOrEqual(24)
+    await page.getByTestId('three-mode-extruded').click()
+    await page.getByTestId('three-finish-gloss').click()
+    await expect(page.getByTestId('three-finish-gloss')).toHaveClass(/active/)
+
+    // Switch to full 3D view: 2D canvas stays mounted in DOM (never replaced by a 3D plane)
+    await page.getByTestId('view-mode-3d').click()
+    await expect(page.getByTestId('view-mode-3d')).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByTestId('three-preview-pane')).toBeVisible()
+    await expect(page.getByTestId('editor-canvas')).toHaveCount(1)
+
+    // Independent 3D export (.glb binary glTF 2.0) via Export modal 3D tab
+    await page.getByTestId('export-studio').click()
+    await page.getByTestId('export-tab-3d').click()
+    const [glbDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByTestId('export-glb-download').click(),
+    ])
+    expect(glbDownload.suggestedFilename()).toBe('untitled-3d.glb')
+    const glbPath = await glbDownload.path()
+    expect(glbPath).not.toBeNull()
+    if (glbPath !== null) {
+      const glbBytes = await readFile(glbPath)
+      expect(glbBytes.subarray(0, 4).toString('ascii')).toBe('glTF')
+      expect(glbBytes.readUInt32LE(4)).toBe(2)
+    }
+
+    // Return to 2D view: 3D preview unmounts cleanly and 2D drawing continues intact
+    await page.getByTestId('view-mode-2d').click()
+    await expect(page.getByTestId('three-preview-pane')).toHaveCount(0)
+    await expect(page.getByTestId('editor-canvas')).toBeVisible()
+    await expectPixel(page, 6, 6, RED)
+    await expectPixel(page, 20, 20, BLUE)
+    expect(pageErrors).toEqual([])
+  })
+
+  test('DUAL-2D3D-002: renders clear 3D dimensionality across 6 artwork archetypes, supports angle presets/grid, and exports multi-layer .glb', async ({
+    page,
+  }) => {
+    test.setTimeout(90_000)
+    const pageErrors: string[] = []
+    page.on('pageerror', (err) => pageErrors.push(err.message))
+    const captureShots = process.env.CAPTURE_3D_SHOTS === '1'
+    const shotDir = 'test-results/3d-verify'
+    if (captureShots) {
+      await mkdir(shotDir, { recursive: true })
+    }
+
+    const snap3D = async (name: string) => {
+      if (!captureShots) return
+      await page.waitForTimeout(180)
+      await page.getByTestId('three-preview-pane').screenshot({ path: `${shotDir}/${name}.png` })
+    }
+
+    await openEditor(page)
+    await page.getByTestId('view-mode-3d').click()
+    await page.getByTestId('three-exclude-base-toggle').check()
+    await page.getByTestId('view-mode-2d').click()
+
+    // 1. Flat icon: outlined & shaded shield emblem (x: 10..21, y: 8..21)
+    await page.getByTestId('active-color').fill('#1e2238')
+    await page.getByTestId('tool-rect').click()
+    await dragPixels(page, { x: 10, y: 8 }, { x: 21, y: 21 })
+    await page.getByTestId('active-color').fill('#e5484d')
+    await page.getByTestId('tool-fill').click()
+    await clickPixel(page, 15, 14)
+    await page.getByTestId('active-color').fill('#ffd166')
+    await page.getByTestId('tool-rect').click()
+    await dragPixels(page, { x: 12, y: 10 }, { x: 14, y: 13 })
+
+    await page.getByTestId('view-mode-3d').click()
+    await expect(page.getByTestId('three-angle-hero')).toHaveClass(/active/)
+    await expect(page.getByTestId('three-grid-toggle')).toHaveClass(/active/)
+    await snap3D('01-flat-icon-hero')
+
+    await page.getByTestId('three-angle-side').click()
+    await expect(page.getByTestId('three-angle-side')).toHaveClass(/active/)
+    await snap3D('01b-flat-icon-side')
+    await page.getByTestId('three-angle-hero').click()
+
+    // 2. Character sprite on fresh layer (head, visor, armor, boots)
+    await page.getByTestId('view-mode-2d').click()
+    await page.getByTestId('add-layer').click()
+    await page.getByTestId('layer-visibility-1').click() // hide flat icon layer
+    await page.getByTestId('active-color').fill('#3e63dd')
+    await page.getByTestId('tool-rect').click()
+    await dragPixels(page, { x: 11, y: 6 }, { x: 20, y: 13 }) // helmet
+    await page.getByTestId('tool-fill').click()
+    await clickPixel(page, 15, 9)
+    await page.getByTestId('active-color').fill('#4cc9f0')
+    await page.getByTestId('tool-rect').click()
+    await dragPixels(page, { x: 13, y: 9 }, { x: 18, y: 10 }) // visor
+    await page.getByTestId('active-color').fill('#2b3a67')
+    await dragPixels(page, { x: 10, y: 14 }, { x: 21, y: 22 }) // torso
+    await page.getByTestId('tool-fill').click()
+    await clickPixel(page, 15, 18)
+    await page.getByTestId('active-color').fill('#f4a261')
+    await page.getByTestId('tool-rect').click()
+    await dragPixels(page, { x: 11, y: 23 }, { x: 13, y: 26 }) // left boot
+    await dragPixels(page, { x: 18, y: 23 }, { x: 20, y: 26 }) // right boot
+
+    await page.getByTestId('view-mode-3d').click()
+    await snap3D('02-character-sprite-hero')
+
+    // 3. Irregular silhouette (stepped bottle / trophy silhouette)
+    await page.getByTestId('view-mode-2d').click()
+    await page.getByTestId('add-layer').click()
+    await page.getByTestId('layer-visibility-1').click() // hide character layer
+    await page.getByTestId('active-color').fill('#2ec4b6')
+    await page.getByTestId('tool-rect').click()
+    await dragPixels(page, { x: 14, y: 6 }, { x: 17, y: 12 }) // neck
+    await dragPixels(page, { x: 9, y: 13 }, { x: 22, y: 22 }) // wide bulb
+    await dragPixels(page, { x: 12, y: 23 }, { x: 19, y: 25 }) // pedestal
+    await page.getByTestId('tool-fill').click()
+    await clickPixel(page, 15, 16)
+    await page.getByTestId('active-color').fill('#ff9f1c')
+    await page.getByTestId('tool-rect').click()
+    await dragPixels(page, { x: 11, y: 16 }, { x: 20, y: 20 }) // elixir fill
+    await page.getByTestId('tool-fill').click()
+    await clickPixel(page, 15, 18)
+
+    await page.getByTestId('view-mode-3d').click()
+    await snap3D('03-irregular-silhouette-hero')
+
+    // 4. Multi-color object (multi-hue crystal prism)
+    await page.getByTestId('view-mode-2d').click()
+    await page.getByTestId('add-layer').click()
+    await page.getByTestId('layer-visibility-1').click() // hide bottle
+    await page.getByTestId('active-color').fill('#ff006e')
+    await page.getByTestId('tool-rect').click()
+    await dragPixels(page, { x: 9, y: 8 }, { x: 22, y: 21 })
+    await page.getByTestId('active-color').fill('#8338ec')
+    await page.getByTestId('tool-fill').click()
+    await clickPixel(page, 15, 14)
+    await page.getByTestId('active-color').fill('#3a86ff')
+    await page.getByTestId('tool-rect').click()
+    await dragPixels(page, { x: 11, y: 10 }, { x: 20, y: 13 })
+    await page.getByTestId('active-color').fill('#ffbe0b')
+    await dragPixels(page, { x: 13, y: 14 }, { x: 18, y: 17 })
+    await page.getByTestId('active-color').fill('#06d6a0')
+    await dragPixels(page, { x: 11, y: 18 }, { x: 20, y: 19 })
+
+    await page.getByTestId('view-mode-split').click()
+    await snap3D('04-multicolor-object-split')
+    await page.getByTestId('view-mode-3d').click()
+    await snap3D('04b-multicolor-object-hero')
+
+    // 5. Multi-layer composition (show 3 artwork layers simultaneously in Layered mode)
+    await page.getByTestId('layer-visibility-1').click() // flask back on
+    await page.getByTestId('layer-visibility-2').click() // character back on
+    await page.getByTestId('three-mode-layered').click()
+    await expect(page.getByTestId('three-mode-layered')).toHaveClass(/active/)
+    await expect(page.getByTestId('three-layer-spacing-slider')).toBeVisible()
+    await snap3D('05-multilayer-layered-hero')
+
+    // 6. Voxel-generated object (distinct spaced voxel cubes)
+    await page.getByTestId('three-mode-voxels').click()
+    await expect(page.getByTestId('three-mode-voxels')).toHaveClass(/active/)
+    await snap3D('06-voxel-object-hero')
+
+    // Verify grid toggle, ortho camera toggle, and reset view cleanly
+    await page.getByTestId('three-camera-toggle').click()
+    await expect(page.getByTestId('three-camera-toggle')).toHaveText(/Ortho/i)
+    await page.getByTestId('three-camera-toggle').click()
+    await page.getByTestId('three-grid-toggle').click()
+    await expect(page.getByTestId('three-grid-toggle')).not.toHaveClass(/active/)
+    await page.getByTestId('three-grid-toggle').click()
+    await page.getByTestId('three-reset-view').click()
+
+    // Export .glb from Layered mode and validate glTF JSON meshes, COLOR_0, and real Z thickness
+    await page.getByTestId('three-mode-layered').click()
+    const [glbDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByTestId('three-export-glb').click(),
+    ])
+    const glbPath = await glbDownload.path()
+    expect(glbPath).not.toBeNull()
+    if (glbPath !== null) {
+      const glbBytes = await readFile(glbPath)
+      expect(glbBytes.subarray(0, 4).toString('ascii')).toBe('glTF')
+      const jsonLen = glbBytes.readUInt32LE(12)
+      const gltf = JSON.parse(glbBytes.subarray(20, 20 + jsonLen).toString('utf8')) as {
+        meshes?: Array<unknown>
+        accessors?: Array<{ type?: string; min?: number[]; max?: number[] }>
+      }
+      expect((gltf.meshes ?? []).length).toBeGreaterThanOrEqual(3)
+      const posAccessors = (gltf.accessors ?? []).filter(
+        (a) => a.type === 'VEC3' && Array.isArray(a.min) && Array.isArray(a.max),
+      )
+      const zMin = Math.min(...posAccessors.map((a) => a.min![2]!))
+      const zMax = Math.max(...posAccessors.map((a) => a.max![2]!))
+      expect(zMax - zMin).toBeGreaterThan(0.8)
+    }
+
+    expect(pageErrors).toEqual([])
+  })
 })
+

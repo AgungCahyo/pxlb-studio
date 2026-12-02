@@ -32,6 +32,8 @@
     "node": ">=22"
   },
   "dependencies": {
-    "firebase": "^13.4.0"
+    "@types/three": "^0.187.0",
+    "firebase": "^13.4.0",
+    "three": "^0.187.0"
   }
 }

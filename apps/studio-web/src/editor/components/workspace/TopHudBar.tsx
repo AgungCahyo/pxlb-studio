@@ -45,6 +45,8 @@ export interface TopHudBarProps {
   readonly additionalToolsOpen: boolean
   readonly colorPickerOpen: boolean
   readonly handyJoystickOpen?: boolean | undefined
+  readonly activeView?: '2d' | '3d' | 'split' | undefined
+  readonly onViewChange?: ((view: '2d' | '3d' | 'split') => void) | undefined
   readonly keyboardShortcuts?: Partial<Record<ShortcutActionId, string>> | undefined
   readonly draft: NewDocumentDraft
   readonly onOpenGallery: () => void
@@ -96,6 +98,8 @@ export function TopHudBar({
   additionalToolsOpen,
   colorPickerOpen,
   handyJoystickOpen = false,
+  activeView = '2d',
+  onViewChange,
   keyboardShortcuts,
   draft,
   onOpenGallery,
@@ -187,6 +191,34 @@ export function TopHudBar({
         >
           <Icon name="gear" />
         </button>
+        {onViewChange ? (
+          <div
+            className="view-mode-switch"
+            role="group"
+            aria-label={t('hud.view.switcherAria')}
+            data-testid="toggle-3d-view"
+          >
+            {(
+              [
+                ['2d', t('hud.view.mode2d'), t('hud.view.title2d')],
+                ['split', t('hud.view.modeSplit'), t('hud.view.titleSplit')],
+                ['3d', t('hud.view.mode3d'), t('hud.view.title3d')],
+              ] as const
+            ).map(([mode, label, tip]) => (
+              <button
+                key={mode}
+                type="button"
+                className={`mini-button view-mode-btn ${activeView === mode ? 'active' : ''}`}
+                data-testid={`view-mode-${mode}`}
+                aria-pressed={activeView === mode}
+                title={tip}
+                onClick={() => onViewChange(mode)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        ) : null}
       </div>
 
       <div className="document-title" data-testid="document-title">

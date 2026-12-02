@@ -220,6 +220,20 @@ export interface ArtworkStats {
   readonly redoCount: number
 }
 
+export type ThreeDOutputMode = 'extruded' | 'layered' | 'voxels'
+export type ThreeDMaterialFinish = 'matte' | 'satin' | 'gloss' | 'metallic'
+
+export interface Project3DSettings {
+  readonly mode: ThreeDOutputMode
+  readonly extrusionDepth: number
+  readonly layerSpacing: number
+  readonly bevel: boolean
+  readonly finish: ThreeDMaterialFinish
+  readonly roughness: number
+  readonly metalness: number
+  readonly excludePaperBackground?: boolean
+}
+
 export interface ProjectDocument {
   readonly id: Id
   readonly projectVersion: ProjectFormatVersion
@@ -241,4 +255,5 @@ export interface ProjectDocument {
   readonly symmetry: SymmetryConfig
   readonly textObjects: Readonly<Record<Id, TextObject>>
   readonly stats?: ArtworkStats
+  readonly threeD?: Project3DSettings
 }

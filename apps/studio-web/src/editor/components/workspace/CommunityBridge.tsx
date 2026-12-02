@@ -1,7 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
+import type { Project3DSettings, ProjectDocument } from '@pxlb/document'
 import { Icon } from '../../icons'
 import { encodePng } from '../../export'
-import { computeColorUsageFromPixels } from '../../community/publishForm'
+import {
+  computeColorUsageFromPixels,
+  type CommunityPublishOutputMode,
+} from '../../community/publishForm'
 import { useCommunityBridge, type CommunityBridgeController } from '../../community/useCommunityBridge'
 import { useStudioText } from '../../localeContext'
 
@@ -11,6 +15,8 @@ export function CommunityBridge(props: {
   readonly width: number
   readonly height: number
   readonly pixels: Uint8ClampedArray
+  readonly documentModel?: ProjectDocument
+  readonly threeDSettings?: Project3DSettings
   readonly bridge?: CommunityBridgeController
 }) {
   if (props.bridge) {
@@ -25,6 +31,8 @@ function CommunityBridgeWithDefault(props: {
   readonly width: number
   readonly height: number
   readonly pixels: Uint8ClampedArray
+  readonly documentModel?: ProjectDocument
+  readonly threeDSettings?: Project3DSettings
 }) {
   const fallbackBridge = useCommunityBridge()
   return <CommunityBridgeView {...props} bridge={fallbackBridge} />
@@ -36,6 +44,8 @@ function CommunityBridgeView({
   width,
   height,
   pixels,
+  documentModel,
+  threeDSettings,
   bridge,
 }: {
   readonly projectId: string
@@ -43,6 +53,8 @@ function CommunityBridgeView({
   readonly width: number
   readonly height: number
   readonly pixels: Uint8ClampedArray
+  readonly documentModel?: ProjectDocument
+  readonly threeDSettings?: Project3DSettings
   readonly bridge: CommunityBridgeController
 }) {
   const t = useStudioText()
@@ -51,6 +63,7 @@ function CommunityBridgeView({
   const [publishTitle, setPublishTitle] = useState(title)
   const [caption, setCaption] = useState('')
   const [tagsInput, setTagsInput] = useState('')
+  const [outputMode, setOutputMode] = useState<CommunityPublishOutputMode>('2d')
   const [allowPngDownload, setAllowPngDownload] = useState(true)
   const [attachChallenge, setAttachChallenge] = useState(true)
   const [attachGroup, setAttachGroup] = useState(true)
@@ -274,6 +287,9 @@ function CommunityBridgeView({
                     width,
                     height,
                     pixels,
+                    outputMode,
+                    ...(documentModel !== undefined ? { documentModel } : {}),
+                    ...(threeDSettings !== undefined ? { threeDSettings } : {}),
                     tags: tagsInput,
                     allowPngDownload,
                     forkedFrom: ctx?.remixFrom ?? null,
@@ -382,6 +398,33 @@ function CommunityBridgeView({
                     onChange={(event) => setTagsInput(event.target.value)}
                   />
                 </label>
+
+                <div className="create-field">
+                  <span>{t('community.bridge.outputModeLabel')}</span>
+                  <div className="three-segmented" data-testid="community-output-mode">
+                    {(
+                      [
+                        ['2d', t('community.bridge.output2d')],
+                        ['both', t('community.bridge.outputBoth')],
+                        ['3d', t('community.bridge.output3d')],
+                      ] as const
+                    ).map(([mode, label]) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        data-testid={`community-output-${mode}`}
+                        className={`mini-button ${outputMode === mode ? 'active' : ''}`}
+                        aria-pressed={outputMode === mode}
+                        onClick={() => setOutputMode(mode)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  {outputMode !== '2d' ? (
+                    <p className="panel-note">{t('community.bridge.output3dNote')}</p>
+                  ) : null}
+                </div>
 
                 <label className="community-check-row">
                   <input

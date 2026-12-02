@@ -1,0 +1,933 @@
+import * as THREE from 'three'
+import type { Id, Project3DSettings, ProjectDocument, ThreeDMaterialFinish, ThreeDOutputMode } from '@pxlb/document'
+import { compositeDocument, getAllLayerIdsBottomToTop, isLayerEffectivelyVisible } from '../model'
+import { DEFAULT_3D_SETTINGS } from './settings'
+
+export interface ThreeGenerationOptions {
+  readonly extrusionDepth: number
+  readonly mode: ThreeDOutputMode
+  readonly layerSpacing?: number
+  readonly finish?: ThreeDMaterialFinish
+  readonly roughness: number
+  readonly metalness: number
+  readonly wireframe: boolean
+  readonly bevel: boolean
+  readonly excludePaperBackground?: boolean
+  readonly alphaThreshold?: number
+}
+
+export interface ThreeGeometryStats {
+  readonly meshCount: number
+  readonly vertexCount: number
+  readonly triangleCount: number
+  readonly solidPixelCount: number
+  readonly distinctColorCount: number
+}
+
+export interface ExtractedLayerPixels {
+  readonly layerId: Id
+  readonly name: string
+  readonly pixels: Uint8ClampedArray
+}
+
+interface BuiltLayerSpec {
+  readonly name: string
+  readonly pixels: Uint8ClampedArray
+  readonly zCenter: number
+  readonly depthZ: number
+  readonly isVoxelGrid: boolean
+}
+
+const tmpColor = new THREE.Color()
+
+function packRgbKey(r: number, g: number, b: number, a: number, tier: number): number {
+  // Pack into a JS safe integer key (<= 53 bits):
+  // r(8) | g(8) | b(8) | a(8) | tier(4) = 36 bits (exact in IEEE-754 double)
+  return (
+    ((r & 0xff) * 0x10000000) +
+    ((g & 0xff) * 0x100000) +
+    ((b & 0xff) * 0x1000) +
+    ((a & 0xff) * 0x10) +
+    (tier & 0x0f)
+  )
+}
+
+interface GreedySlabBuilder {
+  positions: number[]
+  normals: number[]
+  uvs: number[]
+  colors: number[]
+  indices: number[]
+  vertexCount: number
+  hasAlpha: boolean
+}
+
+function createBuilder(hasAlpha: boolean): GreedySlabBuilder {
+  return {
+    positions: [],
+    normals: [],
+    uvs: [],
+    colors: [],
+    indices: [],
+    vertexCount: 0,
+    hasAlpha,
+  }
+}
+
+function pushQuad(
+  builder: GreedySlabBuilder,
+  p0: readonly [number, number, number],
+  p1: readonly [number, number, number],
+  p2: readonly [number, number, number],
+  p3: readonly [number, number, number],
+  normal: readonly [number, number, number],
+  uSpan: number,
+  vSpan: number,
+  r: number,
+  g: number,
+  b: number,
+  a: number,
+): void {
+  const base = builder.vertexCount
+  builder.positions.push(
+    p0[0], p0[1], p0[2],
+    p1[0], p1[1], p1[2],
+    p2[0], p2[1], p2[2],
+    p3[0], p3[1], p3[2],
+  )
+  builder.normals.push(
+    normal[0], normal[1], normal[2],
+    normal[0], normal[1], normal[2],
+    normal[0], normal[1], normal[2],
+    normal[0], normal[1], normal[2],
+  )
+  builder.uvs.push(
+    0, 0,
+    uSpan, 0,
+    uSpan, vSpan,
+    0, vSpan,
+  )
+
+  tmpColor.setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace)
+  const cr = tmpColor.r
+  const cg = tmpColor.g
+  const cb = tmpColor.b
+  const ca = a / 255
+
+  if (builder.hasAlpha) {
+    for (let i = 0; i < 4; i += 1) {
+      builder.colors.push(cr, cg, cb, ca)
+    }
+  } else {
+    for (let i = 0; i < 4; i += 1) {
+      builder.colors.push(cr, cg, cb)
+    }
+  }
+
+  builder.indices.push(base, base + 1, base + 2, base, base + 2, base + 3)
+  builder.vertexCount += 4
+}
+
+function finalizeGeometry(builder: GreedySlabBuilder): THREE.BufferGeometry | null {
+  if (builder.vertexCount === 0 || builder.indices.length === 0) return null
+  const geom = new THREE.BufferGeometry()
+  geom.setAttribute('position', new THREE.Float32BufferAttribute(builder.positions, 3))
+  geom.setAttribute('normal', new THREE.Float32BufferAttribute(builder.normals, 3))
+  geom.setAttribute('uv', new THREE.Float32BufferAttribute(builder.uvs, 2))
+  geom.setAttribute(
+    'color',
+    new THREE.Float32BufferAttribute(builder.colors, builder.hasAlpha ? 4 : 3),
+  )
+  if (builder.vertexCount <= 65535) {
+    geom.setIndex(new THREE.Uint16BufferAttribute(builder.indices, 1))
+  } else {
+    geom.setIndex(new THREE.Uint32BufferAttribute(builder.indices, 1))
+  }
+  geom.computeBoundingBox()
+  geom.computeBoundingSphere()
+  return geom
+}
+
+function greedyMeshLayerPixels(
+  pixels: Uint8ClampedArray,
+  width: number,
+  height: number,
+  voxelSize: number,
+  zCenter: number,
+  depthZ: number,
+  bevel: boolean,
+  isVoxelGrid: boolean,
+  alphaThreshold: number,
+): { readonly opaque: THREE.BufferGeometry | null; readonly translucent: THREE.BufferGeometry | null } {
+  const total = width * height
+  if (total === 0 || pixels.length < total * 4) {
+    return { opaque: null, translucent: null }
+  }
+
+  const opaqueResult = buildPassGeometry(
+    pixels,
+    width,
+    height,
+    voxelSize,
+    zCenter,
+    depthZ,
+    bevel,
+    isVoxelGrid,
+    (a) => a >= 250,
+    false,
+    alphaThreshold,
+  )
+  const translucentResult = buildPassGeometry(
+    pixels,
+    width,
+    height,
+    voxelSize,
+    zCenter,
+    depthZ,
+    bevel,
+    isVoxelGrid,
+    (a) => a >= alphaThreshold && a < 250,
+    true,
+    alphaThreshold,
+  )
+
+  return { opaque: opaqueResult, translucent: translucentResult }
+}
+
+function buildPassGeometry(
+  pixels: Uint8ClampedArray,
+  width: number,
+  height: number,
+  voxelSize: number,
+  zCenter: number,
+  depthZ: number,
+  bevel: boolean,
+  isVoxelGrid: boolean,
+  includeAlpha: (a: number) => boolean,
+  hasAlpha: boolean,
+  alphaThreshold: number,
+): THREE.BufferGeometry | null {
+  const total = width * height
+  const active = new Uint8Array(total)
+  const rArr = new Uint8Array(total)
+  const gArr = new Uint8Array(total)
+  const bArr = new Uint8Array(total)
+  const aArr = new Uint8Array(total)
+
+  let activeCount = 0
+  for (let i = 0; i < total; i += 1) {
+    const off = i * 4
+    const a = pixels[off + 3] ?? 0
+    if (a < alphaThreshold || !includeAlpha(a)) continue
+    active[i] = 1
+    rArr[i] = pixels[off] ?? 0
+    gArr[i] = pixels[off + 1] ?? 0
+    bArr[i] = pixels[off + 2] ?? 0
+    aArr[i] = hasAlpha ? a : 255
+    activeCount += 1
+  }
+
+  if (activeCount === 0) return null
+
+  const builder = createBuilder(hasAlpha)
+  const halfW = width / 2
+  const halfH = height / 2
+
+  // Voxel mode with bevel enabled renders each opaque pixel as a crisp distinct voxel cube
+  // (slightly inset XY footprint so adjacent cubes read as tactile blocks).
+  if (isVoxelGrid && bevel) {
+    const inset = voxelSize * 0.068
+    const zMin = zCenter - depthZ * 0.5
+    const zMax = zCenter + depthZ * 0.5
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const idx = y * width + x
+        if (active[idx] === 0) continue
+        const x0 = (x - halfW) * voxelSize + inset
+        const x1 = (x + 1 - halfW) * voxelSize - inset
+        const y0 = (halfH - (y + 1)) * voxelSize + inset
+        const y1 = (halfH - y) * voxelSize - inset
+        const r = rArr[idx]!
+        const g = gArr[idx]!
+        const b = bArr[idx]!
+        const a = aArr[idx]!
+
+        // +Z front
+        pushQuad(builder, [x0, y0, zMax], [x1, y0, zMax], [x1, y1, zMax], [x0, y1, zMax], [0, 0, 1], 1, 1, r, g, b, a)
+        // -Z back
+        pushQuad(builder, [x1, y0, zMin], [x0, y0, zMin], [x0, y1, zMin], [x1, y1, zMin], [0, 0, -1], 1, 1, r, g, b, a)
+        // +X right
+        pushQuad(builder, [x1, y0, zMax], [x1, y0, zMin], [x1, y1, zMin], [x1, y1, zMax], [1, 0, 0], 1, 1, r, g, b, a)
+        // -X left
+        pushQuad(builder, [x0, y0, zMin], [x0, y0, zMax], [x0, y1, zMax], [x0, y1, zMin], [-1, 0, 0], 1, 1, r, g, b, a)
+        // +Y top
+        pushQuad(builder, [x0, y1, zMax], [x1, y1, zMax], [x1, y1, zMin], [x0, y1, zMin], [0, 1, 0], 1, 1, r, g, b, a)
+        // -Y bottom
+        pushQuad(builder, [x0, y0, zMin], [x1, y0, zMin], [x1, y0, zMax], [x0, y0, zMax], [0, -1, 0], 1, 1, r, g, b, a)
+      }
+    }
+    return finalizeGeometry(builder)
+  }
+
+  // Compute Z slab extent per pixel. When bevel is enabled (in extruded/layered mode),
+  // outer silhouette pixels exposed to transparency step down to 62% Z-thickness,
+  // creating crisp watertight sculpted 3D bevel relief while interior areas greedy-merge.
+  const tiers = new Uint8Array(total)
+  const zMinArr = new Float32Array(total)
+  const zMaxArr = new Float32Array(total)
+
+  const halfDepthFull = depthZ * 0.5
+  const halfDepthEdge = depthZ * (bevel && !isVoxelGrid ? 0.31 : 0.5)
+
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const idx = y * width + x
+      if (active[idx] === 0) continue
+      let tier = 1
+      if (bevel && !isVoxelGrid) {
+        const up = y > 0 && active[(y - 1) * width + x] === 1
+        const down = y + 1 < height && active[(y + 1) * width + x] === 1
+        const left = x > 0 && active[y * width + (x - 1)] === 1
+        const right = x + 1 < width && active[y * width + (x + 1)] === 1
+        if (!up || !down || !left || !right) {
+          tier = 0
+        }
+      }
+      tiers[idx] = tier
+      const hd = tier === 0 ? halfDepthEdge : halfDepthFull
+      zMinArr[idx] = zCenter - hd
+      zMaxArr[idx] = zCenter + hd
+    }
+  }
+
+  // 1. Greedy +Z and -Z faces across (width x height) grouped by (rgba, tier)
+  const faceVisited = new Uint8Array(total)
+  const faceKeys = new Float64Array(total)
+  for (let i = 0; i < total; i += 1) {
+    faceKeys[i] =
+      active[i] === 1
+        ? packRgbKey(rArr[i]!, gArr[i]!, bArr[i]!, aArr[i]!, tiers[i]!)
+        : -1
+  }
+
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const startIdx = y * width + x
+      if (active[startIdx] === 0 || faceVisited[startIdx] === 1) continue
+
+      const key = faceKeys[startIdx]!
+      let quadW = 1
+      while (
+        x + quadW < width &&
+        faceVisited[y * width + (x + quadW)] === 0 &&
+        faceKeys[y * width + (x + quadW)] === key
+      ) {
+        quadW += 1
+      }
+
+      let quadH = 1
+      outer: while (y + quadH < height) {
+        for (let dx = 0; dx < quadW; dx += 1) {
+          const checkIdx = (y + quadH) * width + (x + dx)
+          if (faceVisited[checkIdx] === 1 || faceKeys[checkIdx] !== key) {
+            break outer
+          }
+        }
+        quadH += 1
+      }
+
+      for (let dy = 0; dy < quadH; dy += 1) {
+        for (let dx = 0; dx < quadW; dx += 1) {
+          faceVisited[(y + dy) * width + (x + dx)] = 1
+        }
+      }
+
+      const x0 = (x - halfW) * voxelSize
+      const x1 = (x + quadW - halfW) * voxelSize
+      const y1 = (halfH - y) * voxelSize
+      const y0 = (halfH - (y + quadH)) * voxelSize
+      const z0 = zMinArr[startIdx]!
+      const z1 = zMaxArr[startIdx]!
+      const r = rArr[startIdx]!
+      const g = gArr[startIdx]!
+      const b = bArr[startIdx]!
+      const a = aArr[startIdx]!
+
+      // +Z front face
+      pushQuad(
+        builder,
+        [x0, y0, z1],
+        [x1, y0, z1],
+        [x1, y1, z1],
+        [x0, y1, z1],
+        [0, 0, 1],
+        quadW,
+        quadH,
+        r,
+        g,
+        b,
+        a,
+      )
+      // -Z back face
+      pushQuad(
+        builder,
+        [x1, y0, z0],
+        [x0, y0, z0],
+        [x0, y1, z0],
+        [x1, y1, z0],
+        [0, 0, -1],
+        quadW,
+        quadH,
+        r,
+        g,
+        b,
+        a,
+      )
+    }
+  }
+
+  // Helper to emit exposed side faces (+X, -X) merged vertically along Y
+  const emitVerticalSideSpan = (
+    dir: 1 | -1,
+    xCoord: number,
+    yStart: number,
+    spanLen: number,
+    zLow: number,
+    zHigh: number,
+    r: number,
+    g: number,
+    b: number,
+    a: number,
+  ) => {
+    const yTop = (halfH - yStart) * voxelSize
+    const yBot = (halfH - (yStart + spanLen)) * voxelSize
+    if (dir === 1) {
+      pushQuad(
+        builder,
+        [xCoord, yBot, zHigh],
+        [xCoord, yBot, zLow],
+        [xCoord, yTop, zLow],
+        [xCoord, yTop, zHigh],
+        [1, 0, 0],
+        1,
+        spanLen,
+        r,
+        g,
+        b,
+        a,
+      )
+    } else {
+      pushQuad(
+        builder,
+        [xCoord, yBot, zLow],
+        [xCoord, yBot, zHigh],
+        [xCoord, yTop, zHigh],
+        [xCoord, yTop, zLow],
+        [-1, 0, 0],
+        1,
+        spanLen,
+        r,
+        g,
+        b,
+        a,
+      )
+    }
+  }
+
+  // 2. Exposed +X and -X side faces (including bevel step walls when neighbor has smaller Z)
+  for (let x = 0; x < width; x += 1) {
+    for (const dir of [-1, 1] as const) {
+      const nx = x + dir
+      const xCoord = (dir === 1 ? x + 1 - halfW : x - halfW) * voxelSize
+      let runStart = -1
+      let runKey = -1
+      let runZLow = 0
+      let runZHigh = 0
+      let runR = 0
+      let runG = 0
+      let runB = 0
+      let runA = 0
+
+      const flushRun = (endY: number) => {
+        if (runStart < 0) return
+        if (runZHigh - runZLow > 1e-6) {
+          emitVerticalSideSpan(dir, xCoord, runStart, endY - runStart, runZLow, runZHigh, runR, runG, runB, runA)
+        }
+        runStart = -1
+        runKey = -1
+      }
+
+      for (let y = 0; y < height; y += 1) {
+        const idx = y * width + x
+        if (active[idx] === 0) {
+          flushRun(y)
+          continue
+        }
+        const z0 = zMinArr[idx]!
+        const z1 = zMaxArr[idx]!
+        const nIdx = nx >= 0 && nx < width ? y * width + nx : -1
+        const neighborActive = nIdx >= 0 && active[nIdx] === 1
+        if (!neighborActive) {
+          const key = faceKeys[idx]!
+          if (runStart >= 0 && runKey === key && runZLow === z0 && runZHigh === z1) {
+            continue
+          }
+          flushRun(y)
+          runStart = y
+          runKey = key
+          runZLow = z0
+          runZHigh = z1
+          runR = rArr[idx]!
+          runG = gArr[idx]!
+          runB = bArr[idx]!
+          runA = aArr[idx]!
+        } else {
+          // If bevel steps down on neighbor, emit top & bottom step strips cleanly
+          const nz1 = zMaxArr[nIdx]!
+          const nz0 = zMinArr[nIdx]!
+          flushRun(y)
+          if (z1 > nz1 + 1e-6) {
+            emitVerticalSideSpan(dir, xCoord, y, 1, nz1, z1, rArr[idx]!, gArr[idx]!, bArr[idx]!, aArr[idx]!)
+          }
+          if (nz0 > z0 + 1e-6) {
+            emitVerticalSideSpan(dir, xCoord, y, 1, z0, nz0, rArr[idx]!, gArr[idx]!, bArr[idx]!, aArr[idx]!)
+          }
+        }
+      }
+      flushRun(height)
+    }
+  }
+
+  // Helper to emit exposed horizontal faces (+Y top, -Y bottom) merged along X
+  const emitHorizontalSideSpan = (
+    dir: 1 | -1,
+    yCoord: number,
+    xStart: number,
+    spanLen: number,
+    zLow: number,
+    zHigh: number,
+    r: number,
+    g: number,
+    b: number,
+    a: number,
+  ) => {
+    const xLeft = (xStart - halfW) * voxelSize
+    const xRight = (xStart + spanLen - halfW) * voxelSize
+    if (dir === 1) {
+      // +Y top (y corresponds to row y, world y = (halfH - y)*voxelSize)
+      pushQuad(
+        builder,
+        [xLeft, yCoord, zHigh],
+        [xRight, yCoord, zHigh],
+        [xRight, yCoord, zLow],
+        [xLeft, yCoord, zLow],
+        [0, 1, 0],
+        spanLen,
+        1,
+        r,
+        g,
+        b,
+        a,
+      )
+    } else {
+      // -Y bottom
+      pushQuad(
+        builder,
+        [xLeft, yCoord, zLow],
+        [xRight, yCoord, zLow],
+        [xRight, yCoord, zHigh],
+        [xLeft, yCoord, zHigh],
+        [0, -1, 0],
+        spanLen,
+        1,
+        r,
+        g,
+        b,
+        a,
+      )
+    }
+  }
+
+  // 3. Exposed +Y (row - 1 empty) and -Y (row + 1 empty) side faces
+  for (let y = 0; y < height; y += 1) {
+    for (const dir of [-1, 1] as const) {
+      // canvas y grows downward, so +Y world neighbor is y - 1, -Y world neighbor is y + 1
+      const ny = dir === 1 ? y - 1 : y + 1
+      const yCoord = (dir === 1 ? halfH - y : halfH - (y + 1)) * voxelSize
+      let runStart = -1
+      let runKey = -1
+      let runZLow = 0
+      let runZHigh = 0
+      let runR = 0
+      let runG = 0
+      let runB = 0
+      let runA = 0
+
+      const flushRun = (endX: number) => {
+        if (runStart < 0) return
+        if (runZHigh - runZLow > 1e-6) {
+          emitHorizontalSideSpan(dir, yCoord, runStart, endX - runStart, runZLow, runZHigh, runR, runG, runB, runA)
+        }
+        runStart = -1
+        runKey = -1
+      }
+
+      for (let x = 0; x < width; x += 1) {
+        const idx = y * width + x
+        if (active[idx] === 0) {
+          flushRun(x)
+          continue
+        }
+        const z0 = zMinArr[idx]!
+        const z1 = zMaxArr[idx]!
+        const nIdx = ny >= 0 && ny < height ? ny * width + x : -1
+        const neighborActive = nIdx >= 0 && active[nIdx] === 1
+        if (!neighborActive) {
+          const key = faceKeys[idx]!
+          if (runStart >= 0 && runKey === key && runZLow === z0 && runZHigh === z1) {
+            continue
+          }
+          flushRun(x)
+          runStart = x
+          runKey = key
+          runZLow = z0
+          runZHigh = z1
+          runR = rArr[idx]!
+          runG = gArr[idx]!
+          runB = bArr[idx]!
+          runA = aArr[idx]!
+        } else {
+          const nz1 = zMaxArr[nIdx]!
+          const nz0 = zMinArr[nIdx]!
+          flushRun(x)
+          if (z1 > nz1 + 1e-6) {
+            emitHorizontalSideSpan(dir, yCoord, x, 1, nz1, z1, rArr[idx]!, gArr[idx]!, bArr[idx]!, aArr[idx]!)
+          }
+          if (nz0 > z0 + 1e-6) {
+            emitHorizontalSideSpan(dir, yCoord, x, 1, z0, nz0, rArr[idx]!, gArr[idx]!, bArr[idx]!, aArr[idx]!)
+          }
+        }
+      }
+      flushRun(width)
+    }
+  }
+
+  return finalizeGeometry(builder)
+}
+
+function buildIsolatedSingleLayerDoc(
+  documentModel: ProjectDocument,
+  targetLayerId: Id,
+): ProjectDocument | null {
+  const targetLayer = documentModel.layers[targetLayerId]
+  if (targetLayer === undefined) return null
+  const keepVisible = new Set<Id>([targetLayerId])
+  let cursor = targetLayer
+  while (cursor.parentId !== null) {
+    keepVisible.add(cursor.parentId)
+    const parent = documentModel.layers[cursor.parentId]
+    if (parent === undefined) break
+    cursor = parent
+  }
+  const nextLayers: Record<Id, (typeof documentModel.layers)[Id]> = {
+    ...documentModel.layers,
+  }
+  for (const [id, layer] of Object.entries(documentModel.layers)) {
+    nextLayers[id] = { ...layer, visible: keepVisible.has(id) }
+  }
+  return { ...documentModel, layers: nextLayers }
+}
+
+function isLayerMaskOnly(documentModel: ProjectDocument, layerId: Id): boolean {
+  const layer = documentModel.layers[layerId]
+  return layer?.croppingMask === true
+}
+
+export function extractVisibleLayersFor3D(
+  documentModel: ProjectDocument,
+  frameId: Id = documentModel.activeFrameId,
+  options?: { readonly excludePaperBackground?: boolean },
+): ExtractedLayerPixels[] {
+  const baseLayerId = documentModel.rootLayerIds[0]
+  const orderedIds = getAllLayerIdsBottomToTop(documentModel)
+  const out: ExtractedLayerPixels[] = []
+
+  for (const layerId of orderedIds) {
+    const layer = documentModel.layers[layerId]
+    if (layer === undefined || layer.kind === 'group') continue
+    if (!isLayerEffectivelyVisible(documentModel, layerId) || layer.opacity <= 0) continue
+    if (isLayerMaskOnly(documentModel, layerId)) continue
+    if (options?.excludePaperBackground && layerId === baseLayerId) continue
+
+    const isolated = buildIsolatedSingleLayerDoc(documentModel, layerId)
+    if (isolated === null) continue
+    const pixels = compositeDocument(isolated, frameId)
+    let hasVisiblePixel = false
+    for (let i = 3; i < pixels.length; i += 4) {
+      if ((pixels[i] ?? 0) > 0) {
+        hasVisiblePixel = true
+        break
+      }
+    }
+    if (!hasVisiblePixel) continue
+    out.push({
+      layerId,
+      name: layer.name,
+      pixels,
+    })
+  }
+  return out
+}
+
+function buildGroupFromSpecs(
+  specs: readonly BuiltLayerSpec[],
+  width: number,
+  height: number,
+  options: ThreeGenerationOptions,
+): THREE.Group {
+  const group = new THREE.Group()
+  group.name = 'Pxlb3DArtwork'
+
+  const maxDim = Math.max(1, width, height)
+  const voxelSize = 4.0 / maxDim
+  const alphaThreshold = options.alphaThreshold ?? 1
+
+  const opaqueMat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: options.roughness,
+    metalness: options.metalness,
+    wireframe: options.wireframe,
+  })
+
+  let translucentMat: THREE.MeshStandardMaterial | null = null
+
+  for (let i = 0; i < specs.length; i += 1) {
+    const spec = specs[i]!
+    const { opaque, translucent } = greedyMeshLayerPixels(
+      spec.pixels,
+      width,
+      height,
+      voxelSize,
+      spec.zCenter,
+      spec.depthZ,
+      options.bevel,
+      spec.isVoxelGrid,
+      alphaThreshold,
+    )
+
+    if (opaque !== null) {
+      const mesh = new THREE.Mesh(opaque, opaqueMat)
+      mesh.name = spec.name
+      mesh.castShadow = true
+      mesh.receiveShadow = true
+      group.add(mesh)
+    }
+
+    if (translucent !== null) {
+      if (translucentMat === null) {
+        translucentMat = new THREE.MeshStandardMaterial({
+          vertexColors: true,
+          roughness: options.roughness,
+          metalness: options.metalness,
+          wireframe: options.wireframe,
+          transparent: true,
+          depthWrite: false,
+        })
+      }
+      const mesh = new THREE.Mesh(translucent, translucentMat)
+      mesh.name = `${spec.name}_Translucent`
+      mesh.castShadow = false
+      mesh.receiveShadow = true
+      group.add(mesh)
+    }
+  }
+
+  // If no meshes were added, dispose unused material immediately
+  if (group.children.length === 0) {
+    opaqueMat.dispose()
+  }
+
+  return group
+}
+
+function computePerceptualBaseDepth(voxelSize: number): number {
+  // Maintain strong, readable 3D slab volume across both low-res (16x16) and higher-res (64x64+) pixel art
+  return Math.max(voxelSize * 2.4, 0.36 + Math.min(0.3, voxelSize * 1.1))
+}
+
+export function buildPixelArt3DModel(
+  pixels: Uint8ClampedArray,
+  width: number,
+  height: number,
+  options: ThreeGenerationOptions = projectSettingsToGenerationOptions(DEFAULT_3D_SETTINGS),
+): THREE.Group {
+  const maxDim = Math.max(1, width, height)
+  const voxelSize = 4.0 / maxDim
+  const depthMultiplier = Math.max(0.1, options.extrusionDepth)
+  const depthScale = depthMultiplier / DEFAULT_3D_SETTINGS.extrusionDepth
+  const baseDepth = computePerceptualBaseDepth(voxelSize)
+  const depthZ =
+    options.mode === 'voxels'
+      ? Math.max(voxelSize * 2.1, baseDepth * 0.92) * depthScale
+      : baseDepth * depthScale
+
+  const specs: BuiltLayerSpec[] = [
+    {
+      name: 'PxlbArtwork',
+      pixels,
+      zCenter: 0,
+      depthZ,
+      isVoxelGrid: options.mode === 'voxels',
+    },
+  ]
+
+  return buildGroupFromSpecs(specs, width, height, options)
+}
+
+export function buildDocument3DModel(
+  documentModel: ProjectDocument,
+  frameId: Id = documentModel.activeFrameId,
+  options: ThreeGenerationOptions = projectSettingsToGenerationOptions(DEFAULT_3D_SETTINGS),
+  compositeOverride?: Uint8ClampedArray,
+): THREE.Group {
+  const { width, height } = documentModel.canvas
+  const maxDim = Math.max(1, width, height)
+  const voxelSize = 4.0 / maxDim
+  const depthMultiplier = Math.max(0.1, options.extrusionDepth)
+
+  if (options.mode === 'layered') {
+    const layers = extractVisibleLayersFor3D(documentModel, frameId, {
+      excludePaperBackground: Boolean(options.excludePaperBackground),
+    })
+    if (layers.length > 0) {
+      const baseDepth = computePerceptualBaseDepth(voxelSize)
+      const depthScale = depthMultiplier / DEFAULT_3D_SETTINGS.extrusionDepth
+      const layerDepthZ = Math.max(voxelSize * 1.4, baseDepth * 0.48) * depthScale
+      const spacing =
+        Math.max(0.08, options.layerSpacing ?? DEFAULT_3D_SETTINGS.layerSpacing) *
+        Math.max(voxelSize * 3.2, 0.36)
+      const totalSpan = (layers.length - 1) * (layerDepthZ + spacing)
+      const specs: BuiltLayerSpec[] = layers.map((layer, idx) => ({
+        name: layer.name.trim() || `Layer ${idx + 1}`,
+        pixels: layer.pixels,
+        zCenter: -totalSpan / 2 + idx * (layerDepthZ + spacing),
+        depthZ: layerDepthZ,
+        isVoxelGrid: false,
+      }))
+      return buildGroupFromSpecs(specs, width, height, options)
+    }
+  }
+
+  let pixels =
+    options.excludePaperBackground && documentModel.rootLayerIds.length > 1
+      ? undefined
+      : compositeOverride
+  if (pixels === undefined) {
+    if (options.excludePaperBackground && documentModel.rootLayerIds.length > 1) {
+      const baseId = documentModel.rootLayerIds[0]!
+      const nextLayers = { ...documentModel.layers }
+      const baseLayer = nextLayers[baseId]
+      if (baseLayer !== undefined) {
+        nextLayers[baseId] = { ...baseLayer, visible: false }
+      }
+      pixels = compositeDocument({ ...documentModel, layers: nextLayers }, frameId)
+    } else {
+      pixels = compositeDocument(documentModel, frameId)
+    }
+  }
+
+  return buildPixelArt3DModel(pixels, width, height, options)
+}
+
+export function inspectModelGeometryStats(
+  group: THREE.Object3D,
+  pixels?: Uint8ClampedArray,
+  alphaThreshold = 1,
+): ThreeGeometryStats {
+  let meshCount = 0
+  let vertexCount = 0
+  let triangleCount = 0
+
+  group.traverse((obj) => {
+    if (obj instanceof THREE.Mesh) {
+      meshCount += 1
+      const geom = obj.geometry
+      const posAttr = geom.getAttribute('position')
+      if (posAttr) {
+        vertexCount += posAttr.count
+      }
+      const index = geom.getIndex()
+      if (index) {
+        triangleCount += Math.floor(index.count / 3)
+      } else if (posAttr) {
+        triangleCount += Math.floor(posAttr.count / 3)
+      }
+    }
+  })
+
+  let solidPixelCount = 0
+  const distinct = new Set<number>()
+  if (pixels !== undefined) {
+    for (let i = 0; i + 3 < pixels.length; i += 4) {
+      const a = pixels[i + 3] ?? 0
+      if (a < alphaThreshold) continue
+      solidPixelCount += 1
+      distinct.add(
+        ((pixels[i] ?? 0) << 16) | ((pixels[i + 1] ?? 0) << 8) | (pixels[i + 2] ?? 0),
+      )
+    }
+  }
+
+  return {
+    meshCount,
+    vertexCount,
+    triangleCount,
+    solidPixelCount,
+    distinctColorCount: distinct.size,
+  }
+}
+
+export function disposeObject3D(root: THREE.Object3D): void {
+  const geometries = new Set<THREE.BufferGeometry>()
+  const materials = new Set<THREE.Material>()
+
+  root.traverse((obj) => {
+    if (obj instanceof THREE.Mesh || obj instanceof THREE.Line || obj instanceof THREE.Points) {
+      if (obj.geometry) geometries.add(obj.geometry)
+      if (Array.isArray(obj.material)) {
+        for (const m of obj.material) materials.add(m)
+      } else if (obj.material) {
+        materials.add(obj.material)
+      }
+    }
+  })
+
+  for (const geom of geometries) {
+    geom.dispose()
+  }
+  for (const mat of materials) {
+    const std = mat as THREE.MeshStandardMaterial
+    std.map?.dispose()
+    std.normalMap?.dispose()
+    std.roughnessMap?.dispose()
+    std.metalnessMap?.dispose()
+    mat.dispose()
+  }
+}
+
+export function projectSettingsToGenerationOptions(
+  settings: Project3DSettings | undefined,
+): ThreeGenerationOptions {
+  const s = settings ?? DEFAULT_3D_SETTINGS
+  return {
+    mode: s.mode,
+    extrusionDepth: s.extrusionDepth,
+    layerSpacing: s.layerSpacing,
+    bevel: s.bevel,
+    finish: s.finish,
+    roughness: s.roughness,
+    metalness: s.metalness,
+    wireframe: false,
+    excludePaperBackground: s.excludePaperBackground ?? false,
+  }
+}
