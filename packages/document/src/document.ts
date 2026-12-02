@@ -27,6 +27,7 @@ import type {
   Frame,
   FrameTag,
   Guide,
+  Layer3DRoleConfig,
   LayerKind,
   LayerNode,
   MagicLayerConfig,
@@ -695,6 +696,26 @@ export function removeLayer(doc: ProjectDocument, layerId: Id): ProjectDocument 
   }
   for (const [textId, text] of Object.entries(next.textObjects)) {
     if (removedLayerIds.has(text.layerId)) delete next.textObjects[textId]
+  }
+  if (next.threeD?.layerRoles !== undefined) {
+    let changed = false
+    const filteredRoles: Record<Id, Layer3DRoleConfig> = {}
+    for (const [id, cfg] of Object.entries(next.threeD.layerRoles)) {
+      if (removedLayerIds.has(id)) {
+        changed = true
+      } else {
+        filteredRoles[id] = cfg
+      }
+    }
+    if (changed) {
+      const remainingCount = Object.keys(filteredRoles).length
+      if (remainingCount > 0) {
+        next.threeD = { ...next.threeD, layerRoles: filteredRoles }
+      } else {
+        const { layerRoles: _omitted, ...restThreeD } = next.threeD
+        next.threeD = restThreeD
+      }
+    }
   }
   return finalize(next)
 }

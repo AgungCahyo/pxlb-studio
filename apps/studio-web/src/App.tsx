@@ -304,6 +304,7 @@ export default function App() {
 
   const {
     composite,
+    threeDComposite,
     previewComposite,
     getCanvasRenderOptions,
     renderCompositeToCanvas,
@@ -2305,12 +2306,17 @@ export default function App() {
         {activeView !== '2d' ? (
           <ThreeCanvasViewport
             documentModel={documentModel}
-            composite={composite}
+            composite={threeDComposite}
             width={width}
             height={height}
             title={documentModel.meta.title}
             activeView={activeView}
             threeDSettings={threeDSettings}
+            symmetryAxisX={
+              symmetryGroups.find(
+                (g) => g.enabled && g.mode === 'mirror' && (Math.abs(g.angle % 180) < 15 || Math.abs(Math.abs(g.angle % 180) - 180) < 15),
+              )?.centerX ?? null
+            }
             onChangeThreeDSettings={handleUpdateThreeDSettings}
             onExportGlb={() => handleExportGlb(threeDSettings)}
           />

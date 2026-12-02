@@ -1,8 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
-import type { Project3DSettings, ThreeDMaterialFinish, ThreeDOutputMode } from '@pxlb/document'
+import type {
+  Project3DSettings,
+  ThreeDGeneratorKind,
+  ThreeDMaterialFinish,
+} from '@pxlb/document'
 import { Icon } from '../icons'
 import { NumericInput } from '../input/NumericInput'
-import { DEFAULT_3D_SETTINGS, THREE_FINISH_PRESETS, normalizeProject3DSettings } from '../three/settings'
+import {
+  DEFAULT_3D_SETTINGS,
+  THREE_FINISH_PRESETS,
+  normalizeProject3DSettings,
+  resolveEffectiveGenerator,
+  syncSettingsWithGenerator,
+} from '../three/settings'
 import type { AnimatedContainerFormat } from '../animatedContainers'
 import type {
   AnimationExportDirection,
@@ -72,7 +82,10 @@ interface ExportModalProps {
   readonly onExportPx?: () => void
   readonly onExportAseprite?: () => void
   readonly onExportPsd?: () => void
-  readonly onExportGlb?: (opts: Project3DSettings) => Promise<void> | void
+  readonly onExportGlb?: (
+    opts: Project3DSettings,
+    exportOpts?: { readonly animated?: boolean },
+  ) => Promise<void> | void
   readonly threeDSettings?: Project3DSettings
   readonly onExportActiveLayerPng?: () => void
   readonly onImportPxBytes?: (bytes: Uint8Array, fileName: string) => void
@@ -111,6 +124,7 @@ export function ExportModal({
   const [glbOpts, setGlbOpts] = useState<Project3DSettings>(() =>
     normalizeProject3DSettings(threeDSettings ?? DEFAULT_3D_SETTINGS),
   )
+  const [exportAnimatedGlb, setExportAnimatedGlb] = useState(false)
   const [pngScale, setPngScale] = useState(4)
   const [pngFormat, setPngFormat] = useState<ImageExportFormat>('png')
   const [pngIndexed, setPngIndexed] = useState(false)
@@ -723,15 +737,16 @@ export function ExportModal({
                 <span>{t('three.modeLabel')}</span>
                 <select
                   data-testid="export-3d-mode"
-                  value={glbOpts.mode}
+                  value={resolveEffectiveGenerator(glbOpts)}
                   onChange={(e) =>
-                    setGlbOpts((prev) => ({
-                      ...prev,
-                      mode: e.target.value as ThreeDOutputMode,
-                    }))
+                    setGlbOpts((prev) =>
+                      syncSettingsWithGenerator(prev, e.target.value as ThreeDGeneratorKind),
+                    )
                   }
                 >
                   <option value="extruded">{t('three.mode.extruded')}</option>
+                  <option value="inflate">{t('three.mode.inflate')}</option>
+                  <option value="lathe">{t('three.mode.lathe')}</option>
                   <option value="layered">{t('three.mode.layered')}</option>
                   <option value="voxels">{t('three.mode.voxels')}</option>
                 </select>
@@ -755,7 +770,7 @@ export function ExportModal({
                   }
                 />
               </label>
-              {glbOpts.mode === 'layered' ? (
+              {resolveEffectiveGenerator(glbOpts) === 'layered' ? (
                 <label className="select-row">
                   <span>
                     {t('three.layerSpacingLabel')} ({glbOpts.layerSpacing.toFixed(1)}×)
@@ -798,15 +813,18 @@ export function ExportModal({
                   <option value="metallic">{t('three.finish.metallic')}</option>
                 </select>
               </label>
-              <label className="check-row">
-                <input
-                  type="checkbox"
-                  data-testid="export-3d-bevel"
-                  checked={glbOpts.bevel}
-                  onChange={(e) => setGlbOpts((prev) => ({ ...prev, bevel: e.target.checked }))}
-                />
-                <span>{t('three.bevel')}</span>
-              </label>
+              {resolveEffectiveGenerator(glbOpts) !== 'inflate' &&
+              resolveEffectiveGenerator(glbOpts) !== 'lathe' ? (
+                <label className="check-row">
+                  <input
+                    type="checkbox"
+                    data-testid="export-3d-bevel"
+                    checked={glbOpts.bevel}
+                    onChange={(e) => setGlbOpts((prev) => ({ ...prev, bevel: e.target.checked }))}
+                  />
+                  <span>{t('three.bevel')}</span>
+                </label>
+              ) : null}
               <label className="check-row">
                 <input
                   type="checkbox"
@@ -821,12 +839,23 @@ export function ExportModal({
                 />
                 <span>{t('three.excludeBase')}</span>
               </label>
+              {frameCount > 1 ? (
+                <label className="check-row">
+                  <input
+                    type="checkbox"
+                    data-testid="export-3d-animated"
+                    checked={exportAnimatedGlb}
+                    onChange={(e) => setExportAnimatedGlb(e.target.checked)}
+                  />
+                  <span>{t('export.threeD.animated', { count: frameCount })}</span>
+                </label>
+              ) : null}
               <button
                 type="button"
                 className="button button-accent full-width-btn"
                 data-testid="export-glb-download"
                 onClick={() => {
-                  void onExportGlb(glbOpts)
+                  void onExportGlb(glbOpts, { animated: exportAnimatedGlb && frameCount > 1 })
                   onClose()
                 }}
               >

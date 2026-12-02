@@ -9264,6 +9264,53 @@ input[type='checkbox']:checked::after {
   flex: 1 1 160px;
 }
 
+.three-roles-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  border-top: 1px solid var(--border);
+}
+
+.three-roles-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 140px;
+  overflow-y: auto;
+}
+
+.three-role-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  padding: 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--panel-raised);
+}
+
+.three-role-name {
+  min-width: 90px;
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--text);
+}
+
+.three-role-row select {
+  min-height: 22px;
+  padding: 1px 5px;
+  font-size: 11px;
+  color: var(--text);
+  background: var(--viewport-bg);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+}
+
 @media (max-width: 820px) {
   .workspace.view-split .viewport,
   .left-handed .workspace.view-split .viewport {

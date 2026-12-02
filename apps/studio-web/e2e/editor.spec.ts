@@ -3314,5 +3314,102 @@ test.describe('expectation interface shell', () => {
     await expect(page.getByTestId('editor-canvas')).toBeVisible()
     expect(pageErrors).toEqual([])
   })
+
+  test('HYBRID-2D3D-001: supports Inflate/Lathe volumetric generators, Parts semantic layer roles, and animated multi-frame GLB export', async ({
+    page,
+  }) => {
+    test.setTimeout(90_000)
+    const pageErrors: string[] = []
+    page.on('pageerror', (err) => pageErrors.push(err.message))
+
+    const readTriCount = async (): Promise<number> => {
+      const text = (await page.getByTestId('three-preview-stats').textContent()) ?? ''
+      const match = /([\d,]+)\s+tris/i.exec(text)
+      if (!match) throw new Error(`Expected triangle count in 3D stats, got: "${text}"`)
+      return Number(match[1]!.replace(/,/g, ''))
+    }
+
+    await openEditor(page)
+
+    // Draw a 2D body shape on Layer 1 and a separate badge/detail layer
+    await page.getByTestId('active-color').fill('#3e63dd')
+    await page.getByTestId('tool-rect').click()
+    await dragPixels(page, { x: 10, y: 8 }, { x: 21, y: 23 })
+    await page.getByTestId('tool-fill').click()
+    await clickPixel(page, 15, 15)
+
+    await page.getByTestId('add-layer').click()
+    await page.getByTestId('active-color').fill('#ffd166')
+    await page.getByTestId('tool-rect').click()
+    await dragPixels(page, { x: 24, y: 12 }, { x: 27, y: 17 })
+
+    // Add a second frame with distinct artwork so multi-frame animated export option becomes available
+    await page.getByTestId('add-frame').click()
+    await expect(page.getByTestId('frame-tab-1')).toBeVisible()
+    await page.getByTestId('active-color').fill('#2ec4b6')
+    await page.getByTestId('tool-rect').click()
+    await dragPixels(page, { x: 10, y: 8 }, { x: 21, y: 23 })
+    await page.getByTestId('tool-fill').click()
+    await clickPixel(page, 15, 15)
+    await page.getByTestId('frame-tab-0').click()
+
+    // Switch to 3D view & exclude base paper
+    await page.getByTestId('view-mode-3d').click()
+    await page.getByTestId('three-exclude-base-toggle').check()
+
+    // 1. Inflate volumetric generator
+    await page.getByTestId('three-mode-inflate').click()
+    await expect(page.getByTestId('three-mode-inflate')).toHaveClass(/active/)
+    await expect(page.getByTestId('three-bevel-controls')).toHaveCount(0)
+    await expect.poll(readTriCount).toBeGreaterThan(200)
+
+    // Switch curve to dome
+    await page.getByTestId('three-inflate-curve-dome').click()
+    await expect(page.getByTestId('three-inflate-curve-dome')).toHaveClass(/active/)
+
+    // 2. Lathe 360° revolve generator
+    await page.getByTestId('three-mode-lathe').click()
+    await expect(page.getByTestId('three-mode-lathe')).toHaveClass(/active/)
+    await expect.poll(readTriCount).toBeGreaterThan(200)
+
+    // 3. Progressive-disclosure Parts drawer for non-destructive semantic layer roles
+    await page.getByTestId('three-mode-inflate').click()
+    await expect.poll(readTriCount).toBeGreaterThan(200)
+    const domeTris = await readTriCount()
+    await page.getByTestId('three-roles-toggle').click()
+    await expect(page.getByTestId('three-roles-panel')).toBeVisible()
+    const roleSelects = page.locator('[data-testid^="three-role-select-"]')
+    await expect(roleSelects).toHaveCount(3)
+    await roleSelects.first().selectOption('exclude')
+    await expect.poll(readTriCount).toBeLessThan(domeTris)
+    await roleSelects.first().selectOption('part')
+    await expect.poll(readTriCount).toBeGreaterThanOrEqual(domeTris)
+
+    // 4. Export animated multi-frame GLB via ExportModal
+    await page.getByTestId('export-studio').click()
+    await page.getByTestId('export-tab-3d').click()
+    await expect(page.getByTestId('export-3d-animated')).toBeVisible()
+    await page.getByTestId('export-3d-animated').check()
+
+    const [glbDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByTestId('export-glb-download').click(),
+    ])
+    const glbPath = await glbDownload.path()
+    expect(glbPath).not.toBeNull()
+    if (glbPath !== null) {
+      const glbBytes = await readFile(glbPath)
+      expect(glbBytes.subarray(0, 4).toString('ascii')).toBe('glTF')
+      const jsonLen = glbBytes.readUInt32LE(12)
+      const gltf = JSON.parse(glbBytes.subarray(20, 20 + jsonLen).toString('utf8')) as {
+        animations?: Array<{ samplers?: Array<{ interpolation?: string }> }>
+      }
+      expect((gltf.animations ?? []).length).toBeGreaterThanOrEqual(1)
+      expect(gltf.animations![0]!.samplers!.some((s) => s.interpolation === 'STEP')).toBe(true)
+    }
+
+    expect(pageErrors).toEqual([])
+  })
 })
+
 

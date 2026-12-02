@@ -263,6 +263,14 @@ export function useEditorCanvasRenderer({
       : base
   }, [documentModel, prefs.onionSkin, postProcessing, width, height])
 
+  const threeDComposite = useMemo(() => {
+    if (!prefs.onionSkin.enabled) return composite
+    const clean = compositeDocument(documentModel, documentModel.activeFrameId)
+    return postProcessing.some((e) => e.enabled)
+      ? applyPostProcessingPipeline(clean, width, height, postProcessing)
+      : clean
+  }, [composite, documentModel, prefs.onionSkin.enabled, postProcessing, width, height])
+
   const previewComposite = useMemo(() => {
     if (!previewPlaying || documentModel.frames.length <= 1) return composite
     const frame = documentModel.frames[previewFrameIdx % documentModel.frames.length]
@@ -351,6 +359,7 @@ export function useEditorCanvasRenderer({
 
   return {
     composite,
+    threeDComposite,
     previewComposite,
     getCanvasRenderOptions,
     renderCompositeToCanvas,

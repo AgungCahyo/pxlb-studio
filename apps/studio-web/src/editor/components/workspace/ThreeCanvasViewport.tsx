@@ -11,14 +11,19 @@ import type {
   BevelProfile,
   BevelSettings,
   BevelTransitionShape,
+  Id,
+  Layer3DRoleConfig,
   Project3DSettings,
   ProjectDocument,
+  ThreeDBackFaceMode,
+  ThreeDGeneratorKind,
+  ThreeDInflateCurve,
+  ThreeDLayerRole,
   ThreeDMaterialFinish,
-  ThreeDOutputMode,
 } from '@pxlb/document'
 import { Icon } from '../../icons'
 import { useStudioText } from '../../localeContext'
-import { compositeDocument } from '../../model'
+import { compositeDocument, getAllLayerIdsBottomToTop } from '../../model'
 import { exportDocumentToGlb } from '../../three/export3d'
 import { downloadBlob, exportFilename } from '../../export'
 import {
@@ -34,6 +39,9 @@ import {
   CUSTOM_CURVE_TEMPLATES,
   DEFAULT_BEVEL_SETTINGS,
   THREE_FINISH_PRESETS,
+  normalizeLayerRoles,
+  resolveEffectiveGenerator,
+  syncSettingsWithGenerator,
   type BevelQuickPresetId,
 } from '../../three/settings'
 
@@ -45,6 +53,7 @@ export interface ThreeCanvasViewportProps {
   readonly title: string
   readonly activeView: '2d' | '3d' | 'split'
   readonly threeDSettings: Project3DSettings
+  readonly symmetryAxisX?: number | null
   readonly onChangeThreeDSettings: (next: Project3DSettings) => void
   readonly onExportGlb?: () => Promise<void> | void
 }
@@ -72,7 +81,14 @@ function detectSoftwareWebGL(): { readonly supported: boolean; readonly isSoftwa
 
 type CameraPreset = 'hero' | 'front' | 'side' | 'top'
 
-const THREE_MODES: readonly ThreeDOutputMode[] = ['extruded', 'layered', 'voxels']
+const THREE_GENERATORS: readonly ThreeDGeneratorKind[] = [
+  'extruded',
+  'inflate',
+  'lathe',
+  'voxels',
+  'layered',
+]
+const INFLATE_CURVES: readonly ThreeDInflateCurve[] = ['sphere', 'pillow', 'dome']
 const THREE_FINISHES: readonly ThreeDMaterialFinish[] = ['matte', 'satin', 'gloss', 'metallic']
 const CAMERA_PRESETS: readonly CameraPreset[] = ['hero', 'front', 'side', 'top']
 const BEVEL_MODES: readonly BevelMode[] = ['pixel', 'smooth']
@@ -147,6 +163,7 @@ export function ThreeCanvasViewport({
   title,
   activeView,
   threeDSettings,
+  symmetryAxisX = null,
   onChangeThreeDSettings,
   onExportGlb,
 }: ThreeCanvasViewportProps) {
@@ -160,6 +177,7 @@ export function ThreeCanvasViewport({
   const [cameraPreset, setCameraPreset] = useState<CameraPreset>('hero')
   const [controlsOpen, setControlsOpen] = useState(true)
   const [bevelAdvancedOpen, setBevelAdvancedOpen] = useState(false)
+  const [rolesOpen, setRolesOpen] = useState(false)
   const [draggingCurveIndex, setDraggingCurveIndex] = useState<number | null>(null)
   const [playingFrames, setPlayingFrames] = useState(false)
   const [animFrameIndex, setAnimFrameIndex] = useState(0)
@@ -238,6 +256,7 @@ export function ThreeCanvasViewport({
     }
   }, [frameCount, playingFrames])
 
+  const effectiveGenerator = resolveEffectiveGenerator(threeDSettings)
   const activeBevel: BevelSettings = threeDSettings.bevelSettings ?? {
     ...DEFAULT_BEVEL_SETTINGS,
     enabled: threeDSettings.bevel,
@@ -248,19 +267,35 @@ export function ThreeCanvasViewport({
     () =>
       JSON.stringify({
         mode: threeDSettings.mode,
+        generator: effectiveGenerator,
         extrusionDepth: threeDSettings.extrusionDepth,
         layerSpacing: threeDSettings.layerSpacing,
         bevel: threeDSettings.bevel,
         bevelSettings: activeBevel,
         excludePaperBackground: Boolean(threeDSettings.excludePaperBackground),
+        inflateCurve: threeDSettings.inflateCurve ?? 'sphere',
+        inflateBothSides: threeDSettings.inflateBothSides !== false,
+        inflateSmoothness: threeDSettings.inflateSmoothness ?? 0.35,
+        latheSegments: threeDSettings.latheSegments ?? 24,
+        latheAxisX: threeDSettings.latheAxisX ?? null,
+        backFaceMode: threeDSettings.backFaceMode ?? 'mirror',
+        layerRoles: threeDSettings.layerRoles ?? null,
       }),
     [
       threeDSettings.mode,
+      effectiveGenerator,
       threeDSettings.extrusionDepth,
       threeDSettings.layerSpacing,
       threeDSettings.bevel,
       activeBevel,
       threeDSettings.excludePaperBackground,
+      threeDSettings.inflateCurve,
+      threeDSettings.inflateBothSides,
+      threeDSettings.inflateSmoothness,
+      threeDSettings.latheSegments,
+      threeDSettings.latheAxisX,
+      threeDSettings.backFaceMode,
+      threeDSettings.layerRoles,
     ],
   )
 
@@ -1016,6 +1051,39 @@ export function ThreeCanvasViewport({
     updateCurvePointDepth(draggingCurveIndex, normY)
   }
 
+  const supportsBevel =
+    effectiveGenerator === 'extruded' ||
+    effectiveGenerator === 'layered' ||
+    effectiveGenerator === 'voxels'
+
+  const editableLayerEntries = useMemo(() => {
+    const idsTopToBottom = [...getAllLayerIdsBottomToTop(documentModel)].reverse()
+    const list: { readonly id: Id; readonly name: string; readonly isGroup: boolean }[] = []
+    for (const id of idsTopToBottom) {
+      const layer = documentModel.layers[id]
+      if (!layer || !layer.visible || layer.opacity <= 0) continue
+      if (layer.croppingMask || layer.clippingMask) continue
+      list.push({ id, name: layer.name, isGroup: layer.kind === 'group' })
+    }
+    return list
+  }, [documentModel])
+
+  const updateLayerRoleConfig = (layerId: Id, patch: Partial<Layer3DRoleConfig>) => {
+    const prevMap = threeDSettings.layerRoles ?? {}
+    const current: Layer3DRoleConfig = prevMap[layerId] ?? { role: 'inherit' }
+    const nextCfg: Layer3DRoleConfig = { ...current, ...patch }
+    const normalized = normalizeLayerRoles({
+      ...prevMap,
+      [layerId]: nextCfg,
+    })
+    if (normalized) {
+      onChangeThreeDSettings({ ...threeDSettings, layerRoles: normalized })
+    } else {
+      const { layerRoles: _omitted, ...rest } = threeDSettings
+      onChangeThreeDSettings(rest)
+    }
+  }
+
   return (
     <section
       className="three-preview-pane"
@@ -1137,24 +1205,23 @@ export function ThreeCanvasViewport({
             <div className="three-control-group">
               <span className="three-control-label">{t('three.modeLabel')}</span>
               <div className="three-segmented">
-                {THREE_MODES.map((m) => (
+                {THREE_GENERATORS.map((g) => (
                   <button
-                    key={m}
+                    key={g}
                     type="button"
-                    data-testid={`three-mode-${m}`}
-                    className={`mini-button ${threeDSettings.mode === m ? 'active' : ''}`}
-                    onClick={() =>
-                      onChangeThreeDSettings({
-                        ...threeDSettings,
-                        mode: m,
-                      })
-                    }
+                    data-testid={`three-mode-${g}`}
+                    className={`mini-button ${effectiveGenerator === g ? 'active' : ''}`}
+                    onClick={() => onChangeThreeDSettings(syncSettingsWithGenerator(threeDSettings, g))}
                   >
-                    {m === 'extruded'
+                    {g === 'extruded'
                       ? t('three.mode.extruded')
-                      : m === 'layered'
-                        ? t('three.mode.layered')
-                        : t('three.mode.voxels')}
+                      : g === 'inflate'
+                        ? t('three.mode.inflate')
+                        : g === 'lathe'
+                          ? t('three.mode.lathe')
+                          : g === 'layered'
+                            ? t('three.mode.layered')
+                            : t('three.mode.voxels')}
                   </button>
                 ))}
               </div>
@@ -1204,7 +1271,7 @@ export function ThreeCanvasViewport({
               />
             </label>
 
-            {threeDSettings.mode === 'layered' ? (
+            {effectiveGenerator === 'layered' ? (
               <label className="three-slider-group">
                 <span className="three-control-label">
                   {t('three.layerSpacingLabel')}{' '}
@@ -1225,6 +1292,179 @@ export function ThreeCanvasViewport({
                   }
                 />
               </label>
+            ) : null}
+
+            {effectiveGenerator === 'inflate' ? (
+              <>
+                <div className="three-control-group">
+                  <span className="three-control-label">{t('three.inflateCurveLabel')}</span>
+                  <div className="three-segmented">
+                    {INFLATE_CURVES.map((curve) => (
+                      <button
+                        key={curve}
+                        type="button"
+                        data-testid={`three-inflate-curve-${curve}`}
+                        className={`mini-button ${(threeDSettings.inflateCurve ?? 'sphere') === curve ? 'active' : ''}`}
+                        onClick={() =>
+                          onChangeThreeDSettings({
+                            ...threeDSettings,
+                            inflateCurve: curve,
+                          })
+                        }
+                      >
+                        {curve === 'sphere'
+                          ? t('three.inflateCurve.sphere')
+                          : curve === 'pillow'
+                            ? t('three.inflateCurve.pillow')
+                            : t('three.inflateCurve.dome')}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <label className="three-slider-group">
+                  <span className="three-control-label">
+                    {t('three.inflateSmoothnessLabel')}{' '}
+                    <strong className="tabular">
+                      {Math.round((threeDSettings.inflateSmoothness ?? 0.35) * 100)}%
+                    </strong>
+                  </span>
+                  <input
+                    type="range"
+                    data-testid="three-inflate-smoothness"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={threeDSettings.inflateSmoothness ?? 0.35}
+                    onChange={(e) =>
+                      onChangeThreeDSettings({
+                        ...threeDSettings,
+                        inflateSmoothness: parseFloat(e.target.value),
+                      })
+                    }
+                  />
+                </label>
+
+                <label className="three-check-label">
+                  <input
+                    type="checkbox"
+                    data-testid="three-inflate-both-sides"
+                    checked={threeDSettings.inflateBothSides !== false}
+                    onChange={(e) =>
+                      onChangeThreeDSettings({
+                        ...threeDSettings,
+                        inflateBothSides: e.target.checked,
+                      })
+                    }
+                  />
+                  <span>{t('three.inflateBothSides')}</span>
+                </label>
+
+                <div className="three-control-group">
+                  <span className="three-control-label">{t('three.backFaceLabel')}</span>
+                  <div className="three-segmented">
+                    {(['mirror', 'solid-edge'] as const satisfies readonly ThreeDBackFaceMode[]).map(
+                      (bf) => (
+                        <button
+                          key={bf}
+                          type="button"
+                          data-testid={`three-backface-${bf}`}
+                          className={`mini-button ${(threeDSettings.backFaceMode ?? 'mirror') === bf ? 'active' : ''}`}
+                          onClick={() =>
+                            onChangeThreeDSettings({
+                              ...threeDSettings,
+                              backFaceMode: bf,
+                            })
+                          }
+                        >
+                          {bf === 'mirror'
+                            ? t('three.backFace.mirror')
+                            : t('three.backFace.solidEdge')}
+                        </button>
+                      ),
+                    )}
+                  </div>
+                </div>
+              </>
+            ) : null}
+
+            {effectiveGenerator === 'lathe' ? (
+              <>
+                <label className="three-slider-group">
+                  <span className="three-control-label">
+                    {t('three.latheSegmentsLabel')}{' '}
+                    <strong className="tabular">{threeDSettings.latheSegments ?? 24}</strong>
+                  </span>
+                  <input
+                    type="range"
+                    data-testid="three-lathe-segments"
+                    min={6}
+                    max={48}
+                    step={2}
+                    value={threeDSettings.latheSegments ?? 24}
+                    onChange={(e) =>
+                      onChangeThreeDSettings({
+                        ...threeDSettings,
+                        latheSegments: parseInt(e.target.value, 10),
+                      })
+                    }
+                  />
+                </label>
+
+                <label className="three-slider-group">
+                  <span className="three-control-label">
+                    {t('three.latheAxisLabel')}{' '}
+                    <strong className="tabular">
+                      {(threeDSettings.latheAxisX ?? width * 0.5).toFixed(1)}
+                    </strong>
+                  </span>
+                  <input
+                    type="range"
+                    data-testid="three-lathe-axis-slider"
+                    min={0.5}
+                    max={Math.max(1, width - 0.5)}
+                    step={0.5}
+                    value={threeDSettings.latheAxisX ?? width * 0.5}
+                    onChange={(e) =>
+                      onChangeThreeDSettings({
+                        ...threeDSettings,
+                        latheAxisX: parseFloat(e.target.value),
+                      })
+                    }
+                  />
+                </label>
+
+                <div className="three-segmented">
+                  <button
+                    type="button"
+                    className={`mini-button ${threeDSettings.latheAxisX === null || threeDSettings.latheAxisX === undefined ? 'active' : ''}`}
+                    data-testid="three-lathe-axis-center"
+                    onClick={() =>
+                      onChangeThreeDSettings({
+                        ...threeDSettings,
+                        latheAxisX: null,
+                      })
+                    }
+                  >
+                    {t('three.latheAxisCenter')}
+                  </button>
+                  {symmetryAxisX !== null && symmetryAxisX !== undefined ? (
+                    <button
+                      type="button"
+                      className="mini-button"
+                      data-testid="three-lathe-axis-mirror"
+                      onClick={() =>
+                        onChangeThreeDSettings({
+                          ...threeDSettings,
+                          latheAxisX: Math.max(0.5, Math.min(width - 0.5, symmetryAxisX)),
+                        })
+                      }
+                    >
+                      {t('three.latheAxisMirror')}
+                    </button>
+                  ) : null}
+                </div>
+              </>
             ) : null}
 
             <div className="three-control-group">
@@ -1251,19 +1491,21 @@ export function ThreeCanvasViewport({
             </div>
 
             <div className="three-check-group">
-              <label className="three-check-label">
-                <input
-                  type="checkbox"
-                  data-testid="three-bevel-toggle"
-                  checked={threeDSettings.bevel && activeBevel.enabled}
-                  onChange={(e) =>
-                    updateBevelSettings({
-                      enabled: e.target.checked,
-                    })
-                  }
-                />
-                <span>{t('three.bevel')}</span>
-              </label>
+              {supportsBevel ? (
+                <label className="three-check-label">
+                  <input
+                    type="checkbox"
+                    data-testid="three-bevel-toggle"
+                    checked={threeDSettings.bevel && activeBevel.enabled}
+                    onChange={(e) =>
+                      updateBevelSettings({
+                        enabled: e.target.checked,
+                      })
+                    }
+                  />
+                  <span>{t('three.bevel')}</span>
+                </label>
+              ) : null}
 
               <label className="three-check-label">
                 <input
@@ -1279,10 +1521,100 @@ export function ThreeCanvasViewport({
                 />
                 <span>{t('three.excludeBase')}</span>
               </label>
+
+              {editableLayerEntries.length > 0 ? (
+                <button
+                  type="button"
+                  data-testid="three-roles-toggle"
+                  aria-expanded={rolesOpen}
+                  className={`mini-button ${rolesOpen || threeDSettings.layerRoles ? 'active' : ''}`}
+                  onClick={() => setRolesOpen((v) => !v)}
+                >
+                  <Icon name="tiles" />
+                  <span>{t('three.rolesToggle')}</span>
+                </button>
+              ) : null}
             </div>
           </div>
 
-          {threeDSettings.bevel && activeBevel.enabled ? (
+          {rolesOpen && editableLayerEntries.length > 0 ? (
+            <div className="three-roles-panel" data-testid="three-roles-panel">
+              <div className="three-control-row">
+                <span className="three-control-label">{t('three.rolesLabel')}</span>
+              </div>
+              <div className="three-roles-list">
+                {editableLayerEntries.map((entry) => {
+                  const cfg: Layer3DRoleConfig = threeDSettings.layerRoles?.[entry.id] ?? {
+                    role: 'inherit',
+                  }
+                  return (
+                    <div
+                      key={entry.id}
+                      className="three-role-row"
+                      data-testid={`three-role-row-${entry.id}`}
+                    >
+                      <span className="three-role-name" title={entry.name}>
+                        {entry.isGroup ? `[${entry.name}]` : entry.name}
+                      </span>
+                      <select
+                        aria-label={entry.name}
+                        data-testid={`three-role-select-${entry.id}`}
+                        value={cfg.role}
+                        onChange={(e) =>
+                          updateLayerRoleConfig(entry.id, {
+                            role: e.target.value as ThreeDLayerRole,
+                          })
+                        }
+                      >
+                        <option value="inherit">{t('three.role.inherit')}</option>
+                        <option value="surface-detail">{t('three.role.surfaceDetail')}</option>
+                        <option value="part">{t('three.role.part')}</option>
+                        <option value="exclude">{t('three.role.exclude')}</option>
+                      </select>
+                      {cfg.role === 'part' ? (
+                        <>
+                          <label className="three-bevel-mini-field">
+                            <span>{t('three.roleOffsetLabel')}</span>
+                            <input
+                              type="range"
+                              data-testid={`three-role-zoffset-${entry.id}`}
+                              min={-2.0}
+                              max={2.0}
+                              step={0.1}
+                              value={cfg.zOffset ?? 0}
+                              onChange={(e) =>
+                                updateLayerRoleConfig(entry.id, {
+                                  zOffset: parseFloat(e.target.value),
+                                })
+                              }
+                            />
+                          </label>
+                          <label className="three-bevel-mini-field">
+                            <span>{t('three.roleScaleLabel')}</span>
+                            <input
+                              type="range"
+                              data-testid={`three-role-depthscale-${entry.id}`}
+                              min={0.3}
+                              max={2.2}
+                              step={0.1}
+                              value={cfg.depthScale ?? 1}
+                              onChange={(e) =>
+                                updateLayerRoleConfig(entry.id, {
+                                  depthScale: parseFloat(e.target.value),
+                                })
+                              }
+                            />
+                          </label>
+                        </>
+                      ) : null}
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          ) : null}
+
+          {supportsBevel && threeDSettings.bevel && activeBevel.enabled ? (
             <div className="three-bevel-controls" data-testid="three-bevel-controls">
               <div className="three-control-row">
                 <div className="three-control-group">

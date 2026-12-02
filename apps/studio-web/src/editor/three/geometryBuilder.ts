@@ -2,8 +2,13 @@ import * as THREE from 'three'
 import type {
   BevelSettings,
   Id,
+  Layer3DRoleConfig,
   Project3DSettings,
   ProjectDocument,
+  ThreeDBackFaceMode,
+  ThreeDGeneratorKind,
+  ThreeDInflateCurve,
+  ThreeDLayerRole,
   ThreeDMaterialFinish,
   ThreeDOutputMode,
 } from '@pxlb/document'
@@ -17,11 +22,19 @@ import {
   type IndexedBufferSnapshot,
   type MutableMeshData,
 } from './bevel'
-import { DEFAULT_3D_SETTINGS, normalizeBevelSettings } from './settings'
+import { buildInflateGeometrySnapshot } from './inflate'
+import { buildLatheGeometrySnapshot } from './lathe'
+import {
+  DEFAULT_3D_SETTINGS,
+  normalizeBevelSettings,
+  normalizeLayerRoles,
+  resolveEffectiveGenerator,
+} from './settings'
 
 export interface ThreeGenerationOptions {
   readonly extrusionDepth: number
   readonly mode: ThreeDOutputMode
+  readonly generator?: ThreeDGeneratorKind
   readonly layerSpacing?: number
   readonly finish?: ThreeDMaterialFinish
   readonly roughness: number
@@ -32,6 +45,13 @@ export interface ThreeGenerationOptions {
   readonly exportQuality?: boolean
   readonly excludePaperBackground?: boolean
   readonly alphaThreshold?: number
+  readonly inflateCurve?: ThreeDInflateCurve
+  readonly inflateBothSides?: boolean
+  readonly inflateSmoothness?: number
+  readonly latheSegments?: number
+  readonly latheAxisX?: number | null
+  readonly backFaceMode?: ThreeDBackFaceMode
+  readonly layerRoles?: Readonly<Record<string, Layer3DRoleConfig>>
 }
 
 export interface ThreeGeometryStats {
@@ -53,6 +73,8 @@ interface BuiltLayerSpec {
   readonly pixels: Uint8ClampedArray
   readonly zCenter: number
   readonly depthZ: number
+  readonly depthScale: number
+  readonly generator: ThreeDGeneratorKind
   readonly isVoxelGrid: boolean
 }
 
@@ -225,6 +247,22 @@ function finalizeGeometrySnapshot(
   }
 }
 
+function serializeGeneratorKey(
+  generator: ThreeDGeneratorKind,
+  options: ThreeGenerationOptions,
+  depthScale: number,
+): string {
+  const exportQ = Boolean(options.exportQuality)
+  if (generator === 'inflate') {
+    return `inflate|${options.inflateCurve ?? 'sphere'}|${options.inflateBothSides !== false ? 1 : 0}|${(options.inflateSmoothness ?? 0.35).toFixed(2)}|${options.backFaceMode ?? 'mirror'}|${depthScale.toFixed(3)}|${exportQ ? 1 : 0}`
+  }
+  if (generator === 'lathe') {
+    return `lathe|${options.latheSegments ?? 24}|${options.latheAxisX ?? 'auto'}|${depthScale.toFixed(3)}|${exportQ ? 1 : 0}`
+  }
+  const bevelKey = serializeBevelKey(options.bevel, options.bevelSettings, exportQ)
+  return `${generator}|${bevelKey}`
+}
+
 function greedyMeshLayerPixels(
   pixels: Uint8ClampedArray,
   width: number,
@@ -232,9 +270,9 @@ function greedyMeshLayerPixels(
   voxelSize: number,
   zCenter: number,
   depthZ: number,
-  bevel: boolean,
-  bevelSettings: BevelSettings | undefined,
-  exportQuality: boolean,
+  depthScale: number,
+  generator: ThreeDGeneratorKind,
+  options: ThreeGenerationOptions,
   isVoxelGrid: boolean,
   alphaThreshold: number,
 ): { readonly opaque: THREE.BufferGeometry | null; readonly translucent: THREE.BufferGeometry | null } {
@@ -244,8 +282,8 @@ function greedyMeshLayerPixels(
   }
 
   const pxHash = hashActiveMaskAndColors(pixels)
-  const bevelKey = serializeBevelKey(bevel, bevelSettings, exportQuality)
-  const baseKey = `${pxHash}|${pixels.byteLength}|${width}x${height}|${voxelSize.toFixed(5)}|${zCenter.toFixed(5)}|${depthZ.toFixed(5)}|${isVoxelGrid ? 1 : 0}|${alphaThreshold}|${bevelKey}`
+  const genKey = serializeGeneratorKey(generator, options, depthScale)
+  const baseKey = `${pxHash}|${pixels.byteLength}|${width}x${height}|${voxelSize.toFixed(5)}|${zCenter.toFixed(5)}|${depthZ.toFixed(5)}|${isVoxelGrid ? 1 : 0}|${alphaThreshold}|${genKey}`
 
   const runCachedPass = (passTag: 'op' | 'tr', includeAlpha: (a: number) => boolean, hasAlpha: boolean) => {
     const key = `${baseKey}|${passTag}`
@@ -262,9 +300,9 @@ function greedyMeshLayerPixels(
       voxelSize,
       zCenter,
       depthZ,
-      bevel,
-      bevelSettings,
-      exportQuality,
+      depthScale,
+      generator,
+      options,
       isVoxelGrid,
       includeAlpha,
       hasAlpha,
@@ -291,14 +329,54 @@ function buildPassGeometrySnapshot(
   voxelSize: number,
   zCenter: number,
   depthZ: number,
-  bevel: boolean,
-  bevelSettings: BevelSettings | undefined,
-  exportQuality: boolean,
+  depthScale: number,
+  generator: ThreeDGeneratorKind,
+  options: ThreeGenerationOptions,
   isVoxelGrid: boolean,
   includeAlpha: (a: number) => boolean,
   hasAlpha: boolean,
   alphaThreshold: number,
 ): IndexedBufferSnapshot | null {
+  const exportQuality = Boolean(options.exportQuality)
+  if (generator === 'inflate') {
+    const smoothness = options.inflateSmoothness ?? 0.35
+    return buildInflateGeometrySnapshot({
+      pixels,
+      width,
+      height,
+      voxelSize,
+      zCenter,
+      depthScale,
+      curve: options.inflateCurve ?? 'sphere',
+      bothSides: options.inflateBothSides !== false,
+      smoothness,
+      backFaceMode: options.backFaceMode ?? 'mirror',
+      smoothShading: smoothness > 0.05,
+      includeAlpha,
+      hasAlpha,
+      alphaThreshold,
+      exportQuality,
+    })
+  }
+  if (generator === 'lathe') {
+    return buildLatheGeometrySnapshot({
+      pixels,
+      width,
+      height,
+      voxelSize,
+      zCenter,
+      depthRatioZ: depthScale,
+      segments: options.latheSegments ?? 24,
+      axisX: options.latheAxisX ?? null,
+      includeAlpha,
+      hasAlpha,
+      alphaThreshold,
+      exportQuality,
+    })
+  }
+
+  const bevel = options.bevel
+  const bevelSettings = options.bevelSettings
   const total = width * height
   const active = new Uint8Array(total)
   const rArr = new Uint8Array(total)
@@ -960,9 +1038,53 @@ function buildPassGeometrySnapshot(
   return finalizeGeometrySnapshot(builder)
 }
 
+function resolveEffectiveLayerRoleConfig(
+  documentModel: ProjectDocument,
+  layerId: Id,
+  layerRoles: Readonly<Record<string, Layer3DRoleConfig>> | undefined,
+  excludePaperBackground: boolean,
+): Layer3DRoleConfig {
+  const baseLayerId = documentModel.rootLayerIds[0]
+  if (excludePaperBackground && layerId === baseLayerId) {
+    return { role: 'exclude' }
+  }
+  if (!layerRoles) return { role: 'inherit' }
+  const direct = layerRoles[layerId]
+  if (direct !== undefined && direct.role !== 'inherit') {
+    return direct
+  }
+  let cursor = documentModel.layers[layerId]
+  while (cursor && cursor.parentId !== null) {
+    const pCfg = layerRoles[cursor.parentId]
+    if (pCfg !== undefined && pCfg.role !== 'inherit') {
+      return pCfg
+    }
+    cursor = documentModel.layers[cursor.parentId]
+  }
+  return direct ?? { role: 'inherit' }
+}
+
+function isLayerRoleExcluded(
+  documentModel: ProjectDocument,
+  layerId: Id,
+  layerRoles: Readonly<Record<string, Layer3DRoleConfig>> | undefined,
+  excludePaperBackground: boolean,
+): boolean {
+  return (
+    resolveEffectiveLayerRoleConfig(
+      documentModel,
+      layerId,
+      layerRoles,
+      excludePaperBackground,
+    ).role === 'exclude'
+  )
+}
+
 function buildIsolatedSingleLayerDoc(
   documentModel: ProjectDocument,
   targetLayerId: Id,
+  layerRoles?: Readonly<Record<string, Layer3DRoleConfig>>,
+  excludePaperBackground = false,
 ): ProjectDocument | null {
   const targetLayer = documentModel.layers[targetLayerId]
   if (targetLayer === undefined) return null
@@ -974,6 +1096,66 @@ function buildIsolatedSingleLayerDoc(
     if (parent === undefined) break
     cursor = parent
   }
+
+  // Include consecutive attached mask siblings (cropping or clipping) immediately above targetLayerId
+  const siblingIds =
+    targetLayer.parentId === null
+      ? documentModel.rootLayerIds
+      : (documentModel.layers[targetLayer.parentId]?.children ?? [])
+  const targetIdx = siblingIds.indexOf(targetLayerId)
+  if (targetIdx >= 0 && targetLayer.croppingMask !== true && targetLayer.clippingMask !== true) {
+    for (let k = targetIdx + 1; k < siblingIds.length; k += 1) {
+      const sibId = siblingIds[k]!
+      const sib = documentModel.layers[sibId]
+      if (sib === undefined || (sib.croppingMask !== true && sib.clippingMask !== true)) break
+      if (!sib.visible || sib.opacity <= 0) continue
+      if (isLayerRoleExcluded(documentModel, sibId, layerRoles, excludePaperBackground)) continue
+      keepVisible.add(sibId)
+    }
+  }
+
+  const nextLayers: Record<Id, (typeof documentModel.layers)[Id]> = {
+    ...documentModel.layers,
+  }
+  for (const [id, layer] of Object.entries(documentModel.layers)) {
+    nextLayers[id] = { ...layer, visible: keepVisible.has(id) }
+  }
+  return { ...documentModel, layers: nextLayers }
+}
+
+function buildIsolatedGroupDoc(
+  documentModel: ProjectDocument,
+  groupId: Id,
+  layerRoles?: Readonly<Record<string, Layer3DRoleConfig>>,
+  excludePaperBackground = false,
+): ProjectDocument | null {
+  const groupLayer = documentModel.layers[groupId]
+  if (groupLayer === undefined || !isLayerEffectivelyVisible(documentModel, groupId)) return null
+  const keepVisible = new Set<Id>([groupId])
+
+  let cursor = groupLayer
+  while (cursor.parentId !== null) {
+    keepVisible.add(cursor.parentId)
+    const parent = documentModel.layers[cursor.parentId]
+    if (parent === undefined) break
+    cursor = parent
+  }
+
+  const visitDesc = (id: Id) => {
+    const node = documentModel.layers[id]
+    if (node === undefined || !node.visible || node.opacity <= 0) return
+    if (isLayerRoleExcluded(documentModel, id, layerRoles, excludePaperBackground)) return
+    keepVisible.add(id)
+    if (node.kind === 'group') {
+      for (const childId of node.children) {
+        visitDesc(childId)
+      }
+    }
+  }
+  for (const childId of groupLayer.children) {
+    visitDesc(childId)
+  }
+
   const nextLayers: Record<Id, (typeof documentModel.layers)[Id]> = {
     ...documentModel.layers,
   }
@@ -985,15 +1167,42 @@ function buildIsolatedSingleLayerDoc(
 
 function isLayerMaskOnly(documentModel: ProjectDocument, layerId: Id): boolean {
   const layer = documentModel.layers[layerId]
-  return layer?.croppingMask === true
+  if (!layer) return false
+  if (layer.croppingMask === true) return true
+  if (layer.clippingMask === true) {
+    // Only omit clippingMask as an independent slice if a visible base sibling exists below it
+    const siblingIds =
+      layer.parentId === null
+        ? documentModel.rootLayerIds
+        : (documentModel.layers[layer.parentId]?.children ?? [])
+    const idx = siblingIds.indexOf(layerId)
+    for (let i = idx - 1; i >= 0; i -= 1) {
+      const prev = documentModel.layers[siblingIds[i]!]
+      if (prev && prev.visible && prev.opacity > 0 && prev.croppingMask !== true && prev.clippingMask !== true) {
+        return true
+      }
+    }
+  }
+  return false
+}
+
+function hasVisiblePixelInBuffer(pixels: Uint8ClampedArray, alphaThreshold = 1): boolean {
+  for (let i = 3; i < pixels.length; i += 4) {
+    if ((pixels[i] ?? 0) >= alphaThreshold) return true
+  }
+  return false
 }
 
 export function extractVisibleLayersFor3D(
   documentModel: ProjectDocument,
   frameId: Id = documentModel.activeFrameId,
-  options?: { readonly excludePaperBackground?: boolean },
+  options?: {
+    readonly excludePaperBackground?: boolean
+    readonly layerRoles?: Readonly<Record<string, Layer3DRoleConfig>>
+  },
 ): ExtractedLayerPixels[] {
-  const baseLayerId = documentModel.rootLayerIds[0]
+  const excludeBase = Boolean(options?.excludePaperBackground)
+  const layerRoles = options?.layerRoles
   const orderedIds = getAllLayerIdsBottomToTop(documentModel)
   const out: ExtractedLayerPixels[] = []
 
@@ -1002,19 +1211,12 @@ export function extractVisibleLayersFor3D(
     if (layer === undefined || layer.kind === 'group') continue
     if (!isLayerEffectivelyVisible(documentModel, layerId) || layer.opacity <= 0) continue
     if (isLayerMaskOnly(documentModel, layerId)) continue
-    if (options?.excludePaperBackground && layerId === baseLayerId) continue
+    if (isLayerRoleExcluded(documentModel, layerId, layerRoles, excludeBase)) continue
 
-    const isolated = buildIsolatedSingleLayerDoc(documentModel, layerId)
+    const isolated = buildIsolatedSingleLayerDoc(documentModel, layerId, layerRoles, excludeBase)
     if (isolated === null) continue
     const pixels = compositeDocument(isolated, frameId)
-    let hasVisiblePixel = false
-    for (let i = 3; i < pixels.length; i += 4) {
-      if ((pixels[i] ?? 0) > 0) {
-        hasVisiblePixel = true
-        break
-      }
-    }
-    if (!hasVisiblePixel) continue
+    if (!hasVisiblePixelInBuffer(pixels, 1)) continue
     out.push({
       layerId,
       name: layer.name,
@@ -1055,9 +1257,9 @@ function buildGroupFromSpecs(
       voxelSize,
       spec.zCenter,
       spec.depthZ,
-      options.bevel,
-      options.bevelSettings,
-      Boolean(options.exportQuality),
+      spec.depthScale,
+      spec.generator,
+      options,
       spec.isVoxelGrid,
       alphaThreshold,
     )
@@ -1110,11 +1312,12 @@ export function buildPixelArt3DModel(
 ): THREE.Group {
   const maxDim = Math.max(1, width, height)
   const voxelSize = 4.0 / maxDim
+  const generator: ThreeDGeneratorKind = options.generator ?? options.mode
   const depthMultiplier = Math.max(0.1, options.extrusionDepth)
   const depthScale = depthMultiplier / DEFAULT_3D_SETTINGS.extrusionDepth
   const baseDepth = computePerceptualBaseDepth(voxelSize)
   const depthZ =
-    options.mode === 'voxels'
+    generator === 'voxels'
       ? Math.max(voxelSize * 2.1, baseDepth * 0.92) * depthScale
       : baseDepth * depthScale
 
@@ -1124,11 +1327,55 @@ export function buildPixelArt3DModel(
       pixels,
       zCenter: 0,
       depthZ,
-      isVoxelGrid: options.mode === 'voxels',
+      depthScale,
+      generator,
+      isVoxelGrid: generator === 'voxels',
     },
   ]
 
   return buildGroupFromSpecs(specs, width, height, options)
+}
+
+function buildFilteredVisibilityDoc(
+  documentModel: ProjectDocument,
+  shouldIncludeNode: (layerId: Id, role: ThreeDLayerRole) => boolean,
+  layerRoles: Readonly<Record<string, Layer3DRoleConfig>> | undefined,
+  excludeBase: boolean,
+): ProjectDocument {
+  const nextLayers: Record<Id, (typeof documentModel.layers)[Id]> = {
+    ...documentModel.layers,
+  }
+  for (const [id, layer] of Object.entries(documentModel.layers)) {
+    if (!layer.visible) continue
+    const cfg = resolveEffectiveLayerRoleConfig(documentModel, id, layerRoles, excludeBase)
+    if (layer.kind === 'group') {
+      // Keep parent groups visible unless explicitly excluded or detached as a whole part when not needed
+      if (cfg.role === 'exclude') {
+        nextLayers[id] = { ...layer, visible: false }
+      }
+      continue
+    }
+    if (!shouldIncludeNode(id, cfg.role)) {
+      nextLayers[id] = { ...layer, visible: false }
+    }
+  }
+  return { ...documentModel, layers: nextLayers }
+}
+
+function clipSurfaceDetailsToBodyAlpha(
+  bodyPixels: Uint8ClampedArray,
+  mergedPixels: Uint8ClampedArray,
+): Uint8ClampedArray {
+  const out = new Uint8ClampedArray(mergedPixels.length)
+  for (let i = 0; i < bodyPixels.length; i += 4) {
+    const bodyA = bodyPixels[i + 3] ?? 0
+    if (bodyA === 0) continue
+    out[i] = mergedPixels[i] ?? 0
+    out[i + 1] = mergedPixels[i + 1] ?? 0
+    out[i + 2] = mergedPixels[i + 2] ?? 0
+    out[i + 3] = bodyA
+  }
+  return out
 }
 
 export function buildDocument3DModel(
@@ -1141,14 +1388,18 @@ export function buildDocument3DModel(
   const maxDim = Math.max(1, width, height)
   const voxelSize = 4.0 / maxDim
   const depthMultiplier = Math.max(0.1, options.extrusionDepth)
+  const depthScale = depthMultiplier / DEFAULT_3D_SETTINGS.extrusionDepth
+  const generator: ThreeDGeneratorKind = options.generator ?? options.mode
+  const excludeBase = Boolean(options.excludePaperBackground) && documentModel.rootLayerIds.length > 1
+  const layerRoles = options.layerRoles
+  const hasLayerRoles = layerRoles !== undefined && Object.keys(layerRoles).length > 0
 
-  if (options.mode === 'layered') {
+  if (generator === 'layered' && !hasLayerRoles) {
     const layers = extractVisibleLayersFor3D(documentModel, frameId, {
       excludePaperBackground: Boolean(options.excludePaperBackground),
     })
     if (layers.length > 0) {
       const baseDepth = computePerceptualBaseDepth(voxelSize)
-      const depthScale = depthMultiplier / DEFAULT_3D_SETTINGS.extrusionDepth
       const layerDepthZ = Math.max(voxelSize * 1.4, baseDepth * 0.48) * depthScale
       const spacing =
         Math.max(0.08, options.layerSpacing ?? DEFAULT_3D_SETTINGS.layerSpacing) *
@@ -1159,18 +1410,200 @@ export function buildDocument3DModel(
         pixels: layer.pixels,
         zCenter: -totalSpan / 2 + idx * (layerDepthZ + spacing),
         depthZ: layerDepthZ,
+        depthScale,
+        generator: 'layered',
         isVoxelGrid: false,
       }))
       return buildGroupFromSpecs(specs, width, height, options)
     }
   }
 
+  if (hasLayerRoles) {
+    const baseDepth = computePerceptualBaseDepth(voxelSize)
+    const partZUnit = Math.max(voxelSize * 4, 0.55)
+    const specs: BuiltLayerSpec[] = []
+
+    // 1. Collect explicit 'part' nodes (root-to-child traversal stops at group 'part' roots so a folder becomes 1 part)
+    const partNodeIds: { readonly id: Id; readonly isGroup: boolean; readonly cfg: Layer3DRoleConfig }[] = []
+    const collectPartNodes = (ids: readonly Id[]) => {
+      for (const id of ids) {
+        const node = documentModel.layers[id]
+        if (node === undefined || !isLayerEffectivelyVisible(documentModel, id) || node.opacity <= 0) continue
+        const cfg = resolveEffectiveLayerRoleConfig(documentModel, id, layerRoles, excludeBase)
+        if (cfg.role === 'exclude') continue
+        const explicit = layerRoles[id]
+        if (explicit?.role === 'part') {
+          partNodeIds.push({ id, isGroup: node.kind === 'group', cfg: explicit })
+          continue
+        }
+        if (node.kind === 'group') {
+          collectPartNodes(node.children)
+        }
+      }
+    }
+    collectPartNodes(documentModel.rootLayerIds)
+
+    if (generator === 'layered') {
+      const layers = extractVisibleLayersFor3D(documentModel, frameId, {
+        excludePaperBackground: excludeBase,
+        layerRoles,
+      })
+      const baseSlices: { name: string; pixels: Uint8ClampedArray; zOffset: number; partScale: number }[] = []
+      const emittedGroups = new Set<Id>()
+
+      // Emit grouped 'part' containers cleanly in order when present, plus non-part layered slices
+      for (const part of partNodeIds) {
+        if (part.isGroup) emittedGroups.add(part.id)
+      }
+
+      for (const layer of layers) {
+        const cfg = resolveEffectiveLayerRoleConfig(documentModel, layer.layerId, layerRoles, excludeBase)
+        if (cfg.role === 'surface-detail' && baseSlices.length > 0) {
+          // Composite surface-detail onto the preceding body slice strictly within its alpha
+          const target = baseSlices[baseSlices.length - 1]!
+          const clipped = clipSurfaceDetailsToBodyAlpha(target.pixels, layer.pixels)
+          for (let i = 0; i < target.pixels.length; i += 4) {
+            if ((clipped[i + 3] ?? 0) > 0) {
+              target.pixels[i] = clipped[i]!
+              target.pixels[i + 1] = clipped[i + 1]!
+              target.pixels[i + 2] = clipped[i + 2]!
+            }
+          }
+          continue
+        }
+        if (cfg.role === 'part') {
+          const parentId = documentModel.layers[layer.layerId]?.parentId
+          if (parentId !== null && parentId !== undefined && emittedGroups.has(parentId)) {
+            continue
+          }
+        }
+        baseSlices.push({
+          name: layer.name.trim() || 'Layer',
+          pixels: layer.pixels,
+          zOffset: cfg.role === 'part' ? (cfg.zOffset ?? 0) : 0,
+          partScale: cfg.role === 'part' ? (cfg.depthScale ?? 1) : 1,
+        })
+      }
+
+      for (const part of partNodeIds) {
+        if (!part.isGroup) continue
+        const isoGroup = buildIsolatedGroupDoc(documentModel, part.id, layerRoles, excludeBase)
+        if (!isoGroup) continue
+        const px = compositeDocument(isoGroup, frameId)
+        if (!hasVisiblePixelInBuffer(px, 1)) continue
+        baseSlices.push({
+          name: documentModel.layers[part.id]?.name.trim() || 'Part',
+          pixels: px,
+          zOffset: part.cfg.zOffset ?? 0,
+          partScale: part.cfg.depthScale ?? 1,
+        })
+      }
+
+      if (baseSlices.length > 0) {
+        const layerDepthZ = Math.max(voxelSize * 1.4, baseDepth * 0.48) * depthScale
+        const spacing =
+          Math.max(0.08, options.layerSpacing ?? DEFAULT_3D_SETTINGS.layerSpacing) *
+          Math.max(voxelSize * 3.2, 0.36)
+        const totalSpan = (baseSlices.length - 1) * (layerDepthZ + spacing)
+        baseSlices.forEach((slice, idx) => {
+          specs.push({
+            name: slice.name,
+            pixels: slice.pixels,
+            zCenter: -totalSpan / 2 + idx * (layerDepthZ + spacing) + slice.zOffset * partZUnit,
+            depthZ: layerDepthZ * slice.partScale,
+            depthScale: depthScale * slice.partScale,
+            generator: 'layered',
+            isVoxelGrid: false,
+          })
+        })
+        return buildGroupFromSpecs(specs, width, height, options)
+      }
+    } else {
+      // Unified main body ('inherit' + clipped 'surface-detail') + independent 'part' sub-meshes
+      const inheritDoc = buildFilteredVisibilityDoc(
+        documentModel,
+        (_id, role) => role === 'inherit',
+        layerRoles,
+        excludeBase,
+      )
+      const inheritPixels = compositeDocument(inheritDoc, frameId)
+      const hasBody = hasVisiblePixelInBuffer(inheritPixels, options.alphaThreshold ?? 1)
+
+      let hasSurfaceDetail = false
+      for (const id of Object.keys(documentModel.layers)) {
+        const layer = documentModel.layers[id]
+        if (layer === undefined || layer.kind === 'group' || !isLayerEffectivelyVisible(documentModel, id)) {
+          continue
+        }
+        if (resolveEffectiveLayerRoleConfig(documentModel, id, layerRoles, excludeBase).role === 'surface-detail') {
+          hasSurfaceDetail = true
+          break
+        }
+      }
+
+      if (hasBody) {
+        let finalBodyPixels = inheritPixels
+        if (hasSurfaceDetail) {
+          const combinedDoc = buildFilteredVisibilityDoc(
+            documentModel,
+            (_id, role) => role === 'inherit' || role === 'surface-detail',
+            layerRoles,
+            excludeBase,
+          )
+          const merged = compositeDocument(combinedDoc, frameId)
+          finalBodyPixels = clipSurfaceDetailsToBodyAlpha(inheritPixels, merged)
+        }
+        const depthZ =
+          generator === 'voxels'
+            ? Math.max(voxelSize * 2.1, baseDepth * 0.92) * depthScale
+            : baseDepth * depthScale
+        specs.push({
+          name: 'PxlbMainBody',
+          pixels: finalBodyPixels,
+          zCenter: 0,
+          depthZ,
+          depthScale,
+          generator,
+          isVoxelGrid: generator === 'voxels',
+        })
+      }
+
+      for (const part of partNodeIds) {
+        const iso = part.isGroup
+          ? buildIsolatedGroupDoc(documentModel, part.id, layerRoles, excludeBase)
+          : buildIsolatedSingleLayerDoc(documentModel, part.id, layerRoles, excludeBase)
+        if (!iso) continue
+        const px = compositeDocument(iso, frameId)
+        if (!hasVisiblePixelInBuffer(px, options.alphaThreshold ?? 1)) continue
+        const pScale = part.cfg.depthScale ?? 1
+        const partDepthScale = depthScale * pScale
+        const partDepthZ =
+          generator === 'voxels'
+            ? Math.max(voxelSize * 2.1, baseDepth * 0.92) * partDepthScale
+            : baseDepth * partDepthScale
+        specs.push({
+          name: documentModel.layers[part.id]?.name.trim() || 'Part',
+          pixels: px,
+          zCenter: (part.cfg.zOffset ?? 0) * partZUnit,
+          depthZ: partDepthZ,
+          depthScale: partDepthScale,
+          generator,
+          isVoxelGrid: generator === 'voxels',
+        })
+      }
+
+      if (specs.length > 0) {
+        return buildGroupFromSpecs(specs, width, height, options)
+      }
+    }
+  }
+
   let pixels =
-    options.excludePaperBackground && documentModel.rootLayerIds.length > 1
+    excludeBase
       ? undefined
       : compositeOverride
   if (pixels === undefined) {
-    if (options.excludePaperBackground && documentModel.rootLayerIds.length > 1) {
+    if (excludeBase) {
       const baseId = documentModel.rootLayerIds[0]!
       const nextLayers = { ...documentModel.layers }
       const baseLayer = nextLayers[baseId]
@@ -1268,8 +1701,11 @@ export function projectSettingsToGenerationOptions(
 ): ThreeGenerationOptions {
   const s = settings ?? DEFAULT_3D_SETTINGS
   const bevelSettings = s.bevelSettings ?? normalizeBevelSettings(undefined, s.bevel)
+  const generator = resolveEffectiveGenerator(s)
+  const layerRoles = normalizeLayerRoles(s.layerRoles)
   return {
     mode: s.mode,
+    generator,
     extrusionDepth: s.extrusionDepth,
     layerSpacing: s.layerSpacing,
     bevel: s.bevel && bevelSettings.enabled,
@@ -1280,5 +1716,12 @@ export function projectSettingsToGenerationOptions(
     metalness: s.metalness,
     wireframe: Boolean(extra?.wireframe),
     excludePaperBackground: s.excludePaperBackground ?? false,
+    inflateCurve: s.inflateCurve ?? 'sphere',
+    inflateBothSides: s.inflateBothSides !== false,
+    inflateSmoothness: s.inflateSmoothness ?? 0.35,
+    latheSegments: s.latheSegments ?? 24,
+    latheAxisX: s.latheAxisX ?? null,
+    backFaceMode: s.backFaceMode ?? 'mirror',
+    ...(layerRoles !== undefined ? { layerRoles } : {}),
   }
 }

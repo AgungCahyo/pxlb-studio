@@ -221,7 +221,17 @@ export interface ArtworkStats {
 }
 
 export type ThreeDOutputMode = 'extruded' | 'layered' | 'voxels'
+export type ThreeDGeneratorKind = 'extruded' | 'inflate' | 'lathe' | 'voxels' | 'layered'
+export type ThreeDInflateCurve = 'sphere' | 'pillow' | 'dome'
+export type ThreeDBackFaceMode = 'mirror' | 'solid-edge'
+export type ThreeDLayerRole = 'inherit' | 'surface-detail' | 'part' | 'exclude'
 export type ThreeDMaterialFinish = 'matte' | 'satin' | 'gloss' | 'metallic'
+
+export interface Layer3DRoleConfig {
+  readonly role: ThreeDLayerRole
+  readonly zOffset?: number
+  readonly depthScale?: number
+}
 
 export type BevelMode = 'pixel' | 'smooth'
 export type BevelProfile = 'chamfer' | 'rounded' | 'concave' | 'convex' | 'custom'
@@ -260,6 +270,7 @@ export interface BevelSettings {
 
 export interface Project3DSettings {
   readonly mode: ThreeDOutputMode
+  readonly generator?: ThreeDGeneratorKind
   readonly extrusionDepth: number
   readonly layerSpacing: number
   readonly bevel: boolean
@@ -268,6 +279,13 @@ export interface Project3DSettings {
   readonly roughness: number
   readonly metalness: number
   readonly excludePaperBackground?: boolean
+  readonly inflateCurve?: ThreeDInflateCurve
+  readonly inflateBothSides?: boolean
+  readonly inflateSmoothness?: number
+  readonly latheSegments?: number
+  readonly latheAxisX?: number | null
+  readonly backFaceMode?: ThreeDBackFaceMode
+  readonly layerRoles?: Readonly<Record<Id, Layer3DRoleConfig>>
 }
 
 export interface ProjectDocument {

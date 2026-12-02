@@ -825,3 +825,257 @@ describe('PXLB Multi-Level Bevel Geometry System', () => {
   })
 })
 
+import { addFrame, setLayerCroppingMask, setLayerClippingMask } from '@pxlb/document'
+import { compositeWithOnionSkin, deleteLayersInDocument } from '../model'
+import { exportAnimatedDocumentToGlb } from './export3d'
+import { extractVisibleLayersFor3D } from './geometryBuilder'
+
+function setDocRgbaPixel(
+  doc: ReturnType<typeof createEditorDocument>['document'],
+  layerId: string,
+  frameId: string,
+  width: number,
+  coords: ReadonlyArray<{ x: number; y: number; r: number; g: number; b: number; a?: number }>,
+) {
+  const cel = Object.values(doc.cels).find((c) => c.layerId === layerId && c.frameId === frameId)!
+  const buf = cel.buffer.data.toUint8Array().slice()
+  for (const pt of coords) {
+    const off = (pt.y * width + pt.x) * 4
+    buf[off] = pt.r
+    buf[off + 1] = pt.g
+    buf[off + 2] = pt.b
+    buf[off + 3] = pt.a ?? 255
+  }
+  return {
+    ...doc,
+    cels: {
+      ...doc.cels,
+      [cel.id]: {
+        ...cel,
+        buffer: {
+          ...cel.buffer,
+          data: {
+            ...cel.buffer.data,
+            toUint8Array: () => buf,
+          } as typeof cel.buffer.data,
+        },
+      },
+    },
+  }
+}
+
+describe('PXLB Procedural-First Dual-Semantic Hybrid 3D Architecture', () => {
+  it('inflates a circular sprite into an isotropic spherical 3D dome via L2 distance field', () => {
+    const dim = 24
+    const cx = 11.5
+    const cy = 11.5
+    const r = 8.5
+    const circlePixels = new Uint8ClampedArray(dim * dim * 4)
+    for (let y = 0; y < dim; y += 1) {
+      for (let x = 0; x < dim; x += 1) {
+        if (Math.hypot(x - cx, y - cy) <= r) {
+          const i = (y * dim + x) * 4
+          circlePixels[i] = 240
+          circlePixels[i + 1] = 85
+          circlePixels[i + 2] = 95
+          circlePixels[i + 3] = 255
+        }
+      }
+    }
+
+    const extruded = buildPixelArt3DModel(circlePixels, dim, dim, {
+      ...DEFAULT_OPTS,
+      generator: 'extruded',
+    })
+    const inflatedTwoSided = buildPixelArt3DModel(circlePixels, dim, dim, {
+      ...DEFAULT_OPTS,
+      generator: 'inflate',
+      inflateCurve: 'sphere',
+      inflateBothSides: true,
+      inflateSmoothness: 0.4,
+    })
+    const inflatedFlatBack = buildPixelArt3DModel(circlePixels, dim, dim, {
+      ...DEFAULT_OPTS,
+      generator: 'inflate',
+      inflateCurve: 'dome',
+      inflateBothSides: false,
+      backFaceMode: 'solid-edge',
+    })
+
+    const sizeEx = new THREE.Box3().setFromObject(extruded).getSize(new THREE.Vector3())
+    const boxInf = new THREE.Box3().setFromObject(inflatedTwoSided)
+    const sizeInf = boxInf.getSize(new THREE.Vector3())
+    const boxFlatBack = new THREE.Box3().setFromObject(inflatedFlatBack)
+
+    // True L2 inflate creates genuine 3D spherical thickness far deeper than standard flat extrusion
+    expect(sizeInf.z).toBeGreaterThan(sizeEx.z * 2.4)
+    expect(sizeInf.z / sizeInf.x).toBeGreaterThan(0.75)
+    // Watertight flat-back mode rests flush on z = 0
+    expect(boxFlatBack.min.z).toBeCloseTo(0, 4)
+    expect(boxFlatBack.max.z).toBeGreaterThan(1.0)
+
+    const report = collectMeshGeometryReport(inflatedTwoSided)
+    expect(report.nanCount).toBe(0)
+    expect(report.badNormalLenCount).toBe(0)
+
+    disposeObject3D(extruded)
+    disposeObject3D(inflatedTwoSided)
+    disposeObject3D(inflatedFlatBack)
+  })
+
+  it('revolves a vase/bottle profile 360 degrees in Lathe mode with circular XZ bounds and hollow rims', () => {
+    const dim = 16
+    const vasePixels = new Uint8ClampedArray(dim * dim * 4)
+    for (let y = 2; y <= 13; y += 1) {
+      const halfSpan = y < 5 ? 2 : 5
+      for (let x = 8 - halfSpan; x < 8 + halfSpan; x += 1) {
+        // Leave open cavity near the rim (y = 2..4, center cols)
+        if (y <= 4 && x >= 7 && x <= 8) continue
+        const i = (y * dim + x) * 4
+        vasePixels[i] = 74
+        vasePixels[i + 1] = 168
+        vasePixels[i + 2] = 224
+        vasePixels[i + 3] = 255
+      }
+    }
+
+    const latheModel = buildPixelArt3DModel(vasePixels, dim, dim, {
+      ...DEFAULT_OPTS,
+      generator: 'lathe',
+      latheSegments: 24,
+      latheAxisX: 8,
+    })
+
+    const size = new THREE.Box3().setFromObject(latheModel).getSize(new THREE.Vector3())
+    // Circular 360 revolve produces matching X and Z diameters
+    expect(Math.abs(size.x - size.z)).toBeLessThan(0.1)
+    expect(size.x).toBeCloseTo(2.5, 2)
+    expect(collectMeshGeometryReport(latheModel).nanCount).toBe(0)
+
+    disposeObject3D(latheModel)
+  })
+
+  it('applies layerRoles (surface-detail clipping, detached parts, exclude), preserves masks, and prunes on layer delete', () => {
+    const snap = createEditorDocument(16, 16, 'RolesDoc', undefined, 'rgba8', {
+      kind: 'transparent',
+    })
+    let doc = snap.document
+    const baseId = doc.rootLayerIds[0]!
+    const bodyId = snap.activeLayerId
+    // Paint a 4x4 body block at (6..9, 6..9)
+    const bodyPts: Array<{ x: number; y: number; r: number; g: number; b: number }> = []
+    for (let y = 6; y <= 9; y += 1) {
+      for (let x = 6; x <= 9; x += 1) {
+        bodyPts.push({ x, y, r: 220, g: 70, b: 70 })
+      }
+    }
+    doc = setDocRgbaPixel(doc, bodyId, doc.activeFrameId, 16, bodyPts)
+
+    // Detail layer paints inside (7,7) AND outside (1,1) -> surface-detail must clip strictly to body alpha
+    doc = addLayer(doc, { name: 'SurfaceShading', kind: 'raster' })
+    const detailId = doc.rootLayerIds[doc.rootLayerIds.length - 1]!
+    doc = setDocRgbaPixel(doc, detailId, doc.activeFrameId, 16, [
+      { x: 7, y: 7, r: 255, g: 240, b: 120 },
+      { x: 1, y: 1, r: 255, g: 240, b: 120 },
+    ])
+
+    // Floating wing part at (2, 8) with zOffset > 0
+    doc = addLayer(doc, { name: 'WingPart', kind: 'raster' })
+    const partId = doc.rootLayerIds[doc.rootLayerIds.length - 1]!
+    doc = setDocRgbaPixel(doc, partId, doc.activeFrameId, 16, [{ x: 2, y: 8, r: 80, g: 200, b: 255 }])
+
+    // Reference guide layer marked 'exclude' at (14, 14)
+    doc = addLayer(doc, { name: 'GuideOverlay', kind: 'raster' })
+    const excludeId = doc.rootLayerIds[doc.rootLayerIds.length - 1]!
+    doc = setDocRgbaPixel(doc, excludeId, doc.activeFrameId, 16, [{ x: 14, y: 14, r: 0, g: 255, b: 0 }])
+
+    doc = {
+      ...doc,
+      threeD: {
+        ...normalizeProject3DSettings(doc.threeD),
+        excludePaperBackground: true,
+        layerRoles: {
+          [detailId]: { role: 'surface-detail' },
+          [partId]: { role: 'part', zOffset: 1.2, depthScale: 1.5 },
+          [excludeId]: { role: 'exclude' },
+        },
+      },
+    }
+
+    const opts = projectSettingsToGenerationOptions(doc.threeD)
+    const model = buildDocument3DModel(doc, doc.activeFrameId, opts)
+    // Expect 2 meshes: PxlbMainBody + WingPart (no GuideOverlay, and stray detail pixel at (1,1) does not expand body)
+    expect(model.children.length).toBe(2)
+    const mainMesh = model.children[0] as THREE.Mesh
+    const partMesh = model.children[1] as THREE.Mesh
+    const mainBox = new THREE.Box3().setFromObject(mainMesh)
+    const partBox = new THREE.Box3().setFromObject(partMesh)
+    // Body stays strictly inside x:[6..10] -> [-0.5, +0.5] in [-2, 2] world space (not polluted by (1,1))
+    expect(mainBox.min.x).toBeGreaterThan(-0.6)
+    expect(partBox.getCenter(new THREE.Vector3()).z).toBeGreaterThan(mainBox.getCenter(new THREE.Vector3()).z)
+    disposeObject3D(model)
+
+    // Mask-aware extraction in layered mode must merge clipping & cropping mask onto base slice without duplicate slabs
+    doc = addLayer(doc, { name: 'ClipShade', kind: 'raster' })
+    const clipId = doc.rootLayerIds[doc.rootLayerIds.length - 1]!
+    doc = setLayerClippingMask(doc, clipId, true)
+    doc = setLayerCroppingMask(doc, baseId, false)
+    const layeredExtracted = extractVisibleLayersFor3D(doc, doc.activeFrameId, {
+      excludePaperBackground: true,
+      ...(doc.threeD?.layerRoles ? { layerRoles: doc.threeD.layerRoles } : {}),
+    })
+    expect(layeredExtracted.some((l) => l.layerId === clipId)).toBe(false)
+
+    // Deleting partId must prune stale key from doc.threeD.layerRoles cleanly
+    const deleted = deleteLayersInDocument(doc, [partId, excludeId])
+    expect(deleted.document.threeD?.layerRoles?.[partId]).toBeUndefined()
+    expect(deleted.document.threeD?.layerRoles?.[excludeId]).toBeUndefined()
+    expect(deleted.document.threeD?.layerRoles?.[detailId]?.role).toBe('surface-detail')
+  })
+
+  it('keeps 2D onion skin isolated from 3D composite and exports multi-frame animated .glb tracks', async () => {
+    const snap = createEditorDocument(8, 8, 'Anim3D', undefined, 'rgba8', { kind: 'transparent' })
+    let doc = snap.document
+    const layerId = snap.activeLayerId
+    const frame0 = doc.frames[0]!.id
+    doc = setDocRgbaPixel(doc, layerId, frame0, 8, [{ x: 2, y: 2, r: 255, g: 50, b: 50 }])
+    doc = addFrame(doc)
+    const frame1 = doc.frames[1]!.id
+    doc = setDocRgbaPixel(doc, layerId, frame1, 8, [{ x: 5, y: 5, r: 50, g: 180, b: 255 }])
+
+    // Onion skin composites ghosts from other frames on 2D viewport, while buildDocument3DModel stays clean on activeFrameId
+    const withOnion = compositeWithOnionSkin(doc, {
+      enabled: true,
+      backward: 1,
+      forward: 1,
+      opacity: 0.4,
+    })
+    const activeModel = buildDocument3DModel(doc, doc.activeFrameId, {
+      ...DEFAULT_OPTS,
+      generator: 'extruded',
+    })
+    // Frame 1 only has 1 solid pixel at (5,5) -> 12 triangles (not polluted by frame 0 ghost pixel)
+    expect(inspectModelGeometryStats(activeModel).triangleCount).toBe(12)
+    expect(withOnion[(2 * 8 + 2) * 4 + 3]).toBeGreaterThan(0)
+    disposeObject3D(activeModel)
+
+    // Export animated GLB with step-interpolated per-frame visibility tracks
+    const animBlob = await exportAnimatedDocumentToGlb(doc, {
+      ...DEFAULT_OPTS,
+      generator: 'extruded',
+    })
+    const animBuf = await animBlob.arrayBuffer()
+    const view = new DataView(animBuf)
+    expect(view.getUint32(0, true)).toBe(0x46546c67)
+    const jsonChunkLength = view.getUint32(12, true)
+    const jsonText = new TextDecoder().decode(new Uint8Array(animBuf, 20, jsonChunkLength))
+    const parsed = JSON.parse(jsonText) as {
+      animations?: Array<{ samplers: Array<{ interpolation?: string }> }>
+    }
+    expect(parsed.animations?.length).toBe(1)
+    expect(parsed.animations?.[0]?.samplers.every((s) => s.interpolation === 'STEP')).toBe(true)
+    expect(jsonText).toContain('PxlbFrame_0')
+    expect(jsonText).toContain('PxlbFrame_1')
+  })
+})
+

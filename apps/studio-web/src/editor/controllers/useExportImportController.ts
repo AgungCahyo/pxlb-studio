@@ -48,7 +48,7 @@ import { decodeTimelapse, encodeTimelapse, timelapseStatus, type TimelapseFrame 
 import { flushTimelapseQueue, loadTimelapseRecord } from '../timelapseStorage'
 import { encodeTimelapseVideo } from '../timelapseVideo'
 import { translateActive } from '../locale'
-import { exportDocumentToGlb } from '../three/export3d'
+import { exportAnimatedDocumentToGlb, exportDocumentToGlb } from '../three/export3d'
 import { projectSettingsToGenerationOptions } from '../three/geometryBuilder'
 import { normalizeProject3DSettings } from '../three/settings'
 import type {
@@ -474,15 +474,21 @@ export function useExportImportController({
     notify(translateActive('msg.importedProject', { title: imported.meta.title }))
   }
 
-  async function handleExportGlb(settingsOverride?: Project3DSettings): Promise<void> {
+  async function handleExportGlb(
+    settingsOverride?: Project3DSettings,
+    exportOpts?: { readonly animated?: boolean },
+  ): Promise<void> {
     try {
       const resolved = normalizeProject3DSettings(settingsOverride ?? documentModel.threeD)
       const options = projectSettingsToGenerationOptions(resolved, { exportQuality: true })
-      const blob = await exportDocumentToGlb(
-        documentModel,
-        documentModel.activeFrameId,
-        options,
-      )
+      const shouldAnimate = Boolean(exportOpts?.animated) && documentModel.frames.length > 1
+      const blob = shouldAnimate
+        ? await exportAnimatedDocumentToGlb(documentModel, options)
+        : await exportDocumentToGlb(
+            documentModel,
+            documentModel.activeFrameId,
+            options,
+          )
       downloadBlob(blob, exportFilename(documentModel.meta.title, 'glb', '-3d'))
       notify(translateActive('msg.exportedGlb'))
     } catch (error) {

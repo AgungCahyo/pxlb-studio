@@ -7,7 +7,12 @@ import type {
   BevelProfile,
   BevelSettings,
   BevelTransitionShape,
+  Layer3DRoleConfig,
   Project3DSettings,
+  ThreeDBackFaceMode,
+  ThreeDGeneratorKind,
+  ThreeDInflateCurve,
+  ThreeDLayerRole,
   ThreeDMaterialFinish,
   ThreeDOutputMode,
 } from '@pxlb/document'
@@ -245,6 +250,7 @@ export const BEVEL_QUICK_PRESETS: Record<BevelQuickPresetId, BevelSettings> = {
 
 export const DEFAULT_3D_SETTINGS: Project3DSettings = {
   mode: 'extruded',
+  generator: 'extruded',
   extrusionDepth: 1.5,
   layerSpacing: 0.7,
   bevel: true,
@@ -253,6 +259,12 @@ export const DEFAULT_3D_SETTINGS: Project3DSettings = {
   roughness: THREE_FINISH_PRESETS.satin.roughness,
   metalness: THREE_FINISH_PRESETS.satin.metalness,
   excludePaperBackground: false,
+  inflateCurve: 'sphere',
+  inflateBothSides: true,
+  inflateSmoothness: 0.35,
+  latheSegments: 24,
+  latheAxisX: null,
+  backFaceMode: 'mirror',
 }
 
 function clampFinite(value: unknown, min: number, max: number, fallback: number): number {
@@ -268,6 +280,91 @@ function clampInt(value: unknown, min: number, max: number, fallback: number): n
 function normalizeMode(value: unknown): ThreeDOutputMode {
   if (value === 'extruded' || value === 'layered' || value === 'voxels') return value
   return DEFAULT_3D_SETTINGS.mode
+}
+
+export function generatorToCoarseMode(generator: ThreeDGeneratorKind): ThreeDOutputMode {
+  if (generator === 'layered') return 'layered'
+  if (generator === 'voxels') return 'voxels'
+  return 'extruded'
+}
+
+export function normalizeGeneratorKind(
+  rawGenerator: unknown,
+  fallbackMode: ThreeDOutputMode,
+): ThreeDGeneratorKind {
+  if (
+    rawGenerator === 'extruded' ||
+    rawGenerator === 'inflate' ||
+    rawGenerator === 'lathe' ||
+    rawGenerator === 'voxels' ||
+    rawGenerator === 'layered'
+  ) {
+    return rawGenerator
+  }
+  return fallbackMode
+}
+
+export function resolveEffectiveGenerator(settings: Project3DSettings | undefined): ThreeDGeneratorKind {
+  if (!settings) return 'extruded'
+  return normalizeGeneratorKind(settings.generator, normalizeMode(settings.mode))
+}
+
+export function syncSettingsWithGenerator(
+  settings: Project3DSettings,
+  generator: ThreeDGeneratorKind,
+): Project3DSettings {
+  return {
+    ...settings,
+    generator,
+    mode: generatorToCoarseMode(generator),
+  }
+}
+
+function normalizeInflateCurve(value: unknown): ThreeDInflateCurve {
+  if (value === 'sphere' || value === 'pillow' || value === 'dome') return value
+  return 'sphere'
+}
+
+function normalizeBackFaceMode(value: unknown): ThreeDBackFaceMode {
+  if (value === 'mirror' || value === 'solid-edge') return value
+  return 'mirror'
+}
+
+function normalizeLayerRole(value: unknown): ThreeDLayerRole {
+  if (
+    value === 'inherit' ||
+    value === 'surface-detail' ||
+    value === 'part' ||
+    value === 'exclude'
+  ) {
+    return value
+  }
+  return 'inherit'
+}
+
+export function normalizeLayerRoles(
+  raw: unknown,
+): Record<string, Layer3DRoleConfig> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined
+  const result: Record<string, Layer3DRoleConfig> = {}
+  let count = 0
+  for (const [layerId, entry] of Object.entries(raw as Record<string, unknown>)) {
+    if (!layerId || !entry || typeof entry !== 'object') continue
+    const cfg = entry as Partial<Layer3DRoleConfig>
+    const role = normalizeLayerRole(cfg.role)
+    const zOffset = clampFinite(cfg.zOffset, -2.5, 2.5, 0)
+    const depthScale = clampFinite(cfg.depthScale, 0.2, 2.5, 1)
+    if (role === 'inherit' && Math.abs(zOffset) < 1e-4 && Math.abs(depthScale - 1) < 1e-4) {
+      continue
+    }
+    result[layerId] = {
+      role,
+      ...(Math.abs(zOffset) >= 1e-4 ? { zOffset } : {}),
+      ...(Math.abs(depthScale - 1) >= 1e-4 ? { depthScale } : {}),
+    }
+    count += 1
+  }
+  return count > 0 ? result : undefined
 }
 
 function normalizeFinish(value: unknown): ThreeDMaterialFinish {
@@ -456,8 +553,18 @@ export function normalizeProject3DSettings(raw: unknown): Project3DSettings {
   const bevelSettings = normalizeBevelSettings(candidate.bevelSettings, legacyBevel)
   const effectiveBevel =
     candidate.bevelSettings !== undefined ? bevelSettings.enabled : legacyBevel
+  const rawMode = normalizeMode(candidate.mode)
+  const generator = normalizeGeneratorKind(candidate.generator, rawMode)
+  const mode = generatorToCoarseMode(generator)
+  const layerRoles = normalizeLayerRoles(candidate.layerRoles)
+  const rawAxis =
+    typeof candidate.latheAxisX === 'number' && Number.isFinite(candidate.latheAxisX)
+      ? Math.max(0, Math.min(4096, candidate.latheAxisX))
+      : null
+
   return {
-    mode: normalizeMode(candidate.mode),
+    mode,
+    generator,
     extrusionDepth: clampFinite(candidate.extrusionDepth, 0.2, 6.0, DEFAULT_3D_SETTINGS.extrusionDepth),
     layerSpacing: clampFinite(candidate.layerSpacing, 0.1, 3.0, DEFAULT_3D_SETTINGS.layerSpacing),
     bevel: effectiveBevel,
@@ -466,5 +573,12 @@ export function normalizeProject3DSettings(raw: unknown): Project3DSettings {
     roughness: clampFinite(candidate.roughness, 0, 1, preset.roughness),
     metalness: clampFinite(candidate.metalness, 0, 1, preset.metalness),
     excludePaperBackground: Boolean(candidate.excludePaperBackground),
+    inflateCurve: normalizeInflateCurve(candidate.inflateCurve),
+    inflateBothSides: candidate.inflateBothSides !== false,
+    inflateSmoothness: clampFinite(candidate.inflateSmoothness, 0, 1, 0.35),
+    latheSegments: clampInt(candidate.latheSegments, 6, 48, 24),
+    latheAxisX: rawAxis,
+    backFaceMode: normalizeBackFaceMode(candidate.backFaceMode),
+    ...(layerRoles !== undefined ? { layerRoles } : {}),
   }
 }
