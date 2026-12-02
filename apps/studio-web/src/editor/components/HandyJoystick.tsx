@@ -142,7 +142,7 @@ export function HandyJoystick({
             onClose()
           }}
         >
-          <Icon name="chevron" />
+          <Icon name="close" />
         </button>
       </header>
 

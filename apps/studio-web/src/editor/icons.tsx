@@ -98,6 +98,7 @@ export type IconName =
   | 'clipping'
   | 'restore'
   | 'blur'
+  | 'close'
 
 function px(x: number, y: number, w = 1, h = 1): ReactElement {
   return <rect key={`${x}-${y}-${w}-${h}`} x={x} y={y} width={w} height={h} />
@@ -448,6 +449,17 @@ const PIXEL_ICONS: Record<IconName, ReactElement[]> = {
   clipping: [px(2, 2, 7, 1), px(2, 3, 1, 6), px(2, 8, 7, 1), px(8, 3, 1, 6), px(7, 7, 7, 1), px(7, 8, 1, 6), px(7, 13, 7, 1), px(13, 8, 1, 6)],
   restore: [px(5, 3, 6, 1), px(4, 4, 1, 8), px(5, 12, 6, 1), px(11, 4, 1, 8), px(8, 3, 2, 1), px(7, 6, 1, 4), px(7, 9, 3, 1)],
   blur: [px(6, 4, 4, 1), px(4, 6, 1, 4), px(11, 6, 1, 4), px(6, 11, 4, 1), px(7, 7, 2, 2), px(3, 3, 1, 1), px(12, 3, 1, 1), px(3, 12, 1, 1), px(12, 12, 1, 1)],
+  close: [
+    px(3, 3, 2, 2),
+    px(11, 3, 2, 2),
+    px(5, 5, 2, 2),
+    px(9, 5, 2, 2),
+    px(7, 7, 2, 2),
+    px(5, 9, 2, 2),
+    px(9, 9, 2, 2),
+    px(3, 11, 2, 2),
+    px(11, 11, 2, 2),
+  ],
 }
 
 export const ICON_SIZE = 16

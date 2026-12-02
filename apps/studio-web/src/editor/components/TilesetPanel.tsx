@@ -696,7 +696,7 @@ export function TilesetPanel({
         <span>{t('tileset.title', { w: config.tileWidth, h: config.tileHeight })}</span>
         <span className="panel-subcount tabular">{tiles.length}</span>
         <button type="button" className="mini-button" aria-label={t('tileset.extra.hidePanelAria')} onClick={onClose}>
-          <Icon name="chevron" />
+          <Icon name="close" />
         </button>
       </header>
 
@@ -1391,7 +1391,7 @@ export function TilesetPanel({
                     aria-label={t('tileset.exportModal.close')}
                     onClick={() => setExportModalOpen(false)}
                   >
-                    <Icon name="chevron" />
+                    <Icon name="close" />
                   </button>
                 </header>
 
@@ -1619,7 +1619,7 @@ export function TilesetPanel({
                     aria-label={t('tileset.importModal.close')}
                     onClick={() => setPendingImport(null)}
                   >
-                    <Icon name="chevron" />
+                    <Icon name="close" />
                   </button>
                 </header>
 
@@ -2083,7 +2083,7 @@ export function TilesetPanel({
                     aria-label={t('tileset.mergeModal.close')}
                     onClick={() => setMergeModalOpen(false)}
                   >
-                    <Icon name="chevron" />
+                    <Icon name="close" />
                   </button>
                 </header>
 
@@ -2189,6 +2189,7 @@ export function TilesetPanel({
                       />
                       <button
                         type="button"
+                        className="button"
                         data-testid="tileset-merge-pxts-btn"
                         onClick={() => mergePxtsInputRef.current?.click()}
                       >

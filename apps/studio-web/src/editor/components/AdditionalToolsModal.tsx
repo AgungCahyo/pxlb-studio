@@ -361,7 +361,7 @@ export function AdditionalToolsModal({
                       paletteColors={paletteColors}
                       onChange={setReplaceFrom}
                     />
-                    <button type="button" onClick={() => setReplaceFrom(activeColor)}>
+                    <button type="button" className="button" onClick={() => setReplaceFrom(activeColor)}>
                       {t('addTools.replace.usePrimary')}
                     </button>
                   </div>
@@ -375,7 +375,7 @@ export function AdditionalToolsModal({
                       paletteColors={paletteColors}
                       onChange={setReplaceTo}
                     />
-                    <button type="button" onClick={() => setReplaceTo(secondaryColor)}>
+                    <button type="button" className="button" onClick={() => setReplaceTo(secondaryColor)}>
                       {t('addTools.replace.useSecondary')}
                     </button>
                   </div>
@@ -508,7 +508,7 @@ export function AdditionalToolsModal({
                 </>
               )}
               <div className="settings-inline-actions">
-                <button type="button" onClick={() => setAdj(DEFAULT_COLOR_ADJUSTMENT)}>
+                <button type="button" className="button button-subtle" onClick={() => setAdj(DEFAULT_COLOR_ADJUSTMENT)}>
                   {t('common.reset')}
                 </button>
                 <button
@@ -613,7 +613,7 @@ export function AdditionalToolsModal({
                 </div>
               </label>
               <div className="settings-inline-actions">
-                <button type="button" onClick={() => setLevels({ ...DEFAULT_LEVELS_PARAMS, channel: levelsChannel })}>
+                <button type="button" className="button button-subtle" onClick={() => setLevels({ ...DEFAULT_LEVELS_PARAMS, channel: levelsChannel })}>
                   {t('common.reset')}
                 </button>
                 <button
@@ -638,7 +638,7 @@ export function AdditionalToolsModal({
                     paletteColors={paletteColors}
                     onChange={setOutlineColor}
                   />
-                  <button type="button" onClick={() => setOutlineColor(activeColor)}>
+                  <button type="button" className="button" onClick={() => setOutlineColor(activeColor)}>
                     {t('addTools.outline.activeColor')}
                   </button>
                 </div>
@@ -676,6 +676,7 @@ export function AdditionalToolsModal({
                     />
                     <button
                       type="button"
+                      className="button"
                       onClick={() => {
                         const hex = ignoreCandidate.toLowerCase()
                         if (!ignoredColors.includes(hex)) setIgnoredColors((p) => [...p, hex])
@@ -696,7 +697,7 @@ export function AdditionalToolsModal({
                         title={t('addTools.extra.removeIgnoreTitle', { hex })}
                         onClick={() => setIgnoredColors((p) => p.filter((c) => c !== hex))}
                       >
-                        ×
+                        <Icon name="close" />
                       </button>
                     ))}
                   </div>
@@ -746,7 +747,7 @@ export function AdditionalToolsModal({
                       </option>
                     ))}
                   </select>
-                  <button type="button" onClick={() => fontInputRef.current?.click()}>
+                  <button type="button" className="button" onClick={() => fontInputRef.current?.click()}>
                     {t('addTools.text.addFont')}
                   </button>
                   <input
@@ -1025,6 +1026,7 @@ export function AdditionalToolsModal({
               <div className="settings-inline-actions">
                 <button
                   type="button"
+                  className="button"
                   onClick={() => onApplyColorRemap(paletteColors, remapTargetCount)}
                 >
                   {t('addTools.remap.reduceBtn', { count: remapTargetCount })}

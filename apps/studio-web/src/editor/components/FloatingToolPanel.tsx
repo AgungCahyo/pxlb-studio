@@ -196,7 +196,7 @@ export function FloatingToolPanel({
           aria-label={t('panel.closeSpecific', { title })}
           onClick={onClose}
         >
-          <Icon name="chevron" />
+          <Icon name="close" />
         </button>
       </header>
       <div className="tool-panel-body">{children}</div>

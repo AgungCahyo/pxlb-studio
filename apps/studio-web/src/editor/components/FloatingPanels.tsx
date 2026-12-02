@@ -293,7 +293,7 @@ export function PreviewWindow({
               onClose()
             }}
           >
-            <Icon name="chevron" />
+            <Icon name="close" />
           </button>
         </div>
       </header>
@@ -509,7 +509,7 @@ export function ReferenceBoard({
               aria-label={t('refPanel.hideAria')}
               onClick={onClose}
             >
-              <Icon name="chevron" />
+              <Icon name="close" />
             </button>
           </header>
           {activeReference !== undefined ? (
@@ -673,7 +673,7 @@ export function ReferenceBoard({
                 onTogglePin(refImg.id)
               }}
             >
-              <Icon name="chevron" />
+              <Icon name="close" />
             </button>
           </header>
           <img
@@ -1530,7 +1530,7 @@ export function PalettePanel({
                 aria-label={t('floating.extra.closePlacementAria')}
                 onClick={() => setPlacementModalOpen(false)}
               >
-                ×
+                <Icon name="close" />
               </button>
             </header>
 
@@ -1728,6 +1728,7 @@ export function PalettePanel({
             <div className="recovery-modal-actions">
               <button
                 type="button"
+                className="button"
                 data-testid="palette-placement-cancel"
                 onClick={() => setPlacementModalOpen(false)}
               >
@@ -1735,7 +1736,7 @@ export function PalettePanel({
               </button>
               <button
                 type="button"
-                className="primary-btn"
+                className="button button-accent"
                 data-testid="palette-placement-apply"
                 onClick={() => {
                   onApplyPlacement?.({
@@ -1975,7 +1976,7 @@ export function SymmetryPanel({
           aria-label={t('symmetryPanel.hideAria')}
           onClick={onClose}
         >
-          <Icon name="chevron" />
+          <Icon name="close" />
         </button>
       </header>
       <ul className="symmetry-list">
@@ -2052,6 +2053,7 @@ export function SymmetryPanel({
       <div className="layer-actions">
         <button
           type="button"
+          className="button button-subtle"
           onClick={() =>
             onUpdateGroup(selected.id, {
               angle: 0,
@@ -2062,10 +2064,10 @@ export function SymmetryPanel({
         >
           {t('common.reset')}
         </button>
-        <button type="button" onClick={() => onRemoveGroup(selected.id)}>
+        <button type="button" className="button" onClick={() => onRemoveGroup(selected.id)}>
           {t('symmetryPanel.removeBtn')}
         </button>
-        <button type="button" onClick={onAddGroup}>
+        <button type="button" className="button button-accent" onClick={onAddGroup}>
           {t('refPanel.add')}
         </button>
         <span

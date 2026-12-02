@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { Icon } from '../../icons'
 import { encodePng } from '../../export'
 import { computeColorUsageFromPixels } from '../../community/publishForm'
 import { useCommunityBridge, type CommunityBridgeController } from '../../community/useCommunityBridge'
@@ -164,7 +165,7 @@ export function CommunityBridge({
                 aria-label="Close publish dialog"
                 onClick={closeDialog}
               >
-                ✕
+                <Icon name="close" />
               </button>
             </header>
 

@@ -343,7 +343,7 @@ export function SettingsModal({
           aria-label={t('settings.close')}
           onClick={onClose}
         >
-          <Icon name="chevron" />
+          <Icon name="close" />
         </button>
       </header>
 
@@ -1374,7 +1374,7 @@ export function SettingsModal({
                 ) : null}
               </div>
             ) : null}
-            <button type="button" className="full-width-btn" onClick={onResetLayout}>
+            <button type="button" className="button full-width-btn" onClick={onResetLayout}>
               {t('settings.canvas.resetLayout')}
             </button>
           </div>
@@ -1550,7 +1550,7 @@ export function SettingsModal({
             {onClearPersistedClipboard ? (
               <button
                 type="button"
-                className="full-width-btn"
+                className="button full-width-btn"
                 data-testid="clear-saved-clipboard"
                 disabled={!hasPersistedClipboard}
                 onClick={onClearPersistedClipboard}
@@ -1971,7 +1971,7 @@ export function SettingsModal({
                                 })
                               }}
                             >
-                              ×
+                              <Icon name="close" />
                             </button>
                           </div>
                         </div>

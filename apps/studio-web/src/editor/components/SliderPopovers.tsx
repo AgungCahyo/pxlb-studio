@@ -197,7 +197,7 @@ export function SliderBookmarkPopover({
           aria-label={t('slider.extra.closeBookmarksAria', { label })}
           onClick={onClose}
         >
-          <Icon name="chevron" />
+          <Icon name="close" />
         </button>
       </header>
       <div className="bookmark-body">
@@ -319,7 +319,7 @@ export function BrushSizeBoardPopover({
           aria-label={t('slider.extra.closeBoardAria')}
           onClick={onClose}
         >
-          <Icon name="chevron" />
+          <Icon name="close" />
         </button>
       </header>
       <div className="size-board-grid">

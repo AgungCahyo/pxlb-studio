@@ -1110,7 +1110,7 @@ export function GalleryOverlay({
                           data-testid={`gallery-info-${entry.id}`}
                           onClick={() => setInfoProjectId(entry.id)}
                         >
-                          i
+                          <Icon name="info" />
                         </button>
                         <button
                           type="button"
@@ -1133,7 +1133,7 @@ export function GalleryOverlay({
             <header className="dock-head">
               <span>{t('gallery.info')}</span>
               <button type="button" className="mini-button" aria-label={t('gallery.closeInfoAria')} onClick={() => setInfoProjectId(null)}>
-                <Icon name="chevron" />
+                <Icon name="close" />
               </button>
             </header>
             {(() => {

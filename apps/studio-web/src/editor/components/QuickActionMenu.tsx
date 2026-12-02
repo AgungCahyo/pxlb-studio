@@ -85,7 +85,7 @@ export function QuickActionMenu({
             aria-label={t('quickMenu.extra.closeAria')}
             onClick={onClose}
           >
-            <Icon name="chevron" />
+            <Icon name="close" />
           </button>
         </div>
       </header>

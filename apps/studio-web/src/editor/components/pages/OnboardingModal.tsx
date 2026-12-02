@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Icon } from '../../icons'
 import type { CommunitySession } from '../../community/contract'
 import type { StudioLocale } from '../../locale'
 import type { StorageLocationMode } from '../../storage/storageContracts'
@@ -87,7 +88,7 @@ export function OnboardingModal({
             aria-label={lang === 'id' ? 'Tutup' : 'Close'}
             onClick={onClose}
           >
-            ✕
+            <Icon name="close" />
           </button>
         </header>
 

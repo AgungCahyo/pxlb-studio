@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Icon } from '../icons'
 import { useStudioText } from '../localeContext'
 import {
   SHORTCUT_CATEGORY_LABELS,
@@ -90,7 +91,7 @@ export function KeyboardShortcutsModal({
             aria-label={t('shortcutsModal.close')}
             onClick={onClose}
           >
-            ×
+            <Icon name="close" />
           </button>
         </header>
 

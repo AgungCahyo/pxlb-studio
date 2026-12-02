@@ -382,7 +382,7 @@ export function TopHudBar({
               aria-label={t('hud.more.close')}
               onClick={onCloseMoreTools}
             >
-              <Icon name="chevron" />
+              <Icon name="close" />
             </button>
           </header>
           <div className="more-tools-grid">

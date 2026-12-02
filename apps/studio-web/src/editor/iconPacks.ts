@@ -29,7 +29,7 @@ const ICON_FILENAME_ALIASES: Record<string, IconName> = {
   'export-studio': 'film',
   layers: 'tiles',
   symmetry: 'mirror',
-  close: 'chevron',
+  close: 'close',
   delete: 'trash',
   remove: 'trash',
   copy: 'duplicate',

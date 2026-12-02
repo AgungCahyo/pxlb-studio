@@ -390,7 +390,7 @@ export function ColorPickerModal({
               onClose()
             }}
           >
-            <Icon name="chevron" />
+            <Icon name="close" />
           </button>
         </div>
       </header>

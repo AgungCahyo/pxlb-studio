@@ -174,7 +174,7 @@ export function ExportModal({
             aria-label={t('export.close')}
             onClick={onClose}
           >
-            <Icon name="chevron" />
+            <Icon name="close" />
           </button>
         </header>
 
@@ -314,7 +314,7 @@ export function ExportModal({
               {onExportActiveLayerPng !== undefined ? (
                 <button
                   type="button"
-                  className="full-width-btn"
+                  className="button full-width-btn"
                   data-testid="export-active-layer-png"
                   onClick={() => {
                     onExportActiveLayerPng()
@@ -460,7 +460,7 @@ export function ExportModal({
                   </label>
                   <button
                     type="button"
-                    className="full-width-btn"
+                    className="button full-width-btn"
                     onClick={() => sheetImportRef.current?.click()}
                   >
                     {t('export.importSheetBtn')}
@@ -712,7 +712,7 @@ export function ExportModal({
               {onExportPx ? (
                 <button
                   type="button"
-                  className="full-width-btn"
+                  className="button full-width-btn"
                   data-testid="export-px-btn"
                   onClick={() => {
                     onExportPx()
@@ -725,7 +725,7 @@ export function ExportModal({
               {onExportAseprite ? (
                 <button
                   type="button"
-                  className="full-width-btn"
+                  className="button full-width-btn"
                   data-testid="export-aseprite-btn"
                   onClick={() => {
                     onExportAseprite()
@@ -738,7 +738,7 @@ export function ExportModal({
               {onExportPsd ? (
                 <button
                   type="button"
-                  className="full-width-btn"
+                  className="button full-width-btn"
                   data-testid="export-psd-btn"
                   onClick={() => {
                     onExportPsd()
@@ -752,7 +752,7 @@ export function ExportModal({
                 <>
                   <button
                     type="button"
-                    className="full-width-btn"
+                    className="button full-width-btn"
                     data-testid="export-pxtl-btn"
                     onClick={() => {
                       void onExportPxtl()
@@ -781,7 +781,7 @@ export function ExportModal({
               {onImportPxtlBytes ? (
                 <button
                   type="button"
-                  className="full-width-btn"
+                  className="button full-width-btn"
                   onClick={() => pxtlInputRef.current?.click()}
                 >
                   {t('export.extra.readPxtlBtn')}
@@ -805,7 +805,7 @@ export function ExportModal({
               />
               <button
                 type="button"
-                className="full-width-btn"
+                className="button full-width-btn"
                 onClick={() => importInputRef.current?.click()}
               >
                 {t('export.extra.importProjectBtn')}

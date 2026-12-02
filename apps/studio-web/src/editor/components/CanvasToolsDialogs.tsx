@@ -124,7 +124,7 @@ export function CanvasResizeDialog({
           <Icon name="resize" />
           <span>{t('resize.title', { w: currentWidth, h: currentHeight })}</span>
           <button type="button" className="mini-button" aria-label={t('canvasTools.extra.closeResizeAria')} onClick={onClose}>
-            <Icon name="chevron" />
+            <Icon name="close" />
           </button>
         </header>
         <div className="export-body">
@@ -288,7 +288,7 @@ export function GuideLinesGridsDialog({
           <Icon name="grid" />
           <span>{t('guides.title')}</span>
           <button type="button" className="mini-button" aria-label={t('canvasTools.extra.closeGuidesAria')} onClick={onClose}>
-            <Icon name="chevron" />
+            <Icon name="close" />
           </button>
         </header>
         <div className="settings-tabs">
@@ -323,10 +323,10 @@ export function GuideLinesGridsDialog({
                     aria-label={t('canvasTools.extra.guidePosAria')}
                     onCommit={setNewGuidePos}
                   />
-                  <button type="button" onClick={() => onAddGuide('vertical', newGuidePos)}>
+                  <button type="button" className="button" onClick={() => onAddGuide('vertical', newGuidePos)}>
                     {t('guides.addVert')}
                   </button>
-                  <button type="button" onClick={() => onAddGuide('horizontal', newGuidePos)}>
+                  <button type="button" className="button" onClick={() => onAddGuide('horizontal', newGuidePos)}>
                     {t('guides.addHoriz')}
                   </button>
                 </div>
@@ -619,7 +619,7 @@ export function ToolPresetsPopover({
           <Icon name="preset" />
           <span>{t('presets.title')}</span>
           <button type="button" className="mini-button" aria-label={t('canvasTools.extra.closePresetsAria')} onClick={onClose}>
-            <Icon name="chevron" />
+            <Icon name="close" />
           </button>
         </header>
         <div className="settings-tabs">

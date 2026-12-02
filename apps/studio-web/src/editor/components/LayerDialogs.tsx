@@ -160,7 +160,7 @@ export function LayerContextMenuPopover({
           aria-label={t('layer.closeMenu')}
           onClick={onClose}
         >
-          <Icon name="chevron" />
+          <Icon name="close" />
         </button>
       </header>
       <div className="layer-ctx-list">
@@ -484,7 +484,7 @@ export function LayerPropertiesModal({
             aria-label={t('layerProps.close')}
             onClick={onClose}
           >
-            <Icon name="chevron" />
+            <Icon name="close" />
           </button>
         </header>
 
@@ -723,6 +723,7 @@ export function LayerPropertiesModal({
               {hasActiveLayerFx(layer) && onRasterizeFx !== undefined ? (
                 <button
                   type="button"
+                  className="button"
                   data-testid="layer-props-rasterize-fx"
                   onClick={() => {
                     onRasterizeFx(layer.id)
@@ -963,6 +964,7 @@ export function LayerPropertiesModal({
                       </span>
                       <button
                         type="button"
+                        className="button button-subtle"
                         onClick={() =>
                           onUpdateReferenceConfig(layer.id, {
                             ...layer.referenceConfig!,
@@ -1031,6 +1033,7 @@ export function LayerPropertiesModal({
               {onImportReference !== undefined ? (
                 <button
                   type="button"
+                  className="button"
                   data-testid="layer-props-import-ref"
                   onClick={() => onImportReference(layer.id)}
                 >
@@ -1046,6 +1049,7 @@ export function LayerPropertiesModal({
             <div className="layer-props-actions">
               <button
                 type="button"
+                className="button"
                 data-testid="layer-props-convert-tilemap"
                 onClick={() => {
                   onConvertToTilemap(layer.id)
@@ -1061,7 +1065,7 @@ export function LayerPropertiesModal({
             <div className="layer-props-actions">
               <button
                 type="button"
-                className="accent"
+                className="button button-accent accent"
                 data-testid="layer-props-rasterize"
                 onClick={() => {
                   onRasterize(layer.id)
@@ -1116,12 +1120,12 @@ export function DeleteLayersConfirmModal({
         <div className="layer-confirm-body">
           <p>{t('layerDelete.undoNote', { names: displayNames })}</p>
           <div className="layer-confirm-actions">
-            <button type="button" onClick={onCancel}>
+            <button type="button" className="button" onClick={onCancel}>
               {t('common.cancel')}
             </button>
             <button
               type="button"
-              className="danger-btn"
+              className="button button-danger danger-btn"
               data-testid="confirm-delete-layers"
               onClick={onConfirm}
             >
@@ -1225,7 +1229,7 @@ export function FrameContextMenuPopover({
           aria-label={t('frameMenu.close')}
           onClick={onClose}
         >
-          <Icon name="chevron" />
+          <Icon name="close" />
         </button>
       </header>
 
@@ -1352,7 +1356,7 @@ export function FrameContextMenuPopover({
             </div>
             <button
               type="button"
-              className="accent"
+              className="button button-accent accent"
               data-testid="ctx-frame-tag-create"
               onClick={() => {
                 onCreateTag(
@@ -1523,7 +1527,7 @@ export function FrameTagPopover({
           aria-label={t('tagPopover.close')}
           onClick={onClose}
         >
-          <Icon name="chevron" />
+          <Icon name="close" />
         </button>
       </header>
       <div className="ctx-inline-form">
@@ -1596,7 +1600,7 @@ export function FrameTagPopover({
         <div className="layer-confirm-actions">
           <button
             type="button"
-            className="danger-btn"
+            className="button button-danger danger-btn"
             data-testid="tag-delete-btn"
             onClick={() => {
               onDeleteTag(tag.id)
@@ -1607,7 +1611,7 @@ export function FrameTagPopover({
           </button>
           <button
             type="button"
-            className="accent"
+            className="button button-accent accent"
             data-testid="tag-save-btn"
             onClick={() => {
               onUpdateTag(tag.id, {
@@ -1709,7 +1713,7 @@ export function CelContextMenuPopover({
           aria-label={t('celMenu.close')}
           onClick={onClose}
         >
-          <Icon name="chevron" />
+          <Icon name="close" />
         </button>
       </header>
 
@@ -1733,7 +1737,7 @@ export function CelContextMenuPopover({
             aria-label={t('layerDialog.extra.resetCelOpacityAria')}
             onClick={() => onChangeCelOpacity(100)}
           >
-            ×
+            <Icon name="close" />
           </button>
         </div>
 
@@ -1784,7 +1788,7 @@ export function CelContextMenuPopover({
                 onChangeCelZIndex(null)
               }}
             >
-              ×
+              <Icon name="close" />
             </button>
           ) : null}
         </div>
@@ -1812,7 +1816,7 @@ export function CelContextMenuPopover({
                 onChangeCelCustomData(null)
               }}
             >
-              ×
+              <Icon name="close" />
             </button>
           ) : null}
         </div>
