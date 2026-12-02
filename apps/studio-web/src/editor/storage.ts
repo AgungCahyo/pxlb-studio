@@ -22,6 +22,8 @@ import {
   type StorageWriteResult,
 } from './persistence'
 
+import type { CloudSyncDiscoveryRecord } from './storage/storageContracts'
+
 const DB_NAME = 'pxlb-studio-db'
 const DB_VERSION = 2
 const STORE_PROJECTS = 'projects'
@@ -34,6 +36,8 @@ const META_BACKUPS_KEY = 'artwork-backups'
 const BACKUP_LOCAL_KEY = 'pxlb.studio.backups.v1'
 const META_CLOUD_SYNC_KEY = 'cloud-sync-meta-v1'
 const CLOUD_SYNC_LOCAL_KEY = 'pxlb.studio.cloudsync.meta.v1'
+const META_CLOUD_DISCOVERY_KEY = 'cloud-sync-discovery-v1'
+const CLOUD_DISCOVERY_LOCAL_KEY = 'pxlb.studio.cloudsync.discovery.v1'
 
 export interface RecoverySnapshotRecord {
   readonly id: 'active'
@@ -662,6 +666,60 @@ export async function saveCloudSyncMetaRaw(meta: unknown): Promise<StorageWriteR
     }
   }
   return idbPut(db, STORE_META, { key: META_CLOUD_SYNC_KEY, meta })
+}
+
+export function normalizeCloudSyncDiscovery(raw: unknown): CloudSyncDiscoveryRecord | null {
+  if (typeof raw !== 'object' || raw === null) return null
+  const rec = raw as Partial<CloudSyncDiscoveryRecord>
+  if (typeof rec.uid !== 'string' || rec.uid.length === 0) return null
+  return {
+    uid: rec.uid,
+    discoveredAt:
+      typeof rec.discoveredAt === 'string' ? rec.discoveredAt : new Date().toISOString(),
+  }
+}
+
+export async function loadCloudSyncDiscoveryRaw(): Promise<CloudSyncDiscoveryRecord | null> {
+  const db = await openStudioDb()
+  if (db === null) {
+    try {
+      const raw = window.localStorage.getItem(CLOUD_DISCOVERY_LOCAL_KEY)
+      return raw ? normalizeCloudSyncDiscovery(JSON.parse(raw) as unknown) : null
+    } catch {
+      return null
+    }
+  }
+  const row = await idbGet<{ discovery?: unknown }>(db, STORE_META, META_CLOUD_DISCOVERY_KEY)
+  return normalizeCloudSyncDiscovery(row?.discovery)
+}
+
+export async function saveCloudSyncDiscoveryRaw(
+  discovery: CloudSyncDiscoveryRecord | null,
+): Promise<StorageWriteResult> {
+  const db = await openStudioDb()
+  if (db === null) {
+    try {
+      if (discovery === null) {
+        window.localStorage.removeItem(CLOUD_DISCOVERY_LOCAL_KEY)
+      } else {
+        window.localStorage.setItem(CLOUD_DISCOVERY_LOCAL_KEY, JSON.stringify(discovery))
+      }
+      return { ok: true, quotaExceeded: false }
+    } catch (err) {
+      const quotaExceeded =
+        err instanceof DOMException && (err.name === 'QuotaExceededError' || err.code === 22)
+      return {
+        ok: false,
+        quotaExceeded,
+        error: quotaExceeded ? 'Storage quota exceeded.' : 'Could not store cloud discovery record',
+      }
+    }
+  }
+  if (discovery === null) {
+    const deleted = await idbDelete(db, STORE_META, META_CLOUD_DISCOVERY_KEY)
+    return { ok: deleted, quotaExceeded: false }
+  }
+  return idbPut(db, STORE_META, { key: META_CLOUD_DISCOVERY_KEY, discovery })
 }
 
 const fileSyncMetaMap = new Map<string, LocalFileSyncMeta>()

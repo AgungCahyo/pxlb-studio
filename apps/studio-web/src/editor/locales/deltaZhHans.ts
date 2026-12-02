@@ -1044,6 +1044,7 @@ export const DELTA_ZH_HANS: Record<DeltaMessageId, string> = {
   'storage.drive.cardSynced': '已同步',
   'storage.drive.cardConflict': '冲突',
   'storage.drive.status.idle': '就绪',
+  'storage.drive.status.checking': '正在检查远程状态...',
   'storage.drive.status.syncing': '正在同步...',
   'storage.drive.status.synced': '已同步',
   'storage.drive.status.queued': '已在本地排队 ({count})',

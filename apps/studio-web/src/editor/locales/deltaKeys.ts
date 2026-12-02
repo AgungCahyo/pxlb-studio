@@ -1042,6 +1042,7 @@ export const DELTA_EN = {
   'storage.drive.cardSynced': 'Synced',
   'storage.drive.cardConflict': 'Conflict',
   'storage.drive.status.idle': 'Ready',
+  'storage.drive.status.checking': 'Checking remote status...',
   'storage.drive.status.syncing': 'Syncing...',
   'storage.drive.status.synced': 'Synced',
   'storage.drive.status.queued': 'Queued locally ({count})',

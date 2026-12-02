@@ -1044,6 +1044,7 @@ export const DELTA_KO: Record<DeltaMessageId, string> = {
   'storage.drive.cardSynced': '동기화됨',
   'storage.drive.cardConflict': '충돌',
   'storage.drive.status.idle': '준비됨',
+  'storage.drive.status.checking': '원격 상태 확인 중...',
   'storage.drive.status.syncing': '동기화 중...',
   'storage.drive.status.synced': '동기화됨',
   'storage.drive.status.queued': '로컬 대기 중 ({count})',

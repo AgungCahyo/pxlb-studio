@@ -973,6 +973,7 @@ export const DELTA_ES: Record<DeltaMessageId, string> = {
   'storage.drive.cardSynced': 'Sincronizado',
   'storage.drive.cardConflict': 'Conflicto',
   'storage.drive.status.idle': 'Listo',
+  'storage.drive.status.checking': 'Comprobando estado remoto...',
   'storage.drive.status.syncing': 'Sincronizando...',
   'storage.drive.status.synced': 'Sincronizado',
   'storage.drive.status.queued': 'En cola local ({count})',

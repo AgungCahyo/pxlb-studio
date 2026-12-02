@@ -1044,6 +1044,7 @@ export const DELTA_ID: Record<DeltaMessageId, string> = {
   'storage.drive.cardSynced': 'Tersinkronisasi',
   'storage.drive.cardConflict': 'Konflik',
   'storage.drive.status.idle': 'Siap',
+  'storage.drive.status.checking': 'Memeriksa status jarak jauh...',
   'storage.drive.status.syncing': 'Menyinkronkan...',
   'storage.drive.status.synced': 'Tersinkronisasi',
   'storage.drive.status.queued': 'Dalam antrean lokal ({count})',

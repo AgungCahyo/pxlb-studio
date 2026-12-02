@@ -112,6 +112,7 @@ export interface ProjectStorageAdapter {
     readonly autosave: boolean
   }
   readProject(ref: ProjectRef): Promise<StoredProject | null>
+  readProjectMeta?(ref: ProjectRef): Promise<ProjectRef | null>
   writeProject(
     ref: ProjectRef,
     envelope: ProjectEnvelope,
@@ -151,10 +152,19 @@ export interface ProjectSyncMetadata {
   readonly lastSyncedRevision?: RevisionToken
   readonly lastSyncedContentHash?: string
   readonly lastSyncedRemoteChecksum?: string
+  readonly lastSyncedRemoteModifiedTime?: string
+  readonly localRevision?: number
+  readonly lastSyncedLocalRevision?: number
   readonly lastSyncedAt?: string
+  readonly lastReconciledAt?: string
   readonly pendingSync: boolean
   readonly updatedAt: string
   readonly lastError?: string
+}
+
+export interface CloudSyncDiscoveryRecord {
+  readonly uid: string
+  readonly discoveredAt: string
 }
 
 export interface CloudSyncConflict {
@@ -169,6 +179,7 @@ export type CloudSyncResolutionChoice = 'keepLocal' | 'useRemote' | 'branch' | '
 
 export type SyncStatusKind =
   | 'idle'
+  | 'checking'
   | 'syncing'
   | 'synced'
   | 'queued'

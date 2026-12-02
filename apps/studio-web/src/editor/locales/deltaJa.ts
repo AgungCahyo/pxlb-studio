@@ -1044,6 +1044,7 @@ export const DELTA_JA: Record<DeltaMessageId, string> = {
   'storage.drive.cardSynced': '同期済み',
   'storage.drive.cardConflict': '競合',
   'storage.drive.status.idle': '待機中',
+  'storage.drive.status.checking': 'リモート状態を確認中...',
   'storage.drive.status.syncing': '同期中...',
   'storage.drive.status.synced': '同期済み',
   'storage.drive.status.queued': 'ローカル待機中 ({count})',

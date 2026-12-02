@@ -1551,6 +1551,24 @@ export class GoogleDriveProjectStorageAdapter implements ProjectStorageAdapter {
     return body.files?.[0] ?? null
   }
 
+  async readProjectMeta(ref: ProjectRef): Promise<ProjectRef | null> {
+    const meta = await this.findRemoteFileMeta(ref)
+    if (meta === null) return null
+    const projectId = meta.appProperties?.pxlbProjectId || ref.projectId
+    return {
+      projectId,
+      title: meta.appProperties?.pxlbTitle ?? meta.name ?? ref.title,
+      folderId:
+        meta.appProperties?.pxlbFolderId !== undefined
+          ? meta.appProperties.pxlbFolderId || null
+          : (ref.folderId ?? null),
+      remoteFileId: meta.id,
+      revision: buildDriveRevision(meta),
+      ...(meta.md5Checksum !== undefined ? { contentChecksum: meta.md5Checksum } : {}),
+      updatedAt: meta.modifiedTime ?? ref.updatedAt,
+    }
+  }
+
   async readProject(ref: ProjectRef): Promise<StoredProject | null> {
     const meta = await this.findRemoteFileMeta(ref)
     if (meta === null) return null

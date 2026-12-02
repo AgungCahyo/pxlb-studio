@@ -1444,27 +1444,29 @@ export function SettingsModal({
                       const effectiveState =
                         driveConnectionState ?? (driveNeedsAuth ? 'not-connected' : 'connected')
                       const syncText =
-                        driveSyncStatus.state === 'syncing'
-                          ? t('storage.drive.status.syncing')
-                          : driveSyncStatus.state === 'synced'
-                            ? t('storage.drive.status.synced')
-                            : driveSyncStatus.state === 'offline'
-                              ? t('storage.drive.status.offline', {
-                                  count: driveSyncStatus.pendingCount,
-                                })
-                              : driveSyncStatus.state === 'queued'
-                                ? t('storage.drive.status.queued', {
+                        driveSyncStatus.state === 'checking'
+                          ? t('storage.drive.status.checking')
+                          : driveSyncStatus.state === 'syncing'
+                            ? t('storage.drive.status.syncing')
+                            : driveSyncStatus.state === 'synced'
+                              ? t('storage.drive.status.synced')
+                              : driveSyncStatus.state === 'offline'
+                                ? t('storage.drive.status.offline', {
                                     count: driveSyncStatus.pendingCount,
                                   })
-                                : driveSyncStatus.state === 'conflict'
-                                  ? t('storage.drive.status.conflict')
-                                  : driveSyncStatus.state === 'auth-required'
-                                    ? t('storage.drive.status.authRequired')
-                                    : driveSyncStatus.state === 'error'
-                                      ? t('storage.drive.status.error', {
-                                          message: driveSyncStatus.errorMessage ?? '',
-                                        })
-                                      : t('storage.drive.status.idle')
+                                : driveSyncStatus.state === 'queued'
+                                  ? t('storage.drive.status.queued', {
+                                      count: driveSyncStatus.pendingCount,
+                                    })
+                                  : driveSyncStatus.state === 'conflict'
+                                    ? t('storage.drive.status.conflict')
+                                    : driveSyncStatus.state === 'auth-required'
+                                      ? t('storage.drive.status.authRequired')
+                                      : driveSyncStatus.state === 'error'
+                                        ? t('storage.drive.status.error', {
+                                            message: driveSyncStatus.errorMessage ?? '',
+                                          })
+                                        : t('storage.drive.status.idle')
 
                       if (effectiveState === 'restoring') {
                         return (

@@ -1044,6 +1044,7 @@ export const DELTA_TH: Record<DeltaMessageId, string> = {
   'storage.drive.cardSynced': 'ซิงค์แล้ว',
   'storage.drive.cardConflict': 'ความขัดแย้ง',
   'storage.drive.status.idle': 'พร้อม',
+  'storage.drive.status.checking': 'กำลังตรวจสอบสถานะระยะไกล...',
   'storage.drive.status.syncing': 'กำลังซิงค์...',
   'storage.drive.status.synced': 'ซิงค์แล้ว',
   'storage.drive.status.queued': 'อยู่ในคิวบนเครื่อง ({count})',
