@@ -199,6 +199,7 @@ interface SettingsModalProps {
   readonly syncedFileName?: string | null
   readonly timelapseStats?: TimelapseStorageStats
   readonly driveConnectionState?: import('../storage/storageContracts').DriveConnectionState
+  readonly driveConnectionReason?: string | null
   readonly driveNeedsAuth?: boolean
   readonly driveUserEmail?: string | null
   readonly driveSyncStatus?: SyncStatusState
@@ -224,6 +225,7 @@ interface SettingsModalProps {
   readonly onSaveProjectCopy?: () => void
   readonly onSignInDrive?: () => void
   readonly onReconnectDrive?: () => void
+  readonly onSwitchDriveAccount?: () => void
   readonly onSignOutDrive?: () => void
   readonly onSyncDriveNow?: () => void
   readonly onClearPersistedClipboard?: () => void
@@ -252,6 +254,7 @@ export function SettingsModal({
   syncedFileName = null,
   timelapseStats = EMPTY_TIMELAPSE_STATS,
   driveConnectionState,
+  driveConnectionReason = null,
   driveNeedsAuth = false,
   driveUserEmail = null,
   driveSyncStatus = { state: 'idle', pendingCount: 0 },
@@ -268,6 +271,7 @@ export function SettingsModal({
   onSaveProjectCopy,
   onSignInDrive,
   onReconnectDrive,
+  onSwitchDriveAccount,
   onSignOutDrive,
   onSyncDriveNow,
   onClearPersistedClipboard,
@@ -1537,8 +1541,12 @@ export function SettingsModal({
                           effectiveState === 'permission-required'
                             ? t('storage.drive.status.permissionRequired')
                             : effectiveState === 'access-denied'
-                              ? t('storage.drive.status.accessDenied')
-                              : t('storage.drive.status.authExpired')
+                              ? driveConnectionReason === 'accessNotConfigured'
+                                ? t('storage.drive.status.apiDisabled')
+                                : t('storage.drive.status.accessDenied')
+                              : driveConnectionReason === 'popup_blocked'
+                                ? t('storage.drive.status.popupBlockedRefresh')
+                                : t('storage.drive.status.authExpired')
                         return (
                           <>
                             {driveUserEmail ? (
@@ -1561,6 +1569,16 @@ export function SettingsModal({
                                   {driveSigningIn
                                     ? t('storage.drive.reconnecting')
                                     : t('storage.drive.reconnect')}
+                                </button>
+                              ) : null}
+                              {onSwitchDriveAccount ? (
+                                <button
+                                  type="button"
+                                  data-testid="settings-google-switch"
+                                  disabled={driveSigningIn}
+                                  onClick={onSwitchDriveAccount}
+                                >
+                                  {t('storage.drive.switchAccount')}
                                 </button>
                               ) : null}
                               {onSignOutDrive ? (
@@ -1601,6 +1619,16 @@ export function SettingsModal({
                                   {t('storage.drive.retrySync')}
                                 </button>
                               ) : null}
+                              {onSwitchDriveAccount ? (
+                                <button
+                                  type="button"
+                                  data-testid="settings-google-switch"
+                                  disabled={driveSigningIn}
+                                  onClick={onSwitchDriveAccount}
+                                >
+                                  {t('storage.drive.switchAccount')}
+                                </button>
+                              ) : null}
                               {onSignOutDrive ? (
                                 <button
                                   type="button"
@@ -1636,6 +1664,16 @@ export function SettingsModal({
                                 onClick={onSyncDriveNow}
                               >
                                 {t('storage.drive.syncNow')}
+                              </button>
+                            ) : null}
+                            {onSwitchDriveAccount ? (
+                              <button
+                                type="button"
+                                data-testid="settings-google-switch"
+                                disabled={driveSigningIn}
+                                onClick={onSwitchDriveAccount}
+                              >
+                                {t('storage.drive.switchAccount')}
                               </button>
                             ) : null}
                             {onSignOutDrive ? (

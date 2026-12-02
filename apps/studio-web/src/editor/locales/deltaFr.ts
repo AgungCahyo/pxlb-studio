@@ -961,6 +961,10 @@ export const DELTA_FR: Record<DeltaMessageId, string> = {
   'storage.drive.status.accessDenied': 'L\'accès à Google Drive est désactivé ou refusé pour ce projet.',
   'storage.drive.status.temporarilyUnavailable': 'Google Drive est temporairement indisponible — vos sauvegardes locales restent sûres.',
   'storage.drive.status.authRequired': 'Autorisation requise',
+  'storage.drive.status.popupBlockedRefresh':
+    'La fenêtre de connexion Google a été bloquée — autorisez les popups et cliquez sur Reconnecter.',
+  'storage.drive.status.apiDisabled':
+    'L\'API Google Drive est désactivée ou non configurée pour ce projet — vos sauvegardes locales restent sûres.',
   'storage.drive.signOut': 'Se déconnecter',
   'storage.drive.syncNow': 'Synchroniser',
   'storage.drive.needsSignIn': 'Connectez-vous avec Google pour synchroniser vos œuvres entre appareils',

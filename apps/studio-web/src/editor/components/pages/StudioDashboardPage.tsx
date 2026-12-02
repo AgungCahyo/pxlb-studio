@@ -40,6 +40,7 @@ export interface StudioDashboardPageProps {
   readonly storageBackend: 'indexeddb' | 'localstorage'
   readonly storageLocation: StorageLocationMode
   readonly driveConnectionState?: DriveConnectionState | undefined
+  readonly driveConnectionReason?: string | null | undefined
   readonly driveNeedsAuth: boolean
   readonly driveUserEmail: string | null
   readonly driveSyncStatus: SyncStatusState
@@ -77,6 +78,7 @@ export interface StudioDashboardPageProps {
   readonly onChangeStorageLocation: (next: StorageLocationMode) => void
   readonly onSignInDrive: () => void
   readonly onReconnectDrive?: (() => void) | undefined
+  readonly onSwitchDriveAccount?: (() => void) | undefined
   readonly onSignOutDrive: () => void
   readonly onSyncDriveNow: () => void
 }
@@ -102,6 +104,7 @@ export function StudioDashboardPage({
   storageBackend,
   storageLocation,
   driveConnectionState,
+  driveConnectionReason = null,
   driveNeedsAuth,
   driveUserEmail,
   driveSyncStatus,
@@ -133,6 +136,7 @@ export function StudioDashboardPage({
   onChangeStorageLocation,
   onSignInDrive,
   onReconnectDrive,
+  onSwitchDriveAccount,
   onSignOutDrive,
   onSyncDriveNow,
 }: StudioDashboardPageProps) {
@@ -290,6 +294,31 @@ export function StudioDashboardPage({
                 onClick={onContinueEditing}
               >
                 {t('dashboard.continueEditing', { title: continueProjectTitle })}
+              </button>
+            ) : null}
+            {storageLocation === 'google-drive' &&
+            (driveConnectionState === 'auth-expired' ||
+              driveConnectionState === 'permission-required' ||
+              driveConnectionState === 'access-denied') ? (
+              <button
+                type="button"
+                className="button"
+                data-testid="dashboard-drive-reconnect"
+                disabled={driveSigningIn}
+                onClick={onReconnectDrive ?? onSignInDrive}
+              >
+                {driveSigningIn ? t('storage.drive.reconnecting') : t('storage.drive.reconnect')}
+              </button>
+            ) : null}
+            {storageLocation === 'google-drive' &&
+            driveConnectionState === 'temporarily-unavailable' ? (
+              <button
+                type="button"
+                className="button"
+                data-testid="dashboard-drive-retry"
+                onClick={onSyncDriveNow}
+              >
+                {t('storage.drive.retrySync')}
               </button>
             ) : null}
             <input
@@ -480,6 +509,7 @@ export function StudioDashboardPage({
             storageLocation={storageLocation}
             onChangeStorageLocation={onChangeStorageLocation}
             {...(driveConnectionState !== undefined ? { driveConnectionState } : {})}
+            {...(driveConnectionReason !== undefined ? { driveConnectionReason } : {})}
             driveNeedsAuth={driveNeedsAuth}
             driveUserEmail={driveUserEmail}
             driveSyncStatus={driveSyncStatus}
@@ -488,6 +518,7 @@ export function StudioDashboardPage({
             cloudConflictProjectId={cloudConflictProjectId}
             onSignInDrive={onSignInDrive}
             {...(onReconnectDrive !== undefined ? { onReconnectDrive } : {})}
+            {...(onSwitchDriveAccount !== undefined ? { onSwitchDriveAccount } : {})}
             onSignOutDrive={onSignOutDrive}
             onSyncDriveNow={onSyncDriveNow}
           />

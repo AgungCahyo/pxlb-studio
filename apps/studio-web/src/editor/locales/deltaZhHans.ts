@@ -1032,6 +1032,10 @@ export const DELTA_ZH_HANS: Record<DeltaMessageId, string> = {
   'storage.drive.status.accessDenied': '此项目的 Google Drive 访问权限已被禁用或拒绝。',
   'storage.drive.status.temporarilyUnavailable': 'Google Drive 暂时不可用 — 本地保存的文件依然安全。',
   'storage.drive.status.authRequired': '需要授权',
+  'storage.drive.status.popupBlockedRefresh':
+    'Google 登录弹窗已被拦截 — 请允许弹窗后点击重新连接。',
+  'storage.drive.status.apiDisabled':
+    '此项目的 Google Drive API 已禁用或未配置 — 本地保存的文件依然安全。',
   'storage.drive.signOut': '退出登录',
   'storage.drive.syncNow': '立即同步',
   'storage.drive.needsSignIn': '使用 Google 登录以在多台设备间同步作品',

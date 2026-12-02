@@ -1030,6 +1030,10 @@ export const DELTA_EN = {
   'storage.drive.status.accessDenied': 'Google Drive access is disabled or denied for this project.',
   'storage.drive.status.temporarilyUnavailable': 'Google Drive is temporarily unavailable — local saves remain safe.',
   'storage.drive.status.authRequired': 'Authorization required',
+  'storage.drive.status.popupBlockedRefresh':
+    'Google sign-in popup was blocked — allow popups and click Reconnect.',
+  'storage.drive.status.apiDisabled':
+    'Google Drive API is disabled or not configured for this project — local saves remain safe.',
   'storage.drive.signOut': 'Sign out',
   'storage.drive.syncNow': 'Sync now',
   'storage.drive.needsSignIn': 'Sign in with Google to sync artwork across devices',

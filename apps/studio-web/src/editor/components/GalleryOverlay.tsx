@@ -69,6 +69,7 @@ interface GalleryOverlayProps {
   readonly storageLocation?: StorageLocationMode
   readonly onChangeStorageLocation?: (next: StorageLocationMode) => void
   readonly driveConnectionState?: DriveConnectionState
+  readonly driveConnectionReason?: string | null
   readonly driveNeedsAuth?: boolean
   readonly driveUserEmail?: string | null
   readonly driveSyncStatus?: SyncStatusState
@@ -77,6 +78,7 @@ interface GalleryOverlayProps {
   readonly cloudConflictProjectId?: string | null
   readonly onSignInDrive?: () => void
   readonly onReconnectDrive?: () => void
+  readonly onSwitchDriveAccount?: () => void
   readonly onSignOutDrive?: () => void
   readonly onSyncDriveNow?: () => void
 }
@@ -143,6 +145,7 @@ export function GalleryOverlay({
   storageLocation = 'device',
   onChangeStorageLocation,
   driveConnectionState,
+  driveConnectionReason = null,
   driveNeedsAuth = false,
   driveUserEmail = null,
   driveSyncStatus = { state: 'idle', pendingCount: 0 },
@@ -151,6 +154,7 @@ export function GalleryOverlay({
   cloudConflictProjectId = null,
   onSignInDrive,
   onReconnectDrive,
+  onSwitchDriveAccount,
   onSignOutDrive,
   onSyncDriveNow,
 }: GalleryOverlayProps) {
@@ -659,8 +663,12 @@ export function GalleryOverlay({
                       effectiveState === 'permission-required'
                         ? t('storage.drive.status.permissionRequired')
                         : effectiveState === 'access-denied'
-                          ? t('storage.drive.status.accessDenied')
-                          : t('storage.drive.status.authExpired')
+                          ? driveConnectionReason === 'accessNotConfigured'
+                            ? t('storage.drive.status.apiDisabled')
+                            : t('storage.drive.status.accessDenied')
+                          : driveConnectionReason === 'popup_blocked'
+                            ? t('storage.drive.status.popupBlockedRefresh')
+                            : t('storage.drive.status.authExpired')
                     return (
                       <>
                         <span className="gallery-drive-status-text tabular" data-testid="gallery-drive-status">
@@ -678,6 +686,17 @@ export function GalleryOverlay({
                             {driveSigningIn
                               ? t('storage.drive.reconnecting')
                               : t('storage.drive.reconnect')}
+                          </button>
+                        ) : null}
+                        {onSwitchDriveAccount ? (
+                          <button
+                            type="button"
+                            className="button"
+                            data-testid="google-switch-gallery"
+                            disabled={driveSigningIn}
+                            onClick={onSwitchDriveAccount}
+                          >
+                            {t('storage.drive.switchAccount')}
                           </button>
                         ) : null}
                         {onSignOutDrive ? (
@@ -712,6 +731,17 @@ export function GalleryOverlay({
                             <span>{t('storage.drive.retrySync')}</span>
                           </button>
                         ) : null}
+                        {onSwitchDriveAccount ? (
+                          <button
+                            type="button"
+                            className="button"
+                            data-testid="google-switch-gallery"
+                            disabled={driveSigningIn}
+                            onClick={onSwitchDriveAccount}
+                          >
+                            {t('storage.drive.switchAccount')}
+                          </button>
+                        ) : null}
                         {onSignOutDrive ? (
                           <button
                             type="button"
@@ -741,6 +771,17 @@ export function GalleryOverlay({
                         >
                           <Icon name="sync" />
                           <span>{t('storage.drive.syncNow')}</span>
+                        </button>
+                      ) : null}
+                      {onSwitchDriveAccount ? (
+                        <button
+                          type="button"
+                          className="button"
+                          data-testid="google-switch-gallery"
+                          disabled={driveSigningIn}
+                          onClick={onSwitchDriveAccount}
+                        >
+                          {t('storage.drive.switchAccount')}
                         </button>
                       ) : null}
                       {onSignOutDrive ? (

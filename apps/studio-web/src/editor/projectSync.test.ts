@@ -1,11 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
 import { DEFAULT_PREFS, normalizeWorkspacePrefs } from './config/workspaceDefaults'
-import { compositeDocument, createEditorDocument } from './model'
+import { compositeDocument, createEditorDocument, paintSegment, resolveColorIndex } from './model'
 import {
   IndexedDbWorkingStorageAdapter,
   MemoryProjectStorageAdapter,
   ProjectSyncManager,
   buildProjectEnvelope,
+  computeProjectContentHash,
   isProjectEnvelope,
   normalizeCloudSyncMetaMap,
 } from './storage/projectSyncService'
@@ -217,7 +218,8 @@ describe('GAL-STR-001 project storage & sync engine', () => {
     expect(applyEnvelopeLocally).toHaveBeenCalledWith(remoteEnv, true)
 
     // 3. branch preserves remote AND creates forked copy uploaded to remote
-    adapter.seedRemote(remoteEnv, 'rev-conflict-4')
+    const remoteEnvV4 = { ...makeEnvelope('Shared Remote v4', 'proj-c'), updatedAt: '2026-12-01T13:10:00.000Z' }
+    adapter.seedRemote(remoteEnvV4, 'rev-conflict-4')
     await mgr.flush('proj-c', () => localEnv)
     const conflict3 = mgr.getConflict()!
     const branchRes = await mgr.resolveConflict(conflict3, 'branch', {
@@ -227,7 +229,7 @@ describe('GAL-STR-001 project storage & sync engine', () => {
     })
     expect(branchRes.outcome).toBe('synced')
     expect(createBranchEnvelope).toHaveBeenCalledWith(localEnv)
-    expect(applyEnvelopeLocally).toHaveBeenCalledWith(remoteEnv, false)
+    expect(applyEnvelopeLocally).toHaveBeenCalledWith(remoteEnvV4, false)
     const branchedRemote = await adapter.readProject({
       projectId: 'proj-c-branch-1',
       title: '',
@@ -243,7 +245,8 @@ describe('GAL-STR-001 project storage & sync engine', () => {
       dirty: true,
       updatedAt: workingSnapshot.updatedAt,
     })
-    adapter.seedRemote(remoteEnv, 'rev-conflict-5')
+    const remoteEnvV5 = { ...makeEnvelope('Shared Remote v5', 'proj-c'), updatedAt: '2026-12-01T13:20:00.000Z' }
+    adapter.seedRemote(remoteEnvV5, 'rev-conflict-5')
     await mgr.flush('proj-c', () => localEnv)
     const conflict4 = mgr.getConflict()!
     const recoverRes = await mgr.resolveConflict(conflict4, 'recover', {
@@ -307,5 +310,132 @@ describe('GAL-STR-001 project storage & sync engine', () => {
     expect(cleaned.valid?.remoteFileId).toBe('drive-123')
     expect(cleaned.valid?.pendingSync).toBe(true)
     expect(normalizeCloudSyncMetaMap(null)).toEqual({})
+  })
+
+  it('computes deterministic content hashes ignoring volatile edit timestamps', () => {
+    const envA = makeEnvelope('Pixel Hash', 'proj-hash')
+    const envB: ProjectEnvelope = {
+      ...envA,
+      updatedAt: '2026-12-02T01:02:03.000Z',
+    }
+    expect(computeProjectContentHash(envA)).toBe(computeProjectContentHash(envB))
+
+    const envC = makeEnvelope('Pixel Hash Renamed', 'proj-hash')
+    expect(computeProjectContentHash(envC)).not.toBe(computeProjectContentHash(envA))
+  })
+
+  it('serializes overlapping flushes under async latency without false conflicts and retains in-flight dirty edits', async () => {
+    const base = new MemoryProjectStorageAdapter()
+    const working = new MemoryWorkingStorage()
+
+    let releaseFirstWrite: (() => void) | null = null
+    let writeCalls = 0
+    const slowAdapter: typeof base = Object.assign(Object.create(Object.getPrototypeOf(base)), base, {
+      readProject: base.readProject.bind(base),
+      listProjects: base.listProjects.bind(base),
+      deleteProject: base.deleteProject.bind(base),
+      async writeProject(
+        ref: Parameters<typeof base.writeProject>[0],
+        envelope: Parameters<typeof base.writeProject>[1],
+        options: Parameters<typeof base.writeProject>[2],
+      ) {
+        writeCalls += 1
+        if (writeCalls === 1) {
+          await new Promise<void>((resolve) => {
+            releaseFirstWrite = resolve
+          })
+        }
+        return base.writeProject(ref, envelope, options)
+      },
+    })
+
+    const mgr = new ProjectSyncManager({ adapter: slowAdapter, workingStorage: working, isOnline: () => true })
+    const v1 = makeEnvelope('Stroke 1', 'proj-serial')
+    const v2 = makeEnvelope('Stroke 2', 'proj-serial')
+    let activeEnvelope = v1
+
+    mgr.markDirty('proj-serial')
+    const flush1Promise = mgr.flush('proj-serial', () => activeEnvelope)
+
+    // Simulate a second rapid drawing stroke arriving while upload 1 is in-flight
+    await new Promise((r) => setTimeout(r, 5))
+    activeEnvelope = v2
+    mgr.markDirty('proj-serial')
+    const flush2Promise = mgr.flush('proj-serial', () => activeEnvelope)
+
+    expect(releaseFirstWrite).not.toBeNull()
+    releaseFirstWrite!()
+
+    const [res1, res2] = await Promise.all([flush1Promise, flush2Promise])
+    expect(res1.outcome).toBe('synced')
+    expect(res2.outcome).toBe('synced')
+    expect(mgr.getConflict()).toBeNull()
+    expect(mgr.status().pendingCount).toBe(0)
+
+    const remote = await base.readProject({ projectId: 'proj-serial', title: '', updatedAt: '' })
+    expect(remote?.envelope.title).toBe('Stroke 2')
+  })
+
+  it('does not flag false conflict when remote revision bumps metadata-only with identical content hash', async () => {
+    const adapter = new MemoryProjectStorageAdapter()
+    const working = new MemoryWorkingStorage()
+    const mgr = new ProjectSyncManager({ adapter, workingStorage: working, isOnline: () => true })
+
+    const baseEnv = makeEnvelope('Same Art', 'proj-meta-bump')
+    await mgr.flush(baseEnv.projectId, () => baseEnv)
+
+    // Simulate Drive bumping revisionId/modifiedTime without changing project content
+    adapter.seedRemote({ ...baseEnv, updatedAt: '2026-12-02T05:00:00.000Z' }, 'rev-meta-only-2')
+
+    // Local user paints a pixel and saves
+    const snap = createEditorDocument(16, 16, 'Same Art')
+    const colored = resolveColorIndex({ ...snap.document, id: 'proj-meta-bump' }, '#ff0000')!
+    const painted = paintSegment(
+      { ...snap, document: colored.document },
+      { x: 1, y: 1 },
+      { x: 1, y: 1 },
+      colored.index,
+    )
+    const editedEnv = buildProjectEnvelope(
+      painted,
+      compositeDocument(painted, painted.activeFrameId),
+      painted.meta.createdAt,
+      null,
+    )
+
+    mgr.markDirty('proj-meta-bump')
+    const res = await mgr.flush('proj-meta-bump', () => editedEnv)
+    expect(res.outcome).toBe('synced')
+    expect(mgr.getConflict()).toBeNull()
+  })
+
+  it('suppresses repeat conflict modal after Later until a newer revision or explicit sync', async () => {
+    const adapter = new MemoryProjectStorageAdapter()
+    const working = new MemoryWorkingStorage()
+    const mgr = new ProjectSyncManager({ adapter, workingStorage: working, isOnline: () => true })
+
+    const base = makeEnvelope('Base', 'proj-suppress')
+    await mgr.flush(base.projectId, () => base)
+
+    const remoteV2 = makeEnvelope('Remote Edit', 'proj-suppress')
+    adapter.seedRemote(remoteV2, 'rev-remote-2')
+    const localV2 = makeEnvelope('Local Edit', 'proj-suppress')
+    mgr.markDirty('proj-suppress')
+
+    const first = await mgr.flush('proj-suppress', () => localV2)
+    expect(first.outcome).toBe('conflict')
+
+    // User clicks Later -> dismisses conflict for rev-remote-2
+    mgr.clearConflict({ suppressRevision: true })
+    expect(mgr.getConflict()).toBeNull()
+
+    // Background autosave on subsequent edits should not re-pop modal for same rev-remote-2
+    const bgRes = await mgr.flush('proj-suppress', () => localV2, { suppressIfDismissedRevision: true })
+    expect(bgRes.outcome).toBe('queued')
+    expect(mgr.getConflict()).toBeNull()
+
+    // Explicit pull with includeDismissed: true surfaces it again
+    const explicitPull = await mgr.pullRemoteUpdates({ 'proj-suppress': localV2 }, { includeDismissed: true })
+    expect(explicitPull.conflict?.remoteProject.revision).toBe('rev-remote-2')
   })
 })

@@ -13,7 +13,7 @@ import {
   type User,
 } from 'firebase/auth'
 import firebaseConfig from '../../../../../firebase-applet-config.json'
-import { isProjectEnvelope } from '../storage/projectSyncService'
+import { computeProjectContentHash, isProjectEnvelope } from '../storage/projectSyncService'
 import type {
   DriveConnectionState,
   DriveErrorCode,
@@ -158,6 +158,7 @@ export class DriveApiError extends Error {
 let firebaseAppInstance: FirebaseApp | null = null
 let firebaseAuthInstance: Auth | null = null
 let persistenceInitPromise: Promise<void> | null = null
+let persistenceInitialized = false
 let isSigningIn = false
 
 // Strict workspace-integration security requirement: OAuth access token is kept ONLY in JS memory.
@@ -296,6 +297,9 @@ function getDriveAuthResources(): { readonly auth: Auth } {
       .catch(() => setPersistence(firebaseAuthInstance!, browserSessionPersistence))
       .catch(() => setPersistence(firebaseAuthInstance!, inMemoryPersistence))
       .catch(() => undefined)
+      .finally(() => {
+        persistenceInitialized = true
+      })
   }
   return { auth: firebaseAuthInstance }
 }
@@ -493,11 +497,12 @@ export async function refreshDriveTokenSilently(userSummary?: DriveAuthUserSumma
       const timer = window.setTimeout(() => {
         if (settled) return
         settled = true
+        const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false
         resolve({
           ok: false,
           token: null,
-          state: 'auth-expired',
-          reason: 'silent_timeout',
+          state: isOffline ? 'temporarily-unavailable' : 'auth-expired',
+          reason: isOffline ? 'network_unavailable' : 'silent_timeout',
         })
       }, GIS_SILENT_TIMEOUT_MS)
 
@@ -582,11 +587,12 @@ export async function refreshDriveTokenSilently(userSummary?: DriveAuthUserSumma
           },
           error_callback: (err: GisErrorCallbackPayload) => {
             setInMemoryToken(null, null)
+            const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false
             finish({
               ok: false,
               token: null,
-              state: 'auth-expired',
-              reason: err?.type || 'silent_error',
+              state: isOffline ? 'temporarily-unavailable' : 'auth-expired',
+              reason: isOffline ? 'network_unavailable' : err?.type || 'silent_error',
             })
           },
         })
@@ -596,11 +602,12 @@ export async function refreshDriveTokenSilently(userSummary?: DriveAuthUserSumma
         })
       } catch {
         setInMemoryToken(null, null)
+        const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false
         finish({
           ok: false,
           token: null,
-          state: 'auth-expired',
-          reason: 'gis_exception',
+          state: isOffline ? 'temporarily-unavailable' : 'auth-expired',
+          reason: isOffline ? 'network_unavailable' : 'gis_exception',
         })
       }
     })
@@ -758,8 +765,27 @@ export function initDriveAuth(
 
   try {
     const { auth } = getDriveAuthResources()
+    void ensureGisScriptLoaded()
+    const currentUser = summarizeFirebaseUser(auth.currentUser)
     const previousHint = readDriveSessionHint()
-    if (previousHint !== null) {
+    if (currentUser !== null && hasValidInMemoryDriveToken(currentUser.uid)) {
+      lastActiveUid = currentUser.uid
+      writeDriveSessionHint(currentUser.uid)
+      emitAuthSnapshot({
+        state: 'connected',
+        user: currentUser,
+        hasToken: true,
+        accountSwitched: false,
+      })
+    } else if (currentUser !== null) {
+      lastActiveUid = currentUser.uid
+      emitAuthSnapshot({
+        state: 'restoring',
+        user: currentUser,
+        hasToken: false,
+        accountSwitched: false,
+      })
+    } else if (previousHint !== null) {
       lastActiveUid = previousHint.uid
       emitAuthSnapshot({
         state: 'restoring',
@@ -775,6 +801,7 @@ export function initDriveAuth(
         setInMemoryToken(null, null)
         cachedAppFolderId = null
         lastActiveUid = null
+        writeDriveSessionHint(null)
         emitAuthSnapshot({
           state: 'not-connected',
           user: null,
@@ -808,9 +835,6 @@ export function initDriveAuth(
 
       if (isSigningIn) return
 
-      // Firebase user persisted across reload/reopen without an in-memory OAuth token.
-      // Transition to 'restoring' while attempting silent GIS token acquisition;
-      // never treat this as signed out or wipe user email.
       emitAuthSnapshot({
         state: 'restoring',
         user: summary,
@@ -820,7 +844,6 @@ export function initDriveAuth(
 
       const refresh = await refreshDriveTokenSilently(summary)
       if (disposed) return
-      // Check if an interactive sign-in completed while silent refresh was waiting
       if (hasValidInMemoryDriveToken(summary.uid)) {
         writeDriveSessionHint(summary.uid)
         emitAuthSnapshot({
@@ -873,6 +896,7 @@ export function initDriveAuth(
             setInMemoryToken(null, null)
             cachedAppFolderId = null
             lastActiveUid = null
+            writeDriveSessionHint(null)
             emitAuthSnapshot({
               state: 'not-connected',
               user: null,
@@ -880,10 +904,16 @@ export function initDriveAuth(
               accountSwitched: false,
             })
           } else if (msg?.type === 'auth-updated') {
-            const current = summarizeFirebaseUser(auth.currentUser)
-            if (current !== null && current.uid === msg.uid) {
-              void handleUser(auth.currentUser)
-            }
+            void (async () => {
+              if (typeof auth.authStateReady === 'function') {
+                await auth.authStateReady()
+              }
+              if (disposed) return
+              const current = summarizeFirebaseUser(auth.currentUser)
+              if (current !== null && current.uid === msg.uid) {
+                void handleUser(auth.currentUser)
+              }
+            })()
           } else if (msg?.type === 'auth-error') {
             setInMemoryToken(null, null)
             const current = summarizeFirebaseUser(auth.currentUser)
@@ -982,7 +1012,9 @@ export async function googleDriveSignIn(options?: {
   }
 
   const { auth } = getDriveAuthResources()
-  await persistenceInitPromise
+  if (!persistenceInitialized && persistenceInitPromise !== null) {
+    await persistenceInitPromise
+  }
   const currentUser = auth.currentUser
   const knownPrevUid = lastActiveUid ?? readDriveSessionHint()?.uid ?? currentUser?.uid ?? null
   const forceConsent =
@@ -1181,6 +1213,8 @@ interface DriveFileMetadataResponse {
   readonly name?: string
   readonly modifiedTime?: string
   readonly version?: string
+  readonly md5Checksum?: string
+  readonly headRevisionId?: string
   readonly appProperties?: Readonly<Record<string, string>>
 }
 
@@ -1229,12 +1263,34 @@ async function classifyDriveHttpFailure(res: Response): Promise<DriveApiError> {
     if (
       normalizedReason === 'rateLimitExceeded' ||
       normalizedReason === 'userRateLimitExceeded' ||
-      normalizedReason === 'quotaExceeded'
+      normalizedReason === 'quotaExceeded' ||
+      normalizedReason === 'dailyLimitExceeded' ||
+      normalizedReason === 'sharingRateLimitExceeded'
     ) {
       return new DriveApiError(
         'temporarily-unavailable',
         'Google Drive request rate limit reached. Try again shortly.',
         { httpStatus: 403, reason: normalizedReason },
+      )
+    }
+    if (
+      normalizedReason === 'accessNotConfigured' ||
+      normalizedReason === 'API_KEY_SERVICE_BLOCKED' ||
+      normalizedReason === 'PERMISSION_DENIED'
+    ) {
+      return new DriveApiError(
+        'access-denied',
+        apiMessage
+          ? `Google Drive access denied (${res.status}): ${apiMessage}`
+          : `Google Drive access denied (${res.status}).`,
+        {
+          httpStatus: 403,
+          reason:
+            normalizedReason === 'accessNotConfigured' ||
+            normalizedReason === 'API_KEY_SERVICE_BLOCKED'
+              ? 'accessNotConfigured'
+              : normalizedReason,
+        },
       )
     }
     return new DriveApiError(
@@ -1262,6 +1318,7 @@ async function classifyDriveHttpFailure(res: Response): Promise<DriveApiError> {
 }
 
 function buildDriveRevision(meta: DriveFileMetadataResponse): string {
+  if (meta.headRevisionId) return meta.headRevisionId
   if (meta.version && meta.modifiedTime) return `${meta.version}:${meta.modifiedTime}`
   if (meta.version) return meta.version
   if (meta.modifiedTime) return meta.modifiedTime
@@ -1353,10 +1410,15 @@ export class GoogleDriveProjectStorageAdapter implements ProjectStorageAdapter {
   ): Promise<Response> {
     const initialToken = await getDriveAccessToken({ allowSilentRefresh: true })
     if (initialToken === null) {
-      throw new DriveApiError(
-        currentAuthState === 'permission-required' ? 'permission-required' : 'auth-expired',
-        'Google Drive authorization required.',
-      )
+      const code: DriveErrorCode =
+        currentAuthState === 'permission-required'
+          ? 'permission-required'
+          : currentAuthState === 'access-denied'
+            ? 'access-denied'
+            : currentAuthState === 'temporarily-unavailable'
+              ? 'temporarily-unavailable'
+              : 'auth-expired'
+      throw new DriveApiError(code, 'Google Drive authorization required.')
     }
 
     let token = initialToken
@@ -1469,7 +1531,7 @@ export class GoogleDriveProjectStorageAdapter implements ProjectStorageAdapter {
     if (ref.remoteFileId) {
       const res = await this.executeDriveFetch(
         () => ({
-          url: `${DRIVE_API_BASE}/${encodeURIComponent(ref.remoteFileId!)}?fields=id,name,modifiedTime,version,appProperties,trashed`,
+          url: `${DRIVE_API_BASE}/${encodeURIComponent(ref.remoteFileId!)}?fields=id,name,modifiedTime,version,md5Checksum,headRevisionId,appProperties,trashed`,
         }),
         { allow404: true },
       )
@@ -1483,7 +1545,7 @@ export class GoogleDriveProjectStorageAdapter implements ProjectStorageAdapter {
       `trashed=false and appProperties has { key='pxlbProjectId' and value='${escapeDriveQueryValue(ref.projectId)}' }`,
     )
     const searchRes = await this.executeDriveFetch(() => ({
-      url: `${DRIVE_API_BASE}?q=${q}&fields=files(id,name,modifiedTime,version,appProperties)&pageSize=1`,
+      url: `${DRIVE_API_BASE}?q=${q}&fields=files(id,name,modifiedTime,version,md5Checksum,headRevisionId,appProperties)&pageSize=1`,
     }))
     const body = (await searchRes.json()) as { files?: DriveFileMetadataResponse[] }
     return body.files?.[0] ?? null
@@ -1509,6 +1571,7 @@ export class GoogleDriveProjectStorageAdapter implements ProjectStorageAdapter {
         folderId: json.folderId,
         remoteFileId: meta.id,
         revision,
+        ...(meta.md5Checksum !== undefined ? { contentChecksum: meta.md5Checksum } : {}),
         updatedAt: meta.modifiedTime ?? json.updatedAt,
       },
       envelope: json,
@@ -1521,7 +1584,7 @@ export class GoogleDriveProjectStorageAdapter implements ProjectStorageAdapter {
       `trashed=false and appProperties has { key='pxlbProjectKind' and value='artwork' }`,
     )
     const res = await this.executeDriveFetch(() => ({
-      url: `${DRIVE_API_BASE}?q=${q}&fields=files(id,name,modifiedTime,version,appProperties)&orderBy=modifiedTime desc&pageSize=100`,
+      url: `${DRIVE_API_BASE}?q=${q}&fields=files(id,name,modifiedTime,version,md5Checksum,headRevisionId,appProperties)&orderBy=modifiedTime desc&pageSize=100`,
     }))
     const data = (await res.json()) as { files?: DriveFileMetadataResponse[] }
     return (data.files ?? [])
@@ -1534,6 +1597,7 @@ export class GoogleDriveProjectStorageAdapter implements ProjectStorageAdapter {
           folderId: file.appProperties?.pxlbFolderId || null,
           remoteFileId: file.id,
           revision: buildDriveRevision(file),
+          ...(file.md5Checksum !== undefined ? { contentChecksum: file.md5Checksum } : {}),
           updatedAt: file.modifiedTime ?? new Date().toISOString(),
         }
       })
@@ -1549,19 +1613,40 @@ export class GoogleDriveProjectStorageAdapter implements ProjectStorageAdapter {
       const existingMeta = await this.findRemoteFileMeta(ref)
       if (existingMeta !== null) {
         const remoteRevision = buildDriveRevision(existingMeta)
+        const checksumMatchesBaseline =
+          options.expectedRemoteChecksum !== undefined &&
+          existingMeta.md5Checksum !== undefined &&
+          options.expectedRemoteChecksum === existingMeta.md5Checksum
+
         if (
           options.expectedRevision !== undefined &&
-          options.expectedRevision !== remoteRevision
+          options.expectedRevision !== remoteRevision &&
+          !checksumMatchesBaseline
         ) {
           const remoteProject = await this.readProject({
             ...ref,
             remoteFileId: existingMeta.id,
           })
           if (remoteProject !== null) {
-            return {
-              status: 'conflict',
-              ref: remoteProject.ref,
-              remoteProject,
+            const remoteHash = computeProjectContentHash(remoteProject.envelope)
+            const localHash = computeProjectContentHash(envelope)
+            if (remoteHash === localHash) {
+              return {
+                status: 'written',
+                ref: remoteProject.ref,
+                revision: remoteProject.revision,
+              }
+            }
+            const baselineMatchesRemote =
+              !options.confirmedMutation &&
+              options.expectedContentHash !== undefined &&
+              remoteHash === options.expectedContentHash
+            if (!baselineMatchesRemote) {
+              return {
+                status: 'conflict',
+                ref: remoteProject.ref,
+                remoteProject,
+              }
             }
           }
         }
@@ -1579,7 +1664,7 @@ export class GoogleDriveProjectStorageAdapter implements ProjectStorageAdapter {
           JSON.stringify(envelope),
         )
         const patchRes = await this.executeDriveFetch(() => ({
-          url: `${DRIVE_UPLOAD_BASE}/${encodeURIComponent(existingMeta.id)}?uploadType=multipart&fields=id,name,modifiedTime,version,appProperties`,
+          url: `${DRIVE_UPLOAD_BASE}/${encodeURIComponent(existingMeta.id)}?uploadType=multipart&fields=id,name,modifiedTime,version,md5Checksum,headRevisionId,appProperties`,
           init: {
             method: 'PATCH',
             headers: {
@@ -1598,6 +1683,9 @@ export class GoogleDriveProjectStorageAdapter implements ProjectStorageAdapter {
             folderId: envelope.folderId,
             remoteFileId: updatedMeta.id,
             revision: nextRevision,
+            ...(updatedMeta.md5Checksum !== undefined
+              ? { contentChecksum: updatedMeta.md5Checksum }
+              : {}),
             updatedAt: updatedMeta.modifiedTime ?? envelope.updatedAt,
           },
           revision: nextRevision,
@@ -1624,7 +1712,7 @@ export class GoogleDriveProjectStorageAdapter implements ProjectStorageAdapter {
         JSON.stringify(envelope),
       )
       const createRes = await this.executeDriveFetch(() => ({
-        url: `${DRIVE_UPLOAD_BASE}?uploadType=multipart&fields=id,name,modifiedTime,version,appProperties`,
+        url: `${DRIVE_UPLOAD_BASE}?uploadType=multipart&fields=id,name,modifiedTime,version,md5Checksum,headRevisionId,appProperties`,
         init: {
           method: 'POST',
           headers: {
@@ -1643,6 +1731,9 @@ export class GoogleDriveProjectStorageAdapter implements ProjectStorageAdapter {
           folderId: envelope.folderId,
           remoteFileId: createdMeta.id,
           revision,
+          ...(createdMeta.md5Checksum !== undefined
+            ? { contentChecksum: createdMeta.md5Checksum }
+            : {}),
           updatedAt: createdMeta.modifiedTime ?? envelope.updatedAt,
         },
         revision,

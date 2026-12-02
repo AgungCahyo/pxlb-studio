@@ -3,6 +3,7 @@ import {
   createPalette,
   findCel,
   setCelBuffer,
+  type Id,
   type Palette,
   type ProjectDocument,
 } from '@pxlb/document'
@@ -2155,41 +2156,99 @@ export function indexedTextSample(
   }
 }
 
-export function rasterizeTextToWorking(
-  working: WorkingPixelBuffer,
-  doc: ProjectDocument,
+export interface TextCoverageData {
+  readonly coverage: Uint8ClampedArray
+  readonly originX: number
+  readonly originY: number
+  readonly blockWidth: number
+  readonly blockHeight: number
+}
+
+export interface TextStampPreviewResult {
+  readonly rgba: Uint8ClampedArray
+  readonly width: number
+  readonly height: number
+  readonly originX: number
+  readonly originY: number
+  readonly blockWidth: number
+  readonly blockHeight: number
+  readonly layerOpacity: number
+  readonly changed: boolean
+}
+
+export function rasterizeTextCoverage(
   params: TextToolParams,
-  isBase: boolean,
-  mask?: Uint8Array | null,
-): { document: ProjectDocument; changed: boolean } {
-  const { width, height } = doc.canvas
-  if (!params.text.trim()) return { document: doc, changed: false }
+  width: number,
+  height: number,
+): TextCoverageData {
+  const lines = params.text.split(/\r?\n/)
+  const lineH = Math.max(6, Math.round(params.fontSize * 1.15))
+  const originX = Math.round(params.x)
+  const originY = Math.round(params.y)
+  const defaultWidth = Math.max(4, Math.round(params.fontSize * 0.6))
+  const blockHeight = Math.max(lineH, lines.length * lineH)
+  const coverage = new Uint8ClampedArray(width * height)
+
+  if (typeof document === 'undefined' || width <= 0 || height <= 0) {
+    return { coverage, originX, originY, blockWidth: defaultWidth, blockHeight }
+  }
+
   const canvas = document.createElement('canvas')
   canvas.width = width
   canvas.height = height
   const ctx = canvas.getContext('2d')
-  if (!ctx) return { document: doc, changed: false }
+  if (!ctx) {
+    return { coverage, originX, originY, blockWidth: defaultWidth, blockHeight }
+  }
 
   ctx.clearRect(0, 0, width, height)
   ctx.fillStyle = params.color
   ctx.font = canvasFontShorthand(params.fontSize, params.fontFamily)
   ctx.textBaseline = 'top'
-  const lines = params.text.split(/\r?\n/)
-  const lineH = Math.max(6, Math.round(params.fontSize * 1.15))
-  lines.forEach((line, idx) => {
-    ctx.fillText(line, Math.round(params.x), Math.round(params.y + idx * lineH))
-  })
 
-  const imgData = ctx.getImageData(0, 0, width, height).data
+  let measured = 4
+  if (params.text.trim()) {
+    lines.forEach((line, idx) => {
+      measured = Math.max(measured, Math.ceil(ctx.measureText(line).width))
+      ctx.fillText(line, originX, originY + idx * lineH)
+    })
+    const imgData = ctx.getImageData(0, 0, width, height).data
+    for (let i = 0; i < width * height; i += 1) {
+      coverage[i] = imgData[i * 4 + 3] ?? 0
+    }
+  }
+
+  return {
+    coverage,
+    originX,
+    originY,
+    blockWidth: Math.max(1, Math.round(measured)),
+    blockHeight,
+  }
+}
+
+export function applyTextCoverageToWorking(
+  working: WorkingPixelBuffer,
+  doc: ProjectDocument,
+  params: TextToolParams,
+  isBase: boolean,
+  coverage: Uint8ClampedArray,
+  mask?: Uint8Array | null,
+  previewOverlayRgba?: Uint8ClampedArray | null,
+): { document: ProjectDocument; changed: boolean } {
+  const { width, height } = doc.canvas
+  const total = width * height
+  if (!params.text.trim()) return { document: doc, changed: false }
+
   const baseRgb = hexToRgb(params.color)
   const isRgba = working.kind === 'rgba8'
   let nextDoc = doc
   const cache = new Map<string, number>()
   let changed = false
 
-  for (let i = 0; i < width * height; i += 1) {
+  for (let i = 0; i < total; i += 1) {
     if (mask !== null && mask !== undefined && mask[i] !== 1) continue
-    const a = imgData[i * 4 + 3] ?? 0
+    const a = coverage[i] ?? 0
     if (a === 0) continue
     if (!params.antiAlias && a < params.threshold) continue
 
@@ -2202,7 +2261,24 @@ export function rasterizeTextToWorking(
       const outR = Math.round((baseRgb.r * effA + dst.r * dstA * (1 - effA)) / outA)
       const outG = Math.round((baseRgb.g * effA + dst.g * dstA * (1 - effA)) / outA)
       const outB = Math.round((baseRgb.b * effA + dst.b * dstA * (1 - effA)) / outA)
-      writeRgbaPixel(working, i, { r: outR, g: outG, b: outB, a: isBase ? 255 : Math.round(outA * 255) })
+      const finalA = isBase ? 255 : Math.round(outA * 255)
+      writeRgbaPixel(working, i, { r: outR, g: outG, b: outB, a: finalA })
+      if (previewOverlayRgba !== null && previewOverlayRgba !== undefined) {
+        const off = i * 4
+        if (isBase || dst.a === 0 || !params.antiAlias) {
+          previewOverlayRgba[off] = outR
+          previewOverlayRgba[off + 1] = outG
+          previewOverlayRgba[off + 2] = outB
+          previewOverlayRgba[off + 3] = finalA
+        } else {
+          // Overlaying an anti-aliased edge onto a non-empty translucent cel composites associatively
+          // against editor-canvas via source-over alpha, matching the final post-commit pixel.
+          previewOverlayRgba[off] = baseRgb.r
+          previewOverlayRgba[off + 1] = baseRgb.g
+          previewOverlayRgba[off + 2] = baseRgb.b
+          previewOverlayRgba[off + 3] = a
+        }
+      }
       changed = true
       continue
     }
@@ -2220,12 +2296,105 @@ export function rasterizeTextToWorking(
     if (sample === null) continue
     const res = resolveOrNearestIndex(nextDoc, sample.r, sample.g, sample.b, cache)
     nextDoc = res.document
+    if (previewOverlayRgba !== null && previewOverlayRgba !== undefined) {
+      if (res.index !== 0 || isBase) {
+        const resolvedHex = nextDoc.palette.colors[res.index]
+        const resolvedRgb = resolvedHex !== undefined ? hexToRgb(resolvedHex) : sample
+        const off = i * 4
+        previewOverlayRgba[off] = resolvedRgb.r
+        previewOverlayRgba[off + 1] = resolvedRgb.g
+        previewOverlayRgba[off + 2] = resolvedRgb.b
+        previewOverlayRgba[off + 3] = 255
+      }
+    }
     if (working.readByte(i) !== res.index) {
       writePaletteIndex(working, i, res.index, nextDoc.palette)
       changed = true
     }
   }
   return { document: nextDoc, changed }
+}
+
+export function rasterizeTextToWorking(
+  working: WorkingPixelBuffer,
+  doc: ProjectDocument,
+  params: TextToolParams,
+  isBase: boolean,
+  mask?: Uint8Array | null,
+): { document: ProjectDocument; changed: boolean } {
+  if (!params.text.trim()) return { document: doc, changed: false }
+  const { width, height } = doc.canvas
+  const cov = rasterizeTextCoverage(params, width, height)
+  return applyTextCoverageToWorking(working, doc, params, isBase, cov.coverage, mask)
+}
+
+/**
+ * Pure non-mutating preview rasterizer that produces the exact pixels
+ * that `rasterizeTextToWorking` will write when stamped onto the active cel.
+ */
+export function renderTextStampPreview(
+  doc: ProjectDocument,
+  activeLayerId: Id,
+  params: TextToolParams,
+  mask?: Uint8Array | null,
+): TextStampPreviewResult {
+  const { width, height } = doc.canvas
+  const cov = rasterizeTextCoverage(params, width, height)
+  const rgba = new Uint8ClampedArray(width * height * 4)
+  const layer = doc.layers[activeLayerId]
+  const layerOpacity = layer ? Math.max(0, Math.min(1, layer.opacity)) : 1
+
+  if (!params.text.trim()) {
+    return {
+      rgba,
+      width,
+      height,
+      originX: cov.originX,
+      originY: cov.originY,
+      blockWidth: cov.blockWidth,
+      blockHeight: cov.blockHeight,
+      layerOpacity,
+      changed: false,
+    }
+  }
+
+  const cel = findCel(doc, activeLayerId, doc.activeFrameId)
+  if (cel === null || (cel.buffer.kind !== 'indexed8' && cel.buffer.kind !== 'rgba8')) {
+    return {
+      rgba,
+      width,
+      height,
+      originX: cov.originX,
+      originY: cov.originY,
+      blockWidth: cov.blockWidth,
+      blockHeight: cov.blockHeight,
+      layerOpacity,
+      changed: false,
+    }
+  }
+
+  const { working } = materializeCelForCanvasEdit(doc, cel)
+  const res = applyTextCoverageToWorking(
+    working,
+    doc,
+    params,
+    doc.rootLayerIds[0] === activeLayerId,
+    cov.coverage,
+    mask,
+    rgba,
+  )
+
+  return {
+    rgba,
+    width,
+    height,
+    originX: cov.originX,
+    originY: cov.originY,
+    blockWidth: cov.blockWidth,
+    blockHeight: cov.blockHeight,
+    layerOpacity,
+    changed: res.changed,
+  }
 }
 
 // ============================================================================

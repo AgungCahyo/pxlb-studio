@@ -19,6 +19,7 @@ export interface ProjectRef {
   readonly folderId?: string | null
   readonly remoteFileId?: string
   readonly revision?: RevisionToken
+  readonly contentChecksum?: string
   readonly updatedAt: string
 }
 
@@ -47,6 +48,8 @@ export interface StoredProject {
 
 export interface ProjectStorageWriteOptions {
   readonly expectedRevision?: RevisionToken
+  readonly expectedContentHash?: string
+  readonly expectedRemoteChecksum?: string
   readonly createIfMissing?: boolean
   readonly confirmedMutation?: boolean
 }
@@ -146,6 +149,8 @@ export interface ProjectSyncMetadata {
   readonly projectId: Id
   readonly remoteFileId?: string
   readonly lastSyncedRevision?: RevisionToken
+  readonly lastSyncedContentHash?: string
+  readonly lastSyncedRemoteChecksum?: string
   readonly lastSyncedAt?: string
   readonly pendingSync: boolean
   readonly updatedAt: string

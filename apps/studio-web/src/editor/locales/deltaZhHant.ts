@@ -1032,6 +1032,10 @@ export const DELTA_ZH_HANT: Record<DeltaMessageId, string> = {
   'storage.drive.status.accessDenied': '此專案的 Google Drive 存取權限已停用或遭拒。',
   'storage.drive.status.temporarilyUnavailable': 'Google Drive 暫時無法使用 — 本機儲存的檔案依然安全。',
   'storage.drive.status.authRequired': '需要授權',
+  'storage.drive.status.popupBlockedRefresh':
+    'Google 登入彈出視窗已被封鎖 — 請允許彈出視窗並點擊重新連線。',
+  'storage.drive.status.apiDisabled':
+    '此專案的 Google Drive API 已停用或尚未設定 — 本機儲存的檔案依然安全。',
   'storage.drive.signOut': '登出',
   'storage.drive.syncNow': '立即同步',
   'storage.drive.needsSignIn': '使用 Google 登入即可在多台裝置間同步作品',

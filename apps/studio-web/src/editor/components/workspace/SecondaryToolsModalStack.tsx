@@ -298,6 +298,7 @@ export interface SecondaryToolsModalStackProps {
   readonly onOpenJoystickConfigure?: (() => void) | undefined
   readonly tool: ToolId
   readonly zoom: number
+  readonly renderedZoom: number
   readonly pan: Point
   readonly canvasRotation: number
   readonly selection: EditorSelection | null
@@ -359,6 +360,7 @@ export interface SecondaryToolsModalStackProps {
   readonly handleImportPxBytes: NonNullable<ExportModalComponentProps['onImportPxBytes']>
   readonly handleImportSpriteSheet: NonNullable<ExportModalComponentProps['onImportSpriteSheet']>
   readonly driveConnectionState?: import('../../storage/storageContracts').DriveConnectionState
+  readonly driveConnectionReason?: string | null
   readonly driveNeedsAuth?: boolean
   readonly driveUserEmail?: string | null
   readonly driveSyncStatus?: SyncStatusState
@@ -368,6 +370,7 @@ export interface SecondaryToolsModalStackProps {
   readonly onChangeStorageLocation?: (next: StorageLocationMode) => void
   readonly onSignInDrive?: () => void
   readonly onReconnectDrive?: () => void
+  readonly onSwitchDriveAccount?: () => void
   readonly onSignOutDrive?: () => void
   readonly onSyncDriveNow?: () => void
 }
@@ -470,6 +473,7 @@ export function SecondaryToolsModalStack({
   onOpenJoystickConfigure,
   tool,
   zoom,
+  renderedZoom,
   pan,
   canvasRotation,
   selection,
@@ -521,6 +525,7 @@ export function SecondaryToolsModalStack({
   handleImportPxBytes,
   handleImportSpriteSheet,
   driveConnectionState,
+  driveConnectionReason,
   driveNeedsAuth,
   driveUserEmail,
   driveSyncStatus,
@@ -530,6 +535,7 @@ export function SecondaryToolsModalStack({
   onChangeStorageLocation,
   onSignInDrive,
   onReconnectDrive,
+  onSwitchDriveAccount,
   onSignOutDrive,
   onSyncDriveNow,
 }: SecondaryToolsModalStackProps) {
@@ -695,6 +701,7 @@ export function SecondaryToolsModalStack({
         storageLocation={prefs.storageLocation ?? 'device'}
         {...(onChangeStorageLocation !== undefined ? { onChangeStorageLocation } : {})}
         {...(driveConnectionState !== undefined ? { driveConnectionState } : {})}
+        {...(driveConnectionReason !== undefined ? { driveConnectionReason } : {})}
         {...(driveNeedsAuth !== undefined ? { driveNeedsAuth } : {})}
         {...(driveUserEmail !== undefined ? { driveUserEmail } : {})}
         {...(driveSyncStatus !== undefined ? { driveSyncStatus } : {})}
@@ -703,6 +710,7 @@ export function SecondaryToolsModalStack({
         {...(cloudConflictProjectId !== undefined ? { cloudConflictProjectId } : {})}
         {...(onSignInDrive !== undefined ? { onSignInDrive } : {})}
         {...(onReconnectDrive !== undefined ? { onReconnectDrive } : {})}
+        {...(onSwitchDriveAccount !== undefined ? { onSwitchDriveAccount } : {})}
         {...(onSignOutDrive !== undefined ? { onSignOutDrive } : {})}
         {...(onSyncDriveNow !== undefined ? { onSyncDriveNow } : {})}
       />
@@ -1751,9 +1759,13 @@ export function SecondaryToolsModalStack({
       />
       <TextPreviewOverlay
         params={textPreview}
+        documentModel={documentModel}
+        activeLayerId={snapshot.activeLayerId}
+        selectionMask={selection?.mask ?? null}
         width={width}
         height={height}
         zoom={zoom}
+        renderedZoom={renderedZoom}
         rotation={canvasRotation}
         onPlacement={(next, phase) => textPlacementRef.current?.(next, phase)}
       />

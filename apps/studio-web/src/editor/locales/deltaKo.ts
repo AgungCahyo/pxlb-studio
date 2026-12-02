@@ -1032,6 +1032,10 @@ export const DELTA_KO: Record<DeltaMessageId, string> = {
   'storage.drive.status.accessDenied': '이 프로젝트에서 Google Drive 액세스가 비활성화되었거나 거부되었습니다.',
   'storage.drive.status.temporarilyUnavailable': 'Google Drive를 일시적으로 사용할 수 없습니다. 로컬 저장은 안전합니다.',
   'storage.drive.status.authRequired': '인증 필요',
+  'storage.drive.status.popupBlockedRefresh':
+    'Google 로그인 팝업이 차단되었습니다 — 팝업을 허용한 뒤 다시 연결하세요.',
+  'storage.drive.status.apiDisabled':
+    '이 프로젝트에서 Google Drive API가 비활성화되었거나 구성되지 않았습니다 — 로컬 저장은 안전합니다.',
   'storage.drive.signOut': '로그아웃',
   'storage.drive.syncNow': '지금 동기화',
   'storage.drive.needsSignIn': '여러 기기에서 작품을 동기화하려면 Google로 로그인하세요',

@@ -1032,6 +1032,10 @@ export const DELTA_ID: Record<DeltaMessageId, string> = {
   'storage.drive.status.accessDenied': 'Akses Google Drive dinonaktifkan atau ditolak untuk proyek ini.',
   'storage.drive.status.temporarilyUnavailable': 'Google Drive sedang tidak tersedia — simpanan lokal Anda tetap aman.',
   'storage.drive.status.authRequired': 'Otorisasi diperlukan',
+  'storage.drive.status.popupBlockedRefresh':
+    'Popup masuk Google diblokir — izinkan popup lalu klik Hubungkan Ulang.',
+  'storage.drive.status.apiDisabled':
+    'Google Drive API dinonaktifkan atau belum dikonfigurasi untuk proyek ini — simpanan lokal Anda tetap aman.',
   'storage.drive.signOut': 'Keluar',
   'storage.drive.syncNow': 'Sinkronkan sekarang',
   'storage.drive.needsSignIn': 'Masuk dengan Google untuk menyinkronkan karya antar perangkat',

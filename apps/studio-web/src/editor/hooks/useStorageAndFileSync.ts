@@ -95,11 +95,13 @@ import type {
 import {
   IndexedDbWorkingStorageAdapter,
   ProjectSyncManager,
+  computeProjectContentHash,
   normalizeCloudSyncMetaMap,
   savedEntryFromEnvelope,
 } from '../storage/projectSyncService'
 import {
   DRIVE_SESSION_HINT_KEY,
+  DriveApiError,
   GoogleDriveProjectStorageAdapter,
   getDriveAccessToken,
   getDriveTestAdapterOverride,
@@ -330,6 +332,8 @@ export function useStorageAndFileSync({
   const [driveConnectionReason, setDriveConnectionReason] = useState<string | null>(
     () => getDriveTestAuthOverride()?.reason ?? null,
   )
+  const driveConnectionReasonRef = useRef<string | null>(driveConnectionReason)
+  driveConnectionReasonRef.current = driveConnectionReason
   const [driveNeedsAuth, setDriveNeedsAuth] = useState<boolean>(() => {
     const override = getDriveTestAuthOverride()
     if (override !== null) {
@@ -345,9 +349,16 @@ export function useStorageAndFileSync({
   const [driveUserEmail, setDriveUserEmail] = useState<string | null>(
     () => getDriveTestAuthOverride()?.email ?? null,
   )
+  const driveUserEmailRef = useRef<string | null>(driveUserEmail)
+  driveUserEmailRef.current = driveUserEmail
   const [cloudMetaReady, setCloudMetaReady] = useState(false)
   const storageAndMetaReadyRef = useRef(false)
   const syncInFlightPromiseRef = useRef<Promise<void> | null>(null)
+  const driveSyncLockRef = useRef<Promise<void>>(Promise.resolve())
+  const driveFlushTimersRef = useRef<Map<string, number>>(new Map())
+  const pendingDriveFlushRef = useRef<
+    Map<string, { readonly entry: SavedProjectEntry; readonly fallbackDoc?: ProjectDocument }>
+  >(new Map())
   const lastAutoSyncSignatureRef = useRef<string | null>(null)
   const backoffTimerRef = useRef<number | null>(null)
   const backoffAttemptRef = useRef(0)
@@ -485,8 +496,97 @@ export function useStorageAndFileSync({
     }, delays[attempt])
   }, [])
 
+  const enqueueDriveSyncOp = useCallback(<T>(task: () => Promise<T>): Promise<T> => {
+    const run = driveSyncLockRef.current.catch(() => undefined).then(task)
+    driveSyncLockRef.current = run.then(
+      () => undefined,
+      () => undefined,
+    )
+    return run
+  }, [])
+
+  const executeQueuedProjectFlush = useCallback(
+    async (projectId: string, suppressConflictModal = false): Promise<void> => {
+      return enqueueDriveSyncOp(async () => {
+        if (storageLocationRef.current !== 'google-drive') return
+        const mgr = syncManagerRef.current
+        if (mgr === null) return
+        resolveActiveDriveAdapter()
+
+        const curState = driveConnectionStateRef.current
+        if (
+          !storageAndMetaReadyRef.current ||
+          curState === 'not-connected' ||
+          curState === 'restoring' ||
+          curState === 'auth-expired' ||
+          curState === 'permission-required' ||
+          curState === 'access-denied'
+        ) {
+          return
+        }
+
+        const pending = pendingDriveFlushRef.current.get(projectId)
+        const latestGalleryEntry = galleryEntriesRef.current.find((g) => g.id === projectId)
+        const entry = latestGalleryEntry ?? pending?.entry
+        if (!entry) return
+        pendingDriveFlushRef.current.delete(projectId)
+
+        const fallbackDoc =
+          pending?.fallbackDoc?.id === projectId
+            ? pending.fallbackDoc
+            : documentRef.current.id === projectId
+              ? documentRef.current
+              : undefined
+        const envelope = savedEntryToEnvelope(entry, fallbackDoc)
+        const prevMeta = mgr.getProjectMetadata(projectId)
+        const currentHash = computeProjectContentHash(envelope)
+        if (
+          prevMeta !== null &&
+          prevMeta.lastSyncedRevision !== undefined &&
+          prevMeta.lastSyncedContentHash === currentHash &&
+          !prevMeta.pendingSync
+        ) {
+          return
+        }
+
+        const res = await mgr.flush(projectId, () => envelope, {
+          ...(suppressConflictModal ? { suppressIfDismissedRevision: true } : {}),
+        })
+        if (res.outcome === 'auth-required') {
+          applyDriveConnectionState(mapErrorCodeToState(res.errorCode), res.reason)
+        } else if (res.outcome === 'queued' && res.errorCode) {
+          applyDriveConnectionState(mapErrorCodeToState(res.errorCode), res.reason)
+          if (res.errorCode === 'temporarily-unavailable') {
+            scheduleBoundedBackoffRetry()
+          }
+        } else if (res.outcome === 'synced') {
+          backoffAttemptRef.current = 0
+          clearBackoffRetry()
+          applyDriveConnectionState('connected')
+        } else if (res.outcome === 'conflict') {
+          notify(translateActive('msg.driveConflictFound', { title: entry.title }))
+        }
+        refreshCloudSyncUiState()
+      })
+    },
+    [
+      applyDriveConnectionState,
+      clearBackoffRetry,
+      enqueueDriveSyncOp,
+      mapErrorCodeToState,
+      notify,
+      refreshCloudSyncUiState,
+      resolveActiveDriveAdapter,
+      scheduleBoundedBackoffRetry,
+    ],
+  )
+
   const flushEntryToDriveIfEnabled = useCallback(
-    async (entry: SavedProjectEntry, fallbackDoc?: ProjectDocument): Promise<void> => {
+    async (
+      entry: SavedProjectEntry,
+      fallbackDoc?: ProjectDocument,
+      opts?: { readonly immediate?: boolean; readonly suppressConflictModal?: boolean },
+    ): Promise<void> => {
       if (storageLocationRef.current !== 'google-drive') return
       const mgr = syncManagerRef.current
       const workingStorage = workingStorageRef.current
@@ -500,8 +600,31 @@ export function useStorageAndFileSync({
         timestamp: entry.updatedAt,
         envelope,
       })
+
+      const prevMeta = mgr.getProjectMetadata(entry.id)
+      const contentHash = computeProjectContentHash(envelope)
+      if (
+        prevMeta !== null &&
+        prevMeta.lastSyncedRevision !== undefined &&
+        prevMeta.lastSyncedContentHash === contentHash &&
+        !prevMeta.pendingSync
+      ) {
+        return
+      }
+
       mgr.markDirty(entry.id)
       refreshCloudSyncUiState()
+
+      pendingDriveFlushRef.current.set(entry.id, {
+        entry,
+        ...(fallbackDoc !== undefined ? { fallbackDoc } : {}),
+      })
+
+      const existingTimer = driveFlushTimersRef.current.get(entry.id)
+      if (existingTimer !== undefined) {
+        window.clearTimeout(existingTimer)
+        driveFlushTimersRef.current.delete(entry.id)
+      }
 
       const curState = driveConnectionStateRef.current
       if (
@@ -515,31 +638,23 @@ export function useStorageAndFileSync({
         return
       }
 
-      const res = await mgr.flush(entry.id, () => envelope)
-      if (res.outcome === 'auth-required') {
-        applyDriveConnectionState(mapErrorCodeToState(res.errorCode), res.reason)
-      } else if (res.outcome === 'queued' && res.errorCode) {
-        applyDriveConnectionState(mapErrorCodeToState(res.errorCode), res.reason)
-        if (res.errorCode === 'temporarily-unavailable') {
-          scheduleBoundedBackoffRetry()
-        }
-      } else if (res.outcome === 'synced') {
-        backoffAttemptRef.current = 0
-        clearBackoffRetry()
-        applyDriveConnectionState('connected')
-      } else if (res.outcome === 'conflict') {
-        notify(translateActive('msg.driveConflictFound', { title: entry.title }))
+      if (opts?.immediate) {
+        await executeQueuedProjectFlush(entry.id, opts.suppressConflictModal)
+        return
       }
-      refreshCloudSyncUiState()
+
+      // Debounce rapid drawing strokes into coalesced remote uploads while keeping
+      // IndexedDB local saves completely immediate.
+      const timer = window.setTimeout(() => {
+        driveFlushTimersRef.current.delete(entry.id)
+        void executeQueuedProjectFlush(entry.id, opts?.suppressConflictModal ?? true)
+      }, 1400)
+      driveFlushTimersRef.current.set(entry.id, timer)
     },
     [
-      applyDriveConnectionState,
-      clearBackoffRetry,
-      mapErrorCodeToState,
-      notify,
+      executeQueuedProjectFlush,
       refreshCloudSyncUiState,
       resolveActiveDriveAdapter,
-      scheduleBoundedBackoffRetry,
     ],
   )
 
@@ -551,7 +666,12 @@ export function useStorageAndFileSync({
         return syncInFlightPromiseRef.current
       }
 
-      const runPromise = (async () => {
+      for (const [id, timer] of driveFlushTimersRef.current.entries()) {
+        window.clearTimeout(timer)
+        driveFlushTimersRef.current.delete(id)
+      }
+
+      const runPromise = enqueueDriveSyncOp(async () => {
         const mgr = syncManagerRef.current
         if (mgr === null) return
         resolveActiveDriveAdapter()
@@ -571,17 +691,20 @@ export function useStorageAndFileSync({
             curState === 'access-denied' ||
             curState === 'temporarily-unavailable'
               ? curState
-              : driveUserEmail !== null
+              : driveUserEmailRef.current !== null
                 ? 'auth-expired'
                 : 'not-connected'
-          applyDriveConnectionState(fallbackState)
+          applyDriveConnectionState(fallbackState, driveConnectionReasonRef.current)
           refreshCloudSyncUiState()
           if (!opts?.silentIfIdle) {
             notify(
               fallbackState === 'permission-required'
                 ? translateActive('storage.drive.status.permissionRequired')
                 : fallbackState === 'access-denied'
-                  ? translateActive('storage.drive.status.accessDenied')
+                  ? driveConnectionReasonRef.current === 'accessNotConfigured' ||
+                    driveConnectionReasonRef.current === 'apiDisabled'
+                    ? translateActive('storage.drive.status.apiDisabled')
+                    : translateActive('storage.drive.status.accessDenied')
                   : fallbackState === 'temporarily-unavailable'
                     ? translateActive('storage.drive.status.temporarilyUnavailable')
                     : translateActive('storage.drive.needsSignIn'),
@@ -607,16 +730,28 @@ export function useStorageAndFileSync({
           localEnvelopesById[entry.id] = savedEntryToEnvelope(entry, documentRef.current)
         }
 
-        const pullRes = await mgr.pullRemoteUpdates(localEnvelopesById)
+        const pullRes = await mgr.pullRemoteUpdates(localEnvelopesById, {
+          includeDismissed: !opts?.silentIfIdle,
+        })
         if (pullRes.errorCode) {
           const nextErrState = mapErrorCodeToState(pullRes.errorCode)
-          applyDriveConnectionState(nextErrState, pullRes.errorMessage)
+          const preservedReason =
+            pullRes.errorMessage?.includes('not been used in project') ||
+            pullRes.errorMessage?.includes('disabled') ||
+            pullRes.errorMessage?.includes('accessNotConfigured')
+              ? 'accessNotConfigured'
+              : (pullRes.errorMessage ?? driveConnectionReasonRef.current)
+          applyDriveConnectionState(nextErrState, preservedReason)
           refreshCloudSyncUiState()
           if (pullRes.errorCode === 'temporarily-unavailable') {
             scheduleBoundedBackoffRetry()
           }
           if (!opts?.silentIfIdle) {
-            notify(pullRes.errorMessage ?? translateActive('storage.drive.status.temporarilyUnavailable'))
+            notify(
+              preservedReason === 'accessNotConfigured'
+                ? translateActive('storage.drive.status.apiDisabled')
+                : (pullRes.errorMessage ?? translateActive('storage.drive.status.temporarilyUnavailable')),
+            )
           }
           return
         }
@@ -642,9 +777,11 @@ export function useStorageAndFileSync({
           localEnvelopesById[entry.id] = savedEntryToEnvelope(entry, documentRef.current)
         }
 
-        const queueRes = await mgr.flushPendingQueue((id) => localEnvelopesById[id] ?? null)
+        const queueRes = await mgr.flushPendingQueue((id) => localEnvelopesById[id] ?? null, {
+          suppressIfDismissedRevision: Boolean(opts?.silentIfIdle),
+        })
         if (queueRes.authRequired) {
-          applyDriveConnectionState(mapErrorCodeToState(queueRes.errorCode))
+          applyDriveConnectionState(mapErrorCodeToState(queueRes.errorCode), queueRes.errorMessage)
           refreshCloudSyncUiState()
           if (!opts?.silentIfIdle) {
             notify(translateActive('storage.drive.needsSignIn'))
@@ -652,7 +789,7 @@ export function useStorageAndFileSync({
           return
         }
         if (queueRes.errorCode) {
-          applyDriveConnectionState(mapErrorCodeToState(queueRes.errorCode))
+          applyDriveConnectionState(mapErrorCodeToState(queueRes.errorCode), queueRes.errorMessage)
           refreshCloudSyncUiState()
           if (queueRes.errorCode === 'temporarily-unavailable') {
             scheduleBoundedBackoffRetry()
@@ -684,7 +821,7 @@ export function useStorageAndFileSync({
             )
           }
         }
-      })().finally(() => {
+      }).finally(() => {
         syncInFlightPromiseRef.current = null
       })
 
@@ -695,7 +832,7 @@ export function useStorageAndFileSync({
       applyDriveConnectionState,
       applyPulledEnvelopesLocally,
       clearBackoffRetry,
-      driveUserEmail,
+      enqueueDriveSyncOp,
       mapErrorCodeToState,
       notify,
       refreshCloudSyncUiState,
@@ -847,6 +984,10 @@ export function useStorageAndFileSync({
     return () => {
       unsubscribe()
       clearBackoffRetry()
+      for (const timer of driveFlushTimersRef.current.values()) {
+        window.clearTimeout(timer)
+      }
+      driveFlushTimersRef.current.clear()
       window.removeEventListener('online', handleOnline)
       window.removeEventListener('offline', handleOffline)
       window.removeEventListener('storage', handleStorage)
@@ -913,7 +1054,10 @@ export function useStorageAndFileSync({
             setLastSavedSignature(`${targetDoc.id}:${historyPastLengthRef.current}:${commitRevision}`)
             cancelPendingRecoveryTimers()
             await clearRecoverySnapshot()
-            void flushEntryToDriveIfEnabled(res.savedEntry, targetDoc)
+            void flushEntryToDriveIfEnabled(res.savedEntry, targetDoc, {
+              immediate: false,
+              suppressConflictModal: true,
+            })
           }
         }
       })
@@ -1214,7 +1358,7 @@ export function useStorageAndFileSync({
         setStorageQuotaError(null)
         cancelPendingRecoveryTimers()
         await clearRecoverySnapshot()
-        void flushEntryToDriveIfEnabled(res.savedEntry, targetDoc)
+        void flushEntryToDriveIfEnabled(res.savedEntry, targetDoc, { immediate: true })
       }
     })
   }
@@ -1248,7 +1392,7 @@ export function useStorageAndFileSync({
       await clearRecoverySnapshot()
       setRecoveryCandidate(null)
       notify(translateActive('msg.savedToGallery', { title: targetDoc.meta.title }))
-      void flushEntryToDriveIfEnabled(res.savedEntry, targetDoc)
+      void flushEntryToDriveIfEnabled(res.savedEntry, targetDoc, { immediate: true })
     })
   }
 
@@ -1786,6 +1930,7 @@ export function useStorageAndFileSync({
           doc.rootLayerIds[doc.rootLayerIds.length - 1] ?? doc.rootLayerIds[0]
         if (fallbackLayer !== undefined) {
           setHistory(createHistory({ document: doc, activeLayerId: fallbackLayer }))
+          setLastSavedSignature(`${doc.id}:0:${commitRevision}`)
           applyImmediateZoomPan(computeFitZoom(doc.canvas.width, doc.canvas.height), { x: 0, y: 0 })
         }
       }
@@ -1829,13 +1974,56 @@ export function useStorageAndFileSync({
     return branchEnvelope
   }
 
+  function handleInteractiveAuthError(err: unknown): void {
+    const firebaseCode =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code ?? '')
+        : ''
+    if (
+      firebaseCode === 'auth/popup-closed-by-user' ||
+      firebaseCode === 'auth/cancelled-popup-request' ||
+      firebaseCode === 'auth/user-cancelled'
+    ) {
+      if (driveUserEmailRef.current === null && driveConnectionStateRef.current === 'not-connected') {
+        applyDriveConnectionState('not-connected', null)
+      }
+      notify(translateActive('msg.driveSignInFailed'))
+      return
+    }
+    if (firebaseCode === 'auth/popup-blocked') {
+      const fallbackState =
+        driveUserEmailRef.current !== null ? 'auth-expired' : 'not-connected'
+      applyDriveConnectionState(fallbackState, 'popup_blocked')
+      notify(translateActive('storage.drive.status.popupBlockedRefresh'))
+      return
+    }
+    if (err instanceof DriveApiError) {
+      applyDriveConnectionState(mapErrorCodeToState(err.code), err.reason ?? null)
+      notify(
+        err.code === 'permission-required'
+          ? translateActive('storage.drive.status.permissionRequired')
+          : translateActive('msg.driveSignInFailed'),
+      )
+      return
+    }
+    applyDriveConnectionState(
+      driveConnectionStateRef.current === 'permission-required'
+        ? 'permission-required'
+        : driveUserEmailRef.current !== null
+          ? 'auth-expired'
+          : 'not-connected',
+      null,
+    )
+    notify(translateActive('msg.driveSignInFailed'))
+  }
+
   async function handleSignInDrive(): Promise<void> {
     setDriveSigningIn(true)
     try {
       resolveActiveDriveAdapter()
       const res = await googleDriveSignIn()
       if (res === null) {
-        if (driveConnectionStateRef.current === 'not-connected' || driveUserEmail === null) {
+        if (driveConnectionStateRef.current === 'not-connected' || driveUserEmailRef.current === null) {
           applyDriveConnectionState('not-connected')
         }
         notify(translateActive('msg.driveSignInFailed'))
@@ -1856,11 +2044,8 @@ export function useStorageAndFileSync({
         }),
       )
       await syncDriveNowInternal({ silentIfIdle: true })
-    } catch {
-      applyDriveConnectionState(
-        driveConnectionStateRef.current === 'permission-required' ? 'permission-required' : 'auth-expired',
-      )
-      notify(translateActive('msg.driveSignInFailed'))
+    } catch (err) {
+      handleInteractiveAuthError(err)
     } finally {
       setDriveSigningIn(false)
     }
@@ -1890,8 +2075,8 @@ export function useStorageAndFileSync({
         }),
       )
       await syncDriveNowInternal({ silentIfIdle: true })
-    } catch {
-      notify(translateActive('msg.driveSignInFailed'))
+    } catch (err) {
+      handleInteractiveAuthError(err)
     } finally {
       setDriveSigningIn(false)
     }
@@ -1933,11 +2118,13 @@ export function useStorageAndFileSync({
       return
     }
 
-    const res = await mgr.resolveConflict(conflict, choice, {
-      saveLocalBackup: saveLocalConflictBackup,
-      applyEnvelopeLocally: applyResolvedEnvelopeLocally,
-      createBranchEnvelope: createBranchLocalEnvelope,
-    })
+    const res = await enqueueDriveSyncOp(() =>
+      mgr.resolveConflict(conflict, choice, {
+        saveLocalBackup: saveLocalConflictBackup,
+        applyEnvelopeLocally: applyResolvedEnvelopeLocally,
+        createBranchEnvelope: createBranchLocalEnvelope,
+      }),
+    )
     refreshCloudSyncUiState()
     if (choice === 'useRemote') {
       notify(translateActive('msg.driveResolvedRemote', { title: conflict.title }))
@@ -1956,7 +2143,7 @@ export function useStorageAndFileSync({
   }
 
   function handleCancelCloudSyncConflict(): void {
-    syncManagerRef.current?.clearConflict()
+    syncManagerRef.current?.clearConflict({ suppressRevision: true })
     setPendingDriveMutation(null)
     refreshCloudSyncUiState()
   }
@@ -1969,65 +2156,67 @@ export function useStorageAndFileSync({
     if (mgr === null) return
     const adapter = resolveActiveDriveAdapter()
 
-    if (mutation.kind === 'overwrite-remote') {
-      const res = await mgr.resolveConflict(mutation.conflict, 'keepLocal', {
-        saveLocalBackup: saveLocalConflictBackup,
-        applyEnvelopeLocally: applyResolvedEnvelopeLocally,
-        createBranchEnvelope: createBranchLocalEnvelope,
-        confirmedRemoteOverwrite: true,
-      })
-      if ('outcome' in res && res.outcome === 'auth-required') {
-        applyDriveConnectionState(mapErrorCodeToState(res.errorCode), res.reason)
-        notify(translateActive('storage.drive.needsSignIn'))
-      } else {
-        notify(translateActive('msg.driveResolvedLocal', { title: mutation.title }))
+    await enqueueDriveSyncOp(async () => {
+      if (mutation.kind === 'overwrite-remote') {
+        const res = await mgr.resolveConflict(mutation.conflict, 'keepLocal', {
+          saveLocalBackup: saveLocalConflictBackup,
+          applyEnvelopeLocally: applyResolvedEnvelopeLocally,
+          createBranchEnvelope: createBranchLocalEnvelope,
+          confirmedRemoteOverwrite: true,
+        })
+        if ('outcome' in res && res.outcome === 'auth-required') {
+          applyDriveConnectionState(mapErrorCodeToState(res.errorCode), res.reason)
+          notify(translateActive('storage.drive.needsSignIn'))
+        } else {
+          notify(translateActive('msg.driveResolvedLocal', { title: mutation.title }))
+        }
+        refreshCloudSyncUiState()
+        return
+      }
+
+      // mutation.kind === 'delete-remote'
+      for (const item of mutation.items) {
+        const delRes = await adapter.deleteProject(
+          {
+            projectId: item.projectId,
+            title: item.title,
+            remoteFileId: item.remoteFileId,
+            updatedAt: new Date().toISOString(),
+          },
+          { confirmedMutation: true },
+        )
+        if (delRes.authRequired) {
+          applyDriveConnectionState(mapErrorCodeToState(delRes.errorCode), delRes.error)
+          notify(translateActive('storage.drive.needsSignIn'))
+          return
+        }
+        if (!delRes.deleted && delRes.error) {
+          if (delRes.errorCode) {
+            applyDriveConnectionState(mapErrorCodeToState(delRes.errorCode), delRes.error)
+          }
+          notify(delRes.error)
+          return
+        }
+      }
+
+      for (const item of mutation.items) {
+        mgr.clearProjectMetadata(item.projectId)
       }
       refreshCloudSyncUiState()
-      return
-    }
 
-    // mutation.kind === 'delete-remote'
-    for (const item of mutation.items) {
-      const delRes = await adapter.deleteProject(
-        {
-          projectId: item.projectId,
-          title: item.title,
-          remoteFileId: item.remoteFileId,
-          updatedAt: new Date().toISOString(),
-        },
-        { confirmedMutation: true },
-      )
-      if (delRes.authRequired) {
-        applyDriveConnectionState(mapErrorCodeToState(delRes.errorCode), delRes.error)
-        notify(translateActive('storage.drive.needsSignIn'))
-        return
+      if (mutation.scope === 'single' && mutation.items[0] !== undefined) {
+        const next = await permanentlyDeleteFromTrashStorage(
+          mutation.items[0].projectId,
+          trashEntriesRef.current,
+        )
+        setTrashEntries(next)
+      } else {
+        const next = await emptyTrashStorage()
+        setTrashEntries(next)
       }
-      if (!delRes.deleted && delRes.error) {
-        if (delRes.errorCode) {
-          applyDriveConnectionState(mapErrorCodeToState(delRes.errorCode), delRes.error)
-        }
-        notify(delRes.error)
-        return
-      }
-    }
-
-    for (const item of mutation.items) {
-      mgr.clearProjectMetadata(item.projectId)
-    }
-    refreshCloudSyncUiState()
-
-    if (mutation.scope === 'single' && mutation.items[0] !== undefined) {
-      const next = await permanentlyDeleteFromTrashStorage(
-        mutation.items[0].projectId,
-        trashEntriesRef.current,
-      )
-      setTrashEntries(next)
-    } else {
-      const next = await emptyTrashStorage()
-      setTrashEntries(next)
-    }
-    void listTimelapseStorageStats().then(setTimelapseStats)
-    notify(translateActive('msg.driveDeletedRemote'))
+      void listTimelapseStorageStats().then(setTimelapseStats)
+      notify(translateActive('msg.driveDeletedRemote'))
+    })
   }
 
   function handleCancelDriveMutation(): void {

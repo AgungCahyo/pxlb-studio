@@ -961,6 +961,10 @@ export const DELTA_NL: Record<DeltaMessageId, string> = {
   'storage.drive.status.accessDenied': 'Google Drive-toegang is uitgeschakeld of geweigerd voor dit project.',
   'storage.drive.status.temporarilyUnavailable': 'Google Drive is tijdelijk niet beschikbaar — lokale bestanden blijven veilig.',
   'storage.drive.status.authRequired': 'Autorisatie vereist',
+  'storage.drive.status.popupBlockedRefresh':
+    'Google-inlogpop-up is geblokkeerd — sta pop-ups toe en klik op Opnieuw verbinden.',
+  'storage.drive.status.apiDisabled':
+    'Google Drive API is uitgeschakeld of niet geconfigureerd voor dit project — lokale bestanden blijven veilig.',
   'storage.drive.signOut': 'Uitloggen',
   'storage.drive.syncNow': 'Nu synchroniseren',
   'storage.drive.needsSignIn': 'Log in met Google om kunstwerken tussen apparaten te synchroniseren',

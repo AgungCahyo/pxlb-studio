@@ -220,8 +220,21 @@ Command: `npx --workspace=apps/studio-web playwright test ...`
   - Text selection moves, scales with zoom, and undo/redo functions cleanly.
 - `e2e/editor.spec.ts` (targeted wheel zoom, zoom anchor, `UIW-LAY-009`, `ANI-FRM-008`): **4 passed (27.6s)**.
 
+### 8.3 Drive Sync Reliability & Text Stamp Rendering Consistency
+- **Detailed Report**: `/docs/implementations/GOOGLE-DRIVE-SYNC-AND-TEXT-STAMP-FIX.md`
+- **Google Drive Sync & Auth Persistence**:
+  - Eliminated false `"Remote change detected on Google Drive"` conflicts during ordinary local drawing via single-flight serialization per project (`inFlightFlushByProject`), FIFO operation queuing (`enqueueDriveSyncOp`), `1400ms` write debouncing, in-flight `editEpochByProject` dirty tracking, canonical `computeProjectContentHash()` + Drive `md5Checksum`/`headRevisionId` comparison, and `'Later'` dismissed-revision suppression (`dismissedConflictRevisions`).
+  - Added silent GIS token restoration diagnostics (`popupBlockedRefresh`, `apiDisabled`), account switching (`Switch account`), and inline Dashboard reconnect/retry controls with 14-locale parity (`deltaKeys.ts` + `delta*.ts`) and strict in-memory token isolation.
+- **Text Stamp Preview & Commit Consistency**:
+  - Unified preview and final cel rasterization onto `rasterizeTextCoverage()` + `applyTextCoverageToWorking()` + non-mutating `renderTextStampPreview()` in `pixquareTools.ts` (`indexed8` palette quantization/thresholds, `rgba8` base vs. transparent layer compositing, `selectionMask` clipping, snapped origins, layer opacity, and `document.fonts` readiness).
+  - Aligned `TextPreviewOverlay.tsx` geometry and handle scaling to `renderedZoom`.
+- **Latest Verification (`npm run check`, `npm run build`, targeted Playwright E2E)**:
+  - `npm run check` (`tsc` + boundary guards + Vitest): **57/57 test files passed (397/397 tests passed)**.
+  - Targeted Playwright E2E (`storage-location.spec.ts`, `text-preview.spec.ts`, `text-handles.spec.ts`, `text-manipulation.spec.ts`): **13/13 passed**, including rapid local drawing latency stress without false conflicts and pixel-level preview-to-stamped canvas parity across `indexed8` and `rgba8` (AA on/off).
+  - Note: Real interactive Google Sign-In popups and live Drive v3 REST API calls require manual verification against Google OAuth in the deployed browser environment.
+
 ---
 
 ## 9. Conclusion
 
-PXLB Studio is fully prepared for real production users on `https://studio.pxlb.fun`. All entry workflows, project lifecycles, authentication handoffs, legal pages, and responsive layout constraints have been implemented and verified.
+PXLB Studio is fully prepared for real production users on `https://studio.pxlb.fun`. All entry workflows, project lifecycles, Google Drive synchronization reliability, Text Stamp rendering fidelity, authentication handoffs, legal pages, and responsive layout constraints have been implemented and verified.

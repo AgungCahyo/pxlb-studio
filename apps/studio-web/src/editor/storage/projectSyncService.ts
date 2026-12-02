@@ -101,6 +101,57 @@ export function savedEntryFromEnvelope(envelope: ProjectEnvelope): SavedProjectE
   }
 }
 
+function stableFnv1a(input: string, seed: number): string {
+  let hash = seed >>> 0
+  for (let i = 0; i < input.length; i += 1) {
+    hash ^= input.charCodeAt(i)
+    hash = Math.imul(hash, 0x01000193) >>> 0
+  }
+  return hash.toString(16).padStart(8, '0')
+}
+
+function canonicalDocumentJsonForHash(documentJson: string): string {
+  try {
+    const parsed = JSON.parse(documentJson) as Record<string, unknown>
+    if (typeof parsed !== 'object' || parsed === null) return documentJson
+    const clone: Record<string, unknown> = { ...parsed }
+    if (typeof parsed.meta === 'object' && parsed.meta !== null) {
+      clone.meta = { ...(parsed.meta as Record<string, unknown>), updatedAt: '' }
+    }
+    if (typeof parsed.stats === 'object' && parsed.stats !== null) {
+      clone.stats = { ...(parsed.stats as Record<string, unknown>), lastEditedAt: '' }
+    }
+    return JSON.stringify(clone)
+  } catch {
+    return documentJson
+  }
+}
+
+/**
+ * Deterministic content baseline hash over meaningful project fields
+ * (artwork pixels, layers, frames, palette, title, folderId, dimensions),
+ * intentionally invariant to non-content timestamps (updatedAt / lastEditedAt).
+ */
+export function computeProjectContentHash(envelope: ProjectEnvelope): string {
+  const canonicalDoc = canonicalDocumentJsonForHash(envelope.documentJson)
+  const payload = JSON.stringify([
+    envelope.projectVersion,
+    envelope.pixelVersion,
+    envelope.engineVersion,
+    envelope.projectId,
+    envelope.title,
+    envelope.folderId ?? null,
+    envelope.width,
+    envelope.height,
+    envelope.layerCount,
+    envelope.frameCount,
+    canonicalDoc,
+  ])
+  const h1 = stableFnv1a(payload, 0x811c9dc5)
+  const h2 = stableFnv1a(payload, 0x9e3779b1)
+  return `${h1}${h2}:${payload.length}`
+}
+
 export function isProjectEnvelope(value: unknown): value is ProjectEnvelope {
   if (typeof value !== 'object' || value === null) return false
   const rec = value as Partial<ProjectEnvelope>
@@ -392,6 +443,10 @@ export class ProjectSyncManager {
   private syncing = false
   private lastErrorMessage: string | undefined
   private lastErrorCode: DriveErrorCode | undefined
+  private readonly inFlightFlushByProject = new Map<Id, Promise<SyncFlushResult>>()
+  private readonly editEpochByProject = new Map<Id, number>()
+  private readonly dismissedConflictRevisions = new Map<Id, RevisionToken>()
+  private activePullPromise: Promise<unknown> | null = null
 
   constructor(options: ProjectSyncServiceOptions) {
     this.adapter = options.adapter
@@ -433,11 +488,19 @@ export class ProjectSyncManager {
     return this.activeConflict
   }
 
-  clearConflict(): void {
+  clearConflict(options?: { readonly suppressRevision?: boolean }): void {
+    if (options?.suppressRevision && this.activeConflict !== null) {
+      this.dismissedConflictRevisions.set(
+        this.activeConflict.projectId,
+        this.activeConflict.remoteProject.revision,
+      )
+    }
     this.activeConflict = null
   }
 
   markDirty(projectId: Id): void {
+    const nextEpoch = (this.editEpochByProject.get(projectId) ?? 0) + 1
+    this.editEpochByProject.set(projectId, nextEpoch)
     const prev = this.metaByProject[projectId]
     this.metaByProject = {
       ...this.metaByProject,
@@ -452,6 +515,8 @@ export class ProjectSyncManager {
   }
 
   clearProjectMetadata(projectId: Id): void {
+    this.editEpochByProject.delete(projectId)
+    this.dismissedConflictRevisions.delete(projectId)
     if (!(projectId in this.metaByProject)) return
     const next = { ...this.metaByProject }
     delete next[projectId]
@@ -472,6 +537,8 @@ export class ProjectSyncManager {
       }
     }
     this.metaByProject = next
+    this.editEpochByProject.clear()
+    this.dismissedConflictRevisions.clear()
     this.activeConflict = null
     this.lastErrorMessage = undefined
     this.lastErrorCode = undefined
@@ -559,8 +626,43 @@ export class ProjectSyncManager {
   async flush(
     projectId: Id,
     readEnvelope: (id: Id) => ProjectEnvelope | null,
-    opts?: { readonly expectedRevisionOverride?: RevisionToken; readonly confirmedMutation?: boolean },
+    opts?: {
+      readonly expectedRevisionOverride?: RevisionToken
+      readonly confirmedMutation?: boolean
+      readonly suppressIfDismissedRevision?: boolean
+    },
   ): Promise<SyncFlushResult> {
+    const previousFlush = this.inFlightFlushByProject.get(projectId)
+    const runFlush = (async (): Promise<SyncFlushResult> => {
+      if (previousFlush !== undefined) {
+        await previousFlush.catch(() => undefined)
+      }
+      if (this.activePullPromise !== null) {
+        await this.activePullPromise.catch(() => undefined)
+      }
+      return this.executeSerializedFlush(projectId, readEnvelope, opts)
+    })()
+
+    this.inFlightFlushByProject.set(projectId, runFlush)
+    try {
+      return await runFlush
+    } finally {
+      if (this.inFlightFlushByProject.get(projectId) === runFlush) {
+        this.inFlightFlushByProject.delete(projectId)
+      }
+    }
+  }
+
+  private async executeSerializedFlush(
+    projectId: Id,
+    readEnvelope: (id: Id) => ProjectEnvelope | null,
+    opts?: {
+      readonly expectedRevisionOverride?: RevisionToken
+      readonly confirmedMutation?: boolean
+      readonly suppressIfDismissedRevision?: boolean
+    },
+  ): Promise<SyncFlushResult> {
+    const epochAtStart = this.editEpochByProject.get(projectId) ?? 0
     const envelope = readEnvelope(projectId)
     if (envelope === null) {
       const prev = this.metaByProject[projectId]
@@ -580,6 +682,7 @@ export class ProjectSyncManager {
     }
 
     const prevMeta = this.metaByProject[projectId]
+    const localContentHash = computeProjectContentHash(envelope)
     const expectedRevision = opts?.expectedRevisionOverride ?? prevMeta?.lastSyncedRevision
     const ref: ProjectRef = {
       projectId,
@@ -587,6 +690,9 @@ export class ProjectSyncManager {
       folderId: envelope.folderId,
       ...(prevMeta?.remoteFileId !== undefined ? { remoteFileId: prevMeta.remoteFileId } : {}),
       ...(expectedRevision !== undefined ? { revision: expectedRevision } : {}),
+      ...(prevMeta?.lastSyncedRemoteChecksum !== undefined
+        ? { contentChecksum: prevMeta.lastSyncedRemoteChecksum }
+        : {}),
       updatedAt: envelope.updatedAt,
     }
 
@@ -594,15 +700,86 @@ export class ProjectSyncManager {
     this.lastErrorMessage = undefined
     this.lastErrorCode = undefined
     try {
-      const writeRes = await this.adapter.writeProject(ref, envelope, {
+      let writeRes = await this.adapter.writeProject(ref, envelope, {
         ...(expectedRevision !== undefined ? { expectedRevision } : {}),
+        ...(prevMeta?.lastSyncedContentHash !== undefined
+          ? { expectedContentHash: prevMeta.lastSyncedContentHash }
+          : {}),
+        ...(prevMeta?.lastSyncedRemoteChecksum !== undefined
+          ? { expectedRemoteChecksum: prevMeta.lastSyncedRemoteChecksum }
+          : {}),
         createIfMissing: true,
         ...(opts?.confirmedMutation !== undefined
           ? { confirmedMutation: opts.confirmedMutation }
           : {}),
       })
 
+      if (writeRes.status === 'conflict') {
+        const remoteHash = computeProjectContentHash(writeRes.remoteProject.envelope)
+        if (remoteHash === localContentHash) {
+          // Idempotent match: remote already holds exact local content (e.g. dropped response retry).
+          const changedDuringUpload = (this.editEpochByProject.get(projectId) ?? 0) !== epochAtStart
+          const nowIso = new Date().toISOString()
+          this.metaByProject = {
+            ...this.metaByProject,
+            [projectId]: {
+              projectId,
+              ...(writeRes.remoteProject.ref.remoteFileId !== undefined
+                ? { remoteFileId: writeRes.remoteProject.ref.remoteFileId }
+                : prevMeta?.remoteFileId !== undefined
+                  ? { remoteFileId: prevMeta.remoteFileId }
+                  : {}),
+              lastSyncedRevision: writeRes.remoteProject.revision,
+              lastSyncedContentHash: localContentHash,
+              ...(writeRes.remoteProject.ref.contentChecksum !== undefined
+                ? { lastSyncedRemoteChecksum: writeRes.remoteProject.ref.contentChecksum }
+                : {}),
+              lastSyncedAt: nowIso,
+              pendingSync: changedDuringUpload,
+              updatedAt: envelope.updatedAt,
+            },
+          }
+          if (this.activeConflict?.projectId === projectId) {
+            this.activeConflict = null
+          }
+          this.dismissedConflictRevisions.delete(projectId)
+          this.persistMeta()
+          return {
+            outcome: 'synced',
+            revision: writeRes.remoteProject.revision,
+            ref: writeRes.remoteProject.ref,
+          }
+        }
+
+        if (
+          !opts?.confirmedMutation &&
+          prevMeta?.lastSyncedContentHash !== undefined &&
+          remoteHash === prevMeta.lastSyncedContentHash
+        ) {
+          // Remote revision bumped on metadata/timestamp only; remote content equals our baseline.
+          writeRes = await this.adapter.writeProject(
+            {
+              ...ref,
+              ...(writeRes.remoteProject.ref.remoteFileId !== undefined
+                ? { remoteFileId: writeRes.remoteProject.ref.remoteFileId }
+                : {}),
+              revision: writeRes.remoteProject.revision,
+            },
+            envelope,
+            {
+              expectedRevision: writeRes.remoteProject.revision,
+              expectedContentHash: remoteHash,
+              ...(writeRes.remoteProject.ref.contentChecksum !== undefined
+                ? { expectedRemoteChecksum: writeRes.remoteProject.ref.contentChecksum }
+                : {}),
+              createIfMissing: true,
+            },
+          )
+        }
+      }
+
       if (writeRes.status === 'written') {
+        const changedDuringUpload = (this.editEpochByProject.get(projectId) ?? 0) !== epochAtStart
         const nowIso = new Date().toISOString()
         this.metaByProject = {
           ...this.metaByProject,
@@ -610,21 +787,38 @@ export class ProjectSyncManager {
             projectId,
             ...(writeRes.ref.remoteFileId !== undefined
               ? { remoteFileId: writeRes.ref.remoteFileId }
-              : {}),
+              : prevMeta?.remoteFileId !== undefined
+                ? { remoteFileId: prevMeta.remoteFileId }
+                : {}),
             lastSyncedRevision: writeRes.revision,
+            lastSyncedContentHash: localContentHash,
+            ...(writeRes.ref.contentChecksum !== undefined
+              ? { lastSyncedRemoteChecksum: writeRes.ref.contentChecksum }
+              : {}),
             lastSyncedAt: nowIso,
-            pendingSync: false,
+            pendingSync: changedDuringUpload,
             updatedAt: envelope.updatedAt,
           },
         }
         if (this.activeConflict?.projectId === projectId) {
           this.activeConflict = null
         }
+        this.dismissedConflictRevisions.delete(projectId)
         this.persistMeta()
         return { outcome: 'synced', revision: writeRes.revision, ref: writeRes.ref }
       }
 
       if (writeRes.status === 'conflict') {
+        if (
+          opts?.suppressIfDismissedRevision &&
+          this.dismissedConflictRevisions.get(projectId) === writeRes.remoteProject.revision
+        ) {
+          return {
+            outcome: 'queued',
+            reason: 'Conflict deferred by user for this remote revision',
+            offline: false,
+          }
+        }
         const conflict: CloudSyncConflict = {
           projectId,
           title: envelope.title,
@@ -633,6 +827,7 @@ export class ProjectSyncManager {
           ...(expectedRevision !== undefined ? { expectedRevision } : {}),
         }
         this.activeConflict = conflict
+        this.dismissedConflictRevisions.delete(projectId)
         this.markDirty(projectId)
         await this.workingStorage.appendJournal({
           id: `conflict-${Date.now().toString(36)}`,
@@ -654,7 +849,8 @@ export class ProjectSyncManager {
       }
 
       this.lastErrorMessage = writeRes.message
-      this.lastErrorCode = writeRes.errorCode ?? (writeRes.offline ? 'temporarily-unavailable' : undefined)
+      this.lastErrorCode =
+        writeRes.errorCode ?? (writeRes.offline ? 'temporarily-unavailable' : undefined)
       this.markDirty(projectId)
       return {
         outcome: 'queued',
@@ -669,6 +865,7 @@ export class ProjectSyncManager {
 
   async flushPendingQueue(
     readEnvelope: (id: Id) => ProjectEnvelope | null,
+    opts?: { readonly suppressIfDismissedRevision?: boolean },
   ): Promise<{
     readonly syncedIds: Id[]
     readonly queuedIds: Id[]
@@ -705,7 +902,11 @@ export class ProjectSyncManager {
     let errorMessage: string | undefined
 
     for (const id of pendingIds) {
-      const res = await this.flush(id, readEnvelope)
+      const res = await this.flush(
+        id,
+        readEnvelope,
+        opts?.suppressIfDismissedRevision ? { suppressIfDismissedRevision: true } : undefined,
+      )
       if (res.outcome === 'synced') {
         syncedIds.push(id)
       } else if (res.outcome === 'conflict') {
@@ -742,12 +943,16 @@ export class ProjectSyncManager {
 
   async pullRemoteUpdates(
     localEnvelopesById: Readonly<Record<Id, ProjectEnvelope>>,
+    opts?: { readonly includeDismissed?: boolean },
   ): Promise<{
     readonly updatedEnvelopes: ProjectEnvelope[]
     readonly conflict: CloudSyncConflict | null
     readonly errorCode?: DriveErrorCode
     readonly errorMessage?: string
   }> {
+    if (this.inFlightFlushByProject.size > 0) {
+      await Promise.allSettled(Array.from(this.inFlightFlushByProject.values()))
+    }
     if (!this.isOnlineFn()) {
       return {
         updatedEnvelopes: [],
@@ -755,95 +960,173 @@ export class ProjectSyncManager {
         errorCode: 'temporarily-unavailable',
       }
     }
-    try {
-      const refs = await this.adapter.listProjects()
-      const updatedEnvelopes: ProjectEnvelope[] = []
 
-      for (const ref of refs) {
-        const prevMeta = this.metaByProject[ref.projectId]
-        const localEnv = localEnvelopesById[ref.projectId]
-        const remoteChanged =
-          ref.revision !== undefined &&
-          prevMeta?.lastSyncedRevision !== undefined &&
-          ref.revision !== prevMeta.lastSyncedRevision
+    const pullPromise = (async (): Promise<{
+      readonly updatedEnvelopes: ProjectEnvelope[]
+      readonly conflict: CloudSyncConflict | null
+      readonly errorCode?: DriveErrorCode
+      readonly errorMessage?: string
+    }> => {
+      try {
+        const refs = await this.adapter.listProjects()
+        const updatedEnvelopes: ProjectEnvelope[] = []
 
-        if (localEnv === undefined || remoteChanged || prevMeta?.lastSyncedRevision === undefined) {
-          const stored = await this.adapter.readProject(ref)
-          if (stored === null) continue
+        for (const ref of refs) {
+          const prevMeta = this.metaByProject[ref.projectId]
+          const localEnv = localEnvelopesById[ref.projectId]
 
-          if (localEnv !== undefined) {
-            const localDirty = Boolean(prevMeta?.pendingSync)
-            const sameContent =
-              localEnv.documentJson === stored.envelope.documentJson &&
-              localEnv.title === stored.envelope.title
-            if (sameContent) {
+          if (
+            localEnv !== undefined &&
+            prevMeta?.lastSyncedRemoteChecksum !== undefined &&
+            ref.contentChecksum !== undefined &&
+            ref.contentChecksum === prevMeta.lastSyncedRemoteChecksum
+          ) {
+            if (ref.revision !== undefined && ref.revision !== prevMeta.lastSyncedRevision) {
               this.metaByProject = {
                 ...this.metaByProject,
                 [ref.projectId]: {
-                  projectId: ref.projectId,
-                  ...(stored.ref.remoteFileId !== undefined
-                    ? { remoteFileId: stored.ref.remoteFileId }
-                    : {}),
-                  lastSyncedRevision: stored.revision,
-                  lastSyncedAt: new Date().toISOString(),
-                  pendingSync: false,
-                  updatedAt: localEnv.updatedAt,
+                  ...prevMeta,
+                  lastSyncedRevision: ref.revision,
                 },
               }
-              continue
-            }
-
-            if (localDirty || prevMeta?.lastSyncedRevision === undefined) {
-              const conflict: CloudSyncConflict = {
-                projectId: ref.projectId,
-                title: localEnv.title,
-                localEnvelope: localEnv,
-                remoteProject: stored,
-                ...(prevMeta?.lastSyncedRevision !== undefined
-                  ? { expectedRevision: prevMeta.lastSyncedRevision }
-                  : {}),
-              }
-              this.activeConflict = conflict
               this.persistMeta()
-              return { updatedEnvelopes, conflict }
             }
-
-            if (!remoteChanged) continue
+            continue
           }
 
-          updatedEnvelopes.push(stored.envelope)
-          this.metaByProject = {
-            ...this.metaByProject,
-            [ref.projectId]: {
-              projectId: ref.projectId,
-              ...(stored.ref.remoteFileId !== undefined
-                ? { remoteFileId: stored.ref.remoteFileId }
-                : {}),
-              lastSyncedRevision: stored.revision,
-              lastSyncedAt: new Date().toISOString(),
-              pendingSync: false,
-              updatedAt: stored.envelope.updatedAt,
-            },
+          const remoteChanged =
+            ref.revision !== undefined &&
+            prevMeta?.lastSyncedRevision !== undefined &&
+            ref.revision !== prevMeta.lastSyncedRevision
+
+          if (localEnv === undefined || remoteChanged || prevMeta?.lastSyncedRevision === undefined) {
+            const stored = await this.adapter.readProject(ref)
+            if (stored === null) continue
+            const remoteHash = computeProjectContentHash(stored.envelope)
+
+            if (localEnv !== undefined) {
+              const localDirty = Boolean(prevMeta?.pendingSync)
+              const localHash = computeProjectContentHash(localEnv)
+              const sameContent = remoteHash === localHash
+              if (sameContent) {
+                this.metaByProject = {
+                  ...this.metaByProject,
+                  [ref.projectId]: {
+                    projectId: ref.projectId,
+                    ...(stored.ref.remoteFileId !== undefined
+                      ? { remoteFileId: stored.ref.remoteFileId }
+                      : prevMeta?.remoteFileId !== undefined
+                        ? { remoteFileId: prevMeta.remoteFileId }
+                        : {}),
+                    lastSyncedRevision: stored.revision,
+                    lastSyncedContentHash: remoteHash,
+                    ...(stored.ref.contentChecksum !== undefined
+                      ? { lastSyncedRemoteChecksum: stored.ref.contentChecksum }
+                      : {}),
+                    lastSyncedAt: new Date().toISOString(),
+                    pendingSync: false,
+                    updatedAt: localEnv.updatedAt,
+                  },
+                }
+                this.dismissedConflictRevisions.delete(ref.projectId)
+                continue
+              }
+
+              // Remote content matches our exact synced baseline -> only Drive metadata bumped.
+              // Adopt the new revision silently and keep local dirty state untouched!
+              if (
+                prevMeta?.lastSyncedContentHash !== undefined &&
+                remoteHash === prevMeta.lastSyncedContentHash
+              ) {
+                this.metaByProject = {
+                  ...this.metaByProject,
+                  [ref.projectId]: {
+                    ...prevMeta,
+                    ...(stored.ref.remoteFileId !== undefined
+                      ? { remoteFileId: stored.ref.remoteFileId }
+                      : {}),
+                    lastSyncedRevision: stored.revision,
+                    ...(stored.ref.contentChecksum !== undefined
+                      ? { lastSyncedRemoteChecksum: stored.ref.contentChecksum }
+                      : {}),
+                  },
+                }
+                this.persistMeta()
+                continue
+              }
+
+              if (localDirty || prevMeta?.lastSyncedRevision === undefined) {
+                if (
+                  !opts?.includeDismissed &&
+                  this.dismissedConflictRevisions.get(ref.projectId) === stored.revision
+                ) {
+                  continue
+                }
+                const conflict: CloudSyncConflict = {
+                  projectId: ref.projectId,
+                  title: localEnv.title,
+                  localEnvelope: localEnv,
+                  remoteProject: stored,
+                  ...(prevMeta?.lastSyncedRevision !== undefined
+                    ? { expectedRevision: prevMeta.lastSyncedRevision }
+                    : {}),
+                }
+                this.activeConflict = conflict
+                this.dismissedConflictRevisions.delete(ref.projectId)
+                this.persistMeta()
+                return { updatedEnvelopes, conflict }
+              }
+
+              if (!remoteChanged) continue
+            }
+
+            updatedEnvelopes.push(stored.envelope)
+            this.metaByProject = {
+              ...this.metaByProject,
+              [ref.projectId]: {
+                projectId: ref.projectId,
+                ...(stored.ref.remoteFileId !== undefined
+                  ? { remoteFileId: stored.ref.remoteFileId }
+                  : {}),
+                lastSyncedRevision: stored.revision,
+                lastSyncedContentHash: remoteHash,
+                ...(stored.ref.contentChecksum !== undefined
+                  ? { lastSyncedRemoteChecksum: stored.ref.contentChecksum }
+                  : {}),
+                lastSyncedAt: new Date().toISOString(),
+                pendingSync: false,
+                updatedAt: stored.envelope.updatedAt,
+              },
+            }
           }
         }
-      }
 
-      this.lastErrorCode = undefined
-      this.lastErrorMessage = undefined
-      if (updatedEnvelopes.length > 0) {
-        this.persistMeta()
+        this.lastErrorCode = undefined
+        this.lastErrorMessage = undefined
+        if (updatedEnvelopes.length > 0) {
+          this.persistMeta()
+        }
+        return { updatedEnvelopes, conflict: this.activeConflict }
+      } catch (err) {
+        const errorCode = extractDriveErrorCode(err) ?? 'temporarily-unavailable'
+        const errorMessage = err instanceof Error ? err.message : 'Google Drive pull failed'
+        this.lastErrorCode = errorCode
+        this.lastErrorMessage = errorMessage
+        return {
+          updatedEnvelopes: [],
+          conflict: this.activeConflict,
+          errorCode,
+          errorMessage,
+        }
       }
-      return { updatedEnvelopes, conflict: this.activeConflict }
-    } catch (err) {
-      const errorCode = extractDriveErrorCode(err) ?? 'temporarily-unavailable'
-      const errorMessage = err instanceof Error ? err.message : 'Google Drive pull failed'
-      this.lastErrorCode = errorCode
-      this.lastErrorMessage = errorMessage
-      return {
-        updatedEnvelopes: [],
-        conflict: this.activeConflict,
-        errorCode,
-        errorMessage,
+    })()
+
+    this.activePullPromise = pullPromise
+    try {
+      return await pullPromise
+    } finally {
+      if (this.activePullPromise === pullPromise) {
+        this.activePullPromise = null
       }
     }
   }
@@ -857,11 +1140,16 @@ export class ProjectSyncManager {
       readonly createBranchEnvelope: (localEnvelope: ProjectEnvelope) => Promise<ProjectEnvelope>
       readonly confirmedRemoteOverwrite?: boolean
     },
-  ): Promise<SyncFlushResult | { readonly outcome: 'needs-confirmation' } | { readonly outcome: 'recovered'; readonly envelope: ProjectEnvelope | null }> {
+  ): Promise<
+    | SyncFlushResult
+    | { readonly outcome: 'needs-confirmation' }
+    | { readonly outcome: 'recovered'; readonly envelope: ProjectEnvelope | null }
+  > {
     if (choice === 'keepLocal') {
       if (!actions.confirmedRemoteOverwrite) {
         return { outcome: 'needs-confirmation' }
       }
+      this.dismissedConflictRevisions.delete(conflict.projectId)
       const res = await this.flush(conflict.projectId, () => conflict.localEnvelope, {
         expectedRevisionOverride: conflict.remoteProject.revision,
         confirmedMutation: true,
@@ -875,6 +1163,7 @@ export class ProjectSyncManager {
     if (choice === 'useRemote') {
       await actions.saveLocalBackup(conflict.localEnvelope)
       await actions.applyEnvelopeLocally(conflict.remoteProject.envelope, true)
+      const remoteHash = computeProjectContentHash(conflict.remoteProject.envelope)
       this.metaByProject = {
         ...this.metaByProject,
         [conflict.projectId]: {
@@ -883,11 +1172,16 @@ export class ProjectSyncManager {
             ? { remoteFileId: conflict.remoteProject.ref.remoteFileId }
             : {}),
           lastSyncedRevision: conflict.remoteProject.revision,
+          lastSyncedContentHash: remoteHash,
+          ...(conflict.remoteProject.ref.contentChecksum !== undefined
+            ? { lastSyncedRemoteChecksum: conflict.remoteProject.ref.contentChecksum }
+            : {}),
           lastSyncedAt: new Date().toISOString(),
           pendingSync: false,
           updatedAt: conflict.remoteProject.envelope.updatedAt,
         },
       }
+      this.dismissedConflictRevisions.delete(conflict.projectId)
       this.activeConflict = null
       this.persistMeta()
       return {
@@ -908,6 +1202,7 @@ export class ProjectSyncManager {
         note: `Branched local edits into ${branched.projectId}`,
       })
       await actions.applyEnvelopeLocally(conflict.remoteProject.envelope, false)
+      const remoteHash = computeProjectContentHash(conflict.remoteProject.envelope)
       this.metaByProject = {
         ...this.metaByProject,
         [conflict.projectId]: {
@@ -916,6 +1211,10 @@ export class ProjectSyncManager {
             ? { remoteFileId: conflict.remoteProject.ref.remoteFileId }
             : {}),
           lastSyncedRevision: conflict.remoteProject.revision,
+          lastSyncedContentHash: remoteHash,
+          ...(conflict.remoteProject.ref.contentChecksum !== undefined
+            ? { lastSyncedRemoteChecksum: conflict.remoteProject.ref.contentChecksum }
+            : {}),
           lastSyncedAt: new Date().toISOString(),
           pendingSync: false,
           updatedAt: conflict.remoteProject.envelope.updatedAt,
@@ -926,6 +1225,7 @@ export class ProjectSyncManager {
           updatedAt: branched.updatedAt,
         },
       }
+      this.dismissedConflictRevisions.delete(conflict.projectId)
       this.activeConflict = null
       this.persistMeta()
       await this.flush(branched.projectId, () => branched)
@@ -936,11 +1236,13 @@ export class ProjectSyncManager {
       }
     }
 
-    // choice === 'recover'
+    // choice === 'recover': suppress re-triggering for this exact remote revision during
+    // background polls until remote advances or the user explicitly chooses Keep Local / Sync now.
     const working = await this.workingStorage.readWorking(conflict.projectId)
     const recoveredEnvelope = working?.envelope ?? conflict.localEnvelope
     await actions.saveLocalBackup(conflict.localEnvelope)
     await actions.applyEnvelopeLocally(recoveredEnvelope, true)
+    this.dismissedConflictRevisions.set(conflict.projectId, conflict.remoteProject.revision)
     this.activeConflict = null
     this.markDirty(conflict.projectId)
     return { outcome: 'recovered', envelope: recoveredEnvelope }
@@ -965,6 +1267,12 @@ export function normalizeCloudSyncMetaMap(
       ...(typeof rec.remoteFileId === 'string' ? { remoteFileId: rec.remoteFileId } : {}),
       ...(typeof rec.lastSyncedRevision === 'string'
         ? { lastSyncedRevision: rec.lastSyncedRevision }
+        : {}),
+      ...(typeof rec.lastSyncedContentHash === 'string'
+        ? { lastSyncedContentHash: rec.lastSyncedContentHash }
+        : {}),
+      ...(typeof rec.lastSyncedRemoteChecksum === 'string'
+        ? { lastSyncedRemoteChecksum: rec.lastSyncedRemoteChecksum }
         : {}),
       ...(typeof rec.lastSyncedAt === 'string' ? { lastSyncedAt: rec.lastSyncedAt } : {}),
       pendingSync: rec.pendingSync === true,

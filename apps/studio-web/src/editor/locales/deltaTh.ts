@@ -1032,6 +1032,10 @@ export const DELTA_TH: Record<DeltaMessageId, string> = {
   'storage.drive.status.accessDenied': 'การเข้าถึง Google Drive ถูกปิดใช้งานหรือปฏิเสธสำหรับโปรเจกต์นี้',
   'storage.drive.status.temporarilyUnavailable': 'Google Drive ไม่พร้อมใช้งานชั่วคราว — งานที่บันทึกไว้ในเครื่องยังคงปลอดภัย',
   'storage.drive.status.authRequired': 'จำเป็นต้องยืนยันสิทธิ์',
+  'storage.drive.status.popupBlockedRefresh':
+    'หน้าต่างลงชื่อเข้าใช้ Google ถูกบล็อก — อนุญาตป๊อปอัปแล้วคลิกเชื่อมต่อใหม่',
+  'storage.drive.status.apiDisabled':
+    'Google Drive API ถูกปิดใช้งานหรือยังไม่ได้ตั้งค่าสำหรับโปรเจกต์นี้ — งานที่บันทึกไว้ในเครื่องยังคงปลอดภัย',
   'storage.drive.signOut': 'ออกจากระบบ',
   'storage.drive.syncNow': 'ซิงค์ตอนนี้',
   'storage.drive.needsSignIn': 'ลงชื่อเข้าใช้ด้วย Google เพื่อซิงค์ผลงานระหว่างอุปกรณ์',

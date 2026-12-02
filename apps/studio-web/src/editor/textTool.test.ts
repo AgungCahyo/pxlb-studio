@@ -1,5 +1,19 @@
 import { describe, expect, it } from 'vitest'
-import { canvasFontShorthand, indexedTextSample } from './pixquareTools'
+import { findCel } from '@pxlb/document'
+import { readRgbaPixel, writeRgbaPixel } from '@pxlb/engine'
+import {
+  compositeDocument,
+  createEditorDocument,
+  hexToRgb,
+  materializeCelForCanvasEdit,
+} from './model'
+import {
+  applyTextCoverageToWorking,
+  canvasFontShorthand,
+  indexedTextSample,
+  renderTextStampPreview,
+  type TextToolParams,
+} from './pixquareTools'
 
 describe('canvasFontShorthand', () => {
   it('leaves generic families unquoted and quotes imported names', () => {
@@ -30,5 +44,135 @@ describe('indexedTextSample', () => {
   it('keeps a transparent destination empty until coverage is strong', () => {
     expect(indexedTextSample(40, true, 128, text, null)).toBeNull()
     expect(indexedTextSample(96, true, 128, text, null)).toEqual(text)
+  })
+})
+
+describe('applyTextCoverageToWorking preview-to-commit parity', () => {
+  const params: TextToolParams = {
+    text: 'HI',
+    fontFamily: 'monospace',
+    fontSize: 8,
+    color: '#e5484d',
+    antiAlias: true,
+    threshold: 128,
+    x: 2,
+    y: 2,
+  }
+
+  function buildSampleCoverage(width: number, height: number): Uint8ClampedArray {
+    const cov = new Uint8ClampedArray(width * height)
+    cov[1 * width + 1] = 255 // full interior glyph pixel
+    cov[1 * width + 2] = 140 // anti-aliased edge >= 96
+    cov[1 * width + 3] = 50 // faint fringe < 96
+    cov[2 * width + 1] = 128 // threshold boundary
+    return cov
+  }
+
+  it('produces identical RGBA preview and committed cel pixels on indexed8 transparent and base layers with selection mask', () => {
+    const { document: indexedDoc } = createEditorDocument(8, 8, 'Indexed', undefined, 'indexed8')
+    const baseLayerId = indexedDoc.rootLayerIds[0]!
+    const upperLayerId = indexedDoc.rootLayerIds[1]!
+    const coverage = buildSampleCoverage(8, 8)
+    const mask = new Uint8Array(64).fill(1)
+    mask[2 * 8 + 1] = 0 // mask out threshold boundary pixel
+
+    for (const layerId of [baseLayerId, upperLayerId]) {
+      const cel = findCel(indexedDoc, layerId, indexedDoc.activeFrameId)!
+      const { working } = materializeCelForCanvasEdit(indexedDoc, cel)
+      const previewRgba = new Uint8ClampedArray(8 * 8 * 4)
+      const isBase = layerId === baseLayerId
+
+      const res = applyTextCoverageToWorking(
+        working,
+        indexedDoc,
+        params,
+        isBase,
+        coverage,
+        mask,
+        previewRgba,
+      )
+      expect(res.changed).toBe(true)
+
+      for (let i = 0; i < 64; i += 1) {
+        const previewA = previewRgba[i * 4 + 3] ?? 0
+        const idx = working.readByte(i)
+        if (previewA > 0) {
+          const hex = res.document.palette.colors[idx]!
+          const rgb = hexToRgb(hex)
+          expect(previewRgba[i * 4]).toBe(rgb.r)
+          expect(previewRgba[i * 4 + 1]).toBe(rgb.g)
+          expect(previewRgba[i * 4 + 2]).toBe(rgb.b)
+          expect(previewA).toBe(255)
+        } else if (!isBase) {
+          expect(idx).toBe(0)
+        }
+      }
+      // Masked pixel must remain untouched in preview
+      expect(previewRgba[(2 * 8 + 1) * 4 + 3]).toBe(0)
+      // Fringe < 96 on empty upper layer must be dropped in both preview and commit
+      if (!isBase) {
+        expect(previewRgba[(1 * 8 + 3) * 4 + 3]).toBe(0)
+        expect(working.readByte(1 * 8 + 3)).toBe(0)
+      }
+    }
+  })
+
+  it('produces identical RGBA preview and committed cel pixels on rgba8 canvas with AA on/off', () => {
+    const { document: rgbaDoc } = createEditorDocument(8, 8, 'RGBA', undefined, 'rgba8')
+    const upperLayerId = rgbaDoc.rootLayerIds[1]!
+    const coverage = buildSampleCoverage(8, 8)
+
+    for (const antiAlias of [false, true]) {
+      const cel = findCel(rgbaDoc, upperLayerId, rgbaDoc.activeFrameId)!
+      const { working } = materializeCelForCanvasEdit(rgbaDoc, cel)
+      writeRgbaPixel(working, 1 * 8 + 1, { r: 17, g: 34, b: 51, a: 255 })
+      const previewRgba = new Uint8ClampedArray(8 * 8 * 4)
+      const res = applyTextCoverageToWorking(
+        working,
+        rgbaDoc,
+        { ...params, antiAlias },
+        false,
+        coverage,
+        null,
+        previewRgba,
+      )
+      expect(res.changed).toBe(true)
+
+      // Empty destination pixel (1, 2) must match working buffer byte-for-byte
+      const pxEmpty = readRgbaPixel(working, 1 * 8 + 2)
+      expect([
+        previewRgba[(1 * 8 + 2) * 4],
+        previewRgba[(1 * 8 + 2) * 4 + 1],
+        previewRgba[(1 * 8 + 2) * 4 + 2],
+        previewRgba[(1 * 8 + 2) * 4 + 3],
+      ]).toEqual([pxEmpty.r, pxEmpty.g, pxEmpty.b, pxEmpty.a])
+
+      // Non-empty opaque destination pixel (1, 1) receives source alpha for associative canvas composite
+      if (!antiAlias) {
+        const pxOpaque = readRgbaPixel(working, 1 * 8 + 1)
+        expect([
+          previewRgba[(1 * 8 + 1) * 4],
+          previewRgba[(1 * 8 + 1) * 4 + 1],
+          previewRgba[(1 * 8 + 1) * 4 + 2],
+          previewRgba[(1 * 8 + 1) * 4 + 3],
+        ]).toEqual([pxOpaque.r, pxOpaque.g, pxOpaque.b, pxOpaque.a])
+      } else {
+        expect(previewRgba[(1 * 8 + 1) * 4 + 3]).toBe(255)
+      }
+    }
+  })
+
+  it('renderTextStampPreview does not mutate the ProjectDocument or palette', () => {
+    const { document: doc } = createEditorDocument(16, 16, 'Immutable', undefined, 'indexed8')
+    const paletteBefore = [...doc.palette.colors]
+    const compositeBefore = compositeDocument(doc, doc.activeFrameId)
+
+    const preview = renderTextStampPreview(doc, doc.rootLayerIds[0]!, params)
+    expect(preview.width).toBe(16)
+    expect(preview.height).toBe(16)
+    expect(preview.originX).toBe(2)
+    expect(preview.originY).toBe(2)
+    expect(doc.palette.colors).toEqual(paletteBefore)
+    expect(compositeDocument(doc, doc.activeFrameId)).toEqual(compositeBefore)
   })
 })

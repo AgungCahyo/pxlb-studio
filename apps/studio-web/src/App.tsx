@@ -351,6 +351,7 @@ export default function App() {
     syncConflict,
     setSyncConflict,
     driveConnectionState,
+    driveConnectionReason,
     driveNeedsAuth,
     driveSigningIn,
     driveUserEmail,
@@ -1761,6 +1762,7 @@ export default function App() {
               storageBackend={storageBackend}
               storageLocation={ws.prefs.storageLocation ?? 'device'}
               driveConnectionState={driveConnectionState}
+              driveConnectionReason={driveConnectionReason}
               driveNeedsAuth={driveNeedsAuth}
               driveUserEmail={driveUserEmail}
               driveSyncStatus={driveSyncStatus}
@@ -1798,6 +1800,7 @@ export default function App() {
               }
               onSignInDrive={() => void handleSignInDrive()}
               onReconnectDrive={() => void handleReconnectDrive()}
+              onSwitchDriveAccount={() => void handleReconnectDrive({ switchAccount: true })}
               onSignOutDrive={() => void handleSignOutDrive()}
               onSyncDriveNow={() => void handleSyncDriveNow()}
             />
@@ -1944,6 +1947,7 @@ export default function App() {
             syncedFileName={syncedFileName}
             timelapseStats={timelapseStats}
             driveConnectionState={driveConnectionState}
+            driveConnectionReason={driveConnectionReason}
             driveNeedsAuth={driveNeedsAuth}
             driveUserEmail={driveUserEmail}
             driveSyncStatus={driveSyncStatus}
@@ -1982,6 +1986,7 @@ export default function App() {
             onSaveProjectCopy={handleSaveProjectCopy}
             onSignInDrive={() => void handleSignInDrive()}
             onReconnectDrive={() => void handleReconnectDrive()}
+            onSwitchDriveAccount={() => void handleReconnectDrive({ switchAccount: true })}
             onSignOutDrive={() => void handleSignOutDrive()}
             onSyncDriveNow={() => void handleSyncDriveNow()}
             onClearPersistedClipboard={clearSavedClipboard}
@@ -2746,6 +2751,7 @@ export default function App() {
           }}
           tool={ws.tool}
           zoom={ws.zoom}
+          renderedZoom={ws.renderedZoom}
           pan={ws.pan}
           canvasRotation={ws.canvasRotation}
           selection={ws.selection}
@@ -2797,6 +2803,7 @@ export default function App() {
           handleImportPxBytes={handleImportPxBytes}
           handleImportSpriteSheet={handleImportSpriteSheet}
           driveConnectionState={driveConnectionState}
+          driveConnectionReason={driveConnectionReason}
           driveNeedsAuth={driveNeedsAuth}
           driveUserEmail={driveUserEmail}
           driveSyncStatus={driveSyncStatus}
@@ -2808,6 +2815,7 @@ export default function App() {
           }
           onSignInDrive={() => void handleSignInDrive()}
           onReconnectDrive={() => void handleReconnectDrive()}
+          onSwitchDriveAccount={() => void handleReconnectDrive({ switchAccount: true })}
           onSignOutDrive={() => void handleSignOutDrive()}
           onSyncDriveNow={() => void handleSyncDriveNow()}
         />

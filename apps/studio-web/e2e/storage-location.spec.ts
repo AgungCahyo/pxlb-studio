@@ -473,3 +473,56 @@ test('GAL-STR-002: Google Drive persistence across reload, silent restoration, a
   // First page should reflect signed-out state via BroadcastChannel
   await expect(page.getByTestId('settings-google-signin')).toBeVisible()
 })
+
+test('rapid local drawing on Drive-backed project never triggers false remote conflict modal', async ({
+  page,
+}) => {
+  await installDriveTestHarness(page, true)
+  // Add artificial upload latency on writeProject to stress overlapping autosave flushes
+  await page.addInitScript(() => {
+    const w = window as unknown as {
+      __pxlbDriveAdapterOverride?: {
+        writeProject: (...args: unknown[]) => Promise<unknown>
+      }
+    }
+    const orig = w.__pxlbDriveAdapterOverride
+    if (!orig) return
+    const origWrite = orig.writeProject.bind(orig)
+    orig.writeProject = async (...args: unknown[]) => {
+      await new Promise((r) => setTimeout(r, 250))
+      return origWrite(...args)
+    }
+  })
+
+  await openEditor(page)
+  await page.getByTestId('settings').click()
+  await page.getByTestId('settings-tab-general').click()
+  await page.getByTestId('settings-storage-drive').click()
+  await page.getByTestId('settings').click()
+
+  // Rapid consecutive strokes spanning autosave debounce window
+  await clickPixel(page, 2, 2)
+  await page.waitForTimeout(150)
+  await clickPixel(page, 3, 2)
+  await page.waitForTimeout(150)
+  await clickPixel(page, 4, 2)
+  await page.waitForTimeout(950)
+  await clickPixel(page, 5, 2)
+  await clickPixel(page, 6, 2)
+
+  // Verify synced remote state eventually contains artwork without any false conflict dialog
+  await expect
+    .poll(async () =>
+      page.evaluate(() => {
+        const w = window as unknown as {
+          __pxlbTestDrive?: { listRemoteIds: () => string[] }
+        }
+        return w.__pxlbTestDrive?.listRemoteIds().length ?? 0
+      }),
+    )
+    .toBeGreaterThan(0)
+
+  await expect(page.getByTestId('cloud-sync-conflict-modal')).toHaveCount(0)
+  await expectPixel(page, 2, 2, [0, 0, 0, 255])
+  await expectPixel(page, 6, 2, [0, 0, 0, 255])
+})
