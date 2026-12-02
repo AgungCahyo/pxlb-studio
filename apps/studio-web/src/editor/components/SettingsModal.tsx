@@ -31,6 +31,34 @@ import {
   type BackupDestination,
 } from '../backups'
 import { resolveEffectiveLayerDockPosition } from '../config/workspaceDefaults'
+import {
+  ALL_BOTTOM_DOCK_PANELS,
+  DEFAULT_GESTURE_WIDTH,
+  DEFAULT_PALETTE_WIDTH,
+  DEFAULT_TIMELINE_HEIGHT,
+  DEFAULT_TIMELINE_WIDTH,
+  GESTURE_WIDTH_MAX,
+  GESTURE_WIDTH_MIN,
+  PALETTE_WIDTH_MAX,
+  PALETTE_WIDTH_MIN,
+  SIDE_DOCK_HEIGHT_MAX,
+  SIDE_DOCK_HEIGHT_MIN,
+  TIMELINE_HEIGHT_MAX,
+  TIMELINE_HEIGHT_MIN,
+  TIMELINE_WIDTH_MAX,
+  TIMELINE_WIDTH_MIN,
+  applyBottomDockPreset,
+  detectBottomDockPreset,
+  moveBottomDockPanelByStep,
+  normalizeBottomDockAlignment,
+  normalizeBottomDockGap,
+  normalizeBottomDockOrder,
+  normalizeTimelineRowPlacement,
+  type BottomDockAlignment,
+  type BottomDockGap,
+  type BottomDockPanelId,
+  type BottomDockRowPlacement,
+} from '../config/bottomDockLayout'
 import { downloadBlob } from '../export'
 import { ICON_NAMES, Icon } from '../icons'
 import {
@@ -144,6 +172,17 @@ export interface WorkspacePreferences {
   readonly pressureDitherEnabled?: boolean
   readonly pressureCurve?: 'linear' | 'soft' | 'firm' | 'custom'
   readonly pressureCurveGamma?: number
+  readonly bottomDockOrder?: readonly BottomDockPanelId[]
+  readonly bottomDockAlignment?: BottomDockAlignment
+  readonly bottomDockGap?: BottomDockGap
+  readonly timelineRowPlacement?: BottomDockRowPlacement
+  readonly gestureDockWidth?: number
+  readonly paletteDockWidth?: number
+  readonly timelineDockWidth?: number
+  readonly gestureDockHeight?: number | null
+  readonly paletteDockHeight?: number | null
+  readonly timelineDockHeight?: number
+  readonly timelineDockHeightCustomized?: boolean
 }
 
 interface SettingsModalProps {
@@ -933,6 +972,272 @@ export function SettingsModal({
                       {!bottomDockActive ? t('settings.expandedWidthTimeline.bottomOnly') : ''}
                     </span>
                   </label>
+                )
+              })()}
+              {(() => {
+                const dockOrder = normalizeBottomDockOrder(prefs.bottomDockOrder)
+                const dockAlignment = normalizeBottomDockAlignment(prefs.bottomDockAlignment)
+                const dockGap = normalizeBottomDockGap(prefs.bottomDockGap)
+                const rowPlacement = normalizeTimelineRowPlacement(prefs.timelineRowPlacement)
+                const activePreset = detectBottomDockPreset(prefs)
+                const bottomDockActive = resolveEffectiveLayerDockPosition(prefs) === 'bottom'
+                const expandedTwoRow = bottomDockActive && Boolean(prefs.expandedWidthTimeline)
+
+                const panelLabel = (id: BottomDockPanelId): string => {
+                  if (id === 'gesture') return t('gesturePanel.title')
+                  if (id === 'palette') return t('palettePanel.title')
+                  return t('timeline.titleFull')
+                }
+
+                const panelVisible = (id: BottomDockPanelId): boolean => {
+                  if (id === 'gesture') return modules.gestureOpen
+                  if (id === 'palette') return modules.paletteOpen
+                  return modules.layersOpen
+                }
+
+                const togglePanelVisible = (id: BottomDockPanelId): void => {
+                  if (id === 'gesture') onToggleModule('gestureOpen', !modules.gestureOpen)
+                  else if (id === 'palette') onToggleModule('paletteOpen', !modules.paletteOpen)
+                  else onToggleModule('layersOpen', !modules.layersOpen)
+                }
+
+                return (
+                  <div className="bottom-dock-customizer" data-testid="bottom-dock-customizer">
+                    <div className="bottom-dock-customizer-head">
+                      <span className="bottom-dock-customizer-title">
+                        {t('bottomDock.sectionTitle')}
+                      </span>
+                      {activePreset === 'custom' ? (
+                        <span className="bottom-dock-custom-tag" data-testid="bottom-dock-custom-tag">
+                          {t('bottomDock.preset.custom')}
+                        </span>
+                      ) : null}
+                      <button
+                        type="button"
+                        className="mini-button"
+                        data-testid="bottom-dock-reset"
+                        onClick={() => onUpdatePrefs(applyBottomDockPreset('default'))}
+                      >
+                        {t('bottomDock.reset')}
+                      </button>
+                    </div>
+                    <p className="panel-note">{t('bottomDock.dragReorderTip')}</p>
+
+                    <div className="bottom-dock-presets" role="group" aria-label={t('bottomDock.presetsAria')}>
+                      {(
+                        [
+                          { id: 'default', label: t('bottomDock.preset.default') },
+                          { id: 'timeline-first', label: t('bottomDock.preset.timelineFirst') },
+                          { id: 'wide-timeline', label: t('bottomDock.preset.wideTimeline') },
+                          { id: 'compact', label: t('bottomDock.preset.compact') },
+                          { id: 'centered', label: t('bottomDock.preset.centered') },
+                        ] as const
+                      ).map((preset) => (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          className={`mini-button ${activePreset === preset.id ? 'active' : ''}`}
+                          data-testid={`bottom-dock-preset-${preset.id}`}
+                          aria-pressed={activePreset === preset.id}
+                          onClick={() => onUpdatePrefs(applyBottomDockPreset(preset.id))}
+                        >
+                          {preset.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="bottom-dock-order-list" data-testid="bottom-dock-order-list">
+                      {dockOrder.map((panelId, idx) => {
+                        const isSideDocked = panelId === 'timeline' && !bottomDockActive
+                        const isOpen = panelVisible(panelId)
+                        return (
+                          <div
+                            key={panelId}
+                            className="bottom-dock-order-row"
+                            data-testid={`bottom-dock-row-${panelId}`}
+                          >
+                            <span className="bottom-dock-order-index tabular">{idx + 1}</span>
+                            <span className="bottom-dock-order-name">
+                              {panelLabel(panelId)}
+                              {isSideDocked ? ` (${t('bottomDock.sideDockedTag')})` : ''}
+                            </span>
+                            <div className="bottom-dock-order-actions">
+                              <button
+                                type="button"
+                                className={`mini-button ${isOpen ? 'active' : ''}`}
+                                data-testid={`dock-toggle-vis-${panelId}`}
+                                aria-pressed={isOpen}
+                                title={t('bottomDock.togglePanelVisibility', {
+                                  panel: panelLabel(panelId),
+                                })}
+                                aria-label={t('bottomDock.togglePanelVisibility', {
+                                  panel: panelLabel(panelId),
+                                })}
+                                onClick={() => togglePanelVisible(panelId)}
+                              >
+                                <Icon name={isOpen ? 'eye' : 'eye-off'} />
+                              </button>
+                              <button
+                                type="button"
+                                className="mini-button"
+                                data-testid={`dock-move-left-${panelId}`}
+                                disabled={idx === 0}
+                                title={t('bottomDock.moveLeftAria', { panel: panelLabel(panelId) })}
+                                aria-label={t('bottomDock.moveLeftAria', { panel: panelLabel(panelId) })}
+                                onClick={() =>
+                                  onUpdatePrefs({
+                                    bottomDockOrder: moveBottomDockPanelByStep(dockOrder, panelId, -1),
+                                  })
+                                }
+                              >
+                                <Icon name="left" />
+                              </button>
+                              <button
+                                type="button"
+                                className="mini-button"
+                                data-testid={`dock-move-right-${panelId}`}
+                                disabled={idx === ALL_BOTTOM_DOCK_PANELS.length - 1}
+                                title={t('bottomDock.moveRightAria', { panel: panelLabel(panelId) })}
+                                aria-label={t('bottomDock.moveRightAria', { panel: panelLabel(panelId) })}
+                                onClick={() =>
+                                  onUpdatePrefs({
+                                    bottomDockOrder: moveBottomDockPanelByStep(dockOrder, panelId, 1),
+                                  })
+                                }
+                              >
+                                <Icon name="right" />
+                              </button>
+                            </div>
+                          </div>
+                        )
+                      })}
+                    </div>
+
+                    <label className="select-row">
+                      <span>{t('bottomDock.alignment')}</span>
+                      <select
+                        data-testid="settings-bottom-dock-alignment"
+                        aria-label={t('bottomDock.alignment')}
+                        value={dockAlignment}
+                        onChange={(e) =>
+                          onUpdatePrefs({
+                            bottomDockAlignment: e.target.value as BottomDockAlignment,
+                          })
+                        }
+                      >
+                        <option value="between-rails">{t('bottomDock.align.betweenRails')}</option>
+                        <option value="full-width">{t('bottomDock.align.fullWidth')}</option>
+                        <option value="centered">{t('bottomDock.align.centered')}</option>
+                      </select>
+                    </label>
+
+                    {expandedTwoRow ? (
+                      <label className="select-row">
+                        <span>{t('bottomDock.timelineRow')}</span>
+                        <select
+                          data-testid="settings-timeline-row-placement"
+                          aria-label={t('bottomDock.timelineRow')}
+                          value={rowPlacement}
+                          onChange={(e) =>
+                            onUpdatePrefs({
+                              timelineRowPlacement: e.target.value as BottomDockRowPlacement,
+                            })
+                          }
+                        >
+                          <option value="bottom-row">{t('bottomDock.timelineRow.bottom')}</option>
+                          <option value="top-row">{t('bottomDock.timelineRow.top')}</option>
+                        </select>
+                      </label>
+                    ) : null}
+
+                    <div className="select-row">
+                      <span>{t('bottomDock.spacing')}</span>
+                      <div className="bottom-dock-gap-group" role="group" aria-label={t('bottomDock.spacing')}>
+                        {([4, 6, 10] as const satisfies readonly BottomDockGap[]).map((gapVal) => (
+                          <button
+                            key={gapVal}
+                            type="button"
+                            className={`mini-button ${dockGap === gapVal ? 'active' : ''}`}
+                            data-testid={`settings-bottom-dock-gap-${gapVal}`}
+                            aria-pressed={dockGap === gapVal}
+                            onClick={() => onUpdatePrefs({ bottomDockGap: gapVal })}
+                          >
+                            {gapVal}px
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="bottom-dock-size-grid">
+                      <label className="bottom-dock-size-field">
+                        <span>{t('bottomDock.gestureWidth')}</span>
+                        <NumericInput
+                          min={GESTURE_WIDTH_MIN}
+                          max={GESTURE_WIDTH_MAX}
+                          aria-label={t('bottomDock.gestureWidth')}
+                          value={prefs.gestureDockWidth ?? DEFAULT_GESTURE_WIDTH}
+                          onCommit={(val) => onUpdatePrefs({ gestureDockWidth: val })}
+                        />
+                      </label>
+                      <label className="bottom-dock-size-field">
+                        <span>{t('bottomDock.gestureHeight')}</span>
+                        <NumericInput
+                          min={SIDE_DOCK_HEIGHT_MIN}
+                          max={SIDE_DOCK_HEIGHT_MAX}
+                          aria-label={t('bottomDock.gestureHeight')}
+                          value={prefs.gestureDockHeight ?? 148}
+                          onCommit={(val) => onUpdatePrefs({ gestureDockHeight: val })}
+                        />
+                      </label>
+                      <label className="bottom-dock-size-field">
+                        <span>{t('bottomDock.paletteWidth')}</span>
+                        <NumericInput
+                          min={PALETTE_WIDTH_MIN}
+                          max={PALETTE_WIDTH_MAX}
+                          aria-label={t('bottomDock.paletteWidth')}
+                          value={prefs.paletteDockWidth ?? DEFAULT_PALETTE_WIDTH}
+                          onCommit={(val) => onUpdatePrefs({ paletteDockWidth: val })}
+                        />
+                      </label>
+                      <label className="bottom-dock-size-field">
+                        <span>{t('bottomDock.paletteHeight')}</span>
+                        <NumericInput
+                          min={SIDE_DOCK_HEIGHT_MIN}
+                          max={SIDE_DOCK_HEIGHT_MAX}
+                          aria-label={t('bottomDock.paletteHeight')}
+                          value={prefs.paletteDockHeight ?? 148}
+                          onCommit={(val) => onUpdatePrefs({ paletteDockHeight: val })}
+                        />
+                      </label>
+                      <label className="bottom-dock-size-field">
+                        <span>{t('bottomDock.timelineHeight')}</span>
+                        <NumericInput
+                          min={TIMELINE_HEIGHT_MIN}
+                          max={TIMELINE_HEIGHT_MAX}
+                          aria-label={t('bottomDock.timelineHeight')}
+                          value={prefs.timelineDockHeight ?? DEFAULT_TIMELINE_HEIGHT}
+                          onCommit={(val) =>
+                            onUpdatePrefs({
+                              timelineDockHeight: val,
+                              timelineDockHeightCustomized: true,
+                            })
+                          }
+                        />
+                      </label>
+                      {dockAlignment === 'centered' && !expandedTwoRow && bottomDockActive ? (
+                        <label className="bottom-dock-size-field">
+                          <span>{t('bottomDock.timelineWidth')}</span>
+                          <NumericInput
+                            min={TIMELINE_WIDTH_MIN}
+                            max={TIMELINE_WIDTH_MAX}
+                            aria-label={t('bottomDock.timelineWidth')}
+                            value={prefs.timelineDockWidth ?? DEFAULT_TIMELINE_WIDTH}
+                            onCommit={(val) => onUpdatePrefs({ timelineDockWidth: val })}
+                          />
+                        </label>
+                      ) : null}
+                    </div>
+                  </div>
                 )
               })()}
               <label className="check-row">

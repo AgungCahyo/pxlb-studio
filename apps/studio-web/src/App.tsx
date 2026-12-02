@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
 import { customThemeStyle } from './editor/themeColors'
 import { customUiFontStyle } from './editor/customFont'
 import { translate, resolveStudioLocale, type MessageId } from './editor/locale'
@@ -29,6 +29,22 @@ import {
   resolveEffectiveLayerDockPosition,
   resolveExpandedWidthTimeline,
 } from './editor/config/workspaceDefaults'
+import {
+  DEFAULT_BOTTOM_DOCK_ORDER,
+  DEFAULT_GESTURE_WIDTH,
+  DEFAULT_PALETTE_WIDTH,
+  DEFAULT_TIMELINE_HEIGHT,
+  DEFAULT_TIMELINE_WIDTH,
+  normalizeBottomDockAlignment,
+  normalizeBottomDockGap,
+  normalizeBottomDockOrder,
+  normalizeTimelineRowPlacement,
+  reorderBottomDockPanels,
+  resolveBottomDockGridColumns,
+  resolveMobileDockOrders,
+  resolveWidthResizeHandleSide,
+  type BottomDockPanelId,
+} from './editor/config/bottomDockLayout'
 import {
   formatPointerCoordinateLabel,
   resolveActiveLayerName,
@@ -967,9 +983,212 @@ export default function App() {
   )
   const effectiveLayerDockPosition = resolveEffectiveLayerDockPosition(ws.prefs)
   const timelineExpandedWidth = resolveExpandedWidthTimeline(ws.prefs)
+  const bottomDockOrder = normalizeBottomDockOrder(ws.prefs.bottomDockOrder)
+  const bottomDockAlignment = normalizeBottomDockAlignment(ws.prefs.bottomDockAlignment)
+  const bottomDockGap = normalizeBottomDockGap(ws.prefs.bottomDockGap)
+  const timelineRowPlacement = normalizeTimelineRowPlacement(ws.prefs.timelineRowPlacement)
+  const bottomDockGridColumns = resolveBottomDockGridColumns({
+    order: bottomDockOrder,
+    layerDockPosition: effectiveLayerDockPosition,
+    expandedWidthTimeline: timelineExpandedWidth,
+    alignment: bottomDockAlignment,
+  })
+  const mobileDockOrders = resolveMobileDockOrders(
+    bottomDockOrder,
+    timelineExpandedWidth,
+    timelineRowPlacement,
+  )
+
+  const bottomDockRef = useRef<HTMLElement | null>(null)
+  const suppressBottomDockClickRef = useRef(false)
+  const bottomDockCleanupRef = useRef<(() => void) | null>(null)
+  const [bottomDockDrag, setBottomDockDrag] = useState<{
+    readonly dragged: BottomDockPanelId
+    readonly target: BottomDockPanelId | null
+    readonly edge: 'before' | 'after' | null
+    readonly rowTarget: 'top-row' | 'bottom-row' | null
+  } | null>(null)
+  const latestBottomDockStateRef = useRef({
+    bottomDockOrder,
+    timelineExpandedWidth,
+    leftHanded: ws.prefs.leftHanded,
+    uiLocale,
+  })
+  latestBottomDockStateRef.current = {
+    bottomDockOrder,
+    timelineExpandedWidth,
+    leftHanded: ws.prefs.leftHanded,
+    uiLocale,
+  }
+
+  useEffect(() => {
+    return () => {
+      bottomDockCleanupRef.current?.()
+    }
+  }, [])
+
+  const startBottomDockHeaderDrag = useCallback(
+    (panelId: BottomDockPanelId, event: ReactPointerEvent<HTMLElement>) => {
+      if (effectiveLayerDockPosition !== 'bottom' && panelId === 'timeline') return
+      if (event.pointerType === 'mouse' && event.button !== 0) return
+      const targetEl = event.target as HTMLElement | null
+      if (targetEl?.closest('button, input, select, textarea, a, label') !== null) return
+
+      bottomDockCleanupRef.current?.()
+      const startX = event.clientX
+      const startY = event.clientY
+      const pointerId = event.pointerId
+      let active = false
+      let currentTarget: BottomDockPanelId | null = null
+      let currentEdge: 'before' | 'after' | null = null
+      let currentRowTarget: 'top-row' | 'bottom-row' | null = null
+
+      const computeHit = (clientX: number, clientY: number) => {
+        const dockEl = bottomDockRef.current
+        if (dockEl === null) return
+        const {
+          timelineExpandedWidth: isTwoRow,
+          leftHanded: isRtl,
+        } = latestBottomDockStateRef.current
+
+        if (isTwoRow && panelId === 'timeline') {
+          const siblingEls = Array.from(
+            dockEl.querySelectorAll<HTMLElement>('[data-dock-panel="gesture"], [data-dock-panel="palette"]'),
+          )
+          const timelineEl = dockEl.querySelector<HTMLElement>('[data-dock-panel="timeline"]')
+          if (siblingEls.length > 0 && timelineEl !== null) {
+            const sibRects = siblingEls.map((el) => el.getBoundingClientRect())
+            const rowMidY =
+              (Math.min(...sibRects.map((r) => r.top)) + Math.max(...sibRects.map((r) => r.bottom))) / 2
+            const tlRect = timelineEl.getBoundingClientRect()
+            const tlMidY = (tlRect.top + tlRect.bottom) / 2
+            const splitY = (rowMidY + tlMidY) / 2
+            currentRowTarget = clientY < splitY ? 'top-row' : 'bottom-row'
+            currentTarget = null
+            currentEdge = null
+            return
+          }
+        }
+
+        const panelEls = Array.from(dockEl.querySelectorAll<HTMLElement>('[data-dock-panel]'))
+        const candidates = panelEls
+          .map((el) => ({
+            id: el.dataset.dockPanel as BottomDockPanelId,
+            rect: el.getBoundingClientRect(),
+          }))
+          .filter((item) => {
+            if (!item.id) return false
+            if (isTwoRow && item.id === 'timeline') return false
+            return true
+          })
+
+        if (candidates.length === 0) return
+
+        let matched = candidates.find(
+          (c) => clientX >= c.rect.left && clientX <= c.rect.right,
+        )
+        if (!matched) {
+          matched = candidates.reduce((best, cand) => {
+            const candDist = Math.abs(clientX - (cand.rect.left + cand.rect.width / 2))
+            const bestDist = Math.abs(clientX - (best.rect.left + best.rect.width / 2))
+            return candDist < bestDist ? cand : best
+          })
+        }
+
+        if (matched.id === panelId) {
+          currentTarget = panelId
+          currentEdge = null
+          currentRowTarget = null
+          return
+        }
+
+        const rightHalf = clientX >= matched.rect.left + matched.rect.width / 2
+        currentTarget = matched.id
+        currentEdge = rightHalf
+          ? isRtl
+            ? 'before'
+            : 'after'
+          : isRtl
+            ? 'after'
+            : 'before'
+        currentRowTarget = null
+      }
+
+      const cleanup = () => {
+        window.removeEventListener('pointermove', onMove)
+        window.removeEventListener('pointerup', onUp)
+        window.removeEventListener('pointercancel', onCancel)
+        bottomDockCleanupRef.current = null
+      }
+
+      const onMove = (moveEvent: PointerEvent) => {
+        if (moveEvent.pointerId !== pointerId) return
+        if (!active) {
+          if (Math.hypot(moveEvent.clientX - startX, moveEvent.clientY - startY) < 6) {
+            return
+          }
+          active = true
+        }
+        computeHit(moveEvent.clientX, moveEvent.clientY)
+        setBottomDockDrag({
+          dragged: panelId,
+          target: currentTarget,
+          edge: currentEdge,
+          rowTarget: currentRowTarget,
+        })
+      }
+
+      const onUp = (upEvent: PointerEvent) => {
+        if (upEvent.pointerId !== pointerId) return
+        cleanup()
+        setBottomDockDrag(null)
+        if (!active) return
+        suppressBottomDockClickRef.current = true
+        window.setTimeout(() => {
+          suppressBottomDockClickRef.current = false
+        }, 120)
+
+        const {
+          bottomDockOrder: latestOrder,
+          uiLocale: loc,
+        } = latestBottomDockStateRef.current
+
+        if (currentRowTarget !== null) {
+          ws.setPrefs((p) => ({
+            ...p,
+            timelineRowPlacement: currentRowTarget!,
+          }))
+          ws.notify(translate(loc, 'bottomDock.reorderedNotify'))
+          return
+        }
+
+        if (currentTarget !== null && currentTarget !== panelId && currentEdge !== null) {
+          const nextOrder = reorderBottomDockPanels(latestOrder, panelId, currentTarget, currentEdge)
+          ws.setPrefs((p) => ({
+            ...p,
+            bottomDockOrder: nextOrder,
+          }))
+          ws.notify(translate(loc, 'bottomDock.reorderedNotify'))
+        }
+      }
+
+      const onCancel = (cancelEvent: PointerEvent) => {
+        if (cancelEvent.pointerId !== pointerId) return
+        cleanup()
+        setBottomDockDrag(null)
+      }
+
+      window.addEventListener('pointermove', onMove)
+      window.addEventListener('pointerup', onUp)
+      window.addEventListener('pointercancel', onCancel)
+      bottomDockCleanupRef.current = cleanup
+    },
+    [effectiveLayerDockPosition, ws],
+  )
 
   const timelinePanelElement = (
     <TimelinePanel
+      key="timeline"
       open={ws.layersOpen}
       documentModel={documentModel}
       activeLayerId={snapshot.activeLayerId}
@@ -985,9 +1204,37 @@ export default function App() {
       indicesStartAtZero={Boolean(ws.prefs.indicesStartAtZero)}
       dockHeight={ws.dockHeight}
       sideWidth={ws.sideDockWidth}
+      centeredWidth={ws.timelineWidth}
+      centeredWidthResizeSide={resolveWidthResizeHandleSide(
+        bottomDockOrder,
+        'timeline',
+        effectiveLayerDockPosition,
+        ws.prefs.leftHanded,
+        timelineExpandedWidth,
+        bottomDockAlignment,
+      )}
+      isDockDragging={bottomDockDrag?.dragged === 'timeline'}
+      dockDropEdge={
+        bottomDockDrag?.target === 'timeline' ? bottomDockDrag.edge : null
+      }
+      onDockHeaderPointerDown={(e) => startBottomDockHeaderDrag('timeline', e)}
       onResizeHeight={(nextHeight) => {
         ws.setDockHeightCustomized(true)
         ws.setDockHeight(nextHeight)
+      }}
+      onCommitResizeHeight={(nextHeight) => {
+        ws.setPrefs((p) => ({
+          ...p,
+          timelineDockHeight: nextHeight,
+          timelineDockHeightCustomized: true,
+        }))
+      }}
+      onResizeCenteredWidth={ws.setTimelineWidth}
+      onCommitResizeCenteredWidth={(nextWidth) => {
+        ws.setPrefs((p) => ({
+          ...p,
+          timelineDockWidth: nextWidth,
+        }))
       }}
       onResizeSideWidth={ws.setSideDockWidth}
       onToggleOpen={() => ws.setLayersOpen((open) => !open)}
@@ -1559,11 +1806,17 @@ export default function App() {
       style={studioRootStyle}
     >
       <div
-        className={`workspace layers-dock-${effectiveLayerDockPosition} ${ws.prefs.layerOnlyPanel ? 'layer-only-mode' : ''} ${timelineExpandedWidth ? 'timeline-expanded-width' : ''} ${ws.contextOpen ? '' : 'no-context'} ${ws.dockHeightCustomized ? 'dock-resized' : ''} ${ws.layersOpen ? '' : 'layers-collapsed'} ${!ws.gestureOpen && !ws.paletteOpen ? 'side-docks-collapsed' : ''}`}
+        className={`workspace layers-dock-${effectiveLayerDockPosition} dock-align-${bottomDockAlignment} timeline-row-${timelineRowPlacement} ${ws.prefs.layerOnlyPanel ? 'layer-only-mode' : ''} ${timelineExpandedWidth ? 'timeline-expanded-width' : ''} ${ws.contextOpen ? '' : 'no-context'} ${ws.dockHeightCustomized ? 'dock-resized' : ''} ${ws.gestureHeight !== null ? 'gesture-height-custom' : ''} ${ws.paletteHeight !== null ? 'palette-height-custom' : ''} ${ws.layersOpen ? '' : 'layers-collapsed'} ${!ws.gestureOpen && !ws.paletteOpen ? 'side-docks-collapsed' : ''}`}
         style={
           {
             '--dock-height': `${ws.dockHeight}px`,
             '--layers-side-width': `${ws.sideDockWidth}px`,
+            ...(ws.gestureHeight !== null
+              ? { '--gesture-effective-height': `${ws.gestureHeight}px` }
+              : {}),
+            ...(ws.paletteHeight !== null
+              ? { '--palette-effective-height': `${ws.paletteHeight}px` }
+              : {}),
           } as CSSProperties
         }
       >
@@ -1712,16 +1965,30 @@ export default function App() {
               ws.setLayersOpen(true)
               ws.setPreviewOpen(true)
               ws.setContextOpen(true)
-              ws.setDockHeight(170)
+              ws.setDockHeight(DEFAULT_TIMELINE_HEIGHT)
               ws.setDockHeightCustomized(false)
               ws.setSideDockWidth(296)
-              ws.setGestureWidth(148)
-              ws.setPaletteWidth(248)
+              ws.setGestureWidth(DEFAULT_GESTURE_WIDTH)
+              ws.setPaletteWidth(DEFAULT_PALETTE_WIDTH)
+              ws.setTimelineWidth(DEFAULT_TIMELINE_WIDTH)
+              ws.setGestureHeight(null)
+              ws.setPaletteHeight(null)
               ws.setPrefs((p) => ({
                 ...p,
                 layerPanelPosition: 'bottom',
                 layerOnlyPanel: false,
                 expandedWidthTimeline: false,
+                bottomDockOrder: [...DEFAULT_BOTTOM_DOCK_ORDER],
+                bottomDockAlignment: 'between-rails',
+                bottomDockGap: 6,
+                timelineRowPlacement: 'bottom-row',
+                gestureDockWidth: DEFAULT_GESTURE_WIDTH,
+                paletteDockWidth: DEFAULT_PALETTE_WIDTH,
+                timelineDockWidth: DEFAULT_TIMELINE_WIDTH,
+                gestureDockHeight: null,
+                paletteDockHeight: null,
+                timelineDockHeight: DEFAULT_TIMELINE_HEIGHT,
+                timelineDockHeightCustomized: false,
               }))
               ws.setNoUiMode(false)
               ws.setResetTick((t) => t + 1)
@@ -2125,73 +2392,145 @@ export default function App() {
         ) : null}
 
         <section
-          className="bottom-dock"
+          ref={bottomDockRef}
+          className={`bottom-dock ${bottomDockDrag ? 'is-reordering' : ''}`}
           aria-label={translate(uiLocale, 'app.dockAria')}
+          data-dock-order={bottomDockOrder.join(',')}
+          data-dock-alignment={bottomDockAlignment}
+          onClickCapture={(e) => {
+            if (suppressBottomDockClickRef.current) {
+              e.stopPropagation()
+              e.preventDefault()
+            }
+          }}
           style={
             {
               '--dock-height': `${ws.dockHeight}px`,
+              '--dock-columns': bottomDockGridColumns,
+              '--dock-gap': `${bottomDockGap}px`,
               '--gesture-width': `${ws.gestureWidth}px`,
               '--palette-width': `${ws.paletteWidth}px`,
+              '--timeline-width': `${ws.timelineWidth}px`,
+              '--gesture-mobile-order': String(mobileDockOrders.gesture),
+              '--palette-mobile-order': String(mobileDockOrders.palette),
+              '--timeline-mobile-order': String(mobileDockOrders.timeline),
             } as CSSProperties
           }
         >
-          <GesturePadPanel
-            open={ws.gestureOpen}
-            config={ws.gestureConfig}
-            width={ws.gestureWidth}
-            onResizeWidth={ws.setGestureWidth}
-            onUpdateConfig={ws.setGestureConfig}
-            onToggleOpen={() => ws.setGestureOpen((open) => !open)}
-            onTriggerAction={runGestureAction}
-          />
-
-          <PalettePanel
-            open={ws.paletteOpen}
-            colors={documentModel.palette.colors}
-            activeColor={ws.activeColor}
-            shadingMode={ws.shadingMode}
-            paletteLocked={ws.paletteLocked}
-            arrangement={documentModel.palette.arrangement}
-            gridColumns={documentModel.palette.columns}
-            layoutSlots={documentModel.palette.layoutSlots}
-            width={ws.paletteWidth}
-            onResizeWidth={ws.setPaletteWidth}
-            onChangeShadingMode={(mode) => {
-              ws.setShadingMode(mode)
-              ws.notify(
-                translate(uiLocale, 'msg.shadingMode', {
-                  mode: translate(uiLocale, SHADING_MODE_MESSAGE_IDS[mode]),
-                }),
+          {bottomDockOrder.map((panelId) => {
+            if (panelId === 'gesture') {
+              return (
+                <GesturePadPanel
+                  key="gesture"
+                  open={ws.gestureOpen}
+                  config={ws.gestureConfig}
+                  width={ws.gestureWidth}
+                  resizeHandleSide={resolveWidthResizeHandleSide(
+                    bottomDockOrder,
+                    'gesture',
+                    effectiveLayerDockPosition,
+                    ws.prefs.leftHanded,
+                    timelineExpandedWidth,
+                    bottomDockAlignment,
+                  )}
+                  height={ws.gestureHeight}
+                  isDockDragging={bottomDockDrag?.dragged === 'gesture'}
+                  dockDropEdge={
+                    bottomDockDrag?.target === 'gesture' ? bottomDockDrag.edge : null
+                  }
+                  onDockHeaderPointerDown={(e) => startBottomDockHeaderDrag('gesture', e)}
+                  onResizeWidth={ws.setGestureWidth}
+                  onCommitResizeWidth={(nextWidth) =>
+                    ws.setPrefs((p) => ({ ...p, gestureDockWidth: nextWidth }))
+                  }
+                  onResizeHeight={ws.setGestureHeight}
+                  onCommitResizeHeight={(nextHeight) =>
+                    ws.setPrefs((p) => ({ ...p, gestureDockHeight: nextHeight }))
+                  }
+                  onUpdateConfig={ws.setGestureConfig}
+                  onToggleOpen={() => ws.setGestureOpen((open) => !open)}
+                  onTriggerAction={runGestureAction}
+                />
               )
-            }}
-            onToggleOpen={() => ws.setPaletteOpen((open) => !open)}
-            onSelectColor={(color) => {
-              ws.selectColor(color)
-              ws.setStatus(
-                translate(uiLocale, 'msg.selectedPaletteColor', { hex: color.toUpperCase() }),
+            }
+            if (panelId === 'palette') {
+              return (
+                <PalettePanel
+                  key="palette"
+                  open={ws.paletteOpen}
+                  colors={documentModel.palette.colors}
+                  activeColor={ws.activeColor}
+                  shadingMode={ws.shadingMode}
+                  paletteLocked={ws.paletteLocked}
+                  arrangement={documentModel.palette.arrangement}
+                  gridColumns={documentModel.palette.columns}
+                  layoutSlots={documentModel.palette.layoutSlots}
+                  width={ws.paletteWidth}
+                  resizeHandleSide={resolveWidthResizeHandleSide(
+                    bottomDockOrder,
+                    'palette',
+                    effectiveLayerDockPosition,
+                    ws.prefs.leftHanded,
+                    timelineExpandedWidth,
+                    bottomDockAlignment,
+                  )}
+                  height={ws.paletteHeight}
+                  isDockDragging={bottomDockDrag?.dragged === 'palette'}
+                  dockDropEdge={
+                    bottomDockDrag?.target === 'palette' ? bottomDockDrag.edge : null
+                  }
+                  onDockHeaderPointerDown={(e) => startBottomDockHeaderDrag('palette', e)}
+                  onResizeWidth={ws.setPaletteWidth}
+                  onCommitResizeWidth={(nextWidth) =>
+                    ws.setPrefs((p) => ({ ...p, paletteDockWidth: nextWidth }))
+                  }
+                  onResizeHeight={ws.setPaletteHeight}
+                  onCommitResizeHeight={(nextHeight) =>
+                    ws.setPrefs((p) => ({ ...p, paletteDockHeight: nextHeight }))
+                  }
+                  onChangeShadingMode={(mode) => {
+                    ws.setShadingMode(mode)
+                    ws.notify(
+                      translate(uiLocale, 'msg.shadingMode', {
+                        mode: translate(uiLocale, SHADING_MODE_MESSAGE_IDS[mode]),
+                      }),
+                    )
+                  }}
+                  onToggleOpen={() => ws.setPaletteOpen((open) => !open)}
+                  onSelectColor={(color) => {
+                    ws.selectColor(color)
+                    ws.setStatus(
+                      translate(uiLocale, 'msg.selectedPaletteColor', { hex: color.toUpperCase() }),
+                    )
+                  }}
+                  onAddActiveColor={handleAddActiveToPalette}
+                  onRemoveColor={handleRemovePaletteColor}
+                  onLoadPreset={handleLoadPalettePreset}
+                  onSortPalette={handleSortPalette}
+                  onAppendColors={handleAppendPaletteColors}
+                  onExportHex={handleExportHexPalette}
+                  onExportPalette={(format) => void handleExportPalette(format)}
+                  onImportPaletteFile={handleImportPaletteFile}
+                  onBatchRemoveColors={handleBatchRemoveColors}
+                  onDragSwatchStart={ws.setDraggedSwatch}
+                  onTogglePaletteLock={() => {
+                    ws.setPaletteLocked((v) => !v)
+                    ws.notify(
+                      translate(
+                        uiLocale,
+                        !ws.paletteLocked ? 'msg.paletteLocked' : 'msg.paletteUnlocked',
+                      ),
+                    )
+                  }}
+                  onReduceColors={handleReducePaletteColors}
+                  onRemoveUnusedColors={handleRemoveUnusedPaletteColors}
+                  onClearPalette={handleClearPalette}
+                  onApplyPlacement={handleApplyPalettePlacement}
+                />
               )
-            }}
-            onAddActiveColor={handleAddActiveToPalette}
-            onRemoveColor={handleRemovePaletteColor}
-            onLoadPreset={handleLoadPalettePreset}
-            onSortPalette={handleSortPalette}
-            onAppendColors={handleAppendPaletteColors}
-            onExportHex={handleExportHexPalette}
-            onExportPalette={(format) => void handleExportPalette(format)}
-            onImportPaletteFile={handleImportPaletteFile}
-            onBatchRemoveColors={handleBatchRemoveColors}
-            onDragSwatchStart={ws.setDraggedSwatch}
-            onTogglePaletteLock={() => {
-              ws.setPaletteLocked((v) => !v)
-              ws.notify(translate(uiLocale, !ws.paletteLocked ? 'msg.paletteLocked' : 'msg.paletteUnlocked'))
-            }}
-            onReduceColors={handleReducePaletteColors}
-            onRemoveUnusedColors={handleRemoveUnusedPaletteColors}
-            onClearPalette={handleClearPalette}
-            onApplyPlacement={handleApplyPalettePlacement}
-          />
-
-          {effectiveLayerDockPosition === 'bottom' ? timelinePanelElement : null}
+            }
+            return effectiveLayerDockPosition === 'bottom' ? timelinePanelElement : null
+          })}
         </section>
 
         {effectiveLayerDockPosition !== 'bottom' ? timelinePanelElement : null}

@@ -6,6 +6,10 @@ import { useStudioText } from '../localeContext'
 import { StudioColorField } from './StudioColorField'
 import { NumericInput } from '../input/NumericInput'
 import {
+  clampBottomDockWidth,
+  clampSideDockHeight,
+} from '../config/bottomDockLayout'
+import {
   PALETTE_PRESETS,
   generateColorRamp,
   rgbToHex,
@@ -732,7 +736,15 @@ interface PalettePanelProps {
   readonly gridColumns?: number | undefined
   readonly layoutSlots?: readonly (string | null)[] | undefined
   readonly width?: number
+  readonly resizeHandleSide?: 'left' | 'right' | null
+  readonly height?: number | null
+  readonly isDockDragging?: boolean
+  readonly dockDropEdge?: 'before' | 'after' | null
+  readonly onDockHeaderPointerDown?: (event: ReactPointerEvent<HTMLElement>) => void
   readonly onResizeWidth?: (width: number) => void
+  readonly onCommitResizeWidth?: (width: number) => void
+  readonly onResizeHeight?: (height: number | null) => void
+  readonly onCommitResizeHeight?: (height: number | null) => void
   readonly onChangeShadingMode: (mode: ShadingMode) => void
   readonly onToggleOpen: () => void
   readonly onSelectColor: (hex: string) => void
@@ -770,7 +782,15 @@ export function PalettePanel({
   gridColumns,
   layoutSlots,
   width = 248,
+  resizeHandleSide = 'right',
+  height = null,
+  isDockDragging = false,
+  dockDropEdge = null,
+  onDockHeaderPointerDown,
   onResizeWidth,
+  onCommitResizeWidth,
+  onResizeHeight,
+  onCommitResizeHeight,
   onChangeShadingMode,
   onToggleOpen,
   onSelectColor,
@@ -812,7 +832,8 @@ export function PalettePanel({
   const [lospecError, setLospecError] = useState<string | null>(null)
   const [reduceTarget, setReduceTarget] = useState(16)
   const hexInputRef = useRef<HTMLInputElement | null>(null)
-  const widthResizeRef = useRef<{ startX: number; origWidth: number } | null>(null)
+  const widthResizeRef = useRef<{ startX: number; origWidth: number; lastWidth: number } | null>(null)
+  const heightResizeRef = useRef<{ startY: number; origHeight: number; lastHeight: number } | null>(null)
   const boardGridRef = useRef<HTMLDivElement | null>(null)
   const suppressBoardClickRef = useRef(false)
   const boardDragRef = useRef<{
@@ -963,14 +984,69 @@ export function PalettePanel({
   }
 
   return (
-    <div className={`palette-section dock-panel ${open ? 'open' : ''}`} data-testid="palette-panel">
+    <div
+      className={`palette-section dock-panel ${open ? 'open' : ''} ${isDockDragging ? 'dock-dragging' : ''} ${dockDropEdge === 'before' ? 'dock-drop-before' : ''} ${dockDropEdge === 'after' ? 'dock-drop-after' : ''}`}
+      data-testid="palette-panel"
+      data-dock-panel="palette"
+      data-custom-height={height !== null ? String(height) : undefined}
+    >
+      {open && onResizeHeight !== undefined ? (
+        <div
+          className="panel-height-handle"
+          data-testid="palette-height-handle"
+          title={t('bottomDock.dragResizePanelHeight')}
+          onPointerDown={(e) => {
+            e.stopPropagation()
+            const rectH =
+              e.currentTarget.closest('.dock-panel')?.getBoundingClientRect().height ?? 148
+            const baseH = height ?? Math.round(rectH)
+            heightResizeRef.current = { startY: e.clientY, origHeight: baseH, lastHeight: baseH }
+            e.currentTarget.setPointerCapture(e.pointerId)
+          }}
+          onPointerMove={(e) => {
+            if (heightResizeRef.current === null) return
+            const nextH = clampSideDockHeight(
+              heightResizeRef.current.origHeight + (heightResizeRef.current.startY - e.clientY),
+            )
+            heightResizeRef.current.lastHeight = nextH
+            onResizeHeight(nextH)
+          }}
+          onPointerUp={(e) => {
+            if (heightResizeRef.current !== null) {
+              onCommitResizeHeight?.(heightResizeRef.current.lastHeight)
+              heightResizeRef.current = null
+            }
+            if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+              e.currentTarget.releasePointerCapture(e.pointerId)
+            }
+          }}
+          onPointerCancel={(e) => {
+            heightResizeRef.current = null
+            if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+              e.currentTarget.releasePointerCapture(e.pointerId)
+            }
+          }}
+          onDoubleClick={(e) => {
+            e.stopPropagation()
+            onResizeHeight(null)
+            onCommitResizeHeight?.(null)
+          }}
+        />
+      ) : null}
       <header
-        className={`dock-head ${!open ? 'dock-head-collapsed' : ''}`}
+        className={`dock-head ${!open ? 'dock-head-collapsed' : ''} ${onDockHeaderPointerDown ? 'dock-reorder-head' : ''}`}
+        title={onDockHeaderPointerDown ? t('bottomDock.dragReorderHint') : undefined}
+        onPointerDown={onDockHeaderPointerDown}
         onClick={() => {
           if (!open) onToggleOpen()
         }}
       >
-        <span>{t('palettePanel.title')}</span>
+        {onDockHeaderPointerDown ? (
+          <span className="dock-drag-grip" aria-hidden="true">
+            <Icon name="grip" />
+          </span>
+        ) : null}
+        <span className="dock-head-title">{t('palettePanel.title')}</span>
         <span className="panel-count" data-testid="palette-count">
           {colors.length}/256
         </span>
@@ -1486,22 +1562,35 @@ export function PalettePanel({
           </button>
         </div>
       ) : null}
-      {open && onResizeWidth !== undefined ? (
+      {open && onResizeWidth !== undefined && resizeHandleSide !== null ? (
         <div
-          className="panel-width-handle"
+          className={`panel-width-handle ${resizeHandleSide === 'left' ? 'panel-width-handle-left' : ''}`}
           title={t('floating.extra.dragResizePaletteTitle')}
           onPointerDown={(e) => {
             e.stopPropagation()
-            widthResizeRef.current = { startX: e.clientX, origWidth: width }
+            widthResizeRef.current = { startX: e.clientX, origWidth: width, lastWidth: width }
             e.currentTarget.setPointerCapture(e.pointerId)
           }}
           onPointerMove={(e) => {
             if (widthResizeRef.current === null) return
-            onResizeWidth(
-              Math.max(180, Math.min(380, widthResizeRef.current.origWidth + e.clientX - widthResizeRef.current.startX)),
-            )
+            const delta =
+              resizeHandleSide === 'left'
+                ? widthResizeRef.current.startX - e.clientX
+                : e.clientX - widthResizeRef.current.startX
+            const nextWidth = clampBottomDockWidth('palette', widthResizeRef.current.origWidth + delta)
+            widthResizeRef.current.lastWidth = nextWidth
+            onResizeWidth(nextWidth)
           }}
           onPointerUp={(e) => {
+            if (widthResizeRef.current !== null) {
+              onCommitResizeWidth?.(widthResizeRef.current.lastWidth)
+              widthResizeRef.current = null
+            }
+            if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+              e.currentTarget.releasePointerCapture(e.pointerId)
+            }
+          }}
+          onPointerCancel={(e) => {
             widthResizeRef.current = null
             if (e.currentTarget.hasPointerCapture(e.pointerId)) {
               e.currentTarget.releasePointerCapture(e.pointerId)
@@ -1793,7 +1882,15 @@ interface GesturePadPanelProps {
   readonly open: boolean
   readonly config: GestureConfig
   readonly width?: number
+  readonly resizeHandleSide?: 'left' | 'right' | null
+  readonly height?: number | null
+  readonly isDockDragging?: boolean
+  readonly dockDropEdge?: 'before' | 'after' | null
+  readonly onDockHeaderPointerDown?: (event: ReactPointerEvent<HTMLElement>) => void
   readonly onResizeWidth?: (width: number) => void
+  readonly onCommitResizeWidth?: (width: number) => void
+  readonly onResizeHeight?: (height: number | null) => void
+  readonly onCommitResizeHeight?: (height: number | null) => void
   readonly onUpdateConfig: (next: GestureConfig) => void
   readonly onToggleOpen: () => void
   readonly onTriggerAction: (action: GestureAction) => void
@@ -1803,7 +1900,15 @@ export function GesturePadPanel({
   open,
   config,
   width = 148,
+  resizeHandleSide = 'right',
+  height = null,
+  isDockDragging = false,
+  dockDropEdge = null,
+  onDockHeaderPointerDown,
   onResizeWidth,
+  onCommitResizeWidth,
+  onResizeHeight,
+  onCommitResizeHeight,
   onUpdateConfig,
   onToggleOpen,
   onTriggerAction,
@@ -1811,7 +1916,8 @@ export function GesturePadPanel({
   const t = useStudioText()
   const [infoOpen, setInfoOpen] = useState(false)
   const swipeOriginRef = useRef<Point | null>(null)
-  const widthResizeRef = useRef<{ startX: number; origWidth: number } | null>(null)
+  const widthResizeRef = useRef<{ startX: number; origWidth: number; lastWidth: number } | null>(null)
+  const heightResizeRef = useRef<{ startY: number; origHeight: number; lastHeight: number } | null>(null)
 
   function handlePointerUp(event: ReactPointerEvent<HTMLDivElement>): void {
     const origin = swipeOriginRef.current
@@ -1828,14 +1934,69 @@ export function GesturePadPanel({
   }
 
   return (
-    <div className={`dock-panel ${open ? 'open' : ''}`} data-testid="gesture-pad">
+    <div
+      className={`dock-panel ${open ? 'open' : ''} ${isDockDragging ? 'dock-dragging' : ''} ${dockDropEdge === 'before' ? 'dock-drop-before' : ''} ${dockDropEdge === 'after' ? 'dock-drop-after' : ''}`}
+      data-testid="gesture-pad"
+      data-dock-panel="gesture"
+      data-custom-height={height !== null ? String(height) : undefined}
+    >
+      {open && onResizeHeight !== undefined ? (
+        <div
+          className="panel-height-handle"
+          data-testid="gesture-height-handle"
+          title={t('bottomDock.dragResizePanelHeight')}
+          onPointerDown={(e) => {
+            e.stopPropagation()
+            const rectH =
+              e.currentTarget.closest('.dock-panel')?.getBoundingClientRect().height ?? 148
+            const baseH = height ?? Math.round(rectH)
+            heightResizeRef.current = { startY: e.clientY, origHeight: baseH, lastHeight: baseH }
+            e.currentTarget.setPointerCapture(e.pointerId)
+          }}
+          onPointerMove={(e) => {
+            if (heightResizeRef.current === null) return
+            const nextH = clampSideDockHeight(
+              heightResizeRef.current.origHeight + (heightResizeRef.current.startY - e.clientY),
+            )
+            heightResizeRef.current.lastHeight = nextH
+            onResizeHeight(nextH)
+          }}
+          onPointerUp={(e) => {
+            if (heightResizeRef.current !== null) {
+              onCommitResizeHeight?.(heightResizeRef.current.lastHeight)
+              heightResizeRef.current = null
+            }
+            if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+              e.currentTarget.releasePointerCapture(e.pointerId)
+            }
+          }}
+          onPointerCancel={(e) => {
+            heightResizeRef.current = null
+            if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+              e.currentTarget.releasePointerCapture(e.pointerId)
+            }
+          }}
+          onDoubleClick={(e) => {
+            e.stopPropagation()
+            onResizeHeight(null)
+            onCommitResizeHeight?.(null)
+          }}
+        />
+      ) : null}
       <header
-        className={`dock-head ${!open ? 'dock-head-collapsed' : ''}`}
+        className={`dock-head ${!open ? 'dock-head-collapsed' : ''} ${onDockHeaderPointerDown ? 'dock-reorder-head' : ''}`}
+        title={onDockHeaderPointerDown ? t('bottomDock.dragReorderHint') : undefined}
+        onPointerDown={onDockHeaderPointerDown}
         onClick={() => {
           if (!open) onToggleOpen()
         }}
       >
-        <span>{t('gesturePanel.title')}</span>
+        {onDockHeaderPointerDown ? (
+          <span className="dock-drag-grip" aria-hidden="true">
+            <Icon name="grip" />
+          </span>
+        ) : null}
+        <span className="dock-head-title">{t('gesturePanel.title')}</span>
         {open ? (
           <button
             type="button"
@@ -1898,22 +2059,35 @@ export function GesturePadPanel({
           </div>
         )
       ) : null}
-      {open && onResizeWidth !== undefined ? (
+      {open && onResizeWidth !== undefined && resizeHandleSide !== null ? (
         <div
-          className="panel-width-handle"
+          className={`panel-width-handle ${resizeHandleSide === 'left' ? 'panel-width-handle-left' : ''}`}
           title={t('floating.extra.dragResizeGestureTitle')}
           onPointerDown={(e) => {
             e.stopPropagation()
-            widthResizeRef.current = { startX: e.clientX, origWidth: width }
+            widthResizeRef.current = { startX: e.clientX, origWidth: width, lastWidth: width }
             e.currentTarget.setPointerCapture(e.pointerId)
           }}
           onPointerMove={(e) => {
             if (widthResizeRef.current === null) return
-            onResizeWidth(
-              Math.max(110, Math.min(260, widthResizeRef.current.origWidth + e.clientX - widthResizeRef.current.startX)),
-            )
+            const delta =
+              resizeHandleSide === 'left'
+                ? widthResizeRef.current.startX - e.clientX
+                : e.clientX - widthResizeRef.current.startX
+            const nextWidth = clampBottomDockWidth('gesture', widthResizeRef.current.origWidth + delta)
+            widthResizeRef.current.lastWidth = nextWidth
+            onResizeWidth(nextWidth)
           }}
           onPointerUp={(e) => {
+            if (widthResizeRef.current !== null) {
+              onCommitResizeWidth?.(widthResizeRef.current.lastWidth)
+              widthResizeRef.current = null
+            }
+            if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+              e.currentTarget.releasePointerCapture(e.pointerId)
+            }
+          }}
+          onPointerCancel={(e) => {
             widthResizeRef.current = null
             if (e.currentTarget.hasPointerCapture(e.pointerId)) {
               e.currentTarget.releasePointerCapture(e.pointerId)

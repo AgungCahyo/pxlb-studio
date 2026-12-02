@@ -9,6 +9,12 @@ import {
   type StrokeSession,
   type TransformSession,
 } from '../config/workspaceDefaults'
+import {
+  DEFAULT_GESTURE_WIDTH,
+  DEFAULT_PALETTE_WIDTH,
+  DEFAULT_TIMELINE_HEIGHT,
+  DEFAULT_TIMELINE_WIDTH,
+} from '../config/bottomDockLayout'
 import { translateActive } from '../locale'
 import type {
   BrushMode,
@@ -148,11 +154,28 @@ export function useToolAndWorkspaceState() {
   const [bookmarkPopover, setBookmarkPopover] = useState<'size' | 'opacity' | null>(null)
   const [sizeBoardOpen, setSizeBoardOpen] = useState(false)
   const [squeezeMenuOpen, setSqueezeMenuOpen] = useState(false)
-  const [dockHeight, setDockHeight] = useState(170)
-  const [dockHeightCustomized, setDockHeightCustomized] = useState(false)
+  const [dockHeight, setDockHeight] = useState(
+    () => prefs.timelineDockHeight ?? DEFAULT_TIMELINE_HEIGHT,
+  )
+  const [dockHeightCustomized, setDockHeightCustomized] = useState(
+    () => prefs.timelineDockHeightCustomized ?? false,
+  )
   const [sideDockWidth, setSideDockWidth] = useState(296)
-  const [gestureWidth, setGestureWidth] = useState(148)
-  const [paletteWidth, setPaletteWidth] = useState(248)
+  const [gestureWidth, setGestureWidth] = useState(
+    () => prefs.gestureDockWidth ?? DEFAULT_GESTURE_WIDTH,
+  )
+  const [paletteWidth, setPaletteWidth] = useState(
+    () => prefs.paletteDockWidth ?? DEFAULT_PALETTE_WIDTH,
+  )
+  const [timelineWidth, setTimelineWidth] = useState(
+    () => prefs.timelineDockWidth ?? DEFAULT_TIMELINE_WIDTH,
+  )
+  const [gestureHeight, setGestureHeight] = useState<number | null>(
+    () => prefs.gestureDockHeight ?? null,
+  )
+  const [paletteHeight, setPaletteHeight] = useState<number | null>(
+    () => prefs.paletteDockHeight ?? null,
+  )
   const [canvasDropActive, setCanvasDropActive] = useState(false)
 
   const [layersOpen, setLayersOpen] = useState(true)
@@ -347,6 +370,23 @@ export function useToolAndWorkspaceState() {
       // Ignore font load errors on corrupted stored fonts
     })
   }, [customUiFont, prefs.uiFontMode])
+  useEffect(() => {
+    setGestureWidth(prefs.gestureDockWidth ?? DEFAULT_GESTURE_WIDTH)
+    setPaletteWidth(prefs.paletteDockWidth ?? DEFAULT_PALETTE_WIDTH)
+    setTimelineWidth(prefs.timelineDockWidth ?? DEFAULT_TIMELINE_WIDTH)
+    setGestureHeight(prefs.gestureDockHeight ?? null)
+    setPaletteHeight(prefs.paletteDockHeight ?? null)
+    setDockHeight(prefs.timelineDockHeight ?? DEFAULT_TIMELINE_HEIGHT)
+    setDockHeightCustomized(prefs.timelineDockHeightCustomized ?? false)
+  }, [
+    prefs.gestureDockWidth,
+    prefs.paletteDockWidth,
+    prefs.timelineDockWidth,
+    prefs.gestureDockHeight,
+    prefs.paletteDockHeight,
+    prefs.timelineDockHeight,
+    prefs.timelineDockHeightCustomized,
+  ])
 
   const notify = useCallback((message: string) => {
     setStatus(message)
@@ -508,6 +548,12 @@ export function useToolAndWorkspaceState() {
     setGestureWidth,
     paletteWidth,
     setPaletteWidth,
+    timelineWidth,
+    setTimelineWidth,
+    gestureHeight,
+    setGestureHeight,
+    paletteHeight,
+    setPaletteHeight,
     canvasDropActive,
     setCanvasDropActive,
     layersOpen,

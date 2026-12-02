@@ -12,6 +12,7 @@ import {
   type TilemapLayerConfig,
 } from '@pxlb/document'
 import { formatDisplayIndex } from '../config/workspaceDefaults'
+import { clampBottomDockWidth, clampTimelineDockHeight } from '../config/bottomDockLayout'
 import { Icon } from '../icons'
 import { useStudioText } from '../localeContext'
 import { NumericInput } from '../input/NumericInput'
@@ -52,7 +53,15 @@ interface TimelinePanelProps {
   readonly indicesStartAtZero?: boolean
   readonly dockHeight?: number
   readonly sideWidth?: number
+  readonly centeredWidth?: number
+  readonly centeredWidthResizeSide?: 'left' | 'right' | null
+  readonly isDockDragging?: boolean
+  readonly dockDropEdge?: 'before' | 'after' | null
+  readonly onDockHeaderPointerDown?: (event: ReactPointerEvent<HTMLElement>) => void
   readonly onResizeHeight?: (height: number) => void
+  readonly onCommitResizeHeight?: (height: number) => void
+  readonly onResizeCenteredWidth?: (width: number) => void
+  readonly onCommitResizeCenteredWidth?: (width: number) => void
   readonly onResizeSideWidth?: (width: number) => void
   readonly onToggleOpen: () => void
   readonly onSelectLayer: (layerId: Id) => void
@@ -287,7 +296,15 @@ export function TimelinePanel({
   indicesStartAtZero = false,
   dockHeight = 170,
   sideWidth = 296,
+  centeredWidth = 460,
+  centeredWidthResizeSide = null,
+  isDockDragging = false,
+  dockDropEdge = null,
+  onDockHeaderPointerDown,
   onResizeHeight,
+  onCommitResizeHeight,
+  onResizeCenteredWidth,
+  onCommitResizeCenteredWidth,
   onResizeSideWidth,
   onToggleOpen,
   onSelectLayer,
@@ -391,7 +408,8 @@ export function TimelinePanel({
   const [timelineDropTarget, setTimelineDropTarget] = useState<'copy' | 'cut' | null>(null)
 
   const lastFrameDragEndedAtRef = useRef(0)
-  const heightResizeRef = useRef<{ startY: number; origHeight: number } | null>(null)
+  const heightResizeRef = useRef<{ startY: number; origHeight: number; lastHeight: number } | null>(null)
+  const centeredWidthResizeRef = useRef<{ startX: number; origWidth: number; lastWidth: number } | null>(null)
   const widthResizeRef = useRef<{ startX: number; origWidth: number } | null>(null)
   const rowDragRef = useRef<{
     pointerId: number
@@ -988,8 +1006,9 @@ export function TimelinePanel({
 
   return (
     <aside
-      className={`layers-panel dock-panel ${dockPosition !== 'bottom' ? `dock-side dock-side-${dockPosition}` : ''} ${layerOnly ? 'layer-only' : ''} ${expandedWidth && dockPosition === 'bottom' ? 'expanded-width' : ''} ${open ? 'open' : ''}`}
+      className={`layers-panel dock-panel ${dockPosition !== 'bottom' ? `dock-side dock-side-${dockPosition}` : ''} ${layerOnly ? 'layer-only' : ''} ${expandedWidth && dockPosition === 'bottom' ? 'expanded-width' : ''} ${open ? 'open' : ''} ${isDockDragging && dockPosition === 'bottom' ? 'dock-dragging' : ''} ${dockPosition === 'bottom' && dockDropEdge === 'before' ? 'dock-drop-before' : ''} ${dockPosition === 'bottom' && dockDropEdge === 'after' ? 'dock-drop-after' : ''}`}
       data-testid="layers-panel"
+      data-dock-panel={dockPosition === 'bottom' ? 'timeline' : undefined}
       data-dock-position={dockPosition}
       data-layer-only={layerOnly ? 'true' : 'false'}
       data-expanded-width={expandedWidth && dockPosition === 'bottom' ? 'true' : 'false'}
@@ -1003,21 +1022,26 @@ export function TimelinePanel({
             e.stopPropagation()
             const panelHeight =
               e.currentTarget.closest('.layers-panel')?.getBoundingClientRect().height ?? 0
+            const baseHeight = panelHeight > 0 ? Math.round(panelHeight) : dockHeight
             heightResizeRef.current = {
               startY: e.clientY,
-              origHeight: panelHeight > 0 ? panelHeight : dockHeight,
+              origHeight: baseHeight,
+              lastHeight: baseHeight,
             }
             e.currentTarget.setPointerCapture(e.pointerId)
           }}
           onPointerMove={(e) => {
             if (heightResizeRef.current === null) return
             const delta = heightResizeRef.current.startY - e.clientY
-            onResizeHeight(
-              Math.max(130, Math.min(440, Math.round(heightResizeRef.current.origHeight + delta))),
-            )
+            const nextH = clampTimelineDockHeight(heightResizeRef.current.origHeight + delta)
+            heightResizeRef.current.lastHeight = nextH
+            onResizeHeight(nextH)
           }}
           onPointerUp={(e) => {
-            heightResizeRef.current = null
+            if (heightResizeRef.current !== null) {
+              onCommitResizeHeight?.(heightResizeRef.current.lastHeight)
+              heightResizeRef.current = null
+            }
             if (e.currentTarget.hasPointerCapture(e.pointerId)) {
               e.currentTarget.releasePointerCapture(e.pointerId)
             }
@@ -1032,11 +1056,58 @@ export function TimelinePanel({
             e.stopPropagation()
             const currentHeight =
               e.currentTarget.closest('.layers-panel')?.getBoundingClientRect().height ?? dockHeight
-            onResizeHeight(currentHeight >= 240 ? 170 : 280)
+            const toggled = currentHeight >= 240 ? 170 : 280
+            onResizeHeight(toggled)
+            onCommitResizeHeight?.(toggled)
           }}
         >
           <span className="dock-grip-bar" aria-hidden="true" />
         </div>
+      ) : null}
+
+      {dockPosition === 'bottom' && open && onResizeCenteredWidth !== undefined && centeredWidthResizeSide !== null ? (
+        <div
+          className={`panel-width-handle ${centeredWidthResizeSide === 'left' ? 'panel-width-handle-left' : ''}`}
+          data-testid="timeline-centered-width-handle"
+          title={t('timeline.extra.dragResizeWidthTitle')}
+          onPointerDown={(e) => {
+            e.stopPropagation()
+            centeredWidthResizeRef.current = {
+              startX: e.clientX,
+              origWidth: centeredWidth,
+              lastWidth: centeredWidth,
+            }
+            e.currentTarget.setPointerCapture(e.pointerId)
+          }}
+          onPointerMove={(e) => {
+            if (centeredWidthResizeRef.current === null) return
+            const delta =
+              centeredWidthResizeSide === 'left'
+                ? centeredWidthResizeRef.current.startX - e.clientX
+                : e.clientX - centeredWidthResizeRef.current.startX
+            const nextW = clampBottomDockWidth(
+              'timeline',
+              centeredWidthResizeRef.current.origWidth + delta,
+            )
+            centeredWidthResizeRef.current.lastWidth = nextW
+            onResizeCenteredWidth(nextW)
+          }}
+          onPointerUp={(e) => {
+            if (centeredWidthResizeRef.current !== null) {
+              onCommitResizeCenteredWidth?.(centeredWidthResizeRef.current.lastWidth)
+              centeredWidthResizeRef.current = null
+            }
+            if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+              e.currentTarget.releasePointerCapture(e.pointerId)
+            }
+          }}
+          onPointerCancel={(e) => {
+            centeredWidthResizeRef.current = null
+            if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+              e.currentTarget.releasePointerCapture(e.pointerId)
+            }
+          }}
+        />
       ) : null}
 
       {dockPosition !== 'bottom' && open && onResizeSideWidth !== undefined ? (
@@ -1084,12 +1155,19 @@ export function TimelinePanel({
       ) : null}
 
       <header
-        className={`dock-head ${!open ? 'dock-head-collapsed' : ''}`}
+        className={`dock-head ${!open ? 'dock-head-collapsed' : ''} ${dockPosition === 'bottom' && onDockHeaderPointerDown ? 'dock-reorder-head' : ''}`}
+        title={dockPosition === 'bottom' && onDockHeaderPointerDown ? t('bottomDock.dragReorderHint') : undefined}
+        onPointerDown={dockPosition === 'bottom' ? onDockHeaderPointerDown : undefined}
         onClick={() => {
           if (!open) onToggleOpen()
         }}
       >
-        <span>{layerOnly ? t('timeline.titleLayers') : t('timeline.titleFull')}</span>
+        {dockPosition === 'bottom' && onDockHeaderPointerDown ? (
+          <span className="dock-drag-grip" aria-hidden="true">
+            <Icon name="grip" />
+          </span>
+        ) : null}
+        <span className="dock-head-title">{layerOnly ? t('timeline.titleLayers') : t('timeline.titleFull')}</span>
         <span className="panel-count" data-testid="layer-count">
           {documentModel.rootLayerIds.length}
         </span>

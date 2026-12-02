@@ -34,6 +34,16 @@ import { normalizeIconPackMode } from '../iconPacks'
 import { normalizeUiFontMode } from '../customFont'
 import { normalizeTimelapseEnabled } from '../timelapseStorage'
 import { normalizeStorageLocation } from '../storage/storageContracts'
+import {
+  bottomDockOrdersEqual,
+  clampBottomDockWidth,
+  clampSideDockHeight,
+  clampTimelineDockHeight,
+  normalizeBottomDockAlignment,
+  normalizeBottomDockGap,
+  normalizeBottomDockOrder,
+  normalizeTimelineRowPlacement,
+} from './bottomDockLayout'
 import type { IconName } from '../icons'
 import type {
   BrushMode,
@@ -307,6 +317,78 @@ export function normalizeWorkspacePrefs(prefs: WorkspacePreferences): WorkspaceP
   const sameTimelapseEnabled = normalizedTimelapseEnabled === (prefs.timelapseEnabled ?? true)
   const normalizedStorageLocation = normalizeStorageLocation(prefs.storageLocation)
   const sameStorageLocation = normalizedStorageLocation === (prefs.storageLocation ?? 'device')
+
+  const hasBottomOrder = prefs.bottomDockOrder !== undefined
+  const normalizedBottomOrder = hasBottomOrder ? normalizeBottomDockOrder(prefs.bottomDockOrder) : undefined
+  const sameBottomOrder =
+    !hasBottomOrder ||
+    (Array.isArray(prefs.bottomDockOrder) &&
+      bottomDockOrdersEqual(prefs.bottomDockOrder, normalizedBottomOrder!))
+
+  const hasBottomAlignment = prefs.bottomDockAlignment !== undefined
+  const normalizedBottomAlignment = hasBottomAlignment
+    ? normalizeBottomDockAlignment(prefs.bottomDockAlignment)
+    : undefined
+  const sameBottomAlignment = !hasBottomAlignment || normalizedBottomAlignment === prefs.bottomDockAlignment
+
+  const hasBottomGap = prefs.bottomDockGap !== undefined
+  const normalizedBottomGap = hasBottomGap ? normalizeBottomDockGap(prefs.bottomDockGap) : undefined
+  const sameBottomGap = !hasBottomGap || normalizedBottomGap === prefs.bottomDockGap
+
+  const hasTimelineRow = prefs.timelineRowPlacement !== undefined
+  const normalizedTimelineRow = hasTimelineRow
+    ? normalizeTimelineRowPlacement(prefs.timelineRowPlacement)
+    : undefined
+  const sameTimelineRow = !hasTimelineRow || normalizedTimelineRow === prefs.timelineRowPlacement
+
+  const hasGestureWidth = prefs.gestureDockWidth !== undefined
+  const normalizedGestureWidth = hasGestureWidth
+    ? clampBottomDockWidth('gesture', prefs.gestureDockWidth!)
+    : undefined
+  const sameGestureWidth = !hasGestureWidth || normalizedGestureWidth === prefs.gestureDockWidth
+
+  const hasPaletteWidth = prefs.paletteDockWidth !== undefined
+  const normalizedPaletteWidth = hasPaletteWidth
+    ? clampBottomDockWidth('palette', prefs.paletteDockWidth!)
+    : undefined
+  const samePaletteWidth = !hasPaletteWidth || normalizedPaletteWidth === prefs.paletteDockWidth
+
+  const hasTimelineWidth = prefs.timelineDockWidth !== undefined
+  const normalizedTimelineWidth = hasTimelineWidth
+    ? clampBottomDockWidth('timeline', prefs.timelineDockWidth!)
+    : undefined
+  const sameTimelineWidth = !hasTimelineWidth || normalizedTimelineWidth === prefs.timelineDockWidth
+
+  const hasGestureHeight = prefs.gestureDockHeight !== undefined && prefs.gestureDockHeight !== null
+  const normalizedGestureHeight =
+    prefs.gestureDockHeight === null
+      ? null
+      : hasGestureHeight
+        ? clampSideDockHeight(prefs.gestureDockHeight!)
+        : undefined
+  const sameGestureHeight =
+    prefs.gestureDockHeight === undefined ||
+    prefs.gestureDockHeight === null ||
+    normalizedGestureHeight === prefs.gestureDockHeight
+
+  const hasPaletteHeight = prefs.paletteDockHeight !== undefined && prefs.paletteDockHeight !== null
+  const normalizedPaletteHeight =
+    prefs.paletteDockHeight === null
+      ? null
+      : hasPaletteHeight
+        ? clampSideDockHeight(prefs.paletteDockHeight!)
+        : undefined
+  const samePaletteHeight =
+    prefs.paletteDockHeight === undefined ||
+    prefs.paletteDockHeight === null ||
+    normalizedPaletteHeight === prefs.paletteDockHeight
+
+  const hasTimelineHeight = prefs.timelineDockHeight !== undefined
+  const normalizedTimelineHeight = hasTimelineHeight
+    ? clampTimelineDockHeight(prefs.timelineDockHeight!)
+    : undefined
+  const sameTimelineHeight = !hasTimelineHeight || normalizedTimelineHeight === prefs.timelineDockHeight
+
   const currentShortcuts = prefs.keyboardShortcuts ?? {}
   const sameShortcuts =
     Object.keys(normalizedShortcuts).length === Object.keys(currentShortcuts).length &&
@@ -326,6 +408,16 @@ export function normalizeWorkspacePrefs(prefs: WorkspacePreferences): WorkspaceP
     sameBackup &&
     sameTimelapseEnabled &&
     sameStorageLocation &&
+    sameBottomOrder &&
+    sameBottomAlignment &&
+    sameBottomGap &&
+    sameTimelineRow &&
+    sameGestureWidth &&
+    samePaletteWidth &&
+    sameTimelineWidth &&
+    sameGestureHeight &&
+    samePaletteHeight &&
+    sameTimelineHeight &&
     !themeChanged &&
     !colorsChanged &&
     !languageChanged &&
@@ -349,6 +441,18 @@ export function normalizeWorkspacePrefs(prefs: WorkspacePreferences): WorkspaceP
     ...(uiFontModeChanged && normalizedUiFontMode !== undefined
       ? { uiFontMode: normalizedUiFontMode }
       : {}),
+    ...(normalizedBottomOrder !== undefined ? { bottomDockOrder: normalizedBottomOrder } : {}),
+    ...(normalizedBottomAlignment !== undefined
+      ? { bottomDockAlignment: normalizedBottomAlignment }
+      : {}),
+    ...(normalizedBottomGap !== undefined ? { bottomDockGap: normalizedBottomGap } : {}),
+    ...(normalizedTimelineRow !== undefined ? { timelineRowPlacement: normalizedTimelineRow } : {}),
+    ...(normalizedGestureWidth !== undefined ? { gestureDockWidth: normalizedGestureWidth } : {}),
+    ...(normalizedPaletteWidth !== undefined ? { paletteDockWidth: normalizedPaletteWidth } : {}),
+    ...(normalizedTimelineWidth !== undefined ? { timelineDockWidth: normalizedTimelineWidth } : {}),
+    ...(normalizedGestureHeight !== undefined ? { gestureDockHeight: normalizedGestureHeight } : {}),
+    ...(normalizedPaletteHeight !== undefined ? { paletteDockHeight: normalizedPaletteHeight } : {}),
+    ...(normalizedTimelineHeight !== undefined ? { timelineDockHeight: normalizedTimelineHeight } : {}),
     layerPanelPosition: normalizedPos,
     layerOnlyPanel: normalizedLayerOnly,
     expandedWidthTimeline: normalizedExpandedWidth,
