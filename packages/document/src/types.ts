@@ -223,11 +223,47 @@ export interface ArtworkStats {
 export type ThreeDOutputMode = 'extruded' | 'layered' | 'voxels'
 export type ThreeDMaterialFinish = 'matte' | 'satin' | 'gloss' | 'metallic'
 
+export type BevelMode = 'pixel' | 'smooth'
+export type BevelProfile = 'chamfer' | 'rounded' | 'concave' | 'convex' | 'custom'
+export type BevelLevelPreset = 'single' | 'double' | 'triple' | 'custom'
+export type BevelPreviewQuality = 'draft' | 'balanced' | 'high'
+export type BevelTransitionShape = 'linear' | 'ease-in' | 'ease-out' | 'ease-in-out' | 'step'
+
+export interface BevelCurvePoint {
+  readonly t: number
+  readonly depth: number
+}
+
+export interface BevelLevelConfig {
+  readonly id?: string
+  readonly width: number
+  readonly depth: number
+  readonly profile: BevelProfile
+  readonly transition: BevelTransitionShape
+  readonly segments?: number
+}
+
+export interface BevelSettings {
+  readonly enabled: boolean
+  readonly mode: BevelMode
+  readonly levelPreset: BevelLevelPreset
+  readonly levelCount: number
+  readonly width: number
+  readonly depth: number
+  readonly segments: number
+  readonly profile: BevelProfile
+  readonly transition: BevelTransitionShape
+  readonly levels: readonly BevelLevelConfig[]
+  readonly customCurve?: readonly BevelCurvePoint[]
+  readonly previewQuality: BevelPreviewQuality
+}
+
 export interface Project3DSettings {
   readonly mode: ThreeDOutputMode
   readonly extrusionDepth: number
   readonly layerSpacing: number
   readonly bevel: boolean
+  readonly bevelSettings?: BevelSettings
   readonly finish: ThreeDMaterialFinish
   readonly roughness: number
   readonly metalness: number

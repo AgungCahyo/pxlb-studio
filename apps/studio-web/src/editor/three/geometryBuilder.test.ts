@@ -362,3 +362,466 @@ describe('PXLB 2D-to-3D Greedy Meshing Geometry Engine', () => {
     disposeObject3D(v64)
   })
 })
+
+import { deserializeDocument, serializeDocument } from '../persistence'
+import { compileBevelProfileSteps, computePixelLInfField } from './bevel'
+import { CUSTOM_CURVE_TEMPLATES, DEFAULT_BEVEL_SETTINGS, normalizeBevelSettings, normalizeProject3DSettings } from './settings'
+import { projectSettingsToGenerationOptions } from './geometryBuilder'
+
+function makeRingWithHolePixels(dim = 16): Uint8ClampedArray {
+  const pixels = new Uint8ClampedArray(dim * dim * 4)
+  for (let y = 2; y <= 13; y += 1) {
+    for (let x = 2; x <= 13; x += 1) {
+      if (x >= 6 && x <= 9 && y >= 6 && y <= 9) continue // 4x4 interior hole
+      const i = (y * dim + x) * 4
+      pixels[i] = x < 8 ? 62 : 229
+      pixels[i + 1] = 130
+      pixels[i + 2] = 220
+      pixels[i + 3] = 255
+    }
+  }
+  return pixels
+}
+
+function collectMeshGeometryReport(group: THREE.Object3D) {
+  let minZ = Infinity
+  let maxZ = -Infinity
+  let minX = Infinity
+  let maxX = -Infinity
+  let minArea = Infinity
+  let nanCount = 0
+  let badNormalLenCount = 0
+  const zSet = new Set<number>()
+  const uniqueColors = new Set<string>()
+  const sampleNormals: Array<[number, number, number]> = []
+
+  group.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh)) return
+    const pos = obj.geometry.getAttribute('position') as THREE.BufferAttribute
+    const norm = obj.geometry.getAttribute('normal') as THREE.BufferAttribute
+    const col = obj.geometry.getAttribute('color') as THREE.BufferAttribute
+    const idx = obj.geometry.getIndex()
+    if (!pos || !norm) return
+
+    for (let i = 0; i < pos.count; i += 1) {
+      const x = pos.getX(i)
+      const y = pos.getY(i)
+      const z = pos.getZ(i)
+      const nx = norm.getX(i)
+      const ny = norm.getY(i)
+      const nz = norm.getZ(i)
+      if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) nanCount += 1
+      if (!Number.isFinite(nx) || !Number.isFinite(ny) || !Number.isFinite(nz)) nanCount += 1
+      const nLen = Math.hypot(nx, ny, nz)
+      if (Math.abs(nLen - 1) > 1e-2) badNormalLenCount += 1
+      if (x < minX) minX = x
+      if (x > maxX) maxX = x
+      if (z < minZ) minZ = z
+      if (z > maxZ) maxZ = z
+      zSet.add(Math.round(z * 1e4) / 1e4)
+      if (col) {
+        uniqueColors.add(
+          `${Math.round(col.getX(i) * 100)},${Math.round(col.getY(i) * 100)},${Math.round(col.getZ(i) * 100)}`,
+        )
+      }
+      if (sampleNormals.length < 4000) {
+        sampleNormals.push([nx, ny, nz])
+      }
+    }
+
+    const triCount = idx ? Math.floor(idx.count / 3) : Math.floor(pos.count / 3)
+    const a = new THREE.Vector3()
+    const b = new THREE.Vector3()
+    const c = new THREE.Vector3()
+    const ab = new THREE.Vector3()
+    const ac = new THREE.Vector3()
+    const cross = new THREE.Vector3()
+    for (let t = 0; t < triCount; t += 1) {
+      const i0 = idx ? idx.getX(t * 3) : t * 3
+      const i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1
+      const i2 = idx ? idx.getX(t * 3 + 2) : t * 3 + 2
+      a.fromBufferAttribute(pos, i0)
+      b.fromBufferAttribute(pos, i1)
+      c.fromBufferAttribute(pos, i2)
+      ab.subVectors(b, a)
+      ac.subVectors(c, a)
+      cross.crossVectors(ab, ac)
+      const area = cross.length() * 0.5
+      if (area < minArea) minArea = area
+    }
+  })
+
+  return {
+    minX,
+    maxX,
+    minZ,
+    maxZ,
+    minArea,
+    nanCount,
+    badNormalLenCount,
+    distinctZCount: zSet.size,
+    uniqueColorCount: uniqueColors.size,
+    sampleNormals,
+  }
+}
+
+describe('PXLB Multi-Level Bevel Geometry System', () => {
+  it('generates progressively richer geometric transitions across Single, Double, Triple, and Custom levels', () => {
+    const pixels = make16x16HeartPixels()
+
+    const single = buildPixelArt3DModel(pixels, 16, 16, {
+      ...DEFAULT_OPTS,
+      bevel: true,
+      bevelSettings: normalizeBevelSettings({
+        enabled: true,
+        mode: 'pixel',
+        levelPreset: 'single',
+        profile: 'chamfer',
+        width: 1.2,
+        depth: 0.48,
+        segments: 1,
+      }),
+    })
+    const double = buildPixelArt3DModel(pixels, 16, 16, {
+      ...DEFAULT_OPTS,
+      bevel: true,
+      bevelSettings: normalizeBevelSettings({
+        enabled: true,
+        mode: 'pixel',
+        levelPreset: 'double',
+        profile: 'chamfer',
+        width: 1.2,
+        depth: 0.48,
+        segments: 1,
+      }),
+    })
+    const triple = buildPixelArt3DModel(pixels, 16, 16, {
+      ...DEFAULT_OPTS,
+      bevel: true,
+      bevelSettings: normalizeBevelSettings({
+        enabled: true,
+        mode: 'pixel',
+        levelPreset: 'triple',
+        profile: 'chamfer',
+        width: 1.2,
+        depth: 0.48,
+        segments: 1,
+      }),
+    })
+    const custom4 = buildPixelArt3DModel(pixels, 16, 16, {
+      ...DEFAULT_OPTS,
+      bevel: true,
+      bevelSettings: normalizeBevelSettings({
+        enabled: true,
+        mode: 'pixel',
+        levelPreset: 'custom',
+        width: 1.2,
+        depth: 0.48,
+        levels: [
+          { id: 'l1', width: 0.4, depth: 0.3, profile: 'chamfer', transition: 'linear', segments: 1 },
+          { id: 'l2', width: 0.5, depth: 0.3, profile: 'chamfer', transition: 'step', segments: 1 },
+          { id: 'l3', width: 0.5, depth: 0.2, profile: 'convex', transition: 'ease-out', segments: 2 },
+          { id: 'l4', width: 0.6, depth: 0.2, profile: 'chamfer', transition: 'linear', segments: 1 },
+        ],
+      }),
+    })
+
+    const s1 = inspectModelGeometryStats(single, pixels)
+    const s2 = inspectModelGeometryStats(double, pixels)
+    const s3 = inspectModelGeometryStats(triple, pixels)
+    const s4 = inspectModelGeometryStats(custom4, pixels)
+
+    expect(s1.triangleCount).toBeGreaterThan(200)
+    expect(s2.triangleCount).toBeGreaterThan(s1.triangleCount)
+    expect(s3.triangleCount).toBeGreaterThan(s2.triangleCount)
+    expect(s4.triangleCount).toBeGreaterThan(s3.triangleCount)
+
+    const r1 = collectMeshGeometryReport(single)
+    const r3 = collectMeshGeometryReport(triple)
+    expect(r3.distinctZCount).toBeGreaterThan(r1.distinctZCount)
+    expect(r1.nanCount).toBe(0)
+    expect(r3.nanCount).toBe(0)
+    expect(r3.minArea).toBeGreaterThan(0)
+
+    disposeObject3D(single)
+    disposeObject3D(double)
+    disposeObject3D(triple)
+    disposeObject3D(custom4)
+  })
+
+  it('produces geometrically distinct Chamfer, Rounded, Concave, Convex, and Custom profile silhouettes', () => {
+    const sampleMidZ = (profile: 'chamfer' | 'rounded' | 'concave' | 'convex' | 'custom', customCurve = CUSTOM_CURVE_TEMPLATES.ridge) => {
+      const compiled = compileBevelProfileSteps(
+        normalizeBevelSettings({
+          enabled: true,
+          mode: 'smooth',
+          levelPreset: 'single',
+          profile,
+          width: 1.0,
+          depth: 0.6,
+          segments: 8,
+          previewQuality: 'high',
+          customCurve,
+        }),
+        4.0,
+        true,
+      )
+      const mid = compiled.steps[Math.floor(compiled.steps.length / 2)]!
+      return { compiled, mid }
+    }
+
+    const chamfer = sampleMidZ('chamfer')
+    const rounded = sampleMidZ('rounded')
+    const convex = sampleMidZ('convex')
+    const concave = sampleMidZ('concave')
+    const customRidge = sampleMidZ('custom', CUSTOM_CURVE_TEMPLATES.ridge)
+
+    // Convex bulges further out (+Z) than straight Chamfer; Concave scoops inward (-Z)
+    expect(convex.mid.zFraction).toBeGreaterThan(chamfer.mid.zFraction + 0.05)
+    expect(concave.mid.zFraction).toBeLessThan(chamfer.mid.zFraction - 0.05)
+    expect(rounded.mid.zFraction).toBeGreaterThan(chamfer.mid.zFraction)
+    // Ridge peaks cleanly in the middle near 0.90 of depth drop
+    expect(customRidge.mid.zFraction).toBeGreaterThan(chamfer.mid.zFraction)
+
+    // Verify full 3D models built with each profile differ structurally in triangle segmentation & Z relief
+    const pixels = make16x16HeartPixels()
+    const mChamfer = buildPixelArt3DModel(pixels, 16, 16, {
+      ...DEFAULT_OPTS,
+      bevel: true,
+      bevelSettings: normalizeBevelSettings({ mode: 'smooth', profile: 'chamfer', levelPreset: 'single', segments: 1 }),
+    })
+    const mRounded = buildPixelArt3DModel(pixels, 16, 16, {
+      ...DEFAULT_OPTS,
+      bevel: true,
+      bevelSettings: normalizeBevelSettings({ mode: 'smooth', profile: 'rounded', levelPreset: 'single', segments: 6 }),
+    })
+    const mConvex = buildPixelArt3DModel(pixels, 16, 16, {
+      ...DEFAULT_OPTS,
+      bevel: true,
+      bevelSettings: normalizeBevelSettings({ mode: 'smooth', profile: 'convex', levelPreset: 'single', segments: 6 }),
+    })
+    expect(inspectModelGeometryStats(mRounded).triangleCount).toBeGreaterThan(
+      inspectModelGeometryStats(mChamfer).triangleCount,
+    )
+    expect(collectMeshGeometryReport(mRounded).distinctZCount).toBeGreaterThan(
+      collectMeshGeometryReport(mChamfer).distinctZCount,
+    )
+    expect(collectMeshGeometryReport(mConvex).nanCount).toBe(0)
+
+    disposeObject3D(mChamfer)
+    disposeObject3D(mRounded)
+    disposeObject3D(mConvex)
+  })
+
+  it('distinguishes Pixel Bevel (crisp flat normals, sharp edges) from Smooth Bevel (smooth normals across rings, unblended colors)', () => {
+    const pixels = make16x16HeartPixels()
+    const pixelBevel = buildPixelArt3DModel(pixels, 16, 16, {
+      ...DEFAULT_OPTS,
+      bevel: true,
+      bevelSettings: normalizeBevelSettings({
+        enabled: true,
+        mode: 'pixel',
+        levelPreset: 'double',
+        profile: 'rounded',
+        segments: 3,
+      }),
+    })
+    const smoothBevel = buildPixelArt3DModel(pixels, 16, 16, {
+      ...DEFAULT_OPTS,
+      bevel: true,
+      bevelSettings: normalizeBevelSettings({
+        enabled: true,
+        mode: 'smooth',
+        levelPreset: 'double',
+        profile: 'rounded',
+        segments: 8,
+        previewQuality: 'high',
+      }),
+    })
+
+    const rPixel = collectMeshGeometryReport(pixelBevel)
+    const rSmooth = collectMeshGeometryReport(smoothBevel)
+
+    // Smooth mode produces higher mesh segmentation than crisp Pixel mode
+    expect(inspectModelGeometryStats(smoothBevel).triangleCount).toBeGreaterThan(
+      inspectModelGeometryStats(pixelBevel).triangleCount,
+    )
+
+    // Vertex colors must never bleed across pixel boundaries in either mode
+    expect(rPixel.uniqueColorCount).toBe(3)
+    expect(rSmooth.uniqueColorCount).toBe(3)
+    expect(rSmooth.badNormalLenCount).toBe(0)
+
+    // Check smooth mode preserves crisp 90-deg horizontal silhouette skirts (|nz| < 0.01) while smoothing intermediate normals
+    const mesh = smoothBevel.children[0] as THREE.Mesh
+    const normAttr = mesh.geometry.getAttribute('normal') as THREE.BufferAttribute
+    let pureHorizontalSkirtCount = 0
+    for (let i = 0; i < normAttr.count; i += 1) {
+      const nz = Math.abs(normAttr.getZ(i))
+      if (nz < 0.01) pureHorizontalSkirtCount += 1
+    }
+    expect(pureHorizontalSkirtCount).toBeGreaterThan(0)
+
+    // Check Pixel mode normals are strictly flat per triangle (all 3 vertices of each triangle have identical normal)
+    const pixMesh = pixelBevel.children[0] as THREE.Mesh
+    const pixNorm = pixMesh.geometry.getAttribute('normal') as THREE.BufferAttribute
+    const pixIdx = pixMesh.geometry.getIndex()!
+    for (let t = 0; t < Math.min(200, pixIdx.count / 3); t += 1) {
+      const a = pixIdx.getX(t * 3)
+      const b = pixIdx.getX(t * 3 + 1)
+      expect(pixNorm.getX(a)).toBeCloseTo(pixNorm.getX(b), 5)
+      expect(pixNorm.getY(a)).toBeCloseTo(pixNorm.getY(b), 5)
+      expect(pixNorm.getZ(a)).toBeCloseTo(pixNorm.getZ(b), 5)
+    }
+
+    disposeObject3D(pixelBevel)
+    disposeObject3D(smoothBevel)
+  })
+
+  it('safely handles 1x1 pixels, 2x2 islands, 1px lines, and interior holes without NaN, inversion, or overflow', () => {
+    const dim = 16
+    // Single 1x1 pixel
+    const px1x1 = new Uint8ClampedArray(dim * dim * 4)
+    px1x1[(7 * dim + 7) * 4] = 255
+    px1x1[(7 * dim + 7) * 4 + 3] = 255
+
+    // Thin 1px L-shape line
+    const pxThin = new Uint8ClampedArray(dim * dim * 4)
+    for (let k = 2; k <= 10; k += 1) {
+      const i1 = (4 * dim + k) * 4
+      const i2 = (k * dim + 2) * 4
+      pxThin[i1] = 200; pxThin[i1 + 1] = 90; pxThin[i1 + 2] = 40; pxThin[i1 + 3] = 255
+      pxThin[i2] = 200; pxThin[i2 + 1] = 90; pxThin[i2 + 2] = 40; pxThin[i2 + 3] = 255
+    }
+
+    // Hollow ring with interior hole
+    const pxHole = makeRingWithHolePixels(dim)
+
+    const tripleHeavy = normalizeBevelSettings({
+      enabled: true,
+      mode: 'smooth',
+      levelPreset: 'triple',
+      profile: 'rounded',
+      width: 1.8, // intentionally larger than 1x1 radius to test safe clamping
+      depth: 0.78,
+      segments: 8,
+    })
+
+    for (const px of [px1x1, pxThin, pxHole]) {
+      const group = buildPixelArt3DModel(px, dim, dim, {
+        ...DEFAULT_OPTS,
+        extrusionDepth: 2.0,
+        bevel: true,
+        bevelSettings: tripleHeavy,
+      })
+      const report = collectMeshGeometryReport(group)
+      const stats = inspectModelGeometryStats(group, px)
+      expect(stats.triangleCount).toBeGreaterThan(12)
+      expect(report.nanCount).toBe(0)
+      expect(report.badNormalLenCount).toBe(0)
+      expect(report.minArea).toBeGreaterThan(1e-10)
+      // Must fit strictly inside canonical [-2, 2] world bounds
+      expect(report.minX).toBeGreaterThanOrEqual(-2.0001)
+      expect(report.maxX).toBeLessThanOrEqual(2.0001)
+      disposeObject3D(group)
+    }
+
+    // Verify L-infinity distance field computes exact sub-pixel half-grid 0.5 on 1x1 pixel
+    const mask1 = new Uint8Array(dim * dim)
+    mask1[7 * dim + 7] = 1
+    const field1 = computePixelLInfField(mask1, dim, dim, 1.8)
+    expect(field1.maxSubPixelDist).toBeCloseTo(0.5, 4)
+  })
+
+  it('supports multi-level bevel across translucent passes, layered mode, and individual voxels mode', () => {
+    const pxTranslucent = make16x16HeartPixels()
+    // Make center tile semi-transparent
+    for (let y = 6; y <= 9; y += 1) {
+      for (let x = 6; x <= 9; x += 1) {
+        pxTranslucent[(y * 16 + x) * 4 + 3] = 140
+      }
+    }
+
+    const beveledMixed = buildPixelArt3DModel(pxTranslucent, 16, 16, {
+      ...DEFAULT_OPTS,
+      bevel: true,
+      bevelSettings: normalizeBevelSettings({
+        levelPreset: 'triple',
+        profile: 'rounded',
+        mode: 'smooth',
+        segments: 6,
+      }),
+    })
+    expect(beveledMixed.children.length).toBe(2)
+    const trMesh = beveledMixed.children[1] as THREE.Mesh
+    expect(trMesh.geometry.getAttribute('color').itemSize).toBe(4)
+    expect(collectMeshGeometryReport(beveledMixed).nanCount).toBe(0)
+    disposeObject3D(beveledMixed)
+
+    // Voxels mode with multi-level bevel must produce genuine beveled voxel blocks (> 64 * 12 triangles)
+    const solidHeart = make16x16HeartPixels()
+    const voxelsBeveled = buildPixelArt3DModel(solidHeart, 16, 16, {
+      ...DEFAULT_OPTS,
+      mode: 'voxels',
+      bevel: true,
+      bevelSettings: normalizeBevelSettings({
+        levelPreset: 'double',
+        profile: 'chamfer',
+        mode: 'pixel',
+        width: 0.6,
+        depth: 0.45,
+        segments: 1,
+      }),
+    })
+    const voxelStats = inspectModelGeometryStats(voxelsBeveled, solidHeart)
+    expect(voxelStats.triangleCount).toBeGreaterThan(64 * 12)
+    expect(collectMeshGeometryReport(voxelsBeveled).nanCount).toBe(0)
+    disposeObject3D(voxelsBeveled)
+  })
+
+  it('preserves legacy documents without bevelSettings and exports high-quality multi-level .glb files', async () => {
+    const snap = createEditorDocument(16, 16, 'Legacy3D', undefined, 'rgba8', {
+      kind: 'solid',
+      color: '#ff004d',
+    })
+    const legacyDoc = {
+      ...snap.document,
+      threeD: {
+        mode: 'extruded' as const,
+        extrusionDepth: 1.5,
+        layerSpacing: 0.7,
+        bevel: true,
+        finish: 'satin' as const,
+        roughness: 0.42,
+        metalness: 0.08,
+      },
+    }
+    const serialized = serializeDocument(legacyDoc)
+    const parsed = deserializeDocument(serialized)
+    expect(parsed).not.toBeNull()
+    if (!parsed) return
+
+    const normalized = normalizeProject3DSettings(parsed.threeD)
+    expect(normalized.bevel).toBe(true)
+    expect(normalized.bevelSettings?.enabled).toBe(true)
+
+    const opts = projectSettingsToGenerationOptions(
+      {
+        ...normalized,
+        bevelSettings: {
+          ...DEFAULT_BEVEL_SETTINGS,
+          mode: 'smooth',
+          levelPreset: 'triple',
+          profile: 'rounded',
+          previewQuality: 'draft',
+        },
+      },
+      { exportQuality: true },
+    )
+    const blob = await exportDocumentToGlb(parsed, parsed.activeFrameId, opts)
+    const buf = await blob.arrayBuffer()
+    expect(new DataView(buf).getUint32(0, true)).toBe(0x46546c67)
+    expect(buf.byteLength).toBeGreaterThan(1000)
+  })
+})
+

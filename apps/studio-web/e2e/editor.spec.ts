@@ -2965,8 +2965,11 @@ test.describe('expectation interface shell', () => {
     await expectPixel(page, 6, 6, RED)
     await expect.poll(readTriCount).toBeGreaterThan(beforePaintTris)
 
-    // Exclude base paper so only transparent-backed artwork pixels produce geometry (1 voxel = 12 tris)
+    // Exclude base paper: with bevel enabled even a 1px pixel gets clamped multi-level bevel (>12 tris);
+    // with bevel unchecked, transparent-backed pixels greedy-mesh to exact 12 and 24 tris.
     await page.getByTestId('three-exclude-base-toggle').check()
+    await expect.poll(readTriCount).toBeGreaterThan(12)
+    await page.getByTestId('three-bevel-toggle').uncheck()
     await expect.poll(readTriCount).toBe(12)
 
     // Paint a contiguous 4-pixel blue line -> extruded greedy-meshes it into 1 prism (+12 = 24 tris)
@@ -2975,7 +2978,9 @@ test.describe('expectation interface shell', () => {
     await expectPixel(page, 20, 20, BLUE)
     await expect.poll(readTriCount).toBe(24)
 
-    // Switch 3D generation modes and finishes cleanly (voxels breaks the 4-pixel bar into individual voxel cubes > 24 tris)
+    // Re-enable multi-level bevel and switch 3D generation modes/finishes cleanly
+    await page.getByTestId('three-bevel-toggle').check()
+    await expect.poll(readTriCount).toBeGreaterThan(24)
     await page.getByTestId('three-mode-voxels').click()
     await expect.poll(readTriCount).toBeGreaterThan(24)
     await page.getByTestId('three-mode-layered').click()
@@ -3173,6 +3178,140 @@ test.describe('expectation interface shell', () => {
       expect(zMax - zMin).toBeGreaterThan(0.8)
     }
 
+    expect(pageErrors).toEqual([])
+  })
+
+  test('BEVEL-ML-001: supports multi-level bevel levels, profiles, pixel/smooth modes, custom curve editor, voxels bevel, and GLB export', async ({
+    page,
+  }) => {
+    test.setTimeout(90_000)
+    const pageErrors: string[] = []
+    page.on('pageerror', (err) => pageErrors.push(err.message))
+    const captureShots = process.env.CAPTURE_BEVEL_SHOTS === '1'
+    const shotDir = 'test-results/bevel-verify'
+    if (captureShots) {
+      await mkdir(shotDir, { recursive: true })
+    }
+
+    const snap3D = async (name: string) => {
+      if (!captureShots) return
+      await page.waitForTimeout(220)
+      await page.getByTestId('three-preview-pane').screenshot({ path: `${shotDir}/${name}.png` })
+    }
+
+    const readTriCount = async (): Promise<number> => {
+      const text = (await page.getByTestId('three-preview-stats').textContent()) ?? ''
+      const match = /([\d,]+)\s+tris/i.exec(text)
+      if (!match) throw new Error(`Expected triangle count in 3D stats, got: "${text}"`)
+      return Number(match[1]!.replace(/,/g, ''))
+    }
+
+    await openEditor(page)
+
+    // Paint a richly detailed shield crest (x: 8..23, y: 6..24) + 2x2 gem + 1px sparkles
+    await page.getByTestId('active-color').fill('#1e293b')
+    await page.getByTestId('tool-rect').click()
+    await dragPixels(page, { x: 8, y: 6 }, { x: 23, y: 23 })
+    await page.getByTestId('active-color').fill('#e5484d')
+    await page.getByTestId('tool-fill').click()
+    await clickPixel(page, 15, 14)
+    await page.getByTestId('active-color').fill('#ffd166')
+    await page.getByTestId('tool-rect').click()
+    await dragPixels(page, { x: 11, y: 9 }, { x: 20, y: 20 })
+    await page.getByTestId('active-color').fill('#38bdf8')
+    await dragPixels(page, { x: 14, y: 12 }, { x: 17, y: 15 })
+    await page.getByTestId('tool-brush').click()
+    await clickPixel(page, 5, 8) // isolated 1x1 pixel
+    await clickPixel(page, 26, 8) // 2x2 gem
+    await clickPixel(page, 27, 8)
+    await clickPixel(page, 26, 9)
+    await clickPixel(page, 27, 9)
+
+    await page.getByTestId('view-mode-3d').click()
+    await page.getByTestId('three-exclude-base-toggle').check()
+    await expect(page.getByTestId('three-bevel-controls')).toBeVisible()
+
+    // 1. Multi-level progression: Single < Double < Triple
+    await page.getByTestId('three-bevel-mode-pixel').click()
+    await page.getByTestId('three-bevel-profile-chamfer').click()
+    await page.getByTestId('three-bevel-level-single').click()
+    await expect.poll(readTriCount).toBeGreaterThan(200)
+    const singleTris = await readTriCount()
+    await snap3D('01-pixel-single-chamfer')
+
+    await page.getByTestId('three-bevel-level-double').click()
+    await expect.poll(readTriCount).toBeGreaterThan(singleTris)
+    const doubleTris = await readTriCount()
+
+    await page.getByTestId('three-bevel-level-triple').click()
+    await expect.poll(readTriCount).toBeGreaterThan(doubleTris)
+    const tripleTris = await readTriCount()
+    await snap3D('02-pixel-triple-chamfer')
+
+    // 2. Smooth Bevel & Bevel Profiles (Rounded, Concave, Convex, Custom Curve)
+    await page.getByTestId('three-bevel-mode-smooth').click()
+    await page.getByTestId('three-bevel-quality-high').click()
+    await page.getByTestId('three-bevel-profile-rounded').click()
+    await expect.poll(readTriCount).toBeGreaterThan(tripleTris)
+    const roundedCanvasPng = await page.getByTestId('three-webgl-stage').screenshot()
+    await snap3D('03-smooth-triple-rounded')
+
+    await page.getByTestId('three-bevel-profile-concave').click()
+    await page.waitForTimeout(160)
+    const concaveCanvasPng = await page.getByTestId('three-webgl-stage').screenshot()
+    expect(Buffer.compare(roundedCanvasPng, concaveCanvasPng)).not.toBe(0)
+    await snap3D('04-smooth-triple-concave')
+
+    await page.getByTestId('three-bevel-profile-convex').click()
+    await page.waitForTimeout(160)
+    const convexCanvasPng = await page.getByTestId('three-webgl-stage').screenshot()
+    expect(Buffer.compare(concaveCanvasPng, convexCanvasPng)).not.toBe(0)
+    await snap3D('05-smooth-triple-convex')
+
+    // 3. Customize drawer + Custom level + Interactive Curve editor
+    await page.getByTestId('three-bevel-advanced-toggle').click()
+    await expect(page.getByTestId('three-bevel-advanced-panel')).toBeVisible()
+    await page.getByTestId('three-bevel-add-level').click()
+    await expect(page.getByTestId('three-bevel-level-custom')).toHaveClass(/active/)
+    await expect(page.getByTestId('three-bevel-level-row-3')).toBeVisible()
+
+    await page.getByTestId('three-bevel-profile-custom').click()
+    await expect(page.getByTestId('three-bevel-curve-editor')).toBeVisible()
+    await page.getByTestId('three-bevel-curve-tpl-double-lip').click()
+    await page.waitForTimeout(140)
+    await snap3D('06-custom-curve-advanced')
+
+    // Adjust slider point inside curve editor cleanly without breaking canvas
+    await page.getByTestId('three-bevel-curve-pt-1').fill('0.85')
+    await page.getByTestId('three-bevel-preset-stepped-coin').click()
+    await expect(page.getByTestId('three-bevel-mode-pixel')).toHaveClass(/active/)
+    await page.getByTestId('three-bevel-advanced-toggle').click()
+
+    // 4. Voxels mode multi-level bevel + Wireframe preview
+    await page.getByTestId('three-mode-voxels').click()
+    await page.getByTestId('three-bevel-mode-smooth').click()
+    await page.getByTestId('three-bevel-profile-rounded').click()
+    await expect.poll(readTriCount).toBeGreaterThan(2000)
+    await snap3D('07-voxels-smooth-rounded')
+
+    // 5. Return to Extruded Smooth Rounded & Export GLB
+    await page.getByTestId('three-mode-extruded').click()
+    await page.getByTestId('three-bevel-level-triple').click()
+    const [glbDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByTestId('three-export-glb').click(),
+    ])
+    const glbPath = await glbDownload.path()
+    expect(glbPath).not.toBeNull()
+    if (glbPath !== null) {
+      const glbBytes = await readFile(glbPath)
+      expect(glbBytes.subarray(0, 4).toString('ascii')).toBe('glTF')
+      expect(glbBytes.byteLength).toBeGreaterThan(4096)
+    }
+
+    // 6. Verify 2D editor remains crisp and unaffected
+    await page.getByTestId('view-mode-2d').click()
+    await expect(page.getByTestId('editor-canvas')).toBeVisible()
     expect(pageErrors).toEqual([])
   })
 })

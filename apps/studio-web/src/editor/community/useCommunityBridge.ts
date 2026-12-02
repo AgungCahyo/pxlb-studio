@@ -258,7 +258,7 @@ export function useCommunityBridge(
       let resolved3D: Project3DSettings | undefined
       if (outputMode === '3d' || outputMode === 'both') {
         resolved3D = normalizeProject3DSettings(input.threeDSettings ?? input.documentModel?.threeD)
-        const genOpts = projectSettingsToGenerationOptions(resolved3D)
+        const genOpts = projectSettingsToGenerationOptions(resolved3D, { exportQuality: true })
         glb = input.documentModel
           ? await exportDocumentToGlb(
               input.documentModel,

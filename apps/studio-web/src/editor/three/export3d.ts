@@ -39,7 +39,8 @@ export async function exportSceneToGlb(
   height: number,
   options: ThreeGenerationOptions,
 ): Promise<Blob> {
-  const modelGroup = buildPixelArt3DModel(pixels, width, height, options)
+  const exportOpts: ThreeGenerationOptions = { ...options, exportQuality: true, wireframe: false }
+  const modelGroup = buildPixelArt3DModel(pixels, width, height, exportOpts)
   try {
     return await exportGroupToGlb(modelGroup)
   } finally {
@@ -53,7 +54,8 @@ export async function exportDocumentToGlb(
   options: ThreeGenerationOptions,
   compositeOverride?: Uint8ClampedArray,
 ): Promise<Blob> {
-  const modelGroup = buildDocument3DModel(documentModel, frameId, options, compositeOverride)
+  const exportOpts: ThreeGenerationOptions = { ...options, exportQuality: true, wireframe: false }
+  const modelGroup = buildDocument3DModel(documentModel, frameId, exportOpts, compositeOverride)
   try {
     return await exportGroupToGlb(modelGroup)
   } finally {

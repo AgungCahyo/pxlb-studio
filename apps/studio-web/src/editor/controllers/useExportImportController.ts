@@ -477,7 +477,7 @@ export function useExportImportController({
   async function handleExportGlb(settingsOverride?: Project3DSettings): Promise<void> {
     try {
       const resolved = normalizeProject3DSettings(settingsOverride ?? documentModel.threeD)
-      const options = projectSettingsToGenerationOptions(resolved)
+      const options = projectSettingsToGenerationOptions(resolved, { exportQuality: true })
       const blob = await exportDocumentToGlb(
         documentModel,
         documentModel.activeFrameId,

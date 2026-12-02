@@ -2,7 +2,20 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
-import type { Project3DSettings, ProjectDocument, ThreeDMaterialFinish, ThreeDOutputMode } from '@pxlb/document'
+import type {
+  BevelCurvePoint,
+  BevelLevelConfig,
+  BevelLevelPreset,
+  BevelMode,
+  BevelPreviewQuality,
+  BevelProfile,
+  BevelSettings,
+  BevelTransitionShape,
+  Project3DSettings,
+  ProjectDocument,
+  ThreeDMaterialFinish,
+  ThreeDOutputMode,
+} from '@pxlb/document'
 import { Icon } from '../../icons'
 import { useStudioText } from '../../localeContext'
 import { compositeDocument } from '../../model'
@@ -15,7 +28,14 @@ import {
   projectSettingsToGenerationOptions,
   type ThreeGeometryStats,
 } from '../../three/geometryBuilder'
-import { THREE_FINISH_PRESETS } from '../../three/settings'
+import {
+  BEVEL_QUICK_PRESETS,
+  buildLevelsForPreset,
+  CUSTOM_CURVE_TEMPLATES,
+  DEFAULT_BEVEL_SETTINGS,
+  THREE_FINISH_PRESETS,
+  type BevelQuickPresetId,
+} from '../../three/settings'
 
 export interface ThreeCanvasViewportProps {
   readonly documentModel: ProjectDocument
@@ -55,6 +75,24 @@ type CameraPreset = 'hero' | 'front' | 'side' | 'top'
 const THREE_MODES: readonly ThreeDOutputMode[] = ['extruded', 'layered', 'voxels']
 const THREE_FINISHES: readonly ThreeDMaterialFinish[] = ['matte', 'satin', 'gloss', 'metallic']
 const CAMERA_PRESETS: readonly CameraPreset[] = ['hero', 'front', 'side', 'top']
+const BEVEL_MODES: readonly BevelMode[] = ['pixel', 'smooth']
+const BEVEL_LEVEL_PRESETS: readonly BevelLevelPreset[] = ['single', 'double', 'triple', 'custom']
+const BEVEL_PROFILES: readonly BevelProfile[] = ['chamfer', 'rounded', 'concave', 'convex', 'custom']
+const BEVEL_QUALITIES: readonly BevelPreviewQuality[] = ['draft', 'balanced', 'high']
+const BEVEL_TRANSITIONS: readonly BevelTransitionShape[] = [
+  'linear',
+  'ease-in',
+  'ease-out',
+  'ease-in-out',
+  'step',
+]
+const BEVEL_QUICK_PRESET_IDS: readonly BevelQuickPresetId[] = [
+  'crisp-pixel',
+  'stepped-coin',
+  'rounded-pill',
+  'coved-frame',
+  'triple-crown',
+]
 
 const CAMERA_PRESET_DIRS: Record<CameraPreset, THREE.Vector3> = {
   hero: new THREE.Vector3(0.58, 0.36, 0.73).normalize(),
@@ -121,6 +159,8 @@ export function ThreeCanvasViewport({
   const [cameraMode, setCameraMode] = useState<'perspective' | 'orthographic'>('perspective')
   const [cameraPreset, setCameraPreset] = useState<CameraPreset>('hero')
   const [controlsOpen, setControlsOpen] = useState(true)
+  const [bevelAdvancedOpen, setBevelAdvancedOpen] = useState(false)
+  const [draggingCurveIndex, setDraggingCurveIndex] = useState<number | null>(null)
   const [playingFrames, setPlayingFrames] = useState(false)
   const [animFrameIndex, setAnimFrameIndex] = useState(0)
   const [isExporting, setIsExporting] = useState(false)
@@ -132,6 +172,7 @@ export function ThreeCanvasViewport({
     solidPixelCount: 0,
     distinctColorCount: 0,
   })
+  const curveSvgRef = useRef<SVGSVGElement | null>(null)
 
   const sceneRef = useRef<THREE.Scene | null>(null)
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null)
@@ -197,12 +238,58 @@ export function ThreeCanvasViewport({
     }
   }, [frameCount, playingFrames])
 
+  const activeBevel: BevelSettings = threeDSettings.bevelSettings ?? {
+    ...DEFAULT_BEVEL_SETTINGS,
+    enabled: threeDSettings.bevel,
+  }
+
+  // Geometry settings signature decoupled from pure material parameters (finish/roughness/metalness/wireframe)
+  const geometrySettingsKey = useMemo(
+    () =>
+      JSON.stringify({
+        mode: threeDSettings.mode,
+        extrusionDepth: threeDSettings.extrusionDepth,
+        layerSpacing: threeDSettings.layerSpacing,
+        bevel: threeDSettings.bevel,
+        bevelSettings: activeBevel,
+        excludePaperBackground: Boolean(threeDSettings.excludePaperBackground),
+      }),
+    [
+      threeDSettings.mode,
+      threeDSettings.extrusionDepth,
+      threeDSettings.layerSpacing,
+      threeDSettings.bevel,
+      activeBevel,
+      threeDSettings.excludePaperBackground,
+    ],
+  )
+
+  const [debouncedGeoSettings, setDebouncedGeoSettings] = useState(threeDSettings)
+  const prevGeoKeyRef = useRef(geometrySettingsKey)
+  useEffect(() => {
+    if (prevGeoKeyRef.current === geometrySettingsKey) return
+    prevGeoKeyRef.current = geometrySettingsKey
+    const timer = window.setTimeout(() => {
+      setDebouncedGeoSettings(threeDSettings)
+    }, 36)
+    return () => window.clearTimeout(timer)
+  }, [geometrySettingsKey, threeDSettings])
+
   const generationOptions = useMemo(
-    () => ({
-      ...projectSettingsToGenerationOptions(threeDSettings),
-      wireframe,
-    }),
-    [threeDSettings, wireframe],
+    () =>
+      projectSettingsToGenerationOptions(debouncedGeoSettings, {
+        wireframe,
+      }),
+    [debouncedGeoSettings, wireframe],
+  )
+
+  const exportGenerationOptions = useMemo(
+    () =>
+      projectSettingsToGenerationOptions(threeDSettings, {
+        exportQuality: true,
+        wireframe: false,
+      }),
+    [threeDSettings],
   )
 
   const requestRender = useCallback(() => {
@@ -612,14 +699,40 @@ export function ThreeCanvasViewport({
     requestRender()
   }, [showGrid, requestRender])
 
-  // Rebuild 3D geometry live whenever artwork pixels, active frame, or 3D settings change
+  // Fast material-only updates (finish, roughness, metalness, wireframe) without rebuilding geometry
+  useEffect(() => {
+    const group = modelGroupRef.current
+    if (!group) return
+    group.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material]
+        for (const m of mats) {
+          if (m instanceof THREE.MeshStandardMaterial) {
+            m.roughness = threeDSettings.roughness
+            m.metalness = threeDSettings.metalness
+            m.wireframe = wireframe
+            m.needsUpdate = true
+          }
+        }
+      }
+    })
+    requestRender()
+  }, [threeDSettings.roughness, threeDSettings.metalness, wireframe, requestRender])
+
+  // Rebuild 3D geometry live whenever artwork pixels, active frame, or geometry settings change
   useEffect(() => {
     const compositeOverride =
       previewFrameId === documentModel.activeFrameId ? composite : undefined
+    const buildOpts = {
+      ...generationOptions,
+      roughness: threeDSettings.roughness,
+      metalness: threeDSettings.metalness,
+      wireframe,
+    }
     const nextModel = buildDocument3DModel(
       documentModel,
       previewFrameId,
-      generationOptions,
+      buildOpts,
       compositeOverride,
     )
     const targetPixels =
@@ -702,6 +815,8 @@ export function ThreeCanvasViewport({
     }
 
     requestRender()
+    // Note: roughness, metalness, and wireframe are synced separately without geometry rebuild
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [documentModel, previewFrameId, composite, generationOptions, applyCameraPreset, requestRender])
 
   // Re-trigger render/resize cleanly when toggling between split & 3d views
@@ -748,7 +863,7 @@ export function ThreeCanvasViewport({
         const blob = await exportDocumentToGlb(
           documentModel,
           previewFrameId,
-          generationOptions,
+          exportGenerationOptions,
           previewFrameId === documentModel.activeFrameId ? composite : undefined,
         )
         downloadBlob(blob, exportFilename(title, 'glb', '-3d'))
@@ -768,6 +883,137 @@ export function ThreeCanvasViewport({
       roughness: preset.roughness,
       metalness: preset.metalness,
     })
+  }
+
+  const updateBevelSettings = (patch: Partial<BevelSettings>) => {
+    const nextBevel: BevelSettings = {
+      ...activeBevel,
+      ...patch,
+    }
+    onChangeThreeDSettings({
+      ...threeDSettings,
+      bevel: nextBevel.enabled,
+      bevelSettings: nextBevel,
+    })
+  }
+
+  const handleSelectBevelPresetLevel = (preset: BevelLevelPreset) => {
+    if (preset === 'custom') {
+      setBevelAdvancedOpen(true)
+    }
+    const levels = buildLevelsForPreset(
+      preset,
+      activeBevel.profile,
+      activeBevel.transition,
+      activeBevel.segments,
+    )
+    const suggestedWidth =
+      preset === 'single'
+        ? Math.min(activeBevel.width, 0.5)
+        : preset === 'double'
+          ? Math.max(activeBevel.width, 0.68)
+          : Math.max(activeBevel.width, 0.92)
+    updateBevelSettings({
+      levelPreset: preset,
+      levelCount: levels.length,
+      width: suggestedWidth,
+      levels,
+    })
+  }
+
+  const handleSelectBevelProfile = (profile: BevelProfile) => {
+    if (profile === 'custom') {
+      setBevelAdvancedOpen(true)
+    }
+    const nextLevels = activeBevel.levels.map((lvl) => ({
+      ...lvl,
+      profile,
+    }))
+    updateBevelSettings({
+      profile,
+      levels: nextLevels,
+    })
+  }
+
+  const handleSelectBevelMode = (mode: BevelMode) => {
+    const nextSegments =
+      mode === 'smooth' ? Math.max(4, activeBevel.segments) : Math.min(3, Math.max(1, activeBevel.segments))
+    const nextLevels = activeBevel.levels.map((lvl) => ({
+      ...lvl,
+      segments: nextSegments,
+    }))
+    updateBevelSettings({
+      mode,
+      segments: nextSegments,
+      levels: nextLevels,
+    })
+  }
+
+  const handleUpdateSingleLevel = (index: number, patch: Partial<BevelLevelConfig>) => {
+    const nextLevels = activeBevel.levels.map((lvl, idx) =>
+      idx === index ? { ...lvl, ...patch } : lvl,
+    )
+    updateBevelSettings({
+      levelPreset: 'custom',
+      levelCount: nextLevels.length,
+      levels: nextLevels,
+    })
+  }
+
+  const handleAddCustomLevel = () => {
+    if (activeBevel.levels.length >= 6) return
+    const nextLevels: BevelLevelConfig[] = [
+      ...activeBevel.levels,
+      {
+        id: `lvl-${activeBevel.levels.length + 1}`,
+        width: 0.35,
+        depth: 0.35,
+        profile: activeBevel.profile,
+        transition: activeBevel.transition,
+        segments: activeBevel.segments,
+      },
+    ]
+    updateBevelSettings({
+      levelPreset: 'custom',
+      levelCount: nextLevels.length,
+      levels: nextLevels,
+    })
+  }
+
+  const handleRemoveCustomLevel = (index: number) => {
+    if (activeBevel.levels.length <= 1) return
+    const nextLevels = activeBevel.levels.filter((_, idx) => idx !== index)
+    updateBevelSettings({
+      levelPreset: 'custom',
+      levelCount: nextLevels.length,
+      levels: nextLevels,
+    })
+  }
+
+  const curvePoints: readonly BevelCurvePoint[] =
+    activeBevel.customCurve && activeBevel.customCurve.length >= 2
+      ? activeBevel.customCurve
+      : CUSTOM_CURVE_TEMPLATES['double-lip']
+
+  const updateCurvePointDepth = (index: number, nextDepth: number) => {
+    if (index <= 0 || index >= curvePoints.length - 1) return
+    const clamped = Math.max(0.02, Math.min(0.98, nextDepth))
+    const nextCurve = curvePoints.map((pt, idx) =>
+      idx === index ? { ...pt, depth: clamped } : pt,
+    )
+    updateBevelSettings({
+      profile: 'custom',
+      levels: activeBevel.levels.map((l) => ({ ...l, profile: 'custom' })),
+      customCurve: nextCurve,
+    })
+  }
+
+  const handleCurveSvgPointerMove = (clientY: number) => {
+    if (draggingCurveIndex === null || !curveSvgRef.current) return
+    const rect = curveSvgRef.current.getBoundingClientRect()
+    if (rect.height <= 4) return
+    const normY = 1 - (clientY - rect.top - 6) / Math.max(10, rect.height - 12)
+    updateCurvePointDepth(draggingCurveIndex, normY)
   }
 
   return (
@@ -1009,11 +1255,10 @@ export function ThreeCanvasViewport({
                 <input
                   type="checkbox"
                   data-testid="three-bevel-toggle"
-                  checked={threeDSettings.bevel}
+                  checked={threeDSettings.bevel && activeBevel.enabled}
                   onChange={(e) =>
-                    onChangeThreeDSettings({
-                      ...threeDSettings,
-                      bevel: e.target.checked,
+                    updateBevelSettings({
+                      enabled: e.target.checked,
                     })
                   }
                 />
@@ -1036,6 +1281,407 @@ export function ThreeCanvasViewport({
               </label>
             </div>
           </div>
+
+          {threeDSettings.bevel && activeBevel.enabled ? (
+            <div className="three-bevel-controls" data-testid="three-bevel-controls">
+              <div className="three-control-row">
+                <div className="three-control-group">
+                  <span className="three-control-label">{t('three.bevelModeLabel')}</span>
+                  <div className="three-segmented">
+                    {BEVEL_MODES.map((bm) => (
+                      <button
+                        key={bm}
+                        type="button"
+                        data-testid={`three-bevel-mode-${bm}`}
+                        className={`mini-button ${activeBevel.mode === bm ? 'active' : ''}`}
+                        onClick={() => handleSelectBevelMode(bm)}
+                      >
+                        {bm === 'pixel' ? t('three.bevelMode.pixel') : t('three.bevelMode.smooth')}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="three-control-group">
+                  <span className="three-control-label">{t('three.bevelLevelsLabel')}</span>
+                  <div className="three-segmented">
+                    {BEVEL_LEVEL_PRESETS.map((lp) => (
+                      <button
+                        key={lp}
+                        type="button"
+                        data-testid={`three-bevel-level-${lp}`}
+                        className={`mini-button ${activeBevel.levelPreset === lp ? 'active' : ''}`}
+                        onClick={() => handleSelectBevelPresetLevel(lp)}
+                      >
+                        {lp === 'single'
+                          ? t('three.bevelLevel.single')
+                          : lp === 'double'
+                            ? t('three.bevelLevel.double')
+                            : lp === 'triple'
+                              ? t('three.bevelLevel.triple')
+                              : t('three.bevelLevel.custom')}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="three-control-group">
+                  <span className="three-control-label">{t('three.bevelProfileLabel')}</span>
+                  <div className="three-segmented">
+                    {BEVEL_PROFILES.map((bp) => (
+                      <button
+                        key={bp}
+                        type="button"
+                        data-testid={`three-bevel-profile-${bp}`}
+                        className={`mini-button ${activeBevel.profile === bp ? 'active' : ''}`}
+                        onClick={() => handleSelectBevelProfile(bp)}
+                      >
+                        {bp === 'chamfer'
+                          ? t('three.bevelProfile.chamfer')
+                          : bp === 'rounded'
+                            ? t('three.bevelProfile.rounded')
+                            : bp === 'concave'
+                              ? t('three.bevelProfile.concave')
+                              : bp === 'convex'
+                                ? t('three.bevelProfile.convex')
+                                : t('three.bevelProfile.custom')}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <label className="three-slider-group">
+                  <span className="three-control-label">
+                    {t('three.bevelWidthLabel')}{' '}
+                    <strong className="tabular">{activeBevel.width.toFixed(2)}px</strong>
+                  </span>
+                  <input
+                    type="range"
+                    data-testid="three-bevel-width-slider"
+                    min={0.08}
+                    max={1.8}
+                    step={0.02}
+                    value={activeBevel.width}
+                    onChange={(e) =>
+                      updateBevelSettings({
+                        width: parseFloat(e.target.value),
+                      })
+                    }
+                  />
+                </label>
+
+                <label className="three-slider-group">
+                  <span className="three-control-label">
+                    {t('three.bevelDepthLabel')}{' '}
+                    <strong className="tabular">{Math.round(activeBevel.depth * 100)}%</strong>
+                  </span>
+                  <input
+                    type="range"
+                    data-testid="three-bevel-depth-slider"
+                    min={0.08}
+                    max={0.85}
+                    step={0.02}
+                    value={activeBevel.depth}
+                    onChange={(e) =>
+                      updateBevelSettings({
+                        depth: parseFloat(e.target.value),
+                      })
+                    }
+                  />
+                </label>
+
+                <label className="three-slider-group">
+                  <span className="three-control-label">
+                    {t('three.bevelSegmentsLabel')}{' '}
+                    <strong className="tabular">{activeBevel.segments}</strong>
+                  </span>
+                  <input
+                    type="range"
+                    data-testid="three-bevel-segments-slider"
+                    min={1}
+                    max={12}
+                    step={1}
+                    value={activeBevel.segments}
+                    onChange={(e) => {
+                      const segs = parseInt(e.target.value, 10)
+                      updateBevelSettings({
+                        segments: segs,
+                        levels: activeBevel.levels.map((l) => ({ ...l, segments: segs })),
+                      })
+                    }}
+                  />
+                </label>
+
+                <div className="three-control-group">
+                  <span className="three-control-label">{t('three.bevelQualityLabel')}</span>
+                  <div className="three-segmented">
+                    {BEVEL_QUALITIES.map((q) => (
+                      <button
+                        key={q}
+                        type="button"
+                        data-testid={`three-bevel-quality-${q}`}
+                        className={`mini-button ${activeBevel.previewQuality === q ? 'active' : ''}`}
+                        onClick={() => updateBevelSettings({ previewQuality: q })}
+                      >
+                        {q === 'draft'
+                          ? t('three.bevelQuality.draft')
+                          : q === 'balanced'
+                            ? t('three.bevelQuality.balanced')
+                            : t('three.bevelQuality.high')}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  data-testid="three-bevel-advanced-toggle"
+                  className={`mini-button ${bevelAdvancedOpen ? 'active' : ''}`}
+                  aria-expanded={bevelAdvancedOpen}
+                  onClick={() => setBevelAdvancedOpen((v) => !v)}
+                >
+                  <Icon name="sliders" />
+                  <span>{t('three.bevelCustomize')}</span>
+                </button>
+              </div>
+
+              {bevelAdvancedOpen ? (
+                <div className="three-bevel-advanced" data-testid="three-bevel-advanced-panel">
+                  <div className="three-bevel-presets-row">
+                    <span className="three-control-label">{t('three.bevelPresetsLabel')}</span>
+                    <div className="three-segmented">
+                      {BEVEL_QUICK_PRESET_IDS.map((pid) => (
+                        <button
+                          key={pid}
+                          type="button"
+                          data-testid={`three-bevel-preset-${pid}`}
+                          className="mini-button"
+                          onClick={() => updateBevelSettings({ ...BEVEL_QUICK_PRESETS[pid] })}
+                        >
+                          {pid === 'crisp-pixel'
+                            ? t('three.bevelPreset.crispPixel')
+                            : pid === 'stepped-coin'
+                              ? t('three.bevelPreset.steppedCoin')
+                              : pid === 'rounded-pill'
+                                ? t('three.bevelPreset.roundedPill')
+                                : pid === 'coved-frame'
+                                  ? t('three.bevelPreset.covedFrame')
+                                  : t('three.bevelPreset.tripleCrown')}
+                        </button>
+                      ))}
+                    </div>
+
+                    {activeBevel.levels.length < 6 ? (
+                      <button
+                        type="button"
+                        className="mini-button"
+                        data-testid="three-bevel-add-level"
+                        onClick={handleAddCustomLevel}
+                      >
+                        {t('three.bevelAddLevel')}
+                      </button>
+                    ) : null}
+                  </div>
+
+                  <div className="three-bevel-levels-grid">
+                    {activeBevel.levels.map((lvl, idx) => (
+                      <div
+                        key={lvl.id ?? `lvl-${idx}`}
+                        className="three-bevel-level-card"
+                        data-testid={`three-bevel-level-row-${idx}`}
+                      >
+                        <strong className="three-bevel-level-badge tabular">
+                          {t('three.bevelLevelItem', { index: idx + 1 })}
+                        </strong>
+
+                        <label className="three-bevel-mini-field">
+                          <span>{t('three.bevelWidthLabel')}</span>
+                          <input
+                            type="range"
+                            data-testid={`three-bevel-lvl-width-${idx}`}
+                            min={0.1}
+                            max={1.5}
+                            step={0.05}
+                            value={lvl.width}
+                            onChange={(e) =>
+                              handleUpdateSingleLevel(idx, { width: parseFloat(e.target.value) })
+                            }
+                          />
+                        </label>
+
+                        <label className="three-bevel-mini-field">
+                          <span>{t('three.bevelDepthLabel')}</span>
+                          <input
+                            type="range"
+                            data-testid={`three-bevel-lvl-depth-${idx}`}
+                            min={0.1}
+                            max={1.5}
+                            step={0.05}
+                            value={lvl.depth}
+                            onChange={(e) =>
+                              handleUpdateSingleLevel(idx, { depth: parseFloat(e.target.value) })
+                            }
+                          />
+                        </label>
+
+                        <select
+                          aria-label={t('three.bevelProfileLabel')}
+                          data-testid={`three-bevel-lvl-profile-${idx}`}
+                          value={lvl.profile}
+                          onChange={(e) =>
+                            handleUpdateSingleLevel(idx, {
+                              profile: e.target.value as BevelProfile,
+                            })
+                          }
+                        >
+                          {BEVEL_PROFILES.map((bp) => (
+                            <option key={bp} value={bp}>
+                              {bp === 'chamfer'
+                                ? t('three.bevelProfile.chamfer')
+                                : bp === 'rounded'
+                                  ? t('three.bevelProfile.rounded')
+                                  : bp === 'concave'
+                                    ? t('three.bevelProfile.concave')
+                                    : bp === 'convex'
+                                      ? t('three.bevelProfile.convex')
+                                      : t('three.bevelProfile.custom')}
+                            </option>
+                          ))}
+                        </select>
+
+                        <select
+                          aria-label={t('three.bevelTransitionLabel')}
+                          data-testid={`three-bevel-lvl-transition-${idx}`}
+                          value={lvl.transition}
+                          onChange={(e) =>
+                            handleUpdateSingleLevel(idx, {
+                              transition: e.target.value as BevelTransitionShape,
+                            })
+                          }
+                        >
+                          {BEVEL_TRANSITIONS.map((tr) => (
+                            <option key={tr} value={tr}>
+                              {tr === 'linear'
+                                ? t('three.bevelTransition.linear')
+                                : tr === 'ease-in'
+                                  ? t('three.bevelTransition.easeIn')
+                                  : tr === 'ease-out'
+                                    ? t('three.bevelTransition.easeOut')
+                                    : tr === 'ease-in-out'
+                                      ? t('three.bevelTransition.easeInOut')
+                                      : t('three.bevelTransition.step')}
+                            </option>
+                          ))}
+                        </select>
+
+                        {activeBevel.levels.length > 1 ? (
+                          <button
+                            type="button"
+                            className="mini-button"
+                            data-testid={`three-bevel-lvl-remove-${idx}`}
+                            aria-label={t('three.bevelRemoveLevel')}
+                            onClick={() => handleRemoveCustomLevel(idx)}
+                          >
+                            <Icon name="close" />
+                          </button>
+                        ) : null}
+                      </div>
+                    ))}
+                  </div>
+
+                  {(activeBevel.profile === 'custom' ||
+                    activeBevel.levels.some((l) => l.profile === 'custom')) ? (
+                    <div className="three-bevel-curve-editor" data-testid="three-bevel-curve-editor">
+                      <div className="three-bevel-curve-head">
+                        <span className="three-control-label">{t('three.bevelCustomCurveLabel')}</span>
+                        <div className="three-segmented">
+                          {(
+                            [
+                              ['s-curve', t('three.bevelCurveSCurve')],
+                              ['double-lip', t('three.bevelCurveDoubleLip')],
+                              ['ridge', t('three.bevelCurveRidge')],
+                              ['scoop', t('three.bevelCurveScoop')],
+                            ] as const
+                          ).map(([key, label]) => (
+                            <button
+                              key={key}
+                              type="button"
+                              className="mini-button"
+                              data-testid={`three-bevel-curve-tpl-${key}`}
+                              onClick={() =>
+                                updateBevelSettings({
+                                  customCurve: CUSTOM_CURVE_TEMPLATES[key].map((p) => ({ ...p })),
+                                })
+                              }
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="three-bevel-curve-body">
+                        <svg
+                          ref={curveSvgRef}
+                          viewBox="0 0 120 56"
+                          className="three-bevel-curve-svg"
+                          data-testid="three-bevel-custom-svg"
+                          onPointerMove={(e) => handleCurveSvgPointerMove(e.clientY)}
+                          onPointerUp={() => setDraggingCurveIndex(null)}
+                          onPointerLeave={() => setDraggingCurveIndex(null)}
+                        >
+                          <rect x={8} y={6} width={104} height={44} fill="none" stroke="currentColor" strokeOpacity={0.2} />
+                          <polyline
+                            fill="none"
+                            stroke="var(--accent, #5ea1ff)"
+                            strokeWidth={2}
+                            points={curvePoints
+                              .map((pt) => `${8 + pt.t * 104},${50 - pt.depth * 44}`)
+                              .join(' ')}
+                          />
+                          {curvePoints.map((pt, idx) => (
+                            <circle
+                              key={idx}
+                              cx={8 + pt.t * 104}
+                              cy={50 - pt.depth * 44}
+                              r={idx === 0 || idx === curvePoints.length - 1 ? 3 : 4}
+                              fill={idx === draggingCurveIndex ? '#ffffff' : 'var(--accent, #5ea1ff)'}
+                              style={{ cursor: idx === 0 || idx === curvePoints.length - 1 ? 'default' : 'ns-resize' }}
+                              onPointerDown={() => {
+                                if (idx > 0 && idx < curvePoints.length - 1) {
+                                  setDraggingCurveIndex(idx)
+                                }
+                              }}
+                            />
+                          ))}
+                        </svg>
+                        <div className="three-bevel-curve-sliders">
+                          {curvePoints.slice(1, -1).map((pt, relIdx) => {
+                            const realIdx = relIdx + 1
+                            return (
+                              <label key={realIdx} className="three-bevel-mini-field">
+                                <span className="tabular">{Math.round(pt.t * 100)}%</span>
+                                <input
+                                  type="range"
+                                  data-testid={`three-bevel-curve-pt-${realIdx}`}
+                                  min={0.05}
+                                  max={0.95}
+                                  step={0.05}
+                                  value={pt.depth}
+                                  onChange={(e) =>
+                                    updateCurvePointDepth(realIdx, parseFloat(e.target.value))
+                                  }
+                                />
+                              </label>
+                            )
+                          })}
+                        </div>
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       ) : null}
     </section>

@@ -1,7 +1,23 @@
 import * as THREE from 'three'
-import type { Id, Project3DSettings, ProjectDocument, ThreeDMaterialFinish, ThreeDOutputMode } from '@pxlb/document'
+import type {
+  BevelSettings,
+  Id,
+  Project3DSettings,
+  ProjectDocument,
+  ThreeDMaterialFinish,
+  ThreeDOutputMode,
+} from '@pxlb/document'
 import { compositeDocument, getAllLayerIdsBottomToTop, isLayerEffectivelyVisible } from '../model'
-import { DEFAULT_3D_SETTINGS } from './settings'
+import {
+  applySmoothCreaseNormals,
+  compileBevelProfileSteps,
+  computePixelLInfField,
+  emitBeveledPixelCell,
+  emitBeveledVoxelCube,
+  type IndexedBufferSnapshot,
+  type MutableMeshData,
+} from './bevel'
+import { DEFAULT_3D_SETTINGS, normalizeBevelSettings } from './settings'
 
 export interface ThreeGenerationOptions {
   readonly extrusionDepth: number
@@ -12,6 +28,8 @@ export interface ThreeGenerationOptions {
   readonly metalness: number
   readonly wireframe: boolean
   readonly bevel: boolean
+  readonly bevelSettings?: BevelSettings
+  readonly exportQuality?: boolean
   readonly excludePaperBackground?: boolean
   readonly alphaThreshold?: number
 }
@@ -128,24 +146,83 @@ function pushQuad(
   builder.vertexCount += 4
 }
 
-function finalizeGeometry(builder: GreedySlabBuilder): THREE.BufferGeometry | null {
-  if (builder.vertexCount === 0 || builder.indices.length === 0) return null
+const MAX_SNAPSHOT_CACHE_ENTRIES = 28
+const snapshotLruCache = new Map<string, IndexedBufferSnapshot | null>()
+
+function hashActiveMaskAndColors(pixels: Uint8ClampedArray): number {
+  let h = 2166136261
+  const step = Math.max(4, Math.floor(pixels.length / 4096) * 4)
+  for (let i = 0; i < pixels.length; i += 4) {
+    // Mix every pixel fast (FNV-1a style over 32-bit RGBA)
+    const a = pixels[i + 3] ?? 0
+    if (a === 0 && (i & (step - 1)) !== 0) continue
+    h ^= (pixels[i]! << 24) | (pixels[i + 1]! << 16) | (pixels[i + 2]! << 8) | a
+    h = Math.imul(h, 16777619)
+  }
+  return h >>> 0
+}
+
+function serializeBevelKey(
+  bevel: boolean,
+  bevelSettings: BevelSettings | undefined,
+  exportQuality: boolean,
+): string {
+  if (!bevel) return 'off'
+  if (!bevelSettings) return 'legacy'
+  if (!bevelSettings.enabled) return 'off'
+  const lvls = bevelSettings.levels
+    .map((l) => `${l.width.toFixed(3)}:${l.depth.toFixed(3)}:${l.profile}:${l.transition}:${l.segments ?? ''}`)
+    .join(',')
+  const curve = (bevelSettings.customCurve ?? [])
+    .map((p) => `${p.t.toFixed(3)}:${p.depth.toFixed(3)}`)
+    .join(',')
+  const q = exportQuality ? 'high' : bevelSettings.previewQuality
+  return `${bevelSettings.mode}|${bevelSettings.levelPreset}|${bevelSettings.width.toFixed(3)}|${bevelSettings.depth.toFixed(3)}|${bevelSettings.segments}|${bevelSettings.profile}|${bevelSettings.transition}|${q}|[${lvls}]|[${curve}]`
+}
+
+function snapshotToGeometry(snapshot: IndexedBufferSnapshot | null): THREE.BufferGeometry | null {
+  if (snapshot === null || snapshot.vertexCount === 0 || snapshot.indices.length === 0) return null
   const geom = new THREE.BufferGeometry()
-  geom.setAttribute('position', new THREE.Float32BufferAttribute(builder.positions, 3))
-  geom.setAttribute('normal', new THREE.Float32BufferAttribute(builder.normals, 3))
-  geom.setAttribute('uv', new THREE.Float32BufferAttribute(builder.uvs, 2))
+  geom.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(snapshot.positions), 3))
+  geom.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(snapshot.normals), 3))
+  geom.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(snapshot.uvs), 2))
   geom.setAttribute(
     'color',
-    new THREE.Float32BufferAttribute(builder.colors, builder.hasAlpha ? 4 : 3),
+    new THREE.Float32BufferAttribute(new Float32Array(snapshot.colors), snapshot.hasAlpha ? 4 : 3),
   )
-  if (builder.vertexCount <= 65535) {
-    geom.setIndex(new THREE.Uint16BufferAttribute(builder.indices, 1))
+  if (snapshot.indices instanceof Uint16Array) {
+    geom.setIndex(new THREE.Uint16BufferAttribute(new Uint16Array(snapshot.indices), 1))
   } else {
-    geom.setIndex(new THREE.Uint32BufferAttribute(builder.indices, 1))
+    geom.setIndex(new THREE.Uint32BufferAttribute(new Uint32Array(snapshot.indices), 1))
   }
   geom.computeBoundingBox()
   geom.computeBoundingSphere()
   return geom
+}
+
+function finalizeGeometrySnapshot(
+  builder: GreedySlabBuilder,
+  smoothNormals = false,
+): IndexedBufferSnapshot | null {
+  if (builder.vertexCount === 0 || builder.indices.length === 0) return null
+  const positions = new Float32Array(builder.positions)
+  const normals = new Float32Array(builder.normals)
+  if (smoothNormals) {
+    applySmoothCreaseNormals(positions, normals)
+  }
+  const uvs = new Float32Array(builder.uvs)
+  const colors = new Float32Array(builder.colors)
+  const indices =
+    builder.vertexCount <= 65535 ? new Uint16Array(builder.indices) : new Uint32Array(builder.indices)
+  return {
+    positions,
+    normals,
+    uvs,
+    colors,
+    indices,
+    vertexCount: builder.vertexCount,
+    hasAlpha: builder.hasAlpha,
+  }
 }
 
 function greedyMeshLayerPixels(
@@ -156,6 +233,8 @@ function greedyMeshLayerPixels(
   zCenter: number,
   depthZ: number,
   bevel: boolean,
+  bevelSettings: BevelSettings | undefined,
+  exportQuality: boolean,
   isVoxelGrid: boolean,
   alphaThreshold: number,
 ): { readonly opaque: THREE.BufferGeometry | null; readonly translucent: THREE.BufferGeometry | null } {
@@ -164,37 +243,48 @@ function greedyMeshLayerPixels(
     return { opaque: null, translucent: null }
   }
 
-  const opaqueResult = buildPassGeometry(
-    pixels,
-    width,
-    height,
-    voxelSize,
-    zCenter,
-    depthZ,
-    bevel,
-    isVoxelGrid,
-    (a) => a >= 250,
-    false,
-    alphaThreshold,
-  )
-  const translucentResult = buildPassGeometry(
-    pixels,
-    width,
-    height,
-    voxelSize,
-    zCenter,
-    depthZ,
-    bevel,
-    isVoxelGrid,
-    (a) => a >= alphaThreshold && a < 250,
-    true,
-    alphaThreshold,
-  )
+  const pxHash = hashActiveMaskAndColors(pixels)
+  const bevelKey = serializeBevelKey(bevel, bevelSettings, exportQuality)
+  const baseKey = `${pxHash}|${pixels.byteLength}|${width}x${height}|${voxelSize.toFixed(5)}|${zCenter.toFixed(5)}|${depthZ.toFixed(5)}|${isVoxelGrid ? 1 : 0}|${alphaThreshold}|${bevelKey}`
+
+  const runCachedPass = (passTag: 'op' | 'tr', includeAlpha: (a: number) => boolean, hasAlpha: boolean) => {
+    const key = `${baseKey}|${passTag}`
+    if (snapshotLruCache.has(key)) {
+      const hit = snapshotLruCache.get(key) ?? null
+      snapshotLruCache.delete(key)
+      snapshotLruCache.set(key, hit)
+      return snapshotToGeometry(hit)
+    }
+    const built = buildPassGeometrySnapshot(
+      pixels,
+      width,
+      height,
+      voxelSize,
+      zCenter,
+      depthZ,
+      bevel,
+      bevelSettings,
+      exportQuality,
+      isVoxelGrid,
+      includeAlpha,
+      hasAlpha,
+      alphaThreshold,
+    )
+    if (snapshotLruCache.size >= MAX_SNAPSHOT_CACHE_ENTRIES) {
+      const oldestKey = snapshotLruCache.keys().next().value
+      if (oldestKey !== undefined) snapshotLruCache.delete(oldestKey)
+    }
+    snapshotLruCache.set(key, built)
+    return snapshotToGeometry(built)
+  }
+
+  const opaqueResult = runCachedPass('op', (a) => a >= 250, false)
+  const translucentResult = runCachedPass('tr', (a) => a >= alphaThreshold && a < 250, true)
 
   return { opaque: opaqueResult, translucent: translucentResult }
 }
 
-function buildPassGeometry(
+function buildPassGeometrySnapshot(
   pixels: Uint8ClampedArray,
   width: number,
   height: number,
@@ -202,11 +292,13 @@ function buildPassGeometry(
   zCenter: number,
   depthZ: number,
   bevel: boolean,
+  bevelSettings: BevelSettings | undefined,
+  exportQuality: boolean,
   isVoxelGrid: boolean,
   includeAlpha: (a: number) => boolean,
   hasAlpha: boolean,
   alphaThreshold: number,
-): THREE.BufferGeometry | null {
+): IndexedBufferSnapshot | null {
   const total = width * height
   const active = new Uint8Array(total)
   const rArr = new Uint8Array(total)
@@ -232,10 +324,51 @@ function buildPassGeometry(
   const builder = createBuilder(hasAlpha)
   const halfW = width / 2
   const halfH = height / 2
+  const bevelEnabled = bevel && (bevelSettings === undefined || bevelSettings.enabled)
 
-  // Voxel mode with bevel enabled renders each opaque pixel as a crisp distinct voxel cube
-  // (slightly inset XY footprint so adjacent cubes read as tactile blocks).
-  if (isVoxelGrid && bevel) {
+  // Multi-Level Voxel Bevel when structured bevelSettings is present
+  if (isVoxelGrid && bevelEnabled && bevelSettings !== undefined) {
+    const insetGap = voxelSize * 0.045
+    const voxelSpan = Math.max(1e-5, voxelSize - insetGap * 2)
+    const halfDepthFull = depthZ * 0.5
+    const profile = compileBevelProfileSteps(bevelSettings, 0.5, exportQuality)
+    const meshData: MutableMeshData = builder
+
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const idx = y * width + x
+        if (active[idx] === 0) continue
+        const x0 = (x - halfW) * voxelSize + insetGap
+        const x1 = (x + 1 - halfW) * voxelSize - insetGap
+        const y0 = (halfH - (y + 1)) * voxelSize + insetGap
+        const y1 = (halfH - y) * voxelSize - insetGap
+        const r = rArr[idx]!
+        const g = gArr[idx]!
+        const b = bArr[idx]!
+        const a = aArr[idx]!
+        tmpColor.setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace)
+        emitBeveledVoxelCube(
+          meshData,
+          x0,
+          x1,
+          y0,
+          y1,
+          zCenter,
+          halfDepthFull,
+          voxelSpan,
+          profile,
+          tmpColor.r,
+          tmpColor.g,
+          tmpColor.b,
+          a / 255,
+        )
+      }
+    }
+    return finalizeGeometrySnapshot(builder, profile.smoothNormals)
+  }
+
+  // Legacy voxel mode with bevel: true (no bevelSettings) preserves classic inset voxel cubes
+  if (isVoxelGrid && bevelEnabled) {
     const inset = voxelSize * 0.068
     const zMin = zCenter - depthZ * 0.5
     const zMax = zCenter + depthZ * 0.5
@@ -252,21 +385,233 @@ function buildPassGeometry(
         const b = bArr[idx]!
         const a = aArr[idx]!
 
-        // +Z front
         pushQuad(builder, [x0, y0, zMax], [x1, y0, zMax], [x1, y1, zMax], [x0, y1, zMax], [0, 0, 1], 1, 1, r, g, b, a)
-        // -Z back
         pushQuad(builder, [x1, y0, zMin], [x0, y0, zMin], [x0, y1, zMin], [x1, y1, zMin], [0, 0, -1], 1, 1, r, g, b, a)
-        // +X right
         pushQuad(builder, [x1, y0, zMax], [x1, y0, zMin], [x1, y1, zMin], [x1, y1, zMax], [1, 0, 0], 1, 1, r, g, b, a)
-        // -X left
         pushQuad(builder, [x0, y0, zMin], [x0, y0, zMax], [x0, y1, zMax], [x0, y1, zMin], [-1, 0, 0], 1, 1, r, g, b, a)
-        // +Y top
         pushQuad(builder, [x0, y1, zMax], [x1, y1, zMax], [x1, y1, zMin], [x0, y1, zMin], [0, 1, 0], 1, 1, r, g, b, a)
-        // -Y bottom
         pushQuad(builder, [x0, y0, zMin], [x1, y0, zMin], [x1, y0, zMax], [x0, y0, zMax], [0, -1, 0], 1, 1, r, g, b, a)
       }
     }
-    return finalizeGeometry(builder)
+    return finalizeGeometrySnapshot(builder)
+  }
+
+  // Multi-Level Geometric Bevel Engine for Extruded and Layered topologies
+  if (!isVoxelGrid && bevelEnabled && bevelSettings !== undefined) {
+    const halfDepthFull = depthZ * 0.5
+    const field = computePixelLInfField(
+      active,
+      width,
+      height,
+      Math.max(0.5, bevelSettings.width),
+    )
+    const profile = compileBevelProfileSteps(
+      bevelSettings,
+      field.maxSubPixelDist,
+      exportQuality,
+    )
+    const totalW = profile.totalWidthPx
+    const zBaseHalf = halfDepthFull * profile.baseZFraction
+    const zTopHalf = halfDepthFull * profile.topZFraction
+
+    // Mark flat interior cells (where min corner distance >= totalWidthPx) for greedy merging
+    const isFlatInterior = new Uint8Array(total)
+    const faceVisited = new Uint8Array(total)
+    const faceKeys = new Float64Array(total)
+    faceKeys.fill(-1)
+
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const idx = y * width + x
+        if (active[idx] === 0) continue
+        const ring = field.rings[idx]!
+        if (ring - 1 >= totalW - 1e-5) {
+          isFlatInterior[idx] = 1
+          faceKeys[idx] = packRgbKey(rArr[idx]!, gArr[idx]!, bArr[idx]!, aArr[idx]!, 1)
+        }
+      }
+    }
+
+    // 1. Greedy-merge +Z and -Z faces across completely flat interior regions
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const startIdx = y * width + x
+        if (isFlatInterior[startIdx] === 0 || faceVisited[startIdx] === 1) continue
+
+        const key = faceKeys[startIdx]!
+        let quadW = 1
+        while (
+          x + quadW < width &&
+          faceVisited[y * width + (x + quadW)] === 0 &&
+          faceKeys[y * width + (x + quadW)] === key
+        ) {
+          quadW += 1
+        }
+
+        let quadH = 1
+        outerFlat: while (y + quadH < height) {
+          for (let dx = 0; dx < quadW; dx += 1) {
+            const checkIdx = (y + quadH) * width + (x + dx)
+            if (faceVisited[checkIdx] === 1 || faceKeys[checkIdx] !== key) {
+              break outerFlat
+            }
+          }
+          quadH += 1
+        }
+
+        for (let dy = 0; dy < quadH; dy += 1) {
+          for (let dx = 0; dx < quadW; dx += 1) {
+            faceVisited[(y + dy) * width + (x + dx)] = 1
+          }
+        }
+
+        const x0 = (x - halfW) * voxelSize
+        const x1 = (x + quadW - halfW) * voxelSize
+        const y1 = (halfH - y) * voxelSize
+        const y0 = (halfH - (y + quadH)) * voxelSize
+        const z0 = zCenter - zTopHalf
+        const z1 = zCenter + zTopHalf
+        const r = rArr[startIdx]!
+        const g = gArr[startIdx]!
+        const b = bArr[startIdx]!
+        const a = aArr[startIdx]!
+
+        pushQuad(builder, [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], [0, 0, 1], quadW, quadH, r, g, b, a)
+        pushQuad(builder, [x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0], [0, 0, -1], quadW, quadH, r, g, b, a)
+      }
+    }
+
+    // 2. Emit exact sliced multi-level bevel triangles for all boundary-band cells
+    const meshData: MutableMeshData = builder
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const idx = y * width + x
+        if (active[idx] === 0 || isFlatInterior[idx] === 1) continue
+        const r = rArr[idx]!
+        const g = gArr[idx]!
+        const b = bArr[idx]!
+        const a = aArr[idx]!
+        tmpColor.setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace)
+        emitBeveledPixelCell(
+          meshData,
+          x,
+          y,
+          halfW,
+          halfH,
+          voxelSize,
+          zCenter,
+          halfDepthFull,
+          profile,
+          field,
+          tmpColor.r,
+          tmpColor.g,
+          tmpColor.b,
+          a / 255,
+        )
+      }
+    }
+
+    // 3. Emit greedy-merged outer vertical silhouette skirts spanning [-zBaseHalf, +zBaseHalf]
+    const skirtZLow = zCenter - zBaseHalf
+    const skirtZHigh = zCenter + zBaseHalf
+    const colorKeyOf = (idx: number) =>
+      packRgbKey(rArr[idx]!, gArr[idx]!, bArr[idx]!, aArr[idx]!, 0)
+
+    for (let x = 0; x < width; x += 1) {
+      for (const dir of [-1, 1] as const) {
+        const nx = x + dir
+        const xCoord = (dir === 1 ? x + 1 - halfW : x - halfW) * voxelSize
+        let runStart = -1
+        let runKey = -1
+        let runR = 0
+        let runG = 0
+        let runB = 0
+        let runA = 0
+
+        const flushRun = (endY: number) => {
+          if (runStart < 0) return
+          const spanLen = endY - runStart
+          const yTop = (halfH - runStart) * voxelSize
+          const yBot = (halfH - (runStart + spanLen)) * voxelSize
+          if (dir === 1) {
+            pushQuad(builder, [xCoord, yBot, skirtZHigh], [xCoord, yBot, skirtZLow], [xCoord, yTop, skirtZLow], [xCoord, yTop, skirtZHigh], [1, 0, 0], 1, spanLen, runR, runG, runB, runA)
+          } else {
+            pushQuad(builder, [xCoord, yBot, skirtZLow], [xCoord, yBot, skirtZHigh], [xCoord, yTop, skirtZHigh], [xCoord, yTop, skirtZLow], [-1, 0, 0], 1, spanLen, runR, runG, runB, runA)
+          }
+          runStart = -1
+          runKey = -1
+        }
+
+        for (let y = 0; y < height; y += 1) {
+          const idx = y * width + x
+          const nIdx = nx >= 0 && nx < width ? y * width + nx : -1
+          const exposed = active[idx] === 1 && (nIdx < 0 || active[nIdx] === 0)
+          if (!exposed) {
+            flushRun(y)
+            continue
+          }
+          const ck = colorKeyOf(idx)
+          if (runStart >= 0 && runKey === ck) continue
+          flushRun(y)
+          runStart = y
+          runKey = ck
+          runR = rArr[idx]!
+          runG = gArr[idx]!
+          runB = bArr[idx]!
+          runA = aArr[idx]!
+        }
+        flushRun(height)
+      }
+    }
+
+    for (let y = 0; y < height; y += 1) {
+      for (const dir of [-1, 1] as const) {
+        const ny = dir === 1 ? y - 1 : y + 1
+        const yCoord = (dir === 1 ? halfH - y : halfH - (y + 1)) * voxelSize
+        let runStart = -1
+        let runKey = -1
+        let runR = 0
+        let runG = 0
+        let runB = 0
+        let runA = 0
+
+        const flushRun = (endX: number) => {
+          if (runStart < 0) return
+          const spanLen = endX - runStart
+          const xLeft = (runStart - halfW) * voxelSize
+          const xRight = (runStart + spanLen - halfW) * voxelSize
+          if (dir === 1) {
+            pushQuad(builder, [xLeft, yCoord, skirtZHigh], [xRight, yCoord, skirtZHigh], [xRight, yCoord, skirtZLow], [xLeft, yCoord, skirtZLow], [0, 1, 0], spanLen, 1, runR, runG, runB, runA)
+          } else {
+            pushQuad(builder, [xLeft, yCoord, skirtZLow], [xRight, yCoord, skirtZLow], [xRight, yCoord, skirtZHigh], [xLeft, yCoord, skirtZHigh], [0, -1, 0], spanLen, 1, runR, runG, runB, runA)
+          }
+          runStart = -1
+          runKey = -1
+        }
+
+        for (let x = 0; x < width; x += 1) {
+          const idx = y * width + x
+          const nIdx = ny >= 0 && ny < height ? ny * width + x : -1
+          const exposed = active[idx] === 1 && (nIdx < 0 || active[nIdx] === 0)
+          if (!exposed) {
+            flushRun(x)
+            continue
+          }
+          const ck = colorKeyOf(idx)
+          if (runStart >= 0 && runKey === ck) continue
+          flushRun(x)
+          runStart = x
+          runKey = ck
+          runR = rArr[idx]!
+          runG = gArr[idx]!
+          runB = bArr[idx]!
+          runA = aArr[idx]!
+        }
+        flushRun(width)
+      }
+    }
+
+    return finalizeGeometrySnapshot(builder, profile.smoothNormals)
   }
 
   // Compute Z slab extent per pixel. When bevel is enabled (in extruded/layered mode),
@@ -612,7 +957,7 @@ function buildPassGeometry(
     }
   }
 
-  return finalizeGeometry(builder)
+  return finalizeGeometrySnapshot(builder)
 }
 
 function buildIsolatedSingleLayerDoc(
@@ -711,6 +1056,8 @@ function buildGroupFromSpecs(
       spec.zCenter,
       spec.depthZ,
       options.bevel,
+      options.bevelSettings,
+      Boolean(options.exportQuality),
       spec.isVoxelGrid,
       alphaThreshold,
     )
@@ -917,17 +1264,21 @@ export function disposeObject3D(root: THREE.Object3D): void {
 
 export function projectSettingsToGenerationOptions(
   settings: Project3DSettings | undefined,
+  extra?: { readonly exportQuality?: boolean; readonly wireframe?: boolean },
 ): ThreeGenerationOptions {
   const s = settings ?? DEFAULT_3D_SETTINGS
+  const bevelSettings = s.bevelSettings ?? normalizeBevelSettings(undefined, s.bevel)
   return {
     mode: s.mode,
     extrusionDepth: s.extrusionDepth,
     layerSpacing: s.layerSpacing,
-    bevel: s.bevel,
+    bevel: s.bevel && bevelSettings.enabled,
+    bevelSettings,
+    exportQuality: Boolean(extra?.exportQuality),
     finish: s.finish,
     roughness: s.roughness,
     metalness: s.metalness,
-    wireframe: false,
+    wireframe: Boolean(extra?.wireframe),
     excludePaperBackground: s.excludePaperBackground ?? false,
   }
 }
