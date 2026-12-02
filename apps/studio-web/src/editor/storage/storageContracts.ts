@@ -51,6 +51,22 @@ export interface ProjectStorageWriteOptions {
   readonly confirmedMutation?: boolean
 }
 
+export type DriveConnectionState =
+  | 'not-connected'
+  | 'restoring'
+  | 'connected'
+  | 'syncing'
+  | 'permission-required'
+  | 'auth-expired'
+  | 'access-denied'
+  | 'temporarily-unavailable'
+
+export type DriveErrorCode =
+  | 'auth-expired'
+  | 'permission-required'
+  | 'access-denied'
+  | 'temporarily-unavailable'
+
 export type ProjectStorageWriteResult =
   | {
       readonly status: 'written'
@@ -65,11 +81,13 @@ export type ProjectStorageWriteResult =
   | {
       readonly status: 'auth-required'
       readonly reason: string
+      readonly errorCode?: DriveErrorCode
     }
   | {
       readonly status: 'error'
       readonly message: string
       readonly offline?: boolean
+      readonly errorCode?: DriveErrorCode
     }
 
 export interface ProjectDeleteOptions {
@@ -80,6 +98,7 @@ export interface ProjectDeleteResult {
   readonly deleted: boolean
   readonly authRequired?: boolean
   readonly error?: string
+  readonly errorCode?: DriveErrorCode
 }
 
 export interface ProjectStorageAdapter {

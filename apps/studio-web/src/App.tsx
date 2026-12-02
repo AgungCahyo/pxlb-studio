@@ -350,6 +350,7 @@ export default function App() {
     syncedFileName,
     syncConflict,
     setSyncConflict,
+    driveConnectionState,
     driveNeedsAuth,
     driveSigningIn,
     driveUserEmail,
@@ -379,6 +380,7 @@ export default function App() {
     handleSyncProjectFile,
     handleResolveSyncConflict,
     handleSignInDrive,
+    handleReconnectDrive,
     handleSignOutDrive,
     handleSyncDriveNow,
     handleResolveCloudSyncConflict,
@@ -1514,11 +1516,23 @@ export default function App() {
       ws.setPrefs((curr) => ({ ...curr, storageLocation: 'google-drive' }))
     }
     if (driveNeedsAuth) {
-      void handleSignInDrive()
+      if (driveUserEmail !== null) {
+        void handleReconnectDrive()
+      } else {
+        void handleSignInDrive()
+      }
     } else {
       void handleSyncDriveNow()
     }
-  }, [ws.prefs.storageLocation, ws.setPrefs, driveNeedsAuth, handleSignInDrive, handleSyncDriveNow])
+  }, [
+    ws.prefs.storageLocation,
+    ws.setPrefs,
+    driveNeedsAuth,
+    driveUserEmail,
+    handleReconnectDrive,
+    handleSignInDrive,
+    handleSyncDriveNow,
+  ])
 
   const handleRecoverProjectCrashSnapshot = useCallback(() => {
     setMissingProjectId(null)
@@ -1746,6 +1760,7 @@ export default function App() {
               continueProjectId={continueProjectId}
               storageBackend={storageBackend}
               storageLocation={ws.prefs.storageLocation ?? 'device'}
+              driveConnectionState={driveConnectionState}
               driveNeedsAuth={driveNeedsAuth}
               driveUserEmail={driveUserEmail}
               driveSyncStatus={driveSyncStatus}
@@ -1782,6 +1797,7 @@ export default function App() {
                 ws.setPrefs((curr) => ({ ...curr, storageLocation: next }))
               }
               onSignInDrive={() => void handleSignInDrive()}
+              onReconnectDrive={() => void handleReconnectDrive()}
               onSignOutDrive={() => void handleSignOutDrive()}
               onSyncDriveNow={() => void handleSyncDriveNow()}
             />
@@ -1862,6 +1878,7 @@ export default function App() {
           moreToolsOpen={ws.moreToolsOpen}
           additionalToolsOpen={ws.additionalToolsOpen}
           colorPickerOpen={ws.colorPickerOpen}
+          handyJoystickOpen={ws.handyJoystickOpen}
           keyboardShortcuts={ws.prefs.keyboardShortcuts}
           draft={ws.draft}
           onOpenGallery={handleRequestLeaveEditor}
@@ -1926,6 +1943,7 @@ export default function App() {
             storageBackend={storageBackend}
             syncedFileName={syncedFileName}
             timelapseStats={timelapseStats}
+            driveConnectionState={driveConnectionState}
             driveNeedsAuth={driveNeedsAuth}
             driveUserEmail={driveUserEmail}
             driveSyncStatus={driveSyncStatus}
@@ -1963,6 +1981,7 @@ export default function App() {
             onSyncProjectFile={() => void handleSyncProjectFile()}
             onSaveProjectCopy={handleSaveProjectCopy}
             onSignInDrive={() => void handleSignInDrive()}
+            onReconnectDrive={() => void handleReconnectDrive()}
             onSignOutDrive={() => void handleSignOutDrive()}
             onSyncDriveNow={() => void handleSyncDriveNow()}
             onClearPersistedClipboard={clearSavedClipboard}
@@ -2721,6 +2740,10 @@ export default function App() {
           setAutoNewTiles={ws.setAutoNewTiles}
           handyJoystickOpen={ws.handyJoystickOpen}
           setHandyJoystickOpen={ws.setHandyJoystickOpen}
+          onOpenJoystickConfigure={() => {
+            setSettingsRequestedTab((prev) => ({ tab: 'features', nonce: (prev?.nonce ?? 0) + 1 }))
+            ws.setSettingsOpen(true)
+          }}
           tool={ws.tool}
           zoom={ws.zoom}
           pan={ws.pan}
@@ -2773,6 +2796,7 @@ export default function App() {
           handleExportActiveLayerPng={handleExportActiveLayerPng}
           handleImportPxBytes={handleImportPxBytes}
           handleImportSpriteSheet={handleImportSpriteSheet}
+          driveConnectionState={driveConnectionState}
           driveNeedsAuth={driveNeedsAuth}
           driveUserEmail={driveUserEmail}
           driveSyncStatus={driveSyncStatus}
@@ -2783,6 +2807,7 @@ export default function App() {
             ws.setPrefs((curr) => ({ ...curr, storageLocation: next }))
           }
           onSignInDrive={() => void handleSignInDrive()}
+          onReconnectDrive={() => void handleReconnectDrive()}
           onSignOutDrive={() => void handleSignOutDrive()}
           onSyncDriveNow={() => void handleSyncDriveNow()}
         />
@@ -2819,6 +2844,7 @@ export default function App() {
         unsavedProjectTitle={documentModel.meta.title}
         missingProjectId={missingProjectId}
         missingProjectContext={community.launchContext}
+        driveConnectionState={driveConnectionState}
         driveNeedsAuth={driveNeedsAuth}
         driveSigningIn={driveSigningIn}
         driveUserEmail={driveUserEmail}

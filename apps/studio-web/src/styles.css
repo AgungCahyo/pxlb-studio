@@ -510,10 +510,9 @@ input[type='checkbox']:checked::after {
 }
 
 .document-title {
-  position: absolute;
-  top: 8px;
-  left: 50%;
-  transform: translateX(-50%);
+  align-self: center;
+  flex: 0 1 160px;
+  min-width: 0;
   max-width: min(180px, 16vw);
   padding: 2px 8px;
   border-radius: 3px;
@@ -549,6 +548,8 @@ input[type='checkbox']:checked::after {
 .toolbox {
   display: flex;
   align-items: center;
+  flex: 0 1 auto;
+  min-width: 0;
   gap: 2px;
   max-width: calc(100% - 172px);
   padding: 2px;
@@ -4863,6 +4864,13 @@ input[type='checkbox']:checked::after {
     flex-shrink: 0;
   }
 
+  .community-bridge {
+    flex-shrink: 0;
+    flex-wrap: nowrap;
+    gap: 3px;
+    max-width: 44vw;
+  }
+
   .toolbox {
     order: 0;
     flex: 1 1 auto;
@@ -7054,6 +7062,18 @@ input[type='checkbox']:checked::after {
   touch-action: none;
 }
 
+.handy-joystick .dock-head > span {
+  margin-right: auto;
+}
+
+.handy-joystick .dock-head > .mini-button {
+  width: 22px;
+  min-width: 22px;
+  min-height: 22px;
+  height: 22px;
+  padding: 0;
+}
+
 .handy-joystick.radial-open {
   width: min(204px, calc(100vw - 16px));
 }
@@ -7087,22 +7107,28 @@ input[type='checkbox']:checked::after {
 }
 
 .joystick-dpad button {
+  display: grid;
+  place-items: center;
   height: 30px;
+  min-height: 30px;
+  padding: 0;
   background: var(--panel-raised);
   border: 1px solid var(--border);
   border-radius: 4px;
+  color: var(--text);
   font-size: 12px;
 }
 
 .joystick-dpad.radial button {
   height: 24px;
+  min-height: 24px;
+  padding: 0;
   border-radius: 999px;
 }
 
 .joystick-center {
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  display: grid;
+  place-items: center;
   font-size: 10px;
   color: var(--muted);
   touch-action: none;
@@ -7146,17 +7172,36 @@ input[type='checkbox']:checked::after {
 
 .joystick-actions .joystick-slot-btn {
   position: absolute;
+  z-index: 3;
   width: 30px;
   height: 30px;
+  min-height: 30px;
+  padding: 0;
   transform: translate(-50%, -50%);
   background: var(--viewport-bg);
   border: 1px solid var(--border);
   border-radius: 6px;
+  color: var(--text);
   display: flex;
   align-items: center;
   justify-content: center;
   pointer-events: auto;
   transition: border-color 120ms ease, background 120ms ease;
+}
+
+.joystick-actions .joystick-slot-btn:active:not(:disabled) {
+  transform: translate(-50%, calc(-50% + 1px));
+}
+
+.joystick-actions .joystick-slot-btn[data-reset-after='true']::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 4px;
+  height: 4px;
+  border-radius: 1px;
+  background: var(--accent);
 }
 
 .joystick-actions .joystick-slot-btn:hover,

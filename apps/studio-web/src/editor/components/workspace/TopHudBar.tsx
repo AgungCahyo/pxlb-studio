@@ -44,6 +44,7 @@ export interface TopHudBarProps {
   readonly moreToolsOpen: boolean
   readonly additionalToolsOpen: boolean
   readonly colorPickerOpen: boolean
+  readonly handyJoystickOpen?: boolean | undefined
   readonly keyboardShortcuts?: Partial<Record<ShortcutActionId, string>> | undefined
   readonly draft: NewDocumentDraft
   readonly onOpenGallery: () => void
@@ -94,6 +95,7 @@ export function TopHudBar({
   moreToolsOpen,
   additionalToolsOpen,
   colorPickerOpen,
+  handyJoystickOpen = false,
   keyboardShortcuts,
   draft,
   onOpenGallery,
@@ -442,7 +444,11 @@ export function TopHudBar({
               <Icon name="tiles" />
               <span>{t('hud.more.tilesetPanel')}</span>
             </button>
-            <button type="button" onClick={onToggleHandyJoystick}>
+            <button
+              type="button"
+              className={handyJoystickOpen ? 'active' : undefined}
+              onClick={onToggleHandyJoystick}
+            >
               <Icon name="joystick" />
               <span>{t('hud.more.handyJoystick')}</span>
             </button>

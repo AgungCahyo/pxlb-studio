@@ -27,8 +27,8 @@ async function installDriveTestHarness(page: Page, initialSignedIn = false): Pro
 
     const authState = {
       signedIn: signedInDefault,
-      email: 'artist@example.com',
-      displayName: 'Pixel Artist',
+      email: signedInDefault ? 'artist@example.com' : undefined,
+      displayName: signedInDefault ? 'Pixel Artist' : undefined,
     }
 
     const isSignedIn = () => Boolean(testWindow.__pxlbDriveAuthOverride?.signedIn)
@@ -397,4 +397,79 @@ test('GAL-STR-001: mobile viewport storage switcher & conflict modal have >=44px
     return el.scrollWidth > el.clientWidth
   })
   expect(overflow).toBe(false)
+})
+
+test('GAL-STR-002: Google Drive persistence across reload, silent restoration, auth-expired reconnect, and token memory isolation', async ({
+  page,
+  context,
+}) => {
+  await installDriveTestHarness(page, true)
+  await openEditor(page)
+
+  // 1. Initial connected state in Gallery
+  await page.getByTestId('back').click()
+  await page.getByTestId('storage-location-drive').click()
+  await expect(page.getByTestId('gallery-drive-status')).toContainText('artist@example.com')
+
+  // 2. Perform page reload and verify Drive connection state persists without re-prompt
+  await page.reload()
+  await expect(page.getByTestId('studio-dashboard-page')).toBeVisible()
+  await page.getByTestId('storage-location-drive').click()
+  await expect(page.getByTestId('gallery-drive-status')).toContainText('artist@example.com')
+
+  // 3. Strict token isolation: raw tokens are NEVER persisted in localStorage or sessionStorage
+  const storageAudit = await page.evaluate(() => {
+    const lsKeys = Object.keys(window.localStorage)
+    const lsRaw = JSON.stringify(window.localStorage)
+    const ssRaw = JSON.stringify(window.sessionStorage)
+    return {
+      hasRawToken:
+        lsRaw.includes('test-in-memory-token') ||
+        ssRaw.includes('test-in-memory-token') ||
+        lsRaw.includes('oauth2_token') ||
+        ssRaw.includes('oauth2_token'),
+      hasSessionHint: lsKeys.includes('pxlb.studio.driveSession.v1'),
+    }
+  })
+  expect(storageAudit.hasRawToken).toBe(false)
+  expect(storageAudit.hasSessionHint).toBe(true)
+
+  // 4. Open Settings in editor, then simulate token expiration requiring reconnect via BroadcastChannel
+  await page.getByTestId('dashboard-create-project').click()
+  await page.getByTestId('create-project-submit').click()
+  await expect(page.getByTestId('editor-canvas')).toBeVisible()
+  await page.getByTestId('settings').click()
+  await page.getByTestId('settings-tab-general').click()
+  await page.getByTestId('settings-storage-drive').click()
+  await expect(page.getByTestId('settings-drive-status')).toContainText(/idle|synced|ready/i)
+
+  await page.evaluate(() => {
+    const ch = new BroadcastChannel('pxlb-drive-auth-sync')
+    ch.postMessage({
+      type: 'auth-error',
+      state: 'auth-expired',
+      reason: 'interaction_required',
+    })
+    ch.close()
+  })
+
+  await expect(page.getByTestId('settings-google-reconnect')).toBeVisible()
+  await expect(page.getByTestId('settings-drive-section')).toContainText('artist@example.com')
+
+  // Click Reconnect and verify restoration
+  await page.getByTestId('settings-google-reconnect').click()
+  await expect(page.getByTestId('settings-drive-status')).toContainText(/idle|synced|ready/i)
+
+  // 5. Multi-tab BroadcastChannel sign-out synchronization
+  const secondPage = await context.newPage()
+  await installDriveTestHarness(secondPage, true)
+  await openEditor(secondPage)
+  await secondPage.getByTestId('settings').click()
+  await secondPage.getByTestId('settings-tab-general').click()
+  await secondPage.getByTestId('settings-storage-drive').click()
+  await secondPage.getByTestId('settings-drive-signout').click()
+  await secondPage.close()
+
+  // First page should reflect signed-out state via BroadcastChannel
+  await expect(page.getByTestId('settings-google-signin')).toBeVisible()
 })

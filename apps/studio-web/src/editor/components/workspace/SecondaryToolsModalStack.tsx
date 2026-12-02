@@ -295,6 +295,7 @@ export interface SecondaryToolsModalStackProps {
   readonly setAutoNewTiles: Dispatch<SetStateAction<boolean>>
   readonly handyJoystickOpen: boolean
   readonly setHandyJoystickOpen: Dispatch<SetStateAction<boolean>>
+  readonly onOpenJoystickConfigure?: (() => void) | undefined
   readonly tool: ToolId
   readonly zoom: number
   readonly pan: Point
@@ -357,6 +358,7 @@ export interface SecondaryToolsModalStackProps {
   readonly handleExportActiveLayerPng: () => Promise<void> | void
   readonly handleImportPxBytes: NonNullable<ExportModalComponentProps['onImportPxBytes']>
   readonly handleImportSpriteSheet: NonNullable<ExportModalComponentProps['onImportSpriteSheet']>
+  readonly driveConnectionState?: import('../../storage/storageContracts').DriveConnectionState
   readonly driveNeedsAuth?: boolean
   readonly driveUserEmail?: string | null
   readonly driveSyncStatus?: SyncStatusState
@@ -365,6 +367,7 @@ export interface SecondaryToolsModalStackProps {
   readonly cloudConflictProjectId?: string | null
   readonly onChangeStorageLocation?: (next: StorageLocationMode) => void
   readonly onSignInDrive?: () => void
+  readonly onReconnectDrive?: () => void
   readonly onSignOutDrive?: () => void
   readonly onSyncDriveNow?: () => void
 }
@@ -464,6 +467,7 @@ export function SecondaryToolsModalStack({
   setAutoNewTiles,
   handyJoystickOpen,
   setHandyJoystickOpen,
+  onOpenJoystickConfigure,
   tool,
   zoom,
   pan,
@@ -516,6 +520,7 @@ export function SecondaryToolsModalStack({
   handleExportActiveLayerPng,
   handleImportPxBytes,
   handleImportSpriteSheet,
+  driveConnectionState,
   driveNeedsAuth,
   driveUserEmail,
   driveSyncStatus,
@@ -524,6 +529,7 @@ export function SecondaryToolsModalStack({
   cloudConflictProjectId,
   onChangeStorageLocation,
   onSignInDrive,
+  onReconnectDrive,
   onSignOutDrive,
   onSyncDriveNow,
 }: SecondaryToolsModalStackProps) {
@@ -688,6 +694,7 @@ export function SecondaryToolsModalStack({
         onDropImageFile={handleDropImageAsArtwork}
         storageLocation={prefs.storageLocation ?? 'device'}
         {...(onChangeStorageLocation !== undefined ? { onChangeStorageLocation } : {})}
+        {...(driveConnectionState !== undefined ? { driveConnectionState } : {})}
         {...(driveNeedsAuth !== undefined ? { driveNeedsAuth } : {})}
         {...(driveUserEmail !== undefined ? { driveUserEmail } : {})}
         {...(driveSyncStatus !== undefined ? { driveSyncStatus } : {})}
@@ -695,6 +702,7 @@ export function SecondaryToolsModalStack({
         {...(syncMetaByProject !== undefined ? { syncMetaByProject } : {})}
         {...(cloudConflictProjectId !== undefined ? { cloudConflictProjectId } : {})}
         {...(onSignInDrive !== undefined ? { onSignInDrive } : {})}
+        {...(onReconnectDrive !== undefined ? { onReconnectDrive } : {})}
         {...(onSignOutDrive !== undefined ? { onSignOutDrive } : {})}
         {...(onSyncDriveNow !== undefined ? { onSyncDriveNow } : {})}
       />
@@ -1738,6 +1746,7 @@ export function SecondaryToolsModalStack({
             )
           }
         }}
+        onOpenConfigure={onOpenJoystickConfigure}
         onClose={() => setHandyJoystickOpen(false)}
       />
       <TextPreviewOverlay

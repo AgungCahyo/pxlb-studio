@@ -13,6 +13,7 @@ import {
 import type {
   CloudSyncConflict,
   CloudSyncResolutionChoice,
+  DriveErrorCode,
   ProjectDeleteOptions,
   ProjectDeleteResult,
   ProjectEnvelope,
@@ -207,12 +208,34 @@ export class MemoryProjectStorageAdapter implements ProjectStorageAdapter {
   private offline = false
   private authRequired = false
 
+  private nextFailure?:
+    | {
+        kind: 'auth-required' | 'error'
+        reason?: string
+        message?: string
+        errorCode?: DriveErrorCode
+      }
+    | undefined
+
   setOffline(offline: boolean): void {
     this.offline = offline
   }
 
   setAuthRequired(authRequired: boolean): void {
     this.authRequired = authRequired
+  }
+
+  setNextFailure(
+    failure?:
+      | {
+          kind: 'auth-required' | 'error'
+          reason?: string
+          message?: string
+          errorCode?: DriveErrorCode
+        }
+      | undefined,
+  ): void {
+    this.nextFailure = failure
   }
 
   seedRemote(envelope: ProjectEnvelope, revision = 'rev-remote-1'): StoredProject {
@@ -241,6 +264,22 @@ export class MemoryProjectStorageAdapter implements ProjectStorageAdapter {
     envelope: ProjectEnvelope,
     options: ProjectStorageWriteOptions,
   ): Promise<ProjectStorageWriteResult> {
+    if (this.nextFailure) {
+      const fail = this.nextFailure
+      this.nextFailure = undefined
+      if (fail.kind === 'auth-required') {
+        return {
+          status: 'auth-required',
+          reason: fail.reason ?? 'Sign in required for remote storage.',
+          ...(fail.errorCode !== undefined ? { errorCode: fail.errorCode } : {}),
+        }
+      }
+      return {
+        status: 'error',
+        message: fail.message ?? 'Storage error',
+        ...(fail.errorCode !== undefined ? { errorCode: fail.errorCode } : {}),
+      }
+    }
     if (this.authRequired) {
       return { status: 'auth-required', reason: 'Sign in required for remote storage.' }
     }
@@ -306,8 +345,17 @@ export class MemoryProjectStorageAdapter implements ProjectStorageAdapter {
 
 export type SyncFlushResult =
   | { readonly outcome: 'synced'; readonly revision: RevisionToken; readonly ref: ProjectRef }
-  | { readonly outcome: 'queued'; readonly reason: string; readonly offline: boolean }
-  | { readonly outcome: 'auth-required'; readonly reason: string }
+  | {
+      readonly outcome: 'queued'
+      readonly reason: string
+      readonly offline: boolean
+      readonly errorCode?: DriveErrorCode
+    }
+  | {
+      readonly outcome: 'auth-required'
+      readonly reason: string
+      readonly errorCode?: DriveErrorCode
+    }
   | { readonly outcome: 'conflict'; readonly conflict: CloudSyncConflict }
   | { readonly outcome: 'skipped' }
 
@@ -319,6 +367,21 @@ export interface ProjectSyncServiceOptions {
   readonly isOnline?: () => boolean
 }
 
+function extractDriveErrorCode(err: unknown): DriveErrorCode | undefined {
+  if (typeof err === 'object' && err !== null && 'code' in err) {
+    const code = (err as { code?: unknown }).code
+    if (
+      code === 'auth-expired' ||
+      code === 'permission-required' ||
+      code === 'access-denied' ||
+      code === 'temporarily-unavailable'
+    ) {
+      return code
+    }
+  }
+  return undefined
+}
+
 export class ProjectSyncManager {
   private adapter: ProjectStorageAdapter
   private readonly workingStorage: WorkingStorageAdapter
@@ -328,6 +391,7 @@ export class ProjectSyncManager {
   private activeConflict: CloudSyncConflict | null = null
   private syncing = false
   private lastErrorMessage: string | undefined
+  private lastErrorCode: DriveErrorCode | undefined
 
   constructor(options: ProjectSyncServiceOptions) {
     this.adapter = options.adapter
@@ -398,6 +462,31 @@ export class ProjectSyncManager {
     this.persistMeta()
   }
 
+  clearAccountRemoteBindings(): void {
+    const next: Record<Id, ProjectSyncMetadata> = {}
+    for (const [id, meta] of Object.entries(this.metaByProject)) {
+      next[id] = {
+        projectId: meta.projectId,
+        pendingSync: false,
+        updatedAt: meta.updatedAt,
+      }
+    }
+    this.metaByProject = next
+    this.activeConflict = null
+    this.lastErrorMessage = undefined
+    this.lastErrorCode = undefined
+    this.persistMeta()
+  }
+
+  getLastErrorCode(): DriveErrorCode | undefined {
+    return this.lastErrorCode
+  }
+
+  clearLastError(): void {
+    this.lastErrorMessage = undefined
+    this.lastErrorCode = undefined
+  }
+
   status(): SyncStatusState {
     const metas = Object.values(this.metaByProject)
     const pendingCount = metas.filter((m) => m.pendingSync).length
@@ -426,6 +515,17 @@ export class ProjectSyncManager {
         state: 'offline',
         pendingCount,
         ...(latestSynced !== undefined ? { lastSyncedAt: latestSynced } : {}),
+      }
+    }
+    if (
+      this.lastErrorCode === 'auth-expired' ||
+      this.lastErrorCode === 'permission-required'
+    ) {
+      return {
+        state: 'auth-required',
+        pendingCount,
+        ...(latestSynced !== undefined ? { lastSyncedAt: latestSynced } : {}),
+        ...(this.lastErrorMessage !== undefined ? { errorMessage: this.lastErrorMessage } : {}),
       }
     }
     if (this.lastErrorMessage !== undefined) {
@@ -492,6 +592,7 @@ export class ProjectSyncManager {
 
     this.syncing = true
     this.lastErrorMessage = undefined
+    this.lastErrorCode = undefined
     try {
       const writeRes = await this.adapter.writeProject(ref, envelope, {
         ...(expectedRevision !== undefined ? { expectedRevision } : {}),
@@ -545,16 +646,21 @@ export class ProjectSyncManager {
       }
 
       if (writeRes.status === 'auth-required') {
+        const errorCode = writeRes.errorCode ?? 'auth-expired'
+        this.lastErrorCode = errorCode
+        this.lastErrorMessage = writeRes.reason
         this.markDirty(projectId)
-        return { outcome: 'auth-required', reason: writeRes.reason }
+        return { outcome: 'auth-required', reason: writeRes.reason, errorCode }
       }
 
       this.lastErrorMessage = writeRes.message
+      this.lastErrorCode = writeRes.errorCode ?? (writeRes.offline ? 'temporarily-unavailable' : undefined)
       this.markDirty(projectId)
       return {
         outcome: 'queued',
         reason: writeRes.message,
         offline: Boolean(writeRes.offline),
+        ...(this.lastErrorCode !== undefined ? { errorCode: this.lastErrorCode } : {}),
       }
     } finally {
       this.syncing = false
@@ -568,11 +674,35 @@ export class ProjectSyncManager {
     readonly queuedIds: Id[]
     readonly conflict: CloudSyncConflict | null
     readonly authRequired: boolean
+    readonly errorCode?: DriveErrorCode
+    readonly errorMessage?: string
   }> {
     const pendingIds = this.getPendingProjectIds()
+    if (this.lastErrorCode === 'auth-expired' || this.lastErrorCode === 'permission-required') {
+      return {
+        syncedIds: [],
+        queuedIds: pendingIds,
+        conflict: this.activeConflict,
+        authRequired: true,
+        errorCode: this.lastErrorCode,
+        ...(this.lastErrorMessage !== undefined ? { errorMessage: this.lastErrorMessage } : {}),
+      }
+    }
+    if (this.lastErrorCode === 'access-denied') {
+      return {
+        syncedIds: [],
+        queuedIds: pendingIds,
+        conflict: this.activeConflict,
+        authRequired: false,
+        errorCode: this.lastErrorCode,
+        ...(this.lastErrorMessage !== undefined ? { errorMessage: this.lastErrorMessage } : {}),
+      }
+    }
     const syncedIds: Id[] = []
     const queuedIds: Id[] = []
     let authRequired = false
+    let errorCode: DriveErrorCode | undefined
+    let errorMessage: string | undefined
 
     for (const id of pendingIds) {
       const res = await this.flush(id, readEnvelope)
@@ -582,14 +712,32 @@ export class ProjectSyncManager {
         return { syncedIds, queuedIds, conflict: res.conflict, authRequired }
       } else if (res.outcome === 'auth-required') {
         authRequired = true
+        errorCode = res.errorCode ?? 'auth-expired'
+        errorMessage = res.reason
         queuedIds.push(id)
         break
       } else if (res.outcome === 'queued') {
         queuedIds.push(id)
-        if (res.offline) break
+        if (res.errorCode !== undefined) errorCode = res.errorCode
+        errorMessage = res.reason
+        if (
+          res.offline ||
+          res.errorCode === 'access-denied' ||
+          res.errorCode === 'permission-required' ||
+          res.errorCode === 'temporarily-unavailable'
+        ) {
+          break
+        }
       }
     }
-    return { syncedIds, queuedIds, conflict: this.activeConflict, authRequired }
+    return {
+      syncedIds,
+      queuedIds,
+      conflict: this.activeConflict,
+      authRequired,
+      ...(errorCode !== undefined ? { errorCode } : {}),
+      ...(errorMessage !== undefined ? { errorMessage } : {}),
+    }
   }
 
   async pullRemoteUpdates(
@@ -597,86 +745,107 @@ export class ProjectSyncManager {
   ): Promise<{
     readonly updatedEnvelopes: ProjectEnvelope[]
     readonly conflict: CloudSyncConflict | null
+    readonly errorCode?: DriveErrorCode
+    readonly errorMessage?: string
   }> {
     if (!this.isOnlineFn()) {
-      return { updatedEnvelopes: [], conflict: this.activeConflict }
-    }
-    const refs = await this.adapter.listProjects()
-    const updatedEnvelopes: ProjectEnvelope[] = []
-
-    for (const ref of refs) {
-      const prevMeta = this.metaByProject[ref.projectId]
-      const localEnv = localEnvelopesById[ref.projectId]
-      const remoteChanged =
-        ref.revision !== undefined &&
-        prevMeta?.lastSyncedRevision !== undefined &&
-        ref.revision !== prevMeta.lastSyncedRevision
-
-      if (localEnv === undefined || remoteChanged || prevMeta?.lastSyncedRevision === undefined) {
-        const stored = await this.adapter.readProject(ref)
-        if (stored === null) continue
-
-        if (localEnv !== undefined) {
-          const localDirty = Boolean(prevMeta?.pendingSync)
-          const sameContent =
-            localEnv.documentJson === stored.envelope.documentJson &&
-            localEnv.title === stored.envelope.title
-          if (sameContent) {
-            this.metaByProject = {
-              ...this.metaByProject,
-              [ref.projectId]: {
-                projectId: ref.projectId,
-                ...(stored.ref.remoteFileId !== undefined
-                  ? { remoteFileId: stored.ref.remoteFileId }
-                  : {}),
-                lastSyncedRevision: stored.revision,
-                lastSyncedAt: new Date().toISOString(),
-                pendingSync: false,
-                updatedAt: localEnv.updatedAt,
-              },
-            }
-            continue
-          }
-
-          if (localDirty || prevMeta?.lastSyncedRevision === undefined) {
-            const conflict: CloudSyncConflict = {
-              projectId: ref.projectId,
-              title: localEnv.title,
-              localEnvelope: localEnv,
-              remoteProject: stored,
-              ...(prevMeta?.lastSyncedRevision !== undefined
-                ? { expectedRevision: prevMeta.lastSyncedRevision }
-                : {}),
-            }
-            this.activeConflict = conflict
-            this.persistMeta()
-            return { updatedEnvelopes, conflict }
-          }
-
-          if (!remoteChanged) continue
-        }
-
-        updatedEnvelopes.push(stored.envelope)
-        this.metaByProject = {
-          ...this.metaByProject,
-          [ref.projectId]: {
-            projectId: ref.projectId,
-            ...(stored.ref.remoteFileId !== undefined
-              ? { remoteFileId: stored.ref.remoteFileId }
-              : {}),
-            lastSyncedRevision: stored.revision,
-            lastSyncedAt: new Date().toISOString(),
-            pendingSync: false,
-            updatedAt: stored.envelope.updatedAt,
-          },
-        }
+      return {
+        updatedEnvelopes: [],
+        conflict: this.activeConflict,
+        errorCode: 'temporarily-unavailable',
       }
     }
+    try {
+      const refs = await this.adapter.listProjects()
+      const updatedEnvelopes: ProjectEnvelope[] = []
 
-    if (updatedEnvelopes.length > 0) {
-      this.persistMeta()
+      for (const ref of refs) {
+        const prevMeta = this.metaByProject[ref.projectId]
+        const localEnv = localEnvelopesById[ref.projectId]
+        const remoteChanged =
+          ref.revision !== undefined &&
+          prevMeta?.lastSyncedRevision !== undefined &&
+          ref.revision !== prevMeta.lastSyncedRevision
+
+        if (localEnv === undefined || remoteChanged || prevMeta?.lastSyncedRevision === undefined) {
+          const stored = await this.adapter.readProject(ref)
+          if (stored === null) continue
+
+          if (localEnv !== undefined) {
+            const localDirty = Boolean(prevMeta?.pendingSync)
+            const sameContent =
+              localEnv.documentJson === stored.envelope.documentJson &&
+              localEnv.title === stored.envelope.title
+            if (sameContent) {
+              this.metaByProject = {
+                ...this.metaByProject,
+                [ref.projectId]: {
+                  projectId: ref.projectId,
+                  ...(stored.ref.remoteFileId !== undefined
+                    ? { remoteFileId: stored.ref.remoteFileId }
+                    : {}),
+                  lastSyncedRevision: stored.revision,
+                  lastSyncedAt: new Date().toISOString(),
+                  pendingSync: false,
+                  updatedAt: localEnv.updatedAt,
+                },
+              }
+              continue
+            }
+
+            if (localDirty || prevMeta?.lastSyncedRevision === undefined) {
+              const conflict: CloudSyncConflict = {
+                projectId: ref.projectId,
+                title: localEnv.title,
+                localEnvelope: localEnv,
+                remoteProject: stored,
+                ...(prevMeta?.lastSyncedRevision !== undefined
+                  ? { expectedRevision: prevMeta.lastSyncedRevision }
+                  : {}),
+              }
+              this.activeConflict = conflict
+              this.persistMeta()
+              return { updatedEnvelopes, conflict }
+            }
+
+            if (!remoteChanged) continue
+          }
+
+          updatedEnvelopes.push(stored.envelope)
+          this.metaByProject = {
+            ...this.metaByProject,
+            [ref.projectId]: {
+              projectId: ref.projectId,
+              ...(stored.ref.remoteFileId !== undefined
+                ? { remoteFileId: stored.ref.remoteFileId }
+                : {}),
+              lastSyncedRevision: stored.revision,
+              lastSyncedAt: new Date().toISOString(),
+              pendingSync: false,
+              updatedAt: stored.envelope.updatedAt,
+            },
+          }
+        }
+      }
+
+      this.lastErrorCode = undefined
+      this.lastErrorMessage = undefined
+      if (updatedEnvelopes.length > 0) {
+        this.persistMeta()
+      }
+      return { updatedEnvelopes, conflict: this.activeConflict }
+    } catch (err) {
+      const errorCode = extractDriveErrorCode(err) ?? 'temporarily-unavailable'
+      const errorMessage = err instanceof Error ? err.message : 'Google Drive pull failed'
+      this.lastErrorCode = errorCode
+      this.lastErrorMessage = errorMessage
+      return {
+        updatedEnvelopes: [],
+        conflict: this.activeConflict,
+        errorCode,
+        errorMessage,
+      }
     }
-    return { updatedEnvelopes, conflict: this.activeConflict }
   }
 
   async resolveConflict(

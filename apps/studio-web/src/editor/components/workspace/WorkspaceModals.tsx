@@ -5,6 +5,7 @@ import { useStudioText } from '../../localeContext'
 import type {
   CloudSyncConflict,
   CloudSyncResolutionChoice,
+  DriveConnectionState,
   PendingDriveMutation,
 } from '../../storage/storageContracts'
 
@@ -38,6 +39,7 @@ export interface WorkspaceModalsProps {
   readonly onCancelUnsavedLeave?: () => void
   readonly missingProjectId?: string | null
   readonly missingProjectContext?: CommunityLaunchContext | null
+  readonly driveConnectionState?: DriveConnectionState | undefined
   readonly driveNeedsAuth?: boolean
   readonly driveSigningIn?: boolean
   readonly driveUserEmail?: string | null
@@ -71,6 +73,7 @@ export function WorkspaceModals({
   onCancelUnsavedLeave,
   missingProjectId = null,
   missingProjectContext = null,
+  driveConnectionState,
   driveNeedsAuth = true,
   driveSigningIn = false,
   driveUserEmail = null,
@@ -352,16 +355,21 @@ export function WorkspaceModals({
                   type="button"
                   className="button button-accent"
                   data-testid="project-recovery-drive"
-                  disabled={driveSigningIn}
+                  disabled={driveSigningIn || driveConnectionState === 'restoring'}
                   onClick={onRecoverProjectFromDrive}
                 >
                   {driveSigningIn
                     ? t('workspace.missing.connectingDrive')
-                    : driveNeedsAuth
-                      ? t('workspace.missing.connectDrive')
-                      : t('workspace.missing.checkDrive', {
-                          email: driveUserEmail || t('dashboard.driveConnected'),
-                        })}
+                    : driveConnectionState === 'restoring'
+                      ? t('storage.drive.status.restoring')
+                      : driveConnectionState === 'auth-expired' ||
+                          driveConnectionState === 'permission-required'
+                        ? t('storage.drive.reconnect')
+                        : driveNeedsAuth
+                          ? t('workspace.missing.connectDrive')
+                          : t('workspace.missing.checkDrive', {
+                              email: driveUserEmail || t('dashboard.driveConnected'),
+                            })}
                 </button>
               ) : null}
               {onStartFreshFromMissingProject ? (

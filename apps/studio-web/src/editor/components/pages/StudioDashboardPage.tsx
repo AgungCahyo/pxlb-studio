@@ -8,6 +8,7 @@ import { useStudioText } from '../../localeContext'
 import type { GalleryFolder, SavedProjectEntry } from '../../persistence'
 import { editorPathForProject, navigateTo } from '../../routing'
 import type {
+  DriveConnectionState,
   ProjectSyncMetadata,
   StorageLocationMode,
   SyncStatusState,
@@ -38,6 +39,7 @@ export interface StudioDashboardPageProps {
   readonly continueProjectId: string
   readonly storageBackend: 'indexeddb' | 'localstorage'
   readonly storageLocation: StorageLocationMode
+  readonly driveConnectionState?: DriveConnectionState | undefined
   readonly driveNeedsAuth: boolean
   readonly driveUserEmail: string | null
   readonly driveSyncStatus: SyncStatusState
@@ -74,6 +76,7 @@ export interface StudioDashboardPageProps {
   readonly onClearProjectTimelapse: (projectId: string) => void
   readonly onChangeStorageLocation: (next: StorageLocationMode) => void
   readonly onSignInDrive: () => void
+  readonly onReconnectDrive?: (() => void) | undefined
   readonly onSignOutDrive: () => void
   readonly onSyncDriveNow: () => void
 }
@@ -98,6 +101,7 @@ export function StudioDashboardPage({
   continueProjectTitle,
   storageBackend,
   storageLocation,
+  driveConnectionState,
   driveNeedsAuth,
   driveUserEmail,
   driveSyncStatus,
@@ -128,6 +132,7 @@ export function StudioDashboardPage({
   onClearProjectTimelapse,
   onChangeStorageLocation,
   onSignInDrive,
+  onReconnectDrive,
   onSignOutDrive,
   onSyncDriveNow,
 }: StudioDashboardPageProps) {
@@ -232,9 +237,25 @@ export function StudioDashboardPage({
                 ? t('dashboard.summaryDrive', {
                     projects: entries.length,
                     trash: trashEntries.length,
-                    account: driveNeedsAuth
-                      ? t('dashboard.driveNotConnected')
-                      : driveUserEmail || t('dashboard.driveConnected'),
+                    account:
+                      driveConnectionState === 'restoring'
+                        ? driveUserEmail || t('dashboard.driveRestoring')
+                        : driveConnectionState === 'auth-expired'
+                          ? t('dashboard.driveNeedsReconnect', {
+                              account: driveUserEmail || t('dashboard.driveNotConnected'),
+                            })
+                          : driveConnectionState === 'permission-required' ||
+                              driveConnectionState === 'access-denied'
+                            ? t('dashboard.drivePermissionRequired', {
+                                account: driveUserEmail || t('dashboard.driveNotConnected'),
+                              })
+                            : driveConnectionState === 'temporarily-unavailable'
+                              ? t('dashboard.driveUnavailable', {
+                                  account: driveUserEmail || t('dashboard.driveConnected'),
+                                })
+                              : driveNeedsAuth
+                                ? t('dashboard.driveNotConnected')
+                                : driveUserEmail || t('dashboard.driveConnected'),
                     backend: storageBackend.toUpperCase(),
                   })
                 : t('dashboard.summaryLocal', {
@@ -458,6 +479,7 @@ export function StudioDashboardPage({
             onDropImageFile={onDropImageFile}
             storageLocation={storageLocation}
             onChangeStorageLocation={onChangeStorageLocation}
+            {...(driveConnectionState !== undefined ? { driveConnectionState } : {})}
             driveNeedsAuth={driveNeedsAuth}
             driveUserEmail={driveUserEmail}
             driveSyncStatus={driveSyncStatus}
@@ -465,6 +487,7 @@ export function StudioDashboardPage({
             syncMetaByProject={syncMetaByProject}
             cloudConflictProjectId={cloudConflictProjectId}
             onSignInDrive={onSignInDrive}
+            {...(onReconnectDrive !== undefined ? { onReconnectDrive } : {})}
             onSignOutDrive={onSignOutDrive}
             onSyncDriveNow={onSyncDriveNow}
           />

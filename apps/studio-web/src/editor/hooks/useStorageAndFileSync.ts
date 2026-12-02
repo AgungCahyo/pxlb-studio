@@ -84,6 +84,8 @@ import {
 import type {
   CloudSyncConflict,
   CloudSyncResolutionChoice,
+  DriveConnectionState,
+  DriveErrorCode,
   PendingDriveMutation,
   ProjectEnvelope,
   ProjectSyncMetadata,
@@ -97,13 +99,17 @@ import {
   savedEntryFromEnvelope,
 } from '../storage/projectSyncService'
 import {
+  DRIVE_SESSION_HINT_KEY,
   GoogleDriveProjectStorageAdapter,
   getDriveAccessToken,
   getDriveTestAdapterOverride,
   getDriveTestAuthOverride,
+  googleDriveReconnect,
   googleDriveSignIn,
   googleDriveSignOut,
+  hasStoredDriveSessionHint,
   initDriveAuth,
+  type DriveAuthSnapshot,
 } from '../integrations/googleDriveSync'
 import { decodePxBinary, encodePxBinary } from '../pxFormat'
 import {
@@ -307,15 +313,45 @@ export function useStorageAndFileSync({
   const [syncConflict, setSyncConflict] = useState<SyncConflictState | null>(null)
   const [timelapseStats, setTimelapseStats] = useState<TimelapseStorageStats>(EMPTY_TIMELAPSE_STATS)
 
-  const [driveNeedsAuth, setDriveNeedsAuth] = useState<boolean>(
-    () => !(getDriveTestAuthOverride()?.signedIn ?? false),
+  const [driveConnectionState, setDriveConnectionState] = useState<DriveConnectionState>(() => {
+    const override = getDriveTestAuthOverride()
+    if (override !== null) {
+      const expired =
+        override.tokenExpiresAt !== undefined && Date.now() >= override.tokenExpiresAt
+      if (override.connectionState) return override.connectionState
+      if (override.signedIn && !expired) return 'connected'
+      if (override.email || expired) return 'auth-expired'
+      return 'not-connected'
+    }
+    return hasStoredDriveSessionHint() ? 'restoring' : 'not-connected'
+  })
+  const driveConnectionStateRef = useRef<DriveConnectionState>(driveConnectionState)
+  driveConnectionStateRef.current = driveConnectionState
+  const [driveConnectionReason, setDriveConnectionReason] = useState<string | null>(
+    () => getDriveTestAuthOverride()?.reason ?? null,
   )
+  const [driveNeedsAuth, setDriveNeedsAuth] = useState<boolean>(() => {
+    const override = getDriveTestAuthOverride()
+    if (override !== null) {
+      const expired =
+        override.tokenExpiresAt !== undefined && Date.now() >= override.tokenExpiresAt
+      return !(override.signedIn && !expired)
+    }
+    return !hasStoredDriveSessionHint()
+  })
   const driveNeedsAuthRef = useRef(driveNeedsAuth)
   driveNeedsAuthRef.current = driveNeedsAuth
   const [driveSigningIn, setDriveSigningIn] = useState(false)
   const [driveUserEmail, setDriveUserEmail] = useState<string | null>(
     () => getDriveTestAuthOverride()?.email ?? null,
   )
+  const [cloudMetaReady, setCloudMetaReady] = useState(false)
+  const storageAndMetaReadyRef = useRef(false)
+  const syncInFlightPromiseRef = useRef<Promise<void> | null>(null)
+  const lastAutoSyncSignatureRef = useRef<string | null>(null)
+  const backoffTimerRef = useRef<number | null>(null)
+  const backoffAttemptRef = useRef(0)
+
   const [syncMetaByProject, setSyncMetaByProject] = useState<Readonly<Record<string, ProjectSyncMetadata>>>(
     {},
   )
@@ -346,6 +382,40 @@ export function useStorageAndFileSync({
     })
   }
 
+  const clearBackoffRetry = useCallback(() => {
+    if (backoffTimerRef.current !== null) {
+      window.clearTimeout(backoffTimerRef.current)
+      backoffTimerRef.current = null
+    }
+  }, [])
+
+  const applyDriveConnectionState = useCallback(
+    (nextState: DriveConnectionState, reason?: string | null) => {
+      driveConnectionStateRef.current = nextState
+      setDriveConnectionState(nextState)
+      setDriveConnectionReason(reason ?? null)
+      const needsInteractive =
+        nextState === 'not-connected' ||
+        nextState === 'auth-expired' ||
+        nextState === 'permission-required' ||
+        nextState === 'access-denied'
+      driveNeedsAuthRef.current = needsInteractive
+      setDriveNeedsAuth(needsInteractive)
+      if (needsInteractive) {
+        clearBackoffRetry()
+        backoffAttemptRef.current = 0
+      }
+    },
+    [clearBackoffRetry],
+  )
+
+  const mapErrorCodeToState = useCallback((code?: DriveErrorCode): DriveConnectionState => {
+    if (code === 'permission-required') return 'permission-required'
+    if (code === 'access-denied') return 'access-denied'
+    if (code === 'temporarily-unavailable') return 'temporarily-unavailable'
+    return 'auth-expired'
+  }, [])
+
   const refreshCloudSyncUiState = useCallback(() => {
     const mgr = syncManagerRef.current
     if (mgr === null) return
@@ -353,6 +423,9 @@ export function useStorageAndFileSync({
     setDriveSyncStatus(mgr.status())
     setCloudSyncConflict(mgr.getConflict())
   }, [])
+
+  const refreshCloudSyncUiStateRef = useRef(refreshCloudSyncUiState)
+  refreshCloudSyncUiStateRef.current = refreshCloudSyncUiState
 
   const resolveActiveDriveAdapter = useCallback(() => {
     const mgr = syncManagerRef.current!
@@ -383,6 +456,35 @@ export function useStorageAndFileSync({
     [setHistory],
   )
 
+  const syncDriveNowRef = useRef<((opts?: { readonly silentIfIdle?: boolean }) => Promise<void>) | null>(
+    null,
+  )
+
+  const scheduleBoundedBackoffRetry = useCallback(() => {
+    if (backoffTimerRef.current !== null) return
+    if (storageLocationRef.current !== 'google-drive') return
+    const state = driveConnectionStateRef.current
+    if (
+      state === 'not-connected' ||
+      state === 'auth-expired' ||
+      state === 'permission-required' ||
+      state === 'access-denied'
+    ) {
+      return
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return
+    const delays = [2000, 5000] as const
+    const attempt = backoffAttemptRef.current
+    if (attempt >= delays.length) return
+    backoffAttemptRef.current = attempt + 1
+    backoffTimerRef.current = window.setTimeout(() => {
+      backoffTimerRef.current = null
+      if (storageLocationRef.current === 'google-drive') {
+        void syncDriveNowRef.current?.({ silentIfIdle: true })
+      }
+    }, delays[attempt])
+  }, [])
+
   const flushEntryToDriveIfEnabled = useCallback(
     async (entry: SavedProjectEntry, fallbackDoc?: ProjectDocument): Promise<void> => {
       if (storageLocationRef.current !== 'google-drive') return
@@ -400,94 +502,208 @@ export function useStorageAndFileSync({
       })
       mgr.markDirty(entry.id)
       refreshCloudSyncUiState()
+
+      const curState = driveConnectionStateRef.current
+      if (
+        !storageAndMetaReadyRef.current ||
+        curState === 'not-connected' ||
+        curState === 'restoring' ||
+        curState === 'auth-expired' ||
+        curState === 'permission-required' ||
+        curState === 'access-denied'
+      ) {
+        return
+      }
+
       const res = await mgr.flush(entry.id, () => envelope)
       if (res.outcome === 'auth-required') {
-        setDriveNeedsAuth(true)
-        driveNeedsAuthRef.current = true
+        applyDriveConnectionState(mapErrorCodeToState(res.errorCode), res.reason)
+      } else if (res.outcome === 'queued' && res.errorCode) {
+        applyDriveConnectionState(mapErrorCodeToState(res.errorCode), res.reason)
+        if (res.errorCode === 'temporarily-unavailable') {
+          scheduleBoundedBackoffRetry()
+        }
+      } else if (res.outcome === 'synced') {
+        backoffAttemptRef.current = 0
+        clearBackoffRetry()
+        applyDriveConnectionState('connected')
       } else if (res.outcome === 'conflict') {
         notify(translateActive('msg.driveConflictFound', { title: entry.title }))
       }
       refreshCloudSyncUiState()
     },
-    [notify, refreshCloudSyncUiState, resolveActiveDriveAdapter],
+    [
+      applyDriveConnectionState,
+      clearBackoffRetry,
+      mapErrorCodeToState,
+      notify,
+      refreshCloudSyncUiState,
+      resolveActiveDriveAdapter,
+      scheduleBoundedBackoffRetry,
+    ],
   )
 
   const syncDriveNowInternal = useCallback(
     async (opts?: { readonly silentIfIdle?: boolean }): Promise<void> => {
       if (storageLocationRef.current !== 'google-drive') return
-      const mgr = syncManagerRef.current
-      if (mgr === null) return
-      resolveActiveDriveAdapter()
-      const token = await getDriveAccessToken()
-      if (token === null) {
-        setDriveNeedsAuth(true)
-        driveNeedsAuthRef.current = true
-        refreshCloudSyncUiState()
-        if (!opts?.silentIfIdle) {
-          notify(translateActive('storage.drive.needsSignIn'))
+      if (!storageAndMetaReadyRef.current) return
+      if (syncInFlightPromiseRef.current !== null) {
+        return syncInFlightPromiseRef.current
+      }
+
+      const runPromise = (async () => {
+        const mgr = syncManagerRef.current
+        if (mgr === null) return
+        resolveActiveDriveAdapter()
+
+        const curState = driveConnectionStateRef.current
+        if (
+          opts?.silentIfIdle &&
+          (curState === 'permission-required' || curState === 'access-denied')
+        ) {
+          return
         }
-        return
-      }
-      setDriveNeedsAuth(false)
-      driveNeedsAuthRef.current = false
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-        refreshCloudSyncUiState()
-        if (!opts?.silentIfIdle) {
-          notify(translateActive('msg.driveQueuedOffline'))
+
+        const token = await getDriveAccessToken({ allowSilentRefresh: true })
+        if (token === null) {
+          const fallbackState: DriveConnectionState =
+            curState === 'permission-required' ||
+            curState === 'access-denied' ||
+            curState === 'temporarily-unavailable'
+              ? curState
+              : driveUserEmail !== null
+                ? 'auth-expired'
+                : 'not-connected'
+          applyDriveConnectionState(fallbackState)
+          refreshCloudSyncUiState()
+          if (!opts?.silentIfIdle) {
+            notify(
+              fallbackState === 'permission-required'
+                ? translateActive('storage.drive.status.permissionRequired')
+                : fallbackState === 'access-denied'
+                  ? translateActive('storage.drive.status.accessDenied')
+                  : fallbackState === 'temporarily-unavailable'
+                    ? translateActive('storage.drive.status.temporarilyUnavailable')
+                    : translateActive('storage.drive.needsSignIn'),
+            )
+          }
+          return
         }
-        return
-      }
 
-      const localEnvelopesById: Record<string, ProjectEnvelope> = {}
-      for (const entry of galleryEntriesRef.current) {
-        localEnvelopesById[entry.id] = savedEntryToEnvelope(entry, documentRef.current)
-      }
-
-      const pullRes = await mgr.pullRemoteUpdates(localEnvelopesById)
-      if (pullRes.updatedEnvelopes.length > 0) {
-        await applyPulledEnvelopesLocally(
-          pullRes.updatedEnvelopes,
-          historyPastLengthRef.current === 0,
-        )
-      }
-      if (pullRes.conflict !== null) {
-        refreshCloudSyncUiState()
-        notify(translateActive('msg.driveConflictFound', { title: pullRes.conflict.title }))
-        return
-      }
-
-      for (const entry of galleryEntriesRef.current) {
-        const meta = mgr.getProjectMetadata(entry.id)
-        if (meta?.lastSyncedRevision === undefined) {
-          mgr.markDirty(entry.id)
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          applyDriveConnectionState('temporarily-unavailable', 'offline')
+          refreshCloudSyncUiState()
+          if (!opts?.silentIfIdle) {
+            notify(translateActive('msg.driveQueuedOffline'))
+          }
+          return
         }
-        localEnvelopesById[entry.id] = savedEntryToEnvelope(entry, documentRef.current)
-      }
 
-      const queueRes = await mgr.flushPendingQueue((id) => localEnvelopesById[id] ?? null)
-      if (queueRes.authRequired) {
-        setDriveNeedsAuth(true)
-        driveNeedsAuthRef.current = true
-      }
-      refreshCloudSyncUiState()
-      if (queueRes.conflict !== null) {
-        notify(translateActive('msg.driveConflictFound', { title: queueRes.conflict.title }))
-        return
-      }
-      if (!opts?.silentIfIdle) {
-        if (queueRes.queuedIds.length > 0 && typeof navigator !== 'undefined' && navigator.onLine === false) {
-          notify(translateActive('msg.driveQueuedOffline'))
-        } else {
-          notify(
-            translateActive('msg.driveSyncedCount', {
-              count: pullRes.updatedEnvelopes.length + queueRes.syncedIds.length,
-            }),
+        applyDriveConnectionState('syncing')
+        setDriveSyncStatus((curr) => ({ ...curr, state: 'syncing' }))
+
+        const localEnvelopesById: Record<string, ProjectEnvelope> = {}
+        for (const entry of galleryEntriesRef.current) {
+          localEnvelopesById[entry.id] = savedEntryToEnvelope(entry, documentRef.current)
+        }
+
+        const pullRes = await mgr.pullRemoteUpdates(localEnvelopesById)
+        if (pullRes.errorCode) {
+          const nextErrState = mapErrorCodeToState(pullRes.errorCode)
+          applyDriveConnectionState(nextErrState, pullRes.errorMessage)
+          refreshCloudSyncUiState()
+          if (pullRes.errorCode === 'temporarily-unavailable') {
+            scheduleBoundedBackoffRetry()
+          }
+          if (!opts?.silentIfIdle) {
+            notify(pullRes.errorMessage ?? translateActive('storage.drive.status.temporarilyUnavailable'))
+          }
+          return
+        }
+
+        if (pullRes.updatedEnvelopes.length > 0) {
+          await applyPulledEnvelopesLocally(
+            pullRes.updatedEnvelopes,
+            historyPastLengthRef.current === 0,
           )
         }
-      }
+        if (pullRes.conflict !== null) {
+          applyDriveConnectionState('connected')
+          refreshCloudSyncUiState()
+          notify(translateActive('msg.driveConflictFound', { title: pullRes.conflict.title }))
+          return
+        }
+
+        for (const entry of galleryEntriesRef.current) {
+          const meta = mgr.getProjectMetadata(entry.id)
+          if (meta?.lastSyncedRevision === undefined) {
+            mgr.markDirty(entry.id)
+          }
+          localEnvelopesById[entry.id] = savedEntryToEnvelope(entry, documentRef.current)
+        }
+
+        const queueRes = await mgr.flushPendingQueue((id) => localEnvelopesById[id] ?? null)
+        if (queueRes.authRequired) {
+          applyDriveConnectionState(mapErrorCodeToState(queueRes.errorCode))
+          refreshCloudSyncUiState()
+          if (!opts?.silentIfIdle) {
+            notify(translateActive('storage.drive.needsSignIn'))
+          }
+          return
+        }
+        if (queueRes.errorCode) {
+          applyDriveConnectionState(mapErrorCodeToState(queueRes.errorCode))
+          refreshCloudSyncUiState()
+          if (queueRes.errorCode === 'temporarily-unavailable') {
+            scheduleBoundedBackoffRetry()
+          }
+          return
+        }
+
+        backoffAttemptRef.current = 0
+        clearBackoffRetry()
+        applyDriveConnectionState('connected')
+        refreshCloudSyncUiState()
+
+        if (queueRes.conflict !== null) {
+          notify(translateActive('msg.driveConflictFound', { title: queueRes.conflict.title }))
+          return
+        }
+        if (!opts?.silentIfIdle) {
+          if (
+            queueRes.queuedIds.length > 0 &&
+            typeof navigator !== 'undefined' &&
+            navigator.onLine === false
+          ) {
+            notify(translateActive('msg.driveQueuedOffline'))
+          } else {
+            notify(
+              translateActive('msg.driveSyncedCount', {
+                count: pullRes.updatedEnvelopes.length + queueRes.syncedIds.length,
+              }),
+            )
+          }
+        }
+      })().finally(() => {
+        syncInFlightPromiseRef.current = null
+      })
+
+      syncInFlightPromiseRef.current = runPromise
+      return runPromise
     },
-    [applyPulledEnvelopesLocally, notify, refreshCloudSyncUiState, resolveActiveDriveAdapter],
+    [
+      applyDriveConnectionState,
+      applyPulledEnvelopesLocally,
+      clearBackoffRetry,
+      driveUserEmail,
+      mapErrorCodeToState,
+      notify,
+      refreshCloudSyncUiState,
+      resolveActiveDriveAdapter,
+      scheduleBoundedBackoffRetry,
+    ],
   )
+  syncDriveNowRef.current = syncDriveNowInternal
 
   const externalSourceFormatRef = useRef<ExternalSourceFormat>(null)
   const lastTimelapseRevisionRef = useRef(0)
@@ -534,10 +750,9 @@ export function useStorageAndFileSync({
     if (hasDeepLinkLaunch) {
       deepLinkSuppressRecovery = true
     }
-    void initStudioStorage().then((res) => {
+    void initStudioStorage().then(async (res) => {
       if (!active) return
       setStorageBackend(res.backend)
-      setStorageInitialized(true)
       if (res.gallery.length > 0) {
         galleryEntriesRef.current = res.gallery
         setGalleryEntries(res.gallery)
@@ -553,12 +768,17 @@ export function useStorageAndFileSync({
       ) {
         setRecoveryCandidate(res.recovery)
       }
-      void loadCloudSyncMetaRaw().then((rawMeta) => {
-        if (!active || syncManagerRef.current === null) return
+
+      const rawMeta = await loadCloudSyncMetaRaw()
+      if (!active) return
+      if (syncManagerRef.current !== null) {
         const meta = normalizeCloudSyncMetaMap(rawMeta)
         syncManagerRef.current.replaceMetadata(meta)
         refreshCloudSyncUiState()
-      })
+      }
+      storageAndMetaReadyRef.current = true
+      setCloudMetaReady(true)
+      setStorageInitialized(true)
       void listTimelapseStorageStats().then((stats) => {
         if (active) setTimelapseStats(stats)
       })
@@ -568,40 +788,89 @@ export function useStorageAndFileSync({
     }
   }, [refreshCloudSyncUiState])
 
-  // Google Drive auth & online/offline queue replay lifecycle
+  // Google Drive auth & online/offline/multi-tab queue replay lifecycle (mount-only subscription)
   useEffect(() => {
-    const unsubscribe = initDriveAuth(
-      (user) => {
-        setDriveNeedsAuth(false)
-        driveNeedsAuthRef.current = false
-        setDriveUserEmail(user.email ?? user.displayName ?? null)
-        if (storageLocation === 'google-drive') {
-          void syncDriveNowInternal({ silentIfIdle: true })
-        }
-      },
-      () => {
-        setDriveNeedsAuth(true)
-        driveNeedsAuthRef.current = true
-        setDriveUserEmail(null)
-      },
-    )
+    const unsubscribe = initDriveAuth((snap: DriveAuthSnapshot) => {
+      if (snap.accountSwitched) {
+        clearBackoffRetry()
+        backoffAttemptRef.current = 0
+        lastAutoSyncSignatureRef.current = null
+        syncManagerRef.current?.clearAccountRemoteBindings()
+        refreshCloudSyncUiStateRef.current()
+      }
+
+      // Preserve user email across restoring/expired/permission errors; clear only when signed out
+      setDriveUserEmail(snap.user?.email ?? snap.user?.displayName ?? null)
+      applyDriveConnectionState(snap.state, snap.reason ?? null)
+
+      if (snap.state === 'not-connected' && snap.user === null) {
+        lastAutoSyncSignatureRef.current = null
+      }
+      if (snap.state === 'connected') {
+        syncManagerRef.current?.clearLastError()
+        refreshCloudSyncUiStateRef.current()
+      } else {
+        refreshCloudSyncUiStateRef.current()
+      }
+    })
+
     const handleOnline = () => {
-      refreshCloudSyncUiState()
-      if (storageLocationRef.current === 'google-drive' && !driveNeedsAuthRef.current) {
-        void syncDriveNowInternal({ silentIfIdle: true })
+      backoffAttemptRef.current = 0
+      clearBackoffRetry()
+      refreshCloudSyncUiStateRef.current()
+      if (
+        storageLocationRef.current === 'google-drive' &&
+        (driveConnectionStateRef.current === 'connected' ||
+          driveConnectionStateRef.current === 'temporarily-unavailable')
+      ) {
+        void syncDriveNowRef.current?.({ silentIfIdle: true })
       }
     }
+
     const handleOffline = () => {
-      refreshCloudSyncUiState()
+      clearBackoffRetry()
+      refreshCloudSyncUiStateRef.current()
     }
+
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === DRIVE_SESSION_HINT_KEY && event.newValue === null) {
+        lastAutoSyncSignatureRef.current = null
+        setDriveUserEmail(null)
+        applyDriveConnectionState('not-connected', 'signed_out_other_tab')
+        refreshCloudSyncUiStateRef.current()
+      }
+    }
+
     window.addEventListener('online', handleOnline)
     window.addEventListener('offline', handleOffline)
+    window.addEventListener('storage', handleStorage)
     return () => {
       unsubscribe()
+      clearBackoffRetry()
       window.removeEventListener('online', handleOnline)
       window.removeEventListener('offline', handleOffline)
+      window.removeEventListener('storage', handleStorage)
     }
-  }, [storageLocation, refreshCloudSyncUiState, syncDriveNowInternal])
+  }, [applyDriveConnectionState, clearBackoffRetry])
+
+  // Clear backoff & reset auto-sync guard when switching back to local device storage
+  useEffect(() => {
+    if (storageLocation !== 'google-drive') {
+      clearBackoffRetry()
+      backoffAttemptRef.current = 0
+      lastAutoSyncSignatureRef.current = null
+    }
+  }, [storageLocation, clearBackoffRetry])
+
+  // Trigger initial Drive sync automatically once BOTH storage metadata and Drive auth settle
+  useEffect(() => {
+    if (!cloudMetaReady || storageLocation !== 'google-drive') return
+    if (driveConnectionState !== 'connected') return
+    const sig = `${driveUserEmail ?? 'user'}:connected`
+    if (lastAutoSyncSignatureRef.current === sig) return
+    lastAutoSyncSignatureRef.current = sig
+    void syncDriveNowInternal({ silentIfIdle: true })
+  }, [cloudMetaReady, storageLocation, driveConnectionState, driveUserEmail, syncDriveNowInternal])
 
   const docWithLiveStats = (): ProjectDocument =>
     artworkStatsRef ? withDocumentStats(documentModel, artworkStatsRef.current) : documentModel
@@ -1566,14 +1835,21 @@ export function useStorageAndFileSync({
       resolveActiveDriveAdapter()
       const res = await googleDriveSignIn()
       if (res === null) {
-        setDriveNeedsAuth(true)
-        driveNeedsAuthRef.current = true
+        if (driveConnectionStateRef.current === 'not-connected' || driveUserEmail === null) {
+          applyDriveConnectionState('not-connected')
+        }
         notify(translateActive('msg.driveSignInFailed'))
         return
       }
-      setDriveNeedsAuth(false)
-      driveNeedsAuthRef.current = false
+      if (res.accountSwitched) {
+        syncManagerRef.current?.clearAccountRemoteBindings()
+      }
+      syncManagerRef.current?.clearLastError()
+      backoffAttemptRef.current = 0
+      clearBackoffRetry()
       setDriveUserEmail(res.user.email ?? res.user.displayName ?? null)
+      applyDriveConnectionState('connected')
+      lastAutoSyncSignatureRef.current = `${res.user.email ?? res.user.displayName ?? 'user'}:connected`
       notify(
         translateActive('msg.driveSignedIn', {
           email: res.user.email ?? res.user.displayName ?? 'Google Drive',
@@ -1581,8 +1857,40 @@ export function useStorageAndFileSync({
       )
       await syncDriveNowInternal({ silentIfIdle: true })
     } catch {
-      setDriveNeedsAuth(true)
-      driveNeedsAuthRef.current = true
+      applyDriveConnectionState(
+        driveConnectionStateRef.current === 'permission-required' ? 'permission-required' : 'auth-expired',
+      )
+      notify(translateActive('msg.driveSignInFailed'))
+    } finally {
+      setDriveSigningIn(false)
+    }
+  }
+
+  async function handleReconnectDrive(options?: { readonly switchAccount?: boolean }): Promise<void> {
+    setDriveSigningIn(true)
+    try {
+      resolveActiveDriveAdapter()
+      const res = await googleDriveReconnect(options)
+      if (res === null) {
+        notify(translateActive('msg.driveSignInFailed'))
+        return
+      }
+      if (res.accountSwitched) {
+        syncManagerRef.current?.clearAccountRemoteBindings()
+      }
+      syncManagerRef.current?.clearLastError()
+      backoffAttemptRef.current = 0
+      clearBackoffRetry()
+      setDriveUserEmail(res.user.email ?? res.user.displayName ?? null)
+      applyDriveConnectionState('connected')
+      lastAutoSyncSignatureRef.current = `${res.user.email ?? res.user.displayName ?? 'user'}:connected`
+      notify(
+        translateActive('msg.driveSignedIn', {
+          email: res.user.email ?? res.user.displayName ?? 'Google Drive',
+        }),
+      )
+      await syncDriveNowInternal({ silentIfIdle: true })
+    } catch {
       notify(translateActive('msg.driveSignInFailed'))
     } finally {
       setDriveSigningIn(false)
@@ -1590,15 +1898,20 @@ export function useStorageAndFileSync({
   }
 
   async function handleSignOutDrive(): Promise<void> {
+    clearBackoffRetry()
+    backoffAttemptRef.current = 0
+    lastAutoSyncSignatureRef.current = null
     await googleDriveSignOut()
-    setDriveNeedsAuth(true)
-    driveNeedsAuthRef.current = true
+    syncManagerRef.current?.clearLastError()
     setDriveUserEmail(null)
+    applyDriveConnectionState('not-connected')
     refreshCloudSyncUiState()
     notify(translateActive('msg.driveSignedOut'))
   }
 
   async function handleSyncDriveNow(): Promise<void> {
+    backoffAttemptRef.current = 0
+    clearBackoffRetry()
     await syncDriveNowInternal({ silentIfIdle: false })
   }
 
@@ -1664,8 +1977,7 @@ export function useStorageAndFileSync({
         confirmedRemoteOverwrite: true,
       })
       if ('outcome' in res && res.outcome === 'auth-required') {
-        setDriveNeedsAuth(true)
-        driveNeedsAuthRef.current = true
+        applyDriveConnectionState(mapErrorCodeToState(res.errorCode), res.reason)
         notify(translateActive('storage.drive.needsSignIn'))
       } else {
         notify(translateActive('msg.driveResolvedLocal', { title: mutation.title }))
@@ -1686,12 +1998,14 @@ export function useStorageAndFileSync({
         { confirmedMutation: true },
       )
       if (delRes.authRequired) {
-        setDriveNeedsAuth(true)
-        driveNeedsAuthRef.current = true
+        applyDriveConnectionState(mapErrorCodeToState(delRes.errorCode), delRes.error)
         notify(translateActive('storage.drive.needsSignIn'))
         return
       }
       if (!delRes.deleted && delRes.error) {
+        if (delRes.errorCode) {
+          applyDriveConnectionState(mapErrorCodeToState(delRes.errorCode), delRes.error)
+        }
         notify(delRes.error)
         return
       }
@@ -1739,6 +2053,8 @@ export function useStorageAndFileSync({
     syncedFileName,
     syncConflict,
     setSyncConflict,
+    driveConnectionState,
+    driveConnectionReason,
     driveNeedsAuth,
     driveSigningIn,
     driveUserEmail,
@@ -1768,6 +2084,7 @@ export function useStorageAndFileSync({
     handleSyncProjectFile,
     handleResolveSyncConflict,
     handleSignInDrive,
+    handleReconnectDrive,
     handleSignOutDrive,
     handleSyncDriveNow,
     handleResolveCloudSyncConflict,

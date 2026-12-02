@@ -21,6 +21,7 @@ import {
   type TimelapseStorageStats,
 } from '../timelapseStorage'
 import type {
+  DriveConnectionState,
   ProjectSyncMetadata,
   StorageLocationMode,
   SyncStatusState,
@@ -67,6 +68,7 @@ interface GalleryOverlayProps {
   readonly onClearProjectTimelapse?: (projectId: string) => void
   readonly storageLocation?: StorageLocationMode
   readonly onChangeStorageLocation?: (next: StorageLocationMode) => void
+  readonly driveConnectionState?: DriveConnectionState
   readonly driveNeedsAuth?: boolean
   readonly driveUserEmail?: string | null
   readonly driveSyncStatus?: SyncStatusState
@@ -74,6 +76,7 @@ interface GalleryOverlayProps {
   readonly syncMetaByProject?: Readonly<Record<string, ProjectSyncMetadata>>
   readonly cloudConflictProjectId?: string | null
   readonly onSignInDrive?: () => void
+  readonly onReconnectDrive?: () => void
   readonly onSignOutDrive?: () => void
   readonly onSyncDriveNow?: () => void
 }
@@ -139,6 +142,7 @@ export function GalleryOverlay({
   onClearProjectTimelapse,
   storageLocation = 'device',
   onChangeStorageLocation,
+  driveConnectionState,
   driveNeedsAuth = false,
   driveUserEmail = null,
   driveSyncStatus = { state: 'idle', pendingCount: 0 },
@@ -146,6 +150,7 @@ export function GalleryOverlay({
   syncMetaByProject = {},
   cloudConflictProjectId = null,
   onSignInDrive,
+  onReconnectDrive,
   onSignOutDrive,
   onSyncDriveNow,
 }: GalleryOverlayProps) {
@@ -557,99 +562,200 @@ export function GalleryOverlay({
             </div>
             {storageLocation === 'google-drive' ? (
               <div className="gallery-drive-controls" data-testid="gallery-drive-controls">
-                {driveNeedsAuth ? (
-                  <>
-                    <span className="panel-note">{t('storage.drive.needsSignIn')}</span>
-                    {onSignInDrive ? (
-                      <button
-                        type="button"
-                        className="gsi-material-button"
-                        data-testid="google-signin-gallery"
-                        disabled={driveSigningIn}
-                        onClick={onSignInDrive}
-                      >
-                        <div className="gsi-material-button-state" />
-                        <div className="gsi-material-button-content-wrapper">
-                          <div className="gsi-material-button-icon">
-                            <svg
-                              version="1.1"
-                              xmlns="http://www.w3.org/2000/svg"
-                              viewBox="0 0 48 48"
-                              style={{ display: 'block' }}
-                            >
-                              <path
-                                fill="#EA4335"
-                                d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
-                              />
-                              <path
-                                fill="#4285F4"
-                                d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
-                              />
-                              <path
-                                fill="#FBBC05"
-                                d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
-                              />
-                              <path
-                                fill="#34A853"
-                                d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
-                              />
-                              <path fill="none" d="M0 0h48v48H0z" />
-                            </svg>
-                          </div>
-                          <span className="gsi-material-button-contents">
-                            {t('storage.drive.signIn')}
-                          </span>
-                        </div>
-                      </button>
-                    ) : null}
-                  </>
-                ) : (
-                  <>
-                    <span className="gallery-drive-status-text tabular" data-testid="gallery-drive-status">
-                      {driveUserEmail ? `${t('storage.drive.connectedAs', { email: driveUserEmail })} · ` : ''}
-                      {driveSyncStatus.state === 'syncing'
-                        ? t('storage.drive.status.syncing')
-                        : driveSyncStatus.state === 'synced'
-                          ? t('storage.drive.status.synced')
-                          : driveSyncStatus.state === 'offline'
-                            ? t('storage.drive.status.offline', {
+                {(() => {
+                  const effectiveState: DriveConnectionState =
+                    driveConnectionState ?? (driveNeedsAuth ? 'not-connected' : 'connected')
+                  const emailPrefix = driveUserEmail
+                    ? `${t('storage.drive.connectedAs', { email: driveUserEmail })} · `
+                    : ''
+                  const syncLabel =
+                    driveSyncStatus.state === 'syncing'
+                      ? t('storage.drive.status.syncing')
+                      : driveSyncStatus.state === 'synced'
+                        ? t('storage.drive.status.synced')
+                        : driveSyncStatus.state === 'offline'
+                          ? t('storage.drive.status.offline', {
+                              count: driveSyncStatus.pendingCount,
+                            })
+                          : driveSyncStatus.state === 'queued'
+                            ? t('storage.drive.status.queued', {
                                 count: driveSyncStatus.pendingCount,
                               })
-                            : driveSyncStatus.state === 'queued'
-                              ? t('storage.drive.status.queued', {
-                                  count: driveSyncStatus.pendingCount,
-                                })
-                              : driveSyncStatus.state === 'conflict'
-                                ? t('storage.drive.status.conflict')
+                            : driveSyncStatus.state === 'conflict'
+                              ? t('storage.drive.status.conflict')
+                              : driveSyncStatus.state === 'auth-required'
+                                ? t('storage.drive.status.authRequired')
                                 : driveSyncStatus.state === 'error'
                                   ? t('storage.drive.status.error', {
                                       message: driveSyncStatus.errorMessage ?? '',
                                     })
-                                  : t('storage.drive.status.idle')}
-                    </span>
-                    {onSyncDriveNow ? (
-                      <button
-                        type="button"
-                        className="button"
-                        data-testid="gallery-sync-now"
-                        onClick={onSyncDriveNow}
-                      >
-                        <Icon name="sync" />
-                        <span>{t('storage.drive.syncNow')}</span>
-                      </button>
-                    ) : null}
-                    {onSignOutDrive ? (
-                      <button
-                        type="button"
-                        className="button"
-                        data-testid="google-signout-gallery"
-                        onClick={onSignOutDrive}
-                      >
-                        {t('storage.drive.signOut')}
-                      </button>
-                    ) : null}
-                  </>
-                )}
+                                  : t('storage.drive.status.idle')
+
+                  if (effectiveState === 'restoring') {
+                    return (
+                      <span className="gallery-drive-status-text tabular" data-testid="gallery-drive-status">
+                        {emailPrefix}
+                        {t('storage.drive.status.restoring')}
+                      </span>
+                    )
+                  }
+
+                  if (effectiveState === 'not-connected') {
+                    return (
+                      <>
+                        <span className="panel-note">{t('storage.drive.needsSignIn')}</span>
+                        {onSignInDrive ? (
+                          <button
+                            type="button"
+                            className="gsi-material-button"
+                            data-testid="google-signin-gallery"
+                            disabled={driveSigningIn}
+                            onClick={onSignInDrive}
+                          >
+                            <div className="gsi-material-button-state" />
+                            <div className="gsi-material-button-content-wrapper">
+                              <div className="gsi-material-button-icon">
+                                <svg
+                                  version="1.1"
+                                  xmlns="http://www.w3.org/2000/svg"
+                                  viewBox="0 0 48 48"
+                                  style={{ display: 'block' }}
+                                >
+                                  <path
+                                    fill="#EA4335"
+                                    d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
+                                  />
+                                  <path
+                                    fill="#4285F4"
+                                    d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
+                                  />
+                                  <path
+                                    fill="#FBBC05"
+                                    d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
+                                  />
+                                  <path
+                                    fill="#34A853"
+                                    d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
+                                  />
+                                  <path fill="none" d="M0 0h48v48H0z" />
+                                </svg>
+                              </div>
+                              <span className="gsi-material-button-contents">
+                                {t('storage.drive.signIn')}
+                              </span>
+                            </div>
+                          </button>
+                        ) : null}
+                      </>
+                    )
+                  }
+
+                  if (
+                    effectiveState === 'auth-expired' ||
+                    effectiveState === 'permission-required' ||
+                    effectiveState === 'access-denied'
+                  ) {
+                    const reasonText =
+                      effectiveState === 'permission-required'
+                        ? t('storage.drive.status.permissionRequired')
+                        : effectiveState === 'access-denied'
+                          ? t('storage.drive.status.accessDenied')
+                          : t('storage.drive.status.authExpired')
+                    return (
+                      <>
+                        <span className="gallery-drive-status-text tabular" data-testid="gallery-drive-status">
+                          {emailPrefix}
+                          {reasonText}
+                        </span>
+                        {onReconnectDrive || onSignInDrive ? (
+                          <button
+                            type="button"
+                            className="button button-accent"
+                            data-testid="google-reconnect-gallery"
+                            disabled={driveSigningIn}
+                            onClick={onReconnectDrive ?? onSignInDrive}
+                          >
+                            {driveSigningIn
+                              ? t('storage.drive.reconnecting')
+                              : t('storage.drive.reconnect')}
+                          </button>
+                        ) : null}
+                        {onSignOutDrive ? (
+                          <button
+                            type="button"
+                            className="button"
+                            data-testid="google-signout-gallery"
+                            onClick={onSignOutDrive}
+                          >
+                            {t('storage.drive.signOut')}
+                          </button>
+                        ) : null}
+                      </>
+                    )
+                  }
+
+                  if (effectiveState === 'temporarily-unavailable') {
+                    return (
+                      <>
+                        <span className="gallery-drive-status-text tabular" data-testid="gallery-drive-status">
+                          {emailPrefix}
+                          {t('storage.drive.status.temporarilyUnavailable')}
+                        </span>
+                        {onSyncDriveNow ? (
+                          <button
+                            type="button"
+                            className="button"
+                            data-testid="gallery-sync-now"
+                            onClick={onSyncDriveNow}
+                          >
+                            <Icon name="sync" />
+                            <span>{t('storage.drive.retrySync')}</span>
+                          </button>
+                        ) : null}
+                        {onSignOutDrive ? (
+                          <button
+                            type="button"
+                            className="button"
+                            data-testid="google-signout-gallery"
+                            onClick={onSignOutDrive}
+                          >
+                            {t('storage.drive.signOut')}
+                          </button>
+                        ) : null}
+                      </>
+                    )
+                  }
+
+                  return (
+                    <>
+                      <span className="gallery-drive-status-text tabular" data-testid="gallery-drive-status">
+                        {emailPrefix}
+                        {syncLabel}
+                      </span>
+                      {onSyncDriveNow ? (
+                        <button
+                          type="button"
+                          className="button"
+                          data-testid="gallery-sync-now"
+                          onClick={onSyncDriveNow}
+                        >
+                          <Icon name="sync" />
+                          <span>{t('storage.drive.syncNow')}</span>
+                        </button>
+                      ) : null}
+                      {onSignOutDrive ? (
+                        <button
+                          type="button"
+                          className="button"
+                          data-testid="google-signout-gallery"
+                          onClick={onSignOutDrive}
+                        >
+                          {t('storage.drive.signOut')}
+                        </button>
+                      ) : null}
+                    </>
+                  )
+                })()}
                 <span className="panel-note" data-testid="gallery-misc-local-note">
                   {t('storage.location.miscLocalNote')}
                 </span>
