@@ -477,7 +477,7 @@ export function LayerPropertiesModal({
       >
         <header className="dock-head">
           <span>{t('layerProps.title')}</span>
-          <span className="layer-kind-label">{layer.kind}</span>
+          <span className="layer-kind-label">{t(`layerKind.${layer.kind}` as MessageId)}</span>
           <button
             type="button"
             className="mini-button"
@@ -567,7 +567,7 @@ export function LayerPropertiesModal({
             >
               {LAYER_BLEND_MODES.map((m) => (
                 <option key={m} value={m}>
-                  {m}
+                  {t(`layerBlend.${m}` as MessageId)}
                 </option>
               ))}
             </select>
@@ -578,14 +578,15 @@ export function LayerPropertiesModal({
             <div className="layer-color-tags" role="group" aria-label={t('layerDialog.extra.rowColorAria')}>
               {LAYER_COLOR_TAGS.map((tag) => {
                 const selected = (layer.colorTag ?? null) === tag.hex
+                const tagLabel = t(`layerColorTag.${tag.id}` as MessageId)
                 return (
                   <button
                     key={tag.id}
                     type="button"
                     className={`layer-color-swatch ${selected ? 'active' : ''} ${tag.hex === null ? 'clear' : ''}`}
                     data-testid={`layer-color-tag-${tag.id}`}
-                    title={tag.label}
-                    aria-label={t('layerDialog.extra.colorTagAria', { label: tag.label })}
+                    title={tagLabel}
+                    aria-label={t('layerDialog.extra.colorTagAria', { label: tagLabel })}
                     style={tag.hex !== null ? { backgroundColor: tag.hex } : undefined}
                     onClick={() => onChangeColorTag(layer.id, tag.hex)}
                   >

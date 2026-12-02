@@ -1871,6 +1871,7 @@ export function TilesetPanel({
                       <div className="tileset-export-actions">
                         <button
                           type="button"
+                          className="button"
                           data-testid="tileset-import-cancel"
                           onClick={() => setPendingImport(null)}
                         >
@@ -1970,6 +1971,7 @@ export function TilesetPanel({
                       <div className="tileset-export-actions">
                         <button
                           type="button"
+                          className="button"
                           data-testid="tileset-import-cancel"
                           onClick={() => setPendingImport(null)}
                         >
@@ -2020,6 +2022,7 @@ export function TilesetPanel({
                       <div className="tileset-export-actions">
                         <button
                           type="button"
+                          className="button"
                           data-testid="tileset-import-cancel"
                           onClick={() => setPendingImport(null)}
                         >
@@ -2215,6 +2218,7 @@ export function TilesetPanel({
                     <div className="tileset-export-actions">
                       <button
                         type="button"
+                        className="button"
                         data-testid="tileset-merge-cancel"
                         onClick={() => setMergeModalOpen(false)}
                       >

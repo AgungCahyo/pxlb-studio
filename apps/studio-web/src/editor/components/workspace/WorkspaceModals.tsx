@@ -301,17 +301,13 @@ export function WorkspaceModals({
           className="modal-backdrop"
           role="dialog"
           aria-modal="true"
-          aria-label="Recover missing project"
+          aria-label={t('workspace.missing.aria')}
           data-testid="project-recovery-modal"
           onPointerDown={(event) => event.stopPropagation()}
         >
           <div className="recovery-modal-card bevel-panel">
-            <h3>Project Not Found Locally</h3>
-            <p>
-              Project <code className="tabular">{missingProjectId}</code> was not found in this
-              browser&apos;s IndexedDB storage. Recover it from Google Drive, restore a local snapshot,
-              or start a fresh canvas using this project ID.
-            </p>
+            <h3>{t('workspace.missing.heading')}</h3>
+            <p>{t('workspace.missing.body', { id: missingProjectId })}</p>
             {missingProjectContext &&
             (missingProjectContext.challenge ||
               missingProjectContext.group ||
@@ -320,20 +316,22 @@ export function WorkspaceModals({
               <div className="community-context-box">
                 {missingProjectContext.challenge ? (
                   <span className="community-context-chip">
-                    Challenge: {missingProjectContext.challenge}
+                    {t('community.bridge.challengeChip', { value: missingProjectContext.challenge })}
                   </span>
                 ) : null}
                 {missingProjectContext.group ? (
-                  <span className="community-context-chip">Group: {missingProjectContext.group}</span>
+                  <span className="community-context-chip">
+                    {t('community.bridge.groupChip', { value: missingProjectContext.group })}
+                  </span>
                 ) : null}
                 {missingProjectContext.canvasLabel ? (
                   <span className="community-context-chip">
-                    Canvas: {missingProjectContext.canvasLabel}
+                    {t('community.bridge.canvasChip', { value: missingProjectContext.canvasLabel })}
                   </span>
                 ) : null}
                 {missingProjectContext.remixFrom ? (
                   <span className="community-context-chip">
-                    Remix of: {missingProjectContext.remixFrom}
+                    {t('community.bridge.remixChip', { value: missingProjectContext.remixFrom })}
                   </span>
                 ) : null}
               </div>
@@ -346,7 +344,7 @@ export function WorkspaceModals({
                   data-testid="project-recovery-restore-crash"
                   onClick={onRecoverProjectCrashSnapshot}
                 >
-                  Restore Crash Snapshot
+                  {t('workspace.missing.restoreCrash')}
                 </button>
               ) : null}
               {onRecoverProjectFromDrive ? (
@@ -358,10 +356,12 @@ export function WorkspaceModals({
                   onClick={onRecoverProjectFromDrive}
                 >
                   {driveSigningIn
-                    ? 'Connecting Drive…'
+                    ? t('workspace.missing.connectingDrive')
                     : driveNeedsAuth
-                      ? 'Connect Google Drive & Check Sync'
-                      : `Check Google Drive (${driveUserEmail || 'Connected'})`}
+                      ? t('workspace.missing.connectDrive')
+                      : t('workspace.missing.checkDrive', {
+                          email: driveUserEmail || t('dashboard.driveConnected'),
+                        })}
                 </button>
               ) : null}
               {onStartFreshFromMissingProject ? (
@@ -371,7 +371,7 @@ export function WorkspaceModals({
                   data-testid="project-recovery-fresh"
                   onClick={onStartFreshFromMissingProject}
                 >
-                  Start Fresh Canvas
+                  {t('workspace.missing.startFresh')}
                 </button>
               ) : null}
               {onRecoverProjectDashboard ? (
@@ -381,7 +381,7 @@ export function WorkspaceModals({
                   data-testid="project-recovery-dashboard"
                   onClick={onRecoverProjectDashboard}
                 >
-                  Open Project Dashboard
+                  {t('workspace.missing.openDashboard')}
                 </button>
               ) : null}
             </div>
@@ -393,15 +393,13 @@ export function WorkspaceModals({
           className="modal-backdrop"
           role="dialog"
           aria-modal="true"
-          aria-label="Unsaved changes"
+          aria-label={t('workspace.unsaved.aria')}
           data-testid="unsaved-changes-modal"
           onPointerDown={(event) => event.stopPropagation()}
         >
           <div className="recovery-modal-card bevel-panel">
-            <h3>Unsaved Changes</h3>
-            <p>
-              &ldquo;{unsavedProjectTitle}&rdquo; has unsaved edits. Save before returning to the Dashboard?
-            </p>
+            <h3>{t('workspace.unsaved.heading')}</h3>
+            <p>{t('workspace.unsaved.body', { title: unsavedProjectTitle })}</p>
             <div className="recovery-modal-actions">
               <button
                 type="button"
@@ -409,7 +407,7 @@ export function WorkspaceModals({
                 data-testid="unsaved-save-leave"
                 onClick={() => onSaveAndLeave?.()}
               >
-                Save &amp; Leave
+                {t('workspace.unsaved.saveLeave')}
               </button>
               <button
                 type="button"
@@ -417,7 +415,7 @@ export function WorkspaceModals({
                 data-testid="unsaved-discard-leave"
                 onClick={() => onDiscardAndLeave?.()}
               >
-                Discard Changes
+                {t('workspace.unsaved.discardLeave')}
               </button>
               <button
                 type="button"
@@ -425,7 +423,7 @@ export function WorkspaceModals({
                 data-testid="unsaved-cancel"
                 onClick={() => onCancelUnsavedLeave?.()}
               >
-                Cancel
+                {t('common.cancel')}
               </button>
             </div>
           </div>

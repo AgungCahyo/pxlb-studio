@@ -1,19 +1,24 @@
 import type { StudioLocale } from '../../locale'
+import { useStudioText } from '../../localeContext'
 import { navigateTo, type StudioRouteId } from '../../routing'
-import { getLegalDocument, usePortalLang } from './portalCopy'
+import { getLegalDocument } from './portalCopy'
 import { PublicFooter } from './PublicFooter'
 
 export function LegalPage({
   route,
   locale,
   communityUrl,
+  uiLanguage = 'system',
+  onChangeLanguage,
 }: {
   readonly route: Exclude<StudioRouteId, 'landing' | 'dashboard' | 'new-project' | 'editor'>
   readonly locale: StudioLocale
   readonly communityUrl: string
+  readonly uiLanguage?: StudioLocale | 'system' | undefined
+  readonly onChangeLanguage?: ((next: StudioLocale | 'system') => void) | undefined
 }) {
-  const lang = usePortalLang(locale)
-  const doc = getLegalDocument(route, lang)
+  const t = useStudioText()
+  const doc = getLegalDocument(route, locale)
 
   return (
     <div className="portal-scroll-shell" data-testid={`legal-page-${route}`}>
@@ -31,7 +36,7 @@ export function LegalPage({
           </span>
           <span>PXLB Studio</span>
         </a>
-        <nav className="portal-topbar-actions" aria-label="Portal navigation">
+        <nav className="portal-topbar-actions" aria-label={t('portal.nav.portalAria')}>
           <a
             href="/dashboard"
             className="button"
@@ -40,10 +45,10 @@ export function LegalPage({
               navigateTo('/dashboard')
             }}
           >
-            {lang === 'id' ? 'Dasbor' : 'Dashboard'}
+            {t('portal.nav.dashboard')}
           </a>
           <a href={communityUrl} className="button" target="_blank" rel="noopener noreferrer">
-            {lang === 'id' ? 'Komunitas PXLB' : 'Community'}
+            {t('portal.nav.community')}
           </a>
         </nav>
       </header>
@@ -79,13 +84,18 @@ export function LegalPage({
                 navigateTo('/')
               }}
             >
-              {lang === 'id' ? 'Kembali ke Beranda Studio' : 'Back to Studio Home'}
+              {t('portal.legal.backHome')}
             </a>
           </div>
         </article>
       </main>
 
-      <PublicFooter locale={locale} communityUrl={communityUrl} />
+      <PublicFooter
+        locale={locale}
+        communityUrl={communityUrl}
+        uiLanguage={uiLanguage}
+        onChangeLanguage={onChangeLanguage}
+      />
     </div>
   )
 }

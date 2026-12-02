@@ -4,10 +4,10 @@ import { CANVAS_MIN_EDGE, canvasLimitMessage, canvasSizeWithinLimit, currentMaxC
 import type { CommunityLaunchContext } from '../../community/contract'
 import { evaluateNumericDraft } from '../../input/numericDraft'
 import type { StudioLocale } from '../../locale'
+import { useStudioText } from '../../localeContext'
 import { PALETTE_PRESETS, resolveCommunityPalettePreset } from '../../model'
 import { navigateTo } from '../../routing'
 import { PublicFooter } from './PublicFooter'
-import { usePortalLang } from './portalCopy'
 
 export interface NewProjectConfig {
   readonly title: string
@@ -28,16 +28,20 @@ const SIZE_PRESETS: readonly (readonly [number, number])[] = [
 
 export function CreateProjectPage({
   locale,
+  uiLanguage = 'system',
+  onChangeLanguage,
   communityUrl,
   launchContext = null,
   onCreateProject,
 }: {
   readonly locale: StudioLocale
+  readonly uiLanguage?: StudioLocale | 'system' | undefined
+  readonly onChangeLanguage?: ((next: StudioLocale | 'system') => void) | undefined
   readonly communityUrl: string
   readonly launchContext?: CommunityLaunchContext | null
   readonly onCreateProject: (config: NewProjectConfig) => void
 }) {
-  const lang = usePortalLang(locale)
+  const t = useStudioText()
   const matchedPreset = resolveCommunityPalettePreset(launchContext?.palette)
   const [title, setTitle] = useState(() => launchContext?.theme || 'Untitled')
   const [width, setWidth] = useState(() => String(launchContext?.canvasWidth ?? 32))
@@ -114,43 +118,45 @@ export function CreateProjectPage({
           </span>
           <span>PXLB Studio</span>
         </a>
-        <nav className="portal-topbar-actions" aria-label="New project navigation">
+        <nav className="portal-topbar-actions" aria-label={t('portal.nav.newProjectAria')}>
           <button
             type="button"
             className="button"
             data-testid="new-project-back-dashboard"
             onClick={() => navigateTo('/dashboard')}
           >
-            {lang === 'id' ? 'Kembali ke Dasbor' : 'Back to Dashboard'}
+            {t('portal.nav.backToDashboard')}
           </button>
         </nav>
       </header>
 
       <main className="create-project-main">
         <form className="create-project-card bevel-panel" onSubmit={handleSubmit}>
-          <h1>{lang === 'id' ? 'Buat Proyek Baru' : 'Create New Project'}</h1>
-          <p className="portal-modal-copy">
-            {lang === 'id'
-              ? 'Atur nama kanvas, dimensi piksel, mode warna, palet, dan latar belakang sebelum membuka editor.'
-              : 'Configure canvas dimensions, color depth, palette, and initial background before launching the editor.'}
-          </p>
+          <h1>{t('createProject.title')}</h1>
+          <p className="portal-modal-copy">{t('createProject.subtitle')}</p>
           {launchContext && (launchContext.challenge || launchContext.group || launchContext.remixFrom) ? (
             <div className="community-context-box" data-testid="create-project-community-context">
               {launchContext.challenge ? (
-                <span className="community-context-chip">Challenge: {launchContext.challenge}</span>
+                <span className="community-context-chip">
+                  {t('community.bridge.challengeChip', { value: launchContext.challenge })}
+                </span>
               ) : null}
               {launchContext.group ? (
-                <span className="community-context-chip">Group: {launchContext.group}</span>
+                <span className="community-context-chip">
+                  {t('community.bridge.groupChip', { value: launchContext.group })}
+                </span>
               ) : null}
               {launchContext.remixFrom ? (
-                <span className="community-context-chip">Remix of: {launchContext.remixFrom}</span>
+                <span className="community-context-chip">
+                  {t('community.bridge.remixChip', { value: launchContext.remixFrom })}
+                </span>
               ) : null}
             </div>
           ) : null}
 
           <div className="create-project-grid">
             <label className="create-field create-field-full">
-              <span>{lang === 'id' ? 'Nama Proyek' : 'Project Name'}</span>
+              <span>{t('createProject.nameLabel')}</span>
               <input
                 type="text"
                 data-testid="create-project-name"
@@ -161,7 +167,7 @@ export function CreateProjectPage({
             </label>
 
             <label className="create-field">
-              <span>{lang === 'id' ? 'Lebar (px)' : 'Width (px)'}</span>
+              <span>{t('createProject.widthLabel')}</span>
               <input
                 className="numeric-input"
                 inputMode="numeric"
@@ -173,7 +179,7 @@ export function CreateProjectPage({
             </label>
 
             <label className="create-field">
-              <span>{lang === 'id' ? 'Tinggi (px)' : 'Height (px)'}</span>
+              <span>{t('createProject.heightLabel')}</span>
               <input
                 className="numeric-input"
                 inputMode="numeric"
@@ -185,12 +191,13 @@ export function CreateProjectPage({
             </label>
 
             <div className="create-field create-field-full">
-              <span>{lang === 'id' ? 'Preset Ukuran' : 'Size Presets'}</span>
+              <span>{t('createProject.sizePresets')}</span>
               <div className="preset-chips">
                 {SIZE_PRESETS.map(([pw, ph]) => (
                   <button
                     key={`${pw}x${ph}`}
                     type="button"
+                    className={`button tabular ${Number(width) === pw && Number(height) === ph ? 'active' : ''}`}
                     data-testid={`create-preset-${pw}x${ph}`}
                     onClick={() => {
                       setWidth(String(pw))
@@ -201,27 +208,25 @@ export function CreateProjectPage({
                   </button>
                 ))}
               </div>
-              <p className="panel-note" data-testid="create-project-limit">
-                {lang === 'id'
-                  ? `Batas ukuran perangkat: ${CANVAS_MIN_EDGE} hingga ${maxEdge} px per sisi.`
-                  : `Device limit: ${CANVAS_MIN_EDGE} to ${maxEdge} px per edge.`}
+              <p className="panel-note tabular" data-testid="create-project-limit">
+                {t('createProject.deviceLimit', { min: CANVAS_MIN_EDGE, max: maxEdge })}
               </p>
             </div>
 
             <label className="create-field">
-              <span>{lang === 'id' ? 'Mode Warna' : 'Color Mode'}</span>
+              <span>{t('createProject.colorMode')}</span>
               <select
                 data-testid="create-project-color-mode"
                 value={colorMode}
                 onChange={(event) => setColorMode(event.target.value as PixelColorMode)}
               >
-                <option value="indexed8">{lang === 'id' ? 'Terindeks (Palette Indexed)' : 'Indexed (Palette)'}</option>
-                <option value="rgba8">{lang === 'id' ? 'RGBA (Warna Penuh & Alfa)' : 'RGBA (Full Color & Alpha)'}</option>
+                <option value="indexed8">{t('createProject.indexed')}</option>
+                <option value="rgba8">{t('createProject.rgba')}</option>
               </select>
             </label>
 
             <label className="create-field">
-              <span>{lang === 'id' ? 'Preset Palet' : 'Palette Preset'}</span>
+              <span>{t('createProject.palettePreset')}</span>
               <select
                 data-testid="create-project-palette"
                 value={paletteKey}
@@ -236,7 +241,7 @@ export function CreateProjectPage({
             </label>
 
             <div className="create-field create-field-full">
-              <span>{lang === 'id' ? 'Latar Belakang Kanvas' : 'Canvas Background'}</span>
+              <span>{t('createProject.backgroundLabel')}</span>
               <div className="create-bg-row">
                 <button
                   type="button"
@@ -244,7 +249,7 @@ export function CreateProjectPage({
                   data-testid="create-bg-solid"
                   onClick={() => setBackgroundKind('solid')}
                 >
-                  {lang === 'id' ? 'Warna Solid' : 'Solid Color'}
+                  {t('createProject.bgSolid')}
                 </button>
                 <button
                   type="button"
@@ -252,7 +257,7 @@ export function CreateProjectPage({
                   data-testid="create-bg-transparent"
                   onClick={() => setBackgroundKind('transparent')}
                 >
-                  {lang === 'id' ? 'Transparan' : 'Transparent'}
+                  {t('createProject.bgTransparent')}
                 </button>
                 {backgroundKind === 'solid' ? (
                   <label className="create-bg-picker">
@@ -260,7 +265,7 @@ export function CreateProjectPage({
                       type="color"
                       data-testid="create-bg-color"
                       value={backgroundColor}
-                      aria-label={lang === 'id' ? 'Warna latar belakang' : 'Background color'}
+                      aria-label={t('createProject.bgColorAria')}
                       onChange={(event) => setBackgroundColor(event.target.value)}
                     />
                     <span className="tabular">{backgroundColor.toUpperCase()}</span>
@@ -282,20 +287,25 @@ export function CreateProjectPage({
               className="button"
               onClick={() => navigateTo('/dashboard')}
             >
-              {lang === 'id' ? 'Batal' : 'Cancel'}
+              {t('common.cancel')}
             </button>
             <button
               type="submit"
               className="button button-accent"
               data-testid="create-project-submit"
             >
-              {lang === 'id' ? 'Buat & Buka Editor' : 'Create & Open Editor'}
+              {t('createProject.submit')}
             </button>
           </div>
         </form>
       </main>
 
-      <PublicFooter locale={locale} communityUrl={communityUrl} />
+      <PublicFooter
+        locale={locale}
+        communityUrl={communityUrl}
+        uiLanguage={uiLanguage}
+        onChangeLanguage={onChangeLanguage}
+      />
     </div>
   )
 }

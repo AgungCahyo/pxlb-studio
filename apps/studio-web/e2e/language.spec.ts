@@ -88,3 +88,64 @@ test('UIW-LOC-001: a language choice changes the studio chrome and persists', as
   await expect(page.getByTestId('status-size')).toContainText('CANVAS')
   await expect(page.locator('html')).toHaveAttribute('lang', 'en')
 })
+
+test('UIW-LOC-002: portal footer switcher translates landing, legal, create-project, dashboard, and recent cards cleanly', async ({
+  page,
+}) => {
+  await page.goto('/')
+  const switcher = page.getByTestId('portal-language-select')
+  await expect(switcher).toBeVisible()
+  await expect(switcher.locator('option')).toHaveCount(15)
+
+  await switcher.selectOption('ja')
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ja')
+  await expect(page.getByTestId('landing-start-creating')).toHaveText('制作を始める')
+  await expect(page.getByTestId('footer-link-privacy')).toHaveText('プライバシー')
+
+  await page.getByTestId('footer-link-privacy').click()
+  await expect(page).toHaveURL(/\/privacy$/)
+  await expect(page.getByTestId('legal-page-privacy')).toContainText('プライバシーポリシー')
+  await expect(page.getByTestId('legal-dates')).toContainText('December 1, 2026')
+
+  await page.goto('/')
+  await page.getByTestId('portal-language-select').selectOption('id')
+  await expect(page.locator('html')).toHaveAttribute('lang', 'id')
+  await expect(page.getByTestId('landing-start-creating')).toHaveText('Mulai Berkarya')
+
+  await page.getByTestId('landing-start-creating').click()
+  await page.getByTestId('onboarding-continue-guest').click()
+  await page.getByTestId('onboarding-finish').click()
+  await expect(page).toHaveURL(/\/dashboard$/)
+  await expect(page.getByTestId('dashboard-create-project')).toHaveText('+ Buat Proyek Baru')
+
+  await page.getByTestId('dashboard-create-project').click()
+  await expect(page).toHaveURL(/\/new$/)
+  await expect(page.getByTestId('create-project-submit')).toHaveText('Buat & Buka Editor')
+  await page.getByTestId('create-project-name').fill('Proyek Uji')
+  await page.getByTestId('create-project-submit').click()
+  await expect(page).toHaveURL(/\/editor\?project=/)
+  await expect(page.getByTestId('status-size')).toContainText('KANVAS')
+
+  await page.getByTestId('save-project').click()
+  await page.getByTestId('back').click()
+  await expect(page).toHaveURL(/\/dashboard$/)
+
+  const recentCard = page.locator('.dashboard-recent-card').first()
+  await expect(recentCard).toBeVisible()
+  await expect(recentCard).toContainText('Baru saja')
+
+  await recentCard.getByRole('button', { name: /Duplikat Proyek Uji/ }).click()
+  await expect(page.locator('.dashboard-recent-card')).toHaveCount(2)
+
+  // Switch back to English via dashboard footer switcher and ensure zero horizontal overflow on mobile
+  await page.getByTestId('portal-language-select').selectOption('en')
+  await expect(page.getByTestId('dashboard-create-project')).toHaveText('+ Create New Project')
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  const overflow = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    clientWidth: document.documentElement.clientWidth,
+  }))
+  expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth)
+})
+

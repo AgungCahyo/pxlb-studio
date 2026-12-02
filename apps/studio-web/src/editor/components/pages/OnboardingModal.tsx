@@ -2,9 +2,9 @@ import { useEffect, useState } from 'react'
 import { Icon } from '../../icons'
 import type { CommunitySession } from '../../community/contract'
 import type { StudioLocale } from '../../locale'
+import { useStudioText } from '../../localeContext'
 import type { StorageLocationMode } from '../../storage/storageContracts'
 import { saveOnboardingState } from '../../onboarding'
-import { usePortalLang } from './portalCopy'
 
 export interface OnboardingModalProps {
   readonly open: boolean
@@ -19,7 +19,7 @@ export interface OnboardingModalProps {
 
 export function OnboardingModal({
   open,
-  locale,
+  locale: _locale,
   communitySession,
   communityLoginUrl,
   initialStorageLocation,
@@ -27,7 +27,7 @@ export function OnboardingModal({
   onComplete,
   onClose,
 }: OnboardingModalProps) {
-  const lang = usePortalLang(locale)
+  const t = useStudioText()
   const [step, setStep] = useState<'auth' | 'storage'>(communitySession ? 'storage' : 'auth')
   const [selectedStorage, setSelectedStorage] = useState<StorageLocationMode>(initialStorageLocation)
 
@@ -56,36 +56,26 @@ export function OnboardingModal({
       className="modal-backdrop"
       role="dialog"
       aria-modal="true"
-      aria-label={lang === 'id' ? 'Pengaturan Awal Studio' : 'Studio Onboarding'}
+      aria-label={t('onboarding.dialogAria')}
       data-testid="onboarding-modal"
     >
       <div className="portal-modal-card bevel-panel">
         <header className="portal-modal-head">
           <div>
             <p className="legal-eyebrow">
-              {step === 'auth'
-                ? lang === 'id'
-                  ? 'Langkah 1 dari 2 · Akun'
-                  : 'Step 1 of 2 · Account'
-                : lang === 'id'
-                  ? 'Langkah 2 dari 2 · Penyimpanan Proyek'
-                  : 'Step 2 of 2 · Project Storage'}
+              {step === 'auth' ? t('onboarding.stepAuth') : t('onboarding.stepStorage')}
             </p>
             <h2>
               {step === 'auth'
-                ? lang === 'id'
-                  ? 'Hubungkan Akun PXLB Anda'
-                  : 'Connect Your PXLB Account'
-                : lang === 'id'
-                  ? 'Pilih Tempat Menyimpan Karya'
-                  : 'Choose Where Artworks Are Stored'}
+                ? t('onboarding.authHeading')
+                : t('onboarding.storageHeading')}
             </h2>
           </div>
           <button
             type="button"
             className="mini-button"
             data-testid="onboarding-close"
-            aria-label={lang === 'id' ? 'Tutup' : 'Close'}
+            aria-label={t('common.close')}
             onClick={onClose}
           >
             <Icon name="close" />
@@ -96,12 +86,13 @@ export function OnboardingModal({
           <div className="onboarding-body" data-testid="onboarding-step-auth">
             <p className="portal-modal-copy">
               {communitySession
-                ? lang === 'id'
-                  ? `Masuk sebagai ${communitySession.user.displayName || communitySession.user.username || 'Anggota PXLB'}. Anda siap memublikasikan karya langsung ke Komunitas PXLB.`
-                  : `Signed in as ${communitySession.user.displayName || communitySession.user.username || 'PXLB Member'}. You can publish flattened covers straight to PXLB Community.`
-                : lang === 'id'
-                  ? 'Masuk dengan akun pxlb.fun untuk memublikasikan karya ke Komunitas PXLB, atau langsung mulai dalam Mode Lokal Perangkat tanpa akun.'
-                  : 'Sign in with your pxlb.fun account to publish pixel art to PXLB Community, or continue straight into Local Studio with zero account required.'}
+                ? t('onboarding.signedInBody', {
+                    user:
+                      communitySession.user.displayName ||
+                      communitySession.user.username ||
+                      t('onboarding.defaultUser'),
+                  })
+                : t('onboarding.guestBody')}
             </p>
             <div className="onboarding-choices">
               {!communitySession ? (
@@ -110,7 +101,7 @@ export function OnboardingModal({
                   className="button button-accent onboarding-primary-link"
                   data-testid="onboarding-signin-pxlb"
                 >
-                  {lang === 'id' ? 'Masuk dengan Akun PXLB (pxlb.fun)' : 'Sign in with PXLB Account (pxlb.fun)'}
+                  {t('onboarding.signInPxlb')}
                 </a>
               ) : null}
               <button
@@ -120,22 +111,14 @@ export function OnboardingModal({
                 onClick={() => setStep('storage')}
               >
                 {communitySession
-                  ? lang === 'id'
-                    ? 'Lanjutkan ke Pengaturan Penyimpanan'
-                    : 'Continue to Storage Setup'
-                  : lang === 'id'
-                    ? 'Lanjutkan sebagai Tamu Lokal (Tanpa Akun)'
-                    : 'Continue in Local Studio (Guest)'}
+                  ? t('onboarding.continueStorage')
+                  : t('onboarding.continueGuest')}
               </button>
             </div>
           </div>
         ) : (
           <div className="onboarding-body" data-testid="onboarding-step-storage">
-            <p className="portal-modal-copy">
-              {lang === 'id'
-                ? 'Anda dapat mengganti lokasi penyimpanan ini kapan saja melalui Dasbor atau Pengaturan.'
-                : 'You can change this preference anytime in your Studio Dashboard or Settings.'}
-            </p>
+            <p className="portal-modal-copy">{t('onboarding.storageHint')}</p>
             <div className="onboarding-storage-grid">
               <button
                 type="button"
@@ -143,12 +126,8 @@ export function OnboardingModal({
                 data-testid="onboarding-storage-device"
                 onClick={() => setSelectedStorage('device')}
               >
-                <strong>{lang === 'id' ? 'Di Perangkat Saya (Bawaan)' : 'On My Device (Default)'}</strong>
-                <span>
-                  {lang === 'id'
-                    ? 'Disimpan cepat dan offline di IndexedDB peramban Anda. Tanpa izin cloud apa pun.'
-                    : 'Fast offline storage in browser IndexedDB. No cloud permissions required.'}
-                </span>
+                <strong>{t('onboarding.deviceTitle')}</strong>
+                <span>{t('onboarding.deviceDesc')}</span>
               </button>
 
               <button
@@ -157,12 +136,8 @@ export function OnboardingModal({
                 data-testid="onboarding-storage-drive"
                 onClick={() => setSelectedStorage('google-drive')}
               >
-                <strong>{lang === 'id' ? 'Google Drive (Opsional)' : 'Google Drive (Optional)'}</strong>
-                <span>
-                  {lang === 'id'
-                    ? 'Sinkronisasi lintas perangkat lewat cakupan terbatas drive.file. Koneksi Google diminta nanti saat Anda menekan tombol Hubungkan.'
-                    : 'Multi-device project sync using drive.file scope. Sign-in is requested only when you click Connect in Dashboard/Settings.'}
-                </span>
+                <strong>{t('onboarding.driveTitle')}</strong>
+                <span>{t('onboarding.driveDesc')}</span>
               </button>
             </div>
             <div className="onboarding-actions">
@@ -172,7 +147,7 @@ export function OnboardingModal({
                   className="button"
                   onClick={() => setStep('auth')}
                 >
-                  {lang === 'id' ? 'Kembali' : 'Back'}
+                  {t('onboarding.back')}
                 </button>
               ) : null}
               <button
@@ -181,7 +156,7 @@ export function OnboardingModal({
                 data-testid="onboarding-finish"
                 onClick={finishOnboarding}
               >
-                {lang === 'id' ? 'Buka Dasbor Studio' : 'Open Studio Dashboard'}
+                {t('onboarding.finish')}
               </button>
             </div>
           </div>

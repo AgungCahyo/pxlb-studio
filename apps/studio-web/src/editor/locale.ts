@@ -28,8 +28,24 @@ import { DELTA_ES } from './locales/deltaEs'
 import { DELTA_TH } from './locales/deltaTh'
 import { DELTA_ZH_HANT } from './locales/deltaZhHant'
 
+import { PORTAL_EN, type PortalMessageId } from './locales/portalKeys'
+import { PORTAL_NL } from './locales/portalNl'
+import { PORTAL_FR } from './locales/portalFr'
+import { PORTAL_DE } from './locales/portalDe'
+import { PORTAL_ID } from './locales/portalId'
+import { PORTAL_IT } from './locales/portalIt'
+import { PORTAL_JA } from './locales/portalJa'
+import { PORTAL_KO } from './locales/portalKo'
+import { PORTAL_PL } from './locales/portalPl'
+import { PORTAL_PT } from './locales/portalPt'
+import { PORTAL_ZH_HANS } from './locales/portalZhHans'
+import { PORTAL_ES } from './locales/portalEs'
+import { PORTAL_TH } from './locales/portalTh'
+import { PORTAL_ZH_HANT } from './locales/portalZhHant'
+
 export type { ExtraMessageId }
 export type { DeltaMessageId }
+export type { PortalMessageId }
 
 export const STUDIO_LOCALES = [
   { id: 'en', nativeName: 'English', htmlLang: 'en' },
@@ -324,9 +340,10 @@ export const ALL_EN = {
   ...EN,
   ...EXTRA_EN,
   ...DELTA_EN,
+  ...PORTAL_EN,
 } as const
 
-export type MessageId = BaseMessageId | ExtraMessageId | DeltaMessageId
+export type MessageId = BaseMessageId | ExtraMessageId | DeltaMessageId | PortalMessageId
 
 export const STUDIO_MESSAGE_IDS = Object.keys(ALL_EN) as readonly MessageId[]
 
@@ -3816,19 +3833,19 @@ const ZH_HANT: Record<BaseMessageId, string> = {
 
 export const CATALOGS: Record<StudioLocale, Record<MessageId, string>> = {
   en: ALL_EN,
-  nl: { ...NL, ...EXTRA_NL, ...DELTA_NL },
-  fr: { ...FR, ...EXTRA_FR, ...DELTA_FR },
-  de: { ...DE, ...EXTRA_DE, ...DELTA_DE },
-  id: { ...ID, ...EXTRA_ID, ...DELTA_ID },
-  it: { ...IT, ...EXTRA_IT, ...DELTA_IT },
-  ja: { ...JA, ...EXTRA_JA, ...DELTA_JA },
-  ko: { ...KO, ...EXTRA_KO, ...DELTA_KO },
-  pl: { ...PL, ...EXTRA_PL, ...DELTA_PL },
-  pt: { ...PT, ...EXTRA_PT, ...DELTA_PT },
-  'zh-Hans': { ...ZH_HANS, ...EXTRA_ZH_HANS, ...DELTA_ZH_HANS },
-  es: { ...ES, ...EXTRA_ES, ...DELTA_ES },
-  th: { ...TH, ...EXTRA_TH, ...DELTA_TH },
-  'zh-Hant': { ...ZH_HANT, ...EXTRA_ZH_HANT, ...DELTA_ZH_HANT },
+  nl: { ...NL, ...EXTRA_NL, ...DELTA_NL, ...PORTAL_NL },
+  fr: { ...FR, ...EXTRA_FR, ...DELTA_FR, ...PORTAL_FR },
+  de: { ...DE, ...EXTRA_DE, ...DELTA_DE, ...PORTAL_DE },
+  id: { ...ID, ...EXTRA_ID, ...DELTA_ID, ...PORTAL_ID },
+  it: { ...IT, ...EXTRA_IT, ...DELTA_IT, ...PORTAL_IT },
+  ja: { ...JA, ...EXTRA_JA, ...DELTA_JA, ...PORTAL_JA },
+  ko: { ...KO, ...EXTRA_KO, ...DELTA_KO, ...PORTAL_KO },
+  pl: { ...PL, ...EXTRA_PL, ...DELTA_PL, ...PORTAL_PL },
+  pt: { ...PT, ...EXTRA_PT, ...DELTA_PT, ...PORTAL_PT },
+  'zh-Hans': { ...ZH_HANS, ...EXTRA_ZH_HANS, ...DELTA_ZH_HANS, ...PORTAL_ZH_HANS },
+  es: { ...ES, ...EXTRA_ES, ...DELTA_ES, ...PORTAL_ES },
+  th: { ...TH, ...EXTRA_TH, ...DELTA_TH, ...PORTAL_TH },
+  'zh-Hant': { ...ZH_HANT, ...EXTRA_ZH_HANT, ...DELTA_ZH_HANT, ...PORTAL_ZH_HANT },
 }
 
 const LOCALE_IDS = new Set<string>(STUDIO_LOCALES.map((entry) => entry.id))

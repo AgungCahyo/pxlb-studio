@@ -79,6 +79,19 @@ export interface CommunityBridgeController {
   readonly publish: (input: CommunityPublishInput) => Promise<boolean>
 }
 
+function communityLaunchSearch(): string {
+  if (typeof window === 'undefined') return ''
+  if (window.location.pathname.replace(/\/+$/, '').toLowerCase() !== '/editor') {
+    return window.location.search
+  }
+  const params = new URLSearchParams(
+    window.location.search.startsWith('?') ? window.location.search.slice(1) : window.location.search,
+  )
+  params.delete('project')
+  const rest = params.toString()
+  return rest.length > 0 ? `?${rest}` : ''
+}
+
 export function useCommunityBridge(
   epochPollMs = COMMUNITY_EPOCH_POLL_MS,
 ): CommunityBridgeController {
@@ -88,7 +101,7 @@ export function useCommunityBridge(
   const [launchContext, setLaunchContext] = useState<CommunityLaunchContext | null>(() => {
     if (typeof window === 'undefined') return null
     return (
-      readCommunityLaunchContext(window.location.hash, window.location.search) ??
+      readCommunityLaunchContext(window.location.hash, communityLaunchSearch()) ??
       loadCommunityLaunchContext()
     )
   })
@@ -103,7 +116,7 @@ export function useCommunityBridge(
 
   useEffect(() => {
     let cancelled = false
-    void adoptCommunityState(window.location.search, window.location.hash).then((next) => {
+    void adoptCommunityState(communityLaunchSearch(), window.location.hash).then((next) => {
       if (cancelled) return
       setSession(next.session)
       if (next.context !== null) {

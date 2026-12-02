@@ -14,6 +14,7 @@ import {
 import { formatDisplayIndex } from '../config/workspaceDefaults'
 import { clampBottomDockWidth, clampTimelineDockHeight } from '../config/bottomDockLayout'
 import { Icon } from '../icons'
+import type { MessageId } from '../locale'
 import { useStudioText } from '../localeContext'
 import { NumericInput } from '../input/NumericInput'
 import {
@@ -1313,7 +1314,7 @@ export function TimelinePanel({
                 >
                   {LAYER_BLEND_MODES.map((mode) => (
                     <option key={mode} value={mode}>
-                      {mode}
+                      {t(`layerBlend.${mode}` as MessageId)}
                     </option>
                   ))}
                 </select>
@@ -1749,7 +1750,9 @@ export function TimelinePanel({
                       {layer.kind !== 'raster' ? (
                         <span
                           className="layer-kind-icon"
-                          title={t('timeline.extra.layerKindTitle', { kind: layer.kind })}
+                          title={t('timeline.extra.layerKindTitle', {
+                            kind: t(`layerKind.${layer.kind}` as MessageId),
+                          })}
                         >
                           <Icon
                             name={

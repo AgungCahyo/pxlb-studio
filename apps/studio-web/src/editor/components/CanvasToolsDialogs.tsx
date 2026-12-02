@@ -492,7 +492,7 @@ export function GuideLinesGridsDialog({
               {perspectiveGuides.points.length < 3 ? (
                 <button
                   type="button"
-                  className="full-width-btn"
+                  className="button full-width-btn"
                   onClick={() =>
                     onUpdatePerspectiveGuides({
                       ...perspectiveGuides,

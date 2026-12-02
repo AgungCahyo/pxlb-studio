@@ -5,7 +5,32 @@ import { computeColorUsageFromPixels } from '../../community/publishForm'
 import { useCommunityBridge, type CommunityBridgeController } from '../../community/useCommunityBridge'
 import { useStudioText } from '../../localeContext'
 
-export function CommunityBridge({
+export function CommunityBridge(props: {
+  readonly projectId: string
+  readonly title: string
+  readonly width: number
+  readonly height: number
+  readonly pixels: Uint8ClampedArray
+  readonly bridge?: CommunityBridgeController
+}) {
+  if (props.bridge) {
+    return <CommunityBridgeView {...props} bridge={props.bridge} />
+  }
+  return <CommunityBridgeWithDefault {...props} />
+}
+
+function CommunityBridgeWithDefault(props: {
+  readonly projectId: string
+  readonly title: string
+  readonly width: number
+  readonly height: number
+  readonly pixels: Uint8ClampedArray
+}) {
+  const fallbackBridge = useCommunityBridge()
+  return <CommunityBridgeView {...props} bridge={fallbackBridge} />
+}
+
+function CommunityBridgeView({
   projectId,
   title,
   width,
@@ -18,11 +43,10 @@ export function CommunityBridge({
   readonly width: number
   readonly height: number
   readonly pixels: Uint8ClampedArray
-  readonly bridge?: CommunityBridgeController
+  readonly bridge: CommunityBridgeController
 }) {
   const t = useStudioText()
-  const fallbackBridge = useCommunityBridge()
-  const community = bridge ?? fallbackBridge
+  const community = bridge
   const [open, setOpen] = useState(false)
   const [publishTitle, setPublishTitle] = useState(title)
   const [caption, setCaption] = useState('')
@@ -91,28 +115,32 @@ export function CommunityBridge({
           href={community.returnUrl}
           rel="noopener noreferrer"
         >
-          ← Back to PXLB
+          {t('portal.nav.backToPxlb')}
         </a>
       ) : null}
       {ctx?.challenge ? (
         <span className="community-context-chip" data-testid="community-context-challenge">
-          Challenge: {ctx.challenge}
+          {t('community.bridge.challengeChip', { value: ctx.challenge })}
         </span>
       ) : null}
       {ctx?.group ? (
         <span className="community-context-chip" data-testid="community-context-group">
-          Group: {ctx.group}
+          {t('community.bridge.groupChip', { value: ctx.group })}
         </span>
       ) : null}
       {community.reauthRequired ? (
         <span className="community-reauth-inline" data-testid="community-reauth-banner" role="status">
-          <span>{community.reauthRequired === 'revoked' ? 'Session revoked' : 'Session expired'}</span>
+          <span>
+            {community.reauthRequired === 'revoked'
+              ? t('community.bridge.sessionRevoked')
+              : t('community.bridge.sessionExpired')}
+          </span>
           <a
             className="mini-button button-accent"
             data-testid="community-reauth"
             href={community.reauthUrl}
           >
-            Re-auth
+            {t('community.bridge.reauthShort')}
           </a>
         </span>
       ) : null}
@@ -162,7 +190,7 @@ export function CommunityBridge({
                 type="button"
                 className="mini-button"
                 data-testid="community-publish-close"
-                aria-label="Close publish dialog"
+                aria-label={t('community.bridge.closeAria')}
                 onClick={closeDialog}
               >
                 <Icon name="close" />
@@ -173,15 +201,15 @@ export function CommunityBridge({
               <div className="portal-error-banner community-modal-reauth" data-testid="community-modal-reauth" role="alert">
                 <p>
                   {community.reauthRequired === 'revoked'
-                    ? 'Your PXLB session was revoked. Sign in again to publish — your local canvas in IndexedDB stays safe.'
-                    : 'Your PXLB session expired. Sign in again to publish — your local canvas in IndexedDB stays safe.'}
+                    ? t('community.bridge.revokedBody')
+                    : t('community.bridge.expiredBody')}
                 </p>
                 <a
                   href={community.reauthUrl}
                   className="button button-accent"
                   data-testid="community-modal-reauth-link"
                 >
-                  Re-authenticate with PXLB
+                  {t('community.bridge.reauthBtn')}
                 </a>
               </div>
             ) : null}
@@ -196,7 +224,7 @@ export function CommunityBridge({
                   className="button button-accent"
                   data-testid="community-published-link"
                 >
-                  Open on PXLB Community ↗
+                  {t('community.bridge.openPublished')}
                 </a>
                 {community.publishedChallengeUrl ? (
                   <a
@@ -206,7 +234,7 @@ export function CommunityBridge({
                     className="button"
                     data-testid="community-published-challenge-link"
                   >
-                    View Challenge Entry ↗
+                    {t('community.bridge.viewChallenge')}
                   </a>
                 ) : null}
                 {community.publishedGroupUrl ? (
@@ -217,7 +245,7 @@ export function CommunityBridge({
                     className="button"
                     data-testid="community-published-group-link"
                   >
-                    View Group Post ↗
+                    {t('community.bridge.viewGroup')}
                   </a>
                 ) : null}
                 {community.returnUrl ? (
@@ -227,11 +255,11 @@ export function CommunityBridge({
                     className="button"
                     data-testid="community-published-return-link"
                   >
-                    ← Back to PXLB
+                    {t('portal.nav.backToPxlb')}
                   </a>
                 ) : null}
                 <button type="button" className="button" onClick={closeDialog}>
-                  Done
+                  {t('common.done')}
                 </button>
               </div>
             ) : (
@@ -269,11 +297,13 @@ export function CommunityBridge({
                   )}
                   <div className="community-preview-meta">
                     <span className="tabular panel-note">
-                      {width}×{height} px · 1× PNG cover only (editable layers stay in IndexedDB)
+                      {t('community.bridge.coverMeta', { w: width, h: height })}
                     </span>
                     {colorUsage && colorUsage.uniqueColors > 0 ? (
                       <div className="community-color-usage" data-testid="community-color-usage">
-                        <span className="panel-note tabular">{colorUsage.uniqueColors} colors</span>
+                        <span className="panel-note tabular">
+                          {t('community.bridge.colorCount', { count: colorUsage.uniqueColors })}
+                        </span>
                         <div className="community-color-swatches">
                           {colorUsage.colors.slice(0, 8).map((entry) => (
                             <span
@@ -293,7 +323,7 @@ export function CommunityBridge({
                   <div className="community-context-box" data-testid="community-publish-context">
                     {ctx.remixFrom ? (
                       <span className="community-context-chip" data-testid="community-remix-pill">
-                        Remix of: {ctx.remixFrom}
+                        {t('community.bridge.remixChip', { value: ctx.remixFrom })}
                       </span>
                     ) : null}
                     {ctx.challenge ? (
@@ -304,7 +334,7 @@ export function CommunityBridge({
                           checked={attachChallenge}
                           onChange={(e) => setAttachChallenge(e.target.checked)}
                         />
-                        <span>Submit to Challenge ({ctx.challenge})</span>
+                        <span>{t('community.bridge.submitChallenge', { challenge: ctx.challenge })}</span>
                       </label>
                     ) : null}
                     {ctx.group ? (
@@ -315,14 +345,14 @@ export function CommunityBridge({
                           checked={attachGroup}
                           onChange={(e) => setAttachGroup(e.target.checked)}
                         />
-                        <span>Post to Group ({ctx.group})</span>
+                        <span>{t('community.bridge.postGroup', { group: ctx.group })}</span>
                       </label>
                     ) : null}
                   </div>
                 ) : null}
 
                 <label className="create-field">
-                  <span>Title</span>
+                  <span>{t('community.bridge.titleLabel')}</span>
                   <input
                     data-testid="community-title"
                     value={publishTitle}
@@ -343,10 +373,10 @@ export function CommunityBridge({
                 </label>
 
                 <label className="create-field">
-                  <span>Tags (comma separated)</span>
+                  <span>{t('community.bridge.tagsLabel')}</span>
                   <input
                     data-testid="community-tags"
-                    placeholder="pixel-art, sprite, retro"
+                    placeholder={t('community.bridge.tagsPlaceholder')}
                     value={tagsInput}
                     maxLength={160}
                     onChange={(event) => setTagsInput(event.target.value)}
@@ -360,7 +390,7 @@ export function CommunityBridge({
                     checked={allowPngDownload}
                     onChange={(event) => setAllowPngDownload(event.target.checked)}
                   />
-                  <span>Allow 1× PNG cover download on PXLB Community</span>
+                  <span>{t('community.bridge.allowDownload')}</span>
                 </label>
 
                 {community.publishError ? (
@@ -379,7 +409,7 @@ export function CommunityBridge({
                     data-testid="community-publish-confirm"
                     disabled={community.publishing}
                   >
-                    {community.publishing ? 'Publishing…' : t('community.publishTitle')}
+                    {community.publishing ? t('community.bridge.publishing') : t('community.publishTitle')}
                   </button>
                 </div>
               </form>

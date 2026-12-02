@@ -26,8 +26,13 @@ export function LocaleProvider({
   return <LocaleContext.Provider value={locale}>{children}</LocaleContext.Provider>
 }
 
+export function useStudioLocale(): StudioLocale {
+  return useContext(LocaleContext)
+}
+
 export function useStudioText(): (id: MessageId, vars?: Record<string, string | number>) => string {
   const locale = useContext(LocaleContext)
   return (id, vars) => translate(locale, id, vars)
 }
+
 

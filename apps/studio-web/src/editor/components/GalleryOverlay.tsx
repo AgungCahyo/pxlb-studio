@@ -13,7 +13,8 @@ import {
   type SavedProjectEntry,
 } from '../persistence'
 import type { ArtworkBackupSummary } from '../backups'
-import { useStudioText } from '../localeContext'
+import { useStudioLocale, useStudioText } from '../localeContext'
+import { formatProjectTimestamp } from './pages/portalCopy'
 import {
   EMPTY_TIMELAPSE_STATS,
   formatTimelapseBytes,
@@ -149,6 +150,7 @@ export function GalleryOverlay({
   onSyncDriveNow,
 }: GalleryOverlayProps) {
   const t = useStudioText()
+  const locale = useStudioLocale()
   const [search, setSearch] = useState('')
   const [sortBy, setSortBy] = useState<GallerySortKey>('updated')
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid')
@@ -812,6 +814,7 @@ export function GalleryOverlay({
                 <button
                   key={`${pw}x${ph}`}
                   type="button"
+                  className={`button tabular ${Number(width) === pw && Number(height) === ph ? 'active' : ''}`}
                   onClick={() => {
                     setWidth(String(pw))
                     setHeight(String(ph))
@@ -920,6 +923,7 @@ export function GalleryOverlay({
                 <div className="gallery-folder-actions">
                   <button
                     type="button"
+                    className="mini-button"
                     onClick={() => {
                       if (suppressClickRef.current) return
                       setActiveFolder(folder.id)
@@ -930,6 +934,7 @@ export function GalleryOverlay({
                   {onRenameFolder ? (
                     <button
                       type="button"
+                      className="mini-button"
                       title={t('gallery.extra.renameFolderTitle')}
                       aria-label={t('gallery.extra.renameFolderAria', { name: folder.name })}
                       data-testid={`gallery-folder-rename-${folder.id}`}
@@ -944,6 +949,7 @@ export function GalleryOverlay({
                   {onDeleteFolder ? (
                     <button
                       type="button"
+                      className="mini-button"
                       title={t('gallery.extra.deleteFolderTitle')}
                       aria-label={t('gallery.extra.deleteFolderAria', { name: folder.name })}
                       data-testid={`gallery-folder-delete-${folder.id}`}
@@ -1043,6 +1049,8 @@ export function GalleryOverlay({
                         layers: entry.layerCount,
                         frames: entry.frameCount,
                       })}
+                      {' · '}
+                      {formatProjectTimestamp(entry.updatedAt, locale, t)}
                       {entryFolderName ? ` · ${entryFolderName}` : ''}
                       {!showTrash && storageLocation === 'google-drive'
                         ? cloudConflictProjectId === entry.id
@@ -1059,13 +1067,18 @@ export function GalleryOverlay({
                     {showTrash ? (
                       <>
                         {onRestoreTrash ? (
-                          <button type="button" onClick={() => onRestoreTrash(entry.id)}>
+                          <button
+                            type="button"
+                            className="mini-button"
+                            onClick={() => onRestoreTrash(entry.id)}
+                          >
                             <Icon name="restore" /> {t('gallery.restore')}
                           </button>
                         ) : null}
                         {onPermanentDeleteTrash ? (
                           <button
                             type="button"
+                            className="mini-button"
                             aria-label={t('gallery.extra.deleteForeverAria', { title: entry.title })}
                             onClick={() => onPermanentDeleteTrash(entry.id)}
                           >
@@ -1075,12 +1088,17 @@ export function GalleryOverlay({
                       </>
                     ) : (
                       <>
-                        <button type="button" onClick={() => onOpenProject(entry)}>
+                        <button
+                          type="button"
+                          className="mini-button"
+                          onClick={() => onOpenProject(entry)}
+                        >
                           {t('gallery.open')}
                         </button>
                         {onDuplicateProject ? (
                           <button
                             type="button"
+                            className="mini-button"
                             title={t('gallery.extra.dupArtworkTitle')}
                             aria-label={t('gallery.extra.dupArtworkAria', { title: entry.title })}
                             onClick={() => onDuplicateProject(entry.id)}
@@ -1091,6 +1109,7 @@ export function GalleryOverlay({
                         {onRenameProject ? (
                           <button
                             type="button"
+                            className="mini-button"
                             title={t('gallery.extra.renameArtworkTitle')}
                             aria-label={t('gallery.extra.renameArtworkAria', {
                               title: entry.title,
@@ -1105,6 +1124,7 @@ export function GalleryOverlay({
                         ) : null}
                         <button
                           type="button"
+                          className="mini-button"
                           title={t('gallery.extra.infoTitle')}
                           aria-label={t('gallery.extra.infoAria', { title: entry.title })}
                           data-testid={`gallery-info-${entry.id}`}
@@ -1114,6 +1134,7 @@ export function GalleryOverlay({
                         </button>
                         <button
                           type="button"
+                          className="mini-button"
                           aria-label={t('gallery.extra.deleteArtworkAria', { title: entry.title })}
                           onClick={() => onDeleteProject(entry.id)}
                         >
@@ -1172,6 +1193,7 @@ export function GalleryOverlay({
                       <span>{new Date(item.createdAt).toLocaleString()}</span>
                       <button
                         type="button"
+                        className="mini-button"
                         data-testid={`gallery-backup-restore-${item.id}`}
                         onClick={() => onRestoreBackup?.(infoProjectId, item.id)}
                       >

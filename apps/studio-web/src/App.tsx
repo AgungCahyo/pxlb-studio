@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
 import { customThemeStyle } from './editor/themeColors'
 import { customUiFontStyle } from './editor/customFont'
-import { translate, resolveStudioLocale, type MessageId } from './editor/locale'
+import { translate, resolveStudioLocale, type MessageId, type StudioLocale } from './editor/locale'
 import { LocaleProvider } from './editor/localeContext'
 import {
   countUniqueColorsInDocument,
@@ -1609,6 +1609,11 @@ export default function App() {
     setOnboardingOpen(true)
   }
 
+  const portalUiLanguage = ws.prefs.uiLanguage ?? 'system'
+  const handleChangePortalLanguage = (next: StudioLocale | 'system') => {
+    ws.setPrefs((curr) => ({ ...curr, uiLanguage: next === 'system' ? null : next }))
+  }
+
   if (isPublicLegalRoute(route)) {
     return (
       <LocaleProvider locale={uiLocale}>
@@ -1621,6 +1626,8 @@ export default function App() {
             <LegalPage
               route={route}
               locale={uiLocale}
+              uiLanguage={portalUiLanguage}
+              onChangeLanguage={handleChangePortalLanguage}
               communityUrl={community.homeUrl}
             />
           </div>
@@ -1640,6 +1647,8 @@ export default function App() {
           >
             <StudioLandingPage
               locale={uiLocale}
+              uiLanguage={portalUiLanguage}
+              onChangeLanguage={handleChangePortalLanguage}
               communitySession={community.session}
               communityHomeUrl={community.homeUrl}
               communityLoginUrl={community.loginUrl}
@@ -1682,6 +1691,8 @@ export default function App() {
           >
             <CreateProjectPage
               locale={uiLocale}
+              uiLanguage={portalUiLanguage}
+              onChangeLanguage={handleChangePortalLanguage}
               communityUrl={community.homeUrl}
               launchContext={community.launchContext}
               onCreateProject={(config) => {
@@ -1716,6 +1727,8 @@ export default function App() {
           >
             <StudioDashboardPage
               locale={uiLocale}
+              uiLanguage={portalUiLanguage}
+              onChangeLanguage={handleChangePortalLanguage}
               communitySession={community.session}
               communityHomeUrl={community.homeUrl}
               communityLoginUrl={community.loginUrl}

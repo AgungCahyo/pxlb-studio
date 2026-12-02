@@ -1,8 +1,10 @@
-import { useMemo, useRef } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import type { PixelColorMode } from '@pxlb/document'
 import type { ArtworkBackupSummary } from '../../backups'
 import type { CommunitySession } from '../../community/contract'
+import { Icon } from '../../icons'
 import type { StudioLocale } from '../../locale'
+import { useStudioText } from '../../localeContext'
 import type { GalleryFolder, SavedProjectEntry } from '../../persistence'
 import { editorPathForProject, navigateTo } from '../../routing'
 import type {
@@ -13,10 +15,12 @@ import type {
 import type { TimelapseStorageStats } from '../../timelapseStorage'
 import { GalleryOverlay } from '../GalleryOverlay'
 import { PublicFooter } from './PublicFooter'
-import { usePortalLang } from './portalCopy'
+import { formatProjectTimestamp } from './portalCopy'
 
 export interface StudioDashboardPageProps {
   readonly locale: StudioLocale
+  readonly uiLanguage?: StudioLocale | 'system' | undefined
+  readonly onChangeLanguage?: ((next: StudioLocale | 'system') => void) | undefined
   readonly communitySession: CommunitySession | null
   readonly communityHomeUrl: string
   readonly communityLoginUrl: string
@@ -76,6 +80,8 @@ export interface StudioDashboardPageProps {
 
 export function StudioDashboardPage({
   locale,
+  uiLanguage = 'system',
+  onChangeLanguage,
   communitySession,
   communityHomeUrl,
   communityLoginUrl,
@@ -125,19 +131,26 @@ export function StudioDashboardPage({
   onSignOutDrive,
   onSyncDriveNow,
 }: StudioDashboardPageProps) {
-  const lang = usePortalLang(locale)
+  const t = useStudioText()
   const importInputRef = useRef<HTMLInputElement | null>(null)
+  const [renamingId, setRenamingId] = useState<string | null>(null)
+  const [renameDraft, setRenameDraft] = useState('')
 
   const recentProjects = useMemo(
     () =>
       [...entries]
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-        .slice(0, 4),
+        .slice(0, 6),
     [entries],
   )
 
   const userName =
     communitySession?.user.displayName || communitySession?.user.username || communitySession?.user.id
+
+  const openEntry = (entry: SavedProjectEntry) => {
+    onOpenProject(entry)
+    navigateTo(editorPathForProject(entry.id))
+  }
 
   return (
     <div className="portal-scroll-shell" data-testid="studio-dashboard-page">
@@ -156,7 +169,7 @@ export function StudioDashboardPage({
           <span>PXLB Studio</span>
         </a>
 
-        <nav className="portal-topbar-actions" aria-label="Dashboard account and navigation">
+        <nav className="portal-topbar-actions" aria-label={t('portal.nav.dashboardAria')}>
           {communityReturnUrl ? (
             <a
               href={communityReturnUrl}
@@ -164,7 +177,7 @@ export function StudioDashboardPage({
               data-testid="dashboard-return-community"
               rel="noopener noreferrer"
             >
-              ← Back to PXLB
+              {t('portal.nav.backToPxlb')}
             </a>
           ) : null}
           {communityReauthRequired && communityReauthUrl ? (
@@ -173,7 +186,7 @@ export function StudioDashboardPage({
               className="button button-accent"
               data-testid="dashboard-reauth"
             >
-              {lang === 'id' ? 'Masuk Ulang PXLB' : 'Re-authenticate PXLB'}
+              {t('portal.nav.reauthPxlb')}
             </a>
           ) : null}
           <a
@@ -182,7 +195,7 @@ export function StudioDashboardPage({
             target="_blank"
             rel="noopener noreferrer"
           >
-            {lang === 'id' ? 'Komunitas PXLB' : 'Community'}
+            {t('portal.nav.community')}
           </a>
           {communitySession ? (
             <>
@@ -195,7 +208,7 @@ export function StudioDashboardPage({
                 data-testid="dashboard-logout"
                 onClick={onLogoutCommunity}
               >
-                {lang === 'id' ? 'Keluar' : 'Sign out'}
+                {t('portal.nav.signOut')}
               </button>
             </>
           ) : (
@@ -204,7 +217,7 @@ export function StudioDashboardPage({
               className="button"
               data-testid="dashboard-signin"
             >
-              {lang === 'id' ? 'Masuk dengan PXLB' : 'Sign in with PXLB'}
+              {t('portal.nav.signInWithPxlb')}
             </a>
           )}
         </nav>
@@ -212,16 +225,23 @@ export function StudioDashboardPage({
 
       <main className="dashboard-main">
         <section className="dashboard-hero bevel-panel">
-          <div>
-            <h1>{lang === 'id' ? 'Dasbor Proyek Studio' : 'Studio Project Dashboard'}</h1>
-            <p className="dashboard-status-line" data-testid="dashboard-storage-summary">
+          <div className="dashboard-hero-text">
+            <h1>{t('dashboard.title')}</h1>
+            <p className="dashboard-status-line tabular" data-testid="dashboard-storage-summary">
               {storageLocation === 'google-drive'
-                ? lang === 'id'
-                  ? `Mode penyimpanan: Google Drive (${driveNeedsAuth ? 'Belum terhubung' : driveUserEmail || 'Terhubung'}) · Cadangan perangkat ${storageBackend.toUpperCase()}`
-                  : `Storage mode: Google Drive (${driveNeedsAuth ? 'Not connected' : driveUserEmail || 'Connected'}) · Device cache ${storageBackend.toUpperCase()}`
-                : lang === 'id'
-                  ? `Mode penyimpanan: Di Perangkat Saya (${storageBackend.toUpperCase()})`
-                  : `Storage mode: On My Device (${storageBackend.toUpperCase()})`}
+                ? t('dashboard.summaryDrive', {
+                    projects: entries.length,
+                    trash: trashEntries.length,
+                    account: driveNeedsAuth
+                      ? t('dashboard.driveNotConnected')
+                      : driveUserEmail || t('dashboard.driveConnected'),
+                    backend: storageBackend.toUpperCase(),
+                  })
+                : t('dashboard.summaryLocal', {
+                    projects: entries.length,
+                    trash: trashEntries.length,
+                    backend: storageBackend.toUpperCase(),
+                  })}
             </p>
           </div>
           <div className="dashboard-hero-actions">
@@ -231,7 +251,7 @@ export function StudioDashboardPage({
               data-testid="dashboard-create-project"
               onClick={() => navigateTo('/new')}
             >
-              {lang === 'id' ? '+ Buat Proyek Baru' : '+ Create New Project'}
+              {t('dashboard.createNew')}
             </button>
             <button
               type="button"
@@ -239,7 +259,7 @@ export function StudioDashboardPage({
               data-testid="dashboard-import-project"
               onClick={() => importInputRef.current?.click()}
             >
-              {lang === 'id' ? 'Impor Proyek' : 'Import Project'}
+              {t('dashboard.importProject')}
             </button>
             {hasContinueTarget ? (
               <button
@@ -248,9 +268,7 @@ export function StudioDashboardPage({
                 data-testid="dashboard-continue-editing"
                 onClick={onContinueEditing}
               >
-                {lang === 'id'
-                  ? `Lanjutkan: ${continueProjectTitle}`
-                  : `Continue: ${continueProjectTitle}`}
+                {t('dashboard.continueEditing', { title: continueProjectTitle })}
               </button>
             ) : null}
             <input
@@ -269,50 +287,139 @@ export function StudioDashboardPage({
 
         <section className="dashboard-recent bevel-panel" data-testid="dashboard-recent-section">
           <header className="dashboard-section-head">
-            <h2>{lang === 'id' ? 'Proyek Terbaru' : 'Recent Projects'}</h2>
-            <span className="tabular">
-              {entries.length}{' '}
-              {lang === 'id' ? 'total' : entries.length === 1 ? 'project' : 'projects'}
+            <h2>{t('dashboard.recentTitle')}</h2>
+            <span className="tabular dashboard-section-count">
+              {entries.length > recentProjects.length
+                ? t('dashboard.recentShowing', {
+                    shown: recentProjects.length,
+                    total: entries.length,
+                  })
+                : entries.length === 1
+                  ? t('dashboard.recentCountOne')
+                  : t('dashboard.recentCountMany', { count: entries.length })}
             </span>
           </header>
           {recentProjects.length === 0 ? (
             <div className="dashboard-empty-recent" data-testid="dashboard-empty-recent">
-              <p>
-                {lang === 'id'
-                  ? 'Belum ada proyek tersimpan di perangkat ini. Buat kanvas baru atau impor berkas .px / .pxlb.json.'
-                  : 'No saved projects on this device yet. Create a new canvas or import a .px / .pxlb.json file to get started.'}
-              </p>
+              <p>{t('dashboard.emptyRecent')}</p>
             </div>
           ) : (
             <div className="dashboard-recent-grid">
-              {recentProjects.map((entry) => (
-                <button
-                  key={entry.id}
-                  type="button"
-                  className="dashboard-recent-card bevel-panel"
-                  data-testid={`dashboard-recent-${entry.id}`}
-                  onClick={() => {
-                    onOpenProject(entry)
-                    navigateTo(editorPathForProject(entry.id))
-                  }}
-                >
-                  <div className="dashboard-recent-thumb">
-                    {entry.thumbnailUrl ? (
-                      <img src={entry.thumbnailUrl} alt={entry.title} />
-                    ) : (
-                      <span>
-                        {entry.width}×{entry.height}
+              {recentProjects.map((entry) => {
+                const syncStatusText =
+                  storageLocation === 'google-drive'
+                    ? cloudConflictProjectId === entry.id
+                      ? t('storage.drive.cardConflict')
+                      : syncMetaByProject[entry.id]?.pendingSync
+                        ? t('storage.drive.cardPending')
+                        : syncMetaByProject[entry.id]?.lastSyncedAt !== undefined
+                          ? t('storage.drive.cardSynced')
+                          : null
+                    : null
+                return (
+                  <article
+                    key={entry.id}
+                    className={`dashboard-recent-card bevel-panel ${entry.id === activeDocumentId ? 'active' : ''}`}
+                    data-testid={`dashboard-recent-${entry.id}`}
+                    onClick={() => {
+                      if (renamingId === entry.id) return
+                      openEntry(entry)
+                    }}
+                  >
+                    <div className="dashboard-recent-thumb">
+                      {entry.thumbnailUrl ? (
+                        <img src={entry.thumbnailUrl} alt={entry.title} draggable={false} />
+                      ) : (
+                        <span className="tabular">
+                          {entry.width}×{entry.height}
+                        </span>
+                      )}
+                    </div>
+                    <div className="dashboard-recent-meta">
+                      {renamingId === entry.id ? (
+                        <input
+                          type="text"
+                          className="dashboard-recent-rename-input"
+                          value={renameDraft}
+                          autoFocus
+                          onClick={(event) => event.stopPropagation()}
+                          onChange={(event) => setRenameDraft(event.target.value)}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Enter') {
+                              if (renameDraft.trim()) onRenameProject(entry.id, renameDraft.trim())
+                              setRenamingId(null)
+                            } else if (event.key === 'Escape') {
+                              setRenamingId(null)
+                            }
+                          }}
+                          onBlur={() => {
+                            if (renameDraft.trim()) onRenameProject(entry.id, renameDraft.trim())
+                            setRenamingId(null)
+                          }}
+                        />
+                      ) : (
+                        <div className="dashboard-recent-title-row">
+                          <button
+                            type="button"
+                            className="dashboard-recent-title-btn truncate"
+                            title={t('dashboard.openRecentTitle', { title: entry.title })}
+                            onClick={(event) => {
+                              event.stopPropagation()
+                              openEntry(entry)
+                            }}
+                          >
+                            {entry.title}
+                          </button>
+                        </div>
+                      )}
+                      <span className="dashboard-recent-sub tabular truncate">
+                        {entry.width}×{entry.height} · {entry.layerCount}L · {entry.frameCount}F ·{' '}
+                        {formatProjectTimestamp(entry.updatedAt, locale, t)}
+                        {syncStatusText ? ` · ${syncStatusText}` : ''}
                       </span>
-                    )}
-                  </div>
-                  <div className="dashboard-recent-meta">
-                    <strong className="truncate">{entry.title}</strong>
-                    <span className="tabular">
-                      {entry.width}×{entry.height} · {entry.layerCount}L · {entry.frameCount}F
-                    </span>
-                  </div>
-                </button>
-              ))}
+                    </div>
+                    <div className="dashboard-recent-actions">
+                      <button
+                        type="button"
+                        className="mini-button"
+                        title={t('gallery.extra.renameArtworkTitle')}
+                        aria-label={t('gallery.extra.renameArtworkAria', { title: entry.title })}
+                        onClick={(event) => {
+                          event.stopPropagation()
+                          setRenamingId(entry.id)
+                          setRenameDraft(entry.title)
+                        }}
+                      >
+                        <Icon name="edit" />
+                      </button>
+                      <button
+                        type="button"
+                        className="mini-button"
+                        title={t('gallery.extra.dupArtworkTitle')}
+                        aria-label={t('gallery.extra.dupArtworkAria', { title: entry.title })}
+                        onClick={(event) => {
+                          event.stopPropagation()
+                          onDuplicateProject(entry.id)
+                        }}
+                      >
+                        <Icon name="duplicate" />
+                      </button>
+                      <button
+                        type="button"
+                        className="mini-button"
+                        title={t('gallery.extra.deleteArtworkAria', { title: entry.title })}
+                        aria-label={t('gallery.extra.deleteArtworkAria', { title: entry.title })}
+                        onClick={(event) => {
+                          event.stopPropagation()
+                          onDeleteProject(entry.id)
+                        }}
+                      >
+                        <Icon name="trash" />
+                      </button>
+                    </div>
+                  </article>
+                )
+              })}
             </div>
           )}
         </section>
@@ -334,10 +441,7 @@ export function StudioDashboardPage({
             onDeleteFolder={onDeleteFolder}
             onMoveProjectToFolder={onMoveProjectToFolder}
             onMoveFolder={onMoveFolder}
-            onOpenProject={(entry) => {
-              onOpenProject(entry)
-              navigateTo(editorPathForProject(entry.id))
-            }}
+            onOpenProject={openEntry}
             artworkBackups={artworkBackups}
             onRestoreBackup={onRestoreBackup}
             timelapseStats={timelapseStats}
@@ -367,7 +471,12 @@ export function StudioDashboardPage({
         </section>
       </main>
 
-      <PublicFooter locale={locale} communityUrl={communityHomeUrl} />
+      <PublicFooter
+        locale={locale}
+        communityUrl={communityHomeUrl}
+        uiLanguage={uiLanguage}
+        onChangeLanguage={onChangeLanguage}
+      />
     </div>
   )
 }
