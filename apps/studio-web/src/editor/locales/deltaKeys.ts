@@ -1115,6 +1115,12 @@ export const DELTA_EN = {
   'bottomDock.paletteHeight': 'Palette H',
   'bottomDock.timelineHeight': 'Timeline H',
   'bottomDock.timelineWidth': 'Timeline W',
+  'settings.iconPack.noMatch': 'No icons matching "{query}"',
+  'gallery.noSearchMatch': 'No artworks matching "{query}"',
+  'gallery.noSearchHint': 'Try another title or clear the search filter.',
+  'settings.drawing.sectionTools': 'Tools & Stroke',
+  'settings.drawing.sectionGestures': 'Gestures & Stylus',
+  'settings.drawing.sectionInput': 'Pressure & Clipboard',
 } as const
 
 export type DeltaMessageId = keyof typeof DELTA_EN

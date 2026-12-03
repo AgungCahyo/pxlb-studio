@@ -19,6 +19,8 @@ import { Icon } from '../icons'
 import type { MessageId } from '../locale'
 import { useStudioText } from '../localeContext'
 import { StudioColorField } from './StudioColorField'
+import { StudioModal } from './StudioModal'
+import { usePopoverDismiss } from './usePopoverDismiss'
 import { NumericInput } from '../input/NumericInput'
 import { evaluateNumericDraft } from '../input/numericDraft'
 import {
@@ -42,6 +44,14 @@ export function NewLayerTypePopover({
   onClose,
 }: NewLayerTypePopoverProps) {
   const t = useStudioText()
+  const popoverRef = useRef<HTMLDivElement | null>(null)
+  usePopoverDismiss({
+    open,
+    popoverRef,
+    triggerSelector: '[data-testid="add-layer-types"]',
+    onClose,
+    autoFocusContainer: true,
+  })
   if (!open) return null
 
   const items: readonly { readonly kind: LayerKind; readonly labelKey: MessageId; readonly icon: 'plus' | 'image' | 'tiles' | 'magic' | 'folder' }[] = [
@@ -54,6 +64,8 @@ export function NewLayerTypePopover({
 
   return (
     <div
+      ref={popoverRef}
+      tabIndex={-1}
       className="layer-type-popover bevel-panel"
       role="menu"
       aria-label={t('layer.newTypeAria')}
@@ -140,10 +152,19 @@ export function LayerContextMenuPopover({
   onClose,
 }: LayerContextMenuPopoverProps) {
   const t = useStudioText()
+  const popoverRef = useRef<HTMLDivElement | null>(null)
+  usePopoverDismiss({
+    open: open && targetLayer !== undefined,
+    popoverRef,
+    onClose,
+    autoFocusContainer: true,
+  })
   if (!open || targetLayer === undefined) return null
 
   return (
     <div
+      ref={popoverRef}
+      tabIndex={-1}
       className="layer-context-popover bevel-panel"
       role="menu"
       aria-label={t('layer.menuAria')}
@@ -157,6 +178,7 @@ export function LayerContextMenuPopover({
         <button
           type="button"
           className="mini-button"
+          title={t('layer.closeMenu')}
           aria-label={t('layer.closeMenu')}
           onClick={onClose}
         >
@@ -463,14 +485,15 @@ export function LayerPropertiesModal({
   }
 
   return (
-    <div
-      className="modal-backdrop"
-      role="presentation"
-      onClick={onClose}
+    <StudioModal
+      open={true}
+      onClose={onClose}
+      backdropClassName="modal-backdrop"
     >
       <div
         className="modal-dialog layer-props-dialog bevel-panel"
         role="dialog"
+        aria-modal="true"
         aria-label={t('layerProps.aria')}
         data-testid="layer-properties-modal"
         onClick={(e) => e.stopPropagation()}
@@ -481,6 +504,7 @@ export function LayerPropertiesModal({
           <button
             type="button"
             className="mini-button"
+            title={t('layerProps.close')}
             aria-label={t('layerProps.close')}
             onClick={onClose}
           >
@@ -1079,7 +1103,7 @@ export function LayerPropertiesModal({
           ) : null}
         </div>
       </div>
-    </div>
+    </StudioModal>
   )
 }
 
@@ -1105,10 +1129,11 @@ export function DeleteLayersConfirmModal({
   const displayNames = `${names.slice(0, 3).join(', ')}${more}`
 
   return (
-    <div className="modal-backdrop" role="presentation" onClick={onCancel}>
+    <StudioModal open={open} onClose={onCancel} backdropClassName="modal-backdrop">
       <div
         className="modal-dialog bevel-panel"
         role="alertdialog"
+        aria-modal="true"
         aria-label={t('layerDelete.aria')}
         data-testid="delete-layer-confirm-modal"
         onClick={(e) => e.stopPropagation()}
@@ -1135,7 +1160,7 @@ export function DeleteLayersConfirmModal({
           </div>
         </div>
       </div>
-    </div>
+    </StudioModal>
   )
 }
 
@@ -1184,6 +1209,7 @@ export function FrameContextMenuPopover({
   onClose,
 }: FrameContextMenuPopoverProps) {
   const t = useStudioText()
+  const popoverRef = useRef<HTMLDivElement | null>(null)
   const firstFrame = selectedFrames[0]
   const [durationDraft, setDurationDraft] = useState(firstFrame?.durationMs ?? 100)
   const [tagFormOpen, setTagFormOpen] = useState(false)
@@ -1192,6 +1218,13 @@ export function FrameContextMenuPopover({
   const [tagDirection, setTagDirection] = useState<TagDirection>('forward')
   const [tagLoopCount, setTagLoopCount] = useState(0)
   const scrubRef = useRef<{ startX: number; origMs: number; lastMs: number } | null>(null)
+
+  usePopoverDismiss({
+    open: open && firstFrame !== undefined,
+    popoverRef,
+    onClose,
+    autoFocusContainer: true,
+  })
 
   useEffect(() => {
     if (firstFrame !== undefined) {
@@ -1208,6 +1241,8 @@ export function FrameContextMenuPopover({
 
   return (
     <div
+      ref={popoverRef}
+      tabIndex={-1}
       className="frame-context-popover bevel-panel"
       role="menu"
       aria-label={t('frameMenu.aria')}
@@ -1227,6 +1262,7 @@ export function FrameContextMenuPopover({
         <button
           type="button"
           className="mini-button"
+          title={t('frameMenu.close')}
           aria-label={t('frameMenu.close')}
           onClick={onClose}
         >
@@ -1480,6 +1516,7 @@ export function FrameTagPopover({
   onClose,
 }: FrameTagPopoverProps) {
   const t = useStudioText()
+  const popoverRef = useRef<HTMLDivElement | null>(null)
   const indexOffset = indicesStartAtZero ? 0 : 1
   const minDisplay = indexOffset
   const maxDisplay = Math.max(indexOffset, frameCount - 1 + indexOffset)
@@ -1489,6 +1526,13 @@ export function FrameTagPopover({
   const [endNum, setEndNum] = useState((tag?.end ?? 0) + indexOffset)
   const [direction, setDirection] = useState<TagDirection>(tag?.direction ?? 'forward')
   const [loopCount, setLoopCount] = useState(tag?.loopCount ?? 0)
+
+  usePopoverDismiss({
+    open: tag !== undefined,
+    popoverRef,
+    onClose,
+    autoFocusContainer: true,
+  })
 
   useEffect(() => {
     if (tag !== undefined) {
@@ -1514,6 +1558,8 @@ export function FrameTagPopover({
 
   return (
     <div
+      ref={popoverRef}
+      tabIndex={-1}
       className="tag-props-popover bevel-panel"
       role="dialog"
       aria-label={t('tagPopover.aria')}
@@ -1525,6 +1571,7 @@ export function FrameTagPopover({
         <button
           type="button"
           className="mini-button"
+          title={t('tagPopover.close')}
           aria-label={t('tagPopover.close')}
           onClick={onClose}
         >
@@ -1678,10 +1725,18 @@ export function CelContextMenuPopover({
   onClose,
 }: CelContextMenuPopoverProps) {
   const t = useStudioText()
+  const popoverRef = useRef<HTMLDivElement | null>(null)
   const [swapping, setSwapping] = useState(false)
   const [zDraft, setZDraft] = useState(primaryCel?.zIndexOverride !== null && primaryCel?.zIndexOverride !== undefined ? String(primaryCel.zIndexOverride) : '')
   const [zError, setZError] = useState<string | null>(null)
   const [dataDraft, setDataDraft] = useState(primaryCel?.customData ?? '')
+
+  usePopoverDismiss({
+    open: open && primaryCel !== undefined,
+    popoverRef,
+    onClose,
+    autoFocusContainer: true,
+  })
 
   useEffect(() => {
     setZDraft(
@@ -1696,6 +1751,8 @@ export function CelContextMenuPopover({
 
   return (
     <div
+      ref={popoverRef}
+      tabIndex={-1}
       className="cel-context-popover bevel-panel"
       role="menu"
       aria-label={t('celMenu.aria')}
@@ -1711,6 +1768,7 @@ export function CelContextMenuPopover({
         <button
           type="button"
           className="mini-button"
+          title={t('celMenu.close')}
           aria-label={t('celMenu.close')}
           onClick={onClose}
         >
@@ -1774,8 +1832,22 @@ export function CelContextMenuPopover({
               onChangeCelZIndex(parsed.value)
             }}
             onKeyDown={(e) => {
-              if (e.key !== 'Enter') return
-              e.currentTarget.blur()
+              if (e.key === 'Enter') {
+                e.currentTarget.blur()
+                return
+              }
+              if (e.key === 'Escape') {
+                const baseline =
+                  primaryCel.zIndexOverride !== null && primaryCel.zIndexOverride !== undefined
+                    ? String(primaryCel.zIndexOverride)
+                    : ''
+                if (zDraft !== baseline || zError !== null) {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  setZDraft(baseline)
+                  setZError(null)
+                }
+              }
             }}
           />
           {primaryCel.zIndexOverride !== null ? (

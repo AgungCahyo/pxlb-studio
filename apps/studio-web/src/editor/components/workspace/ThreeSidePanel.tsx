@@ -257,6 +257,7 @@ export function ThreeSidePanel({
           type="button"
           className="mini-button three-side-panel-close"
           data-testid="three-side-panel-close"
+          title={t('three.closePanel')}
           aria-label={t('three.closePanel')}
           onClick={onClosePanel}
         >
@@ -1017,6 +1018,7 @@ export function ThreeSidePanel({
                               type="button"
                               className="mini-button"
                               data-testid={`three-bevel-lvl-remove-${idx}`}
+                              title={t('three.bevelRemoveLevel')}
                               aria-label={t('three.bevelRemoveLevel')}
                               onClick={() => onRemoveCustomLevel(idx)}
                             >

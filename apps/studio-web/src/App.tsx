@@ -2002,6 +2002,7 @@ export default function App() {
             ws.setPanelsManagerOpen(false)
             ws.setNewDocumentOpen((open) => !open)
           }}
+          onCloseNewDocument={() => ws.setNewDocumentOpen(false)}
           onSaveProject={handleSaveProject}
           onOpenExportModal={() => {
             ws.setPanelsManagerOpen(false)
@@ -2090,88 +2091,6 @@ export default function App() {
               ws.setSettingsOpen(true)
             }}
             onClose={() => ws.setPanelsManagerOpen(false)}
-          />
-          <SettingsModal
-            open={ws.settingsOpen}
-            prefs={profilePrefs}
-            activeProfileId={ws.activeProfileId}
-            customIcons={ws.customIcons}
-            customUiFont={ws.customUiFont}
-            colorMode={documentModel.colorMode}
-            uniqueColorCount={uniqueColorCount}
-            artworkTitle={documentModel.meta.title}
-            artworkStats={artworkStats}
-            hasPersistedClipboard={hasPersistedClipboard}
-            storageBackend={storageBackend}
-            syncedFileName={syncedFileName}
-            timelapseStats={timelapseStats}
-            driveConnectionState={driveConnectionState}
-            driveConnectionReason={driveConnectionReason}
-            driveNeedsAuth={driveNeedsAuth}
-            driveUserEmail={driveUserEmail}
-            driveSyncStatus={driveSyncStatus}
-            driveSigningIn={driveSigningIn}
-            modules={{
-              gestureOpen: ws.visiblePanels.gesture,
-              paletteOpen: ws.visiblePanels.palette,
-              layersOpen: ws.visiblePanels.timeline,
-              previewOpen: ws.previewOpen,
-              symmetryOpen: ws.symmetryOpen,
-              referenceOpen: ws.visiblePanels.reference,
-              contextOpen: ws.contextOpen,
-              handyJoystickOpen: ws.handyJoystickOpen,
-            }}
-            onUpdatePrefs={(patch) =>
-              ws.setPrefs((curr) => patchWorkspaceProfileInPrefs(curr, ws.activeProfileId, patch))
-            }
-            onUpdateCustomIcons={ws.setCustomIcons}
-            onUpdateCustomUiFont={ws.setCustomUiFont}
-            onToggleModule={(key, value) => {
-              if (key === 'gestureOpen') ws.setPanelVisible('gesture', value)
-              else if (key === 'paletteOpen') ws.setPanelVisible('palette', value)
-              else if (key === 'layersOpen') ws.setPanelVisible('timeline', value)
-              else if (key === 'previewOpen') ws.setPreviewOpen(value)
-              else if (key === 'symmetryOpen') ws.setSymmetryOpen(value)
-              else if (key === 'referenceOpen') ws.setPanelVisible('reference', value)
-              else if (key === 'contextOpen') ws.setContextOpen(value)
-              else if (key === 'handyJoystickOpen') ws.setHandyJoystickOpen(value)
-            }}
-            onFlipCanvas={(dir) =>
-              applyCelOperation(
-                translate(uiLocale, dir === 'horizontal' ? 'ctxRail.move.flipH' : 'ctxRail.move.flipV'),
-                (w, doc) => flipWorkingBuffer(w, width, height, dir, doc.palette),
-              )
-            }
-            onConvertColorMode={handleConvertColorMode}
-            onSyncProjectFile={() => void handleSyncProjectFile()}
-            onSaveProjectCopy={handleSaveProjectCopy}
-            onSignInDrive={() => void handleSignInDrive()}
-            onReconnectDrive={() => void handleReconnectDrive()}
-            onSwitchDriveAccount={() => void handleReconnectDrive({ switchAccount: true })}
-            onSignOutDrive={() => void handleSignOutDrive()}
-            onSyncDriveNow={() => void handleSyncDriveNow()}
-            onClearPersistedClipboard={clearSavedClipboard}
-            onClearTimelapseStorage={handleClearAllTimelapse}
-            onOpenResizeCanvas={() => ws.setResizeDialogOpen(true)}
-            onOpenGuidesGrids={() => ws.setGuidesDialogOpen(true)}
-            onOpenPostProcessing={() => {
-              ws.openAdditionalTool('post-processing')
-            }}
-            onResetLayout={() => {
-              ws.resetActiveProfileLayout()
-              ws.setNoUiMode(false)
-              ws.setResetTick((t) => t + 1)
-              fitView()
-              ws.notify(translate(uiLocale, 'msg.workspaceReset'))
-            }}
-            onCaptureStateChange={setShortcutCaptureActive}
-            onNotify={ws.notify}
-            onOpenShortcutsReference={() => {
-              ws.setSettingsOpen(false)
-              setShortcutsReferenceOpen(true)
-            }}
-            requestedTab={settingsRequestedTab}
-            onClose={() => ws.setSettingsOpen(false)}
           />
           <CommunityBridge
             projectId={documentModel.id}
@@ -2975,6 +2894,89 @@ export default function App() {
           ws.setSettingsOpen(true)
         }}
         onClose={() => setShortcutsReferenceOpen(false)}
+      />
+
+      <SettingsModal
+        open={ws.settingsOpen}
+        prefs={profilePrefs}
+        activeProfileId={ws.activeProfileId}
+        customIcons={ws.customIcons}
+        customUiFont={ws.customUiFont}
+        colorMode={documentModel.colorMode}
+        uniqueColorCount={uniqueColorCount}
+        artworkTitle={documentModel.meta.title}
+        artworkStats={artworkStats}
+        hasPersistedClipboard={hasPersistedClipboard}
+        storageBackend={storageBackend}
+        syncedFileName={syncedFileName}
+        timelapseStats={timelapseStats}
+        driveConnectionState={driveConnectionState}
+        driveConnectionReason={driveConnectionReason}
+        driveNeedsAuth={driveNeedsAuth}
+        driveUserEmail={driveUserEmail}
+        driveSyncStatus={driveSyncStatus}
+        driveSigningIn={driveSigningIn}
+        modules={{
+          gestureOpen: ws.visiblePanels.gesture,
+          paletteOpen: ws.visiblePanels.palette,
+          layersOpen: ws.visiblePanels.timeline,
+          previewOpen: ws.previewOpen,
+          symmetryOpen: ws.symmetryOpen,
+          referenceOpen: ws.visiblePanels.reference,
+          contextOpen: ws.contextOpen,
+          handyJoystickOpen: ws.handyJoystickOpen,
+        }}
+        onUpdatePrefs={(patch) =>
+          ws.setPrefs((curr) => patchWorkspaceProfileInPrefs(curr, ws.activeProfileId, patch))
+        }
+        onUpdateCustomIcons={ws.setCustomIcons}
+        onUpdateCustomUiFont={ws.setCustomUiFont}
+        onToggleModule={(key, value) => {
+          if (key === 'gestureOpen') ws.setPanelVisible('gesture', value)
+          else if (key === 'paletteOpen') ws.setPanelVisible('palette', value)
+          else if (key === 'layersOpen') ws.setPanelVisible('timeline', value)
+          else if (key === 'previewOpen') ws.setPreviewOpen(value)
+          else if (key === 'symmetryOpen') ws.setSymmetryOpen(value)
+          else if (key === 'referenceOpen') ws.setPanelVisible('reference', value)
+          else if (key === 'contextOpen') ws.setContextOpen(value)
+          else if (key === 'handyJoystickOpen') ws.setHandyJoystickOpen(value)
+        }}
+        onFlipCanvas={(dir) =>
+          applyCelOperation(
+            translate(uiLocale, dir === 'horizontal' ? 'ctxRail.move.flipH' : 'ctxRail.move.flipV'),
+            (w, doc) => flipWorkingBuffer(w, width, height, dir, doc.palette),
+          )
+        }
+        onConvertColorMode={handleConvertColorMode}
+        onSyncProjectFile={() => void handleSyncProjectFile()}
+        onSaveProjectCopy={handleSaveProjectCopy}
+        onSignInDrive={() => void handleSignInDrive()}
+        onReconnectDrive={() => void handleReconnectDrive()}
+        onSwitchDriveAccount={() => void handleReconnectDrive({ switchAccount: true })}
+        onSignOutDrive={() => void handleSignOutDrive()}
+        onSyncDriveNow={() => void handleSyncDriveNow()}
+        onClearPersistedClipboard={clearSavedClipboard}
+        onClearTimelapseStorage={handleClearAllTimelapse}
+        onOpenResizeCanvas={() => ws.setResizeDialogOpen(true)}
+        onOpenGuidesGrids={() => ws.setGuidesDialogOpen(true)}
+        onOpenPostProcessing={() => {
+          ws.openAdditionalTool('post-processing')
+        }}
+        onResetLayout={() => {
+          ws.resetActiveProfileLayout()
+          ws.setNoUiMode(false)
+          ws.setResetTick((t) => t + 1)
+          fitView()
+          ws.notify(translate(uiLocale, 'msg.workspaceReset'))
+        }}
+        onCaptureStateChange={setShortcutCaptureActive}
+        onNotify={ws.notify}
+        onOpenShortcutsReference={() => {
+          ws.setSettingsOpen(false)
+          setShortcutsReferenceOpen(true)
+        }}
+        requestedTab={settingsRequestedTab}
+        onClose={() => ws.setSettingsOpen(false)}
       />
     </div>
     </IconPackProvider>

@@ -3,6 +3,9 @@ import { createPortal } from 'react-dom'
 import { Icon } from '../icons'
 import { useStudioText } from '../localeContext'
 import { clampPanelOffset, rememberPanelPosition, resolvePanelPosition } from './placeFloatingPanel'
+import { getStudioPortalTarget } from './StudioModal'
+import { handleTablistKeyDown } from './tablistKeyboard'
+import { NumericInput } from '../input/NumericInput'
 import {
   hexToRgb,
   hslToRgb,
@@ -13,6 +16,16 @@ import {
 } from '../model'
 
 export type ColorPickerMode = 'hsv' | 'hsl' | 'wheel' | 'rgb'
+
+type EyeDropperInstance = {
+  open: () => Promise<{ sRGBHex: string }>
+}
+
+function getEyeDropperConstructor(): (new () => EyeDropperInstance) | null {
+  if (typeof window === 'undefined') return null
+  const candidate = (window as unknown as { EyeDropper?: unknown }).EyeDropper
+  return typeof candidate === 'function' ? (candidate as new () => EyeDropperInstance) : null
+}
 
 const WHEEL_SIZE = 176
 const WHEEL_CENTER = WHEEL_SIZE / 2
@@ -140,16 +153,31 @@ export function ColorPickerModal({
 
   useEffect(() => {
     if (!open) return
+    const previouslyFocused =
+      typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null
     // Focus once per open. Parent renders pass a new onClose, and focusing again
     // would pull the caret out of the hex field and the nested controls.
-    panelRef.current?.focus()
+    panelRef.current?.focus({ preventScroll: true })
     function onKey(event: KeyboardEvent): void {
       if (event.key !== 'Escape') return
       event.preventDefault()
+      event.stopPropagation()
       onCloseRef.current()
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    window.addEventListener('keydown', onKey, true)
+    return () => {
+      window.removeEventListener('keydown', onKey, true)
+      if (
+        previouslyFocused?.isConnected &&
+        (!document.activeElement ||
+          document.activeElement === document.body ||
+          panelRef.current?.contains(document.activeElement))
+      ) {
+        previouslyFocused.focus({ preventScroll: true })
+      }
+    }
   }, [open])
 
   useEffect(() => {
@@ -384,6 +412,7 @@ export function ColorPickerModal({
           <button
             type="button"
             className="mini-button"
+            title={t('colorPicker.close')}
             aria-label={t('colorPicker.close')}
             onClick={(event) => {
               event.stopPropagation()
@@ -395,13 +424,21 @@ export function ColorPickerModal({
         </div>
       </header>
 
-      <div className="picker-tabs" role="tablist">
+      <div
+        className="picker-tabs"
+        role="tablist"
+        aria-label={t('colorPicker.title')}
+        onKeyDown={(event) =>
+          handleTablistKeyDown(event, ['hsv', 'hsl', 'wheel', 'rgb'] as const, mode, setMode)
+        }
+      >
         {(['hsv', 'hsl', 'wheel', 'rgb'] as const).map((tab) => (
           <button
             key={tab}
             type="button"
             role="tab"
             aria-selected={mode === tab}
+            tabIndex={mode === tab ? 0 : -1}
             className={`picker-tab ${mode === tab ? 'active' : ''}`}
             onClick={() => setMode(tab)}
           >
@@ -586,7 +623,7 @@ export function ColorPickerModal({
 
         {mode === 'rgb' ? (
           <>
-            <label className="channel-row">
+            <label className="channel-row channel-row-editable">
               <span>R</span>
               <input
                 type="range"
@@ -595,9 +632,17 @@ export function ColorPickerModal({
                 value={rgb.r}
                 onChange={(e) => emitColor(rgbToHex(Number(e.target.value), rgb.g, rgb.b))}
               />
-              <span className="tabular">{rgb.r}</span>
+              <NumericInput
+                commitOnValidChange
+                className="channel-number-input tabular"
+                aria-label={t('colorPicker.red')}
+                min={0}
+                max={255}
+                value={rgb.r}
+                onCommit={(val) => emitColor(rgbToHex(val, rgb.g, rgb.b))}
+              />
             </label>
-            <label className="channel-row">
+            <label className="channel-row channel-row-editable">
               <span>G</span>
               <input
                 type="range"
@@ -606,9 +651,17 @@ export function ColorPickerModal({
                 value={rgb.g}
                 onChange={(e) => emitColor(rgbToHex(rgb.r, Number(e.target.value), rgb.b))}
               />
-              <span className="tabular">{rgb.g}</span>
+              <NumericInput
+                commitOnValidChange
+                className="channel-number-input tabular"
+                aria-label={t('colorPicker.green')}
+                min={0}
+                max={255}
+                value={rgb.g}
+                onCommit={(val) => emitColor(rgbToHex(rgb.r, val, rgb.b))}
+              />
             </label>
-            <label className="channel-row">
+            <label className="channel-row channel-row-editable">
               <span>B</span>
               <input
                 type="range"
@@ -617,7 +670,15 @@ export function ColorPickerModal({
                 value={rgb.b}
                 onChange={(e) => emitColor(rgbToHex(rgb.r, rgb.g, Number(e.target.value)))}
               />
-              <span className="tabular">{rgb.b}</span>
+              <NumericInput
+                commitOnValidChange
+                className="channel-number-input tabular"
+                aria-label={t('colorPicker.blue')}
+                min={0}
+                max={255}
+                value={rgb.b}
+                onCommit={(val) => emitColor(rgbToHex(rgb.r, rgb.g, val))}
+              />
             </label>
           </>
         ) : null}
@@ -671,6 +732,29 @@ export function ColorPickerModal({
             }
           }}
         />
+        {getEyeDropperConstructor() !== null ? (
+          <button
+            type="button"
+            className="mini-button"
+            data-testid="color-picker-eyedropper"
+            title={t('tool.eyedropper')}
+            aria-label={t('tool.eyedropper')}
+            onClick={() => {
+              const EyeDropperApi = getEyeDropperConstructor()
+              if (EyeDropperApi === null) return
+              void new EyeDropperApi()
+                .open()
+                .then((picked) => {
+                  if (/^#[0-9a-fA-F]{6}$/.test(picked.sRGBHex)) {
+                    emitColor(picked.sRGBHex.toLowerCase())
+                  }
+                })
+                .catch(() => {})
+            }}
+          >
+            <Icon name="eyedropper" />
+          </button>
+        ) : null}
         <button
           type="button"
           className={`mini-toggle ${paletteMatch ? 'active' : ''}`}
@@ -702,8 +786,37 @@ export function ColorPickerModal({
           </div>
         </div>
       ) : null}
+
+      {!compact && paletteColors.length > 0 ? (() => {
+        const deduped: string[] = []
+        const seen = new Set<string>()
+        for (const candidate of paletteColors) {
+          const norm = candidate.toLowerCase()
+          if (seen.has(norm)) continue
+          seen.add(norm)
+          deduped.push(candidate)
+          if (deduped.length >= 24) break
+        }
+        return (
+          <div className="recent-colors">
+            <span className="recent-label">{t('palettePanel.title')}</span>
+            <div className="recent-strip">
+              {deduped.map((swatch) => (
+                <button
+                  key={swatch}
+                  type="button"
+                  className={`recent-chip ${swatch.toLowerCase() === color.toLowerCase() ? 'active' : ''}`}
+                  style={{ backgroundColor: swatch }}
+                  aria-label={t('colorPicker.extra.recentAria', { hex: swatch })}
+                  onClick={() => onChange(swatch)}
+                />
+              ))}
+            </div>
+          </div>
+        )
+      })() : null}
     </section>
     </>,
-    document.querySelector('.studio') ?? document.body,
+    getStudioPortalTarget(),
   )
 }

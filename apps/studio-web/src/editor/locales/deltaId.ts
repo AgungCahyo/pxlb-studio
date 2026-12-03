@@ -1117,4 +1117,10 @@ export const DELTA_ID: Record<DeltaMessageId, string> = {
   'bottomDock.paletteHeight': 'Tinggi Palet',
   'bottomDock.timelineHeight': 'Tinggi Linimasa',
   'bottomDock.timelineWidth': 'Lebar Linimasa',
+  'settings.iconPack.noMatch': 'Tidak ada ikon yang cocok dengan "{query}"',
+  'gallery.noSearchMatch': 'Tidak ada karya yang cocok dengan "{query}"',
+  'gallery.noSearchHint': 'Coba judul lain atau bersihkan filter pencarian.',
+  'settings.drawing.sectionTools': 'Alat & Goresan',
+  'settings.drawing.sectionGestures': 'Gestur & Stylus',
+  'settings.drawing.sectionInput': 'Tekanan & Papan Klip',
 }

@@ -1046,4 +1046,10 @@ export const DELTA_IT: Record<DeltaMessageId, string> = {
   'bottomDock.paletteHeight': 'Tavolozza A',
   'bottomDock.timelineHeight': 'Timeline A',
   'bottomDock.timelineWidth': 'Timeline L',
+  'settings.iconPack.noMatch': 'Nessuna icona trovata per "{query}"',
+  'gallery.noSearchMatch': 'Nessuna opera trovata per "{query}"',
+  'gallery.noSearchHint': 'Prova un altro titolo o cancella il filtro di ricerca.',
+  'settings.drawing.sectionTools': 'Strumenti e tratto',
+  'settings.drawing.sectionGestures': 'Gesti e stilo',
+  'settings.drawing.sectionInput': 'Pressione e appunti',
 }

@@ -1,4 +1,5 @@
 import type { RefObject } from 'react'
+import { StudioModal } from '../StudioModal'
 import type { CommunityLaunchContext } from '../../community/contract'
 import type { RecoverySnapshotRecord } from '../../storage'
 import { useStudioText } from '../../localeContext'
@@ -112,13 +113,16 @@ export function WorkspaceModals({
         }}
       />
 
-      {recoveryCandidate !== null ? (
-        <div
-          className="modal-backdrop"
-          role="dialog"
-          aria-label={t('recovery.title')}
-          data-testid="recovery-modal"
-        >
+      <StudioModal
+        open={recoveryCandidate !== null}
+        onClose={onDiscardRecovery}
+        dismissOnBackdrop={false}
+        backdropClassName="modal-backdrop"
+        backdropTestId="recovery-modal"
+        role="dialog"
+        ariaLabel={t('recovery.title')}
+      >
+        {recoveryCandidate !== null ? (
           <div className="recovery-modal-card bevel-panel">
             <h3>{t('recovery.heading')}</h3>
             <p>
@@ -146,16 +150,19 @@ export function WorkspaceModals({
               </button>
             </div>
           </div>
-        </div>
-      ) : null}
+        ) : null}
+      </StudioModal>
 
-      {syncConflict !== null ? (
-        <div
-          className="modal-backdrop"
-          role="dialog"
-          aria-label={t('sync.title')}
-          data-testid="sync-conflict-modal"
-        >
+      <StudioModal
+        open={syncConflict !== null}
+        onClose={onCancelSyncConflict}
+        dismissOnBackdrop={false}
+        backdropClassName="modal-backdrop"
+        backdropTestId="sync-conflict-modal"
+        role="dialog"
+        ariaLabel={t('sync.title')}
+      >
+        {syncConflict !== null ? (
           <div className="recovery-modal-card bevel-panel">
             <h3>{t('sync.heading')}</h3>
             <p>{t('workspace.extra.syncText', { filename: syncConflict.filename })}</p>
@@ -181,16 +188,19 @@ export function WorkspaceModals({
               </button>
             </div>
           </div>
-        </div>
-      ) : null}
+        ) : null}
+      </StudioModal>
 
-      {cloudSyncConflict !== null && pendingDriveMutation === null ? (
-        <div
-          className="modal-backdrop"
-          role="dialog"
-          aria-label={t('cloudConflict.title')}
-          data-testid="cloud-sync-conflict-modal"
-        >
+      <StudioModal
+        open={cloudSyncConflict !== null && pendingDriveMutation === null}
+        onClose={onCancelCloudSyncConflict}
+        dismissOnBackdrop={false}
+        backdropClassName="modal-backdrop"
+        backdropTestId="cloud-sync-conflict-modal"
+        role="dialog"
+        ariaLabel={t('cloudConflict.title')}
+      >
+        {cloudSyncConflict !== null && pendingDriveMutation === null ? (
           <div className="recovery-modal-card cloud-conflict-card bevel-panel">
             <h3>{t('cloudConflict.heading')}</h3>
             <p>
@@ -243,16 +253,19 @@ export function WorkspaceModals({
               </button>
             </div>
           </div>
-        </div>
-      ) : null}
+        ) : null}
+      </StudioModal>
 
-      {pendingDriveMutation !== null ? (
-        <div
-          className="modal-backdrop"
-          role="dialog"
-          aria-label={t('driveConfirm.title')}
-          data-testid="drive-confirm-modal"
-        >
+      <StudioModal
+        open={pendingDriveMutation !== null}
+        onClose={onCancelDriveMutation}
+        dismissOnBackdrop={false}
+        backdropClassName="modal-backdrop"
+        backdropTestId="drive-confirm-modal"
+        role="dialog"
+        ariaLabel={t('driveConfirm.title')}
+      >
+        {pendingDriveMutation !== null ? (
           <div className="recovery-modal-card bevel-panel">
             <h3>
               {pendingDriveMutation.kind === 'overwrite-remote'
@@ -297,17 +310,19 @@ export function WorkspaceModals({
               </button>
             </div>
           </div>
-        </div>
-      ) : null}
-      {missingProjectId !== null ? (
-        <div
-          className="modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label={t('workspace.missing.aria')}
-          data-testid="project-recovery-modal"
-          onPointerDown={(event) => event.stopPropagation()}
-        >
+        ) : null}
+      </StudioModal>
+
+      <StudioModal
+        open={missingProjectId !== null}
+        dismissOnBackdrop={false}
+        dismissOnEscape={false}
+        backdropClassName="modal-backdrop"
+        backdropTestId="project-recovery-modal"
+        role="dialog"
+        ariaLabel={t('workspace.missing.aria')}
+      >
+        {missingProjectId !== null ? (
           <div className="recovery-modal-card bevel-panel">
             <h3>{t('workspace.missing.heading')}</h3>
             <p>{t('workspace.missing.body', { id: missingProjectId })}</p>
@@ -394,18 +409,19 @@ export function WorkspaceModals({
               ) : null}
             </div>
           </div>
-        </div>
-      ) : null}
-      {unsavedChangesOpen ? (
-        <div
-          className="modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label={t('workspace.unsaved.aria')}
-          data-testid="unsaved-changes-modal"
-          onPointerDown={(event) => event.stopPropagation()}
-        >
-          <div className="recovery-modal-card bevel-panel">
+        ) : null}
+      </StudioModal>
+
+      <StudioModal
+        open={unsavedChangesOpen}
+        onClose={onCancelUnsavedLeave}
+        dismissOnBackdrop={false}
+        backdropClassName="modal-backdrop"
+        backdropTestId="unsaved-changes-modal"
+        role="dialog"
+        ariaLabel={t('workspace.unsaved.aria')}
+      >
+        <div className="recovery-modal-card bevel-panel">
             <h3>{t('workspace.unsaved.heading')}</h3>
             <p>{t('workspace.unsaved.body', { title: unsavedProjectTitle })}</p>
             <div className="recovery-modal-actions">
@@ -435,8 +451,7 @@ export function WorkspaceModals({
               </button>
             </div>
           </div>
-        </div>
-      ) : null}
+      </StudioModal>
     </>
   )
 }

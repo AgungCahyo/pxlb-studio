@@ -1,6 +1,9 @@
 import type { ArtworkStats, PixelColorMode } from '@pxlb/document'
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { StudioColorField } from './StudioColorField'
+import { getStudioPortalTarget } from './StudioModal'
+import { handleTablistKeyDown } from './tablistKeyboard'
 import { NumericInput } from '../input/NumericInput'
 import {
   SHORTCUT_CATEGORY_LABELS,
@@ -295,18 +298,52 @@ export function SettingsModal({
   onClose,
 }: SettingsModalProps) {
   const t = useStudioText()
-  const [tab, setTab] = useState<SettingsTab>('features')
+  const [tab, setTab] = useState<SettingsTab>('general')
   const [statsOpen, setStatsOpen] = useState(false)
   const [shortcutQuery, setShortcutQuery] = useState('')
   const [capturingActionId, setCapturingActionId] = useState<ShortcutActionId | null>(null)
   const [iconSearch, setIconSearch] = useState('')
   const [iconPackStatus, setIconPackStatus] = useState<string | null>(null)
   const [uiFontStatus, setUiFontStatus] = useState<string | null>(null)
+  const dialogRef = useRef<HTMLDivElement | null>(null)
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
   const batchIconInputRef = useRef<HTMLInputElement | null>(null)
   const folderIconInputRef = useRef<HTMLInputElement | null>(null)
   const zipIconInputRef = useRef<HTMLInputElement | null>(null)
   const fileUiFontInputRef = useRef<HTMLInputElement | null>(null)
   const folderUiFontInputRef = useRef<HTMLInputElement | null>(null)
+
+  useEffect(() => {
+    if (!open) return
+    const previouslyFocused =
+      typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null
+    const container = dialogRef.current
+    if (container && !container.contains(document.activeElement)) {
+      container.focus({ preventScroll: true })
+    }
+    const handleKeyDown = (event: KeyboardEvent): void => {
+      if (event.defaultPrevented || event.key !== 'Escape') return
+      if (capturingActionId !== null) return
+      event.preventDefault()
+      event.stopPropagation()
+      onCloseRef.current()
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown)
+      if (
+        previouslyFocused?.isConnected &&
+        (!document.activeElement ||
+          document.activeElement === document.body ||
+          dialogRef.current?.contains(document.activeElement))
+      ) {
+        previouslyFocused.focus({ preventScroll: true })
+      }
+    }
+  }, [open, capturingActionId])
 
   useEffect(() => {
     if (requestedTab != null) {
@@ -383,12 +420,15 @@ export function SettingsModal({
 
   if (!open) return null
 
-  return (
+  return createPortal(
     <div
+      ref={dialogRef}
       className="settings-popover pixquare-settings"
       role="dialog"
+      aria-modal="true"
       aria-label={t('settings.dialog')}
       data-testid="settings-dialog"
+      tabIndex={-1}
       onPointerDown={(event) => event.stopPropagation()}
     >
       <header className="dock-head">
@@ -396,6 +436,7 @@ export function SettingsModal({
         <button
           type="button"
           className="mini-button"
+          title={t('settings.close')}
           aria-label={t('settings.close')}
           onClick={onClose}
         >
@@ -403,7 +444,19 @@ export function SettingsModal({
         </button>
       </header>
 
-      <div className="settings-tabs" role="tablist">
+      <div
+        className="settings-tabs"
+        role="tablist"
+        aria-label={t('settings.dialog')}
+        onKeyDown={(event) =>
+          handleTablistKeyDown(
+            event,
+            ['general', 'canvas', 'drawing', 'animation', 'keyboard', 'features'] as const,
+            tab,
+            setTab,
+          )
+        }
+      >
         {(
           [
             ['general', 'settings.tab.general'],
@@ -420,6 +473,7 @@ export function SettingsModal({
             role="tab"
             data-testid={`settings-tab-${id}`}
             aria-selected={tab === id}
+            tabIndex={tab === id ? 0 : -1}
             className={`settings-tab ${tab === id ? 'active' : ''}`}
             onClick={() => setTab(id)}
           >
@@ -497,8 +551,15 @@ export function SettingsModal({
             })()
           ) : (
             <div className="settings-group">
-              <label className="select-row">
-                <span>{t('settings.language')}</span>
+              <section className="studio-section" data-testid="settings-section-app">
+                <header className="studio-section-head">
+                  <span className="studio-section-title">
+                    {t('settings.language')} &amp; {t('settings.theme')}
+                  </span>
+                  <span className="studio-scope-tag">{t('settings.tab.general')}</span>
+                </header>
+                <label className="select-row">
+                  <span>{t('settings.language')}</span>
                 <select
                   data-testid="settings-language"
                   aria-label={t('settings.language')}
@@ -768,19 +829,28 @@ export function SettingsModal({
                   onChange={(e) => setIconSearch(e.target.value)}
                 />
                 <div className="icon-pack-slots" data-testid="icon-pack-slots">
-                  {ICON_NAMES.filter((name) =>
-                    iconSearch.trim() === ''
-                      ? true
-                      : name.includes(iconSearch.trim().toLowerCase()),
-                  ).map((name) => {
-                    const hasCustom = Boolean(customIcons[name])
-                    const slotInputId = `icon-slot-input-${name}`
-                    return (
-                      <div
-                        key={name}
-                        className={`icon-pack-slot ${hasCustom ? 'customized' : ''}`}
-                        data-testid={`icon-slot-${name}`}
-                      >
+                  {(() => {
+                    const filteredIcons = ICON_NAMES.filter((name) =>
+                      iconSearch.trim() === ''
+                        ? true
+                        : name.includes(iconSearch.trim().toLowerCase()),
+                    )
+                    if (filteredIcons.length === 0) {
+                      return (
+                        <p className="studio-empty-state" data-testid="icon-pack-empty-state">
+                          {t('settings.iconPack.noMatch', { query: iconSearch.trim() })}
+                        </p>
+                      )
+                    }
+                    return filteredIcons.map((name) => {
+                      const hasCustom = Boolean(customIcons[name])
+                      const slotInputId = `icon-slot-input-${name}`
+                      return (
+                        <div
+                          key={name}
+                          className={`icon-pack-slot ${hasCustom ? 'customized' : ''}`}
+                          data-testid={`icon-slot-${name}`}
+                        >
                         <span className="icon-pack-slot-preview">
                           <Icon name={name} />
                         </span>
@@ -833,8 +903,9 @@ export function SettingsModal({
                         ) : null}
                       </div>
                     )
-                  })}
-                </div>
+                  })
+                })()}
+              </div>
               </div>
               <label className="select-row">
                 <span>{t('settings.uiFont')}</span>
@@ -942,6 +1013,17 @@ export function SettingsModal({
                       : t('settings.uiFont.note'))}
                 </p>
               </div>
+              </section>
+
+              <section className="studio-section" data-testid="settings-section-workspace">
+                <header className="studio-section-head">
+                  <span className="studio-section-title">{t('panelManager.title')}</span>
+                  <span className="studio-scope-tag accent">
+                    {activeProfileId === '3d'
+                      ? t('panelManager.profile3d')
+                      : t('panelManager.profile2d')}
+                  </span>
+                </header>
               <label className="select-row">
                 <span>{t('settings.layerPanel')}</span>
                 <select
@@ -1262,6 +1344,15 @@ export function SettingsModal({
                   </div>
                 )
               })()}
+              </section>
+
+              <section className="studio-section" data-testid="settings-section-project">
+                <header className="studio-section-head">
+                  <span className="studio-section-title" title={artworkTitle}>
+                    {artworkTitle}
+                  </span>
+                  <span className="studio-scope-tag">{t('settings.localStorage')}</span>
+                </header>
               <label className="check-row">
                 <input
                   type="checkbox"
@@ -1741,12 +1832,18 @@ export function SettingsModal({
                   </div>
                 ) : null}
               </div>
+              </section>
             </div>
           )
         ) : null}
 
         {tab === 'canvas' ? (
           <div className="settings-group">
+            <section className="studio-section">
+              <header className="studio-section-head">
+                <span className="studio-section-title">{t('panelManager.viewSection')}</span>
+                <span className="studio-scope-tag">{t('settings.tab.canvas')}</span>
+              </header>
             <label className="check-row">
               <input
                 type="checkbox"
@@ -1797,6 +1894,14 @@ export function SettingsModal({
                 <Icon name="flip-v" /> {t('settings.canvas.flipV')}
               </button>
             </div>
+            </section>
+            <section className="studio-section">
+              <header className="studio-section-head">
+                <span className="studio-section-title">{t('settings.canvas.colorMode')}</span>
+                <span className="studio-scope-tag" title={artworkTitle}>
+                  {artworkTitle}
+                </span>
+              </header>
             {(onOpenResizeCanvas !== undefined || onOpenGuidesGrids !== undefined || onOpenPostProcessing !== undefined) ? (
               <div className="settings-inline-actions">
                 {onOpenResizeCanvas !== undefined ? (
@@ -1858,192 +1963,213 @@ export function SettingsModal({
             <button type="button" className="button full-width-btn" onClick={onResetLayout}>
               {t('settings.canvas.resetLayout')}
             </button>
+            </section>
           </div>
         ) : null}
 
         {tab === 'drawing' ? (
           <div className="settings-group">
-            <label className="check-row">
-              <input
-                type="checkbox"
-                checked={prefs.pixelPerfect}
-                onChange={(e) => onUpdatePrefs({ pixelPerfect: e.target.checked })}
-              />
-              {t('settings.drawing.pixelPerfect')}
-            </label>
-            <label className="check-row">
-              <input
-                type="checkbox"
-                checked={prefs.returnAfterEyedropper}
-                onChange={(e) => onUpdatePrefs({ returnAfterEyedropper: e.target.checked })}
-              />
-              {t('settings.drawing.returnEyedropper')}
-            </label>
-            <label className="select-row">
-              <span>{t('settings.drawing.sliderQuickTool')}</span>
-              <select
-                aria-label={t('settings.drawing.sliderQuickTool')}
-                value={prefs.sliderQuickTool}
-                onChange={(e) =>
-                  onUpdatePrefs({ sliderQuickTool: e.target.value as ToolId })
-                }
-              >
-                <option value="eyedropper">{t('tool.eyedropper')}</option>
-                <option value="eraser">{t('tool.eraser')}</option>
-                <option value="brush">{t('tool.brush')}</option>
-                <option value="fill">{t('tool.fill')}</option>
-                <option value="selection">{t('tool.selection')}</option>
-                <option value="move">{t('tool.move')}</option>
-                <option value="pan">{t('tool.hand')}</option>
-              </select>
-            </label>
-            <label className="select-row">
-              <span>{t('settings.drawing.threeFingerSlide')}</span>
-              <select
-                aria-label={t('settings.drawing.threeFingerSlide')}
-                value={prefs.threeFingerSlide}
-                onChange={(e) =>
-                  onUpdatePrefs({ threeFingerSlide: e.target.value as ThreeFingerSlideMode })
-                }
-              >
-                <option value="size-opacity">{t('settings.drawing.slideSizeOpacity')}</option>
-                <option value="frames">{t('settings.drawing.slideFrames')}</option>
-                <option value="off">{t('settings.drawing.slideOff')}</option>
-              </select>
-            </label>
-            <label className="check-row">
-              <input
-                type="checkbox"
-                checked={prefs.swipeNavigateFrames}
-                onChange={(e) => onUpdatePrefs({ swipeNavigateFrames: e.target.checked })}
-              />
-              {t('settings.drawing.swipeFrames')}
-            </label>
-            <label className="check-row">
-              <input
-                type="checkbox"
-                checked={prefs.longPressEyedropper}
-                onChange={(e) => onUpdatePrefs({ longPressEyedropper: e.target.checked })}
-              />
-              {t('settings.drawing.longPressEyedropper')}
-            </label>
-            <label className="check-row">
-              <input
-                type="checkbox"
-                data-testid="settings-quick-shape-line"
-                checked={prefs.quickShapeHoldLine ?? true}
-                onChange={(e) => onUpdatePrefs({ quickShapeHoldLine: e.target.checked })}
-              />
-              {t('settings.drawing.quickShapeLine')}
-            </label>
-            <label className="select-row">
-              <span>{t('settings.drawing.pencilSqueeze')}</span>
-              <select
-                aria-label={t('settings.drawing.pencilSqueeze')}
-                value={prefs.pencilSqueezeMode}
-                onChange={(e) =>
-                  onUpdatePrefs({ pencilSqueezeMode: e.target.value as SqueezeMode })
-                }
-              >
-                <option value="tool-customization">{t('settings.drawing.squeezeTools')}</option>
-                <option value="color-palette">{t('settings.drawing.squeezePalette')}</option>
-              </select>
-            </label>
-            <label className="select-row">
-              <span>{t('settings.drawing.pencilDoubleTap')}</span>
-              <select
-                aria-label={t('settings.drawing.pencilDoubleTap')}
-                value={prefs.pencilDoubleTapAction}
-                onChange={(e) =>
-                  onUpdatePrefs({ pencilDoubleTapAction: e.target.value as PencilDoubleTapAction })
-                }
-              >
-                <option value="eraser">{t('settings.drawing.doubleTapEraser')}</option>
-                <option value="eyedropper">{t('settings.drawing.doubleTapEyedropper')}</option>
-                <option value="grid">{t('settings.drawing.doubleTapGrid')}</option>
-                <option value="undo">{t('settings.drawing.doubleTapUndo')}</option>
-              </select>
-            </label>
-            <label className="check-row">
-              <input
-                type="checkbox"
-                checked={prefs.pasteAtOriginalCoord ?? true}
-                onChange={(e) => onUpdatePrefs({ pasteAtOriginalCoord: e.target.checked })}
-              />
-              {t('settings.drawing.pasteOriginal')}
-            </label>
-            <label className="check-row">
-              <input
-                type="checkbox"
-                data-testid="settings-pressure-size"
-                checked={prefs.pressureSizeEnabled ?? true}
-                onChange={(e) => onUpdatePrefs({ pressureSizeEnabled: e.target.checked })}
-              />
-              {t('settings.drawing.pressureSize')}
-            </label>
-            <label className="check-row">
-              <input
-                type="checkbox"
-                data-testid="settings-pressure-dither"
-                checked={prefs.pressureDitherEnabled ?? false}
-                onChange={(e) => onUpdatePrefs({ pressureDitherEnabled: e.target.checked })}
-              />
-              {t('settings.drawing.pressureDither')}
-            </label>
-            <label className="select-row">
-              <span>{t('settings.drawing.pressureCurve')}</span>
-              <select
-                aria-label={t('settings.drawing.pressureCurve')}
-                data-testid="settings-pressure-curve"
-                value={prefs.pressureCurve ?? 'linear'}
-                onChange={(e) =>
-                  onUpdatePrefs({
-                    pressureCurve: e.target.value as 'linear' | 'soft' | 'firm' | 'custom',
-                  })
-                }
-              >
-                <option value="linear">{t('settings.drawing.curveLinear')}</option>
-                <option value="soft">{t('settings.drawing.curveSoft')}</option>
-                <option value="firm">{t('settings.drawing.curveFirm')}</option>
-                <option value="custom">{t('settings.drawing.curveCustom')}</option>
-              </select>
-            </label>
-            {(prefs.pressureCurve ?? 'linear') === 'custom' ? (
-              <label className="select-row">
-                <span>
-                  {t('settings.drawing.curveCustomGamma', {
-                    gamma: (prefs.pressureCurveGamma ?? 1).toFixed(2),
-                  })}
-                </span>
+            <section className="studio-section" data-testid="settings-section-drawing-tools">
+              <header className="studio-section-head">
+                <span className="studio-section-title">{t('settings.drawing.sectionTools')}</span>
+                <span className="studio-scope-tag">{t('settings.tab.drawing')}</span>
+              </header>
+              <label className="check-row">
                 <input
-                  type="range"
-                  data-testid="settings-pressure-gamma"
-                  min={0.3}
-                  max={3.0}
-                  step={0.05}
-                  value={prefs.pressureCurveGamma ?? 1}
-                  onChange={(e) =>
-                    onUpdatePrefs({ pressureCurveGamma: Number(e.target.value) || 1 })
-                  }
+                  type="checkbox"
+                  checked={prefs.pixelPerfect}
+                  onChange={(e) => onUpdatePrefs({ pixelPerfect: e.target.checked })}
                 />
+                {t('settings.drawing.pixelPerfect')}
               </label>
-            ) : null}
-            {onClearPersistedClipboard ? (
-              <button
-                type="button"
-                className="button full-width-btn"
-                data-testid="clear-saved-clipboard"
-                disabled={!hasPersistedClipboard}
-                onClick={onClearPersistedClipboard}
-              >
-                {hasPersistedClipboard
-                  ? t('settings.drawing.clearClipboard')
-                  : t('settings.drawing.clipboardEmpty')}
-              </button>
-            ) : null}
-            <p className="panel-note">
-              {t('settings.extra.drawingShortcutsNote')}
-            </p>
+              <label className="check-row">
+                <input
+                  type="checkbox"
+                  checked={prefs.returnAfterEyedropper}
+                  onChange={(e) => onUpdatePrefs({ returnAfterEyedropper: e.target.checked })}
+                />
+                {t('settings.drawing.returnEyedropper')}
+              </label>
+              <label className="select-row">
+                <span>{t('settings.drawing.sliderQuickTool')}</span>
+                <select
+                  aria-label={t('settings.drawing.sliderQuickTool')}
+                  value={prefs.sliderQuickTool}
+                  onChange={(e) =>
+                    onUpdatePrefs({ sliderQuickTool: e.target.value as ToolId })
+                  }
+                >
+                  <option value="eyedropper">{t('tool.eyedropper')}</option>
+                  <option value="eraser">{t('tool.eraser')}</option>
+                  <option value="brush">{t('tool.brush')}</option>
+                  <option value="fill">{t('tool.fill')}</option>
+                  <option value="selection">{t('tool.selection')}</option>
+                  <option value="move">{t('tool.move')}</option>
+                  <option value="pan">{t('tool.hand')}</option>
+                </select>
+              </label>
+              <label className="select-row">
+                <span>{t('settings.drawing.threeFingerSlide')}</span>
+                <select
+                  aria-label={t('settings.drawing.threeFingerSlide')}
+                  value={prefs.threeFingerSlide}
+                  onChange={(e) =>
+                    onUpdatePrefs({ threeFingerSlide: e.target.value as ThreeFingerSlideMode })
+                  }
+                >
+                  <option value="size-opacity">{t('settings.drawing.slideSizeOpacity')}</option>
+                  <option value="frames">{t('settings.drawing.slideFrames')}</option>
+                  <option value="off">{t('settings.drawing.slideOff')}</option>
+                </select>
+              </label>
+              <label className="check-row">
+                <input
+                  type="checkbox"
+                  checked={prefs.swipeNavigateFrames}
+                  onChange={(e) => onUpdatePrefs({ swipeNavigateFrames: e.target.checked })}
+                />
+                {t('settings.drawing.swipeFrames')}
+              </label>
+              <label className="check-row">
+                <input
+                  type="checkbox"
+                  data-testid="settings-quick-shape-line"
+                  checked={prefs.quickShapeHoldLine ?? true}
+                  onChange={(e) => onUpdatePrefs({ quickShapeHoldLine: e.target.checked })}
+                />
+                {t('settings.drawing.quickShapeLine')}
+              </label>
+            </section>
+
+            <section className="studio-section" data-testid="settings-section-drawing-gestures">
+              <header className="studio-section-head">
+                <span className="studio-section-title">{t('settings.drawing.sectionGestures')}</span>
+                <span className="studio-scope-tag">{t('settings.tab.drawing')}</span>
+              </header>
+              <label className="check-row">
+                <input
+                  type="checkbox"
+                  checked={prefs.longPressEyedropper}
+                  onChange={(e) => onUpdatePrefs({ longPressEyedropper: e.target.checked })}
+                />
+                {t('settings.drawing.longPressEyedropper')}
+              </label>
+              <label className="select-row">
+                <span>{t('settings.drawing.pencilSqueeze')}</span>
+                <select
+                  aria-label={t('settings.drawing.pencilSqueeze')}
+                  value={prefs.pencilSqueezeMode}
+                  onChange={(e) =>
+                    onUpdatePrefs({ pencilSqueezeMode: e.target.value as SqueezeMode })
+                  }
+                >
+                  <option value="tool-customization">{t('settings.drawing.squeezeTools')}</option>
+                  <option value="color-palette">{t('settings.drawing.squeezePalette')}</option>
+                </select>
+              </label>
+              <label className="select-row">
+                <span>{t('settings.drawing.pencilDoubleTap')}</span>
+                <select
+                  aria-label={t('settings.drawing.pencilDoubleTap')}
+                  value={prefs.pencilDoubleTapAction}
+                  onChange={(e) =>
+                    onUpdatePrefs({ pencilDoubleTapAction: e.target.value as PencilDoubleTapAction })
+                  }
+                >
+                  <option value="eraser">{t('settings.drawing.doubleTapEraser')}</option>
+                  <option value="eyedropper">{t('settings.drawing.doubleTapEyedropper')}</option>
+                  <option value="grid">{t('settings.drawing.doubleTapGrid')}</option>
+                  <option value="undo">{t('settings.drawing.doubleTapUndo')}</option>
+                </select>
+              </label>
+            </section>
+
+            <section className="studio-section" data-testid="settings-section-drawing-input">
+              <header className="studio-section-head">
+                <span className="studio-section-title">{t('settings.drawing.sectionInput')}</span>
+                <span className="studio-scope-tag">{t('settings.tab.drawing')}</span>
+              </header>
+              <label className="check-row">
+                <input
+                  type="checkbox"
+                  checked={prefs.pasteAtOriginalCoord ?? true}
+                  onChange={(e) => onUpdatePrefs({ pasteAtOriginalCoord: e.target.checked })}
+                />
+                {t('settings.drawing.pasteOriginal')}
+              </label>
+              <label className="check-row">
+                <input
+                  type="checkbox"
+                  data-testid="settings-pressure-size"
+                  checked={prefs.pressureSizeEnabled ?? true}
+                  onChange={(e) => onUpdatePrefs({ pressureSizeEnabled: e.target.checked })}
+                />
+                {t('settings.drawing.pressureSize')}
+              </label>
+              <label className="check-row">
+                <input
+                  type="checkbox"
+                  data-testid="settings-pressure-dither"
+                  checked={prefs.pressureDitherEnabled ?? false}
+                  onChange={(e) => onUpdatePrefs({ pressureDitherEnabled: e.target.checked })}
+                />
+                {t('settings.drawing.pressureDither')}
+              </label>
+              <label className="select-row">
+                <span>{t('settings.drawing.pressureCurve')}</span>
+                <select
+                  aria-label={t('settings.drawing.pressureCurve')}
+                  data-testid="settings-pressure-curve"
+                  value={prefs.pressureCurve ?? 'linear'}
+                  onChange={(e) =>
+                    onUpdatePrefs({
+                      pressureCurve: e.target.value as 'linear' | 'soft' | 'firm' | 'custom',
+                    })
+                  }
+                >
+                  <option value="linear">{t('settings.drawing.curveLinear')}</option>
+                  <option value="soft">{t('settings.drawing.curveSoft')}</option>
+                  <option value="firm">{t('settings.drawing.curveFirm')}</option>
+                  <option value="custom">{t('settings.drawing.curveCustom')}</option>
+                </select>
+              </label>
+              {(prefs.pressureCurve ?? 'linear') === 'custom' ? (
+                <label className="select-row">
+                  <span>
+                    {t('settings.drawing.curveCustomGamma', {
+                      gamma: (prefs.pressureCurveGamma ?? 1).toFixed(2),
+                    })}
+                  </span>
+                  <input
+                    type="range"
+                    data-testid="settings-pressure-gamma"
+                    min={0.3}
+                    max={3.0}
+                    step={0.05}
+                    value={prefs.pressureCurveGamma ?? 1}
+                    onChange={(e) =>
+                      onUpdatePrefs({ pressureCurveGamma: Number(e.target.value) || 1 })
+                    }
+                  />
+                </label>
+              ) : null}
+              {onClearPersistedClipboard ? (
+                <button
+                  type="button"
+                  className="button full-width-btn"
+                  data-testid="clear-saved-clipboard"
+                  disabled={!hasPersistedClipboard}
+                  onClick={onClearPersistedClipboard}
+                >
+                  {hasPersistedClipboard
+                    ? t('settings.drawing.clearClipboard')
+                    : t('settings.drawing.clipboardEmpty')}
+                </button>
+              ) : null}
+              <p className="panel-note">
+                {t('settings.extra.drawingShortcutsNote')}
+              </p>
+            </section>
           </div>
         ) : null}
 
@@ -2150,6 +2276,15 @@ export function SettingsModal({
 
         {tab === 'features' ? (
           <div className="settings-group">
+            <section className="studio-section">
+              <header className="studio-section-head">
+                <span className="studio-section-title">{t('panelManager.panelsSection')}</span>
+                <span className="studio-scope-tag accent">
+                  {activeProfileId === '3d'
+                    ? t('panelManager.profile3d')
+                    : t('panelManager.profile2d')}
+                </span>
+              </header>
             <label className="check-row">
               <input
                 type="checkbox"
@@ -2214,82 +2349,6 @@ export function SettingsModal({
               />
               {t('settings.features.contextMenu')}
             </label>
-            {modules.handyJoystickOpen !== undefined ? (
-              <label className="check-row">
-                <input
-                  type="checkbox"
-                  data-testid="settings-handy-joystick"
-                  checked={modules.handyJoystickOpen}
-                  onChange={(e) => onToggleModule('handyJoystickOpen', e.target.checked)}
-                />
-                {t('settings.features.handyJoystick')}
-              </label>
-            ) : null}
-            {modules.handyJoystickOpen ? (
-              <div className="joystick-slot-config" data-testid="joystick-slot-config">
-                <p className="panel-note">
-                  {t('settings.extra.joystickSlotsNote', { count: JOYSTICK_SLOT_COUNT })}
-                </p>
-                {normalizeJoystickSlots(prefs.joystickSlots).map((slot, index) => {
-                  const resetAfter = normalizeJoystickResetAfter(prefs.joystickResetAfter)[index] === true
-                  return (
-                    <div className="joystick-slot-row" key={`joystick-slot-${index}`}>
-                      <label className="select-row">
-                        <span>{t('settings.features.slot')} {index + 1}</span>
-                        <select
-                          data-testid={`joystick-slot-${index}`}
-                          aria-label={t('settings.joystick.slotAria', { slot: index + 1 })}
-                          value={slot ?? ''}
-                          onChange={(e) => {
-                            const next = [...normalizeJoystickSlots(prefs.joystickSlots)]
-                            const value = e.target.value
-                            next[index] = value === '' ? null : (value as JoystickQuickAction)
-                            const flags = [...normalizeJoystickResetAfter(prefs.joystickResetAfter)]
-                            if (next[index] === null) flags[index] = false
-                            onUpdatePrefs({ joystickSlots: next, joystickResetAfter: flags })
-                          }}
-                        >
-                          <option value="">{t('settings.features.none')}</option>
-                          {JOYSTICK_ACTIONS.map((action) => (
-                            <option key={action} value={action}>
-                              {JOYSTICK_ACTION_META[action].label}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <label className="check-row">
-                        <input
-                          type="checkbox"
-                          data-testid={`joystick-reset-after-${index}`}
-                          aria-label={t('settings.extra.joystickResetAfterAria', { slot: index + 1 })}
-                          disabled={slot === null}
-                          checked={slot !== null && resetAfter}
-                          onChange={(e) => {
-                            const flags = [...normalizeJoystickResetAfter(prefs.joystickResetAfter)]
-                            flags[index] = e.target.checked
-                            onUpdatePrefs({ joystickResetAfter: flags })
-                          }}
-                        />
-                        {t('settings.features.resetAfter')}
-                      </label>
-                    </div>
-                  )
-                })}
-                <button
-                  type="button"
-                  className="button"
-                  data-testid="joystick-slots-reset"
-                  onClick={() =>
-                    onUpdatePrefs({
-                      joystickSlots: [...DEFAULT_JOYSTICK_SLOTS],
-                      joystickResetAfter: [...DEFAULT_JOYSTICK_RESET_AFTER],
-                    })
-                  }
-                >
-                  {t('settings.features.resetJoystick')}
-                </button>
-              </div>
-            ) : null}
             <label className="check-row">
               <input
                 type="checkbox"
@@ -2298,6 +2357,91 @@ export function SettingsModal({
               />
               {t('settings.features.layerFlash')}
             </label>
+            </section>
+            {modules.handyJoystickOpen !== undefined ? (
+              <section className="studio-section">
+                <header className="studio-section-head">
+                  <span className="studio-section-title">{t('settings.features.handyJoystick')}</span>
+                  <span className="studio-scope-tag">
+                    {modules.handyJoystickOpen ? t('panelManager.shown') : t('panelManager.hidden')}
+                  </span>
+                </header>
+                <label className="check-row">
+                  <input
+                    type="checkbox"
+                    data-testid="settings-handy-joystick"
+                    checked={modules.handyJoystickOpen}
+                    onChange={(e) => onToggleModule('handyJoystickOpen', e.target.checked)}
+                  />
+                  {t('settings.features.handyJoystick')}
+                </label>
+                {modules.handyJoystickOpen ? (
+                  <div className="joystick-slot-config" data-testid="joystick-slot-config">
+                    <p className="panel-note">
+                      {t('settings.extra.joystickSlotsNote', { count: JOYSTICK_SLOT_COUNT })}
+                    </p>
+                    {normalizeJoystickSlots(prefs.joystickSlots).map((slot, index) => {
+                      const resetAfter = normalizeJoystickResetAfter(prefs.joystickResetAfter)[index] === true
+                      return (
+                        <div className="joystick-slot-row" key={`joystick-slot-${index}`}>
+                          <label className="select-row">
+                            <span>{t('settings.features.slot')} {index + 1}</span>
+                            <select
+                              data-testid={`joystick-slot-${index}`}
+                              aria-label={t('settings.joystick.slotAria', { slot: index + 1 })}
+                              value={slot ?? ''}
+                              onChange={(e) => {
+                                const next = [...normalizeJoystickSlots(prefs.joystickSlots)]
+                                const value = e.target.value
+                                next[index] = value === '' ? null : (value as JoystickQuickAction)
+                                const flags = [...normalizeJoystickResetAfter(prefs.joystickResetAfter)]
+                                if (next[index] === null) flags[index] = false
+                                onUpdatePrefs({ joystickSlots: next, joystickResetAfter: flags })
+                              }}
+                            >
+                              <option value="">{t('settings.features.none')}</option>
+                              {JOYSTICK_ACTIONS.map((action) => (
+                                <option key={action} value={action}>
+                                  {JOYSTICK_ACTION_META[action].label}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <label className="check-row">
+                            <input
+                              type="checkbox"
+                              data-testid={`joystick-reset-after-${index}`}
+                              aria-label={t('settings.extra.joystickResetAfterAria', { slot: index + 1 })}
+                              disabled={slot === null}
+                              checked={slot !== null && resetAfter}
+                              onChange={(e) => {
+                                const flags = [...normalizeJoystickResetAfter(prefs.joystickResetAfter)]
+                                flags[index] = e.target.checked
+                                onUpdatePrefs({ joystickResetAfter: flags })
+                              }}
+                            />
+                            {t('settings.features.resetAfter')}
+                          </label>
+                        </div>
+                      )
+                    })}
+                    <button
+                      type="button"
+                      className="button"
+                      data-testid="joystick-slots-reset"
+                      onClick={() =>
+                        onUpdatePrefs({
+                          joystickSlots: [...DEFAULT_JOYSTICK_SLOTS],
+                          joystickResetAfter: [...DEFAULT_JOYSTICK_RESET_AFTER],
+                        })
+                      }
+                    >
+                      {t('settings.features.resetJoystick')}
+                    </button>
+                  </div>
+                ) : null}
+              </section>
+            ) : null}
           </div>
         ) : null}
 
@@ -2343,7 +2487,7 @@ export function SettingsModal({
             {(() => {
               const resolvedMap = resolveKeyboardShortcuts(prefs.keyboardShortcuts)
               const query = shortcutQuery.trim().toLowerCase()
-              return SHORTCUT_CATEGORY_ORDER.map((category) => {
+              const renderedCategories = SHORTCUT_CATEGORY_ORDER.map((category) => {
                 const items = SHORTCUT_DESCRIPTORS.filter((desc) => {
                   if (desc.category !== category) return false
                   if (query === '') return true
@@ -2440,6 +2584,9 @@ export function SettingsModal({
                               type="button"
                               className="shortcut-clear-btn"
                               data-testid={`shortcut-clear-${desc.id}`}
+                              title={t('settings.keyboard.clearKeyAria', {
+                                label: desc.label,
+                              })}
                               aria-label={t('settings.keyboard.clearKeyAria', {
                                 label: desc.label,
                               })}
@@ -2460,11 +2607,21 @@ export function SettingsModal({
                     })}
                   </div>
                 )
-              })
+              }).filter((c): c is NonNullable<typeof c> => c !== null)
+
+              if (renderedCategories.length === 0) {
+                return (
+                  <p className="studio-empty-state" data-testid="shortcuts-empty-state">
+                    {t('shortcutsModal.noMatch', { query: shortcutQuery.trim() })}
+                  </p>
+                )
+              }
+              return renderedCategories
             })()}
           </div>
         ) : null}
       </div>
-    </div>
+    </div>,
+    getStudioPortalTarget(),
   )
 }

@@ -1,7 +1,9 @@
+import { useRef } from 'react'
 import { Icon, type IconName } from '../icons'
 import type { ShadingMode, ToolId } from '../model'
 import { useStudioText } from '../localeContext'
 import type { MessageId } from '../locale'
+import { usePopoverDismiss } from './usePopoverDismiss'
 
 export type SqueezeMode = 'tool-customization' | 'color-palette'
 
@@ -52,14 +54,25 @@ export function QuickActionMenu({
   onClose,
 }: QuickActionMenuProps) {
   const t = useStudioText()
+  const menuRef = useRef<HTMLDivElement | null>(null)
+
+  usePopoverDismiss({
+    open,
+    popoverRef: menuRef,
+    onClose,
+    autoFocusContainer: true,
+  })
+
   if (!open) return null
 
   return (
     <div
+      ref={menuRef}
       className="quick-squeeze-menu bevel-panel"
       role="dialog"
       aria-label={t('quickMenu.extra.aria')}
       data-testid="quick-squeeze-menu"
+      tabIndex={-1}
       onPointerDown={(e) => e.stopPropagation()}
     >
       <header className="dock-head">
@@ -83,6 +96,7 @@ export function QuickActionMenu({
             type="button"
             className="mini-button"
             aria-label={t('quickMenu.extra.closeAria')}
+            title={t('quickMenu.extra.closeAria')}
             onClick={onClose}
           >
             <Icon name="close" />

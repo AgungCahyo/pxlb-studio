@@ -9,6 +9,8 @@ import type {
 import { Icon } from '../../icons'
 import { useStudioText } from '../../localeContext'
 import { defaultCharacterRoleForKind } from '../../three/settings'
+import { NumericInput } from '../../input/NumericInput'
+import { StudioColorField } from '../StudioColorField'
 
 export interface CharacterLayerOption {
   readonly id: string
@@ -447,66 +449,66 @@ export function CharacterReconstructionSection({
               <div className="three-char-bounds-grid">
                 <label>
                   <span>X</span>
-                  <input
-                    type="number"
+                  <NumericInput
+                    commitOnValidChange
                     data-testid="three-char-part-x"
+                    aria-label={`${t('three.char.partBoundsLabel')} X`}
                     min={0}
                     max={Math.max(0, docWidth - 1)}
                     value={resolvedPart.bounds.x}
-                    onChange={(e) => {
-                      const nextX = Math.max(0, Math.min(docWidth - 1, parseInt(e.target.value || '0', 10) || 0))
+                    onCommit={(nextX) =>
                       onUpdatePart(resolvedPart.id, {
                         bounds: { ...resolvedPart.bounds, x: nextX },
                       })
-                    }}
+                    }
                   />
                 </label>
                 <label>
                   <span>Y</span>
-                  <input
-                    type="number"
+                  <NumericInput
+                    commitOnValidChange
                     data-testid="three-char-part-y"
+                    aria-label={`${t('three.char.partBoundsLabel')} Y`}
                     min={0}
                     max={Math.max(0, docHeight - 1)}
                     value={resolvedPart.bounds.y}
-                    onChange={(e) => {
-                      const nextY = Math.max(0, Math.min(docHeight - 1, parseInt(e.target.value || '0', 10) || 0))
+                    onCommit={(nextY) =>
                       onUpdatePart(resolvedPart.id, {
                         bounds: { ...resolvedPart.bounds, y: nextY },
                       })
-                    }}
+                    }
                   />
                 </label>
                 <label>
                   <span>W</span>
-                  <input
-                    type="number"
+                  <NumericInput
+                    commitOnValidChange
                     data-testid="three-char-part-w"
+                    aria-label={`${t('three.char.partBoundsLabel')} W`}
                     min={1}
-                    max={docWidth}
+                    max={Math.max(1, docWidth)}
                     value={resolvedPart.bounds.width}
-                    onChange={(e) => {
-                      const nextW = Math.max(1, Math.min(docWidth, parseInt(e.target.value || '1', 10) || 1))
+                    onCommit={(nextW) =>
                       onUpdatePart(resolvedPart.id, {
                         bounds: { ...resolvedPart.bounds, width: nextW },
                       })
-                    }}
+                    }
                   />
                 </label>
                 <label>
                   <span>H</span>
-                  <input
-                    type="number"
+                  <NumericInput
+                    commitOnValidChange
                     data-testid="three-char-part-h"
+                    aria-label={`${t('three.char.partBoundsLabel')} H`}
                     min={1}
-                    max={docHeight}
+                    max={Math.max(1, docHeight)}
                     value={resolvedPart.bounds.height}
-                    onChange={(e) => {
-                      const nextH = Math.max(1, Math.min(docHeight, parseInt(e.target.value || '1', 10) || 1))
+                    onCommit={(nextH) =>
                       onUpdatePart(resolvedPart.id, {
                         bounds: { ...resolvedPart.bounds, height: nextH },
                       })
-                    }}
+                    }
                   />
                 </label>
               </div>
@@ -514,24 +516,24 @@ export function CharacterReconstructionSection({
 
             {/* Side & Back Colors */}
             <div className="three-char-colors-row">
-              <label className="three-char-color-field">
+              <div className="three-char-color-field">
                 <span>{t('three.char.partSideColorLabel')}</span>
-                <input
-                  type="color"
-                  data-testid="three-char-part-side-color"
+                <StudioColorField
+                  testId="three-char-part-side-color"
+                  label={t('three.char.partSideColorLabel')}
                   value={resolvedPart.sideColor ?? '#9aa4b2'}
-                  onChange={(e) => onUpdatePart(resolvedPart.id, { sideColor: e.target.value })}
+                  onChange={(hex) => onUpdatePart(resolvedPart.id, { sideColor: hex })}
                 />
-              </label>
-              <label className="three-char-color-field">
+              </div>
+              <div className="three-char-color-field">
                 <span>{t('three.char.partBackColorLabel')}</span>
-                <input
-                  type="color"
-                  data-testid="three-char-part-back-color"
+                <StudioColorField
+                  testId="three-char-part-back-color"
+                  label={t('three.char.partBackColorLabel')}
                   value={resolvedPart.backColor ?? resolvedPart.sideColor ?? '#9aa4b2'}
-                  onChange={(e) => onUpdatePart(resolvedPart.id, { backColor: e.target.value })}
+                  onChange={(hex) => onUpdatePart(resolvedPart.id, { backColor: hex })}
                 />
-              </label>
+              </div>
             </div>
 
             {allLayerEntries.length > 1 ? (

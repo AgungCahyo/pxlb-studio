@@ -1,7 +1,8 @@
-import { useEffect } from 'react'
+import { useRef } from 'react'
 import { ALL_BOTTOM_DOCK_PANELS, type BottomDockPanelId, type WorkspacePanelCollapsed, type WorkspacePanelId, type WorkspacePanelVisibility, type WorkspaceProfileId } from '../../config/bottomDockLayout'
 import { Icon } from '../../icons'
 import { useStudioText } from '../../localeContext'
+import { usePopoverDismiss } from '../usePopoverDismiss'
 
 export interface WorkspacePanelsPopoverProps {
   readonly open: boolean
@@ -45,23 +46,15 @@ export function WorkspacePanelsPopover({
   onClose,
 }: WorkspacePanelsPopoverProps) {
   const t = useStudioText()
+  const popoverRef = useRef<HTMLDivElement | null>(null)
 
-  useEffect(() => {
-    if (!open) return
-    const handlePointerDown = (event: PointerEvent) => {
-      const target = event.target as HTMLElement | null
-      if (!target) return
-      if (
-        target.closest('[data-testid="workspace-panel-manager"]') ||
-        target.closest('[data-testid="workspace-panels-btn"]')
-      ) {
-        return
-      }
-      onClose()
-    }
-    window.addEventListener('pointerdown', handlePointerDown)
-    return () => window.removeEventListener('pointerdown', handlePointerDown)
-  }, [open, onClose])
+  usePopoverDismiss({
+    open,
+    popoverRef,
+    triggerSelector: '[data-testid="workspace-panels-btn"]',
+    onClose,
+    autoFocusContainer: true,
+  })
 
   if (!open) return null
 
@@ -79,10 +72,12 @@ export function WorkspacePanelsPopover({
 
   return (
     <div
+      ref={popoverRef}
       className="workspace-panels-popover bevel-panel"
       data-testid="workspace-panel-manager"
       role="dialog"
       aria-label={t('panelManager.title')}
+      tabIndex={-1}
       onPointerDown={(e) => e.stopPropagation()}
     >
       <header className="dock-head">
@@ -96,6 +91,7 @@ export function WorkspacePanelsPopover({
           className="mini-button"
           data-testid="workspace-panel-manager-close"
           aria-label={t('panelManager.closeAria')}
+          title={t('panelManager.closeAria')}
           onClick={onClose}
         >
           <Icon name="close" />
@@ -203,6 +199,7 @@ export function WorkspacePanelsPopover({
             className={`mini-button workspace-view-toggle-btn ${previewOpen ? 'active' : ''}`}
             data-testid="view-toggle-preview"
             aria-pressed={previewOpen}
+            title={t('app.togglePreviewTitle')}
             onClick={onTogglePreview}
           >
             <Icon name="preview" />
@@ -213,6 +210,7 @@ export function WorkspacePanelsPopover({
             className={`mini-button workspace-view-toggle-btn ${symmetryOpen ? 'active' : ''}`}
             data-testid="view-toggle-symmetry"
             aria-pressed={symmetryOpen}
+            title={t('app.toggleSymmetryTitle')}
             onClick={onToggleSymmetry}
           >
             <Icon name="mirror" />
@@ -223,6 +221,7 @@ export function WorkspacePanelsPopover({
             className={`mini-button workspace-view-toggle-btn ${contextOpen ? 'active' : ''}`}
             data-testid="view-toggle-context"
             aria-pressed={contextOpen}
+            title={t('panelManager.contextToggle')}
             onClick={onToggleContextRail}
           >
             <Icon name="sliders" />
@@ -235,6 +234,7 @@ export function WorkspacePanelsPopover({
             type="button"
             className="button button-subtle workspace-panels-footer-btn"
             data-testid="workspace-reset-profile"
+            title={t('panelManager.resetProfile', { profile: profileLabel })}
             onClick={onResetProfileLayout}
           >
             {t('panelManager.resetProfile', { profile: profileLabel })}
@@ -243,6 +243,7 @@ export function WorkspacePanelsPopover({
             type="button"
             className="button workspace-panels-footer-btn"
             data-testid="workspace-open-layout-settings"
+            title={t('panelManager.moreLayoutSettings')}
             onClick={onOpenLayoutSettings}
           >
             {t('panelManager.moreLayoutSettings')}

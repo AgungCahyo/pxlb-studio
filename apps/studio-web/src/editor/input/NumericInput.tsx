@@ -78,6 +78,16 @@ export function NumericInput({
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>): void {
     onKeyDown?.(event)
     if (event.defaultPrevented) return
+    if (event.key === 'Escape') {
+      const dirty = draft !== String(value) || error !== null
+      if (dirty) {
+        event.preventDefault()
+        event.stopPropagation()
+        setDraft(String(value))
+        setError(null)
+      }
+      return
+    }
     if (event.key === 'Enter') {
       event.preventDefault()
       commit(draft)

@@ -19,6 +19,8 @@ import {
   type ShortcutActionId,
 } from '../../config/keyboardShortcuts'
 import { useStudioText } from '../../localeContext'
+import { usePopoverDismiss } from '../usePopoverDismiss'
+import { NumericInput } from '../../input/NumericInput'
 
 export interface NewDocumentDraft {
   readonly title: string
@@ -53,6 +55,7 @@ export interface TopHudBarProps {
   readonly draft: NewDocumentDraft
   readonly onOpenGallery: () => void
   readonly onToggleNewDocument: () => void
+  readonly onCloseNewDocument?: (() => void) | undefined
   readonly onSaveProject: () => void
   readonly onOpenExportModal: () => void
   readonly onToggleSettings: () => void
@@ -108,6 +111,7 @@ export function TopHudBar({
   draft,
   onOpenGallery,
   onToggleNewDocument,
+  onCloseNewDocument,
   onSaveProject,
   onOpenExportModal,
   onToggleSettings,
@@ -133,7 +137,25 @@ export function TopHudBar({
   children,
 }: TopHudBarProps) {
   const swatchGesture = useRef<{ id: number; x: number; y: number; moved: boolean } | null>(null)
+  const newDocPopoverRef = useRef<HTMLDivElement | null>(null)
+  const moreToolsPopoverRef = useRef<HTMLDivElement | null>(null)
   const t = useStudioText()
+
+  usePopoverDismiss({
+    open: newDocumentOpen,
+    popoverRef: newDocPopoverRef,
+    triggerSelector: '[data-testid="new-document"]',
+    onClose: onCloseNewDocument ?? onToggleNewDocument,
+    autoFocusContainer: true,
+  })
+
+  usePopoverDismiss({
+    open: moreToolsOpen,
+    popoverRef: moreToolsPopoverRef,
+    triggerSelector: '[data-testid="additional-tools"]',
+    onClose: onCloseMoreTools,
+    autoFocusContainer: true,
+  })
   const resolvedShortcuts = resolveKeyboardShortcuts(keyboardShortcuts)
   const formatToolTip = (name: string, actionId: ShortcutActionId, suffix = ''): string => {
     const binding = resolvedShortcuts[actionId]
@@ -159,6 +181,8 @@ export function TopHudBar({
           className={`icon-button ${newDocumentOpen ? 'active' : ''}`}
           data-testid="new-document"
           aria-label={t('hud.newDocument')}
+          aria-expanded={newDocumentOpen}
+          aria-haspopup="dialog"
           title={t('hud.newDocument')}
           onClick={onToggleNewDocument}
         >
@@ -287,6 +311,8 @@ export function TopHudBar({
           className={`tool-button ${moreToolsOpen || additionalToolsOpen ? 'active' : ''}`}
           data-testid="additional-tools"
           aria-label={t('hud.additionalTools')}
+          aria-expanded={moreToolsOpen}
+          aria-haspopup="dialog"
           title={t('hud.extra.additionalTitle')}
           onClick={onToggleMoreTools}
         >
@@ -356,10 +382,19 @@ export function TopHudBar({
 
       {newDocumentOpen ? (
         <div
+          ref={newDocPopoverRef}
+          data-testid="new-document-popover"
           className="new-document bevel-panel"
           role="dialog"
           aria-label={t('hud.newDocument')}
+          tabIndex={-1}
           onPointerDown={(e) => e.stopPropagation()}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && e.target instanceof HTMLInputElement) {
+              e.preventDefault()
+              onCreateDocument()
+            }
+          }}
         >
           <label>
             {t('hud.newDoc.name')}
@@ -371,24 +406,22 @@ export function TopHudBar({
           </label>
           <label>
             {t('hud.newDoc.width')}
-            <input
+            <NumericInput
               data-testid="new-width"
-              className="numeric-input"
-              inputMode="numeric"
-              autoComplete="off"
-              value={draft.width}
-              onChange={(event) => onChangeDraft({ ...draft, width: event.target.value })}
+              value={Number.parseInt(draft.width, 10) || 32}
+              min={1}
+              max={currentMaxCanvasEdge()}
+              onCommit={(val) => onChangeDraft((prev) => ({ ...prev, width: String(val) }))}
             />
           </label>
           <label>
             {t('hud.newDoc.height')}
-            <input
+            <NumericInput
               data-testid="new-height"
-              className="numeric-input"
-              inputMode="numeric"
-              autoComplete="off"
-              value={draft.height}
-              onChange={(event) => onChangeDraft({ ...draft, height: event.target.value })}
+              value={Number.parseInt(draft.height, 10) || 32}
+              min={1}
+              max={currentMaxCanvasEdge()}
+              onCommit={(val) => onChangeDraft((prev) => ({ ...prev, height: String(val) }))}
             />
           </label>
           <p className="panel-note" data-testid="canvas-size-limit">
@@ -421,9 +454,11 @@ export function TopHudBar({
 
       {moreToolsOpen ? (
         <div
+          ref={moreToolsPopoverRef}
           className="more-tools-popover bevel-panel"
           role="dialog"
           aria-label={t('hud.additionalTools')}
+          tabIndex={-1}
           onPointerDown={(e) => e.stopPropagation()}
         >
           <header className="dock-head">
@@ -432,6 +467,7 @@ export function TopHudBar({
               type="button"
               className="mini-button"
               aria-label={t('hud.more.close')}
+              title={t('hud.more.close')}
               onClick={onCloseMoreTools}
             >
               <Icon name="close" />

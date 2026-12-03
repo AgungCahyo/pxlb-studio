@@ -1,5 +1,7 @@
+import { useRef } from 'react'
 import type { Point, ToolId } from '../../model'
 import { useStudioText } from '../../localeContext'
+import { usePopoverDismiss } from '../usePopoverDismiss'
 
 export interface StatusBarAndPopoversProps {
   readonly width: number
@@ -41,6 +43,16 @@ export function StatusBarAndPopovers({
   onDismissQuotaError,
 }: StatusBarAndPopoversProps) {
   const t = useStudioText()
+  const zoomPopoverRef = useRef<HTMLDivElement | null>(null)
+
+  usePopoverDismiss({
+    open: zoomMenuOpen,
+    popoverRef: zoomPopoverRef,
+    triggerSelector: '[data-zoom-trigger="true"]',
+    onClose: onCloseZoomMenu,
+    autoFocusContainer: true,
+  })
+
   return (
     <>
       <footer className="statusbar">
@@ -53,6 +65,11 @@ export function StatusBarAndPopovers({
         <button
           type="button"
           className="zoom-pill-btn tabular"
+          data-zoom-trigger="true"
+          data-testid="status-zoom-btn"
+          aria-expanded={zoomMenuOpen}
+          aria-haspopup="menu"
+          aria-label={`${t('status.zoom')} ${Math.round(zoom * 100)}%`}
           onClick={onToggleZoomMenu}
           title={t('status.extra.zoomPresetsTitle')}
         >
@@ -80,11 +97,20 @@ export function StatusBarAndPopovers({
       </footer>
 
       {zoomMenuOpen ? (
-        <div className="zoom-popover bevel-panel" onPointerDown={(e) => e.stopPropagation()}>
+        <div
+          ref={zoomPopoverRef}
+          data-testid="zoom-presets-menu"
+          className="zoom-popover bevel-panel"
+          role="menu"
+          aria-label={t('status.extra.zoomPresetsTitle')}
+          tabIndex={-1}
+          onPointerDown={(e) => e.stopPropagation()}
+        >
           {[0.5, 1, 2, 4, 8, 12, 16].map((z) => (
             <button
               key={z}
               type="button"
+              role="menuitem"
               className={Math.abs(zoom - z) < 0.005 ? 'active' : ''}
               onClick={() => {
                 onApplyZoomPreset(z, { x: 0, y: 0 })
@@ -96,6 +122,7 @@ export function StatusBarAndPopovers({
           ))}
           <button
             type="button"
+            role="menuitem"
             onClick={() => {
               onFitView()
               onCloseZoomMenu()

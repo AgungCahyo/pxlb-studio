@@ -7,6 +7,7 @@ import type { StudioLocale } from '../../locale'
 import { useStudioText } from '../../localeContext'
 import { PALETTE_PRESETS, resolveCommunityPalettePreset } from '../../model'
 import { navigateTo } from '../../routing'
+import { StudioColorField } from '../StudioColorField'
 import { PublicFooter } from './PublicFooter'
 
 export interface NewProjectConfig {
@@ -260,16 +261,25 @@ export function CreateProjectPage({
                   {t('createProject.bgTransparent')}
                 </button>
                 {backgroundKind === 'solid' ? (
-                  <label className="create-bg-picker">
+                  <div className="create-bg-picker">
                     <input
                       type="color"
+                      className="hidden-color-input"
+                      tabIndex={-1}
+                      aria-hidden="true"
                       data-testid="create-bg-color"
                       value={backgroundColor}
-                      aria-label={t('createProject.bgColorAria')}
                       onChange={(event) => setBackgroundColor(event.target.value)}
                     />
+                    <StudioColorField
+                      testId="create-bg-color-toggle"
+                      label={t('createProject.bgColorAria')}
+                      value={backgroundColor}
+                      paletteColors={PALETTE_PRESETS[paletteKey] ?? []}
+                      onChange={setBackgroundColor}
+                    />
                     <span className="tabular">{backgroundColor.toUpperCase()}</span>
-                  </label>
+                  </div>
                 ) : null}
               </div>
             </div>

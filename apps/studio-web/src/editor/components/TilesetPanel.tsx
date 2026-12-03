@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointer
 import { createPortal } from 'react-dom'
 import type { Id, ProjectDocument, TilemapLayerConfig, TilesetArrangement, TilesetTile } from '@pxlb/document'
 import { Icon } from '../icons'
+import { getStudioPortalTarget } from './StudioModal'
 import { NumericInput } from '../input/NumericInput'
 import { useStudioText } from '../localeContext'
 import { evaluateNumericDraft } from '../input/numericDraft'
@@ -695,7 +696,7 @@ export function TilesetPanel({
         <Icon name="tiles" />
         <span>{t('tileset.title', { w: config.tileWidth, h: config.tileHeight })}</span>
         <span className="panel-subcount tabular">{tiles.length}</span>
-        <button type="button" className="mini-button" aria-label={t('tileset.extra.hidePanelAria')} onClick={onClose}>
+        <button type="button" className="mini-button" title={t('tileset.extra.hidePanelAria')} aria-label={t('tileset.extra.hidePanelAria')} onClick={onClose}>
           <Icon name="close" />
         </button>
       </header>
@@ -848,6 +849,7 @@ export function TilesetPanel({
               <button
                 type="button"
                 className="mini-button"
+                title={t('tileset.moveEarlier')}
                 aria-label={t('tileset.moveEarlier')}
                 disabled={onReorderTilesBySlots ? activeSlotIdx <= 0 : activeIdx <= 0}
                 onClick={() => {
@@ -863,6 +865,7 @@ export function TilesetPanel({
               <button
                 type="button"
                 className="mini-button"
+                title={t('tileset.moveLater')}
                 aria-label={t('tileset.moveLater')}
                 disabled={
                   onReorderTilesBySlots
@@ -1116,7 +1119,17 @@ export function TilesetPanel({
             }}
             onBlur={() => commitTileDimensions(dimWidthDraft, dimHeightDraft)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') commitTileDimensions(dimWidthDraft, dimHeightDraft)
+              if (e.key === 'Enter') {
+                commitTileDimensions(dimWidthDraft, dimHeightDraft)
+                return
+              }
+              if (e.key === 'Escape' && (dimWidthDraft !== String(config.tileWidth) || dimError !== null)) {
+                e.preventDefault()
+                e.stopPropagation()
+                setDimWidthDraft(String(config.tileWidth))
+                setDimHeightDraft(String(config.tileHeight))
+                setDimError(null)
+              }
             }}
           />
           <span className="tileset-size-sep">×</span>
@@ -1135,7 +1148,17 @@ export function TilesetPanel({
             }}
             onBlur={() => commitTileDimensions(dimWidthDraft, dimHeightDraft)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') commitTileDimensions(dimWidthDraft, dimHeightDraft)
+              if (e.key === 'Enter') {
+                commitTileDimensions(dimWidthDraft, dimHeightDraft)
+                return
+              }
+              if (e.key === 'Escape' && (dimHeightDraft !== String(config.tileHeight) || dimError !== null)) {
+                e.preventDefault()
+                e.stopPropagation()
+                setDimWidthDraft(String(config.tileWidth))
+                setDimHeightDraft(String(config.tileHeight))
+                setDimError(null)
+              }
             }}
           />
           <div className="tileset-size-presets">
@@ -1591,7 +1614,7 @@ export function TilesetPanel({
                 </div>
               </div>
             </div>,
-            window.document.body,
+            getStudioPortalTarget(),
           )
         : null}
 
@@ -2052,7 +2075,7 @@ export function TilesetPanel({
                 </div>
               </div>
             </div>,
-            window.document.body,
+            getStudioPortalTarget(),
           )
         : null}
 
@@ -2252,7 +2275,7 @@ export function TilesetPanel({
                 </div>
               </div>
             </div>,
-            window.document.body,
+            getStudioPortalTarget(),
           )
         : null}
     </section>

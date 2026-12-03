@@ -1229,6 +1229,8 @@ export function TimelinePanel({
                 data-testid="add-layer-types"
                 title={t('timeline.newTypes')}
                 aria-label={t('timeline.newTypes')}
+                aria-haspopup="menu"
+                aria-expanded={newTypeMenuOpen}
                 onClick={() => setNewTypeMenuOpen((v) => !v)}
               >
                 <Icon name="down" />

@@ -111,6 +111,9 @@ export function LeftSliderRail({
               className={`slider-val-btn tabular ${bookmarkPopover === 'size' ? 'active' : ''}`}
               data-testid="brush-size-value"
               aria-label={t('rail.extra.sizeBookmarksBtnAria')}
+              aria-expanded={bookmarkPopover === 'size'}
+              aria-haspopup="dialog"
+              title={t('rail.brushSizeBookmarks')}
               onClick={() => onToggleBookmarkPopover('size')}
             >
               {brushSize}px
@@ -121,6 +124,8 @@ export function LeftSliderRail({
               data-testid="brush-size-board-trigger"
               title={t('popover.brushBoard.title')}
               aria-label={t('rail.openBrushBoard')}
+              aria-expanded={sizeBoardOpen}
+              aria-haspopup="dialog"
               onClick={onToggleSizeBoard}
             >
               <Icon name="board" />
@@ -187,6 +192,9 @@ export function LeftSliderRail({
               className={`slider-val-btn tabular ${bookmarkPopover === 'opacity' ? 'active' : ''}`}
               data-testid="brush-opacity-value"
               aria-label={t('rail.extra.opacityBookmarksBtnAria')}
+              aria-expanded={bookmarkPopover === 'opacity'}
+              aria-haspopup="dialog"
+              title={t('rail.brushOpacityBookmarks')}
               onClick={() => onToggleBookmarkPopover('opacity')}
             >
               {brushOpacity}%

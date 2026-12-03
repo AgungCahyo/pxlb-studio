@@ -1,6 +1,7 @@
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { Icon } from '../icons'
 import { useStudioText } from '../localeContext'
+import { usePopoverDismiss } from './usePopoverDismiss'
 
 interface VerticalPixelSliderProps {
   readonly testId: string
@@ -174,7 +175,16 @@ export function SliderBookmarkPopover({
 }: SliderBookmarkPopoverProps) {
   const t = useStudioText()
   const [armedForDelete, setArmedForDelete] = useState<number | null>(null)
+  const popoverRef = useRef<HTMLDivElement | null>(null)
   const resolvedTestIdKey = testIdKey ?? label.toLowerCase()
+
+  usePopoverDismiss({
+    open,
+    popoverRef,
+    triggerSelector: `[data-testid="brush-${resolvedTestIdKey}-value"]`,
+    onClose,
+    autoFocusContainer: true,
+  })
 
   if (!open) return null
 
@@ -182,11 +192,13 @@ export function SliderBookmarkPopover({
 
   return (
     <div
+      ref={popoverRef}
       className="slider-bookmark-popover bevel-panel"
       style={{ top: `min(${topOffsetPx}px, calc(100% - 140px))` }}
       role="dialog"
       aria-label={t('slider.extra.bookmarksAria', { label })}
       data-testid={`bookmark-popover-${resolvedTestIdKey}`}
+      tabIndex={-1}
       onPointerDown={(e) => e.stopPropagation()}
     >
       <header className="dock-head">
@@ -195,6 +207,7 @@ export function SliderBookmarkPopover({
           type="button"
           className="mini-button"
           aria-label={t('slider.extra.closeBookmarksAria', { label })}
+          title={t('slider.extra.closeBookmarksAria', { label })}
           onClick={onClose}
         >
           <Icon name="close" />
@@ -288,14 +301,26 @@ export function BrushSizeBoardPopover({
   onClose,
 }: BrushSizeBoardPopoverProps) {
   const t = useStudioText()
+  const boardRef = useRef<HTMLDivElement | null>(null)
+
+  usePopoverDismiss({
+    open,
+    popoverRef: boardRef,
+    triggerSelector: '[data-testid="brush-size-board-trigger"]',
+    onClose,
+    autoFocusContainer: true,
+  })
+
   if (!open) return null
 
   return (
     <div
+      ref={boardRef}
       className="brush-size-board bevel-panel"
       role="dialog"
       aria-label={t('popover.brushBoard.aria')}
       data-testid="brush-size-board"
+      tabIndex={-1}
       onPointerDown={(e) => e.stopPropagation()}
     >
       <header className="dock-head">
@@ -317,6 +342,7 @@ export function BrushSizeBoardPopover({
           type="button"
           className="mini-button"
           aria-label={t('slider.extra.closeBoardAria')}
+          title={t('slider.extra.closeBoardAria')}
           onClick={onClose}
         >
           <Icon name="close" />
@@ -332,6 +358,7 @@ export function BrushSizeBoardPopover({
               type="button"
               className={`size-board-cell tabular ${active ? 'active' : ''} ${bookmarked ? 'bookmarked' : ''}`}
               data-testid={`size-board-${sz}`}
+              title={t('popover.brushBoard.setTo', { size: sz })}
               onClick={() => {
                 onSelectSize(sz)
                 onClose()

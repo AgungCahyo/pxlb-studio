@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import { StudioModal } from './StudioModal'
+import { handleTablistKeyDown } from './tablistKeyboard'
 import type { Guide, Id } from '@pxlb/document'
 import { Icon } from '../icons'
 import { useStudioText } from '../localeContext'
@@ -113,17 +115,19 @@ export function CanvasResizeDialog({
     anchorY === 0 ? 0 : anchorY === 1 ? Math.floor((height - currentHeight) / 2) : height - currentHeight
 
   return (
-    <div
-      className="gallery-backdrop"
-      data-testid="canvas-resize-dialog"
-      onClick={onClose}
-      onPointerDown={(e) => e.stopPropagation()}
+    <StudioModal
+      open={open}
+      onClose={onClose}
+      backdropClassName="gallery-backdrop"
+      backdropTestId="canvas-resize-dialog"
+      role="dialog"
+      ariaLabel={t('resize.title', { w: currentWidth, h: currentHeight })}
     >
       <div className="export-dialog bevel-panel" onClick={(e) => e.stopPropagation()}>
         <header className="dock-head">
           <Icon name="resize" />
           <span>{t('resize.title', { w: currentWidth, h: currentHeight })}</span>
-          <button type="button" className="mini-button" aria-label={t('canvasTools.extra.closeResizeAria')} onClick={onClose}>
+          <button type="button" className="mini-button" title={t('canvasTools.extra.closeResizeAria')} aria-label={t('canvasTools.extra.closeResizeAria')} onClick={onClose}>
             <Icon name="close" />
           </button>
         </header>
@@ -231,7 +235,7 @@ export function CanvasResizeDialog({
           </div>
         </div>
       </div>
-    </div>
+    </StudioModal>
   )
 }
 
@@ -277,28 +281,37 @@ export function GuideLinesGridsDialog({
   if (!open) return null
 
   return (
-    <div
-      className="gallery-backdrop"
-      data-testid="guides-grids-dialog"
-      onClick={onClose}
-      onPointerDown={(e) => e.stopPropagation()}
+    <StudioModal
+      open={open}
+      onClose={onClose}
+      backdropClassName="gallery-backdrop"
+      backdropTestId="guides-grids-dialog"
+      role="dialog"
+      ariaLabel={t('guides.title')}
     >
       <div className="export-dialog bevel-panel" onClick={(e) => e.stopPropagation()}>
         <header className="dock-head">
           <Icon name="grid" />
           <span>{t('guides.title')}</span>
-          <button type="button" className="mini-button" aria-label={t('canvasTools.extra.closeGuidesAria')} onClick={onClose}>
+          <button type="button" className="mini-button" title={t('canvasTools.extra.closeGuidesAria')} aria-label={t('canvasTools.extra.closeGuidesAria')} onClick={onClose}>
             <Icon name="close" />
           </button>
         </header>
-        <div className="settings-tabs">
-          <button type="button" className={`settings-tab ${tab === 'guides' ? 'active' : ''}`} onClick={() => setTab('guides')}>
+        <div
+          className="settings-tabs"
+          role="tablist"
+          aria-label={t('guides.title')}
+          onKeyDown={(e) =>
+            handleTablistKeyDown(e, ['guides', 'grids', 'perspective'] as const, tab, setTab)
+          }
+        >
+          <button type="button" role="tab" aria-selected={tab === 'guides'} tabIndex={tab === 'guides' ? 0 : -1} className={`settings-tab ${tab === 'guides' ? 'active' : ''}`} onClick={() => setTab('guides')}>
             {t('guides.tab.lines')}
           </button>
-          <button type="button" className={`settings-tab ${tab === 'grids' ? 'active' : ''}`} onClick={() => setTab('grids')}>
+          <button type="button" role="tab" aria-selected={tab === 'grids'} tabIndex={tab === 'grids' ? 0 : -1} className={`settings-tab ${tab === 'grids' ? 'active' : ''}`} onClick={() => setTab('grids')}>
             {t('guides.tab.grids')}
           </button>
-          <button type="button" className={`settings-tab ${tab === 'perspective' ? 'active' : ''}`} onClick={() => setTab('perspective')}>
+          <button type="button" role="tab" aria-selected={tab === 'perspective'} tabIndex={tab === 'perspective' ? 0 : -1} className={`settings-tab ${tab === 'perspective' ? 'active' : ''}`} onClick={() => setTab('perspective')}>
             {t('guides.tab.perspective')}
           </button>
         </div>
@@ -342,7 +355,7 @@ export function GuideLinesGridsDialog({
                           ? t('canvasTools.extra.guideVert', { pos: g.position })
                           : t('canvasTools.extra.guideHoriz', { pos: g.position })}
                       </span>
-                      <button type="button" className="mini-button" onClick={() => onRemoveGuide(g.id)}>
+                      <button type="button" className="mini-button" title={t('common.delete')} aria-label={t('common.delete')} onClick={() => onRemoveGuide(g.id)}>
                         <Icon name="trash" />
                       </button>
                     </div>
@@ -477,6 +490,8 @@ export function GuideLinesGridsDialog({
                     <button
                       type="button"
                       className="mini-button"
+                      title={t('common.delete')}
+                      aria-label={t('common.delete')}
                       onClick={() =>
                         onUpdatePerspectiveGuides({
                           ...perspectiveGuides,
@@ -515,7 +530,7 @@ export function GuideLinesGridsDialog({
           ) : null}
         </div>
       </div>
-    </div>
+    </StudioModal>
   )
 }
 
@@ -608,29 +623,47 @@ export function ToolPresetsPopover({
       : customObjects.filter((o) => (o.collection || defaultCollection) === collectionFilter)
 
   return (
-    <div
-      className="gallery-backdrop"
-      data-testid="presets-brushes-dialog"
-      onClick={onClose}
-      onPointerDown={(e) => e.stopPropagation()}
+    <StudioModal
+      open={open}
+      onClose={onClose}
+      backdropClassName="gallery-backdrop"
+      backdropTestId="presets-brushes-dialog"
+      role="dialog"
+      ariaLabel={t('presets.title')}
     >
       <div className="export-dialog bevel-panel" onClick={(e) => e.stopPropagation()}>
         <header className="dock-head">
           <Icon name="preset" />
           <span>{t('presets.title')}</span>
-          <button type="button" className="mini-button" aria-label={t('canvasTools.extra.closePresetsAria')} onClick={onClose}>
+          <button type="button" className="mini-button" title={t('canvasTools.extra.closePresetsAria')} aria-label={t('canvasTools.extra.closePresetsAria')} onClick={onClose}>
             <Icon name="close" />
           </button>
         </header>
-        <div className="settings-tabs">
-          <button type="button" className={`settings-tab ${tab === 'presets' ? 'active' : ''}`} onClick={() => setTab('presets')}>
+        <div
+          className="settings-tabs"
+          role="tablist"
+          aria-label={t('presets.title')}
+          onKeyDown={(e) =>
+            handleTablistKeyDown(
+              e,
+              [
+                'presets',
+                'brushes',
+                ...(onCaptureCustomObject !== undefined ? (['objects'] as const) : []),
+              ] as const,
+              tab,
+              setTab,
+            )
+          }
+        >
+          <button type="button" role="tab" aria-selected={tab === 'presets'} tabIndex={tab === 'presets' ? 0 : -1} className={`settings-tab ${tab === 'presets' ? 'active' : ''}`} onClick={() => setTab('presets')}>
             {t('presets.tab.presets')}
           </button>
-          <button type="button" className={`settings-tab ${tab === 'brushes' ? 'active' : ''}`} onClick={() => setTab('brushes')}>
+          <button type="button" role="tab" aria-selected={tab === 'brushes'} tabIndex={tab === 'brushes' ? 0 : -1} className={`settings-tab ${tab === 'brushes' ? 'active' : ''}`} onClick={() => setTab('brushes')}>
             {t('presets.tab.brushes', { count: customBrushes.length })}
           </button>
           {onCaptureCustomObject !== undefined ? (
-            <button type="button" className={`settings-tab ${tab === 'objects' ? 'active' : ''}`} onClick={() => setTab('objects')}>
+            <button type="button" role="tab" aria-selected={tab === 'objects'} tabIndex={tab === 'objects' ? 0 : -1} className={`settings-tab ${tab === 'objects' ? 'active' : ''}`} onClick={() => setTab('objects')}>
               {t('presets.tab.objects', { count: customObjects.length })}
             </button>
           ) : null}
@@ -673,7 +706,7 @@ export function ToolPresetsPopover({
                         <strong>{p.name}</strong>
                         <span className="tabular">{p.brushMode} · {p.brushSize}px · {p.opacity}%</span>
                       </button>
-                      <button type="button" className="mini-button" onClick={() => onDeletePreset(p.id)}>
+                      <button type="button" className="mini-button" title={t('common.delete')} aria-label={t('common.delete')} onClick={() => onDeletePreset(p.id)}>
                         <Icon name="trash" />
                       </button>
                     </div>
@@ -789,7 +822,7 @@ export function ToolPresetsPopover({
                           {b.width}×{b.height} · {b.collection || defaultCollection} · {(b.spacingMode || 'continuous') === 'aligned' ? t('presets.dither.aligned') : t('presets.dither.continuous')}
                         </span>
                       </button>
-                      <button type="button" className="mini-button" onClick={() => onDeleteCustomBrush(b.id)}>
+                      <button type="button" className="mini-button" title={t('common.delete')} aria-label={t('common.delete')} onClick={() => onDeleteCustomBrush(b.id)}>
                         <Icon name="trash" />
                       </button>
                     </div>
@@ -883,7 +916,7 @@ export function ToolPresetsPopover({
                         <span className="tabular">{o.width}×{o.height} · {o.collection}</span>
                       </button>
                       {onDeleteCustomObject ? (
-                        <button type="button" className="mini-button" onClick={() => onDeleteCustomObject(o.id)}>
+                        <button type="button" className="mini-button" title={t('common.delete')} aria-label={t('common.delete')} onClick={() => onDeleteCustomObject(o.id)}>
                           <Icon name="trash" />
                         </button>
                       ) : null}
@@ -895,6 +928,6 @@ export function ToolPresetsPopover({
           )}
         </div>
       </div>
-    </div>
+    </StudioModal>
   )
 }

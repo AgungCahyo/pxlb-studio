@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Icon } from '../../icons'
+import { StudioModal } from '../StudioModal'
 import type { CommunitySession } from '../../community/contract'
 import type { StudioLocale } from '../../locale'
 import { useStudioText } from '../../localeContext'
@@ -52,12 +53,15 @@ export function OnboardingModal({
   }
 
   return (
-    <div
-      className="modal-backdrop"
+    <StudioModal
+      open={open}
+      onClose={onClose}
+      dismissOnBackdrop={false}
+      dismissOnEscape={false}
+      backdropClassName="modal-backdrop"
+      backdropTestId="onboarding-modal"
       role="dialog"
-      aria-modal="true"
-      aria-label={t('onboarding.dialogAria')}
-      data-testid="onboarding-modal"
+      ariaLabel={t('onboarding.dialogAria')}
     >
       <div className="portal-modal-card bevel-panel">
         <header className="portal-modal-head">
@@ -162,6 +166,6 @@ export function OnboardingModal({
           </div>
         )}
       </div>
-    </div>
+    </StudioModal>
   )
 }

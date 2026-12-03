@@ -1117,4 +1117,10 @@ export const DELTA_ZH_HANT: Record<DeltaMessageId, string> = {
   'bottomDock.paletteHeight': '調色盤高',
   'bottomDock.timelineHeight': '時間軸高',
   'bottomDock.timelineWidth': '時間軸寬',
+  'settings.iconPack.noMatch': '找不到符合 "{query}" 的圖示',
+  'gallery.noSearchMatch': '找不到符合 "{query}" 的作品',
+  'gallery.noSearchHint': '請嘗試其他標題或清除搜尋篩選。',
+  'settings.drawing.sectionTools': '工具與筆畫',
+  'settings.drawing.sectionGestures': '手勢與手寫筆',
+  'settings.drawing.sectionInput': '壓感與剪貼簿',
 }

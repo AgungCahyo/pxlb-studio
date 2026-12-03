@@ -8,6 +8,7 @@ import {
 } from '../../community/publishForm'
 import { useCommunityBridge, type CommunityBridgeController } from '../../community/useCommunityBridge'
 import { useStudioText } from '../../localeContext'
+import { StudioModal } from '../StudioModal'
 
 export function CommunityBridge(props: {
   readonly projectId: string
@@ -187,28 +188,31 @@ function CommunityBridgeView({
       ) : null}
       {community.status ? <span data-testid="community-status">{community.status}</span> : null}
 
-      {open ? (
+      <StudioModal
+        open={open}
+        onClose={closeDialog}
+        backdropClassName="modal-backdrop"
+        backdropTestId="community-publish-dialog"
+        role="dialog"
+        ariaLabel={t('community.publishTitle')}
+      >
         <div
-          className="modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label={t('community.publishTitle')}
-          data-testid="community-publish-dialog"
-          onPointerDown={(event) => event.stopPropagation()}
+          className="portal-modal-card bevel-panel community-publish-modal"
+          onClick={(event) => event.stopPropagation()}
         >
-          <div className="portal-modal-card bevel-panel community-publish-modal">
-            <header className="portal-modal-head">
-              <h2>{t('community.publishTitle')}</h2>
-              <button
-                type="button"
-                className="mini-button"
-                data-testid="community-publish-close"
-                aria-label={t('community.bridge.closeAria')}
-                onClick={closeDialog}
-              >
-                <Icon name="close" />
-              </button>
-            </header>
+          <header className="portal-modal-head">
+            <h2>{t('community.publishTitle')}</h2>
+            <button
+              type="button"
+              className="mini-button"
+              data-testid="community-publish-close"
+              aria-label={t('community.bridge.closeAria')}
+              title={t('community.bridge.closeAria')}
+              onClick={closeDialog}
+            >
+              <Icon name="close" />
+            </button>
+          </header>
 
             {community.reauthRequired ? (
               <div className="portal-error-banner community-modal-reauth" data-testid="community-modal-reauth" role="alert">
@@ -458,8 +462,7 @@ function CommunityBridgeView({
               </form>
             )}
           </div>
-        </div>
-      ) : null}
+      </StudioModal>
     </div>
   )
 }

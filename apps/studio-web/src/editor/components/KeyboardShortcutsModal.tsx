@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Icon } from '../icons'
 import { useStudioText } from '../localeContext'
+import { StudioModal } from './StudioModal'
 import {
   SHORTCUT_CATEGORY_LABELS,
   SHORTCUT_CATEGORY_ORDER,
@@ -30,19 +31,6 @@ export function KeyboardShortcutsModal({
   const t = useStudioText()
   const [query, setQuery] = useState('')
 
-  useEffect(() => {
-    if (!open) return
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        event.stopPropagation()
-        onClose()
-      }
-    }
-    window.addEventListener('keydown', onKeyDown, true)
-    return () => window.removeEventListener('keydown', onKeyDown, true)
-  }, [open, onClose])
-
   if (!open) return null
 
   const resolvedMap = resolveKeyboardShortcuts(keyboardShortcuts)
@@ -59,12 +47,13 @@ export function KeyboardShortcutsModal({
   })
 
   return (
-    <div
-      className="modal-backdrop"
+    <StudioModal
+      open={open}
+      onClose={onClose}
+      backdropClassName="modal-backdrop"
+      backdropTestId="shortcuts-reference-modal"
       role="dialog"
-      aria-label={t('shortcutsModal.extra.aria')}
-      data-testid="shortcuts-reference-modal"
-      onClick={onClose}
+      ariaLabel={t('shortcutsModal.extra.aria')}
     >
       <div
         className="shortcuts-ref-card bevel-panel"
@@ -220,6 +209,6 @@ export function KeyboardShortcutsModal({
           ) : null}
         </div>
       </div>
-    </div>
+    </StudioModal>
   )
 }

@@ -4,8 +4,12 @@ import { Icon } from '../icons'
 import type { MessageId } from '../locale'
 import { useStudioText } from '../localeContext'
 import { StudioColorField } from './StudioColorField'
+import { StudioModal } from './StudioModal'
+import { usePopoverDismiss } from './usePopoverDismiss'
 import { NumericInput } from '../input/NumericInput'
 import {
+  DEFAULT_GESTURE_WIDTH,
+  DEFAULT_PALETTE_WIDTH,
   clampBottomDockWidth,
   clampSideDockHeight,
 } from '../config/bottomDockLayout'
@@ -291,6 +295,7 @@ export function PreviewWindow({
           <button
             type="button"
             className="mini-button"
+            title={t('previewPanel.collapseAria')}
             aria-label={t('previewPanel.collapseAria')}
             onClick={(e) => {
               e.stopPropagation()
@@ -358,6 +363,7 @@ export function PreviewWindow({
         <button
           type="button"
           className="mini-button"
+          title={t('previewPanel.zoomOutAria')}
           aria-label={t('previewPanel.zoomOutAria')}
           onClick={() => setZoomScale((z) => Math.max(1, z - 1))}
         >
@@ -367,6 +373,7 @@ export function PreviewWindow({
         <button
           type="button"
           className="mini-button"
+          title={t('previewPanel.zoomInAria')}
           aria-label={t('previewPanel.zoomInAria')}
           onClick={() => setZoomScale((z) => Math.min(4, z + 1))}
         >
@@ -386,6 +393,10 @@ export function PreviewWindow({
         <span
           className="resize-corner"
           title={t('floating.extra.dragResizePreviewTitle')}
+          onDoubleClick={(e) => {
+            e.stopPropagation()
+            setSize(176)
+          }}
           onPointerDown={(e) => {
             e.stopPropagation()
             resizeRef.current = { startX: e.clientX, origSize: size }
@@ -510,6 +521,7 @@ export function ReferenceBoard({
             <button
               type="button"
               className="mini-button"
+              title={t('refPanel.hideAria')}
               aria-label={t('refPanel.hideAria')}
               onClick={onClose}
             >
@@ -591,6 +603,10 @@ export function ReferenceBoard({
             <span
               className="resize-corner"
               title={t('floating.extra.dragResizeRefPanelTitle')}
+              onDoubleClick={(e) => {
+                e.stopPropagation()
+                setPanelWidth(236)
+              }}
               onPointerDown={(e) => {
                 e.stopPropagation()
                 managerResizeRef.current = { startX: e.clientX, origWidth: panelWidth }
@@ -671,6 +687,7 @@ export function ReferenceBoard({
             <button
               type="button"
               className="mini-button"
+              title={t('floating.extra.unpinAria', { name: refImg.name })}
               aria-label={t('floating.extra.unpinAria', { name: refImg.name })}
               onClick={(e) => {
                 e.stopPropagation()
@@ -695,6 +712,10 @@ export function ReferenceBoard({
           <span
             className="floating-resize-knob"
             title={t('floating.extra.dragResizeRefTitle')}
+            onDoubleClick={(e) => {
+              e.stopPropagation()
+              onResizePinned(refImg.id, 220)
+            }}
             onPointerDown={(e) => {
               e.stopPropagation()
               resizeRef.current = { id: refImg.id, startX: e.clientX, origWidth: refImg.width }
@@ -832,6 +853,7 @@ export function PalettePanel({
   const [lospecError, setLospecError] = useState<string | null>(null)
   const [reduceTarget, setReduceTarget] = useState(16)
   const hexInputRef = useRef<HTMLInputElement | null>(null)
+  const submenuRef = useRef<HTMLDivElement | null>(null)
   const widthResizeRef = useRef<{ startX: number; origWidth: number; lastWidth: number } | null>(null)
   const heightResizeRef = useRef<{ startY: number; origHeight: number; lastHeight: number } | null>(null)
   const boardGridRef = useRef<HTMLDivElement | null>(null)
@@ -847,6 +869,13 @@ export function PalettePanel({
   const boardDragCleanupRef = useRef<(() => void) | null>(null)
   const latestDragModeRef = useRef(placementDragMode)
   latestDragModeRef.current = placementDragMode
+
+  usePopoverDismiss({
+    open: open && menuMode !== 'none',
+    popoverRef: submenuRef,
+    triggerSelector: '[data-testid="palette-panel"] .head-actions',
+    onClose: () => setMenuMode('none'),
+  })
 
   useEffect(() => {
     return () => {
@@ -1077,6 +1106,8 @@ export function PalettePanel({
               className={`mini-button ${menuMode === 'presets' ? 'active' : ''}`}
               title={t('floating.extra.loadPaletteTitle')}
               aria-label={t('palettePanel.loadAria')}
+              aria-haspopup="true"
+              aria-expanded={menuMode === 'presets'}
               onClick={() => setMenuMode((m) => (m === 'presets' ? 'none' : 'presets'))}
             >
               <Icon name="palette-load" />
@@ -1095,6 +1126,8 @@ export function PalettePanel({
               className={`mini-button ${menuMode === 'more' ? 'active' : ''}`}
               title={t('floating.extra.paletteToolsTitle')}
               aria-label={t('palettePanel.toolsAria')}
+              aria-haspopup="true"
+              aria-expanded={menuMode === 'more'}
               onClick={() => setMenuMode((m) => (m === 'more' ? 'none' : 'more'))}
             >
               <Icon name="more" />
@@ -1126,7 +1159,7 @@ export function PalettePanel({
       </header>
 
       {open && menuMode === 'presets' ? (
-        <div className="palette-submenu">
+        <div ref={submenuRef} tabIndex={-1} className="palette-submenu">
           {Object.entries(PALETTE_PRESETS).map(([name, preset]) => (
             <button
               key={name}
@@ -1201,7 +1234,7 @@ export function PalettePanel({
       ) : null}
 
       {open && menuMode === 'more' ? (
-        <div className="palette-submenu">
+        <div ref={submenuRef} tabIndex={-1} className="palette-submenu">
           <div className="shading-row">
             <span>{t('floating.extra.shadingLabel')}</span>
             {(['off', 'lighten', 'darken'] as const).map((mode) => (
@@ -1565,7 +1598,13 @@ export function PalettePanel({
       {open && onResizeWidth !== undefined && resizeHandleSide !== null ? (
         <div
           className={`panel-width-handle ${resizeHandleSide === 'left' ? 'panel-width-handle-left' : ''}`}
+          data-testid="palette-width-handle"
           title={t('floating.extra.dragResizePaletteTitle')}
+          onDoubleClick={(e) => {
+            e.stopPropagation()
+            onResizeWidth(DEFAULT_PALETTE_WIDTH)
+            onCommitResizeWidth?.(DEFAULT_PALETTE_WIDTH)
+          }}
           onPointerDown={(e) => {
             e.stopPropagation()
             widthResizeRef.current = { startX: e.clientX, origWidth: width, lastWidth: width }
@@ -1598,30 +1637,30 @@ export function PalettePanel({
           }}
         />
       ) : null}
-      {placementModalOpen ? (
+      <StudioModal
+        open={placementModalOpen}
+        onClose={() => setPlacementModalOpen(false)}
+        backdropClassName="modal-backdrop"
+        role="dialog"
+        ariaLabel={t('paletteModal.title')}
+      >
         <div
-          className="modal-backdrop"
-          onClick={() => setPlacementModalOpen(false)}
+          className="modal-dialog bevel-panel palette-placement-dialog"
+          data-testid="palette-placement-modal"
+          onClick={(e) => e.stopPropagation()}
         >
-          <div
-            className="modal-dialog bevel-panel palette-placement-dialog"
-            role="dialog"
-            aria-modal="true"
-            aria-label={t('paletteModal.title')}
-            data-testid="palette-placement-modal"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <header className="dock-head">
-              <span>{t('paletteModal.title')}</span>
-              <button
-                type="button"
-                className="mini-button"
-                aria-label={t('floating.extra.closePlacementAria')}
-                onClick={() => setPlacementModalOpen(false)}
-              >
-                <Icon name="close" />
-              </button>
-            </header>
+          <header className="dock-head">
+            <span>{t('paletteModal.title')}</span>
+            <button
+              type="button"
+              className="mini-button"
+              title={t('floating.extra.closePlacementAria')}
+              aria-label={t('floating.extra.closePlacementAria')}
+              onClick={() => setPlacementModalOpen(false)}
+            >
+              <Icon name="close" />
+            </button>
+          </header>
 
             <div className="palette-placement-body">
               <div className="palette-placement-mode-row">
@@ -1840,8 +1879,7 @@ export function PalettePanel({
               </button>
             </div>
           </div>
-        </div>
-      ) : null}
+      </StudioModal>
     </div>
   )
 }
@@ -2063,6 +2101,11 @@ export function GesturePadPanel({
         <div
           className={`panel-width-handle ${resizeHandleSide === 'left' ? 'panel-width-handle-left' : ''}`}
           title={t('floating.extra.dragResizeGestureTitle')}
+          onDoubleClick={(e) => {
+            e.stopPropagation()
+            onResizeWidth(DEFAULT_GESTURE_WIDTH)
+            onCommitResizeWidth?.(DEFAULT_GESTURE_WIDTH)
+          }}
           onPointerDown={(e) => {
             e.stopPropagation()
             widthResizeRef.current = { startX: e.clientX, origWidth: width, lastWidth: width }
@@ -2147,6 +2190,7 @@ export function SymmetryPanel({
         <button
           type="button"
           className="mini-button"
+          title={t('symmetryPanel.hideAria')}
           aria-label={t('symmetryPanel.hideAria')}
           onClick={onClose}
         >
@@ -2182,6 +2226,7 @@ export function SymmetryPanel({
                 <div className="stepper">
                   <button
                     type="button"
+                    title={t('floating.extra.decSymLinesAria')}
                     aria-label={t('floating.extra.decSymLinesAria')}
                     onClick={() =>
                       onUpdateGroup(group.id, { count: Math.max(1, group.count - 1) })
@@ -2192,6 +2237,7 @@ export function SymmetryPanel({
                   <span className="tabular">{group.count}</span>
                   <button
                     type="button"
+                    title={t('floating.extra.incSymLinesAria')}
                     aria-label={t('floating.extra.incSymLinesAria')}
                     onClick={() =>
                       onUpdateGroup(group.id, { count: Math.min(16, group.count + 1) })
@@ -2247,6 +2293,10 @@ export function SymmetryPanel({
         <span
           className="resize-corner"
           title={t('floating.extra.dragResizeSymTitle')}
+          onDoubleClick={(e) => {
+            e.stopPropagation()
+            setPanelWidth(268)
+          }}
           onPointerDown={(e) => {
             e.stopPropagation()
             symResizeRef.current = { startX: e.clientX, origWidth: panelWidth }

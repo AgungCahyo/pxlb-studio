@@ -1046,4 +1046,10 @@ export const DELTA_NL: Record<DeltaMessageId, string> = {
   'bottomDock.paletteHeight': 'Palet H',
   'bottomDock.timelineHeight': 'Tijdlijn H',
   'bottomDock.timelineWidth': 'Tijdlijn B',
+  'settings.iconPack.noMatch': 'Geen pictogrammen gevonden voor "{query}"',
+  'gallery.noSearchMatch': 'Geen kunstwerken gevonden voor "{query}"',
+  'gallery.noSearchHint': 'Probeer een andere titel of wis het zoekfilter.',
+  'settings.drawing.sectionTools': 'Gereedschappen & streek',
+  'settings.drawing.sectionGestures': 'Gebaren & stylus',
+  'settings.drawing.sectionInput': 'Druk & klembord',
 }

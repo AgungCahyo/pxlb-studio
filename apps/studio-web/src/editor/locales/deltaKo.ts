@@ -1117,4 +1117,10 @@ export const DELTA_KO: Record<DeltaMessageId, string> = {
   'bottomDock.paletteHeight': '팔레트 높이',
   'bottomDock.timelineHeight': '타임라인 높이',
   'bottomDock.timelineWidth': '타임라인 너비',
+  'settings.iconPack.noMatch': '"{query}"과(와) 일치하는 아이콘이 없습니다',
+  'gallery.noSearchMatch': '"{query}"과(와) 일치하는 작품이 없습니다',
+  'gallery.noSearchHint': '다른 제목을 입력하거나 검색 필터를 초기화해 보세요.',
+  'settings.drawing.sectionTools': '도구 및 스트로크',
+  'settings.drawing.sectionGestures': '제스처 및 스타일러스',
+  'settings.drawing.sectionInput': '필압 및 클립보드',
 }

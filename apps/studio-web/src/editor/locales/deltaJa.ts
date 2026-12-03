@@ -1117,4 +1117,10 @@ export const DELTA_JA: Record<DeltaMessageId, string> = {
   'bottomDock.paletteHeight': 'パレット高',
   'bottomDock.timelineHeight': 'タイムライン高',
   'bottomDock.timelineWidth': 'タイムライン幅',
+  'settings.iconPack.noMatch': '"{query}" に一致するアイコンはありません',
+  'gallery.noSearchMatch': '"{query}" に一致する作品はありません',
+  'gallery.noSearchHint': '別のタイトルを試すか、検索フィルターをクリアしてください。',
+  'settings.drawing.sectionTools': 'ツールとストローク',
+  'settings.drawing.sectionGestures': 'ジェスチャーとスタイラス',
+  'settings.drawing.sectionInput': '筆圧とクリップボード',
 }

@@ -193,6 +193,7 @@ export function FloatingToolPanel({
         <button
           type="button"
           className="mini-button tool-panel-close"
+          title={t('panel.closeSpecific', { title })}
           aria-label={t('panel.closeSpecific', { title })}
           onClick={onClose}
         >

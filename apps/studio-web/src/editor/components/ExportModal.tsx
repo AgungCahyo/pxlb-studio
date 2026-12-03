@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import { StudioModal } from './StudioModal'
+import { handleTablistKeyDown } from './tablistKeyboard'
 import type {
   Project3DSettings,
   ThreeDGeneratorKind,
@@ -185,11 +187,13 @@ export function ExportModal({
   )
 
   return (
-    <div
-      className="gallery-backdrop"
-      data-testid="export-modal"
-      onClick={onClose}
-      onPointerDown={(e) => e.stopPropagation()}
+    <StudioModal
+      open={open}
+      onClose={onClose}
+      backdropClassName="gallery-backdrop"
+      backdropTestId="export-modal"
+      role="dialog"
+      ariaLabel={t('export.extra.title', { title: docTitle })}
     >
       <div className="export-dialog bevel-panel" onClick={(e) => e.stopPropagation()}>
         <header className="dock-head">
@@ -198,6 +202,7 @@ export function ExportModal({
           <button
             type="button"
             className="mini-button"
+            title={t('export.close')}
             aria-label={t('export.close')}
             onClick={onClose}
           >
@@ -205,9 +210,27 @@ export function ExportModal({
           </button>
         </header>
 
-        <div className="settings-tabs">
+        <div
+          className="settings-tabs"
+          role="tablist"
+          aria-label={t('export.extra.title', { title: docTitle })}
+          onKeyDown={(e) => {
+            const visibleTabs: ('png' | 'sheet' | 'gif' | 'timelapse' | '3d' | 'backup')[] = [
+              'png',
+              'sheet',
+              'gif',
+              ...(onExportTimelapseVideo !== undefined ? (['timelapse'] as const) : []),
+              ...(onExportGlb !== undefined ? (['3d'] as const) : []),
+              'backup',
+            ]
+            handleTablistKeyDown(e, visibleTabs, tab, setTab)
+          }}
+        >
           <button
             type="button"
+            role="tab"
+            aria-selected={tab === 'png'}
+            tabIndex={tab === 'png' ? 0 : -1}
             className={`settings-tab ${tab === 'png' ? 'active' : ''}`}
             onClick={() => setTab('png')}
           >
@@ -215,6 +238,9 @@ export function ExportModal({
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={tab === 'sheet'}
+            tabIndex={tab === 'sheet' ? 0 : -1}
             className={`settings-tab ${tab === 'sheet' ? 'active' : ''}`}
             onClick={() => setTab('sheet')}
           >
@@ -222,6 +248,9 @@ export function ExportModal({
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={tab === 'gif'}
+            tabIndex={tab === 'gif' ? 0 : -1}
             className={`settings-tab ${tab === 'gif' ? 'active' : ''}`}
             onClick={() => setTab('gif')}
           >
@@ -230,6 +259,9 @@ export function ExportModal({
           {onExportTimelapseVideo !== undefined ? (
             <button
               type="button"
+              role="tab"
+              aria-selected={tab === 'timelapse'}
+              tabIndex={tab === 'timelapse' ? 0 : -1}
               className={`settings-tab ${tab === 'timelapse' ? 'active' : ''}`}
               data-testid="export-tab-timelapse"
               onClick={() => setTab('timelapse')}
@@ -240,6 +272,9 @@ export function ExportModal({
           {onExportGlb !== undefined ? (
             <button
               type="button"
+              role="tab"
+              aria-selected={tab === '3d'}
+              tabIndex={tab === '3d' ? 0 : -1}
               className={`settings-tab ${tab === '3d' ? 'active' : ''}`}
               data-testid="export-tab-3d"
               onClick={() => setTab('3d')}
@@ -249,6 +284,9 @@ export function ExportModal({
           ) : null}
           <button
             type="button"
+            role="tab"
+            aria-selected={tab === 'backup'}
+            tabIndex={tab === 'backup' ? 0 : -1}
             className={`settings-tab ${tab === 'backup' ? 'active' : ''}`}
             onClick={() => setTab('backup')}
           >
@@ -1047,6 +1085,6 @@ export function ExportModal({
           ) : null}
         </div>
       </div>
-    </div>
+    </StudioModal>
   )
 }

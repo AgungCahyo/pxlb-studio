@@ -1,6 +1,8 @@
 import type { PixelColorMode } from '@pxlb/document'
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { Icon } from '../icons'
+import { StudioModal } from './StudioModal'
+import { usePopoverDismiss } from './usePopoverDismiss'
 import { extractDroppedImageFiles } from '../imageDrop'
 import { PALETTE_PRESETS } from '../model'
 import { CANVAS_MIN_EDGE, canvasLimitMessage, canvasSizeWithinLimit, currentMaxCanvasEdge } from '../canvasLimits'
@@ -184,9 +186,18 @@ export function GalleryOverlay({
 
   const openFileRef = useRef<HTMLInputElement | null>(null)
   const galleryWindowRef = useRef<HTMLDivElement | null>(null)
+  const infoPopoverRef = useRef<HTMLDivElement | null>(null)
   const dragSessionRef = useRef<GalleryDragSession | null>(null)
   const dragCleanupRef = useRef<(() => void) | null>(null)
   const suppressClickRef = useRef(false)
+
+  usePopoverDismiss({
+    open: infoProjectId !== null,
+    popoverRef: infoPopoverRef,
+    triggerSelector: '[data-testid^="gallery-info-"]',
+    onClose: () => setInfoProjectId(null),
+    autoFocusContainer: true,
+  })
 
   const requestedFolderId = currentFolderId !== undefined ? currentFolderId : localFolderId
   const resolvedFolderId =
@@ -410,37 +421,34 @@ export function GalleryOverlay({
     dragCleanupRef.current = cleanupListeners
   }
 
-  return (
-    <div
-      className={embedded ? 'gallery-backdrop gallery-embedded' : 'gallery-backdrop'}
-      role={embedded ? 'region' : 'dialog'}
-      aria-label={t('gallery.extra.windowAria')}
-      data-testid="gallery-overlay"
-      onPointerDown={(e) => {
-        if (!embedded) e.stopPropagation()
-      }}
-      onDragOver={(e) => {
-        if (e.dataTransfer.types.includes('Files')) {
-          e.preventDefault()
-          setDropActive(true)
-        }
-      }}
-      onDragLeave={() => setDropActive(false)}
-      onDrop={(e) => {
-        const files = extractDroppedImageFiles(e.dataTransfer)
-        setDropActive(false)
-        if (files.length > 0 && onDropImageFile !== undefined) {
-          e.preventDefault()
-          e.stopPropagation()
-          for (const file of files) {
-            onDropImageFile(file)
-          }
-        }
-      }}
-    >
+  const handleBackdropDragOver = (e: React.DragEvent<HTMLElement>) => {
+    if (e.dataTransfer.types.includes('Files')) {
+      e.preventDefault()
+      setDropActive(true)
+    }
+  }
+
+  const handleBackdropDragLeave = () => setDropActive(false)
+
+  const handleBackdropDrop = (e: React.DragEvent<HTMLElement>) => {
+    const files = extractDroppedImageFiles(e.dataTransfer)
+    setDropActive(false)
+    if (files.length > 0 && onDropImageFile !== undefined) {
+      e.preventDefault()
+      e.stopPropagation()
+      for (const file of files) {
+        onDropImageFile(file)
+      }
+    }
+  }
+
+  const galleryWindow = (
       <div
         ref={galleryWindowRef}
         className={`gallery-window ${dropActive ? 'drop-target-active' : ''}`}
+        onDragOver={handleBackdropDragOver}
+        onDragLeave={handleBackdropDragLeave}
+        onDrop={handleBackdropDrop}
       >
         <header className="gallery-header">
           <div className="gallery-title-row">
@@ -1113,22 +1121,29 @@ export function GalleryOverlay({
           })}
 
           {visibleFolders.length === 0 && filtered.length === 0 ? (
-            <div className="gallery-empty">
-              <p>
-                {showTrash
-                  ? t('gallery.trashEmpty')
-                  : resolvedFolderId !== null
-                    ? t('gallery.emptyFolder')
-                    : t('gallery.empty')}
-              </p>
-              <p className="panel-note">
-                {showTrash
-                  ? t('gallery.extra.trashHint')
-                  : resolvedFolderId !== null
-                    ? t('gallery.extra.folderEmptyHint')
-                    : t('gallery.extra.rootEmptyHint')}
-              </p>
-            </div>
+            search.trim() !== '' ? (
+              <div className="gallery-empty" data-testid="gallery-search-empty-state">
+                <p>{t('gallery.noSearchMatch', { query: search.trim() })}</p>
+                <p className="panel-note">{t('gallery.noSearchHint')}</p>
+              </div>
+            ) : (
+              <div className="gallery-empty">
+                <p>
+                  {showTrash
+                    ? t('gallery.trashEmpty')
+                    : resolvedFolderId !== null
+                      ? t('gallery.emptyFolder')
+                      : t('gallery.empty')}
+                </p>
+                <p className="panel-note">
+                  {showTrash
+                    ? t('gallery.extra.trashHint')
+                    : resolvedFolderId !== null
+                      ? t('gallery.extra.folderEmptyHint')
+                      : t('gallery.extra.rootEmptyHint')}
+                </p>
+              </div>
+            )
           ) : (
             filtered.map((entry) => {
               const isDraggingThis = dragVisual?.kind === 'project' && dragVisual.id === entry.id
@@ -1299,10 +1314,10 @@ export function GalleryOverlay({
         </div>
 
         {infoProjectId !== null ? (
-          <div className="gallery-info-popover bevel-panel" data-testid="gallery-backup-dialog" role="dialog" aria-label={t('gallery.info')}>
+          <div ref={infoPopoverRef} tabIndex={-1} className="gallery-info-popover bevel-panel" data-testid="gallery-backup-dialog" role="dialog" aria-label={t('gallery.info')}>
             <header className="dock-head">
               <span>{t('gallery.info')}</span>
-              <button type="button" className="mini-button" aria-label={t('gallery.closeInfoAria')} onClick={() => setInfoProjectId(null)}>
+              <button type="button" className="mini-button" title={t('gallery.closeInfoAria')} aria-label={t('gallery.closeInfoAria')} onClick={() => setInfoProjectId(null)}>
                 <Icon name="close" />
               </button>
             </header>
@@ -1398,6 +1413,32 @@ export function GalleryOverlay({
           </div>
         ) : null}
       </div>
-    </div>
+  )
+
+  if (embedded) {
+    return (
+      <div
+        className="gallery-backdrop gallery-embedded"
+        role="region"
+        aria-label={t('gallery.extra.windowAria')}
+        data-testid="gallery-overlay"
+      >
+        {galleryWindow}
+      </div>
+    )
+  }
+
+  return (
+    <StudioModal
+      open={open}
+      onClose={onClose}
+      dismissOnBackdrop={false}
+      backdropClassName="gallery-backdrop"
+      backdropTestId="gallery-overlay"
+      role="dialog"
+      ariaLabel={t('gallery.extra.windowAria')}
+    >
+      {galleryWindow}
+    </StudioModal>
   )
 }

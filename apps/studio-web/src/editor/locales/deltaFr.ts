@@ -1046,4 +1046,10 @@ export const DELTA_FR: Record<DeltaMessageId, string> = {
   'bottomDock.paletteHeight': 'Palette H',
   'bottomDock.timelineHeight': 'Chrono H',
   'bottomDock.timelineWidth': 'Chrono L',
+  'settings.iconPack.noMatch': 'Aucune icône pour « {query} »',
+  'gallery.noSearchMatch': 'Aucune œuvre pour « {query} »',
+  'gallery.noSearchHint': 'Essayez un autre titre ou effacez le filtre de recherche.',
+  'settings.drawing.sectionTools': 'Outils et trait',
+  'settings.drawing.sectionGestures': 'Gestes et stylet',
+  'settings.drawing.sectionInput': 'Pression et presse-papiers',
 }

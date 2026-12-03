@@ -1117,4 +1117,10 @@ export const DELTA_TH: Record<DeltaMessageId, string> = {
   'bottomDock.paletteHeight': 'สูงจานสี',
   'bottomDock.timelineHeight': 'สูงไทม์ไลน์',
   'bottomDock.timelineWidth': 'กว้างไทม์ไลน์',
+  'settings.iconPack.noMatch': 'ไม่พบไอคอนที่ตรงกับ "{query}"',
+  'gallery.noSearchMatch': 'ไม่พบผลงานที่ตรงกับ "{query}"',
+  'gallery.noSearchHint': 'ลองค้นหาด้วยชื่ออื่นหรือล้างตัวกรองค้นหา',
+  'settings.drawing.sectionTools': 'เครื่องมือและเส้นวาด',
+  'settings.drawing.sectionGestures': 'ท่าทางและสไตลัส',
+  'settings.drawing.sectionInput': 'แรงกดและคลิปบอร์ด',
 }
