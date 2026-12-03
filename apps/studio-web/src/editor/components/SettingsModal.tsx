@@ -58,6 +58,8 @@ import {
   type BottomDockGap,
   type BottomDockPanelId,
   type BottomDockRowPlacement,
+  type WorkspaceLayoutProfile,
+  type WorkspaceProfileId,
 } from '../config/bottomDockLayout'
 import { downloadBlob } from '../export'
 import { ICON_NAMES, Icon } from '../icons'
@@ -183,11 +185,17 @@ export interface WorkspacePreferences {
   readonly paletteDockHeight?: number | null
   readonly timelineDockHeight?: number
   readonly timelineDockHeightCustomized?: boolean
+  readonly workspaceProfilesVersion?: number
+  readonly workspaceProfiles?: {
+    readonly '2d'?: WorkspaceLayoutProfile
+    readonly '3d'?: WorkspaceLayoutProfile
+  }
 }
 
 interface SettingsModalProps {
   readonly open: boolean
   readonly prefs: WorkspacePreferences
+  readonly activeProfileId?: WorkspaceProfileId
   readonly customIcons?: CustomIconMap
   readonly customUiFont?: CustomUiFont | null
   readonly colorMode?: PixelColorMode
@@ -243,6 +251,7 @@ interface SettingsModalProps {
 export function SettingsModal({
   open,
   prefs,
+  activeProfileId = '2d',
   customIcons = {},
   customUiFont = null,
   colorMode = 'indexed8',
@@ -1014,6 +1023,11 @@ export function SettingsModal({
                     <div className="bottom-dock-customizer-head">
                       <span className="bottom-dock-customizer-title">
                         {t('bottomDock.sectionTitle')}
+                      </span>
+                      <span className="workspace-profile-tag" data-testid="settings-active-profile-tag">
+                        {activeProfileId === '3d'
+                          ? t('panelManager.profile3d')
+                          : t('panelManager.profile2d')}
                       </span>
                       {activePreset === 'custom' ? (
                         <span className="bottom-dock-custom-tag" data-testid="bottom-dock-custom-tag">

@@ -1,5 +1,33 @@
 export type BottomDockPanelId = 'gesture' | 'palette' | 'timeline'
 
+export type WorkspacePanelId = BottomDockPanelId | 'reference'
+
+export type WorkspaceProfileId = '2d' | '3d'
+
+export type WorkspaceViewMode = '2d' | '3d' | 'split'
+
+export const WORKSPACE_PROFILES_VERSION = 2
+
+export const WORKSPACE_PANEL_IDS: readonly WorkspacePanelId[] = [
+  'gesture',
+  'palette',
+  'timeline',
+  'reference',
+]
+
+export interface WorkspacePanelVisibility {
+  readonly gesture: boolean
+  readonly palette: boolean
+  readonly timeline: boolean
+  readonly reference: boolean
+}
+
+export interface WorkspacePanelCollapsed {
+  readonly gesture: boolean
+  readonly palette: boolean
+  readonly timeline: boolean
+}
+
 export type BottomDockAlignment = 'between-rails' | 'full-width' | 'centered'
 
 export type BottomDockRowPlacement = 'bottom-row' | 'top-row'
@@ -27,6 +55,28 @@ export interface BottomDockLayoutPrefsSlice {
   readonly paletteDockHeight?: number | null
   readonly timelineDockHeight?: number
   readonly timelineDockHeightCustomized?: boolean
+}
+
+export interface WorkspaceLayoutProfile {
+  readonly visiblePanels: WorkspacePanelVisibility
+  readonly collapsedPanels: WorkspacePanelCollapsed
+  readonly previewOpen: boolean | null
+  readonly contextOpen: boolean
+  readonly layerPanelPosition: 'bottom' | 'left' | 'right'
+  readonly layerOnlyPanel: boolean
+  readonly expandedWidthTimeline: boolean
+  readonly sideDockWidth: number
+  readonly bottomDockOrder: readonly BottomDockPanelId[]
+  readonly bottomDockAlignment: BottomDockAlignment
+  readonly bottomDockGap: BottomDockGap
+  readonly timelineRowPlacement: BottomDockRowPlacement
+  readonly gestureDockWidth: number
+  readonly paletteDockWidth: number
+  readonly timelineDockWidth: number
+  readonly gestureDockHeight: number | null
+  readonly paletteDockHeight: number | null
+  readonly timelineDockHeight: number
+  readonly timelineDockHeightCustomized: boolean
 }
 
 export const ALL_BOTTOM_DOCK_PANELS: readonly BottomDockPanelId[] = [
@@ -57,6 +107,10 @@ export const TIMELINE_WIDTH_MIN = 260
 export const TIMELINE_WIDTH_MAX = 760
 export const DEFAULT_TIMELINE_WIDTH = 460
 
+export const SIDE_DOCK_WIDTH_MIN = 200
+export const SIDE_DOCK_WIDTH_MAX = 480
+export const DEFAULT_SIDE_DOCK_WIDTH = 296
+
 export const SIDE_DOCK_HEIGHT_MIN = 96
 export const SIDE_DOCK_HEIGHT_MAX = 360
 export const DEFAULT_SIDE_DOCK_HEIGHT = 148
@@ -76,6 +130,11 @@ export function clampBottomDockWidth(panelId: BottomDockPanelId, value: number):
   return Math.max(TIMELINE_WIDTH_MIN, Math.min(TIMELINE_WIDTH_MAX, safe))
 }
 
+export function clampSideDockWidth(value: number): number {
+  const safe = Number.isFinite(value) ? Math.round(value) : DEFAULT_SIDE_DOCK_WIDTH
+  return Math.max(SIDE_DOCK_WIDTH_MIN, Math.min(SIDE_DOCK_WIDTH_MAX, safe))
+}
+
 export function clampSideDockHeight(value: number): number {
   const safe = Number.isFinite(value) ? Math.round(value) : DEFAULT_SIDE_DOCK_HEIGHT
   return Math.max(SIDE_DOCK_HEIGHT_MIN, Math.min(SIDE_DOCK_HEIGHT_MAX, safe))
@@ -84,6 +143,184 @@ export function clampSideDockHeight(value: number): number {
 export function clampTimelineDockHeight(value: number): number {
   const safe = Number.isFinite(value) ? Math.round(value) : DEFAULT_TIMELINE_HEIGHT
   return Math.max(TIMELINE_HEIGHT_MIN, Math.min(TIMELINE_HEIGHT_MAX, safe))
+}
+
+export function resolveWorkspaceProfileId(activeView: WorkspaceViewMode): WorkspaceProfileId {
+  return activeView === '3d' ? '3d' : '2d'
+}
+
+export function createDefaultWorkspaceProfile(
+  profileId: WorkspaceProfileId,
+): WorkspaceLayoutProfile {
+  const is3d = profileId === '3d'
+  return {
+    visiblePanels: {
+      gesture: !is3d,
+      palette: !is3d,
+      timeline: !is3d,
+      reference: false,
+    },
+    collapsedPanels: {
+      gesture: false,
+      palette: false,
+      timeline: false,
+    },
+    previewOpen: is3d ? false : null,
+    contextOpen: !is3d,
+    layerPanelPosition: 'bottom',
+    layerOnlyPanel: false,
+    expandedWidthTimeline: false,
+    sideDockWidth: DEFAULT_SIDE_DOCK_WIDTH,
+    bottomDockOrder: [...DEFAULT_BOTTOM_DOCK_ORDER],
+    bottomDockAlignment: DEFAULT_BOTTOM_DOCK_ALIGNMENT,
+    bottomDockGap: DEFAULT_BOTTOM_DOCK_GAP,
+    timelineRowPlacement: DEFAULT_TIMELINE_ROW_PLACEMENT,
+    gestureDockWidth: DEFAULT_GESTURE_WIDTH,
+    paletteDockWidth: DEFAULT_PALETTE_WIDTH,
+    timelineDockWidth: DEFAULT_TIMELINE_WIDTH,
+    gestureDockHeight: null,
+    paletteDockHeight: null,
+    timelineDockHeight: DEFAULT_TIMELINE_HEIGHT,
+    timelineDockHeightCustomized: false,
+  }
+}
+
+export function normalizeWorkspaceLayoutProfile(
+  value: unknown,
+  profileId: WorkspaceProfileId,
+): WorkspaceLayoutProfile {
+  const defaults = createDefaultWorkspaceProfile(profileId)
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return defaults
+  }
+  const raw = value as Record<string, unknown>
+  const rawVis =
+    typeof raw.visiblePanels === 'object' && raw.visiblePanels !== null && !Array.isArray(raw.visiblePanels)
+      ? (raw.visiblePanels as Record<string, unknown>)
+      : {}
+  const rawCol =
+    typeof raw.collapsedPanels === 'object' && raw.collapsedPanels !== null && !Array.isArray(raw.collapsedPanels)
+      ? (raw.collapsedPanels as Record<string, unknown>)
+      : {}
+
+  const layerPanelPosition =
+    raw.layerPanelPosition === 'left' ||
+    raw.layerPanelPosition === 'right' ||
+    raw.layerPanelPosition === 'bottom'
+      ? raw.layerPanelPosition
+      : defaults.layerPanelPosition
+
+  const gestureDockHeight =
+    raw.gestureDockHeight === null
+      ? null
+      : typeof raw.gestureDockHeight === 'number'
+        ? clampSideDockHeight(raw.gestureDockHeight)
+        : defaults.gestureDockHeight
+
+  const paletteDockHeight =
+    raw.paletteDockHeight === null
+      ? null
+      : typeof raw.paletteDockHeight === 'number'
+        ? clampSideDockHeight(raw.paletteDockHeight)
+        : defaults.paletteDockHeight
+
+  const previewOpen =
+    raw.previewOpen === null || typeof raw.previewOpen === 'boolean'
+      ? raw.previewOpen
+      : defaults.previewOpen
+
+  return {
+    visiblePanels: {
+      gesture:
+        typeof rawVis.gesture === 'boolean' ? rawVis.gesture : defaults.visiblePanels.gesture,
+      palette:
+        typeof rawVis.palette === 'boolean' ? rawVis.palette : defaults.visiblePanels.palette,
+      timeline:
+        typeof rawVis.timeline === 'boolean' ? rawVis.timeline : defaults.visiblePanels.timeline,
+      reference:
+        typeof rawVis.reference === 'boolean' ? rawVis.reference : defaults.visiblePanels.reference,
+    },
+    collapsedPanels: {
+      gesture:
+        typeof rawCol.gesture === 'boolean' ? rawCol.gesture : defaults.collapsedPanels.gesture,
+      palette:
+        typeof rawCol.palette === 'boolean' ? rawCol.palette : defaults.collapsedPanels.palette,
+      timeline:
+        typeof rawCol.timeline === 'boolean' ? rawCol.timeline : defaults.collapsedPanels.timeline,
+    },
+    previewOpen,
+    contextOpen: typeof raw.contextOpen === 'boolean' ? raw.contextOpen : defaults.contextOpen,
+    layerPanelPosition,
+    layerOnlyPanel:
+      typeof raw.layerOnlyPanel === 'boolean' ? raw.layerOnlyPanel : defaults.layerOnlyPanel,
+    expandedWidthTimeline:
+      typeof raw.expandedWidthTimeline === 'boolean'
+        ? raw.expandedWidthTimeline
+        : defaults.expandedWidthTimeline,
+    sideDockWidth:
+      typeof raw.sideDockWidth === 'number'
+        ? clampSideDockWidth(raw.sideDockWidth)
+        : defaults.sideDockWidth,
+    bottomDockOrder: normalizeBottomDockOrder(raw.bottomDockOrder),
+    bottomDockAlignment: normalizeBottomDockAlignment(raw.bottomDockAlignment),
+    bottomDockGap: normalizeBottomDockGap(raw.bottomDockGap),
+    timelineRowPlacement: normalizeTimelineRowPlacement(raw.timelineRowPlacement),
+    gestureDockWidth:
+      typeof raw.gestureDockWidth === 'number'
+        ? clampBottomDockWidth('gesture', raw.gestureDockWidth)
+        : defaults.gestureDockWidth,
+    paletteDockWidth:
+      typeof raw.paletteDockWidth === 'number'
+        ? clampBottomDockWidth('palette', raw.paletteDockWidth)
+        : defaults.paletteDockWidth,
+    timelineDockWidth:
+      typeof raw.timelineDockWidth === 'number'
+        ? clampBottomDockWidth('timeline', raw.timelineDockWidth)
+        : defaults.timelineDockWidth,
+    gestureDockHeight,
+    paletteDockHeight,
+    timelineDockHeight:
+      typeof raw.timelineDockHeight === 'number'
+        ? clampTimelineDockHeight(raw.timelineDockHeight)
+        : defaults.timelineDockHeight,
+    timelineDockHeightCustomized:
+      typeof raw.timelineDockHeightCustomized === 'boolean'
+        ? raw.timelineDockHeightCustomized
+        : defaults.timelineDockHeightCustomized,
+  }
+}
+
+export function workspaceLayoutProfilesEqual(
+  a: WorkspaceLayoutProfile | undefined,
+  b: WorkspaceLayoutProfile,
+): boolean {
+  if (!a) return false
+  return (
+    a.visiblePanels.gesture === b.visiblePanels.gesture &&
+    a.visiblePanels.palette === b.visiblePanels.palette &&
+    a.visiblePanels.timeline === b.visiblePanels.timeline &&
+    a.visiblePanels.reference === b.visiblePanels.reference &&
+    a.collapsedPanels.gesture === b.collapsedPanels.gesture &&
+    a.collapsedPanels.palette === b.collapsedPanels.palette &&
+    a.collapsedPanels.timeline === b.collapsedPanels.timeline &&
+    a.previewOpen === b.previewOpen &&
+    a.contextOpen === b.contextOpen &&
+    a.layerPanelPosition === b.layerPanelPosition &&
+    a.layerOnlyPanel === b.layerOnlyPanel &&
+    a.expandedWidthTimeline === b.expandedWidthTimeline &&
+    a.sideDockWidth === b.sideDockWidth &&
+    bottomDockOrdersEqual(a.bottomDockOrder, b.bottomDockOrder) &&
+    a.bottomDockAlignment === b.bottomDockAlignment &&
+    a.bottomDockGap === b.bottomDockGap &&
+    a.timelineRowPlacement === b.timelineRowPlacement &&
+    a.gestureDockWidth === b.gestureDockWidth &&
+    a.paletteDockWidth === b.paletteDockWidth &&
+    a.timelineDockWidth === b.timelineDockWidth &&
+    a.gestureDockHeight === b.gestureDockHeight &&
+    a.paletteDockHeight === b.paletteDockHeight &&
+    a.timelineDockHeight === b.timelineDockHeight &&
+    a.timelineDockHeightCustomized === b.timelineDockHeightCustomized
+  )
 }
 
 export function normalizeBottomDockOrder(value: unknown): BottomDockPanelId[] {
@@ -170,18 +407,36 @@ export function moveBottomDockPanelByStep(
   return next
 }
 
+export function getVisibleBottomDockPanels(
+  order: readonly BottomDockPanelId[],
+  visiblePanels: Partial<Record<BottomDockPanelId, boolean>> | undefined,
+  layerDockPosition: 'bottom' | 'left' | 'right',
+): BottomDockPanelId[] {
+  const normalized = normalizeBottomDockOrder(order)
+  const isVisible = (id: BottomDockPanelId): boolean =>
+    visiblePanels === undefined ? true : visiblePanels[id] !== false
+  return normalized.filter((id) =>
+    id === 'timeline' ? layerDockPosition === 'bottom' && isVisible('timeline') : isVisible(id),
+  )
+}
+
 export function resolveBottomDockGridColumns({
   order,
   layerDockPosition,
   expandedWidthTimeline,
   alignment,
+  visiblePanels,
 }: {
   readonly order: readonly BottomDockPanelId[]
   readonly layerDockPosition: 'bottom' | 'left' | 'right'
   readonly expandedWidthTimeline: boolean
   readonly alignment: BottomDockAlignment
+  readonly visiblePanels?: Partial<Record<BottomDockPanelId, boolean>>
 }): string {
   const normalized = normalizeBottomDockOrder(order)
+  const isVisible = (id: BottomDockPanelId): boolean =>
+    visiblePanels === undefined ? true : visiblePanels[id] !== false
+
   const trackFor = (panelId: BottomDockPanelId): string => {
     if (panelId === 'gesture') return 'minmax(0, var(--gesture-width, 148px))'
     if (panelId === 'palette') return 'minmax(0, var(--palette-width, 248px))'
@@ -190,20 +445,24 @@ export function resolveBottomDockGridColumns({
       : 'minmax(0, 1fr)'
   }
 
-  if (layerDockPosition !== 'bottom') {
-    const rowPanels = normalized.filter((id) => id !== 'timeline')
+  if (layerDockPosition !== 'bottom' || !isVisible('timeline')) {
+    const rowPanels = normalized.filter((id) => id !== 'timeline' && isVisible(id))
     return rowPanels.map(trackFor).join(' ')
   }
 
   if (expandedWidthTimeline) {
-    const rowPanels = normalized.filter((id) => id !== 'timeline')
+    const rowPanels = normalized.filter((id) => id !== 'timeline' && isVisible(id))
+    if (rowPanels.length === 0) {
+      return 'minmax(0, 1fr)'
+    }
     if (alignment === 'centered') {
       return rowPanels.map(trackFor).join(' ')
     }
     return [...rowPanels.map(trackFor), 'minmax(0, 1fr)'].join(' ')
   }
 
-  return normalized.map(trackFor).join(' ')
+  const visibleRowPanels = normalized.filter((id) => isVisible(id))
+  return visibleRowPanels.map(trackFor).join(' ')
 }
 
 export function resolveWidthResizeHandleSide(
@@ -213,20 +472,28 @@ export function resolveWidthResizeHandleSide(
   leftHanded: boolean,
   expandedWidthTimeline: boolean,
   alignment: BottomDockAlignment = 'between-rails',
+  visiblePanels?: Partial<Record<BottomDockPanelId, boolean>>,
 ): 'left' | 'right' | null {
   const normalized = normalizeBottomDockOrder(order)
+  const isVisible = (id: BottomDockPanelId): boolean =>
+    visiblePanels === undefined ? true : visiblePanels[id] !== false
+  const visibleBottom = normalized.filter((id) =>
+    id === 'timeline' ? layerDockPosition === 'bottom' && isVisible('timeline') : isVisible(id),
+  )
+  const hasVisibleBottomTimeline = visibleBottom.includes('timeline')
+
   let physicalSide: 'left' | 'right'
 
   if (panelId === 'timeline') {
-    if (layerDockPosition !== 'bottom' || expandedWidthTimeline || alignment !== 'centered') {
+    if (!hasVisibleBottomTimeline || expandedWidthTimeline || alignment !== 'centered') {
       return null
     }
     physicalSide = 'right'
-  } else if (layerDockPosition !== 'bottom' || expandedWidthTimeline) {
+  } else if (!hasVisibleBottomTimeline || expandedWidthTimeline) {
     physicalSide = 'right'
   } else {
-    const timelineIdx = normalized.indexOf('timeline')
-    const panelIdx = normalized.indexOf(panelId)
+    const timelineIdx = visibleBottom.indexOf('timeline')
+    const panelIdx = visibleBottom.indexOf(panelId)
     physicalSide = panelIdx < timelineIdx ? 'right' : 'left'
   }
 
@@ -238,12 +505,17 @@ export function resolveMobileDockOrders(
   order: readonly BottomDockPanelId[],
   expandedWidthTimeline: boolean,
   rowPlacement: BottomDockRowPlacement,
+  visiblePanels?: Partial<Record<BottomDockPanelId, boolean>>,
 ): Record<BottomDockPanelId, number> {
   const normalized = normalizeBottomDockOrder(order)
-  const nonTimeline = normalized.filter((id) => id !== 'timeline')
-  const timelineFirst = expandedWidthTimeline ? rowPlacement === 'top-row' : normalized[0] === 'timeline'
-  const gestureRank = nonTimeline.indexOf('gesture') + 1
-  const paletteRank = nonTimeline.indexOf('palette') + 1
+  const isVisible = (id: BottomDockPanelId): boolean =>
+    visiblePanels === undefined ? true : visiblePanels[id] !== false
+  const nonTimeline = normalized.filter((id) => id !== 'timeline' && isVisible(id))
+  const timelineFirst = expandedWidthTimeline
+    ? rowPlacement === 'top-row'
+    : normalized.find((id) => isVisible(id)) === 'timeline'
+  const gestureRank = Math.max(1, nonTimeline.indexOf('gesture') + 1)
+  const paletteRank = Math.max(1, nonTimeline.indexOf('palette') + 1)
   return {
     gesture: timelineFirst ? gestureRank + 1 : gestureRank,
     palette: timelineFirst ? paletteRank + 1 : paletteRank,

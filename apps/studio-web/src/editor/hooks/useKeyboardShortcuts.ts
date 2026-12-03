@@ -125,6 +125,7 @@ export interface UseKeyboardShortcutsParams {
   readonly setShortcutsReferenceOpen?: Dispatch<SetStateAction<boolean>>
   readonly setColorPickerOpen: Dispatch<SetStateAction<boolean>>
   readonly setMoreToolsOpen: Dispatch<SetStateAction<boolean>>
+  readonly setPanelsManagerOpen?: Dispatch<SetStateAction<boolean>>
   readonly setZoomMenuOpen: Dispatch<SetStateAction<boolean>>
   readonly setBookmarkPopover: Dispatch<SetStateAction<'size' | 'opacity' | null>>
   readonly setSizeBoardOpen: Dispatch<SetStateAction<boolean>>
@@ -222,6 +223,7 @@ export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
         current.setShortcutsReferenceOpen?.(false)
         current.setColorPickerOpen(false)
         current.setMoreToolsOpen(false)
+        current.setPanelsManagerOpen?.(false)
         current.setZoomMenuOpen(false)
         current.setBookmarkPopover(null)
         current.setSizeBoardOpen(false)

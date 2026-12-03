@@ -67,6 +67,7 @@ interface TimelinePanelProps {
   readonly onResizeCenteredWidth?: (width: number) => void
   readonly onCommitResizeCenteredWidth?: (width: number) => void
   readonly onResizeSideWidth?: (width: number) => void
+  readonly onCommitResizeSideWidth?: (width: number) => void
   readonly onToggleOpen: () => void
   readonly onSelectLayer: (layerId: Id) => void
   readonly onToggleLayerVisibility: (layerIds: readonly Id[]) => void
@@ -312,6 +313,7 @@ export function TimelinePanel({
   onResizeCenteredWidth,
   onCommitResizeCenteredWidth,
   onResizeSideWidth,
+  onCommitResizeSideWidth,
   onToggleOpen,
   onSelectLayer,
   onToggleLayerVisibility,
@@ -416,7 +418,7 @@ export function TimelinePanel({
   const lastFrameDragEndedAtRef = useRef(0)
   const heightResizeRef = useRef<{ startY: number; origHeight: number; lastHeight: number } | null>(null)
   const centeredWidthResizeRef = useRef<{ startX: number; origWidth: number; lastWidth: number } | null>(null)
-  const widthResizeRef = useRef<{ startX: number; origWidth: number } | null>(null)
+  const widthResizeRef = useRef<{ startX: number; origWidth: number; lastWidth: number } | null>(null)
   const rowDragRef = useRef<{
     pointerId: number
     layerId: Id
@@ -1125,9 +1127,11 @@ export function TimelinePanel({
             e.stopPropagation()
             const panelWidth =
               e.currentTarget.closest('.layers-panel')?.getBoundingClientRect().width ?? 0
+            const baseWidth = panelWidth > 0 ? panelWidth : sideWidth
             widthResizeRef.current = {
               startX: e.clientX,
-              origWidth: panelWidth > 0 ? panelWidth : sideWidth,
+              origWidth: baseWidth,
+              lastWidth: baseWidth,
             }
             e.currentTarget.setPointerCapture(e.pointerId)
           }}
@@ -1135,12 +1139,15 @@ export function TimelinePanel({
             if (widthResizeRef.current === null) return
             const rawDelta = e.clientX - widthResizeRef.current.startX
             const delta = dockPosition === 'left' ? rawDelta : -rawDelta
-            onResizeSideWidth(
-              Math.max(220, Math.min(460, Math.round(widthResizeRef.current.origWidth + delta))),
-            )
+            const nextWidth = Math.max(200, Math.min(480, Math.round(widthResizeRef.current.origWidth + delta)))
+            widthResizeRef.current.lastWidth = nextWidth
+            onResizeSideWidth(nextWidth)
           }}
           onPointerUp={(e) => {
-            widthResizeRef.current = null
+            if (widthResizeRef.current !== null) {
+              onCommitResizeSideWidth?.(widthResizeRef.current.lastWidth)
+              widthResizeRef.current = null
+            }
             if (e.currentTarget.hasPointerCapture(e.pointerId)) {
               e.currentTarget.releasePointerCapture(e.pointerId)
             }
@@ -1155,7 +1162,9 @@ export function TimelinePanel({
             e.stopPropagation()
             const currentWidth =
               e.currentTarget.closest('.layers-panel')?.getBoundingClientRect().width ?? sideWidth
-            onResizeSideWidth(currentWidth >= 340 ? 296 : 380)
+            const nextWidth = currentWidth >= 340 ? 296 : 380
+            onResizeSideWidth(nextWidth)
+            onCommitResizeSideWidth?.(nextWidth)
           }}
         />
       ) : null}

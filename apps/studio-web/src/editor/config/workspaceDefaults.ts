@@ -35,14 +35,20 @@ import { normalizeUiFontMode } from '../customFont'
 import { normalizeTimelapseEnabled } from '../timelapseStorage'
 import { normalizeStorageLocation } from '../storage/storageContracts'
 import {
+  WORKSPACE_PROFILES_VERSION,
   bottomDockOrdersEqual,
   clampBottomDockWidth,
   clampSideDockHeight,
   clampTimelineDockHeight,
+  createDefaultWorkspaceProfile,
   normalizeBottomDockAlignment,
   normalizeBottomDockGap,
   normalizeBottomDockOrder,
   normalizeTimelineRowPlacement,
+  normalizeWorkspaceLayoutProfile,
+  workspaceLayoutProfilesEqual,
+  type WorkspaceLayoutProfile,
+  type WorkspaceProfileId,
 } from './bottomDockLayout'
 import type { IconName } from '../icons'
 import type {
@@ -395,7 +401,60 @@ export function normalizeWorkspacePrefs(prefs: WorkspacePreferences): WorkspaceP
     (Object.keys(normalizedShortcuts) as ShortcutActionId[]).every(
       (k) => normalizedShortcuts[k] === currentShortcuts[k],
     )
+  const rawProfiles = prefs.workspaceProfiles
+  const hasProfiles =
+    typeof rawProfiles === 'object' &&
+    rawProfiles !== null &&
+    !Array.isArray(rawProfiles) &&
+    prefs.workspaceProfilesVersion === WORKSPACE_PROFILES_VERSION
+
+  let normalized2d: WorkspaceLayoutProfile
+  if (hasProfiles && rawProfiles['2d']) {
+    normalized2d = normalizeWorkspaceLayoutProfile(rawProfiles['2d'], '2d')
+  } else {
+    const base2d = createDefaultWorkspaceProfile('2d')
+    normalized2d = {
+      ...base2d,
+      layerPanelPosition: normalizedPos,
+      layerOnlyPanel: normalizedLayerOnly,
+      expandedWidthTimeline: normalizedExpandedWidth,
+      bottomDockOrder: normalizedBottomOrder ?? base2d.bottomDockOrder,
+      bottomDockAlignment: normalizedBottomAlignment ?? base2d.bottomDockAlignment,
+      bottomDockGap: normalizedBottomGap ?? base2d.bottomDockGap,
+      timelineRowPlacement: normalizedTimelineRow ?? base2d.timelineRowPlacement,
+      gestureDockWidth: normalizedGestureWidth ?? base2d.gestureDockWidth,
+      paletteDockWidth: normalizedPaletteWidth ?? base2d.paletteDockWidth,
+      timelineDockWidth: normalizedTimelineWidth ?? base2d.timelineDockWidth,
+      gestureDockHeight:
+        prefs.gestureDockHeight === null
+          ? null
+          : (normalizedGestureHeight ?? base2d.gestureDockHeight),
+      paletteDockHeight:
+        prefs.paletteDockHeight === null
+          ? null
+          : (normalizedPaletteHeight ?? base2d.paletteDockHeight),
+      timelineDockHeight: normalizedTimelineHeight ?? base2d.timelineDockHeight,
+      timelineDockHeightCustomized:
+        typeof prefs.timelineDockHeightCustomized === 'boolean'
+          ? prefs.timelineDockHeightCustomized
+          : base2d.timelineDockHeightCustomized,
+    }
+  }
+
+  const normalized3d =
+    hasProfiles && rawProfiles['3d']
+      ? normalizeWorkspaceLayoutProfile(rawProfiles['3d'], '3d')
+      : createDefaultWorkspaceProfile('3d')
+
+  const sameProfiles =
+    hasProfiles &&
+    rawProfiles['2d'] !== undefined &&
+    workspaceLayoutProfilesEqual(rawProfiles['2d'], normalized2d) &&
+    rawProfiles['3d'] !== undefined &&
+    workspaceLayoutProfilesEqual(rawProfiles['3d'], normalized3d)
+
   if (
+    sameProfiles &&
     normalizedPos === prefs.layerPanelPosition &&
     normalizedLayerOnly === prefs.layerOnlyPanel &&
     normalizedExpandedWidth === prefs.expandedWidthTimeline &&
@@ -468,6 +527,182 @@ export function normalizeWorkspacePrefs(prefs: WorkspacePreferences): WorkspaceP
     backupIntervalMinutes: normalizedBackupInterval,
     backupMaxCount: normalizedBackupCount,
     backupDestination: normalizedBackupDestination,
+    workspaceProfilesVersion: WORKSPACE_PROFILES_VERSION,
+    workspaceProfiles: {
+      '2d': normalized2d,
+      '3d': normalized3d,
+    },
+  }
+}
+
+export function resolveWorkspaceProfile(
+  prefs: WorkspacePreferences,
+  profileId: WorkspaceProfileId,
+): WorkspaceLayoutProfile {
+  const existing = prefs.workspaceProfiles?.[profileId]
+  if (existing) {
+    return normalizeWorkspaceLayoutProfile(existing, profileId)
+  }
+  return createDefaultWorkspaceProfile(profileId)
+}
+
+export function updateWorkspaceProfileInPrefs(
+  prefs: WorkspacePreferences,
+  profileId: WorkspaceProfileId,
+  updater: (profile: WorkspaceLayoutProfile) => WorkspaceLayoutProfile,
+): WorkspacePreferences {
+  const currentProfile = resolveWorkspaceProfile(prefs, profileId)
+  const nextProfile = normalizeWorkspaceLayoutProfile(updater(currentProfile), profileId)
+  if (
+    workspaceLayoutProfilesEqual(currentProfile, nextProfile) &&
+    prefs.workspaceProfiles?.[profileId] &&
+    prefs.workspaceProfilesVersion === WORKSPACE_PROFILES_VERSION
+  ) {
+    return prefs
+  }
+  const profiles = {
+    ...prefs.workspaceProfiles,
+    [profileId]: nextProfile,
+    ...(prefs.workspaceProfiles?.['2d'] === undefined && profileId !== '2d'
+      ? { '2d': resolveWorkspaceProfile(prefs, '2d') }
+      : {}),
+    ...(prefs.workspaceProfiles?.['3d'] === undefined && profileId !== '3d'
+      ? { '3d': resolveWorkspaceProfile(prefs, '3d') }
+      : {}),
+  }
+  const is2d = profileId === '2d'
+  return {
+    ...prefs,
+    workspaceProfilesVersion: WORKSPACE_PROFILES_VERSION,
+    workspaceProfiles: profiles,
+    ...(is2d
+      ? {
+          layerPanelPosition: nextProfile.layerPanelPosition,
+          layerOnlyPanel: nextProfile.layerOnlyPanel,
+          expandedWidthTimeline: nextProfile.expandedWidthTimeline,
+          bottomDockOrder: nextProfile.bottomDockOrder,
+          bottomDockAlignment: nextProfile.bottomDockAlignment,
+          bottomDockGap: nextProfile.bottomDockGap,
+          timelineRowPlacement: nextProfile.timelineRowPlacement,
+          gestureDockWidth: nextProfile.gestureDockWidth,
+          paletteDockWidth: nextProfile.paletteDockWidth,
+          timelineDockWidth: nextProfile.timelineDockWidth,
+          gestureDockHeight: nextProfile.gestureDockHeight,
+          paletteDockHeight: nextProfile.paletteDockHeight,
+          timelineDockHeight: nextProfile.timelineDockHeight,
+          timelineDockHeightCustomized: nextProfile.timelineDockHeightCustomized,
+        }
+      : {}),
+  }
+}
+
+export function patchWorkspaceProfileInPrefs(
+  prefs: WorkspacePreferences,
+  profileId: WorkspaceProfileId,
+  patch: Partial<WorkspaceLayoutProfile> & Partial<WorkspacePreferences>,
+): WorkspacePreferences {
+  const profileKeys: (keyof WorkspaceLayoutProfile)[] = [
+    'visiblePanels',
+    'collapsedPanels',
+    'previewOpen',
+    'contextOpen',
+    'layerPanelPosition',
+    'layerOnlyPanel',
+    'expandedWidthTimeline',
+    'sideDockWidth',
+    'bottomDockOrder',
+    'bottomDockAlignment',
+    'bottomDockGap',
+    'timelineRowPlacement',
+    'gestureDockWidth',
+    'paletteDockWidth',
+    'timelineDockWidth',
+    'gestureDockHeight',
+    'paletteDockHeight',
+    'timelineDockHeight',
+    'timelineDockHeightCustomized',
+  ]
+  const profilePatch: Partial<WorkspaceLayoutProfile> = {}
+  const generalPatch: Partial<WorkspacePreferences> = {}
+  for (const [k, v] of Object.entries(patch)) {
+    if (profileKeys.includes(k as keyof WorkspaceLayoutProfile)) {
+      ;(profilePatch as Record<string, unknown>)[k] = v
+    } else {
+      ;(generalPatch as Record<string, unknown>)[k] = v
+    }
+  }
+  const updatedPrefs = Object.keys(generalPatch).length > 0 ? { ...prefs, ...generalPatch } : prefs
+  if (Object.keys(profilePatch).length === 0) {
+    return updatedPrefs
+  }
+  return updateWorkspaceProfileInPrefs(updatedPrefs, profileId, (current) => ({
+    ...current,
+    ...profilePatch,
+  }))
+}
+
+export function resetWorkspaceProfileInPrefs(
+  prefs: WorkspacePreferences,
+  profileId: WorkspaceProfileId,
+): WorkspacePreferences {
+  const defaultProfile = createDefaultWorkspaceProfile(profileId)
+  const profiles = {
+    ...prefs.workspaceProfiles,
+    [profileId]: defaultProfile,
+    ...(prefs.workspaceProfiles?.['2d'] === undefined && profileId !== '2d'
+      ? { '2d': resolveWorkspaceProfile(prefs, '2d') }
+      : {}),
+    ...(prefs.workspaceProfiles?.['3d'] === undefined && profileId !== '3d'
+      ? { '3d': resolveWorkspaceProfile(prefs, '3d') }
+      : {}),
+  }
+  const is2d = profileId === '2d'
+  return {
+    ...prefs,
+    workspaceProfilesVersion: WORKSPACE_PROFILES_VERSION,
+    workspaceProfiles: profiles,
+    ...(is2d
+      ? {
+          layerPanelPosition: defaultProfile.layerPanelPosition,
+          layerOnlyPanel: defaultProfile.layerOnlyPanel,
+          expandedWidthTimeline: defaultProfile.expandedWidthTimeline,
+          bottomDockOrder: defaultProfile.bottomDockOrder,
+          bottomDockAlignment: defaultProfile.bottomDockAlignment,
+          bottomDockGap: defaultProfile.bottomDockGap,
+          timelineRowPlacement: defaultProfile.timelineRowPlacement,
+          gestureDockWidth: defaultProfile.gestureDockWidth,
+          paletteDockWidth: defaultProfile.paletteDockWidth,
+          timelineDockWidth: defaultProfile.timelineDockWidth,
+          gestureDockHeight: defaultProfile.gestureDockHeight,
+          paletteDockHeight: defaultProfile.paletteDockHeight,
+          timelineDockHeight: defaultProfile.timelineDockHeight,
+          timelineDockHeightCustomized: defaultProfile.timelineDockHeightCustomized,
+        }
+      : {}),
+  }
+}
+
+export function projectProfilePrefsSlice(
+  prefs: WorkspacePreferences,
+  profileId: WorkspaceProfileId,
+): WorkspacePreferences {
+  const profile = resolveWorkspaceProfile(prefs, profileId)
+  return {
+    ...prefs,
+    layerPanelPosition: profile.layerPanelPosition,
+    layerOnlyPanel: profile.layerOnlyPanel,
+    expandedWidthTimeline: profile.expandedWidthTimeline,
+    bottomDockOrder: profile.bottomDockOrder,
+    bottomDockAlignment: profile.bottomDockAlignment,
+    bottomDockGap: profile.bottomDockGap,
+    timelineRowPlacement: profile.timelineRowPlacement,
+    gestureDockWidth: profile.gestureDockWidth,
+    paletteDockWidth: profile.paletteDockWidth,
+    timelineDockWidth: profile.timelineDockWidth,
+    gestureDockHeight: profile.gestureDockHeight,
+    paletteDockHeight: profile.paletteDockHeight,
+    timelineDockHeight: profile.timelineDockHeight,
+    timelineDockHeightCustomized: profile.timelineDockHeightCustomized,
   }
 }
 
@@ -522,4 +757,9 @@ export const DEFAULT_PREFS: WorkspacePreferences = {
     loopWrap: false,
   },
   layerFlashEnabled: true,
+  workspaceProfilesVersion: WORKSPACE_PROFILES_VERSION,
+  workspaceProfiles: {
+    '2d': createDefaultWorkspaceProfile('2d'),
+    '3d': createDefaultWorkspaceProfile('3d'),
+  },
 }

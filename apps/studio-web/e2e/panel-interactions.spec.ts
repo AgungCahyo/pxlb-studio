@@ -30,7 +30,9 @@ test.describe('Panel interaction regression suite', () => {
     await page.getByLabel('Close joystick').click()
     await expect(page.getByTestId('handy-joystick')).toBeHidden()
 
-    await page.getByTestId('toggle-reference').click()
+    await page.getByTestId('workspace-panels-btn').click()
+    await page.getByTestId('panel-vis-reference').click()
+    await page.getByTestId('workspace-panel-manager-close').click()
     const [fileChooser] = await Promise.all([
       page.waitForEvent('filechooser'),
       page.getByTestId('reference-window').getByRole('button', { name: '+ Add' }).click(),
@@ -201,6 +203,9 @@ test.describe('Panel interaction regression suite', () => {
     // Tablet viewport (768x1024): dock-height-handle must not block above panel or toggle-layers button
     await page.setViewportSize({ width: 768, height: 1024 })
     await openEditor(page)
+    if (await page.getByTestId('layer-row-0').isHidden()) {
+      await page.getByTestId('toggle-layers').click()
+    }
     await page.getByTestId('dock-height-handle').dblclick()
     const tabletHit = await page.evaluate(() => {
       const l = document.querySelector('[data-testid="layers-panel"]')!.getBoundingClientRect()

@@ -638,23 +638,26 @@ test.describe('expectation interface shell', () => {
   test('collapsible modules and hideable windows respond to their controls', async ({ page }) => {
     await openEditor(page)
 
+    await expect(page.locator('.corner-toggle')).toHaveCount(0)
     await expect(page.getByTestId('symmetry-panel')).toBeHidden()
     await expect(page.getByTestId('reference-window')).toBeHidden()
-    await page.getByTestId('toggle-symmetry').click()
+    await page.getByTestId('workspace-panels-btn').click()
+    await page.getByTestId('view-toggle-symmetry').click()
     await expect(page.getByTestId('symmetry-panel')).toBeVisible()
     await page.getByRole('button', { name: 'Hide symmetry' }).click()
     await expect(page.getByTestId('symmetry-panel')).toBeHidden()
 
-    await page.getByTestId('toggle-reference').click()
+    await page.getByTestId('panel-vis-reference').click()
     await expect(page.getByTestId('reference-window')).toBeVisible()
     await expect(page.getByText('No reference images yet.')).toBeVisible()
-    await page.getByTestId('toggle-reference').click()
+    await page.getByTestId('panel-vis-reference').click()
     await expect(page.getByTestId('reference-window')).toBeHidden()
 
-    await page.getByRole('button', { name: 'Toggle preview' }).click()
+    await page.getByTestId('view-toggle-preview').click()
     await expect(page.getByTestId('preview-panel')).toBeHidden()
-    await page.getByRole('button', { name: 'Toggle preview' }).click()
+    await page.getByTestId('view-toggle-preview').click()
     await expect(page.getByTestId('preview-panel')).toBeVisible()
+    await page.getByTestId('workspace-panel-manager-close').click()
 
     await page.getByRole('button', { name: 'Collapse gesture pad' }).click()
     await expect(page.getByText('Swipe me')).toBeHidden()
@@ -1574,8 +1577,6 @@ test.describe('expectation interface shell', () => {
       const dock = document.querySelector('.bottom-dock')!.getBoundingClientRect()
       const rail = document.querySelector('[data-testid="slider-rail"]')!.getBoundingClientRect()
       const ctx = document.querySelector('[data-testid="contextual-menu"]')!.getBoundingClientRect()
-      const sym = document.querySelector('[data-testid="toggle-symmetry"]')!.getBoundingClientRect()
-      const ref = document.querySelector('[data-testid="toggle-reference"]')!.getBoundingClientRect()
       const openAboveRight = document.elementFromPoint(l.right - 40, p.top + p.height / 2)
       return {
         l,
@@ -1585,14 +1586,15 @@ test.describe('expectation interface shell', () => {
         dock,
         rail,
         ctx,
-        sym,
-        ref,
+        cornerToggleCount: document.querySelectorAll('.corner-toggle').length,
+        statusTop: document.querySelector('.statusbar')!.getBoundingClientRect().top,
         openAboveRightClass: openAboveRight?.className ?? '',
         sw: document.documentElement.scrollWidth,
         cw: document.documentElement.clientWidth,
       }
     })
 
+    expect(expandedMetrics.cornerToggleCount).toBe(0)
     expect(expandedMetrics.sw).toBeLessThanOrEqual(expandedMetrics.cw + 1)
     expect(expandedMetrics.l.left).toBeLessThanOrEqual(10)
     expect(expandedMetrics.l.right).toBeGreaterThanOrEqual(expandedMetrics.cw - 10)
@@ -1602,8 +1604,7 @@ test.describe('expectation interface shell', () => {
     expect(expandedMetrics.l.top).toBeGreaterThanOrEqual(expandedMetrics.p.bottom)
     expect(expandedMetrics.rail.bottom).toBeLessThanOrEqual(expandedMetrics.dock.top)
     expect(expandedMetrics.ctx.bottom).toBeLessThanOrEqual(expandedMetrics.dock.top)
-    expect(expandedMetrics.l.bottom).toBeLessThanOrEqual(expandedMetrics.sym.top)
-    expect(expandedMetrics.l.bottom).toBeLessThanOrEqual(expandedMetrics.ref.top)
+    expect(expandedMetrics.l.bottom).toBeLessThanOrEqual(expandedMetrics.statusTop + 1)
     expect(expandedMetrics.openAboveRightClass).toContain('viewport')
 
     // Painting on canvas works cleanly while expanded-width timeline is active
@@ -3131,7 +3132,10 @@ test.describe('expectation interface shell', () => {
     await page.getByTestId('view-mode-3d').click()
     await snap3D('04b-multicolor-object-hero')
 
-    // 5. Multi-layer composition (show 3 artwork layers simultaneously in Layered mode)
+    // 5. Multi-layer composition (restore Timeline panel in 3D profile to toggle artwork layers)
+    await page.getByTestId('workspace-panels-btn').click()
+    await page.getByTestId('panel-vis-timeline').click()
+    await page.getByTestId('workspace-panel-manager-close').click()
     await page.getByTestId('layer-visibility-1').click() // flask back on
     await page.getByTestId('layer-visibility-2').click() // character back on
     await page.getByTestId('three-mode-layered').click()

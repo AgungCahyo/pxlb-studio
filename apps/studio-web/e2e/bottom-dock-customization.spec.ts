@@ -112,16 +112,15 @@ test.describe('Bottom dock drag reorder and layout customization', () => {
 
     const clearance = await page.evaluate(() => {
       const dock = document.querySelector('.bottom-dock')!.getBoundingClientRect()
-      const symmetry = document.querySelector('[data-testid="toggle-symmetry"]')!.getBoundingClientRect()
-      const refBtn = document.querySelector('[data-testid="toggle-reference"]')!.getBoundingClientRect()
+      const status = document.querySelector('.statusbar')!.getBoundingClientRect()
       return {
         dockBottom: dock.bottom,
-        symTop: symmetry.top,
-        refTop: refBtn.top,
+        statusTop: status.top,
+        cornerToggleCount: document.querySelectorAll('.corner-toggle').length,
       }
     })
-    expect(clearance.dockBottom).toBeLessThanOrEqual(clearance.symTop + 1)
-    expect(clearance.dockBottom).toBeLessThanOrEqual(clearance.refTop + 1)
+    expect(clearance.cornerToggleCount).toBe(0)
+    expect(clearance.dockBottom).toBeLessThanOrEqual(clearance.statusTop + 1)
 
     // Enable 2-row Wide preset & flip timeline to top row
     await page.getByTestId('bottom-dock-preset-wide-timeline').click()

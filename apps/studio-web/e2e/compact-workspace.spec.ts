@@ -184,7 +184,9 @@ test.describe('compact responsive workspace', () => {
     expect(pickerBox.y + pickerBox.height).toBeLessThanOrEqual(844 + 1)
     await page.getByLabel('Close color picker').click()
 
-    await page.getByRole('button', { name: 'Preview quick toggle' }).click()
+    await page.getByTestId('workspace-panels-btn').click()
+    await page.getByTestId('view-toggle-preview').click()
+    await page.getByTestId('workspace-panel-manager-close').click()
     const preview = page.getByTestId('preview-panel')
     await expect(preview).toBeVisible()
     const previewBox = (await preview.boundingBox())!

@@ -45,8 +45,10 @@ export interface TopHudBarProps {
   readonly additionalToolsOpen: boolean
   readonly colorPickerOpen: boolean
   readonly handyJoystickOpen?: boolean | undefined
+  readonly panelsManagerOpen?: boolean | undefined
   readonly activeView?: '2d' | '3d' | 'split' | undefined
   readonly onViewChange?: ((view: '2d' | '3d' | 'split') => void) | undefined
+  readonly onTogglePanelsManager?: (() => void) | undefined
   readonly keyboardShortcuts?: Partial<Record<ShortcutActionId, string>> | undefined
   readonly draft: NewDocumentDraft
   readonly onOpenGallery: () => void
@@ -98,8 +100,10 @@ export function TopHudBar({
   additionalToolsOpen,
   colorPickerOpen,
   handyJoystickOpen = false,
+  panelsManagerOpen = false,
   activeView = '2d',
   onViewChange,
+  onTogglePanelsManager,
   keyboardShortcuts,
   draft,
   onOpenGallery,
@@ -191,6 +195,20 @@ export function TopHudBar({
         >
           <Icon name="gear" />
         </button>
+        {onTogglePanelsManager ? (
+          <button
+            type="button"
+            className={`icon-button ${panelsManagerOpen ? 'active' : ''}`}
+            data-testid="workspace-panels-btn"
+            aria-label={t('panelManager.hudAria')}
+            aria-expanded={panelsManagerOpen}
+            aria-pressed={panelsManagerOpen}
+            title={t('panelManager.hudTitle')}
+            onClick={onTogglePanelsManager}
+          >
+            <Icon name="board" />
+          </button>
+        ) : null}
         {onViewChange ? (
           <div
             className="view-mode-switch"

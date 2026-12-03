@@ -1,19 +1,25 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from 'react'
 import { getAllFrameTags, type Id, type PixelColorMode, type ProjectDocument } from '@pxlb/document'
 import {
   DEFAULT_PREFS,
   normalizeWorkspacePrefs,
+  resetWorkspaceProfileInPrefs,
+  resolveWorkspaceProfile,
   TOOL_LABELS,
+  updateWorkspaceProfileInPrefs,
   type LineCurveSession,
   type LinePolylineSession,
   type StrokeSession,
   type TransformSession,
 } from '../config/workspaceDefaults'
 import {
-  DEFAULT_GESTURE_WIDTH,
-  DEFAULT_PALETTE_WIDTH,
-  DEFAULT_TIMELINE_HEIGHT,
-  DEFAULT_TIMELINE_WIDTH,
+  moveBottomDockPanelByStep,
+  resolveWorkspaceProfileId,
+  type BottomDockPanelId,
+  type WorkspaceLayoutProfile,
+  type WorkspacePanelId,
+  type WorkspaceProfileId,
+  type WorkspaceViewMode,
 } from '../config/bottomDockLayout'
 import { translateActive } from '../locale'
 import type {
@@ -149,44 +155,295 @@ export function useToolAndWorkspaceState() {
   const [exportModalOpen, setExportModalOpen] = useState(false)
   const [colorPickerOpen, setColorPickerOpen] = useState(false)
   const [moreToolsOpen, setMoreToolsOpen] = useState(false)
+  const [panelsManagerOpen, setPanelsManagerOpen] = useState(false)
   const [zoomMenuOpen, setZoomMenuOpen] = useState(false)
   const [noUiMode, setNoUiMode] = useState(false)
   const [bookmarkPopover, setBookmarkPopover] = useState<'size' | 'opacity' | null>(null)
   const [sizeBoardOpen, setSizeBoardOpen] = useState(false)
   const [squeezeMenuOpen, setSqueezeMenuOpen] = useState(false)
-  const [dockHeight, setDockHeight] = useState(
-    () => prefs.timelineDockHeight ?? DEFAULT_TIMELINE_HEIGHT,
+  const [activeView, setActiveView] = useState<WorkspaceViewMode>('2d')
+  const [isCompactViewport] = useState(() =>
+    typeof window !== 'undefined' && window.matchMedia('(max-width: 620px)').matches,
   )
-  const [dockHeightCustomized, setDockHeightCustomized] = useState(
-    () => prefs.timelineDockHeightCustomized ?? false,
+  const activeProfileId: WorkspaceProfileId = resolveWorkspaceProfileId(activeView)
+  const activeProfile = useMemo(
+    () => resolveWorkspaceProfile(prefs, activeProfileId),
+    [prefs, activeProfileId],
   )
-  const [sideDockWidth, setSideDockWidth] = useState(296)
-  const [gestureWidth, setGestureWidth] = useState(
-    () => prefs.gestureDockWidth ?? DEFAULT_GESTURE_WIDTH,
+  const [liveResize, setLiveResize] = useState<{
+    readonly profileId: WorkspaceProfileId
+    readonly timelineDockHeight?: number
+    readonly timelineDockHeightCustomized?: boolean
+    readonly sideDockWidth?: number
+    readonly gestureDockWidth?: number
+    readonly paletteDockWidth?: number
+    readonly timelineDockWidth?: number
+    readonly gestureDockHeight?: number | null
+    readonly paletteDockHeight?: number | null
+  } | null>(null)
+  const activeLiveResize = liveResize?.profileId === activeProfileId ? liveResize : null
+
+  const dockHeight = activeLiveResize?.timelineDockHeight ?? activeProfile.timelineDockHeight
+  const dockHeightCustomized =
+    activeLiveResize?.timelineDockHeightCustomized ?? activeProfile.timelineDockHeightCustomized
+  const sideDockWidth = activeLiveResize?.sideDockWidth ?? activeProfile.sideDockWidth
+  const gestureWidth = activeLiveResize?.gestureDockWidth ?? activeProfile.gestureDockWidth
+  const paletteWidth = activeLiveResize?.paletteDockWidth ?? activeProfile.paletteDockWidth
+  const timelineWidth = activeLiveResize?.timelineDockWidth ?? activeProfile.timelineDockWidth
+  const gestureHeight =
+    activeLiveResize !== null && 'gestureDockHeight' in activeLiveResize
+      ? activeLiveResize.gestureDockHeight!
+      : activeProfile.gestureDockHeight
+  const paletteHeight =
+    activeLiveResize !== null && 'paletteDockHeight' in activeLiveResize
+      ? activeLiveResize.paletteDockHeight!
+      : activeProfile.paletteDockHeight
+
+  const setDockHeight = useCallback(
+    (next: SetStateAction<number>) => {
+      setLiveResize((prev) => {
+        const base = prev?.profileId === activeProfileId ? prev : { profileId: activeProfileId }
+        const curr = base.timelineDockHeight ?? activeProfile.timelineDockHeight
+        const val = typeof next === 'function' ? next(curr) : next
+        return { ...base, timelineDockHeight: val }
+      })
+    },
+    [activeProfileId, activeProfile.timelineDockHeight],
   )
-  const [paletteWidth, setPaletteWidth] = useState(
-    () => prefs.paletteDockWidth ?? DEFAULT_PALETTE_WIDTH,
+  const setDockHeightCustomized = useCallback(
+    (next: SetStateAction<boolean>) => {
+      setLiveResize((prev) => {
+        const base = prev?.profileId === activeProfileId ? prev : { profileId: activeProfileId }
+        const curr = base.timelineDockHeightCustomized ?? activeProfile.timelineDockHeightCustomized
+        const val = typeof next === 'function' ? next(curr) : next
+        return { ...base, timelineDockHeightCustomized: val }
+      })
+    },
+    [activeProfileId, activeProfile.timelineDockHeightCustomized],
   )
-  const [timelineWidth, setTimelineWidth] = useState(
-    () => prefs.timelineDockWidth ?? DEFAULT_TIMELINE_WIDTH,
+  const setSideDockWidth = useCallback(
+    (next: SetStateAction<number>) => {
+      setLiveResize((prev) => {
+        const base = prev?.profileId === activeProfileId ? prev : { profileId: activeProfileId }
+        const curr = base.sideDockWidth ?? activeProfile.sideDockWidth
+        const val = typeof next === 'function' ? next(curr) : next
+        return { ...base, sideDockWidth: val }
+      })
+    },
+    [activeProfileId, activeProfile.sideDockWidth],
   )
-  const [gestureHeight, setGestureHeight] = useState<number | null>(
-    () => prefs.gestureDockHeight ?? null,
+  const setGestureWidth = useCallback(
+    (next: SetStateAction<number>) => {
+      setLiveResize((prev) => {
+        const base = prev?.profileId === activeProfileId ? prev : { profileId: activeProfileId }
+        const curr = base.gestureDockWidth ?? activeProfile.gestureDockWidth
+        const val = typeof next === 'function' ? next(curr) : next
+        return { ...base, gestureDockWidth: val }
+      })
+    },
+    [activeProfileId, activeProfile.gestureDockWidth],
   )
-  const [paletteHeight, setPaletteHeight] = useState<number | null>(
-    () => prefs.paletteDockHeight ?? null,
+  const setPaletteWidth = useCallback(
+    (next: SetStateAction<number>) => {
+      setLiveResize((prev) => {
+        const base = prev?.profileId === activeProfileId ? prev : { profileId: activeProfileId }
+        const curr = base.paletteDockWidth ?? activeProfile.paletteDockWidth
+        const val = typeof next === 'function' ? next(curr) : next
+        return { ...base, paletteDockWidth: val }
+      })
+    },
+    [activeProfileId, activeProfile.paletteDockWidth],
   )
+  const setTimelineWidth = useCallback(
+    (next: SetStateAction<number>) => {
+      setLiveResize((prev) => {
+        const base = prev?.profileId === activeProfileId ? prev : { profileId: activeProfileId }
+        const curr = base.timelineDockWidth ?? activeProfile.timelineDockWidth
+        const val = typeof next === 'function' ? next(curr) : next
+        return { ...base, timelineDockWidth: val }
+      })
+    },
+    [activeProfileId, activeProfile.timelineDockWidth],
+  )
+  const setGestureHeight = useCallback(
+    (next: SetStateAction<number | null>) => {
+      setLiveResize((prev) => {
+        const base = prev?.profileId === activeProfileId ? prev : { profileId: activeProfileId }
+        const curr =
+          prev?.profileId === activeProfileId && 'gestureDockHeight' in prev
+            ? prev.gestureDockHeight!
+            : activeProfile.gestureDockHeight
+        const val = typeof next === 'function' ? next(curr) : next
+        return { ...base, gestureDockHeight: val }
+      })
+    },
+    [activeProfileId, activeProfile.gestureDockHeight],
+  )
+  const setPaletteHeight = useCallback(
+    (next: SetStateAction<number | null>) => {
+      setLiveResize((prev) => {
+        const base = prev?.profileId === activeProfileId ? prev : { profileId: activeProfileId }
+        const curr =
+          prev?.profileId === activeProfileId && 'paletteDockHeight' in prev
+            ? prev.paletteDockHeight!
+            : activeProfile.paletteDockHeight
+        const val = typeof next === 'function' ? next(curr) : next
+        return { ...base, paletteDockHeight: val }
+      })
+    },
+    [activeProfileId, activeProfile.paletteDockHeight],
+  )
+
   const [canvasDropActive, setCanvasDropActive] = useState(false)
 
-  const [layersOpen, setLayersOpen] = useState(true)
-  const [gestureOpen, setGestureOpen] = useState(true)
-  const [paletteOpen, setPaletteOpen] = useState(true)
-  const [previewOpen, setPreviewOpen] = useState(
-    () => typeof window === 'undefined' || !window.matchMedia('(max-width: 620px)').matches,
+  const updateActiveProfile = useCallback(
+    (updater: (profile: WorkspaceLayoutProfile) => WorkspaceLayoutProfile) => {
+      setPrefs((curr) => updateWorkspaceProfileInPrefs(curr, activeProfileId, updater))
+    },
+    [activeProfileId, setPrefs],
   )
+
+  const clearLiveResizeForActiveProfile = useCallback(() => {
+    setLiveResize((prev) => (prev?.profileId === activeProfileId ? null : prev))
+  }, [activeProfileId])
+
+  const commitActiveProfileResize = useCallback(
+    (patch: Partial<WorkspaceLayoutProfile>) => {
+      setLiveResize((prev) => {
+        if (prev?.profileId !== activeProfileId) return prev
+        const next = { ...prev }
+        for (const k of Object.keys(patch) as (keyof typeof patch)[]) {
+          delete (next as Record<string, unknown>)[k as string]
+        }
+        return next
+      })
+      updateActiveProfile((curr) => ({ ...curr, ...patch }))
+    },
+    [activeProfileId, updateActiveProfile],
+  )
+
+  const visiblePanels = activeProfile.visiblePanels
+  const collapsedPanels = activeProfile.collapsedPanels
+
+  const setPanelVisible = useCallback(
+    (panelId: WorkspacePanelId, next: SetStateAction<boolean>) => {
+      updateActiveProfile((p) => {
+        const curr = p.visiblePanels[panelId]
+        const val = typeof next === 'function' ? next(curr) : next
+        return {
+          ...p,
+          visiblePanels: {
+            ...p.visiblePanels,
+            [panelId]: val,
+          },
+        }
+      })
+    },
+    [updateActiveProfile],
+  )
+
+  const setPanelCollapsed = useCallback(
+    (panelId: BottomDockPanelId, next: SetStateAction<boolean>) => {
+      updateActiveProfile((p) => {
+        const curr = p.collapsedPanels[panelId]
+        const val = typeof next === 'function' ? next(curr) : next
+        return {
+          ...p,
+          collapsedPanels: {
+            ...p.collapsedPanels,
+            [panelId]: val,
+          },
+        }
+      })
+    },
+    [updateActiveProfile],
+  )
+
+  const moveBottomDockPanel = useCallback(
+    (panelId: BottomDockPanelId, delta: -1 | 1) => {
+      updateActiveProfile((p) => ({
+        ...p,
+        bottomDockOrder: moveBottomDockPanelByStep(p.bottomDockOrder, panelId, delta),
+      }))
+    },
+    [updateActiveProfile],
+  )
+
+  const resetActiveProfileLayout = useCallback(() => {
+    clearLiveResizeForActiveProfile()
+    setPrefs((curr) => resetWorkspaceProfileInPrefs(curr, activeProfileId))
+  }, [activeProfileId, clearLiveResizeForActiveProfile, setPrefs])
+
+  const layersOpen = !collapsedPanels.timeline
+  const setLayersOpen = useCallback(
+    (next: SetStateAction<boolean>) => {
+      setPanelCollapsed('timeline', (collapsed) => {
+        const wasOpen = !collapsed
+        const nextOpen = typeof next === 'function' ? next(wasOpen) : next
+        return !nextOpen
+      })
+    },
+    [setPanelCollapsed],
+  )
+
+  const gestureOpen = !collapsedPanels.gesture
+  const setGestureOpen = useCallback(
+    (next: SetStateAction<boolean>) => {
+      setPanelCollapsed('gesture', (collapsed) => {
+        const wasOpen = !collapsed
+        const nextOpen = typeof next === 'function' ? next(wasOpen) : next
+        return !nextOpen
+      })
+    },
+    [setPanelCollapsed],
+  )
+
+  const paletteOpen = !collapsedPanels.palette
+  const setPaletteOpen = useCallback(
+    (next: SetStateAction<boolean>) => {
+      setPanelCollapsed('palette', (collapsed) => {
+        const wasOpen = !collapsed
+        const nextOpen = typeof next === 'function' ? next(wasOpen) : next
+        return !nextOpen
+      })
+    },
+    [setPanelCollapsed],
+  )
+
+  const previewOpen =
+    activeProfile.previewOpen === null
+      ? activeProfileId === '2d' && !isCompactViewport
+      : activeProfile.previewOpen
+  const setPreviewOpen = useCallback(
+    (next: SetStateAction<boolean>) => {
+      updateActiveProfile((p) => {
+        const resolvedCurr =
+          p.previewOpen === null ? activeProfileId === '2d' && !isCompactViewport : p.previewOpen
+        const nextVal = typeof next === 'function' ? next(resolvedCurr) : next
+        return { ...p, previewOpen: nextVal }
+      })
+    },
+    [activeProfileId, isCompactViewport, updateActiveProfile],
+  )
+
   const [symmetryOpen, setSymmetryOpen, symmetryOpenRef] = useSyncedState(false)
-  const [referenceOpen, setReferenceOpen] = useState(false)
-  const [contextOpen, setContextOpen] = useState(true)
+  const referenceOpen = visiblePanels.reference
+  const setReferenceOpen = useCallback(
+    (next: SetStateAction<boolean>) => {
+      setPanelVisible('reference', next)
+    },
+    [setPanelVisible],
+  )
+  const contextOpen = activeProfile.contextOpen
+  const setContextOpen = useCallback(
+    (next: SetStateAction<boolean>) => {
+      updateActiveProfile((p) => ({
+        ...p,
+        contextOpen: typeof next === 'function' ? next(p.contextOpen) : next,
+      }))
+    },
+    [updateActiveProfile],
+  )
   const [resetTick, setResetTick] = useState(0)
 
   const [openAdditionalTools, setOpenAdditionalTools] = useState<AdditionalToolTab[]>([])
@@ -370,23 +627,6 @@ export function useToolAndWorkspaceState() {
       // Ignore font load errors on corrupted stored fonts
     })
   }, [customUiFont, prefs.uiFontMode])
-  useEffect(() => {
-    setGestureWidth(prefs.gestureDockWidth ?? DEFAULT_GESTURE_WIDTH)
-    setPaletteWidth(prefs.paletteDockWidth ?? DEFAULT_PALETTE_WIDTH)
-    setTimelineWidth(prefs.timelineDockWidth ?? DEFAULT_TIMELINE_WIDTH)
-    setGestureHeight(prefs.gestureDockHeight ?? null)
-    setPaletteHeight(prefs.paletteDockHeight ?? null)
-    setDockHeight(prefs.timelineDockHeight ?? DEFAULT_TIMELINE_HEIGHT)
-    setDockHeightCustomized(prefs.timelineDockHeightCustomized ?? false)
-  }, [
-    prefs.gestureDockWidth,
-    prefs.paletteDockWidth,
-    prefs.timelineDockWidth,
-    prefs.gestureDockHeight,
-    prefs.paletteDockHeight,
-    prefs.timelineDockHeight,
-    prefs.timelineDockHeightCustomized,
-  ])
 
   const notify = useCallback((message: string) => {
     setStatus(message)
@@ -528,6 +768,8 @@ export function useToolAndWorkspaceState() {
     setColorPickerOpen,
     moreToolsOpen,
     setMoreToolsOpen,
+    panelsManagerOpen,
+    setPanelsManagerOpen,
     zoomMenuOpen,
     setZoomMenuOpen,
     noUiMode,
@@ -538,6 +780,18 @@ export function useToolAndWorkspaceState() {
     setSizeBoardOpen,
     squeezeMenuOpen,
     setSqueezeMenuOpen,
+    activeView,
+    setActiveView,
+    activeProfileId,
+    activeProfile,
+    visiblePanels,
+    collapsedPanels,
+    updateActiveProfile,
+    commitActiveProfileResize,
+    setPanelVisible,
+    setPanelCollapsed,
+    moveBottomDockPanel,
+    resetActiveProfileLayout,
     dockHeight,
     setDockHeight,
     dockHeightCustomized,

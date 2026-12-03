@@ -167,7 +167,6 @@ export interface ContextActionRailProps {
   readonly width: number
   readonly height: number
   readonly prefs: WorkspacePreferences
-  readonly previewOpen: boolean
   readonly polygonSides: number
   readonly polygonCornerRadius: number
   readonly shapePerfectRatio: boolean
@@ -212,7 +211,6 @@ export interface ContextActionRailProps {
   readonly onCopySelection: () => void
   readonly onClearSelection: () => void
   readonly onFitView: () => void
-  readonly onTogglePreview: () => void
   readonly onExport: () => void
 }
 
@@ -230,7 +228,6 @@ export function ContextActionRail({
   width,
   height,
   prefs,
-  previewOpen,
   polygonSides,
   polygonCornerRadius,
   shapePerfectRatio,
@@ -271,7 +268,6 @@ export function ContextActionRail({
   onCopySelection,
   onClearSelection,
   onFitView,
-  onTogglePreview,
   onExport,
 }: ContextActionRailProps) {
   const t = useStudioText()
@@ -1085,15 +1081,6 @@ export function ContextActionRail({
           onClick={onFitView}
         >
           <Icon name="fit-view" />
-        </button>
-        <button
-          type="button"
-          className={`context-btn ${previewOpen ? 'active' : ''}`}
-          aria-label={t('ctxRail.togglePreview')}
-          title={t('ctxRail.togglePreviewTitle')}
-          onClick={onTogglePreview}
-        >
-          <Icon name="eye" />
         </button>
         <button
           type="button"

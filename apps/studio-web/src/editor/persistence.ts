@@ -599,7 +599,18 @@ export function loadWorkspacePrefs<T>(fallback: T): T {
   try {
     const raw = window.localStorage.getItem(PREFS_KEY)
     if (raw === null) return fallback
-    return { ...fallback, ...(JSON.parse(raw) as Partial<T>) }
+    const parsed: unknown = JSON.parse(raw)
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+      return fallback
+    }
+    const merged = { ...fallback, ...(parsed as Record<string, unknown>) }
+    if (!('workspaceProfiles' in (parsed as Record<string, unknown>))) {
+      delete merged.workspaceProfiles
+    }
+    if (!('workspaceProfilesVersion' in (parsed as Record<string, unknown>))) {
+      delete merged.workspaceProfilesVersion
+    }
+    return merged as T
   } catch {
     return fallback
   }
