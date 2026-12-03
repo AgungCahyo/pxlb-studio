@@ -18,5 +18,8 @@
    - Added `2D` / `2D + 3D` / `3D` output selection in the Community Publish dialog, attaching `model3d` (`.glb`) and normalized `threeDSettings` while preserving strict 2D payload compatibility.
 
 5. **Localization & Verification**:
-   - Localized all new HUD, 3D preview, export, and Community dual-output strings across all 14 supported Studio languages.
-   - Added unit tests (`geometryBuilder.test.ts`, `contract.test.ts`, `locale.test.ts`) and Playwright E2E coverage (`DUAL-2D3D-001` in `editor.spec.ts`).
+   - Localized all HUD, 3D preview, export, and Community dual-output strings across all 14 supported Studio languages.
+   - Added unit tests (`geometryBuilder.test.ts`, `settings.test.ts`, `contract.test.ts`, `locale.test.ts`) and Playwright E2E coverage (`DUAL-2D3D-001`, `DUAL-2D3D-002`, `BEVEL-ML-001`, `HYBRID-2D3D-001`, `THREE-UX-001` in `editor.spec.ts`).
+
+6. **Viewport-First Workspace Simplification**:
+   - Replaced the earlier crowded multi-row 3D control dock with `ThreeBottomBar.tsx` (compact 2-row Primary dock) and `ThreeSidePanel.tsx` (collapsible Character/Parts Inspector + hidden-by-default Advanced Technical drawer). See `docs/implementations/3D-WORKSPACE-SIMPLIFICATION-REPORT.md` and `docs/architecture/PXLB-STUDIO-3D-OUTPUT-ARCHITECTURE.md`.

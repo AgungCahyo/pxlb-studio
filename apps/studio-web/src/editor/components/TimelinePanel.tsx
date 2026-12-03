@@ -3,6 +3,7 @@ import {
   findCel,
   getAllFrameTags,
   type Id,
+  type Layer3DRoleConfig,
   type LayerKind,
   type LayerPatternFx,
   type MagicLayerConfig,
@@ -58,6 +59,8 @@ interface TimelinePanelProps {
   readonly centeredWidthResizeSide?: 'left' | 'right' | null
   readonly isDockDragging?: boolean
   readonly dockDropEdge?: 'before' | 'after' | null
+  readonly threeDRoles?: Readonly<Record<Id, Layer3DRoleConfig>>
+  readonly showThreeDRoles?: boolean
   readonly onDockHeaderPointerDown?: (event: ReactPointerEvent<HTMLElement>) => void
   readonly onResizeHeight?: (height: number) => void
   readonly onCommitResizeHeight?: (height: number) => void
@@ -301,6 +304,8 @@ export function TimelinePanel({
   centeredWidthResizeSide = null,
   isDockDragging = false,
   dockDropEdge = null,
+  threeDRoles,
+  showThreeDRoles = false,
   onDockHeaderPointerDown,
   onResizeHeight,
   onCommitResizeHeight,
@@ -1930,6 +1935,28 @@ export function TimelinePanel({
                             title={t('timeline.extra.groupMaskBadgeTitle')}
                           >
                             MASK
+                          </span>
+                        ) : null}
+                        {showThreeDRoles &&
+                        threeDRoles?.[layerId] !== undefined &&
+                        threeDRoles[layerId]!.role !== 'inherit' ? (
+                          <span
+                            className={`layer-three-badge role-${threeDRoles[layerId]!.role}`}
+                            data-testid={`layer-three-badge-${visualIndex}`}
+                            title={t('three.badgeTitle', {
+                              role:
+                                threeDRoles[layerId]!.role === 'part'
+                                  ? t('three.role.part')
+                                  : threeDRoles[layerId]!.role === 'surface-detail'
+                                    ? t('three.role.surfaceDetail')
+                                    : t('three.role.exclude'),
+                            })}
+                          >
+                            {threeDRoles[layerId]!.role === 'part'
+                              ? t('three.badge.part')
+                              : threeDRoles[layerId]!.role === 'surface-detail'
+                                ? t('three.badge.detail')
+                                : t('three.badge.exclude')}
                           </span>
                         ) : null}
                         {layerOnly ? (

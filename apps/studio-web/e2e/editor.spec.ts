@@ -3229,6 +3229,13 @@ test.describe('expectation interface shell', () => {
 
     await page.getByTestId('view-mode-3d').click()
     await page.getByTestId('three-exclude-base-toggle').check()
+    await expect(page.getByTestId('three-side-panel')).toHaveCount(0)
+    await expect(page.getByTestId('three-advanced-panel')).toHaveCount(0)
+    await expect(page.getByTestId('three-bevel-controls')).toHaveCount(0)
+
+    await page.getByTestId('three-advanced-toggle').click()
+    await expect(page.getByTestId('three-side-panel')).toBeVisible()
+    await expect(page.getByTestId('three-advanced-panel')).toBeVisible()
     await expect(page.getByTestId('three-bevel-controls')).toBeVisible()
 
     // 1. Multi-level progression: Single < Double < Triple
@@ -3257,15 +3264,23 @@ test.describe('expectation interface shell', () => {
     await snap3D('03-smooth-triple-rounded')
 
     await page.getByTestId('three-bevel-profile-concave').click()
-    await page.waitForTimeout(160)
-    const concaveCanvasPng = await page.getByTestId('three-webgl-stage').screenshot()
-    expect(Buffer.compare(roundedCanvasPng, concaveCanvasPng)).not.toBe(0)
+    let concaveCanvasPng = roundedCanvasPng
+    await expect
+      .poll(async () => {
+        concaveCanvasPng = await page.getByTestId('three-webgl-stage').screenshot()
+        return Buffer.compare(roundedCanvasPng, concaveCanvasPng)
+      })
+      .not.toBe(0)
     await snap3D('04-smooth-triple-concave')
 
     await page.getByTestId('three-bevel-profile-convex').click()
-    await page.waitForTimeout(160)
-    const convexCanvasPng = await page.getByTestId('three-webgl-stage').screenshot()
-    expect(Buffer.compare(concaveCanvasPng, convexCanvasPng)).not.toBe(0)
+    let convexCanvasPng = concaveCanvasPng
+    await expect
+      .poll(async () => {
+        convexCanvasPng = await page.getByTestId('three-webgl-stage').screenshot()
+        return Buffer.compare(concaveCanvasPng, convexCanvasPng)
+      })
+      .not.toBe(0)
     await snap3D('05-smooth-triple-convex')
 
     // 3. Customize drawer + Custom level + Interactive Curve editor
@@ -3407,6 +3422,80 @@ test.describe('expectation interface shell', () => {
       expect((gltf.animations ?? []).length).toBeGreaterThanOrEqual(1)
       expect(gltf.animations![0]!.samplers!.some((s) => s.interpolation === 'STEP')).toBe(true)
     }
+
+    expect(pageErrors).toEqual([])
+  })
+
+  test('THREE-UX-001: provides viewport-first Object defaults, contextual Character inspector, and preserves hidden values across switches', async ({
+    page,
+  }) => {
+    test.setTimeout(90_000)
+    const pageErrors: string[] = []
+    page.on('pageerror', (err) => pageErrors.push(err.message))
+
+    await openEditor(page)
+    await page.getByTestId('active-color').fill('#3e63dd')
+    await page.getByTestId('tool-rect').click()
+    await dragPixels(page, { x: 10, y: 8 }, { x: 21, y: 22 })
+
+    await page.getByTestId('add-layer').click()
+    await page.getByTestId('active-color').fill('#ffd166')
+    await dragPixels(page, { x: 13, y: 11 }, { x: 18, y: 14 })
+
+    // 1. General Object mode starts viewport-first with collapsible side panel & Advanced hidden
+    await page.getByTestId('view-mode-3d').click()
+    await expect(page.getByTestId('three-control-dock')).toBeVisible()
+    await expect(page.getByTestId('three-side-panel')).toHaveCount(0)
+    await expect(page.getByTestId('three-advanced-panel')).toHaveCount(0)
+
+    // Stage occupies the majority of viewport pane height
+    const paneBox = await page.getByTestId('three-preview-pane').boundingBox()
+    const stageBox = await page.getByTestId('three-webgl-stage').boundingBox()
+    expect(paneBox).not.toBeNull()
+    expect(stageBox).not.toBeNull()
+    expect(stageBox!.height / paneBox!.height).toBeGreaterThan(0.65)
+
+    // 2. Open Advanced drawer and customize Bevel Double + Roughness
+    await page.getByTestId('three-advanced-toggle').click()
+    await expect(page.getByTestId('three-advanced-panel')).toBeVisible()
+    await expect(page.getByTestId('three-roughness-slider')).toBeVisible()
+    await expect(page.getByTestId('three-metalness-slider')).toBeVisible()
+    await expect(page.getByTestId('three-surface-mode-texture')).toBeVisible()
+    await page.getByTestId('three-bevel-level-double').click()
+    await expect(page.getByTestId('three-bevel-level-double')).toHaveClass(/active/)
+
+    // Switch Extruded -> Inflate (hides Bevel section) -> Extruded preserves Double bevel preset
+    await page.getByTestId('three-mode-inflate').click()
+    await expect(page.getByTestId('three-bevel-controls')).toHaveCount(0)
+    await page.getByTestId('three-mode-extruded').click()
+    await expect(page.getByTestId('three-bevel-level-double')).toHaveClass(/active/)
+
+    // 3. Switch to Character mode: side panel auto-opens with contextual Part Inspector
+    await page.getByTestId('three-workflow-character').click()
+    await expect(page.getByTestId('three-side-panel')).toBeVisible()
+    await expect(page.getByTestId('three-roles-panel')).toBeVisible()
+
+    const firstRoleSelect = page.locator('[data-testid^="three-role-select-"]').first()
+    await firstRoleSelect.selectOption('part')
+    await expect(page.locator('[data-testid^="three-part-generator-"]')).toHaveCount(1)
+    await expect(page.locator('[data-testid^="three-part-backsource-"]')).toHaveCount(1)
+    await expect(page.locator('[data-testid^="three-part-offsetx-"]')).toHaveCount(1)
+    await expect(page.locator('[data-testid^="three-detail-target-"]')).toHaveCount(0)
+
+    await firstRoleSelect.selectOption('surface-detail')
+    await expect(page.locator('[data-testid^="three-detail-target-"]')).toHaveCount(1)
+    await expect(page.locator('[data-testid^="three-part-generator-"]')).toHaveCount(0)
+
+    // Return to Object closes the inspector when Advanced is off, and keeps stage clear
+    await page.getByTestId('three-advanced-toggle').click()
+    await page.getByTestId('three-workflow-object').click()
+    await expect(page.getByTestId('three-side-panel')).toHaveCount(0)
+
+    // Re-entering Character preserves the customized layer role
+    await page.getByTestId('three-workflow-character').click()
+    await expect(page.locator('[data-testid^="three-role-select-"]').first()).toHaveValue(
+      'surface-detail',
+    )
 
     expect(pageErrors).toEqual([])
   })

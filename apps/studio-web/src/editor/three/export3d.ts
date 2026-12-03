@@ -69,6 +69,29 @@ export async function exportDocumentToGlb(
   }
 }
 
+function hashGeometrySignature(geom: THREE.BufferGeometry): string {
+  const pos = geom.getAttribute('position')
+  const col = geom.getAttribute('color')
+  const idx = geom.getIndex()
+  const pArr = pos?.array
+  const cArr = col?.array
+  let h = 2166136261
+  const mixArr = (arr: ArrayLike<number> | undefined) => {
+    if (!arr) return
+    const step = Math.max(1, Math.floor(arr.length / 256))
+    h ^= arr.length
+    h = Math.imul(h, 16777619)
+    for (let i = 0; i < arr.length; i += step) {
+      h ^= Math.round((arr[i] ?? 0) * 1e4)
+      h = Math.imul(h, 16777619)
+    }
+  }
+  mixArr(pArr)
+  mixArr(cArr)
+  mixArr(idx?.array)
+  return `${pos?.count ?? 0}:${idx?.count ?? 0}:${col?.itemSize ?? 0}:${h >>> 0}`
+}
+
 export async function exportAnimatedDocumentToGlb(
   documentModel: ProjectDocument,
   options: ThreeGenerationOptions,
@@ -85,10 +108,47 @@ export async function exportAnimatedDocumentToGlb(
   try {
     const times: number[] = [0]
     let totalSec = 0
+    const sharedGeometries = new Map<string, THREE.BufferGeometry>()
+    const sharedMaterials = new Map<string, THREE.Material>()
+
     for (let i = 0; i < frames.length; i += 1) {
       const frame = frames[i]!
       const frameGroup = buildDocument3DModel(documentModel, frame.id, exportOpts)
       frameGroup.name = `PxlbFrame_${i}`
+
+      // Deduplicate identical part/frame BufferGeometries & materials across animation frames
+      frameGroup.traverse((obj) => {
+        if (obj instanceof THREE.Mesh) {
+          const gSig = hashGeometrySignature(obj.geometry)
+          const existingGeom = sharedGeometries.get(gSig)
+          if (existingGeom) {
+            if (existingGeom !== obj.geometry) {
+              obj.geometry.dispose()
+              obj.geometry = existingGeom
+            }
+          } else {
+            sharedGeometries.set(gSig, obj.geometry)
+          }
+
+          if (!Array.isArray(obj.material)) {
+            const std = obj.material as THREE.MeshStandardMaterial
+            const hasMap = std.map ? 'tex' : 'nomap'
+            const mSig = `${hasMap}:${std.transparent ? 1 : 0}:${std.roughness.toFixed(2)}:${std.metalness.toFixed(2)}`
+            if (!std.map) {
+              const existingMat = sharedMaterials.get(mSig)
+              if (existingMat) {
+                if (existingMat !== std) {
+                  std.dispose()
+                  obj.material = existingMat
+                }
+              } else {
+                sharedMaterials.set(mSig, std)
+              }
+            }
+          }
+        }
+      })
+
       if (i === 0) {
         frameGroup.scale.set(1, 1, 1)
       } else {
@@ -109,7 +169,6 @@ export async function exportAnimatedDocumentToGlb(
           values.push(0, 0, 0)
         }
       }
-      // Loop back to frame 0 cleanly at totalSec
       if (i === 0) {
         values.push(1, 1, 1)
       } else {

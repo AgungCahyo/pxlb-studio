@@ -4396,6 +4396,69 @@ export function applySelectionMoveToMaterializedCel(
   return { working: outWorking, offCanvasPixels: Array.from(offCanvasMap.values()) }
 }
 
+/** Remap and preserve 3D layer role configs and targets when merging layers into a surviving target layer. */
+function remapAndPreserveLayerRolesOnMerge(
+  doc: ProjectDocument,
+  removedIds: readonly Id[],
+  targetLayerId: Id,
+  options?: { readonly preservePartFromRemoved?: boolean },
+): ProjectDocument {
+  const existingRoles = doc.threeD?.layerRoles
+  if (!existingRoles || removedIds.length === 0) return doc
+  const removedSet = new Set(removedIds)
+  let changed = false
+  const nextRoles: Record<Id, (typeof existingRoles)[Id]> = {}
+
+  for (const [id, cfg] of Object.entries(existingRoles)) {
+    let nextCfg = cfg
+    if (cfg.targetLayerId && removedSet.has(cfg.targetLayerId)) {
+      if (id === targetLayerId) {
+        const { targetLayerId: _t, ...rest } = nextCfg
+        nextCfg = rest
+      } else {
+        nextCfg = { ...nextCfg, targetLayerId }
+      }
+      changed = true
+    }
+    if (nextCfg.backSourceLayerId && removedSet.has(nextCfg.backSourceLayerId)) {
+      if (id === targetLayerId) {
+        const { backSourceLayerId: _b, ...rest } = nextCfg
+        nextCfg = rest
+      } else {
+        nextCfg = { ...nextCfg, backSourceLayerId: targetLayerId }
+      }
+      changed = true
+    }
+    nextRoles[id] = nextCfg
+  }
+
+  // If the target layer had no explicit non-inherit role, inherit explicit 'part' config from removed layer when appropriate
+  const targetCfg = nextRoles[targetLayerId]
+  if (
+    options?.preservePartFromRemoved !== false &&
+    (!targetCfg || targetCfg.role === 'inherit') &&
+    !isBaseLayer(doc, targetLayerId)
+  ) {
+    for (const rId of removedIds) {
+      const rCfg = nextRoles[rId]
+      if (rCfg && rCfg.role === 'part') {
+        nextRoles[targetLayerId] = { ...rCfg }
+        changed = true
+        break
+      }
+    }
+  }
+
+  if (!changed) return doc
+  return {
+    ...doc,
+    threeD: {
+      ...doc.threeD!,
+      layerRoles: nextRoles,
+    },
+  }
+}
+
 /** Merge an upper raster layer onto the raster layer directly below it (root or inside a group) across all frames. */
 export function mergeLayerDown(
   doc: ProjectDocument,
@@ -4552,6 +4615,7 @@ export function mergeLayerDown(
     })
   }
 
+  nextDoc = remapAndPreserveLayerRolesOnMerge(nextDoc, [upperLayerId], lowerLayerId)
   nextDoc = removeLayer(nextDoc, upperLayerId)
   return { document: nextDoc, nextActiveLayerId: lowerLayerId }
 }
@@ -4723,6 +4787,7 @@ export function mergeSelectedLayers(
     })
   }
 
+  nextDoc = remapAndPreserveLayerRolesOnMerge(nextDoc, upperIds, targetLayerId)
   for (const upperId of upperIds) {
     if (nextDoc.layers[upperId] !== undefined) {
       nextDoc = removeLayer(nextDoc, upperId)
@@ -4862,6 +4927,9 @@ export function mergeGroupInDocument(
     nextDoc = setCelBuffer(nextDoc, dstCel.id, commitWorkingBuffer(working))
   }
 
+  nextDoc = remapAndPreserveLayerRolesOnMerge(nextDoc, oldChildIds, mergedChildId, {
+    preservePartFromRemoved: false,
+  })
   for (const oldChildId of oldChildIds) {
     if (nextDoc.layers[oldChildId] !== undefined) {
       nextDoc = removeLayer(nextDoc, oldChildId)

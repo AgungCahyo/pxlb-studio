@@ -3,6 +3,7 @@ import type {
   Project3DSettings,
   ThreeDGeneratorKind,
   ThreeDMaterialFinish,
+  ThreeDSurfaceMode,
 } from '@pxlb/document'
 import { Icon } from '../icons'
 import { NumericInput } from '../input/NumericInput'
@@ -733,6 +734,18 @@ export function ExportModal({
           {tab === '3d' && onExportGlb !== undefined ? (
             <div className="settings-group">
               <p className="panel-note">{t('export.threeD.desc')}</p>
+              {(glbOpts.workflow === 'character' ||
+                (glbOpts.layerRoles && Object.keys(glbOpts.layerRoles).length > 0)) ? (
+                <p className="panel-note" data-testid="export-3d-parts-summary">
+                  {t('export.threeD.partsSummary', {
+                    workflow:
+                      glbOpts.workflow === 'character'
+                        ? t('three.workflow.character')
+                        : t('three.workflow.object'),
+                    count: Object.keys(glbOpts.layerRoles ?? {}).length,
+                  })}
+                </p>
+              ) : null}
               <label className="select-row">
                 <span>{t('three.modeLabel')}</span>
                 <select
@@ -811,6 +824,22 @@ export function ExportModal({
                   <option value="satin">{t('three.finish.satin')}</option>
                   <option value="gloss">{t('three.finish.gloss')}</option>
                   <option value="metallic">{t('three.finish.metallic')}</option>
+                </select>
+              </label>
+              <label className="select-row">
+                <span>{t('three.surfaceModeLabel')}</span>
+                <select
+                  data-testid="export-3d-surface-mode"
+                  value={glbOpts.surfaceMode ?? 'vertex'}
+                  onChange={(e) =>
+                    setGlbOpts((prev) => ({
+                      ...prev,
+                      surfaceMode: e.target.value as ThreeDSurfaceMode,
+                    }))
+                  }
+                >
+                  <option value="vertex">{t('three.surfaceMode.vertex')}</option>
+                  <option value="texture">{t('three.surfaceMode.texture')}</option>
                 </select>
               </label>
               {resolveEffectiveGenerator(glbOpts) !== 'inflate' &&

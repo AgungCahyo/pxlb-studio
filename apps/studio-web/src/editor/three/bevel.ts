@@ -576,6 +576,9 @@ export function emitBeveledPixelCell(
   cg: number,
   cb: number,
   ca: number,
+  backCr = cr,
+  backCg = cg,
+  backCb = cb,
 ): void {
   const { halfGridW, halfDist } = field
   const hx0 = px * 2
@@ -656,8 +659,8 @@ export function emitBeveledPixelCell(
             pushTriangle(mesh, [q0.x, q0.y, fz0], [q1.x, q1.y, fz0], [q1.x, q1.y, fz1], nOut, uvScale, cellOriginX, cellOriginY, cr, cg, cb, ca)
             pushTriangle(mesh, [q0.x, q0.y, fz0], [q1.x, q1.y, fz1], [q0.x, q0.y, fz1], nOut, uvScale, cellOriginX, cellOriginY, cr, cg, cb, ca)
             // Back riser
-            pushTriangle(mesh, [q0.x, q0.y, bz1], [q1.x, q1.y, bz1], [q1.x, q1.y, bz0], nOut, uvScale, cellOriginX, cellOriginY, cr, cg, cb, ca)
-            pushTriangle(mesh, [q0.x, q0.y, bz1], [q1.x, q1.y, bz0], [q0.x, q0.y, bz0], nOut, uvScale, cellOriginX, cellOriginY, cr, cg, cb, ca)
+            pushTriangle(mesh, [q0.x, q0.y, bz1], [q1.x, q1.y, bz1], [q1.x, q1.y, bz0], nOut, uvScale, cellOriginX, cellOriginY, backCr, backCg, backCb, ca)
+            pushTriangle(mesh, [q0.x, q0.y, bz1], [q1.x, q1.y, bz0], [q0.x, q0.y, bz0], nOut, uvScale, cellOriginX, cellOriginY, backCr, backCg, backCb, ca)
           }
         }
         continue
@@ -704,9 +707,9 @@ export function emitBeveledPixelCell(
           uvScale,
           cellOriginX,
           cellOriginY,
-          cr,
-          cg,
-          cb,
+          backCr,
+          backCg,
+          backCb,
           ca,
         )
       }
@@ -745,9 +748,9 @@ export function emitBeveledPixelCell(
             uvScale,
             cellOriginX,
             cellOriginY,
-            cr,
-            cg,
-            cb,
+            backCr,
+            backCg,
+            backCb,
             ca,
           )
         }
@@ -773,6 +776,9 @@ export function emitBeveledVoxelCube(
   cg: number,
   cb: number,
   ca: number,
+  backCr = cr,
+  backCg = cg,
+  backCb = cb,
 ): void {
   const halfCell = voxelSpan * 0.5
   const uvScale = 1 / Math.max(1e-6, voxelSpan)
@@ -787,9 +793,13 @@ export function emitBeveledVoxelCube(
     c: readonly [number, number, number],
     d: readonly [number, number, number],
     outDir: readonly [number, number, number],
+    useBack = false,
   ) => {
-    pushTriangle(mesh, a, b, c, outDir, uvScale, x0, y0, cr, cg, cb, ca)
-    pushTriangle(mesh, a, c, d, outDir, uvScale, x0, y0, cr, cg, cb, ca)
+    const r = useBack ? backCr : cr
+    const g = useBack ? backCg : cg
+    const bl = useBack ? backCb : cb
+    pushTriangle(mesh, a, b, c, outDir, uvScale, x0, y0, r, g, bl, ca)
+    pushTriangle(mesh, a, c, d, outDir, uvScale, x0, y0, r, g, bl, ca)
   }
 
   // Side walls spanning [-baseHalfZ, +baseHalfZ]
@@ -822,19 +832,18 @@ export function emitBeveledVoxelCube(
     const bz0 = zCenter - halfDepthFull * s0.zFraction
     const bz1 = zCenter - halfDepthFull * s1.zFraction
 
-    // 4 trapezoidal bevel quads on +Z and -Z
     // Bottom edge
     emitQuad([ax0, ay0, fz0], [ax1, ay0, fz0], [bx1, by0, fz1], [bx0, by0, fz1], [0, -0.5, 1])
-    emitQuad([ax1, ay0, bz0], [ax0, ay0, bz0], [bx0, by0, bz1], [bx1, by0, bz1], [0, -0.5, -1])
+    emitQuad([ax1, ay0, bz0], [ax0, ay0, bz0], [bx0, by0, bz1], [bx1, by0, bz1], [0, -0.5, -1], true)
     // Right edge
     emitQuad([ax1, ay0, fz0], [ax1, ay1, fz0], [bx1, by1, fz1], [bx1, by0, fz1], [0.5, 0, 1])
-    emitQuad([ax1, ay1, bz0], [ax1, ay0, bz0], [bx1, by0, bz1], [bx1, by1, bz1], [0.5, 0, -1])
+    emitQuad([ax1, ay1, bz0], [ax1, ay0, bz0], [bx1, by0, bz1], [bx1, by1, bz1], [0.5, 0, -1], true)
     // Top edge
     emitQuad([ax1, ay1, fz0], [ax0, ay1, fz0], [bx0, by1, fz1], [bx1, by1, fz1], [0, 0.5, 1])
-    emitQuad([ax0, ay1, bz0], [ax1, ay1, bz0], [bx1, by1, bz1], [bx0, by1, bz1], [0, 0.5, -1])
+    emitQuad([ax0, ay1, bz0], [ax1, ay1, bz0], [bx1, by1, bz1], [bx0, by1, bz1], [0, 0.5, -1], true)
     // Left edge
     emitQuad([ax0, ay1, fz0], [ax0, ay0, fz0], [bx0, by0, fz1], [bx0, by1, fz1], [-0.5, 0, 1])
-    emitQuad([ax0, ay0, bz0], [ax0, ay1, bz0], [bx0, by1, bz1], [bx0, by0, bz1], [-0.5, 0, -1])
+    emitQuad([ax0, ay0, bz0], [ax0, ay1, bz0], [bx0, by1, bz1], [bx0, by0, bz1], [-0.5, 0, -1], true)
   }
 
   // Final inner top & bottom caps
@@ -848,7 +857,7 @@ export function emitBeveledVoxelCube(
   const bzBot = zCenter - halfDepthFull * last.zFraction
   if (cx1 - cx0 > 1e-6 && cy1 - cy0 > 1e-6) {
     emitQuad([cx0, cy0, fzTop], [cx1, cy0, fzTop], [cx1, cy1, fzTop], [cx0, cy1, fzTop], [0, 0, 1])
-    emitQuad([cx1, cy0, bzBot], [cx0, cy0, bzBot], [cx0, cy1, bzBot], [cx1, cy1, bzBot], [0, 0, -1])
+    emitQuad([cx1, cy0, bzBot], [cx0, cy0, bzBot], [cx0, cy1, bzBot], [cx1, cy1, bzBot], [0, 0, -1], true)
   }
 }
 

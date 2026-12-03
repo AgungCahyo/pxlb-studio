@@ -1,8 +1,12 @@
 import * as THREE from 'three'
+import type { ThreeDSurfaceMode } from '@pxlb/document'
 import type { IndexedBufferSnapshot } from './bevel'
 
 export interface BuildLatheSnapshotParams {
   readonly pixels: Uint8ClampedArray
+  readonly frontPixels?: Uint8ClampedArray
+  readonly backPixels?: Uint8ClampedArray
+  readonly surfaceMode?: ThreeDSurfaceMode
   readonly width: number
   readonly height: number
   readonly voxelSize: number
@@ -39,6 +43,9 @@ function readRowPixel(
 
 export function buildLatheGeometrySnapshot({
   pixels,
+  frontPixels,
+  backPixels,
+  surfaceMode = 'vertex',
   width,
   height,
   voxelSize,
@@ -51,13 +58,17 @@ export function buildLatheGeometrySnapshot({
   alphaThreshold,
   exportQuality,
 }: BuildLatheSnapshotParams): IndexedBufferSnapshot | null {
+  const frontSrc = frontPixels ?? pixels
+  const backSrc = backPixels ?? pixels
+  const useTextureUvs = surfaceMode === 'texture'
   const maxProxyEdge = exportQuality ? 160 : 128
   const stride = Math.max(1, Math.ceil(Math.max(width, height) / maxProxyEdge))
   const gw = Math.max(1, Math.ceil(width / stride))
   const gh = Math.max(1, Math.ceil(height / stride))
   const gVoxel = voxelSize * stride
 
-  const sampleGrid = new Uint8ClampedArray(gw * gh * 4)
+  const sampleFrontGrid = new Uint8ClampedArray(gw * gh * 4)
+  const sampleBackGrid = new Uint8ClampedArray(gw * gh * 4)
   const activeMask = new Uint8Array(gw * gh)
   let anyActive = false
 
@@ -65,15 +76,21 @@ export function buildLatheGeometrySnapshot({
     const sy = Math.min(height - 1, Math.floor(gy * stride + stride * 0.5))
     for (let gx = 0; gx < gw; gx += 1) {
       const sx = Math.min(width - 1, Math.floor(gx * stride + stride * 0.5))
-      const [r, g, b, a] = readRowPixel(pixels, width, sx, sy)
+      const [, , , a] = readRowPixel(pixels, width, sx, sy)
       if (a < alphaThreshold || !includeAlpha(a)) continue
       const idx = gy * gw + gx
       activeMask[idx] = 1
       const off = idx * 4
-      sampleGrid[off] = r
-      sampleGrid[off + 1] = g
-      sampleGrid[off + 2] = b
-      sampleGrid[off + 3] = hasAlpha ? a : 255
+      const [fr, fg, fb] = readRowPixel(frontSrc, width, sx, sy)
+      sampleFrontGrid[off] = fr
+      sampleFrontGrid[off + 1] = fg
+      sampleFrontGrid[off + 2] = fb
+      sampleFrontGrid[off + 3] = hasAlpha ? a : 255
+      const [br, bg, bb] = readRowPixel(backSrc, width, sx, sy)
+      sampleBackGrid[off] = br
+      sampleBackGrid[off + 1] = bg
+      sampleBackGrid[off + 2] = bb
+      sampleBackGrid[off + 3] = hasAlpha ? a : 255
       anyActive = true
     }
   }
@@ -183,6 +200,10 @@ export function buildLatheGeometrySnapshot({
     cg: number,
     cb: number,
     ca: number,
+    uv0: readonly [number, number] = [0, 0],
+    uv1: readonly [number, number] = [1, 0],
+    uv2: readonly [number, number] = [1, 1],
+    uv3: readonly [number, number] = [0, 1],
   ) => {
     const base = vertexCount
     positions.push(
@@ -197,7 +218,7 @@ export function buildLatheGeometrySnapshot({
       n2[0], n2[1], n2[2],
       n3[0], n3[1], n3[2],
     )
-    uvs.push(0, 0, 1, 0, 1, 1, 0, 1)
+    uvs.push(uv0[0], uv0[1], uv1[0], uv1[1], uv2[0], uv2[1], uv3[0], uv3[1])
     if (hasAlpha) {
       colors.push(cr, cg, cb, ca, cr, cg, cb, ca, cr, cg, cb, ca, cr, cg, cb, ca)
     } else {
@@ -208,17 +229,11 @@ export function buildLatheGeometrySnapshot({
   }
 
   // Sample nearest active pixel color along row gy projected horizontally from angle
-  const sampleRowColorAtTheta = (
-    gy: number,
-    prof: RowProfile,
-    cosMid: number,
-  ): readonly [number, number, number, number] => {
-    // Map cos(theta) in [-1, 1] into pixel column across the painted sprite row
+  const resolveTargetGx = (gy: number, prof: RowProfile, cosMid: number): number => {
     const desiredOffsetPx = cosMid * prof.outerRadiusPx
     let targetGx = Math.round(centerGridX + desiredOffsetPx - 0.5)
     targetGx = Math.max(0, Math.min(gw - 1, targetGx))
     if (activeMask[gy * gw + targetGx] !== 1) {
-      // Fall back to symmetric side if artist only drew one half-profile, then outermost pixel
       const mirroredGx = Math.round(centerGridX - desiredOffsetPx - 0.5)
       if (mirroredGx >= 0 && mirroredGx < gw && activeMask[gy * gw + mirroredGx] === 1) {
         targetGx = mirroredGx
@@ -230,27 +245,75 @@ export function buildLatheGeometrySnapshot({
         targetGx = prof.rightHasPixels ? prof.outerRightX : prof.outerLeftX
       }
     }
+    return targetGx
+  }
+
+  const sampleRowColorAtTheta = (
+    gy: number,
+    prof: RowProfile,
+    cosMid: number,
+    sinMid: number,
+  ): readonly [number, number, number, number, number] => {
+    const targetGx = resolveTargetGx(gy, prof, cosMid)
+    const grid = sinMid >= 0 ? sampleFrontGrid : sampleBackGrid
     const off = (gy * gw + targetGx) * 4
+    const a = grid[off + 3]! / 255
+    if (useTextureUvs) {
+      return [1, 1, 1, a, targetGx]
+    }
     tmpColor.setRGB(
-      sampleGrid[off]! / 255,
-      sampleGrid[off + 1]! / 255,
-      sampleGrid[off + 2]! / 255,
+      grid[off]! / 255,
+      grid[off + 1]! / 255,
+      grid[off + 2]! / 255,
       THREE.SRGBColorSpace,
     )
-    return [tmpColor.r, tmpColor.g, tmpColor.b, sampleGrid[off + 3]! / 255]
+    return [tmpColor.r, tmpColor.g, tmpColor.b, a, targetGx]
   }
 
   // Sample outermost edge color for flat annular caps (top/bottom steps & rims)
-  const sampleOuterEdgeColor = (gy: number, prof: RowProfile): readonly [number, number, number, number] => {
+  const sampleOuterEdgeColor = (
+    gy: number,
+    prof: RowProfile,
+    sinMid: number,
+  ): readonly [number, number, number, number, number] => {
     const gx = prof.rightHasPixels ? prof.outerRightX : prof.outerLeftX
+    const grid = sinMid >= 0 ? sampleFrontGrid : sampleBackGrid
     const off = (gy * gw + gx) * 4
+    const a = grid[off + 3]! / 255
+    if (useTextureUvs) {
+      return [1, 1, 1, a, gx]
+    }
     tmpColor.setRGB(
-      sampleGrid[off]! / 255,
-      sampleGrid[off + 1]! / 255,
-      sampleGrid[off + 2]! / 255,
+      grid[off]! / 255,
+      grid[off + 1]! / 255,
+      grid[off + 2]! / 255,
       THREE.SRGBColorSpace,
     )
-    return [tmpColor.r, tmpColor.g, tmpColor.b, sampleGrid[off + 3]! / 255]
+    return [tmpColor.r, tmpColor.g, tmpColor.b, a, gx]
+  }
+
+  const atlasW = width * 2 + 2
+  const makeAtlasUv = (
+    gx: number,
+    gy: number,
+    isFront: boolean,
+  ): readonly [readonly [number, number], readonly [number, number], readonly [number, number], readonly [number, number]] => {
+    if (!useTextureUvs) {
+      return [[0, 0], [1, 0], [1, 1], [0, 1]]
+    }
+    const pxX = Math.min(width - 1, Math.floor(gx * stride + stride * 0.5))
+    const pxY = Math.min(height - 1, Math.floor(gy * stride + stride * 0.5))
+    const baseCol = isFront ? pxX : width + 2 + pxX
+    const u0 = (baseCol + 0.1) / atlasW
+    const u1 = (baseCol + 0.9) / atlasW
+    const vTop = 1 - (pxY + 0.1) / height
+    const vBot = 1 - (pxY + 0.9) / height
+    return [
+      [u0, vBot],
+      [u0, vTop],
+      [u1, vTop],
+      [u1, vBot],
+    ]
   }
 
   const circlePts: { readonly cos: number; readonly sin: number }[] = []
@@ -280,7 +343,10 @@ export function buildLatheGeometrySnapshot({
       const a1 = circlePts[s + 1]!
       const thetaMid = ((s + 0.5) / segCount) * Math.PI * 2
       const cosMid = Math.cos(thetaMid)
-      const [cr, cg, cb, ca] = sampleRowColorAtTheta(gy, prof, cosMid)
+      const sinMid = Math.sin(thetaMid)
+      const isFrontSide = sinMid >= 0
+      const [cr, cg, cb, ca, sampledGx] = sampleRowColorAtTheta(gy, prof, cosMid, sinMid)
+      const [u0, u1, u2, u3] = makeAtlasUv(sampledGx, gy, isFrontSide)
 
       // Outer cylindrical band for pixel row gy
       const x0 = worldCenterX + rOutWorld * a0.cos
@@ -294,8 +360,6 @@ export function buildLatheGeometrySnapshot({
       const n0: [number, number, number] = [a0.cos / n0Len, 0, (a0.sin / zScale) / n0Len]
       const n1: [number, number, number] = [a1.cos / n1Len, 0, (a1.sin / zScale) / n1Len]
 
-      // CCW looking from outside (a0 -> a1 moves in +theta, so (x0,yBot) -> (x0,yTop) -> (x1,yTop) -> (x1,yBot)?)
-      // Note at theta=0: p=(+R,y,0). At theta=pi/2: p=(0,y,+R). Right-hand rule: (p1-p0)x(p3-p0) points (+x,+z)!
       pushTriQuad(
         [x0, yBot, z0],
         [x0, yTop, z0],
@@ -309,6 +373,10 @@ export function buildLatheGeometrySnapshot({
         cg,
         cb,
         ca,
+        u0,
+        u1,
+        u2,
+        u3,
       )
 
       // Inner hollow cavity wall if artist left an open center (e.g. hollow goblet / ring / donut)
@@ -332,10 +400,15 @@ export function buildLatheGeometrySnapshot({
           cg,
           cb,
           ca,
+          u0,
+          u1,
+          u2,
+          u3,
         )
       }
 
-      const [capR, capG, capB, capA] = sampleOuterEdgeColor(gy, prof)
+      const [capR, capG, capB, capA, capGx] = sampleOuterEdgeColor(gy, prof, sinMid)
+      const [cu0, cu1, cu2, cu3] = makeAtlasUv(capGx, gy, isFrontSide)
 
       // Top annular step/cap (+Y) closing outward/inward radius jumps vs row above
       const topOuterSpan = rOutWorld > prevOutR + 1e-5 || !prevProf?.active
@@ -359,6 +432,10 @@ export function buildLatheGeometrySnapshot({
           capG,
           capB,
           capA,
+          cu0,
+          cu1,
+          cu2,
+          cu3,
         )
       }
       // Also close top step if inner hole grew compared to previous row
@@ -387,6 +464,10 @@ export function buildLatheGeometrySnapshot({
             cg,
             cb,
             ca,
+            u0,
+            u1,
+            u2,
+            u3,
           )
         }
       }
@@ -413,6 +494,10 @@ export function buildLatheGeometrySnapshot({
           capG,
           capB,
           capA,
+          cu0,
+          cu1,
+          cu2,
+          cu3,
         )
       }
       if (nextProf?.active && nextInR > rInWorld + 1e-5) {
@@ -440,6 +525,10 @@ export function buildLatheGeometrySnapshot({
             cg,
             cb,
             ca,
+            u0,
+            u1,
+            u2,
+            u3,
           )
         }
       }

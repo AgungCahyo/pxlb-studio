@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import type { ThreeDBackFaceMode, ThreeDInflateCurve } from '@pxlb/document'
+import type { ThreeDBackFaceMode, ThreeDInflateCurve, ThreeDSurfaceMode } from '@pxlb/document'
 import { applySmoothCreaseNormals, type IndexedBufferSnapshot } from './bevel'
 
 const INF_DIST = 1e12
@@ -131,6 +131,10 @@ function evaluateInflateCurveHeight(
 
 export interface BuildInflateSnapshotParams {
   readonly pixels: Uint8ClampedArray
+  readonly frontPixels?: Uint8ClampedArray
+  readonly backPixels?: Uint8ClampedArray
+  readonly hasCustomBack?: boolean
+  readonly surfaceMode?: ThreeDSurfaceMode
   readonly width: number
   readonly height: number
   readonly voxelSize: number
@@ -149,6 +153,10 @@ export interface BuildInflateSnapshotParams {
 
 export function buildInflateGeometrySnapshot({
   pixels,
+  frontPixels,
+  backPixels,
+  hasCustomBack = false,
+  surfaceMode = 'vertex',
   width,
   height,
   voxelSize,
@@ -164,6 +172,9 @@ export function buildInflateGeometrySnapshot({
   alphaThreshold,
   exportQuality,
 }: BuildInflateSnapshotParams): IndexedBufferSnapshot | null {
+  const frontSrc = frontPixels ?? pixels
+  const backSrc = backPixels ?? pixels
+  const useTextureUvs = surfaceMode === 'texture'
   // Guardrail for huge canvases (> 128px): downsample onto a deterministic proxy grid
   const maxProxyEdge = exportQuality ? 160 : 128
   const stride = Math.max(1, Math.ceil(Math.max(width, height) / maxProxyEdge))
@@ -173,10 +184,14 @@ export function buildInflateGeometrySnapshot({
   const gTotal = gw * gh
 
   const active = new Uint8Array(gTotal)
-  const rArr = new Uint8Array(gTotal)
-  const gArr = new Uint8Array(gTotal)
-  const bArr = new Uint8Array(gTotal)
-  const aArr = new Uint8Array(gTotal)
+  const frArr = new Uint8Array(gTotal)
+  const fgArr = new Uint8Array(gTotal)
+  const fbArr = new Uint8Array(gTotal)
+  const faArr = new Uint8Array(gTotal)
+  const brArr = new Uint8Array(gTotal)
+  const bgArr = new Uint8Array(gTotal)
+  const bbArr = new Uint8Array(gTotal)
+  const baArr = new Uint8Array(gTotal)
 
   let activeCount = 0
   for (let gy = 0; gy < gh; gy += 1) {
@@ -188,10 +203,15 @@ export function buildInflateGeometrySnapshot({
       if (a < alphaThreshold || !includeAlpha(a)) continue
       const gIdx = gy * gw + gx
       active[gIdx] = 1
-      rArr[gIdx] = pixels[srcOff] ?? 0
-      gArr[gIdx] = pixels[srcOff + 1] ?? 0
-      bArr[gIdx] = pixels[srcOff + 2] ?? 0
-      aArr[gIdx] = hasAlpha ? a : 255
+      frArr[gIdx] = frontSrc[srcOff] ?? pixels[srcOff] ?? 0
+      fgArr[gIdx] = frontSrc[srcOff + 1] ?? pixels[srcOff + 1] ?? 0
+      fbArr[gIdx] = frontSrc[srcOff + 2] ?? pixels[srcOff + 2] ?? 0
+      faArr[gIdx] = hasAlpha ? a : 255
+
+      brArr[gIdx] = backSrc[srcOff] ?? pixels[srcOff] ?? 0
+      bgArr[gIdx] = backSrc[srcOff + 1] ?? pixels[srcOff + 1] ?? 0
+      bbArr[gIdx] = backSrc[srcOff + 2] ?? pixels[srcOff + 2] ?? 0
+      baArr[gIdx] = hasAlpha ? a : 255
       activeCount += 1
     }
   }
@@ -367,6 +387,10 @@ export function buildInflateGeometrySnapshot({
     cg: number,
     cb: number,
     ca: number,
+    uv0: readonly [number, number] = [0, 0],
+    uv1: readonly [number, number] = [1, 0],
+    uv2: readonly [number, number] = [1, 1],
+    uv3: readonly [number, number] = [0, 1],
   ) => {
     const base = vertexCount
     positions.push(
@@ -381,7 +405,7 @@ export function buildInflateGeometrySnapshot({
       n2[0], n2[1], n2[2],
       n3[0], n3[1], n3[2],
     )
-    uvs.push(0, 0, 1, 0, 1, 1, 0, 1)
+    uvs.push(uv0[0], uv0[1], uv1[0], uv1[1], uv2[0], uv2[1], uv3[0], uv3[1])
     if (hasAlpha) {
       colors.push(cr, cg, cb, ca, cr, cg, cb, ca, cr, cg, cb, ca, cr, cg, cb, ca)
     } else {
@@ -391,14 +415,30 @@ export function buildInflateGeometrySnapshot({
     vertexCount += 4
   }
 
+  // Side-by-side 2-panel texture atlas width with 2px gutter to prevent any seam bleed
+  const atlasW = width * 2 + 2
+  const backShade = backFaceMode === 'solid-edge' && !hasCustomBack ? 0.72 : 1.0
+
   for (let gy = 0; gy < gh; gy += 1) {
     const yTop = (halfH - gy) * gVoxel
     const yBot = (halfH - (gy + 1)) * gVoxel
+    const pxY0 = Math.min(height, gy * stride)
+    const pxY1 = Math.min(height, (gy + 1) * stride)
+    const vTop = 1 - pxY0 / height
+    const vBot = 1 - pxY1 / height
+
     for (let gx = 0; gx < gw; gx += 1) {
       const idx = gy * gw + gx
       if (active[idx] !== 1) continue
       const xLeft = (gx - halfW) * gVoxel
       const xRight = (gx + 1 - halfW) * gVoxel
+
+      const pxX0 = Math.min(width, gx * stride)
+      const pxX1 = Math.min(width, (gx + 1) * stride)
+      const fu0 = pxX0 / atlasW
+      const fu1 = pxX1 / atlasW
+      const bu0 = (width + 2 + pxX0) / atlasW
+      const bu1 = (width + 2 + pxX1) / atlasW
 
       const c01 = gy * cornerW + gx // top-left
       const c11 = gy * cornerW + (gx + 1) // top-right
@@ -410,16 +450,42 @@ export function buildInflateGeometrySnapshot({
       const z11 = cornerZ[c11]!
       const z01 = cornerZ[c01]!
 
-      tmpColor.setRGB(rArr[idx]! / 255, gArr[idx]! / 255, bArr[idx]! / 255, THREE.SRGBColorSpace)
-      const cr = tmpColor.r
-      const cg = tmpColor.g
-      const cb = tmpColor.b
-      const ca = aArr[idx]! / 255
+      let fcr = 1
+      let fcg = 1
+      let fcb = 1
+      const fca = faArr[idx]! / 255
+      if (!useTextureUvs) {
+        tmpColor.setRGB(frArr[idx]! / 255, fgArr[idx]! / 255, fbArr[idx]! / 255, THREE.SRGBColorSpace)
+        fcr = tmpColor.r
+        fcg = tmpColor.g
+        fcb = tmpColor.b
+      }
+
+      let bcr = backShade
+      let bcg = backShade
+      let bcb = backShade
+      const bca = baArr[idx]! / 255
+      if (!useTextureUvs) {
+        tmpColor.setRGB(brArr[idx]! / 255, bgArr[idx]! / 255, bbArr[idx]! / 255, THREE.SRGBColorSpace)
+        bcr = tmpColor.r * backShade
+        bcg = tmpColor.g * backShade
+        bcb = tmpColor.b * backShade
+      }
 
       const n00: [number, number, number] = [cornerNormX[c00]!, cornerNormY[c00]!, cornerNormZ[c00]!]
       const n10: [number, number, number] = [cornerNormX[c10]!, cornerNormY[c10]!, cornerNormZ[c10]!]
       const n11: [number, number, number] = [cornerNormX[c11]!, cornerNormY[c11]!, cornerNormZ[c11]!]
       const n01: [number, number, number] = [cornerNormX[c01]!, cornerNormY[c01]!, cornerNormZ[c01]!]
+
+      const fuv0: [number, number] = useTextureUvs ? [fu0, vBot] : [0, 0]
+      const fuv1: [number, number] = useTextureUvs ? [fu1, vBot] : [1, 0]
+      const fuv2: [number, number] = useTextureUvs ? [fu1, vTop] : [1, 1]
+      const fuv3: [number, number] = useTextureUvs ? [fu0, vTop] : [0, 1]
+
+      const buv0: [number, number] = useTextureUvs ? [bu1, vBot] : [0, 0]
+      const buv1: [number, number] = useTextureUvs ? [bu0, vBot] : [1, 0]
+      const buv2: [number, number] = useTextureUvs ? [bu0, vTop] : [1, 1]
+      const buv3: [number, number] = useTextureUvs ? [bu1, vTop] : [0, 1]
 
       // Front face (+Z dome)
       if (smoothShading) {
@@ -432,13 +498,16 @@ export function buildInflateGeometrySnapshot({
           n10,
           n11,
           n01,
-          cr,
-          cg,
-          cb,
-          ca,
+          fcr,
+          fcg,
+          fcb,
+          fca,
+          fuv0,
+          fuv1,
+          fuv2,
+          fuv3,
         )
       } else {
-        // Faceted crisp normal from quad cross product
         const ux = xRight - xLeft
         const uy = 0
         const uz = z10 - z00
@@ -462,19 +531,18 @@ export function buildInflateGeometrySnapshot({
           fn,
           fn,
           fn,
-          cr,
-          cg,
-          cb,
-          ca,
+          fcr,
+          fcg,
+          fcb,
+          fca,
+          fuv0,
+          fuv1,
+          fuv2,
+          fuv3,
         )
       }
 
       // Back face (-Z dome or flat back cap)
-      const backShade = backFaceMode === 'solid-edge' ? 0.72 : 1.0
-      const br = cr * backShade
-      const bg = cg * backShade
-      const bb = cb * backShade
-
       if (bothSides) {
         if (smoothShading) {
           emitQuad(
@@ -486,10 +554,14 @@ export function buildInflateGeometrySnapshot({
             [n00[0], n00[1], -n00[2]],
             [n01[0], n01[1], -n01[2]],
             [n11[0], n11[1], -n11[2]],
-            br,
-            bg,
-            bb,
-            ca,
+            bcr,
+            bcg,
+            bcb,
+            bca,
+            buv0,
+            buv1,
+            buv2,
+            buv3,
           )
         } else {
           const fnB: [number, number, number] = [n00[0], n00[1], -n00[2]]
@@ -502,10 +574,14 @@ export function buildInflateGeometrySnapshot({
             fnB,
             fnB,
             fnB,
-            br,
-            bg,
-            bb,
-            ca,
+            bcr,
+            bcg,
+            bcb,
+            bca,
+            buv0,
+            buv1,
+            buv2,
+            buv3,
           )
         }
       } else {
@@ -519,10 +595,14 @@ export function buildInflateGeometrySnapshot({
           flatN,
           flatN,
           flatN,
-          br,
-          bg,
-          bb,
-          ca,
+          bcr,
+          bcg,
+          bcb,
+          bca,
+          buv0,
+          buv1,
+          buv2,
+          buv3,
         )
       }
     }

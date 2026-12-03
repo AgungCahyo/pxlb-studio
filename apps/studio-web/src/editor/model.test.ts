@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addFrame, addFrameTag, findCel, reorderFrame, setActiveFrame, setCelBuffer, setCelZIndexOverride, setLayerClippingMask, setLayerCroppingMask, setLayerLocked, setLayerMetadata, setLayerOpacity, setLayerVisibility, validateDocument } from '@pxlb/document'
+import { addFrame, addFrameTag, findCel, removeLayer, reorderFrame, setActiveFrame, setCelBuffer, setCelZIndexOverride, setLayerClippingMask, setLayerCroppingMask, setLayerLocked, setLayerMetadata, setLayerOpacity, setLayerVisibility, validateDocument } from '@pxlb/document'
 import { commitWorkingBuffer, createWorkingFromImmutable, immutableReadPaletteIndex, readRgbaPixel } from '@pxlb/engine'
 import { commitHistory, createHistory, redoHistory, undoHistory } from './history'
 import { cropRgba } from './export'
@@ -1743,6 +1743,81 @@ describe('Pixquare studio engine capabilities', () => {
       b: 0,
       a: 0,
     })
+  })
+
+  it('remaps threeD.layerRoles references on layer/group merges and prunes dangling refs on removeLayer', () => {
+    const snap = createEditorDocument(8, 8, 'Merge3DRoles', undefined, 'rgba8', {
+      kind: 'transparent',
+    })
+    let doc = snap.document
+    const headBaseId = snap.activeLayerId
+    doc = addLayerAboveActive(doc, headBaseId, 'raster').document
+    const headTopId = doc.rootLayerIds[doc.rootLayerIds.length - 1]!
+    doc = addLayerAboveActive(doc, headTopId, 'raster').document
+    const eyesId = doc.rootLayerIds[doc.rootLayerIds.length - 1]!
+    doc = addLayerAboveActive(doc, eyesId, 'raster').document
+    const backHeadId = doc.rootLayerIds[doc.rootLayerIds.length - 1]!
+
+    doc = {
+      ...doc,
+      threeD: {
+        mode: 'extruded',
+        extrusionDepth: 1.5,
+        layerSpacing: 0.7,
+        bevel: true,
+        finish: 'satin',
+        roughness: 0.56,
+        metalness: 0.04,
+        layerRoles: {
+          [headTopId]: { role: 'part', generator: 'inflate' },
+          [eyesId]: { role: 'surface-detail', targetLayerId: headTopId, projectionSide: 'front-only' },
+          [backHeadId]: { role: 'part', backSourceLayerId: headTopId },
+        },
+      },
+    }
+
+    // mergeLayerDown merges headTopId -> headBaseId: targetLayerId & backSourceLayerId must remap to headBaseId
+    const downMerged = mergeLayerDown(doc, headTopId)
+    expect(downMerged).not.toBeNull()
+    if (!downMerged) return
+    expect(downMerged.document.threeD?.layerRoles?.[headTopId]).toBeUndefined()
+    expect(downMerged.document.threeD?.layerRoles?.[headBaseId]?.role).toBe('part')
+    expect(downMerged.document.threeD?.layerRoles?.[eyesId]?.targetLayerId).toBe(headBaseId)
+    expect(downMerged.document.threeD?.layerRoles?.[backHeadId]?.backSourceLayerId).toBe(headBaseId)
+
+    // Removing headBaseId prunes dangling targetLayerId / backSourceLayerId on remaining roles
+    const afterRemove = removeLayer(downMerged.document, headBaseId)
+    expect(afterRemove.threeD?.layerRoles?.[eyesId]?.targetLayerId).toBeUndefined()
+    expect(afterRemove.threeD?.layerRoles?.[backHeadId]?.backSourceLayerId).toBeUndefined()
+
+    // group + mergeGroupInDocument preserves group's role and remaps references to merged child
+    const grouped = groupLayersInDocument(doc, [headBaseId, headTopId])
+    expect(grouped).not.toBeNull()
+    if (!grouped) return
+    const groupId = grouped.groupId
+    const withGroupRoles = {
+      ...grouped.document,
+      threeD: {
+        ...doc.threeD!,
+        layerRoles: {
+          [groupId]: { role: 'part' as const, generator: 'inflate' as const },
+          [eyesId]: { role: 'surface-detail' as const, targetLayerId: groupId },
+        },
+      },
+    }
+    const groupMerged = mergeGroupInDocument(withGroupRoles, groupId)
+    expect(groupMerged).not.toBeNull()
+    if (!groupMerged) return
+    const mergedChildId = groupMerged.nextActiveLayerId
+    expect(groupMerged.document.threeD?.layerRoles?.[mergedChildId]?.role).toBe('part')
+    expect(groupMerged.document.threeD?.layerRoles?.[eyesId]?.targetLayerId).toBe(mergedChildId)
+
+    // mergeSelectedLayers remaps references pointing to secondary merged layer
+    const selMerged = mergeSelectedLayers(doc, [headBaseId, headTopId])
+    expect(selMerged).not.toBeNull()
+    if (!selMerged) return
+    expect(selMerged.document.threeD?.layerRoles?.[headBaseId]?.role).toBe('part')
+    expect(selMerged.document.threeD?.layerRoles?.[eyesId]?.targetLayerId).toBe(headBaseId)
   })
 })
 

@@ -246,9 +246,32 @@ export default function App() {
     () => normalizeProject3DSettings(documentModel.threeD),
     [documentModel.threeD],
   )
+  const threeDDragBaselineDocRef = useRef<typeof documentModel | null>(null)
   const handleUpdateThreeDSettings = useCallback(
-    (next: Project3DSettings) => {
+    (
+      next: Project3DSettings,
+      options?: { readonly commit?: boolean; readonly label?: string },
+    ) => {
       const normalized = normalizeProject3DSettings(next)
+      if (options?.commit !== false) {
+        const baselineDoc = threeDDragBaselineDocRef.current
+        threeDDragBaselineDocRef.current = null
+        commitDocument(
+          {
+            ...historyRef.current.present,
+            document: {
+              ...historyRef.current.present.document,
+              threeD: normalized,
+            },
+          },
+          options?.label ?? '3D Settings',
+          baselineDoc !== null ? { baselineDocument: baselineDoc } : undefined,
+        )
+        return
+      }
+      if (threeDDragBaselineDocRef.current === null) {
+        threeDDragBaselineDocRef.current = historyRef.current.present.document
+      }
       setHistory((current) => ({
         ...current,
         present: {
@@ -260,7 +283,7 @@ export default function App() {
         },
       }))
     },
-    [setHistory],
+    [commitDocument, historyRef, setHistory],
   )
 
   const {
@@ -276,6 +299,26 @@ export default function App() {
     resetSymmetryCenter,
     symmetrySegments,
   } = useSymmetryController({ width, height })
+
+  const lastSyncedDocIdRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (lastSyncedDocIdRef.current === documentModel.id) return
+    lastSyncedDocIdRef.current = documentModel.id
+    const persistedX =
+      documentModel.threeD?.latheAxisX ??
+      (documentModel.symmetry.x ? (documentModel.symmetry.axes[0] ?? null) : null)
+    if (persistedX !== null && Number.isFinite(persistedX)) {
+      setSymmetryGroups((groups) =>
+        groups.map((g, idx) => (idx === 0 ? { ...g, centerX: persistedX } : g)),
+      )
+    }
+  }, [
+    documentModel.id,
+    documentModel.threeD?.latheAxisX,
+    documentModel.symmetry.x,
+    documentModel.symmetry.axes,
+    setSymmetryGroups,
+  ])
 
   const {
     isPlaying,
@@ -1232,6 +1275,8 @@ export default function App() {
       layerOnly={ws.prefs.layerOnlyPanel}
       expandedWidth={timelineExpandedWidth}
       indicesStartAtZero={Boolean(ws.prefs.indicesStartAtZero)}
+      {...(threeDSettings.layerRoles !== undefined ? { threeDRoles: threeDSettings.layerRoles } : {})}
+      showThreeDRoles={activeView !== '2d'}
       dockHeight={ws.dockHeight}
       sideWidth={ws.sideDockWidth}
       centeredWidth={ws.timelineWidth}

@@ -3,47 +3,42 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import type {
-  BevelCurvePoint,
   BevelLevelConfig,
   BevelLevelPreset,
   BevelMode,
-  BevelPreviewQuality,
   BevelProfile,
   BevelSettings,
-  BevelTransitionShape,
   Id,
   Layer3DRoleConfig,
   Project3DSettings,
   ProjectDocument,
-  ThreeDBackFaceMode,
-  ThreeDGeneratorKind,
-  ThreeDInflateCurve,
-  ThreeDLayerRole,
   ThreeDMaterialFinish,
+  ThreeDSurfaceMode,
+  ThreeDWorkflowMode,
 } from '@pxlb/document'
 import { Icon } from '../../icons'
 import { useStudioText } from '../../localeContext'
-import { compositeDocument, getAllLayerIdsBottomToTop } from '../../model'
+import { getAllLayerIdsBottomToTop } from '../../model'
 import { exportDocumentToGlb } from '../../three/export3d'
 import { downloadBlob, exportFilename } from '../../export'
 import {
-  buildDocument3DModel,
   disposeObject3D,
   inspectModelGeometryStats,
   projectSettingsToGenerationOptions,
   type ThreeGeometryStats,
 } from '../../three/geometryBuilder'
+import { buildDocument3DModelAsync } from '../../three/threeWorkerClient'
 import {
-  BEVEL_QUICK_PRESETS,
-  buildLevelsForPreset,
-  CUSTOM_CURVE_TEMPLATES,
   DEFAULT_BEVEL_SETTINGS,
   THREE_FINISH_PRESETS,
+  autoDetectCharacterLayerRoles,
+  buildLevelsForPreset,
   normalizeLayerRoles,
   resolveEffectiveGenerator,
   syncSettingsWithGenerator,
-  type BevelQuickPresetId,
 } from '../../three/settings'
+import { ThreeBottomBar } from './ThreeBottomBar'
+import { ThreeSidePanel, type LayerRolePatch } from './ThreeSidePanel'
 
 export interface ThreeCanvasViewportProps {
   readonly documentModel: ProjectDocument
@@ -54,7 +49,10 @@ export interface ThreeCanvasViewportProps {
   readonly activeView: '2d' | '3d' | 'split'
   readonly threeDSettings: Project3DSettings
   readonly symmetryAxisX?: number | null
-  readonly onChangeThreeDSettings: (next: Project3DSettings) => void
+  readonly onChangeThreeDSettings: (
+    next: Project3DSettings,
+    options?: { readonly commit?: boolean; readonly label?: string },
+  ) => void
   readonly onExportGlb?: () => Promise<void> | void
 }
 
@@ -81,34 +79,7 @@ function detectSoftwareWebGL(): { readonly supported: boolean; readonly isSoftwa
 
 type CameraPreset = 'hero' | 'front' | 'side' | 'top'
 
-const THREE_GENERATORS: readonly ThreeDGeneratorKind[] = [
-  'extruded',
-  'inflate',
-  'lathe',
-  'voxels',
-  'layered',
-]
-const INFLATE_CURVES: readonly ThreeDInflateCurve[] = ['sphere', 'pillow', 'dome']
-const THREE_FINISHES: readonly ThreeDMaterialFinish[] = ['matte', 'satin', 'gloss', 'metallic']
 const CAMERA_PRESETS: readonly CameraPreset[] = ['hero', 'front', 'side', 'top']
-const BEVEL_MODES: readonly BevelMode[] = ['pixel', 'smooth']
-const BEVEL_LEVEL_PRESETS: readonly BevelLevelPreset[] = ['single', 'double', 'triple', 'custom']
-const BEVEL_PROFILES: readonly BevelProfile[] = ['chamfer', 'rounded', 'concave', 'convex', 'custom']
-const BEVEL_QUALITIES: readonly BevelPreviewQuality[] = ['draft', 'balanced', 'high']
-const BEVEL_TRANSITIONS: readonly BevelTransitionShape[] = [
-  'linear',
-  'ease-in',
-  'ease-out',
-  'ease-in-out',
-  'step',
-]
-const BEVEL_QUICK_PRESET_IDS: readonly BevelQuickPresetId[] = [
-  'crisp-pixel',
-  'stepped-coin',
-  'rounded-pill',
-  'coved-frame',
-  'triple-crown',
-]
 
 const CAMERA_PRESET_DIRS: Record<CameraPreset, THREE.Vector3> = {
   hero: new THREE.Vector3(0.58, 0.36, 0.73).normalize(),
@@ -175,10 +146,12 @@ export function ThreeCanvasViewport({
   const [showGrid, setShowGrid] = useState(true)
   const [cameraMode, setCameraMode] = useState<'perspective' | 'orthographic'>('perspective')
   const [cameraPreset, setCameraPreset] = useState<CameraPreset>('hero')
-  const [controlsOpen, setControlsOpen] = useState(true)
-  const [bevelAdvancedOpen, setBevelAdvancedOpen] = useState(false)
+  const [sidePanelOpen, setSidePanelOpen] = useState<boolean>(
+    () => (threeDSettings.workflow ?? 'object') === 'character',
+  )
+  const [advancedTechOpen, setAdvancedTechOpen] = useState(false)
   const [rolesOpen, setRolesOpen] = useState(false)
-  const [draggingCurveIndex, setDraggingCurveIndex] = useState<number | null>(null)
+  const [selectedPartId, setSelectedPartId] = useState<Id | null>(null)
   const [playingFrames, setPlayingFrames] = useState(false)
   const [animFrameIndex, setAnimFrameIndex] = useState(0)
   const [isExporting, setIsExporting] = useState(false)
@@ -190,7 +163,46 @@ export function ThreeCanvasViewport({
     solidPixelCount: 0,
     distinctColorCount: 0,
   })
-  const curveSvgRef = useRef<SVGSVGElement | null>(null)
+
+  const latestSettingsRef = useRef(threeDSettings)
+  latestSettingsRef.current = threeDSettings
+  const sliderDirtyRef = useRef(false)
+  const latestMaterialRef = useRef({
+    roughness: threeDSettings.roughness,
+    metalness: threeDSettings.metalness,
+    wireframe,
+  })
+  latestMaterialRef.current = {
+    roughness: threeDSettings.roughness,
+    metalness: threeDSettings.metalness,
+    wireframe,
+  }
+
+  const commitChange = useCallback(
+    (next: Project3DSettings, label = '3D Settings') => {
+      sliderDirtyRef.current = false
+      onChangeThreeDSettings(next, { commit: true, label })
+    },
+    [onChangeThreeDSettings],
+  )
+
+  const previewSliderChange = useCallback(
+    (next: Project3DSettings) => {
+      sliderDirtyRef.current = true
+      latestSettingsRef.current = next
+      onChangeThreeDSettings(next, { commit: false })
+    },
+    [onChangeThreeDSettings],
+  )
+
+  const flushSliderCommit = useCallback(
+    (label = '3D Settings') => {
+      if (!sliderDirtyRef.current) return
+      sliderDirtyRef.current = false
+      onChangeThreeDSettings(latestSettingsRef.current, { commit: true, label })
+    },
+    [onChangeThreeDSettings],
+  )
 
   const sceneRef = useRef<THREE.Scene | null>(null)
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null)
@@ -256,6 +268,8 @@ export function ThreeCanvasViewport({
     }
   }, [frameCount, playingFrames])
 
+  const workflowMode: ThreeDWorkflowMode = threeDSettings.workflow ?? 'object'
+  const surfaceMode: ThreeDSurfaceMode = threeDSettings.surfaceMode ?? 'vertex'
   const effectiveGenerator = resolveEffectiveGenerator(threeDSettings)
   const activeBevel: BevelSettings = threeDSettings.bevelSettings ?? {
     ...DEFAULT_BEVEL_SETTINGS,
@@ -268,6 +282,8 @@ export function ThreeCanvasViewport({
       JSON.stringify({
         mode: threeDSettings.mode,
         generator: effectiveGenerator,
+        workflow: workflowMode,
+        surfaceMode,
         extrusionDepth: threeDSettings.extrusionDepth,
         layerSpacing: threeDSettings.layerSpacing,
         bevel: threeDSettings.bevel,
@@ -284,6 +300,8 @@ export function ThreeCanvasViewport({
     [
       threeDSettings.mode,
       effectiveGenerator,
+      workflowMode,
+      surfaceMode,
       threeDSettings.extrusionDepth,
       threeDSettings.layerSpacing,
       threeDSettings.bevel,
@@ -484,13 +502,11 @@ export function ThreeCanvasViewport({
       roomEnv = new RoomEnvironment()
       envTarget = pmremGenerator.fromScene(roomEnv, 0.04)
       scene.environment = envTarget.texture
-      // Keep environment fill restrained so Front (+Z), Top (+Y), and Side (±X) preserve crisp value contrast
       scene.environmentIntensity = 0.26
     } catch {
       // Fallback safely to direct scene lights if PMREM fails
     }
 
-    // 3-plane sculptural lighting rig: asymmetric warm key + cool side shadow fill + crisp rear rim
     const hemiLight = new THREE.HemisphereLight(0xdce8ff, 0x161a24, 0.28)
     scene.add(hemiLight)
 
@@ -521,7 +537,6 @@ export function ThreeCanvasViewport({
     scene.add(rimLight)
     rimLightRef.current = rimLight
 
-    // Directional real shadow catcher (active on GPU)
     const floorGeo = new THREE.PlaneGeometry(18, 18)
     const floorMat = new THREE.ShadowMaterial({ opacity: 0.24 })
     const shadowFloor = new THREE.Mesh(floorGeo, floorMat)
@@ -531,7 +546,6 @@ export function ThreeCanvasViewport({
     scene.add(shadowFloor)
     shadowFloorRef.current = shadowFloor
 
-    // Procedural radial contact shadow disc (renders cleanly on both GPU and software WebGL)
     const contactShadowTex = createContactShadowTexture()
     const contactGeo = new THREE.PlaneGeometry(1, 1)
     const contactMat = new THREE.MeshBasicMaterial({
@@ -547,7 +561,6 @@ export function ThreeCanvasViewport({
     scene.add(contactShadow)
     contactShadowRef.current = contactShadow
 
-    // Subtle studio spatial reference grid under the object
     const gridHelper = new THREE.GridHelper(8, 16, 0x4b5875, 0x2c3447)
     const gridMaterials = Array.isArray(gridHelper.material)
       ? gridHelper.material
@@ -754,107 +767,139 @@ export function ThreeCanvasViewport({
     requestRender()
   }, [threeDSettings.roughness, threeDSettings.metalness, wireframe, requestRender])
 
-  // Rebuild 3D geometry live whenever artwork pixels, active frame, or geometry settings change
+  // Rebuild 3D geometry live via background Web Worker whenever pixels, frame, or geometry settings change
   useEffect(() => {
+    const signal = { cancelled: false }
     const compositeOverride =
       previewFrameId === documentModel.activeFrameId ? composite : undefined
     const buildOpts = {
       ...generationOptions,
-      roughness: threeDSettings.roughness,
-      metalness: threeDSettings.metalness,
-      wireframe,
+      roughness: latestMaterialRef.current.roughness,
+      metalness: latestMaterialRef.current.metalness,
+      wireframe: latestMaterialRef.current.wireframe,
     }
-    const nextModel = buildDocument3DModel(
+
+    void buildDocument3DModelAsync(
       documentModel,
       previewFrameId,
       buildOpts,
       compositeOverride,
+      signal,
     )
-    const targetPixels =
-      compositeOverride ?? compositeDocument(documentModel, previewFrameId)
-    const nextStats = inspectModelGeometryStats(nextModel, targetPixels)
-    setStats(nextStats)
+      .then((built) => {
+        if (!built) return
+        if (signal.cancelled) {
+          disposeObject3D(built.group)
+          return
+        }
+        const nextModel = built.group
+        const latestMat = latestMaterialRef.current
+        nextModel.traverse((obj) => {
+          if (obj instanceof THREE.Mesh) {
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material]
+            for (const m of mats) {
+              if (m instanceof THREE.MeshStandardMaterial) {
+                m.roughness = latestMat.roughness
+                m.metalness = latestMat.metalness
+                m.wireframe = latestMat.wireframe
+              }
+            }
+          }
+        })
 
-    const scene = sceneRef.current
-    if (!scene) {
-      disposeObject3D(nextModel)
-      return
+        const nextStats = inspectModelGeometryStats(nextModel, built.compositePixels)
+        setStats(nextStats)
+
+        const scene = sceneRef.current
+        if (!scene) {
+          disposeObject3D(nextModel)
+          return
+        }
+
+        if (modelGroupRef.current) {
+          scene.remove(modelGroupRef.current)
+          disposeObject3D(modelGroupRef.current)
+        }
+
+        scene.add(nextModel)
+        modelGroupRef.current = nextModel
+
+        _scratchBox.setFromObject(nextModel)
+        const hasGeometry = !_scratchBox.isEmpty() && nextStats.triangleCount > 0
+
+        if (contactShadowRef.current) {
+          contactShadowRef.current.visible = hasGeometry
+        }
+        if (shadowFloorRef.current) {
+          shadowFloorRef.current.visible = hasGeometry
+        }
+
+        if (hasGeometry) {
+          _scratchBox.getCenter(_scratchCenter)
+          _scratchBox.getSize(_scratchSize)
+          _scratchBox.getBoundingSphere(_scratchSphere)
+          const nextRadius = Math.max(0.35, _scratchSphere.radius)
+          const prevBounds = boundsRef.current
+          const centerShift = prevBounds.center.distanceTo(_scratchCenter)
+          const radiusRatioDiff =
+            Math.abs(prevBounds.radius - nextRadius) / Math.max(0.35, prevBounds.radius)
+
+          prevBounds.center.copy(_scratchCenter)
+          prevBounds.size.copy(_scratchSize)
+          prevBounds.minY = _scratchBox.min.y
+          prevBounds.radius = nextRadius
+
+          if (keyLightRef.current) {
+            keyLightRef.current.position.copy(_scratchCenter).add(KEY_LIGHT_OFFSET)
+            keyLightRef.current.target.position.copy(_scratchCenter)
+            keyLightRef.current.target.updateMatrixWorld()
+          }
+          if (fillLightRef.current) {
+            fillLightRef.current.position.copy(_scratchCenter).add(FILL_LIGHT_OFFSET)
+          }
+          if (rimLightRef.current) {
+            rimLightRef.current.position.copy(_scratchCenter).add(RIM_LIGHT_OFFSET)
+          }
+
+          const groundY = _scratchBox.min.y - 0.03
+          if (shadowFloorRef.current) {
+            shadowFloorRef.current.position.set(_scratchCenter.x, groundY + 0.004, _scratchCenter.z)
+          }
+          if (contactShadowRef.current) {
+            contactShadowRef.current.position.set(_scratchCenter.x, groundY, _scratchCenter.z)
+            contactShadowRef.current.scale.set(
+              Math.max(1.2, _scratchSize.x * 1.48),
+              Math.max(1.2, _scratchSize.z * 1.48 + 0.55),
+              1,
+            )
+          }
+          if (gridHelperRef.current) {
+            gridHelperRef.current.position.set(_scratchCenter.x, groundY - 0.008, _scratchCenter.z)
+          }
+
+          if (
+            !hasFramedOnceRef.current ||
+            (!userHasOrbitedRef.current && (centerShift > 0.25 || radiusRatioDiff > 0.2))
+          ) {
+            hasFramedOnceRef.current = true
+            applyCameraPreset(cameraPresetRef.current, true)
+          }
+        }
+
+        requestRender()
+      })
+      .catch((err) => {
+        if (!signal.cancelled) {
+          console.error('Failed to build 3D geometry:', err)
+        }
+      })
+
+    return () => {
+      signal.cancelled = true
     }
-
-    if (modelGroupRef.current) {
-      scene.remove(modelGroupRef.current)
-      disposeObject3D(modelGroupRef.current)
-    }
-
-    scene.add(nextModel)
-    modelGroupRef.current = nextModel
-
-    _scratchBox.setFromObject(nextModel)
-    const hasGeometry = !_scratchBox.isEmpty() && nextStats.triangleCount > 0
-
-    if (contactShadowRef.current) {
-      contactShadowRef.current.visible = hasGeometry
-    }
-    if (shadowFloorRef.current) {
-      shadowFloorRef.current.visible = hasGeometry
-    }
-
-    if (hasGeometry) {
-      _scratchBox.getCenter(_scratchCenter)
-      _scratchBox.getSize(_scratchSize)
-      _scratchBox.getBoundingSphere(_scratchSphere)
-      const nextRadius = Math.max(0.35, _scratchSphere.radius)
-      const prevBounds = boundsRef.current
-      const centerShift = prevBounds.center.distanceTo(_scratchCenter)
-      const radiusRatioDiff =
-        Math.abs(prevBounds.radius - nextRadius) / Math.max(0.35, prevBounds.radius)
-
-      prevBounds.center.copy(_scratchCenter)
-      prevBounds.size.copy(_scratchSize)
-      prevBounds.minY = _scratchBox.min.y
-      prevBounds.radius = nextRadius
-
-      // Keep directional lighting rig and ground elements centered on active artwork bounds
-      if (keyLightRef.current) {
-        keyLightRef.current.position.copy(_scratchCenter).add(KEY_LIGHT_OFFSET)
-        keyLightRef.current.target.position.copy(_scratchCenter)
-        keyLightRef.current.target.updateMatrixWorld()
-      }
-      if (fillLightRef.current) {
-        fillLightRef.current.position.copy(_scratchCenter).add(FILL_LIGHT_OFFSET)
-      }
-      if (rimLightRef.current) {
-        rimLightRef.current.position.copy(_scratchCenter).add(RIM_LIGHT_OFFSET)
-      }
-
-      const groundY = _scratchBox.min.y - 0.03
-      if (shadowFloorRef.current) {
-        shadowFloorRef.current.position.set(_scratchCenter.x, groundY + 0.004, _scratchCenter.z)
-      }
-      if (contactShadowRef.current) {
-        contactShadowRef.current.position.set(_scratchCenter.x, groundY, _scratchCenter.z)
-        contactShadowRef.current.scale.set(
-          Math.max(1.2, _scratchSize.x * 1.48),
-          Math.max(1.2, _scratchSize.z * 1.48 + 0.55),
-          1,
-        )
-      }
-      if (gridHelperRef.current) {
-        gridHelperRef.current.position.set(_scratchCenter.x, groundY - 0.008, _scratchCenter.z)
-      }
-
-      if (!hasFramedOnceRef.current || (!userHasOrbitedRef.current && (centerShift > 0.25 || radiusRatioDiff > 0.2))) {
-        hasFramedOnceRef.current = true
-        applyCameraPreset(cameraPresetRef.current, true)
-      }
-    }
-
-    requestRender()
-    // Note: roughness, metalness, and wireframe are synced separately without geometry rebuild
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [documentModel, previewFrameId, composite, generationOptions, applyCameraPreset, requestRender])
 
-  // Re-trigger render/resize cleanly when toggling between split & 3d views
+  // Re-trigger render/resize cleanly when toggling between split & 3d views or collapsing the side panel
   useEffect(() => {
     const container = stageRef.current
     const renderer = rendererRef.current
@@ -876,7 +921,7 @@ export function ThreeCanvasViewport({
     } else {
       requestRender()
     }
-  }, [activeView, applyCameraPreset, requestRender])
+  }, [activeView, sidePanelOpen, applyCameraPreset, requestRender])
 
   const handleResetView = () => {
     userHasOrbitedRef.current = false
@@ -912,30 +957,35 @@ export function ThreeCanvasViewport({
 
   const applyFinishPreset = (finish: ThreeDMaterialFinish) => {
     const preset = THREE_FINISH_PRESETS[finish]
-    onChangeThreeDSettings({
-      ...threeDSettings,
-      finish,
-      roughness: preset.roughness,
-      metalness: preset.metalness,
-    })
+    commitChange(
+      {
+        ...threeDSettings,
+        finish,
+        roughness: preset.roughness,
+        metalness: preset.metalness,
+      },
+      `3D Finish: ${finish}`,
+    )
   }
 
-  const updateBevelSettings = (patch: Partial<BevelSettings>) => {
+  const updateBevelSettings = (patch: Partial<BevelSettings>, preview = false) => {
     const nextBevel: BevelSettings = {
       ...activeBevel,
       ...patch,
     }
-    onChangeThreeDSettings({
+    const nextSettings: Project3DSettings = {
       ...threeDSettings,
       bevel: nextBevel.enabled,
       bevelSettings: nextBevel,
-    })
+    }
+    if (preview) {
+      previewSliderChange(nextSettings)
+    } else {
+      commitChange(nextSettings, '3D Bevel')
+    }
   }
 
   const handleSelectBevelPresetLevel = (preset: BevelLevelPreset) => {
-    if (preset === 'custom') {
-      setBevelAdvancedOpen(true)
-    }
     const levels = buildLevelsForPreset(
       preset,
       activeBevel.profile,
@@ -957,9 +1007,6 @@ export function ThreeCanvasViewport({
   }
 
   const handleSelectBevelProfile = (profile: BevelProfile) => {
-    if (profile === 'custom') {
-      setBevelAdvancedOpen(true)
-    }
     const nextLevels = activeBevel.levels.map((lvl) => ({
       ...lvl,
       profile,
@@ -984,15 +1031,22 @@ export function ThreeCanvasViewport({
     })
   }
 
-  const handleUpdateSingleLevel = (index: number, patch: Partial<BevelLevelConfig>) => {
+  const handleUpdateSingleLevel = (
+    index: number,
+    patch: Partial<BevelLevelConfig>,
+    preview = false,
+  ) => {
     const nextLevels = activeBevel.levels.map((lvl, idx) =>
       idx === index ? { ...lvl, ...patch } : lvl,
     )
-    updateBevelSettings({
-      levelPreset: 'custom',
-      levelCount: nextLevels.length,
-      levels: nextLevels,
-    })
+    updateBevelSettings(
+      {
+        levelPreset: 'custom',
+        levelCount: nextLevels.length,
+        levels: nextLevels,
+      },
+      preview,
+    )
   }
 
   const handleAddCustomLevel = () => {
@@ -1025,36 +1079,7 @@ export function ThreeCanvasViewport({
     })
   }
 
-  const curvePoints: readonly BevelCurvePoint[] =
-    activeBevel.customCurve && activeBevel.customCurve.length >= 2
-      ? activeBevel.customCurve
-      : CUSTOM_CURVE_TEMPLATES['double-lip']
 
-  const updateCurvePointDepth = (index: number, nextDepth: number) => {
-    if (index <= 0 || index >= curvePoints.length - 1) return
-    const clamped = Math.max(0.02, Math.min(0.98, nextDepth))
-    const nextCurve = curvePoints.map((pt, idx) =>
-      idx === index ? { ...pt, depth: clamped } : pt,
-    )
-    updateBevelSettings({
-      profile: 'custom',
-      levels: activeBevel.levels.map((l) => ({ ...l, profile: 'custom' })),
-      customCurve: nextCurve,
-    })
-  }
-
-  const handleCurveSvgPointerMove = (clientY: number) => {
-    if (draggingCurveIndex === null || !curveSvgRef.current) return
-    const rect = curveSvgRef.current.getBoundingClientRect()
-    if (rect.height <= 4) return
-    const normY = 1 - (clientY - rect.top - 6) / Math.max(10, rect.height - 12)
-    updateCurvePointDepth(draggingCurveIndex, normY)
-  }
-
-  const supportsBevel =
-    effectiveGenerator === 'extruded' ||
-    effectiveGenerator === 'layered' ||
-    effectiveGenerator === 'voxels'
 
   const editableLayerEntries = useMemo(() => {
     const idsTopToBottom = [...getAllLayerIdsBottomToTop(documentModel)].reverse()
@@ -1068,168 +1093,194 @@ export function ThreeCanvasViewport({
     return list
   }, [documentModel])
 
-  const updateLayerRoleConfig = (layerId: Id, patch: Partial<Layer3DRoleConfig>) => {
+  // Includes hidden layers so users can pick a dedicated back-view 2D layer hidden during 2D compositing
+  const allLayerEntries = useMemo(() => {
+    const idsTopToBottom = [...getAllLayerIdsBottomToTop(documentModel)].reverse()
+    const list: {
+      readonly id: Id
+      readonly name: string
+      readonly isGroup: boolean
+      readonly visible: boolean
+    }[] = []
+    for (const id of idsTopToBottom) {
+      const layer = documentModel.layers[id]
+      if (!layer || layer.croppingMask || layer.clippingMask) continue
+      list.push({ id, name: layer.name, isGroup: layer.kind === 'group', visible: layer.visible })
+    }
+    return list
+  }, [documentModel])
+
+  const partTargetEntries = useMemo(
+    () =>
+      editableLayerEntries.filter(
+        (entry) => threeDSettings.layerRoles?.[entry.id]?.role === 'part',
+      ),
+    [editableLayerEntries, threeDSettings.layerRoles],
+  )
+
+  // Keep a valid selected layer for the Part Inspector
+  const resolvedSelectedPartId: Id | null = useMemo(() => {
+    if (editableLayerEntries.length === 0) return null
+    if (selectedPartId && editableLayerEntries.some((e) => e.id === selectedPartId)) {
+      return selectedPartId
+    }
+    const firstPart = editableLayerEntries.find(
+      (e) => (threeDSettings.layerRoles?.[e.id]?.role ?? 'inherit') !== 'inherit',
+    )
+    return firstPart?.id ?? editableLayerEntries[0]!.id
+  }, [editableLayerEntries, selectedPartId, threeDSettings.layerRoles])
+
+  const selectedEntry = useMemo(
+    () => editableLayerEntries.find((e) => e.id === resolvedSelectedPartId) ?? null,
+    [editableLayerEntries, resolvedSelectedPartId],
+  )
+  const selectedCfg: Layer3DRoleConfig =
+    selectedEntry && threeDSettings.layerRoles?.[selectedEntry.id]
+      ? threeDSettings.layerRoles[selectedEntry.id]!
+      : { role: 'inherit' }
+
+  const updateLayerRoleConfig = (
+    layerId: Id,
+    patch: LayerRolePatch,
+    preview = false,
+  ) => {
     const prevMap = threeDSettings.layerRoles ?? {}
     const current: Layer3DRoleConfig = prevMap[layerId] ?? { role: 'inherit' }
-    const nextCfg: Layer3DRoleConfig = { ...current, ...patch }
+    const nextCfg: Record<string, unknown> = { ...current, ...patch }
+    if ('generator' in patch && patch.generator === undefined) delete nextCfg.generator
+    if ('targetLayerId' in patch && patch.targetLayerId === undefined) delete nextCfg.targetLayerId
+    if ('backSourceLayerId' in patch && patch.backSourceLayerId === undefined) {
+      delete nextCfg.backSourceLayerId
+    }
     const normalized = normalizeLayerRoles({
       ...prevMap,
-      [layerId]: nextCfg,
+      [layerId]: nextCfg as unknown as Layer3DRoleConfig,
     })
-    if (normalized) {
-      onChangeThreeDSettings({ ...threeDSettings, layerRoles: normalized })
+    const nextSettings: Project3DSettings = normalized
+      ? { ...threeDSettings, layerRoles: normalized }
+      : (() => {
+          const { layerRoles: _omitted, ...rest } = threeDSettings
+          return rest
+        })()
+    if (preview) {
+      previewSliderChange(nextSettings)
+    } else {
+      commitChange(nextSettings, '3D Layer Role')
+    }
+  }
+
+  const handleAutoDetectParts = () => {
+    const detected = normalizeLayerRoles(autoDetectCharacterLayerRoles(documentModel))
+    if (detected) {
+      commitChange({ ...threeDSettings, workflow: 'character', layerRoles: detected }, 'Auto-Detect 3D Parts')
+      const firstPart = editableLayerEntries.find((e) => detected[e.id]?.role === 'part')
+      if (firstPart) setSelectedPartId(firstPart.id)
     } else {
       const { layerRoles: _omitted, ...rest } = threeDSettings
-      onChangeThreeDSettings(rest)
+      commitChange({ ...rest, workflow: 'character' }, 'Auto-Detect 3D Parts')
+    }
+  }
+
+  const handleResetRoles = () => {
+    const { layerRoles: _omitted, ...rest } = threeDSettings
+    commitChange(rest, 'Reset 3D Parts')
+  }
+
+  const effectivePartOrMainGenerator =
+    workflowMode === 'character' && selectedCfg.role === 'part' && selectedCfg.generator
+      ? selectedCfg.generator
+      : effectiveGenerator
+
+  const supportsBevel =
+    effectiveGenerator === 'extruded' ||
+    effectiveGenerator === 'layered' ||
+    effectiveGenerator === 'voxels'
+
+  const showPartsPanel =
+    editableLayerEntries.length > 0 && (workflowMode === 'character' || rolesOpen)
+
+  const showInflateAdvanced =
+    effectiveGenerator === 'inflate' || effectivePartOrMainGenerator === 'inflate'
+  const showLatheAdvanced =
+    effectiveGenerator === 'lathe' ||
+    effectivePartOrMainGenerator === 'lathe' ||
+    (workflowMode === 'character' && selectedCfg.role === 'part' && Boolean(selectedCfg.mirrorX))
+
+  const handleSelectWorkflow = (wf: ThreeDWorkflowMode) => {
+    commitChange(
+      { ...threeDSettings, workflow: wf },
+      wf === 'character' ? 'Character 3D Workflow' : 'General 3D Workflow',
+    )
+    if (wf === 'character') {
+      setSidePanelOpen(true)
+    } else {
+      setRolesOpen(false)
+      if (!advancedTechOpen) {
+        setSidePanelOpen(false)
+      }
+    }
+  }
+
+  const handleToggleParts = () => {
+    if (sidePanelOpen && rolesOpen) {
+      setRolesOpen(false)
+      if (!advancedTechOpen) {
+        setSidePanelOpen(false)
+      }
+    } else {
+      setRolesOpen(true)
+      setSidePanelOpen(true)
+    }
+  }
+
+  const handleToggleAdvanced = () => {
+    if (sidePanelOpen && advancedTechOpen) {
+      setAdvancedTechOpen(false)
+      if (workflowMode !== 'character' && !rolesOpen) {
+        setSidePanelOpen(false)
+      }
+    } else {
+      setAdvancedTechOpen(true)
+      setSidePanelOpen(true)
     }
   }
 
   return (
     <section
-      className="three-preview-pane"
+      className={`three-preview-pane ${sidePanelOpen ? 'panel-open' : 'panel-closed'}`}
       data-testid="three-preview-pane"
       aria-label={t('three.previewAria')}
       onPointerDown={(e) => e.stopPropagation()}
     >
-      <div className="three-stage-wrap">
-        <div
-          ref={stageRef}
-          className="three-stage"
-          data-testid="three-webgl-stage"
-        />
+      <div className="three-workspace-body">
+        <div className="three-stage-wrap">
+          <div
+            ref={stageRef}
+            className="three-stage"
+            data-testid="three-webgl-stage"
+          />
 
-        {webglUnavailable ? (
-          <div className="three-overlay-message bevel-panel" data-testid="three-webgl-fallback">
-            <p>{t('three.webglUnavailable')}</p>
-          </div>
-        ) : stats.triangleCount === 0 ? (
-          <div className="three-overlay-message bevel-panel" data-testid="three-empty-hint">
-            <p>{t('three.emptyCanvas')}</p>
-          </div>
-        ) : null}
-
-        <div className="three-top-overlay">
-          <div className="three-stats-badge bevel-panel tabular" data-testid="three-preview-stats">
-            {t('three.statsSummary', {
-              w: width,
-              h: height,
-              tris: stats.triangleCount,
-            })}
-          </div>
-
-          <div className="three-action-strip bevel-panel">
-            <button
-              type="button"
-              className="mini-button"
-              data-testid="three-reset-view"
-              onClick={handleResetView}
-            >
-              <Icon name="fit-view" />
-              <span>{t('three.resetView')}</span>
-            </button>
-            <button
-              type="button"
-              className={`mini-button ${cameraMode === 'orthographic' ? 'active' : ''}`}
-              data-testid="three-camera-toggle"
-              onClick={() =>
-                setCameraMode((prev) => (prev === 'perspective' ? 'orthographic' : 'perspective'))
-              }
-            >
-              {cameraMode === 'orthographic' ? t('three.cameraOrtho') : t('three.cameraPersp')}
-            </button>
-            <button
-              type="button"
-              className={`mini-button ${autoRotate ? 'active' : ''}`}
-              data-testid="three-autorotate-toggle"
-              onClick={() => setAutoRotate((v) => !v)}
-            >
-              <Icon name="rotate-cw" />
-              <span>{t('three.autoRotate')}</span>
-            </button>
-            {frameCount > 1 ? (
-              <button
-                type="button"
-                className={`mini-button ${playingFrames ? 'active' : ''}`}
-                data-testid="three-play-frames"
-                onClick={() => setPlayingFrames((v) => !v)}
-              >
-                <Icon name={playingFrames ? 'pause' : 'play'} />
-                <span>{playingFrames ? t('three.pauseFrames') : t('three.playFrames')}</span>
-              </button>
-            ) : null}
-            <button
-              type="button"
-              className={`mini-button ${showGrid ? 'active' : ''}`}
-              data-testid="three-grid-toggle"
-              onClick={() => setShowGrid((v) => !v)}
-            >
-              <Icon name="grid" />
-              <span>{t('three.grid')}</span>
-            </button>
-            <button
-              type="button"
-              className={`mini-button ${wireframe ? 'active' : ''}`}
-              data-testid="three-wireframe-toggle"
-              onClick={() => setWireframe((v) => !v)}
-            >
-              <Icon name="polygon" />
-              <span>{t('three.wireframe')}</span>
-            </button>
-            <button
-              type="button"
-              className="mini-button button-accent"
-              data-testid="three-export-glb"
-              disabled={isExporting}
-              onClick={() => void handleExportClick()}
-            >
-              <Icon name="export" />
-              <span>{isExporting ? t('three.exporting') : t('three.exportGlb')}</span>
-            </button>
-            <button
-              type="button"
-              className={`mini-button ${controlsOpen ? 'active' : ''}`}
-              data-testid="three-controls-toggle"
-              aria-expanded={controlsOpen}
-              onClick={() => setControlsOpen((v) => !v)}
-            >
-              <Icon name="sliders" />
-              <span>{t('three.toggleControls')}</span>
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {controlsOpen ? (
-        <div className="three-control-dock bevel-panel" data-testid="three-control-dock">
-          <div className="three-control-row">
-            <div className="three-control-group">
-              <span className="three-control-label">{t('three.modeLabel')}</span>
-              <div className="three-segmented">
-                {THREE_GENERATORS.map((g) => (
-                  <button
-                    key={g}
-                    type="button"
-                    data-testid={`three-mode-${g}`}
-                    className={`mini-button ${effectiveGenerator === g ? 'active' : ''}`}
-                    onClick={() => onChangeThreeDSettings(syncSettingsWithGenerator(threeDSettings, g))}
-                  >
-                    {g === 'extruded'
-                      ? t('three.mode.extruded')
-                      : g === 'inflate'
-                        ? t('three.mode.inflate')
-                        : g === 'lathe'
-                          ? t('three.mode.lathe')
-                          : g === 'layered'
-                            ? t('three.mode.layered')
-                            : t('three.mode.voxels')}
-                  </button>
-                ))}
-              </div>
+          {webglUnavailable ? (
+            <div className="three-overlay-message bevel-panel" data-testid="three-webgl-fallback">
+              <p>{t('three.webglUnavailable')}</p>
             </div>
+          ) : stats.triangleCount === 0 ? (
+            <div className="three-overlay-message bevel-panel" data-testid="three-empty-hint">
+              <p>{t('three.emptyCanvas')}</p>
+            </div>
+          ) : null}
 
-            <div className="three-control-group">
-              <span className="three-control-label">{t('three.angleLabel')}</span>
-              <div className="three-segmented">
+          <div className="three-top-overlay">
+            <div className="three-top-left-cluster">
+              <span className="three-stats-readout tabular" data-testid="three-preview-stats">
+                {t('three.statsSummary', {
+                  w: width,
+                  h: height,
+                  tris: stats.triangleCount,
+                })}
+              </span>
+
+              <div className="three-segmented three-angle-bar" aria-label={t('three.angleLabel')}>
                 {CAMERA_PRESETS.map((preset) => (
                   <button
                     key={preset}
@@ -1250,772 +1301,151 @@ export function ThreeCanvasViewport({
               </div>
             </div>
 
-            <label className="three-slider-group">
-              <span className="three-control-label">
-                {t('three.depthLabel')}{' '}
-                <strong className="tabular">{threeDSettings.extrusionDepth.toFixed(1)}×</strong>
-              </span>
-              <input
-                type="range"
-                data-testid="three-depth-slider"
-                min={0.2}
-                max={6.0}
-                step={0.1}
-                value={threeDSettings.extrusionDepth}
-                onChange={(e) =>
-                  onChangeThreeDSettings({
-                    ...threeDSettings,
-                    extrusionDepth: parseFloat(e.target.value),
-                  })
+            <div className="three-action-strip bevel-panel">
+              <button
+                type="button"
+                className="mini-button"
+                data-testid="three-reset-view"
+                title={t('three.resetView')}
+                aria-label={t('three.resetView')}
+                onClick={handleResetView}
+              >
+                <Icon name="fit-view" />
+                <span className="three-btn-label-hide-sm">{t('three.resetView')}</span>
+              </button>
+              <button
+                type="button"
+                className={`mini-button ${cameraMode === 'orthographic' ? 'active' : ''}`}
+                data-testid="three-camera-toggle"
+                onClick={() =>
+                  setCameraMode((prev) => (prev === 'perspective' ? 'orthographic' : 'perspective'))
                 }
-              />
-            </label>
-
-            {effectiveGenerator === 'layered' ? (
-              <label className="three-slider-group">
-                <span className="three-control-label">
-                  {t('three.layerSpacingLabel')}{' '}
-                  <strong className="tabular">{threeDSettings.layerSpacing.toFixed(1)}×</strong>
-                </span>
-                <input
-                  type="range"
-                  data-testid="three-layer-spacing-slider"
-                  min={0.1}
-                  max={3.0}
-                  step={0.1}
-                  value={threeDSettings.layerSpacing}
-                  onChange={(e) =>
-                    onChangeThreeDSettings({
-                      ...threeDSettings,
-                      layerSpacing: parseFloat(e.target.value),
-                    })
-                  }
-                />
-              </label>
-            ) : null}
-
-            {effectiveGenerator === 'inflate' ? (
-              <>
-                <div className="three-control-group">
-                  <span className="three-control-label">{t('three.inflateCurveLabel')}</span>
-                  <div className="three-segmented">
-                    {INFLATE_CURVES.map((curve) => (
-                      <button
-                        key={curve}
-                        type="button"
-                        data-testid={`three-inflate-curve-${curve}`}
-                        className={`mini-button ${(threeDSettings.inflateCurve ?? 'sphere') === curve ? 'active' : ''}`}
-                        onClick={() =>
-                          onChangeThreeDSettings({
-                            ...threeDSettings,
-                            inflateCurve: curve,
-                          })
-                        }
-                      >
-                        {curve === 'sphere'
-                          ? t('three.inflateCurve.sphere')
-                          : curve === 'pillow'
-                            ? t('three.inflateCurve.pillow')
-                            : t('three.inflateCurve.dome')}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <label className="three-slider-group">
-                  <span className="three-control-label">
-                    {t('three.inflateSmoothnessLabel')}{' '}
-                    <strong className="tabular">
-                      {Math.round((threeDSettings.inflateSmoothness ?? 0.35) * 100)}%
-                    </strong>
-                  </span>
-                  <input
-                    type="range"
-                    data-testid="three-inflate-smoothness"
-                    min={0}
-                    max={1}
-                    step={0.05}
-                    value={threeDSettings.inflateSmoothness ?? 0.35}
-                    onChange={(e) =>
-                      onChangeThreeDSettings({
-                        ...threeDSettings,
-                        inflateSmoothness: parseFloat(e.target.value),
-                      })
-                    }
-                  />
-                </label>
-
-                <label className="three-check-label">
-                  <input
-                    type="checkbox"
-                    data-testid="three-inflate-both-sides"
-                    checked={threeDSettings.inflateBothSides !== false}
-                    onChange={(e) =>
-                      onChangeThreeDSettings({
-                        ...threeDSettings,
-                        inflateBothSides: e.target.checked,
-                      })
-                    }
-                  />
-                  <span>{t('three.inflateBothSides')}</span>
-                </label>
-
-                <div className="three-control-group">
-                  <span className="three-control-label">{t('three.backFaceLabel')}</span>
-                  <div className="three-segmented">
-                    {(['mirror', 'solid-edge'] as const satisfies readonly ThreeDBackFaceMode[]).map(
-                      (bf) => (
-                        <button
-                          key={bf}
-                          type="button"
-                          data-testid={`three-backface-${bf}`}
-                          className={`mini-button ${(threeDSettings.backFaceMode ?? 'mirror') === bf ? 'active' : ''}`}
-                          onClick={() =>
-                            onChangeThreeDSettings({
-                              ...threeDSettings,
-                              backFaceMode: bf,
-                            })
-                          }
-                        >
-                          {bf === 'mirror'
-                            ? t('three.backFace.mirror')
-                            : t('three.backFace.solidEdge')}
-                        </button>
-                      ),
-                    )}
-                  </div>
-                </div>
-              </>
-            ) : null}
-
-            {effectiveGenerator === 'lathe' ? (
-              <>
-                <label className="three-slider-group">
-                  <span className="three-control-label">
-                    {t('three.latheSegmentsLabel')}{' '}
-                    <strong className="tabular">{threeDSettings.latheSegments ?? 24}</strong>
-                  </span>
-                  <input
-                    type="range"
-                    data-testid="three-lathe-segments"
-                    min={6}
-                    max={48}
-                    step={2}
-                    value={threeDSettings.latheSegments ?? 24}
-                    onChange={(e) =>
-                      onChangeThreeDSettings({
-                        ...threeDSettings,
-                        latheSegments: parseInt(e.target.value, 10),
-                      })
-                    }
-                  />
-                </label>
-
-                <label className="three-slider-group">
-                  <span className="three-control-label">
-                    {t('three.latheAxisLabel')}{' '}
-                    <strong className="tabular">
-                      {(threeDSettings.latheAxisX ?? width * 0.5).toFixed(1)}
-                    </strong>
-                  </span>
-                  <input
-                    type="range"
-                    data-testid="three-lathe-axis-slider"
-                    min={0.5}
-                    max={Math.max(1, width - 0.5)}
-                    step={0.5}
-                    value={threeDSettings.latheAxisX ?? width * 0.5}
-                    onChange={(e) =>
-                      onChangeThreeDSettings({
-                        ...threeDSettings,
-                        latheAxisX: parseFloat(e.target.value),
-                      })
-                    }
-                  />
-                </label>
-
-                <div className="three-segmented">
-                  <button
-                    type="button"
-                    className={`mini-button ${threeDSettings.latheAxisX === null || threeDSettings.latheAxisX === undefined ? 'active' : ''}`}
-                    data-testid="three-lathe-axis-center"
-                    onClick={() =>
-                      onChangeThreeDSettings({
-                        ...threeDSettings,
-                        latheAxisX: null,
-                      })
-                    }
-                  >
-                    {t('three.latheAxisCenter')}
-                  </button>
-                  {symmetryAxisX !== null && symmetryAxisX !== undefined ? (
-                    <button
-                      type="button"
-                      className="mini-button"
-                      data-testid="three-lathe-axis-mirror"
-                      onClick={() =>
-                        onChangeThreeDSettings({
-                          ...threeDSettings,
-                          latheAxisX: Math.max(0.5, Math.min(width - 0.5, symmetryAxisX)),
-                        })
-                      }
-                    >
-                      {t('three.latheAxisMirror')}
-                    </button>
-                  ) : null}
-                </div>
-              </>
-            ) : null}
-
-            <div className="three-control-group">
-              <span className="three-control-label">{t('three.finishLabel')}</span>
-              <div className="three-segmented">
-                {THREE_FINISHES.map((finish) => (
-                  <button
-                    key={finish}
-                    type="button"
-                    data-testid={`three-finish-${finish}`}
-                    className={`mini-button ${threeDSettings.finish === finish ? 'active' : ''}`}
-                    onClick={() => applyFinishPreset(finish)}
-                  >
-                    {finish === 'matte'
-                      ? t('three.finish.matte')
-                      : finish === 'satin'
-                        ? t('three.finish.satin')
-                        : finish === 'gloss'
-                          ? t('three.finish.gloss')
-                          : t('three.finish.metallic')}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="three-check-group">
-              {supportsBevel ? (
-                <label className="three-check-label">
-                  <input
-                    type="checkbox"
-                    data-testid="three-bevel-toggle"
-                    checked={threeDSettings.bevel && activeBevel.enabled}
-                    onChange={(e) =>
-                      updateBevelSettings({
-                        enabled: e.target.checked,
-                      })
-                    }
-                  />
-                  <span>{t('three.bevel')}</span>
-                </label>
-              ) : null}
-
-              <label className="three-check-label">
-                <input
-                  type="checkbox"
-                  data-testid="three-exclude-base-toggle"
-                  checked={Boolean(threeDSettings.excludePaperBackground)}
-                  onChange={(e) =>
-                    onChangeThreeDSettings({
-                      ...threeDSettings,
-                      excludePaperBackground: e.target.checked,
-                    })
-                  }
-                />
-                <span>{t('three.excludeBase')}</span>
-              </label>
-
-              {editableLayerEntries.length > 0 ? (
-                <button
-                  type="button"
-                  data-testid="three-roles-toggle"
-                  aria-expanded={rolesOpen}
-                  className={`mini-button ${rolesOpen || threeDSettings.layerRoles ? 'active' : ''}`}
-                  onClick={() => setRolesOpen((v) => !v)}
-                >
-                  <Icon name="tiles" />
-                  <span>{t('three.rolesToggle')}</span>
-                </button>
-              ) : null}
+              >
+                {cameraMode === 'orthographic' ? t('three.cameraOrtho') : t('three.cameraPersp')}
+              </button>
+              <button
+                type="button"
+                className={`mini-button ${autoRotate ? 'active' : ''}`}
+                data-testid="three-autorotate-toggle"
+                title={t('three.autoRotate')}
+                aria-label={t('three.autoRotate')}
+                onClick={() => setAutoRotate((v) => !v)}
+              >
+                <Icon name="rotate-cw" />
+                <span className="three-btn-label-hide-sm">{t('three.autoRotate')}</span>
+              </button>
+              <button
+                type="button"
+                className={`mini-button ${showGrid ? 'active' : ''}`}
+                data-testid="three-grid-toggle"
+                title={t('three.grid')}
+                aria-label={t('three.grid')}
+                onClick={() => setShowGrid((v) => !v)}
+              >
+                <Icon name="grid" />
+                <span className="three-btn-label-hide-sm">{t('three.grid')}</span>
+              </button>
+              <button
+                type="button"
+                className="mini-button button-accent"
+                data-testid="three-export-glb"
+                disabled={isExporting}
+                onClick={() => void handleExportClick()}
+              >
+                <Icon name="export" />
+                <span>{isExporting ? t('three.exporting') : t('three.exportGlb')}</span>
+              </button>
+              <button
+                type="button"
+                className={`mini-button ${sidePanelOpen ? 'active' : ''}`}
+                data-testid="three-controls-toggle"
+                aria-expanded={sidePanelOpen}
+                title={t('three.togglePanel')}
+                aria-label={t('three.togglePanel')}
+                onClick={() => setSidePanelOpen((v) => !v)}
+              >
+                <Icon name="sliders" />
+                <span className="three-btn-label-hide-sm">{t('three.togglePanel')}</span>
+              </button>
             </div>
           </div>
-
-          {rolesOpen && editableLayerEntries.length > 0 ? (
-            <div className="three-roles-panel" data-testid="three-roles-panel">
-              <div className="three-control-row">
-                <span className="three-control-label">{t('three.rolesLabel')}</span>
-              </div>
-              <div className="three-roles-list">
-                {editableLayerEntries.map((entry) => {
-                  const cfg: Layer3DRoleConfig = threeDSettings.layerRoles?.[entry.id] ?? {
-                    role: 'inherit',
-                  }
-                  return (
-                    <div
-                      key={entry.id}
-                      className="three-role-row"
-                      data-testid={`three-role-row-${entry.id}`}
-                    >
-                      <span className="three-role-name" title={entry.name}>
-                        {entry.isGroup ? `[${entry.name}]` : entry.name}
-                      </span>
-                      <select
-                        aria-label={entry.name}
-                        data-testid={`three-role-select-${entry.id}`}
-                        value={cfg.role}
-                        onChange={(e) =>
-                          updateLayerRoleConfig(entry.id, {
-                            role: e.target.value as ThreeDLayerRole,
-                          })
-                        }
-                      >
-                        <option value="inherit">{t('three.role.inherit')}</option>
-                        <option value="surface-detail">{t('three.role.surfaceDetail')}</option>
-                        <option value="part">{t('three.role.part')}</option>
-                        <option value="exclude">{t('three.role.exclude')}</option>
-                      </select>
-                      {cfg.role === 'part' ? (
-                        <>
-                          <label className="three-bevel-mini-field">
-                            <span>{t('three.roleOffsetLabel')}</span>
-                            <input
-                              type="range"
-                              data-testid={`three-role-zoffset-${entry.id}`}
-                              min={-2.0}
-                              max={2.0}
-                              step={0.1}
-                              value={cfg.zOffset ?? 0}
-                              onChange={(e) =>
-                                updateLayerRoleConfig(entry.id, {
-                                  zOffset: parseFloat(e.target.value),
-                                })
-                              }
-                            />
-                          </label>
-                          <label className="three-bevel-mini-field">
-                            <span>{t('three.roleScaleLabel')}</span>
-                            <input
-                              type="range"
-                              data-testid={`three-role-depthscale-${entry.id}`}
-                              min={0.3}
-                              max={2.2}
-                              step={0.1}
-                              value={cfg.depthScale ?? 1}
-                              onChange={(e) =>
-                                updateLayerRoleConfig(entry.id, {
-                                  depthScale: parseFloat(e.target.value),
-                                })
-                              }
-                            />
-                          </label>
-                        </>
-                      ) : null}
-                    </div>
-                  )
-                })}
-              </div>
-            </div>
-          ) : null}
-
-          {supportsBevel && threeDSettings.bevel && activeBevel.enabled ? (
-            <div className="three-bevel-controls" data-testid="three-bevel-controls">
-              <div className="three-control-row">
-                <div className="three-control-group">
-                  <span className="three-control-label">{t('three.bevelModeLabel')}</span>
-                  <div className="three-segmented">
-                    {BEVEL_MODES.map((bm) => (
-                      <button
-                        key={bm}
-                        type="button"
-                        data-testid={`three-bevel-mode-${bm}`}
-                        className={`mini-button ${activeBevel.mode === bm ? 'active' : ''}`}
-                        onClick={() => handleSelectBevelMode(bm)}
-                      >
-                        {bm === 'pixel' ? t('three.bevelMode.pixel') : t('three.bevelMode.smooth')}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="three-control-group">
-                  <span className="three-control-label">{t('three.bevelLevelsLabel')}</span>
-                  <div className="three-segmented">
-                    {BEVEL_LEVEL_PRESETS.map((lp) => (
-                      <button
-                        key={lp}
-                        type="button"
-                        data-testid={`three-bevel-level-${lp}`}
-                        className={`mini-button ${activeBevel.levelPreset === lp ? 'active' : ''}`}
-                        onClick={() => handleSelectBevelPresetLevel(lp)}
-                      >
-                        {lp === 'single'
-                          ? t('three.bevelLevel.single')
-                          : lp === 'double'
-                            ? t('three.bevelLevel.double')
-                            : lp === 'triple'
-                              ? t('three.bevelLevel.triple')
-                              : t('three.bevelLevel.custom')}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="three-control-group">
-                  <span className="three-control-label">{t('three.bevelProfileLabel')}</span>
-                  <div className="three-segmented">
-                    {BEVEL_PROFILES.map((bp) => (
-                      <button
-                        key={bp}
-                        type="button"
-                        data-testid={`three-bevel-profile-${bp}`}
-                        className={`mini-button ${activeBevel.profile === bp ? 'active' : ''}`}
-                        onClick={() => handleSelectBevelProfile(bp)}
-                      >
-                        {bp === 'chamfer'
-                          ? t('three.bevelProfile.chamfer')
-                          : bp === 'rounded'
-                            ? t('three.bevelProfile.rounded')
-                            : bp === 'concave'
-                              ? t('three.bevelProfile.concave')
-                              : bp === 'convex'
-                                ? t('three.bevelProfile.convex')
-                                : t('three.bevelProfile.custom')}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <label className="three-slider-group">
-                  <span className="three-control-label">
-                    {t('three.bevelWidthLabel')}{' '}
-                    <strong className="tabular">{activeBevel.width.toFixed(2)}px</strong>
-                  </span>
-                  <input
-                    type="range"
-                    data-testid="three-bevel-width-slider"
-                    min={0.08}
-                    max={1.8}
-                    step={0.02}
-                    value={activeBevel.width}
-                    onChange={(e) =>
-                      updateBevelSettings({
-                        width: parseFloat(e.target.value),
-                      })
-                    }
-                  />
-                </label>
-
-                <label className="three-slider-group">
-                  <span className="three-control-label">
-                    {t('three.bevelDepthLabel')}{' '}
-                    <strong className="tabular">{Math.round(activeBevel.depth * 100)}%</strong>
-                  </span>
-                  <input
-                    type="range"
-                    data-testid="three-bevel-depth-slider"
-                    min={0.08}
-                    max={0.85}
-                    step={0.02}
-                    value={activeBevel.depth}
-                    onChange={(e) =>
-                      updateBevelSettings({
-                        depth: parseFloat(e.target.value),
-                      })
-                    }
-                  />
-                </label>
-
-                <label className="three-slider-group">
-                  <span className="three-control-label">
-                    {t('three.bevelSegmentsLabel')}{' '}
-                    <strong className="tabular">{activeBevel.segments}</strong>
-                  </span>
-                  <input
-                    type="range"
-                    data-testid="three-bevel-segments-slider"
-                    min={1}
-                    max={12}
-                    step={1}
-                    value={activeBevel.segments}
-                    onChange={(e) => {
-                      const segs = parseInt(e.target.value, 10)
-                      updateBevelSettings({
-                        segments: segs,
-                        levels: activeBevel.levels.map((l) => ({ ...l, segments: segs })),
-                      })
-                    }}
-                  />
-                </label>
-
-                <div className="three-control-group">
-                  <span className="three-control-label">{t('three.bevelQualityLabel')}</span>
-                  <div className="three-segmented">
-                    {BEVEL_QUALITIES.map((q) => (
-                      <button
-                        key={q}
-                        type="button"
-                        data-testid={`three-bevel-quality-${q}`}
-                        className={`mini-button ${activeBevel.previewQuality === q ? 'active' : ''}`}
-                        onClick={() => updateBevelSettings({ previewQuality: q })}
-                      >
-                        {q === 'draft'
-                          ? t('three.bevelQuality.draft')
-                          : q === 'balanced'
-                            ? t('three.bevelQuality.balanced')
-                            : t('three.bevelQuality.high')}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  data-testid="three-bevel-advanced-toggle"
-                  className={`mini-button ${bevelAdvancedOpen ? 'active' : ''}`}
-                  aria-expanded={bevelAdvancedOpen}
-                  onClick={() => setBevelAdvancedOpen((v) => !v)}
-                >
-                  <Icon name="sliders" />
-                  <span>{t('three.bevelCustomize')}</span>
-                </button>
-              </div>
-
-              {bevelAdvancedOpen ? (
-                <div className="three-bevel-advanced" data-testid="three-bevel-advanced-panel">
-                  <div className="three-bevel-presets-row">
-                    <span className="three-control-label">{t('three.bevelPresetsLabel')}</span>
-                    <div className="three-segmented">
-                      {BEVEL_QUICK_PRESET_IDS.map((pid) => (
-                        <button
-                          key={pid}
-                          type="button"
-                          data-testid={`three-bevel-preset-${pid}`}
-                          className="mini-button"
-                          onClick={() => updateBevelSettings({ ...BEVEL_QUICK_PRESETS[pid] })}
-                        >
-                          {pid === 'crisp-pixel'
-                            ? t('three.bevelPreset.crispPixel')
-                            : pid === 'stepped-coin'
-                              ? t('three.bevelPreset.steppedCoin')
-                              : pid === 'rounded-pill'
-                                ? t('three.bevelPreset.roundedPill')
-                                : pid === 'coved-frame'
-                                  ? t('three.bevelPreset.covedFrame')
-                                  : t('three.bevelPreset.tripleCrown')}
-                        </button>
-                      ))}
-                    </div>
-
-                    {activeBevel.levels.length < 6 ? (
-                      <button
-                        type="button"
-                        className="mini-button"
-                        data-testid="three-bevel-add-level"
-                        onClick={handleAddCustomLevel}
-                      >
-                        {t('three.bevelAddLevel')}
-                      </button>
-                    ) : null}
-                  </div>
-
-                  <div className="three-bevel-levels-grid">
-                    {activeBevel.levels.map((lvl, idx) => (
-                      <div
-                        key={lvl.id ?? `lvl-${idx}`}
-                        className="three-bevel-level-card"
-                        data-testid={`three-bevel-level-row-${idx}`}
-                      >
-                        <strong className="three-bevel-level-badge tabular">
-                          {t('three.bevelLevelItem', { index: idx + 1 })}
-                        </strong>
-
-                        <label className="three-bevel-mini-field">
-                          <span>{t('three.bevelWidthLabel')}</span>
-                          <input
-                            type="range"
-                            data-testid={`three-bevel-lvl-width-${idx}`}
-                            min={0.1}
-                            max={1.5}
-                            step={0.05}
-                            value={lvl.width}
-                            onChange={(e) =>
-                              handleUpdateSingleLevel(idx, { width: parseFloat(e.target.value) })
-                            }
-                          />
-                        </label>
-
-                        <label className="three-bevel-mini-field">
-                          <span>{t('three.bevelDepthLabel')}</span>
-                          <input
-                            type="range"
-                            data-testid={`three-bevel-lvl-depth-${idx}`}
-                            min={0.1}
-                            max={1.5}
-                            step={0.05}
-                            value={lvl.depth}
-                            onChange={(e) =>
-                              handleUpdateSingleLevel(idx, { depth: parseFloat(e.target.value) })
-                            }
-                          />
-                        </label>
-
-                        <select
-                          aria-label={t('three.bevelProfileLabel')}
-                          data-testid={`three-bevel-lvl-profile-${idx}`}
-                          value={lvl.profile}
-                          onChange={(e) =>
-                            handleUpdateSingleLevel(idx, {
-                              profile: e.target.value as BevelProfile,
-                            })
-                          }
-                        >
-                          {BEVEL_PROFILES.map((bp) => (
-                            <option key={bp} value={bp}>
-                              {bp === 'chamfer'
-                                ? t('three.bevelProfile.chamfer')
-                                : bp === 'rounded'
-                                  ? t('three.bevelProfile.rounded')
-                                  : bp === 'concave'
-                                    ? t('three.bevelProfile.concave')
-                                    : bp === 'convex'
-                                      ? t('three.bevelProfile.convex')
-                                      : t('three.bevelProfile.custom')}
-                            </option>
-                          ))}
-                        </select>
-
-                        <select
-                          aria-label={t('three.bevelTransitionLabel')}
-                          data-testid={`three-bevel-lvl-transition-${idx}`}
-                          value={lvl.transition}
-                          onChange={(e) =>
-                            handleUpdateSingleLevel(idx, {
-                              transition: e.target.value as BevelTransitionShape,
-                            })
-                          }
-                        >
-                          {BEVEL_TRANSITIONS.map((tr) => (
-                            <option key={tr} value={tr}>
-                              {tr === 'linear'
-                                ? t('three.bevelTransition.linear')
-                                : tr === 'ease-in'
-                                  ? t('three.bevelTransition.easeIn')
-                                  : tr === 'ease-out'
-                                    ? t('three.bevelTransition.easeOut')
-                                    : tr === 'ease-in-out'
-                                      ? t('three.bevelTransition.easeInOut')
-                                      : t('three.bevelTransition.step')}
-                            </option>
-                          ))}
-                        </select>
-
-                        {activeBevel.levels.length > 1 ? (
-                          <button
-                            type="button"
-                            className="mini-button"
-                            data-testid={`three-bevel-lvl-remove-${idx}`}
-                            aria-label={t('three.bevelRemoveLevel')}
-                            onClick={() => handleRemoveCustomLevel(idx)}
-                          >
-                            <Icon name="close" />
-                          </button>
-                        ) : null}
-                      </div>
-                    ))}
-                  </div>
-
-                  {(activeBevel.profile === 'custom' ||
-                    activeBevel.levels.some((l) => l.profile === 'custom')) ? (
-                    <div className="three-bevel-curve-editor" data-testid="three-bevel-curve-editor">
-                      <div className="three-bevel-curve-head">
-                        <span className="three-control-label">{t('three.bevelCustomCurveLabel')}</span>
-                        <div className="three-segmented">
-                          {(
-                            [
-                              ['s-curve', t('three.bevelCurveSCurve')],
-                              ['double-lip', t('three.bevelCurveDoubleLip')],
-                              ['ridge', t('three.bevelCurveRidge')],
-                              ['scoop', t('three.bevelCurveScoop')],
-                            ] as const
-                          ).map(([key, label]) => (
-                            <button
-                              key={key}
-                              type="button"
-                              className="mini-button"
-                              data-testid={`three-bevel-curve-tpl-${key}`}
-                              onClick={() =>
-                                updateBevelSettings({
-                                  customCurve: CUSTOM_CURVE_TEMPLATES[key].map((p) => ({ ...p })),
-                                })
-                              }
-                            >
-                              {label}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                      <div className="three-bevel-curve-body">
-                        <svg
-                          ref={curveSvgRef}
-                          viewBox="0 0 120 56"
-                          className="three-bevel-curve-svg"
-                          data-testid="three-bevel-custom-svg"
-                          onPointerMove={(e) => handleCurveSvgPointerMove(e.clientY)}
-                          onPointerUp={() => setDraggingCurveIndex(null)}
-                          onPointerLeave={() => setDraggingCurveIndex(null)}
-                        >
-                          <rect x={8} y={6} width={104} height={44} fill="none" stroke="currentColor" strokeOpacity={0.2} />
-                          <polyline
-                            fill="none"
-                            stroke="var(--accent, #5ea1ff)"
-                            strokeWidth={2}
-                            points={curvePoints
-                              .map((pt) => `${8 + pt.t * 104},${50 - pt.depth * 44}`)
-                              .join(' ')}
-                          />
-                          {curvePoints.map((pt, idx) => (
-                            <circle
-                              key={idx}
-                              cx={8 + pt.t * 104}
-                              cy={50 - pt.depth * 44}
-                              r={idx === 0 || idx === curvePoints.length - 1 ? 3 : 4}
-                              fill={idx === draggingCurveIndex ? '#ffffff' : 'var(--accent, #5ea1ff)'}
-                              style={{ cursor: idx === 0 || idx === curvePoints.length - 1 ? 'default' : 'ns-resize' }}
-                              onPointerDown={() => {
-                                if (idx > 0 && idx < curvePoints.length - 1) {
-                                  setDraggingCurveIndex(idx)
-                                }
-                              }}
-                            />
-                          ))}
-                        </svg>
-                        <div className="three-bevel-curve-sliders">
-                          {curvePoints.slice(1, -1).map((pt, relIdx) => {
-                            const realIdx = relIdx + 1
-                            return (
-                              <label key={realIdx} className="three-bevel-mini-field">
-                                <span className="tabular">{Math.round(pt.t * 100)}%</span>
-                                <input
-                                  type="range"
-                                  data-testid={`three-bevel-curve-pt-${realIdx}`}
-                                  min={0.05}
-                                  max={0.95}
-                                  step={0.05}
-                                  value={pt.depth}
-                                  onChange={(e) =>
-                                    updateCurvePointDepth(realIdx, parseFloat(e.target.value))
-                                  }
-                                />
-                              </label>
-                            )
-                          })}
-                        </div>
-                      </div>
-                    </div>
-                  ) : null}
-                </div>
-              ) : null}
-            </div>
-          ) : null}
         </div>
-      ) : null}
+
+        {sidePanelOpen ? (
+          <ThreeSidePanel
+            threeDSettings={threeDSettings}
+            workflowMode={workflowMode}
+            surfaceMode={surfaceMode}
+            activeBevel={activeBevel}
+            supportsBevel={supportsBevel}
+            showPartsPanel={showPartsPanel}
+            showAdvanced={advancedTechOpen}
+            showInflateAdvanced={showInflateAdvanced}
+            showLatheAdvanced={showLatheAdvanced}
+            wireframe={wireframe}
+            width={width}
+            editableLayerEntries={editableLayerEntries}
+            allLayerEntries={allLayerEntries}
+            partTargetEntries={partTargetEntries}
+            selectedEntry={selectedEntry}
+            selectedCfg={selectedCfg}
+            resolvedSelectedPartId={resolvedSelectedPartId}
+            onSelectPartId={setSelectedPartId}
+            onClosePanel={() => setSidePanelOpen(false)}
+            onOpenParts={() => {
+              setRolesOpen(true)
+              setSidePanelOpen(true)
+            }}
+            onOpenAdvanced={() => {
+              setAdvancedTechOpen(true)
+              setSidePanelOpen(true)
+            }}
+            onToggleWireframe={() => setWireframe((v) => !v)}
+            onCommitChange={commitChange}
+            onPreviewSliderChange={previewSliderChange}
+            onFlushSliderCommit={flushSliderCommit}
+            onUpdateBevelSettings={updateBevelSettings}
+            onSelectBevelPresetLevel={handleSelectBevelPresetLevel}
+            onSelectBevelProfile={handleSelectBevelProfile}
+            onSelectBevelMode={handleSelectBevelMode}
+            onUpdateSingleLevel={handleUpdateSingleLevel}
+            onAddCustomLevel={handleAddCustomLevel}
+            onRemoveCustomLevel={handleRemoveCustomLevel}
+            onUpdateLayerRoleConfig={updateLayerRoleConfig}
+            onAutoDetectParts={handleAutoDetectParts}
+            onResetRoles={handleResetRoles}
+          />
+        ) : null}
+      </div>
+
+      <ThreeBottomBar
+        threeDSettings={threeDSettings}
+        workflowMode={workflowMode}
+        effectiveGenerator={effectiveGenerator}
+        activeBevel={activeBevel}
+        supportsBevel={supportsBevel}
+        width={width}
+        symmetryAxisX={symmetryAxisX}
+        hasLayers={editableLayerEntries.length > 0}
+        frameCount={frameCount}
+        safeFrameIndex={safeFrameIndex}
+        playingFrames={playingFrames}
+        sidePanelOpen={sidePanelOpen}
+        rolesOpen={rolesOpen}
+        advancedOpen={advancedTechOpen}
+        onCommitChange={commitChange}
+        onPreviewSliderChange={previewSliderChange}
+        onFlushSliderCommit={flushSliderCommit}
+        onSelectWorkflow={handleSelectWorkflow}
+        onSelectGenerator={(g) =>
+          commitChange(syncSettingsWithGenerator(threeDSettings, g), `3D Style: ${g}`)
+        }
+        onSelectFinish={applyFinishPreset}
+        onToggleBevel={(enabled) => updateBevelSettings({ enabled })}
+        onTogglePlayingFrames={() => setPlayingFrames((v) => !v)}
+        onToggleParts={handleToggleParts}
+        onToggleAdvanced={handleToggleAdvanced}
+      />
     </section>
   )
 }

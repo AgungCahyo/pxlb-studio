@@ -704,7 +704,18 @@ export function removeLayer(doc: ProjectDocument, layerId: Id): ProjectDocument 
       if (removedLayerIds.has(id)) {
         changed = true
       } else {
-        filteredRoles[id] = cfg
+        let nextCfg = cfg
+        if (cfg.targetLayerId && removedLayerIds.has(cfg.targetLayerId)) {
+          const { targetLayerId: _t, ...restCfg } = nextCfg
+          nextCfg = restCfg
+          changed = true
+        }
+        if (nextCfg.backSourceLayerId && removedLayerIds.has(nextCfg.backSourceLayerId)) {
+          const { backSourceLayerId: _b, ...restCfg } = nextCfg
+          nextCfg = restCfg
+          changed = true
+        }
+        filteredRoles[id] = nextCfg
       }
     }
     if (changed) {

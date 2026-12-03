@@ -222,6 +222,9 @@ export interface ArtworkStats {
 
 export type ThreeDOutputMode = 'extruded' | 'layered' | 'voxels'
 export type ThreeDGeneratorKind = 'extruded' | 'inflate' | 'lathe' | 'voxels' | 'layered'
+export type ThreeDWorkflowMode = 'object' | 'character'
+export type ThreeDProjectionSide = 'front-only' | 'both' | 'back-only'
+export type ThreeDSurfaceMode = 'vertex' | 'texture'
 export type ThreeDInflateCurve = 'sphere' | 'pillow' | 'dome'
 export type ThreeDBackFaceMode = 'mirror' | 'solid-edge'
 export type ThreeDLayerRole = 'inherit' | 'surface-detail' | 'part' | 'exclude'
@@ -231,6 +234,14 @@ export interface Layer3DRoleConfig {
   readonly role: ThreeDLayerRole
   readonly zOffset?: number
   readonly depthScale?: number
+  readonly generator?: ThreeDGeneratorKind
+  readonly targetLayerId?: Id
+  readonly projectionSide?: ThreeDProjectionSide
+  readonly backSourceLayerId?: Id
+  readonly mirrorX?: boolean
+  readonly offsetX?: number
+  readonly offsetY?: number
+  readonly tiltDeg?: number
 }
 
 export type BevelMode = 'pixel' | 'smooth'
@@ -271,6 +282,8 @@ export interface BevelSettings {
 export interface Project3DSettings {
   readonly mode: ThreeDOutputMode
   readonly generator?: ThreeDGeneratorKind
+  readonly workflow?: ThreeDWorkflowMode
+  readonly surfaceMode?: ThreeDSurfaceMode
   readonly extrusionDepth: number
   readonly layerSpacing: number
   readonly bevel: boolean

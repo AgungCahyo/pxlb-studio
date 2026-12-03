@@ -12,27 +12,38 @@ The 2D editor (`<main className="viewport">` + `<canvas data-testid="editor-canv
 
 ## Architectural Layers
 
-### 1. Document Schema (`@pxlb/document`)
-- **Single Source of Truth**: `ProjectDocument` (frames, root/group/raster layers, cels, and pixel buffers) remains completely unaltered for drawing, undo/redo, persistence, and sync.
-- **Optional 3D Metadata**: `ProjectDocument.threeD?: Project3DSettings` stores non-destructive 3D presentation preferences (`mode`, `extrusionDepth`, `layerSpacing`, `bevel`, `bevelSettings?: BevelSettings`, `finish`, `roughness`, `metalness`, `excludePaperBackground`).
-- `deserializeDocument` normalizes missing or legacy fields backward-compatibly via `normalizeProject3DSettings`, so older `.pxlb.json` projects and existing IndexedDB/Drive saves open cleanly.
+### 1. Document Schema & Compatibility (`@pxlb/document`)
+- **Single Source of Truth**: `ProjectDocument` (`PROJECT_FORMAT_VERSION = 1`, frames, root/group/raster layers, cels, and pixel buffers) remains completely unaltered for drawing, undo/redo, persistence, and sync.
+- **Optional 3D Metadata**: `ProjectDocument.threeD?: Project3DSettings` stores non-destructive 3D preferences:
+  - Core workflow & style: `mode` (`'extruded' | 'layered' | 'voxels'`), `generator` (`'extruded' | 'inflate' | 'lathe' | 'voxels' | 'layered'`), `workflow` (`'object' | 'character'`), `surfaceMode` (`'vertex' | 'texture'`).
+  - Depth & material: `extrusionDepth`, `layerSpacing`, `finish` (`'matte' | 'satin' | 'gloss' | 'metallic'`), `roughness`, `metalness`, `excludePaperBackground`.
+  - Bevel settings: `bevel`, `bevelSettings?: BevelSettings`.
+  - Volumetric / lathe / back-face parameters: `inflateCurve`, `inflateBothSides`, `inflateSmoothness`, `latheSegments`, `latheAxisX`, `backFaceMode`.
+  - Non-destructive per-layer semantic roles: `layerRoles?: Readonly<Record<Id, Layer3DRoleConfig>>`.
+- **Backward Compatibility & Hidden-Value Preservation**:
+  - `deserializeDocument` normalizes missing or legacy v1 fields via `normalizeProject3DSettings` (`apps/studio-web/src/editor/three/settings.ts`).
+  - Switching `workflow` (`object` ↔ `character`) or switching `generator` via `syncSettingsWithGenerator` updates active style/workflow fields without clearing hidden configuration values (`bevelSettings`, `inflateCurve`, `inflateSmoothness`, `inflateBothSides`, `latheSegments`, `latheAxisX`, `backFaceMode`, `surfaceMode`, `roughness`, `metalness`, or `layerRoles`).
 
-### 2. Pixel-to-Geometry Compiler (`apps/studio-web/src/editor/three/geometryBuilder.ts` & `bevel.ts`)
-Directly inspects pixel RGBA data (`alpha === 0` produces **zero** geometry; translucent pixels use a separate depth-sorted translucent mesh pass; colors convert from sRGB byte channels to linear-sRGB vertex attributes):
-- **`extruded` (Extruded Solid)**: Runs 2D greedy meshing over maximal flat interior rectangles and outer silhouette walls while boundary-band pixels pass through the Multi-Level Bevel engine (`computePixelLInfField` + `emitBeveledPixelCell`) supporting Single/Double/Triple/Custom levels (`1–6`), Chamfer/Rounded/Concave/Convex/Custom profiles, and Pixel (flat normals) vs Smooth (crease-angle-aware smooth normals) modes.
-- **`layered` (Layer Depth Stack)**: Uses `extractVisibleLayersFor3D` (honoring visibility, layer/cel opacity, and optional paper-base exclusion) to generate independent beveled solid depth slices separated along the Z-axis.
-- **`voxels` (Voxel Grid)**: Emits multi-level beveled voxel blocks (`emitBeveledVoxelCube`) with exposed faces and optional multi-step front/back reliefs.
-- **LRU Geometry Snapshot Cache & Export Quality**: Caches immutable typed-array geometry snapshots across rapid parameter toggling and promotes segmentation automatically when `exportQuality: true` is active during `.glb` export or Community publishing.
+### 2. Pixel-to-Geometry Compiler (`apps/studio-web/src/editor/three/`)
+Directly inspects pixel RGBA data (`alpha === 0` produces **zero** geometry; translucent pixels use a separate depth-sorted translucent mesh pass; colors convert from sRGB byte channels to linear-sRGB vertex attributes) off the main thread via Web Worker (`threeWorker.ts` / `threeWorkerClient.ts`):
+- **`extruded`**: Runs 2D greedy meshing over maximal flat interior rectangles and outer silhouette walls while boundary-band pixels pass through the Multi-Level Bevel engine (`bevel.ts`: `computePixelLInfField` + `emitBeveledPixelCell`) supporting Single/Double/Triple/Custom levels (`1–6`), Chamfer/Rounded/Concave/Convex/Custom profiles, and Pixel vs Smooth normals.
+- **`inflate` (`inflate.ts`)**: Generates contoured volumetric meshes (`sphere`, `pillow`, `dome`) with configurable `inflateSmoothness`, `inflateBothSides`, and `backFaceMode` (`'mirror' | 'solid-edge'`).
+- **`lathe` (`lathe.ts`)**: 360° profile revolution around canvas center or custom `latheAxisX` with configurable `latheSegments`.
+- **`voxels`**: Emits multi-level beveled voxel cubes (`emitBeveledVoxelCube`) with exposed-face culling.
+- **`layered`**: Uses `extractVisibleLayersFor3D` to generate independent solid depth slices separated along the Z-axis by `layerSpacing`.
+- **Character & Multi-Part Composition (`Layer3DRoleConfig`)**: Resolves `part`, `surface-detail` (`targetLayerId`, `projectionSide`), `exclude`, and `inherit` layer roles non-destructively, supporting per-part `generator`, `zOffset`, `depthScale`, `backSourceLayerId` (including hidden 2D back-view layers), `mirrorX`, `offsetX`, `offsetY`, and `tiltDeg`.
+- **Surface Mapping (`surfaceMode`)**: Supports crisp per-pixel linear vertex colors (`vertex`) or nearest-neighbor pixel-art texture atlas generation (`texture`).
 
-### 3. Dual Workspace Views (`apps/studio-web/src/App.tsx`, `TopHudBar.tsx`, `ThreeCanvasViewport.tsx`)
-- **`2D`**: Full classic pixel-art workspace (zero WebGL overhead when unused).
-- **`2D+3D` (`split`)**: Side-by-side workspace (stacked top/bottom below `820px`) where every 2D brushstroke, eraser edit, layer toggle, frame selection, or Undo/Redo updates the 3D mesh live.
-- **`3D`**: Full-stage interactive Three.js preview with Perspective/Orthographic camera switching, `OrbitControls`, `RoomEnvironment` PMREM studio lighting, `ACESFilmicToneMapping`, material finish presets (`matte`, `satin`, `gloss`, `metallic`) with material-only in-place updates, full Multi-Level Bevel controls + collapsible custom curve/level drawer, frame animation playback, software-WebGL throttling/fallback, and coalesced on-demand rendering.
+### 3. Viewport-First Dual Workspace (`apps/studio-web/src/editor/components/workspace/`)
+- **Component Split**:
+  - `ThreeCanvasViewport.tsx`: Owns Three.js `WebGLRenderer`, `PerspectiveCamera` / `OrthographicCamera`, `OrbitControls`, `RoomEnvironment` PMREM studio lighting, `ACESFilmicToneMapping`, Web Worker builds, GLB export, quiet unboxed frosted telemetry readout (`three-stats-readout`), camera angle strip (`3/4 | Front | Side | Top`), and top action strip (`Reset View`, `Persp/Ortho`, `Auto-Rotate`, `Grid`, `Export .glb`, `Panel` toggle).
+  - `ThreeBottomBar.tsx`: Compact 2-row bottom control dock (`Workflow`, `3D Style` / `Base Style`, `Depth`, single contextual parameter for `Inflate`/`Layered`/`Lathe`, `Finish`, `Bevel` toggle when supported, `Hide Base`, conditional frame playback when `frameCount > 1`, `Parts` button in Object mode, and `Advanced` toggle).
+  - `ThreeSidePanel.tsx`: Collapsible right-hand inspector (desktop `282px`) that stacks below the stage in `2D+3D` split mode and below `960px`. Closed by default in `Object` mode and open by default in `Character` mode. Houses the Parts strip & contextual Part Inspector (`part` vs `surface-detail` vs `exclude` vs `inherit`), plus the progressive-disclosure **Advanced** drawer (`Surface & Material`, `Bevel Geometry` + `Bevel+` curve/level editor, contextual `Generator Parameters`, and `Part Transform`).
+- **Workspace Modes (`App.tsx`, `TopHudBar.tsx`)**:
+  - **`2D`**: Classic pixel-art workspace (zero WebGL overhead).
+  - **`2D+3D` (`split`)**: Live-synced side-by-side (or stacked `<= 820px`) 2D canvas + 3D viewport.
+  - **`3D`**: Full-stage interactive Three.js preview with `.bottom-dock` timeline & layers retained for direct frame/layer control.
 
-### 4. Independent 2D/3D Export & Community Dual Publishing
-- **Independent Exports**:
-  - 2D workflows (PNG, WebP, sprite sheets, GIF/APNG, timelapse `.pxtl`/`.mov`, `.px`, `.aseprite`, `.psd`, `.pxlb.json`) remain untouched.
-  - 3D export (`apps/studio-web/src/editor/three/export3d.ts` via `THREE.GLTFExporter`) produces binary `.glb` (glTF 2.0) files from either the `ThreeCanvasViewport` action strip or the dedicated **3D Model (.glb)** tab in `ExportModal`.
-- **Community Publishing (`publishForm.ts`, `useCommunityBridge.ts`, `CommunityBridge.tsx`)**:
-  - Creators can choose **2D Image**, **2D + 3D**, or **3D Model** output inside the publish modal.
-  - Pure 2D publishes remain byte-for-byte compatible with the existing contract; choosing `both` or `3d` attaches binary `model3d` (`.glb`), `outputMode`, and normalized `threeDSettings` alongside the cover PNG without ever exposing internal `ProjectDocument` blobs.
+### 4. Independent 2D/3D Export & Community Publishing
+- **Independent Exports (`export3d.ts`, `ExportModal.tsx`)**: Exports static or multi-frame `STEP`-interpolated animated binary `.glb` (glTF 2.0) files from either `ThreeCanvasViewport` (`three-export-glb`) or Export Modal's `3D Model (.glb)` tab without altering 2D exports.
+- **Community Publishing (`publishForm.ts`, `useCommunityBridge.ts`, `CommunityBridge.tsx`)**: Creators can publish **2D Image**, **2D + 3D**, or **3D Model** entries using normalized `Project3DSettings` and `.glb` attachments.

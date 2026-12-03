@@ -69,6 +69,7 @@ export function resolveActiveLayerName(doc: ProjectDocument, layerId: Id): strin
 
 export interface CommitDocumentOptions {
   readonly countAsStroke?: boolean
+  readonly baselineDocument?: ProjectDocument
 }
 
 export interface UseEditorHistoryOptions {
@@ -134,6 +135,20 @@ export function useEditorHistory({
       setRawHistory((current) => {
         const resolved = resolveNextHistorySnapshot(current.present, next)
         const docWithStats = withDocumentStats(resolved.document, latestStats)
+        if (options?.baselineDocument !== undefined) {
+          const base = options.baselineDocument
+          if (base.threeD === resolved.document.threeD && base === current.present.document) {
+            return current
+          }
+          const baseHistory = {
+            ...current,
+            present: {
+              ...current.present,
+              document: withDocumentStats(base, latestStats),
+            },
+          }
+          return commitHistory(baseHistory, { ...resolved, document: docWithStats }, label)
+        }
         return commitHistory(current, { ...resolved, document: docWithStats }, label)
       })
       setCommitRevision((r) => r + 1)

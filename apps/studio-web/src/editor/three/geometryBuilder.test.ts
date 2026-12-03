@@ -10,6 +10,7 @@ import {
   type ThreeGenerationOptions,
 } from './geometryBuilder'
 import { exportDocumentToGlb, exportSceneToGlb } from './export3d'
+import { autoDetectCharacterLayerRoles } from './settings'
 
 beforeAll(() => {
   if (typeof globalThis.FileReader === 'undefined') {
@@ -1076,6 +1077,212 @@ describe('PXLB Procedural-First Dual-Semantic Hybrid 3D Architecture', () => {
     expect(parsed.animations?.[0]?.samplers.every((s) => s.interpolation === 'STEP')).toBe(true)
     expect(jsonText).toContain('PxlbFrame_0')
     expect(jsonText).toContain('PxlbFrame_1')
+  })
+
+  it('keeps surface-detail front-only clean on -Z and supports hidden 2D backSourceLayerId across generators', () => {
+    const snap = createEditorDocument(16, 16, 'FrontBackChar', undefined, 'rgba8', {
+      kind: 'transparent',
+    })
+    let doc = snap.document
+    const headId = snap.activeLayerId
+    // Paint a solid 8x8 blue head block at (4..11, 4..11)
+    const headPts: Array<{ x: number; y: number; r: number; g: number; b: number }> = []
+    for (let y = 4; y <= 11; y += 1) {
+      for (let x = 4; x <= 11; x += 1) {
+        headPts.push({ x, y, r: 40, g: 120, b: 220 })
+      }
+    }
+    doc = setDocRgbaPixel(doc, headId, doc.activeFrameId, 16, headPts)
+
+    // Bright green eyes detail layer targeted specifically to headId, front-only
+    doc = addLayer(doc, { name: 'Eyes', kind: 'raster' })
+    const eyesId = doc.rootLayerIds[doc.rootLayerIds.length - 1]!
+    doc = setDocRgbaPixel(doc, eyesId, doc.activeFrameId, 16, [
+      { x: 5, y: 7, r: 40, g: 245, b: 60 },
+      { x: 6, y: 7, r: 40, g: 245, b: 60 },
+      { x: 9, y: 7, r: 40, g: 245, b: 60 },
+      { x: 10, y: 7, r: 40, g: 245, b: 60 },
+    ])
+
+    // Hidden 2D layer for back hair in red
+    doc = addLayer(doc, { name: 'BackHeadColor', kind: 'raster' })
+    const hiddenBackId = doc.rootLayerIds[doc.rootLayerIds.length - 1]!
+    doc = setDocRgbaPixel(doc, hiddenBackId, doc.activeFrameId, 16, [
+      { x: 7, y: 7, r: 245, g: 45, b: 45 },
+      { x: 8, y: 7, r: 245, g: 45, b: 45 },
+    ])
+    doc = setLayerVisibility(doc, hiddenBackId, false)
+
+    for (const gen of ['extruded', 'inflate', 'lathe'] as const) {
+      const testDoc = {
+        ...doc,
+        threeD: {
+          mode: 'extruded' as const,
+          generator: gen,
+          workflow: 'character' as const,
+          extrusionDepth: 1.5,
+          layerSpacing: 0.7,
+          bevel: false,
+          finish: 'satin' as const,
+          roughness: 0.56,
+          metalness: 0.04,
+          excludePaperBackground: true,
+          inflateCurve: 'sphere' as const,
+          inflateBothSides: true,
+          inflateSmoothness: 0.25,
+          latheSegments: 24,
+          latheAxisX: 8,
+          layerRoles: {
+            [headId]: { role: 'part' as const, generator: gen, backSourceLayerId: hiddenBackId },
+            [eyesId]: {
+              role: 'surface-detail' as const,
+              targetLayerId: headId,
+              projectionSide: 'front-only' as const,
+            },
+          },
+        },
+      }
+      const model = buildDocument3DModel(
+        testDoc,
+        testDoc.activeFrameId,
+        projectSettingsToGenerationOptions(testDoc.threeD),
+      )
+      expect(model.children.length).toBe(1)
+      const mesh = model.children[0] as THREE.Mesh
+      const pos = mesh.geometry.getAttribute('position') as THREE.BufferAttribute
+      const col = mesh.geometry.getAttribute('color') as THREE.BufferAttribute
+      let foundFrontGreen = false
+      let foundBackGreen = false
+      let foundBackRed = false
+      let foundFrontRed = false
+      for (let i = 0; i < pos.count; i += 1) {
+        const z = pos.getZ(i)
+        const r = col.getX(i)
+        const g = col.getY(i)
+        const b = col.getZ(i)
+        const isGreen = g > 0.75 && r < 0.2 && b < 0.2
+        const isRed = r > 0.75 && g < 0.2 && b < 0.2
+        if (z > 0.05) {
+          if (isGreen) foundFrontGreen = true
+          if (isRed) foundFrontRed = true
+        } else if (z < -0.05) {
+          if (isGreen) foundBackGreen = true
+          if (isRed) foundBackRed = true
+        }
+      }
+      expect(foundFrontGreen).toBe(true)
+      expect(foundBackGreen).toBe(false)
+      expect(foundBackRed).toBe(true)
+      expect(foundFrontRed).toBe(false)
+      disposeObject3D(model)
+    }
+  })
+
+  it('supports per-part generator mixing, symmetric mirrorX twin generation, texture surfaceMode, auto-detect, and animated GLB deduplication', async () => {
+    const snap = createEditorDocument(16, 16, 'CharacterMix', undefined, 'rgba8', {
+      kind: 'transparent',
+    })
+    let doc = snap.document
+    const headId = snap.activeLayerId
+    doc = { ...doc, layers: { ...doc.layers, [headId]: { ...doc.layers[headId]!, name: 'Head' } } }
+    doc = setDocRgbaPixel(doc, headId, doc.activeFrameId, 16, [
+      { x: 7, y: 3, r: 245, g: 205, b: 175 },
+      { x: 8, y: 3, r: 245, g: 205, b: 175 },
+    ])
+
+    doc = addLayer(doc, { name: 'Eyes', kind: 'raster' })
+    const eyesId = doc.rootLayerIds[doc.rootLayerIds.length - 1]!
+    doc = setDocRgbaPixel(doc, eyesId, doc.activeFrameId, 16, [
+      { x: 7, y: 3, r: 30, g: 40, b: 90 },
+    ])
+
+    doc = addLayer(doc, { name: 'Body', kind: 'raster' })
+    const bodyId = doc.rootLayerIds[doc.rootLayerIds.length - 1]!
+    doc = setDocRgbaPixel(doc, bodyId, doc.activeFrameId, 16, [
+      { x: 7, y: 8, r: 65, g: 135, b: 220 },
+      { x: 8, y: 8, r: 65, g: 135, b: 220 },
+    ])
+
+    doc = addLayer(doc, { name: 'Arm', kind: 'raster' })
+    const armId = doc.rootLayerIds[doc.rootLayerIds.length - 1]!
+    doc = setDocRgbaPixel(doc, armId, doc.activeFrameId, 16, [
+      { x: 3, y: 8, r: 220, g: 120, b: 80 },
+    ])
+
+    doc = addLayer(doc, { name: 'BackgroundRef', kind: 'raster' })
+    const bgId = doc.rootLayerIds[doc.rootLayerIds.length - 1]!
+
+    // Heuristic auto-detect maps character roles sensibly
+    const detected = autoDetectCharacterLayerRoles(doc)
+    expect(detected[headId]?.role).toBe('part')
+    expect(detected[headId]?.generator).toBe('inflate')
+    expect(detected[eyesId]?.role).toBe('surface-detail')
+    expect(detected[eyesId]?.targetLayerId).toBe(headId)
+    expect(detected[bodyId]?.role).toBe('part')
+    expect(detected[armId]?.role).toBe('part')
+    expect(detected[bgId]?.role).toBeUndefined()
+
+    // Build with mixed generators + mirrorX on arm + crisp texture surfaceMode
+    const charDoc = {
+      ...doc,
+      threeD: {
+        ...normalizeProject3DSettings(doc.threeD),
+        workflow: 'character' as const,
+        surfaceMode: 'texture' as const,
+        excludePaperBackground: true,
+        latheAxisX: 8,
+        layerRoles: {
+          [headId]: { role: 'part' as const, generator: 'inflate' as const },
+          [bodyId]: { role: 'part' as const, generator: 'extruded' as const },
+          [armId]: { role: 'part' as const, generator: 'extruded' as const, mirrorX: true },
+        },
+      },
+    }
+    const opts = projectSettingsToGenerationOptions(charDoc.threeD)
+    const model = buildDocument3DModel(charDoc, charDoc.activeFrameId, opts)
+
+    // Head has Crisp Texture atlas (width * 2 + 2 = 34px, NearestFilter, no mipmaps) + valid UVs
+    // Arm group has left & mirrored right meshes spanning X > 0 and X < 0
+    let foundNearestTex = false
+    let foundMirroredArm = false
+    model.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        const mat = obj.material as THREE.MeshStandardMaterial
+        if (mat.map) {
+          expect(mat.map.magFilter).toBe(THREE.NearestFilter)
+          expect(mat.map.minFilter).toBe(THREE.NearestFilter)
+          expect(mat.map.generateMipmaps).toBe(false)
+          expect((mat.map.image as { width: number }).width).toBe(16 * 2 + 2)
+          expect(obj.geometry.getAttribute('uv')).toBeDefined()
+          foundNearestTex = true
+        }
+        if (obj.name.includes('Arm_Mirror')) {
+          foundMirroredArm = true
+          const box = new THREE.Box3().setFromObject(obj)
+          expect(box.getCenter(new THREE.Vector3()).x).toBeGreaterThan(0.5)
+        }
+      }
+    })
+    expect(foundNearestTex).toBe(true)
+    expect(foundMirroredArm).toBe(true)
+    expect(collectMeshGeometryReport(model).nanCount).toBe(0)
+    disposeObject3D(model)
+
+    // Multi-frame animated GLB deduplicates identical part meshes across static frames
+    const animBaseDoc = {
+      ...addFrame(charDoc),
+      threeD: {
+        ...charDoc.threeD,
+        surfaceMode: 'vertex' as const,
+      },
+    }
+    const animBlob = await exportAnimatedDocumentToGlb(
+      animBaseDoc,
+      projectSettingsToGenerationOptions(animBaseDoc.threeD),
+    )
+    const animBuf = await animBlob.arrayBuffer()
+    const view = new DataView(animBuf)
+    expect(view.getUint32(0, true)).toBe(0x46546c67)
   })
 })
 

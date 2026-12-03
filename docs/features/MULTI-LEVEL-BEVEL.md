@@ -6,9 +6,9 @@ The Multi-Level Bevel System upgrades PXLB Studio's 3D generation pipeline from 
 
 ---
 
-## Bevel Controls (`3D` & `2D+3D` Preview Dock)
+## Bevel Controls (`ThreeBottomBar` & `ThreeSidePanel` Advanced Drawer)
 
-When **Bevel** is enabled in the 3D viewport dock, creators have direct control over:
+When **Bevel** is toggled on in the 3D bottom bar (`ThreeBottomBar`), opening **Advanced** (`ThreeSidePanel`) provides control over:
 
 - **Bevel Mode**
   - **Pixel (`pixel`)**: Crisp hard pixel-art edges, faceted stepped transitions, minimal coplanar chamfer subdivisions, and strict per-triangle flat normals with zero unwanted smoothing.
