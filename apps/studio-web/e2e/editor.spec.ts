@@ -3503,6 +3503,350 @@ test.describe('expectation interface shell', () => {
 
     expect(pageErrors).toEqual([])
   })
+
+  test('CHAR-3D-001: reconstructs a 2D pixel-art character into volumetric 3D parts with 360 views, part editing, and GLB export', async ({
+    page,
+  }) => {
+    test.setTimeout(90_000)
+    const pageErrors: string[] = []
+    page.on('pageerror', (err) => pageErrors.push(err.message))
+    const captureShots = process.env.CAPTURE_CHAR_SHOTS === '1'
+    const shotDir = 'apps/studio-web/test-results/char-verify'
+    if (captureShots) {
+      await mkdir(shotDir, { recursive: true })
+    }
+
+    const snapChar = async (name: string) => {
+      if (!captureShots) return
+      await page.waitForTimeout(260)
+      await page.getByTestId('three-preview-pane').screenshot({ path: `${shotDir}/${name}.png` })
+    }
+
+    const readTriCount = async (): Promise<number> => {
+      const text = (await page.getByTestId('three-preview-stats').textContent()) ?? ''
+      const match = /([\d,]+)\s+tris/i.exec(text)
+      if (!match) throw new Error(`Expected triangle count in 3D stats, got: "${text}"`)
+      return Number(match[1]!.replace(/,/g, ''))
+    }
+
+    const fillBox = async (color: string, x0: number, y0: number, x1: number, y1: number) => {
+      await page.getByTestId('active-color').fill(color)
+      await page.getByTestId('tool-rect').click()
+      await dragPixels(page, { x: x0, y: y0 }, { x: x1, y: y1 })
+      if (x1 - x0 >= 2 && y1 - y0 >= 2) {
+        await page.getByTestId('tool-fill').click()
+        await clickPixel(page, Math.floor((x0 + x1) / 2), Math.floor((y0 + y1) / 2))
+      }
+    }
+
+    const strokeLine = async (color: string, x0: number, y0: number, x1: number, y1: number) => {
+      await page.getByTestId('active-color').fill(color)
+      await page.getByTestId('tool-brush').click()
+      if (x0 === x1 && y0 === y1) {
+        await clickPixel(page, x0, y0)
+      } else {
+        await dragPixels(page, { x: x0, y: y0 }, { x: x1, y: y1 })
+      }
+    }
+
+    await openEditor(page)
+
+    // Paint the 32x32 stylized Explorer/Craftsman character on Layer 2:
+    // Hat (crown + gold band + wide brim)
+    await fillBox('#2a9d8f', 11, 2, 20, 5)
+    await strokeLine('#e9c46a', 11, 5, 20, 5)
+    await fillBox('#1f7a6f', 9, 6, 22, 7)
+
+    // Head + cheek shading + sideburn hair
+    await fillBox('#f4c29f', 11, 8, 20, 14)
+    await strokeLine('#5c3a21', 11, 8, 11, 11)
+    await strokeLine('#5c3a21', 20, 8, 20, 11)
+
+    // Eyes (front-only details)
+    await strokeLine('#1a2238', 13, 9, 13, 10)
+    await strokeLine('#1a2238', 18, 9, 18, 10)
+
+    // Nose & Mustache
+    await fillBox('#e0916d', 15, 11, 16, 12)
+    await strokeLine('#3d2314', 13, 13, 18, 13)
+    await strokeLine('#3d2314', 12, 14, 14, 14)
+    await strokeLine('#3d2314', 17, 14, 19, 14)
+
+    // Torso + brass belt
+    await fillBox('#3b6ea5', 11, 15, 20, 22)
+    await strokeLine('#e9c46a', 11, 20, 20, 20)
+
+    // Arms & hands (touching shoulders)
+    await fillBox('#2a9d8f', 8, 15, 10, 19)
+    await fillBox('#f4c29f', 8, 20, 10, 22)
+    await fillBox('#2a9d8f', 21, 15, 23, 19)
+    await fillBox('#f4c29f', 21, 20, 23, 22)
+
+    // Left & Right Legs + Shoes + Soles
+    await fillBox('#2b3a55', 11, 23, 14, 26)
+    await fillBox('#2b3a55', 17, 23, 20, 26)
+    await fillBox('#6b4226', 10, 27, 14, 28)
+    await strokeLine('#2c1b10', 10, 29, 14, 29)
+    await fillBox('#6b4226', 17, 27, 21, 28)
+    await strokeLine('#2c1b10', 17, 29, 21, 29)
+
+    // Enter 3D workspace & activate Character Reconstruction workflow
+    await page.getByTestId('view-mode-3d').click()
+    await page.getByTestId('three-workflow-character').click()
+
+    await expect(page.getByTestId('three-char-panel')).toBeVisible()
+    await expect(page.getByTestId('three-char-map')).toBeVisible()
+    await expect(page.getByTestId('three-char-parts-list')).toBeVisible()
+    await expect.poll(readTriCount).toBeGreaterThan(600)
+
+    const partChips = page.locator('[data-testid^="three-char-part-chip-"]')
+    const detectedCount = await partChips.count()
+    expect(detectedCount).toBeGreaterThanOrEqual(10)
+
+    // Switch style preset Rounded Toy -> Blocky Toy -> Rounded Toy & inspect a part
+    await page.getByTestId('three-char-preset-toy-block').click()
+    await expect(page.getByTestId('three-char-preset-toy-block')).toHaveClass(/active/)
+    await expect.poll(readTriCount).toBeGreaterThan(500)
+    await page.getByTestId('three-char-preset-toy-rounded').click()
+    await expect(page.getByTestId('three-char-preset-toy-rounded')).toHaveClass(/active/)
+
+    // Edit depth/protrusion on selected part via guided inspector
+    await expect(page.getByTestId('three-char-part-inspector')).toBeVisible()
+    await page.getByTestId('three-char-part-depth').fill('1.15')
+    await page.getByTestId('three-char-part-depth').dispatchEvent('pointerup')
+    await expect.poll(readTriCount).toBeGreaterThan(600)
+
+    // 360-degree camera inspection: Hero (3/4), Front, Side, Back
+    await page.getByTestId('three-angle-hero').click()
+    await expect(page.getByTestId('three-angle-hero')).toHaveClass(/active/)
+    await snapChar('01-hero')
+
+    await page.getByTestId('three-angle-front').click()
+    await expect(page.getByTestId('three-angle-front')).toHaveClass(/active/)
+    await snapChar('02-front')
+
+    await page.getByTestId('three-angle-side').click()
+    await expect(page.getByTestId('three-angle-side')).toHaveClass(/active/)
+    await snapChar('03-side')
+
+    await page.getByTestId('three-angle-back').click()
+    await expect(page.getByTestId('three-angle-back')).toHaveClass(/active/)
+    await snapChar('04-back')
+
+    // Return to 3/4 Hero and export reconstructed multi-mesh binary GLB
+    await page.getByTestId('three-angle-hero').click()
+    const [glbDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByTestId('three-export-glb').click(),
+    ])
+    const glbPath = await glbDownload.path()
+    expect(glbPath).not.toBeNull()
+    if (glbPath !== null) {
+      const glbBytes = await readFile(glbPath)
+      expect(glbBytes.subarray(0, 4).toString('ascii')).toBe('glTF')
+      const jsonLen = glbBytes.readUInt32LE(12)
+      const gltf = JSON.parse(glbBytes.subarray(20, 20 + jsonLen).toString('utf8')) as {
+        nodes?: Array<{ name?: string }>
+        meshes?: Array<{ name?: string }>
+      }
+      const names = new Set([
+        ...(gltf.nodes ?? []).map((n) => n.name).filter(Boolean),
+        ...(gltf.meshes ?? []).map((m) => m.name).filter(Boolean),
+      ])
+      expect((gltf.meshes ?? []).length).toBeGreaterThanOrEqual(10)
+      expect(names.has('Char_Head')).toBe(true)
+      expect(names.has('Char_Nose')).toBe(true)
+      expect(names.has('Char_Mustache')).toBe(true)
+    }
+
+    // 2D editor artwork stays untouched and crisp
+    await page.getByTestId('view-mode-2d').click()
+    await expect(page.getByTestId('editor-canvas')).toBeVisible()
+    expect(pageErrors).toEqual([])
+  })
+
+  test('CHAR-3D-002: preserves character shoes and details matching the solid cream base/background color', async ({
+    page,
+  }) => {
+    test.setTimeout(90_000)
+    const pageErrors: string[] = []
+    page.on('pageerror', (err) => pageErrors.push(err.message))
+    const captureStage = process.env.CAPTURE_CHAR_BUG_STAGE
+    const shotDir = captureStage
+      ? `apps/studio-web/test-results/char-bug-verify/${captureStage}`
+      : null
+    if (shotDir) {
+      await mkdir(shotDir, { recursive: true })
+    }
+
+    const snapChar = async (name: string) => {
+      if (!shotDir) return
+      await page.waitForTimeout(260)
+      await page.getByTestId('three-preview-pane').screenshot({ path: `${shotDir}/${name}.png` })
+    }
+
+    const fillBox = async (color: string, x0: number, y0: number, x1: number, y1: number) => {
+      await page.getByTestId('active-color').fill(color)
+      await page.getByTestId('tool-rect').click()
+      await dragPixels(page, { x: x0, y: y0 }, { x: x1, y: y1 })
+      if (x1 - x0 >= 2 && y1 - y0 >= 2) {
+        await page.getByTestId('tool-fill').click()
+        await clickPixel(page, Math.floor((x0 + x1) / 2), Math.floor((y0 + y1) / 2))
+      }
+    }
+
+    const strokeLine = async (color: string, x0: number, y0: number, x1: number, y1: number) => {
+      await page.getByTestId('active-color').fill(color)
+      await page.getByTestId('tool-brush').click()
+      if (x0 === x1 && y0 === y1) {
+        await clickPixel(page, x0, y0)
+      } else {
+        await dragPixels(page, { x: x0, y: y0 }, { x: x1, y: y1 })
+      }
+    }
+
+    const CREAM = '#f5e6c8'
+    await openEditor(page, { backgroundKind: 'solid', backgroundColor: CREAM })
+
+    // Paint character on Layer 2 with Hat trim, Torso crest, and Shoes in exact Cream (#f5e6c8) matching Base
+    await fillBox('#2a9d8f', 11, 2, 20, 5)
+    await strokeLine(CREAM, 11, 5, 20, 5)
+    await fillBox('#1f7a6f', 9, 6, 22, 7)
+
+    await fillBox('#f4c29f', 11, 8, 20, 14)
+    await strokeLine('#5c3a21', 11, 8, 11, 11)
+    await strokeLine('#5c3a21', 20, 8, 20, 11)
+    await strokeLine('#1a2238', 13, 9, 13, 10)
+    await strokeLine('#1a2238', 18, 9, 18, 10)
+    await fillBox('#e0916d', 15, 11, 16, 12)
+    await strokeLine('#3d2314', 13, 13, 18, 13)
+
+    // Navy torso with Cream (#f5e6c8) shirt emblem & belt
+    await fillBox('#2b3a55', 11, 15, 20, 22)
+    await strokeLine(CREAM, 14, 17, 17, 17)
+    await strokeLine(CREAM, 11, 20, 20, 20)
+
+    // Arms
+    await fillBox('#2a9d8f', 8, 15, 10, 19)
+    await fillBox('#f4c29f', 8, 20, 10, 22)
+    await fillBox('#2a9d8f', 21, 15, 23, 19)
+    await fillBox('#f4c29f', 21, 20, 23, 22)
+
+    // Pants + Cream (#f5e6c8) shoes (exact same color as background Base!)
+    await fillBox('#3b6ea5', 11, 23, 14, 26)
+    await fillBox('#3b6ea5', 17, 23, 20, 26)
+    await fillBox(CREAM, 10, 27, 14, 29)
+    await fillBox(CREAM, 17, 27, 21, 29)
+
+    await page.getByTestId('view-mode-3d').click()
+    await page.getByTestId('three-workflow-character').click()
+
+    await expect(page.getByTestId('three-char-panel')).toBeVisible()
+    await expect(page.getByTestId('three-char-parts-list')).toBeVisible()
+
+    // Capture Front, Side, and 3/4 Hero views for visual inspection when requested
+    await page.getByTestId('three-angle-front').click()
+    await expect(page.getByTestId('three-angle-front')).toHaveClass(/active/)
+    await snapChar('01-front')
+
+    await page.getByTestId('three-angle-side').click()
+    await expect(page.getByTestId('three-angle-side')).toHaveClass(/active/)
+    await snapChar('02-side')
+
+    await page.getByTestId('three-angle-hero').click()
+    await expect(page.getByTestId('three-angle-hero')).toHaveClass(/active/)
+    await snapChar('03-hero')
+
+    // Assert cream shoes and character parts survived reconstruction with actual cream colors & bounds
+    const leftShoeChip = page.getByTestId('three-char-part-chip-leftShoe')
+    const rightShoeChip = page.getByTestId('three-char-part-chip-rightShoe')
+    await expect(leftShoeChip).toBeVisible()
+    await expect(rightShoeChip).toBeVisible()
+    await expect(page.getByTestId('three-char-part-chip-torso')).toBeVisible()
+    await expect(leftShoeChip.locator('.three-char-chip-dot')).toHaveCSS(
+      'background-color',
+      'rgb(245, 230, 200)',
+    )
+    await expect(rightShoeChip.locator('.three-char-chip-dot')).toHaveCSS(
+      'background-color',
+      'rgb(245, 230, 200)',
+    )
+
+    const [glbDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByTestId('three-export-glb').click(),
+    ])
+    const glbPath = await glbDownload.path()
+    expect(glbPath).not.toBeNull()
+    const glbBytes = await readFile(glbPath!)
+    const jsonLen = glbBytes.readUInt32LE(12)
+    const gltf = JSON.parse(glbBytes.subarray(20, 20 + jsonLen).toString('utf8')) as {
+      nodes?: Array<{ name?: string; mesh?: number }>
+      meshes?: Array<{
+        name?: string
+        primitives?: Array<{ attributes?: Record<string, number> }>
+      }>
+      accessors?: Array<{ bufferView?: number; count: number; type: string; componentType: number }>
+      bufferViews?: Array<{ byteOffset?: number; byteLength: number }>
+    }
+    const binHeaderOffset = 20 + jsonLen
+    const binStart = binHeaderOffset + 8
+    const meshHasColor = (
+      meshName: string,
+      targetLinearRgb: readonly [number, number, number],
+    ): boolean => {
+      const node = (gltf.nodes ?? []).find((n) => n.name === meshName && n.mesh !== undefined)
+      const mesh =
+        node?.mesh !== undefined
+          ? gltf.meshes?.[node.mesh]
+          : (gltf.meshes ?? []).find((m) => m.name === meshName)
+      const colorAccIdx = mesh?.primitives?.[0]?.attributes?.COLOR_0
+      if (colorAccIdx === undefined) return false
+      const acc = gltf.accessors?.[colorAccIdx]
+      if (!acc || acc.bufferView === undefined) return false
+      const bv = gltf.bufferViews?.[acc.bufferView]
+      if (!bv) return false
+      const byteOff = binStart + (bv.byteOffset ?? 0)
+      const stride = acc.type === 'VEC4' ? 4 : 3
+      const view = new DataView(glbBytes.buffer, glbBytes.byteOffset + byteOff, bv.byteLength)
+      const readChannel = (elemIdx: number, compIdx: number): number => {
+        const idx = elemIdx * stride + compIdx
+        if (acc.componentType === 5126) return view.getFloat32(idx * 4, true)
+        if (acc.componentType === 5123) return view.getUint16(idx * 2, true) / 65535
+        if (acc.componentType === 5121) return view.getUint8(idx) / 255
+        return 0
+      }
+      for (let i = 0; i < acc.count; i += 1) {
+        const r = readChannel(i, 0)
+        const g = readChannel(i, 1)
+        const b = readChannel(i, 2)
+        if (
+          Math.abs(r - targetLinearRgb[0]) < 0.04 &&
+          Math.abs(g - targetLinearRgb[1]) < 0.04 &&
+          Math.abs(b - targetLinearRgb[2]) < 0.04
+        ) {
+          return true
+        }
+      }
+      return false
+    }
+
+    // sRGB #f5e6c8 -> linear approx (0.913, 0.791, 0.578)
+    const creamLinear: [number, number, number] = [0.913, 0.791, 0.578]
+    const names = new Set([
+      ...(gltf.nodes ?? []).map((n) => n.name).filter(Boolean),
+      ...(gltf.meshes ?? []).map((m) => m.name).filter(Boolean),
+    ])
+    expect(names.has('Char_Left_Shoe')).toBe(true)
+    expect(names.has('Char_Right_Shoe')).toBe(true)
+    expect(names.has('Char_Torso')).toBe(true)
+    expect(meshHasColor('Char_Left_Shoe', creamLinear)).toBe(true)
+    expect(meshHasColor('Char_Right_Shoe', creamLinear)).toBe(true)
+    expect(meshHasColor('Char_Torso', creamLinear)).toBe(true)
+    expect(meshHasColor('Char_Hat', creamLinear)).toBe(true)
+
+    expect(pageErrors).toEqual([])
+  })
 })
 
 

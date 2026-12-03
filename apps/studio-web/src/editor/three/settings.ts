@@ -7,6 +7,13 @@ import type {
   BevelProfile,
   BevelSettings,
   BevelTransitionShape,
+  CharacterMaskCellPatch,
+  CharacterPartForm,
+  CharacterPartKind,
+  CharacterPartRole,
+  CharacterPartSpec,
+  CharacterReconstructionConfig,
+  CharacterReconstructionPreset,
   Id,
   Layer3DRoleConfig,
   LayerNode,
@@ -709,6 +716,146 @@ export function normalizeBevelSettings(
   }
 }
 
+function normalizeHexColor(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const trimmed = value.trim().toLowerCase()
+  if (/^#[0-9a-f]{6}$/.test(trimmed)) return trimmed
+  return undefined
+}
+
+const VALID_CHAR_PART_KINDS = new Set<CharacterPartKind>([
+  'hat',
+  'head',
+  'eyes',
+  'nose',
+  'mustache',
+  'mouth',
+  'torso',
+  'leftArm',
+  'rightArm',
+  'leftLeg',
+  'rightLeg',
+  'leftShoe',
+  'rightShoe',
+  'accessory',
+  'exclude',
+])
+
+export function defaultCharacterRoleForKind(kind: CharacterPartKind): CharacterPartRole {
+  if (kind === 'nose' || kind === 'mustache') return 'protrusion'
+  if (kind === 'eyes' || kind === 'mouth') return 'surface'
+  return 'volume'
+}
+
+function normalizeCharacterPartKind(value: unknown): CharacterPartKind {
+  if (typeof value === 'string' && VALID_CHAR_PART_KINDS.has(value as CharacterPartKind)) {
+    return value as CharacterPartKind
+  }
+  return 'accessory'
+}
+
+function normalizeCharacterPartRole(value: unknown, kind: CharacterPartKind): CharacterPartRole {
+  if (value === 'volume' || value === 'protrusion' || value === 'surface') return value
+  return defaultCharacterRoleForKind(kind)
+}
+
+function normalizeCharacterPartForm(value: unknown): CharacterPartForm {
+  return value === 'block' ? 'block' : 'rounded'
+}
+
+function normalizeCharacterPreset(value: unknown): CharacterReconstructionPreset {
+  if (value === 'toy-block' || value === 'toy-rounded' || value === 'voxel-hero') return value
+  return 'toy-rounded'
+}
+
+export function normalizeCharacterReconstruction(
+  raw: unknown,
+): CharacterReconstructionConfig | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined
+  const cfg = raw as Partial<CharacterReconstructionConfig>
+  const rawParts = Array.isArray(cfg.parts) ? cfg.parts : []
+  const parts: CharacterPartSpec[] = []
+  const seenIds = new Set<string>()
+
+  for (let i = 0; i < rawParts.length && parts.length < 32; i += 1) {
+    const p = rawParts[i]
+    if (!p || typeof p !== 'object') continue
+    const rawId = typeof p.id === 'string' && p.id.trim().length > 0 ? p.id.trim() : `part-${i + 1}`
+    if (seenIds.has(rawId)) continue
+    seenIds.add(rawId)
+    const kind = normalizeCharacterPartKind(p.kind)
+    const label =
+      typeof p.label === 'string' && p.label.trim().length > 0 ? p.label.trim() : kind
+    const rawBounds = (p.bounds ?? {}) as Partial<{ x: number; y: number; width: number; height: number }>
+    const bx = clampInt(rawBounds.x, 0, 4096, 0)
+    const by = clampInt(rawBounds.y, 0, 4096, 0)
+    const bw = clampInt(rawBounds.width, 1, 4096, 1)
+    const bh = clampInt(rawBounds.height, 1, 4096, 1)
+    const sideColor = normalizeHexColor(p.sideColor)
+    const backColor = normalizeHexColor(p.backColor)
+    const depthRatio =
+      typeof p.depthRatio === 'number' && Number.isFinite(p.depthRatio)
+        ? clampFinite(p.depthRatio, 0.15, 2.4, 1)
+        : undefined
+    const protrudeZ =
+      typeof p.protrudeZ === 'number' && Number.isFinite(p.protrudeZ)
+        ? clampFinite(p.protrudeZ, -1.5, 1.5, 0)
+        : undefined
+
+    parts.push({
+      id: rawId,
+      kind,
+      label,
+      bounds: { x: bx, y: by, width: bw, height: bh },
+      role: normalizeCharacterPartRole(p.role, kind),
+      ...(p.form !== undefined ? { form: normalizeCharacterPartForm(p.form) } : {}),
+      ...(depthRatio !== undefined ? { depthRatio } : {}),
+      ...(protrudeZ !== undefined ? { protrudeZ } : {}),
+      ...(sideColor !== undefined ? { sideColor } : {}),
+      ...(backColor !== undefined ? { backColor } : {}),
+      ...(typeof p.sourceLayerId === 'string' && p.sourceLayerId.trim().length > 0
+        ? { sourceLayerId: p.sourceLayerId }
+        : {}),
+      ...(typeof p.sideSourceLayerId === 'string' && p.sideSourceLayerId.trim().length > 0
+        ? { sideSourceLayerId: p.sideSourceLayerId }
+        : {}),
+      ...(typeof p.backSourceLayerId === 'string' && p.backSourceLayerId.trim().length > 0
+        ? { backSourceLayerId: p.backSourceLayerId }
+        : {}),
+      ...(p.enabled === false ? { enabled: false } : {}),
+    })
+  }
+
+  let patches: CharacterMaskCellPatch[] | undefined
+  if (Array.isArray(cfg.patches) && cfg.patches.length > 0) {
+    patches = []
+    for (const item of cfg.patches.slice(0, 128)) {
+      if (!item || typeof item !== 'object') continue
+      const r = (item as Partial<CharacterMaskCellPatch>).rect
+      const partId = (item as Partial<CharacterMaskCellPatch>).partId
+      if (!r || typeof partId !== 'string' || !seenIds.has(partId)) continue
+      patches.push({
+        partId,
+        rect: {
+          x: clampInt(r.x, 0, 4096, 0),
+          y: clampInt(r.y, 0, 4096, 0),
+          width: clampInt(r.width, 1, 4096, 1),
+          height: clampInt(r.height, 1, 4096, 1),
+        },
+      })
+    }
+    if (patches.length === 0) patches = undefined
+  }
+
+  return {
+    enabled: cfg.enabled !== false,
+    preset: normalizeCharacterPreset(cfg.preset),
+    frontBackSplit: cfg.frontBackSplit !== false,
+    parts,
+    ...(patches !== undefined ? { patches } : {}),
+  }
+}
+
 export function normalizeProject3DSettings(raw: unknown): Project3DSettings {
   if (!raw || typeof raw !== 'object') return DEFAULT_3D_SETTINGS
   const candidate = raw as Partial<Project3DSettings>
@@ -723,6 +870,7 @@ export function normalizeProject3DSettings(raw: unknown): Project3DSettings {
   const generator = normalizeGeneratorKind(candidate.generator, rawMode)
   const mode = generatorToCoarseMode(generator)
   const layerRoles = normalizeLayerRoles(candidate.layerRoles)
+  const character = normalizeCharacterReconstruction(candidate.character)
   const rawAxis =
     typeof candidate.latheAxisX === 'number' && Number.isFinite(candidate.latheAxisX)
       ? Math.max(0, Math.min(4096, candidate.latheAxisX))
@@ -748,5 +896,6 @@ export function normalizeProject3DSettings(raw: unknown): Project3DSettings {
     latheAxisX: rawAxis,
     backFaceMode: normalizeBackFaceMode(candidate.backFaceMode),
     ...(layerRoles !== undefined ? { layerRoles } : {}),
+    ...(character !== undefined ? { character } : {}),
   }
 }

@@ -20,9 +20,15 @@ import {
 import {
   DEFAULT_3D_SETTINGS,
   normalizeBevelSettings,
+  normalizeCharacterReconstruction,
   normalizeLayerRoles,
   resolveEffectiveGenerator,
 } from './settings'
+import {
+  extractCharacterForegroundPixels,
+  isUniformFullCanvasBaseLayer,
+} from './characterAnalysis'
+import { computeCharacterLayoutZ, formatCharacterMeshName } from './characterBuilder'
 
 export type { BuiltLayerSpec, SpecSnapshotResult, ThreeGenerationOptions }
 export { buildSnapshotsForLayerSpecs, snapshotToGeometry }
@@ -779,6 +785,150 @@ export function prepareDocumentLayerSpecs(
       : null
   const defaultMirrorAxis = options.latheAxisX ?? symmetryVerticalAxis ?? width * 0.5
 
+  // Volumetric 2D-to-3D Character Reconstruction path
+  if (
+    options.workflow === 'character' &&
+    options.character?.enabled &&
+    options.character.parts.length > 0
+  ) {
+    const hasUniformBase = isUniformFullCanvasBaseLayer(documentModel, frameId)
+    const excludeUniformBaseLayer = excludeBase && hasUniformBase
+    const extractionOpts = {
+      baseColorHint: documentModel.palette.colors[0] ?? null,
+      excludeIfUniform: Boolean(options.excludePaperBackground),
+      ...(options.character.patches ? { patches: options.character.patches } : {}),
+    }
+
+    let baseComposited: Uint8ClampedArray
+    if (excludeUniformBaseLayer) {
+      const baseId = documentModel.rootLayerIds[0]!
+      const nextLayers = { ...documentModel.layers }
+      const baseLayer = nextLayers[baseId]
+      if (baseLayer !== undefined) {
+        nextLayers[baseId] = { ...baseLayer, visible: false }
+      }
+      baseComposited = compositeDocument({ ...documentModel, layers: nextLayers }, frameId)
+    } else {
+      const rawComposite = compositeOverride ?? compositeDocument(documentModel, frameId)
+      baseComposited = extractCharacterForegroundPixels(
+        rawComposite,
+        width,
+        height,
+        extractionOpts,
+      )
+    }
+
+    const enabledParts = options.character.parts.filter(
+      (p) => p.enabled !== false && p.kind !== 'exclude',
+    )
+    if (enabledParts.length > 0) {
+      const layoutZ = computeCharacterLayoutZ(
+        enabledParts,
+        width,
+        height,
+        options.extrusionDepth,
+      )
+      const faceSubRects = enabledParts
+        .filter(
+          (p) =>
+            p.role === 'surface' ||
+            p.role === 'protrusion' ||
+            p.kind === 'eyes' ||
+            p.kind === 'nose' ||
+            p.kind === 'mustache' ||
+            p.kind === 'mouth',
+        )
+        .map((p) => p.bounds)
+
+      const layerBufferCache = new Map<Id, Uint8ClampedArray | null>()
+      const getLayerBuffer = (layerId: Id | undefined, forceVisible: boolean): Uint8ClampedArray | undefined => {
+        if (!layerId) return undefined
+        const cacheKey = `${layerId}:${forceVisible ? 1 : 0}`
+        if (layerBufferCache.has(cacheKey)) {
+          return layerBufferCache.get(cacheKey) ?? undefined
+        }
+        const node = documentModel.layers[layerId]
+        if (!node) {
+          layerBufferCache.set(cacheKey, null)
+          return undefined
+        }
+        const iso =
+          node.kind === 'group'
+            ? buildIsolatedGroupDoc(documentModel, layerId, layerRoles, excludeUniformBaseLayer, {
+                forceVisible,
+              })
+            : buildIsolatedSingleLayerDoc(
+                documentModel,
+                layerId,
+                layerRoles,
+                excludeUniformBaseLayer,
+                forceVisible,
+              )
+        if (!iso) {
+          layerBufferCache.set(cacheKey, null)
+          return undefined
+        }
+        const buf = compositeDocument(iso, frameId)
+        layerBufferCache.set(cacheKey, buf)
+        return buf
+      }
+
+      const preset = options.character.preset ?? 'toy-rounded'
+      const partIdList = enabledParts.map((p) => p.id)
+      const charSpecs: BuiltLayerSpec[] = []
+
+      enabledParts.forEach((part, idx) => {
+        const zExt = layoutZ.get(part.id)
+        if (!zExt) return
+        let srcPx = getLayerBuffer(part.sourceLayerId, false) ?? baseComposited
+        if (
+          part.sourceLayerId &&
+          part.sourceLayerId === documentModel.rootLayerIds[0] &&
+          !hasUniformBase
+        ) {
+          srcPx = extractCharacterForegroundPixels(srcPx, width, height, extractionOpts)
+        }
+        const sidePx = getLayerBuffer(part.sideSourceLayerId, true)
+        const backPx = getLayerBuffer(part.backSourceLayerId, true)
+
+        charSpecs.push({
+          id: part.id,
+          name: formatCharacterMeshName(part.kind, part.label, idx),
+          pixels: srcPx,
+          ...(backPx ? { backPixels: backPx, hasCustomBack: true } : {}),
+          zCenter: (zExt.zMin + zExt.zMax) * 0.5,
+          depthZ: Math.max(voxelSize * 0.08, zExt.zMax - zExt.zMin),
+          depthScale,
+          generator: 'extruded',
+          isVoxelGrid: false,
+          isPartGroup: true,
+          characterPart: {
+            part,
+            pixels: srcPx,
+            ...(sidePx ? { sidePixels: sidePx } : {}),
+            ...(backPx ? { backPixels: backPx } : {}),
+            hasCustomBack: Boolean(backPx),
+            preset,
+            zMin: zExt.zMin,
+            zMax: zExt.zMax,
+            headFrontZ: zExt.headFrontZ,
+            headDepthZ: zExt.headDepthZ,
+            brimForwardExtraZ: zExt.brimForwardExtraZ,
+            shoeToeForwardExtraZ: zExt.shoeToeForwardExtraZ,
+            excludeSubRects: part.kind === 'head' ? faceSubRects : [],
+            ...(options.character?.patches ? { allPatches: options.character.patches } : {}),
+            partIndex: idx,
+            partIdList,
+          },
+        })
+      })
+
+      if (charSpecs.length > 0) {
+        return { specs: charSpecs, compositePixels: baseComposited }
+      }
+    }
+  }
+
   if (generator === 'layered' && !hasLayerRoles) {
     const layers = extractVisibleLayersFor3D(documentModel, frameId, {
       excludePaperBackground: Boolean(options.excludePaperBackground),
@@ -1276,6 +1426,7 @@ export function projectSettingsToGenerationOptions(
   const bevelSettings = s.bevelSettings ?? normalizeBevelSettings(undefined, s.bevel)
   const generator = resolveEffectiveGenerator(s)
   const layerRoles = normalizeLayerRoles(s.layerRoles)
+  const character = normalizeCharacterReconstruction(s.character)
   return {
     mode: s.mode,
     generator,
@@ -1298,5 +1449,6 @@ export function projectSettingsToGenerationOptions(
     latheAxisX: s.latheAxisX ?? null,
     backFaceMode: s.backFaceMode ?? 'mirror',
     ...(layerRoles !== undefined ? { layerRoles } : {}),
+    ...(character !== undefined ? { character } : {}),
   }
 }

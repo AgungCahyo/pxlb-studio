@@ -566,14 +566,21 @@ export interface ColorResolution {
   readonly index: number
 }
 
-/** Resolve an active color to a palette index, appending it when there is room. */
+/**
+ * Resolve an active color to a palette index (optionally starting at `minIndex`, e.g. `1` on
+ * non-base `EMPTY_INDEX_0` layers so drawing with the base/paper color does not write transparent `0`),
+ * appending it when there is room.
+ */
 export function resolveColorIndex(
   document: ProjectDocument,
   color: string,
+  minIndex = 0,
 ): ColorResolution | null {
   const normalized = color.toLowerCase()
-  const existing = document.palette.colors.findIndex((entry) => entry === normalized)
-  if (existing >= 0) return { document, index: existing }
+  const existing = document.palette.colors.findIndex(
+    (entry, index) => index >= minIndex && entry === normalized,
+  )
+  if (existing >= minIndex) return { document, index: existing }
   if (document.palette.colors.length >= 256) return null
   const nextDocument = addPaletteColorToDocument(document, normalized)
   return { document: nextDocument, index: nextDocument.palette.colors.length - 1 }
@@ -2474,7 +2481,7 @@ function resolveBlendedIndexedIndex(
     !blendCtx.paletteLocked &&
     blendCtx.document.palette.colors.length < MAX_AUTO_BLEND_PALETTE_COLORS
   ) {
-    const res = resolveColorIndex(blendCtx.document, hex)
+    const res = resolveColorIndex(blendCtx.document, hex, minIdx)
     if (res !== null) {
       blendCtx.document = res.document
       blendCtx.colorCache.set(hex, res.index)
@@ -4047,7 +4054,8 @@ export function applyAdvancedBucketFill(
       return { document: nextDoc, changed }
     }
 
-    const resolved = resolveColorIndex(nextDoc, primaryHex)
+    const minPaletteIndex = isBase ? 0 : 1
+    const resolved = resolveColorIndex(nextDoc, primaryHex, minPaletteIndex)
     if (resolved === null) return { document: doc, changed: false }
     nextDoc = resolved.document
     if (blendCtx !== undefined) blendCtx.document = nextDoc
@@ -4083,10 +4091,11 @@ export function applyAdvancedBucketFill(
 
   // Gradient fill: RGBA8 uses true interpolated colors directly; Indexed8 builds/matches palette ramp.
   if (!isRgba) {
+    const minPaletteIndex = isBase ? 0 : 1
     const steps = Math.min(8, Math.max(2, 256 - nextDoc.palette.colors.length))
     const rampHexes = generateColorRamp(primaryHex, secondaryHex, steps)
     for (const hex of rampHexes) {
-      const res = resolveColorIndex(nextDoc, hex)
+      const res = resolveColorIndex(nextDoc, hex, minPaletteIndex)
       if (res !== null) nextDoc = res.document
     }
   }
@@ -4910,7 +4919,7 @@ export function mergeGroupInDocument(
       let idx = colorMap.get(key)
       if (idx === undefined) {
         if (hasReferenceChild) {
-          const res = resolveColorIndex(nextDoc, rgbToHex(r, g, b))
+          const res = resolveColorIndex(nextDoc, rgbToHex(r, g, b), 1)
           if (res !== null) {
             nextDoc = res.document
             idx = res.index
@@ -5150,7 +5159,7 @@ export function rasterizeLayerInDocument(
       const hex = rgbToHex(r, g, b)
       let idx = colorMap.get(hex)
       if (idx === undefined) {
-        const res = resolveColorIndex(next, hex)
+        const res = resolveColorIndex(next, hex, isBaseLayer(next, newLayerId) ? 0 : 1)
         if (res !== null) {
           next = res.document
           idx = res.index
@@ -5217,7 +5226,7 @@ export function rasterizeLayerFxInDocument(
         const g = buf[off + 1] ?? 0
         const b = buf[off + 2] ?? 0
         const hex = rgbToHex(r, g, b)
-        const res = resolveColorIndex(next, hex)
+        const res = resolveColorIndex(next, hex, isBaseLayer(next, layerId) ? 0 : 1)
         let idx: number
         if (res !== null) {
           next = res.document

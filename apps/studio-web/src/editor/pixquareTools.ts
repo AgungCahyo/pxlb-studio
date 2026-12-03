@@ -82,17 +82,19 @@ function resolveOrNearestIndex(
   g: number,
   b: number,
   cache: Map<string, number>,
+  minIndex = 1,
 ): { document: ProjectDocument; index: number } {
   const hex = rgbToHex(r, g, b)
-  const cached = cache.get(hex)
+  const cacheKey = `${minIndex}:${hex}`
+  const cached = cache.get(cacheKey)
   if (cached !== undefined) return { document: doc, index: cached }
-  const res = resolveColorIndex(doc, hex)
+  const res = resolveColorIndex(doc, hex, minIndex)
   if (res !== null) {
-    cache.set(hex, res.index)
+    cache.set(cacheKey, res.index)
     return res
   }
   const nearest = nearestPaletteIndexForRgb(doc.palette, r, g, b)
-  cache.set(hex, nearest)
+  cache.set(cacheKey, nearest)
   return { document: doc, index: nearest }
 }
 
@@ -211,7 +213,7 @@ export function applyColorAdjustmentToWorking(
       }
       continue
     }
-    const res = resolveOrNearestIndex(nextDoc, adj.r, adj.g, adj.b, cache)
+    const res = resolveOrNearestIndex(nextDoc, adj.r, adj.g, adj.b, cache, isBase ? 0 : 1)
     nextDoc = res.document
     if (res.index !== idx) {
       writePaletteIndex(working, i, res.index, nextDoc.palette)
@@ -372,7 +374,7 @@ export function applyLevelsToWorking(
       }
       continue
     }
-    const res = resolveOrNearestIndex(nextDoc, r, g, b, cache)
+    const res = resolveOrNearestIndex(nextDoc, r, g, b, cache, isBase ? 0 : 1)
     nextDoc = res.document
     if (res.index !== idx) {
       writePaletteIndex(working, i, res.index, nextDoc.palette)
@@ -421,7 +423,7 @@ export function replaceColorWithTolerance(
     return { document: doc, changed }
   }
 
-  const res = resolveColorIndex(doc, toHex)
+  const res = resolveColorIndex(doc, toHex, isBase ? 0 : 1)
   const nextDoc = res !== null ? res.document : doc
   const toRgb = hexToRgb(toHex)
   const targetIndex = res !== null ? res.index : nearestPaletteIndexForRgb(nextDoc.palette, toRgb.r, toRgb.g, toRgb.b)
@@ -470,7 +472,7 @@ export function applyConfigurableOutline(
   mask?: Uint8Array | null,
 ): { document: ProjectDocument; changed: boolean } {
   const isRgba = working.kind === 'rgba8'
-  const res = isRgba ? null : resolveColorIndex(doc, config.color)
+  const res = isRgba ? null : resolveColorIndex(doc, config.color, isBase ? 0 : 1)
   const nextDoc = res !== null ? res.document : doc
   const parsedColor = parseColorWithAlpha(config.color)
   const outlineIdx = isRgba
@@ -642,7 +644,7 @@ export function applyAutoAntiAliasing(
       const ng = isBase ? Math.round(bgRgb.g * (1 - weight) + avgG * weight) : Math.round(avgG * weight + 255 * (1 - weight))
       const nb = isBase ? Math.round(bgRgb.b * (1 - weight) + avgB * weight) : Math.round(avgB * weight + 255 * (1 - weight))
 
-      const res = resolveOrNearestIndex(nextDoc, nr, ng, nb, cache)
+      const res = resolveOrNearestIndex(nextDoc, nr, ng, nb, cache, isBase ? 0 : 1)
       nextDoc = res.document
       writePaletteIndex(working, off, res.index, nextDoc.palette)
       changed = true
@@ -1507,7 +1509,7 @@ export function applyBlurStamp(
       const outR = alpha < 1 ? orig.r + (avgR - orig.r) * alpha : avgR
       const outG = alpha < 1 ? orig.g + (avgG - orig.g) * alpha : avgG
       const outB = alpha < 1 ? orig.b + (avgB - orig.b) * alpha : avgB
-      const res = resolveOrNearestIndex(nextDoc, outR, outG, outB, cache)
+      const res = resolveOrNearestIndex(nextDoc, outR, outG, outB, cache, isBase ? 0 : 1)
       nextDoc = res.document
       if (res.index !== selfVal) {
         writePaletteIndex(working, off, res.index, nextDoc.palette)
@@ -2054,7 +2056,14 @@ export function stampCustomBrush(
         continue
       }
 
-      const res = resolveOrNearestIndex(nextDoc, parsed.r, parsed.g, parsed.b, cache)
+      const res = resolveOrNearestIndex(
+        nextDoc,
+        parsed.r,
+        parsed.g,
+        parsed.b,
+        cache,
+        blendCtx?.isBaseLayer ? 0 : 1,
+      )
       nextDoc = res.document
       if (blendCtx !== undefined) {
         blendCtx.document = nextDoc
@@ -2294,7 +2303,7 @@ export function applyTextCoverageToWorking(
       destHex === null ? null : hexToRgb(destHex),
     )
     if (sample === null) continue
-    const res = resolveOrNearestIndex(nextDoc, sample.r, sample.g, sample.b, cache)
+    const res = resolveOrNearestIndex(nextDoc, sample.r, sample.g, sample.b, cache, isBase ? 0 : 1)
     nextDoc = res.document
     if (previewOverlayRgba !== null && previewOverlayRgba !== undefined) {
       if (res.index !== 0 || isBase) {

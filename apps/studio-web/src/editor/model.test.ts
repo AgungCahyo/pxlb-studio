@@ -1819,6 +1819,40 @@ describe('Pixquare studio engine capabilities', () => {
     expect(selMerged.document.threeD?.layerRoles?.[headBaseId]?.role).toBe('part')
     expect(selMerged.document.threeD?.layerRoles?.[eyesId]?.targetLayerId).toBe(headBaseId)
   })
+
+  it('resolves solid background colors to non-zero indices on upper indexed8 layers so pixels remain opaque when Base is hidden', () => {
+    const CREAM = '#f5e6c8'
+    const snap = createEditorDocument(16, 16, 'Cream BG', undefined, 'indexed8', {
+      kind: 'solid',
+      color: CREAM,
+    })
+    expect(snap.document.palette.colors[0]).toBe(CREAM)
+    expect(resolveColorIndex(snap.document, CREAM, 0)?.index).toBe(0)
+
+    const upperRes = resolveColorIndex(snap.document, CREAM, 1)
+    expect(upperRes).not.toBeNull()
+    if (!upperRes) return
+    expect(upperRes.index).toBeGreaterThanOrEqual(1)
+    expect(upperRes.document.palette.colors[upperRes.index]).toBe(CREAM)
+
+    const painted = paintSegment(
+      { document: upperRes.document, activeLayerId: snap.activeLayerId },
+      { x: 4, y: 12 },
+      { x: 6, y: 12 },
+      upperRes.index,
+    )
+    const upperCel = findCel(painted, snap.activeLayerId, painted.activeFrameId)!
+    expect(immutableReadPaletteIndex(upperCel.buffer, 12 * 16 + 4)).toBe(upperRes.index)
+
+    const baseHidden = setLayerVisibility(painted, painted.rootLayerIds[0]!, false)
+    expect(pixelAt(compositeDocument(baseHidden), 16, 4, 12)).toEqual({
+      r: 245,
+      g: 230,
+      b: 200,
+      a: 255,
+    })
+    expect(pixelAt(compositeDocument(baseHidden), 16, 0, 0).a).toBe(0)
+  })
 })
 
 

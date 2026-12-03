@@ -279,6 +279,57 @@ export interface BevelSettings {
   readonly previewQuality: BevelPreviewQuality
 }
 
+export type CharacterPartKind =
+  | 'hat'
+  | 'head'
+  | 'eyes'
+  | 'nose'
+  | 'mustache'
+  | 'mouth'
+  | 'torso'
+  | 'leftArm'
+  | 'rightArm'
+  | 'leftLeg'
+  | 'rightLeg'
+  | 'leftShoe'
+  | 'rightShoe'
+  | 'accessory'
+  | 'exclude'
+
+export type CharacterPartRole = 'volume' | 'protrusion' | 'surface'
+export type CharacterPartForm = 'block' | 'rounded'
+export type CharacterReconstructionPreset = 'toy-block' | 'toy-rounded' | 'voxel-hero'
+
+export interface CharacterPartSpec {
+  readonly id: string
+  readonly kind: CharacterPartKind
+  readonly label: string
+  readonly bounds: Rect
+  readonly role: CharacterPartRole
+  readonly form?: CharacterPartForm
+  readonly depthRatio?: number
+  readonly protrudeZ?: number
+  readonly sideColor?: string
+  readonly backColor?: string
+  readonly sourceLayerId?: Id
+  readonly sideSourceLayerId?: Id
+  readonly backSourceLayerId?: Id
+  readonly enabled?: boolean
+}
+
+export interface CharacterMaskCellPatch {
+  readonly rect: Rect
+  readonly partId: string
+}
+
+export interface CharacterReconstructionConfig {
+  readonly enabled: boolean
+  readonly preset?: CharacterReconstructionPreset
+  readonly frontBackSplit?: boolean
+  readonly parts: readonly CharacterPartSpec[]
+  readonly patches?: readonly CharacterMaskCellPatch[]
+}
+
 export interface Project3DSettings {
   readonly mode: ThreeDOutputMode
   readonly generator?: ThreeDGeneratorKind
@@ -299,6 +350,7 @@ export interface Project3DSettings {
   readonly latheAxisX?: number | null
   readonly backFaceMode?: ThreeDBackFaceMode
   readonly layerRoles?: Readonly<Record<Id, Layer3DRoleConfig>>
+  readonly character?: CharacterReconstructionConfig
 }
 
 export interface ProjectDocument {

@@ -728,6 +728,34 @@ export function removeLayer(doc: ProjectDocument, layerId: Id): ProjectDocument 
       }
     }
   }
+  if (next.threeD?.character?.parts?.length) {
+    let charChanged = false
+    const cleanedParts = next.threeD.character.parts.map((part) => {
+      let nextPart = part
+      if (part.sourceLayerId && removedLayerIds.has(part.sourceLayerId)) {
+        const { sourceLayerId: _s, ...restPart } = nextPart
+        nextPart = restPart
+        charChanged = true
+      }
+      if (nextPart.sideSourceLayerId && removedLayerIds.has(nextPart.sideSourceLayerId)) {
+        const { sideSourceLayerId: _ss, ...restPart } = nextPart
+        nextPart = restPart
+        charChanged = true
+      }
+      if (nextPart.backSourceLayerId && removedLayerIds.has(nextPart.backSourceLayerId)) {
+        const { backSourceLayerId: _bs, ...restPart } = nextPart
+        nextPart = restPart
+        charChanged = true
+      }
+      return nextPart
+    })
+    if (charChanged) {
+      next.threeD = {
+        ...next.threeD,
+        character: { ...next.threeD.character, parts: cleanedParts },
+      }
+    }
+  }
   return finalize(next)
 }
 

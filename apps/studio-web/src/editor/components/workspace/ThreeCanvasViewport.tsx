@@ -8,6 +8,8 @@ import type {
   BevelMode,
   BevelProfile,
   BevelSettings,
+  CharacterPartSpec,
+  CharacterReconstructionPreset,
   Id,
   Layer3DRoleConfig,
   Project3DSettings,
@@ -22,6 +24,10 @@ import { getAllLayerIdsBottomToTop } from '../../model'
 import { exportDocumentToGlb } from '../../three/export3d'
 import { downloadBlob, exportFilename } from '../../export'
 import {
+  analyzeDocumentCharacter,
+  isUniformFullCanvasBaseLayer,
+} from '../../three/characterAnalysis'
+import {
   disposeObject3D,
   inspectModelGeometryStats,
   projectSettingsToGenerationOptions,
@@ -33,6 +39,7 @@ import {
   THREE_FINISH_PRESETS,
   autoDetectCharacterLayerRoles,
   buildLevelsForPreset,
+  normalizeCharacterReconstruction,
   normalizeLayerRoles,
   resolveEffectiveGenerator,
   syncSettingsWithGenerator,
@@ -77,14 +84,15 @@ function detectSoftwareWebGL(): { readonly supported: boolean; readonly isSoftwa
   }
 }
 
-type CameraPreset = 'hero' | 'front' | 'side' | 'top'
+type CameraPreset = 'hero' | 'front' | 'side' | 'back' | 'top'
 
-const CAMERA_PRESETS: readonly CameraPreset[] = ['hero', 'front', 'side', 'top']
+const CAMERA_PRESETS: readonly CameraPreset[] = ['hero', 'front', 'side', 'back', 'top']
 
 const CAMERA_PRESET_DIRS: Record<CameraPreset, THREE.Vector3> = {
   hero: new THREE.Vector3(0.58, 0.36, 0.73).normalize(),
   front: new THREE.Vector3(0.0, 0.05, 1.0).normalize(),
   side: new THREE.Vector3(0.95, 0.22, 0.22).normalize(),
+  back: new THREE.Vector3(0.0, 0.08, -1.0).normalize(),
   top: new THREE.Vector3(0.0, 0.96, 0.28).normalize(),
 }
 
@@ -152,6 +160,7 @@ export function ThreeCanvasViewport({
   const [advancedTechOpen, setAdvancedTechOpen] = useState(false)
   const [rolesOpen, setRolesOpen] = useState(false)
   const [selectedPartId, setSelectedPartId] = useState<Id | null>(null)
+  const [selectedCharPartId, setSelectedCharPartId] = useState<string | null>(null)
   const [playingFrames, setPlayingFrames] = useState(false)
   const [animFrameIndex, setAnimFrameIndex] = useState(0)
   const [isExporting, setIsExporting] = useState(false)
@@ -296,6 +305,7 @@ export function ThreeCanvasViewport({
         latheAxisX: threeDSettings.latheAxisX ?? null,
         backFaceMode: threeDSettings.backFaceMode ?? 'mirror',
         layerRoles: threeDSettings.layerRoles ?? null,
+        character: threeDSettings.character ?? null,
       }),
     [
       threeDSettings.mode,
@@ -314,6 +324,7 @@ export function ThreeCanvasViewport({
       threeDSettings.latheAxisX,
       threeDSettings.backFaceMode,
       threeDSettings.layerRoles,
+      threeDSettings.character,
     ],
   )
 
@@ -1196,8 +1207,16 @@ export function ThreeCanvasViewport({
     effectiveGenerator === 'layered' ||
     effectiveGenerator === 'voxels'
 
+  const hasUniformPaperBase = useMemo(
+    () => isUniformFullCanvasBaseLayer(documentModel, previewFrameId),
+    [documentModel, previewFrameId],
+  )
+
   const showPartsPanel =
-    editableLayerEntries.length > 0 && (workflowMode === 'character' || rolesOpen)
+    editableLayerEntries.length > 0 &&
+    ((workflowMode === 'object' && rolesOpen) ||
+      (workflowMode === 'character' &&
+        (Boolean(threeDSettings.layerRoles) || editableLayerEntries.length > 1)))
 
   const showInflateAdvanced =
     effectiveGenerator === 'inflate' || effectivePartOrMainGenerator === 'inflate'
@@ -1206,14 +1225,183 @@ export function ThreeCanvasViewport({
     effectivePartOrMainGenerator === 'lathe' ||
     (workflowMode === 'character' && selectedCfg.role === 'part' && Boolean(selectedCfg.mirrorX))
 
-  const handleSelectWorkflow = (wf: ThreeDWorkflowMode) => {
-    commitChange(
-      { ...threeDSettings, workflow: wf },
-      wf === 'character' ? 'Character 3D Workflow' : 'General 3D Workflow',
+  const runCharacterAnalysis = (
+    overrideExcludePaper?: boolean,
+    overridePreset?: CharacterReconstructionPreset,
+  ) => {
+    const excludePaper =
+      overrideExcludePaper ??
+      (Boolean(threeDSettings.excludePaperBackground) ||
+        isUniformFullCanvasBaseLayer(documentModel, previewFrameId))
+    const analyzed = normalizeCharacterReconstruction(
+      analyzeDocumentCharacter(documentModel, previewFrameId, {
+        excludePaperBackground: excludePaper,
+        preset: overridePreset ?? threeDSettings.character?.preset ?? 'toy-rounded',
+      }),
     )
+    if (analyzed && analyzed.parts.length > 0) {
+      setSelectedCharPartId(analyzed.parts[0]!.id)
+    }
+    commitChange(
+      {
+        ...threeDSettings,
+        workflow: 'character',
+        ...(excludePaper ? { excludePaperBackground: true } : {}),
+        ...(analyzed ? { character: analyzed } : {}),
+      },
+      'Analyze 3D Character',
+    )
+  }
+
+  const handleHideUniformPaper = () => {
+    runCharacterAnalysis(true)
+  }
+
+  const handleSelectCharPreset = (preset: CharacterReconstructionPreset) => {
+    const current = threeDSettings.character
+    const nextForm = preset === 'toy-rounded' ? ('rounded' as const) : ('block' as const)
+    const baseCfg =
+      current && current.parts.length > 0
+        ? current
+        : analyzeDocumentCharacter(documentModel, previewFrameId, {
+            excludePaperBackground: Boolean(threeDSettings.excludePaperBackground),
+            preset,
+          })
+    const updated = normalizeCharacterReconstruction({
+      ...baseCfg,
+      enabled: true,
+      preset,
+      parts: baseCfg.parts.map((p) => ({ ...p, form: nextForm })),
+    })
+    commitChange(
+      {
+        ...threeDSettings,
+        workflow: 'character',
+        ...(updated ? { character: updated } : {}),
+      },
+      `Character Style: ${preset}`,
+    )
+  }
+
+  const handleAddCharPart = () => {
+    const baseCfg = threeDSettings.character ?? {
+      enabled: true,
+      preset: 'toy-rounded' as const,
+      frontBackSplit: true,
+      parts: [],
+    }
+    const nextIdx = baseCfg.parts.length + 1
+    const newId = `accessory-${Date.now().toString(36)}-${nextIdx}`
+    const newPart: CharacterPartSpec = {
+      id: newId,
+      kind: 'accessory',
+      label: `Part ${nextIdx}`,
+      bounds: {
+        x: Math.max(0, Math.floor(width * 0.25)),
+        y: Math.max(0, Math.floor(height * 0.25)),
+        width: Math.max(2, Math.floor(width * 0.5)),
+        height: Math.max(2, Math.floor(height * 0.5)),
+      },
+      role: 'volume',
+      form: (baseCfg.preset ?? 'toy-rounded') === 'toy-rounded' ? 'rounded' : 'block',
+      depthRatio: 0.7,
+      protrudeZ: 0.12,
+      sideColor: '#6b7280',
+      backColor: '#6b7280',
+      enabled: true,
+    }
+    const nextCfg = normalizeCharacterReconstruction({
+      ...baseCfg,
+      enabled: true,
+      parts: [...baseCfg.parts, newPart],
+    })
+    setSelectedCharPartId(newId)
+    commitChange(
+      {
+        ...threeDSettings,
+        workflow: 'character',
+        ...(nextCfg ? { character: nextCfg } : {}),
+      },
+      'Add Character Part',
+    )
+  }
+
+  const handleUpdateCharPart = (
+    partId: string,
+    patch: Partial<CharacterPartSpec>,
+    preview = false,
+  ) => {
+    const current = threeDSettings.character
+    if (!current) return
+    const nextCfg = normalizeCharacterReconstruction({
+      ...current,
+      parts: current.parts.map((p) => (p.id === partId ? { ...p, ...patch } : p)),
+    })
+    if (!nextCfg) return
+    const nextSettings: Project3DSettings = {
+      ...threeDSettings,
+      character: nextCfg,
+    }
+    if (preview) {
+      previewSliderChange(nextSettings)
+    } else {
+      commitChange(nextSettings, 'Update Character Part')
+    }
+  }
+
+  const handleRemoveCharPart = (partId: string) => {
+    const current = threeDSettings.character
+    if (!current) return
+    const nextParts = current.parts.filter((p) => p.id !== partId)
+    const nextCfg = normalizeCharacterReconstruction({
+      ...current,
+      parts: nextParts,
+    })
+    if (selectedCharPartId === partId) {
+      setSelectedCharPartId(nextParts[0]?.id ?? null)
+    }
+    commitChange(
+      {
+        ...threeDSettings,
+        ...(nextCfg ? { character: nextCfg } : {}),
+      },
+      'Remove Character Part',
+    )
+  }
+
+  const handleSelectWorkflow = (wf: ThreeDWorkflowMode) => {
     if (wf === 'character') {
       setSidePanelOpen(true)
+      const hasExistingChar =
+        threeDSettings.character && threeDSettings.character.parts.length > 0
+      const hasLegacyRoles =
+        threeDSettings.layerRoles && Object.keys(threeDSettings.layerRoles).length > 0
+      if (!hasExistingChar && !hasLegacyRoles) {
+        const autoExclude =
+          Boolean(threeDSettings.excludePaperBackground) ||
+          isUniformFullCanvasBaseLayer(documentModel, previewFrameId)
+        const analyzed = normalizeCharacterReconstruction(
+          analyzeDocumentCharacter(documentModel, previewFrameId, {
+            excludePaperBackground: autoExclude,
+          }),
+        )
+        if (analyzed && analyzed.parts.length > 0) {
+          setSelectedCharPartId(analyzed.parts[0]!.id)
+        }
+        commitChange(
+          {
+            ...threeDSettings,
+            workflow: 'character',
+            ...(autoExclude ? { excludePaperBackground: true } : {}),
+            ...(analyzed ? { character: analyzed } : {}),
+          },
+          'Character 3D Workflow',
+        )
+        return
+      }
+      commitChange({ ...threeDSettings, workflow: 'character' }, 'Character 3D Workflow')
     } else {
+      commitChange({ ...threeDSettings, workflow: 'object' }, 'General 3D Workflow')
       setRolesOpen(false)
       if (!advancedTechOpen) {
         setSidePanelOpen(false)
@@ -1295,7 +1483,9 @@ export function ThreeCanvasViewport({
                         ? t('three.angle.front')
                         : preset === 'side'
                           ? t('three.angle.side')
-                          : t('three.angle.top')}
+                          : preset === 'back'
+                            ? t('three.angle.back')
+                            : t('three.angle.top')}
                   </button>
                 ))}
               </div>
@@ -1384,6 +1574,17 @@ export function ThreeCanvasViewport({
             showLatheAdvanced={showLatheAdvanced}
             wireframe={wireframe}
             width={width}
+            height={height}
+            compositePixels={composite}
+            hasUniformPaperBase={hasUniformPaperBase}
+            selectedCharPartId={selectedCharPartId}
+            onSelectCharPartId={setSelectedCharPartId}
+            onAnalyzeCharacter={() => runCharacterAnalysis()}
+            onHideUniformPaper={handleHideUniformPaper}
+            onSelectCharPreset={handleSelectCharPreset}
+            onAddCharPart={handleAddCharPart}
+            onUpdateCharPart={handleUpdateCharPart}
+            onRemoveCharPart={handleRemoveCharPart}
             editableLayerEntries={editableLayerEntries}
             allLayerEntries={allLayerEntries}
             partTargetEntries={partTargetEntries}

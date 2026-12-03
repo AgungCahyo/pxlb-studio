@@ -8,6 +8,8 @@ import type {
   BevelProfile,
   BevelSettings,
   BevelTransitionShape,
+  CharacterPartSpec,
+  CharacterReconstructionPreset,
   Id,
   Layer3DRoleConfig,
   Project3DSettings,
@@ -25,6 +27,7 @@ import {
   CUSTOM_CURVE_TEMPLATES,
   type BevelQuickPresetId,
 } from '../../three/settings'
+import { CharacterReconstructionSection } from './CharacterReconstructionSection'
 
 export interface LayerEntrySummary {
   readonly id: Id
@@ -81,6 +84,21 @@ export interface ThreeSidePanelProps {
   readonly showLatheAdvanced: boolean
   readonly wireframe: boolean
   readonly width: number
+  readonly height: number
+  readonly compositePixels: Uint8ClampedArray
+  readonly hasUniformPaperBase: boolean
+  readonly selectedCharPartId: string | null
+  readonly onSelectCharPartId: (id: string | null) => void
+  readonly onAnalyzeCharacter: () => void
+  readonly onHideUniformPaper: () => void
+  readonly onSelectCharPreset: (preset: CharacterReconstructionPreset) => void
+  readonly onAddCharPart: () => void
+  readonly onUpdateCharPart: (
+    partId: string,
+    patch: Partial<CharacterPartSpec>,
+    preview?: boolean,
+  ) => void
+  readonly onRemoveCharPart: (partId: string) => void
   readonly editableLayerEntries: readonly LayerEntrySummary[]
   readonly allLayerEntries: readonly LayerEntrySummary[]
   readonly partTargetEntries: readonly LayerEntrySummary[]
@@ -123,6 +141,17 @@ export function ThreeSidePanel({
   showLatheAdvanced,
   wireframe,
   width,
+  height,
+  compositePixels,
+  hasUniformPaperBase,
+  selectedCharPartId,
+  onSelectCharPartId,
+  onAnalyzeCharacter,
+  onHideUniformPaper,
+  onSelectCharPreset,
+  onAddCharPart,
+  onUpdateCharPart,
+  onRemoveCharPart,
   editableLayerEntries,
   allLayerEntries,
   partTargetEntries,
@@ -236,6 +265,27 @@ export function ThreeSidePanel({
       </div>
 
       <div className="three-side-panel-scroll">
+        {workflowMode === 'character' ? (
+          <CharacterReconstructionSection
+            compositePixels={compositePixels}
+            docWidth={width}
+            docHeight={height}
+            character={threeDSettings.character}
+            hasUniformPaperBase={hasUniformPaperBase}
+            excludePaperBackground={Boolean(threeDSettings.excludePaperBackground)}
+            allLayerEntries={allLayerEntries}
+            selectedPartId={selectedCharPartId}
+            onSelectPartId={onSelectCharPartId}
+            onAnalyzeCharacter={onAnalyzeCharacter}
+            onHideUniformPaper={onHideUniformPaper}
+            onSelectPreset={onSelectCharPreset}
+            onAddPart={onAddCharPart}
+            onUpdatePart={onUpdateCharPart}
+            onRemovePart={onRemoveCharPart}
+            onFlushSliderCommit={onFlushSliderCommit}
+          />
+        ) : null}
+
         {/* Character Parts Strip & Contextual Part Inspector */}
         {showPartsPanel ? (
           <div className="three-roles-panel" data-testid="three-roles-panel">

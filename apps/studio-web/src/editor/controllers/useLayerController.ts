@@ -743,7 +743,8 @@ export function useLayerController({
       )
       return
     }
-    const res = resolveColorIndex(current.document, activeColor)
+    const minPaletteIndex = isBaseLayer(current.document, current.activeLayerId) ? 0 : 1
+    const res = resolveColorIndex(current.document, activeColor, minPaletteIndex)
     if (res === null) {
       notify(translateActive('msg.paletteFull'))
       return
@@ -808,8 +809,13 @@ export function useLayerController({
       )
       return
     }
-    const res = resolveColorIndex(current.document, activeColor)
-    const prevRes = resolveColorIndex(res?.document ?? current.document, previousColor)
+    const minPaletteIndex = isBaseLayer(current.document, current.activeLayerId) ? 0 : 1
+    const res = resolveColorIndex(current.document, activeColor, minPaletteIndex)
+    const prevRes = resolveColorIndex(
+      res?.document ?? current.document,
+      previousColor,
+      minPaletteIndex,
+    )
     if (res === null || prevRes === null) return
     const { working, preservedOffCanvas } = materializeCelForCanvasEdit(prevRes.document, cel)
     const changed = replaceColorInWorking(

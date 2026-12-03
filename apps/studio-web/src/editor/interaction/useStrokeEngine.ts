@@ -340,16 +340,20 @@ export function useStrokeEngine({
       const initialErasing = activeTool === 'eraser' || zeroOpacityErase
       const isRgbaDoc = current.document.colorMode === 'rgba8' || cel.buffer.kind === 'rgba8'
 
+      const minPaletteIndex = isBaseLayer(current.document, current.activeLayerId) ? 0 : 1
       let resolution = initialErasing
         ? null
         : isRgbaDoc
           ? { document: current.document, index: 1 }
-          : resolveColorIndex(current.document, activeColorRef.current)
+          : paletteLockedRef.current
+            ? null
+            : resolveColorIndex(current.document, activeColorRef.current, minPaletteIndex)
       if (!initialErasing && !isRgbaDoc && paletteLockedRef.current) {
         const existingIdx = current.document.palette.colors.findIndex(
-          (c) => c.toLowerCase() === activeColorRef.current.toLowerCase(),
+          (c, idx) =>
+            idx >= minPaletteIndex && c.toLowerCase() === activeColorRef.current.toLowerCase(),
         )
-        if (existingIdx >= 0) {
+        if (existingIdx >= minPaletteIndex) {
           resolution = { document: current.document, index: existingIdx }
         } else {
           const rgb = hexToRgb(activeColorRef.current)

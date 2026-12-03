@@ -5,7 +5,13 @@ export interface CanvasSize {
   readonly height: number
 }
 
-export async function openEditor(page: Page): Promise<void> {
+export interface OpenEditorOptions {
+  readonly backgroundKind?: 'solid' | 'transparent'
+  readonly backgroundColor?: string
+  readonly colorMode?: 'indexed8' | 'rgba8'
+}
+
+export async function openEditor(page: Page, options?: OpenEditorOptions): Promise<void> {
   await page.goto('/')
   await expect(page.getByTestId('studio-landing-page')).toBeVisible()
   await page.getByTestId('landing-start-creating').click()
@@ -24,6 +30,15 @@ export async function openEditor(page: Page): Promise<void> {
   await expect(dashboard).toBeVisible()
   await page.getByTestId('dashboard-create-project').click()
   await expect(page.getByTestId('create-project-page')).toBeVisible()
+  if (options?.colorMode) {
+    await page.getByTestId('create-color-mode').selectOption(options.colorMode)
+  }
+  if (options?.backgroundKind === 'transparent') {
+    await page.getByTestId('create-bg-transparent').click()
+  } else if (options?.backgroundColor) {
+    await page.getByTestId('create-bg-solid').click()
+    await page.getByTestId('create-bg-color').fill(options.backgroundColor)
+  }
   await page.getByTestId('create-project-submit').click()
   await expect(page.getByTestId('editor-canvas')).toBeVisible()
 }

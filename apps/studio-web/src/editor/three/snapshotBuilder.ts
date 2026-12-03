@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import type {
   BevelSettings,
+  CharacterReconstructionConfig,
   Layer3DRoleConfig,
   ThreeDBackFaceMode,
   ThreeDGeneratorKind,
@@ -19,6 +20,7 @@ import {
   type IndexedBufferSnapshot,
   type MutableMeshData,
 } from './bevel'
+import { buildCharacterPartSnapshots, type CharacterPartBuildInput } from './characterBuilder'
 import { buildInflateGeometrySnapshot } from './inflate'
 import { buildLatheGeometrySnapshot } from './lathe'
 import { DEFAULT_3D_SETTINGS } from './settings'
@@ -46,6 +48,7 @@ export interface ThreeGenerationOptions {
   readonly latheAxisX?: number | null
   readonly backFaceMode?: ThreeDBackFaceMode
   readonly layerRoles?: Readonly<Record<string, Layer3DRoleConfig>>
+  readonly character?: CharacterReconstructionConfig
 }
 
 export interface BuiltLayerSpec {
@@ -66,6 +69,7 @@ export interface BuiltLayerSpec {
   readonly mirrorX?: boolean
   readonly mirrorAxisX?: number
   readonly isPartGroup?: boolean
+  readonly characterPart?: CharacterPartBuildInput
 }
 
 export interface SpecSnapshotResult {
@@ -1133,23 +1137,25 @@ export function buildSnapshotsForLayerSpecs(
   for (let i = 0; i < specs.length; i += 1) {
     const spec = specs[i]!
     const hasCustomBack = Boolean(spec.hasCustomBack)
-    const { opaque, translucent } = greedyMeshLayerSnapshots(
-      spec.pixels,
-      spec.frontPixels,
-      spec.backPixels,
-      hasCustomBack,
-      width,
-      height,
-      voxelSize,
-      spec.zCenter,
-      spec.depthZ,
-      spec.depthScale,
-      spec.generator,
-      options,
-      spec.isVoxelGrid,
-      alphaThreshold,
-      useCache,
-    )
+    const { opaque, translucent } = spec.characterPart
+      ? buildCharacterPartSnapshots(spec.characterPart, width, height, voxelSize, alphaThreshold)
+      : greedyMeshLayerSnapshots(
+          spec.pixels,
+          spec.frontPixels,
+          spec.backPixels,
+          hasCustomBack,
+          width,
+          height,
+          voxelSize,
+          spec.zCenter,
+          spec.depthZ,
+          spec.depthScale,
+          spec.generator,
+          options,
+          spec.isVoxelGrid,
+          alphaThreshold,
+          useCache,
+        )
 
     let mirrorOpaque: IndexedBufferSnapshot | null = null
     let mirrorTranslucent: IndexedBufferSnapshot | null = null

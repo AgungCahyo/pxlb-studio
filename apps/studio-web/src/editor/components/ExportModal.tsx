@@ -735,6 +735,7 @@ export function ExportModal({
             <div className="settings-group">
               <p className="panel-note">{t('export.threeD.desc')}</p>
               {(glbOpts.workflow === 'character' ||
+                (glbOpts.character?.enabled && glbOpts.character.parts.length > 0) ||
                 (glbOpts.layerRoles && Object.keys(glbOpts.layerRoles).length > 0)) ? (
                 <p className="panel-note" data-testid="export-3d-parts-summary">
                   {t('export.threeD.partsSummary', {
@@ -742,7 +743,10 @@ export function ExportModal({
                       glbOpts.workflow === 'character'
                         ? t('three.workflow.character')
                         : t('three.workflow.object'),
-                    count: Object.keys(glbOpts.layerRoles ?? {}).length,
+                    count:
+                      glbOpts.workflow === 'character' && glbOpts.character?.enabled
+                        ? glbOpts.character.parts.filter((p) => p.enabled !== false).length
+                        : Object.keys(glbOpts.layerRoles ?? {}).length,
                   })}
                 </p>
               ) : null}

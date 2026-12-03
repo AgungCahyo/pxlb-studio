@@ -12,6 +12,7 @@ import {
 } from '@pxlb/engine'
 import {
   createEditorDocument,
+  isBaseLayer,
   nearestPaletteIndexForRgb,
   resolveColorIndex,
   rgbToHex,
@@ -30,6 +31,7 @@ export function quantizeRgbaIntoCel(
   if (cel === null || cel.buffer.kind !== 'indexed8') return doc
   const working = createWorkingFromImmutable(cel.buffer)
   let nextDoc = doc
+  const minPaletteIndex = isBaseLayer(doc, layerId) ? 0 : 1
 
   for (let i = 0; i < width * height; i += 1) {
     const off = i * 4
@@ -39,7 +41,7 @@ export function quantizeRgbaIntoCel(
     const g = rgba[off + 1] ?? 0
     const b = rgba[off + 2] ?? 0
     const hex = rgbToHex(r, g, b)
-    const resolved = resolveColorIndex(nextDoc, hex)
+    const resolved = resolveColorIndex(nextDoc, hex, minPaletteIndex)
     let idx: number
     if (resolved !== null) {
       nextDoc = resolved.document
