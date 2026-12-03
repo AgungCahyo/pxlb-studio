@@ -1,6 +1,6 @@
-import * as THREE from 'three'
 import type { ThreeDBackFaceMode, ThreeDInflateCurve, ThreeDSurfaceMode } from '@pxlb/document'
 import { applySmoothCreaseNormals, type IndexedBufferSnapshot } from './bevel'
+import { srgbToLinear } from './colorMath'
 
 const INF_DIST = 1e12
 
@@ -370,7 +370,6 @@ export function buildInflateGeometrySnapshot({
   const indices: number[] = []
   let vertexCount = 0
 
-  const tmpColor = new THREE.Color()
   const halfW = (width / stride) * 0.5
   const halfH = (height / stride) * 0.5
 
@@ -455,10 +454,9 @@ export function buildInflateGeometrySnapshot({
       let fcb = 1
       const fca = faArr[idx]! / 255
       if (!useTextureUvs) {
-        tmpColor.setRGB(frArr[idx]! / 255, fgArr[idx]! / 255, fbArr[idx]! / 255, THREE.SRGBColorSpace)
-        fcr = tmpColor.r
-        fcg = tmpColor.g
-        fcb = tmpColor.b
+        fcr = srgbToLinear(frArr[idx]! / 255)
+        fcg = srgbToLinear(fgArr[idx]! / 255)
+        fcb = srgbToLinear(fbArr[idx]! / 255)
       }
 
       let bcr = backShade
@@ -466,10 +464,9 @@ export function buildInflateGeometrySnapshot({
       let bcb = backShade
       const bca = baArr[idx]! / 255
       if (!useTextureUvs) {
-        tmpColor.setRGB(brArr[idx]! / 255, bgArr[idx]! / 255, bbArr[idx]! / 255, THREE.SRGBColorSpace)
-        bcr = tmpColor.r * backShade
-        bcg = tmpColor.g * backShade
-        bcb = tmpColor.b * backShade
+        bcr = srgbToLinear(brArr[idx]! / 255) * backShade
+        bcg = srgbToLinear(bgArr[idx]! / 255) * backShade
+        bcb = srgbToLinear(bbArr[idx]! / 255) * backShade
       }
 
       const n00: [number, number, number] = [cornerNormX[c00]!, cornerNormY[c00]!, cornerNormZ[c00]!]

@@ -1,4 +1,3 @@
-import * as THREE from 'three'
 import type {
   CharacterMaskCellPatch,
   CharacterPartForm,
@@ -10,6 +9,7 @@ import type {
 } from '@pxlb/document'
 import type { IndexedBufferSnapshot } from './bevel'
 import { hexToRgb } from './characterAnalysis'
+import { srgbToLinear } from './colorMath'
 
 export interface CharacterPartBuildInput {
   readonly part: CharacterPartSpec
@@ -40,8 +40,6 @@ interface MeshAccumulator {
   vertexCount: number
   hasAlpha: boolean
 }
-
-const _tmpColor = new THREE.Color()
 
 function clamp(v: number, min: number, max: number): number {
   return v < min ? min : v > max ? max : v
@@ -104,10 +102,9 @@ function pushQuad(
     0, vSpan,
   )
 
-  _tmpColor.setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace)
-  const cr = _tmpColor.r
-  const cg = _tmpColor.g
-  const cb = _tmpColor.b
+  const cr = srgbToLinear(r / 255)
+  const cg = srgbToLinear(g / 255)
+  const cb = srgbToLinear(b / 255)
   const ca = a / 255
 
   if (acc.hasAlpha) {
