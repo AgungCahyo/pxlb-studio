@@ -2902,6 +2902,7 @@ export default function App() {
         activeProfileId={ws.activeProfileId}
         customIcons={ws.customIcons}
         customUiFont={ws.customUiFont}
+        downloadedThemes={ws.downloadedThemes}
         colorMode={documentModel.colorMode}
         uniqueColorCount={uniqueColorCount}
         artworkTitle={documentModel.meta.title}
@@ -2931,6 +2932,7 @@ export default function App() {
         }
         onUpdateCustomIcons={ws.setCustomIcons}
         onUpdateCustomUiFont={ws.setCustomUiFont}
+        onUpdateDownloadedThemes={ws.setDownloadedThemes}
         onToggleModule={(key, value) => {
           if (key === 'gestureOpen') ws.setPanelVisible('gesture', value)
           else if (key === 'paletteOpen') ws.setPanelVisible('palette', value)

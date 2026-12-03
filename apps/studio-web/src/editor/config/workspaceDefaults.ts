@@ -29,6 +29,7 @@ import {
 } from './joystickSlots'
 import { normalizeKeyboardShortcutsPref } from './keyboardShortcuts'
 import { normalizeCustomThemeColors, normalizeStudioTheme } from '../themeColors'
+import { sanitizeCommunityThemeId } from '../communityThemes'
 import { normalizeUiLanguage, translateActive } from '../locale'
 import { normalizeIconPackMode } from '../iconPacks'
 import { normalizeUiFontMode } from '../customFont'
@@ -311,8 +312,16 @@ export function normalizeWorkspacePrefs(prefs: WorkspacePreferences): WorkspaceP
     normalizedBackupDestination === (prefs.backupDestination ?? 'device')
   const normalizedTheme = normalizeStudioTheme(prefs.theme)
   const normalizedCustomColors = normalizeCustomThemeColors(prefs.customThemeColors)
+  const normalizedActiveCommunityThemeId =
+    prefs.activeCommunityThemeId === undefined
+      ? undefined
+      : prefs.activeCommunityThemeId === null
+        ? null
+        : sanitizeCommunityThemeId(prefs.activeCommunityThemeId)
   const themeChanged = normalizedTheme !== prefs.theme
   const colorsChanged = normalizedCustomColors !== prefs.customThemeColors
+  const activeCommunityThemeIdChanged =
+    normalizedActiveCommunityThemeId !== prefs.activeCommunityThemeId
   const normalizedUiLanguage = normalizeUiLanguage(prefs.uiLanguage)
   const languageChanged = normalizedUiLanguage !== prefs.uiLanguage
   const normalizedIconPack = normalizeIconPackMode(prefs.iconPack)
@@ -479,6 +488,7 @@ export function normalizeWorkspacePrefs(prefs: WorkspacePreferences): WorkspaceP
     sameTimelineHeight &&
     !themeChanged &&
     !colorsChanged &&
+    !activeCommunityThemeIdChanged &&
     !languageChanged &&
     !iconPackChanged &&
     !uiFontModeChanged
@@ -490,6 +500,9 @@ export function normalizeWorkspacePrefs(prefs: WorkspacePreferences): WorkspaceP
     ...(themeChanged ? { theme: normalizedTheme } : {}),
     ...(colorsChanged && normalizedCustomColors !== undefined
       ? { customThemeColors: normalizedCustomColors }
+      : {}),
+    ...(activeCommunityThemeIdChanged && normalizedActiveCommunityThemeId !== undefined
+      ? { activeCommunityThemeId: normalizedActiveCommunityThemeId }
       : {}),
     ...(languageChanged && normalizedUiLanguage !== undefined
       ? { uiLanguage: normalizedUiLanguage }

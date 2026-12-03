@@ -1,0 +1,28 @@
+{
+  "id": "gameboy-pocket",
+  "name": "Game Boy Pocket",
+  "author": "PXLB Community",
+  "description": "Classic olive-sage monochrome LCD palette with custom pixel tool icons.",
+  "version": "1.0.0",
+  "colorScheme": "light",
+  "colors": {
+    "bg": "#8fa375",
+    "viewport": "#9fb484",
+    "panel": "#b7c99d",
+    "panelRaised": "#cadab1",
+    "bevelHi": "#dbe8c4",
+    "bevelLo": "#3e4f2f",
+    "border": "#27381f",
+    "text": "#142416",
+    "muted": "#384c32",
+    "accent": "#274629",
+    "accentInk": "#e3f0cd",
+    "focus": "#1d3b21"
+  },
+  "icons": {
+    "brush": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAANklEQVR4nGNgoDcwSTL5D8JkaxbRkQBjkg1B1wyiRzXTQzPJ0YWukWzNRGuiimZkA8jSPOAAACnfUUNK4RGzAAAAAElFTkSuQmCC",
+    "eraser": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAANElEQVR4nGNgGNTAJMnkPzomSbOIjgQGJsoQfJpB9HDUDAIUacZmAMnRhqyZaE1UNWAEAwDFB1xuZjrARgAAAABJRU5ErkJggg==",
+    "fill": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAATUlEQVR4nGNgoBUwSTL5D8JkaxbRkQBjkg1B1kyyIdg0E20IPs1EGUJIM9UMIegVQgYQEZS4DUFXQ5IhuOSIMgSf4UR5CZfhZGseXAAAkpJvMmR/q9QAAAAASUVORK5CYII=",
+    "gear": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAQ0lEQVR4nGNgoBUQ0ZH4j4xpbwCyQnTN2OQI2kgIE+VsojUTowivGmIDjH4GkOwFigORFM0EbcdnGLo6vID+eYFcAAAus5ttwLsJwAAAAABJRU5ErkJggg=="
+  }
+}

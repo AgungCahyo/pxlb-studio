@@ -104,6 +104,16 @@ import {
   type ThemeColorKey,
   type ThemeColorTokens,
 } from '../themeColors'
+import {
+  buildApplyCommunityThemeResult,
+  downloadCommunityThemePack,
+  fetchCommunityThemeCatalog,
+  importCommunityThemeZip,
+  removeDownloadedTheme,
+  upsertDownloadedTheme,
+  type CommunityThemeCatalogEntry,
+  type DownloadedCommunityTheme,
+} from '../communityThemes'
 import type { StorageLocationMode, SyncStatusState } from '../storage/storageContracts'
 
 export type { StudioTheme }
@@ -132,6 +142,7 @@ export type LayerPanelDockPosition = 'bottom' | 'left' | 'right'
 export interface WorkspacePreferences {
   readonly theme: StudioTheme
   readonly customThemeColors?: ThemeColorTokens
+  readonly activeCommunityThemeId?: string | null
   readonly iconPack?: IconPackMode
   readonly uiFontMode?: UiFontMode
   readonly uiLanguage?: StudioLocale | null
@@ -201,6 +212,7 @@ interface SettingsModalProps {
   readonly activeProfileId?: WorkspaceProfileId
   readonly customIcons?: CustomIconMap
   readonly customUiFont?: CustomUiFont | null
+  readonly downloadedThemes?: readonly DownloadedCommunityTheme[]
   readonly colorMode?: PixelColorMode
   readonly uniqueColorCount?: number
   readonly artworkTitle?: string
@@ -228,6 +240,7 @@ interface SettingsModalProps {
   readonly onUpdatePrefs: (patch: Partial<WorkspacePreferences>) => void
   readonly onUpdateCustomIcons?: (next: CustomIconMap) => void
   readonly onUpdateCustomUiFont?: (next: CustomUiFont | null) => void
+  readonly onUpdateDownloadedThemes?: (next: readonly DownloadedCommunityTheme[]) => void
   readonly onToggleModule: (key: keyof SettingsModalProps['modules'], value: boolean) => void
   readonly onFlipCanvas: (direction: 'horizontal' | 'vertical') => void
   readonly onResetLayout: () => void
@@ -257,6 +270,7 @@ export function SettingsModal({
   activeProfileId = '2d',
   customIcons = {},
   customUiFont = null,
+  downloadedThemes = [],
   colorMode = 'indexed8',
   uniqueColorCount = 0,
   artworkTitle = 'Untitled',
@@ -275,6 +289,7 @@ export function SettingsModal({
   onUpdatePrefs,
   onUpdateCustomIcons,
   onUpdateCustomUiFont,
+  onUpdateDownloadedThemes,
   onToggleModule,
   onFlipCanvas,
   onResetLayout,
@@ -305,14 +320,46 @@ export function SettingsModal({
   const [iconSearch, setIconSearch] = useState('')
   const [iconPackStatus, setIconPackStatus] = useState<string | null>(null)
   const [uiFontStatus, setUiFontStatus] = useState<string | null>(null)
+  const [catalogEntries, setCatalogEntries] = useState<readonly CommunityThemeCatalogEntry[]>([])
+  const [catalogStatus, setCatalogStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle')
+  const [catalogError, setCatalogError] = useState<string | null>(null)
+  const [downloadingThemeId, setDownloadingThemeId] = useState<string | null>(null)
+  const [communityThemeQuery, setCommunityThemeQuery] = useState('')
+  const [communityThemeStatus, setCommunityThemeStatus] = useState<string | null>(null)
+  const [catalogRefreshNonce, setCatalogRefreshNonce] = useState(0)
   const dialogRef = useRef<HTMLDivElement | null>(null)
   const onCloseRef = useRef(onClose)
   onCloseRef.current = onClose
   const batchIconInputRef = useRef<HTMLInputElement | null>(null)
   const folderIconInputRef = useRef<HTMLInputElement | null>(null)
   const zipIconInputRef = useRef<HTMLInputElement | null>(null)
+  const zipThemeInputRef = useRef<HTMLInputElement | null>(null)
   const fileUiFontInputRef = useRef<HTMLInputElement | null>(null)
   const folderUiFontInputRef = useRef<HTMLInputElement | null>(null)
+
+  useEffect(() => {
+    if (!open || tab !== 'general') return
+    if (catalogStatus !== 'idle' && catalogRefreshNonce === 0) return
+    let cancelled = false
+    const controller = new AbortController()
+    setCatalogStatus('loading')
+    setCatalogError(null)
+    void fetchCommunityThemeCatalog(controller.signal)
+      .then((entries) => {
+        if (cancelled) return
+        setCatalogEntries(entries)
+        setCatalogStatus('ready')
+      })
+      .catch((err) => {
+        if (cancelled || (err instanceof Error && err.name === 'AbortError')) return
+        setCatalogStatus('error')
+        setCatalogError(err instanceof Error ? err.message : 'Failed to load community themes')
+      })
+    return () => {
+      cancelled = true
+      controller.abort()
+    }
+  }, [open, tab, catalogRefreshNonce])
 
   useEffect(() => {
     if (!open) return
@@ -589,13 +636,14 @@ export function SettingsModal({
                   aria-label={t('settings.themeAria')}
                   value={prefs.theme}
                   onChange={(e) =>
-                    onUpdatePrefs(
-                      selectStudioTheme(
+                    onUpdatePrefs({
+                      ...selectStudioTheme(
                         e.target.value as StudioTheme,
                         prefs.theme,
                         prefs.customThemeColors,
                       ),
-                    )
+                      activeCommunityThemeId: null,
+                    })
                   }
                 >
                   <option value="retro-dark">{t('settings.theme.dark')}</option>
@@ -622,7 +670,7 @@ export function SettingsModal({
                             key,
                             hex,
                           )
-                          if (patch) onUpdatePrefs(patch)
+                          if (patch) onUpdatePrefs({ ...patch, activeCommunityThemeId: null })
                         }}
                       />
                     </div>
@@ -638,12 +686,385 @@ export function SettingsModal({
                     type="button"
                     className="mini-button"
                     data-testid="theme-custom-reset"
-                    onClick={() => onUpdatePrefs(resetCustomThemeColors())}
+                    onClick={() =>
+                      onUpdatePrefs({ ...resetCustomThemeColors(), activeCommunityThemeId: null })
+                    }
                   >
                     {t('settings.theme.resetColors')}
                   </button>
                 </div>
               ) : null}
+              {(() => {
+                const normalizedQuery = communityThemeQuery.trim().toLowerCase()
+                const matchesQuery = (item: {
+                  readonly name: string
+                  readonly author: string
+                  readonly description: string
+                }): boolean => {
+                  if (!normalizedQuery) return true
+                  return `${item.name} ${item.author} ${item.description}`
+                    .toLowerCase()
+                    .includes(normalizedQuery)
+                }
+                const downloadedIds = new Set(downloadedThemes.map((item) => item.id))
+                const filteredDownloaded = downloadedThemes.filter(matchesQuery)
+                const filteredCatalog = catalogEntries.filter(
+                  (entry) => !downloadedIds.has(entry.id) && matchesQuery(entry),
+                )
+
+                const applyCommunityTheme = (
+                  theme: DownloadedCommunityTheme,
+                  mode: 'full' | 'colors-only',
+                ): void => {
+                  const result = buildApplyCommunityThemeResult(theme, mode)
+                  if (result.nextCustomIcons !== undefined) {
+                    onUpdateCustomIcons?.(result.nextCustomIcons)
+                  }
+                  if (result.nextCustomUiFont !== undefined) {
+                    onUpdateCustomUiFont?.(result.nextCustomUiFont)
+                  }
+                  onUpdatePrefs(result.prefsPatch)
+                  const toastMsg =
+                    mode === 'colors-only'
+                      ? t('settings.communityThemes.appliedColorsToast', { name: theme.name })
+                      : t('settings.communityThemes.appliedToast', { name: theme.name })
+                  setCommunityThemeStatus(toastMsg)
+                  onNotify?.(toastMsg)
+                }
+
+                const buildMetaLine = (
+                  author: string,
+                  version: string,
+                  scheme: 'dark' | 'light',
+                  hasIcons: boolean,
+                  hasFont: boolean,
+                ): string => {
+                  const parts = [
+                    author,
+                    `v${version}`,
+                    scheme === 'dark'
+                      ? t('settings.communityThemes.schemeDark')
+                      : t('settings.communityThemes.schemeLight'),
+                    t('settings.communityThemes.assetColors'),
+                  ]
+                  if (hasIcons) parts.push(t('settings.communityThemes.assetIcons'))
+                  if (hasFont) parts.push(t('settings.communityThemes.assetFont'))
+                  return parts.join(' · ')
+                }
+
+                return (
+                  <div className="community-themes-section" data-testid="community-themes-section">
+                    <div className="community-themes-head">
+                      <span className="community-themes-title">
+                        {t('settings.communityThemes')}
+                      </span>
+                      <div className="community-themes-toolbar">
+                        <button
+                          type="button"
+                          className="mini-button"
+                          data-testid="community-themes-refresh"
+                          disabled={catalogStatus === 'loading'}
+                          onClick={() => {
+                            setCommunityThemeStatus(null)
+                            setCatalogRefreshNonce((n) => n + 1)
+                          }}
+                        >
+                          {t('settings.communityThemes.refresh')}
+                        </button>
+                        <button
+                          type="button"
+                          className="mini-button"
+                          data-testid="community-themes-import-zip"
+                          onClick={() => zipThemeInputRef.current?.click()}
+                        >
+                          {t('settings.communityThemes.importZip')}
+                        </button>
+                        <input
+                          ref={zipThemeInputRef}
+                          className="hidden-input"
+                          type="file"
+                          accept=".zip,application/zip"
+                          data-testid="community-themes-zip-input"
+                          onChange={(e) => {
+                            const file = e.target.files?.[0]
+                            e.target.value = ''
+                            if (!file) return
+                            void (async () => {
+                              try {
+                                const bytes = new Uint8Array(await file.arrayBuffer())
+                                const imported = await importCommunityThemeZip(bytes, file.name)
+                                onUpdateDownloadedThemes?.(
+                                  upsertDownloadedTheme(downloadedThemes, imported),
+                                )
+                                const msg = t('settings.communityThemes.importedZipToast', {
+                                  name: imported.name,
+                                })
+                                setCommunityThemeStatus(msg)
+                                onNotify?.(msg)
+                              } catch (err) {
+                                const msg =
+                                  err instanceof Error
+                                    ? err.message
+                                    : t('settings.communityThemes.invalidArchive')
+                                setCommunityThemeStatus(msg)
+                                onNotify?.(msg)
+                              }
+                            })()
+                          }}
+                        />
+                      </div>
+                    </div>
+                    <input
+                      type="search"
+                      className="community-themes-search"
+                      data-testid="community-themes-search"
+                      aria-label={t('settings.communityThemes.searchPlaceholder')}
+                      placeholder={t('settings.communityThemes.searchPlaceholder')}
+                      value={communityThemeQuery}
+                      onChange={(e) => setCommunityThemeQuery(e.target.value)}
+                    />
+                    {communityThemeStatus !== null ? (
+                      <p className="panel-note" data-testid="community-themes-status">
+                        {communityThemeStatus}
+                      </p>
+                    ) : null}
+                    {filteredDownloaded.length > 0 ? (
+                      <div className="community-themes-group">
+                        <div className="community-themes-group-label">
+                          {t('settings.communityThemes.downloaded', {
+                            count: downloadedThemes.length,
+                          })}
+                        </div>
+                        <div className="community-themes-list" data-testid="downloaded-themes-list">
+                          {filteredDownloaded.map((theme) => {
+                            const isActive =
+                              prefs.theme === 'custom' && prefs.activeCommunityThemeId === theme.id
+                            const hasIcons = Boolean(
+                              theme.icons && Object.keys(theme.icons).length > 0,
+                            )
+                            const hasFont = theme.font !== undefined && theme.font !== null
+                            return (
+                              <div
+                                key={theme.id}
+                                className={`community-theme-row ${isActive ? 'active' : ''}`}
+                                data-testid={`downloaded-theme-${theme.id}`}
+                              >
+                                <div className="community-theme-main">
+                                  <div className="community-theme-swatches" aria-hidden="true">
+                                    {(
+                                      [
+                                        theme.colors.bg,
+                                        theme.colors.panel,
+                                        theme.colors.accent,
+                                        theme.colors.text,
+                                      ] as const
+                                    ).map((hex, index) => (
+                                      <span
+                                        key={`${theme.id}-dl-sw-${index}`}
+                                        className="community-theme-swatch"
+                                        style={{ backgroundColor: hex }}
+                                      />
+                                    ))}
+                                  </div>
+                                  <div className="community-theme-info">
+                                    <div className="community-theme-title-line">
+                                      <strong className="community-theme-name">{theme.name}</strong>
+                                      {isActive ? (
+                                        <span
+                                          className="community-theme-active-tag"
+                                          data-testid={`community-theme-active-${theme.id}`}
+                                        >
+                                          {t('settings.communityThemes.active')}
+                                        </span>
+                                      ) : null}
+                                    </div>
+                                    <span className="community-theme-meta">
+                                      {buildMetaLine(
+                                        theme.author,
+                                        theme.version,
+                                        theme.colorScheme,
+                                        hasIcons,
+                                        hasFont,
+                                      )}
+                                    </span>
+                                  </div>
+                                </div>
+                                <div className="community-theme-actions">
+                                  <button
+                                    type="button"
+                                    className="mini-button button-accent"
+                                    data-testid={`community-theme-apply-${theme.id}`}
+                                    onClick={() => applyCommunityTheme(theme, 'full')}
+                                  >
+                                    {t('settings.communityThemes.apply')}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="mini-button"
+                                    data-testid={`community-theme-colors-${theme.id}`}
+                                    onClick={() => applyCommunityTheme(theme, 'colors-only')}
+                                  >
+                                    {t('settings.communityThemes.colorsOnly')}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="mini-button"
+                                    data-testid={`community-theme-remove-${theme.id}`}
+                                    onClick={() => {
+                                      onUpdateDownloadedThemes?.(
+                                        removeDownloadedTheme(downloadedThemes, theme.id),
+                                      )
+                                      if (prefs.activeCommunityThemeId === theme.id) {
+                                        onUpdatePrefs({ activeCommunityThemeId: null })
+                                      }
+                                      const msg = t('settings.communityThemes.removedToast', {
+                                        name: theme.name,
+                                      })
+                                      setCommunityThemeStatus(msg)
+                                      onNotify?.(msg)
+                                    }}
+                                  >
+                                    {t('settings.communityThemes.remove')}
+                                  </button>
+                                </div>
+                              </div>
+                            )
+                          })}
+                        </div>
+                      </div>
+                    ) : null}
+                    <div className="community-themes-group">
+                      <div className="community-themes-group-label">
+                        {t('settings.communityThemes.catalog')}
+                      </div>
+                      {catalogStatus === 'loading' ? (
+                        <p className="community-themes-state" data-testid="community-themes-loading">
+                          {t('settings.communityThemes.loading')}
+                        </p>
+                      ) : catalogStatus === 'error' ? (
+                        <div className="community-themes-state" data-testid="community-themes-error">
+                          <span>{catalogError}</span>
+                          <button
+                            type="button"
+                            className="mini-button"
+                            data-testid="community-themes-retry"
+                            onClick={() => {
+                              setCommunityThemeStatus(null)
+                              setCatalogRefreshNonce((n) => n + 1)
+                            }}
+                          >
+                            {t('settings.communityThemes.retry')}
+                          </button>
+                        </div>
+                      ) : filteredCatalog.length === 0 ? (
+                        normalizedQuery && filteredDownloaded.length === 0 ? (
+                          <p className="studio-empty-state" data-testid="community-themes-empty">
+                            {t('settings.communityThemes.noMatch', {
+                              query: communityThemeQuery.trim(),
+                            })}
+                          </p>
+                        ) : null
+                      ) : (
+                        <div
+                          className="community-themes-list"
+                          data-testid="community-themes-catalog"
+                        >
+                          {filteredCatalog.map((entry) => {
+                            const isDownloading = downloadingThemeId === entry.id
+                            return (
+                              <div
+                                key={entry.id}
+                                className="community-theme-row"
+                                data-testid={`catalog-theme-${entry.id}`}
+                              >
+                                <div className="community-theme-main">
+                                  <div className="community-theme-swatches" aria-hidden="true">
+                                    {(
+                                      [
+                                        entry.previewColors.bg,
+                                        entry.previewColors.panel,
+                                        entry.previewColors.accent,
+                                        entry.previewColors.text,
+                                      ] as const
+                                    ).map((hex, index) => (
+                                      <span
+                                        key={`${entry.id}-cat-sw-${index}`}
+                                        className="community-theme-swatch"
+                                        style={{ backgroundColor: hex }}
+                                      />
+                                    ))}
+                                  </div>
+                                  <div className="community-theme-info">
+                                    <div className="community-theme-title-line">
+                                      <strong className="community-theme-name">{entry.name}</strong>
+                                    </div>
+                                    <span className="community-theme-meta">
+                                      {buildMetaLine(
+                                        entry.author,
+                                        entry.version,
+                                        entry.colorScheme,
+                                        entry.hasIcons,
+                                        entry.hasFont,
+                                      )}
+                                    </span>
+                                    {entry.description ? (
+                                      <span className="community-theme-desc">
+                                        {entry.description}
+                                      </span>
+                                    ) : null}
+                                  </div>
+                                </div>
+                                <div className="community-theme-actions">
+                                  <button
+                                    type="button"
+                                    className="mini-button button-accent"
+                                    data-testid={`catalog-theme-download-${entry.id}`}
+                                    disabled={isDownloading}
+                                    onClick={() => {
+                                      setDownloadingThemeId(entry.id)
+                                      setCommunityThemeStatus(null)
+                                      void downloadCommunityThemePack(entry)
+                                        .then((pack) => {
+                                          onUpdateDownloadedThemes?.(
+                                            upsertDownloadedTheme(downloadedThemes, pack),
+                                          )
+                                          const msg = t(
+                                            'settings.communityThemes.downloadedToast',
+                                            { name: pack.name },
+                                          )
+                                          setCommunityThemeStatus(msg)
+                                          onNotify?.(msg)
+                                        })
+                                        .catch((err) => {
+                                          const msg =
+                                            err instanceof Error
+                                              ? err.message
+                                              : 'Failed to download community theme'
+                                          setCommunityThemeStatus(msg)
+                                          onNotify?.(msg)
+                                        })
+                                        .finally(() => {
+                                          setDownloadingThemeId((curr) =>
+                                            curr === entry.id ? null : curr,
+                                          )
+                                        })
+                                    }}
+                                  >
+                                    {isDownloading
+                                      ? t('settings.communityThemes.downloading')
+                                      : t('settings.communityThemes.download')}
+                                  </button>
+                                </div>
+                              </div>
+                            )
+                          })}
+                        </div>
+                      )}
+                    </div>
+                    <p className="panel-note">{t('settings.communityThemes.note')}</p>
+                  </div>
+                )
+              })()}
               <label className="select-row">
                 <span>{t('settings.iconPack')}</span>
                 <select

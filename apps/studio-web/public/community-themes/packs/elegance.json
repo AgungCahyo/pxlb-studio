@@ -1,0 +1,22 @@
+{
+  "id": "elegance",
+  "name": "Elegance",
+  "author": "Pixquare Community",
+  "description": "Warm obsidian slate surfaces paired with muted champagne gold accents.",
+  "version": "1.2.0",
+  "colorScheme": "dark",
+  "colors": {
+    "bg": "#110f14",
+    "viewport": "#18151d",
+    "panel": "#201c26",
+    "panelRaised": "#2a2532",
+    "bevelHi": "#423b4e",
+    "bevelLo": "#09080b",
+    "border": "#373042",
+    "text": "#f2ece4",
+    "muted": "#a49ba8",
+    "accent": "#d8a657",
+    "accentInk": "#1b1407",
+    "focus": "#e7c17a"
+  }
+}

@@ -1121,6 +1121,37 @@ export const DELTA_EN = {
   'settings.drawing.sectionTools': 'Tools & Stroke',
   'settings.drawing.sectionGestures': 'Gestures & Stylus',
   'settings.drawing.sectionInput': 'Pressure & Clipboard',
+
+  // UIW-THM-003 Community themes downloader
+  'settings.communityThemes': 'Community themes',
+  'settings.communityThemes.refresh': 'Refresh',
+  'settings.communityThemes.importZip': 'Import .zip...',
+  'settings.communityThemes.searchPlaceholder': 'Search community themes...',
+  'settings.communityThemes.downloaded': 'Downloaded ({count})',
+  'settings.communityThemes.catalog': 'Catalog',
+  'settings.communityThemes.loading': 'Loading community catalog...',
+  'settings.communityThemes.retry': 'Retry',
+  'settings.communityThemes.noMatch': 'No community themes matching "{query}"',
+  'settings.communityThemes.download': 'Download',
+  'settings.communityThemes.downloading': 'Downloading...',
+  'settings.communityThemes.apply': 'Apply',
+  'settings.communityThemes.colorsOnly': 'Colors only',
+  'settings.communityThemes.active': 'Active',
+  'settings.communityThemes.remove': 'Remove',
+  'settings.communityThemes.schemeDark': 'Dark',
+  'settings.communityThemes.schemeLight': 'Light',
+  'settings.communityThemes.assetColors': 'Colors',
+  'settings.communityThemes.assetIcons': 'Icons',
+  'settings.communityThemes.assetFont': 'Font',
+  'settings.communityThemes.downloadedToast': 'Downloaded theme "{name}"',
+  'settings.communityThemes.appliedToast': 'Applied theme "{name}"',
+  'settings.communityThemes.appliedColorsToast': 'Applied colors from "{name}"',
+  'settings.communityThemes.removedToast': 'Removed theme "{name}"',
+  'settings.communityThemes.importedZipToast': 'Imported theme bundle "{name}"',
+  'settings.communityThemes.invalidArchive':
+    'Invalid theme bundle. Include theme.json or colors.json inside a .zip archive.',
+  'settings.communityThemes.note':
+    'Community themes bundle UI colors with optional icons and UI font locally without leaving the editor.',
 } as const
 
 export type DeltaMessageId = keyof typeof DELTA_EN

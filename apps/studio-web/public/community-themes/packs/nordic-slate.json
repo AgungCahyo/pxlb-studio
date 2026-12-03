@@ -1,0 +1,22 @@
+{
+  "id": "nordic-slate",
+  "name": "Nordic Slate",
+  "author": "PXLB Community",
+  "description": "Arctic deep slate workspace with crisp frost-cyan highlights.",
+  "version": "1.0.0",
+  "colorScheme": "dark",
+  "colors": {
+    "bg": "#0c1118",
+    "viewport": "#121923",
+    "panel": "#18212e",
+    "panelRaised": "#212d3d",
+    "bevelHi": "#34465e",
+    "bevelLo": "#070a0f",
+    "border": "#2c3b4f",
+    "text": "#e6eef7",
+    "muted": "#8ea3ba",
+    "accent": "#38bdf8",
+    "accentInk": "#061a26",
+    "focus": "#7dd3fc"
+  }
+}

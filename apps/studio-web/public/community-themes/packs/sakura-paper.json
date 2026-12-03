@@ -1,0 +1,22 @@
+{
+  "id": "sakura-paper",
+  "name": "Sakura Paper",
+  "author": "PXLB Community",
+  "description": "Warm washi paper panels with coral-blossom accents and charcoal ink.",
+  "version": "1.0.0",
+  "colorScheme": "light",
+  "colors": {
+    "bg": "#ebd9db",
+    "viewport": "#f4e8ea",
+    "panel": "#faf2f3",
+    "panelRaised": "#ffffff",
+    "bevelHi": "#ffffff",
+    "bevelLo": "#b3959a",
+    "border": "#7d5f66",
+    "text": "#291a1f",
+    "muted": "#6e5259",
+    "accent": "#d94869",
+    "accentInk": "#ffffff",
+    "focus": "#b83252"
+  }
+}

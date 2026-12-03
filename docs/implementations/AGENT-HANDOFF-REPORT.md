@@ -1,8 +1,8 @@
 # PXLB Studio — Agent Handoff Report
 
-**Report Date:** 2026-11-30  
-**Latest verified feature:** `FIO-EXP-008`  
-**Latest session:** Implemented and verified `FIO-EXP-008` (*Timelapse Video Export (24fps constant + Speed multiplier)*).  
+**Report Date:** 2026-12-03  
+**Latest verified feature:** `UIW-THM-003`  
+**Latest session:** Implemented and verified `UIW-THM-003` (*In-app community theme downloader*).  
 **Audit Scope:** Repository checkpoint verification and single-feature continuation.  
 **Rule Applied:** Documented claims are explicitly separated from independently verified facts observed in source code, configuration, and command runs.
 
@@ -244,8 +244,8 @@ All commands below were executed directly after completing `GAL-TLM-002`:
 3. **`apps/studio-web/playwright.config.ts` Environment Mismatch — FIXED**: Updated `baseURL` to `process.env.PLAYWRIGHT_BASE_URL ?? 'http://127.0.0.1:3000'` (matching `vite.config.ts` strict port `3000`) and added `resolveBrowserLaunchConfig()` to use `PLAYWRIGHT_EXECUTABLE_PATH` or the container's `/ms-playwright/chrome-headless-shell-linux64/chrome-headless-shell` when present, falling back to `channel: 'chrome'`.
 
 ### 2. Genuinely Unimplemented `PENDING` Features (Confirmed Absent in Code)
-- **Workspace UI**: `UIW-THM-003`, `UIW-THM-006..007` (community themes, fonts), `UIW-LOC-002` (user guide). `UIW-THM-004` custom colors, `UIW-THM-005` pixel icon pack, and `UIW-LOC-001` language switching are verified.
-- **Gallery, Telemetry & Formats**: `GAL-STR-001` (Drive/iCloud sync), `GAL-TLM-003` (`.pxtl` recording), `FIO-EXP-008` (timelapse video), `FIO-ECO-002`. `FIO-EXP-009` (GIF, APNG, MOV) and `FIO-ECO-001` (new-file deep link) are verified. `FIO-FMT-005` can read and write a `.pxtl` stream, including a one-frame snapshot. Automatic recording and timelapse video export are still separate. `FIO-FMT-003` and `FIO-FMT-004` are verified. Chromium often caps `navigator.deviceMemory` at 8, so both limits follow that reported value. `GAL-STR-003` auto-backup is verified; its iCloud destination still stores versions on device because the browser has no iCloud Drive.
+- **Workspace UI**: `UIW-THM-007` (community theme contribution workflow), `UIW-LOC-002` (user guide). `UIW-THM-003` community theme downloader, `UIW-THM-004` custom colors, `UIW-THM-005` pixel icon pack, `UIW-THM-006` custom UI font, and `UIW-LOC-001` language switching are verified.
+- **Gallery, Telemetry & Formats**: `FIO-ECO-002` (community Godot & Unity `.px` importer plugins). `GAL-STR-001`, `GAL-TLM-003`, `FIO-EXP-008`, `FIO-EXP-009`, `FIO-ECO-001`, `FIO-FMT-003`, `FIO-FMT-004`, `FIO-FMT-005`, and `GAL-STR-003` are verified.
 
 ### 3. Technical Debt & Build Warnings
 - **Large Monolithic Editor Files Remaining**: `apps/studio-web/src/editor/model.ts` (6,603 lines), `pixquareTools.ts` (2,488 lines), `TimelinePanel.tsx` (2,076 lines), `LayerDialogs.tsx` (1,889 lines), `pxFormat.ts` (1,973 lines), `formats.ts` (1,863 lines), and `usePointerAndGestureController.ts` (1,804 lines).
@@ -703,8 +703,26 @@ Completed the Studio client counterpart of the **PXLB Ecosystem Overhaul**, clea
    - `contract.ts`: `sanitizeCommunityReturnTo` and `communityReturnUrl` strictly validate return targets against `communityOrigin()` (same-origin URLs or relative `/...` paths without `//`).
    - Surfaces `← Back to PXLB` return links across Top HUD (`community-return`), Landing Page (`landing-return-community`), Dashboard (`dashboard-return-community`), and Publish Success.
 
-**Verification Evidence**:
-- `npm run check`: **PASS** (`tsc` passed cleanly with 0 errors, `guard:boundaries` scanned 2 packages / 32 source files with 0 violations, and all 55 Vitest test files / 375 tests passed).
-- `compile_applet` & `lint_applet`: **PASS** (production Vite build compiled cleanly; ESLint / typecheck succeeded).
-- Playwright E2E (`e2e/production-workflow.spec.ts`, `e2e/deep-link.spec.ts`, `e2e/editor.spec.ts`): **PASS** (all 7/7 production workflow tests passed including the full community context launch, publishing with color usage and download flag, epoch revocation re-auth prompt, and missing project recovery; all 5 deep link tests passed; community bridge sign-in passed).
+## AN. UIW-THM-003 In-App Community Theme Downloader (2026-12-03)
 
+Completed and verified **`UIW-THM-003`** (*In-app community theme downloader*, Priority `P3`, dependency `UIW-THM-001`):
+- **Core Theme Pack & Archive Engine (`apps/studio-web/src/editor/communityThemes.ts`)**:
+  - Added catalog/pack schema parsing and validation (`parseCommunityCatalog`, `parseCommunityThemePack`, `parseThemeColorTokensStrict`, `sanitizeCommunityThemeId`, `isSafeCommunityPackUrl`) supporting relative paths and HTTP(S) URLs while rejecting unsafe URLs and malformed 12-token maps.
+  - Added `fetchCommunityThemeCatalog`, `downloadCommunityThemePack`, `importCommunityThemeZip` (parsing `.zip` bundles containing `theme.json`/`colors.json` + optional `images/*` raster icons + optional `font/*.ttf`), `localStorage` persistence (`pxlb.studio.communityThemes.v1` capped at `MAX_DOWNLOADED_THEMES = 24` and `MAX_COMMUNITY_PACK_BYTES = 10 MiB`), and `buildApplyCommunityThemeResult` supporting both full-bundle (`Apply`) and `Colors only` application.
+- **Static Curated Catalog (`apps/studio-web/public/community-themes/`)**:
+  - Shipped `catalog.json` and 6 ready-to-install packs under `packs/` (`elegance`, `lavender-blossom`, `minimal-modern`, `gameboy-pocket` with embedded 16×16 PNG icons, `nordic-slate`, `sakura-paper`).
+- **Inline Settings UI, State & Styling (`SettingsModal.tsx`, `useToolAndWorkspaceState.ts`, `workspaceDefaults.ts`, `App.tsx`, `styles.css`)**:
+  - Replaced legacy modal/draft artifacts with inline `community-themes-section` inside Settings → General (`settings-section-app`): live search filtering, empty state, Refresh + Retry error recovery, `.zip` bundle importer, Downloaded list (**Apply**, **Colors only**, **Remove**, **Active** status), and Catalog list (**Download**).
+  - Preserved `normalizeWorkspacePrefs(DEFAULT_PREFS) === DEFAULT_PREFS` while normalizing `activeCommunityThemeId`; cleared `activeCommunityThemeId` whenever manual preset/color edits or custom color resets occur.
+  - Added `.community-themes-*` styles and `@media (max-width: 620px), (pointer: coarse)` `>= 44px` mobile touch target styling; removed stale draft `CommunityThemesModal.tsx` and `public/community-themes.json`.
+- **14-Language Localization (`deltaKeys.ts` & 13 `delta*.ts` catalogs)**:
+  - Localized all 27 `settings.communityThemes*` keys (`{count}`, `{query}`, `{name}` placeholders verified).
+
+**Verification Evidence**:
+- `npm run check`: **PASS** (`tsc` 0 errors, `guard:boundaries` 0 violations across 2 packages / 32 files, 62 Vitest files / 440 tests passed including `communityThemes.test.ts` 6/6 and `locale.test.ts`).
+- `compile_applet` & `lint_applet`: **PASS** (`vite build` + `tsc` exited 0).
+- Playwright E2E (`apps/studio-web/e2e/community-themes.spec.ts`): **PASS** (`1/1` passed in `7.0s` — catalog load & retry error handling, search & empty state, pack download, full apply & colors-only apply, local `.zip` import with PNG icon + TTF font, reload persistence, pack removal, and mobile `375×667` `>= 44px` touch target verification).
+- Related E2E regressions (`theme-colors.spec.ts`, `icon-pack.spec.ts`, `custom-font.spec.ts`, `interaction-polish.spec.ts`, `compact-workspace.spec.ts`): **11/11 PASS** (plus `UIW-LOC-002` in `language.spec.ts`; pre-existing failure noted at `language.spec.ts:46` from `ExportModal` `role="tab"` mismatch unrelated to `UIW-THM-003`).
+
+**Tracker State**: `UIW-THM-003` is **`VERIFIED`** (`docs/features/ui/themes/UIW-THM-003-community-theme-downloader.md`). Counts are **274 `IMPLEMENTED`**, **37 `VERIFIED`**, **3 `PENDING`** (`0` `IN_PROGRESS`, `0` `BLOCKED`).
+**Next Eligible Feature**: **`UIW-THM-007`** (*Community theme contribution workflow*, Priority `P3` — all dependencies `UIW-THM-003`, `UIW-THM-005`, `UIW-THM-006` now `VERIFIED`), alongside remaining P3 items `UIW-LOC-002` and `FIO-ECO-002`.

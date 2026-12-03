@@ -6,11 +6,11 @@
 
 | Status | Count | Share |
 | --- | ---: | ---: |
-| PENDING | 4 | 1.3% |
+| PENDING | 3 | 1.0% |
 | IN_PROGRESS | 0 | 0.0% |
 | BLOCKED | 0 | 0.0% |
 | IMPLEMENTED | 274 | 87.3% |
-| VERIFIED | 36 | 11.5% |
+| VERIFIED | 37 | 11.8% |
 | **TOTAL** | **314** | **100.0%** |
 
 ## Complete 314-Feature Tracker
@@ -37,7 +37,7 @@
 | `UIW-LAY-018` | Contextual menu label display duration | P2 | UIW-LAY-008 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `UIW-THM-001` | Dual-entry Theme Settings access | P2 | None | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `UIW-THM-002` | Six Pre-built UI Theme Presets | P2 | UIW-THM-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
-| `UIW-THM-003` | In-app community theme downloader | P3 | UIW-THM-001 | PENDING | Pending | Pending |
+| `UIW-THM-003` | In-app community theme downloader | P3 | UIW-THM-001 | VERIFIED | [UIW-THM-003](docs/features/ui/themes/UIW-THM-003-community-theme-downloader.md) | `communityThemes.test.ts`, Playwright `UIW-THM-003` (`e2e/community-themes.spec.ts`) |
 | `UIW-THM-004` | Custom UI color scheme editor | P2 | UIW-THM-001 | VERIFIED | [UIW-THM-004](docs/features/ui/themes/UIW-THM-004-custom-ui-color-scheme.md) | `themeColors.test.ts`, Playwright `UIW-THM-004` (`e2e/theme-colors.spec.ts`) |
 | `UIW-THM-005` | Custom UI icon/image pack replacement via Files app | P2 | GAL-STR-005, UIW-THM-004 | VERIFIED | [UIW-THM-005](docs/features/ui/themes/UIW-THM-005-custom-ui-icon-pack.md) | `icons.test.ts`, Playwright `UIW-THM-005` (`e2e/icon-pack.spec.ts`) |
 | `UIW-THM-006` | Custom UI font (.ttf) replacement via Files app | P2 | GAL-STR-005, UIW-THM-004 | VERIFIED | [UIW-THM-006](docs/features/ui/themes/UIW-THM-006-custom-ui-font.md) | `customFont.test.ts`, Playwright `UIW-THM-006` (`e2e/custom-font.spec.ts`) |

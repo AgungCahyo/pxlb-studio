@@ -46,6 +46,11 @@ import {
   type CustomUiFont,
 } from '../customFont'
 import {
+  loadDownloadedThemes,
+  saveDownloadedThemes,
+  type DownloadedCommunityTheme,
+} from '../communityThemes'
+import {
   loadCustomBrushes,
   loadCustomObjects,
   loadToolPresets,
@@ -137,6 +142,9 @@ export function useToolAndWorkspaceState() {
   )
   const [customIcons, setCustomIcons] = useState<CustomIconMap>(() => loadCustomIcons())
   const [customUiFont, setCustomUiFont] = useState<CustomUiFont | null>(() => loadCustomUiFont())
+  const [downloadedThemes, setDownloadedThemes] = useState<readonly DownloadedCommunityTheme[]>(() =>
+    loadDownloadedThemes(),
+  )
 
   const [newDocumentOpen, setNewDocumentOpen] = useState(false)
   const [draft, setDraft] = useState<{
@@ -623,6 +631,9 @@ export function useToolAndWorkspaceState() {
     saveCustomUiFont(customUiFont)
   }, [customUiFont])
   useEffect(() => {
+    saveDownloadedThemes(downloadedThemes)
+  }, [downloadedThemes])
+  useEffect(() => {
     void syncCustomUiFontFace(customUiFont, prefs.uiFontMode).catch(() => {
       // Ignore font load errors on corrupted stored fonts
     })
@@ -753,6 +764,8 @@ export function useToolAndWorkspaceState() {
     setCustomIcons,
     customUiFont,
     setCustomUiFont,
+    downloadedThemes,
+    setDownloadedThemes,
     // Dialogs & panels
     newDocumentOpen,
     setNewDocumentOpen,
