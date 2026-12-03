@@ -719,6 +719,182 @@ export function projectProfilePrefsSlice(
   }
 }
 
+/**
+ * Explicit Configuration Boundaries (Phase 2 IA Separation):
+ * 1. ApplicationPreferences: Studio-wide look, localization, input, shortcuts, and storage/backup settings.
+ * 2. WorkspaceEnvironmentPreferences: Studio editing layout, panel arrangements, view aids, and dock profiles.
+ * Both remain decoupled from ProjectDocument (.pxlb) artwork data.
+ */
+export type ApplicationPreferences = Pick<
+  WorkspacePreferences,
+  | 'theme'
+  | 'customThemeColors'
+  | 'activeCommunityThemeId'
+  | 'iconPack'
+  | 'uiFontMode'
+  | 'uiLanguage'
+  | 'leftHanded'
+  | 'autoSave'
+  | 'timelapseEnabled'
+  | 'storageLocation'
+  | 'backupEnabled'
+  | 'backupIntervalMinutes'
+  | 'backupMaxCount'
+  | 'backupDestination'
+  | 'showToasts'
+  | 'indicesStartAtZero'
+  | 'keyboardShortcuts'
+  | 'pressureSizeEnabled'
+  | 'pressureDitherEnabled'
+  | 'pressureCurve'
+  | 'pressureCurveGamma'
+  | 'quickPinchFit'
+  | 'canvasRotationEnabled'
+  | 'threeFingerSlide'
+  | 'swipeNavigateFrames'
+  | 'longPressEyedropper'
+  | 'pencilSqueezeMode'
+  | 'pencilDoubleTapAction'
+  | 'returnAfterEyedropper'
+  | 'sliderQuickTool'
+  | 'quickShapeHoldLine'
+  | 'pasteAtOriginalCoord'
+  | 'joystickSlots'
+  | 'joystickResetAfter'
+  | 'joystickPosition'
+>
+
+export type WorkspaceEnvironmentPreferences = Pick<
+  WorkspacePreferences,
+  | 'layerPanelPosition'
+  | 'layerOnlyPanel'
+  | 'expandedWidthTimeline'
+  | 'layerFlashEnabled'
+  | 'showOpacity'
+  | 'showHistoryButtons'
+  | 'showPixelGrid'
+  | 'gridThreshold'
+  | 'tiledMode'
+  | 'pixelPerfect'
+  | 'onionSkin'
+  | 'sizeBookmarks'
+  | 'opacityBookmarks'
+  | 'bottomDockOrder'
+  | 'bottomDockAlignment'
+  | 'bottomDockGap'
+  | 'timelineRowPlacement'
+  | 'gestureDockWidth'
+  | 'paletteDockWidth'
+  | 'timelineDockWidth'
+  | 'gestureDockHeight'
+  | 'paletteDockHeight'
+  | 'timelineDockHeight'
+  | 'timelineDockHeightCustomized'
+  | 'workspaceProfilesVersion'
+  | 'workspaceProfiles'
+>
+
+export function extractApplicationPreferences(prefs: WorkspacePreferences): ApplicationPreferences {
+  return {
+    theme: prefs.theme,
+    ...(prefs.customThemeColors !== undefined ? { customThemeColors: prefs.customThemeColors } : {}),
+    ...(prefs.activeCommunityThemeId !== undefined
+      ? { activeCommunityThemeId: prefs.activeCommunityThemeId }
+      : {}),
+    ...(prefs.iconPack !== undefined ? { iconPack: prefs.iconPack } : {}),
+    ...(prefs.uiFontMode !== undefined ? { uiFontMode: prefs.uiFontMode } : {}),
+    ...(prefs.uiLanguage !== undefined ? { uiLanguage: prefs.uiLanguage } : {}),
+    leftHanded: prefs.leftHanded,
+    autoSave: prefs.autoSave,
+    ...(prefs.timelapseEnabled !== undefined ? { timelapseEnabled: prefs.timelapseEnabled } : {}),
+    ...(prefs.storageLocation !== undefined ? { storageLocation: prefs.storageLocation } : {}),
+    ...(prefs.backupEnabled !== undefined ? { backupEnabled: prefs.backupEnabled } : {}),
+    ...(prefs.backupIntervalMinutes !== undefined
+      ? { backupIntervalMinutes: prefs.backupIntervalMinutes }
+      : {}),
+    ...(prefs.backupMaxCount !== undefined ? { backupMaxCount: prefs.backupMaxCount } : {}),
+    ...(prefs.backupDestination !== undefined ? { backupDestination: prefs.backupDestination } : {}),
+    showToasts: prefs.showToasts,
+    ...(prefs.indicesStartAtZero !== undefined
+      ? { indicesStartAtZero: prefs.indicesStartAtZero }
+      : {}),
+    ...(prefs.keyboardShortcuts !== undefined ? { keyboardShortcuts: prefs.keyboardShortcuts } : {}),
+    ...(prefs.pressureSizeEnabled !== undefined
+      ? { pressureSizeEnabled: prefs.pressureSizeEnabled }
+      : {}),
+    ...(prefs.pressureDitherEnabled !== undefined
+      ? { pressureDitherEnabled: prefs.pressureDitherEnabled }
+      : {}),
+    ...(prefs.pressureCurve !== undefined ? { pressureCurve: prefs.pressureCurve } : {}),
+    ...(prefs.pressureCurveGamma !== undefined
+      ? { pressureCurveGamma: prefs.pressureCurveGamma }
+      : {}),
+    quickPinchFit: prefs.quickPinchFit,
+    canvasRotationEnabled: prefs.canvasRotationEnabled,
+    threeFingerSlide: prefs.threeFingerSlide,
+    swipeNavigateFrames: prefs.swipeNavigateFrames,
+    longPressEyedropper: prefs.longPressEyedropper,
+    pencilSqueezeMode: prefs.pencilSqueezeMode,
+    pencilDoubleTapAction: prefs.pencilDoubleTapAction,
+    returnAfterEyedropper: prefs.returnAfterEyedropper,
+    sliderQuickTool: prefs.sliderQuickTool,
+    ...(prefs.quickShapeHoldLine !== undefined
+      ? { quickShapeHoldLine: prefs.quickShapeHoldLine }
+      : {}),
+    ...(prefs.pasteAtOriginalCoord !== undefined
+      ? { pasteAtOriginalCoord: prefs.pasteAtOriginalCoord }
+      : {}),
+    ...(prefs.joystickSlots !== undefined ? { joystickSlots: prefs.joystickSlots } : {}),
+    ...(prefs.joystickResetAfter !== undefined
+      ? { joystickResetAfter: prefs.joystickResetAfter }
+      : {}),
+    ...(prefs.joystickPosition !== undefined ? { joystickPosition: prefs.joystickPosition } : {}),
+  }
+}
+
+export function extractWorkspacePreferences(
+  prefs: WorkspacePreferences,
+): WorkspaceEnvironmentPreferences {
+  return {
+    layerPanelPosition: prefs.layerPanelPosition,
+    layerOnlyPanel: prefs.layerOnlyPanel,
+    expandedWidthTimeline: prefs.expandedWidthTimeline,
+    ...(prefs.layerFlashEnabled !== undefined ? { layerFlashEnabled: prefs.layerFlashEnabled } : {}),
+    showOpacity: prefs.showOpacity,
+    showHistoryButtons: prefs.showHistoryButtons,
+    showPixelGrid: prefs.showPixelGrid,
+    gridThreshold: prefs.gridThreshold,
+    tiledMode: prefs.tiledMode,
+    pixelPerfect: prefs.pixelPerfect,
+    onionSkin: prefs.onionSkin,
+    sizeBookmarks: prefs.sizeBookmarks,
+    opacityBookmarks: prefs.opacityBookmarks,
+    ...(prefs.bottomDockOrder !== undefined ? { bottomDockOrder: prefs.bottomDockOrder } : {}),
+    ...(prefs.bottomDockAlignment !== undefined
+      ? { bottomDockAlignment: prefs.bottomDockAlignment }
+      : {}),
+    ...(prefs.bottomDockGap !== undefined ? { bottomDockGap: prefs.bottomDockGap } : {}),
+    ...(prefs.timelineRowPlacement !== undefined
+      ? { timelineRowPlacement: prefs.timelineRowPlacement }
+      : {}),
+    ...(prefs.gestureDockWidth !== undefined ? { gestureDockWidth: prefs.gestureDockWidth } : {}),
+    ...(prefs.paletteDockWidth !== undefined ? { paletteDockWidth: prefs.paletteDockWidth } : {}),
+    ...(prefs.timelineDockWidth !== undefined ? { timelineDockWidth: prefs.timelineDockWidth } : {}),
+    ...(prefs.gestureDockHeight !== undefined ? { gestureDockHeight: prefs.gestureDockHeight } : {}),
+    ...(prefs.paletteDockHeight !== undefined ? { paletteDockHeight: prefs.paletteDockHeight } : {}),
+    ...(prefs.timelineDockHeight !== undefined
+      ? { timelineDockHeight: prefs.timelineDockHeight }
+      : {}),
+    ...(prefs.timelineDockHeightCustomized !== undefined
+      ? { timelineDockHeightCustomized: prefs.timelineDockHeightCustomized }
+      : {}),
+    ...(prefs.workspaceProfilesVersion !== undefined
+      ? { workspaceProfilesVersion: prefs.workspaceProfilesVersion }
+      : {}),
+    ...(prefs.workspaceProfiles !== undefined ? { workspaceProfiles: prefs.workspaceProfiles } : {}),
+  }
+}
+
 export const DEFAULT_PREFS: WorkspacePreferences = {
   theme: 'retro-dark',
   layerPanelPosition: 'bottom',

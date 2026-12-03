@@ -164,7 +164,7 @@ test('GAL-STR-001: local default, Drive switcher, token isolation, offline queue
 
   // 1. Default storage location is On My Device in both Settings and Gallery
   await page.getByTestId('settings').click()
-  await page.getByTestId('settings-tab-general').click()
+  await page.getByTestId('settings-tab-storage').click()
   await expect(page.getByTestId('settings-storage-device')).toHaveClass(/active/)
   await expect(page.getByTestId('settings-drive-section')).toHaveCount(0)
 
@@ -439,7 +439,7 @@ test('GAL-STR-002: Google Drive persistence across reload, silent restoration, a
   await page.getByTestId('create-project-submit').click()
   await expect(page.getByTestId('editor-canvas')).toBeVisible()
   await page.getByTestId('settings').click()
-  await page.getByTestId('settings-tab-general').click()
+  await page.getByTestId('settings-tab-storage').click()
   await page.getByTestId('settings-storage-drive').click()
   await expect(page.getByTestId('settings-drive-status')).toContainText(/idle|synced|ready/i)
 
@@ -465,7 +465,7 @@ test('GAL-STR-002: Google Drive persistence across reload, silent restoration, a
   await installDriveTestHarness(secondPage, true)
   await openEditor(secondPage)
   await secondPage.getByTestId('settings').click()
-  await secondPage.getByTestId('settings-tab-general').click()
+  await secondPage.getByTestId('settings-tab-storage').click()
   await secondPage.getByTestId('settings-storage-drive').click()
   await secondPage.getByTestId('settings-drive-signout').click()
   await secondPage.close()
@@ -496,7 +496,7 @@ test('rapid local drawing on Drive-backed project never triggers false remote co
 
   await openEditor(page)
   await page.getByTestId('settings').click()
-  await page.getByTestId('settings-tab-general').click()
+  await page.getByTestId('settings-tab-storage').click()
   await page.getByTestId('settings-storage-drive').click()
   await page.getByTestId('settings').click()
 

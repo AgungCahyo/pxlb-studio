@@ -10,7 +10,7 @@ async function downloadAnimation(
 ): Promise<Download> {
   await page.getByTestId('export-studio').click()
   const modal = page.getByTestId('export-modal')
-  await modal.getByRole('button', { name: 'Animation' }).click()
+  await modal.getByRole('tab', { name: 'Animation' }).click()
   await page.getByTestId('export-animation-format').selectOption(format)
   await page.getByTestId('export-animation-scale').selectOption(scale)
   const badge = modal.getByLabel('Include “Made with PXLB” badge')

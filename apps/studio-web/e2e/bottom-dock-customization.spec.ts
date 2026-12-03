@@ -94,7 +94,7 @@ test.describe('Bottom dock drag reorder and layout customization', () => {
     await openEditor(page)
 
     await page.getByTestId('settings').click()
-    await page.getByTestId('settings-tab-general').click()
+    await page.getByTestId('settings-tab-workspace').click()
 
     const customizer = page.getByTestId('bottom-dock-customizer')
     await expect(customizer).toBeVisible()

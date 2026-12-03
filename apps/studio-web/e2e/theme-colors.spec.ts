@@ -17,7 +17,7 @@ async function setThemeColor(page: Page, key: string, hex: string): Promise<void
 test('UIW-THM-004: editing a color clones that preset into Custom', async ({ page }) => {
   await openEditor(page)
   await page.getByTestId('settings').click()
-  await page.getByTestId('settings-tab-general').click()
+  await page.getByTestId('settings-tab-appearance').click()
   const theme = page.getByLabel('Studio theme')
   await expect(theme).toHaveValue('retro-dark')
 
@@ -53,7 +53,7 @@ test('UIW-THM-004: editing a color clones that preset into Custom', async ({ pag
   await expect(page.getByTestId('editor-canvas')).toBeVisible()
   expect(await themeToken(page, '--panel')).toBe('#ff00ff')
   await page.getByTestId('settings').click()
-  await page.getByTestId('settings-tab-general').click()
+  await page.getByTestId('settings-tab-appearance').click()
   await expect(page.getByLabel('Studio theme')).toHaveValue('custom')
 
   await page.getByTestId('theme-custom-reset').click()

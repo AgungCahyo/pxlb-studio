@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { StudioModal } from './StudioModal'
+import { DisclosureGroup } from './inspector/InspectorPrimitives'
 import { handleTablistKeyDown } from './tablistKeyboard'
 import type {
   Project3DSettings,
@@ -128,6 +129,7 @@ export function ExportModal({
     normalizeProject3DSettings(threeDSettings ?? DEFAULT_3D_SETTINGS),
   )
   const [exportAnimatedGlb, setExportAnimatedGlb] = useState(false)
+  const [threeDOverridesOpen, setThreeDOverridesOpen] = useState(false)
   const [pngScale, setPngScale] = useState(4)
   const [pngFormat, setPngFormat] = useState<ImageExportFormat>('png')
   const [pngIndexed, setPngIndexed] = useState(false)
@@ -160,6 +162,7 @@ export function ExportModal({
     if (open && !exportWasOpen.current) {
       setGifFrom(1)
       setGifTo(frameCount)
+      setThreeDOverridesOpen(false)
       if (threeDSettings !== undefined) {
         setGlbOpts(normalizeProject3DSettings(threeDSettings))
       }
@@ -772,6 +775,9 @@ export function ExportModal({
           {tab === '3d' && onExportGlb !== undefined ? (
             <div className="settings-group">
               <p className="panel-note">{t('export.threeD.desc')}</p>
+              <p className="panel-note export-3d-live-note" data-testid="export-3d-live-note">
+                {t('export.three.usingProjectSettings')}
+              </p>
               {(glbOpts.workflow === 'character' ||
                 (glbOpts.character?.enabled && glbOpts.character.parts.length > 0) ||
                 (glbOpts.layerRoles && Object.keys(glbOpts.layerRoles).length > 0)) ? (
@@ -788,128 +794,136 @@ export function ExportModal({
                   })}
                 </p>
               ) : null}
-              <label className="select-row">
-                <span>{t('three.modeLabel')}</span>
-                <select
-                  data-testid="export-3d-mode"
-                  value={resolveEffectiveGenerator(glbOpts)}
-                  onChange={(e) =>
-                    setGlbOpts((prev) =>
-                      syncSettingsWithGenerator(prev, e.target.value as ThreeDGeneratorKind),
-                    )
-                  }
-                >
-                  <option value="extruded">{t('three.mode.extruded')}</option>
-                  <option value="inflate">{t('three.mode.inflate')}</option>
-                  <option value="lathe">{t('three.mode.lathe')}</option>
-                  <option value="layered">{t('three.mode.layered')}</option>
-                  <option value="voxels">{t('three.mode.voxels')}</option>
-                </select>
-              </label>
-              <label className="select-row">
-                <span>
-                  {t('three.depthLabel')} ({glbOpts.extrusionDepth.toFixed(1)}×)
-                </span>
-                <input
-                  type="range"
-                  data-testid="export-3d-depth"
-                  min={0.2}
-                  max={6.0}
-                  step={0.1}
-                  value={glbOpts.extrusionDepth}
-                  onChange={(e) =>
-                    setGlbOpts((prev) => ({
-                      ...prev,
-                      extrusionDepth: parseFloat(e.target.value),
-                    }))
-                  }
-                />
-              </label>
-              {resolveEffectiveGenerator(glbOpts) === 'layered' ? (
+              <DisclosureGroup
+                label={t('export.three.overrideToggle')}
+                expanded={threeDOverridesOpen}
+                onToggle={() => setThreeDOverridesOpen((v) => !v)}
+                toggleTestId="export-3d-overrides-toggle"
+                panelTestId="export-3d-overrides-panel"
+              >
+                <label className="select-row">
+                  <span>{t('three.modeLabel')}</span>
+                  <select
+                    data-testid="export-3d-mode"
+                    value={resolveEffectiveGenerator(glbOpts)}
+                    onChange={(e) =>
+                      setGlbOpts((prev) =>
+                        syncSettingsWithGenerator(prev, e.target.value as ThreeDGeneratorKind),
+                      )
+                    }
+                  >
+                    <option value="extruded">{t('three.mode.extruded')}</option>
+                    <option value="inflate">{t('three.mode.inflate')}</option>
+                    <option value="lathe">{t('three.mode.lathe')}</option>
+                    <option value="layered">{t('three.mode.layered')}</option>
+                    <option value="voxels">{t('three.mode.voxels')}</option>
+                  </select>
+                </label>
                 <label className="select-row">
                   <span>
-                    {t('three.layerSpacingLabel')} ({glbOpts.layerSpacing.toFixed(1)}×)
+                    {t('three.depthLabel')} ({glbOpts.extrusionDepth.toFixed(1)}×)
                   </span>
                   <input
                     type="range"
-                    data-testid="export-3d-layer-spacing"
-                    min={0.1}
-                    max={3.0}
+                    data-testid="export-3d-depth"
+                    min={0.2}
+                    max={6.0}
                     step={0.1}
-                    value={glbOpts.layerSpacing}
+                    value={glbOpts.extrusionDepth}
                     onChange={(e) =>
                       setGlbOpts((prev) => ({
                         ...prev,
-                        layerSpacing: parseFloat(e.target.value),
+                        extrusionDepth: parseFloat(e.target.value),
                       }))
                     }
                   />
                 </label>
-              ) : null}
-              <label className="select-row">
-                <span>{t('three.finishLabel')}</span>
-                <select
-                  data-testid="export-3d-finish"
-                  value={glbOpts.finish}
-                  onChange={(e) => {
-                    const finish = e.target.value as ThreeDMaterialFinish
-                    const preset = THREE_FINISH_PRESETS[finish]
-                    setGlbOpts((prev) => ({
-                      ...prev,
-                      finish,
-                      roughness: preset.roughness,
-                      metalness: preset.metalness,
-                    }))
-                  }}
-                >
-                  <option value="matte">{t('three.finish.matte')}</option>
-                  <option value="satin">{t('three.finish.satin')}</option>
-                  <option value="gloss">{t('three.finish.gloss')}</option>
-                  <option value="metallic">{t('three.finish.metallic')}</option>
-                </select>
-              </label>
-              <label className="select-row">
-                <span>{t('three.surfaceModeLabel')}</span>
-                <select
-                  data-testid="export-3d-surface-mode"
-                  value={glbOpts.surfaceMode ?? 'vertex'}
-                  onChange={(e) =>
-                    setGlbOpts((prev) => ({
-                      ...prev,
-                      surfaceMode: e.target.value as ThreeDSurfaceMode,
-                    }))
-                  }
-                >
-                  <option value="vertex">{t('three.surfaceMode.vertex')}</option>
-                  <option value="texture">{t('three.surfaceMode.texture')}</option>
-                </select>
-              </label>
-              {resolveEffectiveGenerator(glbOpts) !== 'inflate' &&
-              resolveEffectiveGenerator(glbOpts) !== 'lathe' ? (
+                {resolveEffectiveGenerator(glbOpts) === 'layered' ? (
+                  <label className="select-row">
+                    <span>
+                      {t('three.layerSpacingLabel')} ({glbOpts.layerSpacing.toFixed(1)}×)
+                    </span>
+                    <input
+                      type="range"
+                      data-testid="export-3d-layer-spacing"
+                      min={0.1}
+                      max={3.0}
+                      step={0.1}
+                      value={glbOpts.layerSpacing}
+                      onChange={(e) =>
+                        setGlbOpts((prev) => ({
+                          ...prev,
+                          layerSpacing: parseFloat(e.target.value),
+                        }))
+                      }
+                    />
+                  </label>
+                ) : null}
+                <label className="select-row">
+                  <span>{t('three.finishLabel')}</span>
+                  <select
+                    data-testid="export-3d-finish"
+                    value={glbOpts.finish}
+                    onChange={(e) => {
+                      const finish = e.target.value as ThreeDMaterialFinish
+                      const preset = THREE_FINISH_PRESETS[finish]
+                      setGlbOpts((prev) => ({
+                        ...prev,
+                        finish,
+                        roughness: preset.roughness,
+                        metalness: preset.metalness,
+                      }))
+                    }}
+                  >
+                    <option value="matte">{t('three.finish.matte')}</option>
+                    <option value="satin">{t('three.finish.satin')}</option>
+                    <option value="gloss">{t('three.finish.gloss')}</option>
+                    <option value="metallic">{t('three.finish.metallic')}</option>
+                  </select>
+                </label>
+                <label className="select-row">
+                  <span>{t('three.surfaceModeLabel')}</span>
+                  <select
+                    data-testid="export-3d-surface-mode"
+                    value={glbOpts.surfaceMode ?? 'vertex'}
+                    onChange={(e) =>
+                      setGlbOpts((prev) => ({
+                        ...prev,
+                        surfaceMode: e.target.value as ThreeDSurfaceMode,
+                      }))
+                    }
+                  >
+                    <option value="vertex">{t('three.surfaceMode.vertexHuman')}</option>
+                    <option value="texture">{t('three.surfaceMode.textureHuman')}</option>
+                  </select>
+                </label>
+                {resolveEffectiveGenerator(glbOpts) !== 'inflate' &&
+                resolveEffectiveGenerator(glbOpts) !== 'lathe' ? (
+                  <label className="check-row">
+                    <input
+                      type="checkbox"
+                      data-testid="export-3d-bevel"
+                      checked={glbOpts.bevel}
+                      onChange={(e) => setGlbOpts((prev) => ({ ...prev, bevel: e.target.checked }))}
+                    />
+                    <span>{t('three.bevel')}</span>
+                  </label>
+                ) : null}
                 <label className="check-row">
                   <input
                     type="checkbox"
-                    data-testid="export-3d-bevel"
-                    checked={glbOpts.bevel}
-                    onChange={(e) => setGlbOpts((prev) => ({ ...prev, bevel: e.target.checked }))}
+                    data-testid="export-3d-exclude-base"
+                    checked={Boolean(glbOpts.excludePaperBackground)}
+                    onChange={(e) =>
+                      setGlbOpts((prev) => ({
+                        ...prev,
+                        excludePaperBackground: e.target.checked,
+                      }))
+                    }
                   />
-                  <span>{t('three.bevel')}</span>
+                  <span>{t('three.excludeBase')}</span>
                 </label>
-              ) : null}
-              <label className="check-row">
-                <input
-                  type="checkbox"
-                  data-testid="export-3d-exclude-base"
-                  checked={Boolean(glbOpts.excludePaperBackground)}
-                  onChange={(e) =>
-                    setGlbOpts((prev) => ({
-                      ...prev,
-                      excludePaperBackground: e.target.checked,
-                    }))
-                  }
-                />
-                <span>{t('three.excludeBase')}</span>
-              </label>
+              </DisclosureGroup>
               {frameCount > 1 ? (
                 <label className="check-row">
                   <input

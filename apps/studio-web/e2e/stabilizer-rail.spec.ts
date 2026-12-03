@@ -10,8 +10,8 @@ function hexToRgb(hex: string): string {
 }
 
 async function expectStabilizerTheme(page: Page, theme: string): Promise<void> {
-  await page.getByRole('button', { name: 'Settings' }).click()
-  await page.getByTestId('settings-tab-general').click()
+  await page.getByTestId('settings').click()
+  await page.getByTestId('settings-tab-appearance').click()
   await page.getByLabel('Studio theme').selectOption(theme)
   await page.getByRole('button', { name: 'Close settings' }).click()
   await page.getByTestId('brush-stabilizer-toggle').click()

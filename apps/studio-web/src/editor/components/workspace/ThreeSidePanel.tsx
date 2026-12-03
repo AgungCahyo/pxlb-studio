@@ -27,6 +27,12 @@ import {
   CUSTOM_CURVE_TEMPLATES,
   type BevelQuickPresetId,
 } from '../../three/settings'
+import {
+  DisclosureGroup,
+  InspectorSection,
+  PropertySliderRow,
+  SegmentedControl,
+} from '../inspector/InspectorPrimitives'
 import { CharacterReconstructionSection } from './CharacterReconstructionSection'
 
 export interface LayerEntrySummary {
@@ -90,7 +96,7 @@ export interface ThreeSidePanelProps {
   readonly selectedCharPartId: string | null
   readonly onSelectCharPartId: (id: string | null) => void
   readonly onAnalyzeCharacter: () => void
-  readonly onHideUniformPaper: () => void
+  readonly onHideUniformPaper?: () => void
   readonly onSelectCharPreset: (preset: CharacterReconstructionPreset) => void
   readonly onAddCharPart: () => void
   readonly onUpdateCharPart: (
@@ -147,7 +153,6 @@ export function ThreeSidePanel({
   selectedCharPartId,
   onSelectCharPartId,
   onAnalyzeCharacter,
-  onHideUniformPaper,
   onSelectCharPreset,
   onAddCharPart,
   onUpdateCharPart,
@@ -179,6 +184,8 @@ export function ThreeSidePanel({
 }: ThreeSidePanelProps) {
   const t = useStudioText()
   const [bevelAdvancedOpen, setBevelAdvancedOpen] = useState(false)
+  const [charLayerOverridesOpen, setCharLayerOverridesOpen] = useState(false)
+  const [advancedShapeOpen, setAdvancedShapeOpen] = useState(false)
   const [draggingCurveIndex, setDraggingCurveIndex] = useState<number | null>(null)
   const curveSvgRef = useRef<SVGSVGElement | null>(null)
   const advancedSectionRef = useRef<HTMLDivElement | null>(null)
@@ -278,7 +285,6 @@ export function ThreeSidePanel({
             selectedPartId={selectedCharPartId}
             onSelectPartId={onSelectCharPartId}
             onAnalyzeCharacter={onAnalyzeCharacter}
-            onHideUniformPaper={onHideUniformPaper}
             onSelectPreset={onSelectCharPreset}
             onAddPart={onAddCharPart}
             onUpdatePart={onUpdateCharPart}
@@ -287,9 +293,11 @@ export function ThreeSidePanel({
           />
         ) : null}
 
-        {/* Character Parts Strip & Contextual Part Inspector */}
-        {showPartsPanel ? (
-          <div className="three-roles-panel" data-testid="three-roles-panel">
+        {/* Pixel Layer Roles & Contextual Part Inspector */}
+        {(() => {
+          if (!showPartsPanel) return null
+          const rolesBody = (
+            <div className="three-roles-panel" data-testid="three-roles-panel">
             {workflowMode === 'character' || threeDSettings.layerRoles ? (
               <div className="three-side-actions">
                 {workflowMode === 'character' ? (
@@ -413,57 +421,93 @@ export function ThreeSidePanel({
                       </select>
                     </label>
 
-                    <label className="three-slider-field">
-                      <span className="three-control-label">
-                        {t('three.roleOffsetLabel')}{' '}
-                        <strong className="tabular">{(selectedCfg.zOffset ?? 0).toFixed(1)}</strong>
-                      </span>
-                      <input
-                        type="range"
-                        data-testid={`three-role-zoffset-${selectedEntry.id}`}
-                        min={-2.0}
-                        max={2.0}
-                        step={0.1}
-                        value={selectedCfg.zOffset ?? 0}
-                        onChange={(e) =>
-                          onUpdateLayerRoleConfig(
-                            selectedEntry.id,
-                            { zOffset: parseFloat(e.target.value) },
-                            true,
-                          )
-                        }
-                        onPointerUp={() => onFlushSliderCommit('3D Part Z Offset')}
-                        onKeyUp={() => onFlushSliderCommit('3D Part Z Offset')}
-                        onBlur={() => onFlushSliderCommit('3D Part Z Offset')}
-                      />
-                    </label>
+                    <PropertySliderRow
+                      label={t('three.roleOffsetLabel')}
+                      valueText={(selectedCfg.zOffset ?? 0).toFixed(1)}
+                      testId={`three-role-zoffset-${selectedEntry.id}`}
+                      min={-2.0}
+                      max={2.0}
+                      step={0.1}
+                      value={selectedCfg.zOffset ?? 0}
+                      onChange={(val) =>
+                        onUpdateLayerRoleConfig(selectedEntry.id, { zOffset: val }, true)
+                      }
+                      onPointerUp={() => onFlushSliderCommit('3D Part Z Offset')}
+                      onKeyUp={() => onFlushSliderCommit('3D Part Z Offset')}
+                      onBlur={() => onFlushSliderCommit('3D Part Z Offset')}
+                    />
 
-                    <label className="three-slider-field">
-                      <span className="three-control-label">
-                        {t('three.roleScaleLabel')}{' '}
-                        <strong className="tabular">
-                          {(selectedCfg.depthScale ?? 1).toFixed(1)}×
-                        </strong>
-                      </span>
-                      <input
-                        type="range"
-                        data-testid={`three-role-depthscale-${selectedEntry.id}`}
-                        min={0.3}
-                        max={2.2}
-                        step={0.1}
-                        value={selectedCfg.depthScale ?? 1}
-                        onChange={(e) =>
-                          onUpdateLayerRoleConfig(
-                            selectedEntry.id,
-                            { depthScale: parseFloat(e.target.value) },
-                            true,
-                          )
-                        }
-                        onPointerUp={() => onFlushSliderCommit('3D Part Thickness')}
-                        onKeyUp={() => onFlushSliderCommit('3D Part Thickness')}
-                        onBlur={() => onFlushSliderCommit('3D Part Thickness')}
-                      />
-                    </label>
+                    <PropertySliderRow
+                      label={t('three.roleScaleLabel')}
+                      valueText={`${(selectedCfg.depthScale ?? 1).toFixed(1)}×`}
+                      testId={`three-role-depthscale-${selectedEntry.id}`}
+                      min={0.3}
+                      max={2.2}
+                      step={0.1}
+                      value={selectedCfg.depthScale ?? 1}
+                      onChange={(val) =>
+                        onUpdateLayerRoleConfig(selectedEntry.id, { depthScale: val }, true)
+                      }
+                      onPointerUp={() => onFlushSliderCommit('3D Part Thickness')}
+                      onKeyUp={() => onFlushSliderCommit('3D Part Thickness')}
+                      onBlur={() => onFlushSliderCommit('3D Part Thickness')}
+                    />
+
+                    {workflowMode === 'character' ? (
+                      <InspectorSection title={t('three.section.transform')}>
+                        <PropertySliderRow
+                          label={t('three.partOffsetXLabel')}
+                          valueText={(selectedCfg.offsetX ?? 0).toFixed(1)}
+                          testId={`three-part-offsetx-${selectedEntry.id}`}
+                          min={-4}
+                          max={4}
+                          step={0.25}
+                          value={selectedCfg.offsetX ?? 0}
+                          onChange={(val) =>
+                            onUpdateLayerRoleConfig(selectedEntry.id, { offsetX: val }, true)
+                          }
+                          onPointerUp={() => onFlushSliderCommit('3D Part Offset X')}
+                          onKeyUp={() => onFlushSliderCommit('3D Part Offset X')}
+                          onBlur={() => onFlushSliderCommit('3D Part Offset X')}
+                        />
+
+                        <PropertySliderRow
+                          label={t('three.partOffsetYLabel')}
+                          valueText={(selectedCfg.offsetY ?? 0).toFixed(1)}
+                          testId={`three-part-offsety-${selectedEntry.id}`}
+                          min={-4}
+                          max={4}
+                          step={0.25}
+                          value={selectedCfg.offsetY ?? 0}
+                          onChange={(val) =>
+                            onUpdateLayerRoleConfig(selectedEntry.id, { offsetY: val }, true)
+                          }
+                          onPointerUp={() => onFlushSliderCommit('3D Part Offset Y')}
+                          onKeyUp={() => onFlushSliderCommit('3D Part Offset Y')}
+                          onBlur={() => onFlushSliderCommit('3D Part Offset Y')}
+                        />
+
+                        <PropertySliderRow
+                          label={t('three.partTiltLabel')}
+                          valueText={`${Math.round(selectedCfg.tiltDeg ?? 0)}°`}
+                          testId={`three-part-tilt-${selectedEntry.id}`}
+                          min={-45}
+                          max={45}
+                          step={1}
+                          value={selectedCfg.tiltDeg ?? 0}
+                          onChange={(val) =>
+                            onUpdateLayerRoleConfig(
+                              selectedEntry.id,
+                              { tiltDeg: Math.round(val) },
+                              true,
+                            )
+                          }
+                          onPointerUp={() => onFlushSliderCommit('3D Part Tilt')}
+                          onKeyUp={() => onFlushSliderCommit('3D Part Tilt')}
+                          onBlur={() => onFlushSliderCommit('3D Part Tilt')}
+                        />
+                      </InspectorSection>
+                    ) : null}
 
                     <label className="three-bevel-mini-field">
                       <span>{t('three.partBackSourceLabel')}</span>
@@ -531,30 +575,23 @@ export function ThreeSidePanel({
 
                     <div className="three-control-group">
                       <span className="three-control-label">{t('three.detailSideLabel')}</span>
-                      <div className="three-segmented">
-                        {THREE_PROJECTION_SIDES.map((side) => {
-                          const activeSide = selectedCfg.projectionSide ?? 'front-only'
-                          return (
-                            <button
-                              key={side}
-                              type="button"
-                              data-testid={`three-detail-side-${side}`}
-                              className={`mini-button ${activeSide === side ? 'active' : ''}`}
-                              onClick={() =>
-                                onUpdateLayerRoleConfig(selectedEntry.id, {
-                                  projectionSide: side,
-                                })
-                              }
-                            >
-                              {side === 'front-only'
-                                ? t('three.detailSide.frontOnly')
-                                : side === 'both'
-                                  ? t('three.detailSide.both')
-                                  : t('three.detailSide.backOnly')}
-                            </button>
-                          )
-                        })}
-                      </div>
+                      <SegmentedControl<ThreeDProjectionSide>
+                        ariaLabel={t('three.detailSideLabel')}
+                        value={selectedCfg.projectionSide ?? 'front-only'}
+                        options={THREE_PROJECTION_SIDES.map((side) => ({
+                          id: side,
+                          testId: `three-detail-side-${side}`,
+                          label:
+                            side === 'front-only'
+                              ? t('three.detailSide.frontOnly')
+                              : side === 'both'
+                                ? t('three.detailSide.both')
+                                : t('three.detailSide.backOnly'),
+                        }))}
+                        onChange={(side) =>
+                          onUpdateLayerRoleConfig(selectedEntry.id, { projectionSide: side })
+                        }
+                      />
                     </div>
                   </div>
                 ) : selectedCfg.role === 'exclude' ? (
@@ -577,7 +614,23 @@ export function ThreeSidePanel({
               </div>
             ) : null}
           </div>
-        ) : null}
+          )
+          if (workflowMode === 'character') {
+            return (
+              <DisclosureGroup
+                label={t('three.char.layerOverridesTitle')}
+                expanded={charLayerOverridesOpen}
+                onToggle={() => setCharLayerOverridesOpen((v) => !v)}
+                toggleTestId="three-char-layer-overrides-toggle"
+              >
+                {rolesBody}
+              </DisclosureGroup>
+            )
+          }
+          return (
+            <InspectorSection title={t('three.section.shapeParts')}>{rolesBody}</InspectorSection>
+          )
+        })()}
 
         {/* Clean fallback when user opens Panel manually in Object mode without Parts/Advanced */}
         {!showPartsPanel && !showAdvanced ? (
@@ -607,81 +660,57 @@ export function ThreeSidePanel({
             data-testid="three-advanced-panel"
           >
             {/* Surface & Material Section */}
-            <div className="three-side-section">
-              <div className="three-side-section-title">{t('three.advancedMaterialHeading')}</div>
-
+            <InspectorSection title={t('three.section.appearance')}>
               <div className="three-control-group">
-                <span className="three-control-label">{t('three.surfaceModeLabel')}</span>
-                <div className="three-segmented">
-                  {THREE_SURFACE_MODES.map((sm) => (
-                    <button
-                      key={sm}
-                      type="button"
-                      data-testid={`three-surface-mode-${sm}`}
-                      className={`mini-button ${surfaceMode === sm ? 'active' : ''}`}
-                      onClick={() =>
-                        onCommitChange({ ...threeDSettings, surfaceMode: sm }, `3D Surface: ${sm}`)
-                      }
-                    >
-                      {sm === 'vertex'
-                        ? t('three.surfaceMode.vertex')
-                        : t('three.surfaceMode.texture')}
-                    </button>
-                  ))}
-                </div>
+                <span className="three-control-label">{t('three.surfaceMode.crispLabel')}</span>
+                <SegmentedControl<ThreeDSurfaceMode>
+                  ariaLabel={t('three.surfaceMode.crispLabel')}
+                  value={surfaceMode}
+                  options={THREE_SURFACE_MODES.map((sm) => ({
+                    id: sm,
+                    testId: `three-surface-mode-${sm}`,
+                    label:
+                      sm === 'vertex'
+                        ? t('three.surfaceMode.vertexHuman')
+                        : t('three.surfaceMode.textureHuman'),
+                  }))}
+                  onChange={(sm) =>
+                    onCommitChange({ ...threeDSettings, surfaceMode: sm }, `3D Surface: ${sm}`)
+                  }
+                />
               </div>
 
-              <label className="three-slider-field">
-                <span className="three-control-label">
-                  {t('three.roughnessLabel')}{' '}
-                  <strong className="tabular">
-                    {Math.round(threeDSettings.roughness * 100)}%
-                  </strong>
-                </span>
-                <input
-                  type="range"
-                  data-testid="three-roughness-slider"
-                  min={0}
-                  max={1}
-                  step={0.02}
-                  value={threeDSettings.roughness}
-                  onChange={(e) =>
-                    onPreviewSliderChange({
-                      ...threeDSettings,
-                      roughness: parseFloat(e.target.value),
-                    })
-                  }
-                  onPointerUp={() => onFlushSliderCommit('3D Roughness')}
-                  onKeyUp={() => onFlushSliderCommit('3D Roughness')}
-                  onBlur={() => onFlushSliderCommit('3D Roughness')}
-                />
-              </label>
+              <PropertySliderRow
+                label={t('three.roughnessLabel')}
+                valueText={`${Math.round(threeDSettings.roughness * 100)}%`}
+                testId="three-roughness-slider"
+                min={0}
+                max={1}
+                step={0.02}
+                value={threeDSettings.roughness}
+                onChange={(val) =>
+                  onPreviewSliderChange({ ...threeDSettings, roughness: val })
+                }
+                onPointerUp={() => onFlushSliderCommit('3D Roughness')}
+                onKeyUp={() => onFlushSliderCommit('3D Roughness')}
+                onBlur={() => onFlushSliderCommit('3D Roughness')}
+              />
 
-              <label className="three-slider-field">
-                <span className="three-control-label">
-                  {t('three.metalnessLabel')}{' '}
-                  <strong className="tabular">
-                    {Math.round(threeDSettings.metalness * 100)}%
-                  </strong>
-                </span>
-                <input
-                  type="range"
-                  data-testid="three-metalness-slider"
-                  min={0}
-                  max={1}
-                  step={0.02}
-                  value={threeDSettings.metalness}
-                  onChange={(e) =>
-                    onPreviewSliderChange({
-                      ...threeDSettings,
-                      metalness: parseFloat(e.target.value),
-                    })
-                  }
-                  onPointerUp={() => onFlushSliderCommit('3D Metalness')}
-                  onKeyUp={() => onFlushSliderCommit('3D Metalness')}
-                  onBlur={() => onFlushSliderCommit('3D Metalness')}
-                />
-              </label>
+              <PropertySliderRow
+                label={t('three.metalnessLabel')}
+                valueText={`${Math.round(threeDSettings.metalness * 100)}%`}
+                testId="three-metalness-slider"
+                min={0}
+                max={1}
+                step={0.02}
+                value={threeDSettings.metalness}
+                onChange={(val) =>
+                  onPreviewSliderChange({ ...threeDSettings, metalness: val })
+                }
+                onPointerUp={() => onFlushSliderCommit('3D Metalness')}
+                onKeyUp={() => onFlushSliderCommit('3D Metalness')}
+                onBlur={() => onFlushSliderCommit('3D Metalness')}
+              />
 
               <div className="three-side-actions">
                 <button
@@ -694,65 +723,60 @@ export function ThreeSidePanel({
                   <span>{t('three.wireframe')}</span>
                 </button>
               </div>
-            </div>
+            </InspectorSection>
 
-            {/* Technical Bevel Geometry Controls (Moved from bottom bar) */}
+            {/* Technical Bevel Geometry Controls */}
             {supportsBevel && threeDSettings.bevel && activeBevel.enabled ? (
-              <div className="three-side-section three-bevel-controls" data-testid="three-bevel-controls">
-                <div className="three-side-section-title">{t('three.advancedBevelHeading')}</div>
-
+              <InspectorSection
+                title={t('three.section.geometryEdges')}
+                testId="three-bevel-controls"
+                className="three-bevel-controls"
+              >
                 <div className="three-control-group">
                   <span className="three-control-label">{t('three.bevelModeLabel')}</span>
-                  <div className="three-segmented">
-                    {BEVEL_MODES.map((bm) => (
-                      <button
-                        key={bm}
-                        type="button"
-                        data-testid={`three-bevel-mode-${bm}`}
-                        className={`mini-button ${activeBevel.mode === bm ? 'active' : ''}`}
-                        onClick={() => onSelectBevelMode(bm)}
-                      >
-                        {bm === 'pixel' ? t('three.bevelMode.pixel') : t('three.bevelMode.smooth')}
-                      </button>
-                    ))}
-                  </div>
+                  <SegmentedControl<BevelMode>
+                    ariaLabel={t('three.bevelModeLabel')}
+                    value={activeBevel.mode}
+                    options={BEVEL_MODES.map((bm) => ({
+                      id: bm,
+                      testId: `three-bevel-mode-${bm}`,
+                      label: bm === 'pixel' ? t('three.bevelMode.pixel') : t('three.bevelMode.smooth'),
+                    }))}
+                    onChange={(bm) => onSelectBevelMode(bm)}
+                  />
                 </div>
 
                 <div className="three-control-group">
                   <span className="three-control-label">{t('three.bevelLevelsLabel')}</span>
-                  <div className="three-segmented">
-                    {BEVEL_LEVEL_PRESETS.map((lp) => (
-                      <button
-                        key={lp}
-                        type="button"
-                        data-testid={`three-bevel-level-${lp}`}
-                        className={`mini-button ${activeBevel.levelPreset === lp ? 'active' : ''}`}
-                        onClick={() => handleSelectLevel(lp)}
-                      >
-                        {lp === 'single'
+                  <SegmentedControl<BevelLevelPreset>
+                    ariaLabel={t('three.bevelLevelsLabel')}
+                    value={activeBevel.levelPreset}
+                    options={BEVEL_LEVEL_PRESETS.map((lp) => ({
+                      id: lp,
+                      testId: `three-bevel-level-${lp}`,
+                      label:
+                        lp === 'single'
                           ? t('three.bevelLevel.single')
                           : lp === 'double'
                             ? t('three.bevelLevel.double')
                             : lp === 'triple'
                               ? t('three.bevelLevel.triple')
-                              : t('three.bevelLevel.custom')}
-                      </button>
-                    ))}
-                  </div>
+                              : t('three.bevelLevel.custom'),
+                    }))}
+                    onChange={(lp) => handleSelectLevel(lp)}
+                  />
                 </div>
 
                 <div className="three-control-group">
                   <span className="three-control-label">{t('three.bevelProfileLabel')}</span>
-                  <div className="three-segmented three-segmented-wrap">
-                    {BEVEL_PROFILES.map((bp) => (
-                      <button
-                        key={bp}
-                        type="button"
-                        data-testid={`three-bevel-profile-${bp}`}
-                        className={`mini-button ${activeBevel.profile === bp ? 'active' : ''}`}
-                        onClick={() => handleSelectProfile(bp)}
-                      >
-                        {bp === 'chamfer'
+                  <SegmentedControl<BevelProfile>
+                    ariaLabel={t('three.bevelProfileLabel')}
+                    value={activeBevel.profile}
+                    options={BEVEL_PROFILES.map((bp) => ({
+                      id: bp,
+                      testId: `three-bevel-profile-${bp}`,
+                      label:
+                        bp === 'chamfer'
                           ? t('three.bevelProfile.chamfer')
                           : bp === 'rounded'
                             ? t('three.bevelProfile.rounded')
@@ -760,118 +784,89 @@ export function ThreeSidePanel({
                               ? t('three.bevelProfile.concave')
                               : bp === 'convex'
                                 ? t('three.bevelProfile.convex')
-                                : t('three.bevelProfile.custom')}
-                      </button>
-                    ))}
-                  </div>
+                                : t('three.bevelProfile.custom'),
+                    }))}
+                    onChange={(bp) => handleSelectProfile(bp)}
+                  />
                 </div>
 
-                <label className="three-slider-field">
-                  <span className="three-control-label">
-                    {t('three.bevelWidthLabel')}{' '}
-                    <strong className="tabular">{activeBevel.width.toFixed(2)}px</strong>
-                  </span>
-                  <input
-                    type="range"
-                    data-testid="three-bevel-width-slider"
-                    min={0.08}
-                    max={1.8}
-                    step={0.02}
-                    value={activeBevel.width}
-                    onChange={(e) =>
-                      onUpdateBevelSettings({ width: parseFloat(e.target.value) }, true)
-                    }
-                    onPointerUp={() => onFlushSliderCommit('3D Bevel Width')}
-                    onKeyUp={() => onFlushSliderCommit('3D Bevel Width')}
-                    onBlur={() => onFlushSliderCommit('3D Bevel Width')}
-                  />
-                </label>
+                <PropertySliderRow
+                  label={t('three.bevelWidthLabel')}
+                  valueText={`${activeBevel.width.toFixed(2)}px`}
+                  testId="three-bevel-width-slider"
+                  min={0.08}
+                  max={1.8}
+                  step={0.02}
+                  value={activeBevel.width}
+                  onChange={(val) => onUpdateBevelSettings({ width: val }, true)}
+                  onPointerUp={() => onFlushSliderCommit('3D Bevel Width')}
+                  onKeyUp={() => onFlushSliderCommit('3D Bevel Width')}
+                  onBlur={() => onFlushSliderCommit('3D Bevel Width')}
+                />
 
-                <label className="three-slider-field">
-                  <span className="three-control-label">
-                    {t('three.bevelDepthLabel')}{' '}
-                    <strong className="tabular">{Math.round(activeBevel.depth * 100)}%</strong>
-                  </span>
-                  <input
-                    type="range"
-                    data-testid="three-bevel-depth-slider"
-                    min={0.08}
-                    max={0.85}
-                    step={0.02}
-                    value={activeBevel.depth}
-                    onChange={(e) =>
-                      onUpdateBevelSettings({ depth: parseFloat(e.target.value) }, true)
-                    }
-                    onPointerUp={() => onFlushSliderCommit('3D Bevel Depth')}
-                    onKeyUp={() => onFlushSliderCommit('3D Bevel Depth')}
-                    onBlur={() => onFlushSliderCommit('3D Bevel Depth')}
-                  />
-                </label>
+                <PropertySliderRow
+                  label={t('three.bevelDepthLabel')}
+                  valueText={`${Math.round(activeBevel.depth * 100)}%`}
+                  testId="three-bevel-depth-slider"
+                  min={0.08}
+                  max={0.85}
+                  step={0.02}
+                  value={activeBevel.depth}
+                  onChange={(val) => onUpdateBevelSettings({ depth: val }, true)}
+                  onPointerUp={() => onFlushSliderCommit('3D Bevel Depth')}
+                  onKeyUp={() => onFlushSliderCommit('3D Bevel Depth')}
+                  onBlur={() => onFlushSliderCommit('3D Bevel Depth')}
+                />
 
-                <label className="three-slider-field">
-                  <span className="three-control-label">
-                    {t('three.bevelSegmentsLabel')}{' '}
-                    <strong className="tabular">{activeBevel.segments}</strong>
-                  </span>
-                  <input
-                    type="range"
-                    data-testid="three-bevel-segments-slider"
-                    min={1}
-                    max={12}
-                    step={1}
-                    value={activeBevel.segments}
-                    onChange={(e) => {
-                      const segs = parseInt(e.target.value, 10)
-                      onUpdateBevelSettings(
-                        {
-                          segments: segs,
-                          levels: activeBevel.levels.map((l) => ({ ...l, segments: segs })),
-                        },
-                        true,
-                      )
-                    }}
-                    onPointerUp={() => onFlushSliderCommit('3D Bevel Segments')}
-                    onKeyUp={() => onFlushSliderCommit('3D Bevel Segments')}
-                    onBlur={() => onFlushSliderCommit('3D Bevel Segments')}
-                  />
-                </label>
+                <PropertySliderRow
+                  label={t('three.bevelSegmentsLabel')}
+                  valueText={String(activeBevel.segments)}
+                  testId="three-bevel-segments-slider"
+                  min={1}
+                  max={12}
+                  step={1}
+                  value={activeBevel.segments}
+                  onChange={(segs) =>
+                    onUpdateBevelSettings(
+                      {
+                        segments: segs,
+                        levels: activeBevel.levels.map((l) => ({ ...l, segments: segs })),
+                      },
+                      true,
+                    )
+                  }
+                  onPointerUp={() => onFlushSliderCommit('3D Bevel Segments')}
+                  onKeyUp={() => onFlushSliderCommit('3D Bevel Segments')}
+                  onBlur={() => onFlushSliderCommit('3D Bevel Segments')}
+                />
 
                 <div className="three-control-group">
                   <span className="three-control-label">{t('three.bevelQualityLabel')}</span>
-                  <div className="three-segmented">
-                    {BEVEL_QUALITIES.map((q) => (
-                      <button
-                        key={q}
-                        type="button"
-                        data-testid={`three-bevel-quality-${q}`}
-                        className={`mini-button ${activeBevel.previewQuality === q ? 'active' : ''}`}
-                        onClick={() => onUpdateBevelSettings({ previewQuality: q })}
-                      >
-                        {q === 'draft'
+                  <SegmentedControl<BevelPreviewQuality>
+                    ariaLabel={t('three.bevelQualityLabel')}
+                    value={activeBevel.previewQuality}
+                    options={BEVEL_QUALITIES.map((q) => ({
+                      id: q,
+                      testId: `three-bevel-quality-${q}`,
+                      label:
+                        q === 'draft'
                           ? t('three.bevelQuality.draft')
                           : q === 'balanced'
                             ? t('three.bevelQuality.balanced')
-                            : t('three.bevelQuality.high')}
-                      </button>
-                    ))}
-                  </div>
+                            : t('three.bevelQuality.high'),
+                    }))}
+                    onChange={(q) => onUpdateBevelSettings({ previewQuality: q })}
+                  />
                 </div>
 
-                <div className="three-side-actions">
-                  <button
-                    type="button"
-                    data-testid="three-bevel-advanced-toggle"
-                    className={`mini-button ${bevelAdvancedOpen ? 'active' : ''}`}
-                    aria-expanded={bevelAdvancedOpen}
-                    onClick={() => setBevelAdvancedOpen((v) => !v)}
-                  >
-                    <Icon name="sliders" />
-                    <span>{t('three.bevelCustomize')}</span>
-                  </button>
-                </div>
-
-                {bevelAdvancedOpen ? (
-                  <div className="three-bevel-advanced" data-testid="three-bevel-advanced-panel">
+                <DisclosureGroup
+                  label={t('three.bevelCustomizePanel')}
+                  expanded={bevelAdvancedOpen}
+                  onToggle={() => setBevelAdvancedOpen((v) => !v)}
+                  toggleTestId="three-bevel-advanced-toggle"
+                  panelTestId="three-bevel-advanced-panel"
+                  className="three-bevel-advanced"
+                >
                     <div className="three-bevel-presets-row">
                       <span className="three-control-label">{t('three.bevelPresetsLabel')}</span>
                       <div className="three-segmented three-segmented-wrap">
@@ -1146,43 +1141,36 @@ export function ThreeSidePanel({
                         </div>
                       </div>
                     ) : null}
-                  </div>
-                ) : null}
-              </div>
+                </DisclosureGroup>
+              </InspectorSection>
             ) : null}
 
             {/* Generator-Specific Technical Parameters */}
             {showInflateAdvanced || showLatheAdvanced ? (
-              <div className="three-side-section">
-                <div className="three-side-section-title">{t('three.advancedGeneratorHeading')}</div>
-
+              <DisclosureGroup
+                label={t('three.section.advancedShape')}
+                expanded={advancedShapeOpen}
+                onToggle={() => setAdvancedShapeOpen((v) => !v)}
+                toggleTestId="three-advanced-shape-toggle"
+                panelTestId="three-advanced-shape-panel"
+              >
                 {showInflateAdvanced ? (
                   <>
-                    <label className="three-slider-field">
-                      <span className="three-control-label">
-                        {t('three.inflateSmoothnessLabel')}{' '}
-                        <strong className="tabular">
-                          {Math.round((threeDSettings.inflateSmoothness ?? 0.35) * 100)}%
-                        </strong>
-                      </span>
-                      <input
-                        type="range"
-                        data-testid="three-inflate-smoothness"
-                        min={0}
-                        max={1}
-                        step={0.05}
-                        value={threeDSettings.inflateSmoothness ?? 0.35}
-                        onChange={(e) =>
-                          onPreviewSliderChange({
-                            ...threeDSettings,
-                            inflateSmoothness: parseFloat(e.target.value),
-                          })
-                        }
-                        onPointerUp={() => onFlushSliderCommit('3D Inflate Smoothness')}
-                        onKeyUp={() => onFlushSliderCommit('3D Inflate Smoothness')}
-                        onBlur={() => onFlushSliderCommit('3D Inflate Smoothness')}
-                      />
-                    </label>
+                    <PropertySliderRow
+                      label={t('three.inflateSmoothnessLabel')}
+                      valueText={`${Math.round((threeDSettings.inflateSmoothness ?? 0.35) * 100)}%`}
+                      testId="three-inflate-smoothness"
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      value={threeDSettings.inflateSmoothness ?? 0.35}
+                      onChange={(val) =>
+                        onPreviewSliderChange({ ...threeDSettings, inflateSmoothness: val })
+                      }
+                      onPointerUp={() => onFlushSliderCommit('3D Inflate Smoothness')}
+                      onKeyUp={() => onFlushSliderCommit('3D Inflate Smoothness')}
+                      onBlur={() => onFlushSliderCommit('3D Inflate Smoothness')}
+                    />
 
                     <label className="three-check-label">
                       <input
@@ -1201,170 +1189,67 @@ export function ThreeSidePanel({
 
                     <div className="three-control-group">
                       <span className="three-control-label">{t('three.backFaceLabel')}</span>
-                      <div className="three-segmented">
-                        {(
-                          ['mirror', 'solid-edge'] as const satisfies readonly ThreeDBackFaceMode[]
-                        ).map((bf) => (
-                          <button
-                            key={bf}
-                            type="button"
-                            data-testid={`three-backface-${bf}`}
-                            className={`mini-button ${(threeDSettings.backFaceMode ?? 'mirror') === bf ? 'active' : ''}`}
-                            onClick={() =>
-                              onCommitChange(
-                                { ...threeDSettings, backFaceMode: bf },
-                                `3D Back Face: ${bf}`,
-                              )
-                            }
-                          >
-                            {bf === 'mirror'
+                      <SegmentedControl<ThreeDBackFaceMode>
+                        ariaLabel={t('three.backFaceLabel')}
+                        value={threeDSettings.backFaceMode ?? 'mirror'}
+                        options={(['mirror', 'solid-edge'] as const).map((bf) => ({
+                          id: bf,
+                          testId: `three-backface-${bf}`,
+                          label:
+                            bf === 'mirror'
                               ? t('three.backFace.mirror')
-                              : t('three.backFace.solidEdge')}
-                          </button>
-                        ))}
-                      </div>
+                              : t('three.backFace.solidEdge'),
+                        }))}
+                        onChange={(bf) =>
+                          onCommitChange(
+                            { ...threeDSettings, backFaceMode: bf },
+                            `3D Back Face: ${bf}`,
+                          )
+                        }
+                      />
                     </div>
                   </>
                 ) : null}
 
                 {showLatheAdvanced ? (
                   <>
-                    <label className="three-slider-field">
-                      <span className="three-control-label">
-                        {t('three.latheSegmentsLabel')}{' '}
-                        <strong className="tabular">{threeDSettings.latheSegments ?? 24}</strong>
-                      </span>
-                      <input
-                        type="range"
-                        data-testid="three-lathe-segments"
-                        min={6}
-                        max={48}
-                        step={2}
-                        value={threeDSettings.latheSegments ?? 24}
-                        onChange={(e) =>
-                          onPreviewSliderChange({
-                            ...threeDSettings,
-                            latheSegments: parseInt(e.target.value, 10),
-                          })
-                        }
-                        onPointerUp={() => onFlushSliderCommit('3D Lathe Segments')}
-                        onKeyUp={() => onFlushSliderCommit('3D Lathe Segments')}
-                        onBlur={() => onFlushSliderCommit('3D Lathe Segments')}
-                      />
-                    </label>
+                    <PropertySliderRow
+                      label={t('three.latheSegmentsLabel')}
+                      valueText={String(threeDSettings.latheSegments ?? 24)}
+                      testId="three-lathe-segments"
+                      min={6}
+                      max={48}
+                      step={2}
+                      value={threeDSettings.latheSegments ?? 24}
+                      onChange={(val) =>
+                        onPreviewSliderChange({
+                          ...threeDSettings,
+                          latheSegments: Math.round(val),
+                        })
+                      }
+                      onPointerUp={() => onFlushSliderCommit('3D Lathe Segments')}
+                      onKeyUp={() => onFlushSliderCommit('3D Lathe Segments')}
+                      onBlur={() => onFlushSliderCommit('3D Lathe Segments')}
+                    />
 
-                    <label className="three-slider-field">
-                      <span className="three-control-label">
-                        {t('three.latheAxisLabel')}{' '}
-                        <strong className="tabular">
-                          {(threeDSettings.latheAxisX ?? width * 0.5).toFixed(1)}
-                        </strong>
-                      </span>
-                      <input
-                        type="range"
-                        data-testid="three-lathe-axis-slider"
-                        min={0.5}
-                        max={Math.max(1, width - 0.5)}
-                        step={0.5}
-                        value={threeDSettings.latheAxisX ?? width * 0.5}
-                        onChange={(e) =>
-                          onPreviewSliderChange({
-                            ...threeDSettings,
-                            latheAxisX: parseFloat(e.target.value),
-                          })
-                        }
-                        onPointerUp={() => onFlushSliderCommit('3D Axis X')}
-                        onKeyUp={() => onFlushSliderCommit('3D Axis X')}
-                        onBlur={() => onFlushSliderCommit('3D Axis X')}
-                      />
-                    </label>
+                    <PropertySliderRow
+                      label={t('three.latheAxisLabel')}
+                      valueText={(threeDSettings.latheAxisX ?? width * 0.5).toFixed(1)}
+                      testId="three-lathe-axis-slider"
+                      min={0.5}
+                      max={Math.max(1, width - 0.5)}
+                      step={0.5}
+                      value={threeDSettings.latheAxisX ?? width * 0.5}
+                      onChange={(val) =>
+                        onPreviewSliderChange({ ...threeDSettings, latheAxisX: val })
+                      }
+                      onPointerUp={() => onFlushSliderCommit('3D Axis X')}
+                      onKeyUp={() => onFlushSliderCommit('3D Axis X')}
+                      onBlur={() => onFlushSliderCommit('3D Axis X')}
+                    />
                   </>
                 ) : null}
-              </div>
-            ) : null}
-
-            {/* Character Part Pivot Offsets & Tilt */}
-            {workflowMode === 'character' && selectedEntry && selectedCfg.role === 'part' ? (
-              <div className="three-side-section">
-                <div className="three-side-section-title">
-                  {t('three.advancedPartTransformHeading')}
-                </div>
-
-                <label className="three-slider-field">
-                  <span className="three-control-label">
-                    {t('three.partOffsetXLabel')}{' '}
-                    <strong className="tabular">{(selectedCfg.offsetX ?? 0).toFixed(1)}</strong>
-                  </span>
-                  <input
-                    type="range"
-                    data-testid={`three-part-offsetx-${selectedEntry.id}`}
-                    min={-4}
-                    max={4}
-                    step={0.25}
-                    value={selectedCfg.offsetX ?? 0}
-                    onChange={(e) =>
-                      onUpdateLayerRoleConfig(
-                        selectedEntry.id,
-                        { offsetX: parseFloat(e.target.value) },
-                        true,
-                      )
-                    }
-                    onPointerUp={() => onFlushSliderCommit('3D Part Offset X')}
-                    onKeyUp={() => onFlushSliderCommit('3D Part Offset X')}
-                    onBlur={() => onFlushSliderCommit('3D Part Offset X')}
-                  />
-                </label>
-
-                <label className="three-slider-field">
-                  <span className="three-control-label">
-                    {t('three.partOffsetYLabel')}{' '}
-                    <strong className="tabular">{(selectedCfg.offsetY ?? 0).toFixed(1)}</strong>
-                  </span>
-                  <input
-                    type="range"
-                    data-testid={`three-part-offsety-${selectedEntry.id}`}
-                    min={-4}
-                    max={4}
-                    step={0.25}
-                    value={selectedCfg.offsetY ?? 0}
-                    onChange={(e) =>
-                      onUpdateLayerRoleConfig(
-                        selectedEntry.id,
-                        { offsetY: parseFloat(e.target.value) },
-                        true,
-                      )
-                    }
-                    onPointerUp={() => onFlushSliderCommit('3D Part Offset Y')}
-                    onKeyUp={() => onFlushSliderCommit('3D Part Offset Y')}
-                    onBlur={() => onFlushSliderCommit('3D Part Offset Y')}
-                  />
-                </label>
-
-                <label className="three-slider-field">
-                  <span className="three-control-label">
-                    {t('three.partTiltLabel')}{' '}
-                    <strong className="tabular">{Math.round(selectedCfg.tiltDeg ?? 0)}°</strong>
-                  </span>
-                  <input
-                    type="range"
-                    data-testid={`three-part-tilt-${selectedEntry.id}`}
-                    min={-45}
-                    max={45}
-                    step={1}
-                    value={selectedCfg.tiltDeg ?? 0}
-                    onChange={(e) =>
-                      onUpdateLayerRoleConfig(
-                        selectedEntry.id,
-                        { tiltDeg: parseInt(e.target.value, 10) },
-                        true,
-                      )
-                    }
-                    onPointerUp={() => onFlushSliderCommit('3D Part Tilt')}
-                    onKeyUp={() => onFlushSliderCommit('3D Part Tilt')}
-                    onBlur={() => onFlushSliderCommit('3D Part Tilt')}
-                  />
-                </label>
-              </div>
+              </DisclosureGroup>
             ) : null}
           </div>
         ) : null}

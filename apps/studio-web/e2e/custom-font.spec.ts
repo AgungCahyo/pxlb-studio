@@ -31,7 +31,8 @@ test('UIW-THM-006: custom UI .ttf font replaces UI chrome typeface, stays indepe
 
   // Open Settings -> General
   await page.getByTestId('settings').click()
-  await page.getByTestId('settings-tab-general').click()
+  await page.getByTestId('settings-tab-appearance').click()
+  await page.getByTestId('settings-custom-assets-toggle').click()
   await expect(page.getByTestId('settings-ui-font')).toHaveValue('default')
 
   // Reject invalid .ttf payload without flipping to custom
@@ -72,7 +73,7 @@ test('UIW-THM-006: custom UI .ttf font replaces UI chrome typeface, stays indepe
 
   const customRootFont = await studioRoot.evaluate((el) => getComputedStyle(el).fontFamily)
   const customButtonFont = await page
-    .getByTestId('settings-tab-general')
+    .getByTestId('settings-tab-appearance')
     .evaluate((el) => getComputedStyle(el).fontFamily)
   expect(customRootFont).toContain('PXLB-Custom-UI-Font')
   expect(customButtonFont).toContain('PXLB-Custom-UI-Font')
@@ -89,7 +90,8 @@ test('UIW-THM-006: custom UI .ttf font replaces UI chrome typeface, stays indepe
 
   // Toggle between Default and Custom preserves the imported font
   await page.getByTestId('settings').click()
-  await page.getByTestId('settings-tab-general').click()
+  await page.getByTestId('settings-tab-appearance').click()
+  await expect(page.getByTestId('settings-ui-font')).toBeVisible()
   await page.getByTestId('settings-ui-font').selectOption('default')
   await expect(studioRoot).toHaveAttribute('data-ui-font', 'default')
   const revertedFont = await studioRoot.evaluate((el) => getComputedStyle(el).fontFamily)
@@ -122,9 +124,15 @@ test('UIW-THM-006: custom UI .ttf font replaces UI chrome typeface, stays indepe
   // Mobile layout check with UI font controls open
   await page.setViewportSize({ width: 390, height: 844 })
   await page.getByTestId('settings').click()
-  await page.getByTestId('settings-tab-general').click()
+  await page.getByTestId('settings-tab-appearance').click()
+  await page.getByTestId('settings-custom-assets-toggle').click()
   await expect(page.getByTestId('settings-ui-font')).toHaveValue('custom')
   await expect(page.getByTestId('ui-font-status')).toContainText('PixelThemeUI (PixelThemeUI.ttf)')
+  // Regression check: collapsing Custom Icons & Font must still work when UI font mode is custom
+  await page.getByTestId('settings-custom-assets-toggle').click()
+  await expect(page.getByTestId('settings-custom-assets-panel')).toHaveCount(0)
+  await page.getByTestId('settings-custom-assets-toggle').click()
+  await expect(page.getByTestId('settings-ui-font')).toBeVisible()
   const mobileOverflow = await page.evaluate(
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   )

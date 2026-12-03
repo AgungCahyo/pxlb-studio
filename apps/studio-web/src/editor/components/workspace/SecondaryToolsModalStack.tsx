@@ -14,6 +14,7 @@ import {
   removeGuide,
   resizeDocument,
   setDocumentTileset,
+  type ArtworkStats,
   type Id,
   type PixelColorMode,
   type ProjectDocument,
@@ -104,6 +105,7 @@ import { AdditionalToolsModal, type AdditionalToolTab } from '../AdditionalTools
 import {
   CanvasResizeDialog,
   GuideLinesGridsDialog,
+  ProjectPropertiesDialog,
   ToolPresetsPopover,
   type ToolPreset,
 } from '../CanvasToolsDialogs'
@@ -203,6 +205,7 @@ export function computeActiveTilesetTiles(
 
 export interface SecondaryToolsModalStackProps {
   readonly documentModel: ProjectDocument
+  readonly artworkStats?: ArtworkStats | undefined
   readonly snapshot: EditorSnapshot
   readonly width: number
   readonly height: number
@@ -255,6 +258,13 @@ export interface SecondaryToolsModalStackProps {
   readonly setPerspectiveGuides: Dispatch<SetStateAction<PerspectiveGuideOptions>>
   readonly presetsDialogOpen: boolean
   readonly setPresetsDialogOpen: Dispatch<SetStateAction<boolean>>
+  readonly projectPropsOpen: boolean
+  readonly setProjectPropsOpen: Dispatch<SetStateAction<boolean>>
+  readonly uniqueColorCount: number
+  readonly syncedFileName?: string | null | undefined
+  readonly onConvertColorMode?: ((mode: PixelColorMode) => void) | undefined
+  readonly onSyncProjectFile?: (() => void) | undefined
+  readonly onSaveProjectCopy?: (() => void) | undefined
   readonly toolPresets: readonly ToolPreset[]
   readonly setToolPresets: Dispatch<SetStateAction<ToolPreset[]>>
   readonly customBrushes: readonly CustomBrushStamp[]
@@ -379,6 +389,7 @@ export interface SecondaryToolsModalStackProps {
 
 export function SecondaryToolsModalStack({
   documentModel,
+  artworkStats,
   snapshot,
   width,
   height,
@@ -431,6 +442,13 @@ export function SecondaryToolsModalStack({
   setPerspectiveGuides,
   presetsDialogOpen,
   setPresetsDialogOpen,
+  projectPropsOpen,
+  setProjectPropsOpen,
+  uniqueColorCount,
+  syncedFileName = null,
+  onConvertColorMode,
+  onSyncProjectFile,
+  onSaveProjectCopy,
   toolPresets,
   setToolPresets,
   customBrushes,
@@ -1206,6 +1224,23 @@ export function SecondaryToolsModalStack({
           notify(translateActive('msg.exportedObjects', { count: customObjects.length }))
         }}
         onClose={() => setPresetsDialogOpen(false)}
+      />
+
+      <ProjectPropertiesDialog
+        open={projectPropsOpen}
+        artworkTitle={documentModel.meta.title}
+        width={width}
+        height={height}
+        colorMode={documentModel.colorMode}
+        uniqueColorCount={uniqueColorCount}
+        artworkStats={artworkStats}
+        syncedFileName={syncedFileName}
+        onConvertColorMode={onConvertColorMode}
+        onOpenResizeCanvas={() => setResizeDialogOpen(true)}
+        onOpenGuidesGrids={() => setGuidesDialogOpen(true)}
+        onSyncProjectFile={onSyncProjectFile}
+        onSaveProjectCopy={onSaveProjectCopy}
+        onClose={() => setProjectPropsOpen(false)}
       />
 
       <TilesetPanel

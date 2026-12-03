@@ -149,7 +149,7 @@ test.describe('PXLB Production Workflow & Portal Readiness', () => {
 
     // Disable autoSave
     await page.getByTestId('settings').click()
-    await page.getByTestId('settings-tab-general').click()
+    await page.getByTestId('settings-tab-storage').click()
     await page.getByTestId('settings-auto-save').uncheck()
     await page.getByRole('button', { name: 'Close settings' }).click()
 

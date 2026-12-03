@@ -47,44 +47,44 @@ test.describe('UI polish & interaction consistency', () => {
     const settingsDialog = page.getByTestId('settings-dialog')
     await expect(settingsDialog).toBeVisible()
 
-    const generalTab = page.getByTestId('settings-tab-general')
-    const canvasTab = page.getByTestId('settings-tab-canvas')
-    const drawingTab = page.getByTestId('settings-tab-drawing')
-    const featuresTab = page.getByTestId('settings-tab-features')
+    const appearanceTab = page.getByTestId('settings-tab-appearance')
+    const workspaceTab = page.getByTestId('settings-tab-workspace')
+    const inputTab = page.getByTestId('settings-tab-input')
+    const storageTab = page.getByTestId('settings-tab-storage')
 
-    await generalTab.focus()
-    await expect(generalTab).toBeFocused()
-    await expect(generalTab).toHaveAttribute('aria-selected', 'true')
+    await appearanceTab.focus()
+    await expect(appearanceTab).toBeFocused()
+    await expect(appearanceTab).toHaveAttribute('aria-selected', 'true')
 
-    // ArrowRight moves to next tab
+    // ArrowRight moves to next tab (workspace)
     await page.keyboard.press('ArrowRight')
-    await expect(canvasTab).toBeFocused()
-    await expect(canvasTab).toHaveAttribute('aria-selected', 'true')
+    await expect(workspaceTab).toBeFocused()
+    await expect(workspaceTab).toHaveAttribute('aria-selected', 'true')
 
-    // ArrowRight again to drawing tab
+    // ArrowRight again to input tab
     await page.keyboard.press('ArrowRight')
-    await expect(drawingTab).toBeFocused()
-    await expect(drawingTab).toHaveAttribute('aria-selected', 'true')
+    await expect(inputTab).toBeFocused()
+    await expect(inputTab).toHaveAttribute('aria-selected', 'true')
 
-    // Verify drawing tab is structured into unified studio-section cards
+    // Verify input tab is structured into unified studio-section cards
     await expect(page.getByTestId('settings-section-drawing-tools')).toBeVisible()
     await expect(page.getByTestId('settings-section-drawing-gestures')).toBeVisible()
     await expect(page.getByTestId('settings-section-drawing-input')).toBeVisible()
 
-    // End key moves to last tab (features)
+    // End key moves to last tab (storage)
     await page.keyboard.press('End')
-    await expect(featuresTab).toBeFocused()
-    await expect(featuresTab).toHaveAttribute('aria-selected', 'true')
+    await expect(storageTab).toBeFocused()
+    await expect(storageTab).toHaveAttribute('aria-selected', 'true')
 
-    // Home key moves back to first tab (general)
+    // Home key moves back to first tab (appearance)
     await page.keyboard.press('Home')
-    await expect(generalTab).toBeFocused()
-    await expect(generalTab).toHaveAttribute('aria-selected', 'true')
+    await expect(appearanceTab).toBeFocused()
+    await expect(appearanceTab).toHaveAttribute('aria-selected', 'true')
 
     // Test zero-match search empty state in keyboard shortcuts
-    const keyboardTab = page.getByTestId('settings-tab-keyboard')
-    await keyboardTab.click()
-    await expect(keyboardTab).toHaveAttribute('aria-selected', 'true')
+    const shortcutsTab = page.getByTestId('settings-tab-shortcuts')
+    await shortcutsTab.click()
+    await expect(shortcutsTab).toHaveAttribute('aria-selected', 'true')
 
     const shortcutSearch = page.getByTestId('shortcuts-search')
     await shortcutSearch.fill('xyz987nonexistent')
@@ -92,8 +92,9 @@ test.describe('UI polish & interaction consistency', () => {
     await expect(shortcutsEmpty).toBeVisible()
     await expect(shortcutsEmpty).toContainText('xyz987nonexistent')
 
-    // Test zero-match search empty state in icon pack
-    await generalTab.click()
+    // Test zero-match search empty state in icon pack inside Custom Icons & Font disclosure
+    await appearanceTab.click()
+    await page.getByTestId('settings-custom-assets-toggle').click()
     const iconSearch = page.getByTestId('icon-pack-search')
     await iconSearch.fill('xyz987nonexistent')
     const iconEmpty = page.getByTestId('icon-pack-empty-state')

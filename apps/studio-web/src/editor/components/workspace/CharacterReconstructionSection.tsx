@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type {
   CharacterPartForm,
   CharacterPartKind,
@@ -11,6 +11,12 @@ import { useStudioText } from '../../localeContext'
 import { defaultCharacterRoleForKind } from '../../three/settings'
 import { NumericInput } from '../../input/NumericInput'
 import { StudioColorField } from '../StudioColorField'
+import {
+  DisclosureGroup,
+  InspectorSection,
+  PropertySliderRow,
+  SegmentedControl,
+} from '../inspector/InspectorPrimitives'
 
 export interface CharacterLayerOption {
   readonly id: string
@@ -29,7 +35,7 @@ export interface CharacterReconstructionSectionProps {
   readonly selectedPartId: string | null
   readonly onSelectPartId: (id: string | null) => void
   readonly onAnalyzeCharacter: () => void
-  readonly onHideUniformPaper: () => void
+  readonly onHideUniformPaper?: () => void
   readonly onSelectPreset: (preset: CharacterReconstructionPreset) => void
   readonly onAddPart: () => void
   readonly onUpdatePart: (
@@ -94,7 +100,6 @@ export function CharacterReconstructionSection({
   selectedPartId,
   onSelectPartId,
   onAnalyzeCharacter,
-  onHideUniformPaper,
   onSelectPreset,
   onAddPart,
   onUpdatePart,
@@ -103,6 +108,8 @@ export function CharacterReconstructionSection({
 }: CharacterReconstructionSectionProps) {
   const t = useStudioText()
   const mapCanvasRef = useRef<HTMLCanvasElement | null>(null)
+  const [boundsOpen, setBoundsOpen] = useState(false)
+  const [surfaceOpen, setSurfaceOpen] = useState(false)
   const parts = character?.parts ?? []
   const preset: CharacterReconstructionPreset = character?.preset ?? 'toy-rounded'
 
@@ -232,59 +239,53 @@ export function CharacterReconstructionSection({
 
   return (
     <div className="three-char-panel" data-testid="three-char-panel">
-      {/* Step 1: Analyze & Preset Controls */}
-      <div className="three-side-actions">
-        <button
-          type="button"
-          className="mini-button button-accent"
-          data-testid="three-char-analyze"
-          onClick={onAnalyzeCharacter}
-        >
-          <Icon name="wand" />
-          <span>{parts.length > 0 ? t('three.char.reanalyze') : t('three.char.analyze')}</span>
-        </button>
+      <InspectorSection title={t('three.section.shapeParts')}>
+        <div className="three-side-actions">
+          <button
+            type="button"
+            className="mini-button button-accent"
+            data-testid="three-char-analyze"
+            onClick={onAnalyzeCharacter}
+          >
+            <Icon name="wand" />
+            <span>{parts.length > 0 ? t('three.char.reanalyze') : t('three.char.analyze')}</span>
+          </button>
 
-        <button
-          type="button"
-          className="mini-button"
-          data-testid="three-char-add-part"
-          onClick={onAddPart}
-        >
-          <span>{t('three.char.addPart')}</span>
-        </button>
-      </div>
-
-      {hasUniformPaperBase && !excludePaperBackground ? (
-        <button
-          type="button"
-          className="mini-button three-char-paper-btn"
-          data-testid="three-char-hide-paper"
-          onClick={onHideUniformPaper}
-        >
-          <span>{t('three.char.hidePaperBtn')}</span>
-        </button>
-      ) : null}
-
-      <div className="three-control-group">
-        <span className="three-control-label">{t('three.char.presetLabel')}</span>
-        <div className="three-segmented three-segmented-wrap">
-          {CHAR_PRESETS.map((pr) => (
-            <button
-              key={pr}
-              type="button"
-              data-testid={`three-char-preset-${pr}`}
-              className={`mini-button ${preset === pr ? 'active' : ''}`}
-              onClick={() => onSelectPreset(pr)}
-            >
-              {pr === 'toy-rounded'
-                ? t('three.char.preset.toyRounded')
-                : pr === 'toy-block'
-                  ? t('three.char.preset.toyBlock')
-                  : t('three.char.preset.voxelHero')}
-            </button>
-          ))}
+          <button
+            type="button"
+            className="mini-button"
+            data-testid="three-char-add-part"
+            onClick={onAddPart}
+          >
+            <span>{t('three.char.addPart')}</span>
+          </button>
         </div>
-      </div>
+
+        {hasUniformPaperBase && !excludePaperBackground ? (
+          <p className="three-side-note" data-testid="three-char-hide-paper-tip">
+            {t('three.char.hidePaperTip')}
+          </p>
+        ) : null}
+
+        <div className="three-control-group">
+          <span className="three-control-label">{t('three.char.presetLabel')}</span>
+          <SegmentedControl
+            ariaLabel={t('three.char.presetLabel')}
+            value={preset}
+            options={CHAR_PRESETS.map((pr) => ({
+              id: pr,
+              testId: `three-char-preset-${pr}`,
+              label:
+                pr === 'toy-rounded'
+                  ? t('three.char.preset.toyRounded')
+                  : pr === 'toy-block'
+                    ? t('three.char.preset.toyBlock')
+                    : t('three.char.preset.voxelHero'),
+            }))}
+            onChange={(pr) => onSelectPreset(pr)}
+          />
+        </div>
+      </InspectorSection>
 
       {/* Step 2: Interactive 2D Segmentation Map */}
       <div className="three-char-map-wrap">
@@ -376,198 +377,191 @@ export function CharacterReconstructionSection({
 
             <div className="three-control-group">
               <span className="three-control-label">{t('three.char.partFormLabel')}</span>
-              <div className="three-segmented">
-                {(['rounded', 'block'] as const satisfies readonly CharacterPartForm[]).map((fm) => (
-                  <button
-                    key={fm}
-                    type="button"
-                    data-testid={`three-char-part-form-${fm}`}
-                    className={`mini-button ${(resolvedPart.form ?? (preset === 'toy-rounded' ? 'rounded' : 'block')) === fm ? 'active' : ''}`}
-                    onClick={() => onUpdatePart(resolvedPart.id, { form: fm })}
+              <SegmentedControl<CharacterPartForm>
+                ariaLabel={t('three.char.partFormLabel')}
+                value={resolvedPart.form ?? (preset === 'toy-rounded' ? 'rounded' : 'block')}
+                options={[
+                  {
+                    id: 'rounded',
+                    label: t('three.char.partForm.rounded'),
+                    testId: 'three-char-part-form-rounded',
+                  },
+                  {
+                    id: 'block',
+                    label: t('three.char.partForm.block'),
+                    testId: 'three-char-part-form-block',
+                  },
+                ]}
+                onChange={(fm) => onUpdatePart(resolvedPart.id, { form: fm })}
+              />
+            </div>
+
+            <PropertySliderRow
+              label={t('three.char.partDepthLabel')}
+              valueText={`${(resolvedPart.depthRatio ?? 0.8).toFixed(2)}×`}
+              testId="three-char-part-depth"
+              min={0.15}
+              max={2.2}
+              step={0.05}
+              value={resolvedPart.depthRatio ?? 0.8}
+              onChange={(val) => onUpdatePart(resolvedPart.id, { depthRatio: val }, true)}
+              onPointerUp={() => onFlushSliderCommit('Character Part Depth')}
+              onKeyUp={() => onFlushSliderCommit('Character Part Depth')}
+              onBlur={() => onFlushSliderCommit('Character Part Depth')}
+            />
+
+            <PropertySliderRow
+              label={t('three.char.partProtrudeLabel')}
+              valueText={(resolvedPart.protrudeZ ?? 0).toFixed(2)}
+              testId="three-char-part-protrude"
+              min={-0.6}
+              max={0.9}
+              step={0.02}
+              value={resolvedPart.protrudeZ ?? 0}
+              onChange={(val) => onUpdatePart(resolvedPart.id, { protrudeZ: val }, true)}
+              onPointerUp={() => onFlushSliderCommit('Character Part Protrusion')}
+              onKeyUp={() => onFlushSliderCommit('Character Part Protrusion')}
+              onBlur={() => onFlushSliderCommit('Character Part Protrusion')}
+            />
+
+            <DisclosureGroup
+              label={t('three.char.sectionBounds')}
+              expanded={boundsOpen}
+              onToggle={() => setBoundsOpen((v) => !v)}
+              toggleTestId="three-char-bounds-toggle"
+              panelTestId="three-char-bounds-panel"
+            >
+              <div className="three-char-bounds-row">
+                <div className="three-char-bounds-grid">
+                  <label>
+                    <span>X</span>
+                    <NumericInput
+                      commitOnValidChange
+                      data-testid="three-char-part-x"
+                      aria-label={`${t('three.char.partBoundsLabel')} X`}
+                      min={0}
+                      max={Math.max(0, docWidth - 1)}
+                      value={resolvedPart.bounds.x}
+                      onCommit={(nextX) =>
+                        onUpdatePart(resolvedPart.id, {
+                          bounds: { ...resolvedPart.bounds, x: nextX },
+                        })
+                      }
+                    />
+                  </label>
+                  <label>
+                    <span>Y</span>
+                    <NumericInput
+                      commitOnValidChange
+                      data-testid="three-char-part-y"
+                      aria-label={`${t('three.char.partBoundsLabel')} Y`}
+                      min={0}
+                      max={Math.max(0, docHeight - 1)}
+                      value={resolvedPart.bounds.y}
+                      onCommit={(nextY) =>
+                        onUpdatePart(resolvedPart.id, {
+                          bounds: { ...resolvedPart.bounds, y: nextY },
+                        })
+                      }
+                    />
+                  </label>
+                  <label>
+                    <span>W</span>
+                    <NumericInput
+                      commitOnValidChange
+                      data-testid="three-char-part-w"
+                      aria-label={`${t('three.char.partBoundsLabel')} W`}
+                      min={1}
+                      max={Math.max(1, docWidth)}
+                      value={resolvedPart.bounds.width}
+                      onCommit={(nextW) =>
+                        onUpdatePart(resolvedPart.id, {
+                          bounds: { ...resolvedPart.bounds, width: nextW },
+                        })
+                      }
+                    />
+                  </label>
+                  <label>
+                    <span>H</span>
+                    <NumericInput
+                      commitOnValidChange
+                      data-testid="three-char-part-h"
+                      aria-label={`${t('three.char.partBoundsLabel')} H`}
+                      min={1}
+                      max={Math.max(1, docHeight)}
+                      value={resolvedPart.bounds.height}
+                      onCommit={(nextH) =>
+                        onUpdatePart(resolvedPart.id, {
+                          bounds: { ...resolvedPart.bounds, height: nextH },
+                        })
+                      }
+                    />
+                  </label>
+                </div>
+              </div>
+            </DisclosureGroup>
+
+            <DisclosureGroup
+              label={t('three.char.sectionSurface')}
+              expanded={surfaceOpen}
+              onToggle={() => setSurfaceOpen((v) => !v)}
+              toggleTestId="three-char-surface-toggle"
+              panelTestId="three-char-surface-panel"
+            >
+              <div className="three-char-colors-row">
+                <div className="three-char-color-field">
+                  <span>{t('three.char.partSideColorLabel')}</span>
+                  <StudioColorField
+                    testId="three-char-part-side-color"
+                    label={t('three.char.partSideColorLabel')}
+                    value={resolvedPart.sideColor ?? '#9aa4b2'}
+                    onChange={(hex) => onUpdatePart(resolvedPart.id, { sideColor: hex })}
+                  />
+                </div>
+                <div className="three-char-color-field">
+                  <span>{t('three.char.partBackColorLabel')}</span>
+                  <StudioColorField
+                    testId="three-char-part-back-color"
+                    label={t('three.char.partBackColorLabel')}
+                    value={resolvedPart.backColor ?? resolvedPart.sideColor ?? '#9aa4b2'}
+                    onChange={(hex) => onUpdatePart(resolvedPart.id, { backColor: hex })}
+                  />
+                </div>
+              </div>
+
+              {allLayerEntries.length > 1 ? (
+                <label className="three-bevel-mini-field">
+                  <span>{t('three.partBackSourceLabel')}</span>
+                  <select
+                    data-testid="three-char-part-back-layer"
+                    value={resolvedPart.backSourceLayerId ?? ''}
+                    onChange={(e) =>
+                      onUpdatePart(resolvedPart.id, {
+                        backSourceLayerId: e.target.value,
+                      })
+                    }
                   >
-                    {fm === 'rounded'
-                      ? t('three.char.partForm.rounded')
-                      : t('three.char.partForm.block')}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <label className="three-slider-field">
-              <span className="three-control-label">
-                {t('three.char.partDepthLabel')}{' '}
-                <strong className="tabular">{(resolvedPart.depthRatio ?? 0.8).toFixed(2)}×</strong>
-              </span>
-              <input
-                type="range"
-                data-testid="three-char-part-depth"
-                min={0.15}
-                max={2.2}
-                step={0.05}
-                value={resolvedPart.depthRatio ?? 0.8}
-                onChange={(e) =>
-                  onUpdatePart(
-                    resolvedPart.id,
-                    { depthRatio: parseFloat(e.target.value) },
-                    true,
-                  )
-                }
-                onPointerUp={() => onFlushSliderCommit('Character Part Depth')}
-                onKeyUp={() => onFlushSliderCommit('Character Part Depth')}
-                onBlur={() => onFlushSliderCommit('Character Part Depth')}
-              />
-            </label>
-
-            <label className="three-slider-field">
-              <span className="three-control-label">
-                {t('three.char.partProtrudeLabel')}{' '}
-                <strong className="tabular">{(resolvedPart.protrudeZ ?? 0).toFixed(2)}</strong>
-              </span>
-              <input
-                type="range"
-                data-testid="three-char-part-protrude"
-                min={-0.6}
-                max={0.9}
-                step={0.02}
-                value={resolvedPart.protrudeZ ?? 0}
-                onChange={(e) =>
-                  onUpdatePart(
-                    resolvedPart.id,
-                    { protrudeZ: parseFloat(e.target.value) },
-                    true,
-                  )
-                }
-                onPointerUp={() => onFlushSliderCommit('Character Part Protrusion')}
-                onKeyUp={() => onFlushSliderCommit('Character Part Protrusion')}
-                onBlur={() => onFlushSliderCommit('Character Part Protrusion')}
-              />
-            </label>
-
-            {/* Manual Bounds Refinement (X, Y, W, H) */}
-            <div className="three-char-bounds-row">
-              <span className="three-control-label">{t('three.char.partBoundsLabel')}</span>
-              <div className="three-char-bounds-grid">
-                <label>
-                  <span>X</span>
-                  <NumericInput
-                    commitOnValidChange
-                    data-testid="three-char-part-x"
-                    aria-label={`${t('three.char.partBoundsLabel')} X`}
-                    min={0}
-                    max={Math.max(0, docWidth - 1)}
-                    value={resolvedPart.bounds.x}
-                    onCommit={(nextX) =>
-                      onUpdatePart(resolvedPart.id, {
-                        bounds: { ...resolvedPart.bounds, x: nextX },
-                      })
-                    }
-                  />
+                    <option value="">{t('three.partBackAuto')}</option>
+                    {allLayerEntries.map((candidate) => (
+                      <option key={candidate.id} value={candidate.id}>
+                        {candidate.name}
+                        {candidate.visible === false ? ` (${t('three.hidden2D')})` : ''}
+                      </option>
+                    ))}
+                  </select>
                 </label>
-                <label>
-                  <span>Y</span>
-                  <NumericInput
-                    commitOnValidChange
-                    data-testid="three-char-part-y"
-                    aria-label={`${t('three.char.partBoundsLabel')} Y`}
-                    min={0}
-                    max={Math.max(0, docHeight - 1)}
-                    value={resolvedPart.bounds.y}
-                    onCommit={(nextY) =>
-                      onUpdatePart(resolvedPart.id, {
-                        bounds: { ...resolvedPart.bounds, y: nextY },
-                      })
-                    }
-                  />
-                </label>
-                <label>
-                  <span>W</span>
-                  <NumericInput
-                    commitOnValidChange
-                    data-testid="three-char-part-w"
-                    aria-label={`${t('three.char.partBoundsLabel')} W`}
-                    min={1}
-                    max={Math.max(1, docWidth)}
-                    value={resolvedPart.bounds.width}
-                    onCommit={(nextW) =>
-                      onUpdatePart(resolvedPart.id, {
-                        bounds: { ...resolvedPart.bounds, width: nextW },
-                      })
-                    }
-                  />
-                </label>
-                <label>
-                  <span>H</span>
-                  <NumericInput
-                    commitOnValidChange
-                    data-testid="three-char-part-h"
-                    aria-label={`${t('three.char.partBoundsLabel')} H`}
-                    min={1}
-                    max={Math.max(1, docHeight)}
-                    value={resolvedPart.bounds.height}
-                    onCommit={(nextH) =>
-                      onUpdatePart(resolvedPart.id, {
-                        bounds: { ...resolvedPart.bounds, height: nextH },
-                      })
-                    }
-                  />
-                </label>
-              </div>
-            </div>
+              ) : null}
 
-            {/* Side & Back Colors */}
-            <div className="three-char-colors-row">
-              <div className="three-char-color-field">
-                <span>{t('three.char.partSideColorLabel')}</span>
-                <StudioColorField
-                  testId="three-char-part-side-color"
-                  label={t('three.char.partSideColorLabel')}
-                  value={resolvedPart.sideColor ?? '#9aa4b2'}
-                  onChange={(hex) => onUpdatePart(resolvedPart.id, { sideColor: hex })}
+              <label className="three-check-label">
+                <input
+                  type="checkbox"
+                  data-testid="three-char-part-enabled"
+                  checked={resolvedPart.enabled !== false}
+                  onChange={(e) => onUpdatePart(resolvedPart.id, { enabled: e.target.checked })}
                 />
-              </div>
-              <div className="three-char-color-field">
-                <span>{t('three.char.partBackColorLabel')}</span>
-                <StudioColorField
-                  testId="three-char-part-back-color"
-                  label={t('three.char.partBackColorLabel')}
-                  value={resolvedPart.backColor ?? resolvedPart.sideColor ?? '#9aa4b2'}
-                  onChange={(hex) => onUpdatePart(resolvedPart.id, { backColor: hex })}
-                />
-              </div>
-            </div>
-
-            {allLayerEntries.length > 1 ? (
-              <label className="three-bevel-mini-field">
-                <span>{t('three.partBackSourceLabel')}</span>
-                <select
-                  data-testid="three-char-part-back-layer"
-                  value={resolvedPart.backSourceLayerId ?? ''}
-                  onChange={(e) =>
-                    onUpdatePart(resolvedPart.id, {
-                      backSourceLayerId: e.target.value,
-                    })
-                  }
-                >
-                  <option value="">{t('three.partBackAuto')}</option>
-                  {allLayerEntries.map((candidate) => (
-                    <option key={candidate.id} value={candidate.id}>
-                      {candidate.name}
-                      {candidate.visible === false ? ` (${t('three.hidden2D')})` : ''}
-                    </option>
-                  ))}
-                </select>
+                <span>{t('three.char.partEnabledLabel')}</span>
               </label>
-            ) : null}
-
-            <label className="three-check-label">
-              <input
-                type="checkbox"
-                data-testid="three-char-part-enabled"
-                checked={resolvedPart.enabled !== false}
-                onChange={(e) => onUpdatePart(resolvedPart.id, { enabled: e.target.checked })}
-              />
-              <span>{t('three.char.partEnabledLabel')}</span>
-            </label>
+            </DisclosureGroup>
           </div>
         </div>
       ) : null}

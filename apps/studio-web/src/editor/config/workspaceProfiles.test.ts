@@ -13,6 +13,8 @@ import {
 } from './bottomDockLayout'
 import {
   DEFAULT_PREFS,
+  extractApplicationPreferences,
+  extractWorkspacePreferences,
   normalizeWorkspacePrefs,
   patchWorkspaceProfileInPrefs,
   projectProfilePrefsSlice,
@@ -331,5 +333,20 @@ describe('workspaceProfiles & adaptive panel management', () => {
     expect(parsed).not.toHaveProperty('layerPanelPosition')
     expect(parsed).not.toHaveProperty('previewOpen')
     expect(parsed).not.toHaveProperty('contextOpen')
+  })
+
+  it('partitions ApplicationPreferences and WorkspaceEnvironmentPreferences with zero key overlap', () => {
+    const appSlice = extractApplicationPreferences(DEFAULT_PREFS)
+    const workspaceSlice = extractWorkspacePreferences(DEFAULT_PREFS)
+
+    const appKeys = new Set(Object.keys(appSlice))
+    const workspaceKeys = new Set(Object.keys(workspaceSlice))
+
+    for (const key of appKeys) {
+      expect(workspaceKeys.has(key)).toBe(false)
+    }
+    expect(appSlice.theme).toBe(DEFAULT_PREFS.theme)
+    expect(workspaceSlice.layerPanelPosition).toBe(DEFAULT_PREFS.layerPanelPosition)
+    expect(workspaceSlice.onionSkin).toEqual(DEFAULT_PREFS.onionSkin)
   })
 })

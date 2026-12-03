@@ -107,7 +107,7 @@ test('UIW-THM-003: download, search, apply full/colors-only packs, import .zip, 
 }) => {
   await openEditor(page)
   await page.getByTestId('settings').click()
-  await page.getByTestId('settings-tab-general').click()
+  await page.getByTestId('settings-tab-appearance').click()
 
   await expect(page.getByTestId('community-themes-section')).toBeVisible()
   await expect(page.getByTestId('catalog-theme-elegance')).toBeVisible()
@@ -135,6 +135,7 @@ test('UIW-THM-003: download, search, apply full/colors-only packs, import .zip, 
   await page.getByTestId('community-theme-apply-gameboy-pocket').click()
   await expect(page.getByTestId('community-theme-active-gameboy-pocket')).toBeVisible()
   await expect(page.getByTestId('settings-theme')).toHaveValue('custom')
+  await page.getByTestId('settings-custom-assets-toggle').click()
   await expect(page.getByTestId('settings-icon-pack')).toHaveValue('custom')
   expect(await themeToken(page, '--accent')).toBe('#274629')
   expect(await themeToken(page, '--panel')).toBe('#b7c99d')
@@ -204,7 +205,7 @@ test('UIW-THM-003: download, search, apply full/colors-only packs, import .zip, 
   await expect(page.getByTestId('tool-brush').locator('img.custom-icon-image')).toBeVisible()
 
   await page.getByTestId('settings').click()
-  await page.getByTestId('settings-tab-general').click()
+  await page.getByTestId('settings-tab-appearance').click()
   await expect(page.getByTestId('downloaded-theme-cyber-mint')).toBeVisible()
   await expect(page.getByTestId('community-theme-active-cyber-mint')).toBeVisible()
 

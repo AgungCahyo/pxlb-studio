@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { StudioModal } from './StudioModal'
 import { handleTablistKeyDown } from './tablistKeyboard'
-import type { Guide, Id } from '@pxlb/document'
+import type { ArtworkStats, Guide, Id, PixelColorMode } from '@pxlb/document'
 import { Icon } from '../icons'
 import { useStudioText } from '../localeContext'
 import type { BrushMode, ShapeMode } from '../model'
@@ -10,6 +10,7 @@ import { NumericInput } from '../input/NumericInput'
 import { useNumericField } from '../input/useNumericField'
 import type { BrushSpacingMode, CustomBrushStamp, CustomObjectStamp } from '../pixquareTools'
 import type { CustomGridOptions, IsometricGridOptions, PerspectiveGuideOptions } from '../render'
+import { DEFAULT_ARTWORK_STATS, formatTimeSpent, normalizeArtworkStats } from '../stats'
 
 export interface CanvasResizeDialogProps {
   readonly open: boolean
@@ -926,6 +927,203 @@ export function ToolPresetsPopover({
               </div>
             </div>
           )}
+        </div>
+      </div>
+    </StudioModal>
+  )
+}
+
+export interface ProjectPropertiesDialogProps {
+  readonly open: boolean
+  readonly artworkTitle: string
+  readonly width: number
+  readonly height: number
+  readonly colorMode: PixelColorMode
+  readonly uniqueColorCount: number
+  readonly artworkStats?: ArtworkStats | undefined
+  readonly syncedFileName?: string | null | undefined
+  readonly onConvertColorMode?: ((mode: PixelColorMode) => void) | undefined
+  readonly onOpenResizeCanvas: () => void
+  readonly onOpenGuidesGrids: () => void
+  readonly onSyncProjectFile?: (() => void) | undefined
+  readonly onSaveProjectCopy?: (() => void) | undefined
+  readonly onClose: () => void
+}
+
+export function ProjectPropertiesDialog({
+  open,
+  artworkTitle,
+  width,
+  height,
+  colorMode,
+  uniqueColorCount,
+  artworkStats = DEFAULT_ARTWORK_STATS,
+  syncedFileName = null,
+  onConvertColorMode,
+  onOpenResizeCanvas,
+  onOpenGuidesGrids,
+  onSyncProjectFile,
+  onSaveProjectCopy,
+  onClose,
+}: ProjectPropertiesDialogProps) {
+  const t = useStudioText()
+  if (!open) return null
+  const resolvedStats = normalizeArtworkStats(artworkStats)
+
+  return (
+    <StudioModal
+      open={open}
+      onClose={onClose}
+      backdropClassName="gallery-backdrop"
+      backdropTestId="project-properties-dialog"
+      role="dialog"
+      ariaLabel={t('projectProps.title')}
+    >
+      <div className="export-dialog bevel-panel" onClick={(e) => e.stopPropagation()}>
+        <header className="dock-head">
+          <Icon name="sliders" />
+          <span>{t('projectProps.title')}</span>
+          <button
+            type="button"
+            className="mini-button"
+            title={t('projectProps.close')}
+            aria-label={t('projectProps.close')}
+            onClick={onClose}
+          >
+            <Icon name="close" />
+          </button>
+        </header>
+        <div className="export-body">
+          <div className="settings-group">
+            <section className="studio-section">
+              <header className="studio-section-head">
+                <span className="studio-section-title" title={artworkTitle}>
+                  {artworkTitle}
+                </span>
+                <span className="studio-scope-tag tabular">
+                  {width}×{height} px
+                </span>
+              </header>
+              <div className="scope-row">
+                <span>{t('projectProps.dimensions')}</span>
+                <strong className="tabular">
+                  {width} × {height} px
+                </strong>
+              </div>
+              <div className="settings-inline-actions">
+                <button
+                  type="button"
+                  data-testid="project-props-resize"
+                  onClick={() => {
+                    onClose()
+                    onOpenResizeCanvas()
+                  }}
+                >
+                  {t('projectProps.resizeBtn')}
+                </button>
+                <button
+                  type="button"
+                  data-testid="project-props-guides"
+                  onClick={() => {
+                    onClose()
+                    onOpenGuidesGrids()
+                  }}
+                >
+                  {t('projectProps.guidesBtn')}
+                </button>
+              </div>
+              {onConvertColorMode ? (
+                <div className="layer-props-section">
+                  <label className="select-row">
+                    <span>{t('settings.canvas.colorMode')}</span>
+                    <select
+                      aria-label={t('settings.canvas.colorMode')}
+                      data-testid="project-props-color-mode"
+                      value={colorMode}
+                      onChange={(e) => onConvertColorMode(e.target.value as PixelColorMode)}
+                    >
+                      <option value="indexed8">{t('settings.canvas.indexed')}</option>
+                      <option value="rgba8">{t('settings.canvas.rgba')}</option>
+                    </select>
+                  </label>
+                  {colorMode === 'rgba8' && uniqueColorCount > 256 ? (
+                    <p className="panel-note" data-testid="rgba-quantize-warning">
+                      {t('settings.extra.rgbaQuantizeDetailed', { count: uniqueColorCount })}
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
+            </section>
+
+            <section className="studio-section" data-testid="artwork-stats-panel">
+              <header className="studio-section-head">
+                <span className="studio-section-title">{t('settings.stats')}</span>
+              </header>
+              <div className="artwork-stats-list">
+                <div className="artwork-stats-row">
+                  <span>{t('settings.stats.timeSpent')}</span>
+                  <strong
+                    className="artwork-stats-value tabular"
+                    data-testid="stats-time-spent"
+                    title={t('settings.extra.statsSecondsTitle', {
+                      seconds: resolvedStats.timeSpentSeconds,
+                    })}
+                  >
+                    {formatTimeSpent(resolvedStats.timeSpentSeconds)}
+                  </strong>
+                </div>
+                <div className="artwork-stats-row">
+                  <span>{t('settings.stats.strokeCount')}</span>
+                  <strong className="artwork-stats-value tabular" data-testid="stats-stroke-count">
+                    {resolvedStats.strokeCount}
+                  </strong>
+                </div>
+                <div className="artwork-stats-row">
+                  <span>{t('settings.stats.undos')}</span>
+                  <strong className="artwork-stats-value tabular" data-testid="stats-undo-count">
+                    {resolvedStats.undoCount}
+                  </strong>
+                </div>
+                <div className="artwork-stats-row">
+                  <span>{t('settings.stats.redos')}</span>
+                  <strong className="artwork-stats-value tabular" data-testid="stats-redo-count">
+                    {resolvedStats.redoCount}
+                  </strong>
+                </div>
+              </div>
+              <p className="panel-note">{t('settings.stats.note')}</p>
+            </section>
+
+            {onSyncProjectFile || onSaveProjectCopy ? (
+              <section className="studio-section">
+                <header className="studio-section-head">
+                  <span className="studio-section-title">{t('projectProps.fileSyncSection')}</span>
+                </header>
+                <div className="settings-inline-actions">
+                  {onSyncProjectFile ? (
+                    <button
+                      type="button"
+                      data-testid="project-props-sync-file"
+                      onClick={onSyncProjectFile}
+                    >
+                      {syncedFileName
+                        ? t('settings.sync.activeFile', { name: syncedFileName })
+                        : t('settings.syncFile')}
+                    </button>
+                  ) : null}
+                  {onSaveProjectCopy ? (
+                    <button
+                      type="button"
+                      data-testid="project-props-save-copy"
+                      onClick={onSaveProjectCopy}
+                    >
+                      {t('settings.saveCopy')}
+                    </button>
+                  ) : null}
+                </div>
+              </section>
+            ) : null}
+          </div>
         </div>
       </div>
     </StudioModal>

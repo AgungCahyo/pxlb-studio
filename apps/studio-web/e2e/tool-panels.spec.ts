@@ -147,7 +147,7 @@ test('tool panels stay inside the viewport and use a bottom sheet on narrow scre
 test('the tool panel uses the active theme surface', async ({ page }) => {
   await openEditor(page)
   await page.getByTestId('settings').click()
-  await page.getByTestId('settings-tab-general').click()
+  await page.getByTestId('settings-tab-appearance').click()
   await page.getByLabel('Studio theme').selectOption('pixquare-classic')
   await page.getByRole('button', { name: 'Close settings' }).click()
   await openAdditionalTool(page, 'Text Tool')

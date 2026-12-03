@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
+import { createPortal } from 'react-dom'
 import {
   findCel,
   getAllFrameTags,
@@ -27,6 +28,7 @@ import {
   renderLayerThumbnailRgba,
   type CelCoord,
   type LayerBlendMode,
+  type OnionSkinConfig,
 } from '../model'
 import {
   CelContextMenuPopover,
@@ -38,6 +40,7 @@ import {
   NewLayerTypePopover,
 } from './LayerDialogs'
 import type { LayerPanelDockPosition } from './SettingsModal'
+import { usePopoverDismiss } from './usePopoverDismiss'
 
 interface TimelinePanelProps {
   readonly open: boolean
@@ -127,7 +130,10 @@ interface TimelinePanelProps {
   readonly onChangeFrameDuration: (frameIds: readonly Id[], durationMs: number) => void
   readonly onTogglePlay: () => void
   readonly onStepFrame: (delta: -1 | 1 | 'first' | 'last') => void
+  readonly onionSkin?: OnionSkinConfig
   readonly onToggleOnion: () => void
+  readonly onUpdateOnionSkin?: (patch: Partial<OnionSkinConfig>) => void
+  readonly onOpenAnimationModifiers?: () => void
   readonly onSelectTag: (tagId: Id | null) => void
   readonly onCreateFrameTag: (
     label: string,
@@ -369,7 +375,10 @@ export function TimelinePanel({
   onChangeFrameDuration,
   onTogglePlay,
   onStepFrame,
+  onionSkin,
   onToggleOnion,
+  onUpdateOnionSkin,
+  onOpenAnimationModifiers,
   onSelectTag,
   onCreateFrameTag,
   onUpdateFrameTag,
@@ -462,6 +471,37 @@ export function TimelinePanel({
   const cutBoxRef = useRef<HTMLDivElement | null>(null)
   const timelineCopyBoxRef = useRef<HTMLDivElement | null>(null)
   const timelineCutBoxRef = useRef<HTMLDivElement | null>(null)
+  const [onionSettingsOpen, setOnionSettingsOpen] = useState(false)
+  const [onionPopoverPos, setOnionPopoverPos] = useState<{ top: number; left: number; width: number } | null>(null)
+  const onionTriggerRef = useRef<HTMLButtonElement | null>(null)
+  const onionPopoverRef = useRef<HTMLDivElement | null>(null)
+
+  usePopoverDismiss({
+    open: onionSettingsOpen,
+    popoverRef: onionPopoverRef,
+    triggerSelector: '[data-testid="timeline-onion-settings-toggle"]',
+    onClose: () => setOnionSettingsOpen(false),
+  })
+
+  useEffect(() => {
+    if (!onionSettingsOpen) return
+    function placeOnionPopover(): void {
+      const trigger = onionTriggerRef.current
+      if (!trigger) return
+      const rect = trigger.getBoundingClientRect()
+      const width = Math.min(248, window.innerWidth - 16)
+      const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8))
+      const estimatedH = 176
+      const top =
+        rect.top - estimatedH - 8 >= 8
+          ? rect.top - estimatedH - 8
+          : Math.min(window.innerHeight - estimatedH - 8, rect.bottom + 8)
+      setOnionPopoverPos({ top, left, width })
+    }
+    placeOnionPopover()
+    window.addEventListener('resize', placeOnionPopover)
+    return () => window.removeEventListener('resize', placeOnionPopover)
+  }, [onionSettingsOpen])
 
   // Keep selected layer IDs synced with valid document layer IDs
   useEffect(() => {
@@ -1493,6 +1533,32 @@ export function TimelinePanel({
               >
                 <Icon name="onion" />
               </button>
+              {onionSkin && onUpdateOnionSkin ? (
+                <button
+                  ref={onionTriggerRef}
+                  type="button"
+                  className={`mini-tool-btn ${onionSettingsOpen ? 'active' : ''}`}
+                  data-testid="timeline-onion-settings-toggle"
+                  title={t('timeline.onionSettings')}
+                  aria-label={t('timeline.onionSettings')}
+                  aria-expanded={onionSettingsOpen}
+                  onClick={() => setOnionSettingsOpen((o) => !o)}
+                >
+                  <Icon name="sliders" />
+                </button>
+              ) : null}
+              {onOpenAnimationModifiers ? (
+                <button
+                  type="button"
+                  className="mini-tool-btn"
+                  data-testid="timeline-anim-speed-btn"
+                  title={t('timeline.animSpeed')}
+                  aria-label={t('timeline.animSpeed')}
+                  onClick={onOpenAnimationModifiers}
+                >
+                  <Icon name="film" />
+                </button>
+              ) : null}
               <button
                 type="button"
                 className="mini-tool-btn"
@@ -2360,6 +2426,80 @@ export function TimelinePanel({
         }}
         onCancel={() => setConfirmDeleteIds(null)}
       />
+
+      {onionSettingsOpen && onionSkin && onUpdateOnionSkin
+        ? createPortal(
+            <div
+              ref={onionPopoverRef}
+              className="timeline-onion-popover bevel-panel"
+              data-testid="timeline-onion-popover"
+              role="dialog"
+              aria-label={t('timeline.onionSettings')}
+              style={
+                onionPopoverPos
+                  ? {
+                      top: onionPopoverPos.top,
+                      left: onionPopoverPos.left,
+                      width: onionPopoverPos.width,
+                    }
+                  : undefined
+              }
+              onPointerDown={(e) => e.stopPropagation()}
+            >
+              <div className="timeline-onion-popover-head">
+                <strong>{t('timeline.onionSettings')}</strong>
+              </div>
+              <label className="timeline-onion-row">
+                <span>{t('settings.onion.backwardCount')}</span>
+                <NumericInput
+                  commitOnValidChange
+                  min={0}
+                  max={4}
+                  data-testid="timeline-onion-backward"
+                  aria-label={t('settings.onion.backwardCount')}
+                  value={onionSkin.backward}
+                  onCommit={(backward) => onUpdateOnionSkin({ backward })}
+                />
+              </label>
+              <label className="timeline-onion-row">
+                <span>{t('settings.onion.forwardCount')}</span>
+                <NumericInput
+                  commitOnValidChange
+                  min={0}
+                  max={4}
+                  data-testid="timeline-onion-forward"
+                  aria-label={t('settings.onion.forwardCount')}
+                  value={onionSkin.forward}
+                  onCommit={(forward) => onUpdateOnionSkin({ forward })}
+                />
+              </label>
+              <label className="timeline-onion-row">
+                <span>{t('settings.anim.opacity')}</span>
+                <NumericInput
+                  commitOnValidChange
+                  min={10}
+                  max={80}
+                  data-testid="timeline-onion-opacity"
+                  aria-label={t('settings.anim.opacity')}
+                  value={onionSkin.opacity}
+                  onCommit={(opacity) => onUpdateOnionSkin({ opacity })}
+                />
+              </label>
+              <label className="check-row">
+                <input
+                  type="checkbox"
+                  data-testid="timeline-onion-loop-wrap"
+                  checked={onionSkin.loopWrap ?? false}
+                  onChange={(e) => onUpdateOnionSkin({ loopWrap: e.target.checked })}
+                />
+                <span>{t('settings.anim.loopWrap')}</span>
+              </label>
+            </div>,
+            onionTriggerRef.current?.closest('.studio') ??
+              document.querySelector('.studio') ??
+              document.body,
+          )
+        : null}
     </aside>
   )
 }

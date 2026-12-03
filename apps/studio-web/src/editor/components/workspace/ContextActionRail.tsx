@@ -14,8 +14,6 @@ import {
   type DitherPattern,
   type EditorSelection,
   type SamplingMode,
-  type SelectionCombineMode,
-  type SelectionShapeType,
   type ShapeMode,
   type ToolId,
 } from '../../model'
@@ -158,8 +156,6 @@ export interface ContextActionRailProps {
   readonly shapeMode: ShapeMode
   readonly brushMode: BrushMode
   readonly ditherPattern: DitherPattern
-  readonly selectionType: SelectionShapeType
-  readonly selectionMode: SelectionCombineMode
   readonly selection: EditorSelection | null
   readonly bucketOptions: BucketOptions
   readonly documentModel: ProjectDocument
@@ -199,8 +195,6 @@ export interface ContextActionRailProps {
   readonly onSetRotAngleDeg: (angle: number) => void
   readonly onUpdatePrefs: Dispatch<SetStateAction<WorkspacePreferences>>
   readonly onUpdateBucketOptions: Dispatch<SetStateAction<BucketOptions>>
-  readonly onSetSelectionType: (type: SelectionShapeType) => void
-  readonly onSetSelectionMode: (mode: SelectionCombineMode) => void
   readonly onUpdateSelection: Dispatch<SetStateAction<EditorSelection | null>>
   readonly onApplyCelOperation: (
     label: string,
@@ -219,8 +213,6 @@ export function ContextActionRail({
   shapeMode,
   brushMode,
   ditherPattern,
-  selectionType,
-  selectionMode,
   selection,
   bucketOptions,
   documentModel,
@@ -260,8 +252,6 @@ export function ContextActionRail({
   onSetRotAngleDeg,
   onUpdatePrefs,
   onUpdateBucketOptions,
-  onSetSelectionType,
-  onSetSelectionMode,
   onUpdateSelection,
   onApplyCelOperation,
   onSelectAllLayerContent,
@@ -955,58 +945,11 @@ export function ContextActionRail({
       ) : null}
 
       {tool === 'selection' ? (
-        <div className="context-group">
-          {(
-            [
-              ['box', 'selection', t('ctxRail.extra.selBoxTitle')],
-              ['ellipse', 'ellipse', t('ctxRail.extra.selEllipseTitle')],
-              ['lasso', 'lasso', t('ctxRail.extra.selLassoTitle')],
-              ['polygon', 'polygon', t('ctxRail.extra.selPolyTitle')],
-              ['wand', 'wand', t('ctxRail.extra.selWandTitle')],
-            ] as const
-          ).map(([typeId, icon, label]) => (
-            <button
-              key={typeId}
-              type="button"
-              className={`context-btn ${selectionType === typeId ? 'active' : ''}`}
-              title={label}
-              aria-label={label}
-              onClick={() => {
-                onSetSelectionType(typeId)
-                notify(t('ctxRail.extra.selTypeNotify', { type: label }))
-              }}
-            >
-              <Icon name={icon} />
-            </button>
-          ))}
-          <button
-            type="button"
-            className={`context-pill-btn ${selectionMode !== 'replace' ? 'active' : ''}`}
-            title={t('ctxRail.extra.selModeNotify', { mode: selectionMode })}
-            aria-label={t('ctxRail.extra.selModeNotify', { mode: selectionMode })}
-            onClick={() => {
-              const modes: readonly SelectionCombineMode[] = [
-                'replace',
-                'add',
-                'subtract',
-                'intersect',
-                'xor',
-              ]
-              const next = modes[(modes.indexOf(selectionMode) + 1) % modes.length] ?? 'replace'
-              onSetSelectionMode(next)
-              notify(t('ctxRail.extra.selModeNotify', { mode: next }))
-            }}
-          >
-            {selectionMode === 'replace'
-              ? t('selectionBar.mode.new')
-              : selectionMode === 'add'
-                ? t('selectionBar.mode.add')
-                : selectionMode === 'subtract'
-                  ? t('selectionBar.mode.subtract')
-                  : selectionMode === 'intersect'
-                    ? t('selectionBar.mode.intersect')
-                    : 'Xor'}
-          </button>
+        <div
+          className="context-group"
+          role="group"
+          aria-label={t('selectionBar.quickActions')}
+        >
           <button
             type="button"
             className="context-btn"
@@ -1054,7 +997,11 @@ export function ContextActionRail({
         </div>
       ) : null}
 
-      <div className="context-group context-group-canvas">
+      <div
+        className="context-group context-group-canvas"
+        role="group"
+        aria-label={t('ctxRail.group.viewExport')}
+      >
         <button
           type="button"
           className={`context-btn ${prefs.showPixelGrid ? 'active' : ''}`}

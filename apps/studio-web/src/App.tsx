@@ -8,7 +8,6 @@ import { LocaleProvider } from './editor/localeContext'
 import {
   countUniqueColorsInDocument,
   flattenVisibleLayerTree,
-  flipWorkingBuffer,
   getAllLayerIdsBottomToTop,
   invertEditorSelection,
   pixelInsideDocument,
@@ -1401,12 +1400,20 @@ export default function App() {
       onChangeFrameDuration={changeFramesDuration}
       onTogglePlay={() => setIsPlaying((p) => !p)}
       onStepFrame={stepEditorFrame}
+      onionSkin={ws.prefs.onionSkin}
       onToggleOnion={() =>
         ws.setPrefs((p) => ({
           ...p,
           onionSkin: { ...p.onionSkin, enabled: !p.onionSkin.enabled },
         }))
       }
+      onUpdateOnionSkin={(patch) =>
+        ws.setPrefs((p) => ({
+          ...p,
+          onionSkin: { ...p.onionSkin, ...patch },
+        }))
+      }
+      onOpenAnimationModifiers={() => ws.openAdditionalTool('modifiers')}
       onSelectTag={handleSelectTag}
       onCreateFrameTag={handleCreateFrameTag}
       onUpdateFrameTag={handleUpdateFrameTag}
@@ -2047,6 +2054,10 @@ export default function App() {
             ws.setPresetsDialogOpen(true)
             ws.setMoreToolsOpen(false)
           }}
+          onOpenProjectProperties={() => {
+            ws.setProjectPropsOpen(true)
+            ws.setMoreToolsOpen(false)
+          }}
           onToggleTileset={() => {
             ws.setTilesetOpen((v) => !v)
             ws.setMoreToolsOpen(false)
@@ -2085,7 +2096,7 @@ export default function App() {
             onOpenLayoutSettings={() => {
               ws.setPanelsManagerOpen(false)
               setSettingsRequestedTab((prev) => ({
-                tab: 'general',
+                tab: 'workspace',
                 nonce: (prev?.nonce ?? 0) + 1,
               }))
               ws.setSettingsOpen(true)
@@ -2350,8 +2361,6 @@ export default function App() {
             shapeMode={ws.shapeMode}
             brushMode={ws.brushMode}
             ditherPattern={ws.ditherPattern}
-            selectionType={ws.selectionType}
-            selectionMode={ws.selectionMode}
             selection={ws.selection}
             bucketOptions={ws.bucketOptions}
             documentModel={documentModel}
@@ -2442,8 +2451,6 @@ export default function App() {
             onSetRotAngleDeg={ws.setRotAngleDeg}
             onUpdatePrefs={ws.setPrefs}
             onUpdateBucketOptions={ws.setBucketOptions}
-            onSetSelectionType={ws.setSelectionType}
-            onSetSelectionMode={ws.setSelectionMode}
             onUpdateSelection={ws.setSelection}
             onApplyCelOperation={applyCelOperation}
             onSelectAllLayerContent={handleSelectAllLayerContent}
@@ -2648,6 +2655,7 @@ export default function App() {
 
         <SecondaryToolsModalStack
           documentModel={documentModel}
+          artworkStats={artworkStats}
           snapshot={snapshot}
           width={width}
           height={height}
@@ -2700,6 +2708,13 @@ export default function App() {
           setPerspectiveGuides={ws.setPerspectiveGuides}
           presetsDialogOpen={ws.presetsDialogOpen}
           setPresetsDialogOpen={ws.setPresetsDialogOpen}
+          projectPropsOpen={ws.projectPropsOpen}
+          setProjectPropsOpen={ws.setProjectPropsOpen}
+          uniqueColorCount={uniqueColorCount}
+          syncedFileName={syncedFileName}
+          onConvertColorMode={handleConvertColorMode}
+          onSyncProjectFile={() => void handleSyncProjectFile()}
+          onSaveProjectCopy={handleSaveProjectCopy}
           toolPresets={ws.toolPresets}
           setToolPresets={ws.setToolPresets}
           customBrushes={ws.customBrushes}
@@ -2742,7 +2757,7 @@ export default function App() {
           handyJoystickOpen={ws.handyJoystickOpen}
           setHandyJoystickOpen={ws.setHandyJoystickOpen}
           onOpenJoystickConfigure={() => {
-            setSettingsRequestedTab((prev) => ({ tab: 'features', nonce: (prev?.nonce ?? 0) + 1 }))
+            setSettingsRequestedTab((prev) => ({ tab: 'input', nonce: (prev?.nonce ?? 0) + 1 }))
             ws.setSettingsOpen(true)
           }}
           tool={ws.tool}
@@ -2836,6 +2851,7 @@ export default function App() {
         onResetRotation={resetCanvasRotation}
         onSaveProjectCopy={handleSaveProjectCopy}
         onDismissQuotaError={() => setStorageQuotaError(null)}
+        onOpenResizeCanvas={() => ws.setResizeDialogOpen(true)}
       />
 
       <WorkspaceModals
@@ -2890,7 +2906,7 @@ export default function App() {
         }}
         onOpenSettingsKeyboard={() => {
           setShortcutsReferenceOpen(false)
-          setSettingsRequestedTab((prev) => ({ tab: 'keyboard', nonce: (prev?.nonce ?? 0) + 1 }))
+          setSettingsRequestedTab((prev) => ({ tab: 'shortcuts', nonce: (prev?.nonce ?? 0) + 1 }))
           ws.setSettingsOpen(true)
         }}
         onClose={() => setShortcutsReferenceOpen(false)}
@@ -2903,13 +2919,8 @@ export default function App() {
         customIcons={ws.customIcons}
         customUiFont={ws.customUiFont}
         downloadedThemes={ws.downloadedThemes}
-        colorMode={documentModel.colorMode}
-        uniqueColorCount={uniqueColorCount}
-        artworkTitle={documentModel.meta.title}
-        artworkStats={artworkStats}
         hasPersistedClipboard={hasPersistedClipboard}
         storageBackend={storageBackend}
-        syncedFileName={syncedFileName}
         timelapseStats={timelapseStats}
         driveConnectionState={driveConnectionState}
         driveConnectionReason={driveConnectionReason}
@@ -2921,11 +2932,6 @@ export default function App() {
           gestureOpen: ws.visiblePanels.gesture,
           paletteOpen: ws.visiblePanels.palette,
           layersOpen: ws.visiblePanels.timeline,
-          previewOpen: ws.previewOpen,
-          symmetryOpen: ws.symmetryOpen,
-          referenceOpen: ws.visiblePanels.reference,
-          contextOpen: ws.contextOpen,
-          handyJoystickOpen: ws.handyJoystickOpen,
         }}
         onUpdatePrefs={(patch) =>
           ws.setPrefs((curr) => patchWorkspaceProfileInPrefs(curr, ws.activeProfileId, patch))
@@ -2937,21 +2943,7 @@ export default function App() {
           if (key === 'gestureOpen') ws.setPanelVisible('gesture', value)
           else if (key === 'paletteOpen') ws.setPanelVisible('palette', value)
           else if (key === 'layersOpen') ws.setPanelVisible('timeline', value)
-          else if (key === 'previewOpen') ws.setPreviewOpen(value)
-          else if (key === 'symmetryOpen') ws.setSymmetryOpen(value)
-          else if (key === 'referenceOpen') ws.setPanelVisible('reference', value)
-          else if (key === 'contextOpen') ws.setContextOpen(value)
-          else if (key === 'handyJoystickOpen') ws.setHandyJoystickOpen(value)
         }}
-        onFlipCanvas={(dir) =>
-          applyCelOperation(
-            translate(uiLocale, dir === 'horizontal' ? 'ctxRail.move.flipH' : 'ctxRail.move.flipV'),
-            (w, doc) => flipWorkingBuffer(w, width, height, dir, doc.palette),
-          )
-        }
-        onConvertColorMode={handleConvertColorMode}
-        onSyncProjectFile={() => void handleSyncProjectFile()}
-        onSaveProjectCopy={handleSaveProjectCopy}
         onSignInDrive={() => void handleSignInDrive()}
         onReconnectDrive={() => void handleReconnectDrive()}
         onSwitchDriveAccount={() => void handleReconnectDrive({ switchAccount: true })}
@@ -2959,11 +2951,6 @@ export default function App() {
         onSyncDriveNow={() => void handleSyncDriveNow()}
         onClearPersistedClipboard={clearSavedClipboard}
         onClearTimelapseStorage={handleClearAllTimelapse}
-        onOpenResizeCanvas={() => ws.setResizeDialogOpen(true)}
-        onOpenGuidesGrids={() => ws.setGuidesDialogOpen(true)}
-        onOpenPostProcessing={() => {
-          ws.openAdditionalTool('post-processing')
-        }}
         onResetLayout={() => {
           ws.resetActiveProfileLayout()
           ws.setNoUiMode(false)

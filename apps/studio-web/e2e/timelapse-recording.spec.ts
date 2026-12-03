@@ -16,7 +16,7 @@ test('GAL-TLM-003: automatic .pxtl recording across strokes, persistence on relo
   // Export Studio should display the 3-frame recorded stream and download all 3 frames
   await page.getByTestId('export-studio').click()
   const exportModal = page.getByTestId('export-modal')
-  await exportModal.getByRole('button', { name: 'Project .pxlb' }).click()
+  await exportModal.getByRole('tab', { name: 'Project .pxlb' }).click()
   await expect(page.getByTestId('export-pxtl-meta')).toContainText('Recorded stream: 3 frames')
 
   const [multiDownload] = await Promise.all([
@@ -36,21 +36,21 @@ test('GAL-TLM-003: automatic .pxtl recording across strokes, persistence on relo
   // Save artwork and toggle automatic timelapse off temporarily so extra stroke is skipped, then re-enable
   await page.getByTestId('settings').click()
   const settingsDialog = page.getByTestId('settings-dialog')
-  await settingsDialog.getByRole('tab', { name: 'General' }).click()
+  await settingsDialog.getByTestId('settings-tab-storage').click()
   await expect(page.getByTestId('settings-timelapse-usage')).toContainText('3F')
   await page.getByTestId('settings-timelapse-recording').uncheck()
   await settingsDialog.getByRole('button', { name: 'Close settings' }).click()
 
   await clickPixel(page, 8, 8)
   await page.getByTestId('settings').click()
-  await settingsDialog.getByRole('tab', { name: 'General' }).click()
+  await settingsDialog.getByTestId('settings-tab-storage').click()
   await expect(page.getByTestId('settings-timelapse-usage')).toContainText('3F')
   await page.getByTestId('settings-timelapse-recording').check()
   await settingsDialog.getByRole('button', { name: 'Close settings' }).click()
 
   await clickPixel(page, 10, 10)
   await page.getByTestId('settings').click()
-  await settingsDialog.getByRole('tab', { name: 'General' }).click()
+  await settingsDialog.getByTestId('settings-tab-storage').click()
   await expect(page.getByTestId('settings-timelapse-usage')).toContainText('4F')
   await settingsDialog.getByRole('button', { name: 'Close settings' }).click()
 
@@ -79,7 +79,7 @@ test('GAL-TLM-003: automatic .pxtl recording across strokes, persistence on relo
   await expectPixel(page, 10, 10, RED)
 
   await page.getByTestId('export-studio').click()
-  await page.getByTestId('export-modal').getByRole('button', { name: 'Project .pxlb' }).click()
+  await page.getByTestId('export-modal').getByRole('tab', { name: 'Project .pxlb' }).click()
   await expect(page.getByTestId('export-pxtl-meta')).toContainText('No automatic frames stored yet')
 
   const [fallbackDownload] = await Promise.all([

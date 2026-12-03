@@ -73,6 +73,7 @@ export interface TopHudBarProps {
   readonly onOpenResizeDialog: () => void
   readonly onOpenGuidesDialog: () => void
   readonly onOpenPresetsDialog: () => void
+  readonly onOpenProjectProperties?: (() => void) | undefined
   readonly onToggleTileset: () => void
   readonly onToggleHandyJoystick: () => void
   readonly onApplyOutline: () => void
@@ -129,6 +130,7 @@ export function TopHudBar({
   onOpenResizeDialog,
   onOpenGuidesDialog,
   onOpenPresetsDialog,
+  onOpenProjectProperties,
   onToggleTileset,
   onToggleHandyJoystick,
   onApplyOutline,
@@ -473,153 +475,186 @@ export function TopHudBar({
               <Icon name="close" />
             </button>
           </header>
-          <div className="more-tools-grid">
-            <button type="button" onClick={() => onOpenAdditionalTool('color-adjustment')}>
-              <Icon name="adjust" />
-              <span>{t('hud.more.colorAdjust')}</span>
-            </button>
-            <button type="button" onClick={() => onOpenAdditionalTool('levels')}>
-              <Icon name="levels" />
-              <span>{t('hud.more.levels')}</span>
-            </button>
-            <button type="button" onClick={() => onOpenAdditionalTool('outline')}>
-              <Icon name="outline" />
-              <span>{t('hud.more.outlineFx')}</span>
-            </button>
-            <button type="button" onClick={() => onOpenAdditionalTool('color-replace')}>
-              <Icon name="fill" />
-              <span>{t('hud.more.replaceColor')}</span>
-            </button>
-            <button type="button" onClick={() => onOpenAdditionalTool('text')}>
-              <Icon name="text" />
-              <span>{t('hud.more.textTool')}</span>
-            </button>
-            <button type="button" onClick={() => onOpenAdditionalTool('anti-aliasing')}>
-              <Icon name="aa" />
-              <span>{t('hud.more.autoAa')}</span>
-            </button>
-            <button type="button" onClick={() => onOpenAdditionalTool('color-helper')}>
-              <Icon name="palette-load" />
-              <span>{t('hud.more.colorHelper')}</span>
-            </button>
-            <button type="button" onClick={() => onOpenAdditionalTool('color-remap')}>
-              <Icon name="remap" />
-              <span>{t('hud.more.colorRemap')}</span>
-            </button>
-            <button type="button" onClick={() => onOpenAdditionalTool('post-processing')}>
-              <Icon name="fx" />
-              <span>{t('hud.more.postFx')}</span>
-            </button>
-            <button type="button" onClick={() => onOpenAdditionalTool('modifiers')}>
-              <Icon name="film" />
-              <span>{t('hud.more.modifiers')}</span>
-            </button>
-            <button type="button" onClick={onOpenResizeDialog}>
-              <Icon name="resize" />
-              <span>{t('hud.more.resizeCanvas')}</span>
-            </button>
-            <button type="button" onClick={onOpenGuidesDialog}>
-              <Icon name="grid" />
-              <span>{t('hud.more.guidesGrids')}</span>
-            </button>
-            <button type="button" onClick={onOpenPresetsDialog}>
-              <Icon name="preset" />
-              <span>{t('hud.more.presetsBrush')}</span>
-            </button>
-            <button type="button" onClick={onToggleTileset}>
-              <Icon name="tiles" />
-              <span>{t('hud.more.tilesetPanel')}</span>
-            </button>
-            <button
-              type="button"
-              className={handyJoystickOpen ? 'active' : undefined}
-              onClick={onToggleHandyJoystick}
-            >
-              <Icon name="joystick" />
-              <span>{t('hud.more.handyJoystick')}</span>
-            </button>
-            <button type="button" onClick={onApplyOutline}>
-              <Icon name="outline" />
-              <span>{t('hud.more.quickOutline')}</span>
-            </button>
-            <button
-              type="button"
-              title={t('hud.more.quickReplaceTitle', {
-                from: previousColor.toUpperCase(),
-                to: activeColor.toUpperCase(),
-              })}
-              onClick={onColorReplace}
-            >
-              <Icon name="fill" />
-              <span>{t('hud.more.quickReplace')}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                onApplyCelOperation(t('hud.extra.flipCelH'), (w, doc) =>
-                  flipWorkingBuffer(
-                    w,
-                    width,
-                    height,
-                    'horizontal',
-                    doc.palette,
-                    selection?.rect ?? null,
-                  ),
-                )
-              }
-            >
-              <Icon name="flip-h" />
-              <span>{t('hud.more.flipH')}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                onApplyCelOperation(t('hud.extra.flipCelV'), (w, doc) =>
-                  flipWorkingBuffer(
-                    w,
-                    width,
-                    height,
-                    'vertical',
-                    doc.palette,
-                    selection?.rect ?? null,
-                  ),
-                )
-              }
-            >
-              <Icon name="flip-v" />
-              <span>{t('hud.more.flipV')}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                onApplyCelOperation(t('hud.extra.rotCel90'), (w, doc) =>
-                  rotateWorkingBuffer90(w, width, height, doc.palette),
-                )
-              }
-            >
-              <Icon name="rotate-cw" />
-              <span>{t('hud.more.rotate90')}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                onApplyCelOperation(
-                  t('hud.extra.clearCelOp'),
-                  (w, doc) => {
-                    clearSelectionInWorking(
-                      w,
-                      width,
-                      { x: 0, y: 0, width, height },
-                      doc.palette,
+          <div className="more-tools-sections">
+            <div className="more-tools-section" data-testid="more-tools-group-project">
+              <div className="more-tools-section-title">{t('hud.more.groupProject')}</div>
+              <div className="more-tools-grid">
+                {onOpenProjectProperties ? (
+                  <button
+                    type="button"
+                    data-testid="more-tools-project-props"
+                    onClick={onOpenProjectProperties}
+                  >
+                    <Icon name="sliders" />
+                    <span>{t('hud.more.projectProps')}</span>
+                  </button>
+                ) : null}
+                <button type="button" onClick={onOpenResizeDialog}>
+                  <Icon name="resize" />
+                  <span>{t('hud.more.resizeCanvas')}</span>
+                </button>
+                <button type="button" onClick={onOpenGuidesDialog}>
+                  <Icon name="grid" />
+                  <span>{t('hud.more.guidesGrids')}</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="more-tools-section" data-testid="more-tools-group-adjust">
+              <div className="more-tools-section-title">{t('hud.more.groupAdjust')}</div>
+              <div className="more-tools-grid">
+                <button type="button" onClick={() => onOpenAdditionalTool('color-adjustment')}>
+                  <Icon name="adjust" />
+                  <span>{t('hud.more.colorAdjust')}</span>
+                </button>
+                <button type="button" onClick={() => onOpenAdditionalTool('levels')}>
+                  <Icon name="levels" />
+                  <span>{t('hud.more.levels')}</span>
+                </button>
+                <button type="button" onClick={() => onOpenAdditionalTool('color-replace')}>
+                  <Icon name="fill" />
+                  <span>{t('hud.more.replaceColor')}</span>
+                </button>
+                <button type="button" onClick={() => onOpenAdditionalTool('color-helper')}>
+                  <Icon name="palette-load" />
+                  <span>{t('hud.more.colorHelper')}</span>
+                </button>
+                <button type="button" onClick={() => onOpenAdditionalTool('color-remap')}>
+                  <Icon name="remap" />
+                  <span>{t('hud.more.colorRemap')}</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="more-tools-section" data-testid="more-tools-group-effects">
+              <div className="more-tools-section-title">{t('hud.more.groupEffects')}</div>
+              <div className="more-tools-grid">
+                <button type="button" onClick={() => onOpenAdditionalTool('outline')}>
+                  <Icon name="outline" />
+                  <span>{t('hud.more.outlineFx')}</span>
+                </button>
+                <button type="button" onClick={() => onOpenAdditionalTool('text')}>
+                  <Icon name="text" />
+                  <span>{t('hud.more.textTool')}</span>
+                </button>
+                <button type="button" onClick={() => onOpenAdditionalTool('anti-aliasing')}>
+                  <Icon name="aa" />
+                  <span>{t('hud.more.autoAa')}</span>
+                </button>
+                <button type="button" onClick={() => onOpenAdditionalTool('post-processing')}>
+                  <Icon name="fx" />
+                  <span>{t('hud.more.postFx')}</span>
+                </button>
+                <button type="button" onClick={() => onOpenAdditionalTool('modifiers')}>
+                  <Icon name="film" />
+                  <span>{t('hud.more.modifiers')}</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="more-tools-section" data-testid="more-tools-group-actions">
+              <div className="more-tools-section-title">{t('hud.more.groupActions')}</div>
+              <div className="more-tools-grid">
+                <button type="button" onClick={onOpenPresetsDialog}>
+                  <Icon name="preset" />
+                  <span>{t('hud.more.presetsBrush')}</span>
+                </button>
+                <button type="button" onClick={onToggleTileset}>
+                  <Icon name="tiles" />
+                  <span>{t('hud.more.tilesetPanel')}</span>
+                </button>
+                <button
+                  type="button"
+                  className={handyJoystickOpen ? 'active' : undefined}
+                  onClick={onToggleHandyJoystick}
+                >
+                  <Icon name="joystick" />
+                  <span>{t('hud.more.handyJoystick')}</span>
+                </button>
+                <button type="button" onClick={onApplyOutline}>
+                  <Icon name="outline" />
+                  <span>{t('hud.more.quickOutline')}</span>
+                </button>
+                <button
+                  type="button"
+                  title={t('hud.more.quickReplaceTitle', {
+                    from: previousColor.toUpperCase(),
+                    to: activeColor.toUpperCase(),
+                  })}
+                  onClick={onColorReplace}
+                >
+                  <Icon name="fill" />
+                  <span>{t('hud.more.quickReplace')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onApplyCelOperation(t('hud.extra.flipCelH'), (w, doc) =>
+                      flipWorkingBuffer(
+                        w,
+                        width,
+                        height,
+                        'horizontal',
+                        doc.palette,
+                        selection?.rect ?? null,
+                      ),
                     )
-                  },
-                  { clearOffCanvas: true },
-                )
-              }
-            >
-              <Icon name="trash" />
-              <span>{t('hud.more.clearCel')}</span>
-            </button>
+                  }
+                >
+                  <Icon name="flip-h" />
+                  <span>{t('hud.more.flipH')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onApplyCelOperation(t('hud.extra.flipCelV'), (w, doc) =>
+                      flipWorkingBuffer(
+                        w,
+                        width,
+                        height,
+                        'vertical',
+                        doc.palette,
+                        selection?.rect ?? null,
+                      ),
+                    )
+                  }
+                >
+                  <Icon name="flip-v" />
+                  <span>{t('hud.more.flipV')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onApplyCelOperation(t('hud.extra.rotCel90'), (w, doc) =>
+                      rotateWorkingBuffer90(w, width, height, doc.palette),
+                    )
+                  }
+                >
+                  <Icon name="rotate-cw" />
+                  <span>{t('hud.more.rotate90')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onApplyCelOperation(
+                      t('hud.extra.clearCelOp'),
+                      (w, doc) => {
+                        clearSelectionInWorking(
+                          w,
+                          width,
+                          { x: 0, y: 0, width, height },
+                          doc.palette,
+                        )
+                      },
+                      { clearOffCanvas: true },
+                    )
+                  }
+                >
+                  <Icon name="trash" />
+                  <span>{t('hud.more.clearCel')}</span>
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       ) : null}

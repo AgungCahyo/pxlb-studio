@@ -153,7 +153,7 @@ test('zooming anchors at the cursor and keeps drawing pixel-accurate across zoom
 
   // Switch to 100% preset and verify wheel zoom smoothly leaves 100%
   await page.getByTestId('zoom-value').click()
-  await page.getByRole('button', { name: '100%' }).click()
+  await page.getByRole('menuitem', { name: '100%' }).click()
   await expect.poll(() => zoomPercent(page)).toBe(100)
 
   const targetBefore = await pixelCenter(page, 4, 4)
@@ -647,6 +647,7 @@ test.describe('expectation interface shell', () => {
     await page.getByRole('button', { name: 'Hide symmetry' }).click()
     await expect(page.getByTestId('symmetry-panel')).toBeHidden()
 
+    await page.getByTestId('workspace-panels-btn').click()
     await page.getByTestId('panel-vis-reference').click()
     await expect(page.getByTestId('reference-window')).toBeVisible()
     await expect(page.getByText('No reference images yet.')).toBeVisible()
@@ -666,18 +667,19 @@ test.describe('expectation interface shell', () => {
     await page.getByTestId('toggle-layers').click()
     await expect(page.getByTestId('layer-row-0')).toBeHidden()
 
-    await page.getByTestId('settings').click()
-    await page.getByRole('checkbox', { name: 'Contextual menu' }).uncheck()
+    await page.getByTestId('workspace-panels-btn').click()
+    await page.getByTestId('view-toggle-context').click()
     await expect(page.getByTestId('contextual-menu')).toBeHidden()
-    await page.getByRole('button', { name: 'Close settings' }).click()
+    await page.getByTestId('workspace-panel-manager-close').click()
 
     // Expanding layers panel while contextual menu is hidden must not be blocked by corner toggles
     await page.getByTestId('toggle-layers').click()
     await expect(page.getByTestId('layer-row-0')).toBeVisible()
 
-    await page.getByTestId('settings').click()
-    await page.getByRole('checkbox', { name: 'Contextual menu' }).check()
+    await page.getByTestId('workspace-panels-btn').click()
+    await page.getByTestId('view-toggle-context').click()
     await expect(page.getByTestId('contextual-menu')).toBeVisible()
+    await page.getByTestId('workspace-panel-manager-close').click()
   })
 
   test('layer panel expands vertically via resize handle on short and tablet viewports', async ({ page }) => {
@@ -1103,9 +1105,9 @@ test.describe('expectation interface shell', () => {
     const layers = page.getByTestId('layers-panel')
     await expect(layers).toHaveAttribute('data-dock-position', 'bottom')
 
-    // Switch to Left dock via Settings -> General -> Layer panel position
+    // Switch to Left dock via Settings -> Workspace -> Layer panel position
     await page.getByTestId('settings').click()
-    await page.getByRole('tab', { name: 'General' }).click()
+    await page.getByTestId('settings-tab-workspace').click()
     await expect(page.getByTestId('settings-layer-panel-position')).toHaveValue('bottom')
     await page.getByTestId('settings-layer-panel-position').selectOption('left')
     await page.getByRole('button', { name: 'Close settings' }).click()
@@ -1157,9 +1159,9 @@ test.describe('expectation interface shell', () => {
     await expectPixel(page, 4, 4, RED)
     await expectPixel(page, 6, 4, RED)
 
-    // Switch to Right dock via Settings -> General
+    // Switch to Right dock via Settings -> Workspace
     await page.getByTestId('settings').click()
-    await page.getByRole('tab', { name: 'General' }).click()
+    await page.getByTestId('settings-tab-workspace').click()
     await page.getByTestId('settings-layer-panel-position').selectOption('right')
     await page.getByRole('button', { name: 'Close settings' }).click()
 
@@ -1185,7 +1187,7 @@ test.describe('expectation interface shell', () => {
       await page.setViewportSize(vp)
       for (const pos of ['left', 'right'] as const) {
         await page.getByTestId('settings').click()
-        await page.getByRole('tab', { name: 'General' }).click()
+        await page.getByTestId('settings-tab-workspace').click()
         await page.getByTestId('settings-layer-panel-position').selectOption(pos)
         await page.getByRole('button', { name: 'Close settings' }).click()
         await expect(page.getByTestId('layers-panel')).toHaveAttribute('data-dock-position', pos)
@@ -1226,7 +1228,7 @@ test.describe('expectation interface shell', () => {
     // Reset workspace layout restores Bottom dock position
     await page.setViewportSize({ width: 1280, height: 800 })
     await page.getByTestId('settings').click()
-    await page.getByRole('tab', { name: 'Canvas' }).click()
+    await page.getByTestId('settings-tab-workspace').click()
     await page.getByRole('button', { name: 'Reset workspace layout' }).click()
     await expect(page.getByTestId('layers-panel')).toHaveAttribute('data-dock-position', 'bottom')
   })
@@ -1246,9 +1248,9 @@ test.describe('expectation interface shell', () => {
     await expect(page.getByTestId('cel-cell-0-0')).toBeVisible()
     await expect(page.getByTestId('layer-thumb-0')).toHaveCount(0)
 
-    // Enable Layer-only panel in Settings -> General (while Layer panel position is Bottom)
+    // Enable Layer-only panel in Settings -> Workspace (while Layer panel position is Bottom)
     await page.getByTestId('settings').click()
-    await page.getByRole('tab', { name: 'General' }).click()
+    await page.getByTestId('settings-tab-workspace').click()
     await page.getByTestId('settings-layer-only-panel').check()
     await page.getByRole('button', { name: 'Close settings' }).click()
 
@@ -1306,7 +1308,7 @@ test.describe('expectation interface shell', () => {
 
     // Explicit Left position is respected while Layer-only mode stays active
     await page.getByTestId('settings').click()
-    await page.getByRole('tab', { name: 'General' }).click()
+    await page.getByTestId('settings-tab-workspace').click()
     await page.getByTestId('settings-layer-panel-position').selectOption('left')
     await page.getByRole('button', { name: 'Close settings' }).click()
     await expect(layers).toHaveAttribute('data-dock-position', 'left')
@@ -1350,7 +1352,7 @@ test.describe('expectation interface shell', () => {
     // Reset workspace layout disables Layer-only mode and restores Bottom timeline
     await page.setViewportSize({ width: 1280, height: 800 })
     await page.getByTestId('settings').click()
-    await page.getByRole('tab', { name: 'Canvas' }).click()
+    await page.getByTestId('settings-tab-workspace').click()
     await page.getByRole('button', { name: 'Reset workspace layout' }).click()
     await expect(layers).toHaveAttribute('data-layer-only', 'false')
     await expect(layers).toHaveAttribute('data-dock-position', 'bottom')
@@ -1367,9 +1369,9 @@ test.describe('expectation interface shell', () => {
     await page.getByTestId('tool-line').click()
     await page.getByTestId('active-color').fill('#e5484d')
 
-    // Verify Hold Quick Shape toggle is enabled by default in Settings -> Drawing
+    // Verify Hold Quick Shape toggle is enabled by default in Settings -> Input & Tools
     await page.getByTestId('settings').click()
-    await page.getByRole('tab', { name: 'Drawing' }).click()
+    await page.getByTestId('settings-tab-input').click()
     await expect(page.getByTestId('settings-quick-shape-line')).toBeChecked()
     await page.getByRole('button', { name: 'Close settings' }).click()
 
@@ -1429,9 +1431,9 @@ test.describe('expectation interface shell', () => {
     await expectPixel(page, 14, 10, [229, 72, 77, 255])
     await expectPixel(page, 10, 16, [229, 72, 77, 255])
 
-    // Disabling Hold Quick Shape on Line tool in Settings -> Drawing prevents Poly-line promotion
+    // Disabling Hold Quick Shape on Line tool in Settings -> Input & Tools prevents Poly-line promotion
     await page.getByTestId('settings').click()
-    await page.getByRole('tab', { name: 'Drawing' }).click()
+    await page.getByTestId('settings-tab-input').click()
     await page.getByTestId('settings-quick-shape-line').uncheck()
     await page.getByRole('button', { name: 'Close settings' }).click()
 
@@ -1457,7 +1459,7 @@ test.describe('expectation interface shell', () => {
 
     // Open Settings -> Keyboard tab and verify default bindings + search filter
     await page.getByTestId('settings').click()
-    await page.getByTestId('settings-tab-keyboard').click()
+    await page.getByTestId('settings-tab-shortcuts').click()
     await expect(page.getByTestId('settings-keyboard-panel')).toBeVisible()
     await expect(page.getByTestId('shortcut-bind-tool-brush')).toHaveText('B')
     await expect(page.getByTestId('shortcut-bind-tool-eraser')).toHaveText('E')
@@ -1518,7 +1520,7 @@ test.describe('expectation interface shell', () => {
     await expect(page.getByTestId('tool-brush')).toHaveAttribute('aria-pressed', 'true')
 
     await page.getByTestId('settings').click()
-    await page.getByTestId('settings-tab-keyboard').click()
+    await page.getByTestId('settings-tab-shortcuts').click()
     await expect(page.getByTestId('shortcut-bind-tool-brush')).toHaveText('E')
     await expect(page.getByTestId('shortcut-bind-tool-eraser')).toHaveText('Unassigned')
     await expect(page.getByTestId('shortcut-bind-tool-line')).toHaveText('Unassigned')
@@ -1556,9 +1558,9 @@ test.describe('expectation interface shell', () => {
       framesCol: document.querySelector('.frames-column')!.getBoundingClientRect(),
     }))
 
-    // Enable Expanded width timeline in Settings -> General
+    // Enable Expanded width timeline in Settings -> Workspace
     await page.getByTestId('settings').click()
-    await page.getByRole('tab', { name: 'General' }).click()
+    await page.getByTestId('settings-tab-workspace').click()
     const expandedCheckbox = page.getByTestId('settings-expanded-width-timeline')
     await expect(expandedCheckbox).toBeEnabled()
     await expect(expandedCheckbox).not.toBeChecked()
@@ -1616,7 +1618,7 @@ test.describe('expectation interface shell', () => {
 
     // Bottom-only enforcement: disabled when switched to Left dock, re-enabled on Bottom
     await page.getByTestId('settings').click()
-    await page.getByRole('tab', { name: 'General' }).click()
+    await page.getByTestId('settings-tab-workspace').click()
     await page.getByTestId('settings-layer-panel-position').selectOption('left')
     await expect(expandedCheckbox).toBeDisabled()
     await page.getByRole('button', { name: 'Close settings' }).click()
@@ -1624,7 +1626,7 @@ test.describe('expectation interface shell', () => {
     await expect(layers).toHaveAttribute('data-expanded-width', 'false')
 
     await page.getByTestId('settings').click()
-    await page.getByRole('tab', { name: 'General' }).click()
+    await page.getByTestId('settings-tab-workspace').click()
     await page.getByTestId('settings-layer-panel-position').selectOption('bottom')
     await expect(expandedCheckbox).toBeEnabled()
     await expect(expandedCheckbox).toBeChecked()
@@ -1675,7 +1677,7 @@ test.describe('expectation interface shell', () => {
     // Reset workspace layout disables Expanded width timeline mode
     await page.setViewportSize({ width: 1280, height: 800 })
     await page.getByTestId('settings').click()
-    await page.getByRole('tab', { name: 'Canvas' }).click()
+    await page.getByTestId('settings-tab-workspace').click()
     await page.getByRole('button', { name: 'Reset workspace layout' }).click()
     await expect(layers).toHaveAttribute('data-expanded-width', 'false')
     const resetLayersBox = await layers.boundingBox()
@@ -1788,9 +1790,9 @@ test.describe('expectation interface shell', () => {
     await expect(page.getByTestId('tileset-tile-0')).toContainText('#1')
     await expect(page.getByTestId('tileset-tile-0')).toHaveAttribute('title', /^Tile #1\b/)
 
-    // 3. Toggle Indices start at 0 in Settings -> General
+    // 3. Toggle Indices start at 0 in Settings -> Appearance
     await page.getByTestId('settings').click()
-    await page.getByTestId('settings-tab-general').click()
+    await page.getByTestId('settings-tab-appearance').click()
     const zeroIndexToggle = page.getByTestId('settings-indices-start-at-zero')
     await expect(zeroIndexToggle).not.toBeChecked()
     await zeroIndexToggle.check()
@@ -1827,7 +1829,7 @@ test.describe('expectation interface shell', () => {
 
     // 6. Toggle back off -> reverts cleanly to 1-based indexing
     await page.getByTestId('settings').click()
-    await page.getByTestId('settings-tab-general').click()
+    await page.getByTestId('settings-tab-appearance').click()
     await expect(page.getByTestId('settings-indices-start-at-zero')).toBeChecked()
     await page.getByTestId('settings-indices-start-at-zero').uncheck()
     await page.getByRole('button', { name: 'Close settings' }).click()
@@ -2560,10 +2562,9 @@ test.describe('expectation interface shell', () => {
     await expectPixel(page, 2, 2, RED)
     await expectPixel(page, 2, 6, RED)
 
-    // 2. Open Settings -> General -> Stats and verify stroke count + live time spent increment
-    await page.getByTestId('settings').click()
-    await page.getByTestId('settings-tab-general').click()
-    await page.getByTestId('settings-open-stats').click()
+    // 2. Open More Tools -> Project Properties and verify stroke count + live time spent increment
+    await page.getByTestId('additional-tools').click()
+    await page.getByTestId('more-tools-project-props').click()
 
     const statsPanel = page.getByTestId('artwork-stats-panel')
     await expect(statsPanel).toBeVisible()
@@ -2583,9 +2584,8 @@ test.describe('expectation interface shell', () => {
       )
       .toBeGreaterThanOrEqual(1)
 
-    await page.getByTestId('stats-back-btn').click()
+    await page.getByRole('button', { name: 'Close project properties' }).click()
     await expect(statsPanel).toHaveCount(0)
-    await page.getByRole('button', { name: 'Close settings' }).click()
 
     // 3. Undo once and Redo once — strokeCount must remain cumulative (2) while undo/redo increment
     await page.getByTestId('undo').click()
@@ -2593,19 +2593,18 @@ test.describe('expectation interface shell', () => {
     await page.getByTestId('redo').click()
     await expectPixel(page, 2, 6, RED)
 
-    await page.getByTestId('settings').click()
-    await page.getByTestId('settings-tab-general').click()
-    await page.getByTestId('settings-open-stats').click()
+    await page.getByTestId('additional-tools').click()
+    await page.getByTestId('more-tools-project-props').click()
     await expect(page.getByTestId('stats-stroke-count')).toHaveText('2')
     await expect(page.getByTestId('stats-undo-count')).toHaveText('1')
     await expect(page.getByTestId('stats-redo-count')).toHaveText('1')
-    await page.getByRole('button', { name: 'Close settings' }).click()
+    await page.getByRole('button', { name: 'Close project properties' }).click()
 
     // 4. Export native .px binary and verify stats roundtrip upon re-import into a fresh canvas
     await page.getByTestId('export-studio').click()
     const exportModal = page.getByTestId('export-modal')
     await expect(exportModal).toBeVisible()
-    await exportModal.getByRole('button', { name: 'Project .pxlb' }).click()
+    await exportModal.getByRole('tab', { name: 'Project .pxlb' }).click()
     const [pxDownload] = await Promise.all([
       page.waitForEvent('download'),
       page.getByTestId('export-px-btn').click(),
@@ -2626,9 +2625,8 @@ test.describe('expectation interface shell', () => {
     await expect(page.getByTestId('gallery-overlay')).toHaveCount(0)
 
     // Verify Gallery persistence preserved stats
-    await page.getByTestId('settings').click()
-    await page.getByTestId('settings-tab-general').click()
-    await page.getByTestId('settings-open-stats').click()
+    await page.getByTestId('additional-tools').click()
+    await page.getByTestId('more-tools-project-props').click()
     await expect(page.getByTestId('stats-stroke-count')).toHaveText('2')
     await expect(page.getByTestId('stats-undo-count')).toHaveText('1')
     await expect(page.getByTestId('stats-redo-count')).toHaveText('1')
@@ -2636,7 +2634,7 @@ test.describe('expectation interface shell', () => {
       ((await page.getByTestId('stats-time-spent').getAttribute('title')) ?? '0').split(' ')[0],
     )
     expect(persistedSeconds).toBeGreaterThanOrEqual(1)
-    await page.getByRole('button', { name: 'Close settings' }).click()
+    await page.getByRole('button', { name: 'Close project properties' }).click()
 
     // 5. Create a fresh blank document (confirming stats reset to 0), then re-import the downloaded .px binary via Export Studio
     await page.getByTestId('new-document').click()
@@ -2644,7 +2642,7 @@ test.describe('expectation interface shell', () => {
     await expectPixel(page, 2, 2, PAPER)
 
     await page.getByTestId('export-studio').click()
-    await page.getByTestId('export-modal').getByRole('button', { name: 'Project .pxlb' }).click()
+    await page.getByTestId('export-modal').getByRole('tab', { name: 'Project .pxlb' }).click()
     await page.getByTestId('import-project-input').setInputFiles({
       name: 'roundtrip-stats.px',
       mimeType: 'application/octet-stream',
@@ -2654,9 +2652,8 @@ test.describe('expectation interface shell', () => {
     await expectPixel(page, 2, 2, RED)
     await expectPixel(page, 2, 6, RED)
 
-    await page.getByTestId('settings').click()
-    await page.getByTestId('settings-tab-general').click()
-    await page.getByTestId('settings-open-stats').click()
+    await page.getByTestId('additional-tools').click()
+    await page.getByTestId('more-tools-project-props').click()
     await expect(page.getByTestId('stats-stroke-count')).toHaveText('2')
     await expect(page.getByTestId('stats-undo-count')).toHaveText('1')
     await expect(page.getByTestId('stats-redo-count')).toHaveText('1')
@@ -2681,8 +2678,7 @@ test.describe('expectation interface shell', () => {
     await expect(page.locator('[data-testid^="joystick-action-"]')).toHaveCount(6)
 
     await page.getByTestId('settings').click()
-    await page.getByTestId('settings-tab-features').click()
-    await expect(page.getByTestId('settings-handy-joystick')).toBeChecked()
+    await page.getByTestId('settings-tab-input').click()
     await expect(page.getByTestId('joystick-slot-config')).toBeVisible()
     await expect(page.getByTestId('joystick-slot-0')).toHaveValue('undo')
     await page.getByTestId('joystick-slot-0').selectOption('brush')
@@ -2697,9 +2693,10 @@ test.describe('expectation interface shell', () => {
 
     await page.reload()
     await expect(page.getByTestId('editor-canvas')).toBeVisible()
+    await page.getByTestId('additional-tools').click()
+    await page.getByText('Handy Joystick').click()
     await page.getByTestId('settings').click()
-    await page.getByTestId('settings-tab-features').click()
-    await page.getByTestId('settings-handy-joystick').check()
+    await page.getByTestId('settings-tab-input').click()
     await expect(page.getByTestId('joystick-slot-0')).toHaveValue('brush')
     await expect(page.getByTestId('joystick-slot-5')).toHaveValue('')
     await page.getByTestId('joystick-slots-reset').click()
@@ -2725,8 +2722,7 @@ test.describe('expectation interface shell', () => {
     await expect(page.getByTestId('tool-brush')).toHaveAttribute('aria-pressed', 'true')
 
     await page.getByTestId('settings').click()
-    await page.getByTestId('settings-tab-features').click()
-    await page.getByTestId('settings-handy-joystick').check()
+    await page.getByTestId('settings-tab-input').click()
     await page.getByTestId('joystick-slot-0').selectOption('eraser')
     await page.getByTestId('joystick-reset-after-0').check()
     await expect(page.getByTestId('joystick-reset-after-0')).toBeChecked()
@@ -2746,7 +2742,7 @@ test.describe('expectation interface shell', () => {
     await expect(page.getByTestId('tool-brush')).toHaveAttribute('aria-pressed', 'true')
 
     await page.getByTestId('settings').click()
-    await page.getByTestId('settings-tab-features').click()
+    await page.getByTestId('settings-tab-input').click()
     await page.getByTestId('joystick-reset-after-0').uncheck()
     await page.getByRole('button', { name: 'Close settings' }).click()
     await page.mouse.move(ax, ay)
@@ -2784,7 +2780,7 @@ test.describe('expectation interface shell', () => {
     await openEditor(page)
 
     await page.getByTestId('settings').click()
-    await page.getByTestId('settings-tab-general').click()
+    await page.getByTestId('settings-tab-storage').click()
     await page.getByTestId('settings-auto-backup').check()
     await page.getByTestId('settings-backup-interval').selectOption('1')
     await page.getByTestId('settings-backup-count').selectOption('2')
@@ -2899,7 +2895,7 @@ test.describe('expectation interface shell', () => {
 
     await page.getByTestId('export-studio').click()
     const exportModal = page.getByTestId('export-modal')
-    await exportModal.getByRole('button', { name: 'Project .pxlb' }).click()
+    await exportModal.getByRole('tab', { name: 'Project .pxlb' }).click()
     const [download] = await Promise.all([
       page.waitForEvent('download'),
       page.getByTestId('export-pxtl-btn').click(),
@@ -3474,9 +3470,10 @@ test.describe('expectation interface shell', () => {
     await page.getByTestId('three-mode-extruded').click()
     await expect(page.getByTestId('three-bevel-level-double')).toHaveClass(/active/)
 
-    // 3. Switch to Character mode: side panel auto-opens with contextual Part Inspector
+    // 3. Switch to Character mode: side panel auto-opens with contextual Part Inspector and collapsible Layer Overrides
     await page.getByTestId('three-workflow-character').click()
     await expect(page.getByTestId('three-side-panel')).toBeVisible()
+    await page.getByTestId('three-char-layer-overrides-toggle').click()
     await expect(page.getByTestId('three-roles-panel')).toBeVisible()
 
     const firstRoleSelect = page.locator('[data-testid^="three-role-select-"]').first()
@@ -3497,6 +3494,7 @@ test.describe('expectation interface shell', () => {
 
     // Re-entering Character preserves the customized layer role
     await page.getByTestId('three-workflow-character').click()
+    await page.getByTestId('three-char-layer-overrides-toggle').click()
     await expect(page.locator('[data-testid^="three-role-select-"]').first()).toHaveValue(
       'surface-detail',
     )

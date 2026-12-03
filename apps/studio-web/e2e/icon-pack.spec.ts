@@ -170,7 +170,8 @@ test('UIW-THM-005: custom icon pack supports image file upload, ZIP/folder impor
 }) => {
   await openEditor(page)
   await page.getByTestId('settings').click()
-  await page.getByTestId('settings-tab-general').click()
+  await page.getByTestId('settings-tab-appearance').click()
+  await page.getByTestId('settings-custom-assets-toggle').click()
 
   await expect(page.getByTestId('settings-icon-pack')).toHaveValue('default')
 
@@ -267,7 +268,13 @@ test('UIW-THM-005: custom icon pack supports image file upload, ZIP/folder impor
   // Mobile layout check with Settings icon pack toolbar
   await page.setViewportSize({ width: 390, height: 844 })
   await page.getByTestId('settings').click()
-  await page.getByTestId('settings-tab-general').click()
+  await page.getByTestId('settings-tab-appearance').click()
+  await page.getByTestId('settings-custom-assets-toggle').click()
+  await expect(page.getByTestId('icon-pack-import-zip')).toBeVisible()
+  // Regression check: collapsing Custom Icons & Font must still work when mode is custom
+  await page.getByTestId('settings-custom-assets-toggle').click()
+  await expect(page.getByTestId('settings-custom-assets-panel')).toHaveCount(0)
+  await page.getByTestId('settings-custom-assets-toggle').click()
   await expect(page.getByTestId('icon-pack-import-zip')).toBeVisible()
   const mobileOverflow = await page.evaluate(
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,

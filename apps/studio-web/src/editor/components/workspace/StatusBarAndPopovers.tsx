@@ -21,6 +21,7 @@ export interface StatusBarAndPopoversProps {
   readonly onResetRotation: () => void
   readonly onSaveProjectCopy: () => void
   readonly onDismissQuotaError: () => void
+  readonly onOpenResizeCanvas?: (() => void) | undefined
 }
 
 export function StatusBarAndPopovers({
@@ -41,6 +42,7 @@ export function StatusBarAndPopovers({
   onResetRotation,
   onSaveProjectCopy,
   onDismissQuotaError,
+  onOpenResizeCanvas,
 }: StatusBarAndPopoversProps) {
   const t = useStudioText()
   const zoomPopoverRef = useRef<HTMLDivElement | null>(null)
@@ -56,9 +58,16 @@ export function StatusBarAndPopovers({
   return (
     <>
       <footer className="statusbar">
-        <span data-testid="status-size" className="tabular">
+        <button
+          type="button"
+          className="status-action-btn tabular"
+          data-testid="status-size"
+          title={t('status.canvasResizeTitle', { w: width, h: height })}
+          aria-label={t('status.canvasResizeTitle', { w: width, h: height })}
+          onClick={() => onOpenResizeCanvas?.()}
+        >
           {t('status.canvas')} {width} × {height}
-        </span>
+        </button>
         <span data-testid="status-pointer" className="tabular">
           {t('status.pointer')} {pointerLabel}
         </span>

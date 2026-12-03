@@ -477,6 +477,7 @@ export function useToolAndWorkspaceState() {
   const [resizeDialogOpen, setResizeDialogOpen] = useState(false)
   const [guidesDialogOpen, setGuidesDialogOpen] = useState(false)
   const [presetsDialogOpen, setPresetsDialogOpen] = useState(false)
+  const [projectPropsOpen, setProjectPropsOpen] = useState(false)
   const [tilesetOpen, setTilesetOpen] = useState(false)
   const [handyJoystickOpen, setHandyJoystickOpen] = useState(false)
 
@@ -853,6 +854,8 @@ export function useToolAndWorkspaceState() {
     setGuidesDialogOpen,
     presetsDialogOpen,
     setPresetsDialogOpen,
+    projectPropsOpen,
+    setProjectPropsOpen,
     tilesetOpen,
     setTilesetOpen,
     handyJoystickOpen,
