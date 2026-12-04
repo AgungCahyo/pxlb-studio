@@ -2846,7 +2846,7 @@ test.describe('expectation interface shell', () => {
     await expect(page.getByTestId('status-size')).toContainText('CANVAS 600 × 600')
 
     await page.getByTestId('additional-tools').click()
-    await page.getByRole('button', { name: 'Resize Canvas' }).click()
+    await page.getByRole('button', { name: 'Resize Canvas', exact: true }).click()
     await expect(page.getByTestId('canvas-resize-dialog')).toBeVisible()
     await page.getByTestId('resize-width').fill(String(maxEdge + 40))
     await expect(page.getByTestId('resize-limit-error')).toBeVisible()
@@ -3377,6 +3377,7 @@ test.describe('expectation interface shell', () => {
     await expect(page.getByTestId('three-mode-inflate')).toHaveClass(/active/)
     await expect(page.getByTestId('three-bevel-controls')).toHaveCount(0)
     await expect.poll(readTriCount).toBeGreaterThan(200)
+    const inflateTris = await readTriCount()
 
     // Switch curve to dome
     await page.getByTestId('three-inflate-curve-dome').click()
@@ -3385,10 +3386,14 @@ test.describe('expectation interface shell', () => {
     // 2. Lathe 360° revolve generator
     await page.getByTestId('three-mode-lathe').click()
     await expect(page.getByTestId('three-mode-lathe')).toHaveClass(/active/)
+    await expect.poll(readTriCount).not.toBe(inflateTris)
     await expect.poll(readTriCount).toBeGreaterThan(200)
+    const latheTris = await readTriCount()
 
     // 3. Progressive-disclosure Parts drawer for non-destructive semantic layer roles
     await page.getByTestId('three-mode-inflate').click()
+    await expect(page.getByTestId('three-mode-inflate')).toHaveClass(/active/)
+    await expect.poll(readTriCount).not.toBe(latheTris)
     await expect.poll(readTriCount).toBeGreaterThan(200)
     const domeTris = await readTriCount()
     await page.getByTestId('three-roles-toggle').click()

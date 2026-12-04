@@ -62,14 +62,14 @@ test.describe('numeric draft entry', () => {
   test('resize replaces 8 with 16 or 32 and refuses an unfinished value', async ({ page }) => {
     await openEditor(page)
     await page.getByTestId('additional-tools').click()
-    await page.getByRole('button', { name: 'Resize Canvas' }).click()
+    await page.getByRole('button', { name: 'Resize Canvas', exact: true }).click()
     await page.getByTestId('resize-width').fill('8')
     await page.getByTestId('resize-height').fill('8')
     await page.getByTestId('resize-apply').click()
     await expect(page.getByTestId('status-size')).toContainText('CANVAS 8 × 8')
 
     await page.getByTestId('additional-tools').click()
-    await page.getByRole('button', { name: 'Resize Canvas' }).click()
+    await page.getByRole('button', { name: 'Resize Canvas', exact: true }).click()
     const width = await replaceField(page, 'resize-width', '1')
     await expect(width).toHaveValue('1')
     await page.keyboard.type('6')
@@ -78,7 +78,7 @@ test.describe('numeric draft entry', () => {
     await expect(page.getByTestId('status-size')).toContainText('CANVAS 16 × 8')
 
     await page.getByTestId('additional-tools').click()
-    await page.getByRole('button', { name: 'Resize Canvas' }).click()
+    await page.getByRole('button', { name: 'Resize Canvas', exact: true }).click()
     await replaceField(page, 'resize-width', '32')
     await page.getByTestId('resize-width').blur()
     await expect(page.getByTestId('status-size')).toContainText('CANVAS 16 × 8')
@@ -86,7 +86,7 @@ test.describe('numeric draft entry', () => {
     await expect(page.getByTestId('status-size')).toContainText('CANVAS 32 × 8')
 
     await page.getByTestId('additional-tools').click()
-    await page.getByRole('button', { name: 'Resize Canvas' }).click()
+    await page.getByRole('button', { name: 'Resize Canvas', exact: true }).click()
     await page.getByTestId('resize-width').fill('3')
     await page.getByTestId('resize-width').blur()
     await expect(page.getByTestId('resize-width')).toHaveAttribute('data-numeric-error', 'Minimum is 8')

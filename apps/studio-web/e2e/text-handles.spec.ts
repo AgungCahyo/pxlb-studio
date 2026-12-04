@@ -104,11 +104,12 @@ test('document movement stays on the same pixel at two zoom levels', async ({ pa
   await openEditor(page)
   await openText(page)
   await placeText(page, 6, 10)
+  await parkToolDialog(page, 'Text')
   const xField = page.getByLabel('Text position X')
 
   for (const preset of ['800%', '400%']) {
     await page.getByTestId('zoom-value').click()
-    await page.getByRole('button', { name: preset, exact: true }).click()
+    await page.getByRole('menuitem', { name: preset, exact: true }).click()
     await expect.poll(() => zoomPercent(page)).toBe(Number(preset.replace('%', '')))
     const start = Number(await xField.inputValue())
     const yStart = Number(await page.getByLabel('Text position Y').inputValue())
@@ -271,6 +272,7 @@ test.describe('touch', () => {
   test('a touch drag moves the text selection', async ({ page }) => {
     await openEditor(page)
     await openText(page)
+    await parkToolDialog(page, 'Text')
     const xField = page.getByLabel('Text position X')
     const startX = Number(await xField.inputValue())
     const selection = page.getByTestId('text-selection')

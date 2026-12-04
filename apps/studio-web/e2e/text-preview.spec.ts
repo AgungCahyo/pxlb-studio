@@ -114,7 +114,7 @@ test('text preview pixels match stamped canvas pixels across indexed8 and rgba8 
 
   // Zoom to 400% and verify bounding box matches editor-canvas before stamping
   await page.getByTestId('zoom-value').click()
-  await page.getByRole('button', { name: '400%', exact: true }).click()
+  await page.getByRole('menuitem', { name: '400%', exact: true }).click()
   const previewBox = await page.getByTestId('text-preview').boundingBox()
   const editorBox = await page.getByTestId('editor-canvas').boundingBox()
   expect(previewBox).not.toBeNull()

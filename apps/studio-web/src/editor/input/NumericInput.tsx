@@ -16,6 +16,8 @@ export interface NumericInputProps extends NativeInputProps {
   readonly commitOnValidChange?: boolean
   /** Called only with a value that already satisfies the constraints. */
   readonly onCommit: (value: number) => void
+  /** Optional raw-draft listener invoked as the user types or reverts on Escape. */
+  readonly onRawChange?: (raw: string) => void
 }
 
 export function NumericInput({
@@ -26,6 +28,7 @@ export function NumericInput({
   step = 1,
   commitOnValidChange = false,
   onCommit,
+  onRawChange,
   className,
   title,
   onBlur,
@@ -85,6 +88,7 @@ export function NumericInput({
         event.stopPropagation()
         setDraft(String(value))
         setError(null)
+        onRawChange?.(String(value))
       }
       return
     }
@@ -119,6 +123,7 @@ export function NumericInput({
         const nextRaw = event.target.value
         setDraft(nextRaw)
         setError(null)
+        onRawChange?.(nextRaw)
         if (commitOnValidChange) {
           const parsed = evaluateNumericDraft(nextRaw, constraint)
           if (parsed.ok && parsed.value !== value) {

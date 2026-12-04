@@ -51,7 +51,7 @@ Added 18 new localization keys under `panelManager.*` across all 14 supported la
 ---
 
 ## 4. Verification Evidence
-- `npm run check`: **Passed** (TypeScript typecheck, boundaries check, 60 test files, 427 tests green).
-- `npm run build:web`: **Passed** (Vite production bundle built cleanly in ~1.2s).
-- `npx playwright test apps/studio-web/e2e/adaptive-workspace-panels.spec.ts`: **Passed** (3/3 tests green in 44.4s).
-- Regression E2E suite (`bottom-dock-customization`, `compact-workspace`, `panel-interactions`, `language`): **Passed** (11/11 tests green).
+- `npm run check`: **Passed** (TypeScript typecheck across root & `@pxlb/studio-web`, boundaries check, **62 test files, 441 tests** passed).
+- `npm run build:web`: **Passed** (Vite production bundle built cleanly in 1.32s).
+- `adaptive-workspace-panels.spec.ts`, `community-themes.spec.ts`, `ia-consolidation.spec.ts`, `interaction-polish.spec.ts`, `numeric-input.spec.ts`: **Passed** (16/16 tests green).
+- Full Playwright E2E suite across all 30 spec files (`editor.spec.ts` 64/64 tests plus all feature and regression specs including `text-handles`, `text-manipulation`, `text-preview`, `bottom-dock-customization`, `compact-workspace`, `panel-interactions`, `language`, `tool-panels`): **Passed**.

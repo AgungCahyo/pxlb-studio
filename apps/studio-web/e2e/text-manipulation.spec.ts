@@ -95,6 +95,7 @@ test.describe('touch', () => {
   test('a touch drag moves the text selection', async ({ page }) => {
     await openEditor(page)
     await openText(page)
+    await parkToolDialog(page, 'Text')
     const xField = page.getByLabel('Text position X')
     const startX = Number(await xField.inputValue())
     const selection = page.getByTestId('text-selection')

@@ -149,7 +149,10 @@ export function CanvasResizeDialog({
                 }}
                 onKeyDown={(event) => {
                   widthField.inputProps.onKeyDown(event)
-                  if (event.key === 'Enter') applyResize()
+                  if (event.key === 'Enter') {
+                    event.preventDefault()
+                    applyResize()
+                  }
                 }}
               />
             </label>
@@ -168,7 +171,10 @@ export function CanvasResizeDialog({
                 }}
                 onKeyDown={(event) => {
                   heightField.inputProps.onKeyDown(event)
-                  if (event.key === 'Enter') applyResize()
+                  if (event.key === 'Enter') {
+                    event.preventDefault()
+                    applyResize()
+                  }
                 }}
               />
             </label>

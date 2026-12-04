@@ -1,4 +1,4 @@
-import { useRef, type Dispatch, type ReactNode, type SetStateAction } from 'react'
+import { useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
 import type { PixelColorMode } from '@pxlb/document'
 import type { WorkingPixelBuffer } from '@pxlb/engine'
 import type { ProjectDocument } from '@pxlb/document'
@@ -141,7 +141,18 @@ export function TopHudBar({
   const swatchGesture = useRef<{ id: number; x: number; y: number; moved: boolean } | null>(null)
   const newDocPopoverRef = useRef<HTMLDivElement | null>(null)
   const moreToolsPopoverRef = useRef<HTMLDivElement | null>(null)
+  const [newDocBaseWidth, setNewDocBaseWidth] = useState(() => Number.parseInt(draft.width, 10) || 32)
+  const [newDocBaseHeight, setNewDocBaseHeight] = useState(() => Number.parseInt(draft.height, 10) || 32)
   const t = useStudioText()
+
+  useEffect(() => {
+    if (newDocumentOpen) {
+      setNewDocBaseWidth(Number.parseInt(draft.width, 10) || 32)
+      setNewDocBaseHeight(Number.parseInt(draft.height, 10) || 32)
+    }
+    // Sync committed baseline only when the popover opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [newDocumentOpen])
 
   usePopoverDismiss({
     open: newDocumentOpen,
@@ -410,20 +421,28 @@ export function TopHudBar({
             {t('hud.newDoc.width')}
             <NumericInput
               data-testid="new-width"
-              value={Number.parseInt(draft.width, 10) || 32}
-              min={1}
+              value={newDocBaseWidth}
+              min={8}
               max={currentMaxCanvasEdge()}
-              onCommit={(val) => onChangeDraft((prev) => ({ ...prev, width: String(val) }))}
+              onRawChange={(raw) => onChangeDraft((prev) => ({ ...prev, width: raw }))}
+              onCommit={(val) => {
+                setNewDocBaseWidth(val)
+                onChangeDraft((prev) => ({ ...prev, width: String(val) }))
+              }}
             />
           </label>
           <label>
             {t('hud.newDoc.height')}
             <NumericInput
               data-testid="new-height"
-              value={Number.parseInt(draft.height, 10) || 32}
-              min={1}
+              value={newDocBaseHeight}
+              min={8}
               max={currentMaxCanvasEdge()}
-              onCommit={(val) => onChangeDraft((prev) => ({ ...prev, height: String(val) }))}
+              onRawChange={(raw) => onChangeDraft((prev) => ({ ...prev, height: raw }))}
+              onCommit={(val) => {
+                setNewDocBaseHeight(val)
+                onChangeDraft((prev) => ({ ...prev, height: String(val) }))
+              }}
             />
           </label>
           <p className="panel-note" data-testid="canvas-size-limit">
