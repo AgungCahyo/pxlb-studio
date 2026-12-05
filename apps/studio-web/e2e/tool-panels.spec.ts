@@ -15,7 +15,12 @@ const VIEWPORTS = [
 ] as const
 
 async function openAdditionalTool(page: import('@playwright/test').Page, name: string): Promise<void> {
-  await page.getByTestId('additional-tools').click()
+  const mobileMore = page.getByTestId('mobile-more-btn')
+  if ((await mobileMore.count()) > 0 && (await mobileMore.isVisible())) {
+    await mobileMore.click()
+  } else {
+    await page.getByTestId('additional-tools').click()
+  }
   await page.getByRole('button', { name }).click()
 }
 
@@ -115,10 +120,10 @@ test('a brush stroke still lands while the text panel is open', async ({ page })
   await page.getByTestId('active-color').fill('#e5484d')
   await openAdditionalTool(page, 'Text Tool')
   await expect(page.getByTestId('text-selection')).toBeVisible()
-  await clickPixel(page, 20, 20)
-  await expectPixel(page, 20, 20, [255, 255, 255, 255])
-  await clickPixel(page, 20, 20)
-  await expectPixel(page, 20, 20, RED)
+  await clickPixel(page, 4, 24)
+  await expectPixel(page, 4, 24, [255, 255, 255, 255])
+  await clickPixel(page, 4, 24)
+  await expectPixel(page, 4, 24, RED)
   await expect(page.getByTestId('tool-panel')).toBeVisible()
 })
 

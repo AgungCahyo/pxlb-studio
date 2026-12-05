@@ -128,6 +128,10 @@ test.describe('Adaptive Workspace & Panel Management', () => {
     )
 
     // Switch to 3D mode -> uses clean 3D defaults (no bottom dock, preview closed, context closed)
+    if ((await page.getByTestId('view-mode-3d').count()) === 0) {
+      test.skip(true, 'NEXT_PUBLIC_PXLB_3D_ENABLED is disabled in current server env')
+      return
+    }
     await page.getByTestId('view-mode-3d').click()
     await expect(page.getByTestId('three-preview-pane')).toBeVisible()
     await expect(page.locator('.bottom-dock')).toHaveCount(0)
@@ -250,21 +254,23 @@ test.describe('Adaptive Workspace & Panel Management', () => {
       .toEqual({ sw: 768, cw: 768 })
     await maybeShot(page, '05-tablet-768-2d')
 
-    // 3. Mobile 390x844 with single-side dock + Panel Manager touch targets >= 44px
+    // 3. Mobile 390x844 switches to canvas-first mobile workspace with >= 44px touch targets and full-width sheet panels
     await page.setViewportSize({ width: 390, height: 844 })
-    await page.getByTestId('workspace-panels-btn').click()
-    const manager = page.getByTestId('workspace-panel-manager')
-    await expect(manager).toBeVisible()
+    await expect(page.getByTestId('studio-root')).toHaveAttribute('data-workspace-mode', 'mobile')
+    await page.getByTestId('mobile-more-btn').click()
+    const moreMenu = page.getByTestId('mobile-more-menu')
+    await expect(moreMenu).toBeVisible()
 
     const mobileAudit = await page.evaluate(() => {
-      const m = document.querySelector('[data-testid="workspace-panel-manager"]')!
+      const m = document.querySelector('[data-testid="mobile-more-menu"]')!
       const mBox = m.getBoundingClientRect()
-      const controls = Array.from(
-        m.querySelectorAll('button'),
-      ).map((btn) => {
+      const dockButtons = Array.from(
+        document.querySelectorAll('[data-testid="mobile-bottom-dock"] button, [data-testid="mobile-toolstrip"] button'),
+      )
+      const controls = [...Array.from(m.querySelectorAll('button')), ...dockButtons].map((btn) => {
         const r = btn.getBoundingClientRect()
         return {
-          testId: btn.getAttribute('data-testid') ?? '',
+          testId: btn.getAttribute('data-testid') ?? btn.textContent?.trim() ?? '',
           w: r.width,
           h: r.height,
           clippedRight: r.right > window.innerWidth + 1,
@@ -288,13 +294,11 @@ test.describe('Adaptive Workspace & Panel Management', () => {
       expect(c.clippedRight, `Horizontal clip for ${c.testId}`).toBe(false)
     }
 
-    await maybeShot(page, '06-mobile-390-panel-manager')
+    await maybeShot(page, '06-mobile-390-more-menu')
+    await page.keyboard.press('Escape')
 
-    // Hide gesture & timeline on mobile so lone palette fills single column cleanly
-    await page.getByTestId('panel-vis-gesture').click()
-    await page.getByTestId('panel-vis-timeline').click()
-    await page.getByTestId('workspace-panel-manager-close').click()
-
+    // Opening Colors tab shows embedded Palette cleanly across full mobile sheet width
+    await page.getByTestId('mobile-tab-colors').click()
     const paletteBox = await page.getByTestId('palette-panel').boundingBox()
     expect(paletteBox).not.toBeNull()
     expect(paletteBox!.width).toBeGreaterThan(340)

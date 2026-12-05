@@ -22,6 +22,7 @@ export interface StatusBarAndPopoversProps {
   readonly onSaveProjectCopy: () => void
   readonly onDismissQuotaError: () => void
   readonly onOpenResizeCanvas?: (() => void) | undefined
+  readonly hideFooter?: boolean | undefined
 }
 
 export function StatusBarAndPopovers({
@@ -43,6 +44,7 @@ export function StatusBarAndPopovers({
   onSaveProjectCopy,
   onDismissQuotaError,
   onOpenResizeCanvas,
+  hideFooter = false,
 }: StatusBarAndPopoversProps) {
   const t = useStudioText()
   const zoomPopoverRef = useRef<HTMLDivElement | null>(null)
@@ -57,7 +59,8 @@ export function StatusBarAndPopovers({
 
   return (
     <>
-      <footer className="statusbar">
+      {!hideFooter ? (
+        <footer className="statusbar">
         <button
           type="button"
           className="status-action-btn tabular"
@@ -102,8 +105,9 @@ export function StatusBarAndPopovers({
         <span className="status-message" data-testid="status-message">
           {status}
         </span>
-        <span className="status-quiet">{t('status.active')}: {activeLayerName}</span>
-      </footer>
+          <span className="status-quiet">{t('status.active')}: {activeLayerName}</span>
+        </footer>
+      ) : null}
 
       {zoomMenuOpen ? (
         <div

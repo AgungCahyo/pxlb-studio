@@ -26,6 +26,53 @@ test.describe('compact responsive workspace', () => {
       await page.setViewportSize({ width: vp.width, height: vp.height })
       await openEditor(page)
 
+      const isMobile = vp.width <= 640 || (vp.height <= 480 && vp.width <= 960)
+      if (isMobile) {
+        await expect(page.getByTestId('studio-root')).toHaveAttribute('data-workspace-mode', 'mobile')
+        const mobileMetrics = await page.evaluate(() => {
+          const docEl = document.documentElement
+          const canvas = document.querySelector<HTMLElement>('[data-testid="editor-canvas"]')!.getBoundingClientRect()
+          const topbar = document.querySelector<HTMLElement>('[data-testid="mobile-topbar"]')!.getBoundingClientRect()
+          const strip = document.querySelector<HTMLElement>('[data-testid="mobile-toolstrip"]')!.getBoundingClientRect()
+          const dock = document.querySelector<HTMLElement>('[data-testid="mobile-bottom-dock"]')!.getBoundingClientRect()
+          const hit = document.elementFromPoint(canvas.x + canvas.width / 2, canvas.y + canvas.height / 2)
+          return {
+            scrollWidth: docEl.scrollWidth,
+            clientWidth: docEl.clientWidth,
+            canvas,
+            topbar,
+            strip,
+            dock,
+            hit: hit?.getAttribute('data-testid') ?? hit?.className ?? '',
+          }
+        })
+
+        expect(mobileMetrics.scrollWidth, `${vp.width}x${vp.height} horizontal overflow`).toBeLessThanOrEqual(
+          mobileMetrics.clientWidth + 1,
+        )
+        expect(mobileMetrics.topbar.bottom, `${vp.width}x${vp.height} topbar above canvas`).toBeLessThanOrEqual(
+          mobileMetrics.canvas.top + 1,
+        )
+        expect(mobileMetrics.canvas.bottom, `${vp.width}x${vp.height} canvas above mobile dock`).toBeLessThanOrEqual(
+          mobileMetrics.dock.top + 1,
+        )
+        if (vp.width > vp.height) {
+          expect(mobileMetrics.strip.right, `${vp.width}x${vp.height} landscape rail left of canvas`).toBeLessThanOrEqual(
+            mobileMetrics.canvas.left + 1,
+          )
+        } else {
+          expect(mobileMetrics.strip.bottom, `${vp.width}x${vp.height} portrait strip above canvas`).toBeLessThanOrEqual(
+            mobileMetrics.canvas.top + 1,
+          )
+        }
+        expect(mobileMetrics.canvas.width, `${vp.width}x${vp.height} canvas width`).toBeGreaterThan(80)
+        expect(mobileMetrics.canvas.height, `${vp.width}x${vp.height} canvas height`).toBeGreaterThan(80)
+        expect(mobileMetrics.hit, `${vp.width}x${vp.height} canvas center covered by ${mobileMetrics.hit}`).toContain(
+          'editor-canvas',
+        )
+        continue
+      }
+
       const metrics = await page.evaluate(() => {
         const fit = (innerSel: string, outerSel: string) => {
           const inner = document.querySelector<HTMLElement>(innerSel)!.getBoundingClientRect()
@@ -87,9 +134,6 @@ test.describe('compact responsive workspace', () => {
       if (vp.width <= 820) {
         expect(metrics.hudHeight, `${vp.width}x${vp.height} wrapped toolbar`).toBeLessThanOrEqual(48)
       }
-      if (vp.width <= 430 && vp.height >= 568) {
-        expect(metrics.dockHeight / vp.height, `${vp.width}x${vp.height} dock fraction`).toBeLessThan(0.46)
-      }
       expect(metrics.palette.left, `${vp.width}x${vp.height} palette header`).toBeGreaterThanOrEqual(-1)
       expect(metrics.palette.right, `${vp.width}x${vp.height} palette header`).toBeLessThanOrEqual(1)
       expect(metrics.paletteActions.right, `${vp.width}x${vp.height} palette actions`).toBeLessThanOrEqual(1)
@@ -137,6 +181,7 @@ test.describe('compact responsive workspace', () => {
     await openEditor(page)
 
     await expect(page.getByTestId('preview-panel')).toBeHidden()
+    await expect(page.getByTestId('mobile-bottom-sheet')).toHaveCount(0)
     await expect(page.getByTestId('tool-brush')).toHaveAttribute('aria-pressed', 'true')
     await page.getByTestId('tool-eraser').click()
     await expect(page.getByTestId('tool-eraser')).toHaveAttribute('aria-pressed', 'true')
@@ -147,23 +192,24 @@ test.describe('compact responsive workspace', () => {
     await clickPixel(page, 4, 4)
     await expectPixel(page, 4, 4, RED)
 
+    await page.getByTestId('mobile-tab-layers').click()
+    await expect(page.getByTestId('mobile-bottom-sheet')).toBeVisible()
     await page.getByTestId('add-layer').click()
-    await expect(page.getByTestId('layer-count')).toHaveText('3')
-    await page.getByTestId('toggle-layers').click()
-    await expect(page.getByTestId('layer-row-0')).toBeHidden()
-    await page.getByTestId('toggle-layers').click()
-    await expect(page.getByTestId('layer-row-0')).toBeVisible()
+    await expect(page.getByTestId('layer-row-2')).toBeVisible()
+    await page.getByTestId('mobile-sheet-collapse').click()
+    await expect(page.getByTestId('mobile-bottom-sheet')).toHaveCount(0)
 
+    await page.getByTestId('mobile-tab-frames').click()
     await page.getByTestId('add-frame').click()
     await expect(page.getByTestId('frame-tab-1')).toBeVisible()
 
-    const paletteToggle = page.getByRole('button', { name: 'Collapse palette' })
-    await paletteToggle.click()
-    await expect(page.getByTestId('palette-swatch-2')).toBeHidden()
-    await paletteToggle.click()
+    await page.getByTestId('mobile-tab-colors').click()
+    await expect(page.getByTestId('palette-swatch-2')).toBeVisible()
     await page.getByTestId('palette-swatch-2').click()
     await expect(page.getByTestId('active-color')).toHaveValue('#e5484d')
+    await page.getByTestId('mobile-sheet-collapse').click()
 
+    await page.getByTestId('mobile-more-btn').click()
     await page.getByTestId('settings').click()
     const settings = page.getByRole('dialog', { name: 'Workspace settings' })
     await expect(settings).toBeVisible()
@@ -184,9 +230,7 @@ test.describe('compact responsive workspace', () => {
     expect(pickerBox.y + pickerBox.height).toBeLessThanOrEqual(844 + 1)
     await page.getByLabel('Close color picker').click()
 
-    await page.getByTestId('workspace-panels-btn').click()
-    await page.getByTestId('view-toggle-preview').click()
-    await page.getByTestId('workspace-panel-manager-close').click()
+    await page.getByTestId('mobile-preview-btn').click()
     const preview = page.getByTestId('preview-panel')
     await expect(preview).toBeVisible()
     const previewBox = (await preview.boundingBox())!

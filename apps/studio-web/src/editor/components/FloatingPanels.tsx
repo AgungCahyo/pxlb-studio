@@ -60,6 +60,7 @@ export interface ReferenceImage {
 
 interface PreviewWindowProps {
   readonly open: boolean
+  readonly className?: string | undefined
   readonly composite: Uint8ClampedArray
   readonly docWidth: number
   readonly docHeight: number
@@ -76,6 +77,7 @@ interface PreviewWindowProps {
 
 export function PreviewWindow({
   open,
+  className,
   composite,
   docWidth,
   docHeight,
@@ -234,7 +236,7 @@ export function PreviewWindow({
 
   return (
     <section
-      className="preview-window"
+      className={className ? `preview-window ${className}` : 'preview-window'}
       data-testid="preview-panel"
       style={
         {
@@ -783,6 +785,7 @@ interface PalettePanelProps {
   readonly onReduceColors?: (targetCount: number) => void
   readonly onRemoveUnusedColors?: () => void
   readonly onClearPalette?: () => void
+  readonly embedded?: boolean | undefined
   readonly onApplyPlacement?: (
     next: {
       readonly arrangement: PaletteArrangement
@@ -829,6 +832,7 @@ export function PalettePanel({
   onReduceColors,
   onRemoveUnusedColors,
   onClearPalette,
+  embedded = false,
   onApplyPlacement,
 }: PalettePanelProps) {
   const t = useStudioText()
@@ -1012,14 +1016,16 @@ export function PalettePanel({
     }
   }
 
+  const effectiveOpen = embedded ? true : open
+
   return (
     <div
-      className={`palette-section dock-panel ${open ? 'open' : ''} ${isDockDragging ? 'dock-dragging' : ''} ${dockDropEdge === 'before' ? 'dock-drop-before' : ''} ${dockDropEdge === 'after' ? 'dock-drop-after' : ''}`}
+      className={`palette-section ${embedded ? 'palette-embedded open' : 'dock-panel'} ${!embedded && effectiveOpen ? 'open' : ''} ${!embedded && isDockDragging ? 'dock-dragging' : ''} ${!embedded && dockDropEdge === 'before' ? 'dock-drop-before' : ''} ${!embedded && dockDropEdge === 'after' ? 'dock-drop-after' : ''}`}
       data-testid="palette-panel"
-      data-dock-panel="palette"
-      data-custom-height={height !== null ? String(height) : undefined}
+      data-dock-panel={embedded ? undefined : 'palette'}
+      data-custom-height={!embedded && height !== null ? String(height) : undefined}
     >
-      {open && onResizeHeight !== undefined ? (
+      {!embedded && effectiveOpen && onResizeHeight !== undefined ? (
         <div
           className="panel-height-handle"
           data-testid="palette-height-handle"
@@ -1063,14 +1069,14 @@ export function PalettePanel({
         />
       ) : null}
       <header
-        className={`dock-head ${!open ? 'dock-head-collapsed' : ''} ${onDockHeaderPointerDown ? 'dock-reorder-head' : ''}`}
-        title={onDockHeaderPointerDown ? t('bottomDock.dragReorderHint') : undefined}
-        onPointerDown={onDockHeaderPointerDown}
+        className={`dock-head ${!effectiveOpen ? 'dock-head-collapsed' : ''} ${!embedded && onDockHeaderPointerDown ? 'dock-reorder-head' : ''}`}
+        title={!embedded && onDockHeaderPointerDown ? t('bottomDock.dragReorderHint') : undefined}
+        onPointerDown={!embedded ? onDockHeaderPointerDown : undefined}
         onClick={() => {
-          if (!open) onToggleOpen()
+          if (!embedded && !effectiveOpen) onToggleOpen()
         }}
       >
-        {onDockHeaderPointerDown ? (
+        {!embedded && onDockHeaderPointerDown ? (
           <span className="dock-drag-grip" aria-hidden="true">
             <Icon name="grip" />
           </span>
@@ -1143,22 +1149,24 @@ export function PalettePanel({
             </button>
           </div>
         ) : null}
-        <button
-          type="button"
-          className="mini-button"
-          aria-label={t('palettePanel.collapseAria')}
-          aria-expanded={open}
-          title={t('palettePanel.collapseAria')}
-          onClick={(e) => {
-            e.stopPropagation()
-            onToggleOpen()
-          }}
-        >
-          <Icon name="chevron" />
-        </button>
+        {!embedded ? (
+          <button
+            type="button"
+            className="mini-button"
+            aria-label={t('palettePanel.collapseAria')}
+            aria-expanded={effectiveOpen}
+            title={t('palettePanel.collapseAria')}
+            onClick={(e) => {
+              e.stopPropagation()
+              onToggleOpen()
+            }}
+          >
+            <Icon name="chevron" />
+          </button>
+        ) : null}
       </header>
 
-      {open && menuMode === 'presets' ? (
+      {effectiveOpen && menuMode === 'presets' ? (
         <div ref={submenuRef} tabIndex={-1} className="palette-submenu">
           {Object.entries(PALETTE_PRESETS).map(([name, preset]) => (
             <button
@@ -1233,7 +1241,7 @@ export function PalettePanel({
         </div>
       ) : null}
 
-      {open && menuMode === 'more' ? (
+      {effectiveOpen && menuMode === 'more' ? (
         <div ref={submenuRef} tabIndex={-1} className="palette-submenu">
           <div className="shading-row">
             <span>{t('floating.extra.shadingLabel')}</span>
@@ -1520,7 +1528,7 @@ export function PalettePanel({
         </div>
       ) : null}
 
-      {open ? (
+      {effectiveOpen ? (
         <div
           className={`palette-grid ${grid2dMode ? 'palette-grid-2d' : ''}`}
           data-testid="palette-grid"
@@ -1595,7 +1603,7 @@ export function PalettePanel({
           </button>
         </div>
       ) : null}
-      {open && onResizeWidth !== undefined && resizeHandleSide !== null ? (
+      {!embedded && effectiveOpen && onResizeWidth !== undefined && resizeHandleSide !== null ? (
         <div
           className={`panel-width-handle ${resizeHandleSide === 'left' ? 'panel-width-handle-left' : ''}`}
           data-testid="palette-width-handle"

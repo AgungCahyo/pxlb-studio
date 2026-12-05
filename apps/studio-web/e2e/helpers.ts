@@ -60,10 +60,22 @@ export async function parkToolDialog(page: Page, title: string): Promise<void> {
 }
 
 export async function canvasSize(page: Page): Promise<CanvasSize> {
-  const text = await page.getByTestId('status-size').textContent()
-  const match = /CANVAS\s+(\d+)\s*×\s*(\d+)/.exec(text ?? '')
-  if (match === null) throw new Error(`Cannot read canvas size from: ${text ?? ''}`)
-  return { width: Number(match[1]), height: Number(match[2]) }
+  const statusSize = page.getByTestId('status-size')
+  if ((await statusSize.count()) > 0 && (await statusSize.isVisible())) {
+    const text = await statusSize.textContent()
+    const match = /CANVAS\s+(\d+)\s*×\s*(\d+)/.exec(text ?? '')
+    if (match === null) throw new Error(`Cannot read canvas size from: ${text ?? ''}`)
+    return { width: Number(match[1]), height: Number(match[2]) }
+  }
+  const canvas = page.getByTestId('editor-canvas')
+  const [dw, dh] = await Promise.all([
+    canvas.getAttribute('data-doc-width'),
+    canvas.getAttribute('data-doc-height'),
+  ])
+  if (dw !== null && dh !== null) {
+    return { width: Number(dw), height: Number(dh) }
+  }
+  throw new Error('Cannot read canvas size from status-size or editor-canvas')
 }
 
 export async function pixelCenter(page: Page, x: number, y: number): Promise<{ x: number; y: number }> {

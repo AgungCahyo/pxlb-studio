@@ -1173,6 +1173,22 @@ export const EXTRA_EN = {
   'three.char.kind.rightShoe': 'Right Shoe',
   'three.char.kind.accessory': 'Accessory',
   'three.char.kind.exclude': 'Excluded',
+  'mobile.tab.tools': 'Tools',
+  'mobile.tab.colors': 'Colors',
+  'mobile.tab.layers': 'Layers',
+  'mobile.tab.frames': 'Frames',
+  'mobile.moreAria': 'More actions',
+  'mobile.toolsOverflowAria': 'More drawing tools',
+  'mobile.quickSizeAria': 'Brush size ({size}px)',
+  'mobile.zoomControlAria': 'Zoom controls ({zoom}%)',
+  'mobile.previewToggleAria': 'Toggle preview',
+  'mobile.collapseSheetAria': 'Collapse bottom sheet',
+  'mobile.syncStatusSaved': 'Saved',
+  'mobile.syncStatusUnsaved': 'Unsaved',
+  'mobile.syncStatusSyncing': 'Syncing…',
+  'mobile.syncStatusSynced': 'Synced',
+  'mobile.syncStatusConflict': 'Conflict',
+  'mobile.syncStatusReconnect': 'Reconnect',
 } as const
 
 export type ExtraMessageId = keyof typeof EXTRA_EN

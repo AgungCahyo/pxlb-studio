@@ -43,6 +43,7 @@ test.describe('studio color picker', () => {
   test('uses a bottom sheet on a narrow viewport and follows the theme', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 })
     await openEditor(page)
+    await page.getByTestId('mobile-more-btn').click()
     await page.getByTestId('settings').click()
     await page.getByTestId('settings-tab-appearance').click()
     await page.getByLabel('Studio theme').selectOption('pixquare-classic')

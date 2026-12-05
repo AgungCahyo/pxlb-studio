@@ -2,7 +2,12 @@ import { expect, test, type Page } from '@playwright/test'
 import { openEditor, toolDialog } from './helpers'
 
 async function openTool(page: Page, name: string): Promise<void> {
-  await page.getByTestId('additional-tools').click()
+  const mobileMore = page.getByTestId('mobile-more-btn')
+  if ((await mobileMore.count()) > 0 && (await mobileMore.isVisible())) {
+    await mobileMore.click()
+  } else {
+    await page.getByTestId('additional-tools').click()
+  }
   await page.getByRole('button', { name }).click()
   await expect(toolDialog(page, name.replace(/ Tool$/, '').replace('Outline FX', 'Outline').replace('Color Adjust', 'Adjustment'))).toBeVisible()
 }

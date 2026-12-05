@@ -222,6 +222,7 @@ export function TopHudBar({
         >
           <Icon name="film" />
         </button>
+        <span className="hud-divider" aria-hidden="true" />
         <button
           type="button"
           className={`icon-button ${settingsOpen ? 'active' : ''}`}
@@ -319,6 +320,8 @@ export function TopHudBar({
             <Icon name={icon} />
           </button>
         ))}
+
+        <span className="hud-divider" aria-hidden="true" />
 
         <button
           type="button"

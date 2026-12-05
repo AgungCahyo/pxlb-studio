@@ -88,22 +88,24 @@ test.describe('stroke stabilizer rail control', () => {
   test.describe('touch', () => {
     test.use({ hasTouch: true })
 
-    test('stays inside a narrow phone rail and accepts a touch tap', async ({ page }) => {
+    test('stays inside a narrow phone sheet and accepts a touch tap', async ({ page }) => {
       await page.setViewportSize({ width: 320, height: 568 })
       await openEditor(page)
       const before = await page.evaluate(() => document.documentElement.scrollWidth)
-      await page.getByTestId('brush-stabilizer-toggle').tap()
-      const popover = page.getByTestId('brush-stabilizer-popover')
-      await expect(popover).toBeVisible()
-      const box = (await popover.boundingBox())!
+      await page.getByTestId('mobile-tab-tools').tap()
+      const sheet = page.getByTestId('mobile-bottom-sheet')
+      await expect(sheet).toBeVisible()
+      const box = (await sheet.boundingBox())!
       expect(box.x).toBeGreaterThanOrEqual(-1)
       expect(box.x + box.width).toBeLessThanOrEqual(321)
       const after = await page.evaluate(() => document.documentElement.scrollWidth)
       expect(after).toBeLessThanOrEqual(before + 1)
 
-      const sliderBox = (await page.getByTestId('brush-stabilizer').boundingBox())!
+      const slider = page.getByTestId('brush-stabilizer')
+      await slider.scrollIntoViewIfNeeded()
+      const sliderBox = (await slider.boundingBox())!
       await page.touchscreen.tap(sliderBox.x + sliderBox.width * 0.7, sliderBox.y + sliderBox.height / 2)
-      const value = Number(await page.getByTestId('brush-stabilizer').inputValue())
+      const value = Number(await slider.inputValue())
       expect(value).toBeGreaterThan(0)
       expect(value).toBeLessThanOrEqual(100)
       expect(value % 5).toBe(0)

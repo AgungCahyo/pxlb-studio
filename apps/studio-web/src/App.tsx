@@ -17,7 +17,7 @@ import {
   type ShadingMode,
   type ToolId,
 } from './editor/model'
-import { IconPackProvider } from './editor/icons'
+import { Icon, IconPackProvider } from './editor/icons'
 import { extractDroppedImageFiles } from './editor/imageDrop'
 import { SettingsModal, type SettingsTab } from './editor/components/SettingsModal'
 import { KeyboardShortcutsModal } from './editor/components/KeyboardShortcutsModal'
@@ -52,6 +52,7 @@ import {
 } from './editor/state/useEditorHistory'
 import { useToolAndWorkspaceState } from './editor/state/useToolAndWorkspaceState'
 import { usePlaybackEngine } from './editor/hooks/usePlaybackEngine'
+import { useWorkspaceMode } from './editor/hooks/useWorkspaceMode'
 import { useStorageAndFileSync } from './editor/hooks/useStorageAndFileSync'
 import { buildSurfaceTransform, useViewportZoomPan } from './editor/hooks/useViewportZoomPan'
 import { useKeyboardShortcuts } from './editor/hooks/useKeyboardShortcuts'
@@ -79,6 +80,12 @@ import { CanvasViewportOverlays } from './editor/components/workspace/CanvasView
 import { ContextActionRail } from './editor/components/workspace/ContextActionRail'
 import { StatusBarAndPopovers } from './editor/components/workspace/StatusBarAndPopovers'
 import { WorkspaceModals } from './editor/components/workspace/WorkspaceModals'
+import { MobileTopBar } from './editor/components/mobile/MobileTopBar'
+import { MobileToolStrip } from './editor/components/mobile/MobileToolStrip'
+import {
+  MobileContextualDock,
+  type MobileSheetTab,
+} from './editor/components/mobile/MobileContextualDock'
 import {
   computeActiveTilesetTiles,
   SecondaryToolsModalStack,
@@ -143,11 +150,23 @@ const SHADING_MODE_MESSAGE_IDS: Record<ShadingMode, MessageId> = {
 
 export default function App() {
   const ws = useToolAndWorkspaceState()
+  const workspaceMode = useWorkspaceMode()
+  const isLandscapeMobile =
+    workspaceMode.isMobileWorkspace && workspaceMode.orientation === 'landscape'
   const uiLocale = resolveStudioLocale(
     ws.prefs.uiLanguage,
     typeof navigator === 'undefined' ? [] : navigator.languages,
   )
   const community = useCommunityBridge()
+
+  const [mobileActiveTab, setMobileActiveTab] = useState<MobileSheetTab | null>(null)
+  const [mobilePreviewOpen, setMobilePreviewOpen] = useState(false)
+  const mobileTopRegionRef = useRef<HTMLDivElement | null>(null)
+  const mobileBottomRegionRef = useRef<HTMLDivElement | null>(null)
+  const [mobileInsets, setMobileInsets] = useState<{ readonly top: number; readonly bottom: number }>({
+    top: 100,
+    bottom: 58,
+  })
 
   const [locationKey, setLocationKey] = useState(() =>
     typeof window === 'undefined' ? '/' : `${window.location.pathname}${window.location.search}`,
@@ -188,6 +207,31 @@ export default function App() {
   const [onboardingOpen, setOnboardingOpen] = useState(false)
   const [unsavedChangesOpen, setUnsavedChangesOpen] = useState(false)
   const [missingProjectId, setMissingProjectId] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!workspaceMode.isMobileWorkspace || route !== 'editor') return
+    const measure = () => {
+      const topEl = mobileTopRegionRef.current
+      const bottomEl = mobileBottomRegionRef.current
+      const topH = topEl ? Math.ceil(topEl.getBoundingClientRect().height) + 8 : 56
+      const bottomH = bottomEl ? Math.ceil(bottomEl.getBoundingClientRect().height) + 8 : 58
+      setMobileInsets((prev) =>
+        prev.top === topH && prev.bottom === bottomH ? prev : { top: topH, bottom: bottomH },
+      )
+    }
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => measure())
+    if (mobileTopRegionRef.current) observer.observe(mobileTopRegionRef.current)
+    if (mobileBottomRegionRef.current) observer.observe(mobileBottomRegionRef.current)
+    return () => observer.disconnect()
+  }, [
+    workspaceMode.isMobileWorkspace,
+    isLandscapeMobile,
+    route,
+    mobileActiveTab,
+    ws.toast,
+  ])
   const handledCommunityLaunchSigRef = useRef<string | null>(
     (() => {
       try {
@@ -1280,168 +1324,170 @@ export default function App() {
     [effectiveLayerDockPosition, ws],
   )
 
+  const sharedTimelineProps = {
+    documentModel,
+    activeLayerId: snapshot.activeLayerId,
+    activeTagId: ws.activeTagId,
+    isPlaying,
+    onionEnabled: ws.prefs.onionSkin.enabled,
+    canPasteLayers,
+    canPasteFrames,
+    canPasteCels,
+    dockPosition: effectiveLayerDockPosition,
+    layerOnly: ws.activeProfile.layerOnlyPanel,
+    expandedWidth: timelineExpandedWidth,
+    indicesStartAtZero: Boolean(ws.prefs.indicesStartAtZero),
+    ...(ws.threeDEnabled && threeDSettings.layerRoles !== undefined
+      ? { threeDRoles: threeDSettings.layerRoles }
+      : {}),
+    showThreeDRoles: ws.threeDEnabled && ws.activeView !== '2d',
+    dockHeight: ws.dockHeight,
+    sideWidth: ws.sideDockWidth,
+    centeredWidth: ws.timelineWidth,
+    centeredWidthResizeSide: resolveWidthResizeHandleSide(
+      bottomDockOrder,
+      'timeline',
+      effectiveLayerDockPosition,
+      ws.prefs.leftHanded,
+      timelineExpandedWidth,
+      bottomDockAlignment,
+      ws.visiblePanels,
+    ),
+    isDockDragging: bottomDockDrag?.dragged === 'timeline',
+    dockDropEdge:
+      bottomDockDrag?.target === 'timeline' ? bottomDockDrag.edge : null,
+    onDockHeaderPointerDown: (e: ReactPointerEvent<HTMLElement>) =>
+      startBottomDockHeaderDrag('timeline', e),
+    onResizeHeight: (nextHeight: number) => {
+      ws.setDockHeightCustomized(true)
+      ws.setDockHeight(nextHeight)
+    },
+    onCommitResizeHeight: (nextHeight: number) => {
+      ws.commitActiveProfileResize({
+        timelineDockHeight: nextHeight,
+        timelineDockHeightCustomized: true,
+      })
+    },
+    onResizeCenteredWidth: ws.setTimelineWidth,
+    onCommitResizeCenteredWidth: (nextWidth: number) => {
+      ws.commitActiveProfileResize({
+        timelineDockWidth: nextWidth,
+      })
+    },
+    onResizeSideWidth: ws.setSideDockWidth,
+    onCommitResizeSideWidth: (nextWidth: number) => {
+      ws.commitActiveProfileResize({
+        sideDockWidth: nextWidth,
+      })
+    },
+    onToggleOpen: () => ws.setLayersOpen((open) => !open),
+    onSelectLayer: (layerId: string) => {
+      const name =
+        documentModel.layers[layerId]?.name ?? translate(uiLocale, 'msg.layerPrefix.layer')
+      commitDocument(
+        { ...historyRef.current.present, activeLayerId: layerId },
+        translate(uiLocale, 'msg.selectLayer', { name }),
+      )
+      if (ws.prefs.layerFlashEnabled ?? true) {
+        ws.notify(translate(uiLocale, 'msg.activeLayer', { name }))
+      }
+    },
+    onToggleLayerVisibility: toggleLayerVisibility,
+    onToggleLayerLocked: toggleLayerLocked,
+    onToggleLayerAlphaLock: toggleLayerAlphaLock,
+    onToggleLayerLinkOnDuplicate: toggleLayerLinkOnDuplicate,
+    onToggleGroupCollapsed: toggleGroupCollapsed,
+    onRenameLayer: renameEditorLayer,
+    onChangeLayerOpacity: changeLayerOpacity,
+    onChangeLayerBlendMode: handleChangeLayerBlendMode,
+    onChangeLayerColorTag: handleChangeLayerColorTag,
+    onUpdateTilemapConfig: handleUpdateTilemapConfig,
+    onUpdateMagicConfig: handleUpdateMagicConfig,
+    onImportReference: handleImportReferenceLayer,
+    onToggleClippingMask: handleToggleClippingMask,
+    onToggleCroppingMask: handleToggleCroppingMask,
+    onToggleGroupMask: handleToggleGroupMask,
+    onChangeFxOutline: handleChangeFxOutline,
+    onChangeFxColorOverlay: handleChangeFxColorOverlay,
+    onChangeFxPattern: handleChangeFxPattern,
+    onToggleFxAntiAlias: handleToggleFxAntiAlias,
+    onRasterizeLayerFx: handleRasterizeLayerFx,
+    onConvertToTilemap: handleConvertToTilemap,
+    onUpdateReferenceConfig: handleUpdateReferenceConfig,
+    onMoveLayer: moveEditorLayer,
+    onReorderLayers: reorderEditorLayers,
+    onReorderFrame: handleReorderFrame,
+    onAddLayer: addEditorLayer,
+    onDuplicateLayers: duplicateEditorLayers,
+    onMergeLayerDown: handleMergeLayerDown,
+    onMergeSelectedLayers: handleMergeSelectedLayers,
+    onMergeGroup: handleMergeGroup,
+    onGroupLayers: handleGroupLayers,
+    onUngroupLayer: handleUngroupLayer,
+    onRasterizeLayer: handleRasterizeLayer,
+    onCopyLayers: handleCopyLayers,
+    onCutLayers: handleCutLayers,
+    onPasteLayers: handlePasteLayers,
+    onDeleteBaseAttempt: () => ws.setStatus(translate(uiLocale, 'msg.baseLayerNoDelete')),
+    onDeleteLayers: deleteEditorLayers,
+    onToggleAllVisibility: toggleAllVisibility,
+    onToggleAllLocked: toggleAllLocked,
+    onSelectFrame: selectEditorFrame,
+    canAddLayer: canAddCelLayer(
+      width,
+      height,
+      countCelBearingLayers(Object.values(documentModel.layers)),
+      documentModel.frames.length,
+    ),
+    canAddFrame: canAddCelFrame(
+      width,
+      height,
+      countCelBearingLayers(Object.values(documentModel.layers)),
+      documentModel.frames.length,
+    ),
+    onAddFrames: addEditorFrames,
+    onDuplicateFrames: duplicateEditorFrames,
+    onDeleteFrames: deleteEditorFrames,
+    onCopyFrames: handleCopyFrames,
+    onCutFrames: handleCutFrames,
+    onPasteFrames: handlePasteFrames,
+    onToggleLinkActiveCel: handleToggleLinkActiveCel,
+    onChangeFrameDuration: changeFramesDuration,
+    onTogglePlay: () => setIsPlaying((p) => !p),
+    onStepFrame: stepEditorFrame,
+    onionSkin: ws.prefs.onionSkin,
+    onToggleOnion: () =>
+      ws.setPrefs((p) => ({
+        ...p,
+        onionSkin: { ...p.onionSkin, enabled: !p.onionSkin.enabled },
+      })),
+    onUpdateOnionSkin: (patch: Partial<typeof ws.prefs.onionSkin>) =>
+      ws.setPrefs((p) => ({
+        ...p,
+        onionSkin: { ...p.onionSkin, ...patch },
+      })),
+    onOpenAnimationModifiers: () => ws.openAdditionalTool('modifiers'),
+    onSelectTag: handleSelectTag,
+    onCreateFrameTag: handleCreateFrameTag,
+    onUpdateFrameTag: handleUpdateFrameTag,
+    onDeleteFrameTag: handleDeleteFrameTag,
+    onChangeCelOpacity: handleChangeCelOpacity,
+    onChangeCelZIndex: handleChangeCelZIndex,
+    onChangeCelCustomData: handleChangeCelCustomData,
+    onShiftCels: handleShiftCels,
+    onLinkCels: handleLinkCels,
+    onUnlinkCels: handleUnlinkCels,
+    onCopyCels: handleCopyCels,
+    onCutCels: handleCutCels,
+    onPasteCels: handlePasteCels,
+    onDeleteCels: handleDeleteCels,
+  }
+
   const timelinePanelElement = (
     <TimelinePanel
       key="timeline"
       open={ws.layersOpen}
-      documentModel={documentModel}
-      activeLayerId={snapshot.activeLayerId}
-      activeTagId={ws.activeTagId}
-      isPlaying={isPlaying}
-      onionEnabled={ws.prefs.onionSkin.enabled}
-      canPasteLayers={canPasteLayers}
-      canPasteFrames={canPasteFrames}
-      canPasteCels={canPasteCels}
-      dockPosition={effectiveLayerDockPosition}
-      layerOnly={ws.activeProfile.layerOnlyPanel}
-      expandedWidth={timelineExpandedWidth}
-      indicesStartAtZero={Boolean(ws.prefs.indicesStartAtZero)}
-      {...(ws.threeDEnabled && threeDSettings.layerRoles !== undefined
-        ? { threeDRoles: threeDSettings.layerRoles }
-        : {})}
-      showThreeDRoles={ws.threeDEnabled && ws.activeView !== '2d'}
-      dockHeight={ws.dockHeight}
-      sideWidth={ws.sideDockWidth}
-      centeredWidth={ws.timelineWidth}
-      centeredWidthResizeSide={resolveWidthResizeHandleSide(
-        bottomDockOrder,
-        'timeline',
-        effectiveLayerDockPosition,
-        ws.prefs.leftHanded,
-        timelineExpandedWidth,
-        bottomDockAlignment,
-        ws.visiblePanels,
-      )}
-      isDockDragging={bottomDockDrag?.dragged === 'timeline'}
-      dockDropEdge={
-        bottomDockDrag?.target === 'timeline' ? bottomDockDrag.edge : null
-      }
-      onDockHeaderPointerDown={(e) => startBottomDockHeaderDrag('timeline', e)}
-      onResizeHeight={(nextHeight) => {
-        ws.setDockHeightCustomized(true)
-        ws.setDockHeight(nextHeight)
-      }}
-      onCommitResizeHeight={(nextHeight) => {
-        ws.commitActiveProfileResize({
-          timelineDockHeight: nextHeight,
-          timelineDockHeightCustomized: true,
-        })
-      }}
-      onResizeCenteredWidth={ws.setTimelineWidth}
-      onCommitResizeCenteredWidth={(nextWidth) => {
-        ws.commitActiveProfileResize({
-          timelineDockWidth: nextWidth,
-        })
-      }}
-      onResizeSideWidth={ws.setSideDockWidth}
-      onCommitResizeSideWidth={(nextWidth) => {
-        ws.commitActiveProfileResize({
-          sideDockWidth: nextWidth,
-        })
-      }}
-      onToggleOpen={() => ws.setLayersOpen((open) => !open)}
-      onSelectLayer={(layerId) => {
-        const name =
-          documentModel.layers[layerId]?.name ?? translate(uiLocale, 'msg.layerPrefix.layer')
-        commitDocument(
-          { ...historyRef.current.present, activeLayerId: layerId },
-          translate(uiLocale, 'msg.selectLayer', { name }),
-        )
-        if (ws.prefs.layerFlashEnabled ?? true) {
-          ws.notify(translate(uiLocale, 'msg.activeLayer', { name }))
-        }
-      }}
-      onToggleLayerVisibility={toggleLayerVisibility}
-      onToggleLayerLocked={toggleLayerLocked}
-      onToggleLayerAlphaLock={toggleLayerAlphaLock}
-      onToggleLayerLinkOnDuplicate={toggleLayerLinkOnDuplicate}
-      onToggleGroupCollapsed={toggleGroupCollapsed}
-      onRenameLayer={renameEditorLayer}
-      onChangeLayerOpacity={changeLayerOpacity}
-      onChangeLayerBlendMode={handleChangeLayerBlendMode}
-      onChangeLayerColorTag={handleChangeLayerColorTag}
-      onUpdateTilemapConfig={handleUpdateTilemapConfig}
-      onUpdateMagicConfig={handleUpdateMagicConfig}
-      onImportReference={handleImportReferenceLayer}
-      onToggleClippingMask={handleToggleClippingMask}
-      onToggleCroppingMask={handleToggleCroppingMask}
-      onToggleGroupMask={handleToggleGroupMask}
-      onChangeFxOutline={handleChangeFxOutline}
-      onChangeFxColorOverlay={handleChangeFxColorOverlay}
-      onChangeFxPattern={handleChangeFxPattern}
-      onToggleFxAntiAlias={handleToggleFxAntiAlias}
-      onRasterizeLayerFx={handleRasterizeLayerFx}
-      onConvertToTilemap={handleConvertToTilemap}
-      onUpdateReferenceConfig={handleUpdateReferenceConfig}
-      onMoveLayer={moveEditorLayer}
-      onReorderLayers={reorderEditorLayers}
-      onReorderFrame={handleReorderFrame}
-      onAddLayer={addEditorLayer}
-      onDuplicateLayers={duplicateEditorLayers}
-      onMergeLayerDown={handleMergeLayerDown}
-      onMergeSelectedLayers={handleMergeSelectedLayers}
-      onMergeGroup={handleMergeGroup}
-      onGroupLayers={handleGroupLayers}
-      onUngroupLayer={handleUngroupLayer}
-      onRasterizeLayer={handleRasterizeLayer}
-      onCopyLayers={handleCopyLayers}
-      onCutLayers={handleCutLayers}
-      onPasteLayers={handlePasteLayers}
-      onDeleteBaseAttempt={() => ws.setStatus(translate(uiLocale, 'msg.baseLayerNoDelete'))}
-      onDeleteLayers={deleteEditorLayers}
-      onToggleAllVisibility={toggleAllVisibility}
-      onToggleAllLocked={toggleAllLocked}
-      onSelectFrame={selectEditorFrame}
-      canAddLayer={canAddCelLayer(
-        width,
-        height,
-        countCelBearingLayers(Object.values(documentModel.layers)),
-        documentModel.frames.length,
-      )}
-      canAddFrame={canAddCelFrame(
-        width,
-        height,
-        countCelBearingLayers(Object.values(documentModel.layers)),
-        documentModel.frames.length,
-      )}
-      onAddFrames={addEditorFrames}
-      onDuplicateFrames={duplicateEditorFrames}
-      onDeleteFrames={deleteEditorFrames}
-      onCopyFrames={handleCopyFrames}
-      onCutFrames={handleCutFrames}
-      onPasteFrames={handlePasteFrames}
-      onToggleLinkActiveCel={handleToggleLinkActiveCel}
-      onChangeFrameDuration={changeFramesDuration}
-      onTogglePlay={() => setIsPlaying((p) => !p)}
-      onStepFrame={stepEditorFrame}
-      onionSkin={ws.prefs.onionSkin}
-      onToggleOnion={() =>
-        ws.setPrefs((p) => ({
-          ...p,
-          onionSkin: { ...p.onionSkin, enabled: !p.onionSkin.enabled },
-        }))
-      }
-      onUpdateOnionSkin={(patch) =>
-        ws.setPrefs((p) => ({
-          ...p,
-          onionSkin: { ...p.onionSkin, ...patch },
-        }))
-      }
-      onOpenAnimationModifiers={() => ws.openAdditionalTool('modifiers')}
-      onSelectTag={handleSelectTag}
-      onCreateFrameTag={handleCreateFrameTag}
-      onUpdateFrameTag={handleUpdateFrameTag}
-      onDeleteFrameTag={handleDeleteFrameTag}
-      onChangeCelOpacity={handleChangeCelOpacity}
-      onChangeCelZIndex={handleChangeCelZIndex}
-      onChangeCelCustomData={handleChangeCelCustomData}
-      onShiftCels={handleShiftCels}
-      onLinkCels={handleLinkCels}
-      onUnlinkCels={handleUnlinkCels}
-      onCopyCels={handleCopyCels}
-      onCutCels={handleCutCels}
-      onPasteCels={handlePasteCels}
-      onDeleteCels={handleDeleteCels}
+      {...sharedTimelineProps}
     />
   )
 
@@ -1947,21 +1993,223 @@ export default function App() {
   const hasBottomTimeline = ws.visiblePanels.timeline && effectiveLayerDockPosition === 'bottom'
   const hasBottomDock = visibleBottomPanels.length > 0
 
+  const isMobileWorkspace = workspaceMode.isMobileWorkspace
+
+  const sharedContextRailProps = {
+    tool: ws.tool,
+    shapeMode: ws.shapeMode,
+    brushMode: ws.brushMode,
+    ditherPattern: ws.ditherPattern,
+    selection: ws.selection,
+    bucketOptions: ws.bucketOptions,
+    documentModel,
+    activeLayerId: snapshot.activeLayerId,
+    width,
+    height,
+    prefs: ws.prefs,
+    polygonSides: ws.polygonSides,
+    polygonCornerRadius: ws.polygonCornerRadius,
+    shapePerfectRatio: ws.shapePerfectRatio,
+    shapeCenterOrigin: ws.shapeCenterOrigin,
+    strokeAutoAa: ws.strokeAutoAa,
+    perfectAngle: ws.perfectAngle,
+    lineCurveMode: ws.lineCurveMode,
+    liquifyMode: ws.liquifyMode,
+    sprayMode: ws.sprayMode,
+    sprayIntensity: ws.sprayIntensity,
+    watercolorMode: ws.watercolorMode,
+    stabilizer: ws.stabilizer,
+    rotAngleDeg: ws.rotAngleDeg,
+    notify: ws.notify,
+    onSetShapeMode: ws.setShapeMode,
+    onSetPolygonSides: ws.setPolygonSides,
+    onSetPolygonCornerRadius: ws.setPolygonCornerRadius,
+    onToggleShapePerfectRatio: () => ws.setShapePerfectRatio((v) => !v),
+    onToggleShapeCenterOrigin: () => ws.setShapeCenterOrigin((v) => !v),
+    onToggleStrokeAutoAa: () => {
+      const next = !ws.strokeAutoAa
+      ws.setStrokeAutoAa(next)
+      ws.notify(translate(uiLocale, next ? 'msg.liveAaOn' : 'msg.liveAaOff'))
+    },
+    onTogglePerfectAngle: () => {
+      ws.setPerfectAngle((v) => !v)
+      ws.notify(
+        translate(uiLocale, !ws.perfectAngle ? 'msg.perfectAngleOn' : 'msg.perfectAngleOff'),
+      )
+    },
+    onToggleLineCurveMode: () => {
+      ws.setLineCurveMode((v) => !v)
+      ws.notify(translate(uiLocale, !ws.lineCurveMode ? 'msg.bezierOn' : 'msg.straightLineMode'))
+    },
+    onSetLiquifyMode: ws.setLiquifyMode,
+    onSelectBrushMode: (modeId: Parameters<typeof ws.setBrushMode>[0]) => {
+      ws.setBrushMode(modeId)
+      if (modeId === 'spray-opacity') {
+        ws.setSprayMode('opacity')
+      } else if (modeId === 'spray') {
+        ws.setSprayMode('size')
+      }
+      if (ws.tool === 'brush') {
+        ws.setActiveCustomObjectId(null)
+        ws.notify(
+          translate(
+            uiLocale,
+            modeId === 'square'
+              ? 'ctxRail.brush.square'
+              : modeId === 'round'
+                ? 'ctxRail.brush.round'
+                : modeId === 'dither'
+                  ? 'ctxRail.brush.dither'
+                  : modeId === 'spray'
+                    ? 'ctxRail.brush.spray'
+                    : modeId === 'spray-opacity'
+                      ? 'ctxRail.brush.sprayOpacity'
+                      : modeId === 'jumble'
+                        ? 'ctxRail.brush.jumble'
+                        : modeId === 'contour'
+                          ? 'ctxRail.brush.contour'
+                          : modeId === 'blur'
+                            ? 'ctxRail.brush.blur'
+                            : 'ctxRail.brush.custom',
+          ),
+        )
+        if (modeId === 'custom' && ws.customBrushes.length === 0) {
+          ws.setPresetsDialogOpen(true)
+        }
+      }
+    },
+    onSetDitherPattern: ws.setDitherPattern,
+    onSetSprayMode: ws.setSprayMode,
+    onSetSprayIntensity: ws.setSprayIntensity,
+    onToggleWatercolorMode: () => {
+      const next = !ws.watercolorMode
+      ws.setWatercolorMode(next)
+      ws.notify(translate(uiLocale, next ? 'msg.watercolorOn' : 'msg.watercolorOff'))
+    },
+    onSetStabilizer: ws.setStabilizer,
+    onSetRotAngleDeg: ws.setRotAngleDeg,
+    onUpdatePrefs: ws.setPrefs,
+    onUpdateBucketOptions: ws.setBucketOptions,
+    onUpdateSelection: ws.setSelection,
+    onApplyCelOperation: applyCelOperation,
+    onSelectAllLayerContent: handleSelectAllLayerContent,
+    onCopySelection: handleCopySelection,
+    onClearSelection: handleClearSelection,
+    onFitView: fitView,
+    onExport: () => void handleExport(),
+  }
+
+  const sharedPaletteProps = {
+    colors: documentModel.palette.colors,
+    activeColor: ws.activeColor,
+    shadingMode: ws.shadingMode,
+    paletteLocked: ws.paletteLocked,
+    arrangement: documentModel.palette.arrangement,
+    gridColumns: documentModel.palette.columns,
+    layoutSlots: documentModel.palette.layoutSlots,
+    width: ws.paletteWidth,
+    resizeHandleSide: resolveWidthResizeHandleSide(
+      bottomDockOrder,
+      'palette',
+      effectiveLayerDockPosition,
+      ws.prefs.leftHanded,
+      timelineExpandedWidth,
+      bottomDockAlignment,
+      ws.visiblePanels,
+    ),
+    height: ws.paletteHeight,
+    isDockDragging: bottomDockDrag?.dragged === 'palette',
+    dockDropEdge:
+      bottomDockDrag?.target === 'palette' ? bottomDockDrag.edge : null,
+    onDockHeaderPointerDown: (e: ReactPointerEvent<HTMLElement>) =>
+      startBottomDockHeaderDrag('palette', e),
+    onResizeWidth: ws.setPaletteWidth,
+    onCommitResizeWidth: (nextWidth: number) =>
+      ws.commitActiveProfileResize({ paletteDockWidth: nextWidth }),
+    onResizeHeight: ws.setPaletteHeight,
+    onCommitResizeHeight: (nextHeight: number | null) =>
+      ws.commitActiveProfileResize({ paletteDockHeight: nextHeight }),
+    onChangeShadingMode: (mode: ShadingMode) => {
+      ws.setShadingMode(mode)
+      ws.notify(
+        translate(uiLocale, 'msg.shadingMode', {
+          mode: translate(uiLocale, SHADING_MODE_MESSAGE_IDS[mode]),
+        }),
+      )
+    },
+    onToggleOpen: () => ws.setPaletteOpen((open) => !open),
+    onSelectColor: (color: string) => {
+      ws.selectColor(color)
+      ws.setStatus(
+        translate(uiLocale, 'msg.selectedPaletteColor', { hex: color.toUpperCase() }),
+      )
+    },
+    onAddActiveColor: handleAddActiveToPalette,
+    onRemoveColor: handleRemovePaletteColor,
+    onLoadPreset: handleLoadPalettePreset,
+    onSortPalette: handleSortPalette,
+    onAppendColors: handleAppendPaletteColors,
+    onExportHex: handleExportHexPalette,
+    onExportPalette: (format: Parameters<typeof handleExportPalette>[0]) =>
+      void handleExportPalette(format),
+    onImportPaletteFile: handleImportPaletteFile,
+    onBatchRemoveColors: handleBatchRemoveColors,
+    onDragSwatchStart: ws.setDraggedSwatch,
+    onTogglePaletteLock: () => {
+      ws.setPaletteLocked((v) => !v)
+      ws.notify(
+        translate(
+          uiLocale,
+          !ws.paletteLocked ? 'msg.paletteLocked' : 'msg.paletteUnlocked',
+        ),
+      )
+    },
+    onReduceColors: handleReducePaletteColors,
+    onRemoveUnusedColors: handleRemoveUnusedPaletteColors,
+    onClearPalette: handleClearPalette,
+    onApplyPlacement: handleApplyPalettePlacement,
+  }
+
+  const communityBridgeElement = (
+    <CommunityBridge
+      projectId={documentModel.id}
+      title={documentModel.meta.title}
+      width={width}
+      height={height}
+      pixels={composite}
+      documentModel={documentModel}
+      {...(ws.threeDEnabled ? { threeDSettings } : {})}
+      bridge={community}
+    />
+  )
+
+  const handleDropSwatchAtClientPoint = (clientX: number, clientY: number) => {
+    const dropPt = documentPoint({ clientX, clientY })
+    if (pixelInsideDocument(documentModel, dropPt)) {
+      performBucketFillAt(dropPt, dropPt, ws.activeColor)
+      ws.selectColor(ws.activeColor)
+    }
+  }
+
   return (
     <LocaleProvider locale={uiLocale}>
     <IconPackProvider mode={ws.prefs.iconPack ?? 'default'} customIcons={ws.customIcons}>
     <div
-      className={`studio theme-${ws.prefs.theme} ${customFontApplied ? 'custom-ui-font' : ''} ${ws.prefs.leftHanded ? 'left-handed' : ''} ${ws.noUiMode ? 'no-ui' : ''}`}
+      className={`studio theme-${ws.prefs.theme} ${customFontApplied ? 'custom-ui-font' : ''} ${ws.prefs.leftHanded ? 'left-handed' : ''} ${ws.noUiMode ? 'no-ui' : ''} ${isMobileWorkspace ? 'studio-mobile' : 'studio-desktop'}`}
       data-testid="studio-root"
+      data-workspace-mode={workspaceMode.category}
+      data-workspace-orientation={workspaceMode.orientation}
       data-ui-font={customFontApplied ? ws.customUiFont!.name : 'default'}
       style={studioRootStyle}
     >
       <div
-        className={`workspace view-${ws.activeView} layers-dock-${effectiveWorkspaceSideDockClass} dock-align-${bottomDockAlignment} timeline-row-${timelineRowPlacement} ${ws.activeProfile.layerOnlyPanel ? 'layer-only-mode' : ''} ${timelineExpandedWidth && hasBottomTimeline ? 'timeline-expanded-width' : ''} ${ws.contextOpen ? '' : 'no-context'} ${ws.dockHeightCustomized ? 'dock-resized' : ''} ${ws.gestureHeight !== null ? 'gesture-height-custom' : ''} ${ws.paletteHeight !== null ? 'palette-height-custom' : ''} ${!ws.visiblePanels.timeline ? 'timeline-hidden' : ''} ${!sideDocksVisible ? 'side-docks-hidden' : ''} ${!hasBottomDock ? 'no-bottom-dock' : ''} ${visibleNonTimelineCount === 1 ? 'bottom-dock-single-side' : ''} ${hasBottomTimeline && !sideDocksVisible ? 'bottom-dock-only-timeline' : ''} ${!hasBottomTimeline && sideDocksVisible ? 'bottom-dock-only-sides' : ''} ${!ws.layersOpen || !ws.visiblePanels.timeline ? 'layers-collapsed' : ''} ${sideDocksAllCollapsed ? 'side-docks-collapsed' : ''}`}
+        className={`workspace ${isMobileWorkspace ? 'workspace-mobile' : 'workspace-desktop'} ${isLandscapeMobile ? 'workspace-mobile-landscape' : ''} view-${ws.activeView} layers-dock-${effectiveWorkspaceSideDockClass} dock-align-${bottomDockAlignment} timeline-row-${timelineRowPlacement} ${ws.activeProfile.layerOnlyPanel ? 'layer-only-mode' : ''} ${timelineExpandedWidth && hasBottomTimeline ? 'timeline-expanded-width' : ''} ${ws.contextOpen ? '' : 'no-context'} ${ws.dockHeightCustomized ? 'dock-resized' : ''} ${ws.gestureHeight !== null ? 'gesture-height-custom' : ''} ${ws.paletteHeight !== null ? 'palette-height-custom' : ''} ${!ws.visiblePanels.timeline ? 'timeline-hidden' : ''} ${!sideDocksVisible ? 'side-docks-hidden' : ''} ${!hasBottomDock ? 'no-bottom-dock' : ''} ${visibleNonTimelineCount === 1 ? 'bottom-dock-single-side' : ''} ${hasBottomTimeline && !sideDocksVisible ? 'bottom-dock-only-timeline' : ''} ${!hasBottomTimeline && sideDocksVisible ? 'bottom-dock-only-sides' : ''} ${!ws.layersOpen || !ws.visiblePanels.timeline ? 'layers-collapsed' : ''} ${sideDocksAllCollapsed ? 'side-docks-collapsed' : ''}`}
         style={
           {
             '--dock-height': `${ws.dockHeight}px`,
             '--layers-side-width': `${ws.sideDockWidth}px`,
+            '--mobile-top-inset': `${mobileInsets.top}px`,
+            '--mobile-bottom-inset': `${mobileInsets.bottom}px`,
             ...(ws.gestureHeight !== null
               ? { '--gesture-effective-height': `${ws.gestureHeight}px` }
               : {}),
@@ -1983,189 +2231,327 @@ export default function App() {
           </button>
         ) : null}
 
-        <TopHudBar
-          title={documentModel.meta.title}
-          toast={ws.toast}
-          tool={ws.tool}
-          shapeMode={ws.shapeMode}
-          activeColor={ws.activeColor}
-          previousColor={ws.previousColor}
-          width={width}
-          height={height}
-          selection={ws.selection}
-          galleryOpen={ws.galleryOpen}
-          newDocumentOpen={ws.newDocumentOpen}
-          exportModalOpen={ws.exportModalOpen}
-          settingsOpen={ws.settingsOpen}
-          moreToolsOpen={ws.moreToolsOpen}
-          additionalToolsOpen={ws.additionalToolsOpen}
-          colorPickerOpen={ws.colorPickerOpen}
-          handyJoystickOpen={ws.handyJoystickOpen}
-          panelsManagerOpen={ws.panelsManagerOpen}
-          keyboardShortcuts={ws.prefs.keyboardShortcuts}
-          activeView={ws.activeView}
-          {...(ws.threeDEnabled ? { onViewChange: ws.setActiveView } : {})}
-          onTogglePanelsManager={() => {
-            ws.setPanelsManagerOpen((open) => {
-              const next = !open
-              if (next) {
-                ws.setSettingsOpen(false)
-                ws.setMoreToolsOpen(false)
-                ws.setNewDocumentOpen(false)
-                ws.setColorPickerOpen(false)
-              }
-              return next
-            })
-          }}
-          draft={ws.draft}
-          onOpenGallery={handleRequestLeaveEditor}
-          onToggleNewDocument={() => {
-            ws.setPanelsManagerOpen(false)
-            ws.setNewDocumentOpen((open) => !open)
-          }}
-          onCloseNewDocument={() => ws.setNewDocumentOpen(false)}
-          onSaveProject={handleSaveProject}
-          onOpenExportModal={() => {
-            ws.setPanelsManagerOpen(false)
-            ws.setExportModalOpen(true)
-          }}
-          onToggleSettings={() => {
-            ws.setPanelsManagerOpen(false)
-            ws.setSettingsOpen((open) => !open)
-          }}
-          onSelectTool={ws.selectTool}
-          onToggleMoreTools={() => {
-            ws.setPanelsManagerOpen(false)
-            ws.setMoreToolsOpen((v) => !v)
-          }}
-          onCloseMoreTools={() => ws.setMoreToolsOpen(false)}
-          onStartDragSwatch={ws.setDraggedSwatch}
-          onCancelSwatchDrag={() => ws.setDraggedSwatch(null)}
-          onDropSwatch={(clientX, clientY) => {
-            const dropPt = documentPoint({ clientX, clientY })
-            if (pixelInsideDocument(documentModel, dropPt)) {
-              performBucketFillAt(dropPt, dropPt, ws.activeColor)
-              ws.selectColor(ws.activeColor)
-            }
-          }}
-          onSelectColor={ws.selectColor}
-          onToggleColorPicker={() => ws.setColorPickerOpen((v) => !v)}
-          onChangeDraft={ws.setDraft}
-          onCreateDocument={() => handleCreateDocument(ws.draft)}
-          onOpenAdditionalTool={(tab) => {
-            ws.openAdditionalTool(tab)
-            ws.setMoreToolsOpen(false)
-          }}
-          onOpenResizeDialog={() => {
-            ws.setResizeDialogOpen(true)
-            ws.setMoreToolsOpen(false)
-          }}
-          onOpenGuidesDialog={() => {
-            ws.setGuidesDialogOpen(true)
-            ws.setMoreToolsOpen(false)
-          }}
-          onOpenPresetsDialog={() => {
-            ws.setPresetsDialogOpen(true)
-            ws.setMoreToolsOpen(false)
-          }}
-          onOpenProjectProperties={() => {
-            ws.setProjectPropsOpen(true)
-            ws.setMoreToolsOpen(false)
-          }}
-          onToggleTileset={() => {
-            ws.setTilesetOpen((v) => !v)
-            ws.setMoreToolsOpen(false)
-          }}
-          onToggleHandyJoystick={() => {
-            ws.setHandyJoystickOpen((v) => !v)
-            ws.setMoreToolsOpen(false)
-          }}
-          onApplyOutline={handleApplyOutline}
-          onColorReplace={handleColorReplace}
-          onApplyCelOperation={applyCelOperation}
-        >
-          <WorkspacePanelsPopover
-            open={ws.panelsManagerOpen}
-            activeProfileId={ws.activeProfileId}
-            bottomDockOrder={bottomDockOrder}
-            layerDockPosition={effectiveLayerDockPosition}
-            visiblePanels={ws.visiblePanels}
-            collapsedPanels={ws.collapsedPanels}
-            previewOpen={ws.previewOpen}
-            symmetryOpen={ws.symmetryOpen}
-            contextOpen={ws.contextOpen}
-            onTogglePanelVisible={(panelId) => ws.setPanelVisible(panelId, (v) => !v)}
-            onTogglePanelCollapsed={(panelId) => ws.setPanelCollapsed(panelId, (c) => !c)}
-            onMovePanel={ws.moveBottomDockPanel}
-            onTogglePreview={() => ws.setPreviewOpen((open) => !open)}
-            onToggleSymmetry={() => ws.setSymmetryOpen((open) => !open)}
-            onToggleContextRail={() => ws.setContextOpen((open) => !open)}
-            onResetProfileLayout={() => {
-              ws.resetActiveProfileLayout()
-              ws.setNoUiMode(false)
-              ws.setResetTick((t) => t + 1)
-              fitView()
-              ws.notify(translate(uiLocale, 'msg.workspaceReset'))
-            }}
-            onOpenLayoutSettings={() => {
-              ws.setPanelsManagerOpen(false)
-              setSettingsRequestedTab((prev) => ({
-                tab: 'workspace',
-                nonce: (prev?.nonce ?? 0) + 1,
-              }))
-              ws.setSettingsOpen(true)
-            }}
-            onClose={() => ws.setPanelsManagerOpen(false)}
-          />
-          <CommunityBridge
-            projectId={documentModel.id}
+        {!isMobileWorkspace ? (
+          <TopHudBar
             title={documentModel.meta.title}
+            toast={ws.toast}
+            tool={ws.tool}
+            shapeMode={ws.shapeMode}
+            activeColor={ws.activeColor}
+            previousColor={ws.previousColor}
             width={width}
             height={height}
-            pixels={composite}
-            documentModel={documentModel}
-            {...(ws.threeDEnabled ? { threeDSettings } : {})}
-            bridge={community}
-          />
-        </TopHudBar>
+            selection={ws.selection}
+            galleryOpen={ws.galleryOpen}
+            newDocumentOpen={ws.newDocumentOpen}
+            exportModalOpen={ws.exportModalOpen}
+            settingsOpen={ws.settingsOpen}
+            moreToolsOpen={ws.moreToolsOpen}
+            additionalToolsOpen={ws.additionalToolsOpen}
+            colorPickerOpen={ws.colorPickerOpen}
+            handyJoystickOpen={ws.handyJoystickOpen}
+            panelsManagerOpen={ws.panelsManagerOpen}
+            keyboardShortcuts={ws.prefs.keyboardShortcuts}
+            activeView={ws.activeView}
+            {...(ws.threeDEnabled ? { onViewChange: ws.setActiveView } : {})}
+            onTogglePanelsManager={() => {
+              ws.setPanelsManagerOpen((open) => {
+                const next = !open
+                if (next) {
+                  ws.setSettingsOpen(false)
+                  ws.setMoreToolsOpen(false)
+                  ws.setNewDocumentOpen(false)
+                  ws.setColorPickerOpen(false)
+                }
+                return next
+              })
+            }}
+            draft={ws.draft}
+            onOpenGallery={handleRequestLeaveEditor}
+            onToggleNewDocument={() => {
+              ws.setPanelsManagerOpen(false)
+              ws.setNewDocumentOpen((open) => !open)
+            }}
+            onCloseNewDocument={() => ws.setNewDocumentOpen(false)}
+            onSaveProject={handleSaveProject}
+            onOpenExportModal={() => {
+              ws.setPanelsManagerOpen(false)
+              ws.setExportModalOpen(true)
+            }}
+            onToggleSettings={() => {
+              ws.setPanelsManagerOpen(false)
+              ws.setSettingsOpen((open) => !open)
+            }}
+            onSelectTool={ws.selectTool}
+            onToggleMoreTools={() => {
+              ws.setPanelsManagerOpen(false)
+              ws.setMoreToolsOpen((v) => !v)
+            }}
+            onCloseMoreTools={() => ws.setMoreToolsOpen(false)}
+            onStartDragSwatch={ws.setDraggedSwatch}
+            onCancelSwatchDrag={() => ws.setDraggedSwatch(null)}
+            onDropSwatch={handleDropSwatchAtClientPoint}
+            onSelectColor={ws.selectColor}
+            onToggleColorPicker={() => ws.setColorPickerOpen((v) => !v)}
+            onChangeDraft={ws.setDraft}
+            onCreateDocument={() => handleCreateDocument(ws.draft)}
+            onOpenAdditionalTool={(tab) => {
+              ws.openAdditionalTool(tab)
+              ws.setMoreToolsOpen(false)
+            }}
+            onOpenResizeDialog={() => {
+              ws.setResizeDialogOpen(true)
+              ws.setMoreToolsOpen(false)
+            }}
+            onOpenGuidesDialog={() => {
+              ws.setGuidesDialogOpen(true)
+              ws.setMoreToolsOpen(false)
+            }}
+            onOpenPresetsDialog={() => {
+              ws.setPresetsDialogOpen(true)
+              ws.setMoreToolsOpen(false)
+            }}
+            onOpenProjectProperties={() => {
+              ws.setProjectPropsOpen(true)
+              ws.setMoreToolsOpen(false)
+            }}
+            onToggleTileset={() => {
+              ws.setTilesetOpen((v) => !v)
+              ws.setMoreToolsOpen(false)
+            }}
+            onToggleHandyJoystick={() => {
+              ws.setHandyJoystickOpen((v) => !v)
+              ws.setMoreToolsOpen(false)
+            }}
+            onApplyOutline={handleApplyOutline}
+            onColorReplace={handleColorReplace}
+            onApplyCelOperation={applyCelOperation}
+          >
+            <WorkspacePanelsPopover
+              open={ws.panelsManagerOpen}
+              activeProfileId={ws.activeProfileId}
+              bottomDockOrder={bottomDockOrder}
+              layerDockPosition={effectiveLayerDockPosition}
+              visiblePanels={ws.visiblePanels}
+              collapsedPanels={ws.collapsedPanels}
+              previewOpen={ws.previewOpen}
+              symmetryOpen={ws.symmetryOpen}
+              contextOpen={ws.contextOpen}
+              onTogglePanelVisible={(panelId) => ws.setPanelVisible(panelId, (v) => !v)}
+              onTogglePanelCollapsed={(panelId) => ws.setPanelCollapsed(panelId, (c) => !c)}
+              onMovePanel={ws.moveBottomDockPanel}
+              onTogglePreview={() => ws.setPreviewOpen((open) => !open)}
+              onToggleSymmetry={() => ws.setSymmetryOpen((open) => !open)}
+              onToggleContextRail={() => ws.setContextOpen((open) => !open)}
+              onResetProfileLayout={() => {
+                ws.resetActiveProfileLayout()
+                ws.setNoUiMode(false)
+                ws.setResetTick((t) => t + 1)
+                fitView()
+                ws.notify(translate(uiLocale, 'msg.workspaceReset'))
+              }}
+              onOpenLayoutSettings={() => {
+                ws.setPanelsManagerOpen(false)
+                setSettingsRequestedTab((prev) => ({
+                  tab: 'workspace',
+                  nonce: (prev?.nonce ?? 0) + 1,
+                }))
+                ws.setSettingsOpen(true)
+              }}
+              onClose={() => ws.setPanelsManagerOpen(false)}
+            />
+            {communityBridgeElement}
+          </TopHudBar>
+        ) : (
+          <div ref={mobileTopRegionRef} className="mobile-top-region">
+            <MobileTopBar
+              title={documentModel.meta.title}
+              toast={ws.toast}
+              history={history}
+              hasUnsavedChanges={hasUnsavedChanges}
+              storageLocation={ws.prefs.storageLocation ?? 'device'}
+              driveConnectionState={driveConnectionState}
+              driveNeedsAuth={driveNeedsAuth}
+              driveSyncStatus={driveSyncStatus}
+              syncConflict={syncConflict}
+              cloudSyncConflict={cloudSyncConflict}
+              newDocumentOpen={ws.newDocumentOpen}
+              settingsOpen={ws.settingsOpen}
+              exportModalOpen={ws.exportModalOpen}
+              previewOpen={mobilePreviewOpen}
+              referenceOpen={ws.referenceOpen}
+              symmetryOpen={ws.symmetryOpen}
+              pixelGridVisible={ws.prefs.showPixelGrid}
+              tiledMode={ws.prefs.tiledMode}
+              handyJoystickOpen={ws.handyJoystickOpen}
+              threeDEnabled={ws.threeDEnabled}
+              activeView={ws.activeView}
+              draft={ws.draft}
+              onOpenGallery={handleRequestLeaveEditor}
+              onUndo={handleUndo}
+              onRedo={handleRedo}
+              onSaveProject={handleSaveProject}
+              onSyncDriveNow={() => void handleSyncDriveNow()}
+              onSignInDrive={() => void handleSignInDrive()}
+              onReconnectDrive={() => void handleReconnectDrive()}
+              onToggleNewDocument={() => ws.setNewDocumentOpen((open) => !open)}
+              onCloseNewDocument={() => ws.setNewDocumentOpen(false)}
+              onChangeDraft={ws.setDraft}
+              onCreateDocument={() => handleCreateDocument(ws.draft)}
+              onOpenExportModal={() => ws.setExportModalOpen(true)}
+              onOpenProjectProperties={() => ws.setProjectPropsOpen(true)}
+              onOpenResizeDialog={() => ws.setResizeDialogOpen(true)}
+              onOpenGuidesDialog={() => ws.setGuidesDialogOpen(true)}
+              onOpenPresetsDialog={() => ws.setPresetsDialogOpen(true)}
+              onOpenAdditionalTool={(tab) => ws.openAdditionalTool(tab)}
+              onTogglePreview={() => setMobilePreviewOpen((v) => !v)}
+              onToggleReference={() => ws.setReferenceOpen((v) => !v)}
+              onToggleSymmetry={() => ws.setSymmetryOpen((v) => !v)}
+              onTogglePixelGrid={() =>
+                ws.setPrefs((p) => ({ ...p, showPixelGrid: !p.showPixelGrid }))
+              }
+              onToggleTiledMode={() => ws.setPrefs((p) => ({ ...p, tiledMode: !p.tiledMode }))}
+              onToggleHandyJoystick={() => ws.setHandyJoystickOpen((v) => !v)}
+              onToggleSettings={() => ws.setSettingsOpen((open) => !open)}
+              {...(ws.threeDEnabled ? { onViewChange: ws.setActiveView } : {})}
+            >
+              {communityBridgeElement}
+            </MobileTopBar>
 
-        <LeftSliderRail
-          tool={ws.tool}
-          toolRef={ws.toolRef}
-          brushSize={ws.brushSize}
-          brushOpacity={ws.brushOpacity}
-          prefs={ws.prefs}
-          history={history}
-          bookmarkPopover={ws.bookmarkPopover}
-          sizeBoardOpen={ws.sizeBoardOpen}
-          sliderQuickRef={ws.sliderQuickRef}
-          shapeDragActive={ws.shapeDragActive}
-          shapeModifier={ws.shapeModifier}
-          onSetShapeModifier={ws.setShapeModifier}
-          onChangeBrushSize={ws.setBrushSize}
-          onChangeBrushOpacity={ws.setBrushOpacity}
-          onToggleBookmarkPopover={(which) =>
-            ws.setBookmarkPopover((curr) => (curr === which ? null : which))
-          }
-          onCloseBookmarkPopover={() => ws.setBookmarkPopover(null)}
-          onToggleSizeBoard={() => ws.setSizeBoardOpen((v) => !v)}
-          onOpenSizeBoard={() => ws.setSizeBoardOpen(true)}
-          onCloseSizeBoard={() => ws.setSizeBoardOpen(false)}
-          onSelectTool={ws.selectTool}
-          onRestoreQuickTool={(prevTool, silent) => {
-            ws.setTool(prevTool)
-            if (!silent) {
-              ws.notify(
-                translate(uiLocale, 'msg.restoredTool', {
-                  tool: translate(uiLocale, TOOL_MESSAGE_IDS[prevTool]),
-                }),
-              )
+            {!isLandscapeMobile ? (
+              <MobileToolStrip
+                tool={ws.tool}
+                shapeMode={ws.shapeMode}
+                brushSize={ws.brushSize}
+                brushOpacity={ws.brushOpacity}
+                showOpacity={ws.prefs.showOpacity}
+                sizeBookmarks={ws.prefs.sizeBookmarks}
+                activeColor={ws.activeColor}
+                colorPickerOpen={ws.colorPickerOpen}
+                width={width}
+                height={height}
+                selection={ws.selection}
+                onSelectTool={ws.selectTool}
+                onChangeBrushSize={ws.setBrushSize}
+                onChangeBrushOpacity={ws.setBrushOpacity}
+                onToggleColorPicker={() => ws.setColorPickerOpen((v) => !v)}
+                onSelectColor={ws.selectColor}
+                onStartDragSwatch={ws.setDraggedSwatch}
+                onCancelSwatchDrag={() => ws.setDraggedSwatch(null)}
+                onDropSwatch={handleDropSwatchAtClientPoint}
+                onOpenAdditionalTool={(tab) => ws.openAdditionalTool(tab)}
+                onApplyCelOperation={applyCelOperation}
+              />
+            ) : null}
+          </div>
+        )}
+
+        {!isMobileWorkspace ? (
+          <LeftSliderRail
+            tool={ws.tool}
+            toolRef={ws.toolRef}
+            brushSize={ws.brushSize}
+            brushOpacity={ws.brushOpacity}
+            prefs={ws.prefs}
+            history={history}
+            bookmarkPopover={ws.bookmarkPopover}
+            sizeBoardOpen={ws.sizeBoardOpen}
+            sliderQuickRef={ws.sliderQuickRef}
+            shapeDragActive={ws.shapeDragActive}
+            shapeModifier={ws.shapeModifier}
+            onSetShapeModifier={ws.setShapeModifier}
+            onChangeBrushSize={ws.setBrushSize}
+            onChangeBrushOpacity={ws.setBrushOpacity}
+            onToggleBookmarkPopover={(which) =>
+              ws.setBookmarkPopover((curr) => (curr === which ? null : which))
             }
-          }}
-          onUpdatePrefs={ws.setPrefs}
-          onUndo={handleUndo}
-          onRedo={handleRedo}
-        />
+            onCloseBookmarkPopover={() => ws.setBookmarkPopover(null)}
+            onToggleSizeBoard={() => ws.setSizeBoardOpen((v) => !v)}
+            onOpenSizeBoard={() => ws.setSizeBoardOpen(true)}
+            onCloseSizeBoard={() => ws.setSizeBoardOpen(false)}
+            onSelectTool={ws.selectTool}
+            onRestoreQuickTool={(prevTool, silent) => {
+              ws.setTool(prevTool)
+              if (!silent) {
+                ws.notify(
+                  translate(uiLocale, 'msg.restoredTool', {
+                    tool: translate(uiLocale, TOOL_MESSAGE_IDS[prevTool]),
+                  }),
+                )
+              }
+            }}
+            onUpdatePrefs={ws.setPrefs}
+            onUndo={handleUndo}
+            onRedo={handleRedo}
+          />
+        ) : isLandscapeMobile ? (
+          <MobileToolStrip
+            tool={ws.tool}
+            shapeMode={ws.shapeMode}
+            brushSize={ws.brushSize}
+            brushOpacity={ws.brushOpacity}
+            showOpacity={ws.prefs.showOpacity}
+            sizeBookmarks={ws.prefs.sizeBookmarks}
+            activeColor={ws.activeColor}
+            colorPickerOpen={ws.colorPickerOpen}
+            width={width}
+            height={height}
+            selection={ws.selection}
+            onSelectTool={ws.selectTool}
+            onChangeBrushSize={ws.setBrushSize}
+            onChangeBrushOpacity={ws.setBrushOpacity}
+            onToggleColorPicker={() => ws.setColorPickerOpen((v) => !v)}
+            onSelectColor={ws.selectColor}
+            onStartDragSwatch={ws.setDraggedSwatch}
+            onCancelSwatchDrag={() => ws.setDraggedSwatch(null)}
+            onDropSwatch={handleDropSwatchAtClientPoint}
+            onOpenAdditionalTool={(tab) => ws.openAdditionalTool(tab)}
+            onApplyCelOperation={applyCelOperation}
+          />
+        ) : null}
+
+        {isMobileWorkspace && ws.shapeDragActive ? (
+          <div
+            className="shape-live-modifiers mobile-shape-live-modifiers"
+            data-testid="shape-live-modifiers"
+            aria-label={`${translate(uiLocale, 'rail.moveShape')} / ${translate(uiLocale, 'rail.rotateShape')}`}
+            onPointerDown={(e) => e.stopPropagation()}
+            onTouchStart={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              className={`shape-live-mod-btn ${ws.shapeModifier === 'move' ? 'active' : ''}`}
+              data-testid="shape-live-move"
+              aria-label={translate(uiLocale, 'rail.extra.moveShapeHint')}
+              onPointerDown={(e) => {
+                e.stopPropagation()
+                ws.setShapeModifier('move')
+              }}
+              onPointerUp={() => ws.setShapeModifier('none')}
+              onPointerCancel={() => ws.setShapeModifier('none')}
+              onLostPointerCapture={() => ws.setShapeModifier('none')}
+            >
+              <Icon name="move" />
+              <span>{translate(uiLocale, 'rail.moveShape')}</span>
+            </button>
+            <button
+              type="button"
+              className={`shape-live-mod-btn ${ws.shapeModifier === 'rotate' ? 'active' : ''}`}
+              data-testid="shape-live-rotate"
+              aria-label={translate(uiLocale, 'rail.extra.rotShapeHint')}
+              onPointerDown={(e) => {
+                e.stopPropagation()
+                ws.setShapeModifier('rotate')
+              }}
+              onPointerUp={() => ws.setShapeModifier('none')}
+              onPointerCancel={() => ws.setShapeModifier('none')}
+              onLostPointerCapture={() => ws.setShapeModifier('none')}
+            >
+              <Icon name="rotate-free" />
+              <span>{translate(uiLocale, 'rail.rotateShape')}</span>
+            </button>
+          </div>
+        ) : null}
 
         <QuickActionMenu
           open={ws.squeezeMenuOpen}
@@ -2190,6 +2576,7 @@ export default function App() {
         />
 
         <main
+          key="editor-viewport"
           className={`viewport ${ws.canvasDropActive ? 'drop-target-active' : ''}`}
           data-testid="viewport"
           ref={ws.viewportRef}
@@ -2257,6 +2644,8 @@ export default function App() {
             <canvas
               ref={ws.canvasRef}
               data-testid="editor-canvas"
+              data-doc-width={width}
+              data-doc-height={height}
               className={`editor-canvas tool-${ws.tool}`}
               aria-label={translate(uiLocale, 'app.canvasAria')}
             />
@@ -2335,7 +2724,8 @@ export default function App() {
         ) : null}
 
         <PreviewWindow
-          open={ws.previewOpen}
+          open={isMobileWorkspace ? mobilePreviewOpen : ws.previewOpen}
+          className={isMobileWorkspace ? 'mobile-on-demand' : undefined}
           composite={previewComposite}
           docWidth={width}
           docHeight={height}
@@ -2345,7 +2735,9 @@ export default function App() {
           viewportHeight={viewportSize.height}
           isPlaying={previewPlaying}
           resetTick={ws.resetTick}
-          onClose={() => ws.setPreviewOpen(false)}
+          onClose={() =>
+            isMobileWorkspace ? setMobilePreviewOpen(false) : ws.setPreviewOpen(false)
+          }
           onFocusPixel={focusPixel}
           onTogglePlay={() => setPreviewPlaying((p) => !p)}
         />
@@ -2369,110 +2761,8 @@ export default function App() {
           onClose={() => ws.setReferenceOpen(false)}
         />
 
-        {ws.contextOpen ? (
-          <ContextActionRail
-            tool={ws.tool}
-            shapeMode={ws.shapeMode}
-            brushMode={ws.brushMode}
-            ditherPattern={ws.ditherPattern}
-            selection={ws.selection}
-            bucketOptions={ws.bucketOptions}
-            documentModel={documentModel}
-            activeLayerId={snapshot.activeLayerId}
-            width={width}
-            height={height}
-            prefs={ws.prefs}
-            polygonSides={ws.polygonSides}
-            polygonCornerRadius={ws.polygonCornerRadius}
-            shapePerfectRatio={ws.shapePerfectRatio}
-            shapeCenterOrigin={ws.shapeCenterOrigin}
-            strokeAutoAa={ws.strokeAutoAa}
-            perfectAngle={ws.perfectAngle}
-            lineCurveMode={ws.lineCurveMode}
-            liquifyMode={ws.liquifyMode}
-            sprayMode={ws.sprayMode}
-            sprayIntensity={ws.sprayIntensity}
-            watercolorMode={ws.watercolorMode}
-            stabilizer={ws.stabilizer}
-            rotAngleDeg={ws.rotAngleDeg}
-            notify={ws.notify}
-            onSetShapeMode={ws.setShapeMode}
-            onSetPolygonSides={ws.setPolygonSides}
-            onSetPolygonCornerRadius={ws.setPolygonCornerRadius}
-            onToggleShapePerfectRatio={() => ws.setShapePerfectRatio((v) => !v)}
-            onToggleShapeCenterOrigin={() => ws.setShapeCenterOrigin((v) => !v)}
-            onToggleStrokeAutoAa={() => {
-              const next = !ws.strokeAutoAa
-              ws.setStrokeAutoAa(next)
-              ws.notify(translate(uiLocale, next ? 'msg.liveAaOn' : 'msg.liveAaOff'))
-            }}
-            onTogglePerfectAngle={() => {
-              ws.setPerfectAngle((v) => !v)
-              ws.notify(
-                translate(uiLocale, !ws.perfectAngle ? 'msg.perfectAngleOn' : 'msg.perfectAngleOff'),
-              )
-            }}
-            onToggleLineCurveMode={() => {
-              ws.setLineCurveMode((v) => !v)
-              ws.notify(translate(uiLocale, !ws.lineCurveMode ? 'msg.bezierOn' : 'msg.straightLineMode'))
-            }}
-            onSetLiquifyMode={ws.setLiquifyMode}
-            onSelectBrushMode={(modeId) => {
-              ws.setBrushMode(modeId)
-              if (modeId === 'spray-opacity') {
-                ws.setSprayMode('opacity')
-              } else if (modeId === 'spray') {
-                ws.setSprayMode('size')
-              }
-              if (ws.tool === 'brush') {
-                ws.setActiveCustomObjectId(null)
-                ws.notify(
-                  translate(
-                    uiLocale,
-                    modeId === 'square'
-                      ? 'ctxRail.brush.square'
-                      : modeId === 'round'
-                        ? 'ctxRail.brush.round'
-                        : modeId === 'dither'
-                          ? 'ctxRail.brush.dither'
-                          : modeId === 'spray'
-                            ? 'ctxRail.brush.spray'
-                            : modeId === 'spray-opacity'
-                              ? 'ctxRail.brush.sprayOpacity'
-                              : modeId === 'jumble'
-                                ? 'ctxRail.brush.jumble'
-                                : modeId === 'contour'
-                                  ? 'ctxRail.brush.contour'
-                                  : modeId === 'blur'
-                                    ? 'ctxRail.brush.blur'
-                                    : 'ctxRail.brush.custom',
-                  ),
-                )
-                if (modeId === 'custom' && ws.customBrushes.length === 0) {
-                  ws.setPresetsDialogOpen(true)
-                }
-              }
-            }}
-            onSetDitherPattern={ws.setDitherPattern}
-            onSetSprayMode={ws.setSprayMode}
-            onSetSprayIntensity={ws.setSprayIntensity}
-            onToggleWatercolorMode={() => {
-              const next = !ws.watercolorMode
-              ws.setWatercolorMode(next)
-              ws.notify(translate(uiLocale, next ? 'msg.watercolorOn' : 'msg.watercolorOff'))
-            }}
-            onSetStabilizer={ws.setStabilizer}
-            onSetRotAngleDeg={ws.setRotAngleDeg}
-            onUpdatePrefs={ws.setPrefs}
-            onUpdateBucketOptions={ws.setBucketOptions}
-            onUpdateSelection={ws.setSelection}
-            onApplyCelOperation={applyCelOperation}
-            onSelectAllLayerContent={handleSelectAllLayerContent}
-            onCopySelection={handleCopySelection}
-            onClearSelection={handleClearSelection}
-            onFitView={fitView}
-            onExport={() => void handleExport()}
-          />
+        {!isMobileWorkspace && ws.contextOpen ? (
+          <ContextActionRail {...sharedContextRailProps} />
         ) : null}
 
         {ws.tool === 'selection' ? (
@@ -2519,153 +2809,116 @@ export default function App() {
           />
         ) : null}
 
-        {visibleBottomPanels.length > 0 ? (
-          <section
-            ref={bottomDockRef}
-            className={`bottom-dock ${bottomDockDrag ? 'is-reordering' : ''}`}
-            aria-label={translate(uiLocale, 'app.dockAria')}
-            data-dock-order={visibleBottomPanels.join(',')}
-            data-dock-alignment={bottomDockAlignment}
-            onClickCapture={(e) => {
-              if (suppressBottomDockClickRef.current) {
-                e.stopPropagation()
-                e.preventDefault()
-              }
-            }}
-            style={
-              {
-                '--dock-height': `${ws.dockHeight}px`,
-                '--dock-columns': bottomDockGridColumns,
-                '--dock-gap': `${bottomDockGap}px`,
-                '--gesture-width': `${ws.gestureWidth}px`,
-                '--palette-width': `${ws.paletteWidth}px`,
-                '--timeline-width': `${ws.timelineWidth}px`,
-                '--gesture-mobile-order': String(mobileDockOrders.gesture),
-                '--palette-mobile-order': String(mobileDockOrders.palette),
-                '--timeline-mobile-order': String(mobileDockOrders.timeline),
-              } as CSSProperties
-            }
-          >
-            {visibleBottomPanels.map((panelId) => {
-              if (panelId === 'gesture') {
-                return (
-                  <GesturePadPanel
-                    key="gesture"
-                    open={ws.gestureOpen}
-                    config={ws.gestureConfig}
-                    width={ws.gestureWidth}
-                    resizeHandleSide={resolveWidthResizeHandleSide(
-                      bottomDockOrder,
-                      'gesture',
-                      effectiveLayerDockPosition,
-                      ws.prefs.leftHanded,
-                      timelineExpandedWidth,
-                      bottomDockAlignment,
-                      ws.visiblePanels,
-                    )}
-                    height={ws.gestureHeight}
-                    isDockDragging={bottomDockDrag?.dragged === 'gesture'}
-                    dockDropEdge={
-                      bottomDockDrag?.target === 'gesture' ? bottomDockDrag.edge : null
-                    }
-                    onDockHeaderPointerDown={(e) => startBottomDockHeaderDrag('gesture', e)}
-                    onResizeWidth={ws.setGestureWidth}
-                    onCommitResizeWidth={(nextWidth) =>
-                      ws.commitActiveProfileResize({ gestureDockWidth: nextWidth })
-                    }
-                    onResizeHeight={ws.setGestureHeight}
-                    onCommitResizeHeight={(nextHeight) =>
-                      ws.commitActiveProfileResize({ gestureDockHeight: nextHeight })
-                    }
-                    onUpdateConfig={ws.setGestureConfig}
-                    onToggleOpen={() => ws.setGestureOpen((open) => !open)}
-                    onTriggerAction={runGestureAction}
-                  />
-                )
-              }
-              if (panelId === 'palette') {
-                return (
-                  <PalettePanel
-                    key="palette"
-                    open={ws.paletteOpen}
-                    colors={documentModel.palette.colors}
-                    activeColor={ws.activeColor}
-                    shadingMode={ws.shadingMode}
-                    paletteLocked={ws.paletteLocked}
-                    arrangement={documentModel.palette.arrangement}
-                    gridColumns={documentModel.palette.columns}
-                    layoutSlots={documentModel.palette.layoutSlots}
-                    width={ws.paletteWidth}
-                    resizeHandleSide={resolveWidthResizeHandleSide(
-                      bottomDockOrder,
-                      'palette',
-                      effectiveLayerDockPosition,
-                      ws.prefs.leftHanded,
-                      timelineExpandedWidth,
-                      bottomDockAlignment,
-                      ws.visiblePanels,
-                    )}
-                    height={ws.paletteHeight}
-                    isDockDragging={bottomDockDrag?.dragged === 'palette'}
-                    dockDropEdge={
-                      bottomDockDrag?.target === 'palette' ? bottomDockDrag.edge : null
-                    }
-                    onDockHeaderPointerDown={(e) => startBottomDockHeaderDrag('palette', e)}
-                    onResizeWidth={ws.setPaletteWidth}
-                    onCommitResizeWidth={(nextWidth) =>
-                      ws.commitActiveProfileResize({ paletteDockWidth: nextWidth })
-                    }
-                    onResizeHeight={ws.setPaletteHeight}
-                    onCommitResizeHeight={(nextHeight) =>
-                      ws.commitActiveProfileResize({ paletteDockHeight: nextHeight })
-                    }
-                    onChangeShadingMode={(mode) => {
-                      ws.setShadingMode(mode)
-                      ws.notify(
-                        translate(uiLocale, 'msg.shadingMode', {
-                          mode: translate(uiLocale, SHADING_MODE_MESSAGE_IDS[mode]),
-                        }),
-                      )
-                    }}
-                    onToggleOpen={() => ws.setPaletteOpen((open) => !open)}
-                    onSelectColor={(color) => {
-                      ws.selectColor(color)
-                      ws.setStatus(
-                        translate(uiLocale, 'msg.selectedPaletteColor', { hex: color.toUpperCase() }),
-                      )
-                    }}
-                    onAddActiveColor={handleAddActiveToPalette}
-                    onRemoveColor={handleRemovePaletteColor}
-                    onLoadPreset={handleLoadPalettePreset}
-                    onSortPalette={handleSortPalette}
-                    onAppendColors={handleAppendPaletteColors}
-                    onExportHex={handleExportHexPalette}
-                    onExportPalette={(format) => void handleExportPalette(format)}
-                    onImportPaletteFile={handleImportPaletteFile}
-                    onBatchRemoveColors={handleBatchRemoveColors}
-                    onDragSwatchStart={ws.setDraggedSwatch}
-                    onTogglePaletteLock={() => {
-                      ws.setPaletteLocked((v) => !v)
-                      ws.notify(
-                        translate(
-                          uiLocale,
-                          !ws.paletteLocked ? 'msg.paletteLocked' : 'msg.paletteUnlocked',
-                        ),
-                      )
-                    }}
-                    onReduceColors={handleReducePaletteColors}
-                    onRemoveUnusedColors={handleRemoveUnusedPaletteColors}
-                    onClearPalette={handleClearPalette}
-                    onApplyPlacement={handleApplyPalettePlacement}
-                  />
-                )
-              }
-              return timelinePanelElement
-            })}
-          </section>
-        ) : null}
+        {!isMobileWorkspace ? (
+          <>
+            {visibleBottomPanels.length > 0 ? (
+              <section
+                ref={bottomDockRef}
+                className={`bottom-dock ${bottomDockDrag ? 'is-reordering' : ''}`}
+                aria-label={translate(uiLocale, 'app.dockAria')}
+                data-dock-order={visibleBottomPanels.join(',')}
+                data-dock-alignment={bottomDockAlignment}
+                onClickCapture={(e) => {
+                  if (suppressBottomDockClickRef.current) {
+                    e.stopPropagation()
+                    e.preventDefault()
+                  }
+                }}
+                style={
+                  {
+                    '--dock-height': `${ws.dockHeight}px`,
+                    '--dock-columns': bottomDockGridColumns,
+                    '--dock-gap': `${bottomDockGap}px`,
+                    '--gesture-width': `${ws.gestureWidth}px`,
+                    '--palette-width': `${ws.paletteWidth}px`,
+                    '--timeline-width': `${ws.timelineWidth}px`,
+                    '--gesture-mobile-order': String(mobileDockOrders.gesture),
+                    '--palette-mobile-order': String(mobileDockOrders.palette),
+                    '--timeline-mobile-order': String(mobileDockOrders.timeline),
+                  } as CSSProperties
+                }
+              >
+                {visibleBottomPanels.map((panelId) => {
+                  if (panelId === 'gesture') {
+                    return (
+                      <GesturePadPanel
+                        key="gesture"
+                        open={ws.gestureOpen}
+                        config={ws.gestureConfig}
+                        width={ws.gestureWidth}
+                        resizeHandleSide={resolveWidthResizeHandleSide(
+                          bottomDockOrder,
+                          'gesture',
+                          effectiveLayerDockPosition,
+                          ws.prefs.leftHanded,
+                          timelineExpandedWidth,
+                          bottomDockAlignment,
+                          ws.visiblePanels,
+                        )}
+                        height={ws.gestureHeight}
+                        isDockDragging={bottomDockDrag?.dragged === 'gesture'}
+                        dockDropEdge={
+                          bottomDockDrag?.target === 'gesture' ? bottomDockDrag.edge : null
+                        }
+                        onDockHeaderPointerDown={(e) => startBottomDockHeaderDrag('gesture', e)}
+                        onResizeWidth={ws.setGestureWidth}
+                        onCommitResizeWidth={(nextWidth) =>
+                          ws.commitActiveProfileResize({ gestureDockWidth: nextWidth })
+                        }
+                        onResizeHeight={ws.setGestureHeight}
+                        onCommitResizeHeight={(nextHeight) =>
+                          ws.commitActiveProfileResize({ gestureDockHeight: nextHeight })
+                        }
+                        onUpdateConfig={ws.setGestureConfig}
+                        onToggleOpen={() => ws.setGestureOpen((open) => !open)}
+                        onTriggerAction={runGestureAction}
+                      />
+                    )
+                  }
+                  if (panelId === 'palette') {
+                    return (
+                      <PalettePanel
+                        key="palette"
+                        open={ws.paletteOpen}
+                        {...sharedPaletteProps}
+                      />
+                    )
+                  }
+                  return timelinePanelElement
+                })}
+              </section>
+            ) : null}
 
-        {effectiveLayerDockPosition !== 'bottom' && ws.visiblePanels.timeline ? timelinePanelElement : null}
+            {effectiveLayerDockPosition !== 'bottom' && ws.visiblePanels.timeline
+              ? timelinePanelElement
+              : null}
+          </>
+        ) : (
+          <MobileContextualDock
+            containerRef={mobileBottomRegionRef}
+            activeTab={mobileActiveTab}
+            onChangeTab={setMobileActiveTab}
+            zoom={ws.zoom}
+            canvasRotation={ws.canvasRotation}
+            previewOpen={mobilePreviewOpen}
+            brushSize={ws.brushSize}
+            brushOpacity={ws.brushOpacity}
+            showOpacity={ws.prefs.showOpacity}
+            sizeBookmarks={ws.prefs.sizeBookmarks}
+            activeColor={ws.activeColor}
+            previousColor={ws.previousColor}
+            onChangeBrushSize={ws.setBrushSize}
+            onChangeBrushOpacity={ws.setBrushOpacity}
+            onOpenColorPicker={() => ws.setColorPickerOpen(true)}
+            onApplyZoomPreset={(z, p) => applyImmediateZoomPan(z, p)}
+            onFitView={fitView}
+            onResetRotation={resetCanvasRotation}
+            onTogglePreview={() => setMobilePreviewOpen((v) => !v)}
+            contextRailProps={sharedContextRailProps}
+            paletteProps={sharedPaletteProps}
+            timelineProps={sharedTimelineProps}
+          />
+        )}
 
         <SecondaryToolsModalStack
           documentModel={documentModel}
@@ -2858,6 +3111,7 @@ export default function App() {
         activeLayerName={resolveActiveLayerName(documentModel, snapshot.activeLayerId)}
         zoomMenuOpen={ws.zoomMenuOpen}
         storageQuotaError={storageQuotaError}
+        hideFooter={isMobileWorkspace}
         onToggleZoomMenu={() => ws.setZoomMenuOpen((v) => !v)}
         onCloseZoomMenu={() => ws.setZoomMenuOpen(false)}
         onApplyZoomPreset={(z, p) => applyImmediateZoomPan(z, p)}

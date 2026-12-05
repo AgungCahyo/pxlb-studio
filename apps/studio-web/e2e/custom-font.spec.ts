@@ -123,6 +123,7 @@ test('UIW-THM-006: custom UI .ttf font replaces UI chrome typeface, stays indepe
 
   // Mobile layout check with UI font controls open
   await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByTestId('mobile-more-btn').click()
   await page.getByTestId('settings').click()
   await page.getByTestId('settings-tab-appearance').click()
   await page.getByTestId('settings-custom-assets-toggle').click()

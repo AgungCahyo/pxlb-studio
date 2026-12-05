@@ -117,6 +117,7 @@ test.describe('numeric draft entry', () => {
   test('a phone-width viewport still uses a numeric keyboard and accepts 16', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 })
     await openEditor(page)
+    await page.getByTestId('mobile-more-btn').click()
     await page.getByTestId('new-document').click()
     const width = page.getByTestId('new-width')
     await expect(width).toHaveAttribute('inputmode', 'numeric')
@@ -128,6 +129,7 @@ test.describe('numeric draft entry', () => {
     await expect(width).toHaveValue('16')
     await page.getByTestId('new-height').fill('16')
     await page.getByTestId('new-create').click()
-    await expect(page.getByTestId('status-size')).toContainText('CANVAS 16 × 16')
+    await expect(page.getByTestId('editor-canvas')).toHaveAttribute('data-doc-width', '16')
+    await expect(page.getByTestId('editor-canvas')).toHaveAttribute('data-doc-height', '16')
   })
 })

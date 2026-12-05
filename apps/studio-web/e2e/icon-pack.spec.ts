@@ -267,6 +267,7 @@ test('UIW-THM-005: custom icon pack supports image file upload, ZIP/folder impor
 
   // Mobile layout check with Settings icon pack toolbar
   await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByTestId('mobile-more-btn').click()
   await page.getByTestId('settings').click()
   await page.getByTestId('settings-tab-appearance').click()
   await page.getByTestId('settings-custom-assets-toggle').click()

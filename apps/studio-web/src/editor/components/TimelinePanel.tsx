@@ -166,6 +166,8 @@ interface TimelinePanelProps {
   readonly onCutCels: (coords: readonly CelCoord[]) => void
   readonly onPasteCels: (coords: readonly CelCoord[]) => void
   readonly onDeleteCels: (coords: readonly CelCoord[]) => void
+  readonly embedded?: boolean | undefined
+  readonly displaySection?: 'both' | 'layers' | 'frames' | undefined
 }
 
 function celInfo(
@@ -394,7 +396,12 @@ export function TimelinePanel({
   onCutCels,
   onPasteCels,
   onDeleteCels,
+  embedded = false,
+  displaySection = 'both',
 }: TimelinePanelProps) {
+  const effectiveOpen = embedded ? true : open
+  const showLayersSection = displaySection !== 'frames'
+  const showFramesSection = !layerOnly && displaySection !== 'layers'
   const t = useStudioText()
   const [editingLayerId, setEditingLayerId] = useState<Id | null>(null)
   const [nameDraft, setNameDraft] = useState('')
@@ -1055,14 +1062,14 @@ export function TimelinePanel({
 
   return (
     <aside
-      className={`layers-panel dock-panel ${dockPosition !== 'bottom' ? `dock-side dock-side-${dockPosition}` : ''} ${layerOnly ? 'layer-only' : ''} ${expandedWidth && dockPosition === 'bottom' ? 'expanded-width' : ''} ${open ? 'open' : ''} ${isDockDragging && dockPosition === 'bottom' ? 'dock-dragging' : ''} ${dockPosition === 'bottom' && dockDropEdge === 'before' ? 'dock-drop-before' : ''} ${dockPosition === 'bottom' && dockDropEdge === 'after' ? 'dock-drop-after' : ''}`}
+      className={`layers-panel ${embedded ? `timeline-embedded timeline-section-${displaySection}` : `dock-panel ${dockPosition !== 'bottom' ? `dock-side dock-side-${dockPosition}` : ''} ${expandedWidth && dockPosition === 'bottom' ? 'expanded-width' : ''} ${effectiveOpen ? 'open' : ''} ${isDockDragging && dockPosition === 'bottom' ? 'dock-dragging' : ''} ${dockPosition === 'bottom' && dockDropEdge === 'before' ? 'dock-drop-before' : ''} ${dockPosition === 'bottom' && dockDropEdge === 'after' ? 'dock-drop-after' : ''}`} ${layerOnly && displaySection !== 'frames' ? 'layer-only' : ''}`}
       data-testid="layers-panel"
-      data-dock-panel={dockPosition === 'bottom' ? 'timeline' : undefined}
-      data-dock-position={dockPosition}
-      data-layer-only={layerOnly ? 'true' : 'false'}
-      data-expanded-width={expandedWidth && dockPosition === 'bottom' ? 'true' : 'false'}
+      data-dock-panel={!embedded && dockPosition === 'bottom' ? 'timeline' : undefined}
+      data-dock-position={embedded ? 'sheet' : dockPosition}
+      data-layer-only={layerOnly && displaySection !== 'frames' ? 'true' : 'false'}
+      data-expanded-width={!embedded && expandedWidth && dockPosition === 'bottom' ? 'true' : 'false'}
     >
-      {dockPosition === 'bottom' && open && onResizeHeight !== undefined ? (
+      {!embedded && dockPosition === 'bottom' && effectiveOpen && onResizeHeight !== undefined ? (
         <div
           className="dock-height-handle"
           data-testid="dock-height-handle"
@@ -1114,7 +1121,7 @@ export function TimelinePanel({
         </div>
       ) : null}
 
-      {dockPosition === 'bottom' && open && onResizeCenteredWidth !== undefined && centeredWidthResizeSide !== null ? (
+      {!embedded && dockPosition === 'bottom' && effectiveOpen && onResizeCenteredWidth !== undefined && centeredWidthResizeSide !== null ? (
         <div
           className={`panel-width-handle ${centeredWidthResizeSide === 'left' ? 'panel-width-handle-left' : ''}`}
           data-testid="timeline-centered-width-handle"
@@ -1159,7 +1166,7 @@ export function TimelinePanel({
         />
       ) : null}
 
-      {dockPosition !== 'bottom' && open && onResizeSideWidth !== undefined ? (
+      {!embedded && dockPosition !== 'bottom' && effectiveOpen && onResizeSideWidth !== undefined ? (
         <div
           className={`dock-width-handle dock-width-handle-${dockPosition}`}
           data-testid="dock-width-handle"
@@ -1210,48 +1217,51 @@ export function TimelinePanel({
         />
       ) : null}
 
-      <header
-        className={`dock-head ${!open ? 'dock-head-collapsed' : ''} ${dockPosition === 'bottom' && onDockHeaderPointerDown ? 'dock-reorder-head' : ''}`}
-        title={dockPosition === 'bottom' && onDockHeaderPointerDown ? t('bottomDock.dragReorderHint') : undefined}
-        onPointerDown={dockPosition === 'bottom' ? onDockHeaderPointerDown : undefined}
-        onClick={() => {
-          if (!open) onToggleOpen()
-        }}
-      >
-        {dockPosition === 'bottom' && onDockHeaderPointerDown ? (
-          <span className="dock-drag-grip" aria-hidden="true">
-            <Icon name="grip" />
-          </span>
-        ) : null}
-        <span className="dock-head-title">{layerOnly ? t('timeline.titleLayers') : t('timeline.titleFull')}</span>
-        <span className="panel-count" data-testid="layer-count">
-          {documentModel.rootLayerIds.length}
-        </span>
-        {!layerOnly ? (
-          <span className="panel-subcount tabular" data-testid="timeline-frame-counter">
-            F{formatDisplayIndex(Math.max(0, activeFrameIndex), indicesStartAtZero)}/
-            {documentModel.frames.length}
-          </span>
-        ) : null}
-        <button
-          type="button"
-          className="mini-button"
-          data-testid="toggle-layers"
-          aria-label={t('timeline.toggleAria')}
-          aria-expanded={open}
-          title={t('timeline.toggleAria')}
-          onClick={(e) => {
-            e.stopPropagation()
-            onToggleOpen()
+      {!embedded ? (
+        <header
+          className={`dock-head ${!effectiveOpen ? 'dock-head-collapsed' : ''} ${dockPosition === 'bottom' && onDockHeaderPointerDown ? 'dock-reorder-head' : ''}`}
+          title={dockPosition === 'bottom' && onDockHeaderPointerDown ? t('bottomDock.dragReorderHint') : undefined}
+          onPointerDown={dockPosition === 'bottom' ? onDockHeaderPointerDown : undefined}
+          onClick={() => {
+            if (!effectiveOpen) onToggleOpen()
           }}
         >
-          <Icon name="chevron" />
-        </button>
-      </header>
+          {dockPosition === 'bottom' && onDockHeaderPointerDown ? (
+            <span className="dock-drag-grip" aria-hidden="true">
+              <Icon name="grip" />
+            </span>
+          ) : null}
+          <span className="dock-head-title">{layerOnly ? t('timeline.titleLayers') : t('timeline.titleFull')}</span>
+          <span className="panel-count" data-testid="layer-count">
+            {documentModel.rootLayerIds.length}
+          </span>
+          {!layerOnly ? (
+            <span className="panel-subcount tabular" data-testid="timeline-frame-counter">
+              F{formatDisplayIndex(Math.max(0, activeFrameIndex), indicesStartAtZero)}/
+              {documentModel.frames.length}
+            </span>
+          ) : null}
+          <button
+            type="button"
+            className="mini-button"
+            data-testid="toggle-layers"
+            aria-label={t('timeline.toggleAria')}
+            aria-expanded={effectiveOpen}
+            title={t('timeline.toggleAria')}
+            onClick={(e) => {
+              e.stopPropagation()
+              onToggleOpen()
+            }}
+          >
+            <Icon name="chevron" />
+          </button>
+        </header>
+      ) : null}
 
-      {open ? (
+      {effectiveOpen ? (
         <div className="timeline-shell" style={{ position: 'relative' }}>
           <div className="timeline-toolbar">
+            {showLayersSection ? (
             <div className="timeline-toolbar-group" style={{ position: 'relative' }}>
               <button
                 type="button"
@@ -1433,8 +1443,9 @@ export function TimelinePanel({
                 <Icon name="lock" />
               </button>
             </div>
+            ) : null}
 
-            {!layerOnly ? (
+            {showFramesSection ? (
             <div className="timeline-toolbar-group frames-bar">
               <button
                 type="button"
@@ -1691,6 +1702,7 @@ export function TimelinePanel({
           </div>
 
           <div className="timeline-matrix">
+            {showLayersSection ? (
             <div className="layer-column" style={{ position: 'relative' }}>
               <div className="matrix-header-cell">
                 <span>{t('timeline.layersCol')}</span>
@@ -2085,8 +2097,35 @@ export function TimelinePanel({
                 })}
               </div>
             </div>
+            ) : null}
 
-            {!layerOnly ? (
+            {!showLayersSection && showFramesSection ? (
+              <div className="frames-mini-layer-col" aria-label={t('timeline.layersCol')}>
+                <div className="matrix-header-cell">
+                  <span>{t('timeline.layersCol')}</span>
+                </div>
+                <div className="frames-mini-layer-rows">
+                  {flattenedRows.map((row) => {
+                    const layer = documentModel.layers[row.layerId]
+                    if (layer === undefined) return null
+                    const isActive = row.layerId === activeLayerId
+                    return (
+                      <button
+                        key={row.layerId}
+                        type="button"
+                        className={`frames-mini-layer-row ${isActive ? 'active' : ''} ${!layer.visible ? 'layer-hidden' : ''}`}
+                        onClick={() => onSelectLayer(row.layerId)}
+                        title={layer.name}
+                      >
+                        <span className="frames-mini-layer-name">{layer.name}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            ) : null}
+
+            {showFramesSection ? (
             <div className="frames-column">
               {showingTimelineDropboxes ? (
                 <div className="frames-drag-dropboxes">
@@ -2277,7 +2316,7 @@ export function TimelinePanel({
             ) : null}
           </div>
 
-          {!layerOnly ? (
+          {showFramesSection ? (
             <>
               <FrameContextMenuPopover
                 open={frameContextMenuOpen}
@@ -2335,7 +2374,7 @@ export function TimelinePanel({
         </div>
       ) : null}
 
-      {open ? (
+      {effectiveOpen ? (
         <>
           <NewLayerTypePopover
             open={newTypeMenuOpen}

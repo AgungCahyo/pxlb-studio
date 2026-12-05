@@ -713,6 +713,37 @@ test.describe('expectation interface shell', () => {
       await page.setViewportSize(vp)
       await openEditor(page)
 
+      if (vp.width <= 640) {
+        const mobileMetrics = await page.evaluate(() => {
+          const docEl = document.documentElement
+          const topbar = document.querySelector<HTMLElement>('[data-testid="mobile-topbar"]')!.getBoundingClientRect()
+          const strip = document.querySelector<HTMLElement>('[data-testid="mobile-toolstrip"]')!.getBoundingClientRect()
+          const dock = document.querySelector<HTMLElement>('[data-testid="mobile-bottom-dock"]')!.getBoundingClientRect()
+          const canvas = document.querySelector<HTMLElement>('[data-testid="editor-canvas"]')!.getBoundingClientRect()
+          return {
+            scrollWidth: docEl.scrollWidth,
+            clientWidth: docEl.clientWidth,
+            topbarBottom: topbar.bottom,
+            stripBottom: strip.bottom,
+            dockTop: dock.top,
+            dockLeft: dock.left,
+            dockRight: dock.right,
+            canvasWidth: canvas.width,
+            canvasHeight: canvas.height,
+            canvasTop: canvas.top,
+            canvasBottom: canvas.bottom,
+          }
+        })
+        expect(mobileMetrics.scrollWidth).toBeLessThanOrEqual(mobileMetrics.clientWidth + 1)
+        expect(mobileMetrics.dockLeft).toBeGreaterThanOrEqual(0)
+        expect(mobileMetrics.dockRight).toBeLessThanOrEqual(vp.width + 1)
+        expect(mobileMetrics.stripBottom).toBeLessThanOrEqual(mobileMetrics.canvasTop + 1)
+        expect(mobileMetrics.canvasBottom).toBeLessThanOrEqual(mobileMetrics.dockTop + 1)
+        expect(mobileMetrics.canvasWidth).toBeGreaterThan(20)
+        expect(mobileMetrics.canvasHeight).toBeGreaterThan(20)
+        continue
+      }
+
       const metrics = await page.evaluate(() => {
         const docEl = document.documentElement
         const dock = document.querySelector<HTMLElement>('.bottom-dock')!.getBoundingClientRect()
@@ -1179,51 +1210,54 @@ test.describe('expectation interface shell', () => {
     expect(rightBoxes.ctx.left).toBeGreaterThan(rightBoxes.canvas.right)
     expect(rightBoxes.dock.right).toBeLessThanOrEqual(rightBoxes.l.left)
 
-    // Verify responsive tablet (768x1024) & mobile (375x667) side-dock geometry without overflow or overlap
-    for (const vp of [
-      { width: 768, height: 1024 },
-      { width: 375, height: 667 },
-    ]) {
-      await page.setViewportSize(vp)
-      for (const pos of ['left', 'right'] as const) {
-        await page.getByTestId('settings').click()
-        await page.getByTestId('settings-tab-workspace').click()
-        await page.getByTestId('settings-layer-panel-position').selectOption(pos)
-        await page.getByRole('button', { name: 'Close settings' }).click()
-        await expect(page.getByTestId('layers-panel')).toHaveAttribute('data-dock-position', pos)
+    // Verify responsive tablet (768x1024) side-dock geometry and mobile (375x667) canvas-first layout without overflow
+    await page.setViewportSize({ width: 768, height: 1024 })
+    for (const pos of ['left', 'right'] as const) {
+      await page.getByTestId('settings').click()
+      await page.getByTestId('settings-tab-workspace').click()
+      await page.getByTestId('settings-layer-panel-position').selectOption(pos)
+      await page.getByRole('button', { name: 'Close settings' }).click()
+      await expect(page.getByTestId('layers-panel')).toHaveAttribute('data-dock-position', pos)
 
-        const metrics = await page.evaluate(() => {
-          const l = document.querySelector('[data-testid="layers-panel"]')!.getBoundingClientRect()
-          const rail = document.querySelector('[data-testid="slider-rail"]')!.getBoundingClientRect()
-          const ctx = document.querySelector('[data-testid="contextual-menu"]')!.getBoundingClientRect()
-          const canvas = document.querySelector('[data-testid="editor-canvas"]')!.getBoundingClientRect()
-          const dock = document.querySelector('.bottom-dock')!.getBoundingClientRect()
-          return {
-            l,
-            rail,
-            ctx,
-            canvas,
-            dock,
-            sw: document.documentElement.scrollWidth,
-            cw: document.documentElement.clientWidth,
-          }
-        })
+      const metrics = await page.evaluate(() => {
+        const l = document.querySelector('[data-testid="layers-panel"]')!.getBoundingClientRect()
+        const rail = document.querySelector('[data-testid="slider-rail"]')!.getBoundingClientRect()
+        const ctx = document.querySelector('[data-testid="contextual-menu"]')!.getBoundingClientRect()
+        const canvas = document.querySelector('[data-testid="editor-canvas"]')!.getBoundingClientRect()
+        const dock = document.querySelector('.bottom-dock')!.getBoundingClientRect()
+        return {
+          l,
+          rail,
+          ctx,
+          canvas,
+          dock,
+          sw: document.documentElement.scrollWidth,
+          cw: document.documentElement.clientWidth,
+        }
+      })
 
-        expect(metrics.sw).toBeLessThanOrEqual(metrics.cw + 1)
-        expect(metrics.canvas.width).toBeGreaterThan(20)
-        expect(metrics.canvas.height).toBeGreaterThan(20)
-        if (pos === 'left') {
-          expect(metrics.l.right).toBeLessThanOrEqual(metrics.rail.left)
-          expect(metrics.l.right).toBeLessThanOrEqual(metrics.dock.left)
-        } else {
-          expect(metrics.ctx.right).toBeLessThanOrEqual(metrics.l.left)
-          expect(metrics.dock.right).toBeLessThanOrEqual(metrics.l.left)
-        }
-        if (vp.width <= 620) {
-          expect(metrics.rail.bottom).toBeLessThanOrEqual(metrics.dock.top)
-        }
+      expect(metrics.sw).toBeLessThanOrEqual(metrics.cw + 1)
+      expect(metrics.canvas.width).toBeGreaterThan(20)
+      expect(metrics.canvas.height).toBeGreaterThan(20)
+      if (pos === 'left') {
+        expect(metrics.l.right).toBeLessThanOrEqual(metrics.rail.left)
+        expect(metrics.l.right).toBeLessThanOrEqual(metrics.dock.left)
+      } else {
+        expect(metrics.ctx.right).toBeLessThanOrEqual(metrics.l.left)
+        expect(metrics.dock.right).toBeLessThanOrEqual(metrics.l.left)
       }
     }
+
+    await page.setViewportSize({ width: 375, height: 667 })
+    await expect(page.getByTestId('studio-root')).toHaveAttribute('data-workspace-mode', 'mobile')
+    const mobileSideDockOverflow = await page.evaluate(() => ({
+      sw: document.documentElement.scrollWidth,
+      cw: document.documentElement.clientWidth,
+      canvas: document.querySelector('[data-testid="editor-canvas"]')!.getBoundingClientRect(),
+    }))
+    expect(mobileSideDockOverflow.sw).toBeLessThanOrEqual(mobileSideDockOverflow.cw + 1)
+    expect(mobileSideDockOverflow.canvas.width).toBeGreaterThan(20)
+    expect(mobileSideDockOverflow.canvas.height).toBeGreaterThan(20)
 
     // Reset workspace layout restores Bottom dock position
     await page.setViewportSize({ width: 1280, height: 800 })
@@ -1323,31 +1357,38 @@ test.describe('expectation interface shell', () => {
     await expect(page.getByTestId('layer-thumb-0')).toBeVisible()
     await expect(page.getByTestId('frame-tab-0')).toHaveCount(0)
 
-    // Verify tablet (768x1024) & mobile (375x667) non-overflow & non-overlap in Layer-only mode
-    for (const vp of [
-      { width: 768, height: 1024 },
-      { width: 375, height: 667 },
-    ]) {
-      await page.setViewportSize(vp)
-      const metrics = await page.evaluate(() => {
-        const l = document.querySelector('[data-testid="layers-panel"]')!.getBoundingClientRect()
-        const rail = document.querySelector('[data-testid="slider-rail"]')!.getBoundingClientRect()
-        const dock = document.querySelector('.bottom-dock')!.getBoundingClientRect()
-        const thumb = document.querySelector('[data-testid="layer-thumb-0"]')!.getBoundingClientRect()
-        return {
-          l,
-          rail,
-          dock,
-          thumb,
-          sw: document.documentElement.scrollWidth,
-          cw: document.documentElement.clientWidth,
-        }
-      })
-      expect(metrics.sw).toBeLessThanOrEqual(metrics.cw + 1)
-      expect(metrics.l.right).toBeLessThanOrEqual(metrics.rail.left)
-      expect(metrics.l.right).toBeLessThanOrEqual(metrics.dock.left)
-      expect(metrics.thumb.width).toBeGreaterThanOrEqual(24)
-    }
+    // Verify tablet (768x1024) non-overflow & non-overlap in Layer-only mode, plus mobile (375x667) layers sheet
+    await page.setViewportSize({ width: 768, height: 1024 })
+    const tabletLayerMetrics = await page.evaluate(() => {
+      const l = document.querySelector('[data-testid="layers-panel"]')!.getBoundingClientRect()
+      const rail = document.querySelector('[data-testid="slider-rail"]')!.getBoundingClientRect()
+      const dock = document.querySelector('.bottom-dock')!.getBoundingClientRect()
+      const thumb = document.querySelector('[data-testid="layer-thumb-0"]')!.getBoundingClientRect()
+      return {
+        l,
+        rail,
+        dock,
+        thumb,
+        sw: document.documentElement.scrollWidth,
+        cw: document.documentElement.clientWidth,
+      }
+    })
+    expect(tabletLayerMetrics.sw).toBeLessThanOrEqual(tabletLayerMetrics.cw + 1)
+    expect(tabletLayerMetrics.l.right).toBeLessThanOrEqual(tabletLayerMetrics.rail.left)
+    expect(tabletLayerMetrics.l.right).toBeLessThanOrEqual(tabletLayerMetrics.dock.left)
+    expect(tabletLayerMetrics.thumb.width).toBeGreaterThanOrEqual(24)
+
+    await page.setViewportSize({ width: 375, height: 667 })
+    await page.getByTestId('mobile-tab-layers').click()
+    await expect(page.getByTestId('layer-thumb-0')).toBeVisible()
+    const mobileLayerOverflow = await page.evaluate(() => ({
+      sw: document.documentElement.scrollWidth,
+      cw: document.documentElement.clientWidth,
+      thumb: document.querySelector('[data-testid="layer-thumb-0"]')!.getBoundingClientRect(),
+    }))
+    expect(mobileLayerOverflow.sw).toBeLessThanOrEqual(mobileLayerOverflow.cw + 1)
+    expect(mobileLayerOverflow.thumb.width).toBeGreaterThanOrEqual(24)
+    await page.getByTestId('mobile-sheet-collapse').click()
 
     // Reset workspace layout disables Layer-only mode and restores Bottom timeline
     await page.setViewportSize({ width: 1280, height: 800 })
@@ -1646,33 +1687,40 @@ test.describe('expectation interface shell', () => {
     await expect(layers).toHaveAttribute('data-dock-position', 'bottom')
 
     // Responsive verification at tablet (768x1024) and mobile (375x667)
-    for (const vp of [
-      { width: 768, height: 1024 },
-      { width: 375, height: 667 },
-    ]) {
-      await page.setViewportSize(vp)
-      const metrics = await page.evaluate(() => {
-        const l = document.querySelector('[data-testid="layers-panel"]')!.getBoundingClientRect()
-        const p = document.querySelector('[data-testid="palette-panel"]')!.getBoundingClientRect()
-        const dock = document.querySelector('.bottom-dock')!.getBoundingClientRect()
-        const rail = document.querySelector('[data-testid="slider-rail"]')!.getBoundingClientRect()
-        const canvas = document.querySelector('[data-testid="editor-canvas"]')!.getBoundingClientRect()
-        return {
-          l,
-          p,
-          dock,
-          rail,
-          canvas,
-          sw: document.documentElement.scrollWidth,
-          cw: document.documentElement.clientWidth,
-        }
-      })
-      expect(metrics.sw).toBeLessThanOrEqual(metrics.cw + 1)
-      expect(metrics.l.width).toBeGreaterThanOrEqual(vp.width - 20)
-      expect(metrics.l.top).toBeGreaterThanOrEqual(metrics.p.bottom)
-      expect(metrics.rail.bottom).toBeLessThanOrEqual(metrics.dock.top)
-      expect(metrics.canvas.width).toBeGreaterThan(20)
-    }
+    await page.setViewportSize({ width: 768, height: 1024 })
+    const tabletExpandedMetrics = await page.evaluate(() => {
+      const l = document.querySelector('[data-testid="layers-panel"]')!.getBoundingClientRect()
+      const p = document.querySelector('[data-testid="palette-panel"]')!.getBoundingClientRect()
+      const dock = document.querySelector('.bottom-dock')!.getBoundingClientRect()
+      const rail = document.querySelector('[data-testid="slider-rail"]')!.getBoundingClientRect()
+      const canvas = document.querySelector('[data-testid="editor-canvas"]')!.getBoundingClientRect()
+      return {
+        l,
+        p,
+        dock,
+        rail,
+        canvas,
+        sw: document.documentElement.scrollWidth,
+        cw: document.documentElement.clientWidth,
+      }
+    })
+    expect(tabletExpandedMetrics.sw).toBeLessThanOrEqual(tabletExpandedMetrics.cw + 1)
+    expect(tabletExpandedMetrics.l.width).toBeGreaterThanOrEqual(768 - 20)
+    expect(tabletExpandedMetrics.l.top).toBeGreaterThanOrEqual(tabletExpandedMetrics.p.bottom)
+    expect(tabletExpandedMetrics.rail.bottom).toBeLessThanOrEqual(tabletExpandedMetrics.dock.top)
+    expect(tabletExpandedMetrics.canvas.width).toBeGreaterThan(20)
+
+    await page.setViewportSize({ width: 375, height: 667 })
+    await page.getByTestId('mobile-tab-frames').click()
+    await expect(page.getByTestId('frame-tab-0')).toBeVisible()
+    const mobileExpandedOverflow = await page.evaluate(() => ({
+      sw: document.documentElement.scrollWidth,
+      cw: document.documentElement.clientWidth,
+      canvas: document.querySelector('[data-testid="editor-canvas"]')!.getBoundingClientRect(),
+    }))
+    expect(mobileExpandedOverflow.sw).toBeLessThanOrEqual(mobileExpandedOverflow.cw + 1)
+    expect(mobileExpandedOverflow.canvas.width).toBeGreaterThan(20)
+    await page.getByTestId('mobile-sheet-collapse').click()
 
     // Reset workspace layout disables Expanded width timeline mode
     await page.setViewportSize({ width: 1280, height: 800 })

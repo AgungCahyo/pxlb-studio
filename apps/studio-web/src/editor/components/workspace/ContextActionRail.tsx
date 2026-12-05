@@ -32,6 +32,7 @@ function RailRangeControl({
   testId,
   popoverId,
   active,
+  layout = 'rail',
   onChange,
 }: {
   readonly value: number
@@ -45,6 +46,7 @@ function RailRangeControl({
   readonly testId: string
   readonly popoverId: string
   readonly active: boolean
+  readonly layout?: 'rail' | 'sheet'
   readonly onChange: (value: number) => void
 }) {
   const [open, setOpen] = useState(false)
@@ -54,7 +56,7 @@ function RailRangeControl({
   const sliderRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
-    if (!open) return
+    if (!open || layout === 'sheet') return
     function placePopover(): void {
       const trigger = triggerRef.current
       if (trigger === null) return
@@ -87,7 +89,32 @@ function RailRangeControl({
       window.removeEventListener('keydown', onKey)
       window.removeEventListener('resize', placePopover)
     }
-  }, [open])
+  }, [open, layout])
+
+  if (layout === 'sheet') {
+    return (
+      <label className="sheet-range-row" title={title}>
+        <span className="sheet-range-label">{dialogLabel}</span>
+        <input
+          type="range"
+          min={min}
+          max={max}
+          step={step}
+          value={value}
+          data-testid={testId}
+          aria-label={dialogLabel}
+          aria-valuemin={min}
+          aria-valuemax={max}
+          aria-valuenow={value}
+          aria-valuetext={`${value}%`}
+          onChange={(event) => onChange(Number(event.target.value))}
+        />
+        <span className="sheet-range-value tabular" data-testid={`${testId}-value`}>
+          {value}%
+        </span>
+      </label>
+    )
+  }
 
   return (
     <div className="stabilizer-anchor">
@@ -206,6 +233,7 @@ export interface ContextActionRailProps {
   readonly onClearSelection: () => void
   readonly onFitView: () => void
   readonly onExport: () => void
+  readonly layout?: 'rail' | 'sheet' | undefined
 }
 
 export function ContextActionRail({
@@ -259,6 +287,7 @@ export function ContextActionRail({
   onClearSelection,
   onFitView,
   onExport,
+  layout = 'rail',
 }: ContextActionRailProps) {
   const t = useStudioText()
   const stabilizerTitleAmount =
@@ -277,9 +306,10 @@ export function ContextActionRail({
 
   return (
     <aside
-      className="context-rail bevel-panel"
+      className={layout === 'sheet' ? 'context-sheet-controls' : 'context-rail bevel-panel'}
       aria-label={t('ctxRail.aria')}
       data-testid="contextual-menu"
+      data-layout={layout}
     >
       {tool === 'rect' ? (
         <div className="context-group">
@@ -512,6 +542,7 @@ export function ContextActionRail({
                 testId="spray-intensity"
                 popoverId="spray-density-popover"
                 active={false}
+                layout={layout}
                 onChange={onSetSprayIntensity}
               />
             </>
@@ -566,6 +597,7 @@ export function ContextActionRail({
             testId="brush-stabilizer"
             popoverId="stroke-stabilizer-popover"
             active={stabilizer > 0}
+            layout={layout}
             onChange={onSetStabilizer}
           />
         </div>
@@ -633,6 +665,7 @@ export function ContextActionRail({
               testId="eraser-spray-intensity"
               popoverId="eraser-spray-density-popover"
               active={false}
+              layout={layout}
               onChange={onSetSprayIntensity}
             />
           ) : null}
