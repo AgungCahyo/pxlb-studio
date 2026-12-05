@@ -8,7 +8,9 @@ import {
 import {
   commitWorkingBuffer,
   createWorkingFromImmutable,
+  readRgbaPixel,
   writePaletteIndex,
+  writeRgbaPixel,
 } from '@pxlb/engine'
 import {
   createEditorDocument,
@@ -28,8 +30,36 @@ export function quantizeRgbaIntoCel(
   frameId: Id = doc.activeFrameId,
 ): ProjectDocument {
   const cel = findCel(doc, layerId, frameId)
-  if (cel === null || cel.buffer.kind !== 'indexed8') return doc
+  if (cel === null) return doc
   const working = createWorkingFromImmutable(cel.buffer)
+
+  if (cel.buffer.kind === 'rgba8') {
+    const baseLayer = isBaseLayer(doc, layerId)
+    for (let i = 0; i < width * height; i += 1) {
+      const off = i * 4
+      const a = rgba[off + 3] ?? 0
+      if (a === 0) continue
+      const r = rgba[off] ?? 0
+      const g = rgba[off + 1] ?? 0
+      const b = rgba[off + 2] ?? 0
+      if (baseLayer && a < 255) {
+        const dst = readRgbaPixel(working, i)
+        const srcA = a / 255
+        const invA = 1 - srcA
+        writeRgbaPixel(working, i, {
+          r: Math.round(r * srcA + dst.r * invA),
+          g: Math.round(g * srcA + dst.g * invA),
+          b: Math.round(b * srcA + dst.b * invA),
+          a: 255,
+        })
+      } else {
+        writeRgbaPixel(working, i, { r, g, b, a })
+      }
+    }
+    return setCelBuffer(doc, cel.id, commitWorkingBuffer(working))
+  }
+
+  if (cel.buffer.kind !== 'indexed8') return doc
   let nextDoc = doc
   const minPaletteIndex = isBaseLayer(doc, layerId) ? 0 : 1
 

@@ -253,7 +253,7 @@ export function MobileTopBar({
 
   return (
     <header
-      className="mobile-topbar bevel-panel"
+      className="mobile-topbar"
       data-testid="mobile-topbar"
       onPointerDown={(e) => e.stopPropagation()}
       onTouchStart={(e) => e.stopPropagation()}

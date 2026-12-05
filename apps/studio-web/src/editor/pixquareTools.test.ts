@@ -1244,4 +1244,34 @@ describe('Post-FX, Liquify, RotSprite, Drawing Enhancers, Tileset & Extended Exp
     expect(packed.palette.arrangement).toBe('packed')
     expect(packed.palette.layoutSlots).toBeUndefined()
   })
+
+  it('respects selection mask in rotateWorkingBufferAngle without erasing unselected bounding-box pixels', () => {
+    const snap = createEditorDocument(10, 10, 'MaskedAngleRot')
+    const cel = findCel(snap.document, snap.activeLayerId, snap.document.activeFrameId)!
+    const w = createWorkingFromImmutable(cel.buffer)
+    // Unselected bounding-box corner (2, 2) with color 4; selected pixel (4, 3) with color 2
+    w.writeByte(2 * 10 + 2, 4)
+    w.writeByte(3 * 10 + 4, 2)
+    w.writeByte(3 * 10 + 5, 2)
+    const mask = new Uint8Array(10 * 10)
+    for (let y = 3; y <= 6; y += 1) {
+      for (let x = 3; x <= 6; x += 1) {
+        mask[y * 10 + x] = 1
+      }
+    }
+    rotateWorkingBufferAngle(
+      w,
+      10,
+      10,
+      90,
+      snap.document,
+      { x: 2, y: 2, width: 5, height: 5 },
+      mask,
+    )
+    // Unselected corner (2, 2) must remain untouched
+    expect(w.readByte(2 * 10 + 2)).toBe(4)
+    // Selected pixels rotated inside the masked region
+    expect(w.readByte(3 * 10 + 4)).toBe(0)
+    expect(w.readByte(4 * 10 + 5) === 2 || w.readByte(5 * 10 + 5) === 2).toBe(true)
+  })
 })

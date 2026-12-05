@@ -3398,6 +3398,8 @@ export function selectionMaskToSvgPath(sel: EditorSelection): string {
 export interface PixelClipboard {
   readonly width: number
   readonly height: number
+  readonly originX?: number
+  readonly originY?: number
   readonly indices: Uint8Array
   readonly rgbaData?: Uint8ClampedArray
 }
@@ -3444,7 +3446,14 @@ export function copySelectionFromWorking(
       }
     }
   }
-  return { width: rect.width, height: rect.height, indices, rgbaData }
+  return {
+    width: rect.width,
+    height: rect.height,
+    originX: rect.x,
+    originY: rect.y,
+    indices,
+    rgbaData,
+  }
 }
 
 export function clearSelectionInWorking(
@@ -3529,19 +3538,30 @@ export function flipWorkingBuffer(
   direction: 'horizontal' | 'vertical',
   palette: Palette,
   region?: SelectionRect | null,
+  mask?: Uint8Array | null,
 ): void {
   const rx = region ? region.x : 0
   const ry = region ? region.y : 0
   const rw = region ? region.width : width
   const rh = region ? region.height : height
+  if (rw <= 0 || rh <= 0) return
   const snapshot = new Uint32Array(rw * rh)
+  const maskSlice = mask ? new Uint8Array(rw * rh) : null
   for (let y = 0; y < rh; y += 1) {
     const py = ry + y
     if (py < 0 || py >= height) continue
     for (let x = 0; x < rw; x += 1) {
       const px = rx + x
       if (px < 0 || px >= width) continue
-      snapshot[y * rw + x] = readWorkingPixelValue(working, py * width + px)
+      const off = py * width + px
+      if (mask !== null && mask !== undefined) {
+        if (mask[off] !== 1) continue
+        maskSlice![y * rw + x] = 1
+        snapshot[y * rw + x] = readWorkingPixelValue(working, off)
+        clearWorkingPixel(working, off, palette)
+      } else {
+        snapshot[y * rw + x] = readWorkingPixelValue(working, off)
+      }
     }
   }
   for (let y = 0; y < rh; y += 1) {
@@ -3552,7 +3572,16 @@ export function flipWorkingBuffer(
       if (px < 0 || px >= width) continue
       const sx = direction === 'horizontal' ? rw - 1 - x : x
       const sy = direction === 'vertical' ? rh - 1 - y : y
-      writeWorkingPixelValue(working, py * width + px, snapshot[sy * rw + sx] ?? 0, palette)
+      const val = snapshot[sy * rw + sx] ?? 0
+      const off = py * width + px
+      if (maskSlice !== null) {
+        if (maskSlice[sy * rw + sx] !== 1) continue
+        if (maskSlice[y * rw + x] === 1 || val !== 0) {
+          writeWorkingPixelValue(working, off, val, palette)
+        }
+      } else {
+        writeWorkingPixelValue(working, off, val, palette)
+      }
     }
   }
 }
@@ -3571,17 +3600,46 @@ export function rotateWorkingBuffer90(
   width: number,
   height: number,
   palette: Palette,
+  region?: SelectionRect | null,
+  mask?: Uint8Array | null,
 ): void {
-  const copy = readWorkingPixelSnapshot(working)
-  const size = Math.min(width, height)
-  const ox = Math.floor((width - size) / 2)
-  const oy = Math.floor((height - size) / 2)
-  for (let y = 0; y < size; y += 1) {
-    for (let x = 0; x < size; x += 1) {
-      const val = copy[(oy + y) * width + (ox + x)] ?? 0
-      const nx = size - 1 - y
-      const ny = x
-      writeWorkingPixelValue(working, (oy + ny) * width + (ox + nx), val, palette)
+  const rx = region ? region.x : 0
+  const ry = region ? region.y : 0
+  const rw = region ? region.width : width
+  const rh = region ? region.height : height
+  if (rw <= 0 || rh <= 0) return
+
+  const snapshot = new Uint32Array(rw * rh)
+  const maskSlice = mask ? new Uint8Array(rw * rh) : null
+  for (let y = 0; y < rh; y += 1) {
+    const py = ry + y
+    if (py < 0 || py >= height) continue
+    for (let x = 0; x < rw; x += 1) {
+      const px = rx + x
+      if (px < 0 || px >= width) continue
+      const off = py * width + px
+      if (mask !== null && mask !== undefined) {
+        if (mask[off] !== 1) continue
+        maskSlice![y * rw + x] = 1
+      }
+      snapshot[y * rw + x] = readWorkingPixelValue(working, off)
+      clearWorkingPixel(working, off, palette)
+    }
+  }
+
+  const cx = (rw - 1) / 2
+  const cy = (rh - 1) / 2
+  for (let y = 0; y < rh; y += 1) {
+    for (let x = 0; x < rw; x += 1) {
+      if (maskSlice !== null && maskSlice[y * rw + x] !== 1) continue
+      const val = snapshot[y * rw + x] ?? 0
+      const nx = Math.round(cx - (y - cy))
+      const ny = Math.round(cy + (x - cx))
+      const dx = rx + nx
+      const dy = ry + ny
+      if (dx < 0 || dy < 0 || dx >= width || dy >= height) continue
+      if (maskSlice !== null && val === 0) continue
+      writeWorkingPixelValue(working, dy * width + dx, val, palette)
     }
   }
 }

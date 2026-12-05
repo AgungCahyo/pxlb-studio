@@ -830,3 +830,37 @@ Resolved the remaining localization gap where `UserGuideModal` chrome labels wer
   - Playwright E2E (`user-guide.spec.ts`, `community-themes.spec.ts`, `language.spec.ts`, `ia-consolidation.spec.ts`): **9/9 PASS**, including E2E assertions verifying Japanese (`ja`) and Indonesian (`id`) User Guide article headings, workflow steps, UI location/tip labels, and localized search filtering.
 
 **Tracker State**: Counts remain **274 `IMPLEMENTED`**, **39 `VERIFIED`**, **1 `PENDING`** (`FIO-ECO-002`, Priority `P3`).
+
+## AT. Tool Reliability & Functional Audit (2026-12-05)
+
+Executed a comprehensive functional verification and cross-tool integration audit of all existing PXLB Studio tools, covering drawing, shapes, selection, transforms, color/fill, layers, animation, codecs, and touch/pointer interactions:
+
+- **Complete Tool Inventory & Functional Audit**:
+  - Full audit report compiled at `docs/audit/TOOL-AUDIT-AND-RELIABILITY-REPORT.md`.
+  - Audited 38 tools and workflows across intended behavior, actual implementation, mouse/touch/pen handling, layer/frame integration, undo/redo parity, settings persistence, and edge cases.
+- **Confirmed Bugs Identified and Fixed**:
+  1. **Fix 1 — BUG [P1]: RGBA8 Image Drop Import Failed Silently (`apps/studio-web/src/editor/imageDrop.ts`)**:
+     - `quantizeRgbaIntoCel` early-returned on non-indexed8 cels, resulting in dropped images producing completely blank layers when dropping into RGBA8 projects.
+     - Added native `rgba8` branch using `readRgbaPixel`/`writeRgbaPixel` with alpha blending over Base layer and straight RGBA preservation on upper layers.
+  2. **Fix 2 — BUG [P1]: In-Session Paste-in-Place Dropped Origin Coordinates (`model.ts`, `useSelectionClipboard.ts`)**:
+     - Deselecting before pasting caused clipboard fallback to `(0, 0)` because origin coordinates were only read from persisted clipboard when in-memory clipboard was null.
+     - Added `originX`/`originY` to `PixelClipboard`, populated on copy, and created `resolveClipboardPasteOrigin` helper.
+  3. **Fix 3 — BUG [P1/P2]: Selection Mask Leakage & Non-Square / Selected Rotate 90° (`model.ts`, `pixquareTools.ts`, `ContextActionRail.tsx`, `TopHudBar.tsx`, `MobileToolStrip.tsx`, `SecondaryToolsModalStack.tsx`, `usePointerAndGestureController.ts`)**:
+     - `flipWorkingBuffer`, `rotateWorkingBuffer90`, and `rotateWorkingBufferAngle` now accept `mask?: Uint8Array | null`, clearing and writing only masked pixels and leaving unselected background pixels untouched.
+     - `rotateWorkingBuffer90` supports non-square canvases (`width !== height`) and active selections, rotating around center and clipping cleanly.
+     - `usePointerAndGestureController.ts` uses uniform `shiftLock` across scaleX and scaleY.
+  4. **Fix 4 — BUG [P2]: Touch Gesture Interruption & Pointer Cancellation State Leaks (`usePointerAndGestureController.ts`, `LeftSliderRail.tsx`, floating modals)**:
+     - `beginGesture` now cleanly aborts all active tool drags (move, selection marquee, bucket fill, tile stroke, vertices) and restores previous selection if user had dragged a selection.
+     - `handlePointerUp` restores base selection on cancel.
+     - Quick-eyedropper captures pointer and unconditionally restores previous tool on `pointercancel` or `onLostPointerCapture`.
+     - Attached `onPointerCancel` cleanup across `TopHudBar`, `MobileToolStrip`, `ColorPickerModal`, `MobileContextualDock`, and `FloatingPanels`.
+  5. **Fix 5 — BUG [P2]: Quick Color Replace Palette Pollution & Text Preview Opacity Scale (`useLayerController.ts`, `pixquareTools.ts`)**:
+     - `replaceIndexedHexColorInWorking` now validates matching pixels before resolving new palette entries, preventing palette pollution when zero pixels match or when colors match.
+     - `renderTextStampPreview` now normalizes `layer.opacity` (stored 0..100) by dividing by 100 to produce 0..1 opacity in the text tool live preview.
+- **Cross-Tool Integration & Compatibility Suite (`apps/studio-web/src/editor/toolInteractions.test.ts`)**:
+  - Validated multi-step cross-tool workflows: Drawing → Undo → Redo; Drawing → Change Layer → Continue Drawing; Selection → Transform → Undo; Eraser → Undo → Redo; Create Frame → Edit Frame → Playback Compositing; `.pxlb` JSON serialization and `.px` binary round-trip compatibility.
+- **Verification Evidence (All Executed Runs Passed)**:
+  - `npm run check`: **PASS** (`tsc` 0 errors, `guard:boundaries` 0 violations, **66 Vitest files / 472 tests passed**).
+  - `npm run build`: **PASS** (production Vite build succeeded cleanly).
+  - Playwright E2E Suite: **All 35 spec files / 126 tests passed** (including `editor.spec.ts`, `interaction-polish.spec.ts`, `floating-panel-controls.spec.ts`, `barless-floating-ui.spec.ts`, `compact-workspace.spec.ts`, `production-workflow.spec.ts`, `storage-location.spec.ts`).
+

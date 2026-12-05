@@ -147,9 +147,10 @@ export function LeftSliderRail({
           type="button"
           className={`quick-eyedropper ${tool === prefs.sliderQuickTool ? 'active' : ''}`}
           data-testid="quick-eyedropper"
+          aria-pressed={tool === prefs.sliderQuickTool}
           aria-label={t('rail.quickToolAria', { tool: quickToolLabel })}
           title={t('rail.quickToolTitle', { tool: quickToolLabel })}
-          onPointerDown={() => {
+          onPointerDown={(event) => {
             const prevTool = toolRef.current
             const quickTool = prefs.sliderQuickTool
             const timer = window.setTimeout(() => {
@@ -158,25 +159,49 @@ export function LeftSliderRail({
               }
             }, 180)
             sliderQuickRef.current = { prevTool, quickTool, timer, held: false }
+            if (typeof event.currentTarget.setPointerCapture === 'function') {
+              try {
+                event.currentTarget.setPointerCapture(event.pointerId)
+              } catch {
+                // ignore synthetic pointer events without active OS pointer
+              }
+            }
             onSelectTool(quickTool)
           }}
-          onPointerUp={() => {
+          onPointerUp={(event) => {
             const st = sliderQuickRef.current
+            sliderQuickRef.current = null
             if (st === null) return
             if (st.timer !== null) window.clearTimeout(st.timer)
             if (st.held) {
               onRestoreQuickTool(st.prevTool)
             }
-            sliderQuickRef.current = null
+            if (
+              typeof event.currentTarget.hasPointerCapture === 'function' &&
+              event.currentTarget.hasPointerCapture(event.pointerId)
+            ) {
+              event.currentTarget.releasePointerCapture(event.pointerId)
+            }
           }}
-          onPointerCancel={() => {
+          onPointerCancel={(event) => {
             const st = sliderQuickRef.current
+            sliderQuickRef.current = null
             if (st === null) return
             if (st.timer !== null) window.clearTimeout(st.timer)
-            if (st.held) {
-              onRestoreQuickTool(st.prevTool, true)
+            onRestoreQuickTool(st.prevTool, true)
+            if (
+              typeof event.currentTarget.hasPointerCapture === 'function' &&
+              event.currentTarget.hasPointerCapture(event.pointerId)
+            ) {
+              event.currentTarget.releasePointerCapture(event.pointerId)
             }
+          }}
+          onLostPointerCapture={() => {
+            const st = sliderQuickRef.current
             sliderQuickRef.current = null
+            if (st === null) return
+            if (st.timer !== null) window.clearTimeout(st.timer)
+            onRestoreQuickTool(st.prevTool, true)
           }}
         >
           <Icon name={TOOL_ICON_MAP[prefs.sliderQuickTool]} />

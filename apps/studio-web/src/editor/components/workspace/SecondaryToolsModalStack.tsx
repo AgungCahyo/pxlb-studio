@@ -641,6 +641,7 @@ export function SecondaryToolsModalStack({
         horizontal ? 'horizontal' : 'vertical',
         doc.palette,
         selection?.rect ?? null,
+        selection?.mask ?? null,
       ),
     )
     remember(handleUndo)

@@ -563,9 +563,46 @@ export function usePointerAndGestureController({
 
   function beginGesture(): void {
     clearQuickShapeHoldTimer()
+    let needsRedraw = false
     if (strokeRef.current !== null) {
       strokeRef.current = null
       onCancelShapeDrag?.()
+      needsRedraw = true
+    }
+    if (moveSessionRef.current !== null) {
+      moveSessionRef.current = null
+      needsRedraw = true
+    }
+    if (bucketDragRef.current !== null) {
+      bucketDragRef.current = null
+      setBucketDragLine(null)
+      needsRedraw = true
+    }
+    if (selectionStartRef.current !== null) {
+      const prevBase = baseSelectionRef.current
+      const didMove = selectionMovedRef.current
+      selectionStartRef.current = null
+      lassoPointsRef.current = []
+      baseSelectionRef.current = null
+      hadSelectionBeforeDownRef.current = false
+      selectionMovedRef.current = false
+      if (didMove) {
+        setSelection(prevBase)
+      }
+      needsRedraw = true
+    }
+    if (tileStrokeSessionRef.current !== null) {
+      tileStrokeSessionRef.current = null
+      tileDragLastCellRef.current = null
+      tileDragLastCoordsRef.current = null
+      needsRedraw = true
+    }
+    curveHandleDragRef.current = null
+    transformDragRef.current = null
+    symKnobDragRef.current = null
+    polygonDraggingVertexRef.current = false
+    polylineActiveDragRef.current = false
+    if (needsRedraw) {
       const canvas = canvasRef.current
       if (canvas !== null) {
         drawEditorCanvas(
@@ -1503,15 +1540,16 @@ export function usePointerAndGestureController({
             : 0
         let nextSx = Number(Math.max(0.1, td.startScaleX + sxDelta).toFixed(2))
         let nextSy = Number(Math.max(0.1, td.startScaleY + syDelta).toFixed(2))
-        if (event.shiftKey || shiftKeyRef.current) {
+        const shiftLock = event.shiftKey || shiftKeyRef.current
+        if (shiftLock) {
           const uniform = td.kind === 'n' || td.kind === 's' ? nextSy : nextSx
           nextSx = uniform
           nextSy = uniform
         }
         updateTransformSession((s) => ({
           ...s,
-          scaleX: td.kind === 'n' || td.kind === 's' ? (event.shiftKey ? nextSx : s.scaleX) : nextSx,
-          scaleY: td.kind === 'e' || td.kind === 'w' ? (event.shiftKey ? nextSy : s.scaleY) : nextSy,
+          scaleX: td.kind === 'n' || td.kind === 's' ? (shiftLock ? nextSx : s.scaleX) : nextSx,
+          scaleY: td.kind === 'e' || td.kind === 'w' ? (shiftLock ? nextSy : s.scaleY) : nextSy,
         }))
       }
       return
@@ -1976,6 +2014,8 @@ export function usePointerAndGestureController({
 
     if (selectionStartRef.current !== null) {
       const origin = selectionStartRef.current
+      const prevBase = baseSelectionRef.current
+      const didMove = selectionMovedRef.current
       const wasTapWithActiveSelection =
         !cancelled && !selectionMovedRef.current && hadSelectionBeforeDownRef.current
       const wasTapWithoutSelection =
@@ -1986,7 +2026,12 @@ export function usePointerAndGestureController({
       hadSelectionBeforeDownRef.current = false
       selectionMovedRef.current = false
 
-      if (wasTapWithActiveSelection && selectionModeRef.current === 'replace') {
+      if (cancelled) {
+        if (didMove) {
+          setSelection(prevBase)
+        }
+        setStatus(translateActive('msg.ready'))
+      } else if (wasTapWithActiveSelection && selectionModeRef.current === 'replace') {
         setSelection(null)
         setStatus(translateActive('msg.selectionCleared'))
       } else {

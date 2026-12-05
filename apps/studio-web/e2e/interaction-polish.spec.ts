@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { openEditor } from './helpers'
+import { clickPixel, openEditor, pixelCenter, readPixel } from './helpers'
 
 test.describe('UI polish & interaction consistency', () => {
   test('dropdowns and popovers close on Escape and restore focus to trigger', async ({ page }) => {
@@ -156,5 +156,113 @@ test.describe('UI polish & interaction consistency', () => {
       expect(box).not.toBeNull()
       expect(Math.round(box!.width)).toBe(248)
     }
+  })
+
+  test('pointercancel and multi-touch gesture cancel active tool states cleanly and allow resumed drawing', async ({
+    page,
+  }) => {
+    await openEditor(page)
+
+    // 1. Quick-eyedropper pointercancel immediately restores brush without getting stuck in eyedropper
+    const brushBtn = page.getByTestId('tool-brush')
+    const quickEyedropper = page.getByTestId('quick-eyedropper')
+    await expect(brushBtn).toHaveAttribute('aria-pressed', 'true')
+
+    await quickEyedropper.evaluate((el) => {
+      const box = el.getBoundingClientRect()
+      const cx = box.left + box.width / 2
+      const cy = box.top + box.height / 2
+      el.dispatchEvent(
+        new PointerEvent('pointerdown', {
+          bubbles: true,
+          cancelable: true,
+          pointerId: 41,
+          pointerType: 'touch',
+          clientX: cx,
+          clientY: cy,
+        }),
+      )
+      el.dispatchEvent(
+        new PointerEvent('pointercancel', {
+          bubbles: true,
+          cancelable: true,
+          pointerId: 41,
+          pointerType: 'touch',
+          clientX: cx,
+          clientY: cy,
+        }),
+      )
+    })
+    await expect(brushBtn).toHaveAttribute('aria-pressed', 'true')
+    await expect(quickEyedropper).toHaveAttribute('aria-pressed', 'false')
+
+    // 2. Start a touch marquee selection drag, interrupt with 2nd finger gesture + pointercancel, then draw normally
+    await page.getByTestId('tool-selection').click()
+    const p1 = await pixelCenter(page, 4, 4)
+    const p2 = await pixelCenter(page, 12, 12)
+    const p3 = await pixelCenter(page, 20, 20)
+    await page.getByTestId('viewport').evaluate(
+      (vp, pts) => {
+        vp.dispatchEvent(
+          new PointerEvent('pointerdown', {
+            bubbles: true,
+            cancelable: true,
+            pointerId: 101,
+            pointerType: 'touch',
+            clientX: pts.p1.x,
+            clientY: pts.p1.y,
+          }),
+        )
+        vp.dispatchEvent(
+          new PointerEvent('pointermove', {
+            bubbles: true,
+            cancelable: true,
+            pointerId: 101,
+            pointerType: 'touch',
+            clientX: pts.p2.x,
+            clientY: pts.p2.y,
+          }),
+        )
+        // Second finger lands -> beginGesture aborts in-progress selection drag
+        vp.dispatchEvent(
+          new PointerEvent('pointerdown', {
+            bubbles: true,
+            cancelable: true,
+            pointerId: 102,
+            pointerType: 'touch',
+            clientX: pts.p3.x,
+            clientY: pts.p3.y,
+          }),
+        )
+        vp.dispatchEvent(
+          new PointerEvent('pointercancel', {
+            bubbles: true,
+            cancelable: true,
+            pointerId: 101,
+            pointerType: 'touch',
+            clientX: pts.p2.x,
+            clientY: pts.p2.y,
+          }),
+        )
+        vp.dispatchEvent(
+          new PointerEvent('pointercancel', {
+            bubbles: true,
+            cancelable: true,
+            pointerId: 102,
+            pointerType: 'touch',
+            clientX: pts.p3.x,
+            clientY: pts.p3.y,
+          }),
+        )
+      },
+      { p1, p2, p3 },
+    )
+
+    // Switch back to brush and paint a pixel at (6, 6); selection did not trap or block the stroke
+    await brushBtn.click()
+    const before = await readPixel(page, 6, 6)
+    await clickPixel(page, 6, 6)
+    const after = await readPixel(page, 6, 6)
+    expect(after).not.toEqual(before)
   })
 })

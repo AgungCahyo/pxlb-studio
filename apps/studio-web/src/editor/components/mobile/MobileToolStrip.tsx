@@ -121,7 +121,7 @@ export function MobileToolStrip({
 
   return (
     <nav
-      className="mobile-toolstrip bevel-panel"
+      className="mobile-toolstrip"
       aria-label={t('hud.tools')}
       data-testid="mobile-toolstrip"
       onPointerDown={(e) => e.stopPropagation()}
@@ -224,6 +224,12 @@ export function MobileToolStrip({
               }
               if (!gesture.moved) onToggleColorPicker()
             }}
+            onPointerCancel={(event) => {
+              if (swatchGesture.current?.id === event.pointerId) {
+                swatchGesture.current = null
+                onCancelSwatchDrag()
+              }
+            }}
             onClick={(event) => event.preventDefault()}
           >
             <span className="swatch" style={{ backgroundColor: activeColor }} />
@@ -290,6 +296,7 @@ export function MobileToolStrip({
                     'horizontal',
                     doc.palette,
                     selection?.rect ?? null,
+                    selection?.mask ?? null,
                   ),
                 )
                 setOverflowOpen(false)
@@ -310,6 +317,7 @@ export function MobileToolStrip({
                     'vertical',
                     doc.palette,
                     selection?.rect ?? null,
+                    selection?.mask ?? null,
                   ),
                 )
                 setOverflowOpen(false)

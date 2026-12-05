@@ -278,6 +278,12 @@ export function PreviewWindow({
             event.currentTarget.releasePointerCapture(event.pointerId)
           }
         }}
+        onPointerCancel={(event) => {
+          dragRef.current = null
+          if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+            event.currentTarget.releasePointerCapture(event.pointerId)
+          }
+        }}
       >
         <Icon name="grip" />
         <span>{t('previewPanel.title')}</span>
@@ -359,6 +365,12 @@ export function PreviewWindow({
             const pixelY = Math.min(docHeight - 1, Math.max(0, Math.floor(viewBox.y + relY * viewBox.h)))
             onFocusPixel(pixelX, pixelY)
           }}
+          onPointerCancel={(event) => {
+            previewPanDragRef.current = null
+            if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+              event.currentTarget.releasePointerCapture(event.pointerId)
+            }
+          }}
         />
       </div>
       <div className="preview-footer">
@@ -410,6 +422,12 @@ export function PreviewWindow({
             setSize(Math.max(140, Math.min(340, resizeRef.current.origSize + delta)))
           }}
           onPointerUp={(e) => {
+            resizeRef.current = null
+            if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+              e.currentTarget.releasePointerCapture(e.pointerId)
+            }
+          }}
+          onPointerCancel={(e) => {
             resizeRef.current = null
             if (e.currentTarget.hasPointerCapture(e.pointerId)) {
               e.currentTarget.releasePointerCapture(e.pointerId)
@@ -626,6 +644,12 @@ export function ReferenceBoard({
                   e.currentTarget.releasePointerCapture(e.pointerId)
                 }
               }}
+              onPointerCancel={(e) => {
+                managerResizeRef.current = null
+                if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                  e.currentTarget.releasePointerCapture(e.pointerId)
+                }
+              }}
             >
               <Icon name="resize" />
             </span>
@@ -683,6 +707,12 @@ export function ReferenceBoard({
                 e.currentTarget.releasePointerCapture(e.pointerId)
               }
             }}
+            onPointerCancel={(e) => {
+              dragRef.current = null
+              if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                e.currentTarget.releasePointerCapture(e.pointerId)
+              }
+            }}
           >
             <Icon name="grip" />
             <span className="truncate">{refImg.name}</span>
@@ -731,6 +761,12 @@ export function ReferenceBoard({
               )
             }}
             onPointerUp={(e) => {
+              resizeRef.current = null
+              if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                e.currentTarget.releasePointerCapture(e.pointerId)
+              }
+            }}
+            onPointerCancel={(e) => {
               resizeRef.current = null
               if (e.currentTarget.hasPointerCapture(e.pointerId)) {
                 e.currentTarget.releasePointerCapture(e.pointerId)
@@ -1968,6 +2004,9 @@ export function GesturePadPanel({
   function handlePointerUp(event: ReactPointerEvent<HTMLDivElement>): void {
     const origin = swipeOriginRef.current
     swipeOriginRef.current = null
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId)
+    }
     if (origin === null) return
     const dx = event.clientX - origin.x
     const dy = event.clientY - origin.y
@@ -2100,6 +2139,12 @@ export function GesturePadPanel({
               event.currentTarget.setPointerCapture(event.pointerId)
             }}
             onPointerUp={handlePointerUp}
+            onPointerCancel={(event) => {
+              swipeOriginRef.current = null
+              if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+                event.currentTarget.releasePointerCapture(event.pointerId)
+              }
+            }}
           >
             {t('gesturePanel.swipeMe')}
           </div>
@@ -2317,6 +2362,12 @@ export function SymmetryPanel({
             )
           }}
           onPointerUp={(e) => {
+            symResizeRef.current = null
+            if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+              e.currentTarget.releasePointerCapture(e.pointerId)
+            }
+          }}
+          onPointerCancel={(e) => {
             symResizeRef.current = null
             if (e.currentTarget.hasPointerCapture(e.pointerId)) {
               e.currentTarget.releasePointerCapture(e.pointerId)

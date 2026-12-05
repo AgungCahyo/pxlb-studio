@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { findCel } from '@pxlb/document'
+import { findCel, setLayerOpacity } from '@pxlb/document'
 import { readRgbaPixel, writeRgbaPixel } from '@pxlb/engine'
 import {
   compositeDocument,
@@ -162,17 +162,25 @@ describe('applyTextCoverageToWorking preview-to-commit parity', () => {
     }
   })
 
-  it('renderTextStampPreview does not mutate the ProjectDocument or palette', () => {
+  it('renderTextStampPreview does not mutate the ProjectDocument or palette and scales layer opacity to 0..1', () => {
     const { document: doc } = createEditorDocument(16, 16, 'Immutable', undefined, 'indexed8')
+    const layerId = doc.rootLayerIds[0]!
     const paletteBefore = [...doc.palette.colors]
     const compositeBefore = compositeDocument(doc, doc.activeFrameId)
 
-    const preview = renderTextStampPreview(doc, doc.rootLayerIds[0]!, params)
-    expect(preview.width).toBe(16)
-    expect(preview.height).toBe(16)
-    expect(preview.originX).toBe(2)
-    expect(preview.originY).toBe(2)
+    const previewFull = renderTextStampPreview(doc, layerId, params)
+    expect(previewFull.width).toBe(16)
+    expect(previewFull.height).toBe(16)
+    expect(previewFull.originX).toBe(2)
+    expect(previewFull.originY).toBe(2)
+    expect(previewFull.layerOpacity).toBe(1)
     expect(doc.palette.colors).toEqual(paletteBefore)
     expect(compositeDocument(doc, doc.activeFrameId)).toEqual(compositeBefore)
+
+    const halfOpacityDoc = setLayerOpacity(doc, layerId, 50)
+    expect(renderTextStampPreview(halfOpacityDoc, layerId, params).layerOpacity).toBe(0.5)
+
+    const zeroOpacityDoc = setLayerOpacity(doc, layerId, 0)
+    expect(renderTextStampPreview(zeroOpacityDoc, layerId, params).layerOpacity).toBe(0)
   })
 })

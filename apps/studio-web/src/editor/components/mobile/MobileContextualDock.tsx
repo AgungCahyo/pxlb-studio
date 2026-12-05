@@ -119,6 +119,14 @@ export function MobileContextualDock({
     }
   }
 
+  const handleSheetHandlePointerCancel = (event: ReactPointerEvent<HTMLDivElement>) => {
+    event.stopPropagation()
+    swipeStartYRef.current = null
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId)
+    }
+  }
+
   return (
     <div
       ref={containerRef}
@@ -138,6 +146,7 @@ export function MobileContextualDock({
             data-testid="mobile-sheet-handle"
             onPointerDown={handleSheetHandlePointerDown}
             onPointerUp={handleSheetHandlePointerUp}
+            onPointerCancel={handleSheetHandlePointerCancel}
           >
             <span className="mobile-sheet-pill" aria-hidden="true" />
             <span className="mobile-sheet-title">
@@ -330,7 +339,7 @@ export function MobileContextualDock({
       ) : null}
 
       <nav
-        className="mobile-bottom-dock bevel-panel"
+        className="mobile-bottom-dock"
         data-testid="mobile-bottom-dock"
         aria-label={t('app.dockAria')}
       >

@@ -68,7 +68,7 @@ export function SelectionOptionsBar({
 
   return (
     <section
-      className="selection-options-bar bevel-panel"
+      className="selection-options-bar"
       aria-label={t('selBar.extra.barAria')}
       data-testid="selection-options-panel"
       onPointerDown={(event) => event.stopPropagation()}

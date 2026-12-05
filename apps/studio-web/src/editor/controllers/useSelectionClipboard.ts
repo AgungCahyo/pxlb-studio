@@ -27,6 +27,7 @@ import {
   type PixelClipboard,
   type Point,
   type SelectionCombineMode,
+  type SelectionRect,
   type SelectionShapeType,
   type ToolId,
 } from '../model'
@@ -57,6 +58,23 @@ export function filterOutSelectedOffCanvasPixels(
   }
   const selectedOff = new Set(offCanvasCoords.map((p) => `${p.x},${p.y}`))
   return pixels.filter((p) => !selectedOff.has(`${p.x},${p.y}`))
+}
+
+export function resolveClipboardPasteOrigin(
+  clipboard: PixelClipboard,
+  selectionRect: SelectionRect | null,
+  pasteAtOriginalCoord: boolean,
+): Point {
+  if (pasteAtOriginalCoord) {
+    return {
+      x: clipboard.originX ?? selectionRect?.x ?? 0,
+      y: clipboard.originY ?? selectionRect?.y ?? 0,
+    }
+  }
+  return {
+    x: selectionRect?.x ?? 0,
+    y: selectionRect?.y ?? 0,
+  }
 }
 
 export interface UseSelectionClipboardParams {
@@ -354,6 +372,8 @@ export function useSelectionClipboard({
         ? {
             width: persisted.width,
             height: persisted.height,
+            originX: persisted.originX,
+            originY: persisted.originY,
             indices: new Uint8Array(persisted.width * persisted.height),
             rgbaData: persisted.rgba,
           }
@@ -368,8 +388,11 @@ export function useSelectionClipboard({
     if (cel === null || (cel.buffer.kind !== 'indexed8' && cel.buffer.kind !== 'rgba8')) return
     const { working, preservedOffCanvas } = materializeCelForCanvasEdit(current.document, cel)
     const pasteOrig = prefsRef.current.pasteAtOriginalCoord ?? true
-    const destX = pasteOrig ? (persisted?.originX ?? selection?.rect.x ?? 0) : (selection?.rect.x ?? 0)
-    const destY = pasteOrig ? (persisted?.originY ?? selection?.rect.y ?? 0) : (selection?.rect.y ?? 0)
+    const { x: destX, y: destY } = resolveClipboardPasteOrigin(
+      sourceClip,
+      selection?.rect ?? null,
+      pasteOrig,
+    )
     pasteClipboardIntoWorking(
       working,
       current.document.canvas.width,

@@ -1853,6 +1853,68 @@ describe('Pixquare studio engine capabilities', () => {
     })
     expect(pixelAt(compositeDocument(baseHidden), 16, 0, 0).a).toBe(0)
   })
+
+  it('respects non-rectangular selection masks in flipWorkingBuffer and supports non-square and masked rotateWorkingBuffer90', () => {
+    // 1. Masked flipWorkingBuffer only mirrors pixels inside the mask, leaving unselected corners intact
+    const snap = createEditorDocument(8, 8, 'MaskedFlip')
+    const cel = findCel(snap.document, snap.activeLayerId, snap.document.activeFrameId)!
+    const w = createWorkingFromImmutable(cel.buffer)
+    // Paint (1,1) unselected corner with color 4, (2,2) selected left pixel with color 2
+    w.writeByte(1 * 8 + 1, 4)
+    w.writeByte(2 * 8 + 2, 2)
+    // Symmetric L/ellipse mask inside [1..4, 1..4]: select (2,2), (3,2), (4,2) — NOT (1,1) or (4,1)!
+    const mask = new Uint8Array(8 * 8)
+    mask[2 * 8 + 2] = 1
+    mask[2 * 8 + 3] = 1
+    mask[2 * 8 + 4] = 1
+    const region = { x: 1, y: 1, width: 4, height: 2 }
+
+    flipWorkingBuffer(w, 8, 8, 'horizontal', snap.document.palette, region, mask)
+    // Unselected (1,1) stays 4 (not overwritten by empty (4,1))
+    expect(w.readByte(1 * 8 + 1)).toBe(4)
+    expect(w.readByte(1 * 8 + 4)).toBe(0)
+    // Selected (2,2) flips inside region to (3,2)? Wait: region x=1..4 -> x=2 maps to 1+(4-1-(2-1))=3; wait: let's check region x=1, width=4 -> indices 1,2,3,4 -> 2 flips to 3? Wait (1 + 4 - 1 - 1) = 3!
+    expect(w.readByte(2 * 8 + 2)).toBe(0)
+    expect(w.readByte(2 * 8 + 3)).toBe(2)
+
+    // 2. Non-square 16x8 rotateWorkingBuffer90 clears perimeter pixels and rotates pixels within canvas bounds
+    const nonSq = createEditorDocument(16, 8, 'NonSquareRot')
+    const nonSqCel = findCel(nonSq.document, nonSq.activeLayerId, nonSq.document.activeFrameId)!
+    const nsw = createWorkingFromImmutable(nonSqCel.buffer)
+    // Far-left pixel (0, 3) outside centered 8x8 square AND pixel (5, 1) inside
+    nsw.writeByte(3 * 16 + 0, 2)
+    nsw.writeByte(1 * 16 + 5, 3)
+    rotateWorkingBuffer90(nsw, 16, 8, nonSq.document.palette)
+    // Far-left (0, 3) must be cleared (not left stale!)
+    expect(nsw.readByte(3 * 16 + 0)).toBe(0)
+    // (5, 1) around center (7.5, 3.5) -> nx = 7.5 - (1 - 3.5) = 10, ny = 3.5 + (5 - 7.5) = 1
+    expect(nsw.readByte(1 * 16 + 10)).toBe(3)
+    expect(nsw.readByte(1 * 16 + 5)).toBe(0)
+
+    // 3. Selected masked rotateWorkingBuffer90 rotates only masked pixels inside selection bounds
+    const selSnap = createEditorDocument(8, 8, 'MaskedRot')
+    const selCel = findCel(selSnap.document, selSnap.activeLayerId, selSnap.document.activeFrameId)!
+    const sw = createWorkingFromImmutable(selCel.buffer)
+    sw.writeByte(2 * 8 + 2, 4) // unselected corner in bounding box
+    sw.writeByte(2 * 8 + 3, 2) // selected top pixel inside diamond mask [2..4, 2..4]
+    const diamond = new Uint8Array(8 * 8)
+    diamond[2 * 8 + 3] = 1
+    diamond[3 * 8 + 2] = 1
+    diamond[3 * 8 + 3] = 1
+    diamond[3 * 8 + 4] = 1
+    diamond[4 * 8 + 3] = 1
+    rotateWorkingBuffer90(
+      sw,
+      8,
+      8,
+      selSnap.document.palette,
+      { x: 2, y: 2, width: 3, height: 3 },
+      diamond,
+    )
+    expect(sw.readByte(2 * 8 + 2)).toBe(4) // unselected corner preserved
+    expect(sw.readByte(2 * 8 + 3)).toBe(0) // old top moved
+    expect(sw.readByte(3 * 8 + 4)).toBe(2) // rotated 90 CW to right tip of diamond
+  })
 })
 
 

@@ -1,8 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import { addFrame, addLayer, findCel } from '@pxlb/document'
-import { immutableReadPaletteIndex } from '@pxlb/engine'
-import { createEditorDocument } from './model'
+import { immutableReadPaletteIndex, immutableReadRgbaPixel } from '@pxlb/engine'
+import {
+  copySelectionFromWorking,
+  convertDocumentColorMode,
+  createEditorDocument,
+  materializeCelForCanvasEdit,
+  pasteClipboardIntoWorking,
+} from './model'
 import { buildIsolatedLayerDocument } from './controllers/useExportImportController'
+import { replaceIndexedHexColorInWorking } from './controllers/useLayerController'
+import { resolveClipboardPasteOrigin } from './controllers/useSelectionClipboard'
 import { quantizeRgbaIntoCel } from './imageDrop'
 
 describe('Wave 3 controller helpers', () => {
@@ -57,5 +65,128 @@ describe('Wave 3 controller helpers', () => {
     const cel1 = findCel(doc, base.activeLayerId, doc.frames[0]!.id)
     expect(cel1).not.toBeNull()
     expect(immutableReadPaletteIndex(cel1!.buffer, 0)).toBe(0)
+  })
+
+  it('quantizeRgbaIntoCel preserves RGBA pixels on rgba8 layers without dropping data', () => {
+    const base = createEditorDocument(8, 8, 'RgbaImport')
+    let doc = convertDocumentColorMode(base.document, 'rgba8')
+    doc = addLayer(doc, { name: 'Ref: Sprite', kind: 'raster' })
+    const layerId = doc.rootLayerIds[doc.rootLayerIds.length - 1]!
+
+    const rgba = new Uint8ClampedArray(8 * 8 * 4)
+    // Pixel 0: opaque teal, Pixel 1: semi-transparent magenta, Pixel 2: fully transparent
+    rgba[0] = 12
+    rgba[1] = 180
+    rgba[2] = 200
+    rgba[3] = 255
+    rgba[4] = 240
+    rgba[5] = 40
+    rgba[6] = 190
+    rgba[7] = 90
+
+    doc = quantizeRgbaIntoCel(doc, layerId, rgba, 8, 8)
+    const cel = findCel(doc, layerId, doc.activeFrameId)
+    expect(cel).not.toBeNull()
+    expect(cel!.buffer.kind).toBe('rgba8')
+    expect(immutableReadRgbaPixel(cel!.buffer, 0)).toEqual({ r: 12, g: 180, b: 200, a: 255 })
+    expect(immutableReadRgbaPixel(cel!.buffer, 1)).toEqual({ r: 240, g: 40, b: 190, a: 90 })
+    expect(immutableReadRgbaPixel(cel!.buffer, 2)).toEqual({ r: 0, g: 0, b: 0, a: 0 })
+  })
+
+  it('preserves copied selection origin for in-session paste-in-place after deselecting', () => {
+    const snap = createEditorDocument(16, 16, 'PasteOrigin')
+    const cel = findCel(snap.document, snap.activeLayerId, snap.document.activeFrameId)!
+    const { working } = materializeCelForCanvasEdit(snap.document, cel)
+    working.writeByte(5 * 16 + 7, 2)
+
+    const clip = copySelectionFromWorking(
+      working,
+      16,
+      { x: 7, y: 5, width: 2, height: 2 },
+      null,
+      snap.document.palette,
+    )
+    expect(clip.originX).toBe(7)
+    expect(clip.originY).toBe(5)
+
+    // User deselects (selectionRect === null) and pastes with pasteAtOriginalCoord=true
+    const origDest = resolveClipboardPasteOrigin(clip, null, true)
+    expect(origDest).toEqual({ x: 7, y: 5 })
+
+    // With pasteAtOriginalCoord=false and no active selection, falls back to (0, 0)
+    expect(resolveClipboardPasteOrigin(clip, null, false)).toEqual({ x: 0, y: 0 })
+
+    // Paste into fresh buffer at resolved origin places pixel back at (7, 5), not (0, 0)
+    const dst = materializeCelForCanvasEdit(
+      snap.document,
+      findCel(snap.document, snap.activeLayerId, snap.document.activeFrameId)!,
+    ).working
+    dst.writeByte(5 * 16 + 7, 0)
+    pasteClipboardIntoWorking(dst, 16, 16, clip, origDest.x, origDest.y, snap.document.palette)
+    expect(dst.readByte(5 * 16 + 7)).toBe(2)
+    expect(dst.readByte(0)).toBe(0)
+  })
+
+  it('replaceIndexedHexColorInWorking does not pollute palette when source color is missing or unused', () => {
+    const snap = createEditorDocument(8, 8, 'ReplaceColorGuard')
+    const cel = findCel(snap.document, snap.activeLayerId, snap.document.activeFrameId)!
+    const { working } = materializeCelForCanvasEdit(snap.document, cel)
+    working.writeByte(0, 2)
+    const paletteBefore = [...snap.document.palette.colors]
+
+    // Unrepresented hex -> no palette mutation
+    const missing = replaceIndexedHexColorInWorking(
+      snap.document,
+      working,
+      8,
+      8,
+      1,
+      '#123456',
+      '#abcdef',
+    )
+    expect(missing.changed).toBe(false)
+    expect(missing.document.palette.colors).toEqual(paletteBefore)
+
+    // Present in palette (index 3) but 0 pixels use it -> no palette mutation
+    const paletteColor3 = snap.document.palette.colors[3]!
+    const unused = replaceIndexedHexColorInWorking(
+      snap.document,
+      working,
+      8,
+      8,
+      1,
+      paletteColor3,
+      '#abcdef',
+    )
+    expect(unused.changed).toBe(false)
+    expect(unused.document.palette.colors).toEqual(paletteBefore)
+
+    // Same color -> early no-op without palette mutation
+    const paletteColor2 = snap.document.palette.colors[2]!
+    const same = replaceIndexedHexColorInWorking(
+      snap.document,
+      working,
+      8,
+      8,
+      1,
+      paletteColor2,
+      paletteColor2.toUpperCase(),
+    )
+    expect(same.changed).toBe(false)
+    expect(same.sameColor).toBe(true)
+
+    // Matching pixel -> replaces with target hex cleanly
+    const hit = replaceIndexedHexColorInWorking(
+      snap.document,
+      working,
+      8,
+      8,
+      1,
+      paletteColor2,
+      '#abcdef',
+    )
+    expect(hit.changed).toBe(true)
+    const replacedIdx = working.readByte(0)
+    expect(hit.document.palette.colors[replacedIdx]).toBe('#abcdef')
   })
 })

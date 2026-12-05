@@ -74,6 +74,54 @@ import { updateTilemapGridDimensions, convertRasterLayerToTilemap } from '../til
 import { decodeImageFileToReferenceFrames } from '../referenceImport'
 import { applyRgbaOutlineToWorking, replaceRgbaColorInWorking } from '../utils/pixelOps'
 
+export function replaceIndexedHexColorInWorking(
+  doc: ProjectDocument,
+  working: WorkingPixelBuffer,
+  width: number,
+  height: number,
+  minPaletteIndex: number,
+  fromHex: string,
+  toHex: string,
+): { readonly document: ProjectDocument; readonly changed: boolean; readonly sameColor: boolean } {
+  const fromLower = fromHex.trim().toLowerCase()
+  const toLower = toHex.trim().toLowerCase()
+  if (fromLower === toLower) {
+    return { document: doc, changed: false, sameColor: true }
+  }
+  const matchingIndices: number[] = []
+  for (let i = minPaletteIndex; i < doc.palette.colors.length; i += 1) {
+    if (doc.palette.colors[i]?.toLowerCase() === fromLower) {
+      matchingIndices.push(i)
+    }
+  }
+  if (matchingIndices.length === 0) {
+    return { document: doc, changed: false, sameColor: false }
+  }
+  const matchSet = new Set(matchingIndices)
+  let hasMatch = false
+  for (let i = 0; i < width * height; i += 1) {
+    if (matchSet.has(working.readByte(i))) {
+      hasMatch = true
+      break
+    }
+  }
+  if (!hasMatch) {
+    return { document: doc, changed: false, sameColor: false }
+  }
+  const res = resolveColorIndex(doc, toHex, minPaletteIndex)
+  if (res === null) {
+    return { document: doc, changed: false, sameColor: false }
+  }
+  let changed = false
+  for (const fromIdx of matchingIndices) {
+    if (fromIdx === res.index) continue
+    if (replaceColorInWorking(working, width, height, fromIdx, res.index, res.document.palette)) {
+      changed = true
+    }
+  }
+  return { document: changed ? res.document : doc, changed, sameColor: false }
+}
+
 export interface UseLayerControllerParams {
   readonly historyRef: MutableRefObject<EditorHistory>
   readonly width: number
@@ -810,28 +858,23 @@ export function useLayerController({
       return
     }
     const minPaletteIndex = isBaseLayer(current.document, current.activeLayerId) ? 0 : 1
-    const res = resolveColorIndex(current.document, activeColor, minPaletteIndex)
-    const prevRes = resolveColorIndex(
-      res?.document ?? current.document,
-      previousColor,
-      minPaletteIndex,
-    )
-    if (res === null || prevRes === null) return
-    const { working, preservedOffCanvas } = materializeCelForCanvasEdit(prevRes.document, cel)
-    const changed = replaceColorInWorking(
+    const { working, preservedOffCanvas } = materializeCelForCanvasEdit(current.document, cel)
+    const replaced = replaceIndexedHexColorInWorking(
+      current.document,
       working,
       width,
       height,
-      prevRes.index,
-      res.index,
-      prevRes.document.palette,
+      minPaletteIndex,
+      previousColor,
+      activeColor,
     )
-    if (!changed) {
+    if (replaced.sameColor) return
+    if (!replaced.changed) {
       notify(translateActive('msg.noHexPixels', { hex: previousColor.toUpperCase() }))
       return
     }
     commitDocument(
-      syncLinkedCelBuffer(prevRes.document, cel.id, commitWorkingBuffer(working), {
+      syncLinkedCelBuffer(replaced.document, cel.id, commitWorkingBuffer(working), {
         offsetX: 0,
         offsetY: 0,
         offCanvasPixels: preservedOffCanvas,

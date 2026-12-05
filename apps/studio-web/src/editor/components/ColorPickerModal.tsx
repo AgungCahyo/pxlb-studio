@@ -393,6 +393,7 @@ export function ColorPickerModal({
         onPointerDown={startDrag}
         onPointerMove={moveDrag}
         onPointerUp={endDrag}
+        onPointerCancel={endDrag}
       >
         <Icon name="grip" />
         <span>{t('colorPicker.title')}</span>
@@ -480,6 +481,12 @@ export function ColorPickerModal({
                 event.currentTarget.releasePointerCapture(event.pointerId)
               }
             }}
+            onPointerCancel={(event) => {
+              wheelDragModeRef.current = null
+              if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+                event.currentTarget.releasePointerCapture(event.pointerId)
+              }
+            }}
           />
         </div>
       ) : mode !== 'rgb' ? (
@@ -507,6 +514,12 @@ export function ColorPickerModal({
               )
             }}
             onPointerUp={(event) => {
+              svDraggingRef.current = false
+              if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+                event.currentTarget.releasePointerCapture(event.pointerId)
+              }
+            }}
+            onPointerCancel={(event) => {
               svDraggingRef.current = false
               if (event.currentTarget.hasPointerCapture(event.pointerId)) {
                 event.currentTarget.releasePointerCapture(event.pointerId)

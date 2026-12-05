@@ -306,7 +306,7 @@ export function ContextActionRail({
 
   return (
     <aside
-      className={layout === 'sheet' ? 'context-sheet-controls' : 'context-rail bevel-panel'}
+      className={layout === 'sheet' ? 'context-sheet-controls' : 'context-rail'}
       aria-label={t('ctxRail.aria')}
       data-testid="contextual-menu"
       data-layout={layout}
@@ -707,6 +707,7 @@ export function ContextActionRail({
                   'horizontal',
                   doc.palette,
                   selection?.rect ?? null,
+                  selection?.mask ?? null,
                 ),
               )
             }
@@ -727,6 +728,7 @@ export function ContextActionRail({
                   'vertical',
                   doc.palette,
                   selection?.rect ?? null,
+                  selection?.mask ?? null,
                 ),
               )
             }
@@ -740,7 +742,14 @@ export function ContextActionRail({
             aria-label={t('ctxRail.extra.rotate90Title')}
             onClick={() =>
               onApplyCelOperation(t('ctxRail.extra.rot90CelLabel'), (w, doc) =>
-                rotateWorkingBuffer90(w, width, height, doc.palette),
+                rotateWorkingBuffer90(
+                  w,
+                  width,
+                  height,
+                  doc.palette,
+                  selection?.rect ?? null,
+                  selection?.mask ?? null,
+                ),
               )
             }
           >
@@ -753,7 +762,15 @@ export function ContextActionRail({
             aria-label={t('ctxRail.extra.rotSpriteAria')}
             onClick={() =>
               onApplyCelOperation(t('ctxRail.extra.rotSpriteCommit', { deg: rotAngleDeg }), (w, doc) =>
-                rotateWorkingBufferAngle(w, width, height, rotAngleDeg, doc, selection?.rect ?? null),
+                rotateWorkingBufferAngle(
+                  w,
+                  width,
+                  height,
+                  rotAngleDeg,
+                  doc,
+                  selection?.rect ?? null,
+                  selection?.mask ?? null,
+                ),
               )
             }
           >

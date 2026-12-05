@@ -179,7 +179,7 @@ export function TopHudBar({
   }
   return (
     <header className="top-hud">
-      <div className="settings-cluster bevel-panel" data-testid="settings-cluster">
+      <div className="settings-cluster" data-testid="settings-cluster">
         <button
           type="button"
           className={`icon-button ${galleryOpen ? 'active' : ''}`}
@@ -288,7 +288,7 @@ export function TopHudBar({
         </div>
       ) : null}
 
-      <nav className="toolbox bevel-panel" aria-label={t('hud.tools')} data-testid="toolbox">
+      <nav className="toolbox" aria-label={t('hud.tools')} data-testid="toolbox">
         {(
           [
             ['move', 'move', formatToolTip(t('tool.move'), 'tool-move')],
@@ -380,6 +380,12 @@ export function TopHudBar({
                   return
                 }
                 if (!gesture.moved) onToggleColorPicker()
+              }}
+              onPointerCancel={(event) => {
+                if (swatchGesture.current?.id === event.pointerId) {
+                  swatchGesture.current = null
+                  onCancelSwatchDrag()
+                }
               }}
               onClick={(event) => event.preventDefault()}
             >
@@ -620,6 +626,7 @@ export function TopHudBar({
                         'horizontal',
                         doc.palette,
                         selection?.rect ?? null,
+                        selection?.mask ?? null,
                       ),
                     )
                   }
@@ -638,6 +645,7 @@ export function TopHudBar({
                         'vertical',
                         doc.palette,
                         selection?.rect ?? null,
+                        selection?.mask ?? null,
                       ),
                     )
                   }
@@ -649,7 +657,14 @@ export function TopHudBar({
                   type="button"
                   onClick={() =>
                     onApplyCelOperation(t('hud.extra.rotCel90'), (w, doc) =>
-                      rotateWorkingBuffer90(w, width, height, doc.palette),
+                      rotateWorkingBuffer90(
+                        w,
+                        width,
+                        height,
+                        doc.palette,
+                        selection?.rect ?? null,
+                        selection?.mask ?? null,
+                      ),
                     )
                   }
                 >

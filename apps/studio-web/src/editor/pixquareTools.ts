@@ -1330,6 +1330,7 @@ export function rotateWorkingBufferAngle(
   angleDeg: number,
   doc: ProjectDocument,
   region?: SelectionRect | null,
+  mask?: Uint8Array | null,
 ): void {
   const rx = region ? region.x : 0
   const ry = region ? region.y : 0
@@ -1338,9 +1339,22 @@ export function rotateWorkingBufferAngle(
   if (rw <= 0 || rh <= 0) return
 
   const src = new Uint32Array(rw * rh)
+  const maskSlice = mask ? new Uint8Array(rw * rh) : null
   for (let y = 0; y < rh; y += 1) {
+    const py = ry + y
+    if (py < 0 || py >= height) continue
     for (let x = 0; x < rw; x += 1) {
-      src[y * rw + x] = readWorkingPixelValue(working, (ry + y) * width + (rx + x))
+      const px = rx + x
+      if (px < 0 || px >= width) continue
+      const off = py * width + px
+      if (mask !== null && mask !== undefined) {
+        if (mask[off] !== 1) continue
+        maskSlice![y * rw + x] = 1
+        src[y * rw + x] = readWorkingPixelValue(working, off)
+        clearWorkingPixel(working, off, doc.palette)
+      } else {
+        src[y * rw + x] = readWorkingPixelValue(working, off)
+      }
     }
   }
 
@@ -1380,7 +1394,11 @@ export function rotateWorkingBufferAngle(
   const cy = (rh - 1) / 2
 
   for (let y = 0; y < rh; y += 1) {
+    const py = ry + y
+    if (py < 0 || py >= height) continue
     for (let x = 0; x < rw; x += 1) {
+      const px = rx + x
+      if (px < 0 || px >= width) continue
       const dx = x - cx
       const dy = y - cy
       const sx = dx * cos - dy * sin + cx
@@ -1388,7 +1406,14 @@ export function rotateWorkingBufferAngle(
       const ux = Math.round(sx * 2)
       const uy = Math.round(sy * 2)
       const val = ux >= 0 && uy >= 0 && ux < upW && uy < upH ? (up[uy * upW + ux] ?? 0) : 0
-      writeWorkingPixelValue(working, (ry + y) * width + (rx + x), val, doc.palette)
+      const off = py * width + px
+      if (maskSlice !== null) {
+        if (maskSlice[y * rw + x] === 1 || val !== 0) {
+          writeWorkingPixelValue(working, off, val, doc.palette)
+        }
+      } else {
+        writeWorkingPixelValue(working, off, val, doc.palette)
+      }
     }
   }
 }
@@ -2351,7 +2376,7 @@ export function renderTextStampPreview(
   const cov = rasterizeTextCoverage(params, width, height)
   const rgba = new Uint8ClampedArray(width * height * 4)
   const layer = doc.layers[activeLayerId]
-  const layerOpacity = layer ? Math.max(0, Math.min(1, layer.opacity)) : 1
+  const layerOpacity = layer ? Math.max(0, Math.min(1, layer.opacity / 100)) : 1
 
   if (!params.text.trim()) {
     return {
