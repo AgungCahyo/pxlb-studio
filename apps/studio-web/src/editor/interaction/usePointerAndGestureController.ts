@@ -1446,13 +1446,18 @@ export function usePointerAndGestureController({
         x: Math.max(-width, Math.min(width * 2, point.x)),
         y: Math.max(-height, Math.min(height * 2, point.y)),
       }
-      const nextCurve: LineCurveSession = {
-        ...lineCurveSessionRef.current,
-        [which]: clampedPt,
+      if (
+        clampedPt.x !== lineCurveSessionRef.current[which].x ||
+        clampedPt.y !== lineCurveSessionRef.current[which].y
+      ) {
+        const nextCurve: LineCurveSession = {
+          ...lineCurveSessionRef.current,
+          [which]: clampedPt,
+        }
+        lineCurveSessionRef.current = nextCurve
+        setLineCurveSession(nextCurve)
+        redrawLineCurveSession(nextCurve)
       }
-      lineCurveSessionRef.current = nextCurve
-      setLineCurveSession(nextCurve)
-      redrawLineCurveSession(nextCurve)
       return
     }
 
@@ -1836,8 +1841,12 @@ export function usePointerAndGestureController({
     clearQuickShapeHoldTimer()
     if (curveHandleDragRef.current !== null) {
       curveHandleDragRef.current = null
-      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-        event.currentTarget.releasePointerCapture(event.pointerId)
+      try {
+        if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+          event.currentTarget.releasePointerCapture(event.pointerId)
+        }
+      } catch {
+        // pointer capture fallback
       }
       return
     }

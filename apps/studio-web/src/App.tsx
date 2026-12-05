@@ -288,7 +288,7 @@ export default function App() {
     artworkStatsRef,
     commitRevision,
     commitDocument,
-    handleUndo,
+    handleUndo: historyHandleUndo,
     handleRedo,
   } = useEditorHistory({
     setStatus: ws.setStatus,
@@ -826,6 +826,14 @@ export default function App() {
     setStatus: ws.setStatus,
   })
 
+  const handleUndo = useCallback(() => {
+    if (ws.lineCurveSessionRef.current !== null) {
+      cancelLineCurveSession()
+      return
+    }
+    historyHandleUndo()
+  }, [cancelLineCurveSession, historyHandleUndo, ws.lineCurveSessionRef])
+
   useEffect(() => {
     if (
       (ws.tool !== 'line' || ws.lineCurveMode) &&
@@ -834,6 +842,26 @@ export default function App() {
       commitLinePolylineSession()
     }
   }, [ws.tool, ws.lineCurveMode, ws.linePolylineSessionRef, commitLinePolylineSession])
+
+  useEffect(() => {
+    if (
+      (ws.tool !== 'line' || !ws.lineCurveMode) &&
+      ws.lineCurveSessionRef.current !== null
+    ) {
+      commitLineCurveSession()
+    }
+  }, [ws.tool, ws.lineCurveMode, ws.lineCurveSessionRef, commitLineCurveSession])
+
+  useEffect(() => {
+    if (ws.lineCurveSessionRef.current !== null) {
+      commitLineCurveSession()
+    }
+  }, [
+    history.present.activeLayerId,
+    documentModel.activeFrameId,
+    ws.lineCurveSessionRef,
+    commitLineCurveSession,
+  ])
 
   const handleShapeDragChange = useCallback(
     (active: boolean) => {
@@ -2042,6 +2070,9 @@ export default function App() {
       )
     },
     onToggleLineCurveMode: () => {
+      if (ws.lineCurveSessionRef.current !== null) {
+        commitLineCurveSession()
+      }
       ws.setLineCurveMode((v) => !v)
       ws.notify(translate(uiLocale, !ws.lineCurveMode ? 'msg.bezierOn' : 'msg.straightLineMode'))
     },
@@ -2677,9 +2708,14 @@ export default function App() {
                 ws.viewportRef.current?.setPointerCapture(e.pointerId)
               }}
               onStartCurveHandleDrag={(handle, e) => {
+                e.preventDefault()
                 e.stopPropagation()
                 ws.curveHandleDragRef.current = handle
-                ws.viewportRef.current?.setPointerCapture(e.pointerId)
+                try {
+                  ws.viewportRef.current?.setPointerCapture(e.pointerId)
+                } catch {
+                  // Ignore if pointer capture fails in non-supporting environment
+                }
               }}
               onCommitLineCurveSession={commitLineCurveSession}
               onCancelLineCurveSession={cancelLineCurveSession}

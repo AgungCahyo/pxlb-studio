@@ -112,7 +112,7 @@ export interface LineCurveSession {
   readonly working: WorkingPixelBuffer
   readonly baseWorking: WorkingPixelBuffer
   readonly preservedOffCanvas: readonly OffCanvasPixel[]
-  readonly colorDocument: ProjectDocument
+  colorDocument: ProjectDocument
   readonly compositor: StrokeCompositor
   readonly blendCtx: StrokeOpacityBlendContext | undefined
   readonly paletteIndex: number
@@ -123,6 +123,11 @@ export interface LineCurveSession {
   readonly opacity: number
   readonly actingAsEraser: boolean
   readonly alphaLock: boolean
+  readonly strokeAutoAa?: boolean
+  readonly isTilemapLayer?: boolean
+  readonly tilemapConfig?: TilemapLayerConfig | null
+  readonly tilemapContent?: TilemapContent | null
+  readonly tileWrap?: { readonly width: number; readonly height: number } | null
   readonly selectionMask: Uint8Array | null
   readonly ditherPattern: DitherPattern
   readonly shadingMode: ShadingMode

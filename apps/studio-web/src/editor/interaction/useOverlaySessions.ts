@@ -91,16 +91,27 @@ export function buildInitialTransformCorners(rect: SelectionRect): PerspectiveCo
 export function buildDefaultBezierControlPoints(p0: Point, p3: Point): { c1: Point; c2: Point } {
   const dx = p3.x - p0.x
   const dy = p3.y - p0.y
-  return {
-    c1: {
-      x: Math.round(p0.x + dx * 0.33 - dy * 0.25),
-      y: Math.round(p0.y + dy * 0.33 + dx * 0.25),
-    },
-    c2: {
-      x: Math.round(p0.x + dx * 0.66 - dy * 0.25),
-      y: Math.round(p0.y + dy * 0.66 + dx * 0.25),
-    },
+  if (dx === 0 && dy === 0) {
+    return {
+      c1: { x: p0.x - 3, y: p0.y - 4 },
+      c2: { x: p0.x + 3, y: p0.y - 4 },
+    }
   }
+  let c1 = {
+    x: Math.round(p0.x + dx * 0.33 - dy * 0.25),
+    y: Math.round(p0.y + dy * 0.33 + dx * 0.25),
+  }
+  let c2 = {
+    x: Math.round(p0.x + dx * 0.66 - dy * 0.25),
+    y: Math.round(p0.y + dy * 0.66 + dx * 0.25),
+  }
+  if (c1.x === c2.x && c1.y === c2.y) {
+    const mx = Math.round((p0.x + p3.x) / 2)
+    const my = Math.round((p0.y + p3.y) / 2)
+    c1 = { x: mx - 2, y: my - 3 }
+    c2 = { x: mx + 2, y: my - 3 }
+  }
+  return { c1, c2 }
 }
 
 export type PaintWithSymmetryStampOptions = {
@@ -297,6 +308,10 @@ export function useOverlaySessions({
       curve.blendCtx?.touchedMask.fill(0)
       const { width: docWidth, height: docHeight } = curve.colorDocument.canvas
       const samples = cubicBezierPoints(curve.p0, curve.c1, curve.c2, curve.p3)
+      const stampTileWrap =
+        curve.tileWrap !== null && curve.tileWrap !== undefined
+          ? { tileWidth: curve.tileWrap.width, tileHeight: curve.tileWrap.height }
+          : null
       const stampOpts = {
         shape: 'square' as const,
         ditherPattern: curve.ditherPattern,
@@ -307,6 +322,7 @@ export function useOverlaySessions({
         activeHex: curve.activeHex,
         activeAlpha: curve.activeAlpha,
         watercolor: curve.watercolor,
+        tileWrap: stampTileWrap,
       }
       for (const sample of samples) {
         paintWithSymmetry(
@@ -322,6 +338,25 @@ export function useOverlaySessions({
           stampOpts,
         )
       }
+      if (
+        curve.isTilemapLayer &&
+        curve.tilemapConfig?.syncMatchingTiles &&
+        samples.length > 0
+      ) {
+        syncMatchingTilemapCells(
+          curve.working,
+          curve.baseWorking,
+          docWidth,
+          docHeight,
+          curve.blendCtx?.document.palette ?? curve.colorDocument.palette,
+          curve.tilemapConfig,
+          samples[0]!,
+          curve.tilemapContent ?? null,
+        )
+      }
+      if (curve.blendCtx !== undefined && curve.blendCtx.document !== curve.colorDocument) {
+        curve.colorDocument = curve.blendCtx.document
+      }
       const palette = curve.blendCtx?.document.palette ?? curve.colorDocument.palette
       curve.compositor.setPalette(palette)
       renderCompositeToCanvas(curve.compositor.renderPreview())
@@ -336,7 +371,19 @@ export function useOverlaySessions({
     setLineCurveSession(null)
     lineCurveSessionRef.current = null
     curveHandleDragRef.current = null
-    const finalDoc = curve.blendCtx?.document ?? curve.colorDocument
+    let finalDoc = curve.blendCtx?.document ?? curve.colorDocument
+    if (curve.strokeAutoAa && !curve.actingAsEraser) {
+      const aaRes = applyAutoAntiAliasing(
+        curve.working,
+        finalDoc.canvas.width,
+        finalDoc.canvas.height,
+        finalDoc,
+        { corners: ['tl', 'tr', 'bl', 'br'], intensity: 55 },
+        isBaseLayer(finalDoc, historyRef.current.present.activeLayerId),
+        curve.selectionMask,
+      )
+      finalDoc = aaRes.document
+    }
     const nextDocument = syncLinkedCelBuffer(
       finalDoc,
       curve.celId,
@@ -360,6 +407,7 @@ export function useOverlaySessions({
   const cancelLineCurveSession = useCallback((): void => {
     const curve = lineCurveSessionRef.current
     if (curve === null) return
+    curve.working.copyFrom(curve.baseWorking)
     setLineCurveSession(null)
     lineCurveSessionRef.current = null
     curveHandleDragRef.current = null

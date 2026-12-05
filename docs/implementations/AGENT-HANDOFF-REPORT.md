@@ -864,3 +864,43 @@ Executed a comprehensive functional verification and cross-tool integration audi
   - `npm run build`: **PASS** (production Vite build succeeded cleanly).
   - Playwright E2E Suite: **All 35 spec files / 126 tests passed** (including `editor.spec.ts`, `interaction-polish.spec.ts`, `floating-panel-controls.spec.ts`, `barless-floating-ui.spec.ts`, `compact-workspace.spec.ts`, `production-workflow.spec.ts`, `storage-location.spec.ts`).
 
+## AU. Immersive Three.js Landing Page Redesign (2026-12-05)
+
+Redesigned the public PXLB Studio homepage (`/`) into an interactive Three.js creative ecosystem landing page while leaving the internal Studio editor workspace, project storage routes, legal pages, and `e2e/language.spec.ts` / `e2e/production-workflow.spec.ts` contracts intact:
+
+- **Plan & Visual Assets**:
+  - Authored `docs/implementations/PXLB-LANDING-PAGE-REDESIGN-PLAN.md`.
+  - Generated 4 crisp pixel-art showcase illustrations served from `apps/studio-web/public/landing/` (`character-sprites.jpg`, `floating-isle.jpg`, `tileset-world.jpg`, `cyber-atelier.jpg`).
+- **Interactive Three.js Experiences (`apps/studio-web/src/editor/components/pages/landing/`)**:
+  - `voxelDioramas.ts`: Procedural `THREE.InstancedMesh` island diorama builder (`buildHeroUniverseScene`) and interactive 2D-to-3D sculpture builder (`buildLabSubjectMesh`, `getLabSpriteCells`) for `Knight`, `Arcane Gem`, and `Sky Isle` across `2D Grid`, `Extrude`, `Voxel Volume`, and `Layer Stack`.
+  - `LandingUniverseCanvas.tsx`: Interactive hero pixel universe featuring 3 floating islands (`character`, `studio`, `world`), ambient voxel dust, pointer parallax, raycast island click focus, `.portal-scroll-shell` scroll depth motion, `IntersectionObserver` pausing, software-WebGL (`SwiftShader`) frame pacing/lightweight lighting fallback, `prefers-reduced-motion` guard, `webglcontextlost` handling, and crisp SVG fallback.
+  - `Landing2D3DShowcase.tsx`: Lazy `IntersectionObserver`-mounted Three.js 2D-to-3D orbit lab with drag inspection, reset view control, `prefers-reduced-motion` guard, and SVG fallback.
+- **Editorial Copy, Layout & Styles**:
+  - `landingCopy.ts`: 14-locale editorial copy registry (`StudioLocale`), real palette swatches aligned with `public/community-themes/catalog.json` (`Elegance`, `Lavender Blossom`, `Minimal Modern`, `Game Boy Pocket`, `Nordic Slate`, `Sakura Paper`), honest separation of shipped capabilities vs. planned marketplace direction (zero fabricated stats or inventory), and showcase artwork metadata.
+  - `StudioLandingPage.tsx`, `apps/studio-web/index.html`, and `apps/studio-web/src/styles.css` (`.pxlb-landing` scoped styling with `Syne`, `Plus Jakarta Sans`, and `JetBrains Mono`, desktop/tablet/mobile breakpoints, and `>= 44px` mobile touch targets).
+- **Verification Evidence (Observed on Final Codebase State)**:
+  - `npm run check`: **PASS** (`tsc` 0 errors, `guard:boundaries` 0 violations, **68 Vitest files / 480 tests passed**, including `landingCopy.test.ts`).
+  - `compile_applet` (`vite build` + `vercel-output.mjs`) & `lint_applet`: **PASS**.
+  - Playwright E2E (`landing-redesign.spec.ts`, `language.spec.ts`, `production-workflow.spec.ts`, `deep-link.spec.ts`): **16/16 PASS**, covering `1440×900`, `768×1024`, and `390×844` viewports, WebGL canvases, reduced-motion / WebGL-disabled SVG fallbacks, 14-language portal switching, and community/auth portal workflows.
+
+
+
+## AV. Landing Page Art Direction Overhaul V2 — Digital Craftsmanship (2026-12-05)
+
+Refactored the public PXLB Studio homepage (`/`) under the **Digital Craftsmanship** visual direction on warm `#fffdf7` Paper ground with sharp `#282b35` Ink hairlines and focused `#ff4f00` accents, replacing the dark SaaS/floating-island V1 layout while preserving all Studio editor internals, legal pages, 14-language localization, and portal contracts:
+
+- **Pre-Implementation Audit & Composition Plan**:
+  - Captured V1 before-screenshots (`v2-before-desktop-1440x900.png`, `v2-before-desktop-mid.png`, `v2-before-desktop-lab.png`, `v2-before-mobile-390x844.png`) and authored `docs/implementations/PXLB-LANDING-V2-ART-DIRECTION.md` documenting asset triage and section-by-section composition.
+- **Authentic Pixel Art & Genuine Studio Workflow Captures (`apps/studio-web/public/landing/`)**:
+  - Captured 4 live PXLB Studio screenshots from `/new-file?width=24&height=24&name=Crimson%20Paladin&colorDepth=0`: `studio-screen-canvas.png` (live drawing canvas & preview), `studio-screen-timeline.png` (Layers × Frames matrix at Frame 3/3), `studio-screen-palette.png` (Color Picker `WHEEL` modal), and `studio-screen-3d.png` (`2D+3D` split mode with live extruded Three.js mesh).
+  - Generated 3 mixed-aspect 16-bit pixel artworks (`gallery-tall-shrine.jpg` `3:4`, `gallery-wide-harbor.jpg` `16:9`, `gallery-square-relic.jpg` `1:1`) paired with `character-sprites.jpg`, `floating-isle.jpg`, and `tileset-world.jpg` (`4:3`), while removing `cyber-atelier.jpg` from the public showcase.
+- **Purposeful Three.js Transitions (`voxelDioramas.ts`, `LandingUniverseCanvas.tsx`, `Landing2D3DShowcase.tsx`)**:
+  - Removed floating islands and particle motes; replaced hero scene with `buildHeroTransitionSpecimen` + `updateHeroTransition` smoothly morphing a single 18×20 Crimson Paladin & Slime pixel creation between flat `2D Sprite` (`Z = 0`), layered `Relief`, and `Volumetric` 3D voxel relief on a drafting grid plate with contact shadow, `IntersectionObserver` pausing, `prefers-reduced-motion`, software-WebGL pacing, `webglcontextlost`, and SVG fallback.
+- **Editorial V2 UI, Mixed-Aspect Masonry & Interactive Inspector (`StudioLandingPage.tsx`, `landingCopy.ts`, `styles.css`, `index.html`)**:
+  - Paired `Bricolage Grotesque` display typography with `Plus Jakarta Sans` body and `JetBrains Mono` specimen metadata.
+  - Replaced 3-column SaaS boxes with an asymmetric manifesto spread, large live Studio screenshot workbench, `2D → 3D` Ink darkroom bench, 12-column mixed-aspect community masonry gallery with interactive specimen inspector modal (nearest-pixel zoom toggle + click-to-copy `#hex` swatches + honest `pxlb.fun` specimen attribution), built-in Studio Theme Packs ledger, and Live vs Planned formats spec sheet.
+- **Verification Evidence (Observed on Final Codebase State)**:
+  - `npm run check`: **PASS** (`tsc` 0 errors, `guard:boundaries` 0 violations, **68 Vitest files / 480 tests passed**).
+  - `compile_applet` & `lint_applet`: **PASS**.
+  - Playwright E2E (`landing-redesign.spec.ts`, `language.spec.ts`, `production-workflow.spec.ts`, `deep-link.spec.ts`): **16/16 PASS**.
+  - Visually inspected after-screenshots (`v2-after-desktop-1440x900.png`, `v2-after-desktop-studio.png`, `v2-after-desktop-lab.png`, `v2-after-desktop-community.png`, `v2-after-desktop-masonry-lower.png`, `v2-after-lightbox.png`, `v2-after-mobile-390x844.png`).

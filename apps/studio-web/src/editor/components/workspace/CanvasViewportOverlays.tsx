@@ -275,10 +275,22 @@ export function CanvasViewportOverlays({
               className="curve-guide-path"
               d={`M ${lineCurveSession.p0.x + 0.5} ${lineCurveSession.p0.y + 0.5} C ${lineCurveSession.c1.x + 0.5} ${lineCurveSession.c1.y + 0.5}, ${lineCurveSession.c2.x + 0.5} ${lineCurveSession.c2.y + 0.5}, ${lineCurveSession.p3.x + 0.5} ${lineCurveSession.p3.y + 0.5}`}
             />
+            <circle
+              className="curve-endpoint"
+              cx={lineCurveSession.p0.x + 0.5}
+              cy={lineCurveSession.p0.y + 0.5}
+              r={2.5 / Math.max(1, renderedZoom)}
+            />
+            <circle
+              className="curve-endpoint"
+              cx={lineCurveSession.p3.x + 0.5}
+              cy={lineCurveSession.p3.y + 0.5}
+              r={2.5 / Math.max(1, renderedZoom)}
+            />
           </svg>
           <button
             type="button"
-            className="curve-handle"
+            className="curve-handle curve-handle-1"
             data-testid="curve-handle-1"
             aria-label={t('viewport.curveCtrl1')}
             style={{
@@ -289,7 +301,7 @@ export function CanvasViewportOverlays({
           />
           <button
             type="button"
-            className="curve-handle"
+            className="curve-handle curve-handle-2"
             data-testid="curve-handle-2"
             aria-label={t('viewport.curveCtrl2')}
             style={{
