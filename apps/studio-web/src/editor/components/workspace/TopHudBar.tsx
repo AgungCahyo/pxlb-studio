@@ -19,6 +19,7 @@ import {
   type ShortcutActionId,
 } from '../../config/keyboardShortcuts'
 import { useStudioText } from '../../localeContext'
+import { isThreeDEnabled } from '../../config/featureFlags'
 import { usePopoverDismiss } from '../usePopoverDismiss'
 import { NumericInput } from '../../input/NumericInput'
 
@@ -246,7 +247,7 @@ export function TopHudBar({
             <Icon name="board" />
           </button>
         ) : null}
-        {onViewChange ? (
+        {isThreeDEnabled() && onViewChange ? (
           <div
             className="view-mode-switch"
             role="group"

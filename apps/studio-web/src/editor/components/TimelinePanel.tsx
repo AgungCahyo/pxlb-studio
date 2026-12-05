@@ -15,6 +15,7 @@ import {
 } from '@pxlb/document'
 import { formatDisplayIndex } from '../config/workspaceDefaults'
 import { clampBottomDockWidth, clampTimelineDockHeight } from '../config/bottomDockLayout'
+import { isThreeDEnabled } from '../config/featureFlags'
 import { Icon } from '../icons'
 import type { MessageId } from '../locale'
 import { useStudioText } from '../localeContext'
@@ -2015,6 +2016,7 @@ export function TimelinePanel({
                           </span>
                         ) : null}
                         {showThreeDRoles &&
+                        isThreeDEnabled() &&
                         threeDRoles?.[layerId] !== undefined &&
                         threeDRoles[layerId]!.role !== 'inherit' ? (
                           <span

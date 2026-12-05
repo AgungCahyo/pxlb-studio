@@ -97,6 +97,7 @@ import {
   navigateTo,
   readEditorProjectId,
   resolveStudioRoute,
+  sanitizeDisabledThreeDLocation,
 } from './editor/routing'
 import { LegalPage } from './editor/components/pages/LegalPages'
 import { StudioLandingPage } from './editor/components/pages/StudioLandingPage'
@@ -153,15 +154,26 @@ export default function App() {
   )
   useEffect(() => {
     const syncRoute = () => {
+      if (!ws.threeDEnabled && typeof window !== 'undefined') {
+        const sanitized = sanitizeDisabledThreeDLocation(
+          window.location.pathname,
+          window.location.search,
+          window.location.hash,
+        )
+        if (sanitized !== null) {
+          window.history.replaceState(null, '', sanitized)
+        }
+      }
       setLocationKey(`${window.location.pathname}${window.location.search}`)
     }
+    syncRoute()
     window.addEventListener('popstate', syncRoute)
     window.addEventListener(ROUTE_EVENT, syncRoute)
     return () => {
       window.removeEventListener('popstate', syncRoute)
       window.removeEventListener(ROUTE_EVENT, syncRoute)
     }
-  }, [])
+  }, [ws.threeDEnabled])
 
   const route = useMemo(() => {
     const pathname = typeof window === 'undefined' ? '/' : window.location.pathname
@@ -1284,8 +1296,10 @@ export default function App() {
       layerOnly={ws.activeProfile.layerOnlyPanel}
       expandedWidth={timelineExpandedWidth}
       indicesStartAtZero={Boolean(ws.prefs.indicesStartAtZero)}
-      {...(threeDSettings.layerRoles !== undefined ? { threeDRoles: threeDSettings.layerRoles } : {})}
-      showThreeDRoles={ws.activeView !== '2d'}
+      {...(ws.threeDEnabled && threeDSettings.layerRoles !== undefined
+        ? { threeDRoles: threeDSettings.layerRoles }
+        : {})}
+      showThreeDRoles={ws.threeDEnabled && ws.activeView !== '2d'}
       dockHeight={ws.dockHeight}
       sideWidth={ws.sideDockWidth}
       centeredWidth={ws.timelineWidth}
@@ -1990,7 +2004,7 @@ export default function App() {
           panelsManagerOpen={ws.panelsManagerOpen}
           keyboardShortcuts={ws.prefs.keyboardShortcuts}
           activeView={ws.activeView}
-          onViewChange={ws.setActiveView}
+          {...(ws.threeDEnabled ? { onViewChange: ws.setActiveView } : {})}
           onTogglePanelsManager={() => {
             ws.setPanelsManagerOpen((open) => {
               const next = !open
@@ -2110,7 +2124,7 @@ export default function App() {
             height={height}
             pixels={composite}
             documentModel={documentModel}
-            threeDSettings={threeDSettings}
+            {...(ws.threeDEnabled ? { threeDSettings } : {})}
             bridge={community}
           />
         </TopHudBar>
@@ -2301,7 +2315,7 @@ export default function App() {
           </div>
         </main>
 
-        {ws.activeView !== '2d' ? (
+        {ws.threeDEnabled && ws.activeView !== '2d' ? (
           <ThreeCanvasViewport
             documentModel={documentModel}
             composite={threeDComposite}
@@ -2799,7 +2813,7 @@ export default function App() {
           handleExportScaledPng={handleExportScaledPng}
           handleExportSpriteSheet={handleExportSpriteSheet}
           handleExportGif={handleExportGif}
-          handleExportGlb={handleExportGlb}
+          {...(ws.threeDEnabled ? { handleExportGlb } : {})}
           handleExportProjectJson={handleExportProjectJson}
           handleExportPxtl={handleExportPxtl}
           handleExportTimelapseVideo={handleExportTimelapseVideo}

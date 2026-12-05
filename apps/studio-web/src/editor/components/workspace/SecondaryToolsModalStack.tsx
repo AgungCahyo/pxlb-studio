@@ -100,6 +100,7 @@ import { ColorPickerModal } from '../ColorPickerModal'
 import { closeActiveColorFields, onAnyColorFieldOpen } from '../StudioColorField'
 import { GalleryOverlay } from '../GalleryOverlay'
 import { ExportModal } from '../ExportModal'
+import { isThreeDEnabled } from '../../config/featureFlags'
 import { normalizeProject3DSettings } from '../../three/settings'
 import { AdditionalToolsModal, type AdditionalToolTab } from '../AdditionalToolsModal'
 import {
@@ -759,8 +760,12 @@ export function SecondaryToolsModalStack({
         onExportPx={handleExportPx}
         onExportAseprite={handleExportAseprite}
         onExportPsd={handleExportPsd}
-        threeDSettings={normalizeProject3DSettings(documentModel.threeD)}
-        {...(handleExportGlb !== undefined ? { onExportGlb: handleExportGlb } : {})}
+        {...(isThreeDEnabled()
+          ? { threeDSettings: normalizeProject3DSettings(documentModel.threeD) }
+          : {})}
+        {...(isThreeDEnabled() && handleExportGlb !== undefined
+          ? { onExportGlb: handleExportGlb }
+          : {})}
         onExportActiveLayerPng={() => void handleExportActiveLayerPng()}
         onImportPxBytes={handleImportPxBytes}
         onImportSpriteSheet={handleImportSpriteSheet}

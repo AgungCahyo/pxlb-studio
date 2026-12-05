@@ -7,6 +7,10 @@ import {
   type CommunityPublishOutputMode,
 } from '../../community/publishForm'
 import { useCommunityBridge, type CommunityBridgeController } from '../../community/useCommunityBridge'
+import {
+  isThreeDEnabled,
+  resolveAllowedCommunityOutputMode,
+} from '../../config/featureFlags'
 import { useStudioText } from '../../localeContext'
 import { StudioModal } from '../StudioModal'
 
@@ -64,7 +68,9 @@ function CommunityBridgeView({
   const [publishTitle, setPublishTitle] = useState(title)
   const [caption, setCaption] = useState('')
   const [tagsInput, setTagsInput] = useState('')
+  const threeDEnabled = isThreeDEnabled()
   const [outputMode, setOutputMode] = useState<CommunityPublishOutputMode>('2d')
+  const effectiveOutputMode = resolveAllowedCommunityOutputMode(outputMode, threeDEnabled)
   const [allowPngDownload, setAllowPngDownload] = useState(true)
   const [attachChallenge, setAttachChallenge] = useState(true)
   const [attachGroup, setAttachGroup] = useState(true)
@@ -291,9 +297,9 @@ function CommunityBridgeView({
                     width,
                     height,
                     pixels,
-                    outputMode,
+                    outputMode: effectiveOutputMode,
                     ...(documentModel !== undefined ? { documentModel } : {}),
-                    ...(threeDSettings !== undefined ? { threeDSettings } : {}),
+                    ...(threeDEnabled && threeDSettings !== undefined ? { threeDSettings } : {}),
                     tags: tagsInput,
                     allowPngDownload,
                     forkedFrom: ctx?.remixFrom ?? null,
@@ -403,32 +409,34 @@ function CommunityBridgeView({
                   />
                 </label>
 
-                <div className="create-field">
-                  <span>{t('community.bridge.outputModeLabel')}</span>
-                  <div className="three-segmented" data-testid="community-output-mode">
-                    {(
-                      [
-                        ['2d', t('community.bridge.output2d')],
-                        ['both', t('community.bridge.outputBoth')],
-                        ['3d', t('community.bridge.output3d')],
-                      ] as const
-                    ).map(([mode, label]) => (
-                      <button
-                        key={mode}
-                        type="button"
-                        data-testid={`community-output-${mode}`}
-                        className={`mini-button ${outputMode === mode ? 'active' : ''}`}
-                        aria-pressed={outputMode === mode}
-                        onClick={() => setOutputMode(mode)}
-                      >
-                        {label}
-                      </button>
-                    ))}
+                {threeDEnabled ? (
+                  <div className="create-field">
+                    <span>{t('community.bridge.outputModeLabel')}</span>
+                    <div className="three-segmented" data-testid="community-output-mode">
+                      {(
+                        [
+                          ['2d', t('community.bridge.output2d')],
+                          ['both', t('community.bridge.outputBoth')],
+                          ['3d', t('community.bridge.output3d')],
+                        ] as const
+                      ).map(([mode, label]) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          data-testid={`community-output-${mode}`}
+                          className={`mini-button ${effectiveOutputMode === mode ? 'active' : ''}`}
+                          aria-pressed={effectiveOutputMode === mode}
+                          onClick={() => setOutputMode(mode)}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                    {effectiveOutputMode !== '2d' ? (
+                      <p className="panel-note">{t('community.bridge.output3dNote')}</p>
+                    ) : null}
                   </div>
-                  {outputMode !== '2d' ? (
-                    <p className="panel-note">{t('community.bridge.output3dNote')}</p>
-                  ) : null}
-                </div>
+                ) : null}
 
                 <label className="community-check-row">
                   <input

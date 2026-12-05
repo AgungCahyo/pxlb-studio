@@ -17,6 +17,7 @@ import {
   resolveEffectiveGenerator,
   syncSettingsWithGenerator,
 } from '../three/settings'
+import { isThreeDEnabled } from '../config/featureFlags'
 import type { AnimatedContainerFormat } from '../animatedContainers'
 import type {
   AnimationExportDirection,
@@ -158,17 +159,28 @@ export function ExportModal({
   const [timelapseScale, setTimelapseScale] = useState(4)
   const exportWasOpen = useRef(false)
 
+  const threeDAllowed = isThreeDEnabled() && onExportGlb !== undefined
+
+  useEffect(() => {
+    if (!threeDAllowed && tab === '3d') {
+      setTab('png')
+    }
+  }, [threeDAllowed, tab])
+
   useEffect(() => {
     if (open && !exportWasOpen.current) {
       setGifFrom(1)
       setGifTo(frameCount)
       setThreeDOverridesOpen(false)
+      if (!threeDAllowed) {
+        setTab((prev) => (prev === '3d' ? 'png' : prev))
+      }
       if (threeDSettings !== undefined) {
         setGlbOpts(normalizeProject3DSettings(threeDSettings))
       }
     }
     exportWasOpen.current = open
-  }, [open, frameCount, threeDSettings])
+  }, [open, frameCount, threeDSettings, threeDAllowed])
 
   const importInputRef = useRef<HTMLInputElement | null>(null)
   const pxtlInputRef = useRef<HTMLInputElement | null>(null)
@@ -223,7 +235,7 @@ export function ExportModal({
               'sheet',
               'gif',
               ...(onExportTimelapseVideo !== undefined ? (['timelapse'] as const) : []),
-              ...(onExportGlb !== undefined ? (['3d'] as const) : []),
+              ...(threeDAllowed ? (['3d'] as const) : []),
               'backup',
             ]
             handleTablistKeyDown(e, visibleTabs, tab, setTab)
@@ -272,7 +284,7 @@ export function ExportModal({
               {t('export.tab.timelapse')}
             </button>
           ) : null}
-          {onExportGlb !== undefined ? (
+          {threeDAllowed ? (
             <button
               type="button"
               role="tab"
@@ -772,7 +784,7 @@ export function ExportModal({
             </div>
           ) : null}
 
-          {tab === '3d' && onExportGlb !== undefined ? (
+          {tab === '3d' && threeDAllowed && onExportGlb !== undefined ? (
             <div className="settings-group">
               <p className="panel-note">{t('export.threeD.desc')}</p>
               <p className="panel-note export-3d-live-note" data-testid="export-3d-live-note">

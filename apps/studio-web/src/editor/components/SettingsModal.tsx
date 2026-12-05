@@ -33,6 +33,7 @@ import {
   BACKUP_INTERVAL_OPTIONS,
   type BackupDestination,
 } from '../backups'
+import { resolveAllowedWorkspaceProfileId } from '../config/featureFlags'
 import { resolveEffectiveLayerDockPosition } from '../config/workspaceDefaults'
 import {
   ALL_BOTTOM_DOCK_PANELS,
@@ -1375,7 +1376,9 @@ export function SettingsModal({
         <span className="studio-section-title">{t('panelManager.title')}</span>
         <span className="studio-scope-tag accent">
           {scopeLabel} ·{' '}
-          {activeProfileId === '3d' ? t('panelManager.profile3d') : t('panelManager.profile2d')}
+          {resolveAllowedWorkspaceProfileId(activeProfileId) === '3d'
+            ? t('panelManager.profile3d')
+            : t('panelManager.profile2d')}
         </span>
       </header>
       <label className="select-row">
@@ -1470,7 +1473,7 @@ export function SettingsModal({
             <div className="bottom-dock-customizer-head">
               <span className="bottom-dock-customizer-title">{t('bottomDock.sectionTitle')}</span>
               <span className="workspace-profile-tag" data-testid="settings-active-profile-tag">
-                {activeProfileId === '3d'
+                {resolveAllowedWorkspaceProfileId(activeProfileId) === '3d'
                   ? t('panelManager.profile3d')
                   : t('panelManager.profile2d')}
               </span>

@@ -48,8 +48,7 @@ import { decodeTimelapse, encodeTimelapse, timelapseStatus, type TimelapseFrame 
 import { flushTimelapseQueue, loadTimelapseRecord } from '../timelapseStorage'
 import { encodeTimelapseVideo } from '../timelapseVideo'
 import { translateActive } from '../locale'
-import { exportAnimatedDocumentToGlb, exportDocumentToGlb } from '../three/export3d'
-import { projectSettingsToGenerationOptions } from '../three/geometryBuilder'
+import { isThreeDEnabled } from '../config/featureFlags'
 import { normalizeProject3DSettings } from '../three/settings'
 import type {
   GifExportOptions,
@@ -478,7 +477,13 @@ export function useExportImportController({
     settingsOverride?: Project3DSettings,
     exportOpts?: { readonly animated?: boolean },
   ): Promise<void> {
+    if (!isThreeDEnabled()) return
     try {
+      const [{ exportAnimatedDocumentToGlb, exportDocumentToGlb }, { projectSettingsToGenerationOptions }] =
+        await Promise.all([
+          import('../three/export3d'),
+          import('../three/geometryBuilder'),
+        ])
       const resolved = normalizeProject3DSettings(settingsOverride ?? documentModel.threeD)
       const options = projectSettingsToGenerationOptions(resolved, { exportQuality: true })
       const shouldAnimate = Boolean(exportOpts?.animated) && documentModel.frames.length > 1

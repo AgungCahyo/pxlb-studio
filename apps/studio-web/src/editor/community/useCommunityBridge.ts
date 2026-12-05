@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { Project3DSettings, ProjectDocument } from '@pxlb/document'
 import { encodePng } from '../export'
-import { exportDocumentToGlb, exportSceneToGlb } from '../three/export3d'
-import { projectSettingsToGenerationOptions } from '../three/geometryBuilder'
 import { normalizeProject3DSettings } from '../three/settings'
+import {
+  isThreeDEnabled,
+  resolveAllowedCommunityOutputMode,
+} from '../config/featureFlags'
 import {
   adoptCommunityState,
   loadCommunityLaunchContext,
@@ -253,10 +255,18 @@ export function useCommunityBridge(
     try {
       const png = await encodePng(input.pixels, input.width, input.height)
       const colorUsage = computeColorUsageFromPixels(input.pixels)
-      const outputMode: CommunityPublishOutputMode = input.outputMode ?? '2d'
+      const outputMode: CommunityPublishOutputMode = resolveAllowedCommunityOutputMode(
+        input.outputMode,
+        isThreeDEnabled(),
+      )
       let glb: Blob | undefined
       let resolved3D: Project3DSettings | undefined
-      if (outputMode === '3d' || outputMode === 'both') {
+      if (isThreeDEnabled() && (outputMode === '3d' || outputMode === 'both')) {
+        const [{ exportDocumentToGlb, exportSceneToGlb }, { projectSettingsToGenerationOptions }] =
+          await Promise.all([
+            import('../three/export3d'),
+            import('../three/geometryBuilder'),
+          ])
         resolved3D = normalizeProject3DSettings(input.threeDSettings ?? input.documentModel?.threeD)
         const genOpts = projectSettingsToGenerationOptions(resolved3D, { exportQuality: true })
         glb = input.documentModel

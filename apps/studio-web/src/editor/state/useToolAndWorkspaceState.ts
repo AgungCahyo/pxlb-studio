@@ -14,13 +14,18 @@ import {
 } from '../config/workspaceDefaults'
 import {
   moveBottomDockPanelByStep,
-  resolveWorkspaceProfileId,
   type BottomDockPanelId,
   type WorkspaceLayoutProfile,
   type WorkspacePanelId,
   type WorkspaceProfileId,
   type WorkspaceViewMode,
 } from '../config/bottomDockLayout'
+import {
+  isThreeDEnabled,
+  resolveAllowedWorkspaceProfileId,
+  resolveAllowedWorkspaceView,
+  resolveInitialWorkspaceViewFromEnvironment,
+} from '../config/featureFlags'
 import { translateActive } from '../locale'
 import type {
   BrushMode,
@@ -169,11 +174,32 @@ export function useToolAndWorkspaceState() {
   const [bookmarkPopover, setBookmarkPopover] = useState<'size' | 'opacity' | null>(null)
   const [sizeBoardOpen, setSizeBoardOpen] = useState(false)
   const [squeezeMenuOpen, setSqueezeMenuOpen] = useState(false)
-  const [activeView, setActiveView] = useState<WorkspaceViewMode>('2d')
+  const threeDEnabled = isThreeDEnabled()
+  const [rawActiveView, setRawActiveView] = useState<WorkspaceViewMode>(() =>
+    resolveInitialWorkspaceViewFromEnvironment({
+      persistedPrefs: prefs,
+      search: typeof window !== 'undefined' ? window.location.search : '',
+      hash: typeof window !== 'undefined' ? window.location.hash : '',
+      threeDEnabled,
+    }),
+  )
+  const activeView = resolveAllowedWorkspaceView(rawActiveView, threeDEnabled)
+  const setActiveView = useCallback(
+    (next: SetStateAction<WorkspaceViewMode>) => {
+      setRawActiveView((prev) => {
+        const resolved = typeof next === 'function' ? next(resolveAllowedWorkspaceView(prev, threeDEnabled)) : next
+        return resolveAllowedWorkspaceView(resolved, threeDEnabled)
+      })
+    },
+    [threeDEnabled],
+  )
   const [isCompactViewport] = useState(() =>
     typeof window !== 'undefined' && window.matchMedia('(max-width: 620px)').matches,
   )
-  const activeProfileId: WorkspaceProfileId = resolveWorkspaceProfileId(activeView)
+  const activeProfileId: WorkspaceProfileId = resolveAllowedWorkspaceProfileId(
+    activeView,
+    threeDEnabled,
+  )
   const activeProfile = useMemo(
     () => resolveWorkspaceProfile(prefs, activeProfileId),
     [prefs, activeProfileId],
@@ -794,6 +820,7 @@ export function useToolAndWorkspaceState() {
     setSizeBoardOpen,
     squeezeMenuOpen,
     setSqueezeMenuOpen,
+    threeDEnabled,
     activeView,
     setActiveView,
     activeProfileId,

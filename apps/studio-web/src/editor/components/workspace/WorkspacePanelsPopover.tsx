@@ -1,5 +1,6 @@
 import { useRef } from 'react'
 import { ALL_BOTTOM_DOCK_PANELS, type BottomDockPanelId, type WorkspacePanelCollapsed, type WorkspacePanelId, type WorkspacePanelVisibility, type WorkspaceProfileId } from '../../config/bottomDockLayout'
+import { resolveAllowedWorkspaceProfileId } from '../../config/featureFlags'
 import { Icon } from '../../icons'
 import { useStudioText } from '../../localeContext'
 import { usePopoverDismiss } from '../usePopoverDismiss'
@@ -58,8 +59,9 @@ export function WorkspacePanelsPopover({
 
   if (!open) return null
 
+  const effectiveProfileId = resolveAllowedWorkspaceProfileId(activeProfileId)
   const profileLabel =
-    activeProfileId === '3d' ? t('panelManager.profile3d') : t('panelManager.profile2d')
+    effectiveProfileId === '3d' ? t('panelManager.profile3d') : t('panelManager.profile2d')
 
   const panelTitle = (panelId: WorkspacePanelId): string => {
     if (panelId === 'gesture') return t('gesturePanel.title')
