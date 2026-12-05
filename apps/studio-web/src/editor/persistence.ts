@@ -10,6 +10,7 @@ const GALLERY_KEY = 'pxlb.studio.gallery.v1'
 const TRASH_KEY = 'pxlb.studio.trash.v1'
 const FOLDERS_KEY = 'pxlb.studio.folders.v1'
 const PREFS_KEY = 'pxlb.studio.prefs.v1'
+export const WORKSPACE_PREFS_STORAGE_KEY = PREFS_KEY
 const PRESETS_KEY = 'pxlb.studio.presets.v1'
 const CUSTOM_BRUSHES_KEY = 'pxlb.studio.cbrushes.v1'
 const CUSTOM_OBJECTS_KEY = 'pxlb.studio.cobjects.v1'

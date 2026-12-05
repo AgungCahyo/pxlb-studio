@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
 import type { Project3DSettings } from '@pxlb/document'
-import { customThemeStyle } from './editor/themeColors'
+import { customThemeStyle, selectStudioTheme, type StudioTheme } from './editor/themeColors'
 import { customUiFontStyle } from './editor/customFont'
+import {
+  buildApplyCommunityThemeResult,
+  downloadCommunityThemePack,
+  fetchCommunityThemeCatalog,
+  upsertDownloadedTheme,
+} from './editor/communityThemes'
 import { normalizeProject3DSettings } from './editor/three/settings'
 import { translate, resolveStudioLocale, type MessageId, type StudioLocale } from './editor/locale'
 import { LocaleProvider } from './editor/localeContext'
@@ -110,6 +116,10 @@ import {
 } from './editor/routing'
 import { LegalPage } from './editor/components/pages/LegalPages'
 import { StudioLandingPage } from './editor/components/pages/StudioLandingPage'
+import {
+  BUILTIN_THEME_PREVIEWS,
+  type CommunityThemePreview,
+} from './editor/components/pages/landing/landingCopy'
 import { OnboardingModal } from './editor/components/pages/OnboardingModal'
 import { StudioDashboardPage } from './editor/components/pages/StudioDashboardPage'
 import { CreateProjectPage } from './editor/components/pages/CreateProjectPage'
@@ -1813,6 +1823,71 @@ export default function App() {
   const handleChangePortalLanguage = (next: StudioLocale | 'system') => {
     ws.setPrefs((curr) => ({ ...curr, uiLanguage: next === 'system' ? null : next }))
   }
+  const activeCommunityThemeName = ws.prefs.activeCommunityThemeId
+    ? (ws.downloadedThemes.find((entry) => entry.id === ws.prefs.activeCommunityThemeId)?.name ??
+        BUILTIN_THEME_PREVIEWS.find((entry) => entry.id === ws.prefs.activeCommunityThemeId)?.name)
+    : undefined
+
+  const handleChangePortalTheme = (next: Exclude<StudioTheme, 'custom'>) => {
+    ws.setPrefs((curr) => ({
+      ...curr,
+      ...selectStudioTheme(next, curr.theme, curr.customThemeColors),
+      activeCommunityThemeId: null,
+    }))
+  }
+
+  const handleApplyLandingCommunityTheme = async (preview: CommunityThemePreview) => {
+    try {
+      const existing = ws.downloadedThemes.find((entry) => entry.id === preview.id)
+      let pack = existing
+      if (!pack) {
+        const catalog = await fetchCommunityThemeCatalog()
+        const entry = catalog.find((item) => item.id === preview.id)
+        if (entry) {
+          pack = await downloadCommunityThemePack(entry)
+        }
+      }
+      if (!pack) {
+        const [bg = '#161a20', panel = '#1e232b', accent = '#ff6b45', text = '#e6e9ee'] =
+          preview.swatches
+        pack = {
+          id: preview.id,
+          name: preview.name,
+          author: 'PXLB Community',
+          description: preview.note,
+          version: '1.0.0',
+          colorScheme: preview.scheme,
+          colors: {
+            bg,
+            viewport: bg,
+            panel,
+            panelRaised: panel,
+            bevelHi: preview.scheme === 'light' ? '#ffffff' : '#3a404d',
+            bevelLo: '#090a0d',
+            border: preview.scheme === 'light' ? '#5c6270' : '#2d3340',
+            text,
+            muted: preview.scheme === 'light' ? '#4a505c' : '#9aa3b2',
+            accent,
+            accentInk: preview.scheme === 'light' ? '#ffffff' : '#111111',
+            focus: accent,
+          },
+          downloadedAt: new Date().toISOString(),
+          source: 'catalog',
+        }
+      }
+      ws.setDownloadedThemes((prev) => upsertDownloadedTheme(prev, pack!))
+      const applied = buildApplyCommunityThemeResult(pack, 'full')
+      if (applied.nextCustomIcons !== undefined) {
+        ws.setCustomIcons(applied.nextCustomIcons)
+      }
+      if (applied.nextCustomUiFont !== undefined) {
+        ws.setCustomUiFont(applied.nextCustomUiFont)
+      }
+      ws.setPrefs((curr) => ({ ...curr, ...applied.prefsPatch }))
+    } catch {
+      // Fallback safely without breaking landing page interaction
+    }
+  }
 
   if (isPublicLegalRoute(route)) {
     return (
@@ -1849,6 +1924,13 @@ export default function App() {
               locale={uiLocale}
               uiLanguage={portalUiLanguage}
               onChangeLanguage={handleChangePortalLanguage}
+              theme={ws.prefs.theme}
+              activeCommunityThemeId={ws.prefs.activeCommunityThemeId ?? null}
+              activeCommunityThemeName={activeCommunityThemeName}
+              onChangeTheme={handleChangePortalTheme}
+              onApplyCommunityTheme={(preview) => {
+                void handleApplyLandingCommunityTheme(preview)
+              }}
               communitySession={community.session}
               communityHomeUrl={community.homeUrl}
               communityLoginUrl={community.loginUrl}

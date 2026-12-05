@@ -40,22 +40,26 @@ import type {
   ToolId,
 } from '../model'
 import {
+  CUSTOM_ICONS_STORAGE_KEY,
   loadCustomIcons,
   saveCustomIcons,
   type CustomIconMap,
 } from '../iconPacks'
 import {
+  CUSTOM_UI_FONT_STORAGE_KEY,
   loadCustomUiFont,
   saveCustomUiFont,
   syncCustomUiFontFace,
   type CustomUiFont,
 } from '../customFont'
 import {
+  DOWNLOADED_THEMES_STORAGE_KEY,
   loadDownloadedThemes,
   saveDownloadedThemes,
   type DownloadedCommunityTheme,
 } from '../communityThemes'
 import {
+  WORKSPACE_PREFS_STORAGE_KEY,
   loadCustomBrushes,
   loadCustomObjects,
   loadToolPresets,
@@ -665,6 +669,26 @@ export function useToolAndWorkspaceState() {
       // Ignore font load errors on corrupted stored fonts
     })
   }, [customUiFont, prefs.uiFontMode])
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key === WORKSPACE_PREFS_STORAGE_KEY) {
+        setPrefs(normalizeWorkspacePrefs(loadWorkspacePrefs(DEFAULT_PREFS)))
+      }
+      if (event.key === null || event.key === CUSTOM_ICONS_STORAGE_KEY) {
+        setCustomIcons(loadCustomIcons())
+      }
+      if (event.key === null || event.key === CUSTOM_UI_FONT_STORAGE_KEY) {
+        setCustomUiFont(loadCustomUiFont())
+      }
+      if (event.key === null || event.key === DOWNLOADED_THEMES_STORAGE_KEY) {
+        setDownloadedThemes(loadDownloadedThemes())
+      }
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [setPrefs])
 
   const notify = useCallback((message: string) => {
     setStatus(message)

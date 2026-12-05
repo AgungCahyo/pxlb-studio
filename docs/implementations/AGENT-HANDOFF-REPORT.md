@@ -904,3 +904,23 @@ Refactored the public PXLB Studio homepage (`/`) under the **Digital Craftsmansh
   - `compile_applet` & `lint_applet`: **PASS**.
   - Playwright E2E (`landing-redesign.spec.ts`, `language.spec.ts`, `production-workflow.spec.ts`, `deep-link.spec.ts`): **16/16 PASS**.
   - Visually inspected after-screenshots (`v2-after-desktop-1440x900.png`, `v2-after-desktop-studio.png`, `v2-after-desktop-lab.png`, `v2-after-desktop-community.png`, `v2-after-desktop-masonry-lower.png`, `v2-after-lightbox.png`, `v2-after-mobile-390x844.png`).
+
+## AW. Continuous 2.5D Pixel World & UI Refinement Milestone (2026-12-05)
+
+Transitioned the homepage (`/`) to a continuous full-viewport 2.5D orthographic Three.js pixel-art parallax world (`PixelParallaxWorld.tsx`, `pixelWorldArt.ts`) strictly focused on PXLB Studio's shipped 2D workflows (`Studio`, `Community`, `Marketplace`), and completed the Landing Page UI Refinement milestone across layout ergonomics, active theme integration, and complete 14-locale coverage:
+
+- **Phase 1 — Responsive Editorial Overlay Refinement (`styles.css`, `StudioLandingPage.tsx`)**:
+  - Audited `1440×900`, `1024×768`, `768×1024`, and `390×844` before-screenshots (`docs/implementations/screenshots/refine-before-*.png`).
+  - Narrowed overlay plates (`.pxlb-arrival-plate` `500px`, Studio/Community `960px`, Marketplace `920px`) using translucent `color-mix(in srgb, var(--panel) 88%, transparent)` surfaces without `backdrop-filter`, kept `.pxlb-anchor-nav` visible at `1024×768`, stacked the `<= 900px` Studio rail into a 2×2 grid above the capture so screenshots remain visible in-frame, deduplicated section kickers, cleared `.pxlb-scroll-cue` above `.pxlb-journey-dock` at `390×844`, and laid out mobile waypoint controls in a 4-column micro-stacked strip with zero label clipping or overflow.
+- **Phase 2 — Active Studio Theme Integration (`styles.css`, `PublicFooter.tsx`, `App.tsx`, `persistence.ts`, `useToolAndWorkspaceState.ts`)**:
+  - Replaced hardcoded landing colors and dark-forcing footer/banner rules with live Studio CSS variables (`--bg`, `--viewport-bg`, `--panel`, `--panel-raised`, `--border`, `--text`, `--muted`, `--accent`, `--accent-ink`, `--focus`).
+  - Ensured `>= 4.5:1` WCAG AA contrast on white-ink light accents (`.theme-pixquare-classic`, `.theme-custom[style*="--accent-ink: #ffffff" i]`, e.g., `Sakura Paper`) via `--pxlb-accent-surface` mixing.
+  - Added localized theme selector (`portal-theme-select`) to `PublicFooter`, clickable live Community Theme previews (`landing-theme-preview-*`) invoking `buildApplyCommunityThemeResult(pack, 'full')`, and cross-tab `storage` synchronization in `useToolAndWorkspaceState.ts`.
+- **Phase 3 — Complete 14-Locale & SEO Localization (`landingTypes.ts`, `landingLocalesCore.ts`, `landingLocalesEu.ts`, `landingLocalesAsia.ts`, `landingCopy.ts`)**:
+  - Converted `LANDING_CATALOG` to strictly typed `Record<StudioLocale, LandingCopy>` covering all 14 `STUDIO_LOCALES` with zero English fallback strings—translating UI copy, waypoints, tabs, all 6 `artworks`, all 6 `themeNotes`, tooltips/aria labels, and runtime `<title>` / OpenGraph / Twitter `<meta>` tags, plus CJK (`ja`, `ko`, `zh-Hans`, `zh-Hant`) and Thai (`th`) script line-height rules.
+- **Verification Evidence (Observed on Final Codebase State)**:
+  - `npm run check`: **PASS** (`tsc` 0 errors, `guard:boundaries` 0 violations, **68 Vitest files / 480 tests passed**, including expanded `landingCopy.test.ts` validating all 14 locales, non-English divergence, and nearest-neighbor Three.js textures).
+  - `compile_applet` & `lint_applet`: **PASS**.
+  - Playwright E2E (`landing-redesign.spec.ts`, `language.spec.ts`, `community-themes.spec.ts`, `production-workflow.spec.ts`, `deep-link.spec.ts`): **20/20 PASS**, verifying `1440×900`, `1024×768`, `768×1024`, and `390×844` responsiveness, zero cue/dock overlap, live theme switching with automated WCAG AA contrast checks, `de`/`fr`/`ja`/`th`/`zh-Hant` SEO/locale switching, and reduced-motion / WebGL fallback.
+  - Inspected after-screenshots (`docs/implementations/screenshots/refine-after-*.png`) across desktop, `1024×768`, tablet, mobile, `sakura-paper`, and `ja` locale views.
+

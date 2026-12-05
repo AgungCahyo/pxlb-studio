@@ -89,3 +89,19 @@
 - **Responsive & Accessibility Verification**:
   - Desktop (`1440×900` & `1280×800`), Tablet (`768×1024`), Mobile (`390×844`): zero horizontal overflow, `>= 44px` mobile touch targets, clear keyboard `:focus-visible` outlines, semantic landmarks (`<header>`, `<main>`, `<section>`, `<footer>`).
   - Run `npm run check`, `npm run build`, `compile_applet`, `lint_applet`, and Playwright E2E (`language.spec.ts`, `production-workflow.spec.ts`, `deep-link.spec.ts`, plus a dedicated landing redesign E2E test verifying Three.js hero render/fallback, 2D-3D interaction, reduced-motion, and mobile layout).
+
+---
+
+## 5. Continuous 2.5D Pixel World & UI Refinement Milestone (Completed)
+
+The landing experience evolved from separate V1/V2 cards into a single continuous orthographic **3-layer Three.js 2.5D pixel-art parallax world** (`PixelParallaxWorld.tsx`, `pixelWorldArt.ts`) positioned strictly around PXLB Studio's live **2D** pixel-art capabilities (`Studio`, `Community`, `Marketplace`), followed by the **UI Refinement** milestone:
+
+1. **Content & Spatial Layout Audit (`styles.css`, `StudioLandingPage.tsx`)**:
+   - Framed editorial plates as compact translucent overlays (`500px` trailhead card, `960px` Studio/Community plates, `920px` Marketplace ledger) leaving distant clouds, mountains, shrine torii, pine hills, cabin, and animated sprite artist clearly visible across `1440×900`, `1024×768`, `768×1024`, and `390×844`.
+   - Kept `.pxlb-anchor-nav` visible at `1024×768`, switched `<= 900px` Studio tabs to a compact 2×2 grid above the screenshot so captures remain visible in-frame, deduplicated section kicker prefixes, eliminated mobile scroll-cue overlap behind `.pxlb-journey-dock`, and switched mobile waypoint buttons to 4 centered columns so all translated labels fit inside the dock budget.
+2. **Active Theme Integration (`styles.css`, `PublicFooter.tsx`, `App.tsx`, `useToolAndWorkspaceState.ts`)**:
+   - Bound `.pxlb-landing` directly to Studio's live `--bg`, `--viewport-bg`, `--panel`, `--panel-raised`, `--border`, `--text`, `--muted`, `--accent`, `--accent-ink`, and `--focus` tokens across built-in (`retro-dark`, `pixquare-classic`, `dark-citrus`), `custom`, and all 6 Community Theme Packs (`elegance`, `lavender-blossom`, `minimal-modern`, `gameboy-pocket`, `nordic-slate`, `sakura-paper`), ensuring WCAG AA (`>= 4.5:1`) contrast across light/white-ink and dark themes.
+   - Added runtime theme selector (`portal-theme-select`) in `PublicFooter` and clickable live theme pack previews (`landing-theme-preview-*`) with `storage` event sync.
+3. **Complete 14-Locale Localization (`landingTypes.ts`, `landingLocalesCore.ts`, `landingLocalesEu.ts`, `landingLocalesAsia.ts`, `landingCopy.ts`)**:
+   - Strictly typed `LANDING_CATALOG: Record<StudioLocale, LandingCopy>` covering navigation, hero, waypoints, Studio tabs, 6 showcase artworks, 6 community theme descriptions, Marketplace roadmap, lightbox chrome, accessibility labels, and SEO metadata (`document.title`, `description`, `og:*`, `twitter:*`) across all 14 `STUDIO_LOCALES` with `:lang(...)` typography rules.
+

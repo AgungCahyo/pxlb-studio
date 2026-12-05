@@ -1,27 +1,30 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CommunitySession } from '../../community/contract'
-import { isThreeDEnabled } from '../../config/featureFlags'
 import type { StudioLocale } from '../../locale'
 import { useStudioText } from '../../localeContext'
 import { loadOnboardingState } from '../../onboarding'
 import { navigateTo } from '../../routing'
+import type { StudioTheme } from '../../themeColors'
 import { PublicFooter } from './PublicFooter'
-import { Landing2D3DShowcase } from './landing/Landing2D3DShowcase'
-import { LandingUniverseCanvas } from './landing/LandingUniverseCanvas'
+import { PixelParallaxWorld, type WorldMoodSetting } from './landing/PixelParallaxWorld'
 import {
-  BUILTIN_THEME_PREVIEWS,
-  SHOWCASE_ARTWORKS,
+  getBuiltinThemePreviews,
   getLandingCopy,
-  type HeroStageId,
-  type ShowcaseArtwork,
+  getShowcaseArtworks,
+  type CommunityThemePreview,
+  type ShowcaseArtworkId,
   type StudioTabId,
 } from './landing/landingCopy'
-import type { LabProjectionMode, LabSubjectId } from './landing/voxelDioramas'
 
 export interface StudioLandingPageProps {
   readonly locale: StudioLocale
   readonly uiLanguage?: StudioLocale | 'system' | undefined
   readonly onChangeLanguage?: ((next: StudioLocale | 'system') => void) | undefined
+  readonly theme?: StudioTheme | undefined
+  readonly activeCommunityThemeId?: string | null | undefined
+  readonly activeCommunityThemeName?: string | undefined
+  readonly onChangeTheme?: ((next: Exclude<StudioTheme, 'custom'>) => void) | undefined
+  readonly onApplyCommunityTheme?: ((preview: CommunityThemePreview) => void) | undefined
   readonly communitySession: CommunitySession | null
   readonly communityHomeUrl: string
   readonly communityLoginUrl: string
@@ -33,10 +36,22 @@ export interface StudioLandingPageProps {
   readonly savedProjectCount: number
 }
 
+const LANDMARK_IDS = [
+  'trailhead',
+  'studio-engine',
+  'community-ecosystem',
+  'marketplace-roadmap',
+] as const
+
 export function StudioLandingPage({
   locale,
   uiLanguage = 'system',
   onChangeLanguage,
+  theme,
+  activeCommunityThemeId = null,
+  activeCommunityThemeName,
+  onChangeTheme,
+  onApplyCommunityTheme,
   communitySession,
   communityHomeUrl,
   communityLoginUrl,
@@ -49,18 +64,24 @@ export function StudioLandingPage({
 }: StudioLandingPageProps) {
   const t = useStudioText()
   const copy = getLandingCopy(locale)
-  const threeDActive = isThreeDEnabled()
+  const artworks = getShowcaseArtworks(locale)
+  const themePreviews = getBuiltinThemePreviews(locale)
   const onboardingDone = loadOnboardingState()?.completed === true
   const userLabel =
     communitySession?.user.displayName || communitySession?.user.username || communitySession?.user.id
 
-  const [heroStage, setHeroStage] = useState<HeroStageId>('volumetric')
+  const scrollShellRef = useRef<HTMLDivElement | null>(null)
+  const [scrollProgress, setScrollProgress] = useState(0)
+  const [activeWaypoint, setActiveWaypoint] = useState<(typeof LANDMARK_IDS)[number]>('trailhead')
+  const [moodSetting, setMoodSetting] = useState<WorldMoodSetting>('auto')
   const [activeStudioTab, setActiveStudioTab] = useState<StudioTabId>('canvas')
-  const [labMode, setLabMode] = useState<LabProjectionMode>('voxel')
-  const [labSubject, setLabSubject] = useState<LabSubjectId>('hero')
-  const [inspectedArtwork, setInspectedArtwork] = useState<ShowcaseArtwork | null>(null)
+  const [inspectedArtworkId, setInspectedArtworkId] = useState<ShowcaseArtworkId | null>(null)
   const [zoomPixelated, setZoomPixelated] = useState(true)
   const [copiedHex, setCopiedHex] = useState<string | null>(null)
+
+  const inspectedArtwork = inspectedArtworkId
+    ? (artworks.find((item) => item.id === inspectedArtworkId) ?? null)
+    : null
 
   const savedLabel =
     savedProjectCount === 1
@@ -70,10 +91,122 @@ export function StudioLandingPage({
         : t('landing.worksLocally')
 
   const activeTabCopy = copy.studioSection.tabs[activeStudioTab]
-  const heroStageOrder: readonly HeroStageId[] = ['sprite', 'relief', 'volumetric']
-  const studioTabOrder: readonly StudioTabId[] = ['canvas', 'animation', 'palettes', 'threeD']
-  const modeOrder: readonly LabProjectionMode[] = ['twoD', 'extrude', 'voxel', 'layers']
-  const subjectOrder: readonly LabSubjectId[] = ['hero', 'gem', 'isle']
+  const studioTabOrder: readonly StudioTabId[] = ['canvas', 'animation', 'palettes', 'export']
+  const lightingOrder: readonly WorldMoodSetting[] = ['auto', 'dawn', 'daylight', 'dusk']
+
+  // Synchronize localized SEO metadata and title while on landing page
+  useEffect(() => {
+    if (typeof document === 'undefined') return
+    const prevTitle = document.title
+    document.title = copy.seo.title
+
+    const setMetaContent = (selector: string, content: string): (() => void) | null => {
+      const el = document.querySelector<HTMLMetaElement>(selector)
+      if (!el) return null
+      const prev = el.getAttribute('content') ?? ''
+      el.setAttribute('content', content)
+      return () => el.setAttribute('content', prev)
+    }
+
+    const restores = [
+      setMetaContent('meta[name="description"]', copy.seo.description),
+      setMetaContent('meta[property="og:title"]', copy.seo.title),
+      setMetaContent('meta[property="og:description"]', copy.seo.description),
+      setMetaContent('meta[name="twitter:title"]', copy.seo.title),
+      setMetaContent('meta[name="twitter:description"]', copy.seo.description),
+    ]
+
+    return () => {
+      document.title = prevTitle
+      for (const restore of restores) {
+        restore?.()
+      }
+    }
+  }, [copy.seo.title, copy.seo.description])
+
+  // Close lightbox inspector on Escape key
+  useEffect(() => {
+    if (!inspectedArtworkId) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setInspectedArtworkId(null)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [inspectedArtworkId])
+
+  const updateJourneyFromScroll = useCallback(() => {
+    const shell = scrollShellRef.current
+    if (!shell) return
+    const maxScroll = Math.max(0, shell.scrollHeight - shell.clientHeight)
+    const nextProgress = maxScroll > 0 ? Math.max(0, Math.min(1, shell.scrollTop / maxScroll)) : 0
+    setScrollProgress(nextProgress)
+
+    const midY = shell.scrollTop + shell.clientHeight * 0.42
+    let current: (typeof LANDMARK_IDS)[number] = 'trailhead'
+    for (const id of LANDMARK_IDS) {
+      const el = document.getElementById(id)
+      if (el && el.offsetTop <= midY) {
+        current = id
+      }
+    }
+    setActiveWaypoint(current)
+  }, [])
+
+  useEffect(() => {
+    const shell = scrollShellRef.current
+    if (!shell) return
+
+    let scrollRaf: number | null = null
+    const onScroll = () => {
+      if (scrollRaf !== null) return
+      scrollRaf = window.requestAnimationFrame(() => {
+        scrollRaf = null
+        updateJourneyFromScroll()
+      })
+    }
+
+    shell.addEventListener('scroll', onScroll, { passive: true })
+    window.addEventListener('resize', onScroll, { passive: true })
+    updateJourneyFromScroll()
+
+    // Support initial deep-link hash restoration into a landmark
+    const rawHash = window.location.hash.replace(/^#/, '')
+    if (LANDMARK_IDS.includes(rawHash as (typeof LANDMARK_IDS)[number])) {
+      const target = document.getElementById(rawHash)
+      if (target) {
+        window.requestAnimationFrame(() => {
+          target.scrollIntoView({ behavior: 'auto', block: 'start' })
+          updateJourneyFromScroll()
+        })
+      }
+    }
+
+    return () => {
+      shell.removeEventListener('scroll', onScroll)
+      window.removeEventListener('resize', onScroll)
+      if (scrollRaf !== null) {
+        window.cancelAnimationFrame(scrollRaf)
+      }
+    }
+  }, [updateJourneyFromScroll])
+
+  const scrollToLandmark = useCallback((id: string) => {
+    const target = document.getElementById(id)
+    const shell = scrollShellRef.current
+    if (!target || !shell) return
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const navOffset = 64
+    const destinationTop = Math.max(0, target.offsetTop - navOffset)
+    shell.scrollTo({
+      top: destinationTop,
+      behavior: reduced ? 'auto' : 'smooth',
+    })
+    if (window.location.hash !== `#${id}`) {
+      window.history.replaceState(null, '', `#${id}`)
+    }
+  }, [])
 
   const handleCopySwatch = (hex: string) => {
     setCopiedHex(hex)
@@ -86,12 +219,27 @@ export function StudioLandingPage({
   }
 
   return (
-    <div className="portal-scroll-shell pxlb-landing" data-testid="studio-landing-page">
-      <header className="pxlb-nav-wrap">
+    <div
+      ref={scrollShellRef}
+      className="portal-scroll-shell pxlb-landing pxlb-world-shell"
+      data-testid="studio-landing-page"
+    >
+      {/* Continuous full-viewport 2.5D Three.js pixel-art world */}
+      <PixelParallaxWorld
+        moodSetting={moodSetting}
+        scrollProgress={scrollProgress}
+        fallbackLabel={copy.hero.webglFallbackNote}
+        testId="landing-hero-parallax-stage"
+        fallbackTestId="landing-hero-fallback"
+      />
+
+      {/* Fixed single-row navigation overlay above the world */}
+      <header className="pxlb-nav-wrap pxlb-world-nav">
         <div className="pxlb-nav-inner">
           <a
             href="/"
             className="pxlb-brand"
+            aria-label={copy.nav.homeAria}
             onClick={(event) => {
               event.preventDefault()
               navigateTo('/')
@@ -104,10 +252,42 @@ export function StudioLandingPage({
           </a>
 
           <nav className="pxlb-anchor-nav" aria-label={copy.nav.anchorNavAria}>
-            <a href="#studio-engine">{copy.nav.studio}</a>
-            <a href="#two-d-meets-three-d">{copy.nav.twoDToThreeD}</a>
-            <a href="#community-ecosystem">{copy.nav.community}</a>
-            <a href="#marketplace-roadmap">{copy.nav.ecosystem}</a>
+            <a
+              href="#trailhead"
+              onClick={(event) => {
+                event.preventDefault()
+                scrollToLandmark('trailhead')
+              }}
+            >
+              {copy.nav.world}
+            </a>
+            <a
+              href="#studio-engine"
+              onClick={(event) => {
+                event.preventDefault()
+                scrollToLandmark('studio-engine')
+              }}
+            >
+              {copy.nav.studio}
+            </a>
+            <a
+              href="#community-ecosystem"
+              onClick={(event) => {
+                event.preventDefault()
+                scrollToLandmark('community-ecosystem')
+              }}
+            >
+              {copy.nav.community}
+            </a>
+            <a
+              href="#marketplace-roadmap"
+              onClick={(event) => {
+                event.preventDefault()
+                scrollToLandmark('marketplace-roadmap')
+              }}
+            >
+              {copy.nav.marketplace}
+            </a>
           </nav>
 
           <nav className="portal-topbar-actions pxlb-nav-actions" aria-label={t('portal.nav.studioAria')}>
@@ -177,11 +357,12 @@ export function StudioLandingPage({
         </div>
       </header>
 
-      <main className="pxlb-landing-main">
-        {/* 1. HERO: Warm Paper Craftsmanship + Single Focal 2D-to-3D Specimen */}
-        <section className="pxlb-hero" aria-label={copy.hero.eyebrow}>
-          <div className="pxlb-container pxlb-hero-grid">
-            <div className="pxlb-hero-copy">
+      {/* Continuous Scroll Journey Overlays over the 2.5D Pixel World */}
+      <main className="pxlb-world-track">
+        {/* LANDMARK 01: VALLEY TRAILHEAD — World Entry & Overview */}
+        <section className="pxlb-landmark pxlb-landmark-arrival" id="trailhead" aria-label={copy.hero.eyebrow}>
+          <div className="pxlb-container pxlb-arrival-layout">
+            <div className="pxlb-world-plate pxlb-arrival-plate">
               <p className="pxlb-eyebrow">{copy.hero.eyebrow}</p>
               <h1 className="pxlb-hero-title">
                 <span>{copy.hero.titleLine1}</span>
@@ -207,6 +388,14 @@ export function StudioLandingPage({
                 >
                   {t('landing.exploreCommunity')}
                 </a>
+              </div>
+
+              <div className="pxlb-pillar-triad" aria-label={copy.pillarsSection.label}>
+                <span>01 · {copy.nav.studio}</span>
+                <span aria-hidden="true">/</span>
+                <span>02 · {copy.nav.community}</span>
+                <span aria-hidden="true">/</span>
+                <span>03 · {copy.nav.marketplace}</span>
               </div>
 
               <div className="pxlb-hero-meta">
@@ -235,368 +424,343 @@ export function StudioLandingPage({
               </div>
             </div>
 
-            <div className="pxlb-hero-specimen">
-              <div className="pxlb-specimen-frame">
-                <div className="pxlb-specimen-header">
-                  <span className="pxlb-mono-micro">{copy.hero.specimenTag}</span>
-                  <span className="pxlb-mono-micro pxlb-stage-code" data-testid="hero-stage-code">
-                    {copy.hero.stages[heroStage].code}
-                  </span>
-                </div>
-
-                <LandingUniverseCanvas
-                  activeStage={heroStage}
-                  fallbackLabel={copy.hero.webglFallbackNote}
-                />
-
-                <div className="pxlb-specimen-ruler">
-                  <div className="pxlb-stage-tabs" role="tablist" aria-label={copy.hero.stageAria}>
-                    {heroStageOrder.map((stageId) => {
-                      const active = heroStage === stageId
-                      return (
-                        <button
-                          key={stageId}
-                          type="button"
-                          role="tab"
-                          aria-selected={active}
-                          className={`pxlb-stage-btn ${active ? 'is-active' : ''}`}
-                          data-testid={`hero-stage-${stageId}`}
-                          onClick={() => setHeroStage(stageId)}
-                        >
-                          {copy.hero.stages[stageId].label}
-                        </button>
-                      )
-                    })}
-                  </div>
-                  <span className="pxlb-interact-hint">{copy.hero.interactHint}</span>
-                </div>
-              </div>
-            </div>
+            <button
+              type="button"
+              className="pxlb-scroll-cue"
+              data-testid="landing-scroll-cue"
+              onClick={() => scrollToLandmark('studio-engine')}
+            >
+              <span>{copy.journeyHud.scrollPrompt}</span>
+              <span aria-hidden="true">↓</span>
+            </button>
           </div>
         </section>
 
-        {/* 2. EDITORIAL MANIFESTO: Asymmetric Spatial Spread (No SaaS Cards) */}
-        <section className="pxlb-section pxlb-section-paper pxlb-section-ruled" id="vision">
-          <div className="pxlb-container pxlb-manifesto-grid">
-            <div className="pxlb-manifesto-lead">
-              <p className="pxlb-section-kicker">{copy.vision.label}</p>
-              <h2>{copy.vision.title}</h2>
-              <p className="pxlb-section-lead">{copy.vision.lead}</p>
-            </div>
+        {/* Open scenic travel breather — unobstructed view as foreground passes camera */}
+        <div className="pxlb-scenic-span" aria-hidden="true" />
 
-            <ol className="pxlb-manifesto-index">
-              {copy.vision.pillars.map((pillar) => (
-                <li key={pillar.tag} className="pxlb-manifesto-row">
-                  <span className="pxlb-mono-tag">{pillar.tag}</span>
-                  <div>
-                    <h3>{pillar.title}</h3>
-                    <p>{pillar.body}</p>
-                  </div>
-                </li>
-              ))}
-            </ol>
-          </div>
-        </section>
-
-        {/* 3. STUDIO: Large Real Application Captures */}
-        <section className="pxlb-section pxlb-section-sand pxlb-section-ruled" id="studio-engine">
+        {/* LANDMARK 02: THE ARTISAN ATELIER — Pillar 01: Studio (2D Pixel Editor) */}
+        <section className="pxlb-landmark" id="studio-engine" aria-label={copy.studioSection.title}>
           <div className="pxlb-container">
-            <div className="pxlb-section-split-head">
-              <div>
-                <p className="pxlb-section-kicker">{copy.studioSection.label}</p>
-                <h2>{copy.studioSection.title}</h2>
-                <p className="pxlb-section-lead">{copy.studioSection.lead}</p>
+            <div className="pxlb-world-plate pxlb-plate-studio">
+              <div className="pxlb-landmark-head">
+                <div>
+                  <p className="pxlb-section-kicker">{copy.studioSection.label}</p>
+                  <h2>{copy.studioSection.title}</h2>
+                  <p className="pxlb-section-lead">{copy.studioSection.lead}</p>
+                </div>
+                <button
+                  type="button"
+                  className="pxlb-btn pxlb-btn-ink"
+                  onClick={onStartCreating}
+                >
+                  {copy.studioSection.openStudioCta}
+                </button>
               </div>
-              <button
-                type="button"
-                className="pxlb-btn pxlb-btn-ink"
-                onClick={onStartCreating}
-              >
-                {copy.studioSection.openStudioCta}
-              </button>
-            </div>
 
-            <div className="pxlb-studio-workbench">
-              <div className="pxlb-studio-rail" role="tablist" aria-label={t('landing.capabilitiesAria')}>
-                {studioTabOrder.map((tabId) => {
-                  const active = activeStudioTab === tabId
-                  const tabCopy = copy.studioSection.tabs[tabId]
-                  return (
+              <div className="pxlb-studio-workbench">
+                <div className="pxlb-studio-rail" role="tablist" aria-label={t('landing.capabilitiesAria')}>
+                  {studioTabOrder.map((tabId) => {
+                    const active = activeStudioTab === tabId
+                    const tabCopy = copy.studioSection.tabs[tabId]
+                    return (
+                      <button
+                        key={tabId}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        className={`pxlb-studio-tab ${active ? 'is-active' : ''}`}
+                        data-testid={`studio-tab-${tabId}`}
+                        onClick={() => setActiveStudioTab(tabId)}
+                      >
+                        <span className="pxlb-tab-num">{tabCopy.num}</span>
+                        <span className="pxlb-tab-copy">
+                          <strong>{tabCopy.label}</strong>
+                          <span>{tabCopy.headline}</span>
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+
+                <div className="pxlb-studio-viewport" role="tabpanel">
+                  <figure className="pxlb-studio-capture">
+                    <div className="pxlb-capture-bar" aria-hidden="true">
+                      <span>{copy.studioSection.captureNote}</span>
+                      <span className="tabular">{activeTabCopy.num} / 04</span>
+                    </div>
+                    <img
+                      src={activeTabCopy.screenshot}
+                      alt={activeTabCopy.caption}
+                      data-testid="studio-active-screenshot"
+                      referrerPolicy="no-referrer"
+                      decoding="async"
+                    />
+                  </figure>
+
+                  <div className="pxlb-studio-caption-band">
+                    <div className="pxlb-studio-detail">
+                      <h3>{activeTabCopy.headline}</h3>
+                      <p>{activeTabCopy.description}</p>
+                    </div>
+                    <ul className="pxlb-spec-ledger">
+                      {activeTabCopy.specs.map((spec) => (
+                        <li key={spec}>{spec}</li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Open scenic travel breather — foreground stone lantern & blossom approach */}
+        <div className="pxlb-scenic-span" aria-hidden="true" />
+
+        {/* LANDMARK 03: BLOSSOM SHRINE TERRACE — Pillar 02: Community (pxlb.fun) */}
+        <section className="pxlb-landmark" id="community-ecosystem" aria-label={copy.communitySection.title}>
+          <div className="pxlb-container">
+            <div className="pxlb-world-plate pxlb-plate-community">
+              <div className="pxlb-landmark-head">
+                <div>
+                  <p className="pxlb-section-kicker">{copy.communitySection.label}</p>
+                  <h2>{copy.communitySection.title}</h2>
+                  <p className="pxlb-section-lead">{copy.communitySection.lead}</p>
+                </div>
+                <a
+                  href={communityHomeUrl}
+                  className="pxlb-btn pxlb-btn-ink"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {copy.communitySection.visitCommunity}
+                </a>
+              </div>
+
+              <div className="pxlb-gallery-subhead">
+                <span className="pxlb-mono-micro">{copy.communitySection.inspectHint}</span>
+              </div>
+
+              <div className="pxlb-masonry-grid">
+                {artworks.map((art) => (
+                  <article
+                    key={art.id}
+                    className={`pxlb-masonry-item aspect-${art.aspect.replace('/', '-')}`}
+                  >
                     <button
-                      key={tabId}
                       type="button"
-                      role="tab"
-                      aria-selected={active}
-                      className={`pxlb-studio-tab ${active ? 'is-active' : ''}`}
-                      data-testid={`studio-tab-${tabId}`}
-                      onClick={() => setActiveStudioTab(tabId)}
+                      className="pxlb-masonry-trigger"
+                      data-testid={`gallery-item-${art.id}`}
+                      aria-label={`${copy.communitySection.inspectAction}: ${art.title}`}
+                      onClick={() => {
+                        setInspectedArtworkId(art.id)
+                        setCopiedHex(null)
+                      }}
                     >
-                      <span className="pxlb-tab-num">{tabCopy.num}</span>
-                      <span className="pxlb-tab-copy">
-                        <strong>{tabCopy.label}</strong>
-                        <span>{tabCopy.headline}</span>
-                      </span>
+                      <div className="pxlb-masonry-media">
+                        <img
+                          src={art.src}
+                          alt={art.alt}
+                          loading="lazy"
+                          referrerPolicy="no-referrer"
+                          decoding="async"
+                        />
+                      </div>
+                      <div className="pxlb-masonry-meta">
+                        <div className="pxlb-masonry-top">
+                          <span className="pxlb-mono-micro">{art.dimensions}</span>
+                          <span className="pxlb-palette-dots" aria-hidden="true">
+                            {art.palette.map((color) => (
+                              <span key={color} style={{ backgroundColor: color }} />
+                            ))}
+                          </span>
+                        </div>
+                        <h3>{art.title}</h3>
+                        <p>{art.note}</p>
+                      </div>
                     </button>
-                  )
-                })}
+                  </article>
+                ))}
               </div>
 
-              <div className="pxlb-studio-viewport" role="tabpanel">
-                <figure className="pxlb-studio-capture">
-                  <div className="pxlb-capture-bar" aria-hidden="true">
-                    <span>{copy.studioSection.captureNote}</span>
-                    <span className="tabular">{activeTabCopy.num} / 04</span>
+              <div className="pxlb-themes-ledger">
+                <div className="pxlb-themes-head">
+                  <div>
+                    <h3>{copy.communitySection.themesHeading}</h3>
+                    <p>{copy.communitySection.themesSub}</p>
                   </div>
-                  <img
-                    src={activeTabCopy.screenshot}
-                    alt={activeTabCopy.caption}
-                    data-testid="studio-active-screenshot"
-                    decoding="async"
-                  />
-                </figure>
-
-                <div className="pxlb-studio-caption-band">
-                  <div className="pxlb-studio-detail">
-                    <h3>{activeTabCopy.headline}</h3>
-                    <p>{activeTabCopy.description}</p>
-                  </div>
-                  <ul className="pxlb-spec-ledger">
-                    {activeTabCopy.specs.map((spec) => (
-                      <li key={spec}>{spec}</li>
-                    ))}
-                  </ul>
+                </div>
+                <div className="pxlb-themes-list">
+                  {themePreviews.map((themeItem) => {
+                    const isActive =
+                      theme === 'custom' && activeCommunityThemeId === themeItem.id
+                    return (
+                      <button
+                        key={themeItem.id}
+                        type="button"
+                        className={`pxlb-theme-row ${isActive ? 'is-active' : ''}`}
+                        data-testid={`landing-theme-preview-${themeItem.id}`}
+                        aria-pressed={isActive}
+                        title={copy.communitySection.applyThemeHint}
+                        onClick={() => onApplyCommunityTheme?.(themeItem)}
+                      >
+                        <div className="pxlb-theme-swatches" aria-hidden="true">
+                          {themeItem.swatches.map((hex) => (
+                            <span key={hex} style={{ backgroundColor: hex }} />
+                          ))}
+                        </div>
+                        <div className="pxlb-theme-meta">
+                          <div className="pxlb-theme-title-line">
+                            <strong>{themeItem.name}</strong>
+                            {isActive ? (
+                              <span className="pxlb-theme-active-badge">
+                                {copy.communitySection.themeAppliedBadge}
+                              </span>
+                            ) : null}
+                          </div>
+                          <span>{themeItem.note}</span>
+                        </div>
+                      </button>
+                    )
+                  })}
                 </div>
               </div>
             </div>
           </div>
         </section>
 
-        {/* 4. 2D → 3D DARKROOM BENCH */}
-        <section className="pxlb-section pxlb-section-ink" id="two-d-meets-three-d">
-          <div className="pxlb-container">
-            <div className="pxlb-lab-ribbon" aria-hidden="true">
-              <span>{copy.bridge2d3d.flowRibbon[0]}</span>
-              <span className="pxlb-ribbon-arrow">→</span>
-              <span>{copy.bridge2d3d.flowRibbon[1]}</span>
-              <span className="pxlb-ribbon-arrow">→</span>
-              <span className="is-accent">{copy.bridge2d3d.flowRibbon[2]}</span>
-            </div>
+        {/* Open scenic travel breather — descent to moss ruins & twilight harbor */}
+        <div className="pxlb-scenic-span" aria-hidden="true" />
 
-            <div className="pxlb-lab-layout">
-              <div className="pxlb-lab-visual">
-                <Landing2D3DShowcase
-                  subject={labSubject}
-                  mode={labMode}
-                  dragHint={copy.bridge2d3d.dragHint}
-                  resetLabel={copy.bridge2d3d.resetCamera}
-                />
+        {/* LANDMARK 04: TWILIGHT HARBOR PIER — Pillar 03: Marketplace & Destination CTA */}
+        <section className="pxlb-landmark pxlb-landmark-final" id="marketplace-roadmap" aria-label={copy.marketplaceSection.title}>
+          <div className="pxlb-container">
+            <div className="pxlb-world-plate pxlb-plate-marketplace">
+              <div className="pxlb-editorial-head">
+                <p className="pxlb-section-kicker">{copy.marketplaceSection.label}</p>
+                <h2>{copy.marketplaceSection.title}</h2>
+                <p className="pxlb-section-lead">{copy.marketplaceSection.lead}</p>
               </div>
 
-              <div className="pxlb-lab-controls">
-                <p className="pxlb-section-kicker">{copy.bridge2d3d.label}</p>
-                <h2>{copy.bridge2d3d.title}</h2>
-                <p className="pxlb-section-lead pxlb-lead-on-dark">{copy.bridge2d3d.lead}</p>
-
-                <div className="pxlb-control-group">
-                  <div className="pxlb-btn-row" role="tablist" aria-label={copy.bridge2d3d.modesAria}>
-                    {modeOrder.map((modeId) => (
-                      <button
-                        key={modeId}
-                        type="button"
-                        role="tab"
-                        aria-selected={labMode === modeId}
-                        className={`pxlb-mode-btn ${labMode === modeId ? 'is-active' : ''}`}
-                        data-testid={`lab-mode-${modeId}`}
-                        onClick={() => setLabMode(modeId)}
-                      >
-                        {copy.bridge2d3d.modes[modeId]}
-                      </button>
-                    ))}
+              <div className="pxlb-ledger-columns">
+                <div className="pxlb-ledger-col is-live">
+                  <div className="pxlb-ledger-col-head">
+                    <span className="pxlb-status-tag is-live">{copy.marketplaceSection.liveBadge}</span>
+                    <h3>{copy.marketplaceSection.liveHeading}</h3>
                   </div>
-
-                  <div className="pxlb-btn-row" role="tablist" aria-label={copy.bridge2d3d.subjectsAria}>
-                    {subjectOrder.map((subjectId) => (
-                      <button
-                        key={subjectId}
-                        type="button"
-                        role="tab"
-                        aria-selected={labSubject === subjectId}
-                        className={`pxlb-subject-btn ${labSubject === subjectId ? 'is-active' : ''}`}
-                        data-testid={`lab-subject-${subjectId}`}
-                        onClick={() => setLabSubject(subjectId)}
-                      >
-                        {copy.bridge2d3d.subjects[subjectId]}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="pxlb-lab-specs">
-                  <h3>{copy.bridge2d3d.generatorsTitle}</h3>
-                  <ul className="pxlb-generator-list">
-                    {copy.bridge2d3d.generators.map((item) => (
+                  <ul className="pxlb-ledger-items">
+                    {copy.marketplaceSection.liveItems.map((item) => (
                       <li key={item}>{item}</li>
                     ))}
                   </ul>
-                  <p className="pxlb-flag-note">
-                    {threeDActive ? copy.bridge2d3d.flagEnabledNote : copy.bridge2d3d.flagPreviewNote}
-                  </p>
+                </div>
+
+                <div className="pxlb-ledger-col is-planned">
+                  <div className="pxlb-ledger-col-head">
+                    <span className="pxlb-status-tag is-planned">{copy.marketplaceSection.upcomingBadge}</span>
+                    <h3>{copy.marketplaceSection.upcomingHeading}</h3>
+                  </div>
+                  <ul className="pxlb-ledger-items">
+                    {copy.marketplaceSection.upcomingItems.map((item) => (
+                      <li key={item}>{item}</li>
+                    ))}
+                  </ul>
                 </div>
               </div>
-            </div>
-          </div>
-        </section>
 
-        {/* 5. COMMUNITY MASONRY GALLERY & STUDIO THEMES */}
-        <section className="pxlb-section pxlb-section-paper pxlb-section-ruled" id="community-ecosystem">
-          <div className="pxlb-container">
-            <div className="pxlb-section-split-head">
-              <div>
-                <p className="pxlb-section-kicker">{copy.communitySection.label}</p>
-                <h2>{copy.communitySection.title}</h2>
-                <p className="pxlb-section-lead">{copy.communitySection.lead}</p>
-              </div>
-              <a
-                href={communityHomeUrl}
-                className="pxlb-btn pxlb-btn-ink"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                {copy.communitySection.visitCommunity}
-              </a>
-            </div>
-
-            <div className="pxlb-gallery-subhead">
-              <span className="pxlb-mono-micro">{copy.communitySection.inspectHint}</span>
-            </div>
-
-            <div className="pxlb-masonry-grid">
-              {SHOWCASE_ARTWORKS.map((art) => (
-                <article
-                  key={art.id}
-                  className={`pxlb-masonry-item aspect-${art.aspect.replace('/', '-')}`}
-                >
+              <div className="pxlb-world-final-cta">
+                <div className="pxlb-final-cta-copy">
+                  <p className="pxlb-final-kicker">{copy.finalCta.label}</p>
+                  <h3>{copy.finalCta.title}</h3>
+                  <p>{copy.finalCta.lead}</p>
+                </div>
+                <div className="pxlb-final-cta-actions">
                   <button
                     type="button"
-                    className="pxlb-masonry-trigger"
-                    data-testid={`gallery-item-${art.id}`}
-                    aria-label={`${copy.communitySection.inspectAction}: ${art.title}`}
-                    onClick={() => {
-                      setInspectedArtwork(art)
-                      setCopiedHex(null)
-                    }}
+                    className="pxlb-btn pxlb-btn-ink"
+                    onClick={onStartCreating}
                   >
-                    <div className="pxlb-masonry-media">
-                      <img src={art.src} alt={art.alt} loading="lazy" decoding="async" />
-                    </div>
-                    <div className="pxlb-masonry-meta">
-                      <div className="pxlb-masonry-top">
-                        <span className="pxlb-mono-micro">{art.dimensions}</span>
-                        <span className="pxlb-palette-dots" aria-hidden="true">
-                          {art.palette.map((color) => (
-                            <span key={color} style={{ backgroundColor: color }} />
-                          ))}
-                        </span>
-                      </div>
-                      <h3>{art.title}</h3>
-                      <p>{art.note}</p>
-                    </div>
+                    {copy.finalCta.createButton}
                   </button>
-                </article>
-              ))}
-            </div>
-
-            <div className="pxlb-themes-ledger">
-              <div className="pxlb-themes-head">
-                <div>
-                  <h3>{copy.communitySection.themesHeading}</h3>
-                  <p>{copy.communitySection.themesSub}</p>
+                  <a
+                    href={communityHomeUrl}
+                    className="pxlb-btn pxlb-btn-paper-outline"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    {copy.finalCta.communityButton}
+                  </a>
                 </div>
-              </div>
-              <div className="pxlb-themes-list">
-                {BUILTIN_THEME_PREVIEWS.map((theme) => (
-                  <div key={theme.id} className="pxlb-theme-row">
-                    <div className="pxlb-theme-swatches" aria-hidden="true">
-                      {theme.swatches.map((hex) => (
-                        <span key={hex} style={{ backgroundColor: hex }} />
-                      ))}
-                    </div>
-                    <div className="pxlb-theme-meta">
-                      <strong>{theme.name}</strong>
-                      <span>{theme.note}</span>
-                    </div>
-                  </div>
-                ))}
               </div>
             </div>
           </div>
         </section>
 
-        {/* 6. HONEST FORMATS & ROADMAP SPEC SHEET */}
-        <section className="pxlb-section pxlb-section-warm-wash pxlb-section-ruled" id="marketplace-roadmap">
-          <div className="pxlb-container">
-            <div className="pxlb-editorial-head">
-              <p className="pxlb-section-kicker">{copy.marketplaceSection.label}</p>
-              <h2>{copy.marketplaceSection.title}</h2>
-              <p className="pxlb-section-lead">{copy.marketplaceSection.lead}</p>
-            </div>
-
-            <div className="pxlb-ledger-columns">
-              <div className="pxlb-ledger-col is-live">
-                <div className="pxlb-ledger-col-head">
-                  <span className="pxlb-status-tag is-live">{copy.marketplaceSection.liveBadge}</span>
-                  <h3>{copy.marketplaceSection.liveHeading}</h3>
-                </div>
-                <ul className="pxlb-ledger-items">
-                  {copy.marketplaceSection.liveItems.map((item) => (
-                    <li key={item}>{item}</li>
-                  ))}
-                </ul>
-              </div>
-
-              <div className="pxlb-ledger-col is-planned">
-                <div className="pxlb-ledger-col-head">
-                  <span className="pxlb-status-tag is-planned">{copy.marketplaceSection.upcomingBadge}</span>
-                  <h3>{copy.marketplaceSection.upcomingHeading}</h3>
-                </div>
-                <ul className="pxlb-ledger-items">
-                  {copy.marketplaceSection.upcomingItems.map((item) => (
-                    <li key={item}>{item}</li>
-                  ))}
-                </ul>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* 7. FINAL CTA */}
-        <section className="pxlb-final-cta">
-          <div className="pxlb-container pxlb-final-cta-inner">
-            <div className="pxlb-final-cta-copy">
-              <p className="pxlb-final-kicker">{copy.finalCta.label}</p>
-              <h2>{copy.finalCta.title}</h2>
-              <p>{copy.finalCta.lead}</p>
-            </div>
-            <div className="pxlb-final-cta-actions">
-              <button
-                type="button"
-                className="pxlb-btn pxlb-btn-ink"
-                onClick={onStartCreating}
-              >
-                {copy.finalCta.createButton}
-              </button>
-              <a
-                href={communityHomeUrl}
-                className="pxlb-btn pxlb-btn-paper-outline"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                {copy.finalCta.communityButton}
-              </a>
-            </div>
-          </div>
-        </section>
+        <div className="pxlb-world-footer-wrap">
+          <PublicFooter
+            locale={locale}
+            communityUrl={communityHomeUrl}
+            uiLanguage={uiLanguage}
+            onChangeLanguage={onChangeLanguage}
+            theme={theme}
+            activeCommunityThemeName={activeCommunityThemeName}
+            onChangeTheme={onChangeTheme}
+          />
+        </div>
       </main>
+
+      {/* Bottom Journey Waypoint Dock */}
+      <aside className="pxlb-journey-dock" aria-label={copy.journeyHud.ariaLabel}>
+        <div
+          className="pxlb-journey-progress-track"
+          aria-hidden="true"
+        >
+          <div
+            className="pxlb-journey-progress-fill"
+            style={{ transform: `scaleX(${scrollProgress})` }}
+          />
+        </div>
+
+        <div className="pxlb-journey-dock-inner">
+          <div className="pxlb-waypoint-row" role="navigation" aria-label={copy.journeyHud.ariaLabel}>
+            {copy.journeyHud.waypoints.map((wp) => {
+              const active = activeWaypoint === wp.target
+              return (
+                <button
+                  key={wp.id}
+                  type="button"
+                  className={`pxlb-waypoint-btn ${active ? 'is-active' : ''}`}
+                  data-testid={`world-waypoint-${wp.id}`}
+                  aria-current={active ? 'location' : undefined}
+                  onClick={() => scrollToLandmark(wp.target)}
+                >
+                  <span className="pxlb-waypoint-num tabular">{wp.num}</span>
+                  <span className="pxlb-waypoint-label">{wp.label}</span>
+                </button>
+              )
+            })}
+          </div>
+
+          <div className="pxlb-mood-switch" role="group" aria-label={copy.journeyHud.lightingAria}>
+            {lightingOrder.map((mode) => {
+              const active = moodSetting === mode
+              return (
+                <button
+                  key={mode}
+                  type="button"
+                  aria-pressed={active}
+                  className={`pxlb-mood-btn ${active ? 'is-active' : ''}`}
+                  data-testid={`world-mood-${mode}`}
+                  onClick={() => setMoodSetting(mode)}
+                >
+                  {copy.journeyHud.lightingOptions[mode]}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      </aside>
 
       {inspectedArtwork ? (
         <div
@@ -605,7 +769,7 @@ export function StudioLandingPage({
           role="dialog"
           aria-modal="true"
           aria-label={inspectedArtwork.title}
-          onClick={() => setInspectedArtwork(null)}
+          onClick={() => setInspectedArtworkId(null)}
         >
           <div className="pxlb-lightbox-panel" onClick={(event) => event.stopPropagation()}>
             <header className="pxlb-lightbox-head">
@@ -631,7 +795,7 @@ export function StudioLandingPage({
                   className="pxlb-lightbox-close"
                   data-testid="inspector-close"
                   aria-label={copy.communitySection.closeModal}
-                  onClick={() => setInspectedArtwork(null)}
+                  onClick={() => setInspectedArtworkId(null)}
                 >
                   ×
                 </button>
@@ -639,7 +803,11 @@ export function StudioLandingPage({
             </header>
 
             <div className={`pxlb-lightbox-viewport ${zoomPixelated ? 'is-pixelated' : ''}`}>
-              <img src={inspectedArtwork.src} alt={inspectedArtwork.alt} />
+              <img
+                src={inspectedArtwork.src}
+                alt={inspectedArtwork.alt}
+                referrerPolicy="no-referrer"
+              />
             </div>
 
             <footer className="pxlb-lightbox-foot">
@@ -666,13 +834,6 @@ export function StudioLandingPage({
           </div>
         </div>
       ) : null}
-
-      <PublicFooter
-        locale={locale}
-        communityUrl={communityHomeUrl}
-        uiLanguage={uiLanguage}
-        onChangeLanguage={onChangeLanguage}
-      />
     </div>
   )
 }
