@@ -165,7 +165,7 @@ export const DELTA_DE: Record<DeltaMessageId, string> = {
   'export.extra.downloadPxtlSnapBtn': '.pxtl-Zeitrafferschnappschuss herunterladen',
   'export.extra.readPxtlBtn': '.pxtl-Zeitraffer lesen...',
   'export.extra.importProjectBtn': '.pxlb.json / .px / .aseprite / .psd importieren...',
-  'gallery.extra.windowAria': 'Pixquare-Galerie',
+  'gallery.extra.windowAria': 'PXLB-Galerie',
   'gallery.extra.breadcrumbsAria': 'Ordnernavigation der Galerie',
   'gallery.extra.folderUpTitle': 'Nach oben gehen oder Objekt ablegen zum Herausbewegen',
   'gallery.extra.folderUpLabel': '.. Hoch',
@@ -1135,4 +1135,83 @@ export const DELTA_DE: Record<DeltaMessageId, string> = {
   'three.char.hidePaperTip': 'Einfarbiger Hintergrund erkannt — nutze unten „Basis ausblenden“, um die Figur freizustellen.',
   'export.three.usingProjectSettings': 'Verwendet aktuelle Stil- und Materialeinstellungen der 3D-Szene',
   'export.three.overrideToggle': '3D-Einstellungen nur für diesen Export anpassen',
+  'settings.communityThemes.contributeToggle': 'Theme verpacken & beitragen',
+  'settings.communityThemes.contributeNote':
+    'Verpacke deine aktuellen Theme-Farben optional mit eigenen Icons und .ttf-UI-Schriftart als teilbares .zip-Paket.',
+  'settings.communityThemes.contributeName': 'Theme-Name',
+  'settings.communityThemes.contributeId': 'Theme-ID-Slug',
+  'settings.communityThemes.contributeAuthor': 'Autor',
+  'settings.communityThemes.contributeVersion': 'Version',
+  'settings.communityThemes.contributeDesc': 'Beschreibung',
+  'settings.communityThemes.contributeIncludeIcons': 'Eigenes Icon-Paket einbeziehen ({count} Icons)',
+  'settings.communityThemes.contributeIncludeFont': 'Eigene UI-Schriftart einbeziehen ({name})',
+  'settings.communityThemes.contributeNoFont': 'keine geladen',
+  'settings.communityThemes.contributeReady': 'Bereit zum Verpacken von „{id}“ ({scheme} · {assets})',
+  'settings.communityThemes.contributeFixFields': 'Vor dem Export erforderlich: {issues}',
+  'settings.communityThemes.contributeIssueName': 'Theme-Name',
+  'settings.communityThemes.contributeIssueId': 'gültige Theme-ID',
+  'settings.communityThemes.contributeIssueAuthor': 'Autor',
+  'settings.communityThemes.contributeIssueVersion': 'Version (z. B. 1.0.0)',
+  'settings.communityThemes.contributeIssueLarge': 'Paket überschreitet das 8-MB-Limit',
+  'settings.communityThemes.contributeDownloadZip': '.zip-Paket herunterladen',
+  'settings.communityThemes.contributeSaveLocal': 'In Heruntergeladen sichern',
+  'settings.communityThemes.contributeCopyJson': 'theme.json kopieren',
+  'settings.communityThemes.contributePackagedToast': 'Theme-Paket „{file}“ erstellt',
+  'settings.communityThemes.contributeSavedLocalToast': '„{name}“ in heruntergeladene Themes gesichert',
+  'settings.communityThemes.contributeCopiedJson': 'theme.json-Manifest in die Zwischenablage kopiert',
+  'settings.communityThemes.contributeCopyFailed':
+    'Zwischenablage nicht verfügbar — lade stattdessen das .zip-Paket herunter.',
+  'settings.communityThemes.contributeChannelsTitle': 'Bei der Community einreichen',
+  'settings.communityThemes.contributeChannelsHint':
+    'Verpacke dein Theme gemäß obiger Struktur und sende das .zip-Paket per E-Mail oder teile es in der PXLB Community.',
+  'settings.communityThemes.contributeLinkSpec': 'Strukturleitfaden',
+  'settings.communityThemes.contributeLinkEmail': 'Per E-Mail senden',
+  'settings.communityThemes.contributeLinkCommunity': 'PXLB Community',
+
+  // UIW-LOC-002 In-app User Guide
+  'settings.userGuide.title': 'Benutzerhandbuch',
+  'settings.userGuide.desc':
+    'Durchsuche das integrierte PXLB Studio-Handbuch für Werkzeuge, Gesten, Zeitleiste, Paletten, Export, Themes und Tastaturkürzel.',
+  'settings.userGuide.open': 'Handbuch öffnen',
+  'settings.userGuide.shortcutsBtn': 'Tastaturkürzel',
+  'settings.userGuide.topicTools': 'Werkzeuge',
+  'settings.userGuide.topicGestures': 'Gesten',
+  'settings.userGuide.topicTimeline': 'Zeitleiste & Ebenen',
+  'settings.userGuide.topicPalette': 'Paletten',
+  'settings.userGuide.topicExport': 'Export & Dateien',
+  'settings.userGuide.topicThemes': 'Themes',
+  'settings.userGuide.topicShortcuts': 'Tastaturkürzel',
+  'settings.userGuide.topicWorkflows3d': '2D- & 3D-Workflows',
+  'userGuide.modal.aria': 'PXLB Studio-Benutzerhandbuch',
+  'userGuide.modal.title': 'PXLB Studio-Benutzerhandbuch',
+  'userGuide.modal.subtitle': 'Integrierte Referenz für 2D-Pixel-Art-Workflows, Werkzeuge und Export.',
+  'userGuide.modal.close': 'Benutzerhandbuch schließen',
+  'userGuide.modal.searchAria': 'Benutzerhandbuch durchsuchen',
+  'userGuide.modal.searchPlaceholder': 'Werkzeuge, Gesten, Export, Kürzel suchen...',
+  'userGuide.modal.navAria': 'Handbuch-Themen',
+  'userGuide.modal.noMatch': 'Keine Themen passend zu „{query}“',
+  'userGuide.topic.tools.summary':
+    'Pinsel, Linien, Formen, Auswahl, Füllwerkzeug, Verflüssigen und Anpassungen.',
+  'userGuide.topic.gestures.summary':
+    'Multi-Touch-Navigation, Stiftdruckkurven, Gestenpad und Handy-Joystick.',
+  'userGuide.topic.timeline.summary':
+    'Ebenenstapel, Mischmodi, Tilemaps, Referenzebenen, Frames und Zwiebelschalen.',
+  'userGuide.topic.palette.summary':
+    'Indizierte 256-Farben- und RGBA-Modi, Farbwähler, Lospec-Import und Farbrampen.',
+  'userGuide.topic.export.summary':
+    'PNG, APNG, GIF, MOV, Spritesheets, .pxlb-Projekte, .px/.aseprite/.psd und Backups.',
+  'userGuide.topic.themes.summary':
+    'Theme-Vorlagen, 12 Farb-Tokens, eigene Icon-Pakete, UI-Schriften und .zip-Bundles.',
+  'userGuide.topic.shortcuts.summary':
+    'Standard-Tastaturkürzel, Anpassung und schneller Zugriff auf die Übersicht.',
+  'userGuide.topic.workflows3d.summary':
+    '2D-Leinwand-Erstellung mit optionaler Live-3D-Vorschau und .glb-Export.',
+  'userGuide.topic.workflows3d.statusEnabled':
+    'Die optionale 3D-Ansicht ist in dieser Studio-Umgebung aktiviert (wechselbar zwischen 2D, Geteilt und 3D in der oberen Leiste).',
+  'userGuide.topic.workflows3d.statusHidden':
+    'Die optionale 3D-Ansicht ist in diesem Build deaktiviert; PXLB Studio läuft im reinen 2D-Modus.',
+  'userGuide.article.where': 'Fundort',
+  'userGuide.article.workflow': 'Arbeitsablauf',
+  'userGuide.article.tip': 'Tipp',
+  'userGuide.article.sectionsAria': 'Abschnitts-Schnellnavigation',
 }

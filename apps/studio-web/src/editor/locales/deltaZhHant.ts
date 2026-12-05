@@ -189,7 +189,7 @@ export const DELTA_ZH_HANT: Record<DeltaMessageId, string> = {
   'export.extra.importProjectBtn': '匯入 .pxlb.json / .px / .aseprite / .psd...',
 
   // GalleryOverlay extras
-  'gallery.extra.windowAria': 'Pixquare 畫廊',
+  'gallery.extra.windowAria': 'PXLB 畫廊',
   'gallery.extra.breadcrumbsAria': '畫廊資料夾導覽',
   'gallery.extra.folderUpTitle': '返回上層，或拖放項目移出資料夾',
   'gallery.extra.folderUpLabel': '.. 上層',
@@ -1207,4 +1207,84 @@ export const DELTA_ZH_HANT: Record<DeltaMessageId, string> = {
   'three.char.hidePaperTip': '偵測到純色背景 — 請使用底部欄的「隱藏基底」來分離角色。',
   'export.three.usingProjectSettings': '正在使用即時 3D 場景風格與材質設定',
   'export.three.overrideToggle': '自訂僅供匯出的 3D 覆寫參數',
+
+  // UIW-THM-007 Community theme contribution workflow
+  'settings.communityThemes.contributeToggle': '打包並投稿主題',
+  'settings.communityThemes.contributeNote':
+    '將目前啟用的主題配色與選用的自訂圖示、.ttf 介面字型打包成可分享的 .zip 主題包。',
+  'settings.communityThemes.contributeName': '主題名稱',
+  'settings.communityThemes.contributeId': '主題 ID 代碼',
+  'settings.communityThemes.contributeAuthor': '作者',
+  'settings.communityThemes.contributeVersion': '版本',
+  'settings.communityThemes.contributeDesc': '說明',
+  'settings.communityThemes.contributeIncludeIcons': '包含自訂圖示包（{count} 個圖示）',
+  'settings.communityThemes.contributeIncludeFont': '包含自訂介面字型（{name}）',
+  'settings.communityThemes.contributeNoFont': '尚未載入',
+  'settings.communityThemes.contributeReady': '已可打包 "{id}"（{scheme} · {assets}）',
+  'settings.communityThemes.contributeFixFields': '匯出前必填：{issues}',
+  'settings.communityThemes.contributeIssueName': '主題名稱',
+  'settings.communityThemes.contributeIssueId': '有效的主題 ID',
+  'settings.communityThemes.contributeIssueAuthor': '作者',
+  'settings.communityThemes.contributeIssueVersion': '版本號（例如 1.0.0）',
+  'settings.communityThemes.contributeIssueLarge': '主題包超過 8 MB 上限',
+  'settings.communityThemes.contributeDownloadZip': '下載 .zip 主題包',
+  'settings.communityThemes.contributeSaveLocal': '儲存至已下載',
+  'settings.communityThemes.contributeCopyJson': '複製 theme.json',
+  'settings.communityThemes.contributePackagedToast': '已打包主題 "{file}"',
+  'settings.communityThemes.contributeSavedLocalToast': '已將 "{name}" 儲存至已下載主題',
+  'settings.communityThemes.contributeCopiedJson': '已複製 theme.json 清單至剪貼簿',
+  'settings.communityThemes.contributeCopyFailed':
+    '剪貼簿無法使用 — 請改為下載 .zip 主題包。',
+  'settings.communityThemes.contributeChannelsTitle': '提交至社群',
+  'settings.communityThemes.contributeChannelsHint':
+    '依上方目錄結構打包主題後，透過電子郵件提交 .zip 主題包或前往 PXLB Community 分享。',
+  'settings.communityThemes.contributeLinkSpec': '結構規範指南',
+  'settings.communityThemes.contributeLinkEmail': '電郵提交',
+  'settings.communityThemes.contributeLinkCommunity': 'PXLB Community',
+  // UIW-LOC-002 In-app User Guide
+  'settings.userGuide.title': '使用手冊',
+  'settings.userGuide.desc':
+    '瀏覽內建的 PXLB Studio 使用手冊，了解工具、手勢、時間軸、調色盤、匯出、主題與快速鍵。',
+  'settings.userGuide.open': '開啟使用手冊',
+  'settings.userGuide.shortcutsBtn': '快速鍵參考',
+  'settings.userGuide.topicTools': '工具',
+  'settings.userGuide.topicGestures': '手勢',
+  'settings.userGuide.topicTimeline': '時間軸與圖層',
+  'settings.userGuide.topicPalette': '調色盤',
+  'settings.userGuide.topicExport': '匯出與檔案',
+  'settings.userGuide.topicThemes': '主題',
+  'settings.userGuide.topicShortcuts': '快速鍵',
+  'settings.userGuide.topicWorkflows3d': '2D 與 3D 工作流程',
+  'userGuide.modal.aria': 'PXLB Studio 使用手冊',
+  'userGuide.modal.title': 'PXLB Studio 使用手冊',
+  'userGuide.modal.subtitle': '內建的 2D 像素畫工作流程、工具與匯出參考指南。',
+  'userGuide.modal.close': '關閉使用手冊',
+  'userGuide.modal.searchAria': '搜尋使用手冊',
+  'userGuide.modal.searchPlaceholder': '搜尋工具、手勢、匯出、快速鍵...',
+  'userGuide.modal.navAria': '使用手冊主題',
+  'userGuide.modal.noMatch': '找不到符合「{query}」的手冊主題',
+  'userGuide.topic.tools.summary':
+    '畫筆、線條、形狀、選取、油漆桶、液化與色彩調整工具。',
+  'userGuide.topic.gestures.summary':
+    '多點觸控導覽、觸控筆壓感曲線、手勢面板與 Handy Joystick。',
+  'userGuide.topic.timeline.summary':
+    '圖層堆疊、混合模式、圖塊地圖、參考圖層、影格與洋蔥皮。',
+  'userGuide.topic.palette.summary':
+    '256 色索引模式與 RGBA 模式、檢色器、Lospec 匯入與色階漸層。',
+  'userGuide.topic.export.summary':
+    'PNG、APNG、GIF、MOV、精靈圖表、.pxlb 專案、.px/.aseprite/.psd 與備份。',
+  'userGuide.topic.themes.summary':
+    '預設主題、12 項色彩權杖、自訂圖示包、介面字型與 .zip 主題包。',
+  'userGuide.topic.shortcuts.summary':
+    '預設鍵盤快速鍵、自訂按鍵綁定與快速檢視速查表。',
+  'userGuide.topic.workflows3d.summary':
+    '2D 畫布創作，搭配可選即時 3D 檢視與 .glb 網格匯出。',
+  'userGuide.topic.workflows3d.statusEnabled':
+    '目前工作室環境已啟用可選 3D 工作區檢視（可在頂部列切換 2D、分割與 3D 檢視）。',
+  'userGuide.topic.workflows3d.statusHidden':
+    '目前建置未啟用可選 3D 工作區檢視；PXLB Studio 運行於純 2D 模式。',
+  'userGuide.article.where': '功能位置',
+  'userGuide.article.workflow': '實作流程',
+  'userGuide.article.tip': '提示',
+  'userGuide.article.sectionsAria': '章節快速跳轉',
 }

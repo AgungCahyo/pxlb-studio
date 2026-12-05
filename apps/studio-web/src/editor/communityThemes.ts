@@ -1,6 +1,6 @@
 import type { WorkspacePreferences } from './components/SettingsModal'
 import { importCustomUiFontFromBytes, normalizeCustomUiFont, type CustomUiFont } from './customFont'
-import { decodeZipArchive } from './formats'
+import { decodeZipArchive, encodeZipArchive } from './formats'
 import {
   detectRasterMime,
   isIconName,
@@ -23,6 +23,9 @@ export const COMMUNITY_THEME_CATALOG_URL = '/community-themes/catalog.json'
 export const DOWNLOADED_THEMES_STORAGE_KEY = 'pxlb.studio.communityThemes.v1'
 export const MAX_DOWNLOADED_THEMES = 24
 export const MAX_COMMUNITY_PACK_BYTES = 4 * 1024 * 1024
+
+export const COMMUNITY_THEME_PORTAL_URL = 'https://pxlb.fun'
+export const COMMUNITY_THEME_SUBMISSION_EMAIL = 'support@pxlb.fun'
 
 export interface CommunityThemeCatalogEntry {
   readonly id: string
@@ -240,6 +243,15 @@ function bytesToBase64(bytes: Uint8Array): string {
   return btoa(bin)
 }
 
+function base64ToBytes(b64: string): Uint8Array {
+  const bin = atob(b64)
+  const out = new Uint8Array(bin.length)
+  for (let i = 0; i < bin.length; i += 1) {
+    out[i] = bin.charCodeAt(i)
+  }
+  return out
+}
+
 function isSafeArchiveTextPath(rawPath: string): { readonly safe: boolean; readonly fileName: string } {
   const normalized = rawPath.replace(/\\/g, '/')
   if (!normalized || /[\x00-\x1f\x7f]/.test(normalized)) return { safe: false, fileName: '' }
@@ -423,3 +435,292 @@ export function buildApplyCommunityThemeResult(
     ...(hasFont && theme.font ? { nextCustomUiFont: { ...theme.font } } : {}),
   }
 }
+
+export type CommunityThemeContributionIssue =
+  | 'missingName'
+  | 'invalidId'
+  | 'missingAuthor'
+  | 'invalidVersion'
+  | 'invalidColors'
+  | 'archiveTooLarge'
+
+export interface CommunityThemeContributionInput {
+  readonly id?: string
+  readonly name: string
+  readonly author: string
+  readonly description?: string
+  readonly version: string
+  readonly colors: ThemeColorTokens
+  readonly includeIcons?: boolean
+  readonly customIcons?: CustomIconMap
+  readonly includeFont?: boolean
+  readonly customUiFont?: CustomUiFont | null
+}
+
+export interface CommunityThemePackagePreflight {
+  readonly ready: boolean
+  readonly sanitizedId: string | null
+  readonly name: string
+  readonly author: string
+  readonly description: string
+  readonly version: string
+  readonly colorScheme: 'dark' | 'light'
+  readonly iconCount: number
+  readonly hasFont: boolean
+  readonly estimatedBytes: number
+  readonly issues: readonly CommunityThemeContributionIssue[]
+}
+
+export interface BuiltCommunityThemeArchive {
+  readonly fileName: string
+  readonly manifest: {
+    readonly schemaVersion: 1
+    readonly id: string
+    readonly name: string
+    readonly author: string
+    readonly description: string
+    readonly version: string
+    readonly colorScheme: 'dark' | 'light'
+    readonly hasIcons: boolean
+    readonly iconCount: number
+    readonly hasFont: boolean
+    readonly colors: ThemeColorTokens
+  }
+  readonly catalogEntrySnippet: CommunityThemeCatalogEntry
+  readonly zipBytes: Uint8Array
+  readonly entryPaths: readonly string[]
+  readonly theme: DownloadedCommunityTheme
+}
+
+const SEMVER_RE = /^\d+\.\d+(?:\.\d+)?$/
+
+export function isValidCommunityThemeVersion(raw: string): boolean {
+  return SEMVER_RE.test(raw.trim())
+}
+
+function sanitizeSafeFontFileName(rawFileName: string): string {
+  const leaf = rawFileName.split(/[\\/]/).pop() ?? 'custom.ttf'
+  const cleaned = leaf
+    .replace(/[\x00-\x1f\x7f"<>:|?*]+/g, '')
+    .replace(/\s+/g, '-')
+    .trim()
+  const base = cleaned.replace(/\.ttf$/i, '').slice(0, 64) || 'custom'
+  return `${base}.ttf`
+}
+
+function estimateBase64Bytes(dataUrl: string): number {
+  const comma = dataUrl.indexOf(',')
+  if (comma === -1) return 0
+  return Math.floor(((dataUrl.length - comma - 1) * 3) / 4)
+}
+
+export function validateCommunityThemeContribution(
+  input: CommunityThemeContributionInput,
+): CommunityThemePackagePreflight {
+  const name = sanitizeLabel(input.name, 64)
+  const author = sanitizeLabel(input.author, 48)
+  const description = sanitizeLabel(input.description ?? '', 180)
+  const version = sanitizeLabel(input.version, 24)
+  const idSource = input.id !== undefined && input.id.trim().length > 0 ? input.id : name
+  const sanitizedId = sanitizeCommunityThemeId(idSource)
+  const validColors = parseThemeColorTokensStrict(input.colors)
+
+  const normalizedIcons = input.includeIcons ? normalizeCustomIcons(input.customIcons) : {}
+  const iconEntries = Object.entries(normalizedIcons)
+  const normalizedFont = input.includeFont ? normalizeCustomUiFont(input.customUiFont) : null
+
+  let estimatedBytes = 1024
+  for (const [, url] of iconEntries) {
+    if (typeof url === 'string') estimatedBytes += estimateBase64Bytes(url)
+  }
+  if (normalizedFont !== null) {
+    estimatedBytes += estimateBase64Bytes(normalizedFont.dataUrl)
+  }
+
+  const issues: CommunityThemeContributionIssue[] = []
+  if (!name) issues.push('missingName')
+  if (!sanitizedId) issues.push('invalidId')
+  if (!author) issues.push('missingAuthor')
+  if (!isValidCommunityThemeVersion(version)) issues.push('invalidVersion')
+  if (!validColors) issues.push('invalidColors')
+  if (estimatedBytes > MAX_COMMUNITY_PACK_BYTES * 2) issues.push('archiveTooLarge')
+
+  const effectiveColors = validColors ?? { ...BUILTIN_THEME_COLORS['retro-dark'] }
+
+  return {
+    ready: issues.length === 0,
+    sanitizedId,
+    name,
+    author,
+    description,
+    version: version || '1.0.0',
+    colorScheme: themeColorScheme(effectiveColors),
+    iconCount: iconEntries.length,
+    hasFont: normalizedFont !== null,
+    estimatedBytes,
+    issues,
+  }
+}
+
+export function buildCommunityThemeContributionArchive(
+  input: CommunityThemeContributionInput,
+): BuiltCommunityThemeArchive {
+  const preflight = validateCommunityThemeContribution(input)
+  if (!preflight.ready || !preflight.sanitizedId) {
+    throw new Error(`Invalid community theme package: ${preflight.issues.join(', ')}`)
+  }
+  const id = preflight.sanitizedId
+  const colors = parseThemeColorTokensStrict(input.colors)!
+  const normalizedIcons = input.includeIcons ? normalizeCustomIcons(input.customIcons) : {}
+  const iconEntries = Object.entries(normalizedIcons).filter(
+    (pair): pair is [string, string] => typeof pair[1] === 'string',
+  )
+  const normalizedFont = input.includeFont ? normalizeCustomUiFont(input.customUiFont) : null
+
+  const manifest = {
+    schemaVersion: 1 as const,
+    id,
+    name: preflight.name,
+    author: preflight.author,
+    description: preflight.description,
+    version: preflight.version,
+    colorScheme: preflight.colorScheme,
+    hasIcons: iconEntries.length > 0,
+    iconCount: iconEntries.length,
+    hasFont: normalizedFont !== null,
+    colors,
+  }
+
+  const catalogEntrySnippet: CommunityThemeCatalogEntry = {
+    id,
+    name: preflight.name,
+    author: preflight.author,
+    description: preflight.description,
+    version: preflight.version,
+    colorScheme: preflight.colorScheme,
+    previewColors: colors,
+    hasIcons: iconEntries.length > 0,
+    hasFont: normalizedFont !== null,
+    packUrl: `/community-themes/packs/${id}.json`,
+  }
+
+  const readmeLines = [
+    `# ${preflight.name}`,
+    '',
+    `- **Theme ID**: \`${id}\``,
+    `- **Author**: ${preflight.author}`,
+    `- **Version**: ${preflight.version}`,
+    `- **Color Scheme**: ${preflight.colorScheme}`,
+    `- **Bundled Assets**: Colors (12 tokens)${iconEntries.length > 0 ? `, Custom Icons (${iconEntries.length})` : ''}${normalizedFont ? `, Custom Font (${normalizedFont.fileName})` : ''}`,
+    ...(preflight.description ? ['', preflight.description] : []),
+    '',
+    '## Package Structure',
+    '',
+    `- \`${id}/theme.json\` — Theme manifest and 12 color tokens`,
+    `- \`${id}/colors.json\` — Standalone color token map`,
+    ...(iconEntries.length > 0 ? [`- \`${id}/images/*.png\` — Custom UI icon overrides`] : []),
+    ...(normalizedFont ? [`- \`${id}/font/${sanitizeSafeFontFileName(normalizedFont.fileName)}\` — Custom UI font (.ttf)`] : []),
+    '',
+    '## How to Submit',
+    '',
+    '1. Follow the PXLB Studio Theme Structure specification in the in-app User Guide (Themes).',
+    `2. Send this .zip bundle to ${COMMUNITY_THEME_SUBMISSION_EMAIL} or share via PXLB Community (${COMMUNITY_THEME_PORTAL_URL}).`,
+    '',
+    '## Catalog Entry Snippet',
+    '',
+    '```json',
+    JSON.stringify(catalogEntrySnippet, null, 2),
+    '```',
+    '',
+  ]
+
+  const encoder = new TextEncoder()
+  const zipEntries: { readonly name: string; readonly data: Uint8Array }[] = [
+    {
+      name: `${id}/theme.json`,
+      data: encoder.encode(`${JSON.stringify(manifest, null, 2)}\n`),
+    },
+    {
+      name: `${id}/colors.json`,
+      data: encoder.encode(`${JSON.stringify(colors, null, 2)}\n`),
+    },
+    {
+      name: `${id}/README.md`,
+      data: encoder.encode(readmeLines.join('\n')),
+    },
+  ]
+
+  for (const [iconName, url] of iconEntries) {
+    if (!isIconName(iconName)) continue
+    const match = /^data:image\/(png|webp|gif|jpeg);base64,([A-Za-z0-9+/=]+)$/i.exec(url)
+    if (!match) continue
+    const ext = match[1] === 'jpeg' ? 'jpg' : match[1]!.toLowerCase()
+    zipEntries.push({
+      name: `${id}/images/${iconName}.${ext}`,
+      data: base64ToBytes(match[2]!),
+    })
+  }
+
+  if (normalizedFont !== null) {
+    const match = /^data:font\/ttf;base64,([A-Za-z0-9+/=]+)$/i.exec(normalizedFont.dataUrl)
+    if (match) {
+      zipEntries.push({
+        name: `${id}/font/${sanitizeSafeFontFileName(normalizedFont.fileName)}`,
+        data: base64ToBytes(match[1]!),
+      })
+    }
+  }
+
+  const zipBytes = encodeZipArchive(zipEntries)
+  if (zipBytes.byteLength > MAX_COMMUNITY_PACK_BYTES * 2) {
+    throw new Error('Packaged theme bundle exceeds size limit')
+  }
+
+  const theme: DownloadedCommunityTheme = {
+    id,
+    name: preflight.name,
+    author: preflight.author,
+    description: preflight.description,
+    version: preflight.version,
+    colorScheme: preflight.colorScheme,
+    colors: { ...colors },
+    ...(iconEntries.length > 0 ? { icons: { ...normalizedIcons } } : {}),
+    ...(normalizedFont !== null ? { font: { ...normalizedFont } } : {}),
+    downloadedAt: new Date().toISOString(),
+    source: 'zip',
+  }
+
+  return {
+    fileName: `${id}-theme.zip`,
+    manifest,
+    catalogEntrySnippet,
+    zipBytes,
+    entryPaths: zipEntries.map((entry) => entry.name),
+    theme,
+  }
+}
+
+export function buildCommunityThemeSubmissionMailto(
+  preflight: CommunityThemePackagePreflight,
+): string {
+  const themeLabel = preflight.name || 'Custom Studio Theme'
+  const subject = `Community Theme Submission: ${themeLabel}${preflight.sanitizedId ? ` (${preflight.sanitizedId})` : ''}`
+  const assets = [
+    'Colors (12 tokens)',
+    ...(preflight.iconCount > 0 ? [`Icons (${preflight.iconCount})`] : []),
+    ...(preflight.hasFont ? ['Custom UI Font (.ttf)'] : []),
+  ].join(', ')
+  const body = [
+    `Theme Name: ${themeLabel}`,
+    `Theme ID: ${preflight.sanitizedId ?? 'custom-theme'}`,
+    `Author: ${preflight.author || 'Anonymous'}`,
+    `Version: ${preflight.version}`,
+    `Scheme: ${preflight.colorScheme}`,
+    `Bundled Assets: ${assets}`,
+    ...(preflight.description ? [`Description: ${preflight.description}`] : []),
+    '',
+    'Please find the packaged <id>-theme.zip bundle attached.',
+  ].join('\n')
+  return `mailto:${COMMUNITY_THEME_SUBMISSION_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`
+}
+

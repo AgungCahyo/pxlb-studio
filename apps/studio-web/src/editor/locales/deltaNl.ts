@@ -165,7 +165,7 @@ export const DELTA_NL: Record<DeltaMessageId, string> = {
   'export.extra.downloadPxtlSnapBtn': '.pxtl-timelapsemomentopname downloaden',
   'export.extra.readPxtlBtn': '.pxtl-timelapse lezen...',
   'export.extra.importProjectBtn': '.pxlb.json / .px / .aseprite / .psd importeren...',
-  'gallery.extra.windowAria': 'Pixquare-galerij',
+  'gallery.extra.windowAria': 'PXLB-galerij',
   'gallery.extra.breadcrumbsAria': 'Mapnavigatie galerij',
   'gallery.extra.folderUpTitle': 'Omhoog gaan of item neerzetten om eruit te verplaatsen',
   'gallery.extra.folderUpLabel': '.. Omhoog',
@@ -1135,4 +1135,84 @@ export const DELTA_NL: Record<DeltaMessageId, string> = {
   'three.char.hidePaperTip': 'Effen achtergrond gedetecteerd — gebruik Basis verbergen onderaan om het personage te isoleren.',
   'export.three.usingProjectSettings': 'Gebruikt actuele stijl- en materiaalinstellingen van de 3D-scène',
   'export.three.overrideToggle': 'Alleen-export 3D-instellingen aanpassen',
+
+  // UIW-THM-007 Community theme contribution workflow
+  'settings.communityThemes.contributeToggle': 'Thema verpakken & bijdragen',
+  'settings.communityThemes.contributeNote':
+    'Verpak je actieve themakleuren met optionele aangepaste pictogrammen en een .ttf-UI-lettertype in een deelbare .zip-bundel.',
+  'settings.communityThemes.contributeName': 'Themanaam',
+  'settings.communityThemes.contributeId': 'Thema-ID-slug',
+  'settings.communityThemes.contributeAuthor': 'Auteur',
+  'settings.communityThemes.contributeVersion': 'Versie',
+  'settings.communityThemes.contributeDesc': 'Beschrijving',
+  'settings.communityThemes.contributeIncludeIcons': 'Aangepast pictogrampakket opnemen ({count} pictogrammen)',
+  'settings.communityThemes.contributeIncludeFont': 'Aangepast UI-lettertype opnemen ({name})',
+  'settings.communityThemes.contributeNoFont': 'geen geladen',
+  'settings.communityThemes.contributeReady': 'Klaar om te verpakken: "{id}" ({scheme} · {assets})',
+  'settings.communityThemes.contributeFixFields': 'Vereist vóór export: {issues}',
+  'settings.communityThemes.contributeIssueName': 'themanaam',
+  'settings.communityThemes.contributeIssueId': 'geldig thema-ID',
+  'settings.communityThemes.contributeIssueAuthor': 'auteur',
+  'settings.communityThemes.contributeIssueVersion': 'versie (bijv. 1.0.0)',
+  'settings.communityThemes.contributeIssueLarge': 'bundel overschrijdt de limiet van 8 MB',
+  'settings.communityThemes.contributeDownloadZip': '.zip-bundel downloaden',
+  'settings.communityThemes.contributeSaveLocal': 'Opslaan in Gedownload',
+  'settings.communityThemes.contributeCopyJson': 'theme.json kopiëren',
+  'settings.communityThemes.contributePackagedToast': 'Themabundel "{file}" verpakt',
+  'settings.communityThemes.contributeSavedLocalToast': '"{name}" opgeslagen bij Gedownloade thema’s',
+  'settings.communityThemes.contributeCopiedJson': 'theme.json-manifest naar klembord gekopieerd',
+  'settings.communityThemes.contributeCopyFailed':
+    'Klembord niet beschikbaar — download in plaats daarvan de .zip-bundel.',
+  'settings.communityThemes.contributeChannelsTitle': 'Indienen bij de community',
+  'settings.communityThemes.contributeChannelsHint':
+    'Verpak je thema volgens de bovenstaande structuur en stuur de .zip-bundel per e-mail of deel via PXLB Community.',
+  'settings.communityThemes.contributeLinkSpec': 'Structuurgids',
+  'settings.communityThemes.contributeLinkEmail': 'Bundel e-mailen',
+  'settings.communityThemes.contributeLinkCommunity': 'PXLB Community',
+  // UIW-LOC-002 In-app User Guide
+  'settings.userGuide.title': 'Gebruikershandleiding',
+  'settings.userGuide.desc':
+    'Blader door de ingebouwde PXLB Studio-handleiding voor gereedschappen, gebaren, tijdlijn, paletten, export, thema’s en sneltoetsen.',
+  'settings.userGuide.open': 'Handleiding openen',
+  'settings.userGuide.shortcutsBtn': 'Sneltoetsen',
+  'settings.userGuide.topicTools': 'Gereedschap',
+  'settings.userGuide.topicGestures': 'Gebaren',
+  'settings.userGuide.topicTimeline': 'Tijdlijn & Lagen',
+  'settings.userGuide.topicPalette': 'Paletten',
+  'settings.userGuide.topicExport': 'Exporteren & Bestanden',
+  'settings.userGuide.topicThemes': 'Thema’s',
+  'settings.userGuide.topicShortcuts': 'Sneltoetsen',
+  'settings.userGuide.topicWorkflows3d': '2D- & 3D-workflows',
+  'userGuide.modal.aria': 'PXLB Studio Gebruikershandleiding',
+  'userGuide.modal.title': 'PXLB Studio Gebruikershandleiding',
+  'userGuide.modal.subtitle': 'Ingebouwde handleiding voor 2D-pixelartworkflows, gereedschappen en export.',
+  'userGuide.modal.close': 'Gebruikershandleiding sluiten',
+  'userGuide.modal.searchAria': 'Gebruikershandleiding doorzoeken',
+  'userGuide.modal.searchPlaceholder': 'Zoek gereedschappen, gebaren, export, sneltoetsen...',
+  'userGuide.modal.navAria': 'Onderwerpen van de handleiding',
+  'userGuide.modal.noMatch': 'Geen onderwerpen gevonden voor "{query}"',
+  'userGuide.topic.tools.summary':
+    'Penselen, lijnen, vormen, selecties, emmertje, vloeibaar maken en aanpassingsgereedschap.',
+  'userGuide.topic.gestures.summary':
+    'Multi-touch navigatie, stylus-drukcurven, Gebarenpad en Handy Joystick.',
+  'userGuide.topic.timeline.summary':
+    'Laagstapels, mengmodi, tilemaps, referentielagen, frames en onion skinning.',
+  'userGuide.topic.palette.summary':
+    'Geïndexeerde 256-kleuren- en RGBA-modi, kleurkiezers, Lospec-import en kleurverlopen.',
+  'userGuide.topic.export.summary':
+    'PNG, APNG, GIF, MOV, spritesheets, .pxlb-projecten, .px/.aseprite/.psd en back-ups.',
+  'userGuide.topic.themes.summary':
+    'Themapresets, 12 kleurtokens, eigen pictogrammensets, UI-lettertypen en .zip-themabundels.',
+  'userGuide.topic.shortcuts.summary':
+    'Standaard sneltoetsen, aanpassing en snelle toegang tot het sneltoetsenoverzicht.',
+  'userGuide.topic.workflows3d.summary':
+    '2D-canvasbewerking met optionele live 3D-inspectie en .glb-meshexport.',
+  'userGuide.topic.workflows3d.statusEnabled':
+    'De optionele 3D-werkruimteweergave is momenteel ingeschakeld in deze studio-omgeving (schakel tussen 2D, Gesplitst en 3D in de bovenste balk).',
+  'userGuide.topic.workflows3d.statusHidden':
+    'De optionele 3D-werkruimteweergave is in deze build uitgeschakeld; PXLB Studio draait in pure 2D-modus.',
+  'userGuide.article.where': 'Waar te vinden',
+  'userGuide.article.workflow': 'Werkwijze',
+  'userGuide.article.tip': 'Tip',
+  'userGuide.article.sectionsAria': 'Snelkoppelingen naar secties',
 }

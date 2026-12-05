@@ -6,11 +6,11 @@
 
 | Status | Count | Share |
 | --- | ---: | ---: |
-| PENDING | 3 | 1.0% |
+| PENDING | 1 | 0.3% |
 | IN_PROGRESS | 0 | 0.0% |
 | BLOCKED | 0 | 0.0% |
 | IMPLEMENTED | 274 | 87.3% |
-| VERIFIED | 37 | 11.8% |
+| VERIFIED | 39 | 12.4% |
 | **TOTAL** | **314** | **100.0%** |
 
 ## Complete 314-Feature Tracker
@@ -41,9 +41,9 @@
 | `UIW-THM-004` | Custom UI color scheme editor | P2 | UIW-THM-001 | VERIFIED | [UIW-THM-004](docs/features/ui/themes/UIW-THM-004-custom-ui-color-scheme.md) | `themeColors.test.ts`, Playwright `UIW-THM-004` (`e2e/theme-colors.spec.ts`) |
 | `UIW-THM-005` | Custom UI icon/image pack replacement via Files app | P2 | GAL-STR-005, UIW-THM-004 | VERIFIED | [UIW-THM-005](docs/features/ui/themes/UIW-THM-005-custom-ui-icon-pack.md) | `icons.test.ts`, Playwright `UIW-THM-005` (`e2e/icon-pack.spec.ts`) |
 | `UIW-THM-006` | Custom UI font (.ttf) replacement via Files app | P2 | GAL-STR-005, UIW-THM-004 | VERIFIED | [UIW-THM-006](docs/features/ui/themes/UIW-THM-006-custom-ui-font.md) | `customFont.test.ts`, Playwright `UIW-THM-006` (`e2e/custom-font.spec.ts`) |
-| `UIW-THM-007` | Community theme contribution workflow | P3 | UIW-THM-003, UIW-THM-005, UIW-THM-006 | PENDING | Pending | Pending |
+| `UIW-THM-007` | Community theme contribution workflow | P3 | UIW-THM-003, UIW-THM-005, UIW-THM-006 | VERIFIED | [UIW-THM-007](docs/features/ui/themes/UIW-THM-007-community-theme-contribution.md) | `communityThemes.test.ts`, Playwright `UIW-THM-007` (`e2e/community-themes.spec.ts`) |
 | `UIW-LOC-001` | In-app UI language switcher | P2 | None | VERIFIED | [UIW-LOC-001](docs/features/ui/localization/UIW-LOC-001-language-switcher.md), [UIW-UX-001](docs/features/ui/localization/UIW-UX-001-localization-completeness.md) | `locale.test.ts`, Playwright `UIW-LOC-001` (`e2e/language.spec.ts`) |
-| `UIW-LOC-002` | In-app User Guide shortcut | P3 | None | PENDING | Pending | Pending |
+| `UIW-LOC-002` | In-app User Guide shortcut | P3 | None | VERIFIED | [UIW-LOC-002](docs/features/ui/localization/UIW-LOC-002-user-guide-shortcut.md) | `userGuide.test.ts`, Playwright `UIW-LOC-002` (`e2e/user-guide.spec.ts`) |
 | `UIW-LOC-003` | iOS/iPadOS & Apple Silicon macOS platform support | P2 | None | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `INP-GES-001` | Two-finger pan and pinch-to-zoom canvas navigation | P2 | None | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `INP-GES-002` | Quick pinch fit-to-screen gesture | P2 | INP-GES-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |

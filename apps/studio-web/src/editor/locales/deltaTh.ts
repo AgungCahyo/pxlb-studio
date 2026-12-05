@@ -189,7 +189,7 @@ export const DELTA_TH: Record<DeltaMessageId, string> = {
   'export.extra.importProjectBtn': 'นำเข้า .pxlb.json / .px / .aseprite / .psd...',
 
   // GalleryOverlay extras
-  'gallery.extra.windowAria': 'แกลเลอรี Pixquare',
+  'gallery.extra.windowAria': 'แกลเลอรี PXLB',
   'gallery.extra.breadcrumbsAria': 'การนำทางโฟลเดอร์แกลเลอรี',
   'gallery.extra.folderUpTitle': 'ย้ายขึ้นหรือวางรายการเพื่อย้ายออก',
   'gallery.extra.folderUpLabel': '.. ขึ้นบน',
@@ -1207,4 +1207,84 @@ export const DELTA_TH: Record<DeltaMessageId, string> = {
   'three.char.hidePaperTip': 'ตรวจพบพื้นหลังทึบ — ใช้ปุ่ม ซ่อนฐาน ที่แถบด้านล่างเพื่อแยกตัวละคร',
   'export.three.usingProjectSettings': 'กำลังใช้การตั้งค่าสไตล์และวัสดุของฉาก 3D ปัจจุบัน',
   'export.three.overrideToggle': 'กำหนดค่า 3D เฉพาะสำหรับการส่งออก',
+
+  // UIW-THM-007 Community theme contribution workflow
+  'settings.communityThemes.contributeToggle': 'แพ็กเกจและร่วมส่งธีม',
+  'settings.communityThemes.contributeNote':
+    'แพ็กสีธีมที่ใช้งานอยู่พร้อมไอคอนแบบกำหนดเองและฟอนต์ UI .ttf (ถ้ามี) เป็นไฟล์ .zip ที่แชร์ได้',
+  'settings.communityThemes.contributeName': 'ชื่อธีม',
+  'settings.communityThemes.contributeId': 'สลัก ID ของธีม',
+  'settings.communityThemes.contributeAuthor': 'ผู้สร้าง',
+  'settings.communityThemes.contributeVersion': 'เวอร์ชัน',
+  'settings.communityThemes.contributeDesc': 'คำอธิบาย',
+  'settings.communityThemes.contributeIncludeIcons': 'รวมชุดไอคอนแบบกำหนดเอง ({count} ไอคอน)',
+  'settings.communityThemes.contributeIncludeFont': 'รวมฟอนต์ UI แบบกำหนดเอง ({name})',
+  'settings.communityThemes.contributeNoFont': 'ยังไม่ได้โหลด',
+  'settings.communityThemes.contributeReady': 'พร้อมแพ็ก "{id}" ({scheme} · {assets})',
+  'settings.communityThemes.contributeFixFields': 'จำเป็นก่อนส่งออก: {issues}',
+  'settings.communityThemes.contributeIssueName': 'ชื่อธีม',
+  'settings.communityThemes.contributeIssueId': 'ID ธีมที่ถูกต้อง',
+  'settings.communityThemes.contributeIssueAuthor': 'ผู้สร้าง',
+  'settings.communityThemes.contributeIssueVersion': 'เวอร์ชัน (เช่น 1.0.0)',
+  'settings.communityThemes.contributeIssueLarge': 'ขนาดชุดข้อมูลเกินขีดจำกัด 8 MB',
+  'settings.communityThemes.contributeDownloadZip': 'ดาวน์โหลดไฟล์ .zip',
+  'settings.communityThemes.contributeSaveLocal': 'บันทึกไปยังที่ดาวน์โหลด',
+  'settings.communityThemes.contributeCopyJson': 'คัดลอก theme.json',
+  'settings.communityThemes.contributePackagedToast': 'แพ็กชุดธีม "{file}" แล้ว',
+  'settings.communityThemes.contributeSavedLocalToast': 'บันทึก "{name}" ไปยังธีมที่ดาวน์โหลดแล้ว',
+  'settings.communityThemes.contributeCopiedJson': 'คัดลอกไฟล์ theme.json ลงคลิปบอร์ดแล้ว',
+  'settings.communityThemes.contributeCopyFailed':
+    'ไม่สามารถใช้คลิปบอร์ดได้ — โปรดดาวน์โหลดไฟล์ .zip แทน',
+  'settings.communityThemes.contributeChannelsTitle': 'ส่งไปยังชุมชน',
+  'settings.communityThemes.contributeChannelsHint':
+    'แพ็กธีมของคุณตามโครงสร้างด้านบน จากนั้นส่งไฟล์ .zip ทางอีเมลหรือแชร์ผ่าน PXLB Community',
+  'settings.communityThemes.contributeLinkSpec': 'คู่มือโครงสร้าง',
+  'settings.communityThemes.contributeLinkEmail': 'ส่งทางอีเมล',
+  'settings.communityThemes.contributeLinkCommunity': 'PXLB Community',
+  // UIW-LOC-002 In-app User Guide
+  'settings.userGuide.title': 'คู่มือผู้ใช้',
+  'settings.userGuide.desc':
+    'เปิดดูคู่มือในแอป PXLB Studio สำหรับเครื่องมือ ท่าทางสัมผัส ไทม์ไลน์ จานสี การส่งออก ธีม และคีย์ลัด',
+  'settings.userGuide.open': 'เปิดคู่มือ',
+  'settings.userGuide.shortcutsBtn': 'คีย์ลัด',
+  'settings.userGuide.topicTools': 'เครื่องมือ',
+  'settings.userGuide.topicGestures': 'ท่าทางสัมผัส',
+  'settings.userGuide.topicTimeline': 'ไทม์ไลน์และเลเยอร์',
+  'settings.userGuide.topicPalette': 'จานสี',
+  'settings.userGuide.topicExport': 'การส่งออกและไฟล์',
+  'settings.userGuide.topicThemes': 'ธีม',
+  'settings.userGuide.topicShortcuts': 'คีย์ลัด',
+  'settings.userGuide.topicWorkflows3d': 'เวิร์กโฟลว์ 2D และ 3D',
+  'userGuide.modal.aria': 'คู่มือผู้ใช้ PXLB Studio',
+  'userGuide.modal.title': 'คู่มือผู้ใช้ PXLB Studio',
+  'userGuide.modal.subtitle': 'คู่มืออ้างอิงในตัวสำหรับงานพิกเซลอาร์ต 2D เครื่องมือ และการส่งออก',
+  'userGuide.modal.close': 'ปิดคู่มือผู้ใช้',
+  'userGuide.modal.searchAria': 'ค้นหาในคู่มือผู้ใช้',
+  'userGuide.modal.searchPlaceholder': 'ค้นหาเครื่องมือ ท่าทาง การส่งออก คีย์ลัด...',
+  'userGuide.modal.navAria': 'หัวข้อคู่มือผู้ใช้',
+  'userGuide.modal.noMatch': 'ไม่พบหัวข้อคู่มือที่ตรงกับ "{query}"',
+  'userGuide.topic.tools.summary':
+    'พู่กัน เส้น รูปร่าง การเลือกพื้นที่ ถังเทสี Liquify และเครื่องมือปรับสี',
+  'userGuide.topic.gestures.summary':
+    'การนำทางแบบมัลติทัช กราฟแรงกดปากกา Gesture Pad และ Handy Joystick',
+  'userGuide.topic.timeline.summary':
+    'กองเลเยอร์ โหมดผสมสี ไทล์แมป เลเยอร์อ้างอิง เฟรม และ Onion Skinning',
+  'userGuide.topic.palette.summary':
+    'โหมด 256 สีแบบอินเด็กซ์และ RGBA ตัวเลือกสี การนำเข้า Lospec และการไล่ระดับสี',
+  'userGuide.topic.export.summary':
+    'PNG, APNG, GIF, MOV, สไปรต์ชีต, โปรเจกต์ .pxlb, .px/.aseprite/.psd และไฟล์สำรอง',
+  'userGuide.topic.themes.summary':
+    'พรีเซ็ตธีม โทเค็นสี 12 ค่า ชุดไอคอนกำหนดเอง ฟอนต์ UI และชุดธีม .zip',
+  'userGuide.topic.shortcuts.summary':
+    'คีย์ลัดเริ่มต้น การปรับแต่ง และทางลัดเปิดดูตารางปุ่มลัด',
+  'userGuide.topic.workflows3d.summary':
+    'การวาดบนแคนวาส 2D พร้อมตัวเลือกดูโมเดล 3D แบบเรียลไทม์และการส่งออกเมช .glb',
+  'userGuide.topic.workflows3d.statusEnabled':
+    'มุมมองพื้นที่ทำงาน 3D เสริมเปิดใช้งานอยู่ในสภาพแวดล้อมสตูดิโอนี้ (สลับระหว่าง 2D, แบ่งหน้าจอ และ 3D ได้ที่แถบด้านบน)',
+  'userGuide.topic.workflows3d.statusHidden':
+    'มุมมองพื้นที่ทำงาน 3D เสริมถูกปิดใช้งานในบิลด์นี้ PXLB Studio ทำงานในโหมด 2D ล้วน',
+  'userGuide.article.where': 'ตำแหน่งเมนู',
+  'userGuide.article.workflow': 'ขั้นตอนการทำงาน',
+  'userGuide.article.tip': 'เคล็ดลับ',
+  'userGuide.article.sectionsAria': 'ลิงก์ข้ามไปยังส่วนต่างๆ',
 }

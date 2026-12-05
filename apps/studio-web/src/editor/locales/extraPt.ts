@@ -287,7 +287,7 @@ export const EXTRA_PT: Record<ExtraMessageId, string> = {
   'export.pxlbBackupTitle': 'Backup JSON Studio (.pxlb.json)',
   'export.pxlbBackupDesc': 'Snapshot legível preservando camadas, paleta e blocos.',
   'export.downloadPxlb': 'Baixar .pxlb.json',
-  'export.pxTitle': 'Binário Nativo Pixquare (.px)',
+  'export.pxTitle': 'Binário Pixquare (.px)',
   'export.pxDesc': 'Formato binário fiel compatível com Pixquare e backups.',
   'export.downloadPx': 'Baixar .px',
   'export.aseTitle': 'Projeto Aseprite (.aseprite)',

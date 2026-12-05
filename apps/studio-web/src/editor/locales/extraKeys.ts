@@ -298,7 +298,7 @@ export const EXTRA_EN = {
   'export.pxlbBackupTitle': 'Studio JSON Backup (.pxlb.json)',
   'export.pxlbBackupDesc': 'Portable human-readable snapshot preserving layers, palette, and tiles.',
   'export.downloadPxlb': 'Download .pxlb.json',
-  'export.pxTitle': 'Native Pixquare Binary (.px)',
+  'export.pxTitle': 'Pixquare Binary (.px)',
   'export.pxDesc': 'Full-fidelity binary format compatible with Pixquare & backups.',
   'export.downloadPx': 'Download .px',
   'export.aseTitle': 'Aseprite Project (.aseprite)',

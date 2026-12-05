@@ -165,7 +165,7 @@ export const DELTA_IT: Record<DeltaMessageId, string> = {
   'export.extra.downloadPxtlSnapBtn': 'Scarica istantanea timelapse .pxtl',
   'export.extra.readPxtlBtn': 'Leggi timelapse .pxtl...',
   'export.extra.importProjectBtn': 'Importa .pxlb.json / .px / .aseprite / .psd...',
-  'gallery.extra.windowAria': 'Galleria Pixquare',
+  'gallery.extra.windowAria': 'Galleria PXLB',
   'gallery.extra.breadcrumbsAria': 'Navigazione cartelle galleria',
   'gallery.extra.folderUpTitle': 'Vai su o trascina un elemento per spostarlo fuori',
   'gallery.extra.folderUpLabel': '.. Su',
@@ -1135,4 +1135,83 @@ export const DELTA_IT: Record<DeltaMessageId, string> = {
   'three.char.hidePaperTip': 'Sfondo uniforme rilevato — attiva Nascondi base in basso per isolare il personaggio.',
   'export.three.usingProjectSettings': 'Usa stile e materiali attuali della Scena 3D',
   'export.three.overrideToggle': 'Personalizza opzioni 3D solo per questa esportazione',
+  'settings.communityThemes.contributeToggle': 'Impacchetta e condividi un tema',
+  'settings.communityThemes.contributeNote':
+    'Impacchetta i colori del tema attivo con icone personalizzate e font UI .ttf opzionali in un archivio .zip condivisibile.',
+  'settings.communityThemes.contributeName': 'Nome tema',
+  'settings.communityThemes.contributeId': 'Slug ID tema',
+  'settings.communityThemes.contributeAuthor': 'Autore',
+  'settings.communityThemes.contributeVersion': 'Versione',
+  'settings.communityThemes.contributeDesc': 'Descrizione',
+  'settings.communityThemes.contributeIncludeIcons': 'Includi pacchetto icone ({count} icone)',
+  'settings.communityThemes.contributeIncludeFont': 'Includi font UI personalizzato ({name})',
+  'settings.communityThemes.contributeNoFont': 'nessuno caricato',
+  'settings.communityThemes.contributeReady': 'Pronto per impacchettare "{id}" ({scheme} · {assets})',
+  'settings.communityThemes.contributeFixFields': 'Richiesto prima dell’esportazione: {issues}',
+  'settings.communityThemes.contributeIssueName': 'nome tema',
+  'settings.communityThemes.contributeIssueId': 'ID tema valido',
+  'settings.communityThemes.contributeIssueAuthor': 'autore',
+  'settings.communityThemes.contributeIssueVersion': 'versione (es. 1.0.0)',
+  'settings.communityThemes.contributeIssueLarge': 'il pacchetto supera il limite di 8 MB',
+  'settings.communityThemes.contributeDownloadZip': 'Scarica pacchetto .zip',
+  'settings.communityThemes.contributeSaveLocal': 'Salva in Scaricati',
+  'settings.communityThemes.contributeCopyJson': 'Copia theme.json',
+  'settings.communityThemes.contributePackagedToast': 'Pacchetto tema "{file}" creato',
+  'settings.communityThemes.contributeSavedLocalToast': '"{name}" salvato nei temi scaricati',
+  'settings.communityThemes.contributeCopiedJson': 'Manifesto theme.json copiato negli appunti',
+  'settings.communityThemes.contributeCopyFailed':
+    'Appunti non disponibili — scarica invece il pacchetto .zip.',
+  'settings.communityThemes.contributeChannelsTitle': 'Invia alla community',
+  'settings.communityThemes.contributeChannelsHint':
+    'Impacchetta il tema seguendo la struttura sopra, quindi invia il .zip via email o condividilo su PXLB Community.',
+  'settings.communityThemes.contributeLinkSpec': 'Guida struttura',
+  'settings.communityThemes.contributeLinkEmail': 'Invia email',
+  'settings.communityThemes.contributeLinkCommunity': 'Comunità PXLB',
+
+  // UIW-LOC-002 In-app User Guide
+  'settings.userGuide.title': 'Guida utente',
+  'settings.userGuide.desc':
+    'Consulta la guida integrata di PXLB Studio per strumenti, gesti, timeline, palette, esportazione, temi e scorciatoie.',
+  'settings.userGuide.open': 'Apri guida',
+  'settings.userGuide.shortcutsBtn': 'Scorciatoie da tastiera',
+  'settings.userGuide.topicTools': 'Strumenti',
+  'settings.userGuide.topicGestures': 'Gesti',
+  'settings.userGuide.topicTimeline': 'Timeline e livelli',
+  'settings.userGuide.topicPalette': 'Palette',
+  'settings.userGuide.topicExport': 'Esportazione e file',
+  'settings.userGuide.topicThemes': 'Temi',
+  'settings.userGuide.topicShortcuts': 'Scorciatoie da tastiera',
+  'settings.userGuide.topicWorkflows3d': 'Flussi 2D e 3D',
+  'userGuide.modal.aria': 'Guida utente di PXLB Studio',
+  'userGuide.modal.title': 'Guida utente di PXLB Studio',
+  'userGuide.modal.subtitle': 'Riferimento integrato per pixel art 2D, strumenti ed esportazione.',
+  'userGuide.modal.close': 'Chiudi guida utente',
+  'userGuide.modal.searchAria': 'Cerca nella guida utente',
+  'userGuide.modal.searchPlaceholder': 'Cerca strumenti, gesti, esportazione, scorciatoie...',
+  'userGuide.modal.navAria': 'Argomenti della guida',
+  'userGuide.modal.noMatch': 'Nessun argomento corrispondente a "{query}"',
+  'userGuide.topic.tools.summary':
+    'Pennelli, linee, forme, selezioni, secchiello, fluidifica e regolazioni.',
+  'userGuide.topic.gestures.summary':
+    'Navigazione multi-touch, curve di pressione stilo, pannello gesti e joystick.',
+  'userGuide.topic.timeline.summary':
+    'Livelli, metodi di fusione, tilemap, livelli di riferimento, fotogrammi e onion skin.',
+  'userGuide.topic.palette.summary':
+    'Modalità indicizzata 256 colori e RGBA, selettori, importazione Lospec e rampe.',
+  'userGuide.topic.export.summary':
+    'PNG, APNG, GIF, MOV, sprite sheet, progetti .pxlb, .px/.aseprite/.psd e backup.',
+  'userGuide.topic.themes.summary':
+    'Temi predefiniti, 12 token colore, pacchetti icone, font UI e archivi .zip.',
+  'userGuide.topic.shortcuts.summary':
+    'Scorciatoie da tastiera predefinite, personalizzazione e riepilogo rapido.',
+  'userGuide.topic.workflows3d.summary':
+    'Disegno su tela 2D con ispezione 3D opzionale dal vivo ed esportazione .glb.',
+  'userGuide.topic.workflows3d.statusEnabled':
+    'La vista 3D opzionale è attiva in questo ambiente (passa tra 2D, Divisa e 3D nella barra superiore).',
+  'userGuide.topic.workflows3d.statusHidden':
+    'La vista 3D opzionale è disattivata in questa build; PXLB Studio funziona in modalità 2D pura.',
+  'userGuide.article.where': 'Dove trovarlo',
+  'userGuide.article.workflow': 'Flusso di lavoro',
+  'userGuide.article.tip': 'Suggerimento',
+  'userGuide.article.sectionsAria': 'Collegamenti rapidi alle sezioni',
 }

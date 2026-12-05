@@ -1,8 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   COMMUNITY_THEME_CATALOG_URL,
+  COMMUNITY_THEME_PORTAL_URL,
+  COMMUNITY_THEME_SUBMISSION_EMAIL,
   DOWNLOADED_THEMES_STORAGE_KEY,
   buildApplyCommunityThemeResult,
+  buildCommunityThemeContributionArchive,
+  buildCommunityThemeSubmissionMailto,
   downloadCommunityThemePack,
   fetchCommunityThemeCatalog,
   importCommunityThemeZip,
@@ -15,11 +19,13 @@ import {
   sanitizeCommunityThemeId,
   saveDownloadedThemes,
   upsertDownloadedTheme,
+  validateCommunityThemeContribution,
   type CommunityThemeCatalogEntry,
   type DownloadedCommunityTheme,
 } from './communityThemes'
 import { DEFAULT_PREFS, normalizeWorkspacePrefs } from './config/workspaceDefaults'
 import { encodeZipArchive } from './formats'
+import { ICON_NAMES } from './icons'
 import { BUILTIN_THEME_COLORS } from './themeColors'
 
 const SAMPLE_COLORS = {
@@ -73,7 +79,7 @@ describe('UIW-THM-003 community theme downloader', () => {
         {
           id: 'elegance',
           name: 'Elegance',
-          author: 'Pixquare Community',
+          author: 'PXLB Community',
           version: '1.2.0',
           colorScheme: 'dark',
           previewColors: SAMPLE_COLORS,
@@ -118,7 +124,7 @@ describe('UIW-THM-003 community theme downloader', () => {
     const mockCatalogEntry: CommunityThemeCatalogEntry = {
       id: 'elegance',
       name: 'Elegance',
-      author: 'Pixquare Community',
+      author: 'PXLB Community',
       description: 'Warm obsidian',
       version: '1.2.0',
       colorScheme: 'dark',
@@ -245,7 +251,7 @@ describe('UIW-THM-003 community theme downloader', () => {
     const paletteOnly: DownloadedCommunityTheme = {
       id: 'elegance',
       name: 'Elegance',
-      author: 'Pixquare Community',
+      author: 'PXLB Community',
       description: 'Obsidian',
       version: '1.2.0',
       colorScheme: 'dark',
@@ -311,4 +317,145 @@ describe('UIW-THM-003 community theme downloader', () => {
     })
     expect(invalid.activeCommunityThemeId).toBeNull()
   })
+
+  it('validates contribution metadata and size before packaging (UIW-THM-007)', () => {
+    const incomplete = validateCommunityThemeContribution({
+      name: '   ',
+      id: '---',
+      author: '',
+      version: 'v1',
+      colors: SAMPLE_COLORS,
+      customIcons: {},
+      customUiFont: null,
+      includeIcons: false,
+      includeFont: false,
+    })
+    expect(incomplete.ready).toBe(false)
+    expect(incomplete.issues).toEqual(['missingName', 'invalidId', 'missingAuthor', 'invalidVersion'])
+
+    const bigIconUrl = `data:image/png;base64,${'A'.repeat(450_000)}`
+    const manyIcons = Object.fromEntries(ICON_NAMES.slice(0, 20).map((icon) => [icon, bigIconUrl]))
+    const oversized = validateCommunityThemeContribution({
+      name: 'Too Heavy',
+      author: 'Artist',
+      version: '1.0.0',
+      colors: SAMPLE_COLORS,
+      customIcons: manyIcons,
+      customUiFont: {
+        name: 'LargeFont',
+        fileName: 'Large.ttf',
+        dataUrl: `data:font/ttf;base64,${'A'.repeat(3_500_000)}`,
+      },
+      includeIcons: true,
+      includeFont: true,
+    })
+    expect(oversized.ready).toBe(false)
+    expect(oversized.issues).toContain('archiveTooLarge')
+
+    const valid = validateCommunityThemeContribution({
+      name: 'Amber Glow',
+      id: '',
+      author: 'Studio Artist',
+      version: '1.2.3',
+      description: 'Warm amber accents',
+      colors: SAMPLE_COLORS,
+      customIcons: { brush: `data:image/png;base64,${Buffer.from(MINIMAL_PNG).toString('base64')}` },
+      customUiFont: {
+        name: 'PixelUI',
+        fileName: 'PixelUI.ttf',
+        dataUrl: `data:font/ttf;base64,${Buffer.from(MINIMAL_TTF).toString('base64')}`,
+      },
+      includeIcons: true,
+      includeFont: false,
+    })
+    expect(valid.ready).toBe(true)
+    expect(valid.sanitizedId).toBe('amber-glow')
+    expect(valid.colorScheme).toBe('dark')
+    expect(valid.iconCount).toBe(1)
+    expect(valid.hasFont).toBe(false)
+  })
+
+  it('packages valid theme bundle matching PXLB bundle structure and round-trips through importCommunityThemeZip (UIW-THM-007)', async () => {
+    const brushDataUrl = `data:image/png;base64,${Buffer.from(MINIMAL_PNG).toString('base64')}`
+    const fontDataUrl = `data:font/ttf;base64,${Buffer.from(MINIMAL_TTF).toString('base64')}`
+
+    const built = buildCommunityThemeContributionArchive({
+      name: 'Solar Amber',
+      id: 'solar-amber',
+      author: 'PXLB Contributor',
+      version: '1.4.0',
+      description: 'High-contrast amber theme',
+      colors: SAMPLE_COLORS,
+      customIcons: { brush: brushDataUrl },
+      customUiFont: {
+        name: 'PixelUI',
+        fileName: 'PixelUI.ttf',
+        dataUrl: fontDataUrl,
+      },
+      includeIcons: true,
+      includeFont: true,
+    })
+
+    expect(built.fileName).toBe('solar-amber-theme.zip')
+    expect(built.entryPaths).toEqual([
+      'solar-amber/theme.json',
+      'solar-amber/colors.json',
+      'solar-amber/README.md',
+      'solar-amber/images/brush.png',
+      'solar-amber/font/PixelUI.ttf',
+    ])
+    expect(built.manifest.iconCount).toBe(1)
+    expect(built.manifest.hasFont).toBe(true)
+    expect(built.catalogEntrySnippet.packUrl).toBe('/community-themes/packs/solar-amber.json')
+
+    const reimported = await importCommunityThemeZip(
+      built.zipBytes,
+      built.fileName,
+      async () => undefined,
+    )
+    expect(reimported.id).toBe('solar-amber')
+    expect(reimported.name).toBe('Solar Amber')
+    expect(reimported.author).toBe('PXLB Contributor')
+    expect(reimported.version).toBe('1.4.0')
+    expect(reimported.colors).toEqual(SAMPLE_COLORS)
+    expect(reimported.icons?.brush).toBe(brushDataUrl)
+    expect(reimported.font?.name).toBe('PixelUI')
+    expect(reimported.font?.dataUrl).toBe(fontDataUrl)
+
+    const colorsOnly = buildCommunityThemeContributionArchive({
+      name: 'Minimal Paper',
+      author: 'Writer',
+      version: '1.0.0',
+      colors: BUILTIN_THEME_COLORS['pixquare-classic'],
+      customIcons: { brush: brushDataUrl },
+      customUiFont: { name: 'PixelUI', fileName: 'PixelUI.ttf', dataUrl: fontDataUrl },
+      includeIcons: false,
+      includeFont: false,
+    })
+    expect(colorsOnly.entryPaths).toEqual([
+      'minimal-paper/theme.json',
+      'minimal-paper/colors.json',
+      'minimal-paper/README.md',
+    ])
+
+    const mailto = buildCommunityThemeSubmissionMailto(
+      validateCommunityThemeContribution({
+        name: 'Solar Amber',
+        id: 'solar-amber',
+        author: 'PXLB Contributor',
+        version: '1.4.0',
+        colors: SAMPLE_COLORS,
+        customIcons: { brush: brushDataUrl },
+        customUiFont: null,
+        includeIcons: true,
+        includeFont: false,
+      }),
+    )
+    expect(COMMUNITY_THEME_SUBMISSION_EMAIL).toBe('support@pxlb.fun')
+    expect(COMMUNITY_THEME_PORTAL_URL).toBe('https://pxlb.fun')
+    expect(mailto.startsWith(`mailto:${COMMUNITY_THEME_SUBMISSION_EMAIL}?subject=`)).toBe(true)
+    expect(decodeURIComponent(mailto)).toContain('Solar Amber (solar-amber)')
+    expect(decodeURIComponent(mailto)).toContain('Icons (1)')
+  })
 })
+

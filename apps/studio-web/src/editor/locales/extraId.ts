@@ -287,7 +287,7 @@ export const EXTRA_ID: Record<ExtraMessageId, string> = {
   'export.pxlbBackupTitle': 'Cadangan JSON Studio (.pxlb.json)',
   'export.pxlbBackupDesc': 'Rekam cadangan portabel yang menjaga lapisan, palet, dan ubin.',
   'export.downloadPxlb': 'Unduh .pxlb.json',
-  'export.pxTitle': 'Biner Asli Pixquare (.px)',
+  'export.pxTitle': 'Biner Pixquare (.px)',
   'export.pxDesc': 'Format biner penuh kompatibel dengan Pixquare & cadangan.',
   'export.downloadPx': 'Unduh .px',
   'export.aseTitle': 'Proyek Aseprite (.aseprite)',

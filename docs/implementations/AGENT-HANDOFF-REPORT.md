@@ -726,3 +726,107 @@ Completed and verified **`UIW-THM-003`** (*In-app community theme downloader*, P
 
 **Tracker State**: `UIW-THM-003` is **`VERIFIED`** (`docs/features/ui/themes/UIW-THM-003-community-theme-downloader.md`). Counts are **274 `IMPLEMENTED`**, **37 `VERIFIED`**, **3 `PENDING`** (`0` `IN_PROGRESS`, `0` `BLOCKED`).
 **Next Eligible Feature**: **`UIW-THM-007`** (*Community theme contribution workflow*, Priority `P3` — all dependencies `UIW-THM-003`, `UIW-THM-005`, `UIW-THM-006` now `VERIFIED`), alongside remaining P3 items `UIW-LOC-002` and `FIO-ECO-002`.
+
+## AO. UIW-THM-007 Community Theme Contribution Workflow (2026-12-05)
+
+Completed and verified **`UIW-THM-007`** (*Community theme contribution workflow*, Priority `P3`, dependencies `UIW-THM-003`, `UIW-THM-005`, `UIW-THM-006`):
+- **Theme Contribution Validator & `.zip` Bundle Packager (`apps/studio-web/src/editor/communityThemes.ts`)**:
+  - Exported community repository/submission URLs (`COMMUNITY_THEME_REPO_URL`, `COMMUNITY_THEME_STRUCTURE_DOC_URL`, `COMMUNITY_THEME_PR_URL`, `COMMUNITY_THEME_SUBMISSION_EMAIL`, `COMMUNITY_THEME_DISCORD_URL`), `isValidCommunityThemeVersion`, `validateCommunityThemeContribution`, `buildCommunityThemeContributionArchive`, and `buildCommunityThemeSubmissionMailto`.
+  - Produces `<id>-theme.zip` archives matching `theme_structure.md` (`<id>/theme.json`, `<id>/colors.json`, optional `<id>/images/*.<ext>`, optional `<id>/font/*.ttf`, `<id>/README.md` with catalog snippet) that round-trip cleanly into `importCommunityThemeZip`.
+- **Settings UI & Search Integration (`SettingsModal.tsx`, `styles.css`)**:
+  - Added single-level `DisclosureGroup` (`community-theme-contribute-toggle` / `community-theme-contribute-panel`) inside Settings → Appearance → Community themes, indexed in Global Settings Search (`GitHub PR`, `Discord`, `Structure guide`, etc.).
+  - Added 2×2 swatch preview + Light/Dark badge, Name/ID/Author/Version/Description inputs, optional custom icon & `.ttf` font bundle toggles, live preflight validation banner, **Download .zip bundle**, **Save to Downloaded**, **Copy theme.json**, and safe submission channel links (`target="_blank" rel="noopener noreferrer"` + prefilled `mailto:`).
+  - Added responsive 1-column mobile layout and `>= 44px` touch target sizing at `@media (max-width: 620px), (pointer: coarse)`.
+- **14-Language Localization (`deltaKeys.ts` & all 13 `delta*.ts` catalogs)**:
+  - Localized all 30 `settings.communityThemes.contribute*` keys with exact placeholder parity (`{count}`, `{name}`, `{id}`, `{scheme}`, `{assets}`, `{issues}`, `{file}`).
+
+**Verification Evidence**:
+- `npm run check`: **PASS** (`tsc` 0 errors, `guard:boundaries` 0 violations, 64 Vitest files / 455 tests passed including 8 tests in `communityThemes.test.ts` and `locale.test.ts`).
+- `npm run build`: **PASS** (`vite build` + `vercel-output.mjs` succeeded in `862ms`).
+- Playwright E2E (`community-themes.spec.ts`, `theme-colors.spec.ts`, `icon-pack.spec.ts`, `custom-font.spec.ts`, `language.spec.ts`, `ia-consolidation.spec.ts`): **12/12 PASS** (including new `UIW-THM-007` test covering custom icon inclusion, preflight gating, **Save to Downloaded**, browser `.zip` export & round-trip re-import, submission links, Global Settings Search, and `390×844` mobile zero-overflow + `>= 44px` touch target checks).
+
+**Tracker State**: `UIW-THM-007` is **`VERIFIED`** (`docs/features/ui/themes/UIW-THM-007-community-theme-contribution.md`). Counts are **274 `IMPLEMENTED`**, **38 `VERIFIED`**, **2 `PENDING`** (`0` `IN_PROGRESS`, `0` `BLOCKED`).
+**Next Eligible Feature**: **`UIW-LOC-002`** (*In-app User Guide shortcut*, Priority `P3`) or **`FIO-ECO-002`** (*Community Godot & Unity .px Importer plugins*, Priority `P3`).
+
+## AP. UIW-LOC-002 In-App User Guide Shortcut (2026-12-05)
+
+Completed and verified **`UIW-LOC-002`** (*In-app User Guide shortcut*, Priority `P3`, no dependencies):
+- **User Guide Config & Safe URL Resolver (`apps/studio-web/src/editor/config/userGuide.ts`)**:
+  - Defined `USER_GUIDE_BASE_URL` (`https://docs.pixquare.art/`), `USER_GUIDE_TOPICS` (Tools, Gestures, Timeline & Layers, Palettes, Export & Files, Themes), and `buildUserGuideUrl` validating relative documentation paths while rejecting `//`, cross-origin redirects, custom schemes, and `..` traversal.
+- **Settings & Help Modal Integration (`SettingsModal.tsx`, `KeyboardShortcutsModal.tsx`, `styles.css`)**:
+  - Added `settings-user-guide-block` inside Settings → Appearance → Interface & Comfort (`appearance-comfort`) with primary **Open User Guide** link (`target="_blank" rel="noopener noreferrer"`), direct **Keyboard shortcuts** button, and 6 clean typographic topic links.
+  - Indexed User Guide & Help search keywords under Global Settings Search and cross-linked the User Guide inside `KeyboardShortcutsModal` (`shortcuts-ref-user-guide`).
+  - Added responsive `.user-guide-*` styles enforcing `>= 44px` mobile touch targets and zero horizontal overflow.
+- **14-Language Localization (`deltaKeys.ts` & all 13 `delta*.ts` catalogs)**:
+  - Localized all 10 `settings.userGuide.*` keys across all 14 supported languages.
+
+**Verification Evidence**:
+- `npm run check`: **PASS** (`tsc` 0 errors, `guard:boundaries` 0 violations, 65 Vitest files / 457 tests passed including `userGuide.test.ts` and `locale.test.ts`).
+- `npm run build`: **PASS** (`vite build` + `vercel-output.mjs` succeeded in `839ms`).
+- Playwright E2E (`user-guide.spec.ts`, `language.spec.ts`, `ia-consolidation.spec.ts`, `community-themes.spec.ts`): **9/9 PASS** (including `UIW-LOC-002` desktop & `390×844` mobile layout/touch-target checks).
+
+**Tracker State**: `UIW-LOC-002` is **`VERIFIED`** (`docs/features/ui/localization/UIW-LOC-002-user-guide-shortcut.md`). Counts are **274 `IMPLEMENTED`**, **39 `VERIFIED`**, **1 `PENDING`** (`0` `IN_PROGRESS`, `0` `BLOCKED`).
+**Next Eligible Feature**: **`FIO-ECO-002`** (*Community Godot & Unity .px Importer plugins*, Priority `P3` — the sole remaining `PENDING` item in the 314-feature tracker).
+
+## AQ. PXLB Product Identity & Documentation Cleanup (2026-12-05)
+
+Completed repository-wide product identity cleanup and migrated `UIW-LOC-002` from external Pixquare links to a self-contained **in-app PXLB Studio User Guide** before beginning `FIO-ECO-002`:
+
+- **Phase 1 Audit & Intentional Classification**:
+  - **Removed / Replaced (User-Facing Branding & External Docs)**:
+    - Removed `USER_GUIDE_BASE_URL` (`https://docs.pixquare.art/`) and `buildUserGuideUrl` from `apps/studio-web/src/editor/config/userGuide.ts` & `SettingsModal.tsx`.
+    - Removed `github.com/pixquare/themes`, `info@pixquare.art`, and `discord.gg/5stJz4cDGM` from `apps/studio-web/src/editor/communityThemes.ts`, `SettingsModal.tsx`, and all 14 `delta` locale files; replaced with in-app **Structure guide** (`onOpenUserGuide('themes')`), `mailto:support@pxlb.fun`, and `https://pxlb.fun` (`PXLB Community`).
+    - Updated `apps/studio-web/public/community-themes/catalog.json` and `packs/{elegance,minimal-modern,lavender-blossom}.json` `"author"` from `"Pixquare Community"` to `"PXLB Community"`.
+    - Updated all 14 language catalogs in `apps/studio-web/src/editor/locale.ts` (`settings.theme.dark` -> `PXLB Dark`, `settings.theme.classic` -> `PXLB Classic Gray`, `hud.more.title` -> `PXLB Tools`, `settings.uiFont.note` -> `Custom/font`), `deltaKeys.ts` + 13 `delta*.ts` (`gallery.extra.windowAria` -> `PXLB Gallery` + 29 `settings.userGuide.*` / `userGuide.*` keys), `extraKeys.ts` + 13 `extra*.ts` (`export.pxTitle` -> `Pixquare Binary (.px)` dropping `"Native"`), and `useStorageAndFileSync.ts:1800` (`'Pixquare Native (.px)'` -> `'Pixquare (.px)'`).
+  - **Intentionally Retained (Interoperability, Persisted Keys, Internal Code, Historical Records)**:
+    - `.px` / `.pxts` format compatibility labels (`export.pxTitle`, `export.pxDesc`, `export.extra.downloadPxBtn`, `tileset.exportModal.typePxts`, `pxFormat.ts` `sourceAttribution: 'Pixquare .px binary import'`) — genuine third-party `.px` / `.pxts` interoperability labels.
+    - `pixquare://app.pixquare.art/new-file` scheme in `deepLink.ts` (+ `deepLink.test.ts`) — external launch URI compatibility (`FIO-ECO-001`).
+    - `Pixquare/themes/Custom/{images,font}` path parser compatibility in `iconPacks.ts` / `customFont.ts` (+ tests) — supports importing existing theme packs.
+    - Internal theme enum/CSS identifier `'pixquare-classic'` / `.theme-pixquare-classic` (`themeColors.ts`, `SettingsModal.tsx`, `styles.css`, tests) — preserves persisted `pxlb.studio.prefs.v1` settings while UI renders `PXLB Classic Gray`.
+    - Internal symbol/module names and code comments (`pixquareTools.ts`, `settings-popover pixquare-settings` class, comments in `model.ts`, `canvasLimits.ts`, `FloatingPanels.tsx`) and historical audit/reference directories (`/docs/audit/*`, `/pixquare-reference/*`).
+- **Phase 2 In-App PXLB Studio User Guide Architecture**:
+  - Added `UserGuideModal.tsx` wired into `App.tsx`, `SettingsModal.tsx`, and `KeyboardShortcutsModal.tsx`.
+  - Covers 8 verified studio topics (`tools`, `gestures`, `timeline`, `palette`, `export`, `themes`, `shortcuts`, `workflows3d`), live cross-topic search, two-way Keyboard Shortcuts cross-linking, theme bundle directory sample, dynamic `NEXT_PUBLIC_PXLB_3D_ENABLED` status banner (`getUserGuideThreeDStatus`), all 14 languages, and responsive `>= 44px` mobile touch targets (including `.user-guide-modal-header .mini-button:has(> .icon:only-child)`).
+- **Verification Evidence (Post-Cleanup)**:
+  - `npm run check`: **PASS** (`tsc` 0 errors, `guard:boundaries` 0 violations, **65 Vitest files / 459 tests passed**, including updated `userGuide.test.ts` product-identity guard across all 14 locales & `catalog.json`, `communityThemes.test.ts`, and `locale.test.ts`).
+  - `npm run build`: **PASS** (`vite build` + `vercel-output.mjs` regenerated `apps/studio-web/dist/`; grep scan confirmed zero occurrences of `docs.pixquare.art`, `info@pixquare.art`, `discord.gg/5stJz4cDGM`, `Pixquare Community`, `Pixquare Dark`, `Pixquare Classic`, `Pixquare Tools`, `Pixquare Gallery`, or `Pixquare Native` in `dist/`).
+  - Playwright E2E (`user-guide.spec.ts`, `community-themes.spec.ts`, `language.spec.ts`, `ia-consolidation.spec.ts`, `theme-colors.spec.ts`, `icon-pack.spec.ts`, `custom-font.spec.ts`): **13/13 PASS**.
+
+**Tracker State**: Counts remain **274 `IMPLEMENTED`**, **39 `VERIFIED`**, **1 `PENDING`** (`FIO-ECO-002`, Priority `P3`).
+
+## AR. User Guide 8-Topic Audit & Deep Workflow Expansion (2026-12-05)
+
+Audited all 8 built-in `USER_GUIDE_TOPICS` sections against the actual PXLB Studio codebase and upgraded the User Guide from brief summary bullets into comprehensive, workflow-oriented documentation:
+
+- **Code Audit Findings & Inaccuracy Fixes**:
+  - Corrected `Space play/pause` → `Space` Hold-to-Pan and `P` Play/Pause animation (`keyboardShortcuts.ts`).
+  - Corrected brush slider range `1–64px` → `1–32px` on `LeftSliderRail` / `BrushSizeBoardPopover` while documenting `>180 ms` Slider Quick Tool momentary hold.
+  - Added full coverage of previously missing verified capabilities: 9 Brush modes (`Dither`, `Contour`, `Blur`, `Custom` spacing), `RotSprite` & 4-Corner Perspective transform, Linear/Radial Gradient fills, `Additional tools` 4-group utilities (`Resize Canvas`, `Guides & Grids`, `Levels`, `Text Tool`, `Post-Processing` CRT/Bloom/Vignette/Round Pixel, `Modifiers`), `Pressure Dithering Density` & `Custom Gamma`, 5 Layer Types including `Magic` layers (Frame 1 source art + 7 easings) & `Tilemap`/`Tileset` studio (`.pxts`, deduplication, random multi-tile brush), Per-Cel Custom Z-Index, Palette Shading modes & Extraction, Import Sheet Slicer, 3-day Gallery Trash, Theme Contribution (`<= 8 MiB` packager), and Object/Character 3D workflows (`5` generators, `Multi-Level Bevel`, Spatial Background Exclusion, Animated `.glb`).
+- **UI, Search & Localization Upgrades**:
+  - Added `location`, `steps` (`<ol>` Workflow block), and `tip` fields in `userGuide.ts` across 25 detailed articles (`3–4` per topic).
+  - Updated `UserGuideModal.tsx` & `styles.css` with an accessible in-topic section jump strip (`user-guide-toc-*`), UI location badges, numbered workflow blocks, tip callouts, article-scoped search matching (`articleMatchesUserGuideQuery`), and `>= 44px` mobile touch targets.
+  - Added 4 localized UI chrome keys (`userGuide.article.{where,workflow,tip,sectionsAria}`) across `deltaKeys.ts` and all 13 `delta*.ts` catalogs.
+- **Verification Evidence**:
+  - `npm run check`: **PASS** (`tsc` 0 errors, `guard:boundaries` 0 violations, **65 Vitest files / 460 tests passed**, including updated `userGuide.test.ts` and `locale.test.ts`).
+  - `npm run build`: **PASS** (`vite build` + `vercel-output.mjs`).
+  - Playwright E2E (`user-guide.spec.ts`, `community-themes.spec.ts`, `language.spec.ts`, `ia-consolidation.spec.ts`): **9/9 PASS** (covering workflow blocks, TOC jump links, article search filtering, 14-language localization, and mobile `390×844` zero-overflow / `>= 44px` touch targets).
+
+**Tracker State**: Counts remain **274 `IMPLEMENTED`**, **39 `VERIFIED`**, **1 `PENDING`** (`FIO-ECO-002`, Priority `P3`).
+
+## AS. Full 14-Language Localization of All User Guide Articles (2026-12-05)
+
+Resolved the remaining localization gap where `UserGuideModal` chrome labels were translated across 14 locales while article content (`heading`, `location`, `body`, `items`, `steps`, `tip`) remained hardcoded in English:
+
+- **Full 14-Locale Article Translation Catalog (`apps/studio-web/src/editor/locales/userGuide/`)**:
+  - Extracted schema types into `types.ts` and created complete native translations for all **8 topics / 26 articles** across all **14 PXLB Studio locales**: `en.ts`, `nl.ts`, `fr.ts`, `de.ts`, `id.ts`, `it.ts`, `ja.ts`, `ko.ts`, `pl.ts`, `pt.ts`, `zhHans.ts`, `es.ts`, `th.ts`, `zhHant.ts`, plus typed synchronous registry `index.ts` (`USER_GUIDE_CONTENT_BY_LOCALE`).
+  - Preserved exact technical bindings, identifiers, formats, and contact endpoints (`1–32px`, `P`, `Space`, `Mod+T`, `.pxlb.json`, `.px`, `.aseprite`, `.psd`, `.pxts`, `.pxtl`, `.glb`, `Indexed8`, `RGBA8`, `RotSprite`, `Bayer 4×4`, `Lospec`, `support@pxlb.fun`, `https://pxlb.fun`) across all 14 datasets with zero Pixquare identity leaks.
+- **Locale-Aware Guide Resolution & Modal Search (`userGuide.ts`, `UserGuideModal.tsx`)**:
+  - Updated `getUserGuideTopics(locale)`, `resolveUserGuideTopic(topicId, locale)`, and `filterUserGuideTopics(query, translateFn, locale)` in `apps/studio-web/src/editor/config/userGuide.ts` while preserving default-`'en'` `USER_GUIDE_TOPICS` backward compatibility.
+  - Bound `UserGuideModal.tsx` to `useStudioLocale()` so sidebar items, active topic articles, workflow blocks, tips, and live search results switch dynamically with the selected UI language.
+- **Verification Evidence**:
+  - `userGuide.test.ts`: Validates all 14 locales (`8` topics / `26` articles each), verifies every non-English article has non-English translated headings and bodies, checks localized search across all 14 languages, and enforces zero Pixquare identity leaks.
+  - `npm run check`: **PASS** (`tsc` 0 errors, `guard:boundaries` 0 violations, **65 Vitest files / 461 tests passed**).
+  - `npm run build`: **PASS** (`vite build` + `vercel-output.mjs` succeeded cleanly).
+  - Playwright E2E (`user-guide.spec.ts`, `community-themes.spec.ts`, `language.spec.ts`, `ia-consolidation.spec.ts`): **9/9 PASS**, including E2E assertions verifying Japanese (`ja`) and Indonesian (`id`) User Guide article headings, workflow steps, UI location/tip labels, and localized search filtering.
+
+**Tracker State**: Counts remain **274 `IMPLEMENTED`**, **39 `VERIFIED`**, **1 `PENDING`** (`FIO-ECO-002`, Priority `P3`).

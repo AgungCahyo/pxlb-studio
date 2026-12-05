@@ -287,7 +287,7 @@ export const EXTRA_ZH_HANS: Record<ExtraMessageId, string> = {
   'export.pxlbBackupTitle': '工作室 JSON 备份 (.pxlb.json)',
   'export.pxlbBackupDesc': '保留图层、调色板和图块的便携可读快照。',
   'export.downloadPxlb': '下载 .pxlb.json',
-  'export.pxTitle': 'Pixquare 原生二进制 (.px)',
+  'export.pxTitle': 'Pixquare 二进制 (.px)',
   'export.pxDesc': '兼容 Pixquare 与备份的高保真二进制格式。',
   'export.downloadPx': '下载 .px',
   'export.aseTitle': 'Aseprite 项目 (.aseprite)',

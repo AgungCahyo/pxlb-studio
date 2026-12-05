@@ -287,7 +287,7 @@ export const EXTRA_JA: Record<ExtraMessageId, string> = {
   'export.pxlbBackupTitle': 'スタジオJSONバックアップ (.pxlb.json)',
   'export.pxlbBackupDesc': 'レイヤー、パレット、タイルを保持する可読スナップショット。',
   'export.downloadPxlb': '.pxlb.jsonをダウンロード',
-  'export.pxTitle': 'Pixquareネイティブバイナリ (.px)',
+  'export.pxTitle': 'Pixquare バイナリ (.px)',
   'export.pxDesc': 'Pixquare互換・バックアップ用の完全バイナリ形式。',
   'export.downloadPx': '.pxをダウンロード',
   'export.aseTitle': 'Asepriteプロジェクト (.aseprite)',

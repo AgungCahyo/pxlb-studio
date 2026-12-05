@@ -18,6 +18,7 @@ interface KeyboardShortcutsModalProps {
   readonly keyboardShortcuts?: Partial<Record<ShortcutActionId, string>> | undefined
   readonly onResetAll: () => void
   readonly onOpenSettingsKeyboard: () => void
+  readonly onOpenUserGuide?: () => void
   readonly onClose: () => void
 }
 
@@ -26,6 +27,7 @@ export function KeyboardShortcutsModal({
   keyboardShortcuts,
   onResetAll,
   onOpenSettingsKeyboard,
+  onOpenUserGuide,
   onClose,
 }: KeyboardShortcutsModalProps) {
   const t = useStudioText()
@@ -102,6 +104,16 @@ export function KeyboardShortcutsModal({
           >
             {t('shortcutsModal.customize')}
           </button>
+          {onOpenUserGuide !== undefined ? (
+            <button
+              type="button"
+              className="button"
+              data-testid="shortcuts-ref-user-guide"
+              onClick={onOpenUserGuide}
+            >
+              {t('settings.userGuide.title')}
+            </button>
+          ) : null}
           <button
             type="button"
             className="button"

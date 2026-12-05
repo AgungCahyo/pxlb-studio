@@ -187,7 +187,7 @@ export const DELTA_EN = {
   'export.extra.importProjectBtn': 'Import .pxlb.json / .px / .aseprite / .psd...',
 
   // GalleryOverlay extras
-  'gallery.extra.windowAria': 'Pixquare Gallery',
+  'gallery.extra.windowAria': 'PXLB Gallery',
   'gallery.extra.breadcrumbsAria': 'Gallery folder navigation',
   'gallery.extra.folderUpTitle': 'Move up or drop item to move out',
   'gallery.extra.folderUpLabel': '.. Up',
@@ -1207,6 +1207,87 @@ export const DELTA_EN = {
   'three.char.hidePaperTip': 'Solid background detected — use Hide Base in the bottom bar to isolate character.',
   'export.three.usingProjectSettings': 'Using live 3D Scene style & material settings',
   'export.three.overrideToggle': 'Customize export-only 3D overrides',
+
+  // UIW-THM-007 Community theme contribution workflow
+  'settings.communityThemes.contributeToggle': 'Package & contribute a theme',
+  'settings.communityThemes.contributeNote':
+    'Package your active theme colors with optional custom icons and .ttf UI font into a shareable .zip bundle.',
+  'settings.communityThemes.contributeName': 'Theme name',
+  'settings.communityThemes.contributeId': 'Theme ID slug',
+  'settings.communityThemes.contributeAuthor': 'Author',
+  'settings.communityThemes.contributeVersion': 'Version',
+  'settings.communityThemes.contributeDesc': 'Description',
+  'settings.communityThemes.contributeIncludeIcons': 'Include custom icon pack ({count} icons)',
+  'settings.communityThemes.contributeIncludeFont': 'Include custom UI font ({name})',
+  'settings.communityThemes.contributeNoFont': 'none loaded',
+  'settings.communityThemes.contributeReady': 'Ready to package "{id}" ({scheme} · {assets})',
+  'settings.communityThemes.contributeFixFields': 'Required before export: {issues}',
+  'settings.communityThemes.contributeIssueName': 'theme name',
+  'settings.communityThemes.contributeIssueId': 'valid theme ID',
+  'settings.communityThemes.contributeIssueAuthor': 'author',
+  'settings.communityThemes.contributeIssueVersion': 'version (e.g. 1.0.0)',
+  'settings.communityThemes.contributeIssueLarge': 'bundle exceeds 8 MB limit',
+  'settings.communityThemes.contributeDownloadZip': 'Download .zip bundle',
+  'settings.communityThemes.contributeSaveLocal': 'Save to Downloaded',
+  'settings.communityThemes.contributeCopyJson': 'Copy theme.json',
+  'settings.communityThemes.contributePackagedToast': 'Packaged theme bundle "{file}"',
+  'settings.communityThemes.contributeSavedLocalToast': 'Saved "{name}" to Downloaded themes',
+  'settings.communityThemes.contributeCopiedJson': 'Copied theme.json manifest to clipboard',
+  'settings.communityThemes.contributeCopyFailed':
+    'Clipboard unavailable — download the .zip bundle instead.',
+  'settings.communityThemes.contributeChannelsTitle': 'Submit to the community',
+  'settings.communityThemes.contributeChannelsHint':
+    'Package your theme using the structure above, then email the .zip bundle or share via PXLB Community.',
+  'settings.communityThemes.contributeLinkSpec': 'Structure guide',
+  'settings.communityThemes.contributeLinkEmail': 'Email bundle',
+  'settings.communityThemes.contributeLinkCommunity': 'PXLB Community',
+
+  // UIW-LOC-002 In-app User Guide
+  'settings.userGuide.title': 'User guide',
+  'settings.userGuide.desc':
+    'Browse the built-in PXLB Studio guide for tools, gestures, timeline, palettes, export, themes, and shortcuts.',
+  'settings.userGuide.open': 'Open User Guide',
+  'settings.userGuide.shortcutsBtn': 'Keyboard shortcuts',
+  'settings.userGuide.topicTools': 'Tools',
+  'settings.userGuide.topicGestures': 'Gestures',
+  'settings.userGuide.topicTimeline': 'Timeline & Layers',
+  'settings.userGuide.topicPalette': 'Palettes',
+  'settings.userGuide.topicExport': 'Export & Files',
+  'settings.userGuide.topicThemes': 'Themes',
+  'settings.userGuide.topicShortcuts': 'Keyboard Shortcuts',
+  'settings.userGuide.topicWorkflows3d': '2D & 3D Workflows',
+  'userGuide.modal.aria': 'PXLB Studio User Guide',
+  'userGuide.modal.title': 'PXLB Studio User Guide',
+  'userGuide.modal.subtitle': 'Built-in reference for 2D pixel art workflows, tools, and export.',
+  'userGuide.modal.close': 'Close user guide',
+  'userGuide.modal.searchAria': 'Search user guide',
+  'userGuide.modal.searchPlaceholder': 'Search tools, gestures, export, shortcuts...',
+  'userGuide.modal.navAria': 'User guide topics',
+  'userGuide.modal.noMatch': 'No guide topics matching "{query}"',
+  'userGuide.topic.tools.summary':
+    'Brushes, lines, shapes, selections, fill bucket, liquify, and adjustment tools.',
+  'userGuide.topic.gestures.summary':
+    'Multi-touch navigation, stylus pressure curves, Gesture Pad, and Handy Joystick.',
+  'userGuide.topic.timeline.summary':
+    'Layer stacks, blend modes, tilemaps, reference layers, frames, and onion skinning.',
+  'userGuide.topic.palette.summary':
+    'Indexed 256-color and RGBA modes, pickers, Lospec import, and color ramps.',
+  'userGuide.topic.export.summary':
+    'PNG, APNG, GIF, MOV, sprite sheets, .pxlb projects, .px/.aseprite/.psd, and backups.',
+  'userGuide.topic.themes.summary':
+    'Theme presets, 12 color tokens, custom icon packs, UI fonts, and .zip theme bundles.',
+  'userGuide.topic.shortcuts.summary':
+    'Default keyboard bindings, customization, and quick cheatsheet access.',
+  'userGuide.topic.workflows3d.summary':
+    '2D canvas authoring with optional live 3D inspection and .glb mesh export.',
+  'userGuide.topic.workflows3d.statusEnabled':
+    'Optional 3D workspace view is currently enabled in this studio environment (switch between 2D, Split, and 3D views in the top bar).',
+  'userGuide.topic.workflows3d.statusHidden':
+    'Optional 3D workspace view is currently disabled in this build; PXLB Studio runs in pure 2D mode.',
+  'userGuide.article.where': 'Where to find',
+  'userGuide.article.workflow': 'Workflow',
+  'userGuide.article.tip': 'Tip',
+  'userGuide.article.sectionsAria': 'Section jump links',
 } as const
 
 export type DeltaMessageId = keyof typeof DELTA_EN

@@ -189,7 +189,7 @@ export const DELTA_KO: Record<DeltaMessageId, string> = {
   'export.extra.importProjectBtn': '.pxlb.json / .px / .aseprite / .psd 가져오기...',
 
   // GalleryOverlay extras
-  'gallery.extra.windowAria': 'Pixquare 갤러리',
+  'gallery.extra.windowAria': 'PXLB 갤러리',
   'gallery.extra.breadcrumbsAria': '갤러리 폴더 탐색',
   'gallery.extra.folderUpTitle': '위로 이동하거나 항목을 놓아 밖으로 이동',
   'gallery.extra.folderUpLabel': '.. 위로',
@@ -1207,4 +1207,85 @@ export const DELTA_KO: Record<DeltaMessageId, string> = {
   'three.char.hidePaperTip': '단색 배경이 감지되었습니다 — 하단 바의 배경 숨기기를 사용해 캐릭터만 분리하세요.',
   'export.three.usingProjectSettings': '실시간 3D 장면 스타일 및 재질 설정 사용 중',
   'export.three.overrideToggle': '내보내기 전용 3D 재정의 사용자 지정',
+
+  // UIW-THM-007 Community theme contribution workflow
+  'settings.communityThemes.contributeToggle': '테마 패키징 및 기여하기',
+  'settings.communityThemes.contributeNote':
+    '활성 테마 색상과 선택적 사용자 지정 아이콘 및 .ttf UI 글꼴을 공유 가능한 .zip 번들로 패키징합니다.',
+  'settings.communityThemes.contributeName': '테마 이름',
+  'settings.communityThemes.contributeId': '테마 ID 슬러그',
+  'settings.communityThemes.contributeAuthor': '작성자',
+  'settings.communityThemes.contributeVersion': '버전',
+  'settings.communityThemes.contributeDesc': '설명',
+  'settings.communityThemes.contributeIncludeIcons': '사용자 지정 아이콘 팩 포함 ({count}개)',
+  'settings.communityThemes.contributeIncludeFont': '사용자 지정 UI 글꼴 포함 ({name})',
+  'settings.communityThemes.contributeNoFont': '불러온 항목 없음',
+  'settings.communityThemes.contributeReady': '패키징 준비됨: "{id}" ({scheme} · {assets})',
+  'settings.communityThemes.contributeFixFields': '내보내기 전 필수 항목: {issues}',
+  'settings.communityThemes.contributeIssueName': '테마 이름',
+  'settings.communityThemes.contributeIssueId': '올바른 테마 ID',
+  'settings.communityThemes.contributeIssueAuthor': '작성자',
+  'settings.communityThemes.contributeIssueVersion': '버전 (예: 1.0.0)',
+  'settings.communityThemes.contributeIssueLarge': '번들이 8 MB 제한을 초과했습니다',
+  'settings.communityThemes.contributeDownloadZip': '.zip 번들 다운로드',
+  'settings.communityThemes.contributeSaveLocal': '다운로드됨에 저장',
+  'settings.communityThemes.contributeCopyJson': 'theme.json 복사',
+  'settings.communityThemes.contributePackagedToast': '테마 번들 "{file}" 패키징 완료',
+  'settings.communityThemes.contributeSavedLocalToast': '"{name}"을(를) 다운로드된 테마에 저장했습니다',
+  'settings.communityThemes.contributeCopiedJson': 'theme.json 매니페스트를 클립보드에 복사했습니다',
+  'settings.communityThemes.contributeCopyFailed':
+    '클립보드를 사용할 수 없습니다 — 대신 .zip 번들을 다운로드하세요.',
+  'settings.communityThemes.contributeChannelsTitle': '커뮤니티에 제출',
+  'settings.communityThemes.contributeChannelsHint':
+    '위 구조에 맞게 테마를 패키징한 뒤 이메일로 .zip 번들을 보내거나 PXLB 커뮤니티에서 공유하세요.',
+  'settings.communityThemes.contributeLinkSpec': '구조 가이드',
+  'settings.communityThemes.contributeLinkEmail': '이메일 제출',
+  'settings.communityThemes.contributeLinkCommunity': 'PXLB 커뮤니티',
+
+  // UIW-LOC-002 In-app User Guide
+  'settings.userGuide.title': '사용자 가이드',
+  'settings.userGuide.desc':
+    '도구, 제스처, 타임라인, 팔레트, 내보내기, 테마, 단축키에 관한 PXLB Studio 내장 가이드를 살펴봅니다.',
+  'settings.userGuide.open': '가이드 열기',
+  'settings.userGuide.shortcutsBtn': '단축키',
+  'settings.userGuide.topicTools': '도구',
+  'settings.userGuide.topicGestures': '제스처',
+  'settings.userGuide.topicTimeline': '타임라인 및 레이어',
+  'settings.userGuide.topicPalette': '팔레트',
+  'settings.userGuide.topicExport': '내보내기 및 파일',
+  'settings.userGuide.topicThemes': '테마',
+  'settings.userGuide.topicShortcuts': '키보드 단축키',
+  'settings.userGuide.topicWorkflows3d': '2D 및 3D 작업 흐름',
+  'userGuide.modal.aria': 'PXLB Studio 사용자 가이드',
+  'userGuide.modal.title': 'PXLB Studio 사용자 가이드',
+  'userGuide.modal.subtitle': '2D 픽셀 아트 작업 흐름, 도구 및 내보내기를 위한 내장 설명서.',
+  'userGuide.modal.close': '사용자 가이드 닫기',
+  'userGuide.modal.searchAria': '사용자 가이드 검색',
+  'userGuide.modal.searchPlaceholder': '도구, 제스처, 내보내기, 단축키 검색...',
+  'userGuide.modal.navAria': '가이드 주제',
+  'userGuide.modal.noMatch': '"{query}"에 해당하는 가이드 주제가 없습니다',
+  'userGuide.topic.tools.summary':
+    '브러시, 선, 도형, 선택, 채우기, 유동화 및 색상 조정 도구.',
+  'userGuide.topic.gestures.summary':
+    '멀티터치 탐색, 스타일러스 필압 곡선, 제스처 패드 및 핸디 조이스틱.',
+  'userGuide.topic.timeline.summary':
+    '레이어 스택, 블렌드 모드, 타일맵, 참조 레이어, 프레임 및 어니언 스킨.',
+  'userGuide.topic.palette.summary':
+    '인덱스 256색 및 RGBA 모드, 색상 선택기, Lospec 가져오기 및 색상 램프.',
+  'userGuide.topic.export.summary':
+    'PNG, APNG, GIF, MOV, 스프라이트 시트, .pxlb 프로젝트, .px/.aseprite/.psd 및 백업.',
+  'userGuide.topic.themes.summary':
+    '테마 프리셋, 12색 토큰, 사용자 지정 아이콘 팩, UI 글꼴 및 .zip 테마 번들.',
+  'userGuide.topic.shortcuts.summary':
+    '기본 키보드 단축키, 사용자 지정 및 단축키 표 빠른 열기.',
+  'userGuide.topic.workflows3d.summary':
+    '2D 캔버스 제작과 선택적 실시간 3D 보기 및 .glb 메시 내보내기.',
+  'userGuide.topic.workflows3d.statusEnabled':
+    '이 스튜디오 환경에서는 선택적 3D 보기가 활성화되어 있습니다(상단 막대에서 2D, 분할, 3D 전환 가능).',
+  'userGuide.topic.workflows3d.statusHidden':
+    '이 빌드에서는 선택적 3D 보기가 비활성화되어 있으며 PXLB Studio가 순수 2D 모드로 실행됩니다.',
+  'userGuide.article.where': '위치',
+  'userGuide.article.workflow': '작업 흐름',
+  'userGuide.article.tip': '팁',
+  'userGuide.article.sectionsAria': '섹션 바로가기',
 }

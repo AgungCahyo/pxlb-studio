@@ -21,6 +21,8 @@ import { Icon, IconPackProvider } from './editor/icons'
 import { extractDroppedImageFiles } from './editor/imageDrop'
 import { SettingsModal, type SettingsTab } from './editor/components/SettingsModal'
 import { KeyboardShortcutsModal } from './editor/components/KeyboardShortcutsModal'
+import { UserGuideModal } from './editor/components/UserGuideModal'
+import { DEFAULT_USER_GUIDE_TOPIC, type UserGuideTopicId } from './editor/config/userGuide'
 import { TimelinePanel } from './editor/components/TimelinePanel'
 import { CommunityBridge } from './editor/components/workspace/CommunityBridge'
 import { SelectionOptionsBar } from './editor/components/SelectionOptionsBar'
@@ -389,6 +391,8 @@ export default function App() {
   })
   const [shortcutCaptureActive, setShortcutCaptureActive] = useState(false)
   const [shortcutsReferenceOpen, setShortcutsReferenceOpen] = useState(false)
+  const [userGuideOpen, setUserGuideOpen] = useState(false)
+  const [userGuideTopic, setUserGuideTopic] = useState<UserGuideTopicId>(DEFAULT_USER_GUIDE_TOPIC)
   const [settingsRequestedTab, setSettingsRequestedTab] = useState<{
     readonly tab: SettingsTab
     readonly nonce: number
@@ -3177,7 +3181,23 @@ export default function App() {
           setSettingsRequestedTab((prev) => ({ tab: 'shortcuts', nonce: (prev?.nonce ?? 0) + 1 }))
           ws.setSettingsOpen(true)
         }}
+        onOpenUserGuide={() => {
+          setShortcutsReferenceOpen(false)
+          setUserGuideTopic('shortcuts')
+          setUserGuideOpen(true)
+        }}
         onClose={() => setShortcutsReferenceOpen(false)}
+      />
+
+      <UserGuideModal
+        open={userGuideOpen}
+        initialTopic={userGuideTopic}
+        threeDEnabled={ws.threeDEnabled}
+        onOpenShortcutsReference={() => {
+          setUserGuideOpen(false)
+          setShortcutsReferenceOpen(true)
+        }}
+        onClose={() => setUserGuideOpen(false)}
       />
 
       <SettingsModal
@@ -3231,6 +3251,11 @@ export default function App() {
         onOpenShortcutsReference={() => {
           ws.setSettingsOpen(false)
           setShortcutsReferenceOpen(true)
+        }}
+        onOpenUserGuide={(topic) => {
+          ws.setSettingsOpen(false)
+          setUserGuideTopic(topic ?? DEFAULT_USER_GUIDE_TOPIC)
+          setUserGuideOpen(true)
         }}
         requestedTab={settingsRequestedTab}
         onClose={() => ws.setSettingsOpen(false)}

@@ -189,7 +189,7 @@ export const DELTA_ID: Record<DeltaMessageId, string> = {
   'export.extra.importProjectBtn': 'Impor .pxlb.json / .px / .aseprite / .psd...',
 
   // GalleryOverlay extras
-  'gallery.extra.windowAria': 'Galeri Pixquare',
+  'gallery.extra.windowAria': 'Galeri PXLB',
   'gallery.extra.breadcrumbsAria': 'Navigasi folder galeri',
   'gallery.extra.folderUpTitle': 'Naik atau jatuhkan item untuk memindahkan keluar',
   'gallery.extra.folderUpLabel': '.. Naik',
@@ -1206,4 +1206,83 @@ export const DELTA_ID: Record<DeltaMessageId, string> = {
   'three.char.hidePaperTip': 'Latar solid terdeteksi — aktifkan Sembunyikan Dasar di bilah bawah untuk mengisolasi karakter.',
   'export.three.usingProjectSettings': 'Menggunakan gaya & material Adegan 3D saat ini',
   'export.three.overrideToggle': 'Sesuaikan pengaturan 3D khusus untuk ekspor ini',
+  'settings.communityThemes.contributeToggle': 'Kemas & kontribusikan tema',
+  'settings.communityThemes.contributeNote':
+    'Kemas warna tema aktif beserta ikon kustom dan font UI .ttf opsional menjadi berkas .zip siap bagikan.',
+  'settings.communityThemes.contributeName': 'Nama tema',
+  'settings.communityThemes.contributeId': 'Slug ID tema',
+  'settings.communityThemes.contributeAuthor': 'Pembuat',
+  'settings.communityThemes.contributeVersion': 'Versi',
+  'settings.communityThemes.contributeDesc': 'Deskripsi',
+  'settings.communityThemes.contributeIncludeIcons': 'Sertakan paket ikon kustom ({count} ikon)',
+  'settings.communityThemes.contributeIncludeFont': 'Sertakan font UI kustom ({name})',
+  'settings.communityThemes.contributeNoFont': 'belum dimuat',
+  'settings.communityThemes.contributeReady': 'Siap dikemas "{id}" ({scheme} · {assets})',
+  'settings.communityThemes.contributeFixFields': 'Diperlukan sebelum ekspor: {issues}',
+  'settings.communityThemes.contributeIssueName': 'nama tema',
+  'settings.communityThemes.contributeIssueId': 'ID tema valid',
+  'settings.communityThemes.contributeIssueAuthor': 'pembuat',
+  'settings.communityThemes.contributeIssueVersion': 'versi (mis. 1.0.0)',
+  'settings.communityThemes.contributeIssueLarge': 'ukuran paket melebihi batas 8 MB',
+  'settings.communityThemes.contributeDownloadZip': 'Unduh paket .zip',
+  'settings.communityThemes.contributeSaveLocal': 'Simpan ke Terunduh',
+  'settings.communityThemes.contributeCopyJson': 'Salin theme.json',
+  'settings.communityThemes.contributePackagedToast': 'Paket tema "{file}" selesai dikemas',
+  'settings.communityThemes.contributeSavedLocalToast': '"{name}" disimpan ke Tema terunduh',
+  'settings.communityThemes.contributeCopiedJson': 'Manifes theme.json disalin ke papan klip',
+  'settings.communityThemes.contributeCopyFailed':
+    'Papan klip tidak tersedia — silakan unduh paket .zip.',
+  'settings.communityThemes.contributeChannelsTitle': 'Kirim ke komunitas',
+  'settings.communityThemes.contributeChannelsHint':
+    'Kemas tema sesuai struktur di atas, lalu kirimkan arsip .zip lewat email atau bagikan melalui Komunitas PXLB.',
+  'settings.communityThemes.contributeLinkSpec': 'Panduan struktur',
+  'settings.communityThemes.contributeLinkEmail': 'Kirim email',
+  'settings.communityThemes.contributeLinkCommunity': 'Komunitas PXLB',
+
+  // UIW-LOC-002 In-app User Guide
+  'settings.userGuide.title': 'Panduan pengguna',
+  'settings.userGuide.desc':
+    'Jelajahi panduan bawaan PXLB Studio untuk alat, gestur, linimasa, palet, ekspor, tema, dan pintasan.',
+  'settings.userGuide.open': 'Buka Panduan',
+  'settings.userGuide.shortcutsBtn': 'Pintasan kibor',
+  'settings.userGuide.topicTools': 'Alat',
+  'settings.userGuide.topicGestures': 'Gestur',
+  'settings.userGuide.topicTimeline': 'Linimasa & Lapisan',
+  'settings.userGuide.topicPalette': 'Palet',
+  'settings.userGuide.topicExport': 'Ekspor & Berkas',
+  'settings.userGuide.topicThemes': 'Tema',
+  'settings.userGuide.topicShortcuts': 'Pintasan Kibor',
+  'settings.userGuide.topicWorkflows3d': 'Alur 2D & 3D',
+  'userGuide.modal.aria': 'Panduan Pengguna PXLB Studio',
+  'userGuide.modal.title': 'Panduan Pengguna PXLB Studio',
+  'userGuide.modal.subtitle': 'Referensi bawaan untuk karya piksel 2D, alat, dan ekspor.',
+  'userGuide.modal.close': 'Tutup panduan pengguna',
+  'userGuide.modal.searchAria': 'Cari di panduan pengguna',
+  'userGuide.modal.searchPlaceholder': 'Cari alat, gestur, ekspor, pintasan...',
+  'userGuide.modal.navAria': 'Topik panduan pengguna',
+  'userGuide.modal.noMatch': 'Tidak ada topik panduan yang cocok dengan "{query}"',
+  'userGuide.topic.tools.summary':
+    'Kuas, garis, bentuk, seleksi, isi warna, cairkan, dan alat penyesuaian.',
+  'userGuide.topic.gestures.summary':
+    'Navigasi multisentuh, kurva tekanan stilus, Panel Gestur, dan Joystick Praktis.',
+  'userGuide.topic.timeline.summary':
+    'Tumpukan lapisan, mode padu, tilemap, lapisan referensi, bingkai, dan kulit bawang.',
+  'userGuide.topic.palette.summary':
+    'Mode Terindeks 256 warna dan RGBA, pemilih warna, impor Lospec, dan gradasi.',
+  'userGuide.topic.export.summary':
+    'PNG, APNG, GIF, MOV, sprite sheet, proyek .pxlb, .px/.aseprite/.psd, dan cadangan.',
+  'userGuide.topic.themes.summary':
+    'Prasetel tema, 12 token warna, paket ikon kustom, font UI, dan bundel tema .zip.',
+  'userGuide.topic.shortcuts.summary':
+    'Pintasan kibor bawaan, penyesuaian tombol, dan akses cepat daftar pintasan.',
+  'userGuide.topic.workflows3d.summary':
+    'Pembuatan di kanvas 2D dengan inspeksi 3D opsional langsung dan ekspor .glb.',
+  'userGuide.topic.workflows3d.statusEnabled':
+    'Tampilan ruang kerja 3D opsional aktif di lingkungan ini (ganti antara 2D, Terbagi, dan 3D di bilah atas).',
+  'userGuide.topic.workflows3d.statusHidden':
+    'Tampilan ruang kerja 3D opsional dinonaktifkan pada build ini; PXLB Studio berjalan dalam mode 2D murni.',
+  'userGuide.article.where': 'Lokasi menu',
+  'userGuide.article.workflow': 'Alur kerja',
+  'userGuide.article.tip': 'Tips',
+  'userGuide.article.sectionsAria': 'Lompat ke bagian',
 }

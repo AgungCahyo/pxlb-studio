@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import { deflateRawSync, deflateSync } from 'node:zlib'
 import { expect, test, type Page } from '@playwright/test'
 import { openEditor } from './helpers'
@@ -111,6 +112,8 @@ test('UIW-THM-003: download, search, apply full/colors-only packs, import .zip, 
 
   await expect(page.getByTestId('community-themes-section')).toBeVisible()
   await expect(page.getByTestId('catalog-theme-elegance')).toBeVisible()
+  await expect(page.getByTestId('catalog-theme-elegance')).toContainText('PXLB Community')
+  await expect(page.getByTestId('catalog-theme-elegance')).not.toContainText('Pixquare Community')
   await expect(page.getByTestId('catalog-theme-gameboy-pocket')).toBeVisible()
   await expect(page.getByTestId('catalog-theme-lavender-blossom')).toBeVisible()
 
@@ -243,3 +246,112 @@ test('UIW-THM-003: download, search, apply full/colors-only packs, import .zip, 
     .evaluate((el) => el.getBoundingClientRect().height)
   expect(refreshHeight).toBeGreaterThanOrEqual(44)
 })
+
+test('UIW-THM-007: package custom theme .zip bundle, save locally, round-trip re-import, and verify submission links', async ({
+  page,
+}) => {
+  await openEditor(page)
+  await page.getByTestId('settings').click()
+  await page.getByTestId('settings-tab-appearance').click()
+
+  // Load a custom brush icon so the contribution bundle tests asset inclusion
+  await page.getByTestId('settings-custom-assets-toggle').click()
+  await page.getByTestId('icon-slot-input-brush').setInputFiles({
+    name: 'brush.png',
+    mimeType: 'image/png',
+    buffer: createSolidPng(16, 16, 255, 165, 64),
+  })
+  await expect(page.getByTestId('settings-icon-pack')).toHaveValue('custom')
+
+  // Open Package & Contribute disclosure panel
+  await page.getByTestId('community-theme-contribute-toggle').click()
+  await expect(page.getByTestId('community-theme-contribute-panel')).toBeVisible()
+
+  // Preflight blocks export while required Author is missing
+  await expect(page.getByTestId('contribute-theme-download-zip')).toBeDisabled()
+  await expect(page.getByTestId('contribute-theme-save-local')).toBeDisabled()
+  await expect(page.getByTestId('contribute-theme-preflight')).toHaveClass(/warn/)
+
+  // Fill valid theme contribution metadata
+  await page.getByTestId('contribute-theme-name').fill('Solar Amber')
+  await page.getByTestId('contribute-theme-author').fill('PXLB Artist')
+  await page.getByTestId('contribute-theme-version').fill('1.2.0')
+  await page.getByTestId('contribute-theme-description').fill('Warm amber studio look')
+
+  await expect(page.getByTestId('contribute-theme-id')).toHaveAttribute('placeholder', 'solar-amber')
+  await expect(page.getByTestId('contribute-theme-include-icons')).toBeChecked()
+  await expect(page.getByTestId('contribute-theme-preflight')).toHaveClass(/ready/)
+  await expect(page.getByTestId('contribute-theme-download-zip')).toBeEnabled()
+  await expect(page.getByTestId('contribute-theme-save-local')).toBeEnabled()
+
+  // Save directly to Downloaded list and apply it
+  await page.getByTestId('contribute-theme-save-local').click()
+  await expect(page.getByTestId('downloaded-theme-solar-amber')).toBeVisible()
+  await expect(page.getByTestId('downloaded-theme-solar-amber')).toContainText('PXLB Artist')
+  await page.getByTestId('community-theme-apply-solar-amber').click()
+  await expect(page.getByTestId('community-theme-active-solar-amber')).toBeVisible()
+
+  // Export .zip bundle via browser download and verify clean round-trip re-import
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByTestId('contribute-theme-download-zip').click(),
+  ])
+  expect(download.suggestedFilename()).toBe('solar-amber-theme.zip')
+  const downloadPath = await download.path()
+  expect(downloadPath).toBeTruthy()
+  const downloadedZipBytes = await readFile(downloadPath!)
+
+  // Remove the local copy, then import the exported .zip bundle back
+  await page.getByTestId('community-theme-remove-solar-amber').click()
+  await expect(page.getByTestId('downloaded-theme-solar-amber')).toHaveCount(0)
+
+  await page.getByTestId('community-themes-zip-input').setInputFiles({
+    name: download.suggestedFilename(),
+    mimeType: 'application/zip',
+    buffer: downloadedZipBytes,
+  })
+  await expect(page.getByTestId('downloaded-theme-solar-amber')).toBeVisible()
+  await expect(page.getByTestId('downloaded-theme-solar-amber')).toContainText('Icons')
+
+  // Verify in-app spec guide, PXLB email submission, and PXLB Community links
+  const emailHref = await page.getByTestId('contribute-theme-email-link').getAttribute('href')
+  expect(emailHref).toContain('mailto:support@pxlb.fun?')
+  expect(emailHref).toContain('Solar%20Amber')
+  await expect(page.getByTestId('contribute-theme-community-link')).toHaveAttribute(
+    'href',
+    'https://pxlb.fun',
+  )
+  await expect(page.getByTestId('contribute-theme-community-link')).toHaveAttribute(
+    'target',
+    '_blank',
+  )
+
+  // Verify Global Settings Search finds contribution workflow via PXLB Community label
+  await page.getByTestId('settings-search').fill('PXLB Community')
+  await expect(page.getByTestId('community-theme-contribute-panel')).toBeVisible()
+  await page.getByTestId('settings-search').fill('')
+
+  // Mobile layout check: zero horizontal overflow and >=44px touch targets
+  await page.setViewportSize({ width: 390, height: 844 })
+  const mobileOverflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  )
+  expect(mobileOverflow).toBeLessThanOrEqual(1)
+
+  const downloadBtnHeight = await page
+    .getByTestId('contribute-theme-download-zip')
+    .evaluate((el) => el.getBoundingClientRect().height)
+  expect(downloadBtnHeight).toBeGreaterThanOrEqual(44)
+
+  const communityLinkHeight = await page
+    .getByTestId('contribute-theme-community-link')
+    .evaluate((el) => el.getBoundingClientRect().height)
+  expect(communityLinkHeight).toBeGreaterThanOrEqual(44)
+
+  // Clicking Structure guide opens in-app User Guide at Themes topic
+  await page.getByTestId('contribute-theme-spec-link').click()
+  await expect(page.getByTestId('user-guide-modal')).toBeVisible()
+  await expect(page.getByTestId('user-guide-section-themes')).toBeVisible()
+  await expect(page.getByTestId('user-guide-theme-tree')).toBeVisible()
+})
+

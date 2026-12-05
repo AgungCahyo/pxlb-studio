@@ -287,7 +287,7 @@ export const EXTRA_KO: Record<ExtraMessageId, string> = {
   'export.pxlbBackupTitle': '스튜디오 JSON 백업 (.pxlb.json)',
   'export.pxlbBackupDesc': '레이어, 팔레트, 타일을 보존하는 사람이 읽을 수 있는 스냅샷.',
   'export.downloadPxlb': '.pxlb.json 다운로드',
-  'export.pxTitle': '네이티브 Pixquare 바이너리 (.px)',
+  'export.pxTitle': 'Pixquare 바이너리 (.px)',
   'export.pxDesc': 'Pixquare 및 백업과 호환되는 완전한 바이너리 형식.',
   'export.downloadPx': '.px 다운로드',
   'export.aseTitle': 'Aseprite 프로젝트 (.aseprite)',

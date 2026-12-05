@@ -16,6 +16,7 @@ import {
   shortcutFromKeyboardEvent,
   type ShortcutActionId,
 } from '../config/keyboardShortcuts'
+import { USER_GUIDE_TOPICS, type UserGuideTopicId } from '../config/userGuide'
 import {
   DEFAULT_JOYSTICK_RESET_AFTER,
   DEFAULT_JOYSTICK_SLOTS,
@@ -101,13 +102,19 @@ import {
   type ThemeColorTokens,
 } from '../themeColors'
 import {
+  COMMUNITY_THEME_PORTAL_URL,
   buildApplyCommunityThemeResult,
+  buildCommunityThemeContributionArchive,
+  buildCommunityThemeSubmissionMailto,
   downloadCommunityThemePack,
   fetchCommunityThemeCatalog,
   importCommunityThemeZip,
   removeDownloadedTheme,
+  sanitizeCommunityThemeId,
   upsertDownloadedTheme,
+  validateCommunityThemeContribution,
   type CommunityThemeCatalogEntry,
+  type CommunityThemeContributionIssue,
   type DownloadedCommunityTheme,
 } from '../communityThemes'
 import type { StorageLocationMode, SyncStatusState } from '../storage/storageContracts'
@@ -274,6 +281,7 @@ interface SettingsModalProps {
   readonly onCaptureStateChange?: (capturing: boolean) => void
   readonly onNotify?: (message: string) => void
   readonly onOpenShortcutsReference?: () => void
+  readonly onOpenUserGuide?: (topic?: UserGuideTopicId) => void
   readonly requestedTab?: { readonly tab: SettingsTab; readonly nonce: number } | null
   readonly onClose: () => void
 }
@@ -318,6 +326,7 @@ export function SettingsModal({
   onCaptureStateChange,
   onNotify,
   onOpenShortcutsReference,
+  onOpenUserGuide,
   requestedTab = null,
   onClose,
 }: SettingsModalProps) {
@@ -336,6 +345,15 @@ export function SettingsModal({
   const [downloadingThemeId, setDownloadingThemeId] = useState<string | null>(null)
   const [communityThemeQuery, setCommunityThemeQuery] = useState('')
   const [communityThemeStatus, setCommunityThemeStatus] = useState<string | null>(null)
+  const [contributeOpen, setContributeOpen] = useState(false)
+  const [contribName, setContribName] = useState('My Custom Theme')
+  const [contribId, setContribId] = useState('')
+  const [contribAuthor, setContribAuthor] = useState('')
+  const [contribVersion, setContribVersion] = useState('1.0.0')
+  const [contribDescription, setContribDescription] = useState('')
+  const [contribIncludeIcons, setContribIncludeIcons] = useState(true)
+  const [contribIncludeFont, setContribIncludeFont] = useState(true)
+  const [contribStatus, setContribStatus] = useState<string | null>(null)
   const [catalogRefreshNonce, setCatalogRefreshNonce] = useState(0)
   const lastFetchedNonceRef = useRef<number | null>(null)
   const dialogRef = useRef<HTMLDivElement | null>(null)
@@ -485,6 +503,7 @@ export function SettingsModal({
   }
 
   const customAssetsExpanded = customAssetsOpen || isSearching
+  const contributeExpanded = contributeOpen || isSearching
 
   const renderLanguageAndThemeSection = (scopeLabel: string) => (
     <section className="studio-section" data-testid="settings-section-app" key="appearance-theme">
@@ -939,6 +958,317 @@ export function SettingsModal({
               )}
             </div>
             <p className="panel-note">{t('settings.communityThemes.note')}</p>
+            {(() => {
+              const activeColors = resolveThemeColors(prefs.theme, prefs.customThemeColors)
+              const contribIconCount = Object.keys(customIcons).length
+              const hasCustomFont = customUiFont !== null && customUiFont !== undefined
+              const buildContribInput = () => ({
+                name: contribName,
+                id: contribId,
+                author: contribAuthor,
+                version: contribVersion,
+                description: contribDescription,
+                colors: activeColors,
+                customIcons,
+                customUiFont,
+                includeIcons: contribIncludeIcons && contribIconCount > 0,
+                includeFont: contribIncludeFont && hasCustomFont,
+              })
+              const contribPreflight = validateCommunityThemeContribution(buildContribInput())
+              const contribAssetParts = [t('settings.communityThemes.assetColors')]
+              if (contribPreflight.iconCount > 0) {
+                contribAssetParts.push(t('settings.communityThemes.assetIcons'))
+              }
+              if (contribPreflight.hasFont) {
+                contribAssetParts.push(t('settings.communityThemes.assetFont'))
+              }
+              const issueLabel = (issue: CommunityThemeContributionIssue): string => {
+                switch (issue) {
+                  case 'missingName':
+                    return t('settings.communityThemes.contributeIssueName')
+                  case 'invalidId':
+                    return t('settings.communityThemes.contributeIssueId')
+                  case 'missingAuthor':
+                    return t('settings.communityThemes.contributeIssueAuthor')
+                  case 'invalidVersion':
+                    return t('settings.communityThemes.contributeIssueVersion')
+                  case 'archiveTooLarge':
+                    return t('settings.communityThemes.contributeIssueLarge')
+                  case 'invalidColors':
+                    return t('settings.theme')
+                }
+              }
+              const mailtoHref = buildCommunityThemeSubmissionMailto(contribPreflight)
+              const schemeLabel =
+                contribPreflight.colorScheme === 'dark'
+                  ? t('settings.communityThemes.schemeDark')
+                  : t('settings.communityThemes.schemeLight')
+              return (
+                <DisclosureGroup
+                  label={t('settings.communityThemes.contributeToggle')}
+                  expanded={contributeExpanded}
+                  onToggle={() => setContributeOpen((o) => !o)}
+                  toggleTestId="community-theme-contribute-toggle"
+                  panelTestId="community-theme-contribute-panel"
+                >
+                  <p className="panel-note">{t('settings.communityThemes.contributeNote')}</p>
+                  <div className="contribute-theme-preview">
+                    <div className="community-theme-swatches" aria-hidden="true">
+                      {(
+                        [
+                          activeColors.bg,
+                          activeColors.panel,
+                          activeColors.accent,
+                          activeColors.text,
+                        ] as const
+                      ).map((hex, index) => (
+                        <span
+                          key={`contrib-sw-${index}`}
+                          className="community-theme-swatch"
+                          style={{ backgroundColor: hex }}
+                        />
+                      ))}
+                    </div>
+                    <span className="contribute-theme-scheme">{schemeLabel}</span>
+                  </div>
+                  <div className="contribute-theme-grid">
+                    <label className="contribute-theme-field">
+                      <span>{t('settings.communityThemes.contributeName')}</span>
+                      <input
+                        type="text"
+                        data-testid="contribute-theme-name"
+                        value={contribName}
+                        maxLength={64}
+                        onChange={(e) => {
+                          setContribName(e.target.value)
+                          setContribStatus(null)
+                        }}
+                      />
+                    </label>
+                    <label className="contribute-theme-field">
+                      <span>{t('settings.communityThemes.contributeId')}</span>
+                      <input
+                        type="text"
+                        data-testid="contribute-theme-id"
+                        placeholder={sanitizeCommunityThemeId(contribName) ?? 'my-custom-theme'}
+                        value={contribId}
+                        maxLength={48}
+                        onChange={(e) => {
+                          setContribId(e.target.value)
+                          setContribStatus(null)
+                        }}
+                      />
+                    </label>
+                    <label className="contribute-theme-field">
+                      <span>{t('settings.communityThemes.contributeAuthor')}</span>
+                      <input
+                        type="text"
+                        data-testid="contribute-theme-author"
+                        value={contribAuthor}
+                        maxLength={48}
+                        placeholder="Artist / @handle"
+                        onChange={(e) => {
+                          setContribAuthor(e.target.value)
+                          setContribStatus(null)
+                        }}
+                      />
+                    </label>
+                    <label className="contribute-theme-field">
+                      <span>{t('settings.communityThemes.contributeVersion')}</span>
+                      <input
+                        type="text"
+                        data-testid="contribute-theme-version"
+                        value={contribVersion}
+                        maxLength={24}
+                        placeholder="1.0.0"
+                        onChange={(e) => {
+                          setContribVersion(e.target.value)
+                          setContribStatus(null)
+                        }}
+                      />
+                    </label>
+                    <label className="contribute-theme-field contribute-theme-field-wide">
+                      <span>{t('settings.communityThemes.contributeDesc')}</span>
+                      <input
+                        type="text"
+                        data-testid="contribute-theme-description"
+                        value={contribDescription}
+                        maxLength={180}
+                        onChange={(e) => {
+                          setContribDescription(e.target.value)
+                          setContribStatus(null)
+                        }}
+                      />
+                    </label>
+                  </div>
+                  <div className="contribute-theme-assets">
+                    <label className="contribute-theme-check">
+                      <input
+                        type="checkbox"
+                        data-testid="contribute-theme-include-icons"
+                        checked={contribIncludeIcons && contribIconCount > 0}
+                        disabled={contribIconCount === 0}
+                        onChange={(e) => {
+                          setContribIncludeIcons(e.target.checked)
+                          setContribStatus(null)
+                        }}
+                      />
+                      <span>
+                        {t('settings.communityThemes.contributeIncludeIcons', {
+                          count: contribIconCount,
+                        })}
+                      </span>
+                    </label>
+                    <label className="contribute-theme-check">
+                      <input
+                        type="checkbox"
+                        data-testid="contribute-theme-include-font"
+                        checked={contribIncludeFont && hasCustomFont}
+                        disabled={!hasCustomFont}
+                        onChange={(e) => {
+                          setContribIncludeFont(e.target.checked)
+                          setContribStatus(null)
+                        }}
+                      />
+                      <span>
+                        {t('settings.communityThemes.contributeIncludeFont', {
+                          name: hasCustomFont
+                            ? customUiFont.fileName
+                            : t('settings.communityThemes.contributeNoFont'),
+                        })}
+                      </span>
+                    </label>
+                  </div>
+                  <p
+                    className={`contribute-theme-preflight ${contribPreflight.ready ? 'ready' : 'warn'}`}
+                    data-testid="contribute-theme-preflight"
+                  >
+                    {contribPreflight.ready && contribPreflight.sanitizedId
+                      ? t('settings.communityThemes.contributeReady', {
+                          id: contribPreflight.sanitizedId,
+                          scheme: schemeLabel,
+                          assets: contribAssetParts.join(', '),
+                        })
+                      : t('settings.communityThemes.contributeFixFields', {
+                          issues: contribPreflight.issues.map(issueLabel).join(', '),
+                        })}
+                  </p>
+                  {contribStatus !== null ? (
+                    <p className="panel-note" data-testid="contribute-theme-status">
+                      {contribStatus}
+                    </p>
+                  ) : null}
+                  <div className="contribute-theme-actions">
+                    <button
+                      type="button"
+                      className="mini-button button-accent"
+                      data-testid="contribute-theme-download-zip"
+                      disabled={!contribPreflight.ready}
+                      onClick={() => {
+                        const built = buildCommunityThemeContributionArchive(buildContribInput())
+                        downloadBlob(
+                          new Blob([new Uint8Array(built.zipBytes)], { type: 'application/zip' }),
+                          built.fileName,
+                        )
+                        const msg = t('settings.communityThemes.contributePackagedToast', {
+                          file: built.fileName,
+                        })
+                        setContribStatus(msg)
+                        onNotify?.(msg)
+                      }}
+                    >
+                      {t('settings.communityThemes.contributeDownloadZip')}
+                    </button>
+                    <button
+                      type="button"
+                      className="mini-button"
+                      data-testid="contribute-theme-save-local"
+                      disabled={!contribPreflight.ready}
+                      onClick={() => {
+                        const built = buildCommunityThemeContributionArchive(buildContribInput())
+                        onUpdateDownloadedThemes?.(
+                          upsertDownloadedTheme(downloadedThemes, built.theme),
+                        )
+                        const msg = t('settings.communityThemes.contributeSavedLocalToast', {
+                          name: built.theme.name,
+                        })
+                        setContribStatus(msg)
+                        onNotify?.(msg)
+                      }}
+                    >
+                      {t('settings.communityThemes.contributeSaveLocal')}
+                    </button>
+                    <button
+                      type="button"
+                      className="mini-button"
+                      data-testid="contribute-theme-copy-json"
+                      disabled={!contribPreflight.ready}
+                      onClick={() => {
+                        const built = buildCommunityThemeContributionArchive(buildContribInput())
+                        const jsonText = JSON.stringify(built.manifest, null, 2)
+                        void (async () => {
+                          try {
+                            if (!navigator.clipboard?.writeText) {
+                              throw new Error('Clipboard unavailable')
+                            }
+                            await navigator.clipboard.writeText(jsonText)
+                            const msg = t('settings.communityThemes.contributeCopiedJson')
+                            setContribStatus(msg)
+                            onNotify?.(msg)
+                          } catch {
+                            const msg = t('settings.communityThemes.contributeCopyFailed')
+                            setContribStatus(msg)
+                            onNotify?.(msg)
+                          }
+                        })()
+                      }}
+                    >
+                      {t('settings.communityThemes.contributeCopyJson')}
+                    </button>
+                  </div>
+                  <div
+                    className="contribute-theme-channels"
+                    data-testid="contribute-theme-channels"
+                  >
+                    <strong className="contribute-theme-channels-title">
+                      {t('settings.communityThemes.contributeChannelsTitle')}
+                    </strong>
+                    <code className="contribute-theme-tree">
+                      {`${contribPreflight.sanitizedId ?? 'my-theme'}/{theme.json, colors.json, images/, font/, README.md}`}
+                    </code>
+                    <p className="panel-note">
+                      {t('settings.communityThemes.contributeChannelsHint')}
+                    </p>
+                    <div className="contribute-theme-links">
+                      <button
+                        type="button"
+                        className="mini-button"
+                        data-testid="contribute-theme-spec-link"
+                        onClick={() => onOpenUserGuide?.('themes')}
+                      >
+                        {t('settings.communityThemes.contributeLinkSpec')}
+                      </button>
+                      <a
+                        className="mini-button"
+                        href={mailtoHref}
+                        data-testid="contribute-theme-email-link"
+                      >
+                        {t('settings.communityThemes.contributeLinkEmail')}
+                      </a>
+                      <a
+                        className="mini-button"
+                        href={COMMUNITY_THEME_PORTAL_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        data-testid="contribute-theme-community-link"
+                      >
+                        {t('settings.communityThemes.contributeLinkCommunity')}
+                      </a>
+                    </div>
+                  </div>
+                </DisclosureGroup>
+              )
+            })()}
           </div>
         )
       })()}
@@ -1366,6 +1696,47 @@ export function SettingsModal({
           {t('settings.indicesZero')}
         </label>
         <p className="settings-desc">{t('settings.desc.indicesZero')}</p>
+      </div>
+      <div className="user-guide-block" data-testid="settings-user-guide-block">
+        <div className="user-guide-head">
+          <div className="user-guide-copy">
+            <span className="user-guide-title">{t('settings.userGuide.title')}</span>
+            <p className="settings-desc">{t('settings.userGuide.desc')}</p>
+          </div>
+          <div className="user-guide-actions">
+            <button
+              type="button"
+              className="mini-button button-accent"
+              data-testid="settings-user-guide-link"
+              onClick={() => onOpenUserGuide?.('tools')}
+            >
+              {t('settings.userGuide.open')}
+            </button>
+            {onOpenShortcutsReference !== undefined ? (
+              <button
+                type="button"
+                className="mini-button"
+                data-testid="settings-user-guide-shortcuts"
+                onClick={onOpenShortcutsReference}
+              >
+                {t('settings.userGuide.shortcutsBtn')}
+              </button>
+            ) : null}
+          </div>
+        </div>
+        <div className="user-guide-topics" data-testid="settings-user-guide-topics">
+          {USER_GUIDE_TOPICS.map((topic) => (
+            <button
+              key={topic.id}
+              type="button"
+              className="user-guide-topic-link"
+              data-testid={`settings-user-guide-topic-${topic.id}`}
+              onClick={() => onOpenUserGuide?.(topic.id)}
+            >
+              {t(topic.labelKey)}
+            </button>
+          ))}
+        </div>
       </div>
     </section>
   )
@@ -2775,6 +3146,14 @@ export function SettingsModal({
           t('settings.theme.custom'),
           t('settings.theme.colorNote'),
           t('settings.communityThemes'),
+          t('settings.communityThemes.contributeToggle'),
+          t('settings.communityThemes.contributeChannelsTitle'),
+          t('settings.communityThemes.contributeDownloadZip'),
+          t('settings.communityThemes.contributeLinkCommunity'),
+          t('settings.communityThemes.contributeLinkEmail'),
+          t('settings.communityThemes.contributeLinkSpec'),
+          'contribute',
+          'pxlb community',
         ]),
       render: renderLanguageAndThemeSection,
     },
@@ -2804,6 +3183,15 @@ export function SettingsModal({
           t('settings.showToasts'),
           t('settings.indicesZero'),
           t('settings.desc.indicesZero'),
+          t('settings.userGuide.title'),
+          t('settings.userGuide.desc'),
+          t('settings.userGuide.open'),
+          t('settings.userGuide.shortcutsBtn'),
+          t('settings.userGuide.topicShortcuts'),
+          t('settings.userGuide.topicWorkflows3d'),
+          'documentation',
+          'user guide',
+          'help',
         ]),
       render: renderInterfaceComfortSection,
     },

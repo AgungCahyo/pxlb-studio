@@ -287,7 +287,7 @@ export const EXTRA_FR: Record<ExtraMessageId, string> = {
   'export.pxlbBackupTitle': 'Sauvegarde Studio JSON (.pxlb.json)',
   'export.pxlbBackupDesc': 'Instantané lisible conservant calques, palette et tuiles.',
   'export.downloadPxlb': 'Télécharger .pxlb.json',
-  'export.pxTitle': 'Binaire natif Pixquare (.px)',
+  'export.pxTitle': 'Binaire Pixquare (.px)',
   'export.pxDesc': 'Format binaire fidèle compatible avec Pixquare et sauvegardes.',
   'export.downloadPx': 'Télécharger .px',
   'export.aseTitle': 'Projet Aseprite (.aseprite)',

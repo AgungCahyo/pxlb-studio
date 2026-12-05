@@ -1797,7 +1797,7 @@ export function useStorageAndFileSync({
             suggestedName: exportFilename(documentModel.meta.title, 'px'),
             types: [
               {
-                description: 'Pixquare Native (.px)',
+                description: 'Pixquare (.px)',
                 accept: { 'application/octet-stream': ['.px'] },
               },
               {

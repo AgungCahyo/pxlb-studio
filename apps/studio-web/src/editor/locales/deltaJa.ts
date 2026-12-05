@@ -189,7 +189,7 @@ export const DELTA_JA: Record<DeltaMessageId, string> = {
   'export.extra.importProjectBtn': '.pxlb.json / .px / .aseprite / .psd を読み込む...',
 
   // GalleryOverlay extras
-  'gallery.extra.windowAria': 'Pixquare ギャラリー',
+  'gallery.extra.windowAria': 'PXLB ギャラリー',
   'gallery.extra.breadcrumbsAria': 'ギャラリーフォルダ移動',
   'gallery.extra.folderUpTitle': '上の階層へ移動、または項目をドロップして外へ移動',
   'gallery.extra.folderUpLabel': '.. 上へ',
@@ -1206,4 +1206,85 @@ export const DELTA_JA: Record<DeltaMessageId, string> = {
   'three.char.hidePaperTip': '単色背景を検出しました — 下部バーの「下地を隠す」でキャラクターのみ表示できます。',
   'export.three.usingProjectSettings': '現在の3Dシーンのスタイル・マテリアル設定を使用中',
   'export.three.overrideToggle': 'この書き出し専用の3D設定を上書きする',
+
+  // UIW-THM-007 Community theme contribution workflow
+  'settings.communityThemes.contributeToggle': 'テーマをパッケージ化して投稿する',
+  'settings.communityThemes.contributeNote':
+    '現在のテーマカラーと任意のカスタムアイコン・.ttf UIフォントを共有可能な .zip バンドルにまとめます。',
+  'settings.communityThemes.contributeName': 'テーマ名',
+  'settings.communityThemes.contributeId': 'テーマIDスラッグ',
+  'settings.communityThemes.contributeAuthor': '作者',
+  'settings.communityThemes.contributeVersion': 'バージョン',
+  'settings.communityThemes.contributeDesc': '説明',
+  'settings.communityThemes.contributeIncludeIcons': 'カスタムアイコンパックを含める ({count}個)',
+  'settings.communityThemes.contributeIncludeFont': 'カスタムUIフォントを含める ({name})',
+  'settings.communityThemes.contributeNoFont': '未読み込み',
+  'settings.communityThemes.contributeReady': 'パッケージ準備完了: "{id}" ({scheme} · {assets})',
+  'settings.communityThemes.contributeFixFields': '書き出し前の必須項目: {issues}',
+  'settings.communityThemes.contributeIssueName': 'テーマ名',
+  'settings.communityThemes.contributeIssueId': '有効なテーマID',
+  'settings.communityThemes.contributeIssueAuthor': '作者',
+  'settings.communityThemes.contributeIssueVersion': 'バージョン (例: 1.0.0)',
+  'settings.communityThemes.contributeIssueLarge': 'バンドルが8 MBの上限を超えています',
+  'settings.communityThemes.contributeDownloadZip': '.zip バンドルをダウンロード',
+  'settings.communityThemes.contributeSaveLocal': 'ダウンロード済みに保存',
+  'settings.communityThemes.contributeCopyJson': 'theme.json をコピー',
+  'settings.communityThemes.contributePackagedToast': 'テーマバンドル "{file}" をパッケージ化しました',
+  'settings.communityThemes.contributeSavedLocalToast': '"{name}" をダウンロード済みテーマに保存しました',
+  'settings.communityThemes.contributeCopiedJson': 'theme.json マニフェストをクリップボードにコピーしました',
+  'settings.communityThemes.contributeCopyFailed':
+    'クリップボードを利用できません — 代わりに .zip バンドルをダウンロードしてください。',
+  'settings.communityThemes.contributeChannelsTitle': 'コミュニティに投稿',
+  'settings.communityThemes.contributeChannelsHint':
+    '上記の構成でテーマをパッケージ化し、メールで .zip バンドルを送信するか PXLB コミュニティで共有してください。',
+  'settings.communityThemes.contributeLinkSpec': '構成ガイド',
+  'settings.communityThemes.contributeLinkEmail': 'メール送信',
+  'settings.communityThemes.contributeLinkCommunity': 'PXLB コミュニティ',
+
+  // UIW-LOC-002 In-app User Guide
+  'settings.userGuide.title': 'ユーザーガイド',
+  'settings.userGuide.desc':
+    'ツール、ジェスチャー、タイムライン、パレット、書き出し、テーマ、ショートカットの PXLB Studio 内蔵ガイドを開きます。',
+  'settings.userGuide.open': 'ガイドを開く',
+  'settings.userGuide.shortcutsBtn': 'キーボードショートカット',
+  'settings.userGuide.topicTools': 'ツール',
+  'settings.userGuide.topicGestures': 'ジェスチャー',
+  'settings.userGuide.topicTimeline': 'タイムライン・レイヤー',
+  'settings.userGuide.topicPalette': 'パレット',
+  'settings.userGuide.topicExport': '書き出し・ファイル',
+  'settings.userGuide.topicThemes': 'テーマ',
+  'settings.userGuide.topicShortcuts': 'キーボードショートカット',
+  'settings.userGuide.topicWorkflows3d': '2D & 3D ワークフロー',
+  'userGuide.modal.aria': 'PXLB Studio ユーザーガイド',
+  'userGuide.modal.title': 'PXLB Studio ユーザーガイド',
+  'userGuide.modal.subtitle': '2D ピクセルアート制作、ツール、書き出しの内蔵リファレンス。',
+  'userGuide.modal.close': 'ユーザーガイドを閉じる',
+  'userGuide.modal.searchAria': 'ユーザーガイドを検索',
+  'userGuide.modal.searchPlaceholder': 'ツール、ジェスチャー、書き出し、ショートカットを検索...',
+  'userGuide.modal.navAria': 'ガイドのトピック',
+  'userGuide.modal.noMatch': '「{query}」に一致するトピックはありません',
+  'userGuide.topic.tools.summary':
+    'ブラシ、直線、図形、選択、塗りつぶし、ゆがみ、色調補正ツール。',
+  'userGuide.topic.gestures.summary':
+    'マルチタッチ操作、スタイラス筆圧カーブ、ジェスチャーパッド、ハンディジョイスティック。',
+  'userGuide.topic.timeline.summary':
+    'レイヤー構造、合成モード、タイルマップ、参照レイヤー、フレーム、オニオンスキン。',
+  'userGuide.topic.palette.summary':
+    'インデックス256色とRGBAモード、カラーピッカー、Lospec読み込み、カラーランプ。',
+  'userGuide.topic.export.summary':
+    'PNG、APNG、GIF、MOV、スプライトシート、.pxlb プロジェクト、.px/.aseprite/.psd、バックアップ。',
+  'userGuide.topic.themes.summary':
+    'テーマプリセット、12色トークン、カスタムアイコン、UIフォント、.zip テーマバンドル。',
+  'userGuide.topic.shortcuts.summary':
+    '既定のキーボード割り当て、カスタマイズ、ショートカット一覧への素早いアクセス。',
+  'userGuide.topic.workflows3d.summary':
+    '2D キャンバス制作と任意のライブ 3D プレビュー・.glb メッシュ書き出し。',
+  'userGuide.topic.workflows3d.statusEnabled':
+    'このスタジオ環境ではオプションの 3D ビューが有効です（上部バーから 2D / 分割 / 3D を切り替えできます）。',
+  'userGuide.topic.workflows3d.statusHidden':
+    'このビルドではオプションの 3D ビューが無効です。PXLB Studio は純粋な 2D モードで動作します。',
+  'userGuide.article.where': 'メニュー場所',
+  'userGuide.article.workflow': 'ワークフロー',
+  'userGuide.article.tip': 'ヒント',
+  'userGuide.article.sectionsAria': 'セクションへのジャンプ',
 }
