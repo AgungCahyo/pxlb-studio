@@ -35,10 +35,8 @@ const PXLB_DRIVE_FOLDER_NAME = 'PXLB Studio'
 const DRIVE_FILE_MIME = 'application/json'
 export const DRIVE_SESSION_HINT_KEY = 'pxlb.studio.driveSession.v1'
 const DRIVE_BROADCAST_CHANNEL = 'pxlb-drive-auth-sync'
-const GIS_SCRIPT_URL = 'https://accounts.google.com/gsi/client'
 const TOKEN_EXPIRY_SKEW_MS = 60_000
 const DEFAULT_TOKEN_TTL_MS = 55 * 60_000
-const GIS_SILENT_TIMEOUT_MS = 6_500
 
 export interface DriveAuthUserSummary {
   readonly uid: string
@@ -79,33 +77,6 @@ export interface DriveAuthOverride {
   } | null>
 }
 
-interface GisTokenResponse {
-  readonly access_token?: string
-  readonly expires_in?: number | string
-  readonly scope?: string
-  readonly error?: string
-  readonly error_description?: string
-}
-
-interface GisErrorCallbackPayload {
-  readonly type?: string
-}
-
-interface GisTokenClient {
-  requestAccessToken: (overrideConfig?: { prompt?: string; hint?: string }) => void
-}
-
-interface GoogleIdentityOAuth2Api {
-  initTokenClient: (config: {
-    client_id: string
-    scope: string
-    hint?: string
-    prompt?: string
-    callback: (response: GisTokenResponse) => void
-    error_callback?: (err: GisErrorCallbackPayload) => void
-  }) => GisTokenClient
-}
-
 interface DriveSessionHint {
   readonly uid: string
   readonly connectedAt: string
@@ -129,11 +100,6 @@ declare global {
   interface Window {
     __pxlbDriveAdapterOverride?: ProjectStorageAdapter | null
     __pxlbDriveAuthOverride?: DriveAuthOverride | null
-    google?: {
-      accounts?: {
-        oauth2?: GoogleIdentityOAuth2Api
-      }
-    }
   }
 }
 
@@ -158,7 +124,6 @@ export class DriveApiError extends Error {
 let firebaseAppInstance: FirebaseApp | null = null
 let firebaseAuthInstance: Auth | null = null
 let persistenceInitPromise: Promise<void> | null = null
-let persistenceInitialized = false
 let isSigningIn = false
 
 // Strict workspace-integration security requirement: OAuth access token is kept ONLY in JS memory.
@@ -167,13 +132,6 @@ let cachedTokenExpiresAt = 0
 let cachedTokenUid: string | null = null
 let cachedAppFolderId: string | null = null
 let inFlightAppFolderPromise: Promise<string> | null = null
-let inFlightSilentRefreshPromise: Promise<{
-  readonly ok: boolean
-  readonly token: string | null
-  readonly state: DriveConnectionState
-  readonly reason?: string
-}> | null = null
-let gisScriptLoadPromise: Promise<boolean> | null = null
 let lastActiveUid: string | null = null
 let currentAuthState: DriveConnectionState = 'not-connected'
 
@@ -192,12 +150,6 @@ const resolvedFirebaseConfig = {
     (import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID as string | undefined) ||
     firebaseConfig.messagingSenderId,
   appId: (import.meta.env.VITE_FIREBASE_APP_ID as string | undefined) || firebaseConfig.appId,
-}
-
-function resolveOAuthClientId(): string {
-  const envClientId = import.meta.env.VITE_GOOGLE_OAUTH_CLIENT_ID as string | undefined
-  const cfgClientId = (firebaseConfig as { oAuthClientId?: string }).oAuthClientId
-  return envClientId || cfgClientId || ''
 }
 
 function readDriveSessionHint(): DriveSessionHint | null {
@@ -297,9 +249,6 @@ function getDriveAuthResources(): { readonly auth: Auth } {
       .catch(() => setPersistence(firebaseAuthInstance!, browserSessionPersistence))
       .catch(() => setPersistence(firebaseAuthInstance!, inMemoryPersistence))
       .catch(() => undefined)
-      .finally(() => {
-        persistenceInitialized = true
-      })
   }
   return { auth: firebaseAuthInstance }
 }
@@ -326,75 +275,6 @@ function createGoogleDriveProvider(options?: {
     provider.setCustomParameters(params)
   }
   return provider
-}
-
-async function ensureGisScriptLoaded(): Promise<boolean> {
-  if (typeof window === 'undefined' || typeof document === 'undefined') return false
-  if (window.google?.accounts?.oauth2?.initTokenClient !== undefined) return true
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) return false
-  if (gisScriptLoadPromise !== null) return gisScriptLoadPromise
-
-  gisScriptLoadPromise = new Promise<boolean>((resolve) => {
-    const existing = document.querySelector<HTMLScriptElement>(
-      `script[src="${GIS_SCRIPT_URL}"]`,
-    )
-    if (existing !== null) {
-      if (window.google?.accounts?.oauth2?.initTokenClient !== undefined) {
-        resolve(true)
-        return
-      }
-      const timer = window.setTimeout(() => resolve(false), 5000)
-      existing.addEventListener(
-        'load',
-        () => {
-          window.clearTimeout(timer)
-          resolve(window.google?.accounts?.oauth2?.initTokenClient !== undefined)
-        },
-        { once: true },
-      )
-      existing.addEventListener(
-        'error',
-        () => {
-          window.clearTimeout(timer)
-          resolve(false)
-        },
-        { once: true },
-      )
-      return
-    }
-
-    const script = document.createElement('script')
-    script.src = GIS_SCRIPT_URL
-    script.async = true
-    script.defer = true
-    const timer = window.setTimeout(() => {
-      resolve(window.google?.accounts?.oauth2?.initTokenClient !== undefined)
-    }, 5000)
-    script.onload = () => {
-      window.clearTimeout(timer)
-      resolve(window.google?.accounts?.oauth2?.initTokenClient !== undefined)
-    }
-    script.onerror = () => {
-      window.clearTimeout(timer)
-      resolve(false)
-    }
-    document.head.appendChild(script)
-  }).finally(() => {
-    if (window.google?.accounts?.oauth2?.initTokenClient === undefined) {
-      gisScriptLoadPromise = null
-    }
-  })
-
-  return gisScriptLoadPromise
-}
-
-function scopeIncludesDriveFile(scopeStr: string | undefined): boolean {
-  if (!scopeStr) return true
-  const scopes = scopeStr.split(/\s+/)
-  return (
-    scopes.includes('https://www.googleapis.com/auth/drive.file') ||
-    scopes.includes('https://www.googleapis.com/auth/drive')
-  )
 }
 
 export async function refreshDriveTokenSilently(userSummary?: DriveAuthUserSummary | null): Promise<{
@@ -465,157 +345,20 @@ export async function refreshDriveTokenSilently(userSummary?: DriveAuthUserSumma
     return { ok: true, token: cachedAccessToken, state: 'connected' }
   }
 
-  if (inFlightSilentRefreshPromise !== null) {
-    return inFlightSilentRefreshPromise
+  // Google Identity Services oauth2.initTokenClient().requestAccessToken() always opens a popup
+  // via window.open (even with prompt: ''). Calling it outside a synchronous user gesture causes
+  // browser popup-blocker errors. Keep tokens strictly in memory and transition cleanly to
+  // auth-expired so the user can reconnect with one click.
+  const preservedState: DriveConnectionState =
+    currentAuthState === 'permission-required' || currentAuthState === 'access-denied'
+      ? currentAuthState
+      : 'auth-expired'
+  return {
+    ok: false,
+    token: null,
+    state: preservedState,
+    reason: 'interaction_required',
   }
-
-  const clientId = resolveOAuthClientId()
-  if (!clientId) {
-    return { ok: false, token: null, state: 'auth-expired', reason: 'missing_oauth_client_id' }
-  }
-
-  inFlightSilentRefreshPromise = (async () => {
-    const gisLoaded = await ensureGisScriptLoaded()
-    const oauth2 = typeof window !== 'undefined' ? window.google?.accounts?.oauth2 : undefined
-    if (!gisLoaded || oauth2?.initTokenClient === undefined) {
-      const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false
-      return {
-        ok: false,
-        token: null,
-        state: isOffline ? 'temporarily-unavailable' : 'auth-expired',
-        reason: isOffline ? 'network_unavailable' : 'gis_unavailable',
-      } as const
-    }
-
-    return new Promise<{
-      readonly ok: boolean
-      readonly token: string | null
-      readonly state: DriveConnectionState
-      readonly reason?: string
-    }>((resolve) => {
-      let settled = false
-      const timer = window.setTimeout(() => {
-        if (settled) return
-        settled = true
-        const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false
-        resolve({
-          ok: false,
-          token: null,
-          state: isOffline ? 'temporarily-unavailable' : 'auth-expired',
-          reason: isOffline ? 'network_unavailable' : 'silent_timeout',
-        })
-      }, GIS_SILENT_TIMEOUT_MS)
-
-      const finish = (result: {
-        readonly ok: boolean
-        readonly token: string | null
-        readonly state: DriveConnectionState
-        readonly reason?: string
-      }) => {
-        if (settled) return
-        settled = true
-        window.clearTimeout(timer)
-        resolve(result)
-      }
-
-      try {
-        const client = oauth2.initTokenClient({
-          client_id: clientId,
-          scope: DRIVE_SCOPES.join(' '),
-          ...(activeUser.email ? { hint: activeUser.email } : {}),
-          prompt: '',
-          callback: (resp: GisTokenResponse) => {
-            if (resp.error) {
-              if (
-                resp.error === 'consent_required' ||
-                resp.error === 'access_denied' ||
-                resp.error === 'admin_policy_enforced'
-              ) {
-                setInMemoryToken(null, null)
-                finish({
-                  ok: false,
-                  token: null,
-                  state: 'permission-required',
-                  reason: resp.error,
-                })
-                return
-              }
-              setInMemoryToken(null, null)
-              finish({
-                ok: false,
-                token: null,
-                state: 'auth-expired',
-                reason: resp.error,
-              })
-              return
-            }
-
-            if (!resp.access_token) {
-              setInMemoryToken(null, null)
-              finish({
-                ok: false,
-                token: null,
-                state: 'auth-expired',
-                reason: 'empty_access_token',
-              })
-              return
-            }
-
-            if (!scopeIncludesDriveFile(resp.scope)) {
-              setInMemoryToken(null, null)
-              finish({
-                ok: false,
-                token: null,
-                state: 'permission-required',
-                reason: 'insufficient_scope',
-              })
-              return
-            }
-
-            const expiresInSec =
-              typeof resp.expires_in === 'number'
-                ? resp.expires_in
-                : typeof resp.expires_in === 'string'
-                  ? Number(resp.expires_in)
-                  : undefined
-            setInMemoryToken(resp.access_token, activeUser.uid, expiresInSec)
-            finish({
-              ok: true,
-              token: resp.access_token,
-              state: 'connected',
-            })
-          },
-          error_callback: (err: GisErrorCallbackPayload) => {
-            setInMemoryToken(null, null)
-            const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false
-            finish({
-              ok: false,
-              token: null,
-              state: isOffline ? 'temporarily-unavailable' : 'auth-expired',
-              reason: isOffline ? 'network_unavailable' : err?.type || 'silent_error',
-            })
-          },
-        })
-        client.requestAccessToken({
-          prompt: '',
-          ...(activeUser.email ? { hint: activeUser.email } : {}),
-        })
-      } catch {
-        setInMemoryToken(null, null)
-        const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false
-        finish({
-          ok: false,
-          token: null,
-          state: isOffline ? 'temporarily-unavailable' : 'auth-expired',
-          reason: isOffline ? 'network_unavailable' : 'gis_exception',
-        })
-      }
-    })
-  })().finally(() => {
-    inFlightSilentRefreshPromise = null
-  })
-
-  return inFlightSilentRefreshPromise
 }
 
 export function getDriveTestAdapterOverride(): ProjectStorageAdapter | null {
@@ -765,7 +508,6 @@ export function initDriveAuth(
 
   try {
     const { auth } = getDriveAuthResources()
-    void ensureGisScriptLoaded()
     const currentUser = summarizeFirebaseUser(auth.currentUser)
     const previousHint = readDriveSessionHint()
     if (currentUser !== null && hasValidInMemoryDriveToken(currentUser.uid)) {
@@ -1012,9 +754,6 @@ export async function googleDriveSignIn(options?: {
   }
 
   const { auth } = getDriveAuthResources()
-  if (!persistenceInitialized && persistenceInitPromise !== null) {
-    await persistenceInitPromise
-  }
   const currentUser = auth.currentUser
   const knownPrevUid = lastActiveUid ?? readDriveSessionHint()?.uid ?? currentUser?.uid ?? null
   const forceConsent =
@@ -1038,15 +777,12 @@ export async function googleDriveSignIn(options?: {
     }
     lastActiveUid = summary.uid
 
-    let accessToken = credential?.accessToken ?? null
-    if (!accessToken) {
-      const silent = await refreshDriveTokenSilently(summary)
-      accessToken = silent.token
-    }
+    const accessToken = credential?.accessToken ?? null
     if (!accessToken) {
       throw new DriveApiError(
         'permission-required',
         'Google Drive authorization did not grant a file access token.',
+        { reason: 'missing_access_token' },
       )
     }
 
@@ -1149,8 +885,13 @@ export async function getDriveAccessToken(options?: {
     return refreshed.token
   }
 
+  const nextState: DriveConnectionState =
+    (currentAuthState === 'permission-required' || currentAuthState === 'access-denied') &&
+    refreshed.state === 'auth-expired'
+      ? currentAuthState
+      : refreshed.state
   emitAuthSnapshot({
-    state: refreshed.state,
+    state: nextState,
     user: activeUser,
     hasToken: false,
     accountSwitched: false,
@@ -1202,7 +943,6 @@ export function resetDriveSyncStateForTests(): void {
   setInMemoryToken(null, null)
   cachedAppFolderId = null
   inFlightAppFolderPromise = null
-  inFlightSilentRefreshPromise = null
   lastActiveUid = null
   currentAuthState = 'not-connected'
   isSigningIn = false

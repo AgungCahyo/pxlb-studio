@@ -526,3 +526,42 @@ test('rapid local drawing on Drive-backed project never triggers false remote co
   await expectPixel(page, 2, 2, [0, 0, 0, 255])
   await expectPixel(page, 6, 2, [0, 0, 0, 255])
 })
+
+test('startup and reload with stored Drive session hint never trigger GIS popup-blocked errors', async ({
+  page,
+}) => {
+  const consoleMessages: string[] = []
+  page.on('console', (msg) => {
+    consoleMessages.push(msg.text())
+  })
+  page.on('pageerror', (err) => {
+    consoleMessages.push(err.message)
+  })
+
+  await page.addInitScript(() => {
+    window.localStorage.setItem(
+      'pxlb.studio.onboarding.v1',
+      JSON.stringify({ completed: true, storageChoice: 'google-drive', mode: 'guest' }),
+    )
+    window.localStorage.setItem(
+      'pxlb.studio.prefs.v1',
+      JSON.stringify({ storageLocation: 'google-drive' }),
+    )
+    window.localStorage.setItem(
+      'pxlb.studio.driveSession.v1',
+      JSON.stringify({ uid: 'usr-prev-session', connectedAt: new Date().toISOString() }),
+    )
+  })
+
+  await page.goto('/dashboard')
+  await expect(page.getByTestId('studio-dashboard-page')).toBeVisible()
+  await page.waitForTimeout(500)
+
+  const gsiScripts = await page.locator('script[src*="accounts.google.com/gsi/client"]').count()
+  expect(gsiScripts).toBe(0)
+
+  const hasGsiPopupError = consoleMessages.some(
+    (msg) => msg.includes('GSI_LOGGER') || msg.includes('Failed to open popup window'),
+  )
+  expect(hasGsiPopupError).toBe(false)
+})

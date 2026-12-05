@@ -466,4 +466,49 @@ describe('Google Drive Persistence & Authorization Lifecycle (All 12 Scenarios)'
     expect(err403Denied.code).toBe('access-denied')
     expect(err503.code).toBe('temporarily-unavailable')
   })
+
+  it('never invokes GIS initTokenClient or window.open during non-gesture token refresh', async () => {
+    const { refreshDriveTokenSilently } = await import('./integrations/googleDriveSync')
+    let gisCalled = false
+    let openCalled = false
+    const w = window as unknown as {
+      google?: unknown
+      open?: unknown
+    }
+    const prevGoogle = w.google
+    const prevOpen = w.open
+    w.google = {
+      accounts: {
+        oauth2: {
+          initTokenClient: () => {
+            gisCalled = true
+            return { requestAccessToken: () => { gisCalled = true } }
+          },
+        },
+      },
+    }
+    w.open = () => {
+      openCalled = true
+      return null
+    }
+
+    try {
+      const res = await refreshDriveTokenSilently({
+        uid: 'usr-no-popup',
+        email: 'artist@example.com',
+        displayName: 'Pixel Artist',
+      })
+      expect(gisCalled).toBe(false)
+      expect(openCalled).toBe(false)
+      expect(res.ok).toBe(false)
+      expect(res.token).toBeNull()
+      expect(res.state).toBe('auth-expired')
+      expect(res.reason).toBe('interaction_required')
+    } finally {
+      if (prevGoogle === undefined) delete w.google
+      else w.google = prevGoogle
+      if (prevOpen === undefined) delete w.open
+      else w.open = prevOpen
+    }
+  })
 })
