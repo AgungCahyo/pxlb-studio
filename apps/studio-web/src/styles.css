@@ -1174,8 +1174,10 @@ input[type='checkbox']:checked::after {
 
 .settings-body {
   flex: 1;
+  min-width: 0;
   min-height: 0;
   padding: 8px;
+  overflow-x: hidden;
   overflow-y: auto;
 }
 
@@ -1184,6 +1186,8 @@ input[type='checkbox']:checked::after {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  min-width: 0;
+  max-width: 100%;
   padding: 8px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
@@ -1194,7 +1198,9 @@ input[type='checkbox']:checked::after {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  min-width: 0;
   padding-bottom: 4px;
   border-bottom: 1px solid var(--border);
 }
@@ -1511,6 +1517,8 @@ input[type='checkbox']:checked::after {
 
 .settings-group {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: 8px;
 }
 
@@ -1525,15 +1533,23 @@ input[type='checkbox']:checked::after {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  min-width: 0;
   font-size: 11px;
   min-height: 24px;
 }
 
+.select-row > span {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
 .theme-color-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr));
   gap: 5px 8px;
+  min-width: 0;
 }
 
 .theme-color-row {
@@ -1541,6 +1557,7 @@ input[type='checkbox']:checked::after {
   align-items: center;
   justify-content: space-between;
   gap: 6px;
+  min-width: 0;
   font-size: 11px;
   color: var(--text);
 }
@@ -1552,7 +1569,10 @@ input[type='checkbox']:checked::after {
 
 .select-row select,
 .select-row input:not([type='range']):not([type='checkbox']) {
-  width: 120px;
+  width: min(120px, 100%);
+  max-width: 100%;
+  min-width: 0;
+  flex-shrink: 0;
   min-height: 24px;
   padding: 2px 6px;
   background-color: var(--viewport-bg);
@@ -8791,10 +8811,11 @@ input[type='checkbox']:checked::after {
 
 .icon-pack-slots {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(145px, 100%), 1fr));
   gap: 6px;
   max-height: 184px;
   overflow-y: auto;
+  min-width: 0;
   padding: 6px;
   border: 1px solid var(--border);
   border-radius: 4px;
@@ -9873,6 +9894,8 @@ input[type='checkbox']:checked::after {
    ========================================= */
 .bottom-dock-customizer {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: 8px;
   padding: 9px 10px;
   margin: 4px 0;
@@ -9885,7 +9908,9 @@ input[type='checkbox']:checked::after {
 .bottom-dock-customizer-head {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
+  min-width: 0;
 }
 
 .bottom-dock-customizer-title {
@@ -12125,6 +12150,24 @@ input[type='checkbox']:checked::after {
   .three-side-panel {
     max-width: 100%;
     overflow-x: hidden;
+  }
+
+  .studio-section .select-row > select,
+  .studio-section .select-row > input:not([type='range']):not([type='checkbox']),
+  .studio-section .select-row > .numeric-input {
+    width: auto;
+    min-width: 104px;
+    max-width: 100%;
+    min-height: 36px;
+  }
+
+  .studio-section .icon-pack-toolbar .mini-button,
+  .studio-section .settings-inline-actions button {
+    min-height: 36px;
+  }
+
+  .studio-section .icon-pack-slot {
+    flex-wrap: wrap;
   }
 }
 
@@ -14682,6 +14725,11 @@ input[type='checkbox']:checked::after {
   padding-top: 98px;
 }
 
+.workspace.has-volumetric-strip:not(.workspace-mobile) .preview-window {
+  top: 102px;
+  max-height: calc(100% - 126px);
+}
+
 .workspace.has-volumetric-strip:not(.workspace-mobile).view-split .three-preview-pane {
   top: 98px;
 }
@@ -14898,4 +14946,45 @@ input[type='checkbox']:checked::after {
 .vol-sync-status {
   color: var(--text);
 }
+
+.vol-face-tab-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.vol-face-tab-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--accent);
+  flex-shrink: 0;
+}
+
+.vol-cross-view-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.vol-cross-view-canvas,
+.vol-cross-view-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.vol-cross-view-canvas {
+  image-rendering: pixelated;
+  opacity: 0.28;
+}
+
+.vol-cross-view-band {
+  fill: var(--accent);
+  fill-opacity: 0.08;
+}
+
 

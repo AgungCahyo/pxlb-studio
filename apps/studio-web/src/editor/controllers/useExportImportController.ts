@@ -522,12 +522,23 @@ export function useExportImportController({
   ): Promise<void> {
     if (!isThreeDEnabled()) return
     try {
-      const [{ exportAnimatedDocumentToGlb, exportDocumentToGlb }, { projectSettingsToGenerationOptions }] =
-        await Promise.all([
-          import('../three/export3d'),
-          import('../three/geometryBuilder'),
-        ])
+      const [
+        { exportAnimatedDocumentToGlb, exportDocumentToGlb, exportVolumetricDocumentToGlb },
+        { projectSettingsToGenerationOptions },
+      ] = await Promise.all([
+        import('../three/export3d'),
+        import('../three/geometryBuilder'),
+      ])
       const resolved = normalizeProject3DSettings(settingsOverride ?? documentModel.threeD)
+      if (documentModel.volumetric) {
+        const blob = await exportVolumetricDocumentToGlb(documentModel, {
+          roughness: resolved.roughness,
+          metalness: resolved.metalness,
+        })
+        downloadBlob(blob, exportFilename(documentModel.meta.title, 'glb', '-volumetric'))
+        notify(translateActive('msg.exportedGlb'))
+        return
+      }
       const options = projectSettingsToGenerationOptions(resolved, { exportQuality: true })
       const shouldAnimate = Boolean(exportOpts?.animated) && documentModel.frames.length > 1
       const blob = shouldAnimate

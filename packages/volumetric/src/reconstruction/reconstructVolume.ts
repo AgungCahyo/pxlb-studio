@@ -346,10 +346,11 @@ export function reconstructVoxelVolume(
   const totalVoxels = W * H * D
   const threshold = config.alphaThreshold
 
-  // Pass 1: Silhouette intersection occupancy mask
-  // Occupancy rule: a voxel is in the visual hull iff EVERY active face passes alpha >= threshold.
-  // If an axis pair is completely inactive/unpainted, that axis leaves its span unconstrained
-  // rather than collapsing the model to 0 voxels.
+  // Pass 1: Silhouette occupancy mask
+  // - 'visual-hull': strict intersection across EVERY active face.
+  // - 'carve-and-fill': opposite-pair half-space reconciliation per axis (front/back, right/left,
+  //   top/bottom) so asymmetric features drawn on one side are preserved in their half-space while
+  //   single active faces constrain the full span and missing axis pairs stay unconstrained.
   const hullMask = new Uint8Array(totalVoxels)
 
   const front = effectiveFaces.front
@@ -358,27 +359,56 @@ export function reconstructVoxelVolume(
   const left = effectiveFaces.left
   const top = effectiveFaces.top
   const bottom = effectiveFaces.bottom
+  const useHalfSpacePairs = config.algorithm === 'carve-and-fill'
 
   let hullCount = 0
   for (let vy = 0; vy < H; vy += 1) {
     const vSide = H - 1 - vy
+    const dTop = H - 1 - vy
+    const dBottom = vy
     for (let vz = 0; vz < D; vz += 1) {
       const uRight = D - 1 - vz
       const uLeft = vz
       const vTop = vz
       const vBottom = D - 1 - vz
+      const dFront = D - 1 - vz
+      const dBack = vz
       const rowBase = vy * D * W + vz * W
 
       for (let vx = 0; vx < W; vx += 1) {
         const uFront = vx
         const uBack = W - 1 - vx
+        const dRight = W - 1 - vx
+        const dLeft = vx
 
-        if (front.active && (front.rgba[(vSide * W + uFront) * 4 + 3] ?? 0) < threshold) continue
-        if (back.active && (back.rgba[(vSide * W + uBack) * 4 + 3] ?? 0) < threshold) continue
-        if (right.active && (right.rgba[(vSide * D + uRight) * 4 + 3] ?? 0) < threshold) continue
-        if (left.active && (left.rgba[(vSide * D + uLeft) * 4 + 3] ?? 0) < threshold) continue
-        if (top.active && (top.rgba[(vTop * W + vx) * 4 + 3] ?? 0) < threshold) continue
-        if (bottom.active && (bottom.rgba[(vBottom * W + vx) * 4 + 3] ?? 0) < threshold) continue
+        const frontOk = !front.active || (front.rgba[(vSide * W + uFront) * 4 + 3] ?? 0) >= threshold
+        const backOk = !back.active || (back.rgba[(vSide * W + uBack) * 4 + 3] ?? 0) >= threshold
+        const rightOk = !right.active || (right.rgba[(vSide * D + uRight) * 4 + 3] ?? 0) >= threshold
+        const leftOk = !left.active || (left.rgba[(vSide * D + uLeft) * 4 + 3] ?? 0) >= threshold
+        const topOk = !top.active || (top.rgba[(vTop * W + vx) * 4 + 3] ?? 0) >= threshold
+        const bottomOk = !bottom.active || (bottom.rgba[(vBottom * W + vx) * 4 + 3] ?? 0) >= threshold
+
+        if (useHalfSpacePairs) {
+          if (front.active && back.active) {
+            if (dFront < dBack ? !frontOk : dBack < dFront ? !backOk : !(frontOk && backOk)) continue
+          } else if (!frontOk || !backOk) {
+            continue
+          }
+
+          if (right.active && left.active) {
+            if (dRight < dLeft ? !rightOk : dLeft < dRight ? !leftOk : !(rightOk && leftOk)) continue
+          } else if (!rightOk || !leftOk) {
+            continue
+          }
+
+          if (top.active && bottom.active) {
+            if (dTop < dBottom ? !topOk : dBottom < dTop ? !bottomOk : !(topOk && bottomOk)) continue
+          } else if (!topOk || !bottomOk) {
+            continue
+          }
+        } else {
+          if (!frontOk || !backOk || !rightOk || !leftOk || !topOk || !bottomOk) continue
+        }
 
         hullMask[rowBase + vx] = 1
         hullCount += 1

@@ -140,6 +140,7 @@ import {
   disableVolumetricModeOnDocument,
   enableVolumetricModeOnDocument,
 } from './editor/volumetric/faceCanvasBridge'
+import { computeVolumetricCrossViewOverlay } from './editor/volumetric/crossViewOverlay'
 import { SixFaceSwitcherStrip } from './editor/volumetric/components/SixFaceSwitcherStrip'
 
 const TOOL_MESSAGE_IDS: Record<ToolId, MessageId> = {
@@ -334,6 +335,7 @@ export default function App() {
   ])
   const [activeVolumetricFaceId, setActiveVolumetricFaceId] =
     useState<VolumetricFaceId>('front')
+  const [showVolumetricRef, setShowVolumetricRef] = useState(true)
   const activeVolumetricFaceIdRef = useRef(activeVolumetricFaceId)
   activeVolumetricFaceIdRef.current = activeVolumetricFaceId
 
@@ -342,6 +344,14 @@ export default function App() {
       setActiveVolumetricFaceId('front')
     }
   }, [documentModel.id, isVolumetric])
+
+  const volumetricCrossViewOverlay = useMemo(
+    () =>
+      documentModel.volumetric
+        ? computeVolumetricCrossViewOverlay(documentModel, activeVolumetricFaceId)
+        : null,
+    [documentModel, activeVolumetricFaceId],
+  )
 
   const surfaceSnapshot = useMemo(
     () =>
@@ -2738,9 +2748,12 @@ export default function App() {
               activeFaceId={activeVolumetricFaceId}
               activeView={ws.activeView}
               isMobileWorkspace={false}
+              showCrossViewRef={showVolumetricRef}
+              facePaintCounts={volumetricCrossViewOverlay?.facePaintCounts}
               onSelectFace={(faceId) => handleSelectVolumetricFace(faceId, true)}
               onToggleFaceVisible={handleToggleVolumetricFaceVisible}
               onToggleFaceMirror={handleToggleVolumetricFaceMirror}
+              onToggleCrossViewRef={() => setShowVolumetricRef((v) => !v)}
               onToggleViewMode={ws.threeDEnabled ? ws.setActiveView : undefined}
               onReconstructNow={handleReconstructVolumetricNow}
             />
@@ -2808,9 +2821,12 @@ export default function App() {
                 activeFaceId={activeVolumetricFaceId}
                 activeView={ws.activeView}
                 isMobileWorkspace
+                showCrossViewRef={showVolumetricRef}
+                facePaintCounts={volumetricCrossViewOverlay?.facePaintCounts}
                 onSelectFace={(faceId) => handleSelectVolumetricFace(faceId, true)}
                 onToggleFaceVisible={handleToggleVolumetricFaceVisible}
                 onToggleFaceMirror={handleToggleVolumetricFaceMirror}
+                onToggleCrossViewRef={() => setShowVolumetricRef((v) => !v)}
                 onToggleViewMode={ws.threeDEnabled ? ws.setActiveView : undefined}
                 onReconstructNow={handleReconstructVolumetricNow}
               />
@@ -3070,6 +3086,8 @@ export default function App() {
               activeColor={ws.activeColor}
               lightingToolOptions={ws.lightingToolOptions}
               lightingDragPreview={ws.lightingDragPreview}
+              volumetricOverlay={volumetricCrossViewOverlay}
+              showVolumetricReference={isVolumetric && showVolumetricRef}
               onStartSymKnobDrag={(id, kind, e) => {
                 e.stopPropagation()
                 symKnobDragRef.current = { id, kind }
@@ -3133,7 +3151,7 @@ export default function App() {
             onUpdateVolumetricDocument={handleUpdateVolumetricDocument}
             onEnableVolumetric={handleEnableVolumetric}
             onDisableVolumetric={handleDisableVolumetric}
-            {...(!isVolumetric ? { onExportGlb: () => handleExportGlb(threeDSettings) } : {})}
+            onExportGlb={() => handleExportGlb(threeDSettings)}
           />
           </Suspense>
         ) : null}
@@ -3341,6 +3359,9 @@ export default function App() {
           snapshot={snapshot}
           width={width}
           height={height}
+          activeVolumetricFaceId={activeVolumetricFaceId}
+          surfaceWidth={surfaceWidth}
+          surfaceHeight={surfaceHeight}
           historyRef={historyRef}
           moveSessionRef={moveSessionRef}
           symmetryOpen={ws.symmetryOpen}

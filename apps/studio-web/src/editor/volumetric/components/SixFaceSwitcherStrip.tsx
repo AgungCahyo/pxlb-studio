@@ -6,6 +6,7 @@ import {
 } from '@pxlb/document'
 import { Icon } from '../../icons'
 import { useStudioText } from '../../localeContext'
+import { countVolumetricFacePaintedPixels } from '../crossViewOverlay'
 
 const FACE_AXIS_LABEL: Record<VolumetricFaceId, string> = {
   front: '+Z',
@@ -21,9 +22,12 @@ export interface SixFaceSwitcherStripProps {
   readonly activeFaceId: VolumetricFaceId
   readonly activeView: '2d' | '3d' | 'split'
   readonly isMobileWorkspace: boolean
+  readonly showCrossViewRef?: boolean | undefined
+  readonly facePaintCounts?: Readonly<Record<VolumetricFaceId, number>> | undefined
   readonly onSelectFace: (faceId: VolumetricFaceId) => void
   readonly onToggleFaceVisible: (faceId: VolumetricFaceId) => void
   readonly onToggleFaceMirror: (faceId: VolumetricFaceId) => void
+  readonly onToggleCrossViewRef?: (() => void) | undefined
   readonly onToggleViewMode?: ((view: '2d' | '3d' | 'split') => void) | undefined
   readonly onReconstructNow?: (() => void) | undefined
 }
@@ -33,9 +37,12 @@ export function SixFaceSwitcherStrip({
   activeFaceId,
   activeView,
   isMobileWorkspace,
+  showCrossViewRef = false,
+  facePaintCounts,
   onSelectFace,
   onToggleFaceVisible,
   onToggleFaceMirror,
+  onToggleCrossViewRef,
   onToggleViewMode,
   onReconstructNow,
 }: SixFaceSwitcherStripProps) {
@@ -75,6 +82,10 @@ export function SixFaceSwitcherStrip({
           const face = volumetric.faces[faceId]
           const res = getVolumetricFaceResolution(volumetric.dimensions, faceId)
           const selected = faceId === activeFaceId
+          const paintedCount =
+            facePaintCounts?.[faceId] ??
+            countVolumetricFacePaintedPixels(face.buffer, volumetric.reconstruction.alphaThreshold)
+          const hasPaint = paintedCount > 0
           return (
             <button
               key={faceId}
@@ -82,10 +93,19 @@ export function SixFaceSwitcherStrip({
               role="tab"
               aria-selected={selected}
               data-testid={`vol-face-tab-${faceId}`}
-              className={`vol-face-tab ${selected ? 'active' : ''} ${!face.visible ? 'is-hidden-face' : ''}`}
+              className={`vol-face-tab ${selected ? 'active' : ''} ${hasPaint ? 'has-paint' : ''} ${!face.visible ? 'is-hidden-face' : ''}`}
               onClick={() => onSelectFace(faceId)}
             >
-              <span className="vol-face-tab-name">{faceLabel(faceId)}</span>
+              <span className="vol-face-tab-head">
+                <span className="vol-face-tab-name">{faceLabel(faceId)}</span>
+                {hasPaint ? (
+                  <span
+                    className="vol-face-tab-dot"
+                    aria-label={t('vol.paintedCountAria', { count: paintedCount })}
+                    title={t('vol.paintedCountAria', { count: paintedCount })}
+                  />
+                ) : null}
+              </span>
               <span className="vol-face-tab-meta tabular">
                 {FACE_AXIS_LABEL[faceId]} · {res.width}×{res.height}
               </span>
@@ -95,6 +115,21 @@ export function SixFaceSwitcherStrip({
       </div>
 
       <div className="vol-face-actions">
+        {onToggleCrossViewRef ? (
+          <button
+            type="button"
+            className={`mini-button vol-face-action-btn ${showCrossViewRef ? 'active' : ''}`}
+            data-testid="vol-face-ref-toggle"
+            aria-pressed={showCrossViewRef}
+            title={t('vol.crossViewRef')}
+            aria-label={t('vol.crossViewRef')}
+            onClick={onToggleCrossViewRef}
+          >
+            <Icon name="onion" />
+            <span className="vol-action-label-hide-sm">{t('vol.crossViewRefShort')}</span>
+          </button>
+        ) : null}
+
         <button
           type="button"
           className={`mini-button vol-face-action-btn ${activeFace.visible ? 'active' : ''}`}

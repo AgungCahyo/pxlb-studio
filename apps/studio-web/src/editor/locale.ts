@@ -542,6 +542,11 @@ export const VOLUMETRIC_EN = {
   'vol.notifyDisabled': 'Exited 6-View Volumetric mode',
   'vol.notifyReconstructed': 'Reconstructed 3D volume ({voxels} voxels)',
   'vol.notifyFaceSelected': 'Selected {face} face',
+  'vol.crossViewRef': 'Cross-view alignment guide (Onion View)',
+  'vol.crossViewRefShort': 'Ref',
+  'vol.paintedCountAria': '{count} painted pixels',
+  'export.threeD.volumetricSummary': '6-View Volumetric · {w}×{h}×{d} ({voxels} voxels)',
+  'export.threeD.volumetricNote': 'Exports the reconstructed 6-view volumetric voxel model as a binary GLB mesh.',
 } as const
 
 export type VolumetricMessageId = keyof typeof VOLUMETRIC_EN

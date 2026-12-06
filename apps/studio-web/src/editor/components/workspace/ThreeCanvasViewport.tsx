@@ -1164,34 +1164,15 @@ export function ThreeCanvasViewport({
     if (isExporting) return
     try {
       setIsExporting(true)
-      const vol = documentModel.volumetric
-      const voxelModel = vol?.voxelModel ?? null
       if (onExportGlb) {
         await onExportGlb()
-      } else if (vol && voxelModel) {
-        const maxDim = Math.max(
-          vol.dimensions.width,
-          vol.dimensions.height,
-          vol.dimensions.depth,
-          1,
-        )
-        const meshResult = meshVoxelModelGreedy(voxelModel, {
-          voxelScale: 4 / maxDim,
-          colorMode: 'palette-texture',
-          pivotMode: 'center',
-        })
-        const exportGroup = buildThreeGroupFromDualPass(meshResult, {
+      } else if (documentModel.volumetric) {
+        const { exportVolumetricDocumentToGlb } = await import('../../three/export3d')
+        const blob = await exportVolumetricDocumentToGlb(documentModel, {
           roughness: threeDSettings.roughness,
           metalness: threeDSettings.metalness,
-          wireframe: false,
         })
-        try {
-          const { exportGroupToGlb } = await import('../../three/export3d')
-          const blob = await exportGroupToGlb(exportGroup)
-          downloadBlob(blob, exportFilename(title, 'glb', '-volumetric'))
-        } finally {
-          disposeVolumetricThreeGroup(exportGroup)
-        }
+        downloadBlob(blob, exportFilename(title, 'glb', '-volumetric'))
       } else {
         const { exportDocumentToGlb } = await import('../../three/export3d')
         const blob = await exportDocumentToGlb(

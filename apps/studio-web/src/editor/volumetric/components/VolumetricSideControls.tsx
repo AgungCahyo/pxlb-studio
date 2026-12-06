@@ -74,6 +74,8 @@ export function VolumetricSideControls({
       volumetric,
       nextDims,
       documentModel.palette.id,
+      undefined,
+      'bottom-center',
     )
     const baseNextDoc: ProjectDocument = {
       ...documentModel,

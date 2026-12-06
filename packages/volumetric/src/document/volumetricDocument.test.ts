@@ -265,4 +265,52 @@ describe('volumetric six-view document model', () => {
     expect(Object.keys(shrunk.voxelModel?.chunks ?? {})).toEqual(['0,0,0'])
     expect(VOLUMETRIC_FACE_IDS).toHaveLength(6)
   })
+
+  it('keeps all 6 orthographic faces aligned in 3D when resizing with bottom-center anchor', () => {
+    let vol = createDefaultVolumetricProjectData({
+      dimensions: { width: 8, height: 8, depth: 8 },
+      colorMode: 'rgba8',
+    })
+    // Place a grounded landmark on voxel (vx=2, vy=0, vz=5) across front, back, right, left, top, bottom:
+    // front(u=2,v=7), back(u=5,v=7), right(u=2,v=7), left(u=5,v=7), top(u=2,v=5), bottom(u=2,v=2)
+    const setPx = (bufWidth: number, bufHeight: number, u: number, v: number, r: number) => {
+      const px = new Uint8ClampedArray(bufWidth * bufHeight * 4)
+      const off = (v * bufWidth + u) * 4
+      px[off] = r
+      px[off + 3] = 255
+      return createPixelBufferFromBytes('rgba8', bufWidth, bufHeight, px)
+    }
+    vol = updateVolumetricFaceBuffer(vol, 'front', setPx(8, 8, 2, 7, 10))
+    vol = updateVolumetricFaceBuffer(vol, 'back', setPx(8, 8, 5, 7, 20))
+    vol = updateVolumetricFaceBuffer(vol, 'right', setPx(8, 8, 2, 7, 30))
+    vol = updateVolumetricFaceBuffer(vol, 'left', setPx(8, 8, 5, 7, 40))
+    vol = updateVolumetricFaceBuffer(vol, 'top', setPx(8, 8, 2, 5, 50))
+    vol = updateVolumetricFaceBuffer(vol, 'bottom', setPx(8, 8, 2, 2, 60))
+
+    // Resize to uneven dimensions 11x12x10 with bottom-center anchor:
+    // shiftX = floor((11 - 8)/2) = 1 -> vx' = 3
+    // shiftY = 0 -> vy' = 0
+    // shiftZ = floor((10 - 8)/2) = 1 -> vz' = 6
+    const resized = resizeVolumetricDimensions(
+      vol,
+      { width: 11, height: 12, depth: 10 },
+      undefined,
+      '2026-12-06T00:00:00.000Z',
+      'bottom-center',
+    )
+
+    const at = (faceId: (typeof VOLUMETRIC_FACE_IDS)[number], u: number, v: number) => {
+      const buf = resized.faces[faceId].buffer
+      return buf.data.byteAt((v * buf.width + u) * 4)
+    }
+
+    // Check expected coordinates of (vx'=3, vy'=0, vz'=6) in 11x12x10:
+    expect(at('front', 3, 11)).toBe(10)
+    expect(at('back', 11 - 1 - 3, 11)).toBe(20)
+    expect(at('right', 10 - 1 - 6, 11)).toBe(30)
+    expect(at('left', 6, 11)).toBe(40)
+    expect(at('top', 3, 6)).toBe(50)
+    expect(at('bottom', 3, 10 - 1 - 6)).toBe(60)
+  })
 })
+

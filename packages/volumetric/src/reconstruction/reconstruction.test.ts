@@ -362,4 +362,49 @@ describe('six-view volumetric reconstruction engine', () => {
     expect(reconstructedDoc.volumetric?.voxelModel?.chunks['0,0,0']).toBeDefined()
     expect(validateDocument(reconstructedDoc)).toEqual([])
   })
+
+  it('preserves asymmetric opposite-face details under carve-and-fill without cross-side erasure', () => {
+    const dims: VolumetricDimensions = { width: 8, height: 8, depth: 8 }
+    let vol = createDefaultVolumetricProjectData({
+      dimensions: dims,
+      colorMode: 'rgba8',
+      reconstruction: {
+        algorithm: 'carve-and-fill',
+        interiorFill: 'solid',
+        mirrorOmittedFaces: false,
+        colorConflictRule: 'nearest-surface',
+      },
+    })
+
+    // Front (+Z): center torso [2..5]x[1..5] + right-side raised arm (vx=6, vy=4..6)
+    let frontPx = paintRgbaRect(8, 8, 2, 2, 5, 6, [220, 180, 60, 255])
+    frontPx = paintRgbaRect(8, 8, 6, 1, 6, 3, [255, 80, 80, 255], frontPx)
+
+    // Back (-Z): center torso + back-facing tail on left side in front-coords (vx=2..3, vy=0..1 -> back u=4..5, v=6..7)
+    let backPx = paintRgbaRect(8, 8, 2, 2, 5, 6, [180, 140, 40, 255])
+    backPx = paintRgbaRect(8, 8, 4, 6, 5, 7, [60, 140, 255, 255], backPx)
+
+    // Right (+X, u=D-1-vz): raised sword in upper half (v=1..3 -> vy=4..6) across vz=2..5 (u=2..5)
+    const rightPx = paintRgbaRect(8, 8, 2, 1, 5, 6, [255, 80, 80, 255])
+    // Left (-X, u=vz): lower torso (v=2..6 -> vy=1..5) + back-facing tail (u=0..1, v=6..7 -> vz=0..1, vy=0..1)
+    let leftPx = paintRgbaRect(8, 8, 2, 2, 5, 6, [80, 200, 120, 255])
+    leftPx = paintRgbaRect(8, 8, 0, 6, 1, 7, [60, 140, 255, 255], leftPx)
+
+    vol = updateVolumetricFaceBuffer(vol, 'front', createPixelBufferFromBytes('rgba8', 8, 8, frontPx))
+    vol = updateVolumetricFaceBuffer(vol, 'back', createPixelBufferFromBytes('rgba8', 8, 8, backPx))
+    vol = updateVolumetricFaceBuffer(vol, 'right', createPixelBufferFromBytes('rgba8', 8, 8, rightPx))
+    vol = updateVolumetricFaceBuffer(vol, 'left', createPixelBufferFromBytes('rgba8', 8, 8, leftPx))
+
+    const res = reconstructVoxelVolume(dims, vol.faces, vol.reconstruction)
+
+    // Right-half raised sword at vx=6, vy=6, vz=5 must survive even though Left (-X) is empty at vy=6!
+    expect(res.volume.isOccupied(6, 6, 5)).toBe(true)
+    // Back-half tail at vx=2, vy=1, vz=1 must survive even though Front (+Z) is empty at vy=1!
+    expect(res.volume.isOccupied(2, 1, 1)).toBe(true)
+    // Front-half at vx=2, vy=1, vz=6 stays empty because Front is empty there
+    expect(res.volume.isOccupied(2, 1, 6)).toBe(false)
+    // Left-half at vx=1, vy=6, vz=4 stays empty because Left is empty at vy=6
+    expect(res.volume.isOccupied(1, 6, 4)).toBe(false)
+  })
 })
+

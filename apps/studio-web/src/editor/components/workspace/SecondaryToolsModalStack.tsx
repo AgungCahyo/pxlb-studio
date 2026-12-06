@@ -9,6 +9,8 @@ import {
   type SetStateAction,
 } from 'react'
 import {
+  MAX_VOLUMETRIC_SIZE,
+  MIN_VOLUMETRIC_SIZE,
   addGuide,
   findCel,
   removeGuide,
@@ -21,7 +23,10 @@ import {
   type PixelColorMode,
   type ProjectDocument,
   type TilemapLayerConfig,
+  type VolumetricDimensions,
+  type VolumetricFaceId,
 } from '@pxlb/document'
+import { reconstructDocumentVolumetric, resizeVolumetricDimensions } from '@pxlb/volumetric'
 import { commitWorkingBuffer, type WorkingPixelBuffer } from '@pxlb/engine'
 import { canUndo, canRedo, type EditorHistory } from '../../history'
 import {
@@ -212,6 +217,9 @@ export interface SecondaryToolsModalStackProps {
   readonly snapshot: EditorSnapshot
   readonly width: number
   readonly height: number
+  readonly activeVolumetricFaceId?: VolumetricFaceId | undefined
+  readonly surfaceWidth?: number | undefined
+  readonly surfaceHeight?: number | undefined
   readonly historyRef: MutableRefObject<EditorHistory>
   readonly moveSessionRef: MutableRefObject<MoveSessionState | null>
   readonly symmetryOpen: boolean
@@ -397,6 +405,9 @@ export function SecondaryToolsModalStack({
   snapshot,
   width,
   height,
+  activeVolumetricFaceId = 'front',
+  surfaceWidth,
+  surfaceHeight,
   historyRef,
   moveSessionRef,
   symmetryOpen,
@@ -571,6 +582,19 @@ export function SecondaryToolsModalStack({
     () => resolveTilesetOrganization(documentModel, activeLayer?.id),
     [documentModel, activeLayer?.id],
   )
+  const volumetricSummary = useMemo(() => {
+    const vol = documentModel.volumetric
+    if (!vol) return null
+    const voxelCount = vol.voxelModel
+      ? Object.values(vol.voxelModel.chunks).reduce((sum, c) => sum + c.nonEmptyCount, 0)
+      : 0
+    return {
+      width: vol.dimensions.width,
+      height: vol.dimensions.height,
+      depth: vol.dimensions.depth,
+      voxelCount,
+    }
+  }, [documentModel.volumetric])
 
   const histogramBins = useMemo(
     () =>
@@ -768,6 +792,7 @@ export function SecondaryToolsModalStack({
         {...(isThreeDEnabled()
           ? { threeDSettings: normalizeProject3DSettings(documentModel.threeD) }
           : {})}
+        {...(volumetricSummary !== null ? { volumetricSummary } : {})}
         {...(isThreeDEnabled() && handleExportGlb !== undefined
           ? { onExportGlb: handleExportGlb }
           : {})}
@@ -1001,9 +1026,62 @@ export function SecondaryToolsModalStack({
 
       <CanvasResizeDialog
         open={resizeDialogOpen}
-        currentWidth={width}
-        currentHeight={height}
+        currentWidth={surfaceWidth ?? width}
+        currentHeight={surfaceHeight ?? height}
         onApply={(opts) => {
+          if (documentModel.volumetric) {
+            const vol = documentModel.volumetric
+            const currDims = vol.dimensions
+            let nextDims: VolumetricDimensions
+            switch (activeVolumetricFaceId) {
+              case 'front':
+              case 'back':
+                nextDims = { width: opts.width, height: opts.height, depth: currDims.depth }
+                break
+              case 'right':
+              case 'left':
+                nextDims = { width: currDims.width, height: opts.height, depth: opts.width }
+                break
+              case 'top':
+              case 'bottom':
+                nextDims = { width: opts.width, height: currDims.height, depth: opts.height }
+                break
+            }
+            if (
+              nextDims.width < MIN_VOLUMETRIC_SIZE ||
+              nextDims.width > MAX_VOLUMETRIC_SIZE ||
+              nextDims.height < MIN_VOLUMETRIC_SIZE ||
+              nextDims.height > MAX_VOLUMETRIC_SIZE ||
+              nextDims.depth < MIN_VOLUMETRIC_SIZE ||
+              nextDims.depth > MAX_VOLUMETRIC_SIZE
+            ) {
+              notify(canvasLimitMessage(MAX_VOLUMETRIC_SIZE))
+              return
+            }
+            const resizedVol = resizeVolumetricDimensions(
+              vol,
+              nextDims,
+              documentModel.palette.id,
+              undefined,
+              'bottom-center',
+            )
+            const baseNextDoc: ProjectDocument = {
+              ...documentModel,
+              meta: { ...documentModel.meta, updatedAt: new Date().toISOString() },
+              volumetric: resizedVol,
+            }
+            const finalDoc = !resizedVol.sync.hasManual3DEdits
+              ? reconstructDocumentVolumetric(baseNextDoc)
+              : baseNextDoc
+            commitDocument(
+              finalDoc,
+              translateActive('msg.resizedCanvasCommit', { w: opts.width, h: opts.height }),
+            )
+            setSelection(null)
+            applyImmediateZoomPan(computeFitZoom(opts.width, opts.height), { x: 0, y: 0 })
+            setResizeDialogOpen(false)
+            return
+          }
           const maxEdge = currentMaxCanvasEdge()
           if (!canvasSizeWithinLimit(opts.width, opts.height, maxEdge)) {
             notify(canvasLimitMessage(maxEdge))

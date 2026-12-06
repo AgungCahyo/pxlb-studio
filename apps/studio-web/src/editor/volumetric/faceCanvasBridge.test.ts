@@ -73,6 +73,8 @@ describe('faceCanvasBridge — Classic 2D isolation, 6-face mapping & sync rules
     const enabled = enableVolumetricModeOnDocument(seeded, 8, '2026-12-01T00:01:00.000Z')
     expect(isVolumetricDocument(enabled)).toBe(true)
     expect(enabled.volumetric?.dimensions).toEqual({ width: 12, height: 10, depth: 8 })
+    expect(enabled.volumetric?.reconstruction.algorithm).toBe('carve-and-fill')
+    expect(enabled.volumetric?.reconstruction.interiorFill).toBe('solid')
     expect(enabled.rootLayerIds).toEqual(seeded.rootLayerIds)
     expect(enabled.frames).toEqual(seeded.frames)
     // Uniform paper base layer was excluded when seeding front if an upper layer existed

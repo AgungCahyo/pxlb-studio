@@ -403,6 +403,10 @@ export function enableVolumetricModeOnDocument(
     dimensions,
     colorMode: doc.colorMode,
     paletteId: nextPalette.id,
+    reconstruction: {
+      algorithm: 'carve-and-fill',
+      interiorFill: 'solid',
+    },
     initialBuffers: {
       front: frontBuffer,
     },

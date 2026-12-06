@@ -1,4 +1,4 @@
-import type { PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react'
 import type {
   LineCurveSession,
   LinePolylineSession,
@@ -19,6 +19,7 @@ import {
   type LightingToolId,
   type LightingToolOptions,
 } from '../../effects/lightingTools'
+import type { VolumetricCrossViewOverlay } from '../../volumetric/crossViewOverlay'
 
 export type TransformDragKind =
   | 'move'
@@ -76,6 +77,8 @@ export interface CanvasViewportOverlaysProps {
     readonly origin: Point
     readonly end: Point
   } | null | undefined
+  readonly volumetricOverlay?: VolumetricCrossViewOverlay | null | undefined
+  readonly showVolumetricReference?: boolean | undefined
   readonly onStartTransformDrag: (
     kind: TransformDragKind,
     event: ReactPointerEvent<HTMLElement>,
@@ -108,6 +111,8 @@ export function CanvasViewportOverlays({
   activeColor = '#ffffff',
   lightingToolOptions,
   lightingDragPreview = null,
+  volumetricOverlay = null,
+  showVolumetricReference = false,
   onStartSymKnobDrag,
   onStartCurveHandleDrag,
   onCommitLineCurveSession,
@@ -124,8 +129,67 @@ export function CanvasViewportOverlays({
   const activeLightHaloColor = lightingToolOptions?.glowColor ?? activeColor
   const activeGlowRadius = lightingToolOptions?.glowRadius ?? 5
   const activeBeamSpreadDeg = lightingToolOptions?.spread ?? 26
+  const volRefCanvasRef = useRef<HTMLCanvasElement | null>(null)
+
+  useEffect(() => {
+    const canvas = volRefCanvasRef.current
+    if (!canvas || !showVolumetricReference || !volumetricOverlay?.hasOppositePixels) return
+    canvas.width = volumetricOverlay.width
+    canvas.height = volumetricOverlay.height
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+    ctx.clearRect(0, 0, volumetricOverlay.width, volumetricOverlay.height)
+    const imgData = new ImageData(
+      new Uint8ClampedArray(volumetricOverlay.oppositeRgba),
+      volumetricOverlay.width,
+      volumetricOverlay.height,
+    )
+    ctx.putImageData(imgData, 0, 0)
+  }, [showVolumetricReference, volumetricOverlay])
+
   return (
     <>
+      {showVolumetricReference && volumetricOverlay !== null ? (
+        <div
+          className="vol-cross-view-overlay"
+          data-testid="volumetric-cross-view-overlay"
+          aria-hidden="true"
+        >
+          {volumetricOverlay.hasOppositePixels ? (
+            <canvas ref={volRefCanvasRef} className="vol-cross-view-canvas" />
+          ) : null}
+          {volumetricOverlay.rowGuideLines.length > 0 ||
+          volumetricOverlay.colGuideLines.length > 0 ? (
+            <svg
+              className="vol-cross-view-svg"
+              viewBox={`0 0 ${width} ${height}`}
+              aria-hidden="true"
+            >
+              {volumetricOverlay.rowGuideLines.map((v) => (
+                <rect
+                  key={`r-${v}`}
+                  x={0}
+                  y={v}
+                  width={width}
+                  height={1}
+                  className="vol-cross-view-band"
+                />
+              ))}
+              {volumetricOverlay.colGuideLines.map((u) => (
+                <rect
+                  key={`c-${u}`}
+                  x={u}
+                  y={0}
+                  width={1}
+                  height={height}
+                  className="vol-cross-view-band"
+                />
+              ))}
+            </svg>
+          ) : null}
+        </div>
+      ) : null}
+
       {selection !== null ? (
         <>
           <div

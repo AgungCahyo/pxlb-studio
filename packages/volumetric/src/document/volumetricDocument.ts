@@ -349,24 +349,37 @@ export function updateVolumetricFaceMetadata(
   }
 }
 
-function resizePixelBufferTopLeft(
+export type VolumetricResizeAnchor = 'top-left' | 'bottom-center' | 'center'
+
+function resizePixelBufferWithOffset(
   buffer: PixelBuffer,
   targetWidth: number,
   targetHeight: number,
+  offsetX: number,
+  offsetY: number,
   fallbackPaletteId?: Id,
 ): PixelBuffer {
-  if (buffer.width === targetWidth && buffer.height === targetHeight) {
+  if (
+    buffer.width === targetWidth &&
+    buffer.height === targetHeight &&
+    offsetX === 0 &&
+    offsetY === 0
+  ) {
     return buffer
   }
-  const copyW = Math.min(buffer.width, targetWidth)
-  const copyH = Math.min(buffer.height, targetHeight)
   const src = buffer.data.toUint8Array()
+  const srcStartX = Math.max(0, -offsetX)
+  const dstStartX = Math.max(0, offsetX)
+  const srcStartY = Math.max(0, -offsetY)
+  const dstStartY = Math.max(0, offsetY)
+  const copyW = Math.max(0, Math.min(buffer.width - srcStartX, targetWidth - dstStartX))
+  const copyH = Math.max(0, Math.min(buffer.height - srcStartY, targetHeight - dstStartY))
 
   if (buffer.kind === 'indexed8') {
     const out = new Uint8Array(targetWidth * targetHeight)
     for (let y = 0; y < copyH; y += 1) {
-      const sRow = y * buffer.width
-      const dRow = y * targetWidth
+      const sRow = (srcStartY + y) * buffer.width + srcStartX
+      const dRow = (dstStartY + y) * targetWidth + dstStartX
       out.set(src.subarray(sRow, sRow + copyW), dRow)
     }
     return createPixelBufferFromBytes(
@@ -380,21 +393,27 @@ function resizePixelBufferTopLeft(
 
   const out = new Uint8ClampedArray(targetWidth * targetHeight * 4)
   for (let y = 0; y < copyH; y += 1) {
-    const sRow = y * buffer.width * 4
-    const dRow = y * targetWidth * 4
+    const sRow = ((srcStartY + y) * buffer.width + srcStartX) * 4
+    const dRow = ((dstStartY + y) * targetWidth + dstStartX) * 4
     out.set(src.subarray(sRow, sRow + copyW * 4), dRow)
   }
   return createPixelBufferFromBytes('rgba8', targetWidth, targetHeight, out)
 }
 
-function cropVoxelModelToDimensions(
+function shiftAndCropVoxelModelToDimensions(
   model: VolumetricVoxelModel,
   nextDimensions: VolumetricDimensions,
+  shiftX = 0,
+  shiftY = 0,
+  shiftZ = 0,
 ): VolumetricVoxelModel {
   if (
     model.dimensions.width === nextDimensions.width &&
     model.dimensions.height === nextDimensions.height &&
-    model.dimensions.depth === nextDimensions.depth
+    model.dimensions.depth === nextDimensions.depth &&
+    shiftX === 0 &&
+    shiftY === 0 &&
+    shiftZ === 0
   ) {
     return model
   }
@@ -420,26 +439,21 @@ function cropVoxelModelToDimensions(
     const baseX = chunk.cx * chunkSize
     const baseY = chunk.cy * chunkSize
     const baseZ = chunk.cz * chunkSize
-    if (
-      baseX >= nextDimensions.width ||
-      baseY >= nextDimensions.height ||
-      baseZ >= nextDimensions.depth
-    ) {
-      continue
-    }
-
     const srcRgba = chunk.rgbaBytes?.toUint8Array()
     const srcOrigins = chunk.originBytes?.toUint8Array()
 
     for (let ly = 0; ly < chunkSize; ly += 1) {
-      const vy = baseY + ly
-      if (vy >= nextDimensions.height) break
+      const sy = baseY + ly
+      const vy = sy + shiftY
+      if (vy < 0 || vy >= nextDimensions.height) continue
       for (let lz = 0; lz < chunkSize; lz += 1) {
-        const vz = baseZ + lz
-        if (vz >= nextDimensions.depth) break
+        const sz = baseZ + lz
+        const vz = sz + shiftZ
+        if (vz < 0 || vz >= nextDimensions.depth) continue
         for (let lx = 0; lx < chunkSize; lx += 1) {
-          const vx = baseX + lx
-          if (vx >= nextDimensions.width) break
+          const sx = baseX + lx
+          const vx = sx + shiftX
+          if (vx < 0 || vx >= nextDimensions.width) continue
           const srcIdx = ly * chunkSize * chunkSize + lz * chunkSize + lx
 
           let r = 0
@@ -513,17 +527,51 @@ function cropVoxelModelToDimensions(
   }
 }
 
+function getFaceResizeOffset(
+  faceId: VolumetricFaceId,
+  prevDims: VolumetricDimensions,
+  nextDims: VolumetricDimensions,
+  anchor: VolumetricResizeAnchor,
+): readonly [number, number] {
+  if (anchor === 'top-left') return [0, 0]
+  const dw = nextDims.width - prevDims.width
+  const dh = nextDims.height - prevDims.height
+  const dd = nextDims.depth - prevDims.depth
+  const shiftX = Math.floor(dw / 2)
+  const shiftY = anchor === 'center' ? Math.floor(dh / 2) : 0
+  const shiftZ = Math.floor(dd / 2)
+
+  switch (faceId) {
+    case 'front':
+      return [shiftX, dh - shiftY]
+    case 'back':
+      return [dw - shiftX, dh - shiftY]
+    case 'right':
+      return [dd - shiftZ, dh - shiftY]
+    case 'left':
+      return [shiftZ, dh - shiftY]
+    case 'top':
+      return [shiftX, shiftZ]
+    case 'bottom':
+      return [shiftX, dd - shiftZ]
+  }
+}
+
 /**
  * Resizes volumetric (W, H, D) dimensions and synchronizes only the faces coupled to changed axes:
  * - width affects front, back, top, bottom
  * - height affects front, back, right, left
  * - depth affects right, left, top, bottom
+ *
+ * When `anchor` is `'bottom-center'` or `'center'`, every face's `(u, v)` offset is derived from
+ * a consistent 3D voxel shift `(shiftX, shiftY, shiftZ)` so opposite and orthogonal views stay aligned.
  */
 export function resizeVolumetricDimensions(
   volumetric: VolumetricProjectData,
   nextDimensions: VolumetricDimensions,
   paletteId?: Id,
   now = new Date().toISOString(),
+  anchor: VolumetricResizeAnchor = 'top-left',
 ): VolumetricProjectData {
   assertValidVolumetricDimensions(nextDimensions)
   const faces = {} as Record<VolumetricFaceId, VolumetricFaceState>
@@ -532,14 +580,27 @@ export function resizeVolumetricDimensions(
   for (const faceId of VOLUMETRIC_FACE_IDS) {
     const prevFace = volumetric.faces[faceId]
     const target = getVolumetricFaceResolution(nextDimensions, faceId)
-    if (prevFace.buffer.width === target.width && prevFace.buffer.height === target.height) {
+    const [offsetX, offsetY] = getFaceResizeOffset(
+      faceId,
+      volumetric.dimensions,
+      nextDimensions,
+      anchor,
+    )
+    if (
+      prevFace.buffer.width === target.width &&
+      prevFace.buffer.height === target.height &&
+      offsetX === 0 &&
+      offsetY === 0
+    ) {
       faces[faceId] = prevFace
     } else {
       anyChanged = true
-      const resized = resizePixelBufferTopLeft(
+      const resized = resizePixelBufferWithOffset(
         prevFace.buffer,
         target.width,
         target.height,
+        offsetX,
+        offsetY,
         paletteId,
       )
       faces[faceId] = {
@@ -551,9 +612,22 @@ export function resizeVolumetricDimensions(
     }
   }
 
+  const dw = nextDimensions.width - volumetric.dimensions.width
+  const dh = nextDimensions.height - volumetric.dimensions.height
+  const dd = nextDimensions.depth - volumetric.dimensions.depth
+  const shiftX = anchor === 'top-left' ? 0 : Math.floor(dw / 2)
+  const shiftY = anchor === 'center' ? Math.floor(dh / 2) : 0
+  const shiftZ = anchor === 'top-left' ? 0 : Math.floor(dd / 2)
+
   const nextModel =
     volumetric.voxelModel !== null
-      ? cropVoxelModelToDimensions(volumetric.voxelModel, nextDimensions)
+      ? shiftAndCropVoxelModelToDimensions(
+          volumetric.voxelModel,
+          nextDimensions,
+          shiftX,
+          shiftY,
+          shiftZ,
+        )
       : null
 
   const sync = computeVolumetricSyncState(
