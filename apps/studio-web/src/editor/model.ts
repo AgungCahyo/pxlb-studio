@@ -411,7 +411,7 @@ export function isBaseLayer(document: ProjectDocument, layerId: Id): boolean {
 }
 
 export function isLayerEffectivelyLocked(document: ProjectDocument, layerId: Id): boolean {
-  let current = document.layers[layerId]
+  let current: LayerNode | undefined = document.layers[layerId]
   if (current === undefined) return true
   const seen = new Set<Id>()
   while (current !== undefined) {
@@ -424,7 +424,7 @@ export function isLayerEffectivelyLocked(document: ProjectDocument, layerId: Id)
 }
 
 export function isLayerEffectivelyVisible(document: ProjectDocument, layerId: Id): boolean {
-  let current = document.layers[layerId]
+  let current: LayerNode | undefined = document.layers[layerId]
   if (current === undefined) return false
   const seen = new Set<Id>()
   while (current !== undefined) {
@@ -5386,7 +5386,7 @@ export function rasterizeLayerFxInDocument(
 }
 
 function isDescendantOrSelf(doc: ProjectDocument, candidateId: Id, ancestorId: Id): boolean {
-  let cur = doc.layers[candidateId]
+  let cur: LayerNode | undefined = doc.layers[candidateId]
   const seen = new Set<Id>()
   while (cur !== undefined && !seen.has(cur.id)) {
     if (cur.id === ancestorId) return true

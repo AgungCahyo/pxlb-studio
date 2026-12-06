@@ -13,8 +13,10 @@ import {
   findCel,
   removeGuide,
   resizeDocument,
+  setDocumentEffects,
   setDocumentTileset,
   type ArtworkStats,
+  type DocumentEffect,
   type Id,
   type PixelColorMode,
   type ProjectDocument,
@@ -243,6 +245,7 @@ export interface SecondaryToolsModalStackProps {
   readonly setLevelsChannel: Dispatch<SetStateAction<LevelsChannel>>
   readonly postProcessing: readonly PostProcessEffect[]
   readonly setPostProcessing: Dispatch<SetStateAction<PostProcessEffect[]>>
+  readonly onPreviewEffects?: (next: readonly DocumentEffect[] | null) => void
   readonly animationSpeedMultiplier: number
   readonly setAnimationSpeedMultiplier: Dispatch<SetStateAction<number>>
   readonly resizeDialogOpen: boolean
@@ -427,6 +430,7 @@ export function SecondaryToolsModalStack({
   setLevelsChannel,
   postProcessing,
   setPostProcessing,
+  onPreviewEffects,
   animationSpeedMultiplier,
   setAnimationSpeedMultiplier,
   resizeDialogOpen,
@@ -776,9 +780,13 @@ export function SecondaryToolsModalStack({
         activeColor={activeColor}
         secondaryColor={previousColor}
         paletteColors={documentModel.palette.colors}
+        recentColors={recentColors}
         docWidth={width}
         docHeight={height}
         documentId={documentModel.id}
+        layers={Object.values(documentModel.layers)}
+        activeLayerId={snapshot.activeLayerId}
+        documentEffects={documentModel.effects ?? []}
         histogramBins={histogramBins}
         levelsChannel={levelsChannel}
         postProcessing={[...postProcessing]}
@@ -967,6 +975,12 @@ export function SecondaryToolsModalStack({
           }
           commitDocument(doc, label)
         }}
+        onCommitEffects={(next, label) => {
+          onPreviewEffects?.(null)
+          const latestDoc = historyRef.current.present.document
+          commitDocument(setDocumentEffects(latestDoc, next), label)
+        }}
+        {...(onPreviewEffects ? { onPreviewEffects } : {})}
         onUpdatePostProcessing={(next) => setPostProcessing([...next])}
         onChangeAnimationSpeed={setAnimationSpeedMultiplier}
         onBakeAnimationSpeed={(mult) => {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
 import type { PixelColorMode } from '@pxlb/document'
 import type { WorkingPixelBuffer } from '@pxlb/engine'
 import type { ProjectDocument } from '@pxlb/document'
@@ -144,10 +144,32 @@ export function TopHudBar({
   const newDocPopoverRef = useRef<HTMLDivElement | null>(null)
   const moreToolsPopoverRef = useRef<HTMLDivElement | null>(null)
   const lightingMenuRef = useRef<HTMLDivElement | null>(null)
+  const lightingTriggerRef = useRef<HTMLButtonElement | null>(null)
   const [lightingMenuOpen, setLightingMenuOpen] = useState(false)
+  const [lightingPopoverPos, setLightingPopoverPos] = useState<{ top: number; left: number } | null>(null)
   const [newDocBaseWidth, setNewDocBaseWidth] = useState(() => Number.parseInt(draft.width, 10) || 32)
   const [newDocBaseHeight, setNewDocBaseHeight] = useState(() => Number.parseInt(draft.height, 10) || 32)
   const t = useStudioText()
+
+  useLayoutEffect(() => {
+    if (!lightingMenuOpen) {
+      setLightingPopoverPos(null)
+      return
+    }
+    const updatePos = (): void => {
+      const trigger = lightingTriggerRef.current
+      if (!trigger) return
+      const rect = trigger.getBoundingClientRect()
+      const popWidth = lightingMenuRef.current?.offsetWidth || 236
+      const maxLeft = Math.max(8, window.innerWidth - popWidth - 8)
+      const left = Math.max(8, Math.min(maxLeft, Math.round(rect.left)))
+      const top = Math.max(8, Math.round(rect.bottom + 6))
+      setLightingPopoverPos({ top, left })
+    }
+    updatePos()
+    window.addEventListener('resize', updatePos)
+    return () => window.removeEventListener('resize', updatePos)
+  }, [lightingMenuOpen])
 
   useEffect(() => {
     if (newDocumentOpen) {
@@ -334,6 +356,7 @@ export function TopHudBar({
 
         <div className="lighting-menu-anchor">
           <button
+            ref={lightingTriggerRef}
             type="button"
             className={`tool-button ${isLightingTool(tool) || lightingMenuOpen ? 'active' : ''}`}
             data-testid="tool-lighting-menu"
@@ -345,57 +368,6 @@ export function TopHudBar({
           >
             <Icon name={isLightingTool(tool) ? tool : 'light-brush'} />
           </button>
-          {lightingMenuOpen ? (
-            <div
-              ref={lightingMenuRef}
-              className="lighting-tools-popover bevel-panel"
-              data-testid="lighting-tools-popover"
-              role="dialog"
-              aria-label={t('lightingTool.groupLabel')}
-              tabIndex={-1}
-              onPointerDown={(e) => e.stopPropagation()}
-            >
-              <div className="lighting-tools-popover-title">{t('lightingTool.groupLabel')}</div>
-              <div className="lighting-tools-popover-grid">
-                {(
-                  [
-                    ['light-brush', 'tool.lightBrush'],
-                    ['light-beam', 'tool.lightBeam'],
-                    ['light-streak', 'tool.lightStreak'],
-                    ['light-trail', 'tool.lightTrail'],
-                    ['neon-pen', 'tool.neonPen'],
-                  ] as const
-                ).map(([id, labelKey]) => (
-                  <button
-                    key={id}
-                    type="button"
-                    className={`lighting-tool-option ${tool === id ? 'active' : ''}`}
-                    data-testid={`tool-${id}`}
-                    aria-pressed={tool === id}
-                    onClick={() => {
-                      onSelectTool(id)
-                      setLightingMenuOpen(false)
-                    }}
-                  >
-                    <Icon name={id} />
-                    <span>{t(labelKey)}</span>
-                  </button>
-                ))}
-              </div>
-              <button
-                type="button"
-                className="lighting-open-fx-btn"
-                data-testid="lighting-open-fx-stack"
-                onClick={() => {
-                  onOpenAdditionalTool('post-processing')
-                  setLightingMenuOpen(false)
-                }}
-              >
-                <Icon name="fx" />
-                <span>{t('fx.stack.openPanel')}</span>
-              </button>
-            </div>
-          ) : null}
         </div>
 
         <button
@@ -490,6 +462,63 @@ export function TopHudBar({
           </div>
         </div>
       </nav>
+
+      {lightingMenuOpen ? (
+        <div
+          ref={lightingMenuRef}
+          className="lighting-tools-popover bevel-panel"
+          data-testid="lighting-tools-popover"
+          role="dialog"
+          aria-label={t('lightingTool.groupLabel')}
+          tabIndex={-1}
+          style={
+            lightingPopoverPos
+              ? { top: `${lightingPopoverPos.top}px`, left: `${lightingPopoverPos.left}px` }
+              : undefined
+          }
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          <div className="lighting-tools-popover-title">{t('lightingTool.groupLabel')}</div>
+          <div className="lighting-tools-popover-grid">
+            {(
+              [
+                ['light-brush', 'tool.lightBrush'],
+                ['light-beam', 'tool.lightBeam'],
+                ['light-streak', 'tool.lightStreak'],
+                ['light-trail', 'tool.lightTrail'],
+                ['neon-pen', 'tool.neonPen'],
+              ] as const
+            ).map(([id, labelKey]) => (
+              <button
+                key={id}
+                type="button"
+                className={`lighting-tool-option ${tool === id ? 'active' : ''}`}
+                data-testid={`tool-${id}`}
+                aria-pressed={tool === id}
+                onClick={() => {
+                  onSelectTool(id)
+                  setLightingMenuOpen(false)
+                }}
+              >
+                <Icon name={id} />
+                <span>{t(labelKey)}</span>
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            className="lighting-open-fx-btn"
+            data-testid="lighting-open-fx-stack"
+            onClick={() => {
+              onOpenAdditionalTool('post-processing')
+              setLightingMenuOpen(false)
+            }}
+          >
+            <Icon name="fx" />
+            <span>{t('fx.stack.openPanel')}</span>
+          </button>
+        </div>
+      ) : null}
 
       {newDocumentOpen ? (
         <div

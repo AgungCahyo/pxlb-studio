@@ -1,0 +1,8 @@
+{
+  "name": "PXLB Studio",
+  "description": "Create pixel art, animated sprites, tilesets, and custom palettes in your browser with layers, timeline, and export tools in PXLB Studio.",
+  "permissions": [],
+  "capabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

@@ -7,7 +7,7 @@ import {
   writeRgbaPixel,
   type WorkingPixelBuffer,
 } from '@pxlb/engine'
-import { hexToRgb, resolveColorIndex, type Point } from '../model'
+import { hexToRgb, type Point } from '../model'
 
 export type LightingToolId =
   | 'light-brush'
@@ -62,10 +62,13 @@ function clampUnit(v: number): number {
 
 function evalToolFalloff(tNorm: number, falloff: EffectFalloff): number {
   const t = clampUnit(tNorm)
+  if (t <= 0.001) return 0
   const d = 1 - t
   switch (falloff) {
-    case 'exponential':
-      return Math.exp(-3.2 * d) * (1 - d * 0.1)
+    case 'exponential': {
+      const base = Math.exp(-3.2)
+      return Math.max(0, (Math.exp(-3.2 * d) - base) / (1 - base))
+    }
     case 'inverse-square':
       return Math.max(0, 1 / (1 + 10 * d * d) - 1 / 11) * (11 / 10)
     case 'stepped': {
@@ -108,8 +111,10 @@ function writeBlendedLightPixel(
   if (selectionMask && (selectionMask[y * width + x] ?? 0) === 0) return
   const w = clampUnit(weight)
 
+  const pixelIndex = y * width + x
+
   if (working.kind === 'rgba8') {
-    const cur = readRgbaPixel(working, x, y)
+    const cur = readRgbaPixel(working, pixelIndex)
     if (alphaLock && cur.a === 0) return
     const da = cur.a / 255
     let outR = rgb[0]
@@ -148,13 +153,13 @@ function writeBlendedLightPixel(
       outB = clampByte((rgb[2] * w + cur.b * da * (1 - w)) / combA)
       outA = alphaLock ? cur.a : clampByte(combA * 255)
     }
-    writeRgbaPixel(working, x, y, { r: outR, g: outG, b: outB, a: outA })
+    writeRgbaPixel(working, pixelIndex, { r: outR, g: outG, b: outB, a: outA })
     return
   }
 
   // Indexed8 mode: blend color cleanly against current indexed pixel & quantize to palette
-  const curIdx = working.readByte(y * width + x)
-  const isTransparent = isTransparentIndexedIndex(curIdx, { mode: 'first-index' })
+  const curIdx = working.readByte(pixelIndex)
+  const isTransparent = isTransparentIndexedIndex(curIdx, { mode: 'empty-index-0' })
   if (alphaLock && isTransparent) return
   if (isTransparent && w < 0.22) return
   const baseHex = palette.colors[curIdx] ?? '#000000'
@@ -180,8 +185,18 @@ function writeBlendedLightPixel(
       tb = clampByte(base.b + (rgb[2] - base.b) * w)
     }
   }
-  const idx = resolveColorIndex(palette, { r: tr, g: tg, b: tb }, false)
-  writePaletteIndex(working, x, y, idx)
+  let bestIndex = isTransparent ? 1 : 0
+  let bestDist = Infinity
+  const start = isTransparent ? 1 : 0
+  for (let i = start; i < palette.colors.length; i += 1) {
+    const c = parsePaletteColor(palette.colors[i] ?? '#000000')
+    const dist = (c.r - tr) ** 2 + (c.g - tg) ** 2 + (c.b - tb) ** 2
+    if (dist < bestDist) {
+      bestDist = dist
+      bestIndex = i
+    }
+  }
+  writePaletteIndex(working, pixelIndex, bestIndex, palette)
 }
 
 function distToSegment(px: number, py: number, ax: number, ay: number, bx: number, by: number): { dist: number; t: number } {
@@ -212,12 +227,13 @@ export function paintLightBrushSegment(
   stampTrack?: Float32Array,
 ): void {
   const rgb = hexToRgb(hexColor)
+  const haloSource = hexToRgb(options.glowColor ?? hexColor)
   const coreRgb: readonly [number, number, number] = [
     Math.min(255, Math.round(rgb.r * 0.6 + 255 * 0.4)),
     Math.min(255, Math.round(rgb.g * 0.6 + 255 * 0.4)),
     Math.min(255, Math.round(rgb.b * 0.6 + 255 * 0.4)),
   ]
-  const haloRgb: readonly [number, number, number] = [rgb.r, rgb.g, rgb.b]
+  const haloRgb: readonly [number, number, number] = [haloSource.r, haloSource.g, haloSource.b]
   const coreRadius = Math.max(0.5, brushSize / 2)
   const haloRadius = Math.max(coreRadius + 1, coreRadius + options.glowRadius)
   const pad = Math.ceil(haloRadius) + 1
@@ -285,7 +301,7 @@ export function paintLightBeamDrag(
   options: LightingToolOptions,
   selectionMask?: Uint8Array | null,
 ): void {
-  const rgb = hexToRgb(hexColor)
+  const rgb = hexToRgb(options.glowColor ?? hexColor)
   const dx = to.x - from.x
   const dy = to.y - from.y
   const rawLen = Math.hypot(dx, dy)
@@ -353,6 +369,7 @@ export function paintLightStreakDrag(
   selectionMask?: Uint8Array | null,
 ): void {
   const rgb = hexToRgb(hexColor)
+  const wingRgb = hexToRgb(options.glowColor ?? hexColor)
   const dx = to.x - from.x
   const dy = to.y - from.y
   const rawLen = Math.hypot(dx, dy)
@@ -390,7 +407,7 @@ export function paintLightStreakDrag(
             Math.min(255, Math.round(rgb.g * 0.45 + 255 * 0.55)),
             Math.min(255, Math.round(rgb.b * 0.45 + 255 * 0.55)),
           ]
-        : [rgb.r, rgb.g, rgb.b]
+        : [wingRgb.r, wingRgb.g, wingRgb.b]
       writeBlendedLightPixel(
         working,
         x,
@@ -453,7 +470,7 @@ export function paintLightTrailPath(
       let bestW = 0
       let bestT = 0
       if (points.length === 1) {
-        const d = Math.hypot(x - points[0]!.x, y - points[0]!.y)
+        const d = Math.hypot(x + 0.5 - (points[0]!.x + 0.5), y + 0.5 - (points[0]!.y + 0.5))
         if (d <= maxR) {
           bestW = evalToolFalloff(1 - d / maxR, options.falloff)
           bestT = 1
@@ -547,7 +564,7 @@ export function paintNeonPenPath(
     for (let x = minX; x <= maxX; x += 1) {
       let minDist = Infinity
       if (points.length === 1) {
-        minDist = Math.hypot(x - points[0]!.x, y - points[0]!.y)
+        minDist = Math.hypot(x + 0.5 - (points[0]!.x + 0.5), y + 0.5 - (points[0]!.y + 0.5))
       } else {
         for (let s = 0; s < segCount; s += 1) {
           const a = points[s]!

@@ -229,6 +229,7 @@ export function CanvasViewportOverlays({
             cx={pointer.x + 0.5}
             cy={pointer.y + 0.5}
             r={Math.max(0.75, brushSize * 0.5 + activeGlowRadius)}
+            fill="none"
             stroke={activeLightHaloColor}
             strokeWidth={Math.max(0.15, 0.75 / Math.max(1, renderedZoom))}
             strokeDasharray={lightingToolOptions?.lightingMode === 'pixelated' ? '0.6 0.6' : undefined}
@@ -238,6 +239,7 @@ export function CanvasViewportOverlays({
             cx={pointer.x + 0.5}
             cy={pointer.y + 0.5}
             r={Math.max(0.45, brushSize * 0.5)}
+            fill="none"
             stroke={activeLightHaloColor}
             strokeWidth={Math.max(0.15, 1 / Math.max(1, renderedZoom))}
           />
@@ -273,6 +275,7 @@ export function CanvasViewportOverlays({
                 points={`${ox},${oy} ${c1x},${c1y} ${c2x},${c2y}`}
                 stroke={activeLightHaloColor}
                 fill={activeLightHaloColor}
+                fillOpacity={0.18}
                 strokeWidth={sw}
               />
             ) : null}

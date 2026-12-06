@@ -361,3 +361,75 @@ export function patchEffectParams(
     },
   }
 }
+
+const CUSTOM_EFFECT_PRESETS_KEY = 'pxlb.customEffectPresets.v1'
+
+export function loadCustomEffectPresets(): readonly EffectPreset[] {
+  if (typeof localStorage === 'undefined') return []
+  try {
+    const raw = localStorage.getItem(CUSTOM_EFFECT_PRESETS_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw) as unknown
+    if (!Array.isArray(parsed)) return []
+    const result: EffectPreset[] = []
+    for (const item of parsed) {
+      if (
+        typeof item === 'object' &&
+        item !== null &&
+        typeof (item as { id?: unknown }).id === 'string' &&
+        typeof (item as { name?: unknown }).name === 'string' &&
+        Array.isArray((item as { effects?: unknown }).effects)
+      ) {
+        const cast = item as { id: string; name: string; effects: DocumentEffect[] }
+        result.push({
+          id: cast.id,
+          name: cast.name.trim() || 'Custom Preset',
+          builtIn: false,
+          effects: cast.effects,
+        })
+      }
+    }
+    return result
+  } catch {
+    return []
+  }
+}
+
+export function saveCustomEffectPreset(
+  name: string,
+  effects: readonly DocumentEffect[],
+): readonly EffectPreset[] {
+  const existing = loadCustomEffectPresets()
+  const cleanName = name.trim() || `Preset ${existing.length + 1}`
+  const entry: EffectPreset = {
+    id: `custom_fx_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+    name: cleanName,
+    builtIn: false,
+    effects: effects.map((fx) => ({
+      ...fx,
+      params: { ...fx.params },
+    })),
+  }
+  const next = [entry, ...existing].slice(0, 32)
+  if (typeof localStorage !== 'undefined') {
+    try {
+      localStorage.setItem(CUSTOM_EFFECT_PRESETS_KEY, JSON.stringify(next))
+    } catch {
+      // Ignore storage quota issues gracefully
+    }
+  }
+  return next
+}
+
+export function deleteCustomEffectPreset(id: string): readonly EffectPreset[] {
+  const next = loadCustomEffectPresets().filter((p) => p.id !== id)
+  if (typeof localStorage !== 'undefined') {
+    try {
+      localStorage.setItem(CUSTOM_EFFECT_PRESETS_KEY, JSON.stringify(next))
+    } catch {
+      // Ignore storage quota issues gracefully
+    }
+  }
+  return next
+}
+

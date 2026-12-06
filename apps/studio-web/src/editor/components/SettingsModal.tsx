@@ -223,6 +223,7 @@ export interface WorkspacePreferences {
   readonly joystickResetAfter?: readonly boolean[]
   readonly joystickPosition?: JoystickPosition
   readonly pressureSizeEnabled?: boolean
+  readonly pressureOpacityEnabled?: boolean
   readonly pressureDitherEnabled?: boolean
   readonly pressureCurve?: 'linear' | 'soft' | 'firm' | 'custom'
   readonly pressureCurveGamma?: number

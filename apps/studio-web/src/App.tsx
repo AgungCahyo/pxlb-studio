@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
-import type { Project3DSettings } from '@pxlb/document'
+import type { DocumentEffect, Project3DSettings } from '@pxlb/document'
 import { customThemeStyle, selectStudioTheme, type StudioTheme } from './editor/themeColors'
 import { customUiFontStyle } from './editor/customFont'
 import {
@@ -58,6 +58,7 @@ import {
   useEditorCanvasRenderer,
   useEditorHistory,
 } from './editor/state/useEditorHistory'
+import { useSyncedState } from './editor/state/useSyncedState'
 import { useToolAndWorkspaceState } from './editor/state/useToolAndWorkspaceState'
 import { usePlaybackEngine } from './editor/hooks/usePlaybackEngine'
 import { useWorkspaceMode } from './editor/hooks/useWorkspaceMode'
@@ -136,6 +137,11 @@ const TOOL_MESSAGE_IDS: Record<ToolId, MessageId> = {
   eyedropper: 'tool.eyedropper',
   liquify: 'tool.liquify',
   pan: 'tool.hand',
+  'light-brush': 'tool.lightBrush',
+  'light-beam': 'tool.lightBeam',
+  'light-streak': 'tool.lightStreak',
+  'light-trail': 'tool.lightTrail',
+  'neon-pen': 'tool.neonPen',
 }
 
 const SELECTION_TYPE_MESSAGE_IDS: Record<SelectionShapeType, MessageId> = {
@@ -412,6 +418,11 @@ export default function App() {
     ws.syncActiveTagWithDocument(documentModel)
   }, [documentModel, ws.syncActiveTagWithDocument])
 
+  const [liveEffectsOverride, setLiveEffectsOverride, liveEffectsOverrideRef] =
+    useSyncedState<readonly DocumentEffect[] | null>(null)
+  const selectionMaskRef = useRef<Uint8Array | null>(null)
+  selectionMaskRef.current = ws.selection?.mask ?? null
+
   const {
     composite,
     threeDComposite,
@@ -437,6 +448,10 @@ export default function App() {
     perspectiveGuidesRef: ws.perspectiveGuidesRef,
     postProcessing: ws.postProcessing,
     postProcessingRef: ws.postProcessingRef,
+    selectionMask: ws.selection?.mask ?? null,
+    selectionMaskRef,
+    liveEffectsOverride,
+    liveEffectsOverrideRef,
     previewPlaying,
     previewFrameIdx,
     editorActive: route === 'editor',
@@ -881,10 +896,15 @@ export default function App() {
     [ws.setShapeDragActive, ws.setShapeModifier],
   )
 
+  useEffect(() => {
+    ws.setLightingDragPreview(null)
+  }, [ws.tool, ws.setLightingDragPreview])
+
   const handleCancelShapeDrag = useCallback(() => {
     ws.setShapeDragActive(false)
     ws.setShapeModifier('none')
-  }, [ws.setShapeDragActive, ws.setShapeModifier])
+    ws.setLightingDragPreview(null)
+  }, [ws.setShapeDragActive, ws.setShapeModifier, ws.setLightingDragPreview])
 
   const {
     snapPointWithGuides,
@@ -948,6 +968,8 @@ export default function App() {
     commitDocument,
     notify: ws.notify,
     setStatus: ws.setStatus,
+    lightingToolOptionsRef: ws.lightingToolOptionsRef,
+    onLightingDragPreviewChange: ws.setLightingDragPreview,
   })
 
   const stepEditorLayer = useCallback(
@@ -2214,6 +2236,11 @@ export default function App() {
     onClearSelection: handleClearSelection,
     onFitView: fitView,
     onExport: () => void handleExport(),
+    activeColor: ws.activeColor,
+    recentColors: ws.recentColors,
+    lightingToolOptions: ws.lightingToolOptions,
+    onUpdateLightingToolOptions: ws.setLightingToolOptions,
+    onOpenEffectsPanel: () => ws.openAdditionalTool('post-processing'),
   }
 
   const sharedPaletteProps = {
@@ -2784,6 +2811,11 @@ export default function App() {
               lineCurveSession={ws.lineCurveSession}
               linePolylineSession={ws.linePolylineSession}
               transformSession={ws.transformSession}
+              pointer={ws.pointer}
+              brushSize={ws.brushSize}
+              activeColor={ws.activeColor}
+              lightingToolOptions={ws.lightingToolOptions}
+              lightingDragPreview={ws.lightingDragPreview}
               onStartSymKnobDrag={(id, kind, e) => {
                 e.stopPropagation()
                 symKnobDragRef.current = { id, kind }
@@ -3081,6 +3113,7 @@ export default function App() {
           setLevelsChannel={ws.setLevelsChannel}
           postProcessing={ws.postProcessing}
           setPostProcessing={ws.setPostProcessing}
+          onPreviewEffects={setLiveEffectsOverride}
           animationSpeedMultiplier={ws.animationSpeedMultiplier}
           setAnimationSpeedMultiplier={ws.setAnimationSpeedMultiplier}
           resizeDialogOpen={ws.resizeDialogOpen}

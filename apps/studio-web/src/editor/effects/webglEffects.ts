@@ -9,10 +9,28 @@ interface WebGlPipelineResources {
   readonly maxTextureSize: number
   readonly program: WebGLProgram
   readonly quadBuffer: WebGLBuffer
+  readonly texture: WebGLTexture
 }
 
 let cachedResources: WebGlPipelineResources | null = null
 let probedWebGlSupport: boolean | null = null
+
+export function resetWebGlEffectResources(): void {
+  if (cachedResources !== null) {
+    try {
+      const { gl, texture, quadBuffer, program } = cachedResources
+      if (!gl.isContextLost()) {
+        gl.deleteTexture(texture)
+        gl.deleteBuffer(quadBuffer)
+        gl.deleteProgram(program)
+      }
+    } catch {
+      // Ignore cleanup errors on lost contexts
+    }
+    cachedResources = null
+  }
+  probedWebGlSupport = null
+}
 
 const VERT_SRC = `#version 300 es
 in vec2 aPos;
@@ -31,15 +49,37 @@ uniform vec3 uSecondColor;
 uniform float uRadius;
 uniform float uIntensity;
 uniform float uOpacity;
+uniform float uSpread;
 uniform float uThreshold;
 uniform float uChromatic;
 uniform vec2 uAngleDir;
+uniform int uFalloff; // 0 = linear, 1 = exponential, 2 = inverse-square, 3 = stepped
 uniform int uMode; // 0 = glow, 1 = bloom, 2 = chromatic-glow
 in vec2 vUv;
 out vec4 fragColor;
 
 float luma(vec3 c) {
   return dot(c, vec3(0.2126, 0.7152, 0.0722));
+}
+
+float evalFalloff(float tNorm) {
+  float t = clamp(tNorm, 0.0, 1.0);
+  if (t <= 0.001) return 0.0;
+  float d = 1.0 - t;
+  if (uFalloff == 1) {
+    float base = exp(-3.4);
+    return max(0.0, (exp(-3.4 * d) - base) / (1.0 - base));
+  }
+  if (uFalloff == 2) {
+    return max(0.0, 1.0 / (1.0 + 11.0 * d * d) - 1.0 / 12.0) * (12.0 / 11.0);
+  }
+  if (uFalloff == 3) {
+    if (t >= 0.67) return 1.0;
+    if (t >= 0.34) return 0.58;
+    if (t > 0.04) return 0.25;
+    return 0.0;
+  }
+  return t;
 }
 
 void main() {
@@ -66,8 +106,9 @@ void main() {
     }
     vec4 glow = acc / max(0.001, wSum);
     float gA = clamp(glow.a * uIntensity * uOpacity * 0.72, 0.0, 1.0);
-    vec3 outRgb = clamp(base.rgb + glow.rgb * gA, 0.0, 1.0);
-    float outA = max(base.a, gA);
+    vec3 straightRgb = clamp(glow.rgb / max(0.001, glow.a), 0.0, 1.0);
+    vec3 outRgb = base.a < 0.01 ? straightRgb : clamp(base.rgb + straightRgb * gA, 0.0, 1.0);
+    float outA = clamp(base.a + gA * (1.0 - base.a), 0.0, 1.0);
     fragColor = vec4(outRgb, outA);
     return;
   }
@@ -84,15 +125,18 @@ void main() {
         acc.a += ex * w;
       } else {
         float lum = max(0.25, luma(s.rgb));
-        acc.rgb += mix(s.rgb, uColor, 0.55) * s.a * lum * w;
-        acc.a += s.a * w;
+        float lumW = s.a * lum;
+        acc.rgb += mix(s.rgb, uColor, 0.55) * lumW * w;
+        acc.a += lumW * w;
       }
       wSum += w;
     }
   }
   vec4 glow = acc / max(0.001, wSum);
-  float alpha = clamp(glow.a * uIntensity * uOpacity * 0.78, 0.0, 1.0);
-  vec3 outRgb = base.a < 0.01 ? glow.rgb : clamp(base.rgb + glow.rgb * alpha, 0.0, 1.0);
+  float spreadBoost = uMode == 0 ? (1.0 + uSpread / 100.0) : 1.0;
+  float alpha = clamp(evalFalloff(glow.a * spreadBoost) * uIntensity * uOpacity * (uMode == 1 ? 0.85 : 0.72), 0.0, 1.0);
+  vec3 straightRgb = clamp(glow.rgb / max(0.001, glow.a), 0.0, 1.0);
+  vec3 outRgb = base.a < 0.01 ? straightRgb : clamp(base.rgb + straightRgb * alpha, 0.0, 1.0);
   float outA = clamp(base.a + alpha * (1.0 - base.a), 0.0, 1.0);
   fragColor = vec4(outRgb, outA);
 }`
@@ -111,7 +155,13 @@ function compileShader(gl: WebGL2RenderingContext, type: number, source: string)
 
 function getWebGlResources(): WebGlPipelineResources | null {
   if (probedWebGlSupport === false) return null
-  if (cachedResources !== null) return cachedResources
+  if (cachedResources !== null) {
+    if (cachedResources.gl.isContextLost()) {
+      cachedResources = null
+    } else {
+      return cachedResources
+    }
+  }
   if (typeof document === 'undefined' || typeof HTMLCanvasElement === 'undefined') {
     probedWebGlSupport = false
     return null
@@ -153,16 +203,25 @@ function getWebGlResources(): WebGlPipelineResources | null {
       return null
     }
     const quadBuffer = gl.createBuffer()
-    if (!quadBuffer) {
+    const texture = gl.createTexture()
+    if (!quadBuffer || !texture) {
+      if (quadBuffer) gl.deleteBuffer(quadBuffer)
+      if (texture) gl.deleteTexture(texture)
       gl.deleteProgram(program)
       probedWebGlSupport = false
       return null
     }
     gl.bindBuffer(gl.ARRAY_BUFFER, quadBuffer)
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW)
+    gl.bindTexture(gl.TEXTURE_2D, texture)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
     const maxTextureSize = Number(gl.getParameter(gl.MAX_TEXTURE_SIZE)) || 2048
     probedWebGlSupport = true
-    cachedResources = { gl, canvas, maxTextureSize, program, quadBuffer }
+    cachedResources = { gl, canvas, maxTextureSize, program, quadBuffer, texture }
     return cachedResources
   } catch {
     probedWebGlSupport = false
@@ -201,23 +260,20 @@ function tryWebGlPass(
   if (!res) return null
   if (width > res.maxTextureSize || height > res.maxTextureSize) return null
 
-  const { gl, canvas, program, quadBuffer } = res
+  const { gl, canvas, program, quadBuffer, texture } = res
   if (gl.isContextLost()) {
     cachedResources = null
     return null
   }
 
   try {
-    canvas.width = width
-    canvas.height = height
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width
+      canvas.height = height
+    }
     gl.viewport(0, 0, width, height)
-    const tex = gl.createTexture()
-    if (!tex) return null
-    gl.bindTexture(gl.TEXTURE_2D, tex)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+    gl.activeTexture(gl.TEXTURE0)
+    gl.bindTexture(gl.TEXTURE_2D, texture)
     gl.texImage2D(
       gl.TEXTURE_2D,
       0,
@@ -239,6 +295,14 @@ function tryWebGlPass(
     const [r1, g1, b1] = hexNorm(effect.params.color)
     const [r2, g2, b2] = hexNorm(effect.params.secondColor ?? effect.params.color)
     const ang = ((effect.params.angle ?? 0) * Math.PI) / 180
+    const falloffMode =
+      effect.params.falloff === 'exponential'
+        ? 1
+        : effect.params.falloff === 'inverse-square'
+          ? 2
+          : effect.params.falloff === 'stepped'
+            ? 3
+            : 0
     gl.uniform1i(gl.getUniformLocation(program, 'uTex'), 0)
     gl.uniform2f(gl.getUniformLocation(program, 'uTexel'), 1 / width, 1 / height)
     gl.uniform3f(gl.getUniformLocation(program, 'uColor'), r1, g1, b1)
@@ -246,9 +310,11 @@ function tryWebGlPass(
     gl.uniform1f(gl.getUniformLocation(program, 'uRadius'), Math.max(1, effect.params.radius))
     gl.uniform1f(gl.getUniformLocation(program, 'uIntensity'), effect.params.intensity / 100)
     gl.uniform1f(gl.getUniformLocation(program, 'uOpacity'), effect.params.opacity / 100)
+    gl.uniform1f(gl.getUniformLocation(program, 'uSpread'), effect.params.spread ?? 0)
     gl.uniform1f(gl.getUniformLocation(program, 'uThreshold'), (effect.params.threshold ?? 175) / 255)
     gl.uniform1f(gl.getUniformLocation(program, 'uChromatic'), effect.params.chromatic ?? 3)
     gl.uniform2f(gl.getUniformLocation(program, 'uAngleDir'), Math.cos(ang), Math.sin(ang))
+    gl.uniform1i(gl.getUniformLocation(program, 'uFalloff'), falloffMode)
     gl.uniform1i(
       gl.getUniformLocation(program, 'uMode'),
       effect.type === 'bloom' ? 1 : effect.type === 'chromatic-glow' ? 2 : 0,
@@ -257,7 +323,6 @@ function tryWebGlPass(
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
     const out = new Uint8Array(width * height * 4)
     gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, out)
-    gl.deleteTexture(tex)
     return new Uint8ClampedArray(out)
   } catch {
     return null

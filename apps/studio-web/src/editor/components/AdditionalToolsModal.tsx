@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
+import type { DocumentEffect, Id, LayerNode } from '@pxlb/document'
 import { Icon } from '../icons'
 import type { MessageId } from '../locale'
 import { useStudioText } from '../localeContext'
 import { bringFloatingSurface } from './floatingStack'
+import { EffectsPanel } from './EffectsPanel'
 import { FloatingToolPanel } from './FloatingToolPanel'
 import { StudioColorField } from './StudioColorField'
 import {
@@ -17,7 +19,6 @@ import { PALETTE_PRESETS } from '../model'
 import {
   DEFAULT_COLOR_ADJUSTMENT,
   DEFAULT_LEVELS_PARAMS,
-  createDefaultPostProcessEffect,
   generateColorHarmonies,
   type AaCorner,
   type ColorAdjustmentMode,
@@ -47,9 +48,13 @@ interface AdditionalToolsModalProps {
   readonly activeColor: string
   readonly secondaryColor: string
   readonly paletteColors: readonly string[]
+  readonly recentColors?: readonly string[]
   readonly docWidth: number
   readonly docHeight: number
   readonly documentId: string
+  readonly layers: readonly LayerNode[]
+  readonly activeLayerId: Id
+  readonly documentEffects: readonly DocumentEffect[]
   readonly histogramBins: readonly number[]
   readonly levelsChannel: LevelsChannel
   readonly postProcessing: readonly PostProcessEffect[]
@@ -72,6 +77,8 @@ interface AdditionalToolsModalProps {
   readonly onApplyColorRemap: (colors: readonly string[], targetCount: number) => void
   readonly onSelectColor: (hex: string) => void
   readonly onAppendPaletteColors: (colors: readonly string[], label: string) => void
+  readonly onCommitEffects: (next: readonly DocumentEffect[], label: string) => void
+  readonly onPreviewEffects?: (next: readonly DocumentEffect[] | null) => void
   readonly onUpdatePostProcessing: (next: readonly PostProcessEffect[]) => void
   readonly onChangeAnimationSpeed: (multiplier: number) => void
   readonly onBakeAnimationSpeed: (multiplier: number) => void
@@ -97,9 +104,13 @@ export function AdditionalToolsModal({
   activeColor,
   secondaryColor,
   paletteColors,
+  recentColors = [],
   docWidth,
   docHeight,
   documentId,
+  layers,
+  activeLayerId,
+  documentEffects,
   histogramBins,
   levelsChannel,
   postProcessing,
@@ -117,6 +128,8 @@ export function AdditionalToolsModal({
   onApplyColorRemap,
   onSelectColor,
   onAppendPaletteColors,
+  onCommitEffects,
+  onPreviewEffects,
   onUpdatePostProcessing,
   onChangeAnimationSpeed,
   onBakeAnimationSpeed,
@@ -1049,227 +1062,21 @@ export function AdditionalToolsModal({
           ) : null}
 
           {tab === 'post-processing' ? (
-            <div className="settings-group">
-              <div className="fx-add-bar">
-                <span>{t('addTools.postFx.addEffect')}</span>
-                {(
-                  [
-                    ['crt', 'addTools.extra.effectCrt'],
-                    ['vignette', 'addTools.extra.effectVignette'],
-                    ['bloom', 'addTools.extra.effectBloom'],
-                    ['round-pixel', 'addTools.extra.effectRoundPixel'],
-                  ] as const
-                ).map(([type, labelKey]) => (
-                  <button
-                    key={type}
-                    type="button"
-                    onClick={() =>
-                      onUpdatePostProcessing([...postProcessing, createDefaultPostProcessEffect(type)])
-                    }
-                  >
-                    + {t(labelKey)}
-                  </button>
-                ))}
-              </div>
-              {postProcessing.length === 0 ? (
-                <p className="panel-note">
-                  {t('addTools.extra.postFxEmpty')}
-                </p>
-              ) : (
-                <div className="fx-stack-list">
-                  {postProcessing.map((fx, idx) => (
-                    <div key={fx.id} className="fx-card">
-                      <div className="fx-card-head">
-                        <label className="check-row">
-                          <input
-                            type="checkbox"
-                            checked={fx.enabled}
-                            onChange={(e) =>
-                              onUpdatePostProcessing(
-                                postProcessing.map((item) =>
-                                  item.id === fx.id ? { ...item, enabled: e.target.checked } : item,
-                                ),
-                              )
-                            }
-                          />
-                          <strong>{fx.type.toUpperCase()}</strong>
-                        </label>
-                        <div className="head-actions">
-                          {idx > 0 ? (
-                            <button
-                              type="button"
-                              className="mini-button"
-                              aria-label={t('addTools.extra.moveEffectUp')}
-                              onClick={() => {
-                                const next = [...postProcessing]
-                                const tmp = next[idx - 1]!
-                                next[idx - 1] = fx
-                                next[idx] = tmp
-                                onUpdatePostProcessing(next)
-                              }}
-                            >
-                              <Icon name="up" />
-                            </button>
-                          ) : null}
-                          <button
-                            type="button"
-                            className="mini-button"
-                            aria-label={t('addTools.extra.removeEffect')}
-                            onClick={() =>
-                              onUpdatePostProcessing(postProcessing.filter((item) => item.id !== fx.id))
-                            }
-                          >
-                            <Icon name="trash" />
-                          </button>
-                        </div>
-                      </div>
-                      {fx.type === 'crt' ? (
-                        <div className="fx-sliders">
-                          <label className="select-row">
-                            <span>{t('addTools.postFx.scanlines')} ({fx.scanlineOpacity}%)</span>
-                            <input
-                              type="range"
-                              min={0}
-                              max={90}
-                              value={fx.scanlineOpacity}
-                              onChange={(e) =>
-                                onUpdatePostProcessing(
-                                  postProcessing.map((it) =>
-                                    it.id === fx.id && it.type === 'crt'
-                                      ? { ...it, scanlineOpacity: Number(e.target.value) }
-                                      : it,
-                                  ),
-                                )
-                              }
-                            />
-                          </label>
-                          <label className="select-row">
-                            <span>{t('addTools.postFx.chroma')} ({fx.chromatic}px)</span>
-                            <input
-                              type="range"
-                              min={0}
-                              max={3}
-                              value={fx.chromatic}
-                              onChange={(e) =>
-                                onUpdatePostProcessing(
-                                  postProcessing.map((it) =>
-                                    it.id === fx.id && it.type === 'crt'
-                                      ? { ...it, chromatic: Number(e.target.value) }
-                                      : it,
-                                  ),
-                                )
-                              }
-                            />
-                          </label>
-                        </div>
-                      ) : null}
-                      {fx.type === 'vignette' ? (
-                        <div className="fx-sliders">
-                          <label className="select-row">
-                            <span>{t('addTools.postFx.intensity')} ({fx.intensity}%)</span>
-                            <input
-                              type="range"
-                              min={10}
-                              max={100}
-                              value={fx.intensity}
-                              onChange={(e) =>
-                                onUpdatePostProcessing(
-                                  postProcessing.map((it) =>
-                                    it.id === fx.id && it.type === 'vignette'
-                                      ? { ...it, intensity: Number(e.target.value) }
-                                      : it,
-                                  ),
-                                )
-                              }
-                            />
-                          </label>
-                          <label className="select-row">
-                            <span>{t('addTools.postFx.radius')} ({fx.radius}%)</span>
-                            <input
-                              type="range"
-                              min={20}
-                              max={95}
-                              value={fx.radius}
-                              onChange={(e) =>
-                                onUpdatePostProcessing(
-                                  postProcessing.map((it) =>
-                                    it.id === fx.id && it.type === 'vignette'
-                                      ? { ...it, radius: Number(e.target.value) }
-                                      : it,
-                                  ),
-                                )
-                              }
-                            />
-                          </label>
-                        </div>
-                      ) : null}
-                      {fx.type === 'bloom' ? (
-                        <div className="fx-sliders">
-                          <label className="select-row">
-                            <span>{t('addTools.postFx.threshold')} ({fx.threshold})</span>
-                            <input
-                              type="range"
-                              min={60}
-                              max={250}
-                              value={fx.threshold}
-                              onChange={(e) =>
-                                onUpdatePostProcessing(
-                                  postProcessing.map((it) =>
-                                    it.id === fx.id && it.type === 'bloom'
-                                      ? { ...it, threshold: Number(e.target.value) }
-                                      : it,
-                                  ),
-                                )
-                              }
-                            />
-                          </label>
-                          <label className="select-row">
-                            <span>{t('addTools.postFx.intensity')} ({fx.intensity}%)</span>
-                            <input
-                              type="range"
-                              min={10}
-                              max={100}
-                              value={fx.intensity}
-                              onChange={(e) =>
-                                onUpdatePostProcessing(
-                                  postProcessing.map((it) =>
-                                    it.id === fx.id && it.type === 'bloom'
-                                      ? { ...it, intensity: Number(e.target.value) }
-                                      : it,
-                                  ),
-                                )
-                              }
-                            />
-                          </label>
-                        </div>
-                      ) : null}
-                      {fx.type === 'round-pixel' ? (
-                        <div className="fx-sliders">
-                          <label className="select-row">
-                            <span>{t('addTools.postFx.roundness')} ({fx.roundness}%)</span>
-                            <input
-                              type="range"
-                              min={10}
-                              max={100}
-                              value={fx.roundness}
-                              onChange={(e) =>
-                                onUpdatePostProcessing(
-                                  postProcessing.map((it) =>
-                                    it.id === fx.id && it.type === 'round-pixel'
-                                      ? { ...it, roundness: Number(e.target.value) }
-                                      : it,
-                                  ),
-                                )
-                              }
-                            />
-                          </label>
-                        </div>
-                      ) : null}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+            <EffectsPanel
+              effects={documentEffects}
+              layers={layers}
+              activeLayerId={activeLayerId}
+              activeColor={activeColor}
+              paletteColors={paletteColors}
+              recentColors={recentColors}
+              docWidth={docWidth}
+              docHeight={docHeight}
+              hasSelection={hasSelection}
+              legacyPostProcessing={postProcessing}
+              onCommitEffects={onCommitEffects}
+              {...(onPreviewEffects ? { onPreviewEffects } : {})}
+              onClearLegacyPostProcessing={() => onUpdatePostProcessing([])}
+            />
           ) : null}
 
           {tab === 'modifiers' ? (

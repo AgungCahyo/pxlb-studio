@@ -359,6 +359,10 @@ export function useStrokeEngine({
 
       const activeTool = toolRef.current
       const rawOpacity = brushOpacityRef.current
+      const isLightActive = isLightingTool(activeTool)
+      if (isLightActive && rawOpacity <= 0) {
+        return
+      }
       const isBlurMode = activeTool === 'brush' && brushModeRef.current === 'blur'
       const zeroOpacityErase =
         rawOpacity <= 0 &&
@@ -398,6 +402,13 @@ export function useStrokeEngine({
       }
       const erasing = opacityParams.actingAsEraser
       let colorDocument = resolution?.document ?? current.document
+      if (!erasing && !isRgbaDoc && !paletteLockedRef.current && isLightActive) {
+        const customGlowHex = lightingToolOptionsRef?.current?.glowColor
+        if (customGlowHex) {
+          const glowRes = resolveColorIndex(colorDocument, customGlowHex, minPaletteIndex)
+          if (glowRes !== null) colorDocument = glowRes.document
+        }
+      }
       const paletteIndex = opacityParams.paletteIndex
       const size = brushSizeRef.current
       const clampedPressure = Math.max(0.05, Math.min(1, Number.isFinite(pressure) ? pressure : 1))

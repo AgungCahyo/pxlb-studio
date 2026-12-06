@@ -9,7 +9,7 @@ import {
   type RefObject,
   type SetStateAction,
 } from 'react'
-import type { ArtworkStats, Id, ProjectDocument } from '@pxlb/document'
+import type { ArtworkStats, DocumentEffect, Id, ProjectDocument } from '@pxlb/document'
 import {
   canRedo,
   canUndo,
@@ -33,7 +33,8 @@ import {
   type IsometricGridOptions,
   type PerspectiveGuideOptions,
 } from '../render'
-import { applyPostProcessingPipeline, type PostProcessEffect } from '../pixquareTools'
+import type { PostProcessEffect } from '../pixquareTools'
+import { applyDocumentEffectStack, hasActiveDocumentEffects } from '../effects/applyEffectStack'
 import type { WorkspacePreferences } from '../components/SettingsModal'
 import {
   addElapsedStatsSeconds,
@@ -243,6 +244,10 @@ export interface UseEditorCanvasRendererOptions {
   readonly perspectiveGuidesRef: MutableRefObject<PerspectiveGuideOptions>
   readonly postProcessing: readonly PostProcessEffect[]
   readonly postProcessingRef: MutableRefObject<PostProcessEffect[]>
+  readonly selectionMask?: Uint8Array | null
+  readonly selectionMaskRef?: MutableRefObject<Uint8Array | null>
+  readonly liveEffectsOverride?: readonly DocumentEffect[] | null
+  readonly liveEffectsOverrideRef?: MutableRefObject<readonly DocumentEffect[] | null>
   readonly previewPlaying: boolean
   readonly previewFrameIdx: number
   readonly editorActive?: boolean
@@ -267,33 +272,74 @@ export function useEditorCanvasRenderer({
   perspectiveGuidesRef,
   postProcessing,
   postProcessingRef,
+  selectionMask = null,
+  selectionMaskRef,
+  liveEffectsOverride = null,
+  liveEffectsOverrideRef,
   previewPlaying,
   previewFrameIdx,
   editorActive = true,
 }: UseEditorCanvasRendererOptions) {
+  const effectiveDocument = useMemo(
+    () =>
+      liveEffectsOverride !== null
+        ? { ...documentModel, effects: liveEffectsOverride }
+        : documentModel,
+    [documentModel, liveEffectsOverride],
+  )
+  const renderQuality: 'draft' | 'full' = liveEffectsOverride !== null ? 'draft' : 'full'
+
   const composite = useMemo(() => {
-    const base = compositeWithOnionSkin(documentModel, prefs.onionSkin)
-    return postProcessing.some((e) => e.enabled)
-      ? applyPostProcessingPipeline(base, width, height, postProcessing)
+    const base = compositeWithOnionSkin(effectiveDocument, prefs.onionSkin)
+    return hasActiveDocumentEffects(effectiveDocument, postProcessing)
+      ? applyDocumentEffectStack(base, width, height, effectiveDocument, postProcessing, {
+          selectionMask,
+          quality: renderQuality,
+        })
       : base
-  }, [documentModel, prefs.onionSkin, postProcessing, width, height])
+  }, [effectiveDocument, prefs.onionSkin, postProcessing, width, height, selectionMask, renderQuality])
 
   const threeDComposite = useMemo(() => {
     if (!prefs.onionSkin.enabled) return composite
-    const clean = compositeDocument(documentModel, documentModel.activeFrameId)
-    return postProcessing.some((e) => e.enabled)
-      ? applyPostProcessingPipeline(clean, width, height, postProcessing)
+    const clean = compositeDocument(effectiveDocument, effectiveDocument.activeFrameId)
+    return hasActiveDocumentEffects(effectiveDocument, postProcessing)
+      ? applyDocumentEffectStack(clean, width, height, effectiveDocument, postProcessing, {
+          selectionMask,
+          quality: renderQuality,
+        })
       : clean
-  }, [composite, documentModel, prefs.onionSkin.enabled, postProcessing, width, height])
+  }, [
+    composite,
+    effectiveDocument,
+    prefs.onionSkin.enabled,
+    postProcessing,
+    width,
+    height,
+    selectionMask,
+    renderQuality,
+  ])
 
   const previewComposite = useMemo(() => {
-    if (!previewPlaying || documentModel.frames.length <= 1) return composite
-    const frame = documentModel.frames[previewFrameIdx % documentModel.frames.length]
-    const raw = frame !== undefined ? compositeDocument(documentModel, frame.id) : composite
-    return postProcessing.some((e) => e.enabled)
-      ? applyPostProcessingPipeline(raw, width, height, postProcessing)
+    if (!previewPlaying || effectiveDocument.frames.length <= 1) return composite
+    const frame = effectiveDocument.frames[previewFrameIdx % effectiveDocument.frames.length]
+    const raw = frame !== undefined ? compositeDocument(effectiveDocument, frame.id) : composite
+    return hasActiveDocumentEffects(effectiveDocument, postProcessing)
+      ? applyDocumentEffectStack(raw, width, height, effectiveDocument, postProcessing, {
+          selectionMask,
+          quality: renderQuality,
+        })
       : raw
-  }, [composite, documentModel, previewPlaying, previewFrameIdx, postProcessing, width, height])
+  }, [
+    composite,
+    effectiveDocument,
+    previewPlaying,
+    previewFrameIdx,
+    postProcessing,
+    width,
+    height,
+    selectionMask,
+    renderQuality,
+  ])
 
   const getCanvasRenderOptions = useCallback((): DrawCanvasOptions => {
     const doc = historyRef.current.present.document
@@ -317,8 +363,21 @@ export function useEditorCanvasRenderer({
     (pixels: Uint8ClampedArray) => {
       const canvas = canvasRef.current
       if (canvas === null) return
-      const processed = postProcessingRef.current.some((e) => e.enabled)
-        ? applyPostProcessingPipeline(pixels, width, height, postProcessingRef.current)
+      const doc = historyRef.current.present.document
+      const liveOverride = liveEffectsOverrideRef?.current ?? null
+      const effectiveDoc = liveOverride !== null ? { ...doc, effects: liveOverride } : doc
+      const processed = hasActiveDocumentEffects(effectiveDoc, postProcessingRef.current)
+        ? applyDocumentEffectStack(
+            pixels,
+            width,
+            height,
+            effectiveDoc,
+            postProcessingRef.current,
+            {
+              selectionMask: selectionMaskRef?.current ?? null,
+              quality: 'draft',
+            },
+          )
         : pixels
       drawEditorCanvas(
         canvas,
@@ -329,7 +388,17 @@ export function useEditorCanvasRenderer({
         getCanvasRenderOptions(),
       )
     },
-    [canvasRef, postProcessingRef, width, height, renderedZoomRef, getCanvasRenderOptions],
+    [
+      canvasRef,
+      historyRef,
+      liveEffectsOverrideRef,
+      postProcessingRef,
+      selectionMaskRef,
+      width,
+      height,
+      renderedZoomRef,
+      getCanvasRenderOptions,
+    ],
   )
 
   // Layout effect: the canvas CSS size must change in the same commit as the surface

@@ -15,10 +15,8 @@ import {
   type EditorSnapshot,
   type Point,
 } from '../model'
-import {
-  applyPostProcessingPipeline,
-  type PostProcessEffect,
-} from '../pixquareTools'
+import type { PostProcessEffect } from '../pixquareTools'
+import { applyDocumentEffectStack, hasActiveDocumentEffects } from '../effects/applyEffectStack'
 import {
   animatedContainerExtension,
   animatedContainerMime,
@@ -139,8 +137,11 @@ export function useExportImportController({
   async function handleExportScaledPng(opts: PngExportOptions): Promise<void> {
     try {
       let raw = compositeDocument(documentModel, documentModel.activeFrameId)
-      if (postProcessing.some((e) => e.enabled)) {
-        raw = applyPostProcessingPipeline(raw, width, height, postProcessing)
+      if (hasActiveDocumentEffects(documentModel, postProcessing)) {
+        raw = applyDocumentEffectStack(raw, width, height, documentModel, postProcessing, {
+          selectionMask: selection?.mask ?? null,
+          quality: 'full',
+        })
       }
       let outW = width
       let outH = height
@@ -195,8 +196,11 @@ export function useExportImportController({
       const isolatedDoc = buildIsolatedLayerDocument(documentModel, targetId)
       if (targetLayer === undefined || isolatedDoc === null) return
       let raw = compositeDocument(isolatedDoc, documentModel.activeFrameId)
-      if (postProcessing.some((e) => e.enabled)) {
-        raw = applyPostProcessingPipeline(raw, width, height, postProcessing)
+      if (hasActiveDocumentEffects(isolatedDoc, postProcessing)) {
+        raw = applyDocumentEffectStack(raw, width, height, isolatedDoc, postProcessing, {
+          selectionMask: selection?.mask ?? null,
+          quality: 'full',
+        })
       }
       const blob = await encodePng(raw, width, height)
       const safeLayer =
@@ -211,10 +215,14 @@ export function useExportImportController({
   async function handleExportSpriteSheet(opts: SpriteSheetExportOptions): Promise<void> {
     try {
       const ordered = orderFramesByDirection(documentModel.frames, opts.direction)
+      const hasFx = hasActiveDocumentEffects(documentModel, postProcessing)
       const framesData = ordered.map((frame) => {
         const raw = compositeDocument(documentModel, frame.id)
-        return postProcessing.some((e) => e.enabled)
-          ? applyPostProcessingPipeline(raw, width, height, postProcessing)
+        return hasFx
+          ? applyDocumentEffectStack(raw, width, height, documentModel, postProcessing, {
+              selectionMask: selection?.mask ?? null,
+              quality: 'full',
+            })
           : raw
       })
       const sheet = composeSpriteSheetRgba(
@@ -259,10 +267,14 @@ export function useExportImportController({
       )
       const slice = documentModel.frames.slice(startIdx, endIdx + 1)
       const ordered = orderFramesByDirection(slice, opts.direction)
+      const hasFx = hasActiveDocumentEffects(documentModel, postProcessing)
       const rawFrames = ordered.map((frame) => {
         let pixels = compositeDocument(documentModel, frame.id)
-        if (postProcessing.some((e) => e.enabled)) {
-          pixels = applyPostProcessingPipeline(pixels, width, height, postProcessing)
+        if (hasFx) {
+          pixels = applyDocumentEffectStack(pixels, width, height, documentModel, postProcessing, {
+            selectionMask: selection?.mask ?? null,
+            quality: 'full',
+          })
         }
         return {
           pixels,
@@ -382,7 +394,13 @@ export function useExportImportController({
       bytes = recorded.bytes
       recordedFrames = recorded.frameCount
     } else {
-      const raw = compositeDocument(documentModel, documentModel.activeFrameId)
+      let raw = compositeDocument(documentModel, documentModel.activeFrameId)
+      if (hasActiveDocumentEffects(documentModel, postProcessing)) {
+        raw = applyDocumentEffectStack(raw, width, height, documentModel, postProcessing, {
+          selectionMask: selection?.mask ?? null,
+          quality: 'full',
+        })
+      }
       bytes = encodeTimelapse([
         { width, height, rgba: new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength) },
       ])
@@ -410,8 +428,18 @@ export function useExportImportController({
       }
       if (sourceFrames.length === 0) {
         let fallback = compositeDocument(documentModel, documentModel.activeFrameId)
-        if (postProcessing.some((e) => e.enabled)) {
-          fallback = applyPostProcessingPipeline(fallback, width, height, postProcessing)
+        if (hasActiveDocumentEffects(documentModel, postProcessing)) {
+          fallback = applyDocumentEffectStack(
+            fallback,
+            width,
+            height,
+            documentModel,
+            postProcessing,
+            {
+              selectionMask: selection?.mask ?? null,
+              quality: 'full',
+            },
+          )
         }
         sourceFrames = [
           {

@@ -18,6 +18,8 @@ import {
   type ToolId,
 } from '../../model'
 import { rotateWorkingBufferAngle, type LiquifyMode } from '../../pixquareTools'
+import { isLightingTool, type LightingToolOptions } from '../../effects/lightingTools'
+import { StudioColorField } from '../StudioColorField'
 import type { WorkspacePreferences } from '../SettingsModal'
 
 function RailRangeControl({
@@ -32,6 +34,7 @@ function RailRangeControl({
   testId,
   popoverId,
   active,
+  unit = '%',
   layout = 'rail',
   onChange,
 }: {
@@ -46,6 +49,7 @@ function RailRangeControl({
   readonly testId: string
   readonly popoverId: string
   readonly active: boolean
+  readonly unit?: string
   readonly layout?: 'rail' | 'sheet'
   readonly onChange: (value: number) => void
 }) {
@@ -106,11 +110,11 @@ function RailRangeControl({
           aria-valuemin={min}
           aria-valuemax={max}
           aria-valuenow={value}
-          aria-valuetext={`${value}%`}
+          aria-valuetext={`${value}${unit}`}
           onChange={(event) => onChange(Number(event.target.value))}
         />
         <span className="sheet-range-value tabular" data-testid={`${testId}-value`}>
-          {value}%
+          {value}{unit}
         </span>
       </label>
     )
@@ -126,7 +130,7 @@ function RailRangeControl({
         aria-expanded={open}
         aria-controls={popoverId}
         title={title}
-        aria-label={triggerAriaLabel ?? `${dialogLabel} ${value}%`}
+        aria-label={triggerAriaLabel ?? `${dialogLabel} ${value}${unit}`}
         onClick={() => setOpen((current) => !current)}
         onPointerDown={(event) => event.stopPropagation()}
       >
@@ -152,7 +156,7 @@ function RailRangeControl({
               <div className="stabilizer-popover-head">
                 <span>{dialogLabel}</span>
                 <span className="tabular" data-testid={`${testId}-value`}>
-                  {value}%
+                  {value}{unit}
                 </span>
               </div>
               <input
@@ -167,7 +171,7 @@ function RailRangeControl({
                 aria-valuemin={min}
                 aria-valuemax={max}
                 aria-valuenow={value}
-                aria-valuetext={`${value}%`}
+                aria-valuetext={`${value}${unit}`}
                 onChange={(event) => onChange(Number(event.target.value))}
               />
             </div>,
@@ -233,6 +237,11 @@ export interface ContextActionRailProps {
   readonly onClearSelection: () => void
   readonly onFitView: () => void
   readonly onExport: () => void
+  readonly activeColor?: string
+  readonly recentColors?: readonly string[]
+  readonly lightingToolOptions?: LightingToolOptions
+  readonly onUpdateLightingToolOptions?: Dispatch<SetStateAction<LightingToolOptions>>
+  readonly onOpenEffectsPanel?: () => void
   readonly layout?: 'rail' | 'sheet' | undefined
 }
 
@@ -287,6 +296,11 @@ export function ContextActionRail({
   onClearSelection,
   onFitView,
   onExport,
+  activeColor = '#ffffff',
+  recentColors = [],
+  lightingToolOptions,
+  onUpdateLightingToolOptions,
+  onOpenEffectsPanel,
   layout = 'rail',
 }: ContextActionRailProps) {
   const t = useStudioText()
@@ -1044,6 +1058,168 @@ export function ContextActionRail({
           >
             <Icon name="trash" />
           </button>
+        </div>
+      ) : null}
+
+      {isLightingTool(tool) && lightingToolOptions && onUpdateLightingToolOptions ? (
+        <div
+          className="context-group lighting-tool-options-group"
+          role="group"
+          aria-label={t('lightingTool.optionsLabel')}
+          data-testid="lighting-tool-options"
+        >
+          <button
+            type="button"
+            className={`context-pill-btn ${lightingToolOptions.lightingMode === 'pixelated' ? 'active' : ''}`}
+            data-testid="lighting-mode-toggle"
+            title={
+              lightingToolOptions.lightingMode === 'pixelated'
+                ? t('fx.mode.pixelated')
+                : t('fx.mode.smooth')
+            }
+            aria-label={t('fx.mode.label')}
+            onClick={() =>
+              onUpdateLightingToolOptions((prev) => ({
+                ...prev,
+                lightingMode: prev.lightingMode === 'pixelated' ? 'smooth' : 'pixelated',
+              }))
+            }
+          >
+            {lightingToolOptions.lightingMode === 'pixelated' ? 'PX' : 'SM'}
+          </button>
+          <div className="lighting-glow-color-wrap" title={t('lightingTool.glowColor')}>
+            <StudioColorField
+              label={t('lightingTool.glowColor')}
+              value={lightingToolOptions.glowColor ?? activeColor}
+              paletteColors={documentModel.palette.colors}
+              recentColors={recentColors}
+              testId="lighting-glow-color"
+              onChange={(hex) =>
+                onUpdateLightingToolOptions((prev) => ({ ...prev, glowColor: hex }))
+              }
+            />
+            {lightingToolOptions.glowColor !== null ? (
+              <button
+                type="button"
+                className="context-pill-btn lighting-reset-color-btn"
+                title={t('lightingTool.useActiveColor')}
+                aria-label={t('lightingTool.useActiveColor')}
+                data-testid="lighting-reset-glow-color"
+                onClick={() =>
+                  onUpdateLightingToolOptions((prev) => ({ ...prev, glowColor: null }))
+                }
+              >
+                ↺
+              </button>
+            ) : null}
+          </div>
+          <RailRangeControl
+            value={lightingToolOptions.glowRadius}
+            min={1}
+            max={24}
+            step={1}
+            glyph="R"
+            unit="px"
+            title={t('lightingTool.glowRadius')}
+            dialogLabel={t('lightingTool.glowRadius')}
+            testId="lighting-glow-radius"
+            popoverId="lighting-glow-radius-popover"
+            active={lightingToolOptions.glowRadius !== 5}
+            layout={layout}
+            onChange={(val) =>
+              onUpdateLightingToolOptions((prev) => ({ ...prev, glowRadius: val }))
+            }
+          />
+          <RailRangeControl
+            value={lightingToolOptions.intensity}
+            min={10}
+            max={250}
+            step={5}
+            glyph="In"
+            unit="%"
+            title={t('lightingTool.intensity')}
+            dialogLabel={t('lightingTool.intensity')}
+            testId="lighting-intensity"
+            popoverId="lighting-intensity-popover"
+            active={lightingToolOptions.intensity !== 115}
+            layout={layout}
+            onChange={(val) =>
+              onUpdateLightingToolOptions((prev) => ({ ...prev, intensity: val }))
+            }
+          />
+          {tool === 'light-beam' ? (
+            <RailRangeControl
+              value={lightingToolOptions.spread}
+              min={5}
+              max={90}
+              step={1}
+              glyph="Sp"
+              unit="°"
+              title={t('lightingTool.spread')}
+              dialogLabel={t('lightingTool.spread')}
+              testId="lighting-beam-spread"
+              popoverId="lighting-beam-spread-popover"
+              active={lightingToolOptions.spread !== 26}
+              layout={layout}
+              onChange={(val) =>
+                onUpdateLightingToolOptions((prev) => ({ ...prev, spread: val }))
+              }
+            />
+          ) : null}
+          <button
+            type="button"
+            className="context-pill-btn"
+            data-testid="lighting-falloff-cycle"
+            title={`${t('lightingTool.falloff')}: ${lightingToolOptions.falloff}`}
+            aria-label={t('lightingTool.falloff')}
+            onClick={() =>
+              onUpdateLightingToolOptions((prev) => {
+                const order = ['exponential', 'linear', 'inverse-square', 'stepped'] as const
+                const next = order[(order.indexOf(prev.falloff) + 1) % order.length] ?? 'exponential'
+                return { ...prev, falloff: next }
+              })
+            }
+          >
+            {lightingToolOptions.falloff === 'inverse-square'
+              ? '1/d²'
+              : lightingToolOptions.falloff === 'exponential'
+                ? 'Exp'
+                : lightingToolOptions.falloff === 'stepped'
+                  ? 'Step'
+                  : 'Lin'}
+          </button>
+          <button
+            type="button"
+            className="context-pill-btn"
+            data-testid="lighting-blend-cycle"
+            title={`${t('lightingTool.blendMode')}: ${lightingToolOptions.blendMode}`}
+            aria-label={t('lightingTool.blendMode')}
+            onClick={() =>
+              onUpdateLightingToolOptions((prev) => {
+                const order = ['add', 'screen', 'normal'] as const
+                const next = order[(order.indexOf(prev.blendMode) + 1) % order.length] ?? 'add'
+                return { ...prev, blendMode: next }
+              })
+            }
+          >
+            {lightingToolOptions.blendMode === 'add'
+              ? 'Add'
+              : lightingToolOptions.blendMode === 'screen'
+                ? 'Scr'
+                : 'Nrm'}
+          </button>
+          {onOpenEffectsPanel ? (
+            <button
+              type="button"
+              className="context-btn"
+              data-testid="lighting-rail-open-fx"
+              title={t('fx.stack.openPanel')}
+              aria-label={t('fx.stack.openPanel')}
+              onClick={onOpenEffectsPanel}
+            >
+              <Icon name="fx" />
+            </button>
+          ) : null}
         </div>
       ) : null}
 

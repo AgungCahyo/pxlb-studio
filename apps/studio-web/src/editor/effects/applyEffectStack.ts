@@ -62,24 +62,58 @@ export function applyEffectListToRgba(
   }
   const quality = options.quality ?? 'full'
   const shouldCache = options.useCache !== false && quality === 'full'
-  const cacheKey = shouldCache
-    ? buildEffectCacheKey(input, width, height, activeEffects, quality, options.selectionMask)
+  const backendKey = options.forceCpu ? 'cpu' : 'auto'
+  const fullKey = shouldCache
+    ? `${backendKey}:${buildEffectCacheKey(input, width, height, activeEffects, quality, options.selectionMask)}`
     : ''
   if (shouldCache) {
-    const cached = effectRenderCache.get(cacheKey)
+    const cached = effectRenderCache.get(fullKey)
     if (cached !== null) {
       return new Uint8ClampedArray(cached)
     }
   }
 
   let current = input
-  for (const fx of activeEffects) {
+  let startIndex = 0
+  if (shouldCache && activeEffects.length > 1) {
+    // Find longest cached prefix so editing top-of-stack effects skips recomputing earlier passes
+    for (let len = activeEffects.length - 1; len >= 1; len -= 1) {
+      const prefixKey = `${backendKey}:${buildEffectCacheKey(
+        input,
+        width,
+        height,
+        activeEffects.slice(0, len),
+        quality,
+        options.selectionMask,
+      )}`
+      const prefixHit = effectRenderCache.get(prefixKey)
+      if (prefixHit !== null) {
+        current = new Uint8ClampedArray(prefixHit)
+        startIndex = len
+        break
+      }
+    }
+  }
+
+  for (let i = startIndex; i < activeEffects.length; i += 1) {
+    const fx = activeEffects[i]!
     const res = applySingleEffectWithFallback(current, width, height, fx, options)
     current = res.pixels
+    if (shouldCache && i < activeEffects.length - 1) {
+      const prefixKey = `${backendKey}:${buildEffectCacheKey(
+        input,
+        width,
+        height,
+        activeEffects.slice(0, i + 1),
+        quality,
+        options.selectionMask,
+      )}`
+      effectRenderCache.set(prefixKey, new Uint8ClampedArray(current))
+    }
   }
 
   if (shouldCache && current !== input) {
-    effectRenderCache.set(cacheKey, new Uint8ClampedArray(current))
+    effectRenderCache.set(fullKey, new Uint8ClampedArray(current))
   }
   return current
 }

@@ -476,19 +476,6 @@ export function addFrame(doc: ProjectDocument, options: AddFrameOptions = {}): P
   }
 
   if (options.activate !== false) next.activeFrameId = frame.id
-  if (next.effects && next.effects.length > 0) {
-    let fxChanged = false
-    const cleanedEffects = next.effects.map((fx) => {
-      if (fx.targetLayerId && removedLayerIds.has(fx.targetLayerId)) {
-        fxChanged = true
-        return { ...fx, targetLayerId: null, scope: 'composite' as const }
-      }
-      return fx
-    })
-    if (fxChanged) {
-      next.effects = cleanedEffects
-    }
-  }
   return finalize(next)
 }
 
@@ -775,6 +762,19 @@ export function removeLayer(doc: ProjectDocument, layerId: Id): ProjectDocument 
         ...next.threeD,
         character: { ...next.threeD.character, parts: cleanedParts },
       }
+    }
+  }
+  if (next.effects && next.effects.length > 0) {
+    let fxChanged = false
+    const cleanedEffects = next.effects.map((fx) => {
+      if (fx.targetLayerId && removedLayerIds.has(fx.targetLayerId)) {
+        fxChanged = true
+        return { ...fx, targetLayerId: null, scope: 'composite' as const }
+      }
+      return fx
+    })
+    if (fxChanged) {
+      next.effects = cleanedEffects
     }
   }
   return finalize(next)

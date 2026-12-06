@@ -9,6 +9,8 @@ export interface EffectApplyOptions {
   readonly lightingModeOverride?: LightingRenderMode
   readonly quality?: 'draft' | 'full'
   readonly selectionMask?: Uint8Array | null
+  readonly useCache?: boolean
+  readonly forceCpu?: boolean
 }
 
 function clampByte(v: number): number {
@@ -36,10 +38,13 @@ function luminance(r: number, g: number, b: number): number {
 
 function evalFalloff(tNorm: number, falloff: EffectFalloff | undefined): number {
   const t = clampUnit(tNorm)
+  if (t <= 0.001) return 0
   const d = 1 - t // 0 at source edge, 1 at max radius
   switch (falloff) {
-    case 'exponential':
-      return Math.exp(-3.4 * d) * (1 - d * 0.12)
+    case 'exponential': {
+      const base = Math.exp(-3.4)
+      return Math.max(0, (Math.exp(-3.4 * d) - base) / (1 - base))
+    }
     case 'inverse-square':
       return Math.max(0, 1 / (1 + 11 * d * d) - 1 / 12) * (12 / 11)
     case 'stepped': {
@@ -54,7 +59,45 @@ function evalFalloff(tNorm: number, falloff: EffectFalloff | undefined): number 
   }
 }
 
-/** Separable 1D box/tent/Gaussian approximation in O(W*H*R) on 4-channel Float32Array. */
+interface PixelBounds {
+  readonly minX: number
+  readonly minY: number
+  readonly maxX: number
+  readonly maxY: number
+}
+
+function computeFloatBufferBounds(
+  buf: Float32Array,
+  width: number,
+  height: number,
+  pad: number,
+): PixelBounds | null {
+  let minX = width
+  let minY = height
+  let maxX = -1
+  let maxY = -1
+  for (let y = 0; y < height; y += 1) {
+    const row = y * width
+    for (let x = 0; x < width; x += 1) {
+      if ((buf[(row + x) * 4 + 3] ?? 0) > 0.05) {
+        if (x < minX) minX = x
+        if (x > maxX) maxX = x
+        if (y < minY) minY = y
+        if (y > maxY) maxY = y
+      }
+    }
+  }
+  if (maxX < 0 || maxY < 0) return null
+  const p = Math.max(0, Math.ceil(pad))
+  return {
+    minX: Math.max(0, minX - p),
+    minY: Math.max(0, minY - p),
+    maxX: Math.min(width - 1, maxX + p),
+    maxY: Math.min(height - 1, maxY + p),
+  }
+}
+
+/** Separable 1D box/Gaussian blur in O(ROI_W*ROI_H*R) on 4-channel Float32Array with sparse ROI skipping. */
 function separableBlurRgba(
   src: Float32Array,
   width: number,
@@ -65,6 +108,9 @@ function separableBlurRgba(
   const r = Math.max(0, Math.round(radius))
   if (r <= 0) return new Float32Array(src)
   const n = width * height
+  const bounds = computeFloatBufferBounds(src, width, height, r)
+  if (bounds === null) return new Float32Array(n * 4)
+
   const temp = new Float32Array(n * 4)
   const dst = new Float32Array(n * 4)
   const sigma = Math.max(0.65, r * 0.45)
@@ -81,9 +127,11 @@ function separableBlurRgba(
     weights[i] = weights[i]! * invSum
   }
 
-  for (let y = 0; y < height; y += 1) {
+  const hMinY = Math.max(0, bounds.minY - r)
+  const hMaxY = Math.min(height - 1, bounds.maxY + r)
+  for (let y = hMinY; y <= hMaxY; y += 1) {
     const rowBase = y * width
-    for (let x = 0; x < width; x += 1) {
+    for (let x = bounds.minX; x <= bounds.maxX; x += 1) {
       let sr = 0
       let sg = 0
       let sb = 0
@@ -105,8 +153,8 @@ function separableBlurRgba(
     }
   }
 
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
+  for (let y = bounds.minY; y <= bounds.maxY; y += 1) {
+    for (let x = bounds.minX; x <= bounds.maxX; x += 1) {
       let sr = 0
       let sg = 0
       let sb = 0
@@ -219,7 +267,6 @@ function compositeOverlayPixel(
   const da = (dst[off + 3] ?? 0) / 255
 
   if (blendMode === 'add') {
-    dst[off] = clampByte(dr * da + ovR * a + dr * (1 - da) * 0)
     // Preserve clean additive RGB + raise alpha smoothly where transparent
     const outA = Math.max(da, a)
     if (da <= 0.001) {
@@ -368,26 +415,29 @@ export function applySingleEffectCpu(
         const g = input[off + 1] ?? 0
         const b = input[off + 2] ?? 0
         const lum = Math.max(0.25, luminance(r, g, b) / 255)
-        lumBuf[off] = (r * 0.45 + cr * 0.55) * a * lum
-        lumBuf[off + 1] = (g * 0.45 + cg * 0.55) * a * lum
-        lumBuf[off + 2] = (b * 0.45 + cb * 0.55) * a * lum
-        lumBuf[off + 3] = a * 255
+        const lumW = a * lum
+        lumBuf[off] = (r * 0.45 + cr * 0.55) * lumW
+        lumBuf[off + 1] = (g * 0.45 + cg * 0.55) * lumW
+        lumBuf[off + 2] = (b * 0.45 + cb * 0.55) * lumW
+        lumBuf[off + 3] = lumW * 255
       }
       const spreadBoost = 1 + (p.spread ?? 0) / 100
       const blurred = separableBlurRgba(lumBuf, width, height, Math.max(1, radius), pixelated)
       for (let i = 0; i < n; i += 1) {
         if (mask && (mask[i] ?? 0) === 0) continue
         const off = i * 4
-        const rawGlowA = clampUnit(((blurred[off + 3] ?? 0) / 255) * spreadBoost)
+        const blurredW = (blurred[off + 3] ?? 0) / 255
+        const rawGlowA = clampUnit(blurredW * spreadBoost)
         let weight = evalFalloff(rawGlowA, p.falloff) * intensity * opacity * 0.72
         if (pixelated) weight = quantizeStep(weight, 4)
         if (weight <= 0.002) continue
+        const denom = Math.max(0.001, blurredW)
         compositeOverlayPixel(
           out,
           off,
-          Math.min(255, blurred[off] ?? cr),
-          Math.min(255, blurred[off + 1] ?? cg),
-          Math.min(255, blurred[off + 2] ?? cb),
+          Math.min(255, (blurred[off] ?? 0) / denom),
+          Math.min(255, (blurred[off + 1] ?? 0) / denom),
+          Math.min(255, (blurred[off + 2] ?? 0) / denom),
           weight,
           effect.blendMode,
         )
@@ -418,13 +468,15 @@ export function applySingleEffectCpu(
       for (let i = 0; i < n; i += 1) {
         if (mask && (mask[i] ?? 0) === 0) continue
         const off = i * 4
-        const w = clampUnit((((tight[off + 3] ?? 0) * 0.55 + (wide[off + 3] ?? 0) * 0.45) / 255))
+        const blurredW = ((tight[off + 3] ?? 0) * 0.55 + (wide[off + 3] ?? 0) * 0.45) / 255
+        const w = clampUnit(blurredW)
         let alpha = evalFalloff(w, p.falloff) * intensity * opacity * 0.85
         if (pixelated) alpha = quantizeStep(alpha, 3)
         if (alpha <= 0.002) continue
-        const rr = (tight[off] ?? 0) * 0.55 + (wide[off] ?? 0) * 0.45
-        const gg = (tight[off + 1] ?? 0) * 0.55 + (wide[off + 1] ?? 0) * 0.45
-        const bb = (tight[off + 2] ?? 0) * 0.55 + (wide[off + 2] ?? 0) * 0.45
+        const denom = Math.max(0.001, blurredW)
+        const rr = ((tight[off] ?? 0) * 0.55 + (wide[off] ?? 0) * 0.45) / denom
+        const gg = ((tight[off + 1] ?? 0) * 0.55 + (wide[off + 1] ?? 0) * 0.45) / denom
+        const bb = ((tight[off + 2] ?? 0) * 0.55 + (wide[off + 2] ?? 0) * 0.45) / denom
         compositeOverlayPixel(out, off, rr, gg, bb, alpha, effect.blendMode)
       }
       return out
@@ -587,23 +639,34 @@ export function applySingleEffectCpu(
         }
       }
       if (!pixelated && radius > 1) {
-        // Lightly soften perpendicular wake in smooth mode
+        // Lightly soften perpendicular wake in smooth mode with premultiplied alpha so empty pixels stay clean
         const trailRgba = new Float32Array(n * 4)
         for (let i = 0; i < n; i += 1) {
           const a = trailA[i] ?? 0
+          if (a <= 0.001) continue
           const t = trailT[i] ?? 0
-          trailRgba[i * 4] = cr + (sr - cr) * t
-          trailRgba[i * 4 + 1] = cg + (sg - cg) * t
-          trailRgba[i * 4 + 2] = cb + (sb - cb) * t
+          trailRgba[i * 4] = (cr + (sr - cr) * t) * a
+          trailRgba[i * 4 + 1] = (cg + (sg - cg) * t) * a
+          trailRgba[i * 4 + 2] = (cb + (sb - cb) * t) * a
           trailRgba[i * 4 + 3] = a * 255
         }
         const soft = separableBlurRgba(trailRgba, width, height, Math.min(2, Math.round(radius * 0.4)), false)
         for (let i = 0; i < n; i += 1) {
           if (mask && (mask[i] ?? 0) === 0) continue
           const off = i * 4
-          const weight = clampUnit(((soft[off + 3] ?? 0) / 255) * intensity * opacity * (1 - (input[off + 3] ?? 0) / 510))
+          const softW = (soft[off + 3] ?? 0) / 255
+          const weight = clampUnit(softW * intensity * opacity * (1 - (input[off + 3] ?? 0) / 510))
           if (weight <= 0.002) continue
-          compositeOverlayPixel(out, off, soft[off] ?? cr, soft[off + 1] ?? cg, soft[off + 2] ?? cb, weight, effect.blendMode)
+          const denom = Math.max(0.001, softW)
+          compositeOverlayPixel(
+            out,
+            off,
+            Math.min(255, (soft[off] ?? 0) / denom),
+            Math.min(255, (soft[off + 1] ?? 0) / denom),
+            Math.min(255, (soft[off + 2] ?? 0) / denom),
+            weight,
+            effect.blendMode,
+          )
         }
       } else {
         for (let i = 0; i < n; i += 1) {
@@ -645,8 +708,11 @@ export function applySingleEffectCpu(
           const lDown = y + 1 < height ? (input[(i + width) * 4 + 3] ?? 0) : 0
           const isBoundary = lLeft < 64 || lRight < 64 || lUp < 64 || lDown < 64
           if (isBoundary || lum >= thresh) {
+            const aNorm = clampUnit(a / 255)
             coreMask[i] = 1
-            edgeEnergy[i] = isBoundary ? 1 : clampUnit((lum - thresh) / Math.max(1, 255 - thresh))
+            edgeEnergy[i] = isBoundary
+              ? aNorm
+              : clampUnit(((lum - thresh) / Math.max(1, 255 - thresh)) * aNorm)
           }
         }
       }
@@ -656,8 +722,9 @@ export function applySingleEffectCpu(
         if (mask && (mask[i] ?? 0) === 0) continue
         const off = i * 4
         if (coreMask[i] === 1) {
-          // Hot inner core (secondColor mixed toward crisp bright core)
-          const e = Math.max(0.55, edgeEnergy[i] ?? 0.6)
+          // Hot inner core (secondColor mixed toward crisp bright core), scaled by AA alpha
+          const aNorm = clampUnit((input[off + 3] ?? 0) / 255)
+          const e = Math.min(aNorm, Math.max(0.55 * aNorm, edgeEnergy[i] ?? 0.6 * aNorm))
           compositeOverlayPixel(
             out,
             off,
@@ -685,7 +752,8 @@ export function applySingleEffectCpu(
       const oy = ((p.positionY ?? 15) / 100) * height
       const rayCount = Math.max(1, Math.round(p.frequency ?? 8))
       const maxLen = Math.max(8, ((p.length ?? 75) / 100) * Math.hypot(width, height))
-      const samples = Math.min(36, Math.max(8, Math.round(maxLen * 0.45)))
+      const maxSamples = options.quality === 'draft' ? 14 : 36
+      const samples = Math.min(maxSamples, Math.max(6, Math.round(maxLen * 0.45)))
       for (let y = 0; y < height; y += 1) {
         for (let x = 0; x < width; x += 1) {
           const i = y * width + x
@@ -818,15 +886,17 @@ export function applySingleEffectCpu(
       for (let i = 0; i < n; i += 1) {
         if (mask && (mask[i] ?? 0) === 0) continue
         const off = i * 4
-        let spillA = evalFalloff(clampUnit((spilled[off + 3] ?? 0) / 255), p.falloff) * intensity * opacity * 0.68
+        const spillW = (spilled[off + 3] ?? 0) / 255
+        let spillA = evalFalloff(clampUnit(spillW), p.falloff) * intensity * opacity * 0.68
         if (pixelated) spillA = quantizeStep(spillA, 3)
         if (spillA <= 0.002) continue
+        const denom = Math.max(0.001, spillW)
         compositeOverlayPixel(
           out,
           off,
-          Math.min(255, spilled[off] ?? cr),
-          Math.min(255, spilled[off + 1] ?? cg),
-          Math.min(255, spilled[off + 2] ?? cb),
+          Math.min(255, (spilled[off] ?? 0) / denom),
+          Math.min(255, (spilled[off + 1] ?? 0) / denom),
+          Math.min(255, (spilled[off + 2] ?? 0) / denom),
           spillA,
           effect.blendMode,
         )
@@ -1050,15 +1120,17 @@ export function applySingleEffectCpu(
       for (let i = 0; i < n; i += 1) {
         if (mask && (mask[i] ?? 0) === 0) continue
         const off = i * 4
-        let w = clampUnit(((blurred[off + 3] ?? 0) / 255) * intensity * opacity * 0.72)
+        const blurW = (blurred[off + 3] ?? 0) / 255
+        let w = clampUnit(blurW * intensity * opacity * 0.72)
         if (pixelated) w = quantizeStep(w, 4)
         if (w <= 0.002) continue
+        const denom = Math.max(0.001, blurW)
         compositeOverlayPixel(
           out,
           off,
-          Math.min(255, blurred[off] ?? sr),
-          Math.min(255, blurred[off + 1] ?? cg),
-          Math.min(255, blurred[off + 2] ?? cb),
+          Math.min(255, (blurred[off] ?? 0) / denom),
+          Math.min(255, (blurred[off + 1] ?? 0) / denom),
+          Math.min(255, (blurred[off + 2] ?? 0) / denom),
           w,
           effect.blendMode,
         )
@@ -1088,15 +1160,17 @@ export function applySingleEffectCpu(
       for (let i = 0; i < n; i += 1) {
         if (mask && (mask[i] ?? 0) === 0) continue
         const off = i * 4
-        let w = clampUnit(((mist[off + 3] ?? 0) / 255) * intensity * opacity * 0.62)
+        const mistW = (mist[off + 3] ?? 0) / 255
+        let w = clampUnit(mistW * intensity * opacity * 0.62)
         if (pixelated) w = quantizeStep(w, 4)
         if (w <= 0.002) continue
+        const denom = Math.max(0.001, mistW)
         compositeOverlayPixel(
           out,
           off,
-          Math.min(255, mist[off] ?? cr),
-          Math.min(255, mist[off + 1] ?? cg),
-          Math.min(255, mist[off + 2] ?? cb),
+          Math.min(255, (mist[off] ?? 0) / denom),
+          Math.min(255, (mist[off + 1] ?? 0) / denom),
+          Math.min(255, (mist[off + 2] ?? 0) / denom),
           w,
           effect.blendMode,
         )

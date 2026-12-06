@@ -771,6 +771,7 @@ export type ApplicationPreferences = Pick<
   | 'indicesStartAtZero'
   | 'keyboardShortcuts'
   | 'pressureSizeEnabled'
+  | 'pressureOpacityEnabled'
   | 'pressureDitherEnabled'
   | 'pressureCurve'
   | 'pressureCurveGamma'
@@ -847,6 +848,9 @@ export function extractApplicationPreferences(prefs: WorkspacePreferences): Appl
     ...(prefs.keyboardShortcuts !== undefined ? { keyboardShortcuts: prefs.keyboardShortcuts } : {}),
     ...(prefs.pressureSizeEnabled !== undefined
       ? { pressureSizeEnabled: prefs.pressureSizeEnabled }
+      : {}),
+    ...(prefs.pressureOpacityEnabled !== undefined
+      ? { pressureOpacityEnabled: prefs.pressureOpacityEnabled }
       : {}),
     ...(prefs.pressureDitherEnabled !== undefined
       ? { pressureDitherEnabled: prefs.pressureDitherEnabled }
@@ -959,6 +963,7 @@ export const DEFAULT_PREFS: WorkspacePreferences = {
   pencilSqueezeMode: 'tool-customization',
   pencilDoubleTapAction: 'eraser',
   pressureSizeEnabled: true,
+  pressureOpacityEnabled: true,
   pressureDitherEnabled: false,
   pressureCurve: 'linear',
   pressureCurveGamma: 1,
