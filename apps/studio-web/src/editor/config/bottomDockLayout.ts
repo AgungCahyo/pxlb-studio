@@ -4,7 +4,7 @@ export type WorkspacePanelId = BottomDockPanelId | 'reference'
 
 export type WorkspaceProfileId = '2d' | '3d'
 
-export type WorkspaceViewMode = '2d' | '3d' | 'split'
+export type WorkspaceViewMode = '2d' | '3d'
 
 export const WORKSPACE_PROFILES_VERSION = 2
 
@@ -166,7 +166,7 @@ export function createDefaultWorkspaceProfile(
       timeline: false,
     },
     previewOpen: is3d ? false : null,
-    contextOpen: !is3d,
+    contextOpen: true,
     layerPanelPosition: 'bottom',
     layerOnlyPanel: false,
     expandedWidthTimeline: false,

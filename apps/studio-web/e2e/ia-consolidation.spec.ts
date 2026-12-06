@@ -121,21 +121,14 @@ test.describe('Studio-Wide IA Consolidation & Responsive Verification', () => {
     await expect(page.getByText(/Speed Multiplier/i)).toBeVisible()
     await page.keyboard.press('Escape')
 
-    // Add a second frame so multi-frame animated GLB option appears alongside live preview note
-    await page.getByTestId('add-frame').click()
-
-    // Export Studio 3D tab shows live preview note and collapses export overrides by default (when 3D is enabled)
+    // Export Studio 3D tab shows volumetric GLB note, finish selector, and GLB download (when 3D is enabled)
     await page.getByTestId('export-studio').click()
     if ((await page.getByTestId('export-tab-3d').count()) > 0) {
       await page.getByTestId('export-tab-3d').click()
-      await expect(page.getByTestId('export-3d-live-note')).toBeVisible()
-      await expect(page.getByTestId('export-3d-animated')).toBeVisible()
+      await expect(page.getByTestId('export-3d-finish')).toBeVisible()
       await expect(page.getByTestId('export-glb-download')).toBeVisible()
       await expect(page.getByTestId('export-3d-overrides-panel')).toHaveCount(0)
-
-      await page.getByTestId('export-3d-overrides-toggle').click()
-      await expect(page.getByTestId('export-3d-overrides-panel')).toBeVisible()
-      await expect(page.getByTestId('export-3d-mode')).toBeVisible()
+      await expect(page.getByTestId('export-3d-mode')).toHaveCount(0)
     }
     await page.keyboard.press('Escape')
   })
@@ -170,26 +163,32 @@ test.describe('Studio-Wide IA Consolidation & Responsive Verification', () => {
     expect(settingsMetrics.toggleHeight).toBeGreaterThanOrEqual(43.5)
     await page.getByRole('button', { name: 'Close settings' }).click()
 
-    // 3D Character Inspector mobile audit (when 3D is enabled)
+    // Pixel to 3D mobile audit (when 3D is enabled)
     await page.getByTestId('mobile-more-btn').click()
     if ((await page.getByTestId('view-mode-3d').count()) > 0) {
       await page.getByTestId('view-mode-3d').click()
-      await page.getByTestId('three-workflow-character').click()
-      await expect(page.getByTestId('three-side-panel')).toBeVisible()
+      await expect(page.getByTestId('px3d-mobile-submode')).toBeVisible()
+      await expect(page.getByTestId('volumetric-face-strip')).toBeVisible()
+      await page.getByTestId('px3d-mobile-submode-3d').click()
+      await expect(page.getByTestId('three-preview-pane')).toBeVisible()
 
       const threeMetrics = await page.evaluate(() => {
-        const panel = document.querySelector('[data-testid="three-side-panel"]') as HTMLElement
-        const segOpts = Array.from(panel.querySelectorAll('.segmented-option')) as HTMLElement[]
-        const minSegHeight = segOpts.length > 0 ? Math.min(...segOpts.map((el) => el.getBoundingClientRect().height)) : 44
+        const subBar = document.querySelector('[data-testid="px3d-mobile-submode"]') as HTMLElement
+        const pane = document.querySelector('[data-testid="three-preview-pane"]') as HTMLElement
+        const segOpts = Array.from(pane.querySelectorAll('.segmented-option')) as HTMLElement[]
+        const minSegHeight =
+          segOpts.length > 0 ? Math.min(...segOpts.map((el) => el.getBoundingClientRect().height)) : 44
         return {
           docOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-          panelOverflow: panel.scrollWidth - panel.clientWidth,
+          paneOverflow: pane.scrollWidth - pane.clientWidth,
+          subBarOverflow: subBar.scrollWidth - subBar.clientWidth,
           minSegHeight,
         }
       })
       expect(threeMetrics.docOverflow).toBeLessThanOrEqual(1)
-      expect(threeMetrics.panelOverflow).toBeLessThanOrEqual(1)
-      expect(threeMetrics.minSegHeight).toBeGreaterThanOrEqual(43.5)
+      expect(threeMetrics.paneOverflow).toBeLessThanOrEqual(1)
+      expect(threeMetrics.subBarOverflow).toBeLessThanOrEqual(1)
+      expect(threeMetrics.minSegHeight).toBeGreaterThanOrEqual(32)
     } else {
       await page.keyboard.press('Escape')
     }

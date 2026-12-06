@@ -60,8 +60,8 @@ async function assertSettingsSectionsFitWithoutOverflow(page: Page): Promise<voi
   }
 }
 
-test.describe('Pixel to 3D Volumetric Workflow & Multi-View Onion Skin', () => {
-  test('desktop: classic 2D isolation, 6-view drawing, multi-view Onion Skin controls, 3D resize, GLB export & responsive settings', async ({
+test.describe('Pixel to 3D Two-Workspace Architecture & Multi-View Onion Skin', () => {
+  test('desktop: two-workspace toggle, Classic 2D isolation, Chickxel 3-zone layout, 6-surface provenance, Onion Skin, resize & GLB export', async ({
     page,
   }) => {
     const errors: string[] = []
@@ -71,33 +71,80 @@ test.describe('Pixel to 3D Volumetric Workflow & Multi-View Onion Skin', () => {
 
     await create16x16TransparentRgbaProject(page)
 
-    // 1. Classic 2D baseline keeps volumetric UI & ThreeCanvasViewport lazy chunk isolated
-    await expect(page.getByTestId('volumetric-face-strip')).toHaveCount(0)
-    await expect(page.getByTestId('volumetric-side-controls')).toHaveCount(0)
+    // 1. Only Two Workspaces exist (Classic 2D & Pixel to 3D); Split button is removed
+    await expect(page.getByTestId('view-mode-2d')).toBeVisible()
+    await expect(page.getByTestId('view-mode-3d')).toBeVisible()
+    await expect(page.getByTestId('view-mode-split')).toHaveCount(0)
+
+    // Classic 2D keeps Pixel to 3D UI & ThreeCanvasViewport lazy chunk completely isolated
+    await expect(page.getByTestId('px3d-canvases-panel')).toHaveCount(0)
+    await expect(page.getByTestId('px3d-minimap')).toHaveCount(0)
+    await expect(page.getByTestId('px3d-contextual-bar')).toHaveCount(0)
+    await expect(page.getByTestId('px3d-palette-bar')).toHaveCount(0)
+    await expect(page.getByTestId('three-preview-pane')).toHaveCount(0)
     await expect(page.getByTestId('volumetric-cross-view-overlay')).toHaveCount(0)
     await expect(page.getByTestId('vol-onion-popover')).toHaveCount(0)
-    expect(requestedUrls.some((url) => /ThreeCanvasViewport|threeWorker/i.test(url))).toBe(false)
+    expect(requestedUrls.some((url) => /ThreeCanvasViewport/i.test(url))).toBe(false)
 
-    // Paint classic 2D artwork foreground block in center (x=6..9, y=5..8)
+    // Paint Classic 2D artwork foreground block in center (x=6..9, y=5..8)
     for (const y of [5, 6, 7, 8]) {
       await dragPixels(page, { x: 6, y }, { x: 9, y })
     }
-    const paintedPx = await readPixel(page, 6, 5)
-    expect(paintedPx[3]).toBeGreaterThan(0)
+    const classicPx = await readPixel(page, 6, 5)
+    expect(classicPx[3]).toBeGreaterThan(0)
 
-    // 2. Activate 6-View Volumetric workflow via Split View
-    await page.getByTestId('view-mode-split').click()
+    // 2. Enter Pixel to 3D workspace: verify Chickxel-inspired 3-zone layout + non-overlapping bounds
+    await page.getByTestId('view-mode-3d').click()
+    await expect(page.locator('.workspace')).toHaveClass(/view-3d/)
+    await expect(page.getByTestId('px3d-canvases-panel')).toBeVisible()
+    await expect(page.getByTestId('px3d-minimap')).toBeVisible()
+    await expect(page.getByTestId('editor-canvas')).toBeVisible()
+    await expect(page.getByTestId('px3d-palette-bar')).toBeVisible()
     await expect(page.getByTestId('three-preview-pane')).toBeVisible()
-    await page.getByTestId('three-enable-volumetric-btn').click()
+    await expect(page.getByTestId('px3d-contextual-bar')).toBeVisible()
+    await expect(page.getByTestId('volumetric-face-strip')).toHaveCount(0)
 
-    await expect(page.getByTestId('volumetric-face-strip')).toBeVisible()
+    // Verify all 6 faces, mini-map nodes & initial provenance (Front = Drawn, Back = Auto mirror, Left = Empty)
     for (const faceId of ['front', 'back', 'right', 'left', 'top', 'bottom'] as const) {
       await expect(page.getByTestId(`vol-face-tab-${faceId}`)).toBeVisible()
+      await expect(page.getByTestId(`px3d-minimap-face-${faceId}`)).toBeVisible()
     }
     await expect(page.getByTestId('vol-face-tab-front')).toHaveAttribute('aria-selected', 'true')
-    await expect(page.getByTestId('vol-face-tab-front').locator('.vol-face-tab-dot')).toBeVisible()
+    await expect(page.getByTestId('px3d-face-provenance-front')).toHaveText('Drawn')
+    await expect(page.getByTestId('px3d-face-provenance-back')).toHaveText('Auto mirror')
+    await expect(page.getByTestId('px3d-face-provenance-left')).toHaveText('Empty')
 
-    // 3. Multi-View Onion Skin across Right, Back, Left, Top, Bottom
+    // Layout geometry check: 3 horizontal zones do not overlap and stay within viewport
+    const layoutMetrics = await page.evaluate(() => {
+      const canvases = document.querySelector('[data-testid="px3d-canvases-panel"]')?.getBoundingClientRect()
+      const viewport = document.querySelector('.workspace-desktop.view-3d .viewport')?.getBoundingClientRect()
+      const preview = document.querySelector('[data-testid="three-preview-pane"]')?.getBoundingClientRect()
+      const ctxBar = document.querySelector('[data-testid="px3d-contextual-bar"]')?.getBoundingClientRect()
+      if (!canvases || !viewport || !preview || !ctxBar) return null
+      return {
+        vw: window.innerWidth,
+        vh: window.innerHeight,
+        canvases: { left: canvases.left, right: canvases.right, bottom: canvases.bottom },
+        viewport: { left: viewport.left, right: viewport.right, bottom: viewport.bottom },
+        preview: { left: preview.left, right: preview.right, bottom: preview.bottom },
+        ctxBar: { top: ctxBar.top, bottom: ctxBar.bottom, right: ctxBar.right },
+      }
+    })
+    expect(layoutMetrics).not.toBeNull()
+    expect(layoutMetrics!.canvases.right).toBeLessThanOrEqual(layoutMetrics!.viewport.left + 2)
+    expect(layoutMetrics!.viewport.right).toBeLessThanOrEqual(layoutMetrics!.preview.left + 2)
+    expect(layoutMetrics!.preview.right).toBeLessThanOrEqual(layoutMetrics!.vw + 1)
+    expect(layoutMetrics!.ctxBar.bottom).toBeLessThanOrEqual(layoutMetrics!.vh + 1)
+
+    // Materialize Back auto-mirrored face -> becomes Drawn, then Clear -> reverts to Auto mirror
+    await page.getByTestId('px3d-minimap-face-back').click()
+    await expect(page.getByTestId('vol-face-tab-back')).toHaveAttribute('aria-selected', 'true')
+    await page.getByTestId('px3d-face-materialize').click()
+    await expect(page.getByTestId('px3d-face-provenance-back')).toHaveText('Drawn')
+    await page.getByTestId('px3d-face-clear').click()
+    await expect(page.getByTestId('px3d-face-provenance-back')).toHaveText('Auto mirror')
+
+    // 3. Multi-View Onion Skin & Presets across Right, Back, Left, Top, Bottom
     await page.getByTestId('vol-face-tab-right').click()
     await expect(page.getByTestId('vol-face-tab-right')).toHaveAttribute('aria-selected', 'true')
     await expect(page.getByTestId('volumetric-cross-view-overlay')).toBeVisible()
@@ -106,7 +153,13 @@ test.describe('Pixel to 3D Volumetric Workflow & Multi-View Onion Skin', () => {
       page.getByTestId('volumetric-cross-view-overlay').locator('.vol-cross-view-band'),
     ).not.toHaveCount(0)
 
-    // Open Multi-View Onion Skin popover and verify all 5 non-active faces are listed
+    // Onion preset bar buttons (Off / Adjacent / Opposite / All)
+    await page.getByTestId('px3d-onion-preset-off').click()
+    await expect(page.getByTestId('volumetric-cross-view-overlay')).toHaveCount(0)
+    await page.getByTestId('px3d-onion-preset-all').click()
+    await expect(page.getByTestId('volumetric-cross-view-overlay')).toBeVisible()
+
+    // Open Multi-View Onion Skin popover and verify all 5 non-active faces
     await page.getByTestId('vol-onion-settings-toggle').click()
     await expect(page.getByTestId('vol-onion-popover')).toBeVisible()
     for (const refId of ['front', 'back', 'left', 'top', 'bottom'] as const) {
@@ -115,7 +168,6 @@ test.describe('Pixel to 3D Volumetric Workflow & Multi-View Onion Skin', () => {
     }
     await expect(page.getByTestId('vol-onion-face-right')).toHaveCount(0)
 
-    // Adjust Onion Skin opacity slider (e.g. 60%) and verify canvas opacity updates
     await page.getByTestId('vol-onion-opacity').fill('60')
     await page.getByTestId('vol-onion-opacity').dispatchEvent('change')
     await expect(page.getByTestId('vol-onion-opacity-value')).toHaveText('60%')
@@ -124,19 +176,16 @@ test.describe('Pixel to 3D Volumetric Workflow & Multi-View Onion Skin', () => {
       .evaluate((el) => getComputedStyle(el).opacity)
     expect(Number(opacityVal)).toBeCloseTo(0.6, 1)
 
-    // Toggle Alignment Guides independently while keeping projected reference canvas visible
     await page.getByTestId('vol-onion-guides').uncheck()
     await expect(page.getByTestId('volumetric-cross-view-guides')).toHaveCount(0)
     await expect(page.getByTestId('volumetric-cross-view-canvas')).toBeVisible()
     await page.getByTestId('vol-onion-guides').check()
     await expect(page.getByTestId('volumetric-cross-view-guides')).toBeVisible()
 
-    // Uncheck Front reference view on Right face -> count updates to 4/5 & guides disappear (only Front had paint)
     await page.getByTestId('vol-onion-face-front').uncheck()
     await expect(page.getByTestId('vol-onion-settings-toggle')).toContainText('4/5')
     await expect(page.getByTestId('volumetric-cross-view-guides')).toHaveCount(0)
 
-    // Reset Onion Skin defaults -> 5/5, 35%, guides visible
     await page.getByTestId('vol-onion-reset').click()
     await expect(page.getByTestId('vol-onion-settings-toggle')).toContainText('5/5')
     await expect(page.getByTestId('vol-onion-opacity-value')).toHaveText('35%')
@@ -144,7 +193,7 @@ test.describe('Pixel to 3D Volumetric Workflow & Multi-View Onion Skin', () => {
     await page.keyboard.press('Escape')
     await expect(page.getByTestId('vol-onion-popover')).toHaveCount(0)
 
-    // Toggle Onion Skin off/on without mutating pixels or undo history
+    // Toggle Onion Skin off/on without mutating pixels
     const beforeRefToggle = await readPixel(page, 7, 7)
     await page.getByTestId('vol-face-ref-toggle').click()
     await expect(page.getByTestId('volumetric-cross-view-overlay')).toHaveCount(0)
@@ -175,22 +224,20 @@ test.describe('Pixel to 3D Volumetric Workflow & Multi-View Onion Skin', () => {
     await clickPixel(page, 7, 7)
     await expect(page.getByTestId('volumetric-cross-view-canvas')).toBeVisible()
 
-    // Non-destructive check: toggling Onion Skin off does not alter pixel or Undo history
-    await page.getByTestId('vol-face-ref-toggle').click()
-    expect((await readPixel(page, 7, 7))[3]).toBeGreaterThan(0)
-    await page.getByTestId('vol-face-ref-toggle').click()
-
+    // Verify 3D preview stats and wireframe/finish controls
     await expect(page.getByTestId('three-preview-stats')).toContainText(/16×16×16/)
     const statsText = (await page.getByTestId('three-preview-stats').textContent()) ?? ''
     const voxelMatch = /(\d+)\s+voxels/i.exec(statsText)
     expect(voxelMatch).not.toBeNull()
     expect(Number(voxelMatch![1])).toBeGreaterThan(16)
 
-    // 4. Resize Depth (D = 12) and confirm coupled orthographic face resolutions & Onion Skin update
-    if (!(await page.getByTestId('volumetric-side-controls').isVisible())) {
-      await page.getByTestId('three-controls-toggle').click()
-    }
-    await expect(page.getByTestId('volumetric-side-controls')).toBeVisible()
+    await page.getByTestId('three-wireframe-toggle').click()
+    await expect(page.getByTestId('three-wireframe-toggle')).toHaveClass(/active/)
+    await page.getByTestId('three-wireframe-toggle').click()
+    await page.getByTestId('three-finish-gloss').click()
+    await expect(page.getByTestId('three-finish-gloss')).toHaveClass(/active/)
+
+    // 4. Resize Depth (D = 12) from left Canvases panel and confirm coupled resolutions update
     const depthInput = page.getByTestId('vol-dim-depth')
     await depthInput.fill('12')
     await depthInput.press('Enter')
@@ -199,6 +246,12 @@ test.describe('Pixel to 3D Volumetric Workflow & Multi-View Onion Skin', () => {
     await expect(page.getByTestId('vol-face-tab-top')).toContainText('16×12')
     await expect(page.getByTestId('vol-face-tab-front')).toContainText('16×16')
     await expect(page.getByTestId('three-preview-stats')).toContainText(/16×16×12/)
+
+    // Reconstruction controls in bottom bar
+    await page.getByTestId('vol-fill-shell').click()
+    await expect(page.getByTestId('vol-shell-thickness')).toBeVisible()
+    await page.getByTestId('vol-fill-solid').click()
+    await page.getByTestId('volumetric-reconstruct-btn').click()
 
     // 5. Export valid binary GLB from ExportModal 3D tab AND verify Onion Skin toggle leaves GLB identical
     await page.getByTestId('export-studio').click()
@@ -217,7 +270,6 @@ test.describe('Pixel to 3D Volumetric Workflow & Multi-View Onion Skin', () => {
     expect(modalBytes.byteLength).toBeGreaterThan(256)
     expect(modalBytes.subarray(0, 4).toString('ascii')).toBe('glTF')
 
-    // Disable Onion Skin then export via viewport button and confirm identical GLB byte length
     await page.getByTestId('vol-face-ref-toggle').click()
     const [viewportDownload] = await Promise.all([
       page.waitForEvent('download'),
@@ -230,7 +282,18 @@ test.describe('Pixel to 3D Volumetric Workflow & Multi-View Onion Skin', () => {
     expect(vpBytes.byteLength).toBe(modalBytes.byteLength)
     expect(vpBytes.subarray(0, 4).toString('ascii')).toBe('glTF')
 
-    // 6. Responsive settings popover audit on desktop
+    // 6. Switch back to Classic 2D: original 2D pixel intact, zero 3D UI leaked, re-entering Pixel to 3D preserves Right/Back/Depth=12
+    await page.getByTestId('view-mode-2d').click()
+    await expect(page.getByTestId('px3d-canvases-panel')).toHaveCount(0)
+    await expect(page.getByTestId('three-preview-pane')).toHaveCount(0)
+    await expect(page.getByTestId('px3d-contextual-bar')).toHaveCount(0)
+    expect(await readPixel(page, 6, 5)).toEqual(classicPx)
+
+    await page.getByTestId('view-mode-3d').click()
+    await expect(page.getByTestId('three-preview-stats')).toContainText(/16×16×12/)
+    await expect(page.getByTestId('px3d-face-provenance-back')).toHaveText('Drawn')
+
+    // 7. Responsive settings popover audit on desktop
     await page.getByTestId('settings').click()
     await expect(page.getByTestId('settings-tab-appearance')).toBeVisible()
     await assertSettingsSectionsFitWithoutOverflow(page)
@@ -239,7 +302,7 @@ test.describe('Pixel to 3D Volumetric Workflow & Multi-View Onion Skin', () => {
     expect(errors).toEqual([])
   })
 
-  test('mobile 390x844: 6-view volumetric switcher, Onion Skin popover & settings section(2) fit without horizontal overflow', async ({
+  test('mobile 390x844: Pixel to 3D submode toggle (Draw Surface vs 3D Preview), 6-view switcher, Onion Skin popover & settings fit without horizontal overflow', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 844 })
@@ -248,15 +311,15 @@ test.describe('Pixel to 3D Volumetric Workflow & Multi-View Onion Skin', () => {
 
     await openEditor(page, { colorMode: 'rgba8', backgroundKind: 'transparent' })
 
-    // Paint a pixel on Front first so Onion Skin shows cross-view indicators
+    // Paint a pixel in Classic 2D on Front first
     await clickPixel(page, 6, 6)
 
-    // Open mobile menu -> switch to Split view & enable Volumetric
+    // Open mobile more menu -> switch to Pixel to 3D
     await page.getByTestId('mobile-more-btn').click()
-    await page.getByTestId('view-mode-split').click()
-    await expect(page.getByTestId('three-preview-pane')).toBeVisible()
-    await page.getByTestId('three-enable-volumetric-btn').click()
+    await expect(page.getByTestId('view-mode-split')).toHaveCount(0)
+    await page.getByTestId('view-mode-3d').click()
 
+    await expect(page.getByTestId('px3d-mobile-submode')).toBeVisible()
     await expect(page.getByTestId('volumetric-face-strip')).toBeVisible()
     await expect(page.getByTestId('volumetric-face-strip')).toHaveClass(/is-mobile/)
 
@@ -278,6 +341,12 @@ test.describe('Pixel to 3D Volumetric Workflow & Multi-View Onion Skin', () => {
     await page.getByTestId('vol-onion-reset').click()
     await expect(page.getByTestId('vol-onion-settings-toggle')).toContainText('5/5')
     await page.keyboard.press('Escape')
+
+    // Toggle mobile submode to 3D Preview and back to Draw Surface
+    await page.getByTestId('px3d-mobile-submode-3d').click()
+    await expect(page.getByTestId('three-preview-pane')).toBeVisible()
+    await page.getByTestId('px3d-mobile-submode-draw').click()
+    await expect(page.getByTestId('editor-canvas')).toBeVisible()
 
     const pageOverflow = await page.evaluate(
       () => document.documentElement.scrollWidth <= window.innerWidth + 1,

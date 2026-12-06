@@ -10,6 +10,8 @@ import {
   type ShowcaseArtwork,
 } from './landingTypes'
 
+export type HeroStageId = 'sprite' | 'relief' | 'volumetric'
+
 export type {
   CommunityThemePreview,
   CommunityThemePreviewId,

@@ -52,7 +52,7 @@ export interface MobileTopBarProps {
   readonly tiledMode: boolean
   readonly handyJoystickOpen: boolean
   readonly threeDEnabled: boolean
-  readonly activeView: '2d' | '3d' | 'split'
+  readonly activeView: '2d' | '3d'
   readonly draft: NewDocumentDraft
   readonly onOpenGallery: () => void
   readonly onUndo: () => void
@@ -78,7 +78,7 @@ export interface MobileTopBarProps {
   readonly onToggleTiledMode: () => void
   readonly onToggleHandyJoystick: () => void
   readonly onToggleSettings: () => void
-  readonly onViewChange?: ((view: '2d' | '3d' | 'split') => void) | undefined
+  readonly onViewChange?: ((view: '2d' | '3d') => void) | undefined
   readonly children?: ReactNode
 }
 
@@ -580,7 +580,6 @@ export function MobileTopBar({
                   {(
                     [
                       ['2d', t('hud.view.mode2d')],
-                      ['split', t('hud.view.modeSplit')],
                       ['3d', t('hud.view.mode3d')],
                     ] as const
                   ).map(([mode, label]) => (

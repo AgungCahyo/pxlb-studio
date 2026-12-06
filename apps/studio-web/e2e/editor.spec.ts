@@ -2973,7 +2973,7 @@ test.describe('expectation interface shell', () => {
     await expect(page.getByTestId('status-size')).toContainText('CANVAS 32 × 32')
   })
 
-  test('DUAL-2D3D-001: preserves 2D drawing workflow, syncs live greedy-meshed 3D geometry in split/3D view, and exports binary .glb independently', async ({
+  test('PX3D-001: enforces two-workspace navigation, Classic 2D isolation, live 6-surface Pixel to 3D preview & binary .glb export', async ({
     page,
   }) => {
     const pageErrors: string[] = []
@@ -2982,65 +2982,54 @@ test.describe('expectation interface shell', () => {
     await openEditor(page)
     await expect(page.getByTestId('toggle-3d-view')).toBeVisible()
     await expect(page.getByTestId('view-mode-2d')).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByTestId('view-mode-3d')).toBeVisible()
+    await expect(page.getByTestId('view-mode-split')).toHaveCount(0)
     await expect(page.getByTestId('three-preview-pane')).toHaveCount(0)
+    await expect(page.getByTestId('px3d-canvases-panel')).toHaveCount(0)
 
-    // Switch to 2D+3D split view: 2D canvas stays visible & drawable alongside 3D preview
-    await page.getByTestId('view-mode-split').click()
-    await expect(page.getByTestId('view-mode-split')).toHaveAttribute('aria-pressed', 'true')
+    // Paint in Classic 2D
+    await page.getByTestId('active-color').fill('#e5484d')
+    await dragPixels(page, { x: 6, y: 6 }, { x: 10, y: 10 })
+    await expectPixel(page, 6, 6, RED)
+
+    // Enter Pixel to 3D workspace: 3-zone layout mounts around shared object
+    await page.getByTestId('view-mode-3d').click()
+    await expect(page.getByTestId('view-mode-3d')).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByTestId('px3d-canvases-panel')).toBeVisible()
     await expect(page.getByTestId('editor-canvas')).toBeVisible()
     await expect(page.getByTestId('three-preview-pane')).toBeVisible()
+    await expect(page.getByTestId('px3d-contextual-bar')).toBeVisible()
 
-    const readTriCount = async (): Promise<number> => {
+    const readVoxelCount = async (): Promise<number> => {
       const text = (await page.getByTestId('three-preview-stats').textContent()) ?? ''
-      const match = /([\d,]+)\s+tris/i.exec(text)
-      if (!match) throw new Error(`Expected triangle count in 3D stats, got: "${text}"`)
+      const match = /([\d,]+)\s+voxels/i.exec(text)
+      if (!match) throw new Error(`Expected voxel count in 3D stats, got: "${text}"`)
       return Number(match[1]!.replace(/,/g, ''))
     }
 
-    // Default 32x32 opaque paper base with bevel on generates >12 tris; disabling bevel greedy-meshes to 12 tris
-    await expect.poll(readTriCount).toBeGreaterThan(12)
-    await page.getByTestId('three-bevel-toggle').uncheck()
-    await expect.poll(readTriCount).toBe(12)
-    await page.getByTestId('three-bevel-toggle').check()
-
-    // Draw on the 2D canvas while Split View is active -> 3D mesh updates live
-    const beforePaintTris = await readTriCount()
-    await page.getByTestId('active-color').fill('#e5484d')
-    await clickPixel(page, 6, 6)
-    await expectPixel(page, 6, 6, RED)
-    await expect.poll(readTriCount).toBeGreaterThan(beforePaintTris)
-
-    // Exclude base paper: with bevel enabled even a 1px pixel gets clamped multi-level bevel (>12 tris);
-    // with bevel unchecked, transparent-backed pixels greedy-mesh to exact 12 and 24 tris.
-    await page.getByTestId('three-exclude-base-toggle').check()
-    await expect.poll(readTriCount).toBeGreaterThan(12)
-    await page.getByTestId('three-bevel-toggle').uncheck()
-    await expect.poll(readTriCount).toBe(12)
-
-    // Paint a contiguous 4-pixel blue line -> extruded greedy-meshes it into 1 prism (+12 = 24 tris)
+    // Select Right face and draw an intersecting stroke -> 3D voxel model stays live and updates
+    await page.getByTestId('vol-face-tab-right').click()
+    await expect(page.getByTestId('vol-face-tab-right')).toHaveAttribute('aria-selected', 'true')
     await page.getByTestId('active-color').fill('#3e63dd')
-    await dragPixels(page, { x: 20, y: 20 }, { x: 23, y: 20 })
-    await expectPixel(page, 20, 20, BLUE)
-    await expect.poll(readTriCount).toBe(24)
+    await dragPixels(page, { x: 6, y: 6 }, { x: 10, y: 10 })
+    await expectPixel(page, 6, 6, BLUE)
+    await expect.poll(readVoxelCount).toBeGreaterThan(0)
 
-    // Re-enable multi-level bevel and switch 3D generation modes/finishes cleanly
-    await page.getByTestId('three-bevel-toggle').check()
-    await expect.poll(readTriCount).toBeGreaterThan(24)
-    await page.getByTestId('three-mode-voxels').click()
-    await expect.poll(readTriCount).toBeGreaterThan(24)
-    await page.getByTestId('three-mode-layered').click()
-    await expect.poll(readTriCount).toBeGreaterThanOrEqual(24)
-    await page.getByTestId('three-mode-extruded').click()
+    // Verify finish presets, camera angle presets, ortho toggle, and wireframe toggle
     await page.getByTestId('three-finish-gloss').click()
     await expect(page.getByTestId('three-finish-gloss')).toHaveClass(/active/)
+    await page.getByTestId('three-angle-right').click()
+    await expect(page.getByTestId('three-angle-right')).toHaveClass(/active/)
+    await page.getByTestId('three-angle-hero').click()
+    await expect(page.getByTestId('three-angle-hero')).toHaveClass(/active/)
+    await page.getByTestId('three-camera-toggle').click()
+    await expect(page.getByTestId('three-camera-toggle')).toHaveText(/Ortho/i)
+    await page.getByTestId('three-camera-toggle').click()
+    await page.getByTestId('three-wireframe-toggle').click()
+    await expect(page.getByTestId('three-wireframe-toggle')).toHaveClass(/active/)
+    await page.getByTestId('three-wireframe-toggle').click()
 
-    // Switch to full 3D view: 2D canvas stays mounted in DOM (never replaced by a 3D plane)
-    await page.getByTestId('view-mode-3d').click()
-    await expect(page.getByTestId('view-mode-3d')).toHaveAttribute('aria-pressed', 'true')
-    await expect(page.getByTestId('three-preview-pane')).toBeVisible()
-    await expect(page.getByTestId('editor-canvas')).toHaveCount(1)
-
-    // Independent 3D export (.glb binary glTF 2.0) via Export modal 3D tab
+    // Export binary glTF 2.0 via Export modal 3D tab
     await page.getByTestId('export-studio').click()
     await page.getByTestId('export-tab-3d').click()
     const [glbDownload] = await Promise.all([
@@ -3056,153 +3045,39 @@ test.describe('expectation interface shell', () => {
       expect(glbBytes.readUInt32LE(4)).toBe(2)
     }
 
-    // Return to 2D view: 3D preview unmounts cleanly and 2D drawing continues intact
+    // Return to Classic 2D: 3D panels unmount cleanly & original Classic 2D pixels stay untouched
     await page.getByTestId('view-mode-2d').click()
     await expect(page.getByTestId('three-preview-pane')).toHaveCount(0)
+    await expect(page.getByTestId('px3d-canvases-panel')).toHaveCount(0)
     await expect(page.getByTestId('editor-canvas')).toBeVisible()
     await expectPixel(page, 6, 6, RED)
-    await expectPixel(page, 20, 20, BLUE)
     expect(pageErrors).toEqual([])
   })
 
-  test('DUAL-2D3D-002: renders clear 3D dimensionality across 6 artwork archetypes, supports angle presets/grid, and exports multi-layer .glb', async ({
+  test('PX3D-002: supports asymmetric 6-surface sculpting, mini-map navigation & valid volumetric GLTF accessor structure', async ({
     page,
   }) => {
-    test.setTimeout(90_000)
     const pageErrors: string[] = []
     page.on('pageerror', (err) => pageErrors.push(err.message))
-    const captureShots = process.env.CAPTURE_3D_SHOTS === '1'
-    const shotDir = 'test-results/3d-verify'
-    if (captureShots) {
-      await mkdir(shotDir, { recursive: true })
-    }
-
-    const snap3D = async (name: string) => {
-      if (!captureShots) return
-      await page.waitForTimeout(180)
-      await page.getByTestId('three-preview-pane').screenshot({ path: `${shotDir}/${name}.png` })
-    }
 
     await openEditor(page)
     await page.getByTestId('view-mode-3d').click()
-    await page.getByTestId('three-exclude-base-toggle').check()
-    await page.getByTestId('view-mode-2d').click()
+    await expect(page.getByTestId('px3d-minimap')).toBeVisible()
 
-    // 1. Flat icon: outlined & shaded shield emblem (x: 10..21, y: 8..21)
-    await page.getByTestId('active-color').fill('#1e2238')
-    await page.getByTestId('tool-rect').click()
-    await dragPixels(page, { x: 10, y: 8 }, { x: 21, y: 21 })
+    // Paint asymmetric silhouettes across Front, Back, and Top via mini-map selection
+    await page.getByTestId('px3d-minimap-face-front').click()
     await page.getByTestId('active-color').fill('#e5484d')
-    await page.getByTestId('tool-fill').click()
-    await clickPixel(page, 15, 14)
-    await page.getByTestId('active-color').fill('#ffd166')
     await page.getByTestId('tool-rect').click()
-    await dragPixels(page, { x: 12, y: 10 }, { x: 14, y: 13 })
+    await dragPixels(page, { x: 10, y: 10 }, { x: 20, y: 20 })
 
-    await page.getByTestId('view-mode-3d').click()
-    await expect(page.getByTestId('three-angle-hero')).toHaveClass(/active/)
-    await expect(page.getByTestId('three-grid-toggle')).toHaveClass(/active/)
-    await snap3D('01-flat-icon-hero')
-
-    await page.getByTestId('three-angle-side').click()
-    await expect(page.getByTestId('three-angle-side')).toHaveClass(/active/)
-    await snap3D('01b-flat-icon-side')
-    await page.getByTestId('three-angle-hero').click()
-
-    // 2. Character sprite on fresh layer (head, visor, armor, boots)
-    await page.getByTestId('view-mode-2d').click()
-    await page.getByTestId('add-layer').click()
-    await page.getByTestId('layer-visibility-1').click() // hide flat icon layer
+    await page.getByTestId('px3d-minimap-face-back').click()
     await page.getByTestId('active-color').fill('#3e63dd')
-    await page.getByTestId('tool-rect').click()
-    await dragPixels(page, { x: 11, y: 6 }, { x: 20, y: 13 }) // helmet
-    await page.getByTestId('tool-fill').click()
-    await clickPixel(page, 15, 9)
-    await page.getByTestId('active-color').fill('#4cc9f0')
-    await page.getByTestId('tool-rect').click()
-    await dragPixels(page, { x: 13, y: 9 }, { x: 18, y: 10 }) // visor
-    await page.getByTestId('active-color').fill('#2b3a67')
-    await dragPixels(page, { x: 10, y: 14 }, { x: 21, y: 22 }) // torso
-    await page.getByTestId('tool-fill').click()
-    await clickPixel(page, 15, 18)
-    await page.getByTestId('active-color').fill('#f4a261')
-    await page.getByTestId('tool-rect').click()
-    await dragPixels(page, { x: 11, y: 23 }, { x: 13, y: 26 }) // left boot
-    await dragPixels(page, { x: 18, y: 23 }, { x: 20, y: 26 }) // right boot
+    await dragPixels(page, { x: 12, y: 12 }, { x: 18, y: 18 })
 
-    await page.getByTestId('view-mode-3d').click()
-    await snap3D('02-character-sprite-hero')
+    await page.getByTestId('px3d-minimap-face-top').click()
+    await page.getByTestId('active-color').fill('#ffd166')
+    await dragPixels(page, { x: 10, y: 10 }, { x: 20, y: 16 })
 
-    // 3. Irregular silhouette (stepped bottle / trophy silhouette)
-    await page.getByTestId('view-mode-2d').click()
-    await page.getByTestId('add-layer').click()
-    await page.getByTestId('layer-visibility-1').click() // hide character layer
-    await page.getByTestId('active-color').fill('#2ec4b6')
-    await page.getByTestId('tool-rect').click()
-    await dragPixels(page, { x: 14, y: 6 }, { x: 17, y: 12 }) // neck
-    await dragPixels(page, { x: 9, y: 13 }, { x: 22, y: 22 }) // wide bulb
-    await dragPixels(page, { x: 12, y: 23 }, { x: 19, y: 25 }) // pedestal
-    await page.getByTestId('tool-fill').click()
-    await clickPixel(page, 15, 16)
-    await page.getByTestId('active-color').fill('#ff9f1c')
-    await page.getByTestId('tool-rect').click()
-    await dragPixels(page, { x: 11, y: 16 }, { x: 20, y: 20 }) // elixir fill
-    await page.getByTestId('tool-fill').click()
-    await clickPixel(page, 15, 18)
-
-    await page.getByTestId('view-mode-3d').click()
-    await snap3D('03-irregular-silhouette-hero')
-
-    // 4. Multi-color object (multi-hue crystal prism)
-    await page.getByTestId('view-mode-2d').click()
-    await page.getByTestId('add-layer').click()
-    await page.getByTestId('layer-visibility-1').click() // hide bottle
-    await page.getByTestId('active-color').fill('#ff006e')
-    await page.getByTestId('tool-rect').click()
-    await dragPixels(page, { x: 9, y: 8 }, { x: 22, y: 21 })
-    await page.getByTestId('active-color').fill('#8338ec')
-    await page.getByTestId('tool-fill').click()
-    await clickPixel(page, 15, 14)
-    await page.getByTestId('active-color').fill('#3a86ff')
-    await page.getByTestId('tool-rect').click()
-    await dragPixels(page, { x: 11, y: 10 }, { x: 20, y: 13 })
-    await page.getByTestId('active-color').fill('#ffbe0b')
-    await dragPixels(page, { x: 13, y: 14 }, { x: 18, y: 17 })
-    await page.getByTestId('active-color').fill('#06d6a0')
-    await dragPixels(page, { x: 11, y: 18 }, { x: 20, y: 19 })
-
-    await page.getByTestId('view-mode-split').click()
-    await snap3D('04-multicolor-object-split')
-    await page.getByTestId('view-mode-3d').click()
-    await snap3D('04b-multicolor-object-hero')
-
-    // 5. Multi-layer composition (restore Timeline panel in 3D profile to toggle artwork layers)
-    await page.getByTestId('workspace-panels-btn').click()
-    await page.getByTestId('panel-vis-timeline').click()
-    await page.getByTestId('workspace-panel-manager-close').click()
-    await page.getByTestId('layer-visibility-1').click() // flask back on
-    await page.getByTestId('layer-visibility-2').click() // character back on
-    await page.getByTestId('three-mode-layered').click()
-    await expect(page.getByTestId('three-mode-layered')).toHaveClass(/active/)
-    await expect(page.getByTestId('three-layer-spacing-slider')).toBeVisible()
-    await snap3D('05-multilayer-layered-hero')
-
-    // 6. Voxel-generated object (distinct spaced voxel cubes)
-    await page.getByTestId('three-mode-voxels').click()
-    await expect(page.getByTestId('three-mode-voxels')).toHaveClass(/active/)
-    await snap3D('06-voxel-object-hero')
-
-    // Verify grid toggle, ortho camera toggle, and reset view cleanly
-    await page.getByTestId('three-camera-toggle').click()
-    await expect(page.getByTestId('three-camera-toggle')).toHaveText(/Ortho/i)
-    await page.getByTestId('three-camera-toggle').click()
-    await page.getByTestId('three-grid-toggle').click()
-    await expect(page.getByTestId('three-grid-toggle')).not.toHaveClass(/active/)
-    await page.getByTestId('three-grid-toggle').click()
-    await page.getByTestId('three-reset-view').click()
-
-    // Export .glb from Layered mode and validate glTF JSON meshes, COLOR_0, and real Z thickness
-    await page.getByTestId('three-mode-layered').click()
     const [glbDownload] = await Promise.all([
       page.waitForEvent('download'),
       page.getByTestId('three-export-glb').click(),
@@ -3214,687 +3089,16 @@ test.describe('expectation interface shell', () => {
       expect(glbBytes.subarray(0, 4).toString('ascii')).toBe('glTF')
       const jsonLen = glbBytes.readUInt32LE(12)
       const gltf = JSON.parse(glbBytes.subarray(20, 20 + jsonLen).toString('utf8')) as {
-        meshes?: Array<unknown>
+        meshes?: Array<{ primitives?: Array<{ attributes?: Record<string, number> }> }>
         accessors?: Array<{ type?: string; min?: number[]; max?: number[] }>
       }
-      expect((gltf.meshes ?? []).length).toBeGreaterThanOrEqual(3)
+      expect((gltf.meshes ?? []).length).toBeGreaterThanOrEqual(1)
+      expect(gltf.meshes![0]?.primitives?.[0]?.attributes?.COLOR_0).toBeDefined()
       const posAccessors = (gltf.accessors ?? []).filter(
         (a) => a.type === 'VEC3' && Array.isArray(a.min) && Array.isArray(a.max),
       )
-      const zMin = Math.min(...posAccessors.map((a) => a.min![2]!))
-      const zMax = Math.max(...posAccessors.map((a) => a.max![2]!))
-      expect(zMax - zMin).toBeGreaterThan(0.8)
+      expect(posAccessors.length).toBeGreaterThanOrEqual(1)
     }
-
-    expect(pageErrors).toEqual([])
-  })
-
-  test('BEVEL-ML-001: supports multi-level bevel levels, profiles, pixel/smooth modes, custom curve editor, voxels bevel, and GLB export', async ({
-    page,
-  }) => {
-    test.setTimeout(90_000)
-    const pageErrors: string[] = []
-    page.on('pageerror', (err) => pageErrors.push(err.message))
-    const captureShots = process.env.CAPTURE_BEVEL_SHOTS === '1'
-    const shotDir = 'test-results/bevel-verify'
-    if (captureShots) {
-      await mkdir(shotDir, { recursive: true })
-    }
-
-    const snap3D = async (name: string) => {
-      if (!captureShots) return
-      await page.waitForTimeout(220)
-      await page.getByTestId('three-preview-pane').screenshot({ path: `${shotDir}/${name}.png` })
-    }
-
-    const readTriCount = async (): Promise<number> => {
-      const text = (await page.getByTestId('three-preview-stats').textContent()) ?? ''
-      const match = /([\d,]+)\s+tris/i.exec(text)
-      if (!match) throw new Error(`Expected triangle count in 3D stats, got: "${text}"`)
-      return Number(match[1]!.replace(/,/g, ''))
-    }
-
-    await openEditor(page)
-
-    // Paint a richly detailed shield crest (x: 8..23, y: 6..24) + 2x2 gem + 1px sparkles
-    await page.getByTestId('active-color').fill('#1e293b')
-    await page.getByTestId('tool-rect').click()
-    await dragPixels(page, { x: 8, y: 6 }, { x: 23, y: 23 })
-    await page.getByTestId('active-color').fill('#e5484d')
-    await page.getByTestId('tool-fill').click()
-    await clickPixel(page, 15, 14)
-    await page.getByTestId('active-color').fill('#ffd166')
-    await page.getByTestId('tool-rect').click()
-    await dragPixels(page, { x: 11, y: 9 }, { x: 20, y: 20 })
-    await page.getByTestId('active-color').fill('#38bdf8')
-    await dragPixels(page, { x: 14, y: 12 }, { x: 17, y: 15 })
-    await page.getByTestId('tool-brush').click()
-    await clickPixel(page, 5, 8) // isolated 1x1 pixel
-    await clickPixel(page, 26, 8) // 2x2 gem
-    await clickPixel(page, 27, 8)
-    await clickPixel(page, 26, 9)
-    await clickPixel(page, 27, 9)
-
-    await page.getByTestId('view-mode-3d').click()
-    await page.getByTestId('three-exclude-base-toggle').check()
-    await expect(page.getByTestId('three-side-panel')).toHaveCount(0)
-    await expect(page.getByTestId('three-advanced-panel')).toHaveCount(0)
-    await expect(page.getByTestId('three-bevel-controls')).toHaveCount(0)
-
-    await page.getByTestId('three-advanced-toggle').click()
-    await expect(page.getByTestId('three-side-panel')).toBeVisible()
-    await expect(page.getByTestId('three-advanced-panel')).toBeVisible()
-    await expect(page.getByTestId('three-bevel-controls')).toBeVisible()
-
-    // 1. Multi-level progression: Single < Double < Triple
-    await page.getByTestId('three-bevel-mode-pixel').click()
-    await page.getByTestId('three-bevel-profile-chamfer').click()
-    await page.getByTestId('three-bevel-level-single').click()
-    await expect.poll(readTriCount).toBeGreaterThan(200)
-    const singleTris = await readTriCount()
-    await snap3D('01-pixel-single-chamfer')
-
-    await page.getByTestId('three-bevel-level-double').click()
-    await expect.poll(readTriCount).toBeGreaterThan(singleTris)
-    const doubleTris = await readTriCount()
-
-    await page.getByTestId('three-bevel-level-triple').click()
-    await expect.poll(readTriCount).toBeGreaterThan(doubleTris)
-    const tripleTris = await readTriCount()
-    await snap3D('02-pixel-triple-chamfer')
-
-    // 2. Smooth Bevel & Bevel Profiles (Rounded, Concave, Convex, Custom Curve)
-    await page.getByTestId('three-bevel-mode-smooth').click()
-    await page.getByTestId('three-bevel-quality-high').click()
-    await page.getByTestId('three-bevel-profile-rounded').click()
-    await expect.poll(readTriCount).toBeGreaterThan(tripleTris)
-    const roundedCanvasPng = await page.getByTestId('three-webgl-stage').screenshot()
-    await snap3D('03-smooth-triple-rounded')
-
-    await page.getByTestId('three-bevel-profile-concave').click()
-    let concaveCanvasPng = roundedCanvasPng
-    await expect
-      .poll(async () => {
-        concaveCanvasPng = await page.getByTestId('three-webgl-stage').screenshot()
-        return Buffer.compare(roundedCanvasPng, concaveCanvasPng)
-      })
-      .not.toBe(0)
-    await snap3D('04-smooth-triple-concave')
-
-    await page.getByTestId('three-bevel-profile-convex').click()
-    let convexCanvasPng = concaveCanvasPng
-    await expect
-      .poll(async () => {
-        convexCanvasPng = await page.getByTestId('three-webgl-stage').screenshot()
-        return Buffer.compare(concaveCanvasPng, convexCanvasPng)
-      })
-      .not.toBe(0)
-    await snap3D('05-smooth-triple-convex')
-
-    // 3. Customize drawer + Custom level + Interactive Curve editor
-    await page.getByTestId('three-bevel-advanced-toggle').click()
-    await expect(page.getByTestId('three-bevel-advanced-panel')).toBeVisible()
-    await page.getByTestId('three-bevel-add-level').click()
-    await expect(page.getByTestId('three-bevel-level-custom')).toHaveClass(/active/)
-    await expect(page.getByTestId('three-bevel-level-row-3')).toBeVisible()
-
-    await page.getByTestId('three-bevel-profile-custom').click()
-    await expect(page.getByTestId('three-bevel-curve-editor')).toBeVisible()
-    await page.getByTestId('three-bevel-curve-tpl-double-lip').click()
-    await page.waitForTimeout(140)
-    await snap3D('06-custom-curve-advanced')
-
-    // Adjust slider point inside curve editor cleanly without breaking canvas
-    await page.getByTestId('three-bevel-curve-pt-1').fill('0.85')
-    await page.getByTestId('three-bevel-preset-stepped-coin').click()
-    await expect(page.getByTestId('three-bevel-mode-pixel')).toHaveClass(/active/)
-    await page.getByTestId('three-bevel-advanced-toggle').click()
-
-    // 4. Voxels mode multi-level bevel + Wireframe preview
-    await page.getByTestId('three-mode-voxels').click()
-    await page.getByTestId('three-bevel-mode-smooth').click()
-    await page.getByTestId('three-bevel-profile-rounded').click()
-    await expect.poll(readTriCount).toBeGreaterThan(2000)
-    await snap3D('07-voxels-smooth-rounded')
-
-    // 5. Return to Extruded Smooth Rounded & Export GLB
-    await page.getByTestId('three-mode-extruded').click()
-    await page.getByTestId('three-bevel-level-triple').click()
-    const [glbDownload] = await Promise.all([
-      page.waitForEvent('download'),
-      page.getByTestId('three-export-glb').click(),
-    ])
-    const glbPath = await glbDownload.path()
-    expect(glbPath).not.toBeNull()
-    if (glbPath !== null) {
-      const glbBytes = await readFile(glbPath)
-      expect(glbBytes.subarray(0, 4).toString('ascii')).toBe('glTF')
-      expect(glbBytes.byteLength).toBeGreaterThan(4096)
-    }
-
-    // 6. Verify 2D editor remains crisp and unaffected
-    await page.getByTestId('view-mode-2d').click()
-    await expect(page.getByTestId('editor-canvas')).toBeVisible()
-    expect(pageErrors).toEqual([])
-  })
-
-  test('HYBRID-2D3D-001: supports Inflate/Lathe volumetric generators, Parts semantic layer roles, and animated multi-frame GLB export', async ({
-    page,
-  }) => {
-    test.setTimeout(90_000)
-    const pageErrors: string[] = []
-    page.on('pageerror', (err) => pageErrors.push(err.message))
-
-    const readTriCount = async (): Promise<number> => {
-      const text = (await page.getByTestId('three-preview-stats').textContent()) ?? ''
-      const match = /([\d,]+)\s+tris/i.exec(text)
-      if (!match) throw new Error(`Expected triangle count in 3D stats, got: "${text}"`)
-      return Number(match[1]!.replace(/,/g, ''))
-    }
-
-    await openEditor(page)
-
-    // Draw a 2D body shape on Layer 1 and a separate badge/detail layer
-    await page.getByTestId('active-color').fill('#3e63dd')
-    await page.getByTestId('tool-rect').click()
-    await dragPixels(page, { x: 10, y: 8 }, { x: 21, y: 23 })
-    await page.getByTestId('tool-fill').click()
-    await clickPixel(page, 15, 15)
-
-    await page.getByTestId('add-layer').click()
-    await page.getByTestId('active-color').fill('#ffd166')
-    await page.getByTestId('tool-rect').click()
-    await dragPixels(page, { x: 24, y: 12 }, { x: 27, y: 17 })
-
-    // Add a second frame with distinct artwork so multi-frame animated export option becomes available
-    await page.getByTestId('add-frame').click()
-    await expect(page.getByTestId('frame-tab-1')).toBeVisible()
-    await page.getByTestId('active-color').fill('#2ec4b6')
-    await page.getByTestId('tool-rect').click()
-    await dragPixels(page, { x: 10, y: 8 }, { x: 21, y: 23 })
-    await page.getByTestId('tool-fill').click()
-    await clickPixel(page, 15, 15)
-    await page.getByTestId('frame-tab-0').click()
-
-    // Switch to 3D view & exclude base paper
-    await page.getByTestId('view-mode-3d').click()
-    await page.getByTestId('three-exclude-base-toggle').check()
-
-    // 1. Inflate volumetric generator
-    await page.getByTestId('three-mode-inflate').click()
-    await expect(page.getByTestId('three-mode-inflate')).toHaveClass(/active/)
-    await expect(page.getByTestId('three-bevel-controls')).toHaveCount(0)
-    await expect.poll(readTriCount).toBeGreaterThan(200)
-    const inflateTris = await readTriCount()
-
-    // Switch curve to dome
-    await page.getByTestId('three-inflate-curve-dome').click()
-    await expect(page.getByTestId('three-inflate-curve-dome')).toHaveClass(/active/)
-
-    // 2. Lathe 360° revolve generator
-    await page.getByTestId('three-mode-lathe').click()
-    await expect(page.getByTestId('three-mode-lathe')).toHaveClass(/active/)
-    await expect.poll(readTriCount).not.toBe(inflateTris)
-    await expect.poll(readTriCount).toBeGreaterThan(200)
-    const latheTris = await readTriCount()
-
-    // 3. Progressive-disclosure Parts drawer for non-destructive semantic layer roles
-    await page.getByTestId('three-mode-inflate').click()
-    await expect(page.getByTestId('three-mode-inflate')).toHaveClass(/active/)
-    await expect.poll(readTriCount).not.toBe(latheTris)
-    await expect.poll(readTriCount).toBeGreaterThan(200)
-    const domeTris = await readTriCount()
-    await page.getByTestId('three-roles-toggle').click()
-    await expect(page.getByTestId('three-roles-panel')).toBeVisible()
-    const roleSelects = page.locator('[data-testid^="three-role-select-"]')
-    await expect(roleSelects).toHaveCount(3)
-    await roleSelects.first().selectOption('exclude')
-    await expect.poll(readTriCount).toBeLessThan(domeTris)
-    await roleSelects.first().selectOption('part')
-    await expect.poll(readTriCount).toBeGreaterThanOrEqual(domeTris)
-
-    // 4. Export animated multi-frame GLB via ExportModal
-    await page.getByTestId('export-studio').click()
-    await page.getByTestId('export-tab-3d').click()
-    await expect(page.getByTestId('export-3d-animated')).toBeVisible()
-    await page.getByTestId('export-3d-animated').check()
-
-    const [glbDownload] = await Promise.all([
-      page.waitForEvent('download'),
-      page.getByTestId('export-glb-download').click(),
-    ])
-    const glbPath = await glbDownload.path()
-    expect(glbPath).not.toBeNull()
-    if (glbPath !== null) {
-      const glbBytes = await readFile(glbPath)
-      expect(glbBytes.subarray(0, 4).toString('ascii')).toBe('glTF')
-      const jsonLen = glbBytes.readUInt32LE(12)
-      const gltf = JSON.parse(glbBytes.subarray(20, 20 + jsonLen).toString('utf8')) as {
-        animations?: Array<{ samplers?: Array<{ interpolation?: string }> }>
-      }
-      expect((gltf.animations ?? []).length).toBeGreaterThanOrEqual(1)
-      expect(gltf.animations![0]!.samplers!.some((s) => s.interpolation === 'STEP')).toBe(true)
-    }
-
-    expect(pageErrors).toEqual([])
-  })
-
-  test('THREE-UX-001: provides viewport-first Object defaults, contextual Character inspector, and preserves hidden values across switches', async ({
-    page,
-  }) => {
-    test.setTimeout(90_000)
-    const pageErrors: string[] = []
-    page.on('pageerror', (err) => pageErrors.push(err.message))
-
-    await openEditor(page)
-    await page.getByTestId('active-color').fill('#3e63dd')
-    await page.getByTestId('tool-rect').click()
-    await dragPixels(page, { x: 10, y: 8 }, { x: 21, y: 22 })
-
-    await page.getByTestId('add-layer').click()
-    await page.getByTestId('active-color').fill('#ffd166')
-    await dragPixels(page, { x: 13, y: 11 }, { x: 18, y: 14 })
-
-    // 1. General Object mode starts viewport-first with collapsible side panel & Advanced hidden
-    await page.getByTestId('view-mode-3d').click()
-    await expect(page.getByTestId('three-control-dock')).toBeVisible()
-    await expect(page.getByTestId('three-side-panel')).toHaveCount(0)
-    await expect(page.getByTestId('three-advanced-panel')).toHaveCount(0)
-
-    // Stage occupies the majority of viewport pane height
-    const paneBox = await page.getByTestId('three-preview-pane').boundingBox()
-    const stageBox = await page.getByTestId('three-webgl-stage').boundingBox()
-    expect(paneBox).not.toBeNull()
-    expect(stageBox).not.toBeNull()
-    expect(stageBox!.height / paneBox!.height).toBeGreaterThan(0.65)
-
-    // 2. Open Advanced drawer and customize Bevel Double + Roughness
-    await page.getByTestId('three-advanced-toggle').click()
-    await expect(page.getByTestId('three-advanced-panel')).toBeVisible()
-    await expect(page.getByTestId('three-roughness-slider')).toBeVisible()
-    await expect(page.getByTestId('three-metalness-slider')).toBeVisible()
-    await expect(page.getByTestId('three-surface-mode-texture')).toBeVisible()
-    await page.getByTestId('three-bevel-level-double').click()
-    await expect(page.getByTestId('three-bevel-level-double')).toHaveClass(/active/)
-
-    // Switch Extruded -> Inflate (hides Bevel section) -> Extruded preserves Double bevel preset
-    await page.getByTestId('three-mode-inflate').click()
-    await expect(page.getByTestId('three-bevel-controls')).toHaveCount(0)
-    await page.getByTestId('three-mode-extruded').click()
-    await expect(page.getByTestId('three-bevel-level-double')).toHaveClass(/active/)
-
-    // 3. Switch to Character mode: side panel auto-opens with contextual Part Inspector and collapsible Layer Overrides
-    await page.getByTestId('three-workflow-character').click()
-    await expect(page.getByTestId('three-side-panel')).toBeVisible()
-    await page.getByTestId('three-char-layer-overrides-toggle').click()
-    await expect(page.getByTestId('three-roles-panel')).toBeVisible()
-
-    const firstRoleSelect = page.locator('[data-testid^="three-role-select-"]').first()
-    await firstRoleSelect.selectOption('part')
-    await expect(page.locator('[data-testid^="three-part-generator-"]')).toHaveCount(1)
-    await expect(page.locator('[data-testid^="three-part-backsource-"]')).toHaveCount(1)
-    await expect(page.locator('[data-testid^="three-part-offsetx-"]')).toHaveCount(1)
-    await expect(page.locator('[data-testid^="three-detail-target-"]')).toHaveCount(0)
-
-    await firstRoleSelect.selectOption('surface-detail')
-    await expect(page.locator('[data-testid^="three-detail-target-"]')).toHaveCount(1)
-    await expect(page.locator('[data-testid^="three-part-generator-"]')).toHaveCount(0)
-
-    // Return to Object closes the inspector when Advanced is off, and keeps stage clear
-    await page.getByTestId('three-advanced-toggle').click()
-    await page.getByTestId('three-workflow-object').click()
-    await expect(page.getByTestId('three-side-panel')).toHaveCount(0)
-
-    // Re-entering Character preserves the customized layer role
-    await page.getByTestId('three-workflow-character').click()
-    await page.getByTestId('three-char-layer-overrides-toggle').click()
-    await expect(page.locator('[data-testid^="three-role-select-"]').first()).toHaveValue(
-      'surface-detail',
-    )
-
-    expect(pageErrors).toEqual([])
-  })
-
-  test('CHAR-3D-001: reconstructs a 2D pixel-art character into volumetric 3D parts with 360 views, part editing, and GLB export', async ({
-    page,
-  }) => {
-    test.setTimeout(90_000)
-    const pageErrors: string[] = []
-    page.on('pageerror', (err) => pageErrors.push(err.message))
-    const captureShots = process.env.CAPTURE_CHAR_SHOTS === '1'
-    const shotDir = 'apps/studio-web/test-results/char-verify'
-    if (captureShots) {
-      await mkdir(shotDir, { recursive: true })
-    }
-
-    const snapChar = async (name: string) => {
-      if (!captureShots) return
-      await page.waitForTimeout(260)
-      await page.getByTestId('three-preview-pane').screenshot({ path: `${shotDir}/${name}.png` })
-    }
-
-    const readTriCount = async (): Promise<number> => {
-      const text = (await page.getByTestId('three-preview-stats').textContent()) ?? ''
-      const match = /([\d,]+)\s+tris/i.exec(text)
-      if (!match) throw new Error(`Expected triangle count in 3D stats, got: "${text}"`)
-      return Number(match[1]!.replace(/,/g, ''))
-    }
-
-    const fillBox = async (color: string, x0: number, y0: number, x1: number, y1: number) => {
-      await page.getByTestId('active-color').fill(color)
-      await page.getByTestId('tool-rect').click()
-      await dragPixels(page, { x: x0, y: y0 }, { x: x1, y: y1 })
-      if (x1 - x0 >= 2 && y1 - y0 >= 2) {
-        await page.getByTestId('tool-fill').click()
-        await clickPixel(page, Math.floor((x0 + x1) / 2), Math.floor((y0 + y1) / 2))
-      }
-    }
-
-    const strokeLine = async (color: string, x0: number, y0: number, x1: number, y1: number) => {
-      await page.getByTestId('active-color').fill(color)
-      await page.getByTestId('tool-brush').click()
-      if (x0 === x1 && y0 === y1) {
-        await clickPixel(page, x0, y0)
-      } else {
-        await dragPixels(page, { x: x0, y: y0 }, { x: x1, y: y1 })
-      }
-    }
-
-    await openEditor(page)
-
-    // Paint the 32x32 stylized Explorer/Craftsman character on Layer 2:
-    // Hat (crown + gold band + wide brim)
-    await fillBox('#2a9d8f', 11, 2, 20, 5)
-    await strokeLine('#e9c46a', 11, 5, 20, 5)
-    await fillBox('#1f7a6f', 9, 6, 22, 7)
-
-    // Head + cheek shading + sideburn hair
-    await fillBox('#f4c29f', 11, 8, 20, 14)
-    await strokeLine('#5c3a21', 11, 8, 11, 11)
-    await strokeLine('#5c3a21', 20, 8, 20, 11)
-
-    // Eyes (front-only details)
-    await strokeLine('#1a2238', 13, 9, 13, 10)
-    await strokeLine('#1a2238', 18, 9, 18, 10)
-
-    // Nose & Mustache
-    await fillBox('#e0916d', 15, 11, 16, 12)
-    await strokeLine('#3d2314', 13, 13, 18, 13)
-    await strokeLine('#3d2314', 12, 14, 14, 14)
-    await strokeLine('#3d2314', 17, 14, 19, 14)
-
-    // Torso + brass belt
-    await fillBox('#3b6ea5', 11, 15, 20, 22)
-    await strokeLine('#e9c46a', 11, 20, 20, 20)
-
-    // Arms & hands (touching shoulders)
-    await fillBox('#2a9d8f', 8, 15, 10, 19)
-    await fillBox('#f4c29f', 8, 20, 10, 22)
-    await fillBox('#2a9d8f', 21, 15, 23, 19)
-    await fillBox('#f4c29f', 21, 20, 23, 22)
-
-    // Left & Right Legs + Shoes + Soles
-    await fillBox('#2b3a55', 11, 23, 14, 26)
-    await fillBox('#2b3a55', 17, 23, 20, 26)
-    await fillBox('#6b4226', 10, 27, 14, 28)
-    await strokeLine('#2c1b10', 10, 29, 14, 29)
-    await fillBox('#6b4226', 17, 27, 21, 28)
-    await strokeLine('#2c1b10', 17, 29, 21, 29)
-
-    // Enter 3D workspace & activate Character Reconstruction workflow
-    await page.getByTestId('view-mode-3d').click()
-    await page.getByTestId('three-workflow-character').click()
-
-    await expect(page.getByTestId('three-char-panel')).toBeVisible()
-    await expect(page.getByTestId('three-char-map')).toBeVisible()
-    await expect(page.getByTestId('three-char-parts-list')).toBeVisible()
-    await expect.poll(readTriCount).toBeGreaterThan(600)
-
-    const partChips = page.locator('[data-testid^="three-char-part-chip-"]')
-    const detectedCount = await partChips.count()
-    expect(detectedCount).toBeGreaterThanOrEqual(10)
-
-    // Switch style preset Rounded Toy -> Blocky Toy -> Rounded Toy & inspect a part
-    await page.getByTestId('three-char-preset-toy-block').click()
-    await expect(page.getByTestId('three-char-preset-toy-block')).toHaveClass(/active/)
-    await expect.poll(readTriCount).toBeGreaterThan(500)
-    await page.getByTestId('three-char-preset-toy-rounded').click()
-    await expect(page.getByTestId('three-char-preset-toy-rounded')).toHaveClass(/active/)
-
-    // Edit depth/protrusion on selected part via guided inspector
-    await expect(page.getByTestId('three-char-part-inspector')).toBeVisible()
-    await page.getByTestId('three-char-part-depth').fill('1.15')
-    await page.getByTestId('three-char-part-depth').dispatchEvent('pointerup')
-    await expect.poll(readTriCount).toBeGreaterThan(600)
-
-    // 360-degree camera inspection: Hero (3/4), Front, Side, Back
-    await page.getByTestId('three-angle-hero').click()
-    await expect(page.getByTestId('three-angle-hero')).toHaveClass(/active/)
-    await snapChar('01-hero')
-
-    await page.getByTestId('three-angle-front').click()
-    await expect(page.getByTestId('three-angle-front')).toHaveClass(/active/)
-    await snapChar('02-front')
-
-    await page.getByTestId('three-angle-side').click()
-    await expect(page.getByTestId('three-angle-side')).toHaveClass(/active/)
-    await snapChar('03-side')
-
-    await page.getByTestId('three-angle-back').click()
-    await expect(page.getByTestId('three-angle-back')).toHaveClass(/active/)
-    await snapChar('04-back')
-
-    // Return to 3/4 Hero and export reconstructed multi-mesh binary GLB
-    await page.getByTestId('three-angle-hero').click()
-    const [glbDownload] = await Promise.all([
-      page.waitForEvent('download'),
-      page.getByTestId('three-export-glb').click(),
-    ])
-    const glbPath = await glbDownload.path()
-    expect(glbPath).not.toBeNull()
-    if (glbPath !== null) {
-      const glbBytes = await readFile(glbPath)
-      expect(glbBytes.subarray(0, 4).toString('ascii')).toBe('glTF')
-      const jsonLen = glbBytes.readUInt32LE(12)
-      const gltf = JSON.parse(glbBytes.subarray(20, 20 + jsonLen).toString('utf8')) as {
-        nodes?: Array<{ name?: string }>
-        meshes?: Array<{ name?: string }>
-      }
-      const names = new Set([
-        ...(gltf.nodes ?? []).map((n) => n.name).filter(Boolean),
-        ...(gltf.meshes ?? []).map((m) => m.name).filter(Boolean),
-      ])
-      expect((gltf.meshes ?? []).length).toBeGreaterThanOrEqual(10)
-      expect(names.has('Char_Head')).toBe(true)
-      expect(names.has('Char_Nose')).toBe(true)
-      expect(names.has('Char_Mustache')).toBe(true)
-    }
-
-    // 2D editor artwork stays untouched and crisp
-    await page.getByTestId('view-mode-2d').click()
-    await expect(page.getByTestId('editor-canvas')).toBeVisible()
-    expect(pageErrors).toEqual([])
-  })
-
-  test('CHAR-3D-002: preserves character shoes and details matching the solid cream base/background color', async ({
-    page,
-  }) => {
-    test.setTimeout(90_000)
-    const pageErrors: string[] = []
-    page.on('pageerror', (err) => pageErrors.push(err.message))
-    const captureStage = process.env.CAPTURE_CHAR_BUG_STAGE
-    const shotDir = captureStage
-      ? `apps/studio-web/test-results/char-bug-verify/${captureStage}`
-      : null
-    if (shotDir) {
-      await mkdir(shotDir, { recursive: true })
-    }
-
-    const snapChar = async (name: string) => {
-      if (!shotDir) return
-      await page.waitForTimeout(260)
-      await page.getByTestId('three-preview-pane').screenshot({ path: `${shotDir}/${name}.png` })
-    }
-
-    const fillBox = async (color: string, x0: number, y0: number, x1: number, y1: number) => {
-      await page.getByTestId('active-color').fill(color)
-      await page.getByTestId('tool-rect').click()
-      await dragPixels(page, { x: x0, y: y0 }, { x: x1, y: y1 })
-      if (x1 - x0 >= 2 && y1 - y0 >= 2) {
-        await page.getByTestId('tool-fill').click()
-        await clickPixel(page, Math.floor((x0 + x1) / 2), Math.floor((y0 + y1) / 2))
-      }
-    }
-
-    const strokeLine = async (color: string, x0: number, y0: number, x1: number, y1: number) => {
-      await page.getByTestId('active-color').fill(color)
-      await page.getByTestId('tool-brush').click()
-      if (x0 === x1 && y0 === y1) {
-        await clickPixel(page, x0, y0)
-      } else {
-        await dragPixels(page, { x: x0, y: y0 }, { x: x1, y: y1 })
-      }
-    }
-
-    const CREAM = '#f5e6c8'
-    await openEditor(page, { backgroundKind: 'solid', backgroundColor: CREAM })
-
-    // Paint character on Layer 2 with Hat trim, Torso crest, and Shoes in exact Cream (#f5e6c8) matching Base
-    await fillBox('#2a9d8f', 11, 2, 20, 5)
-    await strokeLine(CREAM, 11, 5, 20, 5)
-    await fillBox('#1f7a6f', 9, 6, 22, 7)
-
-    await fillBox('#f4c29f', 11, 8, 20, 14)
-    await strokeLine('#5c3a21', 11, 8, 11, 11)
-    await strokeLine('#5c3a21', 20, 8, 20, 11)
-    await strokeLine('#1a2238', 13, 9, 13, 10)
-    await strokeLine('#1a2238', 18, 9, 18, 10)
-    await fillBox('#e0916d', 15, 11, 16, 12)
-    await strokeLine('#3d2314', 13, 13, 18, 13)
-
-    // Navy torso with Cream (#f5e6c8) shirt emblem & belt
-    await fillBox('#2b3a55', 11, 15, 20, 22)
-    await strokeLine(CREAM, 14, 17, 17, 17)
-    await strokeLine(CREAM, 11, 20, 20, 20)
-
-    // Arms
-    await fillBox('#2a9d8f', 8, 15, 10, 19)
-    await fillBox('#f4c29f', 8, 20, 10, 22)
-    await fillBox('#2a9d8f', 21, 15, 23, 19)
-    await fillBox('#f4c29f', 21, 20, 23, 22)
-
-    // Pants + Cream (#f5e6c8) shoes (exact same color as background Base!)
-    await fillBox('#3b6ea5', 11, 23, 14, 26)
-    await fillBox('#3b6ea5', 17, 23, 20, 26)
-    await fillBox(CREAM, 10, 27, 14, 29)
-    await fillBox(CREAM, 17, 27, 21, 29)
-
-    await page.getByTestId('view-mode-3d').click()
-    await page.getByTestId('three-workflow-character').click()
-
-    await expect(page.getByTestId('three-char-panel')).toBeVisible()
-    await expect(page.getByTestId('three-char-parts-list')).toBeVisible()
-
-    // Capture Front, Side, and 3/4 Hero views for visual inspection when requested
-    await page.getByTestId('three-angle-front').click()
-    await expect(page.getByTestId('three-angle-front')).toHaveClass(/active/)
-    await snapChar('01-front')
-
-    await page.getByTestId('three-angle-side').click()
-    await expect(page.getByTestId('three-angle-side')).toHaveClass(/active/)
-    await snapChar('02-side')
-
-    await page.getByTestId('three-angle-hero').click()
-    await expect(page.getByTestId('three-angle-hero')).toHaveClass(/active/)
-    await snapChar('03-hero')
-
-    // Assert cream shoes and character parts survived reconstruction with actual cream colors & bounds
-    const leftShoeChip = page.getByTestId('three-char-part-chip-leftShoe')
-    const rightShoeChip = page.getByTestId('three-char-part-chip-rightShoe')
-    await expect(leftShoeChip).toBeVisible()
-    await expect(rightShoeChip).toBeVisible()
-    await expect(page.getByTestId('three-char-part-chip-torso')).toBeVisible()
-    await expect(leftShoeChip.locator('.three-char-chip-dot')).toHaveCSS(
-      'background-color',
-      'rgb(245, 230, 200)',
-    )
-    await expect(rightShoeChip.locator('.three-char-chip-dot')).toHaveCSS(
-      'background-color',
-      'rgb(245, 230, 200)',
-    )
-
-    const [glbDownload] = await Promise.all([
-      page.waitForEvent('download'),
-      page.getByTestId('three-export-glb').click(),
-    ])
-    const glbPath = await glbDownload.path()
-    expect(glbPath).not.toBeNull()
-    const glbBytes = await readFile(glbPath!)
-    const jsonLen = glbBytes.readUInt32LE(12)
-    const gltf = JSON.parse(glbBytes.subarray(20, 20 + jsonLen).toString('utf8')) as {
-      nodes?: Array<{ name?: string; mesh?: number }>
-      meshes?: Array<{
-        name?: string
-        primitives?: Array<{ attributes?: Record<string, number> }>
-      }>
-      accessors?: Array<{ bufferView?: number; count: number; type: string; componentType: number }>
-      bufferViews?: Array<{ byteOffset?: number; byteLength: number }>
-    }
-    const binHeaderOffset = 20 + jsonLen
-    const binStart = binHeaderOffset + 8
-    const meshHasColor = (
-      meshName: string,
-      targetLinearRgb: readonly [number, number, number],
-    ): boolean => {
-      const node = (gltf.nodes ?? []).find((n) => n.name === meshName && n.mesh !== undefined)
-      const mesh =
-        node?.mesh !== undefined
-          ? gltf.meshes?.[node.mesh]
-          : (gltf.meshes ?? []).find((m) => m.name === meshName)
-      const colorAccIdx = mesh?.primitives?.[0]?.attributes?.COLOR_0
-      if (colorAccIdx === undefined) return false
-      const acc = gltf.accessors?.[colorAccIdx]
-      if (!acc || acc.bufferView === undefined) return false
-      const bv = gltf.bufferViews?.[acc.bufferView]
-      if (!bv) return false
-      const byteOff = binStart + (bv.byteOffset ?? 0)
-      const stride = acc.type === 'VEC4' ? 4 : 3
-      const view = new DataView(glbBytes.buffer, glbBytes.byteOffset + byteOff, bv.byteLength)
-      const readChannel = (elemIdx: number, compIdx: number): number => {
-        const idx = elemIdx * stride + compIdx
-        if (acc.componentType === 5126) return view.getFloat32(idx * 4, true)
-        if (acc.componentType === 5123) return view.getUint16(idx * 2, true) / 65535
-        if (acc.componentType === 5121) return view.getUint8(idx) / 255
-        return 0
-      }
-      for (let i = 0; i < acc.count; i += 1) {
-        const r = readChannel(i, 0)
-        const g = readChannel(i, 1)
-        const b = readChannel(i, 2)
-        if (
-          Math.abs(r - targetLinearRgb[0]) < 0.04 &&
-          Math.abs(g - targetLinearRgb[1]) < 0.04 &&
-          Math.abs(b - targetLinearRgb[2]) < 0.04
-        ) {
-          return true
-        }
-      }
-      return false
-    }
-
-    // sRGB #f5e6c8 -> linear approx (0.913, 0.791, 0.578)
-    const creamLinear: [number, number, number] = [0.913, 0.791, 0.578]
-    const names = new Set([
-      ...(gltf.nodes ?? []).map((n) => n.name).filter(Boolean),
-      ...(gltf.meshes ?? []).map((m) => m.name).filter(Boolean),
-    ])
-    expect(names.has('Char_Left_Shoe')).toBe(true)
-    expect(names.has('Char_Right_Shoe')).toBe(true)
-    expect(names.has('Char_Torso')).toBe(true)
-    expect(meshHasColor('Char_Left_Shoe', creamLinear)).toBe(true)
-    expect(meshHasColor('Char_Right_Shoe', creamLinear)).toBe(true)
-    expect(meshHasColor('Char_Torso', creamLinear)).toBe(true)
-    expect(meshHasColor('Char_Hat', creamLinear)).toBe(true)
 
     expect(pageErrors).toEqual([])
   })

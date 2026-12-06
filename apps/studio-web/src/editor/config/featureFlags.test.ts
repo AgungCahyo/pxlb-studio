@@ -88,7 +88,7 @@ describe('NEXT_PUBLIC_PXLB_3D_ENABLED feature flag', () => {
     expect(resolveAllowedWorkspaceView('2d', false)).toBe('2d')
 
     expect(resolveAllowedWorkspaceView('3d', true)).toBe('3d')
-    expect(resolveAllowedWorkspaceView('split', true)).toBe('split')
+    expect(resolveAllowedWorkspaceView('split', true)).toBe('3d')
 
     expect(resolveAllowedWorkspaceProfileId('3d', false)).toBe('2d')
     expect(resolveAllowedWorkspaceProfileId('split', false)).toBe('2d')

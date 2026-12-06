@@ -41,6 +41,11 @@ async function selectSwatch(page: Page, idx: number): Promise<void> {
   const swatch = page.getByTestId(`palette-swatch-${idx}`)
   if ((await swatch.count()) > 0 && (await swatch.isVisible())) {
     await swatch.click()
+    return
+  }
+  const px3dSwatch = page.locator('[data-testid="px3d-palette-bar"] .px3d-palette-swatch').nth(idx)
+  if ((await px3dSwatch.count()) > 0 && (await px3dSwatch.isVisible())) {
+    await px3dSwatch.click()
   }
 }
 
@@ -72,13 +77,9 @@ test('after: six-view asymmetric projection, visual readability, isolation & des
   mkdirSync(path.join(SCREENSHOT_DIR, 'after'), { recursive: true })
 
   await create16x16TransparentRgbaProject(page)
-  await page.getByTestId('view-mode-split').click()
+  await page.getByTestId('view-mode-3d').click()
+  await expect(page.getByTestId('px3d-canvases-panel')).toBeVisible()
   await expect(page.getByTestId('three-preview-pane')).toBeVisible()
-  await page.getByTestId('three-enable-volumetric-btn').click()
-  await expect(page.getByTestId('volumetric-face-strip')).toBeVisible()
-
-  // Work in 2D canvas focus for high-clarity orthographic captures first
-  await page.getByTestId('view-mode-2d').click()
 
   // 1. Front: large filled circle (swatch 2)
   await page.getByTestId('vol-face-tab-front').click()
@@ -87,10 +88,9 @@ test('after: six-view asymmetric projection, visual readability, isolation & des
   await page.getByTestId('shape-mode-ellipse-filled').click()
   await fastDrag(page, { x: 2, y: 2 }, { x: 13, y: 13 })
 
-  // Switch to Right while Right is still empty -> verify Front's large circle projects across Right!
+  // Switch to Right while Right is still empty -> verify Front's large circle projects across Right
   await page.getByTestId('vol-face-tab-right').click()
   await expect(page.getByTestId('volumetric-cross-view-canvas')).toBeVisible()
-  // Drawing isolation check: Right pixel (7, 7) has Front projection over it, yet #editor-canvas shows neutral gray checkerboard (never Front's red swatch)
   const rightUnpaintedCenter = await readPixel(page, 7, 7)
   expect(rightUnpaintedCenter[3]).toBe(255)
   expect(Math.abs(rightUnpaintedCenter[0]! - rightUnpaintedCenter[2]!)).toBeLessThan(15)
@@ -178,43 +178,35 @@ test('after: six-view asymmetric projection, visual readability, isolation & des
   await page.keyboard.press('Escape')
   await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'after', 'front-top-only.png') })
 
-  // Restore All 5 for Split View capture
+  // Restore All 5 for 3-zone desktop capture
   await page.getByTestId('vol-onion-settings-toggle').click()
   await page.getByTestId('vol-onion-preset-all').click()
   await page.keyboard.press('Escape')
-
-  await page.getByTestId('view-mode-split').click()
-  await expect(page.getByTestId('three-preview-pane')).toBeVisible()
-  await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'after', 'desktop-split-3d.png') })
+  await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'after', 'desktop-pixel-to-3d.png') })
 
   // Drawing, Erasing, Undo/Redo & GLB Isolation Verification on Right face
-  await page.getByTestId('view-mode-2d').click()
   await page.getByTestId('vol-face-tab-right').click()
   await page.getByTestId('tool-brush').click()
   await selectSwatch(page, 3)
 
-  // Paint single pixel at empty (2, 2) where reference projections exist
   const beforeDraw = await readPixel(page, 2, 2)
   expect(Math.abs(beforeDraw[0]! - beforeDraw[2]!)).toBeLessThan(15)
   await clickPixel(page, 2, 2)
   const afterDraw = await readPixel(page, 2, 2)
   expect(afterDraw).not.toEqual(beforeDraw)
 
-  // Erase (2, 2) -> active pixel returns cleanly to checkerboard baseline while Onion Skin overlay stays intact
   await page.getByTestId('tool-eraser').click()
   await clickPixel(page, 2, 2)
   const afterErase = await readPixel(page, 2, 2)
   expect(afterErase).toEqual(beforeDraw)
   await expect(page.getByTestId('volumetric-cross-view-canvas')).toBeVisible()
 
-  // Undo restores the brushed pixel, Redo re-erases it (Onion toggles ignored by Undo)
   await page.getByTestId('undo').click()
   expect(await readPixel(page, 2, 2)).toEqual(afterDraw)
   await page.getByTestId('redo').click()
   expect(await readPixel(page, 2, 2)).toEqual(beforeDraw)
 
   // Verify GLB export identical with Onion ON vs OFF
-  await page.getByTestId('view-mode-split').click()
   const [glbOn] = await Promise.all([
     page.waitForEvent('download'),
     page.getByTestId('three-export-glb').click(),
@@ -239,7 +231,11 @@ test('mobile 390x844: Onion Skin visual clarity & accessible controls', async ({
   mkdirSync(path.join(SCREENSHOT_DIR, 'after'), { recursive: true })
   await openEditor(page, { colorMode: 'rgba8', backgroundKind: 'transparent' })
 
-  // Draw a circle on Front on mobile using mobile bottom dock & overflow menu
+  // Switch into Pixel to 3D on mobile first, then draw circle on Front in Draw Surface submode
+  await page.getByTestId('mobile-more-btn').click()
+  await page.getByTestId('view-mode-3d').click()
+  await expect(page.getByTestId('volumetric-face-strip')).toBeVisible()
+
   await page.getByTestId('mobile-tab-colors').click()
   await page.getByTestId('palette-swatch-2').click()
   await page.getByTestId('mobile-sheet-collapse').click()
@@ -250,11 +246,6 @@ test('mobile 390x844: Onion Skin visual clarity & accessible controls', async ({
   await page.getByTestId('shape-mode-ellipse-filled').click()
   await page.getByTestId('mobile-sheet-collapse').click()
   await fastDrag(page, { x: 2, y: 2 }, { x: 13, y: 13 })
-
-  await page.getByTestId('mobile-more-btn').click()
-  await page.getByTestId('view-mode-split').click()
-  await expect(page.getByTestId('three-preview-pane')).toBeVisible()
-  await page.getByTestId('three-enable-volumetric-btn').click()
 
   await page.getByTestId('vol-face-tab-right').click()
   await expect(page.getByTestId('volumetric-cross-view-overlay')).toBeVisible()

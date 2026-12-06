@@ -262,21 +262,41 @@ export function useCommunityBridge(
       let glb: Blob | undefined
       let resolved3D: Project3DSettings | undefined
       if (isThreeDEnabled() && (outputMode === '3d' || outputMode === 'both')) {
-        const [{ exportDocumentToGlb, exportSceneToGlb }, { projectSettingsToGenerationOptions }] =
-          await Promise.all([
-            import('../three/export3d'),
-            import('../three/geometryBuilder'),
-          ])
+        const [
+          { exportVolumetricDocumentToGlb },
+          { enableVolumetricModeOnDocument },
+          docPkg,
+        ] = await Promise.all([
+          import('../three/export3d'),
+          import('../volumetric/faceCanvasBridge'),
+          import('@pxlb/document'),
+        ])
         resolved3D = normalizeProject3DSettings(input.threeDSettings ?? input.documentModel?.threeD)
-        const genOpts = projectSettingsToGenerationOptions(resolved3D, { exportQuality: true })
-        glb = input.documentModel
-          ? await exportDocumentToGlb(
-              input.documentModel,
-              input.documentModel.activeFrameId,
-              genOpts,
-              input.pixels,
-            )
-          : await exportSceneToGlb(input.pixels, input.width, input.height, genOpts)
+        let targetDoc = input.documentModel
+        if (!targetDoc) {
+          const base = docPkg.createDocument({
+            title: input.title || 'Community 3D',
+            width: input.width,
+            height: input.height,
+            colorMode: 'rgba8',
+          })
+          const baseLayerId = base.rootLayerIds[0]
+          const baseCel = baseLayerId ? docPkg.findCel(base, baseLayerId, base.activeFrameId) : null
+          targetDoc = baseCel
+            ? docPkg.setCelBuffer(
+                base,
+                baseCel.id,
+                docPkg.createPixelBufferFromBytes('rgba8', input.width, input.height, input.pixels),
+              )
+            : base
+        }
+        const volumetricDoc = targetDoc.volumetric
+          ? targetDoc
+          : enableVolumetricModeOnDocument(targetDoc)
+        glb = await exportVolumetricDocumentToGlb(volumetricDoc, {
+          roughness: resolved3D.roughness,
+          metalness: resolved3D.metalness,
+        })
       }
       const body = buildPublishForm({
         title: input.title,

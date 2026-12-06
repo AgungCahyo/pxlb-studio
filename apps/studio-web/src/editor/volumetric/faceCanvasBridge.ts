@@ -21,11 +21,13 @@ import {
   type ProjectDocument,
   type VolumetricDimensions,
   type VolumetricFaceId,
+  type VolumetricProjectData,
 } from '@pxlb/document'
 import {
   attachVolumetricToDocument,
   createDefaultVolumetricProjectData,
   detachVolumetricFromDocument,
+  getOppositeFaceId,
   reconstructDocumentVolumetric,
   updateVolumetricFaceBuffer,
 } from '@pxlb/volumetric'
@@ -33,6 +35,8 @@ import { compositeDocument, type EditorSnapshot } from '../model'
 import { isUniformFullCanvasBaseLayer } from '../three/baseLayerDetection'
 
 export const VOLUMETRIC_BACKDROP_LAYER_ID = '__vol_backdrop' as Id
+
+export type VolumetricFaceProvenance = 'drawn' | 'auto-mirrored' | 'empty'
 
 export function isVolumetricDocument(doc: ProjectDocument): boolean {
   return doc.volumetric !== undefined
@@ -50,6 +54,181 @@ export function getVolumetricSurfaceResolution(
     return { width: doc.canvas.width, height: doc.canvas.height }
   }
   return getVolumetricFaceResolution(doc.volumetric.dimensions, faceId)
+}
+
+export function countPaintedPixelsInBuffer(
+  buffer: PixelBuffer,
+  alphaThreshold = 16,
+): number {
+  const raw = buffer.data.toUint8Array()
+  let count = 0
+  if (buffer.kind === 'indexed8') {
+    for (let i = 0; i < raw.length; i += 1) {
+      if ((raw[i] ?? 0) !== 0) count += 1
+    }
+    return count
+  }
+  for (let i = 3; i < raw.length; i += 4) {
+    if ((raw[i] ?? 0) >= alphaThreshold) count += 1
+  }
+  return count
+}
+
+export function extractVolumetricFaceRgba(
+  buffer: PixelBuffer,
+  palette: Palette,
+): Uint8ClampedArray {
+  const raw = buffer.data.toUint8Array()
+  if (buffer.kind === 'rgba8') {
+    return new Uint8ClampedArray(raw)
+  }
+  const count = buffer.width * buffer.height
+  const out = new Uint8ClampedArray(count * 4)
+  const paletteRgb = palette.colors.map(parseHexRgb)
+  for (let i = 0; i < count; i += 1) {
+    const idx = raw[i] ?? 0
+    if (idx === 0) continue
+    const rgb = paletteRgb[idx]
+    if (!rgb) continue
+    const off = i * 4
+    out[off] = rgb[0]
+    out[off + 1] = rgb[1]
+    out[off + 2] = rgb[2]
+    out[off + 3] = 255
+  }
+  return out
+}
+
+function mirrorBufferHorizontally(buffer: PixelBuffer): PixelBuffer {
+  const { width, height } = buffer
+  const src = buffer.data.toUint8Array()
+  if (buffer.kind === 'indexed8') {
+    const dst = new Uint8Array(width * height)
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        dst[y * width + (width - 1 - x)] = src[y * width + x] ?? 0
+      }
+    }
+    return createPixelBufferFromBytes('indexed8', width, height, buffer.paletteId, dst)
+  }
+  const dst = new Uint8ClampedArray(width * height * 4)
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const sOff = (y * width + x) * 4
+      const dOff = (y * width + (width - 1 - x)) * 4
+      dst[dOff] = src[sOff] ?? 0
+      dst[dOff + 1] = src[sOff + 1] ?? 0
+      dst[dOff + 2] = src[sOff + 2] ?? 0
+      dst[dOff + 3] = src[sOff + 3] ?? 0
+    }
+  }
+  return createPixelBufferFromBytes('rgba8', width, height, dst)
+}
+
+export function getVolumetricFaceProvenance(
+  volumetric: VolumetricProjectData,
+  faceId: VolumetricFaceId,
+): VolumetricFaceProvenance {
+  const threshold = volumetric.reconstruction.alphaThreshold
+  if (countPaintedPixelsInBuffer(volumetric.faces[faceId].buffer, threshold) > 0) {
+    return 'drawn'
+  }
+  if (volumetric.reconstruction.mirrorOmittedFaces) {
+    const oppositeId = getOppositeFaceId(faceId)
+    const oppositeFace = volumetric.faces[oppositeId]
+    if (
+      oppositeFace.visible &&
+      oppositeFace.mirrorOpposite &&
+      countPaintedPixelsInBuffer(oppositeFace.buffer, threshold) > 0
+    ) {
+      return 'auto-mirrored'
+    }
+  }
+  return 'empty'
+}
+
+export function extractVolumetricFacePreviewRgba(
+  volumetric: VolumetricProjectData,
+  faceId: VolumetricFaceId,
+  palette: Palette,
+): {
+  readonly width: number
+  readonly height: number
+  readonly rgba: Uint8ClampedArray
+  readonly provenance: VolumetricFaceProvenance
+  readonly paintedCount: number
+} {
+  const face = volumetric.faces[faceId]
+  const threshold = volumetric.reconstruction.alphaThreshold
+  const paintedCount = countPaintedPixelsInBuffer(face.buffer, threshold)
+  const provenance = getVolumetricFaceProvenance(volumetric, faceId)
+  if (provenance === 'drawn') {
+    return {
+      width: face.buffer.width,
+      height: face.buffer.height,
+      rgba: extractVolumetricFaceRgba(face.buffer, palette),
+      provenance,
+      paintedCount,
+    }
+  }
+  if (provenance === 'auto-mirrored') {
+    const oppBuffer = mirrorBufferHorizontally(volumetric.faces[getOppositeFaceId(faceId)].buffer)
+    return {
+      width: oppBuffer.width,
+      height: oppBuffer.height,
+      rgba: extractVolumetricFaceRgba(oppBuffer, palette),
+      provenance,
+      paintedCount: 0,
+    }
+  }
+  return {
+    width: face.buffer.width,
+    height: face.buffer.height,
+    rgba: new Uint8ClampedArray(face.buffer.width * face.buffer.height * 4),
+    provenance: 'empty',
+    paintedCount: 0,
+  }
+}
+
+export function materializeOppositeMirrorOnFace(
+  doc: ProjectDocument,
+  faceId: VolumetricFaceId,
+  now = new Date().toISOString(),
+): ProjectDocument {
+  if (!doc.volumetric) return doc
+  const oppositeId = getOppositeFaceId(faceId)
+  const mirrored = mirrorBufferHorizontally(doc.volumetric.faces[oppositeId].buffer)
+  const nextVol = updateVolumetricFaceBuffer(doc.volumetric, faceId, mirrored, now)
+  const nextDoc: ProjectDocument = {
+    ...doc,
+    meta: { ...doc.meta, updatedAt: now },
+    volumetric: nextVol,
+  }
+  return !nextVol.sync.hasManual3DEdits
+    ? reconstructDocumentVolumetric(nextDoc, { now })
+    : nextDoc
+}
+
+export function clearVolumetricFaceBuffer(
+  doc: ProjectDocument,
+  faceId: VolumetricFaceId,
+  now = new Date().toISOString(),
+): ProjectDocument {
+  if (!doc.volumetric) return doc
+  const res = getVolumetricFaceResolution(doc.volumetric.dimensions, faceId)
+  const emptyBuffer =
+    doc.colorMode === 'indexed8'
+      ? createEmptyPixelBuffer('indexed8', res.width, res.height, doc.palette.id)
+      : createEmptyPixelBuffer('rgba8', res.width, res.height)
+  const nextVol = updateVolumetricFaceBuffer(doc.volumetric, faceId, emptyBuffer, now)
+  const nextDoc: ProjectDocument = {
+    ...doc,
+    meta: { ...doc.meta, updatedAt: now },
+    volumetric: nextVol,
+  }
+  return !nextVol.sync.hasManual3DEdits
+    ? reconstructDocumentVolumetric(nextDoc, { now })
+    : nextDoc
 }
 
 /**

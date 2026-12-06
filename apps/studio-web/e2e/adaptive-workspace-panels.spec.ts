@@ -127,50 +127,45 @@ test.describe('Adaptive Workspace & Panel Management', () => {
       'palette,gesture,timeline',
     )
 
-    // Switch to 3D mode -> uses clean 3D defaults (no bottom dock, preview closed, context closed)
+    // Switch to Pixel to 3D mode -> uses 3-zone Pixel to 3D defaults (no Classic 2D bottom dock or PreviewWindow, contextual tool rail active)
     if ((await page.getByTestId('view-mode-3d').count()) === 0) {
       test.skip(true, 'NEXT_PUBLIC_PXLB_3D_ENABLED is disabled in current server env')
       return
     }
     await page.getByTestId('view-mode-3d').click()
     await expect(page.getByTestId('three-preview-pane')).toBeVisible()
+    await expect(page.getByTestId('px3d-canvases-panel')).toBeVisible()
+    await expect(page.getByTestId('px3d-contextual-bar')).toBeVisible()
     await expect(page.locator('.bottom-dock')).toHaveCount(0)
-    await expect(page.getByTestId('preview-panel')).toBeHidden()
-    await expect(page.getByTestId('contextual-menu')).toHaveCount(0)
+    await expect(page.getByTestId('preview-panel')).toHaveCount(0)
+    await expect(page.getByTestId('contextual-menu')).toBeVisible()
 
     await maybeShot(page, '03-desktop-3d-clean-default')
 
-    // Enable Preview, Reference, and Timeline inside 3D profile -> visible above 3D stage
+    // Enable Reference and Symmetry inside 3D profile -> visible above 3D stage
     await page.getByTestId('workspace-panels-btn').click()
     await expect(page.getByTestId('workspace-active-profile-badge')).toHaveText('3D Layout')
-    await page.getByTestId('panel-vis-timeline').click()
     await page.getByTestId('panel-vis-reference').click()
-    await page.getByTestId('view-toggle-preview').click()
     await page.getByTestId('view-toggle-symmetry').click()
 
-    await expect(page.getByTestId('layers-panel')).toBeVisible()
     await expect(page.getByTestId('reference-window')).toBeVisible()
-    await expect(page.getByTestId('preview-panel')).toBeVisible()
     await expect(page.getByTestId('symmetry-panel')).toBeVisible()
 
-    // Ensure floating Preview and Reference are above three-preview-pane
+    // Ensure floating Reference is above three-preview-pane
     const layerOrder = await page.evaluate(() => {
       const threePane = document.querySelector('[data-testid="three-preview-pane"]')!
-      const preview = document.querySelector('[data-testid="preview-panel"]')!
       const refWin = document.querySelector('[data-testid="reference-window"]')!
       return {
         threeZ: Number(getComputedStyle(threePane).zIndex) || 0,
-        previewZ: Number(getComputedStyle(preview).zIndex) || 0,
         refZ: Number(getComputedStyle(refWin).zIndex) || 0,
       }
     })
-    expect(layerOrder.previewZ).toBeGreaterThan(layerOrder.threeZ)
     expect(layerOrder.refZ).toBeGreaterThan(layerOrder.threeZ)
 
     await maybeShot(page, '04-desktop-3d-customized-overlays')
     await page.getByTestId('workspace-panel-manager-close').click()
 
-    // Switch back to 2D -> 2D layout stays intact (palette,gesture,timeline, gesture/palette shown, reference still hidden in 2D)
+    // Switch back to Classic 2D -> 2D layout stays intact (palette,gesture,timeline, gesture/palette shown, reference still hidden in 2D)
     await page.getByTestId('view-mode-2d').click()
     await expect(page.locator('.bottom-dock')).toHaveAttribute(
       'data-dock-order',
@@ -179,7 +174,7 @@ test.describe('Adaptive Workspace & Panel Management', () => {
     await expect(page.getByTestId('gesture-pad')).toBeVisible()
     await expect(page.getByTestId('reference-window')).toBeHidden()
 
-    // Reload browser -> 2D profile restores cleanly, and switching back to 3D restores 3D customizations
+    // Reload browser -> 2D profile restores cleanly, and switching back to Pixel to 3D restores 3D customizations
     await page.reload()
     await expect(page.getByTestId('editor-canvas')).toBeVisible()
     await expect(page.locator('.bottom-dock')).toHaveAttribute(
@@ -188,8 +183,6 @@ test.describe('Adaptive Workspace & Panel Management', () => {
     )
 
     await page.getByTestId('view-mode-3d').click()
-    await expect(page.getByTestId('layers-panel')).toBeVisible()
-    await expect(page.getByTestId('preview-panel')).toBeVisible()
     await expect(page.getByTestId('reference-window')).toBeVisible()
 
     // Switch to another project via gallery -> workspace layout preferences stay per profile (still in 3D, then 2D)
@@ -198,11 +191,9 @@ test.describe('Adaptive Workspace & Panel Management', () => {
     await page.getByTestId('dashboard-create-project').click()
     await page.getByTestId('create-project-submit').click()
     await expect(page.getByTestId('three-preview-pane')).toBeVisible()
-    await expect(page.getByTestId('layers-panel')).toBeVisible()
-    await expect(page.getByTestId('preview-panel')).toBeVisible()
     await expect(page.getByTestId('reference-window')).toBeVisible()
 
-    // Switch to 2D -> 2D custom order stays intact across project switch
+    // Switch to Classic 2D -> 2D custom order stays intact across project switch
     await page.getByTestId('view-mode-2d').click()
     await expect(page.getByTestId('editor-canvas')).toBeVisible()
     await expect(page.locator('.bottom-dock')).toHaveAttribute(
@@ -216,7 +207,6 @@ test.describe('Adaptive Workspace & Panel Management', () => {
     await expect(page.getByTestId('workspace-reset-profile')).toContainText('Reset 3D Layout')
     await page.getByTestId('workspace-reset-profile').click()
     await expect(page.locator('.bottom-dock')).toHaveCount(0)
-    await expect(page.getByTestId('preview-panel')).toBeHidden()
     await expect(page.getByTestId('reference-window')).toBeHidden()
     await page.getByTestId('workspace-panel-manager-close').click()
 

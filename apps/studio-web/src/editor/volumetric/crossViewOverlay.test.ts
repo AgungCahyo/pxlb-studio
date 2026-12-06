@@ -12,10 +12,12 @@ import {
   updateVolumetricFaceBuffer,
 } from '@pxlb/volumetric'
 import {
+  applyOnionSkinPreset,
   clampVolumetricOnionSkinOpacity,
   computeVolumetricCrossViewOverlay,
   createDefaultVolumetricOnionSkinSettings,
   getVolumetricReferenceRelation,
+  resolveOnionSkinPreset,
 } from './crossViewOverlay'
 import { enableVolumetricModeOnDocument } from './faceCanvasBridge'
 
@@ -269,5 +271,33 @@ describe('computeVolumetricCrossViewOverlay (Multi-View Onion Skin)', () => {
     expect(narrowFrontOverlay.perFaceProjections.right?.projectedPixelCount).toBeGreaterThanOrEqual(2)
 
     expect(JSON.stringify(doc.volumetric)).toBe(snapshotBefore)
+  })
+
+  it('resolves and applies Onion Skin presets (off, opposite, adjacent, all, custom)', () => {
+    const base = createDefaultVolumetricOnionSkinSettings()
+    expect(resolveOnionSkinPreset(base, 'front')).toBe('all')
+
+    const off = applyOnionSkinPreset('off', 'front', base)
+    expect(off.enabled).toBe(false)
+    expect(resolveOnionSkinPreset(off, 'front')).toBe('off')
+
+    const opp = applyOnionSkinPreset('opposite', 'front', off)
+    expect(opp.enabled).toBe(true)
+    expect(resolveOnionSkinPreset(opp, 'front')).toBe('opposite')
+    expect(opp.visibleFaces.back).toBe(true)
+    expect(opp.visibleFaces.top).toBe(false)
+
+    const adj = applyOnionSkinPreset('adjacent', 'front', opp)
+    expect(adj.enabled).toBe(true)
+    expect(resolveOnionSkinPreset(adj, 'front')).toBe('adjacent')
+    expect(adj.visibleFaces.back).toBe(false)
+    expect(adj.visibleFaces.top).toBe(true)
+    expect(adj.visibleFaces.left).toBe(true)
+
+    const custom = {
+      ...adj,
+      visibleFaces: { ...adj.visibleFaces, top: false },
+    }
+    expect(resolveOnionSkinPreset(custom, 'front')).toBe('custom')
   })
 })

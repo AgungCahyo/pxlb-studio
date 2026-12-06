@@ -174,18 +174,29 @@ test.describe('NEXT_PUBLIC_PXLB_3D_ENABLED production/dev visibility', () => {
       })
       expect(savedHas3D).toBe(true)
     } else {
-      // Development default: 3D UI remains enabled and usable
+      // Development default: 3D UI remains enabled and uses two-workspace Classic 2D / Pixel to 3D switcher
       await openEditor(page)
       await expect(page.getByTestId('toggle-3d-view')).toBeVisible()
+      await expect(page.getByTestId('view-mode-2d')).toBeVisible()
       await expect(page.getByTestId('view-mode-3d')).toBeVisible()
+      await expect(page.getByTestId('view-mode-split')).toHaveCount(0)
+
       await page.getByTestId('view-mode-3d').click()
       await expect(page.locator('.three-preview-pane')).toBeVisible()
+      await expect(page.getByTestId('px3d-canvases-panel')).toBeVisible()
       await page.getByTestId('view-mode-2d').click()
       await expect(page.locator('.workspace')).toHaveClass(/view-2d/)
+      await expect(page.locator('.three-preview-pane')).toHaveCount(0)
 
       await page.getByTestId('export-studio').click()
       await expect(page.getByTestId('export-tab-3d')).toBeVisible()
       await page.keyboard.press('Escape')
+
+      // Legacy ?view=split URL normalizes cleanly to Pixel to 3D workspace
+      await page.goto('/editor?view=split')
+      await expect(page.getByTestId('editor-canvas')).toBeVisible()
+      await expect(page.locator('.workspace')).toHaveClass(/view-3d/)
+      await expect(page.getByTestId('three-preview-pane')).toBeVisible()
     }
 
     expect(errors).toEqual([])

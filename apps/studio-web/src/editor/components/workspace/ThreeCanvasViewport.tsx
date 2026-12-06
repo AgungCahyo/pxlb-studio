@@ -1,67 +1,37 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import type {
-  BevelLevelConfig,
-  BevelLevelPreset,
-  BevelMode,
-  BevelProfile,
-  BevelSettings,
-  CharacterPartSpec,
-  CharacterReconstructionPreset,
-  Id,
-  Layer3DRoleConfig,
   Project3DSettings,
   ProjectDocument,
   ThreeDMaterialFinish,
-  ThreeDSurfaceMode,
-  ThreeDWorkflowMode,
   VolumetricFaceId,
 } from '@pxlb/document'
 import { meshVoxelModelGreedy } from '@pxlb/volumetric'
+import { downloadBlob, exportFilename } from '../../export'
 import { Icon } from '../../icons'
 import { useStudioText } from '../../localeContext'
-import { getAllLayerIdsBottomToTop } from '../../model'
-import { downloadBlob, exportFilename } from '../../export'
-import {
-  analyzeDocumentCharacter,
-  isUniformFullCanvasBaseLayer,
-} from '../../three/characterAnalysis'
-import {
-  disposeObject3D,
-  inspectModelGeometryStats,
-  projectSettingsToGenerationOptions,
-  type ThreeGeometryStats,
-} from '../../three/geometryBuilder'
-import { buildDocument3DModelAsync } from '../../three/threeWorkerClient'
-import {
-  DEFAULT_BEVEL_SETTINGS,
-  THREE_FINISH_PRESETS,
-  autoDetectCharacterLayerRoles,
-  buildLevelsForPreset,
-  normalizeCharacterReconstruction,
-  normalizeLayerRoles,
-  resolveEffectiveGenerator,
-  syncSettingsWithGenerator,
-} from '../../three/settings'
+import { THREE_FINISH_PRESETS } from '../../three/settings'
 import { rayNormalToVolumetricFaceId } from '../../volumetric/faceCanvasBridge'
 import {
   buildThreeGroupFromDualPass,
   disposeVolumetricThreeGroup,
 } from '../../volumetric/volumetricMeshAdapter'
-import { ThreeBottomBar } from './ThreeBottomBar'
-import { ThreeSidePanel, type LayerRolePatch } from './ThreeSidePanel'
+
+export interface VolumetricPreviewStats {
+  readonly meshCount: number
+  readonly vertexCount: number
+  readonly triangleCount: number
+  readonly solidPixelCount: number
+  readonly distinctColorCount: number
+}
 
 export interface ThreeCanvasViewportProps {
   readonly documentModel: ProjectDocument
-  readonly composite: Uint8ClampedArray
-  readonly width: number
-  readonly height: number
   readonly title: string
-  readonly activeView: '2d' | '3d' | 'split'
+  readonly activeView: '2d' | '3d'
   readonly threeDSettings: Project3DSettings
-  readonly symmetryAxisX?: number | null
   readonly onChangeThreeDSettings: (
     next: Project3DSettings,
     options?: { readonly commit?: boolean; readonly label?: string },
@@ -69,9 +39,6 @@ export interface ThreeCanvasViewportProps {
   readonly onExportGlb?: () => Promise<void> | void
   readonly activeVolumetricFaceId?: VolumetricFaceId
   readonly onSelectVolumetricFace?: (faceId: VolumetricFaceId) => void
-  readonly onUpdateVolumetricDocument?: (nextDoc: ProjectDocument, label: string) => void
-  readonly onEnableVolumetric?: () => void
-  readonly onDisableVolumetric?: () => void
 }
 
 function detectSoftwareWebGL(): { readonly supported: boolean; readonly isSoftware: boolean } {
@@ -101,9 +68,8 @@ function detectSoftwareWebGL(): { readonly supported: boolean; readonly isSoftwa
   }
 }
 
-type CameraPreset = 'hero' | 'front' | 'back' | 'right' | 'left' | 'side' | 'top' | 'bottom'
+type CameraPreset = 'hero' | 'front' | 'back' | 'right' | 'left' | 'top' | 'bottom'
 
-const CAMERA_PRESETS: readonly CameraPreset[] = ['hero', 'front', 'side', 'back', 'top']
 const VOLUMETRIC_CAMERA_PRESETS: readonly CameraPreset[] = [
   'hero',
   'front',
@@ -114,10 +80,11 @@ const VOLUMETRIC_CAMERA_PRESETS: readonly CameraPreset[] = [
   'bottom',
 ]
 
+const FINISH_OPTIONS: readonly ThreeDMaterialFinish[] = ['matte', 'satin', 'gloss', 'metallic']
+
 const CAMERA_PRESET_DIRS: Record<CameraPreset, THREE.Vector3> = {
   hero: new THREE.Vector3(0.58, 0.36, 0.73).normalize(),
   front: new THREE.Vector3(0.0, 0.05, 1.0).normalize(),
-  side: new THREE.Vector3(0.95, 0.22, 0.22).normalize(),
   right: new THREE.Vector3(1.0, 0.04, 0.0).normalize(),
   left: new THREE.Vector3(-1.0, 0.04, 0.0).normalize(),
   back: new THREE.Vector3(0.0, 0.08, -1.0).normalize(),
@@ -135,14 +102,6 @@ const _scratchSize = new THREE.Vector3()
 const _scratchSphere = new THREE.Sphere()
 const _raycaster = new THREE.Raycaster()
 const _pointerNdc = new THREE.Vector2()
-
-function disposeSceneModelGroup(group: THREE.Group): void {
-  if (group.name === 'VolumetricVoxelModel' || group.name === 'VolumetricChunkedModel') {
-    disposeVolumetricThreeGroup(group)
-    return
-  }
-  disposeObject3D(group)
-}
 
 interface BoundsSnapshot {
   center: THREE.Vector3
@@ -175,47 +134,30 @@ function createContactShadowTexture(): THREE.CanvasTexture {
 
 export function ThreeCanvasViewport({
   documentModel,
-  composite,
-  width,
-  height,
   title,
   activeView,
   threeDSettings,
-  symmetryAxisX = null,
   onChangeThreeDSettings,
   onExportGlb,
   activeVolumetricFaceId = 'front',
   onSelectVolumetricFace,
-  onUpdateVolumetricDocument,
-  onEnableVolumetric,
-  onDisableVolumetric,
 }: ThreeCanvasViewportProps) {
   const t = useStudioText()
   const stageRef = useRef<HTMLDivElement | null>(null)
   const volumetricData = documentModel.volumetric
-  const isVolumetric = volumetricData !== undefined
 
   const [wireframe, setWireframe] = useState(false)
   const [autoRotate, setAutoRotate] = useState(false)
   const [showGrid, setShowGrid] = useState(true)
-  const [showAxes, setShowAxes] = useState(isVolumetric)
+  const [showAxes, setShowAxes] = useState(true)
   const [modelVisible, setModelVisible] = useState(true)
   const [modelYawQuarterTurns, setModelYawQuarterTurns] = useState(0)
   const [cameraMode, setCameraMode] = useState<'perspective' | 'orthographic'>('perspective')
   const [cameraPreset, setCameraPreset] = useState<CameraPreset>('hero')
-  const [sidePanelOpen, setSidePanelOpen] = useState<boolean>(
-    () => isVolumetric || (threeDSettings.workflow ?? 'object') === 'character',
-  )
-  const [advancedTechOpen, setAdvancedTechOpen] = useState(false)
-  const [rolesOpen, setRolesOpen] = useState(false)
-  const [selectedPartId, setSelectedPartId] = useState<Id | null>(null)
-  const [selectedCharPartId, setSelectedCharPartId] = useState<string | null>(null)
-  const [playingFrames, setPlayingFrames] = useState(false)
-  const [animFrameIndex, setAnimFrameIndex] = useState(0)
   const [isExporting, setIsExporting] = useState(false)
   const [webglUnavailable, setWebglUnavailable] = useState(false)
   const [webglGeneration, setWebglGeneration] = useState(0)
-  const [stats, setStats] = useState<ThreeGeometryStats>({
+  const [stats, setStats] = useState<VolumetricPreviewStats>({
     meshCount: 0,
     vertexCount: 0,
     triangleCount: 0,
@@ -223,9 +165,6 @@ export function ThreeCanvasViewport({
     distinctColorCount: 0,
   })
 
-  const latestSettingsRef = useRef(threeDSettings)
-  latestSettingsRef.current = threeDSettings
-  const sliderDirtyRef = useRef(false)
   const latestMaterialRef = useRef({
     roughness: threeDSettings.roughness,
     metalness: threeDSettings.metalness,
@@ -237,8 +176,6 @@ export function ThreeCanvasViewport({
     wireframe,
   }
 
-  const isVolumetricRef = useRef(isVolumetric)
-  isVolumetricRef.current = isVolumetric
   const showAxesRef = useRef(showAxes)
   showAxesRef.current = showAxes
   const modelVisibleRef = useRef(modelVisible)
@@ -247,32 +184,6 @@ export function ThreeCanvasViewport({
   modelYawQuarterTurnsRef.current = modelYawQuarterTurns
   const onSelectVolumetricFaceRef = useRef(onSelectVolumetricFace)
   onSelectVolumetricFaceRef.current = onSelectVolumetricFace
-
-  const commitChange = useCallback(
-    (next: Project3DSettings, label = '3D Settings') => {
-      sliderDirtyRef.current = false
-      onChangeThreeDSettings(next, { commit: true, label })
-    },
-    [onChangeThreeDSettings],
-  )
-
-  const previewSliderChange = useCallback(
-    (next: Project3DSettings) => {
-      sliderDirtyRef.current = true
-      latestSettingsRef.current = next
-      onChangeThreeDSettings(next, { commit: false })
-    },
-    [onChangeThreeDSettings],
-  )
-
-  const flushSliderCommit = useCallback(
-    (label = '3D Settings') => {
-      if (!sliderDirtyRef.current) return
-      sliderDirtyRef.current = false
-      onChangeThreeDSettings(latestSettingsRef.current, { commit: true, label })
-    },
-    [onChangeThreeDSettings],
-  )
 
   const sceneRef = useRef<THREE.Scene | null>(null)
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null)
@@ -299,9 +210,9 @@ export function ThreeCanvasViewport({
 
   const boundsRef = useRef<BoundsSnapshot>({
     center: new THREE.Vector3(0, 0, 0),
-    size: new THREE.Vector3(4, 4, 0.5),
+    size: new THREE.Vector3(4, 4, 4),
     minY: -2,
-    radius: 2.85,
+    radius: 3.1,
   })
   const hasFramedOnceRef = useRef(false)
   const userHasOrbitedRef = useRef(false)
@@ -315,108 +226,6 @@ export function ThreeCanvasViewport({
     targetPos: new THREE.Vector3(2.35, 1.45, 5.4),
     targetLook: new THREE.Vector3(0, 0, 0),
   })
-
-  const frameCount = documentModel.frames.length
-  const safeFrameIndex = frameCount > 0 ? animFrameIndex % frameCount : 0
-  const previewFrameId =
-    playingFrames && frameCount > 1
-      ? (documentModel.frames[safeFrameIndex]?.id ?? documentModel.activeFrameId)
-      : documentModel.activeFrameId
-
-  useEffect(() => {
-    if (!playingFrames || frameCount <= 1) return
-    const currentFrame = documentModel.frames[safeFrameIndex]
-    const delayMs = Math.max(40, currentFrame?.durationMs ?? 120)
-    const timer = window.setTimeout(() => {
-      setAnimFrameIndex((idx) => (idx + 1) % frameCount)
-    }, delayMs)
-    return () => window.clearTimeout(timer)
-  }, [playingFrames, frameCount, safeFrameIndex, documentModel.frames])
-
-  useEffect(() => {
-    if (frameCount <= 1 && playingFrames) {
-      setPlayingFrames(false)
-    }
-  }, [frameCount, playingFrames])
-
-  const workflowMode: ThreeDWorkflowMode = threeDSettings.workflow ?? 'object'
-  const surfaceMode: ThreeDSurfaceMode = threeDSettings.surfaceMode ?? 'vertex'
-  const effectiveGenerator = resolveEffectiveGenerator(threeDSettings)
-  const activeBevel: BevelSettings = threeDSettings.bevelSettings ?? {
-    ...DEFAULT_BEVEL_SETTINGS,
-    enabled: threeDSettings.bevel,
-  }
-
-  // Geometry settings signature decoupled from pure material parameters (finish/roughness/metalness/wireframe)
-  const geometrySettingsKey = useMemo(
-    () =>
-      JSON.stringify({
-        mode: threeDSettings.mode,
-        generator: effectiveGenerator,
-        workflow: workflowMode,
-        surfaceMode,
-        extrusionDepth: threeDSettings.extrusionDepth,
-        layerSpacing: threeDSettings.layerSpacing,
-        bevel: threeDSettings.bevel,
-        bevelSettings: activeBevel,
-        excludePaperBackground: Boolean(threeDSettings.excludePaperBackground),
-        inflateCurve: threeDSettings.inflateCurve ?? 'sphere',
-        inflateBothSides: threeDSettings.inflateBothSides !== false,
-        inflateSmoothness: threeDSettings.inflateSmoothness ?? 0.35,
-        latheSegments: threeDSettings.latheSegments ?? 24,
-        latheAxisX: threeDSettings.latheAxisX ?? null,
-        backFaceMode: threeDSettings.backFaceMode ?? 'mirror',
-        layerRoles: threeDSettings.layerRoles ?? null,
-        character: threeDSettings.character ?? null,
-      }),
-    [
-      threeDSettings.mode,
-      effectiveGenerator,
-      workflowMode,
-      surfaceMode,
-      threeDSettings.extrusionDepth,
-      threeDSettings.layerSpacing,
-      threeDSettings.bevel,
-      activeBevel,
-      threeDSettings.excludePaperBackground,
-      threeDSettings.inflateCurve,
-      threeDSettings.inflateBothSides,
-      threeDSettings.inflateSmoothness,
-      threeDSettings.latheSegments,
-      threeDSettings.latheAxisX,
-      threeDSettings.backFaceMode,
-      threeDSettings.layerRoles,
-      threeDSettings.character,
-    ],
-  )
-
-  const [debouncedGeoSettings, setDebouncedGeoSettings] = useState(threeDSettings)
-  const prevGeoKeyRef = useRef(geometrySettingsKey)
-  useEffect(() => {
-    if (prevGeoKeyRef.current === geometrySettingsKey) return
-    prevGeoKeyRef.current = geometrySettingsKey
-    const timer = window.setTimeout(() => {
-      setDebouncedGeoSettings(threeDSettings)
-    }, 36)
-    return () => window.clearTimeout(timer)
-  }, [geometrySettingsKey, threeDSettings])
-
-  const generationOptions = useMemo(
-    () =>
-      projectSettingsToGenerationOptions(debouncedGeoSettings, {
-        wireframe,
-      }),
-    [debouncedGeoSettings, wireframe],
-  )
-
-  const exportGenerationOptions = useMemo(
-    () =>
-      projectSettingsToGenerationOptions(threeDSettings, {
-        exportQuality: true,
-        wireframe: false,
-      }),
-    [threeDSettings],
-  )
 
   const requestRender = useCallback(() => {
     if (rafIdRef.current !== null) return
@@ -518,7 +327,6 @@ export function ThreeCanvasViewport({
     [requestRender],
   )
 
-  // Mount Three.js WebGL stage once per container lifecycle
   useEffect(() => {
     const container = stageRef.current
     if (!container) return
@@ -562,6 +370,7 @@ export function ThreeCanvasViewport({
       container.removeChild(container.firstChild)
     }
     renderer.domElement.className = 'three-webgl-canvas'
+    renderer.domElement.setAttribute('data-testid', 'three-webgl-canvas')
     container.appendChild(renderer.domElement)
 
     const scene = new THREE.Scene()
@@ -578,7 +387,7 @@ export function ThreeCanvasViewport({
         scene.environment = envTarget.texture
         scene.environmentIntensity = 0.26
       } catch {
-        // Fallback safely to direct scene lights if PMREM fails
+        // Fallback safely to direct scene lights
       }
     }
 
@@ -651,7 +460,7 @@ export function ThreeCanvasViewport({
     gridHelperRef.current = gridHelper
 
     const axesHelper = new THREE.AxesHelper(2.6)
-    axesHelper.visible = showAxesRef.current && isVolumetricRef.current
+    axesHelper.visible = showAxesRef.current
     scene.add(axesHelper)
     axesHelperRef.current = axesHelper
 
@@ -705,7 +514,6 @@ export function ThreeCanvasViewport({
       pointerDownButton = -1
       if (Math.hypot(e.clientX - pointerDownX, e.clientY - pointerDownY) > 5) return
       if (
-        !isVolumetricRef.current ||
         !onSelectVolumetricFaceRef.current ||
         !modelGroupRef.current ||
         !modelVisibleRef.current ||
@@ -787,7 +595,7 @@ export function ThreeCanvasViewport({
 
       if (modelGroupRef.current) {
         scene.remove(modelGroupRef.current)
-        disposeSceneModelGroup(modelGroupRef.current)
+        disposeVolumetricThreeGroup(modelGroupRef.current)
         modelGroupRef.current = null
       }
       floorGeo.dispose()
@@ -830,7 +638,6 @@ export function ThreeCanvasViewport({
     }
   }, [requestRender, webglGeneration])
 
-  // Sync camera mode cleanly between Perspective & Orthographic
   useEffect(() => {
     const persp = perspCameraRef.current
     const ortho = orthoCameraRef.current
@@ -860,7 +667,6 @@ export function ThreeCanvasViewport({
     requestRender()
   }, [cameraMode, requestRender])
 
-  // Sync auto-rotate & start/stop on-demand animation loop
   useEffect(() => {
     const controls = controlsRef.current
     if (!controls) return
@@ -868,7 +674,6 @@ export function ThreeCanvasViewport({
     requestRender()
   }, [autoRotate, requestRender])
 
-  // Sync ground grid visibility
   useEffect(() => {
     const grid = gridHelperRef.current
     if (!grid) return
@@ -876,15 +681,13 @@ export function ThreeCanvasViewport({
     requestRender()
   }, [showGrid, requestRender])
 
-  // Sync 3D axes helper visibility
   useEffect(() => {
     const axes = axesHelperRef.current
     if (!axes) return
-    axes.visible = showAxes && isVolumetric
+    axes.visible = showAxes
     requestRender()
-  }, [showAxes, isVolumetric, requestRender])
+  }, [showAxes, requestRender])
 
-  // Sync model visibility & 90-degree yaw rotation
   useEffect(() => {
     const group = modelGroupRef.current
     if (!group) return
@@ -893,30 +696,6 @@ export function ThreeCanvasViewport({
     requestRender()
   }, [modelVisible, modelYawQuarterTurns, requestRender])
 
-  // Open volumetric controls automatically when toggling into/out of 6-view volumetric mode
-  const prevIsVolumetricRef = useRef(isVolumetric)
-  useEffect(() => {
-    if (prevIsVolumetricRef.current === isVolumetric) return
-    prevIsVolumetricRef.current = isVolumetric
-    hasFramedOnceRef.current = false
-    userHasOrbitedRef.current = false
-    if (isVolumetric) {
-      setSidePanelOpen(true)
-      setShowAxes(true)
-      setModelVisible(true)
-      setModelYawQuarterTurns(0)
-    } else {
-      setShowAxes(false)
-      setModelVisible(true)
-      setModelYawQuarterTurns(0)
-      if (!['hero', 'front', 'side', 'back', 'top'].includes(cameraPresetRef.current)) {
-        cameraPresetRef.current = 'hero'
-        setCameraPreset('hero')
-      }
-    }
-  }, [isVolumetric])
-
-  // Fast material-only updates (finish, roughness, metalness, wireframe) without rebuilding geometry
   useEffect(() => {
     const group = modelGroupRef.current
     if (!group) return
@@ -936,11 +715,11 @@ export function ThreeCanvasViewport({
     requestRender()
   }, [threeDSettings.roughness, threeDSettings.metalness, wireframe, requestRender])
 
-  // Rebuild 3D geometry live (greedy volumetric mesh or classic worker single-image 3D)
+  // Rebuild live volumetric mesh strictly from documentModel.volumetric
   useEffect(() => {
     const applyBuiltModelToScene = (
       nextModel: THREE.Group,
-      nextStats: ThreeGeometryStats,
+      nextStats: VolumetricPreviewStats,
     ) => {
       nextModel.visible = modelVisibleRef.current
       nextModel.rotation.y = (modelYawQuarterTurnsRef.current * Math.PI) / 2
@@ -948,13 +727,13 @@ export function ThreeCanvasViewport({
 
       const scene = sceneRef.current
       if (!scene) {
-        disposeSceneModelGroup(nextModel)
+        disposeVolumetricThreeGroup(nextModel)
         return
       }
 
       if (modelGroupRef.current) {
         scene.remove(modelGroupRef.current)
-        disposeSceneModelGroup(modelGroupRef.current)
+        disposeVolumetricThreeGroup(modelGroupRef.current)
       }
 
       scene.add(nextModel)
@@ -1025,108 +804,53 @@ export function ThreeCanvasViewport({
       requestRender()
     }
 
-    if (documentModel.volumetric) {
-      const vol = documentModel.volumetric
-      const latestMat = latestMaterialRef.current
-      if (!vol.voxelModel) {
-        const emptyGroup = new THREE.Group()
-        emptyGroup.name = 'VolumetricVoxelModel'
-        applyBuiltModelToScene(emptyGroup, {
-          meshCount: 0,
-          vertexCount: 0,
-          triangleCount: 0,
-          solidPixelCount: 0,
-          distinctColorCount: 0,
-        })
-        return
-      }
-      const maxDim = Math.max(
-        vol.dimensions.width,
-        vol.dimensions.height,
-        vol.dimensions.depth,
-        1,
-      )
-      const voxelScale = 4 / maxDim
-      const meshResult = meshVoxelModelGreedy(vol.voxelModel, {
-        voxelScale,
-        colorMode: 'vertex',
-        pivotMode: 'center',
+    const latestMat = latestMaterialRef.current
+    if (!volumetricData || !volumetricData.voxelModel) {
+      const emptyGroup = new THREE.Group()
+      emptyGroup.name = 'VolumetricVoxelModel'
+      applyBuiltModelToScene(emptyGroup, {
+        meshCount: 0,
+        vertexCount: 0,
+        triangleCount: 0,
+        solidPixelCount: 0,
+        distinctColorCount: 0,
       })
-      const nextModel = buildThreeGroupFromDualPass(meshResult, {
-        roughness: latestMat.roughness,
-        metalness: latestMat.metalness,
-        wireframe: latestMat.wireframe,
-      })
-      const voxelCount = Object.values(vol.voxelModel.chunks).reduce(
-        (sum, chunk) => sum + chunk.nonEmptyCount,
-        0,
-      )
-      const opaqueVerts = meshResult.opaque?.vertexCount ?? 0
-      const transVerts = meshResult.translucent?.vertexCount ?? 0
-      const nextStats: ThreeGeometryStats = {
-        meshCount: nextModel.children.length,
-        vertexCount: opaqueVerts + transVerts,
-        triangleCount: meshResult.stats.totalTriangleCount,
-        solidPixelCount: voxelCount,
-        distinctColorCount: meshResult.stats.uniqueColorCount,
-      }
-      applyBuiltModelToScene(nextModel, nextStats)
       return
     }
 
-    const signal = { cancelled: false }
-    const compositeOverride =
-      previewFrameId === documentModel.activeFrameId ? composite : undefined
-    const buildOpts = {
-      ...generationOptions,
-      roughness: latestMaterialRef.current.roughness,
-      metalness: latestMaterialRef.current.metalness,
-      wireframe: latestMaterialRef.current.wireframe,
-    }
-
-    void buildDocument3DModelAsync(
-      documentModel,
-      previewFrameId,
-      buildOpts,
-      compositeOverride,
-      signal,
+    const maxDim = Math.max(
+      volumetricData.dimensions.width,
+      volumetricData.dimensions.height,
+      volumetricData.dimensions.depth,
+      1,
     )
-      .then((built) => {
-        if (!built) return
-        if (signal.cancelled) {
-          disposeSceneModelGroup(built.group)
-          return
-        }
-        const nextModel = built.group
-        const latestMat = latestMaterialRef.current
-        nextModel.traverse((obj) => {
-          if (obj instanceof THREE.Mesh) {
-            const mats = Array.isArray(obj.material) ? obj.material : [obj.material]
-            for (const m of mats) {
-              if (m instanceof THREE.MeshStandardMaterial) {
-                m.roughness = latestMat.roughness
-                m.metalness = latestMat.metalness
-                m.wireframe = latestMat.wireframe
-              }
-            }
-          }
-        })
-
-        const nextStats = inspectModelGeometryStats(nextModel, built.compositePixels)
-        applyBuiltModelToScene(nextModel, nextStats)
-      })
-      .catch((err) => {
-        if (!signal.cancelled) {
-          console.error('Failed to build 3D geometry:', err)
-        }
-      })
-
-    return () => {
-      signal.cancelled = true
+    const voxelScale = 4 / maxDim
+    const meshResult = meshVoxelModelGreedy(volumetricData.voxelModel, {
+      voxelScale,
+      colorMode: 'vertex',
+      pivotMode: 'center',
+    })
+    const nextModel = buildThreeGroupFromDualPass(meshResult, {
+      roughness: latestMat.roughness,
+      metalness: latestMat.metalness,
+      wireframe: latestMat.wireframe,
+    })
+    const voxelCount = Object.values(volumetricData.voxelModel.chunks).reduce(
+      (sum, chunk) => sum + chunk.nonEmptyCount,
+      0,
+    )
+    const opaqueVerts = meshResult.opaque?.vertexCount ?? 0
+    const transVerts = meshResult.translucent?.vertexCount ?? 0
+    const nextStats: VolumetricPreviewStats = {
+      meshCount: nextModel.children.length,
+      vertexCount: opaqueVerts + transVerts,
+      triangleCount: meshResult.stats.totalTriangleCount,
+      solidPixelCount: voxelCount,
+      distinctColorCount: meshResult.stats.uniqueColorCount,
     }
-  }, [documentModel, previewFrameId, composite, generationOptions, applyCameraPreset, requestRender])
+    applyBuiltModelToScene(nextModel, nextStats)
+  }, [volumetricData, webglGeneration, applyCameraPreset, requestRender])
 
-  // Re-trigger render/resize cleanly when toggling between split & 3d views or collapsing the side panel
   useEffect(() => {
     const container = stageRef.current
     const renderer = rendererRef.current
@@ -1148,7 +872,7 @@ export function ThreeCanvasViewport({
     } else {
       requestRender()
     }
-  }, [activeView, sidePanelOpen, applyCameraPreset, requestRender])
+  }, [activeView, applyCameraPreset, requestRender])
 
   const handleResetView = () => {
     userHasOrbitedRef.current = false
@@ -1173,15 +897,6 @@ export function ThreeCanvasViewport({
           metalness: threeDSettings.metalness,
         })
         downloadBlob(blob, exportFilename(title, 'glb', '-volumetric'))
-      } else {
-        const { exportDocumentToGlb } = await import('../../three/export3d')
-        const blob = await exportDocumentToGlb(
-          documentModel,
-          previewFrameId,
-          exportGenerationOptions,
-          previewFrameId === documentModel.activeFrameId ? composite : undefined,
-        )
-        downloadBlob(blob, exportFilename(title, 'glb', '-3d'))
       }
     } catch (err) {
       console.error('Failed to export 3D GLB model:', err)
@@ -1192,474 +907,20 @@ export function ThreeCanvasViewport({
 
   const applyFinishPreset = (finish: ThreeDMaterialFinish) => {
     const preset = THREE_FINISH_PRESETS[finish]
-    commitChange(
+    onChangeThreeDSettings(
       {
         ...threeDSettings,
         finish,
         roughness: preset.roughness,
         metalness: preset.metalness,
       },
-      `3D Finish: ${finish}`,
+      { commit: true, label: `3D Finish: ${finish}` },
     )
-  }
-
-  const updateBevelSettings = (patch: Partial<BevelSettings>, preview = false) => {
-    const nextBevel: BevelSettings = {
-      ...activeBevel,
-      ...patch,
-    }
-    const nextSettings: Project3DSettings = {
-      ...threeDSettings,
-      bevel: nextBevel.enabled,
-      bevelSettings: nextBevel,
-    }
-    if (preview) {
-      previewSliderChange(nextSettings)
-    } else {
-      commitChange(nextSettings, '3D Bevel')
-    }
-  }
-
-  const handleSelectBevelPresetLevel = (preset: BevelLevelPreset) => {
-    const levels = buildLevelsForPreset(
-      preset,
-      activeBevel.profile,
-      activeBevel.transition,
-      activeBevel.segments,
-    )
-    const suggestedWidth =
-      preset === 'single'
-        ? Math.min(activeBevel.width, 0.5)
-        : preset === 'double'
-          ? Math.max(activeBevel.width, 0.68)
-          : Math.max(activeBevel.width, 0.92)
-    updateBevelSettings({
-      levelPreset: preset,
-      levelCount: levels.length,
-      width: suggestedWidth,
-      levels,
-    })
-  }
-
-  const handleSelectBevelProfile = (profile: BevelProfile) => {
-    const nextLevels = activeBevel.levels.map((lvl) => ({
-      ...lvl,
-      profile,
-    }))
-    updateBevelSettings({
-      profile,
-      levels: nextLevels,
-    })
-  }
-
-  const handleSelectBevelMode = (mode: BevelMode) => {
-    const nextSegments =
-      mode === 'smooth' ? Math.max(4, activeBevel.segments) : Math.min(3, Math.max(1, activeBevel.segments))
-    const nextLevels = activeBevel.levels.map((lvl) => ({
-      ...lvl,
-      segments: nextSegments,
-    }))
-    updateBevelSettings({
-      mode,
-      segments: nextSegments,
-      levels: nextLevels,
-    })
-  }
-
-  const handleUpdateSingleLevel = (
-    index: number,
-    patch: Partial<BevelLevelConfig>,
-    preview = false,
-  ) => {
-    const nextLevels = activeBevel.levels.map((lvl, idx) =>
-      idx === index ? { ...lvl, ...patch } : lvl,
-    )
-    updateBevelSettings(
-      {
-        levelPreset: 'custom',
-        levelCount: nextLevels.length,
-        levels: nextLevels,
-      },
-      preview,
-    )
-  }
-
-  const handleAddCustomLevel = () => {
-    if (activeBevel.levels.length >= 6) return
-    const nextLevels: BevelLevelConfig[] = [
-      ...activeBevel.levels,
-      {
-        id: `lvl-${activeBevel.levels.length + 1}`,
-        width: 0.35,
-        depth: 0.35,
-        profile: activeBevel.profile,
-        transition: activeBevel.transition,
-        segments: activeBevel.segments,
-      },
-    ]
-    updateBevelSettings({
-      levelPreset: 'custom',
-      levelCount: nextLevels.length,
-      levels: nextLevels,
-    })
-  }
-
-  const handleRemoveCustomLevel = (index: number) => {
-    if (activeBevel.levels.length <= 1) return
-    const nextLevels = activeBevel.levels.filter((_, idx) => idx !== index)
-    updateBevelSettings({
-      levelPreset: 'custom',
-      levelCount: nextLevels.length,
-      levels: nextLevels,
-    })
-  }
-
-
-
-  const editableLayerEntries = useMemo(() => {
-    const idsTopToBottom = [...getAllLayerIdsBottomToTop(documentModel)].reverse()
-    const list: { readonly id: Id; readonly name: string; readonly isGroup: boolean }[] = []
-    for (const id of idsTopToBottom) {
-      const layer = documentModel.layers[id]
-      if (!layer || !layer.visible || layer.opacity <= 0) continue
-      if (layer.croppingMask || layer.clippingMask) continue
-      list.push({ id, name: layer.name, isGroup: layer.kind === 'group' })
-    }
-    return list
-  }, [documentModel])
-
-  // Includes hidden layers so users can pick a dedicated back-view 2D layer hidden during 2D compositing
-  const allLayerEntries = useMemo(() => {
-    const idsTopToBottom = [...getAllLayerIdsBottomToTop(documentModel)].reverse()
-    const list: {
-      readonly id: Id
-      readonly name: string
-      readonly isGroup: boolean
-      readonly visible: boolean
-    }[] = []
-    for (const id of idsTopToBottom) {
-      const layer = documentModel.layers[id]
-      if (!layer || layer.croppingMask || layer.clippingMask) continue
-      list.push({ id, name: layer.name, isGroup: layer.kind === 'group', visible: layer.visible })
-    }
-    return list
-  }, [documentModel])
-
-  const partTargetEntries = useMemo(
-    () =>
-      editableLayerEntries.filter(
-        (entry) => threeDSettings.layerRoles?.[entry.id]?.role === 'part',
-      ),
-    [editableLayerEntries, threeDSettings.layerRoles],
-  )
-
-  // Keep a valid selected layer for the Part Inspector
-  const resolvedSelectedPartId: Id | null = useMemo(() => {
-    if (editableLayerEntries.length === 0) return null
-    if (selectedPartId && editableLayerEntries.some((e) => e.id === selectedPartId)) {
-      return selectedPartId
-    }
-    const firstPart = editableLayerEntries.find(
-      (e) => (threeDSettings.layerRoles?.[e.id]?.role ?? 'inherit') !== 'inherit',
-    )
-    return firstPart?.id ?? editableLayerEntries[0]!.id
-  }, [editableLayerEntries, selectedPartId, threeDSettings.layerRoles])
-
-  const selectedEntry = useMemo(
-    () => editableLayerEntries.find((e) => e.id === resolvedSelectedPartId) ?? null,
-    [editableLayerEntries, resolvedSelectedPartId],
-  )
-  const selectedCfg: Layer3DRoleConfig =
-    selectedEntry && threeDSettings.layerRoles?.[selectedEntry.id]
-      ? threeDSettings.layerRoles[selectedEntry.id]!
-      : { role: 'inherit' }
-
-  const updateLayerRoleConfig = (
-    layerId: Id,
-    patch: LayerRolePatch,
-    preview = false,
-  ) => {
-    const prevMap = threeDSettings.layerRoles ?? {}
-    const current: Layer3DRoleConfig = prevMap[layerId] ?? { role: 'inherit' }
-    const nextCfg: Record<string, unknown> = { ...current, ...patch }
-    if ('generator' in patch && patch.generator === undefined) delete nextCfg.generator
-    if ('targetLayerId' in patch && patch.targetLayerId === undefined) delete nextCfg.targetLayerId
-    if ('backSourceLayerId' in patch && patch.backSourceLayerId === undefined) {
-      delete nextCfg.backSourceLayerId
-    }
-    const normalized = normalizeLayerRoles({
-      ...prevMap,
-      [layerId]: nextCfg as unknown as Layer3DRoleConfig,
-    })
-    const nextSettings: Project3DSettings = normalized
-      ? { ...threeDSettings, layerRoles: normalized }
-      : (() => {
-          const { layerRoles: _omitted, ...rest } = threeDSettings
-          return rest
-        })()
-    if (preview) {
-      previewSliderChange(nextSettings)
-    } else {
-      commitChange(nextSettings, '3D Layer Role')
-    }
-  }
-
-  const handleAutoDetectParts = () => {
-    const detected = normalizeLayerRoles(autoDetectCharacterLayerRoles(documentModel))
-    if (detected) {
-      commitChange({ ...threeDSettings, workflow: 'character', layerRoles: detected }, 'Auto-Detect 3D Parts')
-      const firstPart = editableLayerEntries.find((e) => detected[e.id]?.role === 'part')
-      if (firstPart) setSelectedPartId(firstPart.id)
-    } else {
-      const { layerRoles: _omitted, ...rest } = threeDSettings
-      commitChange({ ...rest, workflow: 'character' }, 'Auto-Detect 3D Parts')
-    }
-  }
-
-  const handleResetRoles = () => {
-    const { layerRoles: _omitted, ...rest } = threeDSettings
-    commitChange(rest, 'Reset 3D Parts')
-  }
-
-  const effectivePartOrMainGenerator =
-    workflowMode === 'character' && selectedCfg.role === 'part' && selectedCfg.generator
-      ? selectedCfg.generator
-      : effectiveGenerator
-
-  const supportsBevel =
-    effectiveGenerator === 'extruded' ||
-    effectiveGenerator === 'layered' ||
-    effectiveGenerator === 'voxels'
-
-  const hasUniformPaperBase = useMemo(
-    () => isUniformFullCanvasBaseLayer(documentModel, previewFrameId),
-    [documentModel, previewFrameId],
-  )
-
-  const showPartsPanel =
-    editableLayerEntries.length > 0 &&
-    ((workflowMode === 'object' && rolesOpen) ||
-      (workflowMode === 'character' &&
-        (Boolean(threeDSettings.layerRoles) || editableLayerEntries.length > 1)))
-
-  const showInflateAdvanced =
-    effectiveGenerator === 'inflate' || effectivePartOrMainGenerator === 'inflate'
-  const showLatheAdvanced =
-    effectiveGenerator === 'lathe' ||
-    effectivePartOrMainGenerator === 'lathe' ||
-    (workflowMode === 'character' && selectedCfg.role === 'part' && Boolean(selectedCfg.mirrorX))
-
-  const runCharacterAnalysis = (
-    overrideExcludePaper?: boolean,
-    overridePreset?: CharacterReconstructionPreset,
-  ) => {
-    const excludePaper =
-      overrideExcludePaper ??
-      (Boolean(threeDSettings.excludePaperBackground) ||
-        isUniformFullCanvasBaseLayer(documentModel, previewFrameId))
-    const analyzed = normalizeCharacterReconstruction(
-      analyzeDocumentCharacter(documentModel, previewFrameId, {
-        excludePaperBackground: excludePaper,
-        preset: overridePreset ?? threeDSettings.character?.preset ?? 'toy-rounded',
-      }),
-    )
-    if (analyzed && analyzed.parts.length > 0) {
-      setSelectedCharPartId(analyzed.parts[0]!.id)
-    }
-    commitChange(
-      {
-        ...threeDSettings,
-        workflow: 'character',
-        ...(excludePaper ? { excludePaperBackground: true } : {}),
-        ...(analyzed ? { character: analyzed } : {}),
-      },
-      'Analyze 3D Character',
-    )
-  }
-
-  const handleHideUniformPaper = () => {
-    runCharacterAnalysis(true)
-  }
-
-  const handleSelectCharPreset = (preset: CharacterReconstructionPreset) => {
-    const current = threeDSettings.character
-    const nextForm = preset === 'toy-rounded' ? ('rounded' as const) : ('block' as const)
-    const baseCfg =
-      current && current.parts.length > 0
-        ? current
-        : analyzeDocumentCharacter(documentModel, previewFrameId, {
-            excludePaperBackground: Boolean(threeDSettings.excludePaperBackground),
-            preset,
-          })
-    const updated = normalizeCharacterReconstruction({
-      ...baseCfg,
-      enabled: true,
-      preset,
-      parts: baseCfg.parts.map((p) => ({ ...p, form: nextForm })),
-    })
-    commitChange(
-      {
-        ...threeDSettings,
-        workflow: 'character',
-        ...(updated ? { character: updated } : {}),
-      },
-      `Character Style: ${preset}`,
-    )
-  }
-
-  const handleAddCharPart = () => {
-    const baseCfg = threeDSettings.character ?? {
-      enabled: true,
-      preset: 'toy-rounded' as const,
-      frontBackSplit: true,
-      parts: [],
-    }
-    const nextIdx = baseCfg.parts.length + 1
-    const newId = `accessory-${Date.now().toString(36)}-${nextIdx}`
-    const newPart: CharacterPartSpec = {
-      id: newId,
-      kind: 'accessory',
-      label: `Part ${nextIdx}`,
-      bounds: {
-        x: Math.max(0, Math.floor(width * 0.25)),
-        y: Math.max(0, Math.floor(height * 0.25)),
-        width: Math.max(2, Math.floor(width * 0.5)),
-        height: Math.max(2, Math.floor(height * 0.5)),
-      },
-      role: 'volume',
-      form: (baseCfg.preset ?? 'toy-rounded') === 'toy-rounded' ? 'rounded' : 'block',
-      depthRatio: 0.7,
-      protrudeZ: 0.12,
-      sideColor: '#6b7280',
-      backColor: '#6b7280',
-      enabled: true,
-    }
-    const nextCfg = normalizeCharacterReconstruction({
-      ...baseCfg,
-      enabled: true,
-      parts: [...baseCfg.parts, newPart],
-    })
-    setSelectedCharPartId(newId)
-    commitChange(
-      {
-        ...threeDSettings,
-        workflow: 'character',
-        ...(nextCfg ? { character: nextCfg } : {}),
-      },
-      'Add Character Part',
-    )
-  }
-
-  const handleUpdateCharPart = (
-    partId: string,
-    patch: Partial<CharacterPartSpec>,
-    preview = false,
-  ) => {
-    const current = threeDSettings.character
-    if (!current) return
-    const nextCfg = normalizeCharacterReconstruction({
-      ...current,
-      parts: current.parts.map((p) => (p.id === partId ? { ...p, ...patch } : p)),
-    })
-    if (!nextCfg) return
-    const nextSettings: Project3DSettings = {
-      ...threeDSettings,
-      character: nextCfg,
-    }
-    if (preview) {
-      previewSliderChange(nextSettings)
-    } else {
-      commitChange(nextSettings, 'Update Character Part')
-    }
-  }
-
-  const handleRemoveCharPart = (partId: string) => {
-    const current = threeDSettings.character
-    if (!current) return
-    const nextParts = current.parts.filter((p) => p.id !== partId)
-    const nextCfg = normalizeCharacterReconstruction({
-      ...current,
-      parts: nextParts,
-    })
-    if (selectedCharPartId === partId) {
-      setSelectedCharPartId(nextParts[0]?.id ?? null)
-    }
-    commitChange(
-      {
-        ...threeDSettings,
-        ...(nextCfg ? { character: nextCfg } : {}),
-      },
-      'Remove Character Part',
-    )
-  }
-
-  const handleSelectWorkflow = (wf: ThreeDWorkflowMode) => {
-    if (wf === 'character') {
-      setSidePanelOpen(true)
-      const hasExistingChar =
-        threeDSettings.character && threeDSettings.character.parts.length > 0
-      const hasLegacyRoles =
-        threeDSettings.layerRoles && Object.keys(threeDSettings.layerRoles).length > 0
-      if (!hasExistingChar && !hasLegacyRoles) {
-        const autoExclude =
-          Boolean(threeDSettings.excludePaperBackground) ||
-          isUniformFullCanvasBaseLayer(documentModel, previewFrameId)
-        const analyzed = normalizeCharacterReconstruction(
-          analyzeDocumentCharacter(documentModel, previewFrameId, {
-            excludePaperBackground: autoExclude,
-          }),
-        )
-        if (analyzed && analyzed.parts.length > 0) {
-          setSelectedCharPartId(analyzed.parts[0]!.id)
-        }
-        commitChange(
-          {
-            ...threeDSettings,
-            workflow: 'character',
-            ...(autoExclude ? { excludePaperBackground: true } : {}),
-            ...(analyzed ? { character: analyzed } : {}),
-          },
-          'Character 3D Workflow',
-        )
-        return
-      }
-      commitChange({ ...threeDSettings, workflow: 'character' }, 'Character 3D Workflow')
-    } else {
-      commitChange({ ...threeDSettings, workflow: 'object' }, 'General 3D Workflow')
-      setRolesOpen(false)
-      if (!advancedTechOpen) {
-        setSidePanelOpen(false)
-      }
-    }
-  }
-
-  const handleToggleParts = () => {
-    if (sidePanelOpen && rolesOpen) {
-      setRolesOpen(false)
-      if (!advancedTechOpen) {
-        setSidePanelOpen(false)
-      }
-    } else {
-      setRolesOpen(true)
-      setSidePanelOpen(true)
-    }
-  }
-
-  const handleToggleAdvanced = () => {
-    if (sidePanelOpen && advancedTechOpen) {
-      setAdvancedTechOpen(false)
-      if (workflowMode !== 'character' && !rolesOpen) {
-        setSidePanelOpen(false)
-      }
-    } else {
-      setAdvancedTechOpen(true)
-      setSidePanelOpen(true)
-    }
   }
 
   return (
     <section
-      className={`three-preview-pane ${sidePanelOpen ? 'panel-open' : 'panel-closed'}`}
+      className="three-preview-pane"
       data-testid="three-preview-pane"
       aria-label={t('three.previewAria')}
       onPointerDown={(e) => e.stopPropagation()}
@@ -1678,14 +939,14 @@ export function ThreeCanvasViewport({
             </div>
           ) : stats.triangleCount === 0 ? (
             <div className="three-overlay-message bevel-panel" data-testid="three-empty-hint">
-              <p>{isVolumetric ? t('vol.emptyHint') : t('three.emptyCanvas')}</p>
+              <p>{t('vol.emptyHint')}</p>
             </div>
           ) : null}
 
           <div className="three-top-overlay">
             <div className="three-top-left-cluster">
               <span className="three-stats-readout tabular" data-testid="three-preview-stats">
-                {isVolumetric && volumetricData
+                {volumetricData
                   ? t('vol.statsSummary', {
                       w: volumetricData.dimensions.width,
                       h: volumetricData.dimensions.height,
@@ -1694,14 +955,14 @@ export function ThreeCanvasViewport({
                       tris: stats.triangleCount,
                     })
                   : t('three.statsSummary', {
-                      w: width,
-                      h: height,
+                      w: documentModel.canvas.width,
+                      h: documentModel.canvas.height,
                       tris: stats.triangleCount,
                     })}
               </span>
 
               <div className="three-segmented three-angle-bar" aria-label={t('three.angleLabel')}>
-                {(isVolumetric ? VOLUMETRIC_CAMERA_PRESETS : CAMERA_PRESETS).map((preset) => (
+                {VOLUMETRIC_CAMERA_PRESETS.map((preset) => (
                   <button
                     key={preset}
                     type="button"
@@ -1713,17 +974,15 @@ export function ThreeCanvasViewport({
                       ? t('three.angle.hero')
                       : preset === 'front'
                         ? t('three.angle.front')
-                        : preset === 'side'
-                          ? t('three.angle.side')
-                          : preset === 'right'
-                            ? t('vol.angle.right')
-                            : preset === 'left'
-                              ? t('vol.angle.left')
-                              : preset === 'back'
-                                ? t('three.angle.back')
-                                : preset === 'bottom'
-                                  ? t('vol.angle.bottom')
-                                  : t('three.angle.top')}
+                        : preset === 'right'
+                          ? t('vol.angle.right')
+                          : preset === 'left'
+                            ? t('vol.angle.left')
+                            : preset === 'back'
+                              ? t('three.angle.back')
+                              : preset === 'bottom'
+                                ? t('vol.angle.bottom')
+                                : t('three.angle.top')}
                   </button>
                 ))}
               </div>
@@ -1773,42 +1032,48 @@ export function ThreeCanvasViewport({
                 <Icon name="grid" />
                 <span className="three-btn-label-hide-sm">{t('three.grid')}</span>
               </button>
-              {isVolumetric ? (
-                <>
-                  <button
-                    type="button"
-                    className={`mini-button ${showAxes ? 'active' : ''}`}
-                    data-testid="three-axes-toggle"
-                    title={t('vol.axes')}
-                    aria-label={t('vol.axes')}
-                    onClick={() => setShowAxes((v) => !v)}
-                  >
-                    <span className="three-btn-label-hide-sm">{t('vol.axes')}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className={`mini-button ${modelVisible ? 'active' : ''}`}
-                    data-testid="three-model-visible-toggle"
-                    title={t('vol.modelVisible')}
-                    aria-label={t('vol.modelVisible')}
-                    onClick={() => setModelVisible((v) => !v)}
-                  >
-                    <Icon name={modelVisible ? 'eye' : 'eye-off'} />
-                    <span className="three-btn-label-hide-sm">{t('vol.modelVisible')}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="mini-button"
-                    data-testid="three-rotate-model-btn"
-                    title={t('vol.rotateModel90')}
-                    aria-label={t('vol.rotateModel90')}
-                    onClick={() => setModelYawQuarterTurns((q) => (q + 1) % 4)}
-                  >
-                    <Icon name="rotate-cw" />
-                    <span className="three-btn-label-hide-sm">{t('vol.rotateModel90')}</span>
-                  </button>
-                </>
-              ) : null}
+              <button
+                type="button"
+                className={`mini-button ${showAxes ? 'active' : ''}`}
+                data-testid="three-axes-toggle"
+                title={t('vol.axes')}
+                aria-label={t('vol.axes')}
+                onClick={() => setShowAxes((v) => !v)}
+              >
+                <span className="three-btn-label-hide-sm">{t('vol.axes')}</span>
+              </button>
+              <button
+                type="button"
+                className={`mini-button ${modelVisible ? 'active' : ''}`}
+                data-testid="three-model-visible-toggle"
+                title={t('vol.modelVisible')}
+                aria-label={t('vol.modelVisible')}
+                onClick={() => setModelVisible((v) => !v)}
+              >
+                <Icon name={modelVisible ? 'eye' : 'eye-off'} />
+                <span className="three-btn-label-hide-sm">{t('vol.modelVisible')}</span>
+              </button>
+              <button
+                type="button"
+                className="mini-button"
+                data-testid="three-rotate-model-btn"
+                title={t('vol.rotateModel90')}
+                aria-label={t('vol.rotateModel90')}
+                onClick={() => setModelYawQuarterTurns((q) => (q + 1) % 4)}
+              >
+                <Icon name="rotate-cw" />
+                <span className="three-btn-label-hide-sm">{t('vol.rotateModel90')}</span>
+              </button>
+              <button
+                type="button"
+                className={`mini-button ${wireframe ? 'active' : ''}`}
+                data-testid="three-wireframe-toggle"
+                title={t('three.wireframe')}
+                aria-label={t('three.wireframe')}
+                onClick={() => setWireframe((v) => !v)}
+              >
+                <span className="three-btn-label-hide-sm">{t('three.wireframe')}</span>
+              </button>
               <button
                 type="button"
                 className="mini-button button-accent"
@@ -1819,116 +1084,29 @@ export function ThreeCanvasViewport({
                 <Icon name="export" />
                 <span>{isExporting ? t('three.exporting') : t('three.exportGlb')}</span>
               </button>
-              <button
-                type="button"
-                className={`mini-button ${sidePanelOpen ? 'active' : ''}`}
-                data-testid="three-controls-toggle"
-                aria-expanded={sidePanelOpen}
-                title={t('three.togglePanel')}
-                aria-label={t('three.togglePanel')}
-                onClick={() => setSidePanelOpen((v) => !v)}
-              >
-                <Icon name="sliders" />
-                <span className="three-btn-label-hide-sm">
-                  {isVolumetric ? `${t('three.togglePanel')} (${activeVolumetricFaceId})` : t('three.togglePanel')}
-                </span>
-              </button>
+            </div>
+          </div>
+
+          <div className="three-bottom-overlay">
+            <span className="three-active-face-readout">
+              {t(`vol.face.${activeVolumetricFaceId}`)}
+            </span>
+            <div className="three-segmented three-finish-bar" role="group" aria-label={t('three.finishLabel')}>
+              {FINISH_OPTIONS.map((finish) => (
+                <button
+                  key={finish}
+                  type="button"
+                  data-testid={`three-finish-${finish}`}
+                  className={`mini-button ${threeDSettings.finish === finish ? 'active' : ''}`}
+                  onClick={() => applyFinishPreset(finish)}
+                >
+                  {t(`three.finish.${finish}`)}
+                </button>
+              ))}
             </div>
           </div>
         </div>
-
-        {sidePanelOpen ? (
-          <ThreeSidePanel
-            threeDSettings={threeDSettings}
-            workflowMode={workflowMode}
-            surfaceMode={surfaceMode}
-            activeBevel={activeBevel}
-            supportsBevel={supportsBevel}
-            showPartsPanel={showPartsPanel}
-            showAdvanced={advancedTechOpen}
-            showInflateAdvanced={showInflateAdvanced}
-            showLatheAdvanced={showLatheAdvanced}
-            wireframe={wireframe}
-            width={width}
-            height={height}
-            compositePixels={composite}
-            hasUniformPaperBase={hasUniformPaperBase}
-            selectedCharPartId={selectedCharPartId}
-            onSelectCharPartId={setSelectedCharPartId}
-            onAnalyzeCharacter={() => runCharacterAnalysis()}
-            onHideUniformPaper={handleHideUniformPaper}
-            onSelectCharPreset={handleSelectCharPreset}
-            onAddCharPart={handleAddCharPart}
-            onUpdateCharPart={handleUpdateCharPart}
-            onRemoveCharPart={handleRemoveCharPart}
-            editableLayerEntries={editableLayerEntries}
-            allLayerEntries={allLayerEntries}
-            partTargetEntries={partTargetEntries}
-            selectedEntry={selectedEntry}
-            selectedCfg={selectedCfg}
-            resolvedSelectedPartId={resolvedSelectedPartId}
-            onSelectPartId={setSelectedPartId}
-            onClosePanel={() => setSidePanelOpen(false)}
-            onOpenParts={() => {
-              setRolesOpen(true)
-              setSidePanelOpen(true)
-            }}
-            onOpenAdvanced={() => {
-              setAdvancedTechOpen(true)
-              setSidePanelOpen(true)
-            }}
-            onToggleWireframe={() => setWireframe((v) => !v)}
-            onCommitChange={commitChange}
-            onPreviewSliderChange={previewSliderChange}
-            onFlushSliderCommit={flushSliderCommit}
-            onUpdateBevelSettings={updateBevelSettings}
-            onSelectBevelPresetLevel={handleSelectBevelPresetLevel}
-            onSelectBevelProfile={handleSelectBevelProfile}
-            onSelectBevelMode={handleSelectBevelMode}
-            onUpdateSingleLevel={handleUpdateSingleLevel}
-            onAddCustomLevel={handleAddCustomLevel}
-            onRemoveCustomLevel={handleRemoveCustomLevel}
-            onUpdateLayerRoleConfig={updateLayerRoleConfig}
-            onAutoDetectParts={handleAutoDetectParts}
-            onResetRoles={handleResetRoles}
-            documentModel={documentModel}
-            onUpdateVolumetricDocument={onUpdateVolumetricDocument}
-            onEnableVolumetric={onEnableVolumetric}
-            onDisableVolumetric={onDisableVolumetric}
-          />
-        ) : null}
       </div>
-
-      <ThreeBottomBar
-        threeDSettings={threeDSettings}
-        workflowMode={workflowMode}
-        effectiveGenerator={effectiveGenerator}
-        activeBevel={activeBevel}
-        supportsBevel={supportsBevel}
-        width={width}
-        symmetryAxisX={symmetryAxisX}
-        hasLayers={editableLayerEntries.length > 0}
-        frameCount={frameCount}
-        safeFrameIndex={safeFrameIndex}
-        playingFrames={playingFrames}
-        sidePanelOpen={sidePanelOpen}
-        rolesOpen={rolesOpen}
-        advancedOpen={advancedTechOpen}
-        onCommitChange={commitChange}
-        onPreviewSliderChange={previewSliderChange}
-        onFlushSliderCommit={flushSliderCommit}
-        onSelectWorkflow={handleSelectWorkflow}
-        onSelectGenerator={(g) =>
-          commitChange(syncSettingsWithGenerator(threeDSettings, g), `3D Style: ${g}`)
-        }
-        onSelectFinish={applyFinishPreset}
-        onToggleBevel={(enabled) => updateBevelSettings({ enabled })}
-        onTogglePlayingFrames={() => setPlayingFrames((v) => !v)}
-        onToggleParts={handleToggleParts}
-        onToggleAdvanced={handleToggleAdvanced}
-        isVolumetric={isVolumetric}
-        onEnableVolumetric={onEnableVolumetric}
-      />
     </section>
   )
 }

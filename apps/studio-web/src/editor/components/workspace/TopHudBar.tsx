@@ -50,8 +50,8 @@ export interface TopHudBarProps {
   readonly colorPickerOpen: boolean
   readonly handyJoystickOpen?: boolean | undefined
   readonly panelsManagerOpen?: boolean | undefined
-  readonly activeView?: '2d' | '3d' | 'split' | undefined
-  readonly onViewChange?: ((view: '2d' | '3d' | 'split') => void) | undefined
+  readonly activeView?: '2d' | '3d' | undefined
+  readonly onViewChange?: ((view: '2d' | '3d') => void) | undefined
   readonly onTogglePanelsManager?: (() => void) | undefined
   readonly keyboardShortcuts?: Partial<Record<ShortcutActionId, string>> | undefined
   readonly draft: NewDocumentDraft
@@ -291,7 +291,6 @@ export function TopHudBar({
             {(
               [
                 ['2d', t('hud.view.mode2d'), t('hud.view.title2d')],
-                ['split', t('hud.view.modeSplit'), t('hud.view.titleSplit')],
                 ['3d', t('hud.view.mode3d'), t('hud.view.title3d')],
               ] as const
             ).map(([mode, label, tip]) => (

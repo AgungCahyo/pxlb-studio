@@ -35,7 +35,7 @@ const FACE_AXIS_LABEL: Record<VolumetricFaceId, string> = {
 export interface SixFaceSwitcherStripProps {
   readonly volumetric: VolumetricProjectData
   readonly activeFaceId: VolumetricFaceId
-  readonly activeView: '2d' | '3d' | 'split'
+  readonly activeView: '2d' | '3d'
   readonly isMobileWorkspace: boolean
   readonly onionSkinSettings?: VolumetricOnionSkinSettings | undefined
   readonly facePaintCounts?: Readonly<Record<VolumetricFaceId, number>> | undefined
@@ -44,7 +44,7 @@ export interface SixFaceSwitcherStripProps {
   readonly onToggleFaceMirror: (faceId: VolumetricFaceId) => void
   readonly onChangeOnionSkinSettings?: ((next: VolumetricOnionSkinSettings) => void) | undefined
   readonly onResetOnionSkinSettings?: (() => void) | undefined
-  readonly onToggleViewMode?: ((view: '2d' | '3d' | 'split') => void) | undefined
+  readonly onToggleViewMode?: ((view: '2d' | '3d') => void) | undefined
   readonly onReconstructNow?: (() => void) | undefined
 }
 

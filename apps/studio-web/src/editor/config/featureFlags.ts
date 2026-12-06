@@ -119,8 +119,8 @@ export function resolveAllowedWorkspaceView(
   if (!threeDEnabled) {
     return '2d'
   }
-  if (requestedView === '3d' || requestedView === 'split' || requestedView === '2d') {
-    return requestedView
+  if (requestedView === '3d' || requestedView === 'split') {
+    return '3d'
   }
   return '2d'
 }

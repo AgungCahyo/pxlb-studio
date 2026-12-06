@@ -81,7 +81,7 @@ describe('workspaceProfiles & adaptive panel management', () => {
       timeline: false,
     })
     expect(profile3d.previewOpen).toBe(false)
-    expect(profile3d.contextOpen).toBe(false)
+    expect(profile3d.contextOpen).toBe(true)
 
     // Hiding a panel preserves its collapsed state independently and vice versa
     const hiddenButExpanded = normalizeWorkspaceLayoutProfile(
@@ -213,7 +213,6 @@ describe('workspaceProfiles & adaptive panel management', () => {
 
   it('maps view modes to 2D/3D profiles and isolates updates and resets per profile', () => {
     expect(resolveWorkspaceProfileId('2d')).toBe('2d')
-    expect(resolveWorkspaceProfileId('split')).toBe('2d')
     expect(resolveWorkspaceProfileId('3d')).toBe('3d')
 
     // Customizing 3D leaves 2D untouched

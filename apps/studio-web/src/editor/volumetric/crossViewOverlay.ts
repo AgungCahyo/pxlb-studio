@@ -123,6 +123,76 @@ export function clampVolumetricOnionSkinOpacity(value: number): number {
   )
 }
 
+export type VolumetricOnionSkinPreset = 'off' | 'adjacent' | 'opposite' | 'all' | 'custom'
+
+export function resolveOnionSkinPreset(
+  settings: VolumetricOnionSkinSettings,
+  activeFaceId: VolumetricFaceId,
+): VolumetricOnionSkinPreset {
+  if (!settings.enabled) return 'off'
+  const oppId = getOppositeFaceId(activeFaceId)
+  const otherFaces = VOLUMETRIC_FACE_IDS.filter((f) => f !== activeFaceId)
+  const adjacentFaces = otherFaces.filter((f) => f !== oppId)
+  const oppOn = settings.visibleFaces[oppId] !== false
+  const allAdjOn = adjacentFaces.every((f) => settings.visibleFaces[f] !== false)
+  const allAdjOff = adjacentFaces.every((f) => settings.visibleFaces[f] === false)
+  if (oppOn && allAdjOn) return 'all'
+  if (!oppOn && allAdjOn) return 'adjacent'
+  if (oppOn && allAdjOff) return 'opposite'
+  return 'custom'
+}
+
+export function applyOnionSkinPreset(
+  preset: Exclude<VolumetricOnionSkinPreset, 'custom'>,
+  activeFaceId: VolumetricFaceId,
+  current: VolumetricOnionSkinSettings,
+): VolumetricOnionSkinSettings {
+  if (preset === 'off') {
+    return { ...current, enabled: false }
+  }
+  const oppId = getOppositeFaceId(activeFaceId)
+  if (preset === 'all') {
+    return {
+      ...current,
+      enabled: true,
+      visibleFaces: {
+        front: true,
+        back: true,
+        right: true,
+        left: true,
+        top: true,
+        bottom: true,
+      },
+    }
+  }
+  if (preset === 'opposite') {
+    return {
+      ...current,
+      enabled: true,
+      visibleFaces: {
+        front: oppId === 'front' || activeFaceId === 'front',
+        back: oppId === 'back' || activeFaceId === 'back',
+        right: oppId === 'right' || activeFaceId === 'right',
+        left: oppId === 'left' || activeFaceId === 'left',
+        top: oppId === 'top' || activeFaceId === 'top',
+        bottom: oppId === 'bottom' || activeFaceId === 'bottom',
+      },
+    }
+  }
+  return {
+    ...current,
+    enabled: true,
+    visibleFaces: {
+      front: oppId !== 'front',
+      back: oppId !== 'back',
+      right: oppId !== 'right',
+      left: oppId !== 'left',
+      top: oppId !== 'top',
+      bottom: oppId !== 'bottom',
+    },
+  }
+}
+
 function dotVec3(a: Vec3, b: Vec3): number {
   return a.x * b.x + a.y * b.y + a.z * b.z
 }

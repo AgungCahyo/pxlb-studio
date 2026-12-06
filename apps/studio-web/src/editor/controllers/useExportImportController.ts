@@ -516,38 +516,22 @@ export function useExportImportController({
     notify(translateActive('msg.importedProject', { title: imported.meta.title }))
   }
 
-  async function handleExportGlb(
-    settingsOverride?: Project3DSettings,
-    exportOpts?: { readonly animated?: boolean },
-  ): Promise<void> {
+  async function handleExportGlb(settingsOverride?: Project3DSettings): Promise<void> {
     if (!isThreeDEnabled()) return
     try {
-      const [
-        { exportAnimatedDocumentToGlb, exportDocumentToGlb, exportVolumetricDocumentToGlb },
-        { projectSettingsToGenerationOptions },
-      ] = await Promise.all([
-        import('../three/export3d'),
-        import('../three/geometryBuilder'),
-      ])
+      const [{ exportVolumetricDocumentToGlb }, { enableVolumetricModeOnDocument }] =
+        await Promise.all([
+          import('../three/export3d'),
+          import('../volumetric/faceCanvasBridge'),
+        ])
       const resolved = normalizeProject3DSettings(settingsOverride ?? documentModel.threeD)
-      if (documentModel.volumetric) {
-        const blob = await exportVolumetricDocumentToGlb(documentModel, {
-          roughness: resolved.roughness,
-          metalness: resolved.metalness,
-        })
-        downloadBlob(blob, exportFilename(documentModel.meta.title, 'glb', '-volumetric'))
-        notify(translateActive('msg.exportedGlb'))
-        return
-      }
-      const options = projectSettingsToGenerationOptions(resolved, { exportQuality: true })
-      const shouldAnimate = Boolean(exportOpts?.animated) && documentModel.frames.length > 1
-      const blob = shouldAnimate
-        ? await exportAnimatedDocumentToGlb(documentModel, options)
-        : await exportDocumentToGlb(
-            documentModel,
-            documentModel.activeFrameId,
-            options,
-          )
+      const targetDoc = documentModel.volumetric
+        ? documentModel
+        : enableVolumetricModeOnDocument(documentModel)
+      const blob = await exportVolumetricDocumentToGlb(targetDoc, {
+        roughness: resolved.roughness,
+        metalness: resolved.metalness,
+      })
       downloadBlob(blob, exportFilename(documentModel.meta.title, 'glb', '-3d'))
       notify(translateActive('msg.exportedGlb'))
     } catch (error) {

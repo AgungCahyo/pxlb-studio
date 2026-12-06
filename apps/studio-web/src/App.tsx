@@ -1,8 +1,16 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
-import type { DocumentEffect, Project3DSettings, VolumetricFaceId } from '@pxlb/document'
+import {
+  MAX_VOLUMETRIC_SIZE,
+  MIN_VOLUMETRIC_SIZE,
+  type DocumentEffect,
+  type Project3DSettings,
+  type VolumetricFaceId,
+} from '@pxlb/document'
 import {
   reconstructDocumentVolumetric,
+  resizeVolumetricDimensions,
   updateVolumetricFaceMetadata,
+  updateVolumetricReconstructionConfig,
 } from '@pxlb/volumetric'
 import { customThemeStyle, selectStudioTheme, type StudioTheme } from './editor/themeColors'
 import { customUiFontStyle } from './editor/customFont'
@@ -137,14 +145,19 @@ import { createEditorDocument, type EditorSnapshot } from './editor/model'
 import {
   applySurfaceEditToVolumetricDocument,
   buildVolumetricSurfaceSnapshot,
-  disableVolumetricModeOnDocument,
+  clearVolumetricFaceBuffer,
+  countPaintedPixelsInBuffer,
   enableVolumetricModeOnDocument,
+  getVolumetricFaceProvenance,
+  materializeOppositeMirrorOnFace,
 } from './editor/volumetric/faceCanvasBridge'
 import {
   computeVolumetricCrossViewOverlay,
   createDefaultVolumetricOnionSkinSettings,
   type VolumetricOnionSkinSettings,
 } from './editor/volumetric/crossViewOverlay'
+import { PixelTo3dCanvasesPanel } from './editor/volumetric/components/PixelTo3dCanvasesPanel'
+import { PixelTo3dContextualBar } from './editor/volumetric/components/PixelTo3dContextualBar'
 import { SixFaceSwitcherStrip } from './editor/volumetric/components/SixFaceSwitcherStrip'
 
 const TOOL_MESSAGE_IDS: Record<ToolId, MessageId> = {
@@ -200,6 +213,7 @@ export default function App() {
 
   const [mobileActiveTab, setMobileActiveTab] = useState<MobileSheetTab | null>(null)
   const [mobilePreviewOpen, setMobilePreviewOpen] = useState(false)
+  const [mobilePx3dSubmode, setMobilePx3dSubmode] = useState<'draw' | '3d'>('draw')
   const mobileTopRegionRef = useRef<HTMLDivElement | null>(null)
   const mobileBottomRegionRef = useRef<HTMLDivElement | null>(null)
   const [mobileInsets, setMobileInsets] = useState<{ readonly top: number; readonly bottom: number }>({
@@ -310,7 +324,10 @@ export default function App() {
     ...(initialSnapshot !== undefined ? { initialSnapshot } : {}),
   })
 
-  const isVolumetric = documentModel.volumetric !== undefined
+  const hasVolumetricData = documentModel.volumetric !== undefined
+  const isPixelTo3DActive = ws.threeDEnabled && ws.activeView === '3d'
+  const isVolumetric = isPixelTo3DActive && hasVolumetricData
+
   useEffect(() => {
     if (!workspaceMode.isMobileWorkspace || route !== 'editor') return
     const measure = () => {
@@ -336,6 +353,7 @@ export default function App() {
     ws.toast,
     isVolumetric,
     ws.activeView,
+    mobilePx3dSubmode,
   ])
   const [activeVolumetricFaceId, setActiveVolumetricFaceId] =
     useState<VolumetricFaceId>('front')
@@ -346,6 +364,24 @@ export default function App() {
   activeVolumetricFaceIdRef.current = activeVolumetricFaceId
 
   useEffect(() => {
+    if (!isPixelTo3DActive) {
+      setMobilePx3dSubmode('draw')
+    }
+  }, [isPixelTo3DActive])
+
+  useEffect(() => {
+    if (route !== 'editor' || !isPixelTo3DActive || hasVolumetricData) return
+    const currentSnap = historyRef.current.present
+    if (currentSnap.document.volumetric !== undefined) return
+    const nextDoc = enableVolumetricModeOnDocument(currentSnap.document)
+    setHistory((prev) => ({
+      ...prev,
+      present: { ...prev.present, document: nextDoc },
+    }))
+    setActiveVolumetricFaceId('front')
+  }, [route, isPixelTo3DActive, hasVolumetricData, historyRef, setHistory])
+
+  useEffect(() => {
     if (!isVolumetric) {
       setActiveVolumetricFaceId('front')
     }
@@ -353,20 +389,20 @@ export default function App() {
 
   const volumetricCrossViewOverlay = useMemo(
     () =>
-      documentModel.volumetric
+      isVolumetric && documentModel.volumetric
         ? computeVolumetricCrossViewOverlay(documentModel, activeVolumetricFaceId, {
             visibleFaces: volumetricOnionSkin.visibleFaces,
           })
         : null,
-    [documentModel, activeVolumetricFaceId, volumetricOnionSkin.visibleFaces],
+    [isVolumetric, documentModel, activeVolumetricFaceId, volumetricOnionSkin.visibleFaces],
   )
 
   const surfaceSnapshot = useMemo(
     () =>
-      documentModel.volumetric
+      isVolumetric && documentModel.volumetric
         ? buildVolumetricSurfaceSnapshot(snapshot, activeVolumetricFaceId)
         : snapshot,
-    [documentModel.volumetric, snapshot, activeVolumetricFaceId],
+    [isVolumetric, documentModel.volumetric, snapshot, activeVolumetricFaceId],
   )
   const surfaceDocument = surfaceSnapshot.document
   const surfaceWidth = surfaceDocument.canvas.width
@@ -383,7 +419,7 @@ export default function App() {
   const commitSurfaceDocument = useCallback(
     (next: EditorSnapshot | typeof documentModel, label: string) => {
       const currentReal = historyRef.current.present
-      if (!currentReal.document.volumetric) {
+      if (!isPixelTo3DActive || !currentReal.document.volumetric) {
         commitDocument(next, label)
         return
       }
@@ -403,46 +439,89 @@ export default function App() {
       }
       commitDocument({ ...currentReal, document: nextRealDoc }, label)
     },
-    [commitDocument, historyRef],
+    [commitDocument, historyRef, isPixelTo3DActive],
   )
 
-  const handleEnableVolumetric = useCallback(() => {
-    const currentDoc = historyRef.current.present.document
-    if (currentDoc.volumetric !== undefined) return
-    const nextDoc = enableVolumetricModeOnDocument(currentDoc)
-    commitDocument(
-      { ...historyRef.current.present, document: nextDoc },
-      translate(uiLocale, 'vol.modeLabel'),
-    )
-    setActiveVolumetricFaceId('front')
-    if (nextDoc.volumetric) {
-      ws.notify(
-        translate(uiLocale, 'vol.notifyEnabled', {
-          w: nextDoc.volumetric.dimensions.width,
-          h: nextDoc.volumetric.dimensions.height,
-          d: nextDoc.volumetric.dimensions.depth,
-        }),
+  const handleResizeVolumetricDimensions = useCallback(
+    (nextW: number, nextH: number, nextD: number) => {
+      const currentDoc = historyRef.current.present.document
+      if (!currentDoc.volumetric) return
+      const clampDim = (v: number) =>
+        Math.max(MIN_VOLUMETRIC_SIZE, Math.min(MAX_VOLUMETRIC_SIZE, Math.round(v)))
+      const w = clampDim(nextW)
+      const h = clampDim(nextH)
+      const d = clampDim(nextD)
+      const curDims = currentDoc.volumetric.dimensions
+      if (w === curDims.width && h === curDims.height && d === curDims.depth) return
+      const now = new Date().toISOString()
+      const nextVol = resizeVolumetricDimensions(
+        currentDoc.volumetric,
+        { width: w, height: h, depth: d },
+        'bottom-center',
+        now,
       )
-    }
-  }, [commitDocument, historyRef, uiLocale, ws])
-
-  const handleDisableVolumetric = useCallback(() => {
-    const currentDoc = historyRef.current.present.document
-    if (currentDoc.volumetric === undefined) return
-    const nextDoc = disableVolumetricModeOnDocument(currentDoc)
-    commitDocument(
-      { ...historyRef.current.present, document: nextDoc },
-      translate(uiLocale, 'vol.exitAction'),
-    )
-    setActiveVolumetricFaceId('front')
-    ws.notify(translate(uiLocale, 'vol.notifyDisabled'))
-  }, [commitDocument, historyRef, uiLocale, ws])
-
-  const handleUpdateVolumetricDocument = useCallback(
-    (nextDoc: typeof documentModel, label: string) => {
-      commitDocument({ ...historyRef.current.present, document: nextDoc }, label)
+      const baseDoc = {
+        ...currentDoc,
+        meta: { ...currentDoc.meta, updatedAt: now },
+        volumetric: nextVol,
+      }
+      const finalDoc = !nextVol.sync.hasManual3DEdits
+        ? reconstructDocumentVolumetric(baseDoc, { now })
+        : baseDoc
+      commitDocument(
+        { ...historyRef.current.present, document: finalDoc },
+        translate(uiLocale, 'vol.dimensionsTitle'),
+      )
     },
-    [commitDocument, historyRef],
+    [commitDocument, historyRef, uiLocale],
+  )
+
+  const handleUpdateVolumetricReconstructionConfig = useCallback(
+    (patch: Parameters<typeof updateVolumetricReconstructionConfig>[1]) => {
+      const currentDoc = historyRef.current.present.document
+      if (!currentDoc.volumetric) return
+      const now = new Date().toISOString()
+      const nextVol = updateVolumetricReconstructionConfig(currentDoc.volumetric, patch)
+      const baseDoc = {
+        ...currentDoc,
+        meta: { ...currentDoc.meta, updatedAt: now },
+        volumetric: nextVol,
+      }
+      const finalDoc = !nextVol.sync.hasManual3DEdits
+        ? reconstructDocumentVolumetric(baseDoc, { now })
+        : baseDoc
+      commitDocument(
+        { ...historyRef.current.present, document: finalDoc },
+        translate(uiLocale, 'vol.reconstructionTitle'),
+      )
+    },
+    [commitDocument, historyRef, uiLocale],
+  )
+
+  const handleMaterializeVolumetricFace = useCallback(
+    (faceId: VolumetricFaceId) => {
+      const currentDoc = historyRef.current.present.document
+      if (!currentDoc.volumetric) return
+      const finalDoc = materializeOppositeMirrorOnFace(currentDoc, faceId)
+      commitDocument(
+        { ...historyRef.current.present, document: finalDoc },
+        translate(uiLocale, 'vol.materializeMirror'),
+      )
+    },
+    [commitDocument, historyRef, uiLocale],
+  )
+
+  const handleClearVolumetricFace = useCallback(
+    (faceId: VolumetricFaceId) => {
+      const currentDoc = historyRef.current.present.document
+      if (!currentDoc.volumetric) return
+      const finalDoc = clearVolumetricFaceBuffer(currentDoc, faceId)
+      commitDocument(
+        { ...historyRef.current.present, document: finalDoc },
+        translate(uiLocale, 'vol.clearFace'),
+      )
+    },
+    [commitDocument, historyRef, uiLocale],
   )
 
   const handleToggleVolumetricFaceVisible = useCallback(
@@ -572,9 +651,7 @@ export default function App() {
   useEffect(() => {
     if (lastSyncedDocIdRef.current === documentModel.id) return
     lastSyncedDocIdRef.current = documentModel.id
-    const persistedX =
-      documentModel.threeD?.latheAxisX ??
-      (documentModel.symmetry.x ? (documentModel.symmetry.axes[0] ?? null) : null)
+    const persistedX = documentModel.symmetry.x ? (documentModel.symmetry.axes[0] ?? null) : null
     if (persistedX !== null && Number.isFinite(persistedX)) {
       setSymmetryGroups((groups) =>
         groups.map((g, idx) => (idx === 0 ? { ...g, centerX: persistedX } : g)),
@@ -582,7 +659,6 @@ export default function App() {
     }
   }, [
     documentModel.id,
-    documentModel.threeD?.latheAxisX,
     documentModel.symmetry.x,
     documentModel.symmetry.axes,
     setSymmetryGroups,
@@ -1644,10 +1720,6 @@ export default function App() {
     layerOnly: ws.activeProfile.layerOnlyPanel,
     expandedWidth: timelineExpandedWidth,
     indicesStartAtZero: Boolean(ws.prefs.indicesStartAtZero),
-    ...(ws.threeDEnabled && threeDSettings.layerRoles !== undefined
-      ? { threeDRoles: threeDSettings.layerRoles }
-      : {}),
-    showThreeDRoles: ws.threeDEnabled && ws.activeView !== '2d',
     dockHeight: ws.dockHeight,
     sideWidth: ws.sideDockWidth,
     centeredWidth: ws.timelineWidth,
@@ -2590,7 +2662,7 @@ export default function App() {
       style={studioRootStyle}
     >
       <div
-        className={`workspace ${isMobileWorkspace ? 'workspace-mobile' : 'workspace-desktop'} ${isLandscapeMobile ? 'workspace-mobile-landscape' : ''} ${isVolumetric && ws.activeView !== '3d' ? 'has-volumetric-strip' : ''} view-${ws.activeView} layers-dock-${effectiveWorkspaceSideDockClass} dock-align-${bottomDockAlignment} timeline-row-${timelineRowPlacement} ${ws.activeProfile.layerOnlyPanel ? 'layer-only-mode' : ''} ${timelineExpandedWidth && hasBottomTimeline ? 'timeline-expanded-width' : ''} ${ws.contextOpen ? '' : 'no-context'} ${ws.dockHeightCustomized ? 'dock-resized' : ''} ${ws.gestureHeight !== null ? 'gesture-height-custom' : ''} ${ws.paletteHeight !== null ? 'palette-height-custom' : ''} ${!ws.visiblePanels.timeline ? 'timeline-hidden' : ''} ${!sideDocksVisible ? 'side-docks-hidden' : ''} ${!hasBottomDock ? 'no-bottom-dock' : ''} ${visibleNonTimelineCount === 1 ? 'bottom-dock-single-side' : ''} ${hasBottomTimeline && !sideDocksVisible ? 'bottom-dock-only-timeline' : ''} ${!hasBottomTimeline && sideDocksVisible ? 'bottom-dock-only-sides' : ''} ${!ws.layersOpen || !ws.visiblePanels.timeline ? 'layers-collapsed' : ''} ${sideDocksAllCollapsed ? 'side-docks-collapsed' : ''}`}
+        className={`workspace ${isMobileWorkspace ? 'workspace-mobile' : 'workspace-desktop'} ${isLandscapeMobile ? 'workspace-mobile-landscape' : ''} view-${ws.activeView} ${isMobileWorkspace && isVolumetric ? `px3d-mobile-submode-${mobilePx3dSubmode}` : ''} layers-dock-${effectiveWorkspaceSideDockClass} dock-align-${bottomDockAlignment} timeline-row-${timelineRowPlacement} ${ws.activeProfile.layerOnlyPanel ? 'layer-only-mode' : ''} ${timelineExpandedWidth && hasBottomTimeline ? 'timeline-expanded-width' : ''} ${ws.contextOpen ? '' : 'no-context'} ${ws.dockHeightCustomized ? 'dock-resized' : ''} ${ws.gestureHeight !== null ? 'gesture-height-custom' : ''} ${ws.paletteHeight !== null ? 'palette-height-custom' : ''} ${!ws.visiblePanels.timeline ? 'timeline-hidden' : ''} ${!sideDocksVisible ? 'side-docks-hidden' : ''} ${!hasBottomDock ? 'no-bottom-dock' : ''} ${visibleNonTimelineCount === 1 ? 'bottom-dock-single-side' : ''} ${hasBottomTimeline && !sideDocksVisible ? 'bottom-dock-only-timeline' : ''} ${!hasBottomTimeline && sideDocksVisible ? 'bottom-dock-only-sides' : ''} ${!ws.layersOpen || !ws.visiblePanels.timeline ? 'layers-collapsed' : ''} ${sideDocksAllCollapsed ? 'side-docks-collapsed' : ''}`}
         style={
           {
             '--dock-height': `${ws.dockHeight}px`,
@@ -2750,23 +2822,13 @@ export default function App() {
             />
             {communityBridgeElement}
           </TopHudBar>
-          {isVolumetric && documentModel.volumetric && ws.activeView !== '3d' ? (
-            <SixFaceSwitcherStrip
+          {isVolumetric && documentModel.volumetric ? (
+            <PixelTo3dCanvasesPanel
               volumetric={documentModel.volumetric}
+              palette={documentModel.palette}
               activeFaceId={activeVolumetricFaceId}
-              activeView={ws.activeView}
-              isMobileWorkspace={false}
-              onionSkinSettings={volumetricOnionSkin}
-              facePaintCounts={volumetricCrossViewOverlay?.facePaintCounts}
               onSelectFace={(faceId) => handleSelectVolumetricFace(faceId, true)}
-              onToggleFaceVisible={handleToggleVolumetricFaceVisible}
-              onToggleFaceMirror={handleToggleVolumetricFaceMirror}
-              onChangeOnionSkinSettings={setVolumetricOnionSkin}
-              onResetOnionSkinSettings={() =>
-                setVolumetricOnionSkin(createDefaultVolumetricOnionSkinSettings())
-              }
-              onToggleViewMode={ws.threeDEnabled ? ws.setActiveView : undefined}
-              onReconstructNow={handleReconstructVolumetricNow}
+              onResizeDimensions={handleResizeVolumetricDimensions}
             />
           ) : null}
           </>
@@ -2827,6 +2889,36 @@ export default function App() {
             </MobileTopBar>
 
             {isVolumetric && documentModel.volumetric ? (
+              <div
+                className="px3d-mobile-submode-bar bevel-panel"
+                data-testid="px3d-mobile-submode"
+                role="tablist"
+                aria-label={translate(uiLocale, 'vol.modeLabel')}
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mobilePx3dSubmode === 'draw'}
+                  className={`mini-button ${mobilePx3dSubmode === 'draw' ? 'active' : ''}`}
+                  data-testid="px3d-mobile-submode-draw"
+                  onClick={() => setMobilePx3dSubmode('draw')}
+                >
+                  {translate(uiLocale, 'vol.mobileSubDraw')}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mobilePx3dSubmode === '3d'}
+                  className={`mini-button ${mobilePx3dSubmode === '3d' ? 'active' : ''}`}
+                  data-testid="px3d-mobile-submode-3d"
+                  onClick={() => setMobilePx3dSubmode('3d')}
+                >
+                  {translate(uiLocale, 'vol.mobileSubPreview')}
+                </button>
+              </div>
+            ) : null}
+
+            {isVolumetric && documentModel.volumetric && mobilePx3dSubmode === 'draw' ? (
               <SixFaceSwitcherStrip
                 volumetric={documentModel.volumetric}
                 activeFaceId={activeVolumetricFaceId}
@@ -2846,7 +2938,7 @@ export default function App() {
               />
             ) : null}
 
-            {!isLandscapeMobile && !(isVolumetric && ws.activeView === '3d') ? (
+            {!isLandscapeMobile && !(isVolumetric && mobilePx3dSubmode === '3d') ? (
               <MobileToolStrip
                 tool={ws.tool}
                 shapeMode={ws.shapeMode}
@@ -2912,7 +3004,7 @@ export default function App() {
             onUndo={handleUndo}
             onRedo={handleRedo}
           />
-        ) : isLandscapeMobile && !(isVolumetric && ws.activeView === '3d') ? (
+        ) : isLandscapeMobile && !(isVolumetric && mobilePx3dSubmode === '3d') ? (
           <MobileToolStrip
             tool={ws.tool}
             shapeMode={ws.shapeMode}
@@ -3146,50 +3238,41 @@ export default function App() {
           </div>
         </main>
 
-        {ws.threeDEnabled && ws.activeView !== '2d' ? (
+        {isPixelTo3DActive && (!isMobileWorkspace || mobilePx3dSubmode === '3d') ? (
           <Suspense fallback={null}>
-          <ThreeCanvasViewport
-            documentModel={documentModel}
-            composite={realComposite}
-            width={width}
-            height={height}
-            title={documentModel.meta.title}
-            activeView={ws.activeView}
-            threeDSettings={threeDSettings}
-            symmetryAxisX={
-              symmetryGroups.find(
-                (g) => g.enabled && g.mode === 'mirror' && (Math.abs(g.angle % 180) < 15 || Math.abs(Math.abs(g.angle % 180) - 180) < 15),
-              )?.centerX ?? null
-            }
-            onChangeThreeDSettings={handleUpdateThreeDSettings}
-            activeVolumetricFaceId={activeVolumetricFaceId}
-            onSelectVolumetricFace={(faceId) => handleSelectVolumetricFace(faceId, true)}
-            onUpdateVolumetricDocument={handleUpdateVolumetricDocument}
-            onEnableVolumetric={handleEnableVolumetric}
-            onDisableVolumetric={handleDisableVolumetric}
-            onExportGlb={() => handleExportGlb(threeDSettings)}
-          />
+            <ThreeCanvasViewport
+              documentModel={documentModel}
+              title={documentModel.meta.title}
+              activeView={ws.activeView}
+              threeDSettings={threeDSettings}
+              onChangeThreeDSettings={handleUpdateThreeDSettings}
+              activeVolumetricFaceId={activeVolumetricFaceId}
+              onSelectVolumetricFace={(faceId) => handleSelectVolumetricFace(faceId, true)}
+              onExportGlb={() => handleExportGlb(threeDSettings)}
+            />
           </Suspense>
         ) : null}
 
-        <PreviewWindow
-          open={isMobileWorkspace ? mobilePreviewOpen : ws.previewOpen}
-          className={isMobileWorkspace ? 'mobile-on-demand' : undefined}
-          composite={previewComposite}
-          docWidth={surfaceWidth}
-          docHeight={surfaceHeight}
-          pan={ws.pan}
-          zoom={ws.zoom}
-          viewportWidth={viewportSize.width}
-          viewportHeight={viewportSize.height}
-          isPlaying={previewPlaying}
-          resetTick={ws.resetTick}
-          onClose={() =>
-            isMobileWorkspace ? setMobilePreviewOpen(false) : ws.setPreviewOpen(false)
-          }
-          onFocusPixel={focusPixel}
-          onTogglePlay={() => setPreviewPlaying((p) => !p)}
-        />
+        {!isVolumetric ? (
+          <PreviewWindow
+            open={isMobileWorkspace ? mobilePreviewOpen : ws.previewOpen}
+            className={isMobileWorkspace ? 'mobile-on-demand' : undefined}
+            composite={previewComposite}
+            docWidth={surfaceWidth}
+            docHeight={surfaceHeight}
+            pan={ws.pan}
+            zoom={ws.zoom}
+            viewportWidth={viewportSize.width}
+            viewportHeight={viewportSize.height}
+            isPlaying={previewPlaying}
+            resetTick={ws.resetTick}
+            onClose={() =>
+              isMobileWorkspace ? setMobilePreviewOpen(false) : ws.setPreviewOpen(false)
+            }
+            onFocusPixel={focusPixel}
+            onTogglePlay={() => setPreviewPlaying((p) => !p)}
+          />
+        ) : null}
 
         <ReferenceBoard
           open={ws.referenceOpen}
@@ -3259,90 +3342,154 @@ export default function App() {
         ) : null}
 
         {!isMobileWorkspace ? (
-          <>
-            {visibleBottomPanels.length > 0 ? (
-              <section
-                ref={bottomDockRef}
-                className={`bottom-dock ${bottomDockDrag ? 'is-reordering' : ''}`}
-                aria-label={translate(uiLocale, 'app.dockAria')}
-                data-dock-order={visibleBottomPanels.join(',')}
-                data-dock-alignment={bottomDockAlignment}
-                onClickCapture={(e) => {
-                  if (suppressBottomDockClickRef.current) {
-                    e.stopPropagation()
-                    e.preventDefault()
-                  }
-                }}
-                style={
-                  {
-                    '--dock-height': `${ws.dockHeight}px`,
-                    '--dock-columns': bottomDockGridColumns,
-                    '--dock-gap': `${bottomDockGap}px`,
-                    '--gesture-width': `${ws.gestureWidth}px`,
-                    '--palette-width': `${ws.paletteWidth}px`,
-                    '--timeline-width': `${ws.timelineWidth}px`,
-                    '--gesture-mobile-order': String(mobileDockOrders.gesture),
-                    '--palette-mobile-order': String(mobileDockOrders.palette),
-                    '--timeline-mobile-order': String(mobileDockOrders.timeline),
-                  } as CSSProperties
-                }
+          isVolumetric && documentModel.volumetric ? (
+            <>
+              <div
+                className="px3d-palette-bar bevel-panel"
+                data-testid="px3d-palette-bar"
+                role="region"
+                aria-label={translate(uiLocale, 'vol.paletteTitle')}
               >
-                {visibleBottomPanels.map((panelId) => {
-                  if (panelId === 'gesture') {
-                    return (
-                      <GesturePadPanel
-                        key="gesture"
-                        open={ws.gestureOpen}
-                        config={ws.gestureConfig}
-                        width={ws.gestureWidth}
-                        resizeHandleSide={resolveWidthResizeHandleSide(
-                          bottomDockOrder,
-                          'gesture',
-                          effectiveLayerDockPosition,
-                          ws.prefs.leftHanded,
-                          timelineExpandedWidth,
-                          bottomDockAlignment,
-                          ws.visiblePanels,
-                        )}
-                        height={ws.gestureHeight}
-                        isDockDragging={bottomDockDrag?.dragged === 'gesture'}
-                        dockDropEdge={
-                          bottomDockDrag?.target === 'gesture' ? bottomDockDrag.edge : null
-                        }
-                        onDockHeaderPointerDown={(e) => startBottomDockHeaderDrag('gesture', e)}
-                        onResizeWidth={ws.setGestureWidth}
-                        onCommitResizeWidth={(nextWidth) =>
-                          ws.commitActiveProfileResize({ gestureDockWidth: nextWidth })
-                        }
-                        onResizeHeight={ws.setGestureHeight}
-                        onCommitResizeHeight={(nextHeight) =>
-                          ws.commitActiveProfileResize({ gestureDockHeight: nextHeight })
-                        }
-                        onUpdateConfig={ws.setGestureConfig}
-                        onToggleOpen={() => ws.setGestureOpen((open) => !open)}
-                        onTriggerAction={runGestureAction}
-                      />
-                    )
+                <button
+                  type="button"
+                  className="px3d-palette-active"
+                  style={{ backgroundColor: ws.activeColor }}
+                  title={ws.activeColor.toUpperCase()}
+                  aria-label={translate(uiLocale, 'vol.paletteTitle')}
+                  onClick={() => ws.setColorPickerOpen((v) => !v)}
+                />
+                <div className="px3d-palette-swatches">
+                  {documentModel.palette.colors.slice(1).map((hex) => (
+                    <button
+                      key={hex}
+                      type="button"
+                      className={`px3d-palette-swatch ${hex.toLowerCase() === ws.activeColor.toLowerCase() ? 'active' : ''}`}
+                      style={{ backgroundColor: hex }}
+                      title={hex.toUpperCase()}
+                      onClick={() => ws.selectColor(hex)}
+                    />
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  className="mini-button px3d-palette-add"
+                  data-testid="px3d-palette-add"
+                  onClick={handleAddActiveToPalette}
+                >
+                  +
+                </button>
+              </div>
+              <PixelTo3dContextualBar
+                volumetric={documentModel.volumetric}
+                activeFaceId={activeVolumetricFaceId}
+                activeFaceProvenance={getVolumetricFaceProvenance(
+                  documentModel.volumetric,
+                  activeVolumetricFaceId,
+                )}
+                activeFacePaintedCount={countPaintedPixelsInBuffer(
+                  documentModel.volumetric.faces[activeVolumetricFaceId].buffer,
+                  documentModel.volumetric.reconstruction.alphaThreshold,
+                )}
+                onionSkinSettings={volumetricOnionSkin}
+                facePaintCounts={volumetricCrossViewOverlay?.facePaintCounts}
+                onToggleFaceVisible={handleToggleVolumetricFaceVisible}
+                onToggleFaceMirror={handleToggleVolumetricFaceMirror}
+                onMaterializeFace={handleMaterializeVolumetricFace}
+                onClearFace={handleClearVolumetricFace}
+                onChangeOnionSkinSettings={setVolumetricOnionSkin}
+                onResetOnionSkinSettings={() =>
+                  setVolumetricOnionSkin(createDefaultVolumetricOnionSkinSettings())
+                }
+                onUpdateReconstructionConfig={handleUpdateVolumetricReconstructionConfig}
+                onReconstructNow={handleReconstructVolumetricNow}
+              />
+            </>
+          ) : (
+            <>
+              {visibleBottomPanels.length > 0 ? (
+                <section
+                  ref={bottomDockRef}
+                  className={`bottom-dock ${bottomDockDrag ? 'is-reordering' : ''}`}
+                  aria-label={translate(uiLocale, 'app.dockAria')}
+                  data-dock-order={visibleBottomPanels.join(',')}
+                  data-dock-alignment={bottomDockAlignment}
+                  onClickCapture={(e) => {
+                    if (suppressBottomDockClickRef.current) {
+                      e.stopPropagation()
+                      e.preventDefault()
+                    }
+                  }}
+                  style={
+                    {
+                      '--dock-height': `${ws.dockHeight}px`,
+                      '--dock-columns': bottomDockGridColumns,
+                      '--dock-gap': `${bottomDockGap}px`,
+                      '--gesture-width': `${ws.gestureWidth}px`,
+                      '--palette-width': `${ws.paletteWidth}px`,
+                      '--timeline-width': `${ws.timelineWidth}px`,
+                      '--gesture-mobile-order': String(mobileDockOrders.gesture),
+                      '--palette-mobile-order': String(mobileDockOrders.palette),
+                      '--timeline-mobile-order': String(mobileDockOrders.timeline),
+                    } as CSSProperties
                   }
-                  if (panelId === 'palette') {
-                    return (
-                      <PalettePanel
-                        key="palette"
-                        open={ws.paletteOpen}
-                        {...sharedPaletteProps}
-                      />
-                    )
-                  }
-                  return timelinePanelElement
-                })}
-              </section>
-            ) : null}
+                >
+                  {visibleBottomPanels.map((panelId) => {
+                    if (panelId === 'gesture') {
+                      return (
+                        <GesturePadPanel
+                          key="gesture"
+                          open={ws.gestureOpen}
+                          config={ws.gestureConfig}
+                          width={ws.gestureWidth}
+                          resizeHandleSide={resolveWidthResizeHandleSide(
+                            bottomDockOrder,
+                            'gesture',
+                            effectiveLayerDockPosition,
+                            ws.prefs.leftHanded,
+                            timelineExpandedWidth,
+                            bottomDockAlignment,
+                            ws.visiblePanels,
+                          )}
+                          height={ws.gestureHeight}
+                          isDockDragging={bottomDockDrag?.dragged === 'gesture'}
+                          dockDropEdge={
+                            bottomDockDrag?.target === 'gesture' ? bottomDockDrag.edge : null
+                          }
+                          onDockHeaderPointerDown={(e) => startBottomDockHeaderDrag('gesture', e)}
+                          onResizeWidth={ws.setGestureWidth}
+                          onCommitResizeWidth={(nextWidth) =>
+                            ws.commitActiveProfileResize({ gestureDockWidth: nextWidth })
+                          }
+                          onResizeHeight={ws.setGestureHeight}
+                          onCommitResizeHeight={(nextHeight) =>
+                            ws.commitActiveProfileResize({ gestureDockHeight: nextHeight })
+                          }
+                          onUpdateConfig={ws.setGestureConfig}
+                          onToggleOpen={() => ws.setGestureOpen((open) => !open)}
+                          onTriggerAction={runGestureAction}
+                        />
+                      )
+                    }
+                    if (panelId === 'palette') {
+                      return (
+                        <PalettePanel
+                          key="palette"
+                          open={ws.paletteOpen}
+                          {...sharedPaletteProps}
+                        />
+                      )
+                    }
+                    return timelinePanelElement
+                  })}
+                </section>
+              ) : null}
 
-            {effectiveLayerDockPosition !== 'bottom' && ws.visiblePanels.timeline
-              ? timelinePanelElement
-              : null}
-          </>
-        ) : (
+              {effectiveLayerDockPosition !== 'bottom' && ws.visiblePanels.timeline
+                ? timelinePanelElement
+                : null}
+            </>
+          )
+        ) : !(isVolumetric && mobilePx3dSubmode === '3d') ? (
           <MobileContextualDock
             containerRef={mobileBottomRegionRef}
             activeTab={mobileActiveTab}
@@ -3367,7 +3514,7 @@ export default function App() {
             paletteProps={sharedPaletteProps}
             timelineProps={sharedTimelineProps}
           />
-        )}
+        ) : null}
 
         <SecondaryToolsModalStack
           documentModel={documentModel}

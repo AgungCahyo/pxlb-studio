@@ -17,12 +17,16 @@ import {
   applySurfaceEditToVolumetricDocument,
   buildVolumetricFaceSurfaceDocument,
   buildVolumetricSurfaceSnapshot,
+  clearVolumetricFaceBuffer,
   disableVolumetricModeOnDocument,
   enableVolumetricModeOnDocument,
+  extractVolumetricFacePreviewRgba,
   getVolumetricFaceLayerId,
+  getVolumetricFaceProvenance,
   getVolumetricSurfaceResolution,
   isValidVolumetricFaceId,
   isVolumetricDocument,
+  materializeOppositeMirrorOnFace,
   rayNormalToVolumetricFaceId,
 } from './faceCanvasBridge'
 
@@ -221,6 +225,53 @@ describe('faceCanvasBridge — Classic 2D isolation, 6-face mapping & sync rules
       visible: false,
     })
     expect(hiddenFront.faces.front.visible).toBe(false)
+  })
+
+  it('tracks face provenance (drawn, auto-mirrored, empty), materializes mirrored pixels & clears faces safely', () => {
+    const base = createDocument({
+      title: 'Provenance',
+      width: 8,
+      height: 8,
+      colorMode: 'rgba8',
+      now: '2026-12-01T00:00:00.000Z',
+    })
+    let doc = enableVolumetricModeOnDocument(base, 8, '2026-12-01T00:01:00.000Z')
+
+    // Paint an asymmetric pixel on Front at (x=1, y=2)
+    const frontSurface = buildVolumetricFaceSurfaceDocument(doc, 'front')
+    const frontCel = findCel(frontSurface, getVolumetricFaceLayerId('front'), frontSurface.activeFrameId)!
+    const px = new Uint8ClampedArray(8 * 8 * 4)
+    const off = (2 * 8 + 1) * 4
+    px[off] = 210
+    px[off + 1] = 60
+    px[off + 2] = 90
+    px[off + 3] = 255
+    const editedFront = setCelBuffer(frontSurface, frontCel.id, createPixelBufferFromBytes('rgba8', 8, 8, px))
+    doc = applySurfaceEditToVolumetricDocument(doc, editedFront, 'front')
+
+    expect(getVolumetricFaceProvenance(doc.volumetric!, 'front')).toBe('drawn')
+    expect(getVolumetricFaceProvenance(doc.volumetric!, 'back')).toBe('auto-mirrored')
+    expect(getVolumetricFaceProvenance(doc.volumetric!, 'left')).toBe('empty')
+
+    // Preview on Back should horizontally mirror Front(x=1, y=2) -> Back(x=6, y=2) while paintedCount stays 0
+    const backPreview = extractVolumetricFacePreviewRgba(doc.volumetric!, 'back', doc.palette)
+    expect(backPreview.provenance).toBe('auto-mirrored')
+    expect(backPreview.paintedCount).toBe(0)
+    const backOff = (2 * 8 + 6) * 4
+    expect(backPreview.rgba[backOff]).toBe(210)
+    expect(backPreview.rgba[backOff + 3]).toBe(255)
+
+    // Materialize Back into real editable pixels -> becomes 'drawn' with paintedCount 1
+    doc = materializeOppositeMirrorOnFace(doc, 'back')
+    expect(getVolumetricFaceProvenance(doc.volumetric!, 'back')).toBe('drawn')
+    const materializedPreview = extractVolumetricFacePreviewRgba(doc.volumetric!, 'back', doc.palette)
+    expect(materializedPreview.paintedCount).toBe(1)
+    expect(materializedPreview.rgba[backOff]).toBe(210)
+
+    // Clear Back -> reverts to 'auto-mirrored' because Front still mirrors to Back, and Front stays intact
+    doc = clearVolumetricFaceBuffer(doc, 'back')
+    expect(getVolumetricFaceProvenance(doc.volumetric!, 'front')).toBe('drawn')
+    expect(getVolumetricFaceProvenance(doc.volumetric!, 'back')).toBe('auto-mirrored')
   })
 
   it('maps raycast surface normals and validates canonical face IDs', () => {

@@ -44,11 +44,12 @@ export function usePopoverDismiss({
 
     const handleKeyDown = (event: KeyboardEvent): void => {
       if (!closeOnEscape || event.defaultPrevented || event.key !== 'Escape') return
+      const currentPanel = popoverRef.current ?? panelNode
       const target = event.target
       if (
         target instanceof Element &&
         target.closest('.color-picker-modal, .studio-modal-backdrop, .modal-backdrop') !== null &&
-        !(panelNode && panelNode.contains(target))
+        !(currentPanel && currentPanel.contains(target))
       ) {
         return
       }
@@ -61,7 +62,8 @@ export function usePopoverDismiss({
       if (!closeOnOutsidePointerDown) return
       const target = event.target
       if (!(target instanceof Node)) return
-      if (panelNode?.contains(target)) return
+      const currentPanel = popoverRef.current ?? panelNode
+      if (currentPanel?.contains(target)) return
       if (target instanceof Element) {
         if (triggerSelector && target.closest(triggerSelector) !== null) return
         if (
@@ -87,6 +89,7 @@ export function usePopoverDismiss({
         window.removeEventListener('pointerdown', handlePointerDown, true)
       }
       if (!restoreFocus || closedByOutsidePointer) return
+      const currentPanel = popoverRef.current ?? panelNode
       const focusTarget =
         previouslyFocused && previouslyFocused.isConnected
           ? previouslyFocused
@@ -97,7 +100,7 @@ export function usePopoverDismiss({
         focusTarget?.isConnected &&
         (!document.activeElement ||
           document.activeElement === document.body ||
-          panelNode?.contains(document.activeElement))
+          currentPanel?.contains(document.activeElement))
       ) {
         focusTarget.focus({ preventScroll: true })
       }
