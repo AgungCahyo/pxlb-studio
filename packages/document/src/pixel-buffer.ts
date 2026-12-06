@@ -68,6 +68,13 @@ function createBytesFrom(
   return storage.view
 }
 
+export function createImmutablePixelBytes(
+  values: Uint8Array | Uint8ClampedArray,
+  clamped = false,
+): PixelBytes {
+  return createBytesFrom(values, clamped)
+}
+
 export function assertPixelDimensions(width: number, height: number): void {
   if (!Number.isInteger(width) || !Number.isInteger(height)) {
     throw new Error('Canvas dimensions must be integers')

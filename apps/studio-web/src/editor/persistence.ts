@@ -7,6 +7,10 @@ import {
   type EffectPreset,
   type ProjectDocument,
 } from '@pxlb/document'
+import {
+  deserializeVolumetricProjectData,
+  serializeVolumetricProjectData,
+} from '@pxlb/volumetric'
 import { normalizeProject3DSettings } from './three/settings'
 
 const GALLERY_KEY = 'pxlb.studio.gallery.v1'
@@ -85,7 +89,15 @@ export function serializeDocument(doc: ProjectDocument): string {
       },
     }
   }
-  return JSON.stringify({ ...doc, cels })
+  const volumetric =
+    doc.volumetric !== undefined
+      ? serializeVolumetricProjectData(doc.volumetric)
+      : undefined
+  return JSON.stringify({
+    ...doc,
+    cels,
+    ...(volumetric !== undefined ? { volumetric } : {}),
+  })
 }
 
 export function deserializeDocument(json: string): ProjectDocument | null {
@@ -130,6 +142,13 @@ export function deserializeDocument(json: string): ProjectDocument | null {
     Object.assign(cels, rebuilt)
     const normalizedEffects =
       parsed.effects !== undefined ? normalizeDocumentEffects(parsed.effects) : undefined
+    const volumetric =
+      parsed.volumetric !== undefined
+        ? deserializeVolumetricProjectData(parsed.volumetric, parsed.palette?.id)
+        : undefined
+    if (parsed.volumetric !== undefined && volumetric === null) {
+      return null
+    }
     const document = {
       ...parsed,
       cels,
@@ -138,6 +157,7 @@ export function deserializeDocument(json: string): ProjectDocument | null {
       ...(normalizedEffects !== undefined && normalizedEffects.length > 0
         ? { effects: normalizedEffects }
         : {}),
+      ...(volumetric !== undefined && volumetric !== null ? { volumetric } : {}),
     }
     assertValidDocument(document)
     return document

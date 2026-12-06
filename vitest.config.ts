@@ -8,6 +8,7 @@ export default defineConfig({
     alias: {
       '@pxlb/document': `${rootDir}packages/document/src/index.ts`,
       '@pxlb/engine': `${rootDir}packages/engine/src/index.ts`,
+      '@pxlb/volumetric': `${rootDir}packages/volumetric/src/index.ts`,
     },
   },
   test: {

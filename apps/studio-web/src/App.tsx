@@ -1,5 +1,9 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
-import type { DocumentEffect, Project3DSettings } from '@pxlb/document'
+import type { DocumentEffect, Project3DSettings, VolumetricFaceId } from '@pxlb/document'
+import {
+  reconstructDocumentVolumetric,
+  updateVolumetricFaceMetadata,
+} from '@pxlb/volumetric'
 import { customThemeStyle, selectStudioTheme, type StudioTheme } from './editor/themeColors'
 import { customUiFontStyle } from './editor/customFont'
 import {
@@ -12,6 +16,7 @@ import { normalizeProject3DSettings } from './editor/three/settings'
 import { translate, resolveStudioLocale, type MessageId, type StudioLocale } from './editor/locale'
 import { LocaleProvider } from './editor/localeContext'
 import {
+  compositeDocument,
   countUniqueColorsInDocument,
   flattenVisibleLayerTree,
   getAllLayerIdsBottomToTop,
@@ -129,6 +134,13 @@ import { OnboardingModal } from './editor/components/pages/OnboardingModal'
 import { StudioDashboardPage } from './editor/components/pages/StudioDashboardPage'
 import { CreateProjectPage } from './editor/components/pages/CreateProjectPage'
 import { createEditorDocument, type EditorSnapshot } from './editor/model'
+import {
+  applySurfaceEditToVolumetricDocument,
+  buildVolumetricSurfaceSnapshot,
+  disableVolumetricModeOnDocument,
+  enableVolumetricModeOnDocument,
+} from './editor/volumetric/faceCanvasBridge'
+import { SixFaceSwitcherStrip } from './editor/volumetric/components/SixFaceSwitcherStrip'
 
 const TOOL_MESSAGE_IDS: Record<ToolId, MessageId> = {
   move: 'tool.move',
@@ -230,30 +242,6 @@ export default function App() {
   const [unsavedChangesOpen, setUnsavedChangesOpen] = useState(false)
   const [missingProjectId, setMissingProjectId] = useState<string | null>(null)
 
-  useEffect(() => {
-    if (!workspaceMode.isMobileWorkspace || route !== 'editor') return
-    const measure = () => {
-      const topEl = mobileTopRegionRef.current
-      const bottomEl = mobileBottomRegionRef.current
-      const topH = topEl ? Math.ceil(topEl.getBoundingClientRect().height) + 8 : 56
-      const bottomH = bottomEl ? Math.ceil(bottomEl.getBoundingClientRect().height) + 8 : 58
-      setMobileInsets((prev) =>
-        prev.top === topH && prev.bottom === bottomH ? prev : { top: topH, bottom: bottomH },
-      )
-    }
-    measure()
-    if (typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(() => measure())
-    if (mobileTopRegionRef.current) observer.observe(mobileTopRegionRef.current)
-    if (mobileBottomRegionRef.current) observer.observe(mobileBottomRegionRef.current)
-    return () => observer.disconnect()
-  }, [
-    workspaceMode.isMobileWorkspace,
-    isLandscapeMobile,
-    route,
-    mobileActiveTab,
-    ws.toast,
-  ])
   const handledCommunityLaunchSigRef = useRef<string | null>(
     (() => {
       try {
@@ -317,6 +305,193 @@ export default function App() {
     ...(initialSnapshot !== undefined ? { initialSnapshot } : {}),
   })
 
+  const isVolumetric = documentModel.volumetric !== undefined
+  useEffect(() => {
+    if (!workspaceMode.isMobileWorkspace || route !== 'editor') return
+    const measure = () => {
+      const topEl = mobileTopRegionRef.current
+      const bottomEl = mobileBottomRegionRef.current
+      const topH = topEl ? Math.ceil(topEl.getBoundingClientRect().height) + 8 : 56
+      const bottomH = bottomEl ? Math.ceil(bottomEl.getBoundingClientRect().height) + 8 : 58
+      setMobileInsets((prev) =>
+        prev.top === topH && prev.bottom === bottomH ? prev : { top: topH, bottom: bottomH },
+      )
+    }
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => measure())
+    if (mobileTopRegionRef.current) observer.observe(mobileTopRegionRef.current)
+    if (mobileBottomRegionRef.current) observer.observe(mobileBottomRegionRef.current)
+    return () => observer.disconnect()
+  }, [
+    workspaceMode.isMobileWorkspace,
+    isLandscapeMobile,
+    route,
+    mobileActiveTab,
+    ws.toast,
+    isVolumetric,
+    ws.activeView,
+  ])
+  const [activeVolumetricFaceId, setActiveVolumetricFaceId] =
+    useState<VolumetricFaceId>('front')
+  const activeVolumetricFaceIdRef = useRef(activeVolumetricFaceId)
+  activeVolumetricFaceIdRef.current = activeVolumetricFaceId
+
+  useEffect(() => {
+    if (!isVolumetric) {
+      setActiveVolumetricFaceId('front')
+    }
+  }, [documentModel.id, isVolumetric])
+
+  const surfaceSnapshot = useMemo(
+    () =>
+      documentModel.volumetric
+        ? buildVolumetricSurfaceSnapshot(snapshot, activeVolumetricFaceId)
+        : snapshot,
+    [documentModel.volumetric, snapshot, activeVolumetricFaceId],
+  )
+  const surfaceDocument = surfaceSnapshot.document
+  const surfaceWidth = surfaceDocument.canvas.width
+  const surfaceHeight = surfaceDocument.canvas.height
+
+  const surfaceHistoryRef = useRef(historyRef.current)
+  surfaceHistoryRef.current = isVolumetric
+    ? {
+        ...historyRef.current,
+        present: surfaceSnapshot,
+      }
+    : historyRef.current
+
+  const commitSurfaceDocument = useCallback(
+    (next: EditorSnapshot | typeof documentModel, label: string) => {
+      const currentReal = historyRef.current.present
+      if (!currentReal.document.volumetric) {
+        commitDocument(next, label)
+        return
+      }
+      const editedSurfaceDoc = 'document' in next ? next.document : next
+      const nextRealDoc = applySurfaceEditToVolumetricDocument(
+        currentReal.document,
+        editedSurfaceDoc,
+        activeVolumetricFaceIdRef.current,
+      )
+      const nextSurfaceSnapshot = buildVolumetricSurfaceSnapshot(
+        { ...currentReal, document: nextRealDoc },
+        activeVolumetricFaceIdRef.current,
+      )
+      surfaceHistoryRef.current = {
+        ...historyRef.current,
+        present: nextSurfaceSnapshot,
+      }
+      commitDocument({ ...currentReal, document: nextRealDoc }, label)
+    },
+    [commitDocument, historyRef],
+  )
+
+  const handleEnableVolumetric = useCallback(() => {
+    const currentDoc = historyRef.current.present.document
+    if (currentDoc.volumetric !== undefined) return
+    const nextDoc = enableVolumetricModeOnDocument(currentDoc)
+    commitDocument(
+      { ...historyRef.current.present, document: nextDoc },
+      translate(uiLocale, 'vol.modeLabel'),
+    )
+    setActiveVolumetricFaceId('front')
+    if (nextDoc.volumetric) {
+      ws.notify(
+        translate(uiLocale, 'vol.notifyEnabled', {
+          w: nextDoc.volumetric.dimensions.width,
+          h: nextDoc.volumetric.dimensions.height,
+          d: nextDoc.volumetric.dimensions.depth,
+        }),
+      )
+    }
+  }, [commitDocument, historyRef, uiLocale, ws])
+
+  const handleDisableVolumetric = useCallback(() => {
+    const currentDoc = historyRef.current.present.document
+    if (currentDoc.volumetric === undefined) return
+    const nextDoc = disableVolumetricModeOnDocument(currentDoc)
+    commitDocument(
+      { ...historyRef.current.present, document: nextDoc },
+      translate(uiLocale, 'vol.exitAction'),
+    )
+    setActiveVolumetricFaceId('front')
+    ws.notify(translate(uiLocale, 'vol.notifyDisabled'))
+  }, [commitDocument, historyRef, uiLocale, ws])
+
+  const handleUpdateVolumetricDocument = useCallback(
+    (nextDoc: typeof documentModel, label: string) => {
+      commitDocument({ ...historyRef.current.present, document: nextDoc }, label)
+    },
+    [commitDocument, historyRef],
+  )
+
+  const handleToggleVolumetricFaceVisible = useCallback(
+    (faceId: VolumetricFaceId) => {
+      const currentDoc = historyRef.current.present.document
+      if (!currentDoc.volumetric) return
+      const nextVisible = !currentDoc.volumetric.faces[faceId].visible
+      const nextVol = updateVolumetricFaceMetadata(currentDoc.volumetric, faceId, {
+        visible: nextVisible,
+      })
+      const baseDoc = {
+        ...currentDoc,
+        meta: { ...currentDoc.meta, updatedAt: new Date().toISOString() },
+        volumetric: nextVol,
+      }
+      const finalDoc = !nextVol.sync.hasManual3DEdits
+        ? reconstructDocumentVolumetric(baseDoc)
+        : baseDoc
+      commitDocument(
+        { ...historyRef.current.present, document: finalDoc },
+        `Toggle ${faceId} face visibility`,
+      )
+    },
+    [commitDocument, historyRef],
+  )
+
+  const handleToggleVolumetricFaceMirror = useCallback(
+    (faceId: VolumetricFaceId) => {
+      const currentDoc = historyRef.current.present.document
+      if (!currentDoc.volumetric) return
+      const nextMirror = !currentDoc.volumetric.faces[faceId].mirrorOpposite
+      const nextVol = updateVolumetricFaceMetadata(currentDoc.volumetric, faceId, {
+        mirrorOpposite: nextMirror,
+      })
+      const baseDoc = {
+        ...currentDoc,
+        meta: { ...currentDoc.meta, updatedAt: new Date().toISOString() },
+        volumetric: nextVol,
+      }
+      const finalDoc = !nextVol.sync.hasManual3DEdits
+        ? reconstructDocumentVolumetric(baseDoc)
+        : baseDoc
+      commitDocument(
+        { ...historyRef.current.present, document: finalDoc },
+        `Toggle ${faceId} mirror`,
+      )
+    },
+    [commitDocument, historyRef],
+  )
+
+  const handleReconstructVolumetricNow = useCallback(() => {
+    const currentDoc = historyRef.current.present.document
+    if (!currentDoc.volumetric) return
+    const nextDoc = reconstructDocumentVolumetric(currentDoc)
+    commitDocument(
+      { ...historyRef.current.present, document: nextDoc },
+      translate(uiLocale, 'vol.reconstructNow'),
+    )
+    const voxelCount = nextDoc.volumetric?.voxelModel
+      ? Object.values(nextDoc.volumetric.voxelModel.chunks).reduce(
+          (sum, c) => sum + c.nonEmptyCount,
+          0,
+        )
+      : 0
+    ws.notify(translate(uiLocale, 'vol.notifyReconstructed', { voxels: voxelCount }))
+  }, [commitDocument, historyRef, uiLocale, ws])
+
   const threeDSettings = useMemo(
     () => normalizeProject3DSettings(documentModel.threeD),
     [documentModel.threeD],
@@ -373,7 +548,7 @@ export default function App() {
     removeSymmetryGroup,
     resetSymmetryCenter,
     symmetrySegments,
-  } = useSymmetryController({ width, height })
+  } = useSymmetryController({ width: surfaceWidth, height: surfaceHeight })
 
   const lastSyncedDocIdRef = useRef<string | null>(null)
   useEffect(() => {
@@ -429,17 +604,16 @@ export default function App() {
 
   const {
     composite,
-    threeDComposite,
     previewComposite,
     getCanvasRenderOptions,
     renderCompositeToCanvas,
   } = useEditorCanvasRenderer({
-    documentModel,
-    activeLayerId: snapshot.activeLayerId,
-    width,
-    height,
+    documentModel: surfaceDocument,
+    activeLayerId: surfaceSnapshot.activeLayerId,
+    width: surfaceWidth,
+    height: surfaceHeight,
     canvasRef: ws.canvasRef,
-    historyRef,
+    historyRef: surfaceHistoryRef,
     renderedZoom: ws.renderedZoom,
     renderedZoomRef: ws.renderedZoomRef,
     prefs: ws.prefs,
@@ -461,6 +635,11 @@ export default function App() {
     editorActive: route === 'editor',
   })
 
+  const realComposite = useMemo(
+    () => (isVolumetric ? compositeDocument(documentModel, documentModel.activeFrameId) : composite),
+    [isVolumetric, documentModel, composite],
+  )
+
   const {
     viewportSize,
     applySurfaceTransform,
@@ -472,8 +651,8 @@ export default function App() {
     fitView,
     resetCanvasRotation,
   } = useViewportZoomPan({
-    width,
-    height,
+    width: surfaceWidth,
+    height: surfaceHeight,
     viewportRef: ws.viewportRef,
     surfaceRef: ws.surfaceRef,
     zoomRef: ws.zoomRef,
@@ -487,6 +666,20 @@ export default function App() {
     notify: ws.notify,
     editorActive: route === 'editor',
   })
+
+  const prevSurfaceGeomRef = useRef({ isVolumetric, w: surfaceWidth, h: surfaceHeight })
+  useEffect(() => {
+    const prev = prevSurfaceGeomRef.current
+    if (
+      prev.isVolumetric !== isVolumetric ||
+      prev.w !== surfaceWidth ||
+      prev.h !== surfaceHeight
+    ) {
+      prevSurfaceGeomRef.current = { isVolumetric, w: surfaceWidth, h: surfaceHeight }
+      const raf = window.requestAnimationFrame(() => fitView())
+      return () => window.cancelAnimationFrame(raf)
+    }
+  }, [isVolumetric, surfaceWidth, surfaceHeight, fitView])
 
   const {
     galleryEntries,
@@ -556,7 +749,7 @@ export default function App() {
     handleMoveGalleryFolder,
   } = useStorageAndFileSync({
     documentModel,
-    composite,
+    composite: realComposite,
     artworkStatsRef,
     autoSave: ws.prefs.autoSave,
     storageLocation: ws.prefs.storageLocation ?? 'device',
@@ -624,7 +817,7 @@ export default function App() {
     cancelPolygonSelection,
     clearSavedClipboard,
   } = useSelectionClipboard({
-    historyRef,
+    historyRef: surfaceHistoryRef,
     selection: ws.selection,
     setSelection: ws.setSelection,
     selectionRef: ws.selectionRef,
@@ -636,7 +829,7 @@ export default function App() {
     setPolygonDraft: ws.setPolygonDraft,
     setPolygonHover: ws.setPolygonHover,
     prefsRef: ws.prefsRef,
-    commitDocument,
+    commitDocument: commitSurfaceDocument,
     notify: ws.notify,
     setStorageQuotaError,
   })
@@ -697,6 +890,10 @@ export default function App() {
     refLayerInputRef: ws.refLayerInputRef,
     findActiveCel,
     commitDocument,
+    surfaceHistoryRef,
+    surfaceWidth,
+    surfaceHeight,
+    commitSurfaceDocument,
     setTilesetOpen: ws.setTilesetOpen,
     notify: ws.notify,
     setStatus: ws.setStatus,
@@ -828,8 +1025,8 @@ export default function App() {
     commitTransformSession,
     cancelTransformSession,
   } = useOverlaySessions({
-    width,
-    height,
+    width: surfaceWidth,
+    height: surfaceHeight,
     composite,
     viewportRef: ws.viewportRef,
     canvasRef: ws.canvasRef,
@@ -837,7 +1034,7 @@ export default function App() {
     canvasRotationRef: ws.canvasRotationRef,
     symmetryGroupsRef,
     symmetryOpenRef: ws.symmetryOpenRef,
-    historyRef,
+    historyRef: surfaceHistoryRef,
     selectionRef: ws.selectionRef,
     lineCurveSessionRef: ws.lineCurveSessionRef,
     setLineCurveSession: ws.setLineCurveSession,
@@ -850,10 +1047,34 @@ export default function App() {
     findActiveCel,
     setSelection: ws.setSelection,
     renderCompositeToCanvas,
-    commitDocument,
+    commitDocument: commitSurfaceDocument,
     notify: ws.notify,
     setStatus: ws.setStatus,
   })
+
+  const handleSelectVolumetricFace = useCallback(
+    (faceId: VolumetricFaceId, announce = false) => {
+      if (ws.lineCurveSessionRef.current !== null) cancelLineCurveSession()
+      if (ws.linePolylineSessionRef.current !== null) cancelLinePolylineSession()
+      if (ws.transformSessionRef.current !== null) cancelTransformSession()
+      ws.setSelection(null)
+      setActiveVolumetricFaceId(faceId)
+      if (announce) {
+        ws.notify(
+          translate(uiLocale, 'vol.notifyFaceSelected', {
+            face: translate(uiLocale, `vol.face.${faceId}`),
+          }),
+        )
+      }
+    },
+    [
+      cancelLineCurveSession,
+      cancelLinePolylineSession,
+      cancelTransformSession,
+      uiLocale,
+      ws,
+    ],
+  )
 
   const handleUndo = useCallback(() => {
     if (ws.lineCurveSessionRef.current !== null) {
@@ -919,7 +1140,7 @@ export default function App() {
     promoteLineStrokeToPolyline,
     performBucketFillAt,
   } = useStrokeEngine({
-    historyRef,
+    historyRef: surfaceHistoryRef,
     strokeRef: ws.strokeRef,
     toolRef: ws.toolRef,
     shapeModeRef: ws.shapeModeRef,
@@ -969,7 +1190,7 @@ export default function App() {
     redrawLineCurveSession,
     redrawLinePolylineSession,
     renderCompositeToCanvas,
-    commitDocument,
+    commitDocument: commitSurfaceDocument,
     notify: ws.notify,
     setStatus: ws.setStatus,
     lightingToolOptionsRef: ws.lightingToolOptionsRef,
@@ -1068,10 +1289,10 @@ export default function App() {
     handlePointerMove,
     handlePointerUp,
   } = usePointerAndGestureController({
-    documentModel,
-    snapshot,
-    width,
-    height,
+    documentModel: surfaceDocument,
+    snapshot: surfaceSnapshot,
+    width: surfaceWidth,
+    height: surfaceHeight,
     composite,
     activeColor: ws.activeColor,
     previousColor: ws.previousColor,
@@ -1080,7 +1301,7 @@ export default function App() {
     tilesetTiles,
     viewportRef: ws.viewportRef,
     canvasRef: ws.canvasRef,
-    historyRef,
+    historyRef: surfaceHistoryRef,
     strokeRef: ws.strokeRef,
     spaceRef: ws.spaceRef,
     shiftKeyRef: ws.shiftKeyRef,
@@ -1151,7 +1372,7 @@ export default function App() {
     documentPosition,
     getCanvasRenderOptions,
     renderCompositeToCanvas,
-    commitDocument,
+    commitDocument: commitSurfaceDocument,
     findActiveCel,
     commitPolygonSelection,
     redrawLineCurveSession,
@@ -1174,7 +1395,7 @@ export default function App() {
 
   const pointerLabel = formatPointerCoordinateLabel(
     ws.pointer,
-    ws.pointer !== null && pixelInsideDocument(documentModel, ws.pointer),
+    ws.pointer !== null && pixelInsideDocument(surfaceDocument, ws.pointer),
   )
   const profilePrefs = useMemo(
     () => projectProfilePrefsSlice(ws.prefs, ws.activeProfileId),
@@ -2142,10 +2363,10 @@ export default function App() {
     ditherPattern: ws.ditherPattern,
     selection: ws.selection,
     bucketOptions: ws.bucketOptions,
-    documentModel,
-    activeLayerId: snapshot.activeLayerId,
-    width,
-    height,
+    documentModel: surfaceDocument,
+    activeLayerId: surfaceSnapshot.activeLayerId,
+    width: surfaceWidth,
+    height: surfaceHeight,
     prefs: ws.prefs,
     polygonSides: ws.polygonSides,
     polygonCornerRadius: ws.polygonCornerRadius,
@@ -2324,7 +2545,7 @@ export default function App() {
       title={documentModel.meta.title}
       width={width}
       height={height}
-      pixels={threeDComposite}
+      pixels={realComposite}
       documentModel={documentModel}
       {...(ws.threeDEnabled ? { threeDSettings } : {})}
       bridge={community}
@@ -2333,7 +2554,7 @@ export default function App() {
 
   const handleDropSwatchAtClientPoint = (clientX: number, clientY: number) => {
     const dropPt = documentPoint({ clientX, clientY })
-    if (pixelInsideDocument(documentModel, dropPt)) {
+    if (pixelInsideDocument(surfaceDocument, dropPt)) {
       performBucketFillAt(dropPt, dropPt, ws.activeColor)
       ws.selectColor(ws.activeColor)
     }
@@ -2351,7 +2572,7 @@ export default function App() {
       style={studioRootStyle}
     >
       <div
-        className={`workspace ${isMobileWorkspace ? 'workspace-mobile' : 'workspace-desktop'} ${isLandscapeMobile ? 'workspace-mobile-landscape' : ''} view-${ws.activeView} layers-dock-${effectiveWorkspaceSideDockClass} dock-align-${bottomDockAlignment} timeline-row-${timelineRowPlacement} ${ws.activeProfile.layerOnlyPanel ? 'layer-only-mode' : ''} ${timelineExpandedWidth && hasBottomTimeline ? 'timeline-expanded-width' : ''} ${ws.contextOpen ? '' : 'no-context'} ${ws.dockHeightCustomized ? 'dock-resized' : ''} ${ws.gestureHeight !== null ? 'gesture-height-custom' : ''} ${ws.paletteHeight !== null ? 'palette-height-custom' : ''} ${!ws.visiblePanels.timeline ? 'timeline-hidden' : ''} ${!sideDocksVisible ? 'side-docks-hidden' : ''} ${!hasBottomDock ? 'no-bottom-dock' : ''} ${visibleNonTimelineCount === 1 ? 'bottom-dock-single-side' : ''} ${hasBottomTimeline && !sideDocksVisible ? 'bottom-dock-only-timeline' : ''} ${!hasBottomTimeline && sideDocksVisible ? 'bottom-dock-only-sides' : ''} ${!ws.layersOpen || !ws.visiblePanels.timeline ? 'layers-collapsed' : ''} ${sideDocksAllCollapsed ? 'side-docks-collapsed' : ''}`}
+        className={`workspace ${isMobileWorkspace ? 'workspace-mobile' : 'workspace-desktop'} ${isLandscapeMobile ? 'workspace-mobile-landscape' : ''} ${isVolumetric && ws.activeView !== '3d' ? 'has-volumetric-strip' : ''} view-${ws.activeView} layers-dock-${effectiveWorkspaceSideDockClass} dock-align-${bottomDockAlignment} timeline-row-${timelineRowPlacement} ${ws.activeProfile.layerOnlyPanel ? 'layer-only-mode' : ''} ${timelineExpandedWidth && hasBottomTimeline ? 'timeline-expanded-width' : ''} ${ws.contextOpen ? '' : 'no-context'} ${ws.dockHeightCustomized ? 'dock-resized' : ''} ${ws.gestureHeight !== null ? 'gesture-height-custom' : ''} ${ws.paletteHeight !== null ? 'palette-height-custom' : ''} ${!ws.visiblePanels.timeline ? 'timeline-hidden' : ''} ${!sideDocksVisible ? 'side-docks-hidden' : ''} ${!hasBottomDock ? 'no-bottom-dock' : ''} ${visibleNonTimelineCount === 1 ? 'bottom-dock-single-side' : ''} ${hasBottomTimeline && !sideDocksVisible ? 'bottom-dock-only-timeline' : ''} ${!hasBottomTimeline && sideDocksVisible ? 'bottom-dock-only-sides' : ''} ${!ws.layersOpen || !ws.visiblePanels.timeline ? 'layers-collapsed' : ''} ${sideDocksAllCollapsed ? 'side-docks-collapsed' : ''}`}
         style={
           {
             '--dock-height': `${ws.dockHeight}px`,
@@ -2380,15 +2601,16 @@ export default function App() {
         ) : null}
 
         {!isMobileWorkspace ? (
-          <TopHudBar
-            title={documentModel.meta.title}
-            toast={ws.toast}
-            tool={ws.tool}
-            shapeMode={ws.shapeMode}
-            activeColor={ws.activeColor}
-            previousColor={ws.previousColor}
-            width={width}
-            height={height}
+          <>
+            <TopHudBar
+              title={documentModel.meta.title}
+              toast={ws.toast}
+              tool={ws.tool}
+              shapeMode={ws.shapeMode}
+              activeColor={ws.activeColor}
+              previousColor={ws.previousColor}
+              width={surfaceWidth}
+              height={surfaceHeight}
             selection={ws.selection}
             galleryOpen={ws.galleryOpen}
             newDocumentOpen={ws.newDocumentOpen}
@@ -2510,6 +2732,20 @@ export default function App() {
             />
             {communityBridgeElement}
           </TopHudBar>
+          {isVolumetric && documentModel.volumetric && ws.activeView !== '3d' ? (
+            <SixFaceSwitcherStrip
+              volumetric={documentModel.volumetric}
+              activeFaceId={activeVolumetricFaceId}
+              activeView={ws.activeView}
+              isMobileWorkspace={false}
+              onSelectFace={(faceId) => handleSelectVolumetricFace(faceId, true)}
+              onToggleFaceVisible={handleToggleVolumetricFaceVisible}
+              onToggleFaceMirror={handleToggleVolumetricFaceMirror}
+              onToggleViewMode={ws.threeDEnabled ? ws.setActiveView : undefined}
+              onReconstructNow={handleReconstructVolumetricNow}
+            />
+          ) : null}
+          </>
         ) : (
           <div ref={mobileTopRegionRef} className="mobile-top-region">
             <MobileTopBar
@@ -2566,7 +2802,21 @@ export default function App() {
               {communityBridgeElement}
             </MobileTopBar>
 
-            {!isLandscapeMobile ? (
+            {isVolumetric && documentModel.volumetric ? (
+              <SixFaceSwitcherStrip
+                volumetric={documentModel.volumetric}
+                activeFaceId={activeVolumetricFaceId}
+                activeView={ws.activeView}
+                isMobileWorkspace
+                onSelectFace={(faceId) => handleSelectVolumetricFace(faceId, true)}
+                onToggleFaceVisible={handleToggleVolumetricFaceVisible}
+                onToggleFaceMirror={handleToggleVolumetricFaceMirror}
+                onToggleViewMode={ws.threeDEnabled ? ws.setActiveView : undefined}
+                onReconstructNow={handleReconstructVolumetricNow}
+              />
+            ) : null}
+
+            {!isLandscapeMobile && !(isVolumetric && ws.activeView === '3d') ? (
               <MobileToolStrip
                 tool={ws.tool}
                 shapeMode={ws.shapeMode}
@@ -2576,8 +2826,8 @@ export default function App() {
                 sizeBookmarks={ws.prefs.sizeBookmarks}
                 activeColor={ws.activeColor}
                 colorPickerOpen={ws.colorPickerOpen}
-                width={width}
-                height={height}
+                width={surfaceWidth}
+                height={surfaceHeight}
                 selection={ws.selection}
                 onSelectTool={ws.selectTool}
                 onChangeBrushSize={ws.setBrushSize}
@@ -2632,7 +2882,7 @@ export default function App() {
             onUndo={handleUndo}
             onRedo={handleRedo}
           />
-        ) : isLandscapeMobile ? (
+        ) : isLandscapeMobile && !(isVolumetric && ws.activeView === '3d') ? (
           <MobileToolStrip
             tool={ws.tool}
             shapeMode={ws.shapeMode}
@@ -2642,8 +2892,8 @@ export default function App() {
             sizeBookmarks={ws.prefs.sizeBookmarks}
             activeColor={ws.activeColor}
             colorPickerOpen={ws.colorPickerOpen}
-            width={width}
-            height={height}
+            width={surfaceWidth}
+            height={surfaceHeight}
             selection={ws.selection}
             onSelectTool={ws.selectTool}
             onChangeBrushSize={ws.setBrushSize}
@@ -2767,7 +3017,7 @@ export default function App() {
             if (ws.draggedSwatch === null) return
             event.preventDefault()
             const dropPt = documentPoint(event)
-            if (pixelInsideDocument(documentModel, dropPt)) {
+            if (pixelInsideDocument(surfaceDocument, dropPt)) {
               performBucketFillAt(dropPt, dropPt, ws.draggedSwatch)
               ws.selectColor(ws.draggedSwatch)
             }
@@ -2792,15 +3042,15 @@ export default function App() {
             <canvas
               ref={ws.canvasRef}
               data-testid="editor-canvas"
-              data-doc-width={width}
-              data-doc-height={height}
+              data-doc-width={surfaceWidth}
+              data-doc-height={surfaceHeight}
               className={`editor-canvas tool-${ws.tool}`}
               aria-label={translate(uiLocale, 'app.canvasAria')}
             />
 
             <CanvasViewportOverlays
-              width={width}
-              height={height}
+              width={surfaceWidth}
+              height={surfaceHeight}
               renderedZoom={ws.renderedZoom}
               tool={ws.tool}
               selectionType={ws.selectionType}
@@ -2866,7 +3116,7 @@ export default function App() {
           <Suspense fallback={null}>
           <ThreeCanvasViewport
             documentModel={documentModel}
-            composite={threeDComposite}
+            composite={realComposite}
             width={width}
             height={height}
             title={documentModel.meta.title}
@@ -2878,7 +3128,12 @@ export default function App() {
               )?.centerX ?? null
             }
             onChangeThreeDSettings={handleUpdateThreeDSettings}
-            onExportGlb={() => handleExportGlb(threeDSettings)}
+            activeVolumetricFaceId={activeVolumetricFaceId}
+            onSelectVolumetricFace={(faceId) => handleSelectVolumetricFace(faceId, true)}
+            onUpdateVolumetricDocument={handleUpdateVolumetricDocument}
+            onEnableVolumetric={handleEnableVolumetric}
+            onDisableVolumetric={handleDisableVolumetric}
+            {...(!isVolumetric ? { onExportGlb: () => handleExportGlb(threeDSettings) } : {})}
           />
           </Suspense>
         ) : null}
@@ -2887,8 +3142,8 @@ export default function App() {
           open={isMobileWorkspace ? mobilePreviewOpen : ws.previewOpen}
           className={isMobileWorkspace ? 'mobile-on-demand' : undefined}
           composite={previewComposite}
-          docWidth={width}
-          docHeight={height}
+          docWidth={surfaceWidth}
+          docHeight={surfaceHeight}
           pan={ws.pan}
           zoom={ws.zoom}
           viewportWidth={viewportSize.width}
@@ -2959,7 +3214,7 @@ export default function App() {
             onEnterTransform={enterTransformMode}
             onSelectAll={handleSelectAllLayerContent}
             onInvert={() => {
-              ws.setSelection((curr) => invertEditorSelection(curr, width, height))
+              ws.setSelection((curr) => invertEditorSelection(curr, surfaceWidth, surfaceHeight))
               ws.notify(translate(uiLocale, 'ctxRail.extra.selInvertedNotify'))
             }}
             onDeselect={() => {
@@ -3262,14 +3517,18 @@ export default function App() {
       </div>
 
       <StatusBarAndPopovers
-        width={width}
-        height={height}
+        width={surfaceWidth}
+        height={surfaceHeight}
         pointerLabel={pointerLabel}
         zoom={ws.zoom}
         canvasRotation={ws.canvasRotation}
         tool={ws.tool}
         status={ws.status}
-        activeLayerName={resolveActiveLayerName(documentModel, snapshot.activeLayerId)}
+        activeLayerName={
+          isVolumetric
+            ? translate(uiLocale, `vol.face.${activeVolumetricFaceId}`)
+            : resolveActiveLayerName(documentModel, snapshot.activeLayerId)
+        }
         zoomMenuOpen={ws.zoomMenuOpen}
         storageQuotaError={storageQuotaError}
         hideFooter={isMobileWorkspace}

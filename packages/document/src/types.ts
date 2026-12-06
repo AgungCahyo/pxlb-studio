@@ -1,6 +1,7 @@
 import type { DocumentEffect } from './effects'
 import type { Id } from './ids'
 import type { PixelBuffer } from './pixel-buffer'
+import type { VolumetricProjectData } from './volumetric'
 
 export type ProjectFormatVersion = 1
 export type PixelRepresentationVersion = 1 | 2
@@ -377,4 +378,5 @@ export interface ProjectDocument {
   readonly stats?: ArtworkStats
   readonly threeD?: Project3DSettings
   readonly effects?: readonly DocumentEffect[]
+  readonly volumetric?: VolumetricProjectData
 }

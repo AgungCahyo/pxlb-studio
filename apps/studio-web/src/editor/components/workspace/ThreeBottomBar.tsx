@@ -45,6 +45,8 @@ export interface ThreeBottomBarProps {
   readonly onTogglePlayingFrames: () => void
   readonly onToggleParts: () => void
   readonly onToggleAdvanced: () => void
+  readonly isVolumetric?: boolean
+  readonly onEnableVolumetric?: () => void
 }
 
 export function ThreeBottomBar({
@@ -72,6 +74,8 @@ export function ThreeBottomBar({
   onTogglePlayingFrames,
   onToggleParts,
   onToggleAdvanced,
+  isVolumetric = false,
+  onEnableVolumetric,
 }: ThreeBottomBarProps) {
   const t = useStudioText()
 
@@ -80,8 +84,9 @@ export function ThreeBottomBar({
 
   return (
     <div className="three-bottom-bar bevel-panel" data-testid="three-control-dock">
-      {/* Row 1: Workflow + Core 3D Form + Single Contextual Parameter */}
-      <div className="three-bottom-row">
+      {/* Row 1: Workflow + Core 3D Form + Single Contextual Parameter (classic single-image 3D only) */}
+      {!isVolumetric ? (
+        <div className="three-bottom-row">
         <div className="three-control-group">
           <span className="three-control-label">{t('three.workflowLabel')}</span>
           <div className="three-segmented three-workflow-bar">
@@ -236,7 +241,8 @@ export function ThreeBottomBar({
             ) : null}
           </div>
         ) : null}
-      </div>
+        </div>
+      ) : null}
 
       {/* Row 2: Material Finish + Essential Toggles + Animation + Progressive Disclosure Triggers */}
       <div className="three-bottom-row three-bottom-row-secondary">
@@ -263,40 +269,42 @@ export function ThreeBottomBar({
           </div>
         </div>
 
-        <div className="three-check-group">
-          {supportsBevel ? (
+        {!isVolumetric ? (
+          <div className="three-check-group">
+            {supportsBevel ? (
+              <label className="three-check-label">
+                <input
+                  type="checkbox"
+                  data-testid="three-bevel-toggle"
+                  checked={threeDSettings.bevel && activeBevel.enabled}
+                  onChange={(e) => onToggleBevel(e.target.checked)}
+                />
+                <span>{t('three.bevel')}</span>
+              </label>
+            ) : null}
+
             <label className="three-check-label">
               <input
                 type="checkbox"
-                data-testid="three-bevel-toggle"
-                checked={threeDSettings.bevel && activeBevel.enabled}
-                onChange={(e) => onToggleBevel(e.target.checked)}
+                data-testid="three-exclude-base-toggle"
+                checked={Boolean(threeDSettings.excludePaperBackground)}
+                onChange={(e) =>
+                  onCommitChange(
+                    {
+                      ...threeDSettings,
+                      excludePaperBackground: e.target.checked,
+                    },
+                    '3D Hide Base',
+                  )
+                }
               />
-              <span>{t('three.bevel')}</span>
+              <span>{t('three.excludeBase')}</span>
             </label>
-          ) : null}
-
-          <label className="three-check-label">
-            <input
-              type="checkbox"
-              data-testid="three-exclude-base-toggle"
-              checked={Boolean(threeDSettings.excludePaperBackground)}
-              onChange={(e) =>
-                onCommitChange(
-                  {
-                    ...threeDSettings,
-                    excludePaperBackground: e.target.checked,
-                  },
-                  '3D Hide Base',
-                )
-              }
-            />
-            <span>{t('three.excludeBase')}</span>
-          </label>
-        </div>
+          </div>
+        ) : null}
 
         <div className="three-bottom-actions">
-          {frameCount > 1 ? (
+          {!isVolumetric && frameCount > 1 ? (
             <div className="three-playback-inline">
               <button
                 type="button"
@@ -316,7 +324,7 @@ export function ThreeBottomBar({
             </div>
           ) : null}
 
-          {workflowMode === 'object' && hasLayers ? (
+          {!isVolumetric && workflowMode === 'object' && hasLayers ? (
             <button
               type="button"
               data-testid="three-roles-toggle"
@@ -326,6 +334,18 @@ export function ThreeBottomBar({
             >
               <Icon name="tiles" />
               <span>{t('three.rolesToggle')}</span>
+            </button>
+          ) : null}
+
+          {!isVolumetric && onEnableVolumetric ? (
+            <button
+              type="button"
+              data-testid="three-enable-volumetric-btn"
+              className="mini-button"
+              onClick={onEnableVolumetric}
+            >
+              <Icon name="tiles" />
+              <span>{t('vol.modeLabel')}</span>
             </button>
           ) : null}
 

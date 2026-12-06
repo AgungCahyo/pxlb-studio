@@ -17,7 +17,9 @@ import type {
   ThreeDMaterialFinish,
   ThreeDSurfaceMode,
   ThreeDWorkflowMode,
+  VolumetricFaceId,
 } from '@pxlb/document'
+import { meshVoxelModelGreedy } from '@pxlb/volumetric'
 import { Icon } from '../../icons'
 import { useStudioText } from '../../localeContext'
 import { getAllLayerIdsBottomToTop } from '../../model'
@@ -43,6 +45,11 @@ import {
   resolveEffectiveGenerator,
   syncSettingsWithGenerator,
 } from '../../three/settings'
+import { rayNormalToVolumetricFaceId } from '../../volumetric/faceCanvasBridge'
+import {
+  buildThreeGroupFromDualPass,
+  disposeVolumetricThreeGroup,
+} from '../../volumetric/volumetricMeshAdapter'
 import { ThreeBottomBar } from './ThreeBottomBar'
 import { ThreeSidePanel, type LayerRolePatch } from './ThreeSidePanel'
 
@@ -60,6 +67,11 @@ export interface ThreeCanvasViewportProps {
     options?: { readonly commit?: boolean; readonly label?: string },
   ) => void
   readonly onExportGlb?: () => Promise<void> | void
+  readonly activeVolumetricFaceId?: VolumetricFaceId
+  readonly onSelectVolumetricFace?: (faceId: VolumetricFaceId) => void
+  readonly onUpdateVolumetricDocument?: (nextDoc: ProjectDocument, label: string) => void
+  readonly onEnableVolumetric?: () => void
+  readonly onDisableVolumetric?: () => void
 }
 
 function detectSoftwareWebGL(): { readonly supported: boolean; readonly isSoftware: boolean } {
@@ -89,16 +101,28 @@ function detectSoftwareWebGL(): { readonly supported: boolean; readonly isSoftwa
   }
 }
 
-type CameraPreset = 'hero' | 'front' | 'side' | 'back' | 'top'
+type CameraPreset = 'hero' | 'front' | 'back' | 'right' | 'left' | 'side' | 'top' | 'bottom'
 
 const CAMERA_PRESETS: readonly CameraPreset[] = ['hero', 'front', 'side', 'back', 'top']
+const VOLUMETRIC_CAMERA_PRESETS: readonly CameraPreset[] = [
+  'hero',
+  'front',
+  'back',
+  'right',
+  'left',
+  'top',
+  'bottom',
+]
 
 const CAMERA_PRESET_DIRS: Record<CameraPreset, THREE.Vector3> = {
   hero: new THREE.Vector3(0.58, 0.36, 0.73).normalize(),
   front: new THREE.Vector3(0.0, 0.05, 1.0).normalize(),
   side: new THREE.Vector3(0.95, 0.22, 0.22).normalize(),
+  right: new THREE.Vector3(1.0, 0.04, 0.0).normalize(),
+  left: new THREE.Vector3(-1.0, 0.04, 0.0).normalize(),
   back: new THREE.Vector3(0.0, 0.08, -1.0).normalize(),
   top: new THREE.Vector3(0.0, 0.96, 0.28).normalize(),
+  bottom: new THREE.Vector3(0.0, -0.96, 0.28).normalize(),
 }
 
 const KEY_LIGHT_OFFSET = new THREE.Vector3(-3.6, 6.2, 4.2)
@@ -109,6 +133,16 @@ const _scratchBox = new THREE.Box3()
 const _scratchCenter = new THREE.Vector3()
 const _scratchSize = new THREE.Vector3()
 const _scratchSphere = new THREE.Sphere()
+const _raycaster = new THREE.Raycaster()
+const _pointerNdc = new THREE.Vector2()
+
+function disposeSceneModelGroup(group: THREE.Group): void {
+  if (group.name === 'VolumetricVoxelModel' || group.name === 'VolumetricChunkedModel') {
+    disposeVolumetricThreeGroup(group)
+    return
+  }
+  disposeObject3D(group)
+}
 
 interface BoundsSnapshot {
   center: THREE.Vector3
@@ -150,17 +184,27 @@ export function ThreeCanvasViewport({
   symmetryAxisX = null,
   onChangeThreeDSettings,
   onExportGlb,
+  activeVolumetricFaceId = 'front',
+  onSelectVolumetricFace,
+  onUpdateVolumetricDocument,
+  onEnableVolumetric,
+  onDisableVolumetric,
 }: ThreeCanvasViewportProps) {
   const t = useStudioText()
   const stageRef = useRef<HTMLDivElement | null>(null)
+  const volumetricData = documentModel.volumetric
+  const isVolumetric = volumetricData !== undefined
 
   const [wireframe, setWireframe] = useState(false)
   const [autoRotate, setAutoRotate] = useState(false)
   const [showGrid, setShowGrid] = useState(true)
+  const [showAxes, setShowAxes] = useState(isVolumetric)
+  const [modelVisible, setModelVisible] = useState(true)
+  const [modelYawQuarterTurns, setModelYawQuarterTurns] = useState(0)
   const [cameraMode, setCameraMode] = useState<'perspective' | 'orthographic'>('perspective')
   const [cameraPreset, setCameraPreset] = useState<CameraPreset>('hero')
   const [sidePanelOpen, setSidePanelOpen] = useState<boolean>(
-    () => (threeDSettings.workflow ?? 'object') === 'character',
+    () => isVolumetric || (threeDSettings.workflow ?? 'object') === 'character',
   )
   const [advancedTechOpen, setAdvancedTechOpen] = useState(false)
   const [rolesOpen, setRolesOpen] = useState(false)
@@ -192,6 +236,17 @@ export function ThreeCanvasViewport({
     metalness: threeDSettings.metalness,
     wireframe,
   }
+
+  const isVolumetricRef = useRef(isVolumetric)
+  isVolumetricRef.current = isVolumetric
+  const showAxesRef = useRef(showAxes)
+  showAxesRef.current = showAxes
+  const modelVisibleRef = useRef(modelVisible)
+  modelVisibleRef.current = modelVisible
+  const modelYawQuarterTurnsRef = useRef(modelYawQuarterTurns)
+  modelYawQuarterTurnsRef.current = modelYawQuarterTurns
+  const onSelectVolumetricFaceRef = useRef(onSelectVolumetricFace)
+  onSelectVolumetricFaceRef.current = onSelectVolumetricFace
 
   const commitChange = useCallback(
     (next: Project3DSettings, label = '3D Settings') => {
@@ -232,6 +287,7 @@ export function ThreeCanvasViewport({
   const shadowFloorRef = useRef<THREE.Mesh | null>(null)
   const contactShadowRef = useRef<THREE.Mesh | null>(null)
   const gridHelperRef = useRef<THREE.GridHelper | null>(null)
+  const axesHelperRef = useRef<THREE.AxesHelper | null>(null)
 
   const isSoftwareRef = useRef(false)
   const autoRotateRef = useRef(autoRotate)
@@ -594,6 +650,11 @@ export function ThreeCanvasViewport({
     scene.add(gridHelper)
     gridHelperRef.current = gridHelper
 
+    const axesHelper = new THREE.AxesHelper(2.6)
+    axesHelper.visible = showAxesRef.current && isVolumetricRef.current
+    scene.add(axesHelper)
+    axesHelperRef.current = axesHelper
+
     const persp = new THREE.PerspectiveCamera(40, aspect, 0.1, 120)
     persp.position.set(2.35, 1.45, 5.4)
     perspCameraRef.current = persp
@@ -630,6 +691,45 @@ export function ThreeCanvasViewport({
     }
     controls.addEventListener('start', onControlsStart)
     controls.addEventListener('change', onControlsChange)
+
+    let pointerDownX = 0
+    let pointerDownY = 0
+    let pointerDownButton = -1
+    const onStagePointerDown = (e: PointerEvent) => {
+      pointerDownX = e.clientX
+      pointerDownY = e.clientY
+      pointerDownButton = e.button
+    }
+    const onStagePointerUp = (e: PointerEvent) => {
+      if (pointerDownButton !== 0) return
+      pointerDownButton = -1
+      if (Math.hypot(e.clientX - pointerDownX, e.clientY - pointerDownY) > 5) return
+      if (
+        !isVolumetricRef.current ||
+        !onSelectVolumetricFaceRef.current ||
+        !modelGroupRef.current ||
+        !modelVisibleRef.current ||
+        !activeCameraRef.current
+      ) {
+        return
+      }
+      const rect = renderer.domElement.getBoundingClientRect()
+      if (rect.width <= 0 || rect.height <= 0) return
+      _pointerNdc.set(
+        ((e.clientX - rect.left) / rect.width) * 2 - 1,
+        -((e.clientY - rect.top) / rect.height) * 2 + 1,
+      )
+      _raycaster.setFromCamera(_pointerNdc, activeCameraRef.current)
+      const hits = _raycaster.intersectObjects(modelGroupRef.current.children, true)
+      const firstHit = hits.find((h) => h.face?.normal)
+      if (!firstHit?.face?.normal) return
+      const pickedFace = rayNormalToVolumetricFaceId(firstHit.face.normal)
+      if (pickedFace) {
+        onSelectVolumetricFaceRef.current(pickedFace)
+      }
+    }
+    renderer.domElement.addEventListener('pointerdown', onStagePointerDown)
+    renderer.domElement.addEventListener('pointerup', onStagePointerUp)
 
     const onContextLost = (e: Event) => {
       e.preventDefault()
@@ -679,13 +779,15 @@ export function ThreeCanvasViewport({
       window.removeEventListener('resize', updateSize)
       controls.removeEventListener('start', onControlsStart)
       controls.removeEventListener('change', onControlsChange)
+      renderer.domElement.removeEventListener('pointerdown', onStagePointerDown)
+      renderer.domElement.removeEventListener('pointerup', onStagePointerUp)
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost)
       renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored)
       controls.dispose()
 
       if (modelGroupRef.current) {
         scene.remove(modelGroupRef.current)
-        disposeObject3D(modelGroupRef.current)
+        disposeSceneModelGroup(modelGroupRef.current)
         modelGroupRef.current = null
       }
       floorGeo.dispose()
@@ -696,6 +798,13 @@ export function ThreeCanvasViewport({
       gridHelper.geometry.dispose()
       for (const gm of gridMaterials) {
         gm.dispose()
+      }
+      axesHelper.geometry.dispose()
+      const axesMats = Array.isArray(axesHelper.material)
+        ? axesHelper.material
+        : [axesHelper.material]
+      for (const am of axesMats) {
+        am.dispose()
       }
       envTarget?.dispose()
       roomEnv?.dispose()
@@ -716,6 +825,7 @@ export function ThreeCanvasViewport({
       shadowFloorRef.current = null
       contactShadowRef.current = null
       gridHelperRef.current = null
+      axesHelperRef.current = null
       hasFramedOnceRef.current = false
     }
   }, [requestRender, webglGeneration])
@@ -766,6 +876,46 @@ export function ThreeCanvasViewport({
     requestRender()
   }, [showGrid, requestRender])
 
+  // Sync 3D axes helper visibility
+  useEffect(() => {
+    const axes = axesHelperRef.current
+    if (!axes) return
+    axes.visible = showAxes && isVolumetric
+    requestRender()
+  }, [showAxes, isVolumetric, requestRender])
+
+  // Sync model visibility & 90-degree yaw rotation
+  useEffect(() => {
+    const group = modelGroupRef.current
+    if (!group) return
+    group.visible = modelVisible
+    group.rotation.y = (modelYawQuarterTurns * Math.PI) / 2
+    requestRender()
+  }, [modelVisible, modelYawQuarterTurns, requestRender])
+
+  // Open volumetric controls automatically when toggling into/out of 6-view volumetric mode
+  const prevIsVolumetricRef = useRef(isVolumetric)
+  useEffect(() => {
+    if (prevIsVolumetricRef.current === isVolumetric) return
+    prevIsVolumetricRef.current = isVolumetric
+    hasFramedOnceRef.current = false
+    userHasOrbitedRef.current = false
+    if (isVolumetric) {
+      setSidePanelOpen(true)
+      setShowAxes(true)
+      setModelVisible(true)
+      setModelYawQuarterTurns(0)
+    } else {
+      setShowAxes(false)
+      setModelVisible(true)
+      setModelYawQuarterTurns(0)
+      if (!['hero', 'front', 'side', 'back', 'top'].includes(cameraPresetRef.current)) {
+        cameraPresetRef.current = 'hero'
+        setCameraPreset('hero')
+      }
+    }
+  }, [isVolumetric])
+
   // Fast material-only updates (finish, roughness, metalness, wireframe) without rebuilding geometry
   useEffect(() => {
     const group = modelGroupRef.current
@@ -786,8 +936,144 @@ export function ThreeCanvasViewport({
     requestRender()
   }, [threeDSettings.roughness, threeDSettings.metalness, wireframe, requestRender])
 
-  // Rebuild 3D geometry live via background Web Worker whenever pixels, frame, or geometry settings change
+  // Rebuild 3D geometry live (greedy volumetric mesh or classic worker single-image 3D)
   useEffect(() => {
+    const applyBuiltModelToScene = (
+      nextModel: THREE.Group,
+      nextStats: ThreeGeometryStats,
+    ) => {
+      nextModel.visible = modelVisibleRef.current
+      nextModel.rotation.y = (modelYawQuarterTurnsRef.current * Math.PI) / 2
+      setStats(nextStats)
+
+      const scene = sceneRef.current
+      if (!scene) {
+        disposeSceneModelGroup(nextModel)
+        return
+      }
+
+      if (modelGroupRef.current) {
+        scene.remove(modelGroupRef.current)
+        disposeSceneModelGroup(modelGroupRef.current)
+      }
+
+      scene.add(nextModel)
+      modelGroupRef.current = nextModel
+
+      _scratchBox.setFromObject(nextModel)
+      const hasGeometry = !_scratchBox.isEmpty() && nextStats.triangleCount > 0
+
+      if (contactShadowRef.current) {
+        contactShadowRef.current.visible = hasGeometry
+      }
+      if (shadowFloorRef.current) {
+        shadowFloorRef.current.visible = hasGeometry
+      }
+
+      if (hasGeometry) {
+        _scratchBox.getCenter(_scratchCenter)
+        _scratchBox.getSize(_scratchSize)
+        _scratchBox.getBoundingSphere(_scratchSphere)
+        const nextRadius = Math.max(0.35, _scratchSphere.radius)
+        const prevBounds = boundsRef.current
+        const centerShift = prevBounds.center.distanceTo(_scratchCenter)
+        const radiusRatioDiff =
+          Math.abs(prevBounds.radius - nextRadius) / Math.max(0.35, prevBounds.radius)
+
+        prevBounds.center.copy(_scratchCenter)
+        prevBounds.size.copy(_scratchSize)
+        prevBounds.minY = _scratchBox.min.y
+        prevBounds.radius = nextRadius
+
+        if (keyLightRef.current) {
+          keyLightRef.current.position.copy(_scratchCenter).add(KEY_LIGHT_OFFSET)
+          keyLightRef.current.target.position.copy(_scratchCenter)
+          keyLightRef.current.target.updateMatrixWorld()
+        }
+        if (fillLightRef.current) {
+          fillLightRef.current.position.copy(_scratchCenter).add(FILL_LIGHT_OFFSET)
+        }
+        if (rimLightRef.current) {
+          rimLightRef.current.position.copy(_scratchCenter).add(RIM_LIGHT_OFFSET)
+        }
+
+        const groundY = _scratchBox.min.y - 0.03
+        if (shadowFloorRef.current) {
+          shadowFloorRef.current.position.set(_scratchCenter.x, groundY + 0.004, _scratchCenter.z)
+        }
+        if (contactShadowRef.current) {
+          contactShadowRef.current.position.set(_scratchCenter.x, groundY, _scratchCenter.z)
+          contactShadowRef.current.scale.set(
+            Math.max(1.2, _scratchSize.x * 1.48),
+            Math.max(1.2, _scratchSize.z * 1.48 + 0.55),
+            1,
+          )
+        }
+        if (gridHelperRef.current) {
+          gridHelperRef.current.position.set(_scratchCenter.x, groundY - 0.008, _scratchCenter.z)
+        }
+
+        if (
+          !hasFramedOnceRef.current ||
+          (!userHasOrbitedRef.current && (centerShift > 0.25 || radiusRatioDiff > 0.2))
+        ) {
+          hasFramedOnceRef.current = true
+          applyCameraPreset(cameraPresetRef.current, true)
+        }
+      }
+
+      requestRender()
+    }
+
+    if (documentModel.volumetric) {
+      const vol = documentModel.volumetric
+      const latestMat = latestMaterialRef.current
+      if (!vol.voxelModel) {
+        const emptyGroup = new THREE.Group()
+        emptyGroup.name = 'VolumetricVoxelModel'
+        applyBuiltModelToScene(emptyGroup, {
+          meshCount: 0,
+          vertexCount: 0,
+          triangleCount: 0,
+          solidPixelCount: 0,
+          distinctColorCount: 0,
+        })
+        return
+      }
+      const maxDim = Math.max(
+        vol.dimensions.width,
+        vol.dimensions.height,
+        vol.dimensions.depth,
+        1,
+      )
+      const voxelScale = 4 / maxDim
+      const meshResult = meshVoxelModelGreedy(vol.voxelModel, {
+        voxelScale,
+        colorMode: 'vertex',
+        pivotMode: 'center',
+      })
+      const nextModel = buildThreeGroupFromDualPass(meshResult, {
+        roughness: latestMat.roughness,
+        metalness: latestMat.metalness,
+        wireframe: latestMat.wireframe,
+      })
+      const voxelCount = Object.values(vol.voxelModel.chunks).reduce(
+        (sum, chunk) => sum + chunk.nonEmptyCount,
+        0,
+      )
+      const opaqueVerts = meshResult.opaque?.vertexCount ?? 0
+      const transVerts = meshResult.translucent?.vertexCount ?? 0
+      const nextStats: ThreeGeometryStats = {
+        meshCount: nextModel.children.length,
+        vertexCount: opaqueVerts + transVerts,
+        triangleCount: meshResult.stats.totalTriangleCount,
+        solidPixelCount: voxelCount,
+        distinctColorCount: meshResult.stats.uniqueColorCount,
+      }
+      applyBuiltModelToScene(nextModel, nextStats)
+      return
+    }
+
     const signal = { cancelled: false }
     const compositeOverride =
       previewFrameId === documentModel.activeFrameId ? composite : undefined
@@ -808,7 +1094,7 @@ export function ThreeCanvasViewport({
       .then((built) => {
         if (!built) return
         if (signal.cancelled) {
-          disposeObject3D(built.group)
+          disposeSceneModelGroup(built.group)
           return
         }
         const nextModel = built.group
@@ -827,85 +1113,7 @@ export function ThreeCanvasViewport({
         })
 
         const nextStats = inspectModelGeometryStats(nextModel, built.compositePixels)
-        setStats(nextStats)
-
-        const scene = sceneRef.current
-        if (!scene) {
-          disposeObject3D(nextModel)
-          return
-        }
-
-        if (modelGroupRef.current) {
-          scene.remove(modelGroupRef.current)
-          disposeObject3D(modelGroupRef.current)
-        }
-
-        scene.add(nextModel)
-        modelGroupRef.current = nextModel
-
-        _scratchBox.setFromObject(nextModel)
-        const hasGeometry = !_scratchBox.isEmpty() && nextStats.triangleCount > 0
-
-        if (contactShadowRef.current) {
-          contactShadowRef.current.visible = hasGeometry
-        }
-        if (shadowFloorRef.current) {
-          shadowFloorRef.current.visible = hasGeometry
-        }
-
-        if (hasGeometry) {
-          _scratchBox.getCenter(_scratchCenter)
-          _scratchBox.getSize(_scratchSize)
-          _scratchBox.getBoundingSphere(_scratchSphere)
-          const nextRadius = Math.max(0.35, _scratchSphere.radius)
-          const prevBounds = boundsRef.current
-          const centerShift = prevBounds.center.distanceTo(_scratchCenter)
-          const radiusRatioDiff =
-            Math.abs(prevBounds.radius - nextRadius) / Math.max(0.35, prevBounds.radius)
-
-          prevBounds.center.copy(_scratchCenter)
-          prevBounds.size.copy(_scratchSize)
-          prevBounds.minY = _scratchBox.min.y
-          prevBounds.radius = nextRadius
-
-          if (keyLightRef.current) {
-            keyLightRef.current.position.copy(_scratchCenter).add(KEY_LIGHT_OFFSET)
-            keyLightRef.current.target.position.copy(_scratchCenter)
-            keyLightRef.current.target.updateMatrixWorld()
-          }
-          if (fillLightRef.current) {
-            fillLightRef.current.position.copy(_scratchCenter).add(FILL_LIGHT_OFFSET)
-          }
-          if (rimLightRef.current) {
-            rimLightRef.current.position.copy(_scratchCenter).add(RIM_LIGHT_OFFSET)
-          }
-
-          const groundY = _scratchBox.min.y - 0.03
-          if (shadowFloorRef.current) {
-            shadowFloorRef.current.position.set(_scratchCenter.x, groundY + 0.004, _scratchCenter.z)
-          }
-          if (contactShadowRef.current) {
-            contactShadowRef.current.position.set(_scratchCenter.x, groundY, _scratchCenter.z)
-            contactShadowRef.current.scale.set(
-              Math.max(1.2, _scratchSize.x * 1.48),
-              Math.max(1.2, _scratchSize.z * 1.48 + 0.55),
-              1,
-            )
-          }
-          if (gridHelperRef.current) {
-            gridHelperRef.current.position.set(_scratchCenter.x, groundY - 0.008, _scratchCenter.z)
-          }
-
-          if (
-            !hasFramedOnceRef.current ||
-            (!userHasOrbitedRef.current && (centerShift > 0.25 || radiusRatioDiff > 0.2))
-          ) {
-            hasFramedOnceRef.current = true
-            applyCameraPreset(cameraPresetRef.current, true)
-          }
-        }
-
-        requestRender()
+        applyBuiltModelToScene(nextModel, nextStats)
       })
       .catch((err) => {
         if (!signal.cancelled) {
@@ -956,8 +1164,34 @@ export function ThreeCanvasViewport({
     if (isExporting) return
     try {
       setIsExporting(true)
+      const vol = documentModel.volumetric
+      const voxelModel = vol?.voxelModel ?? null
       if (onExportGlb) {
         await onExportGlb()
+      } else if (vol && voxelModel) {
+        const maxDim = Math.max(
+          vol.dimensions.width,
+          vol.dimensions.height,
+          vol.dimensions.depth,
+          1,
+        )
+        const meshResult = meshVoxelModelGreedy(voxelModel, {
+          voxelScale: 4 / maxDim,
+          colorMode: 'palette-texture',
+          pivotMode: 'center',
+        })
+        const exportGroup = buildThreeGroupFromDualPass(meshResult, {
+          roughness: threeDSettings.roughness,
+          metalness: threeDSettings.metalness,
+          wireframe: false,
+        })
+        try {
+          const { exportGroupToGlb } = await import('../../three/export3d')
+          const blob = await exportGroupToGlb(exportGroup)
+          downloadBlob(blob, exportFilename(title, 'glb', '-volumetric'))
+        } finally {
+          disposeVolumetricThreeGroup(exportGroup)
+        }
       } else {
         const { exportDocumentToGlb } = await import('../../three/export3d')
         const blob = await exportDocumentToGlb(
@@ -1463,22 +1697,30 @@ export function ThreeCanvasViewport({
             </div>
           ) : stats.triangleCount === 0 ? (
             <div className="three-overlay-message bevel-panel" data-testid="three-empty-hint">
-              <p>{t('three.emptyCanvas')}</p>
+              <p>{isVolumetric ? t('vol.emptyHint') : t('three.emptyCanvas')}</p>
             </div>
           ) : null}
 
           <div className="three-top-overlay">
             <div className="three-top-left-cluster">
               <span className="three-stats-readout tabular" data-testid="three-preview-stats">
-                {t('three.statsSummary', {
-                  w: width,
-                  h: height,
-                  tris: stats.triangleCount,
-                })}
+                {isVolumetric && volumetricData
+                  ? t('vol.statsSummary', {
+                      w: volumetricData.dimensions.width,
+                      h: volumetricData.dimensions.height,
+                      d: volumetricData.dimensions.depth,
+                      voxels: stats.solidPixelCount,
+                      tris: stats.triangleCount,
+                    })
+                  : t('three.statsSummary', {
+                      w: width,
+                      h: height,
+                      tris: stats.triangleCount,
+                    })}
               </span>
 
               <div className="three-segmented three-angle-bar" aria-label={t('three.angleLabel')}>
-                {CAMERA_PRESETS.map((preset) => (
+                {(isVolumetric ? VOLUMETRIC_CAMERA_PRESETS : CAMERA_PRESETS).map((preset) => (
                   <button
                     key={preset}
                     type="button"
@@ -1492,9 +1734,15 @@ export function ThreeCanvasViewport({
                         ? t('three.angle.front')
                         : preset === 'side'
                           ? t('three.angle.side')
-                          : preset === 'back'
-                            ? t('three.angle.back')
-                            : t('three.angle.top')}
+                          : preset === 'right'
+                            ? t('vol.angle.right')
+                            : preset === 'left'
+                              ? t('vol.angle.left')
+                              : preset === 'back'
+                                ? t('three.angle.back')
+                                : preset === 'bottom'
+                                  ? t('vol.angle.bottom')
+                                  : t('three.angle.top')}
                   </button>
                 ))}
               </div>
@@ -1544,6 +1792,42 @@ export function ThreeCanvasViewport({
                 <Icon name="grid" />
                 <span className="three-btn-label-hide-sm">{t('three.grid')}</span>
               </button>
+              {isVolumetric ? (
+                <>
+                  <button
+                    type="button"
+                    className={`mini-button ${showAxes ? 'active' : ''}`}
+                    data-testid="three-axes-toggle"
+                    title={t('vol.axes')}
+                    aria-label={t('vol.axes')}
+                    onClick={() => setShowAxes((v) => !v)}
+                  >
+                    <span className="three-btn-label-hide-sm">{t('vol.axes')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`mini-button ${modelVisible ? 'active' : ''}`}
+                    data-testid="three-model-visible-toggle"
+                    title={t('vol.modelVisible')}
+                    aria-label={t('vol.modelVisible')}
+                    onClick={() => setModelVisible((v) => !v)}
+                  >
+                    <Icon name={modelVisible ? 'eye' : 'eye-off'} />
+                    <span className="three-btn-label-hide-sm">{t('vol.modelVisible')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="mini-button"
+                    data-testid="three-rotate-model-btn"
+                    title={t('vol.rotateModel90')}
+                    aria-label={t('vol.rotateModel90')}
+                    onClick={() => setModelYawQuarterTurns((q) => (q + 1) % 4)}
+                  >
+                    <Icon name="rotate-cw" />
+                    <span className="three-btn-label-hide-sm">{t('vol.rotateModel90')}</span>
+                  </button>
+                </>
+              ) : null}
               <button
                 type="button"
                 className="mini-button button-accent"
@@ -1564,7 +1848,9 @@ export function ThreeCanvasViewport({
                 onClick={() => setSidePanelOpen((v) => !v)}
               >
                 <Icon name="sliders" />
-                <span className="three-btn-label-hide-sm">{t('three.togglePanel')}</span>
+                <span className="three-btn-label-hide-sm">
+                  {isVolumetric ? `${t('three.togglePanel')} (${activeVolumetricFaceId})` : t('three.togglePanel')}
+                </span>
               </button>
             </div>
           </div>
@@ -1624,6 +1910,10 @@ export function ThreeCanvasViewport({
             onUpdateLayerRoleConfig={updateLayerRoleConfig}
             onAutoDetectParts={handleAutoDetectParts}
             onResetRoles={handleResetRoles}
+            documentModel={documentModel}
+            onUpdateVolumetricDocument={onUpdateVolumetricDocument}
+            onEnableVolumetric={onEnableVolumetric}
+            onDisableVolumetric={onDisableVolumetric}
           />
         ) : null}
       </div>
@@ -1655,6 +1945,8 @@ export function ThreeCanvasViewport({
         onTogglePlayingFrames={() => setPlayingFrames((v) => !v)}
         onToggleParts={handleToggleParts}
         onToggleAdvanced={handleToggleAdvanced}
+        isVolumetric={isVolumetric}
+        onEnableVolumetric={onEnableVolumetric}
       />
     </section>
   )

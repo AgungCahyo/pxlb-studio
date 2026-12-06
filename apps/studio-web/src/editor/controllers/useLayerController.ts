@@ -132,6 +132,10 @@ export interface UseLayerControllerParams {
   readonly refLayerInputRef: RefObject<HTMLInputElement | null>
   readonly findActiveCel: (current: EditorSnapshot) => Cel | null
   readonly commitDocument: (next: EditorSnapshot | ProjectDocument, label: string) => void
+  readonly surfaceHistoryRef?: MutableRefObject<EditorHistory>
+  readonly surfaceWidth?: number
+  readonly surfaceHeight?: number
+  readonly commitSurfaceDocument?: (next: EditorSnapshot | ProjectDocument, label: string) => void
   readonly setTilesetOpen: Dispatch<SetStateAction<boolean>>
   readonly notify: (message: string) => void
   readonly setStatus: Dispatch<SetStateAction<string>>
@@ -158,6 +162,10 @@ export function useLayerController({
   refLayerInputRef,
   findActiveCel,
   commitDocument,
+  surfaceHistoryRef,
+  surfaceWidth,
+  surfaceHeight,
+  commitSurfaceDocument,
   setTilesetOpen,
   notify,
   setStatus,
@@ -736,12 +744,17 @@ export function useLayerController({
     )
   }
 
+  const activeSurfaceHistoryRef = surfaceHistoryRef ?? historyRef
+  const activeSurfaceWidth = surfaceWidth ?? width
+  const activeSurfaceHeight = surfaceHeight ?? height
+  const activeSurfaceCommit = commitSurfaceDocument ?? commitDocument
+
   function applyCelOperation(
     label: string,
     fn: (working: WorkingPixelBuffer, doc: ProjectDocument) => void,
     options?: { readonly clearOffCanvas?: boolean },
   ): void {
-    const current = historyRef.current.present
+    const current = activeSurfaceHistoryRef.current.present
     if (isLayerEffectivelyLocked(current.document, current.activeLayerId)) {
       setStatus(translateActive('msg.layerLocked'))
       return
@@ -750,7 +763,7 @@ export function useLayerController({
     if (cel === null || (cel.buffer.kind !== 'indexed8' && cel.buffer.kind !== 'rgba8')) return
     const { working, preservedOffCanvas } = materializeCelForCanvasEdit(current.document, cel)
     fn(working, current.document)
-    commitDocument(
+    activeSurfaceCommit(
       syncLinkedCelBuffer(current.document, cel.id, commitWorkingBuffer(working), {
         offsetX: 0,
         offsetY: 0,
@@ -761,7 +774,7 @@ export function useLayerController({
   }
 
   function handleApplyOutline(): void {
-    const current = historyRef.current.present
+    const current = activeSurfaceHistoryRef.current.present
     if (isLayerEffectivelyLocked(current.document, current.activeLayerId)) {
       setStatus(translateActive('msg.layerLocked'))
       return
@@ -772,8 +785,8 @@ export function useLayerController({
       const { working, preservedOffCanvas } = materializeCelForCanvasEdit(current.document, cel)
       const changed = applyRgbaOutlineToWorking(
         working,
-        width,
-        height,
+        activeSurfaceWidth,
+        activeSurfaceHeight,
         hexToRgb(activeColor),
         activeAlpha,
       )
@@ -781,7 +794,7 @@ export function useLayerController({
         notify(translateActive('msg.noPixelsToOutline'))
         return
       }
-      commitDocument(
+      activeSurfaceCommit(
         syncLinkedCelBuffer(current.document, cel.id, commitWorkingBuffer(working), {
           offsetX: 0,
           offsetY: 0,
@@ -800,8 +813,8 @@ export function useLayerController({
     const { working, preservedOffCanvas } = materializeCelForCanvasEdit(res.document, cel)
     const changed = applyOutlineToWorking(
       working,
-      width,
-      height,
+      activeSurfaceWidth,
+      activeSurfaceHeight,
       res.index,
       res.document.palette,
     )
@@ -809,7 +822,7 @@ export function useLayerController({
       notify(translateActive('msg.noPixelsToOutline'))
       return
     }
-    commitDocument(
+    activeSurfaceCommit(
       syncLinkedCelBuffer(res.document, cel.id, commitWorkingBuffer(working), {
         offsetX: 0,
         offsetY: 0,
@@ -820,7 +833,7 @@ export function useLayerController({
   }
 
   function handleColorReplace(): void {
-    const current = historyRef.current.present
+    const current = activeSurfaceHistoryRef.current.present
     if (isLayerEffectivelyLocked(current.document, current.activeLayerId)) {
       setStatus(translateActive('msg.layerLocked'))
       return
@@ -834,8 +847,8 @@ export function useLayerController({
       const { working, preservedOffCanvas } = materializeCelForCanvasEdit(current.document, cel)
       const changed = replaceRgbaColorInWorking(
         working,
-        width,
-        height,
+        activeSurfaceWidth,
+        activeSurfaceHeight,
         fromRgb,
         toRgb,
         activeAlpha,
@@ -844,7 +857,7 @@ export function useLayerController({
         notify(translateActive('msg.noHexPixels', { hex: previousColor.toUpperCase() }))
         return
       }
-      commitDocument(
+      activeSurfaceCommit(
         syncLinkedCelBuffer(current.document, cel.id, commitWorkingBuffer(working), {
           offsetX: 0,
           offsetY: 0,
@@ -862,8 +875,8 @@ export function useLayerController({
     const replaced = replaceIndexedHexColorInWorking(
       current.document,
       working,
-      width,
-      height,
+      activeSurfaceWidth,
+      activeSurfaceHeight,
       minPaletteIndex,
       previousColor,
       activeColor,
@@ -873,7 +886,7 @@ export function useLayerController({
       notify(translateActive('msg.noHexPixels', { hex: previousColor.toUpperCase() }))
       return
     }
-    commitDocument(
+    activeSurfaceCommit(
       syncLinkedCelBuffer(replaced.document, cel.id, commitWorkingBuffer(working), {
         offsetX: 0,
         offsetY: 0,

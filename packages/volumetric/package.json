@@ -1,0 +1,15 @@
+{
+  "name": "@pxlb/volumetric",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Pure six-view volumetric 3D coordinate, document, reconstruction, meshing, and serialization engine for PXLB Studio",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "types": "./src/index.ts",
+  "dependencies": {
+    "@pxlb/document": "0.0.0",
+    "@pxlb/engine": "0.0.0"
+  }
+}

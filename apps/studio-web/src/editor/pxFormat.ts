@@ -27,6 +27,10 @@ import {
   type TilesetAsset,
   type TilesetTile,
 } from '@pxlb/document'
+import {
+  decodeVolumetricBinary,
+  encodeVolumetricBinary,
+} from '@pxlb/volumetric'
 import { importedCanvasEdge } from './canvasLimits'
 import { hexToRgb, rgbToHex } from './model'
 import { clampPaletteColumns, syncPaletteLayoutSlots } from './palettePlacement'
@@ -1315,6 +1319,15 @@ export function encodePxBinary(doc: ProjectDocument): Uint8Array {
     w.writeBytes(exBytes)
   }
 
+  // Optional PXLB extension preserving six-view volumetric 3D pipeline data
+  if (doc.volumetric !== undefined) {
+    const rawVolBytes = encodeVolumetricBinary(doc.volumetric)
+    const compressedVolBytes = zlibCompress(rawVolBytes)
+    w.writeBytes(textEncoder.encode('PXVL'))
+    w.writeU32(compressedVolBytes.length)
+    w.writeBytes(compressedVolBytes)
+  }
+
   const body = w.toUint8Array()
   const artworkContentSize = docIdBytes.length + 8 + body.length
   const totalSize = 64 + artworkContentSize
@@ -1792,6 +1805,7 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
   let parsedGuides: Guide[] = []
   let parsedTextObjects: Record<Id, TextObject> = {}
   let parsedThreeD: Project3DSettings | undefined
+  let parsedVolumetricBytes: Uint8Array | undefined
 
   if (r.remaining >= 16) {
     // Stats (16 byte header + body)
@@ -1881,10 +1895,10 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
           const magic = r.readDumbString(4)
           const extLen = r.readU32(0)
           if (extLen <= 0 || r.remaining < extLen) break
-          const rawExt = textDecoder.decode(r.readBytes(extLen))
+          const rawBytes = r.readBytes(extLen)
           if (magic === 'PXPL') {
             try {
-              const parsedExt = JSON.parse(rawExt) as {
+              const parsedExt = JSON.parse(textDecoder.decode(rawBytes)) as {
                 columns?: number
                 layoutSlots?: (string | null)[]
               }
@@ -1903,7 +1917,7 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
             }
           } else if (magic === 'PXFX') {
             try {
-              const parsed = normalizeDocumentEffects(JSON.parse(rawExt))
+              const parsed = normalizeDocumentEffects(JSON.parse(textDecoder.decode(rawBytes)))
               if (parsed.length > 0) {
                 parsedEffects = parsed
               }
@@ -1912,7 +1926,7 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
             }
           } else if (magic === 'PXEX') {
             try {
-              const parsedEx = JSON.parse(rawExt) as {
+              const parsedEx = JSON.parse(textDecoder.decode(rawBytes)) as {
                 guides?: Guide[]
                 textObjects?: Record<Id, TextObject>
                 threeD?: unknown
@@ -1935,6 +1949,12 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
               }
             } catch {
               // Ignore malformed extension
+            }
+          } else if (magic === 'PXVL') {
+            try {
+              parsedVolumetricBytes = zlibDecompress(rawBytes)
+            } catch {
+              // Ignore malformed volumetric extension
             }
           } else {
             break
@@ -2220,6 +2240,10 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
   const now = new Date().toISOString()
   const title = filenameHint.replace(/\.(px|pxlb\.json|json)$/i, '').trim() || 'Imported Artwork'
 
+  const parsedVolumetric = parsedVolumetricBytes
+    ? decodeVolumetricBinary(parsedVolumetricBytes, { colorMode, paletteId }) ?? undefined
+    : undefined
+
   const doc: ProjectDocument = {
     id: ensureUniqueId(rawDocId, new Set()),
     projectVersion: 1,
@@ -2264,6 +2288,7 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
     ...(parsedEffects !== undefined && parsedEffects.length > 0
       ? { effects: parsedEffects }
       : {}),
+    ...(parsedVolumetric !== undefined ? { volumetric: parsedVolumetric } : {}),
   }
   assertValidDocument(doc)
   return doc

@@ -47,6 +47,18 @@ for (const file of walkTsFiles(join(ROOT, 'packages/engine/src'))) {
   }
 }
 
+// 2b. @pxlb/volumetric must not import studio-web, react, firebase, three, or browser globals
+for (const file of walkTsFiles(join(ROOT, 'packages/volumetric/src'))) {
+  const rel = relative(ROOT, file)
+  const text = readFileSync(file, 'utf8')
+  if (/from\s+['"](@pxlb\/studio-web|react|react-dom|firebase|three)/.test(text)) {
+    errors.push(`${rel}: forbidden package import in @pxlb/volumetric`)
+  }
+  if (!rel.endsWith('.test.ts') && /\b(window|localStorage|sessionStorage|indexedDB)\s*\./.test(text)) {
+    errors.push(`${rel}: forbidden browser global access in @pxlb/volumetric`)
+  }
+}
+
 // 3. apps/studio-web/src must not import from unreferenced root trees
 for (const file of walkTsFiles(join(ROOT, 'apps/studio-web/src'))) {
   const rel = relative(ROOT, file)

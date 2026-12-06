@@ -13,6 +13,7 @@ import { validateEffectArray } from './effects'
 import type { Id } from './ids'
 import type { PixelBuffer } from './pixel-buffer'
 import { UNASSIGNED_TILE_INDEX, type Cel, type ProjectDocument } from './types'
+import { validateVolumetricProjectData } from './volumetric'
 
 const maxIndexedByteCache = new WeakMap<PixelBuffer, number>()
 
@@ -643,6 +644,10 @@ export function validateDocument(doc: ProjectDocument): ValidationIssue[] {
     } else {
       issues.push(...validateEffectArray(doc.effects, doc.layers))
     }
+  }
+
+  if (doc.volumetric !== undefined) {
+    issues.push(...validateVolumetricProjectData(doc))
   }
 
   return issues

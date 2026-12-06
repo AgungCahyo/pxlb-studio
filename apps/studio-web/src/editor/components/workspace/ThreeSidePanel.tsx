@@ -13,6 +13,7 @@ import type {
   Id,
   Layer3DRoleConfig,
   Project3DSettings,
+  ProjectDocument,
   ThreeDBackFaceMode,
   ThreeDGeneratorKind,
   ThreeDLayerRole,
@@ -33,6 +34,7 @@ import {
   PropertySliderRow,
   SegmentedControl,
 } from '../inspector/InspectorPrimitives'
+import { VolumetricSideControls } from '../../volumetric/components/VolumetricSideControls'
 import { CharacterReconstructionSection } from './CharacterReconstructionSection'
 
 export interface LayerEntrySummary {
@@ -133,6 +135,10 @@ export interface ThreeSidePanelProps {
   readonly onUpdateLayerRoleConfig: (layerId: Id, patch: LayerRolePatch, preview?: boolean) => void
   readonly onAutoDetectParts: () => void
   readonly onResetRoles: () => void
+  readonly documentModel?: ProjectDocument
+  readonly onUpdateVolumetricDocument?: (nextDoc: ProjectDocument, label: string) => void
+  readonly onEnableVolumetric?: () => void
+  readonly onDisableVolumetric?: () => void
 }
 
 export function ThreeSidePanel({
@@ -181,6 +187,10 @@ export function ThreeSidePanel({
   onUpdateLayerRoleConfig,
   onAutoDetectParts,
   onResetRoles,
+  documentModel,
+  onUpdateVolumetricDocument,
+  onEnableVolumetric,
+  onDisableVolumetric,
 }: ThreeSidePanelProps) {
   const t = useStudioText()
   const [bevelAdvancedOpen, setBevelAdvancedOpen] = useState(false)
@@ -248,6 +258,9 @@ export function ThreeSidePanel({
     onSelectBevelPresetLevel(preset)
   }
 
+  const volumetricData = documentModel?.volumetric
+  const isVolumetric = volumetricData !== undefined
+
   return (
     <aside
       className="three-side-panel bevel-panel"
@@ -256,9 +269,11 @@ export function ThreeSidePanel({
     >
       <div className="three-side-panel-header">
         <strong className="three-side-panel-title">
-          {workflowMode === 'character'
-            ? t('three.sidePanelTitleCharacter')
-            : t('three.sidePanelTitleObject')}
+          {isVolumetric
+            ? t('vol.sidePanelTitle')
+            : workflowMode === 'character'
+              ? t('three.sidePanelTitleCharacter')
+              : t('three.sidePanelTitleObject')}
         </strong>
         <button
           type="button"
@@ -273,7 +288,16 @@ export function ThreeSidePanel({
       </div>
 
       <div className="three-side-panel-scroll">
-        {workflowMode === 'character' ? (
+        {isVolumetric && documentModel && volumetricData && onUpdateVolumetricDocument ? (
+          <VolumetricSideControls
+            documentModel={documentModel}
+            volumetric={volumetricData}
+            onUpdateVolumetricDocument={onUpdateVolumetricDocument}
+            onDisableVolumetric={onDisableVolumetric}
+          />
+        ) : null}
+
+        {!isVolumetric && workflowMode === 'character' ? (
           <CharacterReconstructionSection
             compositePixels={compositePixels}
             docWidth={width}
@@ -295,7 +319,7 @@ export function ThreeSidePanel({
 
         {/* Pixel Layer Roles & Contextual Part Inspector */}
         {(() => {
-          if (!showPartsPanel) return null
+          if (isVolumetric || !showPartsPanel) return null
           const rolesBody = (
             <div className="three-roles-panel" data-testid="three-roles-panel">
             {workflowMode === 'character' || threeDSettings.layerRoles ? (
@@ -633,7 +657,7 @@ export function ThreeSidePanel({
         })()}
 
         {/* Clean fallback when user opens Panel manually in Object mode without Parts/Advanced */}
-        {!showPartsPanel && !showAdvanced ? (
+        {!isVolumetric && !showPartsPanel && !showAdvanced ? (
           <div className="three-side-empty">
             <p className="three-side-note">{t('three.objectPanelHint')}</p>
             <div className="three-side-actions">
@@ -661,24 +685,26 @@ export function ThreeSidePanel({
           >
             {/* Surface & Material Section */}
             <InspectorSection title={t('three.section.appearance')}>
-              <div className="three-control-group">
-                <span className="three-control-label">{t('three.surfaceMode.crispLabel')}</span>
-                <SegmentedControl<ThreeDSurfaceMode>
-                  ariaLabel={t('three.surfaceMode.crispLabel')}
-                  value={surfaceMode}
-                  options={THREE_SURFACE_MODES.map((sm) => ({
-                    id: sm,
-                    testId: `three-surface-mode-${sm}`,
-                    label:
-                      sm === 'vertex'
-                        ? t('three.surfaceMode.vertexHuman')
-                        : t('three.surfaceMode.textureHuman'),
-                  }))}
-                  onChange={(sm) =>
-                    onCommitChange({ ...threeDSettings, surfaceMode: sm }, `3D Surface: ${sm}`)
-                  }
-                />
-              </div>
+              {!isVolumetric ? (
+                <div className="three-control-group">
+                  <span className="three-control-label">{t('three.surfaceMode.crispLabel')}</span>
+                  <SegmentedControl<ThreeDSurfaceMode>
+                    ariaLabel={t('three.surfaceMode.crispLabel')}
+                    value={surfaceMode}
+                    options={THREE_SURFACE_MODES.map((sm) => ({
+                      id: sm,
+                      testId: `three-surface-mode-${sm}`,
+                      label:
+                        sm === 'vertex'
+                          ? t('three.surfaceMode.vertexHuman')
+                          : t('three.surfaceMode.textureHuman'),
+                    }))}
+                    onChange={(sm) =>
+                      onCommitChange({ ...threeDSettings, surfaceMode: sm }, `3D Surface: ${sm}`)
+                    }
+                  />
+                </div>
+              ) : null}
 
               <PropertySliderRow
                 label={t('three.roughnessLabel')}
@@ -726,7 +752,7 @@ export function ThreeSidePanel({
             </InspectorSection>
 
             {/* Technical Bevel Geometry Controls */}
-            {supportsBevel && threeDSettings.bevel && activeBevel.enabled ? (
+            {!isVolumetric && supportsBevel && threeDSettings.bevel && activeBevel.enabled ? (
               <InspectorSection
                 title={t('three.section.geometryEdges')}
                 testId="three-bevel-controls"
@@ -1146,7 +1172,7 @@ export function ThreeSidePanel({
             ) : null}
 
             {/* Generator-Specific Technical Parameters */}
-            {showInflateAdvanced || showLatheAdvanced ? (
+            {!isVolumetric && (showInflateAdvanced || showLatheAdvanced) ? (
               <DisclosureGroup
                 label={t('three.section.advancedShape')}
                 expanded={advancedShapeOpen}
@@ -1252,6 +1278,23 @@ export function ThreeSidePanel({
               </DisclosureGroup>
             ) : null}
           </div>
+        ) : null}
+
+        {!isVolumetric && onEnableVolumetric ? (
+          <InspectorSection title={t('vol.modeLabel')}>
+            <p className="three-side-note">{t('vol.enableHint')}</p>
+            <div className="three-side-actions">
+              <button
+                type="button"
+                className="mini-button button-accent"
+                data-testid="volumetric-enable-btn"
+                onClick={onEnableVolumetric}
+              >
+                <Icon name="tiles" />
+                <span>{t('vol.enableAction')}</span>
+              </button>
+            </div>
+          </InspectorSection>
         ) : null}
       </div>
     </aside>

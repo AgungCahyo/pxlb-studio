@@ -486,6 +486,66 @@ export const LIGHTING_EN = {
 
 export type LightingMessageId = keyof typeof LIGHTING_EN
 
+export const VOLUMETRIC_EN = {
+  'vol.modeLabel': '6-View Volumetric',
+  'vol.enableAction': 'Switch to 6-View Volumetric',
+  'vol.enableHint': 'Draw on 6 orthographic faces (+Z, -Z, +X, -X, +Y, -Y) to sculpt a true volumetric voxel model.',
+  'vol.exitAction': 'Exit Volumetric Mode',
+  'vol.faceBarAria': 'Six orthographic volumetric faces',
+  'vol.face.front': 'Front',
+  'vol.face.back': 'Back',
+  'vol.face.right': 'Right',
+  'vol.face.left': 'Left',
+  'vol.face.top': 'Top',
+  'vol.face.bottom': 'Bottom',
+  'vol.faceVisible': 'Face visible in reconstruction',
+  'vol.faceMirror': 'Mirror opposite face',
+  'vol.faceLocked': 'Face is locked',
+  'vol.switchTo3d': '3D View',
+  'vol.switchTo2dFaces': '2D Faces',
+  'vol.statsSummary': '{w}×{h}×{d} · {voxels} voxels · {tris} tris',
+  'vol.angle.right': 'Right',
+  'vol.angle.left': 'Left',
+  'vol.angle.bottom': 'Bottom',
+  'vol.axes': 'Axes',
+  'vol.modelVisible': 'Model',
+  'vol.rotateModel90': 'Rotate 90°',
+  'vol.dimensionsTitle': 'Volume Dimensions',
+  'vol.dimWidth': 'W',
+  'vol.dimHeight': 'H',
+  'vol.dimDepth': 'D',
+  'vol.reconstructionTitle': 'Reconstruction',
+  'vol.algorithmLabel': 'Algorithm',
+  'vol.alg.visualHull': 'Visual Hull',
+  'vol.alg.carveFill': 'Carve & Fill',
+  'vol.interiorFillLabel': 'Interior',
+  'vol.fill.hollow': 'Hollow',
+  'vol.fill.solid': 'Solid',
+  'vol.fill.shell': 'Shell',
+  'vol.shellThicknessLabel': 'Shell',
+  'vol.colorRuleLabel': 'Color Priority',
+  'vol.colorRule.nearest': 'Nearest Surface',
+  'vol.colorRule.average': 'Average Visible',
+  'vol.colorRule.priority': 'Axis Priority',
+  'vol.colorRule.front': 'Front Priority',
+  'vol.mirrorOmitted': 'Mirror omitted opposite faces',
+  'vol.preserveTranslucent': 'Preserve translucent voxels',
+  'vol.reconstructNow': 'Reconstruct 3D',
+  'vol.sync.cleanEmpty': 'Empty faces — draw on any view',
+  'vol.sync.inSync': 'In sync with 2D faces',
+  'vol.sync.twoDAhead': '2D edits pending reconstruction',
+  'vol.sync.threeDAhead': '3D voxel edits applied',
+  'vol.sync.diverged': '2D & 3D diverged (3D preserved)',
+  'vol.emptyHint': 'Paint any of the 6 orthographic faces to reconstruct the 3D voxel model.',
+  'vol.sidePanelTitle': 'Volumetric 3D',
+  'vol.notifyEnabled': '6-View Volumetric enabled ({w}×{h}×{d})',
+  'vol.notifyDisabled': 'Exited 6-View Volumetric mode',
+  'vol.notifyReconstructed': 'Reconstructed 3D volume ({voxels} voxels)',
+  'vol.notifyFaceSelected': 'Selected {face} face',
+} as const
+
+export type VolumetricMessageId = keyof typeof VOLUMETRIC_EN
+
 export type BaseMessageId = keyof typeof EN
 
 export const ALL_EN = {
@@ -494,9 +554,16 @@ export const ALL_EN = {
   ...DELTA_EN,
   ...PORTAL_EN,
   ...LIGHTING_EN,
+  ...VOLUMETRIC_EN,
 } as const
 
-export type MessageId = BaseMessageId | ExtraMessageId | DeltaMessageId | PortalMessageId | LightingMessageId
+export type MessageId =
+  | BaseMessageId
+  | ExtraMessageId
+  | DeltaMessageId
+  | PortalMessageId
+  | LightingMessageId
+  | VolumetricMessageId
 
 export const STUDIO_MESSAGE_IDS = Object.keys(ALL_EN) as readonly MessageId[]
 
@@ -4136,19 +4203,19 @@ const ZH_HANT: Record<BaseMessageId, string> = {
 
 export const CATALOGS: Record<StudioLocale, Record<MessageId, string>> = {
   en: ALL_EN,
-  nl: { ...LIGHTING_EN, ...NL, ...EXTRA_NL, ...DELTA_NL, ...PORTAL_NL },
-  fr: { ...LIGHTING_EN, ...FR, ...EXTRA_FR, ...DELTA_FR, ...PORTAL_FR },
-  de: { ...LIGHTING_EN, ...DE, ...EXTRA_DE, ...DELTA_DE, ...PORTAL_DE },
-  id: { ...LIGHTING_EN, ...ID, ...LIGHTING_ID, ...EXTRA_ID, ...DELTA_ID, ...PORTAL_ID },
-  it: { ...LIGHTING_EN, ...IT, ...EXTRA_IT, ...DELTA_IT, ...PORTAL_IT },
-  ja: { ...LIGHTING_EN, ...JA, ...EXTRA_JA, ...DELTA_JA, ...PORTAL_JA },
-  ko: { ...LIGHTING_EN, ...KO, ...EXTRA_KO, ...DELTA_KO, ...PORTAL_KO },
-  pl: { ...LIGHTING_EN, ...PL, ...EXTRA_PL, ...DELTA_PL, ...PORTAL_PL },
-  pt: { ...LIGHTING_EN, ...PT, ...EXTRA_PT, ...DELTA_PT, ...PORTAL_PT },
-  'zh-Hans': { ...LIGHTING_EN, ...ZH_HANS, ...EXTRA_ZH_HANS, ...DELTA_ZH_HANS, ...PORTAL_ZH_HANS },
-  es: { ...LIGHTING_EN, ...ES, ...EXTRA_ES, ...DELTA_ES, ...PORTAL_ES },
-  th: { ...LIGHTING_EN, ...TH, ...EXTRA_TH, ...DELTA_TH, ...PORTAL_TH },
-  'zh-Hant': { ...LIGHTING_EN, ...ZH_HANT, ...EXTRA_ZH_HANT, ...DELTA_ZH_HANT, ...PORTAL_ZH_HANT },
+  nl: { ...LIGHTING_EN, ...VOLUMETRIC_EN, ...NL, ...EXTRA_NL, ...DELTA_NL, ...PORTAL_NL },
+  fr: { ...LIGHTING_EN, ...VOLUMETRIC_EN, ...FR, ...EXTRA_FR, ...DELTA_FR, ...PORTAL_FR },
+  de: { ...LIGHTING_EN, ...VOLUMETRIC_EN, ...DE, ...EXTRA_DE, ...DELTA_DE, ...PORTAL_DE },
+  id: { ...LIGHTING_EN, ...VOLUMETRIC_EN, ...ID, ...LIGHTING_ID, ...EXTRA_ID, ...DELTA_ID, ...PORTAL_ID },
+  it: { ...LIGHTING_EN, ...VOLUMETRIC_EN, ...IT, ...EXTRA_IT, ...DELTA_IT, ...PORTAL_IT },
+  ja: { ...LIGHTING_EN, ...VOLUMETRIC_EN, ...JA, ...EXTRA_JA, ...DELTA_JA, ...PORTAL_JA },
+  ko: { ...LIGHTING_EN, ...VOLUMETRIC_EN, ...KO, ...EXTRA_KO, ...DELTA_KO, ...PORTAL_KO },
+  pl: { ...LIGHTING_EN, ...VOLUMETRIC_EN, ...PL, ...EXTRA_PL, ...DELTA_PL, ...PORTAL_PL },
+  pt: { ...LIGHTING_EN, ...VOLUMETRIC_EN, ...PT, ...EXTRA_PT, ...DELTA_PT, ...PORTAL_PT },
+  'zh-Hans': { ...LIGHTING_EN, ...VOLUMETRIC_EN, ...ZH_HANS, ...EXTRA_ZH_HANS, ...DELTA_ZH_HANS, ...PORTAL_ZH_HANS },
+  es: { ...LIGHTING_EN, ...VOLUMETRIC_EN, ...ES, ...EXTRA_ES, ...DELTA_ES, ...PORTAL_ES },
+  th: { ...LIGHTING_EN, ...VOLUMETRIC_EN, ...TH, ...EXTRA_TH, ...DELTA_TH, ...PORTAL_TH },
+  'zh-Hant': { ...LIGHTING_EN, ...VOLUMETRIC_EN, ...ZH_HANT, ...EXTRA_ZH_HANT, ...DELTA_ZH_HANT, ...PORTAL_ZH_HANT },
 }
 
 const LOCALE_IDS = new Set<string>(STUDIO_LOCALES.map((entry) => entry.id))
