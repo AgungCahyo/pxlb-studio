@@ -776,7 +776,7 @@ export function LayerPropertiesModal({
                       })
                     }
                   >
-                    {[4, 8, 12, 16, 32].map((v) => (
+                    {[4, 8, 12, 16, 24, 32, 48, 64].map((v) => (
                       <option key={v} value={v}>
                         {v}w
                       </option>
@@ -792,7 +792,7 @@ export function LayerPropertiesModal({
                       })
                     }
                   >
-                    {[4, 8, 12, 16, 32].map((v) => (
+                    {[4, 8, 12, 16, 24, 32, 48, 64].map((v) => (
                       <option key={v} value={v}>
                         {v}h
                       </option>

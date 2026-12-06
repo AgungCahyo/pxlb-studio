@@ -2,6 +2,12 @@ import type { DocumentEffect } from './effects'
 import type { Id } from './ids'
 import type { PixelBuffer } from './pixel-buffer'
 import type { VolumetricProjectData } from './volumetric'
+import type {
+  TilemapProjectData,
+  TilesetSlicingRule,
+  TilesetSourceAsset,
+  TilesetTileDefinition,
+} from './tilemap'
 
 export type ProjectFormatVersion = 1
 export type PixelRepresentationVersion = 1 | 2
@@ -124,6 +130,10 @@ export interface TilesetAsset {
   readonly arrangement?: TilesetArrangement
   readonly layoutSlots?: readonly (number | null)[]
   readonly gridColor?: string
+  readonly sourceAssetId?: Id
+  readonly slicing?: TilesetSlicingRule
+  readonly definitions?: readonly TilesetTileDefinition[]
+  readonly transparentColor?: string | null
 }
 
 export interface TilemapContent {
@@ -371,6 +381,7 @@ export interface ProjectDocument {
   readonly activeFrameId: Id
   readonly cels: Readonly<Record<Id, Cel>>
   readonly tilesets?: Readonly<Record<Id, TilesetAsset>>
+  readonly tilesetSources?: Readonly<Record<Id, TilesetSourceAsset>>
   readonly selection: SelectionState | null
   readonly guides: readonly Guide[]
   readonly symmetry: SymmetryConfig
@@ -379,4 +390,5 @@ export interface ProjectDocument {
   readonly threeD?: Project3DSettings
   readonly effects?: readonly DocumentEffect[]
   readonly volumetric?: VolumetricProjectData
+  readonly tilemap?: TilemapProjectData
 }

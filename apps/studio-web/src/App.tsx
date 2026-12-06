@@ -3,7 +3,9 @@ import {
   MAX_VOLUMETRIC_SIZE,
   MIN_VOLUMETRIC_SIZE,
   type DocumentEffect,
+  type Id,
   type Project3DSettings,
+  type ProjectDocument,
   type VolumetricFaceId,
 } from '@pxlb/document'
 import {
@@ -96,8 +98,11 @@ import {
 import { useOverlaySessions } from './editor/interaction/useOverlaySessions'
 import { useStrokeEngine } from './editor/interaction/useStrokeEngine'
 import { usePointerAndGestureController } from './editor/interaction/usePointerAndGestureController'
+import { canRedo, canUndo } from './editor/history'
 import { TopHudBar } from './editor/components/workspace/TopHudBar'
 import { WorkspacePanelsPopover } from './editor/components/workspace/WorkspacePanelsPopover'
+import { TilesetWorkspace } from './editor/components/workspace/TilesetWorkspace'
+import { TilemapWorkspace } from './editor/components/workspace/TilemapWorkspace'
 import { LeftSliderRail } from './editor/components/workspace/LeftSliderRail'
 import { CanvasViewportOverlays } from './editor/components/workspace/CanvasViewportOverlays'
 import { ContextActionRail } from './editor/components/workspace/ContextActionRail'
@@ -326,6 +331,17 @@ export default function App() {
   const hasVolumetricData = documentModel.volumetric !== undefined
   const isPixelTo3DActive = ws.threeDEnabled && ws.activeView === '3d'
   const isVolumetric = isPixelTo3DActive && hasVolumetricData
+  const isTilesetOrTilemapView = ws.activeView === 'tileset' || ws.activeView === 'tilemap'
+  const [tileWorkspaceSelection, setTileWorkspaceSelection] = useState<{
+    readonly tilesetId: Id | null
+    readonly tileId: Id | null
+  }>({ tilesetId: null, tileId: null })
+  const commitTileWorkspaceDocument = useCallback(
+    (nextDoc: ProjectDocument, label: string) => {
+      commitDocument({ ...historyRef.current.present, document: nextDoc }, label)
+    },
+    [commitDocument, historyRef],
+  )
 
   useEffect(() => {
     if (!workspaceMode.isMobileWorkspace || route !== 'editor') return
@@ -1319,6 +1335,7 @@ export default function App() {
     selection: ws.selection,
     clipboard,
     noUiMode: ws.noUiMode,
+    disableClassicShortcuts: isTilesetOrTilemapView,
     keyboardShortcuts: ws.prefs.keyboardShortcuts,
     shortcutCaptureActive,
     spaceRef: ws.spaceRef,
@@ -2712,7 +2729,11 @@ export default function App() {
             panelsManagerOpen={ws.panelsManagerOpen}
             keyboardShortcuts={ws.prefs.keyboardShortcuts}
             activeView={ws.activeView}
-            {...(ws.threeDEnabled ? { onViewChange: ws.setActiveView } : {})}
+            onViewChange={ws.setActiveView}
+            canUndo={canUndo(history)}
+            canRedo={canRedo(history)}
+            onUndo={handleUndo}
+            onRedo={handleRedo}
             onTogglePanelsManager={() => {
               ws.setPanelsManagerOpen((open) => {
                 const next = !open
@@ -2882,7 +2903,7 @@ export default function App() {
               onToggleTiledMode={() => ws.setPrefs((p) => ({ ...p, tiledMode: !p.tiledMode }))}
               onToggleHandyJoystick={() => ws.setHandyJoystickOpen((v) => !v)}
               onToggleSettings={() => ws.setSettingsOpen((open) => !open)}
-              {...(ws.threeDEnabled ? { onViewChange: ws.setActiveView } : {})}
+              onViewChange={ws.setActiveView}
             >
               {communityBridgeElement}
             </MobileTopBar>
@@ -2921,7 +2942,7 @@ export default function App() {
               <SixFaceSwitcherStrip
                 volumetric={documentModel.volumetric}
                 activeFaceId={activeVolumetricFaceId}
-                activeView={ws.activeView}
+                activeView={ws.activeView === '3d' ? '3d' : '2d'}
                 isMobileWorkspace
                 onionSkinSettings={volumetricOnionSkin}
                 facePaintCounts={volumetricCrossViewOverlay?.facePaintCounts}
@@ -2937,7 +2958,7 @@ export default function App() {
               />
             ) : null}
 
-            {!isLandscapeMobile && !(isVolumetric && mobilePx3dSubmode === '3d') ? (
+            {!isLandscapeMobile && !isTilesetOrTilemapView && !(isVolumetric && mobilePx3dSubmode === '3d') ? (
               <MobileToolStrip
                 tool={ws.tool}
                 shapeMode={ws.shapeMode}
@@ -2966,6 +2987,7 @@ export default function App() {
         )}
 
         {!isMobileWorkspace ? (
+          !isTilesetOrTilemapView ? (
           <LeftSliderRail
             tool={ws.tool}
             toolRef={ws.toolRef}
@@ -3003,7 +3025,8 @@ export default function App() {
             onUndo={handleUndo}
             onRedo={handleRedo}
           />
-        ) : isLandscapeMobile && !(isVolumetric && mobilePx3dSubmode === '3d') ? (
+          ) : null
+        ) : isLandscapeMobile && !isTilesetOrTilemapView && !(isVolumetric && mobilePx3dSubmode === '3d') ? (
           <MobileToolStrip
             tool={ws.tool}
             shapeMode={ws.shapeMode}
@@ -3242,7 +3265,7 @@ export default function App() {
             <ThreeCanvasViewport
               documentModel={documentModel}
               title={documentModel.meta.title}
-              activeView={ws.activeView}
+              activeView={ws.activeView === '3d' ? '3d' : '2d'}
               threeDSettings={threeDSettings}
               onChangeThreeDSettings={handleUpdateThreeDSettings}
               activeVolumetricFaceId={activeVolumetricFaceId}
@@ -3252,7 +3275,41 @@ export default function App() {
           </Suspense>
         ) : null}
 
-        {!isVolumetric ? (
+        {ws.activeView === 'tileset' ? (
+          <TilesetWorkspace
+            documentModel={documentModel}
+            activeLayerId={snapshot.activeLayerId}
+            checkerLight={ws.prefs.theme === 'pixquare-classic'}
+            isMobileWorkspace={isMobileWorkspace}
+            initialTilesetId={tileWorkspaceSelection.tilesetId}
+            onCommitDocument={commitTileWorkspaceDocument}
+            onNotify={ws.notify}
+            onPaintInTilemap={(tilesetId, tileId) => {
+              setTileWorkspaceSelection({ tilesetId, tileId: tileId ?? null })
+              ws.setActiveView('tilemap')
+            }}
+          />
+        ) : null}
+
+        {ws.activeView === 'tilemap' ? (
+          <TilemapWorkspace
+            documentModel={documentModel}
+            checkerLight={ws.prefs.theme === 'pixquare-classic'}
+            isMobileWorkspace={isMobileWorkspace}
+            preferredTilesetId={tileWorkspaceSelection.tilesetId}
+            preferredTileId={tileWorkspaceSelection.tileId}
+            onCommitDocument={commitTileWorkspaceDocument}
+            onNotify={ws.notify}
+            onOpenTilesetEditor={(tilesetId) => {
+              if (tilesetId) {
+                setTileWorkspaceSelection((curr) => ({ ...curr, tilesetId }))
+              }
+              ws.setActiveView('tileset')
+            }}
+          />
+        ) : null}
+
+        {!isVolumetric && !isTilesetOrTilemapView ? (
           <PreviewWindow
             open={isMobileWorkspace ? mobilePreviewOpen : ws.previewOpen}
             className={isMobileWorkspace ? 'mobile-on-demand' : undefined}
@@ -3292,11 +3349,11 @@ export default function App() {
           onClose={() => ws.setReferenceOpen(false)}
         />
 
-        {!isMobileWorkspace && ws.contextOpen ? (
+        {!isMobileWorkspace && !isTilesetOrTilemapView && ws.contextOpen ? (
           <ContextActionRail {...sharedContextRailProps} />
         ) : null}
 
-        {ws.tool === 'selection' ? (
+        {!isTilesetOrTilemapView && ws.tool === 'selection' ? (
           <SelectionOptionsBar
             selectionType={ws.selectionType}
             selectionMode={ws.selectionMode}
@@ -3340,7 +3397,7 @@ export default function App() {
           />
         ) : null}
 
-        {!isMobileWorkspace ? (
+        {!isTilesetOrTilemapView ? (!isMobileWorkspace ? (
           isVolumetric && documentModel.volumetric ? (
             <>
               <div
@@ -3513,7 +3570,7 @@ export default function App() {
             paletteProps={sharedPaletteProps}
             timelineProps={sharedTimelineProps}
           />
-        ) : null}
+        ) : null) : null}
 
         <SecondaryToolsModalStack
           documentModel={documentModel}
@@ -3714,7 +3771,7 @@ export default function App() {
         }
         zoomMenuOpen={ws.zoomMenuOpen}
         storageQuotaError={storageQuotaError}
-        hideFooter={isMobileWorkspace}
+        hideFooter={isMobileWorkspace || isTilesetOrTilemapView}
         onToggleZoomMenu={() => ws.setZoomMenuOpen((v) => !v)}
         onCloseZoomMenu={() => ws.setZoomMenuOpen(false)}
         onApplyZoomPreset={(z, p) => applyImmediateZoomPan(z, p)}

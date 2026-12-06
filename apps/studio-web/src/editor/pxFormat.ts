@@ -23,9 +23,13 @@ import {
   type ReferenceLayerConfig,
   type TextObject,
   type TilemapContent,
+  type TilemapProjectData,
   type TilesetArrangement,
   type TilesetAsset,
+  type TilesetSlicingRule,
+  type TilesetSourceAsset,
   type TilesetTile,
+  type TilesetTileDefinition,
 } from '@pxlb/document'
 import {
   decodeVolumetricBinary,
@@ -1328,6 +1332,36 @@ export function encodePxBinary(doc: ProjectDocument): Uint8Array {
     w.writeBytes(compressedVolBytes)
   }
 
+  // Optional PXLB extension preserving Tileset sources, tile definitions/slicing, and Tilemap workspace data
+  const tilesetMeta = Object.values(doc.tilesets ?? {})
+    .filter(
+      (ts) =>
+        ts.sourceAssetId !== undefined ||
+        ts.slicing !== undefined ||
+        ts.definitions !== undefined ||
+        ts.transparentColor !== undefined,
+    )
+    .map((ts) => ({
+      id: ts.id,
+      ...(ts.sourceAssetId !== undefined ? { sourceAssetId: ts.sourceAssetId } : {}),
+      ...(ts.slicing !== undefined ? { slicing: ts.slicing } : {}),
+      ...(ts.definitions !== undefined ? { definitions: ts.definitions } : {}),
+      ...(ts.transparentColor !== undefined ? { transparentColor: ts.transparentColor } : {}),
+    }))
+  const hasSources = doc.tilesetSources !== undefined && Object.keys(doc.tilesetSources).length > 0
+  if (hasSources || tilesetMeta.length > 0 || doc.tilemap !== undefined) {
+    const tmPayload = {
+      version: 1,
+      ...(hasSources ? { tilesetSources: doc.tilesetSources } : {}),
+      ...(tilesetMeta.length > 0 ? { tilesetMeta } : {}),
+      ...(doc.tilemap !== undefined ? { tilemap: doc.tilemap } : {}),
+    }
+    const compressedTmBytes = zlibCompress(textEncoder.encode(JSON.stringify(tmPayload)))
+    w.writeBytes(textEncoder.encode('PXTM'))
+    w.writeU32(compressedTmBytes.length)
+    w.writeBytes(compressedTmBytes)
+  }
+
   const body = w.toUint8Array()
   const artworkContentSize = docIdBytes.length + 8 + body.length
   const totalSize = 64 + artworkContentSize
@@ -1806,6 +1840,17 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
   let parsedTextObjects: Record<Id, TextObject> = {}
   let parsedThreeD: Project3DSettings | undefined
   let parsedVolumetricBytes: Uint8Array | undefined
+  let parsedTilesetSources: Record<Id, TilesetSourceAsset> | undefined
+  let parsedTilesetMeta:
+    | Array<{
+        id: Id
+        sourceAssetId?: Id
+        slicing?: TilesetSlicingRule
+        definitions?: readonly TilesetTileDefinition[]
+        transparentColor?: string | null
+      }>
+    | undefined
+  let parsedTilemap: TilemapProjectData | undefined
 
   if (r.remaining >= 16) {
     // Stats (16 byte header + body)
@@ -1955,6 +2000,32 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
               parsedVolumetricBytes = zlibDecompress(rawBytes)
             } catch {
               // Ignore malformed volumetric extension
+            }
+          } else if (magic === 'PXTM') {
+            try {
+              const rawTm = zlibDecompress(rawBytes)
+              const parsedTm = JSON.parse(textDecoder.decode(rawTm)) as {
+                tilesetSources?: Record<Id, TilesetSourceAsset>
+                tilesetMeta?: Array<{
+                  id: Id
+                  sourceAssetId?: Id
+                  slicing?: TilesetSlicingRule
+                  definitions?: readonly TilesetTileDefinition[]
+                  transparentColor?: string | null
+                }>
+                tilemap?: TilemapProjectData
+              }
+              if (parsedTm.tilesetSources && typeof parsedTm.tilesetSources === 'object') {
+                parsedTilesetSources = parsedTm.tilesetSources
+              }
+              if (Array.isArray(parsedTm.tilesetMeta)) {
+                parsedTilesetMeta = parsedTm.tilesetMeta
+              }
+              if (parsedTm.tilemap && typeof parsedTm.tilemap === 'object') {
+                parsedTilemap = parsedTm.tilemap
+              }
+            } catch {
+              // Ignore malformed tilemap extension
             }
           } else {
             break
@@ -2240,6 +2311,20 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
   const now = new Date().toISOString()
   const title = filenameHint.replace(/\.(px|pxlb\.json|json)$/i, '').trim() || 'Imported Artwork'
 
+  if (parsedTilesetMeta !== undefined) {
+    for (const meta of parsedTilesetMeta) {
+      const existing = tilesets[meta.id]
+      if (!existing) continue
+      tilesets[meta.id] = {
+        ...existing,
+        ...(meta.sourceAssetId !== undefined ? { sourceAssetId: meta.sourceAssetId } : {}),
+        ...(meta.slicing !== undefined ? { slicing: meta.slicing } : {}),
+        ...(meta.definitions !== undefined ? { definitions: meta.definitions } : {}),
+        ...(meta.transparentColor !== undefined ? { transparentColor: meta.transparentColor } : {}),
+      }
+    }
+  }
+
   const parsedVolumetric = parsedVolumetricBytes
     ? decodeVolumetricBinary(parsedVolumetricBytes, { colorMode, paletteId }) ?? undefined
     : undefined
@@ -2279,6 +2364,9 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
     activeFrameId: frames[0]!.id,
     cels,
     ...(Object.keys(tilesets).length > 0 ? { tilesets } : {}),
+    ...(parsedTilesetSources !== undefined && Object.keys(parsedTilesetSources).length > 0
+      ? { tilesetSources: parsedTilesetSources }
+      : {}),
     selection: null,
     guides: parsedGuides,
     symmetry: { x: symX, y: symY, axes: [] },
@@ -2289,6 +2377,7 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
       ? { effects: parsedEffects }
       : {}),
     ...(parsedVolumetric !== undefined ? { volumetric: parsedVolumetric } : {}),
+    ...(parsedTilemap !== undefined ? { tilemap: parsedTilemap } : {}),
   }
   assertValidDocument(doc)
   return doc

@@ -47,6 +47,11 @@ import {
   type DocumentEffect,
 } from './effects'
 import { UNASSIGNED_TILE_INDEX } from './types'
+import {
+  cloneTilemapProjectData,
+  cloneTilesetAsset,
+  cloneTilesetSources,
+} from './tilemap'
 import { assertValidDocument } from './validation'
 
 export interface OperationOptions {
@@ -186,10 +191,7 @@ function cloneShell(doc: ProjectDocument): MutableProjectDocument {
   if (doc.tilesets !== undefined) {
     tilesets = {}
     for (const [id, ts] of Object.entries(doc.tilesets)) {
-      tilesets[id] = {
-        ...ts,
-        tiles: ts.tiles.map((t) => ({ ...t })),
-      }
+      tilesets[id] = cloneTilesetAsset(ts)
     }
   }
 
@@ -217,12 +219,18 @@ function cloneShell(doc: ProjectDocument): MutableProjectDocument {
     })),
     cels,
     ...(tilesets !== undefined ? { tilesets } : {}),
+    ...(doc.tilesetSources !== undefined
+      ? { tilesetSources: cloneTilesetSources(doc.tilesetSources) }
+      : {}),
     guides: [...doc.guides],
     symmetry: { ...doc.symmetry, axes: [...doc.symmetry.axes] },
     textObjects,
     ...(doc.stats !== undefined ? { stats: { ...doc.stats } } : {}),
     ...(doc.effects !== undefined
       ? { effects: doc.effects.map((fx) => cloneDocumentEffect(fx)) }
+      : {}),
+    ...(doc.tilemap !== undefined
+      ? { tilemap: cloneTilemapProjectData(doc.tilemap) }
       : {}),
   }
 }
@@ -1062,13 +1070,7 @@ export function setDocumentTileset(
   const next = cloneShell(doc)
   next.tilesets = {
     ...(next.tilesets ?? {}),
-    [tileset.id]: {
-      ...tileset,
-      tiles: tileset.tiles.map((t) => ({ ...t })),
-      ...(tileset.layoutSlots !== undefined
-        ? { layoutSlots: [...tileset.layoutSlots] }
-        : {}),
-    },
+    [tileset.id]: cloneTilesetAsset(tileset),
   }
   return finalize(next)
 }

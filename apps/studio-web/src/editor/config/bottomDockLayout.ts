@@ -4,7 +4,7 @@ export type WorkspacePanelId = BottomDockPanelId | 'reference'
 
 export type WorkspaceProfileId = '2d' | '3d'
 
-export type WorkspaceViewMode = '2d' | '3d'
+export type WorkspaceViewMode = '2d' | 'tileset' | 'tilemap' | '3d'
 
 export const WORKSPACE_PROFILES_VERSION = 2
 

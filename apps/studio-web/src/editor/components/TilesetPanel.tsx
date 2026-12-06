@@ -1162,7 +1162,7 @@ export function TilesetPanel({
             }}
           />
           <div className="tileset-size-presets">
-            {[8, 16, 32].map((sz) => (
+            {[8, 16, 24, 32, 48, 64].map((sz) => (
               <button
                 key={sz}
                 type="button"

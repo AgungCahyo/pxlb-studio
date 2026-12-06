@@ -82,16 +82,22 @@ describe('NEXT_PUBLIC_PXLB_3D_ENABLED feature flag', () => {
     expect(isThreeDEnabled()).toBe(true)
   })
 
-  it('forces 2d workspace views, profiles, and community output modes when disabled', () => {
+  it('forces 2d workspace views, profiles, and community output modes when disabled while keeping tileset/tilemap enabled', () => {
     expect(resolveAllowedWorkspaceView('3d', false)).toBe('2d')
     expect(resolveAllowedWorkspaceView('split', false)).toBe('2d')
     expect(resolveAllowedWorkspaceView('2d', false)).toBe('2d')
+    expect(resolveAllowedWorkspaceView('tileset', false)).toBe('tileset')
+    expect(resolveAllowedWorkspaceView('tilemap', false)).toBe('tilemap')
 
     expect(resolveAllowedWorkspaceView('3d', true)).toBe('3d')
     expect(resolveAllowedWorkspaceView('split', true)).toBe('3d')
+    expect(resolveAllowedWorkspaceView('tileset', true)).toBe('tileset')
+    expect(resolveAllowedWorkspaceView('tilemap', true)).toBe('tilemap')
 
     expect(resolveAllowedWorkspaceProfileId('3d', false)).toBe('2d')
     expect(resolveAllowedWorkspaceProfileId('split', false)).toBe('2d')
+    expect(resolveAllowedWorkspaceProfileId('tileset', true)).toBe('2d')
+    expect(resolveAllowedWorkspaceProfileId('tilemap', true)).toBe('2d')
     expect(resolveAllowedWorkspaceProfileId('3d', true)).toBe('3d')
 
     expect(resolveAllowedCommunityOutputMode('3d', false)).toBe('2d')

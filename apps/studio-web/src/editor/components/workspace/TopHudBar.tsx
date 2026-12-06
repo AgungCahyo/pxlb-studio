@@ -20,6 +20,7 @@ import {
 } from '../../config/keyboardShortcuts'
 import { useStudioText } from '../../localeContext'
 import { isThreeDEnabled } from '../../config/featureFlags'
+import type { WorkspaceViewMode } from '../../config/bottomDockLayout'
 import { usePopoverDismiss } from '../usePopoverDismiss'
 import { NumericInput } from '../../input/NumericInput'
 import { isLightingTool } from '../../effects/lightingTools'
@@ -50,8 +51,12 @@ export interface TopHudBarProps {
   readonly colorPickerOpen: boolean
   readonly handyJoystickOpen?: boolean | undefined
   readonly panelsManagerOpen?: boolean | undefined
-  readonly activeView?: '2d' | '3d' | undefined
-  readonly onViewChange?: ((view: '2d' | '3d') => void) | undefined
+  readonly activeView?: WorkspaceViewMode | undefined
+  readonly onViewChange?: ((view: WorkspaceViewMode) => void) | undefined
+  readonly canUndo?: boolean | undefined
+  readonly canRedo?: boolean | undefined
+  readonly onUndo?: (() => void) | undefined
+  readonly onRedo?: (() => void) | undefined
   readonly onTogglePanelsManager?: (() => void) | undefined
   readonly keyboardShortcuts?: Partial<Record<ShortcutActionId, string>> | undefined
   readonly draft: NewDocumentDraft
@@ -109,6 +114,10 @@ export function TopHudBar({
   panelsManagerOpen = false,
   activeView = '2d',
   onViewChange,
+  canUndo = false,
+  canRedo = false,
+  onUndo,
+  onRedo,
   onTogglePanelsManager,
   keyboardShortcuts,
   draft,
@@ -281,32 +290,63 @@ export function TopHudBar({
             <Icon name="board" />
           </button>
         ) : null}
-        {isThreeDEnabled() && onViewChange ? (
-          <div
-            className="view-mode-switch"
-            role="group"
-            aria-label={t('hud.view.switcherAria')}
-            data-testid="toggle-3d-view"
-          >
-            {(
-              [
-                ['2d', t('hud.view.mode2d'), t('hud.view.title2d')],
-                ['3d', t('hud.view.mode3d'), t('hud.view.title3d')],
-              ] as const
-            ).map(([mode, label, tip]) => (
-              <button
-                key={mode}
-                type="button"
-                className={`mini-button view-mode-btn ${activeView === mode ? 'active' : ''}`}
-                data-testid={`view-mode-${mode}`}
-                aria-pressed={activeView === mode}
-                title={tip}
-                onClick={() => onViewChange(mode)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+        {onViewChange ? (
+          isThreeDEnabled() ? (
+            <div
+              className="view-mode-switch"
+              role="group"
+              aria-label={t('hud.view.switcherAria')}
+              data-testid="toggle-3d-view"
+            >
+              {(
+                [
+                  ['2d', t('hud.view.mode2d'), t('hud.view.title2d'), 'view-mode-2d'],
+                  ['tileset', t('hud.view.modeTileset'), t('hud.view.titleTileset'), 'view-mode-tileset'],
+                  ['tilemap', t('hud.view.modeTilemap'), t('hud.view.titleTilemap'), 'view-mode-tilemap'],
+                  ['3d', t('hud.view.mode3d'), t('hud.view.title3d'), 'view-mode-3d'],
+                ] as const
+              ).map(([mode, label, tip, testId]) => (
+                <button
+                  key={mode}
+                  type="button"
+                  className={`mini-button view-mode-btn ${activeView === mode ? 'active' : ''}`}
+                  data-testid={testId}
+                  aria-pressed={activeView === mode}
+                  title={tip}
+                  onClick={() => onViewChange(mode)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div
+              className="view-mode-switch"
+              role="group"
+              aria-label={t('hud.view.switcherAria')}
+              data-testid="tile-workspace-switch"
+            >
+              {(
+                [
+                  ['2d', t('hud.view.mode2d'), t('hud.view.title2d'), 'view-mode-pixel2d'],
+                  ['tileset', t('hud.view.modeTileset'), t('hud.view.titleTileset'), 'view-mode-tileset'],
+                  ['tilemap', t('hud.view.modeTilemap'), t('hud.view.titleTilemap'), 'view-mode-tilemap'],
+                ] as const
+              ).map(([mode, label, tip, testId]) => (
+                <button
+                  key={mode}
+                  type="button"
+                  className={`mini-button view-mode-btn ${activeView === mode ? 'active' : ''}`}
+                  data-testid={testId}
+                  aria-pressed={activeView === mode}
+                  title={tip}
+                  onClick={() => onViewChange(mode)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )
         ) : null}
       </div>
 
@@ -320,6 +360,32 @@ export function TopHudBar({
         </div>
       ) : null}
 
+      {activeView === 'tileset' || activeView === 'tilemap' ? (
+        <div className="toolbox tile-ws-top-actions" data-testid="tile-ws-top-actions">
+          <button
+            type="button"
+            className="tool-button"
+            data-testid="tile-ws-undo"
+            aria-label={t('rail.undo')}
+            title={t('rail.undo')}
+            disabled={!canUndo}
+            onClick={onUndo}
+          >
+            <Icon name="undo" />
+          </button>
+          <button
+            type="button"
+            className="tool-button"
+            data-testid="tile-ws-redo"
+            aria-label={t('rail.redo')}
+            title={t('rail.redo')}
+            disabled={!canRedo}
+            onClick={onRedo}
+          >
+            <Icon name="redo" />
+          </button>
+        </div>
+      ) : (
       <nav className="toolbox" aria-label={t('hud.tools')} data-testid="toolbox">
         {(
           [
@@ -461,6 +527,7 @@ export function TopHudBar({
           </div>
         </div>
       </nav>
+      )}
 
       {lightingMenuOpen ? (
         <div

@@ -14,6 +14,11 @@ import type { Id } from './ids'
 import type { PixelBuffer } from './pixel-buffer'
 import { UNASSIGNED_TILE_INDEX, type Cel, type ProjectDocument } from './types'
 import { validateVolumetricProjectData } from './volumetric'
+import {
+  validateTilemapProjectData,
+  validateTilesetExtensions,
+  validateTilesetSources,
+} from './tilemap'
 
 const maxIndexedByteCache = new WeakMap<PixelBuffer, number>()
 
@@ -240,7 +245,12 @@ export function validateDocument(doc: ProjectDocument): ValidationIssue[] {
           seenSlotIds.add(slot)
         }
       }
+      issues.push(...validateTilesetExtensions(path, tileset))
     }
+  }
+
+  if (doc.tilesetSources !== undefined) {
+    issues.push(...validateTilesetSources(doc))
   }
 
   // Layer tree, parent links, and group depth.
@@ -648,6 +658,10 @@ export function validateDocument(doc: ProjectDocument): ValidationIssue[] {
 
   if (doc.volumetric !== undefined) {
     issues.push(...validateVolumetricProjectData(doc))
+  }
+
+  if (doc.tilemap !== undefined) {
+    issues.push(...validateTilemapProjectData(doc))
   }
 
   return issues

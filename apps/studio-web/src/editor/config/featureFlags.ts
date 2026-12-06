@@ -116,6 +116,9 @@ export function resolveAllowedWorkspaceView(
   requestedView: WorkspaceViewMode | string | null | undefined,
   threeDEnabled: boolean = isThreeDEnabled(),
 ): WorkspaceViewMode {
+  if (requestedView === 'tileset' || requestedView === 'tilemap') {
+    return requestedView
+  }
   if (!threeDEnabled) {
     return '2d'
   }
@@ -159,13 +162,16 @@ export function resolveInitialWorkspaceViewFromEnvironment({
   readonly hash?: string
   readonly threeDEnabled?: boolean
 }): WorkspaceViewMode {
-  if (!threeDEnabled) {
-    return '2d'
-  }
   if (typeof search === 'string' && search.length > 0) {
     const params = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search)
     const viewParam = params.get('view')
-    if (viewParam === '2d' || viewParam === '3d' || viewParam === 'split') {
+    if (
+      viewParam === '2d' ||
+      viewParam === 'tileset' ||
+      viewParam === 'tilemap' ||
+      viewParam === '3d' ||
+      viewParam === 'split'
+    ) {
       return resolveAllowedWorkspaceView(viewParam, threeDEnabled)
     }
   }
@@ -173,7 +179,13 @@ export function resolveInitialWorkspaceViewFromEnvironment({
     const cleanHash = hash.startsWith('#') ? hash.slice(1) : hash
     const hashParams = new URLSearchParams(cleanHash)
     const hashView = hashParams.get('view')
-    if (hashView === '2d' || hashView === '3d' || hashView === 'split') {
+    if (
+      hashView === '2d' ||
+      hashView === 'tileset' ||
+      hashView === 'tilemap' ||
+      hashView === '3d' ||
+      hashView === 'split'
+    ) {
       return resolveAllowedWorkspaceView(hashView, threeDEnabled)
     }
   }
@@ -183,7 +195,13 @@ export function resolveInitialWorkspaceViewFromEnvironment({
     !Array.isArray(persistedPrefs)
   ) {
     const candidate = (persistedPrefs as Record<string, unknown>).activeView
-    if (candidate === '2d' || candidate === '3d' || candidate === 'split') {
+    if (
+      candidate === '2d' ||
+      candidate === 'tileset' ||
+      candidate === 'tilemap' ||
+      candidate === '3d' ||
+      candidate === 'split'
+    ) {
       return resolveAllowedWorkspaceView(candidate, threeDEnabled)
     }
   }

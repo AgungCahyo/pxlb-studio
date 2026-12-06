@@ -12,6 +12,7 @@ import { currentMaxCanvasEdge } from '../../canvasLimits'
 import { Icon } from '../../icons'
 import { NumericInput } from '../../input/NumericInput'
 import { useStudioText } from '../../localeContext'
+import type { WorkspaceViewMode } from '../../config/bottomDockLayout'
 import type {
   CloudSyncConflict,
   DriveConnectionState,
@@ -52,7 +53,7 @@ export interface MobileTopBarProps {
   readonly tiledMode: boolean
   readonly handyJoystickOpen: boolean
   readonly threeDEnabled: boolean
-  readonly activeView: '2d' | '3d'
+  readonly activeView: WorkspaceViewMode
   readonly draft: NewDocumentDraft
   readonly onOpenGallery: () => void
   readonly onUndo: () => void
@@ -78,7 +79,7 @@ export interface MobileTopBarProps {
   readonly onToggleTiledMode: () => void
   readonly onToggleHandyJoystick: () => void
   readonly onToggleSettings: () => void
-  readonly onViewChange?: ((view: '2d' | '3d') => void) | undefined
+  readonly onViewChange?: ((view: WorkspaceViewMode) => void) | undefined
   readonly children?: ReactNode
 }
 
@@ -573,32 +574,63 @@ export function MobileTopBar({
               </div>
             </div>
 
-            {threeDEnabled && onViewChange ? (
-              <div className="mobile-more-section">
-                <div className="more-tools-section-title">{t('hud.view.switcherAria')}</div>
-                <div className="view-mode-switch mobile-view-switch" role="group" data-testid="toggle-3d-view">
-                  {(
-                    [
-                      ['2d', t('hud.view.mode2d')],
-                      ['3d', t('hud.view.mode3d')],
-                    ] as const
-                  ).map(([mode, label]) => (
-                    <button
-                      key={mode}
-                      type="button"
-                      className={`mini-button view-mode-btn ${activeView === mode ? 'active' : ''}`}
-                      data-testid={`view-mode-${mode}`}
-                      aria-pressed={activeView === mode}
-                      onClick={() => {
-                        onViewChange(mode)
-                        setMoreOpen(false)
-                      }}
-                    >
-                      {label}
-                    </button>
-                  ))}
+            {onViewChange ? (
+              threeDEnabled ? (
+                <div className="mobile-more-section">
+                  <div className="more-tools-section-title">{t('hud.view.switcherAria')}</div>
+                  <div className="view-mode-switch mobile-view-switch" role="group" data-testid="toggle-3d-view">
+                    {(
+                      [
+                        ['2d', t('hud.view.mode2d'), 'view-mode-2d'],
+                        ['tileset', t('hud.view.modeTileset'), 'view-mode-tileset'],
+                        ['tilemap', t('hud.view.modeTilemap'), 'view-mode-tilemap'],
+                        ['3d', t('hud.view.mode3d'), 'view-mode-3d'],
+                      ] as const
+                    ).map(([mode, label, testId]) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        className={`mini-button view-mode-btn ${activeView === mode ? 'active' : ''}`}
+                        data-testid={testId}
+                        aria-pressed={activeView === mode}
+                        onClick={() => {
+                          onViewChange(mode)
+                          setMoreOpen(false)
+                        }}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <div className="mobile-more-section">
+                  <div className="more-tools-section-title">{t('hud.view.switcherAria')}</div>
+                  <div className="view-mode-switch mobile-view-switch" role="group" data-testid="tile-workspace-switch">
+                    {(
+                      [
+                        ['2d', t('hud.view.mode2d'), 'view-mode-pixel2d'],
+                        ['tileset', t('hud.view.modeTileset'), 'view-mode-tileset'],
+                        ['tilemap', t('hud.view.modeTilemap'), 'view-mode-tilemap'],
+                      ] as const
+                    ).map(([mode, label, testId]) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        className={`mini-button view-mode-btn ${activeView === mode ? 'active' : ''}`}
+                        data-testid={testId}
+                        aria-pressed={activeView === mode}
+                        onClick={() => {
+                          onViewChange(mode)
+                          setMoreOpen(false)
+                        }}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )
             ) : null}
 
             <div className="mobile-more-footer-actions">

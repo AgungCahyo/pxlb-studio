@@ -81,6 +81,7 @@ export interface UseKeyboardShortcutsParams {
   readonly selection: EditorSelection | null
   readonly clipboard: PixelClipboard | null
   readonly noUiMode: boolean
+  readonly disableClassicShortcuts?: boolean | undefined
   readonly keyboardShortcuts?: Partial<Record<ShortcutActionId, string>> | undefined
   readonly shortcutCaptureActive?: boolean | undefined
   readonly spaceRef: MutableRefObject<boolean>
@@ -151,7 +152,13 @@ export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
     }
 
     const onPaste = (event: ClipboardEvent): void => {
-      if (latestRef.current.shortcutCaptureActive || isTyping(event.target)) return
+      if (
+        latestRef.current.disableClassicShortcuts ||
+        latestRef.current.shortcutCaptureActive ||
+        isTyping(event.target)
+      ) {
+        return
+      }
       const items = Array.from(event.clipboardData?.items ?? [])
       const imgItem = items.find((item) => item.type.startsWith('image/'))
       if (imgItem !== undefined) {
@@ -167,6 +174,24 @@ export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
     const onKeyDown = (event: KeyboardEvent): void => {
       const current = latestRef.current
       if (current.shortcutCaptureActive || isTyping(event.target)) return
+
+      if (current.disableClassicShortcuts) {
+        const shortcutMap = resolveKeyboardShortcuts(current.keyboardShortcuts)
+        const action = matchCustomShortcutAction(event, shortcutMap)
+        if (action === 'edit-undo') {
+          event.preventDefault()
+          current.handleUndo()
+        } else if (action === 'edit-redo') {
+          event.preventDefault()
+          current.handleRedo()
+        } else if (event.key === 'Escape') {
+          current.setSettingsOpen(false)
+          current.setShortcutsReferenceOpen?.(false)
+          current.setPanelsManagerOpen?.(false)
+          if (current.noUiMode) current.setNoUiMode(false)
+        }
+        return
+      }
 
       if (event.key === 'Shift') {
         current.shiftKeyRef.current = true
