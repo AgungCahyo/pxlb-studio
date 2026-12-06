@@ -8,8 +8,7 @@ import type {
   Rect,
 } from '@pxlb/document'
 import type { IndexedBufferSnapshot } from './bevel'
-import { hexToRgb } from './characterAnalysis'
-import { srgbToLinear } from './colorMath'
+import { hexToRgb, srgbToLinear } from './colorMath'
 
 export interface CharacterPartBuildInput {
   readonly part: CharacterPartSpec

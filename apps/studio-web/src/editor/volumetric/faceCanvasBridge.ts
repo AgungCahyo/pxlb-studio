@@ -30,7 +30,7 @@ import {
   updateVolumetricFaceBuffer,
 } from '@pxlb/volumetric'
 import { compositeDocument, type EditorSnapshot } from '../model'
-import { isUniformFullCanvasBaseLayer } from '../three/characterAnalysis'
+import { isUniformFullCanvasBaseLayer } from '../three/baseLayerDetection'
 
 export const VOLUMETRIC_BACKDROP_LAYER_ID = '__vol_backdrop' as Id
 

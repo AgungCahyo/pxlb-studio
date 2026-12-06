@@ -140,7 +140,11 @@ import {
   disableVolumetricModeOnDocument,
   enableVolumetricModeOnDocument,
 } from './editor/volumetric/faceCanvasBridge'
-import { computeVolumetricCrossViewOverlay } from './editor/volumetric/crossViewOverlay'
+import {
+  computeVolumetricCrossViewOverlay,
+  createDefaultVolumetricOnionSkinSettings,
+  type VolumetricOnionSkinSettings,
+} from './editor/volumetric/crossViewOverlay'
 import { SixFaceSwitcherStrip } from './editor/volumetric/components/SixFaceSwitcherStrip'
 
 const TOOL_MESSAGE_IDS: Record<ToolId, MessageId> = {
@@ -335,7 +339,9 @@ export default function App() {
   ])
   const [activeVolumetricFaceId, setActiveVolumetricFaceId] =
     useState<VolumetricFaceId>('front')
-  const [showVolumetricRef, setShowVolumetricRef] = useState(true)
+  const [volumetricOnionSkin, setVolumetricOnionSkin] = useState<VolumetricOnionSkinSettings>(
+    () => createDefaultVolumetricOnionSkinSettings(),
+  )
   const activeVolumetricFaceIdRef = useRef(activeVolumetricFaceId)
   activeVolumetricFaceIdRef.current = activeVolumetricFaceId
 
@@ -348,9 +354,11 @@ export default function App() {
   const volumetricCrossViewOverlay = useMemo(
     () =>
       documentModel.volumetric
-        ? computeVolumetricCrossViewOverlay(documentModel, activeVolumetricFaceId)
+        ? computeVolumetricCrossViewOverlay(documentModel, activeVolumetricFaceId, {
+            visibleFaces: volumetricOnionSkin.visibleFaces,
+          })
         : null,
-    [documentModel, activeVolumetricFaceId],
+    [documentModel, activeVolumetricFaceId, volumetricOnionSkin.visibleFaces],
   )
 
   const surfaceSnapshot = useMemo(
@@ -2748,12 +2756,15 @@ export default function App() {
               activeFaceId={activeVolumetricFaceId}
               activeView={ws.activeView}
               isMobileWorkspace={false}
-              showCrossViewRef={showVolumetricRef}
+              onionSkinSettings={volumetricOnionSkin}
               facePaintCounts={volumetricCrossViewOverlay?.facePaintCounts}
               onSelectFace={(faceId) => handleSelectVolumetricFace(faceId, true)}
               onToggleFaceVisible={handleToggleVolumetricFaceVisible}
               onToggleFaceMirror={handleToggleVolumetricFaceMirror}
-              onToggleCrossViewRef={() => setShowVolumetricRef((v) => !v)}
+              onChangeOnionSkinSettings={setVolumetricOnionSkin}
+              onResetOnionSkinSettings={() =>
+                setVolumetricOnionSkin(createDefaultVolumetricOnionSkinSettings())
+              }
               onToggleViewMode={ws.threeDEnabled ? ws.setActiveView : undefined}
               onReconstructNow={handleReconstructVolumetricNow}
             />
@@ -2821,12 +2832,15 @@ export default function App() {
                 activeFaceId={activeVolumetricFaceId}
                 activeView={ws.activeView}
                 isMobileWorkspace
-                showCrossViewRef={showVolumetricRef}
+                onionSkinSettings={volumetricOnionSkin}
                 facePaintCounts={volumetricCrossViewOverlay?.facePaintCounts}
                 onSelectFace={(faceId) => handleSelectVolumetricFace(faceId, true)}
                 onToggleFaceVisible={handleToggleVolumetricFaceVisible}
                 onToggleFaceMirror={handleToggleVolumetricFaceMirror}
-                onToggleCrossViewRef={() => setShowVolumetricRef((v) => !v)}
+                onChangeOnionSkinSettings={setVolumetricOnionSkin}
+                onResetOnionSkinSettings={() =>
+                  setVolumetricOnionSkin(createDefaultVolumetricOnionSkinSettings())
+                }
                 onToggleViewMode={ws.threeDEnabled ? ws.setActiveView : undefined}
                 onReconstructNow={handleReconstructVolumetricNow}
               />
@@ -3087,7 +3101,9 @@ export default function App() {
               lightingToolOptions={ws.lightingToolOptions}
               lightingDragPreview={ws.lightingDragPreview}
               volumetricOverlay={volumetricCrossViewOverlay}
-              showVolumetricReference={isVolumetric && showVolumetricRef}
+              showVolumetricReference={isVolumetric && volumetricOnionSkin.enabled}
+              volumetricOnionSkinOpacity={volumetricOnionSkin.opacity}
+              showVolumetricAlignmentGuides={volumetricOnionSkin.showAlignmentGuides}
               onStartSymKnobDrag={(id, kind, e) => {
                 e.stopPropagation()
                 symKnobDragRef.current = { id, kind }

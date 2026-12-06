@@ -9,10 +9,10 @@ import type {
   ThreeDProjectionSide,
 } from '@pxlb/document'
 import { compositeDocument, getAllLayerIdsBottomToTop, isLayerEffectivelyVisible } from '../model'
+import type { IndexedBufferSnapshot } from './bevel'
 import {
   buildSnapshotsForLayerSpecs,
   computePerceptualBaseDepth,
-  snapshotToGeometry,
   type BuiltLayerSpec,
   type SpecSnapshotResult,
   type ThreeGenerationOptions,
@@ -31,7 +31,27 @@ import {
 import { computeCharacterLayoutZ, formatCharacterMeshName } from './characterBuilder'
 
 export type { BuiltLayerSpec, SpecSnapshotResult, ThreeGenerationOptions }
-export { buildSnapshotsForLayerSpecs, snapshotToGeometry }
+export { buildSnapshotsForLayerSpecs }
+
+export function snapshotToGeometry(snapshot: IndexedBufferSnapshot | null): THREE.BufferGeometry | null {
+  if (snapshot === null || snapshot.vertexCount === 0 || snapshot.indices.length === 0) return null
+  const geom = new THREE.BufferGeometry()
+  geom.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(snapshot.positions), 3))
+  geom.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(snapshot.normals), 3))
+  geom.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(snapshot.uvs), 2))
+  geom.setAttribute(
+    'color',
+    new THREE.Float32BufferAttribute(new Float32Array(snapshot.colors), snapshot.hasAlpha ? 4 : 3),
+  )
+  if (snapshot.indices instanceof Uint16Array) {
+    geom.setIndex(new THREE.Uint16BufferAttribute(new Uint16Array(snapshot.indices), 1))
+  } else {
+    geom.setIndex(new THREE.Uint32BufferAttribute(new Uint32Array(snapshot.indices), 1))
+  }
+  geom.computeBoundingBox()
+  geom.computeBoundingSphere()
+  return geom
+}
 
 export interface ThreeGeometryStats {
   readonly meshCount: number

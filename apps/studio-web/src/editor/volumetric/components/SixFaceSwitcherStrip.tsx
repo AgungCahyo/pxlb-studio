@@ -1,12 +1,25 @@
+import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import {
   VOLUMETRIC_FACE_IDS,
   getVolumetricFaceResolution,
   type VolumetricFaceId,
   type VolumetricProjectData,
 } from '@pxlb/document'
+import { usePopoverDismiss } from '../../components/usePopoverDismiss'
 import { Icon } from '../../icons'
 import { useStudioText } from '../../localeContext'
-import { countVolumetricFacePaintedPixels } from '../crossViewOverlay'
+import {
+  MAX_VOLUMETRIC_ONION_SKIN_OPACITY,
+  MIN_VOLUMETRIC_ONION_SKIN_OPACITY,
+  clampVolumetricOnionSkinOpacity,
+  countVolumetricFacePaintedPixels,
+  createDefaultVolumetricOnionSkinSettings,
+  getOrderedReferenceFaceIds,
+  getVolumetricReferenceRelation,
+  type VolumetricOnionSkinSettings,
+  type VolumetricReferenceRelation,
+} from '../crossViewOverlay'
 
 const FACE_AXIS_LABEL: Record<VolumetricFaceId, string> = {
   front: '+Z',
@@ -22,12 +35,13 @@ export interface SixFaceSwitcherStripProps {
   readonly activeFaceId: VolumetricFaceId
   readonly activeView: '2d' | '3d' | 'split'
   readonly isMobileWorkspace: boolean
-  readonly showCrossViewRef?: boolean | undefined
+  readonly onionSkinSettings?: VolumetricOnionSkinSettings | undefined
   readonly facePaintCounts?: Readonly<Record<VolumetricFaceId, number>> | undefined
   readonly onSelectFace: (faceId: VolumetricFaceId) => void
   readonly onToggleFaceVisible: (faceId: VolumetricFaceId) => void
   readonly onToggleFaceMirror: (faceId: VolumetricFaceId) => void
-  readonly onToggleCrossViewRef?: (() => void) | undefined
+  readonly onChangeOnionSkinSettings?: ((next: VolumetricOnionSkinSettings) => void) | undefined
+  readonly onResetOnionSkinSettings?: (() => void) | undefined
   readonly onToggleViewMode?: ((view: '2d' | '3d' | 'split') => void) | undefined
   readonly onReconstructNow?: (() => void) | undefined
 }
@@ -37,12 +51,13 @@ export function SixFaceSwitcherStrip({
   activeFaceId,
   activeView,
   isMobileWorkspace,
-  showCrossViewRef = false,
+  onionSkinSettings = createDefaultVolumetricOnionSkinSettings(),
   facePaintCounts,
   onSelectFace,
   onToggleFaceVisible,
   onToggleFaceMirror,
-  onToggleCrossViewRef,
+  onChangeOnionSkinSettings,
+  onResetOnionSkinSettings,
   onToggleViewMode,
   onReconstructNow,
 }: SixFaceSwitcherStripProps) {
@@ -50,6 +65,43 @@ export function SixFaceSwitcherStrip({
   const activeFace = volumetric.faces[activeFaceId]
   const needsReconstruct =
     volumetric.sync.status === '2d-ahead' || volumetric.sync.status === 'diverged'
+
+  const [onionPopoverOpen, setOnionPopoverOpen] = useState(false)
+  const [popoverPos, setPopoverPos] = useState<{
+    readonly top: number
+    readonly left: number
+    readonly width: number
+  } | null>(null)
+  const onionTriggerRef = useRef<HTMLButtonElement | null>(null)
+  const onionPopoverRef = useRef<HTMLDivElement | null>(null)
+
+  usePopoverDismiss({
+    open: onionPopoverOpen,
+    popoverRef: onionPopoverRef,
+    triggerSelector: '[data-testid="vol-onion-settings-toggle"]',
+    onClose: () => setOnionPopoverOpen(false),
+  })
+
+  useEffect(() => {
+    if (!onionPopoverOpen) return
+    function placePopover(): void {
+      const trigger = onionTriggerRef.current
+      if (!trigger) return
+      const rect = trigger.getBoundingClientRect()
+      const width = Math.min(264, window.innerWidth - 16)
+      const left = Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8))
+      const estimatedH = 310
+      const belowTop = rect.bottom + 6
+      const top =
+        belowTop + estimatedH <= window.innerHeight - 8
+          ? belowTop
+          : Math.max(8, window.innerHeight - estimatedH - 8)
+      setPopoverPos({ top, left, width })
+    }
+    placePopover()
+    window.addEventListener('resize', placePopover)
+    return () => window.removeEventListener('resize', placePopover)
+  }, [onionPopoverOpen])
 
   const faceLabel = (faceId: VolumetricFaceId): string => {
     switch (faceId) {
@@ -67,6 +119,27 @@ export function SixFaceSwitcherStrip({
         return t('vol.face.bottom')
     }
   }
+
+  const relationLabel = (relation: VolumetricReferenceRelation): string => {
+    switch (relation) {
+      case 'opposite':
+        return t('vol.onionRelation.opposite')
+      case 'top':
+        return t('vol.onionRelation.top')
+      case 'bottom':
+        return t('vol.onionRelation.bottom')
+      case 'left':
+        return t('vol.onionRelation.left')
+      case 'right':
+        return t('vol.onionRelation.right')
+    }
+  }
+
+  const orderedRefFaces = getOrderedReferenceFaceIds(activeFaceId, volumetric.dimensions)
+  const enabledRefCount = orderedRefFaces.filter(
+    (id) => onionSkinSettings.visibleFaces[id] !== false,
+  ).length
+  const opacityPct = Math.round(clampVolumetricOnionSkinOpacity(onionSkinSettings.opacity) * 100)
 
   return (
     <div
@@ -115,19 +188,42 @@ export function SixFaceSwitcherStrip({
       </div>
 
       <div className="vol-face-actions">
-        {onToggleCrossViewRef ? (
-          <button
-            type="button"
-            className={`mini-button vol-face-action-btn ${showCrossViewRef ? 'active' : ''}`}
-            data-testid="vol-face-ref-toggle"
-            aria-pressed={showCrossViewRef}
-            title={t('vol.crossViewRef')}
-            aria-label={t('vol.crossViewRef')}
-            onClick={onToggleCrossViewRef}
-          >
-            <Icon name="onion" />
-            <span className="vol-action-label-hide-sm">{t('vol.crossViewRefShort')}</span>
-          </button>
+        {onChangeOnionSkinSettings ? (
+          <div className="vol-onion-control-group">
+            <button
+              type="button"
+              className={`mini-button vol-face-action-btn ${onionSkinSettings.enabled ? 'active' : ''}`}
+              data-testid="vol-face-ref-toggle"
+              aria-pressed={onionSkinSettings.enabled}
+              title={t('vol.crossViewRef')}
+              aria-label={t('vol.crossViewRef')}
+              onClick={() =>
+                onChangeOnionSkinSettings({
+                  ...onionSkinSettings,
+                  enabled: !onionSkinSettings.enabled,
+                })
+              }
+            >
+              <Icon name="onion" />
+              <span className="vol-action-label-hide-sm">{t('vol.crossViewRefShort')}</span>
+            </button>
+            <button
+              ref={onionTriggerRef}
+              type="button"
+              className={`mini-button vol-face-action-btn vol-onion-options-btn ${onionPopoverOpen ? 'active' : ''}`}
+              data-testid="vol-onion-settings-toggle"
+              aria-expanded={onionPopoverOpen}
+              aria-haspopup="dialog"
+              title={t('vol.onionSkinConfigure')}
+              aria-label={t('vol.onionSkinConfigure')}
+              onClick={() => setOnionPopoverOpen((open) => !open)}
+            >
+              <Icon name="sliders" />
+              <span className="vol-onion-count tabular">
+                {enabledRefCount}/{orderedRefFaces.length}
+              </span>
+            </button>
+          </div>
         ) : null}
 
         <button
@@ -178,6 +274,152 @@ export function SixFaceSwitcherStrip({
           </button>
         ) : null}
       </div>
+
+      {onionPopoverOpen && onChangeOnionSkinSettings
+        ? createPortal(
+            <div
+              ref={onionPopoverRef}
+              className="vol-onion-popover bevel-panel"
+              data-testid="vol-onion-popover"
+              role="dialog"
+              aria-label={t('vol.onionSkinTitle')}
+              style={
+                popoverPos
+                  ? {
+                      top: popoverPos.top,
+                      left: popoverPos.left,
+                      width: popoverPos.width,
+                    }
+                  : undefined
+              }
+              onPointerDown={(e) => e.stopPropagation()}
+              onTouchStart={(e) => e.stopPropagation()}
+            >
+              <div className="vol-onion-popover-head">
+                <strong>
+                  {t('vol.onionSkinTitle')} · {faceLabel(activeFaceId)}
+                </strong>
+                <button
+                  type="button"
+                  className="mini-button vol-onion-reset-btn"
+                  data-testid="vol-onion-reset"
+                  onClick={() => {
+                    if (onResetOnionSkinSettings) {
+                      onResetOnionSkinSettings()
+                    } else {
+                      onChangeOnionSkinSettings(createDefaultVolumetricOnionSkinSettings())
+                    }
+                  }}
+                >
+                  {t('vol.onionSkinReset')}
+                </button>
+              </div>
+
+              <label className="vol-onion-check-row">
+                <input
+                  type="checkbox"
+                  data-testid="vol-onion-enabled"
+                  checked={onionSkinSettings.enabled}
+                  onChange={(e) =>
+                    onChangeOnionSkinSettings({
+                      ...onionSkinSettings,
+                      enabled: e.target.checked,
+                    })
+                  }
+                />
+                <span>{t('vol.onionSkinEnable')}</span>
+              </label>
+
+              <label className="vol-onion-slider-row">
+                <span className="vol-onion-slider-label">{t('vol.onionSkinOpacity')}</span>
+                <input
+                  type="range"
+                  data-testid="vol-onion-opacity"
+                  aria-label={t('vol.onionSkinOpacity')}
+                  min={Math.round(MIN_VOLUMETRIC_ONION_SKIN_OPACITY * 100)}
+                  max={Math.round(MAX_VOLUMETRIC_ONION_SKIN_OPACITY * 100)}
+                  step={5}
+                  value={opacityPct}
+                  onChange={(e) =>
+                    onChangeOnionSkinSettings({
+                      ...onionSkinSettings,
+                      opacity: clampVolumetricOnionSkinOpacity(Number(e.target.value) / 100),
+                    })
+                  }
+                />
+                <span className="vol-onion-slider-val tabular" data-testid="vol-onion-opacity-value">
+                  {opacityPct}%
+                </span>
+              </label>
+
+              <label className="vol-onion-check-row">
+                <input
+                  type="checkbox"
+                  data-testid="vol-onion-guides"
+                  checked={onionSkinSettings.showAlignmentGuides}
+                  onChange={(e) =>
+                    onChangeOnionSkinSettings({
+                      ...onionSkinSettings,
+                      showAlignmentGuides: e.target.checked,
+                    })
+                  }
+                />
+                <span>{t('vol.onionSkinGuides')}</span>
+              </label>
+
+              <div className="vol-onion-refs-section">
+                <span className="vol-onion-refs-heading">{t('vol.onionSkinRefsHeading')}</span>
+                <div className="vol-onion-refs-list">
+                  {orderedRefFaces.map((refFaceId) => {
+                    const checked = onionSkinSettings.visibleFaces[refFaceId] !== false
+                    const relation = getVolumetricReferenceRelation(
+                      activeFaceId,
+                      refFaceId,
+                      volumetric.dimensions,
+                    )
+                    const paintCount =
+                      facePaintCounts?.[refFaceId] ??
+                      countVolumetricFacePaintedPixels(
+                        volumetric.faces[refFaceId].buffer,
+                        volumetric.reconstruction.alphaThreshold,
+                      )
+                    return (
+                      <label key={refFaceId} className="vol-onion-ref-item">
+                        <input
+                          type="checkbox"
+                          data-testid={`vol-onion-face-${refFaceId}`}
+                          checked={checked}
+                          onChange={(e) =>
+                            onChangeOnionSkinSettings({
+                              ...onionSkinSettings,
+                              visibleFaces: {
+                                ...onionSkinSettings.visibleFaces,
+                                [refFaceId]: e.target.checked,
+                              },
+                            })
+                          }
+                        />
+                        <span className="vol-onion-ref-name">{faceLabel(refFaceId)}</span>
+                        {relation ? (
+                          <span className="vol-onion-ref-relation">{relationLabel(relation)}</span>
+                        ) : null}
+                        {paintCount > 0 ? (
+                          <span
+                            className="vol-face-tab-dot"
+                            title={t('vol.paintedCountAria', { count: paintCount })}
+                          />
+                        ) : null}
+                      </label>
+                    )
+                  })}
+                </div>
+              </div>
+            </div>,
+            onionTriggerRef.current?.closest('.studio') ??
+              document.querySelector('.studio') ??
+              document.body,
+          )
+        : null}
     </div>
   )
 }

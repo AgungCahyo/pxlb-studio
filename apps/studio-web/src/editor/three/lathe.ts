@@ -1,6 +1,6 @@
-import * as THREE from 'three'
 import type { ThreeDSurfaceMode } from '@pxlb/document'
 import type { IndexedBufferSnapshot } from './bevel'
+import { srgbBytesToLinearRgb } from './colorMath'
 
 export interface BuildLatheSnapshotParams {
   readonly pixels: Uint8ClampedArray
@@ -182,7 +182,6 @@ export function buildLatheGeometrySnapshot({
   const colors: number[] = []
   const indices: number[] = []
   let vertexCount = 0
-  const tmpColor = new THREE.Color()
 
   const halfH = (height / stride) * 0.5
   const worldCenterX = (centerGridX - gw * 0.5) * gVoxel
@@ -261,13 +260,8 @@ export function buildLatheGeometrySnapshot({
     if (useTextureUvs) {
       return [1, 1, 1, a, targetGx]
     }
-    tmpColor.setRGB(
-      grid[off]! / 255,
-      grid[off + 1]! / 255,
-      grid[off + 2]! / 255,
-      THREE.SRGBColorSpace,
-    )
-    return [tmpColor.r, tmpColor.g, tmpColor.b, a, targetGx]
+    const [cr, cg, cb] = srgbBytesToLinearRgb(grid[off]!, grid[off + 1]!, grid[off + 2]!)
+    return [cr, cg, cb, a, targetGx]
   }
 
   // Sample outermost edge color for flat annular caps (top/bottom steps & rims)
@@ -283,13 +277,8 @@ export function buildLatheGeometrySnapshot({
     if (useTextureUvs) {
       return [1, 1, 1, a, gx]
     }
-    tmpColor.setRGB(
-      grid[off]! / 255,
-      grid[off + 1]! / 255,
-      grid[off + 2]! / 255,
-      THREE.SRGBColorSpace,
-    )
-    return [tmpColor.r, tmpColor.g, tmpColor.b, a, gx]
+    const [cr, cg, cb] = srgbBytesToLinearRgb(grid[off]!, grid[off + 1]!, grid[off + 2]!)
+    return [cr, cg, cb, a, gx]
   }
 
   const atlasW = width * 2 + 2

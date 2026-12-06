@@ -1,4 +1,3 @@
-import * as THREE from 'three'
 import type {
   BevelSettings,
   CharacterReconstructionConfig,
@@ -21,6 +20,7 @@ import {
   type MutableMeshData,
 } from './bevel'
 import { buildCharacterPartSnapshots, type CharacterPartBuildInput } from './characterBuilder'
+import { srgbBytesToLinearRgb } from './colorMath'
 import { buildInflateGeometrySnapshot } from './inflate'
 import { buildLatheGeometrySnapshot } from './lathe'
 import { DEFAULT_3D_SETTINGS } from './settings'
@@ -96,8 +96,6 @@ export interface SpecSnapshotResult {
   readonly mirrorBackPixels?: Uint8ClampedArray
 }
 
-const tmpColor = new THREE.Color()
-
 function packRgbKey(r: number, g: number, b: number, a: number, tier: number): number {
   return (
     ((r & 0xff) * 0x10000000) +
@@ -164,10 +162,7 @@ function pushQuad(
     0, vSpan,
   )
 
-  tmpColor.setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace)
-  const cr = tmpColor.r
-  const cg = tmpColor.g
-  const cb = tmpColor.b
+  const [cr, cg, cb] = srgbBytesToLinearRgb(r, g, b)
   const ca = a / 255
 
   if (builder.hasAlpha) {
@@ -215,26 +210,6 @@ function serializeBevelKey(
     .join(',')
   const q = exportQuality ? 'high' : bevelSettings.previewQuality
   return `${bevelSettings.mode}|${bevelSettings.levelPreset}|${bevelSettings.width.toFixed(3)}|${bevelSettings.depth.toFixed(3)}|${bevelSettings.segments}|${bevelSettings.profile}|${bevelSettings.transition}|${q}|[${lvls}]|[${curve}]`
-}
-
-export function snapshotToGeometry(snapshot: IndexedBufferSnapshot | null): THREE.BufferGeometry | null {
-  if (snapshot === null || snapshot.vertexCount === 0 || snapshot.indices.length === 0) return null
-  const geom = new THREE.BufferGeometry()
-  geom.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(snapshot.positions), 3))
-  geom.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(snapshot.normals), 3))
-  geom.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(snapshot.uvs), 2))
-  geom.setAttribute(
-    'color',
-    new THREE.Float32BufferAttribute(new Float32Array(snapshot.colors), snapshot.hasAlpha ? 4 : 3),
-  )
-  if (snapshot.indices instanceof Uint16Array) {
-    geom.setIndex(new THREE.Uint16BufferAttribute(new Uint16Array(snapshot.indices), 1))
-  } else {
-    geom.setIndex(new THREE.Uint32BufferAttribute(new Uint32Array(snapshot.indices), 1))
-  }
-  geom.computeBoundingBox()
-  geom.computeBoundingSphere()
-  return geom
 }
 
 function finalizeGeometrySnapshot(
@@ -406,18 +381,12 @@ export function buildPassGeometrySnapshot(
         const x1 = (x + 1 - halfW) * voxelSize - insetGap
         const y0 = (halfH - (y + 1)) * voxelSize + insetGap
         const y1 = (halfH - y) * voxelSize - insetGap
-        tmpColor.setRGB(frArr[idx]! / 255, fgArr[idx]! / 255, fbArr[idx]! / 255, THREE.SRGBColorSpace)
-        const fCr = tmpColor.r
-        const fCg = tmpColor.g
-        const fCb = tmpColor.b
+        const [fCr, fCg, fCb] = srgbBytesToLinearRgb(frArr[idx]!, fgArr[idx]!, fbArr[idx]!)
         let bCr = fCr
         let bCg = fCg
         let bCb = fCb
         if (hasDistinctSides) {
-          tmpColor.setRGB(brArr[idx]! / 255, bgArr[idx]! / 255, bbArr[idx]! / 255, THREE.SRGBColorSpace)
-          bCr = tmpColor.r
-          bCg = tmpColor.g
-          bCb = tmpColor.b
+          ;[bCr, bCg, bCb] = srgbBytesToLinearRgb(brArr[idx]!, bgArr[idx]!, bbArr[idx]!)
         }
         emitBeveledVoxelCube(
           meshData,
@@ -579,18 +548,12 @@ export function buildPassGeometrySnapshot(
       for (let x = 0; x < width; x += 1) {
         const idx = y * width + x
         if (active[idx] === 0 || isFlatInterior[idx] === 1) continue
-        tmpColor.setRGB(frArr[idx]! / 255, fgArr[idx]! / 255, fbArr[idx]! / 255, THREE.SRGBColorSpace)
-        const fCr = tmpColor.r
-        const fCg = tmpColor.g
-        const fCb = tmpColor.b
+        const [fCr, fCg, fCb] = srgbBytesToLinearRgb(frArr[idx]!, fgArr[idx]!, fbArr[idx]!)
         let bCr = fCr
         let bCg = fCg
         let bCb = fCb
         if (hasDistinctSides) {
-          tmpColor.setRGB(brArr[idx]! / 255, bgArr[idx]! / 255, bbArr[idx]! / 255, THREE.SRGBColorSpace)
-          bCr = tmpColor.r
-          bCg = tmpColor.g
-          bCb = tmpColor.b
+          ;[bCr, bCg, bCb] = srgbBytesToLinearRgb(brArr[idx]!, bgArr[idx]!, bbArr[idx]!)
         }
         emitBeveledPixelCell(
           meshData,

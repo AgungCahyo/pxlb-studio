@@ -19,7 +19,11 @@ import {
   type LightingToolId,
   type LightingToolOptions,
 } from '../../effects/lightingTools'
-import type { VolumetricCrossViewOverlay } from '../../volumetric/crossViewOverlay'
+import {
+  clampVolumetricOnionSkinOpacity,
+  DEFAULT_VOLUMETRIC_ONION_SKIN_OPACITY,
+  type VolumetricCrossViewOverlay,
+} from '../../volumetric/crossViewOverlay'
 
 export type TransformDragKind =
   | 'move'
@@ -79,6 +83,8 @@ export interface CanvasViewportOverlaysProps {
   } | null | undefined
   readonly volumetricOverlay?: VolumetricCrossViewOverlay | null | undefined
   readonly showVolumetricReference?: boolean | undefined
+  readonly volumetricOnionSkinOpacity?: number | undefined
+  readonly showVolumetricAlignmentGuides?: boolean | undefined
   readonly onStartTransformDrag: (
     kind: TransformDragKind,
     event: ReactPointerEvent<HTMLElement>,
@@ -113,6 +119,8 @@ export function CanvasViewportOverlays({
   lightingDragPreview = null,
   volumetricOverlay = null,
   showVolumetricReference = false,
+  volumetricOnionSkinOpacity = DEFAULT_VOLUMETRIC_ONION_SKIN_OPACITY,
+  showVolumetricAlignmentGuides = true,
   onStartSymKnobDrag,
   onStartCurveHandleDrag,
   onCommitLineCurveSession,
@@ -130,20 +138,25 @@ export function CanvasViewportOverlays({
   const activeGlowRadius = lightingToolOptions?.glowRadius ?? 5
   const activeBeamSpreadDeg = lightingToolOptions?.spread ?? 26
   const volRefCanvasRef = useRef<HTMLCanvasElement | null>(null)
+  const effectiveOnionOpacity = clampVolumetricOnionSkinOpacity(volumetricOnionSkinOpacity)
 
   useEffect(() => {
     const canvas = volRefCanvasRef.current
-    if (!canvas || !showVolumetricReference || !volumetricOverlay?.hasOppositePixels) return
+    if (!canvas || !showVolumetricReference || !volumetricOverlay?.hasProjectedPixels) return
     canvas.width = volumetricOverlay.width
     canvas.height = volumetricOverlay.height
     const ctx = canvas.getContext('2d')
     if (!ctx) return
     ctx.clearRect(0, 0, volumetricOverlay.width, volumetricOverlay.height)
-    const imgData = new ImageData(
-      new Uint8ClampedArray(volumetricOverlay.oppositeRgba),
-      volumetricOverlay.width,
-      volumetricOverlay.height,
-    )
+    const composed = new Uint8ClampedArray(volumetricOverlay.projectedRgba)
+    const activeMask = volumetricOverlay.activeOpaqueMask
+    for (let i = 0; i < activeMask.length; i += 1) {
+      if (activeMask[i] === 1) {
+        const aOff = i * 4 + 3
+        composed[aOff] = Math.round((composed[aOff] ?? 0) * 0.22)
+      }
+    }
+    const imgData = new ImageData(composed, volumetricOverlay.width, volumetricOverlay.height)
     ctx.putImageData(imgData, 0, 0)
   }, [showVolumetricReference, volumetricOverlay])
 
@@ -155,13 +168,20 @@ export function CanvasViewportOverlays({
           data-testid="volumetric-cross-view-overlay"
           aria-hidden="true"
         >
-          {volumetricOverlay.hasOppositePixels ? (
-            <canvas ref={volRefCanvasRef} className="vol-cross-view-canvas" />
+          {volumetricOverlay.hasProjectedPixels ? (
+            <canvas
+              ref={volRefCanvasRef}
+              className="vol-cross-view-canvas"
+              data-testid="volumetric-cross-view-canvas"
+              style={{ opacity: effectiveOnionOpacity }}
+            />
           ) : null}
-          {volumetricOverlay.rowGuideLines.length > 0 ||
-          volumetricOverlay.colGuideLines.length > 0 ? (
+          {showVolumetricAlignmentGuides &&
+          (volumetricOverlay.rowGuideLines.length > 0 ||
+            volumetricOverlay.colGuideLines.length > 0) ? (
             <svg
               className="vol-cross-view-svg"
+              data-testid="volumetric-cross-view-guides"
               viewBox={`0 0 ${width} ${height}`}
               aria-hidden="true"
             >

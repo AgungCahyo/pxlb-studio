@@ -14979,12 +14979,144 @@ input[type='checkbox']:checked::after {
 
 .vol-cross-view-canvas {
   image-rendering: pixelated;
-  opacity: 0.28;
+  filter: saturate(0.86) contrast(0.96);
 }
 
 .vol-cross-view-band {
   fill: var(--accent);
-  fill-opacity: 0.08;
+  fill-opacity: 0.1;
 }
 
+.vol-onion-control-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
 
+.vol-onion-options-btn {
+  padding: 0 6px;
+}
+
+.vol-onion-count {
+  font-size: 10px;
+  opacity: 0.85;
+}
+
+.vol-onion-popover {
+  position: fixed;
+  z-index: var(--z-popover);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 8px 10px;
+  background: var(--panel);
+  border: 2px solid var(--border);
+  border-radius: 4px;
+  box-shadow: 0 10px 28px rgb(0 0 0 / 55%);
+  max-height: calc(100vh - 24px);
+  overflow-y: auto;
+}
+
+.vol-onion-popover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--text);
+  padding-bottom: 5px;
+  border-bottom: 1px solid var(--border);
+}
+
+.vol-onion-reset-btn {
+  min-height: 22px;
+  padding: 0 7px;
+  font-size: 10px;
+}
+
+.vol-onion-check-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11px;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.vol-onion-slider-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.vol-onion-slider-row input[type='range'] {
+  width: 100%;
+  min-width: 0;
+  accent-color: var(--accent);
+}
+
+.vol-onion-slider-val {
+  font-size: 10px;
+  color: var(--text);
+  min-width: 30px;
+  text-align: right;
+}
+
+.vol-onion-refs-section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+}
+
+.vol-onion-refs-heading {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.vol-onion-refs-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.vol-onion-ref-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 24px;
+  padding: 2px 4px;
+  border-radius: 3px;
+  font-size: 11px;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.vol-onion-ref-item:hover {
+  background: color-mix(in srgb, var(--panel-raised) 85%, transparent);
+}
+
+.vol-onion-ref-name {
+  font-weight: 600;
+}
+
+.vol-onion-ref-relation {
+  margin-left: auto;
+  font-size: 10px;
+  color: var(--muted);
+}
+
+@media (max-width: 620px), (pointer: coarse) {
+  .vol-onion-ref-item,
+  .vol-onion-check-row,
+  .vol-onion-reset-btn {
+    min-height: 36px;
+  }
+}

@@ -10,3 +10,18 @@ export function srgbToLinear(c: number): number {
 export function srgbBytesToLinearRgb(r: number, g: number, b: number): readonly [number, number, number] {
   return [srgbToLinear(r / 255), srgbToLinear(g / 255), srgbToLinear(b / 255)]
 }
+
+export function hexToRgb(
+  hex: string | undefined,
+  fallback: readonly [number, number, number] = [200, 200, 200],
+): [number, number, number] {
+  if (!hex || !/^#[0-9a-fA-F]{6}$/.test(hex.trim())) {
+    return [fallback[0], fallback[1], fallback[2]]
+  }
+  const clean = hex.trim().slice(1)
+  return [
+    parseInt(clean.slice(0, 2), 16),
+    parseInt(clean.slice(2, 4), 16),
+    parseInt(clean.slice(4, 6), 16),
+  ]
+}
