@@ -41,6 +41,11 @@ import type {
   TilemapLayerConfig,
   TilesetAsset,
 } from './types'
+import {
+  cloneDocumentEffect,
+  normalizeDocumentEffects,
+  type DocumentEffect,
+} from './effects'
 import { UNASSIGNED_TILE_INDEX } from './types'
 import { assertValidDocument } from './validation'
 
@@ -216,6 +221,9 @@ function cloneShell(doc: ProjectDocument): MutableProjectDocument {
     symmetry: { ...doc.symmetry, axes: [...doc.symmetry.axes] },
     textObjects,
     ...(doc.stats !== undefined ? { stats: { ...doc.stats } } : {}),
+    ...(doc.effects !== undefined
+      ? { effects: doc.effects.map((fx) => cloneDocumentEffect(fx)) }
+      : {}),
   }
 }
 
@@ -468,6 +476,19 @@ export function addFrame(doc: ProjectDocument, options: AddFrameOptions = {}): P
   }
 
   if (options.activate !== false) next.activeFrameId = frame.id
+  if (next.effects && next.effects.length > 0) {
+    let fxChanged = false
+    const cleanedEffects = next.effects.map((fx) => {
+      if (fx.targetLayerId && removedLayerIds.has(fx.targetLayerId)) {
+        fxChanged = true
+        return { ...fx, targetLayerId: null, scope: 'composite' as const }
+      }
+      return fx
+    })
+    if (fxChanged) {
+      next.effects = cleanedEffects
+    }
+  }
   return finalize(next)
 }
 
@@ -1597,4 +1618,80 @@ export function removeGuide(doc: ProjectDocument, guideId: Id): ProjectDocument 
   const next = cloneShell(doc)
   next.guides = next.guides.filter((g) => g.id !== guideId)
   return finalize(next)
+}
+
+export function setDocumentEffects(
+  doc: ProjectDocument,
+  effects: readonly DocumentEffect[],
+): ProjectDocument {
+  const next = cloneShell(doc)
+  const normalized = normalizeDocumentEffects(effects)
+  if (normalized.length === 0) {
+    delete next.effects
+  } else {
+    next.effects = normalized
+  }
+  return finalize(next)
+}
+
+export function addDocumentEffect(
+  doc: ProjectDocument,
+  effect: DocumentEffect,
+): ProjectDocument {
+  const existing = doc.effects ?? []
+  return setDocumentEffects(doc, [...existing, cloneDocumentEffect(effect)])
+}
+
+export function updateDocumentEffect(
+  doc: ProjectDocument,
+  effectId: Id,
+  updater: (effect: DocumentEffect) => DocumentEffect,
+): ProjectDocument {
+  const existing = doc.effects ?? []
+  const updated = existing.map((fx) => (fx.id === effectId ? updater(fx) : fx))
+  return setDocumentEffects(doc, updated)
+}
+
+export function removeDocumentEffect(doc: ProjectDocument, effectId: Id): ProjectDocument {
+  const existing = doc.effects ?? []
+  return setDocumentEffects(
+    doc,
+    existing.filter((fx) => fx.id !== effectId),
+  )
+}
+
+export function reorderDocumentEffect(
+  doc: ProjectDocument,
+  fromIndex: number,
+  toIndex: number,
+): ProjectDocument {
+  const existing = [...(doc.effects ?? [])]
+  if (
+    fromIndex < 0 ||
+    fromIndex >= existing.length ||
+    toIndex < 0 ||
+    toIndex >= existing.length ||
+    fromIndex === toIndex
+  ) {
+    return doc
+  }
+  const [moved] = existing.splice(fromIndex, 1)
+  if (moved === undefined) return doc
+  existing.splice(toIndex, 0, moved)
+  return setDocumentEffects(doc, existing)
+}
+
+export function duplicateDocumentEffect(
+  doc: ProjectDocument,
+  effectId: Id,
+  idFactory: IdFactory = createIdFactory('fx'),
+): ProjectDocument {
+  const existing = doc.effects ?? []
+  const idx = existing.findIndex((fx) => fx.id === effectId)
+  if (idx < 0) return doc
+  const source = existing[idx]!
+  const copy = cloneDocumentEffect(source, idFactory())
+  const next = [...existing]
+  next.splice(idx + 1, 0, copy)
+  return setDocumentEffects(doc, next)
 }

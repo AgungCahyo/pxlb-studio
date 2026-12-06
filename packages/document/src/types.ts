@@ -1,3 +1,4 @@
+import type { DocumentEffect } from './effects'
 import type { Id } from './ids'
 import type { PixelBuffer } from './pixel-buffer'
 
@@ -375,4 +376,5 @@ export interface ProjectDocument {
   readonly textObjects: Readonly<Record<Id, TextObject>>
   readonly stats?: ArtworkStats
   readonly threeD?: Project3DSettings
+  readonly effects?: readonly DocumentEffect[]
 }

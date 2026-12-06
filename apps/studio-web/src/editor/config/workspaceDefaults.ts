@@ -105,6 +105,7 @@ export interface StrokeSession {
   readonly rawPoints: Point[]
   last: Point
   lastCustomBrushPoint: Point | null
+  readonly lightTrack?: Float32Array | null
 }
 
 export interface LineCurveSession {
@@ -209,6 +210,11 @@ export const TOOL_ICON_MAP: Record<ToolId, IconName> = {
   eyedropper: 'eyedropper',
   pan: 'hand',
   liquify: 'liquify',
+  'light-brush': 'light-brush',
+  'light-beam': 'light-beam',
+  'light-streak': 'light-streak',
+  'light-trail': 'light-trail',
+  'neon-pen': 'neon-pen',
 }
 
 export const TOOL_LABELS: Record<ToolId, string> = {
@@ -241,6 +247,21 @@ export const TOOL_LABELS: Record<ToolId, string> = {
   },
   get liquify() {
     return translateActive('toolDesc.liquify')
+  },
+  get 'light-brush'() {
+    return translateActive('tool.lightBrush')
+  },
+  get 'light-beam'() {
+    return translateActive('tool.lightBeam')
+  },
+  get 'light-streak'() {
+    return translateActive('tool.lightStreak')
+  },
+  get 'light-trail'() {
+    return translateActive('tool.lightTrail')
+  },
+  get 'neon-pen'() {
+    return translateActive('tool.neonPen')
   },
 }
 

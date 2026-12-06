@@ -14,6 +14,11 @@ import {
   type ToolId,
 } from '../../model'
 import type { SymmetrySegment } from '../../utils/geometry'
+import {
+  isLightingTool,
+  type LightingToolId,
+  type LightingToolOptions,
+} from '../../effects/lightingTools'
 
 export type TransformDragKind =
   | 'move'
@@ -62,6 +67,15 @@ export interface CanvasViewportOverlaysProps {
   readonly onUndoLinePolylinePoint: () => void
   readonly onCommitLinePolylineSession: () => void
   readonly onCancelLinePolylineSession: () => void
+  readonly pointer?: Point | null | undefined
+  readonly brushSize?: number | undefined
+  readonly activeColor?: string | undefined
+  readonly lightingToolOptions?: LightingToolOptions | undefined
+  readonly lightingDragPreview?: {
+    readonly tool: LightingToolId
+    readonly origin: Point
+    readonly end: Point
+  } | null | undefined
   readonly onStartTransformDrag: (
     kind: TransformDragKind,
     event: ReactPointerEvent<HTMLElement>,
@@ -89,6 +103,11 @@ export function CanvasViewportOverlays({
   lineCurveSession,
   linePolylineSession,
   transformSession,
+  pointer = null,
+  brushSize = 1,
+  activeColor = '#ffffff',
+  lightingToolOptions,
+  lightingDragPreview = null,
   onStartSymKnobDrag,
   onStartCurveHandleDrag,
   onCommitLineCurveSession,
@@ -102,6 +121,9 @@ export function CanvasViewportOverlays({
   onCancelTransformSession,
 }: CanvasViewportOverlaysProps) {
   const t = useStudioText()
+  const activeLightHaloColor = lightingToolOptions?.glowColor ?? activeColor
+  const activeGlowRadius = lightingToolOptions?.glowRadius ?? 5
+  const activeBeamSpreadDeg = lightingToolOptions?.spread ?? 26
   return (
     <>
       {selection !== null ? (
@@ -194,6 +216,80 @@ export function CanvasViewportOverlays({
           />
         </svg>
       ) : null}
+
+      {isLightingTool(tool) && pointer !== null ? (
+        <svg
+          className="lighting-cursor-overlay"
+          viewBox={`0 0 ${width} ${height}`}
+          data-testid="lighting-cursor-preview"
+          aria-hidden="true"
+        >
+          <circle
+            className="lighting-cursor-halo"
+            cx={pointer.x + 0.5}
+            cy={pointer.y + 0.5}
+            r={Math.max(0.75, brushSize * 0.5 + activeGlowRadius)}
+            stroke={activeLightHaloColor}
+            strokeWidth={Math.max(0.15, 0.75 / Math.max(1, renderedZoom))}
+            strokeDasharray={lightingToolOptions?.lightingMode === 'pixelated' ? '0.6 0.6' : undefined}
+          />
+          <circle
+            className="lighting-cursor-core"
+            cx={pointer.x + 0.5}
+            cy={pointer.y + 0.5}
+            r={Math.max(0.45, brushSize * 0.5)}
+            stroke={activeLightHaloColor}
+            strokeWidth={Math.max(0.15, 1 / Math.max(1, renderedZoom))}
+          />
+        </svg>
+      ) : null}
+
+      {lightingDragPreview !== null ? (() => {
+        const ox = lightingDragPreview.origin.x + 0.5
+        const oy = lightingDragPreview.origin.y + 0.5
+        const ex = lightingDragPreview.end.x + 0.5
+        const ey = lightingDragPreview.end.y + 0.5
+        const dx = ex - ox
+        const dy = ey - oy
+        const dist = Math.hypot(dx, dy)
+        const angle = Math.atan2(dy, dx)
+        const halfCone = ((activeBeamSpreadDeg * Math.PI) / 180) * 0.5
+        const coneLen = Math.max(2, dist)
+        const c1x = ox + Math.cos(angle - halfCone) * coneLen
+        const c1y = oy + Math.sin(angle - halfCone) * coneLen
+        const c2x = ox + Math.cos(angle + halfCone) * coneLen
+        const c2y = oy + Math.sin(angle + halfCone) * coneLen
+        const sw = Math.max(0.2, 1.1 / Math.max(1, renderedZoom))
+        return (
+          <svg
+            className="lighting-cursor-overlay"
+            viewBox={`0 0 ${width} ${height}`}
+            data-testid="lighting-drag-preview"
+            aria-hidden="true"
+          >
+            {lightingDragPreview.tool === 'light-beam' && dist > 0.5 ? (
+              <polygon
+                className="lighting-beam-cone"
+                points={`${ox},${oy} ${c1x},${c1y} ${c2x},${c2y}`}
+                stroke={activeLightHaloColor}
+                fill={activeLightHaloColor}
+                strokeWidth={sw}
+              />
+            ) : null}
+            <line
+              className="lighting-guide-axis"
+              x1={ox}
+              y1={oy}
+              x2={ex}
+              y2={ey}
+              stroke={activeLightHaloColor}
+              strokeWidth={sw}
+            />
+            <circle cx={ox} cy={oy} r={Math.max(0.4, 2 / Math.max(1, renderedZoom))} fill={activeLightHaloColor} />
+            <circle cx={ex} cy={ey} r={Math.max(0.4, 2 / Math.max(1, renderedZoom))} fill={activeLightHaloColor} />
+          </svg>
+        )
+      })() : null}
 
       {symmetryOpen ? (
         <>

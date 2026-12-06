@@ -22,6 +22,7 @@ import { useStudioText } from '../../localeContext'
 import { isThreeDEnabled } from '../../config/featureFlags'
 import { usePopoverDismiss } from '../usePopoverDismiss'
 import { NumericInput } from '../../input/NumericInput'
+import { isLightingTool } from '../../effects/lightingTools'
 
 export interface NewDocumentDraft {
   readonly title: string
@@ -142,6 +143,8 @@ export function TopHudBar({
   const swatchGesture = useRef<{ id: number; x: number; y: number; moved: boolean } | null>(null)
   const newDocPopoverRef = useRef<HTMLDivElement | null>(null)
   const moreToolsPopoverRef = useRef<HTMLDivElement | null>(null)
+  const lightingMenuRef = useRef<HTMLDivElement | null>(null)
+  const [lightingMenuOpen, setLightingMenuOpen] = useState(false)
   const [newDocBaseWidth, setNewDocBaseWidth] = useState(() => Number.parseInt(draft.width, 10) || 32)
   const [newDocBaseHeight, setNewDocBaseHeight] = useState(() => Number.parseInt(draft.height, 10) || 32)
   const t = useStudioText()
@@ -168,6 +171,14 @@ export function TopHudBar({
     popoverRef: moreToolsPopoverRef,
     triggerSelector: '[data-testid="additional-tools"]',
     onClose: onCloseMoreTools,
+    autoFocusContainer: true,
+  })
+
+  usePopoverDismiss({
+    open: lightingMenuOpen,
+    popoverRef: lightingMenuRef,
+    triggerSelector: '[data-testid="tool-lighting-menu"]',
+    onClose: () => setLightingMenuOpen(false),
     autoFocusContainer: true,
   })
   const resolvedShortcuts = resolveKeyboardShortcuts(keyboardShortcuts)
@@ -320,6 +331,83 @@ export function TopHudBar({
             <Icon name={icon} />
           </button>
         ))}
+
+        <div className="lighting-menu-anchor">
+          <button
+            type="button"
+            className={`tool-button ${isLightingTool(tool) || lightingMenuOpen ? 'active' : ''}`}
+            data-testid="tool-lighting-menu"
+            aria-label={t('lightingTool.groupLabel')}
+            aria-expanded={lightingMenuOpen}
+            aria-haspopup="dialog"
+            title={t('lightingTool.groupLabel')}
+            onClick={() => setLightingMenuOpen((v) => !v)}
+          >
+            <Icon name={isLightingTool(tool) ? tool : 'light-brush'} />
+          </button>
+          {lightingMenuOpen ? (
+            <div
+              ref={lightingMenuRef}
+              className="lighting-tools-popover bevel-panel"
+              data-testid="lighting-tools-popover"
+              role="dialog"
+              aria-label={t('lightingTool.groupLabel')}
+              tabIndex={-1}
+              onPointerDown={(e) => e.stopPropagation()}
+            >
+              <div className="lighting-tools-popover-title">{t('lightingTool.groupLabel')}</div>
+              <div className="lighting-tools-popover-grid">
+                {(
+                  [
+                    ['light-brush', 'tool.lightBrush'],
+                    ['light-beam', 'tool.lightBeam'],
+                    ['light-streak', 'tool.lightStreak'],
+                    ['light-trail', 'tool.lightTrail'],
+                    ['neon-pen', 'tool.neonPen'],
+                  ] as const
+                ).map(([id, labelKey]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    className={`lighting-tool-option ${tool === id ? 'active' : ''}`}
+                    data-testid={`tool-${id}`}
+                    aria-pressed={tool === id}
+                    onClick={() => {
+                      onSelectTool(id)
+                      setLightingMenuOpen(false)
+                    }}
+                  >
+                    <Icon name={id} />
+                    <span>{t(labelKey)}</span>
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                className="lighting-open-fx-btn"
+                data-testid="lighting-open-fx-stack"
+                onClick={() => {
+                  onOpenAdditionalTool('post-processing')
+                  setLightingMenuOpen(false)
+                }}
+              >
+                <Icon name="fx" />
+                <span>{t('fx.stack.openPanel')}</span>
+              </button>
+            </div>
+          ) : null}
+        </div>
+
+        <button
+          type="button"
+          className="tool-button"
+          data-testid="open-effects-panel"
+          aria-label={t('fx.panelTitle')}
+          title={t('fx.panelTitle')}
+          onClick={() => onOpenAdditionalTool('post-processing')}
+        >
+          <Icon name="fx" />
+        </button>
 
         <span className="hud-divider" aria-hidden="true" />
 
@@ -570,7 +658,11 @@ export function TopHudBar({
                   <Icon name="aa" />
                   <span>{t('hud.more.autoAa')}</span>
                 </button>
-                <button type="button" onClick={() => onOpenAdditionalTool('post-processing')}>
+                <button
+                  type="button"
+                  data-testid="more-tools-post-fx"
+                  onClick={() => onOpenAdditionalTool('post-processing')}
+                >
                   <Icon name="fx" />
                   <span>{t('hud.more.postFx')}</span>
                 </button>

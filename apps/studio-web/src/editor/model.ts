@@ -64,6 +64,8 @@ import {
   type WorkingPixelBuffer,
 } from '@pxlb/engine'
 
+import { applyLayerScopedEffects } from './effects/applyEffectStack'
+
 export type ToolId =
   | 'move'
   | 'brush'
@@ -75,6 +77,11 @@ export type ToolId =
   | 'eyedropper'
   | 'liquify'
   | 'pan'
+  | 'light-brush'
+  | 'light-beam'
+  | 'light-streak'
+  | 'light-trail'
+  | 'neon-pen'
 
 export type ShapeMode =
   | 'rect-outline'
@@ -1025,9 +1032,13 @@ export function applyLayerFxToRgba(
   width: number,
   height: number,
   layer: LayerNode,
+  document?: ProjectDocument,
 ): Uint8ClampedArray {
-  if (!hasActiveLayerFx(layer)) return layerRgba
-  let current = new Uint8ClampedArray(layerRgba)
+  const hasScopedEffects = Boolean(
+    document?.effects?.some((fx) => fx.enabled && fx.scope === 'layer' && fx.targetLayerId === layer.id),
+  )
+  if (!hasActiveLayerFx(layer) && !hasScopedEffects) return layerRgba
+  let current = hasActiveLayerFx(layer) ? new Uint8ClampedArray(layerRgba) : layerRgba
 
   if (layer.fxColorOverlay) {
     const rgb = hexToRgb(layer.fxColorOverlay)
@@ -1102,6 +1113,11 @@ export function applyLayerFxToRgba(
 
   if (layer.fxOutline) {
     current = new Uint8ClampedArray(applyFxOutlineToRgba(current, width, height, layer.fxOutline))
+  }
+  if (hasScopedEffects && document !== undefined) {
+    current = new Uint8ClampedArray(
+      applyLayerScopedEffects(current, width, height, layer.id, document),
+    )
   }
   return current
 }
@@ -1244,7 +1260,7 @@ function renderLeafLayerRgba(
         leafOut[dOff + 3] = a
       }
     }
-    return applyLayerFxToRgba(leafOut, width, height, layer)
+    return applyLayerFxToRgba(leafOut, width, height, layer, document)
   }
 
   if (layer.kind === 'magic') {
@@ -1291,7 +1307,7 @@ function renderLeafLayerRgba(
         leafOut[dOff + 3] = a
       }
     }
-    return applyLayerFxToRgba(leafOut, width, height, layer)
+    return applyLayerFxToRgba(leafOut, width, height, layer, document)
   }
 
   if (layer.kind !== 'raster' && layer.kind !== 'tilemap') return null
@@ -1312,7 +1328,7 @@ function renderLeafLayerRgba(
     leafOut[offset + 2] = sourceBytes[offset + 2] ?? 0
     leafOut[offset + 3] = a
   }
-  return applyLayerFxToRgba(leafOut, width, height, layer)
+  return applyLayerFxToRgba(leafOut, width, height, layer, document)
 }
 
 function blendRgbaBufferInto(
@@ -1848,6 +1864,13 @@ export function createStrokeCompositor(
   let transformedRgbaGrid: Uint8ClampedArray | null = null
   const output = new Uint8ClampedArray(totalPixels * 4)
 
+  let workingFxScratch: Uint8ClampedArray | null = null
+  const activeLayerHasScopedEffects = Boolean(
+    document.effects?.some(
+      (fx) => fx.enabled && fx.scope === 'layer' && fx.targetLayerId === activeLayerId,
+    ),
+  )
+
   const renderWorkingInto = (target: Uint8ClampedArray) => {
     if (activeAlpha <= 0 || activeLayer === undefined) return
     const magicShift =
@@ -1857,6 +1880,20 @@ export function createStrokeCompositor(
 
     const hasTransform =
       workingOffsetX !== 0 || workingOffsetY !== 0 || workingOffCanvasPixels.length > 0
+
+    let directTarget = target
+    let directAlpha = activeAlpha * magicShift.opacityScale
+    let directBlend = activeBlend
+    if (activeLayerHasScopedEffects) {
+      if (workingFxScratch === null) {
+        workingFxScratch = new Uint8ClampedArray(totalPixels * 4)
+      } else {
+        workingFxScratch.fill(0)
+      }
+      directTarget = workingFxScratch
+      directAlpha = 1
+      directBlend = 'normal'
+    }
 
     if (working.kind === 'rgba8') {
       let sourceRgba: Uint8ClampedArray | null = null
@@ -1910,12 +1947,33 @@ export function createStrokeCompositor(
           const aByte = sourceRgba ? (sourceRgba[sOff + 3] ?? 0) : working.readByte(sOff + 3)
           if (aByte === 0) continue
           compositePixelWithBlend(
-            target,
+            directTarget,
             (y * width + x) * 4,
             r,
             g,
             b,
-            (aByte / 255) * activeAlpha * magicShift.opacityScale,
+            (aByte / 255) * directAlpha,
+            directBlend,
+          )
+        }
+      }
+      if (activeLayerHasScopedEffects && workingFxScratch !== null) {
+        const fxOut = applyLayerScopedEffects(workingFxScratch, width, height, activeLayerId, document, {
+          quality: 'draft',
+          useCache: false,
+        })
+        const layerAlpha = activeAlpha * magicShift.opacityScale
+        for (let pixel = 0; pixel < totalPixels; pixel += 1) {
+          const offset = pixel * 4
+          const srcA = ((fxOut[offset + 3] ?? 0) / 255) * layerAlpha
+          if (srcA <= 0) continue
+          compositePixelWithBlend(
+            target,
+            offset,
+            fxOut[offset] ?? 0,
+            fxOut[offset + 1] ?? 0,
+            fxOut[offset + 2] ?? 0,
+            srcA,
             activeBlend,
           )
         }
@@ -1967,12 +2025,33 @@ export function createStrokeCompositor(
         const channels = paletteChannels[index]
         if (channels === undefined) continue
         compositePixelWithBlend(
-          target,
+          directTarget,
           (y * width + x) * 4,
           channels.r,
           channels.g,
           channels.b,
-          activeAlpha * magicShift.opacityScale,
+          directAlpha,
+          directBlend,
+        )
+      }
+    }
+    if (activeLayerHasScopedEffects && workingFxScratch !== null) {
+      const fxOut = applyLayerScopedEffects(workingFxScratch, width, height, activeLayerId, document, {
+        quality: 'draft',
+        useCache: false,
+      })
+      const layerAlpha = activeAlpha * magicShift.opacityScale
+      for (let pixel = 0; pixel < totalPixels; pixel += 1) {
+        const offset = pixel * 4
+        const srcA = ((fxOut[offset + 3] ?? 0) / 255) * layerAlpha
+        if (srcA <= 0) continue
+        compositePixelWithBlend(
+          target,
+          offset,
+          fxOut[offset] ?? 0,
+          fxOut[offset + 1] ?? 0,
+          fxOut[offset + 2] ?? 0,
+          srcA,
           activeBlend,
         )
       }

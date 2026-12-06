@@ -561,6 +561,7 @@ export function MobileTopBar({
                 </button>
                 <button
                   type="button"
+                  data-testid="mobile-more-post-fx"
                   onClick={() => {
                     setMoreOpen(false)
                     onOpenAdditionalTool('post-processing')

@@ -11,6 +11,7 @@ import {
 } from '../../model'
 import type { AdditionalToolTab } from '../AdditionalToolsModal'
 import { usePopoverDismiss } from '../usePopoverDismiss'
+import { isLightingTool } from '../../effects/lightingTools'
 
 export interface MobileToolStripProps {
   readonly tool: ToolId
@@ -99,7 +100,7 @@ export function MobileToolStrip({
     autoFocusContainer: true,
   })
 
-  const secondaryActive = SECONDARY_TOOLS.includes(tool)
+  const secondaryActive = SECONDARY_TOOLS.includes(tool) || isLightingTool(tool)
   const secondaryToolIcon: IconName =
     tool === 'move'
       ? 'move'
@@ -113,7 +114,9 @@ export function MobileToolStrip({
             ? 'liquify'
             : tool === 'pan'
               ? 'hand'
-              : 'more'
+              : isLightingTool(tool)
+                ? tool
+                : 'more'
 
   const presetSizes = Array.from(new Set([1, 2, 4, 8, 16, ...sizeBookmarks]))
     .filter((v) => v >= 1 && v <= 32)
@@ -283,6 +286,34 @@ export function MobileToolStrip({
             ))}
           </div>
 
+          <div className="mobile-overflow-section-title">{t('lightingTool.groupLabel')}</div>
+          <div className="mobile-overflow-tool-grid">
+            {(
+              [
+                ['light-brush', 'light-brush', t('tool.lightBrush')],
+                ['light-beam', 'light-beam', t('tool.lightBeam')],
+                ['light-streak', 'light-streak', t('tool.lightStreak')],
+                ['light-trail', 'light-trail', t('tool.lightTrail')],
+                ['neon-pen', 'neon-pen', t('tool.neonPen')],
+              ] as const
+            ).map(([id, icon, label]) => (
+              <button
+                key={id}
+                type="button"
+                className={`mobile-overflow-tool-btn ${tool === id ? 'active' : ''}`}
+                data-testid={`tool-${id}`}
+                aria-pressed={tool === id}
+                onClick={() => {
+                  onSelectTool(id)
+                  setOverflowOpen(false)
+                }}
+              >
+                <Icon name={icon} />
+                <span>{label}</span>
+              </button>
+            ))}
+          </div>
+
           <div className="mobile-overflow-actions-row">
             <button
               type="button"
@@ -325,6 +356,18 @@ export function MobileToolStrip({
             >
               <Icon name="flip-v" />
               <span>{t('hud.more.flipV')}</span>
+            </button>
+            <button
+              type="button"
+              className="mini-button"
+              data-testid="mobile-overflow-effects"
+              onClick={() => {
+                onOpenAdditionalTool('post-processing')
+                setOverflowOpen(false)
+              }}
+            >
+              <Icon name="fx" />
+              <span>{t('hud.more.postFx')}</span>
             </button>
             <button
               type="button"

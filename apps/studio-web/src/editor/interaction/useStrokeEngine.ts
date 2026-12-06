@@ -77,6 +77,17 @@ import {
   type PaintWithSymmetryStampOptions,
 } from './useOverlaySessions'
 import { translateActive } from '../locale'
+import {
+  DEFAULT_LIGHTING_TOOL_OPTIONS,
+  isLightingTool,
+  paintLightBeamDrag,
+  paintLightBrushSegment,
+  paintLightStreakDrag,
+  paintLightTrailPath,
+  paintNeonPenPath,
+  type LightingToolId,
+  type LightingToolOptions,
+} from '../effects/lightingTools'
 
 export function resolveStrokeActionLabel({
   erasing,
@@ -110,6 +121,11 @@ export function resolveStrokeActionLabel({
   if (activeTool === 'liquify') {
     return translateActive('msg.stroke.liquify', { mode: liquifyMode })
   }
+  if (activeTool === 'light-brush') return translateActive('tool.lightBrush')
+  if (activeTool === 'light-beam') return translateActive('tool.lightBeam')
+  if (activeTool === 'light-streak') return translateActive('tool.lightStreak')
+  if (activeTool === 'light-trail') return translateActive('tool.lightTrail')
+  if (activeTool === 'neon-pen') return translateActive('tool.neonPen')
   if (activeTool === 'line') {
     return lineCurveMode ? translateActive('msg.bezierCurveCommit') : translateActive('msg.stroke.line')
   }
@@ -188,6 +204,14 @@ export interface UseStrokeEngineParams {
   readonly polygonCornerRadiusRef: MutableRefObject<number>
   readonly shapeModifierRef?: MutableRefObject<'none' | 'move' | 'rotate'>
   readonly onShapeDragChange?: (active: boolean) => void
+  readonly lightingToolOptionsRef?: MutableRefObject<LightingToolOptions>
+  readonly onLightingDragPreviewChange?: (
+    preview: {
+      readonly tool: LightingToolId
+      readonly origin: Point
+      readonly end: Point
+    } | null,
+  ) => void
   readonly strokeAutoAaRef: MutableRefObject<boolean>
   readonly selectionRef: MutableRefObject<EditorSelection | null>
   readonly lineCurveSessionRef: MutableRefObject<LineCurveSession | null>
@@ -264,6 +288,8 @@ export function useStrokeEngine({
   polygonCornerRadiusRef,
   shapeModifierRef,
   onShapeDragChange,
+  lightingToolOptionsRef,
+  onLightingDragPreviewChange,
   strokeAutoAaRef,
   selectionRef,
   lineCurveSessionRef,
@@ -421,16 +447,29 @@ export function useStrokeEngine({
         tileWrap !== null ? { tileWidth: tileWrap.width, tileHeight: tileWrap.height } : null
 
       const isShape = activeTool === 'line' || activeTool === 'rect'
+      const isLightTool = isLightingTool(activeTool)
       const isContour = activeTool === 'brush' && activeBrushMode === 'contour'
       const isPixelPerfect =
         prefsRef.current.pixelPerfect &&
         (activeTool === 'brush' || activeTool === 'eraser') &&
         size === 1 &&
         (activeBrushMode === 'square' || activeBrushMode === 'round')
-      const needsBase = isShape || isPixelPerfect || isContour || syncTilemap
+      const needsBase =
+        isShape ||
+        isPixelPerfect ||
+        isContour ||
+        syncTilemap ||
+        activeTool === 'light-beam' ||
+        activeTool === 'light-streak' ||
+        activeTool === 'light-trail' ||
+        activeTool === 'neon-pen'
       const baseWorking = needsBase
         ? createWorkingFromImmutable(commitWorkingBuffer(working))
         : null
+      const lightTrack =
+        activeTool === 'light-brush'
+          ? new Float32Array(colorDocument.canvas.width * colorDocument.canvas.height)
+          : null
       const activeObjectStamp =
         activeTool === 'brush' && !erasing && activeCustomObjectIdRef.current !== null
           ? (customObjectsRef.current.find((o) => o.id === activeCustomObjectIdRef.current) ?? null)
@@ -461,6 +500,7 @@ export function useStrokeEngine({
         (activeBrushMode === 'spray' && strokeSprayMode === 'opacity')
       const needsBlendCtx =
         !isBlurMode &&
+        !isLightTool &&
         activeTool !== 'liquify' &&
         (opacity < 100 ||
           strokeWatercolor ||
@@ -483,7 +523,97 @@ export function useStrokeEngine({
 
       let stampedCustomAtOrigin = false
       if (pixelInsideDocument(colorDocument, point)) {
-        if (activeTool === 'liquify') {
+        if (isLightingTool(activeTool)) {
+          const lightOpts = lightingToolOptionsRef?.current ?? DEFAULT_LIGHTING_TOOL_OPTIONS
+          const effOpacity =
+            opacity * (prefsRef.current.pressureOpacityEnabled ? 0.35 + 0.65 * clampedPressure : 1)
+          const symTargets = applySymmetryPoint(
+            point,
+            symmetryGroupsRef.current,
+            symmetryOpenRef.current,
+          )
+          for (const targetPt of symTargets) {
+            if (!pixelInsideDocument(colorDocument, targetPt)) continue
+            if (activeTool === 'light-brush') {
+              paintLightBrushSegment(
+                working,
+                colorDocument.canvas.width,
+                colorDocument.canvas.height,
+                targetPt,
+                targetPt,
+                effectiveStrokeSize,
+                effOpacity,
+                strokeActiveHex,
+                alphaLock,
+                colorDocument.palette,
+                lightOpts,
+                selectionMask,
+                lightTrack ?? undefined,
+              )
+            } else if (activeTool === 'light-beam') {
+              paintLightBeamDrag(
+                working,
+                colorDocument.canvas.width,
+                colorDocument.canvas.height,
+                targetPt,
+                targetPt,
+                effectiveStrokeSize,
+                effOpacity,
+                strokeActiveHex,
+                alphaLock,
+                colorDocument.palette,
+                lightOpts,
+                selectionMask,
+              )
+            } else if (activeTool === 'light-streak') {
+              paintLightStreakDrag(
+                working,
+                colorDocument.canvas.width,
+                colorDocument.canvas.height,
+                targetPt,
+                targetPt,
+                effectiveStrokeSize,
+                effOpacity,
+                strokeActiveHex,
+                alphaLock,
+                colorDocument.palette,
+                lightOpts,
+                selectionMask,
+              )
+            } else if (activeTool === 'light-trail') {
+              paintLightTrailPath(
+                working,
+                colorDocument.canvas.width,
+                colorDocument.canvas.height,
+                [targetPt],
+                effectiveStrokeSize,
+                effOpacity,
+                strokeActiveHex,
+                alphaLock,
+                colorDocument.palette,
+                lightOpts,
+                selectionMask,
+              )
+            } else if (activeTool === 'neon-pen') {
+              paintNeonPenPath(
+                working,
+                colorDocument.canvas.width,
+                colorDocument.canvas.height,
+                [targetPt],
+                effectiveStrokeSize,
+                effOpacity,
+                strokeActiveHex,
+                alphaLock,
+                colorDocument.palette,
+                lightOpts,
+                selectionMask,
+              )
+            }
+          }
+          if (activeTool === 'light-beam' || activeTool === 'light-streak') {
+            onLightingDragPreviewChange?.({ tool: activeTool, origin: point, end: point })
+          }
+        } else if (activeTool === 'liquify') {
           applyLiquifyBrush(
             working,
             colorDocument.canvas.width,
@@ -665,6 +795,7 @@ export function useStrokeEngine({
         rawPoints: [point],
         last: point,
         lastCustomBrushPoint: stampedCustomAtOrigin ? point : null,
+        lightTrack,
       }
 
       onShapeDragChange?.(activeTool === 'rect')
@@ -683,9 +814,11 @@ export function useStrokeEngine({
       ditherPatternRef,
       findActiveCel,
       historyRef,
+      lightingToolOptionsRef,
       lineCurveModeRef,
       liquifyIntensityRef,
       liquifyModeRef,
+      onLightingDragPreviewChange,
       onShapeDragChange,
       paintWithSymmetry,
       paletteLockedRef,
@@ -795,7 +928,125 @@ export function useStrokeEngine({
           ? (customObjectsRef.current.find((o) => o.id === activeCustomObjectIdRef.current) ?? null)
           : null
 
-      if (session.tool === 'liquify') {
+      if (isLightingTool(session.tool)) {
+        const lightOpts = lightingToolOptionsRef?.current ?? DEFAULT_LIGHTING_TOOL_OPTIONS
+        const effOpacity =
+          session.opacity *
+          (prefsRef.current.pressureOpacityEnabled ? 0.35 + 0.65 * clampedPressure : 1)
+        const targetEnd =
+          (session.tool === 'light-beam' || session.tool === 'light-streak') &&
+          perfectAngleRef.current
+            ? snapPointToPixelAngle(session.origin, snapPointWithGuides(point, session.colorDocument))
+            : snapPointWithGuides(point, session.colorDocument)
+
+        if (session.tool === 'light-brush') {
+          const fromSym = applySymmetryPoint(
+            session.last,
+            symmetryGroupsRef.current,
+            symmetryOpenRef.current,
+          )
+          const toSym = applySymmetryPoint(
+            point,
+            symmetryGroupsRef.current,
+            symmetryOpenRef.current,
+          )
+          for (let si = 0; si < toSym.length; si += 1) {
+            paintLightBrushSegment(
+              session.working,
+              docWidth,
+              docHeight,
+              fromSym[si] ?? session.last,
+              toSym[si]!,
+              activeStrokeBrushSize,
+              effOpacity,
+              session.activeHex,
+              session.alphaLock,
+              session.colorDocument.palette,
+              lightOpts,
+              session.selectionMask,
+              si === 0 ? (session.lightTrack ?? undefined) : undefined,
+            )
+          }
+          painted = true
+        } else if (
+          (session.tool === 'light-beam' || session.tool === 'light-streak') &&
+          session.baseWorking !== null
+        ) {
+          session.working.copyFrom(session.baseWorking)
+          const origSym = applySymmetryPoint(
+            session.origin,
+            symmetryGroupsRef.current,
+            symmetryOpenRef.current,
+          )
+          const endSym = applySymmetryPoint(
+            targetEnd,
+            symmetryGroupsRef.current,
+            symmetryOpenRef.current,
+          )
+          for (let si = 0; si < origSym.length; si += 1) {
+            const fn = session.tool === 'light-beam' ? paintLightBeamDrag : paintLightStreakDrag
+            fn(
+              session.working,
+              docWidth,
+              docHeight,
+              origSym[si]!,
+              endSym[si] ?? targetEnd,
+              activeStrokeBrushSize,
+              effOpacity,
+              session.activeHex,
+              session.alphaLock,
+              session.colorDocument.palette,
+              lightOpts,
+              session.selectionMask,
+            )
+          }
+          onLightingDragPreviewChange?.({ tool: session.tool, origin: session.origin, end: targetEnd })
+          painted = true
+        } else if (
+          (session.tool === 'light-trail' || session.tool === 'neon-pen') &&
+          session.baseWorking !== null
+        ) {
+          const lastRaw = session.rawPoints[session.rawPoints.length - 1]
+          if (lastRaw === undefined || lastRaw.x !== point.x || lastRaw.y !== point.y) {
+            session.rawPoints.push(point)
+          }
+          session.working.copyFrom(session.baseWorking)
+          // Group each symmetry lane cleanly
+          const firstSym = applySymmetryPoint(
+            session.rawPoints[0]!,
+            symmetryGroupsRef.current,
+            symmetryOpenRef.current,
+          )
+          const lanes: Point[][] = firstSym.map(() => [])
+          for (const rp of session.rawPoints) {
+            const symPts = applySymmetryPoint(
+              rp,
+              symmetryGroupsRef.current,
+              symmetryOpenRef.current,
+            )
+            symPts.forEach((sp, idx) => {
+              lanes[idx]?.push(sp)
+            })
+          }
+          const fn = session.tool === 'light-trail' ? paintLightTrailPath : paintNeonPenPath
+          for (const lanePts of lanes) {
+            fn(
+              session.working,
+              docWidth,
+              docHeight,
+              lanePts,
+              activeStrokeBrushSize,
+              effOpacity,
+              session.activeHex,
+              session.alphaLock,
+              session.colorDocument.palette,
+              lightOpts,
+              session.selectionMask,
+            )
+          }
+          painted = true
+        }
+      } else if (session.tool === 'liquify') {
         const targets = applySymmetryPoint(
           point,
           symmetryGroupsRef.current,
@@ -1095,8 +1346,10 @@ export function useStrokeEngine({
       customBrushesRef,
       customObjectsRef,
       historyRef,
+      lightingToolOptionsRef,
       liquifyIntensityRef,
       liquifyModeRef,
+      onLightingDragPreviewChange,
       paintWithSymmetry,
       perfectAngleRef,
       polygonCornerRadiusRef,
@@ -1204,6 +1457,7 @@ export function useStrokeEngine({
     stabilizerSerialRef.current += 1
     strokeRef.current = null
     onShapeDragChange?.(false)
+    onLightingDragPreviewChange?.(null)
     if (
       session.tool === 'brush' &&
       session.brushMode === 'contour' &&
@@ -1331,6 +1585,7 @@ export function useStrokeEngine({
     lineCurveModeRef,
     lineCurveSessionRef,
     notify,
+    onLightingDragPreviewChange,
     onShapeDragChange,
     paintWithSymmetry,
     perfectAngleRef,

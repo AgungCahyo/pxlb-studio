@@ -4,9 +4,11 @@ import {
   createIdFactory,
   createPixelBufferFromBytes,
   normalizeArtworkStats,
+  normalizeDocumentEffects,
   type ArtworkStats,
   type BlendMode,
   type Cel,
+  type DocumentEffect,
   type Frame,
   type FrameTag,
   type Guide,
@@ -1283,6 +1285,14 @@ export function encodePxBinary(doc: ProjectDocument): Uint8Array {
     w.writeBytes(extBytes)
   }
 
+  // Optional PXLB extension preserving non-destructive Lighting & Visual Effects stack
+  if (doc.effects && doc.effects.length > 0) {
+    const fxBytes = textEncoder.encode(JSON.stringify(doc.effects))
+    w.writeBytes(textEncoder.encode('PXFX'))
+    w.writeU32(fxBytes.length)
+    w.writeBytes(fxBytes)
+  }
+
   const body = w.toUint8Array()
   const artworkContentSize = docIdBytes.length + 8 + body.length
   const totalSize = 64 + artworkContentSize
@@ -1756,6 +1766,7 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
   let paletteColumns: number | undefined
   let paletteLayoutSlots: (string | null)[] | undefined
   let parsedStats: ArtworkStats | undefined
+  let parsedEffects: DocumentEffect[] | undefined
 
   if (r.remaining >= 16) {
     // Stats (16 byte header + body)
@@ -1827,7 +1838,7 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
         paletteArrangement = 'packed'
       }
     }
-    // Advance past Timelapse (1), Tiled corners (1), Modifiers, PixelSize (8), MagicLayers to check optional PXPL extension
+    // Advance past Timelapse (1), Tiled corners (1), Modifiers, PixelSize (8), MagicLayers to check optional PXPL/PXFX extensions
     if (r.remaining >= 2) r.readBytes(2)
     if (r.remaining >= 8) {
       const modCount = r.readU64(0)
@@ -1840,12 +1851,13 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
     if (r.remaining >= 8) r.readBytes(8) // Pixel size
     if (r.remaining >= 8) {
       const mlCount = r.readU64(0)
-      if (mlCount === 0 && r.remaining >= 8) {
-        const magic = r.readDumbString(4)
-        if (magic === 'PXPL' && r.remaining >= 4) {
+      if (mlCount === 0) {
+        while (r.remaining >= 8) {
+          const magic = r.readDumbString(4)
           const extLen = r.readU32(0)
-          if (extLen > 0 && r.remaining >= extLen) {
-            const rawExt = r.readDumbString(extLen)
+          if (extLen <= 0 || r.remaining < extLen) break
+          const rawExt = r.readDumbString(extLen)
+          if (magic === 'PXPL') {
             try {
               const parsedExt = JSON.parse(rawExt) as {
                 columns?: number
@@ -1864,6 +1876,17 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
             } catch {
               // Ignore malformed extension
             }
+          } else if (magic === 'PXFX') {
+            try {
+              const parsed = normalizeDocumentEffects(JSON.parse(rawExt))
+              if (parsed.length > 0) {
+                parsedEffects = parsed
+              }
+            } catch {
+              // Ignore malformed extension
+            }
+          } else {
+            break
           }
         }
       }
@@ -2187,5 +2210,8 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
     symmetry: { x: symX, y: symY, axes: [] },
     textObjects: {},
     stats: parsedStats ?? normalizeArtworkStats(null),
+    ...(parsedEffects !== undefined && parsedEffects.length > 0
+      ? { effects: parsedEffects }
+      : {}),
   }
 }

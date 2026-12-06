@@ -99,6 +99,11 @@ export type IconName =
   | 'restore'
   | 'blur'
   | 'close'
+  | 'light-brush'
+  | 'light-beam'
+  | 'light-streak'
+  | 'light-trail'
+  | 'neon-pen'
 
 function px(x: number, y: number, w = 1, h = 1): ReactElement {
   return <rect key={`${x}-${y}-${w}-${h}`} x={x} y={y} width={w} height={h} />
@@ -459,6 +464,46 @@ const PIXEL_ICONS: Record<IconName, ReactElement[]> = {
     px(9, 9, 2, 2),
     px(3, 11, 2, 2),
     px(11, 11, 2, 2),
+  ],
+  'light-brush': [
+    px(10, 2, 3, 3),
+    px(7, 5, 3, 3),
+    px(4, 8, 3, 3),
+    px(2, 11, 3, 3),
+    px(3, 3, 1, 2),
+    px(2, 4, 3, 1),
+    px(11, 10, 1, 3),
+    px(10, 11, 3, 1),
+  ],
+  'light-beam': [
+    px(2, 2, 3, 3),
+    px(5, 4, 3, 3),
+    px(7, 6, 4, 4),
+    px(9, 8, 5, 5),
+    px(11, 11, 3, 3),
+  ],
+  'light-streak': [
+    px(7, 1, 2, 4),
+    px(7, 11, 2, 4),
+    px(1, 7, 14, 2),
+    px(5, 5, 6, 6),
+  ],
+  'light-trail': [
+    px(2, 12, 2, 2),
+    px(4, 10, 3, 2),
+    px(6, 7, 3, 3),
+    px(9, 4, 3, 3),
+    px(11, 2, 3, 3),
+  ],
+  'neon-pen': [
+    px(10, 2, 4, 2),
+    px(8, 4, 4, 2),
+    px(6, 6, 4, 2),
+    px(4, 8, 4, 2),
+    px(2, 10, 4, 2),
+    px(2, 12, 2, 2),
+    px(3, 3, 2, 1),
+    px(11, 11, 2, 1),
   ],
 }
 

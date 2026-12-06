@@ -12,6 +12,8 @@ import {
   VerticalPixelSlider,
 } from '../SliderPopovers'
 
+import { isLightingTool } from '../../effects/lightingTools'
+
 const TOOL_LABEL_KEYS: Record<ToolId, MessageId> = {
   move: 'tool.move',
   brush: 'tool.brush',
@@ -23,6 +25,11 @@ const TOOL_LABEL_KEYS: Record<ToolId, MessageId> = {
   eyedropper: 'tool.eyedropper',
   liquify: 'tool.liquify',
   pan: 'tool.hand',
+  'light-brush': 'tool.lightBrush',
+  'light-beam': 'tool.lightBeam',
+  'light-streak': 'tool.lightStreak',
+  'light-trail': 'tool.lightTrail',
+  'neon-pen': 'tool.neonPen',
 }
 
 export interface SliderQuickState {
@@ -92,7 +99,8 @@ export function LeftSliderRail({
     tool === 'eraser' ||
     tool === 'line' ||
     tool === 'rect' ||
-    tool === 'fill'
+    tool === 'fill' ||
+    isLightingTool(tool)
 
   return (
     <>

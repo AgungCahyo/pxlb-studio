@@ -1,7 +1,9 @@
 import {
   createPixelBufferFromBytes,
   normalizeArtworkStats,
+  normalizeDocumentEffects,
   type ArtworkStats,
+  type EffectPreset,
   type ProjectDocument,
 } from '@pxlb/document'
 import { normalizeProject3DSettings } from './three/settings'
@@ -12,6 +14,7 @@ const FOLDERS_KEY = 'pxlb.studio.folders.v1'
 const PREFS_KEY = 'pxlb.studio.prefs.v1'
 export const WORKSPACE_PREFS_STORAGE_KEY = PREFS_KEY
 const PRESETS_KEY = 'pxlb.studio.presets.v1'
+const EFFECT_PRESETS_KEY = 'pxlb.studio.effect-presets.v1'
 const CUSTOM_BRUSHES_KEY = 'pxlb.studio.cbrushes.v1'
 const CUSTOM_OBJECTS_KEY = 'pxlb.studio.cobjects.v1'
 const PALETTE_GRID_KEY = 'pxlb.studio.palgrid.v1'
@@ -124,11 +127,16 @@ export function deserializeDocument(json: string): ProjectDocument | null {
       }
     }
     Object.assign(cels, rebuilt)
+    const normalizedEffects =
+      parsed.effects !== undefined ? normalizeDocumentEffects(parsed.effects) : undefined
     return {
       ...parsed,
       cels,
       ...(parsed.stats !== undefined ? { stats: normalizeArtworkStats(parsed.stats) } : {}),
       ...(parsed.threeD !== undefined ? { threeD: normalizeProject3DSettings(parsed.threeD) } : {}),
+      ...(normalizedEffects !== undefined && normalizedEffects.length > 0
+        ? { effects: normalizedEffects }
+        : {}),
     }
   } catch {
     return null
@@ -805,5 +813,39 @@ export function clearPersistedClipboard(): void {
     window.localStorage.removeItem(CLIPBOARD_KEY)
   } catch {
     // Ignore storage removal errors cleanly.
+  }
+}
+
+export function loadEffectPresets(): EffectPreset[] {
+  try {
+    const raw = window.localStorage.getItem(EFFECT_PRESETS_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    const out: EffectPreset[] = []
+    for (const item of parsed) {
+      if (!item || typeof item !== 'object') continue
+      const rec = item as Record<string, unknown>
+      if (typeof rec.id !== 'string' || typeof rec.name !== 'string') continue
+      const effects = normalizeDocumentEffects(rec.effects)
+      if (effects.length === 0) continue
+      out.push({
+        id: rec.id,
+        name: rec.name.trim() || 'Preset',
+        ...(typeof rec.createdAt === 'string' ? { createdAt: rec.createdAt } : {}),
+        effects,
+      })
+    }
+    return out
+  } catch {
+    return []
+  }
+}
+
+export function saveEffectPresets(presets: readonly EffectPreset[]): void {
+  try {
+    window.localStorage.setItem(EFFECT_PRESETS_KEY, JSON.stringify(presets))
+  } catch {
+    // Ignore quota errors cleanly.
   }
 }

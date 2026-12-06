@@ -9,6 +9,7 @@ import {
   PIXEL_VERSION_RGBA8,
   PROJECT_FORMAT_VERSION,
 } from './constants'
+import { validateEffectArray } from './effects'
 import type { Id } from './ids'
 import type { PixelBuffer } from './pixel-buffer'
 import { UNASSIGNED_TILE_INDEX, type Cel, type ProjectDocument } from './types'
@@ -633,6 +634,14 @@ export function validateDocument(doc: ProjectDocument): ValidationIssue[] {
           ),
         )
       }
+    }
+  }
+
+  if (doc.effects !== undefined) {
+    if (!Array.isArray(doc.effects)) {
+      issues.push(issue('EFFECTS_ARRAY', 'effects', 'Document effects must be an array'))
+    } else {
+      issues.push(...validateEffectArray(doc.effects, doc.layers))
     }
   }
 

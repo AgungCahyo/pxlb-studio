@@ -513,6 +513,29 @@ export function useToolAndWorkspaceState() {
 
   const [postProcessing, setPostProcessing, postProcessingRef] =
     useSyncedState<PostProcessEffect[]>([])
+  const [lightingToolOptions, setLightingToolOptions, lightingToolOptionsRef] =
+    useSyncedState<{
+      readonly lightingMode: 'pixelated' | 'smooth'
+      readonly intensity: number
+      readonly glowRadius: number
+      readonly spread: number
+      readonly falloff: 'linear' | 'exponential' | 'inverse-square' | 'stepped'
+      readonly glowColor: string | null
+      readonly blendMode: 'add' | 'screen' | 'normal'
+    }>({
+      lightingMode: 'pixelated',
+      intensity: 115,
+      glowRadius: 5,
+      spread: 26,
+      falloff: 'exponential',
+      glowColor: null,
+      blendMode: 'add',
+    })
+  const [lightingDragPreview, setLightingDragPreview] = useState<{
+    readonly tool: 'light-brush' | 'light-beam' | 'light-streak' | 'light-trail' | 'neon-pen'
+    readonly origin: { readonly x: number; readonly y: number }
+    readonly end: { readonly x: number; readonly y: number }
+  } | null>(null)
   const [animationSpeedMultiplier, setAnimationSpeedMultiplier] = useState(1)
   const [levelsChannel, setLevelsChannel] = useState<LevelsChannel>('rgb')
 
@@ -914,6 +937,11 @@ export function useToolAndWorkspaceState() {
     postProcessing,
     setPostProcessing,
     postProcessingRef,
+    lightingToolOptions,
+    setLightingToolOptions,
+    lightingToolOptionsRef,
+    lightingDragPreview,
+    setLightingDragPreview,
     animationSpeedMultiplier,
     setAnimationSpeedMultiplier,
     levelsChannel,
