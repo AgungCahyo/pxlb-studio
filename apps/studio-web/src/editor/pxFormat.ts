@@ -1,6 +1,7 @@
 import {
   UNASSIGNED_TILE_INDEX,
   DEFAULT_ENGINE_VERSION,
+  assertValidDocument,
   createEmptyPixelBuffer,
   createIdFactory,
   createPixelBufferFromBytes,
@@ -17,8 +18,10 @@ import {
   type LayerNode,
   type PaletteArrangement,
   type PixelBuffer,
+  type Project3DSettings,
   type ProjectDocument,
   type ReferenceLayerConfig,
+  type TextObject,
   type TilemapContent,
   type TilesetArrangement,
   type TilesetAsset,
@@ -27,6 +30,7 @@ import {
 import { importedCanvasEdge } from './canvasLimits'
 import { hexToRgb, rgbToHex } from './model'
 import { clampPaletteColumns, syncPaletteLayoutSlots } from './palettePlacement'
+import { normalizeProject3DSettings } from './three/settings'
 
 const makeId = createIdFactory('px')
 
@@ -1295,6 +1299,22 @@ export function encodePxBinary(doc: ProjectDocument): Uint8Array {
     w.writeBytes(fxBytes)
   }
 
+  // Optional PXLB extension preserving guides, text objects, and 3D settings
+  const hasGuides = doc.guides.length > 0
+  const hasTextObjects = Object.keys(doc.textObjects).length > 0
+  const hasThreeD = doc.threeD !== undefined
+  if (hasGuides || hasTextObjects || hasThreeD) {
+    const exPayload = {
+      ...(hasGuides ? { guides: doc.guides } : {}),
+      ...(hasTextObjects ? { textObjects: doc.textObjects } : {}),
+      ...(hasThreeD ? { threeD: doc.threeD } : {}),
+    }
+    const exBytes = textEncoder.encode(JSON.stringify(exPayload))
+    w.writeBytes(textEncoder.encode('PXEX'))
+    w.writeU32(exBytes.length)
+    w.writeBytes(exBytes)
+  }
+
   const body = w.toUint8Array()
   const artworkContentSize = docIdBytes.length + 8 + body.length
   const totalSize = 64 + artworkContentSize
@@ -1769,6 +1789,9 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
   let paletteLayoutSlots: (string | null)[] | undefined
   let parsedStats: ArtworkStats | undefined
   let parsedEffects: DocumentEffect[] | undefined
+  let parsedGuides: Guide[] = []
+  let parsedTextObjects: Record<Id, TextObject> = {}
+  let parsedThreeD: Project3DSettings | undefined
 
   if (r.remaining >= 16) {
     // Stats (16 byte header + body)
@@ -1858,7 +1881,7 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
           const magic = r.readDumbString(4)
           const extLen = r.readU32(0)
           if (extLen <= 0 || r.remaining < extLen) break
-          const rawExt = r.readDumbString(extLen)
+          const rawExt = textDecoder.decode(r.readBytes(extLen))
           if (magic === 'PXPL') {
             try {
               const parsedExt = JSON.parse(rawExt) as {
@@ -1883,6 +1906,32 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
               const parsed = normalizeDocumentEffects(JSON.parse(rawExt))
               if (parsed.length > 0) {
                 parsedEffects = parsed
+              }
+            } catch {
+              // Ignore malformed extension
+            }
+          } else if (magic === 'PXEX') {
+            try {
+              const parsedEx = JSON.parse(rawExt) as {
+                guides?: Guide[]
+                textObjects?: Record<Id, TextObject>
+                threeD?: unknown
+              }
+              if (Array.isArray(parsedEx.guides)) {
+                parsedGuides = parsedEx.guides.filter(
+                  (g): g is Guide =>
+                    Boolean(g) &&
+                    typeof g.id === 'string' &&
+                    (g.orientation === 'horizontal' || g.orientation === 'vertical') &&
+                    typeof g.position === 'number' &&
+                    Number.isFinite(g.position),
+                )
+              }
+              if (parsedEx.textObjects && typeof parsedEx.textObjects === 'object') {
+                parsedTextObjects = parsedEx.textObjects
+              }
+              if (parsedEx.threeD !== undefined) {
+                parsedThreeD = normalizeProject3DSettings(parsedEx.threeD)
               }
             } catch {
               // Ignore malformed extension
@@ -2170,9 +2219,8 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
 
   const now = new Date().toISOString()
   const title = filenameHint.replace(/\.(px|pxlb\.json|json)$/i, '').trim() || 'Imported Artwork'
-  const guides: Guide[] = []
 
-  return {
+  const doc: ProjectDocument = {
     id: ensureUniqueId(rawDocId, new Set()),
     projectVersion: 1,
     pixelVersion: colorMode === 'rgba8' ? 2 : 1,
@@ -2208,12 +2256,15 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
     cels,
     ...(Object.keys(tilesets).length > 0 ? { tilesets } : {}),
     selection: null,
-    guides,
+    guides: parsedGuides,
     symmetry: { x: symX, y: symY, axes: [] },
-    textObjects: {},
+    textObjects: parsedTextObjects,
     stats: parsedStats ?? normalizeArtworkStats(null),
+    ...(parsedThreeD !== undefined ? { threeD: parsedThreeD } : {}),
     ...(parsedEffects !== undefined && parsedEffects.length > 0
       ? { effects: parsedEffects }
       : {}),
   }
+  assertValidDocument(doc)
+  return doc
 }

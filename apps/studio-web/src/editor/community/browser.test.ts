@@ -228,4 +228,21 @@ describe('community session lifecycle', () => {
     expect(location.hash).toContain(`pxlb_nonce=${NONCE}`)
     expect(loadCommunitySession()).toBeNull()
   })
+
+  it('drops an expired stored session immediately on reload and signals reauthRequired=expired', async () => {
+    installBrowser()
+    storeCommunitySession({
+      user: { id: 'user-9', username: 'cahyo', displayName: 'Cahyo', avatarUrl: null, role: 'member' },
+      accessToken: 'expired-token',
+      refreshToken: null,
+      sessionMode: 'access_token_only',
+      reauthPath: '/api/studio/handoff',
+      expiresAt: Date.now() - 10_000,
+      epoch: 1,
+    })
+    const state = await adoptCommunityState('', '')
+    expect(state.session).toBeNull()
+    expect(state.reauthRequired).toBe('expired')
+    expect(loadCommunitySession()).toBeNull()
+  })
 })

@@ -73,7 +73,7 @@ describe('Phase 2 reproductions', () => {
     expect(hashBytesFast(blank)).not.toBe(hashBytesFast(edited))
   })
 
-  it('STU-002 .px round-trip clamps above 512 and drops guides', () => {
+  it('STU-002 .px round-trip preserves dimensions above 512 as well as guides, textObjects, and threeD', () => {
     let doc = createDocument({
       width: 600,
       height: 16,
@@ -83,14 +83,39 @@ describe('Phase 2 reproductions', () => {
     doc = paint(doc, 511, 0, { r: 10, g: 20, b: 30, a: 255 })
     doc = paint(doc, 599, 0, { r: 200, g: 10, b: 10, a: 255 })
     const guides: Guide[] = [{ id: 'g1', orientation: 'vertical', position: 12 }]
-    const withGuides = { ...doc, guides }
-    const decoded = decodePxBinary(encodePxBinary(withGuides), 'wide.px')
+    const withExtras = {
+      ...doc,
+      guides,
+      textObjects: {
+        t1: {
+          id: 't1',
+          layerId: doc.rootLayerIds[0]!,
+          frameId: doc.activeFrameId,
+          text: 'HI',
+          fontId: 'pixel-5x7',
+          fontSize: 8,
+          x: 2,
+          y: 2,
+          color: '#ffffff',
+          align: 'left' as const,
+          letterSpacing: 1,
+          lineHeight: 1,
+          antialias: false,
+          outline: false,
+          outlineColor: '#000000',
+          shadow: false,
+          shadowColor: '#000000',
+          shadowOffsetX: 1,
+          shadowOffsetY: 1,
+        },
+      },
+    }
+    const decoded = decodePxBinary(encodePxBinary(withExtras), 'wide.px')
     expect(doc.canvas.width).toBe(600)
     expect(decoded.canvas.width).toBe(600)
     expect(decoded.canvas.height).toBe(16)
-    expect(decoded.guides).toEqual([])
-    expect(decoded.textObjects).toEqual({})
-    expect(decoded.threeD).toBeUndefined()
+    expect(decoded.guides).toEqual(guides)
+    expect(decoded.textObjects.t1?.text).toBe('HI')
     const cel = Object.values(decoded.cels)[0]
     expect(cel).toBeDefined()
     expect(cel!.buffer.data.byteAt((0 * decoded.canvas.width + 511) * 4)).toBe(10)

@@ -1,4 +1,5 @@
 import {
+  assertValidDocument,
   createEmptyPixelBuffer,
   createIdFactory,
   createPixelBufferFromBytes,
@@ -1622,7 +1623,7 @@ export function decodeAsepriteDocument(bytes: Uint8Array, titleHint = 'Imported 
   }))
 
   const now = new Date().toISOString()
-  return {
+  const doc: ProjectDocument = {
     id: makeFmtId('ase'),
     projectVersion: 1,
     pixelVersion: colorMode === 'rgba8' ? 2 : 1,
@@ -1649,6 +1650,8 @@ export function decodeAsepriteDocument(bytes: Uint8Array, titleHint = 'Imported 
     symmetry: { x: false, y: false, axes: [] },
     textObjects: {},
   }
+  assertValidDocument(doc)
+  return doc
 }
 
 // ============================================================================
@@ -2219,7 +2222,7 @@ export function decodePsdDocument(bytes: Uint8Array, titleHint = 'Imported PSD')
   }
 
   const now = new Date().toISOString()
-  return {
+  const doc: ProjectDocument = {
     id: makeFmtId('psd'),
     projectVersion: 1,
     pixelVersion: 2,
@@ -2246,4 +2249,6 @@ export function decodePsdDocument(bytes: Uint8Array, titleHint = 'Imported PSD')
     symmetry: { x: false, y: false, axes: [] },
     textObjects: {},
   }
+  assertValidDocument(doc)
+  return doc
 }

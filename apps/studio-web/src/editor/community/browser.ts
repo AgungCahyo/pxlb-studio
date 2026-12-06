@@ -158,11 +158,8 @@ export async function adoptCommunitySearch(search: string, hash = ''): Promise<C
     if (pendingNonceExchange !== null) {
       return pendingNonceExchange
     }
-    const existing = loadCommunitySession()
-    if (!existing) return null
-    const current = await sessionStillCurrent(existing)
-    storeCommunitySession(current)
-    return current
+    const verified = await verifyCommunitySession()
+    return verified.session
   }
   const task = (async (): Promise<CommunitySession | null> => {
     try {

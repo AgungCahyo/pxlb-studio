@@ -247,6 +247,18 @@ export async function initStudioStorage(): Promise<{
   }
 }
 
+const LOCAL_MIRROR_CHAR_BUDGET = 1_500_000
+
+function mirrorGalleryLocalIfWithinBudget(entries: readonly SavedProjectEntry[]): void {
+  const mirrorChars = entries.reduce(
+    (sum, entry) => sum + entry.documentJson.length + (entry.thumbnailUrl?.length ?? 0),
+    0,
+  )
+  if (mirrorChars <= LOCAL_MIRROR_CHAR_BUDGET) {
+    writeGalleryEntriesLocal(entries)
+  }
+}
+
 export async function saveProjectToStudioStorage(
   doc: ProjectDocument,
   composite: Uint8ClampedArray,
@@ -273,13 +285,7 @@ export async function saveProjectToStudioStorage(
 
   const writeResult = await idbPut(db, STORE_PROJECTS, savedEntry)
   // localStorage cannot hold a full gallery. Skip the mirror when it would be large.
-  const mirrorChars = nextEntries.reduce(
-    (sum, entry) => sum + entry.documentJson.length + (entry.thumbnailUrl?.length ?? 0),
-    0,
-  )
-  if (mirrorChars <= 1_500_000) {
-    saveProjectToGalleryChecked(doc, composite, resolvedFolderId)
-  }
+  mirrorGalleryLocalIfWithinBudget(nextEntries)
   return { entries: nextEntries, writeResult, savedEntry }
 }
 
@@ -294,8 +300,10 @@ export async function upsertProjectEntryInStorage(
   const db = await openStudioDb()
   if (db !== null) {
     await idbPut(db, STORE_PROJECTS, entry)
+    mirrorGalleryLocalIfWithinBudget(nextEntries)
+  } else {
+    writeGalleryEntriesLocal(nextEntries)
   }
-  writeGalleryEntriesLocal(nextEntries)
   return nextEntries
 }
 
@@ -315,8 +323,10 @@ export async function moveProjectToTrashStorage(
   if (db !== null) {
     await idbDelete(db, STORE_PROJECTS, id)
     if (target !== undefined) await idbPut(db, STORE_TRASH, target)
+    mirrorGalleryLocalIfWithinBudget(nextGallery)
+  } else {
+    writeGalleryEntriesLocal(nextGallery)
   }
-  writeGalleryEntriesLocal(nextGallery)
   writeTrashEntriesLocal(nextTrash)
   return { gallery: nextGallery, trash: nextTrash }
 }
@@ -345,8 +355,10 @@ export async function restoreProjectFromTrashStorage(
   if (db !== null) {
     await idbDelete(db, STORE_TRASH, id)
     if (target !== undefined) await idbPut(db, STORE_PROJECTS, target)
+    mirrorGalleryLocalIfWithinBudget(nextGallery)
+  } else {
+    writeGalleryEntriesLocal(nextGallery)
   }
-  writeGalleryEntriesLocal(nextGallery)
   writeTrashEntriesLocal(nextTrash)
   return { gallery: nextGallery, trash: nextTrash }
 }
@@ -403,11 +415,13 @@ export async function renameProjectInStorage(
     return updatedTarget
   })
   const db = await openStudioDb()
+  const sorted = sortByUpdatedDesc(next)
   if (db !== null && updatedTarget !== null) {
     await idbPut(db, STORE_PROJECTS, updatedTarget)
+    mirrorGalleryLocalIfWithinBudget(sorted)
+  } else if (db === null) {
+    writeGalleryEntriesLocal(sorted)
   }
-  const sorted = sortByUpdatedDesc(next)
-  writeGalleryEntriesLocal(sorted)
   return sorted
 }
 
@@ -438,11 +452,13 @@ export async function duplicateProjectInStorage(
     documentJson: nextDocJson,
   }
   const db = await openStudioDb()
+  const sorted = sortByUpdatedDesc([duplicated, ...currentGallery])
   if (db !== null) {
     await idbPut(db, STORE_PROJECTS, duplicated)
+    mirrorGalleryLocalIfWithinBudget(sorted)
+  } else {
+    writeGalleryEntriesLocal(sorted)
   }
-  const sorted = sortByUpdatedDesc([duplicated, ...currentGallery])
-  writeGalleryEntriesLocal(sorted)
   return sorted
 }
 
@@ -487,7 +503,11 @@ export async function deleteGalleryFolderStorage(
     }
   }
   const sortedGallery = sortByUpdatedDesc(res.projects)
-  writeGalleryEntriesLocal(sortedGallery)
+  if (db !== null) {
+    mirrorGalleryLocalIfWithinBudget(sortedGallery)
+  } else {
+    writeGalleryEntriesLocal(sortedGallery)
+  }
   return {
     folders: res.folders,
     gallery: sortedGallery,
@@ -504,11 +524,13 @@ export async function moveProjectToFolderStorage(
   const res = moveProjectToFolderInList(currentGallery, currentFolders, projectId, targetFolderId)
   if (res.moved === null) return { gallery: [...currentGallery], moved: null }
   const db = await openStudioDb()
+  const sortedGallery = sortByUpdatedDesc(res.projects)
   if (db !== null) {
     await idbPut(db, STORE_PROJECTS, res.moved)
+    mirrorGalleryLocalIfWithinBudget(sortedGallery)
+  } else {
+    writeGalleryEntriesLocal(sortedGallery)
   }
-  const sortedGallery = sortByUpdatedDesc(res.projects)
-  writeGalleryEntriesLocal(sortedGallery)
   return { gallery: sortedGallery, moved: res.moved }
 }
 

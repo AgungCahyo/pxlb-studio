@@ -1,8 +1,9 @@
 import { expect, test } from '@playwright/test'
+import { openEditor } from './helpers'
 
 test.describe('Line tool - Cubic Bezier Curve mode', () => {
   test('toggles curve mode, displays interactive handles, drags handles, and commits curve', async ({ page }) => {
-    await page.goto('/')
+    await openEditor(page)
 
     // Wait for the canvas to be ready
     const canvas = page.getByTestId('editor-canvas')
@@ -77,7 +78,7 @@ test.describe('Line tool - Cubic Bezier Curve mode', () => {
   })
 
   test('cancelling curve dismisses handles and reverts working buffer', async ({ page }) => {
-    await page.goto('/')
+    await openEditor(page)
 
     const canvas = page.getByTestId('editor-canvas')
     await expect(canvas).toBeVisible()

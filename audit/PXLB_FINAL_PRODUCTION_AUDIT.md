@@ -6,7 +6,7 @@ HEAD: `7c855e5` on `main`.
 
 Companion files in this directory: `REPOSITORY_STRUCTURE.md`, `ARCHITECTURE_AUDIT.md`, `FEATURE_IMPLEMENTATION_AUDIT.md`, `TECHNICAL_DEBT.md`, `RISK_REGISTER.md`, `AUDIT_EXECUTION_LOG.md`.
 
-Phase 2 was run after approval. Results: `phase2/PHASE2_RESULTS.md`. The sections below are the Phase 1 record. Where Phase 2 changed a conclusion, the Phase 2 file wins.
+Phase 2 was run after approval (`phase2/PHASE2_RESULTS.md`), followed by Phase 3 remediation and verification (`phase3/PHASE3_REMEDIATION_AND_VERIFICATION.md`). The sections below are the Phase 1 record; where Phase 2 or Phase 3 updated a conclusion or status, the newer report wins.
 
 ## 1. Executive summary
 

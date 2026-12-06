@@ -31,7 +31,7 @@ export async function openEditor(page: Page, options?: OpenEditorOptions): Promi
   await page.getByTestId('dashboard-create-project').click()
   await expect(page.getByTestId('create-project-page')).toBeVisible()
   if (options?.colorMode) {
-    await page.getByTestId('create-color-mode').selectOption(options.colorMode)
+    await page.getByTestId('create-project-color-mode').selectOption(options.colorMode)
   }
   if (options?.backgroundKind === 'transparent') {
     await page.getByTestId('create-bg-transparent').click()

@@ -21,7 +21,6 @@ import type {
 import { Icon } from '../../icons'
 import { useStudioText } from '../../localeContext'
 import { getAllLayerIdsBottomToTop } from '../../model'
-import { exportDocumentToGlb } from '../../three/export3d'
 import { downloadBlob, exportFilename } from '../../export'
 import {
   analyzeDocumentCharacter,
@@ -76,7 +75,12 @@ function detectSoftwareWebGL(): { readonly supported: boolean; readonly isSoftwa
       return { supported: false, isSoftware: true }
     }
     const debugInfo = gl.getExtension('WEBGL_debug_renderer_info')
-    const rendererStr = debugInfo ? String(gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL) ?? '') : ''
+    const rendererStr = [
+      debugInfo ? String(gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL) ?? '') : '',
+      String(gl.getParameter(gl.RENDERER) ?? ''),
+    ]
+      .filter(Boolean)
+      .join(' ')
     const isSoftware = /SwiftShader|llvmpipe|Software Rasterizer/i.test(rendererStr)
     gl.getExtension('WEBGL_lose_context')?.loseContext()
     return { supported: true, isSoftware }
@@ -510,14 +514,16 @@ export function ThreeCanvasViewport({
     let pmremGenerator: THREE.PMREMGenerator | null = null
     let envTarget: THREE.WebGLRenderTarget | null = null
     let roomEnv: RoomEnvironment | null = null
-    try {
-      pmremGenerator = new THREE.PMREMGenerator(renderer)
-      roomEnv = new RoomEnvironment()
-      envTarget = pmremGenerator.fromScene(roomEnv, 0.04)
-      scene.environment = envTarget.texture
-      scene.environmentIntensity = 0.26
-    } catch {
-      // Fallback safely to direct scene lights if PMREM fails
+    if (!probe.isSoftware) {
+      try {
+        pmremGenerator = new THREE.PMREMGenerator(renderer)
+        roomEnv = new RoomEnvironment()
+        envTarget = pmremGenerator.fromScene(roomEnv, 0.04)
+        scene.environment = envTarget.texture
+        scene.environmentIntensity = 0.26
+      } catch {
+        // Fallback safely to direct scene lights if PMREM fails
+      }
     }
 
     const hemiLight = new THREE.HemisphereLight(0xdce8ff, 0x161a24, 0.28)
@@ -953,6 +959,7 @@ export function ThreeCanvasViewport({
       if (onExportGlb) {
         await onExportGlb()
       } else {
+        const { exportDocumentToGlb } = await import('../../three/export3d')
         const blob = await exportDocumentToGlb(
           documentModel,
           previewFrameId,

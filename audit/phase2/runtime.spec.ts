@@ -31,8 +31,17 @@ async function installSession(page: Page, session: typeof SESSION) {
   }, session)
 }
 
-test('STU-003 publish POST changes when onion skin is enabled', async ({ page }) => {
-  const bodies: Buffer[] = []
+function extractPngFromMultipart(body: Buffer): Buffer {
+  const pngMagic = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+  const iendChunk = Buffer.from([0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82])
+  const start = body.indexOf(pngMagic)
+  const end = start >= 0 ? body.indexOf(iendChunk, start) : -1
+  if (start < 0 || end < 0) throw new Error('Multipart body does not contain a PNG payload')
+  return body.subarray(start, end + iendChunk.length)
+}
+
+test('STU-003 publish POST ignores onion skin when enabled', async ({ page }) => {
+  const pngs: Buffer[] = []
   await page.route('**/api/studio/epoch', (route) =>
     route.fulfill({
       status: 200,
@@ -41,7 +50,7 @@ test('STU-003 publish POST changes when onion skin is enabled', async ({ page })
     }),
   )
   await page.route('**/api/studio/publish', async (route) => {
-    bodies.push(route.request().postDataBuffer() ?? Buffer.alloc(0))
+    pngs.push(extractPngFromMultipart(route.request().postDataBuffer() ?? Buffer.alloc(0)))
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -59,14 +68,14 @@ test('STU-003 publish POST changes when onion skin is enabled', async ({ page })
 
   await page.getByTestId('community-publish').click()
   await page.getByTestId('community-publish-confirm').click()
-  await expect.poll(() => bodies.length).toBe(1)
+  await expect.poll(() => pngs.length).toBe(1)
 
   await page.getByTestId('community-publish-close').click()
   await page.getByTestId('toggle-onion').click()
   await page.getByTestId('community-publish').click()
   await page.getByTestId('community-publish-confirm').click()
-  await expect.poll(() => bodies.length).toBe(2)
-  expect(bodies[0]!.equals(bodies[1]!)).toBe(false)
+  await expect.poll(() => pngs.length).toBe(2)
+  expect(pngs[0]!.equals(pngs[1]!)).toBe(true)
 })
 
 test('STU-004 IndexedDB failure still offers the sessionStorage recovery snapshot', async ({ page }) => {

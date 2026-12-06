@@ -4,13 +4,11 @@
     "module": "ESNext",
     "moduleResolution": "bundler",
     "strict": true,
-    "skipLibCheck": true,
     "esModuleInterop": true,
-    "isolatedModules": true,
-    "resolveJsonModule": true,
     "allowSyntheticDefaultImports": true,
+    "isolatedModules": true,
     "forceConsistentCasingInFileNames": true,
-    "useDefineForClassFields": true,
-    "types": ["node"]
+    "skipLibCheck": true,
+    "noEmit": true
   }
 }

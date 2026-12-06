@@ -414,8 +414,8 @@ test.describe('PXLB Production Workflow & Portal Readiness', () => {
       `${publishedOrigin}/groups/pixel-club`,
     )
     await expect(page.getByTestId('community-published-return-link')).toBeVisible()
-    expect(capturedFormBody).toContain('name="challengeId"')
-    expect(capturedFormBody).toContain('name="groupId"')
+    expect(capturedFormBody).toContain('name="challengeSlug"')
+    expect(capturedFormBody).toContain('name="groupSlug"')
     expect(capturedFormBody).toContain('name="forkedFrom"')
     expect(capturedFormBody).toContain('name="colorUsage"')
     expect(capturedFormBody).toContain('name="allowPngDownload"')

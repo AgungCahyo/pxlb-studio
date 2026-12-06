@@ -355,10 +355,17 @@ export function normalizeDownloadedThemes(raw: unknown): DownloadedCommunityThem
   return list
 }
 
+function getSafeLocalStorage(): Storage | undefined {
+  if (typeof window === 'undefined') return undefined
+  try {
+    return window.localStorage
+  } catch {
+    return undefined
+  }
+}
+
 export function loadDownloadedThemes(
-  storage: Pick<Storage, 'getItem'> | undefined = typeof window !== 'undefined'
-    ? window.localStorage
-    : undefined,
+  storage: Pick<Storage, 'getItem'> | undefined = getSafeLocalStorage(),
 ): DownloadedCommunityTheme[] {
   if (!storage) return []
   try {
@@ -372,9 +379,7 @@ export function loadDownloadedThemes(
 
 export function saveDownloadedThemes(
   themes: readonly DownloadedCommunityTheme[],
-  storage: Pick<Storage, 'setItem' | 'removeItem'> | undefined = typeof window !== 'undefined'
-    ? window.localStorage
-    : undefined,
+  storage: Pick<Storage, 'setItem' | 'removeItem'> | undefined = getSafeLocalStorage(),
 ): void {
   if (!storage) return
   try {
