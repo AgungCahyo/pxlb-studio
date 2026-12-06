@@ -3,12 +3,14 @@ import {
   cloneDocumentEffect,
   createDocumentEffect,
   createIdFactory,
+  defaultBlendModeForEffect,
   type DocumentEffect,
   type DocumentEffectParams,
   type DocumentEffectType,
   type EffectBlendMode,
   type EffectCategory,
   type EffectFalloff,
+  type EffectGradientType,
   type EffectPreset,
   type Id,
   type LayerNode,
@@ -49,6 +51,30 @@ export interface EffectsPanelProps {
 
 const fxIdGen = createIdFactory('fx')
 
+const SILHOUETTE_EFFECT_TYPES = new Set<DocumentEffectType>([
+  'inner-glow',
+  'outer-glow',
+  'drop-shadow',
+  'inner-shadow',
+  'soft-shadow',
+  'hard-shadow',
+  'pixelated-glow',
+  'color-glow',
+  'gradient-glow',
+  'chromatic-glow',
+  'neon-line',
+])
+
+function hexPerceivedLuminance(hex: string): number {
+  const clean = hex.startsWith('#') ? hex.slice(1) : hex
+  const num = Number.parseInt(clean, 16)
+  if (Number.isNaN(num)) return 128
+  const r = (num >> 16) & 255
+  const g = (num >> 8) & 255
+  const b = num & 255
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
 function reorderEffectInList(
   list: readonly DocumentEffect[],
   id: Id,
@@ -65,13 +91,16 @@ function reorderEffectInList(
   return next
 }
 
-function duplicateEffectInList(list: readonly DocumentEffect[], id: Id): DocumentEffect[] {
+function duplicateEffectInList(
+  list: readonly DocumentEffect[],
+  id: Id,
+): { readonly next: DocumentEffect[]; readonly copyId: Id | null } {
   const idx = list.findIndex((fx) => fx.id === id)
-  if (idx < 0) return [...list]
+  if (idx < 0) return { next: [...list], copyId: null }
   const copy = cloneDocumentEffect(list[idx]!, fxIdGen())
   const next = [...list]
   next.splice(idx + 1, 0, copy)
-  return next
+  return { next, copyId: copy.id }
 }
 
 const CATEGORY_TABS: readonly {
@@ -97,6 +126,15 @@ const FALLOFF_OPTIONS: readonly { readonly id: EffectFalloff; readonly labelKey:
   { id: 'linear', labelKey: 'fx.falloff.linear' },
   { id: 'inverse-square', labelKey: 'fx.falloff.inverseSquare' },
   { id: 'stepped', labelKey: 'fx.falloff.stepped' },
+]
+
+const GRADIENT_TYPE_OPTIONS: readonly {
+  readonly id: EffectGradientType
+  readonly labelKey: MessageId
+}[] = [
+  { id: 'linear', labelKey: 'fx.gradientType.linear' },
+  { id: 'radial', labelKey: 'fx.gradientType.radial' },
+  { id: 'reflected', labelKey: 'fx.gradientType.reflected' },
 ]
 
 function AngleKnobPreview({
@@ -207,6 +245,14 @@ export function EffectsPanel({
     [docWidth, docHeight, displayedEffects],
   )
 
+  const layerNameMap = useMemo(() => {
+    const map = new Map<Id, string>()
+    for (const layer of layers) {
+      map.set(layer.id, layer.name)
+    }
+    return map
+  }, [layers])
+
   const effectDisplayName = (type: DocumentEffectType): string =>
     t(EFFECT_DESCRIPTORS[type].labelKey as MessageId)
 
@@ -238,14 +284,23 @@ export function EffectsPanel({
 
   const handleAddEffect = (type: DocumentEffectType): void => {
     const desc = EFFECT_DESCRIPTORS[type]
+    const defaultScope =
+      layers.length > 1 && (SILHOUETTE_EFFECT_TYPES.has(type) || type === 'gradient')
+        ? 'layer'
+        : 'composite'
+    const defaultBlend = defaultBlendModeForEffect(type)
+    const activeLum = hexPerceivedLuminance(activeColor)
+    const shouldInheritColor =
+      desc.category !== 'shadow' &&
+      type !== 'vignette' &&
+      (defaultBlend === 'normal'
+        ? activeLum >= 24 && activeColor.toLowerCase() !== '#5ce1ff'
+        : activeLum >= 24)
+
     const created = createDocumentEffect(type, {
-      targetLayerId: activeLayerId,
-      params:
-        desc.category === 'shadow'
-          ? undefined
-          : {
-              color: activeColor,
-            },
+      scope: defaultScope,
+      targetLayerId: defaultScope === 'layer' ? activeLayerId : null,
+      params: shouldInheritColor ? { color: activeColor } : undefined,
     })
     const next = [...effects, cloneDocumentEffect(created)]
     setExpandedId(created.id)
@@ -285,39 +340,42 @@ export function EffectsPanel({
     max: number,
     step: number,
     unit: string,
-  ) => (
-    <div className="fx-param-row" key={String(paramKey)}>
-      <span className="fx-param-label">{label}</span>
-      <input
-        type="range"
-        min={min}
-        max={max}
-        step={step}
-        value={value}
-        data-testid={`fx-${fx.id}-${String(paramKey)}`}
-        aria-label={label}
-        onChange={(e) =>
-          updateParam(fx, { [paramKey]: Number(e.target.value) } as Partial<DocumentEffectParams>, true)
-        }
-        onPointerUp={flushDraftCommit}
-        onTouchEnd={flushDraftCommit}
-        onKeyUp={flushDraftCommit}
-        onBlur={flushDraftCommit}
-      />
-      <div className="fx-param-num">
-        <NumericInput
+  ) => {
+    const clampedVal = Math.max(min, Math.min(max, value))
+    return (
+      <div className="fx-param-row" key={String(paramKey)}>
+        <span className="fx-param-label">{label}</span>
+        <input
+          type="range"
           min={min}
           max={max}
-          value={Math.round(value)}
-          aria-label={`${label} ${unit}`}
-          onCommit={(num: number) =>
-            updateParam(fx, { [paramKey]: num } as Partial<DocumentEffectParams>, false)
+          step={step}
+          value={clampedVal}
+          data-testid={`fx-${fx.id}-${String(paramKey)}`}
+          aria-label={label}
+          onChange={(e) =>
+            updateParam(fx, { [paramKey]: Number(e.target.value) } as Partial<DocumentEffectParams>, true)
           }
+          onPointerUp={flushDraftCommit}
+          onTouchEnd={flushDraftCommit}
+          onKeyUp={flushDraftCommit}
+          onBlur={flushDraftCommit}
         />
-        {unit ? <span className="fx-param-unit">{unit}</span> : null}
+        <div className="fx-param-num">
+          <NumericInput
+            min={min}
+            max={max}
+            value={Math.round(clampedVal)}
+            aria-label={`${label} ${unit}`}
+            onCommit={(num: number) =>
+              updateParam(fx, { [paramKey]: num } as Partial<DocumentEffectParams>, false)
+            }
+          />
+          {unit ? <span className="fx-param-unit">{unit}</span> : null}
+        </div>
       </div>
-    </div>
-  )
+    )
+  }
 
   return (
     <div className="fx-panel" data-testid="effects-panel">
@@ -365,12 +423,15 @@ export function EffectsPanel({
                     ? activeLayerId
                     : (layers[0]?.id ?? null)
                   const cloned = preset.effects.map((fx) => {
+                    const shouldTargetLayer =
+                      layers.length > 1 &&
+                      (fx.scope === 'layer' || SILHOUETTE_EFFECT_TYPES.has(fx.type))
                     const resolvedLayerId =
                       fx.targetLayerId && validLayerIds.has(fx.targetLayerId)
                         ? fx.targetLayerId
                         : fallbackLayerId
                     const resolvedScope =
-                      fx.scope === 'layer' && resolvedLayerId === null ? 'composite' : fx.scope
+                      shouldTargetLayer && resolvedLayerId !== null ? 'layer' : fx.scope
                     return {
                       ...fx,
                       id: fxIdGen(),
@@ -492,6 +553,42 @@ export function EffectsPanel({
             const name = t(desc.labelKey as MessageId)
             const isExpanded = expandedId === fx.id
             const controls = desc.controls
+            const resolvedLayerId =
+              fx.targetLayerId && layerNameMap.has(fx.targetLayerId)
+                ? fx.targetLayerId
+                : activeLayerId
+            const targetLayerName = layerNameMap.get(resolvedLayerId) ?? null
+            const showCompositeSilhouetteHint =
+              fx.scope === 'composite' && layers.length > 1 && SILHOUETTE_EFFECT_TYPES.has(fx.type)
+            const showDarkAdditiveHint =
+              desc.supportsBlendMode &&
+              (fx.blendMode === 'add' || fx.blendMode === 'screen') &&
+              hexPerceivedLuminance(fx.params.color) < 20 &&
+              (!controls.includes('secondColor') ||
+                hexPerceivedLuminance(fx.params.secondColor ?? fx.params.color) < 20)
+
+            const lengthUnit =
+              fx.type === 'light-beam' || fx.type === 'light-rays' ? '%' : 'px'
+            const lengthMin = fx.type === 'light-beam' || fx.type === 'light-rays' ? 5 : 1
+            const lengthMax = fx.type === 'light-beam' || fx.type === 'light-rays' ? 150 : 128
+
+            const frequencyLabel =
+              fx.type === 'gradient' || fx.type === 'pixelated-glow'
+                ? t('fx.param.bands')
+                : fx.type === 'hard-shadow'
+                  ? t('fx.param.steps')
+                  : fx.type === 'light-rays' || fx.type === 'lens-flare'
+                    ? t('fx.param.rays')
+                    : t('fx.param.frequency')
+
+            const showFrequencyControl =
+              controls.includes('frequency') &&
+              (fx.type !== 'gradient' || fx.lightingMode === 'pixelated')
+
+            const showAngleControl =
+              controls.includes('angle') &&
+              (fx.type !== 'gradient' || (fx.params.gradientType ?? 'linear') !== 'radial')
+
             return (
               <div
                 key={fx.id}
@@ -499,7 +596,7 @@ export function EffectsPanel({
                 data-testid={`fx-card-${fx.type}`}
               >
                 <div className="fx-card-head">
-                  <label className="check-row fx-card-toggle">
+                  <div className="fx-card-toggle">
                     <input
                       type="checkbox"
                       checked={fx.enabled}
@@ -522,7 +619,11 @@ export function EffectsPanel({
                     >
                       <strong>{name}</strong>
                       <span className="fx-card-meta">
-                        {fx.scope === 'layer' ? t('fx.scope.layer') : t('fx.scope.composite')}
+                        {fx.scope === 'layer'
+                          ? targetLayerName
+                            ? `${t('fx.scope.layer')} (${targetLayerName})`
+                            : t('fx.scope.layer')
+                          : t('fx.scope.composite')}
                         {desc.supportsLightingMode
                           ? ` · ${
                               fx.lightingMode === 'pixelated'
@@ -532,7 +633,7 @@ export function EffectsPanel({
                           : ''}
                       </span>
                     </button>
-                  </label>
+                  </div>
                   <div className="head-actions">
                     <button
                       type="button"
@@ -572,12 +673,11 @@ export function EffectsPanel({
                       aria-label={t('fx.stack.duplicate')}
                       title={t('fx.stack.duplicate')}
                       data-testid={`fx-dup-${idx}`}
-                      onClick={() =>
-                        commitImmediate(
-                          duplicateEffectInList(displayedEffects, fx.id),
-                          t('fx.commit.duplicated', { name }),
-                        )
-                      }
+                      onClick={() => {
+                        const { next, copyId } = duplicateEffectInList(displayedEffects, fx.id)
+                        if (copyId) setExpandedId(copyId)
+                        commitImmediate(next, t('fx.commit.duplicated', { name }))
+                      }}
                     >
                       <Icon name="duplicate" />
                     </button>
@@ -641,6 +741,25 @@ export function EffectsPanel({
                       </div>
                     ) : null}
 
+                    {controls.includes('gradientType') ? (
+                      <div className="fx-control-strip">
+                        <span className="fx-param-label">{t('fx.gradientType.label')}</span>
+                        <div className="segment-row">
+                          {GRADIENT_TYPE_OPTIONS.map((gt) => (
+                            <button
+                              key={gt.id}
+                              type="button"
+                              className={(fx.params.gradientType ?? 'linear') === gt.id ? 'active' : ''}
+                              data-testid={`fx-gradtype-${gt.id}-${idx}`}
+                              onClick={() => updateParam(fx, { gradientType: gt.id }, false)}
+                            >
+                              {t(gt.labelKey)}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    ) : null}
+
                     <div className="fx-control-strip">
                       <span className="fx-param-label">{t('fx.scope.label')}</span>
                       <div className="segment-row">
@@ -669,7 +788,10 @@ export function EffectsPanel({
                               (item) => ({
                                 ...item,
                                 scope: 'layer',
-                                targetLayerId: item.targetLayerId ?? activeLayerId,
+                                targetLayerId:
+                                  item.targetLayerId && layerNameMap.has(item.targetLayerId)
+                                    ? item.targetLayerId
+                                    : activeLayerId,
                               }),
                               t('fx.commit.updated', { name }),
                               false,
@@ -681,11 +803,35 @@ export function EffectsPanel({
                       </div>
                     </div>
 
+                    {showCompositeSilhouetteHint ? (
+                      <div className="fx-hint-banner" data-testid={`fx-hint-scope-${idx}`}>
+                        <span>{t('fx.hint.compositeSilhouette')}</span>
+                        <button
+                          type="button"
+                          className="mini-button"
+                          onClick={() =>
+                            updateSingleEffect(
+                              fx.id,
+                              (item) => ({
+                                ...item,
+                                scope: 'layer',
+                                targetLayerId: activeLayerId,
+                              }),
+                              t('fx.commit.updated', { name }),
+                              false,
+                            )
+                          }
+                        >
+                          {t('fx.hint.useActiveLayer')}
+                        </button>
+                      </div>
+                    ) : null}
+
                     {fx.scope === 'layer' && layers.length > 0 ? (
                       <label className="fx-param-row">
                         <span className="fx-param-label">{t('fx.scope.targetLayer')}</span>
                         <select
-                          value={fx.targetLayerId ?? activeLayerId}
+                          value={resolvedLayerId}
                           aria-label={t('fx.scope.targetLayer')}
                           onChange={(e) =>
                             updateSingleEffect(
@@ -752,7 +898,7 @@ export function EffectsPanel({
                     {controls.includes('color') || controls.includes('secondColor') ? (
                       <div className="fx-color-strip">
                         {controls.includes('color') ? (
-                          <label className="fx-color-item">
+                          <div className="fx-color-item">
                             <span>{t('fx.param.color')}</span>
                             <StudioColorField
                               label={t('fx.param.color')}
@@ -762,10 +908,10 @@ export function EffectsPanel({
                               testId={`fx-color-${idx}`}
                               onChange={(hex) => updateParam(fx, { color: hex }, false)}
                             />
-                          </label>
+                          </div>
                         ) : null}
                         {controls.includes('secondColor') ? (
-                          <label className="fx-color-item">
+                          <div className="fx-color-item">
                             <span>{t('fx.param.secondColor')}</span>
                             <StudioColorField
                               label={t('fx.param.secondColor')}
@@ -775,17 +921,46 @@ export function EffectsPanel({
                               testId={`fx-second-color-${idx}`}
                               onChange={(hex) => updateParam(fx, { secondColor: hex }, false)}
                             />
-                          </label>
+                          </div>
                         ) : null}
+                      </div>
+                    ) : null}
+
+                    {showDarkAdditiveHint ? (
+                      <div className="fx-hint-banner" data-testid={`fx-hint-dark-${idx}`}>
+                        <span>{t('fx.hint.darkAdditive')}</span>
+                        <button
+                          type="button"
+                          className="mini-button"
+                          onClick={() =>
+                            updateSingleEffect(
+                              fx.id,
+                              (item) => ({ ...item, blendMode: 'normal' }),
+                              t('fx.commit.updated', { name }),
+                              false,
+                            )
+                          }
+                        >
+                          {t('fx.hint.switchNormal')}
+                        </button>
                       </div>
                     ) : null}
 
                     <div className="fx-sliders">
                       {controls.includes('intensity')
-                        ? renderRangeSlider(fx, 'intensity', t('fx.param.intensity'), fx.params.intensity, 0, 250, 1, '%')
+                        ? renderRangeSlider(fx, 'intensity', t('fx.param.intensity'), fx.params.intensity, 0, 200, 1, '%')
                         : null}
                       {controls.includes('radius')
-                        ? renderRangeSlider(fx, 'radius', t('fx.param.radius'), fx.params.radius, 0, 48, 1, 'px')
+                        ? renderRangeSlider(
+                            fx,
+                            'radius',
+                            t('fx.param.radius'),
+                            fx.params.radius,
+                            0,
+                            fx.type === 'vignette' ? 100 : 48,
+                            1,
+                            fx.type === 'vignette' ? '%' : 'px',
+                          )
                         : null}
                       {controls.includes('blur')
                         ? renderRangeSlider(fx, 'blur', t('fx.param.blur'), fx.params.blur ?? fx.params.radius, 0, 48, 1, 'px')
@@ -797,16 +972,34 @@ export function EffectsPanel({
                         ? renderRangeSlider(fx, 'spread', t('fx.param.spread'), fx.params.spread ?? 0, 0, 100, 1, '%')
                         : null}
                       {controls.includes('distance')
-                        ? renderRangeSlider(fx, 'distance', t('fx.param.distance'), fx.params.distance ?? 4, 0, 64, 1, 'px')
+                        ? renderRangeSlider(
+                            fx,
+                            'distance',
+                            fx.type === 'light-trail' ? t('fx.param.startOffset') : t('fx.param.distance'),
+                            fx.params.distance ?? 0,
+                            0,
+                            64,
+                            1,
+                            'px',
+                          )
                         : null}
                       {controls.includes('length')
-                        ? renderRangeSlider(fx, 'length', t('fx.param.length'), fx.params.length ?? 40, 1, 150, 1, '')
+                        ? renderRangeSlider(
+                            fx,
+                            'length',
+                            t('fx.param.length'),
+                            fx.params.length ?? 20,
+                            lengthMin,
+                            lengthMax,
+                            1,
+                            lengthUnit,
+                          )
                         : null}
                       {controls.includes('threshold')
-                        ? renderRangeSlider(fx, 'threshold', t('fx.param.threshold'), fx.params.threshold ?? 160, 0, 255, 1, '')
+                        ? renderRangeSlider(fx, 'threshold', t('fx.param.threshold'), fx.params.threshold ?? 150, 0, 255, 1, '')
                         : null}
-                      {controls.includes('frequency')
-                        ? renderRangeSlider(fx, 'frequency', t('fx.param.frequency'), fx.params.frequency ?? 4, 1, 24, 1, '')
+                      {showFrequencyControl
+                        ? renderRangeSlider(fx, 'frequency', frequencyLabel, fx.params.frequency ?? 4, 1, 24, 1, '')
                         : null}
                       {controls.includes('scale')
                         ? renderRangeSlider(fx, 'scale', t('fx.param.scale'), fx.params.scale ?? 100, 10, 300, 5, '%')
@@ -821,7 +1014,7 @@ export function EffectsPanel({
                         ? renderRangeSlider(fx, 'roundness', t('fx.param.roundness'), fx.params.roundness ?? 55, 0, 100, 1, '%')
                         : null}
 
-                      {controls.includes('angle') ? (
+                      {showAngleControl ? (
                         <div className="fx-angle-control">
                           <div className="fx-param-row">
                             <span className="fx-param-label">{t('fx.param.angle')}</span>

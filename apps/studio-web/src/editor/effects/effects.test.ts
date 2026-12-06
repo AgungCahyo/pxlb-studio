@@ -11,6 +11,7 @@ import {
   duplicateDocumentEffect,
   findCel,
   normalizeDocumentEffects,
+  normalizeEffectParams,
   removeDocumentEffect,
   removeLayer,
   reorderDocumentEffect,
@@ -79,10 +80,10 @@ describe('Lighting & Visual Effects System', () => {
     effectRenderCache.clear()
   })
 
-  it('implements all 20 distinct Lighting, Shadow, and Stylization effects without duplicates', () => {
+  it('implements all 21 distinct Lighting, Shadow, and Stylization effects without duplicates', () => {
     expect(LIGHTING_EFFECT_TYPES).toHaveLength(11)
     expect(SHADOW_EFFECT_TYPES).toHaveLength(4)
-    expect(STYLIZATION_EFFECT_TYPES).toHaveLength(5)
+    expect(STYLIZATION_EFFECT_TYPES).toHaveLength(6)
 
     const sprite = makeTestSpriteBuffer(32, 32)
     const baseSig = bufferSignature(sprite)
@@ -107,7 +108,7 @@ describe('Lighting & Visual Effects System', () => {
       seenOutputs.set(sig, type)
     }
 
-    expect(seenOutputs.size).toBe(20)
+    expect(seenOutputs.size).toBe(21)
   })
 
   it('exposes contextual effect descriptors without irrelevant controls across all categories', () => {
@@ -118,7 +119,7 @@ describe('Lighting & Visual Effects System', () => {
     }
     expect(getEffectsByCategory('lighting')).toHaveLength(11)
     expect(getEffectsByCategory('shadow')).toHaveLength(4)
-    expect(getEffectsByCategory('stylization')).toHaveLength(5)
+    expect(getEffectsByCategory('stylization')).toHaveLength(6)
     expect(EFFECT_DESCRIPTORS['drop-shadow'].controls).not.toContain('threshold')
     expect(EFFECT_DESCRIPTORS['drop-shadow'].controls).not.toContain('scanlineOpacity')
     expect(EFFECT_DESCRIPTORS['drop-shadow'].supportsBlendMode).toBe(false)
@@ -126,6 +127,8 @@ describe('Lighting & Visual Effects System', () => {
     expect(EFFECT_DESCRIPTORS['light-beam'].controls).toContain('position')
     expect(EFFECT_DESCRIPTORS['lens-flare'].controls).toContain('secondColor')
     expect(EFFECT_DESCRIPTORS['pixelated-glow'].controls).toContain('frequency')
+    expect(EFFECT_DESCRIPTORS['gradient'].controls).toContain('gradientType')
+    expect(EFFECT_DESCRIPTORS['gradient'].controls).toContain('secondColor')
   })
 
   it('distinguishes Pixelated Lighting from Smooth Lighting without forced AA', () => {
@@ -476,6 +479,143 @@ describe('Lighting & Visual Effects System', () => {
     })
     const neonOut = applyEffectListToRgba(aaSprite, 16, 16, [neon], { forceCpu: true, useCache: false })
     expect(neonOut[(8 * 16 + 9) * 4 + 3]!).toBeLessThan(neonOut[(8 * 16 + 8) * 4 + 3]!)
+  })
+
+  it('renders gradient effect across linear/radial/reflected, smooth/pixelated bands, preserves alpha, and fixes trail/vignette/threshold regressions', () => {
+    const sprite = makeTestSpriteBuffer(32, 32)
+    const linFx = createDocumentEffect('gradient', {
+      id: 'grad_lin',
+      lightingMode: 'smooth',
+      blendMode: 'normal',
+      params: {
+        color: '#ff0000',
+        secondColor: '#0000ff',
+        gradientType: 'linear',
+        angle: 0,
+        opacity: 100,
+      },
+    })
+    const radFx = createDocumentEffect('gradient', {
+      id: 'grad_rad',
+      lightingMode: 'smooth',
+      blendMode: 'normal',
+      params: {
+        color: '#ff0000',
+        secondColor: '#0000ff',
+        gradientType: 'radial',
+        opacity: 100,
+      },
+    })
+    const refFx = createDocumentEffect('gradient', {
+      id: 'grad_ref',
+      lightingMode: 'smooth',
+      blendMode: 'normal',
+      params: {
+        color: '#ff0000',
+        secondColor: '#0000ff',
+        gradientType: 'reflected',
+        angle: 0,
+        opacity: 100,
+      },
+    })
+
+    const outLin = applyEffectListToRgba(sprite, 32, 32, [linFx], { forceCpu: true, useCache: false })
+    const outRad = applyEffectListToRgba(sprite, 32, 32, [radFx], { forceCpu: true, useCache: false })
+    const outRef = applyEffectListToRgba(sprite, 32, 32, [refFx], { forceCpu: true, useCache: false })
+
+    // Distinct spatial profiles and clean alpha preservation (transparent corner remains alpha=0)
+    expect(bufferSignature(outLin)).not.toBe(bufferSignature(outRad))
+    expect(bufferSignature(outLin)).not.toBe(bufferSignature(outRef))
+    expect(bufferSignature(outRad)).not.toBe(bufferSignature(outRef))
+    expect(outLin[3]).toBe(0)
+    expect(outLin[(16 * 32 + 12) * 4]!).toBeGreaterThan(outLin[(16 * 32 + 19) * 4]!)
+    expect(outLin[(16 * 32 + 19) * 4 + 2]!).toBeGreaterThan(outLin[(16 * 32 + 12) * 4 + 2]!)
+
+    // Pixelated gradient quantizes colors into <= frequency bands
+    const opaqueCanvas = new Uint8ClampedArray(32 * 32 * 4)
+    for (let i = 0; i < 32 * 32; i += 1) {
+      opaqueCanvas[i * 4] = 128
+      opaqueCanvas[i * 4 + 1] = 128
+      opaqueCanvas[i * 4 + 2] = 128
+      opaqueCanvas[i * 4 + 3] = 255
+    }
+    const pixGrad = createDocumentEffect('gradient', {
+      id: 'grad_pix',
+      lightingMode: 'pixelated',
+      blendMode: 'normal',
+      params: {
+        color: '#ff2244',
+        secondColor: '#22ccff',
+        gradientType: 'linear',
+        angle: 0,
+        frequency: 4,
+        opacity: 100,
+      },
+    })
+    const outPix = applyEffectListToRgba(opaqueCanvas, 32, 32, [pixGrad], { forceCpu: true, useCache: false })
+    const uniqueColors = new Set<string>()
+    for (let x = 0; x < 32; x += 1) {
+      const off = x * 4
+      uniqueColors.add(`${outPix[off]},${outPix[off + 1]},${outPix[off + 2]}`)
+    }
+    expect(uniqueColors.size).toBeGreaterThanOrEqual(2)
+    expect(uniqueColors.size).toBeLessThanOrEqual(4)
+
+    // Vignette allows 0..100 radius without clamping to 64
+    expect(normalizeEffectParams('vignette', { radius: 88 }).radius).toBe(88)
+
+    // Light-trail respects length and distance separately
+    const trailShort = createDocumentEffect('light-trail', {
+      id: 'trail_s',
+      params: { angle: 0, distance: 0, length: 4 },
+    })
+    const trailLong = createDocumentEffect('light-trail', {
+      id: 'trail_l',
+      params: { angle: 0, distance: 0, length: 12 },
+    })
+    const trailShifted = createDocumentEffect('light-trail', {
+      id: 'trail_shift',
+      params: { angle: 0, distance: 4, length: 6 },
+    })
+    const outShort = applyEffectListToRgba(sprite, 32, 32, [trailShort], { forceCpu: true, useCache: false })
+    const outLong = applyEffectListToRgba(sprite, 32, 32, [trailLong], { forceCpu: true, useCache: false })
+    const outShifted = applyEffectListToRgba(sprite, 32, 32, [trailShifted], { forceCpu: true, useCache: false })
+    expect(bufferSignature(outShort)).not.toBe(bufferSignature(outLong))
+    expect(bufferSignature(outShort)).not.toBe(bufferSignature(outShifted))
+    // At x=29, y=16 (10px past sprite right edge x=19): long (12px) reaches it, short (4px) does not
+    expect(outLong[(16 * 32 + 29) * 4 + 3]).toBeGreaterThan(0)
+    expect(outShort[(16 * 32 + 29) * 4 + 3]).toBe(0)
+
+    // Opaque blue canvas triggers bloom at default threshold & light-rays visibly illuminates opaque canvas
+    const blueOpaque = new Uint8ClampedArray(32 * 32 * 4)
+    for (let i = 0; i < 32 * 32; i += 1) {
+      blueOpaque[i * 4] = 40
+      blueOpaque[i * 4 + 1] = 100
+      blueOpaque[i * 4 + 2] = 255
+      blueOpaque[i * 4 + 3] = 255
+    }
+    const raysOut = applyEffectListToRgba(
+      blueOpaque,
+      32,
+      32,
+      [createDocumentEffect('light-rays', { id: 'rays_opaque' })],
+      { forceCpu: true, useCache: false },
+    )
+    expect(bufferSignature(raysOut)).not.toBe(bufferSignature(blueOpaque))
+
+    const bloomBlue = applyEffectListToRgba(
+      blueOpaque,
+      32,
+      32,
+      [createDocumentEffect('bloom', { id: 'bloom_blue' })],
+      { forceCpu: true, useCache: false },
+    )
+    expect(bufferSignature(bloomBlue)).not.toBe(bufferSignature(blueOpaque))
+
+    // Serialization preserves gradientType
+    const doc = setDocumentEffects(createDocument({ width: 16, height: 16, colorMode: 'rgba8' }), [radFx])
+    const restored = deserializeDocument(serializeDocument(doc))
+    expect(restored?.effects?.[0]?.params.gradientType).toBe('radial')
   })
 })
 

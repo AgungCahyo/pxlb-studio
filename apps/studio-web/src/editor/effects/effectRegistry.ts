@@ -12,6 +12,7 @@ import {
 export type EffectParamControlKey =
   | 'color'
   | 'secondColor'
+  | 'gradientType'
   | 'intensity'
   | 'radius'
   | 'opacity'
@@ -203,6 +204,15 @@ export const EFFECT_DESCRIPTORS: Readonly<Record<DocumentEffectType, EffectDescr
     supportsLightingMode: true,
     supportsBlendMode: true,
   },
+  gradient: {
+    type: 'gradient',
+    category: 'stylization',
+    labelKey: 'fx.type.gradient',
+    descKey: 'fx.desc.gradient',
+    controls: ['color', 'secondColor', 'gradientType', 'angle', 'scale', 'position', 'frequency', 'opacity', 'blendMode'],
+    supportsLightingMode: true,
+    supportsBlendMode: true,
+  },
   'chromatic-glow': {
     type: 'chromatic-glow',
     category: 'stylization',
@@ -344,6 +354,31 @@ export const BUILTIN_EFFECT_PRESETS: readonly EffectPreset[] = [
         id: 'preset_ember_2',
         lightingMode: 'smooth',
         params: { color: '#ffe066', secondColor: '#ff3b5c', radius: 7, intensity: 95, opacity: 78 },
+      }),
+    ],
+  },
+  {
+    id: 'builtin_sunset_gradient',
+    name: 'Sunset Gradient',
+    builtIn: true,
+    effects: [
+      createDocumentEffect('gradient', {
+        id: 'preset_sunset_1',
+        lightingMode: 'pixelated',
+        blendMode: 'overlay',
+        params: {
+          color: '#ff5e7e',
+          secondColor: '#48b8ff',
+          gradientType: 'linear',
+          angle: 135,
+          opacity: 75,
+          frequency: 5,
+        },
+      }),
+      createDocumentEffect('bloom', {
+        id: 'preset_sunset_2',
+        lightingMode: 'smooth',
+        params: { threshold: 150, radius: 6, intensity: 85, opacity: 70 },
       }),
     ],
   },

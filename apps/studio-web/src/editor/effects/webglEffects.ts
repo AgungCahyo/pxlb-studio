@@ -90,8 +90,9 @@ void main() {
 
   if (uMode == 2) {
     vec2 shift = uAngleDir * uChromatic * uTexel;
-    for (int y = -rad; y <= rad; y += 2) {
-      for (int x = -rad; x <= rad; x += 2) {
+    int stepSize = rad <= 8 ? 1 : 2;
+    for (int y = -rad; y <= rad; y += stepSize) {
+      for (int x = -rad; x <= rad; x += stepSize) {
         vec2 off = vec2(float(x), float(y)) * uTexel;
         float w = exp(-float(x * x + y * y) / max(1.0, uRadius * uRadius * 0.45));
         float aR = texture(uTex, clamp(vUv + off + shift, 0.0, 1.0)).a;

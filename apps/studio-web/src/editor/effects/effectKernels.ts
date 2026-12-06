@@ -36,6 +36,10 @@ function luminance(r: number, g: number, b: number): number {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b
 }
 
+function effectBrightness(r: number, g: number, b: number): number {
+  return 0.6 * luminance(r, g, b) + 0.4 * Math.max(r, g, b)
+}
+
 function evalFalloff(tNorm: number, falloff: EffectFalloff | undefined): number {
   const t = clampUnit(tNorm)
   if (t <= 0.001) return 0
@@ -446,7 +450,7 @@ export function applySingleEffectCpu(
     }
 
     case 'bloom': {
-      const thresh = p.threshold ?? 175
+      const thresh = p.threshold ?? 150
       const bright = new Float32Array(n * 4)
       for (let i = 0; i < n; i += 1) {
         const off = i * 4
@@ -455,7 +459,7 @@ export function applySingleEffectCpu(
         const r = input[off] ?? 0
         const g = input[off + 1] ?? 0
         const b = input[off + 2] ?? 0
-        const lum = luminance(r, g, b)
+        const lum = effectBrightness(r, g, b)
         if (lum <= thresh) continue
         const excess = ((lum - thresh) / Math.max(1, 255 - thresh)) * a
         bright[off] = (r * 0.65 + cr * 0.35) * excess
@@ -569,7 +573,7 @@ export function applySingleEffectCpu(
       const perpY = dirX
       const len = Math.max(2, Math.round(p.length ?? 20))
       const thick = Math.max(1, Math.round(Math.max(1, radius) * 0.5))
-      const thresh = p.threshold ?? 170
+      const thresh = p.threshold ?? 145
       const streakBuf = new Float32Array(n * 4)
       for (let y = 0; y < height; y += 1) {
         for (let x = 0; x < width; x += 1) {
@@ -577,7 +581,7 @@ export function applySingleEffectCpu(
           const off = i * 4
           const a = (input[off + 3] ?? 0) / 255
           if (a <= 0.05) continue
-          const lum = luminance(input[off] ?? 0, input[off + 1] ?? 0, input[off + 2] ?? 0)
+          const lum = effectBrightness(input[off] ?? 0, input[off + 1] ?? 0, input[off + 2] ?? 0)
           if (lum < thresh) continue
           const srcPower = ((lum - thresh) / Math.max(1, 255 - thresh)) * a
           for (let s = -len; s <= len; s += 1) {
@@ -616,7 +620,8 @@ export function applySingleEffectCpu(
       const radAngle = ((p.angle ?? 200) * Math.PI) / 180
       const dirX = Math.cos(radAngle)
       const dirY = Math.sin(radAngle)
-      const steps = Math.max(2, Math.round(p.distance ?? p.length ?? 14))
+      const startOffset = Math.max(0, Math.round(p.distance ?? 0))
+      const steps = Math.max(2, Math.round(p.length ?? 18))
       const trailA = new Float32Array(n)
       const trailT = new Float32Array(n)
       for (let y = 0; y < height; y += 1) {
@@ -625,8 +630,9 @@ export function applySingleEffectCpu(
           const srcA = (input[off + 3] ?? 0) / 255
           if (srcA <= 0.08) continue
           for (let k = 1; k <= steps; k += 1) {
-            const tx = Math.round(x + dirX * k)
-            const ty = Math.round(y + dirY * k)
+            const distFromSrc = startOffset + k
+            const tx = Math.round(x + dirX * distFromSrc)
+            const ty = Math.round(y + dirY * distFromSrc)
             if (tx < 0 || ty < 0 || tx >= width || ty >= height) continue
             const ti = ty * width + tx
             const tNorm = k / steps
@@ -701,7 +707,7 @@ export function applySingleEffectCpu(
           const off = i * 4
           const a = input[off + 3] ?? 0
           if (a < 32) continue
-          const lum = luminance(input[off] ?? 0, input[off + 1] ?? 0, input[off + 2] ?? 0)
+          const lum = effectBrightness(input[off] ?? 0, input[off + 1] ?? 0, input[off + 2] ?? 0)
           const lLeft = x > 0 ? (input[(i - 1) * 4 + 3] ?? 0) : 0
           const lRight = x + 1 < width ? (input[(i + 1) * 4 + 3] ?? 0) : 0
           const lUp = y > 0 ? (input[(i - width) * 4 + 3] ?? 0) : 0
@@ -754,6 +760,13 @@ export function applySingleEffectCpu(
       const maxLen = Math.max(8, ((p.length ?? 75) / 100) * Math.hypot(width, height))
       const maxSamples = options.quality === 'draft' ? 14 : 36
       const samples = Math.min(maxSamples, Math.max(6, Math.round(maxLen * 0.45)))
+      let hasTransparentAreas = false
+      for (let i = 0; i < n; i += 1) {
+        if ((input[i * 4 + 3] ?? 0) < 245) {
+          hasTransparentAreas = true
+          break
+        }
+      }
       for (let y = 0; y < height; y += 1) {
         for (let x = 0; x < width; x += 1) {
           const i = y * width + x
@@ -764,14 +777,17 @@ export function applySingleEffectCpu(
           if (dist > maxLen) continue
           const ang = Math.atan2(vy, vx)
           const angularBand = 0.5 + 0.5 * Math.cos(ang * rayCount)
-          // March back toward light source; opaque pixels cast volumetric ray shadows
+          // March back toward light source; foreground silhouettes (or dark shapes on opaque canvas) cast volumetric shadows
           let transmission = 1
           for (let s = 1; s <= samples; s += 1) {
             const frac = s / (samples + 1)
             const sx = Math.round(ox + vx * frac)
             const sy = Math.round(oy + vy * frac)
             if (sx >= 0 && sy >= 0 && sx < width && sy < height) {
-              const occl = (input[(sy * width + sx) * 4 + 3] ?? 0) / 255
+              const sOff = (sy * width + sx) * 4
+              const occl = hasTransparentAreas
+                ? (input[sOff + 3] ?? 0) / 255
+                : Math.max(0, 1 - luminance(input[sOff] ?? 0, input[sOff + 1] ?? 0, input[sOff + 2] ?? 0) / 96)
               transmission *= 1 - occl * 0.22
               if (transmission < 0.08) break
             }
@@ -858,8 +874,8 @@ export function applySingleEffectCpu(
     }
 
     case 'emissive': {
-      const thresh = p.threshold ?? 155
-      const boost = (p.scale ?? 135) / 100
+      const thresh = p.threshold ?? 135
+      const boost = Math.max(0, (p.scale ?? 135) / 100 - 0.45)
       const emitMap = new Float32Array(n * 4)
       for (let i = 0; i < n; i += 1) {
         const off = i * 4
@@ -868,7 +884,7 @@ export function applySingleEffectCpu(
         const r = input[off] ?? 0
         const g = input[off + 1] ?? 0
         const b = input[off + 2] ?? 0
-        const lum = luminance(r, g, b)
+        const lum = effectBrightness(r, g, b)
         if (lum < thresh) continue
         const emissiveWeight = ((lum - thresh) / Math.max(1, 255 - thresh)) * a
         emitMap[off] = (r * 0.4 + cr * 0.6) * emissiveWeight
@@ -877,9 +893,9 @@ export function applySingleEffectCpu(
         emitMap[off + 3] = emissiveWeight * 255
         if (!mask || (mask[i] ?? 0) > 0) {
           // Self-illuminate emissive core surface pixels
-          out[off] = clampByte(r + (cr * 0.55 + r * 0.45) * emissiveWeight * (boost - 0.65) * opacity)
-          out[off + 1] = clampByte(g + (cg * 0.55 + g * 0.45) * emissiveWeight * (boost - 0.65) * opacity)
-          out[off + 2] = clampByte(b + (cb * 0.55 + b * 0.45) * emissiveWeight * (boost - 0.65) * opacity)
+          out[off] = clampByte(r + (cr * 0.55 + r * 0.45) * emissiveWeight * boost * opacity)
+          out[off + 1] = clampByte(g + (cg * 0.55 + g * 0.45) * emissiveWeight * boost * opacity)
+          out[off + 2] = clampByte(b + (cb * 0.55 + b * 0.45) * emissiveWeight * boost * opacity)
         }
       }
       const spilled = separableBlurRgba(emitMap, width, height, Math.max(1, radius), pixelated)
@@ -1093,6 +1109,91 @@ export function applySingleEffectCpu(
       return out
     }
 
+    case 'gradient': {
+      const gradType = p.gradientType ?? 'linear'
+      const ox = ((p.positionX ?? 50) / 100) * width
+      const oy = ((p.positionY ?? 50) / 100) * height
+      const ang = ((p.angle ?? 135) * Math.PI) / 180
+      const dx = Math.cos(ang)
+      const dy = Math.sin(ang)
+      const scaleRatio = Math.max(0.1, (p.scale ?? 100) / 100)
+      const halfProjSpan = Math.max(1, (Math.abs(dx) * width + Math.abs(dy) * height) * 0.5 * scaleRatio)
+      const radialSpan = Math.max(1, Math.hypot(width, height) * 0.5 * scaleRatio)
+      const bands = Math.max(2, Math.round(p.frequency ?? 5))
+
+      for (let y = 0; y < height; y += 1) {
+        for (let x = 0; x < width; x += 1) {
+          const i = y * width + x
+          if (mask && (mask[i] ?? 0) === 0) continue
+          const off = i * 4
+          const aByte = input[off + 3] ?? 0
+          if (aByte === 0) continue
+
+          const vx = x + 0.5 - ox
+          const vy = y + 0.5 - oy
+          let t: number
+          if (gradType === 'radial') {
+            t = clampUnit(Math.hypot(vx, vy) / radialSpan)
+          } else if (gradType === 'reflected') {
+            t = clampUnit(Math.abs(vx * dx + vy * dy) / halfProjSpan)
+          } else {
+            t = clampUnit(0.5 + (vx * dx + vy * dy) / (halfProjSpan * 2))
+          }
+
+          if (pixelated) {
+            t = bands <= 1 ? Math.round(t) : Math.round(t * (bands - 1)) / (bands - 1)
+          }
+
+          const gr = cr + (sr - cr) * t
+          const gg = cg + (sg - cg) * t
+          const gb = cb + (sb - cb) * t
+
+          const dr = input[off] ?? 0
+          const dg = input[off + 1] ?? 0
+          const db = input[off + 2] ?? 0
+          let outR = gr
+          let outG = gg
+          let outB = gb
+
+          if (effect.blendMode === 'add') {
+            outR = clampByte(dr + gr * opacity)
+            outG = clampByte(dg + gg * opacity)
+            outB = clampByte(db + gb * opacity)
+          } else if (effect.blendMode === 'screen') {
+            const srCol = 255 - ((255 - dr) * (255 - gr)) / 255
+            const sgCol = 255 - ((255 - dg) * (255 - gg)) / 255
+            const sbCol = 255 - ((255 - db) * (255 - gb)) / 255
+            outR = clampByte(dr + (srCol - dr) * opacity)
+            outG = clampByte(dg + (sgCol - dg) * opacity)
+            outB = clampByte(db + (sbCol - db) * opacity)
+          } else if (effect.blendMode === 'multiply') {
+            const mr = (dr * gr) / 255
+            const mg = (dg * gg) / 255
+            const mb = (db * gb) / 255
+            outR = clampByte(dr + (mr - dr) * opacity)
+            outG = clampByte(dg + (mg - dg) * opacity)
+            outB = clampByte(db + (mb - db) * opacity)
+          } else if (effect.blendMode === 'overlay') {
+            const ch = (base: number, top: number) =>
+              base < 128 ? (2 * base * top) / 255 : 255 - (2 * (255 - base) * (255 - top)) / 255
+            outR = clampByte(dr + (ch(dr, gr) - dr) * opacity)
+            outG = clampByte(dg + (ch(dg, gg) - dg) * opacity)
+            outB = clampByte(db + (ch(db, gb) - db) * opacity)
+          } else {
+            outR = clampByte(dr + (gr - dr) * opacity)
+            outG = clampByte(dg + (gg - dg) * opacity)
+            outB = clampByte(db + (gb - db) * opacity)
+          }
+
+          out[off] = outR
+          out[off + 1] = outG
+          out[off + 2] = outB
+          out[off + 3] = aByte
+        }
+      }
+      return out
+    }
+
     case 'chromatic-glow': {
       const shift = Math.max(1, Math.round(p.chromatic ?? 3))
       const ang = ((p.angle ?? 0) * Math.PI) / 180
@@ -1139,7 +1240,7 @@ export function applySingleEffectCpu(
     }
 
     case 'light-diffusion': {
-      const thresh = p.threshold ?? 130
+      const thresh = p.threshold ?? 115
       const veil = new Float32Array(n * 4)
       for (let i = 0; i < n; i += 1) {
         const off = i * 4
@@ -1148,15 +1249,15 @@ export function applySingleEffectCpu(
         const r = input[off] ?? 0
         const g = input[off + 1] ?? 0
         const b = input[off + 2] ?? 0
-        const lum = luminance(r, g, b)
+        const lum = effectBrightness(r, g, b)
         const gate = lum >= thresh ? 0.35 + ((lum - thresh) / Math.max(1, 255 - thresh)) * 0.65 : 0.12 * (lum / Math.max(1, thresh))
         veil[off] = (r * 0.7 + cr * 0.3) * gate * a
         veil[off + 1] = (g * 0.7 + cg * 0.3) * gate * a
         veil[off + 2] = (b * 0.7 + cb * 0.3) * gate * a
         veil[off + 3] = gate * a * 255
       }
-      const blurR = Math.max(2, Math.round((p.blur ?? radius) * draftScale))
-      const mist = separableBlurRgba(veil, width, height, blurR, pixelated)
+      const blurR = Math.max(0, Math.round((p.blur ?? radius) * draftScale))
+      const mist = blurR > 0 ? separableBlurRgba(veil, width, height, blurR, pixelated) : veil
       for (let i = 0; i < n; i += 1) {
         if (mask && (mask[i] ?? 0) === 0) continue
         const off = i * 4

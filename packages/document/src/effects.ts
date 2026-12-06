@@ -25,6 +25,7 @@ export const STYLIZATION_EFFECT_TYPES = [
   'pixelated-glow',
   'color-glow',
   'gradient-glow',
+  'gradient',
   'chromatic-glow',
   'light-diffusion',
 ] as const
@@ -49,10 +50,12 @@ export type LightingRenderMode = 'pixelated' | 'smooth'
 export type EffectScope = 'composite' | 'layer'
 export type EffectBlendMode = 'normal' | 'add' | 'screen' | 'multiply' | 'overlay'
 export type EffectFalloff = 'linear' | 'exponential' | 'inverse-square' | 'stepped'
+export type EffectGradientType = 'linear' | 'radial' | 'reflected'
 
 export interface DocumentEffectParams {
   readonly color: string
   readonly secondColor?: string
+  readonly gradientType?: EffectGradientType
   readonly intensity: number
   readonly radius: number
   readonly opacity: number
@@ -99,6 +102,7 @@ const VALID_LIGHTING_MODE_SET = new Set<string>(['pixelated', 'smooth'])
 const VALID_SCOPE_SET = new Set<string>(['composite', 'layer'])
 const VALID_BLEND_SET = new Set<string>(['normal', 'add', 'screen', 'multiply', 'overlay'])
 const VALID_FALLOFF_SET = new Set<string>(['linear', 'exponential', 'inverse-square', 'stepped'])
+const VALID_GRADIENT_TYPE_SET = new Set<string>(['linear', 'radial', 'reflected'])
 const HEX_RE = /^#[0-9a-fA-F]{6}$/
 
 export function resolveEffectCategory(type: DocumentEffectType): EffectCategory {
@@ -146,7 +150,7 @@ export function createDefaultEffectParams(type: DocumentEffectType): DocumentEff
         intensity: 85,
         radius: 8,
         opacity: 80,
-        threshold: 175,
+        threshold: 150,
         falloff: 'exponential',
       }
     case 'inner-glow':
@@ -188,7 +192,7 @@ export function createDefaultEffectParams(type: DocumentEffectType): DocumentEff
         opacity: 90,
         angle: 0,
         length: 20,
-        threshold: 170,
+        threshold: 145,
         falloff: 'exponential',
       }
     case 'light-trail':
@@ -199,7 +203,7 @@ export function createDefaultEffectParams(type: DocumentEffectType): DocumentEff
         radius: 4,
         opacity: 85,
         angle: 200,
-        distance: 14,
+        distance: 0,
         length: 18,
         falloff: 'exponential',
       }
@@ -245,7 +249,7 @@ export function createDefaultEffectParams(type: DocumentEffectType): DocumentEff
         intensity: 125,
         radius: 5,
         opacity: 92,
-        threshold: 155,
+        threshold: 135,
         scale: 135,
         falloff: 'inverse-square',
       }
@@ -321,6 +325,20 @@ export function createDefaultEffectParams(type: DocumentEffectType): DocumentEff
         angle: 45,
         falloff: 'linear',
       }
+    case 'gradient':
+      return {
+        color: '#ff5e7e',
+        secondColor: '#5ce1ff',
+        gradientType: 'linear',
+        intensity: 100,
+        radius: 0,
+        opacity: 85,
+        angle: 135,
+        scale: 100,
+        positionX: 50,
+        positionY: 50,
+        frequency: 5,
+      }
     case 'chromatic-glow':
       return {
         color: '#5cf4ff',
@@ -338,7 +356,7 @@ export function createDefaultEffectParams(type: DocumentEffectType): DocumentEff
         radius: 10,
         opacity: 65,
         blur: 8,
-        threshold: 130,
+        threshold: 115,
       }
     case 'crt':
       return {
@@ -374,6 +392,7 @@ export function defaultBlendModeForEffect(type: DocumentEffectType): EffectBlend
     case 'soft-shadow':
     case 'hard-shadow':
     case 'vignette':
+    case 'gradient':
       return 'normal'
     case 'bloom':
     case 'light-beam':
@@ -430,8 +449,16 @@ export function normalizeEffectParams(
     ...(d.secondColor !== undefined || raw.secondColor !== undefined
       ? { secondColor: normalizeHex(raw.secondColor, d.secondColor ?? d.color) }
       : {}),
+    ...(d.gradientType !== undefined || raw.gradientType !== undefined
+      ? {
+          gradientType:
+            typeof raw.gradientType === 'string' && VALID_GRADIENT_TYPE_SET.has(raw.gradientType)
+              ? (raw.gradientType as EffectGradientType)
+              : (d.gradientType ?? 'linear'),
+        }
+      : {}),
     intensity: numOr(raw.intensity, d.intensity, 0, 200),
-    radius: numOr(raw.radius, d.radius, 0, 64),
+    radius: numOr(raw.radius, d.radius, 0, type === 'vignette' ? 100 : 64),
     opacity: numOr(raw.opacity, d.opacity, 0, 100),
     ...(d.spread !== undefined || raw.spread !== undefined
       ? { spread: numOr(raw.spread, d.spread ?? 0, 0, 100) }
@@ -475,10 +502,10 @@ export function normalizeEffectParams(
       ? { scanlineOpacity: numOr(raw.scanlineOpacity, d.scanlineOpacity ?? 28, 0, 90) }
       : {}),
     ...(d.chromatic !== undefined || raw.chromatic !== undefined
-      ? { chromatic: numOr(raw.chromatic, d.chromatic ?? 1, 0, 12) }
+      ? { chromatic: numOr(raw.chromatic, d.chromatic ?? 1, 0, 24) }
       : {}),
     ...(d.roundness !== undefined || raw.roundness !== undefined
-      ? { roundness: numOr(raw.roundness, d.roundness ?? 55, 10, 100) }
+      ? { roundness: numOr(raw.roundness, d.roundness ?? 55, 0, 100) }
       : {}),
   }
 }
