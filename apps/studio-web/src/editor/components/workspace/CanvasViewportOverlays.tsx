@@ -153,12 +153,33 @@ export function CanvasViewportOverlays({
     for (let i = 0; i < activeMask.length; i += 1) {
       if (activeMask[i] === 1) {
         const aOff = i * 4 + 3
-        composed[aOff] = Math.round((composed[aOff] ?? 0) * 0.22)
+        composed[aOff] = Math.round((composed[aOff] ?? 0) * 0.08)
       }
     }
     const imgData = new ImageData(composed, volumetricOverlay.width, volumetricOverlay.height)
     ctx.putImageData(imgData, 0, 0)
   }, [showVolumetricReference, volumetricOverlay])
+
+  const contourStrokeW = Math.max(0.06, 1.6 / Math.max(1, renderedZoom))
+  const guideStrokeW = Math.max(0.04, 1 / Math.max(1, renderedZoom))
+  const contourDash = `${Math.max(0.14, 3.6 / Math.max(1, renderedZoom))} ${Math.max(0.1, 2.2 / Math.max(1, renderedZoom))}`
+  const guideDash = `${Math.max(0.1, 2 / Math.max(1, renderedZoom))} ${Math.max(0.1, 2.5 / Math.max(1, renderedZoom))}`
+  const contourOpacity = Math.min(0.95, Math.max(0.42, effectiveOnionOpacity * 1.65))
+
+  const activeFaceProjections =
+    showVolumetricReference && volumetricOverlay !== null
+      ? volumetricOverlay.referenceOrder
+          .map((faceId) => volumetricOverlay.perFaceProjections[faceId])
+          .filter(
+            (proj): proj is NonNullable<typeof proj> =>
+              proj !== undefined && proj.hasProjectedPixels,
+          )
+      : []
+
+  const hasAnyGuides =
+    showVolumetricAlignmentGuides &&
+    volumetricOverlay !== null &&
+    (volumetricOverlay.rowGuideLines.length > 0 || volumetricOverlay.colGuideLines.length > 0)
 
   return (
     <>
@@ -176,35 +197,112 @@ export function CanvasViewportOverlays({
               style={{ opacity: effectiveOnionOpacity }}
             />
           ) : null}
-          {showVolumetricAlignmentGuides &&
-          (volumetricOverlay.rowGuideLines.length > 0 ||
-            volumetricOverlay.colGuideLines.length > 0) ? (
+          {activeFaceProjections.length > 0 || hasAnyGuides ? (
             <svg
               className="vol-cross-view-svg"
-              data-testid="volumetric-cross-view-guides"
+              data-testid={hasAnyGuides ? 'volumetric-cross-view-guides' : 'volumetric-cross-view-contours'}
               viewBox={`0 0 ${width} ${height}`}
               aria-hidden="true"
             >
-              {volumetricOverlay.rowGuideLines.map((v) => (
-                <rect
-                  key={`r-${v}`}
-                  x={0}
-                  y={v}
-                  width={width}
-                  height={1}
-                  className="vol-cross-view-band"
-                />
-              ))}
-              {volumetricOverlay.colGuideLines.map((u) => (
-                <rect
-                  key={`c-${u}`}
-                  x={u}
-                  y={0}
-                  width={1}
-                  height={height}
-                  className="vol-cross-view-band"
-                />
-              ))}
+              {activeFaceProjections.map((proj) =>
+                proj.outlinePath ? (
+                  <path
+                    key={`outline-${proj.faceId}`}
+                    d={proj.outlinePath}
+                    className="vol-cross-view-contour"
+                    data-testid={`vol-cross-contour-${proj.faceId}`}
+                    fill="none"
+                    stroke={proj.colorHex}
+                    strokeWidth={contourStrokeW}
+                    strokeOpacity={contourOpacity}
+                    strokeDasharray={proj.relation === 'opposite' ? undefined : contourDash}
+                    strokeLinejoin="miter"
+                  />
+                ) : null,
+              )}
+              {hasAnyGuides
+                ? activeFaceProjections.flatMap((proj) => {
+                    if (proj.relation === 'opposite' || proj.guideCoords.length === 0) return []
+                    const minC = proj.guideCoords[0]!
+                    const maxC = proj.guideCoords[proj.guideCoords.length - 1]! + 1
+                    if (proj.relation === 'left' || proj.relation === 'right') {
+                      const tickX = proj.relation === 'left' ? 0 : width - Math.min(0.45, width * 0.04)
+                      const tickW = Math.min(0.45, width * 0.04)
+                      return [
+                        <line
+                          key={`g-${proj.faceId}-rmin`}
+                          x1={0}
+                          y1={minC}
+                          x2={width}
+                          y2={minC}
+                          className="vol-cross-view-band"
+                          stroke={proj.colorHex}
+                          strokeWidth={guideStrokeW}
+                          strokeDasharray={guideDash}
+                        />,
+                        <line
+                          key={`g-${proj.faceId}-rmax`}
+                          x1={0}
+                          y1={maxC}
+                          x2={width}
+                          y2={maxC}
+                          className="vol-cross-view-band"
+                          stroke={proj.colorHex}
+                          strokeWidth={guideStrokeW}
+                          strokeDasharray={guideDash}
+                        />,
+                        ...proj.guideCoords.map((v) => (
+                          <rect
+                            key={`t-${proj.faceId}-${v}`}
+                            x={tickX}
+                            y={v + 0.15}
+                            width={tickW}
+                            height={0.7}
+                            fill={proj.colorHex}
+                            fillOpacity={0.55}
+                          />
+                        )),
+                      ]
+                    }
+                    const tickY = proj.relation === 'top' ? 0 : height - Math.min(0.45, height * 0.04)
+                    const tickH = Math.min(0.45, height * 0.04)
+                    return [
+                      <line
+                        key={`g-${proj.faceId}-cmin`}
+                        x1={minC}
+                        y1={0}
+                        x2={minC}
+                        y2={height}
+                        className="vol-cross-view-band"
+                        stroke={proj.colorHex}
+                        strokeWidth={guideStrokeW}
+                        strokeDasharray={guideDash}
+                      />,
+                      <line
+                        key={`g-${proj.faceId}-cmax`}
+                        x1={maxC}
+                        y1={0}
+                        x2={maxC}
+                        y2={height}
+                        className="vol-cross-view-band"
+                        stroke={proj.colorHex}
+                        strokeWidth={guideStrokeW}
+                        strokeDasharray={guideDash}
+                      />,
+                      ...proj.guideCoords.map((u) => (
+                        <rect
+                          key={`t-${proj.faceId}-${u}`}
+                          x={u + 0.15}
+                          y={tickY}
+                          width={0.7}
+                          height={tickH}
+                          fill={proj.colorHex}
+                          fillOpacity={0.55}
+                        />
+                      )),
+                    ]
+                  })
+                : null}
             </svg>
           ) : null}
         </div>

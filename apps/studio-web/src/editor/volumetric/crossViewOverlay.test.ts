@@ -126,11 +126,11 @@ describe('computeVolumetricCrossViewOverlay (Multi-View Onion Skin)', () => {
     const updatedDoc = { ...doc, volumetric: vol }
 
     // 1. Inspecting FRONT:
-    // - Opposite Back(u=2,v=3) mirrors horizontally to (u=5, v=3)
-    // - Top(u=1) projects onto Front's top edge (u=1, v=0)
-    // - Bottom(u=4) projects onto Front's bottom edge (u=4, v=7)
-    // - Left(v=4) projects onto Front's left edge (u=0, v=4)
-    // - Right(v=2) projects onto Front's right edge (u=7, v=2)
+    // - Opposite Back(u=2,v=3) mirrors horizontally to (u=5, v=3) -> oppositeRgba & perFaceProjections.back.rgba hold exact raw RGB
+    // - Top(u=1, v=3 -> vx=1, vz=3 -> d_front=4) unfolds downward across Front to (u=1, v=4)
+    // - Bottom(u=4, v=2 -> vx=4, vz=5 -> d_front=2) unfolds upward from bottom edge to (u=4, v=5)
+    // - Left(u=6, v=4 -> vz=6, d_front=1) unfolds rightward from left edge to (u=1, v=4)
+    // - Right(u=5, v=2 -> vz=2, d_front=5) unfolds leftward from right edge to (u=2, v=2)
     const frontOverlay = computeVolumetricCrossViewOverlay(updatedDoc, 'front')!
     expect(frontOverlay.hasProjectedPixels).toBe(true)
     expect(frontOverlay.perFaceProjections.back?.hasProjectedPixels).toBe(true)
@@ -139,35 +139,47 @@ describe('computeVolumetricCrossViewOverlay (Multi-View Onion Skin)', () => {
     expect(frontOverlay.perFaceProjections.left?.hasProjectedPixels).toBe(true)
     expect(frontOverlay.perFaceProjections.right?.hasProjectedPixels).toBe(true)
 
-    const backOnFrontOff = (3 * 8 + 5) * 4
-    expect(frontOverlay.projectedRgba[backOnFrontOff]).toBe(220)
-    const topOnFrontOff = (0 * 8 + 1) * 4
-    expect(frontOverlay.projectedRgba[topOnFrontOff + 2]).toBe(255)
-    const bottomOnFrontOff = (7 * 8 + 4) * 4
-    expect(frontOverlay.projectedRgba[bottomOnFrontOff]).toBe(210)
-    const leftOnFrontOff = (4 * 8 + 0) * 4
-    expect(frontOverlay.projectedRgba[leftOnFrontOff + 1]).toBe(210)
-    const rightOnFrontOff = (2 * 8 + 7) * 4
-    expect(frontOverlay.projectedRgba[rightOnFrontOff]).toBe(250)
+    expect(frontOverlay.oppositeRgba[(3 * 8 + 5) * 4]).toBe(220)
+    expect(frontOverlay.perFaceProjections.back?.rgba[(3 * 8 + 5) * 4]).toBe(220)
+    expect(frontOverlay.perFaceProjections.back?.outlinePath).toContain('M5 3')
+
+    // Orthogonal pixels unfold into interior spatial coords rather than collapsing onto edges!
+    const topProj = frontOverlay.perFaceProjections.top!
+    expect(topProj.rgba[(4 * 8 + 1) * 4 + 2]).toBe(255)
+    expect(frontOverlay.projectedRgba[(4 * 8 + 1) * 4 + 3]).toBeGreaterThan(0)
+
+    const bottomProj = frontOverlay.perFaceProjections.bottom!
+    expect(bottomProj.rgba[(5 * 8 + 4) * 4]).toBe(210)
+    expect(frontOverlay.projectedRgba[(5 * 8 + 4) * 4 + 3]).toBeGreaterThan(0)
+
+    const leftProj = frontOverlay.perFaceProjections.left!
+    expect(leftProj.rgba[(4 * 8 + 1) * 4 + 1]).toBe(210)
+
+    const rightProj = frontOverlay.perFaceProjections.right!
+    expect(rightProj.rgba[(2 * 8 + 2) * 4]).toBe(250)
+
     expect(frontOverlay.rowGuideLines).toEqual([2, 4])
     expect(frontOverlay.colGuideLines).toEqual([1, 4])
 
     // 2. Inspecting BACK:
-    // - Front(u=1, v=5) mirrors to (u=6, v=5)
-    // - Right (+X) is on the LEFT edge of Back (u=0, v=2)
-    // - Left (-X) is on the RIGHT edge of Back (u=7, v=4)
+    // - Front(u=1, v=5) mirrors horizontally to (u=6, v=5)
+    // - Right(+X, u=5, v=2 -> vx=7, vz=2 -> d_back=2) unfolds from Back's left edge to (u=2, v=2)
+    // - Left(-X, u=6, v=4 -> vx=0, vz=6 -> d_back=6) unfolds from Back's right edge to (u=1, v=4)
     const backOverlay = computeVolumetricCrossViewOverlay(updatedDoc, 'back')!
     expect(backOverlay.oppositeRgba[(5 * 8 + 6) * 4]).toBe(240)
-    expect(backOverlay.projectedRgba[(2 * 8 + 0) * 4]).toBe(250) // Right on left edge of Back
-    expect(backOverlay.projectedRgba[(4 * 8 + 7) * 4 + 1]).toBe(210) // Left on right edge of Back
+    expect(backOverlay.perFaceProjections.right?.rgba[(2 * 8 + 2) * 4]).toBe(250)
+    expect(backOverlay.perFaceProjections.left?.rgba[(4 * 8 + 1) * 4 + 1]).toBe(210)
 
     // 3. Inspecting RIGHT:
-    // - Front shares row v=5, Back shares row v=3; Top(v=3) -> u=4; Bottom(v=2) -> u=2
+    // - Front(u=1, v=5 -> vx=1 -> d_right=6) unfolds from Right's left edge to (u=6, v=5)
+    // - Top(u=1, v=3 -> vx=1 -> d_right=6, vz=3 -> u_right=4) maps to (u=4, v=6) (90deg rotated!)
     const rightOverlay = computeVolumetricCrossViewOverlay(updatedDoc, 'right')!
+    expect(rightOverlay.perFaceProjections.front?.rgba[(5 * 8 + 6) * 4]).toBe(240)
+    expect(rightOverlay.perFaceProjections.top?.rgba[(6 * 8 + 4) * 4 + 2]).toBe(255)
     expect(rightOverlay.rowGuideLines).toEqual([3, 5])
     expect(rightOverlay.colGuideLines).toEqual([2, 4])
 
-    // 4. Inspecting LEFT, TOP, BOTTOM all produce valid projections
+    // 4. Inspecting LEFT, TOP, BOTTOM all produce valid projections & distinguishable colors
     expect(computeVolumetricCrossViewOverlay(updatedDoc, 'left')?.hasProjectedPixels).toBe(true)
     expect(computeVolumetricCrossViewOverlay(updatedDoc, 'top')?.hasProjectedPixels).toBe(true)
     expect(computeVolumetricCrossViewOverlay(updatedDoc, 'bottom')?.hasProjectedPixels).toBe(true)
@@ -211,7 +223,7 @@ describe('computeVolumetricCrossViewOverlay (Multi-View Onion Skin)', () => {
     expect(allDisabled.colGuideLines).toEqual([])
   })
 
-  it('stays aligned after non-cubic dimension resize and never mutates volumetric document data', () => {
+  it('stays aligned after non-cubic dimension resize, preserves thin silhouettes without clipping, and never mutates volumetric data', () => {
     const base = createDocument({ width: 12, height: 14, colorMode: 'rgba8' })
     let doc = enableVolumetricModeOnDocument(base, 12)
     let vol = updateVolumetricFaceBuffer(
@@ -236,6 +248,26 @@ describe('computeVolumetricCrossViewOverlay (Multi-View Onion Skin)', () => {
     expect(rightOverlay.height).toBe(14)
     expect(rightOverlay.rowGuideLines).toContain(6)
     expect(rightOverlay.hasProjectedPixels).toBe(true)
+
+    // Test down-projection interval coverage: paint 1px vertical bar on Right (16px wide) and project onto narrower Front (8px wide)
+    const narrowBase = createDocument({ width: 8, height: 16, colorMode: 'rgba8' })
+    let narrowDoc = enableVolumetricModeOnDocument(narrowBase, 16)
+    const rightBar = paintRgbaPixel(16, 16, [
+      { x: 4, y: 5, r: 240, g: 100, b: 180 },
+      { x: 4, y: 6, r: 240, g: 100, b: 180 },
+    ])
+    narrowDoc = {
+      ...narrowDoc,
+      volumetric: updateVolumetricFaceBuffer(
+        narrowDoc.volumetric!,
+        'right',
+        createPixelBufferFromBytes('rgba8', 16, 16, rightBar),
+      ),
+    }
+    const narrowFrontOverlay = computeVolumetricCrossViewOverlay(narrowDoc, 'front')!
+    expect(narrowFrontOverlay.perFaceProjections.right?.hasProjectedPixels).toBe(true)
+    expect(narrowFrontOverlay.perFaceProjections.right?.projectedPixelCount).toBeGreaterThanOrEqual(2)
+
     expect(JSON.stringify(doc.volumetric)).toBe(snapshotBefore)
   })
 })

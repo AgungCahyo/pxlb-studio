@@ -6,6 +6,7 @@ import {
   type VolumetricFaceId,
   type VolumetricProjectData,
 } from '@pxlb/document'
+import { getOppositeFaceId } from '@pxlb/volumetric'
 import { usePopoverDismiss } from '../../components/usePopoverDismiss'
 import { Icon } from '../../icons'
 import { useStudioText } from '../../localeContext'
@@ -16,6 +17,7 @@ import {
   countVolumetricFacePaintedPixels,
   createDefaultVolumetricOnionSkinSettings,
   getOrderedReferenceFaceIds,
+  getVolumetricReferenceColor,
   getVolumetricReferenceRelation,
   type VolumetricOnionSkinSettings,
   type VolumetricReferenceRelation,
@@ -174,6 +176,7 @@ export function SixFaceSwitcherStrip({
                 {hasPaint ? (
                   <span
                     className="vol-face-tab-dot"
+                    style={{ background: getVolumetricReferenceColor(faceId) }}
                     aria-label={t('vol.paintedCountAria', { count: paintedCount })}
                     title={t('vol.paintedCountAria', { count: paintedCount })}
                   />
@@ -368,10 +371,76 @@ export function SixFaceSwitcherStrip({
               </label>
 
               <div className="vol-onion-refs-section">
-                <span className="vol-onion-refs-heading">{t('vol.onionSkinRefsHeading')}</span>
+                <div className="vol-onion-refs-head">
+                  <span className="vol-onion-refs-heading">{t('vol.onionSkinRefsHeading')}</span>
+                  <div className="vol-onion-preset-row">
+                    <button
+                      type="button"
+                      className="mini-button vol-onion-preset-btn"
+                      data-testid="vol-onion-preset-all"
+                      onClick={() =>
+                        onChangeOnionSkinSettings({
+                          ...onionSkinSettings,
+                          visibleFaces: {
+                            front: true,
+                            back: true,
+                            right: true,
+                            left: true,
+                            top: true,
+                            bottom: true,
+                          },
+                        })
+                      }
+                    >
+                      {t('vol.onionPresetAll')}
+                    </button>
+                    <button
+                      type="button"
+                      className="mini-button vol-onion-preset-btn"
+                      data-testid="vol-onion-preset-opposite"
+                      onClick={() => {
+                        const oppId = getOppositeFaceId(activeFaceId)
+                        onChangeOnionSkinSettings({
+                          ...onionSkinSettings,
+                          visibleFaces: {
+                            front: oppId === 'front',
+                            back: oppId === 'back',
+                            right: oppId === 'right',
+                            left: oppId === 'left',
+                            top: oppId === 'top',
+                            bottom: oppId === 'bottom',
+                          },
+                        })
+                      }}
+                    >
+                      {t('vol.onionPresetOpposite')}
+                    </button>
+                    <button
+                      type="button"
+                      className="mini-button vol-onion-preset-btn"
+                      data-testid="vol-onion-preset-none"
+                      onClick={() =>
+                        onChangeOnionSkinSettings({
+                          ...onionSkinSettings,
+                          visibleFaces: {
+                            front: false,
+                            back: false,
+                            right: false,
+                            left: false,
+                            top: false,
+                            bottom: false,
+                          },
+                        })
+                      }
+                    >
+                      {t('vol.onionPresetNone')}
+                    </button>
+                  </div>
+                </div>
                 <div className="vol-onion-refs-list">
                   {orderedRefFaces.map((refFaceId) => {
                     const checked = onionSkinSettings.visibleFaces[refFaceId] !== false
+                    const refColor = getVolumetricReferenceColor(refFaceId)
                     const relation = getVolumetricReferenceRelation(
                       activeFaceId,
                       refFaceId,
@@ -399,6 +468,11 @@ export function SixFaceSwitcherStrip({
                             })
                           }
                         />
+                        <span
+                          className="vol-onion-ref-swatch"
+                          style={{ background: refColor }}
+                          aria-hidden="true"
+                        />
                         <span className="vol-onion-ref-name">{faceLabel(refFaceId)}</span>
                         {relation ? (
                           <span className="vol-onion-ref-relation">{relationLabel(relation)}</span>
@@ -406,6 +480,7 @@ export function SixFaceSwitcherStrip({
                         {paintCount > 0 ? (
                           <span
                             className="vol-face-tab-dot"
+                            style={{ background: refColor }}
                             title={t('vol.paintedCountAria', { count: paintCount })}
                           />
                         ) : null}

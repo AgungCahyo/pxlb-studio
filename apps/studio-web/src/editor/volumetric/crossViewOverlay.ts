@@ -21,6 +21,15 @@ export const MAX_VOLUMETRIC_ONION_SKIN_OPACITY = 0.75
 
 export type VolumetricReferenceRelation = 'opposite' | 'left' | 'right' | 'top' | 'bottom'
 
+export const VOLUMETRIC_REFERENCE_COLORS: Readonly<Record<VolumetricFaceId, string>> = {
+  front: '#38bdf8',
+  back: '#fb923c',
+  right: '#f472b6',
+  left: '#34d399',
+  top: '#facc15',
+  bottom: '#a78bfa',
+}
+
 export interface VolumetricOnionSkinSettings {
   readonly enabled: boolean
   readonly opacity: number
@@ -28,16 +37,32 @@ export interface VolumetricOnionSkinSettings {
   readonly visibleFaces: Readonly<Record<VolumetricFaceId, boolean>>
 }
 
+export interface VolumetricProjectionBounds {
+  readonly minU: number
+  readonly maxU: number
+  readonly minV: number
+  readonly maxV: number
+}
+
 export interface VolumetricReferenceFaceProjection {
   readonly faceId: VolumetricFaceId
   readonly relation: VolumetricReferenceRelation
+  readonly colorHex: string
   readonly enabledInSettings: boolean
   readonly faceVisibleInDoc: boolean
   readonly paintedCount: number
   readonly projectedPixelCount: number
   readonly hasProjectedPixels: boolean
-  /** Straight RGBA [R, G, B, A] aligned to the active face's (width x height) grid */
+  /** Straight RGBA [R, G, B, A] of spatially projected pixels aligned to active face (width x height) */
   readonly rgba: Uint8ClampedArray
+  /** 1 where this reference face projects onto (u, v), 0 otherwise */
+  readonly silhouetteMask: Uint8Array
+  /** SVG contour path in document coordinates [0..width, 0..height] around projected silhouette */
+  readonly outlinePath: string
+  /** Shared-axis guide lines (row indices for left/right, col indices for top/bottom) */
+  readonly guideCoords: readonly number[]
+  /** Bounding box of projected silhouette in active face coordinates */
+  readonly bounds: VolumetricProjectionBounds | null
 }
 
 export interface VolumetricCrossViewOverlay {
@@ -49,13 +74,15 @@ export interface VolumetricCrossViewOverlay {
   /** Straight RGBA [R, G, B, A] of opposite face aligned to activeFaceId's (u, v) grid */
   readonly oppositeRgba: Uint8ClampedArray
   readonly hasOppositePixels: boolean
-  /** Composited RGBA [R, G, B, A] across all currently enabled reference views */
+  /** Tinted, contour-emphasized composited RGBA [R, G, B, A] across enabled reference views */
   readonly projectedRgba: Uint8ClampedArray
   readonly hasProjectedPixels: boolean
   /** 1 where active face has an opaque painted pixel (used to keep active strokes visually dominant) */
   readonly activeOpaqueMask: Uint8Array
   /** Per-face projection breakdown for each of the 5 non-active orthographic views */
-  readonly perFaceProjections: Readonly<Record<VolumetricFaceId, VolumetricReferenceFaceProjection | undefined>>
+  readonly perFaceProjections: Readonly<
+    Record<VolumetricFaceId, VolumetricReferenceFaceProjection | undefined>
+  >
   /** Y coordinates (0..height-1) that have painted pixels in enabled orthogonal row-sharing faces */
   readonly rowGuideLines: readonly number[]
   /** X coordinates (0..width-1) that have painted pixels in enabled orthogonal column-sharing faces */
@@ -66,6 +93,10 @@ export interface VolumetricCrossViewOverlay {
 
 export interface ComputeVolumetricCrossViewOverlayOptions {
   readonly visibleFaces?: Partial<Readonly<Record<VolumetricFaceId, boolean>>> | undefined
+}
+
+export function getVolumetricReferenceColor(faceId: VolumetricFaceId): string {
+  return VOLUMETRIC_REFERENCE_COLORS[faceId]
 }
 
 export function createDefaultVolumetricOnionSkinSettings(): VolumetricOnionSkinSettings {
@@ -183,13 +214,79 @@ export function countVolumetricFacePaintedPixels(
   return count
 }
 
-function compositePixelOver(
+function thresholdOrOne(alphaThreshold: number): number {
+  return Math.max(1, alphaThreshold)
+}
+
+function buildSilhouetteOutlinePath(
+  mask: Uint8Array,
+  width: number,
+  height: number,
+): string {
+  const segments: string[] = []
+  for (let y = 0; y < height; y += 1) {
+    const rowOff = y * width
+    for (let x = 0; x < width; x += 1) {
+      if (mask[rowOff + x] !== 1) continue
+      if (y === 0 || mask[(y - 1) * width + x] !== 1) {
+        segments.push(`M${x} ${y}H${x + 1}`)
+      }
+      if (y === height - 1 || mask[(y + 1) * width + x] !== 1) {
+        segments.push(`M${x} ${y + 1}H${x + 1}`)
+      }
+      if (x === 0 || mask[rowOff + x - 1] !== 1) {
+        segments.push(`M${x} ${y}V${y + 1}`)
+      }
+      if (x === width - 1 || mask[rowOff + x + 1] !== 1) {
+        segments.push(`M${x + 1} ${y}V${y + 1}`)
+      }
+    }
+  }
+  return segments.join('')
+}
+
+function computeMaskBounds(
+  mask: Uint8Array,
+  width: number,
+  height: number,
+): VolumetricProjectionBounds | null {
+  let minU = width
+  let maxU = -1
+  let minV = height
+  let maxV = -1
+  for (let v = 0; v < height; v += 1) {
+    const rowOff = v * width
+    for (let u = 0; u < width; u += 1) {
+      if (mask[rowOff + u] !== 1) continue
+      if (u < minU) minU = u
+      if (u > maxU) maxU = u
+      if (v < minV) minV = v
+      if (v > maxV) maxV = v
+    }
+  }
+  if (maxU < minU || maxV < minV) return null
+  return { minU, maxU, minV, maxV }
+}
+
+function isBoundaryPixel(mask: Uint8Array, u: number, v: number, width: number, height: number): boolean {
+  if (u === 0 || u === width - 1 || v === 0 || v === height - 1) return true
+  const idx = v * width + u
+  return (
+    mask[idx - 1] !== 1 ||
+    mask[idx + 1] !== 1 ||
+    mask[idx - width] !== 1 ||
+    mask[idx + width] !== 1
+  )
+}
+
+function compositeBoundedPixelOver(
   dst: Uint8ClampedArray,
   dOff: number,
   r: number,
   g: number,
   b: number,
   a: number,
+  maxAlpha: number,
 ): void {
   if (a <= 0) return
   const srcA = a / 255
@@ -202,7 +299,7 @@ function compositePixelOver(
   dst[dOff] = Math.round((r * srcA + sr * dstA * (1 - srcA)) / outA)
   dst[dOff + 1] = Math.round((g * srcA + sg * dstA * (1 - srcA)) / outA)
   dst[dOff + 2] = Math.round((b * srcA + sb * dstA * (1 - srcA)) / outA)
-  dst[dOff + 3] = Math.round(outA * 255)
+  dst[dOff + 3] = Math.min(maxAlpha, Math.round(outA * 255))
 }
 
 function projectOppositeFaceToActiveGrid(
@@ -213,9 +310,15 @@ function projectOppositeFaceToActiveGrid(
   dims: VolumetricDimensions,
   refRgba: Uint8ClampedArray,
   alphaThreshold: number,
-): { readonly rgba: Uint8ClampedArray; readonly projectedPixelCount: number } {
+): {
+  readonly rgba: Uint8ClampedArray
+  readonly silhouetteMask: Uint8Array
+  readonly projectedPixelCount: number
+} {
   const rgba = new Uint8ClampedArray(width * height * 4)
+  const silhouetteMask = new Uint8Array(width * height)
   const { width: refW } = getVolumetricFaceResolution(dims, refFaceId)
+  const threshold = thresholdOrOne(alphaThreshold)
   let projectedPixelCount = 0
 
   for (let v = 0; v < height; v += 1) {
@@ -224,23 +327,30 @@ function projectOppositeFaceToActiveGrid(
       const refCoord = voxelToFaceCoord(voxel.vx, voxel.vy, voxel.vz, refFaceId, dims)
       const sOff = (refCoord.v * refW + refCoord.u) * 4
       const a = refRgba[sOff + 3] ?? 0
-      if (a < thresholdOrOne(alphaThreshold)) continue
-      const dOff = (v * width + u) * 4
+      if (a < threshold) continue
+      const idx = v * width + u
+      const dOff = idx * 4
       rgba[dOff] = refRgba[sOff] ?? 0
       rgba[dOff + 1] = refRgba[sOff + 1] ?? 0
       rgba[dOff + 2] = refRgba[sOff + 2] ?? 0
       rgba[dOff + 3] = a
+      silhouetteMask[idx] = 1
       projectedPixelCount += 1
     }
   }
 
-  return { rgba, projectedPixelCount }
+  return { rgba, silhouetteMask, projectedPixelCount }
 }
 
-function thresholdOrOne(alphaThreshold: number): number {
-  return Math.max(1, alphaThreshold)
-}
-
+/**
+ * Projects an orthogonal face across the active canvas using canonical 3D voxel
+ * coordinates (`faceCoordToVoxel` -> `voxelToFaceCoord`).
+ *
+ * - The shared spatial axis maps 1:1 to exact pixel rows (`left`/`right`) or columns (`top`/`bottom`).
+ * - The perpendicular depth axis (`0..depthExtent-1` starting from the touching face edge)
+ *   unfolds across the full orthogonal canvas span (`0..width-1` or `0..height-1`) using
+ *   interval coverage so non-square dimensions never clip or drop thin 1px silhouettes.
+ */
 function projectOrthogonalFaceToActiveGrid(
   activeFaceId: VolumetricFaceId,
   refFaceId: VolumetricFaceId,
@@ -252,75 +362,78 @@ function projectOrthogonalFaceToActiveGrid(
   alphaThreshold: number,
 ): {
   readonly rgba: Uint8ClampedArray
+  readonly silhouetteMask: Uint8Array
   readonly projectedPixelCount: number
   readonly guideCoords: readonly number[]
 } {
   const rgba = new Uint8ClampedArray(width * height * 4)
+  const silhouetteMask = new Uint8Array(width * height)
   const { depthExtent } = getFaceAxisBasis(activeFaceId, dims)
   const { width: refW } = getVolumetricFaceResolution(dims, refFaceId)
   const threshold = thresholdOrOne(alphaThreshold)
-  const guideCoords: number[] = []
+  const guideSet = new Set<number>()
   let projectedPixelCount = 0
 
   const isRowNeighbor = relation === 'left' || relation === 'right'
-  const spanCount = isRowNeighbor ? height : width
-  const orthoSpan = isRowNeighbor ? width : height
-  const fringeDepth = Math.min(3, Math.max(1, Math.floor(orthoSpan / 5)))
-  const stepFactors = [1, 0.56, 0.28]
+  const spanLen = isRowNeighbor ? width : height
 
-  for (let coord = 0; coord < spanCount; coord += 1) {
-    let nearestR = 0
-    let nearestG = 0
-    let nearestB = 0
-    let nearestA = 0
-    let found = false
-
-    for (let d = 0; d < depthExtent; d += 1) {
-      const sampleU = relation === 'left' ? 0 : relation === 'right' ? width - 1 : coord
-      const sampleV = relation === 'top' ? 0 : relation === 'bottom' ? height - 1 : coord
-      const voxel = faceCoordToVoxel(activeFaceId, sampleU, sampleV, d, dims)
-      const refCoord = voxelToFaceCoord(voxel.vx, voxel.vy, voxel.vz, refFaceId, dims)
-      const sOff = (refCoord.v * refW + refCoord.u) * 4
-      const a = refRgba[sOff + 3] ?? 0
-      if (a >= threshold) {
-        nearestR = refRgba[sOff] ?? 0
-        nearestG = refRgba[sOff + 1] ?? 0
-        nearestB = refRgba[sOff + 2] ?? 0
-        nearestA = a
-        found = true
-        break
-      }
-    }
-
-    if (!found) continue
-    guideCoords.push(coord)
-
-    for (let step = 0; step < fringeDepth; step += 1) {
-      const factor = stepFactors[step] ?? 0.25
-      const outA = Math.max(1, Math.round(nearestA * factor))
-      const u =
+  for (let v = 0; v < height; v += 1) {
+    for (let u = 0; u < width; u += 1) {
+      const posFromEdge =
         relation === 'left'
-          ? step
+          ? u
           : relation === 'right'
-            ? width - 1 - step
-            : coord
-      const v =
-        relation === 'top'
-          ? step
-          : relation === 'bottom'
-            ? height - 1 - step
-            : coord
-      if (u < 0 || u >= width || v < 0 || v >= height) continue
-      const dOff = (v * width + u) * 4
-      rgba[dOff] = nearestR
-      rgba[dOff + 1] = nearestG
-      rgba[dOff + 2] = nearestB
-      rgba[dOff + 3] = outA
+            ? width - 1 - u
+            : relation === 'top'
+              ? v
+              : height - 1 - v
+
+      const dStart = Math.min(
+        depthExtent - 1,
+        Math.max(0, Math.floor((posFromEdge / spanLen) * depthExtent)),
+      )
+      const dEnd = Math.min(
+        depthExtent - 1,
+        Math.max(dStart, Math.ceil(((posFromEdge + 1) / spanLen) * depthExtent) - 1),
+      )
+
+      const sampleU = relation === 'left' ? 0 : relation === 'right' ? width - 1 : u
+      const sampleV = relation === 'top' ? 0 : relation === 'bottom' ? height - 1 : v
+
+      let bestR = 0
+      let bestG = 0
+      let bestB = 0
+      let bestA = 0
+
+      for (let d = dStart; d <= dEnd; d += 1) {
+        const voxel = faceCoordToVoxel(activeFaceId, sampleU, sampleV, d, dims)
+        const refCoord = voxelToFaceCoord(voxel.vx, voxel.vy, voxel.vz, refFaceId, dims)
+        const sOff = (refCoord.v * refW + refCoord.u) * 4
+        const a = refRgba[sOff + 3] ?? 0
+        if (a >= threshold && a > bestA) {
+          bestR = refRgba[sOff] ?? 0
+          bestG = refRgba[sOff + 1] ?? 0
+          bestB = refRgba[sOff + 2] ?? 0
+          bestA = a
+        }
+      }
+
+      if (bestA < threshold) continue
+
+      const idx = v * width + u
+      const dOff = idx * 4
+      rgba[dOff] = bestR
+      rgba[dOff + 1] = bestG
+      rgba[dOff + 2] = bestB
+      rgba[dOff + 3] = bestA
+      silhouetteMask[idx] = 1
       projectedPixelCount += 1
+      guideSet.add(isRowNeighbor ? v : u)
     }
   }
 
-  return { rgba, projectedPixelCount, guideCoords }
+  const guideCoords = Array.from(guideSet).sort((a, b) => a - b)
+  return { rgba, silhouetteMask, projectedPixelCount, guideCoords }
 }
 
 /**
@@ -372,6 +485,7 @@ export function computeVolumetricCrossViewOverlay(
     const refFace = vol.faces[refFaceId]
     const relation = getVolumetricReferenceRelation(activeFaceId, refFaceId, vol.dimensions)
     if (relation === null) continue
+    const colorHex = getVolumetricReferenceColor(refFaceId)
     const enabledInSettings = options.visibleFaces?.[refFaceId] ?? true
     const faceVisibleInDoc = refFace.visible
     const paintedCount = facePaintCounts[refFaceId]
@@ -381,12 +495,17 @@ export function computeVolumetricCrossViewOverlay(
       perFaceProjections[refFaceId] = {
         faceId: refFaceId,
         relation,
+        colorHex,
         enabledInSettings,
         faceVisibleInDoc,
         paintedCount,
         projectedPixelCount: 0,
         hasProjectedPixels: false,
         rgba: new Uint8ClampedArray(width * height * 4),
+        silhouetteMask: new Uint8Array(width * height),
+        outlinePath: '',
+        guideCoords: [],
+        bounds: null,
       }
       continue
     }
@@ -406,12 +525,23 @@ export function computeVolumetricCrossViewOverlay(
       perFaceProjections[refFaceId] = {
         faceId: refFaceId,
         relation,
+        colorHex,
         enabledInSettings,
         faceVisibleInDoc,
         paintedCount,
         projectedPixelCount: opp.projectedPixelCount,
         hasProjectedPixels: opp.projectedPixelCount > 0,
         rgba: opp.rgba,
+        silhouetteMask: opp.silhouetteMask,
+        outlinePath:
+          opp.projectedPixelCount > 0
+            ? buildSilhouetteOutlinePath(opp.silhouetteMask, width, height)
+            : '',
+        guideCoords: [],
+        bounds:
+          opp.projectedPixelCount > 0
+            ? computeMaskBounds(opp.silhouetteMask, width, height)
+            : null,
       }
     } else {
       const ortho = projectOrthogonalFaceToActiveGrid(
@@ -432,33 +562,63 @@ export function computeVolumetricCrossViewOverlay(
       perFaceProjections[refFaceId] = {
         faceId: refFaceId,
         relation,
+        colorHex,
         enabledInSettings,
         faceVisibleInDoc,
         paintedCount,
         projectedPixelCount: ortho.projectedPixelCount,
         hasProjectedPixels: ortho.projectedPixelCount > 0,
         rgba: ortho.rgba,
+        silhouetteMask: ortho.silhouetteMask,
+        outlinePath:
+          ortho.projectedPixelCount > 0
+            ? buildSilhouetteOutlinePath(ortho.silhouetteMask, width, height)
+            : '',
+        guideCoords: ortho.guideCoords,
+        bounds:
+          ortho.projectedPixelCount > 0
+            ? computeMaskBounds(ortho.silhouetteMask, width, height)
+            : null,
       }
     }
   }
 
-  // Composite in clean layer order: opposite face base first, then orthogonal edge projections on top
-  const oppProj = perFaceProjections[oppositeFaceId]
-  if (oppProj?.hasProjectedPixels) {
-    projectedRgba.set(oppProj.rgba)
-    hasProjectedPixels = true
-  }
-  for (const refFaceId of referenceOrder) {
-    if (refFaceId === oppositeFaceId) continue
+  // Composite tinted, contour-emphasized layers so silhouettes remain distinct & checkerboard stays legible
+  const compositeLayerOrder = [
+    oppositeFaceId,
+    ...referenceOrder.filter((id) => id !== oppositeFaceId),
+  ]
+
+  for (const refFaceId of compositeLayerOrder) {
     const proj = perFaceProjections[refFaceId]
     if (!proj?.hasProjectedPixels) continue
+    const [tintR, tintG, tintB] = parseHexRgb(proj.colorHex)
     const src = proj.rgba
-    for (let i = 0; i < width * height; i += 1) {
-      const off = i * 4
-      const a = src[off + 3] ?? 0
-      if (a <= 0) continue
-      compositePixelOver(projectedRgba, off, src[off] ?? 0, src[off + 1] ?? 0, src[off + 2] ?? 0, a)
-      hasProjectedPixels = true
+    const mask = proj.silhouetteMask
+
+    for (let v = 0; v < height; v += 1) {
+      for (let u = 0; u < width; u += 1) {
+        const idx = v * width + u
+        if (mask[idx] !== 1) continue
+        const off = idx * 4
+        const srcA = src[off + 3] ?? 0
+        if (srcA <= 0) continue
+
+        // Blend source color (38%) with distinguishable per-face reference color (62%)
+        const sr = src[off] ?? 0
+        const sg = src[off + 1] ?? 0
+        const sb = src[off + 2] ?? 0
+        const r = Math.round(sr * 0.38 + tintR * 0.62)
+        const g = Math.round(sg * 0.38 + tintG * 0.62)
+        const b = Math.round(sb * 0.38 + tintB * 0.62)
+
+        // Emphasize silhouette contours while keeping interior fill light over the checkerboard
+        const isEdge = isBoundaryPixel(mask, u, v, width, height)
+        const layerAlpha = Math.round(srcA * (isEdge ? 0.92 : 0.38))
+        const maxAccumAlpha = isEdge ? 245 : 148
+        compositeBoundedPixelOver(projectedRgba, off, r, g, b, layerAlpha, maxAccumAlpha)
+        hasProjectedPixels = true
+      }
     }
   }
 
