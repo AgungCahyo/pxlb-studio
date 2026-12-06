@@ -30,7 +30,7 @@ import {
 import { normalizeKeyboardShortcutsPref } from './keyboardShortcuts'
 import { normalizeCustomThemeColors, normalizeStudioTheme } from '../themeColors'
 import { sanitizeCommunityThemeId } from '../communityThemes'
-import { normalizeUiLanguage, translateActive } from '../locale'
+import { normalizeUiLanguage, translateActive, type MessageId } from '../locale'
 import { normalizeIconPackMode } from '../iconPacks'
 import { normalizeUiFontMode } from '../customFont'
 import { normalizeTimelapseEnabled } from '../timelapseStorage'
@@ -215,6 +215,24 @@ export const TOOL_ICON_MAP: Record<ToolId, IconName> = {
   'light-streak': 'light-streak',
   'light-trail': 'light-trail',
   'neon-pen': 'neon-pen',
+}
+
+export const TOOL_MESSAGE_IDS: Record<ToolId, MessageId> = {
+  move: 'tool.move',
+  brush: 'tool.brush',
+  eraser: 'tool.eraser',
+  line: 'tool.line',
+  rect: 'tool.shape',
+  selection: 'tool.selection',
+  fill: 'tool.fill',
+  eyedropper: 'tool.eyedropper',
+  liquify: 'tool.liquify',
+  pan: 'tool.hand',
+  'light-brush': 'tool.lightBrush',
+  'light-beam': 'tool.lightBeam',
+  'light-streak': 'tool.lightStreak',
+  'light-trail': 'tool.lightTrail',
+  'neon-pen': 'tool.neonPen',
 }
 
 export const TOOL_LABELS: Record<ToolId, string> = {

@@ -100,12 +100,12 @@ export function PixelTo3dCanvasesPanel({
     readonly y: number
     readonly shortLabel: string
   }[] = [
-    { faceId: 'top', x: 34, y: 4, shortLabel: 'T' },
-    { faceId: 'left', x: 4, y: 34, shortLabel: 'L' },
-    { faceId: 'front', x: 34, y: 34, shortLabel: 'F' },
-    { faceId: 'right', x: 64, y: 34, shortLabel: 'R' },
-    { faceId: 'back', x: 94, y: 34, shortLabel: 'B' },
-    { faceId: 'bottom', x: 34, y: 64, shortLabel: 'Dn' },
+    { faceId: 'top', x: 34, y: 4, shortLabel: t('vol.faceShort.top') },
+    { faceId: 'left', x: 4, y: 34, shortLabel: t('vol.faceShort.left') },
+    { faceId: 'front', x: 34, y: 34, shortLabel: t('vol.faceShort.front') },
+    { faceId: 'right', x: 64, y: 34, shortLabel: t('vol.faceShort.right') },
+    { faceId: 'back', x: 94, y: 34, shortLabel: t('vol.faceShort.back') },
+    { faceId: 'bottom', x: 34, y: 64, shortLabel: t('vol.faceShort.bottom') },
   ]
 
   return (

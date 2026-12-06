@@ -21,7 +21,7 @@ import {
   upsertDownloadedTheme,
 } from './editor/communityThemes'
 import { normalizeProject3DSettings } from './editor/three/settings'
-import { translate, resolveStudioLocale, type MessageId, type StudioLocale } from './editor/locale'
+import { setActiveStudioLocale, translate, resolveStudioLocale, type MessageId, type StudioLocale } from './editor/locale'
 import { LocaleProvider } from './editor/localeContext'
 import {
   compositeDocument,
@@ -48,6 +48,7 @@ import { SelectionOptionsBar } from './editor/components/SelectionOptionsBar'
 import { QuickActionMenu } from './editor/components/QuickActionMenu'
 import { GesturePadPanel, PalettePanel, PreviewWindow, ReferenceBoard } from './editor/components/FloatingPanels'
 import {
+  TOOL_MESSAGE_IDS,
   patchWorkspaceProfileInPrefs,
   projectProfilePrefsSlice,
   resolveEffectiveLayerDockPosition,
@@ -160,24 +161,6 @@ import { PixelTo3dCanvasesPanel } from './editor/volumetric/components/PixelTo3d
 import { PixelTo3dContextualBar } from './editor/volumetric/components/PixelTo3dContextualBar'
 import { SixFaceSwitcherStrip } from './editor/volumetric/components/SixFaceSwitcherStrip'
 
-const TOOL_MESSAGE_IDS: Record<ToolId, MessageId> = {
-  move: 'tool.move',
-  brush: 'tool.brush',
-  eraser: 'tool.eraser',
-  line: 'tool.line',
-  rect: 'tool.shape',
-  selection: 'tool.selection',
-  fill: 'tool.fill',
-  eyedropper: 'tool.eyedropper',
-  liquify: 'tool.liquify',
-  pan: 'tool.hand',
-  'light-brush': 'tool.lightBrush',
-  'light-beam': 'tool.lightBeam',
-  'light-streak': 'tool.lightStreak',
-  'light-trail': 'tool.lightTrail',
-  'neon-pen': 'tool.neonPen',
-}
-
 const SELECTION_TYPE_MESSAGE_IDS: Record<SelectionShapeType, MessageId> = {
   box: 'selectionBar.type.rect',
   ellipse: 'selectionBar.type.ellipse',
@@ -209,6 +192,22 @@ export default function App() {
     ws.prefs.uiLanguage,
     typeof navigator === 'undefined' ? [] : navigator.languages,
   )
+  setActiveStudioLocale(uiLocale)
+  const prevUiLocaleRef = useRef<StudioLocale>(uiLocale)
+  useEffect(() => {
+    const prevLocale = prevUiLocaleRef.current
+    if (prevLocale === uiLocale) return
+    prevUiLocaleRef.current = uiLocale
+    ws.setStatus((current) => {
+      if (current === translate(prevLocale, 'msg.ready')) {
+        return translate(uiLocale, 'msg.ready')
+      }
+      if (current === translate(prevLocale, 'msg.viewReset')) {
+        return translate(uiLocale, 'msg.viewReset')
+      }
+      return current
+    })
+  }, [uiLocale, ws.setStatus])
   const community = useCommunityBridge()
 
   const [mobileActiveTab, setMobileActiveTab] = useState<MobileSheetTab | null>(null)
@@ -611,7 +610,7 @@ export default function App() {
               threeD: normalized,
             },
           },
-          options?.label ?? '3D Settings',
+          options?.label ?? translate(uiLocale, 'vol.sidePanelTitle'),
           baselineDoc !== null ? { baselineDocument: baselineDoc } : undefined,
         )
         return

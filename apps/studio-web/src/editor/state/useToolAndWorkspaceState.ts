@@ -26,7 +26,7 @@ import {
   resolveAllowedWorkspaceView,
   resolveInitialWorkspaceViewFromEnvironment,
 } from '../config/featureFlags'
-import { translateActive } from '../locale'
+import { resolveStudioLocale, setActiveStudioLocale, translateActive } from '../locale'
 import type {
   BrushMode,
   BucketOptions,
@@ -142,13 +142,18 @@ export function useToolAndWorkspaceState() {
   const [renderedZoom, setRenderedZoom, renderedZoomRef] = useImmediateRefState(() => zoom)
   const [pan, setPan, panStateRef] = useImmediateRefState<Point>({ x: 0, y: 0 })
   const [canvasRotation, setCanvasRotation, canvasRotationRef] = useImmediateRefState(0)
+  const [prefs, setPrefs, prefsRef] = useSyncedState<WorkspacePreferences>(() => {
+    const loaded = normalizeWorkspacePrefs(loadWorkspacePrefs(DEFAULT_PREFS))
+    const initialLocale = resolveStudioLocale(
+      loaded.uiLanguage,
+      typeof navigator === 'undefined' ? [] : navigator.languages,
+    )
+    setActiveStudioLocale(initialLocale)
+    return loaded
+  })
   const [pointer, setPointer] = useState<Point | null>(null)
   const [status, setStatus] = useState(() => translateActive('msg.ready'))
   const [toast, setToast] = useState<string | null>(null)
-
-  const [prefs, setPrefs, prefsRef] = useSyncedState<WorkspacePreferences>(() =>
-    normalizeWorkspacePrefs(loadWorkspacePrefs(DEFAULT_PREFS)),
-  )
   const [customIcons, setCustomIcons] = useState<CustomIconMap>(() => loadCustomIcons())
   const [customUiFont, setCustomUiFont] = useState<CustomUiFont | null>(() => loadCustomUiFont())
   const [downloadedThemes, setDownloadedThemes] = useState<readonly DownloadedCommunityTheme[]>(() =>

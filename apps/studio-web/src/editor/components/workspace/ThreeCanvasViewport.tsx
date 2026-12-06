@@ -914,7 +914,7 @@ export function ThreeCanvasViewport({
         roughness: preset.roughness,
         metalness: preset.metalness,
       },
-      { commit: true, label: `3D Finish: ${finish}` },
+      { commit: true, label: `${t('three.finishLabel')}: ${t(`three.finish.${finish}`)}` },
     )
   }
 
@@ -925,6 +925,106 @@ export function ThreeCanvasViewport({
       aria-label={t('three.previewAria')}
       onPointerDown={(e) => e.stopPropagation()}
     >
+      <div className="three-action-strip bevel-panel">
+        <button
+          type="button"
+          className="mini-button"
+          data-testid="three-reset-view"
+          title={t('three.resetView')}
+          aria-label={t('three.resetView')}
+          onClick={handleResetView}
+        >
+          <Icon name="fit-view" />
+          <span className="three-btn-label-hide-sm">{t('three.resetView')}</span>
+        </button>
+        <button
+          type="button"
+          className={`mini-button ${cameraMode === 'orthographic' ? 'active' : ''}`}
+          data-testid="three-camera-toggle"
+          onClick={() =>
+            setCameraMode((prev) => (prev === 'perspective' ? 'orthographic' : 'perspective'))
+          }
+        >
+          {cameraMode === 'orthographic' ? t('three.cameraOrtho') : t('three.cameraPersp')}
+        </button>
+        <button
+          type="button"
+          className={`mini-button ${autoRotate ? 'active' : ''}`}
+          data-testid="three-autorotate-toggle"
+          title={t('three.autoRotate')}
+          aria-label={t('three.autoRotate')}
+          onClick={() => setAutoRotate((v) => !v)}
+        >
+          <Icon name="rotate-cw" />
+          <span className="three-btn-label-hide-sm">{t('three.autoRotate')}</span>
+        </button>
+        <button
+          type="button"
+          className={`mini-button ${showGrid ? 'active' : ''}`}
+          data-testid="three-grid-toggle"
+          title={t('three.grid')}
+          aria-label={t('three.grid')}
+          onClick={() => setShowGrid((v) => !v)}
+        >
+          <Icon name="grid" />
+          <span className="three-btn-label-hide-sm">{t('three.grid')}</span>
+        </button>
+        <button
+          type="button"
+          className={`mini-button ${showAxes ? 'active' : ''}`}
+          data-testid="three-axes-toggle"
+          title={t('vol.axes')}
+          aria-label={t('vol.axes')}
+          onClick={() => setShowAxes((v) => !v)}
+        >
+          <Icon name="move" />
+          <span className="three-btn-label-hide-sm">{t('vol.axes')}</span>
+        </button>
+        <button
+          type="button"
+          className={`mini-button ${modelVisible ? 'active' : ''}`}
+          data-testid="three-model-visible-toggle"
+          title={t('vol.modelVisible')}
+          aria-label={t('vol.modelVisible')}
+          onClick={() => setModelVisible((v) => !v)}
+        >
+          <Icon name={modelVisible ? 'eye' : 'eye-off'} />
+          <span className="three-btn-label-hide-sm">{t('vol.modelVisible')}</span>
+        </button>
+        <button
+          type="button"
+          className="mini-button"
+          data-testid="three-rotate-model-btn"
+          title={t('vol.rotateModel90')}
+          aria-label={t('vol.rotateModel90')}
+          onClick={() => setModelYawQuarterTurns((q) => (q + 1) % 4)}
+        >
+          <Icon name="rotate-cw" />
+          <span className="three-btn-label-hide-sm">{t('vol.rotateModel90')}</span>
+        </button>
+        <button
+          type="button"
+          className={`mini-button ${wireframe ? 'active' : ''}`}
+          data-testid="three-wireframe-toggle"
+          title={t('three.wireframe')}
+          aria-label={t('three.wireframe')}
+          onClick={() => setWireframe((v) => !v)}
+        >
+          <Icon name="polygon" />
+          <span className="three-btn-label-hide-sm">{t('three.wireframe')}</span>
+        </button>
+        <button
+          type="button"
+          className="mini-button button-accent"
+          data-testid="three-export-glb"
+          disabled={isExporting}
+          onClick={() => void handleExportClick()}
+        >
+          <Icon name="export" />
+          <span>{isExporting ? t('three.exporting') : t('three.exportGlb')}</span>
+        </button>
+      </div>
+
       <div className="three-workspace-body">
         <div className="three-stage-wrap">
           <div
@@ -986,104 +1086,6 @@ export function ThreeCanvasViewport({
                   </button>
                 ))}
               </div>
-            </div>
-
-            <div className="three-action-strip bevel-panel">
-              <button
-                type="button"
-                className="mini-button"
-                data-testid="three-reset-view"
-                title={t('three.resetView')}
-                aria-label={t('three.resetView')}
-                onClick={handleResetView}
-              >
-                <Icon name="fit-view" />
-                <span className="three-btn-label-hide-sm">{t('three.resetView')}</span>
-              </button>
-              <button
-                type="button"
-                className={`mini-button ${cameraMode === 'orthographic' ? 'active' : ''}`}
-                data-testid="three-camera-toggle"
-                onClick={() =>
-                  setCameraMode((prev) => (prev === 'perspective' ? 'orthographic' : 'perspective'))
-                }
-              >
-                {cameraMode === 'orthographic' ? t('three.cameraOrtho') : t('three.cameraPersp')}
-              </button>
-              <button
-                type="button"
-                className={`mini-button ${autoRotate ? 'active' : ''}`}
-                data-testid="three-autorotate-toggle"
-                title={t('three.autoRotate')}
-                aria-label={t('three.autoRotate')}
-                onClick={() => setAutoRotate((v) => !v)}
-              >
-                <Icon name="rotate-cw" />
-                <span className="three-btn-label-hide-sm">{t('three.autoRotate')}</span>
-              </button>
-              <button
-                type="button"
-                className={`mini-button ${showGrid ? 'active' : ''}`}
-                data-testid="three-grid-toggle"
-                title={t('three.grid')}
-                aria-label={t('three.grid')}
-                onClick={() => setShowGrid((v) => !v)}
-              >
-                <Icon name="grid" />
-                <span className="three-btn-label-hide-sm">{t('three.grid')}</span>
-              </button>
-              <button
-                type="button"
-                className={`mini-button ${showAxes ? 'active' : ''}`}
-                data-testid="three-axes-toggle"
-                title={t('vol.axes')}
-                aria-label={t('vol.axes')}
-                onClick={() => setShowAxes((v) => !v)}
-              >
-                <span className="three-btn-label-hide-sm">{t('vol.axes')}</span>
-              </button>
-              <button
-                type="button"
-                className={`mini-button ${modelVisible ? 'active' : ''}`}
-                data-testid="three-model-visible-toggle"
-                title={t('vol.modelVisible')}
-                aria-label={t('vol.modelVisible')}
-                onClick={() => setModelVisible((v) => !v)}
-              >
-                <Icon name={modelVisible ? 'eye' : 'eye-off'} />
-                <span className="three-btn-label-hide-sm">{t('vol.modelVisible')}</span>
-              </button>
-              <button
-                type="button"
-                className="mini-button"
-                data-testid="three-rotate-model-btn"
-                title={t('vol.rotateModel90')}
-                aria-label={t('vol.rotateModel90')}
-                onClick={() => setModelYawQuarterTurns((q) => (q + 1) % 4)}
-              >
-                <Icon name="rotate-cw" />
-                <span className="three-btn-label-hide-sm">{t('vol.rotateModel90')}</span>
-              </button>
-              <button
-                type="button"
-                className={`mini-button ${wireframe ? 'active' : ''}`}
-                data-testid="three-wireframe-toggle"
-                title={t('three.wireframe')}
-                aria-label={t('three.wireframe')}
-                onClick={() => setWireframe((v) => !v)}
-              >
-                <span className="three-btn-label-hide-sm">{t('three.wireframe')}</span>
-              </button>
-              <button
-                type="button"
-                className="mini-button button-accent"
-                data-testid="three-export-glb"
-                disabled={isExporting}
-                onClick={() => void handleExportClick()}
-              >
-                <Icon name="export" />
-                <span>{isExporting ? t('three.exporting') : t('three.exportGlb')}</span>
-              </button>
             </div>
           </div>
 

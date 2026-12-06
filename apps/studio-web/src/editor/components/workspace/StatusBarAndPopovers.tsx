@@ -1,4 +1,5 @@
 import { useRef } from 'react'
+import { TOOL_MESSAGE_IDS } from '../../config/workspaceDefaults'
 import type { Point, ToolId } from '../../model'
 import { useStudioText } from '../../localeContext'
 import { usePopoverDismiss } from '../usePopoverDismiss'
@@ -101,7 +102,7 @@ export function StatusBarAndPopovers({
             {Math.round(canvasRotation)}° ×
           </button>
         ) : null}
-        <span data-testid="status-tool">{t('status.tool')} {tool.toUpperCase()}</span>
+        <span data-testid="status-tool">{t('status.tool')} {t(TOOL_MESSAGE_IDS[tool])}</span>
         <span className="status-message" data-testid="status-message">
           {status}
         </span>

@@ -5607,6 +5607,17 @@ input[type='checkbox']:checked::after {
    Phones reserve a shorter dock and move corner actions into the status row
    so the canvas is not covered by a second bottom strip.
    ========================================= */
+@media (max-width: 1100px) {
+  .document-title {
+    display: none;
+  }
+
+  .toolbox {
+    flex: 1 1 auto;
+    max-width: none;
+  }
+}
+
 @media (max-width: 820px) {
   .top-hud {
     height: 44px;
@@ -10148,7 +10159,7 @@ input[type='checkbox']:checked::after {
   position: relative;
   flex: 1 1 auto;
   min-width: 0;
-  min-height: 200px;
+  min-height: 120px;
   border: 1px solid var(--border);
   border-radius: 4px;
   background: radial-gradient(circle at 50% 42%, var(--panel-raised, #242a38) 0%, var(--viewport-bg, #13161e) 76%);
@@ -10167,58 +10178,79 @@ input[type='checkbox']:checked::after {
 
 .three-top-overlay {
   position: absolute;
-  top: 8px;
-  left: 8px;
-  right: 8px;
+  top: 6px;
+  left: 6px;
+  right: 6px;
+  max-width: calc(100% - 12px);
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 6px;
+  gap: 4px;
   pointer-events: none;
   z-index: 3;
 }
 
 .three-top-overlay > * {
   pointer-events: auto;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .three-top-left-cluster {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
+  max-width: 100%;
 }
 
 .three-stats-readout {
-  padding: 3px 6px;
+  padding: 2px 6px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--panel) 92%, transparent);
-  font-size: 11px;
+  font-size: 10.5px;
   line-height: 1.3;
   color: var(--muted);
   white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .three-angle-bar {
   background: color-mix(in srgb, var(--panel) 94%, transparent);
+  max-width: 100%;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.three-angle-bar::-webkit-scrollbar,
+.three-action-strip::-webkit-scrollbar,
+.three-finish-bar::-webkit-scrollbar {
+  display: none;
 }
 
 .three-action-strip {
   display: flex;
+  flex: 0 0 auto;
   flex-wrap: wrap;
   align-items: center;
   gap: 3px;
-  padding: 3px;
-  background: color-mix(in srgb, var(--panel) 94%, transparent);
+  padding: 4px;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+  background: var(--panel);
 }
 
 .three-action-strip .mini-button {
-  min-height: 24px;
-  padding: 0 7px;
-  font-size: 11px;
+  min-height: 22px;
+  padding: 0 6px;
+  font-size: 10.5px;
 }
 
 .three-action-strip .mini-button .icon {
@@ -10765,10 +10797,66 @@ input[type='checkbox']:checked::after {
   text-decoration: line-through;
 }
 
+@media (max-width: 1180px) {
+  .workspace.workspace-desktop.view-3d {
+    --px3d-canvases-w: clamp(178px, 18vw, 208px);
+    --px3d-preview-w: clamp(268px, 31vw, 350px);
+  }
+}
+
 @media (max-width: 960px) {
   .workspace.workspace-desktop.view-3d {
-    --px3d-canvases-w: 184px;
-    --px3d-preview-w: clamp(240px, 32vw, 320px);
+    --px3d-canvases-w: 176px;
+    --px3d-preview-w: clamp(232px, 31vw, 300px);
+  }
+}
+
+@media (max-width: 960px) and (min-height: 640px) {
+  .workspace.workspace-desktop.view-3d {
+    --px3d-tablet-preview-h: clamp(236px, 34vh, 320px);
+  }
+
+  .workspace.workspace-desktop.view-3d .viewport {
+    top: 0;
+    left: calc(var(--px3d-left-rail) + var(--px3d-canvases-w) + 8px);
+    right: var(--px3d-right-rail);
+    bottom: calc(var(--px3d-tablet-preview-h) + 96px);
+    padding: 54px 8px 6px;
+  }
+
+  .workspace.workspace-desktop.view-3d .px3d-palette-bar {
+    left: calc(var(--px3d-left-rail) + var(--px3d-canvases-w) + 8px);
+    right: var(--px3d-right-rail);
+    bottom: calc(var(--px3d-tablet-preview-h) + 58px);
+  }
+
+  .workspace.workspace-desktop.view-3d .three-preview-pane {
+    top: auto;
+    left: calc(var(--px3d-left-rail) + var(--px3d-canvases-w) + 8px);
+    right: var(--px3d-right-rail);
+    bottom: 56px;
+    width: auto;
+    height: var(--px3d-tablet-preview-h);
+  }
+
+  .studio.no-ui .workspace.workspace-desktop.view-3d .three-preview-pane {
+    top: 10px;
+    left: 10px;
+    right: 10px;
+    bottom: 10px;
+    width: auto;
+    height: auto;
+  }
+
+  .workspace.workspace-desktop.view-3d .selection-options-bar {
+    left: calc(
+      var(--px3d-left-rail) + var(--px3d-canvases-w) + 8px +
+      (100% - var(--px3d-left-rail) - var(--px3d-canvases-w) - var(--px3d-right-rail) - 8px) / 2
+    );
+    bottom: calc(var(--px3d-tablet-preview-h) + 98px);
+    max-width: calc(
+      100% - var(--px3d-left-rail) - var(--px3d-canvases-w) - var(--px3d-right-rail) - 16px
+    );
   }
 }
 
@@ -10794,7 +10882,7 @@ input[type='checkbox']:checked::after {
   }
 
   .three-action-strip {
-    padding: 2px;
+    padding: 3px;
     gap: 2px;
   }
 
@@ -14805,9 +14893,10 @@ input[type='checkbox']:checked::after {
   right: auto;
   width: 100%;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 4px;
   padding: 4px;
   border-radius: 4px;
   background: color-mix(in srgb, var(--panel-raised) 94%, transparent);
@@ -14815,6 +14904,21 @@ input[type='checkbox']:checked::after {
     inset 1px 1px 0 var(--bevel-hi),
     inset -1px -1px 0 var(--bevel-lo),
     0 3px 10px rgb(0 0 0 / 32%);
+}
+
+.workspace.workspace-mobile .vol-face-strip.is-mobile .vol-face-tabs {
+  flex: 1 1 100%;
+  width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.workspace.workspace-mobile .vol-face-strip.is-mobile .vol-face-actions {
+  flex: 1 1 100%;
+  width: 100%;
+  justify-content: flex-end;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 
 .workspace.workspace-mobile .vol-face-strip.is-mobile .vol-face-tab {
@@ -14839,6 +14943,43 @@ input[type='checkbox']:checked::after {
   right: calc(6px + env(safe-area-inset-right, 0px));
   bottom: calc(8px + env(safe-area-inset-bottom, 0px));
   width: auto;
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.workspace.workspace-mobile.view-3d .three-top-overlay {
+  left: 6px;
+  right: 6px;
+  max-width: calc(100% - 12px);
+}
+
+.workspace.workspace-mobile.view-3d .three-action-strip {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  max-width: 100%;
+  box-sizing: border-box;
+  gap: 2px;
+  padding: 3px;
+}
+
+.workspace.workspace-mobile.view-3d .three-action-strip .mini-button {
+  flex-shrink: 0;
+  min-width: 0;
+  padding: 0 4px;
+  gap: 3px;
+}
+
+.workspace.workspace-mobile.view-3d .three-bottom-overlay {
+  left: 6px;
+  right: 6px;
+  max-width: calc(100% - 12px);
+  flex-wrap: wrap;
+}
+
+.workspace.workspace-mobile.view-3d .three-finish-bar {
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 
 .studio.no-ui .workspace.workspace-mobile .three-preview-pane {
@@ -14878,8 +15019,7 @@ input[type='checkbox']:checked::after {
   flex-direction: column;
   gap: 6px;
   padding: 7px;
-  overflow-y: auto;
-  overflow-x: hidden;
+  overflow: hidden;
   min-height: 0;
 }
 
@@ -14895,6 +15035,7 @@ input[type='checkbox']:checked::after {
   align-items: center;
   justify-content: space-between;
   gap: 6px;
+  flex-shrink: 0;
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.04em;
@@ -14914,16 +15055,21 @@ input[type='checkbox']:checked::after {
 .px3d-face-list {
   display: flex;
   flex-direction: column;
+  flex: 1 1 auto;
   gap: 4px;
-  min-height: 0;
+  min-height: 96px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
 }
 
 .px3d-face-card {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
   gap: 7px;
   width: 100%;
-  padding: 4px 6px;
+  padding: 3px 5px;
   border: 1px solid var(--border);
   border-radius: 3px;
   background: var(--viewport-bg);
@@ -14931,6 +15077,7 @@ input[type='checkbox']:checked::after {
   font: inherit;
   text-align: left;
   cursor: pointer;
+  overflow: hidden;
   transition: border-color 120ms ease, background-color 120ms ease;
 }
 
@@ -14959,8 +15106,8 @@ input[type='checkbox']:checked::after {
 
 .px3d-face-thumb-frame {
   flex: 0 0 auto;
-  width: 34px;
-  height: 34px;
+  width: 30px;
+  height: 30px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -15042,6 +15189,7 @@ input[type='checkbox']:checked::after {
 .px3d-dims-box {
   display: flex;
   flex-direction: column;
+  flex-shrink: 0;
   gap: 4px;
   padding-top: 5px;
   border-top: 1px solid var(--border);
@@ -15050,7 +15198,7 @@ input[type='checkbox']:checked::after {
 .px3d-minimap-svg {
   width: 100%;
   height: auto;
-  max-height: 92px;
+  max-height: 82px;
   border: 1px solid var(--border);
   border-radius: 3px;
   background: var(--viewport-bg);
@@ -15245,6 +15393,7 @@ input[type='checkbox']:checked::after {
 }
 
 .px3d-sync-text {
+  padding: 0 3px;
   font-size: 10px;
   color: var(--muted);
   white-space: nowrap;
@@ -15259,19 +15408,22 @@ input[type='checkbox']:checked::after {
 
 .three-bottom-overlay {
   position: absolute;
-  left: 8px;
-  right: 8px;
-  bottom: 8px;
+  left: 6px;
+  right: 6px;
+  bottom: 6px;
+  max-width: calc(100% - 12px);
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 4px 6px;
   pointer-events: none;
   z-index: 3;
 }
 
 .three-bottom-overlay > * {
   pointer-events: auto;
+  max-width: 100%;
 }
 
 .three-active-face-readout {
@@ -15282,6 +15434,7 @@ input[type='checkbox']:checked::after {
   font-size: 11px;
   font-weight: 700;
   color: var(--text);
+  white-space: nowrap;
 }
 
 .three-finish-bar {
