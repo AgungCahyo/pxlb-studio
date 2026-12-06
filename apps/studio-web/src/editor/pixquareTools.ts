@@ -2566,6 +2566,74 @@ function computeQuadToUnitInverseHomography(corners: PerspectiveCorners): readon
   ]
 }
 
+export function pointHitsTransformedSelection(
+  point: { readonly x: number; readonly y: number },
+  rect: { readonly x: number; readonly y: number; readonly width: number; readonly height: number },
+  dx: number,
+  dy: number,
+  scaleX: number,
+  scaleY: number,
+  rotationDeg: number,
+  pad = 2,
+): boolean {
+  const cx = rect.x + rect.width / 2 + dx
+  const cy = rect.y + rect.height / 2 + dy
+  const rad = (rotationDeg * Math.PI) / 180
+  const cos = Math.cos(rad)
+  const sin = Math.sin(rad)
+  const ddx = point.x - cx
+  const ddy = point.y - cy
+  const localX = ddx * cos + ddy * sin
+  const localY = -ddx * sin + ddy * cos
+  const hw = (Math.max(1, rect.width) * Math.abs(scaleX)) / 2 + pad
+  const hh = (Math.max(1, rect.height) * Math.abs(scaleY)) / 2 + pad
+  return Math.abs(localX) <= hw && Math.abs(localY) <= hh
+}
+
+function clampTransformScale(value: number): number {
+  const sign = value < 0 ? -1 : 1
+  const magnitude = Math.max(0.05, Math.abs(value))
+  return Number((sign * magnitude).toFixed(2))
+}
+
+/** Scale change for a handle drag, measured along the selection's rotated axes. */
+export function scaleFromTransformHandle(input: {
+  readonly kind: string
+  readonly dxDoc: number
+  readonly dyDoc: number
+  readonly rotationDeg: number
+  readonly width: number
+  readonly height: number
+  readonly startScaleX: number
+  readonly startScaleY: number
+  readonly shiftLock: boolean
+}): { readonly scaleX: number; readonly scaleY: number } {
+  const rw = Math.max(1, input.width)
+  const rh = Math.max(1, input.height)
+  const rad = (input.rotationDeg * Math.PI) / 180
+  const cos = Math.cos(rad)
+  const sin = Math.sin(rad)
+  const localDx = input.dxDoc * cos + input.dyDoc * sin
+  const localDy = -input.dxDoc * sin + input.dyDoc * cos
+  const east = input.kind === 'e' || input.kind === 'ne' || input.kind === 'se'
+  const west = input.kind === 'w' || input.kind === 'nw' || input.kind === 'sw'
+  const north = input.kind === 'n' || input.kind === 'ne' || input.kind === 'nw'
+  const south = input.kind === 's' || input.kind === 'se' || input.kind === 'sw'
+  const sxDelta = east ? localDx / (rw / 2) : west ? -localDx / (rw / 2) : 0
+  const syDelta = south ? localDy / (rh / 2) : north ? -localDy / (rh / 2) : 0
+  let nextSx = clampTransformScale(input.startScaleX + sxDelta)
+  let nextSy = clampTransformScale(input.startScaleY + syDelta)
+  if (input.shiftLock && (east || west || north || south)) {
+    const uniform = input.kind === 'n' || input.kind === 's' ? nextSy : nextSx
+    nextSx = uniform
+    nextSy = uniform
+  }
+  return {
+    scaleX: east || west || input.shiftLock ? nextSx : input.startScaleX,
+    scaleY: north || south || input.shiftLock ? nextSy : input.startScaleY,
+  }
+}
+
 export function applySelectionTransformToMaterializedCel(
   baseWorking: WorkingPixelBuffer,
   baseOffCanvas: readonly { readonly x: number; readonly y: number; readonly value: number }[],

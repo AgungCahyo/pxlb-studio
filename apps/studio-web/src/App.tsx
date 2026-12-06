@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
 import type { DocumentEffect, Project3DSettings } from '@pxlb/document'
 import { customThemeStyle, selectStudioTheme, type StudioTheme } from './editor/themeColors'
 import { customUiFontStyle } from './editor/customFont'
@@ -99,7 +99,11 @@ import {
   computeActiveTilesetTiles,
   SecondaryToolsModalStack,
 } from './editor/components/workspace/SecondaryToolsModalStack'
-import { ThreeCanvasViewport } from './editor/components/workspace/ThreeCanvasViewport'
+const ThreeCanvasViewport = lazy(() =>
+  import('./editor/components/workspace/ThreeCanvasViewport').then((mod) => ({
+    default: mod.ThreeCanvasViewport,
+  })),
+)
 import { hasCommunityCreationContext } from './editor/community/contract'
 import { useCommunityBridge } from './editor/community/useCommunityBridge'
 import { parseNewFileDeepLink } from './editor/deepLink'
@@ -2320,7 +2324,7 @@ export default function App() {
       title={documentModel.meta.title}
       width={width}
       height={height}
-      pixels={composite}
+      pixels={threeDComposite}
       documentModel={documentModel}
       {...(ws.threeDEnabled ? { threeDSettings } : {})}
       bridge={community}
@@ -2859,6 +2863,7 @@ export default function App() {
         </main>
 
         {ws.threeDEnabled && ws.activeView !== '2d' ? (
+          <Suspense fallback={null}>
           <ThreeCanvasViewport
             documentModel={documentModel}
             composite={threeDComposite}
@@ -2875,6 +2880,7 @@ export default function App() {
             onChangeThreeDSettings={handleUpdateThreeDSettings}
             onExportGlb={() => handleExportGlb(threeDSettings)}
           />
+          </Suspense>
         ) : null}
 
         <PreviewWindow

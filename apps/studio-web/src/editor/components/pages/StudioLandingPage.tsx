@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import type { CommunitySession } from '../../community/contract'
 import type { StudioLocale } from '../../locale'
 import { useStudioText } from '../../localeContext'
@@ -6,7 +6,11 @@ import { loadOnboardingState } from '../../onboarding'
 import { navigateTo } from '../../routing'
 import type { StudioTheme } from '../../themeColors'
 import { PublicFooter } from './PublicFooter'
-import { PixelParallaxWorld, type WorldMoodSetting } from './landing/PixelParallaxWorld'
+import type { WorldMoodSetting } from './landing/PixelParallaxWorld'
+
+const PixelParallaxWorld = lazy(() =>
+  import('./landing/PixelParallaxWorld').then((mod) => ({ default: mod.PixelParallaxWorld })),
+)
 import {
   getBuiltinThemePreviews,
   getLandingCopy,
@@ -225,6 +229,7 @@ export function StudioLandingPage({
       data-testid="studio-landing-page"
     >
       {/* Continuous full-viewport 2.5D Three.js pixel-art world */}
+      <Suspense fallback={null}>
       <PixelParallaxWorld
         moodSetting={moodSetting}
         scrollProgress={scrollProgress}
@@ -232,6 +237,7 @@ export function StudioLandingPage({
         testId="landing-hero-parallax-stage"
         fallbackTestId="landing-hero-fallback"
       />
+      </Suspense>
 
       {/* Fixed single-row navigation overlay above the world */}
       <header className="pxlb-nav-wrap pxlb-world-nav">

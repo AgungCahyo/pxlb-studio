@@ -67,7 +67,22 @@ export function normalizePublishTags(raw: string | readonly string[] | undefined
   return out
 }
 
-/** Cover upload and public metadata only. The editable document stays in IndexedDB. */
+const COMMUNITY_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const COMMUNITY_SLUG = /^[a-z0-9][a-z0-9-]{1,48}[a-z0-9]$/
+
+function setCommunityRef(body: FormData, idField: string, slugField: string, raw: string): void {
+  const value = raw.trim()
+  if (COMMUNITY_UUID.test(value)) {
+    body.set(idField, value.toLowerCase())
+    return
+  }
+  const slug = value.toLowerCase()
+  if (COMMUNITY_SLUG.test(slug)) {
+    body.set(slugField, slug)
+    return
+  }
+  body.set(idField, value)
+}
 export function buildPublishForm(input: {
   title: string
   caption: string
@@ -117,10 +132,10 @@ export function buildPublishForm(input: {
     body.set('forkedFrom', input.forkedFrom.trim())
   }
   if (typeof input.challengeId === 'string' && input.challengeId.trim().length > 0) {
-    body.set('challengeId', input.challengeId.trim())
+    setCommunityRef(body, 'challengeId', 'challengeSlug', input.challengeId)
   }
   if (typeof input.groupId === 'string' && input.groupId.trim().length > 0) {
-    body.set('groupId', input.groupId.trim())
+    setCommunityRef(body, 'groupId', 'groupSlug', input.groupId)
   }
 
   return body

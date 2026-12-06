@@ -196,7 +196,7 @@ export async function initStudioStorage(): Promise<{
       gallery: sortByUpdatedDesc(loadGalleryEntries()),
       trash: sortByUpdatedDesc(loadTrashEntries()),
       folders: loadGalleryFolders(),
-      recovery: null,
+      recovery: await loadRecoverySnapshot(),
       backups: loadBackupLibraryLocal(),
       backend: 'localstorage',
     }
@@ -272,8 +272,14 @@ export async function saveProjectToStudioStorage(
   }
 
   const writeResult = await idbPut(db, STORE_PROJECTS, savedEntry)
-  // Best-effort mirror to localStorage only when small; never hide IDB errors.
-  saveProjectToGalleryChecked(doc, composite, resolvedFolderId)
+  // localStorage cannot hold a full gallery. Skip the mirror when it would be large.
+  const mirrorChars = nextEntries.reduce(
+    (sum, entry) => sum + entry.documentJson.length + (entry.thumbnailUrl?.length ?? 0),
+    0,
+  )
+  if (mirrorChars <= 1_500_000) {
+    saveProjectToGalleryChecked(doc, composite, resolvedFolderId)
+  }
   return { entries: nextEntries, writeResult, savedEntry }
 }
 

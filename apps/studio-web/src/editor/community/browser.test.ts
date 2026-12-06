@@ -217,4 +217,15 @@ describe('community session lifecycle', () => {
     expect(firstResult?.user.displayName).toBe('Strict User')
     expect(secondResult?.user.displayName).toBe('Strict User')
   })
+
+  it('puts the nonce back when the session exchange never reaches Community', async () => {
+    const location = installBrowser()
+    vi.stubGlobal('fetch', async () => {
+      throw new Error('offline')
+    })
+    const session = await adoptCommunitySearch(location.search, `#pxlb_nonce=${NONCE}`)
+    expect(session).toBeNull()
+    expect(location.hash).toContain(`pxlb_nonce=${NONCE}`)
+    expect(loadCommunitySession()).toBeNull()
+  })
 })

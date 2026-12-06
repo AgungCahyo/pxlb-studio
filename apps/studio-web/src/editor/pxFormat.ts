@@ -1,5 +1,6 @@
 import {
   UNASSIGNED_TILE_INDEX,
+  DEFAULT_ENGINE_VERSION,
   createEmptyPixelBuffer,
   createIdFactory,
   createPixelBufferFromBytes,
@@ -23,6 +24,7 @@ import {
   type TilesetAsset,
   type TilesetTile,
 } from '@pxlb/document'
+import { importedCanvasEdge } from './canvasLimits'
 import { hexToRgb, rgbToHex } from './model'
 import { clampPaletteColumns, syncPaletteLayoutSlots } from './palettePlacement'
 
@@ -1322,8 +1324,8 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
   artworkHeader.readU16() // compat version
 
   const rawDocId = r.readDumbString(docIdLen) || makeId('px_import')
-  const canvasWidth = Math.max(8, Math.min(512, r.readU32(32)))
-  const canvasHeight = Math.max(8, Math.min(512, r.readU32(32)))
+  const canvasWidth = importedCanvasEdge(r.readU32(32))
+  const canvasHeight = importedCanvasEdge(r.readU32(32))
 
   // Root entries
   const rootCount = r.readU64(0)
@@ -2174,7 +2176,7 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
     id: ensureUniqueId(rawDocId, new Set()),
     projectVersion: 1,
     pixelVersion: colorMode === 'rgba8' ? 2 : 1,
-    engineVersion: '2.0.0',
+    engineVersion: DEFAULT_ENGINE_VERSION,
     legacySourceVersion: null,
     meta: {
       title,
@@ -2182,7 +2184,7 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
       updatedAt: now,
       authorHint: null,
       tags: [],
-      sourceAttribution: 'Pixquare .px binary import',
+      sourceAttribution: 'PXLB .px import',
     },
     canvas: {
       width: canvasWidth,

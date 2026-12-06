@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "id": "my-custom-theme",
+  "name": "My Custom Theme",
+  "author": "j",
+  "description": "",
+  "version": "1.0.0",
+  "colorScheme": "light",
+  "hasIcons": false,
+  "iconCount": 0,
+  "hasFont": true,
+  "colors": {
+    "bg": "#d7cfe4",
+    "viewport": "#e5dff0",
+    "panel": "#f2edf9",
+    "panelRaised": "#fbf9fe",
+    "bevelHi": "#ffffff",
+    "bevelLo": "#9d90b5",
+    "border": "#766891",
+    "text": "#221a30",
+    "muted": "#5f5276",
+    "accent": "#8c4ec9",
+    "accentInk": "#ffffff",
+    "focus": "#6b36a8"
+  }
+}

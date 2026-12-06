@@ -91,6 +91,7 @@ import type {
   DriveErrorCode,
   PendingDriveMutation,
   ProjectEnvelope,
+  ProjectStorageAdapter,
   ProjectSyncMetadata,
   StorageLocationMode,
   SyncStatusState,
@@ -105,17 +106,11 @@ import {
 import {
   DRIVE_SESSION_HINT_KEY,
   DriveApiError,
-  GoogleDriveProjectStorageAdapter,
-  getDriveAccessToken,
   getDriveTestAdapterOverride,
   getDriveTestAuthOverride,
-  googleDriveReconnect,
-  googleDriveSignIn,
-  googleDriveSignOut,
   hasStoredDriveSessionHint,
-  initDriveAuth,
-  type DriveAuthSnapshot,
-} from '../integrations/googleDriveSync'
+} from '../integrations/driveRuntime'
+import type { DriveAuthSnapshot, GoogleDriveProjectStorageAdapter } from '../integrations/googleDriveSync'
 import { decodePxBinary, encodePxBinary } from '../pxFormat'
 import {
   decodeAsepriteDocument,
@@ -133,6 +128,24 @@ import {
   type ExternalSourceFormat,
   type TimelapseStorageStats,
 } from '../timelapseStorage'
+
+let driveModulePromise: Promise<typeof import('../integrations/googleDriveSync')> | null = null
+
+function loadDriveModule() {
+  driveModulePromise ??= import('../integrations/googleDriveSync')
+  return driveModulePromise
+}
+
+const idleDriveAdapter: ProjectStorageAdapter = {
+  kind: 'google-drive',
+  capabilities: { revisions: true, watch: false, autosave: true },
+  readProject: async () => null,
+  listProjects: async () => [],
+  writeProject: async () => {
+    throw new DriveApiError('temporarily-unavailable', 'Google Drive is not loaded')
+  },
+  deleteProject: async () => ({ deleted: false, error: 'Google Drive is not loaded' }),
+}
 
 export interface SyncConflictState {
   readonly filename: string
@@ -383,13 +396,10 @@ export function useStorageAndFileSync({
     workingStorageRef.current = new IndexedDbWorkingStorageAdapter()
   }
   const defaultDriveAdapterRef = useRef<GoogleDriveProjectStorageAdapter | null>(null)
-  if (defaultDriveAdapterRef.current === null) {
-    defaultDriveAdapterRef.current = new GoogleDriveProjectStorageAdapter()
-  }
   const syncManagerRef = useRef<ProjectSyncManager | null>(null)
   if (syncManagerRef.current === null) {
     syncManagerRef.current = new ProjectSyncManager({
-      adapter: getDriveTestAdapterOverride() ?? defaultDriveAdapterRef.current,
+      adapter: getDriveTestAdapterOverride() ?? idleDriveAdapter,
       workingStorage: workingStorageRef.current,
       onPersistMeta: (meta) => {
         setSyncMetaByProject({ ...meta })
@@ -443,11 +453,19 @@ export function useStorageAndFileSync({
   const refreshCloudSyncUiStateRef = useRef(refreshCloudSyncUiState)
   refreshCloudSyncUiStateRef.current = refreshCloudSyncUiState
 
-  const resolveActiveDriveAdapter = useCallback(() => {
+  const resolveActiveDriveAdapter = useCallback(async () => {
     const mgr = syncManagerRef.current!
-    const adapter = getDriveTestAdapterOverride() ?? defaultDriveAdapterRef.current!
-    mgr.setAdapter(adapter)
-    return adapter
+    const override = getDriveTestAdapterOverride()
+    if (override !== null) {
+      mgr.setAdapter(override)
+      return override
+    }
+    if (defaultDriveAdapterRef.current === null) {
+      const drive = await loadDriveModule()
+      defaultDriveAdapterRef.current = new drive.GoogleDriveProjectStorageAdapter()
+    }
+    mgr.setAdapter(defaultDriveAdapterRef.current)
+    return defaultDriveAdapterRef.current
   }, [])
 
   const applyPulledEnvelopesLocally = useCallback(
@@ -524,7 +542,7 @@ export function useStorageAndFileSync({
         if (storageLocationRef.current !== 'google-drive') return
         const mgr = syncManagerRef.current
         if (mgr === null) return
-        resolveActiveDriveAdapter()
+        await resolveActiveDriveAdapter()
 
         const curState = driveConnectionStateRef.current
         if (
@@ -604,7 +622,7 @@ export function useStorageAndFileSync({
       const mgr = syncManagerRef.current
       const workingStorage = workingStorageRef.current
       if (mgr === null || workingStorage === null) return
-      resolveActiveDriveAdapter()
+      await resolveActiveDriveAdapter()
       const envelope = savedEntryToEnvelope(entry, fallbackDoc)
 
       const prevMeta = mgr.getProjectMetadata(entry.id)
@@ -690,7 +708,7 @@ export function useStorageAndFileSync({
       const runPromise = enqueueDriveSyncOp(async () => {
         const mgr = syncManagerRef.current
         if (mgr === null) return
-        resolveActiveDriveAdapter()
+        await resolveActiveDriveAdapter()
 
         const curState = driveConnectionStateRef.current
         if (
@@ -700,7 +718,8 @@ export function useStorageAndFileSync({
           return
         }
 
-        const token = await getDriveAccessToken({ allowSilentRefresh: true })
+        const drive = await loadDriveModule()
+        const token = await drive.getDriveAccessToken({ allowSilentRefresh: true })
         if (token === null) {
           const fallbackState: DriveConnectionState =
             curState === 'permission-required' ||
@@ -878,14 +897,15 @@ export function useStorageAndFileSync({
     const runPromise = enqueueDriveSyncOp(async () => {
       const mgr = syncManagerRef.current
       if (mgr === null) return
-      resolveActiveDriveAdapter()
+      await resolveActiveDriveAdapter()
 
       const curState = driveConnectionStateRef.current
       if (curState === 'permission-required' || curState === 'access-denied') {
         return
       }
 
-      const token = await getDriveAccessToken({ allowSilentRefresh: true })
+      const drive = await loadDriveModule()
+      const token = await drive.getDriveAccessToken({ allowSilentRefresh: true })
       if (token === null) {
         const fallbackState: DriveConnectionState =
           (curState as DriveConnectionState) === 'permission-required' ||
@@ -1081,7 +1101,17 @@ export function useStorageAndFileSync({
 
   // Google Drive auth & online/offline/multi-tab queue replay lifecycle (mount-only subscription)
   useEffect(() => {
-    const unsubscribe = initDriveAuth((snap: DriveAuthSnapshot) => {
+    let unsubscribe = () => {}
+    let cancelled = false
+    const shouldAttach =
+      storageLocation === 'google-drive' ||
+      hasStoredDriveSessionHint() ||
+      getDriveTestAuthOverride() !== null ||
+      getDriveTestAdapterOverride() !== null
+    if (shouldAttach) {
+      void loadDriveModule().then((drive) => {
+        if (cancelled) return
+        unsubscribe = drive.initDriveAuth((snap: DriveAuthSnapshot) => {
       if (snap.accountSwitched) {
         clearBackoffRetry()
         backoffAttemptRef.current = 0
@@ -1107,6 +1137,8 @@ export function useStorageAndFileSync({
         refreshCloudSyncUiStateRef.current()
       }
     })
+      })
+    }
 
     const handleOnline = () => {
       backoffAttemptRef.current = 0
@@ -1153,6 +1185,7 @@ export function useStorageAndFileSync({
     window.addEventListener('offline', handleOffline)
     window.addEventListener('storage', handleStorage)
     return () => {
+      cancelled = true
       unsubscribe()
       clearBackoffRetry()
       for (const timer of driveFlushTimersRef.current.values()) {
@@ -1163,7 +1196,7 @@ export function useStorageAndFileSync({
       window.removeEventListener('offline', handleOffline)
       window.removeEventListener('storage', handleStorage)
     }
-  }, [applyDriveConnectionState, clearBackoffRetry])
+  }, [applyDriveConnectionState, clearBackoffRetry, storageLocation])
 
   // Clear backoff & reset auto-sync guard when switching back to local device storage
   useEffect(() => {
@@ -2221,8 +2254,9 @@ export function useStorageAndFileSync({
   async function handleSignInDrive(): Promise<void> {
     setDriveSigningIn(true)
     try {
-      resolveActiveDriveAdapter()
-      const res = await googleDriveSignIn()
+      await resolveActiveDriveAdapter()
+      const drive = await loadDriveModule()
+      const res = await drive.googleDriveSignIn()
       if (res === null) {
         if (driveConnectionStateRef.current === 'not-connected' || driveUserEmailRef.current === null) {
           applyDriveConnectionState('not-connected')
@@ -2262,8 +2296,9 @@ export function useStorageAndFileSync({
   async function handleReconnectDrive(options?: { readonly switchAccount?: boolean }): Promise<void> {
     setDriveSigningIn(true)
     try {
-      resolveActiveDriveAdapter()
-      const res = await googleDriveReconnect(options)
+      await resolveActiveDriveAdapter()
+      const drive = await loadDriveModule()
+      const res = await drive.googleDriveReconnect(options)
       if (res === null) {
         notify(translateActive('msg.driveSignInFailed'))
         return
@@ -2312,7 +2347,8 @@ export function useStorageAndFileSync({
     lastAutoSyncSignatureRef.current = null
     driveUserUidRef.current = null
     cloudDiscoveryRef.current = null
-    await Promise.all([googleDriveSignOut(), saveCloudSyncDiscoveryRaw(null)])
+    const drive = await loadDriveModule()
+    await Promise.all([drive.googleDriveSignOut(), saveCloudSyncDiscoveryRaw(null)])
     syncManagerRef.current?.clearLastError()
     setDriveUserEmail(null)
     applyDriveConnectionState('not-connected')
@@ -2331,7 +2367,7 @@ export function useStorageAndFileSync({
     if (conflict === null) return
     const mgr = syncManagerRef.current
     if (mgr === null) return
-    resolveActiveDriveAdapter()
+    await resolveActiveDriveAdapter()
 
     if (choice === 'keepLocal') {
       setPendingDriveMutation({
@@ -2380,7 +2416,7 @@ export function useStorageAndFileSync({
     setPendingDriveMutation(null)
     const mgr = syncManagerRef.current
     if (mgr === null) return
-    const adapter = resolveActiveDriveAdapter()
+    const adapter = await resolveActiveDriveAdapter()
 
     await enqueueDriveSyncOp(async () => {
       if (mutation.kind === 'overwrite-remote') {

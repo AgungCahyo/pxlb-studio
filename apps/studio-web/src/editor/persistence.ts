@@ -1,4 +1,5 @@
 import {
+  assertValidDocument,
   createPixelBufferFromBytes,
   normalizeArtworkStats,
   normalizeDocumentEffects,
@@ -129,7 +130,7 @@ export function deserializeDocument(json: string): ProjectDocument | null {
     Object.assign(cels, rebuilt)
     const normalizedEffects =
       parsed.effects !== undefined ? normalizeDocumentEffects(parsed.effects) : undefined
-    return {
+    const document = {
       ...parsed,
       cels,
       ...(parsed.stats !== undefined ? { stats: normalizeArtworkStats(parsed.stats) } : {}),
@@ -138,6 +139,8 @@ export function deserializeDocument(json: string): ProjectDocument | null {
         ? { effects: normalizedEffects }
         : {}),
     }
+    assertValidDocument(document)
+    return document
   } catch {
     return null
   }

@@ -32,7 +32,7 @@ import {
   applyEffectListToRgba,
   legacyPostProcessToDocumentEffect,
 } from './applyEffectStack'
-import { buildEffectCacheKey, effectRenderCache, evaluateEffectResourceBudget } from './effectCache'
+import { buildEffectCacheKey, effectRenderCache, evaluateEffectResourceBudget, hashBytesFast } from './effectCache'
 import {
   BUILTIN_EFFECT_PRESETS,
   EFFECT_DESCRIPTORS,
@@ -377,6 +377,10 @@ describe('Lighting & Visual Effects System', () => {
       'full',
     )
     expect(keyA).not.toBe(keyB)
+    const wide = new Uint8ClampedArray(160 * 160 * 4)
+    const wideEdited = new Uint8ClampedArray(wide)
+    wideEdited[1] = 255
+    expect(hashBytesFast(wide)).not.toBe(hashBytesFast(wideEdited))
 
     // CPU fallback works cleanly even when WebGL2 is absent in Node
     expect(isWebGlEffectsSupported()).toBe(false)

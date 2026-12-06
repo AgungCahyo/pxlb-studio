@@ -7,6 +7,8 @@ import {
   type ProjectDocument,
 } from '@pxlb/document'
 import { withDocumentStats } from '../stats'
+import { CANVAS_MAX_EDGE_CEILING, canvasLimitMessage } from '../canvasLimits'
+import { clearRecoverySnapshot } from '../storage'
 import { createHistory, type EditorHistory } from '../history'
 import {
   compositeDocument,
@@ -326,6 +328,17 @@ export function useExportImportController({
   }
 
   function handleImportSpriteSheet(file: File, sliceW: number, sliceH: number): void {
+    if (
+      !Number.isFinite(sliceW) ||
+      !Number.isFinite(sliceH) ||
+      sliceW < 8 ||
+      sliceH < 8 ||
+      sliceW > CANVAS_MAX_EDGE_CEILING ||
+      sliceH > CANVAS_MAX_EDGE_CEILING
+    ) {
+      notify(canvasLimitMessage(CANVAS_MAX_EDGE_CEILING))
+      return
+    }
     const url = URL.createObjectURL(file)
     const img = new Image()
     img.onload = () => {
@@ -338,8 +351,8 @@ export function useExportImportController({
       const ctx = c.getContext('2d')
       if (!ctx) return
       let doc = createEditorDocument(
-        Math.max(8, Math.min(512, sliceW)),
-        Math.max(8, Math.min(512, sliceH)),
+        sliceW,
+        sliceH,
         file.name.replace(/\.[^.]+$/, ''),
       ).document
       const baseLayerId = doc.rootLayerIds[0]!
@@ -364,6 +377,7 @@ export function useExportImportController({
         )
       }
       setHistory(createHistory({ document: doc, activeLayerId: baseLayerId }))
+      void clearRecoverySnapshot()
       applyImmediateZoomPan(computeFitZoom(doc.canvas.width, doc.canvas.height), { x: 0, y: 0 })
       setExportModalOpen(false)
       notify(translateActive('msg.importedSheet', { count: totalFrames }))
@@ -493,6 +507,7 @@ export function useExportImportController({
       imported.rootLayerIds[imported.rootLayerIds.length - 1] ?? imported.rootLayerIds[0]
     if (fallbackLayer === undefined) return
     setHistory(createHistory({ document: imported, activeLayerId: fallbackLayer }))
+    void clearRecoverySnapshot()
     applyImmediateZoomPan(computeFitZoom(imported.canvas.width, imported.canvas.height), {
       x: 0,
       y: 0,

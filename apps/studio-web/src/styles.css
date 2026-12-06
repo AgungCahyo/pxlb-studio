@@ -2259,6 +2259,84 @@ input[type='checkbox']:checked::after {
   outline-offset: 2px;
 }
 
+.transform-box-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: visible;
+  z-index: 5;
+}
+
+.transform-box-poly {
+  fill: rgb(255 255 255 / 4%);
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+
+.transform-rotate-stem {
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+
+.transform-body-hit {
+  position: absolute;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: move;
+  z-index: 5;
+  touch-action: none;
+}
+
+.transform-handle {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  min-height: 12px;
+  padding: 0;
+  transform: translate(-50%, -50%);
+  border-radius: 2px;
+  border: 2px solid #ffffff;
+  background: var(--accent);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 70%);
+  cursor: nwse-resize;
+  touch-action: none;
+  z-index: 6;
+}
+
+.transform-handle.rotate {
+  border-radius: 999px;
+  cursor: grab;
+}
+
+.transform-handle.perspective {
+  border-radius: 999px;
+  background: #f5a524;
+}
+
+.transform-handle:hover,
+.transform-handle:active {
+  background: #ffffff;
+  border-color: var(--accent);
+}
+
+.transform-toolbar {
+  position: absolute;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  white-space: nowrap;
+  font-size: 11px;
+  z-index: 7;
+  touch-action: none;
+}
+
 .curve-toolbar {
   position: absolute;
   left: 50%;

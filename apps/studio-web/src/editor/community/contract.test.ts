@@ -73,6 +73,7 @@ describe('PXLB community session contract', () => {
     expect(epochStillValid(2, 200, { enforced: true, epoch: 2 })).toBe(true)
     expect(epochStillValid(2, 200, { enforced: true, epoch: 3 })).toBe(false)
     expect(epochStillValid(2, 401, null)).toBe(false)
+    expect(epochStillValid(2, 500, { enforced: true, epoch: 2 })).toBe(false)
     expect(epochStillValid(2, 200, { enforced: false })).toBe(true)
   })
 
@@ -113,6 +114,10 @@ describe('PXLB community session contract', () => {
     expect(resolveCommunityResultUrl('/p/post-99?v=1700000001', 'https://pxlb.fun')).toBe(
       'https://pxlb.fun/p/post-99?v=1700000001',
     )
+    expect(resolveCommunityResultUrl('https://pxlb.fun/creation/1', 'https://pxlb.fun')).toBe(
+      'https://pxlb.fun/creation/1',
+    )
+    expect(resolveCommunityResultUrl('https://example.invalid/phish', 'https://pxlb.fun')).toBeNull()
     const reauth = communityReauthUrl({ reauthPath: '/api/studio/handoff' }, ctx)
     expect(reauth).toContain('/api/studio/handoff?')
     expect(reauth).toContain('challenge=spring-jam')
@@ -159,12 +164,12 @@ describe('PXLB community session contract', () => {
     expect([...fullBody.keys()].sort()).toEqual([
       'allowPngDownload',
       'caption',
-      'challengeId',
+      'challengeSlug',
       'colorUsage',
       'cover',
       'epoch',
       'forkedFrom',
-      'groupId',
+      'groupSlug',
       'projectId',
       'tags',
       'title',

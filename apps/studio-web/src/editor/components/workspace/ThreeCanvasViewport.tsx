@@ -78,6 +78,7 @@ function detectSoftwareWebGL(): { readonly supported: boolean; readonly isSoftwa
     const debugInfo = gl.getExtension('WEBGL_debug_renderer_info')
     const rendererStr = debugInfo ? String(gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL) ?? '') : ''
     const isSoftware = /SwiftShader|llvmpipe|Software Rasterizer/i.test(rendererStr)
+    gl.getExtension('WEBGL_lose_context')?.loseContext()
     return { supported: true, isSoftware }
   } catch {
     return { supported: false, isSoftware: true }
@@ -165,6 +166,7 @@ export function ThreeCanvasViewport({
   const [animFrameIndex, setAnimFrameIndex] = useState(0)
   const [isExporting, setIsExporting] = useState(false)
   const [webglUnavailable, setWebglUnavailable] = useState(false)
+  const [webglGeneration, setWebglGeneration] = useState(0)
   const [stats, setStats] = useState<ThreeGeometryStats>({
     meshCount: 0,
     vertexCount: 0,
@@ -631,7 +633,7 @@ export function ThreeCanvasViewport({
       }
     }
     const onContextRestored = () => {
-      requestRender()
+      setWebglGeneration((generation) => generation + 1)
     }
     renderer.domElement.addEventListener('webglcontextlost', onContextLost)
     renderer.domElement.addEventListener('webglcontextrestored', onContextRestored)
@@ -710,7 +712,7 @@ export function ThreeCanvasViewport({
       gridHelperRef.current = null
       hasFramedOnceRef.current = false
     }
-  }, [requestRender])
+  }, [requestRender, webglGeneration])
 
   // Sync camera mode cleanly between Perspective & Orthographic
   useEffect(() => {

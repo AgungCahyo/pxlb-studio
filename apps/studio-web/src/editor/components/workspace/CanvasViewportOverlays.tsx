@@ -515,8 +515,8 @@ export function CanvasViewportOverlays({
             const { rect } = tr.selection
             const cx = rect.x + rect.width / 2 + tr.dx
             const cy = rect.y + rect.height / 2 + tr.dy
-            const hw = (rect.width * tr.scaleX) / 2
-            const hh = (rect.height * tr.scaleY) / 2
+            const hw = (rect.width * Math.abs(tr.scaleX)) / 2
+            const hh = (rect.height * Math.abs(tr.scaleY)) / 2
             const rad = (tr.rotationDeg * Math.PI) / 180
             const cos = Math.cos(rad)
             const sin = Math.sin(rad)
@@ -629,6 +629,10 @@ export function CanvasViewportOverlays({
                 )}
                 <div
                   className="transform-toolbar bevel-panel"
+                  style={{
+                    left: `${((Math.min(corners.tl.x, corners.tr.x, corners.br.x, corners.bl.x) + Math.max(corners.tl.x, corners.tr.x, corners.br.x, corners.bl.x)) / 2) * renderedZoom}px`,
+                    top: `${Math.max(corners.tl.y, corners.tr.y, corners.br.y, corners.bl.y) * renderedZoom + 14}px`,
+                  }}
                   onPointerDown={(e) => e.stopPropagation()}
                 >
                   <button

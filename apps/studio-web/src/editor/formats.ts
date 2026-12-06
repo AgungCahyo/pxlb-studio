@@ -2,6 +2,7 @@ import {
   createEmptyPixelBuffer,
   createIdFactory,
   createPixelBufferFromBytes,
+  DEFAULT_ENGINE_VERSION,
   type BlendMode,
   type Cel,
   type Frame,
@@ -12,6 +13,7 @@ import {
   type ProjectDocument,
   type TagDirection,
 } from '@pxlb/document'
+import { importedCanvasEdge } from './canvasLimits'
 import { hexToRgb, rgbToHex } from './model'
 import { deflateRawDecompress, zlibCompress, zlibDecompress } from './pxFormat'
 
@@ -1296,8 +1298,8 @@ export function decodeAsepriteDocument(bytes: Uint8Array, titleHint = 'Imported 
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   if (v.getUint16(4, true) !== 0xa5e0) throw new Error('Invalid .aseprite magic header')
   const frameCount = Math.max(1, v.getUint16(6, true))
-  const width = Math.max(8, Math.min(512, v.getUint16(8, true)))
-  const height = Math.max(8, Math.min(512, v.getUint16(10, true)))
+  const width = importedCanvasEdge(v.getUint16(8, true))
+  const height = importedCanvasEdge(v.getUint16(10, true))
   const depth = v.getUint16(12, true)
   const colorMode = depth === 8 ? 'indexed8' : 'rgba8'
   const transparentIdx = bytes[28] ?? 0
@@ -1624,7 +1626,7 @@ export function decodeAsepriteDocument(bytes: Uint8Array, titleHint = 'Imported 
     id: makeFmtId('ase'),
     projectVersion: 1,
     pixelVersion: colorMode === 'rgba8' ? 2 : 1,
-    engineVersion: '2.0.0',
+    engineVersion: DEFAULT_ENGINE_VERSION,
     legacySourceVersion: null,
     meta: {
       title: titleHint,
@@ -1792,6 +1794,20 @@ export function encodePsdBytes(doc: ProjectDocument): Uint8Array {
   const rasterLayers = flattenLayerHierarchyForAse(doc)
     .map((entry) => entry.layer)
     .filter((l) => l.kind !== 'group')
+  const multiFrame = doc.frames.length > 1
+  const psdLayers = doc.frames.flatMap((frame, frameIndex) =>
+    rasterLayers.map((layer) => {
+      const frameLabel = (frame.name || `Frame ${frameIndex + 1}`).replace(/[/\r\n]/g, ' ').slice(0, 48)
+      const layerLabel = layer.name.replace(/[/\r\n]/g, ' ').slice(0, 120)
+      return {
+        name: multiFrame ? `PXF${frameIndex}:${frameLabel}/${layerLabel}` : layer.name,
+        visible: layer.visible,
+        opacity: layer.opacity,
+        blend: layer.blend,
+        rgba: celToStraightRgbaBytes(doc, layer.id, frame.id),
+      }
+    }),
+  )
 
   const out = new BeWriter(16384)
   // 1. Header (26 bytes)
@@ -1811,9 +1827,9 @@ export function encodePsdBytes(doc: ProjectDocument): Uint8Array {
   // 4. Layer and Mask Information
   const lm = new BeWriter(8192)
   const layerPlanes: Uint8Array[][] = []
-  lm.i16(rasterLayers.length)
-  for (const layer of rasterLayers) {
-    const rgba = celToStraightRgbaBytes(doc, layer.id, doc.activeFrameId)
+  lm.i16(psdLayers.length)
+  for (const layer of psdLayers) {
+    const rgba = layer.rgba
     const rPlane = new Uint8Array(planeLen)
     const gPlane = new Uint8Array(planeLen)
     const bPlane = new Uint8Array(planeLen)
@@ -1964,8 +1980,8 @@ export function decodePsdDocument(bytes: Uint8Array, titleHint = 'Imported PSD')
   const lmStart = pos + 4
   const lmEnd = Math.min(bytes.length, lmStart + lmLen)
 
-  const docW = Math.max(8, Math.min(512, fullW))
-  const docH = Math.max(8, Math.min(512, fullH))
+  const docW = importedCanvasEdge(fullW)
+  const docH = importedCanvasEdge(fullH)
 
   interface ParsedPsdLayer {
     name: string
@@ -2207,7 +2223,7 @@ export function decodePsdDocument(bytes: Uint8Array, titleHint = 'Imported PSD')
     id: makeFmtId('psd'),
     projectVersion: 1,
     pixelVersion: 2,
-    engineVersion: '2.0.0',
+    engineVersion: DEFAULT_ENGINE_VERSION,
     legacySourceVersion: null,
     meta: {
       title: titleHint,

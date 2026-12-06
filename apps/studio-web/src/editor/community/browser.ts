@@ -175,6 +175,7 @@ export async function adoptCommunitySearch(search: string, hash = ''): Promise<C
       }
       return session
     } catch {
+      restoreHandoffNonce(nonce)
       storeCommunitySession(null)
       return null
     }
@@ -217,6 +218,17 @@ export function replaceCommunitySearch(): void {
   const next = stripCommunityParams(window.location.search)
   const hash = stripCommunityHash(window.location.hash)
   window.history.replaceState(null, '', `${window.location.pathname}${next}${hash}`)
+}
+
+function restoreHandoffNonce(nonce: string): void {
+  const raw = window.location.hash.startsWith('#') ? window.location.hash.slice(1) : window.location.hash
+  const params = new URLSearchParams(raw)
+  params.set('pxlb_nonce', nonce)
+  window.history.replaceState(
+    null,
+    '',
+    `${window.location.pathname}${window.location.search}#${params.toString()}`,
+  )
 }
 
 export function leaveToCommunityLogout(): void {

@@ -187,6 +187,7 @@ export function resolveCommunityResultUrl(
     const parsed = new URL(value)
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null
     if (parsed.username !== '' || parsed.password !== '') return null
+    if (parsed.origin !== targetOrigin) return null
     return parsed.toString()
   } catch {
     return null
@@ -425,7 +426,7 @@ export function epochStillValid(
   body: { enforced?: boolean; epoch?: number } | null,
 ): boolean {
   if (status === 401) return false
-  if (status !== 200 || !body) return true
+  if (status !== 200 || !body) return false
   if (!body.enforced) return true
   return body.epoch === sessionEpoch
 }

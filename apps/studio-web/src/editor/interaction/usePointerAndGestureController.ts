@@ -63,7 +63,12 @@ import {
   type ExtractedTile,
   type TilePlacementMode,
 } from '../tileset'
-import { snapPointToPixelAngle, type PerspectiveCorners } from '../pixquareTools'
+import {
+  pointHitsTransformedSelection,
+  scaleFromTransformHandle,
+  snapPointToPixelAngle,
+  type PerspectiveCorners,
+} from '../pixquareTools'
 import type { WorkspacePreferences } from '../components/SettingsModal'
 import type { WandOptions } from '../components/SelectionOptionsBar'
 import type { SymmetryGroup } from '../model'
@@ -871,12 +876,17 @@ export function usePointerAndGestureController({
     }
     if (transformSessionRef.current !== null && !transformDragRef.current) {
       const tr = transformSessionRef.current
-      const { rect } = tr.selection
-      const cx = rect.x + rect.width / 2 + tr.dx
-      const cy = rect.y + rect.height / 2 + tr.dy
-      const hw = (rect.width * Math.abs(tr.scaleX)) / 2 + 2
-      const hh = (rect.height * Math.abs(tr.scaleY)) / 2 + 2
-      if (Math.abs(point.x - cx) <= hw && Math.abs(point.y - cy) <= hh) {
+      if (
+        pointHitsTransformedSelection(
+          point,
+          tr.selection.rect,
+          tr.dx,
+          tr.dy,
+          tr.scaleX,
+          tr.scaleY,
+          tr.rotationDeg,
+        )
+      ) {
         transformDragRef.current = {
           kind: 'move',
           startDoc: point,
@@ -1533,28 +1543,22 @@ export function usePointerAndGestureController({
           },
         }))
       } else {
-        const sxDelta = td.kind.includes('e')
-          ? dxDoc / (rw / 2)
-          : td.kind.includes('w')
-            ? -dxDoc / (rw / 2)
-            : 0
-        const syDelta = td.kind.includes('s')
-          ? dyDoc / (rh / 2)
-          : td.kind.includes('n')
-            ? -dyDoc / (rh / 2)
-            : 0
-        let nextSx = Number(Math.max(0.1, td.startScaleX + sxDelta).toFixed(2))
-        let nextSy = Number(Math.max(0.1, td.startScaleY + syDelta).toFixed(2))
         const shiftLock = event.shiftKey || shiftKeyRef.current
-        if (shiftLock) {
-          const uniform = td.kind === 'n' || td.kind === 's' ? nextSy : nextSx
-          nextSx = uniform
-          nextSy = uniform
-        }
+        const scaled = scaleFromTransformHandle({
+          kind: td.kind,
+          dxDoc,
+          dyDoc,
+          rotationDeg: tr.rotationDeg,
+          width: rw,
+          height: rh,
+          startScaleX: td.startScaleX,
+          startScaleY: td.startScaleY,
+          shiftLock,
+        })
         updateTransformSession((s) => ({
           ...s,
-          scaleX: td.kind === 'n' || td.kind === 's' ? (shiftLock ? nextSx : s.scaleX) : nextSx,
-          scaleY: td.kind === 'e' || td.kind === 'w' ? (shiftLock ? nextSy : s.scaleY) : nextSy,
+          scaleX: scaled.scaleX,
+          scaleY: scaled.scaleY,
         }))
       }
       return

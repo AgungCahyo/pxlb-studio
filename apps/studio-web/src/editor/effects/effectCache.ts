@@ -57,15 +57,10 @@ export const effectRenderCache = new EffectRenderLruCache()
 export function hashBytesFast(bytes: Uint8Array | Uint8ClampedArray): number {
   let h = 2166136261 >>> 0
   const len = bytes.length
-  const step = len > 65536 ? Math.floor(len / 4096) : 1
   h = (h ^ len) >>> 0
   h = Math.imul(h, 16777619) >>> 0
-  for (let i = 0; i < len; i += step) {
+  for (let i = 0; i < len; i += 1) {
     h = (h ^ (bytes[i] ?? 0)) >>> 0
-    h = Math.imul(h, 16777619) >>> 0
-  }
-  if (step > 1 && len > 0) {
-    h = (h ^ (bytes[len - 1] ?? 0)) >>> 0
     h = Math.imul(h, 16777619) >>> 0
   }
   return h
