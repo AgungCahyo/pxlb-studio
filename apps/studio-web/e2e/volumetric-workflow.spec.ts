@@ -95,6 +95,9 @@ test.describe('Pixel to 3D Two-Workspace Architecture & Multi-View Onion Skin', 
 
     // 2. Enter Pixel to 3D workspace: verify Chickxel-inspired 3-zone layout + non-overlapping bounds
     await page.getByTestId('view-mode-3d').click()
+    if (await page.getByTestId('vol-enable-confirm').isVisible()) {
+      await page.getByTestId('vol-enable-confirm').click()
+    }
     await expect(page.locator('.workspace')).toHaveClass(/view-3d/)
     await expect(page.getByTestId('px3d-canvases-panel')).toBeVisible()
     await expect(page.getByTestId('px3d-minimap')).toBeVisible()
@@ -290,6 +293,9 @@ test.describe('Pixel to 3D Two-Workspace Architecture & Multi-View Onion Skin', 
     expect(await readPixel(page, 6, 5)).toEqual(classicPx)
 
     await page.getByTestId('view-mode-3d').click()
+    if (await page.getByTestId('vol-enable-confirm').isVisible()) {
+      await page.getByTestId('vol-enable-confirm').click()
+    }
     await expect(page.getByTestId('three-preview-stats')).toContainText(/16×16×12/)
     await expect(page.getByTestId('px3d-face-provenance-back')).toHaveText('Drawn')
 
@@ -318,6 +324,9 @@ test.describe('Pixel to 3D Two-Workspace Architecture & Multi-View Onion Skin', 
     await page.getByTestId('editor-mode-trigger').click()
     await expect(page.getByTestId('view-mode-split')).toHaveCount(0)
     await page.getByTestId('view-mode-3d').click()
+    if (await page.getByTestId('vol-enable-confirm').isVisible()) {
+      await page.getByTestId('vol-enable-confirm').click()
+    }
 
     await expect(page.getByTestId('px3d-mobile-submode')).toBeVisible()
     await expect(page.getByTestId('volumetric-face-strip')).toBeVisible()

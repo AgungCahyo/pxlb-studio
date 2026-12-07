@@ -1,18 +1,8 @@
-# PXLB Studio Next
+# PXLB Studio
 
-Monorepo for PXLB Studio Next. Gate 0 is closed as **APPROVED WITH NOTES**. Milestone M1 is executed in sub-milestones and stops for owner review after each one.
+Browser pixel editor. The classic 2D canvas, timeline, tileset workspace, tilemap workspace, and optional six-face volume share one `ProjectDocument`. Production builds keep 3D off unless `NEXT_PUBLIC_PXLB_3D_ENABLED` is set.
 
-## Current status
-
-- **M0:** complete — decision log and baseline.
-- **M1.1:** complete — workspace foundation, strict TypeScript, Vitest, boundary guard.
-- **M1.2:** **APPROVED WITH NOTES** — canonical document model.
-- **M1.3.1:** **APPROVED WITH NOTES** — core pixel operations in `@pxlb/engine`.
-- **M1.3.2:** **APPROVED WITH NOTES** — Indexed8/RGBA8 pixel semantics and explicit transparency policy.
-- **M1.3.3:** **APPROVED WITH NOTES** — region operations, clipping policy, overlap-safe copy, initial benchmark.
-- **M1.3.4:** revised — explicit output transparency contract, policy-aware conversion, corrected benchmark; awaiting owner review.
-- **M1.4–M1.5:** not started. Deferred risk: no project format/fixtures and no storage contracts or recovery.
-- **M2.0:** implemented — first usable editor in `apps/studio-web`; awaiting owner review. See `M2_0_EDITOR.md`. The older roadmap's M2 engine-parity milestone remains unstarted.
+The competitive landscape in `audit/competitive-landscape/` is approved. Phase 1 is in place: clean export pixels, honest labels, a full-document round trip, and CI. Phase 2 connects the workspaces: classic tilemap layers migrate into the tile workspace on open, the six-face volume stays stale until you rebuild it, and export can write a project manifest plus a Tiled map.
 
 ## Commands
 
@@ -20,31 +10,25 @@ Monorepo for PXLB Studio Next. Gate 0 is closed as **APPROVED WITH NOTES**. Mile
 npm run typecheck
 npm run guard:boundaries
 npm test
-npm run bench
-npm run bench:conversion
 npm run check
 npm run dev
 npm run build:web
 npm run test:e2e
 ```
 
-`npm run check` runs typecheck, boundary guard, and unit tests. `npm run bench` runs the region-operation and conversion benchmarks; `npm run bench:conversion` runs only the conversion benchmark. `npm run dev` starts the web editor at `http://127.0.0.1:4173`; `npm run test:e2e` starts that server automatically and runs the Playwright suite against installed Google Chrome.
+`npm run check` runs typecheck, the package boundary script, and Vitest. `npm run dev` serves the editor at `http://127.0.0.1:3000`. `npm run test:e2e` starts that server and runs Playwright against installed Google Chrome.
+
+Pull requests run `.github/workflows/check.yml`: typecheck, boundaries, Vitest, and a focused Playwright set (`tileset-tilemap`, volumetric workflow, the 3D production flag, and the classic brush spec).
 
 ## Packages
 
-- `@pxlb/document` — immutable `ProjectDocument`, frames, layers, cels, palette, IDs, validation, and opaque `PixelBuffer` contract.
-- `@pxlb/engine` — pure pixel operations. M1.3.1 adds safe mutable working buffers and byte operations; M1.3.2 adds Indexed8/RGBA8 pixel semantics and transparency policy; M1.3.3 adds region geometry, read/write/copy/clear, and clipping; M1.3.4 adds explicit Indexed8↔RGBA8 conversion, quantization, and benchmarks.
-- `@pxlb/studio-web` — React editor shell and browser-only adapters for display, PNG export, input, and app-local history. Core packages remain React-free and browser-global-free.
+- `@pxlb/document` — immutable `ProjectDocument`: frames, layers, cels, palette, guides, effects, tile workspace data, and volumetric data.
+- `@pxlb/engine` — pixel buffers and region operations. It does not own documents or React.
+- `@pxlb/volumetric` — six-face projection, voxel reconstruction, and meshing.
+- `@pxlb/studio-web` — the Vite/React editor, file codecs, and browser storage.
 
-The engine never mutates an immutable project snapshot. A `WorkingPixelBuffer` is a separate mutable object with a private typed array; `commit()` creates a detached immutable `PixelBuffer`. Regions use integer top-left coordinates over half-open rectangles. Every region API requires an explicit `reject` or `clip` policy. Conversion results are detached buffers. Indexed8→RGBA8 requires an explicit `IndexedTransparencyPolicy`. RGBA8→Indexed8 requires both an explicit lossy quantization policy and an explicit output `transparencyPolicy`; the result carries that policy so callers must resolve or install it with the matching layer context. `empty-index-0` preserves transparent pixels as index `0`; `paper-index-0` treats index `0` as opaque Paper and rejects transparent or partial-alpha input instead of silently making it opaque. RGBA8 transparency is carried only by the alpha byte.
+The engine never mutates an immutable project snapshot. A `WorkingPixelBuffer` is a separate mutable object. `commit()` creates a detached immutable `PixelBuffer`.
 
-## Boundaries
+## What the editor saves
 
-- Core packages do not import React, Next.js, Supabase, Google SDK, OAuth tokens, `@/lib/site`, or browser globals such as `window`/`document`.
-- The boundary guard scans every registered core package and rejects browser globals.
-- No OAuth, Google Drive, timeline, advanced selection/transform tools, or document-model change is implemented in M2.0. Conversion is explicit and opt-in; there is no silent representation change.
-- M2.0 UI, input handling, compositing, PNG encoding, and 32-step snapshot history are app-local adapters in `@pxlb/studio-web`; there is no history/tools/input/formats core package yet. See `M2_0_EDITOR.md` for the full limitation list.
-- `The Commons` remains unchanged.
-
-Architecture details are in `SYSTEM_ARCHITECTURE.md`, final decisions in `DECISION_LOG.md`, and the baseline in `M0_BASELINE.md`.
-# pxlb-studio
+IndexedDB holds the gallery. JSON (`.pxlb.json`) and `.px` are the project files. Publish sends a PNG of the active frame with effects and without onion skin. The on-canvas preview can still show onion skin. Sprite-sheet JSON labeled for Unity or Godot is a PXLB layout, not a native engine resource.

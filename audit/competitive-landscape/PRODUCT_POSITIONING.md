@@ -1,7 +1,7 @@
 # Product positioning
 
 **Audit date:** 7 December 2026  
-**Decision this file recommends:** aim at position B, and refuse to use that name in public until Phase 1 and Phase 2 of the roadmap are true. Position A is a weaker business. Position C is a later product that this repository does not contain.
+**Owner status:** APPROVED, 7 December 2026. Position B is the internal target. The public claim stays narrower until Phase 1 and Phase 2 are true. This approval does not authorize implementation.
 
 ## The sentence under test
 

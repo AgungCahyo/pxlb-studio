@@ -1,6 +1,7 @@
 # PXLB Studio capability audit
 
 **Audit date:** 7 December 2026  
+**Owner status:** APPROVED, 7 December 2026, as the evidence base for the landscape pack. This approval does not authorize implementation.  
 **Repository:** `studio-engine-pxlb` (this workspace)  
 **Method:** Read current TypeScript, tests, environment files, and in-app copy. Prior markdown audits and the 314-row feature tracker were treated as claims. Several of those claims are now false. The test suite and Playwright suite were **not executed** in this audit. “VERIFIED” here means the implementation and a dedicated test were both read.
 

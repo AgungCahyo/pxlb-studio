@@ -176,7 +176,7 @@ export const USER_GUIDE_EN: UserGuideLocalizedContent = {
     {
       heading: 'Tilemaps & Tilesets Studio',
       location: 'Timeline Panel (Add/Convert Tilemap) · Additional tools → Tileset Panel',
-      body: 'Build retro game levels, autotile sets, and RPG maps with live tile deduplication, multi-tile brushes, and engine-ready exports.',
+      body: 'Slice a spritesheet into tiles, paint map placements, flip or rotate a placed tile, and export a PNG plus PXLB JSON.',
       items: [
         'Tileset Editing: Rearrange slots (Insert/Remove gap, Swap, Reorder), duplicate or add empty tiles, resize grid columns, pick tiles from canvas, flood-fill tile regions, or erase tiles directly on Tilemap layers.',
         'Multi-Tile Brushes: Select multiple tiles in the Tileset Panel and stamp them onto the map using In-Order or Random placement variation.',
@@ -187,7 +187,7 @@ export const USER_GUIDE_EN: UserGuideLocalizedContent = {
         'Create a Tilemap layer (or convert an existing pixel layer to Tilemap from the layer menu) and open the Tileset Panel.',
         'Paint recurring brick, grass, and water tiles on the map—updating a tile updates every map cell referencing that tile index.',
         'Shift-select multiple grass variants in the Tileset Panel, switch placement to Random, and brush varied terrain across your map.',
-        'Before exporting for your game engine, run Deduplicate / Remove Duplicates to shrink the tileset and export .pxts or scaled PNG + JSON.',
+        'Before sharing the map, run Deduplicate / Remove Duplicates to shrink the tileset, then export a PNG sheet and PXLB JSON.',
       ],
       tip: 'The base layer cannot be converted into a Tilemap layer; keep a solid sky/paper color on Base and place Tilemaps on upper layers.',
     },

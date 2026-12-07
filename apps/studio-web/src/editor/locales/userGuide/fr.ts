@@ -176,7 +176,7 @@ export const USER_GUIDE_FR: UserGuideLocalizedContent = {
     {
       heading: 'Studio Tilemaps & Tilesets',
       location: 'Timeline (Ajouter/Convertir Tilemap) · Outils supplémentaires → Panneau Tileset',
-      body: 'Construisez niveaux rétro, autotiles et cartes RPG avec déduplication instantanée, pinceaux multi-tuiles et export moteur.',
+      body: 'Découpez une feuille en tuiles, peignez des placements, retournez ou faites pivoter une tuile posée, puis exportez un PNG et un JSON PXLB.',
       items: [
         'Édition du Tileset : Réorganisez les emplacements (Insérer/Supprimer espace, Échanger, Réordonner), dupliquez ou ajoutez des tuiles vides, redimensionnez les colonnes, prélevez des tuiles sur le canevas, remplissez ou gommez sur la carte.',
         'Pinceaux multi-tuiles : Sélectionnez plusieurs tuiles et peignez-les sur la carte en mode Ordonné ou Aléatoire.',

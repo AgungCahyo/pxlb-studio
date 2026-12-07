@@ -1,7 +1,7 @@
 # Development roadmap
 
 **Audit date:** 7 December 2026  
-**Status of this file:** recommendations. Nothing here is a committed requirement, and nothing here was implemented.
+**Owner status:** APPROVED, 7 December 2026. Phase 1 and Phase 2 are the accepted sequence. Phase 2 implementation started 7 December 2026.
 
 The phases follow the gap analysis. Items that already exist are marked so they are not rebuilt. The classic 2D stroke path, timeline, and `2d` view stay. New workspaces keep committing `ProjectDocument` values. They do not grow a second editor.
 

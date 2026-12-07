@@ -1043,6 +1043,12 @@ class LeWriter {
     this.pos += 4
   }
 
+  i32(v: number): void {
+    this.ensure(4)
+    this.view.setInt32(this.pos, v | 0, true)
+    this.pos += 4
+  }
+
   zeros(n: number): void {
     this.ensure(n)
     this.buf.fill(0, this.pos, this.pos + n)
@@ -1162,6 +1168,24 @@ export function encodeAsepriteBytes(doc: ProjectDocument): Uint8Array {
           tw.str(tag.label)
         }
         chunks.push(makeAseChunk(0x2018, tw.toUint8Array()))
+      }
+
+      const slices = doc.slices ?? []
+      if (slices.length > 0) {
+        const sw = new LeWriter(512)
+        sw.u32(slices.length)
+        for (const slice of slices) {
+          sw.u32(1)
+          sw.u32(0)
+          sw.u32(0)
+          sw.str(slice.name)
+          sw.u32(0)
+          sw.i32(slice.x)
+          sw.i32(slice.y)
+          sw.u32(slice.width)
+          sw.u32(slice.height)
+        }
+        chunks.push(makeAseChunk(0x2022, sw.toUint8Array()))
       }
     }
 
@@ -1294,7 +1318,11 @@ export function decodeAsepritePalette(bytes: Uint8Array): string[] {
   return colors.slice(0, 256)
 }
 
-export function decodeAsepriteDocument(bytes: Uint8Array, titleHint = 'Imported Aseprite'): ProjectDocument {
+export function decodeAsepriteDocument(
+  bytes: Uint8Array,
+  titleHint = 'Imported Aseprite',
+  warnings?: string[],
+): ProjectDocument {
   if (bytes.length < 128) throw new Error('Invalid .aseprite file: too short')
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   if (v.getUint16(4, true) !== 0xa5e0) throw new Error('Invalid .aseprite magic header')
@@ -1330,6 +1358,7 @@ export function decodeAsepriteDocument(bytes: Uint8Array, titleHint = 'Imported 
   const aseLayers: ParsedAseLayer[] = []
   const aseFrames: { id: string; durationMs: number }[] = []
   const aseTags: FrameTag[] = []
+  const aseSlices: NonNullable<ProjectDocument['slices']>[number][] = []
 
   interface ParsedAseCel {
     layerIndex: number
@@ -1447,6 +1476,40 @@ export function decodeAsepriteDocument(bytes: Uint8Array, titleHint = 'Imported 
             rawPixels,
           })
         }
+      } else if (cType === 0x2022 && b + 4 <= cEnd) {
+        const sliceCount = v.getUint32(b, true)
+        let sPos = b + 4
+        for (let s = 0; s < sliceCount && sPos + 14 <= cEnd; s += 1) {
+          const keyCount = v.getUint32(sPos, true)
+          sPos += 4
+          sPos += 4
+          sPos += 4
+          if (sPos + 2 > cEnd) break
+          const nameLen = v.getUint16(sPos, true)
+          sPos += 2
+          const name = dec.decode(bytes.subarray(sPos, Math.min(cEnd, sPos + nameLen)))
+          sPos += nameLen
+          if (keyCount < 1 || sPos + 16 > cEnd) continue
+          sPos += 4
+          const x = v.getInt32(sPos, true)
+          sPos += 4
+          const y = v.getInt32(sPos, true)
+          sPos += 4
+          const widthPx = v.getUint32(sPos, true)
+          sPos += 4
+          const heightPx = v.getUint32(sPos, true)
+          sPos += 4
+          aseSlices.push({
+            id: makeFmtId('slice'),
+            name: name || `Slice ${aseSlices.length + 1}`,
+            x,
+            y,
+            width: widthPx,
+            height: heightPx,
+          })
+        }
+      } else if (cType === 0x2023) {
+        warnings?.push('Aseprite tilemap chunks were skipped. Tile placements are not imported.')
       }
       cPos += Math.max(6, cSize)
     }
@@ -1649,6 +1712,7 @@ export function decodeAsepriteDocument(bytes: Uint8Array, titleHint = 'Imported 
     guides: [],
     symmetry: { x: false, y: false, axes: [] },
     textObjects: {},
+    ...(aseSlices.length > 0 ? { slices: aseSlices } : {}),
   }
   assertValidDocument(doc)
   return doc

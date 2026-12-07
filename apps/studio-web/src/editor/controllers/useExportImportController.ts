@@ -44,6 +44,7 @@ import {
 } from '../export'
 import { quantizeRgbaIntoCel } from '../imageDrop'
 import { deserializeDocument, serializeDocument } from '../persistence'
+import { buildProjectExportManifest, buildTiledMapJson } from '../projectExport'
 import { decodeTimelapse, encodeTimelapse, timelapseStatus, type TimelapseFrame } from '../pxtl'
 import { flushTimelapseQueue, loadTimelapseRecord } from '../timelapseStorage'
 import { encodeTimelapseVideo } from '../timelapseVideo'
@@ -539,6 +540,22 @@ export function useExportImportController({
     }
   }
 
+  function handleExportProjectPackage(): void {
+    const manifest = buildProjectExportManifest(documentModel)
+    downloadBlob(
+      new Blob([JSON.stringify(manifest, null, 2)], { type: 'application/json' }),
+      exportFilename(documentModel.meta.title, 'export.json'),
+    )
+    const tiled = buildTiledMapJson(documentModel)
+    if (tiled !== null) {
+      downloadBlob(
+        new Blob([tiled], { type: 'application/json' }),
+        exportFilename(documentModel.meta.title, 'tmj'),
+      )
+    }
+    notify('Exported the project manifest. A Tiled map is included when this project has a tilemap.')
+  }
+
   return {
     handleExport,
     handleExportScaledPng,
@@ -548,6 +565,7 @@ export function useExportImportController({
     handleExportGlb,
     handleImportSpriteSheet,
     handleExportProjectJson,
+    handleExportProjectPackage,
     handleExportPxtl,
     handleExportTimelapseVideo,
     handleImportPxtlBytes,

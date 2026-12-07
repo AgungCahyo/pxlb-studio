@@ -12,7 +12,7 @@ export const TILEMAP_EN = {
   'tsw.tab.inspector': 'Inspector',
   'tsw.tilesetsTitle': 'Tilesets',
   'tsw.uploadSheet': 'Import Image',
-  'tsw.fromCanvas': 'From 2D',
+  'tsw.fromCanvas': 'From 2D (baked copy)',
   'tsw.newEmptyTileset': 'Empty Set',
   'tsw.renameTileset': 'Rename tileset',
   'tsw.deleteTileset': 'Delete tileset',

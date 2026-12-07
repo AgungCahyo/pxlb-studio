@@ -78,6 +78,9 @@ test('after: six-view asymmetric projection, visual readability, isolation & des
 
   await create16x16TransparentRgbaProject(page)
   await page.getByTestId('view-mode-3d').click()
+  if (await page.getByTestId('vol-enable-confirm').isVisible()) {
+    await page.getByTestId('vol-enable-confirm').click()
+  }
   await expect(page.getByTestId('px3d-canvases-panel')).toBeVisible()
   await expect(page.getByTestId('three-preview-pane')).toBeVisible()
 
@@ -234,6 +237,9 @@ test('mobile 390x844: Onion Skin visual clarity & accessible controls', async ({
   // Switch into Pixel to 3D on mobile first, then draw circle on Front in Draw Surface submode
   await page.getByTestId('editor-mode-trigger').click()
   await page.getByTestId('view-mode-3d').click()
+  if (await page.getByTestId('vol-enable-confirm').isVisible()) {
+    await page.getByTestId('vol-enable-confirm').click()
+  }
   await expect(page.getByTestId('volumetric-face-strip')).toBeVisible()
 
   await page.getByTestId('mobile-tab-colors').click()

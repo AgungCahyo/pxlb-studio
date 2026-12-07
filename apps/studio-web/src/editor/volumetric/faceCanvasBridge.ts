@@ -538,6 +538,47 @@ export function defaultDepthForDocument(doc: ProjectDocument): number {
  * 2D layers or frames. Seeds the `front (+Z)` face from the active frame foreground
  * artwork (excluding untouched paper base layers) and runs initial 3D reconstruction.
  */
+export function noteClassicCanvasEdit(
+  previous: ProjectDocument,
+  next: ProjectDocument,
+  now = new Date().toISOString(),
+): ProjectDocument {
+  const volume = next.volumetric
+  const previousVolume = previous.volumetric
+  if (volume === undefined || previousVolume === undefined) return next
+  if (previousVolume.sync.sourceDigest !== volume.sync.sourceDigest) return next
+  if (!classicCelBytesChanged(previous, next)) return next
+  return {
+    ...next,
+    volumetric: {
+      ...volume,
+      sync: {
+        ...volume.sync,
+        status: volume.sync.hasManual3DEdits ? 'diverged' : '2d-ahead',
+        last2DEditAt: now,
+      },
+    },
+  }
+}
+
+function classicCelBytesChanged(previous: ProjectDocument, next: ProjectDocument): boolean {
+  const previousCels = Object.values(previous.cels)
+  const nextCels = Object.values(next.cels)
+  if (previousCels.length !== nextCels.length) return true
+  const nextById = new Map(nextCels.map((cel) => [cel.id, cel]))
+  for (const cel of previousCels) {
+    const other = nextById.get(cel.id)
+    if (other === undefined) return true
+    if (other.buffer.data.toUint8Array().length !== cel.buffer.data.toUint8Array().length) return true
+    const left = cel.buffer.data.toUint8Array()
+    const right = other.buffer.data.toUint8Array()
+    for (let i = 0; i < left.length; i += 1) {
+      if (left[i] !== right[i]) return true
+    }
+  }
+  return false
+}
+
 export function enableVolumetricModeOnDocument(
   doc: ProjectDocument,
   depth?: number,

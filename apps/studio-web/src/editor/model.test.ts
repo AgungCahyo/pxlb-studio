@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { addFrame, addFrameTag, findCel, removeLayer, reorderFrame, setActiveFrame, setCelBuffer, setCelZIndexOverride, setLayerClippingMask, setLayerCroppingMask, setLayerLocked, setLayerMetadata, setLayerOpacity, setLayerVisibility, validateDocument } from '@pxlb/document'
-import { commitWorkingBuffer, createWorkingFromImmutable, immutableReadPaletteIndex, readRgbaPixel } from '@pxlb/engine'
+import { addFrame, addFrameTag, createDocument, createDocumentEffect, findCel, removeLayer, reorderFrame, setActiveFrame, setCelBuffer, setCelZIndexOverride, setDocumentEffects, setLayerClippingMask, setLayerCroppingMask, setLayerLocked, setLayerMetadata, setLayerOpacity, setLayerVisibility, validateDocument } from '@pxlb/document'
+import { commitWorkingBuffer, createWorkingFromImmutable, immutableReadPaletteIndex, readRgbaPixel, writeRgbaPixel } from '@pxlb/engine'
 import { commitHistory, createHistory, redoHistory, undoHistory } from './history'
 import { cropRgba } from './export'
 import { decodePxBinary, encodePxBinary } from './pxFormat'
@@ -24,6 +24,7 @@ import {
   clientToDocumentPixel,
   colorToHex,
   combineEditorSelections,
+  buildExportComposite,
   compositeDocument,
   compositeWithOnionSkin,
   computeAnchoredZoomPan,
@@ -406,6 +407,39 @@ describe('Pixquare studio engine capabilities', () => {
     })
     const ghostPx = pixelAt(withOnion, 8, 2, 2)
     expect(ghostPx).not.toEqual({ r: 255, g: 255, b: 255, a: 255 })
+
+    const frame2Cel = findCel(cleanFrame2, snap.activeLayerId, frame2Id)!
+    const celBytesBefore = frame2Cel.buffer.data.toUint8Array().slice()
+    const exported = buildExportComposite(cleanFrame2)
+    expect(exported).toEqual(withoutOnion)
+    expect(exported).not.toEqual(withOnion)
+    expect(frame2Cel.buffer.data.toUint8Array()).toEqual(celBytesBefore)
+  })
+
+  it('includes enabled effects in the export composite and leaves them out when disabled', () => {
+    let doc = createDocument({ width: 8, height: 8, colorMode: 'rgba8' })
+    const layerId = doc.rootLayerIds[0]!
+    const cel = findCel(doc, layerId, doc.activeFrameId)!
+    const working = createWorkingFromImmutable(cel.buffer)
+    writeRgbaPixel(working, 2 * 8 + 2, { r: 220, g: 30, b: 30, a: 255 })
+    doc = setCelBuffer(doc, cel.id, commitWorkingBuffer(working))
+    const effect = createDocumentEffect('drop-shadow', {
+      id: 'shadow_export',
+      params: { color: '#101424', angle: 135, distance: 2, blur: 0, opacity: 100 },
+    })
+    const withFx = setDocumentEffects(doc, [effect])
+    const celBefore = findCel(withFx, layerId, withFx.activeFrameId)!.buffer.data.toUint8Array().slice()
+    const clean = compositeDocument(withFx)
+    const exported = buildExportComposite(withFx, [], null, { forceCpu: true })
+    expect(exported).not.toEqual(clean)
+    expect(findCel(withFx, layerId, withFx.activeFrameId)!.buffer.data.toUint8Array()).toEqual(
+      celBefore,
+    )
+
+    const disabled = setDocumentEffects(withFx, [{ ...withFx.effects![0]!, enabled: false }])
+    expect(buildExportComposite(disabled, [], null, { forceCpu: true })).toEqual(
+      compositeDocument(disabled),
+    )
   })
 
   it('composites real Pixquare blend modes and merges layers down cleanly', () => {

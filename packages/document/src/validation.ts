@@ -614,6 +614,24 @@ export function validateDocument(doc: ProjectDocument): ValidationIssue[] {
     }
   })
 
+  const sliceIds = new Set<Id>()
+  doc.slices?.forEach((slice, sliceIndex) => {
+    if (sliceIds.has(slice.id)) {
+      issues.push(issue('SLICE_DUPLICATE', `slices[${sliceIndex}]`, 'Duplicate slice id'))
+    }
+    sliceIds.add(slice.id)
+    if (
+      !isFiniteNumber(slice.x) ||
+      !isFiniteNumber(slice.y) ||
+      !isFiniteNumber(slice.width) ||
+      !isFiniteNumber(slice.height) ||
+      slice.width < 1 ||
+      slice.height < 1
+    ) {
+      issues.push(issue('SLICE_BOUNDS', `slices[${sliceIndex}]`, 'Slice bounds are invalid'))
+    }
+  })
+
   doc.symmetry.axes.forEach((axis, axisIndex) => {
     if (!isFiniteNumber(axis) || axis < 0) {
       issues.push(issue('SYMMETRY_AXIS', `symmetry.axes[${axisIndex}]`, 'Symmetry axis is invalid'))

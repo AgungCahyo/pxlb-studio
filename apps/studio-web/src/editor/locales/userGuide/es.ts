@@ -176,7 +176,7 @@ export const USER_GUIDE_ES: UserGuideLocalizedContent = {
     {
       heading: 'Estudio de Tilemaps y Tilesets',
       location: 'Línea de tiempo (Añadir/Convertir Tilemap) · Herramientas adicionales → Panel de Tileset',
-      body: 'Diseña niveles retro, autotiles y mapas RPG con eliminación de duplicados en vivo, pinceles multitile y exportación lista para motores.',
+      body: 'Corta una hoja en tiles, pinta colocaciones en el mapa, voltea o rota un tile colocado, y exporta un PNG más JSON de PXLB.',
       items: [
         'Edición de Tileset: Organiza huecos (Insertar/Quitar espacio, Intercambiar, Reordenar), duplica o añade tiles vacíos, ajusta columnas de cuadrícula, recoge tiles del lienzo, rellena regiones o borra directamente sobre la capa Tilemap.',
         'Pinceles multitile: Selecciona varios tiles en el panel y píntalos en modo En orden o Aleatorio sobre el mapa.',

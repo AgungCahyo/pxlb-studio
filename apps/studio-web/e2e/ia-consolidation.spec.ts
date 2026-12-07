@@ -167,6 +167,9 @@ test.describe('Studio-Wide IA Consolidation & Responsive Verification', () => {
     await page.getByTestId('editor-mode-trigger').click()
     if ((await page.getByTestId('view-mode-3d').count()) > 0) {
       await page.getByTestId('view-mode-3d').click()
+      if (await page.getByTestId('vol-enable-confirm').isVisible()) {
+        await page.getByTestId('vol-enable-confirm').click()
+      }
       await expect(page.getByTestId('px3d-mobile-submode')).toBeVisible()
       await expect(page.getByTestId('volumetric-face-strip')).toBeVisible()
       await page.getByTestId('px3d-mobile-submode-3d').click()

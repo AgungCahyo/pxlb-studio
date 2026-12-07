@@ -1,6 +1,7 @@
 # Executive summary
 
 **Audit date:** 7 December 2026  
+**Owner status:** APPROVED, 7 December 2026. The findings, internal position B, and the Phase 1–2 sequence are the working decision. This approval does not authorize implementation.  
 **Repository reviewed:** `studio-engine-pxlb`  
 **Market sources:** official docs, changelogs, and vendor pages for Aseprite, LibreSprite, Pixelorama, Manabit, Pixel Composer, Pixquare, Resprite, Pyxel Edit, Pro Motion NG, PixelOver, Novaboard, and Bitstitch. No competitor was installed. The PXLB test suite was not executed. Details and citations are in the six companion files in this folder.
 

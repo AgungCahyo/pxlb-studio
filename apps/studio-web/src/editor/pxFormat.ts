@@ -1311,11 +1311,17 @@ export function encodePxBinary(doc: ProjectDocument): Uint8Array {
   const hasGuides = doc.guides.length > 0
   const hasTextObjects = Object.keys(doc.textObjects).length > 0
   const hasThreeD = doc.threeD !== undefined
-  if (hasGuides || hasTextObjects || hasThreeD) {
+  const celIds = Object.values(doc.cels).map((cel) => ({
+    layerId: cel.layerId,
+    frameId: cel.frameId,
+    id: cel.id,
+  }))
+  if (hasGuides || hasTextObjects || hasThreeD || celIds.length > 0) {
     const exPayload = {
       ...(hasGuides ? { guides: doc.guides } : {}),
       ...(hasTextObjects ? { textObjects: doc.textObjects } : {}),
       ...(hasThreeD ? { threeD: doc.threeD } : {}),
+      ...(celIds.length > 0 ? { celIds } : {}),
     }
     const exBytes = textEncoder.encode(JSON.stringify(exPayload))
     w.writeBytes(textEncoder.encode('PXEX'))
@@ -1837,6 +1843,7 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
   let parsedStats: ArtworkStats | undefined
   let parsedEffects: DocumentEffect[] | undefined
   let parsedGuides: Guide[] = []
+  const parsedCelIds = new Map<string, Id>()
   let parsedTextObjects: Record<Id, TextObject> = {}
   let parsedThreeD: Project3DSettings | undefined
   let parsedVolumetricBytes: Uint8Array | undefined
@@ -1975,6 +1982,7 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
                 guides?: Guide[]
                 textObjects?: Record<Id, TextObject>
                 threeD?: unknown
+                celIds?: Array<{ layerId?: string; frameId?: string; id?: string }>
               }
               if (Array.isArray(parsedEx.guides)) {
                 parsedGuides = parsedEx.guides.filter(
@@ -1991,6 +1999,19 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
               }
               if (parsedEx.threeD !== undefined) {
                 parsedThreeD = normalizeProject3DSettings(parsedEx.threeD)
+              }
+              if (Array.isArray(parsedEx.celIds)) {
+                for (const entry of parsedEx.celIds) {
+                  if (
+                    entry &&
+                    typeof entry.layerId === 'string' &&
+                    typeof entry.frameId === 'string' &&
+                    typeof entry.id === 'string' &&
+                    entry.id.length > 0
+                  ) {
+                    parsedCelIds.set(`${entry.layerId}\0${entry.frameId}`, entry.id)
+                  }
+                }
               }
             } catch {
               // Ignore malformed extension
@@ -2135,10 +2156,21 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
   }
 
   const seenContentCelId = new Map<string, Id>()
+  const usedCelIds = new Set<Id>()
+  const celIdFor = (layerId: Id, frameId: Id): Id => {
+    const stored = parsedCelIds.get(`${layerId}\0${frameId}`)
+    if (stored !== undefined && !usedCelIds.has(stored)) {
+      usedCelIds.add(stored)
+      return stored
+    }
+    const minted = makeId('cel')
+    usedCelIds.add(minted)
+    return minted
+  }
   const buildLayerCels = (pl: ParsedPxLayer) => {
     frames.forEach((frame, fIdx) => {
       const pf = pl.frames[fIdx]
-      const celId = makeId('cel')
+      const celId = celIdFor(pl.id, frame.id)
       const contentKey = pf?.contentId ?? ''
       const linkedFrom = contentKey && seenContentCelId.has(contentKey)
         ? seenContentCelId.get(contentKey)!

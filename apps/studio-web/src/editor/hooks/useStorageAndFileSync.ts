@@ -118,6 +118,7 @@ import {
   encodeAsepriteBytes,
   encodePsdBytes,
 } from '../formats'
+import { migrateClassicTilemapLayers } from '../tilemap/tilemapEngine'
 import {
   EMPTY_TIMELAPSE_STATS,
   clearAllTimelapseRecordings,
@@ -1638,10 +1639,11 @@ export function useStorageAndFileSync({
       notify(translateActive('msg.couldNotLoadProject'))
       return
     }
-    const fallbackLayer = doc.rootLayerIds[doc.rootLayerIds.length - 1] ?? doc.rootLayerIds[0]
+    const opened = migrateClassicTilemapLayers(doc)
+    const fallbackLayer = opened.rootLayerIds[opened.rootLayerIds.length - 1] ?? opened.rootLayerIds[0]
     if (fallbackLayer === undefined) return
     externalSourceFormatRef.current = null
-    setHistory(createHistory({ document: doc, activeLayerId: fallbackLayer }))
+    setHistory(createHistory({ document: opened, activeLayerId: fallbackLayer }))
     setLastSavedSignature(`${doc.id}:0:${commitRevision}`)
     saveActiveDraftSession({
       projectId: doc.id,
@@ -1744,12 +1746,15 @@ export function useStorageAndFileSync({
       const titleHint = fileName.replace(/\.[^.]+$/, '') || 'Imported'
       const isAse = lower.endsWith('.ase') || lower.endsWith('.aseprite')
       const isPsd = lower.endsWith('.psd')
+      const warnings: string[] = []
       const doc = isAse
-        ? decodeAsepriteDocument(bytes, titleHint)
+        ? decodeAsepriteDocument(bytes, titleHint, warnings)
         : isPsd
           ? decodePsdDocument(bytes, titleHint)
           : decodePxBinary(bytes, fileName)
-      handleOpenLoadedDocument(doc, fileName, {
+      if (warnings.length > 0) notify(warnings[0]!)
+      const opened = isAse || isPsd ? doc : migrateClassicTilemapLayers(doc)
+      handleOpenLoadedDocument(opened, fileName, {
         externalSourceFormat: isAse ? 'aseprite' : isPsd ? 'psd' : null,
       })
     } catch (error) {

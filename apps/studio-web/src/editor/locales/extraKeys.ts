@@ -1070,7 +1070,7 @@ export const EXTRA_EN = {
   'three.roleOffsetLabel': 'Z Offset',
   'three.roleScaleLabel': 'Thickness',
   'export.threeD.animated': 'Export All Frames as Animated .glb ({count} frames)',
-  'three.workflowLabel': 'Workflow',
+  'three.workflowLabel': 'Extrusion mesh',
   'three.workflow.object': 'Object',
   'three.workflow.character': 'Character',
   'three.baseStyleLabel': 'Base Style',

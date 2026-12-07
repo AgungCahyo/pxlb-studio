@@ -133,6 +133,9 @@ test.describe('Adaptive Workspace & Panel Management', () => {
       return
     }
     await page.getByTestId('view-mode-3d').click()
+    if (await page.getByTestId('vol-enable-confirm').isVisible()) {
+      await page.getByTestId('vol-enable-confirm').click()
+    }
     await expect(page.getByTestId('three-preview-pane')).toBeVisible()
     await expect(page.getByTestId('px3d-canvases-panel')).toBeVisible()
     await expect(page.getByTestId('px3d-contextual-bar')).toBeVisible()
@@ -183,6 +186,9 @@ test.describe('Adaptive Workspace & Panel Management', () => {
     )
 
     await page.getByTestId('view-mode-3d').click()
+    if (await page.getByTestId('vol-enable-confirm').isVisible()) {
+      await page.getByTestId('vol-enable-confirm').click()
+    }
     await expect(page.getByTestId('reference-window')).toBeVisible()
 
     // Switch to another project via gallery -> workspace layout preferences stay per profile (still in 3D, then 2D)
@@ -203,6 +209,9 @@ test.describe('Adaptive Workspace & Panel Management', () => {
 
     // Reset 3D Layout -> resets ONLY 3D, leaving 2D custom order intact
     await page.getByTestId('view-mode-3d').click()
+    if (await page.getByTestId('vol-enable-confirm').isVisible()) {
+      await page.getByTestId('vol-enable-confirm').click()
+    }
     await page.getByTestId('workspace-panels-btn').click()
     await expect(page.getByTestId('workspace-reset-profile')).toContainText('Reset 3D Layout')
     await page.getByTestId('workspace-reset-profile').click()

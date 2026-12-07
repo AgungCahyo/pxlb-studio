@@ -64,6 +64,15 @@ export interface ReferenceLayerConfig {
   readonly flipY?: boolean
 }
 
+export interface SpriteSlice {
+  readonly id: Id
+  readonly name: string
+  readonly x: number
+  readonly y: number
+  readonly width: number
+  readonly height: number
+}
+
 export interface ProjectMeta {
   readonly title: string
   readonly createdAt: string
@@ -391,4 +400,5 @@ export interface ProjectDocument {
   readonly effects?: readonly DocumentEffect[]
   readonly volumetric?: VolumetricProjectData
   readonly tilemap?: TilemapProjectData
+  readonly slices?: readonly SpriteSlice[]
 }

@@ -176,7 +176,7 @@ export const USER_GUIDE_PT: UserGuideLocalizedContent = {
     {
       heading: 'Estúdio de Tilemaps e Tilesets',
       location: 'Painel Linha do tempo (Adicionar/Converter Tilemap) · Ferramentas adicionais → Painel de Tileset',
-      body: 'Construa fases retrô, conjuntos de autotiles e mapas de RPG com remoção automática de duplicatas, pincéis multi-tile e exportações prontas para motores de jogo.',
+      body: 'Fatie uma folha em tiles, pinte posicionamentos, espelhe ou gire um tile colocado e exporte um PNG mais JSON PXLB.',
       items: [
         'Edição de Tileset: Reorganize posições (Inserir/Remover espaço, Trocar, Reordenar), duplique ou adicione tiles vazios, mude colunas da grade, capture tiles da tela, preencha regiões ou apague tiles diretamente em camadas Tilemap.',
         'Pincéis Multi-Tile: Selecione vários tiles no Painel de Tileset e aplique no mapa em Ordem sequencial ou variação Aleatória.',

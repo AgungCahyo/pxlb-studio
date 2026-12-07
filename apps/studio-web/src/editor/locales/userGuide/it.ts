@@ -176,7 +176,7 @@ export const USER_GUIDE_IT: UserGuideLocalizedContent = {
     {
       heading: 'Studio Tilemap e Tileset',
       location: 'Pannello Timeline (Aggiungi/Converti Tilemap) · Altri strumenti → Pannello Tileset',
-      body: 'Crea livelli di gioco rétro, set di tile e mappe RPG con deduplicazione istantanea dei tile, pennelli multi-tile ed esportazioni pronte per il motore.',
+      body: 'Ritaglia un foglio in tile, dipingi i posizionamenti, capovolgi o ruota un tile posato, ed esporta un PNG più JSON PXLB.',
       items: [
         'Modifica Tileset: riordina slot (Inserisci/Rimuovi spazio, Scambia, Riordina), duplica o aggiungi tile vuoti, ridimensiona colonne della griglia, preleva tile dalla tela, riempi aree di tile o cancella tile sui livelli Tilemap.',
         'Pennelli multi-tile: seleziona più tile nel Pannello Tileset e applicali sulla mappa con variazione In ordine o Casuale.',

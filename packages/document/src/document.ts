@@ -1091,6 +1091,20 @@ export function setLayerTilesetId(
   return finalize(next)
 }
 
+export function retireClassicTilemapLayer(doc: ProjectDocument, layerId: Id): ProjectDocument {
+  const layer = requireLayer(doc, layerId)
+  if (layer.kind !== 'tilemap') return doc
+  const next = cloneShell(doc)
+  const { tilemapConfig: _config, tilesetId: _tilesetId, ...rest } = layer
+  next.layers[layerId] = { ...rest, kind: 'raster' }
+  for (const cel of Object.values(next.cels)) {
+    if (cel.layerId !== layerId || cel.tilemapContent === undefined) continue
+    const { tilemapContent: _content, ...celRest } = cel
+    next.cels[cel.id] = celRest
+  }
+  return finalize(next)
+}
+
 export function setCelTilemapContent(
   doc: ProjectDocument,
   celId: Id,

@@ -182,6 +182,9 @@ test.describe('NEXT_PUBLIC_PXLB_3D_ENABLED production/dev visibility', () => {
       await expect(page.getByTestId('view-mode-split')).toHaveCount(0)
 
       await page.getByTestId('view-mode-3d').click()
+      if (await page.getByTestId('vol-enable-confirm').isVisible()) {
+        await page.getByTestId('vol-enable-confirm').click()
+      }
       await expect(page.locator('.three-preview-pane')).toBeVisible()
       await expect(page.getByTestId('px3d-canvases-panel')).toBeVisible()
       await page.getByTestId('view-mode-2d').click()

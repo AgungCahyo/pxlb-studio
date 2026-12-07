@@ -64,7 +64,11 @@ import {
   type WorkingPixelBuffer,
 } from '@pxlb/engine'
 
-import { applyLayerScopedEffects } from './effects/applyEffectStack'
+import {
+  applyDocumentEffectStack,
+  applyLayerScopedEffects,
+  hasActiveDocumentEffects,
+} from './effects/applyEffectStack'
 
 export type ToolId =
   | 'move'
@@ -1736,6 +1740,33 @@ export function compositeWithOnionSkin(
   }
 
   return output
+}
+
+/**
+ * Pixels for publish, gallery thumbnails, and flattened export.
+ * The on-canvas preview may include onion skin. This buffer never does.
+ * Enabled document effects and legacy post effects are applied. Cel bytes are not written.
+ */
+export function buildExportComposite(
+  document: ProjectDocument,
+  legacyPostProcessing: Parameters<typeof hasActiveDocumentEffects>[1] = [],
+  selectionMask: Uint8Array | null = null,
+  applyOptions: { readonly forceCpu?: boolean } = {},
+): Uint8ClampedArray {
+  const clean = compositeDocument(document, document.activeFrameId)
+  if (!hasActiveDocumentEffects(document, legacyPostProcessing)) return clean
+  return applyDocumentEffectStack(
+    clean,
+    document.canvas.width,
+    document.canvas.height,
+    document,
+    legacyPostProcessing,
+    {
+      selectionMask,
+      quality: 'full',
+      ...applyOptions,
+    },
+  )
 }
 
 export interface StrokeCompositor {

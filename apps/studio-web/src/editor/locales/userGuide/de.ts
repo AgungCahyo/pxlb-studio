@@ -176,7 +176,7 @@ export const USER_GUIDE_DE: UserGuideLocalizedContent = {
     {
       heading: 'Tilemaps & Tileset-Studio',
       location: 'Timeline-Panel (Tilemap hinzufügen/konvertieren) · Weitere Werkzeuge → Tileset-Panel',
-      body: 'Entwirf Retro-Level, Autotile-Sets und RPG-Karten mit Live-Deduplizierung, Mehrfach-Kachelpinsel und direktem Engine-Export.',
+      body: 'Schneide ein Blatt in Kacheln, male Platzierungen, spiegle oder drehe eine gesetzte Kachel, und exportiere ein PNG plus PXLB-JSON.',
       items: [
         'Tileset-Bearbeitung: Slots organisieren (Lücke einfügen/entfernen, tauschen, sortieren), leere Kacheln hinzufügen/duplizieren, Spaltenzahl ändern, Kachel aus Leinwand aufnehmen, Bereiche per Eimer kacheln oder auf der Map radieren.',
         'Multi-Tile-Pinsel: Markiere mehrere Kacheln im Tileset-Panel und male sie der Reihe nach (In-Order) oder zufällig (Random) auf die Karte.',

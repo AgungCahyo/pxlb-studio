@@ -2994,6 +2994,9 @@ test.describe('expectation interface shell', () => {
 
     // Enter Pixel to 3D workspace: 3-zone layout mounts around shared object
     await page.getByTestId('view-mode-3d').click()
+    if (await page.getByTestId('vol-enable-confirm').isVisible()) {
+      await page.getByTestId('vol-enable-confirm').click()
+    }
     await expect(page.getByTestId('view-mode-3d')).toHaveAttribute('aria-pressed', 'true')
     await expect(page.getByTestId('px3d-canvases-panel')).toBeVisible()
     await expect(page.getByTestId('editor-canvas')).toBeVisible()
@@ -3062,6 +3065,9 @@ test.describe('expectation interface shell', () => {
 
     await openEditor(page)
     await page.getByTestId('view-mode-3d').click()
+    if (await page.getByTestId('vol-enable-confirm').isVisible()) {
+      await page.getByTestId('vol-enable-confirm').click()
+    }
     await expect(page.getByTestId('px3d-minimap')).toBeVisible()
 
     // Paint asymmetric silhouettes across Front, Back, and Top via mini-map selection

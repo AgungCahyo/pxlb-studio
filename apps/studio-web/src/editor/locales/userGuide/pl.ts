@@ -176,7 +176,7 @@ export const USER_GUIDE_PL: UserGuideLocalizedContent = {
     {
       heading: 'Studio Map kafelków i Tilesetów',
       location: 'Panel Osi czasu (Dodaj/Konwertuj Tilemap) · Dodatkowe narzędzia → Panel kafelków',
-      body: 'Buduj poziomy gier retro, zestawy autotile i mapy RPG z usuwaniem duplikatów na żywo, pędzlami wielokafelkowymi oraz eksportem gotowym pod silniki gier.',
+      body: 'Pokrój arkusz na kafelki, maluj ułożenia, odbij lub obróć położony kafel i eksportuj PNG oraz JSON PXLB.',
       items: [
         'Edycja tilesetu: Przestawiaj pola (Wstaw/Usuń przerwę, Zamień, Zmień kolejność), duplikuj lub dodawaj puste kafelki, zmieniaj liczbę kolumn, pobieraj kafelki z płótna, wypełniaj obszary lub wycieraj je bezpośrednio na warstwach Tilemap.',
         'Pędzle wielokafelkowe: Zaznacz kilka kafelków w Panelu kafelków i stempluj na mapie w kolejności Po kolei lub Losowo.',

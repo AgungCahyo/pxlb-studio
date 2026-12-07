@@ -35,6 +35,7 @@ import {
 } from '../render'
 import type { PostProcessEffect } from '../pixquareTools'
 import { applyDocumentEffectStack, hasActiveDocumentEffects } from '../effects/applyEffectStack'
+import { noteClassicCanvasEdit } from '../volumetric/faceCanvasBridge'
 import type { WorkspacePreferences } from '../components/SettingsModal'
 import {
   addElapsedStatsSeconds,
@@ -135,10 +136,14 @@ export function useEditorHistory({
       const latestStats = artworkStatsRef.current
       setRawHistory((current) => {
         const resolved = resolveNextHistorySnapshot(current.present, next)
-        const docWithStats = withDocumentStats(resolved.document, latestStats)
+        const noted = {
+          ...resolved,
+          document: noteClassicCanvasEdit(current.present.document, resolved.document),
+        }
+        const docWithStats = withDocumentStats(noted.document, latestStats)
         if (options?.baselineDocument !== undefined) {
           const base = options.baselineDocument
-          if (base.threeD === resolved.document.threeD && base === current.present.document) {
+          if (base.threeD === noted.document.threeD && base === current.present.document) {
             return current
           }
           const baseHistory = {
@@ -148,9 +153,9 @@ export function useEditorHistory({
               document: withDocumentStats(base, latestStats),
             },
           }
-          return commitHistory(baseHistory, { ...resolved, document: docWithStats }, label)
+          return commitHistory(baseHistory, { ...noted, document: docWithStats }, label)
         }
-        return commitHistory(current, { ...resolved, document: docWithStats }, label)
+        return commitHistory(current, { ...noted, document: docWithStats }, label)
       })
       setCommitRevision((r) => r + 1)
       setStatus(label)

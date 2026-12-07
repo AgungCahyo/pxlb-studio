@@ -176,7 +176,7 @@ export const USER_GUIDE_ID: UserGuideLocalizedContent = {
     {
       heading: 'Studio Tilemap & Tileset',
       location: 'Panel Linimasa (Tambah/Konversi Tilemap) · Alat tambahan → Panel Tileset',
-      body: 'Rancang level gim retro, set autotile, dan peta RPG lengkap dengan deduplikasi ubin langsung, kuas multi-ubin, dan ekspor siap mesin gim.',
+      body: 'Iris lembar menjadi ubin, lukis penempatan di peta, balik atau putar ubin yang diletakkan, lalu ekspor PNG dan JSON PXLB.',
       items: [
         'Pengeditan Tileset: Susun slot (Sisip/Hapus celah, Tukar, Urut ulang), duplikat atau tambah ubin kosong, ubah kolom kisi, ambil ubin dari kanvas, isi banjir area ubin, atau hapus ubin langsung di lapisan Tilemap.',
         'Kuas Multi-Ubin: Pilih beberapa ubin sekaligus di Panel Tileset lalu capkan ke peta memakai mode penempatan Berurutan atau Acak.',

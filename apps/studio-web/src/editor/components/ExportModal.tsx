@@ -74,6 +74,7 @@ interface ExportModalProps {
   readonly onExportGif: (opts: GifExportOptions) => void
   readonly onExportTimelapseVideo?: (opts: TimelapseVideoExportOptions) => Promise<void> | void
   readonly onExportProjectJson: () => void
+  readonly onExportManifest?: () => void
   readonly onImportProjectJson: (jsonText: string) => void
   readonly onExportPxtl?: () => Promise<void> | void
   readonly timelapseFrameCount?: number
@@ -108,6 +109,7 @@ export function ExportModal({
   onExportGif,
   onExportTimelapseVideo,
   onExportProjectJson,
+  onExportManifest,
   onImportProjectJson,
   onExportPxtl,
   timelapseFrameCount = 0,
@@ -844,6 +846,19 @@ export function ExportModal({
               >
                 {t('export.extra.downloadPxlbBtn')}
               </button>
+              {onExportManifest ? (
+                <button
+                  type="button"
+                  className="button full-width-btn"
+                  data-testid="export-project-manifest"
+                  onClick={() => {
+                    onExportManifest()
+                    onClose()
+                  }}
+                >
+                  Manifest and Tiled map
+                </button>
+              ) : null}
               {onExportPx ? (
                 <button
                   type="button"

@@ -1,6 +1,7 @@
 # Market landscape — pixel art production tools
 
 **Audit date:** 7 December 2026  
+**Owner status:** APPROVED, 7 December 2026, as part of the landscape pack. This approval does not authorize implementation.  
 **Scope:** Public product documentation, changelogs, release notes, and vendor pages for the twelve named products. No competitor binary was installed or clicked through for this audit.  
 **Evidence labels:** **Verified** means a primary page or changelog states it. **Reported** means a vendor marketing page states it and this audit did not see a changelog or file-format spec. **Unknown** means the reviewed sources do not establish it.
 

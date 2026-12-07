@@ -370,6 +370,7 @@ export interface SecondaryToolsModalStackProps {
   readonly handleExportGif: ExportModalComponentProps['onExportGif']
   readonly handleExportTimelapseVideo?: ExportModalComponentProps['onExportTimelapseVideo']
   readonly handleExportProjectJson: ExportModalComponentProps['onExportProjectJson']
+  readonly handleExportProjectPackage?: () => void
   readonly handleExportPxtl: () => Promise<void> | void
   readonly timelapseStats?: TimelapseStorageStats
   readonly handleClearAllTimelapse?: () => void
@@ -548,6 +549,7 @@ export function SecondaryToolsModalStack({
   handleExportGif,
   handleExportTimelapseVideo,
   handleExportProjectJson,
+  handleExportProjectPackage,
   handleExportPxtl,
   timelapseStats,
   handleClearAllTimelapse,
@@ -781,6 +783,9 @@ export function SecondaryToolsModalStack({
           ? { onExportTimelapseVideo: handleExportTimelapseVideo }
           : {})}
         onExportProjectJson={handleExportProjectJson}
+        {...(handleExportProjectPackage !== undefined
+          ? { onExportManifest: handleExportProjectPackage }
+          : {})}
         onExportPxtl={handleExportPxtl}
         timelapseFrameCount={timelapseStats?.byProjectId[documentModel.id]?.frameCount ?? 0}
         timelapseByteLength={timelapseStats?.byProjectId[documentModel.id]?.byteLength ?? 0}

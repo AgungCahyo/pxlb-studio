@@ -1,6 +1,7 @@
 # Competitor comparison
 
 **Audit date:** 7 December 2026  
+**Owner status:** APPROVED, 7 December 2026, as part of the landscape pack. This approval does not authorize implementation.  
 **Companion documents:** `MARKET_LANDSCAPE.md` (sources), `PXLB_CAPABILITY_AUDIT.md` (repository evidence).
 
 Same feature names are not the same capability. A tileset panel that stores thumbnails is not Pyxel Edit. A JSON file whose `resourceType` is `SpriteFrames` is not a Godot resource. A glow stack applied at composite time is not Pixel Composer.

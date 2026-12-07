@@ -27,7 +27,7 @@ import { normalizeProject3DSettings } from './editor/three/settings'
 import { setActiveStudioLocale, translate, resolveStudioLocale, type MessageId, type StudioLocale } from './editor/locale'
 import { LocaleProvider } from './editor/localeContext'
 import {
-  compositeDocument,
+  buildExportComposite,
   countUniqueColorsInDocument,
   flattenVisibleLayerTree,
   getAllLayerIdsBottomToTop,
@@ -68,6 +68,7 @@ import {
   resolveMobileDockOrders,
   resolveWidthResizeHandleSide,
   type BottomDockPanelId,
+  type WorkspaceViewMode,
 } from './editor/config/bottomDockLayout'
 import {
   formatPointerCoordinateLabel,
@@ -149,6 +150,7 @@ import { OnboardingModal } from './editor/components/pages/OnboardingModal'
 import { StudioDashboardPage } from './editor/components/pages/StudioDashboardPage'
 import { CreateProjectPage } from './editor/components/pages/CreateProjectPage'
 import { createEditorDocument, type EditorSnapshot } from './editor/model'
+import { migrateClassicTilemapLayers } from './editor/tilemap/tilemapEngine'
 import {
   applySurfaceEditToVolumetricDocument,
   buildVolumetricSurfaceSnapshot,
@@ -390,22 +392,22 @@ export default function App() {
   activeVolumetricFaceIdRef.current = activeVolumetricFaceId
 
   useEffect(() => {
+    if (route !== 'editor') return
+    if (ws.activeView !== 'tileset' && ws.activeView !== 'tilemap') return
+    const current = historyRef.current.present.document
+    const migrated = migrateClassicTilemapLayers(current)
+    if (migrated === current) return
+    setHistory((prev) => ({
+      ...prev,
+      present: { ...prev.present, document: migrated },
+    }))
+  }, [route, ws.activeView, documentModel, historyRef, setHistory])
+
+  useEffect(() => {
     if (!isPixelTo3DActive) {
       setMobilePx3dSubmode('draw')
     }
   }, [isPixelTo3DActive])
-
-  useEffect(() => {
-    if (route !== 'editor' || !isPixelTo3DActive || hasVolumetricData) return
-    const currentSnap = historyRef.current.present
-    if (currentSnap.document.volumetric !== undefined) return
-    const nextDoc = enableVolumetricModeOnDocument(currentSnap.document)
-    setHistory((prev) => ({
-      ...prev,
-      present: { ...prev.present, document: nextDoc },
-    }))
-    setActiveVolumetricFaceId('front')
-  }, [route, isPixelTo3DActive, hasVolumetricData, historyRef, setHistory])
 
   useEffect(() => {
     if (!isVolumetric) {
@@ -598,6 +600,26 @@ export default function App() {
     [commitDocument, historyRef],
   )
 
+  const handleConfirmVolumetricCopy = useCallback(() => {
+    const current = historyRef.current.present
+    if (current.document.volumetric !== undefined) return
+    const nextDoc = enableVolumetricModeOnDocument(current.document)
+    setHistory((prev) => ({
+      ...prev,
+      present: { ...prev.present, document: nextDoc },
+    }))
+    setActiveVolumetricFaceId('front')
+  }, [historyRef, setHistory])
+
+  const handleViewChange = useCallback(
+    (view: WorkspaceViewMode) => {
+      if (view !== '3d' && ws.activeView === '3d' && documentModel.volumetric !== undefined) {
+        ws.notify(translate(uiLocale, 'vol.volumeKept'))
+      }
+      ws.setActiveView(view)
+    },
+    [documentModel.volumetric, uiLocale, ws],
+  )
   const handleReconstructVolumetricNow = useCallback(() => {
     const currentDoc = historyRef.current.present.document
     if (!currentDoc.volumetric) return
@@ -756,8 +778,8 @@ export default function App() {
   })
 
   const realComposite = useMemo(
-    () => (isVolumetric ? compositeDocument(documentModel, documentModel.activeFrameId) : composite),
-    [isVolumetric, documentModel, composite],
+    () => buildExportComposite(documentModel, ws.postProcessing, ws.selection?.mask ?? null),
+    [documentModel, ws.postProcessing, ws.selection],
   )
 
   const {
@@ -1088,13 +1110,14 @@ export default function App() {
     handleExportGlb,
     handleImportSpriteSheet,
     handleExportProjectJson,
+    handleExportProjectPackage,
     handleExportPxtl,
     handleExportTimelapseVideo,
     handleImportPxtlBytes,
     handleImportProjectJson,
   } = useExportImportController({
     documentModel,
-    composite,
+    composite: realComposite,
     artworkStatsRef,
     snapshot,
     selection: ws.selection,
@@ -2712,6 +2735,38 @@ export default function App() {
       data-ui-font={customFontApplied ? ws.customUiFont!.name : 'default'}
       style={studioRootStyle}
     >
+      {isPixelTo3DActive && !hasVolumetricData ? (
+        <div className="modal-backdrop" data-testid="vol-enable-gate">
+          <div className="bevel-panel" role="dialog" aria-labelledby="vol-enable-title">
+            <h2 id="vol-enable-title">{translate(uiLocale, 'vol.enableTitle')}</h2>
+            <p>
+              {translate(uiLocale, 'vol.enableLimit', {
+                max: MAX_VOLUMETRIC_SIZE,
+                w: width,
+                h: height,
+                cw: Math.min(MAX_VOLUMETRIC_SIZE, width),
+                ch: Math.min(MAX_VOLUMETRIC_SIZE, height),
+              })}
+            </p>
+            <button
+              type="button"
+              className="button button-accent"
+              data-testid="vol-enable-confirm"
+              onClick={handleConfirmVolumetricCopy}
+            >
+              {translate(uiLocale, 'vol.enableConfirm')}
+            </button>
+            <button
+              type="button"
+              className="button"
+              data-testid="vol-enable-cancel"
+              onClick={() => handleViewChange('2d')}
+            >
+              {translate(uiLocale, 'vol.enableCancel')}
+            </button>
+          </div>
+        </div>
+      ) : null}
       <div
         className={`workspace ${isMobileWorkspace ? 'workspace-mobile' : 'workspace-desktop'} ${isLandscapeMobile ? 'workspace-mobile-landscape' : ''} view-${ws.activeView} ${isMobileWorkspace && isVolumetric ? `px3d-mobile-submode-${mobilePx3dSubmode}` : ''} layers-dock-${effectiveWorkspaceSideDockClass} dock-align-${bottomDockAlignment} timeline-row-${timelineRowPlacement} ${ws.activeProfile.layerOnlyPanel ? 'layer-only-mode' : ''} ${timelineExpandedWidth && hasBottomTimeline ? 'timeline-expanded-width' : ''} ${ws.contextOpen ? '' : 'no-context'} ${ws.dockHeightCustomized ? 'dock-resized' : ''} ${ws.gestureHeight !== null ? 'gesture-height-custom' : ''} ${ws.paletteHeight !== null ? 'palette-height-custom' : ''} ${!ws.visiblePanels.timeline ? 'timeline-hidden' : ''} ${!sideDocksVisible ? 'side-docks-hidden' : ''} ${!hasBottomDock ? 'no-bottom-dock' : ''} ${visibleNonTimelineCount === 1 ? 'bottom-dock-single-side' : ''} ${hasBottomTimeline && !sideDocksVisible ? 'bottom-dock-only-timeline' : ''} ${!hasBottomTimeline && sideDocksVisible ? 'bottom-dock-only-sides' : ''} ${!ws.layersOpen || !ws.visiblePanels.timeline ? 'layers-collapsed' : ''} ${sideDocksAllCollapsed ? 'side-docks-collapsed' : ''}`}
         style={
@@ -2764,7 +2819,7 @@ export default function App() {
             panelsManagerOpen={ws.panelsManagerOpen}
             keyboardShortcuts={ws.prefs.keyboardShortcuts}
             activeView={ws.activeView}
-            onViewChange={ws.setActiveView}
+            onViewChange={handleViewChange}
             canUndo={canUndo(history)}
             canRedo={canRedo(history)}
             onUndo={handleUndo}
@@ -2942,7 +2997,7 @@ export default function App() {
               onToggleTiledMode={() => ws.setPrefs((p) => ({ ...p, tiledMode: !p.tiledMode }))}
               onToggleHandyJoystick={() => ws.setHandyJoystickOpen((v) => !v)}
               onToggleSettings={() => ws.setSettingsOpen((open) => !open)}
-              onViewChange={ws.setActiveView}
+              onViewChange={handleViewChange}
             >
               {communityBridgeElement}
             </MobileTopBar>
@@ -3801,6 +3856,7 @@ export default function App() {
           handleExportGif={handleExportGif}
           {...(ws.threeDEnabled ? { handleExportGlb } : {})}
           handleExportProjectJson={handleExportProjectJson}
+          handleExportProjectPackage={handleExportProjectPackage}
           handleExportPxtl={handleExportPxtl}
           handleExportTimelapseVideo={handleExportTimelapseVideo}
           timelapseStats={timelapseStats}

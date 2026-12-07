@@ -1,0 +1,32 @@
+name: check
+
+on:
+  pull_request:
+  push:
+    branches: [main, master]
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run guard:boundaries
+      - run: npm test
+
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install chrome
+      - run: npx playwright test --config apps/studio-web/playwright.config.ts tileset-tilemap.spec.ts volumetric-workflow.spec.ts three-d-production-flag.spec.ts editor.spec.ts -g "brush draws with the active palette color|full spritesheet slicing|two-workspace toggle|enforces expected 3D visibility"

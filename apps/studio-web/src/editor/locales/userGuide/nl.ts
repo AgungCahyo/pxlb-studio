@@ -176,7 +176,7 @@ export const USER_GUIDE_NL: UserGuideLocalizedContent = {
     {
       heading: 'Tilemap- & Tilesetstudio',
       location: 'Tijdlijnpaneel (Tilemap toevoegen/omzetten) · Extra gereedschappen → Tilesetpaneel',
-      body: 'Bouw retro-gamelevels, autotile-sets en RPG-kaarten met automatische ontdubbeling, multi-tilepenselen en exports klaar voor je game-engine.',
+      body: 'Snijd een blad in tegels, schilder plaatsingen, spiegel of draai een geplaatste tegel, en exporteer een PNG plus PXLB-JSON.',
       items: [
         'Tilesetbewerking: Herorden vakken (Tussenruimte invoegen/verwijderen, Wisselen, Sorteren), dupliceer of voeg lege tiles toe, pas rasterkolommen aan, pik tiles van het canvas, vul regio’s met tiles of gum tiles direct op Tilemap-lagen.',
         'Multi-tilepenselen: Selecteer meerdere tiles in het Tilesetpaneel en stempel ze op de kaart met Volgorde- of Willekeurige variatie.',

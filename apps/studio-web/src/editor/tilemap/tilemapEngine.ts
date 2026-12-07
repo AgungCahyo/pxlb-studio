@@ -1,16 +1,21 @@
 import {
   applyTilemapCellEditsInDocument,
   composeTileTransformState,
+  createEmptyTilemapData,
   createIdFactory,
   ensureDocHasTilemap,
+  findCel,
   getTilemapCellFromLayer,
   removeTilesetFromDocument,
   removeTilesetSourceAssetInDocument,
+  retireClassicTilemapLayer,
   setDocumentTilemap,
   setDocumentTileset,
   setTilesetSourceAssetInDocument,
   tilemapCellsEqual,
   transformTilemapCell,
+  UNASSIGNED_TILE_INDEX,
+  addTilemapLayerInDocument,
   type Id,
   type ProjectDocument,
   type TileCellTransformOp,
@@ -21,11 +26,13 @@ import {
   type TilesetAsset,
   type TilesetSlicingRule,
   type TilesetSourceAsset,
+  type TilesetTile,
   type TilesetTileDefinition,
 } from '@pxlb/document'
 import { scaleRgbaNearest } from '../export'
 import { encodeRgbaPngBytes } from '../formats'
 import { compositeDocument, hexToRgb } from '../model'
+import { decodeTilesetTileBuffer, ensureTilesetForTilemapLayer } from '../tileset'
 import {
   bytesToPngBase64,
   computeRgbaHash,
@@ -986,3 +993,128 @@ export function buildTilemapExportJson(doc: ProjectDocument): string {
 }
 
 export { composeTileTransformState }
+
+function tileBufferToRgba(
+  doc: ProjectDocument,
+  tile: TilesetTile,
+  tileWidth: number,
+  tileHeight: number,
+): Uint8ClampedArray {
+  const buf = decodeTilesetTileBuffer(doc, tile, tileWidth, tileHeight)
+  const out = new Uint8ClampedArray(tileWidth * tileHeight * 4)
+  const raw = buf.data.toUint8Array()
+  if (buf.kind === 'rgba8') {
+    out.set(raw.subarray(0, out.length))
+    return out
+  }
+  for (let i = 0; i < tileWidth * tileHeight; i += 1) {
+    const index = raw[i] ?? 0
+    if (index === 0) continue
+    const rgb = hexToRgb(doc.palette.colors[index] ?? '#000000')
+    const off = i * 4
+    out[off] = rgb.r
+    out[off + 1] = rgb.g
+    out[off + 2] = rgb.b
+    out[off + 3] = 255
+  }
+  return out
+}
+
+/**
+ * Moves classic tilemap layers into `document.tilemap`.
+ * After this returns, placements live only in the workspace model.
+ */
+export function migrateClassicTilemapLayers(doc: ProjectDocument): ProjectDocument {
+  const classicIds = Object.values(doc.layers)
+    .filter((layer) => layer.kind === 'tilemap')
+    .map((layer) => layer.id)
+  if (classicIds.length === 0) return doc
+
+  let next = doc
+  for (const layerId of classicIds) {
+    if (next.layers[layerId]?.kind !== 'tilemap') continue
+    const ensured = ensureTilesetForTilemapLayer(next, layerId)
+    next = ensured.document
+    const layer = next.layers[layerId]
+    const tileset = ensured.tileset
+    const cel = findCel(next, layerId, next.activeFrameId)
+    const content = cel?.tilemapContent
+    if (tileset.tiles.length > 0 && content !== undefined && content !== null) {
+      const tileWidth = tileset.tileWidth
+      const tileHeight = tileset.tileHeight
+      const columns = Math.max(1, tileset.tiles.length)
+      const sheet = new Uint8ClampedArray(columns * tileWidth * tileHeight * 4)
+      tileset.tiles.forEach((tile, index) => {
+        const rgba = tileBufferToRgba(next, tile, tileWidth, tileHeight)
+        const originX = index * tileWidth
+        for (let y = 0; y < tileHeight; y += 1) {
+          for (let x = 0; x < tileWidth; x += 1) {
+            const src = (y * tileWidth + x) * 4
+            const dst = (y * columns * tileWidth + originX + x) * 4
+            sheet[dst] = rgba[src] ?? 0
+            sheet[dst + 1] = rgba[src + 1] ?? 0
+            sheet[dst + 2] = rgba[src + 2] ?? 0
+            sheet[dst + 3] = rgba[src + 3] ?? 0
+          }
+        }
+      })
+      const created = createTilesetFromRgbaSource(next, {
+        name: tileset.name,
+        sourceName: `${tileset.name}.png`,
+        rgba: sheet,
+        width: columns * tileWidth,
+        height: tileHeight,
+        slicing: { tileWidth, tileHeight, skipEmpty: false },
+      })
+      next = created.document
+      const definitions = created.tileset.definitions ?? []
+      let targetLayerId: Id
+      if (next.tilemap === undefined) {
+        const tilemap = createEmptyTilemapData({
+          columns: content.columns,
+          rows: content.rows,
+          tileWidth,
+          tileHeight,
+          activeTilesetId: created.tileset.id,
+          layerName: layer?.name ?? 'Tilemap',
+        })
+        next = setDocumentTilemap(next, tilemap)
+        targetLayerId = tilemap.activeLayerId
+      } else {
+        const added = addTilemapLayerInDocument(next, {
+          name: layer?.name ?? 'Tilemap',
+          activate: true,
+        })
+        next = added.document
+        targetLayerId = added.layerId
+      }
+      const edits: TilemapCellPlacement[] = []
+      for (let row = 0; row < content.rows; row += 1) {
+        for (let col = 0; col < content.columns; col += 1) {
+          const index = content.tileIndices[row * content.columns + col]
+          if (index === undefined || index === UNASSIGNED_TILE_INDEX || index >= definitions.length) {
+            continue
+          }
+          const definition = definitions[index]
+          if (definition === undefined) continue
+          edits.push({
+            col,
+            row,
+            cell: {
+              tilesetId: created.tileset.id,
+              tileId: definition.id,
+              flipX: false,
+              flipY: false,
+              rotation: 0,
+            },
+          })
+        }
+      }
+      if (edits.length > 0) {
+        next = applyTilemapCellEditsInDocument(next, targetLayerId, edits)
+      }
+    }
+    next = retireClassicTilemapLayer(next, layerId)
+  }
+  return next
+}
