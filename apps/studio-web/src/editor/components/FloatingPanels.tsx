@@ -1600,7 +1600,7 @@ export function PalettePanel({
                 key={`${slotIdx}-${slotColor}`}
                 type="button"
                 draggable={!editMode && !multiSwatchMode}
-                className={`palette-swatch ${activeColor.toLowerCase() === slotColor.toLowerCase() ? 'active' : ''} ${isMulti ? 'multi-selected' : ''} ${editMode && swatchIndex > 0 ? 'editable' : ''}`}
+                className={`palette-swatch color-drag-source ${activeColor.toLowerCase() === slotColor.toLowerCase() ? 'active' : ''} ${isMulti ? 'multi-selected' : ''} ${editMode && swatchIndex > 0 ? 'editable' : ''}`}
                 data-testid={`palette-swatch-${swatchIndex}`}
                 style={{ backgroundColor: slotColor }}
                 aria-label={t('floating.extra.selectSwatchAria', { hex: slotColor })}
@@ -1609,7 +1609,11 @@ export function PalettePanel({
                     ? t('floating.extra.removeSwatchAria', { hex: slotColor.toUpperCase() })
                     : slotColor.toUpperCase()
                 }
-                onDragStart={() => onDragSwatchStart(slotColor)}
+                onDragStart={(event) => {
+                  event.dataTransfer.setData('text/plain', slotColor)
+                  event.dataTransfer.effectAllowed = 'copy'
+                  onDragSwatchStart(slotColor)
+                }}
                 onClick={() => {
                   if (multiSwatchMode) {
                     setSelectedSwatchIndices((prev) =>

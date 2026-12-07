@@ -6,6 +6,7 @@ import { clampPanelOffset, rememberPanelPosition, resolvePanelPosition } from '.
 import { getStudioPortalTarget } from './StudioModal'
 import { handleTablistKeyDown } from './tablistKeyboard'
 import { NumericInput } from '../input/NumericInput'
+import { setColorDragData } from '../colorDrag'
 import {
   hexToRgb,
   hslToRgb,
@@ -104,6 +105,7 @@ export function ColorPickerModal({
   const [hexDraft, setHexDraft] = useState(color)
   const [position, setPosition] = useState<{ x: number; y: number } | null>(null)
   const panelRef = useRef<HTMLElement | null>(null)
+  const colorDragged = useRef(false)
   const dragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null)
   const [sheet, setSheet] = useState(false)
   const svCanvasRef = useRef<HTMLCanvasElement | null>(null)
@@ -716,15 +718,28 @@ export function ColorPickerModal({
       <div className="picker-footer">
         <div className="compare-swatches" title={t('colorPicker.extra.compareTitle')}>
           <span
-            className="compare-box"
+            className="compare-box color-drag-source"
+            draggable
             style={{ backgroundColor: color, opacity: supportsAlpha ? activeAlpha / 255 : 1 }}
+            onDragStart={(event) => setColorDragData(event, color)}
           />
           <button
             type="button"
-            className="compare-box"
+            className="compare-box color-drag-source"
+            draggable
             style={{ backgroundColor: previousColor }}
             aria-label={t('colorPicker.extra.revertAria', { hex: previousColor })}
-            onClick={() => onChange(previousColor)}
+            onDragStart={(event) => {
+              colorDragged.current = true
+              setColorDragData(event, previousColor)
+            }}
+            onClick={() => {
+              if (colorDragged.current) {
+                colorDragged.current = false
+                return
+              }
+              onChange(previousColor)
+            }}
           />
         </div>
         <input
@@ -790,10 +805,21 @@ export function ColorPickerModal({
               <button
                 key={recent}
                 type="button"
-                className={`recent-chip ${recent.toLowerCase() === color.toLowerCase() ? 'active' : ''}`}
+                draggable
+                className={`recent-chip color-drag-source ${recent.toLowerCase() === color.toLowerCase() ? 'active' : ''}`}
                 style={{ backgroundColor: recent }}
                 aria-label={t('colorPicker.extra.recentAria', { hex: recent })}
-                onClick={() => onChange(recent)}
+                onDragStart={(event) => {
+                  colorDragged.current = true
+                  setColorDragData(event, recent)
+                }}
+                onClick={() => {
+                  if (colorDragged.current) {
+                    colorDragged.current = false
+                    return
+                  }
+                  onChange(recent)
+                }}
               />
             ))}
           </div>
@@ -818,10 +844,21 @@ export function ColorPickerModal({
                 <button
                   key={swatch}
                   type="button"
-                  className={`recent-chip ${swatch.toLowerCase() === color.toLowerCase() ? 'active' : ''}`}
+                  draggable
+                  className={`recent-chip color-drag-source ${swatch.toLowerCase() === color.toLowerCase() ? 'active' : ''}`}
                   style={{ backgroundColor: swatch }}
                   aria-label={t('colorPicker.extra.recentAria', { hex: swatch })}
-                  onClick={() => onChange(swatch)}
+                  onDragStart={(event) => {
+                    colorDragged.current = true
+                    setColorDragData(event, swatch)
+                  }}
+                  onClick={() => {
+                    if (colorDragged.current) {
+                      colorDragged.current = false
+                      return
+                    }
+                    onChange(swatch)
+                  }}
                 />
               ))}
             </div>

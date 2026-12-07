@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { setColorDragData } from '../colorDrag'
 import { ColorPickerModal } from './ColorPickerModal'
 
 let nextAnchorSeq = 0
@@ -52,6 +53,7 @@ export function StudioColorField({
   }
   const fieldId = fieldIdRef.current
   const [open, setOpen] = useState(false)
+  const colorDragged = useRef(false)
   const onOpenChangeRef = useRef(onOpenChange)
   onOpenChangeRef.current = onOpenChange
 
@@ -87,12 +89,23 @@ export function StudioColorField({
     <>
       <button
         type="button"
-        className="studio-color-field"
+        className="studio-color-field color-drag-source"
         aria-label={label}
         aria-pressed={open}
+        draggable
         data-color-anchor={open ? fieldId : undefined}
         {...(testId !== undefined ? { 'data-testid': testId } : {})}
-        onClick={() => setOpenState(!open)}
+        onDragStart={(event) => {
+          colorDragged.current = true
+          setColorDragData(event, value)
+        }}
+        onClick={() => {
+          if (colorDragged.current) {
+            colorDragged.current = false
+            return
+          }
+          setOpenState(!open)
+        }}
         onPointerDown={(event) => event.stopPropagation()}
       >
         <span className="swatch" style={{ backgroundColor: value }} />

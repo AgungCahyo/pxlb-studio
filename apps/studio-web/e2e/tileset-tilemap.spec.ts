@@ -1,6 +1,15 @@
 import { expect, test } from '@playwright/test'
+import { fitContentView } from '../src/editor/canvas/canvasZoom'
 import { encodeRgbaPngBytes } from '../src/editor/formats'
 import { clickPixel, openEditor } from './helpers'
+
+async function openEditorMode(page: import('@playwright/test').Page, testId: string) {
+  const target = page.getByTestId(testId)
+  if (!(await target.isVisible())) {
+    await page.getByTestId('editor-mode-trigger').click()
+  }
+  await target.click()
+}
 
 function makeFourTile32x32Png(): Buffer {
   const w = 32
@@ -35,33 +44,23 @@ async function readCanvasCenterRgb(
   cols = 32,
   rows = 24,
 ): Promise<number[]> {
+  const box = await page.getByTestId('tm-ws-canvas').boundingBox()
+  if (!box) throw new Error('tm-ws-canvas missing bounding box')
+  const fitted = fitContentView(box.width, box.height, cols * tileW, rows * tileH, 40)
   return page.getByTestId('tm-ws-canvas').evaluate(
     (el, args) => {
       const canvas = el as HTMLCanvasElement
       const ctx = canvas.getContext('2d')
       if (!ctx) throw new Error('2D ctx unavailable')
-      // Match fitMapToViewport centering logic inside tm-ws-canvas
       const rect = canvas.getBoundingClientRect()
       const dpr = canvas.width / Math.max(1, rect.width)
-      const mapPxW = args.cols * args.tileW
-      const mapPxH = args.rows * args.tileH
-      const pad = 40
-      const zoom = Math.max(
-        1,
-        Math.min(
-          16,
-          Math.floor(Math.min((rect.width - pad) / mapPxW, (rect.height - pad) / mapPxH)) || 1,
-        ),
-      )
-      const panX = Math.round((rect.width - mapPxW * zoom) / 2)
-      const panY = Math.round((rect.height - mapPxH * zoom) / 2)
-      const cxCss = panX + (args.col + 0.5) * args.tileW * zoom
-      const cyCss = panY + (args.row + 0.5) * args.tileH * zoom
+      const cxCss = args.panX + (args.col + 0.5) * args.tileW * args.zoom
+      const cyCss = args.panY + (args.row + 0.5) * args.tileH * args.zoom
       const bx = Math.max(0, Math.min(canvas.width - 1, Math.round(cxCss * dpr)))
       const by = Math.max(0, Math.min(canvas.height - 1, Math.round(cyCss * dpr)))
       return Array.from(ctx.getImageData(bx, by, 1, 1).data)
     },
-    { col, row, tileW, tileH, cols, rows },
+    { col, row, tileW, tileH, zoom: fitted.zoom, panX: fitted.panX, panY: fitted.panY },
   )
 }
 
@@ -76,18 +75,10 @@ async function cellClientPoint(
 ): Promise<{ x: number; y: number }> {
   const box = await page.getByTestId('tm-ws-canvas').boundingBox()
   if (!box) throw new Error('tm-ws-canvas missing bounding box')
-  const mapPxW = cols * tileW
-  const mapPxH = rows * tileH
-  const pad = 40
-  const zoom = Math.max(
-    1,
-    Math.min(16, Math.floor(Math.min((box.width - pad) / mapPxW, (box.height - pad) / mapPxH)) || 1),
-  )
-  const panX = Math.round((box.width - mapPxW * zoom) / 2)
-  const panY = Math.round((box.height - mapPxH * zoom) / 2)
+  const fitted = fitContentView(box.width, box.height, cols * tileW, rows * tileH, 40)
   return {
-    x: box.x + panX + (col + 0.5) * tileW * zoom,
-    y: box.y + panY + (row + 0.5) * tileH * zoom,
+    x: box.x + fitted.panX + (col + 0.5) * tileW * fitted.zoom,
+    y: box.y + fitted.panY + (row + 0.5) * tileH * fitted.zoom,
   }
 }
 
@@ -103,7 +94,7 @@ test.describe('Tileset & Tilemap dedicated workspaces', () => {
     await clickPixel(page, 4, 4)
 
     // Switch to Tileset Editor
-    await page.getByTestId('view-mode-tileset').click()
+    await openEditorMode(page, 'view-mode-tileset')
     await expect(page.getByTestId('ts-ws-root')).toBeVisible()
     await expect(page.getByTestId('editor-canvas')).toBeHidden()
     await expect(page.getByTestId('tile-ws-top-actions')).toBeVisible()
@@ -217,17 +208,16 @@ test.describe('Tileset & Tilemap dedicated workspaces', () => {
 
     // Reload page and confirm Tileset + Tilemap persisted cleanly
     await page.reload()
-    await expect(page.getByTestId('view-mode-tilemap')).toBeVisible()
-    await page.getByTestId('view-mode-tilemap').click()
+    await openEditorMode(page, 'view-mode-tilemap')
     await expect(page.getByTestId('tm-ws-root')).toBeVisible()
     await expect(page.getByTestId('tm-ws-layer-list').locator('.tile-ws-layer-row')).toHaveCount(2)
     await page.getByTestId('tm-ws-fit').click()
     await expect.poll(async () => (await readCanvasCenterRgb(page, 9, 3))[1]).toBeGreaterThan(150)
 
-    await page.getByTestId('view-mode-tileset').click()
+    await openEditorMode(page, 'view-mode-tileset')
     await page.getByTestId('ts-ws-set-item-1').click()
     await expect(page.getByTestId('ts-ws-tile-card-0')).toContainText('lava_tile')
-    await page.getByTestId('view-mode-tilemap').click()
+    await openEditorMode(page, 'view-mode-tilemap')
     await expect(page.getByTestId('tm-ws-root')).toBeVisible()
 
     // Mobile responsive sanity check

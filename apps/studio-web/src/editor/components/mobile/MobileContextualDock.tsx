@@ -5,6 +5,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type RefObject,
 } from 'react'
+import { setColorDragData } from '../../colorDrag'
 import { Icon, type IconName } from '../../icons'
 import { useStudioText } from '../../localeContext'
 import type { Point } from '../../model'
@@ -86,6 +87,8 @@ export function MobileContextualDock({
   const [zoomOpen, setZoomOpen] = useState(false)
   const zoomPopoverRef = useRef<HTMLDivElement | null>(null)
   const swipeStartYRef = useRef<{ pointerId: number; startY: number } | null>(null)
+
+  const colorDragged = useRef(false)
 
   usePopoverDismiss({
     open: zoomOpen,
@@ -218,9 +221,20 @@ export function MobileContextualDock({
                 <div className="mobile-sheet-color-summary">
                   <button
                     type="button"
-                    className="mini-button mobile-sheet-swatch-btn"
+                    draggable
+                    className="mini-button mobile-sheet-swatch-btn color-drag-source"
                     data-testid="mobile-open-full-picker"
-                    onClick={onOpenColorPicker}
+                    onDragStart={(event) => {
+                      colorDragged.current = true
+                      setColorDragData(event, activeColor)
+                    }}
+                    onClick={() => {
+                      if (colorDragged.current) {
+                        colorDragged.current = false
+                        return
+                      }
+                      onOpenColorPicker()
+                    }}
                   >
                     <span
                       className="swatch"
@@ -231,9 +245,20 @@ export function MobileContextualDock({
                   </button>
                   <button
                     type="button"
-                    className="mini-button mobile-sheet-swatch-btn"
+                    draggable
+                    className="mini-button mobile-sheet-swatch-btn color-drag-source"
                     title={previousColor.toUpperCase()}
-                    onClick={() => paletteProps.onSelectColor(previousColor)}
+                    onDragStart={(event) => {
+                      colorDragged.current = true
+                      setColorDragData(event, previousColor)
+                    }}
+                    onClick={() => {
+                      if (colorDragged.current) {
+                        colorDragged.current = false
+                        return
+                      }
+                      paletteProps.onSelectColor(previousColor)
+                    }}
                   >
                     <span
                       className="swatch"

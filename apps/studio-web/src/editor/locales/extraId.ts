@@ -634,7 +634,7 @@ export const EXTRA_ID: Record<ExtraMessageId, string> = {
   'layerProps.refRot': 'Rotasi',
   'layerProps.refImport': 'Impor Gambar / GIF Referensi',
   'layerProps.refReplace': 'Ganti Gambar / GIF Referensi',
-  'layerProps.convertTilemap': 'Konversi ke Tilemap',
+  'layerProps.convertTilemap': 'Konversi ke Tilemap (buka Tile Brush Palette)',
   'layerProps.rasterizeToRegular': 'Rasterisasi ke Lapisan Biasa',
   'layerProps.magic.static': 'Statis (Semua Bingkai)',
   'layerProps.magic.float': 'Gelombang Mengambang',

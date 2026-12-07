@@ -1829,11 +1829,11 @@ test.describe('expectation interface shell', () => {
     await expect(page.getByTestId('frame-tab-1')).toHaveText('2')
     await expect(page.getByTestId('timeline-frame-counter')).toHaveText('F2/2')
 
-    // 2. Default 1-based indexing in Tileset Panel
+    // 2. Default 1-based indexing in Tile Brush Palette
     await page.getByTestId('add-layer-types').click()
     await page.getByTestId('add-layer-tilemap').click()
     await page.getByTestId('additional-tools').click()
-    await page.getByRole('button', { name: 'Tileset Panel' }).click()
+    await page.getByRole('button', { name: 'Tile Brush Palette' }).click()
     await page.getByTestId('tileset-add-empty').click()
     await expect(page.getByTestId('tileset-tile-0')).toContainText('#1')
     await expect(page.getByTestId('tileset-tile-0')).toHaveAttribute('title', /^Tile #1\b/)
@@ -1904,9 +1904,9 @@ test.describe('expectation interface shell', () => {
     await page.getByTestId('active-color').fill('#30a46c')
     await clickPixel(page, 20, 4)
 
-    // 2. Open Tileset Panel and verify all 3 unique tiles appear
+    // 2. Open Tile Brush Palette and verify all 3 unique tiles appear
     await page.getByTestId('additional-tools').click()
-    await page.getByRole('button', { name: 'Tileset Panel' }).click()
+    await page.getByRole('button', { name: 'Tile Brush Palette' }).click()
     await expect(page.getByTestId('tileset-tile-0')).toBeVisible()
     await expect(page.getByTestId('tileset-tile-1')).toBeVisible()
     await expect(page.getByTestId('tileset-tile-2')).toBeVisible()
@@ -1981,9 +1981,9 @@ test.describe('expectation interface shell', () => {
     await page.getByTestId('active-color').fill('#30a46c')
     await clickPixel(page, 20, 4)
 
-    // 2. Open Tileset Panel and rename the tileset
+    // 2. Open Tile Brush Palette and rename the tileset
     await page.getByTestId('additional-tools').click()
-    await page.getByRole('button', { name: 'Tileset Panel' }).click()
+    await page.getByRole('button', { name: 'Tile Brush Palette' }).click()
     await expect(page.getByTestId('tileset-name')).toBeVisible()
     await page.getByTestId('tileset-rename-btn').click()
     const nameInput = page.getByTestId('tileset-name-input')
@@ -2037,7 +2037,7 @@ test.describe('expectation interface shell', () => {
     }
 
     await page.getByTestId('additional-tools').click()
-    await page.getByRole('button', { name: 'Tileset Panel' }).click()
+    await page.getByRole('button', { name: 'Tile Brush Palette' }).click()
 
     await expect(page.getByTestId('tileset-name')).toHaveText('Dungeon Floor')
     await expect(page.getByTestId('tileset-tiles-per-row')).toHaveValue('2')
@@ -2069,9 +2069,9 @@ test.describe('expectation interface shell', () => {
     await page.getByTestId('active-color').fill('#30a46c')
     await clickPixel(page, 20, 4)
 
-    // 2. Open Tileset Panel and verify initial order and Move default
+    // 2. Open Tile Brush Palette and verify initial order and Move default
     await page.getByTestId('additional-tools').click()
-    await page.getByRole('button', { name: 'Tileset Panel' }).click()
+    await page.getByRole('button', { name: 'Tile Brush Palette' }).click()
     await expect(page.getByTestId('tileset-reorder-move')).toHaveAttribute('aria-pressed', 'true')
     await expect(page.getByTestId('tileset-reorder-swap')).toHaveAttribute('aria-pressed', 'false')
     const redSrc = await page.getByTestId('tileset-tile-0').locator('img').getAttribute('src')
@@ -2159,9 +2159,9 @@ test.describe('expectation interface shell', () => {
     await page.getByTestId('active-color').fill('#3e63dd')
     await clickPixel(page, 12, 4)
 
-    // 2. Open Tileset Panel and open Export modal
+    // 2. Open Tile Brush Palette and open Export modal
     await page.getByTestId('additional-tools').click()
-    await page.getByRole('button', { name: 'Tileset Panel' }).click()
+    await page.getByRole('button', { name: 'Tile Brush Palette' }).click()
     await page.getByTestId('tileset-export-btn').click()
     await expect(page.getByTestId('tileset-export-modal')).toBeVisible()
 
@@ -2229,7 +2229,7 @@ test.describe('expectation interface shell', () => {
     await clickPixel(page, 12, 4)
 
     await page.getByTestId('additional-tools').click()
-    await page.getByRole('button', { name: 'Tileset Panel' }).click()
+    await page.getByRole('button', { name: 'Tile Brush Palette' }).click()
     await page.getByTestId('tileset-rename-btn').click()
     await page.getByTestId('tileset-name-input').fill('Biome')
     await page.getByTestId('tileset-name-confirm').click()
@@ -2335,9 +2335,9 @@ test.describe('expectation interface shell', () => {
     await page.getByTestId('active-color').fill('#e5484d')
     await clickPixel(page, 4, 4)
 
-    // Open Tileset Panel and verify 1 tile
+    // Open Tile Brush Palette and verify 1 tile
     await page.getByTestId('additional-tools').click()
-    await page.getByRole('button', { name: 'Tileset Panel' }).click()
+    await page.getByRole('button', { name: 'Tile Brush Palette' }).click()
     await expect(page.getByTestId('tileset-tile-0')).toBeVisible()
 
     // 2. Tilemap Layer B (8x8): paint 1 blue tile at (4,4)

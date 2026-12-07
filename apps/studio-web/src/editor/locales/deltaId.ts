@@ -916,7 +916,7 @@ export const DELTA_ID: Record<DeltaMessageId, string> = {
   'msg.patternFxMode': 'FX Pola ({pattern})',
   'msg.layerAaOn': 'Anti-Alias Lapisan AKTIF',
   'msg.layerAaOff': 'Anti-Alias Lapisan MATI',
-  'msg.convertedToTilemap': 'Lapisan dikonversi ke Tilemap',
+  'msg.convertedToTilemap': 'Dikonversi ke Tilemap — Tile Brush Palette terbuka',
   'msg.updateRefTransform': 'Perbarui transformasi referensi',
   'msg.mergedLayerDown': 'Lapisan digabung ke bawah',
   'msg.mergedSelectedLayers': 'Lapisan terpilih digabung',

@@ -914,7 +914,7 @@ export const DELTA_EN = {
   'msg.patternFxMode': 'Pattern FX ({pattern})',
   'msg.layerAaOn': 'Layer Anti-Alias ON',
   'msg.layerAaOff': 'Layer Anti-Alias OFF',
-  'msg.convertedToTilemap': 'Converted layer to Tilemap',
+  'msg.convertedToTilemap': 'Converted to Tilemap — Tile Brush Palette open',
   'msg.updateRefTransform': 'Update reference transform',
   'msg.mergedLayerDown': 'Merged layer down',
   'msg.mergedSelectedLayers': 'Merged selected layers',

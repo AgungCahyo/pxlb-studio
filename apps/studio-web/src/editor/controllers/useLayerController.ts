@@ -137,6 +137,10 @@ export interface UseLayerControllerParams {
   readonly surfaceHeight?: number
   readonly commitSurfaceDocument?: (next: EditorSnapshot | ProjectDocument, label: string) => void
   readonly setTilesetOpen: Dispatch<SetStateAction<boolean>>
+  readonly afterConvertToTilemap?: (info: {
+    readonly newLayerId: Id
+    readonly tilesetId: Id | undefined
+  }) => void
   readonly notify: (message: string) => void
   readonly setStatus: Dispatch<SetStateAction<string>>
 }
@@ -167,6 +171,7 @@ export function useLayerController({
   surfaceHeight,
   commitSurfaceDocument,
   setTilesetOpen,
+  afterConvertToTilemap,
   notify,
   setStatus,
 }: UseLayerControllerParams) {
@@ -546,11 +551,15 @@ export function useLayerController({
       notify(translateActive('msg.baseLayerNoTilemap'))
       return
     }
+    const tilesetId = res.document.layers[res.newLayerId]?.tilesetId
     commitDocument(
       { document: res.document, activeLayerId: res.newLayerId },
       translateActive('msg.convertedToTilemap'),
     )
+    // Classic tilemap layers paint on Sprite 2D with the Tile Brush Palette — not the
+    // secondary Tileset/Tilemap editors. Keep the user in that classic flow.
     setTilesetOpen(true)
+    afterConvertToTilemap?.({ newLayerId: res.newLayerId, tilesetId })
   }
 
   function handleUpdateReferenceConfig(layerId: Id, cfg: ReferenceLayerConfig): void {

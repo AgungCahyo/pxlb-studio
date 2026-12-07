@@ -6,6 +6,7 @@ import { useStudioText } from '../localeContext'
 import { bringFloatingSurface } from './floatingStack'
 import { EffectsPanel } from './EffectsPanel'
 import { FloatingToolPanel } from './FloatingToolPanel'
+import { setColorDragData } from '../colorDrag'
 import { StudioColorField } from './StudioColorField'
 import {
   TEXT_FONT_MIN,
@@ -174,6 +175,7 @@ export function AdditionalToolsModal({
   const [fontImportError, setFontImportError] = useState('')
   const fontInputRef = useRef<HTMLInputElement | null>(null)
   const liveTextRef = useRef({ x: textX, y: textY, fontSize })
+  const colorDragged = useRef(false)
   const textSnapRef = useRef<TextPlacement | null>(null)
   const textUndoRef = useRef<TextPlacement[]>([])
   const textRedoRef = useRef<TextPlacement[]>([])
@@ -705,10 +707,21 @@ export function AdditionalToolsModal({
                       <button
                         key={hex}
                         type="button"
-                        className="ignored-chip"
+                        draggable
+                        className="ignored-chip color-drag-source"
                         style={{ backgroundColor: hex }}
                         title={t('addTools.extra.removeIgnoreTitle', { hex })}
-                        onClick={() => setIgnoredColors((p) => p.filter((c) => c !== hex))}
+                        onDragStart={(event) => {
+                          colorDragged.current = true
+                          setColorDragData(event, hex)
+                        }}
+                        onClick={() => {
+                          if (colorDragged.current) {
+                            colorDragged.current = false
+                            return
+                          }
+                          setIgnoredColors((p) => p.filter((c) => c !== hex))
+                        }}
                       >
                         <Icon name="close" />
                       </button>
@@ -949,10 +962,21 @@ export function AdditionalToolsModal({
                   <button
                     key={`${hex}-${i}`}
                     type="button"
-                    className="harmony-swatch"
+                    draggable
+                    className="harmony-swatch color-drag-source"
                     style={{ backgroundColor: hex }}
                     title={t('addTools.extra.selectHexTitle', { hex: hex.toUpperCase() })}
-                    onClick={() => onSelectColor(hex)}
+                    onDragStart={(event) => {
+                      colorDragged.current = true
+                      setColorDragData(event, hex)
+                    }}
+                    onClick={() => {
+                      if (colorDragged.current) {
+                        colorDragged.current = false
+                        return
+                      }
+                      onSelectColor(hex)
+                    }}
                   />
                 ))}
               </div>

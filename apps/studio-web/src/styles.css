@@ -525,6 +525,118 @@ input[type='checkbox']:checked::after {
   color: var(--accent-ink);
 }
 
+.editor-mode-cluster {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 3px;
+  min-width: 0;
+}
+
+.editor-mode-trigger {
+  max-width: 112px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.editor-mode-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: var(--z-popover);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 168px;
+  padding: 4px;
+}
+
+.editor-mode-menu .view-mode-btn {
+  justify-content: flex-start;
+  width: 100%;
+  min-height: 28px;
+}
+
+.editor-mode-menu-rule {
+  height: 1px;
+  margin: 2px 0;
+  background: var(--border);
+}
+
+.workspace.workspace-mobile .editor-mode-cluster {
+  margin-left: 0;
+  flex-shrink: 0;
+}
+
+.workspace.workspace-mobile .editor-mode-trigger {
+  max-width: 84px;
+  min-height: 36px;
+  padding: 0 8px;
+}
+
+.canvas-zoom-bar {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.canvas-zoom-percent {
+  min-width: 52px;
+  padding: 0 6px;
+}
+
+.canvas-zoom-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: var(--z-popover);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 88px;
+  padding: 4px;
+}
+
+.canvas-zoom-menu button {
+  min-height: 26px;
+  justify-content: flex-start;
+}
+
+.tile-editor-slot {
+  display: contents;
+}
+
+.tile-editor-slot.is-dormant {
+  display: none;
+}
+
+.tile-ws-pane .inspector-section.tile-ws-inspector {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  gap: 7px;
+}
+
+.tile-ws-pane .tile-ws-inspector .inspector-section-head {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.tile-ws-pane .tile-ws-inspector .inspector-section-title,
+.tile-ws-head .inspector-section-title {
+  font-size: 11px;
+  color: var(--text);
+}
+
+.tile-ws-pane .numeric-input {
+  width: 100%;
+}
+
 .button,
 .icon-button {
   display: inline-flex;
@@ -729,7 +841,29 @@ input[type='checkbox']:checked::after {
     inset 1px 1px 0 var(--bevel-hi),
     inset -1px -1px 0 var(--bevel-lo),
     0 3px 10px rgb(0 0 0 / 32%);
-  touch-action: none;
+  cursor: grab;
+  -webkit-user-drag: element;
+}
+
+.color-drag-source {
+  cursor: grab;
+  -webkit-user-drag: element;
+}
+
+.color-drag-source .swatch {
+  pointer-events: none;
+}
+
+.swatch-button:active:not(:disabled),
+.palette-swatch:active:not(:disabled),
+.color-drag-source:active:not(:disabled) {
+  /* Global button:active shifts 1px and cancels HTML5 drag before it starts. */
+  transform: none;
+  cursor: grabbing;
+}
+
+.swatch-button .swatch {
+  pointer-events: none;
 }
 
 .swatch-button:hover:not(:disabled) {
@@ -15720,6 +15854,18 @@ input[type='checkbox']:checked::after {
   gap: 4px;
 }
 
+.sr-only {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+
 .tile-ws-shell {
   position: absolute;
   inset: 52px 6px 6px 6px;
@@ -15767,7 +15913,13 @@ input[type='checkbox']:checked::after {
 
 .tile-ws-left,
 .tile-ws-right {
+  overflow-x: hidden;
   overflow-y: auto;
+}
+
+.tile-ws-left {
+  /* Keep the TILES grid scrolling inside its section instead of ballooning the pane. */
+  overflow-y: hidden;
 }
 
 .tile-ws-center {
@@ -15790,7 +15942,8 @@ input[type='checkbox']:checked::after {
 
 .tile-ws-library-section {
   flex: 1 1 auto;
-  min-height: 160px;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .tile-ws-head {
@@ -15827,11 +15980,22 @@ input[type='checkbox']:checked::after {
 }
 
 .tile-ws-btn-row .button {
-  flex: 1 1 auto;
+  flex: 1 1 calc(50% - 4px);
+  min-width: 0;
   min-height: 28px;
-  padding: 0 8px;
+  padding: 0 6px;
   font-size: 11px;
-  gap: 5px;
+  gap: 4px;
+}
+
+.tile-ws-left > .tile-ws-section:first-child .tile-ws-btn-row .button {
+  flex: 1 1 calc(33.333% - 4px);
+}
+
+.tile-ws-btn-row .button > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .tile-ws-pane input[type='text'],
@@ -15873,29 +16037,52 @@ input[type='checkbox']:checked::after {
   overflow-y: auto;
 }
 
-.tile-ws-set-item {
-  width: 100%;
-  display: flex;
+.tile-ws-set-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  min-height: 28px;
-  padding: 4px 7px;
+  gap: 4px;
+  min-height: 30px;
+  padding: 3px 5px 3px 6px;
   background: color-mix(in srgb, var(--panel-raised) 82%, transparent);
   border: 1px solid var(--border);
   border-radius: 3px;
+  cursor: pointer;
+}
+
+.tile-ws-set-row:hover {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+}
+
+.tile-ws-set-row.active {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, var(--panel-raised));
+  cursor: default;
+}
+
+.tile-ws-set-item {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 2px 5px;
+  background: transparent;
+  border: 0;
+  border-radius: 2px;
   color: var(--text);
   font-size: 11px;
   text-align: left;
 }
 
-.tile-ws-set-item:hover {
-  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
-}
-
-.tile-ws-set-item.active {
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 16%, var(--panel-raised));
+.tile-ws-set-rename {
+  width: 100%;
+  min-width: 0;
+  min-height: 24px !important;
+  padding: 2px 6px !important;
+  font-size: 11px !important;
+  font-weight: 600;
 }
 
 .tile-ws-set-name {
@@ -15903,6 +16090,13 @@ input[type='checkbox']:checked::after {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-weight: 600;
+}
+
+.tile-ws-set-delete {
+  width: 24px;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0;
 }
 
 .tile-ws-rename-row {
@@ -15914,23 +16108,43 @@ input[type='checkbox']:checked::after {
 
 .tile-ws-library-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(56px, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 4px;
+  align-content: start;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
   overflow-y: auto;
-  padding-right: 2px;
+  padding: 2px 2px 4px 0;
 }
 
 .tile-ws-thumb-card {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 3px;
-  padding: 4px 3px;
-  background: color-mix(in srgb, var(--panel-raised) 78%, transparent);
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  padding: 2px;
+  background-color: var(--viewport-bg);
+  background-image:
+    linear-gradient(45deg, rgb(255 255 255 / 5%) 25%, transparent 25%),
+    linear-gradient(-45deg, rgb(255 255 255 / 5%) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, rgb(255 255 255 / 5%) 75%),
+    linear-gradient(-45deg, transparent 75%, rgb(255 255 255 / 5%) 75%);
+  background-size: 8px 8px;
+  background-position: 0 0, 0 4px, 4px -4px, -4px 0;
   border: 1px solid var(--border);
   border-radius: 3px;
+  box-shadow: none;
   color: var(--text);
-  min-width: 0;
+  overflow: hidden;
+}
+
+.tile-ws-thumb-card:active:not(:disabled) {
+  transform: none;
+  box-shadow: none;
 }
 
 .tile-ws-thumb-card:hover {
@@ -15939,8 +16153,17 @@ input[type='checkbox']:checked::after {
 
 .tile-ws-thumb-card.active {
   border-color: var(--accent);
-  box-shadow: inset 0 0 0 1px var(--accent);
-  background: color-mix(in srgb, var(--accent) 15%, var(--panel-raised));
+  box-shadow: 0 0 0 1px var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--viewport-bg));
+}
+
+.tile-ws-thumb-card .tile-thumb-canvas {
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  border: 0;
+  border-radius: 1px;
 }
 
 .tile-thumb-canvas {
@@ -15956,6 +16179,21 @@ input[type='checkbox']:checked::after {
   border-radius: 2px;
 }
 
+.tile-ws-thumb-index {
+  position: absolute;
+  left: 1px;
+  bottom: 1px;
+  z-index: 1;
+  padding: 0 2px;
+  border-radius: 2px;
+  background: rgb(0 0 0 / 62%);
+  color: #f2f4f8;
+  font-size: 8px;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
 .tile-ws-thumb-name {
   width: 100%;
   font-size: 9px;
@@ -15964,6 +16202,19 @@ input[type='checkbox']:checked::after {
   text-overflow: ellipsis;
   white-space: nowrap;
   text-align: center;
+}
+
+/* Keep names in the DOM for a11y/tests, but don't stack labels under every thumb. */
+.tile-ws-library-grid .tile-ws-thumb-name {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 .tile-ws-canvas-bar {
@@ -16203,9 +16454,30 @@ input[type='checkbox']:checked::after {
   accent-color: var(--accent);
 }
 
+@media (max-width: 1100px) {
+  .toolbox,
+  .timeline-toolbar {
+    scrollbar-width: thin;
+  }
+
+  .vol-face-strip,
+  .workspace.workspace-mobile .vol-face-strip.is-mobile {
+    max-width: 100%;
+    min-width: 0;
+  }
+}
+
 @media (max-width: 960px) {
   .tile-ws-grid {
     grid-template-columns: 1fr;
+  }
+
+  .tile-ws-set-list {
+    max-height: 120px;
+  }
+
+  .tile-ws-library-section {
+    min-height: 0;
   }
 
   .tile-ws-pane.is-mobile-hidden {

@@ -1,6 +1,6 @@
 import { useRef } from 'react'
 import { TOOL_MESSAGE_IDS } from '../../config/workspaceDefaults'
-import type { Point, ToolId } from '../../model'
+import { clampZoom, type Point, type ToolId } from '../../model'
 import { useStudioText } from '../../localeContext'
 import { usePopoverDismiss } from '../usePopoverDismiss'
 
@@ -77,6 +77,16 @@ export function StatusBarAndPopovers({
         </span>
         <button
           type="button"
+          className="zoom-pill-btn"
+          data-testid="status-zoom-out"
+          aria-label={t('tsw.zoomOut')}
+          title={t('tsw.zoomOut')}
+          onClick={() => onApplyZoomPreset(clampZoom(zoom / 1.25), { x: 0, y: 0 })}
+        >
+          −
+        </button>
+        <button
+          type="button"
           className="zoom-pill-btn tabular"
           data-zoom-trigger="true"
           data-testid="status-zoom-btn"
@@ -87,6 +97,16 @@ export function StatusBarAndPopovers({
           title={t('status.extra.zoomPresetsTitle')}
         >
           <span data-testid="zoom-value">{Math.round(zoom * 100)}%</span>
+        </button>
+        <button
+          type="button"
+          className="zoom-pill-btn"
+          data-testid="status-zoom-in"
+          aria-label={t('tsw.zoomIn')}
+          title={t('tsw.zoomIn')}
+          onClick={() => onApplyZoomPreset(clampZoom(zoom * 1.25), { x: 0, y: 0 })}
+        >
+          +
         </button>
         <span data-testid="status-zoom" className="tabular">
           {t('status.zoom')} {Math.round(zoom * 100)}%

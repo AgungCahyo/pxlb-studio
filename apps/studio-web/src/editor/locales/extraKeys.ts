@@ -650,7 +650,7 @@ export const EXTRA_EN = {
   'layerProps.refRot': 'Rotation',
   'layerProps.refImport': 'Import Reference Image / GIF',
   'layerProps.refReplace': 'Replace Reference Image / GIF',
-  'layerProps.convertTilemap': 'Convert to Tilemap',
+  'layerProps.convertTilemap': 'Convert to Tilemap (opens Tile Brush Palette)',
   'layerProps.rasterizeToRegular': 'Rasterize to Regular Layer',
   'layerProps.magic.static': 'Static (All Frames)',
   'layerProps.magic.float': 'Float Wave',

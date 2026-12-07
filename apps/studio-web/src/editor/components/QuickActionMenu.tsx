@@ -1,4 +1,5 @@
 import { useRef } from 'react'
+import { setColorDragData } from '../colorDrag'
 import { Icon, type IconName } from '../icons'
 import type { ShadingMode, ToolId } from '../model'
 import { useStudioText } from '../localeContext'
@@ -55,6 +56,7 @@ export function QuickActionMenu({
 }: QuickActionMenuProps) {
   const t = useStudioText()
   const menuRef = useRef<HTMLDivElement | null>(null)
+  const colorDragged = useRef(false)
 
   usePopoverDismiss({
     open,
@@ -174,12 +176,23 @@ export function QuickActionMenu({
                 <button
                   key={`${i}-${hex}`}
                   type="button"
-                  className={`palette-swatch ${activeColor.toLowerCase() === hex.toLowerCase() ? 'active' : ''}`}
+                  draggable
+                  className={`palette-swatch color-drag-source ${activeColor.toLowerCase() === hex.toLowerCase() ? 'active' : ''}`}
                   style={{ backgroundColor: hex }}
                   aria-label={t('quickMenu.extra.quickColorAria', { hex })}
+                  onDragStart={(event) => {
+                    colorDragged.current = true
+                    setColorDragData(event, hex)
+                  }}
                   onPointerEnter={() => onHoverActionChange(() => act)}
                   onPointerLeave={() => onHoverActionChange(null)}
-                  onClick={act}
+                  onClick={() => {
+                    if (colorDragged.current) {
+                      colorDragged.current = false
+                      return
+                    }
+                    act()
+                  }}
                 />
               )
             })}
@@ -192,10 +205,19 @@ export function QuickActionMenu({
                   <button
                     key={hex}
                     type="button"
-                    className="recent-chip"
+                    draggable
+                    className="recent-chip color-drag-source"
                     style={{ backgroundColor: hex }}
                     aria-label={t('quickMenu.extra.recentColorAria', { hex })}
+                    onDragStart={(event) => {
+                      colorDragged.current = true
+                      setColorDragData(event, hex)
+                    }}
                     onClick={() => {
+                      if (colorDragged.current) {
+                        colorDragged.current = false
+                        return
+                      }
                       onSelectColor(hex)
                       onClose()
                     }}

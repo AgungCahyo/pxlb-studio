@@ -254,7 +254,7 @@ test('UIW-THM-005: custom icon pack supports image file upload, ZIP/folder impor
   await page.getByTestId('add-layer-types').click()
   await page.getByTestId('add-layer-tilemap').click()
   await page.getByTestId('additional-tools').click()
-  await page.getByRole('button', { name: 'Tileset Panel' }).click()
+  await page.getByRole('button', { name: 'Tile Brush Palette' }).click()
   await expect(page.getByTestId('tileset-rename-btn').locator('img.custom-icon-image')).toHaveAttribute(
     'data-icon',
     'edit',

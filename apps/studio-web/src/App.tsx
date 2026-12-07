@@ -14,6 +14,7 @@ import {
   updateVolumetricFaceMetadata,
   updateVolumetricReconstructionConfig,
 } from '@pxlb/volumetric'
+import { setColorDragData } from './editor/colorDrag'
 import { customThemeStyle, selectStudioTheme, type StudioTheme } from './editor/themeColors'
 import { customUiFontStyle } from './editor/customFont'
 import {
@@ -332,6 +333,16 @@ export default function App() {
   const isPixelTo3DActive = ws.threeDEnabled && ws.activeView === '3d'
   const isVolumetric = isPixelTo3DActive && hasVolumetricData
   const isTilesetOrTilemapView = ws.activeView === 'tileset' || ws.activeView === 'tilemap'
+  const [seenTileEditors, setSeenTileEditors] = useState(() => ({
+    tileset: ws.activeView === 'tileset',
+    tilemap: ws.activeView === 'tilemap',
+  }))
+  useEffect(() => {
+    if (ws.activeView !== 'tileset' && ws.activeView !== 'tilemap') return
+    const view = ws.activeView
+    setSeenTileEditors((curr) => (curr[view] ? curr : { ...curr, [view]: true }))
+  }, [ws.activeView])
+  const compactTilePanes = workspaceMode.isMobileWorkspace || workspaceMode.isTabletWorkspace
   const [tileWorkspaceSelection, setTileWorkspaceSelection] = useState<{
     readonly tilesetId: Id | null
     readonly tileId: Id | null
@@ -776,6 +787,19 @@ export default function App() {
     editorActive: route === 'editor',
   })
 
+  const applyAnchoredZoomPreset = useCallback((nextZoom: number) => {
+    const current = ws.zoomRef.current
+    const viewport = ws.viewportRef.current
+    if (viewport === null || !(current > 0) || !Number.isFinite(nextZoom)) {
+      applyImmediateZoomPan(nextZoom, { x: 0, y: 0 })
+      return
+    }
+    const factor = nextZoom / current
+    if (!Number.isFinite(factor) || factor <= 0 || Math.abs(factor - 1) < 0.0005) return
+    const rect = viewport.getBoundingClientRect()
+    zoomAt(rect.width / 2, rect.height / 2, factor)
+  }, [applyImmediateZoomPan, zoomAt, ws.viewportRef, ws.zoomRef])
+
   const prevSurfaceGeomRef = useRef({ isVolumetric, w: surfaceWidth, h: surfaceHeight })
   useEffect(() => {
     const prev = prevSurfaceGeomRef.current
@@ -1004,6 +1028,16 @@ export default function App() {
     surfaceHeight,
     commitSurfaceDocument,
     setTilesetOpen: ws.setTilesetOpen,
+    afterConvertToTilemap: ({ tilesetId }) => {
+      // Keep classic convert on Sprite 2D + Tile Brush Palette (not Tileset/Tilemap editors).
+      ws.setActiveView('2d')
+      ws.setTileToolMode('tile-brush')
+      ws.selectTool('brush')
+      ws.setMoreToolsOpen(false)
+      if (tilesetId !== undefined) {
+        setTileWorkspaceSelection({ tilesetId, tileId: null })
+      }
+    },
     notify: ws.notify,
     setStatus: ws.setStatus,
   })
@@ -1536,6 +1570,7 @@ export default function App() {
     ws.visiblePanels,
   )
 
+  const colorDraggedRef = useRef(false)
   const bottomDockRef = useRef<HTMLElement | null>(null)
   const suppressBottomDockClickRef = useRef(false)
   const bottomDockCleanupRef = useRef<(() => void) | null>(null)
@@ -2795,6 +2830,10 @@ export default function App() {
               ws.setProjectPropsOpen(true)
               ws.setMoreToolsOpen(false)
             }}
+            showTilePalette={
+              ws.activeView === '2d' &&
+              documentModel.layers[snapshot.activeLayerId]?.kind === 'tilemap'
+            }
             onToggleTileset={() => {
               ws.setTilesetOpen((v) => !v)
               ws.setMoreToolsOpen(false)
@@ -3140,9 +3179,12 @@ export default function App() {
             }
           }}
           onDragOver={(event) => {
-            if (ws.draggedSwatch !== null || event.dataTransfer.types.includes('Files')) {
+            const types = event.dataTransfer.types
+            const colorDrag = ws.draggedSwatch !== null || types.includes('text/plain')
+            if (colorDrag || types.includes('Files')) {
               event.preventDefault()
-              if (event.dataTransfer.types.includes('Files')) {
+              event.dataTransfer.dropEffect = 'copy'
+              if (types.includes('Files')) {
                 ws.setCanvasDropActive(true)
               }
             }
@@ -3158,12 +3200,19 @@ export default function App() {
               }
               return
             }
-            if (ws.draggedSwatch === null) return
+            const raw = event.dataTransfer.getData('text/plain').trim()
+            const fromTransfer = /^#?[0-9a-fA-F]{6}$/.test(raw)
+              ? raw.startsWith('#')
+                ? raw
+                : `#${raw}`
+              : null
+            const hex = fromTransfer ?? ws.draggedSwatch
+            if (hex === null) return
             event.preventDefault()
             const dropPt = documentPoint(event)
             if (pixelInsideDocument(surfaceDocument, dropPt)) {
-              performBucketFillAt(dropPt, dropPt, ws.draggedSwatch)
-              ws.selectColor(ws.draggedSwatch)
+              performBucketFillAt(dropPt, dropPt, hex)
+              ws.selectColor(hex)
             }
             ws.setDraggedSwatch(null)
           }}
@@ -3275,38 +3324,44 @@ export default function App() {
           </Suspense>
         ) : null}
 
-        {ws.activeView === 'tileset' ? (
-          <TilesetWorkspace
-            documentModel={documentModel}
-            activeLayerId={snapshot.activeLayerId}
-            checkerLight={ws.prefs.theme === 'pixquare-classic'}
-            isMobileWorkspace={isMobileWorkspace}
-            initialTilesetId={tileWorkspaceSelection.tilesetId}
-            onCommitDocument={commitTileWorkspaceDocument}
-            onNotify={ws.notify}
-            onPaintInTilemap={(tilesetId, tileId) => {
-              setTileWorkspaceSelection({ tilesetId, tileId: tileId ?? null })
-              ws.setActiveView('tilemap')
-            }}
-          />
+        {seenTileEditors.tileset ? (
+          <div className={ws.activeView === 'tileset' ? 'tile-editor-slot' : 'tile-editor-slot is-dormant'}>
+            <TilesetWorkspace
+              documentModel={documentModel}
+              activeLayerId={snapshot.activeLayerId}
+              checkerLight={ws.prefs.theme === 'pixquare-classic'}
+              isMobileWorkspace={compactTilePanes}
+              suspended={ws.activeView !== 'tileset'}
+              initialTilesetId={tileWorkspaceSelection.tilesetId}
+              onCommitDocument={commitTileWorkspaceDocument}
+              onNotify={ws.notify}
+              onPaintInTilemap={(tilesetId, tileId) => {
+                setTileWorkspaceSelection({ tilesetId, tileId: tileId ?? null })
+                ws.setActiveView('tilemap')
+              }}
+            />
+          </div>
         ) : null}
 
-        {ws.activeView === 'tilemap' ? (
-          <TilemapWorkspace
-            documentModel={documentModel}
-            checkerLight={ws.prefs.theme === 'pixquare-classic'}
-            isMobileWorkspace={isMobileWorkspace}
-            preferredTilesetId={tileWorkspaceSelection.tilesetId}
-            preferredTileId={tileWorkspaceSelection.tileId}
-            onCommitDocument={commitTileWorkspaceDocument}
-            onNotify={ws.notify}
-            onOpenTilesetEditor={(tilesetId) => {
-              if (tilesetId) {
-                setTileWorkspaceSelection((curr) => ({ ...curr, tilesetId }))
-              }
-              ws.setActiveView('tileset')
-            }}
-          />
+        {seenTileEditors.tilemap ? (
+          <div className={ws.activeView === 'tilemap' ? 'tile-editor-slot' : 'tile-editor-slot is-dormant'}>
+            <TilemapWorkspace
+              documentModel={documentModel}
+              checkerLight={ws.prefs.theme === 'pixquare-classic'}
+              isMobileWorkspace={compactTilePanes}
+              suspended={ws.activeView !== 'tilemap'}
+              preferredTilesetId={tileWorkspaceSelection.tilesetId}
+              preferredTileId={tileWorkspaceSelection.tileId}
+              onCommitDocument={commitTileWorkspaceDocument}
+              onNotify={ws.notify}
+              onOpenTilesetEditor={(tilesetId) => {
+                if (tilesetId) {
+                  setTileWorkspaceSelection((curr) => ({ ...curr, tilesetId }))
+                }
+                ws.setActiveView('tileset')
+              }}
+            />
+          </div>
         ) : null}
 
         {!isVolumetric && !isTilesetOrTilemapView ? (
@@ -3408,21 +3463,43 @@ export default function App() {
               >
                 <button
                   type="button"
-                  className="px3d-palette-active"
+                  draggable
+                  className="px3d-palette-active color-drag-source"
                   style={{ backgroundColor: ws.activeColor }}
                   title={ws.activeColor.toUpperCase()}
                   aria-label={translate(uiLocale, 'vol.paletteTitle')}
-                  onClick={() => ws.setColorPickerOpen((v) => !v)}
+                  onDragStart={(event) => {
+                    colorDraggedRef.current = true
+                    setColorDragData(event, ws.activeColor)
+                  }}
+                  onClick={() => {
+                    if (colorDraggedRef.current) {
+                      colorDraggedRef.current = false
+                      return
+                    }
+                    ws.setColorPickerOpen((v) => !v)
+                  }}
                 />
                 <div className="px3d-palette-swatches">
                   {documentModel.palette.colors.slice(1).map((hex) => (
                     <button
                       key={hex}
                       type="button"
-                      className={`px3d-palette-swatch ${hex.toLowerCase() === ws.activeColor.toLowerCase() ? 'active' : ''}`}
+                      draggable
+                      className={`px3d-palette-swatch color-drag-source ${hex.toLowerCase() === ws.activeColor.toLowerCase() ? 'active' : ''}`}
                       style={{ backgroundColor: hex }}
                       title={hex.toUpperCase()}
-                      onClick={() => ws.selectColor(hex)}
+                      onDragStart={(event) => {
+                        colorDraggedRef.current = true
+                        setColorDragData(event, hex)
+                      }}
+                      onClick={() => {
+                        if (colorDraggedRef.current) {
+                          colorDraggedRef.current = false
+                          return
+                        }
+                        ws.selectColor(hex)
+                      }}
                     />
                   ))}
                 </div>
@@ -3562,7 +3639,7 @@ export default function App() {
             onChangeBrushSize={ws.setBrushSize}
             onChangeBrushOpacity={ws.setBrushOpacity}
             onOpenColorPicker={() => ws.setColorPickerOpen(true)}
-            onApplyZoomPreset={(z, p) => applyImmediateZoomPan(z, p)}
+            onApplyZoomPreset={(z) => applyAnchoredZoomPreset(z)}
             onFitView={fitView}
             onResetRotation={resetCanvasRotation}
             onTogglePreview={() => setMobilePreviewOpen((v) => !v)}
@@ -3774,7 +3851,7 @@ export default function App() {
         hideFooter={isMobileWorkspace || isTilesetOrTilemapView}
         onToggleZoomMenu={() => ws.setZoomMenuOpen((v) => !v)}
         onCloseZoomMenu={() => ws.setZoomMenuOpen(false)}
-        onApplyZoomPreset={(z, p) => applyImmediateZoomPan(z, p)}
+        onApplyZoomPreset={(z) => applyAnchoredZoomPreset(z)}
         onFitView={fitView}
         onResetRotation={resetCanvasRotation}
         onSaveProjectCopy={handleSaveProjectCopy}

@@ -164,7 +164,7 @@ test.describe('Studio-Wide IA Consolidation & Responsive Verification', () => {
     await page.getByRole('button', { name: 'Close settings' }).click()
 
     // Pixel to 3D mobile audit (when 3D is enabled)
-    await page.getByTestId('mobile-more-btn').click()
+    await page.getByTestId('editor-mode-trigger').click()
     if ((await page.getByTestId('view-mode-3d').count()) > 0) {
       await page.getByTestId('view-mode-3d').click()
       await expect(page.getByTestId('px3d-mobile-submode')).toBeVisible()

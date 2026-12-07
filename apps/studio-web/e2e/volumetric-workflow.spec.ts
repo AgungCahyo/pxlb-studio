@@ -314,8 +314,8 @@ test.describe('Pixel to 3D Two-Workspace Architecture & Multi-View Onion Skin', 
     // Paint a pixel in Classic 2D on Front first
     await clickPixel(page, 6, 6)
 
-    // Open mobile more menu -> switch to Pixel to 3D
-    await page.getByTestId('mobile-more-btn').click()
+    // Switch to Pixel to 3D from the compact workspace menu
+    await page.getByTestId('editor-mode-trigger').click()
     await expect(page.getByTestId('view-mode-split')).toHaveCount(0)
     await page.getByTestId('view-mode-3d').click()
 

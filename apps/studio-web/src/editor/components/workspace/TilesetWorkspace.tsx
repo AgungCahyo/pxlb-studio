@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { TILE_SIZE_PRESETS, type Id, type ProjectDocument, type TileCollisionSpec, type TilesetAsset, type TilesetTileDefinition } from '@pxlb/document'
 import { Icon } from '../../icons'
 import { useStudioText } from '../../localeContext'
@@ -19,13 +19,25 @@ import {
 } from '../../tilemap/tilemapEngine'
 import { computeBackingStoreSize } from '../../render'
 import { hexToRgb } from '../../model'
+import { isEditableInputTag } from '../../hooks/useKeyboardShortcuts'
+import {
+  fitContentView,
+  nextZoomStep,
+  useContentZoomGestures,
+  zoomContentTowardPointer,
+} from '../../canvas/canvasZoom'
+import { NumericInput } from '../../input/NumericInput'
+import { StudioColorField } from '../StudioColorField'
+import { InspectorSection } from '../inspector/InspectorPrimitives'
 import { TileThumbCanvas } from './TileThumbCanvas'
+import { CanvasZoomBar } from './CanvasZoomBar'
 
 export interface TilesetWorkspaceProps {
   readonly documentModel: ProjectDocument
   readonly activeLayerId: Id
   readonly checkerLight: boolean
   readonly isMobileWorkspace: boolean
+  readonly suspended?: boolean
   readonly initialTilesetId?: Id | null
   readonly onCommitDocument: (nextDoc: ProjectDocument, label: string) => void
   readonly onNotify: (msg: string) => void
@@ -107,6 +119,7 @@ export function TilesetWorkspace({
   activeLayerId,
   checkerLight,
   isMobileWorkspace,
+  suspended = false,
   initialTilesetId,
   onCommitDocument,
   onNotify,
@@ -244,34 +257,100 @@ export function TilesetWorkspace({
     [sourceAsset],
   )
 
+  const pinchingRef = useRef(false)
+  const suspendedRef = useRef(suspended)
+  suspendedRef.current = suspended
+
+  const applyZoomAt = (nextZoom: number, pointer?: { x: number; y: number }) => {
+    const vp = sheetViewportRef.current
+    const rect = vp?.getBoundingClientRect()
+    const contentWidth = decodedSource?.width ?? 1
+    const contentHeight = decodedSource?.height ?? 1
+    const next = zoomContentTowardPointer({
+      zoom,
+      pan,
+      contentWidth,
+      contentHeight,
+      pointerX: pointer?.x ?? (rect ? rect.width / 2 : 0),
+      pointerY: pointer?.y ?? (rect ? rect.height / 2 : 0),
+      nextZoom,
+    })
+    setZoom(next.zoom)
+    setPan(next.pan)
+  }
+
   const fitSheetToViewport = () => {
     const vp = sheetViewportRef.current
     if (!vp || !decodedSource) return
     const rect = vp.getBoundingClientRect()
-    const pad = 40
-    const nextZoom = Math.max(
-      1,
-      Math.min(
-        16,
-        Math.floor(Math.min((rect.width - pad) / decodedSource.width, (rect.height - pad) / decodedSource.height)),
-      ),
-    )
-    const nextPanX = Math.round((rect.width - decodedSource.width * nextZoom) / 2)
-    const nextPanY = Math.round((rect.height - decodedSource.height * nextZoom) / 2)
-    setZoom(nextZoom)
-    setPan({ x: nextPanX, y: nextPanY })
+    const fitted = fitContentView(rect.width, rect.height, decodedSource.width, decodedSource.height, 40)
+    setZoom(fitted.zoom)
+    setPan({ x: fitted.panX, y: fitted.panY })
   }
 
+  useContentZoomGestures({
+    viewportRef: sheetViewportRef,
+    enabled: !suspended,
+    pinchingRef,
+    getState: () => ({
+      zoom,
+      pan,
+      contentWidth: decodedSource?.width ?? 1,
+      contentHeight: decodedSource?.height ?? 1,
+    }),
+    onChange: (next) => {
+      setZoom(next.zoom)
+      setPan(next.pan)
+    },
+  })
+
   useEffect(() => {
-    if (decodedSource) {
-      fitSheetToViewport()
-    }
+    if (suspendedRef.current || !decodedSource) return
+    fitSheetToViewport()
     // Re-fit when switching between source images
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sourceAsset?.id])
 
+  useEffect(() => {
+    if (suspended) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target
+      if (
+        target instanceof HTMLElement &&
+        isEditableInputTag(
+          target.tagName,
+          target instanceof HTMLInputElement ? target.type : undefined,
+          target.isContentEditable,
+        )
+      ) {
+        return
+      }
+      const key = event.key.toLowerCase()
+      if (event.metaKey || event.ctrlKey) {
+        if (key === '0') {
+          event.preventDefault()
+          fitSheetToViewport()
+        } else if (key === '1') {
+          event.preventDefault()
+          applyZoomAt(1)
+        }
+        return
+      }
+      if (event.key === '+' || event.key === '=') {
+        event.preventDefault()
+        applyZoomAt(nextZoomStep(zoom, 1))
+      } else if (event.key === '-' || event.key === '_') {
+        event.preventDefault()
+        applyZoomAt(nextZoomStep(zoom, -1))
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [suspended, zoom, pan, decodedSource])
+
   // Render spritesheet preview canvas with slicing grid + selected cells
   useEffect(() => {
+    if (suspended) return
     const vp = sheetViewportRef.current
     const canvas = sheetCanvasRef.current
     if (!vp || !canvas) return
@@ -404,6 +483,7 @@ export function TilesetWorkspace({
     sliceW,
     spacingX,
     spacingY,
+    suspended,
     transparentKey,
     zoom,
   ])
@@ -575,6 +655,7 @@ export function TilesetWorkspace({
   }
 
   const handleSheetPointerDown = (e: ReactPointerEvent<HTMLCanvasElement>) => {
+    if (pinchingRef.current) return
     const vp = sheetViewportRef.current
     if (!vp) return
     if (e.button === 1 || (e.button === 0 && e.altKey)) {
@@ -621,16 +702,6 @@ export function TilesetWorkspace({
     }
   }
 
-  const handleSheetWheel = (e: ReactWheelEvent<HTMLDivElement>) => {
-    e.preventDefault()
-    if (e.ctrlKey || e.metaKey || Math.abs(e.deltaY) >= Math.abs(e.deltaX)) {
-      const nextZoom = e.deltaY < 0 ? Math.min(16, zoom + 1) : Math.max(1, zoom - 1)
-      if (nextZoom !== zoom) setZoom(nextZoom)
-    } else {
-      setPan((curr) => ({ x: Math.round(curr.x - e.deltaX), y: Math.round(curr.y - e.deltaY) }))
-    }
-  }
-
   const selectedIndex =
     selectedTileIds.length === 1 ? displayDefs.findIndex((d) => d.id === selectedTileIds[0]) : -1
 
@@ -672,7 +743,7 @@ export function TilesetWorkspace({
         >
           <div className="tile-ws-section">
             <div className="tile-ws-head">
-              <h3>{t('tsw.tilesetsTitle')}</h3>
+              <span className="inspector-section-title">{t('tsw.tilesetsTitle')}</span>
               <span className="tile-ws-meta tabular">{tilesets.length}</span>
             </div>
             <div className="tile-ws-btn-row">
@@ -721,59 +792,66 @@ export function TilesetWorkspace({
                   const defs = getTilesetDisplayDefinitions(ts)
                   const active = resolvedTileset?.id === ts.id
                   return (
-                    <li key={ts.id}>
-                      <button
-                        type="button"
-                        className={`tile-ws-set-item ${active ? 'active' : ''}`}
-                        data-testid={`ts-ws-set-item-${idx}`}
-                        onClick={() => setActiveTilesetId(ts.id)}
-                      >
+                    <li
+                      key={ts.id}
+                      className={`tile-ws-set-row ${active ? 'active' : ''}`}
+                      data-testid={`ts-ws-set-item-${idx}`}
+                      onClick={() => {
+                        if (!active) setActiveTilesetId(ts.id)
+                      }}
+                    >
+                      {active ? (
+                        <input
+                          type="text"
+                          className="tile-ws-set-rename"
+                          value={renameDraft}
+                          aria-label={t('tsw.tilesetNameLabel')}
+                          data-testid="ts-ws-rename-input"
+                          onClick={(e) => e.stopPropagation()}
+                          onChange={(e) => setRenameDraft(e.target.value)}
+                          onBlur={handleCommitRename}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.currentTarget.blur()
+                            }
+                          }}
+                        />
+                      ) : (
                         <span className="tile-ws-set-name">{ts.name}</span>
-                        <span className="tile-ws-meta tabular">
-                          {t('tsw.summaryMeta', {
-                            w: ts.tileWidth,
-                            h: ts.tileHeight,
-                            count: defs.length,
-                          })}
-                        </span>
-                      </button>
+                      )}
+                      <span className="tile-ws-meta tabular">
+                        {t('tsw.summaryMeta', {
+                          w: ts.tileWidth,
+                          h: ts.tileHeight,
+                          count: defs.length,
+                        })}
+                      </span>
+                      {active ? (
+                        <button
+                          type="button"
+                          className="mini-button tile-ws-set-delete"
+                          data-testid="ts-ws-delete-set-btn"
+                          aria-label={t('tsw.deleteTileset')}
+                          title={t('tsw.deleteTileset')}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            handleDeleteTileset(ts)
+                          }}
+                        >
+                          <Icon name="trash" />
+                        </button>
+                      ) : null}
                     </li>
                   )
                 })}
               </ul>
             )}
-
-            {resolvedTileset ? (
-              <div className="tile-ws-rename-row">
-                <input
-                  type="text"
-                  value={renameDraft}
-                  aria-label={t('tsw.tilesetNameLabel')}
-                  data-testid="ts-ws-rename-input"
-                  onChange={(e) => setRenameDraft(e.target.value)}
-                  onBlur={handleCommitRename}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') handleCommitRename()
-                  }}
-                />
-                <button
-                  type="button"
-                  className="mini-button"
-                  data-testid="ts-ws-delete-set-btn"
-                  aria-label={t('tsw.deleteTileset')}
-                  title={t('tsw.deleteTileset')}
-                  onClick={() => handleDeleteTileset(resolvedTileset)}
-                >
-                  <Icon name="trash" />
-                </button>
-              </div>
-            ) : null}
           </div>
 
           {resolvedTileset ? (
             <div className="tile-ws-section tile-ws-library-section">
               <div className="tile-ws-head">
-                <h3>{t('tsw.tileLibraryTitle')}</h3>
+                <span className="inspector-section-title">{t('tsw.tileLibraryTitle')}</span>
                 <span className="tile-ws-meta tabular">{filteredDefs.length}</span>
               </div>
               <input
@@ -887,6 +965,8 @@ export function TilesetWorkspace({
                         className={`tile-ws-thumb-card ${selected ? 'active' : ''}`}
                         data-testid={`ts-ws-tile-card-${idx}`}
                         data-tile-id={def.id}
+                        title={def.name}
+                        aria-label={def.name}
                         onClick={(e) => {
                           if (e.shiftKey) {
                             setSelectedTileIds((prev) =>
@@ -905,7 +985,7 @@ export function TilesetWorkspace({
                           doc={documentModel}
                           tilesetId={resolvedTileset.id}
                           tileId={def.id}
-                          size={36}
+                          size={64}
                         />
                         <span className="tile-ws-thumb-name">{def.name}</span>
                       </button>
@@ -930,45 +1010,18 @@ export function TilesetWorkspace({
                   ? resolvedTileset.name
                   : t('tsw.tilesetsTitle')}
             </span>
-            <div className="tile-ws-btn-row compact">
-              <button
-                type="button"
-                className="mini-button"
-                data-testid="ts-ws-zoom-out"
-                aria-label={t('tsw.zoomOut')}
-                title={t('tsw.zoomOut')}
-                onClick={() => setZoom((z) => Math.max(1, z - 1))}
-              >
-                <Icon name="minus" />
-              </button>
-              <span className="tile-ws-zoom-val tabular">{zoom}×</span>
-              <button
-                type="button"
-                className="mini-button"
-                data-testid="ts-ws-zoom-in"
-                aria-label={t('tsw.zoomIn')}
-                title={t('tsw.zoomIn')}
-                onClick={() => setZoom((z) => Math.min(16, z + 1))}
-              >
-                <Icon name="plus" />
-              </button>
-              <button
-                type="button"
-                className="mini-button"
-                data-testid="ts-ws-fit"
-                aria-label={t('tsw.fitView')}
-                title={t('tsw.fitView')}
-                onClick={fitSheetToViewport}
-              >
-                <Icon name="fit-view" />
-              </button>
-            </div>
+            <CanvasZoomBar
+              zoom={zoom}
+              testIdPrefix="ts-ws"
+              onStep={(direction) => applyZoomAt(nextZoomStep(zoom, direction))}
+              onSetZoom={(next) => applyZoomAt(next)}
+              onFit={fitSheetToViewport}
+            />
           </div>
 
           <div
             ref={sheetViewportRef}
             className="tile-ws-sheet-viewport"
-            onWheel={handleSheetWheel}
           >
             {decodedSource ? (
               <canvas
@@ -1006,9 +1059,7 @@ export function TilesetWorkspace({
           data-testid="ts-ws-right"
         >
           <div className="tile-ws-section">
-            <div className="tile-ws-head">
-              <h3>{t('tsw.slicingTitle')}</h3>
-            </div>
+            <InspectorSection className="tile-ws-inspector" title={t('tsw.slicingTitle')}>
             <div className="tile-ws-presets">
               {TILE_SIZE_PRESETS.map((sz) => (
                 <button
@@ -1032,69 +1083,27 @@ export function TilesetWorkspace({
             <div className="tile-ws-form-grid">
               <label>
                 <span>{t('tsw.tileSizeLabel')} ({t('tsw.widthShort')})</span>
-                <input
-                  type="number"
-                  min={1}
-                  max={256}
-                  value={sliceW}
-                  data-testid="ts-ws-slice-w"
-                  onChange={(e) => setSliceW(Math.max(1, Math.min(256, Number(e.target.value) || 1)))}
-                />
+                <NumericInput min={1} max={256} value={sliceW} data-testid="ts-ws-slice-w" commitOnValidChange onCommit={setSliceW} />
               </label>
               <label>
                 <span>{t('tsw.tileSizeLabel')} ({t('tsw.heightShort')})</span>
-                <input
-                  type="number"
-                  min={1}
-                  max={256}
-                  value={sliceH}
-                  data-testid="ts-ws-slice-h"
-                  onChange={(e) => setSliceH(Math.max(1, Math.min(256, Number(e.target.value) || 1)))}
-                />
+                <NumericInput min={1} max={256} value={sliceH} data-testid="ts-ws-slice-h" commitOnValidChange onCommit={setSliceH} />
               </label>
               <label>
                 <span>{t('tsw.offsetLabel')} X</span>
-                <input
-                  type="number"
-                  min={0}
-                  max={256}
-                  value={offsetX}
-                  data-testid="ts-ws-offset-x"
-                  onChange={(e) => setOffsetX(Math.max(0, Number(e.target.value) || 0))}
-                />
+                <NumericInput min={0} max={256} value={offsetX} data-testid="ts-ws-offset-x" commitOnValidChange onCommit={setOffsetX} />
               </label>
               <label>
                 <span>{t('tsw.offsetLabel')} Y</span>
-                <input
-                  type="number"
-                  min={0}
-                  max={256}
-                  value={offsetY}
-                  data-testid="ts-ws-offset-y"
-                  onChange={(e) => setOffsetY(Math.max(0, Number(e.target.value) || 0))}
-                />
+                <NumericInput min={0} max={256} value={offsetY} data-testid="ts-ws-offset-y" commitOnValidChange onCommit={setOffsetY} />
               </label>
               <label>
                 <span>{t('tsw.spacingLabel')} X</span>
-                <input
-                  type="number"
-                  min={0}
-                  max={256}
-                  value={spacingX}
-                  data-testid="ts-ws-spacing-x"
-                  onChange={(e) => setSpacingX(Math.max(0, Number(e.target.value) || 0))}
-                />
+                <NumericInput min={0} max={256} value={spacingX} data-testid="ts-ws-spacing-x" commitOnValidChange onCommit={setSpacingX} />
               </label>
               <label>
                 <span>{t('tsw.spacingLabel')} Y</span>
-                <input
-                  type="number"
-                  min={0}
-                  max={256}
-                  value={spacingY}
-                  data-testid="ts-ws-spacing-y"
-                  onChange={(e) => setSpacingY(Math.max(0, Number(e.target.value) || 0))}
-                />
+                <NumericInput min={0} max={256} value={spacingY} data-testid="ts-ws-spacing-y" commitOnValidChange onCommit={setSpacingY} />
               </label>
             </div>
 
@@ -1110,12 +1119,11 @@ export function TilesetWorkspace({
 
             <div className="tile-ws-colorkey-row">
               <span>{t('tsw.transparentKey')}</span>
-              <input
-                type="color"
+              <StudioColorField
+                label={t('tsw.transparentKey')}
                 value={transparentKey ?? '#ff00ff'}
-                aria-label={t('tsw.transparentKey')}
-                data-testid="ts-ws-colorkey-input"
-                onChange={(e) => setTransparentKey(e.target.value)}
+                testId="ts-ws-colorkey-input"
+                onChange={setTransparentKey}
               />
               {transparentKey !== null ? (
                 <button
@@ -1137,11 +1145,12 @@ export function TilesetWorkspace({
             >
               {t('tsw.applyReslice')}
             </button>
+            </InspectorSection>
           </div>
 
           <div className="tile-ws-section">
             <div className="tile-ws-head">
-              <h3>{t('tsw.tilePropsTitle')}</h3>
+              <span className="inspector-section-title">{t('tsw.tilePropsTitle')}</span>
               {selectedTileIds.length > 1 ? (
                 <span className="tile-ws-meta tabular">
                   {t('tsw.multiSelectedCount', { count: selectedTileIds.length })}
@@ -1223,7 +1232,7 @@ export function TilesetWorkspace({
 
           <div className="tile-ws-section">
             <div className="tile-ws-head">
-              <h3>{t('tsw.exportTitle')}</h3>
+              <span className="inspector-section-title">{t('tsw.exportTitle')}</span>
             </div>
             <div className="tile-ws-btn-row">
               <button

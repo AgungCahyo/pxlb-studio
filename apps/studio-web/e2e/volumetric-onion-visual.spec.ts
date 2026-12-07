@@ -232,7 +232,7 @@ test('mobile 390x844: Onion Skin visual clarity & accessible controls', async ({
   await openEditor(page, { colorMode: 'rgba8', backgroundKind: 'transparent' })
 
   // Switch into Pixel to 3D on mobile first, then draw circle on Front in Draw Surface submode
-  await page.getByTestId('mobile-more-btn').click()
+  await page.getByTestId('editor-mode-trigger').click()
   await page.getByTestId('view-mode-3d').click()
   await expect(page.getByTestId('volumetric-face-strip')).toBeVisible()
 

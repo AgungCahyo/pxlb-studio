@@ -21,6 +21,7 @@ import {
 import { useStudioText } from '../../localeContext'
 import { isThreeDEnabled } from '../../config/featureFlags'
 import type { WorkspaceViewMode } from '../../config/bottomDockLayout'
+import { EditorModeSwitch } from './EditorModeSwitch'
 import { usePopoverDismiss } from '../usePopoverDismiss'
 import { NumericInput } from '../../input/NumericInput'
 import { isLightingTool } from '../../effects/lightingTools'
@@ -82,6 +83,7 @@ export interface TopHudBarProps {
   readonly onOpenPresetsDialog: () => void
   readonly onOpenProjectProperties?: (() => void) | undefined
   readonly onToggleTileset: () => void
+  readonly showTilePalette?: boolean | undefined
   readonly onToggleHandyJoystick: () => void
   readonly onApplyOutline: () => void
   readonly onColorReplace: () => void
@@ -143,6 +145,7 @@ export function TopHudBar({
   onOpenPresetsDialog,
   onOpenProjectProperties,
   onToggleTileset,
+  showTilePalette = false,
   onToggleHandyJoystick,
   onApplyOutline,
   onColorReplace,
@@ -150,6 +153,7 @@ export function TopHudBar({
   children,
 }: TopHudBarProps) {
   const swatchGesture = useRef<{ id: number; x: number; y: number; moved: boolean } | null>(null)
+  const swatchDragged = useRef(false)
   const newDocPopoverRef = useRef<HTMLDivElement | null>(null)
   const moreToolsPopoverRef = useRef<HTMLDivElement | null>(null)
   const lightingMenuRef = useRef<HTMLDivElement | null>(null)
@@ -291,62 +295,12 @@ export function TopHudBar({
           </button>
         ) : null}
         {onViewChange ? (
-          isThreeDEnabled() ? (
-            <div
-              className="view-mode-switch"
-              role="group"
-              aria-label={t('hud.view.switcherAria')}
-              data-testid="toggle-3d-view"
-            >
-              {(
-                [
-                  ['2d', t('hud.view.mode2d'), t('hud.view.title2d'), 'view-mode-2d'],
-                  ['tileset', t('hud.view.modeTileset'), t('hud.view.titleTileset'), 'view-mode-tileset'],
-                  ['tilemap', t('hud.view.modeTilemap'), t('hud.view.titleTilemap'), 'view-mode-tilemap'],
-                  ['3d', t('hud.view.mode3d'), t('hud.view.title3d'), 'view-mode-3d'],
-                ] as const
-              ).map(([mode, label, tip, testId]) => (
-                <button
-                  key={mode}
-                  type="button"
-                  className={`mini-button view-mode-btn ${activeView === mode ? 'active' : ''}`}
-                  data-testid={testId}
-                  aria-pressed={activeView === mode}
-                  title={tip}
-                  onClick={() => onViewChange(mode)}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          ) : (
-            <div
-              className="view-mode-switch"
-              role="group"
-              aria-label={t('hud.view.switcherAria')}
-              data-testid="tile-workspace-switch"
-            >
-              {(
-                [
-                  ['2d', t('hud.view.mode2d'), t('hud.view.title2d'), 'view-mode-pixel2d'],
-                  ['tileset', t('hud.view.modeTileset'), t('hud.view.titleTileset'), 'view-mode-tileset'],
-                  ['tilemap', t('hud.view.modeTilemap'), t('hud.view.titleTilemap'), 'view-mode-tilemap'],
-                ] as const
-              ).map(([mode, label, tip, testId]) => (
-                <button
-                  key={mode}
-                  type="button"
-                  className={`mini-button view-mode-btn ${activeView === mode ? 'active' : ''}`}
-                  data-testid={testId}
-                  aria-pressed={activeView === mode}
-                  title={tip}
-                  onClick={() => onViewChange(mode)}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          )
+          <EditorModeSwitch
+            activeView={activeView}
+            threeDEnabled={isThreeDEnabled()}
+            layout="inline"
+            onViewChange={onViewChange}
+          />
         ) : null}
       </div>
 
@@ -462,26 +416,23 @@ export function TopHudBar({
         </button>
 
         <div className="color-cluster">
-          <div
-            className="color-control"
-            title={t('hud.extra.colorControlTitle')}
-            draggable
-            onDragStart={(event) => {
-              if (swatchGesture.current !== null) swatchGesture.current.moved = true
-              event.dataTransfer.setData('text/plain', activeColor)
-              event.dataTransfer.effectAllowed = 'copy'
-              onStartDragSwatch(activeColor)
-            }}
-            onDragEnd={onCancelSwatchDrag}
-          >
+          <div className="color-control" title={t('hud.extra.colorControlTitle')}>
             <button
               type="button"
-              className={`swatch-button ${colorPickerOpen ? 'active' : ''}`}
+              className={`swatch-button color-drag-source ${colorPickerOpen ? 'active' : ''}`}
               data-testid="color-picker-toggle"
               aria-label={t('hud.extra.openPickerAria')}
               aria-pressed={colorPickerOpen}
+              draggable
+              onDragStart={(event) => {
+                swatchDragged.current = true
+                event.dataTransfer.setData('text/plain', activeColor)
+                event.dataTransfer.effectAllowed = 'copy'
+                onStartDragSwatch(activeColor)
+              }}
+              onDragEnd={onCancelSwatchDrag}
               onPointerDown={(event) => {
-                event.stopPropagation()
+                if (event.pointerType === 'mouse') return
                 swatchGesture.current = {
                   id: event.pointerId,
                   x: event.clientX,
@@ -499,12 +450,8 @@ export function TopHudBar({
               onPointerUp={(event) => {
                 const gesture = swatchGesture.current
                 swatchGesture.current = null
-                if (gesture === null) return
-                if (gesture.moved && event.pointerType !== 'mouse') {
-                  onDropSwatch(event.clientX, event.clientY)
-                  return
-                }
-                if (!gesture.moved) onToggleColorPicker()
+                if (gesture === null || event.pointerType === 'mouse') return
+                if (gesture.moved) onDropSwatch(event.clientX, event.clientY)
               }}
               onPointerCancel={(event) => {
                 if (swatchGesture.current?.id === event.pointerId) {
@@ -512,7 +459,13 @@ export function TopHudBar({
                   onCancelSwatchDrag()
                 }
               }}
-              onClick={(event) => event.preventDefault()}
+              onClick={() => {
+                if (swatchDragged.current) {
+                  swatchDragged.current = false
+                  return
+                }
+                onToggleColorPicker()
+              }}
             >
               <span className="swatch" style={{ backgroundColor: activeColor }} />
             </button>
@@ -775,10 +728,12 @@ export function TopHudBar({
                   <Icon name="preset" />
                   <span>{t('hud.more.presetsBrush')}</span>
                 </button>
-                <button type="button" onClick={onToggleTileset}>
-                  <Icon name="tiles" />
-                  <span>{t('hud.more.tilesetPanel')}</span>
-                </button>
+                {showTilePalette ? (
+                  <button type="button" data-testid="more-tools-tile-palette" onClick={onToggleTileset}>
+                    <Icon name="tiles" />
+                    <span>{t('hud.more.tilesetPanel')}</span>
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   className={handyJoystickOpen ? 'active' : undefined}

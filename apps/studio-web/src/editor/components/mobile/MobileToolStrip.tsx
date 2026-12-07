@@ -83,6 +83,7 @@ export function MobileToolStrip({
   const overflowRef = useRef<HTMLDivElement | null>(null)
   const quickSizeRef = useRef<HTMLDivElement | null>(null)
   const swatchGesture = useRef<{ id: number; x: number; y: number; moved: boolean } | null>(null)
+  const swatchDragged = useRef(false)
 
   usePopoverDismiss({
     open: overflowOpen,
@@ -183,26 +184,23 @@ export function MobileToolStrip({
           <span>{brushSize}px</span>
         </button>
 
-        <div
-          className="color-control mobile-color-control"
-          title={t('hud.extra.colorControlTitle')}
-          draggable
-          onDragStart={(event) => {
-            if (swatchGesture.current !== null) swatchGesture.current.moved = true
-            event.dataTransfer.setData('text/plain', activeColor)
-            event.dataTransfer.effectAllowed = 'copy'
-            onStartDragSwatch(activeColor)
-          }}
-          onDragEnd={onCancelSwatchDrag}
-        >
+        <div className="color-control mobile-color-control" title={t('hud.extra.colorControlTitle')}>
           <button
             type="button"
-            className={`swatch-button mobile-touch-btn ${colorPickerOpen ? 'active' : ''}`}
+            className={`swatch-button mobile-touch-btn color-drag-source ${colorPickerOpen ? 'active' : ''}`}
             data-testid="color-picker-toggle"
             aria-label={t('hud.extra.openPickerAria')}
             aria-pressed={colorPickerOpen}
+            draggable
+            onDragStart={(event) => {
+              swatchDragged.current = true
+              event.dataTransfer.setData('text/plain', activeColor)
+              event.dataTransfer.effectAllowed = 'copy'
+              onStartDragSwatch(activeColor)
+            }}
+            onDragEnd={onCancelSwatchDrag}
             onPointerDown={(event) => {
-              event.stopPropagation()
+              if (event.pointerType === 'mouse') return
               swatchGesture.current = {
                 id: event.pointerId,
                 x: event.clientX,
@@ -220,12 +218,8 @@ export function MobileToolStrip({
             onPointerUp={(event) => {
               const gesture = swatchGesture.current
               swatchGesture.current = null
-              if (gesture === null) return
-              if (gesture.moved && event.pointerType !== 'mouse') {
-                onDropSwatch(event.clientX, event.clientY)
-                return
-              }
-              if (!gesture.moved) onToggleColorPicker()
+              if (gesture === null || event.pointerType === 'mouse') return
+              if (gesture.moved) onDropSwatch(event.clientX, event.clientY)
             }}
             onPointerCancel={(event) => {
               if (swatchGesture.current?.id === event.pointerId) {
@@ -233,7 +227,13 @@ export function MobileToolStrip({
                 onCancelSwatchDrag()
               }
             }}
-            onClick={(event) => event.preventDefault()}
+            onClick={() => {
+              if (swatchDragged.current) {
+                swatchDragged.current = false
+                return
+              }
+              onToggleColorPicker()
+            }}
           >
             <span className="swatch" style={{ backgroundColor: activeColor }} />
           </button>

@@ -5,7 +5,6 @@ import {
   useRef,
   useState,
   type PointerEvent as ReactPointerEvent,
-  type WheelEvent as ReactWheelEvent,
 } from 'react'
 import {
   TILE_SIZE_PRESETS,
@@ -35,6 +34,15 @@ import { Icon } from '../../icons'
 import { useStudioText } from '../../localeContext'
 import { downloadBlob } from '../../export'
 import { isEditableInputTag } from '../../hooks/useKeyboardShortcuts'
+import {
+  fitContentView,
+  nextZoomStep,
+  useContentZoomGestures,
+  zoomContentTowardPointer,
+} from '../../canvas/canvasZoom'
+import { NumericInput } from '../../input/NumericInput'
+import { InspectorSection, PropertySliderRow } from '../inspector/InspectorPrimitives'
+import { CanvasZoomBar } from './CanvasZoomBar'
 import { getTilesetDisplayDefinitions } from '../../tilemap/tileBitmapCache'
 import {
   buildTilemapExportJson,
@@ -69,6 +77,7 @@ export interface TilemapWorkspaceProps {
   readonly documentModel: ProjectDocument
   readonly checkerLight: boolean
   readonly isMobileWorkspace: boolean
+  readonly suspended?: boolean
   readonly preferredTilesetId?: Id | null
   readonly preferredTileId?: Id | null
   readonly onCommitDocument: (nextDoc: ProjectDocument, label: string) => void
@@ -111,6 +120,7 @@ export function TilemapWorkspace({
   documentModel,
   checkerLight,
   isMobileWorkspace,
+  suspended = false,
   preferredTilesetId,
   preferredTileId,
   onCommitDocument,
@@ -307,29 +317,58 @@ export function TilemapWorkspace({
     [baseTilemap.layers],
   )
 
+  const pinchingRef = useRef(false)
+  const suspendedRef = useRef(suspended)
+  suspendedRef.current = suspended
+
+  const applyZoomAt = useCallback((nextZoom: number, pointer?: { x: number; y: number }) => {
+    const vp = viewportRef.current
+    const rect = vp?.getBoundingClientRect()
+    const contentWidth = Math.max(1, baseTilemap.columns * baseTilemap.tileWidth)
+    const contentHeight = Math.max(1, baseTilemap.rows * baseTilemap.tileHeight)
+    const next = zoomContentTowardPointer({
+      zoom,
+      pan,
+      contentWidth,
+      contentHeight,
+      pointerX: pointer?.x ?? (rect ? rect.width / 2 : 0),
+      pointerY: pointer?.y ?? (rect ? rect.height / 2 : 0),
+      nextZoom,
+    })
+    setZoom(next.zoom)
+    setPan(next.pan)
+  }, [baseTilemap.columns, baseTilemap.rows, baseTilemap.tileWidth, baseTilemap.tileHeight, pan, zoom])
+
   const fitMapToViewport = useCallback(() => {
     const vp = viewportRef.current
     if (!vp) return
     const rect = vp.getBoundingClientRect()
     const mapPxW = Math.max(1, baseTilemap.columns * baseTilemap.tileWidth)
     const mapPxH = Math.max(1, baseTilemap.rows * baseTilemap.tileHeight)
-    const pad = 40
-    const nextZoom = Math.max(
-      1,
-      Math.min(
-        16,
-        Math.floor(Math.min((rect.width - pad) / mapPxW, (rect.height - pad) / mapPxH)) || 1,
-      ),
-    )
-    setZoom(nextZoom)
-    setPan({
-      x: Math.round((rect.width - mapPxW * nextZoom) / 2),
-      y: Math.round((rect.height - mapPxH * nextZoom) / 2),
-    })
+    const fitted = fitContentView(rect.width, rect.height, mapPxW, mapPxH, 40)
+    setZoom(fitted.zoom)
+    setPan({ x: fitted.panX, y: fitted.panY })
   }, [baseTilemap.columns, baseTilemap.rows, baseTilemap.tileWidth, baseTilemap.tileHeight])
+
+  useContentZoomGestures({
+    viewportRef,
+    enabled: !suspended,
+    pinchingRef,
+    getState: () => ({
+      zoom,
+      pan,
+      contentWidth: Math.max(1, baseTilemap.columns * baseTilemap.tileWidth),
+      contentHeight: Math.max(1, baseTilemap.rows * baseTilemap.tileHeight),
+    }),
+    onChange: (next) => {
+      setZoom(next.zoom)
+      setPan(next.pan)
+    },
+  })
 
   const didInitialFitRef = useRef(false)
   useEffect(() => {
+    if (suspendedRef.current) return
     if (!didInitialFitRef.current) {
       didInitialFitRef.current = true
       fitMapToViewport()
@@ -338,6 +377,7 @@ export function TilemapWorkspace({
 
   // Render interactive tilemap viewport
   useEffect(() => {
+    if (suspended) return
     const vp = viewportRef.current
     const canvas = canvasRef.current
     if (!vp || !canvas) return
@@ -391,6 +431,7 @@ export function TilemapWorkspace({
     moveGhost,
     pasteArmed,
     clipboard,
+    suspended,
   ])
 
   const clientPointToCell = useCallback(
@@ -529,6 +570,7 @@ export function TilemapWorkspace({
 
   // Scoped keyboard shortcuts for Tilemap Editor
   useEffect(() => {
+    if (suspended) return
     const onKeyDown = (e: KeyboardEvent) => {
       if (document.querySelector('[role="dialog"], .gallery-backdrop')) return
       const target = e.target as HTMLElement | null
@@ -574,6 +616,26 @@ export function TilemapWorkspace({
             onNotify(t('tmw.pasteModeActive'))
           }
         }
+        return
+      }
+      if (mod && k === '0') {
+        e.preventDefault()
+        fitMapToViewport()
+        return
+      }
+      if (mod && k === '1') {
+        e.preventDefault()
+        applyZoomAt(1)
+        return
+      }
+      if (!mod && (e.key === '+' || e.key === '=')) {
+        e.preventDefault()
+        applyZoomAt(nextZoomStep(zoom, 1))
+        return
+      }
+      if (!mod && (e.key === '-' || e.key === '_')) {
+        e.preventDefault()
+        applyZoomAt(nextZoomStep(zoom, -1))
         return
       }
       if (mod && k === 'a') {
@@ -654,9 +716,14 @@ export function TilemapWorkspace({
     applyBrushTransformOp,
     onNotify,
     t,
+    suspended,
+    zoom,
+    applyZoomAt,
+    fitMapToViewport,
   ])
 
   const handlePointerDown = (e: ReactPointerEvent<HTMLCanvasElement>) => {
+    if (pinchingRef.current) return
     const vp = viewportRef.current
     if (!vp) return
 
@@ -949,16 +1016,6 @@ export function TilemapWorkspace({
     }
   }
 
-  const handleWheel = (e: ReactWheelEvent<HTMLDivElement>) => {
-    e.preventDefault()
-    if (e.ctrlKey || e.metaKey || Math.abs(e.deltaY) >= Math.abs(e.deltaX)) {
-      const nextZoom = e.deltaY < 0 ? Math.min(16, zoom + 1) : Math.max(1, zoom - 1)
-      if (nextZoom !== zoom) setZoom(nextZoom)
-    } else {
-      setPan((curr) => ({ x: Math.round(curr.x - e.deltaX), y: Math.round(curr.y - e.deltaY) }))
-    }
-  }
-
   const handleApplyMapResize = (
     overrideTileSize?: number,
   ) => {
@@ -1062,7 +1119,7 @@ export function TilemapWorkspace({
         >
           <div className="tile-ws-section">
             <div className="tile-ws-head">
-              <h3>{t('tmw.paletteTitle')}</h3>
+              <span className="inspector-section-title">{t('tmw.paletteTitle')}</span>
               {resolvedTileset ? (
                 <button
                   type="button"
@@ -1129,7 +1186,7 @@ export function TilemapWorkspace({
             <>
               <div className="tile-ws-section">
                 <div className="tile-ws-head">
-                  <h3>{t('tmw.transformTitle')}</h3>
+                  <span className="inspector-section-title">{t('tmw.transformTitle')}</span>
                   <span className="tile-ws-meta tabular">
                     {brushRotation}°{brushFlipX ? ' H' : ''}{brushFlipY ? ' V' : ''}
                   </span>
@@ -1207,6 +1264,8 @@ export function TilemapWorkspace({
                           className={`tile-ws-thumb-card ${active ? 'active' : ''}`}
                           data-testid={`tm-ws-tile-${idx}`}
                           data-tile-id={def.id}
+                          title={def.name}
+                          aria-label={def.name}
                           onClick={() => {
                             setSelectedTileId(def.id)
                             if (activeTool === 'eraser' || activeTool === 'pan' || activeTool === 'eyedropper') {
@@ -1218,7 +1277,7 @@ export function TilemapWorkspace({
                             doc={displayDoc}
                             tilesetId={resolvedTileset.id}
                             tileId={def.id}
-                            size={34}
+                            size={48}
                           />
                           <span className="tile-ws-thumb-name">{def.name}</span>
                         </button>
@@ -1268,45 +1327,26 @@ export function TilemapWorkspace({
 
             <div className="tile-ws-btn-row compact">
               <span className="tile-ws-meta tabular" aria-label={t('tmw.hoverCellAria')}>
+                {resolvedTileset ? `${resolvedTileset.name} · ` : ''}
+                {activeLayer.name}
+                {' · '}
                 {hoverCell
                   ? `${hoverCell.col}, ${hoverCell.row}`
                   : `${baseTilemap.columns}×${baseTilemap.rows}`}
               </span>
-              <button
-                type="button"
-                className="mini-button"
-                data-testid="tm-ws-zoom-out"
-                aria-label={t('tsw.zoomOut')}
-                onClick={() => setZoom((z) => Math.max(1, z - 1))}
-              >
-                <Icon name="minus" />
-              </button>
-              <span className="tile-ws-zoom-val tabular">{zoom}×</span>
-              <button
-                type="button"
-                className="mini-button"
-                data-testid="tm-ws-zoom-in"
-                aria-label={t('tsw.zoomIn')}
-                onClick={() => setZoom((z) => Math.min(16, z + 1))}
-              >
-                <Icon name="plus" />
-              </button>
-              <button
-                type="button"
-                className="mini-button"
-                data-testid="tm-ws-fit"
-                aria-label={t('tsw.fitView')}
-                onClick={fitMapToViewport}
-              >
-                <Icon name="fit-view" />
-              </button>
+              <CanvasZoomBar
+                zoom={zoom}
+                testIdPrefix="tm-ws"
+                onStep={(direction) => applyZoomAt(nextZoomStep(zoom, direction))}
+                onSetZoom={(next) => applyZoomAt(next)}
+                onFit={fitMapToViewport}
+              />
             </div>
           </div>
 
           <div
             ref={viewportRef}
             className={`tile-ws-sheet-viewport tool-${activeTool} ${pasteArmed ? 'paste-armed' : ''}`}
-            onWheel={handleWheel}
           >
             <canvas
               ref={canvasRef}
@@ -1438,7 +1478,7 @@ export function TilemapWorkspace({
         >
           <div className="tile-ws-section">
             <div className="tile-ws-head">
-              <h3>{t('tmw.layersTitle')}</h3>
+              <span className="inspector-section-title">{t('tmw.layersTitle')}</span>
               <div className="tile-ws-btn-row compact">
                 <button
                   type="button"
@@ -1628,24 +1668,20 @@ export function TilemapWorkspace({
                       </div>
                     </div>
 
-                    <div className="tile-ws-layer-opacity">
-                      <input
-                        type="range"
-                        min={0}
-                        max={100}
-                        value={layer.opacity}
-                        aria-label={t('tmw.layerOpacityAria')}
-                        data-testid={`tm-ws-layer-opacity-${layer.id}`}
-                        onChange={(e) => {
-                          const docReady = withMaterializedTilemap(displayDoc)
-                          const next = updateTilemapLayerInDocument(docReady, layer.id, {
-                            opacity: Number(e.target.value),
-                          })
-                          onCommitDocument(next, 'Change tilemap layer opacity')
-                        }}
-                      />
-                      <span className="tile-ws-meta tabular">{layer.opacity}%</span>
-                    </div>
+                    <PropertySliderRow
+                      label={t('tmw.layerOpacityAria')}
+                      valueText={`${layer.opacity}%`}
+                      min={0}
+                      max={100}
+                      value={layer.opacity}
+                      ariaLabel={t('tmw.layerOpacityAria')}
+                      testId={`tm-ws-layer-opacity-${layer.id}`}
+                      onChange={(opacity) => {
+                        const docReady = withMaterializedTilemap(displayDoc)
+                        const next = updateTilemapLayerInDocument(docReady, layer.id, { opacity })
+                        onCommitDocument(next, 'Change tilemap layer opacity')
+                      }}
+                    />
                   </div>
                 )
               })}
@@ -1653,13 +1689,11 @@ export function TilemapWorkspace({
           </div>
 
           <div className="tile-ws-section">
-            <div className="tile-ws-head">
-              <h3>{t('tmw.mapSetupTitle')}</h3>
-              <span className="tile-ws-meta tabular">
-                {baseTilemap.columns * baseTilemap.tileWidth}×{baseTilemap.rows * baseTilemap.tileHeight}px
-              </span>
-            </div>
-
+            <InspectorSection
+              className="tile-ws-inspector"
+              title={t('tmw.mapSetupTitle')}
+              badge={`${baseTilemap.columns * baseTilemap.tileWidth}×${baseTilemap.rows * baseTilemap.tileHeight}px`}
+            >
             <div className="tile-ws-presets">
               {TILE_SIZE_PRESETS.map((sz) => (
                 <button
@@ -1681,47 +1715,19 @@ export function TilemapWorkspace({
             <div className="tile-ws-form-grid">
               <label>
                 <span>{t('tmw.colsLabel')}</span>
-                <input
-                  type="number"
-                  min={1}
-                  max={1024}
-                  value={colsInput}
-                  data-testid="tm-ws-cols-input"
-                  onChange={(e) => setColsInput(Math.max(1, Math.min(1024, Number(e.target.value) || 1)))}
-                />
+                <NumericInput min={1} max={1024} value={colsInput} data-testid="tm-ws-cols-input" commitOnValidChange onCommit={setColsInput} />
               </label>
               <label>
                 <span>{t('tmw.rowsLabel')}</span>
-                <input
-                  type="number"
-                  min={1}
-                  max={1024}
-                  value={rowsInput}
-                  data-testid="tm-ws-rows-input"
-                  onChange={(e) => setRowsInput(Math.max(1, Math.min(1024, Number(e.target.value) || 1)))}
-                />
+                <NumericInput min={1} max={1024} value={rowsInput} data-testid="tm-ws-rows-input" commitOnValidChange onCommit={setRowsInput} />
               </label>
               <label>
                 <span>{t('tmw.tileWLabel')}</span>
-                <input
-                  type="number"
-                  min={1}
-                  max={256}
-                  value={tileWInput}
-                  data-testid="tm-ws-tw-input"
-                  onChange={(e) => setTileWInput(Math.max(1, Math.min(256, Number(e.target.value) || 1)))}
-                />
+                <NumericInput min={1} max={256} value={tileWInput} data-testid="tm-ws-tw-input" commitOnValidChange onCommit={setTileWInput} />
               </label>
               <label>
                 <span>{t('tmw.tileHLabel')}</span>
-                <input
-                  type="number"
-                  min={1}
-                  max={256}
-                  value={tileHInput}
-                  data-testid="tm-ws-th-input"
-                  onChange={(e) => setTileHInput(Math.max(1, Math.min(256, Number(e.target.value) || 1)))}
-                />
+                <NumericInput min={1} max={256} value={tileHInput} data-testid="tm-ws-th-input" commitOnValidChange onCommit={setTileHInput} />
               </label>
             </div>
 
@@ -1733,11 +1739,12 @@ export function TilemapWorkspace({
             >
               {t('tmw.applyResize')}
             </button>
+            </InspectorSection>
           </div>
 
           <div className="tile-ws-section">
             <div className="tile-ws-head">
-              <h3>{t('tmw.exportTitle')}</h3>
+              <span className="inspector-section-title">{t('tmw.exportTitle')}</span>
             </div>
             <label className="tile-ws-scale-row">
               <span>{t('tmw.exportScaleLabel')}</span>
