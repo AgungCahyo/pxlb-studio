@@ -1207,19 +1207,24 @@ export const DELTA_PT: Record<DeltaMessageId, string> = {
   'userGuide.topic.palette.summary':
     'Modos indexado de 256 cores e RGBA, seletores, importação do Lospec e rampas de cores.',
   'userGuide.topic.export.summary':
-    'PNG, APNG, GIF, MOV, sprite sheets, projetos .pxlb, .px/.aseprite/.psd e backups.',
+    'PNG, APNG, GIF, MOV, sprite sheets, ZIP Game-Ready, projetos .pxlb, .px/.aseprite/.psd e backups.',
   'userGuide.topic.themes.summary':
     'Temas predefinidos, 12 tokens de cor, pacotes de ícones personalizados, fontes da interface e pacotes .zip.',
   'userGuide.topic.shortcuts.summary':
     'Atalhos de teclado padrão, personalização e acesso rápido ao guia de teclas.',
   'userGuide.topic.workflows3d.summary':
-    'Criação na tela 2D com inspeção 3D opcional ao vivo e exportação de malha .glb.',
+    'Modelagem voxel ortográfica de 6 vistas, reconstrução 3D e exportação de malha .glb.',
   'userGuide.topic.workflows3d.statusEnabled':
-    'A visualização opcional do espaço de trabalho 3D está ativada neste ambiente do estúdio (alterne entre 2D, Dividido e 3D na barra superior).',
+    'O modo volumétrico 3D de 6 vistas está ativado neste ambiente do estúdio (alterne entre 2D e 3D na barra superior).',
   'userGuide.topic.workflows3d.statusHidden':
     'A visualização opcional do espaço de trabalho 3D está desativada nesta compilação; o PXLB Studio opera em modo 2D puro.',
   'userGuide.article.where': 'Onde encontrar',
   'userGuide.article.workflow': 'Fluxo de trabalho',
   'userGuide.article.tip': 'Dica',
   'userGuide.article.sectionsAria': 'Atalhos de seção',
+  'export.extra.downloadGameReadyZipBtn': 'Pacote de Assets Game-Ready (.zip)',
+  'export.extra.gameReadyZipDesc':
+    'Empacota sprite sheet, paleta, manifesto e eventuais mapas/tilesets Tiled ou modelos GLB 3D em um único ZIP.',
+  'msg.exportedGameReadyZip': 'Pacote de assets Game-Ready (.zip) exportado',
+  'msg.gameReadyZipFailed': 'Falha ao exportar ZIP Game-Ready',
 }

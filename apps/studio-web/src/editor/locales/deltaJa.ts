@@ -1278,19 +1278,24 @@ export const DELTA_JA: Record<DeltaMessageId, string> = {
   'userGuide.topic.palette.summary':
     'インデックス256色とRGBAモード、カラーピッカー、Lospec読み込み、カラーランプ。',
   'userGuide.topic.export.summary':
-    'PNG、APNG、GIF、MOV、スプライトシート、.pxlb プロジェクト、.px/.aseprite/.psd、バックアップ。',
+    'PNG、APNG、GIF、MOV、スプライトシート、ゲーム向け ZIP、.pxlb プロジェクト、.px/.aseprite/.psd、バックアップ。',
   'userGuide.topic.themes.summary':
     'テーマプリセット、12色トークン、カスタムアイコン、UIフォント、.zip テーマバンドル。',
   'userGuide.topic.shortcuts.summary':
     '既定のキーボード割り当て、カスタマイズ、ショートカット一覧への素早いアクセス。',
   'userGuide.topic.workflows3d.summary':
-    '2D キャンバス制作と任意のライブ 3D プレビュー・.glb メッシュ書き出し。',
+    '6面正投影ボクセル造形、3D再構築、.glb メッシュ書き出し。',
   'userGuide.topic.workflows3d.statusEnabled':
-    'このスタジオ環境ではオプションの 3D ビューが有効です（上部バーから 2D / 分割 / 3D を切り替えできます）。',
+    'このスタジオ環境では 6面ボクセル 3D モードが有効です（上部バーから 2D と 3D を切り替えできます）。',
   'userGuide.topic.workflows3d.statusHidden':
     'このビルドではオプションの 3D ビューが無効です。PXLB Studio は純粋な 2D モードで動作します。',
   'userGuide.article.where': 'メニュー場所',
   'userGuide.article.workflow': 'ワークフロー',
   'userGuide.article.tip': 'ヒント',
   'userGuide.article.sectionsAria': 'セクションへのジャンプ',
+  'export.extra.downloadGameReadyZipBtn': 'ゲーム向けアセット一式 (.zip)',
+  'export.extra.gameReadyZipDesc':
+    'スプライトシート、パレット、マニフェスト、および Tiled マップ/タイルセットや 3D GLB モデルを 1 つの ZIP にまとめます。',
+  'msg.exportedGameReadyZip': 'ゲーム向けアセット一式 (.zip) を書き出しました',
+  'msg.gameReadyZipFailed': 'ゲーム向け ZIP の書き出しに失敗しました',
 }

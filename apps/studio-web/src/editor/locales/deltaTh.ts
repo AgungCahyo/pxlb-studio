@@ -1278,19 +1278,24 @@ export const DELTA_TH: Record<DeltaMessageId, string> = {
   'userGuide.topic.palette.summary':
     'โหมด 256 สีแบบอินเด็กซ์และ RGBA ตัวเลือกสี การนำเข้า Lospec และการไล่ระดับสี',
   'userGuide.topic.export.summary':
-    'PNG, APNG, GIF, MOV, สไปรต์ชีต, โปรเจกต์ .pxlb, .px/.aseprite/.psd และไฟล์สำรอง',
+    'PNG, APNG, GIF, MOV, สไปรต์ชีต, ZIP พร้อมใช้ในเกม, โปรเจกต์ .pxlb, .px/.aseprite/.psd และไฟล์สำรอง',
   'userGuide.topic.themes.summary':
     'พรีเซ็ตธีม โทเค็นสี 12 ค่า ชุดไอคอนกำหนดเอง ฟอนต์ UI และชุดธีม .zip',
   'userGuide.topic.shortcuts.summary':
     'คีย์ลัดเริ่มต้น การปรับแต่ง และทางลัดเปิดดูตารางปุ่มลัด',
   'userGuide.topic.workflows3d.summary':
-    'การวาดบนแคนวาส 2D พร้อมตัวเลือกดูโมเดล 3D แบบเรียลไทม์และการส่งออกเมช .glb',
+    'การปั้นว็อกเซล 6 มุมมองออร์โธกราฟิก การสร้างโมเดล 3D และการส่งออก .glb',
   'userGuide.topic.workflows3d.statusEnabled':
-    'มุมมองพื้นที่ทำงาน 3D เสริมเปิดใช้งานอยู่ในสภาพแวดล้อมสตูดิโอนี้ (สลับระหว่าง 2D, แบ่งหน้าจอ และ 3D ได้ที่แถบด้านบน)',
+    'โหมดวอลุ่ม 3D แบบ 6 มุมมองเปิดใช้งานอยู่ในสภาพแวดล้อมสตูดิโอนี้ (สลับระหว่าง 2D และ 3D ได้ที่แถบด้านบน)',
   'userGuide.topic.workflows3d.statusHidden':
     'มุมมองพื้นที่ทำงาน 3D เสริมถูกปิดใช้งานในบิลด์นี้ PXLB Studio ทำงานในโหมด 2D ล้วน',
   'userGuide.article.where': 'ตำแหน่งเมนู',
   'userGuide.article.workflow': 'ขั้นตอนการทำงาน',
   'userGuide.article.tip': 'เคล็ดลับ',
   'userGuide.article.sectionsAria': 'ลิงก์ข้ามไปยังส่วนต่างๆ',
+  'export.extra.downloadGameReadyZipBtn': 'แพ็กเกจแอสเซตพร้อมใช้ในเกม (.zip)',
+  'export.extra.gameReadyZipDesc':
+    'รวมสไปรต์ชีต จานสี ไฟล์เมนิเฟสต์ และแผนที่/ไทล์เซ็ต Tiled หรือโมเดล GLB 3D ไว้ในไฟล์ ZIP เดียว',
+  'msg.exportedGameReadyZip': 'ส่งออกแพ็กเกจแอสเซตพร้อมใช้ในเกม (.zip) แล้ว',
+  'msg.gameReadyZipFailed': 'ส่งออกไฟล์ ZIP แอสเซตเกมไม่สำเร็จ',
 }

@@ -1279,21 +1279,26 @@ export const DELTA_EN = {
   'userGuide.topic.palette.summary':
     'Indexed 256-color and RGBA modes, pickers, Lospec import, and color ramps.',
   'userGuide.topic.export.summary':
-    'PNG, APNG, GIF, MOV, sprite sheets, .pxlb projects, .px/.aseprite/.psd, and backups.',
+    'PNG, APNG, GIF, MOV, sprite sheets, Game-Ready ZIP, .pxlb projects, .px/.aseprite/.psd, and backups.',
   'userGuide.topic.themes.summary':
     'Theme presets, 12 color tokens, custom icon packs, UI fonts, and .zip theme bundles.',
   'userGuide.topic.shortcuts.summary':
     'Default keyboard bindings, customization, and quick cheatsheet access.',
   'userGuide.topic.workflows3d.summary':
-    '2D canvas authoring with optional live 3D inspection and .glb mesh export.',
+    'Six-face orthographic voxel modeling, 3D reconstruction, and .glb mesh export.',
   'userGuide.topic.workflows3d.statusEnabled':
-    'Optional 3D workspace view is currently enabled in this studio environment (switch between 2D, Split, and 3D views in the top bar).',
+    'Six-face 3D volumetric mode is currently enabled in this studio environment (switch between 2D and 3D in the top bar).',
   'userGuide.topic.workflows3d.statusHidden':
     'Optional 3D workspace view is currently disabled in this build; PXLB Studio runs in pure 2D mode.',
   'userGuide.article.where': 'Where to find',
   'userGuide.article.workflow': 'Workflow',
   'userGuide.article.tip': 'Tip',
   'userGuide.article.sectionsAria': 'Section jump links',
+  'export.extra.downloadGameReadyZipBtn': 'Game-Ready Asset Package (.zip)',
+  'export.extra.gameReadyZipDesc':
+    'Bundles sprite sheet, palette, manifest, and any Tiled map/tileset or 3D GLB model into one ZIP.',
+  'msg.exportedGameReadyZip': 'Exported Game-Ready asset package (.zip)',
+  'msg.gameReadyZipFailed': 'Game-Ready ZIP export failed',
 } as const
 
 export type DeltaMessageId = keyof typeof DELTA_EN

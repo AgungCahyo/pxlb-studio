@@ -1279,19 +1279,24 @@ export const DELTA_KO: Record<DeltaMessageId, string> = {
   'userGuide.topic.palette.summary':
     '인덱스 256색 및 RGBA 모드, 색상 선택기, Lospec 가져오기 및 색상 램프.',
   'userGuide.topic.export.summary':
-    'PNG, APNG, GIF, MOV, 스프라이트 시트, .pxlb 프로젝트, .px/.aseprite/.psd 및 백업.',
+    'PNG, APNG, GIF, MOV, 스프라이트 시트, 게임용 ZIP, .pxlb 프로젝트, .px/.aseprite/.psd 및 백업.',
   'userGuide.topic.themes.summary':
     '테마 프리셋, 12색 토큰, 사용자 지정 아이콘 팩, UI 글꼴 및 .zip 테마 번들.',
   'userGuide.topic.shortcuts.summary':
     '기본 키보드 단축키, 사용자 지정 및 단축키 표 빠른 열기.',
   'userGuide.topic.workflows3d.summary':
-    '2D 캔버스 제작과 선택적 실시간 3D 보기 및 .glb 메시 내보내기.',
+    '6면 정투영 복셀 모델링, 3D 재구성 및 .glb 메시 내보내기.',
   'userGuide.topic.workflows3d.statusEnabled':
-    '이 스튜디오 환경에서는 선택적 3D 보기가 활성화되어 있습니다(상단 막대에서 2D, 분할, 3D 전환 가능).',
+    '이 스튜디오 환경에서는 6면 3D 볼륨 모드가 활성화되어 있습니다(상단 막대에서 2D와 3D 전환 가능).',
   'userGuide.topic.workflows3d.statusHidden':
     '이 빌드에서는 선택적 3D 보기가 비활성화되어 있으며 PXLB Studio가 순수 2D 모드로 실행됩니다.',
   'userGuide.article.where': '위치',
   'userGuide.article.workflow': '작업 흐름',
   'userGuide.article.tip': '팁',
   'userGuide.article.sectionsAria': '섹션 바로가기',
+  'export.extra.downloadGameReadyZipBtn': '게임 에셋 패키지 (.zip)',
+  'export.extra.gameReadyZipDesc':
+    '스프라이트 시트, 팔레트, 매니페스트와 Tiled 맵/타일셋 또는 3D GLB 모델을 하나의 ZIP으로 묶습니다.',
+  'msg.exportedGameReadyZip': '게임 에셋 패키지(.zip)를 내보냈습니다',
+  'msg.gameReadyZipFailed': '게임 에셋 ZIP 내보내기 실패',
 }

@@ -1205,19 +1205,24 @@ export const DELTA_DE: Record<DeltaMessageId, string> = {
   'userGuide.topic.palette.summary':
     'Indizierte 256-Farben- und RGBA-Modi, Farbwähler, Lospec-Import und Farbrampen.',
   'userGuide.topic.export.summary':
-    'PNG, APNG, GIF, MOV, Spritesheets, .pxlb-Projekte, .px/.aseprite/.psd und Backups.',
+    'PNG, APNG, GIF, MOV, Spritesheets, Game-Ready ZIP, .pxlb-Projekte, .px/.aseprite/.psd und Backups.',
   'userGuide.topic.themes.summary':
     'Theme-Vorlagen, 12 Farb-Tokens, eigene Icon-Pakete, UI-Schriften und .zip-Bundles.',
   'userGuide.topic.shortcuts.summary':
     'Standard-Tastaturkürzel, Anpassung und schneller Zugriff auf die Übersicht.',
   'userGuide.topic.workflows3d.summary':
-    '2D-Leinwand-Erstellung mit optionaler Live-3D-Vorschau und .glb-Export.',
+    'Sechsseiten-Voxel-Modellierung, 3D-Rekonstruktion und .glb-Mesh-Export.',
   'userGuide.topic.workflows3d.statusEnabled':
-    'Die optionale 3D-Ansicht ist in dieser Studio-Umgebung aktiviert (wechselbar zwischen 2D, Geteilt und 3D in der oberen Leiste).',
+    'Der 6-Ansichten-3D-Volumetrie-Modus ist in dieser Studio-Umgebung aktiviert (wechselbar zwischen 2D und 3D in der oberen Leiste).',
   'userGuide.topic.workflows3d.statusHidden':
     'Die optionale 3D-Ansicht ist in diesem Build deaktiviert; PXLB Studio läuft im reinen 2D-Modus.',
   'userGuide.article.where': 'Fundort',
   'userGuide.article.workflow': 'Arbeitsablauf',
   'userGuide.article.tip': 'Tipp',
   'userGuide.article.sectionsAria': 'Abschnitts-Schnellnavigation',
+  'export.extra.downloadGameReadyZipBtn': 'Game-Ready-Asset-Paket (.zip)',
+  'export.extra.gameReadyZipDesc':
+    'Bündelt Spritesheet, Palette, Manifest sowie vorhandene Tiled-Karten/Tilesets oder 3D-GLB-Modelle in einer ZIP-Datei.',
+  'msg.exportedGameReadyZip': 'Game-Ready-Asset-Paket (.zip) exportiert',
+  'msg.gameReadyZipFailed': 'Game-Ready-ZIP-Export fehlgeschlagen',
 }

@@ -1205,19 +1205,24 @@ export const DELTA_FR: Record<DeltaMessageId, string> = {
   'userGuide.topic.palette.summary':
     'Modes indexé 256 couleurs et RGBA, sélecteurs, import Lospec et dégradés.',
   'userGuide.topic.export.summary':
-    'PNG, APNG, GIF, MOV, feuilles de sprites, projets .pxlb, .px/.aseprite/.psd et sauvegardes.',
+    'PNG, APNG, GIF, MOV, feuilles de sprites, ZIP Game-Ready, projets .pxlb, .px/.aseprite/.psd et sauvegardes.',
   'userGuide.topic.themes.summary':
     'Thèmes intégrés, 12 jetons de couleur, packs d’icônes, polices UI et archives .zip.',
   'userGuide.topic.shortcuts.summary':
     'Raccourcis clavier par défaut, personnalisation et accès rapide au mémento.',
   'userGuide.topic.workflows3d.summary':
-    'Création sur toile 2D avec inspection 3D optionnelle en direct et export .glb.',
+    'Modélisation voxel orthographique à 6 faces, reconstruction 3D et export .glb.',
   'userGuide.topic.workflows3d.statusEnabled':
-    'La vue 3D optionnelle est activée dans cet environnement (basculez entre 2D, Divisé et 3D dans la barre supérieure).',
+    'Le mode volumétrique 3D à 6 vues est activé dans cet environnement (basculez entre 2D et 3D dans la barre supérieure).',
   'userGuide.topic.workflows3d.statusHidden':
     'La vue 3D optionnelle est désactivée dans cette version ; PXLB Studio fonctionne en mode 2D pur.',
   'userGuide.article.where': 'Où le trouver',
   'userGuide.article.workflow': 'Flux de travail',
   'userGuide.article.tip': 'Astuce',
   'userGuide.article.sectionsAria': 'Liens rapides de section',
+  'export.extra.downloadGameReadyZipBtn': 'Pack d’assets Game-Ready (.zip)',
+  'export.extra.gameReadyZipDesc':
+    'Regroupe feuille de sprites, palette, manifeste et éventuels cartes/tilesets Tiled ou modèles GLB 3D dans un seul ZIP.',
+  'msg.exportedGameReadyZip': 'Pack d’assets Game-Ready (.zip) exporté',
+  'msg.gameReadyZipFailed': 'Échec de l’export du ZIP Game-Ready',
 }

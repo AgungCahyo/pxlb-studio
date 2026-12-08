@@ -24,6 +24,16 @@ function resolveBrowserLaunchConfig() {
       },
     }
   }
+  if (process.env.PLAYWRIGHT_CHANNEL === 'chrome') {
+    return { channel: 'chrome' as const }
+  }
+  if (process.env.CI) {
+    return {
+      launchOptions: {
+        args: ['--no-sandbox', '--disable-setuid-sandbox'],
+      },
+    }
+  }
   return { channel: 'chrome' as const }
 }
 

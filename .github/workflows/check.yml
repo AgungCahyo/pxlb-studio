@@ -13,15 +13,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: |
-          if [ -f package-lock.json ]; then
-            npm ci || npm install
-          else
-            npm install
-          fi
-      - run: npm run typecheck
-      - run: npm run guard:boundaries
-      - run: npm test
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm run build:web
 
   e2e:
     runs-on: ubuntu-latest
@@ -30,11 +25,18 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: |
-          if [ -f package-lock.json ]; then
-            npm ci || npm install
-          else
-            npm install
-          fi
-      - run: npx playwright install chrome
-      - run: npx playwright test --config apps/studio-web/playwright.config.ts --timeout=60000 tileset-tilemap.spec.ts volumetric-workflow.spec.ts three-d-production-flag.spec.ts editor.spec.ts -g "brush draws with the active palette color|full spritesheet slicing|two-workspace toggle|enforces expected 3D visibility"
+          cache: npm
+      - run: npm ci
+      - run: npm run build:web
+      - run: npx playwright install --with-deps chromium
+      - run: >
+          npx playwright test
+          --config apps/studio-web/playwright.config.ts
+          --timeout=60000
+          tileset-tilemap.spec.ts
+          volumetric-workflow.spec.ts
+          three-d-production-flag.spec.ts
+          storage-location.spec.ts
+          offline-pwa.spec.ts
+          editor.spec.ts
+          -g "brush draws with the active palette color|full spritesheet slicing|phase 3 terrain|two-workspace toggle|enforces expected 3D visibility|GAL-STR-001|GAL-STR-002|Phase 4.1|Phase 4.2"

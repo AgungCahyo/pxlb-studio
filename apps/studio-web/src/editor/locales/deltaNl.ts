@@ -1206,19 +1206,24 @@ export const DELTA_NL: Record<DeltaMessageId, string> = {
   'userGuide.topic.palette.summary':
     'Geïndexeerde 256-kleuren- en RGBA-modi, kleurkiezers, Lospec-import en kleurverlopen.',
   'userGuide.topic.export.summary':
-    'PNG, APNG, GIF, MOV, spritesheets, .pxlb-projecten, .px/.aseprite/.psd en back-ups.',
+    'PNG, APNG, GIF, MOV, spritesheets, Game-Ready ZIP, .pxlb-projecten, .px/.aseprite/.psd en back-ups.',
   'userGuide.topic.themes.summary':
     'Themapresets, 12 kleurtokens, eigen pictogrammensets, UI-lettertypen en .zip-themabundels.',
   'userGuide.topic.shortcuts.summary':
     'Standaard sneltoetsen, aanpassing en snelle toegang tot het sneltoetsenoverzicht.',
   'userGuide.topic.workflows3d.summary':
-    '2D-canvasbewerking met optionele live 3D-inspectie en .glb-meshexport.',
+    'Zeszijdige orthografische voxelmodellering, 3D-reconstructie en .glb-meshexport.',
   'userGuide.topic.workflows3d.statusEnabled':
-    'De optionele 3D-werkruimteweergave is momenteel ingeschakeld in deze studio-omgeving (schakel tussen 2D, Gesplitst en 3D in de bovenste balk).',
+    'De 6-zijden volumetrische 3D-modus is ingeschakeld in deze studio-omgeving (schakel tussen 2D en 3D in de bovenste balk).',
   'userGuide.topic.workflows3d.statusHidden':
     'De optionele 3D-werkruimteweergave is in deze build uitgeschakeld; PXLB Studio draait in pure 2D-modus.',
   'userGuide.article.where': 'Waar te vinden',
   'userGuide.article.workflow': 'Werkwijze',
   'userGuide.article.tip': 'Tip',
   'userGuide.article.sectionsAria': 'Snelkoppelingen naar secties',
+  'export.extra.downloadGameReadyZipBtn': 'Game-Ready Assetpakket (.zip)',
+  'export.extra.gameReadyZipDesc':
+    'Bundelt spritesheet, palet, manifest en eventuele Tiled-kaart/tileset of 3D-GLB-model in één ZIP.',
+  'msg.exportedGameReadyZip': 'Game-Ready assetpakket (.zip) geëxporteerd',
+  'msg.gameReadyZipFailed': 'Game-Ready ZIP-export mislukt',
 }

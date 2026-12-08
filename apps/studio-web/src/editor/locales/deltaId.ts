@@ -1276,19 +1276,24 @@ export const DELTA_ID: Record<DeltaMessageId, string> = {
   'userGuide.topic.palette.summary':
     'Mode Terindeks 256 warna dan RGBA, pemilih warna, impor Lospec, dan gradasi.',
   'userGuide.topic.export.summary':
-    'PNG, APNG, GIF, MOV, sprite sheet, proyek .pxlb, .px/.aseprite/.psd, dan cadangan.',
+    'PNG, APNG, GIF, MOV, sprite sheet, ZIP Siap-Gim, proyek .pxlb, .px/.aseprite/.psd, dan cadangan.',
   'userGuide.topic.themes.summary':
     'Prasetel tema, 12 token warna, paket ikon kustom, font UI, dan bundel tema .zip.',
   'userGuide.topic.shortcuts.summary':
     'Pintasan kibor bawaan, penyesuaian tombol, dan akses cepat daftar pintasan.',
   'userGuide.topic.workflows3d.summary':
-    'Pembuatan di kanvas 2D dengan inspeksi 3D opsional langsung dan ekspor .glb.',
+    'Pemodelan voxel ortografis 6-sisi, rekonstruksi 3D, dan ekspor mesh .glb.',
   'userGuide.topic.workflows3d.statusEnabled':
-    'Tampilan ruang kerja 3D opsional aktif di lingkungan ini (ganti antara 2D, Terbagi, dan 3D di bilah atas).',
+    'Mode volumetrik 3D 6-sisi aktif di lingkungan studio ini (beralih antara 2D dan 3D di bilah atas).',
   'userGuide.topic.workflows3d.statusHidden':
     'Tampilan ruang kerja 3D opsional dinonaktifkan pada build ini; PXLB Studio berjalan dalam mode 2D murni.',
   'userGuide.article.where': 'Lokasi menu',
   'userGuide.article.workflow': 'Alur kerja',
   'userGuide.article.tip': 'Tips',
   'userGuide.article.sectionsAria': 'Lompat ke bagian',
+  'export.extra.downloadGameReadyZipBtn': 'Paket Aset Game-Ready (.zip)',
+  'export.extra.gameReadyZipDesc':
+    'Mengemas sprite sheet, palet, manifes, serta peta/tileset Tiled atau model GLB 3D yang ada ke dalam satu berkas ZIP.',
+  'msg.exportedGameReadyZip': 'Berhasil mengekspor paket aset Game-Ready (.zip)',
+  'msg.gameReadyZipFailed': 'Ekspor ZIP Game-Ready gagal',
 }

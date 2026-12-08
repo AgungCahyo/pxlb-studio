@@ -1278,19 +1278,24 @@ export const DELTA_ZH_HANS: Record<DeltaMessageId, string> = {
   'userGuide.topic.palette.summary':
     '256 色索引模式与 RGBA 模式、取色器、Lospec 导入与色阶渐变。',
   'userGuide.topic.export.summary':
-    'PNG、APNG、GIF、MOV、精灵表、.pxlb 工程、.px/.aseprite/.psd 与备份。',
+    'PNG、APNG、GIF、MOV、精灵表、游戏引擎资源包 ZIP、.pxlb 工程、.px/.aseprite/.psd 与备份。',
   'userGuide.topic.themes.summary':
     '预设主题、12 项颜色令牌、自定义图标包、界面字体与 .zip 主题包。',
   'userGuide.topic.shortcuts.summary':
     '默认键盘快捷键、自定义按键绑定与快速查看速查表。',
   'userGuide.topic.workflows3d.summary':
-    '2D 画布创作，配合可选实时 3D 检查与 .glb 网格导出。',
+    '六面正交体素建模、三维重建与 .glb 网格导出。',
   'userGuide.topic.workflows3d.statusEnabled':
-    '当前工作室环境已启用可选 3D 工作区视图（可在顶部栏切换 2D、分屏与 3D 视图）。',
+    '当前工作室环境已启用六面体素 3D 模式（可在顶部栏切换 2D 与 3D 视图）。',
   'userGuide.topic.workflows3d.statusHidden':
     '当前构建未启用可选 3D 工作区视图；PXLB Studio 运行于纯 2D 模式。',
   'userGuide.article.where': '功能入口',
   'userGuide.article.workflow': '实操流程',
   'userGuide.article.tip': '提示',
   'userGuide.article.sectionsAria': '章节快速跳转',
+  'export.extra.downloadGameReadyZipBtn': '游戏引擎资源包 (.zip)',
+  'export.extra.gameReadyZipDesc':
+    '将精灵表、调色板、清单文件以及 Tiled 地图/瓦片集或 3D GLB 模型打包为单个 ZIP。',
+  'msg.exportedGameReadyZip': '已导出游戏引擎资源包 (.zip)',
+  'msg.gameReadyZipFailed': '导出游戏资源 ZIP 失败',
 }
