@@ -232,4 +232,87 @@ test.describe('Tileset & Tilemap dedicated workspaces', () => {
 
     expect(errors).toEqual([])
   })
+
+  test('phase 3 terrain 4-edge rules, second-terrain refusal, and animated tile playback clock', async ({
+    page,
+  }) => {
+    const errors: string[] = []
+    page.on('pageerror', (err) => errors.push(err.message))
+
+    await openEditor(page)
+    await openEditorMode(page, 'view-mode-tileset')
+    await expect(page.getByTestId('ts-ws-root')).toBeVisible()
+
+    // Import 4-tile sheet: tile 0 = red, tile 1 = green, tile 2 = blue, tile 3 = amber
+    const sheetPng = makeFourTile32x32Png()
+    await page.getByTestId('ts-ws-upload-input').setInputFiles({
+      name: 'phase3-sheet.png',
+      mimeType: 'image/png',
+      buffer: sheetPng,
+    })
+    await expect(page.getByTestId('ts-ws-tile-grid').locator('.tile-ws-thumb-card')).toHaveCount(4)
+
+    // Tile 0: isolated red terrain (no connections) named 'Grass'
+    await page.getByTestId('ts-ws-tile-card-0').click()
+    await page.getByTestId('ts-ws-terrain-enable').check()
+    await page.getByTestId('ts-ws-terrain-name').fill('Grass')
+    await page.getByTestId('ts-ws-save-props-btn').click()
+
+    // Tile 1: East connection (Green) under 'Grass'
+    await page.getByTestId('ts-ws-tile-card-1').click()
+    await page.getByTestId('ts-ws-terrain-enable').check()
+    // Trying a second terrain name 'Lava' is refused explicitly in UI
+    await page.getByTestId('ts-ws-terrain-name').fill('Lava')
+    await page.getByTestId('ts-ws-terrain-e').click()
+    await page.getByTestId('ts-ws-save-props-btn').click()
+    await expect(page.getByTestId('ts-ws-terrain-error')).toBeVisible()
+
+    // Fix back to 'Grass' and save East tile
+    await page.getByTestId('ts-ws-terrain-name').fill('Grass')
+    await page.getByTestId('ts-ws-save-props-btn').click()
+    await expect(page.getByTestId('ts-ws-terrain-error')).toBeHidden()
+
+    // Tile 2: West connection (Blue) under 'Grass', plus 2-frame animation (Blue 50ms -> Amber 200ms)
+    await page.getByTestId('ts-ws-tile-card-2').click()
+    await page.getByTestId('ts-ws-terrain-enable').check()
+    await page.getByTestId('ts-ws-terrain-name').fill('Grass')
+    await page.getByTestId('ts-ws-terrain-w').click()
+    await page.getByTestId('ts-ws-anim-add').click()
+    await page.getByTestId('ts-ws-anim-add').click()
+    const tile2Opt = await page.getByTestId('ts-ws-tile-card-2').getAttribute('data-tile-id')
+    const tile3Opt = await page.getByTestId('ts-ws-tile-card-3').getAttribute('data-tile-id')
+    expect(tile2Opt).toBeTruthy()
+    expect(tile3Opt).toBeTruthy()
+    await page.getByTestId('ts-ws-anim-tile-0').selectOption(tile2Opt!)
+    await page.getByTestId('ts-ws-anim-dur-0').fill('40')
+    await page.getByTestId('ts-ws-anim-tile-1').selectOption(tile3Opt!)
+    await page.getByTestId('ts-ws-anim-dur-1').fill('400')
+    await page.getByTestId('ts-ws-save-props-btn').click()
+
+    // Go to Tilemap workspace and fit viewport
+    await page.getByTestId('ts-ws-paint-tilemap-btn').click()
+    await expect(page.getByTestId('tm-ws-root')).toBeVisible()
+    await page.getByTestId('tm-ws-fit').click()
+
+    // Paint with Terrain Brush at (2,2) -> isolated red (r > 200)
+    await page.getByTestId('tm-ws-tool-terrain').click()
+    const c22 = await cellClientPoint(page, 2, 2)
+    await page.mouse.click(c22.x, c22.y)
+    await expect.poll(async () => (await readCanvasCenterRgb(page, 2, 2))[0]).toBeGreaterThan(200)
+
+    // Paint East neighbor (3,2) -> (2,2) auto-switches to Green East (g > 160), (3,2) becomes Blue West (b > 200)
+    const c32 = await cellClientPoint(page, 3, 2)
+    await page.mouse.click(c32.x, c32.y)
+    await expect.poll(async () => (await readCanvasCenterRgb(page, 2, 2))[1]).toBeGreaterThan(160)
+    await expect.poll(async () => (await readCanvasCenterRgb(page, 3, 2))[2]).toBeGreaterThan(200)
+
+    // Toggle animated tiles clock -> (3,2) advances from Blue (tile 2) to Amber (tile 3, r > 220, g > 140)
+    await page.getByTestId('tm-ws-anim-play').click()
+    await expect.poll(async () => {
+      const rgb = await readCanvasCenterRgb(page, 3, 2)
+      return rgb[0]! > 210 && rgb[1]! > 130
+    }).toBe(true)
+
+    expect(errors).toEqual([])
+  })
 })

@@ -1169,4 +1169,17 @@ export const EXTRA_JA: Record<ExtraMessageId, string> = {
   'mobile.syncStatusSynced': '同期済み',
   'mobile.syncStatusConflict': '競合',
   'mobile.syncStatusReconnect': '再接続',
+  'cloudConflict.localBadge': 'この端末 (ローカル)',
+  'cloudConflict.remoteBadge': 'Google Drive (リモート)',
+  'cloudConflict.dimsMeta': '{w}×{h} · {layers}L · {frames}F',
+  'cloudConflict.bothSafeNote':
+    '解決するまで両方のコピーが保持されます。「両方保存」で両方をギャラリーに残すか、「リモートを使用」でローカルをバックアップできます。',
+  'community.extra.publishFailedOffline':
+    'オフラインです — PXLB に公開するにはインターネットに接続してください。ローカルの作品は保存されたままです。',
+  'pwa.offlineBanner': 'オフラインモード · ローカル作品はこの端末に保存されています',
+  'pwa.installApp': 'アプリをインストール',
+  'pwa.installed': 'インストール済み',
+  'pwa.offlineSectionTitle': 'オフラインとインストール (PWA)',
+  'pwa.offlineReadyNote':
+    '初回読み込み後はローカルキャンバスをオフラインで編集できます。クラウド同期と PXLB 公開には接続が必要です。',
 }

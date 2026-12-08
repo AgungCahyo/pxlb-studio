@@ -45,6 +45,7 @@ export interface EffectsPanelProps {
   readonly hasSelection: boolean
   readonly legacyPostProcessing: readonly PostProcessEffect[]
   readonly onCommitEffects: (next: readonly DocumentEffect[], label: string) => void
+  readonly onBakeEffect?: (effectId: Id) => void
   readonly onPreviewEffects?: (next: readonly DocumentEffect[] | null) => void
   readonly onClearLegacyPostProcessing?: () => void
 }
@@ -207,6 +208,7 @@ export function EffectsPanel({
   hasSelection,
   legacyPostProcessing,
   onCommitEffects,
+  onBakeEffect,
   onPreviewEffects,
   onClearLegacyPostProcessing,
 }: EffectsPanelProps) {
@@ -631,6 +633,7 @@ export function EffectsPanel({
                                 : t('lightingTool.modeSmooth')
                             }`
                           : ''}
+                        {fx.includeInExport === false ? ' · Preview only' : ''}
                       </span>
                     </button>
                   </div>
@@ -681,6 +684,18 @@ export function EffectsPanel({
                     >
                       <Icon name="duplicate" />
                     </button>
+                    {onBakeEffect ? (
+                      <button
+                        type="button"
+                        className="mini-button"
+                        aria-label={`Bake ${name}`}
+                        title="Bake pixels into target layer across frames and remove effect"
+                        data-testid={`fx-bake-${idx}`}
+                        onClick={() => onBakeEffect(fx.id)}
+                      >
+                        Bake
+                      </button>
+                    ) : null}
                     <button
                       type="button"
                       className="mini-button"
@@ -869,6 +884,29 @@ export function EffectsPanel({
                         <span>{t('fx.scope.selectionOnly')}</span>
                       </label>
                     ) : null}
+
+                    <label className="check-row">
+                      <input
+                        type="checkbox"
+                        checked={fx.includeInExport !== false}
+                        data-testid={`fx-export-toggle-${idx}`}
+                        onChange={(e) =>
+                          updateSingleEffect(
+                            fx.id,
+                            (item) => {
+                              if (e.target.checked) {
+                                const { includeInExport: _omit, ...rest } = item
+                                return rest
+                              }
+                              return { ...item, includeInExport: false }
+                            },
+                            t('fx.commit.updated', { name }),
+                            false,
+                          )
+                        }
+                      />
+                      <span>Include in export</span>
+                    </label>
 
                     {controls.includes('blendMode') && desc.supportsBlendMode ? (
                       <label className="fx-param-row">

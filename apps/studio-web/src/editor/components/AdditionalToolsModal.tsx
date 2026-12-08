@@ -79,6 +79,7 @@ interface AdditionalToolsModalProps {
   readonly onSelectColor: (hex: string) => void
   readonly onAppendPaletteColors: (colors: readonly string[], label: string) => void
   readonly onCommitEffects: (next: readonly DocumentEffect[], label: string) => void
+  readonly onBakeEffect?: (effectId: Id) => void
   readonly onPreviewEffects?: (next: readonly DocumentEffect[] | null) => void
   readonly onUpdatePostProcessing: (next: readonly PostProcessEffect[]) => void
   readonly onChangeAnimationSpeed: (multiplier: number) => void
@@ -130,6 +131,7 @@ export function AdditionalToolsModal({
   onSelectColor,
   onAppendPaletteColors,
   onCommitEffects,
+  onBakeEffect,
   onPreviewEffects,
   onUpdatePostProcessing,
   onChangeAnimationSpeed,
@@ -1098,6 +1100,7 @@ export function AdditionalToolsModal({
               hasSelection={hasSelection}
               legacyPostProcessing={postProcessing}
               onCommitEffects={onCommitEffects}
+              {...(onBakeEffect ? { onBakeEffect } : {})}
               {...(onPreviewEffects ? { onPreviewEffects } : {})}
               onClearLegacyPostProcessing={() => onUpdatePostProcessing([])}
             />

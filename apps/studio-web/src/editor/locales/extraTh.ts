@@ -1169,4 +1169,17 @@ export const EXTRA_TH: Record<ExtraMessageId, string> = {
   'mobile.syncStatusSynced': 'ซิงค์แล้ว',
   'mobile.syncStatusConflict': 'ข้อมูลขัดแย้ง',
   'mobile.syncStatusReconnect': 'เชื่อมต่อใหม่',
+  'cloudConflict.localBadge': 'อุปกรณ์นี้ (ในเครื่อง)',
+  'cloudConflict.remoteBadge': 'Google Drive (ระยะไกล)',
+  'cloudConflict.dimsMeta': '{w}×{h} · {layers}L · {frames}F',
+  'cloudConflict.bothSafeNote':
+    'ระบบจะเก็บสำเนาทั้งสองไว้จนกว่าจะตัดสินใจ ใช้ "บันทึกทั้งคู่" เพื่อเก็บทั้งสองไฟล์ หรือ "ใช้ไฟล์บน Drive" เพื่อสำรองเวอร์ชันในเครื่องไว้',
+  'community.extra.publishFailedOffline':
+    'คุณกำลังออฟไลน์ — กรุณาเชื่อมต่ออินเทอร์เน็ตเพื่อเผยแพร่ไปยัง PXLB ผลงานในเครื่องของคุณยังถูกบันทึกไว้อย่างปลอดภัย',
+  'pwa.offlineBanner': 'โหมดออฟไลน์ · บันทึกผลงานในเครื่องนี้ไว้แล้ว',
+  'pwa.installApp': 'ติดตั้งแอป',
+  'pwa.installed': 'ติดตั้งแล้ว',
+  'pwa.offlineSectionTitle': 'ออฟไลน์และการติดตั้ง (PWA)',
+  'pwa.offlineReadyNote':
+    'ใช้งานแบบออฟไลน์ได้หลังโหลดครั้งแรกสำหรับแคนวาสในเครื่อง การซิงค์คลาวด์และเผยแพร่ไปยัง PXLB ต้องใช้อินเทอร์เน็ต',
 }

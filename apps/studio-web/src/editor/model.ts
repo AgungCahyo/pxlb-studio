@@ -10,6 +10,7 @@ import {
   findCel,
   linkCel,
   moveLayer,
+  removeDocumentEffect,
   removeFrame,
   removeLayer,
   renameLayer,
@@ -66,6 +67,7 @@ import {
 
 import {
   applyDocumentEffectStack,
+  applyEffectListToRgba,
   applyLayerScopedEffects,
   hasActiveDocumentEffects,
 } from './effects/applyEffectStack'
@@ -1037,9 +1039,16 @@ export function applyLayerFxToRgba(
   height: number,
   layer: LayerNode,
   document?: ProjectDocument,
+  forExport = false,
 ): Uint8ClampedArray {
   const hasScopedEffects = Boolean(
-    document?.effects?.some((fx) => fx.enabled && fx.scope === 'layer' && fx.targetLayerId === layer.id),
+    document?.effects?.some(
+      (fx) =>
+        fx.enabled &&
+        (!forExport || fx.includeInExport !== false) &&
+        fx.scope === 'layer' &&
+        fx.targetLayerId === layer.id,
+    ),
   )
   if (!hasActiveLayerFx(layer) && !hasScopedEffects) return layerRgba
   let current = hasActiveLayerFx(layer) ? new Uint8ClampedArray(layerRgba) : layerRgba
@@ -1120,7 +1129,7 @@ export function applyLayerFxToRgba(
   }
   if (hasScopedEffects && document !== undefined) {
     current = new Uint8ClampedArray(
-      applyLayerScopedEffects(current, width, height, layer.id, document),
+      applyLayerScopedEffects(current, width, height, layer.id, document, { forExport }),
     )
   }
   return current
@@ -1220,6 +1229,7 @@ function renderLeafLayerRgba(
   layer: LayerNode,
   frameId: Id,
   frameIndex: number,
+  forExport = false,
 ): Uint8ClampedArray | null {
   if (!layer.visible || layer.opacity <= 0) return null
   const { width, height } = document.canvas
@@ -1264,7 +1274,7 @@ function renderLeafLayerRgba(
         leafOut[dOff + 3] = a
       }
     }
-    return applyLayerFxToRgba(leafOut, width, height, layer, document)
+    return applyLayerFxToRgba(leafOut, width, height, layer, document, forExport)
   }
 
   if (layer.kind === 'magic') {
@@ -1311,7 +1321,7 @@ function renderLeafLayerRgba(
         leafOut[dOff + 3] = a
       }
     }
-    return applyLayerFxToRgba(leafOut, width, height, layer, document)
+    return applyLayerFxToRgba(leafOut, width, height, layer, document, forExport)
   }
 
   if (layer.kind !== 'raster' && layer.kind !== 'tilemap') return null
@@ -1332,7 +1342,7 @@ function renderLeafLayerRgba(
     leafOut[offset + 2] = sourceBytes[offset + 2] ?? 0
     leafOut[offset + 3] = a
   }
-  return applyLayerFxToRgba(leafOut, width, height, layer, document)
+  return applyLayerFxToRgba(leafOut, width, height, layer, document, forExport)
 }
 
 function blendRgbaBufferInto(
@@ -1385,11 +1395,12 @@ function renderNodeRgba(
   layerId: Id,
   frameId: Id,
   frameIndex: number,
+  forExport = false,
 ): Uint8ClampedArray | null {
   const layer = document.layers[layerId]
   if (layer === undefined || !layer.visible || layer.opacity <= 0) return null
   if (layer.kind !== 'group') {
-    return renderLeafLayerRgba(document, layer, frameId, frameIndex)
+    return renderLeafLayerRgba(document, layer, frameId, frameIndex, forExport)
   }
   const { width, height } = document.canvas
   const groupBuffer = new Uint8ClampedArray(width * height * 4)
@@ -1400,6 +1411,7 @@ function renderNodeRgba(
     frameIndex,
     groupBuffer,
     layer.groupMask === true,
+    forExport,
   )
   const groupAlpha = clampUnit(layer.opacity / 100)
   if (groupAlpha < 1) {
@@ -1418,6 +1430,7 @@ function compositeSiblingListInto(
   frameIndex: number,
   output: Uint8ClampedArray,
   isGroupMask = false,
+  forExport = false,
 ): void {
   const { width, height } = document.canvas
   const totalPixels = width * height
@@ -1435,7 +1448,7 @@ function compositeSiblingListInto(
           : child.clippingMask === true
             ? groupMask
             : null
-      const childRgba = renderNodeRgba(document, childId, frameId, frameIndex)
+      const childRgba = renderNodeRgba(document, childId, frameId, frameIndex, forExport)
       if (childRgba === null) continue
       const nextMask = blendRgbaBufferInto(
         childRgba,
@@ -1473,7 +1486,7 @@ function compositeSiblingListInto(
 
     const baseRgba =
       baseLayer !== undefined && baseLayer.visible && baseLayer.opacity > 0
-        ? renderNodeRgba(document, baseId, frameId, frameIndex)
+        ? renderNodeRgba(document, baseId, frameId, frameIndex, forExport)
         : null
 
     if (baseRgba === null) {
@@ -1481,7 +1494,7 @@ function compositeSiblingListInto(
         const maskId = nodeIds[k]!
         const maskLayer = document.layers[maskId]
         if (maskLayer?.clippingMask === true && lastMask !== null) {
-          const clipRgba = renderNodeRgba(document, maskId, frameId, frameIndex)
+          const clipRgba = renderNodeRgba(document, maskId, frameId, frameIndex, forExport)
           if (clipRgba !== null) {
             blendRgbaBufferInto(clipRgba, width, height, maskLayer.blend, output, lastMask)
           }
@@ -1496,7 +1509,7 @@ function compositeSiblingListInto(
       const maskId = nodeIds[k]!
       const maskLayer = document.layers[maskId]
       if (maskLayer === undefined || maskLayer.croppingMask !== true) continue
-      const cropRgba = renderNodeRgba(document, maskId, frameId, frameIndex)
+      const cropRgba = renderNodeRgba(document, maskId, frameId, frameIndex, forExport)
       if (cropRgba !== null) {
         applyCroppingMaskAlpha(baseRgba, cropRgba, totalPixels)
       }
@@ -1519,7 +1532,7 @@ function compositeSiblingListInto(
       const maskId = nodeIds[k]!
       const maskLayer = document.layers[maskId]
       if (maskLayer === undefined || maskLayer.clippingMask !== true) continue
-      const clipRgba = renderNodeRgba(document, maskId, frameId, frameIndex)
+      const clipRgba = renderNodeRgba(document, maskId, frameId, frameIndex, forExport)
       if (clipRgba !== null) {
         blendRgbaBufferInto(clipRgba, width, height, maskLayer.blend, output, baseAlphaMask)
       }
@@ -1536,8 +1549,9 @@ function compositeLeafLayerInto(
   frameIndex: number,
   output: Uint8ClampedArray,
   clipMaskAlpha?: Uint8Array | null,
+  forExport = false,
 ): Uint8Array | null {
-  const leafRgba = renderLeafLayerRgba(document, layer, frameId, frameIndex)
+  const leafRgba = renderLeafLayerRgba(document, layer, frameId, frameIndex, forExport)
   if (leafRgba === null) return null
   const { width, height } = document.canvas
   return blendRgbaBufferInto(
@@ -1557,7 +1571,9 @@ function compositeLeafLayerInto(
 export function compositeDocument(
   document: ProjectDocument,
   frameId: Id = document.activeFrameId,
+  options?: { readonly forExport?: boolean },
 ): Uint8ClampedArray {
+  const forExport = options?.forExport === true
   const { width, height } = document.canvas
   const output = new Uint8ClampedArray(width * height * 4)
   const frameIndex = Math.max(
@@ -1602,7 +1618,7 @@ export function compositeDocument(
   }
 
   if (!hasZOverride) {
-    compositeSiblingListInto(document, document.rootLayerIds, frameId, frameIndex, output, false)
+    compositeSiblingListInto(document, document.rootLayerIds, frameId, frameIndex, output, false, forExport)
     return output
   }
 
@@ -1614,7 +1630,7 @@ export function compositeDocument(
       entry.groupAlpha < 1
         ? { ...entry.layer, opacity: entry.layer.opacity * entry.groupAlpha }
         : entry.layer
-    compositeLeafLayerInto(document, effectiveLayer, frameId, frameIndex, output)
+    compositeLeafLayerInto(document, effectiveLayer, frameId, frameIndex, output, undefined, forExport)
   }
 
   return output
@@ -1753,8 +1769,8 @@ export function buildExportComposite(
   selectionMask: Uint8Array | null = null,
   applyOptions: { readonly forceCpu?: boolean } = {},
 ): Uint8ClampedArray {
-  const clean = compositeDocument(document, document.activeFrameId)
-  if (!hasActiveDocumentEffects(document, legacyPostProcessing)) return clean
+  const clean = compositeDocument(document, document.activeFrameId, { forExport: true })
+  if (!hasActiveDocumentEffects(document, legacyPostProcessing, true)) return clean
   return applyDocumentEffectStack(
     clean,
     document.canvas.width,
@@ -1764,6 +1780,7 @@ export function buildExportComposite(
     {
       selectionMask,
       quality: 'full',
+      forExport: true,
       ...applyOptions,
     },
   )
@@ -5414,6 +5431,101 @@ export function rasterizeLayerFxInDocument(
     fxAntiAlias: false,
   })
   return next
+}
+
+/**
+ * Bake a single DocumentEffect into pixels across all frames of its target layer
+ * and remove that effect from `document.effects`.
+ */
+export function bakeDocumentEffectInDocument(
+  document: ProjectDocument,
+  effectId: Id,
+  fallbackTargetLayerId?: Id,
+  selectionMask: Uint8Array | null = null,
+): ProjectDocument | null {
+  const effect = document.effects?.find((fx) => fx.id === effectId)
+  if (effect === undefined) return null
+
+  let targetLayerId: Id | null =
+    effect.scope === 'layer'
+      ? (effect.targetLayerId ?? fallbackTargetLayerId ?? null)
+      : (fallbackTargetLayerId ?? null)
+
+  if (targetLayerId === null || document.layers[targetLayerId]?.kind !== 'raster') {
+    const firstRaster = Object.values(document.layers).find(
+      (layer) => layer.kind === 'raster' && !isBaseLayer(document, layer.id),
+    ) ?? Object.values(document.layers).find((layer) => layer.kind === 'raster')
+    targetLayerId = firstRaster?.id ?? null
+  }
+  if (targetLayerId === null) return null
+
+  const { width, height } = document.canvas
+  const policy = transparencyPolicyFor(document, targetLayerId)
+  const bakedCelIds = new Set<Id>()
+  let next = document
+
+  for (const frame of document.frames) {
+    const cel = findCel(next, targetLayerId, frame.id)
+    if (cel === null || bakedCelIds.has(cel.id)) continue
+    bakedCelIds.add(cel.id)
+
+    const sourceRgba = renderCelToRgbaBytes(cel, width, height, next.palette, policy)
+    const bakedRgba = applyEffectListToRgba(
+      sourceRgba,
+      width,
+      height,
+      [{ ...effect, enabled: true }],
+      {
+        forceCpu: true,
+        useCache: false,
+        quality: 'full',
+        selectionMask: effect.selectionOnly ? selectionMask : null,
+      },
+    )
+
+    const working = createWorkingFromImmutable(cel.buffer)
+    if (working.kind === 'rgba8') {
+      for (let p = 0; p < width * height; p += 1) {
+        const off = p * 4
+        const a = bakedRgba[off + 3] ?? 0
+        if (a === 0) {
+          clearWorkingPixel(working, p, next.palette)
+        } else {
+          writeRgbaPixel(working, p, {
+            r: bakedRgba[off] ?? 0,
+            g: bakedRgba[off + 1] ?? 0,
+            b: bakedRgba[off + 2] ?? 0,
+            a,
+          })
+        }
+      }
+    } else {
+      for (let p = 0; p < width * height; p += 1) {
+        const off = p * 4
+        const a = bakedRgba[off + 3] ?? 0
+        if (a < 64) {
+          if (!isBaseLayer(next, targetLayerId)) writePaletteIndex(working, p, 0, next.palette)
+          continue
+        }
+        const r = bakedRgba[off] ?? 0
+        const g = bakedRgba[off + 1] ?? 0
+        const b = bakedRgba[off + 2] ?? 0
+        const hex = rgbToHex(r, g, b)
+        const res = resolveColorIndex(next, hex, isBaseLayer(next, targetLayerId) ? 0 : 1)
+        let idx: number
+        if (res !== null) {
+          next = res.document
+          idx = res.index
+        } else {
+          idx = nearestPaletteIndexForRgb(next.palette, r, g, b)
+        }
+        writePaletteIndex(working, p, idx, next.palette)
+      }
+    }
+    next = setCelBuffer(next, cel.id, commitWorkingBuffer(working))
+  }
+
+  return removeDocumentEffect(next, effectId)
 }
 
 function isDescendantOrSelf(doc: ProjectDocument, candidateId: Id, ancestorId: Id): boolean {

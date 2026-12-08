@@ -107,3 +107,58 @@ export function getDriveTestAuthOverride(): DriveAuthOverride | null {
   if (typeof window === 'undefined') return null
   return window.__pxlbDriveAuthOverride ?? null
 }
+
+export interface FirebaseDriveConfig {
+  readonly apiKey: string
+  readonly authDomain: string
+  readonly projectId: string
+  readonly storageBucket: string
+  readonly messagingSenderId: string
+  readonly appId: string
+}
+
+export interface ResolvedDriveFirebaseConfig extends FirebaseDriveConfig {
+  readonly source: 'env' | 'fallback'
+}
+
+export function resolveDriveFirebaseConfig(
+  env: Readonly<Record<string, string | boolean | undefined>>,
+  fallback: FirebaseDriveConfig,
+): ResolvedDriveFirebaseConfig {
+  const apiKey = typeof env.VITE_FIREBASE_API_KEY === 'string' ? env.VITE_FIREBASE_API_KEY.trim() : ''
+  const authDomain =
+    typeof env.VITE_FIREBASE_AUTH_DOMAIN === 'string' ? env.VITE_FIREBASE_AUTH_DOMAIN.trim() : ''
+  const projectId =
+    typeof env.VITE_FIREBASE_PROJECT_ID === 'string' ? env.VITE_FIREBASE_PROJECT_ID.trim() : ''
+  const appId = typeof env.VITE_FIREBASE_APP_ID === 'string' ? env.VITE_FIREBASE_APP_ID.trim() : ''
+  const storageBucket =
+    typeof env.VITE_FIREBASE_STORAGE_BUCKET === 'string'
+      ? env.VITE_FIREBASE_STORAGE_BUCKET.trim()
+      : ''
+  const messagingSenderId =
+    typeof env.VITE_FIREBASE_MESSAGING_SENDER_ID === 'string'
+      ? env.VITE_FIREBASE_MESSAGING_SENDER_ID.trim()
+      : ''
+
+  if (apiKey && authDomain && projectId && appId) {
+    return {
+      source: 'env',
+      apiKey,
+      authDomain,
+      projectId,
+      storageBucket: storageBucket || `${projectId}.firebasestorage.app`,
+      messagingSenderId,
+      appId,
+    }
+  }
+
+  return {
+    source: 'fallback',
+    apiKey: fallback.apiKey,
+    authDomain: fallback.authDomain,
+    projectId: fallback.projectId,
+    storageBucket: fallback.storageBucket,
+    messagingSenderId: fallback.messagingSenderId,
+    appId: fallback.appId,
+  }
+}

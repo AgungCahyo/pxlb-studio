@@ -18,6 +18,7 @@ import {
   addTilemapLayerInDocument,
   type Id,
   type ProjectDocument,
+  type TileAnimationFrameRef,
   type TileCellTransformOp,
   type TileCollisionSpec,
   type TilemapCell,
@@ -350,25 +351,85 @@ export function updateTileDefinitionInTileset(
     readonly collision?: TileCollisionSpec | undefined
     readonly customData?: Readonly<Record<string, string | number | boolean>> | undefined
     readonly terrainMask?: string | undefined
+    readonly animation?: readonly TileAnimationFrameRef[] | undefined
   },
 ): ProjectDocument {
   const ts = doc.tilesets?.[tilesetId]
   if (!ts || !ts.definitions) return doc
   const nextDefs = ts.definitions.map((def) => {
     if (def.id !== tileId) return def
-    return {
+    let next: TilesetTileDefinition = {
       ...def,
       ...(patch.name !== undefined ? { name: patch.name.trim() || def.name } : {}),
       ...(patch.x !== undefined ? { x: Math.max(0, Math.round(patch.x)) } : {}),
       ...(patch.y !== undefined ? { y: Math.max(0, Math.round(patch.y)) } : {}),
       ...(patch.width !== undefined ? { width: Math.max(1, Math.round(patch.width)) } : {}),
       ...(patch.height !== undefined ? { height: Math.max(1, Math.round(patch.height)) } : {}),
-      ...(patch.collision !== undefined ? { collision: patch.collision } : {}),
-      ...(patch.customData !== undefined ? { customData: patch.customData } : {}),
-      ...(patch.terrainMask !== undefined ? { terrainMask: patch.terrainMask } : {}),
     }
+    if ('collision' in patch) {
+      if (patch.collision !== undefined) {
+        next = { ...next, collision: patch.collision }
+      } else {
+        const { collision: _removed, ...rest } = next
+        next = rest
+      }
+    }
+    if ('customData' in patch) {
+      if (patch.customData !== undefined) {
+        next = { ...next, customData: patch.customData }
+      } else {
+        const { customData: _removed, ...rest } = next
+        next = rest
+      }
+    }
+    if ('terrainMask' in patch) {
+      if (patch.terrainMask !== undefined && patch.terrainMask.trim().length > 0) {
+        next = { ...next, terrainMask: patch.terrainMask.trim() }
+      } else {
+        const { terrainMask: _removed, ...rest } = next
+        next = rest
+      }
+    }
+    if ('animation' in patch) {
+      const normalizedAnim = (patch.animation ?? [])
+        .filter((f) => typeof f.tileId === 'string' && f.tileId.length > 0)
+        .map((f) => ({
+          tileId: f.tileId,
+          durationMs: Math.max(16, Math.round(Number.isFinite(f.durationMs) ? f.durationMs : 150)),
+        }))
+      if (normalizedAnim.length > 0) {
+        next = { ...next, animation: normalizedAnim }
+      } else {
+        const { animation: _removed, ...rest } = next
+        next = rest
+      }
+    }
+    return next
   })
   return setDocumentTileset(doc, { ...ts, definitions: nextDefs })
+}
+
+export function resolveAnimatedTileId(
+  tileset: TilesetAsset | null | undefined,
+  tileId: Id,
+  elapsedMs: number,
+): Id {
+  const def = tileset?.definitions?.find((d) => d.id === tileId)
+  const frames = def?.animation
+  if (!frames || frames.length === 0) return tileId
+  let totalDuration = 0
+  for (const frame of frames) {
+    totalDuration += Math.max(1, Math.round(Number.isFinite(frame.durationMs) ? frame.durationMs : 1))
+  }
+  if (totalDuration <= 0) return frames[0]!.tileId
+  const mod = ((Math.floor(Math.max(0, elapsedMs)) % totalDuration) + totalDuration) % totalDuration
+  let acc = 0
+  for (const frame of frames) {
+    const dur = Math.max(1, Math.round(Number.isFinite(frame.durationMs) ? frame.durationMs : 1))
+    acc += dur
+    if (mod < acc) return frame.tileId
+  }
+  return frames[frames.length - 1]!.tileId
 }
 
 export function reorderTilesetDefinitionsInDocument(
@@ -852,7 +913,10 @@ export function transformTilemapSelection(
   return { document: nextDoc, selection: nextSelection }
 }
 
-export function renderTilemapCompositeRgba(doc: ProjectDocument): {
+export function renderTilemapCompositeRgba(
+  doc: ProjectDocument,
+  options?: { readonly animationTimeMs?: number },
+): {
   readonly pixels: Uint8ClampedArray
   readonly width: number
   readonly height: number
@@ -870,10 +934,14 @@ export function renderTilemapCompositeRgba(doc: ProjectDocument): {
       for (let col = 0; col < tilemap.columns; col += 1) {
         const cell = getTilemapCellFromLayer(layer, col, row, tilemap.chunkSize)
         if (!cell) continue
+        const effectiveTileId =
+          options?.animationTimeMs !== undefined
+            ? resolveAnimatedTileId(doc.tilesets?.[cell.tilesetId], cell.tileId, options.animationTimeMs)
+            : cell.tileId
         const tile = resolveTileRgba(
           doc,
           cell.tilesetId,
-          cell.tileId,
+          effectiveTileId,
           cell.flipX,
           cell.flipY,
           cell.rotation,

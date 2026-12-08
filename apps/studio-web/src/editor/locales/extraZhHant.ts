@@ -1169,4 +1169,17 @@ export const EXTRA_ZH_HANT: Record<ExtraMessageId, string> = {
   'mobile.syncStatusSynced': '已同步',
   'mobile.syncStatusConflict': '衝突',
   'mobile.syncStatusReconnect': '重新連線',
+  'cloudConflict.localBadge': '此裝置 (本機)',
+  'cloudConflict.remoteBadge': 'Google Drive (雲端)',
+  'cloudConflict.dimsMeta': '{w}×{h} · {layers}層 · {frames}格',
+  'cloudConflict.bothSafeNote':
+    '在解決衝突前兩份複本都會保留。選擇「兩者皆保留」可同時儲存兩份，或選擇「使用雲端」以備份本機版本。',
+  'community.extra.publishFailedOffline':
+    '目前處於離線狀態 — 請連線後再發佈至 PXLB。你的本機作品仍已安全儲存。',
+  'pwa.offlineBanner': '離線模式 · 本機作品已儲存至此裝置',
+  'pwa.installApp': '安裝應用程式',
+  'pwa.installed': '已安裝',
+  'pwa.offlineSectionTitle': '離線與安裝 (PWA)',
+  'pwa.offlineReadyNote':
+    '首次載入後本機畫布即可離線編輯。雲端同步與發佈至 PXLB 需要網路連線。',
 }

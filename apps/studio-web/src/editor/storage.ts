@@ -280,10 +280,17 @@ export async function saveProjectToStudioStorage(
   const db = await openStudioDb()
   if (db === null) {
     const res = saveProjectToGalleryChecked(doc, composite, resolvedFolderId)
-    return { entries: res.entries, writeResult: res.writeResult, savedEntry }
+    return {
+      entries: res.writeResult.ok ? res.entries : [...existingEntries],
+      writeResult: res.writeResult,
+      savedEntry,
+    }
   }
 
   const writeResult = await idbPut(db, STORE_PROJECTS, savedEntry)
+  if (!writeResult.ok) {
+    return { entries: [...existingEntries], writeResult, savedEntry }
+  }
   // localStorage cannot hold a full gallery. Skip the mirror when it would be large.
   mirrorGalleryLocalIfWithinBudget(nextEntries)
   return { entries: nextEntries, writeResult, savedEntry }

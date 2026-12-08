@@ -1,9 +1,27 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type PointerEvent as ReactPointerEvent } from 'react'
-import { TILE_SIZE_PRESETS, type Id, type ProjectDocument, type TileCollisionSpec, type TilesetAsset, type TilesetTileDefinition } from '@pxlb/document'
+import {
+  TILE_SIZE_PRESETS,
+  type Id,
+  type ProjectDocument,
+  type TileAnimationFrameRef,
+  type TileCollisionSpec,
+  type TilesetAsset,
+  type TilesetTileDefinition,
+} from '@pxlb/document'
 import { Icon } from '../../icons'
 import { useStudioText } from '../../localeContext'
 import { downloadBlob } from '../../export'
 import { decodeTilesetSourceRgba, getTilesetDisplayDefinitions } from '../../tilemap/tileBitmapCache'
+import {
+  TERRAIN_BIT_E,
+  TERRAIN_BIT_N,
+  TERRAIN_BIT_S,
+  TERRAIN_BIT_W,
+  formatTerrainMask,
+  getTilesetTerrainName,
+  parseTerrainMask,
+  validateSingleTerrainAssignment,
+} from '../../tilemap/terrainRules'
 import {
   clampSlicingRule,
   createTilesetFromClassic2D,
@@ -154,6 +172,11 @@ export function TilesetWorkspace({
   const [collisionShapeDraft, setCollisionShapeDraft] = useState<'none' | 'full' | 'custom'>('none')
   const [tagsDraft, setTagsDraft] = useState('')
   const [customPropsDraft, setCustomPropsDraft] = useState('')
+  const [terrainEnabledDraft, setTerrainEnabledDraft] = useState(false)
+  const [terrainNameDraft, setTerrainNameDraft] = useState('Terrain')
+  const [terrainBitsDraft, setTerrainBitsDraft] = useState(0)
+  const [terrainError, setTerrainError] = useState<string | null>(null)
+  const [animFramesDraft, setAnimFramesDraft] = useState<TileAnimationFrameRef[]>([])
 
   // Sheet viewport zoom & pan
   const [zoom, setZoom] = useState(3)
@@ -230,11 +253,16 @@ export function TilesetWorkspace({
   }, [displayDefs, selectedTileIds])
 
   useEffect(() => {
+    setTerrainError(null)
     if (!primarySelectedTile) {
       setTileNameDraft('')
       setCollisionShapeDraft('none')
       setTagsDraft('')
       setCustomPropsDraft('')
+      setTerrainEnabledDraft(false)
+      setTerrainNameDraft(getTilesetTerrainName(resolvedTileset) ?? 'Terrain')
+      setTerrainBitsDraft(0)
+      setAnimFramesDraft([])
       return
     }
     setTileNameDraft(primarySelectedTile.name)
@@ -245,7 +273,14 @@ export function TilesetWorkspace({
     }
     setTagsDraft((primarySelectedTile.collision?.tags ?? []).join(', '))
     setCustomPropsDraft(serializeCustomDataText(primarySelectedTile.customData))
-  }, [primarySelectedTile])
+    const parsedTerrain = parseTerrainMask(primarySelectedTile.terrainMask)
+    setTerrainEnabledDraft(parsedTerrain !== null)
+    setTerrainNameDraft(parsedTerrain?.terrainName ?? getTilesetTerrainName(resolvedTileset) ?? 'Terrain')
+    setTerrainBitsDraft(parsedTerrain?.bits ?? 0)
+    setAnimFramesDraft(
+      (primarySelectedTile.animation ?? []).map((f) => ({ tileId: f.tileId, durationMs: f.durationMs })),
+    )
+  }, [primarySelectedTile, resolvedTileset])
 
   const sourceAsset = useMemo(() => {
     if (!resolvedTileset?.sourceAssetId) return null
@@ -615,6 +650,19 @@ export function TilesetWorkspace({
 
   const handleSaveTileProperties = () => {
     if (!resolvedTileset || selectedTileIds.length === 0) return
+    setTerrainError(null)
+    let resolvedTerrainMask: string | undefined = undefined
+    if (terrainEnabledDraft) {
+      const check = validateSingleTerrainAssignment(resolvedTileset, selectedTileIds, terrainNameDraft)
+      if (!check.ok) {
+        setTerrainError(
+          `Only one terrain per tileset is supported (existing: "${check.existingTerrainName}").`,
+        )
+        return
+      }
+      resolvedTerrainMask = formatTerrainMask(terrainBitsDraft, check.terrainName)
+    }
+
     const parsedTags = tagsDraft
       .split(',')
       .map((s) => s.trim())
@@ -635,6 +683,10 @@ export function TilesetWorkspace({
         ...(selectedTileIds.length === 1 ? { name: tileNameDraft } : {}),
         collision,
         ...(selectedTileIds.length === 1 ? { customData: parsedCustom } : {}),
+        terrainMask: resolvedTerrainMask,
+        ...(selectedTileIds.length === 1
+          ? { animation: animFramesDraft.length > 0 ? animFramesDraft : undefined }
+          : {}),
       })
     }
     onCommitDocument(nextDoc, 'Update tile properties')
@@ -1214,6 +1266,155 @@ export function TilesetWorkspace({
                       onChange={(e) => setCustomPropsDraft(e.target.value)}
                     />
                   </label>
+                ) : null}
+
+                {/* Single-terrain 4-edge connection rule */}
+                <div className="tile-ws-subblock" data-testid="ts-ws-terrain-section">
+                  <label className="check-row">
+                    <input
+                      type="checkbox"
+                      checked={terrainEnabledDraft}
+                      data-testid="ts-ws-terrain-enable"
+                      onChange={(e) => {
+                        setTerrainEnabledDraft(e.target.checked)
+                        setTerrainError(null)
+                      }}
+                    />
+                    <span>Terrain connections (4-edge)</span>
+                  </label>
+                  {terrainEnabledDraft ? (
+                    <>
+                      <label>
+                        <span>Terrain name (1 per tileset)</span>
+                        <input
+                          type="text"
+                          value={terrainNameDraft}
+                          data-testid="ts-ws-terrain-name"
+                          onChange={(e) => {
+                            setTerrainNameDraft(e.target.value)
+                            setTerrainError(null)
+                          }}
+                        />
+                      </label>
+                      <div className="tile-ws-btn-row compact">
+                        {(
+                          [
+                            ['N', TERRAIN_BIT_N, 'ts-ws-terrain-n'],
+                            ['E', TERRAIN_BIT_E, 'ts-ws-terrain-e'],
+                            ['S', TERRAIN_BIT_S, 'ts-ws-terrain-s'],
+                            ['W', TERRAIN_BIT_W, 'ts-ws-terrain-w'],
+                          ] as const
+                        ).map(([label, bit, testId]) => {
+                          const activeBit = (terrainBitsDraft & bit) !== 0
+                          return (
+                            <button
+                              key={label}
+                              type="button"
+                              className={`mini-button tabular ${activeBit ? 'active' : ''}`}
+                              data-testid={testId}
+                              aria-pressed={activeBit}
+                              onClick={() => setTerrainBitsDraft((b) => b ^ bit)}
+                            >
+                              {label}
+                            </button>
+                          )
+                        })}
+                        <button
+                          type="button"
+                          className="mini-button"
+                          data-testid="ts-ws-terrain-clear"
+                          onClick={() => {
+                            setTerrainEnabledDraft(false)
+                            setTerrainBitsDraft(0)
+                            setTerrainError(null)
+                          }}
+                        >
+                          Clear
+                        </button>
+                      </div>
+                      {terrainError ? (
+                        <p className="panel-note" role="alert" data-testid="ts-ws-terrain-error">
+                          {terrainError}
+                        </p>
+                      ) : null}
+                    </>
+                  ) : null}
+                </div>
+
+                {/* Animated tile sequence */}
+                {primarySelectedTile ? (
+                  <div className="tile-ws-subblock" data-testid="ts-ws-anim-section">
+                    <div className="tile-ws-head">
+                      <span>Tile animation</span>
+                      <button
+                        type="button"
+                        className="mini-button"
+                        data-testid="ts-ws-anim-add"
+                        onClick={() =>
+                          setAnimFramesDraft((prev) => [
+                            ...prev,
+                            {
+                              tileId: primarySelectedTile.id,
+                              durationMs: 150,
+                            },
+                          ])
+                        }
+                      >
+                        <Icon name="plus" />
+                      </button>
+                    </div>
+                    {animFramesDraft.length > 0 ? (
+                      <div className="tile-ws-anim-list">
+                        {animFramesDraft.map((frame, fIdx) => (
+                          <div key={`${fIdx}-${frame.tileId}`} className="tile-ws-anim-row">
+                            <select
+                              value={frame.tileId}
+                              data-testid={`ts-ws-anim-tile-${fIdx}`}
+                              onChange={(e) => {
+                                const nextId = e.target.value
+                                setAnimFramesDraft((prev) =>
+                                  prev.map((item, idx) =>
+                                    idx === fIdx ? { ...item, tileId: nextId } : item,
+                                  ),
+                                )
+                              }}
+                            >
+                              {displayDefs.map((def) => (
+                                <option key={def.id} value={def.id}>
+                                  {def.name}
+                                </option>
+                              ))}
+                            </select>
+                            <NumericInput
+                              min={16}
+                              max={5000}
+                              value={frame.durationMs}
+                              data-testid={`ts-ws-anim-dur-${fIdx}`}
+                              commitOnValidChange
+                              onCommit={(ms) =>
+                                setAnimFramesDraft((prev) =>
+                                  prev.map((item, idx) =>
+                                    idx === fIdx ? { ...item, durationMs: ms } : item,
+                                  ),
+                                )
+                              }
+                            />
+                            <button
+                              type="button"
+                              className="mini-button"
+                              data-testid={`ts-ws-anim-del-${fIdx}`}
+                              aria-label="Remove animation frame"
+                              onClick={() =>
+                                setAnimFramesDraft((prev) => prev.filter((_, idx) => idx !== fIdx))
+                              }
+                            >
+                              <Icon name="trash" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
                 ) : null}
 
                 <button

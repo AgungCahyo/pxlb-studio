@@ -139,11 +139,12 @@ export function useExportImportController({
 
   async function handleExportScaledPng(opts: PngExportOptions): Promise<void> {
     try {
-      let raw = compositeDocument(documentModel, documentModel.activeFrameId)
-      if (hasActiveDocumentEffects(documentModel, postProcessing)) {
+      let raw = compositeDocument(documentModel, documentModel.activeFrameId, { forExport: true })
+      if (hasActiveDocumentEffects(documentModel, postProcessing, true)) {
         raw = applyDocumentEffectStack(raw, width, height, documentModel, postProcessing, {
           selectionMask: selection?.mask ?? null,
           quality: 'full',
+          forExport: true,
         })
       }
       let outW = width
@@ -198,11 +199,12 @@ export function useExportImportController({
       const targetLayer = documentModel.layers[targetId]
       const isolatedDoc = buildIsolatedLayerDocument(documentModel, targetId)
       if (targetLayer === undefined || isolatedDoc === null) return
-      let raw = compositeDocument(isolatedDoc, documentModel.activeFrameId)
-      if (hasActiveDocumentEffects(isolatedDoc, postProcessing)) {
+      let raw = compositeDocument(isolatedDoc, documentModel.activeFrameId, { forExport: true })
+      if (hasActiveDocumentEffects(isolatedDoc, postProcessing, true)) {
         raw = applyDocumentEffectStack(raw, width, height, isolatedDoc, postProcessing, {
           selectionMask: selection?.mask ?? null,
           quality: 'full',
+          forExport: true,
         })
       }
       const blob = await encodePng(raw, width, height)
@@ -218,13 +220,14 @@ export function useExportImportController({
   async function handleExportSpriteSheet(opts: SpriteSheetExportOptions): Promise<void> {
     try {
       const ordered = orderFramesByDirection(documentModel.frames, opts.direction)
-      const hasFx = hasActiveDocumentEffects(documentModel, postProcessing)
+      const hasFx = hasActiveDocumentEffects(documentModel, postProcessing, true)
       const framesData = ordered.map((frame) => {
-        const raw = compositeDocument(documentModel, frame.id)
+        const raw = compositeDocument(documentModel, frame.id, { forExport: true })
         return hasFx
           ? applyDocumentEffectStack(raw, width, height, documentModel, postProcessing, {
               selectionMask: selection?.mask ?? null,
               quality: 'full',
+              forExport: true,
             })
           : raw
       })
@@ -270,13 +273,14 @@ export function useExportImportController({
       )
       const slice = documentModel.frames.slice(startIdx, endIdx + 1)
       const ordered = orderFramesByDirection(slice, opts.direction)
-      const hasFx = hasActiveDocumentEffects(documentModel, postProcessing)
+      const hasFx = hasActiveDocumentEffects(documentModel, postProcessing, true)
       const rawFrames = ordered.map((frame) => {
-        let pixels = compositeDocument(documentModel, frame.id)
+        let pixels = compositeDocument(documentModel, frame.id, { forExport: true })
         if (hasFx) {
           pixels = applyDocumentEffectStack(pixels, width, height, documentModel, postProcessing, {
             selectionMask: selection?.mask ?? null,
             quality: 'full',
+            forExport: true,
           })
         }
         return {

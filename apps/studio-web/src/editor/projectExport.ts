@@ -4,6 +4,13 @@ import {
   type TilemapCell,
 } from '@pxlb/document'
 import { getTilesetDisplayDefinitions } from './tilemap/tileBitmapCache'
+import {
+  TERRAIN_BIT_E,
+  TERRAIN_BIT_N,
+  TERRAIN_BIT_S,
+  TERRAIN_BIT_W,
+  collectTilesetTerrainEntries,
+} from './tilemap/terrainRules'
 
 const TILED_FLIP_H = 0x80000000
 const TILED_FLIP_V = 0x40000000
@@ -31,6 +38,11 @@ export interface ProjectExportManifest {
     readonly flipY: boolean
     readonly rotation: 0 | 90 | 180 | 270
   }[]
+  readonly tileAnimations?: readonly {
+    readonly tilesetId: string
+    readonly tileId: string
+    readonly frames: readonly { readonly tileId: string; readonly durationMs: number }[]
+  }[]
 }
 
 function tiledGid(index: number, cell: TilemapCell): number {
@@ -49,6 +61,72 @@ export function buildTiledMapJson(doc: ProjectDocument): string | null {
   const tiledTilesets = tilesets.map((tileset) => {
     const definitions = getTilesetDisplayDefinitions(tileset)
     const columns = Math.max(1, tileset.tilesPerRow ?? definitions.length)
+    const localIndexByTileId = new Map<string, number>()
+    definitions.forEach((def, index) => {
+      localIndexByTileId.set(def.id, index)
+    })
+
+    const tiledTiles: Array<{
+      id: number
+      animation?: Array<{ tileid: number; duration: number }>
+      properties?: Array<{ name: string; type: 'string'; value: string }>
+    }> = []
+
+    definitions.forEach((def, index) => {
+      const hasAnim = Boolean(def.animation && def.animation.length > 0)
+      const hasTerrain = typeof def.terrainMask === 'string' && def.terrainMask.trim().length > 0
+      if (!hasAnim && !hasTerrain) return
+      tiledTiles.push({
+        id: index,
+        ...(hasAnim
+          ? {
+              animation: def.animation!.map((frame) => ({
+                tileid: localIndexByTileId.get(frame.tileId) ?? index,
+                duration: Math.max(1, Math.round(frame.durationMs)),
+              })),
+            }
+          : {}),
+        ...(hasTerrain
+          ? {
+              properties: [{ name: 'terrainMask', type: 'string', value: def.terrainMask! }],
+            }
+          : {}),
+      })
+    })
+
+    const terrainEntries = collectTilesetTerrainEntries(tileset)
+    const wangsets =
+      terrainEntries.length > 0
+        ? [
+            {
+              name: terrainEntries[0]!.terrainName,
+              type: 'edge',
+              tile: terrainEntries[0]!.localIndex,
+              colors: [
+                {
+                  name: terrainEntries[0]!.terrainName,
+                  color: '#22c55e',
+                  tile: terrainEntries[0]!.localIndex,
+                  probability: 1,
+                },
+              ],
+              wangtiles: terrainEntries.map((entry) => ({
+                tileid: entry.localIndex,
+                wangid: [
+                  (entry.bits & TERRAIN_BIT_N) !== 0 ? 1 : 0,
+                  0,
+                  (entry.bits & TERRAIN_BIT_E) !== 0 ? 1 : 0,
+                  0,
+                  (entry.bits & TERRAIN_BIT_S) !== 0 ? 1 : 0,
+                  0,
+                  (entry.bits & TERRAIN_BIT_W) !== 0 ? 1 : 0,
+                  0,
+                ],
+              })),
+            },
+          ]
+        : undefined
+
     const entry = {
       firstgid: nextGid,
       name: tileset.name,
@@ -59,6 +137,8 @@ export function buildTiledMapJson(doc: ProjectDocument): string | null {
       margin: 0,
       spacing: 0,
       image: `${tileset.name.replace(/\s+/g, '_')}.png`,
+      ...(tiledTiles.length > 0 ? { tiles: tiledTiles } : {}),
+      ...(wangsets !== undefined ? { wangsets } : {}),
     }
     nextGid += entry.tilecount
     return { tileset, entry, definitions }
@@ -140,6 +220,18 @@ export function buildProjectExportManifest(doc: ProjectDocument): ProjectExportM
       }
     }
   }
+  const tileAnimations: NonNullable<ProjectExportManifest['tileAnimations']>[number][] = []
+  for (const tileset of Object.values(doc.tilesets ?? {})) {
+    for (const def of tileset.definitions ?? []) {
+      if (def.animation && def.animation.length > 0) {
+        tileAnimations.push({
+          tilesetId: tileset.id,
+          tileId: def.id,
+          frames: def.animation.map((f) => ({ tileId: f.tileId, durationMs: f.durationMs })),
+        })
+      }
+    }
+  }
   return {
     format: 'pxlb-export-manifest',
     version: 1,
@@ -166,5 +258,6 @@ export function buildProjectExportManifest(doc: ProjectDocument): ProjectExportM
       durationMs: frame.durationMs,
     })),
     tileFlips,
+    ...(tileAnimations.length > 0 ? { tileAnimations } : {}),
   }
 }

@@ -9098,7 +9098,71 @@ input[type='checkbox']:checked::after {
 }
 
 .cloud-conflict-card {
-  width: min(460px, calc(100vw - 24px));
+  width: min(560px, calc(100vw - 24px));
+}
+
+.cloud-conflict-compare {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding: 0 14px 8px;
+}
+
+.cloud-conflict-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: 4px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+
+.cloud-conflict-copy.is-local {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+}
+
+.cloud-conflict-copy-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.cloud-conflict-badge {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 3px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  background: var(--panel-raised);
+  color: var(--text);
+}
+
+.cloud-conflict-badge.is-local {
+  background: color-mix(in srgb, var(--accent) 22%, var(--panel-raised));
+  color: var(--accent);
+}
+
+.cloud-conflict-time,
+.cloud-conflict-copy-meta {
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.cloud-conflict-copy-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cloud-conflict-safe-note {
+  padding: 0 14px 8px;
+  margin: 0;
 }
 
 .cloud-conflict-actions {
@@ -9116,7 +9180,38 @@ input[type='checkbox']:checked::after {
   font-size: 11px;
 }
 
+.pwa-offline-pill {
+  position: fixed;
+  bottom: 34px;
+  right: 12px;
+  z-index: var(--z-toast, 950);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 4px;
+  background: var(--panel-raised);
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 45%);
+  pointer-events: none;
+}
+
+.pwa-offline-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #f59e0b;
+  flex-shrink: 0;
+}
+
 @media (pointer: coarse), (max-width: 768px) {
+  .cloud-conflict-compare {
+    grid-template-columns: 1fr;
+  }
+
   .storage-location-switch .button,
   .gallery-drive-controls .button,
   .cloud-conflict-actions button,
@@ -16359,6 +16454,27 @@ input[type='checkbox']:checked::after {
   display: flex;
   flex-direction: column;
   gap: 7px;
+}
+
+.tile-ws-subblock {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+
+.tile-ws-anim-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tile-ws-anim-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 64px auto;
+  gap: 4px;
+  align-items: center;
 }
 
 .tile-ws-colorkey-row {

@@ -281,7 +281,7 @@ export function saveProjectToGalleryChecked(
   const filtered = entries.filter((item) => item.id !== doc.id)
   const next = [nextEntry, ...filtered]
   const writeResult = writeGalleryList(GALLERY_KEY, next)
-  return { entries: next, writeResult }
+  return { entries: writeResult.ok ? next : entries, writeResult }
 }
 
 export function saveProjectToGallery(

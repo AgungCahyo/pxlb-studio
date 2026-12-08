@@ -1169,4 +1169,17 @@ export const EXTRA_NL: Record<ExtraMessageId, string> = {
   'mobile.syncStatusSynced': 'Gesynchroniseerd',
   'mobile.syncStatusConflict': 'Conflict',
   'mobile.syncStatusReconnect': 'Opnieuw verbinden',
+  'cloudConflict.localBadge': 'Dit apparaat (Lokaal)',
+  'cloudConflict.remoteBadge': 'Google Drive (Extern)',
+  'cloudConflict.dimsMeta': '{w}×{h} · {layers}L · {frames}F',
+  'cloudConflict.bothSafeNote':
+    'Beide kopieën blijven bewaard totdat je kiest. Gebruik "Beide opslaan" om ze beide te houden of "Drive gebruiken" om een lokale back-up te bewaren.',
+  'community.extra.publishFailedOffline':
+    'Je bent offline — maak verbinding met internet om te publiceren naar PXLB. Je lokale werk blijft opgeslagen.',
+  'pwa.offlineBanner': 'Offlinemodus · lokaal werk opgeslagen op dit apparaat',
+  'pwa.installApp': 'App installeren',
+  'pwa.installed': 'Geïnstalleerd',
+  'pwa.offlineSectionTitle': 'Offline en installeren (PWA)',
+  'pwa.offlineReadyNote':
+    'Werkt offline na het eerste laden voor lokale canvassen. Cloudsynchronisatie en PXLB-publicatie vereisen een verbinding.',
 }

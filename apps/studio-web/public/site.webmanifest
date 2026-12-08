@@ -1,4 +1,5 @@
 {
+  "id": "/",
   "name": "PXLB Studio",
   "short_name": "PXLB Studio",
   "description": "Pixel art, sprite animation, and tileset editor for the web.",
@@ -25,7 +26,13 @@
       "src": "/icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ]
 }

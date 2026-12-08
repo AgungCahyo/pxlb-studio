@@ -31,6 +31,7 @@ import { commitWorkingBuffer, type WorkingPixelBuffer } from '@pxlb/engine'
 import { canUndo, canRedo, type EditorHistory } from '../../history'
 import {
   applySelectionMoveToMaterializedCel,
+  bakeDocumentEffectInDocument,
   flipWorkingBuffer,
   isBaseLayer,
   isLayerEffectivelyLocked,
@@ -1009,6 +1010,19 @@ export function SecondaryToolsModalStack({
           onPreviewEffects?.(null)
           const latestDoc = historyRef.current.present.document
           commitDocument(setDocumentEffects(latestDoc, next), label)
+        }}
+        onBakeEffect={(effectId) => {
+          onPreviewEffects?.(null)
+          const latestDoc = historyRef.current.present.document
+          const baked = bakeDocumentEffectInDocument(
+            latestDoc,
+            effectId,
+            snapshot.activeLayerId,
+            selection?.mask ?? null,
+          )
+          if (baked !== null) {
+            commitDocument(baked, 'Bake effect into layer')
+          }
         }}
         {...(onPreviewEffects ? { onPreviewEffects } : {})}
         onUpdatePostProcessing={(next) => setPostProcessing([...next])}

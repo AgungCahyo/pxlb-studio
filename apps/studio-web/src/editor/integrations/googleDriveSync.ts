@@ -19,6 +19,7 @@ import {
   getDriveTestAdapterOverride,
   getDriveTestAuthOverride,
   readDriveSessionHint,
+  resolveDriveFirebaseConfig,
   writeDriveSessionHint,
   type DriveAuthOverride,
 } from './driveRuntime'
@@ -99,20 +100,10 @@ let currentAuthState: DriveConnectionState = 'not-connected'
 
 const authListeners = new Set<(snapshot: DriveAuthSnapshot) => void>()
 
-const resolvedFirebaseConfig = {
-  apiKey: (import.meta.env.VITE_FIREBASE_API_KEY as string | undefined) || firebaseConfig.apiKey,
-  authDomain:
-    (import.meta.env.VITE_FIREBASE_AUTH_DOMAIN as string | undefined) || firebaseConfig.authDomain,
-  projectId:
-    (import.meta.env.VITE_FIREBASE_PROJECT_ID as string | undefined) || firebaseConfig.projectId,
-  storageBucket:
-    (import.meta.env.VITE_FIREBASE_STORAGE_BUCKET as string | undefined) ||
-    firebaseConfig.storageBucket,
-  messagingSenderId:
-    (import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID as string | undefined) ||
-    firebaseConfig.messagingSenderId,
-  appId: (import.meta.env.VITE_FIREBASE_APP_ID as string | undefined) || firebaseConfig.appId,
-}
+const resolvedFirebaseConfig = resolveDriveFirebaseConfig(
+  import.meta.env as Readonly<Record<string, string | boolean | undefined>>,
+  firebaseConfig,
+)
 
 function summarizeFirebaseUser(user: User | null): DriveAuthUserSummary | null {
   if (user === null) return null
@@ -912,6 +903,16 @@ async function classifyDriveHttpFailure(res: Response): Promise<DriveApiError> {
       return new DriveApiError(
         'permission-required',
         'Google Drive file permission is missing or was revoked.',
+        { httpStatus: 403, reason: normalizedReason },
+      )
+    }
+    if (
+      normalizedReason === 'storageQuotaExceeded' ||
+      normalizedReason === 'teamDriveFileLimitExceeded'
+    ) {
+      return new DriveApiError(
+        'temporarily-unavailable',
+        'Google Drive storage quota exceeded — local saves remain safe.',
         { httpStatus: 403, reason: normalizedReason },
       )
     }

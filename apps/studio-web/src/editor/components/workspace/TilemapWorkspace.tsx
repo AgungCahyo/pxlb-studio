@@ -45,6 +45,10 @@ import { InspectorSection, PropertySliderRow } from '../inspector/InspectorPrimi
 import { CanvasZoomBar } from './CanvasZoomBar'
 import { getTilesetDisplayDefinitions } from '../../tilemap/tileBitmapCache'
 import {
+  collectTilesetTerrainEntries,
+  paintTerrainCellsInDocument,
+} from '../../tilemap/terrainRules'
+import {
   buildTilemapExportJson,
   computeTileRectPlacements,
   copyTilemapSelection,
@@ -65,6 +69,7 @@ import { TileThumbCanvas } from './TileThumbCanvas'
 
 export type TilemapToolId =
   | 'brush'
+  | 'terrain'
   | 'eraser'
   | 'rect'
   | 'fill'
@@ -169,6 +174,8 @@ export function TilemapWorkspace({
   const [brushFlipY, setBrushFlipY] = useState(false)
   const [brushRotation, setBrushRotation] = useState<TileRotation>(0)
   const [showGrid, setShowGrid] = useState(() => baseTilemap.gridVisible ?? true)
+  const [isPlayingAnim, setIsPlayingAnim] = useState(false)
+  const [animationTimeMs, setAnimationTimeMs] = useState(0)
 
   const [zoom, setZoom] = useState(2)
   const [pan, setPan] = useState({ x: 32, y: 32 })
@@ -203,6 +210,16 @@ export function TilemapWorkspace({
         readonly pointerId: number
         readonly layerId: Id
         readonly cellValue: TilemapCell | null
+        lastCol: number
+        lastRow: number
+        workingDoc: ProjectDocument
+        changed: boolean
+      }
+    | {
+        readonly mode: 'terrain'
+        readonly pointerId: number
+        readonly layerId: Id
+        readonly tilesetId: Id
         lastCol: number
         lastRow: number
         workingDoc: ProjectDocument
@@ -267,6 +284,11 @@ export function TilemapWorkspace({
     }
     return tilesets[0] ?? null
   }, [selectedTilesetId, baseTilemap.activeTilesetId, displayDoc.tilesets, tilesets])
+
+  const hasAuthoredTerrain = useMemo(
+    () => collectTilesetTerrainEntries(resolvedTileset).length > 0,
+    [resolvedTileset],
+  )
 
   const paletteDefs = useMemo<TilesetTileDefinition[]>(
     () => (resolvedTileset ? [...getTilesetDisplayDefinitions(resolvedTileset)] : []),
@@ -375,6 +397,21 @@ export function TilemapWorkspace({
     }
   }, [fitMapToViewport])
 
+  // Animated tile playback clock
+  useEffect(() => {
+    if (!isPlayingAnim || suspended) return
+    let raf = 0
+    let lastTs = performance.now()
+    const tick = (now: number) => {
+      const dt = Math.max(0, Math.min(250, now - lastTs))
+      lastTs = now
+      setAnimationTimeMs((prev) => prev + dt)
+      raf = requestAnimationFrame(tick)
+    }
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [isPlayingAnim, suspended])
+
   // Render interactive tilemap viewport
   useEffect(() => {
     if (suspended) return
@@ -398,7 +435,7 @@ export function TilemapWorkspace({
         checkerLight,
         hoverCell,
         previewStamp:
-          pasteArmed || activeTool === 'pan' || activeTool === 'eraser' || activeTool === 'select' || activeTool === 'move' || activeTool === 'eyedropper'
+          pasteArmed || activeTool === 'pan' || activeTool === 'eraser' || activeTool === 'select' || activeTool === 'move' || activeTool === 'eyedropper' || activeTool === 'terrain'
             ? null
             : activeBrushCell,
         rectPreview,
@@ -408,6 +445,7 @@ export function TilemapWorkspace({
           pasteArmed && clipboard && hoverCell
             ? { col: hoverCell.col, row: hoverCell.row, clipboard }
             : null,
+        animationTimeMs: isPlayingAnim || animationTimeMs > 0 ? animationTimeMs : undefined,
       })
     }
 
@@ -432,6 +470,8 @@ export function TilemapWorkspace({
     pasteArmed,
     clipboard,
     suspended,
+    isPlayingAnim,
+    animationTimeMs,
   ])
 
   const clientPointToCell = useCallback(
@@ -667,6 +707,7 @@ export function TilemapWorkspace({
       }
 
       if (k === 'b') setActiveTool('brush')
+      else if (k === 't') setActiveTool('terrain')
       else if (k === 'e') setActiveTool('eraser')
       else if (k === 'u') setActiveTool('rect')
       else if (k === 'g') setActiveTool('fill')
@@ -847,6 +888,33 @@ export function TilemapWorkspace({
       return
     }
 
+    if (activeTool === 'terrain') {
+      if (!resolvedTileset || !hasAuthoredTerrain) {
+        onNotify('Author 4-edge terrain bits on tiles in Tileset Editor first.')
+        return
+      }
+      const docReady = withMaterializedTilemap(documentModel)
+      const painted = paintTerrainCellsInDocument(
+        docReady,
+        activeLayer.id,
+        resolvedTileset.id,
+        [{ col: cellPt.col, row: cellPt.row }],
+      )
+      strokeRef.current = {
+        mode: 'terrain',
+        pointerId: e.pointerId,
+        layerId: activeLayer.id,
+        tilesetId: resolvedTileset.id,
+        lastCol: cellPt.col,
+        lastRow: cellPt.row,
+        workingDoc: painted.document,
+        changed: painted.document !== docReady,
+      }
+      setLiveDocOverride(painted.document)
+      e.currentTarget.setPointerCapture(e.pointerId)
+      return
+    }
+
     // Brush or Eraser drag painting
     const isErase = activeTool === 'eraser'
     const stampCell = isErase ? null : activeBrushCell
@@ -936,6 +1004,25 @@ export function TilemapWorkspace({
       return
     }
 
+    if (stroke.mode === 'terrain') {
+      if (clamped.col === stroke.lastCol && clamped.row === stroke.lastRow) return
+      const pts = stepTileCellsBresenham(stroke.lastCol, stroke.lastRow, clamped.col, clamped.row)
+      const painted = paintTerrainCellsInDocument(
+        stroke.workingDoc,
+        stroke.layerId,
+        stroke.tilesetId,
+        pts,
+      )
+      if (painted.document !== stroke.workingDoc) {
+        stroke.workingDoc = painted.document
+        stroke.changed = true
+        setLiveDocOverride(painted.document)
+      }
+      stroke.lastCol = clamped.col
+      stroke.lastRow = clamped.row
+      return
+    }
+
     // Paint / erase Bresenham stroke interpolation
     if (stroke.mode !== 'paint' && stroke.mode !== 'erase') return
     if (clamped.col === stroke.lastCol && clamped.row === stroke.lastRow) return
@@ -1003,15 +1090,19 @@ export function TilemapWorkspace({
       return
     }
 
-    // Paint / Erase commit
-    if (stroke.mode !== 'paint' && stroke.mode !== 'erase') return
+    // Paint / Erase / Terrain commit
+    if (stroke.mode !== 'paint' && stroke.mode !== 'erase' && stroke.mode !== 'terrain') return
     const finalDoc = stroke.workingDoc
     const didChange = stroke.changed
     setLiveDocOverride(null)
     if (!cancelled && (didChange || documentModel.tilemap === undefined)) {
       onCommitDocument(
         finalDoc,
-        stroke.mode === 'erase' ? t('tmw.history.erase') : t('tmw.history.paint'),
+        stroke.mode === 'erase'
+          ? t('tmw.history.erase')
+          : stroke.mode === 'terrain'
+            ? 'Paint terrain'
+            : t('tmw.history.paint'),
       )
     }
   }
@@ -1072,6 +1163,7 @@ export function TilemapWorkspace({
 
   const toolButtons: ReadonlyArray<readonly [TilemapToolId, Parameters<typeof Icon>[0]['name'], string, string]> = [
     ['brush', 'brush', `${t('tmw.tool.brush')} (B)`, 'tm-ws-tool-brush'],
+    ['terrain', 'wand', 'Terrain Brush (T)', 'tm-ws-tool-terrain'],
     ['eraser', 'eraser', `${t('tmw.tool.eraser')} (E)`, 'tm-ws-tool-eraser'],
     ['rect', 'rect', `${t('tmw.tool.rect')} (U)`, 'tm-ws-tool-rect'],
     ['fill', 'fill', `${t('tmw.tool.fill')} (G)`, 'tm-ws-tool-fill'],
@@ -1322,6 +1414,17 @@ export function TilemapWorkspace({
                 onClick={() => setShowGrid((v) => !v)}
               >
                 <Icon name="grid" />
+              </button>
+              <button
+                type="button"
+                className={`mini-button ${isPlayingAnim ? 'active' : ''}`}
+                data-testid="tm-ws-anim-play"
+                aria-label={isPlayingAnim ? 'Pause animated tiles' : 'Play animated tiles'}
+                aria-pressed={isPlayingAnim}
+                title={isPlayingAnim ? 'Pause animated tiles' : 'Play animated tiles'}
+                onClick={() => setIsPlayingAnim((v) => !v)}
+              >
+                <Icon name={isPlayingAnim ? 'pause' : 'play'} />
               </button>
             </div>
 

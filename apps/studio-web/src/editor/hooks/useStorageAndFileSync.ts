@@ -623,7 +623,6 @@ export function useStorageAndFileSync({
       const mgr = syncManagerRef.current
       const workingStorage = workingStorageRef.current
       if (mgr === null || workingStorage === null) return
-      await resolveActiveDriveAdapter()
       const envelope = savedEntryToEnvelope(entry, fallbackDoc)
 
       const prevMeta = mgr.getProjectMetadata(entry.id)
@@ -673,6 +672,8 @@ export function useStorageAndFileSync({
         return
       }
 
+      await resolveActiveDriveAdapter()
+
       if (opts?.immediate) {
         await executeQueuedProjectFlush(entry.id, opts.suppressConflictModal)
         return
@@ -709,9 +710,20 @@ export function useStorageAndFileSync({
       const runPromise = enqueueDriveSyncOp(async () => {
         const mgr = syncManagerRef.current
         if (mgr === null) return
+        const curState = driveConnectionStateRef.current
+        if (
+          curState === 'not-connected' &&
+          getDriveTestAdapterOverride() === null &&
+          getDriveTestAuthOverride() === null &&
+          !hasStoredDriveSessionHint()
+        ) {
+          if (!opts?.silentIfIdle) {
+            notify(translateActive('storage.drive.needsSignIn'))
+          }
+          return
+        }
         await resolveActiveDriveAdapter()
 
-        const curState = driveConnectionStateRef.current
         if (
           opts?.silentIfIdle &&
           (curState === 'permission-required' || curState === 'access-denied')
@@ -898,9 +910,17 @@ export function useStorageAndFileSync({
     const runPromise = enqueueDriveSyncOp(async () => {
       const mgr = syncManagerRef.current
       if (mgr === null) return
+      const curState = driveConnectionStateRef.current
+      if (
+        curState === 'not-connected' &&
+        getDriveTestAdapterOverride() === null &&
+        getDriveTestAuthOverride() === null &&
+        !hasStoredDriveSessionHint()
+      ) {
+        return
+      }
       await resolveActiveDriveAdapter()
 
-      const curState = driveConnectionStateRef.current
       if (curState === 'permission-required' || curState === 'access-denied') {
         return
       }
@@ -1587,13 +1607,15 @@ export function useStorageAndFileSync({
       galleryEntriesRef.current,
       activeGalleryFolderIdRef.current,
     ).then(async (res) => {
-      galleryEntriesRef.current = res.entries
-      setGalleryEntries(res.entries)
       if (res.writeResult.ok) {
+        galleryEntriesRef.current = res.entries
+        setGalleryEntries(res.entries)
         setStorageQuotaError(null)
         cancelPendingRecoveryTimers()
         await clearRecoverySnapshot()
         void flushEntryToDriveIfEnabled(res.savedEntry, targetDoc, { immediate: true })
+      } else if (res.writeResult.quotaExceeded) {
+        setStorageQuotaError(res.writeResult.error ?? translateActive('msg.storageQuotaExceeded'))
       }
     })
   }

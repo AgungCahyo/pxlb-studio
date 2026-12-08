@@ -1169,4 +1169,17 @@ export const EXTRA_DE: Record<ExtraMessageId, string> = {
   'mobile.syncStatusSynced': 'Synchron',
   'mobile.syncStatusConflict': 'Konflikt',
   'mobile.syncStatusReconnect': 'Neu verbinden',
+  'cloudConflict.localBadge': 'Dieses Gerät (Lokal)',
+  'cloudConflict.remoteBadge': 'Google Drive (Remote)',
+  'cloudConflict.dimsMeta': '{w}×{h} · {layers}E · {frames}B',
+  'cloudConflict.bothSafeNote':
+    'Beide Kopien bleiben bis zur Entscheidung erhalten. Wähle „Beide speichern“, um beide zu behalten, oder „Remote verwenden“, um ein lokales Backup zu sichern.',
+  'community.extra.publishFailedOffline':
+    'Du bist offline — stelle eine Internetverbindung her, um auf PXLB zu veröffentlichen. Dein lokales Werk bleibt gespeichert.',
+  'pwa.offlineBanner': 'Offlinemodus · lokale Werke auf diesem Gerät gespeichert',
+  'pwa.installApp': 'App installieren',
+  'pwa.installed': 'Installiert',
+  'pwa.offlineSectionTitle': 'Offline & Installation (PWA)',
+  'pwa.offlineReadyNote':
+    'Funktioniert nach dem ersten Laden offline für lokale Arbeitsflächen. Cloud-Sync und PXLB-Veröffentlichung erfordern eine Verbindung.',
 }

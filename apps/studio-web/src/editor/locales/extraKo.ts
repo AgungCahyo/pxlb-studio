@@ -1169,4 +1169,17 @@ export const EXTRA_KO: Record<ExtraMessageId, string> = {
   'mobile.syncStatusSynced': '동기화됨',
   'mobile.syncStatusConflict': '충돌',
   'mobile.syncStatusReconnect': '다시 연결',
+  'cloudConflict.localBadge': '이 기기 (로컬)',
+  'cloudConflict.remoteBadge': 'Google Drive (원격)',
+  'cloudConflict.dimsMeta': '{w}×{h} · {layers}L · {frames}F',
+  'cloudConflict.bothSafeNote':
+    '해결될 때까지 두 사본이 모두 보존됩니다. "둘 다 저장"으로 모두 유지하거나 "원격 사용"으로 로컬 백업을 보관하세요.',
+  'community.extra.publishFailedOffline':
+    '오프라인 상태입니다 — PXLB에 게시하려면 인터넷에 연결하세요. 로컬 작품은 안전하게 저장됩니다.',
+  'pwa.offlineBanner': '오프라인 모드 · 로컬 작품이 이 기기에 저장됨',
+  'pwa.installApp': '앱 설치',
+  'pwa.installed': '설치됨',
+  'pwa.offlineSectionTitle': '오프라인 및 설치 (PWA)',
+  'pwa.offlineReadyNote':
+    '초기 로드 후 로컬 캔버스는 오프라인에서 작동합니다. 클라우드 동기화와 PXLB 게시는 연결이 필요합니다.',
 }

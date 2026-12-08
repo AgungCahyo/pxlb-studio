@@ -6,7 +6,7 @@ import {
 } from '@pxlb/document'
 import { computeBackingStoreSize } from '../render'
 import { resolveTileCanvas } from './tileBitmapCache'
-import type { TilemapClipboard, TilemapSelectionRect } from './tilemapEngine'
+import { resolveAnimatedTileId, type TilemapClipboard, type TilemapSelectionRect } from './tilemapEngine'
 
 export interface TilemapViewportDrawOptions {
   readonly doc: ProjectDocument
@@ -32,6 +32,7 @@ export interface TilemapViewportDrawOptions {
     readonly row: number
     readonly clipboard: TilemapClipboard
   } | null
+  readonly animationTimeMs?: number
 }
 
 let cachedCheckerKey = ''
@@ -122,10 +123,14 @@ export function drawTilemapViewport(
         for (let col = minCol; col <= maxCol; col += 1) {
           const cell = getTilemapCellFromLayer(layer, col, row, tilemap.chunkSize)
           if (!cell) continue
+          const effectiveTileId =
+            options.animationTimeMs !== undefined
+              ? resolveAnimatedTileId(doc.tilesets?.[cell.tilesetId], cell.tileId, options.animationTimeMs)
+              : cell.tileId
           const stamp = resolveTileCanvas(
             doc,
             cell.tilesetId,
-            cell.tileId,
+            effectiveTileId,
             cell.flipX,
             cell.flipY,
             cell.rotation,

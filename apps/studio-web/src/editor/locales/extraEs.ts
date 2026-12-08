@@ -1169,4 +1169,17 @@ export const EXTRA_ES: Record<ExtraMessageId, string> = {
   'mobile.syncStatusSynced': 'Sincronizado',
   'mobile.syncStatusConflict': 'Conflicto',
   'mobile.syncStatusReconnect': 'Reconectar',
+  'cloudConflict.localBadge': 'Este dispositivo (Local)',
+  'cloudConflict.remoteBadge': 'Google Drive (Remoto)',
+  'cloudConflict.dimsMeta': '{w}×{h} · {layers}C · {frames}F',
+  'cloudConflict.bothSafeNote':
+    'Ambas copias se conservan hasta resolver el conflicto. Usa "Guardar ambas" para conservar las dos o "Usar remota" para archivar una copia local.',
+  'community.extra.publishFailedOffline':
+    'Estás sin conexión — conéctate a internet para publicar en PXLB. Tu obra local sigue guardada.',
+  'pwa.offlineBanner': 'Modo sin conexión · obras locales guardadas en este dispositivo',
+  'pwa.installApp': 'Instalar app',
+  'pwa.installed': 'Instalada',
+  'pwa.offlineSectionTitle': 'Sin conexión e instalación (PWA)',
+  'pwa.offlineReadyNote':
+    'Funciona sin conexión tras la carga inicial para lienzos locales. La sincronización en la nube y la publicación en PXLB requieren conexión.',
 }

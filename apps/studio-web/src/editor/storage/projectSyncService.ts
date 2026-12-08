@@ -1129,6 +1129,14 @@ export class ProjectSyncManager {
                 }
                 this.activeConflict = conflict
                 this.dismissedConflictRevisions.delete(ref.projectId)
+                await this.workingStorage.appendJournal({
+                  id: `conflict-${Date.now().toString(36)}`,
+                  projectId: ref.projectId,
+                  kind: 'sync-conflict',
+                  timestamp: new Date().toISOString(),
+                  envelope: localEnv,
+                  note: `Remote pull detected conflict: remote ${stored.revision}`,
+                })
                 this.persistMeta()
                 return { updatedEnvelopes, conflict }
               }
@@ -1750,6 +1758,14 @@ export class ProjectSyncManager {
       if (!actions.confirmedRemoteOverwrite) {
         return { outcome: 'needs-confirmation' }
       }
+      await this.workingStorage.appendJournal({
+        id: `conflict-remote-${Date.now().toString(36)}`,
+        projectId: conflict.projectId,
+        kind: 'sync-conflict',
+        timestamp: new Date().toISOString(),
+        envelope: conflict.remoteProject.envelope,
+        note: `Preserved remote copy (${conflict.remoteProject.revision}) before keeping local`,
+      })
       this.dismissedConflictRevisions.delete(conflict.projectId)
       const res = await this.flush(conflict.projectId, () => conflict.localEnvelope, {
         expectedRevisionOverride: conflict.remoteProject.revision,

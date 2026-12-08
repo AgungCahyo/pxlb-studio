@@ -210,6 +210,51 @@ export function WorkspaceModals({
                 remoteTime: new Date(cloudSyncConflict.remoteProject.envelope.updatedAt).toLocaleString(),
               })}
             </p>
+            <div className="cloud-conflict-compare" data-testid="cloud-conflict-compare">
+              <div className="cloud-conflict-copy is-local" data-testid="cloud-conflict-local-copy">
+                <div className="cloud-conflict-copy-head">
+                  <span className="cloud-conflict-badge is-local">
+                    {t('cloudConflict.localBadge')}
+                  </span>
+                  <span className="cloud-conflict-time tabular">
+                    {new Date(cloudSyncConflict.localEnvelope.updatedAt).toLocaleString()}
+                  </span>
+                </div>
+                <div className="cloud-conflict-copy-title">
+                  {cloudSyncConflict.localEnvelope.title}
+                </div>
+                <div className="cloud-conflict-copy-meta tabular">
+                  {t('cloudConflict.dimsMeta', {
+                    w: cloudSyncConflict.localEnvelope.width,
+                    h: cloudSyncConflict.localEnvelope.height,
+                    layers: cloudSyncConflict.localEnvelope.layerCount,
+                    frames: cloudSyncConflict.localEnvelope.frameCount,
+                  })}
+                </div>
+              </div>
+              <div className="cloud-conflict-copy is-remote" data-testid="cloud-conflict-remote-copy">
+                <div className="cloud-conflict-copy-head">
+                  <span className="cloud-conflict-badge is-remote">
+                    {t('cloudConflict.remoteBadge')}
+                  </span>
+                  <span className="cloud-conflict-time tabular">
+                    {new Date(cloudSyncConflict.remoteProject.envelope.updatedAt).toLocaleString()}
+                  </span>
+                </div>
+                <div className="cloud-conflict-copy-title">
+                  {cloudSyncConflict.remoteProject.envelope.title}
+                </div>
+                <div className="cloud-conflict-copy-meta tabular">
+                  {t('cloudConflict.dimsMeta', {
+                    w: cloudSyncConflict.remoteProject.envelope.width,
+                    h: cloudSyncConflict.remoteProject.envelope.height,
+                    layers: cloudSyncConflict.remoteProject.envelope.layerCount,
+                    frames: cloudSyncConflict.remoteProject.envelope.frameCount,
+                  })}
+                </div>
+              </div>
+            </div>
+            <p className="panel-note cloud-conflict-safe-note">{t('cloudConflict.bothSafeNote')}</p>
             <div className="cloud-conflict-actions">
               <button
                 type="button"

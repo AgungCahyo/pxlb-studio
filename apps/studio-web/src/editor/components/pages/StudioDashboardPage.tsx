@@ -17,6 +17,7 @@ import type { TimelapseStorageStats } from '../../timelapseStorage'
 import { GalleryOverlay } from '../GalleryOverlay'
 import { PublicFooter } from './PublicFooter'
 import { formatProjectTimestamp } from './portalCopy'
+import { PWAInstallButton } from '../../pwa/PWAInstallButton'
 
 export interface StudioDashboardPageProps {
   readonly locale: StudioLocale
@@ -229,6 +230,7 @@ export function StudioDashboardPage({
               {t('portal.nav.signInWithPxlb')}
             </a>
           )}
+          <PWAInstallButton testId="dashboard-pwa-install" />
         </nav>
       </header>
 

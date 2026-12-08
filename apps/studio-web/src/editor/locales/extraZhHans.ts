@@ -1169,4 +1169,17 @@ export const EXTRA_ZH_HANS: Record<ExtraMessageId, string> = {
   'mobile.syncStatusSynced': '已同步',
   'mobile.syncStatusConflict': '冲突',
   'mobile.syncStatusReconnect': '重新连接',
+  'cloudConflict.localBadge': '此设备 (本地)',
+  'cloudConflict.remoteBadge': 'Google Drive (云端)',
+  'cloudConflict.dimsMeta': '{w}×{h} · {layers}层 · {frames}帧',
+  'cloudConflict.bothSafeNote':
+    '在解决冲突前两份副本都会被保留。选择“保留两者”可同时保存两份，或选择“使用云端”以备份本地版本。',
+  'community.extra.publishFailedOffline':
+    '当前处于离线状态 — 请联网后再发布到 PXLB。你的本地作品仍已安全保存。',
+  'pwa.offlineBanner': '离线模式 · 本地作品已保存至此设备',
+  'pwa.installApp': '安装应用',
+  'pwa.installed': '已安装',
+  'pwa.offlineSectionTitle': '离线与安装 (PWA)',
+  'pwa.offlineReadyNote':
+    '首次加载后本地画布可离线使用。云端同步与发布到 PXLB 需要网络连接。',
 }

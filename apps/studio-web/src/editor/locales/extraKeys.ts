@@ -1189,6 +1189,19 @@ export const EXTRA_EN = {
   'mobile.syncStatusSynced': 'Synced',
   'mobile.syncStatusConflict': 'Conflict',
   'mobile.syncStatusReconnect': 'Reconnect',
+  'cloudConflict.localBadge': 'This device (Local)',
+  'cloudConflict.remoteBadge': 'Google Drive (Remote)',
+  'cloudConflict.dimsMeta': '{w}×{h} · {layers}L · {frames}F',
+  'cloudConflict.bothSafeNote':
+    'Both copies are preserved until resolved. Use "Save Both" to keep both in your gallery or "Use Remote" to archive a local backup.',
+  'community.extra.publishFailedOffline':
+    'You appear to be offline — connect to the internet to publish to PXLB. Your local artwork stays saved.',
+  'pwa.offlineBanner': 'Offline mode · local artworks saved on this device',
+  'pwa.installApp': 'Install App',
+  'pwa.installed': 'Installed',
+  'pwa.offlineSectionTitle': 'Offline & Install (PWA)',
+  'pwa.offlineReadyNote':
+    'Works offline after initial load for local canvases. Cloud sync and PXLB publish require a connection.',
 } as const
 
 export type ExtraMessageId = keyof typeof EXTRA_EN

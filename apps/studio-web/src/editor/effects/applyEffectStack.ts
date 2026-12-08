@@ -124,12 +124,16 @@ export function applyLayerScopedEffects(
   height: number,
   layerId: Id,
   document: ProjectDocument,
-  options: EffectApplyOptions = {},
+  options: EffectApplyOptions & { readonly forExport?: boolean } = {},
 ): Uint8ClampedArray {
   const stack = document.effects
   if (!stack || stack.length === 0) return layerRgba
   const layerEffects = stack.filter(
-    (fx) => fx.enabled && fx.scope === 'layer' && fx.targetLayerId === layerId,
+    (fx) =>
+      fx.enabled &&
+      (!options.forExport || fx.includeInExport !== false) &&
+      fx.scope === 'layer' &&
+      fx.targetLayerId === layerId,
   )
   if (layerEffects.length === 0) return layerRgba
   return applyEffectListToRgba(layerRgba, width, height, layerEffects, options)
@@ -138,8 +142,11 @@ export function applyLayerScopedEffects(
 export function hasActiveDocumentEffects(
   document: ProjectDocument,
   legacyPostProcessing: readonly PostProcessEffect[] = [],
+  forExport = false,
 ): boolean {
-  const hasDoc = Boolean(document.effects?.some((fx) => fx.enabled))
+  const hasDoc = Boolean(
+    document.effects?.some((fx) => fx.enabled && (!forExport || fx.includeInExport !== false)),
+  )
   if (hasDoc) return true
   return legacyPostProcessing.some((fx) => fx.enabled)
 }
@@ -150,12 +157,16 @@ export function applyDocumentEffectStack(
   height: number,
   document: ProjectDocument,
   legacyPostProcessing: readonly PostProcessEffect[] = [],
-  options: EffectApplyOptions & { readonly forceCpu?: boolean; readonly useCache?: boolean } = {},
+  options: EffectApplyOptions & {
+    readonly forceCpu?: boolean
+    readonly useCache?: boolean
+    readonly forExport?: boolean
+  } = {},
 ): Uint8ClampedArray {
   const compositeEffects: DocumentEffect[] = []
   if (document.effects && document.effects.length > 0) {
     for (const fx of document.effects) {
-      if (fx.enabled && fx.scope === 'composite') {
+      if (fx.enabled && (!options.forExport || fx.includeInExport !== false) && fx.scope === 'composite') {
         compositeEffects.push(fx)
       }
     }

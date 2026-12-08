@@ -224,7 +224,7 @@ export function useCommunityBridge(
     }
 
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      const msg = translateActive('community.extra.publishFailed')
+      const msg = translateActive('community.extra.publishFailedOffline')
       setPublishError(msg)
       setStatus(msg)
       return false
@@ -355,7 +355,10 @@ export function useCommunityBridge(
       setPublishedGroupUrl(resolveCommunityResultUrl(payload?.groupUrl))
       return true
     } catch {
-      const msg = translateActive('community.extra.publishFailed')
+      const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false
+      const msg = translateActive(
+        isOffline ? 'community.extra.publishFailedOffline' : 'community.extra.publishFailed',
+      )
       setPublishError(msg)
       setStatus(msg)
       return false

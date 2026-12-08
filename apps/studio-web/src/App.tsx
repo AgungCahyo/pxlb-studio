@@ -47,6 +47,7 @@ import { UserGuideModal } from './editor/components/UserGuideModal'
 import { DEFAULT_USER_GUIDE_TOPIC, type UserGuideTopicId } from './editor/config/userGuide'
 import { TimelinePanel } from './editor/components/TimelinePanel'
 import { CommunityBridge } from './editor/components/workspace/CommunityBridge'
+import { OfflineIndicator } from './editor/pwa/OfflineIndicator'
 import { SelectionOptionsBar } from './editor/components/SelectionOptionsBar'
 import { QuickActionMenu } from './editor/components/QuickActionMenu'
 import { GesturePadPanel, PalettePanel, PreviewWindow, ReferenceBoard } from './editor/components/FloatingPanels'
@@ -2367,6 +2368,7 @@ export default function App() {
               }}
               onClose={() => setOnboardingOpen(false)}
             />
+            <OfflineIndicator />
           </div>
         </IconPackProvider>
       </LocaleProvider>
@@ -2403,6 +2405,7 @@ export default function App() {
                 )
               }}
             />
+            <OfflineIndicator />
           </div>
         </IconPackProvider>
       </LocaleProvider>
@@ -2500,6 +2503,7 @@ export default function App() {
               onConfirmDriveMutation={() => void handleConfirmDriveMutation()}
               onCancelDriveMutation={handleCancelDriveMutation}
             />
+            <OfflineIndicator />
           </div>
         </IconPackProvider>
       </LocaleProvider>
@@ -4049,6 +4053,7 @@ export default function App() {
         requestedTab={settingsRequestedTab}
         onClose={() => ws.setSettingsOpen(false)}
       />
+      <OfflineIndicator />
     </div>
     </IconPackProvider>
     </LocaleProvider>

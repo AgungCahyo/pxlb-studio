@@ -81,6 +81,7 @@ export interface DocumentEffect {
   readonly category: EffectCategory
   readonly name?: string
   readonly enabled: boolean
+  readonly includeInExport?: boolean
   readonly lightingMode: LightingRenderMode
   readonly scope: EffectScope
   readonly targetLayerId: Id | null
@@ -430,12 +431,17 @@ export interface CreateDocumentEffectOptions {
   readonly idFactory?: IdFactory
   readonly name?: string
   readonly enabled?: boolean
+  readonly includeInExport?: boolean
   readonly lightingMode?: LightingRenderMode
   readonly scope?: EffectScope
   readonly targetLayerId?: Id | null
   readonly selectionOnly?: boolean
   readonly blendMode?: EffectBlendMode
   readonly params?: Partial<DocumentEffectParams>
+}
+
+export function isEffectIncludedInExport(effect: Pick<DocumentEffect, 'enabled' | 'includeInExport'>): boolean {
+  return effect.enabled && effect.includeInExport !== false
 }
 
 export function normalizeEffectParams(
@@ -523,6 +529,7 @@ export function createDocumentEffect(
     category,
     ...(options.name ? { name: options.name } : {}),
     enabled: options.enabled ?? true,
+    ...(options.includeInExport === false ? { includeInExport: false } : {}),
     lightingMode: options.lightingMode ?? defaultLightingModeForEffect(type),
     scope: options.scope ?? 'composite',
     targetLayerId: options.targetLayerId ?? null,
@@ -582,6 +589,7 @@ export function normalizeDocumentEffects(raw: unknown): DocumentEffect[] {
         ? { name: rec.name.trim() }
         : {}),
       enabled: rec.enabled !== false,
+      ...(rec.includeInExport === false ? { includeInExport: false } : {}),
       lightingMode,
       scope,
       targetLayerId: typeof rec.targetLayerId === 'string' ? rec.targetLayerId : null,
@@ -636,6 +644,13 @@ export function validateEffectArray(
         code: 'EFFECT_SECOND_COLOR',
         path: `${path}.params.secondColor`,
         message: 'Invalid secondary hex color',
+      })
+    }
+    if (fx.includeInExport !== undefined && typeof fx.includeInExport !== 'boolean') {
+      issues.push({
+        code: 'EFFECT_EXPORT_FLAG',
+        path: `${path}.includeInExport`,
+        message: 'includeInExport must be a boolean',
       })
     }
     if (

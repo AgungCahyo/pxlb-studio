@@ -1169,4 +1169,17 @@ export const EXTRA_FR: Record<ExtraMessageId, string> = {
   'mobile.syncStatusSynced': 'Synchronisé',
   'mobile.syncStatusConflict': 'Conflit',
   'mobile.syncStatusReconnect': 'Reconnecter',
+  'cloudConflict.localBadge': 'Cet appareil (Local)',
+  'cloudConflict.remoteBadge': 'Google Drive (Distant)',
+  'cloudConflict.dimsMeta': '{w}×{h} · {layers}L · {frames}F',
+  'cloudConflict.bothSafeNote':
+    'Les deux copies sont conservées jusqu’à la résolution. Utilisez « Enregistrer les deux » pour les garder toutes les deux ou « Utiliser Drive » pour archiver une sauvegarde locale.',
+  'community.extra.publishFailedOffline':
+    'Vous semblez être hors ligne — connectez-vous à Internet pour publier sur PXLB. Votre œuvre locale reste enregistrée.',
+  'pwa.offlineBanner': 'Mode hors ligne · œuvres locales enregistrées sur cet appareil',
+  'pwa.installApp': 'Installer l’application',
+  'pwa.installed': 'Installée',
+  'pwa.offlineSectionTitle': 'Hors ligne et installation (PWA)',
+  'pwa.offlineReadyNote':
+    'Fonctionne hors ligne après le premier chargement pour les toiles locales. La synchronisation cloud et la publication PXLB nécessitent une connexion.',
 }

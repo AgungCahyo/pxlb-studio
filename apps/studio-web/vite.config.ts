@@ -1,8 +1,10 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+import { VitePWA } from 'vite-plugin-pwa'
+import { STUDIO_PWA_OPTIONS } from './src/editor/pwa/pwaConfig'
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), VitePWA(STUDIO_PWA_OPTIONS)],
   envPrefix: ['VITE_', 'NEXT_PUBLIC_'],
   server: {
     host: '0.0.0.0',

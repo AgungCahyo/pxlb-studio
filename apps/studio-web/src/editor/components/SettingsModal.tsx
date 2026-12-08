@@ -118,6 +118,7 @@ import {
   type DownloadedCommunityTheme,
 } from '../communityThemes'
 import type { StorageLocationMode, SyncStatusState } from '../storage/storageContracts'
+import { PWAInstallButton } from '../pwa/PWAInstallButton'
 
 export type { StudioTheme }
 
@@ -2998,6 +2999,11 @@ export function SettingsModal({
               : t('settings.storage.fallback')}
           </span>
         </div>
+        <div className="scope-row">
+          <span>{t('pwa.offlineSectionTitle')}</span>
+          <PWAInstallButton testId="settings-pwa-install" showInstalledLabel />
+        </div>
+        <p className="panel-note">{t('pwa.offlineReadyNote')}</p>
       </div>
     </section>
   )

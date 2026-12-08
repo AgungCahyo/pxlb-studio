@@ -1169,4 +1169,17 @@ export const EXTRA_ID: Record<ExtraMessageId, string> = {
   'mobile.syncStatusSynced': 'Tersinkron',
   'mobile.syncStatusConflict': 'Konflik',
   'mobile.syncStatusReconnect': 'Hubungkan ulang',
+  'cloudConflict.localBadge': 'Perangkat ini (Lokal)',
+  'cloudConflict.remoteBadge': 'Google Drive (Jarak jauh)',
+  'cloudConflict.dimsMeta': '{w}×{h} · {layers}L · {frames}F',
+  'cloudConflict.bothSafeNote':
+    'Kedua salinan aman hingga diselesaikan. Gunakan "Simpan Keduanya" untuk menyimpan keduanya di galeri atau "Gunakan Drive" untuk mengarsipkan cadangan lokal.',
+  'community.extra.publishFailedOffline':
+    'Anda sedang offline — sambungkan ke internet untuk menerbitkan ke PXLB. Karya lokal Anda tetap tersimpan.',
+  'pwa.offlineBanner': 'Mode offline · karya lokal tersimpan di perangkat ini',
+  'pwa.installApp': 'Pasang Aplikasi',
+  'pwa.installed': 'Terpasang',
+  'pwa.offlineSectionTitle': 'Offline & Pemasangan (PWA)',
+  'pwa.offlineReadyNote':
+    'Berfungsi offline setelah muat awal untuk kanvas lokal. Sinkronisasi cloud dan publikasi PXLB memerlukan koneksi.',
 }
