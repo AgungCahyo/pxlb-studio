@@ -1036,6 +1036,12 @@ export const DELTA_ZH_HANT: Record<DeltaMessageId, string> = {
     'Google 登入彈出視窗已被封鎖 — 請允許彈出視窗並點擊重新連線。',
   'storage.drive.status.apiDisabled':
     '此專案的 Google Drive API 已停用或尚未設定 — 本機儲存的檔案依然安全。',
+  'storage.drive.status.unauthorizedDomain':
+    '網域「{domain}」未獲得 Firebase 驗證授權 — 請將其加入已授權網域，或開啟 studio.pxlb.fun。',
+  'storage.drive.status.authConfigError':
+    '此 Firebase 專案的 Google 登入已停用或設定錯誤。',
+  'storage.drive.status.signInError':
+    '無法連線至 Google 雲端硬碟（{detail}）。',
   'storage.drive.signOut': '登出',
   'storage.drive.syncNow': '立即同步',
   'storage.drive.needsSignIn': '使用 Google 登入即可在多台裝置間同步作品',

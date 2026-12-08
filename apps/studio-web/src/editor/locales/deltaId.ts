@@ -1036,6 +1036,12 @@ export const DELTA_ID: Record<DeltaMessageId, string> = {
     'Popup masuk Google diblokir — izinkan popup lalu klik Hubungkan Ulang.',
   'storage.drive.status.apiDisabled':
     'Google Drive API dinonaktifkan atau belum dikonfigurasi untuk proyek ini — simpanan lokal Anda tetap aman.',
+  'storage.drive.status.unauthorizedDomain':
+    'Domain "{domain}" belum diizinkan untuk login Google di Firebase — tambahkan ke Authorized domains atau buka studio.pxlb.fun.',
+  'storage.drive.status.authConfigError':
+    'Login Google belum diaktifkan atau konfigurasi proyek Firebase belum sesuai.',
+  'storage.drive.status.signInError':
+    'Gagal terhubung ke Google Drive ({detail}).',
   'storage.drive.signOut': 'Keluar',
   'storage.drive.syncNow': 'Sinkronkan sekarang',
   'storage.drive.needsSignIn': 'Masuk dengan Google untuk menyinkronkan karya antar perangkat',

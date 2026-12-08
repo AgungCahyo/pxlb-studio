@@ -1036,6 +1036,12 @@ export const DELTA_TH: Record<DeltaMessageId, string> = {
     'หน้าต่างลงชื่อเข้าใช้ Google ถูกบล็อก — อนุญาตป๊อปอัปแล้วคลิกเชื่อมต่อใหม่',
   'storage.drive.status.apiDisabled':
     'Google Drive API ถูกปิดใช้งานหรือยังไม่ได้ตั้งค่าสำหรับโปรเจกต์นี้ — งานที่บันทึกไว้ในเครื่องยังคงปลอดภัย',
+  'storage.drive.status.unauthorizedDomain':
+    'โดเมน "{domain}" ยังไม่ได้รับอนุญาตให้ลงชื่อเข้าใช้ Google ใน Firebase — เพิ่มใน Authorized domains หรือเปิด studio.pxlb.fun',
+  'storage.drive.status.authConfigError':
+    'การลงชื่อเข้าใช้ Google ถูกปิดใช้งานหรือตั้งค่าไม่ถูกต้องสำหรับโปรเจกต์ Firebase นี้',
+  'storage.drive.status.signInError':
+    'เชื่อมต่อ Google ไดรฟ์ไม่สำเร็จ ({detail})',
   'storage.drive.signOut': 'ออกจากระบบ',
   'storage.drive.syncNow': 'ซิงค์ตอนนี้',
   'storage.drive.needsSignIn': 'ลงชื่อเข้าใช้ด้วย Google เพื่อซิงค์ผลงานระหว่างอุปกรณ์',

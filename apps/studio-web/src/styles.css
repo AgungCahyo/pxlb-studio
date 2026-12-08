@@ -9097,6 +9097,15 @@ input[type='checkbox']:checked::after {
   color: var(--text);
 }
 
+.drive-connect-error {
+  color: var(--accent);
+  font-weight: 600;
+  padding: 4px 8px;
+  border-radius: 3px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+}
+
 .cloud-conflict-card {
   width: min(560px, calc(100vw - 24px));
 }

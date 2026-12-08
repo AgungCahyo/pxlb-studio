@@ -965,6 +965,12 @@ export const DELTA_FR: Record<DeltaMessageId, string> = {
     'La fenêtre de connexion Google a été bloquée — autorisez les popups et cliquez sur Reconnecter.',
   'storage.drive.status.apiDisabled':
     'L\'API Google Drive est désactivée ou non configurée pour ce projet — vos sauvegardes locales restent sûres.',
+  'storage.drive.status.unauthorizedDomain':
+    'Le domaine « {domain} » n\'est pas autorisé pour la connexion Google dans Firebase — ajoutez-le aux domaines autorisés ou ouvrez studio.pxlb.fun.',
+  'storage.drive.status.authConfigError':
+    'La connexion Google est désactivée ou mal configurée pour ce projet Firebase.',
+  'storage.drive.status.signInError':
+    'Échec de la connexion à Google Drive ({detail}).',
   'storage.drive.signOut': 'Se déconnecter',
   'storage.drive.syncNow': 'Synchroniser',
   'storage.drive.needsSignIn': 'Connectez-vous avec Google pour synchroniser vos œuvres entre appareils',

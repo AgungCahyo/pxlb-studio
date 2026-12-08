@@ -565,3 +565,34 @@ test('startup and reload with stored Drive session hint never trigger GIS popup-
   )
   expect(hasGsiPopupError).toBe(false)
 })
+
+test('surfaces actionable Google Drive sign-in errors in Dashboard Gallery and Settings instead of failing silently', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    window.localStorage.setItem(
+      'pxlb.studio.onboarding.v1',
+      JSON.stringify({ completed: true, storageChoice: 'device', mode: 'guest' }),
+    )
+    window.__pxlbDriveAuthOverride = {
+      signedIn: false,
+      onInteractiveSignIn: async () => {
+        const err = new Error('Firebase: Error (auth/unauthorized-domain).') as Error & { code?: string }
+        err.code = 'auth/unauthorized-domain'
+        throw err
+      },
+    }
+  })
+
+  await page.goto('/dashboard')
+  await expect(page.getByTestId('studio-dashboard-page')).toBeVisible()
+
+  await page.getByTestId('storage-location-drive').click()
+  await expect(page.getByTestId('google-signin-gallery')).toBeVisible()
+  await page.getByTestId('google-signin-gallery').click()
+
+  const errBanner = page.getByTestId('gallery-drive-error')
+  await expect(errBanner).toBeVisible()
+  await expect(errBanner).toContainText('127.0.0.1')
+  await expect(page.locator('.toast-banner')).toContainText('127.0.0.1')
+})

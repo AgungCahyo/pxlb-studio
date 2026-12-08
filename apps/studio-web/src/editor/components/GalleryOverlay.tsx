@@ -28,6 +28,7 @@ import type {
   StorageLocationMode,
   SyncStatusState,
 } from '../storage/storageContracts'
+import { parseDriveConnectionReason } from '../integrations/driveRuntime'
 
 export type GallerySortKey = 'updated' | 'created' | 'name' | 'size'
 
@@ -614,10 +615,35 @@ export function GalleryOverlay({
                     )
                   }
 
+                  const parsedReason = parseDriveConnectionReason(driveConnectionReason)
+                  const inlineConnectError =
+                    parsedReason.kind === 'unauthorized-domain'
+                      ? t('storage.drive.status.unauthorizedDomain', { domain: parsedReason.domain })
+                      : parsedReason.kind === 'popup-blocked'
+                        ? t('storage.drive.status.popupBlockedRefresh')
+                        : parsedReason.kind === 'auth-config'
+                          ? t('storage.drive.status.authConfigError')
+                          : parsedReason.kind === 'network'
+                            ? t('storage.drive.status.temporarilyUnavailable')
+                            : parsedReason.kind === 'sign-in-error'
+                              ? t('storage.drive.status.signInError', { detail: parsedReason.detail })
+                              : parsedReason.kind === 'popup-cancelled'
+                                ? t('msg.driveSignInFailed')
+                                : null
+
                   if (effectiveState === 'not-connected') {
                     return (
                       <>
                         <span className="panel-note">{t('storage.drive.needsSignIn')}</span>
+                        {inlineConnectError !== null ? (
+                          <span
+                            className="panel-note drive-connect-error"
+                            role="alert"
+                            data-testid="gallery-drive-error"
+                          >
+                            {inlineConnectError}
+                          </span>
+                        ) : null}
                         {onSignInDrive ? (
                           <button
                             type="button"
@@ -670,15 +696,20 @@ export function GalleryOverlay({
                     effectiveState === 'access-denied'
                   ) {
                     const reasonText =
-                      effectiveState === 'permission-required'
-                        ? t('storage.drive.status.permissionRequired')
-                        : effectiveState === 'access-denied'
-                          ? driveConnectionReason === 'accessNotConfigured'
-                            ? t('storage.drive.status.apiDisabled')
-                            : t('storage.drive.status.accessDenied')
-                          : driveConnectionReason === 'popup_blocked'
-                            ? t('storage.drive.status.popupBlockedRefresh')
-                            : t('storage.drive.status.authExpired')
+                      inlineConnectError !== null &&
+                      (parsedReason.kind === 'unauthorized-domain' ||
+                        parsedReason.kind === 'auth-config' ||
+                        parsedReason.kind === 'sign-in-error')
+                        ? inlineConnectError
+                        : effectiveState === 'permission-required'
+                          ? t('storage.drive.status.permissionRequired')
+                          : effectiveState === 'access-denied'
+                            ? driveConnectionReason === 'accessNotConfigured'
+                              ? t('storage.drive.status.apiDisabled')
+                              : t('storage.drive.status.accessDenied')
+                            : driveConnectionReason === 'popup_blocked'
+                              ? t('storage.drive.status.popupBlockedRefresh')
+                              : t('storage.drive.status.authExpired')
                     return (
                       <>
                         <span className="gallery-drive-status-text tabular" data-testid="gallery-drive-status">

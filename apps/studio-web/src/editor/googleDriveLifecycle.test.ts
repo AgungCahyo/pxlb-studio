@@ -10,6 +10,10 @@ import {
   type DriveAuthSnapshot,
 } from './integrations/googleDriveSync'
 import {
+  classifyDriveSignInError,
+  parseDriveConnectionReason,
+} from './integrations/driveRuntime'
+import {
   MemoryProjectStorageAdapter,
   ProjectSyncManager,
   buildProjectEnvelope,
@@ -510,5 +514,47 @@ describe('Google Drive Persistence & Authorization Lifecycle (All 12 Scenarios)'
       if (prevOpen === undefined) delete w.open
       else w.open = prevOpen
     }
+  })
+
+  it('classifies Firebase Auth and Drive API sign-in errors cleanly for UI presentation', () => {
+    const unauth = classifyDriveSignInError({ code: 'auth/unauthorized-domain' }, 'preview.vercel.app')
+    expect(unauth).toEqual({
+      kind: 'unauthorized-domain',
+      reason: 'unauthorized_domain:preview.vercel.app',
+      domain: 'preview.vercel.app',
+    })
+    expect(parseDriveConnectionReason(unauth.reason)).toEqual({
+      kind: 'unauthorized-domain',
+      domain: 'preview.vercel.app',
+    })
+
+    const blocked = classifyDriveSignInError({ code: 'auth/popup-blocked' })
+    expect(blocked.kind).toBe('popup-blocked')
+    expect(parseDriveConnectionReason(blocked.reason)).toEqual({ kind: 'popup-blocked' })
+
+    const cancelled = classifyDriveSignInError({ code: 'auth/popup-closed-by-user' })
+    expect(cancelled.kind).toBe('cancelled')
+    expect(parseDriveConnectionReason(cancelled.reason)).toEqual({ kind: 'popup-cancelled' })
+
+    const cfg = classifyDriveSignInError({ code: 'auth/operation-not-allowed' })
+    expect(cfg.kind).toBe('auth-config')
+    expect(parseDriveConnectionReason(cfg.reason)).toEqual({ kind: 'auth-config' })
+
+    const net = classifyDriveSignInError({ code: 'auth/network-request-failed' })
+    expect(net.kind).toBe('network')
+    expect(parseDriveConnectionReason(net.reason)).toEqual({ kind: 'network' })
+
+    const apiPerm = classifyDriveSignInError(
+      new DriveApiError('permission-required', 'Missing drive.file scope', {
+        httpStatus: 403,
+        reason: 'insufficientPermissions',
+      }),
+    )
+    expect(apiPerm.kind).toBe('permission-required')
+
+    expect(parseDriveConnectionReason('missing_access_token')).toEqual({
+      kind: 'sign-in-error',
+      detail: 'missing_access_token',
+    })
   })
 })

@@ -1036,6 +1036,12 @@ export const DELTA_ZH_HANS: Record<DeltaMessageId, string> = {
     'Google 登录弹窗已被拦截 — 请允许弹窗后点击重新连接。',
   'storage.drive.status.apiDisabled':
     '此项目的 Google Drive API 已禁用或未配置 — 本地保存的文件依然安全。',
+  'storage.drive.status.unauthorizedDomain':
+    '域名“{domain}”未获 Firebase 身份验证授权 — 请将其添加到已授权域，或访问 studio.pxlb.fun。',
+  'storage.drive.status.authConfigError':
+    '此 Firebase 项目的 Google 登录已禁用或配置有误。',
+  'storage.drive.status.signInError':
+    '无法连接到 Google 云端硬盘（{detail}）。',
   'storage.drive.signOut': '退出登录',
   'storage.drive.syncNow': '立即同步',
   'storage.drive.needsSignIn': '使用 Google 登录以在多台设备间同步作品',

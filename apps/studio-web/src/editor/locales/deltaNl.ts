@@ -965,6 +965,12 @@ export const DELTA_NL: Record<DeltaMessageId, string> = {
     'Google-inlogpop-up is geblokkeerd — sta pop-ups toe en klik op Opnieuw verbinden.',
   'storage.drive.status.apiDisabled':
     'Google Drive API is uitgeschakeld of niet geconfigureerd voor dit project — lokale bestanden blijven veilig.',
+  'storage.drive.status.unauthorizedDomain':
+    'Domein "{domain}" is niet geautoriseerd voor Google-aanmelding in Firebase — voeg het toe aan Geautoriseerde domeinen of open studio.pxlb.fun.',
+  'storage.drive.status.authConfigError':
+    'Inloggen met Google is uitgeschakeld of onjuist geconfigureerd voor dit Firebase-project.',
+  'storage.drive.status.signInError':
+    'Verbinden met Google Drive mislukt ({detail}).',
   'storage.drive.signOut': 'Uitloggen',
   'storage.drive.syncNow': 'Nu synchroniseren',
   'storage.drive.needsSignIn': 'Log in met Google om kunstwerken tussen apparaten te synchroniseren',

@@ -1034,6 +1034,12 @@ export const DELTA_EN = {
     'Google sign-in popup was blocked — allow popups and click Reconnect.',
   'storage.drive.status.apiDisabled':
     'Google Drive API is disabled or not configured for this project — local saves remain safe.',
+  'storage.drive.status.unauthorizedDomain':
+    'Domain "{domain}" is not authorized for Google Sign-In in Firebase — add it to Authorized domains or open studio.pxlb.fun.',
+  'storage.drive.status.authConfigError':
+    'Google Sign-In is disabled or misconfigured for this Firebase project.',
+  'storage.drive.status.signInError':
+    'Google Drive sign-in failed ({detail}).',
   'storage.drive.signOut': 'Sign out',
   'storage.drive.syncNow': 'Sync now',
   'storage.drive.needsSignIn': 'Sign in with Google to sync artwork across devices',

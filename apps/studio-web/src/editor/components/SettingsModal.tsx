@@ -118,6 +118,7 @@ import {
   type DownloadedCommunityTheme,
 } from '../communityThemes'
 import type { StorageLocationMode, SyncStatusState } from '../storage/storageContracts'
+import { parseDriveConnectionReason } from '../integrations/driveRuntime'
 import { PWAInstallButton } from '../pwa/PWAInstallButton'
 
 export type { StudioTheme }
@@ -2781,10 +2782,35 @@ export function SettingsModal({
                 )
               }
 
+              const parsedReason = parseDriveConnectionReason(driveConnectionReason)
+              const inlineConnectError =
+                parsedReason.kind === 'unauthorized-domain'
+                  ? t('storage.drive.status.unauthorizedDomain', { domain: parsedReason.domain })
+                  : parsedReason.kind === 'popup-blocked'
+                    ? t('storage.drive.status.popupBlockedRefresh')
+                    : parsedReason.kind === 'auth-config'
+                      ? t('storage.drive.status.authConfigError')
+                      : parsedReason.kind === 'network'
+                        ? t('storage.drive.status.temporarilyUnavailable')
+                        : parsedReason.kind === 'sign-in-error'
+                          ? t('storage.drive.status.signInError', { detail: parsedReason.detail })
+                          : parsedReason.kind === 'popup-cancelled'
+                            ? t('msg.driveSignInFailed')
+                            : null
+
               if (effectiveState === 'not-connected') {
                 return (
                   <>
                     <p className="panel-note">{t('storage.drive.needsSignIn')}</p>
+                    {inlineConnectError !== null ? (
+                      <p
+                        className="panel-note drive-connect-error"
+                        role="alert"
+                        data-testid="settings-drive-error"
+                      >
+                        {inlineConnectError}
+                      </p>
+                    ) : null}
                     {onSignInDrive ? (
                       <button
                         type="button"
@@ -2837,15 +2863,20 @@ export function SettingsModal({
                 effectiveState === 'access-denied'
               ) {
                 const statusMessage =
-                  effectiveState === 'permission-required'
-                    ? t('storage.drive.status.permissionRequired')
-                    : effectiveState === 'access-denied'
-                      ? driveConnectionReason === 'accessNotConfigured'
-                        ? t('storage.drive.status.apiDisabled')
-                        : t('storage.drive.status.accessDenied')
-                      : driveConnectionReason === 'popup_blocked'
-                        ? t('storage.drive.status.popupBlockedRefresh')
-                        : t('storage.drive.status.authExpired')
+                  inlineConnectError !== null &&
+                  (parsedReason.kind === 'unauthorized-domain' ||
+                    parsedReason.kind === 'auth-config' ||
+                    parsedReason.kind === 'sign-in-error')
+                    ? inlineConnectError
+                    : effectiveState === 'permission-required'
+                      ? t('storage.drive.status.permissionRequired')
+                      : effectiveState === 'access-denied'
+                        ? driveConnectionReason === 'accessNotConfigured'
+                          ? t('storage.drive.status.apiDisabled')
+                          : t('storage.drive.status.accessDenied')
+                        : driveConnectionReason === 'popup_blocked'
+                          ? t('storage.drive.status.popupBlockedRefresh')
+                          : t('storage.drive.status.authExpired')
                 return (
                   <>
                     {driveUserEmail ? (

@@ -965,6 +965,12 @@ export const DELTA_DE: Record<DeltaMessageId, string> = {
     'Google-Anmelde-Popup blockiert — Popups erlauben und Neu verbinden klicken.',
   'storage.drive.status.apiDisabled':
     'Google Drive API ist für dieses Projekt deaktiviert oder nicht konfiguriert — lokale Speicherungen bleiben sicher.',
+  'storage.drive.status.unauthorizedDomain':
+    'Die Domain „{domain}“ ist in Firebase Authentication nicht autorisiert — füge sie unter Autorisierte Domains hinzu oder öffne studio.pxlb.fun.',
+  'storage.drive.status.authConfigError':
+    'Die Google-Anmeldung ist für dieses Firebase-Projekt deaktiviert oder falsch konfiguriert.',
+  'storage.drive.status.signInError':
+    'Google Drive-Anmeldung fehlgeschlagen ({detail}).',
   'storage.drive.signOut': 'Abmelden',
   'storage.drive.syncNow': 'Jetzt synchronisieren',
   'storage.drive.needsSignIn': 'Mit Google anmelden, um Kunstwerke geräteübergreifend zu synchronisieren',

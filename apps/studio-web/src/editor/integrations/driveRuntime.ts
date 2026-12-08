@@ -162,3 +162,162 @@ export function resolveDriveFirebaseConfig(
     appId: fallback.appId,
   }
 }
+
+export interface ClassifiedDriveSignInError {
+  readonly kind:
+    | 'cancelled'
+    | 'popup-blocked'
+    | 'unauthorized-domain'
+    | 'auth-config'
+    | 'network'
+    | 'permission-required'
+    | 'access-denied'
+    | 'unknown'
+  readonly reason: string
+  readonly domain?: string
+  readonly detail?: string
+}
+
+export function classifyDriveSignInError(
+  err: unknown,
+  hostname?: string,
+): ClassifiedDriveSignInError {
+  if (err instanceof DriveApiError) {
+    if (err.code === 'permission-required') {
+      return {
+        kind: 'permission-required',
+        reason: err.reason ?? 'permission_required',
+        detail: err.message,
+      }
+    }
+    if (err.code === 'access-denied') {
+      return {
+        kind: 'access-denied',
+        reason: err.reason ?? 'access_denied',
+        detail: err.message,
+      }
+    }
+    if (err.code === 'temporarily-unavailable') {
+      return {
+        kind: 'network',
+        reason: err.reason ?? 'network_error',
+        detail: err.message,
+      }
+    }
+    return {
+      kind: 'unknown',
+      reason: err.reason ?? 'auth_expired',
+      detail: err.message,
+    }
+  }
+
+  const firebaseCode =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: unknown }).code ?? '')
+      : ''
+  const rawMessage =
+    err instanceof Error
+      ? err.message
+      : typeof err === 'object' && err !== null && 'message' in err
+        ? String((err as { message?: unknown }).message ?? '')
+        : ''
+
+  if (
+    firebaseCode === 'auth/popup-closed-by-user' ||
+    firebaseCode === 'auth/cancelled-popup-request' ||
+    firebaseCode === 'auth/user-cancelled'
+  ) {
+    return {
+      kind: 'cancelled',
+      reason: 'popup_cancelled',
+    }
+  }
+
+  if (firebaseCode === 'auth/popup-blocked') {
+    return {
+      kind: 'popup-blocked',
+      reason: 'popup_blocked',
+    }
+  }
+
+  if (firebaseCode === 'auth/unauthorized-domain') {
+    const resolvedHost =
+      hostname?.trim() ||
+      (typeof window !== 'undefined' ? window.location.hostname : '') ||
+      'unknown'
+    return {
+      kind: 'unauthorized-domain',
+      reason: `unauthorized_domain:${resolvedHost}`,
+      domain: resolvedHost,
+    }
+  }
+
+  if (
+    firebaseCode === 'auth/operation-not-allowed' ||
+    firebaseCode === 'auth/invalid-api-key' ||
+    firebaseCode === 'auth/app-not-authorized' ||
+    firebaseCode === 'auth/unauthorized-continue-uri'
+  ) {
+    return {
+      kind: 'auth-config',
+      reason: 'auth_config_error',
+      detail: firebaseCode,
+    }
+  }
+
+  if (firebaseCode === 'auth/network-request-failed') {
+    return {
+      kind: 'network',
+      reason: 'network_error',
+      detail: firebaseCode,
+    }
+  }
+
+  const detail = firebaseCode || rawMessage.slice(0, 120) || 'unknown'
+  return {
+    kind: 'unknown',
+    reason: `sign_in_error:${detail}`,
+    detail,
+  }
+}
+
+export type ParsedDriveConnectionReason =
+  | { readonly kind: 'none' }
+  | { readonly kind: 'popup-blocked' }
+  | { readonly kind: 'popup-cancelled' }
+  | { readonly kind: 'api-disabled' }
+  | { readonly kind: 'auth-config' }
+  | { readonly kind: 'network' }
+  | { readonly kind: 'unauthorized-domain'; readonly domain: string }
+  | { readonly kind: 'sign-in-error'; readonly detail: string }
+
+export function parseDriveConnectionReason(
+  reason: string | null | undefined,
+): ParsedDriveConnectionReason {
+  if (!reason) return { kind: 'none' }
+  if (reason === 'popup_blocked') return { kind: 'popup-blocked' }
+  if (reason === 'popup_cancelled') return { kind: 'popup-cancelled' }
+  if (reason === 'accessNotConfigured' || reason === 'apiDisabled') {
+    return { kind: 'api-disabled' }
+  }
+  if (reason === 'auth_config_error') return { kind: 'auth-config' }
+  if (reason === 'network_error' || reason === 'offline') return { kind: 'network' }
+  if (reason.startsWith('unauthorized_domain:')) {
+    return {
+      kind: 'unauthorized-domain',
+      domain: reason.slice('unauthorized_domain:'.length) || 'unknown',
+    }
+  }
+  if (reason.startsWith('sign_in_error:')) {
+    return {
+      kind: 'sign-in-error',
+      detail: reason.slice('sign_in_error:'.length) || 'unknown',
+    }
+  }
+  if (reason === 'missing_access_token') {
+    return { kind: 'sign-in-error', detail: 'missing_access_token' }
+  }
+  return { kind: 'none' }
+}
+
+

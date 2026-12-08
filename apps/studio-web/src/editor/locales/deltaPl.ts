@@ -965,6 +965,12 @@ export const DELTA_PL: Record<DeltaMessageId, string> = {
     'Okno logowania Google zostało zablokowane — zezwól na wyskakujące okna i kliknij Połącz ponownie.',
   'storage.drive.status.apiDisabled':
     'Interfejs Google Drive API jest wyłączony lub nieskonfigurowany dla tego projektu — lokalne zapisy są bezpieczne.',
+  'storage.drive.status.unauthorizedDomain':
+    'Domena „{domain}” nie jest autoryzowana do logowania Google w Firebase — dodaj ją do autoryzowanych domen lub otwórz studio.pxlb.fun.',
+  'storage.drive.status.authConfigError':
+    'Logowanie Google jest wyłączone lub błędnie skonfigurowane dla tego projektu Firebase.',
+  'storage.drive.status.signInError':
+    'Nie udało się połączyć z Dyskiem Google ({detail}).',
   'storage.drive.signOut': 'Wyloguj się',
   'storage.drive.syncNow': 'Synchronizuj teraz',
   'storage.drive.needsSignIn': 'Zaloguj się przez Google, aby synchronizować prace między urządzeniami',

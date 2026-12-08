@@ -2504,6 +2504,11 @@ export default function App() {
               onCancelDriveMutation={handleCancelDriveMutation}
             />
             <OfflineIndicator />
+            {ws.toast ? (
+              <div className="toast-banner" role="status" aria-live="polite">
+                {ws.toast}
+              </div>
+            ) : null}
           </div>
         </IconPackProvider>
       </LocaleProvider>

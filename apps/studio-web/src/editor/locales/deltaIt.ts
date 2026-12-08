@@ -965,6 +965,12 @@ export const DELTA_IT: Record<DeltaMessageId, string> = {
     'Popup di accesso Google bloccato — consenti i popup e fai clic su Riconnetti.',
   'storage.drive.status.apiDisabled':
     'L\'API di Google Drive è disabilitata o non configurata per questo progetto — i salvataggi locali sono al sicuro.',
+  'storage.drive.status.unauthorizedDomain':
+    'Il dominio "{domain}" non è autorizzato per l\'accesso Google in Firebase — aggiungilo ai domini autorizzati o apri studio.pxlb.fun.',
+  'storage.drive.status.authConfigError':
+    'L\'accesso con Google è disabilitato o configurato in modo errato per questo progetto Firebase.',
+  'storage.drive.status.signInError':
+    'Connessione a Google Drive non riuscita ({detail}).',
   'storage.drive.signOut': 'Esci',
   'storage.drive.syncNow': 'Sincronizza ora',
   'storage.drive.needsSignIn': 'Accedi con Google per sincronizzare le opere tra dispositivi',

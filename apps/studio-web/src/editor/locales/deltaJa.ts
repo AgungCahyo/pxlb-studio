@@ -1036,6 +1036,12 @@ export const DELTA_JA: Record<DeltaMessageId, string> = {
     'Google ログインのポップアップがブロックされました — ポップアップを許可して再接続してください。',
   'storage.drive.status.apiDisabled':
     'このプロジェクトでは Google Drive API が無効または未設定です — ローカル保存は安全です。',
+  'storage.drive.status.unauthorizedDomain':
+    'ドメイン「{domain}」は Firebase 認証で許可されていません — 承認済みドメインに追加するか studio.pxlb.fun を開いてください。',
+  'storage.drive.status.authConfigError':
+    'この Firebase プロジェクトでは Google ログインが無効か設定が不完全です。',
+  'storage.drive.status.signInError':
+    'Google ドライブへの接続に失敗しました（{detail}）。',
   'storage.drive.signOut': 'ログアウト',
   'storage.drive.syncNow': '今すぐ同期',
   'storage.drive.needsSignIn': '複数デバイスで作品を同期するには Google でログインしてください',

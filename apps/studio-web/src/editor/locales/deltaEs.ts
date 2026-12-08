@@ -965,6 +965,12 @@ export const DELTA_ES: Record<DeltaMessageId, string> = {
     'Se bloqueó la ventana emergente de Google — permite ventanas emergentes y pulsa Reconectar.',
   'storage.drive.status.apiDisabled':
     'La API de Google Drive está deshabilitada o sin configurar en este proyecto — tus guardados locales están a salvo.',
+  'storage.drive.status.unauthorizedDomain':
+    'El dominio "{domain}" no está autorizado para iniciar sesión con Google en Firebase — agrégalo en Dominios autorizados o abre studio.pxlb.fun.',
+  'storage.drive.status.authConfigError':
+    'El inicio de sesión con Google está deshabilitado o mal configurado en este proyecto de Firebase.',
+  'storage.drive.status.signInError':
+    'No se pudo conectar con Google Drive ({detail}).',
   'storage.drive.signOut': 'Cerrar sesión',
   'storage.drive.syncNow': 'Sincronizar ahora',
   'storage.drive.needsSignIn': 'Inicia sesión con Google para sincronizar obras entre dispositivos',

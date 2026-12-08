@@ -1036,6 +1036,12 @@ export const DELTA_KO: Record<DeltaMessageId, string> = {
     'Google 로그인 팝업이 차단되었습니다 — 팝업을 허용한 뒤 다시 연결하세요.',
   'storage.drive.status.apiDisabled':
     '이 프로젝트에서 Google Drive API가 비활성화되었거나 구성되지 않았습니다 — 로컬 저장은 안전합니다.',
+  'storage.drive.status.unauthorizedDomain':
+    '도메인 "{domain}"이 Firebase 인증의 승인된 도메인에 없습니다 — 추가하거나 studio.pxlb.fun을 여세요.',
+  'storage.drive.status.authConfigError':
+    '이 Firebase 프로젝트에서 Google 로그인이 비활성화되었거나 설정이 잘못되었습니다.',
+  'storage.drive.status.signInError':
+    'Google 드라이브 연결에 실패했습니다({detail}).',
   'storage.drive.signOut': '로그아웃',
   'storage.drive.syncNow': '지금 동기화',
   'storage.drive.needsSignIn': '여러 기기에서 작품을 동기화하려면 Google로 로그인하세요',
