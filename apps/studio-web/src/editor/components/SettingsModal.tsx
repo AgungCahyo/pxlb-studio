@@ -16,7 +16,10 @@ import {
   shortcutFromKeyboardEvent,
   type ShortcutActionId,
 } from '../config/keyboardShortcuts'
-import { USER_GUIDE_TOPICS, type UserGuideTopicId } from '../config/userGuide'
+import {
+  USER_GUIDE_TOPIC_DEFS,
+  type UserGuideTopicId,
+} from '../config/userGuideTopicsMeta'
 import {
   DEFAULT_JOYSTICK_RESET_AFTER,
   DEFAULT_JOYSTICK_SLOTS,
@@ -1728,7 +1731,7 @@ export function SettingsModal({
           </div>
         </div>
         <div className="user-guide-topics" data-testid="settings-user-guide-topics">
-          {USER_GUIDE_TOPICS.map((topic) => (
+          {USER_GUIDE_TOPIC_DEFS.map((topic) => (
             <button
               key={topic.id}
               type="button"

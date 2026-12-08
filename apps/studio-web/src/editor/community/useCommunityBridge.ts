@@ -6,6 +6,7 @@ import {
   isThreeDEnabled,
   resolveAllowedCommunityOutputMode,
 } from '../config/featureFlags'
+import { enableVolumetricModeOnDocument } from '../volumetric/faceCanvasBridge'
 import {
   adoptCommunityState,
   loadCommunityLaunchContext,
@@ -262,13 +263,8 @@ export function useCommunityBridge(
       let glb: Blob | undefined
       let resolved3D: Project3DSettings | undefined
       if (isThreeDEnabled() && (outputMode === '3d' || outputMode === 'both')) {
-        const [
-          { exportVolumetricDocumentToGlb },
-          { enableVolumetricModeOnDocument },
-          docPkg,
-        ] = await Promise.all([
+        const [{ exportVolumetricDocumentToGlb }, docPkg] = await Promise.all([
           import('../three/export3d'),
-          import('../volumetric/faceCanvasBridge'),
           import('@pxlb/document'),
         ])
         resolved3D = normalizeProject3DSettings(input.threeDSettings ?? input.documentModel?.threeD)

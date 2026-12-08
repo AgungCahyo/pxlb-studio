@@ -44,13 +44,18 @@ import {
 } from '../export'
 import { quantizeRgbaIntoCel } from '../imageDrop'
 import { deserializeDocument, serializeDocument } from '../persistence'
-import { buildProjectExportManifest, buildTiledMapJson } from '../projectExport'
+import {
+  buildProjectExportManifest,
+  buildTiledMapJson,
+  exportDocumentGameReadyZip,
+} from '../projectExport'
 import { decodeTimelapse, encodeTimelapse, timelapseStatus, type TimelapseFrame } from '../pxtl'
 import { flushTimelapseQueue, loadTimelapseRecord } from '../timelapseStorage'
 import { encodeTimelapseVideo } from '../timelapseVideo'
 import { translateActive } from '../locale'
 import { isThreeDEnabled } from '../config/featureFlags'
 import { normalizeProject3DSettings } from '../three/settings'
+import { enableVolumetricModeOnDocument } from '../volumetric/faceCanvasBridge'
 import type {
   GifExportOptions,
   PngExportOptions,
@@ -524,11 +529,7 @@ export function useExportImportController({
   async function handleExportGlb(settingsOverride?: Project3DSettings): Promise<void> {
     if (!isThreeDEnabled()) return
     try {
-      const [{ exportVolumetricDocumentToGlb }, { enableVolumetricModeOnDocument }] =
-        await Promise.all([
-          import('../three/export3d'),
-          import('../volumetric/faceCanvasBridge'),
-        ])
+      const { exportVolumetricDocumentToGlb } = await import('../three/export3d')
       const resolved = normalizeProject3DSettings(settingsOverride ?? documentModel.threeD)
       const targetDoc = documentModel.volumetric
         ? documentModel
@@ -560,6 +561,21 @@ export function useExportImportController({
     notify('Exported the project manifest. A Tiled map is included when this project has a tilemap.')
   }
 
+  async function handleExportGameReadyZip(): Promise<void> {
+    try {
+      const zipBytes = await exportDocumentGameReadyZip(documentModel)
+      const body = new ArrayBuffer(zipBytes.byteLength)
+      new Uint8Array(body).set(zipBytes)
+      downloadBlob(
+        new Blob([body], { type: 'application/zip' }),
+        exportFilename(`${documentModel.meta.title}-game-assets`, 'zip'),
+      )
+      notify(translateActive('msg.exportedGameReadyZip'))
+    } catch (error) {
+      notify(error instanceof Error ? error.message : translateActive('msg.gameReadyZipFailed'))
+    }
+  }
+
   return {
     handleExport,
     handleExportScaledPng,
@@ -570,6 +586,7 @@ export function useExportImportController({
     handleImportSpriteSheet,
     handleExportProjectJson,
     handleExportProjectPackage,
+    handleExportGameReadyZip,
     handleExportPxtl,
     handleExportTimelapseVideo,
     handleImportPxtlBytes,

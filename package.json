@@ -17,6 +17,7 @@
     "lint": "npm run typecheck",
     "guard:boundaries": "node scripts/check-boundaries.mjs",
     "dev": "npm run dev --workspace @pxlb/studio-web",
+    "preview": "npm run preview --workspace @pxlb/studio-web",
     "build": "npm run build --workspace @pxlb/studio-web",
     "build:web": "npm run build --workspace @pxlb/studio-web",
     "test:e2e": "playwright test --config apps/studio-web/playwright.config.ts",

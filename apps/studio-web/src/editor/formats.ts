@@ -1,9 +1,12 @@
 import {
   assertValidDocument,
   createEmptyPixelBuffer,
+  createEmptyTilemapData,
   createIdFactory,
   createPixelBufferFromBytes,
   DEFAULT_ENGINE_VERSION,
+  getTilemapCellFromLayer,
+  setTilemapCellsInLayer,
   type BlendMode,
   type Cel,
   type Frame,
@@ -13,6 +16,12 @@ import {
   type PixelBuffer,
   type ProjectDocument,
   type TagDirection,
+  type TilemapCellPlacement,
+  type TilemapLayer,
+  type TilemapProjectData,
+  type TilesetAsset,
+  type TilesetSourceAsset,
+  type TilesetTileDefinition,
 } from '@pxlb/document'
 import { importedCanvasEdge } from './canvasLimits'
 import { hexToRgb, rgbToHex } from './model'
@@ -1099,12 +1108,50 @@ function flattenLayerHierarchyForAse(
   return list
 }
 
+function computeRgbaHashLocal(pixels: Uint8ClampedArray | Uint8Array): string {
+  let h1 = 0x811c9dc5
+  let h2 = 0x9e3779b1
+  for (let i = 0; i < pixels.length; i += 1) {
+    const b = pixels[i]!
+    h1 ^= b
+    h1 = Math.imul(h1, 0x01000193) >>> 0
+    h2 ^= b + (i & 0xff)
+    h2 = Math.imul(h2, 0x85ebca6b) >>> 0
+  }
+  return `${h1.toString(16).padStart(8, '0')}${h2.toString(16).padStart(8, '0')}`
+}
+
+function base64ToBytesPng(b64: string): Uint8Array {
+  const clean = b64.includes(',') ? b64.slice(b64.indexOf(',') + 1) : b64
+  const bin = atob(clean.trim())
+  const out = new Uint8Array(bin.length)
+  for (let i = 0; i < bin.length; i += 1) {
+    out[i] = bin.charCodeAt(i)
+  }
+  return out
+}
+
+function bytesToBase64Png(bytes: Uint8Array): string {
+  let bin = ''
+  const chunk = 0x8000
+  for (let i = 0; i < bytes.length; i += chunk) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + chunk))
+  }
+  return btoa(bin)
+}
+
 export function encodeAsepriteBytes(doc: ProjectDocument): Uint8Array {
   const isIndexed = doc.colorMode === 'indexed8'
   const flatLayers = flattenLayerHierarchyForAse(doc)
   const w = doc.canvas.width
   const h = doc.canvas.height
   const fileWriter = new LeWriter(8192)
+
+  const tilesetsList = doc.tilesets ? Object.values(doc.tilesets) : []
+  const hasTilemap =
+    doc.tilemap !== undefined &&
+    doc.tilemap.layers.length > 0 &&
+    tilesetsList.length > 0
 
   // Reserve 128-byte header
   fileWriter.zeros(128)
@@ -1129,7 +1176,63 @@ export function encodeAsepriteBytes(doc: ProjectDocument): Uint8Array {
       }
       chunks.push(makeAseChunk(0x2019, pw.toUint8Array()))
 
-      // Layer chunks 0x2004
+      // Tileset chunks 0x2023 for each tileset
+      if (hasTilemap) {
+        tilesetsList.forEach((ts, tsIdx) => {
+          const defs = ts.definitions && ts.definitions.length > 0 ? ts.definitions : []
+          const tileCount = Math.max(1, defs.length + 1)
+          const tw = ts.tileWidth
+          const th = ts.tileHeight
+          const rawTileBytes = new Uint8Array(tileCount * tw * th * 4)
+
+          const srcAsset = ts.sourceAssetId ? doc.tilesetSources?.[ts.sourceAssetId] : undefined
+          let srcDecoded: { width: number; height: number; pixels: Uint8ClampedArray } | null = null
+          if (srcAsset) {
+            try {
+              srcDecoded = decodePngRgbaBytes(base64ToBytesPng(srcAsset.pngBase64))
+            } catch {
+              // fallback
+            }
+          }
+
+          defs.forEach((def, defIdx) => {
+            const tileIndex = defIdx + 1
+            const dstOffset = tileIndex * tw * th * 4
+            if (srcDecoded) {
+              for (let y = 0; y < th; y += 1) {
+                for (let x = 0; x < tw; x += 1) {
+                  const sx = def.x + x
+                  const sy = def.y + y
+                  if (sx >= 0 && sx < srcDecoded.width && sy >= 0 && sy < srcDecoded.height) {
+                    const sOff = (sy * srcDecoded.width + sx) * 4
+                    const dOff = dstOffset + (y * tw + x) * 4
+                    rawTileBytes[dOff] = srcDecoded.pixels[sOff] ?? 0
+                    rawTileBytes[dOff + 1] = srcDecoded.pixels[sOff + 1] ?? 0
+                    rawTileBytes[dOff + 2] = srcDecoded.pixels[sOff + 2] ?? 0
+                    rawTileBytes[dOff + 3] = srcDecoded.pixels[sOff + 3] ?? 0
+                  }
+                }
+              }
+            }
+          })
+
+          const twr = new LeWriter(rawTileBytes.length + 128)
+          twr.u32(tsIdx)
+          twr.u32(2 | 4) // include tiles (2) + zlib compressed (4)
+          twr.u32(tileCount)
+          twr.u16(tw)
+          twr.u16(th)
+          twr.i16(1) // baseIndex
+          twr.zeros(14)
+          twr.str(ts.name)
+          const compressed = zlibCompress(rawTileBytes)
+          twr.u32(compressed.length)
+          twr.bytes(compressed)
+          chunks.push(makeAseChunk(0x2023, twr.toUint8Array()))
+        })
+      }
+
+      // Layer chunks 0x2004 for regular layers
       for (const { layer, childLevel } of flatLayers) {
         const lw = new LeWriter(128)
         let flags = 0
@@ -1146,6 +1249,27 @@ export function encodeAsepriteBytes(doc: ProjectDocument): Uint8Array {
         lw.zeros(3)
         lw.str(layer.name)
         chunks.push(makeAseChunk(0x2004, lw.toUint8Array()))
+      }
+
+      // Layer chunks 0x2004 for tilemap layers (layerType = 2)
+      if (hasTilemap) {
+        for (const tmLayer of doc.tilemap!.layers) {
+          const lw = new LeWriter(128)
+          let flags = 0
+          if (tmLayer.visible) flags |= 1
+          if (!tmLayer.locked) flags |= 2
+          lw.u16(flags)
+          lw.u16(2) // layerType 2 = Tilemap layer
+          lw.u16(0)
+          lw.u16(0)
+          lw.u16(0)
+          lw.u16(ASE_BLEND_TO_CODE[tmLayer.blend] ?? 0)
+          lw.u8(Math.round((tmLayer.opacity / 100) * 255))
+          lw.zeros(3)
+          lw.str(tmLayer.name)
+          lw.u32(0) // tilesetIndex 0
+          chunks.push(makeAseChunk(0x2004, lw.toUint8Array()))
+        }
       }
 
       // Tags chunk 0x2018
@@ -1229,6 +1353,62 @@ export function encodeAsepriteBytes(doc: ProjectDocument): Uint8Array {
       cw.bytes(zlibCompress(raw))
       chunks.push(makeAseChunk(0x2005, cw.toUint8Array()))
     })
+
+    // Cel chunks 0x2005 for tilemap layers (celType = 3)
+    if (hasTilemap) {
+      doc.tilemap!.layers.forEach((tmLayer, tmIdx) => {
+        const layerIdx = flatLayers.length + tmIdx
+        const cw = doc.tilemap!.columns
+        const ch = doc.tilemap!.rows
+        const rawTileData = new Uint8Array(cw * ch * 4)
+        const dv = new DataView(rawTileData.buffer)
+
+        const ts = tilesetsList[0]
+        const defs = ts?.definitions ?? []
+        const defIndexMap = new Map<Id, number>()
+        defs.forEach((d, idx) => defIndexMap.set(d.id, idx))
+
+        for (let r = 0; r < ch; r += 1) {
+          for (let c = 0; c < cw; c += 1) {
+            const cell = getTilemapCellFromLayer(tmLayer, c, r, doc.tilemap!.chunkSize)
+            if (cell === null) {
+              dv.setUint32((r * cw + c) * 4, 0, true)
+              continue
+            }
+            const defIdx = defIndexMap.get(cell.tileId)
+            const tIndex = defIdx !== undefined ? defIdx + 1 : 1
+            let val = tIndex & 0x1fffffff
+            const has180 = cell.rotation === 180 || cell.rotation === 270
+            const effFlipX = has180 ? !cell.flipX : cell.flipX
+            const effFlipY = has180 ? !cell.flipY : cell.flipY
+            const effDiag = cell.rotation === 90 || cell.rotation === 270
+            if (effFlipX) val |= 0x80000000
+            if (effFlipY) val |= 0x40000000
+            if (effDiag) val |= 0x20000000
+            dv.setUint32((r * cw + c) * 4, val >>> 0, true)
+          }
+        }
+
+        const celWriter = new LeWriter(rawTileData.length + 64)
+        celWriter.u16(layerIdx)
+        celWriter.i16(0)
+        celWriter.i16(0)
+        celWriter.u8(Math.round((tmLayer.opacity / 100) * 255))
+        celWriter.u16(3) // celType 3 = Tilemap cel
+        celWriter.i16(0)
+        celWriter.zeros(5)
+        celWriter.u16(cw)
+        celWriter.u16(ch)
+        celWriter.u16(32) // bitsPerTile
+        celWriter.u32(0x1fffffff)
+        celWriter.u32(0x80000000)
+        celWriter.u32(0x40000000)
+        celWriter.u32(0x20000000)
+        celWriter.zeros(10)
+        celWriter.bytes(zlibCompress(rawTileData))
+        chunks.push(makeAseChunk(0x2005, celWriter.toUint8Array()))
+      })
+    }
 
     const frameSize = 16 + chunks.reduce((s, c) => s + c.length, 0)
     fileWriter.u32(frameSize)
@@ -1348,6 +1528,8 @@ export function decodeAsepriteDocument(
     id: string
     name: string
     isGroup: boolean
+    isTilemap: boolean
+    tilesetIndex: number | null
     childLevel: number
     visible: boolean
     locked: boolean
@@ -1359,6 +1541,33 @@ export function decodeAsepriteDocument(
   const aseFrames: { id: string; durationMs: number }[] = []
   const aseTags: FrameTag[] = []
   const aseSlices: NonNullable<ProjectDocument['slices']>[number][] = []
+
+  interface ParsedAseTileset {
+    id: number
+    name: string
+    tileWidth: number
+    tileHeight: number
+    tileCount: number
+    baseIndex: number
+    tilesRgba: Uint8Array | null
+  }
+  const aseTilesets = new Map<number, ParsedAseTileset>()
+
+  interface ParsedAseTilemapCel {
+    layerIndex: number
+    frameIndex: number
+    x: number
+    y: number
+    columns: number
+    rows: number
+    bitsPerTile: number
+    tileMask: number
+    flipXMask: number
+    flipYMask: number
+    flipDMask: number
+    rawTiles: Uint8Array
+  }
+  const aseTilemapCels: ParsedAseTilemapCel[] = []
 
   interface ParsedAseCel {
     layerIndex: number
@@ -1400,11 +1609,17 @@ export function decodeAsepriteDocument(
         const blendCode = v.getUint16(b + 10, true)
         const opByte = bytes[b + 12] ?? 255
         const nameLen = v.getUint16(b + 16, true)
-        const name = dec.decode(bytes.subarray(b + 18, Math.min(cEnd, b + 18 + nameLen)))
+        const nameEnd = Math.min(cEnd, b + 18 + nameLen)
+        const name = dec.decode(bytes.subarray(b + 18, nameEnd))
+        const isTilemap = layerType === 2
+        const tilesetIndex =
+          isTilemap && nameEnd + 4 <= cEnd ? v.getUint32(nameEnd, true) : isTilemap ? 0 : null
         aseLayers.push({
           id: makeFmtId('layer'),
           name: name || `Layer ${aseLayers.length + 1}`,
           isGroup: layerType === 1,
+          isTilemap,
+          tilesetIndex,
           childLevel,
           visible: (flags & 1) !== 0,
           locked: (flags & 2) === 0,
@@ -1475,6 +1690,34 @@ export function decodeAsepriteDocument(
             linkedToFrame: null,
             rawPixels,
           })
+        } else if (celType === 3 && b + 48 <= cEnd) {
+          const cw = v.getUint16(b + 16, true)
+          const ch = v.getUint16(b + 18, true)
+          const bitsPerTile = v.getUint16(b + 20, true) || 32
+          const tileMask = v.getUint32(b + 22, true)
+          const flipXMask = v.getUint32(b + 26, true)
+          const flipYMask = v.getUint32(b + 30, true)
+          const flipDMask = v.getUint32(b + 34, true)
+          try {
+            const payload = bytes.subarray(b + 48, cEnd)
+            const rawTiles = zlibDecompress(payload)
+            aseTilemapCels.push({
+              layerIndex,
+              frameIndex: f,
+              x: cx,
+              y: cy,
+              columns: cw,
+              rows: ch,
+              bitsPerTile,
+              tileMask,
+              flipXMask,
+              flipYMask,
+              flipDMask,
+              rawTiles,
+            })
+          } catch {
+            warnings?.push('Aseprite tilemap cel could not be decompressed and was skipped.')
+          }
         }
       } else if (cType === 0x2022 && b + 4 <= cEnd) {
         const sliceCount = v.getUint32(b, true)
@@ -1509,7 +1752,70 @@ export function decodeAsepriteDocument(
           })
         }
       } else if (cType === 0x2023) {
-        warnings?.push('Aseprite tilemap chunks were skipped. Tile placements are not imported.')
+        if (b + 34 > cEnd) {
+          warnings?.push('Aseprite tilemap chunk is incomplete and was skipped.')
+        } else {
+          try {
+            const tilesetId = v.getUint32(b, true)
+            const tsFlags = v.getUint32(b + 4, true)
+            const tileCount = v.getUint32(b + 8, true)
+            const tw = Math.max(1, v.getUint16(b + 12, true))
+            const th = Math.max(1, v.getUint16(b + 14, true))
+            const baseIndex = v.getInt16(b + 16, true)
+            const nameLen = v.getUint16(b + 32, true)
+            let cursor = b + 34
+            const tsName =
+              cursor + nameLen <= cEnd
+                ? dec.decode(bytes.subarray(cursor, cursor + nameLen))
+                : `Tileset ${tilesetId + 1}`
+            cursor += nameLen
+            if ((tsFlags & 1) !== 0 && cursor + 8 <= cEnd) {
+              cursor += 8
+            }
+            let tilesRgba: Uint8Array | null = null
+            if ((tsFlags & 2) !== 0 && cursor + 4 <= cEnd) {
+              const compLen = v.getUint32(cursor, true)
+              cursor += 4
+              const compPayload = bytes.subarray(cursor, Math.min(cEnd, cursor + compLen))
+              const rawTiles = zlibDecompress(compPayload)
+              const pixelCount = tileCount * tw * th
+              if (rawTiles.length >= pixelCount * 4) {
+                tilesRgba = rawTiles.subarray(0, pixelCount * 4)
+              } else if (depth === 16 && rawTiles.length >= pixelCount * 2) {
+                tilesRgba = new Uint8Array(pixelCount * 4)
+                for (let pi = 0; pi < pixelCount; pi += 1) {
+                  const lum = rawTiles[pi * 2] ?? 0
+                  tilesRgba[pi * 4] = lum
+                  tilesRgba[pi * 4 + 1] = lum
+                  tilesRgba[pi * 4 + 2] = lum
+                  tilesRgba[pi * 4 + 3] = rawTiles[pi * 2 + 1] ?? 0
+                }
+              } else if (depth === 8 && rawTiles.length >= pixelCount) {
+                tilesRgba = new Uint8Array(pixelCount * 4)
+                for (let pi = 0; pi < pixelCount; pi += 1) {
+                  const idx = rawTiles[pi] ?? 0
+                  if (idx === transparentIdx) continue
+                  const rgb = hexToRgb(paletteColors[idx] ?? '#000000')
+                  tilesRgba[pi * 4] = rgb.r
+                  tilesRgba[pi * 4 + 1] = rgb.g
+                  tilesRgba[pi * 4 + 2] = rgb.b
+                  tilesRgba[pi * 4 + 3] = 255
+                }
+              }
+            }
+            aseTilesets.set(tilesetId, {
+              id: tilesetId,
+              name: tsName || `Tileset ${tilesetId + 1}`,
+              tileWidth: tw,
+              tileHeight: th,
+              tileCount,
+              baseIndex,
+              tilesRgba,
+            })
+          } catch {
+            warnings?.push('Aseprite tilemap chunk could not be decoded and was skipped.')
+          }
+        }
       }
       cPos += Math.max(6, cSize)
     }
@@ -1517,11 +1823,14 @@ export function decodeAsepriteDocument(
   }
 
   if (aseFrames.length === 0) aseFrames.push({ id: makeFmtId('frame'), durationMs: 100 })
-  if (aseLayers.length === 0) {
-    aseLayers.push({
+  const hasClassicLayer = aseLayers.some((l) => !l.isTilemap && !l.isGroup)
+  if (!hasClassicLayer) {
+    aseLayers.unshift({
       id: makeFmtId('layer'),
       name: 'Layer 1',
       isGroup: false,
+      isTilemap: false,
+      tilesetIndex: null,
       childLevel: 0,
       visible: true,
       locked: false,
@@ -1537,6 +1846,7 @@ export function decodeAsepriteDocument(
   const parentStack: { id: Id; level: number }[] = []
 
   for (const al of aseLayers) {
+    if (al.isTilemap) continue
     while (parentStack.length > 0 && parentStack[parentStack.length - 1]!.level >= al.childLevel) {
       parentStack.pop()
     }
@@ -1583,7 +1893,7 @@ export function decodeAsepriteDocument(
   const celLookup = new Map<string, Cel>()
 
   aseLayers.forEach((al, lIdx) => {
-    if (al.isGroup) return
+    if (al.isGroup || al.isTilemap) return
     aseFrames.forEach((af, fIdx) => {
       const parsedCel = aseCels.find((c) => c.layerIndex === lIdx && c.frameIndex === fIdx)
       let buffer: PixelBuffer
@@ -1686,6 +1996,207 @@ export function decodeAsepriteDocument(
   }))
 
   const now = new Date().toISOString()
+  const tilesetsRecord: Record<Id, TilesetAsset> = {}
+  const tilesetSourcesRecord: Record<Id, TilesetSourceAsset> = {}
+  const aseTsIdToDocTs = new Map<
+    number,
+    { tileset: TilesetAsset; tileIndexToDefId: Map<number, Id> }
+  >()
+
+  if (aseTilesets.size > 0) {
+    const idFactory = createIdFactory('ase_ts')
+    for (const [tsIdx, aseTs] of aseTilesets.entries()) {
+      const defCount = Math.max(1, aseTs.tileCount - 1)
+      const cols = Math.max(1, Math.min(16, defCount))
+      const rows = Math.max(1, Math.ceil(defCount / cols))
+      const tw = aseTs.tileWidth
+      const th = aseTs.tileHeight
+      const sheetW = cols * tw
+      const sheetH = rows * th
+      const sheetRgba = new Uint8ClampedArray(sheetW * sheetH * 4)
+
+      const definitions: TilesetTileDefinition[] = []
+      const tileIndexToDefId = new Map<number, Id>()
+
+      for (let defIdx = 0; defIdx < defCount; defIdx += 1) {
+        const aseTileIndex = defIdx + 1
+        const gx = defIdx % cols
+        const gy = Math.floor(defIdx / cols)
+        const dx0 = gx * tw
+        const dy0 = gy * th
+        if (aseTs.tilesRgba) {
+          const srcOffset = aseTileIndex * tw * th * 4
+          if (srcOffset + tw * th * 4 <= aseTs.tilesRgba.length) {
+            for (let y = 0; y < th; y += 1) {
+              for (let x = 0; x < tw; x += 1) {
+                const sOff = srcOffset + (y * tw + x) * 4
+                const dOff = ((dy0 + y) * sheetW + (dx0 + x)) * 4
+                sheetRgba[dOff] = aseTs.tilesRgba[sOff] ?? 0
+                sheetRgba[dOff + 1] = aseTs.tilesRgba[sOff + 1] ?? 0
+                sheetRgba[dOff + 2] = aseTs.tilesRgba[sOff + 2] ?? 0
+                sheetRgba[dOff + 3] = aseTs.tilesRgba[sOff + 3] ?? 0
+              }
+            }
+          }
+        }
+        const defId = idFactory('tile')
+        tileIndexToDefId.set(aseTileIndex, defId)
+        definitions.push({
+          id: defId,
+          name: `Tile ${aseTileIndex}`,
+          x: dx0,
+          y: dy0,
+          width: tw,
+          height: th,
+        })
+      }
+
+      const pngBytes = encodeRgbaPngBytes(sheetRgba, sheetW, sheetH)
+      const srcId = idFactory('src')
+      tilesetSourcesRecord[srcId] = {
+        id: srcId,
+        name: `${aseTs.name}.png`,
+        width: sheetW,
+        height: sheetH,
+        contentHash: computeRgbaHashLocal(sheetRgba),
+        pngBase64: bytesToBase64Png(pngBytes),
+        createdAt: now,
+      }
+
+      const tsId = idFactory('ts')
+      const tsAsset: TilesetAsset = {
+        id: tsId,
+        name: aseTs.name,
+        tileWidth: tw,
+        tileHeight: th,
+        tiles: [],
+        tilesPerRow: cols,
+        sourceAssetId: srcId,
+        slicing: {
+          tileWidth: tw,
+          tileHeight: th,
+          offsetX: 0,
+          offsetY: 0,
+          spacingX: 0,
+          spacingY: 0,
+          skipEmpty: false,
+        },
+        definitions,
+      }
+      tilesetsRecord[tsId] = tsAsset
+      aseTsIdToDocTs.set(tsIdx, { tileset: tsAsset, tileIndexToDefId })
+    }
+  }
+
+  let tilemapData: TilemapProjectData | undefined
+  const aseTilemapLayers = aseLayers
+    .map((al, lIdx) => ({ al, lIdx }))
+    .filter(({ al }) => al.isTilemap)
+
+  if (aseTilemapLayers.length > 0 && aseTsIdToDocTs.size > 0) {
+    const firstTsEntry = aseTsIdToDocTs.values().next().value!
+    const tileW = firstTsEntry.tileset.tileWidth
+    const tileH = firstTsEntry.tileset.tileHeight
+    let mapCols = Math.max(1, Math.ceil(width / tileW))
+    let mapRows = Math.max(1, Math.ceil(height / tileH))
+    for (const cel of aseTilemapCels) {
+      mapCols = Math.max(mapCols, cel.x + cel.columns)
+      mapRows = Math.max(mapRows, cel.y + cel.rows)
+    }
+
+    const baseMap = createEmptyTilemapData({
+      columns: mapCols,
+      rows: mapRows,
+      tileWidth: tileW,
+      tileHeight: tileH,
+      activeTilesetId: firstTsEntry.tileset.id,
+    })
+
+    const builtLayers: TilemapLayer[] = aseTilemapLayers.map(({ al, lIdx }) => {
+      const tsMapping = aseTsIdToDocTs.get(al.tilesetIndex ?? 0) ?? firstTsEntry
+      let tmLayer: TilemapLayer = {
+        id: al.id,
+        name: al.name,
+        visible: al.visible,
+        locked: al.locked,
+        opacity: al.opacity,
+        blend: al.blend,
+        chunks: {},
+      }
+      const cel =
+        aseTilemapCels.find((c) => c.layerIndex === lIdx && c.frameIndex === 0) ??
+        aseTilemapCels.find((c) => c.layerIndex === lIdx)
+      if (cel && cel.columns > 0 && cel.rows > 0) {
+        const bytesPerTile = cel.bitsPerTile === 16 ? 2 : cel.bitsPerTile === 8 ? 1 : 4
+        const dv = new DataView(
+          cel.rawTiles.buffer,
+          cel.rawTiles.byteOffset,
+          cel.rawTiles.byteLength,
+        )
+        const placements: TilemapCellPlacement[] = []
+        for (let r = 0; r < cel.rows; r += 1) {
+          const dstRow = cel.y + r
+          if (dstRow < 0 || dstRow >= mapRows) continue
+          for (let c = 0; c < cel.columns; c += 1) {
+            const dstCol = cel.x + c
+            if (dstCol < 0 || dstCol >= mapCols) continue
+            const off = (r * cel.columns + c) * bytesPerTile
+            if (off + bytesPerTile > cel.rawTiles.length) continue
+            const rawVal =
+              bytesPerTile === 4
+                ? dv.getUint32(off, true)
+                : bytesPerTile === 2
+                  ? dv.getUint16(off, true)
+                  : cel.rawTiles[off]!
+            const tIndex = (rawVal & cel.tileMask) >>> 0
+            if (tIndex === 0) continue
+            const tileId =
+              tsMapping.tileIndexToDefId.get(tIndex) ??
+              tsMapping.tileset.definitions?.[0]?.id
+            if (!tileId) continue
+
+            const fx = ((rawVal & cel.flipXMask) >>> 0) !== 0
+            const fy = ((rawVal & cel.flipYMask) >>> 0) !== 0
+            const fd = ((rawVal & cel.flipDMask) >>> 0) !== 0
+            let flipX = fx
+            let flipY = fy
+            let rotation: 0 | 90 | 180 | 270 = fd ? 90 : 0
+            if (fx && fy) {
+              flipX = false
+              flipY = false
+              rotation = fd ? 270 : 180
+            } else if (fd && !fx && fy) {
+              flipX = true
+              flipY = false
+              rotation = 270
+            }
+            placements.push({
+              col: dstCol,
+              row: dstRow,
+              cell: {
+                tilesetId: tsMapping.tileset.id,
+                tileId,
+                flipX,
+                flipY,
+                rotation,
+              },
+            })
+          }
+        }
+        if (placements.length > 0) {
+          tmLayer = setTilemapCellsInLayer(tmLayer, mapCols, mapRows, placements, baseMap.chunkSize)
+        }
+      }
+      return tmLayer
+    })
+
+    tilemapData = {
+      ...baseMap,
+      activeLayerId: builtLayers[0]!.id,
+      layers: builtLayers,
+    }
+  }
+
   const doc: ProjectDocument = {
     id: makeFmtId('ase'),
     projectVersion: 1,
@@ -1712,6 +2223,11 @@ export function decodeAsepriteDocument(
     guides: [],
     symmetry: { x: false, y: false, axes: [] },
     textObjects: {},
+    ...(Object.keys(tilesetSourcesRecord).length > 0
+      ? { tilesetSources: tilesetSourcesRecord }
+      : {}),
+    ...(Object.keys(tilesetsRecord).length > 0 ? { tilesets: tilesetsRecord } : {}),
+    ...(tilemapData !== undefined ? { tilemap: tilemapData } : {}),
     ...(aseSlices.length > 0 ? { slices: aseSlices } : {}),
   }
   assertValidDocument(doc)

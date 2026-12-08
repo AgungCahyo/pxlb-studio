@@ -2,8 +2,13 @@ import {
   getTilemapCellFromLayer,
   type ProjectDocument,
   type TilemapCell,
+  type TilesetAsset,
 } from '@pxlb/document'
-import { getTilesetDisplayDefinitions } from './tilemap/tileBitmapCache'
+import { hasActiveDocumentEffects, applyDocumentEffectStack } from './effects/applyEffectStack'
+import { buildSpriteSheetMetadataFormatted, composeSpriteSheetRgba } from './export'
+import { encodeRgbaPngBytes, encodeZipArchive, type ZipArchiveEntry } from './formats'
+import { compositeDocument } from './model'
+import { getTilesetDisplayDefinitions, resolveTileRgba } from './tilemap/tileBitmapCache'
 import {
   TERRAIN_BIT_E,
   TERRAIN_BIT_N,
@@ -16,8 +21,28 @@ const TILED_FLIP_H = 0x80000000
 const TILED_FLIP_V = 0x40000000
 const TILED_FLIP_D = 0x20000000
 
+const enc = new TextEncoder()
+
+function slugifyExportName(raw: string, fallback = 'sprite'): string {
+  const cleaned = raw
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+  return cleaned || fallback
+}
+
+function escapeXml(raw: string): string {
+  return raw
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;')
+}
+
 export interface ProjectExportFile {
-  readonly role: 'sprite-sheet' | 'palette' | 'tilemap' | 'model'
+  readonly role: 'sprite-sheet' | 'palette' | 'tilemap' | 'tileset' | 'model' | 'metadata'
   readonly name: string
   readonly format: string
   readonly optional: boolean
@@ -53,14 +78,128 @@ function tiledGid(index: number, cell: TilemapCell): number {
   return gid >>> 0
 }
 
-export function buildTiledMapJson(doc: ProjectDocument): string | null {
+export function buildTiledTilesetTsx(tileset: TilesetAsset, imageFilename: string): string {
+  const definitions = getTilesetDisplayDefinitions(tileset)
+  const columns = Math.max(1, tileset.tilesPerRow ?? definitions.length)
+  const tileCount = Math.max(1, definitions.length)
+  const rows = Math.max(1, Math.ceil(tileCount / columns))
+  const tw = Math.max(1, Math.round(tileset.tileWidth))
+  const th = Math.max(1, Math.round(tileset.tileHeight))
+  const imgW = columns * tw
+  const imgH = rows * th
+
+  const localIndexByTileId = new Map<string, number>()
+  definitions.forEach((def, index) => {
+    localIndexByTileId.set(def.id, index)
+  })
+
+  const lines: string[] = [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    `<tileset version="1.10" tiledversion="1.10.2" name="${escapeXml(tileset.name)}" tilewidth="${tw}" tileheight="${th}" tilecount="${tileCount}" columns="${columns}">`,
+    ` <image source="${escapeXml(imageFilename)}" width="${imgW}" height="${imgH}"/>`,
+  ]
+
+  definitions.forEach((def, index) => {
+    const props: { name: string; type: 'string' | 'int' | 'float' | 'bool'; value: string }[] = []
+    if (typeof def.terrainMask === 'string' && def.terrainMask.trim().length > 0) {
+      props.push({ name: 'terrainMask', type: 'string', value: def.terrainMask })
+    }
+    if (def.customData) {
+      for (const [k, v] of Object.entries(def.customData)) {
+        if (v === null || v === undefined) continue
+        if (typeof v === 'boolean') {
+          props.push({ name: k, type: 'bool', value: v ? 'true' : 'false' })
+        } else if (typeof v === 'number' && Number.isFinite(v)) {
+          props.push({ name: k, type: Number.isInteger(v) ? 'int' : 'float', value: String(v) })
+        } else {
+          props.push({ name: k, type: 'string', value: String(v) })
+        }
+      }
+    }
+    const hasCollision = Boolean(def.collision && def.collision.solid !== false)
+    const hasAnim = Boolean(def.animation && def.animation.length > 0)
+    if (props.length === 0 && !hasCollision && !hasAnim) return
+
+    lines.push(` <tile id="${index}">`)
+    if (props.length > 0) {
+      lines.push('  <properties>')
+      for (const p of props) {
+        lines.push(`   <property name="${escapeXml(p.name)}" value="${escapeXml(p.value)}"/>`)
+      }
+      lines.push('  </properties>')
+    }
+    if (hasCollision && def.collision) {
+      const colSpec = def.collision
+      const bx = colSpec.bounds?.x ?? 0
+      const by = colSpec.bounds?.y ?? 0
+      const bw = colSpec.bounds?.width ?? tw
+      const bh = colSpec.bounds?.height ?? th
+      const objName = colSpec.tags && colSpec.tags.length > 0 ? colSpec.tags.join(', ') : def.name
+      lines.push('  <objectgroup draworder="index" id="2">')
+      lines.push(
+        `   <object id="1" name="${escapeXml(objName)}" x="${bx}" y="${by}" width="${bw}" height="${bh}"/>`,
+      )
+      lines.push('  </objectgroup>')
+    }
+    if (hasAnim && def.animation) {
+      lines.push('  <animation>')
+      for (const frame of def.animation) {
+        const refIdx = localIndexByTileId.get(frame.tileId) ?? index
+        const dur = Math.max(1, Math.round(frame.durationMs))
+        lines.push(`   <frame tileid="${refIdx}" duration="${dur}"/>`)
+      }
+      lines.push('  </animation>')
+    }
+    lines.push(' </tile>')
+  })
+
+  const terrainEntries = collectTilesetTerrainEntries(tileset)
+  if (terrainEntries.length > 0) {
+    const terrainName = escapeXml(terrainEntries[0]!.terrainName)
+    lines.push(' <wangsets>')
+    lines.push(`  <wangset name="${terrainName}" type="edge" tile="${terrainEntries[0]!.localIndex}">`)
+    lines.push(
+      `   <wangcolor name="${terrainName}" color="#22c55e" tile="${terrainEntries[0]!.localIndex}" probability="1"/>`,
+    )
+    for (const entry of terrainEntries) {
+      const n = (entry.bits & TERRAIN_BIT_N) !== 0 ? 1 : 0
+      const e = (entry.bits & TERRAIN_BIT_E) !== 0 ? 1 : 0
+      const s = (entry.bits & TERRAIN_BIT_S) !== 0 ? 1 : 0
+      const w = (entry.bits & TERRAIN_BIT_W) !== 0 ? 1 : 0
+      lines.push(`   <wangtile tileid="${entry.localIndex}" wangid="${n},0,${e},0,${s},0,${w},0"/>`)
+    }
+    lines.push('  </wangset>')
+    lines.push(' </wangsets>')
+  }
+
+  lines.push('</tileset>')
+  return `${lines.join('\n')}\n`
+}
+
+export function buildTiledMapJson(
+  doc: ProjectDocument,
+  options?: { readonly externalTilesetSources?: Readonly<Record<string, string>> },
+): string | null {
   const tilemap = doc.tilemap
   if (tilemap === undefined) return null
   const tilesets = Object.values(doc.tilesets ?? {})
+  const externalSources = options?.externalTilesetSources
   let nextGid = 1
   const tiledTilesets = tilesets.map((tileset) => {
     const definitions = getTilesetDisplayDefinitions(tileset)
     const columns = Math.max(1, tileset.tilesPerRow ?? definitions.length)
+    const tilecount = Math.max(1, definitions.length)
+    const externalSource = externalSources?.[tileset.id]
+
+    if (typeof externalSource === 'string' && externalSource.trim().length > 0) {
+      const entry = {
+        firstgid: nextGid,
+        source: externalSource,
+      }
+      nextGid += tilecount
+      return { tileset, entry, firstgid: entry.firstgid, definitions }
+    }
+
     const localIndexByTileId = new Map<string, number>()
     definitions.forEach((def, index) => {
       localIndexByTileId.set(def.id, index)
@@ -133,20 +272,20 @@ export function buildTiledMapJson(doc: ProjectDocument): string | null {
       tilewidth: tileset.tileWidth,
       tileheight: tileset.tileHeight,
       columns,
-      tilecount: Math.max(1, definitions.length),
+      tilecount,
       margin: 0,
       spacing: 0,
       image: `${tileset.name.replace(/\s+/g, '_')}.png`,
       ...(tiledTiles.length > 0 ? { tiles: tiledTiles } : {}),
       ...(wangsets !== undefined ? { wangsets } : {}),
     }
-    nextGid += entry.tilecount
-    return { tileset, entry, definitions }
+    nextGid += tilecount
+    return { tileset, entry, firstgid: entry.firstgid, definitions }
   })
   const gidByTile = new Map<string, number>()
   for (const packed of tiledTilesets) {
     packed.definitions.forEach((definition, index) => {
-      gidByTile.set(`${packed.tileset.id}:${definition.id}`, packed.entry.firstgid + index)
+      gidByTile.set(`${packed.tileset.id}:${definition.id}`, packed.firstgid + index)
     })
   }
 
@@ -196,8 +335,10 @@ export function buildTiledMapJson(doc: ProjectDocument): string | null {
   )
 }
 
-export function buildProjectExportManifest(doc: ProjectDocument): ProjectExportManifest {
-  const title = doc.meta.title.trim() || 'sprite'
+function collectTileFlipsAndAnimations(doc: ProjectDocument): {
+  tileFlips: ProjectExportManifest['tileFlips']
+  tileAnimations: NonNullable<ProjectExportManifest['tileAnimations']>
+} {
   const tileFlips: ProjectExportManifest['tileFlips'][number][] = []
   const tilemap = doc.tilemap
   if (tilemap !== undefined) {
@@ -232,6 +373,12 @@ export function buildProjectExportManifest(doc: ProjectDocument): ProjectExportM
       }
     }
   }
+  return { tileFlips, tileAnimations }
+}
+
+export function buildProjectExportManifest(doc: ProjectDocument): ProjectExportManifest {
+  const title = doc.meta.title.trim() || 'sprite'
+  const { tileFlips, tileAnimations } = collectTileFlipsAndAnimations(doc)
   return {
     format: 'pxlb-export-manifest',
     version: 1,
@@ -243,7 +390,7 @@ export function buildProjectExportManifest(doc: ProjectDocument): ProjectExportM
         role: 'tilemap',
         name: `${title}.tmj`,
         format: 'tiled-json',
-        optional: tilemap === undefined,
+        optional: doc.tilemap === undefined,
       },
       {
         role: 'model',
@@ -261,3 +408,180 @@ export function buildProjectExportManifest(doc: ProjectDocument): ProjectExportM
     ...(tileAnimations.length > 0 ? { tileAnimations } : {}),
   }
 }
+
+function rasterizeTilesetSheetRgba(
+  doc: ProjectDocument,
+  tileset: TilesetAsset,
+): { width: number; height: number; pixels: Uint8ClampedArray } {
+  const definitions = getTilesetDisplayDefinitions(tileset)
+  const columns = Math.max(1, tileset.tilesPerRow ?? definitions.length)
+  const tileCount = Math.max(1, definitions.length)
+  const rows = Math.max(1, Math.ceil(tileCount / columns))
+  const tw = Math.max(1, Math.round(tileset.tileWidth))
+  const th = Math.max(1, Math.round(tileset.tileHeight))
+  const width = columns * tw
+  const height = rows * th
+  const out = new Uint8ClampedArray(width * height * 4)
+
+  definitions.forEach((def, index) => {
+    const resolved = resolveTileRgba(doc, tileset.id, def.id)
+    const gx = index % columns
+    const gy = Math.floor(index / columns)
+    const dx0 = gx * tw
+    const dy0 = gy * th
+    for (let y = 0; y < th && y < resolved.height; y += 1) {
+      for (let x = 0; x < tw && x < resolved.width; x += 1) {
+        const sOff = (y * resolved.width + x) * 4
+        const dOff = ((dy0 + y) * width + (dx0 + x)) * 4
+        out[dOff] = resolved.pixels[sOff] ?? 0
+        out[dOff + 1] = resolved.pixels[sOff + 1] ?? 0
+        out[dOff + 2] = resolved.pixels[sOff + 2] ?? 0
+        out[dOff + 3] = resolved.pixels[sOff + 3] ?? 0
+      }
+    }
+  })
+
+  return { width, height, pixels: out }
+}
+
+function hasNonEmptyVolumetricVoxels(doc: ProjectDocument): boolean {
+  const vol = doc.volumetric
+  if (!vol) return false
+  if (vol.voxelModel !== null && Object.values(vol.voxelModel.chunks).some((c) => c.nonEmptyCount > 0)) {
+    return true
+  }
+  return vol.sync.status === '2d-ahead' && !vol.sync.hasManual3DEdits
+}
+
+export async function exportDocumentGameReadyZip(doc: ProjectDocument): Promise<Uint8Array> {
+  const title = doc.meta.title.trim() || 'sprite'
+  const slug = slugifyExportName(title, 'sprite')
+  const { width, height } = doc.canvas
+  const entries: ZipArchiveEntry[] = []
+  const manifestFiles: ProjectExportFile[] = []
+
+  // 1. Composited Spritesheet PNG + Metadata JSON (with export FX, no onion skin)
+  const framePixels = doc.frames.map((frame) => {
+    let rgba = compositeDocument(doc, frame.id, { forExport: true })
+    if (hasActiveDocumentEffects(doc, [], true)) {
+      rgba = applyDocumentEffectStack(rgba, width, height, doc, [], {
+        forceCpu: true,
+        forExport: true,
+      })
+    }
+    return rgba
+  })
+  const frameDurations = doc.frames.map((f) => f.durationMs)
+  const sheet = composeSpriteSheetRgba(
+    framePixels,
+    width,
+    height,
+    'horizontal',
+    doc.frames.length,
+    0,
+    0,
+    frameDurations,
+  )
+  const sheetPngPath = `sprites/${slug}-sheet.png`
+  const sheetPngBytes = encodeRgbaPngBytes(sheet.pixels, sheet.width, sheet.height)
+  entries.push({ name: sheetPngPath, data: sheetPngBytes })
+  manifestFiles.push({ role: 'sprite-sheet', name: sheetPngPath, format: 'png', optional: false })
+
+  const sheetJsonPath = `sprites/${slug}-sheet.json`
+  const sheetMetaJson = buildSpriteSheetMetadataFormatted(
+    'aseprite',
+    title,
+    sheet.width,
+    sheet.height,
+    sheet.entries,
+    1,
+  )
+  entries.push({ name: sheetJsonPath, data: enc.encode(sheetMetaJson) })
+  manifestFiles.push({ role: 'metadata', name: sheetJsonPath, format: 'json', optional: false })
+
+  // 2. Palette HEX
+  const hexPath = `palettes/${slug}.hex`
+  const hexLines = doc.palette.colors.map((c) => c.replace(/^#/, '').toLowerCase()).join('\n')
+  entries.push({ name: hexPath, data: enc.encode(`${hexLines}\n`) })
+  manifestFiles.push({ role: 'palette', name: hexPath, format: 'hex', optional: false })
+
+  // 3. Tilesets & Tilemap (when present)
+  const tilesets = Object.values(doc.tilesets ?? {})
+  if (doc.tilemap !== undefined && tilesets.length > 0) {
+    const usedTsSlugs = new Set<string>()
+    const externalTilesetSources: Record<string, string> = {}
+
+    for (const ts of tilesets) {
+      let tsSlug = slugifyExportName(ts.name, 'tileset')
+      if (usedTsSlugs.has(tsSlug)) {
+        let suffix = 2
+        while (usedTsSlugs.has(`${tsSlug}-${suffix}`)) suffix += 1
+        tsSlug = `${tsSlug}-${suffix}`
+      }
+      usedTsSlugs.add(tsSlug)
+
+      const tsImageFilename = `${tsSlug}.png`
+      const tsPngPath = `tileset/${tsImageFilename}`
+      const raster = rasterizeTilesetSheetRgba(doc, ts)
+      entries.push({ name: tsPngPath, data: encodeRgbaPngBytes(raster.pixels, raster.width, raster.height) })
+      manifestFiles.push({ role: 'tileset', name: tsPngPath, format: 'png', optional: false })
+
+      const tsxPath = `tileset/${tsSlug}.tsx`
+      const tsxXml = buildTiledTilesetTsx(ts, tsImageFilename)
+      entries.push({ name: tsxPath, data: enc.encode(tsxXml) })
+      manifestFiles.push({ role: 'tileset', name: tsxPath, format: 'tsx', optional: false })
+
+      externalTilesetSources[ts.id] = `../tileset/${tsSlug}.tsx`
+    }
+
+    const tmj = buildTiledMapJson(doc, { externalTilesetSources })
+    if (tmj !== null) {
+      const tmjPath = 'tilemap/level.tmj'
+      entries.push({ name: tmjPath, data: enc.encode(tmj) })
+      manifestFiles.push({ role: 'tilemap', name: tmjPath, format: 'tiled-json', optional: false })
+    }
+  }
+
+  // 4. Optional 3D GLB when volumetric is active and non-empty
+  if (hasNonEmptyVolumetricVoxels(doc)) {
+    try {
+      const { exportVolumetricDocumentToGlb } = await import('./three/export3d')
+      const glbBlob = await exportVolumetricDocumentToGlb(doc, {
+        roughness: doc.threeD?.roughness ?? 0.65,
+        metalness: doc.threeD?.metalness ?? 0.05,
+      })
+      const glbBytes = new Uint8Array(await glbBlob.arrayBuffer())
+      if (glbBytes.byteLength > 0) {
+        const glbPath = `models/${slug}.glb`
+        entries.push({ name: glbPath, data: glbBytes })
+        manifestFiles.push({ role: 'model', name: glbPath, format: 'glb', optional: false })
+      }
+    } catch {
+      // Omit GLB cleanly if reconstruction/voxel count is empty
+    }
+  }
+
+  // 5. Exact manifest listing only files actually in the ZIP
+  const { tileFlips, tileAnimations } = collectTileFlipsAndAnimations(doc)
+  const manifest: ProjectExportManifest = {
+    format: 'pxlb-export-manifest',
+    version: 1,
+    title: doc.meta.title,
+    files: manifestFiles,
+    frames: doc.frames.map((frame, index) => ({
+      index,
+      name: frame.name,
+      durationMs: frame.durationMs,
+    })),
+    tileFlips,
+    ...(tileAnimations.length > 0 ? { tileAnimations } : {}),
+  }
+
+  const finalEntries: ZipArchiveEntry[] = [
+    { name: 'export.json', data: enc.encode(`${JSON.stringify(manifest, null, 2)}\n`) },
+    ...entries,
+  ]
+
+  return encodeZipArchive(finalEntries)
+}
+

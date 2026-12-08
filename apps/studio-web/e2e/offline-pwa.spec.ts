@@ -261,9 +261,19 @@ test('Phase 4.2: primed production PWA cold-starts offline and opens saved Index
 
   const previewProc = spawn(
     'npx',
-    ['vite', 'preview', '--host', '127.0.0.1', '--port', String(previewPort), '--strictPort'],
+    [
+      'vite',
+      'preview',
+      '--host',
+      '127.0.0.1',
+      '--port',
+      String(previewPort),
+      '--strictPort',
+      '--bypass-lock',
+    ],
     {
       cwd: resolve(rootDir, 'apps/studio-web'),
+      detached: true,
       stdio: 'ignore',
     },
   )
@@ -322,6 +332,12 @@ test('Phase 4.2: primed production PWA cold-starts offline and opens saved Index
 
     await context.close()
   } finally {
-    previewProc.kill('SIGTERM')
+    if (previewProc.pid !== undefined) {
+      try {
+        process.kill(-previewProc.pid, 'SIGTERM')
+      } catch {
+        previewProc.kill('SIGTERM')
+      }
+    }
   }
 })

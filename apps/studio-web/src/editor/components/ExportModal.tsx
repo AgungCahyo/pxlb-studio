@@ -75,6 +75,7 @@ interface ExportModalProps {
   readonly onExportTimelapseVideo?: (opts: TimelapseVideoExportOptions) => Promise<void> | void
   readonly onExportProjectJson: () => void
   readonly onExportManifest?: () => void
+  readonly onExportGameReadyZip?: () => Promise<void> | void
   readonly onImportProjectJson: (jsonText: string) => void
   readonly onExportPxtl?: () => Promise<void> | void
   readonly timelapseFrameCount?: number
@@ -110,6 +111,7 @@ export function ExportModal({
   onExportTimelapseVideo,
   onExportProjectJson,
   onExportManifest,
+  onExportGameReadyZip,
   onImportProjectJson,
   onExportPxtl,
   timelapseFrameCount = 0,
@@ -846,6 +848,22 @@ export function ExportModal({
               >
                 {t('export.extra.downloadPxlbBtn')}
               </button>
+              {onExportGameReadyZip ? (
+                <>
+                  <p className="panel-note">{t('export.extra.gameReadyZipDesc')}</p>
+                  <button
+                    type="button"
+                    className="button button-accent full-width-btn"
+                    data-testid="export-game-ready-zip"
+                    onClick={() => {
+                      void onExportGameReadyZip()
+                      onClose()
+                    }}
+                  >
+                    {t('export.extra.downloadGameReadyZipBtn')}
+                  </button>
+                </>
+              ) : null}
               {onExportManifest ? (
                 <button
                   type="button"

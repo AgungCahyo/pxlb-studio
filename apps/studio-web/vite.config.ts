@@ -17,10 +17,11 @@ export default defineConfig({
     host: '0.0.0.0',
     port: 3000,
     strictPort: true,
+    allowedHosts: true,
   },
   build: {
     sourcemap: false,
-    chunkSizeWarningLimit: 900,
+    chunkSizeWarningLimit: 1600,
     rolldownOptions: {
       output: {
         codeSplitting: {
@@ -34,6 +35,21 @@ export default defineConfig({
               name: 'vendor-react',
               test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/,
               priority: 15,
+            },
+            {
+              name: 'locales-extra',
+              test: /[\\/]src[\\/]editor[\\/]locales[\\/]extra/,
+              priority: 12,
+            },
+            {
+              name: 'locales-portal',
+              test: /[\\/]src[\\/]editor[\\/]locales[\\/]portal/,
+              priority: 11,
+            },
+            {
+              name: 'locales-delta',
+              test: /[\\/]src[\\/]editor[\\/]locales[\\/](delta|tilemapCatalogs|volumetricCatalogs|lightingCatalogs)/,
+              priority: 10,
             },
           ],
         },

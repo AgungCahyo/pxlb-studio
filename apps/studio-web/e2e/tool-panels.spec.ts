@@ -15,9 +15,9 @@ const VIEWPORTS = [
 ] as const
 
 async function openAdditionalTool(page: import('@playwright/test').Page, name: string): Promise<void> {
-  const mobileMore = page.getByTestId('mobile-more-btn')
-  if ((await mobileMore.count()) > 0 && (await mobileMore.isVisible())) {
-    await mobileMore.click()
+  const viewport = page.viewportSize()
+  if (viewport && viewport.width <= 640) {
+    await page.getByTestId('mobile-more-btn').click()
   } else {
     await page.getByTestId('additional-tools').click()
   }

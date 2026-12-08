@@ -41,10 +41,19 @@ import {
 } from './editor/model'
 import { Icon, IconPackProvider } from './editor/icons'
 import { extractDroppedImageFiles } from './editor/imageDrop'
-import { SettingsModal, type SettingsTab } from './editor/components/SettingsModal'
-import { KeyboardShortcutsModal } from './editor/components/KeyboardShortcutsModal'
-import { UserGuideModal } from './editor/components/UserGuideModal'
-import { DEFAULT_USER_GUIDE_TOPIC, type UserGuideTopicId } from './editor/config/userGuide'
+import type { SettingsTab } from './editor/components/SettingsModal'
+import { DEFAULT_USER_GUIDE_TOPIC, type UserGuideTopicId } from './editor/config/userGuideTopicsMeta'
+const SettingsModal = lazy(() =>
+  import('./editor/components/SettingsModal').then((mod) => ({ default: mod.SettingsModal })),
+)
+const KeyboardShortcutsModal = lazy(() =>
+  import('./editor/components/KeyboardShortcutsModal').then((mod) => ({
+    default: mod.KeyboardShortcutsModal,
+  })),
+)
+const UserGuideModal = lazy(() =>
+  import('./editor/components/UserGuideModal').then((mod) => ({ default: mod.UserGuideModal })),
+)
 import { TimelinePanel } from './editor/components/TimelinePanel'
 import { CommunityBridge } from './editor/components/workspace/CommunityBridge'
 import { OfflineIndicator } from './editor/pwa/OfflineIndicator'
@@ -104,8 +113,16 @@ import { usePointerAndGestureController } from './editor/interaction/usePointerA
 import { canRedo, canUndo } from './editor/history'
 import { TopHudBar } from './editor/components/workspace/TopHudBar'
 import { WorkspacePanelsPopover } from './editor/components/workspace/WorkspacePanelsPopover'
-import { TilesetWorkspace } from './editor/components/workspace/TilesetWorkspace'
-import { TilemapWorkspace } from './editor/components/workspace/TilemapWorkspace'
+const TilesetWorkspace = lazy(() =>
+  import('./editor/components/workspace/TilesetWorkspace').then((mod) => ({
+    default: mod.TilesetWorkspace,
+  })),
+)
+const TilemapWorkspace = lazy(() =>
+  import('./editor/components/workspace/TilemapWorkspace').then((mod) => ({
+    default: mod.TilemapWorkspace,
+  })),
+)
 import { LeftSliderRail } from './editor/components/workspace/LeftSliderRail'
 import { CanvasViewportOverlays } from './editor/components/workspace/CanvasViewportOverlays'
 import { ContextActionRail } from './editor/components/workspace/ContextActionRail'
@@ -264,6 +281,16 @@ export default function App() {
     const search = typeof window === 'undefined' ? '' : window.location.search
     return readEditorProjectId(search)
   }, [locationKey])
+
+  useEffect(() => {
+    if (route !== 'editor') return
+    const timer = window.setTimeout(() => {
+      void import('./editor/components/ExportModal')
+      void import('./editor/components/SettingsModal')
+      void import('./editor/components/AdditionalToolsModal')
+    }, 350)
+    return () => window.clearTimeout(timer)
+  }, [route])
 
   const [onboardingOpen, setOnboardingOpen] = useState(false)
   const [unsavedChangesOpen, setUnsavedChangesOpen] = useState(false)
@@ -1112,6 +1139,7 @@ export default function App() {
     handleImportSpriteSheet,
     handleExportProjectJson,
     handleExportProjectPackage,
+    handleExportGameReadyZip,
     handleExportPxtl,
     handleExportTimelapseVideo,
     handleImportPxtlBytes,
@@ -3390,41 +3418,45 @@ export default function App() {
 
         {seenTileEditors.tileset ? (
           <div className={ws.activeView === 'tileset' ? 'tile-editor-slot' : 'tile-editor-slot is-dormant'}>
-            <TilesetWorkspace
-              documentModel={documentModel}
-              activeLayerId={snapshot.activeLayerId}
-              checkerLight={ws.prefs.theme === 'pixquare-classic'}
-              isMobileWorkspace={compactTilePanes}
-              suspended={ws.activeView !== 'tileset'}
-              initialTilesetId={tileWorkspaceSelection.tilesetId}
-              onCommitDocument={commitTileWorkspaceDocument}
-              onNotify={ws.notify}
-              onPaintInTilemap={(tilesetId, tileId) => {
-                setTileWorkspaceSelection({ tilesetId, tileId: tileId ?? null })
-                ws.setActiveView('tilemap')
-              }}
-            />
+            <Suspense fallback={null}>
+              <TilesetWorkspace
+                documentModel={documentModel}
+                activeLayerId={snapshot.activeLayerId}
+                checkerLight={ws.prefs.theme === 'pixquare-classic'}
+                isMobileWorkspace={compactTilePanes}
+                suspended={ws.activeView !== 'tileset'}
+                initialTilesetId={tileWorkspaceSelection.tilesetId}
+                onCommitDocument={commitTileWorkspaceDocument}
+                onNotify={ws.notify}
+                onPaintInTilemap={(tilesetId, tileId) => {
+                  setTileWorkspaceSelection({ tilesetId, tileId: tileId ?? null })
+                  ws.setActiveView('tilemap')
+                }}
+              />
+            </Suspense>
           </div>
         ) : null}
 
         {seenTileEditors.tilemap ? (
           <div className={ws.activeView === 'tilemap' ? 'tile-editor-slot' : 'tile-editor-slot is-dormant'}>
-            <TilemapWorkspace
-              documentModel={documentModel}
-              checkerLight={ws.prefs.theme === 'pixquare-classic'}
-              isMobileWorkspace={compactTilePanes}
-              suspended={ws.activeView !== 'tilemap'}
-              preferredTilesetId={tileWorkspaceSelection.tilesetId}
-              preferredTileId={tileWorkspaceSelection.tileId}
-              onCommitDocument={commitTileWorkspaceDocument}
-              onNotify={ws.notify}
-              onOpenTilesetEditor={(tilesetId) => {
-                if (tilesetId) {
-                  setTileWorkspaceSelection((curr) => ({ ...curr, tilesetId }))
-                }
-                ws.setActiveView('tileset')
-              }}
-            />
+            <Suspense fallback={null}>
+              <TilemapWorkspace
+                documentModel={documentModel}
+                checkerLight={ws.prefs.theme === 'pixquare-classic'}
+                isMobileWorkspace={compactTilePanes}
+                suspended={ws.activeView !== 'tilemap'}
+                preferredTilesetId={tileWorkspaceSelection.tilesetId}
+                preferredTileId={tileWorkspaceSelection.tileId}
+                onCommitDocument={commitTileWorkspaceDocument}
+                onNotify={ws.notify}
+                onOpenTilesetEditor={(tilesetId) => {
+                  if (tilesetId) {
+                    setTileWorkspaceSelection((curr) => ({ ...curr, tilesetId }))
+                  }
+                  ws.setActiveView('tileset')
+                }}
+              />
+            </Suspense>
           </div>
         ) : null}
 
@@ -3866,6 +3898,7 @@ export default function App() {
           {...(ws.threeDEnabled ? { handleExportGlb } : {})}
           handleExportProjectJson={handleExportProjectJson}
           handleExportProjectPackage={handleExportProjectPackage}
+          handleExportGameReadyZip={handleExportGameReadyZip}
           handleExportPxtl={handleExportPxtl}
           handleExportTimelapseVideo={handleExportTimelapseVideo}
           timelapseStats={timelapseStats}
@@ -3967,97 +4000,109 @@ export default function App() {
         onCancelUnsavedLeave={() => setUnsavedChangesOpen(false)}
       />
 
-      <KeyboardShortcutsModal
-        open={shortcutsReferenceOpen}
-        keyboardShortcuts={ws.prefs.keyboardShortcuts}
-        onResetAll={() => {
-          ws.setPrefs((curr) => ({ ...curr, keyboardShortcuts: {} }))
-          ws.notify(translate(uiLocale, 'settings.extra.shortcutsResetToast'))
-        }}
-        onOpenSettingsKeyboard={() => {
-          setShortcutsReferenceOpen(false)
-          setSettingsRequestedTab((prev) => ({ tab: 'shortcuts', nonce: (prev?.nonce ?? 0) + 1 }))
-          ws.setSettingsOpen(true)
-        }}
-        onOpenUserGuide={() => {
-          setShortcutsReferenceOpen(false)
-          setUserGuideTopic('shortcuts')
-          setUserGuideOpen(true)
-        }}
-        onClose={() => setShortcutsReferenceOpen(false)}
-      />
+      {shortcutsReferenceOpen ? (
+        <Suspense fallback={null}>
+          <KeyboardShortcutsModal
+            open={shortcutsReferenceOpen}
+            keyboardShortcuts={ws.prefs.keyboardShortcuts}
+            onResetAll={() => {
+              ws.setPrefs((curr) => ({ ...curr, keyboardShortcuts: {} }))
+              ws.notify(translate(uiLocale, 'settings.extra.shortcutsResetToast'))
+            }}
+            onOpenSettingsKeyboard={() => {
+              setShortcutsReferenceOpen(false)
+              setSettingsRequestedTab((prev) => ({ tab: 'shortcuts', nonce: (prev?.nonce ?? 0) + 1 }))
+              ws.setSettingsOpen(true)
+            }}
+            onOpenUserGuide={() => {
+              setShortcutsReferenceOpen(false)
+              setUserGuideTopic('shortcuts')
+              setUserGuideOpen(true)
+            }}
+            onClose={() => setShortcutsReferenceOpen(false)}
+          />
+        </Suspense>
+      ) : null}
 
-      <UserGuideModal
-        open={userGuideOpen}
-        initialTopic={userGuideTopic}
-        threeDEnabled={ws.threeDEnabled}
-        onOpenShortcutsReference={() => {
-          setUserGuideOpen(false)
-          setShortcutsReferenceOpen(true)
-        }}
-        onClose={() => setUserGuideOpen(false)}
-      />
+      {userGuideOpen ? (
+        <Suspense fallback={null}>
+          <UserGuideModal
+            open={userGuideOpen}
+            initialTopic={userGuideTopic}
+            threeDEnabled={ws.threeDEnabled}
+            onOpenShortcutsReference={() => {
+              setUserGuideOpen(false)
+              setShortcutsReferenceOpen(true)
+            }}
+            onClose={() => setUserGuideOpen(false)}
+          />
+        </Suspense>
+      ) : null}
 
-      <SettingsModal
-        open={ws.settingsOpen}
-        prefs={profilePrefs}
-        activeProfileId={ws.activeProfileId}
-        customIcons={ws.customIcons}
-        customUiFont={ws.customUiFont}
-        downloadedThemes={ws.downloadedThemes}
-        hasPersistedClipboard={hasPersistedClipboard}
-        storageBackend={storageBackend}
-        timelapseStats={timelapseStats}
-        driveConnectionState={driveConnectionState}
-        driveConnectionReason={driveConnectionReason}
-        driveNeedsAuth={driveNeedsAuth}
-        driveUserEmail={driveUserEmail}
-        driveSyncStatus={driveSyncStatus}
-        driveSigningIn={driveSigningIn}
-        modules={{
-          gestureOpen: ws.visiblePanels.gesture,
-          paletteOpen: ws.visiblePanels.palette,
-          layersOpen: ws.visiblePanels.timeline,
-        }}
-        onUpdatePrefs={(patch) =>
-          ws.setPrefs((curr) => patchWorkspaceProfileInPrefs(curr, ws.activeProfileId, patch))
-        }
-        onUpdateCustomIcons={ws.setCustomIcons}
-        onUpdateCustomUiFont={ws.setCustomUiFont}
-        onUpdateDownloadedThemes={ws.setDownloadedThemes}
-        onToggleModule={(key, value) => {
-          if (key === 'gestureOpen') ws.setPanelVisible('gesture', value)
-          else if (key === 'paletteOpen') ws.setPanelVisible('palette', value)
-          else if (key === 'layersOpen') ws.setPanelVisible('timeline', value)
-        }}
-        onSignInDrive={() => void handleSignInDrive()}
-        onReconnectDrive={() => void handleReconnectDrive()}
-        onSwitchDriveAccount={() => void handleReconnectDrive({ switchAccount: true })}
-        onSignOutDrive={() => void handleSignOutDrive()}
-        onSyncDriveNow={() => void handleSyncDriveNow()}
-        onClearPersistedClipboard={clearSavedClipboard}
-        onClearTimelapseStorage={handleClearAllTimelapse}
-        onResetLayout={() => {
-          ws.resetActiveProfileLayout()
-          ws.setNoUiMode(false)
-          ws.setResetTick((t) => t + 1)
-          fitView()
-          ws.notify(translate(uiLocale, 'msg.workspaceReset'))
-        }}
-        onCaptureStateChange={setShortcutCaptureActive}
-        onNotify={ws.notify}
-        onOpenShortcutsReference={() => {
-          ws.setSettingsOpen(false)
-          setShortcutsReferenceOpen(true)
-        }}
-        onOpenUserGuide={(topic) => {
-          ws.setSettingsOpen(false)
-          setUserGuideTopic(topic ?? DEFAULT_USER_GUIDE_TOPIC)
-          setUserGuideOpen(true)
-        }}
-        requestedTab={settingsRequestedTab}
-        onClose={() => ws.setSettingsOpen(false)}
-      />
+      {ws.settingsOpen ? (
+        <Suspense fallback={null}>
+          <SettingsModal
+            open={ws.settingsOpen}
+            prefs={profilePrefs}
+            activeProfileId={ws.activeProfileId}
+            customIcons={ws.customIcons}
+            customUiFont={ws.customUiFont}
+            downloadedThemes={ws.downloadedThemes}
+            hasPersistedClipboard={hasPersistedClipboard}
+            storageBackend={storageBackend}
+            timelapseStats={timelapseStats}
+            driveConnectionState={driveConnectionState}
+            driveConnectionReason={driveConnectionReason}
+            driveNeedsAuth={driveNeedsAuth}
+            driveUserEmail={driveUserEmail}
+            driveSyncStatus={driveSyncStatus}
+            driveSigningIn={driveSigningIn}
+            modules={{
+              gestureOpen: ws.visiblePanels.gesture,
+              paletteOpen: ws.visiblePanels.palette,
+              layersOpen: ws.visiblePanels.timeline,
+            }}
+            onUpdatePrefs={(patch) =>
+              ws.setPrefs((curr) => patchWorkspaceProfileInPrefs(curr, ws.activeProfileId, patch))
+            }
+            onUpdateCustomIcons={ws.setCustomIcons}
+            onUpdateCustomUiFont={ws.setCustomUiFont}
+            onUpdateDownloadedThemes={ws.setDownloadedThemes}
+            onToggleModule={(key, value) => {
+              if (key === 'gestureOpen') ws.setPanelVisible('gesture', value)
+              else if (key === 'paletteOpen') ws.setPanelVisible('palette', value)
+              else if (key === 'layersOpen') ws.setPanelVisible('timeline', value)
+            }}
+            onSignInDrive={() => void handleSignInDrive()}
+            onReconnectDrive={() => void handleReconnectDrive()}
+            onSwitchDriveAccount={() => void handleReconnectDrive({ switchAccount: true })}
+            onSignOutDrive={() => void handleSignOutDrive()}
+            onSyncDriveNow={() => void handleSyncDriveNow()}
+            onClearPersistedClipboard={clearSavedClipboard}
+            onClearTimelapseStorage={handleClearAllTimelapse}
+            onResetLayout={() => {
+              ws.resetActiveProfileLayout()
+              ws.setNoUiMode(false)
+              ws.setResetTick((t) => t + 1)
+              fitView()
+              ws.notify(translate(uiLocale, 'msg.workspaceReset'))
+            }}
+            onCaptureStateChange={setShortcutCaptureActive}
+            onNotify={ws.notify}
+            onOpenShortcutsReference={() => {
+              ws.setSettingsOpen(false)
+              setShortcutsReferenceOpen(true)
+            }}
+            onOpenUserGuide={(topic) => {
+              ws.setSettingsOpen(false)
+              setUserGuideTopic(topic ?? DEFAULT_USER_GUIDE_TOPIC)
+              setUserGuideOpen(true)
+            }}
+            requestedTab={settingsRequestedTab}
+            onClose={() => ws.setSettingsOpen(false)}
+          />
+        </Suspense>
+      ) : null}
       <OfflineIndicator />
     </div>
     </IconPackProvider>

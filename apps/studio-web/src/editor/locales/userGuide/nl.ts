@@ -174,7 +174,7 @@ export const USER_GUIDE_NL: UserGuideLocalizedContent = {
       tip: 'Gebruik Komma (,) en Punt (.) om stap voor stap door frames te bladeren onder Onion Skin en druk op P om de animatie direct te controleren.',
     },
     {
-      heading: 'Tileset Workspace & Tilemap Workspace',
+      heading: 'Tileset-werkruimte & Tilemap-werkruimte',
       location: 'Modusschakelaar bovenste balk (2D → Tileset / Tilemap) · Tijdlijnpaneel (Tilemap-lagen)',
       body: 'Snijd of teken tilesheets met botsingsvakken, tags, animaties en 4-zijde-terreinregels in Tileset Workspace, stel chunked kaarten met meerdere lagen samen in Tilemap Workspace en exporteer naar PNG, Tiled .tmj/.tsx of Game-Ready ZIP.',
       items: [

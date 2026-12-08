@@ -1,4 +1,6 @@
 import {
+  lazy,
+  Suspense,
   useEffect,
   useMemo,
   useRef,
@@ -107,10 +109,17 @@ import { SymmetryPanel } from '../FloatingPanels'
 import { ColorPickerModal } from '../ColorPickerModal'
 import { closeActiveColorFields, onAnyColorFieldOpen } from '../StudioColorField'
 import { GalleryOverlay } from '../GalleryOverlay'
-import { ExportModal } from '../ExportModal'
+import type { ExportModal as ExportModalType } from '../ExportModal'
 import { isThreeDEnabled } from '../../config/featureFlags'
 import { normalizeProject3DSettings } from '../../three/settings'
-import { AdditionalToolsModal, type AdditionalToolTab } from '../AdditionalToolsModal'
+import type { AdditionalToolTab } from '../AdditionalToolsModal'
+
+const ExportModal = lazy(() =>
+  import('../ExportModal').then((mod) => ({ default: mod.ExportModal })),
+) as unknown as typeof ExportModalType
+const AdditionalToolsModal = lazy(() =>
+  import('../AdditionalToolsModal').then((mod) => ({ default: mod.AdditionalToolsModal })),
+)
 import {
   CanvasResizeDialog,
   GuideLinesGridsDialog,
@@ -142,7 +151,7 @@ import type {
   SyncStatusState,
 } from '../../storage/storageContracts'
 
-type ExportModalComponentProps = ComponentProps<typeof ExportModal>
+type ExportModalComponentProps = ComponentProps<typeof ExportModalType>
 
 export function computeHistogramBinsForLayer(
   levelsOpen: boolean,
@@ -372,6 +381,7 @@ export interface SecondaryToolsModalStackProps {
   readonly handleExportTimelapseVideo?: ExportModalComponentProps['onExportTimelapseVideo']
   readonly handleExportProjectJson: ExportModalComponentProps['onExportProjectJson']
   readonly handleExportProjectPackage?: () => void
+  readonly handleExportGameReadyZip?: () => Promise<void> | void
   readonly handleExportPxtl: () => Promise<void> | void
   readonly timelapseStats?: TimelapseStorageStats
   readonly handleClearAllTimelapse?: () => void
@@ -551,6 +561,7 @@ export function SecondaryToolsModalStack({
   handleExportTimelapseVideo,
   handleExportProjectJson,
   handleExportProjectPackage,
+  handleExportGameReadyZip,
   handleExportPxtl,
   timelapseStats,
   handleClearAllTimelapse,
@@ -581,6 +592,14 @@ export function SecondaryToolsModalStack({
 }: SecondaryToolsModalStackProps) {
   const activeLayer = documentModel.layers[snapshot.activeLayerId]
   const joystickRevertRef = useRef<(() => void) | null>(null)
+  const [additionalToolsMounted, setAdditionalToolsMounted] = useState(
+    () => openAdditionalTools.length > 0,
+  )
+  useEffect(() => {
+    if (openAdditionalTools.length > 0) {
+      setAdditionalToolsMounted(true)
+    }
+  }, [openAdditionalTools.length])
   const tilesetOrg = useMemo(
     () => resolveTilesetOrganization(documentModel, activeLayer?.id),
     [documentModel, activeLayer?.id],
@@ -769,45 +788,54 @@ export function SecondaryToolsModalStack({
         {...(onSyncDriveNow !== undefined ? { onSyncDriveNow } : {})}
       />
 
-      <ExportModal
-        open={exportModalOpen}
-        docTitle={documentModel.meta.title}
-        docWidth={width}
-        docHeight={height}
-        frameCount={documentModel.frames.length}
-        selection={selection}
-        onClose={() => setExportModalOpen(false)}
-        onExportPng={(opts) => void handleExportScaledPng(opts)}
-        onExportSpriteSheet={(opts) => void handleExportSpriteSheet(opts)}
-        onExportGif={handleExportGif}
-        {...(handleExportTimelapseVideo !== undefined
-          ? { onExportTimelapseVideo: handleExportTimelapseVideo }
-          : {})}
-        onExportProjectJson={handleExportProjectJson}
-        {...(handleExportProjectPackage !== undefined
-          ? { onExportManifest: handleExportProjectPackage }
-          : {})}
-        onExportPxtl={handleExportPxtl}
-        timelapseFrameCount={timelapseStats?.byProjectId[documentModel.id]?.frameCount ?? 0}
-        timelapseByteLength={timelapseStats?.byProjectId[documentModel.id]?.byteLength ?? 0}
-        onImportPxtlBytes={handleImportPxtlBytes}
-        onImportProjectJson={handleImportProjectJson}
-        onExportPx={handleExportPx}
-        onExportAseprite={handleExportAseprite}
-        onExportPsd={handleExportPsd}
-        {...(isThreeDEnabled()
-          ? { threeDSettings: normalizeProject3DSettings(documentModel.threeD) }
-          : {})}
-        {...(volumetricSummary !== null ? { volumetricSummary } : {})}
-        {...(isThreeDEnabled() && handleExportGlb !== undefined
-          ? { onExportGlb: handleExportGlb }
-          : {})}
-        onExportActiveLayerPng={() => void handleExportActiveLayerPng()}
-        onImportPxBytes={handleImportPxBytes}
-        onImportSpriteSheet={handleImportSpriteSheet}
-      />
+      {exportModalOpen ? (
+        <Suspense fallback={null}>
+          <ExportModal
+            open={exportModalOpen}
+            docTitle={documentModel.meta.title}
+            docWidth={width}
+            docHeight={height}
+            frameCount={documentModel.frames.length}
+            selection={selection}
+            onClose={() => setExportModalOpen(false)}
+            onExportPng={(opts) => void handleExportScaledPng(opts)}
+            onExportSpriteSheet={(opts) => void handleExportSpriteSheet(opts)}
+            onExportGif={handleExportGif}
+            {...(handleExportTimelapseVideo !== undefined
+              ? { onExportTimelapseVideo: handleExportTimelapseVideo }
+              : {})}
+            onExportProjectJson={handleExportProjectJson}
+            {...(handleExportProjectPackage !== undefined
+              ? { onExportManifest: handleExportProjectPackage }
+              : {})}
+            {...(handleExportGameReadyZip !== undefined
+              ? { onExportGameReadyZip: handleExportGameReadyZip }
+              : {})}
+            onExportPxtl={handleExportPxtl}
+            timelapseFrameCount={timelapseStats?.byProjectId[documentModel.id]?.frameCount ?? 0}
+            timelapseByteLength={timelapseStats?.byProjectId[documentModel.id]?.byteLength ?? 0}
+            onImportPxtlBytes={handleImportPxtlBytes}
+            onImportProjectJson={handleImportProjectJson}
+            onExportPx={handleExportPx}
+            onExportAseprite={handleExportAseprite}
+            onExportPsd={handleExportPsd}
+            {...(isThreeDEnabled()
+              ? { threeDSettings: normalizeProject3DSettings(documentModel.threeD) }
+              : {})}
+            {...(volumetricSummary !== null ? { volumetricSummary } : {})}
+            {...(isThreeDEnabled() && handleExportGlb !== undefined
+              ? { onExportGlb: handleExportGlb }
+              : {})}
+            onExportActiveLayerPng={() => void handleExportActiveLayerPng()}
+            onImportPxBytes={handleImportPxBytes}
+            onImportSpriteSheet={handleImportSpriteSheet}
+          />
+        </Suspense>
+      ) : null}
 
-      <AdditionalToolsModal
+      {additionalToolsMounted ? (
+        <Suspense fallback={null}>
+          <AdditionalToolsModal
         activeColor={activeColor}
         secondaryColor={previousColor}
         paletteColors={documentModel.palette.colors}
@@ -1042,6 +1070,8 @@ export function SecondaryToolsModalStack({
           setAnimationSpeedMultiplier(1)
         }}
       />
+        </Suspense>
+      ) : null}
 
       <CanvasResizeDialog
         open={resizeDialogOpen}

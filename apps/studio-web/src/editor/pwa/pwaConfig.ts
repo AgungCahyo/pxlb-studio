@@ -19,7 +19,7 @@ export const STUDIO_PWA_OPTIONS: Partial<VitePWAOptions> = {
     skipWaiting: true,
     clientsClaim: true,
     navigateFallback: '/index.html',
-    navigateFallbackDenylist: [/^\/api\//],
+    navigateFallbackDenylist: [/^\/api\//, /^\/__/, /^\/_aistudio/],
     runtimeCaching: [
       {
         urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
@@ -52,8 +52,6 @@ export const STUDIO_PWA_OPTIONS: Partial<VitePWAOptions> = {
     ],
   },
   devOptions: {
-    enabled: true,
-    type: 'module',
-    navigateFallback: 'index.html',
+    enabled: false,
   },
 }

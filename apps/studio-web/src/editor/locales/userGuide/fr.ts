@@ -174,7 +174,7 @@ export const USER_GUIDE_FR: UserGuideLocalizedContent = {
       tip: 'Utilisez Virgule (,) et Point (.) pour parcourir image par image sous pelure d’oignon, puis P pour vérifier le rythme réel.',
     },
     {
-      heading: 'Tileset Workspace & Tilemap Workspace',
+      heading: 'Espaces Tileset & Tilemap',
       location: 'Sélecteur de mode supérieur (2D → Tileset / Tilemap) · Panneau Timeline (calques Tilemap)',
       body: 'Découpez ou peignez des planches de tuiles avec collisions, étiquettes, animations et règles de terrain 4 bords dans Tileset Workspace, composez des cartes multi-calques par blocs dans Tilemap Workspace et exportez en PNG, Tiled .tmj/.tsx ou pack Game-Ready ZIP.',
       items: [

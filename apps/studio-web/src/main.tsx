@@ -6,14 +6,23 @@ import { StudioErrorBoundary } from './editor/components/StudioErrorBoundary'
 import './styles.css'
 
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
-  registerSW({
-    immediate: true,
-    onRegisteredSW(_swUrl, registration) {
-      if (registration) {
-        registration.update().catch(() => undefined)
-      }
-    },
-  })
+  if (import.meta.env.PROD) {
+    registerSW({
+      immediate: true,
+      onRegisteredSW(_swUrl, registration) {
+        if (registration) {
+          registration.update().catch(() => undefined)
+        }
+      },
+    })
+  } else {
+    navigator.serviceWorker
+      .getRegistrations()
+      .then((registrations) =>
+        Promise.all(registrations.map((registration) => registration.unregister())),
+      )
+      .catch(() => undefined)
+  }
 }
 
 const container = document.getElementById('root')

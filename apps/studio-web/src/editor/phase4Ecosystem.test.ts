@@ -153,7 +153,11 @@ describe('Phase 4.2: offline PWA shell configuration and manifest compliance', (
     expect(STUDIO_PWA_OPTIONS.workbox?.skipWaiting).toBe(true)
     expect(STUDIO_PWA_OPTIONS.workbox?.clientsClaim).toBe(true)
     expect(STUDIO_PWA_OPTIONS.workbox?.navigateFallback).toBe('/index.html')
-    expect(STUDIO_PWA_OPTIONS.workbox?.navigateFallbackDenylist).toEqual([/^\/api\//])
+    expect(STUDIO_PWA_OPTIONS.workbox?.navigateFallbackDenylist).toEqual([
+      /^\/api\//,
+      /^\/__/,
+      /^\/_aistudio/,
+    ])
 
     const runtimePatterns = (STUDIO_PWA_OPTIONS.workbox?.runtimeCaching ?? []).map((entry) =>
       String(entry.urlPattern),

@@ -118,7 +118,7 @@ describe('UIW-LOC-002 userGuide', () => {
     expect(filterUserGuideTopics('onion skinning', tEn, 'en').map((t) => t.id)).toContain('timeline')
     expect(filterUserGuideTopics('RotSprite', tEn, 'en').map((t) => t.id)).toContain('tools')
     expect(filterUserGuideTopics('Bayer 4×4', tEn, 'en').map((t) => t.id)).toContain('tools')
-    expect(filterUserGuideTopics('Multi-Level Bevel', tEn, 'en').map((t) => t.id)).toContain('workflows3d')
+    expect(filterUserGuideTopics('Visual Hull', tEn, 'en').map((t) => t.id)).toContain('workflows3d')
     expect(filterUserGuideTopics('support@pxlb.fun', tEn, 'en').map((t) => t.id)).toContain('themes')
     expect(filterUserGuideTopics('theme.json', tEn, 'en').map((t) => t.id)).toContain('themes')
     expect(filterUserGuideTopics('no-such-topic-xyz', tEn, 'en')).toHaveLength(0)
@@ -135,10 +135,10 @@ describe('UIW-LOC-002 userGuide', () => {
       ['de', 'Zwiebelschalen', 'timeline'],
       ['es', 'Papel cebolla', 'timeline'],
       ['fr', 'Pelure d’oignon', 'timeline'],
-      ['it', 'Smusso Multi-Livello', 'workflows3d'],
+      ['it', 'Sei Facce', 'workflows3d'],
       ['nl', 'Linkshandige werkruimte', 'gestures'],
       ['pl', 'Arkusze duszków', 'export'],
-      ['pt', 'Chanfro Multi-Nível', 'workflows3d'],
+      ['pt', 'Seis Faces', 'workflows3d'],
     ]
 
     for (const [localeId, query, expectedTopicId] of localizedQueries) {
