@@ -5,10 +5,9 @@ import { usePopoverDismiss } from '../usePopoverDismiss'
 
 function editorLabel(
   view: WorkspaceViewMode,
-  t: (id: 'hud.view.mode2d' | 'hud.view.mode3d' | 'hud.view.modeTileset' | 'hud.view.modeTilemap') => string,
+  t: (id: 'hud.view.mode2d' | 'hud.view.mode3d' | 'hud.view.modeTilemap') => string,
 ): string {
-  if (view === 'tileset') return t('hud.view.modeTileset')
-  if (view === 'tilemap') return t('hud.view.modeTilemap')
+  if (view === 'tileset' || view === 'tilemap') return t('hud.view.modeTilemap')
   if (view === '3d') return '3D'
   return '2D'
 }
@@ -40,6 +39,8 @@ export function EditorModeSwitch({
     setOpen(false)
   }
 
+  const isTilemapActive = activeView === 'tilemap' || activeView === 'tileset'
+
   const familyItems = (
     <>
       <button
@@ -56,20 +57,9 @@ export function EditorModeSwitch({
       <button
         type="button"
         role="menuitem"
-        className={`mini-button view-mode-btn ${activeView === 'tileset' ? 'active' : ''}`}
-        data-testid="view-mode-tileset"
-        aria-pressed={activeView === 'tileset'}
-        title={t('hud.view.titleTileset')}
-        onClick={() => choose('tileset')}
-      >
-        {t('hud.view.modeTileset')}
-      </button>
-      <button
-        type="button"
-        role="menuitem"
-        className={`mini-button view-mode-btn ${activeView === 'tilemap' ? 'active' : ''}`}
+        className={`mini-button view-mode-btn ${isTilemapActive ? 'active' : ''}`}
         data-testid="view-mode-tilemap"
-        aria-pressed={activeView === 'tilemap'}
+        aria-pressed={isTilemapActive}
         title={t('hud.view.titleTilemap')}
         onClick={() => choose('tilemap')}
       >

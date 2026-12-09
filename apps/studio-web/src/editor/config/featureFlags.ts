@@ -117,7 +117,7 @@ export function resolveAllowedWorkspaceView(
   threeDEnabled: boolean = isThreeDEnabled(),
 ): WorkspaceViewMode {
   if (requestedView === 'tileset' || requestedView === 'tilemap') {
-    return requestedView
+    return 'tilemap'
   }
   if (!threeDEnabled) {
     return '2d'

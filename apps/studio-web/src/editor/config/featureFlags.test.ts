@@ -86,12 +86,12 @@ describe('NEXT_PUBLIC_PXLB_3D_ENABLED feature flag', () => {
     expect(resolveAllowedWorkspaceView('3d', false)).toBe('2d')
     expect(resolveAllowedWorkspaceView('split', false)).toBe('2d')
     expect(resolveAllowedWorkspaceView('2d', false)).toBe('2d')
-    expect(resolveAllowedWorkspaceView('tileset', false)).toBe('tileset')
+    expect(resolveAllowedWorkspaceView('tileset', false)).toBe('tilemap')
     expect(resolveAllowedWorkspaceView('tilemap', false)).toBe('tilemap')
 
     expect(resolveAllowedWorkspaceView('3d', true)).toBe('3d')
     expect(resolveAllowedWorkspaceView('split', true)).toBe('3d')
-    expect(resolveAllowedWorkspaceView('tileset', true)).toBe('tileset')
+    expect(resolveAllowedWorkspaceView('tileset', true)).toBe('tilemap')
     expect(resolveAllowedWorkspaceView('tilemap', true)).toBe('tilemap')
 
     expect(resolveAllowedWorkspaceProfileId('3d', false)).toBe('2d')

@@ -113,11 +113,6 @@ import { usePointerAndGestureController } from './editor/interaction/usePointerA
 import { canRedo, canUndo } from './editor/history'
 import { TopHudBar } from './editor/components/workspace/TopHudBar'
 import { WorkspacePanelsPopover } from './editor/components/workspace/WorkspacePanelsPopover'
-const TilesetWorkspace = lazy(() =>
-  import('./editor/components/workspace/TilesetWorkspace').then((mod) => ({
-    default: mod.TilesetWorkspace,
-  })),
-)
 const TilemapWorkspace = lazy(() =>
   import('./editor/components/workspace/TilemapWorkspace').then((mod) => ({
     default: mod.TilemapWorkspace,
@@ -363,20 +358,13 @@ export default function App() {
   const isPixelTo3DActive = ws.threeDEnabled && ws.activeView === '3d'
   const isVolumetric = isPixelTo3DActive && hasVolumetricData
   const isTilesetOrTilemapView = ws.activeView === 'tileset' || ws.activeView === 'tilemap'
-  const [seenTileEditors, setSeenTileEditors] = useState(() => ({
-    tileset: ws.activeView === 'tileset',
-    tilemap: ws.activeView === 'tilemap',
-  }))
+  const [seenTilemapEditor, setSeenTilemapEditor] = useState(() => isTilesetOrTilemapView)
   useEffect(() => {
-    if (ws.activeView !== 'tileset' && ws.activeView !== 'tilemap') return
-    const view = ws.activeView
-    setSeenTileEditors((curr) => (curr[view] ? curr : { ...curr, [view]: true }))
-  }, [ws.activeView])
+    if (isTilesetOrTilemapView) {
+      setSeenTilemapEditor(true)
+    }
+  }, [isTilesetOrTilemapView])
   const compactTilePanes = workspaceMode.isMobileWorkspace || workspaceMode.isTabletWorkspace
-  const [tileWorkspaceSelection, setTileWorkspaceSelection] = useState<{
-    readonly tilesetId: Id | null
-    readonly tileId: Id | null
-  }>({ tilesetId: null, tileId: null })
   const commitTileWorkspaceDocument = useCallback(
     (nextDoc: ProjectDocument, label: string) => {
       commitDocument({ ...historyRef.current.present, document: nextDoc }, label)
@@ -1078,15 +1066,12 @@ export default function App() {
     surfaceHeight,
     commitSurfaceDocument,
     setTilesetOpen: ws.setTilesetOpen,
-    afterConvertToTilemap: ({ tilesetId }) => {
+    afterConvertToTilemap: () => {
       // Keep classic convert on Sprite 2D + Tile Brush Palette (not Tileset/Tilemap editors).
       ws.setActiveView('2d')
       ws.setTileToolMode('tile-brush')
       ws.selectTool('brush')
       ws.setMoreToolsOpen(false)
-      if (tilesetId !== undefined) {
-        setTileWorkspaceSelection({ tilesetId, tileId: null })
-      }
     },
     notify: ws.notify,
     setStatus: ws.setStatus,
@@ -3416,45 +3401,17 @@ export default function App() {
           </Suspense>
         ) : null}
 
-        {seenTileEditors.tileset ? (
-          <div className={ws.activeView === 'tileset' ? 'tile-editor-slot' : 'tile-editor-slot is-dormant'}>
+        {seenTilemapEditor ? (
+          <div className={isTilesetOrTilemapView ? 'tile-editor-slot' : 'tile-editor-slot is-dormant'}>
             <Suspense fallback={null}>
-              <TilesetWorkspace
+              <TilemapWorkspace
                 documentModel={documentModel}
                 activeLayerId={snapshot.activeLayerId}
                 checkerLight={ws.prefs.theme === 'pixquare-classic'}
                 isMobileWorkspace={compactTilePanes}
-                suspended={ws.activeView !== 'tileset'}
-                initialTilesetId={tileWorkspaceSelection.tilesetId}
+                suspended={!isTilesetOrTilemapView}
                 onCommitDocument={commitTileWorkspaceDocument}
                 onNotify={ws.notify}
-                onPaintInTilemap={(tilesetId, tileId) => {
-                  setTileWorkspaceSelection({ tilesetId, tileId: tileId ?? null })
-                  ws.setActiveView('tilemap')
-                }}
-              />
-            </Suspense>
-          </div>
-        ) : null}
-
-        {seenTileEditors.tilemap ? (
-          <div className={ws.activeView === 'tilemap' ? 'tile-editor-slot' : 'tile-editor-slot is-dormant'}>
-            <Suspense fallback={null}>
-              <TilemapWorkspace
-                documentModel={documentModel}
-                checkerLight={ws.prefs.theme === 'pixquare-classic'}
-                isMobileWorkspace={compactTilePanes}
-                suspended={ws.activeView !== 'tilemap'}
-                preferredTilesetId={tileWorkspaceSelection.tilesetId}
-                preferredTileId={tileWorkspaceSelection.tileId}
-                onCommitDocument={commitTileWorkspaceDocument}
-                onNotify={ws.notify}
-                onOpenTilesetEditor={(tilesetId) => {
-                  if (tilesetId) {
-                    setTileWorkspaceSelection((curr) => ({ ...curr, tilesetId }))
-                  }
-                  ws.setActiveView('tileset')
-                }}
               />
             </Suspense>
           </div>

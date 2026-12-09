@@ -3,11 +3,12 @@ import { fitContentView } from '../src/editor/canvas/canvasZoom'
 import { encodeRgbaPngBytes } from '../src/editor/formats'
 import { clickPixel, openEditor } from './helpers'
 
-async function openEditorMode(page: import('@playwright/test').Page, testId: string) {
-  const target = page.getByTestId(testId)
+async function openTilemapWorkspace(page: import('@playwright/test').Page) {
+  const target = page.getByTestId('view-mode-tilemap')
   if (!(await target.isVisible())) {
     await page.getByTestId('editor-mode-trigger').click()
   }
+  await expect(page.getByTestId('view-mode-tileset')).toHaveCount(0)
   await target.click()
 }
 
@@ -82,28 +83,37 @@ async function cellClientPoint(
   }
 }
 
-test.describe('Tileset & Tilemap dedicated workspaces', () => {
-  test('full spritesheet slicing, metadata, multi-layer tilemap painting, transforms, export, and reload persistence', async ({
+test.describe('Unified Tileset & Tilemap compact workspace', () => {
+  test('cohesive desktop & mobile workspace: palette slicing, inspector, resize/collapse, painting, undo/redo, export, and persistence', async ({
     page,
   }) => {
     const errors: string[] = []
     page.on('pageerror', (err) => errors.push(err.message))
 
     await openEditor(page)
-    // Paint a pixel in 2D first to verify capture-from-2D + isolation
+    // Paint a pixel in Classic 2D first to verify capture-from-2D + isolation
     await clickPixel(page, 4, 4)
 
-    // Switch to Tileset Editor
-    await openEditorMode(page, 'view-mode-tileset')
-    await expect(page.getByTestId('ts-ws-root')).toBeVisible()
+    // Switch to the single unified Tilemap workspace (no separate Tileset tab)
+    await openTilemapWorkspace(page)
+    await expect(page.getByTestId('tm-ws-root')).toBeVisible()
+    await expect(page.getByTestId('tm-ws-left')).toBeVisible()
+    await expect(page.getByTestId('tm-ws-center')).toBeVisible()
+    await expect(page.getByTestId('tm-ws-canvas')).toBeVisible()
     await expect(page.getByTestId('editor-canvas')).toBeHidden()
     await expect(page.getByTestId('tile-ws-top-actions')).toBeVisible()
 
-    // Capture from 2D canvas
-    await page.getByTestId('ts-ws-from-2d-btn').click()
+    // Empty palette CTA captures 2D canvas directly into reusable tiles
+    await page.getByTestId('tm-ws-empty-from-2d-btn').click()
+    await expect(page.getByTestId('tm-ws-tileset-select')).toBeVisible()
+    await expect(page.getByTestId('tm-ws-tile-grid').locator('.tile-ws-thumb-card')).toHaveCount(4)
+
+    // Open contextual Spritesheet Slicer Drawer while Map remains in workspace
+    await page.getByTestId('tm-ws-open-slicer-btn').click()
+    await expect(page.getByTestId('tm-ws-slicer-panel')).toBeVisible()
     await expect(page.getByTestId('ts-ws-set-item-0')).toBeVisible()
 
-    // Import 32x32 4-tile spritesheet PNG
+    // Import 32x32 4-tile spritesheet PNG -> live palette updates immediately
     const sheetPng = makeFourTile32x32Png()
     await page.getByTestId('ts-ws-upload-input').setInputFiles({
       name: 'terrain-sheet.png',
@@ -111,46 +121,62 @@ test.describe('Tileset & Tilemap dedicated workspaces', () => {
       buffer: sheetPng,
     })
 
-    // 4 tiles should be sliced at 16x16
-    await expect(page.getByTestId('ts-ws-tile-grid').locator('.tile-ws-thumb-card')).toHaveCount(4)
+    // 4 tiles sliced at 16x16 in both slicer preview and attached palette
+    await expect(page.getByTestId('tm-ws-tile-grid').locator('.tile-ws-thumb-card')).toHaveCount(4)
 
-    // Switch preset to 32x32 -> 1 tile, then back to 16x16 -> 4 tiles
+    // Switch slicing preset to 32x32 -> 1 tile, then back to 16x16 -> 4 tiles
     await page.getByTestId('ts-ws-preset-32').click()
-    await expect(page.getByTestId('ts-ws-tile-grid').locator('.tile-ws-thumb-card')).toHaveCount(1)
+    await expect(page.getByTestId('tm-ws-tile-grid').locator('.tile-ws-thumb-card')).toHaveCount(1)
     await page.getByTestId('ts-ws-preset-16').click()
-    await expect(page.getByTestId('ts-ws-tile-grid').locator('.tile-ws-thumb-card')).toHaveCount(4)
+    await expect(page.getByTestId('tm-ws-tile-grid').locator('.tile-ws-thumb-card')).toHaveCount(4)
 
-    // Edit metadata on first tile
-    await page.getByTestId('ts-ws-tile-card-0').click()
-    await page.getByTestId('ts-ws-tile-name-input').fill('lava_tile')
-    await page.getByTestId('ts-ws-tile-collision-select').selectOption('full')
-    await page.getByTestId('ts-ws-tile-tags-input').fill('solid, hazard')
-    await page.getByTestId('ts-ws-save-props-btn').click()
-    await expect(page.getByTestId('ts-ws-tile-card-0')).toContainText('lava_tile')
-
-    // Export Tileset PNG + JSON downloads
+    // Export Tileset PNG + JSON from contextual slicer
     const tsDownloads: string[] = []
     page.on('download', (dl) => tsDownloads.push(dl.suggestedFilename()))
     await page.getByTestId('ts-ws-export-btn').click()
     await expect.poll(() => tsDownloads.length).toBeGreaterThanOrEqual(2)
 
-    // Click Paint in Tilemap CTA
-    await page.getByTestId('ts-ws-paint-tilemap-btn').click()
-    await expect(page.getByTestId('tm-ws-root')).toBeVisible()
-    await expect(page.getByTestId('tm-ws-canvas')).toBeVisible()
+    await page.screenshot({ path: 'apps/studio-web/test-results/verify-desktop-slicer.png' })
 
-    // Fit map so cell coordinates are deterministic
-    await page.getByTestId('tm-ws-fit').click()
+    // Close Slicer drawer
+    await page.getByTestId('tm-ws-slicer-close').click()
+    await expect(page.getByTestId('tm-ws-slicer-panel')).toHaveCount(0)
 
-    // Select red tile (index 0) and paint cells (1,1) -> (3,1)
+    // Drag palette resizer wider and verify palette width changes without losing selection
+    const resizerBox = await page.getByTestId('tm-ws-palette-resizer').boundingBox()
+    expect(resizerBox).toBeTruthy()
+    await page.mouse.move(resizerBox!.x + resizerBox!.width / 2, resizerBox!.y + 80)
+    await page.mouse.down()
+    await page.mouse.move(resizerBox!.x + 80, resizerBox!.y + 80, { steps: 4 })
+    await page.mouse.up()
+    const widenedBox = await page.getByTestId('tm-ws-left').boundingBox()
+    expect(widenedBox!.width).toBeGreaterThan(290)
+
+    // Select red tile (0) and open contextual Tile Properties Popover right beside palette
     await page.getByTestId('tm-ws-tile-0').click()
+    await page.getByTestId('tm-ws-edit-tile-btn').click()
+    await expect(page.getByTestId('tm-ws-tile-props-panel')).toBeVisible()
+    await page.getByTestId('ts-ws-tile-name-input').fill('lava_tile')
+    await page.getByTestId('ts-ws-tile-collision-select').selectOption('full')
+    await page.getByTestId('ts-ws-tile-tags-input').fill('solid, hazard')
+    await page.getByTestId('ts-ws-save-props-btn').click()
+    await expect(page.getByTestId('tm-ws-tile-0')).toContainText('lava_tile')
+
+    await page.screenshot({ path: 'apps/studio-web/test-results/verify-desktop-props.png' })
+
+    await page.getByTestId('tm-ws-tile-props-close').click()
+    await expect(page.getByTestId('tm-ws-tile-props-panel')).toHaveCount(0)
+    // Active tile selection is preserved across inspector close
+    await expect(page.getByTestId('tm-ws-tile-0')).toHaveAttribute('aria-pressed', 'true')
+
+    // Fit map so cell coordinates are deterministic, then paint immediately from attached palette
+    await page.getByTestId('tm-ws-fit').click()
     const p1 = await cellClientPoint(page, 1, 1)
     const p3 = await cellClientPoint(page, 3, 1)
     await page.mouse.move(p1.x, p1.y)
     await page.mouse.down()
     await page.mouse.move(p3.x, p3.y, { steps: 6 })
     await page.mouse.up()
-
     await expect.poll(async () => (await readCanvasCenterRgb(page, 2, 1))[0]).toBeGreaterThan(200)
 
     // Erase cell (2,1)
@@ -167,7 +193,7 @@ test.describe('Tileset & Tilemap dedicated workspaces', () => {
     await page.getByTestId('tile-ws-redo').click()
     await expect.poll(async () => (await readCanvasCenterRgb(page, 2, 1))[0]).toBeLessThan(80)
 
-    // Add second layer, paint green tile (index 1) with Rect Fill at (4,2)-(5,3), toggle visibility
+    // Clicking green tile (1) reactivates Brush cleanly & paints with Flip+Rot on Layer 2
     await page.getByTestId('tm-ws-add-layer').click()
     await expect(page.getByTestId('tm-ws-layer-list').locator('.tile-ws-layer-row')).toHaveCount(2)
     await page.getByTestId('tm-ws-tile-1').click()
@@ -195,6 +221,24 @@ test.describe('Tileset & Tilemap dedicated workspaces', () => {
     await page.mouse.click(pasteTarget.x, pasteTarget.y)
     await expect.poll(async () => (await readCanvasCenterRgb(page, 9, 3))[1]).toBeGreaterThan(150)
 
+    // Capture full cohesive Desktop screenshot
+    await page.getByTestId('tm-ws-clear-sel-btn').click()
+    await page.screenshot({ path: 'apps/studio-web/test-results/verify-desktop.png' })
+
+    // Collapse Palette & Layers rail to verify slim collapsed mode + expanded map canvas
+    await page.getByTestId('tm-ws-palette-collapse-btn').click()
+    await expect.poll(async () => (await page.getByTestId('tm-ws-left').boundingBox())?.width ?? 999).toBeLessThanOrEqual(48)
+    await page.screenshot({ path: 'apps/studio-web/test-results/verify-desktop-collapsed.png' })
+    await page.getByTestId('tm-ws-palette-collapse-btn').click()
+    await expect.poll(async () => (await page.getByTestId('tm-ws-left').boundingBox())?.width ?? 0).toBeGreaterThan(200)
+    await expect(page.getByTestId('tm-ws-tile-1')).toHaveAttribute('aria-pressed', 'true')
+
+    // Toggle right Layers inspector off and back on
+    await page.getByTestId('tm-ws-layers-toggle-btn').click()
+    await expect(page.getByTestId('tm-ws-right')).toHaveCount(0)
+    await page.getByTestId('tm-ws-layers-toggle-btn').click()
+    await expect(page.getByTestId('tm-ws-right')).toBeVisible()
+
     // Export Tilemap PNG + JSON
     await page.getByTestId('tm-ws-export-png-btn').click()
     await page.getByTestId('tm-ws-export-json-btn').click()
@@ -202,46 +246,75 @@ test.describe('Tileset & Tilemap dedicated workspaces', () => {
       .poll(() => tsDownloads.some((f) => f.endsWith('.png')) && tsDownloads.some((f) => f.endsWith('-tilemap.json')))
       .toBe(true)
 
-    // Save project to IndexedDB Gallery before reload so autosave/recovery stays clean
+    // Save project to IndexedDB Gallery and reload to confirm Tileset + Tilemap persisted cleanly
     await page.getByTestId('save-project').click()
     await expect(page.locator('.toast-banner')).toBeVisible()
 
-    // Reload page and confirm Tileset + Tilemap persisted cleanly
     await page.reload()
-    await openEditorMode(page, 'view-mode-tilemap')
+    await openTilemapWorkspace(page)
     await expect(page.getByTestId('tm-ws-root')).toBeVisible()
     await expect(page.getByTestId('tm-ws-layer-list').locator('.tile-ws-layer-row')).toHaveCount(2)
     await page.getByTestId('tm-ws-fit').click()
     await expect.poll(async () => (await readCanvasCenterRgb(page, 9, 3))[1]).toBeGreaterThan(150)
+    await expect(page.getByTestId('tm-ws-tile-0')).toContainText('lava_tile')
 
-    await openEditorMode(page, 'view-mode-tileset')
-    await page.getByTestId('ts-ws-set-item-1').click()
-    await expect(page.getByTestId('ts-ws-tile-card-0')).toContainText('lava_tile')
-    await openEditorMode(page, 'view-mode-tilemap')
-    await expect(page.getByTestId('tm-ws-root')).toBeVisible()
-
-    // Mobile responsive sanity check
+    // Mobile 390x844 responsive layout: persistent collapsible bottom sheet + interactive map above
     await page.setViewportSize({ width: 390, height: 844 })
-    await expect(page.getByTestId('tm-ws-tab-palette')).toBeVisible()
-    await page.getByTestId('tm-ws-tab-palette').click()
-    await expect(page.getByTestId('tm-ws-left')).toBeVisible()
-    await page.getByTestId('tm-ws-tab-layers').click()
+    const sheet = page.getByTestId('tm-ws-mobile-sheet')
+    await expect(sheet).toBeVisible()
+    await expect(page.getByTestId('tm-ws-canvas')).toBeVisible()
+    await expect(page.getByTestId('tm-ws-tile-grid')).toBeVisible()
+
+    // Check touch targets & zero horizontal overflow while mobile bottom sheet is expanded
+    const mobileMetrics = await page.evaluate(() => {
+      const tile0 = document.querySelector('[data-testid="tm-ws-tile-0"]') as HTMLElement
+      const toggle = document.querySelector('[data-testid="tm-ws-sheet-toggle"]') as HTMLElement
+      const canvas = document.querySelector('[data-testid="tm-ws-canvas"]') as HTMLElement
+      return {
+        overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        tileHeight: tile0.getBoundingClientRect().height,
+        toggleHeight: toggle.getBoundingClientRect().height,
+        canvasHeight: canvas.getBoundingClientRect().height,
+      }
+    })
+    expect(mobileMetrics.overflow).toBeLessThanOrEqual(1)
+    expect(mobileMetrics.tileHeight).toBeGreaterThanOrEqual(43.5)
+    expect(mobileMetrics.toggleHeight).toBeGreaterThanOrEqual(43.5)
+    expect(mobileMetrics.canvasHeight).toBeGreaterThan(280)
+
+    await page.screenshot({ path: 'apps/studio-web/test-results/verify-mobile-expanded.png' })
+
+    // Select blue tile (2) in mobile bottom sheet and paint directly on map canvas above!
+    await page.getByTestId('tm-ws-tile-2').click()
+    await page.getByTestId('tm-ws-fit').click()
+    const mobilePaintPt = await cellClientPoint(page, 6, 6)
+    await page.mouse.click(mobilePaintPt.x, mobilePaintPt.y)
+    await expect.poll(async () => (await readCanvasCenterRgb(page, 6, 6))[2]).toBeGreaterThan(200)
+
+    // Collapse mobile bottom sheet -> full-height map viewport
+    await page.getByTestId('tm-ws-sheet-toggle').click()
+    await expect(page.getByTestId('tm-ws-tile-grid')).toHaveCount(0)
+    await expect(page.getByTestId('tm-ws-canvas')).toBeVisible()
+    await page.screenshot({ path: 'apps/studio-web/test-results/verify-mobile-collapsed.png' })
+
+    // Open mobile Layers drawer & close cleanly
+    await page.getByTestId('tm-ws-mobile-layers-btn').click()
     await expect(page.getByTestId('tm-ws-right')).toBeVisible()
-    const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 2)
-    expect(overflow).toBe(false)
+    await page.getByTestId('tm-ws-layers-close').click()
+    await expect(page.getByTestId('tm-ws-right')).toHaveCount(0)
 
     expect(errors).toEqual([])
   })
 
-  test('phase 3 terrain 4-edge rules, second-terrain refusal, and animated tile playback clock', async ({
+  test('phase 3 terrain 4-edge rules, second-terrain refusal, and animated tile playback clock in unified workspace', async ({
     page,
   }) => {
     const errors: string[] = []
     page.on('pageerror', (err) => errors.push(err.message))
 
     await openEditor(page)
-    await openEditorMode(page, 'view-mode-tileset')
-    await expect(page.getByTestId('ts-ws-root')).toBeVisible()
+    await openTilemapWorkspace(page)
+    await expect(page.getByTestId('tm-ws-root')).toBeVisible()
 
     // Import 4-tile sheet: tile 0 = red, tile 1 = green, tile 2 = blue, tile 3 = amber
     const sheetPng = makeFourTile32x32Png()
@@ -250,16 +323,20 @@ test.describe('Tileset & Tilemap dedicated workspaces', () => {
       mimeType: 'image/png',
       buffer: sheetPng,
     })
-    await expect(page.getByTestId('ts-ws-tile-grid').locator('.tile-ws-thumb-card')).toHaveCount(4)
+    await expect(page.getByTestId('tm-ws-tile-grid').locator('.tile-ws-thumb-card')).toHaveCount(4)
+
+    // Open contextual Tile Properties Inspector
+    await page.getByTestId('tm-ws-tile-0').click()
+    await page.getByTestId('tm-ws-edit-tile-btn').click()
+    await expect(page.getByTestId('tm-ws-tile-props-panel')).toBeVisible()
 
     // Tile 0: isolated red terrain (no connections) named 'Grass'
-    await page.getByTestId('ts-ws-tile-card-0').click()
     await page.getByTestId('ts-ws-terrain-enable').check()
     await page.getByTestId('ts-ws-terrain-name').fill('Grass')
     await page.getByTestId('ts-ws-save-props-btn').click()
 
     // Tile 1: East connection (Green) under 'Grass'
-    await page.getByTestId('ts-ws-tile-card-1').click()
+    await page.getByTestId('tm-ws-tile-1').click()
     await page.getByTestId('ts-ws-terrain-enable').check()
     // Trying a second terrain name 'Lava' is refused explicitly in UI
     await page.getByTestId('ts-ws-terrain-name').fill('Lava')
@@ -272,15 +349,15 @@ test.describe('Tileset & Tilemap dedicated workspaces', () => {
     await page.getByTestId('ts-ws-save-props-btn').click()
     await expect(page.getByTestId('ts-ws-terrain-error')).toBeHidden()
 
-    // Tile 2: West connection (Blue) under 'Grass', plus 2-frame animation (Blue 50ms -> Amber 200ms)
-    await page.getByTestId('ts-ws-tile-card-2').click()
+    // Tile 2: West connection (Blue) under 'Grass', plus 2-frame animation (Blue 40ms -> Amber 400ms)
+    await page.getByTestId('tm-ws-tile-2').click()
     await page.getByTestId('ts-ws-terrain-enable').check()
     await page.getByTestId('ts-ws-terrain-name').fill('Grass')
     await page.getByTestId('ts-ws-terrain-w').click()
     await page.getByTestId('ts-ws-anim-add').click()
     await page.getByTestId('ts-ws-anim-add').click()
-    const tile2Opt = await page.getByTestId('ts-ws-tile-card-2').getAttribute('data-tile-id')
-    const tile3Opt = await page.getByTestId('ts-ws-tile-card-3').getAttribute('data-tile-id')
+    const tile2Opt = await page.getByTestId('tm-ws-tile-2').getAttribute('data-tile-id')
+    const tile3Opt = await page.getByTestId('tm-ws-tile-3').getAttribute('data-tile-id')
     expect(tile2Opt).toBeTruthy()
     expect(tile3Opt).toBeTruthy()
     await page.getByTestId('ts-ws-anim-tile-0').selectOption(tile2Opt!)
@@ -289,9 +366,7 @@ test.describe('Tileset & Tilemap dedicated workspaces', () => {
     await page.getByTestId('ts-ws-anim-dur-1').fill('400')
     await page.getByTestId('ts-ws-save-props-btn').click()
 
-    // Go to Tilemap workspace and fit viewport
-    await page.getByTestId('ts-ws-paint-tilemap-btn').click()
-    await expect(page.getByTestId('tm-ws-root')).toBeVisible()
+    await page.getByTestId('tm-ws-tile-props-close').click()
     await page.getByTestId('tm-ws-fit').click()
 
     // Paint with Terrain Brush at (2,2) -> isolated red (r > 200)
@@ -306,12 +381,14 @@ test.describe('Tileset & Tilemap dedicated workspaces', () => {
     await expect.poll(async () => (await readCanvasCenterRgb(page, 2, 2))[1]).toBeGreaterThan(160)
     await expect.poll(async () => (await readCanvasCenterRgb(page, 3, 2))[2]).toBeGreaterThan(200)
 
-    // Toggle animated tiles clock -> (3,2) advances from Blue (tile 2) to Amber (tile 3, r > 220, g > 140)
+    // Toggle animated tiles clock -> (3,2) advances from Blue (tile 2) to Amber (tile 3, r > 210, g > 130)
     await page.getByTestId('tm-ws-anim-play').click()
-    await expect.poll(async () => {
-      const rgb = await readCanvasCenterRgb(page, 3, 2)
-      return rgb[0]! > 210 && rgb[1]! > 130
-    }).toBe(true)
+    await expect
+      .poll(async () => {
+        const rgb = await readCanvasCenterRgb(page, 3, 2)
+        return rgb[0]! > 210 && rgb[1]! > 130
+      })
+      .toBe(true)
 
     expect(errors).toEqual([])
   })
