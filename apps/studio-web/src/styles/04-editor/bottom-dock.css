@@ -240,6 +240,22 @@
   grid-column: 1 / -1;
 }
 
+.workspace.timeline-expanded-width:not(.side-docks-hidden):not(.timeline-row-top-row) .bottom-dock > :not(.layers-panel) {
+  grid-row: 1;
+}
+
+.workspace.timeline-expanded-width:not(.side-docks-hidden):not(.timeline-row-top-row) .layers-panel:not(.dock-side) {
+  grid-row: 2;
+}
+
+.workspace.timeline-expanded-width.timeline-row-top-row .layers-panel:not(.dock-side) {
+  grid-row: 1;
+}
+
+.workspace.timeline-expanded-width.timeline-row-top-row .bottom-dock > :not(.layers-panel) {
+  grid-row: 2;
+}
+
 .workspace.timeline-expanded-width .layers-panel:not(.dock-side) .timeline-matrix {
   grid-template-columns: minmax(220px, 320px) minmax(240px, 1fr);
 }

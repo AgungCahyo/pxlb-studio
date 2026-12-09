@@ -209,10 +209,18 @@ test.describe('Panel interaction regression suite', () => {
     await page.getByTestId('dock-height-handle').dblclick()
     const tabletHit = await page.evaluate(() => {
       const l = document.querySelector('[data-testid="layers-panel"]')!.getBoundingClientRect()
-      const above = document.elementFromPoint(l.x + 80, l.y - 12)
-      return above?.className ?? ''
+      const g = document.querySelector('[data-testid="gesture-pad"]')!.getBoundingClientRect()
+      const aboveLayers = document.elementFromPoint(l.x + 80, l.y - 12)
+      const aboveRow1 = document.elementFromPoint(g.x + 80, g.y - 12)
+      return {
+        aboveLayersClass: aboveLayers?.className ?? '',
+        aboveLayersIsGesture: aboveLayers?.closest('[data-testid="gesture-pad"]') !== null,
+        aboveRow1Class: aboveRow1?.className ?? '',
+      }
     })
-    expect(tabletHit).toContain('viewport')
+    expect(tabletHit.aboveLayersClass).not.toContain('dock-height-handle')
+    expect(tabletHit.aboveLayersIsGesture || tabletHit.aboveLayersClass.includes('viewport')).toBe(true)
+    expect(tabletHit.aboveRow1Class).toContain('viewport')
 
     await page.getByTestId('toggle-layers').click()
     await expect(page.getByTestId('layer-row-0')).toBeHidden()

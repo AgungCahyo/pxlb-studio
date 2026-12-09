@@ -585,18 +585,7 @@ export function ThreeCanvasViewport({
 
     requestRender()
 
-    const hasPaintedVolumetricFace = Boolean(
-    volumetricData &&
-      VOLUMETRIC_FACE_IDS.some(
-        (id) =>
-          countPaintedPixelsInBuffer(
-            volumetricData.faces[id].buffer,
-            volumetricData.reconstruction.alphaThreshold,
-          ) > 0,
-      ),
-  )
-
-  return () => {
+    return () => {
       if (rafIdRef.current !== null) {
         window.cancelAnimationFrame(rafIdRef.current)
         rafIdRef.current = null
@@ -935,6 +924,17 @@ export function ThreeCanvasViewport({
       { commit: true, label: `${t('three.finishLabel')}: ${t(`three.finish.${finish}`)}` },
     )
   }
+
+  const hasPaintedVolumetricFace = Boolean(
+    volumetricData &&
+      VOLUMETRIC_FACE_IDS.some(
+        (id) =>
+          countPaintedPixelsInBuffer(
+            volumetricData.faces[id].buffer,
+            volumetricData.reconstruction.alphaThreshold,
+          ) > 0,
+      ),
+  )
 
   return (
     <section
