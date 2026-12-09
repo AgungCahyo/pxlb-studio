@@ -56,7 +56,9 @@ import {
   copyTilemapSelection,
   createTilesetFromClassic2D,
   createTilesetFromRgbaSource,
+  createTilesetsFromRgbaSources,
   deleteTilemapSelection,
+  type RgbaTilesetImportInput,
   exportTilemapPngBytes,
   floodFillTilemapLayer,
   moveTilemapSelection,
@@ -424,43 +426,88 @@ export function TilemapWorkspace({
   }, [])
 
   const handleImportFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0]
+    const selectedFiles = Array.from(event.target.files ?? [])
     event.target.value = ''
-    if (!file) return
-    try {
-      const { rgba, width, height } = await decodeTilesetImageFileToRgba(file)
-      const baseName = file.name.replace(/\.[^.]+$/, '') || 'Spritesheet'
-      const defaultW = resolvedTileset?.slicing?.tileWidth ?? 16
-      const defaultH = resolvedTileset?.slicing?.tileHeight ?? 16
-      const result = createTilesetFromRgbaSource(documentModel, {
-        name: baseName,
-        sourceName: file.name,
-        rgba,
-        width,
-        height,
-        slicing: {
-          tileWidth: defaultW,
-          tileHeight: defaultH,
-          offsetX: 0,
-          offsetY: 0,
-          spacingX: 0,
-          spacingY: 0,
-          skipEmpty: true,
-        },
-        transparentColor: resolvedTileset?.transparentColor ?? null,
-      })
-      const nextDoc = withMaterializedTilemap(result.document, result.tileset.id)
-      onCommitDocument(nextDoc, `Import tileset ${baseName}`)
-      setSelectedTilesetId(result.tileset.id)
-      const count = result.tileset.definitions?.length ?? 0
-      if (result.tileset.definitions?.[0]) {
-        setSelectedTileIds([result.tileset.definitions[0].id])
-      }
-      if (activeTool === 'eraser' || activeTool === 'pan' || activeTool === 'eyedropper') {
-        setActiveTool('brush')
-      }
-      onNotify(t('tsw.toast.importedSheet', { name: result.tileset.name, count }))
-    } catch {
+    if (selectedFiles.length === 0) return
+
+    const files =
+      selectedFiles.length > 1
+        ? [...selectedFiles].sort((a, b) =>
+            a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }),
+          )
+        : selectedFiles
+
+    const settled = await Promise.allSettled(
+      files.map(async (file): Promise<RgbaTilesetImportInput> => {
+        const { rgba, width, height } = await decodeTilesetImageFileToRgba(file)
+        const baseName = file.name.replace(/\.[^.]+$/, '') || 'Spritesheet'
+        return {
+          name: baseName,
+          sourceName: file.name,
+          rgba,
+          width,
+          height,
+        }
+      }),
+    )
+
+    const entries: RgbaTilesetImportInput[] = []
+    let failedCount = 0
+    for (const outcome of settled) {
+      if (outcome.status === 'fulfilled') entries.push(outcome.value)
+      else failedCount += 1
+    }
+
+    if (entries.length === 0) {
+      onNotify(t('tsw.toast.importFailed'))
+      return
+    }
+
+    const defaultW = resolvedTileset?.slicing?.tileWidth ?? 16
+    const defaultH = resolvedTileset?.slicing?.tileHeight ?? 16
+    const result = createTilesetsFromRgbaSources(documentModel, entries, {
+      slicing: {
+        tileWidth: defaultW,
+        tileHeight: defaultH,
+        offsetX: 0,
+        offsetY: 0,
+        spacingX: 0,
+        spacingY: 0,
+        skipEmpty: true,
+      },
+      transparentColor: resolvedTileset?.transparentColor ?? null,
+    })
+
+    const firstTs = result.tilesets[0]
+    if (!firstTs) {
+      onNotify(t('tsw.toast.importFailed'))
+      return
+    }
+
+    const nextDoc = withMaterializedTilemap(result.document, firstTs.id)
+    const historyLabel =
+      result.tilesets.length === 1
+        ? `Import tileset ${firstTs.name}`
+        : `Import ${result.tilesets.length} tilesets`
+    onCommitDocument(nextDoc, historyLabel)
+    setSelectedTilesetId(firstTs.id)
+    if (firstTs.definitions?.[0]) {
+      setSelectedTileIds([firstTs.definitions[0].id])
+    }
+    if (activeTool === 'eraser' || activeTool === 'pan' || activeTool === 'eyedropper') {
+      setActiveTool('brush')
+    }
+    if (result.tilesets.length === 1) {
+      onNotify(t('tsw.toast.importedSheet', { name: firstTs.name, count: result.totalTiles }))
+    } else {
+      onNotify(
+        t('tsw.toast.importedMultipleSheets', {
+          sets: result.tilesets.length,
+          count: result.totalTiles,
+        }),
+      )
+    }
+    if (failedCount > 0) {
       onNotify(t('tsw.toast.importFailed'))
     }
   }
@@ -1913,6 +1960,7 @@ export function TilemapWorkspace({
       <input
         ref={uploadInputRef}
         type="file"
+        multiple
         accept="image/*"
         className="sr-only"
         data-testid="ts-ws-upload-input"

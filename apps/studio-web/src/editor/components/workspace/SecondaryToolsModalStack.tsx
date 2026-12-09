@@ -90,9 +90,11 @@ import {
   exportTilesetPxtsBlob,
   extractUniqueTilesFromWorking,
   importIndividualTileRgbasToDocument,
+  importMultipleTilesetsFromPxtsBytes,
   importTilesetFromPxtsBytes,
   importTilesetFromRgba,
   insertTilesetGapInDocument,
+  mergeMultipleTilesetsFromPxtsBytes,
   mergeTilesetFromPxtsBytes,
   mergeTilesetsInDocument,
   removeTilesetGapInDocument,
@@ -1699,6 +1701,22 @@ export function SecondaryToolsModalStack({
                 name: res.tilesetName,
                 count: res.addedCount,
               })
+            } else if (request.kind === 'pxts-batch') {
+              const res = importMultipleTilesetsFromPxtsBytes(
+                current.document,
+                targetLayerId,
+                request.files,
+                {
+                  replaceExisting: request.replaceExisting,
+                  skipDuplicates: request.skipDuplicates,
+                },
+              )
+              nextDoc = res.document
+              addedCount = res.addedCount
+              toastLabel = translateActive('msg.importedTilesetName', {
+                name: res.tilesetNames.join(', '),
+                count: res.addedCount,
+              })
             } else if (request.kind === 'sheet') {
               const res = importTilesetFromRgba(
                 current.document,
@@ -1781,18 +1799,36 @@ export function SecondaryToolsModalStack({
                     skipDuplicates: request.skipDuplicates,
                     skipEmpty: request.skipEmpty,
                   })
-                : mergeTilesetsInDocument(
-                    current.document,
-                    targetLayerId,
-                    {
-                      ...(request.layerId !== undefined ? { layerId: request.layerId } : {}),
-                      ...(request.tilesetId !== undefined ? { tilesetId: request.tilesetId } : {}),
-                    },
-                    {
-                      skipDuplicates: request.skipDuplicates,
-                      skipEmpty: request.skipEmpty,
-                    },
-                  )
+                : request.kind === 'pxts-batch'
+                  ? (() => {
+                      const batch = mergeMultipleTilesetsFromPxtsBytes(
+                        current.document,
+                        targetLayerId,
+                        request.files,
+                        {
+                          skipDuplicates: request.skipDuplicates,
+                          skipEmpty: request.skipEmpty,
+                        },
+                      )
+                      return {
+                        document: batch.document,
+                        addedCount: batch.addedCount,
+                        sourceName: batch.sourceNames.join(', '),
+                        targetName: batch.targetName,
+                      }
+                    })()
+                  : mergeTilesetsInDocument(
+                      current.document,
+                      targetLayerId,
+                      {
+                        ...(request.layerId !== undefined ? { layerId: request.layerId } : {}),
+                        ...(request.tilesetId !== undefined ? { tilesetId: request.tilesetId } : {}),
+                      },
+                      {
+                        skipDuplicates: request.skipDuplicates,
+                        skipEmpty: request.skipEmpty,
+                      },
+                    )
 
             if (res.addedCount > 0) {
               const label = translateActive('msg.mergedTilesetCount', {

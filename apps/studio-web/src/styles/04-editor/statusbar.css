@@ -1,0 +1,121 @@
+/* =========================================
+   STATUSBAR & ZOOM POPOVER
+   ========================================= */
+.hidden-input {
+  display: none;
+}
+
+.statusbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  border-top: 0;
+  background: transparent;
+  color: color-mix(in srgb, var(--text) 72%, var(--muted));
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 10px;
+  pointer-events: none;
+}
+
+.theme-pixquare-classic .statusbar {
+  color: var(--text);
+}
+
+.statusbar > span:not(.status-message):not(.status-quiet),
+.statusbar > button {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.statusbar > button {
+  pointer-events: auto;
+}
+
+.statusbar > span {
+  text-shadow: 0 1px 2px rgb(0 0 0 / 45%);
+}
+
+.theme-pixquare-classic .statusbar > span {
+  text-shadow: 0 1px 0 rgb(255 255 255 / 45%);
+}
+
+.statusbar > span:not(.status-message) + span:not(.status-message) {
+  padding-left: 4px;
+  border-left: 0;
+}
+
+.left-handed .statusbar {
+  flex-direction: row-reverse;
+}
+
+.left-handed .statusbar > span:not(.status-message) + span:not(.status-message) {
+  padding-left: 0;
+  border-left: 0;
+  padding-right: 4px;
+  border-right: 0;
+}
+
+.zoom-pill-btn {
+  min-height: 19px;
+  padding: 0 7px;
+  font-size: 10px;
+  line-height: 1;
+  border: 1px solid color-mix(in srgb, var(--border) 90%, transparent);
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--panel-raised) 90%, transparent);
+  box-shadow:
+    inset 1px 1px 0 var(--bevel-hi),
+    inset -1px -1px 0 var(--bevel-lo),
+    0 2px 6px rgb(0 0 0 / 28%);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.zoom-pill-btn:hover {
+  filter: brightness(1.12);
+  border-color: var(--accent);
+}
+
+.zoom-pill-btn:active {
+  box-shadow: inset -1px -1px 0 var(--bevel-hi), inset 1px 1px 0 var(--bevel-lo);
+}
+
+.zoom-popover {
+  position: fixed;
+  bottom: 30px;
+  left: 220px;
+  display: flex;
+  flex-wrap: wrap;
+  max-width: calc(100vw - 16px);
+  gap: 4px;
+  padding: 6px;
+  z-index: 30;
+}
+
+.zoom-popover button {
+  min-height: 24px;
+  padding: 0 8px;
+  font-size: 11px;
+}
+
+.status-message {
+  margin-left: auto;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.left-handed .status-message {
+  margin-left: 0;
+  margin-right: auto;
+}
+
+.status-quiet {
+  color: var(--muted);
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

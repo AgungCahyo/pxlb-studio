@@ -1,0 +1,105 @@
+.studio {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) 24px;
+  height: 100%;
+  background:
+    linear-gradient(rgb(255 255 255 / 4%) 1px, transparent 1px) 0 0 / 32px 32px,
+    linear-gradient(90deg, rgb(255 255 255 / 4%) 1px, transparent 1px) 0 0 / 32px 32px,
+    var(--viewport-bg);
+  color: var(--text);
+}
+
+.theme-pixquare-classic .studio {
+  background:
+    linear-gradient(rgb(0 0 0 / 4%) 1px, transparent 1px) 0 0 / 32px 32px,
+    linear-gradient(90deg, rgb(0 0 0 / 4%) 1px, transparent 1px) 0 0 / 32px 32px,
+    var(--viewport-bg);
+}
+
+.workspace {
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+  background: transparent;
+  --dock-base-height: 148px;
+  --layers-effective-height: min(var(--dock-height, 148px), calc(100vh - 120px));
+  --dock-effective-height: max(var(--dock-base-height), var(--layers-effective-height));
+  --layers-side-effective-width: min(var(--layers-side-width, 296px), calc(100vw - 140px));
+  --layers-left-offset: 0px;
+  --layers-right-offset: 0px;
+}
+
+.workspace.layers-dock-left:not(.side-docks-collapsed):not(.side-docks-hidden),
+.workspace.layers-dock-right:not(.side-docks-collapsed):not(.side-docks-hidden) {
+  --dock-effective-height: var(--dock-base-height);
+}
+
+.workspace.layers-dock-left.side-docks-collapsed:not(.no-bottom-dock),
+.workspace.layers-dock-right.side-docks-collapsed:not(.no-bottom-dock) {
+  --dock-effective-height: 34px;
+}
+
+.workspace.layers-dock-left:not(.layers-collapsed):not(.timeline-hidden) {
+  --layers-left-offset: calc(var(--layers-side-effective-width) + 6px);
+}
+
+.workspace.layers-dock-right:not(.layers-collapsed):not(.timeline-hidden) {
+  --layers-right-offset: calc(var(--layers-side-effective-width) + 6px);
+}
+
+.workspace.side-docks-collapsed:not(.timeline-hidden) {
+  --dock-effective-height: var(--layers-effective-height);
+}
+
+.workspace.layers-collapsed:not(.no-bottom-dock) {
+  --dock-effective-height: var(--dock-base-height);
+}
+
+.workspace.layers-collapsed.side-docks-collapsed:not(.no-bottom-dock) {
+  --dock-effective-height: 34px;
+}
+
+.workspace.timeline-expanded-width {
+  --expanded-row1-height: 104px;
+  --dock-effective-height: calc(var(--expanded-row1-height) + 6px + var(--layers-effective-height));
+}
+
+.workspace.timeline-expanded-width.dock-resized {
+  --layers-effective-height: min(var(--dock-height, 148px), calc(100vh - 280px));
+}
+
+.workspace.timeline-expanded-width.side-docks-collapsed {
+  --expanded-row1-height: 30px;
+}
+
+.workspace.timeline-expanded-width.layers-collapsed {
+  --dock-effective-height: calc(var(--expanded-row1-height) + 6px + 34px);
+}
+
+.workspace.timeline-expanded-width.layers-collapsed.side-docks-collapsed {
+  --dock-effective-height: calc(30px + 6px + 34px);
+}
+
+.workspace.timeline-hidden:not(.no-bottom-dock) {
+  --dock-effective-height: var(--dock-base-height);
+}
+
+.workspace.timeline-hidden.side-docks-collapsed:not(.no-bottom-dock) {
+  --dock-effective-height: 34px;
+}
+
+.workspace.side-docks-hidden.bottom-dock-only-timeline,
+.workspace.timeline-expanded-width.side-docks-hidden {
+  --expanded-row1-height: 0px;
+  --dock-effective-height: var(--layers-effective-height);
+}
+
+.workspace.side-docks-hidden.bottom-dock-only-timeline.layers-collapsed,
+.workspace.timeline-expanded-width.side-docks-hidden.layers-collapsed {
+  --expanded-row1-height: 0px;
+  --dock-effective-height: 34px;
+}
+
+.workspace.no-bottom-dock {
+  --dock-effective-height: 0px;
+}

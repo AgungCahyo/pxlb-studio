@@ -2292,6 +2292,41 @@ export function importTilesetFromPxtsBytes(
   }
 }
 
+export function importMultipleTilesetsFromPxtsBytes(
+  doc: ProjectDocument,
+  layerId: Id,
+  entries: ReadonlyArray<{ readonly fileName: string; readonly bytes: Uint8Array }>,
+  options: { readonly replaceExisting?: boolean; readonly skipDuplicates?: boolean } = {},
+): {
+  document: ProjectDocument
+  addedCount: number
+  tilesetNames: readonly string[]
+  replaced: boolean
+} {
+  let workingDoc = doc
+  let totalAdded = 0
+  let replacedAny = false
+  const tilesetNames: string[] = []
+
+  entries.forEach((entry, index) => {
+    const res = importTilesetFromPxtsBytes(workingDoc, layerId, entry.bytes, {
+      replaceExisting: index === 0 ? options.replaceExisting : false,
+      ...(options.skipDuplicates !== undefined ? { skipDuplicates: options.skipDuplicates } : {}),
+    })
+    workingDoc = res.document
+    totalAdded += res.addedCount
+    if (res.replaced) replacedAny = true
+    tilesetNames.push(res.tilesetName || entry.fileName)
+  })
+
+  return {
+    document: workingDoc,
+    addedCount: totalAdded,
+    tilesetNames,
+    replaced: replacedAny,
+  }
+}
+
 export interface TilesetMergeCandidate {
   readonly key: string
   readonly layerId: Id | null
@@ -2571,6 +2606,38 @@ export function mergeTilesetFromPxtsBytes(
     addedCount: res.addedCount,
     sourceName: pxts.name,
     targetName: ensuredTarget.tileset.name,
+  }
+}
+
+export function mergeMultipleTilesetsFromPxtsBytes(
+  doc: ProjectDocument,
+  targetLayerId: Id,
+  entries: ReadonlyArray<{ readonly fileName: string; readonly bytes: Uint8Array }>,
+  options: MergeTilesetsOptions = {},
+): {
+  document: ProjectDocument
+  addedCount: number
+  sourceNames: readonly string[]
+  targetName: string
+} {
+  let workingDoc = doc
+  let totalAdded = 0
+  const sourceNames: string[] = []
+  let targetName = ''
+
+  for (const entry of entries) {
+    const res = mergeTilesetFromPxtsBytes(workingDoc, targetLayerId, entry.bytes, options)
+    workingDoc = res.document
+    totalAdded += res.addedCount
+    sourceNames.push(res.sourceName || entry.fileName)
+    targetName = res.targetName
+  }
+
+  return {
+    document: workingDoc,
+    addedCount: totalAdded,
+    sourceNames,
+    targetName,
   }
 }
 

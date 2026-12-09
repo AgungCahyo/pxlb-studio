@@ -1,0 +1,1020 @@
+/* =========================================
+   TILESET & TILEMAP DEDICATED WORKSPACES
+   ========================================= */
+.studio:has(.workspace.view-tileset),
+.studio:has(.workspace.view-tilemap) {
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.workspace.view-tileset > .viewport,
+.workspace.view-tilemap > .viewport {
+  display: none;
+}
+
+.tile-ws-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.sr-only {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+
+.tile-ws-shell {
+  position: absolute;
+  inset: 52px 6px 6px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  z-index: 3;
+}
+
+.workspace.workspace-mobile .tile-ws-shell {
+  inset: var(--mobile-top-inset, 56px) 6px 6px 6px;
+}
+
+.tile-ws-stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  gap: 6px;
+}
+
+.tile-ws-pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  padding: 8px;
+  gap: 8px;
+}
+
+.tile-ws-right {
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.tile-ws-left {
+  flex: 0 0 auto;
+  overflow-x: hidden;
+  /* Keep the TILES grid scrolling inside its section instead of ballooning the pane. */
+  overflow-y: hidden;
+}
+
+.tile-ws-left.is-collapsed {
+  width: 42px;
+  padding: 6px 4px;
+  align-items: center;
+}
+
+.tile-ws-collapsed-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+
+.tile-ws-collapsed-rail .mini-button {
+  width: 30px;
+  min-width: 30px;
+  min-height: 30px;
+  padding: 0;
+}
+
+.tile-ws-collapsed-swatch {
+  display: grid;
+  place-items: center;
+  padding: 2px;
+  background: var(--viewport-bg);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.tile-ws-collapsed-swatch:hover {
+  border-color: var(--accent);
+}
+
+.tile-ws-resizer {
+  flex: 0 0 6px;
+  width: 6px;
+  margin: 0 -4px;
+  cursor: col-resize;
+  position: relative;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+}
+
+.tile-ws-resizer::after {
+  content: '';
+  width: 2px;
+  height: 32px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--border) 90%, transparent);
+  transition: background-color 120ms ease, height 120ms ease;
+}
+
+.tile-ws-resizer:hover::after,
+.tile-ws-resizer:active::after {
+  background: var(--accent);
+  height: 52px;
+}
+
+.tile-ws-right {
+  flex: 0 0 256px;
+  width: 256px;
+}
+
+.tile-ws-center {
+  flex: 1 1 auto;
+  padding: 0;
+  gap: 0;
+}
+
+.tile-ws-section {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.tile-ws-section:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.tile-ws-library-section {
+  flex: 1 1 auto;
+  min-height: 96px;
+  overflow: hidden;
+}
+
+.tile-ws-source-section {
+  flex: 0 0 auto;
+  gap: 5px;
+}
+
+.tile-ws-source-section.is-collapsed {
+  padding-bottom: 6px;
+}
+
+.tile-ws-source-section .tile-ws-head {
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.tile-ws-source-section .tile-ws-head .mini-button.tile-ws-source-toggle {
+  flex: 1 1 auto;
+  min-width: 0;
+  justify-content: flex-start;
+  gap: 5px;
+  min-height: 22px;
+  padding: 0 3px;
+  background: transparent;
+  border-color: transparent;
+}
+
+.tile-ws-source-section .tile-ws-head .mini-button.tile-ws-source-toggle:hover {
+  background: var(--panel-raised);
+  border-color: var(--border);
+}
+
+.tile-ws-source-section .tile-ws-btn-row.compact .mini-button {
+  min-height: 22px;
+  min-width: 22px;
+  padding: 0 4px;
+  font-size: 10px;
+}
+
+.tile-ws-palette-source-viewport {
+  flex: 0 0 auto;
+  height: 140px;
+  min-height: 112px;
+  max-height: 180px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+}
+
+.tile-ws-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.tile-ws-head-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tile-ws-head-actions {
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+}
+
+.tile-ws-head-actions .mini-button {
+  min-height: 26px;
+  padding: 0 6px;
+  gap: 4px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.tile-ws-head h3 {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text);
+}
+
+.tile-ws-meta {
+  font-size: 10px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.tile-ws-btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.tile-ws-btn-row.compact {
+  gap: 3px;
+}
+
+.tile-ws-btn-row .button {
+  flex: 1 1 calc(50% - 4px);
+  min-width: 0;
+  min-height: 28px;
+  padding: 0 6px;
+  font-size: 11px;
+  gap: 4px;
+}
+
+.tile-ws-btn-row .button > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tile-ws-pane input[type='text'],
+.tile-ws-pane input[type='number'],
+.tile-ws-pane input[type='search'],
+.tile-ws-pane select,
+.tile-ws-pane textarea,
+.tile-ws-props-popover input[type='text'],
+.tile-ws-props-popover input[type='number'],
+.tile-ws-props-popover select,
+.tile-ws-props-popover textarea,
+.tile-ws-slicer-drawer input[type='text'],
+.tile-ws-slicer-drawer input[type='number'],
+.tile-ws-slicer-drawer select,
+.tile-ws-mobile-sheet input[type='search'],
+.tile-ws-mobile-sheet select {
+  width: 100%;
+  min-width: 0;
+  padding: 4px 7px;
+  background: var(--viewport-bg);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  color: var(--text);
+  font-size: 11px;
+}
+
+.tile-ws-pane input[type='text'],
+.tile-ws-pane input[type='number'],
+.tile-ws-pane input[type='search'],
+.tile-ws-pane select,
+.tile-ws-props-popover input[type='text'],
+.tile-ws-props-popover input[type='number'],
+.tile-ws-props-popover select,
+.tile-ws-slicer-drawer input[type='text'],
+.tile-ws-slicer-drawer input[type='number'],
+.tile-ws-slicer-drawer select,
+.tile-ws-mobile-sheet input[type='search'],
+.tile-ws-mobile-sheet select {
+  min-height: 28px;
+}
+
+.tile-ws-pane textarea,
+.tile-ws-props-popover textarea {
+  resize: vertical;
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 11px;
+}
+
+.tile-ws-rename-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px;
+  align-items: center;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.tile-ws-set-rename {
+  width: 100%;
+  min-width: 0;
+  min-height: 24px !important;
+  padding: 2px 6px !important;
+  font-size: 11px !important;
+  font-weight: 600;
+}
+
+.tile-ws-library-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(40px, 1fr));
+  gap: 4px;
+  align-content: start;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 2px 2px 4px 0;
+}
+
+.tile-ws-thumb-card {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  padding: 2px;
+  background-color: var(--viewport-bg);
+  background-image:
+    linear-gradient(45deg, rgb(255 255 255 / 5%) 25%, transparent 25%),
+    linear-gradient(-45deg, rgb(255 255 255 / 5%) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, rgb(255 255 255 / 5%) 75%),
+    linear-gradient(-45deg, transparent 75%, rgb(255 255 255 / 5%) 75%);
+  background-size: 8px 8px;
+  background-position: 0 0, 0 4px, 4px -4px, -4px 0;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  box-shadow: none;
+  color: var(--text);
+  overflow: hidden;
+}
+
+.tile-ws-thumb-card:active:not(:disabled) {
+  transform: none;
+  box-shadow: none;
+}
+
+.tile-ws-thumb-card:hover {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+}
+
+.tile-ws-thumb-card.active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--viewport-bg));
+}
+
+.tile-ws-thumb-card .tile-thumb-canvas {
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  border: 0;
+  border-radius: 1px;
+}
+
+.tile-thumb-canvas {
+  display: block;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  background: repeating-conic-gradient(
+      color-mix(in srgb, var(--panel-raised) 50%, var(--viewport-bg)) 0% 25%,
+      var(--viewport-bg) 0% 50%
+    )
+    50% / 8px 8px;
+  border: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+  border-radius: 2px;
+}
+
+.tile-ws-thumb-badges {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  z-index: 1;
+  display: flex;
+  gap: 2px;
+  pointer-events: none;
+}
+
+.tile-ws-thumb-badges i {
+  display: block;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+}
+
+.tile-ws-thumb-badges i.is-terrain {
+  background: #34d399;
+}
+
+.tile-ws-thumb-badges i.is-anim {
+  background: #fbbf24;
+}
+
+.tile-ws-thumb-name {
+  width: 100%;
+  font-size: 9px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: center;
+}
+
+/* Keep names in the DOM for a11y/tests, without cluttering the tile swatches. */
+.tile-ws-library-grid .tile-ws-thumb-name {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.tile-ws-active-meta {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.tile-ws-active-name {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tile-ws-canvas-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 5px 8px;
+  background: var(--panel-raised);
+  border-bottom: 1px solid var(--border);
+}
+
+.tile-ws-tool-rail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px;
+}
+
+.tile-ws-tool-rail .mini-button,
+.tile-ws-canvas-bar .mini-button,
+.tile-ws-sel-bar .mini-button {
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0 6px;
+  gap: 4px;
+  font-size: 11px;
+}
+
+.tile-ws-sel-bar {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 6;
+  max-width: calc(100% - 16px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 5px 10px;
+  background: color-mix(in srgb, var(--panel) 94%, var(--accent) 6%);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.36);
+}
+
+.tile-ws-sheet-viewport {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--viewport-bg);
+  touch-action: none;
+}
+
+.tile-ws-source-viewport.has-hover-tile {
+  cursor: pointer;
+}
+
+.tile-ws-source-viewport.is-panning {
+  cursor: grabbing;
+}
+
+.tile-ws-sheet-viewport.tool-pan {
+  cursor: grab;
+}
+
+.tile-ws-sheet-viewport.paste-armed {
+  cursor: crosshair;
+}
+
+.tile-ws-sheet-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+.tile-ws-empty-state,
+.tile-ws-empty-cta {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px;
+  text-align: center;
+}
+
+.tile-ws-empty-state {
+  position: absolute;
+  inset: 0;
+}
+
+.tile-ws-canvas-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  padding: 4px 10px;
+  background: color-mix(in srgb, var(--panel) 90%, transparent);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  font-size: 11px;
+  color: var(--muted);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.tile-ws-presets {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 3px;
+}
+
+.tile-ws-presets .mini-button {
+  min-height: 24px;
+  font-size: 10px;
+}
+
+.tile-ws-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.tile-ws-form-grid label:not(.check-row),
+.tile-ws-props-form label:not(.check-row),
+.tile-ws-scale-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 10px;
+  color: var(--muted);
+  min-width: 0;
+}
+
+.tile-ws-props-form label.check-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--text);
+}
+
+.tile-ws-props-form {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.tile-ws-subblock {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+
+.tile-ws-anim-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tile-ws-anim-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 64px auto;
+  gap: 4px;
+  align-items: center;
+}
+
+.tile-ws-colorkey-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.tile-ws-colorkey-row input[type='color'] {
+  width: 28px;
+  height: 24px;
+  padding: 1px;
+  border: 1px solid var(--border);
+  background: var(--viewport-bg);
+  border-radius: 2px;
+}
+
+.tile-ws-transform-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tile-ws-transform-preview {
+  flex: none;
+  display: grid;
+  place-items: center;
+}
+
+.tile-ws-layer-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.tile-ws-layer-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 5px 6px;
+  background: color-mix(in srgb, var(--panel-raised) 80%, transparent);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+}
+
+.tile-ws-layer-row.active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, var(--panel-raised));
+}
+
+.tile-ws-layer-main {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.tile-ws-layer-select {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 2px 4px;
+  background: transparent;
+  border: 0;
+  color: var(--text);
+  text-align: left;
+  font-size: 11px;
+}
+
+.tile-ws-layer-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+/* Contextual Drawers: Tile Properties Popover & Spritesheet Slicer */
+.tile-ws-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 8px;
+  background: var(--panel-raised);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.tile-ws-drawer-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.tile-ws-props-popover {
+  position: absolute;
+  top: 8px;
+  left: calc(var(--tm-palette-w, 252px) + 12px);
+  width: 280px;
+  max-height: calc(100% - 16px);
+  display: flex;
+  flex-direction: column;
+  z-index: 12;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.48);
+  overflow: hidden;
+}
+
+.tile-ws-props-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px;
+}
+
+.tile-ws-slicer-drawer {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(760px, calc(100% - 20px));
+  height: min(500px, calc(100% - 20px));
+  display: flex;
+  flex-direction: column;
+  z-index: 14;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.56);
+  overflow: hidden;
+}
+
+.tile-ws-slicer-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) 264px;
+  gap: 8px;
+  padding: 8px;
+  overflow: hidden;
+}
+
+.tile-ws-slicer-preview-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.tile-ws-slicer-viewport {
+  min-height: 180px;
+}
+
+.tile-ws-slicer-form-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+  min-height: 0;
+  padding-right: 2px;
+}
+
+.tile-ws-set-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+/* Mobile Bottom Sheet & Overlay Layers Drawer */
+.tile-ws-mobile-sheet {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 4px 6px;
+}
+
+.tile-ws-mobile-sheet.is-open {
+  max-height: min(44vh, 310px);
+}
+
+.tile-ws-mobile-sheet-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 44px;
+}
+
+.tile-ws-sheet-toggle {
+  flex: 1 1 auto;
+  min-width: 0;
+  justify-content: flex-start;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 8px;
+}
+
+.tile-ws-mobile-sheet-title {
+  flex: 1 1 auto;
+  text-align: left;
+  font-size: 12px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tile-ws-mobile-sheet-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.tile-ws-mobile-sheet-controls {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+}
+
+.tile-ws-mobile-subtabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.tile-ws-mobile-filter-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+}
+
+.tile-ws-mobile-source-wrap {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tile-ws-mobile-source-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.tile-ws-mobile-source-viewport {
+  flex: 1 1 auto;
+  min-height: 124px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+}
+
+.tile-ws-mobile-drawer-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgb(0 0 0 / 52%);
+  z-index: 15;
+  display: flex;
+  justify-content: flex-end;
+  align-items: stretch;
+  padding: 6px;
+}
+
+.tile-ws-right.is-mobile-drawer {
+  width: min(340px, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+  z-index: 16;
+}
+
+.tile-ws-shell.is-mobile-layout .tile-ws-stage {
+  flex-direction: column;
+}
+
+.tile-ws-shell.is-mobile-layout .tile-ws-center {
+  flex: 1 1 auto;
+  min-height: 180px;
+}
+
+.tile-ws-shell.is-mobile-layout .tile-ws-tool-rail {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  max-width: 100%;
+  scrollbar-width: none;
+  padding-bottom: 1px;
+}
+
+.tile-ws-shell.is-mobile-layout .tile-ws-canvas-bar > .tile-ws-btn-row.compact {
+  width: 100%;
+  flex-wrap: nowrap;
+  justify-content: space-between;
+}
+
+.tile-ws-shell.is-mobile-layout .tile-ws-canvas-bar .tile-ws-meta {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tile-ws-shell.is-mobile-layout .tile-ws-tool-rail .mini-button,
+.tile-ws-shell.is-mobile-layout .tile-ws-canvas-bar .mini-button,
+.tile-ws-shell.is-mobile-layout .tile-ws-sel-bar .mini-button,
+.tile-ws-shell.is-mobile-layout .tile-ws-mobile-sheet-bar .mini-button,
+.tile-ws-shell.is-mobile-layout .tile-ws-mobile-subtabs .mini-button,
+.tile-ws-shell.is-mobile-layout .tile-ws-mobile-filter-row .mini-button,
+.tile-ws-shell.is-mobile-layout .tile-ws-mobile-source-bar .mini-button,
+.tile-ws-shell.is-mobile-layout .tile-ws-mobile-sheet input[type='search'],
+.tile-ws-shell.is-mobile-layout .tile-ws-mobile-sheet select,
+.tile-ws-shell.is-mobile-layout .tile-ws-btn-row .button {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+.tile-ws-shell.is-mobile-layout .tile-ws-library-grid {
+  grid-template-columns: repeat(auto-fill, minmax(46px, 1fr));
+}
+
+.tile-ws-shell.is-mobile-layout .tile-ws-thumb-card {
+  min-height: 44px;
+}
+
+.tile-ws-shell.is-mobile-layout .tile-ws-props-popover {
+  left: 6px;
+  right: 6px;
+  top: 6px;
+  width: auto;
+  max-height: calc(100% - 12px);
+}
+
+.tile-ws-shell.is-mobile-layout .tile-ws-slicer-drawer {
+  inset: 6px;
+  left: 6px;
+  top: 6px;
+  transform: none;
+  width: auto;
+  height: auto;
+}
+
+.tile-ws-shell.is-mobile-layout .tile-ws-slicer-body {
+  grid-template-columns: 1fr;
+  overflow-y: auto;
+}

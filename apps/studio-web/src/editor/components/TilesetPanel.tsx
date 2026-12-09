@@ -43,6 +43,12 @@ export type TilesetImportRequest =
       readonly skipDuplicates: boolean
     }
   | {
+      readonly kind: 'pxts-batch'
+      readonly files: ReadonlyArray<{ readonly fileName: string; readonly bytes: Uint8Array }>
+      readonly replaceExisting: boolean
+      readonly skipDuplicates: boolean
+    }
+  | {
       readonly kind: 'sheet'
       readonly fileName: string
       readonly rgba: Uint8ClampedArray
@@ -71,6 +77,12 @@ export type TilesetMergeRequest =
       readonly kind: 'pxts'
       readonly fileName: string
       readonly bytes: Uint8Array
+      readonly skipDuplicates: boolean
+      readonly skipEmpty: boolean
+    }
+  | {
+      readonly kind: 'pxts-batch'
+      readonly files: ReadonlyArray<{ readonly fileName: string; readonly bytes: Uint8Array }>
       readonly skipDuplicates: boolean
       readonly skipEmpty: boolean
     }
@@ -1310,36 +1322,90 @@ export function TilesetPanel({
                     }
 
                     if (fileList.length > 1) {
-                      const sortedFiles = [...fileList]
-                        .filter((f) => !/\.pxts$/i.test(f.name) && !/\.zip$/i.test(f.name))
-                        .sort((a, b) =>
-                          a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }),
+                      const sortedAll = [...fileList].sort((a, b) =>
+                        a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }),
+                      )
+                      const pxtsFiles = sortedAll.filter((f) => /\.pxts$/i.test(f.name))
+                      if (pxtsFiles.length > 0 && pxtsFiles.length === sortedAll.length) {
+                        const batchFiles = await Promise.all(
+                          pxtsFiles.map(async (f) => ({
+                            fileName: f.name,
+                            bytes: new Uint8Array(await f.arrayBuffer()),
+                          })),
                         )
-                      if (sortedFiles.length === 0) {
+                        const decodedList = batchFiles.map((f) => ({
+                          fileName: f.fileName,
+                          decoded: decodeTilesetPxtsBytes(f.bytes),
+                        }))
+                        const baseTw = tiles.length === 0 ? decodedList[0]!.decoded.tileWidth : config.tileWidth
+                        const baseTh = tiles.length === 0 ? decodedList[0]!.decoded.tileHeight : config.tileHeight
+                        const mismatch = decodedList.find(
+                          (item) => item.decoded.tileWidth !== baseTw || item.decoded.tileHeight !== baseTh,
+                        )
+                        if (mismatch) {
+                          onNotify?.(
+                            `Tileset size (${mismatch.decoded.tileWidth}×${mismatch.decoded.tileHeight}) in "${mismatch.fileName}" does not match ${baseTw}×${baseTh}`,
+                          )
+                          return
+                        }
+                        onImportTileset({
+                          kind: 'pxts-batch',
+                          files: batchFiles,
+                          replaceExisting: tiles.length === 0,
+                          skipDuplicates: true,
+                        })
+                        return
+                      }
+
+                      const decodedEntries: IndividualTileImageInput[] = []
+                      for (const f of sortedAll) {
+                        if (/\.pxts$/i.test(f.name)) continue
+                        if (/\.zip$/i.test(f.name)) {
+                          const zipBytes = new Uint8Array(await f.arrayBuffer())
+                          const pngEntries = decodeZipArchive(zipBytes)
+                            .filter(
+                              (entry) =>
+                                !entry.name.startsWith('__MACOSX/') &&
+                                !entry.name.split('/').pop()?.startsWith('._') &&
+                                /\.png$/i.test(entry.name),
+                            )
+                            .sort((a, b) =>
+                              a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }),
+                            )
+                          for (const entry of pngEntries) {
+                            const img = decodePngRgbaBytes(entry.data)
+                            decodedEntries.push({
+                              name: entry.name,
+                              width: img.width,
+                              height: img.height,
+                              rgba: img.pixels,
+                            })
+                          }
+                          continue
+                        }
+                        const img = await decodeImageFileToRgba(f)
+                        decodedEntries.push({
+                          name: f.name,
+                          width: img.width,
+                          height: img.height,
+                          rgba: img.pixels,
+                        })
+                      }
+                      if (decodedEntries.length === 0) {
                         onNotify?.(t('tileset.err.noImages'))
                         return
                       }
-                      const decodedEntries: IndividualTileImageInput[] = await Promise.all(
-                        sortedFiles.map(async (f) => {
-                          const img = await decodeImageFileToRgba(f)
-                          return {
-                            name: f.name,
-                            width: img.width,
-                            height: img.height,
-                            rgba: img.pixels,
-                          }
-                        }),
-                      )
                       setImportSkipEmpty(true)
                       setImportSkipDuplicates(true)
                       setImportReplaceExisting(tiles.length === 0)
                       setPendingImport({
                         kind: 'individual',
-                        fileName: t('tileset.importModal.batchSummary', {
-                          count: sortedFiles.length,
-                          dims: `${decodedEntries[0]?.width ?? config.tileWidth}×${decodedEntries[0]?.height ?? config.tileHeight}`,
-                          nonEmpty: decodedEntries.length,
-                        }).split(' · ')[0] ?? `${sortedFiles.length}`,
+                        fileName:
+                          t('tileset.importModal.batchSummary', {
+                            count: decodedEntries.length,
+                            dims: `${decodedEntries[0]?.width ?? config.tileWidth}×${decodedEntries[0]?.height ?? config.tileHeight}`,
+                            nonEmpty: decodedEntries.length,
+                          }).split(' · ')[0] ?? `${decodedEntries.length}`,
                         entries: decodedEntries,
                       })
                       return
@@ -2186,24 +2252,44 @@ export function TilesetPanel({
                       <input
                         ref={mergePxtsInputRef}
                         type="file"
+                        multiple
                         accept=".pxts"
                         className="hidden-input"
                         data-testid="tileset-merge-pxts-input"
                         aria-label={t('tileset.mergeModal.fromPxts')}
                         onChange={(e) => {
-                          const file = e.target.files?.[0]
+                          const files = e.target.files ? Array.from(e.target.files) : []
                           e.target.value = ''
-                          if (!file) return
+                          if (files.length === 0) return
                           void (async () => {
                             try {
-                              const bytes = new Uint8Array(await file.arrayBuffer())
-                              onMergeTileset?.({
-                                kind: 'pxts',
-                                fileName: file.name,
-                                bytes,
-                                skipDuplicates: mergeSkipDuplicates,
-                                skipEmpty: mergeSkipEmpty,
-                              })
+                              if (files.length === 1) {
+                                const file = files[0]!
+                                const bytes = new Uint8Array(await file.arrayBuffer())
+                                onMergeTileset?.({
+                                  kind: 'pxts',
+                                  fileName: file.name,
+                                  bytes,
+                                  skipDuplicates: mergeSkipDuplicates,
+                                  skipEmpty: mergeSkipEmpty,
+                                })
+                              } else {
+                                const sortedFiles = [...files].sort((a, b) =>
+                                  a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }),
+                                )
+                                const loaded = await Promise.all(
+                                  sortedFiles.map(async (file) => ({
+                                    fileName: file.name,
+                                    bytes: new Uint8Array(await file.arrayBuffer()),
+                                  })),
+                                )
+                                onMergeTileset?.({
+                                  kind: 'pxts-batch',
+                                  files: loaded,
+                                  skipDuplicates: mergeSkipDuplicates,
+                                  skipEmpty: mergeSkipEmpty,
+                                })
+                              }
                               setMergeModalOpen(false)
                             } catch (err) {
                               onNotify?.(

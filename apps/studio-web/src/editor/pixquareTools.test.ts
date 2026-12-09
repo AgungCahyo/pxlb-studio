@@ -80,11 +80,13 @@ import {
   floodFillTileGrid,
   floodFillTileGridWithPlacement,
   importIndividualTileRgbasToDocument,
+  importMultipleTilesetsFromPxtsBytes,
   importTilesetFromPxtsBytes,
   importTilesetFromRgba,
   importTilesetFromZipBytes,
   insertTilesetGapInDocument,
   listMergeableTilesetCandidates,
+  mergeMultipleTilesetsFromPxtsBytes,
   mergeTilesetFromPxtsBytes,
   mergeTilesetsInDocument,
   removeTilesetGapInDocument,
@@ -1133,6 +1135,46 @@ describe('Post-FX, Liquify, RotSprite, Drawing Enhancers, Tileset & Extended Exp
     const pxtsMerged = mergeTilesetFromPxtsBytes(merged.document, layerA, pxts8Bytes)
     expect(pxtsMerged.addedCount).toBe(1)
     expect(pxtsMerged.document.tilesets![pxtsMerged.document.layers[layerA]!.tilesetId!]!.tiles.length).toBe(3)
+
+    // 5. Batch .pxts import & batch .pxts merge support multiple .pxts files cleanly
+    let extDoc2 = createEditorDocument(16, 16, 'ExtSource2').document
+    extDoc2 = addLayer(extDoc2, {
+      name: 'ExtTiles2',
+      kind: 'tilemap',
+      tilemapConfig: { tileWidth: 8, tileHeight: 8, wrapEdges: true, syncMatchingTiles: false },
+    })
+    const extLayer2 = extDoc2.rootLayerIds[extDoc2.rootLayerIds.length - 1]!
+    const purple8 = new Uint8ClampedArray(8 * 8 * 4)
+    purple8[0] = 168
+    purple8[1] = 85
+    purple8[2] = 247
+    purple8[3] = 255
+    extDoc2 = importIndividualTileRgbasToDocument(extDoc2, extLayer2, [
+      { name: 'purple.png', width: 8, height: 8, rgba: purple8 },
+    ]).document
+    const pxts8Bytes2 = encodeTilesetPxtsBytes(extDoc2, extLayer2)
+
+    let batchTargetDoc = createEditorDocument(16, 16, 'BatchTarget').document
+    batchTargetDoc = addLayer(batchTargetDoc, {
+      name: 'BatchLayer',
+      kind: 'tilemap',
+      tilemapConfig: { tileWidth: 8, tileHeight: 8, wrapEdges: true, syncMatchingTiles: false },
+    })
+    const batchLayer = batchTargetDoc.rootLayerIds[batchTargetDoc.rootLayerIds.length - 1]!
+    const batchImported = importMultipleTilesetsFromPxtsBytes(batchTargetDoc, batchLayer, [
+      { fileName: 'ext1.pxts', bytes: pxts8Bytes },
+      { fileName: 'ext2.pxts', bytes: pxts8Bytes2 },
+    ])
+    expect(batchImported.addedCount).toBe(2)
+    expect(batchImported.tilesetNames).toHaveLength(2)
+    expect(batchImported.document.tilesets![batchImported.document.layers[batchLayer]!.tilesetId!]!.tiles).toHaveLength(2)
+
+    const batchMerged = mergeMultipleTilesetsFromPxtsBytes(merged.document, layerA, [
+      { fileName: 'ext1.pxts', bytes: pxts8Bytes },
+      { fileName: 'ext2.pxts', bytes: pxts8Bytes2 },
+    ])
+    expect(batchMerged.addedCount).toBe(2)
+    expect(batchMerged.document.tilesets![batchMerged.document.layers[layerA]!.tilesetId!]!.tiles).toHaveLength(4)
   })
 
   it('supports Packed vs Anywhere palette color placement, x gap toggling, drag move/reorder, indexed8 cel remapping, and .px roundtrip (CLR-ORG-002)', () => {

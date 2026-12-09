@@ -1,0 +1,465 @@
+/* =========================================
+   COMPACT WORKSPACE
+   Tablet and narrow windows keep one scrolling tool row.
+   Phones reserve a shorter dock and move corner actions into the status row
+   so the canvas is not covered by a second bottom strip.
+   ========================================= */
+@media (max-width: 1100px) {
+  .document-title {
+    display: none;
+  }
+
+  .toolbox {
+    flex: 1 1 auto;
+    max-width: none;
+  }
+}
+
+@media (max-width: 820px) {
+  .top-hud {
+    height: 44px;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .settings-cluster {
+    flex-shrink: 0;
+  }
+
+  .community-bridge {
+    flex-shrink: 0;
+    flex-wrap: nowrap;
+    gap: 3px;
+    max-width: 44vw;
+  }
+
+  .toolbox {
+    order: 0;
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 0;
+    max-width: none;
+  }
+
+  .slider-rail,
+  .context-rail {
+    top: 54px;
+    max-height: calc(100% - var(--dock-effective-height, 128px) - 62px);
+  }
+
+  .viewport {
+    padding-top: 54px;
+  }
+
+  .layers-panel.dock-side {
+    top: 54px;
+  }
+
+  .studio:not(.left-handed) .workspace.layers-dock-left.layers-collapsed .slider-rail,
+  .studio.left-handed .workspace.layers-dock-right.layers-collapsed .slider-rail,
+  .studio:not(.left-handed) .workspace.layers-dock-right.layers-collapsed .context-rail,
+  .studio.left-handed .workspace.layers-dock-left.layers-collapsed .context-rail {
+    top: 96px;
+  }
+}
+
+@media (max-width: 820px) and (min-height: 541px) {
+  .workspace {
+    --dock-base-height: 128px;
+  }
+
+  .workspace:not(.dock-resized) {
+    --layers-effective-height: 128px;
+  }
+}
+
+@media (max-width: 620px) {
+  .studio {
+    grid-template-rows: minmax(0, 1fr) 40px;
+  }
+
+  .workspace {
+    --dock-base-height: clamp(88px, 14vh, 112px);
+    --layers-effective-height: clamp(128px, 20vh, 160px);
+    --dock-effective-height: calc(10px + var(--dock-base-height) + var(--layers-effective-height));
+  }
+
+  .workspace.layers-dock-left,
+  .workspace.layers-dock-right {
+    --dock-effective-height: calc(8px + var(--dock-base-height));
+  }
+
+  .workspace.layers-dock-left.side-docks-collapsed,
+  .workspace.layers-dock-right.side-docks-collapsed {
+    --dock-effective-height: 42px;
+  }
+
+  .workspace.layers-collapsed:not(.layers-dock-left):not(.layers-dock-right) {
+    --dock-effective-height: calc(44px + var(--dock-base-height));
+  }
+
+  .workspace.side-docks-collapsed:not(.layers-dock-left):not(.layers-dock-right) {
+    --dock-effective-height: calc(44px + var(--layers-effective-height));
+  }
+
+  .workspace.layers-collapsed.side-docks-collapsed {
+    --dock-effective-height: 78px;
+  }
+
+  .workspace.dock-resized:not(.layers-dock-left):not(.layers-dock-right) {
+    --layers-effective-height: min(var(--dock-height, 160px), calc(100vh - 220px));
+    --dock-effective-height: calc(10px + var(--dock-base-height) + var(--layers-effective-height));
+  }
+
+  .workspace.timeline-expanded-width {
+    --expanded-row1-height: var(--dock-base-height);
+    --dock-effective-height: calc(10px + var(--expanded-row1-height) + var(--layers-effective-height));
+  }
+
+  .workspace.timeline-expanded-width.side-docks-collapsed {
+    --expanded-row1-height: 32px;
+    --dock-effective-height: calc(42px + var(--layers-effective-height));
+  }
+
+  .workspace.timeline-expanded-width.layers-collapsed {
+    --dock-effective-height: calc(10px + var(--expanded-row1-height) + 34px);
+  }
+
+  .workspace.timeline-hidden:not(.no-bottom-dock) {
+    --dock-effective-height: calc(8px + var(--dock-base-height));
+  }
+
+  .workspace.timeline-hidden.side-docks-collapsed:not(.no-bottom-dock) {
+    --dock-effective-height: 42px;
+  }
+
+  .workspace.side-docks-hidden.bottom-dock-only-timeline,
+  .workspace.timeline-expanded-width.side-docks-hidden {
+    --expanded-row1-height: 0px;
+    --dock-effective-height: calc(8px + var(--layers-effective-height));
+  }
+
+  .workspace.side-docks-hidden.bottom-dock-only-timeline.layers-collapsed,
+  .workspace.timeline-expanded-width.side-docks-hidden.layers-collapsed {
+    --expanded-row1-height: 0px;
+    --dock-effective-height: 42px;
+  }
+
+  .workspace.no-bottom-dock {
+    --dock-effective-height: 0px;
+  }
+
+  .workspace.bottom-dock-single-side .bottom-dock,
+  .workspace.timeline-expanded-width.bottom-dock-single-side .bottom-dock,
+  .left-handed .workspace.timeline-expanded-width.bottom-dock-single-side .bottom-dock,
+  .no-context .workspace.timeline-expanded-width.bottom-dock-single-side .bottom-dock,
+  .left-handed .no-context .workspace.timeline-expanded-width.bottom-dock-single-side .bottom-dock,
+  .workspace.side-docks-hidden.bottom-dock-only-timeline .bottom-dock {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .top-hud {
+    top: 4px;
+    height: 40px;
+  }
+
+  .settings-cluster .icon-button,
+  .tool-button {
+    width: 34px;
+    min-width: 34px;
+    min-height: 34px;
+  }
+
+  .slider-rail,
+  .context-rail {
+    top: 48px;
+    width: 40px;
+    max-height: calc(100% - var(--dock-effective-height) - 56px);
+  }
+
+  .workspace.layers-dock-left .slider-rail,
+  .workspace.layers-dock-left .context-rail,
+  .workspace.layers-dock-right .slider-rail,
+  .workspace.layers-dock-right .context-rail {
+    max-height: calc(100% - var(--dock-effective-height) - 56px);
+  }
+
+  .px-vslider {
+    height: clamp(52px, 12vh, 72px);
+  }
+
+  .bottom-dock,
+  .workspace.timeline-expanded-width .bottom-dock,
+  .left-handed .workspace.timeline-expanded-width .bottom-dock,
+  .no-context .workspace.timeline-expanded-width .bottom-dock,
+  .left-handed .no-context .workspace.timeline-expanded-width .bottom-dock {
+    bottom: 6px;
+    max-height: calc(100% - 56px);
+  }
+
+  [data-testid='gesture-pad'].dock-panel.open,
+  .palette-section.dock-panel.open {
+    height: var(--dock-base-height);
+    max-height: var(--dock-base-height);
+    overflow: hidden;
+  }
+
+  .layers-panel:not(.dock-side).dock-panel.open,
+  .workspace.dock-resized .layers-panel:not(.dock-side).open {
+    height: var(--layers-effective-height);
+    max-height: var(--layers-effective-height);
+  }
+
+  .layers-panel:not(.dock-side) .timeline-shell {
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .palette-grid {
+    overflow-y: auto;
+  }
+
+  .viewport {
+    padding: 48px calc(46px + var(--layers-right-offset)) calc(var(--dock-effective-height) + 4px)
+      calc(46px + var(--layers-left-offset));
+  }
+
+  .selection-options-bar,
+  .symmetry-panel {
+    bottom: calc(var(--dock-effective-height) + 8px);
+  }
+
+  .preview-window {
+    top: 48px;
+    width: min(112px, calc(100% - 108px - var(--layers-left-offset) - var(--layers-right-offset)));
+    max-height: min(148px, 28vh);
+  }
+
+  .reference-window,
+  .symmetry-panel {
+    top: 48px;
+    max-height: calc(100% - var(--dock-effective-height) - 56px);
+  }
+
+  .color-picker-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: calc(var(--z-color-picker) - 1);
+    background: rgb(0 0 0 / 45%);
+  }
+
+  .color-picker-modal.sheet {
+    top: auto;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+    max-width: none;
+    max-height: min(78vh, 640px);
+    border-radius: 12px 12px 0 0;
+    padding-bottom: 8px;
+  }
+
+  .color-picker-modal.sheet .sv-canvas,
+  .color-picker-modal.sheet .wheel-canvas {
+    height: 168px;
+  }
+
+  .color-picker-modal.sheet .picker-tab,
+  .color-picker-modal.sheet .mini-toggle {
+    min-height: 44px;
+    font-size: 13px;
+  }
+
+  .color-picker-modal.sheet .channel-row input[type='range'] {
+    min-height: 36px;
+  }
+
+  .color-picker-modal.sheet .hex-input {
+    min-height: 44px;
+    font-size: 16px;
+  }
+
+  .color-picker-modal.sheet .dock-head > .mini-button,
+  .tool-panel.sheet .tool-panel-close {
+    width: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .tool-panel.sheet .select-row > select,
+  .tool-panel.sheet .select-row > input:not([type='range']):not([type='checkbox']),
+  .tool-panel.sheet .full-width-btn,
+  .tool-panel.sheet .segment-row button,
+  .tool-panel.sheet .fx-add-bar button {
+    min-height: 44px;
+  }
+
+  .settings-popover,
+  .more-tools-popover,
+  .workspace-panels-popover,
+  .new-document {
+    position: fixed;
+    top: 48px;
+    left: 8px;
+    right: 8px;
+    width: auto;
+    max-width: calc(100vw - 16px);
+    max-height: calc(100vh - 64px);
+  }
+
+  .left-handed .settings-popover,
+  .left-handed .new-document,
+  .left-handed .more-tools-popover,
+  .left-handed .workspace-panels-popover {
+    left: 8px;
+    right: 8px;
+  }
+
+  .lighting-tools-popover {
+    width: min(280px, calc(100vw - 16px));
+    max-height: calc(100vh - 64px);
+    overflow-y: auto;
+  }
+
+  .lighting-tool-option,
+  .lighting-open-fx-btn {
+    min-height: 44px;
+    font-size: 12px;
+  }
+
+  .workspace-panel-row {
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 8px;
+  }
+
+  .workspace-panels-popover .workspace-panel-row-actions .mini-button,
+  .workspace-panels-popover .workspace-panel-row-actions .mini-button:has(> .icon:only-child),
+  .workspace-panels-popover .dock-head > .mini-button,
+  .workspace-panels-popover .dock-head > .mini-button:has(> .icon:only-child) {
+    width: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    height: 44px;
+  }
+
+  .workspace-panels-popover .workspace-panel-row-actions .mini-button.workspace-panel-vis-btn,
+  .workspace-panels-popover .workspace-view-toggle-btn,
+  .workspace-panels-popover .workspace-panels-footer-btn {
+    width: auto;
+    min-width: 44px;
+    min-height: 44px;
+    height: auto;
+  }
+
+  .workspace-view-toggles {
+    grid-template-columns: 1fr;
+  }
+
+  .workspace-panels-popover .workspace-panels-footer {
+    flex-direction: column;
+  }
+
+  .workspace-panels-popover .workspace-panels-footer-btn {
+    width: 100%;
+  }
+
+  .modal-backdrop,
+  .studio-modal-backdrop {
+    padding: 8px;
+  }
+
+  .modal-dialog,
+  .export-dialog {
+    max-height: calc(100vh - 16px);
+    max-width: calc(100vw - 16px);
+  }
+
+  .zoom-popover {
+    bottom: 48px;
+  }
+
+  .statusbar {
+    gap: 6px;
+    padding: 0 6px;
+  }
+
+  .left-handed .statusbar {
+    padding: 0 6px;
+  }
+}
+
+@media (max-width: 700px) and (max-height: 420px) {
+  .workspace {
+    --dock-base-height: 96px;
+    --layers-effective-height: 96px;
+    --dock-effective-height: 108px;
+  }
+
+  .workspace.timeline-expanded-width {
+    --expanded-row1-height: 64px;
+    --dock-effective-height: calc(8px + var(--expanded-row1-height) + var(--layers-effective-height));
+  }
+
+  .workspace.timeline-hidden:not(.no-bottom-dock) {
+    --dock-effective-height: 104px;
+  }
+
+  .workspace.timeline-hidden.side-docks-collapsed:not(.no-bottom-dock) {
+    --dock-effective-height: 40px;
+  }
+
+  .workspace.side-docks-hidden.bottom-dock-only-timeline,
+  .workspace.timeline-expanded-width.side-docks-hidden {
+    --expanded-row1-height: 0px;
+    --dock-effective-height: 104px;
+  }
+
+  .workspace.side-docks-hidden.bottom-dock-only-timeline.layers-collapsed,
+  .workspace.timeline-expanded-width.side-docks-hidden.layers-collapsed {
+    --expanded-row1-height: 0px;
+    --dock-effective-height: 40px;
+  }
+
+  .workspace.no-bottom-dock {
+    --dock-effective-height: 0px;
+  }
+
+  .workspace:not(.timeline-expanded-width) .bottom-dock {
+    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1fr) minmax(0, 1.25fr);
+    max-height: 108px;
+  }
+
+  .workspace:not(.timeline-expanded-width).bottom-dock-single-side .bottom-dock,
+  .workspace:not(.timeline-expanded-width).side-docks-hidden.bottom-dock-only-timeline .bottom-dock {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .workspace:not(.timeline-expanded-width) .bottom-dock > * {
+    order: 0;
+  }
+
+  .workspace:not(.timeline-expanded-width) .layers-panel:not(.dock-side) {
+    grid-column: auto;
+    height: var(--layers-effective-height);
+    max-height: var(--layers-effective-height);
+  }
+
+  .top-hud {
+    top: 2px;
+    height: 36px;
+  }
+
+  .slider-rail,
+  .context-rail {
+    top: 40px;
+  }
+
+  .viewport {
+    padding-top: 40px;
+    padding-bottom: calc(var(--dock-effective-height) + 4px);
+  }
+}

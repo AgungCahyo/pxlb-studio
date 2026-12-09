@@ -235,6 +235,52 @@ export function createTilesetFromRgbaSource(
   return { document: next, tileset, source }
 }
 
+export interface RgbaTilesetImportInput {
+  readonly name: string
+  readonly sourceName: string
+  readonly rgba: Uint8ClampedArray
+  readonly width: number
+  readonly height: number
+}
+
+export function createTilesetsFromRgbaSources(
+  doc: ProjectDocument,
+  entries: readonly RgbaTilesetImportInput[],
+  options: {
+    readonly slicing?: Partial<TilesetSlicingRule>
+    readonly transparentColor?: string | null
+  } = {},
+): {
+  readonly document: ProjectDocument
+  readonly tilesets: readonly TilesetAsset[]
+  readonly totalTiles: number
+} {
+  let workingDoc = doc
+  const created: TilesetAsset[] = []
+  let totalTiles = 0
+
+  for (const entry of entries) {
+    const res = createTilesetFromRgbaSource(workingDoc, {
+      name: entry.name,
+      sourceName: entry.sourceName,
+      rgba: entry.rgba,
+      width: entry.width,
+      height: entry.height,
+      ...(options.slicing ? { slicing: options.slicing } : {}),
+      ...(options.transparentColor !== undefined ? { transparentColor: options.transparentColor } : {}),
+    })
+    workingDoc = res.document
+    created.push(res.tileset)
+    totalTiles += res.tileset.definitions?.length ?? 0
+  }
+
+  return {
+    document: workingDoc,
+    tilesets: created,
+    totalTiles,
+  }
+}
+
 export function createTilesetFromClassic2D(
   doc: ProjectDocument,
   options: {

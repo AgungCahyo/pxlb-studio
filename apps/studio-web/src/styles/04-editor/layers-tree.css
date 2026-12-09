@@ -1,0 +1,226 @@
+/* =========================================
+   PIXQUARE LAYER TYPES, TREE, DRAG & DIALOGS
+   ========================================= */
+.layer-row.child-row {
+  padding-left: 18px;
+}
+
+.layer-row.has-color-tag {
+  box-shadow: inset 3px 0 0 var(--row-tag-color, var(--accent));
+  background: color-mix(in srgb, var(--row-tag-color, transparent) 10%, transparent);
+}
+
+.layer-row.active.has-color-tag {
+  background: color-mix(in srgb, var(--row-tag-color, var(--accent)) 18%, var(--panel));
+}
+
+.layer-row.dragging-row {
+  opacity: 0.45;
+}
+
+.layer-row.drop-above {
+  border-top: 2px solid var(--accent);
+}
+
+.layer-row.drop-below {
+  border-bottom: 2px solid var(--accent);
+}
+
+.layer-row.drop-into {
+  outline: 2px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 20%, var(--panel));
+}
+
+.layer-drag-grip {
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 22px;
+  color: var(--muted);
+  cursor: grab;
+  touch-action: none;
+  flex-shrink: 0;
+  opacity: 0.65;
+}
+
+.layer-drag-grip:hover {
+  opacity: 1;
+  color: var(--text);
+}
+
+.layer-drag-grip.base-spacer {
+  cursor: default;
+  opacity: 0;
+}
+
+.layer-drag-grip .icon {
+  width: 8px;
+  height: 8px;
+}
+
+.layer-kind-icon {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.layer-kind-icon .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.layer-mask-badge {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 5px;
+  padding: 0 4px;
+  height: 14px;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  border-radius: 3px;
+  border: 1px solid var(--border);
+  background: var(--panel-raised);
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.layer-mask-badge.cropping {
+  color: #f5a524;
+  border-color: color-mix(in srgb, #f5a524 55%, var(--border));
+}
+
+.layer-mask-badge.clipping {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+}
+
+.layer-row-check {
+  margin: 0 2px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.layer-select-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 5px;
+  height: 24px;
+  font-size: 10px;
+  color: var(--text);
+  cursor: pointer;
+  user-select: none;
+}
+
+.layer-select-all input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.mini-tool-btn.accent {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.layer-drag-dropboxes {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.layer-dropbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 3px;
+  border: 1px dashed var(--accent);
+  background: var(--panel);
+  color: var(--text);
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.layer-dropbox .icon {
+  width: 8px;
+  height: 8px;
+}
+
+.layer-dropbox.over {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-style: solid;
+}
+
+.layer-type-popover {
+  position: absolute;
+  left: 6px;
+  bottom: calc(100% + 6px);
+  width: min(186px, calc(100vw - 24px));
+  max-height: calc(100vh - 220px);
+  overflow-y: auto;
+  padding: 4px;
+  display: grid;
+  gap: 2px;
+  z-index: 42;
+}
+
+.layer-context-popover {
+  position: absolute;
+  left: 6px;
+  bottom: calc(100% + 6px);
+  width: min(192px, calc(100vw - 24px));
+  max-height: calc(100vh - 220px);
+  z-index: 42;
+  overflow: hidden;
+}
+
+.layer-ctx-list {
+  display: grid;
+  gap: 2px;
+  padding: 4px;
+  max-height: min(280px, 48vh);
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.layer-ctx-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  min-height: 26px;
+  padding: 0 8px;
+  font-size: 11px;
+  text-align: left;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+
+.layer-ctx-item:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 18%, var(--panel-raised));
+  border-color: var(--border);
+}
+
+.layer-ctx-item.danger {
+  color: #f87171;
+}
+
+.layer-ctx-item .icon {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+
+.layer-ctx-divider {
+  height: 1px;
+  background: var(--border);
+  margin: 2px 4px;
+}

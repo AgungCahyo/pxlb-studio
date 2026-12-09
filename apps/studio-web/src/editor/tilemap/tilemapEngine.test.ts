@@ -21,6 +21,7 @@ import {
   copyTilemapSelection,
   createTilesetFromClassic2D,
   createTilesetFromRgbaSource,
+  createTilesetsFromRgbaSources,
   deleteTileDefinitionInDocument,
   deleteTilemapSelection,
   duplicateTileDefinitionInDocument,
@@ -336,5 +337,36 @@ describe('tilemapEngine & source-referenced tileset pipeline', () => {
       flipY: false,
       rotation: 90,
     })
+  })
+
+  it('batch-imports multiple spritesheet images as separate tilesets in one document update', () => {
+    const doc = createDocument({ width: 32, height: 32 })
+    const batch = createTilesetsFromRgbaSources(
+      doc,
+      [
+        {
+          name: 'Forest',
+          sourceName: 'forest.png',
+          rgba: makeTestSheetRgba(32, 16),
+          width: 32,
+          height: 16,
+        },
+        {
+          name: 'Dungeon',
+          sourceName: 'dungeon.png',
+          rgba: makeTestSheetRgba(32, 16),
+          width: 32,
+          height: 16,
+        },
+      ],
+      { slicing: { tileWidth: 16, tileHeight: 16, skipEmpty: true } },
+    )
+
+    expect(batch.tilesets).toHaveLength(2)
+    expect(batch.tilesets[0]!.name).toBe('Forest')
+    expect(batch.tilesets[1]!.name).toBe('Dungeon')
+    expect(batch.tilesets[0]!.id).not.toBe(batch.tilesets[1]!.id)
+    expect(batch.totalTiles).toBe(4)
+    expect(Object.keys(batch.document.tilesets ?? {})).toHaveLength(2)
   })
 })

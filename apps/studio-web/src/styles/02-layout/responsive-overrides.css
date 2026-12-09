@@ -1,0 +1,19 @@
+@media (max-width: 1100px) {
+  .toolbox,
+  .timeline-toolbar {
+    scrollbar-width: thin;
+  }
+
+  .vol-face-strip,
+  .workspace.workspace-mobile .vol-face-strip.is-mobile {
+    max-width: 100%;
+    min-width: 0;
+  }
+}
+
+@media (max-width: 960px) {
+  .tile-ws-right:not(.is-mobile-drawer) {
+    width: 224px;
+    flex-basis: 224px;
+  }
+}

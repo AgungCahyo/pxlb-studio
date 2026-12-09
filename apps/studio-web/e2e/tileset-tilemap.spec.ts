@@ -811,5 +811,54 @@ test.describe('Unified Tileset & Tilemap compact workspace', () => {
 
     expect(errors).toEqual([])
   })
+
+  test('supports importing more than one tileset at once and switching between them to paint', async ({
+    page,
+  }) => {
+    const errors: string[] = []
+    page.on('pageerror', (err) => errors.push(err.message))
+
+    await openEditor(page)
+    await openTilemapWorkspace(page)
+    await expect(page.getByTestId('tm-ws-root')).toBeVisible()
+
+    // Upload two tileset spritesheets simultaneously
+    await page.getByTestId('ts-ws-upload-input').setInputFiles([
+      {
+        name: 'alpha_tiles.png',
+        mimeType: 'image/png',
+        buffer: makeFourTile32x32Png(),
+      },
+      {
+        name: 'beta_tiles.png',
+        mimeType: 'image/png',
+        buffer: makeOffsetSpaced48x48Png(),
+      },
+    ])
+
+    const tilesetSelect = page.getByTestId('tm-ws-tileset-select')
+    await expect(tilesetSelect).toBeVisible()
+    await expect(tilesetSelect.locator('option')).toHaveCount(2)
+    await expect(tilesetSelect.locator('option').nth(0)).toContainText('alpha_tiles')
+    await expect(tilesetSelect.locator('option').nth(1)).toContainText('beta_tiles')
+
+    // Paint from first imported tileset (alpha_tiles: 4 tiles), then switch to beta_tiles and verify undo removes the batch in one step
+    await page.getByTestId('tm-ws-tile-0').click()
+    await page.getByTestId('tm-ws-fit').click()
+    const pt = await cellClientPoint(page, 1, 1)
+    await page.mouse.click(pt.x, pt.y)
+    await expect.poll(async () => (await readCanvasCenterRgb(page, 1, 1))[0]).toBeGreaterThan(190)
+
+    const secondOptionVal = await tilesetSelect.locator('option').nth(1).getAttribute('value')
+    await tilesetSelect.selectOption(secondOptionVal!)
+    await expect(page.getByTestId('tm-ws-tile-grid').locator('.tile-ws-thumb-card').first()).toBeVisible()
+
+    // One undo reverts the paint; second undo reverts the entire batch import cleanly
+    await page.getByTestId('tile-ws-undo').click()
+    await page.getByTestId('tile-ws-undo').click()
+    await expect(page.getByTestId('tm-ws-empty-upload-btn')).toBeVisible()
+
+    expect(errors).toEqual([])
+  })
 })
 

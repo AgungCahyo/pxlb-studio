@@ -1,0 +1,5 @@
+@media (prefers-reduced-motion: reduce) {
+  .selection-svg-outline path.selection-ants-fg {
+    animation: none;
+  }
+}

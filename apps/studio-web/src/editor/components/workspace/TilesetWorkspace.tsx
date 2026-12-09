@@ -26,6 +26,7 @@ import {
   clampSlicingRule,
   createTilesetFromClassic2D,
   createTilesetFromRgbaSource,
+  createTilesetsFromRgbaSources,
   deleteTileDefinitionInDocument,
   deleteTilesetAndUnusedSourceInDocument,
   duplicateTileDefinitionInDocument,
@@ -34,6 +35,7 @@ import {
   reorderTilesetDefinitionsInDocument,
   resliceTilesetInDocument,
   updateTileDefinitionInTileset,
+  type RgbaTilesetImportInput,
 } from '../../tilemap/tilemapEngine'
 import { computeBackingStoreSize } from '../../render'
 import { hexToRgb } from '../../model'
@@ -49,6 +51,7 @@ import { StudioColorField } from '../StudioColorField'
 import { InspectorSection } from '../inspector/InspectorPrimitives'
 import { TileThumbCanvas } from './TileThumbCanvas'
 import { CanvasZoomBar } from './CanvasZoomBar'
+import { decodeTilesetImageFileToRgba } from './TilesetSlicerDrawer'
 
 export interface TilesetWorkspaceProps {
   readonly documentModel: ProjectDocument
@@ -60,51 +63,6 @@ export interface TilesetWorkspaceProps {
   readonly onCommitDocument: (nextDoc: ProjectDocument, label: string) => void
   readonly onNotify: (msg: string) => void
   readonly onPaintInTilemap: (tilesetId: Id, tileId?: Id) => void
-}
-
-async function decodeImageFileToRgba(file: File): Promise<{
-  readonly rgba: Uint8ClampedArray
-  readonly width: number
-  readonly height: number
-}> {
-  if (typeof createImageBitmap === 'function') {
-    const bitmap = await createImageBitmap(file)
-    try {
-      const w = Math.max(1, bitmap.width)
-      const h = Math.max(1, bitmap.height)
-      const canvas = document.createElement('canvas')
-      canvas.width = w
-      canvas.height = h
-      const ctx = canvas.getContext('2d')
-      if (!ctx) throw new Error('Canvas 2D context unavailable')
-      ctx.drawImage(bitmap, 0, 0)
-      const imgData = ctx.getImageData(0, 0, w, h)
-      return { rgba: new Uint8ClampedArray(imgData.data), width: w, height: h }
-    } finally {
-      bitmap.close()
-    }
-  }
-  const url = URL.createObjectURL(file)
-  try {
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const el = new Image()
-      el.onload = () => resolve(el)
-      el.onerror = () => reject(new Error('Failed to decode image'))
-      el.src = url
-    })
-    const w = Math.max(1, img.naturalWidth || img.width)
-    const h = Math.max(1, img.naturalHeight || img.height)
-    const canvas = document.createElement('canvas')
-    canvas.width = w
-    canvas.height = h
-    const ctx = canvas.getContext('2d')
-    if (!ctx) throw new Error('Canvas 2D context unavailable')
-    ctx.drawImage(img, 0, 0)
-    const imgData = ctx.getImageData(0, 0, w, h)
-    return { rgba: new Uint8ClampedArray(imgData.data), width: w, height: h }
-  } finally {
-    URL.revokeObjectURL(url)
-  }
 }
 
 function serializeCustomDataText(data: Readonly<Record<string, string | number | boolean>> | undefined): string {
@@ -524,37 +482,83 @@ export function TilesetWorkspace({
   ])
 
   const handleImportFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0]
+    const selectedFiles = Array.from(event.target.files ?? [])
     event.target.value = ''
-    if (!file) return
-    try {
-      const { rgba, width, height } = await decodeImageFileToRgba(file)
-      const baseName = file.name.replace(/\.[^.]+$/, '') || 'Spritesheet'
-      const result = createTilesetFromRgbaSource(documentModel, {
-        name: baseName,
-        sourceName: file.name,
-        rgba,
-        width,
-        height,
-        slicing: {
-          tileWidth: sliceW,
-          tileHeight: sliceH,
-          offsetX: 0,
-          offsetY: 0,
-          spacingX: 0,
-          spacingY: 0,
-          skipEmpty: true,
-        },
-        transparentColor: transparentKey,
-      })
-      onCommitDocument(result.document, `Import tileset ${baseName}`)
-      setActiveTilesetId(result.tileset.id)
-      const count = result.tileset.definitions?.length ?? 0
-      if (result.tileset.definitions?.[0]) {
-        setSelectedTileIds([result.tileset.definitions[0].id])
-      }
-      onNotify(t('tsw.toast.importedSheet', { name: result.tileset.name, count }))
-    } catch {
+    if (selectedFiles.length === 0) return
+
+    const files =
+      selectedFiles.length > 1
+        ? [...selectedFiles].sort((a, b) =>
+            a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }),
+          )
+        : selectedFiles
+
+    const settled = await Promise.allSettled(
+      files.map(async (file): Promise<RgbaTilesetImportInput> => {
+        const { rgba, width, height } = await decodeTilesetImageFileToRgba(file)
+        const baseName = file.name.replace(/\.[^.]+$/, '') || 'Spritesheet'
+        return {
+          name: baseName,
+          sourceName: file.name,
+          rgba,
+          width,
+          height,
+        }
+      }),
+    )
+
+    const entries: RgbaTilesetImportInput[] = []
+    let failedCount = 0
+    for (const outcome of settled) {
+      if (outcome.status === 'fulfilled') entries.push(outcome.value)
+      else failedCount += 1
+    }
+
+    if (entries.length === 0) {
+      onNotify(t('tsw.toast.importFailed'))
+      return
+    }
+
+    const result = createTilesetsFromRgbaSources(documentModel, entries, {
+      slicing: {
+        tileWidth: sliceW,
+        tileHeight: sliceH,
+        offsetX: 0,
+        offsetY: 0,
+        spacingX: 0,
+        spacingY: 0,
+        skipEmpty: true,
+      },
+      transparentColor: transparentKey,
+    })
+
+    const firstTs = result.tilesets[0]
+    if (!firstTs) {
+      onNotify(t('tsw.toast.importFailed'))
+      return
+    }
+
+    const historyLabel =
+      result.tilesets.length === 1
+        ? `Import tileset ${firstTs.name}`
+        : `Import ${result.tilesets.length} tilesets`
+    onCommitDocument(result.document, historyLabel)
+    setActiveTilesetId(firstTs.id)
+    if (firstTs.definitions?.[0]) {
+      setSelectedTileIds([firstTs.definitions[0].id])
+    }
+
+    if (result.tilesets.length === 1) {
+      onNotify(t('tsw.toast.importedSheet', { name: firstTs.name, count: result.totalTiles }))
+    } else {
+      onNotify(
+        t('tsw.toast.importedMultipleSheets', {
+          sets: result.tilesets.length,
+          count: result.totalTiles,
+        }),
+      )
+    }
+    if (failedCount > 0) {
       onNotify(t('tsw.toast.importFailed'))
     }
   }
@@ -802,6 +806,7 @@ export function TilesetWorkspace({
               <input
                 ref={uploadInputRef}
                 type="file"
+                multiple
                 accept="image/png,image/jpeg,image/webp,image/gif"
                 className="sr-only"
                 data-testid="ts-ws-upload-input"
