@@ -12,7 +12,7 @@ export function CanvasZoomBar({
   onFit,
 }: {
   readonly zoom: number
-  readonly testIdPrefix: 'ts-ws' | 'tm-ws'
+  readonly testIdPrefix: 'ts-ws' | 'tm-ws' | 'tm-ws-source'
   readonly onStep: (direction: 1 | -1) => void
   readonly onSetZoom: (zoom: number) => void
   readonly onFit: () => void

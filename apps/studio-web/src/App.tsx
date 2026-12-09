@@ -110,7 +110,7 @@ import {
 import { useOverlaySessions } from './editor/interaction/useOverlaySessions'
 import { useStrokeEngine } from './editor/interaction/useStrokeEngine'
 import { usePointerAndGestureController } from './editor/interaction/usePointerAndGestureController'
-import { canRedo, canUndo } from './editor/history'
+import { canRedo, canUndo, resolveHistoryContext } from './editor/history'
 import { TopHudBar } from './editor/components/workspace/TopHudBar'
 import { WorkspacePanelsPopover } from './editor/components/workspace/WorkspacePanelsPopover'
 const TilemapWorkspace = lazy(() =>
@@ -332,6 +332,8 @@ export default function App() {
     return createEditorDocument(32, 32, 'Untitled')
   }, [])
 
+  const activeHistoryContext = resolveHistoryContext(ws.activeView, ws.threeDEnabled)
+
   const {
     history,
     setHistory,
@@ -350,6 +352,7 @@ export default function App() {
   } = useEditorHistory({
     setStatus: ws.setStatus,
     notify: ws.notify,
+    activeContext: activeHistoryContext,
     trackTimeActive: route === 'editor' && !ws.galleryOpen && !ws.newDocumentOpen,
     ...(initialSnapshot !== undefined ? { initialSnapshot } : {}),
   })
@@ -367,7 +370,9 @@ export default function App() {
   const compactTilePanes = workspaceMode.isMobileWorkspace || workspaceMode.isTabletWorkspace
   const commitTileWorkspaceDocument = useCallback(
     (nextDoc: ProjectDocument, label: string) => {
-      commitDocument({ ...historyRef.current.present, document: nextDoc }, label)
+      commitDocument({ ...historyRef.current.present, document: nextDoc }, label, {
+        context: 'tilemap',
+      })
     },
     [commitDocument, historyRef],
   )
@@ -481,7 +486,7 @@ export default function App() {
         ...historyRef.current,
         present: nextSurfaceSnapshot,
       }
-      commitDocument({ ...currentReal, document: nextRealDoc }, label)
+      commitDocument({ ...currentReal, document: nextRealDoc }, label, { context: '3d' })
     },
     [commitDocument, historyRef, isPixelTo3DActive],
   )
@@ -515,6 +520,7 @@ export default function App() {
       commitDocument(
         { ...historyRef.current.present, document: finalDoc },
         translate(uiLocale, 'vol.dimensionsTitle'),
+        { context: '3d' },
       )
     },
     [commitDocument, historyRef, uiLocale],
@@ -537,6 +543,7 @@ export default function App() {
       commitDocument(
         { ...historyRef.current.present, document: finalDoc },
         translate(uiLocale, 'vol.reconstructionTitle'),
+        { context: '3d' },
       )
     },
     [commitDocument, historyRef, uiLocale],
@@ -550,6 +557,7 @@ export default function App() {
       commitDocument(
         { ...historyRef.current.present, document: finalDoc },
         translate(uiLocale, 'vol.materializeMirror'),
+        { context: '3d' },
       )
     },
     [commitDocument, historyRef, uiLocale],
@@ -563,6 +571,7 @@ export default function App() {
       commitDocument(
         { ...historyRef.current.present, document: finalDoc },
         translate(uiLocale, 'vol.clearFace'),
+        { context: '3d' },
       )
     },
     [commitDocument, historyRef, uiLocale],
@@ -587,6 +596,7 @@ export default function App() {
       commitDocument(
         { ...historyRef.current.present, document: finalDoc },
         `Toggle ${faceId} face visibility`,
+        { context: '3d' },
       )
     },
     [commitDocument, historyRef],
@@ -611,6 +621,7 @@ export default function App() {
       commitDocument(
         { ...historyRef.current.present, document: finalDoc },
         `Toggle ${faceId} mirror`,
+        { context: '3d' },
       )
     },
     [commitDocument, historyRef],
@@ -643,6 +654,7 @@ export default function App() {
     commitDocument(
       { ...historyRef.current.present, document: nextDoc },
       translate(uiLocale, 'vol.reconstructNow'),
+      { context: '3d' },
     )
     const voxelCount = nextDoc.volumetric?.voxelModel
       ? Object.values(nextDoc.volumetric.voxelModel.chunks).reduce(
@@ -676,7 +688,10 @@ export default function App() {
             },
           },
           options?.label ?? translate(uiLocale, 'vol.sidePanelTitle'),
-          baselineDoc !== null ? { baselineDocument: baselineDoc } : undefined,
+          {
+            ...(baselineDoc !== null ? { baselineDocument: baselineDoc } : {}),
+            context: '3d',
+          },
         )
         return
       }
@@ -1257,12 +1272,17 @@ export default function App() {
   )
 
   const handleUndo = useCallback(() => {
-    if (ws.lineCurveSessionRef.current !== null) {
+    if (activeHistoryContext === '2d' && ws.lineCurveSessionRef.current !== null) {
       cancelLineCurveSession()
       return
     }
     historyHandleUndo()
-  }, [cancelLineCurveSession, historyHandleUndo, ws.lineCurveSessionRef])
+  }, [
+    activeHistoryContext,
+    cancelLineCurveSession,
+    historyHandleUndo,
+    ws.lineCurveSessionRef,
+  ])
 
   useEffect(() => {
     if (
@@ -2842,8 +2862,8 @@ export default function App() {
             keyboardShortcuts={ws.prefs.keyboardShortcuts}
             activeView={ws.activeView}
             onViewChange={handleViewChange}
-            canUndo={canUndo(history)}
-            canRedo={canRedo(history)}
+            canUndo={canUndo(history, activeHistoryContext)}
+            canRedo={canRedo(history, activeHistoryContext)}
             onUndo={handleUndo}
             onRedo={handleRedo}
             onTogglePanelsManager={() => {
@@ -2974,6 +2994,7 @@ export default function App() {
               title={documentModel.meta.title}
               toast={ws.toast}
               history={history}
+              historyContext={activeHistoryContext}
               hasUnsavedChanges={hasUnsavedChanges}
               storageLocation={ws.prefs.storageLocation ?? 'device'}
               driveConnectionState={driveConnectionState}
@@ -3111,6 +3132,7 @@ export default function App() {
             brushOpacity={ws.brushOpacity}
             prefs={ws.prefs}
             history={history}
+            historyContext={activeHistoryContext}
             bookmarkPopover={ws.bookmarkPopover}
             sizeBoardOpen={ws.sizeBoardOpen}
             sliderQuickRef={ws.sliderQuickRef}
@@ -3712,6 +3734,7 @@ export default function App() {
           surfaceWidth={surfaceWidth}
           surfaceHeight={surfaceHeight}
           historyRef={historyRef}
+          historyContext={activeHistoryContext}
           moveSessionRef={moveSessionRef}
           symmetryOpen={ws.symmetryOpen}
           setSymmetryOpen={ws.setSymmetryOpen}

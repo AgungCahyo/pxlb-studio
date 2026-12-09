@@ -1,6 +1,6 @@
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react'
 import { TOOL_ICON_MAP } from '../../config/workspaceDefaults'
-import { canRedo, canUndo, type EditorHistory } from '../../history'
+import { canRedo, canUndo, type EditorHistory, type HistoryEditContext } from '../../history'
 import { Icon } from '../../icons'
 import type { MessageId } from '../../locale'
 import { useStudioText } from '../../localeContext'
@@ -46,6 +46,7 @@ export interface LeftSliderRailProps {
   readonly brushOpacity: number
   readonly prefs: WorkspacePreferences
   readonly history: EditorHistory
+  readonly historyContext?: HistoryEditContext | undefined
   readonly bookmarkPopover: 'size' | 'opacity' | null
   readonly sizeBoardOpen: boolean
   readonly sliderQuickRef: MutableRefObject<SliderQuickState | null>
@@ -73,6 +74,7 @@ export function LeftSliderRail({
   brushOpacity,
   prefs,
   history,
+  historyContext = '2d',
   bookmarkPopover,
   sizeBoardOpen,
   sliderQuickRef,
@@ -252,7 +254,7 @@ export function LeftSliderRail({
               data-testid="undo"
               aria-label={t('rail.undo')}
               title={t('rail.undo')}
-              disabled={!canUndo(history)}
+              disabled={!canUndo(history, historyContext)}
               onClick={onUndo}
             >
               <Icon name="undo" />
@@ -263,7 +265,7 @@ export function LeftSliderRail({
               data-testid="redo"
               aria-label={t('rail.redo')}
               title={t('rail.redo')}
-              disabled={!canRedo(history)}
+              disabled={!canRedo(history, historyContext)}
               onClick={onRedo}
             >
               <Icon name="redo" />

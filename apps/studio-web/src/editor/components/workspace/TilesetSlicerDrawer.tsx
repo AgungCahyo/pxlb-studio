@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   TILE_SIZE_PRESETS,
   type Id,
@@ -13,23 +13,16 @@ import { decodeTilesetSourceRgba, getTilesetDisplayDefinitions } from '../../til
 import {
   clampSlicingRule,
   createTilesetFromClassic2D,
-  createTilesetFromRgbaSource,
   deleteTilesetAndUnusedSourceInDocument,
   exportTilesetSheetAndMetadata,
   renameTilesetInDocument,
   resliceTilesetInDocument,
 } from '../../tilemap/tilemapEngine'
-import { computeBackingStoreSize } from '../../render'
-import { hexToRgb } from '../../model'
-import {
-  fitContentView,
-  nextZoomStep,
-  useContentZoomGestures,
-  zoomContentTowardPointer,
-} from '../../canvas/canvasZoom'
+import { nextZoomStep } from '../../canvas/canvasZoom'
 import { NumericInput } from '../../input/NumericInput'
 import { StudioColorField } from '../StudioColorField'
 import { CanvasZoomBar } from './CanvasZoomBar'
+import { TilesetSourcePreviewCanvas, useTilesetSourceViewport } from './TilesetSourcePreviewCanvas'
 
 export async function decodeTilesetImageFileToRgba(file: File): Promise<{
   readonly rgba: Uint8ClampedArray
@@ -120,19 +113,6 @@ export function TilesetSlicerDrawer({
   const [skipEmpty, setSkipEmpty] = useState(true)
   const [transparentKey, setTransparentKey] = useState<string | null>(null)
 
-  const [zoom, setZoom] = useState(3)
-  const [pan, setPan] = useState({ x: 20, y: 20 })
-  const sheetViewportRef = useRef<HTMLDivElement | null>(null)
-  const sheetCanvasRef = useRef<HTMLCanvasElement | null>(null)
-  const panDragRef = useRef<{
-    pointerId: number
-    startX: number
-    startY: number
-    basePanX: number
-    basePanY: number
-  } | null>(null)
-  const pinchingRef = useRef(false)
-
   useEffect(() => {
     if (!resolvedTileset) {
       setRenameDraft('')
@@ -176,197 +156,13 @@ export function TilesetSlicerDrawer({
     [sourceAsset],
   )
 
-  const applyZoomAt = (nextZoom: number, pointer?: { x: number; y: number }) => {
-    const vp = sheetViewportRef.current
-    const rect = vp?.getBoundingClientRect()
-    const contentWidth = decodedSource?.width ?? 1
-    const contentHeight = decodedSource?.height ?? 1
-    const next = zoomContentTowardPointer({
-      zoom,
-      pan,
-      contentWidth,
-      contentHeight,
-      pointerX: pointer?.x ?? (rect ? rect.width / 2 : 0),
-      pointerY: pointer?.y ?? (rect ? rect.height / 2 : 0),
-      nextZoom,
-    })
-    setZoom(next.zoom)
-    setPan(next.pan)
-  }
-
-  const fitSheetToViewport = () => {
-    const vp = sheetViewportRef.current
-    if (!vp || !decodedSource) return
-    const rect = vp.getBoundingClientRect()
-    if (rect.width <= 0 || rect.height <= 0) return
-    const fitted = fitContentView(
-      rect.width,
-      rect.height,
-      decodedSource.width,
-      decodedSource.height,
-      28,
-    )
-    setZoom(fitted.zoom)
-    setPan({ x: fitted.panX, y: fitted.panY })
-  }
-
-  useContentZoomGestures({
-    viewportRef: sheetViewportRef,
+  const sourceViewport = useTilesetSourceViewport({
     enabled: open,
-    pinchingRef,
-    getState: () => ({
-      zoom,
-      pan,
-      contentWidth: decodedSource?.width ?? 1,
-      contentHeight: decodedSource?.height ?? 1,
-    }),
-    onChange: (next) => {
-      setZoom(next.zoom)
-      setPan(next.pan)
-    },
+    sourceWidth: decodedSource?.width ?? 0,
+    sourceHeight: decodedSource?.height ?? 0,
+    fitTriggerKey: sourceAsset?.id ?? null,
+    padding: 28,
   })
-
-  useEffect(() => {
-    if (!open || !decodedSource) return
-    const id = requestAnimationFrame(() => fitSheetToViewport())
-    return () => cancelAnimationFrame(id)
-    // Re-fit when opening drawer or switching sheet image
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, sourceAsset?.id])
-
-  useEffect(() => {
-    if (!open) return
-    const vp = sheetViewportRef.current
-    const canvas = sheetCanvasRef.current
-    if (!vp || !canvas) return
-
-    const draw = () => {
-      const rect = vp.getBoundingClientRect()
-      const cssW = Math.max(1, Math.round(rect.width))
-      const cssH = Math.max(1, Math.round(rect.height))
-      const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1
-      const backing = computeBackingStoreSize(cssW, cssH, dpr)
-      if (canvas.width !== backing.width) canvas.width = backing.width
-      if (canvas.height !== backing.height) canvas.height = backing.height
-
-      const ctx = canvas.getContext('2d')
-      if (!ctx) return
-      ctx.save()
-      ctx.setTransform(backing.scaleX, 0, 0, backing.scaleY, 0, 0)
-      ctx.clearRect(0, 0, cssW, cssH)
-      ctx.imageSmoothingEnabled = false
-
-      if (!decodedSource || !resolvedTileset) {
-        ctx.restore()
-        return
-      }
-
-      const drawW = decodedSource.width * zoom
-      const drawH = decodedSource.height * zoom
-      const sq = Math.max(6, Math.min(14, Math.round(zoom * 4)))
-      const colsChk = Math.ceil(drawW / sq)
-      const rowsChk = Math.ceil(drawH / sq)
-      ctx.save()
-      ctx.beginPath()
-      ctx.rect(pan.x, pan.y, drawW, drawH)
-      ctx.clip()
-      for (let ry = 0; ry < rowsChk; ry += 1) {
-        for (let cx = 0; cx < colsChk; cx += 1) {
-          ctx.fillStyle =
-            (cx + ry) % 2 === 0
-              ? checkerLight
-                ? '#ededed'
-                : '#262933'
-              : checkerLight
-                ? '#dadada'
-                : '#1f222c'
-          ctx.fillRect(pan.x + cx * sq, pan.y + ry * sq, sq, sq)
-        }
-      }
-
-      const off = document.createElement('canvas')
-      off.width = decodedSource.width
-      off.height = decodedSource.height
-      const offCtx = off.getContext('2d')
-      if (offCtx) {
-        const pixelsCopy = new Uint8ClampedArray(decodedSource.pixels)
-        if (transparentKey) {
-          const rgb = hexToRgb(transparentKey)
-          for (let i = 0; i < pixelsCopy.length; i += 4) {
-            if (
-              pixelsCopy[i + 3]! > 0 &&
-              pixelsCopy[i] === rgb.r &&
-              pixelsCopy[i + 1] === rgb.g &&
-              pixelsCopy[i + 2] === rgb.b
-            ) {
-              pixelsCopy[i + 3] = 0
-            }
-          }
-        }
-        const imgData = offCtx.createImageData(decodedSource.width, decodedSource.height)
-        imgData.data.set(pixelsCopy)
-        offCtx.putImageData(imgData, 0, 0)
-        ctx.drawImage(off, pan.x, pan.y, drawW, drawH)
-      }
-      ctx.restore()
-
-      const safeW = Math.max(1, sliceW)
-      const safeH = Math.max(1, sliceH)
-      const stepX = safeW + Math.max(0, spacingX)
-      const stepY = safeH + Math.max(0, spacingY)
-
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)'
-      ctx.lineWidth = 1
-      for (let y = Math.max(0, offsetY); y + safeH <= decodedSource.height; y += stepY) {
-        for (let x = Math.max(0, offsetX); x + safeW <= decodedSource.width; x += stepX) {
-          ctx.strokeRect(
-            Math.round(pan.x + x * zoom) + 0.5,
-            Math.round(pan.y + y * zoom) + 0.5,
-            Math.round(safeW * zoom) - 1,
-            Math.round(safeH * zoom) - 1,
-          )
-        }
-      }
-
-      const selSet = new Set(selectedTileIds)
-      for (const def of displayDefs) {
-        if (!selSet.has(def.id)) continue
-        const rx = Math.round(pan.x + def.x * zoom)
-        const ry = Math.round(pan.y + def.y * zoom)
-        const rw = Math.max(2, Math.round(def.width * zoom))
-        const rh = Math.max(2, Math.round(def.height * zoom))
-        ctx.fillStyle = 'rgba(56, 189, 248, 0.16)'
-        ctx.fillRect(rx, ry, rw, rh)
-        ctx.strokeStyle = '#38bdf8'
-        ctx.lineWidth = 2
-        ctx.strokeRect(rx + 1, ry + 1, rw - 2, rh - 2)
-      }
-
-      ctx.restore()
-    }
-
-    draw()
-    if (typeof ResizeObserver === 'undefined') return
-    const ro = new ResizeObserver(() => draw())
-    ro.observe(vp)
-    return () => ro.disconnect()
-  }, [
-    open,
-    checkerLight,
-    decodedSource,
-    displayDefs,
-    offsetX,
-    offsetY,
-    pan,
-    resolvedTileset,
-    selectedTileIds,
-    sliceH,
-    sliceW,
-    spacingX,
-    spacingY,
-    transparentKey,
-    zoom,
-  ])
 
   if (!open) return null
 
@@ -462,55 +258,17 @@ export function TilesetSlicerDrawer({
     onNotify(t('tsw.toast.exported'))
   }
 
-  const handleSheetPointerDown = (e: ReactPointerEvent<HTMLCanvasElement>) => {
-    if (pinchingRef.current) return
-    const vp = sheetViewportRef.current
-    if (!vp) return
-    if (e.button === 1 || (e.button === 0 && e.altKey)) {
-      e.preventDefault()
-      panDragRef.current = {
-        pointerId: e.pointerId,
-        startX: e.clientX,
-        startY: e.clientY,
-        basePanX: pan.x,
-        basePanY: pan.y,
-      }
-      e.currentTarget.setPointerCapture(e.pointerId)
-      return
-    }
-    if (e.button !== 0 || !resolvedTileset) return
-    const rect = vp.getBoundingClientRect()
-    const sx = (e.clientX - rect.left - pan.x) / zoom
-    const sy = (e.clientY - rect.top - pan.y) / zoom
-    const hit = displayDefs.find(
-      (def) => sx >= def.x && sx < def.x + def.width && sy >= def.y && sy < def.y + def.height,
-    )
-    if (!hit) return
-    if (e.shiftKey) {
+  const handleSelectTileFromSheet = (tileId: Id, shiftKey: boolean) => {
+    if (shiftKey) {
       onSelectTileIds(
-        selectedTileIds.includes(hit.id)
+        selectedTileIds.includes(tileId)
           ? selectedTileIds.length > 1
-            ? selectedTileIds.filter((id) => id !== hit.id)
+            ? selectedTileIds.filter((id) => id !== tileId)
             : selectedTileIds
-          : [...selectedTileIds, hit.id],
+          : [...selectedTileIds, tileId],
       )
     } else {
-      onSelectTileIds([hit.id])
-    }
-  }
-
-  const handleSheetPointerMove = (e: ReactPointerEvent<HTMLCanvasElement>) => {
-    const drag = panDragRef.current
-    if (!drag || drag.pointerId !== e.pointerId) return
-    setPan({
-      x: Math.round(drag.basePanX + (e.clientX - drag.startX)),
-      y: Math.round(drag.basePanY + (e.clientY - drag.startY)),
-    })
-  }
-
-  const handleSheetPointerUp = (e: ReactPointerEvent<HTMLCanvasElement>) => {
-    if (panDragRef.current?.pointerId === e.pointerId) {
-      panDragRef.current = null
+      onSelectTileIds([tileId])
     }
   }
 
@@ -603,31 +361,39 @@ export function TilesetSlicerDrawer({
               <span className="tile-ws-meta">{t('tsw.tilesetsTitle')}</span>
             )}
             <CanvasZoomBar
-              zoom={zoom}
+              zoom={sourceViewport.zoom}
               testIdPrefix="ts-ws"
-              onStep={(direction) => applyZoomAt(nextZoomStep(zoom, direction))}
-              onSetZoom={(next) => applyZoomAt(next)}
-              onFit={fitSheetToViewport}
+              onStep={(direction) =>
+                sourceViewport.applyZoomAt(nextZoomStep(sourceViewport.zoom, direction))
+              }
+              onSetZoom={(next) => sourceViewport.applyZoomAt(next)}
+              onFit={sourceViewport.fitToViewport}
             />
           </div>
 
-          <div ref={sheetViewportRef} className="tile-ws-sheet-viewport tile-ws-slicer-viewport">
-            {decodedSource ? (
-              <canvas
-                ref={sheetCanvasRef}
-                className="tile-ws-sheet-canvas"
-                data-testid="ts-ws-sheet-canvas"
-                onPointerDown={handleSheetPointerDown}
-                onPointerMove={handleSheetPointerMove}
-                onPointerUp={handleSheetPointerUp}
-                onPointerCancel={handleSheetPointerUp}
-              />
-            ) : (
-              <div className="tile-ws-empty-state">
-                <p className="panel-note">{t('tsw.noSourcePreview')}</p>
-              </div>
-            )}
-          </div>
+          <TilesetSourcePreviewCanvas
+            viewport={sourceViewport}
+            decodedSource={decodedSource}
+            tileset={resolvedTileset}
+            displayDefs={displayDefs}
+            selectedTileIds={selectedTileIds}
+            checkerLight={checkerLight}
+            active={open}
+            slicingOverride={{
+              tileWidth: sliceW,
+              tileHeight: sliceH,
+              offsetX,
+              offsetY,
+              spacingX,
+              spacingY,
+              skipEmpty,
+            }}
+            transparentColorOverride={transparentKey}
+            canvasTestId="ts-ws-sheet-canvas"
+            viewportClassName="tile-ws-slicer-viewport"
+            emptyMessage={t('tsw.noSourcePreview')}
+            onSelectTileId={handleSelectTileFromSheet}
+          />
         </div>
 
         <div className="tile-ws-slicer-form-col">

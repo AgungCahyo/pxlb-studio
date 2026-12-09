@@ -30,7 +30,7 @@ import {
 } from '@pxlb/document'
 import { reconstructDocumentVolumetric, resizeVolumetricDimensions } from '@pxlb/volumetric'
 import { commitWorkingBuffer, type WorkingPixelBuffer } from '@pxlb/engine'
-import { canUndo, canRedo, type EditorHistory } from '../../history'
+import { canUndo, canRedo, type EditorHistory, type HistoryEditContext } from '../../history'
 import {
   applySelectionMoveToMaterializedCel,
   bakeDocumentEffectInDocument,
@@ -231,6 +231,7 @@ export interface SecondaryToolsModalStackProps {
   readonly surfaceWidth?: number | undefined
   readonly surfaceHeight?: number | undefined
   readonly historyRef: MutableRefObject<EditorHistory>
+  readonly historyContext?: HistoryEditContext | undefined
   readonly moveSessionRef: MutableRefObject<MoveSessionState | null>
   readonly symmetryOpen: boolean
   readonly setSymmetryOpen: Dispatch<SetStateAction<boolean>>
@@ -421,6 +422,7 @@ export function SecondaryToolsModalStack({
   surfaceWidth,
   surfaceHeight,
   historyRef,
+  historyContext = '2d',
   moveSessionRef,
   symmetryOpen,
   setSymmetryOpen,
@@ -648,13 +650,13 @@ export function SecondaryToolsModalStack({
       if (resetAfter) joystickRevertRef.current = revert
     }
     if (act === 'undo') {
-      if (!canUndo(historyRef.current)) return
+      if (!canUndo(historyRef.current, historyContext)) return
       handleUndo()
       remember(handleRedo)
       return
     }
     if (act === 'redo') {
-      if (!canRedo(historyRef.current)) return
+      if (!canRedo(historyRef.current, historyContext)) return
       handleRedo()
       remember(handleUndo)
       return

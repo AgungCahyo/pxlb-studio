@@ -7,7 +7,13 @@ import {
   type SetStateAction,
 } from 'react'
 import type { PixelColorMode } from '@pxlb/document'
-import { canRedo, canUndo, type EditorHistory } from '../../history'
+import {
+  canRedo,
+  canUndo,
+  resolveHistoryContext,
+  type EditorHistory,
+  type HistoryEditContext,
+} from '../../history'
 import { currentMaxCanvasEdge } from '../../canvasLimits'
 import { Icon } from '../../icons'
 import { NumericInput } from '../../input/NumericInput'
@@ -37,6 +43,7 @@ export interface MobileTopBarProps {
   readonly title: string
   readonly toast: string | null
   readonly history: EditorHistory
+  readonly historyContext?: HistoryEditContext | undefined
   readonly hasUnsavedChanges: boolean
   readonly storageLocation: StorageLocationMode
   readonly driveConnectionState?: DriveConnectionState | undefined
@@ -130,6 +137,7 @@ export function MobileTopBar({
   title,
   toast,
   history,
+  historyContext,
   hasUnsavedChanges,
   storageLocation,
   driveConnectionState,
@@ -177,6 +185,8 @@ export function MobileTopBar({
   children,
 }: MobileTopBarProps) {
   const t = useStudioText()
+  const resolvedHistoryContext =
+    historyContext ?? resolveHistoryContext(activeView, threeDEnabled)
   const [moreOpen, setMoreOpen] = useState(false)
   const moreMenuRef = useRef<HTMLDivElement | null>(null)
   const newDocPopoverRef = useRef<HTMLDivElement | null>(null)
@@ -295,7 +305,7 @@ export function MobileTopBar({
           data-testid="undo"
           aria-label={t('rail.undo')}
           title={t('rail.undo')}
-          disabled={!canUndo(history)}
+          disabled={!canUndo(history, resolvedHistoryContext)}
           onClick={onUndo}
         >
           <Icon name="undo" />
@@ -306,7 +316,7 @@ export function MobileTopBar({
           data-testid="redo"
           aria-label={t('rail.redo')}
           title={t('rail.redo')}
-          disabled={!canRedo(history)}
+          disabled={!canRedo(history, resolvedHistoryContext)}
           onClick={onRedo}
         >
           <Icon name="redo" />

@@ -1,7 +1,15 @@
 import { expect, test } from '@playwright/test'
 import { fitContentView } from '../src/editor/canvas/canvasZoom'
 import { encodeRgbaPngBytes } from '../src/editor/formats'
-import { clickPixel, openEditor } from './helpers'
+import { clickPixel, openEditor, readPixel } from './helpers'
+
+async function switchWorkspaceView(page: import('@playwright/test').Page, mode: '2d' | 'tilemap') {
+  const target = page.getByTestId(`view-mode-${mode}`)
+  if (!(await target.isVisible())) {
+    await page.getByTestId('editor-mode-trigger').click()
+  }
+  await target.click()
+}
 
 async function openTilemapWorkspace(page: import('@playwright/test').Page) {
   const target = page.getByTestId('view-mode-tilemap')
@@ -34,6 +42,99 @@ function makeFourTile32x32Png(): Buffer {
   fillQuadrant(0, 1, 59, 130, 246) // blue bottom-left (tile 2)
   fillQuadrant(1, 1, 245, 158, 11) // amber bottom-right (tile 3)
   return Buffer.from(encodeRgbaPngBytes(rgba, w, h))
+}
+
+function makeOffsetSpaced48x48Png(): Buffer {
+  const w = 48
+  const h = 48
+  const rgba = new Uint8ClampedArray(w * h * 4)
+  // Fill margin & spacing gaps with distinct slate-magenta border (160, 40, 140)
+  for (let i = 0; i < rgba.length; i += 4) {
+    rgba[i] = 160
+    rgba[i + 1] = 40
+    rgba[i + 2] = 140
+    rgba[i + 3] = 255
+  }
+  const paintRegion = (ox: number, oy: number, r: number, g: number, b: number) => {
+    for (let y = 0; y < 16; y += 1) {
+      for (let x = 0; x < 16; x += 1) {
+        const off = ((oy + y) * w + (ox + x)) * 4
+        rgba[off] = r
+        rgba[off + 1] = g
+        rgba[off + 2] = b
+        rgba[off + 3] = 255
+      }
+    }
+  }
+  paintRegion(4, 4, 224, 68, 68) // red (tile 0 at 4,4)
+  paintRegion(24, 4, 56, 189, 120) // green (tile 1 at 24,4)
+  paintRegion(4, 24, 59, 130, 246) // blue (tile 2 at 4,24)
+  paintRegion(24, 24, 245, 158, 11) // amber (tile 3 at 24,24)
+  return Buffer.from(encodeRgbaPngBytes(rgba, w, h))
+}
+
+function makeLarge256x128Png(): Buffer {
+  const w = 256
+  const h = 128
+  const rgba = new Uint8ClampedArray(w * h * 4)
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      const off = (y * w + x) * 4
+      const gx = Math.floor(x / 16)
+      const gy = Math.floor(y / 16)
+      rgba[off] = (gx * 31) % 255
+      rgba[off + 1] = (gy * 47) % 255
+      rgba[off + 2] = 180
+      rgba[off + 3] = 255
+    }
+  }
+  return Buffer.from(encodeRgbaPngBytes(rgba, w, h))
+}
+
+async function readSourceCanvasPixel(
+  page: import('@playwright/test').Page,
+  sx: number,
+  sy: number,
+): Promise<number[]> {
+  return page.getByTestId('tm-ws-source-canvas').evaluate(
+    (el, coords) => {
+      const canvas = el as HTMLCanvasElement
+      const ctx = canvas.getContext('2d')
+      if (!ctx) throw new Error('2D ctx unavailable')
+      const rect = canvas.getBoundingClientRect()
+      const dpr = canvas.width / Math.max(1, rect.width)
+      const zoom = Number(canvas.dataset.zoom || '1')
+      const panX = Number(canvas.dataset.panX || '0')
+      const panY = Number(canvas.dataset.panY || '0')
+      const cssX = panX + coords.sx * zoom
+      const cssY = panY + coords.sy * zoom
+      const bx = Math.max(0, Math.min(canvas.width - 1, Math.round(cssX * dpr)))
+      const by = Math.max(0, Math.min(canvas.height - 1, Math.round(cssY * dpr)))
+      return Array.from(ctx.getImageData(bx, by, 1, 1).data)
+    },
+    { sx, sy },
+  )
+}
+
+async function sourceClientPoint(
+  page: import('@playwright/test').Page,
+  sx: number,
+  sy: number,
+): Promise<{ x: number; y: number }> {
+  return page.getByTestId('tm-ws-source-canvas').evaluate(
+    (el, coords) => {
+      const canvas = el as HTMLCanvasElement
+      const rect = canvas.getBoundingClientRect()
+      const zoom = Number(canvas.dataset.zoom || '1')
+      const panX = Number(canvas.dataset.panX || '0')
+      const panY = Number(canvas.dataset.panY || '0')
+      return {
+        x: rect.left + panX + coords.sx * zoom,
+        y: rect.top + panY + coords.sy * zoom,
+      }
+    },
+    { sx, sy },
+  )
 }
 
 async function readCanvasCenterRgb(
@@ -392,4 +493,323 @@ test.describe('Unified Tileset & Tilemap compact workspace', () => {
 
     expect(errors).toEqual([])
   })
+
+  test('original spritesheet source preview, offset/spacing slicing, zoom/pan selection accuracy, persistence, and mobile sheet sync', async ({
+    page,
+  }) => {
+    const errors: string[] = []
+    page.on('pageerror', (err) => errors.push(err.message))
+
+    await openEditor(page)
+    await openTilemapWorkspace(page)
+    await expect(page.getByTestId('tm-ws-root')).toBeVisible()
+
+    // First import a large 256x128 sheet to confirm palette does not bloat horizontally and center stays dominant
+    await page.getByTestId('ts-ws-upload-input').setInputFiles({
+      name: 'large-sheet.png',
+      mimeType: 'image/png',
+      buffer: makeLarge256x128Png(),
+    })
+    await expect(page.getByTestId('tm-ws-source-canvas')).toBeVisible()
+    await expect(page.getByTestId('tm-ws-source-canvas')).toHaveAttribute('data-source-w', '256')
+    await expect(page.getByTestId('tm-ws-source-canvas')).toHaveAttribute('data-source-h', '128')
+
+    const largeLayout = await page.evaluate(() => {
+      const left = document.querySelector('[data-testid="tm-ws-left"]')!.getBoundingClientRect()
+      const center = document.querySelector('[data-testid="tm-ws-center"]')!.getBoundingClientRect()
+      return { leftW: left.width, centerW: center.width }
+    })
+    expect(largeLayout.leftW).toBeLessThanOrEqual(270)
+    expect(largeLayout.centerW).toBeGreaterThan(largeLayout.leftW * 2)
+
+    // Now import a 48x48 spritesheet with 4px offset & 4px spacing between 16x16 tiles
+    await page.getByTestId('ts-ws-upload-input').setInputFiles({
+      name: 'spaced-sheet.png',
+      mimeType: 'image/png',
+      buffer: makeOffsetSpaced48x48Png(),
+    })
+    await expect(page.getByTestId('tm-ws-source-canvas')).toHaveAttribute('data-source-w', '48')
+    await expect(page.getByTestId('tm-ws-source-canvas')).toHaveAttribute('data-source-h', '48')
+
+    // Re-slice with Offset X/Y = 4, Spacing X/Y = 4, Tile = 16x16 in contextual Slicer Drawer
+    await page.getByTestId('tm-ws-open-slicer-btn').click()
+    await expect(page.getByTestId('tm-ws-slicer-panel')).toBeVisible()
+    await page.getByTestId('ts-ws-offset-x').fill('4')
+    await page.getByTestId('ts-ws-offset-y').fill('4')
+    await page.getByTestId('ts-ws-spacing-x').fill('4')
+    await page.getByTestId('ts-ws-spacing-y').fill('4')
+    await page.getByTestId('ts-ws-slice-w').fill('16')
+    await page.getByTestId('ts-ws-slice-h').fill('16')
+    await page.getByTestId('ts-ws-reslice-btn').click()
+    await page.getByTestId('tm-ws-slicer-close').click()
+
+    await expect(page.getByTestId('tm-ws-tile-grid').locator('.tile-ws-thumb-card')).toHaveCount(4)
+
+    // Wait a tick for fitToViewport RAF and canvas draw, then verify original sheet pixels at true offset coordinates
+    // Tile 0 starts selected (slight cyan selection tint), Tiles 1-2 unhighlighted, margin magenta intact
+    await expect
+      .poll(async () => (await readSourceCanvasPixel(page, 12, 12))[0])
+      .toBeGreaterThan(190)
+    await expect
+      .poll(async () => (await readSourceCanvasPixel(page, 32, 12))[1])
+      .toBeGreaterThan(160)
+    await expect
+      .poll(async () => (await readSourceCanvasPixel(page, 12, 32))[2])
+      .toBeGreaterThan(200)
+    const marginPx = await readSourceCanvasPixel(page, 2, 2)
+    expect(marginPx[0]).toBeGreaterThan(130)
+    expect(marginPx[2]).toBeGreaterThan(110)
+
+    // Palette -> Source Preview: selecting tile 2 highlights (4, 24) region in source preview & leaves tile 0 pure red
+    await page.getByTestId('tm-ws-tile-2').click()
+    await expect
+      .poll(async () => (await readSourceCanvasPixel(page, 12, 12))[0])
+      .toBeGreaterThan(215)
+    const tile2Id = await page.getByTestId('tm-ws-tile-2').getAttribute('data-tile-id')
+    expect(tile2Id).toBeTruthy()
+    await expect(page.getByTestId('tm-ws-source-canvas')).toHaveAttribute(
+      'data-selected-ids',
+      tile2Id!,
+    )
+    await page.screenshot({ path: 'apps/studio-web/test-results/verify-source-offset-sliced.png' })
+
+    // Zoom & pan inside source preview, then click Amber tile 3 directly at source coord (32, 32)
+    const initialZoom = Number(
+      await page.getByTestId('tm-ws-source-canvas').getAttribute('data-zoom'),
+    )
+    await page.getByTestId('tm-ws-source-zoom-in').click()
+    await page.getByTestId('tm-ws-source-zoom-in').click()
+    await expect
+      .poll(async () => Number(await page.getByTestId('tm-ws-source-canvas').getAttribute('data-zoom')))
+      .toBeGreaterThan(initialZoom)
+
+    const srcBox = await page.getByTestId('tm-ws-source-canvas').boundingBox()
+    expect(srcBox).toBeTruthy()
+    // Drag-pan slightly inside source viewport (>4px threshold triggers pan without accidental click)
+    const panStartX = srcBox!.x + srcBox!.width * 0.5
+    const panStartY = srcBox!.y + srcBox!.height * 0.5
+    await page.mouse.move(panStartX, panStartY)
+    await page.mouse.down()
+    await page.mouse.move(panStartX - 18, panStartY - 14, { steps: 5 })
+    await page.mouse.up()
+
+    // Ensure Amber region (24..40, 24..40) sits inside viewport if zoomed far, or click center (32, 32)
+    const amberPt = await sourceClientPoint(page, 32, 32)
+    await page.mouse.click(amberPt.x, amberPt.y)
+
+    // Bidirectional check: Tile 3 becomes active in Palette & paints Amber immediately onto Map Canvas
+    await expect(page.getByTestId('tm-ws-tile-3')).toHaveAttribute('aria-pressed', 'true')
+    await page.getByTestId('tm-ws-fit').click()
+    const mapCell22 = await cellClientPoint(page, 2, 2)
+    await page.mouse.click(mapCell22.x, mapCell22.y)
+    await expect
+      .poll(async () => {
+        const rgb = await readCanvasCenterRgb(page, 2, 2)
+        return rgb[0]! > 210 && rgb[1]! > 130
+      })
+      .toBe(true)
+
+    await page.screenshot({ path: 'apps/studio-web/test-results/verify-source-zoom-select.png' })
+
+    // Selection in source preview switches Eraser back to Brush and preserves selection across Fit
+    await page.getByTestId('tm-ws-source-fit').click()
+    await page.getByTestId('tm-ws-tool-eraser').click()
+    const redPt = await sourceClientPoint(page, 12, 12)
+    await page.mouse.click(redPt.x, redPt.y)
+    await expect(page.getByTestId('tm-ws-tool-brush')).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByTestId('tm-ws-tile-0')).toHaveAttribute('aria-pressed', 'true')
+
+    // Collapse and re-expand source preview cleanly
+    await page.getByTestId('tm-ws-source-toggle').click()
+    await expect(page.getByTestId('tm-ws-source-canvas')).toHaveCount(0)
+    await expect(page.getByTestId('tm-ws-tile-0')).toHaveAttribute('aria-pressed', 'true')
+    await page.getByTestId('tm-ws-source-toggle').click()
+    await expect(page.getByTestId('tm-ws-source-canvas')).toBeVisible()
+
+    // Save project & reload: verify original source preview, slicing offsets, and map paint persist
+    await page.getByTestId('save-project').click()
+    await expect(page.locator('.toast-banner')).toBeVisible()
+    await page.reload()
+    await openTilemapWorkspace(page)
+    await expect(page.getByTestId('tm-ws-source-canvas')).toHaveAttribute('data-source-w', '48')
+    await expect(page.getByTestId('tm-ws-tile-grid').locator('.tile-ws-thumb-card')).toHaveCount(4)
+    await page.getByTestId('tm-ws-fit').click()
+    await expect
+      .poll(async () => {
+        const rgb = await readCanvasCenterRgb(page, 2, 2)
+        return rgb[0]! > 210 && rgb[1]! > 130
+      })
+      .toBe(true)
+    await page.screenshot({ path: 'apps/studio-web/test-results/verify-source-desktop.png' })
+
+    // Mobile 390x844: switch bottom sheet to Sheet view, verify layout + direct tile tap + paint above
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.getByTestId('tm-ws-mobile-subtab-sheet').click()
+    await expect(page.getByTestId('tm-ws-source-canvas')).toBeVisible()
+    await expect(page.getByTestId('tm-ws-source-canvas')).toHaveAttribute('data-source-w', '48')
+
+    const mobileSheetMetrics = await page.evaluate(() => {
+      const sheetTab = document.querySelector('[data-testid="tm-ws-mobile-subtab-sheet"]')!.getBoundingClientRect()
+      const tilesTab = document.querySelector('[data-testid="tm-ws-mobile-subtab-tiles"]')!.getBoundingClientRect()
+      const canvas = document.querySelector('[data-testid="tm-ws-canvas"]')!.getBoundingClientRect()
+      return {
+        overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        sheetTabH: sheetTab.height,
+        tilesTabH: tilesTab.height,
+        canvasH: canvas.height,
+      }
+    })
+    expect(mobileSheetMetrics.overflow).toBeLessThanOrEqual(1)
+    expect(mobileSheetMetrics.sheetTabH).toBeGreaterThanOrEqual(43.5)
+    expect(mobileSheetMetrics.tilesTabH).toBeGreaterThanOrEqual(43.5)
+    expect(mobileSheetMetrics.canvasH).toBeGreaterThan(280)
+
+    // Tap Green tile 1 (24, 4) inside mobile source sheet preview -> select tile 1 & paint cell (5, 5) above
+    await expect
+      .poll(async () => (await readSourceCanvasPixel(page, 32, 12))[1])
+      .toBeGreaterThan(160)
+    const greenMobilePt = await sourceClientPoint(page, 32, 12)
+    await page.mouse.click(greenMobilePt.x, greenMobilePt.y)
+
+    const tile1Id = await page.getByTestId('tm-ws-tile-1').count()
+      ? null
+      : await page.getByTestId('tm-ws-source-canvas').getAttribute('data-selected-ids')
+    expect(tile1Id).toBeTruthy()
+    await page.screenshot({ path: 'apps/studio-web/test-results/verify-source-mobile.png' })
+
+    await page.getByTestId('tm-ws-fit').click()
+    const mobileMapPt = await cellClientPoint(page, 5, 5)
+    await page.mouse.click(mobileMapPt.x, mobileMapPt.y)
+    await expect.poll(async () => (await readCanvasCenterRgb(page, 5, 5))[1]).toBeGreaterThan(160)
+
+    // Switch back to Tiles tab cleanly and verify tile 1 is highlighted
+    await page.getByTestId('tm-ws-mobile-subtab-tiles').click()
+    await expect(page.getByTestId('tm-ws-tile-1')).toHaveAttribute('aria-pressed', 'true')
+
+    expect(errors).toEqual([])
+  })
+
+  test('contextual undo/redo isolation across Classic 2D, Tileset/Tilemap, palette collapse, mixed edits, and save/reload', async ({
+    page,
+  }) => {
+    const errors: string[] = []
+    page.on('pageerror', (err) => errors.push(err.message))
+
+    // 1. Open Classic 2D project and draw pixel #1 at (3, 3) with black brush on white canvas
+    await openEditor(page)
+    await clickPixel(page, 3, 3)
+    await expect.poll(async () => (await readPixel(page, 3, 3))[0]).toBe(0)
+    await expect(page.getByTestId('undo')).toBeEnabled()
+
+    // 2. Switch to Tilemap: import 4-tile sheet -> reslice -> edit tile properties -> paint (4, 4)
+    await openTilemapWorkspace(page)
+    await expect(page.getByTestId('tm-ws-root')).toBeVisible()
+    await page.getByTestId('ts-ws-upload-input').setInputFiles({
+      name: 'ctx-sheet.png',
+      mimeType: 'image/png',
+      buffer: makeFourTile32x32Png(),
+    })
+    await expect(page.getByTestId('tm-ws-tile-grid').locator('.tile-ws-thumb-card')).toHaveCount(4)
+
+    // Reslice to 32x32 (1 tile) via contextual Slicer Drawer then close drawer
+    await page.getByTestId('tm-ws-open-slicer-btn').click()
+    await page.getByTestId('ts-ws-preset-32').click()
+    await expect(page.getByTestId('tm-ws-tile-grid').locator('.tile-ws-thumb-card')).toHaveCount(1)
+    await page.getByTestId('tm-ws-slicer-close').click()
+
+    // Edit tile 0 property via contextual popover then close popover
+    await page.getByTestId('tm-ws-edit-tile-btn').click()
+    await page.getByTestId('ts-ws-tile-name-input').fill('stone_floor')
+    await page.getByTestId('ts-ws-tile-collision-select').selectOption('full')
+    await page.getByTestId('ts-ws-save-props-btn').click()
+    await expect(page.getByTestId('tm-ws-tile-0')).toContainText('stone_floor')
+    await page.getByTestId('tm-ws-tile-props-close').click()
+
+    // Paint cell (4, 4) on tilemap
+    await page.getByTestId('tm-ws-fit').click()
+    const cell44 = await cellClientPoint(page, 4, 4)
+    await page.mouse.click(cell44.x, cell44.y)
+    await expect.poll(async () => (await readCanvasCenterRgb(page, 4, 4))[0]).toBeGreaterThan(190)
+
+    // 3. Collapsing and reopening Tileset palette must NOT change active history context
+    await page.getByTestId('tm-ws-palette-collapse-btn').click()
+    await expect.poll(async () => (await page.getByTestId('tm-ws-left').boundingBox())?.width ?? 999).toBeLessThanOrEqual(48)
+    await expect(page.getByTestId('tile-ws-undo')).toBeEnabled()
+
+    // Undo while palette is collapsed reverts tilemap paint at (4, 4)
+    await page.getByTestId('tile-ws-undo').click()
+    await expect.poll(async () => (await readCanvasCenterRgb(page, 4, 4))[0]).toBeLessThan(80)
+
+    // Reopen palette -> Undo reverts tile properties -> Undo reverts 32x32 reslice back to 4 tiles
+    await page.getByTestId('tm-ws-palette-collapse-btn').click()
+    await expect.poll(async () => (await page.getByTestId('tm-ws-left').boundingBox())?.width ?? 0).toBeGreaterThan(200)
+    await page.getByTestId('tile-ws-undo').click()
+    await expect(page.getByTestId('tm-ws-tile-0')).not.toContainText('stone_floor')
+    await page.getByTestId('tile-ws-undo').click()
+    await expect(page.getByTestId('tm-ws-tile-grid').locator('.tile-ws-thumb-card')).toHaveCount(4)
+
+    // Redo restores 32x32 reslice + 'stone_floor' + tile paint (4, 4)
+    await page.getByTestId('tile-ws-redo').click()
+    await expect(page.getByTestId('tm-ws-tile-grid').locator('.tile-ws-thumb-card')).toHaveCount(1)
+    await page.getByTestId('tile-ws-redo').click()
+    await expect(page.getByTestId('tm-ws-tile-0')).toContainText('stone_floor')
+    await page.getByTestId('tile-ws-redo').click()
+    await expect.poll(async () => (await readCanvasCenterRgb(page, 4, 4))[0]).toBeGreaterThan(190)
+
+    // 4. Mixed sequence across Classic 2D <-> Tilemap
+    await switchWorkspaceView(page, '2d')
+    await expect(page.getByTestId('editor-canvas')).toBeVisible()
+    await clickPixel(page, 8, 8)
+    await expect.poll(async () => (await readPixel(page, 8, 8))[0]).toBe(0)
+
+    await switchWorkspaceView(page, 'tilemap')
+    await page.getByTestId('tm-ws-fit').click()
+    const cell44b = await cellClientPoint(page, 4, 4)
+    await page.mouse.click(cell44b.x, cell44b.y)
+    await expect.poll(async () => (await readCanvasCenterRgb(page, 4, 4))[0]).toBeGreaterThan(190)
+
+    // Switch back to Classic 2D: Undo ONLY reverts Classic 2D pixels ((8,8) then (3,3)) and disables at empty 2D stack!
+    await switchWorkspaceView(page, '2d')
+    await page.getByTestId('undo').click()
+    await expect.poll(async () => (await readPixel(page, 8, 8))[0]).toBe(255)
+    await expect.poll(async () => (await readPixel(page, 3, 3))[0]).toBe(0)
+
+    await page.getByTestId('undo').click()
+    await expect.poll(async () => (await readPixel(page, 3, 3))[0]).toBe(255)
+    // All 2D edits undone -> Classic 2D undo button disables even though Tilemap history has pending steps
+    await expect(page.getByTestId('undo')).toBeDisabled()
+    await expect(page.getByTestId('redo')).toBeEnabled()
+
+    // 5. Switch to Tilemap: tilemap edits remained completely intact & undoable/redoable independently
+    await switchWorkspaceView(page, 'tilemap')
+    await page.getByTestId('tm-ws-fit').click()
+    await expect.poll(async () => (await readCanvasCenterRgb(page, 4, 4))[0]).toBeGreaterThan(190)
+    await expect(page.getByTestId('tile-ws-undo')).toBeEnabled()
+    await page.getByTestId('tile-ws-undo').click()
+    await expect.poll(async () => (await readCanvasCenterRgb(page, 4, 4))[0]).toBeLessThan(80)
+    await page.getByTestId('tile-ws-redo').click()
+    await expect.poll(async () => (await readCanvasCenterRgb(page, 4, 4))[0]).toBeGreaterThan(190)
+
+    // 6. Restore 2D pixel (3,3) while keeping (8,8) undone (pending 2D redo), save project, reload -> verify consistency
+    await switchWorkspaceView(page, '2d')
+    await page.getByTestId('redo').click()
+    await expect.poll(async () => (await readPixel(page, 3, 3))[0]).toBe(0)
+    await expect.poll(async () => (await readPixel(page, 8, 8))[0]).toBe(255)
+
+    await page.getByTestId('save-project').click()
+    await expect(page.locator('.toast-banner')).toBeVisible()
+    await page.reload()
+
+    await expect(page.getByTestId('editor-canvas')).toBeVisible()
+    await expect.poll(async () => (await readPixel(page, 3, 3))[0]).toBe(0)
+    await expect.poll(async () => (await readPixel(page, 8, 8))[0]).toBe(255)
+
+    await switchWorkspaceView(page, 'tilemap')
+    await page.getByTestId('tm-ws-fit').click()
+    await expect.poll(async () => (await readCanvasCenterRgb(page, 4, 4))[0]).toBeGreaterThan(190)
+    await expect(page.getByTestId('tm-ws-tile-0')).toContainText('stone_floor')
+
+    expect(errors).toEqual([])
+  })
 })
+

@@ -16103,8 +16103,59 @@ input[type='checkbox']:checked::after {
 
 .tile-ws-library-section {
   flex: 1 1 auto;
-  min-height: 0;
+  min-height: 96px;
   overflow: hidden;
+}
+
+.tile-ws-source-section {
+  flex: 0 0 auto;
+  gap: 5px;
+}
+
+.tile-ws-source-section.is-collapsed {
+  padding-bottom: 6px;
+}
+
+.tile-ws-source-section .tile-ws-head {
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.tile-ws-source-section .tile-ws-head .mini-button.tile-ws-source-toggle {
+  flex: 1 1 auto;
+  min-width: 0;
+  justify-content: flex-start;
+  gap: 5px;
+  min-height: 22px;
+  padding: 0 3px;
+  background: transparent;
+  border-color: transparent;
+}
+
+.tile-ws-source-section .tile-ws-head .mini-button.tile-ws-source-toggle:hover {
+  background: var(--panel-raised);
+  border-color: var(--border);
+}
+
+.tile-ws-source-section .tile-ws-btn-row.compact .mini-button {
+  min-height: 22px;
+  min-width: 22px;
+  padding: 0 4px;
+  font-size: 10px;
+}
+
+.tile-ws-source-section .tile-ws-zoom-val {
+  min-width: 26px;
+  font-size: 10px;
+}
+
+.tile-ws-palette-source-viewport {
+  flex: 0 0 auto;
+  height: 140px;
+  min-height: 112px;
+  max-height: 180px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
 }
 
 .tile-ws-head {
@@ -16440,6 +16491,14 @@ input[type='checkbox']:checked::after {
   touch-action: none;
 }
 
+.tile-ws-source-viewport.has-hover-tile {
+  cursor: pointer;
+}
+
+.tile-ws-source-viewport.is-panning {
+  cursor: grabbing;
+}
+
 .tile-ws-sheet-viewport.tool-pan {
   cursor: grab;
 }
@@ -16749,7 +16808,7 @@ input[type='checkbox']:checked::after {
 }
 
 .tile-ws-mobile-sheet.is-open {
-  max-height: min(36vh, 252px);
+  max-height: min(44vh, 310px);
 }
 
 .tile-ws-mobile-sheet-bar {
@@ -16792,8 +16851,45 @@ input[type='checkbox']:checked::after {
 
 .tile-ws-mobile-sheet-controls {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 0.9fr);
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
   gap: 6px;
+}
+
+.tile-ws-mobile-subtabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.tile-ws-mobile-filter-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+}
+
+.tile-ws-mobile-source-wrap {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tile-ws-mobile-source-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.tile-ws-mobile-source-viewport {
+  flex: 1 1 auto;
+  min-height: 124px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
 }
 
 .tile-ws-mobile-drawer-backdrop {
@@ -16831,10 +16927,28 @@ input[type='checkbox']:checked::after {
   padding-bottom: 1px;
 }
 
+.tile-ws-shell.is-mobile-layout .tile-ws-canvas-bar > .tile-ws-btn-row.compact {
+  width: 100%;
+  flex-wrap: nowrap;
+  justify-content: space-between;
+}
+
+.tile-ws-shell.is-mobile-layout .tile-ws-canvas-bar .tile-ws-meta {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .tile-ws-shell.is-mobile-layout .tile-ws-tool-rail .mini-button,
 .tile-ws-shell.is-mobile-layout .tile-ws-canvas-bar .mini-button,
 .tile-ws-shell.is-mobile-layout .tile-ws-sel-bar .mini-button,
 .tile-ws-shell.is-mobile-layout .tile-ws-mobile-sheet-bar .mini-button,
+.tile-ws-shell.is-mobile-layout .tile-ws-mobile-subtabs .mini-button,
+.tile-ws-shell.is-mobile-layout .tile-ws-mobile-filter-row .mini-button,
+.tile-ws-shell.is-mobile-layout .tile-ws-mobile-source-bar .mini-button,
+.tile-ws-shell.is-mobile-layout .tile-ws-mobile-sheet input[type='search'],
+.tile-ws-shell.is-mobile-layout .tile-ws-mobile-sheet select,
 .tile-ws-shell.is-mobile-layout .tile-ws-btn-row .button {
   min-height: 44px;
   min-width: 44px;

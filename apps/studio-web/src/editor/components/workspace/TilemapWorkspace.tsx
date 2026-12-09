@@ -45,7 +45,7 @@ import {
 import { NumericInput } from '../../input/NumericInput'
 import { InspectorSection, PropertySliderRow } from '../inspector/InspectorPrimitives'
 import { CanvasZoomBar } from './CanvasZoomBar'
-import { getTilesetDisplayDefinitions } from '../../tilemap/tileBitmapCache'
+import { getTilesetDisplayDefinitions, decodeTilesetSourceRgba } from '../../tilemap/tileBitmapCache'
 import {
   collectTilesetTerrainEntries,
   paintTerrainCellsInDocument,
@@ -72,6 +72,7 @@ import { drawTilemapViewport } from '../../tilemap/tilemapRenderer'
 import { TileThumbCanvas } from './TileThumbCanvas'
 import { TilesetSlicerDrawer, decodeTilesetImageFileToRgba } from './TilesetSlicerDrawer'
 import { TilePropertiesPopover } from './TilePropertiesPopover'
+import { TilesetSourcePreviewCanvas, useTilesetSourceViewport } from './TilesetSourcePreviewCanvas'
 
 export type TilemapToolId =
   | 'brush'
@@ -183,6 +184,8 @@ export function TilemapWorkspace({
   // Compact attached palette & contextual drawer state
   const [paletteWidth, setPaletteWidth] = useState(252)
   const [paletteCollapsed, setPaletteCollapsed] = useState(false)
+  const [sourcePreviewOpen, setSourcePreviewOpen] = useState(true)
+  const [mobilePaletteView, setMobilePaletteView] = useState<'tiles' | 'sheet'>('tiles')
   const [desktopLayersOpen, setDesktopLayersOpen] = useState(true)
   const [mobileLayersOpen, setMobileLayersOpen] = useState(false)
   const [mobileSheetOpen, setMobileSheetOpen] = useState(true)
@@ -353,13 +356,38 @@ export function TilemapWorkspace({
     }
   }, [resolvedTileset, selectedTileId, brushFlipX, brushFlipY, brushRotation])
 
+  const sourceAsset = useMemo(() => {
+    if (!resolvedTileset?.sourceAssetId) return null
+    return displayDoc.tilesetSources?.[resolvedTileset.sourceAssetId] ?? null
+  }, [displayDoc.tilesetSources, resolvedTileset])
+
+  const decodedSource = useMemo(
+    () => (sourceAsset ? decodeTilesetSourceRgba(sourceAsset) : null),
+    [sourceAsset],
+  )
+
+  const sourcePreviewActive =
+    !suspended &&
+    Boolean(resolvedTileset) &&
+    (isMobileWorkspace
+      ? mobileSheetOpen && mobilePaletteView === 'sheet'
+      : !paletteCollapsed && sourcePreviewOpen)
+
+  const paletteSourceViewport = useTilesetSourceViewport({
+    enabled: sourcePreviewActive,
+    sourceWidth: decodedSource?.width ?? 0,
+    sourceHeight: decodedSource?.height ?? 0,
+    fitTriggerKey: sourceAsset?.id ?? null,
+    padding: 8,
+  })
+
   const totalNonEmptyCells = useMemo(
     () => baseTilemap.layers.reduce((sum, l) => sum + countLayerCells(l), 0),
     [baseTilemap.layers],
   )
 
   const handleSelectTileFromPalette = useCallback(
-    (tileId: Id, shiftKey: boolean) => {
+    (tileId: Id, shiftKey: boolean, source: 'palette' | 'sheet' = 'palette') => {
       if (shiftKey) {
         setSelectedTileIds((prev) =>
           prev.includes(tileId)
@@ -374,25 +402,26 @@ export function TilemapWorkspace({
       if (activeTool === 'eraser' || activeTool === 'pan' || activeTool === 'eyedropper') {
         setActiveTool('brush')
       }
-    },
-    [activeTool],
-  )
-
-  const handleSelectTilesetId = useCallback(
-    (nextId: Id | null) => {
-      setSelectedTilesetId(nextId)
-      if (nextId && documentModel.tilemap) {
-        onCommitDocument(
-          setDocumentTilemap(documentModel, {
-            ...documentModel.tilemap,
-            activeTilesetId: nextId,
-          }),
-          'Select tileset',
-        )
+      if (source === 'palette') {
+        const def = paletteDefs.find((d) => d.id === tileId)
+        if (def && sourcePreviewActive) {
+          paletteSourceViewport.ensureRectVisible(def)
+        }
+      } else if (source === 'sheet' && typeof document !== 'undefined') {
+        requestAnimationFrame(() => {
+          const card = document.querySelector(
+            `[data-testid="tm-ws-tile-grid"] [data-tile-id="${tileId}"]`,
+          )
+          card?.scrollIntoView({ block: 'nearest' })
+        })
       }
     },
-    [documentModel, onCommitDocument],
+    [activeTool, paletteDefs, paletteSourceViewport, sourcePreviewActive],
   )
+
+  const handleSelectTilesetId = useCallback((nextId: Id | null) => {
+    setSelectedTilesetId(nextId)
+  }, [])
 
   const handleImportFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
@@ -2062,6 +2091,69 @@ export function TilemapWorkspace({
                         {renderTransformButtons()}
                       </div>
 
+                      <div
+                        className={`tile-ws-section tile-ws-source-section ${
+                          sourcePreviewOpen ? 'is-open' : 'is-collapsed'
+                        }`}
+                        data-testid="tm-ws-source-section"
+                      >
+                        <div className="tile-ws-head">
+                          <button
+                            type="button"
+                            className="mini-button tile-ws-source-toggle"
+                            data-testid="tm-ws-source-toggle"
+                            aria-expanded={sourcePreviewOpen}
+                            aria-label={
+                              sourcePreviewOpen
+                                ? t('tmw.sourceCollapseAria')
+                                : t('tmw.sourceExpandAria')
+                            }
+                            onClick={() => setSourcePreviewOpen((v) => !v)}
+                          >
+                            <Icon name={sourcePreviewOpen ? 'down' : 'right'} />
+                            <span className="inspector-section-title tile-ws-head-title">
+                              {t('tmw.sourcePreviewTitle')}
+                            </span>
+                            {decodedSource ? (
+                              <span className="tile-ws-meta tabular">
+                                {decodedSource.width}×{decodedSource.height}
+                              </span>
+                            ) : null}
+                          </button>
+                          {sourcePreviewOpen && decodedSource ? (
+                            <CanvasZoomBar
+                              zoom={paletteSourceViewport.zoom}
+                              testIdPrefix="tm-ws-source"
+                              onStep={(direction) =>
+                                paletteSourceViewport.applyZoomAt(
+                                  nextZoomStep(paletteSourceViewport.zoom, direction),
+                                )
+                              }
+                              onSetZoom={(next) => paletteSourceViewport.applyZoomAt(next)}
+                              onFit={paletteSourceViewport.fitToViewport}
+                            />
+                          ) : null}
+                        </div>
+
+                        {sourcePreviewOpen ? (
+                          <TilesetSourcePreviewCanvas
+                            viewport={paletteSourceViewport}
+                            decodedSource={decodedSource}
+                            tileset={resolvedTileset}
+                            displayDefs={paletteDefs}
+                            selectedTileIds={selectedTileIds}
+                            checkerLight={checkerLight}
+                            active={sourcePreviewActive}
+                            canvasTestId="tm-ws-source-canvas"
+                            viewportClassName="tile-ws-palette-source-viewport"
+                            emptyMessage={t('tsw.noSourcePreview')}
+                            onSelectTileId={(tileId, shiftKey) =>
+                              handleSelectTileFromPalette(tileId, shiftKey, 'sheet')
+                            }
+                          />
+                        ) : null}
+                      </div>
+
                       <div className="tile-ws-section tile-ws-library-section">
                         {renderTileGrid()}
                       </div>
@@ -2385,6 +2477,36 @@ export function TilemapWorkspace({
               ) : (
                 <>
                   <div className="tile-ws-mobile-sheet-controls">
+                    <div
+                      className="tile-ws-mobile-subtabs"
+                      role="tablist"
+                      aria-label={t('tmw.paletteTitle')}
+                    >
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={mobilePaletteView === 'tiles'}
+                        className={`mini-button ${mobilePaletteView === 'tiles' ? 'active' : ''}`}
+                        data-testid="tm-ws-mobile-subtab-tiles"
+                        onClick={() => setMobilePaletteView('tiles')}
+                      >
+                        <Icon name="tiles" />
+                        <span>
+                          {t('tmw.mobilePaletteTilesTab')} ({paletteDefs.length})
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={mobilePaletteView === 'sheet'}
+                        className={`mini-button ${mobilePaletteView === 'sheet' ? 'active' : ''}`}
+                        data-testid="tm-ws-mobile-subtab-sheet"
+                        onClick={() => setMobilePaletteView('sheet')}
+                      >
+                        <Icon name="image" />
+                        <span>{t('tmw.mobilePaletteSheetTab')}</span>
+                      </button>
+                    </div>
                     <select
                       value={resolvedTileset?.id ?? ''}
                       aria-label={t('tmw.tilesetSelectAria')}
@@ -2397,16 +2519,63 @@ export function TilemapWorkspace({
                         </option>
                       ))}
                     </select>
-                    <input
-                      type="search"
-                      value={searchQuery}
-                      placeholder={t('tsw.searchTilesPlaceholder')}
-                      data-testid="tm-ws-tile-search"
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                    />
                   </div>
-                  {renderTransformButtons()}
-                  {renderTileGrid()}
+
+                  {mobilePaletteView === 'tiles' ? (
+                    <>
+                      <div className="tile-ws-mobile-filter-row">
+                        <input
+                          type="search"
+                          value={searchQuery}
+                          placeholder={t('tsw.searchTilesPlaceholder')}
+                          data-testid="tm-ws-tile-search"
+                          onChange={(e) => setSearchQuery(e.target.value)}
+                        />
+                        {renderTransformButtons()}
+                      </div>
+                      {renderTileGrid()}
+                    </>
+                  ) : (
+                    <div className="tile-ws-mobile-source-wrap">
+                      <div className="tile-ws-mobile-source-bar">
+                        {decodedSource ? (
+                          <span className="tile-ws-meta tabular">
+                            {decodedSource.width}×{decodedSource.height}px
+                          </span>
+                        ) : (
+                          <span className="tile-ws-meta">{t('tmw.sourcePreviewTitle')}</span>
+                        )}
+                        {decodedSource ? (
+                          <CanvasZoomBar
+                            zoom={paletteSourceViewport.zoom}
+                            testIdPrefix="tm-ws-source"
+                            onStep={(direction) =>
+                              paletteSourceViewport.applyZoomAt(
+                                nextZoomStep(paletteSourceViewport.zoom, direction),
+                              )
+                            }
+                            onSetZoom={(next) => paletteSourceViewport.applyZoomAt(next)}
+                            onFit={paletteSourceViewport.fitToViewport}
+                          />
+                        ) : null}
+                      </div>
+                      <TilesetSourcePreviewCanvas
+                        viewport={paletteSourceViewport}
+                        decodedSource={decodedSource}
+                        tileset={resolvedTileset}
+                        displayDefs={paletteDefs}
+                        selectedTileIds={selectedTileIds}
+                        checkerLight={checkerLight}
+                        active={sourcePreviewActive}
+                        canvasTestId="tm-ws-source-canvas"
+                        viewportClassName="tile-ws-mobile-source-viewport"
+                        emptyMessage={t('tsw.noSourcePreview')}
+                        onSelectTileId={(tileId, shiftKey) =>
+                          handleSelectTileFromPalette(tileId, shiftKey, 'sheet')
+                        }
+                      />
+                    </div>
+                  )}
                 </>
               )}
             </div>

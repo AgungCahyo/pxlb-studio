@@ -3,6 +3,7 @@ import {
   useEffect,
   useLayoutEffect,
   useMemo,
+  useRef,
   useState,
   type Dispatch,
   type MutableRefObject,
@@ -18,6 +19,7 @@ import {
   redoHistory,
   undoHistory,
   type EditorHistory,
+  type HistoryEditContext,
 } from '../history'
 import {
   compositeDocument,
@@ -72,11 +74,13 @@ export function resolveActiveLayerName(doc: ProjectDocument, layerId: Id): strin
 export interface CommitDocumentOptions {
   readonly countAsStroke?: boolean
   readonly baselineDocument?: ProjectDocument
+  readonly context?: HistoryEditContext
 }
 
 export interface UseEditorHistoryOptions {
   readonly setStatus: (message: string) => void
   readonly notify: (message: string) => void
+  readonly activeContext?: HistoryEditContext
   readonly trackTimeActive?: boolean
   readonly initialSnapshot?: EditorSnapshot
 }
@@ -84,9 +88,12 @@ export interface UseEditorHistoryOptions {
 export function useEditorHistory({
   setStatus,
   notify,
+  activeContext = '2d',
   trackTimeActive = true,
   initialSnapshot,
 }: UseEditorHistoryOptions) {
+  const activeContextRef = useRef<HistoryEditContext>(activeContext)
+  activeContextRef.current = activeContext
   const [history, setRawHistory, historyRef] = useSyncedState<EditorHistory>(() =>
     createHistory(initialSnapshot ?? createEditorDocument(32, 32, 'Untitled')),
   )
@@ -133,13 +140,17 @@ export function useEditorHistory({
       if (options?.countAsStroke === true) {
         setArtworkStats((curr) => incrementStrokeStats(curr))
       }
+      const targetContext = options?.context ?? activeContextRef.current
       const latestStats = artworkStatsRef.current
       setRawHistory((current) => {
         const resolved = resolveNextHistorySnapshot(current.present, next)
-        const noted = {
-          ...resolved,
-          document: noteClassicCanvasEdit(current.present.document, resolved.document),
-        }
+        const noted =
+          targetContext === '2d'
+            ? {
+                ...resolved,
+                document: noteClassicCanvasEdit(current.present.document, resolved.document),
+              }
+            : resolved
         const docWithStats = withDocumentStats(noted.document, latestStats)
         if (options?.baselineDocument !== undefined) {
           const base = options.baselineDocument
@@ -153,9 +164,14 @@ export function useEditorHistory({
               document: withDocumentStats(base, latestStats),
             },
           }
-          return commitHistory(baseHistory, { ...noted, document: docWithStats }, label)
+          return commitHistory(
+            baseHistory,
+            { ...noted, document: docWithStats },
+            label,
+            targetContext,
+          )
         }
-        return commitHistory(current, { ...noted, document: docWithStats }, label)
+        return commitHistory(current, { ...noted, document: docWithStats }, label, targetContext)
       })
       setCommitRevision((r) => r + 1)
       setStatus(label)
@@ -164,14 +180,15 @@ export function useEditorHistory({
   )
 
   const handleUndo = useCallback(() => {
-    if (!canUndo(historyRef.current)) {
+    const context = activeContextRef.current
+    if (!canUndo(historyRef.current, context)) {
       notify(translateActive('msg.undo'))
       return
     }
     setArtworkStats((curr) => incrementUndoStats(curr))
     const latestStats = artworkStatsRef.current
     setRawHistory((current) => {
-      const undone = undoHistory(current)
+      const undone = undoHistory(current, context)
       if (undone === current) return current
       return {
         ...undone,
@@ -185,14 +202,15 @@ export function useEditorHistory({
   }, [artworkStatsRef, historyRef, notify, setArtworkStats, setRawHistory])
 
   const handleRedo = useCallback(() => {
-    if (!canRedo(historyRef.current)) {
+    const context = activeContextRef.current
+    if (!canRedo(historyRef.current, context)) {
       notify(translateActive('msg.redo'))
       return
     }
     setArtworkStats((curr) => incrementRedoStats(curr))
     const latestStats = artworkStatsRef.current
     setRawHistory((current) => {
-      const redone = redoHistory(current)
+      const redone = redoHistory(current, context)
       if (redone === current) return current
       return {
         ...redone,
