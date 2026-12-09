@@ -191,15 +191,28 @@ test.describe('Adaptive Workspace & Panel Management', () => {
     }
     await expect(page.getByTestId('reference-window')).toBeVisible()
 
-    // Switch to another project via gallery -> workspace layout preferences stay per profile (still in 3D, then 2D)
+    // Switch to another project via gallery -> opens cleanly in Classic 2D with custom 2D order intact,
+    // and entering Pixel to 3D on the new project retains the 3D layout profile
     await page.getByTestId('back').click()
     await expect(page.getByTestId('studio-dashboard-page')).toBeVisible()
     await page.getByTestId('dashboard-create-project').click()
     await page.getByTestId('create-project-submit').click()
+    await expect(page.getByTestId('vol-enable-gate')).toBeHidden()
+    await expect(page.getByTestId('editor-canvas')).toBeVisible()
+    await expect(page.locator('.bottom-dock')).toHaveAttribute(
+      'data-dock-order',
+      'palette,gesture,timeline',
+    )
+
+    // Switch to Pixel to 3D on the new project -> 3D layout profile persists across project switch
+    await page.getByTestId('view-mode-3d').click()
+    if (await page.getByTestId('vol-enable-confirm').isVisible()) {
+      await page.getByTestId('vol-enable-confirm').click()
+    }
     await expect(page.getByTestId('three-preview-pane')).toBeVisible()
     await expect(page.getByTestId('reference-window')).toBeVisible()
 
-    // Switch to Classic 2D -> 2D custom order stays intact across project switch
+    // Switch back to Classic 2D -> 2D custom order remains intact
     await page.getByTestId('view-mode-2d').click()
     await expect(page.getByTestId('editor-canvas')).toBeVisible()
     await expect(page.locator('.bottom-dock')).toHaveAttribute(

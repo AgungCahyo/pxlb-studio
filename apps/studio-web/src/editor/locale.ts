@@ -551,7 +551,9 @@ export const VOLUMETRIC_EN = {
   'vol.sync.twoDAhead': '2D edits pending reconstruction',
   'vol.sync.threeDAhead': '3D voxel edits applied',
   'vol.sync.diverged': '2D & 3D diverged (3D preserved)',
+  'vol.sync.disjointEmpty': 'Faces do not intersect — 0 voxels reconstructed',
   'vol.emptyHint': 'Paint any of the 6 orthographic faces to reconstruct the 3D voxel model.',
+  'vol.disjointEmptyHint': 'Painted face silhouettes do not intersect in 3D space (0 voxels). Align projections across faces or switch to Carve & Fill.',
   'vol.sidePanelTitle': 'Volumetric 3D',
   'vol.notifyEnabled': '6-View Volumetric enabled ({w}×{h}×{d})',
   'vol.notifyDisabled': 'Exited 6-View Volumetric mode',
@@ -598,6 +600,7 @@ export const VOLUMETRIC_EN = {
   'vol.sync.twoDAheadShort': '2D pending',
   'vol.sync.threeDAheadShort': '3D ahead',
   'vol.sync.divergedShort': 'Diverged',
+  'vol.sync.disjointEmptyShort': '0 voxels',
   'vol.reconstructShort': 'Reconstruct',
 } as const
 

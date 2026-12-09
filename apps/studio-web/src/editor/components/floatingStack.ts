@@ -25,7 +25,7 @@ export function releaseFloatingSurface(id: string): void {
 
 export function floatingZIndex(id: string): number {
   const index = order.indexOf(id)
-  return FLOATING_Z_BASE + (index < 0 ? 0 : index)
+  return Math.min(FLOATING_Z_BASE + (index < 0 ? 0 : index), 89)
 }
 
 export function frontFloatingSurface(): string | null {

@@ -196,6 +196,7 @@ export interface UseStorageAndFileSyncParams {
   readonly resetSymmetryCenter: (nextWidth: number, nextHeight: number) => void
   readonly setNewDocumentOpen: Dispatch<SetStateAction<boolean>>
   readonly setGalleryOpen: Dispatch<SetStateAction<boolean>>
+  readonly onResetViewTo2D?: () => void
   readonly notify: (message: string) => void
   readonly setStatus: Dispatch<SetStateAction<string>>
 }
@@ -309,6 +310,7 @@ export function useStorageAndFileSync({
   resetSymmetryCenter,
   setNewDocumentOpen,
   setGalleryOpen,
+  onResetViewTo2D,
   notify,
   setStatus,
 }: UseStorageAndFileSyncParams) {
@@ -1494,6 +1496,7 @@ export function useStorageAndFileSync({
     resetSymmetryCenter(nextWidth, nextHeight)
     setNewDocumentOpen(false)
     setGalleryOpen(false)
+    onResetViewTo2D?.()
     if (opts?.fromDeepLink) {
       setRecoveryCandidate(null)
       void clearRecoverySnapshot()
@@ -1700,7 +1703,7 @@ export function useStorageAndFileSync({
       notify(translateActive('msg.couldNotLoadProject'))
       return
     }
-    const opened = migrateClassicTilemapLayers(doc)
+    const opened = doc
     const fallbackLayer = opened.rootLayerIds[opened.rootLayerIds.length - 1] ?? opened.rootLayerIds[0]
     if (fallbackLayer === undefined) return
     externalSourceFormatRef.current = null
@@ -1721,6 +1724,9 @@ export function useStorageAndFileSync({
     setTransformSession(null)
     transformSessionRef.current = null
     setGalleryOpen(false)
+    if (opened.volumetric === undefined) {
+      onResetViewTo2D?.()
+    }
     setRecoveryCandidate(null)
     void clearRecoverySnapshot()
     navigateTo(editorPathForProject(doc.id))
@@ -1758,6 +1764,9 @@ export function useStorageAndFileSync({
     setTransformSession(null)
     transformSessionRef.current = null
     setGalleryOpen(false)
+    if (imported.volumetric === undefined) {
+      onResetViewTo2D?.()
+    }
     setRecoveryCandidate(null)
     void clearRecoverySnapshot()
     navigateTo(editorPathForProject(imported.id))
@@ -1814,8 +1823,7 @@ export function useStorageAndFileSync({
           ? decodePsdDocument(bytes, titleHint)
           : decodePxBinary(bytes, fileName)
       if (warnings.length > 0) notify(warnings[0]!)
-      const opened = isAse || isPsd ? doc : migrateClassicTilemapLayers(doc)
-      handleOpenLoadedDocument(opened, fileName, {
+      handleOpenLoadedDocument(doc, fileName, {
         externalSourceFormat: isAse ? 'aseprite' : isPsd ? 'psd' : null,
       })
     } catch (error) {

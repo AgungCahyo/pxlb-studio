@@ -85,6 +85,7 @@ import {
   resolveActiveLayerName,
   useEditorCanvasRenderer,
   useEditorHistory,
+  type CommitDocumentOptions,
 } from './editor/state/useEditorHistory'
 import { useSyncedState } from './editor/state/useSyncedState'
 import { useToolAndWorkspaceState } from './editor/state/useToolAndWorkspaceState'
@@ -290,6 +291,7 @@ export default function App() {
   const [onboardingOpen, setOnboardingOpen] = useState(false)
   const [unsavedChangesOpen, setUnsavedChangesOpen] = useState(false)
   const [missingProjectId, setMissingProjectId] = useState<string | null>(null)
+  const [settingsCustomAssetsOpen, setSettingsCustomAssetsOpen] = useState(false)
 
   const handledCommunityLaunchSigRef = useRef<string | null>(
     (() => {
@@ -466,10 +468,14 @@ export default function App() {
     : historyRef.current
 
   const commitSurfaceDocument = useCallback(
-    (next: EditorSnapshot | typeof documentModel, label: string) => {
+    (
+      next: EditorSnapshot | typeof documentModel,
+      label: string,
+      options?: CommitDocumentOptions,
+    ) => {
       const currentReal = historyRef.current.present
       if (!isPixelTo3DActive || !currentReal.document.volumetric) {
-        commitDocument(next, label)
+        commitDocument(next, label, options)
         return
       }
       const editedSurfaceDoc = 'document' in next ? next.document : next
@@ -478,6 +484,16 @@ export default function App() {
         editedSurfaceDoc,
         activeVolumetricFaceIdRef.current,
       )
+      const mappedBaseline =
+        options?.baselineDocument !== undefined
+          ? options.baselineDocument.volumetric !== undefined
+            ? options.baselineDocument
+            : applySurfaceEditToVolumetricDocument(
+                currentReal.document,
+                options.baselineDocument,
+                activeVolumetricFaceIdRef.current,
+              )
+          : undefined
       const nextSurfaceSnapshot = buildVolumetricSurfaceSnapshot(
         { ...currentReal, document: nextRealDoc },
         activeVolumetricFaceIdRef.current,
@@ -486,7 +502,11 @@ export default function App() {
         ...historyRef.current,
         present: nextSurfaceSnapshot,
       }
-      commitDocument({ ...currentReal, document: nextRealDoc }, label, { context: '3d' })
+      commitDocument({ ...currentReal, document: nextRealDoc }, label, {
+        ...options,
+        ...(mappedBaseline !== undefined ? { baselineDocument: mappedBaseline } : {}),
+        context: '3d',
+      })
     },
     [commitDocument, historyRef, isPixelTo3DActive],
   )
@@ -631,12 +651,13 @@ export default function App() {
     const current = historyRef.current.present
     if (current.document.volumetric !== undefined) return
     const nextDoc = enableVolumetricModeOnDocument(current.document)
-    setHistory((prev) => ({
-      ...prev,
-      present: { ...prev.present, document: nextDoc },
-    }))
+    commitDocument(
+      { ...current, document: nextDoc },
+      translate(uiLocale, 'vol.enableTitle'),
+      { context: '3d' },
+    )
     setActiveVolumetricFaceId('front')
-  }, [historyRef, setHistory])
+  }, [commitDocument, historyRef, uiLocale])
 
   const handleViewChange = useCallback(
     (view: WorkspaceViewMode) => {
@@ -862,7 +883,7 @@ export default function App() {
       prev.h !== surfaceHeight
     ) {
       prevSurfaceGeomRef.current = { isVolumetric, w: surfaceWidth, h: surfaceHeight }
-      const raf = window.requestAnimationFrame(() => fitView())
+      const raf = window.requestAnimationFrame(() => fitView({ silent: true }))
       return () => window.cancelAnimationFrame(raf)
     }
   }, [isVolumetric, surfaceWidth, surfaceHeight, fitView])
@@ -959,6 +980,7 @@ export default function App() {
     resetSymmetryCenter,
     setNewDocumentOpen: ws.setNewDocumentOpen,
     setGalleryOpen: ws.setGalleryOpen,
+    onResetViewTo2D: useCallback(() => ws.setActiveView('2d'), [ws.setActiveView]),
     notify: ws.notify,
     setStatus: ws.setStatus,
   })
@@ -4079,6 +4101,8 @@ export default function App() {
               setUserGuideOpen(true)
             }}
             requestedTab={settingsRequestedTab}
+            customAssetsOpen={settingsCustomAssetsOpen}
+            onToggleCustomAssets={() => setSettingsCustomAssetsOpen((prev) => !prev)}
             onClose={() => ws.setSettingsOpen(false)}
           />
         </Suspense>

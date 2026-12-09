@@ -204,10 +204,34 @@ export function themeUsesLightChecker(
   return themeColorScheme(resolveThemeColors('custom', custom)) === 'light'
 }
 
+function relativeLuminance(hex: string): number {
+  const linear = [0, 1, 2].map((idx) => {
+    const c = channel(hex, idx) / 255
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+  })
+  return 0.2126 * linear[0]! + 0.7152 * linear[1]! + 0.0722 * linear[2]!
+}
+
+function contrastRatio(hexA: string, hexB: string): number {
+  const lumA = relativeLuminance(hexA)
+  const lumB = relativeLuminance(hexB)
+  const hi = Math.max(lumA, lumB)
+  const lo = Math.min(lumA, lumB)
+  return (hi + 0.05) / (lo + 0.05)
+}
+
 export function customThemeStyle(custom: ThemeColorTokens | undefined): CSSProperties {
   const colors = resolveThemeColors('custom', custom)
+  const textHex = normalizeHexColor(colors.text) ?? '#e6e9ee'
+  const darkInput = '#101318'
+  const lightInput = '#eef1f5'
+  const inputBg =
+    contrastRatio(textHex, lightInput) >= contrastRatio(textHex, darkInput)
+      ? lightInput
+      : darkInput
   const style: Record<string, string> = {
     colorScheme: themeColorScheme(colors),
+    '--input-bg': inputBg,
   }
   for (const key of THEME_COLOR_KEYS) {
     style[THEME_COLOR_VARS[key]] = colors[key]

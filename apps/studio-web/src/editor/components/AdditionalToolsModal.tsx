@@ -1100,6 +1100,7 @@ export function AdditionalToolsModal({
               hasSelection={hasSelection}
               legacyPostProcessing={postProcessing}
               onCommitEffects={onCommitEffects}
+              defaultCategory="post"
               {...(onBakeEffect ? { onBakeEffect } : {})}
               {...(onPreviewEffects ? { onPreviewEffects } : {})}
               onClearLegacyPostProcessing={() => onUpdatePostProcessing([])}

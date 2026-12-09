@@ -12,6 +12,12 @@ export type ShortcutActionId =
   | 'tool-eyedropper'
   | 'tool-move'
   | 'tool-pan'
+  | 'tool-liquify'
+  | 'tool-light-brush'
+  | 'tool-light-beam'
+  | 'tool-light-streak'
+  | 'tool-light-trail'
+  | 'tool-neon-pen'
   | 'edit-undo'
   | 'edit-redo'
   | 'edit-select-all'
@@ -93,6 +99,18 @@ export function getShortcutActionLabel(id: ShortcutActionId): string {
       return translateActive('shortcuts.action.tool-move')
     case 'tool-pan':
       return translateActive('shortcuts.action.tool-pan')
+    case 'tool-liquify':
+      return translateActive('shortcuts.action.tool-liquify')
+    case 'tool-light-brush':
+      return translateActive('shortcuts.action.tool-light-brush')
+    case 'tool-light-beam':
+      return translateActive('shortcuts.action.tool-light-beam')
+    case 'tool-light-streak':
+      return translateActive('shortcuts.action.tool-light-streak')
+    case 'tool-light-trail':
+      return translateActive('shortcuts.action.tool-light-trail')
+    case 'tool-neon-pen':
+      return translateActive('shortcuts.action.tool-neon-pen')
     case 'edit-undo':
       return translateActive('shortcuts.action.edit-undo')
     case 'edit-redo':
@@ -166,6 +184,12 @@ export const SHORTCUT_DESCRIPTORS: readonly ShortcutDescriptor[] = [
   { id: 'tool-eyedropper', get label() { return getShortcutActionLabel('tool-eyedropper') }, category: 'tools', defaultBinding: 'I' },
   { id: 'tool-move', get label() { return getShortcutActionLabel('tool-move') }, category: 'tools', defaultBinding: 'M' },
   { id: 'tool-pan', get label() { return getShortcutActionLabel('tool-pan') }, category: 'tools', defaultBinding: 'H' },
+  { id: 'tool-liquify', get label() { return getShortcutActionLabel('tool-liquify') }, category: 'tools', defaultBinding: 'J' },
+  { id: 'tool-light-brush', get label() { return getShortcutActionLabel('tool-light-brush') }, category: 'tools', defaultBinding: 'F' },
+  { id: 'tool-light-beam', get label() { return getShortcutActionLabel('tool-light-beam') }, category: 'tools', defaultBinding: 'N' },
+  { id: 'tool-light-streak', get label() { return getShortcutActionLabel('tool-light-streak') }, category: 'tools', defaultBinding: 'O' },
+  { id: 'tool-light-trail', get label() { return getShortcutActionLabel('tool-light-trail') }, category: 'tools', defaultBinding: 'U' },
+  { id: 'tool-neon-pen', get label() { return getShortcutActionLabel('tool-neon-pen') }, category: 'tools', defaultBinding: 'W' },
 
   { id: 'edit-undo', get label() { return getShortcutActionLabel('edit-undo') }, category: 'edit', defaultBinding: 'Mod+Z' },
   { id: 'edit-redo', get label() { return getShortcutActionLabel('edit-redo') }, category: 'edit', defaultBinding: 'Mod+Y' },

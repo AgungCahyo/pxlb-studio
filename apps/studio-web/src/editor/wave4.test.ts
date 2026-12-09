@@ -211,9 +211,9 @@ describe('Customizable hardware keyboard shortcuts (INP-QAK-013)', () => {
 })
 
 describe('Default keyboard shortcut key-binding list (INP-QAK-014)', () => {
-  it('covers tools, edit, layers, view, and timeline categories with 30 unique out-of-the-box bindings', () => {
+  it('covers tools, edit, layers, view, and timeline categories with 36 unique out-of-the-box bindings', () => {
     expect(SHORTCUT_CATEGORY_ORDER).toEqual(['tools', 'edit', 'layers', 'view', 'timeline'])
-    expect(SHORTCUT_DESCRIPTORS.length).toBe(30)
+    expect(SHORTCUT_DESCRIPTORS.length).toBe(36)
 
     const categoriesPresent = new Set(SHORTCUT_DESCRIPTORS.map((d) => d.category))
     expect(categoriesPresent).toEqual(new Set(SHORTCUT_CATEGORY_ORDER))
@@ -223,13 +223,19 @@ describe('Default keyboard shortcut key-binding list (INP-QAK-014)', () => {
     expect(new Set(defaultValues).size).toBe(SHORTCUT_DESCRIPTORS.length)
   })
 
-  it('includes default layer action shortcuts and formats arrow bindings clearly', () => {
+  it('includes default layer action and specialty tool shortcuts and formats arrow bindings clearly', () => {
     expect(DEFAULT_KEYBOARD_SHORTCUTS['layer-new']).toBe('Shift+N')
     expect(DEFAULT_KEYBOARD_SHORTCUTS['layer-duplicate']).toBe('Shift+D')
     expect(DEFAULT_KEYBOARD_SHORTCUTS['layer-merge-down']).toBe('Shift+M')
     expect(DEFAULT_KEYBOARD_SHORTCUTS['layer-toggle-visibility']).toBe('Shift+V')
     expect(DEFAULT_KEYBOARD_SHORTCUTS['layer-up']).toBe('Alt+ArrowUp')
     expect(DEFAULT_KEYBOARD_SHORTCUTS['layer-down']).toBe('Alt+ArrowDown')
+    expect(DEFAULT_KEYBOARD_SHORTCUTS['tool-liquify']).toBe('J')
+    expect(DEFAULT_KEYBOARD_SHORTCUTS['tool-light-brush']).toBe('F')
+    expect(DEFAULT_KEYBOARD_SHORTCUTS['tool-light-beam']).toBe('N')
+    expect(DEFAULT_KEYBOARD_SHORTCUTS['tool-light-streak']).toBe('O')
+    expect(DEFAULT_KEYBOARD_SHORTCUTS['tool-light-trail']).toBe('U')
+    expect(DEFAULT_KEYBOARD_SHORTCUTS['tool-neon-pen']).toBe('W')
 
     expect(formatShortcutForDisplay('Alt+ArrowUp')).toBe('Alt + ↑')
     expect(formatShortcutForDisplay('Alt+ArrowDown')).toBe('Alt + ↓')
@@ -245,6 +251,18 @@ describe('Default keyboard shortcut key-binding list (INP-QAK-014)', () => {
         DEFAULT_KEYBOARD_SHORTCUTS,
       ),
     ).toBe('layer-new')
+    expect(
+      matchCustomShortcutAction(
+        { key: 'j', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false },
+        DEFAULT_KEYBOARD_SHORTCUTS,
+      ),
+    ).toBe('tool-liquify')
+    expect(
+      matchCustomShortcutAction(
+        { key: 'w', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false },
+        DEFAULT_KEYBOARD_SHORTCUTS,
+      ),
+    ).toBe('tool-neon-pen')
   })
 
   it('exposes built-in structural and modifier shortcut metadata for reference display', () => {

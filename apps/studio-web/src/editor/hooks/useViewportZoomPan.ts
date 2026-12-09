@@ -296,10 +296,15 @@ export function useViewportZoomPan({
     [applySurfaceTransform, canvasRotationRef, height, notify, panStateRef, setPan, width, zoomRef],
   )
 
-  const fitView = useCallback((): void => {
-    applyImmediateZoomPan(computeFitZoom(width, height), { x: 0, y: 0 }, 0)
-    notify(translateActive('msg.viewReset'))
-  }, [applyImmediateZoomPan, computeFitZoom, height, notify, width])
+  const fitView = useCallback(
+    (options?: { readonly silent?: boolean }): void => {
+      applyImmediateZoomPan(computeFitZoom(width, height), { x: 0, y: 0 }, 0)
+      if (!options?.silent) {
+        notify(translateActive('msg.viewReset'))
+      }
+    },
+    [applyImmediateZoomPan, computeFitZoom, height, notify, width],
+  )
 
   const resetCanvasRotation = useCallback((): void => {
     canvasRotationRef.current = 0

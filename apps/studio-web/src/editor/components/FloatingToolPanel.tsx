@@ -77,7 +77,16 @@ export function FloatingToolPanel({
       const rect = anchor instanceof HTMLElement ? anchor.getBoundingClientRect() : null
       const size = { width: panel.offsetWidth, height: panel.offsetHeight }
       const viewport = { width: window.innerWidth, height: window.innerHeight }
-      const next = resolvePanelPosition(positionKey, rect, size, viewport, cascade)
+      const toolboxEl = document.querySelector('.toolbox')
+      const toolboxRect = toolboxEl instanceof HTMLElement ? toolboxEl.getBoundingClientRect() : null
+      const leftLaneStart =
+        toolboxRect !== null && toolboxRect.right < viewport.width * 0.5
+          ? Math.max(60, Math.round(toolboxRect.right + 12))
+          : 60
+      const next = resolvePanelPosition(positionKey, rect, size, viewport, cascade, {
+        avoidRightHalfAnchor: true,
+        leftLaneStart,
+      })
       setPosition((current) => {
         if (current !== null && current.left === next.left && current.top === next.top) return current
         return next

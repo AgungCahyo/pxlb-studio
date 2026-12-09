@@ -158,8 +158,10 @@
 }
 
 .workspace.workspace-mobile .editor-mode-trigger {
+  min-width: 44px;
   max-width: 84px;
-  min-height: 36px;
+  min-height: 44px;
+  height: 44px;
   padding: 0 8px;
 }
 
@@ -375,9 +377,24 @@
   background: transparent;
   border: 0;
   box-shadow: none;
+  overflow: visible;
+}
+
+.toolbox-scroll {
+  display: flex;
+  align-items: center;
+  flex: 0 1 auto;
+  min-width: 0;
+  gap: 4px;
   overflow-x: auto;
   touch-action: pan-x;
   -webkit-overflow-scrolling: touch;
+}
+
+.toolbox > .hud-divider,
+.toolbox > [data-testid='additional-tools'],
+.toolbox > .color-cluster {
+  flex-shrink: 0;
 }
 
 .tool-button {

@@ -577,7 +577,7 @@
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  z-index: 42;
+  z-index: var(--z-floating);
 }
 
 .tileset-name-bar {
@@ -1346,7 +1346,7 @@
 
 .joystick-dpad.radial {
   position: relative;
-  z-index: 2;
+  z-index: calc(var(--z-canvas) + 1);
   width: 92px;
   height: 92px;
   padding: 6px;
@@ -1421,7 +1421,7 @@
 
 .joystick-actions .joystick-slot-btn {
   position: absolute;
-  z-index: 3;
+  z-index: calc(var(--z-canvas) + 2);
   width: 30px;
   height: 30px;
   min-height: 30px;
@@ -1471,7 +1471,7 @@
   bottom: -2px;
   left: 50%;
   transform: translateX(-50%);
-  z-index: 3;
+  z-index: calc(var(--z-canvas) + 2);
   padding: 1px 6px;
   font-size: 10px;
   color: var(--text);

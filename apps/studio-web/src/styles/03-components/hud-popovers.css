@@ -14,7 +14,7 @@
   position: fixed;
   top: 52px;
   left: 6px;
-  width: min(364px, calc(100vw - 16px));
+  width: min(520px, calc(100vw - 16px));
   max-height: calc(100vh - 88px);
   display: flex;
   flex-direction: column;
@@ -157,7 +157,7 @@
   height: 26px;
   min-height: 26px;
   padding: 0 6px;
-  background-color: var(--viewport-bg);
+  background-color: var(--input-bg);
   border: 1px solid var(--border);
   border-radius: 3px;
   font-size: 11px;
@@ -168,8 +168,8 @@
 }
 
 .new-document select {
-  width: 96px;
-  padding-right: 22px;
+  width: 116px;
+  padding-right: 24px;
 }
 
 .left-handed .settings-popover {

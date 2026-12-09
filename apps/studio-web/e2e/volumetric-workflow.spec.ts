@@ -64,6 +64,7 @@ test.describe('Pixel to 3D Two-Workspace Architecture & Multi-View Onion Skin', 
   test('desktop: two-workspace toggle, Classic 2D isolation, Chickxel 3-zone layout, 6-surface provenance, Onion Skin, resize & GLB export', async ({
     page,
   }) => {
+    test.slow()
     const errors: string[] = []
     const requestedUrls: string[] = []
     page.on('pageerror', (err) => errors.push(err.message))

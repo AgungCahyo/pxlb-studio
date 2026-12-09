@@ -379,14 +379,14 @@
   flex-shrink: 0;
   min-height: 24px;
   padding: 2px 6px;
-  background-color: var(--viewport-bg);
+  background-color: var(--input-bg);
   border: 1px solid var(--border);
   border-radius: 3px;
   font-size: 11px;
 }
 
 .select-row select {
-  padding-right: 22px;
+  padding-right: 24px;
 }
 
 .settings-inline-actions {

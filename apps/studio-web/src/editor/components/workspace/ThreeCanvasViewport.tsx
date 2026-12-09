@@ -2,18 +2,22 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
-import type {
-  Project3DSettings,
-  ProjectDocument,
-  ThreeDMaterialFinish,
-  VolumetricFaceId,
+import {
+  VOLUMETRIC_FACE_IDS,
+  type Project3DSettings,
+  type ProjectDocument,
+  type ThreeDMaterialFinish,
+  type VolumetricFaceId,
 } from '@pxlb/document'
 import { meshVoxelModelGreedy } from '@pxlb/volumetric'
 import { downloadBlob, exportFilename } from '../../export'
 import { Icon } from '../../icons'
 import { useStudioText } from '../../localeContext'
 import { THREE_FINISH_PRESETS } from '../../three/settings'
-import { rayNormalToVolumetricFaceId } from '../../volumetric/faceCanvasBridge'
+import {
+  countPaintedPixelsInBuffer,
+  rayNormalToVolumetricFaceId,
+} from '../../volumetric/faceCanvasBridge'
 import {
   buildThreeGroupFromDualPass,
   disposeVolumetricThreeGroup,
@@ -100,6 +104,8 @@ const _scratchBox = new THREE.Box3()
 const _scratchCenter = new THREE.Vector3()
 const _scratchSize = new THREE.Vector3()
 const _scratchSphere = new THREE.Sphere()
+const _scratchPresetDir = new THREE.Vector3()
+const _yAxis = new THREE.Vector3(0, 1, 0)
 const _raycaster = new THREE.Raycaster()
 const _pointerNdc = new THREE.Vector2()
 
@@ -300,7 +306,8 @@ export function ThreeCanvasViewport({
       const limitingSin = Math.max(0.22, Math.min(sinVert, sinHoriz))
       const dist = Math.max(1.85, (bounds.radius / limitingSin) * 1.15)
 
-      const dir = CAMERA_PRESET_DIRS[preset]
+      const yawRad = (modelYawQuarterTurnsRef.current * Math.PI) / 2
+      const dir = _scratchPresetDir.copy(CAMERA_PRESET_DIRS[preset]).applyAxisAngle(_yAxis, yawRad)
       const nextLook = bounds.center
       transitionRef.current.targetLook.copy(nextLook)
       transitionRef.current.targetPos.copy(nextLook).addScaledVector(dir, dist)
@@ -578,7 +585,18 @@ export function ThreeCanvasViewport({
 
     requestRender()
 
-    return () => {
+    const hasPaintedVolumetricFace = Boolean(
+    volumetricData &&
+      VOLUMETRIC_FACE_IDS.some(
+        (id) =>
+          countPaintedPixelsInBuffer(
+            volumetricData.faces[id].buffer,
+            volumetricData.reconstruction.alphaThreshold,
+          ) > 0,
+      ),
+  )
+
+  return () => {
       if (rafIdRef.current !== null) {
         window.cancelAnimationFrame(rafIdRef.current)
         rafIdRef.current = null
@@ -1039,7 +1057,11 @@ export function ThreeCanvasViewport({
             </div>
           ) : stats.triangleCount === 0 ? (
             <div className="three-overlay-message bevel-panel" data-testid="three-empty-hint">
-              <p>{t('vol.emptyHint')}</p>
+              <p>
+                {volumetricData && hasPaintedVolumetricFace
+                  ? t('vol.disjointEmptyHint')
+                  : t('vol.emptyHint')}
+              </p>
             </div>
           ) : null}
 

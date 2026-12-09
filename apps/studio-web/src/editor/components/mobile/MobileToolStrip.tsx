@@ -149,7 +149,9 @@ export function MobileToolStrip({
             </button>
           )
         })}
+      </div>
 
+      <div className="mobile-toolstrip-controls">
         <button
           type="button"
           className={`tool-button mobile-touch-btn ${overflowOpen || secondaryActive ? 'active' : ''}`}
@@ -165,9 +167,7 @@ export function MobileToolStrip({
         >
           <Icon name={secondaryToolIcon} />
         </button>
-      </div>
 
-      <div className="mobile-toolstrip-controls">
         <button
           type="button"
           className={`mini-button mobile-quick-size-btn tabular ${quickSizeOpen ? 'active' : ''}`}

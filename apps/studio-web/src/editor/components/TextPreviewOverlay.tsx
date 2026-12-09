@@ -246,7 +246,17 @@ export function TextPreviewOverlay({
           <span
             className="text-preview-badge"
             data-testid="text-preview-status"
-            style={{ transform: `translateY(-100%) scale(${1 / surfaceScale})` }}
+            style={
+              snappedY <= 2
+                ? {
+                    top: '100%',
+                    transformOrigin: 'left top',
+                    transform: `translateY(6px) scale(${1 / surfaceScale})`,
+                  }
+                : {
+                    transform: `translateY(calc(-100% - 6px)) scale(${1 / surfaceScale})`,
+                  }
+            }
           >
             {t('textOverlay.previewHint')}
           </span>

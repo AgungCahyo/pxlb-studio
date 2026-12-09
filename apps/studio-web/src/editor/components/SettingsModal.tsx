@@ -289,6 +289,8 @@ interface SettingsModalProps {
   readonly onOpenShortcutsReference?: () => void
   readonly onOpenUserGuide?: (topic?: UserGuideTopicId) => void
   readonly requestedTab?: { readonly tab: SettingsTab; readonly nonce: number } | null
+  readonly customAssetsOpen?: boolean
+  readonly onToggleCustomAssets?: () => void
   readonly onClose: () => void
 }
 
@@ -334,12 +336,16 @@ export function SettingsModal({
   onOpenShortcutsReference,
   onOpenUserGuide,
   requestedTab = null,
+  customAssetsOpen: controlledCustomAssetsOpen,
+  onToggleCustomAssets,
   onClose,
 }: SettingsModalProps) {
   const t = useStudioText()
   const [category, setCategory] = useState<SettingsCategory>('appearance')
   const [globalQuery, setGlobalQuery] = useState('')
-  const [customAssetsOpen, setCustomAssetsOpen] = useState(false)
+  const [localCustomAssetsOpen, setLocalCustomAssetsOpen] = useState(false)
+  const customAssetsOpen = controlledCustomAssetsOpen ?? localCustomAssetsOpen
+  const toggleCustomAssets = onToggleCustomAssets ?? (() => setLocalCustomAssetsOpen((o) => !o))
   const [shortcutQuery, setShortcutQuery] = useState('')
   const [capturingActionId, setCapturingActionId] = useState<ShortcutActionId | null>(null)
   const [iconSearch, setIconSearch] = useState('')
@@ -1294,7 +1300,7 @@ export function SettingsModal({
       <DisclosureGroup
         label={t('settings.section.customAssets')}
         expanded={customAssetsExpanded}
-        onToggle={() => setCustomAssetsOpen((o) => !o)}
+        onToggle={toggleCustomAssets}
         toggleTestId="settings-custom-assets-toggle"
         panelTestId="settings-custom-assets-panel"
       >

@@ -43,6 +43,20 @@ describe('placeFloatingPanel', () => {
     expect(placed.top).toBe(8)
     expect(placed.top + 900).toBeGreaterThan(viewport.height)
   })
+
+  it('places wide desktop right-half HUD triggers in the clear left workspace lane', () => {
+    const placed = placeFloatingPanel(
+      { left: 1120, right: 1160, top: 8, bottom: 40 },
+      { width: 276, height: 340 },
+      viewport,
+      8,
+      8,
+      0,
+      { avoidRightHalfAnchor: true, leftLaneStart: 60 },
+    )
+    expect(placed.left).toBe(60)
+    expect(placed.top).toBe(48)
+  })
 })
 
 describe('clampPanelOffset', () => {

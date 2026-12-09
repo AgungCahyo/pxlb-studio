@@ -9,7 +9,7 @@
   height: 8px;
   cursor: ns-resize;
   touch-action: none;
-  z-index: 5;
+  z-index: calc(var(--z-canvas) + 4);
 }
 
 .dock-height-handle:hover {
@@ -23,7 +23,7 @@
   width: 8px;
   cursor: ew-resize;
   touch-action: none;
-  z-index: 6;
+  z-index: calc(var(--z-canvas) + 5);
 }
 
 .dock-width-handle-left {
@@ -46,7 +46,7 @@
   width: 5px;
   cursor: ew-resize;
   touch-action: none;
-  z-index: 5;
+  z-index: calc(var(--z-canvas) + 4);
 }
 
 .panel-width-handle-left {
@@ -66,7 +66,7 @@
   height: 5px;
   cursor: ns-resize;
   touch-action: none;
-  z-index: 7;
+  z-index: calc(var(--z-canvas) + 6);
 }
 
 .panel-height-handle:hover {

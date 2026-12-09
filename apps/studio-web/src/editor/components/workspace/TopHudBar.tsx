@@ -341,6 +341,7 @@ export function TopHudBar({
         </div>
       ) : (
       <nav className="toolbox" aria-label={t('hud.tools')} data-testid="toolbox">
+        <div className="toolbox-scroll">
         {(
           [
             ['move', 'move', formatToolTip(t('tool.move'), 'tool-move')],
@@ -355,7 +356,7 @@ export function TopHudBar({
             ['selection', 'selection', formatToolTip(t('tool.selection'), 'tool-selection')],
             ['fill', 'fill', formatToolTip(t('tool.fill'), 'tool-fill')],
             ['eyedropper', 'eyedropper', formatToolTip(t('tool.eyedropper'), 'tool-eyedropper')],
-            ['liquify', 'liquify', t('tool.liquify')],
+            ['liquify', 'liquify', formatToolTip(t('tool.liquify'), 'tool-liquify')],
             ['pan', 'hand', formatToolTip(t('tool.hand'), 'tool-pan', 'Space')],
           ] as const
         ).map(([id, icon, label]) => (
@@ -399,6 +400,7 @@ export function TopHudBar({
         >
           <Icon name="fx" />
         </button>
+        </div>
 
         <span className="hud-divider" aria-hidden="true" />
 
@@ -514,6 +516,7 @@ export function TopHudBar({
                 className={`lighting-tool-option ${tool === id ? 'active' : ''}`}
                 data-testid={`tool-${id}`}
                 aria-pressed={tool === id}
+                title={formatToolTip(t(labelKey), `tool-${id}`)}
                 onClick={() => {
                   onSelectTool(id)
                   setLightingMenuOpen(false)

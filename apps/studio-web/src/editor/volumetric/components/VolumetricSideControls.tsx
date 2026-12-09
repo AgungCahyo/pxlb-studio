@@ -1,6 +1,7 @@
 import {
   MAX_VOLUMETRIC_SIZE,
   MIN_VOLUMETRIC_SIZE,
+  VOLUMETRIC_FACE_IDS,
   type ProjectDocument,
   type VolumetricColorConflictRule,
   type VolumetricDimensions,
@@ -22,6 +23,7 @@ import {
   PropertySliderRow,
   SegmentedControl,
 } from '../../components/inspector/InspectorPrimitives'
+import { countPaintedPixelsInBuffer } from '../faceCanvasBridge'
 
 const ALGORITHMS: readonly VolumetricReconstructionAlgorithm[] = [
   'visual-hull',
@@ -116,8 +118,18 @@ export function VolumetricSideControls({
     onUpdateVolumetricDocument(reconstructed, 'Reconstruct 3D Volume')
   }
 
-  const syncLabel =
-    sync.status === 'clean-empty'
+  const hasPaintedFace = VOLUMETRIC_FACE_IDS.some(
+    (id) =>
+      countPaintedPixelsInBuffer(volumetric.faces[id].buffer, reconstruction.alphaThreshold) > 0,
+  )
+  const hasReconstructedVoxels = Object.values(volumetric.voxelModel?.chunks ?? {}).some(
+    (chunk) => chunk.nonEmptyCount > 0,
+  )
+  const isDisjointEmpty = sync.status === 'in-sync' && !hasReconstructedVoxels && hasPaintedFace
+
+  const syncLabel = isDisjointEmpty
+    ? t('vol.sync.disjointEmpty')
+    : sync.status === 'clean-empty'
       ? t('vol.sync.cleanEmpty')
       : sync.status === 'in-sync'
         ? t('vol.sync.inSync')

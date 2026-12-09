@@ -82,8 +82,11 @@ export const VOLUMETRIC_CATALOGS: Record<
     'vol.sync.twoDAhead': '2D-bewerkingen wachten op reconstructie',
     'vol.sync.threeDAhead': '3D-voxelbewerkingen toegepast',
     'vol.sync.diverged': '2D en 3D wijken af (3D behouden)',
+    'vol.sync.disjointEmpty': 'Zijden overlappen niet — 0 voxels gereconstrueerd',
     'vol.emptyHint':
       'Schilder op een van de 6 orthografische zijden om het 3D-voxelmodel te reconstrueren.',
+    'vol.disjointEmptyHint':
+      'De geschilderde silhouetten kruisen elkaar niet in 3D (0 voxels). Lijn de zijden uit of kies Snijden & vullen.',
     'vol.sidePanelTitle': 'Volumetrisch 3D',
     'vol.notifyEnabled': '6-zijden volumetrisch ingeschakeld ({w}×{h}×{d})',
     'vol.notifyDisabled': '6-zijden volumetrische modus verlaten',
@@ -131,6 +134,7 @@ export const VOLUMETRIC_CATALOGS: Record<
     'vol.sync.twoDAheadShort': '2D wacht',
     'vol.sync.threeDAheadShort': '3D voorop',
     'vol.sync.divergedShort': 'Afwijkend',
+    'vol.sync.disjointEmptyShort': '0 voxels',
     'vol.reconstructShort': 'Reconstrueren',
   },
   fr: {
@@ -196,8 +200,11 @@ export const VOLUMETRIC_CATALOGS: Record<
     'vol.sync.twoDAhead': 'Modifs 2D en attente',
     'vol.sync.threeDAhead': 'Modifs voxels 3D appliquées',
     'vol.sync.diverged': '2D et 3D divergent (3D conservé)',
+    'vol.sync.disjointEmpty': 'Les faces ne se croisent pas — 0 voxel reconstruit',
     'vol.emptyHint':
       'Peignez l’une des 6 faces orthographiques pour reconstruire le modèle voxel 3D.',
+    'vol.disjointEmptyHint':
+      'Les silhouettes peintes ne se croisent pas en 3D (0 voxel). Alignez les projections ou passez à Sculpter & remplir.',
     'vol.sidePanelTitle': '3D Volumétrique',
     'vol.notifyEnabled': 'Mode volumétrique 6 vues activé ({w}×{h}×{d})',
     'vol.notifyDisabled': 'Mode volumétrique 6 vues désactivé',
@@ -245,6 +252,7 @@ export const VOLUMETRIC_CATALOGS: Record<
     'vol.sync.twoDAheadShort': '2D en att.',
     'vol.sync.threeDAheadShort': '3D avancé',
     'vol.sync.divergedShort': 'Divergent',
+    'vol.sync.disjointEmptyShort': '0 voxel',
     'vol.reconstructShort': 'Reconstruire',
   },
   de: {
@@ -310,8 +318,11 @@ export const VOLUMETRIC_CATALOGS: Record<
     'vol.sync.twoDAhead': '2D-Änderungen ausstehend',
     'vol.sync.threeDAhead': '3D-Voxel-Änderungen aktiv',
     'vol.sync.diverged': '2D & 3D weichen ab (3D erhalten)',
+    'vol.sync.disjointEmpty': 'Seiten schneiden sich nicht — 0 Voxel rekonstruiert',
     'vol.emptyHint':
       'Bemale eine der 6 orthografischen Seiten, um das 3D-Voxel-Modell zu rekonstruieren.',
+    'vol.disjointEmptyHint':
+      'Bemalte Silhouetten schneiden sich im 3D-Raum nicht (0 Voxel). Projektionen ausrichten oder auf Schnitzen & Füllen wechseln.',
     'vol.sidePanelTitle': 'Volumetrisches 3D',
     'vol.notifyEnabled': '6-Ansichten-Volumetrie aktiviert ({w}×{h}×{d})',
     'vol.notifyDisabled': '6-Ansichten-Volumetrie beendet',
@@ -359,6 +370,7 @@ export const VOLUMETRIC_CATALOGS: Record<
     'vol.sync.twoDAheadShort': '2D offen',
     'vol.sync.threeDAheadShort': '3D voraus',
     'vol.sync.divergedShort': 'Abweichend',
+    'vol.sync.disjointEmptyShort': '0 Voxel',
     'vol.reconstructShort': 'Rekonstruieren',
   },
   id: {
@@ -424,8 +436,11 @@ export const VOLUMETRIC_CATALOGS: Record<
     'vol.sync.twoDAhead': 'Edit 2D menunggu rekonstruksi',
     'vol.sync.threeDAhead': 'Edit voxel 3D diterapkan',
     'vol.sync.diverged': '2D & 3D berbeda (3D dipertahankan)',
+    'vol.sync.disjointEmpty': 'Sisi tidak berpotongan — 0 voxel direkonstruksi',
     'vol.emptyHint':
       'Lukis salah satu dari 6 sisi ortografis untuk merekonstruksi model voxel 3D.',
+    'vol.disjointEmptyHint':
+      'Siluet sisi yang dilukis tidak berpotongan dalam ruang 3D (0 voxel). Sejajarkan proyeksi antar sisi atau pilih Ukir & Isi.',
     'vol.sidePanelTitle': 'Volumetrik 3D',
     'vol.notifyEnabled': 'Volumetrik 6-Sisi aktif ({w}×{h}×{d})',
     'vol.notifyDisabled': 'Keluar dari mode Volumetrik 6-Sisi',
@@ -473,6 +488,7 @@ export const VOLUMETRIC_CATALOGS: Record<
     'vol.sync.twoDAheadShort': '2D tunda',
     'vol.sync.threeDAheadShort': '3D baru',
     'vol.sync.divergedShort': 'Berbeda',
+    'vol.sync.disjointEmptyShort': '0 voxel',
     'vol.reconstructShort': 'Rekonstruksi',
   },
   it: {
@@ -538,8 +554,11 @@ export const VOLUMETRIC_CATALOGS: Record<
     'vol.sync.twoDAhead': 'Modifiche 2D in attesa',
     'vol.sync.threeDAhead': 'Modifiche voxel 3D applicate',
     'vol.sync.diverged': '2D e 3D divergenti (3D mantenuto)',
+    'vol.sync.disjointEmpty': 'Le facce non si intersecano — 0 voxel ricostruiti',
     'vol.emptyHint':
       'Dipingi una delle 6 facce ortografiche per ricostruire il modello voxel 3D.',
+    'vol.disjointEmptyHint':
+      'Le silhouette dipinte non si intersecano nello spazio 3D (0 voxel). Allinea le proiezioni o scegli Scolpisci e riempi.',
     'vol.sidePanelTitle': '3D Volumetrico',
     'vol.notifyEnabled': 'Modalità volumetrica a 6 viste attiva ({w}×{h}×{d})',
     'vol.notifyDisabled': 'Modalità volumetrica disattivata',
@@ -587,6 +606,7 @@ export const VOLUMETRIC_CATALOGS: Record<
     'vol.sync.twoDAheadShort': '2D in coda',
     'vol.sync.threeDAheadShort': '3D avanti',
     'vol.sync.divergedShort': 'Divergente',
+    'vol.sync.disjointEmptyShort': '0 voxel',
     'vol.reconstructShort': 'Ricostruisci',
   },
   ja: {
@@ -652,7 +672,10 @@ export const VOLUMETRIC_CATALOGS: Record<
     'vol.sync.twoDAhead': '2D編集の再構築待ち',
     'vol.sync.threeDAhead': '3Dボクセル編集を適用済み',
     'vol.sync.diverged': '2Dと3Dが分岐（3D保持）',
+    'vol.sync.disjointEmpty': '面が交差しません — 0 ボクセル',
     'vol.emptyHint': '6つの正投影面のいずれかに描くと3Dボクセルモデルが生成されます。',
+    'vol.disjointEmptyHint':
+      '描画された各面のシルエットが3D空間で交差していません（0ボクセル）。各面の位置を合わせるか「彫削＆充填」に切り替えてください。',
     'vol.sidePanelTitle': '6面ボクセル 3D',
     'vol.notifyEnabled': '6面ボクセルモードを有効化 ({w}×{h}×{d})',
     'vol.notifyDisabled': '6面ボクセルモードを終了しました',
@@ -700,6 +723,7 @@ export const VOLUMETRIC_CATALOGS: Record<
     'vol.sync.twoDAheadShort': '2D未反映',
     'vol.sync.threeDAheadShort': '3D先行',
     'vol.sync.divergedShort': '分岐',
+    'vol.sync.disjointEmptyShort': '0ボクセル',
     'vol.reconstructShort': '再構築',
   },
   ko: {
@@ -765,7 +789,10 @@ export const VOLUMETRIC_CATALOGS: Record<
     'vol.sync.twoDAhead': '2D 편집 재구성 대기 중',
     'vol.sync.threeDAhead': '3D 복셀 편집 적용됨',
     'vol.sync.diverged': '2D/3D 분기됨 (3D 유지)',
+    'vol.sync.disjointEmpty': '면이 교차하지 않음 — 0 복셀 재구성됨',
     'vol.emptyHint': '6개 정투영 면 중 하나에 그리면 3D 복셀 모델이 생성됩니다.',
+    'vol.disjointEmptyHint':
+      '칠한 면 실루엣이 3D 공간에서 교차하지 않습니다(0 복셀). 각 면의 투영을 맞추거나 조각 및 채우기로 전환하세요.',
     'vol.sidePanelTitle': '볼륨 3D',
     'vol.notifyEnabled': '6면 볼륨 모드 활성화 ({w}×{h}×{d})',
     'vol.notifyDisabled': '6면 볼륨 모드 종료',
@@ -812,6 +839,7 @@ export const VOLUMETRIC_CATALOGS: Record<
     'vol.sync.twoDAheadShort': '2D 대기',
     'vol.sync.threeDAheadShort': '3D 앞섬',
     'vol.sync.divergedShort': '분기됨',
+    'vol.sync.disjointEmptyShort': '0 복셀',
     'vol.reconstructShort': '재구성',
   },
   pl: {
@@ -877,8 +905,11 @@ export const VOLUMETRIC_CATALOGS: Record<
     'vol.sync.twoDAhead': 'Zmiany 2D czekają na rekonstrukcję',
     'vol.sync.threeDAhead': 'Zastosowano edycje 3D',
     'vol.sync.diverged': '2D i 3D rozbieżne (zachowano 3D)',
+    'vol.sync.disjointEmpty': 'Ściany się nie przecinają — 0 wokseli',
     'vol.emptyHint':
       'Namaluj na jednej z 6 ścian ortograficznych, aby zrekonstruować model wokselowy 3D.',
+    'vol.disjointEmptyHint':
+      'Namalowane sylwetki nie przecinają się w przestrzeni 3D (0 wokseli). Wyrównaj rzuty lub przełącz na Wytnij i wypełnij.',
     'vol.sidePanelTitle': '3D Wolumetryczne',
     'vol.notifyEnabled': 'Włączono tryb wolumetryczny 6-ścienny ({w}×{h}×{d})',
     'vol.notifyDisabled': 'Wyłączono tryb wolumetryczny',
@@ -926,6 +957,7 @@ export const VOLUMETRIC_CATALOGS: Record<
     'vol.sync.twoDAheadShort': '2D czeka',
     'vol.sync.threeDAheadShort': '3D przód',
     'vol.sync.divergedShort': 'Rozbieżne',
+    'vol.sync.disjointEmptyShort': '0 wokseli',
     'vol.reconstructShort': 'Rekonstruuj',
   },
   pt: {
@@ -991,8 +1023,11 @@ export const VOLUMETRIC_CATALOGS: Record<
     'vol.sync.twoDAhead': 'Edições 2D aguardando reconstrução',
     'vol.sync.threeDAhead': 'Edições voxel 3D aplicadas',
     'vol.sync.diverged': '2D e 3D divergiram (3D mantido)',
+    'vol.sync.disjointEmpty': 'Faces não se cruzam — 0 voxels reconstruídos',
     'vol.emptyHint':
       'Pinte qualquer uma das 6 faces ortográficas para reconstruir o modelo voxel 3D.',
+    'vol.disjointEmptyHint':
+      'As silhuetas pintadas não se cruzam no espaço 3D (0 voxels). Alinhe as projeções entre faces ou mude para Esculpir & Preencher.',
     'vol.sidePanelTitle': '3D Volumétrico',
     'vol.notifyEnabled': 'Volumétrico 6 Vistas ativado ({w}×{h}×{d})',
     'vol.notifyDisabled': 'Saiu do modo Volumétrico 6 Vistas',
@@ -1040,6 +1075,7 @@ export const VOLUMETRIC_CATALOGS: Record<
     'vol.sync.twoDAheadShort': '2D pend.',
     'vol.sync.threeDAheadShort': '3D frente',
     'vol.sync.divergedShort': 'Divergente',
+    'vol.sync.disjointEmptyShort': '0 voxels',
     'vol.reconstructShort': 'Reconstruir',
   },
   'zh-Hans': {
@@ -1104,7 +1140,10 @@ export const VOLUMETRIC_CATALOGS: Record<
     'vol.sync.twoDAhead': '2D 修改待重建',
     'vol.sync.threeDAhead': '已应用 3D 体素编辑',
     'vol.sync.diverged': '2D 与 3D 已分叉（保留 3D）',
+    'vol.sync.disjointEmpty': '各面未相交 — 重建 0 个体素',
     'vol.emptyHint': '在任意正交面上绘制，即可实时重建三维体素模型。',
+    'vol.disjointEmptyHint':
+      '已绘制的各面轮廓在 3D 空间中没有交集（0 体素）。请对齐各面投影位置或切换为“雕刻填充”。',
     'vol.sidePanelTitle': '体素 3D',
     'vol.notifyEnabled': '已启用六面体素模式 ({w}×{h}×{d})',
     'vol.notifyDisabled': '已退出六面体素模式',
@@ -1151,6 +1190,7 @@ export const VOLUMETRIC_CATALOGS: Record<
     'vol.sync.twoDAheadShort': '待重建',
     'vol.sync.threeDAheadShort': '3D 优先',
     'vol.sync.divergedShort': '已分叉',
+    'vol.sync.disjointEmptyShort': '0 体素',
     'vol.reconstructShort': '重建',
   },
   es: {
@@ -1216,8 +1256,11 @@ export const VOLUMETRIC_CATALOGS: Record<
     'vol.sync.twoDAhead': 'Ediciones 2D pendientes',
     'vol.sync.threeDAhead': 'Ediciones voxel 3D aplicadas',
     'vol.sync.diverged': '2D y 3D divergentes (3D conservado)',
+    'vol.sync.disjointEmpty': 'Las caras no se cruzan — 0 vóxeles reconstruidos',
     'vol.emptyHint':
       'Pinta cualquiera de las 6 caras ortográficas para reconstruir el modelo voxel 3D.',
+    'vol.disjointEmptyHint':
+      'Las siluetas pintadas no se cruzan en el espacio 3D (0 vóxeles). Alinea las proyecciones entre caras o cambia a Tallar y rellenar.',
     'vol.sidePanelTitle': '3D Volumétrico',
     'vol.notifyEnabled': 'Volumétrico 6 Vistas activado ({w}×{h}×{d})',
     'vol.notifyDisabled': 'Modo volumétrico desactivado',
@@ -1265,6 +1308,7 @@ export const VOLUMETRIC_CATALOGS: Record<
     'vol.sync.twoDAheadShort': '2D pend.',
     'vol.sync.threeDAheadShort': '3D adel.',
     'vol.sync.divergedShort': 'Divergente',
+    'vol.sync.disjointEmptyShort': '0 vóxeles',
     'vol.reconstructShort': 'Reconstruir',
   },
   th: {
@@ -1329,7 +1373,10 @@ export const VOLUMETRIC_CATALOGS: Record<
     'vol.sync.twoDAhead': 'รอการสร้างใหม่จาก 2D',
     'vol.sync.threeDAhead': 'ใช้การแก้ไขว็อกเซล 3D แล้ว',
     'vol.sync.diverged': '2D และ 3D ต่างกัน (คงค่า 3D ไว้)',
+    'vol.sync.disjointEmpty': 'ด้านต่าง ๆ ไม่ตัดกัน — สร้างได้ 0 ว็อกเซล',
     'vol.emptyHint': 'ระบายสีบนด้านออร์โธกราฟิกใดก็ได้ใน 6 ด้านเพื่อสร้างโมเดลว็อกเซล 3D',
+    'vol.disjointEmptyHint':
+      'ภาพเงาที่วาดในแต่ละด้านไม่ตัดกันในพื้นที่ 3D (0 ว็อกเซล) กรุณาจัดตำแหน่งให้ตรงกันหรือเปลี่ยนเป็น แกะและเติม',
     'vol.sidePanelTitle': 'วอลุ่ม 3D',
     'vol.notifyEnabled': 'เปิดใช้งานวอลุ่ม 6 มุมมองแล้ว ({w}×{h}×{d})',
     'vol.notifyDisabled': 'ออกจากโหมดวอลุ่ม 6 มุมมองแล้ว',
@@ -1376,6 +1423,7 @@ export const VOLUMETRIC_CATALOGS: Record<
     'vol.sync.twoDAheadShort': 'รอ 2D',
     'vol.sync.threeDAheadShort': 'นำ 3D',
     'vol.sync.divergedShort': 'แยกกัน',
+    'vol.sync.disjointEmptyShort': '0 ว็อกเซล',
     'vol.reconstructShort': 'สร้าง 3D',
   },
   'zh-Hant': {
@@ -1440,7 +1488,10 @@ export const VOLUMETRIC_CATALOGS: Record<
     'vol.sync.twoDAhead': '2D 修改待重建',
     'vol.sync.threeDAhead': '已套用 3D 體素編輯',
     'vol.sync.diverged': '2D 與 3D 已分叉（保留 3D）',
+    'vol.sync.disjointEmpty': '各面未相交 — 重建 0 個體素',
     'vol.emptyHint': '在任意正交面上繪製，即可即時重建 3D 體素模型。',
+    'vol.disjointEmptyHint':
+      '已繪製的各面輪廓在 3D 空間中沒有交集（0 體素）。請對齊各面投影位置或切換為「雕刻填充」。',
     'vol.sidePanelTitle': '體素 3D',
     'vol.notifyEnabled': '已啟用六面體素模式 ({w}×{h}×{d})',
     'vol.notifyDisabled': '已離開六面體素模式',
@@ -1487,6 +1538,7 @@ export const VOLUMETRIC_CATALOGS: Record<
     'vol.sync.twoDAheadShort': '待重建',
     'vol.sync.threeDAheadShort': '3D 優先',
     'vol.sync.divergedShort': '已分叉',
+    'vol.sync.disjointEmptyShort': '0 體素',
     'vol.reconstructShort': '重建',
   },
 }

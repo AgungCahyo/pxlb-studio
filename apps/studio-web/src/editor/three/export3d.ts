@@ -1,7 +1,13 @@
 import * as THREE from 'three'
-import type { ProjectDocument } from '@pxlb/document'
+import type { Id, ProjectDocument } from '@pxlb/document'
 import { meshVoxelModelGreedy, reconstructVolumetricProject } from '@pxlb/volumetric'
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js'
+import {
+  buildDocument3DModel,
+  buildPixelArt3DModel,
+  disposeObject3D,
+  type ThreeGenerationOptions,
+} from './geometryBuilder'
 import {
   buildThreeGroupFromDualPass,
   disposeVolumetricThreeGroup,
@@ -83,3 +89,83 @@ export async function exportVolumetricDocumentToGlb(
     disposeVolumetricThreeGroup(exportGroup)
   }
 }
+
+export async function exportSceneToGlb(
+  pixels: Uint8ClampedArray,
+  width: number,
+  height: number,
+  options?: ThreeGenerationOptions,
+): Promise<Blob> {
+  const group = buildPixelArt3DModel(pixels, width, height, options)
+  try {
+    return await exportGroupToGlb(group)
+  } finally {
+    disposeObject3D(group)
+  }
+}
+
+export async function exportDocumentToGlb(
+  documentModel: ProjectDocument,
+  frameId: Id = documentModel.activeFrameId,
+  options?: ThreeGenerationOptions,
+): Promise<Blob> {
+  const group = buildDocument3DModel(documentModel, frameId, options)
+  try {
+    return await exportGroupToGlb(group)
+  } finally {
+    disposeObject3D(group)
+  }
+}
+
+export async function exportAnimatedDocumentToGlb(
+  documentModel: ProjectDocument,
+  options?: ThreeGenerationOptions,
+): Promise<Blob> {
+  const rootGroup = new THREE.Group()
+  rootGroup.name = 'PxlbAnimatedRoot'
+
+  const frames = documentModel.frames
+  if (frames.length === 0) {
+    return exportGroupToGlb(rootGroup)
+  }
+
+  const times: number[] = []
+  let cursor = 0
+  for (let i = 0; i < frames.length; i += 1) {
+    times.push(cursor)
+    const durationSec = Math.max(0.01, (frames[i]!.durationMs || 100) / 1000)
+    cursor += durationSec
+  }
+  times.push(cursor)
+
+  const tracks: THREE.KeyframeTrack[] = []
+  for (let i = 0; i < frames.length; i += 1) {
+    const frame = frames[i]!
+    const frameGroup = buildDocument3DModel(documentModel, frame.id, options)
+    frameGroup.name = `PxlbFrame_${i}`
+    rootGroup.add(frameGroup)
+
+    const values: number[] = []
+    for (let k = 0; k < times.length; k += 1) {
+      const activeIndex = k < frames.length ? k : frames.length - 1
+      const visible = activeIndex === i ? 1 : 0
+      values.push(visible, visible, visible)
+    }
+    tracks.push(
+      new THREE.VectorKeyframeTrack(
+        `PxlbFrame_${i}.scale`,
+        times,
+        values,
+        THREE.InterpolateDiscrete,
+      ),
+    )
+  }
+
+  const clip = new THREE.AnimationClip('PxlbFrameAnimation', cursor, tracks)
+  try {
+    return await exportGroupToGlb(rootGroup, [clip])
+  } finally {
+    disposeObject3D(rootGroup)
+  }
+}
+

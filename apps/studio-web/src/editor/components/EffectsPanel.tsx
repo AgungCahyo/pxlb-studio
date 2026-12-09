@@ -48,6 +48,7 @@ export interface EffectsPanelProps {
   readonly onBakeEffect?: (effectId: Id) => void
   readonly onPreviewEffects?: (next: readonly DocumentEffect[] | null) => void
   readonly onClearLegacyPostProcessing?: () => void
+  readonly defaultCategory?: EffectCategory | undefined
 }
 
 const fxIdGen = createIdFactory('fx')
@@ -211,9 +212,10 @@ export function EffectsPanel({
   onBakeEffect,
   onPreviewEffects,
   onClearLegacyPostProcessing,
+  defaultCategory = 'lighting',
 }: EffectsPanelProps) {
   const t = useStudioText()
-  const [category, setCategory] = useState<EffectCategory>('lighting')
+  const [category, setCategory] = useState<EffectCategory>(defaultCategory)
   const [expandedId, setExpandedId] = useState<string | null>(effects[0]?.id ?? null)
   const [draftEffects, setDraftEffects] = useState<readonly DocumentEffect[] | null>(null)
   const draftEffectsRef = useRef<readonly DocumentEffect[] | null>(null)

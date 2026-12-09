@@ -309,6 +309,24 @@ export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
         case 'tool-move':
           current.selectTool('move')
           return
+        case 'tool-liquify':
+          current.selectTool('liquify')
+          return
+        case 'tool-light-brush':
+          current.selectTool('light-brush')
+          return
+        case 'tool-light-beam':
+          current.selectTool('light-beam')
+          return
+        case 'tool-light-streak':
+          current.selectTool('light-streak')
+          return
+        case 'tool-light-trail':
+          current.selectTool('light-trail')
+          return
+        case 'tool-neon-pen':
+          current.selectTool('neon-pen')
+          return
         case 'edit-undo':
           event.preventDefault()
           current.handleUndo()

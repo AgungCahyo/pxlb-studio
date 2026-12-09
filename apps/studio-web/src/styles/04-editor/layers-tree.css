@@ -168,7 +168,7 @@
   padding: 4px;
   display: grid;
   gap: 2px;
-  z-index: 42;
+  z-index: var(--z-popover);
 }
 
 .layer-context-popover {
@@ -177,7 +177,7 @@
   bottom: calc(100% + 6px);
   width: min(192px, calc(100vw - 24px));
   max-height: calc(100vh - 220px);
-  z-index: 42;
+  z-index: var(--z-popover);
   overflow: hidden;
 }
 

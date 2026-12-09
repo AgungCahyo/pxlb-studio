@@ -17,7 +17,6 @@ import {
   getFaceDimensions,
   getOppositeFaceId,
   mirrorPixelBuffer,
-  voxelToFaceCoord,
 } from '../coordinates/faceProjection'
 import {
   computeVolumetricSyncState,
@@ -67,17 +66,18 @@ function parseHexColorRgb(hex: string): readonly [number, number, number] {
 function pixelBufferToStraightRgba(
   buffer: PixelBuffer,
   palette?: Palette,
+  precomputedPaletteRgb?: readonly (readonly [number, number, number])[],
 ): Uint8ClampedArray {
   if (buffer.kind === 'rgba8') {
     const raw = buffer.data.toUint8Array()
     return new Uint8ClampedArray(raw)
   }
-  if (!palette) {
+  if (!palette && !precomputedPaletteRgb) {
     throw new Error('Palette is required to resolve indexed8 volumetric face buffers')
   }
   const pixelCount = buffer.width * buffer.height
   const out = new Uint8ClampedArray(pixelCount * 4)
-  const paletteRgb = palette.colors.map((c) => parseHexColorRgb(c))
+  const paletteRgb = precomputedPaletteRgb ?? palette!.colors.map((c) => parseHexColorRgb(c))
 
   for (let i = 0; i < pixelCount; i += 1) {
     const idx = buffer.data.byteAt(i)
@@ -109,12 +109,13 @@ export function resolveEffectiveFaces(
   config: VolumetricReconstructionConfig,
   palette?: Palette,
 ): Readonly<Record<VolumetricFaceId, EffectiveFaceData>> {
+  const paletteRgb = palette ? palette.colors.map((c) => parseHexColorRgb(c)) : undefined
   const rawRgba = {} as Record<VolumetricFaceId, Uint8ClampedArray>
   const directlyActive = {} as Record<VolumetricFaceId, boolean>
 
   for (const faceId of VOLUMETRIC_FACE_IDS) {
     const face = faces[faceId]
-    const rgba = pixelBufferToStraightRgba(face.buffer, palette)
+    const rgba = pixelBufferToStraightRgba(face.buffer, palette, paletteRgb)
     rawRgba[faceId] = rgba
     directlyActive[faceId] =
       face.visible &&
@@ -151,7 +152,7 @@ export function resolveEffectiveFaces(
 
     if (canMirror) {
       const mirroredBuf = mirrorPixelBuffer(oppositeFace.buffer, oppositeFace.mirrorAxis)
-      const mirroredRgba = pixelBufferToStraightRgba(mirroredBuf, palette)
+      const mirroredRgba = pixelBufferToStraightRgba(mirroredBuf, palette, paletteRgb)
       resolved[faceId] = {
         faceId,
         width: res.width,
@@ -294,15 +295,6 @@ function resolveSurfaceColor(
 
   return [r, g, b, preserveTranslucent ? a : 255] as const
 }
-
-const NEIGHBOR_DIRS: readonly (readonly [number, number, number])[] = [
-  [1, 0, 0],
-  [-1, 0, 0],
-  [0, 1, 0],
-  [0, -1, 0],
-  [0, 0, 1],
-  [0, 0, -1],
-]
 
 /**
  * Deterministic 6-axis orthographic volumetric reconstruction engine.
@@ -569,29 +561,37 @@ export function reconstructVoxelVolume(
   let bfsHead = 0
   let bfsTail = 0
 
+  const strideY = D * W
+  const checkCarveAir = config.algorithm === 'carve-and-fill'
   for (let vy = 0; vy < H; vy += 1) {
+    const yBase = vy * strideY
     for (let vz = 0; vz < D; vz += 1) {
-      const rowBase = vy * D * W + vz * W
+      const rowBase = yBase + vz * W
       for (let vx = 0; vx < W; vx += 1) {
         const idx = rowBase + vx
         if (hullMask[idx] === 0) continue
 
-        let touchesAir = false
-        for (const [dx, dy, dz] of NEIGHBOR_DIRS) {
-          const nx = vx + dx
-          const ny = vy + dy
-          const nz = vz + dz
-          if (nx < 0 || nx >= W || ny < 0 || ny >= H || nz < 0 || nz >= D) {
-            touchesAir = true
-            break
-          }
-          const nIdx = ny * D * W + nz * W + nx
-          if (hullMask[nIdx] === 0) {
-            if (config.algorithm !== 'carve-and-fill' || outsideAir[nIdx] === 1) {
-              touchesAir = true
-              break
-            }
-          }
+        let touchesAir =
+          vx === 0 ||
+          vx === W - 1 ||
+          vy === 0 ||
+          vy === H - 1 ||
+          vz === 0 ||
+          vz === D - 1
+        if (!touchesAir) {
+          const nRight = idx + 1
+          const nLeft = idx - 1
+          const nUp = idx + strideY
+          const nDown = idx - strideY
+          const nFront = idx + W
+          const nBack = idx - W
+          touchesAir =
+            (hullMask[nRight] === 0 && (!checkCarveAir || outsideAir[nRight] === 1)) ||
+            (hullMask[nLeft] === 0 && (!checkCarveAir || outsideAir[nLeft] === 1)) ||
+            (hullMask[nUp] === 0 && (!checkCarveAir || outsideAir[nUp] === 1)) ||
+            (hullMask[nDown] === 0 && (!checkCarveAir || outsideAir[nDown] === 1)) ||
+            (hullMask[nFront] === 0 && (!checkCarveAir || outsideAir[nFront] === 1)) ||
+            (hullMask[nBack] === 0 && (!checkCarveAir || outsideAir[nBack] === 1))
         }
 
         if (touchesAir) {
@@ -608,16 +608,45 @@ export function reconstructVoxelVolume(
 
   for (let i = 0; i < bfsTail; i += 1) {
     const idx = bfsQueue[i]!
-    const vy = Math.floor(idx / (D * W))
-    const rem = idx - vy * D * W
+    const vy = Math.floor(idx / strideY)
+    const rem = idx - vy * strideY
     const vz = Math.floor(rem / W)
     const vx = rem - vz * W
+    const vSide = H - 1 - vy
 
     hitsScratch.length = 0
-    for (const faceId of activeFacesList) {
+    for (let fi = 0; fi < activeFacesList.length; fi += 1) {
+      const faceId = activeFacesList[fi]!
       const f = effectiveFaces[faceId]
-      const fc = voxelToFaceCoord(vx, vy, vz, faceId, dimensions)
-      const pIdx = fc.v * f.width + fc.u
+      let u = 0
+      let v = 0
+      let d = 0
+      if (faceId === 'front') {
+        u = vx
+        v = vSide
+        d = D - 1 - vz
+      } else if (faceId === 'back') {
+        u = W - 1 - vx
+        v = vSide
+        d = vz
+      } else if (faceId === 'right') {
+        u = D - 1 - vz
+        v = vSide
+        d = W - 1 - vx
+      } else if (faceId === 'left') {
+        u = vz
+        v = vSide
+        d = vx
+      } else if (faceId === 'top') {
+        u = vx
+        v = vz
+        d = vSide
+      } else {
+        u = vx
+        v = D - 1 - vz
+        d = vy
+      }
+      const pIdx = v * f.width + u
       const pOff = pIdx * 4
       const a = f.rgba[pOff + 3] ?? 0
       if (a < threshold) continue
@@ -628,8 +657,8 @@ export function reconstructVoxelVolume(
         g: f.rgba[pOff + 1] ?? 0,
         b: f.rgba[pOff + 2] ?? 0,
         a,
-        d: fc.d,
-        unoccluded: firstD === fc.d,
+        d,
+        unoccluded: firstD === d,
       })
     }
 
@@ -659,8 +688,8 @@ export function reconstructVoxelVolume(
     const dist = shellDist[idx]!
     if (dist >= maxKeepDist) continue
 
-    const vy = Math.floor(idx / (D * W))
-    const rem = idx - vy * D * W
+    const vy = Math.floor(idx / strideY)
+    const rem = idx - vy * strideY
     const vz = Math.floor(rem / W)
     const vx = rem - vz * W
     const srcOff = idx * 4
@@ -670,20 +699,72 @@ export function reconstructVoxelVolume(
     const b = volume.rgba[srcOff + 2] ?? 0
     // Interior core voxels inherit RGB from nearest surface with solid alpha
     const a = config.preserveTranslucent ? (volume.rgba[srcOff + 3] ?? 255) : 255
+    const nextDist = dist + 1
 
-    for (const [dx, dy, dz] of NEIGHBOR_DIRS) {
-      const nx = vx + dx
-      const ny = vy + dy
-      const nz = vz + dz
-      if (nx < 0 || nx >= W || ny < 0 || ny >= H || nz < 0 || nz >= D) continue
-      const nIdx = ny * D * W + nz * W + nx
-      if (hullMask[nIdx] === 0 || shellDist[nIdx] !== -1) continue
-
-      shellDist[nIdx] = dist + 1
-      bfsQueue[bfsTail++] = nIdx
-      if (a > 0) {
-        volume.setVoxel(nx, ny, nz, r, g, b, a, 'filled')
-        filledInteriorVoxelCount += 1
+    if (vx + 1 < W) {
+      const nIdx = idx + 1
+      if (hullMask[nIdx] !== 0 && shellDist[nIdx] === -1) {
+        shellDist[nIdx] = nextDist
+        bfsQueue[bfsTail++] = nIdx
+        if (a > 0) {
+          volume.setVoxel(vx + 1, vy, vz, r, g, b, a, 'filled')
+          filledInteriorVoxelCount += 1
+        }
+      }
+    }
+    if (vx - 1 >= 0) {
+      const nIdx = idx - 1
+      if (hullMask[nIdx] !== 0 && shellDist[nIdx] === -1) {
+        shellDist[nIdx] = nextDist
+        bfsQueue[bfsTail++] = nIdx
+        if (a > 0) {
+          volume.setVoxel(vx - 1, vy, vz, r, g, b, a, 'filled')
+          filledInteriorVoxelCount += 1
+        }
+      }
+    }
+    if (vy + 1 < H) {
+      const nIdx = idx + strideY
+      if (hullMask[nIdx] !== 0 && shellDist[nIdx] === -1) {
+        shellDist[nIdx] = nextDist
+        bfsQueue[bfsTail++] = nIdx
+        if (a > 0) {
+          volume.setVoxel(vx, vy + 1, vz, r, g, b, a, 'filled')
+          filledInteriorVoxelCount += 1
+        }
+      }
+    }
+    if (vy - 1 >= 0) {
+      const nIdx = idx - strideY
+      if (hullMask[nIdx] !== 0 && shellDist[nIdx] === -1) {
+        shellDist[nIdx] = nextDist
+        bfsQueue[bfsTail++] = nIdx
+        if (a > 0) {
+          volume.setVoxel(vx, vy - 1, vz, r, g, b, a, 'filled')
+          filledInteriorVoxelCount += 1
+        }
+      }
+    }
+    if (vz + 1 < D) {
+      const nIdx = idx + W
+      if (hullMask[nIdx] !== 0 && shellDist[nIdx] === -1) {
+        shellDist[nIdx] = nextDist
+        bfsQueue[bfsTail++] = nIdx
+        if (a > 0) {
+          volume.setVoxel(vx, vy, vz + 1, r, g, b, a, 'filled')
+          filledInteriorVoxelCount += 1
+        }
+      }
+    }
+    if (vz - 1 >= 0) {
+      const nIdx = idx - W
+      if (hullMask[nIdx] !== 0 && shellDist[nIdx] === -1) {
+        shellDist[nIdx] = nextDist
+        bfsQueue[bfsTail++] = nIdx
+        if (a > 0) {
+          volume.setVoxel(vx, vy, vz - 1, r, g, b, a, 'filled')
+          filledInteriorVoxelCount += 1
+        }
       }
     }
   }

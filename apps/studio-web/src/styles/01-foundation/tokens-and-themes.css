@@ -6,6 +6,7 @@
   --panel-raised: #1e232b;
   --bevel-hi: #343b46;
   --bevel-lo: #07080a;
+  --input-bg: #101318;
   --border: #2b313c;
   --text: #e6e9ee;
   --muted: #8f98a6;
@@ -54,6 +55,7 @@
   --panel-raised: #d8dde3;
   --bevel-hi: #f2f4f7;
   --bevel-lo: #24262a;
+  --input-bg: #eef1f5;
   --border: #1e2024;
   --text: #16181c;
   --muted: #4b5059;
@@ -68,6 +70,7 @@
   --panel-raised: #262821;
   --bevel-hi: #3f4337;
   --bevel-lo: #080907;
+  --input-bg: #12130f;
   --border: #34372d;
   --text: #eef0e6;
   --muted: #9da192;

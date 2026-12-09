@@ -7,7 +7,7 @@
   left: calc(68px + var(--layers-left-offset));
   max-width: calc(100% - 80px - var(--layers-left-offset) - var(--layers-right-offset));
   max-height: calc(100% - 96px);
-  z-index: 24;
+  z-index: var(--z-popover);
   overflow-x: hidden;
   overflow-y: auto;
 }

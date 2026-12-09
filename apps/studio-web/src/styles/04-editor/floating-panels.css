@@ -72,7 +72,7 @@
 .dock-head .mini-button,
 .dock-head .head-actions {
   position: relative;
-  z-index: 6;
+  z-index: calc(var(--z-canvas) + 5);
 }
 
 .dock-head > .mini-button:last-child {
@@ -244,7 +244,7 @@
   border: 2px solid var(--border);
   border-radius: 4px;
   box-shadow: 0 12px 32px rgb(0 0 0 / 50%);
-  z-index: 12;
+  z-index: var(--z-floating);
 }
 
 .left-handed .symmetry-panel {
@@ -312,13 +312,13 @@
 .angle-input {
   min-height: 24px;
   padding: 0 4px;
-  background-color: var(--viewport-bg);
+  background-color: var(--input-bg);
   border: 1px solid var(--border);
   font-size: 11px;
 }
 
 .symmetry-card-bottom select {
-  padding-right: 22px;
+  padding-right: 24px;
 }
 
 .angle-input {

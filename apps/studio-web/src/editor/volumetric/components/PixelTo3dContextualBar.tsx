@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
+  VOLUMETRIC_FACE_IDS,
   getVolumetricFaceResolution,
   type VolumetricColorConflictRule,
   type VolumetricFaceId,
@@ -25,7 +26,10 @@ import {
   type VolumetricOnionSkinSettings,
   type VolumetricReferenceRelation,
 } from '../crossViewOverlay'
-import type { VolumetricFaceProvenance } from '../faceCanvasBridge'
+import {
+  countPaintedPixelsInBuffer,
+  type VolumetricFaceProvenance,
+} from '../faceCanvasBridge'
 
 export interface PixelTo3dContextualBarProps {
   readonly volumetric: VolumetricProjectData
@@ -134,8 +138,21 @@ export function PixelTo3dContextualBar({
   const activePreset = resolveOnionSkinPreset(onionSkinSettings, activeFaceId)
   const opacityPct = Math.round(clampVolumetricOnionSkinOpacity(onionSkinSettings.opacity) * 100)
 
-  const syncLabel =
-    syncStatus === 'in-sync'
+  const anyFacePainted = facePaintCounts
+    ? VOLUMETRIC_FACE_IDS.some((id) => facePaintCounts[id] > 0)
+    : activeFacePaintedCount > 0 ||
+      VOLUMETRIC_FACE_IDS.some(
+        (id) =>
+          countPaintedPixelsInBuffer(volumetric.faces[id].buffer, cfg.alphaThreshold) > 0,
+      )
+  const hasReconstructedVoxels = Object.values(volumetric.voxelModel?.chunks ?? {}).some(
+    (chunk) => chunk.nonEmptyCount > 0,
+  )
+  const isDisjointEmpty = syncStatus === 'in-sync' && !hasReconstructedVoxels && anyFacePainted
+
+  const syncLabel = isDisjointEmpty
+    ? t('vol.sync.disjointEmpty')
+    : syncStatus === 'in-sync'
       ? t('vol.sync.inSync')
       : syncStatus === 'diverged'
         ? t('vol.sync.diverged')
@@ -145,8 +162,9 @@ export function PixelTo3dContextualBar({
             ? t('vol.sync.twoDAhead')
             : t('vol.sync.cleanEmpty')
 
-  const syncShortLabel =
-    syncStatus === 'in-sync'
+  const syncShortLabel = isDisjointEmpty
+    ? t('vol.sync.disjointEmptyShort')
+    : syncStatus === 'in-sync'
       ? t('vol.sync.inSyncShort')
       : syncStatus === 'diverged'
         ? t('vol.sync.divergedShort')

@@ -90,7 +90,7 @@
   max-width: calc(100vw - 16px);
   gap: 4px;
   padding: 6px;
-  z-index: 30;
+  z-index: var(--z-popover);
 }
 
 .zoom-popover button {

@@ -12,7 +12,7 @@
   gap: 5px;
   padding: 2px 0;
   overflow: visible;
-  z-index: 6;
+  z-index: var(--z-workspace-ui);
   user-select: none;
 }
 
@@ -39,7 +39,7 @@
   background: color-mix(in srgb, var(--panel) 94%, transparent);
   border: 1px solid var(--border);
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
-  z-index: 12;
+  z-index: var(--z-popover);
   pointer-events: auto;
 }
 
@@ -343,7 +343,7 @@
   position: absolute;
   left: 0;
   top: 0;
-  z-index: 2;
+  z-index: calc(var(--z-canvas) + 1);
   pointer-events: none;
   image-rendering: pixelated;
   image-rendering: crisp-edges;
@@ -351,7 +351,7 @@
 
 .text-selection {
   position: absolute;
-  z-index: 4;
+  z-index: calc(var(--z-canvas) + 3);
   touch-action: none;
 }
 
@@ -364,7 +364,7 @@
   position: absolute;
   left: 0;
   top: 0;
-  z-index: 5;
+  z-index: calc(var(--z-canvas) + 4);
   padding: 1px 4px;
   background: var(--panel);
   color: var(--text);
@@ -484,7 +484,7 @@
 }
 
 .polyline-overlay-svg {
-  z-index: 4;
+  z-index: calc(var(--z-canvas) + 3);
 }
 
 .polyline-toolbar {
@@ -498,7 +498,7 @@
   padding: 4px 8px;
   white-space: nowrap;
   font-size: 11px;
-  z-index: 6;
+  z-index: calc(var(--z-canvas) + 5);
 }
 
 .curve-overlay-svg {
@@ -508,7 +508,7 @@
   height: 100%;
   pointer-events: none;
   overflow: visible;
-  z-index: 4;
+  z-index: calc(var(--z-canvas) + 3);
 }
 
 .curve-guide-line {
@@ -548,7 +548,7 @@
   box-shadow: 0 1px 4px rgb(0 0 0 / 70%);
   cursor: grab;
   touch-action: none;
-  z-index: 6;
+  z-index: calc(var(--z-canvas) + 5);
   transition: transform 0.1s ease, background 0.1s ease;
 }
 
@@ -584,7 +584,7 @@
   height: 100%;
   pointer-events: none;
   overflow: visible;
-  z-index: 5;
+  z-index: calc(var(--z-canvas) + 4);
 }
 
 .transform-box-poly {
@@ -606,7 +606,7 @@
   border: 0;
   background: transparent;
   cursor: move;
-  z-index: 5;
+  z-index: calc(var(--z-canvas) + 4);
   touch-action: none;
 }
 
@@ -623,7 +623,7 @@
   box-shadow: 0 1px 4px rgb(0 0 0 / 70%);
   cursor: nwse-resize;
   touch-action: none;
-  z-index: 6;
+  z-index: calc(var(--z-canvas) + 5);
 }
 
 .transform-handle.rotate {
@@ -651,7 +651,7 @@
   padding: 4px 8px;
   white-space: nowrap;
   font-size: 11px;
-  z-index: 7;
+  z-index: calc(var(--z-canvas) + 6);
   touch-action: none;
 }
 
@@ -666,7 +666,7 @@
   padding: 4px 8px;
   white-space: nowrap;
   font-size: 11px;
-  z-index: 7;
+  z-index: calc(var(--z-canvas) + 6);
   touch-action: none;
 }
 
@@ -691,7 +691,7 @@
   height: 100%;
   pointer-events: none;
   overflow: visible;
-  z-index: 3;
+  z-index: calc(var(--z-canvas) + 2);
 }
 
 .lighting-cursor-halo,
@@ -722,7 +722,7 @@
   background: var(--panel);
   box-shadow: 0 1px 4px rgb(0 0 0 / 70%);
   cursor: move;
-  z-index: 4;
+  z-index: calc(var(--z-canvas) + 3);
 }
 
 .symmetry-knob.rotate {
@@ -750,7 +750,7 @@
   border: 0;
   box-shadow: none;
   overflow-y: auto;
-  z-index: 6;
+  z-index: var(--z-workspace-ui);
 }
 
 .left-handed .context-rail {

@@ -604,6 +604,12 @@ export function SecondaryToolsModalStack({
       setAdditionalToolsMounted(true)
     }
   }, [openAdditionalTools.length])
+  const [exportModalMounted, setExportModalMounted] = useState(() => exportModalOpen)
+  useEffect(() => {
+    if (exportModalOpen) {
+      setExportModalMounted(true)
+    }
+  }, [exportModalOpen])
   const tilesetOrg = useMemo(
     () => resolveTilesetOrganization(documentModel, activeLayer?.id),
     [documentModel, activeLayer?.id],
@@ -792,9 +798,10 @@ export function SecondaryToolsModalStack({
         {...(onSyncDriveNow !== undefined ? { onSyncDriveNow } : {})}
       />
 
-      {exportModalOpen ? (
+      {exportModalMounted ? (
         <Suspense fallback={null}>
           <ExportModal
+            key={documentModel.id}
             open={exportModalOpen}
             docTitle={documentModel.meta.title}
             docWidth={width}

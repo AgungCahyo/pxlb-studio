@@ -35,6 +35,7 @@ import {
 } from '@pxlb/document'
 import { commitWorkingBuffer, type WorkingPixelBuffer } from '@pxlb/engine'
 import type { EditorHistory } from '../history'
+import type { CommitDocumentOptions } from '../state/useEditorHistory'
 import {
   canAddCelLayer,
   celLimitMessage,
@@ -131,11 +132,19 @@ export interface UseLayerControllerParams {
   readonly activeAlpha: number
   readonly refLayerInputRef: RefObject<HTMLInputElement | null>
   readonly findActiveCel: (current: EditorSnapshot) => Cel | null
-  readonly commitDocument: (next: EditorSnapshot | ProjectDocument, label: string) => void
+  readonly commitDocument: (
+    next: EditorSnapshot | ProjectDocument,
+    label: string,
+    options?: CommitDocumentOptions,
+  ) => void
   readonly surfaceHistoryRef?: MutableRefObject<EditorHistory>
   readonly surfaceWidth?: number
   readonly surfaceHeight?: number
-  readonly commitSurfaceDocument?: (next: EditorSnapshot | ProjectDocument, label: string) => void
+  readonly commitSurfaceDocument?: (
+    next: EditorSnapshot | ProjectDocument,
+    label: string,
+    options?: CommitDocumentOptions,
+  ) => void
   readonly setTilesetOpen: Dispatch<SetStateAction<boolean>>
   readonly afterConvertToTilemap?: (info: {
     readonly newLayerId: Id

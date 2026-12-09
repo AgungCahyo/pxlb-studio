@@ -60,6 +60,12 @@
   z-index: var(--z-hud);
 }
 
+@media (max-width: 400px) {
+  .workspace.workspace-mobile .mobile-top-region {
+    padding: 6px 4px 0;
+  }
+}
+
 .workspace.workspace-mobile .mobile-top-region > * {
   pointer-events: auto;
 }
@@ -172,6 +178,18 @@
 .workspace.workspace-mobile .mobile-sync-status-btn.status-conflict .mobile-sync-dot,
 .workspace.workspace-mobile .mobile-sync-status-btn.status-reconnect .mobile-sync-dot {
   background: #ef4444;
+}
+
+@media (max-width: 360px) {
+  .workspace.workspace-mobile .mobile-topbar {
+    gap: 3px;
+    padding: 1px 0;
+  }
+
+  .workspace.workspace-mobile .mobile-topbar-left,
+  .workspace.workspace-mobile .mobile-topbar-right {
+    gap: 3px;
+  }
 }
 
 @media (max-width: 350px) {
@@ -313,9 +331,9 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 4px;
   min-height: 46px;
-  padding: 1px 2px;
+  padding: 1px 0;
   background: transparent;
   border: 0;
   box-shadow: none;
@@ -336,20 +354,28 @@
   display: none;
 }
 
+@media (max-width: 384px) {
+  .workspace.workspace-mobile:not(.workspace-mobile-landscape) .mobile-toolstrip-primary {
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
+}
+
 .workspace.workspace-mobile .mobile-toolstrip-controls {
   display: flex;
   align-items: center;
   gap: 4px;
   flex-shrink: 0;
-  padding-left: 2px;
+  padding-left: 0;
   border-left: 0;
 }
 
 .workspace.workspace-mobile .mobile-quick-size-btn {
+  width: 44px;
   min-width: 44px;
   min-height: 44px;
   height: 44px;
-  padding: 0 8px;
+  padding: 0 2px;
   border-radius: 4px;
   border: 2px solid var(--border);
   background: color-mix(in srgb, var(--panel-raised) 92%, transparent);
@@ -506,21 +532,25 @@
   justify-content: space-between;
   align-items: center;
   padding: 4px 2px;
-  overflow-y: auto;
-  scrollbar-width: none;
+  overflow: hidden;
   pointer-events: auto;
 }
 
 .workspace.workspace-mobile.workspace-mobile-landscape .mobile-toolstrip-primary {
   flex-direction: column;
-  flex: 0 0 auto;
-  overflow: visible;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: none;
+  touch-action: pan-y;
   width: 100%;
   align-items: center;
 }
 
 .workspace.workspace-mobile.workspace-mobile-landscape .mobile-toolstrip-controls {
   flex-direction: column;
+  flex-shrink: 0;
   border-left: 0;
   border-top: 0;
   padding-left: 0;
@@ -1011,27 +1041,33 @@
   bottom: calc(var(--mobile-bottom-inset, 60px) + 6px + env(safe-area-inset-bottom, 0px));
   transform: none;
   max-width: none;
+  max-height: calc(100dvh - var(--mobile-top-inset, 106px) - var(--mobile-bottom-inset, 60px) - 16px);
   justify-content: flex-start;
-  flex-wrap: nowrap;
-  overflow-x: auto;
+  flex-wrap: wrap;
+  overflow-x: visible;
+  overflow-y: auto;
+  gap: 4px;
   padding: 2px 0;
 }
 
 .workspace.workspace-mobile.workspace-mobile-landscape .selection-options-bar {
   left: calc(64px + env(safe-area-inset-left, 0px));
+  max-height: calc(100dvh - var(--mobile-top-inset, 54px) - var(--mobile-bottom-inset, 60px) - 16px);
 }
 
 .workspace.workspace-mobile .selection-options-bar .sel-opt-group {
-  flex-wrap: nowrap;
-  flex-shrink: 0;
+  flex-wrap: wrap;
+  max-width: 100%;
+  gap: 3px;
 }
 
 .workspace.workspace-mobile .selection-options-bar .sel-opt-btn {
   min-width: 44px;
   min-height: 44px;
   height: auto;
-  padding: 4px 10px;
-  font-size: 11px;
+  padding: 4px 6px;
+  gap: 3px;
+  font-size: 10px;
   flex-shrink: 0;
 }
 

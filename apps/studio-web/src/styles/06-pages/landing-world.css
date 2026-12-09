@@ -93,7 +93,7 @@
 .pxlb-nav-wrap {
   position: sticky;
   top: 0;
-  z-index: 40;
+  z-index: var(--z-hud);
   background: var(--pxlb-surface-chrome);
   border-bottom: 1px solid var(--pxlb-rule);
 }
@@ -345,7 +345,7 @@
   inset: 0;
   width: 100%;
   height: 100%;
-  z-index: 0;
+  z-index: var(--z-canvas);
   pointer-events: none;
   background: var(--pxlb-bg-deep);
 }
@@ -394,7 +394,7 @@
 
 .pxlb-world-track {
   position: relative;
-  z-index: 10;
+  z-index: var(--z-workspace-ui);
   display: flex;
   flex-direction: column;
   background: transparent;
@@ -606,7 +606,7 @@
   bottom: 12px;
   left: 50%;
   transform: translateX(-50%);
-  z-index: 35;
+  z-index: var(--z-floating);
   width: max-content;
   max-width: calc(100vw - 24px);
   background: var(--pxlb-surface-chrome);
@@ -1131,7 +1131,7 @@
 .pxlb-lightbox-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 90;
+  z-index: var(--z-backdrop);
   background: color-mix(in srgb, var(--pxlb-bg-deep) 80%, transparent);
   display: flex;
   align-items: center;

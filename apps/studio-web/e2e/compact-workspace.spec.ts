@@ -22,6 +22,7 @@ test.describe('compact responsive workspace', () => {
   test('keeps the canvas clear of the dock across phone, tablet, and desktop viewports', async ({
     page,
   }) => {
+    test.slow()
     for (const vp of VIEWPORTS) {
       await page.setViewportSize({ width: vp.width, height: vp.height })
       await openEditor(page)

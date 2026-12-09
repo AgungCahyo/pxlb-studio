@@ -1,5 +1,5 @@
 @media (max-width: 1100px) {
-  .toolbox,
+  .toolbox-scroll,
   .timeline-toolbar {
     scrollbar-width: thin;
   }
@@ -15,5 +15,212 @@
   .tile-ws-right:not(.is-mobile-drawer) {
     width: 224px;
     flex-basis: 224px;
+  }
+}
+
+/* ============================================================
+   Tablet Portrait / Narrow Desktop Adaptive Layout (BUG-RS-004 & BUG-RS-005)
+   ============================================================ */
+.studio[data-workspace-mode='tablet'] .top-hud {
+  height: 44px;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.studio[data-workspace-mode='tablet'] .settings-cluster {
+  flex-shrink: 0;
+}
+
+.studio[data-workspace-mode='tablet'] .toolbox {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: none;
+}
+
+.studio[data-workspace-mode='tablet'] .toolbox-scroll {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.studio[data-workspace-mode='tablet'] .workspace {
+  --dock-base-height: 96px;
+  --expanded-row1-height: 96px;
+}
+
+.studio[data-workspace-mode='tablet'] .workspace:not(.dock-resized) {
+  --layers-effective-height: 128px;
+}
+
+.studio[data-workspace-mode='tablet'] .workspace:not(.layers-dock-left):not(.layers-dock-right):not(.timeline-hidden):not(.no-bottom-dock) {
+  --dock-effective-height: calc(var(--expanded-row1-height) + 6px + var(--layers-effective-height));
+}
+
+.studio[data-workspace-mode='tablet'] .workspace:not(.layers-dock-left):not(.layers-dock-right):not(.timeline-hidden).side-docks-collapsed {
+  --expanded-row1-height: 36px;
+  --dock-effective-height: calc(36px + 6px + var(--layers-effective-height));
+}
+
+.studio[data-workspace-mode='tablet'] .workspace:not(.layers-dock-left):not(.layers-dock-right):not(.timeline-hidden).layers-collapsed {
+  --dock-effective-height: calc(var(--expanded-row1-height) + 6px + 36px);
+}
+
+.studio[data-workspace-mode='tablet'] .workspace:not(.layers-dock-left):not(.layers-dock-right):not(.timeline-hidden).layers-collapsed.side-docks-collapsed {
+  --dock-effective-height: 78px;
+}
+
+.studio[data-workspace-mode='tablet'] .workspace.side-docks-hidden.bottom-dock-only-timeline {
+  --expanded-row1-height: 0px;
+  --dock-effective-height: var(--layers-effective-height);
+}
+
+.studio[data-workspace-mode='tablet'] .workspace.side-docks-hidden.bottom-dock-only-timeline.layers-collapsed {
+  --expanded-row1-height: 0px;
+  --dock-effective-height: 36px;
+}
+
+.studio[data-workspace-mode='tablet'] .slider-rail,
+.studio[data-workspace-mode='tablet'] .context-rail {
+  top: 54px;
+  max-height: calc(100% - var(--dock-effective-height, 230px) - 62px);
+}
+
+.studio[data-workspace-mode='tablet'] .layers-panel.dock-side {
+  top: 54px;
+}
+
+.studio[data-workspace-mode='tablet'] .viewport {
+  padding-top: 54px;
+  padding-bottom: calc(var(--dock-effective-height, 230px) + 12px);
+}
+
+.studio[data-workspace-mode='tablet'] .selection-options-bar {
+  bottom: calc(var(--dock-effective-height, 230px) + 12px);
+  max-width: calc(100% - 116px - var(--layers-left-offset) - var(--layers-right-offset));
+}
+
+.studio[data-workspace-mode='tablet'] .symmetry-panel {
+  bottom: calc(var(--dock-effective-height, 230px) + 12px);
+  max-height: calc(100% - var(--dock-effective-height, 230px) - 64px);
+}
+
+.studio[data-workspace-mode='tablet'] .workspace:not(.layers-dock-left):not(.layers-dock-right) .bottom-dock,
+.studio[data-workspace-mode='tablet'].left-handed .workspace:not(.layers-dock-left):not(.layers-dock-right) .bottom-dock {
+  left: 6px;
+  right: 6px;
+  bottom: 6px;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+}
+
+.studio[data-workspace-mode='tablet'] .workspace.bottom-dock-single-side:not(.layers-dock-left):not(.layers-dock-right) .bottom-dock,
+.studio[data-workspace-mode='tablet'] .workspace.side-docks-hidden.bottom-dock-only-timeline .bottom-dock {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.studio[data-workspace-mode='tablet'] .workspace:not(.layers-dock-left):not(.layers-dock-right) [data-testid='gesture-pad'].dock-panel.open,
+.studio[data-workspace-mode='tablet'] .workspace:not(.layers-dock-left):not(.layers-dock-right) .palette-section.dock-panel.open {
+  height: var(--expanded-row1-height);
+}
+
+.studio[data-workspace-mode='tablet'] .workspace:not(.layers-dock-left):not(.layers-dock-right) .layers-panel:not(.dock-side) {
+  grid-column: 1 / -1;
+}
+
+.studio[data-workspace-mode='tablet'] .layers-panel:not(.dock-side) .timeline-toolbar {
+  flex-wrap: wrap;
+  overflow-x: visible;
+  gap: 4px;
+}
+
+.studio[data-workspace-mode='tablet'] .layers-panel:not(.dock-side) .timeline-toolbar-group {
+  flex-wrap: wrap;
+}
+
+.studio[data-workspace-mode='tablet'] .layers-panel:not(.dock-side) .timeline-matrix {
+  grid-template-columns: minmax(210px, 1.25fr) minmax(160px, 1fr);
+}
+
+@media (pointer: coarse) {
+  .studio[data-workspace-mode='tablet'] {
+    grid-template-rows: minmax(0, 1fr) 44px;
+  }
+
+  .studio[data-workspace-mode='tablet'] .workspace {
+    --dock-base-height: 112px;
+    --expanded-row1-height: 112px;
+  }
+
+  .studio[data-workspace-mode='tablet'] .workspace:not(.layers-dock-left):not(.layers-dock-right):not(.timeline-hidden).side-docks-collapsed {
+    --expanded-row1-height: 48px;
+    --dock-effective-height: calc(48px + 6px + var(--layers-effective-height));
+  }
+
+  .studio[data-workspace-mode='tablet'] .workspace:not(.layers-dock-left):not(.layers-dock-right):not(.timeline-hidden).layers-collapsed {
+    --dock-effective-height: calc(var(--expanded-row1-height) + 6px + 48px);
+  }
+
+  .studio[data-workspace-mode='tablet'] .workspace:not(.layers-dock-left):not(.layers-dock-right):not(.timeline-hidden).layers-collapsed.side-docks-collapsed {
+    --dock-effective-height: 102px;
+  }
+
+  .studio[data-workspace-mode='tablet'] .workspace.side-docks-hidden.bottom-dock-only-timeline.layers-collapsed {
+    --expanded-row1-height: 0px;
+    --dock-effective-height: 48px;
+  }
+
+  .studio[data-workspace-mode='tablet'] .top-hud {
+    height: 48px;
+  }
+
+  .studio[data-workspace-mode='tablet'] .slider-rail,
+  .studio[data-workspace-mode='tablet'] .context-rail {
+    top: 58px;
+    width: 50px;
+    max-height: calc(100% - var(--dock-effective-height, 250px) - 66px);
+  }
+
+  .studio[data-workspace-mode='tablet'] .viewport {
+    padding: 58px calc(58px + var(--layers-right-offset)) calc(var(--dock-effective-height, 250px) + 12px)
+      calc(58px + var(--layers-left-offset));
+  }
+
+  .studio[data-workspace-mode='tablet'] .settings-cluster .icon-button,
+  .studio[data-workspace-mode='tablet'] .toolbox .tool-button,
+  .studio[data-workspace-mode='tablet'] .toolbox .swatch-button,
+  .studio[data-workspace-mode='tablet'] .toolbox .color-control,
+  .studio[data-workspace-mode='tablet'] .view-mode-switch .view-mode-btn,
+  .studio[data-workspace-mode='tablet'] .editor-mode-trigger,
+  .studio[data-workspace-mode='tablet'] .context-rail .context-btn,
+  .studio[data-workspace-mode='tablet'] .context-rail .context-pill-btn,
+  .studio[data-workspace-mode='tablet'] .context-rail .stabilizer-trigger,
+  .studio[data-workspace-mode='tablet'] .mini-tool-btn,
+  .studio[data-workspace-mode='tablet'] .mini-text-btn,
+  .studio[data-workspace-mode='tablet'] .dock-head > .mini-button,
+  .studio[data-workspace-mode='tablet'] .head-actions > .mini-button,
+  .studio[data-workspace-mode='tablet'] .layer-visibility,
+  .studio[data-workspace-mode='tablet'] .layer-flag,
+  .studio[data-workspace-mode='tablet'] .selection-options-bar .sel-opt-btn,
+  .studio[data-workspace-mode='tablet'] .statusbar button,
+  .studio[data-workspace-mode='tablet'] .quick-eyedropper {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .studio[data-workspace-mode='tablet'] .toolbox .swatch-button,
+  .studio[data-workspace-mode='tablet'] .toolbox .color-control,
+  .studio[data-workspace-mode='tablet'] .settings-cluster .icon-button,
+  .studio[data-workspace-mode='tablet'] .toolbox .tool-button,
+  .studio[data-workspace-mode='tablet'] .context-rail .context-btn,
+  .studio[data-workspace-mode='tablet'] .dock-head > .mini-button,
+  .studio[data-workspace-mode='tablet'] .head-actions > .mini-button {
+    width: 44px;
+    height: 44px;
+  }
+
+  .studio[data-workspace-mode='tablet'] .layer-blend-select,
+  .studio[data-workspace-mode='tablet'] .frame-duration-label input,
+  .studio[data-workspace-mode='tablet'] .frame-num-btn {
+    min-height: 44px;
   }
 }
