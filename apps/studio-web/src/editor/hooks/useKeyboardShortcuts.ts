@@ -17,6 +17,7 @@ import {
   shortcutFromKeyboardEvent,
 } from '../config/keyboardShortcuts'
 import type {
+  FloatingPasteSession,
   LineCurveSession,
   LinePolylineSession,
   StrokeSession,
@@ -90,6 +91,7 @@ export interface UseKeyboardShortcutsParams {
   readonly selectionTypeRef: MutableRefObject<SelectionShapeType>
   readonly polygonDraftRef: MutableRefObject<Point[]>
   readonly transformSessionRef: MutableRefObject<TransformSession | null>
+  readonly floatingPasteSessionRef?: MutableRefObject<FloatingPasteSession | null>
   readonly lineCurveSessionRef: MutableRefObject<LineCurveSession | null>
   readonly linePolylineSessionRef: MutableRefObject<LinePolylineSession | null>
   readonly strokeRef?: MutableRefObject<StrokeSession | null>
@@ -100,6 +102,8 @@ export interface UseKeyboardShortcutsParams {
   readonly handleCopySelection: () => void
   readonly handleCutSelection: () => void
   readonly handlePasteSelection: () => void
+  readonly handlePasteClipboardEvent?: (event: ClipboardEvent) => Promise<boolean> | boolean
+  readonly handleDuplicateSelection?: () => void
   readonly handleClearSelection: () => void
   readonly handleAddLayer?: () => void
   readonly handleDuplicateActiveLayer?: () => void
@@ -107,7 +111,13 @@ export interface UseKeyboardShortcutsParams {
   readonly handleToggleActiveLayerVisibility?: () => void
   readonly stepEditorLayer?: (delta: -1 | 1) => void
   readonly pasteOsImageBlob: (blob: Blob) => Promise<void>
+  readonly commitFloatingPasteSession?: () => boolean
+  readonly cancelFloatingPasteSession?: () => boolean
+  readonly nudgeFloatingPasteSession?: (dx: number, dy: number) => boolean
+  readonly toggleFloatingPasteTransform?: () => void
   readonly commitTransformSession: () => void
+  readonly editingPerspectiveGuidesRef?: MutableRefObject<boolean>
+  readonly setEditingPerspectiveGuides?: (val: boolean) => void
   readonly enterTransformMode: () => void
   readonly cancelTransformSession: () => void
   readonly commitLineCurveSession: () => void
@@ -136,10 +146,20 @@ export interface UseKeyboardShortcutsParams {
 
 export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
   const osClipboardHandledAtRef = useRef(0)
+  const pendingKeyPasteRef = useRef(false)
+  const pendingKeyPasteTimerRef = useRef<number | null>(null)
   const latestRef = useRef(params)
   latestRef.current = params
 
   useEffect(() => {
+    const clearPendingKeyPaste = (): void => {
+      pendingKeyPasteRef.current = false
+      if (pendingKeyPasteTimerRef.current !== null) {
+        window.clearTimeout(pendingKeyPasteTimerRef.current)
+        pendingKeyPasteTimerRef.current = null
+      }
+    }
+
     const isTyping = (target: EventTarget | null): boolean => {
       if (typeof HTMLElement === 'undefined' || !(target instanceof HTMLElement)) return false
       return isEditableInputTag(
@@ -152,11 +172,17 @@ export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
     }
 
     const onPaste = (event: ClipboardEvent): void => {
+      clearPendingKeyPaste()
       if (
         latestRef.current.disableClassicShortcuts ||
         latestRef.current.shortcutCaptureActive ||
         isTyping(event.target)
       ) {
+        return
+      }
+      if (latestRef.current.handlePasteClipboardEvent) {
+        osClipboardHandledAtRef.current = performance.now()
+        void latestRef.current.handlePasteClipboardEvent(event)
         return
       }
       const items = Array.from(event.clipboardData?.items ?? [])
@@ -196,7 +222,10 @@ export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
       if (event.key === 'Shift') {
         current.shiftKeyRef.current = true
       }
-      if ((event.key === 'Delete' || event.key === 'Backspace') && current.selection !== null) {
+      if (
+        (event.key === 'Delete' || event.key === 'Backspace') &&
+        (current.selection !== null || current.floatingPasteSessionRef?.current != null)
+      ) {
         event.preventDefault()
         current.handleClearSelection()
         return
@@ -209,6 +238,11 @@ export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
       if (event.key === 'Enter' && current.linePolylineSessionRef.current !== null) {
         event.preventDefault()
         current.commitLinePolylineSession()
+        return
+      }
+      if (event.key === 'Enter' && current.floatingPasteSessionRef?.current != null) {
+        event.preventDefault()
+        current.commitFloatingPasteSession?.()
         return
       }
       if (event.key === 'Enter' && current.transformSessionRef.current !== null) {
@@ -226,13 +260,49 @@ export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
         current.commitPolygonSelection()
         return
       }
+      if (
+        current.floatingPasteSessionRef?.current != null &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.altKey
+      ) {
+        const step = event.shiftKey ? 8 : 1
+        if (event.key === 'ArrowLeft') {
+          event.preventDefault()
+          current.nudgeFloatingPasteSession?.(-step, 0)
+          return
+        }
+        if (event.key === 'ArrowRight') {
+          event.preventDefault()
+          current.nudgeFloatingPasteSession?.(step, 0)
+          return
+        }
+        if (event.key === 'ArrowUp') {
+          event.preventDefault()
+          current.nudgeFloatingPasteSession?.(0, -step)
+          return
+        }
+        if (event.key === 'ArrowDown') {
+          event.preventDefault()
+          current.nudgeFloatingPasteSession?.(0, step)
+          return
+        }
+      }
       if (event.key === 'Escape') {
+        if (current.editingPerspectiveGuidesRef?.current) {
+          current.setEditingPerspectiveGuides?.(false)
+          return
+        }
         if (current.lineCurveSessionRef.current !== null) {
           current.cancelLineCurveSession()
           return
         }
         if (current.linePolylineSessionRef.current !== null) {
           current.cancelLinePolylineSession()
+          return
+        }
+        if (current.floatingPasteSessionRef?.current != null) {
+          current.cancelFloatingPasteSession?.()
           return
         }
         if (current.transformSessionRef.current !== null) {
@@ -329,6 +399,10 @@ export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
           return
         case 'edit-undo':
           event.preventDefault()
+          if (current.floatingPasteSessionRef?.current != null) {
+            current.cancelFloatingPasteSession?.()
+            return
+          }
           current.handleUndo()
           return
         case 'edit-redo':
@@ -340,45 +414,49 @@ export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
           current.handleSelectAllLayerContent()
           return
         case 'edit-copy':
-          if (current.selection !== null) {
+          if (current.selection !== null || current.floatingPasteSessionRef?.current != null) {
             event.preventDefault()
             current.handleCopySelection()
           }
           return
         case 'edit-cut':
-          if (current.selection !== null) {
+          if (current.selection !== null || current.floatingPasteSessionRef?.current != null) {
             event.preventDefault()
             current.handleCutSelection()
           }
           return
-        case 'edit-paste':
-          if (current.clipboard !== null || loadPersistedClipboard() !== null) {
-            event.preventDefault()
-            current.handlePasteSelection()
+        case 'edit-paste': {
+          const isNativeModV =
+            !event.altKey &&
+            (event.ctrlKey || event.metaKey) &&
+            event.key.toLowerCase() === 'v'
+          if (isNativeModV) {
+            // Allow browser paste event to fire next tick with ClipboardData; fall back if blocked/synthetic
+            clearPendingKeyPaste()
+            pendingKeyPasteRef.current = true
+            pendingKeyPasteTimerRef.current = window.setTimeout(() => {
+              if (!pendingKeyPasteRef.current) return
+              pendingKeyPasteRef.current = false
+              pendingKeyPasteTimerRef.current = null
+              latestRef.current.handlePasteSelection()
+            }, 25)
             return
           }
-          if (typeof navigator !== 'undefined' && typeof navigator.clipboard?.read === 'function') {
-            window.setTimeout(() => {
-              if (performance.now() - osClipboardHandledAtRef.current < 150) return
-              void navigator.clipboard
-                .read()
-                .then(async (clipItems) => {
-                  for (const item of clipItems) {
-                    const imgType = item.types.find((t) => t.startsWith('image/'))
-                    if (imgType !== undefined) {
-                      const blob = await item.getType(imgType)
-                      await latestRef.current.pasteOsImageBlob(blob)
-                      break
-                    }
-                  }
-                })
-                .catch(() => {})
-            }, 30)
+          event.preventDefault()
+          current.handlePasteSelection()
+          return
+        }
+        case 'edit-duplicate':
+          if (current.selection !== null || current.floatingPasteSessionRef?.current != null) {
+            event.preventDefault()
+            current.handleDuplicateSelection?.()
           }
           return
         case 'edit-transform':
           event.preventDefault()
-          if (current.transformSessionRef.current !== null) {
+          if (current.floatingPasteSessionRef?.current != null) {
+            current.toggleFloatingPasteTransform?.()
+          } else if (current.transformSessionRef.current !== null) {
             current.commitTransformSession()
           } else {
             current.enterTransformMode()
@@ -456,6 +534,7 @@ export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
     window.addEventListener('keydown', onKeyDown)
     window.addEventListener('keyup', onKeyUp)
     return () => {
+      clearPendingKeyPaste()
       window.removeEventListener('paste', onPaste)
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('keyup', onKeyUp)

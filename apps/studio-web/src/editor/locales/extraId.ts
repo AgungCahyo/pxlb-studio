@@ -442,7 +442,7 @@ export const EXTRA_ID: Record<ExtraMessageId, string> = {
   'guides.title': 'Panduan & Grid',
   'guides.dialogAria': 'Konfigurasi panduan dan grid',
   'guides.tab.lines': 'Garis Panduan',
-  'guides.tab.grids': 'Grid Kustom & Iso',
+  'guides.tab.grids': 'Kisi & Panduan',
   'guides.tab.perspective': 'Perspektif',
   'guides.snap': 'Lekatkan alat Pindah & Bentuk ke panduan',
   'guides.addAt': 'Tambah Panduan di px',

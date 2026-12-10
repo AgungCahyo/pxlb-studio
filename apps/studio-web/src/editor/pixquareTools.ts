@@ -1,5 +1,6 @@
 import {
   addPaletteColorToDocument,
+  createEmptyPixelBuffer,
   createPalette,
   findCel,
   setCelBuffer,
@@ -22,6 +23,7 @@ import {
   syncPaletteLayoutSlots,
 } from './palettePlacement'
 import {
+  applyClipboardToMaterializedCel,
   clearWorkingPixel,
   coversStrokeOpacity,
   ellipsePoints,
@@ -48,6 +50,7 @@ import {
   unpackRgbaU32,
   writeWorkingPixelValue,
   type EditorSelection,
+  type PixelClipboard,
   type Point,
   type SelectionRect,
   type ShapeMode,
@@ -2827,6 +2830,107 @@ export function applySelectionTransformToMaterializedCel(
     working: outWorking,
     offCanvasPixels: Array.from(offCanvasMap.values()),
     transformedSelection,
+  }
+}
+
+export function applyClipboardTransformToMaterializedCel(
+  baseWorking: WorkingPixelBuffer,
+  baseOffCanvas: readonly { readonly x: number; readonly y: number; readonly value: number }[],
+  width: number,
+  height: number,
+  clipboard: PixelClipboard,
+  destX: number,
+  destY: number,
+  params: SelectionTransformParams,
+  palette: Palette,
+): {
+  working: WorkingPixelBuffer
+  offCanvasPixels: { x: number; y: number; value: number }[]
+  transformedSelection: EditorSelection | null
+} {
+  const isIdentityTransform =
+    params.scaleX === 1 &&
+    params.scaleY === 1 &&
+    params.rotationDeg === 0 &&
+    params.skewX === 0 &&
+    params.skewY === 0 &&
+    (params.perspectiveCorners ?? null) === null
+  if (isIdentityTransform) {
+    const res = applyClipboardToMaterializedCel(
+      baseWorking,
+      baseOffCanvas,
+      width,
+      height,
+      clipboard,
+      destX + Math.round(params.dx),
+      destY + Math.round(params.dy),
+      palette,
+    )
+    return {
+      working: res.working,
+      offCanvasPixels: res.offCanvasPixels,
+      transformedSelection: res.pastedSelection,
+    }
+  }
+
+  const outWorking = createWorkingFromImmutable(commitWorkingBuffer(baseWorking))
+  const offCanvasMap = new Map<string, { x: number; y: number; value: number }>()
+  for (const pixel of baseOffCanvas) {
+    if (pixel.value !== 0) {
+      offCanvasMap.set(`${pixel.x},${pixel.y}`, { x: pixel.x, y: pixel.y, value: pixel.value })
+    }
+  }
+
+  const emptyClipWorking = createWorkingFromImmutable(
+    baseWorking.kind === 'indexed8'
+      ? createEmptyPixelBuffer('indexed8', width, height, palette.id)
+      : createEmptyPixelBuffer('rgba8', width, height),
+  )
+  const stamped = applyClipboardToMaterializedCel(
+    emptyClipWorking,
+    [],
+    width,
+    height,
+    clipboard,
+    destX,
+    destY,
+    palette,
+  )
+  if (stamped.pastedSelection === null) {
+    return {
+      working: outWorking,
+      offCanvasPixels: Array.from(offCanvasMap.values()),
+      transformedSelection: null,
+    }
+  }
+
+  const warped = applySelectionTransformToMaterializedCel(
+    stamped.working,
+    stamped.offCanvasPixels,
+    width,
+    height,
+    stamped.pastedSelection,
+    params,
+    palette,
+  )
+
+  const totalCells = width * height
+  for (let i = 0; i < totalCells; i += 1) {
+    const val = readWorkingPixelValue(warped.working, i)
+    if (val !== 0) {
+      writeWorkingPixelValue(outWorking, i, val, palette)
+    }
+  }
+  for (const px of warped.offCanvasPixels) {
+    if (px.value !== 0) {
+      offCanvasMap.set(`${px.x},${px.y}`, { x: px.x, y: px.y, value: px.value })
+    }
+  }
+
+  return {
+    working: outWorking,
+    offCanvasPixels: Array.from(offCanvasMap.values()),
+    transformedSelection: warped.transformedSelection,
   }
 }
 

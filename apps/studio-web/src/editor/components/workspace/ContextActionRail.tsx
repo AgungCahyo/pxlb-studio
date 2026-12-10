@@ -232,8 +232,12 @@ export interface ContextActionRailProps {
     op: (working: WorkingPixelBuffer, doc: ProjectDocument) => void,
     options?: { readonly clearOffCanvas?: boolean },
   ) => void
+  readonly canPasteSelection?: boolean
   readonly onSelectAllLayerContent: () => void
   readonly onCopySelection: () => void
+  readonly onCutSelection?: () => void
+  readonly onPasteSelection?: () => void
+  readonly onDuplicateSelection?: () => void
   readonly onClearSelection: () => void
   readonly onFitView: () => void
   readonly onExport: () => void
@@ -291,8 +295,12 @@ export function ContextActionRail({
   onUpdateBucketOptions,
   onUpdateSelection,
   onApplyCelOperation,
+  canPasteSelection = false,
   onSelectAllLayerContent,
   onCopySelection,
+  onCutSelection,
+  onPasteSelection,
+  onDuplicateSelection,
   onClearSelection,
   onFitView,
   onExport,
@@ -1038,26 +1046,76 @@ export function ContextActionRail({
         </div>
       ) : null}
 
-      {selection !== null ? (
-        <div className="context-group">
-          <button
-            type="button"
-            className="context-btn"
-            title={t('ctxRail.extra.selCopyTitle')}
-            aria-label={t('ctxRail.extra.selCopyTitle')}
-            onClick={onCopySelection}
-          >
-            <Icon name="duplicate" />
-          </button>
-          <button
-            type="button"
-            className="context-btn"
-            title={t('ctxRail.extra.selClearTitle')}
-            aria-label={t('ctxRail.extra.selClearTitle')}
-            onClick={onClearSelection}
-          >
-            <Icon name="trash" />
-          </button>
+      {selection !== null || canPasteSelection ? (
+        <div
+          className="context-group"
+          role="group"
+          aria-label={t('selectionBar.quickActions')}
+          data-testid="ctx-selection-actions"
+        >
+          {selection !== null ? (
+            <>
+              <button
+                type="button"
+                className="context-btn"
+                data-testid="ctx-sel-copy"
+                title={t('ctxRail.extra.selCopyTitle')}
+                aria-label={t('ctxRail.extra.selCopyTitle')}
+                onClick={onCopySelection}
+              >
+                <Icon name="copy" />
+              </button>
+              {onCutSelection ? (
+                <button
+                  type="button"
+                  className="context-btn"
+                  data-testid="ctx-sel-cut"
+                  title={t('ctxRail.extra.selCutTitle')}
+                  aria-label={t('ctxRail.extra.selCutTitle')}
+                  onClick={onCutSelection}
+                >
+                  <Icon name="cut" />
+                </button>
+              ) : null}
+              {onDuplicateSelection ? (
+                <button
+                  type="button"
+                  className="context-btn"
+                  data-testid="ctx-sel-duplicate"
+                  title={t('ctxRail.extra.selDuplicateTitle')}
+                  aria-label={t('ctxRail.extra.selDuplicateTitle')}
+                  onClick={onDuplicateSelection}
+                >
+                  <Icon name="duplicate" />
+                </button>
+              ) : null}
+            </>
+          ) : null}
+          {onPasteSelection ? (
+            <button
+              type="button"
+              className="context-btn"
+              data-testid="ctx-sel-paste"
+              disabled={!canPasteSelection}
+              title={t('ctxRail.extra.selPasteTitle')}
+              aria-label={t('ctxRail.extra.selPasteTitle')}
+              onClick={onPasteSelection}
+            >
+              <Icon name="paste" />
+            </button>
+          ) : null}
+          {selection !== null ? (
+            <button
+              type="button"
+              className="context-btn"
+              data-testid="ctx-sel-clear"
+              title={t('ctxRail.extra.selClearTitle')}
+              aria-label={t('ctxRail.extra.selClearTitle')}
+              onClick={onClearSelection}
+            >
+              <Icon name="trash" />
+            </button>
+          ) : null}
         </div>
       ) : null}
 

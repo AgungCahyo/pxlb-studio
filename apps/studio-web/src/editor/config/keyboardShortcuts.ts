@@ -24,6 +24,7 @@ export type ShortcutActionId =
   | 'edit-copy'
   | 'edit-cut'
   | 'edit-paste'
+  | 'edit-duplicate'
   | 'edit-transform'
   | 'layer-new'
   | 'layer-duplicate'
@@ -123,6 +124,8 @@ export function getShortcutActionLabel(id: ShortcutActionId): string {
       return translateActive('shortcuts.action.edit-cut')
     case 'edit-paste':
       return translateActive('shortcuts.action.edit-paste')
+    case 'edit-duplicate':
+      return translateActive('shortcuts.action.edit-duplicate')
     case 'edit-transform':
       return translateActive('shortcuts.action.edit-transform')
     case 'layer-new':
@@ -197,6 +200,7 @@ export const SHORTCUT_DESCRIPTORS: readonly ShortcutDescriptor[] = [
   { id: 'edit-copy', get label() { return getShortcutActionLabel('edit-copy') }, category: 'edit', defaultBinding: 'Mod+C' },
   { id: 'edit-cut', get label() { return getShortcutActionLabel('edit-cut') }, category: 'edit', defaultBinding: 'Mod+X' },
   { id: 'edit-paste', get label() { return getShortcutActionLabel('edit-paste') }, category: 'edit', defaultBinding: 'Mod+V' },
+  { id: 'edit-duplicate', get label() { return getShortcutActionLabel('edit-duplicate') }, category: 'edit', defaultBinding: 'Mod+J' },
   { id: 'edit-transform', get label() { return getShortcutActionLabel('edit-transform') }, category: 'edit', defaultBinding: 'Mod+T' },
 
   { id: 'layer-new', get label() { return getShortcutActionLabel('layer-new') }, category: 'layers', defaultBinding: 'Shift+N' },

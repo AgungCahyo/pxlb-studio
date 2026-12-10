@@ -258,6 +258,7 @@ export interface GuideLinesGridsDialogProps {
   readonly isometricGrid: IsometricGridOptions
   readonly gridConfig?: GridConfig | undefined
   readonly showPixelGrid?: boolean | undefined
+  readonly pixelSnap?: boolean | undefined
   readonly gridThreshold?: number | undefined
   readonly perspectiveGuides: PerspectiveGuideOptions
   readonly onToggleSnapToGuides: (val: boolean) => void
@@ -267,8 +268,10 @@ export interface GuideLinesGridsDialogProps {
   readonly onUpdateIsometricGrid: (next: IsometricGridOptions) => void
   readonly onUpdateGridConfig?: ((next: GridConfig) => void) | undefined
   readonly onTogglePixelGrid?: ((val: boolean) => void) | undefined
+  readonly onTogglePixelSnap?: ((val: boolean) => void) | undefined
   readonly onChangeGridThreshold?: ((val: number) => void) | undefined
   readonly onUpdatePerspectiveGuides: (next: PerspectiveGuideOptions) => void
+  readonly onEditPerspectiveGuides?: (() => void) | undefined
   readonly onClose: () => void
 }
 
@@ -282,6 +285,7 @@ export function GuideLinesGridsDialog({
   isometricGrid,
   gridConfig,
   showPixelGrid,
+  pixelSnap,
   gridThreshold,
   perspectiveGuides,
   onToggleSnapToGuides,
@@ -291,12 +295,14 @@ export function GuideLinesGridsDialog({
   onUpdateIsometricGrid,
   onUpdateGridConfig,
   onTogglePixelGrid,
+  onTogglePixelSnap,
   onChangeGridThreshold,
   onUpdatePerspectiveGuides,
+  onEditPerspectiveGuides,
   onClose,
 }: GuideLinesGridsDialogProps) {
   const t = useStudioText()
-  const [tab, setTab] = useState<'guides' | 'grids' | 'perspective'>('guides')
+  const [tab, setTab] = useState<'grids' | 'guides' | 'perspective'>('grids')
   const [newGuidePos, setNewGuidePos] = useState(Math.round(docWidth / 2))
 
   if (!open) return null
@@ -323,14 +329,14 @@ export function GuideLinesGridsDialog({
           role="tablist"
           aria-label={t('guides.title')}
           onKeyDown={(e) =>
-            handleTablistKeyDown(e, ['guides', 'grids', 'perspective'] as const, tab, setTab)
+            handleTablistKeyDown(e, ['grids', 'guides', 'perspective'] as const, tab, setTab)
           }
         >
-          <button type="button" role="tab" aria-selected={tab === 'guides'} tabIndex={tab === 'guides' ? 0 : -1} className={`settings-tab ${tab === 'guides' ? 'active' : ''}`} onClick={() => setTab('guides')}>
-            {t('guides.tab.lines')}
-          </button>
           <button type="button" role="tab" aria-selected={tab === 'grids'} tabIndex={tab === 'grids' ? 0 : -1} className={`settings-tab ${tab === 'grids' ? 'active' : ''}`} onClick={() => setTab('grids')}>
             {t('guides.tab.grids')}
+          </button>
+          <button type="button" role="tab" aria-selected={tab === 'guides'} tabIndex={tab === 'guides' ? 0 : -1} className={`settings-tab ${tab === 'guides' ? 'active' : ''}`} onClick={() => setTab('guides')}>
+            {t('guides.tab.lines')}
           </button>
           <button type="button" role="tab" aria-selected={tab === 'perspective'} tabIndex={tab === 'perspective' ? 0 : -1} className={`settings-tab ${tab === 'perspective' ? 'active' : ''}`} onClick={() => setTab('perspective')}>
             {t('guides.tab.perspective')}
@@ -398,10 +404,17 @@ export function GuideLinesGridsDialog({
                 onUpdateCustomGrid(legacy.customGrid)
                 onUpdateIsometricGrid(legacy.isometricGrid)
               }}
+              docWidth={docWidth}
+              docHeight={docHeight}
               showPixelGrid={showPixelGrid}
               onTogglePixelGrid={onTogglePixelGrid}
+              pixelSnap={pixelSnap}
+              onTogglePixelSnap={onTogglePixelSnap}
               gridThreshold={gridThreshold}
               onChangeGridThreshold={onChangeGridThreshold}
+              perspectiveGuides={perspectiveGuides}
+              onUpdatePerspectiveGuides={onUpdatePerspectiveGuides}
+              onEditPerspectiveGuides={onEditPerspectiveGuides}
             />
           ) : null}
 

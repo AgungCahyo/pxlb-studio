@@ -56,6 +56,7 @@ import type {
   BrushMode,
   DitherPattern,
   EditorSelection,
+  PixelClipboard,
   Point,
   ShadingMode,
   ShapeMode,
@@ -183,6 +184,31 @@ export interface TransformSession {
   skewY: number
   perspectiveMode: boolean
   perspectiveCorners: PerspectiveCorners
+}
+
+export interface FloatingPasteSession {
+  readonly kind: 'paste' | 'duplicate'
+  readonly celId: Id
+  readonly layerId: Id
+  readonly frameId: Id
+  readonly clipboard: PixelClipboard
+  readonly baseWorking: WorkingPixelBuffer
+  readonly baseOffCanvas: readonly OffCanvasPixel[]
+  readonly compositor: StrokeCompositor
+  readonly previewWorking: WorkingPixelBuffer
+  readonly originDestX: number
+  readonly originDestY: number
+  destX: number
+  destY: number
+  transformActive: boolean
+  scaleX: number
+  scaleY: number
+  rotationDeg: number
+  skewX: number
+  skewY: number
+  perspectiveMode: boolean
+  perspectiveCorners: PerspectiveCorners
+  readonly preSessionSelection: EditorSelection | null
 }
 
 export interface PanSession {

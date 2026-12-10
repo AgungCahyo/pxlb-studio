@@ -211,9 +211,9 @@ describe('Customizable hardware keyboard shortcuts (INP-QAK-013)', () => {
 })
 
 describe('Default keyboard shortcut key-binding list (INP-QAK-014)', () => {
-  it('covers tools, edit, layers, view, and timeline categories with 36 unique out-of-the-box bindings', () => {
+  it('covers tools, edit, layers, view, and timeline categories with 37 unique out-of-the-box bindings', () => {
     expect(SHORTCUT_CATEGORY_ORDER).toEqual(['tools', 'edit', 'layers', 'view', 'timeline'])
-    expect(SHORTCUT_DESCRIPTORS.length).toBe(36)
+    expect(SHORTCUT_DESCRIPTORS.length).toBe(37)
 
     const categoriesPresent = new Set(SHORTCUT_DESCRIPTORS.map((d) => d.category))
     expect(categoriesPresent).toEqual(new Set(SHORTCUT_CATEGORY_ORDER))
@@ -224,6 +224,7 @@ describe('Default keyboard shortcut key-binding list (INP-QAK-014)', () => {
   })
 
   it('includes default layer action and specialty tool shortcuts and formats arrow bindings clearly', () => {
+    expect(DEFAULT_KEYBOARD_SHORTCUTS['edit-duplicate']).toBe('Mod+J')
     expect(DEFAULT_KEYBOARD_SHORTCUTS['layer-new']).toBe('Shift+N')
     expect(DEFAULT_KEYBOARD_SHORTCUTS['layer-duplicate']).toBe('Shift+D')
     expect(DEFAULT_KEYBOARD_SHORTCUTS['layer-merge-down']).toBe('Shift+M')

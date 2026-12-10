@@ -442,7 +442,7 @@ export const EXTRA_NL: Record<ExtraMessageId, string> = {
   'guides.title': 'Hulplijnen en rasters',
   'guides.dialogAria': 'Hulplijnen en rasters configureren',
   'guides.tab.lines': 'Hulplijnen',
-  'guides.tab.grids': 'Aangepast & Iso-raster',
+  'guides.tab.grids': 'Raster & hulplijnen',
   'guides.tab.perspective': 'Perspectief',
   'guides.snap': 'Uitlijnen op hulplijnen bij Verplaatsen & Vorm',
   'guides.addAt': 'Hulplijn toevoegen op px',

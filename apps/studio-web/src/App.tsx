@@ -115,6 +115,7 @@ import {
 import { useOverlaySessions } from './editor/interaction/useOverlaySessions'
 import { useStrokeEngine } from './editor/interaction/useStrokeEngine'
 import { usePointerAndGestureController } from './editor/interaction/usePointerAndGestureController'
+import { createPerspectivePreset } from './editor/grid/perspectiveGuides'
 import { canRedo, canUndo, resolveHistoryContext, updateHistoryDocumentSilently } from './editor/history'
 import { TopHudBar } from './editor/components/workspace/TopHudBar'
 import { WorkspacePanelsPopover } from './editor/components/workspace/WorkspacePanelsPopover'
@@ -1074,16 +1075,25 @@ export default function App() {
     hasPersistedClipboard,
     findActiveCel,
     pasteOsImageBlob,
+    handlePasteClipboardEvent,
     handleCopySelection,
     handleCutSelection,
     handleClearSelection,
     handlePasteSelection,
+    handleDuplicateSelection,
+    moveFloatingPasteSession,
+    nudgeFloatingPasteSession,
+    updateFloatingPasteSession,
+    commitFloatingPasteSession,
+    cancelFloatingPasteSession,
     handleSelectAllLayerContent,
     commitPolygonSelection,
     cancelPolygonSelection,
     clearSavedClipboard,
   } = useSelectionClipboard({
     historyRef: surfaceHistoryRef,
+    composite,
+    renderCompositeToCanvas,
     selection: ws.selection,
     setSelection: ws.setSelection,
     selectionRef: ws.selectionRef,
@@ -1095,10 +1105,20 @@ export default function App() {
     setPolygonDraft: ws.setPolygonDraft,
     setPolygonHover: ws.setPolygonHover,
     prefsRef: ws.prefsRef,
+    floatingPasteSessionRef: ws.floatingPasteSessionRef,
+    setFloatingPasteSession: ws.setFloatingPasteSession,
+    floatingPasteDragRef: ws.floatingPasteDragRef,
     commitDocument: commitSurfaceDocument,
     notify: ws.notify,
     setStorageQuotaError,
   })
+
+  const toggleFloatingPasteTransform = useCallback(() => {
+    updateFloatingPasteSession((s) => ({
+      ...s,
+      transformActive: !s.transformActive,
+    }))
+  }, [updateFloatingPasteSession])
 
   const {
     canPasteLayers,
@@ -1331,6 +1351,7 @@ export default function App() {
     (faceId: VolumetricFaceId, announce = false) => {
       if (ws.lineCurveSessionRef.current !== null) cancelLineCurveSession()
       if (ws.linePolylineSessionRef.current !== null) cancelLinePolylineSession()
+      if (ws.floatingPasteSessionRef.current !== null) cancelFloatingPasteSession()
       if (ws.transformSessionRef.current !== null) cancelTransformSession()
       ws.setSelection(null)
       setActiveVolumetricFaceId(faceId)
@@ -1343,6 +1364,7 @@ export default function App() {
       }
     },
     [
+      cancelFloatingPasteSession,
       cancelLineCurveSession,
       cancelLinePolylineSession,
       cancelTransformSession,
@@ -1352,6 +1374,10 @@ export default function App() {
   )
 
   const handleUndo = useCallback(() => {
+    if (activeHistoryContext === '2d' && ws.floatingPasteSessionRef.current !== null) {
+      cancelFloatingPasteSession()
+      return
+    }
     if (activeHistoryContext === '2d' && ws.lineCurveSessionRef.current !== null) {
       cancelLineCurveSession()
       return
@@ -1359,8 +1385,10 @@ export default function App() {
     historyHandleUndo()
   }, [
     activeHistoryContext,
+    cancelFloatingPasteSession,
     cancelLineCurveSession,
     historyHandleUndo,
+    ws.floatingPasteSessionRef,
     ws.lineCurveSessionRef,
   ])
 
@@ -1391,6 +1419,28 @@ export default function App() {
     documentModel.activeFrameId,
     ws.lineCurveSessionRef,
     commitLineCurveSession,
+  ])
+
+  const activeSurfaceCelId = findActiveCel(surfaceSnapshot)?.id ?? null
+  useEffect(() => {
+    const fp = ws.floatingPasteSessionRef.current
+    if (fp === null) return
+    if (
+      isTilesetOrTilemapView ||
+      fp.layerId !== surfaceSnapshot.activeLayerId ||
+      fp.frameId !== surfaceDocument.activeFrameId ||
+      (activeSurfaceCelId !== null && fp.celId !== activeSurfaceCelId)
+    ) {
+      cancelFloatingPasteSession()
+    }
+  }, [
+    documentModel.id,
+    surfaceSnapshot.activeLayerId,
+    surfaceDocument.activeFrameId,
+    activeSurfaceCelId,
+    isTilesetOrTilemapView,
+    ws.floatingPasteSessionRef,
+    cancelFloatingPasteSession,
   ])
 
   const handleShapeDragChange = useCallback(
@@ -1516,6 +1566,7 @@ export default function App() {
     selectionTypeRef: ws.selectionTypeRef,
     polygonDraftRef: ws.polygonDraftRef,
     transformSessionRef: ws.transformSessionRef,
+    floatingPasteSessionRef: ws.floatingPasteSessionRef,
     lineCurveSessionRef: ws.lineCurveSessionRef,
     linePolylineSessionRef: ws.linePolylineSessionRef,
     strokeRef: ws.strokeRef,
@@ -1526,6 +1577,8 @@ export default function App() {
     handleCopySelection,
     handleCutSelection,
     handlePasteSelection,
+    handlePasteClipboardEvent,
+    handleDuplicateSelection,
     handleClearSelection,
     handleAddLayer: () => addEditorLayer('raster'),
     handleDuplicateActiveLayer: () =>
@@ -1536,7 +1589,13 @@ export default function App() {
       toggleLayerVisibility([historyRef.current.present.activeLayerId]),
     stepEditorLayer,
     pasteOsImageBlob,
+    commitFloatingPasteSession,
+    cancelFloatingPasteSession,
+    nudgeFloatingPasteSession,
+    toggleFloatingPasteTransform,
     commitTransformSession,
+    editingPerspectiveGuidesRef: ws.editingPerspectiveGuidesRef,
+    setEditingPerspectiveGuides: ws.setEditingPerspectiveGuides,
     enterTransformMode,
     cancelTransformSession,
     commitLineCurveSession,
@@ -1567,6 +1626,8 @@ export default function App() {
     moveSessionRef,
     symKnobDragRef,
     squeezeHoverActionRef,
+    onStartPerspectiveVpDrag,
+    onStartPerspectiveHorizonDrag,
     handlePointerDown,
     handlePointerMove,
     handlePointerUp,
@@ -1633,6 +1694,8 @@ export default function App() {
     setLinePolylineSession: ws.setLinePolylineSession,
     transformSessionRef: ws.transformSessionRef,
     transformDragRef: ws.transformDragRef,
+    floatingPasteSessionRef: ws.floatingPasteSessionRef,
+    floatingPasteDragRef: ws.floatingPasteDragRef,
     setPointer: ws.setPointer,
     setBucketDragLine: ws.setBucketDragLine,
     setSqueezeMenuOpen: ws.setSqueezeMenuOpen,
@@ -1667,6 +1730,9 @@ export default function App() {
     promoteLineStrokeToPolyline,
     updateTransformSession,
     commitTransformSession,
+    moveFloatingPasteSession,
+    updateFloatingPasteSession,
+    commitFloatingPasteSession,
     snapPointWithGuides,
     beginStroke,
     continueStroke,
@@ -1674,6 +1740,10 @@ export default function App() {
     finishStroke,
     onCancelShapeDrag: handleCancelShapeDrag,
     performBucketFillAt,
+    editingPerspectiveGuidesRef: ws.editingPerspectiveGuidesRef,
+    setEditingPerspectiveGuides: ws.setEditingPerspectiveGuides,
+    perspectiveGuidesRef: ws.perspectiveGuidesRef,
+    setPerspectiveGuides: ws.setPerspectiveGuides,
   })
 
   const pointerLabel = formatPointerCoordinateLabel(
@@ -2744,8 +2814,12 @@ export default function App() {
     onUpdateBucketOptions: ws.setBucketOptions,
     onUpdateSelection: ws.setSelection,
     onApplyCelOperation: applyCelOperation,
+    canPasteSelection: clipboard !== null || hasPersistedClipboard,
     onSelectAllLayerContent: handleSelectAllLayerContent,
     onCopySelection: handleCopySelection,
+    onCutSelection: handleCutSelection,
+    onPasteSelection: () => void handlePasteSelection(),
+    onDuplicateSelection: () => void handleDuplicateSelection(),
     onClearSelection: handleClearSelection,
     onFitView: fitView,
     onExport: () => void handleExport(),
@@ -3486,6 +3560,39 @@ export default function App() {
               onUpdateTransformSession={updateTransformSession}
               onCommitTransformSession={commitTransformSession}
               onCancelTransformSession={cancelTransformSession}
+              floatingPasteSession={ws.floatingPasteSession}
+              onStartFloatingPasteDrag={(kind, e, fp) => {
+                e.stopPropagation()
+                const docPt = documentPoint(e)
+                ws.floatingPasteDragRef.current = {
+                  kind,
+                  startDoc: docPt,
+                  startDestX: fp.destX,
+                  startDestY: fp.destY,
+                  startScaleX: fp.scaleX,
+                  startScaleY: fp.scaleY,
+                  startRot: fp.rotationDeg,
+                  startCorners: fp.perspectiveCorners,
+                }
+                try {
+                  ws.viewportRef.current?.setPointerCapture(e.pointerId)
+                } catch {
+                  // pointer capture fallback
+                }
+              }}
+              onUpdateFloatingPasteSession={updateFloatingPasteSession}
+              onCommitFloatingPasteSession={() => void commitFloatingPasteSession()}
+              onCancelFloatingPasteSession={() => void cancelFloatingPasteSession()}
+              editingPerspectiveGuides={ws.editingPerspectiveGuides}
+              perspectiveGuides={ws.perspectiveGuides}
+              onStartPerspectiveVpDrag={onStartPerspectiveVpDrag}
+              onStartPerspectiveHorizonDrag={onStartPerspectiveHorizonDrag}
+              onSelectPerspectivePreset={(mode) =>
+                ws.setPerspectiveGuides((prev) =>
+                  createPerspectivePreset(mode, surfaceWidth, surfaceHeight, prev),
+                )
+              }
+              onFinishPerspectiveEdit={() => ws.setEditingPerspectiveGuides(false)}
             />
           </div>
         </main>
@@ -3576,7 +3683,13 @@ export default function App() {
             marchingAntsOpacity={ws.marchingAntsOpacity}
             polygonPointCount={ws.polygonDraft.length}
             hasSelection={ws.selection !== null}
-            transformActive={ws.transformSession !== null}
+            canPasteSelection={clipboard !== null || hasPersistedClipboard}
+            floatingPasteActive={ws.floatingPasteSession !== null}
+            transformActive={
+              ws.floatingPasteSession !== null
+                ? ws.floatingPasteSession.transformActive
+                : ws.transformSession !== null
+            }
             onChangeType={(nextType) => {
               ws.setSelectionType(nextType)
               ws.notify(
@@ -3599,7 +3712,14 @@ export default function App() {
             onChangeAntsOpacity={ws.setMarchingAntsOpacity}
             onCommitPolygon={() => commitPolygonSelection()}
             onCancelPolygon={cancelPolygonSelection}
-            onEnterTransform={enterTransformMode}
+            onEnterTransform={
+              ws.floatingPasteSession !== null ? toggleFloatingPasteTransform : enterTransformMode
+            }
+            onCopySelection={handleCopySelection}
+            onCutSelection={handleCutSelection}
+            onPasteSelection={() => void handlePasteSelection()}
+            onDuplicateSelection={() => void handleDuplicateSelection()}
+            onClearSelection={handleClearSelection}
             onSelectAll={handleSelectAllLayerContent}
             onInvert={() => {
               ws.setSelection((curr) => invertEditorSelection(curr, surfaceWidth, surfaceHeight))
@@ -3871,12 +3991,21 @@ export default function App() {
           onTogglePixelGrid={(showPixelGrid) =>
             ws.setPrefs((curr) => patchWorkspaceProfileInPrefs(curr, ws.activeProfileId, { showPixelGrid }))
           }
+          pixelSnap={ws.prefs.pixelSnap}
+          onTogglePixelSnap={(pixelSnap) =>
+            ws.setPrefs((curr) => patchWorkspaceProfileInPrefs(curr, ws.activeProfileId, { pixelSnap }))
+          }
           gridThreshold={ws.prefs.gridThreshold}
           onChangeGridThreshold={(gridThreshold) =>
             ws.setPrefs((curr) => patchWorkspaceProfileInPrefs(curr, ws.activeProfileId, { gridThreshold }))
           }
           perspectiveGuides={ws.perspectiveGuides}
           setPerspectiveGuides={ws.setPerspectiveGuides}
+          onEditPerspectiveGuides={() => {
+            ws.setGuidesDialogOpen(false)
+            ws.setPerspectiveGuides((prev) => ({ ...prev, enabled: true }))
+            ws.setEditingPerspectiveGuides(true)
+          }}
           presetsDialogOpen={ws.presetsDialogOpen}
           setPresetsDialogOpen={ws.setPresetsDialogOpen}
           projectPropsOpen={ws.projectPropsOpen}

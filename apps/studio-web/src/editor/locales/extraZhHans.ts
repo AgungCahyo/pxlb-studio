@@ -442,7 +442,7 @@ export const EXTRA_ZH_HANS: Record<ExtraMessageId, string> = {
   'guides.title': '参考线与网格',
   'guides.dialogAria': '参考线与网格设置',
   'guides.tab.lines': '参考线',
-  'guides.tab.grids': '自定义与等距网格',
+  'guides.tab.grids': '网格与参考线',
   'guides.tab.perspective': '透视',
   'guides.snap': '移动和形状工具吸附参考线',
   'guides.addAt': '在 px 处添加参考线',

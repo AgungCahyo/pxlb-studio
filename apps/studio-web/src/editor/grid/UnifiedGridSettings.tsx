@@ -10,17 +10,33 @@ import {
   type TriangleOrientation,
 } from '@pxlb/document'
 import { StudioColorField } from '../components/StudioColorField'
+import { Icon } from '../icons'
 import { NumericInput } from '../input/NumericInput'
 import { useStudioText } from '../localeContext'
+import type { PerspectiveGuideMode, PerspectiveGuideOptions } from '../render'
 import { switchGridType } from './gridConfig'
+import {
+  createPerspectivePreset,
+  movePerspectiveHorizon,
+  movePerspectiveVanishingPoint,
+  normalizePerspectiveGuides,
+  resolvePerspectiveMode,
+} from './perspectiveGuides'
 
 export interface UnifiedGridSettingsProps {
   readonly config: GridConfig
   readonly onChange: (next: GridConfig) => void
+  readonly docWidth?: number | undefined
+  readonly docHeight?: number | undefined
   readonly showPixelGrid?: boolean | undefined
   readonly onTogglePixelGrid?: ((val: boolean) => void) | undefined
+  readonly pixelSnap?: boolean | undefined
+  readonly onTogglePixelSnap?: ((val: boolean) => void) | undefined
   readonly gridThreshold?: number | undefined
   readonly onChangeGridThreshold?: ((val: number) => void) | undefined
+  readonly perspectiveGuides?: PerspectiveGuideOptions | undefined
+  readonly onUpdatePerspectiveGuides?: ((next: PerspectiveGuideOptions) => void) | undefined
+  readonly onEditPerspectiveGuides?: (() => void) | undefined
   readonly onReset?: (() => void) | undefined
 }
 
@@ -57,10 +73,17 @@ const SNAP_TARGET_LABEL_KEYS: Readonly<Record<GridSnapTarget,
 export function UnifiedGridSettings({
   config,
   onChange,
+  docWidth = 64,
+  docHeight = 64,
   showPixelGrid,
   onTogglePixelGrid,
+  pixelSnap,
+  onTogglePixelSnap,
   gridThreshold,
   onChangeGridThreshold,
+  perspectiveGuides,
+  onUpdatePerspectiveGuides,
+  onEditPerspectiveGuides,
   onReset,
 }: UnifiedGridSettingsProps) {
   const t = useStudioText()
@@ -77,39 +100,58 @@ export function UnifiedGridSettings({
         ? t('grid.hexSize')
         : t('grid.cellSize')
 
-  const showAdvancedSection =
-    caps.supportsHexOrientation ||
-    caps.supportsTriangleOrientation ||
-    caps.supportsIsoRatio ||
-    caps.supportsIsoGuides ||
-    caps.supportsRotation ||
-    caps.availableSnapTargets.length > 1 ||
-    config.snapEnabled ||
-    (gridThreshold !== undefined && onChangeGridThreshold !== undefined)
+  const showPixelGridCard =
+    (showPixelGrid !== undefined && onTogglePixelGrid !== undefined) ||
+    (pixelSnap !== undefined && onTogglePixelSnap !== undefined)
+
+  const currentPerspectiveMode: PerspectiveGuideMode = perspectiveGuides
+    ? resolvePerspectiveMode(perspectiveGuides)
+    : '1-point'
+
+  const updatePerspective = (next: PerspectiveGuideOptions) => {
+    onUpdatePerspectiveGuides?.(normalizePerspectiveGuides(next, docWidth, docHeight))
+  }
 
   return (
     <div className="settings-group grid-settings-compact" data-testid="unified-grid-settings">
-      {/* Grid */}
-      <section className="studio-section grid-section">
-        <header className="studio-section-head">
-          <span className="studio-section-title">{t('grid.section.grid')}</span>
-        </header>
+      {/* Pixel Grid */}
+      {showPixelGridCard ? (
+        <section className="studio-section grid-section" data-testid="grid-pixel-card">
+          <header className="studio-section-head">
+            <span className="studio-section-title">{t('grid.section.pixelGrid')}</span>
+          </header>
+          <div className="grid-toggle-row">
+            {showPixelGrid !== undefined && onTogglePixelGrid ? (
+              <label className="check-row">
+                <input
+                  type="checkbox"
+                  data-testid="grid-pixel-toggle"
+                  checked={showPixelGrid}
+                  onChange={(e) => onTogglePixelGrid(e.target.checked)}
+                />
+                <span>{t('grid.pixelGrid')}</span>
+              </label>
+            ) : null}
+            {pixelSnap !== undefined && onTogglePixelSnap ? (
+              <label className="check-row">
+                <input
+                  type="checkbox"
+                  data-testid="grid-pixel-snap-toggle"
+                  checked={pixelSnap}
+                  onChange={(e) => onTogglePixelSnap(e.target.checked)}
+                />
+                <span>{t('grid.pixelSnap')}</span>
+              </label>
+            ) : null}
+          </div>
+        </section>
+      ) : null}
 
-        <label className="select-row">
-          <span>{t('grid.type')}</span>
-          <select
-            aria-label={t('grid.type')}
-            data-testid="grid-type-select"
-            value={config.type}
-            onChange={(e) => onChange(switchGridType(config, e.target.value as GridType))}
-          >
-            {GRID_TYPES.map((gridType) => (
-              <option key={gridType} value={gridType}>
-                {t(GRID_TYPE_LABEL_KEYS[gridType])}
-              </option>
-            ))}
-          </select>
-        </label>
+      {/* Geometric Grid */}
+      <section className="studio-section grid-section" data-testid="grid-geometric-card">
+        <header className="studio-section-head">
+          <span className="studio-section-title">{t('grid.section.geometricGrid')}</span>
+        </header>
 
         <div className="grid-toggle-row">
           <label className="check-row">
@@ -132,24 +174,21 @@ export function UnifiedGridSettings({
           </label>
         </div>
 
-        {showPixelGrid !== undefined && onTogglePixelGrid ? (
-          <label className="check-row">
-            <input
-              type="checkbox"
-              data-testid="grid-pixel-toggle"
-              checked={showPixelGrid}
-              onChange={(e) => onTogglePixelGrid(e.target.checked)}
-            />
-            <span>{t('grid.pixelGrid')}</span>
-          </label>
-        ) : null}
-      </section>
-
-      {/* Grid Properties */}
-      <section className="studio-section grid-section">
-        <header className="studio-section-head">
-          <span className="studio-section-title">{t('grid.section.properties')}</span>
-        </header>
+        <label className="select-row">
+          <span>{t('grid.type')}</span>
+          <select
+            aria-label={t('grid.type')}
+            data-testid="grid-type-select"
+            value={config.type}
+            onChange={(e) => onChange(switchGridType(config, e.target.value as GridType))}
+          >
+            {GRID_TYPES.map((gridType) => (
+              <option key={gridType} value={gridType}>
+                {t(GRID_TYPE_LABEL_KEYS[gridType])}
+              </option>
+            ))}
+          </select>
+        </label>
 
         {caps.supportsCellWidth ? (
           caps.supportsCellHeight ? (
@@ -187,9 +226,7 @@ export function UnifiedGridSettings({
               />
             </div>
           )
-        ) : null}
-
-        {caps.supportsSpacing ? (
+        ) : caps.supportsSpacing ? (
           <div className="select-row">
             <span>{t('grid.spacing')}</span>
             <div className="layer-props-pair grid-pair-row">
@@ -229,109 +266,123 @@ export function UnifiedGridSettings({
           </div>
         ) : null}
 
-        {caps.supportsOrigin ? (
-          <div className="select-row">
-            <span>{t('grid.origin')}</span>
-            <div className="layer-props-pair grid-pair-row">
-              <NumericInput
-                min={-4096}
-                max={4096}
-                value={config.originX}
-                aria-label={`${t('grid.origin')} X`}
-                data-testid="grid-origin-x"
-                onCommit={(originX) => update({ originX })}
-              />
-              <NumericInput
-                min={-4096}
-                max={4096}
-                value={config.originY}
-                aria-label={`${t('grid.origin')} Y`}
-                data-testid="grid-origin-y"
-                onCommit={(originY) => update({ originY })}
-              />
-            </div>
-          </div>
-        ) : null}
-
-        {caps.supportsOffset ? (
-          <div className="select-row">
-            <span>{t('grid.offset')}</span>
-            <div className="layer-props-pair grid-pair-row">
-              <NumericInput
-                min={-2048}
-                max={2048}
-                value={config.offsetX}
-                aria-label={`${t('grid.offset')} X`}
-                data-testid="grid-offset-x"
-                onCommit={(offsetX) => update({ offsetX })}
-              />
-              <NumericInput
-                min={-2048}
-                max={2048}
-                value={config.offsetY}
-                aria-label={`${t('grid.offset')} Y`}
-                data-testid="grid-offset-y"
-                onCommit={(offsetY) => update({ offsetY })}
-              />
-            </div>
-          </div>
-        ) : null}
-      </section>
-
-      {/* Appearance */}
-      <section className="studio-section grid-section">
-        <header className="studio-section-head">
-          <span className="studio-section-title">{t('grid.section.appearance')}</span>
-        </header>
-
-        <div className="select-row">
-          <span>{t('grid.color')}</span>
-          <StudioColorField
-            label={t('grid.color')}
-            value={config.color}
-            testId="grid-color-field"
-            onChange={(color) => update({ color })}
-          />
-        </div>
-
-        <label className="select-row">
-          <span>{t('grid.opacity')}</span>
-          <div className="grid-range-row">
-            <input
-              type="range"
-              min={5}
-              max={100}
-              value={config.opacity}
-              aria-label={t('grid.opacity')}
-              data-testid="grid-opacity-slider"
-              onChange={(e) => update({ opacity: Number(e.target.value) })}
-            />
-            <span className="tabular grid-range-value">{config.opacity}%</span>
-          </div>
-        </label>
-
-        {config.type !== 'dot' ? (
-          <div className="select-row">
-            <span>{t('grid.thickness')}</span>
-            <NumericInput
-              min={0.5}
-              max={6}
-              integer={false}
-              step={0.5}
-              value={config.lineThickness}
-              aria-label={t('grid.thickness')}
-              data-testid="grid-thickness-input"
-              onCommit={(lineThickness) => update({ lineThickness })}
-            />
-          </div>
-        ) : null}
-      </section>
-
-      {/* Advanced */}
-      {showAdvancedSection ? (
         <details className="studio-section grid-advanced-disclosure" data-testid="grid-advanced-details">
-          <summary className="grid-advanced-summary">{t('grid.section.advanced')}</summary>
+          <summary className="grid-advanced-summary">{t('grid.moreOptions')}</summary>
           <div className="grid-advanced-body">
+            {caps.supportsCellWidth && caps.supportsSpacing ? (
+              <div className="select-row">
+                <span>{t('grid.spacing')}</span>
+                <div className="layer-props-pair grid-pair-row">
+                  <NumericInput
+                    min={0}
+                    max={256}
+                    value={config.spacingX}
+                    aria-label={`${t('grid.spacing')} X`}
+                    data-testid="grid-spacing-x"
+                    onCommit={(spacingX) => update({ spacingX })}
+                  />
+                  <NumericInput
+                    min={0}
+                    max={256}
+                    value={config.spacingY}
+                    aria-label={`${t('grid.spacing')} Y`}
+                    data-testid="grid-spacing-y"
+                    onCommit={(spacingY) => update({ spacingY })}
+                  />
+                </div>
+              </div>
+            ) : null}
+
+            {caps.supportsOrigin ? (
+              <div className="select-row">
+                <span>{t('grid.origin')}</span>
+                <div className="layer-props-pair grid-pair-row">
+                  <NumericInput
+                    min={-4096}
+                    max={4096}
+                    value={config.originX}
+                    aria-label={`${t('grid.origin')} X`}
+                    data-testid="grid-origin-x"
+                    onCommit={(originX) => update({ originX })}
+                  />
+                  <NumericInput
+                    min={-4096}
+                    max={4096}
+                    value={config.originY}
+                    aria-label={`${t('grid.origin')} Y`}
+                    data-testid="grid-origin-y"
+                    onCommit={(originY) => update({ originY })}
+                  />
+                </div>
+              </div>
+            ) : null}
+
+            {caps.supportsOffset ? (
+              <div className="select-row">
+                <span>{t('grid.offset')}</span>
+                <div className="layer-props-pair grid-pair-row">
+                  <NumericInput
+                    min={-2048}
+                    max={2048}
+                    value={config.offsetX}
+                    aria-label={`${t('grid.offset')} X`}
+                    data-testid="grid-offset-x"
+                    onCommit={(offsetX) => update({ offsetX })}
+                  />
+                  <NumericInput
+                    min={-2048}
+                    max={2048}
+                    value={config.offsetY}
+                    aria-label={`${t('grid.offset')} Y`}
+                    data-testid="grid-offset-y"
+                    onCommit={(offsetY) => update({ offsetY })}
+                  />
+                </div>
+              </div>
+            ) : null}
+
+            <div className="select-row">
+              <span>{t('grid.color')}</span>
+              <StudioColorField
+                label={t('grid.color')}
+                value={config.color}
+                testId="grid-color-field"
+                onChange={(color) => update({ color })}
+              />
+            </div>
+
+            <label className="select-row">
+              <span>{t('grid.opacity')}</span>
+              <div className="grid-range-row">
+                <input
+                  type="range"
+                  min={5}
+                  max={100}
+                  value={config.opacity}
+                  aria-label={t('grid.opacity')}
+                  data-testid="grid-opacity-slider"
+                  onChange={(e) => update({ opacity: Number(e.target.value) })}
+                />
+                <span className="tabular grid-range-value">{config.opacity}%</span>
+              </div>
+            </label>
+
+            {config.type !== 'dot' ? (
+              <div className="select-row">
+                <span>{t('grid.thickness')}</span>
+                <NumericInput
+                  min={0.5}
+                  max={6}
+                  integer={false}
+                  step={0.5}
+                  value={config.lineThickness}
+                  aria-label={t('grid.thickness')}
+                  data-testid="grid-thickness-input"
+                  onCommit={(lineThickness) => update({ lineThickness })}
+                />
+              </div>
+            ) : null}
+
             {caps.supportsHexOrientation ? (
               <label className="select-row">
                 <span>{t('grid.orientation')}</span>
@@ -488,6 +539,226 @@ export function UnifiedGridSettings({
             </div>
           </div>
         </details>
+      </section>
+
+      {/* Perspective Guides */}
+      {perspectiveGuides && onUpdatePerspectiveGuides ? (
+        <section className="studio-section grid-section" data-testid="grid-perspective-card">
+          <header className="studio-section-head">
+            <span className="studio-section-title">{t('grid.section.perspectiveGuides')}</span>
+          </header>
+
+          <div className="grid-toggle-row">
+            <label className="check-row">
+              <input
+                type="checkbox"
+                data-testid="perspective-enabled-toggle"
+                checked={perspectiveGuides.enabled}
+                onChange={(e) => updatePerspective({ ...perspectiveGuides, enabled: e.target.checked })}
+              />
+              <span>{t('grid.perspective.enabled')}</span>
+            </label>
+          </div>
+
+          <label className="select-row">
+            <span>{t('grid.perspective.type')}</span>
+            <select
+              aria-label={t('grid.perspective.type')}
+              data-testid="perspective-type-select"
+              value={currentPerspectiveMode}
+              onChange={(e) => {
+                const nextMode = e.target.value as PerspectiveGuideMode
+                onUpdatePerspectiveGuides(
+                  createPerspectivePreset(nextMode, docWidth, docHeight, perspectiveGuides),
+                )
+              }}
+            >
+              <option value="1-point">{t('grid.perspective.1point')}</option>
+              <option value="2-point">{t('grid.perspective.2point')}</option>
+              <option value="3-point">{t('grid.perspective.3point')}</option>
+              <option value="custom">{t('grid.perspective.custom')}</option>
+            </select>
+          </label>
+
+          {onEditPerspectiveGuides ? (
+            <div className="grid-reset-row">
+              <button
+                type="button"
+                className="button full-width-btn"
+                data-testid="perspective-edit-btn"
+                onClick={onEditPerspectiveGuides}
+              >
+                {t('grid.perspective.editGuides')}
+              </button>
+            </div>
+          ) : null}
+
+          <details
+            className="studio-section grid-advanced-disclosure"
+            data-testid="perspective-advanced-details"
+          >
+            <summary className="grid-advanced-summary">{t('grid.moreOptions')}</summary>
+            <div className="grid-advanced-body">
+              <div className="grid-toggle-row">
+                <label className="check-row">
+                  <input
+                    type="checkbox"
+                    data-testid="perspective-snap-toggle"
+                    checked={Boolean(perspectiveGuides.snapEnabled)}
+                    onChange={(e) =>
+                      updatePerspective({ ...perspectiveGuides, snapEnabled: e.target.checked })
+                    }
+                  />
+                  <span>{t('grid.perspective.snap')}</span>
+                </label>
+                <label className="check-row">
+                  <input
+                    type="checkbox"
+                    data-testid="perspective-horizon-toggle"
+                    checked={perspectiveGuides.showHorizon !== false}
+                    onChange={(e) =>
+                      updatePerspective({ ...perspectiveGuides, showHorizon: e.target.checked })
+                    }
+                  />
+                  <span>{t('grid.perspective.showHorizon')}</span>
+                </label>
+              </div>
+
+              <div className="select-row">
+                <span>{t('grid.perspective.horizonY')}</span>
+                <NumericInput
+                  min={-docHeight * 2}
+                  max={docHeight * 3}
+                  integer={false}
+                  step={1}
+                  value={perspectiveGuides.horizonY ?? Math.round(docHeight / 2)}
+                  aria-label={t('grid.perspective.horizonY')}
+                  data-testid="perspective-horizon-y"
+                  onCommit={(horizonY) =>
+                    onUpdatePerspectiveGuides(
+                      movePerspectiveHorizon(perspectiveGuides, horizonY, docHeight),
+                    )
+                  }
+                />
+              </div>
+
+              <label className="select-row">
+                <span>{t('canvasTools.extra.rayCountVal', { count: perspectiveGuides.lineCount })}</span>
+                <div className="grid-range-row">
+                  <input
+                    type="range"
+                    min={4}
+                    max={36}
+                    value={perspectiveGuides.lineCount}
+                    aria-label={t('canvasTools.extra.rayCountVal', {
+                      count: perspectiveGuides.lineCount,
+                    })}
+                    data-testid="perspective-ray-count"
+                    onChange={(e) =>
+                      updatePerspective({ ...perspectiveGuides, lineCount: Number(e.target.value) })
+                    }
+                  />
+                  <span className="tabular grid-range-value">{perspectiveGuides.lineCount}</span>
+                </div>
+              </label>
+
+              <div className="select-row">
+                <span>{t('grid.color')}</span>
+                <StudioColorField
+                  label={t('grid.color')}
+                  value={perspectiveGuides.color}
+                  testId="perspective-color-field"
+                  onChange={(color) => updatePerspective({ ...perspectiveGuides, color })}
+                />
+              </div>
+
+              <div className="guides-list">
+                {perspectiveGuides.points.map((pt, idx) => (
+                  <div key={pt.id} className="guide-row">
+                    <span>{t('guides.pointLabel', { n: idx + 1 })}</span>
+                    <div className="layer-props-pair grid-pair-row">
+                      <NumericInput
+                        integer={false}
+                        aria-label={t('canvasTools.extra.perspPtXAria', { n: idx + 1 })}
+                        value={pt.x}
+                        onCommit={(x) =>
+                          onUpdatePerspectiveGuides(
+                            movePerspectiveVanishingPoint(
+                              perspectiveGuides,
+                              pt.id,
+                              x,
+                              pt.y,
+                              docWidth,
+                              docHeight,
+                            ),
+                          )
+                        }
+                      />
+                      <NumericInput
+                        integer={false}
+                        aria-label={t('canvasTools.extra.perspPtYAria', { n: idx + 1 })}
+                        value={pt.y}
+                        onCommit={(y) =>
+                          onUpdatePerspectiveGuides(
+                            movePerspectiveVanishingPoint(
+                              perspectiveGuides,
+                              pt.id,
+                              pt.x,
+                              y,
+                              docWidth,
+                              docHeight,
+                            ),
+                          )
+                        }
+                      />
+                    </div>
+                    {perspectiveGuides.points.length > 1 ? (
+                      <button
+                        type="button"
+                        className="mini-button"
+                        title={t('common.delete')}
+                        aria-label={t('common.delete')}
+                        onClick={() =>
+                          updatePerspective({
+                            ...perspectiveGuides,
+                            mode: 'custom',
+                            points: perspectiveGuides.points.filter((p) => p.id !== pt.id),
+                          })
+                        }
+                      >
+                        <Icon name="trash" />
+                      </button>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+
+              {perspectiveGuides.points.length < 3 ? (
+                <button
+                  type="button"
+                  className="button full-width-btn"
+                  onClick={() =>
+                    updatePerspective({
+                      ...perspectiveGuides,
+                      enabled: true,
+                      mode: 'custom',
+                      points: [
+                        ...perspectiveGuides.points,
+                        {
+                          id: `vp-${Date.now()}`,
+                          x: Math.round(docWidth / 2),
+                          y: perspectiveGuides.horizonY ?? Math.round(docHeight / 2),
+                        },
+                      ],
+                    })
+                  }
+                >
+                  {t('guides.addPoint')}
+                </button>
+              ) : null}
+            </div>
+          </details>
+        </section>
       ) : null}
     </div>
   )

@@ -1,8 +1,8 @@
 import { expect, test } from '@playwright/test'
-import { clickPixel, expectPixel, openEditor } from './helpers'
+import { clickPixel, expectPixel, openEditor, readPixel } from './helpers'
 
 test.describe('Unified Grid System E2E', () => {
-  test('switches grid types contextually, enforces defaults, and preserves classic drawing on desktop', async ({
+  test('switches grid types contextually, toggles pixel snap & perspective edit handles, and preserves classic drawing on desktop', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 720 })
@@ -12,27 +12,38 @@ test.describe('Unified Grid System E2E', () => {
     await clickPixel(page, 2, 2)
     await expectPixel(page, 2, 2, [0, 0, 0, 255])
 
-    // Open Guides & Grids -> Grids tab
+    // Open Guides & Grids -> opens directly to Grid & Guides tab by default
     await page.getByTestId('additional-tools').click()
     await page.getByRole('button', { name: 'Guides & Grids' }).click()
     const dialog = page.getByTestId('guides-grids-dialog')
     await expect(dialog).toBeVisible()
-    await dialog.getByRole('tab', { name: 'Grids' }).click()
 
     const settings = page.getByTestId('unified-grid-settings')
     await expect(settings).toBeVisible()
 
-    // Defaults: Square, hidden, snap off, advanced collapsed
+    // Pixel Grid card: both toggles exist and Pixel Snap defaults to off
+    await expect(page.getByTestId('grid-pixel-card')).toBeVisible()
+    await expect(page.getByTestId('grid-pixel-snap-toggle')).not.toBeChecked()
+    await page.getByTestId('grid-pixel-toggle').click()
+    await page.getByTestId('grid-pixel-snap-toggle').check()
+    await expect(page.getByTestId('grid-pixel-snap-toggle')).toBeChecked()
+    await page.getByTestId('grid-pixel-snap-toggle').uncheck()
+
+    // Geometric Grid defaults: Square, hidden, snap off, More Options collapsed
+    await expect(page.getByTestId('grid-geometric-card')).toBeVisible()
     await expect(page.getByTestId('grid-type-select')).toHaveValue('square')
     await expect(page.getByTestId('grid-visible-toggle')).not.toBeChecked()
     await expect(page.getByTestId('grid-snap-toggle')).not.toBeChecked()
     await expect(page.getByTestId('grid-advanced-details')).not.toHaveAttribute('open', '')
 
-    // Square exposes WxH + spacing + origin + offset + thickness, but hides dotSize
+    // Square exposes WxH, hides dotSize; More Options holds spacing & thickness
     await expect(page.getByTestId('grid-cell-width')).toBeVisible()
     await expect(page.getByTestId('grid-cell-height')).toBeVisible()
-    await expect(page.getByTestId('grid-spacing-x')).toBeVisible()
     await expect(page.getByTestId('grid-dot-size')).toHaveCount(0)
+
+    // Expand More Options for Geometric Grid
+    await page.getByTestId('grid-advanced-details').locator('summary').click()
+    await expect(page.getByTestId('grid-spacing-x')).toBeVisible()
     await expect(page.getByTestId('grid-thickness-input')).toBeVisible()
 
     // Isometric hides cellHeight & spacing, shows tileWidth + advanced iso ratio/guides
@@ -40,7 +51,6 @@ test.describe('Unified Grid System E2E', () => {
     await expect(page.getByTestId('grid-cell-width')).toBeVisible()
     await expect(page.getByTestId('grid-cell-height')).toHaveCount(0)
     await expect(page.getByTestId('grid-spacing-x')).toHaveCount(0)
-    await page.getByTestId('grid-advanced-details').locator('summary').click()
     await expect(page.getByTestId('grid-iso-ratio-2to1')).toBeVisible()
     await expect(page.getByTestId('grid-iso-guides-toggle')).toBeVisible()
 
@@ -72,9 +82,52 @@ test.describe('Unified Grid System E2E', () => {
     await expect(page.getByTestId('grid-type-select')).toHaveValue('square')
     await expect(page.getByTestId('grid-visible-toggle')).not.toBeChecked()
     await expect(page.getByTestId('grid-snap-toggle')).not.toBeChecked()
+
+    // Perspective Guides card -> switch to 2-Point and enter Edit Guides mode
+    await expect(page.getByTestId('grid-perspective-card')).toBeVisible()
+    await page.getByTestId('perspective-type-select').selectOption('2-point')
+    await page.getByTestId('perspective-edit-btn').click()
+
+    await expect(dialog).toHaveCount(0)
+    await expect(page.getByTestId('perspective-edit-bar')).toBeVisible()
+    await expect(page.getByTestId('perspective-vp-handle-0')).toBeVisible()
+    await expect(page.getByTestId('perspective-vp-handle-1')).toBeVisible()
+    const horizonHandle = page.getByTestId('perspective-horizon-handle')
+    await expect(horizonHandle).toBeVisible()
+
+    // Drag horizon handle; verify it moves and canvas does not receive stray brush pixels
+    const hBox = await horizonHandle.boundingBox()
+    expect(hBox).not.toBeNull()
+    await page.mouse.move(hBox!.x + hBox!.width / 2, hBox!.y + hBox!.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(hBox!.x + hBox!.width / 2, hBox!.y + hBox!.height / 2 + 24, { steps: 6 })
+    await page.mouse.up()
+    const afterHBox = await horizonHandle.boundingBox()
+    expect(afterHBox).not.toBeNull()
+    expect(afterHBox!.y).toBeGreaterThan(hBox!.y + 5)
+
+    // Allow React canvas redraw effect to flush, then verify clicking on canvas while editing guides does not paint pixels
+    await page.waitForTimeout(100)
+    const afterDragPixel = await readPixel(page, 5, 5)
+    await clickPixel(page, 5, 5)
+    await page.waitForTimeout(50)
+    const afterClickPixel = await readPixel(page, 5, 5)
+    expect(afterClickPixel).toEqual(afterDragPixel)
+    expect(afterClickPixel).not.toEqual([0, 0, 0, 255])
+
+    // Preset switching in floating edit bar
+    await page.getByTestId('perspective-preset-1-point').click()
+    await expect(page.getByTestId('perspective-vp-handle-0')).toBeVisible()
+    await expect(page.getByTestId('perspective-vp-handle-1')).toHaveCount(0)
+
+    // Exit Edit Guides mode with Done
+    await page.getByTestId('perspective-edit-done').click()
+    await expect(page.getByTestId('perspective-edit-bar')).toHaveCount(0)
   })
 
-  test('adapts Grid Settings cleanly on mobile viewport without overflow', async ({ page }) => {
+  test('adapts Grid Settings and Perspective Edit bar cleanly on mobile viewport without overflow', async ({
+    page,
+  }) => {
     await page.setViewportSize({ width: 390, height: 844 })
     await openEditor(page)
 
@@ -82,11 +135,11 @@ test.describe('Unified Grid System E2E', () => {
     await page.getByRole('button', { name: 'Guides & Grids' }).click()
     const dialog = page.getByTestId('guides-grids-dialog')
     await expect(dialog).toBeVisible()
-    await dialog.getByRole('tab', { name: 'Grids' }).click()
 
     const settings = page.getByTestId('unified-grid-settings')
     await expect(settings).toBeVisible()
     await page.getByTestId('grid-advanced-details').locator('summary').click()
+    await page.getByTestId('perspective-advanced-details').locator('summary').click()
 
     const overflow = await page.evaluate(() => {
       const box = document.querySelector<HTMLElement>('[data-testid="unified-grid-settings"]')!
@@ -98,5 +151,11 @@ test.describe('Unified Grid System E2E', () => {
     })
     expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth + 1)
     expect(overflow.docOverflow).toBeLessThanOrEqual(1)
+
+    // Verify Edit Guides opens floating bar and Escape exits cleanly on mobile
+    await page.getByTestId('perspective-edit-btn').click()
+    await expect(page.getByTestId('perspective-edit-bar')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByTestId('perspective-edit-bar')).toHaveCount(0)
   })
 })

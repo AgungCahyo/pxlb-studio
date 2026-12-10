@@ -6,8 +6,10 @@ import {
   normalizeGridConfig,
   type ArtworkStats,
   type EffectPreset,
+  type PixelColorMode,
   type ProjectDocument,
 } from '@pxlb/document'
+import type { PixelClipboard, PixelClipboardOffCanvasPixel, Point } from './model'
 import {
   deserializeVolumetricProjectData,
   serializeVolumetricProjectData,
@@ -772,28 +774,71 @@ export function savePaletteGridState(state: PaletteGridState | null): void {
 const CLIPBOARD_KEY = 'pxlb.studio.clipboard.v1'
 
 export interface PersistedPixelClipboard {
+  readonly version?: number
   readonly width: number
   readonly height: number
   readonly originX: number
   readonly originY: number
-  readonly rgbaBase64: string
+  readonly colorMode?: PixelColorMode
+  readonly paletteId?: string
+  readonly indicesBase64?: string
+  readonly maskBase64?: string
+  readonly rgbaBase64?: string
+  readonly offCanvasPixels?: readonly PixelClipboardOffCanvasPixel[]
+  readonly offCanvasCoords?: readonly Point[]
   readonly updatedAt: string
 }
 
 export function savePersistedClipboard(
-  width: number,
-  height: number,
-  originX: number,
-  originY: number,
-  rgba: Uint8Array | Uint8ClampedArray,
+  clipOrWidth: PixelClipboard | number,
+  height?: number,
+  originX?: number,
+  originY?: number,
+  rgba?: Uint8Array | Uint8ClampedArray,
 ): StorageWriteResult {
   try {
+    const clip: PixelClipboard =
+      typeof clipOrWidth === 'number'
+        ? {
+            width: clipOrWidth,
+            height: height ?? 0,
+            originX: originX ?? 0,
+            originY: originY ?? 0,
+            indices: new Uint8Array(Math.max(0, clipOrWidth) * Math.max(0, height ?? 0)),
+            ...(rgba !== undefined
+              ? { rgbaData: rgba instanceof Uint8ClampedArray ? rgba : new Uint8ClampedArray(rgba) }
+              : {}),
+          }
+        : clipOrWidth
+    if (
+      !Number.isInteger(clip.width) ||
+      !Number.isInteger(clip.height) ||
+      clip.width <= 0 ||
+      clip.height <= 0
+    ) {
+      return { ok: false, quotaExceeded: false, error: 'Invalid clipboard dimensions' }
+    }
+    const rgbaSource =
+      clip.rgbaData !== undefined
+        ? new Uint8Array(clip.rgbaData.buffer, clip.rgbaData.byteOffset, clip.rgbaData.byteLength)
+        : undefined
     const payload: PersistedPixelClipboard = {
-      width,
-      height,
-      originX,
-      originY,
-      rgbaBase64: uint8ToBase64(rgba instanceof Uint8Array ? rgba : new Uint8Array(rgba)),
+      version: 2,
+      width: clip.width,
+      height: clip.height,
+      originX: clip.originX ?? 0,
+      originY: clip.originY ?? 0,
+      ...(clip.colorMode !== undefined ? { colorMode: clip.colorMode } : {}),
+      ...(clip.paletteId !== undefined ? { paletteId: clip.paletteId } : {}),
+      indicesBase64: uint8ToBase64(clip.indices),
+      ...(clip.mask !== undefined ? { maskBase64: uint8ToBase64(clip.mask) } : {}),
+      ...(rgbaSource !== undefined ? { rgbaBase64: uint8ToBase64(rgbaSource) } : {}),
+      ...(clip.offCanvasPixels !== undefined && clip.offCanvasPixels.length > 0
+        ? { offCanvasPixels: clip.offCanvasPixels }
+        : {}),
+      ...(clip.offCanvasCoords !== undefined && clip.offCanvasCoords.length > 0
+        ? { offCanvasCoords: clip.offCanvasCoords }
+        : {}),
       updatedAt: new Date().toISOString(),
     }
     window.localStorage.setItem(CLIPBOARD_KEY, JSON.stringify(payload))
@@ -807,26 +852,85 @@ export function savePersistedClipboard(
   }
 }
 
-export function loadPersistedClipboard(): {
-  readonly width: number
-  readonly height: number
-  readonly originX: number
-  readonly originY: number
-  readonly rgba: Uint8ClampedArray
-} | null {
+export function loadPersistedClipboard(): (PixelClipboard & { readonly rgba?: Uint8ClampedArray }) | null {
   try {
     const raw = window.localStorage.getItem(CLIPBOARD_KEY)
     if (!raw) return null
-    const parsed = JSON.parse(raw) as PersistedPixelClipboard
-    if (!parsed.rgbaBase64 || parsed.width <= 0 || parsed.height <= 0) return null
-    const bytes = base64ToUint8(parsed.rgbaBase64)
-    if (bytes.length !== parsed.width * parsed.height * 4) return null
+    const parsed = JSON.parse(raw) as Partial<PersistedPixelClipboard> | null
+    if (parsed === null || typeof parsed !== 'object') return null
+    const width = parsed.width
+    const height = parsed.height
+    if (
+      typeof width !== 'number' ||
+      typeof height !== 'number' ||
+      !Number.isInteger(width) ||
+      !Number.isInteger(height) ||
+      width <= 0 ||
+      height <= 0 ||
+      width > 4096 ||
+      height > 4096
+    ) {
+      return null
+    }
+    const cellCount = width * height
+    const rgbaData =
+      typeof parsed.rgbaBase64 === 'string' && parsed.rgbaBase64.length > 0
+        ? new Uint8ClampedArray(base64ToUint8(parsed.rgbaBase64))
+        : undefined
+    if (rgbaData !== undefined && rgbaData.length !== cellCount * 4) return null
+
+    const indices =
+      typeof parsed.indicesBase64 === 'string' && parsed.indicesBase64.length > 0
+        ? base64ToUint8(parsed.indicesBase64)
+        : new Uint8Array(cellCount)
+    if (indices.length !== cellCount) return null
+    if (rgbaData === undefined && typeof parsed.indicesBase64 !== 'string') return null
+
+    let mask: Uint8Array | undefined
+    if (typeof parsed.maskBase64 === 'string' && parsed.maskBase64.length > 0) {
+      const decodedMask = base64ToUint8(parsed.maskBase64)
+      if (decodedMask.length !== cellCount) return null
+      mask = decodedMask
+    }
+
+    const offCanvasPixels = Array.isArray(parsed.offCanvasPixels)
+      ? parsed.offCanvasPixels.filter(
+          (p): p is PixelClipboardOffCanvasPixel =>
+            p !== null &&
+            typeof p === 'object' &&
+            Number.isFinite(p.dx) &&
+            Number.isFinite(p.dy) &&
+            Number.isFinite(p.paletteIndex) &&
+            Number.isFinite(p.r) &&
+            Number.isFinite(p.g) &&
+            Number.isFinite(p.b) &&
+            Number.isFinite(p.a),
+        )
+      : undefined
+    const offCanvasCoords = Array.isArray(parsed.offCanvasCoords)
+      ? parsed.offCanvasCoords.filter(
+          (p): p is Point =>
+            p !== null && typeof p === 'object' && Number.isFinite(p.x) && Number.isFinite(p.y),
+        )
+      : undefined
+
+    const colorMode: PixelColorMode | undefined =
+      parsed.colorMode === 'indexed8' || parsed.colorMode === 'rgba8' ? parsed.colorMode : undefined
+
     return {
-      width: parsed.width,
-      height: parsed.height,
-      originX: parsed.originX ?? 0,
-      originY: parsed.originY ?? 0,
-      rgba: new Uint8ClampedArray(bytes),
+      width,
+      height,
+      originX: typeof parsed.originX === 'number' && Number.isFinite(parsed.originX) ? parsed.originX : 0,
+      originY: typeof parsed.originY === 'number' && Number.isFinite(parsed.originY) ? parsed.originY : 0,
+      ...(colorMode !== undefined ? { colorMode } : {}),
+      ...(typeof parsed.paletteId === 'string' && parsed.paletteId.length > 0
+        ? { paletteId: parsed.paletteId }
+        : {}),
+      indices,
+      ...(rgbaData !== undefined ? { rgbaData, rgba: rgbaData } : {}),
+      ...(mask !== undefined ? { mask } : {}),
+      ...(offCanvasPixels !== undefined && offCanvasPixels.length > 0 ? { offCanvasPixels } : {}),
+      ...(offCanvasCoords !== undefined && offCanvasCoords.length > 0 ? { offCanvasCoords } : {}),
     }
   } catch {
     return null

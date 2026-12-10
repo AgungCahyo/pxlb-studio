@@ -442,7 +442,7 @@ export const EXTRA_PL: Record<ExtraMessageId, string> = {
   'guides.title': 'Prowadnice i siatki',
   'guides.dialogAria': 'Konfiguracja prowadnic i siatek',
   'guides.tab.lines': 'Linie prowadzące',
-  'guides.tab.grids': 'Siatki własne i izo',
+  'guides.tab.grids': 'Siatka i linie',
   'guides.tab.perspective': 'Perspektywa',
   'guides.snap': 'Przyciągaj Przesuwanie i Kształty do prowadnic',
   'guides.addAt': 'Dodaj prowadnicę na px',

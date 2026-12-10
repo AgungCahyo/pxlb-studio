@@ -75,6 +75,19 @@ import { updateTilemapGridDimensions, convertRasterLayerToTilemap } from '../til
 import { decodeImageFileToReferenceFrames } from '../referenceImport'
 import { applyRgbaOutlineToWorking, replaceRgbaColorInWorking } from '../utils/pixelOps'
 
+export function countLayerClipboardCelEntries(entries: readonly LayerClipboardEntry[]): number {
+  let count = 0
+  for (const entry of entries) {
+    if (entry.layer.kind !== 'group') {
+      count += 1
+    }
+    if (entry.children.length > 0) {
+      count += countLayerClipboardCelEntries(entry.children)
+    }
+  }
+  return count
+}
+
 export function replaceIndexedHexColorInWorking(
   doc: ProjectDocument,
   working: WorkingPixelBuffer,
@@ -678,7 +691,7 @@ export function useLayerController({
       !celMemoryWithinBudget(
         doc.canvas.width,
         doc.canvas.height,
-        celLayerCount(doc) + layerClipboard.length,
+        celLayerCount(doc) + countLayerClipboardCelEntries(layerClipboard),
         doc.frames.length,
       )
     ) {

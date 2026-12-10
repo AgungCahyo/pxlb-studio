@@ -442,7 +442,7 @@ export const EXTRA_JA: Record<ExtraMessageId, string> = {
   'guides.title': 'ガイド＆グリッド',
   'guides.dialogAria': 'ガイドとグリッドの設定',
   'guides.tab.lines': 'ガイド線',
-  'guides.tab.grids': 'カスタム＆アイソメ',
+  'guides.tab.grids': 'グリッド＆ガイド',
   'guides.tab.perspective': 'パース',
   'guides.snap': '移動と図形をガイドにスナップ',
   'guides.addAt': '指定pxにガイド追加',

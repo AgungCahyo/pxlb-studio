@@ -1,9 +1,11 @@
 import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react'
 import type {
+  FloatingPasteSession,
   LineCurveSession,
   LinePolylineSession,
   TransformSession,
 } from '../../config/workspaceDefaults'
+import type { PerspectiveGuideMode, PerspectiveGuideOptions } from '../../render'
 import { useStudioText } from '../../localeContext'
 import {
   selectionMaskToSvgPath,
@@ -93,6 +95,23 @@ export interface CanvasViewportOverlaysProps {
   readonly onUpdateTransformSession: (updater: (session: TransformSession) => TransformSession) => void
   readonly onCommitTransformSession: () => void
   readonly onCancelTransformSession: () => void
+  readonly floatingPasteSession?: FloatingPasteSession | null | undefined
+  readonly onStartFloatingPasteDrag?: ((
+    kind: TransformDragKind,
+    event: ReactPointerEvent<HTMLElement>,
+    session: FloatingPasteSession,
+  ) => void) | undefined
+  readonly onUpdateFloatingPasteSession?: ((
+    updater: (session: FloatingPasteSession) => FloatingPasteSession,
+  ) => void) | undefined
+  readonly onCommitFloatingPasteSession?: (() => void) | undefined
+  readonly onCancelFloatingPasteSession?: (() => void) | undefined
+  readonly editingPerspectiveGuides?: boolean | undefined
+  readonly perspectiveGuides?: PerspectiveGuideOptions | null | undefined
+  readonly onStartPerspectiveVpDrag?: ((pointId: string, event: ReactPointerEvent<HTMLElement>) => void) | undefined
+  readonly onStartPerspectiveHorizonDrag?: ((event: ReactPointerEvent<HTMLElement>) => void) | undefined
+  readonly onSelectPerspectivePreset?: ((mode: PerspectiveGuideMode) => void) | undefined
+  readonly onFinishPerspectiveEdit?: (() => void) | undefined
 }
 
 export function CanvasViewportOverlays({
@@ -121,6 +140,8 @@ export function CanvasViewportOverlays({
   showVolumetricReference = false,
   volumetricOnionSkinOpacity = DEFAULT_VOLUMETRIC_ONION_SKIN_OPACITY,
   showVolumetricAlignmentGuides = true,
+  editingPerspectiveGuides = false,
+  perspectiveGuides = null,
   onStartSymKnobDrag,
   onStartCurveHandleDrag,
   onCommitLineCurveSession,
@@ -132,6 +153,15 @@ export function CanvasViewportOverlays({
   onUpdateTransformSession,
   onCommitTransformSession,
   onCancelTransformSession,
+  floatingPasteSession = null,
+  onStartFloatingPasteDrag,
+  onUpdateFloatingPasteSession,
+  onCommitFloatingPasteSession,
+  onCancelFloatingPasteSession,
+  onStartPerspectiveVpDrag,
+  onStartPerspectiveHorizonDrag,
+  onSelectPerspectivePreset,
+  onFinishPerspectiveEdit,
 }: CanvasViewportOverlaysProps) {
   const t = useStudioText()
   const activeLightHaloColor = lightingToolOptions?.glowColor ?? activeColor
@@ -852,6 +882,306 @@ export function CanvasViewportOverlays({
             )
           })()
         : null}
+
+      {floatingPasteSession !== null
+        ? (() => {
+            const fp = floatingPasteSession
+            const rw = Math.max(1, fp.clipboard.width)
+            const rh = Math.max(1, fp.clipboard.height)
+            const cx = fp.destX + rw / 2
+            const cy = fp.destY + rh / 2
+            const hw = (rw * Math.abs(fp.scaleX)) / 2
+            const hh = (rh * Math.abs(fp.scaleY)) / 2
+            const rad = (fp.rotationDeg * Math.PI) / 180
+            const cos = Math.cos(rad)
+            const sin = Math.sin(rad)
+            const rotPt = (lx: number, ly: number): Point => ({
+              x: cx + lx * cos - ly * sin,
+              y: cy + lx * sin + ly * cos,
+            })
+            const corners = fp.perspectiveMode
+              ? fp.perspectiveCorners
+              : {
+                  tl: rotPt(-hw, -hh),
+                  tr: rotPt(hw, -hh),
+                  br: rotPt(hw, hh),
+                  bl: rotPt(-hw, hh),
+                }
+            const affineHandles: readonly [
+              'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w',
+              Point,
+            ][] = [
+              ['nw', rotPt(-hw, -hh)],
+              ['n', rotPt(0, -hh)],
+              ['ne', rotPt(hw, -hh)],
+              ['e', rotPt(hw, 0)],
+              ['se', rotPt(hw, hh)],
+              ['s', rotPt(0, hh)],
+              ['sw', rotPt(-hw, hh)],
+              ['w', rotPt(-hw, 0)],
+            ]
+            const rotHandlePt = rotPt(0, -hh - Math.max(2, 18 / Math.max(1, renderedZoom)))
+            const topMid = rotPt(0, -hh)
+            const minX = Math.min(corners.tl.x, corners.tr.x, corners.br.x, corners.bl.x)
+            const maxX = Math.max(corners.tl.x, corners.tr.x, corners.br.x, corners.bl.x)
+            const minY = Math.min(corners.tl.y, corners.tr.y, corners.br.y, corners.bl.y)
+            const maxY = Math.max(corners.tl.y, corners.tr.y, corners.br.y, corners.bl.y)
+
+            return (
+              <>
+                <svg
+                  className="transform-box-svg"
+                  viewBox={`0 0 ${width} ${height}`}
+                  data-testid="floating-paste-overlay"
+                  aria-hidden="true"
+                >
+                  <polygon
+                    className="transform-box-poly"
+                    points={`${corners.tl.x},${corners.tl.y} ${corners.tr.x},${corners.tr.y} ${corners.br.x},${corners.br.y} ${corners.bl.x},${corners.bl.y}`}
+                  />
+                  {fp.transformActive && !fp.perspectiveMode ? (
+                    <line
+                      className="transform-rotate-stem"
+                      x1={topMid.x}
+                      y1={topMid.y}
+                      x2={rotHandlePt.x}
+                      y2={rotHandlePt.y}
+                    />
+                  ) : null}
+                </svg>
+                <button
+                  type="button"
+                  className="transform-body-hit"
+                  data-testid="floating-paste-move-area"
+                  aria-label={t('viewport.pasteOverlayAria')}
+                  style={{
+                    left: `${minX * renderedZoom}px`,
+                    top: `${minY * renderedZoom}px`,
+                    width: `${Math.max(16, (maxX - minX) * renderedZoom)}px`,
+                    height: `${Math.max(16, (maxY - minY) * renderedZoom)}px`,
+                  }}
+                  onPointerDown={(e) => onStartFloatingPasteDrag?.('move', e, fp)}
+                />
+                {fp.transformActive ? (
+                  fp.perspectiveMode ? (
+                    (['tl', 'tr', 'br', 'bl'] as const).map((cornerKey) => (
+                      <button
+                        key={cornerKey}
+                        type="button"
+                        className="transform-handle perspective"
+                        data-testid={`floating-paste-handle-${cornerKey}`}
+                        aria-label={t('viewport.extra.perspCornerAria', { corner: cornerKey })}
+                        style={{
+                          left: `${corners[cornerKey].x * renderedZoom}px`,
+                          top: `${corners[cornerKey].y * renderedZoom}px`,
+                        }}
+                        onPointerDown={(e) => onStartFloatingPasteDrag?.(cornerKey, e, fp)}
+                      />
+                    ))
+                  ) : (
+                    <>
+                      {affineHandles.map(([hKind, pt]) => (
+                        <button
+                          key={hKind}
+                          type="button"
+                          className="transform-handle"
+                          data-testid={`floating-paste-handle-${hKind}`}
+                          aria-label={t('viewport.extra.scaleHandleAria', { handle: hKind })}
+                          style={{
+                            left: `${pt.x * renderedZoom}px`,
+                            top: `${pt.y * renderedZoom}px`,
+                          }}
+                          onPointerDown={(e) => onStartFloatingPasteDrag?.(hKind, e, fp)}
+                        />
+                      ))}
+                      <button
+                        type="button"
+                        className="transform-handle rotate"
+                        data-testid="floating-paste-rotate"
+                        aria-label={t('viewport.extra.rotHandleAria')}
+                        style={{
+                          left: `${rotHandlePt.x * renderedZoom}px`,
+                          top: `${rotHandlePt.y * renderedZoom}px`,
+                        }}
+                        onPointerDown={(e) => onStartFloatingPasteDrag?.('rotate', e, fp)}
+                      />
+                    </>
+                  )
+                ) : null}
+                <div
+                  className="transform-toolbar bevel-panel"
+                  data-testid="floating-paste-toolbar"
+                  style={{
+                    left: `${((minX + maxX) / 2) * renderedZoom}px`,
+                    top: `${maxY * renderedZoom + 14}px`,
+                  }}
+                  onPointerDown={(e) => e.stopPropagation()}
+                >
+                  <button
+                    type="button"
+                    className={`mini-toggle ${fp.transformActive ? 'active' : ''}`}
+                    data-testid="floating-paste-transform"
+                    aria-pressed={fp.transformActive}
+                    onClick={() =>
+                      onUpdateFloatingPasteSession?.((s) => ({
+                        ...s,
+                        transformActive: !s.transformActive,
+                      }))
+                    }
+                  >
+                    {t('viewport.pasteTransform')}
+                  </button>
+                  {fp.transformActive ? (
+                    <>
+                      <button
+                        type="button"
+                        className={`mini-toggle ${fp.perspectiveMode ? 'active' : ''}`}
+                        data-testid="floating-paste-perspective-toggle"
+                        aria-pressed={fp.perspectiveMode}
+                        onClick={() =>
+                          onUpdateFloatingPasteSession?.((s) => ({
+                            ...s,
+                            perspectiveMode: !s.perspectiveMode,
+                          }))
+                        }
+                      >
+                        {t('viewport.perspectiveBadge')}
+                      </button>
+                      <span className="tabular">{t('viewport.rotLabel', { deg: fp.rotationDeg })}</span>
+                    </>
+                  ) : null}
+                  <button
+                    type="button"
+                    className="button button-accent"
+                    data-testid="floating-paste-apply"
+                    onClick={() => onCommitFloatingPasteSession?.()}
+                  >
+                    {t('common.apply')}
+                  </button>
+                  <button
+                    type="button"
+                    className="button"
+                    data-testid="floating-paste-cancel"
+                    onClick={() => onCancelFloatingPasteSession?.()}
+                  >
+                    {t('common.cancel')}
+                  </button>
+                </div>
+              </>
+            )
+          })()
+        : null}
+
+      {editingPerspectiveGuides && perspectiveGuides !== null && perspectiveGuides !== undefined ? (
+        <>
+          <div
+            className="perspective-edit-bar transform-toolbar bevel-panel"
+            data-testid="perspective-edit-bar"
+            style={{
+              position: 'absolute',
+              top: 14,
+              left: '50%',
+              transform: 'translateX(-50%)',
+              zIndex: 'calc(var(--z-canvas) + 10)',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              padding: '4px 8px',
+              whiteSpace: 'nowrap',
+              fontSize: '11px',
+              touchAction: 'none',
+            }}
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            {(['1-point', '2-point', '3-point', 'custom'] as const).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                className={`mini-toggle ${perspectiveGuides.mode === mode ? 'active' : ''}`}
+                data-testid={`perspective-preset-${mode}`}
+                onClick={() => onSelectPerspectivePreset?.(mode)}
+              >
+                {mode === '1-point'
+                  ? t('grid.perspective.1point')
+                  : mode === '2-point'
+                    ? t('grid.perspective.2point')
+                    : mode === '3-point'
+                      ? t('grid.perspective.3point')
+                      : t('grid.perspective.custom')}
+              </button>
+            ))}
+            <button
+              type="button"
+              className="button button-accent"
+              data-testid="perspective-edit-done"
+              onClick={onFinishPerspectiveEdit}
+            >
+              {t('grid.perspective.done')}
+            </button>
+          </div>
+
+          {perspectiveGuides.showHorizon !== false ? (
+            <button
+              type="button"
+              className="perspective-horizon-handle transform-handle"
+              data-testid="perspective-horizon-handle"
+              aria-label="Horizon line handle"
+              title="Horizon line handle"
+              style={{
+                position: 'absolute',
+                left: `${(width / 2) * renderedZoom}px`,
+                top: `${(perspectiveGuides.horizonY ?? Math.round(height / 2)) * renderedZoom}px`,
+                width: 32,
+                height: 12,
+                transform: 'translate(-50%, -50%)',
+                borderRadius: 4,
+                border: '2px solid #ffffff',
+                background: perspectiveGuides.color || '#f59e0b',
+                boxShadow: '0 1px 4px rgb(0 0 0 / 70%)',
+                cursor: 'ns-resize',
+                touchAction: 'none',
+                zIndex: 'calc(var(--z-canvas) + 6)',
+              }}
+              onPointerDown={(e) => {
+                e.preventDefault()
+                e.stopPropagation()
+                onStartPerspectiveHorizonDrag?.(e)
+              }}
+            />
+          ) : null}
+
+          {perspectiveGuides.points.map((pt, idx) => (
+            <button
+              key={pt.id || `vp-${idx}`}
+              type="button"
+              className="perspective-vp-handle transform-handle perspective"
+              data-testid={`perspective-vp-handle-${idx}`}
+              aria-label={`Vanishing point ${idx + 1}`}
+              title={`Vanishing point ${idx + 1}`}
+              style={{
+                position: 'absolute',
+                left: `${pt.x * renderedZoom}px`,
+                top: `${pt.y * renderedZoom}px`,
+                width: 14,
+                height: 14,
+                transform: 'translate(-50%, -50%)',
+                borderRadius: '999px',
+                border: '2px solid #ffffff',
+                background: perspectiveGuides.color || '#f59e0b',
+                boxShadow: '0 1px 4px rgb(0 0 0 / 70%)',
+                cursor: 'grab',
+                touchAction: 'none',
+                zIndex: 'calc(var(--z-canvas) + 7)',
+              }}
+              onPointerDown={(e) => {
+                e.preventDefault()
+                e.stopPropagation()
+                onStartPerspectiveVpDrag?.(pt.id, e)
+              }}
+            />
+          ))}
+        </>
+      ) : null}
     </>
   )
 }

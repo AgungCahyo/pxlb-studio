@@ -14,6 +14,7 @@ import {
   resolveWorkspaceProfile,
   TOOL_LABELS,
   updateWorkspaceProfileInPrefs,
+  type FloatingPasteSession,
   type LineCurveSession,
   type LinePolylineSession,
   type StrokeSession,
@@ -669,6 +670,8 @@ export function useToolAndWorkspaceState() {
     useSyncedState<LinePolylineSession | null>(null)
   const [transformSession, setTransformSession, transformSessionRef] =
     useSyncedState<TransformSession | null>(null)
+  const [floatingPasteSession, setFloatingPasteSession, floatingPasteSessionRef] =
+    useSyncedState<FloatingPasteSession | null>(null)
 
   const [selection, setSelection, selectionRef] = useSyncedState<EditorSelection | null>(null)
   const [activeTagId, setActiveTagId, activeTagIdRef] = useSyncedState<Id | null>(null)
@@ -725,6 +728,30 @@ export function useToolAndWorkspaceState() {
     startDoc: Point
     startDx: number
     startDy: number
+    startScaleX: number
+    startScaleY: number
+    startRot: number
+    startCorners: PerspectiveCorners
+  } | null>(null)
+  const floatingPasteDragRef = useRef<{
+    kind:
+      | 'move'
+      | 'rotate'
+      | 'nw'
+      | 'n'
+      | 'ne'
+      | 'e'
+      | 'se'
+      | 's'
+      | 'sw'
+      | 'w'
+      | 'tl'
+      | 'tr'
+      | 'br'
+      | 'bl'
+    startDoc: Point
+    startDestX: number
+    startDestY: number
     startScaleX: number
     startScaleY: number
     startRot: number
@@ -1104,6 +1131,9 @@ export function useToolAndWorkspaceState() {
     transformSession,
     setTransformSession,
     transformSessionRef,
+    floatingPasteSession,
+    setFloatingPasteSession,
+    floatingPasteSessionRef,
     selection,
     setSelection,
     selectionRef,
@@ -1131,6 +1161,7 @@ export function useToolAndWorkspaceState() {
     shiftKeyRef,
     curveHandleDragRef,
     transformDragRef,
+    floatingPasteDragRef,
     // Helpers
     notify,
     selectColor,

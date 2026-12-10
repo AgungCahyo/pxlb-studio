@@ -284,10 +284,13 @@ export interface SecondaryToolsModalStackProps {
   readonly onUpdateGridConfig?: ((next: GridConfig) => void) | undefined
   readonly showPixelGrid?: boolean | undefined
   readonly onTogglePixelGrid?: ((val: boolean) => void) | undefined
+  readonly pixelSnap?: boolean | undefined
+  readonly onTogglePixelSnap?: ((val: boolean) => void) | undefined
   readonly gridThreshold?: number | undefined
   readonly onChangeGridThreshold?: ((val: number) => void) | undefined
   readonly perspectiveGuides: PerspectiveGuideOptions
   readonly setPerspectiveGuides: Dispatch<SetStateAction<PerspectiveGuideOptions>>
+  readonly onEditPerspectiveGuides?: (() => void) | undefined
   readonly presetsDialogOpen: boolean
   readonly setPresetsDialogOpen: Dispatch<SetStateAction<boolean>>
   readonly projectPropsOpen: boolean
@@ -481,10 +484,13 @@ export function SecondaryToolsModalStack({
   onUpdateGridConfig,
   showPixelGrid,
   onTogglePixelGrid,
+  pixelSnap,
+  onTogglePixelSnap,
   gridThreshold,
   onChangeGridThreshold,
   perspectiveGuides,
   setPerspectiveGuides,
+  onEditPerspectiveGuides,
   presetsDialogOpen,
   setPresetsDialogOpen,
   projectPropsOpen,
@@ -1182,6 +1188,7 @@ export function SecondaryToolsModalStack({
         isometricGrid={isometricGrid}
         gridConfig={gridConfig}
         showPixelGrid={showPixelGrid}
+        pixelSnap={pixelSnap}
         gridThreshold={gridThreshold}
         perspectiveGuides={perspectiveGuides}
         onToggleSnapToGuides={setSnapToGuides}
@@ -1204,8 +1211,10 @@ export function SecondaryToolsModalStack({
         onUpdateIsometricGrid={setIsometricGrid}
         onUpdateGridConfig={onUpdateGridConfig}
         onTogglePixelGrid={onTogglePixelGrid}
+        onTogglePixelSnap={onTogglePixelSnap}
         onChangeGridThreshold={onChangeGridThreshold}
         onUpdatePerspectiveGuides={setPerspectiveGuides}
+        onEditPerspectiveGuides={onEditPerspectiveGuides}
         onClose={() => setGuidesDialogOpen(false)}
       />
 

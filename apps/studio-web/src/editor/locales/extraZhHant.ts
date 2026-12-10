@@ -442,7 +442,7 @@ export const EXTRA_ZH_HANT: Record<ExtraMessageId, string> = {
   'guides.title': '輔助線與網格',
   'guides.dialogAria': '輔助線與網格設定',
   'guides.tab.lines': '輔助線',
-  'guides.tab.grids': '自訂與等角網格',
+  'guides.tab.grids': '格線與參考線',
   'guides.tab.perspective': '透視',
   'guides.snap': '移動與形狀工具對齊輔助線',
   'guides.addAt': '新增輔助線位置 (px)',

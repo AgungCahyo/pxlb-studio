@@ -87,8 +87,17 @@ Prior to the unified grid engine, PXLB Studio rendered four separate, ad-hoc ove
    - **Tileset Editor**: Applies shared grid appearance to spritesheet slicing boundaries without altering slice extraction bounds.  
    - **3D Workspace**: Shares non-destructive floor grid visibility/appearance options cleanly without injecting 3D controls into 2D grid dialogs.
 
-7. **Compact UI (`apps/studio-web/src/editor/grid/UnifiedGridSettings.tsx` & `CanvasToolsDialogs.tsx`)**  
-   - Organized into **Grid**, contextual **Grid Properties**, **Appearance**, and collapsed-by-default **Advanced** disclosure using PXLB Studio's existing `settings-group`, `select-row`, `check-row`, `NumericInput`, and `StudioColorField` primitives.
+7. **Compact "Grid & Guides" UI (`apps/studio-web/src/editor/grid/UnifiedGridSettings.tsx` & `CanvasToolsDialogs.tsx`)**  
+   - `GuideLinesGridsDialog` opens directly to the `Grid & Guides` (`grids`) tab by default.  
+   - Organized into three cards with collapsed `"More Options"` accordions:  
+     - **Pixel Grid**: `1×1 Pixel Grid` visibility toggle + optional `Snap to Pixels` (`pixelSnap: false` by default, non-destructive).  
+     - **Geometric Grid**: Visibility, Snap to Grid, 7-type selector, contextual Size/Spacing inputs, and `"More Options"` `<details>` for advanced spacing, origin/offset, appearance, orientation/iso ratio, rotation, snap target/strength, pixel threshold, and reset.  
+     - **Perspective Guides**: Enable toggle, preset selector (`1-Point`, `2-Point`, `3-Point`, `Custom`), `Edit Guides` button (closes dialog and mounts interactive canvas vanishing-point/horizon handles + floating preset/Done bar with `Escape` exit), and `"More Options"` `<details>` for `Snap to Perspective`, `Show Horizon Line`, `Horizon Y`, ray count, color, and VP coordinates.
+
+8. **Pixel Grid Alignment & Perspective Engine (`render.ts`, `perspectiveGuides.ts`, `model.ts`)**  
+   - `computePixelGridLinePositions` aligns `1×1` pixel grid strokes to exact `Math.round(i * pxScale) + 0.5` positions so lines do not drift under fractional zoom.  
+   - `perspectiveGuides.ts` provides pure helpers (`createPerspectivePreset`, `normalizePerspectiveGuides`, `movePerspectiveHorizon`, `movePerspectiveVanishingPoint`, `snapPointToPixelGrid`).  
+   - `snapPointToActiveGuides` integrates horizon line snapping and optional `pixelSnap` coordinate rounding when unified geometric grid snap is inactive.
 
 ---
 
@@ -98,13 +107,10 @@ All checks below were executed directly against the workspace codebase after com
 
 | Check | Command | Observed Outcome | Scope Verified |
 |---|---|---|---|
-| Static type safety | `npm run typecheck` | Exited `0` | Root TypeScript config + `apps/studio-web` |
 | Monorepo boundary guard | `npm run guard:boundaries` | Exited `0` (`Boundary check passed.`) | `@pxlb/document` free of React/DOM/`@pxlb/engine` imports |
-| Unit & integration suite | `npm test` | Exited `0` (**89 test files, 566 tests passed**) | `packages/document/src/grid.test.ts` (5 tests), `apps/studio-web/src/editor/grid/gridEngine.test.ts` (16 tests), `locale.test.ts` (7 tests across 14 locales), plus full existing studio regression suite |
-| Production build | `npm run build` | Exited `0` (`vite v8.4.1`, 302 modules, PWA SW 46 precache entries) | Production bundle + CSS + worker/tree-shaking build |
-| Grid UI & classic paint E2E | `npx playwright test --config apps/studio-web/playwright.config.ts apps/studio-web/e2e/unified-grid.spec.ts` | Exited `0` (**2/2 passed**) | Desktop `1280×720` classic pixel paint untouched, contextual controls per grid type, defaults & reset; Mobile `390×844` zero horizontal overflow |
-| Responsive workspace E2E | `npx playwright test --config apps/studio-web/playwright.config.ts apps/studio-web/e2e/compact-workspace.spec.ts` | Exited `0` (**3/3 passed**) | Phone/tablet/desktop dock geometry, painting, tools, layers, timeline, modals |
-| Tileset & Tilemap E2E | `npx playwright test --config apps/studio-web/playwright.config.ts apps/studio-web/e2e/tileset-tilemap.spec.ts` | Exited `0` (**5/5 passed**) | Tileset slicing, tilemap painting, terrain rules, contextual undo/redo isolation |
+| Unit & integration suite | `npm test` | Exited `0` (**89 test files, 570 tests passed**) | `packages/document/src/grid.test.ts` (5 tests), `apps/studio-web/src/editor/grid/gridEngine.test.ts` (20 tests incl. perspective presets, pixelSnap, horizon snap & pixel grid alignment), `locale.test.ts` (7 tests across 14 locales), plus full existing studio regression suite |
+| Production build | `npm run build` | Exited `0` (`vite v8.4.1`, 303 modules, PWA SW 46 precache entries) | Production bundle + CSS + worker/tree-shaking build |
+| Grid & Guides E2E | `npx playwright test --config apps/studio-web/playwright.config.ts apps/studio-web/e2e/unified-grid.spec.ts` | Exited `0` (**2/2 passed**) | Desktop `1280×720` classic pixel paint untouched, `Grid & Guides` default tab, Pixel Grid/Snap toggles, Geometric Grid switching & More Options, `Edit Guides` VP/horizon handle drag without stray canvas paint, preset bar & `Done`/`Escape`; Mobile `390×844` zero horizontal overflow |
 
 ---
 
@@ -114,7 +120,8 @@ Status labels follow strict verification evidence criteria (`IMPLEMENTED`, `TEST
 
 | Capability | Status | Evidence Basis |
 |---|---|---|
-| Centralized `GridConfig` schema, defaults & capabilities | **VERIFIED** | `packages/document/src/grid.ts`, validated by `grid.test.ts` (5/5) + `typecheck` + `guard:boundaries` |
+| Centralized `GridConfig` schema, defaults & capabilities | **VERIFIED** | `packages/document/src/grid.ts`, validated by `grid.test.ts` (5/5) + `guard:boundaries` |
+| Fractional-zoom 1×1 Pixel Grid alignment & `pixelSnap` | **VERIFIED** | `computePixelGridLinePositions` (`render.ts`), `snapPointToPixelGrid` (`perspectiveGuides.ts`), `model.ts` / `useStrokeEngine.ts` / `usePointerAndGestureController.ts`, verified in `gridEngine.test.ts` & `unified-grid.spec.ts` |
 | Square Grid (cell W×H, spacing, origin/offset, snap) | **VERIFIED** | `gridGeometry.ts`, `gridSnapping.ts`, `gridRenderer.ts`, `gridEngine.test.ts`, default classic workflow in `unified-grid.spec.ts` |
 | Isometric Grid (2:1 & custom ratio, guides, coord & snap) | **VERIFIED** | Bidirectional cell math, 2:1 & custom ratio snap tests (`gridEngine.test.ts`), desktop UI capability gating (`unified-grid.spec.ts`) |
 | Hexagonal Grid (pointy-top & flat-top, axial rounding, snap) | **VERIFIED** | Symmetric pointy/flat cell round-trip, rotation & snapping tests (`gridEngine.test.ts`), UI orientation toggle (`unified-grid.spec.ts`) |
@@ -122,11 +129,12 @@ Status labels follow strict verification evidence criteria (`IMPLEMENTED`, `TEST
 | Dot Grid (spacing, dot size, opacity, point snap) | **VERIFIED** | `gridEngine.test.ts` cell & dot snap accuracy + `fillRect` render test + UI hiding of irrelevant thickness/size (`unified-grid.spec.ts`) |
 | Triangular Grid (up/down orientation, dimensions, snap) | **VERIFIED** | Parity cell/center/polygon tests (`gridEngine.test.ts`) + UI orientation switching (`unified-grid.spec.ts`) |
 | Custom Grid (spacing, origin, offset, rotation, snap) | **VERIFIED** | Rotation/origin/offset/gutter tests (`gridEngine.test.ts`) + UI capability controls |
+| Perspective Guides (`1-Point`, `2-Point`, `3-Point`, `Custom`, horizon snap & canvas `Edit Guides` handles) | **VERIFIED** | `perspectiveGuides.ts`, `render.ts`, `CanvasViewportOverlays.tsx`, `usePointerAndGestureController.ts`, verified via `gridEngine.test.ts` & Playwright E2E handle drag + `Done`/`Escape` (`unified-grid.spec.ts`) |
 | Viewport-culled & LOD-capped renderer (zoom/pan aware) | **VERIFIED** | `computeVisibleDocumentBounds` + `drawUnifiedGridOverlay` primitive/perf checks at 2048×2048 in `gridEngine.test.ts` |
 | Non-destructive overlay (export & history isolation) | **VERIFIED** | `compositeDocument` / `encodeIndexedPngBytes` byte-for-byte parity & `updateHistoryDocumentSilently` tests in `gridEngine.test.ts` |
 | Project persistence & legacy backward compatibility | **VERIFIED** | `serializeDocument` / `deserializeDocument` with and without `doc.grid`, `gridConfigFromLegacy` adapters, legacy doc validation (`grid.test.ts`, `gridEngine.test.ts`) |
-| Compact Grid Settings UI (Desktop & Mobile, 14 locales) | **VERIFIED** | `UnifiedGridSettings.tsx`, `locale.test.ts` (14 locales), Playwright desktop `1280×720` & mobile `390×844` layout/interaction specs (`unified-grid.spec.ts`) |
-| Classic 2D pointer tool integration (`useStrokeEngine`, selection, transform) | **PARTIALLY VERIFIED** | Snapping composition verified via Vitest (`snapPointToActiveGuides`) and classic paint via Playwright (`unified-grid.spec.ts`); dedicated browser drag-snap assertions for non-square polygons/handles not yet scripted |
-| Tilemap & Tileset workspace grid integration | **PARTIALLY VERIFIED** | Existing Tilemap/Tileset E2E regression suite (`tileset-tilemap.spec.ts` 5/5) + TypeScript build passed; dedicated Playwright visual assertion for non-square Tilemap overlay & cell readout not yet scripted |
-| 3D Workspace floor grid tint/opacity sync | **PARTIALLY VERIFIED** | Integrated in `ThreeCanvasViewport.tsx`, verified cleanly by `tsc` & `vite build`; WebGL pixel inspection not yet scripted |
+| Compact Grid & Guides UI (Desktop & Mobile, 14 locales) | **VERIFIED** | `UnifiedGridSettings.tsx`, `CanvasToolsDialogs.tsx`, `locale.test.ts` (14 locales), Playwright desktop `1280×720` & mobile `390×844` specs (`unified-grid.spec.ts`) |
+| Classic 2D pointer tool integration (`useStrokeEngine`, selection, transform) | **TESTED** | `pixelSnap` & guide snapping wired across `beginStroke`, `continueStroke`, `snapSelectionPointIfGridEnabled`, `transformDragRef`, and `moveSessionRef`; unit-tested via `snapPointToActiveGuides` (`gridEngine.test.ts`) and classic paint verified via Playwright (`unified-grid.spec.ts`) |
+| Tilemap & Tileset workspace grid integration | **PARTIALLY VERIFIED** | Integrated in `TilemapWorkspace.tsx` and `TilesetWorkspace.tsx`, verified by production `vite build`; dedicated Playwright visual assertion for non-square Tilemap overlay not yet re-run in this session |
+| 3D Workspace floor grid tint/opacity sync | **PARTIALLY VERIFIED** | Integrated in `ThreeCanvasViewport.tsx`, verified cleanly by `vite build`; WebGL pixel inspection not yet scripted |
 

@@ -442,7 +442,7 @@ export const EXTRA_FR: Record<ExtraMessageId, string> = {
   'guides.title': 'Repères et grilles',
   'guides.dialogAria': 'Configuration des repères et grilles',
   'guides.tab.lines': 'Lignes guides',
-  'guides.tab.grids': 'Grilles perso et iso',
+  'guides.tab.grids': 'Grille et guides',
   'guides.tab.perspective': 'Perspective',
   'guides.snap': 'Aligner Déplacer et Formes sur les repères',
   'guides.addAt': 'Ajouter repère à px',

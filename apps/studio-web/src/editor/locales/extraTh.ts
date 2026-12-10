@@ -442,7 +442,7 @@ export const EXTRA_TH: Record<ExtraMessageId, string> = {
   'guides.title': 'เส้นไกด์และกริด',
   'guides.dialogAria': 'ตั้งค่าเส้นไกด์และกริด',
   'guides.tab.lines': 'เส้นไกด์',
-  'guides.tab.grids': 'กริดกำหนดเอง & ไอโซเมตริก',
+  'guides.tab.grids': 'ตารางและเส้นไกด์',
   'guides.tab.perspective': 'เปอร์สเปกทีฟ',
   'guides.snap': 'สแนปเครื่องมือย้ายและรูปทรงเข้ากับเส้นไกด์',
   'guides.addAt': 'เพิ่มเส้นไกด์ที่ px',

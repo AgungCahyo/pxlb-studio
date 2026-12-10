@@ -442,7 +442,7 @@ export const EXTRA_DE: Record<ExtraMessageId, string> = {
   'guides.title': 'Hilfslinien & Raster',
   'guides.dialogAria': 'Konfiguration der Hilfslinien und Raster',
   'guides.tab.lines': 'Hilfslinien',
-  'guides.tab.grids': 'Eigene & Iso-Raster',
+  'guides.tab.grids': 'Raster & Hilfslinien',
   'guides.tab.perspective': 'Perspektive',
   'guides.snap': 'Bewegen & Formen an Hilfslinien einrasten',
   'guides.addAt': 'Hilfslinie bei px',

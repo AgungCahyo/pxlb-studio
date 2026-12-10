@@ -442,7 +442,7 @@ export const EXTRA_ES: Record<ExtraMessageId, string> = {
   'guides.title': 'Guías y cuadrículas',
   'guides.dialogAria': 'Configuración de guías y cuadrículas',
   'guides.tab.lines': 'Líneas guía',
-  'guides.tab.grids': 'Cuadrículas pers. e iso',
+  'guides.tab.grids': 'Cuadrícula y guías',
   'guides.tab.perspective': 'Perspectiva',
   'guides.snap': 'Ajustar Mover y Formas a las guías',
   'guides.addAt': 'Añadir guía en px',

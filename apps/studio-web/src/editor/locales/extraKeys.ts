@@ -456,7 +456,7 @@ export const EXTRA_EN = {
   'guides.title': 'Guides & Grids',
   'guides.dialogAria': 'Guides and grids configuration',
   'guides.tab.lines': 'Guide Lines',
-  'guides.tab.grids': 'Custom & Iso Grids',
+  'guides.tab.grids': 'Grid & Guides',
   'guides.tab.perspective': 'Perspective',
   'guides.snap': 'Snap Move & Shape tools to guides',
   'guides.addAt': 'Add Guide at px',

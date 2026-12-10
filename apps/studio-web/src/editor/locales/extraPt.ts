@@ -442,7 +442,7 @@ export const EXTRA_PT: Record<ExtraMessageId, string> = {
   'guides.title': 'Guias e Grades',
   'guides.dialogAria': 'Configuração de guias e grades',
   'guides.tab.lines': 'Linhas Guia',
-  'guides.tab.grids': 'Grades Pers. & Iso',
+  'guides.tab.grids': 'Grade e Guias',
   'guides.tab.perspective': 'Perspectiva',
   'guides.snap': 'Alinhar Mover e Formas às guias',
   'guides.addAt': 'Adicionar guia em px',

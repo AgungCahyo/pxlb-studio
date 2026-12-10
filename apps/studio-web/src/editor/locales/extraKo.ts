@@ -442,7 +442,7 @@ export const EXTRA_KO: Record<ExtraMessageId, string> = {
   'guides.title': '안내선 및 격자',
   'guides.dialogAria': '안내선 및 격자 설정',
   'guides.tab.lines': '안내선',
-  'guides.tab.grids': '사용자 지정 & 등각 격자',
+  'guides.tab.grids': '격자 및 안내선',
   'guides.tab.perspective': '원근',
   'guides.snap': '이동 및 도형 도구를 안내선에 스냅',
   'guides.addAt': 'px 위치에 안내선 추가',

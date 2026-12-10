@@ -12,10 +12,18 @@ import {
 import { gridConfigFromLegacy, switchGridType, toLegacyGridSnapshot } from './gridConfig'
 import { drawUnifiedGridOverlay } from './gridRenderer'
 import { snapPointToUnifiedGrid } from './gridSnapping'
+import {
+  createPerspectivePreset,
+  movePerspectiveHorizon,
+  movePerspectiveVanishingPoint,
+  normalizePerspectiveGuides,
+  snapPointToPixelGrid,
+} from './perspectiveGuides'
 import { encodeIndexedPngBytes } from '../formats'
 import { commitHistory, createHistory, undoHistory, updateHistoryDocumentSilently } from '../history'
 import { compositeDocument, createEditorDocument, snapPointToActiveGuides } from '../model'
 import { deserializeDocument, serializeDocument } from '../persistence'
+import { computePixelGridLinePositions } from '../render'
 
 function makeMockCanvasCtx() {
   const ops: { name: string }[] = []
@@ -464,3 +472,126 @@ describe('Persistence, Legacy Compatibility & Silent Undo/Redo History', () => {
     expect(undone.present.document.meta.title).toBe('HistoryTest')
   })
 })
+
+describe('Perspective Presets, Pixel Snap & Fractional Pixel Grid Alignment', () => {
+  it('builds 1-point, 2-point, 3-point, and custom perspective presets accurately', () => {
+    const p1 = createPerspectivePreset('1-point', 64, 32)
+    expect(p1.mode).toBe('1-point')
+    expect(p1.horizonY).toBe(16)
+    expect(p1.showHorizon).toBe(true)
+    expect(p1.points).toEqual([{ id: 'vp-1', x: 32, y: 16 }])
+
+    const p2 = createPerspectivePreset('2-point', 64, 32)
+    expect(p2.mode).toBe('2-point')
+    expect(p2.points).toEqual([
+      { id: 'vp-1', x: 0, y: 16 },
+      { id: 'vp-2', x: 64, y: 16 },
+    ])
+
+    const p3 = createPerspectivePreset('3-point', 64, 32)
+    expect(p3.mode).toBe('3-point')
+    expect(p3.points).toHaveLength(3)
+    expect(p3.points[0]!.y).toBe(16)
+    expect(p3.points[1]!.y).toBe(16)
+    expect(p3.points[2]!.y).toBe(40)
+
+    const pCustom = createPerspectivePreset('custom', 64, 32)
+    expect(pCustom.mode).toBe('custom')
+    expect(pCustom.showHorizon).toBe(false)
+    expect(pCustom.points).toHaveLength(2)
+  })
+
+  it('moves perspective horizon and vanishing points while respecting horizon lock rules', () => {
+    const p3 = createPerspectivePreset('3-point', 64, 32)
+    const movedHorizon = movePerspectiveHorizon(p3, 12.25, 32)
+    expect(movedHorizon.horizonY).toBe(12.5)
+    expect(movedHorizon.points[0]!.y).toBe(12.5)
+    expect(movedHorizon.points[1]!.y).toBe(12.5)
+    expect(movedHorizon.points[2]!.y).toBe(40)
+
+    const movedVp1 = movePerspectiveVanishingPoint(movedHorizon, 'vp-1', 10.4, 20.6, 64, 32)
+    expect(movedVp1.horizonY).toBe(20.5)
+    expect(movedVp1.points[0]).toEqual({ id: 'vp-1', x: 10.5, y: 20.5 })
+    expect(movedVp1.points[1]!.y).toBe(20.5)
+    expect(movedVp1.points[2]!.y).toBe(40)
+
+    const movedVp3 = movePerspectiveVanishingPoint(movedVp1, 'vp-3', 30, 50, 64, 32)
+    expect(movedVp3.horizonY).toBe(20.5)
+    expect(movedVp3.points[2]).toEqual({ id: 'vp-3', x: 30, y: 50 })
+
+    const normalized = normalizePerspectiveGuides(
+      { enabled: true, mode: '2-point', lineCount: 99, color: '', points: [{ id: 'a', x: 10, y: 5 }, { id: 'b', x: 50, y: 25 }], horizonY: 18 },
+      64,
+      32,
+    )
+    expect(normalized.lineCount).toBe(36)
+    expect(normalized.points.every((p) => p.y === 18)).toBe(true)
+  })
+
+  it('snaps sub-pixel coordinates when pixelSnap is enabled and snaps to perspective horizonY', () => {
+    expect(snapPointToPixelGrid({ x: 12.49, y: 7.51 })).toEqual({ x: 12, y: 8 })
+
+    const pixelSnapped = snapPointToActiveGuides(
+      { x: 14.7, y: 9.2 },
+      {
+        snapEnabled: false,
+        guides: [],
+        pixelSnap: true,
+        canvasHeight: 64,
+      },
+    )
+    expect(pixelSnapped).toEqual({ x: 15, y: 9 })
+
+    const horizonSnapped = snapPointToActiveGuides(
+      { x: 20, y: 17.2 },
+      {
+        snapEnabled: false,
+        guides: [],
+        perspectiveGuides: {
+          enabled: true,
+          snapEnabled: true,
+          lineCount: 12,
+          horizonY: 16,
+          showHorizon: true,
+          points: [{ x: 32, y: 16 }],
+        },
+        canvasHeight: 64,
+        threshold: 2,
+      },
+    )
+    expect(horizonSnapped).toEqual({ x: 20, y: 16 })
+
+    // Unified grid snap takes precedence over pixelSnap rounding when active
+    const isoGrid = normalizeGridConfig({
+      type: 'custom',
+      snapEnabled: true,
+      snapTarget: 'centers',
+      cellWidth: 10,
+      cellHeight: 10,
+    })
+    const gridWins = snapPointToActiveGuides(
+      { x: 5.2, y: 5.2 },
+      {
+        snapEnabled: false,
+        guides: [],
+        gridConfig: isoGrid,
+        pixelSnap: true,
+        canvasHeight: 64,
+        gridSnapThreshold: 4,
+      },
+    )
+    expect(gridWins).toEqual({ x: 5, y: 5 })
+  })
+
+  it('computes monotonically aligned 1x1 pixel grid lines at fractional zoom without drift', () => {
+    const lines = computePixelGridLinePositions(16, 123, 0, 16)
+    expect(lines).toHaveLength(15)
+    expect(lines[0]).toBe(Math.round((1 * 123) / 16) + 0.5)
+    expect(lines[14]).toBe(Math.round((15 * 123) / 16) + 0.5)
+    for (let i = 1; i < lines.length; i += 1) {
+      expect(lines[i]!).toBeGreaterThan(lines[i - 1]!)
+      expect((lines[i]! - 0.5) % 1).toBe(0)
+    }
+  })
+})
+

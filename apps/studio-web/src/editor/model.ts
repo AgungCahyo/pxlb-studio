@@ -48,6 +48,7 @@ import {
   type TilemapLayerConfig,
 } from '@pxlb/document'
 import { snapPointToUnifiedGrid } from './grid/gridSnapping'
+import { snapPointToPixelGrid } from './grid/perspectiveGuides'
 import {
   clampPaletteColumns,
   resolvePaletteArrangement,
@@ -3524,13 +3525,28 @@ export function selectionMaskToSvgPath(sel: EditorSelection): string {
   return parts.join('')
 }
 
+export interface PixelClipboardOffCanvasPixel {
+  readonly dx: number
+  readonly dy: number
+  readonly paletteIndex: number
+  readonly r: number
+  readonly g: number
+  readonly b: number
+  readonly a: number
+}
+
 export interface PixelClipboard {
   readonly width: number
   readonly height: number
   readonly originX?: number
   readonly originY?: number
+  readonly colorMode?: PixelColorMode
+  readonly paletteId?: string
   readonly indices: Uint8Array
   readonly rgbaData?: Uint8ClampedArray
+  readonly mask?: Uint8Array
+  readonly offCanvasPixels?: readonly PixelClipboardOffCanvasPixel[]
+  readonly offCanvasCoords?: readonly Point[]
 }
 
 export function copySelectionFromWorking(
@@ -3539,11 +3555,15 @@ export function copySelectionFromWorking(
   rect: SelectionRect,
   mask?: Uint8Array | null,
   palette?: Palette,
+  preservedOffCanvas?: readonly OffCanvasPixel[],
+  offCanvasCoords?: readonly Point[],
 ): PixelClipboard {
   const docHeight = working.height
   const indices = new Uint8Array(rect.width * rect.height)
   const rgbaData = new Uint8ClampedArray(rect.width * rect.height * 4)
+  const clipMask = mask !== null && mask !== undefined ? new Uint8Array(rect.width * rect.height) : undefined
   const isRgba = working.kind === 'rgba8'
+
   for (let row = 0; row < rect.height; row += 1) {
     const py = rect.y + row
     if (py < 0 || py >= docHeight) continue
@@ -3553,6 +3573,7 @@ export function copySelectionFromWorking(
       const offset = py * docWidth + px
       if (mask !== null && mask !== undefined && mask[offset] !== 1) continue
       const dst = row * rect.width + col
+      if (clipMask !== undefined) clipMask[dst] = 1
       if (isRgba) {
         const c = readRgbaPixel(working, offset)
         rgbaData[dst * 4] = c.r
@@ -3575,13 +3596,87 @@ export function copySelectionFromWorking(
       }
     }
   }
+
+  const offCanvasMap = new Map<string, OffCanvasPixel>()
+  if (preservedOffCanvas !== undefined) {
+    for (const pixel of preservedOffCanvas) {
+      if (pixel.value !== 0) {
+        offCanvasMap.set(`${pixel.x},${pixel.y}`, pixel)
+      }
+    }
+  }
+
+  const relOffCoords: Point[] = []
+  const seenOffKeys = new Set<string>()
+  const copiedOffPixels: PixelClipboardOffCanvasPixel[] = []
+
+  const recordOffCoord = (absX: number, absY: number): void => {
+    if (absX >= 0 && absX < docWidth && absY >= 0 && absY < docHeight) return
+    const key = `${absX},${absY}`
+    if (seenOffKeys.has(key)) return
+    seenOffKeys.add(key)
+    const dx = absX - rect.x
+    const dy = absY - rect.y
+    relOffCoords.push({ x: dx, y: dy })
+    const found = offCanvasMap.get(key)
+    if (found === undefined || found.value === 0) return
+    if (isRgba) {
+      const c = unpackRgbaU32(found.value)
+      if (c.a === 0) return
+      copiedOffPixels.push({
+        dx,
+        dy,
+        paletteIndex: palette ? nearestPaletteIndexForRgb(palette, c.r, c.g, c.b) : 1,
+        r: c.r,
+        g: c.g,
+        b: c.b,
+        a: c.a,
+      })
+    } else {
+      const idx = found.value & 0xff
+      if (idx === 0) return
+      const rgb = hexToRgb(palette?.colors[idx] ?? '#000000')
+      copiedOffPixels.push({
+        dx,
+        dy,
+        paletteIndex: idx,
+        r: rgb.r,
+        g: rgb.g,
+        b: rgb.b,
+        a: 255,
+      })
+    }
+  }
+
+  if (offCanvasCoords !== undefined && offCanvasCoords.length > 0) {
+    for (const pt of offCanvasCoords) {
+      recordOffCoord(pt.x, pt.y)
+    }
+  } else if (preservedOffCanvas !== undefined && (mask === null || mask === undefined)) {
+    for (const pixel of preservedOffCanvas) {
+      if (
+        pixel.x >= rect.x &&
+        pixel.x < rect.x + rect.width &&
+        pixel.y >= rect.y &&
+        pixel.y < rect.y + rect.height
+      ) {
+        recordOffCoord(pixel.x, pixel.y)
+      }
+    }
+  }
+
   return {
     width: rect.width,
     height: rect.height,
     originX: rect.x,
     originY: rect.y,
+    colorMode: working.kind,
+    ...(palette?.id !== undefined ? { paletteId: palette.id } : {}),
     indices,
     rgbaData,
+    ...(clipMask !== undefined ? { mask: clipMask } : {}),
+    ...(copiedOffPixels.length > 0 ? { offCanvasPixels: copiedOffPixels } : {}),
+    ...(relOffCoords.length > 0 ? { offCanvasCoords: relOffCoords } : {}),
   }
 }
 
@@ -3606,6 +3701,49 @@ export function clearSelectionInWorking(
   }
 }
 
+function resolveClipboardIndexedTargetIndex(
+  clipboard: PixelClipboard,
+  cell: number,
+  palette: Palette,
+): number {
+  const idx = clipboard.indices[cell] ?? 0
+  const sameIndexedMode =
+    (clipboard.colorMode === undefined || clipboard.colorMode === 'indexed8') &&
+    idx > 0 &&
+    idx < palette.colors.length
+  if (sameIndexedMode && (clipboard.paletteId === undefined || clipboard.paletteId === palette.id)) {
+    return idx
+  }
+  if (clipboard.rgbaData !== undefined) {
+    const rOff = cell * 4
+    const a = clipboard.rgbaData[rOff + 3] ?? 0
+    if (a < 128) return 0
+    return nearestPaletteIndexForRgb(
+      palette,
+      clipboard.rgbaData[rOff] ?? 0,
+      clipboard.rgbaData[rOff + 1] ?? 0,
+      clipboard.rgbaData[rOff + 2] ?? 0,
+    )
+  }
+  return idx > 0 && idx < palette.colors.length ? idx : 0
+}
+
+function resolveClipboardOffCanvasIndexedTargetIndex(
+  clipboard: PixelClipboard,
+  px: PixelClipboardOffCanvasPixel,
+  palette: Palette,
+): number {
+  const sameIndexedMode =
+    (clipboard.colorMode === undefined || clipboard.colorMode === 'indexed8') &&
+    px.paletteIndex > 0 &&
+    px.paletteIndex < palette.colors.length
+  if (sameIndexedMode && (clipboard.paletteId === undefined || clipboard.paletteId === palette.id)) {
+    return px.paletteIndex
+  }
+  if (px.a < 128) return 0
+  return nearestPaletteIndexForRgb(palette, px.r, px.g, px.b)
+}
+
 export function pasteClipboardIntoWorking(
   working: WorkingPixelBuffer,
   docWidth: number,
@@ -3616,6 +3754,7 @@ export function pasteClipboardIntoWorking(
   palette: Palette,
 ): void {
   const isRgba = working.kind === 'rgba8'
+  const clipMask = clipboard.mask
   for (let row = 0; row < clipboard.height; row += 1) {
     const py = destY + row
     if (py < 0 || py >= docHeight) continue
@@ -3623,6 +3762,7 @@ export function pasteClipboardIntoWorking(
       const px = destX + col
       if (px < 0 || px >= docWidth) continue
       const cell = row * clipboard.width + col
+      if (clipMask !== undefined && clipMask[cell] !== 1) continue
       const off = py * docWidth + px
       if (isRgba) {
         if (clipboard.rgbaData !== undefined) {
@@ -3642,21 +3782,191 @@ export function pasteClipboardIntoWorking(
         const rgb = hexToRgb(palette.colors[idx] ?? '#000000')
         writeRgbaPixel(working, off, { r: rgb.r, g: rgb.g, b: rgb.b, a: 255 })
       } else {
-        const idx = clipboard.indices[cell] ?? 0
-        if (idx !== 0) {
-          writePaletteIndex(working, off, idx, palette)
-        } else if (clipboard.rgbaData !== undefined && (clipboard.rgbaData[cell * 4 + 3] ?? 0) >= 128) {
-          const rOff = cell * 4
-          const nearest = nearestPaletteIndexForRgb(
-            palette,
-            clipboard.rgbaData[rOff] ?? 0,
-            clipboard.rgbaData[rOff + 1] ?? 0,
-            clipboard.rgbaData[rOff + 2] ?? 0,
-          )
-          writePaletteIndex(working, off, nearest, palette)
+        const targetIdx = resolveClipboardIndexedTargetIndex(clipboard, cell, palette)
+        if (targetIdx !== 0) {
+          writePaletteIndex(working, off, targetIdx, palette)
         }
       }
     }
+  }
+  if (clipboard.offCanvasPixels !== undefined) {
+    for (const op of clipboard.offCanvasPixels) {
+      const px = destX + op.dx
+      const py = destY + op.dy
+      if (px < 0 || px >= docWidth || py < 0 || py >= docHeight) continue
+      const off = py * docWidth + px
+      if (isRgba) {
+        if (op.a === 0) continue
+        writeRgbaPixel(working, off, { r: op.r, g: op.g, b: op.b, a: op.a })
+      } else {
+        const targetIdx = resolveClipboardOffCanvasIndexedTargetIndex(clipboard, op, palette)
+        if (targetIdx !== 0) {
+          writePaletteIndex(working, off, targetIdx, palette)
+        }
+      }
+    }
+  }
+}
+
+export function buildSelectionFromClipboard(
+  clipboard: PixelClipboard,
+  destX: number,
+  destY: number,
+  docWidth: number,
+  docHeight: number,
+): EditorSelection | null {
+  const rx = Math.round(destX)
+  const ry = Math.round(destY)
+  const mask = new Uint8Array(docWidth * docHeight)
+  const offCoords: Point[] = []
+  const offSeen = new Set<string>()
+  let minX = Infinity
+  let minY = Infinity
+  let maxX = -Infinity
+  let maxY = -Infinity
+
+  const addCell = (px: number, py: number): void => {
+    if (px < minX) minX = px
+    if (py < minY) minY = py
+    if (px > maxX) maxX = px
+    if (py > maxY) maxY = py
+    if (px >= 0 && px < docWidth && py >= 0 && py < docHeight) {
+      mask[py * docWidth + px] = 1
+    } else {
+      const key = `${px},${py}`
+      if (!offSeen.has(key)) {
+        offSeen.add(key)
+        offCoords.push({ x: px, y: py })
+      }
+    }
+  }
+
+  const clipMask = clipboard.mask
+  for (let row = 0; row < clipboard.height; row += 1) {
+    for (let col = 0; col < clipboard.width; col += 1) {
+      const cell = row * clipboard.width + col
+      if (clipMask !== undefined && clipMask[cell] !== 1) continue
+      addCell(rx + col, ry + row)
+    }
+  }
+  if (clipboard.offCanvasCoords !== undefined) {
+    for (const rel of clipboard.offCanvasCoords) {
+      addCell(rx + rel.x, ry + rel.y)
+    }
+  }
+  if (clipboard.offCanvasPixels !== undefined) {
+    for (const op of clipboard.offCanvasPixels) {
+      addCell(rx + op.dx, ry + op.dy)
+    }
+  }
+
+  if (maxX < minX || maxY < minY) return null
+  return {
+    rect: {
+      x: minX,
+      y: minY,
+      width: maxX - minX + 1,
+      height: maxY - minY + 1,
+    },
+    mask,
+    docWidth,
+    docHeight,
+    ...(offCoords.length > 0 ? { offCanvasCoords: offCoords } : {}),
+  }
+}
+
+export function applyClipboardToMaterializedCel(
+  baseWorking: WorkingPixelBuffer,
+  baseOffCanvas: readonly OffCanvasPixel[],
+  docWidth: number,
+  docHeight: number,
+  clipboard: PixelClipboard,
+  destX: number,
+  destY: number,
+  palette: Palette,
+): {
+  working: WorkingPixelBuffer
+  offCanvasPixels: OffCanvasPixel[]
+  pastedSelection: EditorSelection | null
+} {
+  const rx = Math.round(destX)
+  const ry = Math.round(destY)
+  const outWorking = createWorkingFromImmutable(commitWorkingBuffer(baseWorking))
+  const isRgba = outWorking.kind === 'rgba8'
+  const offCanvasMap = new Map<string, OffCanvasPixel>()
+  for (const pixel of baseOffCanvas) {
+    if (pixel.value !== 0) {
+      offCanvasMap.set(`${pixel.x},${pixel.y}`, { x: pixel.x, y: pixel.y, value: pixel.value })
+    }
+  }
+
+  const writeCoordRgba = (px: number, py: number, r: number, g: number, b: number, a: number): void => {
+    if (a === 0) return
+    if (px >= 0 && px < docWidth && py >= 0 && py < docHeight) {
+      writeRgbaPixel(outWorking, py * docWidth + px, { r, g, b, a })
+    } else {
+      offCanvasMap.set(`${px},${py}`, { x: px, y: py, value: packRgbaU32(r, g, b, a) })
+    }
+  }
+
+  const writeCoordIndexed = (px: number, py: number, targetIdx: number): void => {
+    if (targetIdx === 0) return
+    if (px >= 0 && px < docWidth && py >= 0 && py < docHeight) {
+      writePaletteIndex(outWorking, py * docWidth + px, targetIdx, palette)
+    } else {
+      offCanvasMap.set(`${px},${py}`, { x: px, y: py, value: targetIdx & 0xff })
+    }
+  }
+
+  const clipMask = clipboard.mask
+  for (let row = 0; row < clipboard.height; row += 1) {
+    for (let col = 0; col < clipboard.width; col += 1) {
+      const cell = row * clipboard.width + col
+      if (clipMask !== undefined && clipMask[cell] !== 1) continue
+      const px = rx + col
+      const py = ry + row
+      if (isRgba) {
+        if (clipboard.rgbaData !== undefined) {
+          const rOff = cell * 4
+          writeCoordRgba(
+            px,
+            py,
+            clipboard.rgbaData[rOff] ?? 0,
+            clipboard.rgbaData[rOff + 1] ?? 0,
+            clipboard.rgbaData[rOff + 2] ?? 0,
+            clipboard.rgbaData[rOff + 3] ?? 0,
+          )
+        } else {
+          const idx = clipboard.indices[cell] ?? 0
+          if (idx !== 0) {
+            const rgb = hexToRgb(palette.colors[idx] ?? '#000000')
+            writeCoordRgba(px, py, rgb.r, rgb.g, rgb.b, 255)
+          }
+        }
+      } else {
+        const targetIdx = resolveClipboardIndexedTargetIndex(clipboard, cell, palette)
+        writeCoordIndexed(px, py, targetIdx)
+      }
+    }
+  }
+
+  if (clipboard.offCanvasPixels !== undefined) {
+    for (const op of clipboard.offCanvasPixels) {
+      const px = rx + op.dx
+      const py = ry + op.dy
+      if (isRgba) {
+        writeCoordRgba(px, py, op.r, op.g, op.b, op.a)
+      } else {
+        const targetIdx = resolveClipboardOffCanvasIndexedTargetIndex(clipboard, op, palette)
+        writeCoordIndexed(px, py, targetIdx)
+      }
+    }
+  }
+
+  return {
+    working: outWorking,
+    offCanvasPixels: Array.from(offCanvasMap.values()),
+    pastedSelection: buildSelectionFromClipboard(clipboard, rx, ry, docWidth, docHeight),
   }
 }
 
@@ -7146,18 +7456,30 @@ export interface GuideSnapContext {
     readonly enabled: boolean
     readonly lineCount: number
     readonly points: readonly { readonly x: number; readonly y: number }[]
+    readonly horizonY?: number
+    readonly showHorizon?: boolean
+    readonly snapEnabled?: boolean
   } | null
   readonly canvasHeight: number
   readonly threshold?: number
+  readonly pixelSnap?: boolean
 }
 
 /**
  * Unified snapping onto Guide Lines (H/V), Unified Grid System (Square, Iso, Hex, Diamond, Dot, Triangular, Custom),
- * legacy grid descriptors, and Perspective rays.
+ * legacy grid descriptors, Perspective horizon & rays, and 1x1 document pixel grid.
  */
 export function snapPointToActiveGuides(pt: Point, ctx: GuideSnapContext): Point {
   const unifiedActive = Boolean(ctx.gridConfig?.snapEnabled)
-  if (!ctx.snapEnabled && !unifiedActive) return pt
+  const perspActive = Boolean(
+    ctx.perspectiveGuides?.enabled && (ctx.snapEnabled || ctx.perspectiveGuides?.snapEnabled),
+  )
+  if (!ctx.snapEnabled && !unifiedActive && !perspActive) {
+    if (ctx.pixelSnap) {
+      return snapPointToPixelGrid(pt)
+    }
+    return pt
+  }
   const threshold = ctx.threshold ?? 2
   let snappedX = pt.x
   let snappedY = pt.y
@@ -7270,28 +7592,45 @@ export function snapPointToActiveGuides(pt: Point, ctx: GuideSnapContext): Point
     }
   }
 
-  if (ctx.snapEnabled && ctx.perspectiveGuides?.enabled && ctx.perspectiveGuides.points.length > 0) {
-    const count = Math.max(4, Math.min(36, Math.round(ctx.perspectiveGuides.lineCount)))
-    for (const vp of ctx.perspectiveGuides.points) {
-      const dx = pt.x - vp.x
-      const dy = pt.y - vp.y
-      const r = Math.hypot(dx, dy)
-      if (r < 0.5) continue
-      for (let i = 0; i < count; i += 1) {
-        const theta = (i * Math.PI * 2) / count
-        const ux = Math.cos(theta)
-        const uy = Math.sin(theta)
-        const dot = dx * ux + dy * uy
-        if (dot <= 0) continue
-        const projX = Math.round(vp.x + ux * dot)
-        const projY = Math.round(vp.y + uy * dot)
-        const dist = Math.hypot(projX - pt.x, projY - pt.y)
-        if (dist <= threshold && (!hasOrthogonalSnap || dist < bestCandidateDist)) {
+  if (perspActive && ctx.perspectiveGuides) {
+    if (ctx.perspectiveGuides.horizonY !== undefined && ctx.perspectiveGuides.showHorizon !== false) {
+      const distY = Math.abs(pt.y - ctx.perspectiveGuides.horizonY)
+      if (distY <= threshold) {
+        const candidate: Point = { x: bestCandidate.x, y: ctx.perspectiveGuides.horizonY }
+        const dist = Math.hypot(candidate.x - pt.x, candidate.y - pt.y)
+        if (!hasOrthogonalSnap || dist <= bestCandidateDist) {
           bestCandidateDist = dist
-          bestCandidate = { x: projX, y: projY }
+          bestCandidate = candidate
         }
       }
     }
+    if (ctx.perspectiveGuides.points.length > 0) {
+      const count = Math.max(4, Math.min(36, Math.round(ctx.perspectiveGuides.lineCount)))
+      for (const vp of ctx.perspectiveGuides.points) {
+        const dx = pt.x - vp.x
+        const dy = pt.y - vp.y
+        const r = Math.hypot(dx, dy)
+        if (r < 0.5) continue
+        for (let i = 0; i < count; i += 1) {
+          const theta = (i * Math.PI * 2) / count
+          const ux = Math.cos(theta)
+          const uy = Math.sin(theta)
+          const dot = dx * ux + dy * uy
+          if (dot <= 0) continue
+          const projX = Math.round(vp.x + ux * dot)
+          const projY = Math.round(vp.y + uy * dot)
+          const dist = Math.hypot(projX - pt.x, projY - pt.y)
+          if (dist <= threshold && (!hasOrthogonalSnap || dist < bestCandidateDist)) {
+            bestCandidateDist = dist
+            bestCandidate = { x: projX, y: projY }
+          }
+        }
+      }
+    }
+  }
+
+  if (ctx.pixelSnap && !unifiedActive) {
+    return snapPointToPixelGrid(bestCandidate)
   }
 
   return bestCandidate

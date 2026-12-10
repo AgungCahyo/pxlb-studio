@@ -16,6 +16,8 @@ interface SelectionOptionsBarProps {
   readonly marchingAntsOpacity: number
   readonly polygonPointCount: number
   readonly hasSelection: boolean
+  readonly canPasteSelection?: boolean
+  readonly floatingPasteActive?: boolean
   readonly transformActive?: boolean
   readonly onChangeType: (type: SelectionShapeType) => void
   readonly onChangeMode: (mode: SelectionCombineMode) => void
@@ -24,6 +26,11 @@ interface SelectionOptionsBarProps {
   readonly onCommitPolygon: () => void
   readonly onCancelPolygon: () => void
   readonly onEnterTransform?: () => void
+  readonly onCopySelection?: () => void
+  readonly onCutSelection?: () => void
+  readonly onPasteSelection?: () => void
+  readonly onDuplicateSelection?: () => void
+  readonly onClearSelection?: () => void
   readonly onSelectAll: () => void
   readonly onInvert: () => void
   readonly onDeselect: () => void
@@ -52,6 +59,8 @@ export function SelectionOptionsBar({
   marchingAntsOpacity,
   polygonPointCount,
   hasSelection,
+  canPasteSelection = false,
+  floatingPasteActive = false,
   transformActive = false,
   onChangeType,
   onChangeMode,
@@ -60,6 +69,11 @@ export function SelectionOptionsBar({
   onCommitPolygon,
   onCancelPolygon,
   onEnterTransform,
+  onCopySelection,
+  onCutSelection,
+  onPasteSelection,
+  onDuplicateSelection,
+  onClearSelection,
   onSelectAll,
   onInvert,
   onDeselect,
@@ -229,6 +243,76 @@ export function SelectionOptionsBar({
             onClick={onEnterTransform}
           >
             <span>{t('selectionBar.transform')}</span>
+          </button>
+        ) : null}
+        {onCopySelection ? (
+          <button
+            type="button"
+            className="sel-opt-btn"
+            data-testid="sel-copy"
+            disabled={!hasSelection}
+            title={t('ctxRail.extra.selCopyTitle')}
+            aria-label={t('ctxRail.extra.selCopyTitle')}
+            onClick={onCopySelection}
+          >
+            <Icon name="copy" />
+            <span>{t('selBar.extra.copy')}</span>
+          </button>
+        ) : null}
+        {onCutSelection ? (
+          <button
+            type="button"
+            className="sel-opt-btn"
+            data-testid="sel-cut"
+            disabled={!hasSelection}
+            title={t('ctxRail.extra.selCutTitle')}
+            aria-label={t('ctxRail.extra.selCutTitle')}
+            onClick={onCutSelection}
+          >
+            <Icon name="cut" />
+            <span>{t('selBar.extra.cut')}</span>
+          </button>
+        ) : null}
+        {onPasteSelection ? (
+          <button
+            type="button"
+            className="sel-opt-btn"
+            data-testid="sel-paste"
+            disabled={!canPasteSelection}
+            title={t('ctxRail.extra.selPasteTitle')}
+            aria-label={t('ctxRail.extra.selPasteTitle')}
+            onClick={onPasteSelection}
+          >
+            <Icon name="paste" />
+            <span>{t('selBar.extra.paste')}</span>
+          </button>
+        ) : null}
+        {onDuplicateSelection ? (
+          <button
+            type="button"
+            className="sel-opt-btn"
+            data-testid="sel-duplicate"
+            disabled={!hasSelection}
+            title={t('ctxRail.extra.selDuplicateTitle')}
+            aria-label={t('ctxRail.extra.selDuplicateTitle')}
+            onClick={onDuplicateSelection}
+          >
+            <Icon name="duplicate" />
+            <span>{t('selBar.extra.duplicate')}</span>
+          </button>
+        ) : null}
+        {onClearSelection ? (
+          <button
+            type="button"
+            className="sel-opt-btn"
+            data-testid="sel-clear"
+            disabled={!hasSelection && !floatingPasteActive}
+            title={t('ctxRail.extra.selClearTitle')}
+            aria-label={t('ctxRail.extra.selClearTitle')}
+            onClick={onClearSelection}
+          >
+            <Icon name="trash" />
+            <span>{t('selBar.extra.clear')}</span>
           </button>
         ) : null}
         <button

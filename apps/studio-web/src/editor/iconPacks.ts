@@ -32,7 +32,7 @@ const ICON_FILENAME_ALIASES: Record<string, IconName> = {
   close: 'close',
   delete: 'trash',
   remove: 'trash',
-  copy: 'duplicate',
+  copy: 'copy',
   eyeshut: 'eye-off',
   'eye-closed': 'eye-off',
   hidden: 'eye-off',
