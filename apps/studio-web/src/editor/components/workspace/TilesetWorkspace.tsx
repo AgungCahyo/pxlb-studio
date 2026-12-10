@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import {
+  DEFAULT_GRID_CONFIG,
   TILE_SIZE_PRESETS,
+  type GridConfig,
   type Id,
   type ProjectDocument,
   type TileAnimationFrameRef,
@@ -8,6 +10,7 @@ import {
   type TilesetAsset,
   type TilesetTileDefinition,
 } from '@pxlb/document'
+import { parseGridColorToRgba } from '../../grid/gridConfig'
 import { Icon } from '../../icons'
 import { useStudioText } from '../../localeContext'
 import { downloadBlob } from '../../export'
@@ -60,6 +63,7 @@ export interface TilesetWorkspaceProps {
   readonly isMobileWorkspace: boolean
   readonly suspended?: boolean
   readonly initialTilesetId?: Id | null
+  readonly gridConfig?: GridConfig
   readonly onCommitDocument: (nextDoc: ProjectDocument, label: string) => void
   readonly onNotify: (msg: string) => void
   readonly onPaintInTilemap: (tilesetId: Id, tileId?: Id) => void
@@ -97,6 +101,7 @@ export function TilesetWorkspace({
   isMobileWorkspace,
   suspended = false,
   initialTilesetId,
+  gridConfig,
   onCommitDocument,
   onNotify,
   onPaintInTilemap,
@@ -427,7 +432,11 @@ export function TilesetWorkspace({
       const stepX = safeW + Math.max(0, spacingX)
       const stepY = safeH + Math.max(0, spacingY)
 
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.24)'
+      const hasCustomSliceColor =
+        gridConfig && gridConfig.color.toLowerCase() !== DEFAULT_GRID_CONFIG.color.toLowerCase()
+      ctx.strokeStyle = hasCustomSliceColor
+        ? parseGridColorToRgba(gridConfig.color, Math.max(24, Math.min(85, gridConfig.opacity)))
+        : 'rgba(255, 255, 255, 0.24)'
       ctx.lineWidth = 1
       for (let y = Math.max(0, offsetY); y + safeH <= decodedSource.height; y += stepY) {
         for (let x = Math.max(0, offsetX); x + safeW <= decodedSource.width; x += stepX) {

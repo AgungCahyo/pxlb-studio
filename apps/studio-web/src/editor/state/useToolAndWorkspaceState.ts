@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from 'react'
 import { getAllFrameTags, type Id, type PixelColorMode, type ProjectDocument } from '@pxlb/document'
 import {
+  DEFAULT_GRID_CONFIG,
+  gridConfigFromLegacy,
+  normalizeGridConfig,
+  toLegacyGridSnapshot,
+  type GridConfig,
+} from '../grid/gridConfig'
+import {
   DEFAULT_PREFS,
   normalizeWorkspacePrefs,
   resetWorkspaceProfileInPrefs,
@@ -544,7 +551,9 @@ export function useToolAndWorkspaceState() {
   const [animationSpeedMultiplier, setAnimationSpeedMultiplier] = useState(1)
   const [levelsChannel, setLevelsChannel] = useState<LevelsChannel>('rgb')
 
-  const [customGrid, setCustomGrid, customGridRef] = useSyncedState<CustomGridOptions>({
+  const [gridConfig, setGridConfigRaw, gridConfigRef] =
+    useSyncedState<GridConfig>(DEFAULT_GRID_CONFIG)
+  const [customGrid, setCustomGridRaw, customGridRef] = useSyncedState<CustomGridOptions>({
     enabled: false,
     width: 8,
     height: 8,
@@ -552,19 +561,70 @@ export function useToolAndWorkspaceState() {
     offsetY: 0,
     color: '#38bdf8',
   })
-  const [isometricGrid, setIsometricGrid, isometricGridRef] =
+  const [isometricGrid, setIsometricGridRaw, isometricGridRef] =
     useSyncedState<IsometricGridOptions>({
       enabled: false,
       size: 16,
       color: '#a855f7',
     })
+
+  const setGridConfig = useCallback(
+    (action: SetStateAction<GridConfig>) => {
+      setGridConfigRaw((prev) => {
+        const next = normalizeGridConfig(
+          typeof action === 'function' ? action(prev) : action,
+          prev,
+        )
+        const legacy = toLegacyGridSnapshot(next)
+        setCustomGridRaw(legacy.customGrid)
+        setIsometricGridRaw(legacy.isometricGrid)
+        return next
+      })
+    },
+    [setCustomGridRaw, setGridConfigRaw, setIsometricGridRaw],
+  )
+
+  const setCustomGrid = useCallback(
+    (action: SetStateAction<CustomGridOptions>) => {
+      setCustomGridRaw((prev) => {
+        const next = typeof action === 'function' ? action(prev) : action
+        setGridConfigRaw((currGrid) =>
+          gridConfigFromLegacy(next, isometricGridRef.current, currGrid),
+        )
+        return next
+      })
+    },
+    [isometricGridRef, setCustomGridRaw, setGridConfigRaw],
+  )
+
+  const setIsometricGrid = useCallback(
+    (action: SetStateAction<IsometricGridOptions>) => {
+      setIsometricGridRaw((prev) => {
+        const next = typeof action === 'function' ? action(prev) : action
+        setGridConfigRaw((currGrid) =>
+          gridConfigFromLegacy(customGridRef.current, next, currGrid),
+        )
+        return next
+      })
+    },
+    [customGridRef, setGridConfigRaw, setIsometricGridRaw],
+  )
   const [perspectiveGuides, setPerspectiveGuides, perspectiveGuidesRef] =
     useSyncedState<PerspectiveGuideOptions>({
       enabled: false,
+      mode: '2-point',
       lineCount: 12,
       color: '#f59e0b',
-      points: [{ id: 'vp-1', x: 16, y: 16 }],
+      horizonY: 16,
+      showHorizon: true,
+      snapEnabled: false,
+      points: [
+        { id: 'vp-1', x: 0, y: 16 },
+        { id: 'vp-2', x: 32, y: 16 },
+      ],
     })
+  const [editingPerspectiveGuides, setEditingPerspectiveGuides, editingPerspectiveGuidesRef] =
+    useSyncedState(false)
   const [snapToGuides, setSnapToGuides, snapToGuidesRef] = useSyncedState(true)
 
   const [stabilizer, setStabilizer, stabilizerRef] = useSyncedState(0)
@@ -951,6 +1011,9 @@ export function useToolAndWorkspaceState() {
     setAnimationSpeedMultiplier,
     levelsChannel,
     setLevelsChannel,
+    gridConfig,
+    setGridConfig,
+    gridConfigRef,
     customGrid,
     setCustomGrid,
     customGridRef,
@@ -960,6 +1023,9 @@ export function useToolAndWorkspaceState() {
     perspectiveGuides,
     setPerspectiveGuides,
     perspectiveGuidesRef,
+    editingPerspectiveGuides,
+    setEditingPerspectiveGuides,
+    editingPerspectiveGuidesRef,
     snapToGuides,
     setSnapToGuides,
     snapToGuidesRef,

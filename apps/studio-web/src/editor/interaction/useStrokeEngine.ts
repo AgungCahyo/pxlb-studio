@@ -6,6 +6,7 @@ import {
   type SetStateAction,
 } from 'react'
 import type { Cel, ProjectDocument } from '@pxlb/document'
+import type { GridConfig } from '../grid/gridConfig'
 import {
   createStrokePath,
   extendStrokePath,
@@ -181,6 +182,7 @@ export interface UseStrokeEngineParams {
   readonly symmetryOpenRef: MutableRefObject<boolean>
   readonly paletteLockedRef: MutableRefObject<boolean>
   readonly snapToGuidesRef: MutableRefObject<boolean>
+  readonly gridConfigRef?: MutableRefObject<GridConfig>
   readonly customGridRef: MutableRefObject<CustomGridOptions>
   readonly isometricGridRef: MutableRefObject<IsometricGridOptions>
   readonly perspectiveGuidesRef: MutableRefObject<PerspectiveGuideOptions>
@@ -265,6 +267,7 @@ export function useStrokeEngine({
   symmetryOpenRef,
   paletteLockedRef,
   snapToGuidesRef,
+  gridConfigRef,
   customGridRef,
   isometricGridRef,
   perspectiveGuidesRef,
@@ -325,6 +328,7 @@ export function useStrokeEngine({
       return snapPointToActiveGuides(pt, {
         snapEnabled: snapToGuidesRef.current,
         guides: doc.guides,
+        gridConfig: gridConfigRef?.current ?? null,
         customGrid: customGridRef.current,
         isometricGrid: isometricGridRef.current,
         perspectiveGuides: perspectiveGuidesRef.current,
@@ -332,11 +336,11 @@ export function useStrokeEngine({
         threshold: 2,
       })
     },
-    [customGridRef, isometricGridRef, perspectiveGuidesRef, snapToGuidesRef],
+    [customGridRef, gridConfigRef, isometricGridRef, perspectiveGuidesRef, snapToGuidesRef],
   )
 
   const beginStroke = useCallback(
-    (point: Point, pressure = 1): void => {
+    (rawOriginPoint: Point, pressure = 1): void => {
       const current = historyRef.current.present
       const layer = current.document.layers[current.activeLayerId]
       if (layer?.kind === 'reference' || layer?.kind === 'group') {
@@ -358,6 +362,19 @@ export function useStrokeEngine({
       }
 
       const activeTool = toolRef.current
+      const point =
+        gridConfigRef?.current?.snapEnabled &&
+        (activeTool === 'brush' ||
+          activeTool === 'eraser' ||
+          activeTool === 'line' ||
+          activeTool === 'rect' ||
+          activeTool === 'light-brush' ||
+          activeTool === 'light-beam' ||
+          activeTool === 'light-streak' ||
+          activeTool === 'light-trail' ||
+          activeTool === 'neon-pen')
+          ? snapPointWithGuides(rawOriginPoint, current.document)
+          : rawOriginPoint
       const rawOpacity = brushOpacityRef.current
       const isLightActive = isLightingTool(activeTool)
       if (isLightActive && rawOpacity <= 0) {
@@ -824,6 +841,7 @@ export function useStrokeEngine({
       customObjectsRef,
       ditherPatternRef,
       findActiveCel,
+      gridConfigRef,
       historyRef,
       lightingToolOptionsRef,
       lineCurveModeRef,
@@ -839,6 +857,7 @@ export function useStrokeEngine({
       setStatus,
       shadingModeRef,
       shapeModeRef,
+      snapPointWithGuides,
       sprayIntensityRef,
       sprayModeRef,
       strokeAutoAaRef,
@@ -893,6 +912,15 @@ export function useStrokeEngine({
         }
         if (pixelX === session.last.x && pixelY === session.last.y) return false
         point = { x: pixelX, y: pixelY }
+      } else if (
+        gridConfigRef?.current?.snapEnabled &&
+        (session.tool === 'brush' ||
+          session.tool === 'eraser' ||
+          session.tool === 'light-brush' ||
+          session.tool === 'light-trail' ||
+          session.tool === 'neon-pen')
+      ) {
+        point = snapPointWithGuides(point, session.colorDocument)
       }
 
       const clampedPressure = Math.max(0.05, Math.min(1, Number.isFinite(pressure) ? pressure : 1))
@@ -1356,6 +1384,7 @@ export function useStrokeEngine({
       activeCustomObjectIdRef,
       customBrushesRef,
       customObjectsRef,
+      gridConfigRef,
       historyRef,
       lightingToolOptionsRef,
       liquifyIntensityRef,

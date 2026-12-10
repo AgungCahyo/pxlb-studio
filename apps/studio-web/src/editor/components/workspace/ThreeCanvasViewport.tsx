@@ -3,7 +3,9 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import {
+  DEFAULT_GRID_CONFIG,
   VOLUMETRIC_FACE_IDS,
+  type GridConfig,
   type Project3DSettings,
   type ProjectDocument,
   type ThreeDMaterialFinish,
@@ -43,6 +45,7 @@ export interface ThreeCanvasViewportProps {
   readonly onExportGlb?: () => Promise<void> | void
   readonly activeVolumetricFaceId?: VolumetricFaceId
   readonly onSelectVolumetricFace?: (faceId: VolumetricFaceId) => void
+  readonly gridConfig?: GridConfig
 }
 
 function detectSoftwareWebGL(): { readonly supported: boolean; readonly isSoftware: boolean } {
@@ -147,6 +150,7 @@ export function ThreeCanvasViewport({
   onExportGlb,
   activeVolumetricFaceId = 'front',
   onSelectVolumetricFace,
+  gridConfig,
 }: ThreeCanvasViewportProps) {
   const t = useStudioText()
   const stageRef = useRef<HTMLDivElement | null>(null)
@@ -685,8 +689,24 @@ export function ThreeCanvasViewport({
     const grid = gridHelperRef.current
     if (!grid) return
     grid.visible = showGrid
+    const mats = Array.isArray(grid.material) ? grid.material : [grid.material]
+    const isCustomTint =
+      gridConfig !== undefined &&
+      gridConfig.color.toLowerCase() !== DEFAULT_GRID_CONFIG.color.toLowerCase()
+    const isCustomOpacity =
+      gridConfig !== undefined && gridConfig.opacity !== DEFAULT_GRID_CONFIG.opacity
+    for (const gm of mats) {
+      if (gm instanceof THREE.LineBasicMaterial) {
+        gm.color.set(isCustomTint && gridConfig ? gridConfig.color : '#ffffff')
+        gm.opacity =
+          isCustomOpacity && gridConfig
+            ? Math.max(0.1, Math.min(0.95, gridConfig.opacity / 100))
+            : 0.5
+        gm.needsUpdate = true
+      }
+    }
     requestRender()
-  }, [showGrid, requestRender])
+  }, [showGrid, gridConfig, requestRender])
 
   useEffect(() => {
     const axes = axesHelperRef.current

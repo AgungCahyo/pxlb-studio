@@ -506,6 +506,9 @@ export function normalizeWorkspacePrefs(prefs: WorkspacePreferences): WorkspaceP
     rawProfiles['3d'] !== undefined &&
     workspaceLayoutProfilesEqual(rawProfiles['3d'], normalized3d)
 
+  const normalizedPixelSnap = typeof prefs.pixelSnap === 'boolean' ? prefs.pixelSnap : false
+  const samePixelSnap = normalizedPixelSnap === (prefs.pixelSnap ?? false)
+
   if (
     sameProfiles &&
     normalizedPos === prefs.layerPanelPosition &&
@@ -513,6 +516,7 @@ export function normalizeWorkspacePrefs(prefs: WorkspacePreferences): WorkspaceP
     normalizedExpandedWidth === prefs.expandedWidthTimeline &&
     normalizedQuickShapeHoldLine === prefs.quickShapeHoldLine &&
     normalizedIndicesStartAtZero === prefs.indicesStartAtZero &&
+    samePixelSnap &&
     sameShortcuts &&
     sameJoystickSlots &&
     sameJoystickResetAfter &&
@@ -574,6 +578,7 @@ export function normalizeWorkspacePrefs(prefs: WorkspacePreferences): WorkspaceP
     expandedWidthTimeline: normalizedExpandedWidth,
     quickShapeHoldLine: normalizedQuickShapeHoldLine,
     indicesStartAtZero: normalizedIndicesStartAtZero,
+    pixelSnap: normalizedPixelSnap,
     timelapseEnabled: normalizedTimelapseEnabled,
     storageLocation: normalizedStorageLocation,
     keyboardShortcuts: normalizedShortcuts,
@@ -818,6 +823,7 @@ export type WorkspaceEnvironmentPreferences = Pick<
   | 'showOpacity'
   | 'showHistoryButtons'
   | 'showPixelGrid'
+  | 'pixelSnap'
   | 'gridThreshold'
   | 'tiledMode'
   | 'pixelPerfect'
@@ -911,6 +917,7 @@ export function extractWorkspacePreferences(
     showOpacity: prefs.showOpacity,
     showHistoryButtons: prefs.showHistoryButtons,
     showPixelGrid: prefs.showPixelGrid,
+    ...(prefs.pixelSnap !== undefined ? { pixelSnap: prefs.pixelSnap } : {}),
     gridThreshold: prefs.gridThreshold,
     tiledMode: prefs.tiledMode,
     pixelPerfect: prefs.pixelPerfect,
@@ -961,6 +968,7 @@ export const DEFAULT_PREFS: WorkspacePreferences = {
   showOpacity: true,
   showHistoryButtons: true,
   showPixelGrid: true,
+  pixelSnap: false,
   gridThreshold: 8,
   tiledMode: false,
   pixelPerfect: false,

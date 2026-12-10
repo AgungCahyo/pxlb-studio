@@ -10,7 +10,8 @@ import {
   type RefObject,
   type SetStateAction,
 } from 'react'
-import type { ArtworkStats, DocumentEffect, Id, ProjectDocument } from '@pxlb/document'
+import type { ArtworkStats, DocumentEffect, GridConfig, Id, ProjectDocument } from '@pxlb/document'
+import { computeVisibleDocumentBounds, type GridBounds } from '../grid/gridGeometry'
 import {
   canRedo,
   canUndo,
@@ -254,11 +255,17 @@ export interface UseEditorCanvasRendererOptions {
   readonly width: number
   readonly height: number
   readonly canvasRef: RefObject<HTMLCanvasElement | null>
+  readonly viewportRef?: RefObject<HTMLDivElement | null>
   readonly historyRef: MutableRefObject<EditorHistory>
   readonly renderedZoom: number
   readonly renderedZoomRef: MutableRefObject<number>
+  readonly pan?: Point
+  readonly canvasRotation?: number
+  readonly canvasRotationRef?: MutableRefObject<number>
   readonly prefs: WorkspacePreferences
   readonly prefsRef: MutableRefObject<WorkspacePreferences>
+  readonly gridConfig?: GridConfig
+  readonly gridConfigRef?: MutableRefObject<GridConfig>
   readonly customGrid: CustomGridOptions
   readonly customGridRef: MutableRefObject<CustomGridOptions>
   readonly isometricGrid: IsometricGridOptions
@@ -282,11 +289,17 @@ export function useEditorCanvasRenderer({
   width,
   height,
   canvasRef,
+  viewportRef,
   historyRef,
   renderedZoom,
   renderedZoomRef,
+  pan,
+  canvasRotation = 0,
+  canvasRotationRef,
   prefs,
   prefsRef,
+  gridConfig,
+  gridConfigRef,
   customGrid,
   customGridRef,
   isometricGrid,
@@ -364,22 +377,58 @@ export function useEditorCanvasRenderer({
     renderQuality,
   ])
 
+  const computeCurrentVisibleBounds = useCallback(
+    (zoomForBounds: number, rotDeg: number): GridBounds | null => {
+      const vp = viewportRef?.current
+      const canvas = canvasRef.current
+      if (!vp || !canvas) return null
+      const vRect = vp.getBoundingClientRect()
+      const cRect = canvas.getBoundingClientRect()
+      return computeVisibleDocumentBounds({
+        viewportWidth: vRect.width,
+        viewportHeight: vRect.height,
+        viewportLeft: vRect.left,
+        viewportTop: vRect.top,
+        canvasLeft: cRect.left,
+        canvasTop: cRect.top,
+        canvasWidth: cRect.width,
+        canvasHeight: cRect.height,
+        docWidth: width,
+        docHeight: height,
+        zoom: zoomForBounds,
+        rotationDeg: rotDeg,
+      })
+    },
+    [canvasRef, height, viewportRef, width],
+  )
+
   const getCanvasRenderOptions = useCallback((): DrawCanvasOptions => {
     const doc = historyRef.current.present.document
+    const resolvedGrid = gridConfigRef?.current ?? null
+    const visibleBounds = computeCurrentVisibleBounds(
+      renderedZoomRef.current,
+      canvasRotationRef?.current ?? 0,
+    )
     return buildDrawCanvasOptions({
       documentModel: doc,
       activeLayerId: historyRef.current.present.activeLayerId,
       prefs: prefsRef.current,
+      gridConfig: resolvedGrid,
+      visibleBounds,
       customGrid: customGridRef.current,
       isometricGrid: isometricGridRef.current,
       perspectiveGuides: perspectiveGuidesRef.current,
     })
   }, [
-    historyRef,
-    prefsRef,
+    canvasRotationRef,
+    computeCurrentVisibleBounds,
     customGridRef,
+    gridConfigRef,
+    historyRef,
     isometricGridRef,
     perspectiveGuidesRef,
+    prefsRef,
+    renderedZoomRef,
   ])
 
   const renderCompositeToCanvas = useCallback(
@@ -430,6 +479,7 @@ export function useEditorCanvasRenderer({
   useLayoutEffect(() => {
     const canvas = canvasRef.current
     if (canvas === null) return
+    const visibleBounds = computeCurrentVisibleBounds(renderedZoom, canvasRotation)
     drawEditorCanvas(
       canvas,
       composite,
@@ -440,6 +490,8 @@ export function useEditorCanvasRenderer({
         documentModel,
         activeLayerId,
         prefs,
+        gridConfig: gridConfig ?? null,
+        visibleBounds,
         customGrid,
         isometricGrid,
         perspectiveGuides,
@@ -453,11 +505,16 @@ export function useEditorCanvasRenderer({
     width,
     height,
     renderedZoom,
+    pan?.x,
+    pan?.y,
+    canvasRotation,
+    computeCurrentVisibleBounds,
     prefs.showPixelGrid,
     prefs.gridThreshold,
     prefs.tiledMode,
     prefs.theme,
     prefs.customThemeColors,
+    gridConfig,
     customGrid,
     isometricGrid,
     perspectiveGuides,

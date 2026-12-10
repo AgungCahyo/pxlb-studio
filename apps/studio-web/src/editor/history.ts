@@ -251,6 +251,25 @@ export function commitHistory(
   }
 }
 
+/**
+ * Update metadata on the active document snapshot without creating an undo/redo step
+ * or clearing the redo stack (used for non-destructive workspace settings like GridConfig).
+ */
+export function updateHistoryDocumentSilently(
+  history: EditorHistory,
+  updater: (doc: ProjectDocument) => ProjectDocument,
+): EditorHistory {
+  const nextDoc = updater(history.present.document)
+  if (nextDoc === history.present.document) return history
+  return {
+    ...history,
+    present: {
+      ...history.present,
+      document: nextDoc,
+    },
+  }
+}
+
 function findLastContextIndex(
   past: readonly HistoryStep[],
   context?: HistoryEditContext,

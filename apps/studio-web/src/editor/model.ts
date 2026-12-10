@@ -42,10 +42,12 @@ import {
   type PixelBuffer,
   type PixelColorMode,
   type ProjectDocument,
+  type GridConfig,
   type ReferenceFrameData,
   type TilemapContent,
   type TilemapLayerConfig,
 } from '@pxlb/document'
+import { snapPointToUnifiedGrid } from './grid/gridSnapping'
 import {
   clampPaletteColumns,
   resolvePaletteArrangement,
@@ -7138,6 +7140,8 @@ export interface GuideSnapContext {
     readonly offsetY: number
   } | null
   readonly isometricGrid?: { readonly enabled: boolean; readonly size: number } | null
+  readonly gridConfig?: GridConfig | null
+  readonly gridSnapThreshold?: number
   readonly perspectiveGuides?: {
     readonly enabled: boolean
     readonly lineCount: number
@@ -7148,58 +7152,84 @@ export interface GuideSnapContext {
 }
 
 /**
- * P0-7: Unified snapping onto Guide Lines (H/V), Custom Grid edges/corners, 2:1 Isometric grid vertices, and Perspective rays.
+ * Unified snapping onto Guide Lines (H/V), Unified Grid System (Square, Iso, Hex, Diamond, Dot, Triangular, Custom),
+ * legacy grid descriptors, and Perspective rays.
  */
 export function snapPointToActiveGuides(pt: Point, ctx: GuideSnapContext): Point {
-  if (!ctx.snapEnabled) return pt
+  const unifiedActive = Boolean(ctx.gridConfig?.snapEnabled)
+  if (!ctx.snapEnabled && !unifiedActive) return pt
   const threshold = ctx.threshold ?? 2
   let snappedX = pt.x
   let snappedY = pt.y
   let bestGuideXDist = threshold + 1e-6
   let bestGuideYDist = threshold + 1e-6
 
-  for (const guide of ctx.guides) {
-    if (guide.orientation === 'vertical') {
-      const dist = Math.abs(pt.x - guide.position)
-      if (dist <= bestGuideXDist) {
-        bestGuideXDist = dist
-        snappedX = guide.position
-      }
-    } else {
-      const dist = Math.abs(pt.y - guide.position)
-      if (dist <= bestGuideYDist) {
-        bestGuideYDist = dist
-        snappedY = guide.position
+  if (ctx.snapEnabled) {
+    for (const guide of ctx.guides) {
+      if (guide.orientation === 'vertical') {
+        const dist = Math.abs(pt.x - guide.position)
+        if (dist <= bestGuideXDist) {
+          bestGuideXDist = dist
+          snappedX = guide.position
+        }
+      } else {
+        const dist = Math.abs(pt.y - guide.position)
+        if (dist <= bestGuideYDist) {
+          bestGuideYDist = dist
+          snappedY = guide.position
+        }
       }
     }
-  }
 
-  if (ctx.customGrid?.enabled && ctx.customGrid.width > 0 && ctx.customGrid.height > 0) {
-    const gw = Math.max(1, Math.round(ctx.customGrid.width))
-    const gh = Math.max(1, Math.round(ctx.customGrid.height))
-    const ox = ((Math.round(ctx.customGrid.offsetX) % gw) + gw) % gw
-    const oy = ((Math.round(ctx.customGrid.offsetY) % gh) + gh) % gh
-    const nearestGridX = Math.round((pt.x - ox) / gw) * gw + ox
-    const nearestGridY = Math.round((pt.y - oy) / gh) * gh + oy
-    const distX = Math.abs(pt.x - nearestGridX)
-    const distY = Math.abs(pt.y - nearestGridY)
-    if (distX <= bestGuideXDist) {
-      bestGuideXDist = distX
-      snappedX = nearestGridX
-    }
-    if (distY <= bestGuideYDist) {
-      bestGuideYDist = distY
-      snappedY = nearestGridY
+    if (
+      ctx.gridConfig === undefined &&
+      ctx.customGrid?.enabled &&
+      ctx.customGrid.width > 0 &&
+      ctx.customGrid.height > 0
+    ) {
+      const gw = Math.max(1, Math.round(ctx.customGrid.width))
+      const gh = Math.max(1, Math.round(ctx.customGrid.height))
+      const ox = ((Math.round(ctx.customGrid.offsetX) % gw) + gw) % gw
+      const oy = ((Math.round(ctx.customGrid.offsetY) % gh) + gh) % gh
+      const nearestGridX = Math.round((pt.x - ox) / gw) * gw + ox
+      const nearestGridY = Math.round((pt.y - oy) / gh) * gh + oy
+      const distX = Math.abs(pt.x - nearestGridX)
+      const distY = Math.abs(pt.y - nearestGridY)
+      if (distX <= bestGuideXDist) {
+        bestGuideXDist = distX
+        snappedX = nearestGridX
+      }
+      if (distY <= bestGuideYDist) {
+        bestGuideYDist = distY
+        snappedY = nearestGridY
+      }
     }
   }
 
   let bestCandidate: Point = { x: snappedX, y: snappedY }
   let bestCandidateDist = Math.hypot(bestCandidate.x - pt.x, bestCandidate.y - pt.y)
-  const hasOrthogonalSnap = bestGuideXDist <= threshold || bestGuideYDist <= threshold
+  const hasOrthogonalSnap =
+    ctx.snapEnabled && (bestGuideXDist <= threshold || bestGuideYDist <= threshold)
 
-  if (ctx.isometricGrid?.enabled && ctx.isometricGrid.size > 0) {
-    // Matches drawEditorCanvas isometric lines:
-    // y = 0.5 * (x - c0)  and  y = height - 0.5 * (x - c1), with c0, c1 in multiples of step
+  if (ctx.gridConfig !== undefined && ctx.gridConfig !== null && ctx.gridConfig.snapEnabled) {
+    const res = snapPointToUnifiedGrid(pt, ctx.gridConfig, {
+      ...(ctx.gridSnapThreshold !== undefined ? { threshold: ctx.gridSnapThreshold } : {}),
+      roundToPixel: true,
+    })
+    if (res.snapped) {
+      const dist = Math.hypot(res.point.x - pt.x, res.point.y - pt.y)
+      if (!hasOrthogonalSnap || dist < bestCandidateDist) {
+        bestCandidateDist = dist
+        bestCandidate = res.point
+      }
+    }
+  } else if (
+    ctx.snapEnabled &&
+    ctx.gridConfig === undefined &&
+    ctx.isometricGrid?.enabled &&
+    ctx.isometricGrid.size > 0
+  ) {
+    // Legacy isometric snapping fallback for callers without gridConfig
     const step = Math.max(4, Math.round(ctx.isometricGrid.size))
     const c0Exact = pt.x - 2 * pt.y
     const c1Exact = pt.x + 2 * (pt.y - ctx.canvasHeight)
@@ -7218,9 +7248,7 @@ export function snapPointToActiveGuides(pt: Point, ctx: GuideSnapContext): Point
       }
     }
 
-    // Also allow closest projection onto nearest isometric diagonal line
     for (const c0 of c0Candidates) {
-      // Line (x - c0) - 2y = 0 -> normal (1, -2), len^2 = 5
       const signed = (pt.x - c0 - 2 * pt.y) / 5
       const projX = Math.round(pt.x - signed)
       const projY = Math.round(pt.y + 2 * signed)
@@ -7231,7 +7259,6 @@ export function snapPointToActiveGuides(pt: Point, ctx: GuideSnapContext): Point
       }
     }
     for (const c1 of c1Candidates) {
-      // Line (x - c1) + 2(y - H) = 0 -> normal (1, 2), len^2 = 5
       const signed = (pt.x - c1 + 2 * (pt.y - ctx.canvasHeight)) / 5
       const projX = Math.round(pt.x - signed)
       const projY = Math.round(pt.y - 2 * signed)
@@ -7243,7 +7270,7 @@ export function snapPointToActiveGuides(pt: Point, ctx: GuideSnapContext): Point
     }
   }
 
-  if (ctx.perspectiveGuides?.enabled && ctx.perspectiveGuides.points.length > 0) {
+  if (ctx.snapEnabled && ctx.perspectiveGuides?.enabled && ctx.perspectiveGuides.points.length > 0) {
     const count = Math.max(4, Math.min(36, Math.round(ctx.perspectiveGuides.lineCount)))
     for (const vp of ctx.perspectiveGuides.points) {
       const dx = pt.x - vp.x

@@ -19,6 +19,7 @@ import {
   validateTilesetExtensions,
   validateTilesetSources,
 } from './tilemap'
+import { validateGridConfig } from './grid'
 
 const maxIndexedByteCache = new WeakMap<PixelBuffer, number>()
 
@@ -680,6 +681,12 @@ export function validateDocument(doc: ProjectDocument): ValidationIssue[] {
 
   if (doc.tilemap !== undefined) {
     issues.push(...validateTilemapProjectData(doc))
+  }
+
+  if (doc.grid !== undefined) {
+    for (const gi of validateGridConfig(doc.grid)) {
+      issues.push(issue(gi.code, gi.path, gi.message))
+    }
   }
 
   return issues

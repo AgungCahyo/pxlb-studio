@@ -2,6 +2,7 @@ import type { DocumentEffect } from './effects'
 import type { Id } from './ids'
 import type { PixelBuffer } from './pixel-buffer'
 import type { VolumetricProjectData } from './volumetric'
+import type { GridConfig } from './grid'
 import type {
   TilemapProjectData,
   TilesetSlicingRule,
@@ -401,4 +402,5 @@ export interface ProjectDocument {
   readonly volumetric?: VolumetricProjectData
   readonly tilemap?: TilemapProjectData
   readonly slices?: readonly SpriteSlice[]
+  readonly grid?: GridConfig
 }

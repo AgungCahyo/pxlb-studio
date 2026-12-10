@@ -204,6 +204,7 @@ export interface WorkspacePreferences {
   readonly showOpacity: boolean
   readonly showHistoryButtons: boolean
   readonly showPixelGrid: boolean
+  readonly pixelSnap?: boolean
   readonly gridThreshold: number
   readonly tiledMode: boolean
   readonly pixelPerfect: boolean

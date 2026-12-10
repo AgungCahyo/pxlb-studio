@@ -1674,3 +1674,127 @@
   outline: 2px solid #f59e0b;
   outline-offset: -1px;
 }
+
+/* Unified Grid Settings */
+.grid-settings-compact {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.grid-section {
+  gap: 6px;
+}
+
+.grid-toggle-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
+
+.grid-pair-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(58px, 76px));
+  gap: 6px;
+}
+
+.grid-range-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+  justify-content: flex-end;
+}
+
+.grid-range-row input[type='range'] {
+  width: min(140px, 100%);
+  min-width: 84px;
+}
+
+.grid-range-value {
+  min-width: 36px;
+  text-align: right;
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+
+.grid-iso-ratio-controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.grid-iso-ratio-controls .mini-button.active {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, var(--panel-raised));
+}
+
+.grid-advanced-disclosure {
+  padding: 6px 8px;
+}
+
+.grid-advanced-summary {
+  cursor: pointer;
+  list-style: none;
+  font-size: var(--text-xs);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  user-select: none;
+}
+
+.grid-advanced-summary::after {
+  content: '▾';
+  font-size: 11px;
+  transition: transform 120ms ease;
+}
+
+.grid-advanced-disclosure:not([open]) .grid-advanced-summary::after {
+  transform: rotate(-90deg);
+}
+
+.grid-advanced-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+
+.grid-reset-row {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 2px;
+}
+
+@media (max-width: 620px) {
+  .grid-settings-compact .select-row {
+    flex-wrap: wrap;
+    gap: 4px 8px;
+  }
+
+  .grid-pair-row {
+    width: 100%;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .grid-range-row {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .grid-range-row input[type='range'] {
+    flex: 1;
+    width: auto;
+  }
+}
+

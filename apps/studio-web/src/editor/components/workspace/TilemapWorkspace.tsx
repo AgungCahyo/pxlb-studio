@@ -9,6 +9,8 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react'
 import {
+  DEFAULT_GRID_CONFIG,
+  GRID_TYPES,
   TILE_SIZE_PRESETS,
   addTilemapLayerInDocument,
   applyTilemapCellEditsInDocument,
@@ -16,12 +18,15 @@ import {
   duplicateTilemapLayerInDocument,
   ensureDocHasTilemap,
   getTilemapCellFromLayer,
+  normalizeGridConfig,
   removeTilemapLayerInDocument,
   reorderTilemapLayerInDocument,
   resizeTilemapInDocument,
   setActiveTilemapLayerInDocument,
   setDocumentTilemap,
   updateTilemapLayerInDocument,
+  type GridConfig,
+  type GridType,
   type Id,
   type ProjectDocument,
   type TileRotation,
@@ -32,6 +37,8 @@ import {
   type TilesetAsset,
   type TilesetTileDefinition,
 } from '@pxlb/document'
+import { switchGridType } from '../../grid/gridConfig'
+import { canvasToGridCell } from '../../grid/gridGeometry'
 import { Icon } from '../../icons'
 import { useStudioText } from '../../localeContext'
 import { downloadBlob } from '../../export'
@@ -93,6 +100,8 @@ export interface TilemapWorkspaceProps {
   readonly checkerLight: boolean
   readonly isMobileWorkspace: boolean
   readonly suspended?: boolean
+  readonly gridConfig?: GridConfig
+  readonly onUpdateGridConfig?: (next: GridConfig) => void
   readonly onCommitDocument: (nextDoc: ProjectDocument, label: string) => void
   readonly onNotify: (msg: string) => void
 }
@@ -134,6 +143,8 @@ export function TilemapWorkspace({
   checkerLight,
   isMobileWorkspace,
   suspended = false,
+  gridConfig,
+  onUpdateGridConfig,
   onCommitDocument,
   onNotify,
 }: TilemapWorkspaceProps) {
@@ -199,6 +210,21 @@ export function TilemapWorkspace({
   const [brushFlipY, setBrushFlipY] = useState(false)
   const [brushRotation, setBrushRotation] = useState<TileRotation>(0)
   const [showGrid, setShowGrid] = useState(() => baseTilemap.gridVisible ?? true)
+  const [localGridConfig, setLocalGridConfig] = useState<GridConfig>(
+    () => gridConfig ?? DEFAULT_GRID_CONFIG,
+  )
+  const effectiveGridConfig = gridConfig ?? localGridConfig
+  const updateEffectiveGrid = useCallback(
+    (next: GridConfig) => {
+      const normalized = normalizeGridConfig(next)
+      if (onUpdateGridConfig) {
+        onUpdateGridConfig(normalized)
+      } else {
+        setLocalGridConfig(normalized)
+      }
+    },
+    [onUpdateGridConfig],
+  )
   const [isPlayingAnim, setIsPlayingAnim] = useState(false)
   const [animationTimeMs, setAnimationTimeMs] = useState(0)
 
@@ -683,6 +709,7 @@ export function TilemapWorkspace({
             ? { col: hoverCell.col, row: hoverCell.row, clipboard }
             : null,
         animationTimeMs: isPlayingAnim || animationTimeMs > 0 ? animationTimeMs : undefined,
+        gridConfig: effectiveGridConfig,
       })
     }
 
@@ -697,6 +724,7 @@ export function TilemapWorkspace({
     pan,
     zoom,
     showGrid,
+    effectiveGridConfig,
     checkerLight,
     hoverCell,
     activeTool,
@@ -1893,6 +1921,37 @@ export function TilemapWorkspace({
             </label>
           </div>
 
+          <label className="tile-ws-scale-row">
+            <span>{t('grid.type')}</span>
+            <select
+              value={effectiveGridConfig.type}
+              aria-label={t('grid.type')}
+              data-testid="tm-ws-grid-type"
+              onChange={(e) => {
+                const nextType = e.target.value as GridType
+                const switched = switchGridType(effectiveGridConfig, nextType)
+                updateEffectiveGrid({
+                  ...switched,
+                  cellWidth:
+                    nextType === 'square' || nextType === 'isometric' || nextType === 'diamond'
+                      ? baseTilemap.tileWidth
+                      : switched.cellWidth,
+                  cellHeight:
+                    nextType === 'square' || nextType === 'diamond'
+                      ? baseTilemap.tileHeight
+                      : switched.cellHeight,
+                })
+                if (!showGrid) setShowGrid(true)
+              }}
+            >
+              {GRID_TYPES.map((gt) => (
+                <option key={gt} value={gt}>
+                  {t(`grid.type.${gt}`)}
+                </option>
+              ))}
+            </select>
+          </label>
+
           <button
             type="button"
             className="button"
@@ -2273,7 +2332,27 @@ export function TilemapWorkspace({
                 {activeLayer.name}
                 {' · '}
                 {hoverCell
-                  ? `${hoverCell.col}, ${hoverCell.row}`
+                  ? effectiveGridConfig.type !== 'square'
+                    ? (() => {
+                        const centerPt = {
+                          x: (hoverCell.col + 0.5) * baseTilemap.tileWidth,
+                          y: (hoverCell.row + 0.5) * baseTilemap.tileHeight,
+                        }
+                        const mapped = canvasToGridCell(centerPt, {
+                          ...effectiveGridConfig,
+                          cellWidth:
+                            effectiveGridConfig.type === 'isometric' ||
+                            effectiveGridConfig.type === 'diamond'
+                              ? baseTilemap.tileWidth
+                              : effectiveGridConfig.cellWidth,
+                          cellHeight:
+                            effectiveGridConfig.type === 'diamond'
+                              ? baseTilemap.tileHeight
+                              : effectiveGridConfig.cellHeight,
+                        })
+                        return `${hoverCell.col}, ${hoverCell.row} (${mapped.col}, ${mapped.row})`
+                      })()
+                    : `${hoverCell.col}, ${hoverCell.row}`
                   : `${baseTilemap.columns}×${baseTilemap.rows}`}
               </span>
               <CanvasZoomBar
@@ -2666,6 +2745,7 @@ export function TilemapWorkspace({
         documentModel={displayDoc}
         activeLayerId={activeLayerId}
         checkerLight={checkerLight}
+        gridConfig={effectiveGridConfig}
         tilesets={tilesets}
         resolvedTileset={resolvedTileset}
         selectedTileIds={selectedTileIds}

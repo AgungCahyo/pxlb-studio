@@ -1,5 +1,6 @@
-import type { Id, ProjectDocument } from '@pxlb/document'
+import type { GridConfig, Id, ProjectDocument } from '@pxlb/document'
 import { readRgbaPixel, writeRgbaPixel, type WorkingPixelBuffer } from '@pxlb/engine'
+import type { GridBounds } from '../grid/gridGeometry'
 import type {
   CustomGridOptions,
   DrawCanvasOptions,
@@ -88,6 +89,8 @@ export interface BuildDrawCanvasOptionsParams {
     WorkspacePreferences,
     'showPixelGrid' | 'gridThreshold' | 'tiledMode' | 'theme' | 'customThemeColors'
   >
+  readonly gridConfig?: GridConfig | null
+  readonly visibleBounds?: GridBounds | null
   readonly customGrid: CustomGridOptions
   readonly isometricGrid: IsometricGridOptions
   readonly perspectiveGuides: PerspectiveGuideOptions
@@ -97,6 +100,8 @@ export function buildDrawCanvasOptions({
   documentModel,
   activeLayerId,
   prefs,
+  gridConfig = null,
+  visibleBounds = null,
   customGrid,
   isometricGrid,
   perspectiveGuides,
@@ -115,6 +120,8 @@ export function buildDrawCanvasOptions({
     tiledMode: prefs.tiledMode,
     checkerLight: themeUsesLightChecker(prefs.theme, prefs.customThemeColors),
     tileGrid,
+    gridConfig,
+    visibleBounds,
     customGrid,
     isometricGrid,
     perspectiveGuides,

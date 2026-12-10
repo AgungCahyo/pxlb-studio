@@ -1,10 +1,14 @@
 import {
+  DEFAULT_GRID_CONFIG,
   getTilemapCellFromLayer,
+  normalizeGridConfig,
+  type GridConfig,
   type ProjectDocument,
   type TilemapCell,
   type TilemapProjectData,
 } from '@pxlb/document'
 import { computeBackingStoreSize } from '../render'
+import { drawUnifiedGridOverlay } from '../grid/gridRenderer'
 import { resolveTileCanvas } from './tileBitmapCache'
 import { resolveAnimatedTileId, type TilemapClipboard, type TilemapSelectionRect } from './tilemapEngine'
 
@@ -33,6 +37,7 @@ export interface TilemapViewportDrawOptions {
     readonly clipboard: TilemapClipboard
   } | null
   readonly animationTimeMs?: number
+  readonly gridConfig?: GridConfig | null
 }
 
 let cachedCheckerKey = ''
@@ -262,27 +267,73 @@ export function drawTilemapViewport(
   }
 
   // Crisp tile grid overlay (culled to visible range)
-  if (options.showGrid && cellW >= 6 && cellH >= 6 && maxCol >= minCol && maxRow >= minRow) {
-    ctx.save()
-    ctx.strokeStyle = options.checkerLight ? 'rgba(15, 23, 42, 0.16)' : 'rgba(255, 255, 255, 0.16)'
-    ctx.lineWidth = 1
-    ctx.beginPath()
-    const yStart = panY + minRow * cellH
-    const yEnd = panY + (maxRow + 1) * cellH
-    for (let col = minCol; col <= maxCol + 1; col += 1) {
-      const x = Math.round(panX + col * cellW) + 0.5
-      ctx.moveTo(x, yStart)
-      ctx.lineTo(x, yEnd)
+  if (options.showGrid) {
+    const customCfg = options.gridConfig ? normalizeGridConfig(options.gridConfig) : null
+    const useUnified =
+      customCfg !== null &&
+      (customCfg.type !== 'square' ||
+        customCfg.spacingX > 0 ||
+        customCfg.spacingY > 0 ||
+        customCfg.offsetX !== 0 ||
+        customCfg.offsetY !== 0 ||
+        customCfg.originX !== 0 ||
+        customCfg.originY !== 0 ||
+        customCfg.rotationDeg !== 0 ||
+        Math.abs(customCfg.lineThickness - 1) > 0.05 ||
+        customCfg.color.toLowerCase() !== DEFAULT_GRID_CONFIG.color.toLowerCase() ||
+        customCfg.opacity !== DEFAULT_GRID_CONFIG.opacity)
+
+    if (useUnified && customCfg) {
+      const mapDocW = tilemap.columns * tilemap.tileWidth
+      const mapDocH = tilemap.rows * tilemap.tileHeight
+      const effectiveCfg: GridConfig = normalizeGridConfig({
+        ...customCfg,
+        visible: true,
+        cellWidth:
+          customCfg.type === 'square' || customCfg.type === 'isometric' || customCfg.type === 'diamond'
+            ? tilemap.tileWidth
+            : customCfg.cellWidth,
+        cellHeight:
+          customCfg.type === 'square' || customCfg.type === 'diamond'
+            ? tilemap.tileHeight
+            : customCfg.cellHeight,
+      })
+      drawUnifiedGridOverlay(ctx, effectiveCfg, {
+        docWidth: mapDocW,
+        docHeight: mapDocH,
+        zoom,
+        originScreenX: panX,
+        originScreenY: panY,
+        visibleBounds: {
+          minX: Math.max(0, -panX / zoom),
+          minY: Math.max(0, -panY / zoom),
+          maxX: Math.min(mapDocW, (safeW - panX) / zoom),
+          maxY: Math.min(mapDocH, (safeH - panY) / zoom),
+        },
+        clipToDocument: true,
+      })
+    } else if (cellW >= 6 && cellH >= 6 && maxCol >= minCol && maxRow >= minRow) {
+      ctx.save()
+      ctx.strokeStyle = options.checkerLight ? 'rgba(15, 23, 42, 0.16)' : 'rgba(255, 255, 255, 0.16)'
+      ctx.lineWidth = 1
+      ctx.beginPath()
+      const yStart = panY + minRow * cellH
+      const yEnd = panY + (maxRow + 1) * cellH
+      for (let col = minCol; col <= maxCol + 1; col += 1) {
+        const x = Math.round(panX + col * cellW) + 0.5
+        ctx.moveTo(x, yStart)
+        ctx.lineTo(x, yEnd)
+      }
+      const xStart = panX + minCol * cellW
+      const xEnd = panX + (maxCol + 1) * cellW
+      for (let row = minRow; row <= maxRow + 1; row += 1) {
+        const y = Math.round(panY + row * cellH) + 0.5
+        ctx.moveTo(xStart, y)
+        ctx.lineTo(xEnd, y)
+      }
+      ctx.stroke()
+      ctx.restore()
     }
-    const xStart = panX + minCol * cellW
-    const xEnd = panX + (maxCol + 1) * cellW
-    for (let row = minRow; row <= maxRow + 1; row += 1) {
-      const y = Math.round(panY + row * cellH) + 0.5
-      ctx.moveTo(xStart, y)
-      ctx.lineTo(xEnd, y)
-    }
-    ctx.stroke()
-    ctx.restore()
   }
 
   // Map outer border

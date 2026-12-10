@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
   TILE_SIZE_PRESETS,
+  type GridConfig,
   type Id,
   type ProjectDocument,
   type TilesetAsset,
@@ -74,6 +75,7 @@ export interface TilesetSlicerDrawerProps {
   readonly documentModel: ProjectDocument
   readonly activeLayerId: Id
   readonly checkerLight: boolean
+  readonly gridConfig?: GridConfig
   readonly tilesets: readonly TilesetAsset[]
   readonly resolvedTileset: TilesetAsset | null
   readonly selectedTileIds: readonly Id[]
@@ -91,6 +93,7 @@ export function TilesetSlicerDrawer({
   documentModel,
   activeLayerId,
   checkerLight,
+  gridConfig,
   tilesets,
   resolvedTileset,
   selectedTileIds,
@@ -379,6 +382,7 @@ export function TilesetSlicerDrawer({
             selectedTileIds={selectedTileIds}
             checkerLight={checkerLight}
             active={open}
+            {...(gridConfig ? { gridConfig } : {})}
             slicingOverride={{
               tileWidth: sliceW,
               tileHeight: sliceH,

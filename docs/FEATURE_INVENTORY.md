@@ -93,7 +93,8 @@ Pixquare's official documentation identifies regular, reference, and tilemap lay
 | Contextual menu | Actions appear based on current canvas state | Official docs | Context-sensitive actions, discoverable and keyboard accessible |
 | Symmetry | Horizontal/vertical and additional axes; customizable | App listing and docs | Symmetry manager and live guides |
 | Reference images | Floating reference images within workspace | Official docs and listing | Reference board/panel; mobile-friendly placement |
-| Guidelines | Guides and snapping references | App listing/version history | Guides, grid, snapping, isometric options after verification |
+| Guidelines | Guides and snapping references | App listing/version history | Guides, perspective rays, and unified non-destructive snapping references (`OBSERVED — HANDS-ON` / `VERIFIED` via E2E & Vitest) |
+| Unified Grid System | Square, isometric, hexagonal, diamond, dot, triangular, and custom grids with configurable cell size, spacing, origin/offset/rotation, snap targets, and persistence | PXLB Studio (`@pxlb/studio-next`) | Implemented across Classic 2D, Tileset, Tilemap, and 3D workspaces (`VERIFIED` core geometry, snapping, persistence, and responsive UI across 14 locales; live non-square drag-snap & 3D tinting `PARTIALLY VERIFIED`; see `docs/architecture/UNIFIED_GRID_SYSTEM.md`) |
 | Canvas rotation | Canvas rotation | App listing | View transform separate from pixel data transform |
 | Left-hand mode | Repositions controls for left-handed use | App listing/docs | Workspace handedness preference |
 | Gesture pad / joystick | Configurable quick actions | App listing/docs | Optional touch command pad, not a mandatory mobile UI |

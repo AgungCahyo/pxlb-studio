@@ -9,6 +9,7 @@ import {
 } from 'react'
 import type { StrokeSample } from './useStrokeEngine'
 import { type Id, type OffCanvasPixel, type ProjectDocument } from '@pxlb/document'
+import type { GridConfig } from '../grid/gridConfig'
 import {
   commitWorkingBuffer,
   createWorkingFromImmutable,
@@ -214,6 +215,7 @@ export interface UsePointerAndGestureControllerOptions {
   readonly prefsRef: MutableRefObject<WorkspacePreferences>
   readonly setPrefs: Dispatch<SetStateAction<WorkspacePreferences>>
   readonly snapToGuidesRef: MutableRefObject<boolean>
+  readonly gridConfigRef?: MutableRefObject<GridConfig>
   readonly polygonDraftRef: MutableRefObject<Point[]>
   readonly polygonDraggingVertexRef: MutableRefObject<boolean>
   readonly setPolygonDraft: Dispatch<SetStateAction<Point[]>>
@@ -323,6 +325,7 @@ export function usePointerAndGestureController({
   prefsRef,
   setPrefs,
   snapToGuidesRef,
+  gridConfigRef,
   polygonDraftRef,
   polygonDraggingVertexRef,
   setPolygonDraft,
@@ -506,6 +509,11 @@ export function usePointerAndGestureController({
       nextPt = snapPointToPixelAngle(prevVertex, nextPt)
     }
     return nextPt
+  }
+
+  function snapSelectionPointIfGridEnabled(rawPt: Point): Point {
+    if (!gridConfigRef?.current?.snapEnabled) return rawPt
+    return snapPointWithGuides(rawPt, historyRef.current.present.document)
   }
 
   function scheduleQuickShapeHold(pointerId: number, clientX: number, clientY: number): void {
@@ -1187,19 +1195,20 @@ export function usePointerAndGestureController({
       }
 
       if (sType === 'polygon') {
+        const polyPt = snapSelectionPointIfGridEnabled(point)
         const currentPts = polygonDraftRef.current
         if (
           currentPts.length >= 3 &&
-          Math.hypot(point.x - currentPts[0]!.x, point.y - currentPts[0]!.y) <= 1.5
+          Math.hypot(polyPt.x - currentPts[0]!.x, polyPt.y - currentPts[0]!.y) <= 1.5
         ) {
           commitPolygonSelection(currentPts)
           return
         }
-        const nextPts = [...currentPts, point]
+        const nextPts = [...currentPts, polyPt]
         polygonDraftRef.current = nextPts
         polygonDraggingVertexRef.current = true
         setPolygonDraft(nextPts)
-        setPolygonHover(point)
+        setPolygonHover(polyPt)
         setStatus(
           nextPts.length >= 3
             ? translateActive('msg.polygonReadyHint', { count: nextPts.length })
@@ -1211,13 +1220,15 @@ export function usePointerAndGestureController({
         return
       }
 
+      const selStartPt =
+        sType === 'box' || sType === 'ellipse' ? snapSelectionPointIfGridEnabled(point) : point
       hadSelectionBeforeDownRef.current = selectionRef.current !== null
       selectionMovedRef.current = false
-      selectionStartRef.current = point
-      lassoPointsRef.current = [point]
+      selectionStartRef.current = selStartPt
+      lassoPointsRef.current = [selStartPt]
       baseSelectionRef.current = selectionRef.current
       if (!hadSelectionBeforeDownRef.current) {
-        const initialMask = createSelectionMaskFromShape(sType, [point], width, height)
+        const initialMask = createSelectionMaskFromShape(sType, [selStartPt], width, height)
         setSelection(combineEditorSelections(baseSelectionRef.current, initialMask, sMode, width, height))
       }
       if (!event.currentTarget.hasPointerCapture(event.pointerId)) {
@@ -1452,9 +1463,12 @@ export function usePointerAndGestureController({
 
     if (curveHandleDragRef.current !== null && lineCurveSessionRef.current !== null) {
       const which = curveHandleDragRef.current
+      const handleRawPt = gridConfigRef?.current?.snapEnabled
+        ? snapPointWithGuides(point, lineCurveSessionRef.current.colorDocument)
+        : point
       const clampedPt = {
-        x: Math.max(-width, Math.min(width * 2, point.x)),
-        y: Math.max(-height, Math.min(height * 2, point.y)),
+        x: Math.max(-width, Math.min(width * 2, handleRawPt.x)),
+        y: Math.max(-height, Math.min(height * 2, handleRawPt.y)),
       }
       if (
         clampedPt.x !== lineCurveSessionRef.current[which].x ||
@@ -1519,10 +1533,20 @@ export function usePointerAndGestureController({
       const rw = Math.max(1, rect.width)
       const rh = Math.max(1, rect.height)
       if (td.kind === 'move') {
+        let nextDx = td.startDx + dxDoc
+        let nextDy = td.startDy + dyDoc
+        if (gridConfigRef?.current?.snapEnabled) {
+          const snappedCorner = snapPointWithGuides(
+            { x: rect.x + nextDx, y: rect.y + nextDy },
+            documentModel,
+          )
+          nextDx = snappedCorner.x - rect.x
+          nextDy = snappedCorner.y - rect.y
+        }
         updateTransformSession((s) => ({
           ...s,
-          dx: td.startDx + dxDoc,
-          dy: td.startDy + dyDoc,
+          dx: nextDx,
+          dy: nextDy,
         }))
       } else if (td.kind === 'rotate') {
         const cx = rect.x + rw / 2 + tr.dx
@@ -1535,11 +1559,15 @@ export function usePointerAndGestureController({
       } else if (td.kind === 'tl' || td.kind === 'tr' || td.kind === 'br' || td.kind === 'bl') {
         const cornerKey = td.kind
         const orig = td.startCorners[cornerKey]
+        const rawCorner = { x: orig.x + dxDoc, y: orig.y + dyDoc }
+        const targetCorner = gridConfigRef?.current?.snapEnabled
+          ? snapPointWithGuides(rawCorner, documentModel)
+          : rawCorner
         updateTransformSession((s) => ({
           ...s,
           perspectiveCorners: {
             ...s.perspectiveCorners,
-            [cornerKey]: { x: orig.x + dxDoc, y: orig.y + dyDoc },
+            [cornerKey]: targetCorner,
           },
         }))
       } else {
@@ -1701,10 +1729,11 @@ export function usePointerAndGestureController({
     }
 
     if (toolRef.current === 'selection' && selectionTypeRef.current === 'polygon') {
-      const inside = pixelInsideDocument(documentModel, point)
-      setPolygonHover(inside ? point : null)
+      const polyPt = snapSelectionPointIfGridEnabled(point)
+      const inside = pixelInsideDocument(documentModel, polyPt)
+      setPolygonHover(inside ? polyPt : null)
       if (polygonDraggingVertexRef.current && polygonDraftRef.current.length > 0 && inside) {
-        const updated = [...polygonDraftRef.current.slice(0, -1), point]
+        const updated = [...polygonDraftRef.current.slice(0, -1), polyPt]
         polygonDraftRef.current = updated
         setPolygonDraft(updated)
       }
@@ -1714,7 +1743,9 @@ export function usePointerAndGestureController({
     if (selectionStartRef.current !== null) {
       const sType = selectionTypeRef.current
       const sMode = selectionModeRef.current
-      if (point.x !== selectionStartRef.current.x || point.y !== selectionStartRef.current.y) {
+      const shapePt =
+        sType === 'box' || sType === 'ellipse' ? snapSelectionPointIfGridEnabled(point) : point
+      if (shapePt.x !== selectionStartRef.current.x || shapePt.y !== selectionStartRef.current.y) {
         selectionMovedRef.current = true
       }
       if (sType === 'lasso') {
@@ -1730,7 +1761,7 @@ export function usePointerAndGestureController({
       } else if (sType === 'box' || sType === 'ellipse') {
         const mask = createSelectionMaskFromShape(
           sType,
-          [selectionStartRef.current, point],
+          [selectionStartRef.current, shapePt],
           width,
           height,
         )

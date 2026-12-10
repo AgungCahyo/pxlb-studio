@@ -21,6 +21,7 @@ import {
   setDocumentTileset,
   type ArtworkStats,
   type DocumentEffect,
+  type GridConfig,
   type Id,
   type PixelColorMode,
   type ProjectDocument,
@@ -279,6 +280,12 @@ export interface SecondaryToolsModalStackProps {
   readonly setCustomGrid: Dispatch<SetStateAction<CustomGridOptions>>
   readonly isometricGrid: IsometricGridOptions
   readonly setIsometricGrid: Dispatch<SetStateAction<IsometricGridOptions>>
+  readonly gridConfig?: GridConfig | undefined
+  readonly onUpdateGridConfig?: ((next: GridConfig) => void) | undefined
+  readonly showPixelGrid?: boolean | undefined
+  readonly onTogglePixelGrid?: ((val: boolean) => void) | undefined
+  readonly gridThreshold?: number | undefined
+  readonly onChangeGridThreshold?: ((val: number) => void) | undefined
   readonly perspectiveGuides: PerspectiveGuideOptions
   readonly setPerspectiveGuides: Dispatch<SetStateAction<PerspectiveGuideOptions>>
   readonly presetsDialogOpen: boolean
@@ -470,6 +477,12 @@ export function SecondaryToolsModalStack({
   setCustomGrid,
   isometricGrid,
   setIsometricGrid,
+  gridConfig,
+  onUpdateGridConfig,
+  showPixelGrid,
+  onTogglePixelGrid,
+  gridThreshold,
+  onChangeGridThreshold,
   perspectiveGuides,
   setPerspectiveGuides,
   presetsDialogOpen,
@@ -1167,6 +1180,9 @@ export function SecondaryToolsModalStack({
         snapToGuides={snapToGuides}
         customGrid={customGrid}
         isometricGrid={isometricGrid}
+        gridConfig={gridConfig}
+        showPixelGrid={showPixelGrid}
+        gridThreshold={gridThreshold}
         perspectiveGuides={perspectiveGuides}
         onToggleSnapToGuides={setSnapToGuides}
         onAddGuide={(orientation, position) => {
@@ -1186,6 +1202,9 @@ export function SecondaryToolsModalStack({
         }}
         onUpdateCustomGrid={setCustomGrid}
         onUpdateIsometricGrid={setIsometricGrid}
+        onUpdateGridConfig={onUpdateGridConfig}
+        onTogglePixelGrid={onTogglePixelGrid}
+        onChangeGridThreshold={onChangeGridThreshold}
         onUpdatePerspectiveGuides={setPerspectiveGuides}
         onClose={() => setGuidesDialogOpen(false)}
       />

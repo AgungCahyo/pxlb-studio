@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { StudioModal } from './StudioModal'
 import { handleTablistKeyDown } from './tablistKeyboard'
-import type { ArtworkStats, Guide, Id, PixelColorMode } from '@pxlb/document'
+import type { ArtworkStats, GridConfig, Guide, Id, PixelColorMode } from '@pxlb/document'
 import { Icon } from '../icons'
 import { useStudioText } from '../localeContext'
 import type { BrushMode, ShapeMode } from '../model'
 import { CANVAS_MIN_EDGE, canvasLimitMessage, canvasSizeWithinLimit, currentMaxCanvasEdge } from '../canvasLimits'
+import { UnifiedGridSettings } from '../grid/UnifiedGridSettings'
+import { gridConfigFromLegacy, toLegacyGridSnapshot } from '../grid/gridConfig'
 import { NumericInput } from '../input/NumericInput'
 import { useNumericField } from '../input/useNumericField'
 import type { BrushSpacingMode, CustomBrushStamp, CustomObjectStamp } from '../pixquareTools'
@@ -254,12 +256,18 @@ export interface GuideLinesGridsDialogProps {
   readonly snapToGuides: boolean
   readonly customGrid: CustomGridOptions
   readonly isometricGrid: IsometricGridOptions
+  readonly gridConfig?: GridConfig | undefined
+  readonly showPixelGrid?: boolean | undefined
+  readonly gridThreshold?: number | undefined
   readonly perspectiveGuides: PerspectiveGuideOptions
   readonly onToggleSnapToGuides: (val: boolean) => void
   readonly onAddGuide: (orientation: 'horizontal' | 'vertical', position: number) => void
   readonly onRemoveGuide: (id: Id) => void
   readonly onUpdateCustomGrid: (next: CustomGridOptions) => void
   readonly onUpdateIsometricGrid: (next: IsometricGridOptions) => void
+  readonly onUpdateGridConfig?: ((next: GridConfig) => void) | undefined
+  readonly onTogglePixelGrid?: ((val: boolean) => void) | undefined
+  readonly onChangeGridThreshold?: ((val: number) => void) | undefined
   readonly onUpdatePerspectiveGuides: (next: PerspectiveGuideOptions) => void
   readonly onClose: () => void
 }
@@ -272,12 +280,18 @@ export function GuideLinesGridsDialog({
   snapToGuides,
   customGrid,
   isometricGrid,
+  gridConfig,
+  showPixelGrid,
+  gridThreshold,
   perspectiveGuides,
   onToggleSnapToGuides,
   onAddGuide,
   onRemoveGuide,
   onUpdateCustomGrid,
   onUpdateIsometricGrid,
+  onUpdateGridConfig,
+  onTogglePixelGrid,
+  onChangeGridThreshold,
   onUpdatePerspectiveGuides,
   onClose,
 }: GuideLinesGridsDialogProps) {
@@ -373,73 +387,22 @@ export function GuideLinesGridsDialog({
           ) : null}
 
           {tab === 'grids' ? (
-            <div className="settings-group">
-              <label className="check-row">
-                <input
-                  type="checkbox"
-                  checked={customGrid.enabled}
-                  onChange={(e) => onUpdateCustomGrid({ ...customGrid, enabled: e.target.checked })}
-                />
-                <span>{t('guides.rectGrid')}</span>
-              </label>
-              <label className="select-row">
-                <span>{t('canvasTools.extra.cellSizeWH')}</span>
-                <div className="layer-props-pair">
-                  <NumericInput
-                    min={2}
-                    max={128}
-                    value={customGrid.width}
-                    aria-label={t('canvasTools.extra.gridWidthAria')}
-                    onCommit={(width) => onUpdateCustomGrid({ ...customGrid, width })}
-                  />
-                  <NumericInput
-                    min={2}
-                    max={128}
-                    value={customGrid.height}
-                    aria-label={t('canvasTools.extra.gridHeightAria')}
-                    onCommit={(height) => onUpdateCustomGrid({ ...customGrid, height })}
-                  />
-                </div>
-              </label>
-              <label className="select-row">
-                <span>{t('canvasTools.extra.offsetXY')}</span>
-                <div className="layer-props-pair">
-                  <NumericInput
-                    min={0}
-                    max={64}
-                    aria-label={t('canvasTools.extra.gridOffsetXAria')}
-                    value={customGrid.offsetX}
-                    onCommit={(offsetX) => onUpdateCustomGrid({ ...customGrid, offsetX })}
-                  />
-                  <NumericInput
-                    min={0}
-                    max={64}
-                    aria-label={t('canvasTools.extra.gridOffsetYAria')}
-                    value={customGrid.offsetY}
-                    onCommit={(offsetY) => onUpdateCustomGrid({ ...customGrid, offsetY })}
-                  />
-                </div>
-              </label>
-              <hr className="menu-divider" />
-              <label className="check-row">
-                <input
-                  type="checkbox"
-                  checked={isometricGrid.enabled}
-                  onChange={(e) => onUpdateIsometricGrid({ ...isometricGrid, enabled: e.target.checked })}
-                />
-                <span>{t('guides.isoGrid')}</span>
-              </label>
-              <label className="select-row">
-                <span>{t('guides.isoSpacing')}</span>
-                <NumericInput
-                  min={4}
-                  max={64}
-                  aria-label={t('canvasTools.extra.isoSpacingAria')}
-                  value={isometricGrid.size}
-                  onCommit={(size) => onUpdateIsometricGrid({ ...isometricGrid, size })}
-                />
-              </label>
-            </div>
+            <UnifiedGridSettings
+              config={gridConfig ?? gridConfigFromLegacy(customGrid, isometricGrid)}
+              onChange={(nextGrid) => {
+                if (onUpdateGridConfig) {
+                  onUpdateGridConfig(nextGrid)
+                  return
+                }
+                const legacy = toLegacyGridSnapshot(nextGrid)
+                onUpdateCustomGrid(legacy.customGrid)
+                onUpdateIsometricGrid(legacy.isometricGrid)
+              }}
+              showPixelGrid={showPixelGrid}
+              onTogglePixelGrid={onTogglePixelGrid}
+              gridThreshold={gridThreshold}
+              onChangeGridThreshold={onChangeGridThreshold}
+            />
           ) : null}
 
           {tab === 'perspective' ? (

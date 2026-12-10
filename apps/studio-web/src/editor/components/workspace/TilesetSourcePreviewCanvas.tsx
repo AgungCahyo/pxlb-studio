@@ -8,11 +8,14 @@ import {
   type RefObject,
 } from 'react'
 import type {
+  GridConfig,
   Id,
   TilesetAsset,
   TilesetSlicingRule,
   TilesetTileDefinition,
 } from '@pxlb/document'
+import { DEFAULT_GRID_CONFIG } from '@pxlb/document'
+import { parseGridColorToRgba } from '../../grid/gridConfig'
 import type { DecodedSourceRgba } from '../../tilemap/tileBitmapCache'
 import { computeBackingStoreSize } from '../../render'
 import { hexToRgb } from '../../model'
@@ -158,6 +161,7 @@ export interface TilesetSourcePreviewCanvasProps {
   readonly selectedTileIds: readonly Id[]
   readonly checkerLight: boolean
   readonly active?: boolean
+  readonly gridConfig?: GridConfig
   readonly slicingOverride?: Partial<TilesetSlicingRule>
   readonly transparentColorOverride?: string | null | undefined
   readonly canvasTestId: string
@@ -174,6 +178,7 @@ export function TilesetSourcePreviewCanvas({
   selectedTileIds,
   checkerLight,
   active = true,
+  gridConfig,
   slicingOverride,
   transparentColorOverride,
   canvasTestId,
@@ -313,7 +318,11 @@ export function TilesetSourcePreviewCanvas({
       const stepX = safeW + Math.max(0, effectiveRule.spacingX)
       const stepY = safeH + Math.max(0, effectiveRule.spacingY)
 
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)'
+      const hasCustomSliceColor =
+        gridConfig && gridConfig.color.toLowerCase() !== DEFAULT_GRID_CONFIG.color.toLowerCase()
+      ctx.strokeStyle = hasCustomSliceColor
+        ? parseGridColorToRgba(gridConfig.color, Math.max(24, Math.min(85, gridConfig.opacity)))
+        : 'rgba(255, 255, 255, 0.28)'
       ctx.lineWidth = 1
       for (
         let y = Math.max(0, effectiveRule.offsetY);

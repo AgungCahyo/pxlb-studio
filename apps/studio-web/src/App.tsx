@@ -1,13 +1,17 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
 import {
+  DEFAULT_GRID_CONFIG,
   MAX_VOLUMETRIC_SIZE,
   MIN_VOLUMETRIC_SIZE,
+  normalizeGridConfig,
   type DocumentEffect,
+  type GridConfig,
   type Id,
   type Project3DSettings,
   type ProjectDocument,
   type VolumetricFaceId,
 } from '@pxlb/document'
+import { gridConfigFromLegacy } from './editor/grid/gridConfig'
 import {
   reconstructDocumentVolumetric,
   resizeVolumetricDimensions,
@@ -111,7 +115,7 @@ import {
 import { useOverlaySessions } from './editor/interaction/useOverlaySessions'
 import { useStrokeEngine } from './editor/interaction/useStrokeEngine'
 import { usePointerAndGestureController } from './editor/interaction/usePointerAndGestureController'
-import { canRedo, canUndo, resolveHistoryContext } from './editor/history'
+import { canRedo, canUndo, resolveHistoryContext, updateHistoryDocumentSilently } from './editor/history'
 import { TopHudBar } from './editor/components/workspace/TopHudBar'
 import { WorkspacePanelsPopover } from './editor/components/workspace/WorkspacePanelsPopover'
 const TilemapWorkspace = lazy(() =>
@@ -751,6 +755,9 @@ export default function App() {
   useEffect(() => {
     if (lastSyncedDocIdRef.current === documentModel.id) return
     lastSyncedDocIdRef.current = documentModel.id
+    ws.setGridConfig(
+      documentModel.grid ? normalizeGridConfig(documentModel.grid) : DEFAULT_GRID_CONFIG,
+    )
     const persistedX = documentModel.symmetry.x ? (documentModel.symmetry.axes[0] ?? null) : null
     if (persistedX !== null && Number.isFinite(persistedX)) {
       setSymmetryGroups((groups) =>
@@ -759,10 +766,55 @@ export default function App() {
     }
   }, [
     documentModel.id,
+    documentModel.grid,
     documentModel.symmetry.x,
     documentModel.symmetry.axes,
     setSymmetryGroups,
+    ws.setGridConfig,
   ])
+
+  const handleUpdateGridConfig = useCallback(
+    (next: GridConfig) => {
+      const normalized = normalizeGridConfig(next)
+      ws.setGridConfig(normalized)
+      setHistory((curr) =>
+        updateHistoryDocumentSilently(curr, (doc) => ({ ...doc, grid: normalized })),
+      )
+    },
+    [setHistory, ws.setGridConfig],
+  )
+
+  const handleUpdateCustomGrid = useCallback(
+    (next: Parameters<typeof ws.setCustomGrid>[0]) => {
+      const resolved = typeof next === 'function' ? next(ws.customGridRef.current) : next
+      ws.setCustomGrid(resolved)
+      const synced = gridConfigFromLegacy(
+        resolved,
+        ws.isometricGridRef.current,
+        ws.gridConfigRef.current,
+      )
+      setHistory((curr) =>
+        updateHistoryDocumentSilently(curr, (doc) => ({ ...doc, grid: synced })),
+      )
+    },
+    [setHistory, ws.customGridRef, ws.gridConfigRef, ws.isometricGridRef, ws.setCustomGrid],
+  )
+
+  const handleUpdateIsometricGrid = useCallback(
+    (next: Parameters<typeof ws.setIsometricGrid>[0]) => {
+      const resolved = typeof next === 'function' ? next(ws.isometricGridRef.current) : next
+      ws.setIsometricGrid(resolved)
+      const synced = gridConfigFromLegacy(
+        ws.customGridRef.current,
+        resolved,
+        ws.gridConfigRef.current,
+      )
+      setHistory((curr) =>
+        updateHistoryDocumentSilently(curr, (doc) => ({ ...doc, grid: synced })),
+      )
+    },
+    [setHistory, ws.customGridRef, ws.gridConfigRef, ws.isometricGridRef, ws.setIsometricGrid],
+  )
 
   const {
     isPlaying,
@@ -810,8 +862,14 @@ export default function App() {
     historyRef: surfaceHistoryRef,
     renderedZoom: ws.renderedZoom,
     renderedZoomRef: ws.renderedZoomRef,
+    viewportRef: ws.viewportRef,
+    pan: ws.pan,
+    canvasRotation: ws.canvasRotation,
+    canvasRotationRef: ws.canvasRotationRef,
     prefs: ws.prefs,
     prefsRef: ws.prefsRef,
+    gridConfig: ws.gridConfig,
+    gridConfigRef: ws.gridConfigRef,
     customGrid: ws.customGrid,
     customGridRef: ws.customGridRef,
     isometricGrid: ws.isometricGrid,
@@ -1377,6 +1435,7 @@ export default function App() {
     symmetryOpenRef: ws.symmetryOpenRef,
     paletteLockedRef: ws.paletteLockedRef,
     snapToGuidesRef: ws.snapToGuidesRef,
+    gridConfigRef: ws.gridConfigRef,
     customGridRef: ws.customGridRef,
     isometricGridRef: ws.isometricGridRef,
     perspectiveGuidesRef: ws.perspectiveGuidesRef,
@@ -1547,6 +1606,7 @@ export default function App() {
     prefsRef: ws.prefsRef,
     setPrefs: ws.setPrefs,
     snapToGuidesRef: ws.snapToGuidesRef,
+    gridConfigRef: ws.gridConfigRef,
     polygonDraftRef: ws.polygonDraftRef,
     polygonDraggingVertexRef: ws.polygonDraggingVertexRef,
     setPolygonDraft: ws.setPolygonDraft,
@@ -3441,6 +3501,7 @@ export default function App() {
               activeVolumetricFaceId={activeVolumetricFaceId}
               onSelectVolumetricFace={(faceId) => handleSelectVolumetricFace(faceId, true)}
               onExportGlb={() => handleExportGlb(threeDSettings)}
+              gridConfig={ws.gridConfig}
             />
           </Suspense>
         ) : null}
@@ -3454,6 +3515,8 @@ export default function App() {
                 checkerLight={ws.prefs.theme === 'pixquare-classic'}
                 isMobileWorkspace={compactTilePanes}
                 suspended={!isTilesetOrTilemapView}
+                gridConfig={ws.gridConfig}
+                onUpdateGridConfig={handleUpdateGridConfig}
                 onCommitDocument={commitTileWorkspaceDocument}
                 onNotify={ws.notify}
               />
@@ -3799,9 +3862,19 @@ export default function App() {
           snapToGuides={ws.snapToGuides}
           setSnapToGuides={ws.setSnapToGuides}
           customGrid={ws.customGrid}
-          setCustomGrid={ws.setCustomGrid}
+          setCustomGrid={handleUpdateCustomGrid}
           isometricGrid={ws.isometricGrid}
-          setIsometricGrid={ws.setIsometricGrid}
+          setIsometricGrid={handleUpdateIsometricGrid}
+          gridConfig={ws.gridConfig}
+          onUpdateGridConfig={handleUpdateGridConfig}
+          showPixelGrid={ws.prefs.showPixelGrid}
+          onTogglePixelGrid={(showPixelGrid) =>
+            ws.setPrefs((curr) => patchWorkspaceProfileInPrefs(curr, ws.activeProfileId, { showPixelGrid }))
+          }
+          gridThreshold={ws.prefs.gridThreshold}
+          onChangeGridThreshold={(gridThreshold) =>
+            ws.setPrefs((curr) => patchWorkspaceProfileInPrefs(curr, ws.activeProfileId, { gridThreshold }))
+          }
           perspectiveGuides={ws.perspectiveGuides}
           setPerspectiveGuides={ws.setPerspectiveGuides}
           presetsDialogOpen={ws.presetsDialogOpen}

@@ -1,3 +1,8 @@
+import type { GridConfig } from '@pxlb/document'
+import { gridConfigFromLegacy } from './grid/gridConfig'
+import { drawUnifiedGridOverlay } from './grid/gridRenderer'
+import type { GridBounds } from './grid/gridGeometry'
+
 let cachedSourceCanvas: HTMLCanvasElement | null = null
 const checkerPatternCache = new Map<string, HTMLCanvasElement>()
 
@@ -59,6 +64,8 @@ export interface IsometricGridOptions {
   readonly color: string
 }
 
+export type PerspectiveGuideMode = '1-point' | '2-point' | '3-point' | 'custom'
+
 export interface PerspectiveGuidePoint {
   readonly id: string
   readonly x: number
@@ -67,8 +74,12 @@ export interface PerspectiveGuidePoint {
 
 export interface PerspectiveGuideOptions {
   readonly enabled: boolean
+  readonly mode?: PerspectiveGuideMode
   readonly lineCount: number
   readonly color: string
+  readonly horizonY?: number
+  readonly showHorizon?: boolean
+  readonly snapEnabled?: boolean
   readonly points: readonly PerspectiveGuidePoint[]
 }
 
@@ -78,10 +89,33 @@ export interface DrawCanvasOptions {
   readonly tiledMode?: boolean
   readonly checkerLight?: boolean
   readonly tileGrid?: { readonly tileWidth: number; readonly tileHeight: number } | null
+  readonly gridConfig?: GridConfig | null
+  readonly visibleBounds?: GridBounds | null
   readonly customGrid?: CustomGridOptions | null
   readonly isometricGrid?: IsometricGridOptions | null
   readonly perspectiveGuides?: PerspectiveGuideOptions | null
   readonly guides?: readonly { readonly orientation: 'horizontal' | 'vertical'; readonly position: number }[]
+}
+
+/**
+ * Computes exact rendered display coordinates (0.5px crisp stroke centers) for
+ * 1x1 document pixel grid boundaries so lines never drift on fractional zoom.
+ */
+export function computePixelGridLinePositions(
+  docLength: number,
+  displayLength: number,
+  minCoord = 1,
+  maxCoord = docLength - 1,
+): number[] {
+  if (docLength <= 1 || displayLength <= 0) return []
+  const pxScale = displayLength / docLength
+  const start = Math.max(1, Math.floor(minCoord))
+  const end = Math.min(docLength - 1, Math.ceil(maxCoord))
+  const positions: number[] = []
+  for (let i = start; i <= end; i += 1) {
+    positions.push(Math.round(i * pxScale) + 0.5)
+  }
+  return positions
 }
 
 /** Upper bounds for the canvas backing store (device pixels). */
@@ -195,73 +229,97 @@ export function drawEditorCanvas(
     context.drawImage(source, 0, 0, displayWidth, displayHeight)
   }
 
-  const threshold = options.gridThreshold ?? 6
-  if (options.showPixelGrid && !options.tiledMode && zoom >= threshold) {
-    context.strokeStyle = 'rgba(130, 145, 165, 0.28)'
-    context.lineWidth = 1
-    context.beginPath()
-    for (let x = 1; x < width; x += 1) {
-      const px = x * zoom + 0.5
-      context.moveTo(px, 0)
-      context.lineTo(px, displayHeight)
-    }
-    for (let y = 1; y < height; y += 1) {
-      const py = y * zoom + 0.5
-      context.moveTo(0, py)
-      context.lineTo(displayWidth, py)
-    }
-    context.stroke()
-  }
-
-  if (options.customGrid?.enabled && !options.tiledMode) {
-    const gw = Math.max(1, Math.round(options.customGrid.width))
-    const gh = Math.max(1, Math.round(options.customGrid.height))
-    const ox = ((Math.round(options.customGrid.offsetX) % gw) + gw) % gw
-    const oy = ((Math.round(options.customGrid.offsetY) % gh) + gh) % gh
+  const pxScaleX = displayWidth / Math.max(1, width)
+  const pxScaleY = displayHeight / Math.max(1, height)
+  const threshold = Math.max(3, options.gridThreshold ?? 8)
+  if (options.showPixelGrid && !options.tiledMode && Math.min(pxScaleX, pxScaleY) >= threshold) {
+    const cull = options.visibleBounds
+    const xStart = Math.max(1, cull ? Math.floor(cull.minX) : 1)
+    const xEnd = Math.min(width - 1, cull ? Math.ceil(cull.maxX) : width - 1)
+    const yStart = Math.max(1, cull ? Math.floor(cull.minY) : 1)
+    const yEnd = Math.min(height - 1, cull ? Math.ceil(cull.maxY) : height - 1)
+    const xLines = computePixelGridLinePositions(width, displayWidth, xStart, xEnd)
+    const yLines = computePixelGridLinePositions(height, displayHeight, yStart, yEnd)
+    const spanY0 = Math.round(Math.max(0, yStart - 1) * pxScaleY)
+    const spanY1 = Math.min(displayHeight, Math.round(Math.min(height, yEnd + 1) * pxScaleY))
+    const spanX0 = Math.round(Math.max(0, xStart - 1) * pxScaleX)
+    const spanX1 = Math.min(displayWidth, Math.round(Math.min(width, xEnd + 1) * pxScaleX))
+    const pixelAlpha = Math.min(
+      0.34,
+      0.2 + ((Math.min(pxScaleX, pxScaleY) - threshold) / (threshold * 2)) * 0.14,
+    )
     context.save()
-    context.strokeStyle = options.customGrid.color || 'rgba(147, 197, 253, 0.45)'
+    context.strokeStyle = `rgba(130, 145, 165, ${pixelAlpha.toFixed(3)})`
     context.lineWidth = 1
     context.beginPath()
-    for (let x = ox; x < width; x += gw) {
-      const px = x * zoom + 0.5
-      context.moveTo(px, 0)
-      context.lineTo(px, displayHeight)
+    for (const px of xLines) {
+      context.moveTo(px, spanY0)
+      context.lineTo(px, spanY1)
     }
-    for (let y = oy; y < height; y += gh) {
-      const py = y * zoom + 0.5
-      context.moveTo(0, py)
-      context.lineTo(displayWidth, py)
+    for (const py of yLines) {
+      context.moveTo(spanX0, py)
+      context.lineTo(spanX1, py)
     }
     context.stroke()
     context.restore()
   }
 
-  if (options.isometricGrid?.enabled && !options.tiledMode) {
-    const step = Math.max(4, Math.round(options.isometricGrid.size)) * zoom
-    context.save()
-    context.strokeStyle = options.isometricGrid.color || 'rgba(167, 139, 250, 0.45)'
-    context.lineWidth = 1
-    context.beginPath()
-    const span = displayWidth + displayHeight * 2
-    for (let x = -displayHeight * 2; x <= span; x += step) {
-      context.moveTo(x, 0)
-      context.lineTo(x + displayHeight * 2, displayHeight)
-      context.moveTo(x, displayHeight)
-      context.lineTo(x + displayHeight * 2, 0)
+  if (!options.tiledMode) {
+    const resolvedGrid =
+      options.gridConfig ??
+      (options.customGrid?.enabled || options.isometricGrid?.enabled
+        ? gridConfigFromLegacy(options.customGrid, options.isometricGrid)
+        : null)
+    if (resolvedGrid !== null && resolvedGrid.visible) {
+      drawUnifiedGridOverlay(context, resolvedGrid, {
+        docWidth: width,
+        docHeight: height,
+        zoom: pxScaleX,
+        originScreenX: 0,
+        originScreenY: 0,
+        ...(options.visibleBounds ? { visibleBounds: options.visibleBounds } : {}),
+        clipToDocument: true,
+        showOriginMarker: true,
+      })
     }
-    context.stroke()
-    context.restore()
   }
 
   if (options.perspectiveGuides?.enabled && !options.tiledMode) {
-    const count = Math.max(4, Math.min(36, Math.round(options.perspectiveGuides.lineCount)))
+    const persp = options.perspectiveGuides
+    const count = Math.max(4, Math.min(36, Math.round(persp.lineCount)))
     const maxLen = Math.hypot(displayWidth, displayHeight) * 2
+    const baseColor = persp.color || '#f59e0b'
+    const mode =
+      persp.mode ??
+      (persp.points.length <= 1 ? '1-point' : persp.points.length === 2 ? '2-point' : 'custom')
+    const horizonY = persp.horizonY ?? height / 2
+    const showHorizon = persp.showHorizon ?? mode !== 'custom'
+
     context.save()
-    context.strokeStyle = options.perspectiveGuides.color || 'rgba(251, 191, 36, 0.55)'
+    context.beginPath()
+    context.rect(0, 0, displayWidth, displayHeight)
+    context.clip()
+
+    if (showHorizon) {
+      const hy = Math.round(horizonY * pxScaleY) + 0.5
+      context.save()
+      context.strokeStyle = baseColor
+      context.globalAlpha = 0.78
+      context.lineWidth = 1.25
+      context.setLineDash([6, 4])
+      context.beginPath()
+      context.moveTo(0, hy)
+      context.lineTo(displayWidth, hy)
+      context.stroke()
+      context.restore()
+    }
+
+    context.strokeStyle = baseColor
+    context.globalAlpha = 0.52
     context.lineWidth = 1
-    for (const pt of options.perspectiveGuides.points) {
-      const cx = pt.x * zoom
-      const cy = pt.y * zoom
+    for (const pt of persp.points) {
+      const cx = pt.x * pxScaleX
+      const cy = pt.y * pxScaleY
       context.beginPath()
       for (let i = 0; i < count; i += 1) {
         const theta = (i * Math.PI * 2) / count
@@ -269,8 +327,11 @@ export function drawEditorCanvas(
         context.lineTo(cx + Math.cos(theta) * maxLen, cy + Math.sin(theta) * maxLen)
       }
       context.stroke()
-      context.fillStyle = options.perspectiveGuides.color || '#fbbf24'
+      context.save()
+      context.globalAlpha = 0.9
+      context.fillStyle = baseColor
       context.fillRect(cx - 3, cy - 3, 6, 6)
+      context.restore()
     }
     context.restore()
   }
@@ -283,11 +344,11 @@ export function drawEditorCanvas(
     context.beginPath()
     for (const g of options.guides) {
       if (g.orientation === 'vertical') {
-        const px = g.position * zoom + 0.5
+        const px = Math.round(g.position * pxScaleX) + 0.5
         context.moveTo(px, 0)
         context.lineTo(px, displayHeight)
       } else {
-        const py = g.position * zoom + 0.5
+        const py = Math.round(g.position * pxScaleY) + 0.5
         context.moveTo(0, py)
         context.lineTo(displayWidth, py)
       }
@@ -305,12 +366,12 @@ export function drawEditorCanvas(
     context.setLineDash([4, 3])
     context.beginPath()
     for (let x = tw; x < width; x += tw) {
-      const px = x * zoom + 0.5
+      const px = Math.round(x * pxScaleX) + 0.5
       context.moveTo(px, 0)
       context.lineTo(px, displayHeight)
     }
     for (let y = th; y < height; y += th) {
-      const py = y * zoom + 0.5
+      const py = Math.round(y * pxScaleY) + 0.5
       context.moveTo(0, py)
       context.lineTo(displayWidth, py)
     }

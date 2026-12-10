@@ -45,6 +45,7 @@ import { PORTAL_ZH_HANT } from './locales/portalZhHant'
 import { VOLUMETRIC_CATALOGS } from './locales/volumetricCatalogs'
 import { LIGHTING_CATALOGS, LOCALE_FALLBACK_OVERRIDES } from './locales/lightingCatalogs'
 import { TILEMAP_CATALOGS, TILEMAP_EN, type TilemapMessageId } from './locales/tilemapCatalogs'
+import { GRID_CATALOGS, GRID_EN, type GridMessageId } from './locales/gridCatalogs'
 
 export type { ExtraMessageId }
 export type { DeltaMessageId }
@@ -616,6 +617,7 @@ export const ALL_EN = {
   ...LIGHTING_EN,
   ...VOLUMETRIC_EN,
   ...TILEMAP_EN,
+  ...GRID_EN,
 } as const
 
 export type MessageId =
@@ -626,6 +628,7 @@ export type MessageId =
   | LightingMessageId
   | VolumetricMessageId
   | TilemapMessageId
+  | GridMessageId
 
 export const STUDIO_MESSAGE_IDS = Object.keys(ALL_EN) as readonly MessageId[]
 
@@ -4273,6 +4276,7 @@ export const CATALOGS: Record<StudioLocale, Record<MessageId, string>> = {
     ...LIGHTING_CATALOGS.nl,
     ...VOLUMETRIC_CATALOGS.nl,
     ...TILEMAP_CATALOGS.nl,
+    ...GRID_CATALOGS.nl,
     ...LOCALE_FALLBACK_OVERRIDES.nl,
   },
   fr: {
@@ -4283,6 +4287,7 @@ export const CATALOGS: Record<StudioLocale, Record<MessageId, string>> = {
     ...LIGHTING_CATALOGS.fr,
     ...VOLUMETRIC_CATALOGS.fr,
     ...TILEMAP_CATALOGS.fr,
+    ...GRID_CATALOGS.fr,
     ...LOCALE_FALLBACK_OVERRIDES.fr,
   },
   de: {
@@ -4293,6 +4298,7 @@ export const CATALOGS: Record<StudioLocale, Record<MessageId, string>> = {
     ...LIGHTING_CATALOGS.de,
     ...VOLUMETRIC_CATALOGS.de,
     ...TILEMAP_CATALOGS.de,
+    ...GRID_CATALOGS.de,
     ...LOCALE_FALLBACK_OVERRIDES.de,
   },
   id: {
@@ -4303,6 +4309,7 @@ export const CATALOGS: Record<StudioLocale, Record<MessageId, string>> = {
     ...PORTAL_ID,
     ...VOLUMETRIC_CATALOGS.id,
     ...TILEMAP_CATALOGS.id,
+    ...GRID_CATALOGS.id,
     ...LOCALE_FALLBACK_OVERRIDES.id,
   },
   it: {
@@ -4313,6 +4320,7 @@ export const CATALOGS: Record<StudioLocale, Record<MessageId, string>> = {
     ...LIGHTING_CATALOGS.it,
     ...VOLUMETRIC_CATALOGS.it,
     ...TILEMAP_CATALOGS.it,
+    ...GRID_CATALOGS.it,
     ...LOCALE_FALLBACK_OVERRIDES.it,
   },
   ja: {
@@ -4323,6 +4331,7 @@ export const CATALOGS: Record<StudioLocale, Record<MessageId, string>> = {
     ...LIGHTING_CATALOGS.ja,
     ...VOLUMETRIC_CATALOGS.ja,
     ...TILEMAP_CATALOGS.ja,
+    ...GRID_CATALOGS.ja,
     ...LOCALE_FALLBACK_OVERRIDES.ja,
   },
   ko: {
@@ -4333,6 +4342,7 @@ export const CATALOGS: Record<StudioLocale, Record<MessageId, string>> = {
     ...LIGHTING_CATALOGS.ko,
     ...VOLUMETRIC_CATALOGS.ko,
     ...TILEMAP_CATALOGS.ko,
+    ...GRID_CATALOGS.ko,
     ...LOCALE_FALLBACK_OVERRIDES.ko,
   },
   pl: {
@@ -4343,6 +4353,7 @@ export const CATALOGS: Record<StudioLocale, Record<MessageId, string>> = {
     ...LIGHTING_CATALOGS.pl,
     ...VOLUMETRIC_CATALOGS.pl,
     ...TILEMAP_CATALOGS.pl,
+    ...GRID_CATALOGS.pl,
     ...LOCALE_FALLBACK_OVERRIDES.pl,
   },
   pt: {
@@ -4353,6 +4364,7 @@ export const CATALOGS: Record<StudioLocale, Record<MessageId, string>> = {
     ...LIGHTING_CATALOGS.pt,
     ...VOLUMETRIC_CATALOGS.pt,
     ...TILEMAP_CATALOGS.pt,
+    ...GRID_CATALOGS.pt,
     ...LOCALE_FALLBACK_OVERRIDES.pt,
   },
   'zh-Hans': {
@@ -4363,6 +4375,7 @@ export const CATALOGS: Record<StudioLocale, Record<MessageId, string>> = {
     ...LIGHTING_CATALOGS['zh-Hans'],
     ...VOLUMETRIC_CATALOGS['zh-Hans'],
     ...TILEMAP_CATALOGS['zh-Hans'],
+    ...GRID_CATALOGS['zh-Hans'],
     ...LOCALE_FALLBACK_OVERRIDES['zh-Hans'],
   },
   es: {
@@ -4373,6 +4386,7 @@ export const CATALOGS: Record<StudioLocale, Record<MessageId, string>> = {
     ...LIGHTING_CATALOGS.es,
     ...VOLUMETRIC_CATALOGS.es,
     ...TILEMAP_CATALOGS.es,
+    ...GRID_CATALOGS.es,
     ...LOCALE_FALLBACK_OVERRIDES.es,
   },
   th: {
@@ -4383,6 +4397,7 @@ export const CATALOGS: Record<StudioLocale, Record<MessageId, string>> = {
     ...LIGHTING_CATALOGS.th,
     ...VOLUMETRIC_CATALOGS.th,
     ...TILEMAP_CATALOGS.th,
+    ...GRID_CATALOGS.th,
     ...LOCALE_FALLBACK_OVERRIDES.th,
   },
   'zh-Hant': {
@@ -4393,6 +4408,7 @@ export const CATALOGS: Record<StudioLocale, Record<MessageId, string>> = {
     ...LIGHTING_CATALOGS['zh-Hant'],
     ...VOLUMETRIC_CATALOGS['zh-Hant'],
     ...TILEMAP_CATALOGS['zh-Hant'],
+    ...GRID_CATALOGS['zh-Hant'],
     ...LOCALE_FALLBACK_OVERRIDES['zh-Hant'],
   },
 }

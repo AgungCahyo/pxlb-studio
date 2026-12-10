@@ -3,6 +3,7 @@ import {
   createPixelBufferFromBytes,
   normalizeArtworkStats,
   normalizeDocumentEffects,
+  normalizeGridConfig,
   type ArtworkStats,
   type EffectPreset,
   type ProjectDocument,
@@ -158,6 +159,7 @@ export function deserializeDocument(json: string): ProjectDocument | null {
         ? { effects: normalizedEffects }
         : {}),
       ...(volumetric !== undefined && volumetric !== null ? { volumetric } : {}),
+      ...(parsed.grid !== undefined ? { grid: normalizeGridConfig(parsed.grid) } : {}),
     }
     assertValidDocument(document)
     return document
