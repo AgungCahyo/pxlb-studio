@@ -278,6 +278,7 @@ export interface UseEditorCanvasRendererOptions {
   readonly selectionMaskRef?: MutableRefObject<Uint8Array | null>
   readonly liveEffectsOverride?: readonly DocumentEffect[] | null
   readonly liveEffectsOverrideRef?: MutableRefObject<readonly DocumentEffect[] | null>
+  readonly livePreviewPixelsRef?: MutableRefObject<(() => Uint8ClampedArray | null) | null>
   readonly previewPlaying: boolean
   readonly previewFrameIdx: number
   readonly editorActive?: boolean
@@ -312,6 +313,7 @@ export function useEditorCanvasRenderer({
   selectionMaskRef,
   liveEffectsOverride = null,
   liveEffectsOverrideRef,
+  livePreviewPixelsRef,
   previewPlaying,
   previewFrameIdx,
   editorActive = true,
@@ -480,9 +482,18 @@ export function useEditorCanvasRenderer({
     const canvas = canvasRef.current
     if (canvas === null) return
     const visibleBounds = computeCurrentVisibleBounds(renderedZoom, canvasRotation)
+    const liveOverridePixels = livePreviewPixelsRef?.current?.() ?? null
+    const basePixels = liveOverridePixels ?? composite
+    const displayPixels =
+      liveOverridePixels !== null && hasActiveDocumentEffects(effectiveDocument, postProcessing)
+        ? applyDocumentEffectStack(basePixels, width, height, effectiveDocument, postProcessing, {
+            selectionMask,
+            quality: 'draft',
+          })
+        : basePixels
     drawEditorCanvas(
       canvas,
-      composite,
+      displayPixels,
       width,
       height,
       renderedZoom,

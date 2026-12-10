@@ -1,4 +1,11 @@
-import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react'
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from 'react'
 import type {
   FloatingPasteSession,
   LineCurveSession,
@@ -42,6 +49,75 @@ export type TransformDragKind =
   | 'tr'
   | 'br'
   | 'bl'
+
+function ClampedTransformToolbar({
+  anchorX,
+  anchorY,
+  topEdgeY,
+  testId,
+  children,
+}: {
+  readonly anchorX: number
+  readonly anchorY: number
+  readonly topEdgeY: number
+  readonly testId?: string
+  readonly children: ReactNode
+}) {
+  const ref = useRef<HTMLDivElement | null>(null)
+  const [shift, setShift] = useState<{ readonly dx: number; readonly dy: number }>({ dx: 0, dy: 0 })
+
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (el === null) return
+    const surf = el.offsetParent as HTMLElement | null
+    if (surf === null) return
+    const surfRect = surf.getBoundingClientRect()
+    const vp = el.closest('.canvas-viewport') as HTMLElement | null
+    const vpRect = vp?.getBoundingClientRect() ?? {
+      left: 0,
+      right: window.innerWidth,
+      top: 0,
+      bottom: window.innerHeight,
+    }
+    const elW = el.offsetWidth
+    const elH = el.offsetHeight
+    const margin = 8
+    const minLeft = Math.max(margin, vpRect.left + margin)
+    const maxLeft = Math.max(minLeft, Math.min(window.innerWidth - margin, vpRect.right - margin) - elW)
+    const rawLeft = surfRect.left + anchorX - elW / 2
+    const clampedLeft = Math.min(maxLeft, Math.max(minLeft, rawLeft))
+    const nextDx = Math.round(clampedLeft - rawLeft)
+
+    const maxBottom = Math.min(window.innerHeight - margin, vpRect.bottom - margin)
+    const rawBottom = surfRect.top + anchorY + elH
+    let nextDy = 0
+    if (rawBottom > maxBottom) {
+      const flippedTopOffset = Math.round(topEdgeY - elH - 12 - anchorY)
+      if (surfRect.top + anchorY + flippedTopOffset >= Math.max(margin, vpRect.top + margin)) {
+        nextDy = flippedTopOffset
+      }
+    }
+
+    if (nextDx !== shift.dx || nextDy !== shift.dy) {
+      setShift({ dx: nextDx, dy: nextDy })
+    }
+  }, [anchorX, anchorY, topEdgeY, shift.dx, shift.dy, children])
+
+  return (
+    <div
+      ref={ref}
+      className="transform-toolbar bevel-panel"
+      data-testid={testId}
+      style={{
+        left: `${anchorX + shift.dx}px`,
+        top: `${anchorY + shift.dy}px`,
+      }}
+      onPointerDown={(e) => e.stopPropagation()}
+    >
+      {children}
+    </div>
+  )
+}
 
 export interface CanvasViewportOverlaysProps {
   readonly width: number
@@ -839,13 +915,20 @@ export function CanvasViewportOverlays({
                     />
                   </>
                 )}
-                <div
-                  className="transform-toolbar bevel-panel"
-                  style={{
-                    left: `${((Math.min(corners.tl.x, corners.tr.x, corners.br.x, corners.bl.x) + Math.max(corners.tl.x, corners.tr.x, corners.br.x, corners.bl.x)) / 2) * renderedZoom}px`,
-                    top: `${Math.max(corners.tl.y, corners.tr.y, corners.br.y, corners.bl.y) * renderedZoom + 14}px`,
-                  }}
-                  onPointerDown={(e) => e.stopPropagation()}
+                <ClampedTransformToolbar
+                  anchorX={
+                    ((Math.min(corners.tl.x, corners.tr.x, corners.br.x, corners.bl.x) +
+                      Math.max(corners.tl.x, corners.tr.x, corners.br.x, corners.bl.x)) /
+                      2) *
+                    renderedZoom
+                  }
+                  anchorY={
+                    Math.max(corners.tl.y, corners.tr.y, corners.br.y, corners.bl.y) * renderedZoom +
+                    14
+                  }
+                  topEdgeY={
+                    Math.min(corners.tl.y, corners.tr.y, corners.br.y, corners.bl.y) * renderedZoom
+                  }
                 >
                   <button
                     type="button"
@@ -877,7 +960,7 @@ export function CanvasViewportOverlays({
                   >
                     {t('common.cancel')}
                   </button>
-                </div>
+                </ClampedTransformToolbar>
               </>
             )
           })()
@@ -1008,14 +1091,11 @@ export function CanvasViewportOverlays({
                     </>
                   )
                 ) : null}
-                <div
-                  className="transform-toolbar bevel-panel"
-                  data-testid="floating-paste-toolbar"
-                  style={{
-                    left: `${((minX + maxX) / 2) * renderedZoom}px`,
-                    top: `${maxY * renderedZoom + 14}px`,
-                  }}
-                  onPointerDown={(e) => e.stopPropagation()}
+                <ClampedTransformToolbar
+                  testId="floating-paste-toolbar"
+                  anchorX={((minX + maxX) / 2) * renderedZoom}
+                  anchorY={maxY * renderedZoom + 14}
+                  topEdgeY={minY * renderedZoom}
                 >
                   <button
                     type="button"
@@ -1066,7 +1146,7 @@ export function CanvasViewportOverlays({
                   >
                     {t('common.cancel')}
                   </button>
-                </div>
+                </ClampedTransformToolbar>
               </>
             )
           })()

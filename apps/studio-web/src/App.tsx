@@ -849,6 +849,15 @@ export default function App() {
   const selectionMaskRef = useRef<Uint8Array | null>(null)
   selectionMaskRef.current = ws.selection?.mask ?? null
 
+  const livePreviewPixelsRef = useRef<(() => Uint8ClampedArray | null) | null>(null)
+  livePreviewPixelsRef.current = () => {
+    const fp = ws.floatingPasteSessionRef.current
+    if (fp !== null) return fp.compositor.renderPreview()
+    const tr = ws.transformSessionRef.current
+    if (tr !== null) return tr.compositor.renderPreview()
+    return null
+  }
+
   const {
     composite,
     previewComposite,
@@ -883,6 +892,7 @@ export default function App() {
     selectionMaskRef,
     liveEffectsOverride,
     liveEffectsOverrideRef,
+    livePreviewPixelsRef,
     previewPlaying,
     previewFrameIdx,
     editorActive: route === 'editor',

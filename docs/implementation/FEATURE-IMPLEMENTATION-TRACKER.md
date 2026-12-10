@@ -9,8 +9,8 @@
 | PENDING | 1 | 0.3% |
 | IN_PROGRESS | 0 | 0.0% |
 | BLOCKED | 0 | 0.0% |
-| IMPLEMENTED | 274 | 87.3% |
-| VERIFIED | 39 | 12.4% |
+| IMPLEMENTED | 266 | 84.7% |
+| VERIFIED | 47 | 15.0% |
 | **TOTAL** | **314** | **100.0%** |
 
 ## Complete 314-Feature Tracker
@@ -87,14 +87,14 @@
 | `CNV-VPT-003` | Tap Preview to pan main canvas & Center-Sync toggle | P1 | CNV-VPT-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `CNV-VPT-004` | Preview independent animation playback | P1 | CNV-VPT-001, ANI-FRM-007 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `CNV-VPT-005` | Exact x00% zoom snapping | P1 | INP-GES-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
-| `CNV-GRD-001` | 1px Pixel Grid overlay & zoom threshold | P1 | None | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
+| `CNV-GRD-001` | 1px Pixel Grid overlay & zoom threshold | P1 | None | VERIFIED | [CNV-GRD](docs/features/canvas/grid/CNV-GRD-unified-grid-and-perspective.md), [UNIFIED_GRID_SYSTEM.md](docs/architecture/UNIFIED_GRID_SYSTEM.md) | `gridEngine.test.ts`, Playwright `e2e/unified-grid.spec.ts` |
 | `CNV-GRD-002` | Per-file checkerboard Canvas Grid customization | P1 | FIO-FMT-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `CNV-GRD-003` | Canvas outer Border toggle & custom color | P1 | None | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
-| `CNV-GRD-004` | Rectangular Guide Line overlay | P1 | FIO-FMT-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
-| `CNV-GRD-005` | Isometric Guide Line overlay | P1 | FIO-FMT-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
-| `CNV-GRD-006` | Perspective Guide Line overlay (up to 3 vanishing points) | P1 | FIO-FMT-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
+| `CNV-GRD-004` | Rectangular Guide Line overlay | P1 | FIO-FMT-001 | VERIFIED | [CNV-GRD](docs/features/canvas/grid/CNV-GRD-unified-grid-and-perspective.md), [UNIFIED_GRID_SYSTEM.md](docs/architecture/UNIFIED_GRID_SYSTEM.md) | `grid.test.ts`, `gridEngine.test.ts`, Playwright `e2e/unified-grid.spec.ts` |
+| `CNV-GRD-005` | Isometric Guide Line overlay | P1 | FIO-FMT-001 | VERIFIED | [CNV-GRD](docs/features/canvas/grid/CNV-GRD-unified-grid-and-perspective.md), [UNIFIED_GRID_SYSTEM.md](docs/architecture/UNIFIED_GRID_SYSTEM.md) | `grid.test.ts`, `gridEngine.test.ts`, Playwright `e2e/unified-grid.spec.ts` |
+| `CNV-GRD-006` | Perspective Guide Line overlay (up to 3 vanishing points) | P1 | FIO-FMT-001 | VERIFIED | [CNV-GRD](docs/features/canvas/grid/CNV-GRD-unified-grid-and-perspective.md), [UNIFIED_GRID_SYSTEM.md](docs/architecture/UNIFIED_GRID_SYSTEM.md) | `gridEngine.test.ts`, Playwright `e2e/unified-grid.spec.ts` |
 | `CNV-GRD-007` | Show Guide Lines inside Preview window toggle | P1 | CNV-VPT-001, CNV-GRD-004 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
-| `CNV-GRD-008` | Snap drawing to Guide Lines & Grid (priority rule) | P1 | CNV-GRD-001, CNV-GRD-004 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
+| `CNV-GRD-008` | Snap drawing to Guide Lines & Grid (priority rule) | P1 | CNV-GRD-001, CNV-GRD-004 | VERIFIED | [CNV-GRD](docs/features/canvas/grid/CNV-GRD-unified-grid-and-perspective.md), [UNIFIED_GRID_SYSTEM.md](docs/architecture/UNIFIED_GRID_SYSTEM.md) | `gridEngine.test.ts`, Playwright `e2e/unified-grid.spec.ts` |
 | `CNV-TLD-001` | Seamless Tiled Mode preview & wrap-around painting | P1 | None | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `CNV-TLD-002` | Tiled mode corner visibility bitmask | P1 | CNV-TLD-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `CNV-TLD-003` | Clip Reference Layers to canvas boundaries | P1 | LYR-TYP-002 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
@@ -158,9 +158,9 @@
 | `SEL-MOD-001` | Boolean Selection modes (Replace, Add, Subtract, Intersect, XOR) | P1 | SEL-TOL-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `SEL-MOD-002` | Tap canvas to deselect active selection | P1 | SEL-TOL-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `SEL-MOD-003` | Marching ants border opacity slider | P1 | SEL-TOL-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
-| `SEL-CLP-001` | Copy & Cut pixel selection or entire layer content | P1 | UIW-LAY-008, SEL-TOL-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
-| `SEL-CLP-002` | Paste clipboard across artworks & Paste-at-original-coord preference | P1 | SEL-CLP-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
-| `SEL-CLP-003` | Clear shared pixel clipboard | P1 | SEL-CLP-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
+| `SEL-CLP-001` | Copy & Cut pixel selection or entire layer content | P1 | UIW-LAY-008, SEL-TOL-001 | VERIFIED | [SEL-CLP](docs/features/selection/SEL-CLP-lossless-clipboard-and-floating-paste.md) | `wave3.test.ts`, `wave4.test.ts`, Playwright `e2e/selection-clipboard.spec.ts` |
+| `SEL-CLP-002` | Paste clipboard across artworks & Paste-at-original-coord preference | P1 | SEL-CLP-001 | VERIFIED | [SEL-CLP](docs/features/selection/SEL-CLP-lossless-clipboard-and-floating-paste.md) | `wave3.test.ts`, `wave4.test.ts`, Playwright `e2e/selection-clipboard.spec.ts` |
+| `SEL-CLP-003` | Clear shared pixel clipboard | P1 | SEL-CLP-001 | VERIFIED | [SEL-CLP](docs/features/selection/SEL-CLP-lossless-clipboard-and-floating-paste.md) | `wave3.test.ts`, Playwright `e2e/selection-clipboard.spec.ts` |
 | `TRF-MOV-001` | Selection-scoped or auto-selected Move translation | P2 | None | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `TRF-MOV-002` | Multi-layer, multi-frame & Group simultaneous transform | P2 | TRF-MOV-001, LYR-ORG-001, ANI-FRM-002 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `TRF-MOV-003` | Scaling transform mode (bounding corner/edge handles) | P2 | TRF-MOV-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
