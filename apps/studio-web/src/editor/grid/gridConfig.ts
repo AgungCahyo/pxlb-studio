@@ -41,26 +41,42 @@ export interface LegacyIsometricGridLike {
   readonly color?: string
 }
 
+const rgbaColorCache = new Map<string, string>()
+
 export function parseGridColorToRgba(hexColor: string, opacityPercent: number): string {
+  const clampedOpacity = Math.max(0, Math.min(100, Math.round(opacityPercent * 10) / 10))
+  const cacheKey = `${hexColor}:${clampedOpacity}`
+  const cached = rgbaColorCache.get(cacheKey)
+  if (cached !== undefined) return cached
+
   const alpha = Math.max(0, Math.min(1, opacityPercent / 100))
   const hex = hexColor.trim()
+  let result: string
   const match6 = /^#([0-9a-fA-F]{6})$/.exec(hex)
   if (match6) {
     const val = parseInt(match6[1]!, 16)
     const r = (val >> 16) & 0xff
     const g = (val >> 8) & 0xff
     const b = val & 0xff
-    return `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(3)})`
+    result = `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(3)})`
+  } else {
+    const match3 = /^#([0-9a-fA-F]{3})$/.exec(hex)
+    if (match3) {
+      const digits = match3[1]!
+      const r = parseInt(digits[0]! + digits[0]!, 16)
+      const g = parseInt(digits[1]! + digits[1]!, 16)
+      const b = parseInt(digits[2]! + digits[2]!, 16)
+      result = `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(3)})`
+    } else {
+      result = `rgba(147, 197, 253, ${alpha.toFixed(3)})`
+    }
   }
-  const match3 = /^#([0-9a-fA-F]{3})$/.exec(hex)
-  if (match3) {
-    const digits = match3[1]!
-    const r = parseInt(digits[0]! + digits[0]!, 16)
-    const g = parseInt(digits[1]! + digits[1]!, 16)
-    const b = parseInt(digits[2]! + digits[2]!, 16)
-    return `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(3)})`
+  rgbaColorCache.set(cacheKey, result)
+  if (rgbaColorCache.size > 128) {
+    const oldest = rgbaColorCache.keys().next().value
+    if (oldest !== undefined) rgbaColorCache.delete(oldest)
   }
-  return `rgba(147, 197, 253, ${alpha.toFixed(3)})`
+  return result
 }
 
 export function switchGridType(

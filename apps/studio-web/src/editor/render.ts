@@ -167,72 +167,115 @@ function toImageData(pixels: Uint8ClampedArray, width: number, height: number): 
   return new ImageData(new Uint8ClampedArray(pixels), width, height)
 }
 
-/** Browser-only display adapter. Pixel data stays owned by @pxlb/document. */
-export function drawEditorCanvas(
-  canvas: HTMLCanvasElement,
-  pixels: Uint8ClampedArray,
-  width: number,
-  height: number,
-  zoom: number,
-  options: DrawCanvasOptions = {},
-): void {
-  const displayWidth = Math.max(1, Math.round(width * zoom))
-  const displayHeight = Math.max(1, Math.round(height * zoom))
-  const backing = computeBackingStoreSize(displayWidth, displayHeight, window.devicePixelRatio)
-  const backingWidth = backing.width
-  const backingHeight = backing.height
+const renderPerspectiveRayVectorCache = new Map<number, Float64Array>()
+
+function getRenderPerspectiveRayVectors(count: number): Float64Array {
+  let cached = renderPerspectiveRayVectorCache.get(count)
+  if (cached === undefined) {
+    cached = new Float64Array(count * 2)
+    for (let i = 0; i < count; i += 1) {
+      const theta = (i * Math.PI * 2) / count
+      cached[i * 2] = Math.cos(theta)
+      cached[i * 2 + 1] = Math.sin(theta)
+    }
+    renderPerspectiveRayVectorCache.set(count, cached)
+  }
+  return cached
+}
+
+let cachedCheckerCanvas: HTMLCanvasElement | null = null
+let cachedCheckerKey = ''
+
+function getCachedCheckerCanvas(
+  displayWidth: number,
+  displayHeight: number,
+  backingWidth: number,
+  backingHeight: number,
+  scaleX: number,
+  scaleY: number,
+  square: number,
+  evenColor: string,
+  oddColor: string,
+): HTMLCanvasElement | null {
+  const key = `${displayWidth}x${displayHeight}:${backingWidth}x${backingHeight}:${square}:${evenColor}:${oddColor}`
+  if (cachedCheckerCanvas !== null && cachedCheckerKey === key) {
+    return cachedCheckerCanvas
+  }
+  const canvas = cachedCheckerCanvas ?? document.createElement('canvas')
   if (canvas.width !== backingWidth) canvas.width = backingWidth
   if (canvas.height !== backingHeight) canvas.height = backingHeight
-  canvas.style.width = `${displayWidth}px`
-  canvas.style.height = `${displayHeight}px`
-
-  const context = canvas.getContext('2d')
-  if (context === null) throw new Error('Canvas 2D context is unavailable')
-  context.setTransform(backing.scaleX, 0, 0, backing.scaleY, 0, 0)
-  context.imageSmoothingEnabled = false
-  context.clearRect(0, 0, displayWidth, displayHeight)
-
-  const square = Math.max(4, Math.min(12, Math.round(zoom >= 6 ? zoom : 8)))
-  const evenColor = options.checkerLight ? '#dcdde0' : '#22262e'
-  const oddColor = options.checkerLight ? '#c5c7cc' : '#171a1f'
-  const pattern = getCheckerPattern(context, square, evenColor, oddColor)
+  const ctx = canvas.getContext('2d')
+  if (ctx === null) return null
+  ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0)
+  ctx.clearRect(0, 0, displayWidth, displayHeight)
+  const pattern = getCheckerPattern(ctx, square, evenColor, oddColor)
   if (pattern !== null) {
-    context.fillStyle = pattern
-    context.fillRect(0, 0, displayWidth, displayHeight)
+    ctx.fillStyle = pattern
+    ctx.fillRect(0, 0, displayWidth, displayHeight)
   } else {
     for (let y = 0; y < displayHeight; y += square) {
       for (let x = 0; x < displayWidth; x += square) {
         const even = ((x / square) | 0) % 2 === ((y / square) | 0) % 2
-        context.fillStyle = even ? evenColor : oddColor
-        context.fillRect(x, y, Math.min(square, displayWidth - x), Math.min(square, displayHeight - y))
+        ctx.fillStyle = even ? evenColor : oddColor
+        ctx.fillRect(x, y, Math.min(square, displayWidth - x), Math.min(square, displayHeight - y))
       }
     }
   }
+  cachedCheckerCanvas = canvas
+  cachedCheckerKey = key
+  return canvas
+}
 
-  const { canvas: source, context: sourceContext } = getSourceCanvas(width, height)
-  sourceContext.putImageData(toImageData(pixels, width, height), 0, 0)
+let cachedOverlayCanvas: HTMLCanvasElement | null = null
+let cachedOverlayKey = ''
 
-  if (options.tiledMode) {
-    const tileW = displayWidth / 3
-    const tileH = displayHeight / 3
-    for (let ty = 0; ty < 3; ty += 1) {
-      for (let tx = 0; tx < 3; tx += 1) {
-        context.globalAlpha = tx === 1 && ty === 1 ? 1 : 0.48
-        context.drawImage(source, tx * tileW, ty * tileH, tileW, tileH)
-      }
-    }
-    context.globalAlpha = 1
-    context.strokeStyle = 'rgba(255, 107, 69, 0.7)'
-    context.lineWidth = 1
-    context.strokeRect(tileW + 0.5, tileH + 0.5, tileW - 1, tileH - 1)
-  } else {
-    context.drawImage(source, 0, 0, displayWidth, displayHeight)
-  }
+function buildOverlayCacheKey(
+  displayWidth: number,
+  displayHeight: number,
+  backingWidth: number,
+  backingHeight: number,
+  width: number,
+  height: number,
+  showPixelGridActive: boolean,
+  threshold: number,
+  resolvedGrid: GridConfig | null,
+  options: DrawCanvasOptions,
+): string {
+  const bounds = options.visibleBounds
+  const bKey = bounds
+    ? `${bounds.minX.toFixed(2)},${bounds.minY.toFixed(2)},${bounds.maxX.toFixed(2)},${bounds.maxY.toFixed(2)}`
+    : 'full'
+  const g = resolvedGrid !== null && resolvedGrid.visible ? resolvedGrid : null
+  const uKey = g
+    ? `${g.type}|${g.cellWidth}|${g.cellHeight}|${g.spacingX}|${g.spacingY}|${g.originX}|${g.originY}|${g.offsetX}|${g.offsetY}|${g.rotationDeg}|${g.color}|${g.opacity}|${g.lineThickness}|${g.hexOrientation}|${g.triangleOrientation}|${g.isoRatio}|${g.isoShowGuides ? 1 : 0}|${g.dotSize}`
+    : '0'
+  const p = options.perspectiveGuides?.enabled ? options.perspectiveGuides : null
+  const pKey = p
+    ? `${p.mode ?? ''}|${p.lineCount}|${p.color}|${p.horizonY ?? ''}|${p.showHorizon ?? ''}|${p.points.map((pt) => `${pt.x},${pt.y}`).join(';')}`
+    : '0'
+  const guidesKey =
+    options.guides && options.guides.length > 0
+      ? options.guides.map((gd) => `${gd.orientation[0]}:${gd.position}`).join(';')
+      : '0'
+  const tgKey = options.tileGrid ? `${options.tileGrid.tileWidth}x${options.tileGrid.tileHeight}` : '0'
+  return `${displayWidth}x${displayHeight}:${backingWidth}x${backingHeight}:${width}x${height}:${bKey}:${showPixelGridActive ? threshold : 0}:${uKey}:${pKey}:${guidesKey}:${tgKey}`
+}
 
+function drawStaticOverlays(
+  context: CanvasRenderingContext2D,
+  displayWidth: number,
+  displayHeight: number,
+  width: number,
+  height: number,
+  showPixelGridActive: boolean,
+  threshold: number,
+  resolvedGrid: GridConfig | null,
+  options: DrawCanvasOptions,
+): void {
   const pxScaleX = displayWidth / Math.max(1, width)
   const pxScaleY = displayHeight / Math.max(1, height)
-  const threshold = Math.max(3, options.gridThreshold ?? 8)
-  if (options.showPixelGrid && !options.tiledMode && Math.min(pxScaleX, pxScaleY) >= threshold) {
+
+  if (showPixelGridActive) {
     const cull = options.visibleBounds
     const xStart = Math.max(1, cull ? Math.floor(cull.minX) : 1)
     const xEnd = Math.min(width - 1, cull ? Math.ceil(cull.maxX) : width - 1)
@@ -264,27 +307,20 @@ export function drawEditorCanvas(
     context.restore()
   }
 
-  if (!options.tiledMode) {
-    const resolvedGrid =
-      options.gridConfig ??
-      (options.customGrid?.enabled || options.isometricGrid?.enabled
-        ? gridConfigFromLegacy(options.customGrid, options.isometricGrid)
-        : null)
-    if (resolvedGrid !== null && resolvedGrid.visible) {
-      drawUnifiedGridOverlay(context, resolvedGrid, {
-        docWidth: width,
-        docHeight: height,
-        zoom: pxScaleX,
-        originScreenX: 0,
-        originScreenY: 0,
-        ...(options.visibleBounds ? { visibleBounds: options.visibleBounds } : {}),
-        clipToDocument: true,
-        showOriginMarker: true,
-      })
-    }
+  if (resolvedGrid !== null && resolvedGrid.visible) {
+    drawUnifiedGridOverlay(context, resolvedGrid, {
+      docWidth: width,
+      docHeight: height,
+      zoom: pxScaleX,
+      originScreenX: 0,
+      originScreenY: 0,
+      ...(options.visibleBounds ? { visibleBounds: options.visibleBounds } : {}),
+      clipToDocument: true,
+      showOriginMarker: true,
+    })
   }
 
-  if (options.perspectiveGuides?.enabled && !options.tiledMode) {
+  if (options.perspectiveGuides?.enabled) {
     const persp = options.perspectiveGuides
     const count = Math.max(4, Math.min(36, Math.round(persp.lineCount)))
     const maxLen = Math.hypot(displayWidth, displayHeight) * 2
@@ -294,6 +330,7 @@ export function drawEditorCanvas(
       (persp.points.length <= 1 ? '1-point' : persp.points.length === 2 ? '2-point' : 'custom')
     const horizonY = persp.horizonY ?? height / 2
     const showHorizon = persp.showHorizon ?? mode !== 'custom'
+    const rayVecs = getRenderPerspectiveRayVectors(count)
 
     context.save()
     context.beginPath()
@@ -322,9 +359,8 @@ export function drawEditorCanvas(
       const cy = pt.y * pxScaleY
       context.beginPath()
       for (let i = 0; i < count; i += 1) {
-        const theta = (i * Math.PI * 2) / count
         context.moveTo(cx, cy)
-        context.lineTo(cx + Math.cos(theta) * maxLen, cy + Math.sin(theta) * maxLen)
+        context.lineTo(cx + rayVecs[i * 2]! * maxLen, cy + rayVecs[i * 2 + 1]! * maxLen)
       }
       context.stroke()
       context.save()
@@ -336,7 +372,7 @@ export function drawEditorCanvas(
     context.restore()
   }
 
-  if (options.guides && options.guides.length > 0 && !options.tiledMode) {
+  if (options.guides && options.guides.length > 0) {
     context.save()
     context.strokeStyle = 'rgba(56, 189, 248, 0.85)'
     context.lineWidth = 1
@@ -357,7 +393,7 @@ export function drawEditorCanvas(
     context.restore()
   }
 
-  if (options.tileGrid != null && !options.tiledMode) {
+  if (options.tileGrid != null) {
     const tw = Math.max(1, options.tileGrid.tileWidth)
     const th = Math.max(1, options.tileGrid.tileHeight)
     context.save()
@@ -378,4 +414,149 @@ export function drawEditorCanvas(
     context.stroke()
     context.restore()
   }
+}
+
+/** Browser-only display adapter. Pixel data stays owned by @pxlb/document. */
+export function drawEditorCanvas(
+  canvas: HTMLCanvasElement,
+  pixels: Uint8ClampedArray,
+  width: number,
+  height: number,
+  zoom: number,
+  options: DrawCanvasOptions = {},
+): void {
+  const displayWidth = Math.max(1, Math.round(width * zoom))
+  const displayHeight = Math.max(1, Math.round(height * zoom))
+  const backing = computeBackingStoreSize(displayWidth, displayHeight, window.devicePixelRatio)
+  const backingWidth = backing.width
+  const backingHeight = backing.height
+  if (canvas.width !== backingWidth) canvas.width = backingWidth
+  if (canvas.height !== backingHeight) canvas.height = backingHeight
+  const nextStyleW = `${displayWidth}px`
+  const nextStyleH = `${displayHeight}px`
+  if (canvas.style.width !== nextStyleW) canvas.style.width = nextStyleW
+  if (canvas.style.height !== nextStyleH) canvas.style.height = nextStyleH
+
+  const context = canvas.getContext('2d')
+  if (context === null) throw new Error('Canvas 2D context is unavailable')
+  context.setTransform(backing.scaleX, 0, 0, backing.scaleY, 0, 0)
+  context.imageSmoothingEnabled = false
+
+  const square = Math.max(4, Math.min(12, Math.round(zoom >= 6 ? zoom : 8)))
+  const evenColor = options.checkerLight ? '#dcdde0' : '#22262e'
+  const oddColor = options.checkerLight ? '#c5c7cc' : '#171a1f'
+  const checkerCanvas = getCachedCheckerCanvas(
+    displayWidth,
+    displayHeight,
+    backingWidth,
+    backingHeight,
+    backing.scaleX,
+    backing.scaleY,
+    square,
+    evenColor,
+    oddColor,
+  )
+  if (checkerCanvas !== null) {
+    context.drawImage(checkerCanvas, 0, 0, displayWidth, displayHeight)
+  } else {
+    context.clearRect(0, 0, displayWidth, displayHeight)
+    const pattern = getCheckerPattern(context, square, evenColor, oddColor)
+    if (pattern !== null) {
+      context.fillStyle = pattern
+      context.fillRect(0, 0, displayWidth, displayHeight)
+    }
+  }
+
+  const { canvas: source, context: sourceContext } = getSourceCanvas(width, height)
+  sourceContext.putImageData(toImageData(pixels, width, height), 0, 0)
+
+  if (options.tiledMode) {
+    const tileW = displayWidth / 3
+    const tileH = displayHeight / 3
+    for (let ty = 0; ty < 3; ty += 1) {
+      for (let tx = 0; tx < 3; tx += 1) {
+        context.globalAlpha = tx === 1 && ty === 1 ? 1 : 0.48
+        context.drawImage(source, tx * tileW, ty * tileH, tileW, tileH)
+      }
+    }
+    context.globalAlpha = 1
+    context.strokeStyle = 'rgba(255, 107, 69, 0.7)'
+    context.lineWidth = 1
+    context.strokeRect(tileW + 0.5, tileH + 0.5, tileW - 1, tileH - 1)
+    return
+  }
+
+  context.drawImage(source, 0, 0, displayWidth, displayHeight)
+
+  const pxScaleX = displayWidth / Math.max(1, width)
+  const pxScaleY = displayHeight / Math.max(1, height)
+  const threshold = Math.max(3, options.gridThreshold ?? 8)
+  const showPixelGridActive = Boolean(
+    options.showPixelGrid && Math.min(pxScaleX, pxScaleY) >= threshold,
+  )
+  const resolvedGrid =
+    options.gridConfig ??
+    (options.customGrid?.enabled || options.isometricGrid?.enabled
+      ? gridConfigFromLegacy(options.customGrid, options.isometricGrid)
+      : null)
+  const hasOverlay =
+    showPixelGridActive ||
+    Boolean(resolvedGrid !== null && resolvedGrid.visible && resolvedGrid.opacity > 0) ||
+    Boolean(options.perspectiveGuides?.enabled) ||
+    Boolean(options.guides && options.guides.length > 0) ||
+    options.tileGrid != null
+
+  if (!hasOverlay) return
+
+  const overlayKey = buildOverlayCacheKey(
+    displayWidth,
+    displayHeight,
+    backingWidth,
+    backingHeight,
+    width,
+    height,
+    showPixelGridActive,
+    threshold,
+    resolvedGrid,
+    options,
+  )
+  if (cachedOverlayCanvas === null) {
+    cachedOverlayCanvas = document.createElement('canvas')
+  }
+  const oCtx = cachedOverlayCanvas.getContext('2d')
+  if (oCtx === null) {
+    drawStaticOverlays(
+      context,
+      displayWidth,
+      displayHeight,
+      width,
+      height,
+      showPixelGridActive,
+      threshold,
+      resolvedGrid,
+      options,
+    )
+    return
+  }
+
+  if (cachedOverlayKey !== overlayKey) {
+    if (cachedOverlayCanvas.width !== backingWidth) cachedOverlayCanvas.width = backingWidth
+    if (cachedOverlayCanvas.height !== backingHeight) cachedOverlayCanvas.height = backingHeight
+    oCtx.setTransform(backing.scaleX, 0, 0, backing.scaleY, 0, 0)
+    oCtx.clearRect(0, 0, displayWidth, displayHeight)
+    drawStaticOverlays(
+      oCtx,
+      displayWidth,
+      displayHeight,
+      width,
+      height,
+      showPixelGridActive,
+      threshold,
+      resolvedGrid,
+      options,
+    )
+    cachedOverlayKey = overlayKey
+  }
+
+  context.drawImage(cachedOverlayCanvas, 0, 0, displayWidth, displayHeight)
 }

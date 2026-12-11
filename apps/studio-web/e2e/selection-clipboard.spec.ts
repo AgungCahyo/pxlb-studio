@@ -106,6 +106,7 @@ test.describe('Selection Clipboard & Floating Paste Workflow E2E', () => {
     await expectPixel(page, 12, 12, BLUE)
 
     // 3) Context-rail Duplicate -> Shift+ArrowRight (+8px) -> Enter commits -> Undo reverts commit
+    await page.getByTestId('sel-deselect').click()
     await dragPixels(page, { x: 2, y: 2 }, { x: 4, y: 4 })
     await page.getByTestId('ctx-sel-duplicate').click()
     await expect(page.getByTestId('floating-paste-overlay')).toBeVisible()

@@ -5,7 +5,6 @@ import {
   getDiamondGridMetrics,
   getDotGridMetrics,
   getEffectiveRotationRad,
-  getGridCellLocalPolygon,
   getIsoGridMetrics,
   getRectGridMetrics,
   getTriGridMetrics,
@@ -259,20 +258,44 @@ export function drawUnifiedGridOverlay(
         lodStep = Math.ceil(Math.sqrt((approxCols * approxRows) / MAX_CELL_ITERATIONS))
       }
 
+      // Precompute the 6 local vertex offsets once (scaled to screen space) to avoid ~25k object allocs/draw
+      const baseScreenX = useTransform ? 0 : originScreenX + (config.originX + config.offsetX) * zoom
+      const baseScreenY = useTransform ? 0 : originScreenY + (config.originY + config.offsetY) * zoom
+      const angleOffset = isFlat ? 0 : Math.PI / 6
+      const vx0 = size * Math.cos(angleOffset) * zoom
+      const vy0 = size * Math.sin(angleOffset) * zoom
+      const vx1 = size * Math.cos(angleOffset + Math.PI / 3) * zoom
+      const vy1 = size * Math.sin(angleOffset + Math.PI / 3) * zoom
+      const vx2 = size * Math.cos(angleOffset + (Math.PI * 2) / 3) * zoom
+      const vy2 = size * Math.sin(angleOffset + (Math.PI * 2) / 3) * zoom
+      const vx3 = -vx0
+      const vy3 = -vy0
+      const vx4 = -vx1
+      const vy4 = -vy1
+      const vx5 = -vx2
+      const vy5 = -vy2
+
       ctx.beginPath()
       if (isFlat) {
         const qMin = Math.floor(localBounds.minX / (size * 1.5)) - 1
         const qMax = Math.ceil(localBounds.maxX / (size * 1.5)) + 1
+        const stepQ = size * 1.5 * zoom
+        const stepHalfR = size * sqrt3 * 0.5 * zoom
+        const stepR = size * sqrt3 * zoom
         for (let q = qMin; q <= qMax; q += lodStep) {
           const rShift = q * 0.5
           const rMin = Math.floor(localBounds.minY / (size * sqrt3) - rShift) - 1
           const rMax = Math.ceil(localBounds.maxY / (size * sqrt3) - rShift) + 1
+          const cx = baseScreenX + q * stepQ
+          const cyBase = baseScreenY + q * stepHalfR
           for (let r = rMin; r <= rMax; r += lodStep) {
-            const poly = getGridCellLocalPolygon({ col: q, row: r }, config)
-            ctx.moveTo(toScreenX(poly[0]!.x), toScreenY(poly[0]!.y))
-            for (let i = 1; i < 6; i += 1) {
-              ctx.lineTo(toScreenX(poly[i]!.x), toScreenY(poly[i]!.y))
-            }
+            const cy = cyBase + r * stepR
+            ctx.moveTo(cx + vx0, cy + vy0)
+            ctx.lineTo(cx + vx1, cy + vy1)
+            ctx.lineTo(cx + vx2, cy + vy2)
+            ctx.lineTo(cx + vx3, cy + vy3)
+            ctx.lineTo(cx + vx4, cy + vy4)
+            ctx.lineTo(cx + vx5, cy + vy5)
             ctx.closePath()
             primitives += 1
           }
@@ -280,16 +303,23 @@ export function drawUnifiedGridOverlay(
       } else {
         const rMin = Math.floor(localBounds.minY / (size * 1.5)) - 1
         const rMax = Math.ceil(localBounds.maxY / (size * 1.5)) + 1
+        const stepR = size * 1.5 * zoom
+        const stepHalfQ = size * sqrt3 * 0.5 * zoom
+        const stepQ = size * sqrt3 * zoom
         for (let r = rMin; r <= rMax; r += lodStep) {
           const qShift = r * 0.5
           const qMin = Math.floor(localBounds.minX / (size * sqrt3) - qShift) - 1
           const qMax = Math.ceil(localBounds.maxX / (size * sqrt3) - qShift) + 1
+          const cy = baseScreenY + r * stepR
+          const cxBase = baseScreenX + r * stepHalfQ
           for (let q = qMin; q <= qMax; q += lodStep) {
-            const poly = getGridCellLocalPolygon({ col: q, row: r }, config)
-            ctx.moveTo(toScreenX(poly[0]!.x), toScreenY(poly[0]!.y))
-            for (let i = 1; i < 6; i += 1) {
-              ctx.lineTo(toScreenX(poly[i]!.x), toScreenY(poly[i]!.y))
-            }
+            const cx = cxBase + q * stepQ
+            ctx.moveTo(cx + vx0, cy + vy0)
+            ctx.lineTo(cx + vx1, cy + vy1)
+            ctx.lineTo(cx + vx2, cy + vy2)
+            ctx.lineTo(cx + vx3, cy + vy3)
+            ctx.lineTo(cx + vx4, cy + vy4)
+            ctx.lineTo(cx + vx5, cy + vy5)
             ctx.closePath()
             primitives += 1
           }

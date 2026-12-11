@@ -765,7 +765,11 @@ export function AdditionalToolsModal({
               <label className="select-row">
                 <span>{t('addTools.text.font')}</span>
                 <div className="color-chip-row">
-                  <select value={fontFamily} onChange={(e) => setFontFamily(e.target.value)}>
+                  <select
+                    data-testid="text-font-select"
+                    value={fontFamily}
+                    onChange={(e) => setFontFamily(e.target.value)}
+                  >
                     <option value="monospace">{t('addTools.text.fontMono')}</option>
                     <option value="sans-serif">{t('addTools.text.fontSans')}</option>
                     <option value="serif">{t('addTools.text.fontSerif')}</option>
@@ -780,6 +784,7 @@ export function AdditionalToolsModal({
                   </button>
                   <input
                     ref={fontInputRef}
+                    data-testid="text-font-upload"
                     type="file"
                     accept=".ttf,.otf,.woff,.woff2"
                     className="hidden-input"
@@ -857,7 +862,11 @@ export function AdditionalToolsModal({
                   onOpenChange={setTextColorActive}
                 />
               </label>
-              {fontImportError !== '' ? <p className="text-font-error">{fontImportError}</p> : null}
+              {fontImportError !== '' ? (
+                <p className="text-font-error" data-testid="text-font-error">
+                  {fontImportError}
+                </p>
+              ) : null}
               <label className="check-row">
                 <input
                   type="checkbox"
@@ -872,6 +881,7 @@ export function AdditionalToolsModal({
                 <label className="check-row">
                   <input
                     type="checkbox"
+                    data-testid="text-aa-toggle"
                     checked={textAa}
                     onChange={(e) => setTextAa(e.target.checked)}
                   />
@@ -882,6 +892,7 @@ export function AdditionalToolsModal({
                     <span>{t('addTools.text.alphaThresh')} ({textThreshold})</span>
                     <input
                       type="range"
+                      data-testid="text-alpha-threshold"
                       min={16}
                       max={240}
                       value={textThreshold}

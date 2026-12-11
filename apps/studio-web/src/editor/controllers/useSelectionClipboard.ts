@@ -223,6 +223,7 @@ export interface UseSelectionClipboardParams {
   readonly floatingPasteSessionRef?: MutableRefObject<FloatingPasteSession | null>
   readonly setFloatingPasteSession?: Dispatch<SetStateAction<FloatingPasteSession | null>>
   readonly floatingPasteDragRef?: FloatingTransformDragRef
+  readonly commitSelectionNudgeSession?: () => boolean
   readonly commitDocument: (next: EditorSnapshot | ProjectDocument, label: string) => void
   readonly notify: (message: string) => void
   readonly setStorageQuotaError: Dispatch<SetStateAction<string | null>>
@@ -246,6 +247,7 @@ export function useSelectionClipboard({
   floatingPasteSessionRef: externalFpRef,
   setFloatingPasteSession: externalSetFp,
   floatingPasteDragRef: externalFpDragRef,
+  commitSelectionNudgeSession,
   commitDocument,
   notify,
   setStorageQuotaError,
@@ -465,6 +467,7 @@ export function useSelectionClipboard({
       kind: 'paste' | 'duplicate',
       overrideDest?: Point,
     ): boolean => {
+      commitSelectionNudgeSession?.()
       if (floatingPasteSessionRef.current !== null) {
         commitFloatingPasteSession()
       }
@@ -540,6 +543,7 @@ export function useSelectionClipboard({
     },
     [
       commitFloatingPasteSession,
+      commitSelectionNudgeSession,
       findActiveCel,
       floatingPasteSessionRef,
       historyRef,
@@ -652,6 +656,7 @@ export function useSelectionClipboard({
   )
 
   const handleCopySelection = useCallback(() => {
+    commitSelectionNudgeSession?.()
     const activeSel = selectionRef.current ?? selection
     if (activeSel === null) return
     const current = historyRef.current.present
@@ -696,6 +701,7 @@ export function useSelectionClipboard({
     )
   }, [
     applyFloatingSessionTransform,
+    commitSelectionNudgeSession,
     findActiveCel,
     floatingPasteSessionRef,
     historyRef,
@@ -707,6 +713,7 @@ export function useSelectionClipboard({
   ])
 
   const handleCutSelection = useCallback(() => {
+    commitSelectionNudgeSession?.()
     const activeSel = selectionRef.current ?? selection
     if (activeSel === null) return
     const current = historyRef.current.present
@@ -771,6 +778,7 @@ export function useSelectionClipboard({
   }, [
     commitDocument,
     commitFloatingPasteSession,
+    commitSelectionNudgeSession,
     findActiveCel,
     floatingPasteSessionRef,
     historyRef,
@@ -786,6 +794,7 @@ export function useSelectionClipboard({
       cancelFloatingPasteSession()
       return
     }
+    commitSelectionNudgeSession?.()
     const activeSel = selectionRef.current ?? selection
     if (activeSel === null) return
     const current = historyRef.current.present
@@ -818,6 +827,7 @@ export function useSelectionClipboard({
   }, [
     cancelFloatingPasteSession,
     commitDocument,
+    commitSelectionNudgeSession,
     findActiveCel,
     floatingPasteSessionRef,
     historyRef,
@@ -866,6 +876,7 @@ export function useSelectionClipboard({
   )
 
   const handleDuplicateSelection = useCallback((): boolean => {
+    commitSelectionNudgeSession?.()
     if (floatingPasteSessionRef.current !== null) {
       commitFloatingPasteSession()
     }
@@ -896,6 +907,7 @@ export function useSelectionClipboard({
     })
   }, [
     commitFloatingPasteSession,
+    commitSelectionNudgeSession,
     findActiveCel,
     floatingPasteSessionRef,
     historyRef,
@@ -906,6 +918,7 @@ export function useSelectionClipboard({
   ])
 
   const handleSelectAllLayerContent = useCallback(() => {
+    commitSelectionNudgeSession?.()
     const current = historyRef.current.present
     const cel = findActiveCel(current)
     if (cel === null || (cel.buffer.kind !== 'indexed8' && cel.buffer.kind !== 'rgba8')) return
@@ -926,7 +939,7 @@ export function useSelectionClipboard({
         }),
       )
     }
-  }, [historyRef, findActiveCel, setSelection, notify])
+  }, [commitSelectionNudgeSession, historyRef, findActiveCel, setSelection, notify])
 
   const commitPolygonSelection = useCallback(
     (pointsOverride?: readonly Point[]) => {

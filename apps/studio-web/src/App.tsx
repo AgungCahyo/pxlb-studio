@@ -3,6 +3,7 @@ import {
   DEFAULT_GRID_CONFIG,
   MAX_VOLUMETRIC_SIZE,
   MIN_VOLUMETRIC_SIZE,
+  findCel,
   normalizeGridConfig,
   type DocumentEffect,
   type GridConfig,
@@ -36,6 +37,7 @@ import {
   flattenVisibleLayerTree,
   getAllLayerIdsBottomToTop,
   invertEditorSelection,
+  isPointInEditorSelection,
   pixelInsideDocument,
   resolveCommunityPalettePreset,
   type SelectionCombineMode,
@@ -85,7 +87,6 @@ import {
   type WorkspaceViewMode,
 } from './editor/config/bottomDockLayout'
 import {
-  formatPointerCoordinateLabel,
   resolveActiveLayerName,
   useEditorCanvasRenderer,
   useEditorHistory,
@@ -101,6 +102,7 @@ import { useKeyboardShortcuts } from './editor/hooks/useKeyboardShortcuts'
 import { useSymmetryController } from './editor/controllers/useSymmetryController'
 import { useReferenceBoardController } from './editor/controllers/useReferenceBoardController'
 import { useSelectionClipboard } from './editor/controllers/useSelectionClipboard'
+import { useSelectionNudge } from './editor/controllers/useSelectionNudge'
 import { usePaletteController } from './editor/controllers/usePaletteController'
 import { useExportImportController } from './editor/controllers/useExportImportController'
 import { useLayerController } from './editor/controllers/useLayerController'
@@ -851,6 +853,10 @@ export default function App() {
 
   const livePreviewPixelsRef = useRef<(() => Uint8ClampedArray | null) | null>(null)
   livePreviewPixelsRef.current = () => {
+    const sn = ws.selectionNudgeSessionRef.current
+    if (sn !== null) return sn.compositor.renderPreview()
+    const mv = ws.moveSessionRef.current
+    if (mv !== null && mv.compositor !== null) return mv.compositor.renderPreview()
     const fp = ws.floatingPasteSessionRef.current
     if (fp !== null) return fp.compositor.renderPreview()
     const tr = ws.transformSessionRef.current
@@ -1080,6 +1086,30 @@ export default function App() {
     setGalleryOpen: ws.setGalleryOpen,
   })
 
+  const findActiveSurfaceCel = useCallback(
+    (snap: EditorSnapshot) =>
+      findCel(snap.document, snap.activeLayerId, snap.document.activeFrameId),
+    [],
+  )
+
+  const {
+    nudgeActiveSelection,
+    commitSelectionNudgeSession,
+    cancelSelectionNudgeSession,
+  } = useSelectionNudge({
+    historyRef: surfaceHistoryRef,
+    composite,
+    renderCompositeToCanvas,
+    selection: ws.selection,
+    selectionRef: ws.selectionRef,
+    setSelection: ws.setSelection,
+    selectionNudgeSessionRef: ws.selectionNudgeSessionRef,
+    findActiveCel: findActiveSurfaceCel,
+    commitDocument: commitSurfaceDocument,
+    notify: ws.notify,
+    setStatus: ws.setStatus,
+  })
+
   const {
     clipboard,
     hasPersistedClipboard,
@@ -1118,6 +1148,7 @@ export default function App() {
     floatingPasteSessionRef: ws.floatingPasteSessionRef,
     setFloatingPasteSession: ws.setFloatingPasteSession,
     floatingPasteDragRef: ws.floatingPasteDragRef,
+    commitSelectionNudgeSession,
     commitDocument: commitSurfaceDocument,
     notify: ws.notify,
     setStorageQuotaError,
@@ -1352,6 +1383,7 @@ export default function App() {
     findActiveCel,
     setSelection: ws.setSelection,
     renderCompositeToCanvas,
+    commitSelectionNudgeSession,
     commitDocument: commitSurfaceDocument,
     notify: ws.notify,
     setStatus: ws.setStatus,
@@ -1363,6 +1395,7 @@ export default function App() {
       if (ws.linePolylineSessionRef.current !== null) cancelLinePolylineSession()
       if (ws.floatingPasteSessionRef.current !== null) cancelFloatingPasteSession()
       if (ws.transformSessionRef.current !== null) cancelTransformSession()
+      if (ws.selectionNudgeSessionRef.current !== null) cancelSelectionNudgeSession()
       ws.setSelection(null)
       setActiveVolumetricFaceId(faceId)
       if (announce) {
@@ -1377,6 +1410,7 @@ export default function App() {
       cancelFloatingPasteSession,
       cancelLineCurveSession,
       cancelLinePolylineSession,
+      cancelSelectionNudgeSession,
       cancelTransformSession,
       uiLocale,
       ws,
@@ -1388,8 +1422,20 @@ export default function App() {
       cancelFloatingPasteSession()
       return
     }
+    if (activeHistoryContext === '2d' && ws.transformSessionRef.current !== null) {
+      cancelTransformSession()
+      return
+    }
+    if (activeHistoryContext === '2d' && ws.selectionNudgeSessionRef.current !== null) {
+      cancelSelectionNudgeSession()
+      return
+    }
     if (activeHistoryContext === '2d' && ws.lineCurveSessionRef.current !== null) {
       cancelLineCurveSession()
+      return
+    }
+    if (activeHistoryContext === '2d' && ws.linePolylineSessionRef.current !== null) {
+      cancelLinePolylineSession()
       return
     }
     historyHandleUndo()
@@ -1397,9 +1443,15 @@ export default function App() {
     activeHistoryContext,
     cancelFloatingPasteSession,
     cancelLineCurveSession,
+    cancelLinePolylineSession,
+    cancelSelectionNudgeSession,
+    cancelTransformSession,
     historyHandleUndo,
     ws.floatingPasteSessionRef,
     ws.lineCurveSessionRef,
+    ws.linePolylineSessionRef,
+    ws.selectionNudgeSessionRef,
+    ws.transformSessionRef,
   ])
 
   useEffect(() => {
@@ -1424,11 +1476,16 @@ export default function App() {
     if (ws.lineCurveSessionRef.current !== null) {
       commitLineCurveSession()
     }
+    if (ws.linePolylineSessionRef.current !== null) {
+      commitLinePolylineSession()
+    }
   }, [
     history.present.activeLayerId,
     documentModel.activeFrameId,
     ws.lineCurveSessionRef,
+    ws.linePolylineSessionRef,
     commitLineCurveSession,
+    commitLinePolylineSession,
   ])
 
   const activeSurfaceCelId = findActiveCel(surfaceSnapshot)?.id ?? null
@@ -1451,6 +1508,60 @@ export default function App() {
     isTilesetOrTilemapView,
     ws.floatingPasteSessionRef,
     cancelFloatingPasteSession,
+  ])
+
+  const commitSelectionNudgeSessionRef = useRef(commitSelectionNudgeSession)
+  commitSelectionNudgeSessionRef.current = commitSelectionNudgeSession
+
+  useEffect(() => {
+    const sn = ws.selectionNudgeSessionRef.current
+    if (sn !== null && sn.docId !== surfaceDocument.id) {
+      ws.selectionNudgeSessionRef.current = null
+    }
+  }, [surfaceDocument.id, ws.selectionNudgeSessionRef])
+
+  useEffect(() => {
+    if (ws.selectionNudgeSessionRef.current !== null) {
+      commitSelectionNudgeSessionRef.current()
+    }
+  }, [ws.tool, ws.selectionNudgeSessionRef])
+
+  useEffect(() => {
+    const sn = ws.selectionNudgeSessionRef.current
+    if (sn === null) return
+    if (
+      isTilesetOrTilemapView ||
+      sn.layerId !== surfaceSnapshot.activeLayerId ||
+      sn.frameId !== surfaceDocument.activeFrameId ||
+      (activeSurfaceCelId !== null && sn.celId !== activeSurfaceCelId)
+    ) {
+      commitSelectionNudgeSessionRef.current()
+    }
+  }, [
+    surfaceSnapshot.activeLayerId,
+    surfaceDocument.activeFrameId,
+    activeSurfaceCelId,
+    isTilesetOrTilemapView,
+    ws.selectionNudgeSessionRef,
+  ])
+
+  useEffect(() => {
+    const tr = ws.transformSessionRef.current
+    if (tr === null) return
+    if (
+      isTilesetOrTilemapView ||
+      (activeSurfaceCelId !== null && tr.celId !== activeSurfaceCelId)
+    ) {
+      cancelTransformSession()
+    }
+  }, [
+    documentModel.id,
+    surfaceSnapshot.activeLayerId,
+    surfaceDocument.activeFrameId,
+    activeSurfaceCelId,
+    isTilesetOrTilemapView,
+    ws.transformSessionRef,
+    cancelTransformSession,
   ])
 
   const handleShapeDragChange = useCallback(
@@ -1563,10 +1674,33 @@ export default function App() {
     [historyRef, commitDocument, ws.prefsRef, ws.notify, uiLocale],
   )
 
+  const anyModalOpen =
+    route !== 'editor' ||
+    ws.settingsOpen ||
+    ws.galleryOpen ||
+    ws.newDocumentOpen ||
+    ws.exportModalOpen ||
+    ws.additionalToolsOpen ||
+    ws.resizeDialogOpen ||
+    ws.guidesDialogOpen ||
+    ws.presetsDialogOpen ||
+    ws.projectPropsOpen ||
+    ws.colorPickerOpen ||
+    shortcutsReferenceOpen ||
+    userGuideOpen ||
+    unsavedChangesOpen ||
+    missingProjectId !== null ||
+    recoveryCandidate !== null ||
+    syncConflict !== null ||
+    cloudSyncConflict !== null ||
+    pendingDriveMutation !== null ||
+    (isPixelTo3DActive && !hasVolumetricData)
+
   const { runGestureAction } = useKeyboardShortcuts({
     selection: ws.selection,
     clipboard,
     noUiMode: ws.noUiMode,
+    modalOpen: anyModalOpen,
     disableClassicShortcuts: isTilesetOrTilemapView,
     keyboardShortcuts: ws.prefs.keyboardShortcuts,
     shortcutCaptureActive,
@@ -1577,6 +1711,7 @@ export default function App() {
     polygonDraftRef: ws.polygonDraftRef,
     transformSessionRef: ws.transformSessionRef,
     floatingPasteSessionRef: ws.floatingPasteSessionRef,
+    selectionNudgeSessionRef: ws.selectionNudgeSessionRef,
     lineCurveSessionRef: ws.lineCurveSessionRef,
     linePolylineSessionRef: ws.linePolylineSessionRef,
     strokeRef: ws.strokeRef,
@@ -1603,6 +1738,10 @@ export default function App() {
     cancelFloatingPasteSession,
     nudgeFloatingPasteSession,
     toggleFloatingPasteTransform,
+    nudgeActiveSelection,
+    commitSelectionNudgeSession,
+    cancelSelectionNudgeSession,
+    updateTransformSession,
     commitTransformSession,
     editingPerspectiveGuidesRef: ws.editingPerspectiveGuidesRef,
     setEditingPerspectiveGuides: ws.setEditingPerspectiveGuides,
@@ -1634,10 +1773,12 @@ export default function App() {
 
   const {
     moveSessionRef,
+    selectionStartRef,
     symKnobDragRef,
     squeezeHoverActionRef,
     onStartPerspectiveVpDrag,
     onStartPerspectiveHorizonDrag,
+    onStartSelectionMoveHandleDrag,
     handlePointerDown,
     handlePointerMove,
     handlePointerUp,
@@ -1754,12 +1895,86 @@ export default function App() {
     setEditingPerspectiveGuides: ws.setEditingPerspectiveGuides,
     perspectiveGuidesRef: ws.perspectiveGuidesRef,
     setPerspectiveGuides: ws.setPerspectiveGuides,
+    moveSessionRef: ws.moveSessionRef,
+    commitSelectionNudgeSession,
   })
 
-  const pointerLabel = formatPointerCoordinateLabel(
-    ws.pointer,
-    ws.pointer !== null && pixelInsideDocument(surfaceDocument, ws.pointer),
+  const pointerInputTypeRef = useRef<string>('mouse')
+  const [selectionMoveHover, setSelectionMoveHover] = useState(false)
+
+  const updateSelectionMoveHover = useCallback(
+    (
+      clientPt: { readonly clientX: number; readonly clientY: number } | null,
+      pointerType?: string,
+      ctrlOrMeta?: boolean,
+    ) => {
+      if (pointerType !== undefined && pointerType !== '') {
+        pointerInputTypeRef.current = pointerType
+      }
+      if (
+        clientPt === null ||
+        pointerInputTypeRef.current === 'touch' ||
+        ctrlOrMeta ||
+        ws.spaceRef.current ||
+        ws.toolRef.current !== 'selection' ||
+        ws.selectionModeRef.current !== 'replace' ||
+        ws.selectionRef.current === null ||
+        ws.polygonDraftRef.current.length > 0 ||
+        ws.transformSessionRef.current !== null ||
+        ws.floatingPasteSessionRef.current !== null ||
+        ws.lineCurveSessionRef.current !== null ||
+        ws.linePolylineSessionRef.current !== null ||
+        selectionStartRef.current !== null ||
+        ws.squeezeMenuOpen ||
+        ws.editingPerspectiveGuidesRef.current
+      ) {
+        setSelectionMoveHover((prev) => (prev ? false : prev))
+        return
+      }
+      const inside = isPointInEditorSelection(ws.selectionRef.current, documentPoint(clientPt))
+      setSelectionMoveHover((prev) => (prev === inside ? prev : inside))
+    },
+    [
+      documentPoint,
+      selectionStartRef,
+      ws.editingPerspectiveGuidesRef,
+      ws.floatingPasteSessionRef,
+      ws.lineCurveSessionRef,
+      ws.linePolylineSessionRef,
+      ws.polygonDraftRef,
+      ws.selectionModeRef,
+      ws.selectionRef,
+      ws.spaceRef,
+      ws.squeezeMenuOpen,
+      ws.toolRef,
+      ws.transformSessionRef,
+    ],
   )
+
+  useEffect(() => {
+    if (
+      ws.tool !== 'selection' ||
+      ws.selectionMode !== 'replace' ||
+      ws.selection === null ||
+      ws.polygonDraft.length > 0 ||
+      ws.transformSession !== null ||
+      ws.floatingPasteSession !== null ||
+      ws.lineCurveSession !== null ||
+      ws.linePolylineSession !== null
+    ) {
+      setSelectionMoveHover(false)
+    }
+  }, [
+    ws.tool,
+    ws.selectionMode,
+    ws.selection,
+    ws.polygonDraft.length,
+    ws.transformSession,
+    ws.floatingPasteSession,
+    ws.lineCurveSession,
+    ws.linePolylineSession,
+  ])
+
   const profilePrefs = useMemo(
     () => projectProfilePrefsSlice(ws.prefs, ws.activeProfileId),
     [ws.prefs, ws.activeProfileId],
@@ -2822,7 +3037,12 @@ export default function App() {
     onSetRotAngleDeg: ws.setRotAngleDeg,
     onUpdatePrefs: ws.setPrefs,
     onUpdateBucketOptions: ws.setBucketOptions,
-    onUpdateSelection: ws.setSelection,
+    onUpdateSelection: (
+      next: Parameters<typeof ws.setSelection>[0],
+    ) => {
+      commitSelectionNudgeSession()
+      ws.setSelection(next)
+    },
     onApplyCelOperation: applyCelOperation,
     canPasteSelection: clipboard !== null || hasPersistedClipboard,
     onSelectAllLayerContent: handleSelectAllLayerContent,
@@ -3423,13 +3643,27 @@ export default function App() {
 
         <main
           key="editor-viewport"
-          className={`viewport ${ws.canvasDropActive ? 'drop-target-active' : ''}`}
+          className={`viewport ${ws.canvasDropActive ? 'drop-target-active' : ''} ${selectionMoveHover ? 'selection-move-hover' : ''}`}
           data-testid="viewport"
           ref={ws.viewportRef}
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={(event) => handlePointerUp(event, false)}
-          onPointerCancel={(event) => handlePointerUp(event, true)}
+          onPointerDown={(event) => {
+            pointerInputTypeRef.current = event.pointerType || 'mouse'
+            handlePointerDown(event)
+            updateSelectionMoveHover(event, event.pointerType, event.ctrlKey || event.metaKey)
+          }}
+          onPointerMove={(event) => {
+            handlePointerMove(event)
+            updateSelectionMoveHover(event, event.pointerType, event.ctrlKey || event.metaKey)
+          }}
+          onPointerUp={(event) => {
+            handlePointerUp(event, false)
+            updateSelectionMoveHover(event, event.pointerType, event.ctrlKey || event.metaKey)
+          }}
+          onPointerCancel={(event) => {
+            handlePointerUp(event, true)
+            setSelectionMoveHover(false)
+          }}
+          onPointerLeave={() => setSelectionMoveHover(false)}
           onDoubleClick={() => {
             if (ws.linePolylineSessionRef.current !== null) {
               commitLinePolylineSession()
@@ -3502,7 +3736,7 @@ export default function App() {
               data-testid="editor-canvas"
               data-doc-width={surfaceWidth}
               data-doc-height={surfaceHeight}
-              className={`editor-canvas tool-${ws.tool}`}
+              className={`editor-canvas tool-${ws.tool} ${selectionMoveHover ? 'selection-move-hover' : ''}`}
               aria-label={translate(uiLocale, 'app.canvasAria')}
             />
 
@@ -3512,7 +3746,9 @@ export default function App() {
               renderedZoom={ws.renderedZoom}
               tool={ws.tool}
               selectionType={ws.selectionType}
+              selectionMode={ws.selectionMode}
               selection={ws.selection}
+              onStartSelectionMoveDrag={onStartSelectionMoveHandleDrag}
               polygonDraft={ws.polygonDraft}
               polygonHover={ws.polygonHover}
               bucketDragLine={ws.bucketDragLine}
@@ -3523,7 +3759,8 @@ export default function App() {
               lineCurveSession={ws.lineCurveSession}
               linePolylineSession={ws.linePolylineSession}
               transformSession={ws.transformSession}
-              pointer={ws.pointer}
+              getInitialPointer={() => ws.pointerRef.current}
+              subscribePointer={ws.subscribePointer}
               brushSize={ws.brushSize}
               activeColor={ws.activeColor}
               lightingToolOptions={ws.lightingToolOptions}
@@ -3732,10 +3969,12 @@ export default function App() {
             onClearSelection={handleClearSelection}
             onSelectAll={handleSelectAllLayerContent}
             onInvert={() => {
+              commitSelectionNudgeSession()
               ws.setSelection((curr) => invertEditorSelection(curr, surfaceWidth, surfaceHeight))
               ws.notify(translate(uiLocale, 'ctxRail.extra.selInvertedNotify'))
             }}
             onDeselect={() => {
+              commitSelectionNudgeSession()
               ws.setSelection(null)
               ws.notify(translate(uiLocale, 'msg.selectionCleared'))
             }}
@@ -4148,7 +4387,8 @@ export default function App() {
       <StatusBarAndPopovers
         width={surfaceWidth}
         height={surfaceHeight}
-        pointerLabel={pointerLabel}
+        initialPointer={ws.pointerRef.current}
+        subscribePointer={ws.subscribePointer}
         zoom={ws.zoom}
         canvasRotation={ws.canvasRotation}
         tool={ws.tool}

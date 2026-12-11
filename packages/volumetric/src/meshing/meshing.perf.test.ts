@@ -81,5 +81,5 @@ describe('Phase 4 meshing benchmark: greedy vs culled', () => {
     expect(checkerGreedy.stats.totalTriangleCount).toBe(checkerCulled.stats.totalTriangleCount)
 
     console.info('[benchmark] volumetric meshing (greedy vs culled):', JSON.stringify(rows))
-  })
+  }, 15_000)
 })

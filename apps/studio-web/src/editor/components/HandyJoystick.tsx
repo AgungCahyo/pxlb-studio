@@ -118,11 +118,21 @@ export function HandyJoystick({
       aria-label={t('joystick.extra.dpadAria')}
     >
       <span />
-      <button type="button" aria-label={t('joystick.nudgeUp')} onClick={() => onStep(0, -1)}>
+      <button
+        type="button"
+        data-testid="joystick-nudge-up"
+        aria-label={t('joystick.nudgeUp')}
+        onClick={() => onStep(0, -1)}
+      >
         <Icon name="up" />
       </button>
       <span />
-      <button type="button" aria-label={t('joystick.nudgeLeft')} onClick={() => onStep(-1, 0)}>
+      <button
+        type="button"
+        data-testid="joystick-nudge-left"
+        aria-label={t('joystick.nudgeLeft')}
+        onClick={() => onStep(-1, 0)}
+      >
         <Icon name="left" />
       </button>
       <button
@@ -204,11 +214,21 @@ export function HandyJoystick({
       >
         <Icon name="fit-view" />
       </button>
-      <button type="button" aria-label={t('joystick.nudgeRight')} onClick={() => onStep(1, 0)}>
+      <button
+        type="button"
+        data-testid="joystick-nudge-right"
+        aria-label={t('joystick.nudgeRight')}
+        onClick={() => onStep(1, 0)}
+      >
         <Icon name="right" />
       </button>
       <span />
-      <button type="button" aria-label={t('joystick.nudgeDown')} onClick={() => onStep(0, 1)}>
+      <button
+        type="button"
+        data-testid="joystick-nudge-down"
+        aria-label={t('joystick.nudgeDown')}
+        onClick={() => onStep(0, 1)}
+      >
         <Icon name="down" />
       </button>
       <span />

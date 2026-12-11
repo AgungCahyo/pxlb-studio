@@ -34,6 +34,7 @@ import {
   findCrossLayerSnapDelta,
   isBaseLayer,
   isLayerEffectivelyLocked,
+  isPointInEditorSelection,
   linePoints,
   materializeCelForCanvasEdit,
   moveCelBy,
@@ -55,6 +56,7 @@ import {
   type ToolId,
 } from '../model'
 import { drawEditorCanvas, type DrawCanvasOptions } from '../render'
+import { invalidateElementRect } from '../utils/layoutRectCache'
 import {
   applyTilemapCellAssignments,
   eraseTileInWorking,
@@ -135,6 +137,8 @@ export interface MoveSessionState {
   lastDx: number
   lastDy: number
   selectionSnapshot: EditorSelection | null
+  clone?: boolean
+  startedFromSelectionTool?: boolean
 }
 
 export function computeNormalizedPointerPressure(
@@ -305,6 +309,8 @@ export interface UsePointerAndGestureControllerOptions {
   readonly setEditingPerspectiveGuides?: Dispatch<SetStateAction<boolean>>
   readonly perspectiveGuidesRef?: MutableRefObject<PerspectiveGuideOptions>
   readonly setPerspectiveGuides?: Dispatch<SetStateAction<PerspectiveGuideOptions>>
+  readonly moveSessionRef?: MutableRefObject<MoveSessionState | null>
+  readonly commitSelectionNudgeSession?: () => boolean
 }
 
 export function usePointerAndGestureController({
@@ -419,6 +425,8 @@ export function usePointerAndGestureController({
   setEditingPerspectiveGuides,
   perspectiveGuidesRef,
   setPerspectiveGuides,
+  moveSessionRef: externalMoveSessionRef,
+  commitSelectionNudgeSession,
 }: UsePointerAndGestureControllerOptions) {
   const panRef = useRef<PanSession | null>(null)
   const touchesRef = useRef<Map<number, Point>>(new Map())
@@ -435,7 +443,8 @@ export function usePointerAndGestureController({
     baseWorking: WorkingPixelBuffer
     preservedOffCanvas: readonly OffCanvasPixel[]
   } | null>(null)
-  const moveSessionRef = useRef<MoveSessionState | null>(null)
+  const internalMoveSessionRef = useRef<MoveSessionState | null>(null)
+  const moveSessionRef = externalMoveSessionRef ?? internalMoveSessionRef
   const symKnobDragRef = useRef<{ id: number; kind: 'center' | 'rotate' } | null>(null)
   const perspectiveDragRef = useRef<{ kind: 'vp'; id: string } | { kind: 'horizon' } | null>(null)
   const squeezeHoverActionRef = useRef<(() => void) | null>(null)
@@ -571,9 +580,20 @@ export function usePointerAndGestureController({
     return nextPt
   }
 
+  function isAnySnapActive(doc: ProjectDocument): boolean {
+    if (gridConfigRef?.current?.snapEnabled) return true
+    if (prefsRef.current.pixelSnap) return true
+    if (snapToGuidesRef.current && doc.guides.length > 0) return true
+    if (perspectiveGuidesRef?.current.enabled && Boolean(perspectiveGuidesRef.current.snapEnabled)) {
+      return true
+    }
+    return false
+  }
+
   function snapSelectionPointIfGridEnabled(rawPt: Point): Point {
-    if (!gridConfigRef?.current?.snapEnabled && !prefsRef.current.pixelSnap) return rawPt
-    return snapPointWithGuides(rawPt, historyRef.current.present.document)
+    const doc = historyRef.current.present.document
+    if (!isAnySnapActive(doc)) return rawPt
+    return snapPointWithGuides(rawPt, doc)
   }
 
   function scheduleQuickShapeHold(pointerId: number, clientX: number, clientY: number): void {
@@ -645,7 +665,11 @@ export function usePointerAndGestureController({
       needsRedraw = true
     }
     if (moveSessionRef.current !== null) {
+      const mv = moveSessionRef.current
       moveSessionRef.current = null
+      if (mv.selectionSnapshot !== null) {
+        setSelection(mv.selectionSnapshot)
+      }
       needsRedraw = true
     }
     if (bucketDragRef.current !== null) {
@@ -777,7 +801,9 @@ export function usePointerAndGestureController({
     }
   }
 
-  function handlePointerDown(event: ReactPointerEvent<HTMLDivElement>): void {
+  function handlePointerDown(event: ReactPointerEvent<HTMLElement>): void {
+    invalidateElementRect(viewportRef.current)
+    invalidateElementRect(canvasRef.current)
     if (editingPerspectiveGuidesRef?.current) {
       return
     }
@@ -944,6 +970,7 @@ export function usePointerAndGestureController({
     const point = documentPoint(event)
     lastPointerRef.current = point
     setPointer(point)
+    commitSelectionNudgeSession?.()
     if (lineCurveSessionRef.current !== null && !curveHandleDragRef.current) {
       commitLineCurveSession()
       return
@@ -1019,7 +1046,17 @@ export function usePointerAndGestureController({
       commitFloatingPasteSession?.()
       return
     }
-    if (!pixelInsideDocument(documentModel, point) && toolRef.current !== 'move') {
+    const canDragInsideSelection =
+      toolRef.current === 'selection' &&
+      selectionModeRef.current === 'replace' &&
+      selectionRef.current !== null &&
+      polygonDraftRef.current.length === 0 &&
+      event.pointerType !== 'touch' &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      isPointInEditorSelection(selectionRef.current, point)
+
+    if (!pixelInsideDocument(documentModel, point) && toolRef.current !== 'move' && !canDragInsideSelection) {
       if (toolRef.current === 'selection' && selectionModeRef.current === 'replace') {
         setSelection(null)
       }
@@ -1264,6 +1301,15 @@ export function usePointerAndGestureController({
     }
 
     if (toolRef.current === 'selection') {
+      if (canDragInsideSelection) {
+        startSelectionMoveAt(point, {
+          clone: event.altKey,
+          startedFromSelectionTool: true,
+          captureElement: event.currentTarget,
+          pointerId: event.pointerId,
+        })
+        return
+      }
       const sType = selectionTypeRef.current
       const sMode = selectionModeRef.current
       if (sType === 'wand') {
@@ -1464,7 +1510,7 @@ export function usePointerAndGestureController({
     beginStroke(point, downPressure)
   }
 
-  function handlePointerMove(event: ReactPointerEvent<HTMLDivElement>): void {
+  function handlePointerMove(event: ReactPointerEvent<HTMLElement>): void {
     if (perspectiveDragRef.current !== null && setPerspectiveGuides) {
       const drag = perspectiveDragRef.current
       const pos = documentPosition(event)
@@ -1583,7 +1629,7 @@ export function usePointerAndGestureController({
 
     if (curveHandleDragRef.current !== null && lineCurveSessionRef.current !== null) {
       const which = curveHandleDragRef.current
-      const handleRawPt = gridConfigRef?.current?.snapEnabled
+      const handleRawPt = isAnySnapActive(lineCurveSessionRef.current.colorDocument)
         ? snapPointWithGuides(point, lineCurveSessionRef.current.colorDocument)
         : point
       const clampedPt = {
@@ -1655,7 +1701,7 @@ export function usePointerAndGestureController({
       if (td.kind === 'move') {
         let nextDx = td.startDx + dxDoc
         let nextDy = td.startDy + dyDoc
-        if (gridConfigRef?.current?.snapEnabled || prefsRef.current.pixelSnap) {
+        if (isAnySnapActive(documentModel)) {
           const snappedCorner = snapPointWithGuides(
             { x: rect.x + nextDx, y: rect.y + nextDy },
             documentModel,
@@ -1680,8 +1726,7 @@ export function usePointerAndGestureController({
         const cornerKey = td.kind
         const orig = td.startCorners[cornerKey]
         const rawCorner = { x: orig.x + dxDoc, y: orig.y + dyDoc }
-        const snapActive = (gridConfigRef?.current?.snapEnabled ?? false) || (prefsRef.current.pixelSnap ?? false)
-        const targetCorner = snapActive
+        const targetCorner = isAnySnapActive(documentModel)
           ? snapPointWithGuides(rawCorner, documentModel)
           : rawCorner
         updateTransformSession((s) => ({
@@ -1723,7 +1768,7 @@ export function usePointerAndGestureController({
       if (fd.kind === 'move') {
         let nextX = Math.round(fd.startDestX + dxDoc)
         let nextY = Math.round(fd.startDestY + dyDoc)
-        if (gridConfigRef?.current?.snapEnabled || prefsRef.current.pixelSnap) {
+        if (isAnySnapActive(documentModel)) {
           const snappedCorner = snapPointWithGuides({ x: nextX, y: nextY }, documentModel)
           nextX = Math.round(snappedCorner.x)
           nextY = Math.round(snappedCorner.y)
@@ -1741,9 +1786,9 @@ export function usePointerAndGestureController({
         const cornerKey = fd.kind
         const orig = fd.startCorners[cornerKey]
         const rawCorner = { x: orig.x + dxDoc, y: orig.y + dyDoc }
-        const snapActive =
-          (gridConfigRef?.current?.snapEnabled ?? false) || (prefsRef.current.pixelSnap ?? false)
-        const targetCorner = snapActive ? snapPointWithGuides(rawCorner, documentModel) : rawCorner
+        const targetCorner = isAnySnapActive(documentModel)
+          ? snapPointWithGuides(rawCorner, documentModel)
+          : rawCorner
         updateFloatingPasteSession?.((s) => ({
           ...s,
           perspectiveCorners: {
@@ -1954,11 +1999,7 @@ export function usePointerAndGestureController({
     if (moveSessionRef.current !== null) {
       const mv = moveSessionRef.current
       const doc = historyRef.current.present.document
-      const snapActive =
-        snapToGuidesRef.current ||
-        (gridConfigRef?.current?.snapEnabled ?? false) ||
-        (prefsRef.current.pixelSnap ?? false)
-      const snappedPt = snapActive ? snapPointWithGuides(point, doc) : point
+      const snappedPt = isAnySnapActive(doc) ? snapPointWithGuides(point, doc) : point
       let dx = snappedPt.x - mv.origin.x
       let dy = snappedPt.y - mv.origin.y
       if (snapToGuidesRef.current && mv.movingBounds !== null) {
@@ -1998,9 +2039,11 @@ export function usePointerAndGestureController({
           dx,
           dy,
           doc.palette,
+          { clone: mv.clone },
         )
         mv.previewWorking.copyFrom(moved.working)
         mv.compositor.setWorkingTransform(0, 0, moved.offCanvasPixels)
+        setSelection(shiftEditorSelectionMask(mv.selectionSnapshot, dx, dy))
       } else if (mv.compositor !== null) {
         mv.compositor.setWorkingTransform(mv.baseOffsetX + dx, mv.baseOffsetY + dy, mv.baseOffCanvas)
       }
@@ -2312,6 +2355,9 @@ export function usePointerAndGestureController({
       const mv = moveSessionRef.current
       moveSessionRef.current = null
       if (cancelled) {
+        if (mv.selectionSnapshot !== null) {
+          setSelection(mv.selectionSnapshot)
+        }
         renderCompositeToCanvas(composite)
         setStatus(translateActive('msg.moveCancelled'))
       } else if (mv.lastDx !== 0 || mv.lastDy !== 0) {
@@ -2337,6 +2383,7 @@ export function usePointerAndGestureController({
             mv.lastDx,
             mv.lastDy,
             current.document.palette,
+            { clone: mv.clone },
           )
           setSelection(shiftEditorSelectionMask(mv.selectionSnapshot, mv.lastDx, mv.lastDy))
           commitDocument(
@@ -2345,7 +2392,10 @@ export function usePointerAndGestureController({
               offsetY: 0,
               offCanvasPixels: moved.offCanvasPixels,
             }),
-            translateActive('msg.moveSelection', { dx: mv.lastDx, dy: mv.lastDy }),
+            translateActive(mv.clone ? 'msg.cloneMoveSelection' : 'msg.moveSelection', {
+              dx: mv.lastDx,
+              dy: mv.lastDy,
+            }),
           )
         } else if (mv.celId !== null) {
           commitDocument(
@@ -2381,12 +2431,88 @@ export function usePointerAndGestureController({
     }
   }
 
+  function startSelectionMoveAt(
+    point: Point,
+    options: {
+      readonly clone: boolean
+      readonly startedFromSelectionTool: boolean
+      readonly captureElement: HTMLElement
+      readonly pointerId: number
+    },
+  ): boolean {
+    const current = historyRef.current.present
+    if (isLayerEffectivelyLocked(current.document, current.activeLayerId)) {
+      setStatus(translateActive('msg.layerLocked'))
+      return false
+    }
+    const selectionSnapshot = selectionRef.current
+    if (selectionSnapshot === null) return false
+    const cel = findActiveCel(current)
+    if (cel === null || (cel.buffer.kind !== 'indexed8' && cel.buffer.kind !== 'rgba8')) {
+      return false
+    }
+    const { working, preservedOffCanvas } = materializeCelForCanvasEdit(current.document, cel)
+    const previewWorking = createWorkingFromImmutable(commitWorkingBuffer(working))
+    const compositor = createStrokeCompositor(
+      current.document,
+      current.activeLayerId,
+      previewWorking,
+      current.document.palette,
+      { offsetX: 0, offsetY: 0, offCanvasPixels: preservedOffCanvas },
+    )
+    moveSessionRef.current = {
+      origin: point,
+      baseWorking: working,
+      baseOffsetX: 0,
+      baseOffsetY: 0,
+      baseOffCanvas: preservedOffCanvas,
+      previewWorking,
+      compositor,
+      celId: cel.id,
+      groupLayerIds: null,
+      movingBounds: selectionSnapshot.rect,
+      excludeLayerIds: new Set([current.activeLayerId]),
+      lastDx: 0,
+      lastDy: 0,
+      selectionSnapshot,
+      clone: options.clone,
+      startedFromSelectionTool: options.startedFromSelectionTool,
+    }
+    try {
+      if (!options.captureElement.hasPointerCapture(options.pointerId)) {
+        options.captureElement.setPointerCapture(options.pointerId)
+      }
+    } catch {
+      // pointer capture fallback
+    }
+    return true
+  }
+
+  function onStartSelectionMoveHandleDrag(event: ReactPointerEvent<HTMLElement>): void {
+    event.preventDefault()
+    event.stopPropagation()
+    const vp = viewportRef.current
+    if (vp === null) return
+    commitSelectionNudgeSession?.()
+    const point = documentPoint(event)
+    lastPointerRef.current = point
+    setPointer(point)
+    startSelectionMoveAt(point, {
+      clone: event.altKey,
+      startedFromSelectionTool: true,
+      captureElement: vp,
+      pointerId: event.pointerId,
+    })
+  }
+
   return {
     moveSessionRef,
+    selectionStartRef,
     symKnobDragRef,
     squeezeHoverActionRef,
     onStartPerspectiveVpDrag,
     onStartPerspectiveHorizonDrag,
+    onStartSelectionMoveHandleDrag,
     handlePointerDown,
     handlePointerMove,
     handlePointerUp,

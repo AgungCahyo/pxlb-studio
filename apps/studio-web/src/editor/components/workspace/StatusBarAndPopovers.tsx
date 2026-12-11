@@ -1,13 +1,55 @@
-import { useRef } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import { TOOL_MESSAGE_IDS } from '../../config/workspaceDefaults'
-import { clampZoom, type Point, type ToolId } from '../../model'
+import { clampZoom, pixelInsideDocument, type Point, type ToolId } from '../../model'
+import { formatPointerCoordinateLabel } from '../../state/useEditorHistory'
 import { useStudioText } from '../../localeContext'
 import { usePopoverDismiss } from '../usePopoverDismiss'
+
+const StatusPointerReadout = memo(function StatusPointerReadout({
+  width,
+  height,
+  initialPointer = null,
+  subscribePointer,
+  fallbackLabel,
+}: {
+  readonly width: number
+  readonly height: number
+  readonly initialPointer?: Point | null | undefined
+  readonly subscribePointer?: ((listener: (point: Point | null) => void) => () => void) | undefined
+  readonly fallbackLabel?: string | undefined
+}) {
+  const t = useStudioText()
+  const [point, setPoint] = useState<Point | null>(initialPointer)
+  useEffect(() => {
+    if (!subscribePointer) return
+    return subscribePointer(setPoint)
+  }, [subscribePointer])
+
+  const label = subscribePointer
+    ? formatPointerCoordinateLabel(
+        point,
+        point !== null &&
+          point.x >= 0 &&
+          point.y >= 0 &&
+          point.x < width &&
+          point.y < height &&
+          pixelInsideDocument({ canvas: { width, height } } as Parameters<typeof pixelInsideDocument>[0], point),
+      )
+    : (fallbackLabel ?? '—, —')
+
+  return (
+    <span data-testid="status-pointer" className="tabular">
+      {t('status.pointer')} {label}
+    </span>
+  )
+})
 
 export interface StatusBarAndPopoversProps {
   readonly width: number
   readonly height: number
-  readonly pointerLabel: string
+  readonly pointerLabel?: string | undefined
+  readonly initialPointer?: Point | null | undefined
+  readonly subscribePointer?: ((listener: (point: Point | null) => void) => () => void) | undefined
   readonly zoom: number
   readonly canvasRotation: number
   readonly tool: ToolId
@@ -30,6 +72,8 @@ export function StatusBarAndPopovers({
   width,
   height,
   pointerLabel,
+  initialPointer = null,
+  subscribePointer,
   zoom,
   canvasRotation,
   tool,
@@ -72,9 +116,13 @@ export function StatusBarAndPopovers({
         >
           {t('status.canvas')} {width} × {height}
         </button>
-        <span data-testid="status-pointer" className="tabular">
-          {t('status.pointer')} {pointerLabel}
-        </span>
+        <StatusPointerReadout
+          width={width}
+          height={height}
+          initialPointer={initialPointer}
+          subscribePointer={subscribePointer}
+          fallbackLabel={pointerLabel}
+        />
         <button
           type="button"
           className="zoom-pill-btn"

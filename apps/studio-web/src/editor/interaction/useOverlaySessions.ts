@@ -49,6 +49,7 @@ import {
   type SelectionTransformParams,
 } from '../pixquareTools'
 import { translateActive } from '../locale'
+import { getCachedBoundingClientRect } from '../utils/layoutRectCache'
 
 export function computeRotatedCanvasPoint(
   clientX: number,
@@ -162,6 +163,7 @@ export interface UseOverlaySessionsParams {
   readonly findActiveCel: (current: EditorSnapshot) => Cel | null
   readonly setSelection: Dispatch<SetStateAction<EditorSelection | null>>
   readonly renderCompositeToCanvas: (pixels: Uint8ClampedArray) => void
+  readonly commitSelectionNudgeSession?: () => boolean
   readonly commitDocument: (
     next: EditorSnapshot | ProjectDocument,
     label: string,
@@ -194,13 +196,14 @@ export function useOverlaySessions({
   findActiveCel,
   setSelection,
   renderCompositeToCanvas,
+  commitSelectionNudgeSession,
   commitDocument,
   notify,
   setStatus,
 }: UseOverlaySessionsParams) {
   const localPoint = useCallback(
     (event: { clientX: number; clientY: number }): Point => {
-      const bounds = viewportRef.current?.getBoundingClientRect()
+      const bounds = getCachedBoundingClientRect(viewportRef.current)
       if (bounds === undefined) return { x: 0, y: 0 }
       return { x: event.clientX - bounds.left, y: event.clientY - bounds.top }
     },
@@ -209,7 +212,7 @@ export function useOverlaySessions({
 
   const canvasPoint = useCallback(
     (event: { clientX: number; clientY: number }): Point => {
-      const bounds = canvasRef.current?.getBoundingClientRect()
+      const bounds = getCachedBoundingClientRect(canvasRef.current)
       if (bounds === undefined) return { x: 0, y: 0 }
       return computeRotatedCanvasPoint(
         event.clientX,
@@ -226,7 +229,7 @@ export function useOverlaySessions({
 
   const documentPoint = useCallback(
     (event: { clientX: number; clientY: number }): Point => {
-      const bounds = canvasRef.current?.getBoundingClientRect()
+      const bounds = getCachedBoundingClientRect(canvasRef.current)
       if (bounds === undefined) return { x: 0, y: 0 }
       return clientToDocumentPixel(
         event.clientX,
@@ -244,7 +247,7 @@ export function useOverlaySessions({
   /** Sub-pixel (unfloored) document position; floor() of it equals documentPoint(). */
   const documentPosition = useCallback(
     (event: { clientX: number; clientY: number }): { x: number; y: number } => {
-      const bounds = canvasRef.current?.getBoundingClientRect()
+      const bounds = getCachedBoundingClientRect(canvasRef.current)
       if (bounds === undefined) return { x: 0, y: 0 }
       return clientToDocumentPosition(
         event.clientX,
@@ -625,6 +628,7 @@ export function useOverlaySessions({
 
   const enterTransformMode = useCallback((): void => {
     if (transformSessionRef.current !== null) return
+    commitSelectionNudgeSession?.()
     const current = historyRef.current.present
     if (isLayerEffectivelyLocked(current.document, current.activeLayerId)) {
       notify(translateActive('msg.layerLocked'))
@@ -674,6 +678,7 @@ export function useOverlaySessions({
     setTransformSession(session)
     notify(translateActive('msg.transformActiveHint'))
   }, [
+    commitSelectionNudgeSession,
     findActiveCel,
     height,
     historyRef,

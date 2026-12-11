@@ -340,6 +340,19 @@ export function useStrokeEngine({
     [customGridRef, gridConfigRef, isometricGridRef, perspectiveGuidesRef, prefsRef, snapToGuidesRef],
   )
 
+  const isAnySnapActive = useCallback(
+    (doc: ProjectDocument): boolean => {
+      if (gridConfigRef?.current?.snapEnabled) return true
+      if (prefsRef.current.pixelSnap) return true
+      if (snapToGuidesRef.current && doc.guides.length > 0) return true
+      if (perspectiveGuidesRef.current.enabled && Boolean(perspectiveGuidesRef.current.snapEnabled)) {
+        return true
+      }
+      return false
+    },
+    [gridConfigRef, perspectiveGuidesRef, prefsRef, snapToGuidesRef],
+  )
+
   const beginStroke = useCallback(
     (rawOriginPoint: Point, pressure = 1): void => {
       const current = historyRef.current.present
@@ -363,10 +376,7 @@ export function useStrokeEngine({
       }
 
       const activeTool = toolRef.current
-      const snapActive =
-        (gridConfigRef?.current?.snapEnabled ?? false) ||
-        (prefsRef.current.pixelSnap ?? false) ||
-        (perspectiveGuidesRef.current.enabled && Boolean(perspectiveGuidesRef.current.snapEnabled))
+      const snapActive = isAnySnapActive(current.document)
       const point =
         snapActive &&
         (activeTool === 'brush' ||
@@ -918,10 +928,7 @@ export function useStrokeEngine({
         if (pixelX === session.last.x && pixelY === session.last.y) return false
         point = { x: pixelX, y: pixelY }
       } else if (
-        ((gridConfigRef?.current?.snapEnabled ?? false) ||
-          (prefsRef.current.pixelSnap ?? false) ||
-          (perspectiveGuidesRef.current.enabled &&
-            Boolean(perspectiveGuidesRef.current.snapEnabled))) &&
+        isAnySnapActive(session.colorDocument) &&
         (session.tool === 'brush' ||
           session.tool === 'eraser' ||
           session.tool === 'light-brush' ||

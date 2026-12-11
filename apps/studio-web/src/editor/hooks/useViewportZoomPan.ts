@@ -11,6 +11,7 @@ import {
 } from 'react'
 import { clampZoom, computeAnchoredZoomPan, type Point } from '../model'
 import { fitZoom } from '../utils/geometry'
+import { invalidateAllCachedRects } from '../utils/layoutRectCache'
 import { translateActive } from '../locale'
 
 export function computeWheelZoomFactor(deltaY: number, deltaMode: number): number | null {
@@ -112,6 +113,7 @@ export function useViewportZoomPan({
     const el = viewportRef.current
     if (el === null || typeof ResizeObserver === 'undefined') return
     const updateSize = () => {
+      invalidateAllCachedRects()
       const rect = el.getBoundingClientRect()
       setViewportSize({ width: Math.round(rect.width), height: Math.round(rect.height) })
     }
@@ -130,6 +132,7 @@ export function useViewportZoomPan({
       const surface = surfaceRef.current
       if (surface === null) return
       surface.style.transform = buildSurfaceTransform(nextPan, nextZoom, renderedZoomRef.current, nextRot)
+      invalidateAllCachedRects()
     },
     [canvasRotationRef, panStateRef, renderedZoomRef, surfaceRef, zoomRef],
   )

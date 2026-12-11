@@ -417,6 +417,45 @@
   cursor: cell;
 }
 
+.editor-canvas.tool-move,
+.viewport.selection-move-hover,
+.viewport.selection-move-hover .editor-canvas,
+.editor-canvas.selection-move-hover {
+  cursor: move;
+}
+
+.selection-move-handle {
+  position: absolute;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 24px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text);
+  background: color-mix(in srgb, var(--panel-raised) 94%, transparent);
+  white-space: nowrap;
+  cursor: move;
+  touch-action: none;
+  z-index: calc(var(--z-canvas) + 5);
+  box-shadow: 0 3px 10px rgb(0 0 0 / 35%);
+}
+
+.selection-move-handle .icon {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+
+.selection-move-handle:hover,
+.selection-move-handle:active {
+  border-color: var(--accent);
+}
+
 .selection-marquee {
   position: absolute;
   pointer-events: none;

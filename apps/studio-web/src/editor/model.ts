@@ -3478,6 +3478,24 @@ export function shiftEditorSelectionMask(
   }
 }
 
+export function isPointInEditorSelection(
+  selection: EditorSelection | null,
+  point: Point | null,
+): boolean {
+  if (selection === null || point === null) return false
+  const px = Math.floor(point.x)
+  const py = Math.floor(point.y)
+  if (px >= 0 && py >= 0 && px < selection.docWidth && py < selection.docHeight) {
+    return selection.mask[py * selection.docWidth + px] === 1
+  }
+  if (selection.offCanvasCoords !== undefined) {
+    for (const pt of selection.offCanvasCoords) {
+      if (pt.x === px && pt.y === py) return true
+    }
+  }
+  return false
+}
+
 /** Build a crisp perimeter SVG path for any arbitrary selection mask, including off-canvas points. */
 export function selectionMaskToSvgPath(sel: EditorSelection): string {
   const { mask, docWidth, docHeight, rect, offCanvasCoords } = sel
@@ -4845,14 +4863,17 @@ export function applySelectionMoveToMaterializedCel(
   dx: number,
   dy: number,
   palette: Palette,
+  options?: { readonly clone?: boolean },
 ): { working: WorkingPixelBuffer; offCanvasPixels: OffCanvasPixel[] } {
   const rx = Math.round(dx)
   const ry = Math.round(dy)
+  const clone = options?.clone === true
   const outWorking = createWorkingFromImmutable(commitWorkingBuffer(baseWorking))
   const isRgba = outWorking.kind === 'rgba8'
   const offCanvasMap = new Map<string, OffCanvasPixel>()
   for (const pixel of baseOffCanvas) {
-    if (pixel.value !== 0) {
+    const nonZero = isRgba ? (pixel.value & 0xff) !== 0 : (pixel.value & 0xff) !== 0
+    if (nonZero) {
       offCanvasMap.set(`${pixel.x},${pixel.y}`, { x: pixel.x, y: pixel.y, value: pixel.value })
     }
   }
@@ -4861,19 +4882,22 @@ export function applySelectionMoveToMaterializedCel(
 
   const liftAt = (sx: number, sy: number): void => {
     let val = 0
+    let hasPixel = false
     if (sx >= 0 && sy >= 0 && sx < width && sy < height) {
       const off = sy * width + sx
       val = readWorkingPixelValue(outWorking, off)
-      if (val !== 0) clearWorkingPixel(outWorking, off, palette)
+      hasPixel = isRgba ? (val & 0xff) !== 0 : val !== 0
+      if (hasPixel && !clone) clearWorkingPixel(outWorking, off, palette)
     } else {
       const key = `${sx},${sy}`
       const found = offCanvasMap.get(key)
       if (found !== undefined) {
         val = isRgba ? (found.value >>> 0) : (found.value & 0xff)
-        offCanvasMap.delete(key)
+        hasPixel = isRgba ? (val & 0xff) !== 0 : val !== 0
+        if (!clone) offCanvasMap.delete(key)
       }
     }
-    if (val !== 0) {
+    if (hasPixel) {
       lifted.push({ tx: sx + rx, ty: sy + ry, val })
     }
   }
@@ -7469,11 +7493,25 @@ export interface GuideSnapContext {
  * Unified snapping onto Guide Lines (H/V), Unified Grid System (Square, Iso, Hex, Diamond, Dot, Triangular, Custom),
  * legacy grid descriptors, Perspective horizon & rays, and 1x1 document pixel grid.
  */
+const perspectiveRayVectorCache = new Map<number, Float64Array>()
+
+function getPerspectiveRayVectors(count: number): Float64Array {
+  let cached = perspectiveRayVectorCache.get(count)
+  if (cached === undefined) {
+    cached = new Float64Array(count * 2)
+    for (let i = 0; i < count; i += 1) {
+      const theta = (i * Math.PI * 2) / count
+      cached[i * 2] = Math.cos(theta)
+      cached[i * 2 + 1] = Math.sin(theta)
+    }
+    perspectiveRayVectorCache.set(count, cached)
+  }
+  return cached
+}
+
 export function snapPointToActiveGuides(pt: Point, ctx: GuideSnapContext): Point {
   const unifiedActive = Boolean(ctx.gridConfig?.snapEnabled)
-  const perspActive = Boolean(
-    ctx.perspectiveGuides?.enabled && (ctx.snapEnabled || ctx.perspectiveGuides?.snapEnabled),
-  )
+  const perspActive = Boolean(ctx.perspectiveGuides?.enabled && ctx.perspectiveGuides?.snapEnabled)
   if (!ctx.snapEnabled && !unifiedActive && !perspActive) {
     if (ctx.pixelSnap) {
       return snapPointToPixelGrid(pt)
@@ -7606,15 +7644,15 @@ export function snapPointToActiveGuides(pt: Point, ctx: GuideSnapContext): Point
     }
     if (ctx.perspectiveGuides.points.length > 0) {
       const count = Math.max(4, Math.min(36, Math.round(ctx.perspectiveGuides.lineCount)))
+      const rayVecs = getPerspectiveRayVectors(count)
       for (const vp of ctx.perspectiveGuides.points) {
         const dx = pt.x - vp.x
         const dy = pt.y - vp.y
         const r = Math.hypot(dx, dy)
         if (r < 0.5) continue
         for (let i = 0; i < count; i += 1) {
-          const theta = (i * Math.PI * 2) / count
-          const ux = Math.cos(theta)
-          const uy = Math.sin(theta)
+          const ux = rayVecs[i * 2]!
+          const uy = rayVecs[i * 2 + 1]!
           const dot = dx * ux + dy * uy
           if (dot <= 0) continue
           const projX = Math.round(vp.x + ux * dot)

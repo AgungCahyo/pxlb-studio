@@ -49,6 +49,7 @@ import {
   withDocumentStats,
 } from '../stats'
 import { buildDrawCanvasOptions } from '../utils/pixelOps'
+import { getCachedBoundingClientRect, invalidateElementRect } from '../utils/layoutRectCache'
 import { translateActive } from '../locale'
 import { useImmediateRefState, useSyncedState } from './useSyncedState'
 
@@ -381,11 +382,9 @@ export function useEditorCanvasRenderer({
 
   const computeCurrentVisibleBounds = useCallback(
     (zoomForBounds: number, rotDeg: number): GridBounds | null => {
-      const vp = viewportRef?.current
-      const canvas = canvasRef.current
-      if (!vp || !canvas) return null
-      const vRect = vp.getBoundingClientRect()
-      const cRect = canvas.getBoundingClientRect()
+      const vRect = getCachedBoundingClientRect(viewportRef?.current)
+      const cRect = getCachedBoundingClientRect(canvasRef.current)
+      if (!vRect || !cRect) return null
       return computeVisibleDocumentBounds({
         viewportWidth: vRect.width,
         viewportHeight: vRect.height,
@@ -481,6 +480,8 @@ export function useEditorCanvasRenderer({
   useLayoutEffect(() => {
     const canvas = canvasRef.current
     if (canvas === null) return
+    invalidateElementRect(canvas)
+    invalidateElementRect(viewportRef?.current)
     const visibleBounds = computeCurrentVisibleBounds(renderedZoom, canvasRotation)
     const liveOverridePixels = livePreviewPixelsRef?.current?.() ?? null
     const basePixels = liveOverridePixels ?? composite

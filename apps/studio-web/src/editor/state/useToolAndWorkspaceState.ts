@@ -20,6 +20,8 @@ import {
   type StrokeSession,
   type TransformSession,
 } from '../config/workspaceDefaults'
+import type { SelectionNudgeSession } from '../controllers/useSelectionNudge'
+import type { MoveSessionState } from '../interaction/usePointerAndGestureController'
 import {
   moveBottomDockPanelByStep,
   type BottomDockPanelId,
@@ -159,7 +161,28 @@ export function useToolAndWorkspaceState() {
     setActiveStudioLocale(initialLocale)
     return loaded
   })
-  const [pointer, setPointer] = useState<Point | null>(null)
+  const pointerRef = useRef<Point | null>(null)
+  const pointerListenersRef = useRef<Set<(point: Point | null) => void>>(new Set())
+  const setPointer = useCallback((action: SetStateAction<Point | null>) => {
+    const prev = pointerRef.current
+    const next = typeof action === 'function' ? action(prev) : action
+    if (
+      (prev === null && next === null) ||
+      (prev !== null && next !== null && prev.x === next.x && prev.y === next.y)
+    ) {
+      return
+    }
+    pointerRef.current = next
+    for (const listener of pointerListenersRef.current) {
+      listener(next)
+    }
+  }, [])
+  const subscribePointer = useCallback((listener: (point: Point | null) => void) => {
+    pointerListenersRef.current.add(listener)
+    return () => {
+      pointerListenersRef.current.delete(listener)
+    }
+  }, [])
   const [status, setStatus] = useState(() => translateActive('msg.ready'))
   const [toast, setToast] = useState<string | null>(null)
   const [customIcons, setCustomIcons] = useState<CustomIconMap>(() => loadCustomIcons())
@@ -673,7 +696,9 @@ export function useToolAndWorkspaceState() {
   const [floatingPasteSession, setFloatingPasteSession, floatingPasteSessionRef] =
     useSyncedState<FloatingPasteSession | null>(null)
 
-  const [selection, setSelection, selectionRef] = useSyncedState<EditorSelection | null>(null)
+  const [selection, setSelection, selectionRef] = useImmediateRefState<EditorSelection | null>(null)
+  const selectionNudgeSessionRef = useRef<SelectionNudgeSession | null>(null)
+  const moveSessionRef = useRef<MoveSessionState | null>(null)
   const [activeTagId, setActiveTagId, activeTagIdRef] = useSyncedState<Id | null>(null)
   const [draggedSwatch, setDraggedSwatch] = useState<string | null>(null)
   const [bucketDragLine, setBucketDragLine] = useState<{ start: Point; end: Point } | null>(null)
@@ -918,7 +943,8 @@ export function useToolAndWorkspaceState() {
     canvasRotation,
     setCanvasRotation,
     canvasRotationRef,
-    pointer,
+    pointerRef,
+    subscribePointer,
     setPointer,
     status,
     setStatus,
@@ -1137,6 +1163,8 @@ export function useToolAndWorkspaceState() {
     selection,
     setSelection,
     selectionRef,
+    selectionNudgeSessionRef,
+    moveSessionRef,
     activeTagId,
     setActiveTagId,
     activeTagIdRef,

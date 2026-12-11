@@ -6,11 +6,11 @@
 
 | Status | Count | Share |
 | --- | ---: | ---: |
-| PENDING | 1 | 0.3% |
+| PENDING | 0 | 0.0% |
 | IN_PROGRESS | 0 | 0.0% |
 | BLOCKED | 0 | 0.0% |
-| IMPLEMENTED | 266 | 84.7% |
-| VERIFIED | 47 | 15.0% |
+| IMPLEMENTED | 245 | 78.0% |
+| VERIFIED | 69 | 22.0% |
 | **TOTAL** | **314** | **100.0%** |
 
 ## Complete 314-Feature Tracker
@@ -149,31 +149,31 @@
 | `DRW-EYD-002` | Eye Dropper 'Only selected layers' toggle | P1 | DRW-EYD-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `DRW-EYD-003` | Eye Dropper 'Palette match' nearest-swatch snap | P1 | DRW-EYD-001, CLR-PAL-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `DRW-EYD-004` | Per-tool Tool Presets (save, switch, edit, delete) | P1 | UIW-LAY-005 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
-| `SEL-TOL-001` | Rectangular Box marquee selection | P1 | None | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
-| `SEL-TOL-002` | Ellipse marquee selection | P1 | SEL-TOL-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
-| `SEL-TOL-003` | Freehand Lasso marquee selection | P1 | SEL-TOL-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
-| `SEL-TOL-004` | Polygon point-to-point marquee selection | P1 | SEL-TOL-001, INP-GES-006 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
-| `SEL-TOL-005` | Magic Wand selection (Contiguous, Tolerance, Sampling mode) | P1 | SEL-TOL-001, DRW-BCK-007 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
-| `SEL-TOL-006` | Select all non-empty layer content action | P1 | SEL-TOL-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
-| `SEL-MOD-001` | Boolean Selection modes (Replace, Add, Subtract, Intersect, XOR) | P1 | SEL-TOL-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
-| `SEL-MOD-002` | Tap canvas to deselect active selection | P1 | SEL-TOL-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
-| `SEL-MOD-003` | Marching ants border opacity slider | P1 | SEL-TOL-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
+| `SEL-TOL-001` | Rectangular Box marquee selection | P1 | None | VERIFIED | [SEL-MOV](docs/features/selection/SEL-MOV-context-aware-move-and-nudge.md) | `selectionMove.test.ts`, `wave4.test.ts`, Playwright `e2e/selection-move-ergonomics.spec.ts`, `e2e/selection-clipboard.spec.ts` |
+| `SEL-TOL-002` | Ellipse marquee selection | P1 | SEL-TOL-001 | VERIFIED | [SEL-MOV](docs/features/selection/SEL-MOV-context-aware-move-and-nudge.md) | `selectionMove.test.ts`, Playwright `e2e/selection-move-ergonomics.spec.ts` |
+| `SEL-TOL-003` | Freehand Lasso marquee selection | P1 | SEL-TOL-001 | VERIFIED | [SEL-MASK](docs/features/selection/SEL-MASK-lasso-polygon-wand-boolean.md) | `model.test.ts`, Playwright `e2e/klaster1-selection-transform.spec.ts` |
+| `SEL-TOL-004` | Polygon point-to-point marquee selection | P1 | SEL-TOL-001, INP-GES-006 | VERIFIED | [SEL-MASK](docs/features/selection/SEL-MASK-lasso-polygon-wand-boolean.md) | `model.test.ts`, Playwright `e2e/klaster1-selection-transform.spec.ts` |
+| `SEL-TOL-005` | Magic Wand selection (Contiguous, Tolerance, Sampling mode) | P1 | SEL-TOL-001, DRW-BCK-007 | VERIFIED | [SEL-MASK](docs/features/selection/SEL-MASK-lasso-polygon-wand-boolean.md) | `model.test.ts`, Playwright `e2e/klaster1-selection-transform.spec.ts` |
+| `SEL-TOL-006` | Select all non-empty layer content action | P1 | SEL-TOL-001 | VERIFIED | [SEL-MOV](docs/features/selection/SEL-MOV-context-aware-move-and-nudge.md) | Playwright `e2e/selection-move-ergonomics.spec.ts` (`Control+a`) |
+| `SEL-MOD-001` | Boolean Selection modes (Replace, Add, Subtract, Intersect, XOR) | P1 | SEL-TOL-001 | VERIFIED | [SEL-MASK](docs/features/selection/SEL-MASK-lasso-polygon-wand-boolean.md) | `model.test.ts`, Playwright `e2e/klaster1-selection-transform.spec.ts` |
+| `SEL-MOD-002` | Tap canvas to deselect active selection | P1 | SEL-TOL-001 | VERIFIED | [SEL-MOV](docs/features/selection/SEL-MOV-context-aware-move-and-nudge.md) | Playwright `e2e/selection-move-ergonomics.spec.ts`, `e2e/selection-clipboard.spec.ts` |
+| `SEL-MOD-003` | Marching ants border opacity slider | P1 | SEL-TOL-001 | VERIFIED | [SEL-MASK](docs/features/selection/SEL-MASK-lasso-polygon-wand-boolean.md) | Playwright `e2e/klaster1-selection-transform.spec.ts` |
 | `SEL-CLP-001` | Copy & Cut pixel selection or entire layer content | P1 | UIW-LAY-008, SEL-TOL-001 | VERIFIED | [SEL-CLP](docs/features/selection/SEL-CLP-lossless-clipboard-and-floating-paste.md) | `wave3.test.ts`, `wave4.test.ts`, Playwright `e2e/selection-clipboard.spec.ts` |
 | `SEL-CLP-002` | Paste clipboard across artworks & Paste-at-original-coord preference | P1 | SEL-CLP-001 | VERIFIED | [SEL-CLP](docs/features/selection/SEL-CLP-lossless-clipboard-and-floating-paste.md) | `wave3.test.ts`, `wave4.test.ts`, Playwright `e2e/selection-clipboard.spec.ts` |
 | `SEL-CLP-003` | Clear shared pixel clipboard | P1 | SEL-CLP-001 | VERIFIED | [SEL-CLP](docs/features/selection/SEL-CLP-lossless-clipboard-and-floating-paste.md) | `wave3.test.ts`, Playwright `e2e/selection-clipboard.spec.ts` |
-| `TRF-MOV-001` | Selection-scoped or auto-selected Move translation | P2 | None | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
+| `TRF-MOV-001` | Selection-scoped or auto-selected Move translation | P2 | None | VERIFIED | [SEL-MOV](docs/features/selection/SEL-MOV-context-aware-move-and-nudge.md) | `model.test.ts:950`, `selectionMove.test.ts`, Playwright `e2e/editor.spec.ts:777`, `e2e/selection-move-ergonomics.spec.ts` |
 | `TRF-MOV-002` | Multi-layer, multi-frame & Group simultaneous transform | P2 | TRF-MOV-001, LYR-ORG-001, ANI-FRM-002 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
-| `TRF-MOV-003` | Scaling transform mode (bounding corner/edge handles) | P2 | TRF-MOV-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
+| `TRF-MOV-003` | Scaling transform mode (bounding corner/edge handles) | P2 | TRF-MOV-001 | VERIFIED | [TRF-CORE](docs/features/transform/TRF-CORE-scale-perspective-rotsprite-liquify.md) | `pixquareTools.test.ts`, Playwright `e2e/klaster1-selection-transform.spec.ts` |
 | `TRF-MOV-004` | Skewing (shear) transform mode | P2 | TRF-MOV-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
-| `TRF-MOV-005` | Perspective 4-corner warp transform mode | P2 | TRF-MOV-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
-| `TRF-MOV-006` | Custom performant RotSprite pixel rotation | P2 | TRF-MOV-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
-| `TRF-MOV-007` | Transform contextual Flip Vertically, Flip Horizontally & Clear | P2 | TRF-MOV-001, UIW-LAY-008 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
-| `TRF-SNP-001` | Precise Move directional D-pad nudge UI | P2 | TRF-MOV-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
+| `TRF-MOV-005` | Perspective 4-corner warp transform mode | P2 | TRF-MOV-001 | VERIFIED | [TRF-CORE](docs/features/transform/TRF-CORE-scale-perspective-rotsprite-liquify.md) | `pixquareTools.test.ts`, Playwright `e2e/klaster1-selection-transform.spec.ts` |
+| `TRF-MOV-006` | Custom performant RotSprite pixel rotation | P2 | TRF-MOV-001 | VERIFIED | [TRF-CORE](docs/features/transform/TRF-CORE-scale-perspective-rotsprite-liquify.md) | `pixquareTools.test.ts`, Playwright `e2e/klaster1-selection-transform.spec.ts` |
+| `TRF-MOV-007` | Transform contextual Flip Vertically, Flip Horizontally & Clear | P2 | TRF-MOV-001, UIW-LAY-008 | VERIFIED | [TRF-CORE](docs/features/transform/TRF-CORE-scale-perspective-rotsprite-liquify.md) | Playwright `e2e/klaster1-selection-transform.spec.ts` |
+| `TRF-SNP-001` | Precise Move directional D-pad nudge UI | P2 | TRF-MOV-001 | VERIFIED | [TRF-CORE](docs/features/transform/TRF-CORE-scale-perspective-rotsprite-liquify.md) | Playwright `e2e/klaster1-selection-transform.spec.ts` (`HandyJoystick`) |
 | `TRF-SNP-002` | Move 90-degree rotation snapping | P2 | TRF-MOV-006 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `TRF-SNP-003` | Move bounds alignment snapping against other layers | P2 | TRF-MOV-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
-| `TRF-LIQ-001` | Liquify Push displacement brush | P2 | None | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
-| `TRF-LIQ-002` | Liquify Expand & Shrink radial warp modes | P2 | TRF-LIQ-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
-| `TRF-LIQ-003` | Liquify Size, distance falloff & Intensity (0-200% Pressure) | P2 | TRF-LIQ-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
+| `TRF-LIQ-001` | Liquify Push displacement brush | P2 | None | VERIFIED | [TRF-CORE](docs/features/transform/TRF-CORE-scale-perspective-rotsprite-liquify.md) | `pixquareTools.test.ts`, Playwright `e2e/klaster1-selection-transform.spec.ts` |
+| `TRF-LIQ-002` | Liquify Expand & Shrink radial warp modes | P2 | TRF-LIQ-001 | VERIFIED | [TRF-CORE](docs/features/transform/TRF-CORE-scale-perspective-rotsprite-liquify.md) | `pixquareTools.test.ts`, Playwright `e2e/klaster1-selection-transform.spec.ts` |
+| `TRF-LIQ-003` | Liquify Size, distance falloff & Intensity (0-200% Pressure) | P2 | TRF-LIQ-001 | VERIFIED | [TRF-CORE](docs/features/transform/TRF-CORE-scale-perspective-rotsprite-liquify.md) | `pixquareTools.test.ts`, Playwright `e2e/klaster1-selection-transform.spec.ts` |
 | `CLR-PCK-001` | Full-Size Color Picker (HSV, HSL, Wheel, RGB types) | P1 | None | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `CLR-PCK-002` | Compact sticky floating Color Picker | P1 | CLR-PCK-001, UIW-LAY-003 | IMPLEMENTED | Pending (`docs/features/...`) | `e2e/color-picker.spec.ts`, `e2e/floating-panel-controls.spec.ts` |
 | `CLR-PCK-003` | Color Picker Quick Color Selection strip (History & Sub-pickers) | P1 | CLR-PCK-001, CLR-PAL-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
@@ -281,9 +281,9 @@
 | `FXP-CLR-005` | Color Helper harmony & ramp calculator | P2 | FXP-CLR-001, CLR-PCK-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `FXP-CLR-006` | Color Remap artwork to Saved Palette (with Color count & palette update) | P2 | FXP-CLR-001, CLR-PAL-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `FXP-GEN-001` | Outline Generator (Color, Ignored colors, Corners, Alignment, Watercolor, Preview) | P2 | FXP-CLR-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
-| `FXP-GEN-002` | Text Tool with Built-in fonts & Direct custom font import | P2 | FXP-CLR-001 | IMPLEMENTED | Pending (`docs/features/...`) | `textTool.test.ts` (font shorthand). Font-file load is not yet verified. |
-| `FXP-GEN-003` | Text Size, Color & Zoom-synced Live Preview | P2 | FXP-GEN-002 | IMPLEMENTED | Pending (`docs/features/...`) | `e2e/text-preview.spec.ts`, `e2e/text-manipulation.spec.ts`, `e2e/text-handles.spec.ts`, `textPlacement.test.ts` |
-| `FXP-GEN-004` | Text Anti-aliasing toggle & Opacity threshold | P2 | FXP-GEN-002 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
+| `FXP-GEN-002` | Text Tool with Built-in fonts & Direct custom font import | P2 | FXP-CLR-001 | VERIFIED | [FXP-TXT](docs/features/drawing/FXP-TXT-text-tool-fonts-preview-and-aa.md) | `textTool.test.ts`, Playwright `e2e/klaster1-selection-transform.spec.ts` |
+| `FXP-GEN-003` | Text Size, Color & Zoom-synced Live Preview | P2 | FXP-GEN-002 | VERIFIED | [FXP-TXT](docs/features/drawing/FXP-TXT-text-tool-fonts-preview-and-aa.md) | `textPlacement.test.ts`, `e2e/text-preview.spec.ts`, `e2e/text-manipulation.spec.ts`, `e2e/text-handles.spec.ts` |
+| `FXP-GEN-004` | Text Anti-aliasing toggle & Opacity threshold | P2 | FXP-GEN-002 | VERIFIED | [FXP-TXT](docs/features/drawing/FXP-TXT-text-tool-fonts-preview-and-aa.md) | `textTool.test.ts`, `e2e/text-preview.spec.ts`, `e2e/klaster1-selection-transform.spec.ts` |
 | `FXP-GEN-005` | Anti-Aliasing (AA) Tool (Canvas & Drawing modes, custom corner masks, Intensity) | P2 | FXP-CLR-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `FXP-GEN-006` | Custom Objects stamp library (Collections, Capture '+', Insert/Drag) | P2 | FXP-CLR-001, SEL-TOL-001 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
 | `FXP-PST-001` | Ordered non-destructive Post-Processing Stack & Pixel-independent unit scaling | P2 | FXP-CLR-001, FIO-EXP-005 | IMPLEMENTED | Pending (`docs/features/...`) | Existing baseline (`vitest` / `e2e`) |
@@ -330,4 +330,4 @@
 | `FIO-EXP-008` | Timelapse Video Export (24fps constant + Speed multiplier) | P1 | GAL-TLM-003, FIO-EXP-005 | VERIFIED | [FIO-EXP-008](docs/features/file-format/FIO-EXP-008-timelapse-video-export.md) | `timelapseVideo.test.ts`, Playwright `FIO-EXP-008` (`e2e/timelapse-export.spec.ts`) |
 | `FIO-EXP-009` | Animated Container & Video Export (GIF, APNG, MOV) | P1 | FIO-EXP-001, ANI-TAG-001 | VERIFIED | [FIO-EXP-009](docs/features/file-format/FIO-EXP-009-animated-container-export.md) | `animatedContainers.test.ts`, Playwright `FIO-EXP-009` (`e2e/animated-export.spec.ts`) |
 | `FIO-ECO-001` | URL Deep Link new-file launcher (pixquare://app.pixquare.art/new-file) | P1 | FIO-IMP-001, CLR-IMP-001 | VERIFIED | [FIO-ECO-001](docs/features/file-format/FIO-ECO-001-new-file-deep-link.md) | `deepLink.test.ts`, Playwright `FIO-ECO-001` (`e2e/deep-link.spec.ts`) |
-| `FIO-ECO-002` | Community Godot & Unity .px Importer plugins | P3 | FIO-FMT-001 | PENDING | Pending | Pending |
+| `FIO-ECO-002` | Community Godot & Unity .px Importer plugins | P3 | FIO-FMT-001 | VERIFIED | [FIO-ECO-002](docs/features/file-format/FIO-ECO-002-godot-unity-px-importers.md) | `integrations/godot-px-importer/`, `integrations/unity-px-importer/`, `pxImporterPlugins.test.ts` |

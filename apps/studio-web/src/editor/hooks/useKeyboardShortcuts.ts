@@ -23,6 +23,7 @@ import type {
   StrokeSession,
   TransformSession,
 } from '../config/workspaceDefaults'
+import type { SelectionNudgeSession } from '../controllers/useSelectionNudge'
 import type {
   EditorSelection,
   PixelClipboard,
@@ -44,6 +45,24 @@ export function isEditableInputTag(
     return !['color', 'range', 'checkbox', 'radio', 'button'].includes(inputType ?? '')
   }
   return false
+}
+
+export function isArrowKeyBlockedTarget(target: EventTarget | null): boolean {
+  if (typeof HTMLElement === 'undefined' || !(target instanceof HTMLElement)) return false
+  const upper = target.tagName.toUpperCase()
+  if (
+    upper === 'INPUT' ||
+    upper === 'TEXTAREA' ||
+    upper === 'SELECT' ||
+    target.isContentEditable
+  ) {
+    return true
+  }
+  return (
+    target.closest(
+      '[role="dialog"], [aria-modal="true"], [role="tablist"], [role="slider"], [role="listbox"], [role="menu"]',
+    ) !== null
+  )
 }
 
 export interface GestureActionHandlers {
@@ -82,6 +101,7 @@ export interface UseKeyboardShortcutsParams {
   readonly selection: EditorSelection | null
   readonly clipboard: PixelClipboard | null
   readonly noUiMode: boolean
+  readonly modalOpen?: boolean | undefined
   readonly disableClassicShortcuts?: boolean | undefined
   readonly keyboardShortcuts?: Partial<Record<ShortcutActionId, string>> | undefined
   readonly shortcutCaptureActive?: boolean | undefined
@@ -92,6 +112,7 @@ export interface UseKeyboardShortcutsParams {
   readonly polygonDraftRef: MutableRefObject<Point[]>
   readonly transformSessionRef: MutableRefObject<TransformSession | null>
   readonly floatingPasteSessionRef?: MutableRefObject<FloatingPasteSession | null>
+  readonly selectionNudgeSessionRef?: MutableRefObject<SelectionNudgeSession | null>
   readonly lineCurveSessionRef: MutableRefObject<LineCurveSession | null>
   readonly linePolylineSessionRef: MutableRefObject<LinePolylineSession | null>
   readonly strokeRef?: MutableRefObject<StrokeSession | null>
@@ -115,6 +136,12 @@ export interface UseKeyboardShortcutsParams {
   readonly cancelFloatingPasteSession?: () => boolean
   readonly nudgeFloatingPasteSession?: (dx: number, dy: number) => boolean
   readonly toggleFloatingPasteTransform?: () => void
+  readonly nudgeActiveSelection?: (dx: number, dy: number) => boolean
+  readonly commitSelectionNudgeSession?: () => boolean
+  readonly cancelSelectionNudgeSession?: () => boolean
+  readonly updateTransformSession?: (
+    updater: (prev: TransformSession) => TransformSession,
+  ) => void
   readonly commitTransformSession: () => void
   readonly editingPerspectiveGuidesRef?: MutableRefObject<boolean>
   readonly setEditingPerspectiveGuides?: (val: boolean) => void
@@ -250,6 +277,11 @@ export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
         current.commitTransformSession()
         return
       }
+      if (event.key === 'Enter' && current.selectionNudgeSessionRef?.current != null) {
+        event.preventDefault()
+        current.commitSelectionNudgeSession?.()
+        return
+      }
       if (
         event.key === 'Enter' &&
         current.toolRef.current === 'selection' &&
@@ -261,30 +293,43 @@ export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
         return
       }
       if (
-        current.floatingPasteSessionRef?.current != null &&
+        (event.key === 'ArrowLeft' ||
+          event.key === 'ArrowRight' ||
+          event.key === 'ArrowUp' ||
+          event.key === 'ArrowDown') &&
         !event.ctrlKey &&
         !event.metaKey &&
-        !event.altKey
+        !event.altKey &&
+        !current.modalOpen &&
+        !isArrowKeyBlockedTarget(event.target)
       ) {
         const step = event.shiftKey ? 8 : 1
-        if (event.key === 'ArrowLeft') {
+        const dx =
+          event.key === 'ArrowLeft' ? -step : event.key === 'ArrowRight' ? step : 0
+        const dy = event.key === 'ArrowUp' ? -step : event.key === 'ArrowDown' ? step : 0
+        if (current.floatingPasteSessionRef?.current != null) {
           event.preventDefault()
-          current.nudgeFloatingPasteSession?.(-step, 0)
+          current.nudgeFloatingPasteSession?.(dx, dy)
           return
         }
-        if (event.key === 'ArrowRight') {
+        if (current.transformSessionRef.current !== null && current.updateTransformSession) {
           event.preventDefault()
-          current.nudgeFloatingPasteSession?.(step, 0)
+          current.updateTransformSession((s) => ({
+            ...s,
+            dx: s.dx + dx,
+            dy: s.dy + dy,
+          }))
           return
         }
-        if (event.key === 'ArrowUp') {
+        if (
+          current.selection !== null &&
+          current.lineCurveSessionRef.current === null &&
+          current.linePolylineSessionRef.current === null &&
+          current.polygonDraftRef.current.length === 0 &&
+          current.nudgeActiveSelection
+        ) {
           event.preventDefault()
-          current.nudgeFloatingPasteSession?.(0, -step)
-          return
-        }
-        if (event.key === 'ArrowDown') {
-          event.preventDefault()
-          current.nudgeFloatingPasteSession?.(0, step)
+          current.nudgeActiveSelection(dx, dy)
           return
         }
       }
@@ -307,6 +352,10 @@ export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
         }
         if (current.transformSessionRef.current !== null) {
           current.cancelTransformSession()
+          return
+        }
+        if (current.selectionNudgeSessionRef?.current != null) {
+          current.cancelSelectionNudgeSession?.()
           return
         }
         if (current.polygonDraftRef.current.length > 0) {
@@ -401,6 +450,14 @@ export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
           event.preventDefault()
           if (current.floatingPasteSessionRef?.current != null) {
             current.cancelFloatingPasteSession?.()
+            return
+          }
+          if (current.transformSessionRef.current !== null) {
+            current.cancelTransformSession()
+            return
+          }
+          if (current.selectionNudgeSessionRef?.current != null) {
+            current.cancelSelectionNudgeSession?.()
             return
           }
           current.handleUndo()

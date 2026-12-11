@@ -47,6 +47,9 @@ function projectOntoSegmentOrLine(
 function collectLocalSnapCandidates(
   local: GridPoint,
   config: GridConfig,
+  needVertices: boolean,
+  needCenters: boolean,
+  needEdges: boolean,
 ): {
   readonly cell: GridCellCoord
   readonly vertices: GridPoint[]
@@ -60,32 +63,40 @@ function collectLocalSnapCandidates(
 
   if (config.type === 'square' || config.type === 'custom') {
     const { cellW, cellH, strideX, strideY } = getRectGridMetrics(config)
-    for (let dc = -1; dc <= 1; dc += 1) {
-      const c = cell.col + dc
-      const x0 = c * strideX
-      const x1 = x0 + cellW
-      edgeProjections.push({ x: x0, y: local.y })
-      if (strideX !== cellW) {
-        edgeProjections.push({ x: x1, y: local.y })
-      }
-      for (let dr = -1; dr <= 1; dr += 1) {
-        const r = cell.row + dr
-        const y0 = r * strideY
-        const y1 = y0 + cellH
-        vertices.push({ x: x0, y: y0 })
-        if (strideX !== cellW || strideY !== cellH) {
-          vertices.push({ x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 })
+    const hasGutter = strideX !== cellW || strideY !== cellH
+    if (needVertices || needCenters) {
+      for (let dc = -1; dc <= 1; dc += 1) {
+        const x0 = (cell.col + dc) * strideX
+        const x1 = x0 + cellW
+        for (let dr = -1; dr <= 1; dr += 1) {
+          const y0 = (cell.row + dr) * strideY
+          const y1 = y0 + cellH
+          if (needVertices) {
+            vertices.push({ x: x0, y: y0 })
+            if (hasGutter) {
+              vertices.push({ x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 })
+            }
+          }
+          if (needCenters) {
+            centers.push({ x: x0 + cellW * 0.5, y: y0 + cellH * 0.5 })
+          }
         }
-        centers.push({ x: x0 + cellW * 0.5, y: y0 + cellH * 0.5 })
       }
     }
-    for (let dr = -1; dr <= 1; dr += 1) {
-      const r = cell.row + dr
-      const y0 = r * strideY
-      const y1 = y0 + cellH
-      edgeProjections.push({ x: local.x, y: y0 })
-      if (strideY !== cellH) {
-        edgeProjections.push({ x: local.x, y: y1 })
+    if (needEdges) {
+      for (let dc = -1; dc <= 1; dc += 1) {
+        const x0 = (cell.col + dc) * strideX
+        edgeProjections.push({ x: x0, y: local.y })
+        if (strideX !== cellW) {
+          edgeProjections.push({ x: x0 + cellW, y: local.y })
+        }
+      }
+      for (let dr = -1; dr <= 1; dr += 1) {
+        const y0 = (cell.row + dr) * strideY
+        edgeProjections.push({ x: local.x, y: y0 })
+        if (strideY !== cellH) {
+          edgeProjections.push({ x: local.x, y: y0 + cellH })
+        }
       }
     }
     return { cell, vertices, centers, edgeProjections }
@@ -96,8 +107,8 @@ function collectLocalSnapCandidates(
     for (let dc = -1; dc <= 1; dc += 1) {
       for (let dr = -1; dr <= 1; dr += 1) {
         const pt = { x: (cell.col + dc) * spacingX, y: (cell.row + dr) * spacingY }
-        vertices.push(pt)
-        centers.push(pt)
+        if (needVertices) vertices.push(pt)
+        if (needCenters) centers.push(pt)
       }
     }
     return { cell, vertices, centers, edgeProjections }
@@ -106,22 +117,30 @@ function collectLocalSnapCandidates(
   if (config.type === 'isometric' || config.type === 'diamond') {
     const { tileW, tileH } =
       config.type === 'isometric' ? getIsoGridMetrics(config) : getDiamondGridMetrics(config)
-    for (let dc = -1; dc <= 1; dc += 1) {
-      for (let dr = -1; dr <= 1; dr += 1) {
-        const neighbor = { col: cell.col + dc, row: cell.row + dr }
-        centers.push(gridCellToLocalCenter(neighbor, config))
-        const poly = getGridCellLocalPolygon(neighbor, config)
-        vertices.push(...poly)
-        if (dc === 0 && dr === 0) {
-          for (let i = 0; i < poly.length; i += 1) {
-            edgeProjections.push(
-              projectOntoSegmentOrLine(local, poly[i]!, poly[(i + 1) % poly.length]!).point,
-            )
+    if (needVertices || needCenters || needEdges) {
+      for (let dc = -1; dc <= 1; dc += 1) {
+        for (let dr = -1; dr <= 1; dr += 1) {
+          const neighbor = { col: cell.col + dc, row: cell.row + dr }
+          if (needCenters) {
+            centers.push(gridCellToLocalCenter(neighbor, config))
+          }
+          if (needVertices || (needEdges && dc === 0 && dr === 0)) {
+            const poly = getGridCellLocalPolygon(neighbor, config)
+            if (needVertices) {
+              vertices.push(...poly)
+            }
+            if (needEdges && dc === 0 && dr === 0) {
+              for (let i = 0; i < poly.length; i += 1) {
+                edgeProjections.push(
+                  projectOntoSegmentOrLine(local, poly[i]!, poly[(i + 1) % poly.length]!).point,
+                )
+              }
+            }
           }
         }
       }
     }
-    if (config.type === 'isometric' && config.isoShowGuides) {
+    if (needEdges && config.type === 'isometric' && config.isoShowGuides) {
       const halfW = tileW * 0.5
       const vx = Math.round(local.x / halfW) * halfW
       const halfH = tileH * 0.5
@@ -132,13 +151,21 @@ function collectLocalSnapCandidates(
   }
 
   // Hexagonal or Triangular
-  const poly = getGridCellLocalPolygon(cell, config)
-  vertices.push(...poly)
-  centers.push(gridCellToLocalCenter(cell, config))
-  for (let i = 0; i < poly.length; i += 1) {
-    edgeProjections.push(
-      projectOntoSegmentOrLine(local, poly[i]!, poly[(i + 1) % poly.length]!).point,
-    )
+  if (needCenters) {
+    centers.push(gridCellToLocalCenter(cell, config))
+  }
+  if (needVertices || needEdges) {
+    const poly = getGridCellLocalPolygon(cell, config)
+    if (needVertices) {
+      vertices.push(...poly)
+    }
+    if (needEdges) {
+      for (let i = 0; i < poly.length; i += 1) {
+        edgeProjections.push(
+          projectOntoSegmentOrLine(local, poly[i]!, poly[(i + 1) % poly.length]!).point,
+        )
+      }
+    }
   }
   return { cell, vertices, centers, edgeProjections }
 }
@@ -158,16 +185,6 @@ export function snapPointToUnifiedGrid(
   }
 
   const caps = getGridTypeCapabilities(config.type)
-  const local = canvasToGridLocal(pt, config)
-  const { cell, vertices, centers, edgeProjections } = collectLocalSnapCandidates(local, config)
-
-  // Scale default threshold nicely based on cell dimension if caller does not specify one
-  const defaultRadius =
-    config.type === 'square' || config.type === 'custom'
-      ? Math.max(2, Math.min(12, Math.min(config.cellWidth, config.cellHeight) * 0.45))
-      : Math.max(3, Math.min(16, config.cellWidth * 0.45))
-  const threshold = Math.max(0.5, options.threshold ?? defaultRadius) * (0.25 + 0.75 * (strength / 100))
-
   const mode = config.snapTarget
   let allowedVertices = true
   let allowedCenters = true
@@ -190,6 +207,22 @@ export function snapPointToUnifiedGrid(
   if (mode === 'auto' && config.type === 'dot') {
     allowedEdges = false
   }
+
+  const local = canvasToGridLocal(pt, config)
+  const { cell, vertices, centers, edgeProjections } = collectLocalSnapCandidates(
+    local,
+    config,
+    allowedVertices,
+    allowedCenters,
+    allowedEdges,
+  )
+
+  // Scale default threshold nicely based on cell dimension if caller does not specify one
+  const defaultRadius =
+    config.type === 'square' || config.type === 'custom'
+      ? Math.max(2, Math.min(12, Math.min(config.cellWidth, config.cellHeight) * 0.45))
+      : Math.max(3, Math.min(16, config.cellWidth * 0.45))
+  const threshold = Math.max(0.5, options.threshold ?? defaultRadius) * (0.25 + 0.75 * (strength / 100))
 
   let bestLocal: GridPoint | null = null
   let bestKind: GridSnapTarget | null = null

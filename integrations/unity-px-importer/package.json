@@ -1,0 +1,19 @@
+{
+  "name": "com.pxlb.px-importer",
+  "version": "1.0.0",
+  "displayName": "PXLB / Pixquare .px Importer",
+  "description": "Native Unity ScriptedImporter for .px pixel-art and animation files supporting RGBA8, Indexed8 palettes, layers, blend modes, frame durations, Sprite sub-assets, and AnimationClips.",
+  "unity": "2021.3",
+  "keywords": [
+    "pixel-art",
+    "pxlb",
+    "pixquare",
+    "px",
+    "sprite",
+    "animation",
+    "importer"
+  ],
+  "author": {
+    "name": "PXLB Studio"
+  }
+}

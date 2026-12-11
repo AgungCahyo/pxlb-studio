@@ -469,6 +469,7 @@ export function ContextActionRail({
                 key={m}
                 type="button"
                 className={`context-pill-btn ${liquifyMode === m ? 'active' : ''}`}
+                data-testid={`liquify-mode-${m}`}
                 title={t('ctxRail.extra.liquifyNotify', { mode: fullLabel })}
                 onClick={() => {
                   onSetLiquifyMode(m)
@@ -718,6 +719,7 @@ export function ContextActionRail({
           <button
             type="button"
             className="context-btn"
+            data-testid="move-flip-h"
             title={t('ctxRail.move.flipH')}
             aria-label={t('ctxRail.move.flipH')}
             onClick={() =>
@@ -739,6 +741,7 @@ export function ContextActionRail({
           <button
             type="button"
             className="context-btn"
+            data-testid="move-flip-v"
             title={t('ctxRail.move.flipV')}
             aria-label={t('ctxRail.move.flipV')}
             onClick={() =>
@@ -760,6 +763,7 @@ export function ContextActionRail({
           <button
             type="button"
             className="context-btn"
+            data-testid="move-rot-90"
             title={t('ctxRail.move.rotate90')}
             aria-label={t('ctxRail.extra.rotate90Title')}
             onClick={() =>
@@ -780,6 +784,7 @@ export function ContextActionRail({
           <button
             type="button"
             className="context-btn"
+            data-testid="move-rotsprite"
             title={t('ctxRail.extra.rotSpriteTitle', { deg: rotAngleDeg })}
             aria-label={t('ctxRail.extra.rotSpriteAria')}
             onClick={() =>
@@ -801,6 +806,7 @@ export function ContextActionRail({
           <button
             type="button"
             className="context-pill-btn tabular"
+            data-testid="move-rotsprite-angle"
             aria-label={t('ctxRail.extra.rotSpriteStepAria')}
             title={t('ctxRail.extra.rotSpriteStepTitle')}
             onClick={() => {
@@ -814,6 +820,7 @@ export function ContextActionRail({
           <button
             type="button"
             className="context-btn"
+            data-testid="move-clear"
             title={t('ctxRail.extra.clearCelLabel')}
             aria-label={t('ctxRail.extra.clearCelLabel')}
             onClick={() => {

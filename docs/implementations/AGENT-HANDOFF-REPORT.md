@@ -924,3 +924,37 @@ Transitioned the homepage (`/`) to a continuous full-viewport 2.5D orthographic 
   - Playwright E2E (`landing-redesign.spec.ts`, `language.spec.ts`, `community-themes.spec.ts`, `production-workflow.spec.ts`, `deep-link.spec.ts`): **20/20 PASS**, verifying `1440×900`, `1024×768`, `768×1024`, and `390×844` responsiveness, zero cue/dock overlap, live theme switching with automated WCAG AA contrast checks, `de`/`fr`/`ja`/`th`/`zh-Hant` SEO/locale switching, and reduced-motion / WebGL fallback.
   - Inspected after-screenshots (`docs/implementations/screenshots/refine-after-*.png`) across desktop, `1024×768`, tablet, mobile, `sakura-paper`, and `ja` locale views.
 
+## AX. Fase 1: Context-Aware Selection Move, Clone-Drag & Direct Arrow Nudge (2026-12-10)
+
+Completed Fase 1 of `docs/ROADMAP-LANJUTAN.md` (*Tool Ergonomics & Selection-to-Move Flow*), removing tool-switching friction between selecting pixels and moving/nudging/cloning them on both desktop and mobile viewports:
+
+- **Context-Aware Selection Move & `Alt+Drag` Clone-Drag**:
+  - `apps/studio-web/src/editor/model.ts`: Added `isPointInEditorSelection` (checking active mask & off-canvas coordinates so non-rectangular marquee exteriors such as ellipse corners stay un-dragged) and `{ clone?: boolean }` support on `applySelectionMoveToMaterializedCel` for `indexed8` and `rgba8` (with full alpha preservation via `packRgbaU32` and off-canvas pixel retention).
+  - `apps/studio-web/src/editor/interaction/usePointerAndGestureController.ts`: Added `canDragInsideSelection` (active when `tool === 'selection'`, `selection !== null`, `selectionMode === 'replace'`, and `!ctrlKey && !metaKey`), hover `move` cursor feedback, live pixel move/clone via `livePreviewPixelsRef` and `shiftEditorSelectionMask`, 0-Undo stationary click handling (`dx === 0 && dy === 0`), outside-click deselect, and `Space` pan / `pointercancel` / pinch restoration.
+- **Mobile Touch Safety & `selection-move-handle`**:
+  - Direct touch canvas drags (`pointerType === 'touch'`) continue drawing/replacing selections without accidental displacement; added `ClampedSelectionMoveHandle` (`data-testid="selection-move-handle"`, `>= 44×44px` hit target on mobile, hidden in `.no-ui`) in `CanvasViewportOverlays.tsx` + `rails-and-viewport.css` / `mobile-shell.css` / `resizers-and-modes.css` and localized across all 14 languages in `clipboardCatalogs.ts`.
+- **Direct Arrow Nudge (`1px` / `Shift+Arrow` `8px`) & 1-Undo Grouping**:
+  - Created `apps/studio-web/src/editor/controllers/useSelectionNudge.ts` (`SelectionNudgeSession`) with ref-stabilized `compositeRef` / `renderCompositeRef` so consecutive arrow presses keep accumulating into one Undo step instead of re-triggering tool/layer lifecycle effects on `App.tsx` (`commitSelectionNudgeSessionRef`).
+  - Updated `apps/studio-web/src/editor/hooks/useKeyboardShortcuts.ts` (`isArrowKeyBlockedTarget` covering inputs, dialogs, sliders, tablists, listboxes, menus, plus `modalOpen` guard), `useSelectionClipboard.ts`, and `useOverlaySessions.ts` to commit/cancel nudges cleanly on `Enter`, `Escape`/`Mod+Z`, pointer down, or tool/layer switches.
+- **Verification Evidence (Observed on Final Codebase State)**:
+  - `npm run guard:boundaries`: **PASS** (`0` violations).
+  - `npm run typecheck`: **PASS** (`tsc -p tsconfig.json && tsc -p apps/studio-web/tsconfig.json`).
+  - `npm test`: **PASS** (**90 test files / 574 tests**, including `apps/studio-web/src/editor/selectionMove.test.ts` and `locale.test.ts`).
+  - Playwright E2E (sequential runs): **PASS** across `selection-move-ergonomics.spec.ts` (3/3), `selection-clipboard.spec.ts` (3/3), `barless-floating-ui.spec.ts`, `interaction-polish.spec.ts`, `stabilizer-rail.spec.ts`, `line-curve-mode.spec.ts`, `unified-grid.spec.ts`, and 31 regression tests in `editor.spec.ts`.
+- **Tracker & Feature Documentation**:
+  - Created `docs/features/selection/SEL-MOV-context-aware-move-and-nudge.md` and synced `docs/implementation/FEATURE-IMPLEMENTATION-TRACKER.md` (`52 VERIFIED`, `261 IMPLEMENTED`, `1 PENDING` `FIO-ECO-002`), `docs/ROADMAP-LANJUTAN.md`, and `docs/NEXT-AGENT-HANDOFF-PROMPT.md`.
+
+
+## AY. Klaster 1 Verification Sweep & `FIO-ECO-002` Godot/Unity `.px` Importer Closure (2026-12-11)
+Completed Klaster 1 (`SEL-*`, `TRF-*`, `FXP-GEN-002..004`) verification/documentation plus the sole remaining `PENDING` ecosystem deliverable (`FIO-ECO-002`), bringing `docs/implementation/FEATURE-IMPLEMENTATION-TRACKER.md` to **`0 PENDING`**, `245 IMPLEMENTED`, `69 VERIFIED` (314 total):
+- **Klaster 1 Verification & Deterministic Hooks**:
+  - Added non-invasive `data-testid` attributes for Text tool font select/upload/error/AA/threshold (`AdditionalToolsModal.tsx`), Liquify & Move contextual operations (`ContextActionRail.tsx`), and Handy Joystick D-pad nudge buttons (`HandyJoystick.tsx`).
+  - Created `apps/studio-web/e2e/klaster1-selection-transform.spec.ts` verifying Contiguous vs Global Magic Wand, Tolerance & Sampling mode toggle, Boolean `Replace`/`Add`/`Subtract`/`Intersect`/`XOR` masks, Marching Ants slider computed opacity, Polygon `<3` commit gating / cancel / apply, Lasso freehand loop + masked clear, Move Flip H/V/Rotate 90°/RotSprite `30°` + Undo, Transform affine scale & 4-corner Perspective warp + Undo, Handy Joystick D-pad `1px` nudge + Undo, Liquify `push`/`expand`/`shrink` modes + pixel displacement + Undo, and Text Tool font switching / invalid `.ttf` error handling / real `.ttf` `FontFace` import / AA-off Alpha Threshold behavior.
+  - Kept partial/unwired Transform items (`TRF-MOV-002`, `TRF-MOV-004`, `TRF-SNP-002`, `TRF-SNP-003`) honestly at `IMPLEMENTED`.
+- **Ecosystem Closure (`FIO-ECO-002` — Godot 4 & Unity `.px` Importer Plugins)**:
+  - Built native Godot 4 addon in `integrations/godot-px-importer/addons/pxlb_px_importer/` (`plugin.cfg`, `px_plugin.gd`, `px_binary_parser.gd`, `px_import_plugin.gd`, `README.md`) supporting `SpriteFrames` (timeline durations & Frame Tags animations), horizontal `Texture2D` spritesheets, and first-frame `Texture2D`, with full `RGBA8` unpremultiplication and `Indexed8` palette compositing.
+  - Built native Unity UPM package (`com.pxlb.px-importer`) in `integrations/unity-px-importer/` (`package.json`, `Runtime/PxDocument.cs`, `Editor/PxBinaryParser.cs`, `Editor/PxScriptedImporter.cs`, `.asmdef` files, `README.md`) with `[ScriptedImporter(1, "px")]`, RFC 1950 zlib `DeflateStream` decompression, bottom-left Unity Y-axis inversion, sliced `Sprite` sub-assets, and `AnimationClip` generation from timeline Tags.
+  - Added `apps/studio-web/src/editor/pxImporterPlugins.test.ts` validating plugin manifests, byte-constant parity across `pxFormat.ts` / GDScript / C#, and zero-drift stream walking across encoded `rgba8` (multi-frame + symmetry + premul alpha + tags) and `indexed8` `.px` fixtures.
+- **Feature Docs & Tracker Sync**:
+  - Created `docs/features/selection/SEL-MASK-lasso-polygon-wand-boolean.md`, `docs/features/transform/TRF-CORE-scale-perspective-rotsprite-liquify.md`, `docs/features/drawing/FXP-TXT-text-tool-fonts-preview-and-aa.md`, and `docs/features/file-format/FIO-ECO-002-godot-unity-px-importers.md`.
+  - Updated `docs/implementation/FEATURE-IMPLEMENTATION-TRACKER.md`, `docs/ROADMAP-LANJUTAN.md`, and `docs/NEXT-AGENT-HANDOFF-PROMPT.md`.

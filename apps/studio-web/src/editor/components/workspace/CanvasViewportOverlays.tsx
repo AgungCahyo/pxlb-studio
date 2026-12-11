@@ -1,4 +1,5 @@
 import {
+  memo,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -13,11 +14,13 @@ import type {
   TransformSession,
 } from '../../config/workspaceDefaults'
 import type { PerspectiveGuideMode, PerspectiveGuideOptions } from '../../render'
+import { Icon } from '../../icons'
 import { useStudioText } from '../../localeContext'
 import {
   selectionMaskToSvgPath,
   type EditorSelection,
   type Point,
+  type SelectionCombineMode,
   type SelectionShapeType,
   type SymmetryGroup,
   type ToolId,
@@ -72,7 +75,7 @@ function ClampedTransformToolbar({
     const surf = el.offsetParent as HTMLElement | null
     if (surf === null) return
     const surfRect = surf.getBoundingClientRect()
-    const vp = el.closest('.canvas-viewport') as HTMLElement | null
+    const vp = el.closest('.viewport, .canvas-viewport') as HTMLElement | null
     const vpRect = vp?.getBoundingClientRect() ?? {
       left: 0,
       right: window.innerWidth,
@@ -119,13 +122,159 @@ function ClampedTransformToolbar({
   )
 }
 
+function ClampedSelectionMoveHandle({
+  anchorX,
+  anchorY,
+  topEdgeY,
+  ariaLabel,
+  label,
+  onPointerDown,
+}: {
+  readonly anchorX: number
+  readonly anchorY: number
+  readonly topEdgeY: number
+  readonly ariaLabel: string
+  readonly label: string
+  readonly onPointerDown: (event: ReactPointerEvent<HTMLElement>) => void
+}) {
+  const ref = useRef<HTMLButtonElement | null>(null)
+  const [shift, setShift] = useState<{ readonly dx: number; readonly dy: number }>({ dx: 0, dy: 0 })
+
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (el === null) return
+    const surf = el.offsetParent as HTMLElement | null
+    if (surf === null) return
+    const surfRect = surf.getBoundingClientRect()
+    const vp = el.closest('.viewport, .canvas-viewport') as HTMLElement | null
+    const vpRect = vp?.getBoundingClientRect() ?? {
+      left: 0,
+      right: window.innerWidth,
+      top: 0,
+      bottom: window.innerHeight,
+    }
+    const elW = el.offsetWidth
+    const elH = el.offsetHeight
+    const margin = 8
+    const minLeft = Math.max(margin, vpRect.left + margin)
+    const maxLeft = Math.max(minLeft, Math.min(window.innerWidth - margin, vpRect.right - margin) - elW)
+    const rawLeft = surfRect.left + anchorX - elW / 2
+    const clampedLeft = Math.min(maxLeft, Math.max(minLeft, rawLeft))
+    const nextDx = Math.round(clampedLeft - rawLeft)
+
+    const minTop = Math.max(margin, vpRect.top + margin)
+    const maxBottom = Math.min(window.innerHeight - margin, vpRect.bottom - margin)
+    const rawTop = surfRect.top + anchorY
+    let targetTop = rawTop
+    if (rawTop + elH > maxBottom) {
+      const flippedTop = surfRect.top + topEdgeY - elH - 8
+      if (flippedTop >= minTop) {
+        targetTop = flippedTop
+      } else {
+        targetTop = Math.max(minTop, maxBottom - elH)
+      }
+    }
+    const nextDy = Math.round(targetTop - rawTop)
+
+    if (nextDx !== shift.dx || nextDy !== shift.dy) {
+      setShift({ dx: nextDx, dy: nextDy })
+    }
+  }, [anchorX, anchorY, topEdgeY, label, shift.dx, shift.dy])
+
+  return (
+    <button
+      ref={ref}
+      type="button"
+      className="selection-move-handle bevel-panel"
+      data-testid="selection-move-handle"
+      aria-label={ariaLabel}
+      title={ariaLabel}
+      style={{
+        left: `${anchorX + shift.dx}px`,
+        top: `${anchorY + shift.dy}px`,
+      }}
+      onPointerDown={onPointerDown}
+    >
+      <Icon name="move" />
+      <span>{label}</span>
+    </button>
+  )
+}
+
+const LightingCursorOverlay = memo(function LightingCursorOverlay({
+  width,
+  height,
+  renderedZoom,
+  brushSize,
+  haloColor,
+  glowRadius,
+  pixelated,
+  fallbackPointer,
+  getInitialPointer,
+  subscribePointer,
+}: {
+  readonly width: number
+  readonly height: number
+  readonly renderedZoom: number
+  readonly brushSize: number
+  readonly haloColor: string
+  readonly glowRadius: number
+  readonly pixelated: boolean
+  readonly fallbackPointer: Point | null
+  readonly getInitialPointer?: (() => Point | null) | undefined
+  readonly subscribePointer?: ((listener: (point: Point | null) => void) => () => void) | undefined
+}) {
+  const [pointer, setPointer] = useState<Point | null>(
+    () => (getInitialPointer ? getInitialPointer() : fallbackPointer),
+  )
+
+  useEffect(() => {
+    if (!subscribePointer) return
+    return subscribePointer(setPointer)
+  }, [subscribePointer])
+
+  const activePointer = subscribePointer ? pointer : fallbackPointer
+  if (activePointer === null) return null
+
+  return (
+    <svg
+      className="lighting-cursor-overlay"
+      viewBox={`0 0 ${width} ${height}`}
+      data-testid="lighting-cursor-preview"
+      aria-hidden="true"
+    >
+      <circle
+        className="lighting-cursor-halo"
+        cx={activePointer.x + 0.5}
+        cy={activePointer.y + 0.5}
+        r={Math.max(0.75, brushSize * 0.5 + glowRadius)}
+        fill="none"
+        stroke={haloColor}
+        strokeWidth={Math.max(0.15, 0.75 / Math.max(1, renderedZoom))}
+        strokeDasharray={pixelated ? '0.6 0.6' : undefined}
+      />
+      <circle
+        className="lighting-cursor-core"
+        cx={activePointer.x + 0.5}
+        cy={activePointer.y + 0.5}
+        r={Math.max(0.45, brushSize * 0.5)}
+        fill="none"
+        stroke={haloColor}
+        strokeWidth={Math.max(0.15, 1 / Math.max(1, renderedZoom))}
+      />
+    </svg>
+  )
+})
+
 export interface CanvasViewportOverlaysProps {
   readonly width: number
   readonly height: number
   readonly renderedZoom: number
   readonly tool: ToolId
   readonly selectionType: SelectionShapeType
+  readonly selectionMode?: SelectionCombineMode | undefined
   readonly selection: EditorSelection | null
+  readonly onStartSelectionMoveDrag?: ((event: ReactPointerEvent<HTMLElement>) => void) | undefined
   readonly polygonDraft: readonly Point[]
   readonly polygonHover: Point | null
   readonly bucketDragLine: { readonly start: Point; readonly end: Point } | null
@@ -151,6 +300,8 @@ export interface CanvasViewportOverlaysProps {
   readonly onCommitLinePolylineSession: () => void
   readonly onCancelLinePolylineSession: () => void
   readonly pointer?: Point | null | undefined
+  readonly getInitialPointer?: (() => Point | null) | undefined
+  readonly subscribePointer?: ((listener: (point: Point | null) => void) => () => void) | undefined
   readonly brushSize?: number | undefined
   readonly activeColor?: string | undefined
   readonly lightingToolOptions?: LightingToolOptions | undefined
@@ -196,7 +347,9 @@ export function CanvasViewportOverlays({
   renderedZoom,
   tool,
   selectionType,
+  selectionMode = 'replace',
   selection,
+  onStartSelectionMoveDrag,
   polygonDraft,
   polygonHover,
   bucketDragLine,
@@ -208,6 +361,8 @@ export function CanvasViewportOverlays({
   linePolylineSession,
   transformSession,
   pointer = null,
+  getInitialPointer,
+  subscribePointer,
   brushSize = 1,
   activeColor = '#ffffff',
   lightingToolOptions,
@@ -441,6 +596,23 @@ export function CanvasViewportOverlays({
               )
             })()}
           </svg>
+          {tool === 'selection' &&
+          selectionMode === 'replace' &&
+          polygonDraft.length === 0 &&
+          transformSession === null &&
+          floatingPasteSession === null &&
+          lineCurveSession === null &&
+          linePolylineSession === null &&
+          onStartSelectionMoveDrag !== undefined ? (
+            <ClampedSelectionMoveHandle
+              anchorX={(selection.rect.x + selection.rect.width / 2) * renderedZoom}
+              anchorY={(selection.rect.y + selection.rect.height) * renderedZoom + 8}
+              topEdgeY={selection.rect.y * renderedZoom}
+              ariaLabel={t('viewport.selectionMoveHandleAria')}
+              label={t('viewport.selectionMoveHandle')}
+              onPointerDown={onStartSelectionMoveDrag}
+            />
+          ) : null}
         </>
       ) : null}
 
@@ -505,33 +677,19 @@ export function CanvasViewportOverlays({
         </svg>
       ) : null}
 
-      {isLightingTool(tool) && pointer !== null ? (
-        <svg
-          className="lighting-cursor-overlay"
-          viewBox={`0 0 ${width} ${height}`}
-          data-testid="lighting-cursor-preview"
-          aria-hidden="true"
-        >
-          <circle
-            className="lighting-cursor-halo"
-            cx={pointer.x + 0.5}
-            cy={pointer.y + 0.5}
-            r={Math.max(0.75, brushSize * 0.5 + activeGlowRadius)}
-            fill="none"
-            stroke={activeLightHaloColor}
-            strokeWidth={Math.max(0.15, 0.75 / Math.max(1, renderedZoom))}
-            strokeDasharray={lightingToolOptions?.lightingMode === 'pixelated' ? '0.6 0.6' : undefined}
-          />
-          <circle
-            className="lighting-cursor-core"
-            cx={pointer.x + 0.5}
-            cy={pointer.y + 0.5}
-            r={Math.max(0.45, brushSize * 0.5)}
-            fill="none"
-            stroke={activeLightHaloColor}
-            strokeWidth={Math.max(0.15, 1 / Math.max(1, renderedZoom))}
-          />
-        </svg>
+      {isLightingTool(tool) ? (
+        <LightingCursorOverlay
+          width={width}
+          height={height}
+          renderedZoom={renderedZoom}
+          brushSize={brushSize}
+          haloColor={activeLightHaloColor}
+          glowRadius={activeGlowRadius}
+          pixelated={lightingToolOptions?.lightingMode === 'pixelated'}
+          fallbackPointer={pointer}
+          getInitialPointer={getInitialPointer}
+          subscribePointer={subscribePointer}
+        />
       ) : null}
 
       {lightingDragPreview !== null ? (() => {
