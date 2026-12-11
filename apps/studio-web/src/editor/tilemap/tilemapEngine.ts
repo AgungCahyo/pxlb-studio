@@ -21,6 +21,7 @@ import {
   type TileAnimationFrameRef,
   type TileCellTransformOp,
   type TileCollisionSpec,
+  type TileTerrainRule,
   type TilemapCell,
   type TilemapCellPlacement,
   type TilemapProjectData,
@@ -42,6 +43,7 @@ import {
   getTilesetDisplayDefinitions,
   resolveTileRgba,
 } from './tileBitmapCache'
+import { refreshTerrainNeighborsInDocument } from './terrainRules'
 
 const makeTsId = createIdFactory('tileset')
 
@@ -397,6 +399,7 @@ export function updateTileDefinitionInTileset(
     readonly collision?: TileCollisionSpec | undefined
     readonly customData?: Readonly<Record<string, string | number | boolean>> | undefined
     readonly terrainMask?: string | undefined
+    readonly terrainRule?: TileTerrainRule | undefined
     readonly animation?: readonly TileAnimationFrameRef[] | undefined
   },
 ): ProjectDocument {
@@ -433,6 +436,14 @@ export function updateTileDefinitionInTileset(
         next = { ...next, terrainMask: patch.terrainMask.trim() }
       } else {
         const { terrainMask: _removed, ...rest } = next
+        next = rest
+      }
+    }
+    if ('terrainRule' in patch) {
+      if (patch.terrainRule !== undefined) {
+        next = { ...next, terrainRule: patch.terrainRule }
+      } else {
+        const { terrainRule: _removed, ...rest } = next
         next = rest
       }
     }
@@ -610,6 +621,8 @@ export function exportTilesetSheetAndMetadata(
       imageHeight: sheetH,
       slicing: ts.slicing ?? null,
       transparentColor: ts.transparentColor ?? null,
+      ...(ts.terrains && ts.terrains.length > 0 ? { terrains: ts.terrains } : {}),
+      ...(ts.nineSlices && ts.nineSlices.length > 0 ? { nineSlices: ts.nineSlices } : {}),
       tiles: defs,
     },
     null,
@@ -796,12 +809,17 @@ export function deleteTilemapSelection(
   const tilemap = doc.tilemap
   if (!tilemap) return doc
   const edits: TilemapCellPlacement[] = []
+  const deletedCoords: Array<{ readonly col: number; readonly row: number }> = []
   for (let dy = 0; dy < rect.height; dy += 1) {
     for (let dx = 0; dx < rect.width; dx += 1) {
-      edits.push({ col: rect.col + dx, row: rect.row + dy, cell: null })
+      const col = rect.col + dx
+      const row = rect.row + dy
+      edits.push({ col, row, cell: null })
+      deletedCoords.push({ col, row })
     }
   }
-  return applyTilemapCellEditsInDocument(doc, layerId, edits)
+  const nextDoc = applyTilemapCellEditsInDocument(doc, layerId, edits)
+  return refreshTerrainNeighborsInDocument(nextDoc, layerId, deletedCoords)
 }
 
 export function pasteTilemapBlock(
@@ -876,7 +894,13 @@ export function moveTilemapSelection(
     byKey.set(`${edit.col},${edit.row}`, edit)
   }
 
-  const nextDoc = applyTilemapCellEditsInDocument(doc, layerId, Array.from(byKey.values()))
+  const allEdits = Array.from(byKey.values())
+  let nextDoc = applyTilemapCellEditsInDocument(doc, layerId, allEdits)
+  nextDoc = refreshTerrainNeighborsInDocument(
+    nextDoc,
+    layerId,
+    allEdits.map((e) => ({ col: e.col, row: e.row })),
+  )
   const nextSelection = normalizeTilemapSelection(
     destCol,
     destRow,
@@ -1048,6 +1072,8 @@ export function buildTilemapExportJson(doc: ProjectDocument): string {
       readonly flipX: boolean
       readonly flipY: boolean
       readonly rotation: 0 | 90 | 180 | 270
+      readonly terrainId?: Id
+      readonly manualOverride?: boolean
     }> = []
     for (let row = 0; row < tm.rows; row += 1) {
       for (let col = 0; col < tm.columns; col += 1) {
@@ -1062,6 +1088,8 @@ export function buildTilemapExportJson(doc: ProjectDocument): string {
           flipX: cell.flipX,
           flipY: cell.flipY,
           rotation: cell.rotation,
+          ...(cell.terrainId !== undefined ? { terrainId: cell.terrainId } : {}),
+          ...(cell.manualOverride ? { manualOverride: true } : {}),
         })
       }
     }
@@ -1084,6 +1112,8 @@ export function buildTilemapExportJson(doc: ProjectDocument): string {
       name: ts.name,
       tileWidth: ts.tileWidth,
       tileHeight: ts.tileHeight,
+      ...(ts.terrains && ts.terrains.length > 0 ? { terrains: ts.terrains } : {}),
+      ...(ts.nineSlices && ts.nineSlices.length > 0 ? { nineSlices: ts.nineSlices } : {}),
       definitions: getTilesetDisplayDefinitions(ts),
     }))
 

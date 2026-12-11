@@ -225,7 +225,6 @@
       calc(46px + var(--layers-left-offset));
   }
 
-  .selection-options-bar,
   .symmetry-panel {
     bottom: calc(var(--dock-effective-height) + 8px);
   }

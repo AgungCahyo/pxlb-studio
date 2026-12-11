@@ -57,6 +57,20 @@ describe('placeFloatingPanel', () => {
     expect(placed.left).toBe(60)
     expect(placed.top).toBe(48)
   })
+
+  it('places panels with preferLeftLane in the left workspace lane even for center-left HUD anchors', () => {
+    const placed = placeFloatingPanel(
+      { left: 520, right: 556, top: 8, bottom: 40 },
+      { width: 304, height: 280 },
+      viewport,
+      8,
+      8,
+      0,
+      { preferLeftLane: true, leftLaneStart: 60 },
+    )
+    expect(placed.left).toBe(60)
+    expect(placed.top).toBe(48)
+  })
 })
 
 describe('clampPanelOffset', () => {

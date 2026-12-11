@@ -54,8 +54,19 @@ import { InspectorSection, PropertySliderRow } from '../inspector/InspectorPrimi
 import { CanvasZoomBar } from './CanvasZoomBar'
 import { getTilesetDisplayDefinitions, decodeTilesetSourceRgba } from '../../tilemap/tileBitmapCache'
 import {
-  collectTilesetTerrainEntries,
+  computeNineSlicePlacements,
+  eraseTerrainCellsInDocument,
+  floodFillTerrainInDocument,
+  getCellTerrainId,
+  paintNineSliceRectInDocument,
   paintTerrainCellsInDocument,
+  previewTerrainPlacements,
+  reapplyAutotileSelectionInDocument,
+  rectTerrainInDocument,
+  refreshTerrainNeighborsInDocument,
+  resolveDefinitionTerrainRule,
+  resolveTilesetTerrains,
+  setSelectionManualOverrideInDocument,
 } from '../../tilemap/terrainRules'
 import {
   buildTilemapExportJson,
@@ -82,6 +93,7 @@ import { TileThumbCanvas } from './TileThumbCanvas'
 import { TilesetSlicerDrawer, decodeTilesetImageFileToRgba } from './TilesetSlicerDrawer'
 import { TilePropertiesPopover } from './TilePropertiesPopover'
 import { TilesetSourcePreviewCanvas, useTilesetSourceViewport } from './TilesetSourcePreviewCanvas'
+import { AutotileDrawer } from './AutotileDrawer'
 
 export type TilemapToolId =
   | 'brush'
@@ -204,8 +216,14 @@ export function TilemapWorkspace({
   const [mobileSheetOpen, setMobileSheetOpen] = useState(true)
   const [slicerOpen, setSlicerOpen] = useState(false)
   const [tilePropsOpen, setTilePropsOpen] = useState(false)
+  const [autotileOpen, setAutotileOpen] = useState(false)
 
   const [activeTool, setActiveTool] = useState<TilemapToolId>('brush')
+  const [activeTerrainId, setActiveTerrainId] = useState<Id | null>(null)
+  const [terrainSubMode, setTerrainSubMode] = useState<'paint' | 'rect' | 'fill' | 'erase'>('paint')
+  const [connectMapEdges, setConnectMapEdges] = useState(false)
+  const [rectMode, setRectMode] = useState<'fill' | 'nineSlice'>('fill')
+  const [activeNineSliceId, setActiveNineSliceId] = useState<Id | null>(null)
   const [brushFlipX, setBrushFlipX] = useState(false)
   const [brushFlipY, setBrushFlipY] = useState(false)
   const [brushRotation, setBrushRotation] = useState<TileRotation>(0)
@@ -262,13 +280,14 @@ export function TilemapWorkspace({
         readonly pointerId: number
         readonly layerId: Id
         readonly cellValue: TilemapCell | null
+        readonly coords: Array<{ readonly col: number; readonly row: number }>
         lastCol: number
         lastRow: number
         workingDoc: ProjectDocument
         changed: boolean
       }
     | {
-        readonly mode: 'terrain'
+        readonly mode: 'terrain' | 'terrain-erase'
         readonly pointerId: number
         readonly layerId: Id
         readonly tilesetId: Id
@@ -278,7 +297,7 @@ export function TilemapWorkspace({
         changed: boolean
       }
     | {
-        readonly mode: 'rect' | 'select'
+        readonly mode: 'rect' | 'terrain-rect' | 'select'
         readonly pointerId: number
         readonly startCol: number
         readonly startRow: number
@@ -324,9 +343,38 @@ export function TilemapWorkspace({
     return tilesets[0] ?? null
   }, [selectedTilesetId, baseTilemap.activeTilesetId, displayDoc.tilesets, tilesets])
 
-  const hasAuthoredTerrain = useMemo(
-    () => collectTilesetTerrainEntries(resolvedTileset).length > 0,
+  const terrains = useMemo(
+    () => resolveTilesetTerrains(resolvedTileset),
     [resolvedTileset],
+  )
+  const resolvedTerrainId = useMemo(
+    () =>
+      activeTerrainId && terrains.some((tr) => tr.id === activeTerrainId)
+        ? activeTerrainId
+        : terrains[0]?.id ?? null,
+    [activeTerrainId, terrains],
+  )
+  const nineSlices = useMemo(
+    () => resolvedTileset?.nineSlices ?? [],
+    [resolvedTileset?.nineSlices],
+  )
+  const resolvedNineSliceId = useMemo(
+    () =>
+      activeNineSliceId && nineSlices.some((ns) => ns.id === activeNineSliceId)
+        ? activeNineSliceId
+        : nineSlices[0]?.id ?? null,
+    [activeNineSliceId, nineSlices],
+  )
+  const hasAuthoredTerrain = useMemo(
+    () =>
+      Boolean(
+        resolvedTileset &&
+          terrains.length > 0 &&
+          (resolvedTileset.definitions ?? []).some(
+            (def) => resolveDefinitionTerrainRule(def, terrains) !== null,
+          ),
+      ),
+    [resolvedTileset, terrains],
   )
 
   const paletteDefs = useMemo<TilesetTileDefinition[]>(
@@ -669,6 +717,76 @@ export function TilemapWorkspace({
     return () => cancelAnimationFrame(raf)
   }, [isPlayingAnim, suspended])
 
+  const previewPlacements = useMemo<TilemapCellPlacement[] | null>(() => {
+    if (pasteArmed || !resolvedTileset) return null
+    if (rectPreview) {
+      if (activeTool === 'terrain' && terrainSubMode === 'rect' && hasAuthoredTerrain) {
+        const coords: Array<{ readonly col: number; readonly row: number }> = []
+        for (let r = rectPreview.row; r < rectPreview.row + rectPreview.height; r += 1) {
+          for (let c = rectPreview.col; c < rectPreview.col + rectPreview.width; c += 1) {
+            coords.push({ col: c, row: r })
+          }
+        }
+        return previewTerrainPlacements(displayDoc, activeLayer.id, resolvedTileset.id, coords, {
+          ...(resolvedTerrainId ? { terrainId: resolvedTerrainId } : {}),
+          connectMapEdges,
+        })
+      }
+      if (activeTool === 'rect' && rectMode === 'nineSlice' && resolvedNineSliceId) {
+        const tpl = nineSlices.find((ns) => ns.id === resolvedNineSliceId)
+        if (tpl) {
+          return computeNineSlicePlacements(
+            baseTilemap.columns,
+            baseTilemap.rows,
+            resolvedTileset.id,
+            tpl,
+            rectPreview.col,
+            rectPreview.row,
+            rectPreview.col + rectPreview.width - 1,
+            rectPreview.row + rectPreview.height - 1,
+          )
+        }
+      }
+      return null
+    }
+    if (!hoverCell) return null
+    if (activeTool === 'terrain' && hasAuthoredTerrain) {
+      if (terrainSubMode === 'erase') {
+        return [{ col: hoverCell.col, row: hoverCell.row, cell: null }]
+      }
+      if (terrainSubMode === 'paint' || terrainSubMode === 'fill') {
+        return previewTerrainPlacements(
+          displayDoc,
+          activeLayer.id,
+          resolvedTileset.id,
+          [hoverCell],
+          {
+            ...(resolvedTerrainId ? { terrainId: resolvedTerrainId } : {}),
+            connectMapEdges,
+          },
+        )
+      }
+    }
+    return null
+  }, [
+    pasteArmed,
+    resolvedTileset,
+    rectPreview,
+    activeTool,
+    terrainSubMode,
+    hasAuthoredTerrain,
+    displayDoc,
+    activeLayer.id,
+    resolvedTerrainId,
+    connectMapEdges,
+    rectMode,
+    resolvedNineSliceId,
+    nineSlices,
+    baseTilemap.columns,
+    baseTilemap.rows,
+    hoverCell,
+  ])
+
   // Render interactive tilemap viewport
   useEffect(() => {
     if (suspended) return
@@ -698,9 +816,12 @@ export function TilemapWorkspace({
           activeTool === 'select' ||
           activeTool === 'move' ||
           activeTool === 'eyedropper' ||
-          activeTool === 'terrain'
+          activeTool === 'terrain' ||
+          (activeTool === 'rect' && rectMode === 'nineSlice')
             ? null
             : activeBrushCell,
+        previewPlacements,
+        highlightManualOverrides: activeTool === 'terrain',
         rectPreview,
         selection,
         moveGhost,
@@ -728,7 +849,9 @@ export function TilemapWorkspace({
     checkerLight,
     hoverCell,
     activeTool,
+    rectMode,
     activeBrushCell,
+    previewPlacements,
     rectPreview,
     selection,
     moveGhost,
@@ -876,6 +999,44 @@ export function TilemapWorkspace({
     [selection, documentModel, onCommitDocument, onNotify, t, withMaterializedTilemap],
   )
 
+  const commitSelectionAutotileReapply = useCallback(() => {
+    if (!selection) return
+    const docReady = withMaterializedTilemap(documentModel)
+    const tm = ensureDocHasTilemap(docReady)
+    const layer = tm.layers.find((l) => l.id === tm.activeLayerId)
+    if (!layer || layer.locked) {
+      onNotify(t('tmw.toast.layerLocked'))
+      return
+    }
+    const nextDoc = reapplyAutotileSelectionInDocument(docReady, layer.id, selection, {
+      connectMapEdges,
+    })
+    if (nextDoc !== docReady) {
+      onCommitDocument(nextDoc, t('tmw.history.autotileSelection'))
+    }
+  }, [selection, documentModel, connectMapEdges, onCommitDocument, onNotify, t, withMaterializedTilemap])
+
+  const commitSelectionManualLock = useCallback(
+    (locked: boolean) => {
+      if (!selection) return
+      const docReady = withMaterializedTilemap(documentModel)
+      const tm = ensureDocHasTilemap(docReady)
+      const layer = tm.layers.find((l) => l.id === tm.activeLayerId)
+      if (!layer || layer.locked) {
+        onNotify(t('tmw.toast.layerLocked'))
+        return
+      }
+      const nextDoc = setSelectionManualOverrideInDocument(docReady, layer.id, selection, locked)
+      if (nextDoc !== docReady) {
+        onCommitDocument(
+          nextDoc,
+          locked ? t('tmw.history.lockTiles') : t('tmw.history.unlockTiles'),
+        )
+      }
+    },
+    [selection, documentModel, onCommitDocument, onNotify, t, withMaterializedTilemap],
+  )
+
   // Scoped keyboard shortcuts for unified Tilemap & Tileset workspace
   useEffect(() => {
     if (suspended) return
@@ -971,6 +1132,8 @@ export function TilemapWorkspace({
       if (e.key === 'Escape') {
         if (tilePropsOpen) {
           setTilePropsOpen(false)
+        } else if (autotileOpen) {
+          setAutotileOpen(false)
         } else if (slicerOpen) {
           setSlicerOpen(false)
         } else if (mobileLayersOpen) {
@@ -1026,6 +1189,7 @@ export function TilemapWorkspace({
     hoverCell,
     pasteArmed,
     tilePropsOpen,
+    autotileOpen,
     slicerOpen,
     mobileLayersOpen,
     baseTilemap.columns,
@@ -1182,7 +1346,14 @@ export function TilemapWorkspace({
     }
 
     if (activeTool === 'rect') {
-      if (!activeBrushCell) return
+      if (rectMode === 'nineSlice') {
+        if (!resolvedTileset || !resolvedNineSliceId) {
+          setAutotileOpen(true)
+          return
+        }
+      } else if (!activeBrushCell) {
+        return
+      }
       strokeRef.current = {
         mode: 'rect',
         pointerId: e.pointerId,
@@ -1198,15 +1369,73 @@ export function TilemapWorkspace({
 
     if (activeTool === 'terrain') {
       if (!resolvedTileset || !hasAuthoredTerrain) {
-        onNotify('Use Edit Tile to author 4-edge terrain bits on tiles first.')
+        onNotify(t('tmw.autotile.noRulesToast'))
+        setAutotileOpen(true)
         return
       }
       const docReady = withMaterializedTilemap(documentModel)
+      const terrainOpts = {
+        ...(resolvedTerrainId ? { terrainId: resolvedTerrainId } : {}),
+        connectMapEdges,
+      }
+
+      if (terrainSubMode === 'fill') {
+        const filled = floodFillTerrainInDocument(
+          docReady,
+          activeLayer.id,
+          resolvedTileset.id,
+          cellPt.col,
+          cellPt.row,
+          terrainOpts,
+        )
+        if (filled.document !== docReady) {
+          onCommitDocument(filled.document, t('tmw.history.terrainFill'))
+        }
+        return
+      }
+
+      if (terrainSubMode === 'rect') {
+        strokeRef.current = {
+          mode: 'terrain-rect',
+          pointerId: e.pointerId,
+          startCol: cellPt.col,
+          startRow: cellPt.row,
+          endCol: cellPt.col,
+          endRow: cellPt.row,
+        }
+        setRectPreview({ col: cellPt.col, row: cellPt.row, width: 1, height: 1 })
+        e.currentTarget.setPointerCapture(e.pointerId)
+        return
+      }
+
+      if (terrainSubMode === 'erase') {
+        const nextDoc = eraseTerrainCellsInDocument(
+          docReady,
+          activeLayer.id,
+          [{ col: cellPt.col, row: cellPt.row }],
+          { connectMapEdges },
+        )
+        strokeRef.current = {
+          mode: 'terrain-erase',
+          pointerId: e.pointerId,
+          layerId: activeLayer.id,
+          tilesetId: resolvedTileset.id,
+          lastCol: cellPt.col,
+          lastRow: cellPt.row,
+          workingDoc: nextDoc,
+          changed: nextDoc !== docReady,
+        }
+        setLiveDocOverride(nextDoc)
+        e.currentTarget.setPointerCapture(e.pointerId)
+        return
+      }
+
       const painted = paintTerrainCellsInDocument(
         docReady,
         activeLayer.id,
         resolvedTileset.id,
         [{ col: cellPt.col, row: cellPt.row }],
+        terrainOpts,
       )
       strokeRef.current = {
         mode: 'terrain',
@@ -1225,19 +1454,48 @@ export function TilemapWorkspace({
 
     // Brush or Eraser drag painting
     const isErase = activeTool === 'eraser'
-    const stampCell = isErase ? null : activeBrushCell
-    if (!isErase && !stampCell) return
+    const baseStampCell = isErase ? null : activeBrushCell
+    if (!isErase && !baseStampCell) return
+
+    const prepareCellAt = (doc: ProjectDocument, col: number, row: number): TilemapCell | null => {
+      if (!baseStampCell) return null
+      const ts = doc.tilesets?.[baseStampCell.tilesetId]
+      const stampDef = ts?.definitions?.find((d) => d.id === baseStampCell.tileId)
+      const tsTerrains = resolveTilesetTerrains(ts)
+      const stampRule = stampDef ? resolveDefinitionTerrainRule(stampDef, tsTerrains) : null
+      const layerObj = doc.tilemap?.layers.find((l) => l.id === activeLayer.id)
+      const existing = layerObj
+        ? getTilemapCellFromLayer(layerObj, col, row, doc.tilemap?.chunkSize ?? 16)
+        : null
+      const existingTerrain = existing
+        ? getCellTerrainId(existing, doc.tilesets?.[existing.tilesetId])
+        : null
+      const effectiveTerrainId = stampRule?.terrainId ?? existingTerrain
+      if (!effectiveTerrainId) return baseStampCell
+      return {
+        ...baseStampCell,
+        terrainId: effectiveTerrainId,
+        manualOverride: true,
+      }
+    }
 
     const docReady = withMaterializedTilemap(documentModel)
-    const nextDoc = applyTilemapCellEditsInDocument(docReady, activeLayer.id, [
-      { col: cellPt.col, row: cellPt.row, cell: stampCell },
+    const pt = { col: cellPt.col, row: cellPt.row }
+    let nextDoc = applyTilemapCellEditsInDocument(docReady, activeLayer.id, [
+      { col: pt.col, row: pt.row, cell: prepareCellAt(docReady, pt.col, pt.row) },
     ])
+    if (isErase && nextDoc !== docReady) {
+      nextDoc = refreshTerrainNeighborsInDocument(nextDoc, activeLayer.id, [pt], {
+        connectMapEdges,
+      })
+    }
     const changed = nextDoc !== docReady
     strokeRef.current = {
       mode: isErase ? 'erase' : 'paint',
       pointerId: e.pointerId,
       layerId: activeLayer.id,
-      cellValue: stampCell,
+      cellValue: baseStampCell,
+      coords: [pt],
       lastCol: cellPt.col,
       lastRow: cellPt.row,
       workingDoc: nextDoc,
@@ -1281,7 +1539,7 @@ export function TilemapWorkspace({
       return
     }
 
-    if (stroke.mode === 'rect') {
+    if (stroke.mode === 'rect' || stroke.mode === 'terrain-rect') {
       stroke.endCol = clamped.col
       stroke.endRow = clamped.row
       setRectPreview(
@@ -1320,6 +1578,10 @@ export function TilemapWorkspace({
         stroke.layerId,
         stroke.tilesetId,
         pts,
+        {
+          ...(resolvedTerrainId ? { terrainId: resolvedTerrainId } : {}),
+          connectMapEdges,
+        },
       )
       if (painted.document !== stroke.workingDoc) {
         stroke.workingDoc = painted.document
@@ -1331,21 +1593,60 @@ export function TilemapWorkspace({
       return
     }
 
+    if (stroke.mode === 'terrain-erase') {
+      if (clamped.col === stroke.lastCol && clamped.row === stroke.lastRow) return
+      const pts = stepTileCellsBresenham(stroke.lastCol, stroke.lastRow, clamped.col, clamped.row)
+      const nextDoc = eraseTerrainCellsInDocument(stroke.workingDoc, stroke.layerId, pts, {
+        connectMapEdges,
+      })
+      if (nextDoc !== stroke.workingDoc) {
+        stroke.workingDoc = nextDoc
+        stroke.changed = true
+        setLiveDocOverride(nextDoc)
+      }
+      stroke.lastCol = clamped.col
+      stroke.lastRow = clamped.row
+      return
+    }
+
     // Paint / erase Bresenham stroke interpolation
     if (stroke.mode !== 'paint' && stroke.mode !== 'erase') return
     if (clamped.col === stroke.lastCol && clamped.row === stroke.lastRow) return
     const pts = stepTileCellsBresenham(stroke.lastCol, stroke.lastRow, clamped.col, clamped.row)
-    const edits: TilemapCellPlacement[] = pts.map((pt) => ({
-      col: pt.col,
-      row: pt.row,
-      cell: stroke.cellValue,
-    }))
-    const updated = applyTilemapCellEditsInDocument(stroke.workingDoc, stroke.layerId, edits)
+    const edits: TilemapCellPlacement[] = pts.map((pt) => {
+      if (stroke.mode === 'erase' || !stroke.cellValue) {
+        return { col: pt.col, row: pt.row, cell: null }
+      }
+      const ts = stroke.workingDoc.tilesets?.[stroke.cellValue.tilesetId]
+      const stampDef = ts?.definitions?.find((d) => d.id === stroke.cellValue!.tileId)
+      const tsTerrains = resolveTilesetTerrains(ts)
+      const stampRule = stampDef ? resolveDefinitionTerrainRule(stampDef, tsTerrains) : null
+      const layerObj = stroke.workingDoc.tilemap?.layers.find((l) => l.id === stroke.layerId)
+      const existing = layerObj
+        ? getTilemapCellFromLayer(layerObj, pt.col, pt.row, stroke.workingDoc.tilemap?.chunkSize ?? 16)
+        : null
+      const existingTerrain = existing
+        ? getCellTerrainId(existing, stroke.workingDoc.tilesets?.[existing.tilesetId])
+        : null
+      const effectiveTerrainId = stampRule?.terrainId ?? existingTerrain
+      return {
+        col: pt.col,
+        row: pt.row,
+        cell: effectiveTerrainId
+          ? { ...stroke.cellValue, terrainId: effectiveTerrainId, manualOverride: true }
+          : stroke.cellValue,
+      }
+    })
+    let updated = applyTilemapCellEditsInDocument(stroke.workingDoc, stroke.layerId, edits)
+    if (stroke.mode === 'erase' && updated !== stroke.workingDoc) {
+      updated = refreshTerrainNeighborsInDocument(updated, stroke.layerId, pts, { connectMapEdges })
+    }
     if (updated !== stroke.workingDoc) {
       stroke.workingDoc = updated
       stroke.changed = true
       setLiveDocOverride(updated)
     }
+    stroke.coords.push(...pts)
     stroke.lastCol = clamped.col
     stroke.lastRow = clamped.row
   }
@@ -1359,10 +1660,50 @@ export function TilemapWorkspace({
       return
     }
 
+    if (stroke.mode === 'terrain-rect') {
+      setRectPreview(null)
+      if (cancelled || !resolvedTileset) return
+      const docReady = withMaterializedTilemap(documentModel)
+      const res = rectTerrainInDocument(
+        docReady,
+        activeLayer.id,
+        resolvedTileset.id,
+        stroke.startCol,
+        stroke.startRow,
+        stroke.endCol,
+        stroke.endRow,
+        {
+          ...(resolvedTerrainId ? { terrainId: resolvedTerrainId } : {}),
+          connectMapEdges,
+        },
+      )
+      if (res.document !== docReady) {
+        onCommitDocument(res.document, t('tmw.history.terrainRect'))
+      }
+      return
+    }
+
     if (stroke.mode === 'rect') {
       setRectPreview(null)
-      if (cancelled || !activeBrushCell) return
+      if (cancelled) return
       const docReady = withMaterializedTilemap(documentModel)
+      if (rectMode === 'nineSlice' && resolvedTileset && resolvedNineSliceId) {
+        const nextDoc = paintNineSliceRectInDocument(
+          docReady,
+          activeLayer.id,
+          resolvedTileset.id,
+          resolvedNineSliceId,
+          stroke.startCol,
+          stroke.startRow,
+          stroke.endCol,
+          stroke.endRow,
+        )
+        if (nextDoc !== docReady) {
+          onCommitDocument(nextDoc, t('tmw.history.nineSlice'))
+        }
+        return
+      }
+      if (!activeBrushCell) return
       const edits = computeTileRectPlacements(
         stroke.startCol,
         stroke.startRow,
@@ -1399,8 +1740,20 @@ export function TilemapWorkspace({
     }
 
     // Paint / Erase / Terrain commit
-    if (stroke.mode !== 'paint' && stroke.mode !== 'erase' && stroke.mode !== 'terrain') return
-    const finalDoc = stroke.workingDoc
+    if (
+      stroke.mode !== 'paint' &&
+      stroke.mode !== 'erase' &&
+      stroke.mode !== 'terrain' &&
+      stroke.mode !== 'terrain-erase'
+    ) {
+      return
+    }
+    let finalDoc = stroke.workingDoc
+    if (!cancelled && stroke.mode === 'paint' && stroke.changed) {
+      finalDoc = refreshTerrainNeighborsInDocument(finalDoc, stroke.layerId, stroke.coords, {
+        connectMapEdges,
+      })
+    }
     const didChange = stroke.changed
     setLiveDocOverride(null)
     if (!cancelled && (didChange || documentModel.tilemap === undefined)) {
@@ -1408,9 +1761,11 @@ export function TilemapWorkspace({
         finalDoc,
         stroke.mode === 'erase'
           ? t('tmw.history.erase')
-          : stroke.mode === 'terrain'
-            ? 'Paint terrain'
-            : t('tmw.history.paint'),
+          : stroke.mode === 'terrain-erase'
+            ? t('tmw.history.terrainErase')
+            : stroke.mode === 'terrain'
+              ? t('tmw.history.terrainPaint')
+              : t('tmw.history.paint'),
       )
     }
   }
@@ -1471,7 +1826,7 @@ export function TilemapWorkspace({
     readonly [TilemapToolId, Parameters<typeof Icon>[0]['name'], string, string]
   > = [
     ['brush', 'brush', `${t('tmw.tool.brush')} (B)`, 'tm-ws-tool-brush'],
-    ['terrain', 'wand', 'Terrain Brush (T)', 'tm-ws-tool-terrain'],
+    ['terrain', 'wand', `${t('tmw.tool.terrain')} (T)`, 'tm-ws-tool-terrain'],
     ['eraser', 'eraser', `${t('tmw.tool.eraser')} (E)`, 'tm-ws-tool-eraser'],
     ['rect', 'rect', `${t('tmw.tool.rect')} (U)`, 'tm-ws-tool-rect'],
     ['fill', 'fill', `${t('tmw.tool.fill')} (G)`, 'tm-ws-tool-fill'],
@@ -1484,7 +1839,10 @@ export function TilemapWorkspace({
   const toggleSlicerDrawer = () => {
     setSlicerOpen((v) => {
       const next = !v
-      if (next) setTilePropsOpen(false)
+      if (next) {
+        setTilePropsOpen(false)
+        setAutotileOpen(false)
+      }
       return next
     })
   }
@@ -1492,7 +1850,21 @@ export function TilemapWorkspace({
   const toggleTilePropsPopover = () => {
     setTilePropsOpen((v) => {
       const next = !v
-      if (next) setSlicerOpen(false)
+      if (next) {
+        setSlicerOpen(false)
+        setAutotileOpen(false)
+      }
+      return next
+    })
+  }
+
+  const toggleAutotileDrawer = () => {
+    setAutotileOpen((v) => {
+      const next = !v
+      if (next) {
+        setSlicerOpen(false)
+        setTilePropsOpen(false)
+      }
       return next
     })
   }
@@ -1506,7 +1878,7 @@ export function TilemapWorkspace({
       <div className="tile-ws-library-grid" data-testid="tm-ws-tile-grid">
         {filteredPaletteDefs.map((def, idx) => {
           const active = selectedTileIds.includes(def.id)
-          const hasTerrain = Boolean(def.terrainMask)
+          const hasTerrain = Boolean(def.terrainMask || def.terrainRule)
           const hasAnim = Boolean(def.animation && def.animation.length > 0)
           return (
             <button
@@ -2083,6 +2455,17 @@ export function TilemapWorkspace({
                   ) : null}
                   <button
                     type="button"
+                    className={`mini-button ${autotileOpen ? 'active' : ''}`}
+                    data-testid="tm-ws-open-autotile-btn"
+                    aria-pressed={autotileOpen}
+                    aria-label={t('tmw.autotileBtn')}
+                    title={t('tmw.autotileBtn')}
+                    onClick={toggleAutotileDrawer}
+                  >
+                    <Icon name="wand" />
+                  </button>
+                  <button
+                    type="button"
                     className={`mini-button ${slicerOpen ? 'active' : ''}`}
                     data-testid="tm-ws-open-slicer-btn"
                     aria-pressed={slicerOpen}
@@ -2104,6 +2487,17 @@ export function TilemapWorkspace({
                         ) : null}
                       </span>
                       <div className="tile-ws-btn-row compact tile-ws-head-actions">
+                        <button
+                          type="button"
+                          className={`mini-button ${autotileOpen ? 'active' : ''}`}
+                          data-testid="tm-ws-open-autotile-btn"
+                          aria-pressed={autotileOpen}
+                          title={t('tmw.autotileBtn')}
+                          onClick={toggleAutotileDrawer}
+                        >
+                          <Icon name="wand" />
+                          <span>{t('tmw.autotileBtn')}</span>
+                        </button>
                         <button
                           type="button"
                           className={`mini-button ${slicerOpen ? 'active' : ''}`}
@@ -2196,6 +2590,57 @@ export function TilemapWorkspace({
                           </button>
                         </div>
                         {renderTransformButtons()}
+                        {terrains.length > 0 || nineSlices.length > 0 ? (
+                          <div className="tile-ws-quick-strip" data-testid="tm-ws-terrain-strip">
+                            {terrains.map((tr) => (
+                              <button
+                                key={tr.id}
+                                type="button"
+                                className={`mini-button ${
+                                  activeTool === 'terrain' && resolvedTerrainId === tr.id
+                                    ? 'active'
+                                    : ''
+                                }`}
+                                data-testid={`tm-ws-quick-terrain-${tr.id}`}
+                                title={`${tr.name} (${tr.mode})`}
+                                onClick={() => {
+                                  setActiveTerrainId(tr.id)
+                                  setTerrainSubMode('paint')
+                                  setActiveTool('terrain')
+                                }}
+                              >
+                                <span
+                                  className="tile-ws-terrain-swatch"
+                                  style={{ backgroundColor: tr.color }}
+                                />
+                                <span>{tr.name}</span>
+                              </button>
+                            ))}
+                            {nineSlices.map((ns) => (
+                              <button
+                                key={ns.id}
+                                type="button"
+                                className={`mini-button ${
+                                  activeTool === 'rect' &&
+                                  rectMode === 'nineSlice' &&
+                                  resolvedNineSliceId === ns.id
+                                    ? 'active'
+                                    : ''
+                                }`}
+                                data-testid={`tm-ws-quick-ns-${ns.id}`}
+                                title={ns.name}
+                                onClick={() => {
+                                  setActiveNineSliceId(ns.id)
+                                  setRectMode('nineSlice')
+                                  setActiveTool('rect')
+                                }}
+                              >
+                                <Icon name="rect" />
+                                <span>{ns.name}</span>
+                              </button>
+                            ))}
+                          </div>
+                        ) : null}
                       </div>
 
                       <div
@@ -2390,6 +2835,105 @@ export function TilemapWorkspace({
             </div>
           </div>
 
+          {activeTool === 'terrain' || (activeTool === 'rect' && nineSlices.length > 0) ? (
+            <div className="tile-ws-tool-subbar" data-testid="tm-ws-tool-subbar">
+              {activeTool === 'terrain' ? (
+                <>
+                  {terrains.length > 0 ? (
+                    <select
+                      value={resolvedTerrainId ?? ''}
+                      aria-label={t('tmw.autotile.tabTerrain')}
+                      data-testid="tm-ws-active-terrain-select"
+                      onChange={(e) => setActiveTerrainId(e.target.value)}
+                    >
+                      {terrains.map((tr) => (
+                        <option key={tr.id} value={tr.id}>
+                          {tr.name} ({tr.mode})
+                        </option>
+                      ))}
+                    </select>
+                  ) : null}
+                  <div className="tile-ws-btn-row compact">
+                    {(
+                      [
+                        ['paint', 'tmw.autotile.modePaint'],
+                        ['rect', 'tmw.autotile.modeRect'],
+                        ['fill', 'tmw.autotile.modeFill'],
+                        ['erase', 'tmw.autotile.modeErase'],
+                      ] as const
+                    ).map(([modeId, msgKey]) => (
+                      <button
+                        key={modeId}
+                        type="button"
+                        className={`mini-button ${terrainSubMode === modeId ? 'active' : ''}`}
+                        data-testid={`tm-ws-terrain-mode-${modeId}`}
+                        aria-pressed={terrainSubMode === modeId}
+                        onClick={() => setTerrainSubMode(modeId)}
+                      >
+                        <span>{t(msgKey)}</span>
+                      </button>
+                    ))}
+                  </div>
+                  <label className="tile-ws-subbar-check">
+                    <input
+                      type="checkbox"
+                      checked={connectMapEdges}
+                      data-testid="tm-ws-edge-connect-toggle"
+                      onChange={(e) => setConnectMapEdges(e.target.checked)}
+                    />
+                    <span>{t('tmw.autotile.connectEdges')}</span>
+                  </label>
+                  <button
+                    type="button"
+                    className={`mini-button ${autotileOpen ? 'active' : ''}`}
+                    data-testid="tm-ws-subbar-autotile-btn"
+                    onClick={toggleAutotileDrawer}
+                  >
+                    <Icon name="wand" />
+                    <span>{t('tmw.autotile.openStudio')}</span>
+                  </button>
+                </>
+              ) : (
+                <>
+                  <div className="tile-ws-btn-row compact">
+                    <button
+                      type="button"
+                      className={`mini-button ${rectMode === 'fill' ? 'active' : ''}`}
+                      data-testid="tm-ws-rect-mode-fill"
+                      aria-pressed={rectMode === 'fill'}
+                      onClick={() => setRectMode('fill')}
+                    >
+                      <span>{t('tmw.autotile.rectFillMode')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={`mini-button ${rectMode === 'nineSlice' ? 'active' : ''}`}
+                      data-testid="tm-ws-rect-mode-nineslice"
+                      aria-pressed={rectMode === 'nineSlice'}
+                      onClick={() => setRectMode('nineSlice')}
+                    >
+                      <span>{t('tmw.autotile.rectNineSliceMode')}</span>
+                    </button>
+                  </div>
+                  {rectMode === 'nineSlice' ? (
+                    <select
+                      value={resolvedNineSliceId ?? ''}
+                      aria-label={t('tmw.autotile.tabNineSlice')}
+                      data-testid="tm-ws-active-nineslice-select"
+                      onChange={(e) => setActiveNineSliceId(e.target.value)}
+                    >
+                      {nineSlices.map((ns) => (
+                        <option key={ns.id} value={ns.id}>
+                          {ns.name}
+                        </option>
+                      ))}
+                    </select>
+                  ) : null}
+                </>
+              )}
+            </div>
+          ) : null}
+
           <div
             ref={viewportRef}
             className={`tile-ws-sheet-viewport tool-${activeTool} ${pasteArmed ? 'paste-armed' : ''}`}
@@ -2489,6 +3033,35 @@ export function TilemapWorkspace({
                       >
                         <Icon name="rotate-cw" />
                       </button>
+                      {hasAuthoredTerrain ? (
+                        <>
+                          <button
+                            type="button"
+                            className="mini-button"
+                            data-testid="tm-ws-sel-autotile-btn"
+                            onClick={commitSelectionAutotileReapply}
+                          >
+                            <Icon name="wand" />
+                            <span>{t('tmw.autotile.reapplyBtn')}</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="mini-button"
+                            data-testid="tm-ws-sel-lock-btn"
+                            onClick={() => commitSelectionManualLock(true)}
+                          >
+                            <span>{t('tmw.autotile.lockBtn')}</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="mini-button"
+                            data-testid="tm-ws-sel-unlock-btn"
+                            onClick={() => commitSelectionManualLock(false)}
+                          >
+                            <span>{t('tmw.autotile.unlockBtn')}</span>
+                          </button>
+                        </>
+                      ) : null}
                       <button
                         type="button"
                         className="mini-button"
@@ -2584,6 +3157,16 @@ export function TilemapWorkspace({
                   </button>
                 </>
               ) : null}
+              <button
+                type="button"
+                className={`mini-button ${autotileOpen ? 'active' : ''}`}
+                data-testid="tm-ws-open-autotile-btn"
+                aria-pressed={autotileOpen}
+                aria-label={t('tmw.autotileBtn')}
+                onClick={toggleAutotileDrawer}
+              >
+                <Icon name="wand" />
+              </button>
               <button
                 type="button"
                 className={`mini-button ${slicerOpen ? 'active' : ''}`}
@@ -2727,7 +3310,7 @@ export function TilemapWorkspace({
         </div>
       ) : null}
 
-      {/* CONTEXTUAL OVERLAYS: Tile Properties Inspector & Spritesheet Slicer */}
+      {/* CONTEXTUAL OVERLAYS: Tile Properties Inspector, Autotile Studio & Spritesheet Slicer */}
       <TilePropertiesPopover
         open={tilePropsOpen}
         documentModel={displayDoc}
@@ -2737,7 +3320,38 @@ export function TilemapWorkspace({
         onSelectTileIds={setSelectedTileIds}
         onCommitDocument={onCommitDocument}
         onNotify={onNotify}
+        onOpenAutotileDrawer={() => {
+          setTilePropsOpen(false)
+          setSlicerOpen(false)
+          setAutotileOpen(true)
+        }}
         onClose={() => setTilePropsOpen(false)}
+      />
+
+      <AutotileDrawer
+        open={autotileOpen}
+        documentModel={displayDoc}
+        resolvedTileset={resolvedTileset}
+        displayDefs={paletteDefs}
+        selectedTileIds={selectedTileIds}
+        activeTerrainId={resolvedTerrainId}
+        activeNineSliceId={resolvedNineSliceId}
+        onSelectTerrainId={setActiveTerrainId}
+        onSelectNineSliceId={setActiveNineSliceId}
+        onSelectTileIds={setSelectedTileIds}
+        onPaintWithTerrain={(tid) => {
+          setActiveTerrainId(tid)
+          setTerrainSubMode('paint')
+          setActiveTool('terrain')
+        }}
+        onPaintWithNineSlice={(nid) => {
+          setActiveNineSliceId(nid)
+          setRectMode('nineSlice')
+          setActiveTool('rect')
+        }}
+        onCommitDocument={onCommitDocument}
+        onNotify={onNotify}
+        onClose={() => setAutotileOpen(false)}
       />
 
       <TilesetSlicerDrawer

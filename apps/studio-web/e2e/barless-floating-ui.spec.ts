@@ -41,7 +41,6 @@ test.describe('Design Milestone: Barless Floating Interface', () => {
           toolbox: readBoxChrome('.toolbox'),
           contextRail: readBoxChrome('.context-rail'),
           statusbar: readBoxChrome('.statusbar'),
-          selectionBar: readBoxChrome('.selection-options-bar'),
         },
         controls: {
           settingsBtn: readBoxChrome('.settings-cluster .icon-button:not(.active)'),
@@ -53,8 +52,9 @@ test.describe('Design Milestone: Barless Floating Interface', () => {
           quickEyedropper: readBoxChrome('.quick-eyedropper'),
           zoomBtn: readBoxChrome('[data-testid="status-zoom-btn"]'),
           sizeBtn: readBoxChrome('[data-testid="status-size"]'),
-          selBtn: readBoxChrome('.selection-options-bar .sel-opt-btn:not(.active)'),
-          selActive: readBoxChrome('.selection-options-bar .sel-opt-btn.active'),
+          selectionPanel: readBoxChrome('[data-testid="selection-options-panel"]'),
+          selBtn: readBoxChrome('[data-testid="selection-options-panel"] .sel-opt-btn:not(.active)'),
+          selActive: readBoxChrome('[data-testid="selection-options-panel"] .sel-opt-btn.active'),
           layersPanel: readBoxChrome('[data-testid="layers-panel"]'),
           palettePanel: readBoxChrome('[data-testid="palette-panel"]'),
         },
@@ -65,7 +65,7 @@ test.describe('Design Milestone: Barless Floating Interface', () => {
           community: readRect('[data-testid="community-bridge"]'),
           sliderRail: readRect('[data-testid="slider-rail"]'),
           contextRail: readRect('[data-testid="contextual-menu"]'),
-          selectionBar: readRect('[data-testid="selection-options-panel"]'),
+          selectionPanel: readRect('[data-testid="selection-options-panel"]'),
           bottomDock: readRect('.bottom-dock'),
           statusbar: readRect('.statusbar'),
         },
@@ -84,7 +84,7 @@ test.describe('Design Milestone: Barless Floating Interface', () => {
       expect(style!.boxShadow, `${name} boxShadow`).toBe('none')
     }
 
-    // 2. Individual floating buttons retain visible surface, border, and non-color active indicator
+    // 2. Individual floating buttons and floating tool panels retain visible surface, border, and non-color active indicator
     for (const [name, style] of Object.entries(barMetrics.controls)) {
       expect(style, `${name} should exist`).not.toBeNull()
       expect(style!.backgroundColor, `${name} should have visible fill`).not.toBe('rgba(0, 0, 0, 0)')
@@ -101,7 +101,9 @@ test.describe('Design Milestone: Barless Floating Interface', () => {
     expect(rects.toolbox!.right).toBeLessThanOrEqual(rects.community!.left)
     expect(rects.sliderRail!.top).toBeGreaterThanOrEqual(rects.settings!.bottom)
     expect(rects.contextRail!.top).toBeGreaterThanOrEqual(rects.toolbox!.bottom)
-    expect(rects.selectionBar!.bottom).toBeLessThanOrEqual(rects.bottomDock!.top + 1)
+    expect(rects.selectionPanel!.left).toBeGreaterThanOrEqual(rects.sliderRail!.right)
+    expect(rects.selectionPanel!.top).toBeGreaterThanOrEqual(rects.settings!.bottom)
+    expect(rects.selectionPanel!.bottom).toBeLessThanOrEqual(rects.bottomDock!.top + 1)
     expect(rects.bottomDock!.bottom).toBeLessThanOrEqual(rects.statusbar!.top + 1)
 
     // 4. Keyboard shortcuts (B -> Brush, Tab -> No-UI toggle) & focus-visible outline work on floating controls
@@ -155,9 +157,11 @@ test.describe('Design Milestone: Barless Floating Interface', () => {
 
       const layout = await page.evaluate(() => {
         const doc = document.documentElement
-        const buttons = Array.from(document.querySelectorAll<HTMLElement>('.selection-options-bar .sel-opt-btn'))
+        const buttons = Array.from(
+          document.querySelectorAll<HTMLElement>('[data-testid="selection-options-panel"] .sel-opt-btn'),
+        )
         const icons = Array.from(
-          document.querySelectorAll<HTMLElement>('.selection-options-bar .sel-opt-btn .icon'),
+          document.querySelectorAll<HTMLElement>('[data-testid="selection-options-panel"] .sel-opt-btn .icon'),
         ).map((ic) => {
           const r = ic.getBoundingClientRect()
           return { w: r.width, h: r.height }
@@ -211,7 +215,7 @@ test.describe('Design Milestone: Barless Floating Interface', () => {
         }
         const touchControls = Array.from(
           document.querySelectorAll<HTMLElement>(
-            '[data-testid="mobile-topbar"] button, [data-testid="mobile-toolstrip"] button, [data-testid="mobile-bottom-dock"] button, .selection-options-bar .sel-opt-btn',
+            '[data-testid="mobile-topbar"] button, [data-testid="mobile-toolstrip"] button, [data-testid="mobile-bottom-dock"] button, [data-testid="selection-options-panel"] .sel-opt-btn',
           ),
         ).map((btn) => {
           const r = btn.getBoundingClientRect()

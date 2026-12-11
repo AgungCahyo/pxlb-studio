@@ -246,6 +246,8 @@ export interface ContextActionRailProps {
   readonly lightingToolOptions?: LightingToolOptions
   readonly onUpdateLightingToolOptions?: Dispatch<SetStateAction<LightingToolOptions>>
   readonly onOpenEffectsPanel?: () => void
+  readonly selectionPanelOpen?: boolean
+  readonly onToggleSelectionPanel?: () => void
   readonly layout?: 'rail' | 'sheet' | undefined
 }
 
@@ -309,6 +311,8 @@ export function ContextActionRail({
   lightingToolOptions,
   onUpdateLightingToolOptions,
   onOpenEffectsPanel,
+  selectionPanelOpen = false,
+  onToggleSelectionPanel,
   layout = 'rail',
 }: ContextActionRailProps) {
   const t = useStudioText()
@@ -1029,6 +1033,19 @@ export function ContextActionRail({
           role="group"
           aria-label={t('selectionBar.quickActions')}
         >
+          {onToggleSelectionPanel ? (
+            <button
+              type="button"
+              className={`context-btn ${selectionPanelOpen ? 'active' : ''}`}
+              data-testid="sel-panel-toggle"
+              aria-pressed={selectionPanelOpen}
+              title={t('selectionPanel.toggleAria')}
+              aria-label={t('selectionPanel.toggleAria')}
+              onClick={onToggleSelectionPanel}
+            >
+              <Icon name="sliders" />
+            </button>
+          ) : null}
           <button
             type="button"
             className="context-btn"

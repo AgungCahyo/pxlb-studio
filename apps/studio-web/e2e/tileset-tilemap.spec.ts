@@ -407,7 +407,7 @@ test.describe('Unified Tileset & Tilemap compact workspace', () => {
     expect(errors).toEqual([])
   })
 
-  test('phase 3 terrain 4-edge rules, second-terrain refusal, and animated tile playback clock in unified workspace', async ({
+  test('3x3 autotiling multi-terrain studio, erase neighbor update, 9-slice rect, and animated tile playback', async ({
     page,
   }) => {
     const errors: string[] = []
@@ -426,7 +426,22 @@ test.describe('Unified Tileset & Tilemap compact workspace', () => {
     })
     await expect(page.getByTestId('tm-ws-tile-grid').locator('.tile-ws-thumb-card')).toHaveCount(4)
 
-    // Open contextual Tile Properties Inspector
+    // Verify Autotile Studio drawer opens cleanly and allows creating multiple terrains + 9-slice
+    await page.getByTestId('tm-ws-open-autotile-btn').click()
+    await expect(page.getByTestId('tm-ws-autotile-panel')).toBeVisible()
+    await page.getByTestId('tm-ws-new-terrain-name').fill('Lava')
+    await page.getByTestId('tm-ws-add-terrain-btn').click()
+    await expect(page.getByTestId('tm-ws-terrain-list').locator('.tile-ws-terrain-item')).toHaveCount(1)
+
+    // Switch to 9-Slice tab, create template, assign TL corner tile 0 (red), then draw a 9-slice rect
+    await page.getByTestId('tm-ws-autotile-tab-nineslice').click()
+    await page.getByTestId('tm-ws-new-nineslice-name').fill('Panel')
+    await page.getByTestId('tm-ws-add-nineslice-btn').click()
+    await page.getByTestId('tm-ws-ns-slot-0').click()
+    await page.getByTestId('tm-ws-nineslice-tile-0').click()
+    await page.getByTestId('tm-ws-autotile-close').click()
+
+    // Configure 'Grass' peering rules in Tile Properties Popover (multi-terrain now supported!)
     await page.getByTestId('tm-ws-tile-0').click()
     await page.getByTestId('tm-ws-edit-tile-btn').click()
     await expect(page.getByTestId('tm-ws-tile-props-panel')).toBeVisible()
@@ -436,19 +451,12 @@ test.describe('Unified Tileset & Tilemap compact workspace', () => {
     await page.getByTestId('ts-ws-terrain-name').fill('Grass')
     await page.getByTestId('ts-ws-save-props-btn').click()
 
-    // Tile 1: East connection (Green) under 'Grass'
+    // Tile 1: East connection (Green) under 'Grass' (cycles null -> active terrain Grass)
     await page.getByTestId('tm-ws-tile-1').click()
     await page.getByTestId('ts-ws-terrain-enable').check()
-    // Trying a second terrain name 'Lava' is refused explicitly in UI
-    await page.getByTestId('ts-ws-terrain-name').fill('Lava')
+    await page.getByTestId('ts-ws-terrain-name').fill('Grass')
     await page.getByTestId('ts-ws-terrain-e').click()
     await page.getByTestId('ts-ws-save-props-btn').click()
-    await expect(page.getByTestId('ts-ws-terrain-error')).toBeVisible()
-
-    // Fix back to 'Grass' and save East tile
-    await page.getByTestId('ts-ws-terrain-name').fill('Grass')
-    await page.getByTestId('ts-ws-save-props-btn').click()
-    await expect(page.getByTestId('ts-ws-terrain-error')).toBeHidden()
 
     // Tile 2: West connection (Blue) under 'Grass', plus 2-frame animation (Blue 40ms -> Amber 400ms)
     await page.getByTestId('tm-ws-tile-2').click()
@@ -470,8 +478,15 @@ test.describe('Unified Tileset & Tilemap compact workspace', () => {
     await page.getByTestId('tm-ws-tile-props-close').click()
     await page.getByTestId('tm-ws-fit').click()
 
-    // Paint with Terrain Brush at (2,2) -> isolated red (r > 200)
+    // Activate Terrain tool, pick 'Grass' in the contextual subbar, and paint (2,2) -> isolated red (r > 200)
     await page.getByTestId('tm-ws-tool-terrain').click()
+    await expect(page.getByTestId('tm-ws-tool-subbar')).toBeVisible()
+    const grassOpt = await page
+      .getByTestId('tm-ws-active-terrain-select')
+      .locator('option', { hasText: 'Grass' })
+      .getAttribute('value')
+    await page.getByTestId('tm-ws-active-terrain-select').selectOption(grassOpt!)
+
     const c22 = await cellClientPoint(page, 2, 2)
     await page.mouse.click(c22.x, c22.y)
     await expect.poll(async () => (await readCanvasCenterRgb(page, 2, 2))[0]).toBeGreaterThan(200)
@@ -480,6 +495,14 @@ test.describe('Unified Tileset & Tilemap compact workspace', () => {
     const c32 = await cellClientPoint(page, 3, 2)
     await page.mouse.click(c32.x, c32.y)
     await expect.poll(async () => (await readCanvasCenterRgb(page, 2, 2))[1]).toBeGreaterThan(160)
+    await expect.poll(async () => (await readCanvasCenterRgb(page, 3, 2))[2]).toBeGreaterThan(200)
+
+    // Erase (3,2) with Terrain Erase mode -> (2,2) automatically reverts back to isolated Red (r > 200), then undo to restore
+    await page.getByTestId('tm-ws-terrain-mode-erase').click()
+    await page.mouse.click(c32.x, c32.y)
+    await expect.poll(async () => (await readCanvasCenterRgb(page, 2, 2))[0]).toBeGreaterThan(200)
+    await page.getByTestId('tm-ws-terrain-mode-paint').click()
+    await page.mouse.click(c32.x, c32.y)
     await expect.poll(async () => (await readCanvasCenterRgb(page, 3, 2))[2]).toBeGreaterThan(200)
 
     // Toggle animated tiles clock -> (3,2) advances from Blue (tile 2) to Amber (tile 3, r > 210, g > 130)

@@ -5,6 +5,7 @@ import {
   type GridConfig,
   type ProjectDocument,
   type TilemapCell,
+  type TilemapCellPlacement,
   type TilemapProjectData,
 } from '@pxlb/document'
 import { computeBackingStoreSize } from '../render'
@@ -22,6 +23,8 @@ export interface TilemapViewportDrawOptions {
   readonly checkerLight: boolean
   readonly hoverCell: { readonly col: number; readonly row: number } | null
   readonly previewStamp: TilemapCell | null
+  readonly previewPlacements?: readonly TilemapCellPlacement[] | null
+  readonly highlightManualOverrides?: boolean
   readonly rectPreview: TilemapSelectionRect | null
   readonly selection: TilemapSelectionRect | null
   readonly moveGhost: {
@@ -145,10 +148,59 @@ export function drawTilemapViewport(
           const drawW = Math.min(cellW, stamp.canvas.width * zoom)
           const drawH = Math.min(cellH, stamp.canvas.height * zoom)
           ctx.drawImage(stamp.canvas, dx, dy, drawW, drawH)
+          if (
+            options.highlightManualOverrides &&
+            layer.id === tilemap.activeLayerId &&
+            cell.manualOverride
+          ) {
+            ctx.fillStyle = '#f59e0b'
+            ctx.fillRect(dx + cellW - 5, dy + 1, 4, 4)
+          }
         }
       }
       ctx.restore()
     }
+  }
+
+  // Live autotile / 9-slice / neighbor update placements preview
+  if (options.previewPlacements && options.previewPlacements.length > 0) {
+    ctx.save()
+    ctx.imageSmoothingEnabled = false
+    for (const p of options.previewPlacements) {
+      if (p.col < 0 || p.row < 0 || p.col >= tilemap.columns || p.row >= tilemap.rows) continue
+      const px = panX + p.col * cellW
+      const py = panY + p.row * cellH
+      if (p.cell === null) {
+        ctx.fillStyle = 'rgba(239, 68, 68, 0.28)'
+        ctx.fillRect(px, py, cellW, cellH)
+        ctx.strokeStyle = 'rgba(239, 68, 68, 0.85)'
+        ctx.lineWidth = 1.5
+        ctx.strokeRect(px + 0.5, py + 0.5, Math.max(1, cellW - 1), Math.max(1, cellH - 1))
+        continue
+      }
+      const stamp = resolveTileCanvas(
+        doc,
+        p.cell.tilesetId,
+        p.cell.tileId,
+        p.cell.flipX,
+        p.cell.flipY,
+        p.cell.rotation,
+      )
+      if (!stamp) continue
+      ctx.globalAlpha = 0.72
+      ctx.drawImage(
+        stamp.canvas,
+        px,
+        py,
+        Math.min(cellW, stamp.canvas.width * zoom),
+        Math.min(cellH, stamp.canvas.height * zoom),
+      )
+      ctx.globalAlpha = 1
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.75)'
+      ctx.lineWidth = 1
+      ctx.strokeRect(px + 0.5, py + 0.5, Math.max(1, cellW - 1), Math.max(1, cellH - 1))
+    }
+    ctx.restore()
   }
 
   // Move / Paste ghost preview

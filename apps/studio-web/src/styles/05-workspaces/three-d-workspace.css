@@ -38,17 +38,6 @@
   pointer-events: auto;
 }
 
-.workspace.workspace-desktop.view-3d .selection-options-bar {
-  left: calc(
-    var(--px3d-left-rail) + var(--px3d-canvases-w) + 8px +
-    (100% - var(--px3d-left-rail) - var(--px3d-canvases-w) - var(--px3d-right-rail) - var(--px3d-preview-w) - 16px) / 2
-  );
-  bottom: 98px;
-  max-width: calc(
-    100% - var(--px3d-left-rail) - var(--px3d-canvases-w) - var(--px3d-right-rail) - var(--px3d-preview-w) - 24px
-  );
-}
-
 .three-preview-pane {
   position: absolute;
   top: 54px;
@@ -730,17 +719,6 @@
     bottom: 10px;
     width: auto;
     height: auto;
-  }
-
-  .workspace.workspace-desktop.view-3d .selection-options-bar {
-    left: calc(
-      var(--px3d-left-rail) + var(--px3d-canvases-w) + 8px +
-      (100% - var(--px3d-left-rail) - var(--px3d-canvases-w) - var(--px3d-right-rail) - 8px) / 2
-    );
-    bottom: calc(var(--px3d-tablet-preview-h) + 98px);
-    max-width: calc(
-      100% - var(--px3d-left-rail) - var(--px3d-canvases-w) - var(--px3d-right-rail) - 16px
-    );
   }
 }
 

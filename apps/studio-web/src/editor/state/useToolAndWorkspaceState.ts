@@ -546,6 +546,7 @@ export function useToolAndWorkspaceState() {
   const [projectPropsOpen, setProjectPropsOpen] = useState(false)
   const [tilesetOpen, setTilesetOpen] = useState(false)
   const [handyJoystickOpen, setHandyJoystickOpen] = useState(false)
+  const [selectionPanelOpen, setSelectionPanelOpen] = useState(false)
 
   const [postProcessing, setPostProcessing, postProcessingRef] =
     useSyncedState<PostProcessEffect[]>([])
@@ -857,6 +858,9 @@ export function useToolAndWorkspaceState() {
         }
         return nextTool
       })
+      if (nextTool === 'selection') {
+        setSelectionPanelOpen(true)
+      }
       notify(TOOL_LABELS[nextTool])
     },
     [notify, setTool],
@@ -1052,6 +1056,8 @@ export function useToolAndWorkspaceState() {
     setTilesetOpen,
     handyJoystickOpen,
     setHandyJoystickOpen,
+    selectionPanelOpen,
+    setSelectionPanelOpen,
     postProcessing,
     setPostProcessing,
     postProcessingRef,

@@ -251,6 +251,20 @@ export default function App() {
     top: 100,
     bottom: 58,
   })
+  const handleChangeMobileActiveTab = useCallback(
+    (nextTab: MobileSheetTab | null) => {
+      setMobileActiveTab(nextTab)
+      if (nextTab !== null) {
+        ws.setSelectionPanelOpen(false)
+      }
+    },
+    [ws.setSelectionPanelOpen],
+  )
+  useEffect(() => {
+    if (workspaceMode.isMobileWorkspace && ws.tool === 'selection' && ws.selectionPanelOpen) {
+      setMobileActiveTab(null)
+    }
+  }, [workspaceMode.isMobileWorkspace, ws.tool, ws.selectionPanelOpen])
 
   const [locationKey, setLocationKey] = useState(() =>
     typeof window === 'undefined' ? '/' : `${window.location.pathname}${window.location.search}`,
@@ -3106,6 +3120,14 @@ export default function App() {
     lightingToolOptions: ws.lightingToolOptions,
     onUpdateLightingToolOptions: ws.setLightingToolOptions,
     onOpenEffectsPanel: () => ws.openAdditionalTool('post-processing'),
+    selectionPanelOpen: ws.selectionPanelOpen,
+    onToggleSelectionPanel: () => {
+      const nextOpen = !ws.selectionPanelOpen
+      ws.setSelectionPanelOpen(nextOpen)
+      if (nextOpen) {
+        setMobileActiveTab(null)
+      }
+    },
   }
 
   const sharedPaletteProps = {
@@ -3970,8 +3992,9 @@ export default function App() {
           <ContextActionRail {...sharedContextRailProps} />
         ) : null}
 
-        {!isTilesetOrTilemapView && ws.tool === 'selection' ? (
+        {!isTilesetOrTilemapView ? (
           <SelectionOptionsBar
+            open={ws.tool === 'selection' && ws.selectionPanelOpen}
             selectionType={ws.selectionType}
             selectionMode={ws.selectionMode}
             wandOptions={ws.wandOptions}
@@ -4026,6 +4049,7 @@ export default function App() {
               ws.setSelection(null)
               ws.notify(translate(uiLocale, 'msg.selectionCleared'))
             }}
+            onClose={() => ws.setSelectionPanelOpen(false)}
           />
         ) : null}
 
@@ -4203,7 +4227,7 @@ export default function App() {
           <MobileContextualDock
             containerRef={mobileBottomRegionRef}
             activeTab={mobileActiveTab}
-            onChangeTab={setMobileActiveTab}
+            onChangeTab={handleChangeMobileActiveTab}
             zoom={ws.zoom}
             canvasRotation={ws.canvasRotation}
             previewOpen={mobilePreviewOpen}

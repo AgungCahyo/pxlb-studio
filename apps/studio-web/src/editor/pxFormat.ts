@@ -1345,6 +1345,8 @@ export function encodePxBinary(doc: ProjectDocument): Uint8Array {
         ts.sourceAssetId !== undefined ||
         ts.slicing !== undefined ||
         ts.definitions !== undefined ||
+        ts.terrains !== undefined ||
+        ts.nineSlices !== undefined ||
         ts.transparentColor !== undefined,
     )
     .map((ts) => ({
@@ -1352,6 +1354,8 @@ export function encodePxBinary(doc: ProjectDocument): Uint8Array {
       ...(ts.sourceAssetId !== undefined ? { sourceAssetId: ts.sourceAssetId } : {}),
       ...(ts.slicing !== undefined ? { slicing: ts.slicing } : {}),
       ...(ts.definitions !== undefined ? { definitions: ts.definitions } : {}),
+      ...(ts.terrains !== undefined ? { terrains: ts.terrains } : {}),
+      ...(ts.nineSlices !== undefined ? { nineSlices: ts.nineSlices } : {}),
       ...(ts.transparentColor !== undefined ? { transparentColor: ts.transparentColor } : {}),
     }))
   const hasSources = doc.tilesetSources !== undefined && Object.keys(doc.tilesetSources).length > 0
@@ -1854,6 +1858,8 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
         sourceAssetId?: Id
         slicing?: TilesetSlicingRule
         definitions?: readonly TilesetTileDefinition[]
+        terrains?: TilesetAsset['terrains']
+        nineSlices?: TilesetAsset['nineSlices']
         transparentColor?: string | null
       }>
     | undefined
@@ -2032,6 +2038,8 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
                   sourceAssetId?: Id
                   slicing?: TilesetSlicingRule
                   definitions?: readonly TilesetTileDefinition[]
+                  terrains?: TilesetAsset['terrains']
+                  nineSlices?: TilesetAsset['nineSlices']
                   transparentColor?: string | null
                 }>
                 tilemap?: TilemapProjectData
@@ -2352,6 +2360,8 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
         ...(meta.sourceAssetId !== undefined ? { sourceAssetId: meta.sourceAssetId } : {}),
         ...(meta.slicing !== undefined ? { slicing: meta.slicing } : {}),
         ...(meta.definitions !== undefined ? { definitions: meta.definitions } : {}),
+        ...(meta.terrains !== undefined ? { terrains: meta.terrains } : {}),
+        ...(meta.nineSlices !== undefined ? { nineSlices: meta.nineSlices } : {}),
         ...(meta.transparentColor !== undefined ? { transparentColor: meta.transparentColor } : {}),
       }
     }

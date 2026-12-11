@@ -7,6 +7,7 @@ export interface PanelRect {
 
 export interface PanelPlacementOptions {
   readonly avoidRightHalfAnchor?: boolean
+  readonly preferLeftLane?: boolean
   readonly leftLaneStart?: number
 }
 
@@ -25,10 +26,11 @@ export function placeFloatingPanel(
   const maxTop = Math.max(margin, viewport.height - margin - height)
   const offset = Math.max(0, cascade) * 28
   const dockLeftLane =
-    Boolean(options?.avoidRightHalfAnchor) &&
-    anchor !== null &&
-    viewport.width >= 900 &&
-    anchor.left > viewport.width * 0.55
+    (Boolean(options?.preferLeftLane) && viewport.width >= 621) ||
+    (Boolean(options?.avoidRightHalfAnchor) &&
+      anchor !== null &&
+      viewport.width >= 900 &&
+      anchor.left > viewport.width * 0.55)
   let left = dockLeftLane
     ? (options?.leftLaneStart ?? 60) + offset
     : (anchor ? anchor.left : margin) + offset

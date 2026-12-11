@@ -4,20 +4,19 @@ import type {
   ProjectDocument,
   TileAnimationFrameRef,
   TileCollisionSpec,
+  TileTerrainRule,
   TilesetAsset,
+  TilesetTerrainSet,
   TilesetTileDefinition,
 } from '@pxlb/document'
 import { Icon } from '../../icons'
 import { useStudioText } from '../../localeContext'
 import {
-  TERRAIN_BIT_E,
-  TERRAIN_BIT_N,
-  TERRAIN_BIT_S,
-  TERRAIN_BIT_W,
-  formatTerrainMask,
-  getTilesetTerrainName,
-  parseTerrainMask,
-  validateSingleTerrainAssignment,
+  DEFAULT_TERRAIN_COLORS,
+  createTerrainInTileset,
+  resolveDefinitionTerrainRule,
+  resolveTilesetTerrains,
+  setTileTerrainRuleInTileset,
 } from '../../tilemap/terrainRules'
 import {
   deleteTileDefinitionInDocument,
@@ -27,6 +26,22 @@ import {
 } from '../../tilemap/tilemapEngine'
 import { NumericInput } from '../../input/NumericInput'
 import { TileThumbCanvas } from './TileThumbCanvas'
+
+const POPOVER_PEERING_SLOTS: ReadonlyArray<{
+  readonly label: string
+  readonly peeringIndex: number | null
+  readonly testId: string
+}> = [
+  { label: 'NW', peeringIndex: 7, testId: 'ts-ws-terrain-nw' },
+  { label: 'N', peeringIndex: 0, testId: 'ts-ws-terrain-n' },
+  { label: 'NE', peeringIndex: 1, testId: 'ts-ws-terrain-ne' },
+  { label: 'W', peeringIndex: 6, testId: 'ts-ws-terrain-w' },
+  { label: '·', peeringIndex: null, testId: 'ts-ws-terrain-center' },
+  { label: 'E', peeringIndex: 2, testId: 'ts-ws-terrain-e' },
+  { label: 'SW', peeringIndex: 5, testId: 'ts-ws-terrain-sw' },
+  { label: 'S', peeringIndex: 4, testId: 'ts-ws-terrain-s' },
+  { label: 'SE', peeringIndex: 3, testId: 'ts-ws-terrain-se' },
+]
 
 function serializeCustomDataText(
   data: Readonly<Record<string, string | number | boolean>> | undefined,
@@ -64,6 +79,7 @@ export interface TilePropertiesPopoverProps {
   readonly onSelectTileIds: (ids: readonly Id[]) => void
   readonly onCommitDocument: (nextDoc: ProjectDocument, label: string) => void
   readonly onNotify: (msg: string) => void
+  readonly onOpenAutotileDrawer?: () => void
   readonly onClose: () => void
 }
 
@@ -76,6 +92,7 @@ export function TilePropertiesPopover({
   onSelectTileIds,
   onCommitDocument,
   onNotify,
+  onOpenAutotileDrawer,
   onClose,
 }: TilePropertiesPopoverProps) {
   const t = useStudioText()
@@ -84,10 +101,30 @@ export function TilePropertiesPopover({
   const [tagsDraft, setTagsDraft] = useState('')
   const [customPropsDraft, setCustomPropsDraft] = useState('')
   const [terrainEnabledDraft, setTerrainEnabledDraft] = useState(false)
+  const [terrainIdDraft, setTerrainIdDraft] = useState<Id | '__new__'>('__new__')
   const [terrainNameDraft, setTerrainNameDraft] = useState('Terrain')
-  const [terrainBitsDraft, setTerrainBitsDraft] = useState(0)
-  const [terrainError, setTerrainError] = useState<string | null>(null)
+  const [peeringDraft, setPeeringDraft] = useState<(Id | null)[]>([
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+  ])
+  const [weightDraft, setWeightDraft] = useState(1)
   const [animFramesDraft, setAnimFramesDraft] = useState<TileAnimationFrameRef[]>([])
+
+  const terrains = useMemo<TilesetTerrainSet[]>(
+    () => resolveTilesetTerrains(resolvedTileset),
+    [resolvedTileset],
+  )
+  const terrainColorById = useMemo(() => {
+    const map = new Map<Id, string>()
+    terrains.forEach((tr) => map.set(tr.id, tr.color))
+    return map
+  }, [terrains])
 
   const primarySelectedTile = useMemo(() => {
     if (selectedTileIds.length !== 1) return null
@@ -98,15 +135,17 @@ export function TilePropertiesPopover({
     selectedTileIds.length === 1 ? displayDefs.findIndex((d) => d.id === selectedTileIds[0]) : -1
 
   useEffect(() => {
-    setTerrainError(null)
     if (!primarySelectedTile) {
       setTileNameDraft('')
       setCollisionShapeDraft('none')
       setTagsDraft('')
       setCustomPropsDraft('')
       setTerrainEnabledDraft(false)
-      setTerrainNameDraft(getTilesetTerrainName(resolvedTileset) ?? 'Terrain')
-      setTerrainBitsDraft(0)
+      const fallbackTerrain = terrains[0]
+      setTerrainIdDraft(fallbackTerrain?.id ?? '__new__')
+      setTerrainNameDraft(fallbackTerrain?.name ?? 'Terrain')
+      setPeeringDraft([null, null, null, null, null, null, null, null])
+      setWeightDraft(1)
       setAnimFramesDraft([])
       return
     }
@@ -118,38 +157,39 @@ export function TilePropertiesPopover({
     }
     setTagsDraft((primarySelectedTile.collision?.tags ?? []).join(', '))
     setCustomPropsDraft(serializeCustomDataText(primarySelectedTile.customData))
-    const parsedTerrain = parseTerrainMask(primarySelectedTile.terrainMask)
-    setTerrainEnabledDraft(parsedTerrain !== null)
-    setTerrainNameDraft(parsedTerrain?.terrainName ?? getTilesetTerrainName(resolvedTileset) ?? 'Terrain')
-    setTerrainBitsDraft(parsedTerrain?.bits ?? 0)
+    const resolvedRule = resolveDefinitionTerrainRule(primarySelectedTile, terrains)
+    if (resolvedRule) {
+      const matched = terrains.find((tr) => tr.id === resolvedRule.terrainId)
+      setTerrainEnabledDraft(true)
+      setTerrainIdDraft(matched?.id ?? '__new__')
+      setTerrainNameDraft(matched?.name ?? 'Terrain')
+      setPeeringDraft([...resolvedRule.peering])
+      setWeightDraft(resolvedRule.weight ?? 1)
+    } else {
+      setTerrainEnabledDraft(false)
+      const fallbackTerrain = terrains[0]
+      setTerrainIdDraft(fallbackTerrain?.id ?? '__new__')
+      setTerrainNameDraft(fallbackTerrain?.name ?? 'Terrain')
+      setPeeringDraft([null, null, null, null, null, null, null, null])
+      setWeightDraft(1)
+    }
     setAnimFramesDraft(
       (primarySelectedTile.animation ?? []).map((f) => ({
         tileId: f.tileId,
         durationMs: f.durationMs,
       })),
     )
-  }, [primarySelectedTile, resolvedTileset])
+  }, [primarySelectedTile, terrains])
 
   if (!open) return null
 
+  const activeTerrainObj =
+    terrainIdDraft !== '__new__'
+      ? terrains.find((tr) => tr.id === terrainIdDraft) ?? null
+      : null
+
   const handleSaveTileProperties = () => {
     if (!resolvedTileset || selectedTileIds.length === 0) return
-    setTerrainError(null)
-    let resolvedTerrainMask: string | undefined = undefined
-    if (terrainEnabledDraft) {
-      const check = validateSingleTerrainAssignment(
-        resolvedTileset,
-        selectedTileIds,
-        terrainNameDraft,
-      )
-      if (!check.ok) {
-        setTerrainError(
-          `Only one terrain per tileset is supported (existing: "${check.existingTerrainName}").`,
-        )
-        return
-      }
-      resolvedTerrainMask = formatTerrainMask(terrainBitsDraft, check.terrainName)
-    }
 
     const parsedTags = tagsDraft
       .split(',')
@@ -166,19 +206,67 @@ export function TilePropertiesPopover({
     const parsedCustom = parseCustomDataText(customPropsDraft)
 
     let nextDoc = documentModel
+    let targetTerrainId: Id | null = null
+
+    if (terrainEnabledDraft) {
+      const cleanName = terrainNameDraft.trim() || 'Terrain'
+      const matchedByName = resolveTilesetTerrains(nextDoc.tilesets?.[resolvedTileset.id]).find(
+        (tr) => tr.name.toLowerCase() === cleanName.toLowerCase(),
+      )
+      if (matchedByName) {
+        targetTerrainId = matchedByName.id
+      } else {
+        const created = createTerrainInTileset(nextDoc, resolvedTileset.id, {
+          name: cleanName,
+          color: DEFAULT_TERRAIN_COLORS[terrains.length % DEFAULT_TERRAIN_COLORS.length],
+          mode: 'blob47',
+        })
+        nextDoc = created.document
+        targetTerrainId = created.terrain?.id ?? null
+      }
+    }
+
     for (const tileId of selectedTileIds) {
       nextDoc = updateTileDefinitionInTileset(nextDoc, resolvedTileset.id, tileId, {
         ...(selectedTileIds.length === 1 ? { name: tileNameDraft } : {}),
         collision,
         ...(selectedTileIds.length === 1 ? { customData: parsedCustom } : {}),
-        terrainMask: resolvedTerrainMask,
         ...(selectedTileIds.length === 1
           ? { animation: animFramesDraft.length > 0 ? animFramesDraft : undefined }
           : {}),
       })
+
+      if (terrainEnabledDraft && targetTerrainId) {
+        const mappedPeering = peeringDraft.map((slotId) =>
+          slotId === '__self__' ? targetTerrainId : slotId,
+        )
+        const rule: TileTerrainRule = {
+          terrainId: targetTerrainId,
+          peering: mappedPeering,
+          weight: Math.max(0.1, Math.min(100, weightDraft)),
+        }
+        nextDoc = setTileTerrainRuleInTileset(nextDoc, resolvedTileset.id, tileId, rule)
+      } else {
+        nextDoc = setTileTerrainRuleInTileset(nextDoc, resolvedTileset.id, tileId, null)
+      }
     }
     onCommitDocument(nextDoc, 'Update tile properties')
     onNotify(t('tsw.toast.propsSaved'))
+  }
+
+  const cyclePeeringSlot = (peeringIndex: number) => {
+    const activeTargetId = activeTerrainObj?.id ?? '__self__'
+    const cycleOrder: Array<Id | null> = [null, activeTargetId]
+    for (const tr of terrains) {
+      if (tr.id !== activeTargetId) cycleOrder.push(tr.id)
+    }
+    setPeeringDraft((prev) => {
+      const next = [...prev]
+      const current = next[peeringIndex] ?? null
+      const idx = cycleOrder.indexOf(current)
+      next[peeringIndex] = cycleOrder[(idx + 1) % cycleOrder.length] ?? null
+      return next
+    })
   }
 
   return (
@@ -366,73 +454,155 @@ export function TilePropertiesPopover({
             ) : null}
 
             <div className="tile-ws-subblock" data-testid="ts-ws-terrain-section">
-              <label className="check-row">
-                <input
-                  type="checkbox"
-                  checked={terrainEnabledDraft}
-                  data-testid="ts-ws-terrain-enable"
-                  onChange={(e) => {
-                    setTerrainEnabledDraft(e.target.checked)
-                    setTerrainError(null)
-                  }}
-                />
-                <span>Terrain connections (4-edge)</span>
-              </label>
+              <div className="tile-ws-head">
+                <label className="check-row">
+                  <input
+                    type="checkbox"
+                    checked={terrainEnabledDraft}
+                    data-testid="ts-ws-terrain-enable"
+                    onChange={(e) => setTerrainEnabledDraft(e.target.checked)}
+                  />
+                  <span>{t('tmw.autotile.peeringTitle')}</span>
+                </label>
+                {onOpenAutotileDrawer ? (
+                  <button
+                    type="button"
+                    className="mini-button"
+                    data-testid="ts-ws-open-autotile-btn"
+                    onClick={onOpenAutotileDrawer}
+                  >
+                    <Icon name="wand" />
+                    <span>{t('tmw.autotile.openStudio')}</span>
+                  </button>
+                ) : null}
+              </div>
+
               {terrainEnabledDraft ? (
                 <>
+                  {terrains.length > 0 ? (
+                    <label>
+                      <span>{t('tmw.autotile.tabTerrain')}</span>
+                      <select
+                        value={terrainIdDraft}
+                        data-testid="ts-ws-terrain-select"
+                        onChange={(e) => {
+                          const val = e.target.value
+                          if (val === '__new__') {
+                            setTerrainIdDraft('__new__')
+                            setTerrainNameDraft('')
+                          } else {
+                            setTerrainIdDraft(val)
+                            const found = terrains.find((tr) => tr.id === val)
+                            if (found) setTerrainNameDraft(found.name)
+                          }
+                        }}
+                      >
+                        {terrains.map((tr) => (
+                          <option key={tr.id} value={tr.id}>
+                            {tr.name} ({tr.mode})
+                          </option>
+                        ))}
+                        <option value="__new__">+ New terrain</option>
+                      </select>
+                    </label>
+                  ) : null}
+
                   <label>
-                    <span>Terrain name (1 per tileset)</span>
+                    <span>Terrain name</span>
                     <input
                       type="text"
                       value={terrainNameDraft}
+                      placeholder={t('tmw.autotile.terrainNamePlaceholder')}
                       data-testid="ts-ws-terrain-name"
                       onChange={(e) => {
-                        setTerrainNameDraft(e.target.value)
-                        setTerrainError(null)
+                        const val = e.target.value
+                        setTerrainNameDraft(val)
+                        const match = terrains.find(
+                          (tr) => tr.name.toLowerCase() === val.trim().toLowerCase(),
+                        )
+                        setTerrainIdDraft(match ? match.id : '__new__')
                       }}
                     />
                   </label>
-                  <div className="tile-ws-btn-row compact">
-                    {(
-                      [
-                        ['N', TERRAIN_BIT_N, 'ts-ws-terrain-n'],
-                        ['E', TERRAIN_BIT_E, 'ts-ws-terrain-e'],
-                        ['S', TERRAIN_BIT_S, 'ts-ws-terrain-s'],
-                        ['W', TERRAIN_BIT_W, 'ts-ws-terrain-w'],
-                      ] as const
-                    ).map(([label, bit, testId]) => {
-                      const activeBit = (terrainBitsDraft & bit) !== 0
+
+                  <div className="tile-ws-peering-pad compact" data-testid="ts-ws-terrain-peering">
+                    {POPOVER_PEERING_SLOTS.map((slot) => {
+                      if (slot.peeringIndex === null) {
+                        const selfColor =
+                          activeTerrainObj?.color ??
+                          DEFAULT_TERRAIN_COLORS[terrains.length % DEFAULT_TERRAIN_COLORS.length]
+                        return (
+                          <span
+                            key="center"
+                            className="tile-ws-peering-cell is-center"
+                            data-testid={slot.testId}
+                            style={{ borderColor: selfColor }}
+                          >
+                            {slot.label}
+                          </span>
+                        )
+                      }
+                      const slotTerrainId = peeringDraft[slot.peeringIndex] ?? null
+                      const slotColor =
+                        slotTerrainId === '__self__'
+                          ? DEFAULT_TERRAIN_COLORS[terrains.length % DEFAULT_TERRAIN_COLORS.length]
+                          : slotTerrainId
+                            ? terrainColorById.get(slotTerrainId) ??
+                              activeTerrainObj?.color ??
+                              DEFAULT_TERRAIN_COLORS[0]
+                            : null
+                      const modeDisabled =
+                        (activeTerrainObj?.mode === 'edge4' && slot.peeringIndex % 2 === 1) ||
+                        (activeTerrainObj?.mode === 'corner' && slot.peeringIndex % 2 === 0)
                       return (
                         <button
-                          key={label}
+                          key={slot.testId}
                           type="button"
-                          className={`mini-button tabular ${activeBit ? 'active' : ''}`}
-                          data-testid={testId}
-                          aria-pressed={activeBit}
-                          onClick={() => setTerrainBitsDraft((b) => b ^ bit)}
+                          disabled={modeDisabled}
+                          className={`tile-ws-peering-cell tabular ${
+                            slotColor ? 'is-set' : ''
+                          } ${modeDisabled ? 'is-disabled' : ''}`}
+                          data-testid={slot.testId}
+                          aria-pressed={Boolean(slotTerrainId)}
+                          style={
+                            slotColor
+                              ? { backgroundColor: slotColor, borderColor: slotColor }
+                              : undefined
+                          }
+                          onClick={() => cyclePeeringSlot(slot.peeringIndex!)}
                         >
-                          {label}
+                          {slot.label}
                         </button>
                       )
                     })}
+                  </div>
+
+                  <div className="tile-ws-btn-row compact">
+                    <label className="tile-ws-weight-inline">
+                      <span>{t('tmw.autotile.weightLabel')}</span>
+                      <NumericInput
+                        min={0.1}
+                        max={100}
+                        step={0.5}
+                        integer={false}
+                        value={weightDraft}
+                        data-testid="ts-ws-terrain-weight"
+                        commitOnValidChange
+                        onCommit={setWeightDraft}
+                      />
+                    </label>
                     <button
                       type="button"
                       className="mini-button"
                       data-testid="ts-ws-terrain-clear"
                       onClick={() => {
                         setTerrainEnabledDraft(false)
-                        setTerrainBitsDraft(0)
-                        setTerrainError(null)
+                        setPeeringDraft([null, null, null, null, null, null, null, null])
                       }}
                     >
-                      Clear
+                      {t('tmw.autotile.presetClear')}
                     </button>
                   </div>
-                  {terrainError ? (
-                    <p className="panel-note" role="alert" data-testid="ts-ws-terrain-error">
-                      {terrainError}
-                    </p>
-                  ) : null}
                 </>
               ) : null}
             </div>

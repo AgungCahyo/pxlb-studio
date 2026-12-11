@@ -23,6 +23,9 @@ export function FloatingToolPanel({
   testId = 'tool-panel',
   cascade = 0,
   closeOnEscape = true,
+  autoFocus = true,
+  nonModalToolInspector = false,
+  preferLeftLane = false,
   onActivate,
   onClose,
   children,
@@ -35,6 +38,9 @@ export function FloatingToolPanel({
   readonly testId?: string
   readonly cascade?: number
   readonly closeOnEscape?: boolean
+  readonly autoFocus?: boolean
+  readonly nonModalToolInspector?: boolean
+  readonly preferLeftLane?: boolean
   readonly onActivate?: () => void
   readonly onClose: () => void
   readonly children: ReactNode
@@ -85,6 +91,7 @@ export function FloatingToolPanel({
           : 60
       const next = resolvePanelPosition(positionKey, rect, size, viewport, cascade, {
         avoidRightHalfAnchor: true,
+        preferLeftLane,
         leftLaneStart,
       })
       setPosition((current) => {
@@ -100,7 +107,7 @@ export function FloatingToolPanel({
       observer.disconnect()
       window.removeEventListener('resize', update)
     }
-  }, [anchorSelector, cascade, host, open, positionKey])
+  }, [anchorSelector, cascade, host, open, positionKey, preferLeftLane])
 
   function activate(): void {
     bringFloatingSurface(positionKey)
@@ -154,9 +161,10 @@ export function FloatingToolPanel({
 
   useEffect(() => {
     if (!open) return
-    // Focus once when the panel opens. onClose is a fresh function on parent
-    // renders, and repeating focus() here drops the caret from inputs and selects.
-    panelRef.current?.focus()
+    // Focus once when the panel opens unless configured as a non-stealing tool inspector.
+    if (autoFocus) {
+      panelRef.current?.focus()
+    }
     const onKey = (event: KeyboardEvent): void => {
       if (!closeOnEscape) return
       if (event.key !== 'Escape') return
@@ -166,7 +174,7 @@ export function FloatingToolPanel({
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [closeOnEscape, open])
+  }, [autoFocus, closeOnEscape, open])
 
   const effectiveZIndex = sheet ? Math.min(59, zIndex + 18) : zIndex
   if (!open || host === null) return null
@@ -180,6 +188,7 @@ export function FloatingToolPanel({
       data-testid={testId}
       data-tool={title}
       data-floating-id={positionKey}
+      data-non-modal-tool-panel={nonModalToolInspector ? 'true' : undefined}
       style={
         sheet || position === null
           ? { zIndex: effectiveZIndex }

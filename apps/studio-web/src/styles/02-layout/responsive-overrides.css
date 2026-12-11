@@ -95,11 +95,6 @@
   padding-bottom: calc(var(--dock-effective-height, 230px) + 12px);
 }
 
-.studio[data-workspace-mode='tablet'] .selection-options-bar {
-  bottom: calc(var(--dock-effective-height, 230px) + 12px);
-  max-width: calc(100% - 116px - var(--layers-left-offset) - var(--layers-right-offset));
-}
-
 .studio[data-workspace-mode='tablet'] .symmetry-panel {
   bottom: calc(var(--dock-effective-height, 230px) + 12px);
   max-height: calc(100% - var(--dock-effective-height, 230px) - 64px);
@@ -200,7 +195,7 @@
   .studio[data-workspace-mode='tablet'] .head-actions > .mini-button,
   .studio[data-workspace-mode='tablet'] .layer-visibility,
   .studio[data-workspace-mode='tablet'] .layer-flag,
-  .studio[data-workspace-mode='tablet'] .selection-options-bar .sel-opt-btn,
+  .studio[data-workspace-mode='tablet'] .tool-panel[data-floating-id='selection-options'] .sel-opt-btn,
   .studio[data-workspace-mode='tablet'] .statusbar button,
   .studio[data-workspace-mode='tablet'] .quick-eyedropper {
     min-width: 44px;

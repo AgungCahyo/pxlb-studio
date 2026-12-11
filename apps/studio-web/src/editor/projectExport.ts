@@ -10,11 +10,8 @@ import { encodeRgbaPngBytes, encodeZipArchive, type ZipArchiveEntry } from './fo
 import { compositeDocument } from './model'
 import { getTilesetDisplayDefinitions, resolveTileRgba } from './tilemap/tileBitmapCache'
 import {
-  TERRAIN_BIT_E,
-  TERRAIN_BIT_N,
-  TERRAIN_BIT_S,
-  TERRAIN_BIT_W,
-  collectTilesetTerrainEntries,
+  resolveDefinitionTerrainRule,
+  resolveTilesetTerrains,
 } from './tilemap/terrainRules'
 
 const TILED_FLIP_H = 0x80000000
@@ -78,6 +75,77 @@ function tiledGid(index: number, cell: TilemapCell): number {
   return gid >>> 0
 }
 
+interface TiledWangSetExport {
+  readonly name: string
+  readonly type: 'edge' | 'corner' | 'mixed'
+  readonly tile: number
+  readonly colors: readonly {
+    readonly name: string
+    readonly color: string
+    readonly tile: number
+    readonly probability: number
+  }[]
+  readonly wangtiles: readonly {
+    readonly tileid: number
+    readonly wangid: readonly number[]
+  }[]
+  readonly tileProbabilities: ReadonlyMap<number, number>
+}
+
+function buildTiledWangSetExport(tileset: TilesetAsset): TiledWangSetExport | null {
+  const definitions = getTilesetDisplayDefinitions(tileset)
+  const terrains = resolveTilesetTerrains(tileset)
+  if (terrains.length === 0) return null
+
+  const colorIndexByTerrainId = new Map<string, number>()
+  terrains.forEach((t, idx) => {
+    colorIndexByTerrainId.set(t.id, idx + 1)
+  })
+
+  const firstTileByTerrainId = new Map<string, number>()
+  const wangtiles: Array<{ tileid: number; wangid: number[] }> = []
+  const tileProbabilities = new Map<number, number>()
+
+  definitions.forEach((def, localIndex) => {
+    const rule = resolveDefinitionTerrainRule(def, terrains)
+    if (!rule) return
+    if (!firstTileByTerrainId.has(rule.terrainId)) {
+      firstTileByTerrainId.set(rule.terrainId, localIndex)
+    }
+    const wangid = rule.peering.map((p) => (p ? (colorIndexByTerrainId.get(p) ?? 0) : 0))
+    wangtiles.push({ tileid: localIndex, wangid })
+    if (typeof rule.weight === 'number' && Number.isFinite(rule.weight) && rule.weight > 0 && rule.weight !== 1) {
+      tileProbabilities.set(localIndex, rule.weight)
+    }
+  })
+
+  if (wangtiles.length === 0) return null
+
+  const allEdge = terrains.every((t) => t.mode === 'edge4')
+  const allCorner = terrains.every((t) => t.mode === 'corner')
+  const type: 'edge' | 'corner' | 'mixed' = allEdge ? 'edge' : allCorner ? 'corner' : 'mixed'
+  const isSingleLegacy =
+    terrains.length === 1 &&
+    allEdge &&
+    !(tileset.terrains && tileset.terrains.length > 0)
+
+  const colors = terrains.map((t) => ({
+    name: t.name,
+    color: isSingleLegacy ? '#22c55e' : t.color,
+    tile: firstTileByTerrainId.get(t.id) ?? 0,
+    probability: 1,
+  }))
+
+  return {
+    name: terrains.length === 1 ? terrains[0]!.name : `${tileset.name} Terrains`,
+    type,
+    tile: wangtiles[0]!.tileid,
+    colors,
+    wangtiles,
+    tileProbabilities,
+  }
+}
+
 export function buildTiledTilesetTsx(tileset: TilesetAsset, imageFilename: string): string {
   const definitions = getTilesetDisplayDefinitions(tileset)
   const columns = Math.max(1, tileset.tilesPerRow ?? definitions.length)
@@ -99,6 +167,8 @@ export function buildTiledTilesetTsx(tileset: TilesetAsset, imageFilename: strin
     ` <image source="${escapeXml(imageFilename)}" width="${imgW}" height="${imgH}"/>`,
   ]
 
+  const wangExport = buildTiledWangSetExport(tileset)
+
   definitions.forEach((def, index) => {
     const props: { name: string; type: 'string' | 'int' | 'float' | 'bool'; value: string }[] = []
     if (typeof def.terrainMask === 'string' && def.terrainMask.trim().length > 0) {
@@ -116,11 +186,16 @@ export function buildTiledTilesetTsx(tileset: TilesetAsset, imageFilename: strin
         }
       }
     }
+    const probability = wangExport?.tileProbabilities.get(index)
     const hasCollision = Boolean(def.collision && def.collision.solid !== false)
     const hasAnim = Boolean(def.animation && def.animation.length > 0)
-    if (props.length === 0 && !hasCollision && !hasAnim) return
+    if (props.length === 0 && !hasCollision && !hasAnim && probability === undefined) return
 
-    lines.push(` <tile id="${index}">`)
+    lines.push(
+      probability !== undefined
+        ? ` <tile id="${index}" probability="${probability}">`
+        : ` <tile id="${index}">`,
+    )
     if (props.length > 0) {
       lines.push('  <properties>')
       for (const p of props) {
@@ -153,20 +228,18 @@ export function buildTiledTilesetTsx(tileset: TilesetAsset, imageFilename: strin
     lines.push(' </tile>')
   })
 
-  const terrainEntries = collectTilesetTerrainEntries(tileset)
-  if (terrainEntries.length > 0) {
-    const terrainName = escapeXml(terrainEntries[0]!.terrainName)
+  if (wangExport !== null) {
     lines.push(' <wangsets>')
-    lines.push(`  <wangset name="${terrainName}" type="edge" tile="${terrainEntries[0]!.localIndex}">`)
     lines.push(
-      `   <wangcolor name="${terrainName}" color="#22c55e" tile="${terrainEntries[0]!.localIndex}" probability="1"/>`,
+      `  <wangset name="${escapeXml(wangExport.name)}" type="${wangExport.type}" tile="${wangExport.tile}">`,
     )
-    for (const entry of terrainEntries) {
-      const n = (entry.bits & TERRAIN_BIT_N) !== 0 ? 1 : 0
-      const e = (entry.bits & TERRAIN_BIT_E) !== 0 ? 1 : 0
-      const s = (entry.bits & TERRAIN_BIT_S) !== 0 ? 1 : 0
-      const w = (entry.bits & TERRAIN_BIT_W) !== 0 ? 1 : 0
-      lines.push(`   <wangtile tileid="${entry.localIndex}" wangid="${n},0,${e},0,${s},0,${w},0"/>`)
+    for (const c of wangExport.colors) {
+      lines.push(
+        `   <wangcolor name="${escapeXml(c.name)}" color="${escapeXml(c.color)}" tile="${c.tile}" probability="${c.probability}"/>`,
+      )
+    }
+    for (const wt of wangExport.wangtiles) {
+      lines.push(`   <wangtile tileid="${wt.tileid}" wangid="${wt.wangid.join(',')}"/>`)
     }
     lines.push('  </wangset>')
     lines.push(' </wangsets>')
@@ -205,8 +278,11 @@ export function buildTiledMapJson(
       localIndexByTileId.set(def.id, index)
     })
 
+    const wangExport = buildTiledWangSetExport(tileset)
+
     const tiledTiles: Array<{
       id: number
+      probability?: number
       animation?: Array<{ tileid: number; duration: number }>
       properties?: Array<{ name: string; type: 'string'; value: string }>
     }> = []
@@ -214,9 +290,11 @@ export function buildTiledMapJson(
     definitions.forEach((def, index) => {
       const hasAnim = Boolean(def.animation && def.animation.length > 0)
       const hasTerrain = typeof def.terrainMask === 'string' && def.terrainMask.trim().length > 0
-      if (!hasAnim && !hasTerrain) return
+      const probability = wangExport?.tileProbabilities.get(index)
+      if (!hasAnim && !hasTerrain && probability === undefined) return
       tiledTiles.push({
         id: index,
+        ...(probability !== undefined ? { probability } : {}),
         ...(hasAnim
           ? {
               animation: def.animation!.map((frame) => ({
@@ -233,35 +311,15 @@ export function buildTiledMapJson(
       })
     })
 
-    const terrainEntries = collectTilesetTerrainEntries(tileset)
     const wangsets =
-      terrainEntries.length > 0
+      wangExport !== null
         ? [
             {
-              name: terrainEntries[0]!.terrainName,
-              type: 'edge',
-              tile: terrainEntries[0]!.localIndex,
-              colors: [
-                {
-                  name: terrainEntries[0]!.terrainName,
-                  color: '#22c55e',
-                  tile: terrainEntries[0]!.localIndex,
-                  probability: 1,
-                },
-              ],
-              wangtiles: terrainEntries.map((entry) => ({
-                tileid: entry.localIndex,
-                wangid: [
-                  (entry.bits & TERRAIN_BIT_N) !== 0 ? 1 : 0,
-                  0,
-                  (entry.bits & TERRAIN_BIT_E) !== 0 ? 1 : 0,
-                  0,
-                  (entry.bits & TERRAIN_BIT_S) !== 0 ? 1 : 0,
-                  0,
-                  (entry.bits & TERRAIN_BIT_W) !== 0 ? 1 : 0,
-                  0,
-                ],
-              })),
+              name: wangExport.name,
+              type: wangExport.type,
+              tile: wangExport.tile,
+              colors: wangExport.colors,
+              wangtiles: wangExport.wangtiles,
             },
           ]
         : undefined

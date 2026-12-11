@@ -101,7 +101,7 @@
 .studio.no-ui .preview-window,
 .studio.no-ui .reference-window,
 .studio.no-ui .symmetry-panel,
-.studio.no-ui .selection-options-bar,
+.studio.no-ui .tool-panel[data-floating-id='selection-options'],
 .studio.no-ui .selection-move-handle,
 .studio.no-ui .statusbar {
   display: none;

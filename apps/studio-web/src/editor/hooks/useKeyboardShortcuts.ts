@@ -60,7 +60,7 @@ export function isArrowKeyBlockedTarget(target: EventTarget | null): boolean {
   }
   return (
     target.closest(
-      '[role="dialog"], [aria-modal="true"], [role="tablist"], [role="slider"], [role="listbox"], [role="menu"]',
+      '[role="dialog"]:not([data-non-modal-tool-panel="true"]), [aria-modal="true"], [role="tablist"], [role="slider"], [role="listbox"], [role="menu"]',
     ) !== null
   )
 }

@@ -5,8 +5,10 @@ import type { VolumetricProjectData } from './volumetric'
 import type { GridConfig } from './grid'
 import type {
   TilemapProjectData,
+  TilesetNineSliceTemplate,
   TilesetSlicingRule,
   TilesetSourceAsset,
+  TilesetTerrainSet,
   TilesetTileDefinition,
 } from './tilemap'
 
@@ -143,6 +145,8 @@ export interface TilesetAsset {
   readonly sourceAssetId?: Id
   readonly slicing?: TilesetSlicingRule
   readonly definitions?: readonly TilesetTileDefinition[]
+  readonly terrains?: readonly TilesetTerrainSet[]
+  readonly nineSlices?: readonly TilesetNineSliceTemplate[]
   readonly transparentColor?: string | null
 }
 
