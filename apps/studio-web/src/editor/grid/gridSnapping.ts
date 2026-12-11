@@ -28,147 +28,25 @@ export interface GridSnapResult {
   readonly cell: GridCellCoord | null
 }
 
-function projectOntoSegmentOrLine(
-  p: GridPoint,
-  a: GridPoint,
-  b: GridPoint,
-): { readonly point: GridPoint; readonly distance: number } {
-  const abx = b.x - a.x
-  const aby = b.y - a.y
-  const lenSq = abx * abx + aby * aby
-  if (lenSq < 1e-9) {
-    return { point: a, distance: Math.hypot(p.x - a.x, p.y - a.y) }
-  }
-  const t = Math.max(0, Math.min(1, ((p.x - a.x) * abx + (p.y - a.y) * aby) / lenSq))
-  const proj = { x: a.x + abx * t, y: a.y + aby * t }
-  return { point: proj, distance: Math.hypot(p.x - proj.x, p.y - proj.y) }
-}
-
-function collectLocalSnapCandidates(
-  local: GridPoint,
-  config: GridConfig,
-  needVertices: boolean,
-  needCenters: boolean,
-  needEdges: boolean,
-): {
-  readonly cell: GridCellCoord
-  readonly vertices: GridPoint[]
-  readonly centers: GridPoint[]
-  readonly edgeProjections: GridPoint[]
-} {
-  const cell = localToGridCell(local, config)
-  const vertices: GridPoint[] = []
-  const centers: GridPoint[] = []
-  const edgeProjections: GridPoint[] = []
-
-  if (config.type === 'square' || config.type === 'custom') {
-    const { cellW, cellH, strideX, strideY } = getRectGridMetrics(config)
-    const hasGutter = strideX !== cellW || strideY !== cellH
-    if (needVertices || needCenters) {
-      for (let dc = -1; dc <= 1; dc += 1) {
-        const x0 = (cell.col + dc) * strideX
-        const x1 = x0 + cellW
-        for (let dr = -1; dr <= 1; dr += 1) {
-          const y0 = (cell.row + dr) * strideY
-          const y1 = y0 + cellH
-          if (needVertices) {
-            vertices.push({ x: x0, y: y0 })
-            if (hasGutter) {
-              vertices.push({ x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 })
-            }
-          }
-          if (needCenters) {
-            centers.push({ x: x0 + cellW * 0.5, y: y0 + cellH * 0.5 })
-          }
-        }
-      }
-    }
-    if (needEdges) {
-      for (let dc = -1; dc <= 1; dc += 1) {
-        const x0 = (cell.col + dc) * strideX
-        edgeProjections.push({ x: x0, y: local.y })
-        if (strideX !== cellW) {
-          edgeProjections.push({ x: x0 + cellW, y: local.y })
-        }
-      }
-      for (let dr = -1; dr <= 1; dr += 1) {
-        const y0 = (cell.row + dr) * strideY
-        edgeProjections.push({ x: local.x, y: y0 })
-        if (strideY !== cellH) {
-          edgeProjections.push({ x: local.x, y: y0 + cellH })
-        }
-      }
-    }
-    return { cell, vertices, centers, edgeProjections }
-  }
-
-  if (config.type === 'dot') {
-    const { spacingX, spacingY } = getDotGridMetrics(config)
-    for (let dc = -1; dc <= 1; dc += 1) {
-      for (let dr = -1; dr <= 1; dr += 1) {
-        const pt = { x: (cell.col + dc) * spacingX, y: (cell.row + dr) * spacingY }
-        if (needVertices) vertices.push(pt)
-        if (needCenters) centers.push(pt)
-      }
-    }
-    return { cell, vertices, centers, edgeProjections }
-  }
-
-  if (config.type === 'isometric' || config.type === 'diamond') {
-    const { tileW, tileH } =
-      config.type === 'isometric' ? getIsoGridMetrics(config) : getDiamondGridMetrics(config)
-    if (needVertices || needCenters || needEdges) {
-      for (let dc = -1; dc <= 1; dc += 1) {
-        for (let dr = -1; dr <= 1; dr += 1) {
-          const neighbor = { col: cell.col + dc, row: cell.row + dr }
-          if (needCenters) {
-            centers.push(gridCellToLocalCenter(neighbor, config))
-          }
-          if (needVertices || (needEdges && dc === 0 && dr === 0)) {
-            const poly = getGridCellLocalPolygon(neighbor, config)
-            if (needVertices) {
-              vertices.push(...poly)
-            }
-            if (needEdges && dc === 0 && dr === 0) {
-              for (let i = 0; i < poly.length; i += 1) {
-                edgeProjections.push(
-                  projectOntoSegmentOrLine(local, poly[i]!, poly[(i + 1) % poly.length]!).point,
-                )
-              }
-            }
-          }
-        }
-      }
-    }
-    if (needEdges && config.type === 'isometric' && config.isoShowGuides) {
-      const halfW = tileW * 0.5
-      const vx = Math.round(local.x / halfW) * halfW
-      const halfH = tileH * 0.5
-      const hy = Math.round(local.y / halfH) * halfH
-      edgeProjections.push({ x: vx, y: local.y }, { x: local.x, y: hy })
-    }
-    return { cell, vertices, centers, edgeProjections }
-  }
-
-  // Hexagonal or Triangular
-  if (needCenters) {
-    centers.push(gridCellToLocalCenter(cell, config))
-  }
-  if (needVertices || needEdges) {
-    const poly = getGridCellLocalPolygon(cell, config)
-    if (needVertices) {
-      vertices.push(...poly)
-    }
-    if (needEdges) {
-      for (let i = 0; i < poly.length; i += 1) {
-        edgeProjections.push(
-          projectOntoSegmentOrLine(local, poly[i]!, poly[(i + 1) % poly.length]!).point,
-        )
-      }
-    }
-  }
-  return { cell, vertices, centers, edgeProjections }
-}
+const SQRT3 = Math.sqrt(3)
+const HEX_POINTY_COS = [
+  Math.cos((-30 * Math.PI) / 180),
+  Math.cos((30 * Math.PI) / 180),
+  Math.cos((90 * Math.PI) / 180),
+  Math.cos((150 * Math.PI) / 180),
+  Math.cos((210 * Math.PI) / 180),
+  Math.cos((270 * Math.PI) / 180),
+] as const
+const HEX_POINTY_SIN = [
+  Math.sin((-30 * Math.PI) / 180),
+  Math.sin((30 * Math.PI) / 180),
+  Math.sin((90 * Math.PI) / 180),
+  Math.sin((150 * Math.PI) / 180),
+  Math.sin((210 * Math.PI) / 180),
+  Math.sin((270 * Math.PI) / 180),
+] as const
+const HEX_FLAT_COS = [1, 0.5, -0.5, -1, -0.5, 0.5] as const
+const HEX_FLAT_SIN = [0, SQRT3 * 0.5, SQRT3 * 0.5, 0, -SQRT3 * 0.5, -SQRT3 * 0.5] as const
 
 export function snapPointToUnifiedGrid(
   pt: GridPoint,
@@ -203,72 +81,244 @@ export function snapPointToUnifiedGrid(
     allowedEdges = false
   }
 
-  // Hex auto prefers center/vertices cleanly; Dot auto snaps to dots
   if (mode === 'auto' && config.type === 'dot') {
     allowedEdges = false
   }
 
   const local = canvasToGridLocal(pt, config)
-  const { cell, vertices, centers, edgeProjections } = collectLocalSnapCandidates(
-    local,
-    config,
-    allowedVertices,
-    allowedCenters,
-    allowedEdges,
-  )
+  const lx = local.x
+  const ly = local.y
+  const cell = localToGridCell(local, config)
 
   // Scale default threshold nicely based on cell dimension if caller does not specify one
   const defaultRadius =
     config.type === 'square' || config.type === 'custom'
       ? Math.max(2, Math.min(12, Math.min(config.cellWidth, config.cellHeight) * 0.45))
       : Math.max(3, Math.min(16, config.cellWidth * 0.45))
-  const threshold = Math.max(0.5, options.threshold ?? defaultRadius) * (0.25 + 0.75 * (strength / 100))
+  const threshold =
+    Math.max(0.5, options.threshold ?? defaultRadius) * (0.25 + 0.75 * (strength / 100))
 
-  let bestLocal: GridPoint | null = null
+  let hasBest = false
+  let bestX = 0
+  let bestY = 0
   let bestKind: GridSnapTarget | null = null
   let bestDist = threshold + 1e-6
 
-  if (allowedVertices) {
-    for (const v of vertices) {
-      const d = Math.hypot(v.x - local.x, v.y - local.y)
-      if (d <= bestDist) {
-        bestDist = d
-        bestLocal = v
-        bestKind = config.type === 'dot' ? 'dots' : 'intersections'
-      }
+  const vertexKind: GridSnapTarget = config.type === 'dot' ? 'dots' : 'intersections'
+  const centerKind: GridSnapTarget = config.type === 'dot' ? 'dots' : 'centers'
+
+  const considerVertex = (vx: number, vy: number): void => {
+    const d = Math.hypot(vx - lx, vy - ly)
+    if (d <= bestDist) {
+      bestDist = d
+      bestX = vx
+      bestY = vy
+      bestKind = vertexKind
+      hasBest = true
     }
   }
 
-  if (allowedCenters) {
-    for (const c of centers) {
-      const d = Math.hypot(c.x - local.x, c.y - local.y)
-      // Give vertices slight tie-break priority when equidistant on square corners vs centers
-      if (d + (bestLocal ? 0.25 : 0) < bestDist) {
-        bestDist = d
-        bestLocal = c
-        bestKind = config.type === 'dot' ? 'dots' : 'centers'
-      }
+  const considerCenter = (cx: number, cy: number): void => {
+    const d = Math.hypot(cx - lx, cy - ly)
+    // Give vertices slight tie-break priority when equidistant on square corners vs centers
+    if (d + (hasBest ? 0.25 : 0) < bestDist) {
+      bestDist = d
+      bestX = cx
+      bestY = cy
+      bestKind = centerKind
+      hasBest = true
     }
   }
 
-  if (allowedEdges) {
-    for (const ep of edgeProjections) {
-      const d = Math.hypot(ep.x - local.x, ep.y - local.y)
-      // Prefer exact corner/center within half threshold before falling back to line projection
-      const bias = bestLocal && bestKind !== 'edges' ? threshold * 0.35 : 0
-      if (d + bias < bestDist) {
-        bestDist = d
-        bestLocal = ep
-        bestKind = 'edges'
-      }
+  const considerEdgePoint = (ex: number, ey: number): void => {
+    const d = Math.hypot(ex - lx, ey - ly)
+    // Prefer exact corner/center within half threshold before falling back to line projection
+    const bias = hasBest && bestKind !== 'edges' ? threshold * 0.35 : 0
+    if (d + bias < bestDist) {
+      bestDist = d
+      bestX = ex
+      bestY = ey
+      bestKind = 'edges'
+      hasBest = true
     }
   }
 
-  if (bestLocal === null || bestDist > threshold) {
+  const considerSegmentEdge = (ax: number, ay: number, bx: number, by: number): void => {
+    const abx = bx - ax
+    const aby = by - ay
+    const lenSq = abx * abx + aby * aby
+    if (lenSq < 1e-9) {
+      considerEdgePoint(ax, ay)
+      return
+    }
+    const t = Math.max(0, Math.min(1, ((lx - ax) * abx + (ly - ay) * aby) / lenSq))
+    considerEdgePoint(ax + abx * t, ay + aby * t)
+  }
+
+  if (config.type === 'square' || config.type === 'custom') {
+    const { cellW, cellH, strideX, strideY } = getRectGridMetrics(config)
+    const hasGutter = strideX !== cellW || strideY !== cellH
+    if (allowedVertices) {
+      for (let dc = -1; dc <= 1; dc += 1) {
+        const x0 = (cell.col + dc) * strideX
+        const x1 = x0 + cellW
+        for (let dr = -1; dr <= 1; dr += 1) {
+          const y0 = (cell.row + dr) * strideY
+          considerVertex(x0, y0)
+          if (hasGutter) {
+            const y1 = y0 + cellH
+            considerVertex(x1, y0)
+            considerVertex(x1, y1)
+            considerVertex(x0, y1)
+          }
+        }
+      }
+    }
+    if (allowedCenters) {
+      const halfW = cellW * 0.5
+      const halfH = cellH * 0.5
+      for (let dc = -1; dc <= 1; dc += 1) {
+        const cx = (cell.col + dc) * strideX + halfW
+        for (let dr = -1; dr <= 1; dr += 1) {
+          considerCenter(cx, (cell.row + dr) * strideY + halfH)
+        }
+      }
+    }
+    if (allowedEdges) {
+      for (let dc = -1; dc <= 1; dc += 1) {
+        const x0 = (cell.col + dc) * strideX
+        considerEdgePoint(x0, ly)
+        if (strideX !== cellW) {
+          considerEdgePoint(x0 + cellW, ly)
+        }
+      }
+      for (let dr = -1; dr <= 1; dr += 1) {
+        const y0 = (cell.row + dr) * strideY
+        considerEdgePoint(lx, y0)
+        if (strideY !== cellH) {
+          considerEdgePoint(lx, y0 + cellH)
+        }
+      }
+    }
+  } else if (config.type === 'dot') {
+    const { spacingX, spacingY } = getDotGridMetrics(config)
+    if (allowedVertices) {
+      for (let dc = -1; dc <= 1; dc += 1) {
+        const px = (cell.col + dc) * spacingX
+        for (let dr = -1; dr <= 1; dr += 1) {
+          considerVertex(px, (cell.row + dr) * spacingY)
+        }
+      }
+    }
+    if (allowedCenters) {
+      for (let dc = -1; dc <= 1; dc += 1) {
+        const px = (cell.col + dc) * spacingX
+        for (let dr = -1; dr <= 1; dr += 1) {
+          considerCenter(px, (cell.row + dr) * spacingY)
+        }
+      }
+    }
+  } else if (config.type === 'isometric' || config.type === 'diamond') {
+    const { tileW, tileH } =
+      config.type === 'isometric' ? getIsoGridMetrics(config) : getDiamondGridMetrics(config)
+    const halfW = tileW * 0.5
+    const halfH = tileH * 0.5
+    if (allowedVertices) {
+      for (let dc = -1; dc <= 1; dc += 1) {
+        const c = cell.col + dc
+        for (let dr = -1; dr <= 1; dr += 1) {
+          const r = cell.row + dr
+          considerVertex((c - r) * halfW, (c + r) * halfH)
+          considerVertex((c + 1 - r) * halfW, (c + 1 + r) * halfH)
+          considerVertex((c - r) * halfW, (c + r + 2) * halfH)
+          considerVertex((c - r - 1) * halfW, (c + r + 1) * halfH)
+        }
+      }
+    }
+    if (allowedCenters) {
+      for (let dc = -1; dc <= 1; dc += 1) {
+        const c = cell.col + dc
+        for (let dr = -1; dr <= 1; dr += 1) {
+          const r = cell.row + dr
+          considerCenter((c - r) * halfW, (c + r + 1) * halfH)
+        }
+      }
+    }
+    if (allowedEdges) {
+      const x0 = (cell.col - cell.row) * halfW
+      const y0 = (cell.col + cell.row) * halfH
+      const x1 = x0 + halfW
+      const y1 = y0 + halfH
+      const x2 = x0
+      const y2 = y0 + tileH
+      const x3 = x0 - halfW
+      const y3 = y1
+      considerSegmentEdge(x0, y0, x1, y1)
+      considerSegmentEdge(x1, y1, x2, y2)
+      considerSegmentEdge(x2, y2, x3, y3)
+      considerSegmentEdge(x3, y3, x0, y0)
+      if (config.type === 'isometric' && config.isoShowGuides) {
+        const vx = Math.round(lx / halfW) * halfW
+        const hy = Math.round(ly / halfH) * halfH
+        considerEdgePoint(vx, ly)
+        considerEdgePoint(lx, hy)
+      }
+    }
+  } else if (config.type === 'hexagonal') {
+    const size = Math.max(2, config.cellWidth)
+    const center = gridCellToLocalCenter(cell, config)
+    const cosArr = config.hexOrientation === 'flat-top' ? HEX_FLAT_COS : HEX_POINTY_COS
+    const sinArr = config.hexOrientation === 'flat-top' ? HEX_FLAT_SIN : HEX_POINTY_SIN
+    if (allowedVertices) {
+      for (let i = 0; i < 6; i += 1) {
+        considerVertex(center.x + size * cosArr[i]!, center.y + size * sinArr[i]!)
+      }
+    }
+    if (allowedCenters) {
+      considerCenter(center.x, center.y)
+    }
+    if (allowedEdges) {
+      for (let i = 0; i < 6; i += 1) {
+        const j = (i + 1) % 6
+        considerSegmentEdge(
+          center.x + size * cosArr[i]!,
+          center.y + size * sinArr[i]!,
+          center.x + size * cosArr[j]!,
+          center.y + size * sinArr[j]!,
+        )
+      }
+    }
+  } else {
+    // Triangular
+    if (allowedVertices || allowedEdges) {
+      const poly = getGridCellLocalPolygon(cell, config)
+      if (allowedVertices) {
+        for (let i = 0; i < poly.length; i += 1) {
+          considerVertex(poly[i]!.x, poly[i]!.y)
+        }
+      }
+      if (allowedCenters) {
+        const c = gridCellToLocalCenter(cell, config)
+        considerCenter(c.x, c.y)
+      }
+      if (allowedEdges) {
+        for (let i = 0; i < poly.length; i += 1) {
+          const a = poly[i]!
+          const b = poly[(i + 1) % poly.length]!
+          considerSegmentEdge(a.x, a.y, b.x, b.y)
+        }
+      }
+    } else if (allowedCenters) {
+      const c = gridCellToLocalCenter(cell, config)
+      considerCenter(c.x, c.y)
+    }
+  }
+
+  if (!hasBest || bestDist > threshold) {
     return { snapped: false, point: pt, targetKind: null, distance: Infinity, cell }
   }
 
-  const canvasTarget = gridLocalToCanvas(bestLocal, config)
+  const canvasTarget = gridLocalToCanvas({ x: bestX, y: bestY }, config)
   const weight = strength / 100
   const pulled =
     weight >= 0.999

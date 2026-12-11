@@ -117,7 +117,10 @@ import {
 import { useOverlaySessions } from './editor/interaction/useOverlaySessions'
 import { useStrokeEngine } from './editor/interaction/useStrokeEngine'
 import { usePointerAndGestureController } from './editor/interaction/usePointerAndGestureController'
-import { createPerspectivePreset } from './editor/grid/perspectiveGuides'
+import {
+  createPerspectivePreset,
+  normalizePerspectiveGuides,
+} from './editor/grid/perspectiveGuides'
 import { canRedo, canUndo, resolveHistoryContext, updateHistoryDocumentSilently } from './editor/history'
 import { TopHudBar } from './editor/components/workspace/TopHudBar'
 import { WorkspacePanelsPopover } from './editor/components/workspace/WorkspacePanelsPopover'
@@ -755,16 +758,59 @@ export default function App() {
   } = useSymmetryController({ width: surfaceWidth, height: surfaceHeight })
 
   const lastSyncedDocIdRef = useRef<string | null>(null)
+  const lastSyncedPerspDimsRef = useRef<{ docId: string; width: number; height: number } | null>(null)
   useEffect(() => {
-    if (lastSyncedDocIdRef.current === documentModel.id) return
-    lastSyncedDocIdRef.current = documentModel.id
-    ws.setGridConfig(
-      documentModel.grid ? normalizeGridConfig(documentModel.grid) : DEFAULT_GRID_CONFIG,
-    )
-    const persistedX = documentModel.symmetry.x ? (documentModel.symmetry.axes[0] ?? null) : null
-    if (persistedX !== null && Number.isFinite(persistedX)) {
-      setSymmetryGroups((groups) =>
-        groups.map((g, idx) => (idx === 0 ? { ...g, centerX: persistedX } : g)),
+    const docChanged = lastSyncedDocIdRef.current !== documentModel.id
+    if (docChanged) {
+      lastSyncedDocIdRef.current = documentModel.id
+      ws.setGridConfig(
+        documentModel.grid ? normalizeGridConfig(documentModel.grid) : DEFAULT_GRID_CONFIG,
+      )
+      const persistedX = documentModel.symmetry.x ? (documentModel.symmetry.axes[0] ?? null) : null
+      if (persistedX !== null && Number.isFinite(persistedX)) {
+        setSymmetryGroups((groups) =>
+          groups.map((g, idx) => (idx === 0 ? { ...g, centerX: persistedX } : g)),
+        )
+      }
+    }
+    const prevPersp = lastSyncedPerspDimsRef.current
+    if (prevPersp === null || prevPersp.docId !== documentModel.id) {
+      lastSyncedPerspDimsRef.current = {
+        docId: documentModel.id,
+        width: surfaceWidth,
+        height: surfaceHeight,
+      }
+      ws.setPerspectiveGuides((prev) =>
+        createPerspectivePreset(prev.mode ?? '2-point', surfaceWidth, surfaceHeight, {
+          ...prev,
+          horizonY: Math.round(surfaceHeight / 2),
+        }),
+      )
+    } else if (prevPersp.width !== surfaceWidth || prevPersp.height !== surfaceHeight) {
+      const scaleX = surfaceWidth / Math.max(1, prevPersp.width)
+      const scaleY = surfaceHeight / Math.max(1, prevPersp.height)
+      lastSyncedPerspDimsRef.current = {
+        docId: documentModel.id,
+        width: surfaceWidth,
+        height: surfaceHeight,
+      }
+      ws.setPerspectiveGuides((prev) =>
+        normalizePerspectiveGuides(
+          {
+            ...prev,
+            horizonY:
+              prev.horizonY !== undefined
+                ? prev.horizonY * scaleY
+                : Math.round(surfaceHeight / 2),
+            points: prev.points.map((pt) => ({
+              ...pt,
+              x: pt.x * scaleX,
+              y: pt.y * scaleY,
+            })),
+          },
+          surfaceWidth,
+          surfaceHeight,
+        ),
       )
     }
   }, [
@@ -772,8 +818,11 @@ export default function App() {
     documentModel.grid,
     documentModel.symmetry.x,
     documentModel.symmetry.axes,
+    surfaceWidth,
+    surfaceHeight,
     setSymmetryGroups,
     ws.setGridConfig,
+    ws.setPerspectiveGuides,
   ])
 
   const handleUpdateGridConfig = useCallback(
@@ -1682,7 +1731,6 @@ export default function App() {
     ws.exportModalOpen ||
     ws.additionalToolsOpen ||
     ws.resizeDialogOpen ||
-    ws.guidesDialogOpen ||
     ws.presetsDialogOpen ||
     ws.projectPropsOpen ||
     ws.colorPickerOpen ||

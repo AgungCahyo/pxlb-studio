@@ -474,14 +474,20 @@ export function useEditorCanvasRenderer({
     ],
   )
 
+  const prevLayoutRectKeyRef = useRef<string | null>(null)
+
   // Layout effect: the canvas CSS size must change in the same commit as the surface
   // transform (which drops its scale() once renderedZoom catches up), or one frame is
   // painted with the old size and no compensating scale.
   useLayoutEffect(() => {
     const canvas = canvasRef.current
     if (canvas === null) return
-    invalidateElementRect(canvas)
-    invalidateElementRect(viewportRef?.current)
+    const layoutKey = `${width}:${height}:${renderedZoom}:${pan?.x ?? 0}:${pan?.y ?? 0}:${canvasRotation}:${editorActive}`
+    if (prevLayoutRectKeyRef.current !== layoutKey) {
+      prevLayoutRectKeyRef.current = layoutKey
+      invalidateElementRect(canvas)
+      invalidateElementRect(viewportRef?.current)
+    }
     const visibleBounds = computeCurrentVisibleBounds(renderedZoom, canvasRotation)
     const liveOverridePixels = livePreviewPixelsRef?.current?.() ?? null
     const basePixels = liveOverridePixels ?? composite

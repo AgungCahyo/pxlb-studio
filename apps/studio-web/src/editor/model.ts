@@ -1800,6 +1800,278 @@ export interface StrokeCompositor {
   ): void
 }
 
+interface BakedAboveStep {
+  readonly rgba: Uint8ClampedArray
+  readonly blend: string
+  readonly clipMask: Uint8Array | null
+  readonly activeOffsets: Int32Array
+}
+
+function compositePixelWithBlendFast(
+  output: Uint8ClampedArray,
+  offset: number,
+  sr: number,
+  sg: number,
+  sb: number,
+  sourceAlpha: number,
+  blendMode: string,
+): void {
+  if (sourceAlpha <= 0) return
+  if (blendMode === 'normal') {
+    if (sourceAlpha >= 1) {
+      output[offset] = sr
+      output[offset + 1] = sg
+      output[offset + 2] = sb
+      output[offset + 3] = 255
+      return
+    }
+    const dstAlphaByte = output[offset + 3] ?? 0
+    if (dstAlphaByte === 0) {
+      output[offset] = sr
+      output[offset + 1] = sg
+      output[offset + 2] = sb
+      output[offset + 3] = sourceAlpha * 255
+      return
+    }
+    const dstA = dstAlphaByte / 255
+    const outA = sourceAlpha + dstA * (1 - sourceAlpha)
+    if (outA === 0) return
+    const inv = dstA * (1 - sourceAlpha)
+    output[offset] = (sr * sourceAlpha + (output[offset] ?? 0) * inv) / outA
+    output[offset + 1] = (sg * sourceAlpha + (output[offset + 1] ?? 0) * inv) / outA
+    output[offset + 2] = (sb * sourceAlpha + (output[offset + 2] ?? 0) * inv) / outA
+    output[offset + 3] = outA * 255
+    return
+  }
+  compositePixelWithBlend(output, offset, sr, sg, sb, sourceAlpha, blendMode)
+}
+
+function buildBakedAboveStep(
+  rgba: Uint8ClampedArray,
+  blend: string,
+  clipMask: Uint8Array | null,
+  totalPixels: number,
+): { readonly step: BakedAboveStep | null; readonly ownMask: Uint8Array } {
+  const ownMask = new Uint8Array(totalPixels)
+  let activeCount = 0
+  for (let p = 0; p < totalPixels; p += 1) {
+    const off = p * 4
+    const aByte = rgba[off + 3] ?? 0
+    ownMask[p] = aByte
+    const effA = clipMask !== null ? Math.round(aByte * ((clipMask[p] ?? 0) / 255)) : aByte
+    if (effA > 0) activeCount += 1
+  }
+  if (activeCount === 0) {
+    return { step: null, ownMask }
+  }
+  const activeOffsets = new Int32Array(activeCount)
+  let idx = 0
+  for (let p = 0; p < totalPixels; p += 1) {
+    const off = p * 4
+    const aByte = rgba[off + 3] ?? 0
+    const effA = clipMask !== null ? Math.round(aByte * ((clipMask[p] ?? 0) / 255)) : aByte
+    if (effA > 0) {
+      activeOffsets[idx] = off
+      idx += 1
+    }
+  }
+  return {
+    step: { rgba, blend, clipMask, activeOffsets },
+    ownMask,
+  }
+}
+
+function compileImmutableSiblingSteps(
+  document: ProjectDocument,
+  nodeIds: readonly Id[],
+  frameId: Id,
+  frameIndex: number,
+  isGroupMask: boolean,
+): BakedAboveStep[] {
+  if (nodeIds.length === 0) return []
+  const { width, height } = document.canvas
+  const totalPixels = width * height
+  const steps: BakedAboveStep[] = []
+
+  if (isGroupMask) {
+    let groupMask: Uint8Array | null = null
+    let baseMaskForGroup: Uint8Array | null = null
+    for (let i = 0; i < nodeIds.length; i += 1) {
+      const childId = nodeIds[i]!
+      const child = document.layers[childId]
+      if (child === undefined || !child.visible || child.opacity <= 0) continue
+      const activeMask =
+        baseMaskForGroup !== null
+          ? baseMaskForGroup
+          : child.clippingMask === true
+            ? groupMask
+            : null
+      const childRgba = renderNodeRgba(document, childId, frameId, frameIndex, false)
+      if (childRgba === null) continue
+      const { step, ownMask } = buildBakedAboveStep(childRgba, child.blend, activeMask, totalPixels)
+      if (step !== null) steps.push(step)
+      if (baseMaskForGroup === null) {
+        baseMaskForGroup = ownMask
+      }
+      if (child.clippingMask !== true) {
+        groupMask = ownMask
+      }
+    }
+    return steps
+  }
+
+  let i = 0
+  let lastMask: Uint8Array | null = null
+  while (i < nodeIds.length) {
+    const baseId = nodeIds[i]!
+    const baseLayer = document.layers[baseId]
+
+    let j = i + 1
+    while (j < nodeIds.length) {
+      const sibling = document.layers[nodeIds[j]!]
+      if (sibling === undefined || (sibling.croppingMask !== true && sibling.clippingMask !== true)) {
+        break
+      }
+      j += 1
+    }
+
+    const baseRgba =
+      baseLayer !== undefined && baseLayer.visible && baseLayer.opacity > 0
+        ? renderNodeRgba(document, baseId, frameId, frameIndex, false)
+        : null
+
+    if (baseRgba === null) {
+      for (let k = i + 1; k < j; k += 1) {
+        const maskId = nodeIds[k]!
+        const maskLayer = document.layers[maskId]
+        if (maskLayer?.clippingMask === true && lastMask !== null) {
+          const clipRgba = renderNodeRgba(document, maskId, frameId, frameIndex, false)
+          if (clipRgba !== null) {
+            const { step } = buildBakedAboveStep(clipRgba, maskLayer.blend, lastMask, totalPixels)
+            if (step !== null) steps.push(step)
+          }
+        }
+      }
+      i = j
+      continue
+    }
+
+    for (let k = i + 1; k < j; k += 1) {
+      const maskId = nodeIds[k]!
+      const maskLayer = document.layers[maskId]
+      if (maskLayer === undefined || maskLayer.croppingMask !== true) continue
+      const cropRgba = renderNodeRgba(document, maskId, frameId, frameIndex, false)
+      if (cropRgba !== null) {
+        applyCroppingMaskAlpha(baseRgba, cropRgba, totalPixels)
+      }
+    }
+
+    const effectiveBaseClip = baseLayer!.clippingMask === true ? lastMask : null
+    const { step: baseStep, ownMask: baseAlphaMask } = buildBakedAboveStep(
+      baseRgba,
+      baseLayer!.blend,
+      effectiveBaseClip,
+      totalPixels,
+    )
+    if (baseStep !== null) steps.push(baseStep)
+    if (baseLayer!.clippingMask !== true) {
+      lastMask = baseAlphaMask
+    }
+
+    for (let k = i + 1; k < j; k += 1) {
+      const maskId = nodeIds[k]!
+      const maskLayer = document.layers[maskId]
+      if (maskLayer === undefined || maskLayer.clippingMask !== true) continue
+      const clipRgba = renderNodeRgba(document, maskId, frameId, frameIndex, false)
+      if (clipRgba !== null) {
+        const { step } = buildBakedAboveStep(clipRgba, maskLayer.blend, baseAlphaMask, totalPixels)
+        if (step !== null) steps.push(step)
+      }
+    }
+
+    i = j
+  }
+
+  return steps
+}
+
+function compositeBakedStepsInto(steps: readonly BakedAboveStep[], output: Uint8ClampedArray): void {
+  for (let s = 0; s < steps.length; s += 1) {
+    const step = steps[s]!
+    const { rgba, blend, clipMask, activeOffsets } = step
+    const n = activeOffsets.length
+    if (clipMask === null) {
+      for (let i = 0; i < n; i += 1) {
+        const off = activeOffsets[i]!
+        compositePixelWithBlendFast(
+          output,
+          off,
+          rgba[off] ?? 0,
+          rgba[off + 1] ?? 0,
+          rgba[off + 2] ?? 0,
+          (rgba[off + 3] ?? 0) / 255,
+          blend,
+        )
+      }
+    } else {
+      for (let i = 0; i < n; i += 1) {
+        const off = activeOffsets[i]!
+        const alphaByte = Math.round((rgba[off + 3] ?? 0) * ((clipMask[off >>> 2] ?? 0) / 255))
+        if (alphaByte <= 0) continue
+        compositePixelWithBlendFast(
+          output,
+          off,
+          rgba[off] ?? 0,
+          rgba[off + 1] ?? 0,
+          rgba[off + 2] ?? 0,
+          alphaByte / 255,
+          blend,
+        )
+      }
+    }
+  }
+}
+
+function compositeBakedStepsAtOffset(
+  steps: readonly BakedAboveStep[],
+  output: Uint8ClampedArray,
+  off: number,
+  pixelIndex: number,
+): void {
+  for (let s = 0; s < steps.length; s += 1) {
+    const step = steps[s]!
+    let alphaByte = step.rgba[off + 3] ?? 0
+    if (alphaByte === 0) continue
+    if (step.clipMask !== null) {
+      alphaByte = Math.round(alphaByte * ((step.clipMask[pixelIndex] ?? 0) / 255))
+      if (alphaByte <= 0) continue
+    }
+    compositePixelWithBlendFast(
+      output,
+      off,
+      step.rgba[off] ?? 0,
+      step.rgba[off + 1] ?? 0,
+      step.rgba[off + 2] ?? 0,
+      alphaByte / 255,
+      step.blend,
+    )
+  }
+}
+
+function copyWorkingBufferBytes(
+  working: WorkingPixelBuffer,
+  dest: Uint8Array | Uint8ClampedArray,
+): void {
+  if (working.copyBytesTo !== undefined) {
+    working.copyBytesTo(dest)
+    return
+  }
+  const len = working.byteLength
+  for (let i = 0; i < len; i += 1) {
+    dest[i] = working.readByte(i)
+  }
+}
+
 /**
  * Creates an efficient preview compositor for an in-progress stroke or move preview.
  * Handles root layers, grouped layers (with group opacity/blend), magic, tilemap, and reference layers.
@@ -1863,7 +2135,7 @@ export function createStrokeCompositor(
     )
   }
 
-  // For arbitrary nested ancestor levels, precompute siblings below & above at each level
+  // For arbitrary nested ancestor levels, precompute siblings below & pre-bake siblings above at each level
   const groupLevels = ancestorChain.map((group, levelIdx) => {
     const childTargetId =
       levelIdx + 1 < ancestorChain.length ? ancestorChain[levelIdx + 1]!.id : activeLayerId
@@ -1888,6 +2160,7 @@ export function createStrokeCompositor(
       group,
       belowBuffer,
       aboveIds,
+      bakedAbove: null as BakedAboveStep[] | null,
       scratch: new Uint8ClampedArray(totalPixels * 4),
     }
   })
@@ -1915,6 +2188,59 @@ export function createStrokeCompositor(
   let transformedRgbaGrid: Uint8ClampedArray | null = null
   const output = new Uint8ClampedArray(totalPixels * 4)
 
+  const currWorkingBytes =
+    working.kind === 'rgba8'
+      ? new Uint8ClampedArray(working.byteLength)
+      : new Uint8Array(working.byteLength)
+  const prevWorkingBytes =
+    working.kind === 'rgba8'
+      ? new Uint8ClampedArray(working.byteLength)
+      : new Uint8Array(working.byteLength)
+  const wordDiffSupported =
+    working.byteLength >= 4 &&
+    working.byteLength % 4 === 0 &&
+    currWorkingBytes.byteOffset % 4 === 0 &&
+    prevWorkingBytes.byteOffset % 4 === 0
+  const currWorkingWords = wordDiffSupported
+    ? new Uint32Array(currWorkingBytes.buffer, currWorkingBytes.byteOffset, working.byteLength >>> 2)
+    : null
+  const prevWorkingWords = wordDiffSupported
+    ? new Uint32Array(prevWorkingBytes.buffer, prevWorkingBytes.byteOffset, working.byteLength >>> 2)
+    : null
+  const maxIncrementalDirty = Math.min(totalPixels, 16384)
+  const dirtyPixelList = new Int32Array(maxIncrementalDirty)
+  let hasBaselineFrame = false
+
+  let bakedRootAbove: BakedAboveStep[] | null = null
+  let bakedMaskTailAbove: BakedAboveStep[] | null = null
+  let cachedMaskSiblings: Map<Id, Uint8ClampedArray | null> | null = null
+
+  const invalidateBakedAbove = (): void => {
+    bakedRootAbove = null
+    bakedMaskTailAbove = null
+    cachedMaskSiblings = null
+    for (const lvl of groupLevels) {
+      lvl.bakedAbove = null
+    }
+    hasBaselineFrame = false
+  }
+
+  const paletteDoc = (): ProjectDocument =>
+    currentPalette === document.palette ? document : { ...document, palette: currentPalette }
+
+  const getBakedRootAbove = (): readonly BakedAboveStep[] => {
+    if (bakedRootAbove === null) {
+      bakedRootAbove = compileImmutableSiblingSteps(
+        paletteDoc(),
+        rootAboveIds,
+        frameId,
+        frameIndex,
+        false,
+      )
+    }
+    return bakedRootAbove
+  }
+
   let workingFxScratch: Uint8ClampedArray | null = null
   const activeLayerHasScopedEffects = Boolean(
     document.effects?.some(
@@ -1922,7 +2248,17 @@ export function createStrokeCompositor(
     ),
   )
 
-  const renderWorkingInto = (target: Uint8ClampedArray) => {
+  const firstAboveLayer = rootAboveIds[0] !== undefined ? document.layers[rootAboveIds[0]] : undefined
+  const hasMaskChain =
+    groupLevels.length === 0 &&
+    (rootChainBaseIdx < activeRootIndex ||
+      firstAboveLayer?.croppingMask === true ||
+      firstAboveLayer?.clippingMask === true)
+
+  const renderWorkingFromBytesInto = (
+    target: Uint8ClampedArray,
+    bytes: Uint8Array | Uint8ClampedArray,
+  ) => {
     if (activeAlpha <= 0 || activeLayer === undefined) return
     const magicShift =
       activeLayer.kind === 'magic'
@@ -1947,7 +2283,7 @@ export function createStrokeCompositor(
     }
 
     if (working.kind === 'rgba8') {
-      let sourceRgba: Uint8ClampedArray | null = null
+      let sourceRgba: Uint8Array | Uint8ClampedArray = bytes
       if (hasTransform) {
         if (transformedRgbaGrid === null) transformedRgbaGrid = new Uint8ClampedArray(totalPixels * 4)
         else transformedRgbaGrid.fill(0)
@@ -1957,13 +2293,11 @@ export function createStrokeCompositor(
         const maxCx = Math.min(width, width - workingOffsetX)
         for (let cy = minCy; cy < maxCy; cy += 1) {
           const dy = cy + workingOffsetY
-          for (let cx = minCx; cx < maxCx; cx += 1) {
-            const sOff = (cy * width + cx) * 4
-            const dOff = (dy * width + (cx + workingOffsetX)) * 4
-            transformedRgbaGrid[dOff] = working.readByte(sOff)
-            transformedRgbaGrid[dOff + 1] = working.readByte(sOff + 1)
-            transformedRgbaGrid[dOff + 2] = working.readByte(sOff + 2)
-            transformedRgbaGrid[dOff + 3] = working.readByte(sOff + 3)
+          const srcRowOff = (cy * width + minCx) * 4
+          const dstRowOff = (dy * width + minCx + workingOffsetX) * 4
+          const rowBytes = (maxCx - minCx) * 4
+          if (rowBytes > 0) {
+            transformedRgbaGrid.set(bytes.subarray(srcRowOff, srcRowOff + rowBytes), dstRowOff)
           }
         }
         for (const pixel of workingOffCanvasPixels) {
@@ -1981,33 +2315,48 @@ export function createStrokeCompositor(
         sourceRgba = transformedRgbaGrid
       }
 
-      for (let y = 0; y < height; y += 1) {
-        for (let x = 0; x < width; x += 1) {
-          let sx = x - magicShift.dx
-          let sy = y - magicShift.dy
-          if (magicShift.wrap) {
-            sx = ((sx % width) + width) % width
-            sy = ((sy % height) + height) % height
-          } else if (sx < 0 || sy < 0 || sx >= width || sy >= height) {
-            continue
-          }
-          const sOff = (sy * width + sx) * 4
-          const r = sourceRgba ? (sourceRgba[sOff] ?? 0) : working.readByte(sOff)
-          const g = sourceRgba ? (sourceRgba[sOff + 1] ?? 0) : working.readByte(sOff + 1)
-          const b = sourceRgba ? (sourceRgba[sOff + 2] ?? 0) : working.readByte(sOff + 2)
-          const aByte = sourceRgba ? (sourceRgba[sOff + 3] ?? 0) : working.readByte(sOff + 3)
+      if (magicShift.dx === 0 && magicShift.dy === 0 && !magicShift.wrap) {
+        for (let p = 0; p < totalPixels; p += 1) {
+          const off = p * 4
+          const aByte = sourceRgba[off + 3] ?? 0
           if (aByte === 0) continue
-          compositePixelWithBlend(
+          compositePixelWithBlendFast(
             directTarget,
-            (y * width + x) * 4,
-            r,
-            g,
-            b,
+            off,
+            sourceRgba[off] ?? 0,
+            sourceRgba[off + 1] ?? 0,
+            sourceRgba[off + 2] ?? 0,
             (aByte / 255) * directAlpha,
             directBlend,
           )
         }
+      } else {
+        for (let y = 0; y < height; y += 1) {
+          for (let x = 0; x < width; x += 1) {
+            let sx = x - magicShift.dx
+            let sy = y - magicShift.dy
+            if (magicShift.wrap) {
+              sx = ((sx % width) + width) % width
+              sy = ((sy % height) + height) % height
+            } else if (sx < 0 || sy < 0 || sx >= width || sy >= height) {
+              continue
+            }
+            const sOff = (sy * width + sx) * 4
+            const aByte = sourceRgba[sOff + 3] ?? 0
+            if (aByte === 0) continue
+            compositePixelWithBlendFast(
+              directTarget,
+              (y * width + x) * 4,
+              sourceRgba[sOff] ?? 0,
+              sourceRgba[sOff + 1] ?? 0,
+              sourceRgba[sOff + 2] ?? 0,
+              (aByte / 255) * directAlpha,
+              directBlend,
+            )
+          }
+        }
       }
+
       if (activeLayerHasScopedEffects && workingFxScratch !== null) {
         const fxOut = applyLayerScopedEffects(workingFxScratch, width, height, activeLayerId, document, {
           quality: 'draft',
@@ -2018,7 +2367,7 @@ export function createStrokeCompositor(
           const offset = pixel * 4
           const srcA = ((fxOut[offset + 3] ?? 0) / 255) * layerAlpha
           if (srcA <= 0) continue
-          compositePixelWithBlend(
+          compositePixelWithBlendFast(
             target,
             offset,
             fxOut[offset] ?? 0,
@@ -2032,7 +2381,7 @@ export function createStrokeCompositor(
       return
     }
 
-    let sourceGrid: Uint8Array | null = null
+    let sourceGrid: Uint8Array | Uint8ClampedArray = bytes
     if (hasTransform) {
       if (transformedGrid === null) transformedGrid = new Uint8Array(totalPixels)
       else transformedGrid.fill(0)
@@ -2042,10 +2391,11 @@ export function createStrokeCompositor(
       const maxCx = Math.min(width, width - workingOffsetX)
       for (let cy = minCy; cy < maxCy; cy += 1) {
         const dy = cy + workingOffsetY
-        const srcRow = cy * width
-        const dstRow = dy * width
-        for (let cx = minCx; cx < maxCx; cx += 1) {
-          transformedGrid[dstRow + cx + workingOffsetX] = working.readByte(srcRow + cx)
+        const srcRowStart = cy * width + minCx
+        const dstRowStart = dy * width + minCx + workingOffsetX
+        const rowLen = maxCx - minCx
+        if (rowLen > 0) {
+          transformedGrid.set(bytes.subarray(srcRowStart, srcRowStart + rowLen), dstRowStart)
         }
       }
       for (const pixel of workingOffCanvasPixels) {
@@ -2058,26 +2408,15 @@ export function createStrokeCompositor(
       sourceGrid = transformedGrid
     }
 
-    for (let y = 0; y < height; y += 1) {
-      for (let x = 0; x < width; x += 1) {
-        let sx = x - magicShift.dx
-        let sy = y - magicShift.dy
-        if (magicShift.wrap) {
-          sx = ((sx % width) + width) % width
-          sy = ((sy % height) + height) % height
-        } else if (sx < 0 || sy < 0 || sx >= width || sy >= height) {
-          continue
-        }
-        const index =
-          sourceGrid !== null
-            ? (sourceGrid[sy * width + sx] ?? 0)
-            : working.readByte(sy * width + sx)
+    if (magicShift.dx === 0 && magicShift.dy === 0 && !magicShift.wrap) {
+      for (let p = 0; p < totalPixels; p += 1) {
+        const index = sourceGrid[p] ?? 0
         if (isTransparentIndexedIndex(index, activePolicy)) continue
         const channels = paletteChannels[index]
         if (channels === undefined) continue
-        compositePixelWithBlend(
+        compositePixelWithBlendFast(
           directTarget,
-          (y * width + x) * 4,
+          p * 4,
           channels.r,
           channels.g,
           channels.b,
@@ -2085,7 +2424,34 @@ export function createStrokeCompositor(
           directBlend,
         )
       }
+    } else {
+      for (let y = 0; y < height; y += 1) {
+        for (let x = 0; x < width; x += 1) {
+          let sx = x - magicShift.dx
+          let sy = y - magicShift.dy
+          if (magicShift.wrap) {
+            sx = ((sx % width) + width) % width
+            sy = ((sy % height) + height) % height
+          } else if (sx < 0 || sy < 0 || sx >= width || sy >= height) {
+            continue
+          }
+          const index = sourceGrid[sy * width + sx] ?? 0
+          if (isTransparentIndexedIndex(index, activePolicy)) continue
+          const channels = paletteChannels[index]
+          if (channels === undefined) continue
+          compositePixelWithBlendFast(
+            directTarget,
+            (y * width + x) * 4,
+            channels.r,
+            channels.g,
+            channels.b,
+            directAlpha,
+            directBlend,
+          )
+        }
+      }
     }
+
     if (activeLayerHasScopedEffects && workingFxScratch !== null) {
       const fxOut = applyLayerScopedEffects(workingFxScratch, width, height, activeLayerId, document, {
         quality: 'draft',
@@ -2096,7 +2462,7 @@ export function createStrokeCompositor(
         const offset = pixel * 4
         const srcA = ((fxOut[offset + 3] ?? 0) / 255) * layerAlpha
         if (srcA <= 0) continue
-        compositePixelWithBlend(
+        compositePixelWithBlendFast(
           target,
           offset,
           fxOut[offset] ?? 0,
@@ -2112,20 +2478,79 @@ export function createStrokeCompositor(
   const blendScratchInto = (dest: Uint8ClampedArray, src: Uint8ClampedArray, group: LayerNode) => {
     const gAlpha = group.visible ? clampUnit(group.opacity / 100) : 0
     if (gAlpha <= 0) return
+    const blend = group.blend
     for (let pixel = 0; pixel < totalPixels; pixel += 1) {
       const offset = pixel * 4
-      const srcA = ((src[offset + 3] ?? 0) / 255) * gAlpha
-      if (srcA <= 0) continue
-      compositePixelWithBlend(
+      const alphaByte = src[offset + 3] ?? 0
+      if (alphaByte === 0) continue
+      const srcA = (alphaByte / 255) * gAlpha
+      compositePixelWithBlendFast(
         dest,
         offset,
         src[offset] ?? 0,
         src[offset + 1] ?? 0,
         src[offset + 2] ?? 0,
         srcA,
-        group.blend,
+        blend,
       )
     }
+  }
+
+  const collectChangedPixels = (): number => {
+    let dirtyCount = 0
+    if (working.kind === 'rgba8') {
+      if (currWorkingWords !== null && prevWorkingWords !== null) {
+        const len = currWorkingWords.length
+        for (let p = 0; p < len; p += 1) {
+          if (currWorkingWords[p] !== prevWorkingWords[p]) {
+            if (dirtyCount >= maxIncrementalDirty) return -1
+            dirtyPixelList[dirtyCount] = p
+            dirtyCount += 1
+          }
+        }
+      } else {
+        for (let p = 0; p < totalPixels; p += 1) {
+          const off = p * 4
+          if (
+            currWorkingBytes[off] !== prevWorkingBytes[off] ||
+            currWorkingBytes[off + 1] !== prevWorkingBytes[off + 1] ||
+            currWorkingBytes[off + 2] !== prevWorkingBytes[off + 2] ||
+            currWorkingBytes[off + 3] !== prevWorkingBytes[off + 3]
+          ) {
+            if (dirtyCount >= maxIncrementalDirty) return -1
+            dirtyPixelList[dirtyCount] = p
+            dirtyCount += 1
+          }
+        }
+      }
+      return dirtyCount
+    }
+
+    if (currWorkingWords !== null && prevWorkingWords !== null) {
+      const len = currWorkingWords.length
+      for (let w = 0; w < len; w += 1) {
+        if (currWorkingWords[w] === prevWorkingWords[w]) continue
+        const baseP = w * 4
+        for (let k = 0; k < 4; k += 1) {
+          const p = baseP + k
+          if (currWorkingBytes[p] !== prevWorkingBytes[p]) {
+            if (dirtyCount >= maxIncrementalDirty) return -1
+            dirtyPixelList[dirtyCount] = p
+            dirtyCount += 1
+          }
+        }
+      }
+      return dirtyCount
+    }
+
+    for (let p = 0; p < totalPixels; p += 1) {
+      if (currWorkingBytes[p] !== prevWorkingBytes[p]) {
+        if (dirtyCount >= maxIncrementalDirty) return -1
+        dirtyPixelList[dirtyCount] = p
+        dirtyCount += 1
+      }
+    }
+    return dirtyCount
   }
 
   return {
@@ -2139,8 +2564,22 @@ export function createStrokeCompositor(
     },
     setPalette(nextPalette: Palette): void {
       if (nextPalette !== currentPalette) {
+        const oldColors = currentPalette.colors
+        const newColors = nextPalette.colors
+        let existingColorsChanged = newColors.length < oldColors.length
+        if (!existingColorsChanged) {
+          for (let i = 0; i < oldColors.length; i += 1) {
+            if (oldColors[i] !== newColors[i]) {
+              existingColorsChanged = true
+              break
+            }
+          }
+        }
         currentPalette = nextPalette
         paletteChannels = nextPalette.colors.map(parsePaletteColor)
+        if (existingColorsChanged) {
+          invalidateBakedAbove()
+        }
       }
     },
     setWorkingTransform(
@@ -2151,16 +2590,118 @@ export function createStrokeCompositor(
       workingOffsetX = Math.round(offsetX)
       workingOffsetY = Math.round(offsetY)
       workingOffCanvasPixels = offCanvasPixels
+      hasBaselineFrame = false
     },
     renderPreview(): Uint8ClampedArray {
+      copyWorkingBufferBytes(working, currWorkingBytes)
+
+      const canIncremental =
+        groupLevels.length === 0 &&
+        !hasMaskChain &&
+        !activeLayerHasScopedEffects &&
+        activeLayer?.kind !== 'magic' &&
+        workingOffsetX === 0 &&
+        workingOffsetY === 0 &&
+        workingOffCanvasPixels.length === 0
+
+      if (canIncremental) {
+        const rootSteps = getBakedRootAbove()
+        if (hasBaselineFrame) {
+          const dirtyCount = collectChangedPixels()
+          if (dirtyCount === 0) {
+            return output
+          }
+          if (dirtyCount > 0) {
+            for (let i = 0; i < dirtyCount; i += 1) {
+              const p = dirtyPixelList[i]!
+              const off = p * 4
+              output[off] = backdrop[off] ?? 0
+              output[off + 1] = backdrop[off + 1] ?? 0
+              output[off + 2] = backdrop[off + 2] ?? 0
+              output[off + 3] = backdrop[off + 3] ?? 0
+
+              if (activeAlpha > 0 && activeLayer !== undefined) {
+                if (working.kind === 'rgba8') {
+                  const aByte = currWorkingBytes[off + 3] ?? 0
+                  if (aByte > 0) {
+                    compositePixelWithBlendFast(
+                      output,
+                      off,
+                      currWorkingBytes[off] ?? 0,
+                      currWorkingBytes[off + 1] ?? 0,
+                      currWorkingBytes[off + 2] ?? 0,
+                      (aByte / 255) * activeAlpha,
+                      activeBlend,
+                    )
+                  }
+                  prevWorkingBytes[off] = currWorkingBytes[off] ?? 0
+                  prevWorkingBytes[off + 1] = currWorkingBytes[off + 1] ?? 0
+                  prevWorkingBytes[off + 2] = currWorkingBytes[off + 2] ?? 0
+                  prevWorkingBytes[off + 3] = currWorkingBytes[off + 3] ?? 0
+                } else {
+                  const idx = currWorkingBytes[p] ?? 0
+                  if (!isTransparentIndexedIndex(idx, activePolicy)) {
+                    const ch = paletteChannels[idx]
+                    if (ch !== undefined) {
+                      compositePixelWithBlendFast(
+                        output,
+                        off,
+                        ch.r,
+                        ch.g,
+                        ch.b,
+                        activeAlpha,
+                        activeBlend,
+                      )
+                    }
+                  }
+                  prevWorkingBytes[p] = idx
+                }
+              } else if (working.kind === 'rgba8') {
+                prevWorkingBytes[off] = currWorkingBytes[off] ?? 0
+                prevWorkingBytes[off + 1] = currWorkingBytes[off + 1] ?? 0
+                prevWorkingBytes[off + 2] = currWorkingBytes[off + 2] ?? 0
+                prevWorkingBytes[off + 3] = currWorkingBytes[off + 3] ?? 0
+              } else {
+                prevWorkingBytes[p] = currWorkingBytes[p] ?? 0
+              }
+
+              if (rootSteps.length > 0) {
+                compositeBakedStepsAtOffset(rootSteps, output, off, p)
+              }
+            }
+            return output
+          }
+        }
+
+        output.set(backdrop)
+        renderWorkingFromBytesInto(output, currWorkingBytes)
+        if (rootSteps.length > 0) {
+          compositeBakedStepsInto(rootSteps, output)
+        }
+        prevWorkingBytes.set(currWorkingBytes)
+        hasBaselineFrame = true
+        return output
+      }
+
+      hasBaselineFrame = false
       output.set(backdrop)
 
       if (groupLevels.length > 0) {
+        const doc = paletteDoc()
         const inner = groupLevels[groupLevels.length - 1]!
         inner.scratch.set(inner.belowBuffer)
-        renderWorkingInto(inner.scratch)
+        renderWorkingFromBytesInto(inner.scratch, currWorkingBytes)
         if (inner.aboveIds.length > 0) {
-          compositeSiblingListInto(document, inner.aboveIds, frameId, frameIndex, inner.scratch, inner.group.groupMask === true)
+          if (inner.bakedAbove === null) {
+            inner.bakedAbove = compileImmutableSiblingSteps(
+              doc,
+              inner.aboveIds,
+              frameId,
+              frameIndex,
+              inner.group.groupMask === true,
+            )
+          }
+          compositeBakedStepsInto(inner.bakedAbove, inner.scratch)
         }
         for (let lvlIdx = groupLevels.length - 1; lvlIdx > 0; lvlIdx -= 1) {
           const curLvl = groupLevels[lvlIdx]!
@@ -2168,92 +2709,107 @@ export function createStrokeCompositor(
           parentLvl.scratch.set(parentLvl.belowBuffer)
           blendScratchInto(parentLvl.scratch, curLvl.scratch, curLvl.group)
           if (parentLvl.aboveIds.length > 0) {
-            compositeSiblingListInto(document, parentLvl.aboveIds, frameId, frameIndex, parentLvl.scratch, parentLvl.group.groupMask === true)
+            if (parentLvl.bakedAbove === null) {
+              parentLvl.bakedAbove = compileImmutableSiblingSteps(
+                doc,
+                parentLvl.aboveIds,
+                frameId,
+                frameIndex,
+                parentLvl.group.groupMask === true,
+              )
+            }
+            compositeBakedStepsInto(parentLvl.bakedAbove, parentLvl.scratch)
           }
         }
         const topLvl = groupLevels[0]!
         blendScratchInto(output, topLvl.scratch, topLvl.group)
-        if (rootAboveIds.length > 0) {
-          compositeSiblingListInto(document, rootAboveIds, frameId, frameIndex, output, false)
+        const rootSteps = getBakedRootAbove()
+        if (rootSteps.length > 0) {
+          compositeBakedStepsInto(rootSteps, output)
         }
-      } else {
-        // Handle root-level mask chain around activeLayerId accurately during live stroke preview
-        const firstAboveLayer = rootAboveIds[0] !== undefined ? document.layers[rootAboveIds[0]] : undefined
-        const hasMaskChain =
-          rootChainBaseIdx < activeRootIndex ||
-          firstAboveLayer?.croppingMask === true ||
-          firstAboveLayer?.clippingMask === true
-
-        if (hasMaskChain) {
-          const chainEndIdx = (() => {
-            let k = activeRootIndex + 1
-            while (k < document.rootLayerIds.length) {
-              const sib = document.layers[document.rootLayerIds[k]!]
-              if (sib === undefined || (sib.croppingMask !== true && sib.clippingMask !== true)) break
-              k += 1
-            }
-            return k
-          })()
-          const baseId = document.rootLayerIds[rootChainBaseIdx]!
-          const baseNode = document.layers[baseId]
-          let baseRgba: Uint8ClampedArray | null = null
-          if (baseId === activeLayerId) {
-            const tmp = new Uint8ClampedArray(totalPixels * 4)
-            renderWorkingInto(tmp)
-            baseRgba = activeLayer && activeLayer.visible && activeLayer.opacity > 0 ? tmp : null
-          } else {
-            baseRgba = renderNodeRgba(document, baseId, frameId, frameIndex)
+      } else if (hasMaskChain) {
+        const doc = paletteDoc()
+        if (cachedMaskSiblings === null) cachedMaskSiblings = new Map()
+        const getSiblingRgba = (sibId: Id): Uint8ClampedArray | null => {
+          if (cachedMaskSiblings!.has(sibId)) {
+            return cachedMaskSiblings!.get(sibId) ?? null
           }
-          if (baseRgba !== null && baseNode !== undefined) {
-            for (let k = rootChainBaseIdx + 1; k < chainEndIdx; k += 1) {
-              const mId = document.rootLayerIds[k]!
-              const mLayer = document.layers[mId]
-              if (mLayer === undefined || mLayer.croppingMask !== true) continue
-              let cropRgba: Uint8ClampedArray | null = null
-              if (mId === activeLayerId) {
-                if (activeLayer && activeLayer.visible && activeLayer.opacity > 0) {
-                  cropRgba = new Uint8ClampedArray(totalPixels * 4)
-                  renderWorkingInto(cropRgba)
-                }
-              } else {
-                cropRgba = renderNodeRgba(document, mId, frameId, frameIndex)
+          const rendered = renderNodeRgba(doc, sibId, frameId, frameIndex)
+          cachedMaskSiblings!.set(sibId, rendered)
+          return rendered
+        }
+        const chainEndIdx = (() => {
+          let k = activeRootIndex + 1
+          while (k < document.rootLayerIds.length) {
+            const sib = document.layers[document.rootLayerIds[k]!]
+            if (sib === undefined || (sib.croppingMask !== true && sib.clippingMask !== true)) break
+            k += 1
+          }
+          return k
+        })()
+        const baseId = document.rootLayerIds[rootChainBaseIdx]!
+        const baseNode = document.layers[baseId]
+        let baseRgba: Uint8ClampedArray | null = null
+        if (baseId === activeLayerId) {
+          const tmp = new Uint8ClampedArray(totalPixels * 4)
+          renderWorkingFromBytesInto(tmp, currWorkingBytes)
+          baseRgba = activeLayer && activeLayer.visible && activeLayer.opacity > 0 ? tmp : null
+        } else {
+          const cached = getSiblingRgba(baseId)
+          baseRgba = cached !== null ? new Uint8ClampedArray(cached) : null
+        }
+        if (baseRgba !== null && baseNode !== undefined) {
+          for (let k = rootChainBaseIdx + 1; k < chainEndIdx; k += 1) {
+            const mId = document.rootLayerIds[k]!
+            const mLayer = document.layers[mId]
+            if (mLayer === undefined || mLayer.croppingMask !== true) continue
+            let cropRgba: Uint8ClampedArray | null = null
+            if (mId === activeLayerId) {
+              if (activeLayer && activeLayer.visible && activeLayer.opacity > 0) {
+                cropRgba = new Uint8ClampedArray(totalPixels * 4)
+                renderWorkingFromBytesInto(cropRgba, currWorkingBytes)
               }
-              if (cropRgba !== null) applyCroppingMaskAlpha(baseRgba, cropRgba, totalPixels)
+            } else {
+              cropRgba = getSiblingRgba(mId)
             }
-            const baseMask = blendRgbaBufferInto(baseRgba, width, height, baseNode.blend, output, null)
-            for (let k = rootChainBaseIdx + 1; k < chainEndIdx; k += 1) {
-              const mId = document.rootLayerIds[k]!
-              const mLayer = document.layers[mId]
-              if (mLayer === undefined || mLayer.clippingMask !== true) continue
-              let clipRgba: Uint8ClampedArray | null = null
-              if (mId === activeLayerId) {
-                if (activeLayer && activeLayer.visible && activeLayer.opacity > 0) {
-                  clipRgba = new Uint8ClampedArray(totalPixels * 4)
-                  renderWorkingInto(clipRgba)
-                }
-              } else {
-                clipRgba = renderNodeRgba(document, mId, frameId, frameIndex)
+            if (cropRgba !== null) applyCroppingMaskAlpha(baseRgba, cropRgba, totalPixels)
+          }
+          const baseMask = blendRgbaBufferInto(baseRgba, width, height, baseNode.blend, output, null)
+          for (let k = rootChainBaseIdx + 1; k < chainEndIdx; k += 1) {
+            const mId = document.rootLayerIds[k]!
+            const mLayer = document.layers[mId]
+            if (mLayer === undefined || mLayer.clippingMask !== true) continue
+            let clipRgba: Uint8ClampedArray | null = null
+            if (mId === activeLayerId) {
+              if (activeLayer && activeLayer.visible && activeLayer.opacity > 0) {
+                clipRgba = new Uint8ClampedArray(totalPixels * 4)
+                renderWorkingFromBytesInto(clipRgba, currWorkingBytes)
               }
-              if (clipRgba !== null) {
-                blendRgbaBufferInto(clipRgba, width, height, mLayer.blend, output, baseMask)
-              }
+            } else {
+              clipRgba = getSiblingRgba(mId)
+            }
+            if (clipRgba !== null) {
+              blendRgbaBufferInto(clipRgba, width, height, mLayer.blend, output, baseMask)
             }
           }
-          if (chainEndIdx < document.rootLayerIds.length) {
-            compositeSiblingListInto(
-              document,
+        }
+        if (chainEndIdx < document.rootLayerIds.length) {
+          if (bakedMaskTailAbove === null) {
+            bakedMaskTailAbove = compileImmutableSiblingSteps(
+              doc,
               document.rootLayerIds.slice(chainEndIdx),
               frameId,
               frameIndex,
-              output,
               false,
             )
           }
-        } else {
-          renderWorkingInto(output)
-          if (rootAboveIds.length > 0) {
-            compositeSiblingListInto(document, rootAboveIds, frameId, frameIndex, output, false)
-          }
+          compositeBakedStepsInto(bakedMaskTailAbove, output)
+        }
+      } else {
+        renderWorkingFromBytesInto(output, currWorkingBytes)
+        const rootSteps = getBakedRootAbove()
+        if (rootSteps.length > 0) {
+          compositeBakedStepsInto(rootSteps, output)
         }
       }
 

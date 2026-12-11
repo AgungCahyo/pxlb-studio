@@ -78,14 +78,36 @@ test.describe('Unified Grid System E2E', () => {
     await page.getByTestId('grid-snap-toggle').check()
     await expect(page.getByTestId('grid-snap-strength-slider')).toBeVisible()
 
+    // Confirm floating panel is non-blocking (.tool-panel without .gallery-backdrop) and only 2 tabs exist
+    await expect(dialog).toHaveClass(/tool-panel/)
+    await expect(page.locator('.gallery-backdrop[data-testid="guides-grids-dialog"]')).toHaveCount(0)
+    await expect(dialog.getByRole('tab')).toHaveCount(2)
+
+    // Draw directly on canvas AND undo while Grid & Guides floating panel remains open
+    await page.getByTestId('grid-visible-toggle').check()
+    await page.getByTestId('grid-snap-toggle').check()
+    await clickPixel(page, 10, 10)
+    await expectPixel(page, 10, 10, [0, 0, 0, 255])
+    await page.keyboard.press('Control+z')
+    await expectPixel(page, 10, 10, [255, 255, 255, 255])
+
     await page.getByTestId('grid-reset-btn').click()
     await expect(page.getByTestId('grid-type-select')).toHaveValue('square')
     await expect(page.getByTestId('grid-visible-toggle')).not.toBeChecked()
     await expect(page.getByTestId('grid-snap-toggle')).not.toBeChecked()
 
+    // Resize canvas to 256x256 and confirm Perspective Guides sync to document center
+    await page.getByTestId('additional-tools').click()
+    await page.getByTestId('more-tools-group-project').getByRole('button', { name: 'Resize Canvas' }).click()
+    await page.getByTestId('resize-width').fill('256')
+    await page.getByTestId('resize-height').fill('256')
+    await page.getByTestId('resize-apply').click()
+
     // Perspective Guides card -> switch to 2-Point and enter Edit Guides mode
     await expect(page.getByTestId('grid-perspective-card')).toBeVisible()
     await page.getByTestId('perspective-type-select').selectOption('2-point')
+    await page.getByTestId('perspective-advanced-details').locator('summary').click()
+    await expect(page.getByTestId('perspective-horizon-y')).toHaveValue('128')
     await page.getByTestId('perspective-edit-btn').click()
 
     await expect(dialog).toHaveCount(0)

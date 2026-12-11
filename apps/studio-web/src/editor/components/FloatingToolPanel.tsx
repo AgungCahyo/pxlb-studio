@@ -168,6 +168,7 @@ export function FloatingToolPanel({
     return () => window.removeEventListener('keydown', onKey)
   }, [closeOnEscape, open])
 
+  const effectiveZIndex = sheet ? Math.min(59, zIndex + 18) : zIndex
   if (!open || host === null) return null
   return createPortal(
     <div
@@ -181,8 +182,8 @@ export function FloatingToolPanel({
       data-floating-id={positionKey}
       style={
         sheet || position === null
-          ? { zIndex }
-          : { left: position.left, top: position.top, zIndex }
+          ? { zIndex: effectiveZIndex }
+          : { left: position.left, top: position.top, zIndex: effectiveZIndex }
       }
       onPointerDown={(event) => {
         event.stopPropagation()

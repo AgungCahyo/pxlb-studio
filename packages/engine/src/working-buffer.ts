@@ -25,6 +25,7 @@ export interface WorkingPixelBuffer {
 
   readByte(index: number): number
   writeByte(index: number, value: number): void
+  copyBytesTo?(target: Uint8Array | Uint8ClampedArray): void
   clear(): void
   fill(value: number): void
   copyFrom(source: WorkingPixelBuffer): void
@@ -76,6 +77,13 @@ class WorkingPixelBufferImpl implements WorkingPixelBuffer {
     assertByteIndex(index, this.byteLength)
     assertByteValue(value)
     this.#bytes[index] = value
+  }
+
+  copyBytesTo(target: Uint8Array | Uint8ClampedArray): void {
+    if (target.length !== this.byteLength) {
+      throw new Error(`Expected ${this.byteLength} target bytes, received ${target.length}`)
+    }
+    target.set(this.#bytes)
   }
 
   clear(): void {

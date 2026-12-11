@@ -447,6 +447,37 @@ export function usePointerAndGestureController({
   const moveSessionRef = externalMoveSessionRef ?? internalMoveSessionRef
   const symKnobDragRef = useRef<{ id: number; kind: 'center' | 'rotate' } | null>(null)
   const perspectiveDragRef = useRef<{ kind: 'vp'; id: string } | { kind: 'horizon' } | null>(null)
+  const pendingPerspectiveDragRef = useRef<{
+    drag: { kind: 'vp'; id: string } | { kind: 'horizon' }
+    x: number
+    y: number
+  } | null>(null)
+  const perspectiveDragRafRef = useRef<number | null>(null)
+  const perspectiveDimsRef = useRef({ width, height })
+  perspectiveDimsRef.current = { width, height }
+  const setPerspectiveGuidesRef = useRef(setPerspectiveGuides)
+  setPerspectiveGuidesRef.current = setPerspectiveGuides
+
+  function flushPerspectiveDragUpdate(): void {
+    if (perspectiveDragRafRef.current !== null) {
+      cancelAnimationFrame(perspectiveDragRafRef.current)
+      perspectiveDragRafRef.current = null
+    }
+    const pending = pendingPerspectiveDragRef.current
+    pendingPerspectiveDragRef.current = null
+    const updatePerspective = setPerspectiveGuidesRef.current
+    if (pending === null || !updatePerspective) return
+    const { width: docW, height: docH } = perspectiveDimsRef.current
+    if (pending.drag.kind === 'horizon') {
+      updatePerspective((prev) => movePerspectiveHorizon(prev, pending.y, docH))
+    } else {
+      const vpId = pending.drag.id
+      updatePerspective((prev) =>
+        movePerspectiveVanishingPoint(prev, vpId, pending.x, pending.y, docW, docH),
+      )
+    }
+  }
+
   const squeezeHoverActionRef = useRef<(() => void) | null>(null)
 
   function onStartPerspectiveVpDrag(id: string, event: ReactPointerEvent<HTMLElement>): void {
@@ -478,7 +509,14 @@ export function usePointerAndGestureController({
       }
     }
     window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      if (perspectiveDragRafRef.current !== null) {
+        cancelAnimationFrame(perspectiveDragRafRef.current)
+        perspectiveDragRafRef.current = null
+      }
+      pendingPerspectiveDragRef.current = null
+    }
   }, [editingPerspectiveGuidesRef, setEditingPerspectiveGuides])
   const touchTapStateRef = useRef<{
     maxCount: number
@@ -1514,12 +1552,9 @@ export function usePointerAndGestureController({
     if (perspectiveDragRef.current !== null && setPerspectiveGuides) {
       const drag = perspectiveDragRef.current
       const pos = documentPosition(event)
-      if (drag.kind === 'horizon') {
-        setPerspectiveGuides((prev) => movePerspectiveHorizon(prev, pos.y, height))
-      } else {
-        setPerspectiveGuides((prev) =>
-          movePerspectiveVanishingPoint(prev, drag.id, pos.x, pos.y, width, height),
-        )
+      pendingPerspectiveDragRef.current = { drag, x: pos.x, y: pos.y }
+      if (perspectiveDragRafRef.current === null) {
+        perspectiveDragRafRef.current = requestAnimationFrame(flushPerspectiveDragUpdate)
       }
       return
     }
@@ -2165,6 +2200,15 @@ export function usePointerAndGestureController({
     }
 
     if (perspectiveDragRef.current !== null) {
+      if (!cancelled) {
+        flushPerspectiveDragUpdate()
+      } else {
+        if (perspectiveDragRafRef.current !== null) {
+          cancelAnimationFrame(perspectiveDragRafRef.current)
+          perspectiveDragRafRef.current = null
+        }
+        pendingPerspectiveDragRef.current = null
+      }
       perspectiveDragRef.current = null
       if (event.currentTarget.hasPointerCapture(event.pointerId)) {
         event.currentTarget.releasePointerCapture(event.pointerId)

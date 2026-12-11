@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useEffect,
   useRef,
   type Dispatch,
   type MutableRefObject,
@@ -26,7 +27,6 @@ import {
   applySymmetryPoint,
   createStrokeCompositor,
   createStrokeOpacityBlendContext,
-  filterPixelPerfect,
   hexToRgb,
   isBaseLayer,
   isLayerEffectivelyLocked,
@@ -251,6 +251,96 @@ export interface StrokeSample extends FloatPoint {
   readonly pressure: number
 }
 
+interface PixelPerfectTailBackup {
+  readonly offsets: number[]
+  readonly prevBytes: number[]
+  readonly prevTouched: number[]
+  readonly hasPreOverlap: boolean
+}
+
+interface PixelPerfectIncrementalState {
+  filtered: Point[]
+  counts: Map<number, number>
+  tailBackup: PixelPerfectTailBackup | null
+}
+
+const pixelPerfectSessionState = new WeakMap<StrokeSession, PixelPerfectIncrementalState>()
+
+function collectUniqueSymmetryOffsets(
+  point: Point,
+  docWidth: number,
+  docHeight: number,
+  symmetryGroups: readonly SymmetryGroup[],
+  symmetryOpen: boolean,
+): number[] {
+  const targets = applySymmetryPoint(point, symmetryGroups, symmetryOpen)
+  const offsets: number[] = []
+  for (let i = 0; i < targets.length; i += 1) {
+    const t = targets[i]!
+    if (t.x < 0 || t.y < 0 || t.x >= docWidth || t.y >= docHeight) continue
+    const off = t.y * docWidth + t.x
+    if (!offsets.includes(off)) {
+      offsets.push(off)
+    }
+  }
+  return offsets
+}
+
+function capturePixelPerfectTailBackup(
+  offsets: readonly number[],
+  working: WorkingPixelBuffer,
+  blendCtx: StrokeSession['blendCtx'],
+  counts: ReadonlyMap<number, number>,
+): PixelPerfectTailBackup {
+  const prevBytes: number[] = []
+  const prevTouched: number[] = []
+  const isRgba = working.kind === 'rgba8'
+  let hasPreOverlap = false
+  for (let i = 0; i < offsets.length; i += 1) {
+    const off = offsets[i]!
+    if ((counts.get(off) ?? 0) > 0) hasPreOverlap = true
+    if (isRgba) {
+      const base = off * 4
+      prevBytes.push(
+        working.readByte(base),
+        working.readByte(base + 1),
+        working.readByte(base + 2),
+        working.readByte(base + 3),
+      )
+    } else {
+      prevBytes.push(working.readByte(off))
+    }
+    if (blendCtx !== undefined) {
+      prevTouched.push(blendCtx.touchedMask[off] ?? 0)
+    }
+  }
+  return { offsets: [...offsets], prevBytes, prevTouched, hasPreOverlap }
+}
+
+function restorePixelPerfectTailBackup(
+  backup: PixelPerfectTailBackup,
+  working: WorkingPixelBuffer,
+  blendCtx: StrokeSession['blendCtx'],
+): void {
+  const isRgba = working.kind === 'rgba8'
+  for (let i = 0; i < backup.offsets.length; i += 1) {
+    const off = backup.offsets[i]!
+    if (isRgba) {
+      const base = off * 4
+      const bIdx = i * 4
+      working.writeByte(base, backup.prevBytes[bIdx]!)
+      working.writeByte(base + 1, backup.prevBytes[bIdx + 1]!)
+      working.writeByte(base + 2, backup.prevBytes[bIdx + 2]!)
+      working.writeByte(base + 3, backup.prevBytes[bIdx + 3]!)
+    } else {
+      working.writeByte(off, backup.prevBytes[i]!)
+    }
+    if (blendCtx !== undefined) {
+      blendCtx.touchedMask[off] = backup.prevTouched[i] ?? 0
+    }
+  }
+}
+
 export function useStrokeEngine({
   historyRef,
   strokeRef,
@@ -322,6 +412,42 @@ export function useStrokeEngine({
   const stabilizerCatchUpInvokeRef = useRef(false)
   const continueStrokeRef = useRef<(point: Point, pressure?: number, render?: boolean) => boolean>(() => false)
   const scheduleStabilizerCatchUpRef = useRef<() => void>(() => {})
+  const previewRafRef = useRef<number | null>(null)
+  const previewDirtyRef = useRef(false)
+
+  const cancelScheduledPreview = useCallback((): void => {
+    previewDirtyRef.current = false
+    if (previewRafRef.current !== null) {
+      cancelAnimationFrame(previewRafRef.current)
+      previewRafRef.current = null
+    }
+  }, [])
+
+  const flushStrokePreview = useCallback((): void => {
+    previewRafRef.current = null
+    if (!previewDirtyRef.current) return
+    previewDirtyRef.current = false
+    const session = strokeRef.current
+    if (session !== null) {
+      renderCompositeToCanvas(session.compositor.renderPreview())
+    }
+  }, [renderCompositeToCanvas, strokeRef])
+
+  const scheduleStrokePreview = useCallback((): void => {
+    previewDirtyRef.current = true
+    if (previewRafRef.current !== null) return
+    previewRafRef.current = requestAnimationFrame(flushStrokePreview)
+  }, [flushStrokePreview])
+
+  useEffect(() => {
+    return () => {
+      if (previewRafRef.current !== null) {
+        cancelAnimationFrame(previewRafRef.current)
+        previewRafRef.current = null
+      }
+      previewDirtyRef.current = false
+    }
+  }, [])
 
   const snapPointWithGuides = useCallback(
     (pt: Point, doc: ProjectDocument): Point => {
@@ -375,19 +501,15 @@ export function useStrokeEngine({
         return
       }
 
+      cancelScheduledPreview()
       const activeTool = toolRef.current
-      const snapActive = isAnySnapActive(current.document)
+      const isGeometricSnapTool =
+        activeTool === 'line' ||
+        activeTool === 'rect' ||
+        activeTool === 'light-beam' ||
+        activeTool === 'light-streak'
       const point =
-        snapActive &&
-        (activeTool === 'brush' ||
-          activeTool === 'eraser' ||
-          activeTool === 'line' ||
-          activeTool === 'rect' ||
-          activeTool === 'light-brush' ||
-          activeTool === 'light-beam' ||
-          activeTool === 'light-streak' ||
-          activeTool === 'light-trail' ||
-          activeTool === 'neon-pen')
+        isGeometricSnapTool && isAnySnapActive(current.document)
           ? snapPointWithGuides(rawOriginPoint, current.document)
           : rawOriginPoint
       const rawOpacity = brushOpacityRef.current
@@ -852,12 +974,13 @@ export function useStrokeEngine({
       brushModeRef,
       brushOpacityRef,
       brushSizeRef,
+      cancelScheduledPreview,
       customBrushesRef,
       customObjectsRef,
       ditherPatternRef,
       findActiveCel,
-      gridConfigRef,
       historyRef,
+      isAnySnapActive,
       lightingToolOptionsRef,
       lineCurveModeRef,
       liquifyIntensityRef,
@@ -927,15 +1050,6 @@ export function useStrokeEngine({
         }
         if (pixelX === session.last.x && pixelY === session.last.y) return false
         point = { x: pixelX, y: pixelY }
-      } else if (
-        isAnySnapActive(session.colorDocument) &&
-        (session.tool === 'brush' ||
-          session.tool === 'eraser' ||
-          session.tool === 'light-brush' ||
-          session.tool === 'light-trail' ||
-          session.tool === 'neon-pen')
-      ) {
-        point = snapPointWithGuides(point, session.colorDocument)
       }
 
       const clampedPressure = Math.max(0.05, Math.min(1, Number.isFinite(pressure) ? pressure : 1))
@@ -987,11 +1101,16 @@ export function useStrokeEngine({
         const effOpacity =
           session.opacity *
           (prefsRef.current.pressureOpacityEnabled ? 0.35 + 0.65 * clampedPressure : 1)
+        const snappedEnd =
+          (session.tool === 'light-beam' || session.tool === 'light-streak') &&
+          isAnySnapActive(session.colorDocument)
+            ? snapPointWithGuides(point, session.colorDocument)
+            : point
         const targetEnd =
           (session.tool === 'light-beam' || session.tool === 'light-streak') &&
           perfectAngleRef.current
-            ? snapPointToPixelAngle(session.origin, snapPointWithGuides(point, session.colorDocument))
-            : snapPointWithGuides(point, session.colorDocument)
+            ? snapPointToPixelAngle(session.origin, snappedEnd)
+            : snappedEnd
 
         if (session.tool === 'light-brush') {
           const fromSym = applySymmetryPoint(
@@ -1137,7 +1256,9 @@ export function useStrokeEngine({
       } else if (session.tool === 'line' && session.baseWorking !== null) {
         session.working.copyFrom(session.baseWorking)
         session.blendCtx?.touchedMask.fill(0)
-        let targetEnd = snapPointWithGuides(point, session.colorDocument)
+        let targetEnd = isAnySnapActive(session.colorDocument)
+          ? snapPointWithGuides(point, session.colorDocument)
+          : point
         if (perfectAngleRef.current) {
           targetEnd = snapPointToPixelAngle(session.origin, targetEnd)
         }
@@ -1194,7 +1315,9 @@ export function useStrokeEngine({
         } else if (session.shapeRotated) {
           session.shapeEnd = { x: session.shapeEnd.x + dx, y: session.shapeEnd.y + dy }
         } else {
-          session.shapeEnd = snapPointWithGuides(point, session.colorDocument)
+          session.shapeEnd = isAnySnapActive(session.colorDocument)
+            ? snapPointWithGuides(point, session.colorDocument)
+            : point
         }
         const samples = rasterizeShapePoints({
           shapeMode: session.shapeMode,
@@ -1308,56 +1431,208 @@ export function useStrokeEngine({
           }
         }
       } else if (session.pixelPerfect && session.baseWorking !== null) {
-        for (const pt of linePoints(session.last, point)) {
-          const prev = session.rawPoints[session.rawPoints.length - 1]
-          if (prev === undefined || prev.x !== pt.x || prev.y !== pt.y) {
-            session.rawPoints.push(pt)
-          }
-        }
-        session.working.copyFrom(session.baseWorking)
-        session.blendCtx?.touchedMask.fill(0)
-        const filtered = filterPixelPerfect(session.rawPoints)
-        for (const sample of filtered) {
-          if (
-            paintWithSymmetry(
-              session.working,
-              sample,
-              1,
-              session.paletteIndex,
+        let ppState = pixelPerfectSessionState.get(session)
+        const symGroups = symmetryGroupsRef.current
+        const symOpen = symmetryOpenRef.current
+        if (ppState === undefined) {
+          const counts = new Map<number, number>()
+          const initial = session.rawPoints[0]
+          if (initial !== undefined) {
+            const initOffsets = collectUniqueSymmetryOffsets(
+              initial,
               docWidth,
               docHeight,
-              session.blendCtx?.document.palette ?? session.colorDocument.palette,
-              session.opacity,
-              session.alphaLock,
-              stampOpts,
+              symGroups,
+              symOpen,
             )
-          ) {
-            painted = true
+            for (const off of initOffsets) {
+              counts.set(off, (counts.get(off) ?? 0) + 1)
+            }
+          }
+          ppState = {
+            filtered: initial !== undefined ? [initial] : [],
+            counts,
+            tailBackup: null,
+          }
+          pixelPerfectSessionState.set(session, ppState)
+        }
+        const canRestoreO1 =
+          stampTileWrap === null &&
+          !(session.isTilemapLayer && session.tilemapConfig?.syncMatchingTiles)
+        const segment = linePoints(session.last, point)
+        for (let si = 0; si < segment.length; si += 1) {
+          const nextPt = segment[si]!
+          const prevRaw = session.rawPoints[session.rawPoints.length - 1]
+          if (prevRaw !== undefined && prevRaw.x === nextPt.x && prevRaw.y === nextPt.y) {
+            continue
+          }
+          session.rawPoints.push(nextPt)
+
+          const fLen = ppState.filtered.length
+          const tail = fLen >= 1 ? ppState.filtered[fLen - 1]! : undefined
+          const prev = fLen >= 2 ? ppState.filtered[fLen - 2]! : undefined
+          const dropTail =
+            prev !== undefined &&
+            tail !== undefined &&
+            (prev.x === tail.x || prev.y === tail.y) &&
+            (nextPt.x === tail.x || nextPt.y === tail.y) &&
+            Math.abs(prev.x - nextPt.x) === 1 &&
+            Math.abs(prev.y - nextPt.y) === 1
+
+          if (dropTail) {
+            ppState.filtered.pop()
+            const backup = ppState.tailBackup
+            if (backup !== null) {
+              for (const off of backup.offsets) {
+                const nextCount = (ppState.counts.get(off) ?? 0) - 1
+                if (nextCount <= 0) ppState.counts.delete(off)
+                else ppState.counts.set(off, nextCount)
+              }
+            }
+            if (canRestoreO1 && backup !== null && !backup.hasPreOverlap) {
+              restorePixelPerfectTailBackup(backup, session.working, session.blendCtx)
+              const nextOffsets = collectUniqueSymmetryOffsets(
+                nextPt,
+                docWidth,
+                docHeight,
+                symGroups,
+                symOpen,
+              )
+              ppState.tailBackup = capturePixelPerfectTailBackup(
+                nextOffsets,
+                session.working,
+                session.blendCtx,
+                ppState.counts,
+              )
+              for (const off of nextOffsets) {
+                ppState.counts.set(off, (ppState.counts.get(off) ?? 0) + 1)
+              }
+              ppState.filtered.push(nextPt)
+              if (
+                paintWithSymmetry(
+                  session.working,
+                  nextPt,
+                  1,
+                  session.paletteIndex,
+                  docWidth,
+                  docHeight,
+                  session.blendCtx?.document.palette ?? session.colorDocument.palette,
+                  session.opacity,
+                  session.alphaLock,
+                  stampOpts,
+                )
+              ) {
+                painted = true
+              }
+              painted = true
+            } else {
+              // Rare fallback rebuild on self-intersection or tile-wrap
+              ppState.filtered.push(nextPt)
+              session.working.copyFrom(session.baseWorking)
+              session.blendCtx?.touchedMask.fill(0)
+              ppState.counts.clear()
+              ppState.tailBackup = null
+              const palette = session.blendCtx?.document.palette ?? session.colorDocument.palette
+              for (let fi = 0; fi < ppState.filtered.length; fi += 1) {
+                const sample = ppState.filtered[fi]!
+                const offsets = collectUniqueSymmetryOffsets(
+                  sample,
+                  docWidth,
+                  docHeight,
+                  symGroups,
+                  symOpen,
+                )
+                if (fi === ppState.filtered.length - 1) {
+                  ppState.tailBackup = capturePixelPerfectTailBackup(
+                    offsets,
+                    session.working,
+                    session.blendCtx,
+                    ppState.counts,
+                  )
+                }
+                for (const off of offsets) {
+                  ppState.counts.set(off, (ppState.counts.get(off) ?? 0) + 1)
+                }
+                if (
+                  paintWithSymmetry(
+                    session.working,
+                    sample,
+                    1,
+                    session.paletteIndex,
+                    docWidth,
+                    docHeight,
+                    palette,
+                    session.opacity,
+                    session.alphaLock,
+                    stampOpts,
+                  )
+                ) {
+                  painted = true
+                }
+              }
+              painted = true
+            }
+          } else {
+            const nextOffsets = collectUniqueSymmetryOffsets(
+              nextPt,
+              docWidth,
+              docHeight,
+              symGroups,
+              symOpen,
+            )
+            ppState.tailBackup = capturePixelPerfectTailBackup(
+              nextOffsets,
+              session.working,
+              session.blendCtx,
+              ppState.counts,
+            )
+            for (const off of nextOffsets) {
+              ppState.counts.set(off, (ppState.counts.get(off) ?? 0) + 1)
+            }
+            ppState.filtered.push(nextPt)
+            if (
+              paintWithSymmetry(
+                session.working,
+                nextPt,
+                1,
+                session.paletteIndex,
+                docWidth,
+                docHeight,
+                session.blendCtx?.document.palette ?? session.colorDocument.palette,
+                session.opacity,
+                session.alphaLock,
+                stampOpts,
+              )
+            ) {
+              painted = true
+            }
           }
         }
       } else {
-        for (const sample of linePoints(session.last, point)) {
+        const segment = linePoints(session.last, point)
+        const palette = session.blendCtx?.document.palette ?? session.colorDocument.palette
+        const effSize = session.brushMode === 'contour' ? 1 : activeStrokeBrushSize
+        for (let i = 0; i < segment.length; i += 1) {
+          const sample = segment[i]!
           if (session.brushMode === 'contour') {
             const prev = session.rawPoints[session.rawPoints.length - 1]
             if (prev === undefined || prev.x !== sample.x || prev.y !== sample.y) {
               session.rawPoints.push(sample)
             }
           }
+          stampOpts.rngSeed = (session.rngSeed ^ (sample.x * 73856093) ^ (sample.y * 19349663)) >>> 0
           if (
             paintWithSymmetry(
               session.working,
               sample,
-              session.brushMode === 'contour' ? 1 : activeStrokeBrushSize,
+              effSize,
               session.paletteIndex,
               docWidth,
               docHeight,
-              session.blendCtx?.document.palette ?? session.colorDocument.palette,
+              palette,
               session.opacity,
               session.alphaLock,
-              {
-                ...stampOpts,
-                rngSeed: (session.rngSeed ^ (sample.x * 73856093) ^ (sample.y * 19349663)) >>> 0,
-              },
+              stampOpts,
             )
           ) {
             painted = true
@@ -1390,7 +1665,7 @@ export function useStrokeEngine({
       session.compositor.setPalette(session.colorDocument.palette)
 
       if (painted && render) {
-        renderCompositeToCanvas(session.compositor.renderPreview())
+        scheduleStrokePreview()
       }
       return painted
     },
@@ -1399,8 +1674,8 @@ export function useStrokeEngine({
       activeCustomObjectIdRef,
       customBrushesRef,
       customObjectsRef,
-      gridConfigRef,
       historyRef,
+      isAnySnapActive,
       lightingToolOptionsRef,
       liquifyIntensityRef,
       liquifyModeRef,
@@ -1410,7 +1685,7 @@ export function useStrokeEngine({
       polygonCornerRadiusRef,
       polygonSidesRef,
       prefsRef,
-      renderCompositeToCanvas,
+      scheduleStrokePreview,
       shapeCenterOriginRef,
       shapeModifierRef,
       shapePerfectRatioRef,
@@ -1459,15 +1734,30 @@ export function useStrokeEngine({
     (samples: readonly StrokeSample[]): void => {
       const session = strokeRef.current
       if (session === null || samples.length === 0) return
-      const lastSample = samples[samples.length - 1] as StrokeSample
+      const isFreehandBrushOrEraser =
+        (session.tool === 'brush' || session.tool === 'eraser') && stabilizerRef.current <= 0
       const smoothable =
-        (session.tool === 'brush' || session.tool === 'eraser') &&
+        isFreehandBrushOrEraser &&
         (session.brushMode === 'square' || session.brushMode === 'round') &&
-        stabilizerRef.current <= 0 &&
         (session.tool === 'eraser' ||
           session.actingAsEraser ||
           activeCustomObjectIdRef.current === null)
       if (!smoothable) {
+        if (isFreehandBrushOrEraser) {
+          let painted = false
+          for (let s = 0; s < samples.length; s += 1) {
+            const sample = samples[s] as StrokeSample
+            const px = Math.floor(sample.x)
+            const py = Math.floor(sample.y)
+            if (s > 0 && px === session.last.x && py === session.last.y) continue
+            if (continueStroke({ x: px, y: py }, sample.pressure, false)) {
+              painted = true
+            }
+          }
+          if (painted) scheduleStrokePreview()
+          return
+        }
+        const lastSample = samples[samples.length - 1] as StrokeSample
         continueStroke(
           { x: Math.floor(lastSample.x), y: Math.floor(lastSample.y) },
           lastSample.pressure,
@@ -1488,25 +1778,18 @@ export function useStrokeEngine({
         const targets = extendStrokePath(state.path, sample)
         for (let i = 0; i < targets.length; i += 1) {
           const target = targets[i] as Point
-          const isFinal = s === samples.length - 1 && i === targets.length - 1
-          if (session.pixelPerfect && session.baseWorking !== null && !isFinal) {
-            // Defer the (O(path)) pixel-perfect repaint to the final target of the event.
-            for (const pt of linePoints(session.last, target)) {
-              const prev = session.rawPoints[session.rawPoints.length - 1]
-              if (prev === undefined || prev.x !== pt.x || prev.y !== pt.y) session.rawPoints.push(pt)
-            }
-            session.last = target
-          } else if (continueStroke(target, sample.pressure, false)) {
+          if (continueStroke(target, sample.pressure, false)) {
             painted = true
           }
         }
       }
-      if (painted) renderCompositeToCanvas(session.compositor.renderPreview())
+      if (painted) scheduleStrokePreview()
     },
-    [activeCustomObjectIdRef, continueStroke, renderCompositeToCanvas, stabilizerRef, strokeRef],
+    [activeCustomObjectIdRef, continueStroke, scheduleStrokePreview, stabilizerRef, strokeRef],
   )
 
   const finishStroke = useCallback((): void => {
+    cancelScheduledPreview()
     const session = strokeRef.current
     if (session === null) return
     stabilizerSerialRef.current += 1
@@ -1549,7 +1832,9 @@ export function useStrokeEngine({
 
     // P0-5: Two-stage Bezier curve workflow — drag endpoints, then adjust interactive control handles
     if (session.tool === 'line' && lineCurveModeRef.current && session.baseWorking !== null) {
-      let targetEnd = snapPointWithGuides(session.last, session.colorDocument)
+      let targetEnd = isAnySnapActive(session.colorDocument)
+        ? snapPointWithGuides(session.last, session.colorDocument)
+        : session.last
       if (perfectAngleRef.current) {
         targetEnd = snapPointToPixelAngle(session.origin, targetEnd)
       }
@@ -1635,8 +1920,10 @@ export function useStrokeEngine({
     )
     commitDocument({ ...current, document: nextDocument }, session.label, { countAsStroke: true })
   }, [
+    cancelScheduledPreview,
     commitDocument,
     historyRef,
+    isAnySnapActive,
     lineCurveModeRef,
     lineCurveSessionRef,
     notify,
@@ -1660,7 +1947,10 @@ export function useStrokeEngine({
     ) {
       return false
     }
-    let targetEnd = snapPointWithGuides(session.last, session.colorDocument)
+    cancelScheduledPreview()
+    let targetEnd = isAnySnapActive(session.colorDocument)
+      ? snapPointWithGuides(session.last, session.colorDocument)
+      : session.last
     if (perfectAngleRef.current) {
       targetEnd = snapPointToPixelAngle(session.origin, targetEnd)
     }
@@ -1700,6 +1990,8 @@ export function useStrokeEngine({
     notify(translateActive('msg.polylineActiveHint'))
     return true
   }, [
+    cancelScheduledPreview,
+    isAnySnapActive,
     lineCurveModeRef,
     linePolylineSessionRef,
     notify,

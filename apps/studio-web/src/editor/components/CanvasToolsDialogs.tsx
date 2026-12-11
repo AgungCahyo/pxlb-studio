@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { FloatingToolPanel } from './FloatingToolPanel'
 import { StudioModal } from './StudioModal'
 import { handleTablistKeyDown } from './tablistKeyboard'
 import type { ArtworkStats, GridConfig, Guide, Id, PixelColorMode } from '@pxlb/document'
@@ -302,218 +303,122 @@ export function GuideLinesGridsDialog({
   onClose,
 }: GuideLinesGridsDialogProps) {
   const t = useStudioText()
-  const [tab, setTab] = useState<'grids' | 'guides' | 'perspective'>('grids')
+  const [tab, setTab] = useState<'grids' | 'guides'>('grids')
   const [newGuidePos, setNewGuidePos] = useState(Math.round(docWidth / 2))
 
-  if (!open) return null
-
   return (
-    <StudioModal
+    <FloatingToolPanel
       open={open}
+      title={t('guides.title')}
+      anchorSelector="[data-testid='additional-tools']"
+      positionKey="guides-grids"
+      testId="guides-grids-dialog"
       onClose={onClose}
-      backdropClassName="gallery-backdrop"
-      backdropTestId="guides-grids-dialog"
-      role="dialog"
-      ariaLabel={t('guides.title')}
     >
-      <div className="export-dialog bevel-panel" onClick={(e) => e.stopPropagation()}>
-        <header className="dock-head">
-          <Icon name="grid" />
-          <span>{t('guides.title')}</span>
-          <button type="button" className="mini-button" title={t('canvasTools.extra.closeGuidesAria')} aria-label={t('canvasTools.extra.closeGuidesAria')} onClick={onClose}>
-            <Icon name="close" />
-          </button>
-        </header>
-        <div
-          className="settings-tabs"
-          role="tablist"
-          aria-label={t('guides.title')}
-          onKeyDown={(e) =>
-            handleTablistKeyDown(e, ['grids', 'guides', 'perspective'] as const, tab, setTab)
-          }
+      <div
+        className="settings-tabs guides-panel-tabs"
+        role="tablist"
+        aria-label={t('guides.title')}
+        onKeyDown={(e) =>
+          handleTablistKeyDown(e, ['grids', 'guides'] as const, tab, setTab)
+        }
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'grids'}
+          tabIndex={tab === 'grids' ? 0 : -1}
+          className={`settings-tab ${tab === 'grids' ? 'active' : ''}`}
+          onClick={() => setTab('grids')}
         >
-          <button type="button" role="tab" aria-selected={tab === 'grids'} tabIndex={tab === 'grids' ? 0 : -1} className={`settings-tab ${tab === 'grids' ? 'active' : ''}`} onClick={() => setTab('grids')}>
-            {t('guides.tab.grids')}
-          </button>
-          <button type="button" role="tab" aria-selected={tab === 'guides'} tabIndex={tab === 'guides' ? 0 : -1} className={`settings-tab ${tab === 'guides' ? 'active' : ''}`} onClick={() => setTab('guides')}>
-            {t('guides.tab.lines')}
-          </button>
-          <button type="button" role="tab" aria-selected={tab === 'perspective'} tabIndex={tab === 'perspective' ? 0 : -1} className={`settings-tab ${tab === 'perspective' ? 'active' : ''}`} onClick={() => setTab('perspective')}>
-            {t('guides.tab.perspective')}
-          </button>
-        </div>
-        <div className="export-body">
-          {tab === 'guides' ? (
-            <div className="settings-group">
-              <label className="check-row">
-                <input
-                  type="checkbox"
-                  checked={snapToGuides}
-                  onChange={(e) => onToggleSnapToGuides(e.target.checked)}
-                />
-                <span>{t('guides.snap')}</span>
-              </label>
-              <div className="select-row">
-                <span>{t('guides.addAt')}</span>
-                <div className="color-chip-row">
-                  <NumericInput
-                    min={0}
-                    max={Math.max(docWidth, docHeight)}
-                    value={newGuidePos}
-                    aria-label={t('canvasTools.extra.guidePosAria')}
-                    onCommit={setNewGuidePos}
-                  />
-                  <button type="button" className="button" onClick={() => onAddGuide('vertical', newGuidePos)}>
-                    {t('guides.addVert')}
-                  </button>
-                  <button type="button" className="button" onClick={() => onAddGuide('horizontal', newGuidePos)}>
-                    {t('guides.addHoriz')}
+          {t('guides.tab.grids')}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'guides'}
+          tabIndex={tab === 'guides' ? 0 : -1}
+          className={`settings-tab ${tab === 'guides' ? 'active' : ''}`}
+          onClick={() => setTab('guides')}
+        >
+          {t('guides.tab.lines')}
+        </button>
+      </div>
+      {tab === 'guides' ? (
+        <div className="settings-group">
+          <label className="check-row">
+            <input
+              type="checkbox"
+              checked={snapToGuides}
+              onChange={(e) => onToggleSnapToGuides(e.target.checked)}
+            />
+            <span>{t('guides.snap')}</span>
+          </label>
+          <div className="select-row">
+            <span>{t('guides.addAt')}</span>
+            <div className="color-chip-row guides-add-row">
+              <NumericInput
+                min={0}
+                max={Math.max(docWidth, docHeight)}
+                value={newGuidePos}
+                aria-label={t('canvasTools.extra.guidePosAria')}
+                onCommit={setNewGuidePos}
+              />
+              <button type="button" className="button" onClick={() => onAddGuide('vertical', newGuidePos)}>
+                {t('guides.addVert')}
+              </button>
+              <button type="button" className="button" onClick={() => onAddGuide('horizontal', newGuidePos)}>
+                {t('guides.addHoriz')}
+              </button>
+            </div>
+          </div>
+          <div className="guides-list">
+            {guides.length === 0 ? (
+              <p className="panel-note">{t('guides.noneLines')}</p>
+            ) : (
+              guides.map((g) => (
+                <div key={g.id} className="guide-row">
+                  <span className="tabular">
+                    {g.orientation === 'vertical'
+                      ? t('canvasTools.extra.guideVert', { pos: g.position })
+                      : t('canvasTools.extra.guideHoriz', { pos: g.position })}
+                  </span>
+                  <button type="button" className="mini-button" title={t('common.delete')} aria-label={t('common.delete')} onClick={() => onRemoveGuide(g.id)}>
+                    <Icon name="trash" />
                   </button>
                 </div>
-              </div>
-              <div className="guides-list">
-                {guides.length === 0 ? (
-                  <p className="panel-note">{t('guides.noneLines')}</p>
-                ) : (
-                  guides.map((g) => (
-                    <div key={g.id} className="guide-row">
-                      <span className="tabular">
-                        {g.orientation === 'vertical'
-                          ? t('canvasTools.extra.guideVert', { pos: g.position })
-                          : t('canvasTools.extra.guideHoriz', { pos: g.position })}
-                      </span>
-                      <button type="button" className="mini-button" title={t('common.delete')} aria-label={t('common.delete')} onClick={() => onRemoveGuide(g.id)}>
-                        <Icon name="trash" />
-                      </button>
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
-          ) : null}
-
-          {tab === 'grids' ? (
-            <UnifiedGridSettings
-              config={gridConfig ?? gridConfigFromLegacy(customGrid, isometricGrid)}
-              onChange={(nextGrid) => {
-                if (onUpdateGridConfig) {
-                  onUpdateGridConfig(nextGrid)
-                  return
-                }
-                const legacy = toLegacyGridSnapshot(nextGrid)
-                onUpdateCustomGrid(legacy.customGrid)
-                onUpdateIsometricGrid(legacy.isometricGrid)
-              }}
-              docWidth={docWidth}
-              docHeight={docHeight}
-              showPixelGrid={showPixelGrid}
-              onTogglePixelGrid={onTogglePixelGrid}
-              pixelSnap={pixelSnap}
-              onTogglePixelSnap={onTogglePixelSnap}
-              gridThreshold={gridThreshold}
-              onChangeGridThreshold={onChangeGridThreshold}
-              perspectiveGuides={perspectiveGuides}
-              onUpdatePerspectiveGuides={onUpdatePerspectiveGuides}
-              onEditPerspectiveGuides={onEditPerspectiveGuides}
-            />
-          ) : null}
-
-          {tab === 'perspective' ? (
-            <div className="settings-group">
-              <label className="check-row">
-                <input
-                  type="checkbox"
-                  checked={perspectiveGuides.enabled}
-                  onChange={(e) => onUpdatePerspectiveGuides({ ...perspectiveGuides, enabled: e.target.checked })}
-                />
-                <span>{t('guides.perspShow')}</span>
-              </label>
-              <label className="select-row">
-                <span>{t('canvasTools.extra.rayCountVal', { count: perspectiveGuides.lineCount })}</span>
-                <input
-                  type="range"
-                  min={4}
-                  max={36}
-                  value={perspectiveGuides.lineCount}
-                  onChange={(e) => onUpdatePerspectiveGuides({ ...perspectiveGuides, lineCount: Number(e.target.value) })}
-                />
-              </label>
-              <div className="guides-list">
-                {perspectiveGuides.points.map((pt, idx) => (
-                  <div key={pt.id} className="guide-row">
-                    <span>{t('guides.pointLabel', { n: idx + 1 })}</span>
-                    <div className="layer-props-pair">
-                      <NumericInput
-                        integer={false}
-                        aria-label={t('canvasTools.extra.perspPtXAria', { n: idx + 1 })}
-                        value={pt.x}
-                        onCommit={(x) =>
-                          onUpdatePerspectiveGuides({
-                            ...perspectiveGuides,
-                            points: perspectiveGuides.points.map((p) =>
-                              p.id === pt.id ? { ...p, x } : p,
-                            ),
-                          })
-                        }
-                      />
-                      <NumericInput
-                        integer={false}
-                        aria-label={t('canvasTools.extra.perspPtYAria', { n: idx + 1 })}
-                        value={pt.y}
-                        onCommit={(y) =>
-                          onUpdatePerspectiveGuides({
-                            ...perspectiveGuides,
-                            points: perspectiveGuides.points.map((p) =>
-                              p.id === pt.id ? { ...p, y } : p,
-                            ),
-                          })
-                        }
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      className="mini-button"
-                      title={t('common.delete')}
-                      aria-label={t('common.delete')}
-                      onClick={() =>
-                        onUpdatePerspectiveGuides({
-                          ...perspectiveGuides,
-                          points: perspectiveGuides.points.filter((p) => p.id !== pt.id),
-                        })
-                      }
-                    >
-                      <Icon name="trash" />
-                    </button>
-                  </div>
-                ))}
-              </div>
-              {perspectiveGuides.points.length < 3 ? (
-                <button
-                  type="button"
-                  className="button full-width-btn"
-                  onClick={() =>
-                    onUpdatePerspectiveGuides({
-                      ...perspectiveGuides,
-                      enabled: true,
-                      points: [
-                        ...perspectiveGuides.points,
-                        {
-                          id: `vp-${Date.now()}`,
-                          x: Math.round(docWidth / 2),
-                          y: Math.round(docHeight / 2),
-                        },
-                      ],
-                    })
-                  }
-                >
-                  {t('guides.addPoint')}
-                </button>
-              ) : null}
-            </div>
-          ) : null}
+              ))
+            )}
+          </div>
         </div>
-      </div>
-    </StudioModal>
+      ) : null}
+
+      {tab === 'grids' ? (
+        <UnifiedGridSettings
+          config={gridConfig ?? gridConfigFromLegacy(customGrid, isometricGrid)}
+          onChange={(nextGrid) => {
+            if (onUpdateGridConfig) {
+              onUpdateGridConfig(nextGrid)
+              return
+            }
+            const legacy = toLegacyGridSnapshot(nextGrid)
+            onUpdateCustomGrid(legacy.customGrid)
+            onUpdateIsometricGrid(legacy.isometricGrid)
+          }}
+          docWidth={docWidth}
+          docHeight={docHeight}
+          showPixelGrid={showPixelGrid}
+          onTogglePixelGrid={onTogglePixelGrid}
+          pixelSnap={pixelSnap}
+          onTogglePixelSnap={onTogglePixelSnap}
+          gridThreshold={gridThreshold}
+          onChangeGridThreshold={onChangeGridThreshold}
+          perspectiveGuides={perspectiveGuides}
+          onUpdatePerspectiveGuides={onUpdatePerspectiveGuides}
+          onEditPerspectiveGuides={onEditPerspectiveGuides}
+        />
+      ) : null}
+    </FloatingToolPanel>
   )
 }
 

@@ -1676,6 +1676,24 @@
 }
 
 /* Unified Grid Settings */
+.tool-panel .guides-panel-tabs {
+  margin: -6px -8px 8px;
+}
+
+.tool-panel .guides-add-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  justify-content: flex-end;
+  flex: 1 1 160px;
+}
+
+.tool-panel .guides-add-row input {
+  width: 64px;
+  min-width: 56px;
+  flex: 0 0 auto;
+}
+
 .grid-settings-compact {
   display: flex;
   flex-direction: column;
@@ -1695,7 +1713,7 @@
 
 .grid-pair-row {
   display: grid;
-  grid-template-columns: repeat(2, minmax(58px, 76px));
+  grid-template-columns: repeat(2, minmax(52px, 72px));
   gap: 6px;
 }
 
@@ -1709,12 +1727,12 @@
 }
 
 .grid-range-row input[type='range'] {
-  width: min(140px, 100%);
-  min-width: 84px;
+  width: min(124px, 100%);
+  min-width: 72px;
 }
 
 .grid-range-value {
-  min-width: 36px;
+  min-width: 34px;
   text-align: right;
   font-size: var(--text-xs);
   color: var(--muted);

@@ -264,9 +264,10 @@ export function MobileTopBar({
   }
 
   return (
-    <header
-      className="mobile-topbar"
-      data-testid="mobile-topbar"
+    <>
+      <header
+        className="mobile-topbar"
+        data-testid="mobile-topbar"
       onPointerDown={(e) => e.stopPropagation()}
       onTouchStart={(e) => e.stopPropagation()}
     >
@@ -345,6 +346,7 @@ export function MobileTopBar({
           <Icon name="more" />
         </button>
       </div>
+      </header>
 
       {toast !== null ? (
         <div className="toast-banner mobile-toast-banner" role="status">
@@ -694,6 +696,6 @@ export function MobileTopBar({
           </button>
         </div>
       ) : null}
-    </header>
+    </>
   )
 }

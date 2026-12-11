@@ -595,3 +595,101 @@ describe('Perspective Presets, Pixel Snap & Fractional Pixel Grid Alignment', ()
   })
 })
 
+describe('StrokeCompositor Optimization Parity & Snap Accuracy', () => {
+  it('matches compositeDocument byte-for-byte across bottom/middle/top layers and blend modes', async () => {
+    const { addLayer, findCel } = await import('@pxlb/document')
+    const {
+      createStrokeCompositor,
+      materializeCelForCanvasEdit,
+      syncLinkedCelBuffer,
+    } = await import('../model')
+    const { commitWorkingBuffer } = await import('@pxlb/engine')
+
+    let doc = createEditorDocument(32, 32, 'CompParity').document
+    doc = addLayer(doc, { name: 'L2', kind: 'raster', parentId: null, blend: 'multiply', opacity: 80 })
+    doc = addLayer(doc, { name: 'L3', kind: 'raster', parentId: null, blend: 'screen', opacity: 60 })
+    doc = addLayer(doc, { name: 'L4', kind: 'raster', parentId: null, blend: 'normal', opacity: 90 })
+
+    const layerIds = doc.rootLayerIds
+    // Paint something onto top layers so above-layer compositing is non-trivial
+    for (let li = 1; li < layerIds.length; li += 1) {
+      const lid = layerIds[li]!
+      const cel = findCel(doc, lid, doc.activeFrameId)!
+      const { working, preservedOffCanvas } = materializeCelForCanvasEdit(doc, cel)
+      for (let y = li * 2; y < 12 + li * 2; y += 1) {
+        for (let x = li * 3; x < 12 + li * 3; x += 1) {
+          working.writeByte(y * 32 + x, Math.min(doc.palette.colors.length - 1, li + 1))
+        }
+      }
+      doc = syncLinkedCelBuffer(doc, cel.id, commitWorkingBuffer(working), {
+        offsetX: 0,
+        offsetY: 0,
+        offCanvasPixels: preservedOffCanvas,
+      })
+    }
+
+    // Edit bottom layer incrementally with StrokeCompositor
+    const bottomId = layerIds[0]!
+    const bottomCel = findCel(doc, bottomId, doc.activeFrameId)!
+    const { working, preservedOffCanvas } = materializeCelForCanvasEdit(doc, bottomCel)
+    const compositor = createStrokeCompositor(doc, bottomId, working, doc.palette, {
+      offsetX: 0,
+      offsetY: 0,
+      offCanvasPixels: preservedOffCanvas,
+    })
+
+    // First frame
+    working.writeByte(4 * 32 + 5, 2)
+    working.writeByte(4 * 32 + 6, 2)
+    const preview1 = compositor.renderPreview()
+    const expectedDoc1 = syncLinkedCelBuffer(doc, bottomCel.id, commitWorkingBuffer(working), {
+      offsetX: 0,
+      offsetY: 0,
+      offCanvasPixels: preservedOffCanvas,
+    })
+    expect(Array.from(preview1)).toEqual(
+      Array.from(compositeDocument(expectedDoc1, expectedDoc1.activeFrameId)),
+    )
+
+    // Subsequent frame mutating subset of pixels + reverting one pixel
+    working.writeByte(4 * 32 + 5, 1)
+    working.writeByte(18 * 32 + 20, 3)
+    const preview2 = compositor.renderPreview()
+    const expectedDoc2 = syncLinkedCelBuffer(doc, bottomCel.id, commitWorkingBuffer(working), {
+      offsetX: 0,
+      offsetY: 0,
+      offCanvasPixels: preservedOffCanvas,
+    })
+    expect(Array.from(preview2)).toEqual(
+      Array.from(compositeDocument(expectedDoc2, expectedDoc2.activeFrameId)),
+    )
+  })
+
+  it('snaps edge, intersection, center, and dot targets accurately for geometric tools', () => {
+    const sqEdge = normalizeGridConfig({
+      type: 'square',
+      snapEnabled: true,
+      snapTarget: 'edges',
+      cellWidth: 16,
+      cellHeight: 16,
+    })
+    const resEdge = snapPointToUnifiedGrid({ x: 14.5, y: 7 }, sqEdge, { threshold: 4 })
+    expect(resEdge.snapped).toBe(true)
+    expect(resEdge.targetKind).toBe('edges')
+    expect(resEdge.point).toEqual({ x: 16, y: 7 })
+
+    const triEdge = normalizeGridConfig({
+      type: 'triangular',
+      snapEnabled: true,
+      snapTarget: 'edges',
+      cellWidth: 24,
+      cellHeight: 20,
+    })
+    const resTri = snapPointToUnifiedGrid({ x: 12, y: 19 }, triEdge, { threshold: 4 })
+    expect(resTri.snapped).toBe(true)
+    expect(resTri.targetKind).toBe('edges')
+    expect(resTri.point.y).toBeCloseTo(20, 5)
+  })
+})
+
+
