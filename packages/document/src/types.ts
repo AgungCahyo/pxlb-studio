@@ -6,6 +6,7 @@ import type { GridConfig } from './grid'
 import type {
   TilemapProjectData,
   TilesetNineSliceTemplate,
+  TilesetSlicingMode,
   TilesetSlicingRule,
   TilesetSourceAsset,
   TilesetTerrainSet,
@@ -143,6 +144,7 @@ export interface TilesetAsset {
   readonly layoutSlots?: readonly (number | null)[]
   readonly gridColor?: string
   readonly sourceAssetId?: Id
+  readonly slicingMode?: TilesetSlicingMode
   readonly slicing?: TilesetSlicingRule
   readonly definitions?: readonly TilesetTileDefinition[]
   readonly terrains?: readonly TilesetTerrainSet[]

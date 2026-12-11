@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useState } from 'react'
-import type {
-  Id,
-  ProjectDocument,
-  TileAnimationFrameRef,
-  TileCollisionSpec,
-  TileTerrainRule,
-  TilesetAsset,
-  TilesetTerrainSet,
-  TilesetTileDefinition,
+import {
+  getDefaultTileAnchor,
+  type Id,
+  type ProjectDocument,
+  type TileAnchor,
+  type TileAnimationFrameRef,
+  type TileCollisionSpec,
+  type TileTerrainRule,
+  type TilesetAsset,
+  type TilesetTerrainSet,
+  type TilesetTileDefinition,
 } from '@pxlb/document'
 import { Icon } from '../../icons'
 import { useStudioText } from '../../localeContext'
@@ -22,6 +24,7 @@ import {
   deleteTileDefinitionInDocument,
   duplicateTileDefinitionInDocument,
   reorderTilesetDefinitionsInDocument,
+  trimTileDefinitionsInDocument,
   updateTileDefinitionInTileset,
 } from '../../tilemap/tilemapEngine'
 import { NumericInput } from '../../input/NumericInput'
@@ -97,6 +100,11 @@ export function TilePropertiesPopover({
 }: TilePropertiesPopoverProps) {
   const t = useStudioText()
   const [tileNameDraft, setTileNameDraft] = useState('')
+  const [boundsXDraft, setBoundsXDraft] = useState(0)
+  const [boundsYDraft, setBoundsYDraft] = useState(0)
+  const [boundsWDraft, setBoundsWDraft] = useState(16)
+  const [boundsHDraft, setBoundsHDraft] = useState(16)
+  const [anchorDraft, setAnchorDraft] = useState<TileAnchor>('bottom-left')
   const [collisionShapeDraft, setCollisionShapeDraft] = useState<'none' | 'full' | 'custom'>('none')
   const [tagsDraft, setTagsDraft] = useState('')
   const [customPropsDraft, setCustomPropsDraft] = useState('')
@@ -134,9 +142,16 @@ export function TilePropertiesPopover({
   const selectedIndex =
     selectedTileIds.length === 1 ? displayDefs.findIndex((d) => d.id === selectedTileIds[0]) : -1
 
+  const defaultAnchor = getDefaultTileAnchor(resolvedTileset?.slicingMode)
+
   useEffect(() => {
     if (!primarySelectedTile) {
       setTileNameDraft('')
+      setBoundsXDraft(0)
+      setBoundsYDraft(0)
+      setBoundsWDraft(16)
+      setBoundsHDraft(16)
+      setAnchorDraft(defaultAnchor)
       setCollisionShapeDraft('none')
       setTagsDraft('')
       setCustomPropsDraft('')
@@ -150,6 +165,11 @@ export function TilePropertiesPopover({
       return
     }
     setTileNameDraft(primarySelectedTile.name)
+    setBoundsXDraft(primarySelectedTile.x)
+    setBoundsYDraft(primarySelectedTile.y)
+    setBoundsWDraft(primarySelectedTile.width)
+    setBoundsHDraft(primarySelectedTile.height)
+    setAnchorDraft(primarySelectedTile.anchor ?? defaultAnchor)
     if (primarySelectedTile.collision?.solid) {
       setCollisionShapeDraft(primarySelectedTile.collision.shape === 'custom' ? 'custom' : 'full')
     } else {
@@ -179,7 +199,7 @@ export function TilePropertiesPopover({
         durationMs: f.durationMs,
       })),
     )
-  }, [primarySelectedTile, terrains])
+  }, [defaultAnchor, primarySelectedTile, terrains])
 
   if (!open) return null
 
@@ -228,7 +248,16 @@ export function TilePropertiesPopover({
 
     for (const tileId of selectedTileIds) {
       nextDoc = updateTileDefinitionInTileset(nextDoc, resolvedTileset.id, tileId, {
-        ...(selectedTileIds.length === 1 ? { name: tileNameDraft } : {}),
+        ...(selectedTileIds.length === 1
+          ? {
+              name: tileNameDraft,
+              x: boundsXDraft,
+              y: boundsYDraft,
+              width: boundsWDraft,
+              height: boundsHDraft,
+            }
+          : {}),
+        anchor: anchorDraft,
         collision,
         ...(selectedTileIds.length === 1 ? { customData: parsedCustom } : {}),
         ...(selectedTileIds.length === 1
@@ -399,10 +428,88 @@ export function TilePropertiesPopover({
 
             {primarySelectedTile ? (
               <>
-                <div className="tile-ws-meta tabular">
-                  {t('tsw.tileBoundsLabel')}: ({primarySelectedTile.x}, {primarySelectedTile.y}) ·{' '}
-                  {primarySelectedTile.width}×{primarySelectedTile.height}
+                <div className="tile-ws-head">
+                  <span className="tile-ws-meta tabular">
+                    {t('tsw.tileBoundsLabel')}: ({boundsXDraft}, {boundsYDraft}) · {boundsWDraft}×
+                    {boundsHDraft}
+                  </span>
+                  {resolvedTileset.sourceAssetId ? (
+                    <button
+                      type="button"
+                      className="mini-button"
+                      data-testid="ts-ws-tile-trim-btn"
+                      onClick={() =>
+                        onCommitDocument(
+                          trimTileDefinitionsInDocument(documentModel, resolvedTileset.id, [
+                            primarySelectedTile.id,
+                          ]),
+                          'Trim tile bounds',
+                        )
+                      }
+                    >
+                      <span>{t('tsw.trimRegion')}</span>
+                    </button>
+                  ) : null}
                 </div>
+                <div className="tile-ws-form-grid">
+                  <label>
+                    <span>X</span>
+                    <NumericInput
+                      min={0}
+                      max={4096}
+                      value={boundsXDraft}
+                      data-testid="ts-ws-tile-x"
+                      commitOnValidChange
+                      onCommit={setBoundsXDraft}
+                    />
+                  </label>
+                  <label>
+                    <span>Y</span>
+                    <NumericInput
+                      min={0}
+                      max={4096}
+                      value={boundsYDraft}
+                      data-testid="ts-ws-tile-y"
+                      commitOnValidChange
+                      onCommit={setBoundsYDraft}
+                    />
+                  </label>
+                  <label>
+                    <span>{t('tsw.widthShort')}</span>
+                    <NumericInput
+                      min={1}
+                      max={4096}
+                      value={boundsWDraft}
+                      data-testid="ts-ws-tile-w"
+                      commitOnValidChange
+                      onCommit={setBoundsWDraft}
+                    />
+                  </label>
+                  <label>
+                    <span>{t('tsw.heightShort')}</span>
+                    <NumericInput
+                      min={1}
+                      max={4096}
+                      value={boundsHDraft}
+                      data-testid="ts-ws-tile-h"
+                      commitOnValidChange
+                      onCommit={setBoundsHDraft}
+                    />
+                  </label>
+                </div>
+                <label>
+                  <span>{t('tsw.anchorLabel')}</span>
+                  <select
+                    value={anchorDraft}
+                    data-testid="ts-ws-tile-anchor-select"
+                    onChange={(e) => setAnchorDraft(e.target.value as TileAnchor)}
+                  >
+                    <option value="bottom-left">{t('tsw.anchorBottomLeft')}</option>
+                    <option value="top-left">{t('tsw.anchorTopLeft')}</option>
+                    <option value="bottom-center">{t('tsw.anchorBottomCenter')}</option>
+                    <option value="center">{t('tsw.anchorCenter')}</option>
+                  </select>
+                </label>
                 <label>
                   <span>{t('tsw.tileName')}</span>
                   <input
@@ -414,7 +521,21 @@ export function TilePropertiesPopover({
                   />
                 </label>
               </>
-            ) : null}
+            ) : (
+              <label>
+                <span>{t('tsw.anchorLabel')}</span>
+                <select
+                  value={anchorDraft}
+                  data-testid="ts-ws-tile-anchor-select"
+                  onChange={(e) => setAnchorDraft(e.target.value as TileAnchor)}
+                >
+                  <option value="bottom-left">{t('tsw.anchorBottomLeft')}</option>
+                  <option value="top-left">{t('tsw.anchorTopLeft')}</option>
+                  <option value="bottom-center">{t('tsw.anchorBottomCenter')}</option>
+                  <option value="center">{t('tsw.anchorCenter')}</option>
+                </select>
+              </label>
+            )}
 
             <label>
               <span>{t('tsw.collisionShape')}</span>

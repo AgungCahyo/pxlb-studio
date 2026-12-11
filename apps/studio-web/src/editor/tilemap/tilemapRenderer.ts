@@ -1,7 +1,9 @@
 import {
   DEFAULT_GRID_CONFIG,
+  getDefaultTileAnchor,
   getTilemapCellFromLayer,
   normalizeGridConfig,
+  resolveTilePlacementOffset,
   type GridConfig,
   type ProjectDocument,
   type TilemapCell,
@@ -10,7 +12,7 @@ import {
 } from '@pxlb/document'
 import { computeBackingStoreSize } from '../render'
 import { drawUnifiedGridOverlay } from '../grid/gridRenderer'
-import { resolveTileCanvas } from './tileBitmapCache'
+import { findTileDefinitionInTileset, resolveTileCanvas } from './tileBitmapCache'
 import { resolveAnimatedTileId, type TilemapClipboard, type TilemapSelectionRect } from './tilemapEngine'
 
 export interface TilemapViewportDrawOptions {
@@ -114,21 +116,65 @@ export function drawTilemapViewport(
     ctx.fillRect(panX, panY, mapW, mapH)
   }
 
-  // Viewport culling: only visit visible columns and rows
+  // Viewport culling: only visit visible columns and rows (expanded by oversized-tile overhang)
   const minCol = Math.max(0, Math.floor(-panX / cellW) - 1)
   const maxCol = Math.min(tilemap.columns - 1, Math.ceil((safeW - panX) / cellW) + 1)
   const minRow = Math.max(0, Math.floor(-panY / cellH) - 1)
   const maxRow = Math.min(tilemap.rows - 1, Math.ceil((safeH - panY) / cellH) + 1)
 
-  if (maxCol >= minCol && maxRow >= minRow) {
+  let maxTileW = tilemap.tileWidth
+  let maxTileH = tilemap.tileHeight
+  if (doc.tilesets) {
+    for (const ts of Object.values(doc.tilesets)) {
+      if (ts.tileWidth > maxTileW) maxTileW = ts.tileWidth
+      if (ts.tileHeight > maxTileH) maxTileH = ts.tileHeight
+      if (ts.definitions) {
+        for (const def of ts.definitions) {
+          if (def.width > maxTileW) maxTileW = def.width
+          if (def.height > maxTileH) maxTileH = def.height
+        }
+      }
+    }
+  }
+  const overhangCols = Math.min(32, Math.max(0, Math.ceil(maxTileW / Math.max(1, tilemap.tileWidth)) - 1))
+  const overhangRows = Math.min(32, Math.max(0, Math.ceil(maxTileH / Math.max(1, tilemap.tileHeight)) - 1))
+  const renderMinCol = Math.max(0, minCol - overhangCols)
+  const renderMaxCol = Math.min(tilemap.columns - 1, maxCol + overhangCols)
+  const renderMinRow = Math.max(0, minRow - overhangRows)
+  const renderMaxRow = Math.min(tilemap.rows - 1, maxRow + overhangRows)
+
+  const resolveDrawGeometry = (
+    stampCanvas: HTMLCanvasElement,
+    cell: TilemapCell,
+    effectiveTileId: string,
+    col: number,
+    row: number,
+  ) => {
+    const tileset = doc.tilesets?.[cell.tilesetId]
+    const def = tileset ? findTileDefinitionInTileset(tileset, effectiveTileId) : null
+    const { offsetX, offsetY } = resolveTilePlacementOffset(
+      stampCanvas.width,
+      stampCanvas.height,
+      tilemap.tileWidth,
+      tilemap.tileHeight,
+      def?.anchor ?? getDefaultTileAnchor(tileset?.slicingMode),
+    )
+    const drawW = stampCanvas.width * zoom
+    const drawH = stampCanvas.height * zoom
+    const dx = panX + col * cellW + offsetX * zoom
+    const dy = panY + row * cellH + offsetY * zoom
+    return { dx, dy, drawW, drawH }
+  }
+
+  if (renderMaxCol >= renderMinCol && renderMaxRow >= renderMinRow) {
     for (const layer of tilemap.layers) {
       if (!layer.visible || layer.opacity <= 0) continue
       ctx.save()
       ctx.globalAlpha = Math.max(0, Math.min(1, layer.opacity / 100))
       ctx.imageSmoothingEnabled = false
-      for (let row = minRow; row <= maxRow; row += 1) {
-        const dy = panY + row * cellH
-        for (let col = minCol; col <= maxCol; col += 1) {
+      for (let row = renderMinRow; row <= renderMaxRow; row += 1) {
+        const cellY = panY + row * cellH
+        for (let col = renderMinCol; col <= renderMaxCol; col += 1) {
           const cell = getTilemapCellFromLayer(layer, col, row, tilemap.chunkSize)
           if (!cell) continue
           const effectiveTileId =
@@ -144,17 +190,16 @@ export function drawTilemapViewport(
             cell.rotation,
           )
           if (!stamp) continue
-          const dx = panX + col * cellW
-          const drawW = Math.min(cellW, stamp.canvas.width * zoom)
-          const drawH = Math.min(cellH, stamp.canvas.height * zoom)
-          ctx.drawImage(stamp.canvas, dx, dy, drawW, drawH)
+          const geom = resolveDrawGeometry(stamp.canvas, cell, effectiveTileId, col, row)
+          ctx.drawImage(stamp.canvas, geom.dx, geom.dy, geom.drawW, geom.drawH)
           if (
             options.highlightManualOverrides &&
             layer.id === tilemap.activeLayerId &&
             cell.manualOverride
           ) {
+            const cellX = panX + col * cellW
             ctx.fillStyle = '#f59e0b'
-            ctx.fillRect(dx + cellW - 5, dy + 1, 4, 4)
+            ctx.fillRect(cellX + cellW - 5, cellY + 1, 4, 4)
           }
         }
       }
@@ -187,14 +232,9 @@ export function drawTilemapViewport(
         p.cell.rotation,
       )
       if (!stamp) continue
+      const geom = resolveDrawGeometry(stamp.canvas, p.cell, p.cell.tileId, p.col, p.row)
       ctx.globalAlpha = 0.72
-      ctx.drawImage(
-        stamp.canvas,
-        px,
-        py,
-        Math.min(cellW, stamp.canvas.width * zoom),
-        Math.min(cellH, stamp.canvas.height * zoom),
-      )
+      ctx.drawImage(stamp.canvas, geom.dx, geom.dy, geom.drawW, geom.drawH)
       ctx.globalAlpha = 1
       ctx.strokeStyle = 'rgba(56, 189, 248, 0.75)'
       ctx.lineWidth = 1
@@ -225,13 +265,8 @@ export function drawTilemapViewport(
           cell.rotation,
         )
         if (!stamp) continue
-        ctx.drawImage(
-          stamp.canvas,
-          panX + col * cellW,
-          panY + row * cellH,
-          Math.min(cellW, stamp.canvas.width * zoom),
-          Math.min(cellH, stamp.canvas.height * zoom),
-        )
+        const geom = resolveDrawGeometry(stamp.canvas, cell, cell.tileId, col, row)
+        ctx.drawImage(stamp.canvas, geom.dx, geom.dy, geom.drawW, geom.drawH)
       }
     }
     ctx.restore()
@@ -258,13 +293,8 @@ export function drawTilemapViewport(
           cell.rotation,
         )
         if (!stamp) continue
-        ctx.drawImage(
-          stamp.canvas,
-          panX + col * cellW,
-          panY + row * cellH,
-          Math.min(cellW, stamp.canvas.width * zoom),
-          Math.min(cellH, stamp.canvas.height * zoom),
-        )
+        const geom = resolveDrawGeometry(stamp.canvas, cell, cell.tileId, col, row)
+        ctx.drawImage(stamp.canvas, geom.dx, geom.dy, geom.drawW, geom.drawH)
       }
     }
     ctx.strokeStyle = 'rgba(56, 189, 248, 0.95)'
@@ -288,6 +318,7 @@ export function drawTilemapViewport(
   ) {
     const hx = panX + options.hoverCell.col * cellW
     const hy = panY + options.hoverCell.row * cellH
+    let stampGeom: { dx: number; dy: number; drawW: number; drawH: number } | null = null
     if (options.previewStamp) {
       const stamp = resolveTileCanvas(
         doc,
@@ -298,20 +329,36 @@ export function drawTilemapViewport(
         options.previewStamp.rotation,
       )
       if (stamp) {
+        stampGeom = resolveDrawGeometry(
+          stamp.canvas,
+          options.previewStamp,
+          options.previewStamp.tileId,
+          options.hoverCell.col,
+          options.hoverCell.row,
+        )
         ctx.save()
         ctx.globalAlpha = 0.6
         ctx.imageSmoothingEnabled = false
-        ctx.drawImage(
-          stamp.canvas,
-          hx,
-          hy,
-          Math.min(cellW, stamp.canvas.width * zoom),
-          Math.min(cellH, stamp.canvas.height * zoom),
-        )
+        ctx.drawImage(stamp.canvas, stampGeom.dx, stampGeom.dy, stampGeom.drawW, stampGeom.drawH)
         ctx.restore()
       }
     }
     ctx.save()
+    if (
+      stampGeom &&
+      (Math.abs(stampGeom.drawW - cellW) > 0.5 || Math.abs(stampGeom.drawH - cellH) > 0.5)
+    ) {
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.72)'
+      ctx.lineWidth = 1
+      ctx.setLineDash([4, 3])
+      ctx.strokeRect(
+        stampGeom.dx + 0.5,
+        stampGeom.dy + 0.5,
+        Math.max(1, stampGeom.drawW - 1),
+        Math.max(1, stampGeom.drawH - 1),
+      )
+      ctx.setLineDash([])
+    }
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)'
     ctx.lineWidth = 1.5
     ctx.strokeRect(hx + 0.5, hy + 0.5, Math.max(1, cellW - 1), Math.max(1, cellH - 1))

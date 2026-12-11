@@ -17,6 +17,8 @@ export const TILE_SIZE_PRESETS = [8, 16, 24, 32, 48, 64] as const
 export type TileSizePreset = (typeof TILE_SIZE_PRESETS)[number]
 
 export type TileRotation = 0 | 90 | 180 | 270
+export type TilesetSlicingMode = 'grid' | 'atlas'
+export type TileAnchor = 'top-left' | 'bottom-left' | 'bottom-center' | 'center'
 
 export interface TilesetSourceAsset {
   readonly id: Id
@@ -70,6 +72,7 @@ export interface TilesetTileDefinition {
   readonly y: number
   readonly width: number
   readonly height: number
+  readonly anchor?: TileAnchor
   readonly collision?: TileCollisionSpec
   readonly customData?: Readonly<Record<string, string | number | boolean>>
   readonly animation?: readonly TileAnimationFrameRef[]
@@ -151,6 +154,39 @@ export function formatTilemapChunkKey(cx: number, cy: number): string {
 export function normalizeTileRotation(deg: unknown): TileRotation {
   if (deg === 90 || deg === 180 || deg === 270) return deg
   return 0
+}
+
+export function getDefaultTileAnchor(slicingMode?: TilesetSlicingMode): TileAnchor {
+  return slicingMode === 'atlas' ? 'bottom-left' : 'top-left'
+}
+
+export function resolveTilePlacementOffset(
+  tileWidth: number,
+  tileHeight: number,
+  cellWidth: number,
+  cellHeight: number,
+  anchor: TileAnchor = 'bottom-left',
+): { readonly offsetX: number; readonly offsetY: number } {
+  switch (anchor) {
+    case 'top-left':
+      return { offsetX: 0, offsetY: 0 }
+    case 'bottom-center':
+      return {
+        offsetX: Math.round((cellWidth - tileWidth) / 2),
+        offsetY: cellHeight - tileHeight,
+      }
+    case 'center':
+      return {
+        offsetX: Math.round((cellWidth - tileWidth) / 2),
+        offsetY: Math.round((cellHeight - tileHeight) / 2),
+      }
+    case 'bottom-left':
+    default:
+      return {
+        offsetX: 0,
+        offsetY: cellHeight - tileHeight,
+      }
+  }
 }
 
 export function rotateTileRotation(rotation: TileRotation, quarterTurnsCW = 1): TileRotation {
@@ -935,6 +971,15 @@ export function validateTilesetExtensions(
   tileset: TilesetAsset,
 ): TilemapValidationIssue[] {
   const issues: TilemapValidationIssue[] = []
+  if (
+    tileset.slicingMode !== undefined &&
+    tileset.slicingMode !== 'grid' &&
+    tileset.slicingMode !== 'atlas'
+  ) {
+    issues.push(
+      tIssue('TILESET_SLICING_MODE', `${path}.slicingMode`, 'slicingMode must be grid or atlas'),
+    )
+  }
   if (tileset.slicing !== undefined) {
     const s = tileset.slicing
     if (
@@ -1014,6 +1059,15 @@ export function validateTilesetExtensions(
         def.height <= 0
       ) {
         issues.push(tIssue('TILESET_DEF_RECT', defPath, 'Tile definition rect is invalid'))
+      }
+      if (
+        def.anchor !== undefined &&
+        def.anchor !== 'top-left' &&
+        def.anchor !== 'bottom-left' &&
+        def.anchor !== 'bottom-center' &&
+        def.anchor !== 'center'
+      ) {
+        issues.push(tIssue('TILESET_DEF_ANCHOR', `${defPath}.anchor`, 'Tile definition anchor is invalid'))
       }
       if (def.terrainRule !== undefined) {
         const rulePath = `${defPath}.terrainRule`

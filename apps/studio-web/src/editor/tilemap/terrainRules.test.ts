@@ -205,18 +205,20 @@ describe('3x3 Autotiling, 47-tile Blob & 9-Slice Engine', () => {
       weight: 1,
     })
 
-    // Paint a row of isolated alternating Grass cells -> deterministically repeatable & distributes across both variants
+    // Paint isolated checkerboard Grass cells -> deterministically repeatable & distributes across both variants
     const pickedIds = new Set<string>()
-    for (let c = 0; c < 10; c += 2) {
-      const res = paintTerrainCellsInDocument(
-        doc,
-        layerId,
-        tilesetId,
-        [{ col: c, row: 0 }],
-        { terrainId: grassId },
-      )
-      doc = res.document
-      pickedIds.add(getTilemapCellFromLayer(doc.tilemap!.layers[0]!, c, 0)!.tileId)
+    for (let r = 0; r < 10; r += 2) {
+      for (let c = 0; c < 10; c += 2) {
+        const res = paintTerrainCellsInDocument(
+          doc,
+          layerId,
+          tilesetId,
+          [{ col: c, row: r }],
+          { terrainId: grassId },
+        )
+        doc = res.document
+        pickedIds.add(getTilemapCellFromLayer(doc.tilemap!.layers[0]!, c, r)!.tileId)
+      }
     }
     expect(pickedIds.size).toBe(2)
 

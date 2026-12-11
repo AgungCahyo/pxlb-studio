@@ -16,6 +16,8 @@ import { decodePxBinary, encodePxBinary } from '../pxFormat'
 import { deserializeDocument, serializeDocument } from '../persistence'
 import { ensureTilesetForTilemapLayer } from '../tileset'
 import {
+  addManualTileDefinitionInDocument,
+  applyAutoDetectedObjectsInDocument,
   buildTilemapExportJson,
   computeTileRectPlacements,
   copyTilemapSelection,
@@ -28,16 +30,25 @@ import {
   exportTilemapPngBytes,
   exportTilesetSheetAndMetadata,
   floodFillTilemapLayer,
+  mergeTileDefinitionsInDocument,
   moveTilemapSelection,
   pasteTilemapBlock,
   renameTilesetInDocument,
   reorderTilesetDefinitionsInDocument,
   renderTilemapCompositeRgba,
   resliceTilesetInDocument,
+  setTilesetSlicingModeInDocument,
+  splitTileDefinitionByIslandsInDocument,
   stepTileCellsBresenham,
   transformTilemapSelection,
+  trimTileDefinitionsInDocument,
   updateTileDefinitionInTileset,
 } from './tilemapEngine'
+import {
+  detectObjectBoundsAtPoint,
+  detectOpaqueObjectBounds,
+  trimRectToOpaquePixels,
+} from './atlasSlicer'
 import { resolveTileRgba } from './tileBitmapCache'
 
 function makeTestSheetRgba(width = 32, height = 16): Uint8ClampedArray {
@@ -368,5 +379,204 @@ describe('tilemapEngine & source-referenced tileset pipeline', () => {
     expect(batch.tilesets[0]!.id).not.toBe(batch.tilesets[1]!.id)
     expect(batch.totalTiles).toBe(4)
     expect(Object.keys(batch.document.tilesets ?? {})).toHaveLength(2)
+  })
+
+  it('auto-detects irregular atlas objects with uneven gaps, transparent keys, proximity merge, and magic pick', () => {
+    const w = 64
+    const h = 64
+    const rgba = new Uint8ClampedArray(w * h * 4)
+    // Paint background color key (#ff00ff)
+    for (let i = 0; i < rgba.length; i += 4) {
+      rgba[i] = 255
+      rgba[i + 1] = 0
+      rgba[i + 2] = 255
+      rgba[i + 3] = 255
+    }
+    const paintRect = (rx: number, ry: number, rw: number, rh: number, r: number, g: number, b: number) => {
+      for (let y = ry; y < ry + rh; y += 1) {
+        for (let x = rx; x < rx + rw; x += 1) {
+          const off = (y * w + x) * 4
+          rgba[off] = r
+          rgba[off + 1] = g
+          rgba[off + 2] = b
+          rgba[off + 3] = 255
+        }
+      }
+    }
+    // Small irregular rock (10x12) at (3, 5)
+    paintRect(3, 5, 10, 12, 120, 120, 130)
+    // Tall 2-part tree (crown + 2px gap + trunk) spanning 24x36 at (20, 4)
+    paintRect(20, 4, 24, 18, 40, 180, 70)
+    paintRect(28, 24, 8, 16, 140, 90, 40)
+    // Tiny 1x1 speck noise at (2, 50)
+    paintRect(2, 50, 1, 1, 255, 255, 255)
+    // Hollow frame (50, 44, 12x12) with inner floating dot at (55, 49, 2x2) -> nested overlap merges into 1!
+    paintRect(50, 44, 12, 2, 200, 180, 60)
+    paintRect(50, 54, 12, 2, 200, 180, 60)
+    paintRect(50, 44, 2, 12, 200, 180, 60)
+    paintRect(60, 44, 2, 12, 200, 180, 60)
+    paintRect(55, 49, 2, 2, 250, 100, 100)
+
+    // Without mergeGapPx: rock, crown, trunk, speck, hollow+nested = 5
+    const rawBoxes = detectOpaqueObjectBounds(rgba, w, h, {
+      transparentColor: '#ff00ff',
+      mergeGapPx: 0,
+      minSize: 1,
+    })
+    expect(rawBoxes).toHaveLength(5)
+    expect(rawBoxes[0]).toEqual({ x: 3, y: 5, width: 10, height: 12 })
+
+    // With mergeGapPx=2 & minSize=4: tree merges into single 24x36 box, speck filtered out -> 3 objects!
+    const grouped = detectOpaqueObjectBounds(rgba, w, h, {
+      transparentColor: '#ff00ff',
+      mergeGapPx: 2,
+      minSize: 4,
+    })
+    expect(grouped).toEqual([
+      { x: 3, y: 5, width: 10, height: 12 },
+      { x: 20, y: 4, width: 24, height: 36 },
+      { x: 50, y: 44, width: 12, height: 12 },
+    ])
+
+    // Magic pick near trunk with mergeGapPx=2 picks whole 24x36 tree
+    const pickedTree = detectObjectBoundsAtPoint(rgba, w, h, 31, 30, {
+      transparentColor: '#ff00ff',
+      mergeGapPx: 2,
+    })
+    expect(pickedTree).toEqual({ x: 20, y: 4, width: 24, height: 36 })
+
+    // Trim trims padding cleanly
+    expect(
+      trimRectToOpaquePixels(rgba, w, h, { x: 0, y: 0, width: 16, height: 20 }, { transparentColor: '#ff00ff' }),
+    ).toEqual({ x: 3, y: 5, width: 10, height: 12 })
+  })
+
+  it('supports manual atlas CRUD, metadata preservation, unclipped oversized rendering, and .px persistence', () => {
+    const w = 64
+    const h = 64
+    const rgba = new Uint8ClampedArray(w * h * 4)
+    const fill = (rx: number, ry: number, rw: number, rh: number, r: number, g: number, b: number) => {
+      for (let y = ry; y < ry + rh; y += 1) {
+        for (let x = rx; x < rx + rw; x += 1) {
+          const off = (y * w + x) * 4
+          rgba[off] = r
+          rgba[off + 1] = g
+          rgba[off + 2] = b
+          rgba[off + 3] = 255
+        }
+      }
+    }
+    // 10x12 red rock at (2, 2)
+    fill(2, 2, 10, 12, 220, 60, 60)
+    // Tall 24x36 green tree at (20, 4): canopy (y=4..25), 2px gap (y=26..27), trunk (y=28..39)
+    fill(20, 4, 24, 22, 40, 210, 80)
+    fill(28, 28, 8, 12, 130, 80, 40)
+
+    let doc = createDocument({ width: 16, height: 16 })
+    const created = createTilesetFromRgbaSource(doc, {
+      name: 'PropsAtlas',
+      sourceName: 'props.png',
+      rgba,
+      width: w,
+      height: h,
+      slicingMode: 'atlas',
+      autoDetectOptions: { mergeGapPx: 2 },
+    })
+    doc = created.document
+    expect(created.tileset.slicingMode).toBe('atlas')
+    expect(created.tileset.definitions).toHaveLength(2)
+
+    const rockId = created.tileset.definitions![0]!.id
+    const treeId = created.tileset.definitions![1]!.id
+    expect(created.tileset.definitions![1]).toMatchObject({ x: 20, y: 4, width: 24, height: 36 })
+
+    // Add oversized padded box with trimToContent=true -> snaps tightly to 24x36
+    const addedTrim = addManualTileDefinitionInDocument(
+      doc,
+      created.tileset.id,
+      { x: 18, y: 2, width: 28, height: 42 },
+      { name: 'TreeTrimmed', trimToContent: true },
+    )
+    doc = addedTrim.document
+    expect(addedTrim.tileId).toBeTruthy()
+    const trimmedDef = doc.tilesets![created.tileset.id]!.definitions!.find((d) => d.id === addedTrim.tileId)!
+    expect({ x: trimmedDef.x, y: trimmedDef.y, width: trimmedDef.width, height: trimmedDef.height }).toEqual({
+      x: 20,
+      y: 4,
+      width: 24,
+      height: 36,
+    })
+
+    // Split tree by islands (crown + trunk = 2 boxes), then merge them back into 1 while keeping metadata
+    doc = updateTileDefinitionInTileset(doc, created.tileset.id, treeId, {
+      name: 'AncientTree',
+      collision: { solid: true, shape: 'full' },
+      anchor: 'bottom-left',
+    })
+    const splitRes = splitTileDefinitionByIslandsInDocument(doc, created.tileset.id, treeId, { mergeGapPx: 0 })
+    doc = splitRes.document
+    expect(splitRes.createdTileIds).toHaveLength(2)
+    const mergedRes = mergeTileDefinitionsInDocument(doc, created.tileset.id, splitRes.createdTileIds)
+    doc = mergedRes.document
+    const mergedTree = doc.tilesets![created.tileset.id]!.definitions!.find((d) => d.id === mergedRes.mergedTileId)!
+    expect({ x: mergedTree.x, y: mergedTree.y, width: mergedTree.width, height: mergedTree.height }).toEqual({
+      x: 20,
+      y: 4,
+      width: 24,
+      height: 36,
+    })
+    expect(mergedTree.collision?.solid).toBe(true)
+
+    // Trim & append auto-detect
+    doc = updateTileDefinitionInTileset(doc, created.tileset.id, rockId, { x: 0, y: 0, width: 16, height: 16 })
+    doc = trimTileDefinitionsInDocument(doc, created.tileset.id, [rockId])
+    const trimmedRock = doc.tilesets![created.tileset.id]!.definitions!.find((d) => d.id === rockId)!
+    expect({ x: trimmedRock.x, y: trimmedRock.y, width: trimmedRock.width, height: trimmedRock.height }).toEqual({
+      x: 2,
+      y: 2,
+      width: 10,
+      height: 12,
+    })
+    doc = applyAutoDetectedObjectsInDocument(doc, created.tileset.id, { replace: false })
+    doc = setTilesetSlicingModeInDocument(doc, created.tileset.id, 'atlas')
+
+    // Paint 24x36 tree onto cell (1, 3) of a 16x16 map with bottom-left anchor:
+    // Base cell (1, 3) is at px (16, 48)..(31, 63), so tree top extends UP to y = 48 + (16 - 36) = 28 (row 1!) and RIGHT to x = 39!
+    const tm = createEmptyTilemapData({
+      columns: 6,
+      rows: 5,
+      tileWidth: 16,
+      tileHeight: 16,
+      activeTilesetId: created.tileset.id,
+    })
+    doc = setDocumentTilemap(doc, tm)
+    doc = applyTilemapCellEditsInDocument(doc, tm.activeLayerId, [
+      {
+        col: 1,
+        row: 3,
+        cell: {
+          tilesetId: created.tileset.id,
+          tileId: mergedTree.id,
+          flipX: false,
+          flipY: false,
+          rotation: 0,
+        },
+      },
+    ])
+
+    const comp = renderTilemapCompositeRgba(doc)
+    // Crown pixel at (36, 30) -> x = 36 > 31 (right overhang) and y = 30 < 48 (upward overhang!)
+    const overOff = (30 * comp.width + 36) * 4
+    expect(comp.pixels[overOff]).toBe(40)
+    expect(comp.pixels[overOff + 1]).toBe(210)
+    expect(comp.pixels[overOff + 2]).toBe(80)
+    expect(comp.pixels[overOff + 3]).toBe(255)
+
+    // .px binary round-trip preserves slicingMode='atlas', arbitrary WxH definitions, and anchor
+    const pxDecoded = decodePxBinary(encodePxBinary(doc), 'AtlasRoundtrip')
+    const decodedTs = pxDecoded.tilesets?.[created.tileset.id]
+    expect(decodedTs?.slicingMode).toBe('atlas')
+    const decodedTree = decodedTs?.definitions?.find((d) => d.id === mergedTree.id)
+    expect(decodedTree).toMatchObject({ x: 20, y: 4, width: 24, height: 36, anchor: 'bottom-left' })
   })
 })

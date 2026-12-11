@@ -1,29 +1,45 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
+  getDefaultTileAnchor,
   TILE_SIZE_PRESETS,
   type GridConfig,
   type Id,
   type ProjectDocument,
+  type TileAnchor,
   type TilesetAsset,
+  type TilesetSlicingMode,
   type TilesetTileDefinition,
 } from '@pxlb/document'
 import { Icon } from '../../icons'
 import { useStudioText } from '../../localeContext'
 import { downloadBlob } from '../../export'
 import { decodeTilesetSourceRgba, getTilesetDisplayDefinitions } from '../../tilemap/tileBitmapCache'
+import { detectObjectBoundsAtPoint, type AtlasRect } from '../../tilemap/atlasSlicer'
 import {
+  addManualTileDefinitionInDocument,
+  applyAutoDetectedObjectsInDocument,
   clampSlicingRule,
   createTilesetFromClassic2D,
+  deleteTileDefinitionInDocument,
   deleteTilesetAndUnusedSourceInDocument,
   exportTilesetSheetAndMetadata,
+  mergeTileDefinitionsInDocument,
   renameTilesetInDocument,
   resliceTilesetInDocument,
+  setTilesetSlicingModeInDocument,
+  splitTileDefinitionByIslandsInDocument,
+  trimTileDefinitionsInDocument,
+  updateTileDefinitionInTileset,
 } from '../../tilemap/tilemapEngine'
 import { nextZoomStep } from '../../canvas/canvasZoom'
 import { NumericInput } from '../../input/NumericInput'
 import { StudioColorField } from '../StudioColorField'
 import { CanvasZoomBar } from './CanvasZoomBar'
-import { TilesetSourcePreviewCanvas, useTilesetSourceViewport } from './TilesetSourcePreviewCanvas'
+import {
+  TilesetSourcePreviewCanvas,
+  useTilesetSourceViewport,
+  type SourceCanvasInteractionMode,
+} from './TilesetSourcePreviewCanvas'
 
 export async function decodeTilesetImageFileToRgba(file: File): Promise<{
   readonly rgba: Uint8ClampedArray
@@ -83,7 +99,7 @@ export interface TilesetSlicerDrawerProps {
   readonly onSelectTileIds: (tileIds: readonly Id[]) => void
   readonly onCommitDocument: (nextDoc: ProjectDocument, label: string) => void
   readonly onNotify: (msg: string) => void
-  readonly onTriggerUpload: () => void
+  readonly onTriggerUpload: (mode?: TilesetSlicingMode) => void
   readonly onCreateEmptyTileset: (tileWidth: number, tileHeight: number) => void
   readonly onClose: () => void
 }
@@ -115,10 +131,16 @@ export function TilesetSlicerDrawer({
   const [spacingY, setSpacingY] = useState(0)
   const [skipEmpty, setSkipEmpty] = useState(true)
   const [transparentKey, setTransparentKey] = useState<string | null>(null)
+  const [slicerTab, setSlicerTab] = useState<TilesetSlicingMode>('grid')
+  const [atlasTool, setAtlasTool] = useState<SourceCanvasInteractionMode>('region-edit')
+  const [trimOnDraw, setTrimOnDraw] = useState(true)
+  const [detectGapPx, setDetectGapPx] = useState(0)
+  const [detectMinSize, setDetectMinSize] = useState(1)
 
   useEffect(() => {
     if (!resolvedTileset) {
       setRenameDraft('')
+      setSlicerTab('grid')
       return
     }
     setRenameDraft(resolvedTileset.name)
@@ -135,11 +157,13 @@ export function TilesetSlicerDrawer({
     setSpacingY(rule.spacingY)
     setSkipEmpty(rule.skipEmpty)
     setTransparentKey(resolvedTileset.transparentColor ?? null)
+    setSlicerTab(resolvedTileset.slicingMode ?? 'grid')
   }, [
     resolvedTileset?.id,
     resolvedTileset?.name,
     resolvedTileset?.tileWidth,
     resolvedTileset?.tileHeight,
+    resolvedTileset?.slicingMode,
     resolvedTileset?.slicing,
     resolvedTileset?.transparentColor,
   ])
@@ -148,6 +172,11 @@ export function TilesetSlicerDrawer({
     () => (resolvedTileset ? getTilesetDisplayDefinitions(resolvedTileset) : []),
     [resolvedTileset],
   )
+
+  const primarySelectedDef = useMemo(() => {
+    if (selectedTileIds.length !== 1) return null
+    return displayDefs.find((d) => d.id === selectedTileIds[0]) ?? null
+  }, [displayDefs, selectedTileIds])
 
   const sourceAsset = useMemo(() => {
     if (!resolvedTileset?.sourceAssetId) return null
@@ -168,6 +197,19 @@ export function TilesetSlicerDrawer({
   })
 
   if (!open) return null
+
+  const effectiveInteractionMode: SourceCanvasInteractionMode =
+    slicerTab === 'atlas' ? atlasTool : 'select'
+
+  const handleSwitchMode = (mode: TilesetSlicingMode) => {
+    setSlicerTab(mode)
+    if (resolvedTileset && (resolvedTileset.slicingMode ?? 'grid') !== mode) {
+      onCommitDocument(
+        setTilesetSlicingModeInDocument(documentModel, resolvedTileset.id, mode),
+        `Switch tileset mode to ${mode}`,
+      )
+    }
+  }
 
   const handleApplySlicing = (
     overridePatch?: Partial<{
@@ -204,6 +246,137 @@ export function TilesetSlicerDrawer({
     onNotify(t('tsw.toast.resliced', { name: resolvedTileset.name, count: nextCount }))
   }
 
+  const handleAutoDetectObjects = (replace: boolean) => {
+    if (!resolvedTileset) return
+    const nextDoc = applyAutoDetectedObjectsInDocument(documentModel, resolvedTileset.id, {
+      mergeGapPx: detectGapPx,
+      minSize: detectMinSize,
+      replace,
+      transparentColor: transparentKey,
+    })
+    onCommitDocument(
+      nextDoc,
+      replace
+        ? `Auto-detect objects in ${resolvedTileset.name}`
+        : `Add detected objects to ${resolvedTileset.name}`,
+    )
+    const nextDefs = nextDoc.tilesets?.[resolvedTileset.id]?.definitions ?? []
+    if (nextDefs.length > 0 && (!selectedTileIds[0] || !nextDefs.some((d) => d.id === selectedTileIds[0]))) {
+      onSelectTileIds([nextDefs[0]!.id])
+    }
+    onNotify(t('tsw.toast.detectedObjects', { name: resolvedTileset.name, count: nextDefs.length }))
+  }
+
+  const handleCreateTileRect = (rect: AtlasRect) => {
+    if (!resolvedTileset) return
+    const res = addManualTileDefinitionInDocument(documentModel, resolvedTileset.id, rect, {
+      trimToContent: trimOnDraw,
+      transparentColor: transparentKey,
+    })
+    if (!res.tileId) {
+      onNotify(t('tsw.toast.emptyRegion'))
+      return
+    }
+    onCommitDocument(res.document, 'Add manual object region')
+    onSelectTileIds([res.tileId])
+  }
+
+  const handleUpdateTileRect = (tileId: Id, rect: AtlasRect) => {
+    if (!resolvedTileset) return
+    const nextDoc = updateTileDefinitionInTileset(documentModel, resolvedTileset.id, tileId, rect)
+    onCommitDocument(nextDoc, 'Resize object region')
+  }
+
+  const handleMagicPickAtPoint = (sx: number, sy: number) => {
+    if (!resolvedTileset || !decodedSource) return
+    const detected = detectObjectBoundsAtPoint(
+      decodedSource.pixels,
+      decodedSource.width,
+      decodedSource.height,
+      sx,
+      sy,
+      {
+        transparentColor: transparentKey,
+        mergeGapPx: detectGapPx,
+        searchRadius: 2,
+      },
+    )
+    if (!detected) {
+      const hitExisting = displayDefs.find(
+        (d) => sx >= d.x && sx < d.x + d.width && sy >= d.y && sy < d.y + d.height,
+      )
+      if (hitExisting) onSelectTileIds([hitExisting.id])
+      return
+    }
+    const duplicate = displayDefs.find(
+      (d) =>
+        d.x === detected.x &&
+        d.y === detected.y &&
+        d.width === detected.width &&
+        d.height === detected.height,
+    )
+    if (duplicate) {
+      onSelectTileIds([duplicate.id])
+      return
+    }
+    const res = addManualTileDefinitionInDocument(documentModel, resolvedTileset.id, detected, {
+      trimToContent: false,
+    })
+    if (res.tileId) {
+      onCommitDocument(res.document, 'Pick object from atlas')
+      onSelectTileIds([res.tileId])
+    }
+  }
+
+  const handleTrimSelected = () => {
+    if (!resolvedTileset || selectedTileIds.length === 0) return
+    const nextDoc = trimTileDefinitionsInDocument(
+      documentModel,
+      resolvedTileset.id,
+      selectedTileIds,
+      transparentKey,
+    )
+    onCommitDocument(nextDoc, 'Trim object bounds')
+  }
+
+  const handleMergeSelected = () => {
+    if (!resolvedTileset || selectedTileIds.length < 2) return
+    const res = mergeTileDefinitionsInDocument(documentModel, resolvedTileset.id, selectedTileIds)
+    onCommitDocument(res.document, 'Merge selected objects')
+    if (res.mergedTileId) onSelectTileIds([res.mergedTileId])
+  }
+
+  const handleSplitSelected = () => {
+    if (!resolvedTileset || !primarySelectedDef) return
+    const res = splitTileDefinitionByIslandsInDocument(
+      documentModel,
+      resolvedTileset.id,
+      primarySelectedDef.id,
+      {
+        mergeGapPx: detectGapPx,
+        minSize: detectMinSize,
+        transparentColor: transparentKey,
+      },
+    )
+    if (res.createdTileIds.length > 0) {
+      onCommitDocument(res.document, 'Split object by islands')
+      onSelectTileIds(res.createdTileIds)
+    }
+  }
+
+  const handleDeleteSelected = () => {
+    if (!resolvedTileset || selectedTileIds.length === 0) return
+    let nextDoc = documentModel
+    const removing = new Set(selectedTileIds)
+    for (const id of selectedTileIds) {
+      nextDoc = deleteTileDefinitionInDocument(nextDoc, resolvedTileset.id, id)
+    }
+    onCommitDocument(nextDoc, 'Delete selected objects')
+    const remaining = nextDoc.tilesets?.[resolvedTileset.id]?.definitions ?? []
+    const fallback = remaining.find((d) => !removing.has(d.id))
+    onSelectTileIds(fallback ? [fallback.id] : [])
+  }
+
   const handleCreateFrom2D = () => {
     const result = createTilesetFromClassic2D(documentModel, {
       mode: 'composite',
@@ -233,7 +406,10 @@ export function TilesetSlicerDrawer({
       setRenameDraft(resolvedTileset.name)
       return
     }
-    onCommitDocument(renameTilesetInDocument(documentModel, resolvedTileset.id, trimmed), 'Rename tileset')
+    onCommitDocument(
+      renameTilesetInDocument(documentModel, resolvedTileset.id, trimmed),
+      'Rename tileset',
+    )
   }
 
   const handleDeleteTileset = (ts: TilesetAsset) => {
@@ -297,10 +473,19 @@ export function TilesetSlicerDrawer({
             type="button"
             className="mini-button"
             data-testid="ts-ws-upload-btn"
-            onClick={onTriggerUpload}
+            onClick={() => onTriggerUpload('grid')}
           >
             <Icon name="image" />
             <span>{t('tsw.uploadSheet')}</span>
+          </button>
+          <button
+            type="button"
+            className="mini-button"
+            data-testid="ts-ws-upload-atlas-btn"
+            onClick={() => onTriggerUpload('atlas')}
+          >
+            <Icon name="selection" />
+            <span>{t('tsw.importAtlasBtn')}</span>
           </button>
           <button
             type="button"
@@ -374,6 +559,52 @@ export function TilesetSlicerDrawer({
             />
           </div>
 
+          {slicerTab === 'atlas' && resolvedTileset ? (
+            <div className="tile-ws-tool-subbar" data-testid="ts-ws-atlas-toolbar">
+              <button
+                type="button"
+                className={`mini-button ${atlasTool === 'region-edit' ? 'active' : ''}`}
+                data-testid="ts-ws-tool-edit"
+                aria-pressed={atlasTool === 'region-edit'}
+                onClick={() => setAtlasTool('region-edit')}
+              >
+                <Icon name="move" />
+                <span>{t('tsw.toolSelectResize')}</span>
+              </button>
+              <button
+                type="button"
+                className={`mini-button ${atlasTool === 'draw-rect' ? 'active' : ''}`}
+                data-testid="ts-ws-tool-draw"
+                aria-pressed={atlasTool === 'draw-rect'}
+                onClick={() => setAtlasTool('draw-rect')}
+              >
+                <Icon name="rect" />
+                <span>{t('tsw.toolDrawBox')}</span>
+              </button>
+              <button
+                type="button"
+                className={`mini-button ${atlasTool === 'magic-pick' ? 'active' : ''}`}
+                data-testid="ts-ws-tool-pick"
+                aria-pressed={atlasTool === 'magic-pick'}
+                onClick={() => setAtlasTool('magic-pick')}
+              >
+                <Icon name="wand" />
+                <span>{t('tsw.toolMagicPick')}</span>
+              </button>
+              {atlasTool === 'draw-rect' ? (
+                <label className="tile-ws-subbar-check">
+                  <input
+                    type="checkbox"
+                    checked={trimOnDraw}
+                    data-testid="ts-ws-trim-on-draw"
+                    onChange={(e) => setTrimOnDraw(e.target.checked)}
+                  />
+                  <span>{t('tsw.autoTrimBox')}</span>
+                </label>
+              ) : null}
+            </div>
+          ) : null}
+
           <TilesetSourcePreviewCanvas
             viewport={sourceViewport}
             decodedSource={decodedSource}
@@ -392,11 +623,16 @@ export function TilesetSlicerDrawer({
               spacingY,
               skipEmpty,
             }}
+            showSlicingGrid={slicerTab === 'grid'}
+            interactionMode={effectiveInteractionMode}
             transparentColorOverride={transparentKey}
             canvasTestId="ts-ws-sheet-canvas"
             viewportClassName="tile-ws-slicer-viewport"
             emptyMessage={t('tsw.noSourcePreview')}
             onSelectTileId={handleSelectTileFromSheet}
+            onUpdateTileRect={handleUpdateTileRect}
+            onCreateTileRect={handleCreateTileRect}
+            onMagicPickAtPoint={handleMagicPickAtPoint}
           />
         </div>
 
@@ -417,108 +653,344 @@ export function TilesetSlicerDrawer({
             </div>
           ) : null}
 
-          <div className="tile-ws-presets">
-            {TILE_SIZE_PRESETS.map((sz) => (
-              <button
-                key={sz}
-                type="button"
-                className={`mini-button tabular ${sliceW === sz && sliceH === sz ? 'active' : ''}`}
-                data-testid={`ts-ws-preset-${sz}`}
-                onClick={() => {
-                  setSliceW(sz)
-                  setSliceH(sz)
-                  if (resolvedTileset) {
-                    handleApplySlicing({ tileWidth: sz, tileHeight: sz })
-                  }
-                }}
-              >
-                {sz}×{sz}
-              </button>
-            ))}
+          <div className="tile-ws-mode-tabs" role="tablist" aria-label={t('tsw.slicingTitle')}>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={slicerTab === 'grid'}
+              className={`mini-button ${slicerTab === 'grid' ? 'active' : ''}`}
+              data-testid="ts-ws-mode-grid"
+              onClick={() => handleSwitchMode('grid')}
+            >
+              <Icon name="grid" />
+              <span>{t('tsw.modeGrid')}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={slicerTab === 'atlas'}
+              className={`mini-button ${slicerTab === 'atlas' ? 'active' : ''}`}
+              data-testid="ts-ws-mode-atlas"
+              onClick={() => handleSwitchMode('atlas')}
+            >
+              <Icon name="selection" />
+              <span>{t('tsw.modeAtlas')}</span>
+            </button>
           </div>
 
-          <div className="tile-ws-form-grid">
-            <label>
-              <span>
-                {t('tsw.tileSizeLabel')} ({t('tsw.widthShort')})
-              </span>
-              <NumericInput
-                min={1}
-                max={256}
-                value={sliceW}
-                data-testid="ts-ws-slice-w"
-                commitOnValidChange
-                onCommit={setSliceW}
-              />
-            </label>
-            <label>
-              <span>
-                {t('tsw.tileSizeLabel')} ({t('tsw.heightShort')})
-              </span>
-              <NumericInput
-                min={1}
-                max={256}
-                value={sliceH}
-                data-testid="ts-ws-slice-h"
-                commitOnValidChange
-                onCommit={setSliceH}
-              />
-            </label>
-            <label>
-              <span>{t('tsw.offsetLabel')} X</span>
-              <NumericInput
-                min={0}
-                max={256}
-                value={offsetX}
-                data-testid="ts-ws-offset-x"
-                commitOnValidChange
-                onCommit={setOffsetX}
-              />
-            </label>
-            <label>
-              <span>{t('tsw.offsetLabel')} Y</span>
-              <NumericInput
-                min={0}
-                max={256}
-                value={offsetY}
-                data-testid="ts-ws-offset-y"
-                commitOnValidChange
-                onCommit={setOffsetY}
-              />
-            </label>
-            <label>
-              <span>{t('tsw.spacingLabel')} X</span>
-              <NumericInput
-                min={0}
-                max={256}
-                value={spacingX}
-                data-testid="ts-ws-spacing-x"
-                commitOnValidChange
-                onCommit={setSpacingX}
-              />
-            </label>
-            <label>
-              <span>{t('tsw.spacingLabel')} Y</span>
-              <NumericInput
-                min={0}
-                max={256}
-                value={spacingY}
-                data-testid="ts-ws-spacing-y"
-                commitOnValidChange
-                onCommit={setSpacingY}
-              />
-            </label>
-          </div>
+          {slicerTab === 'grid' ? (
+            <>
+              <div className="tile-ws-presets">
+                {TILE_SIZE_PRESETS.map((sz) => (
+                  <button
+                    key={sz}
+                    type="button"
+                    className={`mini-button tabular ${sliceW === sz && sliceH === sz ? 'active' : ''}`}
+                    data-testid={`ts-ws-preset-${sz}`}
+                    onClick={() => {
+                      setSliceW(sz)
+                      setSliceH(sz)
+                      if (resolvedTileset) {
+                        handleApplySlicing({ tileWidth: sz, tileHeight: sz })
+                      }
+                    }}
+                  >
+                    {sz}×{sz}
+                  </button>
+                ))}
+              </div>
 
-          <label className="check-row">
-            <input
-              type="checkbox"
-              checked={skipEmpty}
-              data-testid="ts-ws-skip-empty"
-              onChange={(e) => setSkipEmpty(e.target.checked)}
-            />
-            <span>{t('tsw.skipEmptyTiles')}</span>
-          </label>
+              <div className="tile-ws-form-grid">
+                <label>
+                  <span>
+                    {t('tsw.tileSizeLabel')} ({t('tsw.widthShort')})
+                  </span>
+                  <NumericInput
+                    min={1}
+                    max={256}
+                    value={sliceW}
+                    data-testid="ts-ws-slice-w"
+                    commitOnValidChange
+                    onCommit={setSliceW}
+                  />
+                </label>
+                <label>
+                  <span>
+                    {t('tsw.tileSizeLabel')} ({t('tsw.heightShort')})
+                  </span>
+                  <NumericInput
+                    min={1}
+                    max={256}
+                    value={sliceH}
+                    data-testid="ts-ws-slice-h"
+                    commitOnValidChange
+                    onCommit={setSliceH}
+                  />
+                </label>
+                <label>
+                  <span>{t('tsw.offsetLabel')} X</span>
+                  <NumericInput
+                    min={0}
+                    max={256}
+                    value={offsetX}
+                    data-testid="ts-ws-offset-x"
+                    commitOnValidChange
+                    onCommit={setOffsetX}
+                  />
+                </label>
+                <label>
+                  <span>{t('tsw.offsetLabel')} Y</span>
+                  <NumericInput
+                    min={0}
+                    max={256}
+                    value={offsetY}
+                    data-testid="ts-ws-offset-y"
+                    commitOnValidChange
+                    onCommit={setOffsetY}
+                  />
+                </label>
+                <label>
+                  <span>{t('tsw.spacingLabel')} X</span>
+                  <NumericInput
+                    min={0}
+                    max={256}
+                    value={spacingX}
+                    data-testid="ts-ws-spacing-x"
+                    commitOnValidChange
+                    onCommit={setSpacingX}
+                  />
+                </label>
+                <label>
+                  <span>{t('tsw.spacingLabel')} Y</span>
+                  <NumericInput
+                    min={0}
+                    max={256}
+                    value={spacingY}
+                    data-testid="ts-ws-spacing-y"
+                    commitOnValidChange
+                    onCommit={setSpacingY}
+                  />
+                </label>
+              </div>
+
+              <label className="check-row">
+                <input
+                  type="checkbox"
+                  checked={skipEmpty}
+                  data-testid="ts-ws-skip-empty"
+                  onChange={(e) => setSkipEmpty(e.target.checked)}
+                />
+                <span>{t('tsw.skipEmptyTiles')}</span>
+              </label>
+            </>
+          ) : (
+            <>
+              <div className="tile-ws-form-grid">
+                <label>
+                  <span>{t('tsw.detectGapLabel')}</span>
+                  <NumericInput
+                    min={0}
+                    max={16}
+                    value={detectGapPx}
+                    data-testid="ts-ws-detect-gap"
+                    commitOnValidChange
+                    onCommit={setDetectGapPx}
+                  />
+                </label>
+                <label>
+                  <span>{t('tsw.detectMinLabel')}</span>
+                  <NumericInput
+                    min={1}
+                    max={64}
+                    value={detectMinSize}
+                    data-testid="ts-ws-detect-min"
+                    commitOnValidChange
+                    onCommit={setDetectMinSize}
+                  />
+                </label>
+              </div>
+
+              <div className="tile-ws-btn-row">
+                <button
+                  type="button"
+                  className="button button-accent"
+                  data-testid="ts-ws-auto-detect-btn"
+                  disabled={!resolvedTileset || !decodedSource}
+                  onClick={() => handleAutoDetectObjects(true)}
+                >
+                  <Icon name="wand" />
+                  <span>{t('tsw.autoDetectReplace')}</span>
+                </button>
+                <button
+                  type="button"
+                  className="button"
+                  data-testid="ts-ws-auto-detect-append-btn"
+                  disabled={!resolvedTileset || !decodedSource}
+                  onClick={() => handleAutoDetectObjects(false)}
+                >
+                  <Icon name="plus" />
+                  <span>{t('tsw.autoDetectAppend')}</span>
+                </button>
+              </div>
+
+              {primarySelectedDef && resolvedTileset ? (
+                <div className="tile-ws-subblock" data-testid="ts-ws-obj-inspector">
+                  <div className="tile-ws-head">
+                    <span className="tile-ws-active-name">{primarySelectedDef.name}</span>
+                    <span className="tile-ws-meta tabular">
+                      {primarySelectedDef.width}×{primarySelectedDef.height}
+                    </span>
+                  </div>
+                  <div className="tile-ws-form-grid">
+                    <label>
+                      <span>X</span>
+                      <NumericInput
+                        min={0}
+                        max={Math.max(0, (decodedSource?.width ?? 2048) - 1)}
+                        value={primarySelectedDef.x}
+                        data-testid="ts-ws-obj-x"
+                        commitOnValidChange
+                        onCommit={(x) =>
+                          handleUpdateTileRect(primarySelectedDef.id, {
+                            x,
+                            y: primarySelectedDef.y,
+                            width: primarySelectedDef.width,
+                            height: primarySelectedDef.height,
+                          })
+                        }
+                      />
+                    </label>
+                    <label>
+                      <span>Y</span>
+                      <NumericInput
+                        min={0}
+                        max={Math.max(0, (decodedSource?.height ?? 2048) - 1)}
+                        value={primarySelectedDef.y}
+                        data-testid="ts-ws-obj-y"
+                        commitOnValidChange
+                        onCommit={(y) =>
+                          handleUpdateTileRect(primarySelectedDef.id, {
+                            x: primarySelectedDef.x,
+                            y,
+                            width: primarySelectedDef.width,
+                            height: primarySelectedDef.height,
+                          })
+                        }
+                      />
+                    </label>
+                    <label>
+                      <span>{t('tsw.widthShort')}</span>
+                      <NumericInput
+                        min={1}
+                        max={decodedSource?.width ?? 2048}
+                        value={primarySelectedDef.width}
+                        data-testid="ts-ws-obj-w"
+                        commitOnValidChange
+                        onCommit={(width) =>
+                          handleUpdateTileRect(primarySelectedDef.id, {
+                            x: primarySelectedDef.x,
+                            y: primarySelectedDef.y,
+                            width,
+                            height: primarySelectedDef.height,
+                          })
+                        }
+                      />
+                    </label>
+                    <label>
+                      <span>{t('tsw.heightShort')}</span>
+                      <NumericInput
+                        min={1}
+                        max={decodedSource?.height ?? 2048}
+                        value={primarySelectedDef.height}
+                        data-testid="ts-ws-obj-h"
+                        commitOnValidChange
+                        onCommit={(height) =>
+                          handleUpdateTileRect(primarySelectedDef.id, {
+                            x: primarySelectedDef.x,
+                            y: primarySelectedDef.y,
+                            width: primarySelectedDef.width,
+                            height,
+                          })
+                        }
+                      />
+                    </label>
+                  </div>
+                  <label className="tile-ws-scale-row">
+                    <span>{t('tsw.anchorLabel')}</span>
+                    <select
+                      value={
+                        primarySelectedDef.anchor ??
+                        getDefaultTileAnchor(resolvedTileset.slicingMode)
+                      }
+                      data-testid="ts-ws-obj-anchor"
+                      onChange={(e) =>
+                        onCommitDocument(
+                          updateTileDefinitionInTileset(
+                            documentModel,
+                            resolvedTileset.id,
+                            primarySelectedDef.id,
+                            { anchor: e.target.value as TileAnchor },
+                          ),
+                          'Update tile anchor',
+                        )
+                      }
+                    >
+                      <option value="bottom-left">{t('tsw.anchorBottomLeft')}</option>
+                      <option value="top-left">{t('tsw.anchorTopLeft')}</option>
+                      <option value="bottom-center">{t('tsw.anchorBottomCenter')}</option>
+                      <option value="center">{t('tsw.anchorCenter')}</option>
+                    </select>
+                  </label>
+                </div>
+              ) : selectedTileIds.length > 1 ? (
+                <div className="tile-ws-subblock">
+                  <span className="tile-ws-meta tabular">
+                    {t('tsw.multiSelectedCount', { count: selectedTileIds.length })}
+                  </span>
+                </div>
+              ) : null}
+
+              {resolvedTileset && selectedTileIds.length > 0 ? (
+                <div className="tile-ws-btn-row compact" data-testid="ts-ws-obj-actions">
+                  <button
+                    type="button"
+                    className="mini-button"
+                    data-testid="ts-ws-obj-trim-btn"
+                    disabled={!decodedSource}
+                    onClick={handleTrimSelected}
+                  >
+                    <span>{t('tsw.trimRegion')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="mini-button"
+                    data-testid="ts-ws-obj-merge-btn"
+                    disabled={selectedTileIds.length < 2}
+                    onClick={handleMergeSelected}
+                  >
+                    <span>{t('tsw.mergeRegions')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="mini-button"
+                    data-testid="ts-ws-obj-split-btn"
+                    disabled={!primarySelectedDef || !decodedSource}
+                    onClick={handleSplitSelected}
+                  >
+                    <span>{t('tsw.splitRegion')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="mini-button"
+                    data-testid="ts-ws-obj-del-btn"
+                    onClick={handleDeleteSelected}
+                  >
+                    <Icon name="trash" />
+                  </button>
+                </div>
+              ) : null}
+            </>
+          )}
 
           <div className="tile-ws-colorkey-row">
             <span>{t('tsw.transparentKey')}</span>
@@ -540,15 +1012,17 @@ export function TilesetSlicerDrawer({
           </div>
 
           <div className="tile-ws-btn-row">
-            <button
-              type="button"
-              className="button button-accent"
-              data-testid="ts-ws-reslice-btn"
-              disabled={!resolvedTileset}
-              onClick={() => handleApplySlicing()}
-            >
-              {t('tsw.applyReslice')}
-            </button>
+            {slicerTab === 'grid' ? (
+              <button
+                type="button"
+                className="button button-accent"
+                data-testid="ts-ws-reslice-btn"
+                disabled={!resolvedTileset}
+                onClick={() => handleApplySlicing()}
+              >
+                {t('tsw.applyReslice')}
+              </button>
+            ) : null}
             <button
               type="button"
               className="button"

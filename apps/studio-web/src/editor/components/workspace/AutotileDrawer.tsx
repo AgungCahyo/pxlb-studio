@@ -597,7 +597,7 @@ export function AutotileDrawer({
                     type="button"
                     className={`tile-ws-autotile-tile ${isSelected ? 'active' : ''}`}
                     data-testid={`tm-ws-autotile-tile-${idx}`}
-                    title={def.name}
+                    title={`${def.name} (${def.width}×${def.height})`}
                     onClick={() => {
                       onSelectTileIds([def.id])
                       handleAssignCenterTerrain(def.id)

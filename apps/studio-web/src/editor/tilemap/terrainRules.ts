@@ -382,6 +382,10 @@ function hashCellCoords(col: number, row: number, terrainId: string, seed = 0): 
   h ^= (row + 0x85ebca6b) | 0
   h = Math.imul(h, 16777619)
   h ^= h >>> 16
+  h = Math.imul(h, 0x85ebca6b)
+  h ^= h >>> 13
+  h = Math.imul(h, 0xc2b2ae35)
+  h ^= h >>> 16
   return (h >>> 0) / 4294967296
 }
 

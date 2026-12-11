@@ -883,5 +883,159 @@ test.describe('Unified Tileset & Tilemap compact workspace', () => {
 
     expect(errors).toEqual([])
   })
+
+  test('irregular atlas spritesheet workflow: auto-detect, draw/trim/resize, split/merge, oversized unclipped render, persistence, and mobile layout', async ({
+    page,
+  }) => {
+    const errors: string[] = []
+    page.on('pageerror', (err) => errors.push(err.message))
+
+    // Build 96x64 transparent atlas PNG with non-uniform objects & irregular gaps:
+    // 1. Crimson rock (10x12) at (3, 5)
+    // 2. Giant tree: Canopy (32x32) at (24, 6) + 2px transparent gap + Trunk (12x14) at (34, 40) -> 32x48 when gap=2
+    // 3. Wide amber log (28x10) at (64, 10)
+    // 4. Two blue gems (6x6) at (66, 36) and (74, 36) (2px gap -> 14x6 when gap=2)
+    const w = 96
+    const h = 64
+    const rgba = new Uint8ClampedArray(w * h * 4)
+    const paintBox = (rx: number, ry: number, rw: number, rh: number, r: number, g: number, b: number) => {
+      for (let y = ry; y < ry + rh; y += 1) {
+        for (let x = rx; x < rx + rw; x += 1) {
+          const off = (y * w + x) * 4
+          rgba[off] = r
+          rgba[off + 1] = g
+          rgba[off + 2] = b
+          rgba[off + 3] = 255
+        }
+      }
+    }
+    paintBox(3, 5, 10, 12, 224, 56, 68)
+    paintBox(24, 6, 32, 32, 42, 204, 88)
+    paintBox(34, 40, 12, 14, 150, 92, 42)
+    paintBox(64, 10, 28, 10, 244, 162, 32)
+    paintBox(66, 36, 6, 6, 59, 130, 246)
+    paintBox(74, 36, 6, 6, 59, 130, 246)
+    const atlasPng = Buffer.from(encodeRgbaPngBytes(rgba, w, h))
+
+    await openEditor(page)
+    await openTilemapWorkspace(page)
+    await expect(page.getByTestId('tm-ws-root')).toBeVisible()
+
+    // Import via "Import Atlas" CTA -> triggers automatic object detection & atlas mode
+    const [fileChooser] = await Promise.all([
+      page.waitForEvent('filechooser'),
+      page.getByTestId('tm-ws-empty-upload-atlas-btn').click(),
+    ])
+    await fileChooser.setFiles({
+      name: 'irregular_props.png',
+      mimeType: 'image/png',
+      buffer: atlasPng,
+    })
+
+    // Default mergeGapPx=0 detects 6 separated opaque components
+    await expect(page.getByTestId('tm-ws-tile-grid').locator('.tile-ws-thumb-card')).toHaveCount(6)
+
+    // Open contextual Slicer Drawer -> verify Atlas mode active, set Gap=2px -> merges Canopy+Trunk (32x48) & Gems (14x6) -> 4 objects!
+    await page.getByTestId('tm-ws-open-slicer-btn').click()
+    await expect(page.getByTestId('tm-ws-slicer-panel')).toBeVisible()
+    await expect(page.getByTestId('ts-ws-mode-atlas')).toHaveAttribute('aria-selected', 'true')
+    await page.getByTestId('ts-ws-detect-gap').fill('2')
+    await page.getByTestId('ts-ws-auto-detect-btn').click()
+    await expect(page.getByTestId('tm-ws-tile-grid').locator('.tile-ws-thumb-card')).toHaveCount(4)
+
+    // Verify Giant Tree object (index 1) has exact 32x48 dimensions in Object Inspector
+    await page.getByTestId('tm-ws-tile-1').click()
+    await expect(page.getByTestId('ts-ws-obj-inspector')).toBeVisible()
+    await expect(page.getByTestId('ts-ws-obj-w')).toHaveValue('32')
+    await expect(page.getByTestId('ts-ws-obj-h')).toHaveValue('48')
+
+    // Split Giant Tree with Gap=0 into Canopy (32x32) + Trunk (12x14), then Merge them back into 32x48!
+    await page.getByTestId('ts-ws-detect-gap').fill('0')
+    await page.getByTestId('ts-ws-obj-split-btn').click()
+    await expect(page.getByTestId('tm-ws-tile-grid').locator('.tile-ws-thumb-card')).toHaveCount(5)
+    await page.getByTestId('ts-ws-obj-merge-btn').click()
+    await expect(page.getByTestId('tm-ws-tile-grid').locator('.tile-ws-thumb-card')).toHaveCount(4)
+    await expect(page.getByTestId('ts-ws-obj-w')).toHaveValue('32')
+    await expect(page.getByTestId('ts-ws-obj-h')).toHaveValue('48')
+
+    // Draw Box tool with Auto-Trim enabled: drag padded box (0,2)->(16,20) around crimson Rock -> creates tight 10x12 tile, then delete it
+    await page.getByTestId('ts-ws-tool-draw').click()
+    const sheetClientPt = async (sx: number, sy: number) =>
+      page.getByTestId('ts-ws-sheet-canvas').evaluate(
+        (el, coords) => {
+          const canvas = el as HTMLCanvasElement
+          const rect = canvas.getBoundingClientRect()
+          const zoom = Number(canvas.dataset.zoom || '1')
+          const panX = Number(canvas.dataset.panX || '0')
+          const panY = Number(canvas.dataset.panY || '0')
+          return {
+            x: rect.left + panX + coords.sx * zoom,
+            y: rect.top + panY + coords.sy * zoom,
+          }
+        },
+        { sx, sy },
+      )
+    const drawStart = await sheetClientPt(1, 2)
+    const drawEnd = await sheetClientPt(16, 20)
+    await page.mouse.move(drawStart.x, drawStart.y)
+    await page.mouse.down()
+    await page.mouse.move(drawEnd.x, drawEnd.y, { steps: 4 })
+    await page.mouse.up()
+    await expect(page.getByTestId('tm-ws-tile-grid').locator('.tile-ws-thumb-card')).toHaveCount(5)
+    await expect(page.getByTestId('ts-ws-obj-w')).toHaveValue('10')
+    await expect(page.getByTestId('ts-ws-obj-h')).toHaveValue('12')
+
+    // Adjust manually via Select/Resize mode numeric X/W, then delete the extra box
+    await page.getByTestId('ts-ws-tool-edit').click()
+    await page.getByTestId('ts-ws-obj-w').fill('12')
+    await expect(page.getByTestId('ts-ws-obj-w')).toHaveValue('12')
+    await page.getByTestId('ts-ws-obj-trim-btn').click()
+    await expect(page.getByTestId('ts-ws-obj-w')).toHaveValue('10')
+    await page.getByTestId('ts-ws-obj-del-btn').click()
+    await expect(page.getByTestId('tm-ws-tile-grid').locator('.tile-ws-thumb-card')).toHaveCount(4)
+
+    await page.getByTestId('tm-ws-slicer-close').click()
+
+    // Select 32x48 tree (tile 1), configure anchor & metadata via Tile Properties Popover
+    await page.getByTestId('tm-ws-tile-1').click()
+    await page.getByTestId('tm-ws-edit-tile-btn').click()
+    await expect(page.getByTestId('tm-ws-tile-props-panel')).toBeVisible()
+    await expect(page.getByTestId('ts-ws-tile-w')).toHaveValue('32')
+    await expect(page.getByTestId('ts-ws-tile-h')).toHaveValue('48')
+    await page.getByTestId('ts-ws-tile-name-input').fill('giant_tree')
+    await page.getByTestId('ts-ws-tile-anchor-select').selectOption('bottom-left')
+    await page.getByTestId('ts-ws-tile-collision-select').selectOption('full')
+    await page.getByTestId('ts-ws-save-props-btn').click()
+    await expect(page.getByTestId('tm-ws-tile-1')).toContainText('giant_tree')
+    await page.getByTestId('tm-ws-tile-props-close').click()
+
+    // Paint giant_tree (32x48, bottom-left anchor) onto cell (4, 6) of 16x16 grid:
+    // Unclipped bounds extend upward to row 4 & rightward to col 5!
+    await page.getByTestId('tm-ws-fit').click()
+    const baseCell = await cellClientPoint(page, 4, 6)
+    await page.mouse.click(baseCell.x, baseCell.y)
+    await expect.poll(async () => (await readCanvasCenterRgb(page, 4, 4))[1]).toBeGreaterThan(170)
+    await expect.poll(async () => (await readCanvasCenterRgb(page, 5, 5))[1]).toBeGreaterThan(170)
+
+    // Save & reload to verify atlas mode, arbitrary bounds, anchor, and unclipped oversized render persist
+    await page.getByTestId('save-project').click()
+    await expect(page.locator('.toast-banner')).toBeVisible()
+    await page.reload()
+    await openTilemapWorkspace(page)
+    await page.getByTestId('tm-ws-fit').click()
+    await expect(page.getByTestId('tm-ws-tile-1')).toContainText('giant_tree')
+    await expect.poll(async () => (await readCanvasCenterRgb(page, 4, 4))[1]).toBeGreaterThan(170)
+
+    // Mobile 390x844 responsive check
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(page.getByTestId('tm-ws-mobile-sheet')).toBeVisible()
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    )
+    expect(overflow).toBeLessThanOrEqual(1)
+
+    expect(errors).toEqual([])
+  })
 })
+
 

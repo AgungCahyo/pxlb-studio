@@ -13,6 +13,7 @@ import {
   removeTilemapLayerInDocument,
   reorderTilemapLayerInDocument,
   resizeTilemapInDocument,
+  resolveTilePlacementOffset,
   setDocumentTilemap,
   setDocumentTileset,
   setTilesetSourceAssetInDocument,
@@ -160,6 +161,7 @@ describe('@pxlb/document tilemap & source-referenced tileset schema', () => {
       tileHeight: 16,
       tiles: [],
       sourceAssetId: 'src_1',
+      slicingMode: 'atlas',
       slicing: {
         tileWidth: 16,
         tileHeight: 16,
@@ -175,8 +177,9 @@ describe('@pxlb/document tilemap & source-referenced tileset schema', () => {
           name: 'Wall',
           x: 0,
           y: 0,
-          width: 16,
-          height: 16,
+          width: 32,
+          height: 48,
+          anchor: 'bottom-center',
           collision: { solid: true, shape: 'full' },
           customData: { category: 'stone', cost: 2 },
         },
@@ -185,6 +188,26 @@ describe('@pxlb/document tilemap & source-referenced tileset schema', () => {
     expect(validateDocument(doc)).toEqual([])
     expect(doc.rootLayerIds).toHaveLength(1)
 
+    // Invalid anchor & slicingMode are caught by validator
+    const badDoc = {
+      ...doc,
+      tilesets: {
+        ts_1: {
+          ...doc.tilesets!.ts_1!,
+          slicingMode: 'invalid' as never,
+          definitions: [
+            {
+              ...doc.tilesets!.ts_1!.definitions![0]!,
+              anchor: 'bad-anchor' as never,
+            },
+          ],
+        },
+      },
+    }
+    const codes = validateDocument(badDoc).map((i) => i.code)
+    expect(codes).toContain('TILESET_SLICING_MODE')
+    expect(codes).toContain('TILESET_DEF_ANCHOR')
+
     // Removing source does not crash validation (missing asset renders gracefully later)
     doc = removeTilesetSourceAssetInDocument(doc, 'src_1')
     expect(doc.tilesetSources).toBeUndefined()
@@ -192,5 +215,19 @@ describe('@pxlb/document tilemap & source-referenced tileset schema', () => {
 
     doc = removeTilesetFromDocument(doc, 'ts_1')
     expect(doc.tilesets).toBeUndefined()
+  })
+
+  it('computes tile placement offsets across all anchors for uniform and oversized tiles', () => {
+    // Uniform 16x16 in 16x16 cell always yields (0, 0)
+    expect(resolveTilePlacementOffset(16, 16, 16, 16, 'bottom-left')).toEqual({ offsetX: 0, offsetY: 0 })
+    expect(resolveTilePlacementOffset(16, 16, 16, 16, 'top-left')).toEqual({ offsetX: 0, offsetY: 0 })
+    expect(resolveTilePlacementOffset(16, 16, 16, 16, 'bottom-center')).toEqual({ offsetX: 0, offsetY: 0 })
+    expect(resolveTilePlacementOffset(16, 16, 16, 16, 'center')).toEqual({ offsetX: 0, offsetY: 0 })
+
+    // Oversized 32x48 prop on 16x16 grid
+    expect(resolveTilePlacementOffset(32, 48, 16, 16, 'bottom-left')).toEqual({ offsetX: 0, offsetY: -32 })
+    expect(resolveTilePlacementOffset(32, 48, 16, 16, 'top-left')).toEqual({ offsetX: 0, offsetY: 0 })
+    expect(resolveTilePlacementOffset(32, 48, 16, 16, 'bottom-center')).toEqual({ offsetX: -8, offsetY: -32 })
+    expect(resolveTilePlacementOffset(32, 48, 16, 16, 'center')).toEqual({ offsetX: -8, offsetY: -16 })
   })
 })

@@ -26,6 +26,7 @@ import {
   type TilemapProjectData,
   type TilesetArrangement,
   type TilesetAsset,
+  type TilesetSlicingMode,
   type TilesetSlicingRule,
   type TilesetSourceAsset,
   type TilesetTile,
@@ -1343,6 +1344,7 @@ export function encodePxBinary(doc: ProjectDocument): Uint8Array {
     .filter(
       (ts) =>
         ts.sourceAssetId !== undefined ||
+        ts.slicingMode !== undefined ||
         ts.slicing !== undefined ||
         ts.definitions !== undefined ||
         ts.terrains !== undefined ||
@@ -1352,6 +1354,7 @@ export function encodePxBinary(doc: ProjectDocument): Uint8Array {
     .map((ts) => ({
       id: ts.id,
       ...(ts.sourceAssetId !== undefined ? { sourceAssetId: ts.sourceAssetId } : {}),
+      ...(ts.slicingMode !== undefined ? { slicingMode: ts.slicingMode } : {}),
       ...(ts.slicing !== undefined ? { slicing: ts.slicing } : {}),
       ...(ts.definitions !== undefined ? { definitions: ts.definitions } : {}),
       ...(ts.terrains !== undefined ? { terrains: ts.terrains } : {}),
@@ -1856,6 +1859,7 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
     | Array<{
         id: Id
         sourceAssetId?: Id
+        slicingMode?: TilesetSlicingMode
         slicing?: TilesetSlicingRule
         definitions?: readonly TilesetTileDefinition[]
         terrains?: TilesetAsset['terrains']
@@ -2036,6 +2040,7 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
                 tilesetMeta?: Array<{
                   id: Id
                   sourceAssetId?: Id
+                  slicingMode?: TilesetSlicingMode
                   slicing?: TilesetSlicingRule
                   definitions?: readonly TilesetTileDefinition[]
                   terrains?: TilesetAsset['terrains']
@@ -2358,6 +2363,7 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
       tilesets[meta.id] = {
         ...existing,
         ...(meta.sourceAssetId !== undefined ? { sourceAssetId: meta.sourceAssetId } : {}),
+        ...(meta.slicingMode !== undefined ? { slicingMode: meta.slicingMode } : {}),
         ...(meta.slicing !== undefined ? { slicing: meta.slicing } : {}),
         ...(meta.definitions !== undefined ? { definitions: meta.definitions } : {}),
         ...(meta.terrains !== undefined ? { terrains: meta.terrains } : {}),

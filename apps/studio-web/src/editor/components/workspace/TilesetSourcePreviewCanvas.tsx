@@ -17,6 +17,7 @@ import type {
 import { DEFAULT_GRID_CONFIG } from '@pxlb/document'
 import { parseGridColorToRgba } from '../../grid/gridConfig'
 import type { DecodedSourceRgba } from '../../tilemap/tileBitmapCache'
+import type { AtlasRect } from '../../tilemap/atlasSlicer'
 import { computeBackingStoreSize } from '../../render'
 import { hexToRgb } from '../../model'
 import {
@@ -25,6 +26,10 @@ import {
   zoomContentTowardPointer,
 } from '../../canvas/canvasZoom'
 import { clampSlicingRule } from '../../tilemap/tilemapEngine'
+
+export type SourceCanvasInteractionMode = 'select' | 'region-edit' | 'draw-rect' | 'magic-pick'
+
+type ResizeHandleId = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w'
 
 export interface SourcePreviewViewportState {
   readonly zoom: number
@@ -163,11 +168,36 @@ export interface TilesetSourcePreviewCanvasProps {
   readonly active?: boolean
   readonly gridConfig?: GridConfig
   readonly slicingOverride?: Partial<TilesetSlicingRule>
+  readonly showSlicingGrid?: boolean
+  readonly interactionMode?: SourceCanvasInteractionMode
   readonly transparentColorOverride?: string | null | undefined
   readonly canvasTestId: string
   readonly viewportClassName?: string
   readonly emptyMessage: string
   readonly onSelectTileId?: (tileId: Id, shiftKey: boolean) => void
+  readonly onUpdateTileRect?: (tileId: Id, rect: AtlasRect) => void
+  readonly onCreateTileRect?: (rect: AtlasRect) => void
+  readonly onMagicPickAtPoint?: (sourceX: number, sourceY: number) => void
+}
+
+function getHandlePositions(
+  rx: number,
+  ry: number,
+  rw: number,
+  rh: number,
+): ReadonlyArray<{ readonly id: ResizeHandleId; readonly cx: number; readonly cy: number }> {
+  const mx = rx + rw / 2
+  const my = ry + rh / 2
+  return [
+    { id: 'nw', cx: rx, cy: ry },
+    { id: 'n', cx: mx, cy: ry },
+    { id: 'ne', cx: rx + rw, cy: ry },
+    { id: 'e', cx: rx + rw, cy: my },
+    { id: 'se', cx: rx + rw, cy: ry + rh },
+    { id: 's', cx: mx, cy: ry + rh },
+    { id: 'sw', cx: rx, cy: ry + rh },
+    { id: 'w', cx: rx, cy: my },
+  ]
 }
 
 export function TilesetSourcePreviewCanvas({
@@ -180,33 +210,78 @@ export function TilesetSourcePreviewCanvas({
   active = true,
   gridConfig,
   slicingOverride,
+  showSlicingGrid,
+  interactionMode = 'select',
   transparentColorOverride,
   canvasTestId,
   viewportClassName = '',
   emptyMessage,
   onSelectTileId,
+  onUpdateTileRect,
+  onCreateTileRect,
+  onMagicPickAtPoint,
 }: TilesetSourcePreviewCanvasProps) {
   const { zoom, pan, viewportRef, setPan } = viewport
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const [hoverTileId, setHoverTileId] = useState<Id | null>(null)
+  const [hoverHandle, setHoverHandle] = useState<ResizeHandleId | null>(null)
   const [isPanning, setIsPanning] = useState(false)
-  const dragRef = useRef<{
-    readonly pointerId: number
-    readonly startX: number
-    readonly startY: number
-    readonly basePanX: number
-    readonly basePanY: number
-    readonly forcePan: boolean
-    readonly button: number
-    moved: boolean
+  const [draftEditRect, setDraftEditRect] = useState<{
+    readonly tileId: Id
+    readonly rect: AtlasRect
   } | null>(null)
+  const [draftCreateRect, setDraftCreateRect] = useState<AtlasRect | null>(null)
+
+  const dragRef = useRef<
+    | {
+        readonly kind: 'pan'
+        readonly pointerId: number
+        readonly startX: number
+        readonly startY: number
+        readonly basePanX: number
+        readonly basePanY: number
+        readonly forcePan: boolean
+        readonly button: number
+        moved: boolean
+      }
+    | {
+        readonly kind: 'move-rect'
+        readonly pointerId: number
+        readonly tileId: Id
+        readonly startSrcX: number
+        readonly startSrcY: number
+        readonly startClientX: number
+        readonly startClientY: number
+        readonly baseRect: AtlasRect
+        moved: boolean
+      }
+    | {
+        readonly kind: 'resize-rect'
+        readonly pointerId: number
+        readonly tileId: Id
+        readonly handle: ResizeHandleId
+        readonly startSrcX: number
+        readonly startSrcY: number
+        readonly baseRect: AtlasRect
+        moved: boolean
+      }
+    | {
+        readonly kind: 'draw-rect'
+        readonly pointerId: number
+        readonly anchorSrcX: number
+        readonly anchorSrcY: number
+        readonly startClientX: number
+        readonly startClientY: number
+        moved: boolean
+      }
+    | null
+  >(null)
 
   const resolvedTransparentColor =
     transparentColorOverride !== undefined
       ? transparentColorOverride
       : (tileset?.transparentColor ?? null)
 
-  // Cache offscreen image canvas per decodedSource + transparentColor for crisp 60fps zoom/pan
   const offscreenSourceCanvas = useMemo(() => {
     if (!decodedSource || typeof document === 'undefined') return null
     const off = document.createElement('canvas')
@@ -248,7 +323,80 @@ export function TilesetSourcePreviewCanvas({
     )
   }, [slicingOverride, tileset?.slicing, tileset?.tileHeight, tileset?.tileWidth])
 
-  // Render original source image, checkerboard, slicing grid boundaries, hover, and active selection
+  const effectiveShowGrid =
+    showSlicingGrid !== undefined ? showSlicingGrid : (tileset?.slicingMode ?? 'grid') === 'grid'
+
+  const primarySelectedDef = useMemo(() => {
+    if (selectedTileIds.length !== 1) return null
+    return displayDefs.find((d) => d.id === selectedTileIds[0]) ?? null
+  }, [displayDefs, selectedTileIds])
+
+  const clientToSourceCoords = useCallback(
+    (clientX: number, clientY: number): { readonly sx: number; readonly sy: number } | null => {
+      const vp = viewportRef.current
+      if (!vp || !decodedSource || zoom <= 0) return null
+      const rect = vp.getBoundingClientRect()
+      const sx = (clientX - rect.left - pan.x) / zoom
+      const sy = (clientY - rect.top - pan.y) / zoom
+      return { sx, sy }
+    },
+    [decodedSource, pan.x, pan.y, viewportRef, zoom],
+  )
+
+  const hitTestTileAtClient = useCallback(
+    (clientX: number, clientY: number): TilesetTileDefinition | null => {
+      const coords = clientToSourceCoords(clientX, clientY)
+      if (!coords || !decodedSource) return null
+      const { sx, sy } = coords
+      if (sx < 0 || sy < 0 || sx >= decodedSource.width || sy >= decodedSource.height) {
+        return null
+      }
+      // Prefer smallest matching bounding box if definitions overlap
+      let best: TilesetTileDefinition | null = null
+      let bestArea = Infinity
+      for (const def of displayDefs) {
+        if (sx >= def.x && sx < def.x + def.width && sy >= def.y && sy < def.y + def.height) {
+          const area = def.width * def.height
+          if (area < bestArea) {
+            best = def
+            bestArea = area
+          }
+        }
+      }
+      return best
+    },
+    [clientToSourceCoords, decodedSource, displayDefs],
+  )
+
+  const hitTestSelectedHandle = useCallback(
+    (clientX: number, clientY: number): ResizeHandleId | null => {
+      if (interactionMode !== 'region-edit' || !primarySelectedDef) return null
+      const vp = viewportRef.current
+      if (!vp) return null
+      const vpRect = vp.getBoundingClientRect()
+      const cxClient = clientX - vpRect.left
+      const cyClient = clientY - vpRect.top
+      const activeRect =
+        draftEditRect && draftEditRect.tileId === primarySelectedDef.id
+          ? draftEditRect.rect
+          : primarySelectedDef
+      const rx = Math.round(pan.x + activeRect.x * zoom)
+      const ry = Math.round(pan.y + activeRect.y * zoom)
+      const rw = Math.max(4, Math.round(activeRect.width * zoom))
+      const rh = Math.max(4, Math.round(activeRect.height * zoom))
+      const handles = getHandlePositions(rx, ry, rw, rh)
+      const hitRadius = 7
+      for (const h of handles) {
+        if (Math.abs(cxClient - h.cx) <= hitRadius && Math.abs(cyClient - h.cy) <= hitRadius) {
+          return h.id
+        }
+      }
+      return null
+    },
+    [draftEditRect, interactionMode, pan.x, pan.y, primarySelectedDef, viewportRef, zoom],
+  )
+
+  // Render original source image, checkerboard, grid or atlas boundaries, hover, selection, and active drafts
   useEffect(() => {
     if (!active) return
     const vp = viewportRef.current
@@ -302,7 +450,7 @@ export function TilesetSourcePreviewCanvas({
       ctx.drawImage(offscreenSourceCanvas, pan.x, pan.y, drawW, drawH)
       ctx.restore()
 
-      // Outer source image boundary frame (preserves aspect ratio clarity over transparent sheets)
+      // Outer source image boundary frame
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)'
       ctx.lineWidth = 1
       ctx.strokeRect(
@@ -312,41 +460,60 @@ export function TilesetSourcePreviewCanvas({
         Math.max(1, Math.round(drawH) - 1),
       )
 
-      // Slicing grid boundaries (offset + spacing aware)
-      const safeW = Math.max(1, effectiveRule.tileWidth)
-      const safeH = Math.max(1, effectiveRule.tileHeight)
-      const stepX = safeW + Math.max(0, effectiveRule.spacingX)
-      const stepY = safeH + Math.max(0, effectiveRule.spacingY)
-
       const hasCustomSliceColor =
         gridConfig && gridConfig.color.toLowerCase() !== DEFAULT_GRID_CONFIG.color.toLowerCase()
-      ctx.strokeStyle = hasCustomSliceColor
-        ? parseGridColorToRgba(gridConfig.color, Math.max(24, Math.min(85, gridConfig.opacity)))
-        : 'rgba(255, 255, 255, 0.28)'
-      ctx.lineWidth = 1
-      for (
-        let y = Math.max(0, effectiveRule.offsetY);
-        y + safeH <= decodedSource.height;
-        y += stepY
-      ) {
+
+      if (effectiveShowGrid) {
+        const safeW = Math.max(1, effectiveRule.tileWidth)
+        const safeH = Math.max(1, effectiveRule.tileHeight)
+        const stepX = safeW + Math.max(0, effectiveRule.spacingX)
+        const stepY = safeH + Math.max(0, effectiveRule.spacingY)
+
+        ctx.strokeStyle = hasCustomSliceColor
+          ? parseGridColorToRgba(gridConfig.color, Math.max(24, Math.min(85, gridConfig.opacity)))
+          : 'rgba(255, 255, 255, 0.28)'
+        ctx.lineWidth = 1
         for (
-          let x = Math.max(0, effectiveRule.offsetX);
-          x + safeW <= decodedSource.width;
-          x += stepX
+          let y = Math.max(0, effectiveRule.offsetY);
+          y + safeH <= decodedSource.height;
+          y += stepY
         ) {
-          const cellW = Math.round(safeW * zoom)
-          const cellH = Math.round(safeH * zoom)
-          if (cellW < 3 || cellH < 3) continue
-          ctx.strokeRect(
-            Math.round(pan.x + x * zoom) + 0.5,
-            Math.round(pan.y + y * zoom) + 0.5,
-            cellW - 1,
-            cellH - 1,
-          )
+          for (
+            let x = Math.max(0, effectiveRule.offsetX);
+            x + safeW <= decodedSource.width;
+            x += stepX
+          ) {
+            const cellW = Math.round(safeW * zoom)
+            const cellH = Math.round(safeH * zoom)
+            if (cellW < 3 || cellH < 3) continue
+            ctx.strokeRect(
+              Math.round(pan.x + x * zoom) + 0.5,
+              Math.round(pan.y + y * zoom) + 0.5,
+              cellW - 1,
+              cellH - 1,
+            )
+          }
         }
+      } else {
+        // Atlas mode: softly outline all defined object regions so irregular shapes stay legible
+        ctx.save()
+        ctx.strokeStyle = hasCustomSliceColor
+          ? parseGridColorToRgba(gridConfig.color, Math.max(35, Math.min(85, gridConfig.opacity)))
+          : 'rgba(148, 163, 184, 0.72)'
+        ctx.lineWidth = 1
+        ctx.setLineDash([3, 2])
+        for (const def of displayDefs) {
+          if (selectedTileIds.includes(def.id)) continue
+          const rx = Math.round(pan.x + def.x * zoom)
+          const ry = Math.round(pan.y + def.y * zoom)
+          const rw = Math.max(2, Math.round(def.width * zoom))
+          const rh = Math.max(2, Math.round(def.height * zoom))
+          ctx.strokeRect(rx + 0.5, ry + 0.5, Math.max(1, rw - 1), Math.max(1, rh - 1))
+        }
+        ctx.restore()
       }
 
-      // Outline any extracted display definitions outside/matching slicing bounds softly
+      // Hover highlight
       if (hoverTileId) {
         const hoverDef = displayDefs.find((d) => d.id === hoverTileId)
         if (hoverDef && !selectedTileIds.includes(hoverDef.id)) {
@@ -362,17 +529,18 @@ export function TilesetSourcePreviewCanvas({
         }
       }
 
-      // Highlight selected tile region(s)
+      // Highlight selected tile region(s) (or active resize/move draft)
       const selSet = new Set(selectedTileIds)
       for (const def of displayDefs) {
         if (!selSet.has(def.id)) continue
-        const rx = Math.round(pan.x + def.x * zoom)
-        const ry = Math.round(pan.y + def.y * zoom)
-        const rw = Math.max(3, Math.round(def.width * zoom))
-        const rh = Math.max(3, Math.round(def.height * zoom))
+        const box =
+          draftEditRect && draftEditRect.tileId === def.id ? draftEditRect.rect : def
+        const rx = Math.round(pan.x + box.x * zoom)
+        const ry = Math.round(pan.y + box.y * zoom)
+        const rw = Math.max(3, Math.round(box.width * zoom))
+        const rh = Math.max(3, Math.round(box.height * zoom))
         ctx.fillStyle = 'rgba(56, 189, 248, 0.10)'
         ctx.fillRect(rx, ry, rw, rh)
-        // Dark contrast inner border + bright cyan outer highlight
         if (rw >= 6 && rh >= 6) {
           ctx.strokeStyle = 'rgba(15, 23, 42, 0.85)'
           ctx.lineWidth = 1
@@ -381,6 +549,55 @@ export function TilesetSourcePreviewCanvas({
         ctx.strokeStyle = '#38bdf8'
         ctx.lineWidth = 2
         ctx.strokeRect(rx + 1, ry + 1, Math.max(1, rw - 2), Math.max(1, rh - 2))
+
+        // Draw 8 resize handles + compact size tag in region-edit mode
+        if (interactionMode === 'region-edit' && selectedTileIds.length === 1) {
+          const handles = getHandlePositions(rx, ry, rw, rh)
+          for (const h of handles) {
+            ctx.fillStyle = hoverHandle === h.id ? '#f59e0b' : '#ffffff'
+            ctx.strokeStyle = '#0f172a'
+            ctx.lineWidth = 1
+            ctx.fillRect(Math.round(h.cx - 3), Math.round(h.cy - 3), 6, 6)
+            ctx.strokeRect(Math.round(h.cx - 3) + 0.5, Math.round(h.cy - 3) + 0.5, 5, 5)
+          }
+          if (rw >= 24) {
+            const label = `${box.width}×${box.height}`
+            ctx.font = '600 10px ui-monospace, monospace'
+            const tw = ctx.measureText(label).width + 6
+            const lx = Math.max(2, Math.min(cssW - tw - 2, rx))
+            const ly = ry > 16 ? ry - 15 : ry + rh + 3
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.86)'
+            ctx.fillRect(lx, ly, tw, 13)
+            ctx.fillStyle = '#e2e8f0'
+            ctx.fillText(label, lx + 3, ly + 10)
+          }
+        }
+      }
+
+      // Live Draw Box draft preview
+      if (draftCreateRect) {
+        const dx = Math.round(pan.x + draftCreateRect.x * zoom)
+        const dy = Math.round(pan.y + draftCreateRect.y * zoom)
+        const dw = Math.max(2, Math.round(draftCreateRect.width * zoom))
+        const dh = Math.max(2, Math.round(draftCreateRect.height * zoom))
+        ctx.save()
+        ctx.fillStyle = 'rgba(245, 158, 11, 0.16)'
+        ctx.fillRect(dx, dy, dw, dh)
+        ctx.strokeStyle = '#f59e0b'
+        ctx.lineWidth = 1.5
+        ctx.setLineDash([4, 3])
+        ctx.strokeRect(dx + 0.5, dy + 0.5, Math.max(1, dw - 1), Math.max(1, dh - 1))
+        ctx.setLineDash([])
+        const label = `${draftCreateRect.width}×${draftCreateRect.height}`
+        ctx.font = '600 10px ui-monospace, monospace'
+        const tw = ctx.measureText(label).width + 6
+        const lx = Math.max(2, Math.min(cssW - tw - 2, dx))
+        const ly = dy > 16 ? dy - 15 : dy + dh + 3
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.88)'
+        ctx.fillRect(lx, ly, tw, 13)
+        ctx.fillStyle = '#fde68a'
+        ctx.fillText(label, lx + 3, ly + 10)
+        ctx.restore()
       }
 
       ctx.restore()
@@ -396,13 +613,19 @@ export function TilesetSourcePreviewCanvas({
     checkerLight,
     decodedSource,
     displayDefs,
+    draftCreateRect,
+    draftEditRect,
     effectiveRule.offsetX,
     effectiveRule.offsetY,
     effectiveRule.spacingX,
     effectiveRule.spacingY,
     effectiveRule.tileHeight,
     effectiveRule.tileWidth,
+    effectiveShowGrid,
+    gridConfig,
+    hoverHandle,
     hoverTileId,
+    interactionMode,
     offscreenSourceCanvas,
     pan,
     selectedTileIds,
@@ -410,32 +633,88 @@ export function TilesetSourcePreviewCanvas({
     zoom,
   ])
 
-  const hitTestTileAtClient = useCallback(
-    (clientX: number, clientY: number): TilesetTileDefinition | null => {
-      const vp = viewportRef.current
-      if (!vp || !decodedSource || zoom <= 0) return null
-      const rect = vp.getBoundingClientRect()
-      const sx = (clientX - rect.left - pan.x) / zoom
-      const sy = (clientY - rect.top - pan.y) / zoom
-      if (sx < 0 || sy < 0 || sx >= decodedSource.width || sy >= decodedSource.height) {
-        return null
-      }
-      return (
-        displayDefs.find(
-          (def) =>
-            sx >= def.x && sx < def.x + def.width && sy >= def.y && sy < def.y + def.height,
-        ) ?? null
-      )
-    },
-    [decodedSource, displayDefs, pan.x, pan.y, viewportRef, zoom],
-  )
-
   const handlePointerDown = (e: ReactPointerEvent<HTMLCanvasElement>) => {
     const forcePan = e.button === 1 || (e.button === 0 && e.altKey)
     if (!forcePan && e.button !== 0) return
     if (forcePan) e.preventDefault()
 
+    const capturePointer = () => {
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId)
+      } catch {
+        // Synthetic events in tests may not support pointer capture
+      }
+    }
+
+    if (!forcePan && decodedSource) {
+      if (interactionMode === 'draw-rect') {
+        const coords = clientToSourceCoords(e.clientX, e.clientY)
+        if (coords) {
+          const ax = Math.max(0, Math.min(decodedSource.width - 1, Math.floor(coords.sx)))
+          const ay = Math.max(0, Math.min(decodedSource.height - 1, Math.floor(coords.sy)))
+          dragRef.current = {
+            kind: 'draw-rect',
+            pointerId: e.pointerId,
+            anchorSrcX: ax,
+            anchorSrcY: ay,
+            startClientX: e.clientX,
+            startClientY: e.clientY,
+            moved: false,
+          }
+          setDraftCreateRect({ x: ax, y: ay, width: 1, height: 1 })
+          capturePointer()
+          return
+        }
+      }
+
+      if (interactionMode === 'region-edit' && primarySelectedDef && onUpdateTileRect) {
+        const handle = hitTestSelectedHandle(e.clientX, e.clientY)
+        const coords = clientToSourceCoords(e.clientX, e.clientY)
+        if (handle && coords) {
+          dragRef.current = {
+            kind: 'resize-rect',
+            pointerId: e.pointerId,
+            tileId: primarySelectedDef.id,
+            handle,
+            startSrcX: coords.sx,
+            startSrcY: coords.sy,
+            baseRect: {
+              x: primarySelectedDef.x,
+              y: primarySelectedDef.y,
+              width: primarySelectedDef.width,
+              height: primarySelectedDef.height,
+            },
+            moved: false,
+          }
+          capturePointer()
+          return
+        }
+        const hit = hitTestTileAtClient(e.clientX, e.clientY)
+        if (hit && hit.id === primarySelectedDef.id && coords && !e.shiftKey) {
+          dragRef.current = {
+            kind: 'move-rect',
+            pointerId: e.pointerId,
+            tileId: primarySelectedDef.id,
+            startSrcX: coords.sx,
+            startSrcY: coords.sy,
+            startClientX: e.clientX,
+            startClientY: e.clientY,
+            baseRect: {
+              x: primarySelectedDef.x,
+              y: primarySelectedDef.y,
+              width: primarySelectedDef.width,
+              height: primarySelectedDef.height,
+            },
+            moved: false,
+          }
+          capturePointer()
+          return
+        }
+      }
+    }
+
     dragRef.current = {
+      kind: 'pan',
       pointerId: e.pointerId,
       startX: e.clientX,
       startY: e.clientY,
@@ -445,31 +724,116 @@ export function TilesetSourcePreviewCanvas({
       button: e.button,
       moved: false,
     }
-    try {
-      e.currentTarget.setPointerCapture(e.pointerId)
-    } catch {
-      // Synthetic events in tests may not support pointer capture
-    }
+    capturePointer()
   }
 
   const handlePointerMove = (e: ReactPointerEvent<HTMLCanvasElement>) => {
     const drag = dragRef.current
     if (drag && drag.pointerId === e.pointerId) {
-      const dx = e.clientX - drag.startX
-      const dy = e.clientY - drag.startY
-      if (!drag.moved && (drag.forcePan || Math.hypot(dx, dy) > 4)) {
-        drag.moved = true
-        setIsPanning(true)
-      }
-      if (drag.moved) {
-        setPan({
-          x: Math.round(drag.basePanX + dx),
-          y: Math.round(drag.basePanY + dy),
+      if (drag.kind === 'draw-rect' && decodedSource) {
+        const coords = clientToSourceCoords(e.clientX, e.clientY)
+        if (!coords) return
+        if (Math.hypot(e.clientX - drag.startClientX, e.clientY - drag.startClientY) > 2) {
+          drag.moved = true
+        }
+        const cx = Math.max(0, Math.min(decodedSource.width - 1, Math.floor(coords.sx)))
+        const cy = Math.max(0, Math.min(decodedSource.height - 1, Math.floor(coords.sy)))
+        const x0 = Math.min(drag.anchorSrcX, cx)
+        const y0 = Math.min(drag.anchorSrcY, cy)
+        const x1 = Math.max(drag.anchorSrcX, cx)
+        const y1 = Math.max(drag.anchorSrcY, cy)
+        setDraftCreateRect({
+          x: x0,
+          y: y0,
+          width: Math.max(1, x1 - x0 + 1),
+          height: Math.max(1, y1 - y0 + 1),
         })
         return
       }
+
+      if (drag.kind === 'move-rect' && decodedSource) {
+        const coords = clientToSourceCoords(e.clientX, e.clientY)
+        if (!coords) return
+        if (
+          !drag.moved &&
+          Math.hypot(e.clientX - drag.startClientX, e.clientY - drag.startClientY) > 3
+        ) {
+          drag.moved = true
+        }
+        if (drag.moved) {
+          const dx = Math.round(coords.sx - drag.startSrcX)
+          const dy = Math.round(coords.sy - drag.startSrcY)
+          const maxX = Math.max(0, decodedSource.width - drag.baseRect.width)
+          const maxY = Math.max(0, decodedSource.height - drag.baseRect.height)
+          const nx = Math.max(0, Math.min(maxX, drag.baseRect.x + dx))
+          const ny = Math.max(0, Math.min(maxY, drag.baseRect.y + dy))
+          setDraftEditRect({
+            tileId: drag.tileId,
+            rect: {
+              x: nx,
+              y: ny,
+              width: drag.baseRect.width,
+              height: drag.baseRect.height,
+            },
+          })
+        }
+        return
+      }
+
+      if (drag.kind === 'resize-rect' && decodedSource) {
+        const coords = clientToSourceCoords(e.clientX, e.clientY)
+        if (!coords) return
+        drag.moved = true
+        const dx = Math.round(coords.sx - drag.startSrcX)
+        const dy = Math.round(coords.sy - drag.startSrcY)
+        let left = drag.baseRect.x
+        let top = drag.baseRect.y
+        let right = drag.baseRect.x + drag.baseRect.width
+        let bottom = drag.baseRect.y + drag.baseRect.height
+
+        if (drag.handle.includes('w')) {
+          left = Math.max(0, Math.min(right - 1, drag.baseRect.x + dx))
+        }
+        if (drag.handle.includes('e')) {
+          right = Math.min(decodedSource.width, Math.max(left + 1, drag.baseRect.x + drag.baseRect.width + dx))
+        }
+        if (drag.handle.includes('n')) {
+          top = Math.max(0, Math.min(bottom - 1, drag.baseRect.y + dy))
+        }
+        if (drag.handle.includes('s')) {
+          bottom = Math.min(decodedSource.height, Math.max(top + 1, drag.baseRect.y + drag.baseRect.height + dy))
+        }
+        setDraftEditRect({
+          tileId: drag.tileId,
+          rect: {
+            x: left,
+            y: top,
+            width: Math.max(1, right - left),
+            height: Math.max(1, bottom - top),
+          },
+        })
+        return
+      }
+
+      if (drag.kind === 'pan') {
+        const dx = e.clientX - drag.startX
+        const dy = e.clientY - drag.startY
+        if (!drag.moved && (drag.forcePan || Math.hypot(dx, dy) > 4)) {
+          drag.moved = true
+          setIsPanning(true)
+        }
+        if (drag.moved) {
+          setPan({
+            x: Math.round(drag.basePanX + dx),
+            y: Math.round(drag.basePanY + dy),
+          })
+          return
+        }
+      }
     }
 
+    const handle = hitTestSelectedHandle(e.clientX, e.clientY)
+    setHoverHandle(handle)
     const hit = hitTestTileAtClient(e.clientX, e.clientY)
     setHoverTileId(hit?.id ?? null)
   }
@@ -486,20 +850,68 @@ export function TilesetSourcePreviewCanvas({
     } catch {
       // Ignore capture errors
     }
-    if (!cancelled && !drag.moved && !drag.forcePan && drag.button === 0 && onSelectTileId) {
-      const hit = hitTestTileAtClient(e.clientX, e.clientY)
-      if (hit) {
-        onSelectTileId(hit.id, e.shiftKey)
+
+    if (drag.kind === 'draw-rect') {
+      const committedRect = draftCreateRect
+      setDraftCreateRect(null)
+      if (
+        !cancelled &&
+        committedRect &&
+        (drag.moved || committedRect.width > 1 || committedRect.height > 1) &&
+        onCreateTileRect
+      ) {
+        onCreateTileRect(committedRect)
+      }
+      return
+    }
+
+    if (drag.kind === 'move-rect' || drag.kind === 'resize-rect') {
+      const committed = draftEditRect
+      setDraftEditRect(null)
+      if (!cancelled && drag.moved && committed && onUpdateTileRect) {
+        onUpdateTileRect(committed.tileId, committed.rect)
+      } else if (!cancelled && !drag.moved && drag.kind === 'move-rect' && onSelectTileId) {
+        onSelectTileId(drag.tileId, e.shiftKey)
+      }
+      return
+    }
+
+    if (!cancelled && !drag.moved && !drag.forcePan && drag.button === 0) {
+      if (interactionMode === 'magic-pick' && onMagicPickAtPoint) {
+        const coords = clientToSourceCoords(e.clientX, e.clientY)
+        if (coords && decodedSource) {
+          const sx = Math.floor(coords.sx)
+          const sy = Math.floor(coords.sy)
+          if (sx >= 0 && sy >= 0 && sx < decodedSource.width && sy < decodedSource.height) {
+            onMagicPickAtPoint(sx, sy)
+            return
+          }
+        }
+      }
+      if (onSelectTileId) {
+        const hit = hitTestTileAtClient(e.clientX, e.clientY)
+        if (hit) {
+          onSelectTileId(hit.id, e.shiftKey)
+        }
       }
     }
   }
 
+  const cursorClass =
+    isPanning
+      ? 'is-panning'
+      : hoverHandle
+        ? `has-handle-${hoverHandle}`
+        : interactionMode === 'draw-rect' || interactionMode === 'magic-pick'
+          ? 'is-crosshair'
+          : hoverTileId
+            ? 'has-hover-tile'
+            : ''
+
   return (
     <div
       ref={viewportRef}
-      className={`tile-ws-sheet-viewport tile-ws-source-viewport ${viewportClassName} ${
-        isPanning ? 'is-panning' : hoverTileId ? 'has-hover-tile' : ''
-      }`}
+      className={`tile-ws-sheet-viewport tile-ws-source-viewport ${viewportClassName} ${cursorClass}`}
     >
       {decodedSource ? (
         <canvas
@@ -511,6 +923,7 @@ export function TilesetSourcePreviewCanvas({
           data-zoom={zoom}
           data-pan-x={pan.x}
           data-pan-y={pan.y}
+          data-interaction-mode={interactionMode}
           data-selected-ids={selectedTileIds.join(',')}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
@@ -518,6 +931,7 @@ export function TilesetSourcePreviewCanvas({
           onPointerCancel={(e) => handlePointerUp(e, true)}
           onPointerLeave={() => {
             setHoverTileId(null)
+            setHoverHandle(null)
             setIsPanning(false)
           }}
         />

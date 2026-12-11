@@ -35,6 +35,7 @@ import {
   type TilemapLayer,
   type TilemapProjectData,
   type TilesetAsset,
+  type TilesetSlicingMode,
   type TilesetTileDefinition,
 } from '@pxlb/document'
 import { switchGridType } from '../../grid/gridConfig'
@@ -273,6 +274,11 @@ export function TilemapWorkspace({
   const viewportRef = useRef<HTMLDivElement | null>(null)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const uploadInputRef = useRef<HTMLInputElement | null>(null)
+  const pendingUploadModeRef = useRef<TilesetSlicingMode>('grid')
+  const triggerTilesetUpload = (mode: TilesetSlicingMode = 'grid') => {
+    pendingUploadModeRef.current = mode
+    uploadInputRef.current?.click()
+  }
   const spaceDownRef = useRef(false)
   const strokeRef = useRef<
     | {
@@ -537,9 +543,12 @@ export function TilemapWorkspace({
       return
     }
 
+    const importMode = pendingUploadModeRef.current
+    pendingUploadModeRef.current = 'grid'
     const defaultW = resolvedTileset?.slicing?.tileWidth ?? 16
     const defaultH = resolvedTileset?.slicing?.tileHeight ?? 16
     const result = createTilesetsFromRgbaSources(documentModel, entries, {
+      slicingMode: importMode,
       slicing: {
         tileWidth: defaultW,
         tileHeight: defaultH,
@@ -1887,7 +1896,7 @@ export function TilemapWorkspace({
               className={`tile-ws-thumb-card ${active ? 'active' : ''}`}
               data-testid={`tm-ws-tile-${idx}`}
               data-tile-id={def.id}
-              title={def.name}
+              title={`${def.name} (${def.width}×${def.height})`}
               aria-label={def.name}
               aria-pressed={active}
               onClick={(e) => handleSelectTileFromPalette(def.id, e.shiftKey)}
@@ -1925,10 +1934,19 @@ export function TilemapWorkspace({
           type="button"
           className="button button-accent"
           data-testid="tm-ws-empty-upload-btn"
-          onClick={() => uploadInputRef.current?.click()}
+          onClick={() => triggerTilesetUpload('grid')}
         >
           <Icon name="image" />
           <span>{t('tsw.uploadSheet')}</span>
+        </button>
+        <button
+          type="button"
+          className="button"
+          data-testid="tm-ws-empty-upload-atlas-btn"
+          onClick={() => triggerTilesetUpload('atlas')}
+        >
+          <Icon name="selection" />
+          <span>{t('tsw.importAtlasBtn')}</span>
         </button>
         <button
           type="button"
@@ -2575,6 +2593,7 @@ export function TilemapWorkspace({
                             <span className="tile-ws-meta tabular">
                               {brushRotation}°{brushFlipX ? ' H' : ''}
                               {brushFlipY ? ' V' : ''}
+                              {activeTileDef ? ` · ${activeTileDef.width}×${activeTileDef.height}` : ''}
                             </span>
                           </div>
                           <button
@@ -3367,7 +3386,7 @@ export function TilemapWorkspace({
         onSelectTileIds={setSelectedTileIds}
         onCommitDocument={onCommitDocument}
         onNotify={onNotify}
-        onTriggerUpload={() => uploadInputRef.current?.click()}
+        onTriggerUpload={(mode) => triggerTilesetUpload(mode ?? 'grid')}
         onCreateEmptyTileset={handleCreateEmptyTileset}
         onClose={() => setSlicerOpen(false)}
       />

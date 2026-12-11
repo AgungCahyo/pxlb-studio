@@ -559,6 +559,30 @@
   cursor: pointer;
 }
 
+.tile-ws-source-viewport.is-crosshair {
+  cursor: crosshair;
+}
+
+.tile-ws-source-viewport.has-handle-nw,
+.tile-ws-source-viewport.has-handle-se {
+  cursor: nwse-resize;
+}
+
+.tile-ws-source-viewport.has-handle-ne,
+.tile-ws-source-viewport.has-handle-sw {
+  cursor: nesw-resize;
+}
+
+.tile-ws-source-viewport.has-handle-n,
+.tile-ws-source-viewport.has-handle-s {
+  cursor: ns-resize;
+}
+
+.tile-ws-source-viewport.has-handle-e,
+.tile-ws-source-viewport.has-handle-w {
+  cursor: ew-resize;
+}
+
 .tile-ws-source-viewport.is-panning {
   cursor: grabbing;
 }
@@ -857,6 +881,19 @@
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
+}
+
+.tile-ws-mode-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.tile-ws-mode-tabs .mini-button {
+  min-height: 28px;
+  gap: 4px;
+  font-size: 11px;
+  justify-content: center;
 }
 
 /* Mobile Bottom Sheet & Overlay Layers Drawer */
@@ -1414,6 +1451,8 @@
 
 .tile-ws-shell.is-mobile-layout .tile-ws-tool-subbar .mini-button,
 .tile-ws-shell.is-mobile-layout .tile-ws-tool-subbar select,
+.tile-ws-shell.is-mobile-layout .tile-ws-slicer-drawer .mini-button,
+.tile-ws-shell.is-mobile-layout .tile-ws-slicer-drawer .button,
 .tile-ws-shell.is-mobile-layout .tile-ws-autotile-drawer .mini-button,
 .tile-ws-shell.is-mobile-layout .tile-ws-autotile-drawer .button {
   min-height: 44px;
