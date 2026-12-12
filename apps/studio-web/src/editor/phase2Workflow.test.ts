@@ -120,7 +120,8 @@ describe('phase 2 workflow integration', () => {
     expect(tiled.type).toBe('map')
     expect(tiled.tilesets.length).toBeGreaterThan(0)
     expect(tiled.layers[0]?.data[0]).not.toBe(0)
-    expect(tiled.layers[0]?.data[1]! & 0x40000000).not.toBe(0)
+    expect(((tiled.layers[0]?.data[0]! >>> 0) & 0x80000000) !== 0).toBe(true)
+    expect(((tiled.layers[0]?.data[1]! >>> 0) & 0xe0000000) >>> 0).toBe(0x20000000)
   })
 
   it('reopens an Aseprite group and slice, and warns when a tilemap chunk is skipped', () => {

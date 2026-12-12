@@ -1,11 +1,15 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
   getDefaultTileAnchor,
+  getTilesetSources,
+  resolveTileDefinitionSourceAssetId,
   type Id,
   type ProjectDocument,
+  type TileAlternativeDefinition,
   type TileAnchor,
   type TileAnimationFrameRef,
   type TileCollisionSpec,
+  type TileRotation,
   type TileTerrainRule,
   type TilesetAsset,
   type TilesetTerrainSet,
@@ -21,30 +25,18 @@ import {
   setTileTerrainRuleInTileset,
 } from '../../tilemap/terrainRules'
 import {
+  addAlternativeToTileInTileset,
+  deleteAlternativeInTileInTileset,
   deleteTileDefinitionInDocument,
   duplicateTileDefinitionInDocument,
   reorderTilesetDefinitionsInDocument,
   trimTileDefinitionsInDocument,
+  updateAlternativeInTileInTileset,
   updateTileDefinitionInTileset,
 } from '../../tilemap/tilemapEngine'
 import { NumericInput } from '../../input/NumericInput'
+import { PeeringMatrixEditor } from './PeeringMatrixEditor'
 import { TileThumbCanvas } from './TileThumbCanvas'
-
-const POPOVER_PEERING_SLOTS: ReadonlyArray<{
-  readonly label: string
-  readonly peeringIndex: number | null
-  readonly testId: string
-}> = [
-  { label: 'NW', peeringIndex: 7, testId: 'ts-ws-terrain-nw' },
-  { label: 'N', peeringIndex: 0, testId: 'ts-ws-terrain-n' },
-  { label: 'NE', peeringIndex: 1, testId: 'ts-ws-terrain-ne' },
-  { label: 'W', peeringIndex: 6, testId: 'ts-ws-terrain-w' },
-  { label: '·', peeringIndex: null, testId: 'ts-ws-terrain-center' },
-  { label: 'E', peeringIndex: 2, testId: 'ts-ws-terrain-e' },
-  { label: 'SW', peeringIndex: 5, testId: 'ts-ws-terrain-sw' },
-  { label: 'S', peeringIndex: 4, testId: 'ts-ws-terrain-s' },
-  { label: 'SE', peeringIndex: 3, testId: 'ts-ws-terrain-se' },
-]
 
 function serializeCustomDataText(
   data: Readonly<Record<string, string | number | boolean>> | undefined,
@@ -104,6 +96,11 @@ export function TilePropertiesPopover({
   const [boundsYDraft, setBoundsYDraft] = useState(0)
   const [boundsWDraft, setBoundsWDraft] = useState(16)
   const [boundsHDraft, setBoundsHDraft] = useState(16)
+  const [spanColsDraft, setSpanColsDraft] = useState(1)
+  const [spanRowsDraft, setSpanRowsDraft] = useState(1)
+  const [originXDraft, setOriginXDraft] = useState(0)
+  const [originYDraft, setOriginYDraft] = useState(0)
+  const [ySortOriginDraft, setYSortOriginDraft] = useState(0)
   const [anchorDraft, setAnchorDraft] = useState<TileAnchor>('bottom-left')
   const [collisionShapeDraft, setCollisionShapeDraft] = useState<'none' | 'full' | 'custom'>('none')
   const [tagsDraft, setTagsDraft] = useState('')
@@ -144,6 +141,17 @@ export function TilePropertiesPopover({
 
   const defaultAnchor = getDefaultTileAnchor(resolvedTileset?.slicingMode)
 
+  const resolvedSourceLabel = useMemo(() => {
+    if (!resolvedTileset || !primarySelectedTile) return null
+    const sourceAssetId = resolveTileDefinitionSourceAssetId(resolvedTileset, primarySelectedTile)
+    if (!sourceAssetId) return null
+    const binding = getTilesetSources(resolvedTileset).find(
+      (s) => s.id === primarySelectedTile.sourceId || s.sourceAssetId === sourceAssetId,
+    )
+    const srcAsset = documentModel.tilesetSources?.[sourceAssetId]
+    return binding?.name ?? srcAsset?.name ?? null
+  }, [documentModel.tilesetSources, primarySelectedTile, resolvedTileset])
+
   useEffect(() => {
     if (!primarySelectedTile) {
       setTileNameDraft('')
@@ -151,6 +159,11 @@ export function TilePropertiesPopover({
       setBoundsYDraft(0)
       setBoundsWDraft(16)
       setBoundsHDraft(16)
+      setSpanColsDraft(1)
+      setSpanRowsDraft(1)
+      setOriginXDraft(0)
+      setOriginYDraft(0)
+      setYSortOriginDraft(0)
       setAnchorDraft(defaultAnchor)
       setCollisionShapeDraft('none')
       setTagsDraft('')
@@ -169,6 +182,11 @@ export function TilePropertiesPopover({
     setBoundsYDraft(primarySelectedTile.y)
     setBoundsWDraft(primarySelectedTile.width)
     setBoundsHDraft(primarySelectedTile.height)
+    setSpanColsDraft(Math.max(1, primarySelectedTile.cellSpan?.cols ?? 1))
+    setSpanRowsDraft(Math.max(1, primarySelectedTile.cellSpan?.rows ?? 1))
+    setOriginXDraft(primarySelectedTile.renderingOrigin?.x ?? 0)
+    setOriginYDraft(primarySelectedTile.renderingOrigin?.y ?? 0)
+    setYSortOriginDraft(primarySelectedTile.ySortOrigin ?? 0)
     setAnchorDraft(primarySelectedTile.anchor ?? defaultAnchor)
     if (primarySelectedTile.collision?.solid) {
       setCollisionShapeDraft(primarySelectedTile.collision.shape === 'custom' ? 'custom' : 'full')
@@ -247,6 +265,12 @@ export function TilePropertiesPopover({
     }
 
     for (const tileId of selectedTileIds) {
+      const spanChanged =
+        spanColsDraft > 1 || spanRowsDraft > 1
+          ? { cols: Math.max(1, spanColsDraft), rows: Math.max(1, spanRowsDraft) }
+          : null
+      const originChanged =
+        originXDraft !== 0 || originYDraft !== 0 ? { x: originXDraft, y: originYDraft } : null
       nextDoc = updateTileDefinitionInTileset(nextDoc, resolvedTileset.id, tileId, {
         ...(selectedTileIds.length === 1
           ? {
@@ -255,6 +279,9 @@ export function TilePropertiesPopover({
               y: boundsYDraft,
               width: boundsWDraft,
               height: boundsHDraft,
+              cellSpan: spanChanged,
+              renderingOrigin: originChanged,
+              ySortOrigin: ySortOriginDraft !== 0 ? ySortOriginDraft : null,
             }
           : {}),
         anchor: anchorDraft,
@@ -429,11 +456,17 @@ export function TilePropertiesPopover({
             {primarySelectedTile ? (
               <>
                 <div className="tile-ws-head">
-                  <span className="tile-ws-meta tabular">
-                    {t('tsw.tileBoundsLabel')}: ({boundsXDraft}, {boundsYDraft}) · {boundsWDraft}×
-                    {boundsHDraft}
+                  <span className="tile-ws-meta tabular" data-testid="ts-ws-tile-coords-meta">
+                    ({boundsXDraft}, {boundsYDraft}) · {boundsWDraft}×{boundsHDraft}
+                    {primarySelectedTile.atlasCoords
+                      ? ` · ${t('tsw.atlasCoordsMeta', {
+                          col: primarySelectedTile.atlasCoords.col,
+                          row: primarySelectedTile.atlasCoords.row,
+                        })}`
+                      : ''}
+                    {resolvedSourceLabel ? ` · ${resolvedSourceLabel}` : ''}
                   </span>
-                  {resolvedTileset.sourceAssetId ? (
+                  {resolveTileDefinitionSourceAssetId(resolvedTileset, primarySelectedTile) ? (
                     <button
                       type="button"
                       className="mini-button"
@@ -497,6 +530,70 @@ export function TilePropertiesPopover({
                     />
                   </label>
                 </div>
+
+                <div className="tile-ws-subblock">
+                  <span className="tile-ws-meta">
+                    {t('tsw.cellSpanLabel')} &amp; {t('tsw.renderingOriginLabel')}
+                  </span>
+                  <div className="tile-ws-form-grid tile-ws-form-grid-3">
+                    <label>
+                      <span>{t('tsw.cellSpanLabel')} W</span>
+                      <NumericInput
+                        min={1}
+                        max={32}
+                        value={spanColsDraft}
+                        data-testid="ts-ws-tile-span-cols"
+                        commitOnValidChange
+                        onCommit={setSpanColsDraft}
+                      />
+                    </label>
+                    <label>
+                      <span>{t('tsw.cellSpanLabel')} H</span>
+                      <NumericInput
+                        min={1}
+                        max={32}
+                        value={spanRowsDraft}
+                        data-testid="ts-ws-tile-span-rows"
+                        commitOnValidChange
+                        onCommit={setSpanRowsDraft}
+                      />
+                    </label>
+                    <label>
+                      <span>{t('tsw.ySortOriginLabel')}</span>
+                      <NumericInput
+                        min={-1024}
+                        max={1024}
+                        value={ySortOriginDraft}
+                        data-testid="ts-ws-tile-ysort"
+                        commitOnValidChange
+                        onCommit={setYSortOriginDraft}
+                      />
+                    </label>
+                    <label>
+                      <span>Origin X</span>
+                      <NumericInput
+                        min={-1024}
+                        max={1024}
+                        value={originXDraft}
+                        data-testid="ts-ws-tile-origin-x"
+                        commitOnValidChange
+                        onCommit={setOriginXDraft}
+                      />
+                    </label>
+                    <label>
+                      <span>Origin Y</span>
+                      <NumericInput
+                        min={-1024}
+                        max={1024}
+                        value={originYDraft}
+                        data-testid="ts-ws-tile-origin-y"
+                        commitOnValidChange
+                        onCommit={setOriginYDraft}
+                      />
+                    </label>
+                  </div>
+                </div>
+
                 <label>
                   <span>{t('tsw.anchorLabel')}</span>
                   <select
@@ -646,57 +743,20 @@ export function TilePropertiesPopover({
                     />
                   </label>
 
-                  <div className="tile-ws-peering-pad compact" data-testid="ts-ws-terrain-peering">
-                    {POPOVER_PEERING_SLOTS.map((slot) => {
-                      if (slot.peeringIndex === null) {
-                        const selfColor =
-                          activeTerrainObj?.color ??
-                          DEFAULT_TERRAIN_COLORS[terrains.length % DEFAULT_TERRAIN_COLORS.length]
-                        return (
-                          <span
-                            key="center"
-                            className="tile-ws-peering-cell is-center"
-                            data-testid={slot.testId}
-                            style={{ borderColor: selfColor }}
-                          >
-                            {slot.label}
-                          </span>
-                        )
-                      }
-                      const slotTerrainId = peeringDraft[slot.peeringIndex] ?? null
-                      const slotColor =
-                        slotTerrainId === '__self__'
-                          ? DEFAULT_TERRAIN_COLORS[terrains.length % DEFAULT_TERRAIN_COLORS.length]
-                          : slotTerrainId
-                            ? terrainColorById.get(slotTerrainId) ??
-                              activeTerrainObj?.color ??
-                              DEFAULT_TERRAIN_COLORS[0]
-                            : null
-                      const modeDisabled =
-                        (activeTerrainObj?.mode === 'edge4' && slot.peeringIndex % 2 === 1) ||
-                        (activeTerrainObj?.mode === 'corner' && slot.peeringIndex % 2 === 0)
-                      return (
-                        <button
-                          key={slot.testId}
-                          type="button"
-                          disabled={modeDisabled}
-                          className={`tile-ws-peering-cell tabular ${
-                            slotColor ? 'is-set' : ''
-                          } ${modeDisabled ? 'is-disabled' : ''}`}
-                          data-testid={slot.testId}
-                          aria-pressed={Boolean(slotTerrainId)}
-                          style={
-                            slotColor
-                              ? { backgroundColor: slotColor, borderColor: slotColor }
-                              : undefined
-                          }
-                          onClick={() => cyclePeeringSlot(slot.peeringIndex!)}
-                        >
-                          {slot.label}
-                        </button>
-                      )
-                    })}
-                  </div>
+                  <PeeringMatrixEditor
+                    peering={peeringDraft}
+                    mode={activeTerrainObj?.mode ?? 'blob47'}
+                    terrainColorById={terrainColorById}
+                    selfColor={
+                      activeTerrainObj?.color ??
+                      DEFAULT_TERRAIN_COLORS[terrains.length % DEFAULT_TERRAIN_COLORS.length]
+                    }
+                    fallbackColor={activeTerrainObj?.color ?? DEFAULT_TERRAIN_COLORS[0]}
+                    onSlotClick={cyclePeeringSlot}
+                    testIdPrefix="ts-ws-terrain-"
+                    containerTestId="ts-ws-terrain-peering"
+                    compact
+                  />
 
                   <div className="tile-ws-btn-row compact">
                     <label className="tile-ws-weight-inline">
@@ -727,6 +787,175 @@ export function TilePropertiesPopover({
                 </>
               ) : null}
             </div>
+
+            {primarySelectedTile ? (
+              <div className="tile-ws-subblock" data-testid="ts-ws-alternatives-section">
+                <div className="tile-ws-head">
+                  <span>{t('tsw.alternativesTitle')}</span>
+                  <button
+                    type="button"
+                    className="mini-button"
+                    data-testid="ts-ws-alt-add"
+                    onClick={() => {
+                      const res = addAlternativeToTileInTileset(
+                        documentModel,
+                        resolvedTileset.id,
+                        primarySelectedTile.id,
+                      )
+                      if (res.alternativeId) {
+                        onCommitDocument(res.document, 'Add tile alternative')
+                      }
+                    }}
+                  >
+                    <Icon name="plus" />
+                    <span>{t('tsw.addAlternativeBtn')}</span>
+                  </button>
+                </div>
+                {primarySelectedTile.alternatives && primarySelectedTile.alternatives.length > 0 ? (
+                  <div className="tile-ws-alt-list" data-testid="ts-ws-alt-list">
+                    {primarySelectedTile.alternatives.map((alt: TileAlternativeDefinition, aIdx: number) => (
+                      <div
+                        key={alt.id}
+                        className="tile-ws-alt-row"
+                        data-testid={`ts-ws-alt-row-${aIdx}`}
+                      >
+                        <TileThumbCanvas
+                          doc={documentModel}
+                          tilesetId={resolvedTileset.id}
+                          tileId={primarySelectedTile.id}
+                          flipX={Boolean(alt.flipX)}
+                          flipY={Boolean(alt.flipY)}
+                          rotation={alt.rotation ?? 0}
+                          transpose={Boolean(alt.transpose)}
+                          alternativeId={alt.id}
+                          size={22}
+                        />
+                        <button
+                          type="button"
+                          className={`mini-button ${alt.flipX ? 'active' : ''}`}
+                          data-testid={`ts-ws-alt-fliph-${aIdx}`}
+                          title={t('tmw.flipH')}
+                          onClick={() =>
+                            onCommitDocument(
+                              updateAlternativeInTileInTileset(
+                                documentModel,
+                                resolvedTileset.id,
+                                primarySelectedTile.id,
+                                alt.id,
+                                { flipX: !alt.flipX },
+                              ),
+                              'Toggle alternative flip H',
+                            )
+                          }
+                        >
+                          H
+                        </button>
+                        <button
+                          type="button"
+                          className={`mini-button ${alt.flipY ? 'active' : ''}`}
+                          data-testid={`ts-ws-alt-flipv-${aIdx}`}
+                          title={t('tmw.flipV')}
+                          onClick={() =>
+                            onCommitDocument(
+                              updateAlternativeInTileInTileset(
+                                documentModel,
+                                resolvedTileset.id,
+                                primarySelectedTile.id,
+                                alt.id,
+                                { flipY: !alt.flipY },
+                              ),
+                              'Toggle alternative flip V',
+                            )
+                          }
+                        >
+                          V
+                        </button>
+                        <button
+                          type="button"
+                          className={`mini-button ${alt.transpose ? 'active' : ''}`}
+                          data-testid={`ts-ws-alt-transpose-${aIdx}`}
+                          title={t('tmw.transpose')}
+                          onClick={() =>
+                            onCommitDocument(
+                              updateAlternativeInTileInTileset(
+                                documentModel,
+                                resolvedTileset.id,
+                                primarySelectedTile.id,
+                                alt.id,
+                                { transpose: !alt.transpose },
+                              ),
+                              'Toggle alternative transpose',
+                            )
+                          }
+                        >
+                          T
+                        </button>
+                        <button
+                          type="button"
+                          className={`mini-button ${(alt.rotation ?? 0) !== 0 ? 'active' : ''}`}
+                          data-testid={`ts-ws-alt-rot-${aIdx}`}
+                          title={t('tmw.rotate90')}
+                          onClick={() =>
+                            onCommitDocument(
+                              updateAlternativeInTileInTileset(
+                                documentModel,
+                                resolvedTileset.id,
+                                primarySelectedTile.id,
+                                alt.id,
+                                { rotation: (((alt.rotation ?? 0) + 90) % 360) as TileRotation },
+                              ),
+                              'Rotate alternative',
+                            )
+                          }
+                        >
+                          {alt.rotation ?? 0}°
+                        </button>
+                        <NumericInput
+                          min={0.1}
+                          max={100}
+                          step={0.5}
+                          integer={false}
+                          value={alt.probability ?? 1}
+                          data-testid={`ts-ws-alt-prob-${aIdx}`}
+                          commitOnValidChange
+                          onCommit={(probability) =>
+                            onCommitDocument(
+                              updateAlternativeInTileInTileset(
+                                documentModel,
+                                resolvedTileset.id,
+                                primarySelectedTile.id,
+                                alt.id,
+                                { probability },
+                              ),
+                              'Update alternative probability',
+                            )
+                          }
+                        />
+                        <button
+                          type="button"
+                          className="mini-button"
+                          data-testid={`ts-ws-alt-del-${aIdx}`}
+                          aria-label="Delete tile variant"
+                          onClick={() =>
+                            onCommitDocument(
+                              deleteAlternativeInTileInTileset(
+                                documentModel,
+                                resolvedTileset.id,
+                                primarySelectedTile.id,
+                                alt.id,
+                              ),
+                              'Delete tile alternative',
+                            )
+                          }
+                        >
+                          <Icon name="trash" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
 
             {primarySelectedTile ? (
               <div className="tile-ws-subblock" data-testid="ts-ws-anim-section">

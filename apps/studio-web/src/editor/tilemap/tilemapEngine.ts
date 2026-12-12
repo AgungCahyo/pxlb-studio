@@ -1,4 +1,5 @@
 import {
+  addTilemapLayerInDocument,
   applyTilemapCellEditsInDocument,
   composeTileTransformState,
   createEmptyTilemapData,
@@ -7,38 +8,57 @@ import {
   encodeTilePixelMask,
   ensureDocHasTilemap,
   findCel,
-  getDefaultTileAnchor,
   getTilemapCellFromLayer,
+  getTilesetSources,
   isFullTilePixelMask,
+  normalizeTileRotation,
   remapTilePixelMaskToRect,
   removeTilesetFromDocument,
   removeTilesetSourceAssetInDocument,
-  resolveTilePlacementOffset,
+  resolveTileDefinitionSourceAssetId,
   retireClassicTilemapLayer,
   setDocumentTilemap,
   setDocumentTileset,
   setTilesetSourceAssetInDocument,
-  tilemapCellsEqual,
-  transformTilemapCell,
   UNASSIGNED_TILE_INDEX,
-  addTilemapLayerInDocument,
+  type CellGridSpan,
   type Id,
+  type PixelPoint,
   type ProjectDocument,
+  type TileAlternativeDefinition,
   type TileAnchor,
   type TileAnimationFrameRef,
-  type TileCellTransformOp,
   type TileCollisionSpec,
   type TileTerrainRule,
-  type TilemapCell,
   type TilemapCellPlacement,
   type TilemapProjectData,
   type TilesetAsset,
   type TilesetSlicingMode,
   type TilesetSlicingRule,
   type TilesetSourceAsset,
+  type TilesetSourceBinding,
   type TilesetTile,
   type TilesetTileDefinition,
 } from '@pxlb/document'
+import {
+  clampSlicingRule,
+  copyTilemapSelection,
+  computeTileRectPlacements,
+  deleteTilemapSelection,
+  expandTileSpanFootprintCoords,
+  floodFillTilemapLayer,
+  moveTilemapSelection,
+  normalizeTilemapSelection,
+  pasteTilemapBlock,
+  readTilemapSelectionCells,
+  renderTilemapCompositeRgba as renderTilemapCompositeEngineRgba,
+  resolveAnimatedTileId,
+  sliceSourceIntoTileDefinitions,
+  stepTileCellsBresenham,
+  transformTilemapSelection,
+  type TilemapClipboard,
+  type TilemapSelectionRect,
+} from '@pxlb/engine'
 import { scaleRgbaNearest } from '../export'
 import { encodeRgbaPngBytes } from '../formats'
 import { compositeDocument, hexToRgb } from '../model'
@@ -62,157 +82,31 @@ import {
   computeRgbaHash,
   decodeTilesetSourceRgba,
   extractTileRgbaFromSource,
-  findTileDefinitionInTileset,
   getTilesetDisplayDefinitions,
+  resolveLegacyTileRgba,
   resolveTileRgba,
 } from './tileBitmapCache'
-import { refreshTerrainNeighborsInDocument } from './terrainRules'
 
 const makeTsId = createIdFactory('tileset')
 
-export interface TilemapSelectionRect {
-  readonly col: number
-  readonly row: number
-  readonly width: number
-  readonly height: number
-}
-
-export interface TilemapClipboard {
-  readonly widthCols: number
-  readonly heightRows: number
-  readonly cells: readonly (TilemapCell | null)[]
-}
-
-export function clampSlicingRule(
-  rule: Partial<TilesetSlicingRule> | undefined,
-  fallbackW = 16,
-  fallbackH = 16,
-): TilesetSlicingRule {
-  const tileWidth = Math.max(1, Math.min(256, Math.round(rule?.tileWidth ?? fallbackW)))
-  const tileHeight = Math.max(1, Math.min(256, Math.round(rule?.tileHeight ?? fallbackH)))
-  const offsetX = Math.max(0, Math.round(rule?.offsetX ?? 0))
-  const offsetY = Math.max(0, Math.round(rule?.offsetY ?? 0))
-  const spacingX = Math.max(0, Math.round(rule?.spacingX ?? 0))
-  const spacingY = Math.max(0, Math.round(rule?.spacingY ?? 0))
-  const marginTop = Math.max(0, Math.round(rule?.marginTop ?? 0))
-  const marginBottom = Math.max(0, Math.round(rule?.marginBottom ?? 0))
-  const marginLeft = Math.max(0, Math.round(rule?.marginLeft ?? 0))
-  const marginRight = Math.max(0, Math.round(rule?.marginRight ?? 0))
-  return {
-    tileWidth,
-    tileHeight,
-    offsetX,
-    offsetY,
-    spacingX,
-    spacingY,
-    marginTop,
-    marginBottom,
-    marginLeft,
-    marginRight,
-    skipEmpty: rule?.skipEmpty ?? true,
-  }
-}
-
-function isRectEmptyInSource(
-  pixels: Uint8ClampedArray,
-  srcW: number,
-  srcH: number,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  transparentColor?: string | null,
-): boolean {
-  const target = transparentColor ? hexToRgb(transparentColor) : null
-  for (let dy = 0; dy < h; dy += 1) {
-    const py = y + dy
-    if (py < 0 || py >= srcH) continue
-    for (let dx = 0; dx < w; dx += 1) {
-      const px = x + dx
-      if (px < 0 || px >= srcW) continue
-      const off = (py * srcW + px) * 4
-      const a = pixels[off + 3] ?? 0
-      if (a === 0) continue
-      if (
-        target &&
-        pixels[off] === target.r &&
-        pixels[off + 1] === target.g &&
-        pixels[off + 2] === target.b
-      ) {
-        continue
-      }
-      return false
-    }
-  }
-  return true
-}
-
-export function sliceSourceIntoTileDefinitions(
-  pixels: Uint8ClampedArray,
-  srcWidth: number,
-  srcHeight: number,
-  rule: TilesetSlicingRule,
-  transparentColor?: string | null,
-  existingDefs: readonly TilesetTileDefinition[] = [],
-): TilesetTileDefinition[] {
-  const existingByRect = new Map<string, TilesetTileDefinition>()
-  for (const def of existingDefs) {
-    existingByRect.set(`${def.x},${def.y},${def.width},${def.height}`, def)
-  }
-
-  const out: TilesetTileDefinition[] = []
-  const stepX = rule.tileWidth + rule.spacingX
-  const stepY = rule.tileHeight + rule.spacingY
-  const marginTop = Math.max(0, rule.marginTop ?? 0)
-  const marginBottom = Math.max(0, rule.marginBottom ?? 0)
-  const marginLeft = Math.max(0, rule.marginLeft ?? 0)
-  const marginRight = Math.max(0, rule.marginRight ?? 0)
-  const startX = marginLeft + Math.max(0, rule.offsetX)
-  const startY = marginTop + Math.max(0, rule.offsetY)
-  const limitX = srcWidth - marginRight
-  const limitY = srcHeight - marginBottom
-  let seq = 0
-
-  for (let y = startY; y + rule.tileHeight <= limitY; y += stepY) {
-    for (let x = startX; x + rule.tileWidth <= limitX; x += stepX) {
-      if (
-        rule.skipEmpty &&
-        isRectEmptyInSource(
-          pixels,
-          srcWidth,
-          srcHeight,
-          x,
-          y,
-          rule.tileWidth,
-          rule.tileHeight,
-          transparentColor,
-        )
-      ) {
-        continue
-      }
-      const rectKey = `${x},${y},${rule.tileWidth},${rule.tileHeight}`
-      const preserved = existingByRect.get(rectKey)
-      if (preserved) {
-        if (preserved.maskBase64 !== undefined) {
-          const { maskBase64: _droppedMask, ...clean } = preserved
-          out.push(clean)
-        } else {
-          out.push(preserved)
-        }
-      } else {
-        out.push({
-          id: makeTsId('tile'),
-          name: `Tile ${seq}`,
-          x,
-          y,
-          width: rule.tileWidth,
-          height: rule.tileHeight,
-        })
-      }
-      seq += 1
-    }
-  }
-  return out
+export {
+  clampSlicingRule,
+  composeTileTransformState,
+  computeTileRectPlacements,
+  copyTilemapSelection,
+  deleteTilemapSelection,
+  expandTileSpanFootprintCoords,
+  floodFillTilemapLayer,
+  moveTilemapSelection,
+  normalizeTilemapSelection,
+  pasteTilemapBlock,
+  readTilemapSelectionCells,
+  resolveAnimatedTileId,
+  sliceSourceIntoTileDefinitions,
+  stepTileCellsBresenham,
+  transformTilemapSelection,
+  type TilemapClipboard,
+  type TilemapSelectionRect,
 }
 
 export function createTilesetFromRgbaSource(
@@ -265,6 +159,7 @@ export function createTilesetFromRgbaSource(
         }).map((obj, idx) => ({
           id: makeTsId('tile'),
           name: `Object ${idx + 1}`,
+          sourceId: source.id,
           x: obj.x,
           y: obj.y,
           width: obj.width,
@@ -277,6 +172,8 @@ export function createTilesetFromRgbaSource(
           h,
           rule,
           options.transparentColor ?? null,
+          [],
+          { idGenerator: () => makeTsId('tile'), sourceId: source.id },
         )
   const usableWidth = Math.max(
     1,
@@ -286,6 +183,11 @@ export function createTilesetFromRgbaSource(
     1,
     Math.min(16, Math.floor(usableWidth / Math.max(1, rule.tileWidth + rule.spacingX))),
   )
+  const sourceBinding: TilesetSourceBinding = {
+    id: source.id,
+    sourceAssetId: source.id,
+    name: source.name,
+  }
   const tileset: TilesetAsset = {
     id: makeTsId('ts'),
     name: options.name.trim() || 'Tileset',
@@ -294,6 +196,7 @@ export function createTilesetFromRgbaSource(
     tiles: [],
     tilesPerRow: cols,
     sourceAssetId: source.id,
+    sources: [sourceBinding],
     slicingMode,
     slicing: rule,
     definitions: defs,
@@ -309,6 +212,56 @@ export function createTilesetFromRgbaSource(
     })
   }
   return { document: next, tileset, source }
+}
+
+export function addTilesetSourceToTileset(
+  doc: ProjectDocument,
+  tilesetId: Id,
+  options: {
+    readonly sourceName: string
+    readonly rgba: Uint8ClampedArray
+    readonly width: number
+    readonly height: number
+  },
+): {
+  readonly document: ProjectDocument
+  readonly source: TilesetSourceAsset | null
+  readonly binding: TilesetSourceBinding | null
+} {
+  const ts = doc.tilesets?.[tilesetId]
+  if (!ts) return { document: doc, source: null, binding: null }
+  const w = Math.max(1, Math.round(options.width))
+  const h = Math.max(1, Math.round(options.height))
+  const pngBytes = encodeRgbaPngBytes(options.rgba, w, h)
+  const contentHash = computeRgbaHash(options.rgba)
+  const existingMatch = Object.values(doc.tilesetSources ?? {}).find(
+    (s) => s.width === w && s.height === h && s.contentHash === contentHash,
+  )
+  const source: TilesetSourceAsset = existingMatch ?? {
+    id: makeTsId('src'),
+    name: options.sourceName.trim() || `Spritesheet ${getTilesetSources(ts).length + 1}`,
+    width: w,
+    height: h,
+    contentHash,
+    pngBase64: bytesToPngBase64(pngBytes),
+    createdAt: new Date().toISOString(),
+  }
+
+  const currentBindings = [...getTilesetSources(ts)]
+  const alreadyBound = currentBindings.find((b) => b.sourceAssetId === source.id)
+  const binding: TilesetSourceBinding = alreadyBound ?? {
+    id: source.id,
+    sourceAssetId: source.id,
+    name: source.name,
+  }
+  const nextBindings = alreadyBound ? currentBindings : [...currentBindings, binding]
+  let next = existingMatch ? doc : setTilesetSourceAssetInDocument(doc, source)
+  next = setDocumentTileset(next, {
+    ...ts,
+    sourceAssetId: ts.sourceAssetId ?? source.id,
+    sources: nextBindings,
+  })
+  return { document: next, source, binding }
 }
 
 export interface RgbaTilesetImportInput {
@@ -412,24 +365,38 @@ export function resliceTilesetInDocument(
   tilesetId: Id,
   slicingPatch: Partial<TilesetSlicingRule>,
   transparentColor?: string | null,
+  sourceId?: Id,
 ): ProjectDocument {
   const ts = doc.tilesets?.[tilesetId]
   if (!ts) return doc
   const nextRule = clampSlicingRule({ ...(ts.slicing ?? {}), ...slicingPatch }, ts.tileWidth, ts.tileHeight)
   const nextTransparent = transparentColor !== undefined ? transparentColor : (ts.transparentColor ?? null)
-  const source = ts.sourceAssetId ? doc.tilesetSources?.[ts.sourceAssetId] : undefined
+  const resolvedSourceAssetId = resolveTileDefinitionSourceAssetId(ts, sourceId ? { sourceId } : null)
+  const targetBindingId = sourceId ?? resolvedSourceAssetId
+  const source = resolvedSourceAssetId ? doc.tilesetSources?.[resolvedSourceAssetId] : undefined
   let nextDefs = ts.definitions ?? []
   if (source) {
     const decoded = decodeTilesetSourceRgba(source)
     if (decoded) {
-      nextDefs = sliceSourceIntoTileDefinitions(
+      const existingForTarget = nextDefs.filter(
+        (d) => !targetBindingId || !d.sourceId || d.sourceId === targetBindingId,
+      )
+      const otherSources = nextDefs.filter(
+        (d) => targetBindingId && d.sourceId && d.sourceId !== targetBindingId,
+      )
+      const sliced = sliceSourceIntoTileDefinitions(
         decoded.pixels,
         decoded.width,
         decoded.height,
         nextRule,
         nextTransparent,
-        ts.definitions ?? [],
+        existingForTarget,
+        {
+          idGenerator: () => makeTsId('tile'),
+          ...(targetBindingId !== undefined ? { sourceId: targetBindingId } : {}),
+        },
       )
+      nextDefs = otherSources.length > 0 ? [...otherSources, ...sliced] : sliced
     }
   }
   const updated: TilesetAsset = {
@@ -475,6 +442,7 @@ export function addManualTileDefinitionInDocument(
   rect: AtlasRect,
   options: {
     readonly name?: string
+    readonly sourceId?: Id
     readonly anchor?: TileAnchor
     readonly maskBase64?: string
     readonly trimToContent?: boolean
@@ -485,7 +453,11 @@ export function addManualTileDefinitionInDocument(
 ): { readonly document: ProjectDocument; readonly tileId: Id | null } {
   const ts = doc.tilesets?.[tilesetId]
   if (!ts) return { document: doc, tileId: null }
-  const source = ts.sourceAssetId ? doc.tilesetSources?.[ts.sourceAssetId] : undefined
+  const sourceAssetId = resolveTileDefinitionSourceAssetId(
+    ts,
+    options.sourceId ? { sourceId: options.sourceId } : null,
+  )
+  const source = sourceAssetId ? doc.tilesetSources?.[sourceAssetId] : undefined
   const decoded = source ? decodeTilesetSourceRgba(source) : null
   const clamped = decoded
     ? clampAtlasRect(rect, decoded.width, decoded.height)
@@ -529,9 +501,11 @@ export function addManualTileDefinitionInDocument(
 
   const existingDefs = ts.definitions ?? []
   const newId = makeTsId('tile')
+  const bindingId = options.sourceId ?? sourceAssetId
   const def: TilesetTileDefinition = {
     id: newId,
     name: options.name?.trim() || `Object ${existingDefs.length + 1}`,
+    ...(bindingId !== undefined ? { sourceId: bindingId } : {}),
     x: finalObj.x,
     y: finalObj.y,
     width: finalObj.width,
@@ -554,6 +528,7 @@ export function applyAtlasSelectionMaskInDocument(
   options: {
     readonly mode?: AtlasSelectionCombineMode
     readonly targetTileId?: Id | null
+    readonly sourceId?: Id
     readonly name?: string
     readonly anchor?: TileAnchor
   } = {},
@@ -565,7 +540,11 @@ export function applyAtlasSelectionMaskInDocument(
   const ts = doc.tilesets?.[tilesetId]
   if (!ts) return { document: doc, tileId: null, action: 'noop' }
   const mode = options.mode ?? 'replace'
-  const source = ts.sourceAssetId ? doc.tilesetSources?.[ts.sourceAssetId] : undefined
+  const sourceAssetId = resolveTileDefinitionSourceAssetId(
+    ts,
+    options.sourceId ? { sourceId: options.sourceId } : null,
+  )
+  const source = sourceAssetId ? doc.tilesetSources?.[sourceAssetId] : undefined
   const clamped = source
     ? clampAtlasRect(selection, source.width, source.height)
     : {
@@ -604,9 +583,11 @@ export function applyAtlasSelectionMaskInDocument(
       return { document: doc, tileId: null, action: 'noop' }
     }
     const newId = makeTsId('tile')
+    const bindingId = options.sourceId ?? sourceAssetId
     const createdDef: TilesetTileDefinition = {
       id: newId,
       name: options.name?.trim() || `Object ${existingDefs.length + 1}`,
+      ...(bindingId !== undefined ? { sourceId: bindingId } : {}),
       x: incomingObj.x,
       y: incomingObj.y,
       width: incomingObj.width,
@@ -675,14 +656,15 @@ export function trimTileDefinitionsInDocument(
 ): ProjectDocument {
   const ts = doc.tilesets?.[tilesetId]
   if (!ts || !ts.definitions || tileIds.length === 0) return doc
-  const source = ts.sourceAssetId ? doc.tilesetSources?.[ts.sourceAssetId] : undefined
-  const decoded = source ? decodeTilesetSourceRgba(source) : null
-  if (!decoded) return doc
   const keyColor = transparentColor !== undefined ? transparentColor : ts.transparentColor
   const targetIds = new Set(tileIds)
   let changed = false
   const nextDefs = ts.definitions.map((def) => {
     if (!targetIds.has(def.id)) return def
+    const sourceAssetId = resolveTileDefinitionSourceAssetId(ts, def)
+    const source = sourceAssetId ? doc.tilesetSources?.[sourceAssetId] : undefined
+    const decoded = source ? decodeTilesetSourceRgba(source) : null
+    if (!decoded) return def
     const trimmed = trimAtlasObjectToOpaquePixels(decoded.pixels, decoded.width, decoded.height, def, {
       transparentColor: keyColor,
       colorTolerance: options.colorTolerance,
@@ -801,7 +783,8 @@ export function splitTileDefinitionByIslandsInDocument(
   const idx = ts.definitions.findIndex((d) => d.id === tileId)
   if (idx < 0) return { document: doc, createdTileIds: [] }
   const target = ts.definitions[idx]!
-  const source = ts.sourceAssetId ? doc.tilesetSources?.[ts.sourceAssetId] : undefined
+  const sourceAssetId = resolveTileDefinitionSourceAssetId(ts, target)
+  const source = sourceAssetId ? doc.tilesetSources?.[sourceAssetId] : undefined
   const decoded = source ? decodeTilesetSourceRgba(source) : null
   if (!decoded) return { document: doc, createdTileIds: [] }
 
@@ -849,6 +832,7 @@ export function splitTileDefinitionByIslandsInDocument(
       ...(subIdx === 0 ? targetBase : {}),
       id,
       name: `${target.name}_${subIdx + 1}`,
+      ...(target.sourceId !== undefined ? { sourceId: target.sourceId } : {}),
       x: obj.x,
       y: obj.y,
       width: obj.width,
@@ -902,6 +886,7 @@ export function splitTileDefinitionAtAxisInDocument(
       ...(subIdx === 0 ? targetBase : {}),
       id: createdIds[subIdx]!,
       name: `${target.name}_${subIdx + 1}`,
+      ...(target.sourceId !== undefined ? { sourceId: target.sourceId } : {}),
       x: rect.x,
       y: rect.y,
       width: rect.width,
@@ -944,7 +929,8 @@ export function subdivideTileDefinitionGridInDocument(
   const rawCells = subdivideAtlasRectGrid(target, cols, rows)
   if (rawCells.length <= 1) return { document: doc, createdTileIds: [] }
 
-  const source = ts.sourceAssetId ? doc.tilesetSources?.[ts.sourceAssetId] : undefined
+  const sourceAssetId = resolveTileDefinitionSourceAssetId(ts, target)
+  const source = sourceAssetId ? doc.tilesetSources?.[sourceAssetId] : undefined
   const decoded = source ? decodeTilesetSourceRgba(source) : null
   const keyColor =
     options.transparentColor !== undefined ? options.transparentColor : ts.transparentColor
@@ -983,6 +969,7 @@ export function subdivideTileDefinitionGridInDocument(
       ...(subIdx === 0 ? targetBase : {}),
       id,
       name: `${target.name}_${subIdx + 1}`,
+      ...(target.sourceId !== undefined ? { sourceId: target.sourceId } : {}),
       x: obj.x,
       y: obj.y,
       width: obj.width,
@@ -1010,6 +997,7 @@ export function applyAutoDetectedObjectsInDocument(
   options: {
     readonly region?: AtlasRect
     readonly targetTileIdToReplace?: Id
+    readonly sourceId?: Id
     readonly mergeGapPx?: number
     readonly minSize?: number
     readonly replace?: boolean
@@ -1020,15 +1008,20 @@ export function applyAutoDetectedObjectsInDocument(
 ): ProjectDocument {
   const ts = doc.tilesets?.[tilesetId]
   if (!ts) return doc
-  const source = ts.sourceAssetId ? doc.tilesetSources?.[ts.sourceAssetId] : undefined
-  const decoded = source ? decodeTilesetSourceRgba(source) : null
-  if (!decoded) return doc
-
   const existingDefs = ts.definitions ?? []
   const targetDef = options.targetTileIdToReplace
     ? existingDefs.find((d) => d.id === options.targetTileIdToReplace)
     : undefined
+  const sourceAssetId = resolveTileDefinitionSourceAssetId(
+    ts,
+    targetDef ?? (options.sourceId ? { sourceId: options.sourceId } : null),
+  )
+  const source = sourceAssetId ? doc.tilesetSources?.[sourceAssetId] : undefined
+  const decoded = source ? decodeTilesetSourceRgba(source) : null
+  if (!decoded) return doc
+
   const scopedRegion = options.region ?? targetDef
+  const bindingId = options.sourceId ?? targetDef?.sourceId ?? sourceAssetId
 
   const nextTransparent =
     options.transparentColor !== undefined ? options.transparentColor : (ts.transparentColor ?? null)
@@ -1052,6 +1045,7 @@ export function applyAutoDetectedObjectsInDocument(
         detected.length === 1
           ? targetDef.name
           : `${targetDef.name}_${subIdx + 1}`,
+      ...(bindingId !== undefined ? { sourceId: bindingId } : {}),
       x: obj.x,
       y: obj.y,
       width: obj.width,
@@ -1071,18 +1065,19 @@ export function applyAutoDetectedObjectsInDocument(
 
   const existingByKey = new Map<string, TilesetTileDefinition>()
   for (const def of existingDefs) {
-    existingByKey.set(`${def.x},${def.y},${def.width},${def.height}:${def.maskBase64 ?? ''}`, def)
+    existingByKey.set(`${def.sourceId ?? ''}|${def.x},${def.y},${def.width},${def.height}:${def.maskBase64 ?? ''}`, def)
   }
 
   const replace = options.replace ?? true
   let nextDefs: TilesetTileDefinition[]
   if (replace) {
     nextDefs = detected.map((obj, idx) => {
-      const preserved = existingByKey.get(`${obj.x},${obj.y},${obj.width},${obj.height}:${obj.maskBase64 ?? ''}`)
+      const preserved = existingByKey.get(`${bindingId ?? ''}|${obj.x},${obj.y},${obj.width},${obj.height}:${obj.maskBase64 ?? ''}`)
       if (preserved) return preserved
       return {
         id: makeTsId('tile'),
         name: `Object ${idx + 1}`,
+        ...(bindingId !== undefined ? { sourceId: bindingId } : {}),
         x: obj.x,
         y: obj.y,
         width: obj.width,
@@ -1094,11 +1089,12 @@ export function applyAutoDetectedObjectsInDocument(
     nextDefs = [...existingDefs]
     let seq = existingDefs.length + 1
     for (const obj of detected) {
-      const key = `${obj.x},${obj.y},${obj.width},${obj.height}:${obj.maskBase64 ?? ''}`
+      const key = `${bindingId ?? ''}|${obj.x},${obj.y},${obj.width},${obj.height}:${obj.maskBase64 ?? ''}`
       if (existingByKey.has(key)) continue
       const added: TilesetTileDefinition = {
         id: makeTsId('tile'),
         name: `Object ${seq}`,
+        ...(bindingId !== undefined ? { sourceId: bindingId } : {}),
         x: obj.x,
         y: obj.y,
         width: obj.width,
@@ -1134,15 +1130,64 @@ export function deleteTilesetAndUnusedSourceInDocument(
   doc: ProjectDocument,
   tilesetId: Id,
 ): ProjectDocument {
-  const sourceId = doc.tilesets?.[tilesetId]?.sourceAssetId
+  const ts = doc.tilesets?.[tilesetId]
+  const candidateSourceIds = new Set<Id>()
+  if (ts?.sourceAssetId) candidateSourceIds.add(ts.sourceAssetId)
+  for (const b of ts?.sources ?? []) {
+    candidateSourceIds.add(b.sourceAssetId)
+  }
   let next = removeTilesetFromDocument(doc, tilesetId)
-  if (sourceId) {
-    const stillUsed = Object.values(next.tilesets ?? {}).some((ts) => ts.sourceAssetId === sourceId)
+  for (const srcId of candidateSourceIds) {
+    const stillUsed = Object.values(next.tilesets ?? {}).some(
+      (other) =>
+        other.sourceAssetId === srcId ||
+        Boolean(other.sources?.some((b) => b.sourceAssetId === srcId)),
+    )
     if (!stillUsed) {
-      next = removeTilesetSourceAssetInDocument(next, sourceId)
+      next = removeTilesetSourceAssetInDocument(next, srcId)
     }
   }
   return next
+}
+
+function normalizeAlternative(alt: Partial<TileAlternativeDefinition>, fallbackId: Id): TileAlternativeDefinition {
+  const prob =
+    alt.probability !== undefined && Number.isFinite(alt.probability) && alt.probability > 0
+      ? alt.probability
+      : undefined
+  const zIndex =
+    alt.zIndex !== undefined && Number.isFinite(alt.zIndex) && alt.zIndex !== 0
+      ? Math.round(alt.zIndex)
+      : undefined
+  return {
+    id: alt.id && alt.id.trim().length > 0 ? alt.id : fallbackId,
+    ...(alt.name !== undefined && alt.name.trim().length > 0 ? { name: alt.name.trim() } : {}),
+    ...(alt.flipX ? { flipX: true } : {}),
+    ...(alt.flipY ? { flipY: true } : {}),
+    ...(alt.transpose ? { transpose: true } : {}),
+    ...(alt.rotation !== undefined && alt.rotation !== 0
+      ? { rotation: normalizeTileRotation(alt.rotation) }
+      : {}),
+    ...(alt.modulate !== undefined && alt.modulate.trim().length > 0
+      ? { modulate: alt.modulate.trim() }
+      : {}),
+    ...(prob !== undefined ? { probability: prob } : {}),
+    ...(alt.renderingOrigin !== undefined
+      ? {
+          renderingOrigin: {
+            x: Math.round(alt.renderingOrigin.x),
+            y: Math.round(alt.renderingOrigin.y),
+          },
+        }
+      : {}),
+    ...(alt.ySortOrigin !== undefined && Number.isFinite(alt.ySortOrigin)
+      ? { ySortOrigin: Math.round(alt.ySortOrigin) }
+      : {}),
+    ...(zIndex !== undefined ? { zIndex } : {}),
+    ...(alt.terrainRule !== undefined ? { terrainRule: alt.terrainRule } : {}),
+    ...(alt.collision !== undefined ? { collision: alt.collision } : {}),
+    ...(alt.customData !== undefined ? { customData: alt.customData } : {}),
+  }
 }
 
 export function updateTileDefinitionInTileset(
@@ -1151,10 +1196,14 @@ export function updateTileDefinitionInTileset(
   tileId: Id,
   patch: {
     readonly name?: string
+    readonly sourceId?: Id | undefined
     readonly x?: number
     readonly y?: number
     readonly width?: number
     readonly height?: number
+    readonly cellSpan?: CellGridSpan | null | undefined
+    readonly renderingOrigin?: PixelPoint | null | undefined
+    readonly ySortOrigin?: number | null | undefined
     readonly maskBase64?: string | null | undefined
     readonly anchor?: TileAnchor | undefined
     readonly collision?: TileCollisionSpec | undefined
@@ -1162,13 +1211,19 @@ export function updateTileDefinitionInTileset(
     readonly terrainMask?: string | undefined
     readonly terrainRule?: TileTerrainRule | undefined
     readonly animation?: readonly TileAnimationFrameRef[] | undefined
+    readonly alternatives?: readonly TileAlternativeDefinition[] | null | undefined
   },
 ): ProjectDocument {
   const ts = doc.tilesets?.[tilesetId]
   if (!ts || !ts.definitions) return doc
-  const source = ts.sourceAssetId ? doc.tilesetSources?.[ts.sourceAssetId] : undefined
   const nextDefs = ts.definitions.map((def) => {
     if (def.id !== tileId) return def
+    const effectiveSourceId = 'sourceId' in patch ? patch.sourceId : def.sourceId
+    const sourceAssetId = resolveTileDefinitionSourceAssetId(
+      ts,
+      effectiveSourceId !== undefined ? { sourceId: effectiveSourceId } : def,
+    )
+    const source = sourceAssetId ? doc.tilesetSources?.[sourceAssetId] : undefined
     const rawX = patch.x !== undefined ? Math.max(0, Math.round(patch.x)) : def.x
     const rawY = patch.y !== undefined ? Math.max(0, Math.round(patch.y)) : def.y
     const rawW = patch.width !== undefined ? Math.max(1, Math.round(patch.width)) : def.width
@@ -1188,6 +1243,57 @@ export function updateTileDefinitionInTileset(
       y: clampedRect.y,
       width: clampedRect.width,
       height: clampedRect.height,
+    }
+    if ('sourceId' in patch) {
+      if (patch.sourceId) {
+        next = { ...next, sourceId: patch.sourceId }
+      } else {
+        const { sourceId: _removed, ...rest } = next
+        next = rest
+      }
+    }
+    if ('cellSpan' in patch) {
+      if (patch.cellSpan && (patch.cellSpan.cols > 1 || patch.cellSpan.rows > 1)) {
+        next = {
+          ...next,
+          cellSpan: {
+            cols: Math.max(1, Math.min(32, Math.round(patch.cellSpan.cols))),
+            rows: Math.max(1, Math.min(32, Math.round(patch.cellSpan.rows))),
+          },
+        }
+      } else {
+        const { cellSpan: _removed, ...rest } = next
+        next = rest
+      }
+    }
+    if ('renderingOrigin' in patch) {
+      if (
+        patch.renderingOrigin &&
+        (Math.round(patch.renderingOrigin.x) !== 0 || Math.round(patch.renderingOrigin.y) !== 0)
+      ) {
+        next = {
+          ...next,
+          renderingOrigin: {
+            x: Math.round(patch.renderingOrigin.x),
+            y: Math.round(patch.renderingOrigin.y),
+          },
+        }
+      } else {
+        const { renderingOrigin: _removed, ...rest } = next
+        next = rest
+      }
+    }
+    if ('ySortOrigin' in patch) {
+      if (
+        patch.ySortOrigin !== null &&
+        patch.ySortOrigin !== undefined &&
+        Number.isFinite(patch.ySortOrigin)
+      ) {
+        next = { ...next, ySortOrigin: Math.round(patch.ySortOrigin) }
+      } else {
+        const { ySortOrigin: _removed, ...rest } = next
+        next = rest
+      }
     }
     if ('maskBase64' in patch) {
       if (patch.maskBase64) {
@@ -1271,32 +1377,79 @@ export function updateTileDefinitionInTileset(
         next = rest
       }
     }
+    if ('alternatives' in patch) {
+      if (patch.alternatives && patch.alternatives.length > 0) {
+        next = {
+          ...next,
+          alternatives: patch.alternatives.map((a) => normalizeAlternative(a, makeTsId('alt'))),
+        }
+      } else {
+        const { alternatives: _removed, ...rest } = next
+        next = rest
+      }
+    }
     return next
   })
   return setDocumentTileset(doc, { ...ts, definitions: nextDefs })
 }
 
-export function resolveAnimatedTileId(
-  tileset: TilesetAsset | null | undefined,
+export function addAlternativeToTileInTileset(
+  doc: ProjectDocument,
+  tilesetId: Id,
   tileId: Id,
-  elapsedMs: number,
-): Id {
-  const def = tileset?.definitions?.find((d) => d.id === tileId)
-  const frames = def?.animation
-  if (!frames || frames.length === 0) return tileId
-  let totalDuration = 0
-  for (const frame of frames) {
-    totalDuration += Math.max(1, Math.round(Number.isFinite(frame.durationMs) ? frame.durationMs : 1))
+  alt: Partial<TileAlternativeDefinition> = {},
+): { readonly document: ProjectDocument; readonly alternativeId: Id | null } {
+  const ts = doc.tilesets?.[tilesetId]
+  const def = ts?.definitions?.find((d) => d.id === tileId)
+  if (!ts || !def) return { document: doc, alternativeId: null }
+  const existing = def.alternatives ?? []
+  const altId = alt.id && alt.id.trim().length > 0 ? alt.id : makeTsId('alt')
+  const created = normalizeAlternative(
+    {
+      name: `Alt ${existing.length + 1}`,
+      ...alt,
+      id: altId,
+    },
+    altId,
+  )
+  return {
+    document: updateTileDefinitionInTileset(doc, tilesetId, tileId, {
+      alternatives: [...existing, created],
+    }),
+    alternativeId: created.id,
   }
-  if (totalDuration <= 0) return frames[0]!.tileId
-  const mod = ((Math.floor(Math.max(0, elapsedMs)) % totalDuration) + totalDuration) % totalDuration
-  let acc = 0
-  for (const frame of frames) {
-    const dur = Math.max(1, Math.round(Number.isFinite(frame.durationMs) ? frame.durationMs : 1))
-    acc += dur
-    if (mod < acc) return frame.tileId
-  }
-  return frames[frames.length - 1]!.tileId
+}
+
+export function updateAlternativeInTileInTileset(
+  doc: ProjectDocument,
+  tilesetId: Id,
+  tileId: Id,
+  alternativeId: Id,
+  patch: Partial<TileAlternativeDefinition>,
+): ProjectDocument {
+  const ts = doc.tilesets?.[tilesetId]
+  const def = ts?.definitions?.find((d) => d.id === tileId)
+  if (!ts || !def?.alternatives) return doc
+  if (!def.alternatives.some((a) => a.id === alternativeId)) return doc
+  const nextAlts = def.alternatives.map((a) =>
+    a.id === alternativeId ? normalizeAlternative({ ...a, ...patch, id: a.id }, a.id) : a,
+  )
+  return updateTileDefinitionInTileset(doc, tilesetId, tileId, { alternatives: nextAlts })
+}
+
+export function deleteAlternativeInTileInTileset(
+  doc: ProjectDocument,
+  tilesetId: Id,
+  tileId: Id,
+  alternativeId: Id,
+): ProjectDocument {
+  const ts = doc.tilesets?.[tilesetId]
+  const def = ts?.definitions?.find((d) => d.id === tileId)
+  if (!ts || !def?.alternatives) return doc
+  const nextAlts = def.alternatives.filter((a) => a.id !== alternativeId)
+  return updateTileDefinitionInTileset(doc, tilesetId, tileId, {
+    alternatives: nextAlts.length > 0 ? nextAlts : null,
+  })
 }
 
 export function reorderTilesetDefinitionsInDocument(
@@ -1366,7 +1519,8 @@ export function exportTilesetSheetAndMetadata(
   const ts = doc.tilesets?.[tilesetId]
   if (!ts) return null
   const defs = getTilesetDisplayDefinitions(ts)
-  const source = ts.sourceAssetId ? doc.tilesetSources?.[ts.sourceAssetId] : undefined
+  const primarySourceId = resolveTileDefinitionSourceAssetId(ts)
+  const source = primarySourceId ? doc.tilesetSources?.[primarySourceId] : undefined
   const safeScale = Math.max(1, Math.min(8, Math.round(scale)))
 
   let sheetRgba: Uint8ClampedArray
@@ -1422,7 +1576,7 @@ export function exportTilesetSheetAndMetadata(
   const jsonText = JSON.stringify(
     {
       format: 'pxlb-tileset',
-      version: 1,
+      version: 2,
       id: ts.id,
       name: ts.name,
       tileWidth: ts.tileWidth,
@@ -1432,6 +1586,8 @@ export function exportTilesetSheetAndMetadata(
       slicingMode: ts.slicingMode ?? 'grid',
       slicing: ts.slicing ?? null,
       transparentColor: ts.transparentColor ?? null,
+      ...(ts.sources && ts.sources.length > 0 ? { sources: ts.sources } : {}),
+      ...(ts.terrainSets && ts.terrainSets.length > 0 ? { terrainSets: ts.terrainSets } : {}),
       ...(ts.terrains && ts.terrains.length > 0 ? { terrains: ts.terrains } : {}),
       ...(ts.nineSlices && ts.nineSlices.length > 0 ? { nineSlices: ts.nineSlices } : {}),
       tiles: defs,
@@ -1442,358 +1598,6 @@ export function exportTilesetSheetAndMetadata(
   return { pngBytes, jsonText }
 }
 
-// ============================================================================
-// Tilemap Drawing, Selection, Clipboard, Transform & Export Operations
-// ============================================================================
-
-export function stepTileCellsBresenham(
-  x0: number,
-  y0: number,
-  x1: number,
-  y1: number,
-): Array<{ readonly col: number; readonly row: number }> {
-  const out: Array<{ readonly col: number; readonly row: number }> = []
-  let cx = Math.round(x0)
-  let cy = Math.round(y0)
-  const tx = Math.round(x1)
-  const ty = Math.round(y1)
-  const dx = Math.abs(tx - cx)
-  const dy = -Math.abs(ty - cy)
-  const sx = cx < tx ? 1 : -1
-  const sy = cy < ty ? 1 : -1
-  let err = dx + dy
-
-  while (true) {
-    out.push({ col: cx, row: cy })
-    if (cx === tx && cy === ty) break
-    const e2 = 2 * err
-    if (e2 >= dy) {
-      err += dy
-      cx += sx
-    }
-    if (e2 <= dx) {
-      err += dx
-      cy += sy
-    }
-  }
-  return out
-}
-
-export function normalizeTilemapSelection(
-  aCol: number,
-  aRow: number,
-  bCol: number,
-  bRow: number,
-  maxCols: number,
-  maxRows: number,
-): TilemapSelectionRect | null {
-  if (maxCols <= 0 || maxRows <= 0) return null
-  const c0 = Math.max(0, Math.min(maxCols - 1, Math.min(Math.round(aCol), Math.round(bCol))))
-  const c1 = Math.max(0, Math.min(maxCols - 1, Math.max(Math.round(aCol), Math.round(bCol))))
-  const r0 = Math.max(0, Math.min(maxRows - 1, Math.min(Math.round(aRow), Math.round(bRow))))
-  const r1 = Math.max(0, Math.min(maxRows - 1, Math.max(Math.round(aRow), Math.round(bRow))))
-  return {
-    col: c0,
-    row: r0,
-    width: c1 - c0 + 1,
-    height: r1 - r0 + 1,
-  }
-}
-
-export function computeTileRectPlacements(
-  aCol: number,
-  aRow: number,
-  bCol: number,
-  bRow: number,
-  columns: number,
-  rows: number,
-  cell: TilemapCell | null,
-): TilemapCellPlacement[] {
-  const rect = normalizeTilemapSelection(aCol, aRow, bCol, bRow, columns, rows)
-  if (!rect) return []
-  const placements: TilemapCellPlacement[] = []
-  for (let row = rect.row; row < rect.row + rect.height; row += 1) {
-    for (let col = rect.col; col < rect.col + rect.width; col += 1) {
-      placements.push({ col, row, cell })
-    }
-  }
-  return placements
-}
-
-export function floodFillTilemapLayer(
-  doc: ProjectDocument,
-  layerId: Id,
-  startCol: number,
-  startRow: number,
-  fillCell: TilemapCell | null,
-): ProjectDocument {
-  const tilemap = doc.tilemap
-  if (!tilemap) return doc
-  const layer = tilemap.layers.find((l) => l.id === layerId)
-  if (!layer || layer.locked) return doc
-  if (
-    startCol < 0 ||
-    startRow < 0 ||
-    startCol >= tilemap.columns ||
-    startRow >= tilemap.rows
-  ) {
-    return doc
-  }
-
-  const chunkSize = tilemap.chunkSize
-  const target = getTilemapCellFromLayer(layer, startCol, startRow, chunkSize)
-  if (tilemapCellsEqual(target, fillCell)) return doc
-
-  const total = tilemap.columns * tilemap.rows
-  const visited = new Uint8Array(total)
-  const queue: number[] = [startCol, startRow]
-  visited[startRow * tilemap.columns + startCol] = 1
-  const edits: TilemapCellPlacement[] = []
-
-  for (let i = 0; i < queue.length; i += 2) {
-    const col = queue[i]!
-    const row = queue[i + 1]!
-    edits.push({ col, row, cell: fillCell })
-
-    const neighbors: Array<readonly [number, number]> = [
-      [col - 1, row],
-      [col + 1, row],
-      [col, row - 1],
-      [col, row + 1],
-    ]
-    for (const [nc, nr] of neighbors) {
-      if (nc < 0 || nr < 0 || nc >= tilemap.columns || nr >= tilemap.rows) continue
-      const idx = nr * tilemap.columns + nc
-      if (visited[idx] === 1) continue
-      const candidate = getTilemapCellFromLayer(layer, nc, nr, chunkSize)
-      if (!tilemapCellsEqual(candidate, target)) continue
-      visited[idx] = 1
-      queue.push(nc, nr)
-    }
-  }
-
-  return applyTilemapCellEditsInDocument(doc, layerId, edits)
-}
-
-export function readTilemapSelectionCells(
-  doc: ProjectDocument,
-  layerId: Id,
-  rect: TilemapSelectionRect,
-): (TilemapCell | null)[] {
-  const tilemap = doc.tilemap
-  if (!tilemap) return []
-  const layer = tilemap.layers.find((l) => l.id === layerId)
-  if (!layer) return []
-  const cells = new Array<TilemapCell | null>(rect.width * rect.height).fill(null)
-  for (let dy = 0; dy < rect.height; dy += 1) {
-    for (let dx = 0; dx < rect.width; dx += 1) {
-      cells[dy * rect.width + dx] = getTilemapCellFromLayer(
-        layer,
-        rect.col + dx,
-        rect.row + dy,
-        tilemap.chunkSize,
-      )
-    }
-  }
-  return cells
-}
-
-export function copyTilemapSelection(
-  doc: ProjectDocument,
-  layerId: Id,
-  rect: TilemapSelectionRect,
-): TilemapClipboard | null {
-  if (rect.width <= 0 || rect.height <= 0) return null
-  const cells = readTilemapSelectionCells(doc, layerId, rect)
-  return {
-    widthCols: rect.width,
-    heightRows: rect.height,
-    cells,
-  }
-}
-
-export function deleteTilemapSelection(
-  doc: ProjectDocument,
-  layerId: Id,
-  rect: TilemapSelectionRect,
-): ProjectDocument {
-  const tilemap = doc.tilemap
-  if (!tilemap) return doc
-  const edits: TilemapCellPlacement[] = []
-  const deletedCoords: Array<{ readonly col: number; readonly row: number }> = []
-  for (let dy = 0; dy < rect.height; dy += 1) {
-    for (let dx = 0; dx < rect.width; dx += 1) {
-      const col = rect.col + dx
-      const row = rect.row + dy
-      edits.push({ col, row, cell: null })
-      deletedCoords.push({ col, row })
-    }
-  }
-  const nextDoc = applyTilemapCellEditsInDocument(doc, layerId, edits)
-  return refreshTerrainNeighborsInDocument(nextDoc, layerId, deletedCoords)
-}
-
-export function pasteTilemapBlock(
-  doc: ProjectDocument,
-  layerId: Id,
-  clipboard: TilemapClipboard,
-  destCol: number,
-  destRow: number,
-  overwriteEmpty = true,
-): { readonly document: ProjectDocument; readonly selection: TilemapSelectionRect | null } {
-  const tilemap = doc.tilemap
-  if (!tilemap) return { document: doc, selection: null }
-  const edits: TilemapCellPlacement[] = []
-  for (let dy = 0; dy < clipboard.heightRows; dy += 1) {
-    for (let dx = 0; dx < clipboard.widthCols; dx += 1) {
-      const cell = clipboard.cells[dy * clipboard.widthCols + dx] ?? null
-      if (!overwriteEmpty && cell === null) continue
-      const col = destCol + dx
-      const row = destRow + dy
-      if (col < 0 || row < 0 || col >= tilemap.columns || row >= tilemap.rows) continue
-      edits.push({ col, row, cell })
-    }
-  }
-  const nextDoc = applyTilemapCellEditsInDocument(doc, layerId, edits)
-  const selection = normalizeTilemapSelection(
-    destCol,
-    destRow,
-    destCol + clipboard.widthCols - 1,
-    destRow + clipboard.heightRows - 1,
-    tilemap.columns,
-    tilemap.rows,
-  )
-  return { document: nextDoc, selection }
-}
-
-export function moveTilemapSelection(
-  doc: ProjectDocument,
-  layerId: Id,
-  sourceRect: TilemapSelectionRect,
-  destCol: number,
-  destRow: number,
-): { readonly document: ProjectDocument; readonly selection: TilemapSelectionRect | null } {
-  const tilemap = doc.tilemap
-  if (!tilemap) return { document: doc, selection: sourceRect }
-  const layer = tilemap.layers.find((l) => l.id === layerId)
-  if (!layer || layer.locked) return { document: doc, selection: sourceRect }
-
-  const block = readTilemapSelectionCells(doc, layerId, sourceRect)
-  const edits: TilemapCellPlacement[] = []
-
-  // Clear source cells first
-  for (let dy = 0; dy < sourceRect.height; dy += 1) {
-    for (let dx = 0; dx < sourceRect.width; dx += 1) {
-      edits.push({ col: sourceRect.col + dx, row: sourceRect.row + dy, cell: null })
-    }
-  }
-  // Stamp non-empty moved cells into destination (last edit wins per coordinate!)
-  for (let dy = 0; dy < sourceRect.height; dy += 1) {
-    for (let dx = 0; dx < sourceRect.width; dx += 1) {
-      const cell = block[dy * sourceRect.width + dx] ?? null
-      if (cell === null) continue
-      const col = destCol + dx
-      const row = destRow + dy
-      if (col < 0 || row < 0 || col >= tilemap.columns || row >= tilemap.rows) continue
-      edits.push({ col, row, cell })
-    }
-  }
-
-  // Dedupe so clearing source doesn't overwrite overlapping destination cell
-  const byKey = new Map<string, TilemapCellPlacement>()
-  for (const edit of edits) {
-    byKey.set(`${edit.col},${edit.row}`, edit)
-  }
-
-  const allEdits = Array.from(byKey.values())
-  let nextDoc = applyTilemapCellEditsInDocument(doc, layerId, allEdits)
-  nextDoc = refreshTerrainNeighborsInDocument(
-    nextDoc,
-    layerId,
-    allEdits.map((e) => ({ col: e.col, row: e.row })),
-  )
-  const nextSelection = normalizeTilemapSelection(
-    destCol,
-    destRow,
-    destCol + sourceRect.width - 1,
-    destRow + sourceRect.height - 1,
-    tilemap.columns,
-    tilemap.rows,
-  )
-  return { document: nextDoc, selection: nextSelection }
-}
-
-export function transformTilemapSelection(
-  doc: ProjectDocument,
-  layerId: Id,
-  rect: TilemapSelectionRect,
-  op: TileCellTransformOp,
-): { readonly document: ProjectDocument; readonly selection: TilemapSelectionRect } {
-  const tilemap = doc.tilemap
-  if (!tilemap) return { document: doc, selection: rect }
-  const layer = tilemap.layers.find((l) => l.id === layerId)
-  if (!layer || layer.locked) return { document: doc, selection: rect }
-
-  const block = readTilemapSelectionCells(doc, layerId, rect)
-  const editsMap = new Map<string, TilemapCellPlacement>()
-
-  // Clear old footprint first
-  for (let dy = 0; dy < rect.height; dy += 1) {
-    for (let dx = 0; dx < rect.width; dx += 1) {
-      editsMap.set(`${rect.col + dx},${rect.row + dy}`, {
-        col: rect.col + dx,
-        row: rect.row + dy,
-        cell: null,
-      })
-    }
-  }
-
-  const newW = op === 'rotate-cw' || op === 'rotate-ccw' ? rect.height : rect.width
-  const newH = op === 'rotate-cw' || op === 'rotate-ccw' ? rect.width : rect.height
-
-  for (let dy = 0; dy < rect.height; dy += 1) {
-    for (let dx = 0; dx < rect.width; dx += 1) {
-      const cell = block[dy * rect.width + dx] ?? null
-      if (!cell) continue
-      let nx = dx
-      let ny = dy
-      if (op === 'flip-h') {
-        nx = rect.width - 1 - dx
-      } else if (op === 'flip-v') {
-        ny = rect.height - 1 - dy
-      } else if (op === 'rotate-cw') {
-        nx = rect.height - 1 - dy
-        ny = dx
-      } else if (op === 'rotate-ccw') {
-        nx = dy
-        ny = rect.width - 1 - dx
-      }
-      const destCol = rect.col + nx
-      const destRow = rect.row + ny
-      if (destCol < 0 || destRow < 0 || destCol >= tilemap.columns || destRow >= tilemap.rows) {
-        continue
-      }
-      editsMap.set(`${destCol},${destRow}`, {
-        col: destCol,
-        row: destRow,
-        cell: transformTilemapCell(cell, op),
-      })
-    }
-  }
-
-  const nextDoc = applyTilemapCellEditsInDocument(doc, layerId, Array.from(editsMap.values()))
-  const nextSelection =
-    normalizeTilemapSelection(
-      rect.col,
-      rect.row,
-      rect.col + newW - 1,
-      rect.row + newH - 1,
-      tilemap.columns,
-      tilemap.rows,
-    ) ?? rect
-  return { document: nextDoc, selection: nextSelection }
-}
-
 export function renderTilemapCompositeRgba(
   doc: ProjectDocument,
   options?: { readonly animationTimeMs?: number },
@@ -1802,73 +1606,11 @@ export function renderTilemapCompositeRgba(
   readonly width: number
   readonly height: number
 } {
-  const tilemap = ensureDocHasTilemap(doc)
-  const width = Math.max(1, tilemap.columns * tilemap.tileWidth)
-  const height = Math.max(1, tilemap.rows * tilemap.tileHeight)
-  const out = new Uint8ClampedArray(width * height * 4)
-
-  for (const layer of tilemap.layers) {
-    if (!layer.visible || layer.opacity <= 0) continue
-    const layerAlpha = Math.max(0, Math.min(1, layer.opacity / 100))
-
-    for (let row = 0; row < tilemap.rows; row += 1) {
-      for (let col = 0; col < tilemap.columns; col += 1) {
-        const cell = getTilemapCellFromLayer(layer, col, row, tilemap.chunkSize)
-        if (!cell) continue
-        const tileset = doc.tilesets?.[cell.tilesetId]
-        const effectiveTileId =
-          options?.animationTimeMs !== undefined
-            ? resolveAnimatedTileId(tileset, cell.tileId, options.animationTimeMs)
-            : cell.tileId
-        const def = tileset ? findTileDefinitionInTileset(tileset, effectiveTileId) : null
-        const tile = resolveTileRgba(
-          doc,
-          cell.tilesetId,
-          effectiveTileId,
-          cell.flipX,
-          cell.flipY,
-          cell.rotation,
-        )
-        const { offsetX, offsetY } = resolveTilePlacementOffset(
-          tile.width,
-          tile.height,
-          tilemap.tileWidth,
-          tilemap.tileHeight,
-          def?.anchor ?? getDefaultTileAnchor(tileset?.slicingMode),
-        )
-        const destX = col * tilemap.tileWidth + offsetX
-        const destY = row * tilemap.tileHeight + offsetY
-
-        for (let py = 0; py < tile.height; py += 1) {
-          const gy = destY + py
-          if (gy < 0 || gy >= height) continue
-          for (let px = 0; px < tile.width; px += 1) {
-            const gx = destX + px
-            if (gx < 0 || gx >= width) continue
-            const srcOff = (py * tile.width + px) * 4
-            const srcA = ((tile.pixels[srcOff + 3] ?? 0) / 255) * layerAlpha
-            if (srcA <= 0) continue
-            const dstOff = (gy * width + gx) * 4
-            const dstA = (out[dstOff + 3] ?? 0) / 255
-            const outA = srcA + dstA * (1 - srcA)
-            if (outA <= 0) continue
-            const sr = tile.pixels[srcOff] ?? 0
-            const sg = tile.pixels[srcOff + 1] ?? 0
-            const sb = tile.pixels[srcOff + 2] ?? 0
-            const dr = out[dstOff] ?? 0
-            const dg = out[dstOff + 1] ?? 0
-            const db = out[dstOff + 2] ?? 0
-            out[dstOff] = Math.round((sr * srcA + dr * dstA * (1 - srcA)) / outA)
-            out[dstOff + 1] = Math.round((sg * srcA + dg * dstA * (1 - srcA)) / outA)
-            out[dstOff + 2] = Math.round((sb * srcA + db * dstA * (1 - srcA)) / outA)
-            out[dstOff + 3] = Math.round(outA * 255)
-          }
-        }
-      }
-    }
-  }
-
-  return { pixels: out, width, height }
+  return renderTilemapCompositeEngineRgba(doc, {
+    sourceLookup: decodeTilesetSourceRgba,
+    legacyLookup: resolveLegacyTileRgba,
+    ...(options?.animationTimeMs !== undefined ? { animationTimeMs: options.animationTimeMs } : {}),
+  })
 }
 
 export function exportTilemapPngBytes(doc: ProjectDocument, scale = 1): Uint8Array {
@@ -1882,22 +1624,15 @@ export function buildTilemapExportJson(doc: ProjectDocument): string {
   const tm: TilemapProjectData = ensureDocHasTilemap(doc)
   const referencedTilesets = new Set<Id>()
   const serializedLayers = tm.layers.map((layer) => {
-    const cells: Array<{
-      readonly col: number
-      readonly row: number
-      readonly tilesetId: Id
-      readonly tileId: Id
-      readonly flipX: boolean
-      readonly flipY: boolean
-      readonly rotation: 0 | 90 | 180 | 270
-      readonly terrainId?: Id
-      readonly manualOverride?: boolean
-    }> = []
+    const cells: Array<Record<string, unknown>> = []
     for (let row = 0; row < tm.rows; row += 1) {
       for (let col = 0; col < tm.columns; col += 1) {
         const cell = getTilemapCellFromLayer(layer, col, row, tm.chunkSize)
         if (!cell) continue
         referencedTilesets.add(cell.tilesetId)
+        for (const ov of cell.overlays ?? []) {
+          referencedTilesets.add(ov.tilesetId)
+        }
         cells.push({
           col,
           row,
@@ -1906,8 +1641,12 @@ export function buildTilemapExportJson(doc: ProjectDocument): string {
           flipX: cell.flipX,
           flipY: cell.flipY,
           rotation: cell.rotation,
+          ...(cell.transpose ? { transpose: true } : {}),
+          ...(cell.alternativeId !== undefined ? { alternativeId: cell.alternativeId } : {}),
+          ...(cell.zIndex !== undefined && cell.zIndex !== 0 ? { zIndex: cell.zIndex } : {}),
           ...(cell.terrainId !== undefined ? { terrainId: cell.terrainId } : {}),
           ...(cell.manualOverride ? { manualOverride: true } : {}),
+          ...(cell.overlays && cell.overlays.length > 0 ? { overlays: cell.overlays } : {}),
         })
       }
     }
@@ -1918,6 +1657,8 @@ export function buildTilemapExportJson(doc: ProjectDocument): string {
       locked: layer.locked,
       opacity: layer.opacity,
       blend: layer.blend,
+      ...(layer.ySortEnabled ? { ySortEnabled: true } : {}),
+      ...(layer.zIndex !== undefined && layer.zIndex !== 0 ? { zIndex: layer.zIndex } : {}),
       cells,
     }
   })
@@ -1930,6 +1671,8 @@ export function buildTilemapExportJson(doc: ProjectDocument): string {
       name: ts.name,
       tileWidth: ts.tileWidth,
       tileHeight: ts.tileHeight,
+      ...(ts.sources && ts.sources.length > 0 ? { sources: ts.sources } : {}),
+      ...(ts.terrainSets && ts.terrainSets.length > 0 ? { terrainSets: ts.terrainSets } : {}),
       ...(ts.terrains && ts.terrains.length > 0 ? { terrains: ts.terrains } : {}),
       ...(ts.nineSlices && ts.nineSlices.length > 0 ? { nineSlices: ts.nineSlices } : {}),
       definitions: getTilesetDisplayDefinitions(ts),
@@ -1938,7 +1681,7 @@ export function buildTilemapExportJson(doc: ProjectDocument): string {
   return JSON.stringify(
     {
       format: 'pxlb-tilemap',
-      version: 1,
+      version: 2,
       title: doc.meta.title,
       columns: tm.columns,
       rows: tm.rows,
@@ -1953,8 +1696,6 @@ export function buildTilemapExportJson(doc: ProjectDocument): string {
     2,
   )
 }
-
-export { composeTileTransformState }
 
 function tileBufferToRgba(
   doc: ProjectDocument,
@@ -1982,10 +1723,6 @@ function tileBufferToRgba(
   return out
 }
 
-/**
- * Moves classic tilemap layers into `document.tilemap`.
- * After this returns, placements live only in the workspace model.
- */
 export function migrateClassicTilemapLayers(doc: ProjectDocument): ProjectDocument {
   const classicIds = Object.values(doc.layers)
     .filter((layer) => layer.kind === 'tilemap')

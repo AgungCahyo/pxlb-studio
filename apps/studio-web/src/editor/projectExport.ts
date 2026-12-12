@@ -1,8 +1,13 @@
 import {
   getTilemapCellFromLayer,
+  getTilemapCellStack,
+  resolveTileEffectiveData,
   type ProjectDocument,
-  type TilemapCell,
+  type ResolvedEffectiveTileData,
+  type TileRotation,
+  type TilemapCellOverlay,
   type TilesetAsset,
+  type TilesetTileDefinition,
 } from '@pxlb/document'
 import { hasActiveDocumentEffects, applyDocumentEffectStack } from './effects/applyEffectStack'
 import { buildSpriteSheetMetadataFormatted, composeSpriteSheetRgba } from './export'
@@ -67,11 +72,62 @@ export interface ProjectExportManifest {
   }[]
 }
 
-function tiledGid(index: number, cell: TilemapCell): number {
+type Mat2 = readonly [number, number, number, number]
+
+function d4Matrix(
+  flipX: boolean,
+  flipY: boolean,
+  rotation: TileRotation,
+  transpose = false,
+): Mat2 {
+  const sx = flipX ? -1 : 1
+  const sy = flipY ? -1 : 1
+  const f: Mat2 = transpose ? [0, sx, sy, 0] : [sx, 0, 0, sy]
+  switch (rotation) {
+    case 0:
+      return f
+    case 90:
+      return [-f[2], -f[3], f[0], f[1]]
+    case 180:
+      return [-f[0], -f[1], -f[2], -f[3]]
+    case 270:
+      return [f[2], f[3], -f[0], -f[1]]
+  }
+}
+
+function mulD4(left: Mat2, right: Mat2): Mat2 {
+  return [
+    left[0] * right[0] + left[1] * right[2],
+    left[0] * right[1] + left[1] * right[3],
+    left[2] * right[0] + left[3] * right[2],
+    left[2] * right[1] + left[3] * right[3],
+  ]
+}
+
+function tiledGid(
+  index: number,
+  overlay: TilemapCellOverlay,
+  eff?: ResolvedEffectiveTileData | null,
+): number {
+  let m = d4Matrix(
+    overlay.flipX,
+    overlay.flipY,
+    overlay.rotation,
+    Boolean(overlay.transpose),
+  )
+  if (eff && (eff.flipX || eff.flipY || eff.transpose || eff.rotation !== 0)) {
+    m = mulD4(m, d4Matrix(eff.flipX, eff.flipY, eff.rotation, eff.transpose))
+  }
+  const [a, b, c, d] = m
   let gid = index + 1
-  if (cell.flipX) gid |= TILED_FLIP_H
-  if (cell.flipY) gid |= TILED_FLIP_V
-  if (cell.rotation === 90 || cell.rotation === 270) gid |= TILED_FLIP_D
+  if (a === 1 && b === 0 && c === 0 && d === 1) return gid >>> 0
+  if (a === -1 && b === 0 && c === 0 && d === 1) gid |= TILED_FLIP_H
+  else if (a === 1 && b === 0 && c === 0 && d === -1) gid |= TILED_FLIP_V
+  else if (a === -1 && b === 0 && c === 0 && d === -1) gid |= TILED_FLIP_H | TILED_FLIP_V
+  else if (a === 0 && b === 1 && c === 1 && d === 0) gid |= TILED_FLIP_D
+  else if (a === 0 && b === -1 && c === 1 && d === 0) gid |= TILED_FLIP_H | TILED_FLIP_D
+  else if (a === 0 && b === 1 && c === -1 && d === 0) gid |= TILED_FLIP_V | TILED_FLIP_D
+  else if (a === 0 && b === -1 && c === -1 && d === 0) gid |= TILED_FLIP_H | TILED_FLIP_V | TILED_FLIP_D
   return gid >>> 0
 }
 
@@ -92,10 +148,59 @@ interface TiledWangSetExport {
   readonly tileProbabilities: ReadonlyMap<number, number>
 }
 
-function buildTiledWangSetExport(tileset: TilesetAsset): TiledWangSetExport | null {
+function buildTiledWangSetsExport(tileset: TilesetAsset): readonly TiledWangSetExport[] {
   const definitions = getTilesetDisplayDefinitions(tileset)
+
+  if (tileset.terrainSets && tileset.terrainSets.length > 0) {
+    const out: TiledWangSetExport[] = []
+    for (const group of tileset.terrainSets) {
+      if (group.terrains.length === 0) continue
+      const colorIndexByTerrainId = new Map<string, number>()
+      group.terrains.forEach((t, idx) => {
+        colorIndexByTerrainId.set(t.id, idx + 1)
+      })
+      const firstTileByTerrainId = new Map<string, number>()
+      const wangtiles: Array<{ tileid: number; wangid: number[] }> = []
+      const tileProbabilities = new Map<number, number>()
+
+      definitions.forEach((def, localIndex) => {
+        const rule = def.terrainRule
+        if (!rule) return
+        if (rule.terrainSetId && rule.terrainSetId !== group.id) return
+        if (!colorIndexByTerrainId.has(rule.terrainId)) return
+        if (!firstTileByTerrainId.has(rule.terrainId)) {
+          firstTileByTerrainId.set(rule.terrainId, localIndex)
+        }
+        const wangid = rule.peering.map((p) => (p ? (colorIndexByTerrainId.get(p) ?? 0) : 0))
+        wangtiles.push({ tileid: localIndex, wangid })
+        const prob = rule.probability ?? rule.weight
+        if (typeof prob === 'number' && Number.isFinite(prob) && prob > 0 && prob !== 1) {
+          tileProbabilities.set(localIndex, prob)
+        }
+      })
+
+      if (wangtiles.length === 0) continue
+      const type: 'edge' | 'corner' | 'mixed' =
+        group.mode === 'sides' ? 'edge' : group.mode === 'corners' ? 'corner' : 'mixed'
+      out.push({
+        name: group.name,
+        type,
+        tile: wangtiles[0]!.tileid,
+        colors: group.terrains.map((t) => ({
+          name: t.name,
+          color: t.color,
+          tile: firstTileByTerrainId.get(t.id) ?? 0,
+          probability: 1,
+        })),
+        wangtiles,
+        tileProbabilities,
+      })
+    }
+    if (out.length > 0) return out
+  }
+
   const terrains = resolveTilesetTerrains(tileset)
-  if (terrains.length === 0) return null
+  if (terrains.length === 0) return []
 
   const colorIndexByTerrainId = new Map<string, number>()
   terrains.forEach((t, idx) => {
@@ -114,12 +219,13 @@ function buildTiledWangSetExport(tileset: TilesetAsset): TiledWangSetExport | nu
     }
     const wangid = rule.peering.map((p) => (p ? (colorIndexByTerrainId.get(p) ?? 0) : 0))
     wangtiles.push({ tileid: localIndex, wangid })
-    if (typeof rule.weight === 'number' && Number.isFinite(rule.weight) && rule.weight > 0 && rule.weight !== 1) {
-      tileProbabilities.set(localIndex, rule.weight)
+    const prob = rule.probability ?? rule.weight
+    if (typeof prob === 'number' && Number.isFinite(prob) && prob > 0 && prob !== 1) {
+      tileProbabilities.set(localIndex, prob)
     }
   })
 
-  if (wangtiles.length === 0) return null
+  if (wangtiles.length === 0) return []
 
   const allEdge = terrains.every((t) => t.mode === 'edge4')
   const allCorner = terrains.every((t) => t.mode === 'corner')
@@ -136,14 +242,16 @@ function buildTiledWangSetExport(tileset: TilesetAsset): TiledWangSetExport | nu
     probability: 1,
   }))
 
-  return {
-    name: terrains.length === 1 ? terrains[0]!.name : `${tileset.name} Terrains`,
-    type,
-    tile: wangtiles[0]!.tileid,
-    colors,
-    wangtiles,
-    tileProbabilities,
-  }
+  return [
+    {
+      name: terrains.length === 1 ? terrains[0]!.name : `${tileset.name} Terrains`,
+      type,
+      tile: wangtiles[0]!.tileid,
+      colors,
+      wangtiles,
+      tileProbabilities,
+    },
+  ]
 }
 
 export function buildTiledTilesetTsx(tileset: TilesetAsset, imageFilename: string): string {
@@ -167,12 +275,29 @@ export function buildTiledTilesetTsx(tileset: TilesetAsset, imageFilename: strin
     ` <image source="${escapeXml(imageFilename)}" width="${imgW}" height="${imgH}"/>`,
   ]
 
-  const wangExport = buildTiledWangSetExport(tileset)
+  const wangExports = buildTiledWangSetsExport(tileset)
+  const mergedTileProbabilities = new Map<number, number>()
+  for (const ws of wangExports) {
+    for (const [tid, prob] of ws.tileProbabilities) {
+      mergedTileProbabilities.set(tid, prob)
+    }
+  }
 
   definitions.forEach((def, index) => {
     const props: { name: string; type: 'string' | 'int' | 'float' | 'bool'; value: string }[] = []
     if (typeof def.terrainMask === 'string' && def.terrainMask.trim().length > 0) {
       props.push({ name: 'terrainMask', type: 'string', value: def.terrainMask })
+    }
+    if (def.renderingOrigin && (def.renderingOrigin.x !== 0 || def.renderingOrigin.y !== 0)) {
+      props.push({ name: 'renderingOriginX', type: 'int', value: String(def.renderingOrigin.x) })
+      props.push({ name: 'renderingOriginY', type: 'int', value: String(def.renderingOrigin.y) })
+    }
+    if (def.cellSpan && (def.cellSpan.cols > 1 || def.cellSpan.rows > 1)) {
+      props.push({ name: 'cellSpanCols', type: 'int', value: String(def.cellSpan.cols) })
+      props.push({ name: 'cellSpanRows', type: 'int', value: String(def.cellSpan.rows) })
+    }
+    if (def.ySortOrigin !== undefined) {
+      props.push({ name: 'ySortOrigin', type: 'int', value: String(def.ySortOrigin) })
     }
     if (def.customData) {
       for (const [k, v] of Object.entries(def.customData)) {
@@ -186,7 +311,7 @@ export function buildTiledTilesetTsx(tileset: TilesetAsset, imageFilename: strin
         }
       }
     }
-    const probability = wangExport?.tileProbabilities.get(index)
+    const probability = mergedTileProbabilities.get(index)
     const hasCollision = Boolean(def.collision && def.collision.solid !== false)
     const hasAnim = Boolean(def.animation && def.animation.length > 0)
     if (props.length === 0 && !hasCollision && !hasAnim && probability === undefined) return
@@ -228,20 +353,22 @@ export function buildTiledTilesetTsx(tileset: TilesetAsset, imageFilename: strin
     lines.push(' </tile>')
   })
 
-  if (wangExport !== null) {
+  if (wangExports.length > 0) {
     lines.push(' <wangsets>')
-    lines.push(
-      `  <wangset name="${escapeXml(wangExport.name)}" type="${wangExport.type}" tile="${wangExport.tile}">`,
-    )
-    for (const c of wangExport.colors) {
+    for (const wangExport of wangExports) {
       lines.push(
-        `   <wangcolor name="${escapeXml(c.name)}" color="${escapeXml(c.color)}" tile="${c.tile}" probability="${c.probability}"/>`,
+        `  <wangset name="${escapeXml(wangExport.name)}" type="${wangExport.type}" tile="${wangExport.tile}">`,
       )
+      for (const c of wangExport.colors) {
+        lines.push(
+          `   <wangcolor name="${escapeXml(c.name)}" color="${escapeXml(c.color)}" tile="${c.tile}" probability="${c.probability}"/>`,
+        )
+      }
+      for (const wt of wangExport.wangtiles) {
+        lines.push(`   <wangtile tileid="${wt.tileid}" wangid="${wt.wangid.join(',')}"/>`)
+      }
+      lines.push('  </wangset>')
     }
-    for (const wt of wangExport.wangtiles) {
-      lines.push(`   <wangtile tileid="${wt.tileid}" wangid="${wt.wangid.join(',')}"/>`)
-    }
-    lines.push('  </wangset>')
     lines.push(' </wangsets>')
   }
 
@@ -278,7 +405,13 @@ export function buildTiledMapJson(
       localIndexByTileId.set(def.id, index)
     })
 
-    const wangExport = buildTiledWangSetExport(tileset)
+    const wangExports = buildTiledWangSetsExport(tileset)
+    const mergedTileProbabilities = new Map<number, number>()
+    for (const ws of wangExports) {
+      for (const [tid, prob] of ws.tileProbabilities) {
+        mergedTileProbabilities.set(tid, prob)
+      }
+    }
 
     const tiledTiles: Array<{
       id: number
@@ -290,7 +423,7 @@ export function buildTiledMapJson(
     definitions.forEach((def, index) => {
       const hasAnim = Boolean(def.animation && def.animation.length > 0)
       const hasTerrain = typeof def.terrainMask === 'string' && def.terrainMask.trim().length > 0
-      const probability = wangExport?.tileProbabilities.get(index)
+      const probability = mergedTileProbabilities.get(index)
       if (!hasAnim && !hasTerrain && probability === undefined) return
       tiledTiles.push({
         id: index,
@@ -312,16 +445,14 @@ export function buildTiledMapJson(
     })
 
     const wangsets =
-      wangExport !== null
-        ? [
-            {
-              name: wangExport.name,
-              type: wangExport.type,
-              tile: wangExport.tile,
-              colors: wangExport.colors,
-              wangtiles: wangExport.wangtiles,
-            },
-          ]
+      wangExports.length > 0
+        ? wangExports.map((ws) => ({
+            name: ws.name,
+            type: ws.type,
+            tile: ws.tile,
+            colors: ws.colors,
+            wangtiles: ws.wangtiles,
+          }))
         : undefined
 
     const entry = {
@@ -341,38 +472,85 @@ export function buildTiledMapJson(
     return { tileset, entry, firstgid: entry.firstgid, definitions }
   })
   const gidByTile = new Map<string, number>()
+  const defByTile = new Map<string, TilesetTileDefinition>()
   for (const packed of tiledTilesets) {
     packed.definitions.forEach((definition, index) => {
-      gidByTile.set(`${packed.tileset.id}:${definition.id}`, packed.firstgid + index)
+      const key = `${packed.tileset.id}:${definition.id}`
+      gidByTile.set(key, packed.firstgid + index)
+      defByTile.set(key, definition)
     })
   }
 
-  const layers = tilemap.layers.map((layer, layerIndex) => {
-    const data: number[] = []
+  let nextLayerId = 1
+  const orderedLayers = tilemap.layers
+    .map((layer, index) => ({ layer, index }))
+    .sort((a, b) => (a.layer.zIndex ?? 0) - (b.layer.zIndex ?? 0) || a.index - b.index)
+
+  const layers: Array<Record<string, unknown>> = []
+  for (const { layer } of orderedLayers) {
+    let maxOverlays = 0
+    const stacks: Array<readonly TilemapCellOverlay[]> = []
     for (let row = 0; row < tilemap.rows; row += 1) {
       for (let col = 0; col < tilemap.columns; col += 1) {
         const cell = getTilemapCellFromLayer(layer, col, row, tilemap.chunkSize)
-        if (cell === null) {
-          data.push(0)
-          continue
+        const stack = getTilemapCellStack(cell)
+        stacks.push(stack)
+        if (stack.length > 1) {
+          maxOverlays = Math.max(maxOverlays, stack.length - 1)
         }
-        const base = gidByTile.get(`${cell.tilesetId}:${cell.tileId}`)
-        data.push(base === undefined ? 0 : tiledGid(base - 1, cell))
       }
     }
-    return {
-      id: layerIndex + 1,
+
+    const buildDataSlice = (stackIndex: number): number[] =>
+      stacks.map((stack) => {
+        const entry = stack[stackIndex]
+        if (!entry) return 0
+        const key = `${entry.tilesetId}:${entry.tileId}`
+        const base = gidByTile.get(key)
+        if (base === undefined) return 0
+        const def = defByTile.get(key)
+        const eff = def && entry.alternativeId ? resolveTileEffectiveData(def, entry.alternativeId) : null
+        return tiledGid(base - 1, entry, eff)
+      })
+
+    const layerProps: Array<{ name: string; type: string; value: unknown }> = []
+    if (layer.ySortEnabled === true) {
+      layerProps.push({ name: 'ySortEnabled', type: 'bool', value: true })
+    }
+    if ((layer.zIndex ?? 0) !== 0) {
+      layerProps.push({ name: 'zIndex', type: 'int', value: layer.zIndex })
+    }
+
+    const baseOpacity = Math.max(0, Math.min(1, layer.opacity / 100))
+    layers.push({
+      id: nextLayerId++,
       name: layer.name,
       type: 'tilelayer',
       x: 0,
       y: 0,
       width: tilemap.columns,
       height: tilemap.rows,
-      opacity: Math.max(0, Math.min(1, layer.opacity / 100)),
+      opacity: baseOpacity,
       visible: layer.visible,
-      data,
+      ...(layerProps.length > 0 ? { properties: layerProps } : {}),
+      data: buildDataSlice(0),
+    })
+
+    for (let ovIdx = 1; ovIdx <= maxOverlays; ovIdx += 1) {
+      layers.push({
+        id: nextLayerId++,
+        name: `${layer.name} (Overlay ${ovIdx})`,
+        type: 'tilelayer',
+        x: 0,
+        y: 0,
+        width: tilemap.columns,
+        height: tilemap.rows,
+        opacity: baseOpacity,
+        visible: layer.visible,
+        data: buildDataSlice(ovIdx),
+      })
     }
-  })
+  }
 
   return JSON.stringify(
     {

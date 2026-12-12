@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import {
   decodeTilePixelMask,
   getDefaultTileAnchor,
+  getTilesetSources,
+  resolveTileDefinitionSourceAssetId,
   TILE_SIZE_PRESETS,
   type GridConfig,
   type Id,
@@ -32,6 +34,7 @@ import {
 } from '../../tilemap/atlasSlicer'
 import {
   addManualTileDefinitionInDocument,
+  addTilesetSourceToTileset,
   applyAtlasSelectionMaskInDocument,
   applyAutoDetectedObjectsInDocument,
   clampSlicingRule,
@@ -195,11 +198,19 @@ export function TilesetSlicerDrawer({
   const [autoBgFromBorder, setAutoBgFromBorder] = useState(false)
   const [subgridCols, setSubgridCols] = useState(2)
   const [subgridRows, setSubgridRows] = useState(2)
+  const [activeSourceId, setActiveSourceId] = useState<Id | null>(null)
+  const addSourceInputRef = useRef<HTMLInputElement | null>(null)
+
+  const sourceBindings = useMemo(
+    () => (resolvedTileset ? getTilesetSources(resolvedTileset) : []),
+    [resolvedTileset],
+  )
 
   useEffect(() => {
     if (!resolvedTileset) {
       setRenameDraft('')
       setSlicerTab('grid')
+      setActiveSourceId(null)
       return
     }
     setRenameDraft(resolvedTileset.name)
@@ -221,6 +232,12 @@ export function TilesetSlicerDrawer({
     setSkipEmpty(rule.skipEmpty)
     setTransparentKey(resolvedTileset.transparentColor ?? null)
     setSlicerTab(resolvedTileset.slicingMode ?? 'grid')
+    setActiveSourceId((prev) => {
+      if (prev && sourceBindings.some((s) => s.id === prev || s.sourceAssetId === prev)) {
+        return prev
+      }
+      return sourceBindings[0]?.id ?? resolvedTileset.sourceAssetId ?? null
+    })
   }, [
     resolvedTileset?.id,
     resolvedTileset?.name,
@@ -229,17 +246,29 @@ export function TilesetSlicerDrawer({
     resolvedTileset?.slicingMode,
     resolvedTileset?.slicing,
     resolvedTileset?.transparentColor,
+    resolvedTileset?.sourceAssetId,
+    sourceBindings,
   ])
 
-  const displayDefs = useMemo<readonly TilesetTileDefinition[]>(
+  const allDisplayDefs = useMemo<readonly TilesetTileDefinition[]>(
     () => (resolvedTileset ? getTilesetDisplayDefinitions(resolvedTileset) : []),
     [resolvedTileset],
   )
 
+  const displayDefs = useMemo<readonly TilesetTileDefinition[]>(() => {
+    if (!resolvedTileset) return []
+    if (sourceBindings.length <= 1 || !activeSourceId) return allDisplayDefs
+    return allDisplayDefs.filter(
+      (d) =>
+        d.sourceId === activeSourceId ||
+        (!d.sourceId && activeSourceId === (sourceBindings[0]?.id ?? resolvedTileset.sourceAssetId)),
+    )
+  }, [allDisplayDefs, resolvedTileset, sourceBindings, activeSourceId])
+
   const primarySelectedDef = useMemo(() => {
     if (selectedTileIds.length !== 1) return null
-    return displayDefs.find((d) => d.id === selectedTileIds[0]) ?? null
-  }, [displayDefs, selectedTileIds])
+    return allDisplayDefs.find((d) => d.id === selectedTileIds[0]) ?? null
+  }, [allDisplayDefs, selectedTileIds])
 
   const primaryMaskPixelCount = useMemo(() => {
     if (!primarySelectedDef?.maskBase64) return null
@@ -257,9 +286,16 @@ export function TilesetSlicerDrawer({
   }, [primarySelectedDef])
 
   const sourceAsset = useMemo(() => {
-    if (!resolvedTileset?.sourceAssetId) return null
-    return documentModel.tilesetSources?.[resolvedTileset.sourceAssetId] ?? null
-  }, [documentModel.tilesetSources, resolvedTileset])
+    if (!resolvedTileset) return null
+    const binding = activeSourceId
+      ? sourceBindings.find((s) => s.id === activeSourceId || s.sourceAssetId === activeSourceId)
+      : sourceBindings[0]
+    const targetAssetId =
+      binding?.sourceAssetId ??
+      resolveTileDefinitionSourceAssetId(resolvedTileset, primarySelectedDef)
+    if (!targetAssetId) return null
+    return documentModel.tilesetSources?.[targetAssetId] ?? null
+  }, [documentModel.tilesetSources, resolvedTileset, sourceBindings, activeSourceId, primarySelectedDef])
 
   const decodedSource = useMemo(
     () => (sourceAsset ? decodeTilesetSourceRgba(sourceAsset) : null),
@@ -675,6 +711,31 @@ export function TilesetSlicerDrawer({
     }
   }
 
+  const handleAddSourceFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file || !resolvedTileset) return
+    try {
+      const { rgba, width, height } = await decodeTilesetImageFileToRgba(file)
+      const sourceName = file.name.replace(/\.[^.]+$/, '') || file.name
+      const res = addTilesetSourceToTileset(documentModel, resolvedTileset.id, {
+        sourceName,
+        rgba,
+        width,
+        height,
+      })
+      if (!res.binding) {
+        onNotify(t('tsw.toast.importFailed'))
+        return
+      }
+      onCommitDocument(res.document, `Add sheet ${sourceName}`)
+      setActiveSourceId(res.binding.id)
+      onNotify(t('tsw.toast.sourceAdded', { name: sourceName, tileset: resolvedTileset.name }))
+    } catch {
+      onNotify(t('tsw.toast.importFailed'))
+    }
+  }
+
   return (
     <section
       className="tile-ws-slicer-drawer bevel-panel"
@@ -682,6 +743,14 @@ export function TilesetSlicerDrawer({
       aria-label={t('tsw.slicingTitle')}
       onPointerDown={(e) => e.stopPropagation()}
     >
+      <input
+        ref={addSourceInputRef}
+        type="file"
+        accept="image/*"
+        className="sr-only"
+        data-testid="ts-ws-add-source-input"
+        onChange={handleAddSourceFileChange}
+      />
       <header className="tile-ws-drawer-head">
         <div className="tile-ws-drawer-title">
           <Icon name="tiles" />
@@ -952,6 +1021,36 @@ export function TilesetSlicerDrawer({
             </div>
           ) : null}
 
+          {resolvedTileset ? (
+            <div className="tile-ws-source-binding-bar" data-testid="ts-ws-source-bar">
+              {sourceBindings.length > 0 ? (
+                <select
+                  value={activeSourceId ?? sourceBindings[0]?.id ?? ''}
+                  aria-label={t('tsw.sourcesTitle')}
+                  data-testid="ts-ws-source-select"
+                  onChange={(e) => setActiveSourceId(e.target.value)}
+                >
+                  {sourceBindings.map((sb) => (
+                    <option key={sb.id} value={sb.id}>
+                      {sb.name ?? documentModel.tilesetSources?.[sb.sourceAssetId]?.name ?? sb.id}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <span className="tile-ws-meta">{t('tsw.sourcesTitle')}</span>
+              )}
+              <button
+                type="button"
+                className="mini-button"
+                data-testid="ts-ws-add-source-btn"
+                onClick={() => addSourceInputRef.current?.click()}
+              >
+                <Icon name="plus" />
+                <span>{t('tsw.addSourceBtn')}</span>
+              </button>
+            </div>
+          ) : null}
+
           <div className="tile-ws-mode-tabs" role="tablist" aria-label={t('tsw.slicingTitle')}>
             <button
               type="button"
@@ -1214,6 +1313,9 @@ export function TilesetSlicerDrawer({
                     <span className="tile-ws-active-name">{primarySelectedDef.name}</span>
                     <span className="tile-ws-meta tabular" data-testid="ts-ws-obj-mask-meta">
                       {primarySelectedDef.width}×{primarySelectedDef.height}
+                      {primarySelectedDef.atlasCoords
+                        ? ` · (${primarySelectedDef.atlasCoords.col},${primarySelectedDef.atlasCoords.row})`
+                        : ''}
                       {primaryMaskPixelCount !== null
                         ? ` · ${t('tsw.maskedPixelsMeta', { count: primaryMaskPixelCount })}`
                         : ''}

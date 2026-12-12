@@ -1,4 +1,5 @@
 import { createIdFactory, type Id, type IdFactory } from './ids'
+import { isValidPaletteColor } from './palette'
 import type {
   BlendMode,
   ProjectDocument,
@@ -20,6 +21,21 @@ export type TileRotation = 0 | 90 | 180 | 270
 export type TilesetSlicingMode = 'grid' | 'atlas'
 export type TileAnchor = 'top-left' | 'bottom-left' | 'bottom-center' | 'center'
 
+export interface CellGridCoord {
+  readonly col: number
+  readonly row: number
+}
+
+export interface CellGridSpan {
+  readonly cols: number
+  readonly rows: number
+}
+
+export interface PixelPoint {
+  readonly x: number
+  readonly y: number
+}
+
 export interface TilesetSourceAsset {
   readonly id: Id
   readonly name: string
@@ -28,6 +44,12 @@ export interface TilesetSourceAsset {
   readonly contentHash: string
   readonly pngBase64: string
   readonly createdAt: string
+}
+
+export interface TilesetSourceBinding {
+  readonly id: Id
+  readonly sourceAssetId: Id
+  readonly name?: string
 }
 
 export interface TileCollisionSpec {
@@ -43,6 +65,7 @@ export interface TileAnimationFrameRef {
 }
 
 export type AutotileRuleMode = 'blob47' | 'edge4' | 'corner'
+export type TerrainSetMode = 'corners-and-sides' | 'corners' | 'sides'
 
 export interface TilesetTerrainSet {
   readonly id: Id
@@ -51,11 +74,26 @@ export interface TilesetTerrainSet {
   readonly mode: AutotileRuleMode
 }
 
+export interface TilesetTerrainEntry {
+  readonly id: Id
+  readonly name: string
+  readonly color: string
+}
+
+export interface TilesetTerrainSetGroup {
+  readonly id: Id
+  readonly name: string
+  readonly mode: TerrainSetMode
+  readonly terrains: readonly TilesetTerrainEntry[]
+}
+
 export interface TileTerrainRule {
+  readonly terrainSetId?: Id
   readonly terrainId: Id
   /** 8 peering slots in clockwise order: [N, NE, E, SE, S, SW, W, NW]. */
   readonly peering: readonly (Id | null)[]
   readonly weight?: number
+  readonly probability?: number
 }
 
 export interface TilesetNineSliceTemplate {
@@ -65,13 +103,35 @@ export interface TilesetNineSliceTemplate {
   readonly tileIds: readonly (Id | null)[]
 }
 
+export interface TileAlternativeDefinition {
+  readonly id: Id
+  readonly name?: string
+  readonly flipX?: boolean
+  readonly flipY?: boolean
+  readonly transpose?: boolean
+  readonly rotation?: TileRotation
+  readonly modulate?: string
+  readonly probability?: number
+  readonly renderingOrigin?: PixelPoint
+  readonly ySortOrigin?: number
+  readonly zIndex?: number
+  readonly terrainRule?: TileTerrainRule
+  readonly collision?: TileCollisionSpec
+  readonly customData?: Readonly<Record<string, string | number | boolean>>
+}
+
 export interface TilesetTileDefinition {
   readonly id: Id
   readonly name: string
+  readonly sourceId?: Id
+  readonly atlasCoords?: CellGridCoord
   readonly x: number
   readonly y: number
   readonly width: number
   readonly height: number
+  readonly cellSpan?: CellGridSpan
+  readonly renderingOrigin?: PixelPoint
+  readonly ySortOrigin?: number
   /**
    * Optional row-major bit-packed (LSBit-first) pixel selection mask aligned to (x, y, width, height).
    * When present, only pixels with bit = 1 belong to this tile/object; bit = 0 pixels stay transparent.
@@ -83,6 +143,7 @@ export interface TilesetTileDefinition {
   readonly animation?: readonly TileAnimationFrameRef[]
   readonly terrainMask?: string
   readonly terrainRule?: TileTerrainRule
+  readonly alternatives?: readonly TileAlternativeDefinition[]
   readonly legacyTileIndex?: number
 }
 
@@ -224,14 +285,21 @@ export function remapTilePixelMaskToRect(
   return out
 }
 
-export interface TilemapCell {
+export interface TilemapCellOverlay {
   readonly tilesetId: Id
   readonly tileId: Id
   readonly flipX: boolean
   readonly flipY: boolean
   readonly rotation: TileRotation
+  readonly transpose?: boolean
+  readonly alternativeId?: Id
+  readonly zIndex?: number
   readonly terrainId?: Id
   readonly manualOverride?: boolean
+}
+
+export interface TilemapCell extends TilemapCellOverlay {
+  readonly overlays?: readonly TilemapCellOverlay[]
 }
 
 export interface TilemapChunk {
@@ -248,6 +316,8 @@ export interface TilemapLayer {
   readonly locked: boolean
   readonly opacity: number
   readonly blend: BlendMode
+  readonly ySortEnabled?: boolean
+  readonly zIndex?: number
   readonly chunks: Readonly<Record<string, TilemapChunk>>
 }
 
@@ -293,6 +363,88 @@ export function getDefaultTileAnchor(slicingMode?: TilesetSlicingMode): TileAnch
   return slicingMode === 'atlas' ? 'bottom-left' : 'top-left'
 }
 
+export function autotileModeToTerrainSetMode(mode: AutotileRuleMode): TerrainSetMode {
+  if (mode === 'edge4') return 'sides'
+  if (mode === 'corner') return 'corners'
+  return 'corners-and-sides'
+}
+
+export function terrainSetModeToAutotileMode(mode: TerrainSetMode): AutotileRuleMode {
+  if (mode === 'sides') return 'edge4'
+  if (mode === 'corners') return 'corner'
+  return 'blob47'
+}
+
+export function getTilesetSources(
+  tileset: TilesetAsset | null | undefined,
+): readonly TilesetSourceBinding[] {
+  if (!tileset) return []
+  if (tileset.sources && tileset.sources.length > 0) {
+    return tileset.sources
+  }
+  if (tileset.sourceAssetId) {
+    return [{ id: tileset.sourceAssetId, sourceAssetId: tileset.sourceAssetId }]
+  }
+  return []
+}
+
+export function resolveTileDefinitionSourceAssetId(
+  tileset: TilesetAsset | null | undefined,
+  def?: Pick<TilesetTileDefinition, 'sourceId'> | null,
+): Id | undefined {
+  if (!tileset) return undefined
+  const sources = getTilesetSources(tileset)
+  if (def?.sourceId) {
+    const matched = sources.find((s) => s.id === def.sourceId || s.sourceAssetId === def.sourceId)
+    if (matched) return matched.sourceAssetId
+  }
+  return sources[0]?.sourceAssetId ?? tileset.sourceAssetId
+}
+
+export interface ResolvedEffectiveTileData {
+  readonly alternative: TileAlternativeDefinition | null
+  readonly flipX: boolean
+  readonly flipY: boolean
+  readonly transpose: boolean
+  readonly rotation: TileRotation
+  readonly modulate: string | undefined
+  readonly probability: number
+  readonly renderingOrigin: PixelPoint
+  readonly ySortOrigin: number | undefined
+  readonly zIndex: number
+  readonly terrainRule: TileTerrainRule | undefined
+  readonly collision: TileCollisionSpec | undefined
+  readonly customData: Readonly<Record<string, string | number | boolean>> | undefined
+}
+
+export function resolveTileEffectiveData(
+  def: TilesetTileDefinition,
+  alternativeId?: Id,
+): ResolvedEffectiveTileData {
+  const alt =
+    alternativeId && def.alternatives
+      ? def.alternatives.find((a) => a.id === alternativeId) ?? null
+      : null
+  const rule = alt?.terrainRule ?? def.terrainRule
+  const rawProb = alt?.probability ?? rule?.probability ?? rule?.weight ?? 1
+  const probability = Number.isFinite(rawProb) && rawProb > 0 ? rawProb : 1
+  return {
+    alternative: alt,
+    flipX: Boolean(alt?.flipX),
+    flipY: Boolean(alt?.flipY),
+    transpose: Boolean(alt?.transpose),
+    rotation: normalizeTileRotation(alt?.rotation ?? 0),
+    modulate: alt?.modulate,
+    probability,
+    renderingOrigin: alt?.renderingOrigin ?? def.renderingOrigin ?? { x: 0, y: 0 },
+    ySortOrigin: alt?.ySortOrigin ?? def.ySortOrigin,
+    zIndex: Math.round(alt?.zIndex ?? 0),
+    terrainRule: rule,
+    collision: alt?.collision ?? def.collision,
+    customData: alt?.customData ?? def.customData,
+  }
+}
+
 export function resolveTilePlacementOffset(
   tileWidth: number,
   tileHeight: number,
@@ -328,28 +480,32 @@ export function rotateTileRotation(rotation: TileRotation, quarterTurnsCW = 1): 
   return normalizeTileRotation(next)
 }
 
-export type TileCellTransformOp = 'flip-h' | 'flip-v' | 'rotate-cw' | 'rotate-ccw' | 'reset'
+export type TileCellTransformOp = 'flip-h' | 'flip-v' | 'rotate-cw' | 'rotate-ccw' | 'transpose' | 'reset'
 
 /**
  * Exact D4 composition matching render convention:
- * local (x, y) -> optional flipX/flipY -> clockwise rotation `rotation` in screen space (+x right, +y down).
+ * local (x, y) -> optional transpose (swap x/y) -> optional flipX/flipY -> clockwise rotation `rotation` in screen space (+x right, +y down).
  */
 function transformToMatrix(
   flipX: boolean,
   flipY: boolean,
   rotation: TileRotation,
+  transpose = false,
 ): readonly [number, number, number, number] {
   const sx = flipX ? -1 : 1
   const sy = flipY ? -1 : 1
+  const flipDiag = transpose
+    ? ([0, sx, sy, 0] as const)
+    : ([sx, 0, 0, sy] as const)
   switch (rotation) {
     case 0:
-      return [sx, 0, 0, sy]
+      return flipDiag
     case 90:
-      return [0, -sy, sx, 0]
+      return mulMat2([0, -1, 1, 0], flipDiag)
     case 180:
-      return [-sx, 0, 0, -sy]
+      return mulMat2([-1, 0, 0, -1], flipDiag)
     case 270:
-      return [0, sy, -sx, 0]
+      return mulMat2([0, 1, -1, 0], flipDiag)
   }
 }
 
@@ -381,13 +537,18 @@ function matrixToTransform(
 }
 
 export function composeTileTransformState(
-  state: { readonly flipX: boolean; readonly flipY: boolean; readonly rotation: TileRotation },
+  state: {
+    readonly flipX: boolean
+    readonly flipY: boolean
+    readonly rotation: TileRotation
+    readonly transpose?: boolean
+  },
   op: TileCellTransformOp,
 ): { readonly flipX: boolean; readonly flipY: boolean; readonly rotation: TileRotation } {
   if (op === 'reset') {
     return { flipX: false, flipY: false, rotation: 0 }
   }
-  const current = transformToMatrix(state.flipX, state.flipY, state.rotation)
+  const current = transformToMatrix(state.flipX, state.flipY, state.rotation, Boolean(state.transpose))
   const opMatrix: readonly [number, number, number, number] =
     op === 'flip-h'
       ? [-1, 0, 0, 1]
@@ -395,60 +556,154 @@ export function composeTileTransformState(
         ? [1, 0, 0, -1]
         : op === 'rotate-cw'
           ? [0, -1, 1, 0]
-          : [0, 1, -1, 0]
+          : op === 'rotate-ccw'
+            ? [0, 1, -1, 0]
+            : [0, 1, 1, 0]
   return matrixToTransform(mulMat2(opMatrix, current))
 }
 
-export function transformTilemapCell(cell: TilemapCell, op: TileCellTransformOp): TilemapCell {
-  const next = composeTileTransformState(cell, op)
+function transformSingleOverlay(
+  overlay: TilemapCellOverlay,
+  op: TileCellTransformOp,
+): TilemapCellOverlay {
+  const next = composeTileTransformState(overlay, op)
+  const { transpose: _clearedTranspose, ...rest } = overlay
   return {
-    ...cell,
+    ...rest,
     flipX: next.flipX,
     flipY: next.flipY,
     rotation: next.rotation,
   }
 }
 
-function normalizeTilemapCell(cell: TilemapCell): TilemapCell {
+export function transformTilemapCell(cell: TilemapCell, op: TileCellTransformOp): TilemapCell {
+  const next = composeTileTransformState(cell, op)
+  const { transpose: _clearedTranspose, ...rest } = cell
+  const nextOverlays = cell.overlays?.map((ov) => transformSingleOverlay(ov, op))
+  return {
+    ...rest,
+    flipX: next.flipX,
+    flipY: next.flipY,
+    rotation: next.rotation,
+    ...(nextOverlays && nextOverlays.length > 0 ? { overlays: nextOverlays } : {}),
+  }
+}
+
+function normalizeTilemapOverlay(cell: TilemapCellOverlay): TilemapCellOverlay {
   const terrainId =
     typeof cell.terrainId === 'string' && cell.terrainId.trim().length > 0
       ? cell.terrainId
       : undefined
+  const alternativeId =
+    typeof cell.alternativeId === 'string' && cell.alternativeId.trim().length > 0
+      ? cell.alternativeId
+      : undefined
+  const zIndex =
+    typeof cell.zIndex === 'number' && Number.isFinite(cell.zIndex) && cell.zIndex !== 0
+      ? Math.round(cell.zIndex)
+      : undefined
   const manualOverride = cell.manualOverride === true ? true : undefined
+  const transpose = cell.transpose === true ? true : undefined
   return {
     tilesetId: cell.tilesetId,
     tileId: cell.tileId,
     flipX: Boolean(cell.flipX),
     flipY: Boolean(cell.flipY),
     rotation: normalizeTileRotation(cell.rotation),
+    ...(transpose !== undefined ? { transpose } : {}),
+    ...(alternativeId !== undefined ? { alternativeId } : {}),
+    ...(zIndex !== undefined ? { zIndex } : {}),
     ...(terrainId !== undefined ? { terrainId } : {}),
     ...(manualOverride !== undefined ? { manualOverride } : {}),
   }
 }
 
-export function tilemapCellsEqual(a: TilemapCell | null, b: TilemapCell | null): boolean {
-  if (a === b) return true
-  if (a === null || b === null) return false
+function normalizeTilemapCell(cell: TilemapCell): TilemapCell {
+  const base = normalizeTilemapOverlay(cell)
+  const overlays =
+    cell.overlays && cell.overlays.length > 0
+      ? cell.overlays.map((ov) => normalizeTilemapOverlay(ov))
+      : undefined
+  return {
+    ...base,
+    ...(overlays !== undefined ? { overlays } : {}),
+  }
+}
+
+function tilemapOverlaysEqual(a: TilemapCellOverlay, b: TilemapCellOverlay): boolean {
   return (
     a.tilesetId === b.tilesetId &&
     a.tileId === b.tileId &&
     a.flipX === b.flipX &&
     a.flipY === b.flipY &&
     a.rotation === b.rotation &&
+    Boolean(a.transpose) === Boolean(b.transpose) &&
+    (a.alternativeId ?? undefined) === (b.alternativeId ?? undefined) &&
+    (a.zIndex ?? 0) === (b.zIndex ?? 0) &&
     (a.terrainId ?? undefined) === (b.terrainId ?? undefined) &&
     Boolean(a.manualOverride) === Boolean(b.manualOverride)
   )
 }
 
+export function tilemapCellsEqual(a: TilemapCell | null, b: TilemapCell | null): boolean {
+  if (a === b) return true
+  if (a === null || b === null) return false
+  if (!tilemapOverlaysEqual(a, b)) return false
+  const aOv = a.overlays ?? []
+  const bOv = b.overlays ?? []
+  if (aOv.length !== bOv.length) return false
+  for (let i = 0; i < aOv.length; i += 1) {
+    if (!tilemapOverlaysEqual(aOv[i]!, bOv[i]!)) return false
+  }
+  return true
+}
+
+function overlayKey(cell: TilemapCellOverlay): string {
+  return `${cell.tilesetId}\u0000${cell.tileId}\u0000${cell.flipX ? 1 : 0}${cell.flipY ? 1 : 0}${Boolean(cell.transpose) ? 1 : 0}${cell.rotation}\u0000${cell.alternativeId ?? ''}\u0000${cell.zIndex ?? 0}\u0000${cell.terrainId ?? ''}\u0000${cell.manualOverride ? 1 : 0}`
+}
+
 function cellKey(cell: TilemapCell): string {
-  return `${cell.tilesetId}\u0000${cell.tileId}\u0000${cell.flipX ? 1 : 0}${cell.flipY ? 1 : 0}${cell.rotation}\u0000${cell.terrainId ?? ''}\u0000${cell.manualOverride ? 1 : 0}`
+  const base = overlayKey(cell)
+  if (!cell.overlays || cell.overlays.length === 0) return base
+  return `${base}\u0001${cell.overlays.map(overlayKey).join('\u0002')}`
+}
+
+export function getTilemapCellStack(
+  cell: TilemapCell | null | undefined,
+): readonly TilemapCellOverlay[] {
+  if (!cell) return []
+  const { overlays: _ignored, ...base } = cell
+  if (!cell.overlays || cell.overlays.length === 0) return [base]
+  return [base, ...cell.overlays]
+}
+
+export function pushOverlayToTilemapCell(
+  existing: TilemapCell | null | undefined,
+  overlay: TilemapCellOverlay,
+): TilemapCell {
+  const cleanOverlay = normalizeTilemapOverlay(overlay)
+  if (!existing) {
+    return cleanOverlay
+  }
+  const stack = getTilemapCellStack(existing)
+  const top = stack[stack.length - 1]
+  if (top && tilemapOverlaysEqual(top, cleanOverlay)) {
+    return existing
+  }
+  return {
+    ...normalizeTilemapOverlay(existing),
+    overlays: [...(existing.overlays ?? []).map(normalizeTilemapOverlay), cleanOverlay],
+  }
 }
 
 export function cloneTilemapChunk(chunk: TilemapChunk): TilemapChunk {
   return {
     cx: chunk.cx,
     cy: chunk.cy,
-    palette: chunk.palette.map((c) => ({ ...c })),
+    palette: chunk.palette.map((c) => ({
+      ...c,
+      ...(c.overlays !== undefined ? { overlays: c.overlays.map((o) => ({ ...o })) } : {}),
+    })),
     indices: [...chunk.indices],
   }
 }
@@ -485,13 +740,37 @@ export function cloneTilesetSources(
   return out
 }
 
+function cloneTerrainRule(rule: TileTerrainRule): TileTerrainRule {
+  return {
+    ...rule,
+    peering: [...rule.peering],
+  }
+}
+
+function cloneCollisionSpec(spec: TileCollisionSpec): TileCollisionSpec {
+  return {
+    ...spec,
+    ...(spec.bounds !== undefined ? { bounds: { ...spec.bounds } } : {}),
+    ...(spec.tags !== undefined ? { tags: [...spec.tags] } : {}),
+  }
+}
+
 export function cloneTilesetAsset(ts: TilesetAsset): TilesetAsset {
   return {
     ...ts,
     tiles: ts.tiles.map((t) => ({ ...t })),
     ...(ts.layoutSlots !== undefined ? { layoutSlots: [...ts.layoutSlots] } : {}),
+    ...(ts.sources !== undefined ? { sources: ts.sources.map((s) => ({ ...s })) } : {}),
     ...(ts.slicing !== undefined ? { slicing: { ...ts.slicing } } : {}),
     ...(ts.terrains !== undefined ? { terrains: ts.terrains.map((t) => ({ ...t })) } : {}),
+    ...(ts.terrainSets !== undefined
+      ? {
+          terrainSets: ts.terrainSets.map((set) => ({
+            ...set,
+            terrains: set.terrains.map((t) => ({ ...t })),
+          })),
+        }
+      : {}),
     ...(ts.nineSlices !== undefined
       ? {
           nineSlices: ts.nineSlices.map((ns) => ({
@@ -504,25 +783,36 @@ export function cloneTilesetAsset(ts: TilesetAsset): TilesetAsset {
       ? {
           definitions: ts.definitions.map((def) => ({
             ...def,
-            ...(def.collision !== undefined
-              ? {
-                  collision: {
-                    ...def.collision,
-                    ...(def.collision.bounds !== undefined ? { bounds: { ...def.collision.bounds } } : {}),
-                    ...(def.collision.tags !== undefined ? { tags: [...def.collision.tags] } : {}),
-                  },
-                }
+            ...(def.atlasCoords !== undefined ? { atlasCoords: { ...def.atlasCoords } } : {}),
+            ...(def.cellSpan !== undefined ? { cellSpan: { ...def.cellSpan } } : {}),
+            ...(def.renderingOrigin !== undefined
+              ? { renderingOrigin: { ...def.renderingOrigin } }
               : {}),
+            ...(def.collision !== undefined ? { collision: cloneCollisionSpec(def.collision) } : {}),
             ...(def.customData !== undefined ? { customData: { ...def.customData } } : {}),
             ...(def.animation !== undefined
               ? { animation: def.animation.map((frame) => ({ ...frame })) }
               : {}),
             ...(def.terrainRule !== undefined
+              ? { terrainRule: cloneTerrainRule(def.terrainRule) }
+              : {}),
+            ...(def.alternatives !== undefined
               ? {
-                  terrainRule: {
-                    ...def.terrainRule,
-                    peering: [...def.terrainRule.peering],
-                  },
+                  alternatives: def.alternatives.map((alt) => ({
+                    ...alt,
+                    ...(alt.renderingOrigin !== undefined
+                      ? { renderingOrigin: { ...alt.renderingOrigin } }
+                      : {}),
+                    ...(alt.terrainRule !== undefined
+                      ? { terrainRule: cloneTerrainRule(alt.terrainRule) }
+                      : {}),
+                    ...(alt.collision !== undefined
+                      ? { collision: cloneCollisionSpec(alt.collision) }
+                      : {}),
+                    ...(alt.customData !== undefined
+                      ? { customData: { ...alt.customData } }
+                      : {}),
+                  })),
                 }
               : {}),
           })),
@@ -769,6 +1059,8 @@ export function addTilemapLayerInDocument(
     readonly name?: string
     readonly insertAfterLayerId?: Id
     readonly activate?: boolean
+    readonly ySortEnabled?: boolean
+    readonly zIndex?: number
     readonly idFactory?: IdFactory
   } = {},
 ): { readonly document: ProjectDocument; readonly layerId: Id } {
@@ -782,6 +1074,10 @@ export function addTilemapLayerInDocument(
     locked: false,
     opacity: 100,
     blend: 'normal',
+    ...(options.ySortEnabled ? { ySortEnabled: true } : {}),
+    ...(options.zIndex !== undefined && options.zIndex !== 0
+      ? { zIndex: Math.round(options.zIndex) }
+      : {}),
     chunks: {},
   }
   const nextLayers = [...tilemap.layers]
@@ -892,6 +1188,8 @@ export function updateTilemapLayerInDocument(
     readonly locked?: boolean
     readonly opacity?: number
     readonly blend?: BlendMode
+    readonly ySortEnabled?: boolean
+    readonly zIndex?: number
   },
 ): ProjectDocument {
   const tilemap = doc.tilemap
@@ -899,7 +1197,7 @@ export function updateTilemapLayerInDocument(
   const idx = tilemap.layers.findIndex((l) => l.id === layerId)
   if (idx < 0) return doc
   const current = tilemap.layers[idx]!
-  const nextLayer: TilemapLayer = {
+  let nextLayer: TilemapLayer = {
     ...current,
     ...(patch.name !== undefined ? { name: patch.name.trim() || current.name } : {}),
     ...(patch.visible !== undefined ? { visible: patch.visible } : {}),
@@ -908,6 +1206,26 @@ export function updateTilemapLayerInDocument(
       ? { opacity: Math.max(0, Math.min(100, Math.round(patch.opacity))) }
       : {}),
     ...(patch.blend !== undefined ? { blend: patch.blend } : {}),
+  }
+  if ('ySortEnabled' in patch) {
+    if (patch.ySortEnabled === true) {
+      nextLayer = { ...nextLayer, ySortEnabled: true }
+    } else {
+      const { ySortEnabled: _omitted, ...rest } = nextLayer
+      nextLayer = rest
+    }
+  }
+  if ('zIndex' in patch) {
+    const cleanZ =
+      typeof patch.zIndex === 'number' && Number.isFinite(patch.zIndex)
+        ? Math.round(patch.zIndex)
+        : 0
+    if (cleanZ !== 0) {
+      nextLayer = { ...nextLayer, zIndex: cleanZ }
+    } else {
+      const { zIndex: _omitted, ...rest } = nextLayer
+      nextLayer = rest
+    }
   }
   const nextLayers = [...tilemap.layers]
   nextLayers[idx] = nextLayer
@@ -1073,6 +1391,261 @@ export function removeTilesetFromDocument(
   }
 }
 
+// ============================================================================
+// Pure Lossless Terrain & Tileset Migration Helpers (Phase 7)
+// ============================================================================
+
+const LEGACY_MASK_BIT_N = 1
+const LEGACY_MASK_BIT_E = 2
+const LEGACY_MASK_BIT_S = 4
+const LEGACY_MASK_BIT_W = 8
+
+const MIGRATION_DEFAULT_COLORS = [
+  '#22c55e',
+  '#38bdf8',
+  '#f59e0b',
+  '#a855f7',
+  '#ef4444',
+  '#ec4899',
+] as const
+
+function parseLegacyTerrainMaskString(
+  raw: string | undefined,
+): { readonly terrainName: string; readonly bits: number } | null {
+  if (typeof raw !== 'string') return null
+  const trimmed = raw.trim()
+  if (trimmed.length === 0) return null
+  const colonIdx = trimmed.indexOf(':')
+  const rawName = colonIdx > 0 ? trimmed.slice(0, colonIdx) : 'Terrain'
+  const terrainName = rawName.trim().replace(/:/g, '') || 'Terrain'
+  const maskPart = (colonIdx > 0 ? trimmed.slice(colonIdx + 1) : trimmed).trim().toUpperCase()
+
+  if (maskPart === '0' || maskPart === 'NONE') {
+    return { terrainName, bits: 0 }
+  }
+  if (/^[01]{4}$/.test(maskPart)) {
+    const bits =
+      (maskPart[0] === '1' ? LEGACY_MASK_BIT_N : 0) |
+      (maskPart[1] === '1' ? LEGACY_MASK_BIT_E : 0) |
+      (maskPart[2] === '1' ? LEGACY_MASK_BIT_S : 0) |
+      (maskPart[3] === '1' ? LEGACY_MASK_BIT_W : 0)
+    return { terrainName, bits }
+  }
+  if (/^\d+$/.test(maskPart)) {
+    const num = Number.parseInt(maskPart, 10)
+    if (Number.isInteger(num) && num >= 0 && num <= 15) {
+      return { terrainName, bits: num }
+    }
+  }
+  if (/^[NESW,\s]+$/.test(maskPart) && /[NESW]/.test(maskPart)) {
+    let bits = 0
+    if (maskPart.includes('N')) bits |= LEGACY_MASK_BIT_N
+    if (maskPart.includes('E')) bits |= LEGACY_MASK_BIT_E
+    if (maskPart.includes('S')) bits |= LEGACY_MASK_BIT_S
+    if (maskPart.includes('W')) bits |= LEGACY_MASK_BIT_W
+    return { terrainName, bits }
+  }
+  return null
+}
+
+function legacyBitsToPeering(bits: number, terrainId: Id): (Id | null)[] {
+  return [
+    (bits & LEGACY_MASK_BIT_N) !== 0 ? terrainId : null,
+    null,
+    (bits & LEGACY_MASK_BIT_E) !== 0 ? terrainId : null,
+    null,
+    (bits & LEGACY_MASK_BIT_S) !== 0 ? terrainId : null,
+    null,
+    (bits & LEGACY_MASK_BIT_W) !== 0 ? terrainId : null,
+    null,
+  ]
+}
+
+export function resolveTilesetTerrainGroups(
+  tileset: TilesetAsset | null | undefined,
+): readonly TilesetTerrainSetGroup[] {
+  if (!tileset) return []
+  if (tileset.terrainSets && tileset.terrainSets.length > 0) {
+    return tileset.terrainSets
+  }
+  const byMode = new Map<TerrainSetMode, TilesetTerrainEntry[]>()
+  for (const t of tileset.terrains ?? []) {
+    const mode = autotileModeToTerrainSetMode(t.mode)
+    const list = byMode.get(mode) ?? []
+    list.push({ id: t.id, name: t.name, color: t.color })
+    byMode.set(mode, list)
+  }
+  for (const def of tileset.definitions ?? []) {
+    if (def.terrainRule) continue
+    const parsed = parseLegacyTerrainMaskString(def.terrainMask)
+    if (!parsed) continue
+    const alreadyExists = Array.from(byMode.values()).some((entries) =>
+      entries.some((e) => e.name.toLowerCase() === parsed.terrainName.toLowerCase()),
+    )
+    if (alreadyExists) continue
+    const sidesList = byMode.get('sides') ?? []
+    const legacyId = `legacy:${parsed.terrainName}`
+    if (!sidesList.some((e) => e.id === legacyId)) {
+      sidesList.push({
+        id: legacyId,
+        name: parsed.terrainName,
+        color: MIGRATION_DEFAULT_COLORS[sidesList.length % MIGRATION_DEFAULT_COLORS.length]!,
+      })
+      byMode.set('sides', sidesList)
+    }
+  }
+  const out: TilesetTerrainSetGroup[] = []
+  for (const [mode, terrains] of byMode.entries()) {
+    out.push({
+      id: `${tileset.id}:tset:${mode}`,
+      name:
+        terrains.length === 1
+          ? terrains[0]!.name
+          : mode === 'corners-and-sides'
+            ? 'Terrain Set (Blob)'
+            : mode === 'sides'
+              ? 'Terrain Set (Edges)'
+              : 'Terrain Set (Corners)',
+      mode,
+      terrains,
+    })
+  }
+  return out
+}
+
+export function migrateTilesetAsset(
+  tileset: TilesetAsset,
+  sourcesLookup?: Readonly<Record<Id, TilesetSourceAsset>>,
+): TilesetAsset {
+  let changed = false
+  let nextSources = tileset.sources
+  if ((!nextSources || nextSources.length === 0) && tileset.sourceAssetId) {
+    const srcMeta = sourcesLookup?.[tileset.sourceAssetId]
+    nextSources = [
+      {
+        id: tileset.sourceAssetId,
+        sourceAssetId: tileset.sourceAssetId,
+        ...(srcMeta?.name ? { name: srcMeta.name } : {}),
+      },
+    ]
+    changed = true
+  }
+
+  let nextTerrainSets = tileset.terrainSets
+  const hasLegacyTerrains = (tileset.terrains?.length ?? 0) > 0
+  const hasLegacyMask = (tileset.definitions ?? []).some(
+    (d) => !d.terrainRule && Boolean(parseLegacyTerrainMaskString(d.terrainMask)),
+  )
+  if ((!nextTerrainSets || nextTerrainSets.length === 0) && (hasLegacyTerrains || hasLegacyMask)) {
+    const resolved = resolveTilesetTerrainGroups(tileset)
+    if (resolved.length > 0) {
+      // Materialize any `legacy:Name` IDs into real terrain IDs during explicit migration
+      nextTerrainSets = resolved.map((group) => ({
+        ...group,
+        terrains: group.terrains.map((t) => ({
+          ...t,
+          id: t.id.startsWith('legacy:')
+            ? `terrain_${t.name.toLowerCase().replace(/[^a-z0-9]+/g, '_') || 'default'}`
+            : t.id,
+        })),
+      }))
+      changed = true
+    }
+  }
+
+  // Build lookups from terrainSets
+  const setByTerrainId = new Map<Id, Id>()
+  const terrainByName = new Map<string, { readonly terrainSetId: Id; readonly terrainId: Id }>()
+  for (const group of nextTerrainSets ?? []) {
+    for (const entry of group.terrains) {
+      setByTerrainId.set(entry.id, group.id)
+      terrainByName.set(entry.name.toLowerCase(), { terrainSetId: group.id, terrainId: entry.id })
+    }
+  }
+
+  let nextDefs = tileset.definitions
+  if (tileset.definitions && (setByTerrainId.size > 0 || hasLegacyMask)) {
+    let defsChanged = false
+    const updatedDefs = tileset.definitions.map((def) => {
+      if (def.terrainRule) {
+        const expectedSetId = setByTerrainId.get(def.terrainRule.terrainId)
+        if (expectedSetId && def.terrainRule.terrainSetId !== expectedSetId) {
+          defsChanged = true
+          return {
+            ...def,
+            terrainRule: {
+              ...def.terrainRule,
+              terrainSetId: expectedSetId,
+            },
+          }
+        }
+        return def
+      }
+      const parsed = parseLegacyTerrainMaskString(def.terrainMask)
+      if (!parsed) return def
+      const matched = terrainByName.get(parsed.terrainName.toLowerCase())
+      if (!matched) return def
+      defsChanged = true
+      return {
+        ...def,
+        terrainRule: {
+          terrainSetId: matched.terrainSetId,
+          terrainId: matched.terrainId,
+          peering: legacyBitsToPeering(parsed.bits, matched.terrainId),
+          weight: 1,
+          probability: 1,
+        },
+      }
+    })
+    if (defsChanged) {
+      nextDefs = updatedDefs
+      changed = true
+    }
+  }
+
+  let nextLegacyTerrains = tileset.terrains
+  if ((!nextLegacyTerrains || nextLegacyTerrains.length === 0) && nextTerrainSets && nextTerrainSets.length > 0) {
+    nextLegacyTerrains = nextTerrainSets.flatMap((set) =>
+      set.terrains.map((t) => ({
+        id: t.id,
+        name: t.name,
+        color: t.color,
+        mode: terrainSetModeToAutotileMode(set.mode),
+      })),
+    )
+    changed = true
+  }
+
+  if (!changed) return tileset
+  return {
+    ...tileset,
+    ...(nextSources !== undefined ? { sources: nextSources } : {}),
+    ...(nextTerrainSets !== undefined ? { terrainSets: nextTerrainSets } : {}),
+    ...(nextLegacyTerrains !== undefined ? { terrains: nextLegacyTerrains } : {}),
+    ...(nextDefs !== undefined ? { definitions: nextDefs } : {}),
+  }
+}
+
+/**
+ * Pure, idempotent Phase 7 migration across tilesets and tilemap definitions.
+ * Safe to run during JSON deserialization, .px binary loading, or workspace activation.
+ */
+export function migrateTileSystemDocument(doc: ProjectDocument): ProjectDocument {
+  if (!doc.tilesets) return doc
+  let anyChanged = false
+  const nextTilesets: Record<Id, TilesetAsset> = {}
+  for (const [id, ts] of Object.entries(doc.tilesets)) {
+    const migrated = migrateTilesetAsset(ts, doc.tilesetSources)
+    if (migrated !== ts) anyChanged = true
+    nextTilesets[id] = migrated
+  }
+  if (!anyChanged) return doc
+  return {
+    ...doc,
+    tilesets: nextTilesets,
+  }
+}
+
 export function validateTilesetSources(doc: ProjectDocument): TilemapValidationIssue[] {
   const sources = doc.tilesetSources
   if (sources === undefined) return []
@@ -1099,6 +1672,31 @@ export function validateTilesetSources(doc: ProjectDocument): TilemapValidationI
   return issues
 }
 
+function validateTerrainRuleShape(
+  rulePath: string,
+  rule: TileTerrainRule,
+  issues: TilemapValidationIssue[],
+): void {
+  if (typeof rule.terrainId !== 'string' || rule.terrainId.trim().length === 0) {
+    issues.push(tIssue('TILESET_RULE_TERRAIN', `${rulePath}.terrainId`, 'terrainRule.terrainId must not be empty'))
+  }
+  if (!Array.isArray(rule.peering) || rule.peering.length !== 8) {
+    issues.push(tIssue('TILESET_RULE_PEERING', `${rulePath}.peering`, 'terrainRule.peering must contain 8 neighbor slots'))
+  }
+  if (
+    rule.weight !== undefined &&
+    (!Number.isFinite(rule.weight) || rule.weight <= 0)
+  ) {
+    issues.push(tIssue('TILESET_RULE_WEIGHT', `${rulePath}.weight`, 'terrainRule.weight must be > 0'))
+  }
+  if (
+    rule.probability !== undefined &&
+    (!Number.isFinite(rule.probability) || rule.probability <= 0)
+  ) {
+    issues.push(tIssue('TILESET_RULE_PROBABILITY', `${rulePath}.probability`, 'terrainRule.probability must be > 0'))
+  }
+}
+
 export function validateTilesetExtensions(
   path: string,
   tileset: TilesetAsset,
@@ -1112,6 +1710,19 @@ export function validateTilesetExtensions(
     issues.push(
       tIssue('TILESET_SLICING_MODE', `${path}.slicingMode`, 'slicingMode must be grid or atlas'),
     )
+  }
+  if (tileset.sources !== undefined) {
+    const seenBindings = new Set<string>()
+    tileset.sources.forEach((binding, idx) => {
+      const bPath = `${path}.sources[${idx}]`
+      if (!binding.id || seenBindings.has(binding.id)) {
+        issues.push(tIssue('TILESET_BINDING_ID', bPath, 'Source binding id must be unique and non-empty'))
+      }
+      seenBindings.add(binding.id)
+      if (!binding.sourceAssetId || typeof binding.sourceAssetId !== 'string') {
+        issues.push(tIssue('TILESET_BINDING_ASSET', `${bPath}.sourceAssetId`, 'sourceAssetId must not be empty'))
+      }
+    })
   }
   if (tileset.slicing !== undefined) {
     const s = tileset.slicing
@@ -1141,6 +1752,37 @@ export function validateTilesetExtensions(
     ) {
       issues.push(tIssue('TILESET_SLICING_OFFSETS', `${path}.slicing`, 'Slicing offset/spacing/margins must be non-negative integers'))
     }
+  }
+  if (tileset.terrainSets !== undefined) {
+    const seenSetIds = new Set<string>()
+    const seenTerrainIds = new Set<string>()
+    tileset.terrainSets.forEach((group, gIdx) => {
+      const gPath = `${path}.terrainSets[${gIdx}]`
+      if (!group.id || seenSetIds.has(group.id)) {
+        issues.push(tIssue('TILESET_TERRAIN_SET_ID', gPath, 'Terrain set id must be unique and non-empty'))
+      }
+      seenSetIds.add(group.id)
+      if (typeof group.name !== 'string' || group.name.trim().length === 0) {
+        issues.push(tIssue('TILESET_TERRAIN_SET_NAME', `${gPath}.name`, 'Terrain set name must not be empty'))
+      }
+      if (group.mode !== 'corners-and-sides' && group.mode !== 'corners' && group.mode !== 'sides') {
+        issues.push(tIssue('TILESET_TERRAIN_SET_MODE', `${gPath}.mode`, 'Invalid terrain set mode'))
+      }
+      if (!Array.isArray(group.terrains)) {
+        issues.push(tIssue('TILESET_TERRAIN_SET_LIST', `${gPath}.terrains`, 'Terrain set must define terrains array'))
+      } else {
+        group.terrains.forEach((t, tIdx) => {
+          const tPath = `${gPath}.terrains[${tIdx}]`
+          if (!t.id || seenTerrainIds.has(t.id)) {
+            issues.push(tIssue('TILESET_TERRAIN_ID', tPath, 'Terrain id must be unique and non-empty'))
+          }
+          seenTerrainIds.add(t.id)
+          if (typeof t.name !== 'string' || t.name.trim().length === 0) {
+            issues.push(tIssue('TILESET_TERRAIN_NAME', `${tPath}.name`, 'Terrain name must not be empty'))
+          }
+        })
+      }
+    })
   }
   if (tileset.terrains !== undefined) {
     const seenTerrainIds = new Set<string>()
@@ -1198,6 +1840,33 @@ export function validateTilesetExtensions(
         issues.push(tIssue('TILESET_DEF_RECT', defPath, 'Tile definition rect is invalid'))
       }
       if (
+        def.atlasCoords !== undefined &&
+        (!Number.isInteger(def.atlasCoords.col) ||
+          def.atlasCoords.col < 0 ||
+          !Number.isInteger(def.atlasCoords.row) ||
+          def.atlasCoords.row < 0)
+      ) {
+        issues.push(tIssue('TILESET_DEF_ATLAS_COORDS', `${defPath}.atlasCoords`, 'atlasCoords must be non-negative integers'))
+      }
+      if (
+        def.cellSpan !== undefined &&
+        (!Number.isInteger(def.cellSpan.cols) ||
+          def.cellSpan.cols <= 0 ||
+          !Number.isInteger(def.cellSpan.rows) ||
+          def.cellSpan.rows <= 0)
+      ) {
+        issues.push(tIssue('TILESET_DEF_CELL_SPAN', `${defPath}.cellSpan`, 'cellSpan must be positive integers'))
+      }
+      if (
+        def.renderingOrigin !== undefined &&
+        (!Number.isFinite(def.renderingOrigin.x) || !Number.isFinite(def.renderingOrigin.y))
+      ) {
+        issues.push(tIssue('TILESET_DEF_ORIGIN', `${defPath}.renderingOrigin`, 'renderingOrigin must contain finite coordinates'))
+      }
+      if (def.ySortOrigin !== undefined && !Number.isFinite(def.ySortOrigin)) {
+        issues.push(tIssue('TILESET_DEF_YSORT', `${defPath}.ySortOrigin`, 'ySortOrigin must be finite'))
+      }
+      if (
         def.maskBase64 !== undefined &&
         decodeTilePixelMask(def.maskBase64, def.width, def.height) === null
       ) {
@@ -1213,23 +1882,62 @@ export function validateTilesetExtensions(
         issues.push(tIssue('TILESET_DEF_ANCHOR', `${defPath}.anchor`, 'Tile definition anchor is invalid'))
       }
       if (def.terrainRule !== undefined) {
-        const rulePath = `${defPath}.terrainRule`
-        if (typeof def.terrainRule.terrainId !== 'string' || def.terrainRule.terrainId.trim().length === 0) {
-          issues.push(tIssue('TILESET_RULE_TERRAIN', `${rulePath}.terrainId`, 'terrainRule.terrainId must not be empty'))
-        }
-        if (!Array.isArray(def.terrainRule.peering) || def.terrainRule.peering.length !== 8) {
-          issues.push(tIssue('TILESET_RULE_PEERING', `${rulePath}.peering`, 'terrainRule.peering must contain 8 neighbor slots'))
-        }
-        if (
-          def.terrainRule.weight !== undefined &&
-          (!Number.isFinite(def.terrainRule.weight) || def.terrainRule.weight <= 0)
-        ) {
-          issues.push(tIssue('TILESET_RULE_WEIGHT', `${rulePath}.weight`, 'terrainRule.weight must be > 0'))
-        }
+        validateTerrainRuleShape(`${defPath}.terrainRule`, def.terrainRule, issues)
+      }
+      if (def.alternatives !== undefined) {
+        const seenAltIds = new Set<string>()
+        def.alternatives.forEach((alt, aIdx) => {
+          const altPath = `${defPath}.alternatives[${aIdx}]`
+          if (!alt.id || seenAltIds.has(alt.id)) {
+            issues.push(tIssue('TILESET_ALT_ID', altPath, 'Tile alternative id must be unique and non-empty'))
+          }
+          seenAltIds.add(alt.id)
+          if (
+            alt.rotation !== undefined &&
+            alt.rotation !== 0 &&
+            alt.rotation !== 90 &&
+            alt.rotation !== 180 &&
+            alt.rotation !== 270
+          ) {
+            issues.push(tIssue('TILESET_ALT_ROTATION', `${altPath}.rotation`, 'Invalid alternative rotation'))
+          }
+          if (alt.modulate !== undefined && !isValidPaletteColor(alt.modulate)) {
+            issues.push(tIssue('TILESET_ALT_MODULATE', `${altPath}.modulate`, 'Alternative modulate must be a valid hex color'))
+          }
+          if (
+            alt.probability !== undefined &&
+            (!Number.isFinite(alt.probability) || alt.probability <= 0)
+          ) {
+            issues.push(tIssue('TILESET_ALT_PROBABILITY', `${altPath}.probability`, 'Alternative probability must be > 0'))
+          }
+          if (alt.terrainRule !== undefined) {
+            validateTerrainRuleShape(`${altPath}.terrainRule`, alt.terrainRule, issues)
+          }
+        })
       }
     })
   }
   return issues
+}
+
+function validateCellOverlayShape(
+  cPath: string,
+  cell: TilemapCellOverlay,
+  issues: TilemapValidationIssue[],
+): boolean {
+  if (!cell.tilesetId || !cell.tileId) {
+    issues.push(tIssue('TILEMAP_CELL_REF', cPath, 'Cell must reference tilesetId and tileId'))
+    return false
+  }
+  if (cell.rotation !== 0 && cell.rotation !== 90 && cell.rotation !== 180 && cell.rotation !== 270) {
+    issues.push(tIssue('TILEMAP_CELL_ROT', cPath, 'Invalid cell rotation'))
+    return false
+  }
+  if (cell.zIndex !== undefined && !Number.isFinite(cell.zIndex)) {
+    issues.push(tIssue('TILEMAP_CELL_ZINDEX', cPath, 'Invalid cell zIndex'))
+    return false
+  }
+  return true
 }
 
 export function validateTilemapProjectData(doc: ProjectDocument): TilemapValidationIssue[] {
@@ -1299,6 +2007,9 @@ export function validateTilemapProjectData(doc: ProjectDocument): TilemapValidat
     if (typeof layer.visible !== 'boolean' || typeof layer.locked !== 'boolean') {
       issues.push(tIssue('TILEMAP_LAYER_FLAGS', lPath, 'visible and locked must be booleans'))
     }
+    if (layer.zIndex !== undefined && !Number.isFinite(layer.zIndex)) {
+      issues.push(tIssue('TILEMAP_LAYER_ZINDEX', `${lPath}.zIndex`, 'zIndex must be finite'))
+    }
 
     for (const [key, chunk] of Object.entries(layer.chunks) as Array<[string, TilemapChunk]>) {
       const cPath = `${lPath}.chunks[${key}]`
@@ -1322,13 +2033,18 @@ export function validateTilemapProjectData(doc: ProjectDocument): TilemapValidat
       }
       for (let p = 0; p < chunk.palette.length; p += 1) {
         const cell = chunk.palette[p]!
-        if (!cell.tilesetId || !cell.tileId) {
-          issues.push(tIssue('TILEMAP_CELL_REF', `${cPath}.palette[${p}]`, 'Cell must reference tilesetId and tileId'))
+        if (!validateCellOverlayShape(`${cPath}.palette[${p}]`, cell, issues)) {
           break
         }
-        if (cell.rotation !== 0 && cell.rotation !== 90 && cell.rotation !== 180 && cell.rotation !== 270) {
-          issues.push(tIssue('TILEMAP_CELL_ROT', `${cPath}.palette[${p}]`, 'Invalid cell rotation'))
-          break
+        if (cell.overlays !== undefined) {
+          let overlayValid = true
+          for (let o = 0; o < cell.overlays.length; o += 1) {
+            if (!validateCellOverlayShape(`${cPath}.palette[${p}].overlays[${o}]`, cell.overlays[o]!, issues)) {
+              overlayValid = false
+              break
+            }
+          }
+          if (!overlayValid) break
         }
       }
     }

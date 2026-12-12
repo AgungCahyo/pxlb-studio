@@ -1407,7 +1407,155 @@ test.describe('Unified Tileset & Tilemap compact workspace', () => {
 
     expect(errors).toEqual([])
   })
+
+  test('Godot-aligned workflow: replace vs stack overlays, transpose & alternatives, cellSpan/renderingOrigin, layer zIndex/Y-sort, terrain sets, and persistence', async ({
+    page,
+  }) => {
+    const errors: string[] = []
+    page.on('pageerror', (err) => errors.push(err.message))
+
+    // Construct 32x16 PNG:
+    // - Tile 0 (left 16x16): asymmetric directional marker: solid red (220,40,40) with bright white stripe along TOP edge (y=0..3)
+    // - Tile 1 (right 16x16): transparent outer border, bright blue (40,140,245) 8x8 center square (x=4..11, y=4..11)
+    const w = 32
+    const h = 16
+    const rgba = new Uint8ClampedArray(w * h * 4)
+    for (let y = 0; y < 16; y += 1) {
+      for (let x = 0; x < 16; x += 1) {
+        const off = (y * w + x) * 4
+        if (y < 4) {
+          rgba[off] = 250
+          rgba[off + 1] = 250
+          rgba[off + 2] = 250
+        } else {
+          rgba[off] = 220
+          rgba[off + 1] = 40
+          rgba[off + 2] = 40
+        }
+        rgba[off + 3] = 255
+      }
+    }
+    for (let y = 4; y < 12; y += 1) {
+      for (let x = 20; x < 28; x += 1) {
+        const off = (y * w + x) * 4
+        rgba[off] = 40
+        rgba[off + 1] = 140
+        rgba[off + 2] = 245
+        rgba[off + 3] = 255
+      }
+    }
+    const sheetPng = Buffer.from(encodeRgbaPngBytes(rgba, w, h))
+
+    await openEditor(page)
+    await openTilemapWorkspace(page)
+    await expect(page.getByTestId('tm-ws-root')).toBeVisible()
+
+    await page.getByTestId('ts-ws-upload-input').setInputFiles({
+      name: 'godot_features.png',
+      mimeType: 'image/png',
+      buffer: sheetPng,
+    })
+    await expect(page.getByTestId('tm-ws-tile-grid').locator('.tile-ws-thumb-card')).toHaveCount(2)
+    await page.getByTestId('tm-ws-fit').click()
+
+    // 1. Replace vs Stack overlay painting on cell (1, 1)
+    await page.getByTestId('tm-ws-tile-0').click()
+    const c11 = await cellClientPoint(page, 1, 1)
+    await page.mouse.click(c11.x, c11.y)
+    await expect.poll(async () => (await readCanvasCenterRgb(page, 1, 1))[0]).toBeGreaterThan(190)
+
+    // Switch to Stack overlay mode and paint semi-transparent blue gem tile 1 over tile 0 at (1, 1)
+    await page.getByTestId('tm-ws-paint-stack').click()
+    await expect(page.getByTestId('tm-ws-paint-stack')).toHaveAttribute('aria-pressed', 'true')
+    await page.getByTestId('tm-ws-tile-1').click()
+    await page.mouse.click(c11.x, c11.y)
+    // Center of (1,1) is now blue from overlay
+    await expect.poll(async () => (await readCanvasCenterRgb(page, 1, 1))[2]).toBeGreaterThan(200)
+
+    // Undo removes the stacked overlay leaving red base intact
+    await page.getByTestId('tile-ws-undo').click()
+    await expect.poll(async () => (await readCanvasCenterRgb(page, 1, 1))[0]).toBeGreaterThan(190)
+    await page.getByTestId('tile-ws-redo').click()
+    await expect.poll(async () => (await readCanvasCenterRgb(page, 1, 1))[2]).toBeGreaterThan(200)
+
+    // Switch back to Replace mode
+    await page.getByTestId('tm-ws-paint-replace').click()
+
+    // 2. Transpose & Tile Alternative variant + cellSpan / renderingOrigin on tile 0
+    await page.getByTestId('tm-ws-tile-0').click()
+    await page.getByTestId('tm-ws-transpose').click()
+    await expect(page.getByTestId('tm-ws-transpose')).toHaveClass(/active/)
+    await page.getByTestId('tm-ws-reset-transform').click()
+
+    await page.getByTestId('tm-ws-edit-tile-btn').click()
+    await expect(page.getByTestId('tm-ws-tile-props-panel')).toBeVisible()
+    await page.getByTestId('ts-ws-tile-span-cols').fill('2')
+    await page.getByTestId('ts-ws-tile-origin-y').fill('2')
+    await page.getByTestId('ts-ws-alt-add').click()
+    await expect(page.getByTestId('ts-ws-alt-row-0')).toBeVisible()
+    await page.getByTestId('ts-ws-alt-transpose-0').click()
+    await page.getByTestId('ts-ws-alt-fliph-0').click()
+    await page.getByTestId('ts-ws-save-props-btn').click()
+    await page.getByTestId('tm-ws-tile-props-close').click()
+
+    // Select newly created alternative from tm-ws-alt-select and paint at (3, 1)
+    const firstAltVal = (await page.getByTestId('tm-ws-alt-select').locator('option').nth(1).getAttribute('value'))!
+    expect(firstAltVal).toBeTruthy()
+    await page.getByTestId('tm-ws-alt-select').selectOption(firstAltVal)
+    const c31 = await cellClientPoint(page, 3, 1)
+    await page.mouse.click(c31.x, c31.y)
+    await expect.poll(async () => (await readCanvasCenterRgb(page, 3, 1))[0]).toBeGreaterThan(190)
+
+    // 3. Layer Z-Index & Y-Sort reordering draw priority between layers
+    await page.getByTestId('tm-ws-tile-1').click()
+    const c52 = await cellClientPoint(page, 5, 2)
+    await page.mouse.click(c52.x, c52.y) // Blue gem on Ground layer (zIndex=0)
+    await expect.poll(async () => (await readCanvasCenterRgb(page, 5, 2))[2]).toBeGreaterThan(200)
+
+    // Add second layer on top, enable Y-Sort, paint solid red tile 0 at (5, 2)
+    await page.getByTestId('tm-ws-add-layer').click()
+    const layerRows = page.getByTestId('tm-ws-layer-list').locator('.tile-ws-layer-row')
+    await expect(layerRows).toHaveCount(2)
+    await page.getByTestId('tm-ws-tile-0').click()
+    await page.mouse.click(c52.x, c52.y)
+    await expect.poll(async () => (await readCanvasCenterRgb(page, 5, 2))[0]).toBeGreaterThan(190)
+
+    // Set top layer's zIndex to -5 -> Ground layer (zIndex=0) with blue gem now renders ON TOP of red layer!
+    const activeLayerZInput = page.locator('[data-testid^="tm-ws-layer-z-"]').first()
+    const activeLayerYSort = page.locator('[data-testid^="tm-ws-layer-ysort-"]').first()
+    await activeLayerYSort.check()
+    await activeLayerZInput.fill('-5')
+    await activeLayerZInput.press('Enter')
+    await expect.poll(async () => (await readCanvasCenterRgb(page, 5, 2))[2]).toBeGreaterThan(200)
+
+    // 4. Autotile Studio -> create explicit Godot Terrain Set group
+    await page.getByTestId('tm-ws-open-autotile-btn').click()
+    await expect(page.getByTestId('tm-ws-autotile-panel')).toBeVisible()
+    await page.getByTestId('tm-ws-add-terrain-set-btn').click()
+    await expect(page.getByTestId('tm-ws-terrain-set-select')).toBeVisible()
+    await page.getByTestId('tm-ws-autotile-close').click()
+
+    // Save & reload persistence check (alternative selection, layer zIndex, ySort, cellSpan, and stacked pixel survive!)
+    await page.getByTestId('save-project').click()
+    await expect(page.locator('.toast-banner')).toBeVisible()
+    await page.reload()
+    await openTilemapWorkspace(page)
+    await page.getByTestId('tm-ws-fit').click()
+    await expect.poll(async () => (await readCanvasCenterRgb(page, 5, 2))[2]).toBeGreaterThan(200)
+    await expect.poll(async () => (await readCanvasCenterRgb(page, 3, 1))[0]).toBeGreaterThan(190)
+    await expect(page.getByTestId('tm-ws-alt-select')).toBeVisible()
+
+    // Mobile 390x844 responsive check -> zero horizontal overflow
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(page.getByTestId('tm-ws-mobile-sheet')).toBeVisible()
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    )
+    expect(overflow).toBeLessThanOrEqual(1)
+    expect(errors).toEqual([])
+  })
 })
+
 
 
 

@@ -1,20 +1,26 @@
 import { useEffect, useMemo, useState } from 'react'
-import type {
-  AutotileRuleMode,
-  Id,
-  ProjectDocument,
-  TilesetAsset,
-  TilesetNineSliceTemplate,
-  TilesetTerrainSet,
-  TilesetTileDefinition,
+import {
+  autotileModeToTerrainSetMode,
+  resolveTilesetTerrainGroups,
+  type AutotileRuleMode,
+  type Id,
+  type ProjectDocument,
+  type TerrainSetMode,
+  type TilesetAsset,
+  type TilesetNineSliceTemplate,
+  type TilesetTerrainSet,
+  type TilesetTerrainSetGroup,
+  type TilesetTileDefinition,
 } from '@pxlb/document'
 import { Icon } from '../../icons'
 import { useStudioText } from '../../localeContext'
 import {
   DEFAULT_TERRAIN_COLORS,
+  addTerrainToSetGroupInTileset,
   applyAutotileSheetPresetInTileset,
   createNineSliceInTileset,
   createTerrainInTileset,
+  createTerrainSetGroupInTileset,
   deleteNineSliceInTileset,
   deleteTerrainInTileset,
   getTerrainCoverageSummary,
@@ -23,29 +29,13 @@ import {
   setTileTerrainRuleInTileset,
   updateNineSliceInTileset,
   updateTerrainInTileset,
+  updateTerrainSetGroupInTileset,
   type AutotileSheetPreset,
 } from '../../tilemap/terrainRules'
 import { NumericInput } from '../../input/NumericInput'
 import { StudioColorField } from '../StudioColorField'
+import { PeeringMatrixEditor, isPeeringSlotAllowed } from './PeeringMatrixEditor'
 import { TileThumbCanvas } from './TileThumbCanvas'
-
-// 3x3 Peering Grid visual layout mapped to clockwise peering indices:
-// [0:N, 1:NE, 2:E, 3:SE, 4:S, 5:SW, 6:W, 7:NW]
-const PEERING_GRID_SLOTS: ReadonlyArray<{
-  readonly label: string
-  readonly peeringIndex: number | null // null = center tile
-  readonly testSuffix: string
-}> = [
-  { label: 'NW', peeringIndex: 7, testSuffix: 'nw' },
-  { label: 'N', peeringIndex: 0, testSuffix: 'n' },
-  { label: 'NE', peeringIndex: 1, testSuffix: 'ne' },
-  { label: 'W', peeringIndex: 6, testSuffix: 'w' },
-  { label: 'TILE', peeringIndex: null, testSuffix: 'center' },
-  { label: 'E', peeringIndex: 2, testSuffix: 'e' },
-  { label: 'SW', peeringIndex: 5, testSuffix: 'sw' },
-  { label: 'S', peeringIndex: 4, testSuffix: 's' },
-  { label: 'SE', peeringIndex: 3, testSuffix: 'se' },
-]
 
 // Clockwise mini dot positions (left%, top%) inside tile swatch overlay for indices 0..7
 const MINI_DOT_POSITIONS: ReadonlyArray<readonly [string, string]> = [
@@ -98,6 +88,7 @@ export function AutotileDrawer({
 }: AutotileDrawerProps) {
   const t = useStudioText()
   const [studioTab, setStudioTab] = useState<'terrain' | 'nineslice'>('terrain')
+  const [selectedSetId, setSelectedSetId] = useState<Id | null>(null)
   const [newTerrainName, setNewTerrainName] = useState('')
   const [newTerrainMode, setNewTerrainMode] = useState<AutotileRuleMode>('blob47')
   const [renameTerrainDraft, setRenameTerrainDraft] = useState('')
@@ -105,6 +96,18 @@ export function AutotileDrawer({
   const [newNineSliceName, setNewNineSliceName] = useState('')
   const [renameNineSliceDraft, setRenameNineSliceDraft] = useState('')
   const [activeNineSliceSlot, setActiveNineSliceSlot] = useState<number>(0)
+
+  const terrainGroups = useMemo<readonly TilesetTerrainSetGroup[]>(
+    () => (resolvedTileset ? resolveTilesetTerrainGroups(resolvedTileset) : []),
+    [resolvedTileset],
+  )
+  const activeTerrainGroup = useMemo<TilesetTerrainSetGroup | null>(() => {
+    if (selectedSetId) {
+      const hit = terrainGroups.find((g) => g.id === selectedSetId)
+      if (hit) return hit
+    }
+    return terrainGroups[0] ?? null
+  }, [terrainGroups, selectedSetId])
 
   const terrains = useMemo<TilesetTerrainSet[]>(
     () => resolveTilesetTerrains(resolvedTileset),
@@ -173,12 +176,39 @@ export function AutotileDrawer({
       ? getTerrainCoverageSummary(resolvedTileset, selectedTerrain.id)
       : null
 
+  const handleCreateTerrainSetGroup = () => {
+    if (!resolvedTileset) return
+    const res = createTerrainSetGroupInTileset(documentModel, resolvedTileset.id, {
+      name: `Terrain Set ${terrainGroups.length + 1}`,
+      mode: autotileModeToTerrainSetMode(newTerrainMode),
+    })
+    if (!res.terrainSet) return
+    onCommitDocument(res.document, `Create terrain set ${res.terrainSet.name}`)
+    setSelectedSetId(res.terrainSet.id)
+  }
+
   const handleCreateTerrain = () => {
     if (!resolvedTileset) return
     const fallbackName = `Terrain ${terrains.length + 1}`
+    const cleanName = newTerrainName.trim() || fallbackName
+    const color = DEFAULT_TERRAIN_COLORS[terrains.length % DEFAULT_TERRAIN_COLORS.length]
+    const targetGroup = resolvedTileset.terrainSets?.find((g) => g.id === activeTerrainGroup?.id)
+    if (targetGroup) {
+      const res = addTerrainToSetGroupInTileset(documentModel, resolvedTileset.id, targetGroup.id, {
+        name: cleanName,
+        color,
+      })
+      if (res.terrain) {
+        onCommitDocument(res.document, `Create terrain ${res.terrain.name}`)
+        onSelectTerrainId(res.terrain.id)
+        setPeeringBrushId(res.terrain.id)
+        setNewTerrainName('')
+        return
+      }
+    }
     const res = createTerrainInTileset(documentModel, resolvedTileset.id, {
-      name: newTerrainName.trim() || fallbackName,
-      color: DEFAULT_TERRAIN_COLORS[terrains.length % DEFAULT_TERRAIN_COLORS.length],
+      name: cleanName,
+      color,
       mode: newTerrainMode,
     })
     if (!res.terrain) return
@@ -227,15 +257,9 @@ export function AutotileDrawer({
     }
   }
 
-  const isSlotAllowed = (peeringIndex: number, mode: AutotileRuleMode): boolean => {
-    if (mode === 'edge4') return peeringIndex % 2 === 0
-    if (mode === 'corner') return peeringIndex % 2 === 1
-    return true
-  }
-
   const handleTogglePeeringSlot = (peeringIndex: number) => {
     if (!resolvedTileset || !selectedTerrain || !primaryTile) return
-    if (!isSlotAllowed(peeringIndex, selectedTerrain.mode)) return
+    if (!isPeeringSlotAllowed(peeringIndex, selectedTerrain.mode)) return
 
     const baseRule =
       primaryTileRule && primaryTileRule.terrainId === selectedTerrain.id
@@ -401,6 +425,63 @@ export function AutotileDrawer({
         <div className="tile-ws-autotile-body">
           {/* LEFT: Terrain Sets & Presets */}
           <div className="tile-ws-autotile-col">
+            <div className="tile-ws-terrain-set-bar" data-testid="tm-ws-terrain-set-bar">
+              {terrainGroups.length > 0 ? (
+                <>
+                  <select
+                    value={activeTerrainGroup?.id ?? ''}
+                    aria-label={t('tmw.autotile.terrainSetLabel')}
+                    data-testid="tm-ws-terrain-set-select"
+                    onChange={(e) => {
+                      const nextSetId = e.target.value
+                      setSelectedSetId(nextSetId)
+                      const grp = terrainGroups.find((g) => g.id === nextSetId)
+                      if (grp?.terrains[0]) onSelectTerrainId(grp.terrains[0].id)
+                    }}
+                  >
+                    {terrainGroups.map((g) => (
+                      <option key={g.id} value={g.id}>
+                        {g.name} ({g.terrains.length})
+                      </option>
+                    ))}
+                  </select>
+                  {activeTerrainGroup && resolvedTileset.terrainSets?.some((g) => g.id === activeTerrainGroup.id) ? (
+                    <select
+                      value={activeTerrainGroup.mode}
+                      aria-label="Terrain set mode"
+                      data-testid="tm-ws-terrain-set-mode"
+                      onChange={(e) =>
+                        onCommitDocument(
+                          updateTerrainSetGroupInTileset(
+                            documentModel,
+                            resolvedTileset.id,
+                            activeTerrainGroup.id,
+                            { mode: e.target.value as TerrainSetMode },
+                          ),
+                          'Change terrain set mode',
+                        )
+                      }
+                    >
+                      <option value="corners-and-sides">{t('tmw.autotile.modeBlob47')}</option>
+                      <option value="sides">{t('tmw.autotile.modeEdge4')}</option>
+                      <option value="corners">{t('tmw.autotile.modeCorner')}</option>
+                    </select>
+                  ) : null}
+                </>
+              ) : (
+                <span className="tile-ws-meta">{t('tmw.autotile.terrainSetLabel')}</span>
+              )}
+              <button
+                type="button"
+                className="mini-button"
+                data-testid="tm-ws-add-terrain-set-btn"
+                onClick={handleCreateTerrainSetGroup}
+              >
+                <Icon name="plus" />
+                <span>{t('tmw.autotile.addSetBtn')}</span>
+              </button>
+            </div>
+
             <div className="tile-ws-autotile-create-row">
               <input
                 type="text"
@@ -641,60 +722,29 @@ export function AutotileDrawer({
               <div className="tile-ws-peering-inspector">
                 <div className="tile-ws-peering-pad-wrap">
                   <div className="tile-ws-meta">{t('tmw.autotile.peeringTitle')}</div>
-                  <div className="tile-ws-peering-pad" data-testid="tm-ws-peering-pad">
-                    {PEERING_GRID_SLOTS.map((slot) => {
-                      if (slot.peeringIndex === null) {
-                        const belongs = primaryTileRule?.terrainId === selectedTerrain.id
-                        return (
-                          <button
-                            key="center"
-                            type="button"
-                            className={`tile-ws-peering-cell is-center ${belongs ? 'active' : ''}`}
-                            data-testid="tm-ws-peering-center"
-                            title={primaryTile.name}
-                            onClick={() => handleAssignCenterTerrain(primaryTile.id)}
-                          >
-                            <TileThumbCanvas
-                              doc={documentModel}
-                              tilesetId={resolvedTileset.id}
-                              tileId={primaryTile.id}
-                              size={36}
-                            />
-                          </button>
-                        )
-                      }
-                      const idx = slot.peeringIndex
-                      const allowed = isSlotAllowed(idx, selectedTerrain.mode)
-                      const assignedId =
-                        primaryTileRule?.terrainId === selectedTerrain.id
-                          ? (primaryTileRule.peering[idx] ?? null)
-                          : null
-                      const assignedColor = assignedId ? terrainColorById.get(assignedId) : null
-                      return (
-                        <button
-                          key={slot.testSuffix}
-                          type="button"
-                          disabled={!allowed}
-                          className={`tile-ws-peering-cell ${assignedColor ? 'is-set' : ''} ${
-                            !allowed ? 'is-disabled' : ''
-                          }`}
-                          data-testid={`tm-ws-peering-${slot.testSuffix}`}
-                          aria-pressed={Boolean(assignedId)}
-                          style={
-                            assignedColor
-                              ? {
-                                  backgroundColor: assignedColor,
-                                  borderColor: assignedColor,
-                                }
-                              : undefined
-                          }
-                          onClick={() => handleTogglePeeringSlot(idx)}
-                        >
-                          {slot.label}
-                        </button>
-                      )
-                    })}
-                  </div>
+                  <PeeringMatrixEditor
+                    peering={
+                      primaryTileRule?.terrainId === selectedTerrain.id
+                        ? primaryTileRule.peering
+                        : [null, null, null, null, null, null, null, null]
+                    }
+                    mode={selectedTerrain.mode}
+                    terrainColorById={terrainColorById}
+                    centerActive={primaryTileRule?.terrainId === selectedTerrain.id}
+                    centerTitle={primaryTile.name}
+                    centerContent={
+                      <TileThumbCanvas
+                        doc={documentModel}
+                        tilesetId={resolvedTileset.id}
+                        tileId={primaryTile.id}
+                        size={36}
+                      />
+                    }
+                    onCenterClick={() => handleAssignCenterTerrain(primaryTile.id)}
+                    onSlotClick={handleTogglePeeringSlot}
+                    testIdPrefix="tm-ws-peering-"
+                    containerTestId="tm-ws-peering-pad"
+                  />
                 </div>
 
                 <div className="tile-ws-peering-meta-col">

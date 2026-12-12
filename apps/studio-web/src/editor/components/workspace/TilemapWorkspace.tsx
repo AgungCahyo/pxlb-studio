@@ -10,35 +10,26 @@ import {
 } from 'react'
 import {
   DEFAULT_GRID_CONFIG,
-  GRID_TYPES,
-  TILE_SIZE_PRESETS,
-  addTilemapLayerInDocument,
   applyTilemapCellEditsInDocument,
   composeTileTransformState,
-  duplicateTilemapLayerInDocument,
   ensureDocHasTilemap,
   getTilemapCellFromLayer,
   normalizeGridConfig,
-  removeTilemapLayerInDocument,
-  reorderTilemapLayerInDocument,
+  pushOverlayToTilemapCell,
   resizeTilemapInDocument,
-  setActiveTilemapLayerInDocument,
+  resolveTileDefinitionSourceAssetId,
   setDocumentTilemap,
-  updateTilemapLayerInDocument,
   type GridConfig,
-  type GridType,
   type Id,
   type ProjectDocument,
   type TileRotation,
   type TilemapCell,
   type TilemapCellPlacement,
-  type TilemapLayer,
   type TilemapProjectData,
   type TilesetAsset,
   type TilesetSlicingMode,
   type TilesetTileDefinition,
 } from '@pxlb/document'
-import { switchGridType } from '../../grid/gridConfig'
 import { canvasToGridCell } from '../../grid/gridGeometry'
 import { Icon } from '../../icons'
 import { useStudioText } from '../../localeContext'
@@ -50,8 +41,6 @@ import {
   useContentZoomGestures,
   zoomContentTowardPointer,
 } from '../../canvas/canvasZoom'
-import { NumericInput } from '../../input/NumericInput'
-import { InspectorSection, PropertySliderRow } from '../inspector/InspectorPrimitives'
 import { CanvasZoomBar } from './CanvasZoomBar'
 import { getTilesetDisplayDefinitions, decodeTilesetSourceRgba } from '../../tilemap/tileBitmapCache'
 import {
@@ -90,11 +79,12 @@ import {
   type TilemapSelectionRect,
 } from '../../tilemap/tilemapEngine'
 import { drawTilemapViewport } from '../../tilemap/tilemapRenderer'
-import { TileThumbCanvas } from './TileThumbCanvas'
 import { TilesetSlicerDrawer, decodeTilesetImageFileToRgba } from './TilesetSlicerDrawer'
 import { TilePropertiesPopover } from './TilePropertiesPopover'
-import { TilesetSourcePreviewCanvas, useTilesetSourceViewport } from './TilesetSourcePreviewCanvas'
+import { useTilesetSourceViewport } from './TilesetSourcePreviewCanvas'
 import { AutotileDrawer } from './AutotileDrawer'
+import { TilePalettePanel } from './TilePalettePanel'
+import { TilemapLayersPanel } from './TilemapLayersPanel'
 
 export type TilemapToolId =
   | 'brush'
@@ -117,16 +107,6 @@ export interface TilemapWorkspaceProps {
   readonly onUpdateGridConfig?: (next: GridConfig) => void
   readonly onCommitDocument: (nextDoc: ProjectDocument, label: string) => void
   readonly onNotify: (msg: string) => void
-}
-
-function countLayerCells(layer: TilemapLayer): number {
-  let total = 0
-  for (const chunk of Object.values(layer.chunks)) {
-    for (let i = 0; i < chunk.indices.length; i += 1) {
-      if ((chunk.indices[i] ?? 0) > 0) total += 1
-    }
-  }
-  return total
 }
 
 function findTopVisibleCellAt(
@@ -228,6 +208,9 @@ export function TilemapWorkspace({
   const [brushFlipX, setBrushFlipX] = useState(false)
   const [brushFlipY, setBrushFlipY] = useState(false)
   const [brushRotation, setBrushRotation] = useState<TileRotation>(0)
+  const [brushTranspose, setBrushTranspose] = useState(false)
+  const [brushAlternativeId, setBrushAlternativeId] = useState<Id | undefined>(undefined)
+  const [paintLayerMode, setPaintLayerMode] = useState<'replace' | 'stack'>('replace')
   const [showGrid, setShowGrid] = useState(() => baseTilemap.gridVisible ?? true)
   const [localGridConfig, setLocalGridConfig] = useState<GridConfig>(
     () => gridConfig ?? DEFAULT_GRID_CONFIG,
@@ -268,9 +251,6 @@ export function TilemapWorkspace({
   const [tileHInput, setTileHInput] = useState(baseTilemap.tileHeight)
   const [exportScale, setExportScale] = useState<1 | 2 | 4>(2)
 
-  const [renamingLayerId, setRenamingLayerId] = useState<Id | null>(null)
-  const [layerNameDraft, setLayerNameDraft] = useState('')
-
   const viewportRef = useRef<HTMLDivElement | null>(null)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const uploadInputRef = useRef<HTMLInputElement | null>(null)
@@ -286,6 +266,8 @@ export function TilemapWorkspace({
         readonly pointerId: number
         readonly layerId: Id
         readonly cellValue: TilemapCell | null
+        readonly paintLayerMode: 'replace' | 'stack'
+        readonly visitedKeys: Set<string>
         readonly coords: Array<{ readonly col: number; readonly row: number }>
         lastCol: number
         lastRow: number
@@ -427,6 +409,15 @@ export function TilemapWorkspace({
     [baseTilemap.layers, baseTilemap.activeLayerId],
   )
 
+  useEffect(() => {
+    if (
+      brushAlternativeId !== undefined &&
+      !activeTileDef?.alternatives?.some((alt) => alt.id === brushAlternativeId)
+    ) {
+      setBrushAlternativeId(undefined)
+    }
+  }, [activeTileDef, brushAlternativeId])
+
   const activeBrushCell = useMemo<TilemapCell | null>(() => {
     if (!resolvedTileset || !selectedTileId) return null
     return {
@@ -435,13 +426,25 @@ export function TilemapWorkspace({
       flipX: brushFlipX,
       flipY: brushFlipY,
       rotation: brushRotation,
+      ...(brushTranspose ? { transpose: true } : {}),
+      ...(brushAlternativeId !== undefined ? { alternativeId: brushAlternativeId } : {}),
     }
-  }, [resolvedTileset, selectedTileId, brushFlipX, brushFlipY, brushRotation])
+  }, [
+    resolvedTileset,
+    selectedTileId,
+    brushFlipX,
+    brushFlipY,
+    brushRotation,
+    brushTranspose,
+    brushAlternativeId,
+  ])
 
   const sourceAsset = useMemo(() => {
-    if (!resolvedTileset?.sourceAssetId) return null
-    return displayDoc.tilesetSources?.[resolvedTileset.sourceAssetId] ?? null
-  }, [displayDoc.tilesetSources, resolvedTileset])
+    if (!resolvedTileset) return null
+    const sourceAssetId = resolveTileDefinitionSourceAssetId(resolvedTileset, activeTileDef)
+    if (!sourceAssetId) return null
+    return displayDoc.tilesetSources?.[sourceAssetId] ?? null
+  }, [activeTileDef, displayDoc.tilesetSources, resolvedTileset])
 
   const decodedSource = useMemo(
     () => (sourceAsset ? decodeTilesetSourceRgba(sourceAsset) : null),
@@ -463,10 +466,17 @@ export function TilemapWorkspace({
     padding: 8,
   })
 
-  const totalNonEmptyCells = useMemo(
-    () => baseTilemap.layers.reduce((sum, l) => sum + countLayerCells(l), 0),
-    [baseTilemap.layers],
-  )
+  const totalNonEmptyCells = useMemo(() => {
+    let total = 0
+    for (const layer of baseTilemap.layers) {
+      for (const chunk of Object.values(layer.chunks)) {
+        for (let i = 0; i < chunk.indices.length; i += 1) {
+          if ((chunk.indices[i] ?? 0) > 0) total += 1
+        }
+      }
+    }
+    return total
+  }, [baseTilemap.layers])
 
   const handleSelectTileFromPalette = useCallback(
     (tileId: Id, shiftKey: boolean, source: 'palette' | 'sheet' = 'palette') => {
@@ -908,22 +918,33 @@ export function TilemapWorkspace({
   )
 
   const applyBrushTransformOp = useCallback(
-    (op: 'flip-h' | 'flip-v' | 'rotate-cw' | 'reset') => {
+    (op: 'flip-h' | 'flip-v' | 'rotate-cw' | 'transpose' | 'reset') => {
       if (op === 'reset') {
         setBrushFlipX(false)
         setBrushFlipY(false)
         setBrushRotation(0)
+        setBrushTranspose(false)
+        return
+      }
+      if (op === 'transpose') {
+        setBrushTranspose((prev) => !prev)
         return
       }
       const next = composeTileTransformState(
-        { flipX: brushFlipX, flipY: brushFlipY, rotation: brushRotation },
+        {
+          flipX: brushFlipX,
+          flipY: brushFlipY,
+          rotation: brushRotation,
+          transpose: brushTranspose,
+        },
         op,
       )
       setBrushFlipX(next.flipX)
       setBrushFlipY(next.flipY)
       setBrushRotation(next.rotation)
+      setBrushTranspose(false)
     },
-    [brushFlipX, brushFlipY, brushRotation],
+    [brushFlipX, brushFlipY, brushRotation, brushTranspose],
   )
 
   const commitSelectionCopy = useCallback((): TilemapClipboard | null => {
@@ -1272,6 +1293,8 @@ export function TilemapWorkspace({
         setBrushFlipX(hit.flipX)
         setBrushFlipY(hit.flipY)
         setBrushRotation(hit.rotation)
+        setBrushTranspose(Boolean(hit.transpose))
+        setBrushAlternativeId(hit.alternativeId)
         setActiveTool('brush')
       }
       return
@@ -1466,6 +1489,7 @@ export function TilemapWorkspace({
     const baseStampCell = isErase ? null : activeBrushCell
     if (!isErase && !baseStampCell) return
 
+    const activePaintMode = paintLayerMode
     const prepareCellAt = (doc: ProjectDocument, col: number, row: number): TilemapCell | null => {
       if (!baseStampCell) return null
       const ts = doc.tilesets?.[baseStampCell.tilesetId]
@@ -1480,12 +1504,17 @@ export function TilemapWorkspace({
         ? getCellTerrainId(existing, doc.tilesets?.[existing.tilesetId])
         : null
       const effectiveTerrainId = stampRule?.terrainId ?? existingTerrain
-      if (!effectiveTerrainId) return baseStampCell
-      return {
-        ...baseStampCell,
-        terrainId: effectiveTerrainId,
-        manualOverride: true,
+      const stampedCell: TilemapCell = effectiveTerrainId
+        ? {
+            ...baseStampCell,
+            terrainId: effectiveTerrainId,
+            manualOverride: true,
+          }
+        : baseStampCell
+      if (activePaintMode === 'stack' && existing !== null) {
+        return pushOverlayToTilemapCell(existing, stampedCell)
       }
+      return stampedCell
     }
 
     const docReady = withMaterializedTilemap(documentModel)
@@ -1504,6 +1533,8 @@ export function TilemapWorkspace({
       pointerId: e.pointerId,
       layerId: activeLayer.id,
       cellValue: baseStampCell,
+      paintLayerMode: activePaintMode,
+      visitedKeys: new Set([`${pt.col},${pt.row}`]),
       coords: [pt],
       lastCol: cellPt.col,
       lastRow: cellPt.row,
@@ -1621,41 +1652,67 @@ export function TilemapWorkspace({
     // Paint / erase Bresenham stroke interpolation
     if (stroke.mode !== 'paint' && stroke.mode !== 'erase') return
     if (clamped.col === stroke.lastCol && clamped.row === stroke.lastRow) return
-    const pts = stepTileCellsBresenham(stroke.lastCol, stroke.lastRow, clamped.col, clamped.row)
-    const edits: TilemapCellPlacement[] = pts.map((pt) => {
-      if (stroke.mode === 'erase' || !stroke.cellValue) {
-        return { col: pt.col, row: pt.row, cell: null }
-      }
-      const ts = stroke.workingDoc.tilesets?.[stroke.cellValue.tilesetId]
-      const stampDef = ts?.definitions?.find((d) => d.id === stroke.cellValue!.tileId)
-      const tsTerrains = resolveTilesetTerrains(ts)
-      const stampRule = stampDef ? resolveDefinitionTerrainRule(stampDef, tsTerrains) : null
-      const layerObj = stroke.workingDoc.tilemap?.layers.find((l) => l.id === stroke.layerId)
-      const existing = layerObj
-        ? getTilemapCellFromLayer(layerObj, pt.col, pt.row, stroke.workingDoc.tilemap?.chunkSize ?? 16)
-        : null
-      const existingTerrain = existing
-        ? getCellTerrainId(existing, stroke.workingDoc.tilesets?.[existing.tilesetId])
-        : null
-      const effectiveTerrainId = stampRule?.terrainId ?? existingTerrain
-      return {
-        col: pt.col,
-        row: pt.row,
-        cell: effectiveTerrainId
+    const rawPts = stepTileCellsBresenham(stroke.lastCol, stroke.lastRow, clamped.col, clamped.row)
+    const pts =
+      stroke.mode === 'paint' && stroke.paintLayerMode === 'stack'
+        ? rawPts.filter((pt) => {
+            const key = `${pt.col},${pt.row}`
+            if (stroke.visitedKeys.has(key)) return false
+            stroke.visitedKeys.add(key)
+            return true
+          })
+        : rawPts
+    if (pts.length > 0) {
+      const edits: TilemapCellPlacement[] = pts.map((pt) => {
+        if (stroke.mode === 'erase' || !stroke.cellValue) {
+          return { col: pt.col, row: pt.row, cell: null }
+        }
+        const ts = stroke.workingDoc.tilesets?.[stroke.cellValue.tilesetId]
+        const stampDef = ts?.definitions?.find((d) => d.id === stroke.cellValue!.tileId)
+        const tsTerrains = resolveTilesetTerrains(ts)
+        const stampRule = stampDef ? resolveDefinitionTerrainRule(stampDef, tsTerrains) : null
+        const layerObj = stroke.workingDoc.tilemap?.layers.find((l) => l.id === stroke.layerId)
+        const existing = layerObj
+          ? getTilemapCellFromLayer(
+              layerObj,
+              pt.col,
+              pt.row,
+              stroke.workingDoc.tilemap?.chunkSize ?? 16,
+            )
+          : null
+        const existingTerrain = existing
+          ? getCellTerrainId(existing, stroke.workingDoc.tilesets?.[existing.tilesetId])
+          : null
+        const effectiveTerrainId = stampRule?.terrainId ?? existingTerrain
+        const stampedCell: TilemapCell = effectiveTerrainId
           ? { ...stroke.cellValue, terrainId: effectiveTerrainId, manualOverride: true }
-          : stroke.cellValue,
+          : stroke.cellValue
+        if (stroke.paintLayerMode === 'stack' && existing !== null) {
+          return {
+            col: pt.col,
+            row: pt.row,
+            cell: pushOverlayToTilemapCell(existing, stampedCell),
+          }
+        }
+        return {
+          col: pt.col,
+          row: pt.row,
+          cell: stampedCell,
+        }
+      })
+      let updated = applyTilemapCellEditsInDocument(stroke.workingDoc, stroke.layerId, edits)
+      if (stroke.mode === 'erase' && updated !== stroke.workingDoc) {
+        updated = refreshTerrainNeighborsInDocument(updated, stroke.layerId, pts, {
+          connectMapEdges,
+        })
       }
-    })
-    let updated = applyTilemapCellEditsInDocument(stroke.workingDoc, stroke.layerId, edits)
-    if (stroke.mode === 'erase' && updated !== stroke.workingDoc) {
-      updated = refreshTerrainNeighborsInDocument(updated, stroke.layerId, pts, { connectMapEdges })
+      if (updated !== stroke.workingDoc) {
+        stroke.workingDoc = updated
+        stroke.changed = true
+        setLiveDocOverride(updated)
+      }
+      stroke.coords.push(...pts)
     }
-    if (updated !== stroke.workingDoc) {
-      stroke.workingDoc = updated
-      stroke.changed = true
-      setLiveDocOverride(updated)
-    }
-    stroke.coords.push(...pts)
     stroke.lastCol = clamped.col
     stroke.lastRow = clamped.row
   }
@@ -1826,11 +1883,6 @@ export function TilemapWorkspace({
     onNotify(t('tmw.toast.exportedJson'))
   }
 
-  const layersTopToBottom = useMemo(
-    () => [...baseTilemap.layers].reverse(),
-    [baseTilemap.layers],
-  )
-
   const toolButtons: ReadonlyArray<
     readonly [TilemapToolId, Parameters<typeof Icon>[0]['name'], string, string]
   > = [
@@ -1878,519 +1930,104 @@ export function TilemapWorkspace({
     })
   }
 
-  const renderTileGrid = () => {
-    if (!resolvedTileset) return null
-    if (filteredPaletteDefs.length === 0) {
-      return <p className="panel-note">{t('tsw.noTilesMatch')}</p>
-    }
-    return (
-      <div className="tile-ws-library-grid" data-testid="tm-ws-tile-grid">
-        {filteredPaletteDefs.map((def, idx) => {
-          const active = selectedTileIds.includes(def.id)
-          const hasTerrain = Boolean(def.terrainMask || def.terrainRule)
-          const hasAnim = Boolean(def.animation && def.animation.length > 0)
-          return (
-            <button
-              key={def.id}
-              type="button"
-              className={`tile-ws-thumb-card ${active ? 'active' : ''}`}
-              data-testid={`tm-ws-tile-${idx}`}
-              data-tile-id={def.id}
-              title={`${def.name} (${def.width}×${def.height})`}
-              aria-label={def.name}
-              aria-pressed={active}
-              onClick={(e) => handleSelectTileFromPalette(def.id, e.shiftKey)}
-              onDoubleClick={() => {
-                handleSelectTileFromPalette(def.id, false)
-                setSlicerOpen(false)
-                setTilePropsOpen(true)
-              }}
-            >
-              <TileThumbCanvas
-                doc={displayDoc}
-                tilesetId={resolvedTileset.id}
-                tileId={def.id}
-                size={48}
-              />
-              {hasTerrain || hasAnim ? (
-                <span className="tile-ws-thumb-badges" aria-hidden="true">
-                  {hasTerrain ? <i className="is-terrain" /> : null}
-                  {hasAnim ? <i className="is-anim" /> : null}
-                </span>
-              ) : null}
-              <span className="tile-ws-thumb-name">{def.name}</span>
-            </button>
-          )
-        })}
-      </div>
-    )
-  }
-
-  const renderEmptyPaletteCta = () => (
-    <div className="tile-ws-empty-cta">
-      <p className="panel-note">{t('tsw.emptyTilesets')}</p>
-      <div className="tile-ws-btn-row">
-        <button
-          type="button"
-          className="button button-accent"
-          data-testid="tm-ws-empty-upload-btn"
-          onClick={() => triggerTilesetUpload('grid')}
-        >
-          <Icon name="image" />
-          <span>{t('tsw.uploadSheet')}</span>
-        </button>
-        <button
-          type="button"
-          className="button"
-          data-testid="tm-ws-empty-upload-atlas-btn"
-          onClick={() => triggerTilesetUpload('atlas')}
-        >
-          <Icon name="selection" />
-          <span>{t('tsw.importAtlasBtn')}</span>
-        </button>
-        <button
-          type="button"
-          className="button"
-          data-testid="tm-ws-empty-from-2d-btn"
-          onClick={handleCreateFrom2D}
-        >
-          <Icon name="tiles" />
-          <span>{t('tsw.fromCanvas')}</span>
-        </button>
-        <button
-          type="button"
-          className="button"
-          data-testid="tm-ws-empty-new-btn"
-          onClick={() => handleCreateEmptyTileset(16, 16)}
-        >
-          <Icon name="plus" />
-          <span>{t('tsw.newEmptyTileset')}</span>
-        </button>
-      </div>
-    </div>
+  const palettePanel = (
+    <TilePalettePanel
+      isMobileWorkspace={isMobileWorkspace}
+      displayDoc={displayDoc}
+      tilesets={tilesets}
+      resolvedTileset={resolvedTileset}
+      paletteDefs={paletteDefs}
+      filteredPaletteDefs={filteredPaletteDefs}
+      selectedTileIds={selectedTileIds}
+      activeTileDef={activeTileDef}
+      activeBrushCell={activeBrushCell}
+      searchQuery={searchQuery}
+      paletteWidth={paletteWidth}
+      paletteCollapsed={paletteCollapsed}
+      sourcePreviewOpen={sourcePreviewOpen}
+      sourcePreviewActive={sourcePreviewActive}
+      decodedSource={decodedSource}
+      paletteSourceViewport={paletteSourceViewport}
+      checkerLight={checkerLight}
+      mobileSheetOpen={mobileSheetOpen}
+      mobilePaletteView={mobilePaletteView}
+      autotileOpen={autotileOpen}
+      slicerOpen={slicerOpen}
+      tilePropsOpen={tilePropsOpen}
+      activeTool={activeTool}
+      rectMode={rectMode}
+      terrains={terrains}
+      resolvedTerrainId={resolvedTerrainId}
+      nineSlices={nineSlices}
+      resolvedNineSliceId={resolvedNineSliceId}
+      brushFlipX={brushFlipX}
+      brushFlipY={brushFlipY}
+      brushRotation={brushRotation}
+      brushTranspose={brushTranspose}
+      brushAlternativeId={brushAlternativeId}
+      paintLayerMode={paintLayerMode}
+      onSearchQueryChange={setSearchQuery}
+      onSelectTilesetId={handleSelectTilesetId}
+      onSelectTileFromPalette={handleSelectTileFromPalette}
+      onDoubleClickTile={(tileId) => {
+        handleSelectTileFromPalette(tileId, false)
+        setSlicerOpen(false)
+        setTilePropsOpen(true)
+      }}
+      onSetPaletteCollapsed={setPaletteCollapsed}
+      onSetSourcePreviewOpen={setSourcePreviewOpen}
+      onSetMobileSheetOpen={setMobileSheetOpen}
+      onSetMobilePaletteView={setMobilePaletteView}
+      onToggleAutotileDrawer={toggleAutotileDrawer}
+      onToggleSlicerDrawer={toggleSlicerDrawer}
+      onToggleTilePropsPopover={toggleTilePropsPopover}
+      onApplyBrushTransformOp={applyBrushTransformOp}
+      onSelectAlternativeId={setBrushAlternativeId}
+      onSetPaintLayerMode={setPaintLayerMode}
+      onSelectQuickTerrain={(tid) => {
+        setActiveTerrainId(tid)
+        setTerrainSubMode('paint')
+        setActiveTool('terrain')
+      }}
+      onSelectQuickNineSlice={(nid) => {
+        setActiveNineSliceId(nid)
+        setRectMode('nineSlice')
+        setActiveTool('rect')
+      }}
+      onTriggerUpload={(mode) => triggerTilesetUpload(mode)}
+      onCreateFrom2D={handleCreateFrom2D}
+      onCreateEmptyTileset={() => handleCreateEmptyTileset(16, 16)}
+      onResizerPointerDown={handleResizerPointerDown}
+    />
   )
 
-  const renderTransformButtons = () => (
-    <div className="tile-ws-btn-row compact">
-      <button
-        type="button"
-        className={`mini-button ${brushFlipX ? 'active' : ''}`}
-        data-testid="tm-ws-flip-h"
-        aria-label={`${t('tmw.flipH')} (H)`}
-        title={`${t('tmw.flipH')} (H)`}
-        onClick={() => applyBrushTransformOp('flip-h')}
-      >
-        <Icon name="flip-h" />
-      </button>
-      <button
-        type="button"
-        className={`mini-button ${brushFlipY ? 'active' : ''}`}
-        data-testid="tm-ws-flip-v"
-        aria-label={`${t('tmw.flipV')} (F)`}
-        title={`${t('tmw.flipV')} (F)`}
-        onClick={() => applyBrushTransformOp('flip-v')}
-      >
-        <Icon name="flip-v" />
-      </button>
-      <button
-        type="button"
-        className={`mini-button ${brushRotation !== 0 ? 'active' : ''}`}
-        data-testid="tm-ws-rotate-90"
-        aria-label={`${t('tmw.rotate90')} (R)`}
-        title={`${t('tmw.rotate90')} (R)`}
-        onClick={() => applyBrushTransformOp('rotate-cw')}
-      >
-        <Icon name="rotate-cw" />
-      </button>
-      <button
-        type="button"
-        className="mini-button"
-        data-testid="tm-ws-reset-transform"
-        aria-label={`${t('tmw.resetTransform')} (0)`}
-        title={`${t('tmw.resetTransform')} (0)`}
-        onClick={() => applyBrushTransformOp('reset')}
-      >
-        <Icon name="restore" />
-      </button>
-    </div>
-  )
-
-  const renderLayersAndMapContent = (showCloseButton: boolean) => (
-    <>
-      <div className="tile-ws-section">
-        <div className="tile-ws-head">
-          <span className="inspector-section-title">{t('tmw.layersTitle')}</span>
-          <div className="tile-ws-btn-row compact">
-            <button
-              type="button"
-              className="mini-button"
-              data-testid="tm-ws-add-layer"
-              aria-label={t('tmw.addLayer')}
-              title={t('tmw.addLayer')}
-              onClick={() => {
-                const docReady = withMaterializedTilemap(documentModel)
-                const added = addTilemapLayerInDocument(docReady, {
-                  insertAfterLayerId: baseTilemap.activeLayerId,
-                })
-                onCommitDocument(added.document, 'Add tilemap layer')
-              }}
-            >
-              <Icon name="plus" />
-            </button>
-            <button
-              type="button"
-              className="mini-button"
-              data-testid="tm-ws-dup-layer"
-              aria-label={t('tmw.duplicateLayer')}
-              title={t('tmw.duplicateLayer')}
-              onClick={() => {
-                const docReady = withMaterializedTilemap(documentModel)
-                const duped = duplicateTilemapLayerInDocument(docReady, baseTilemap.activeLayerId)
-                onCommitDocument(duped.document, 'Duplicate tilemap layer')
-              }}
-            >
-              <Icon name="duplicate" />
-            </button>
-            <button
-              type="button"
-              className="mini-button"
-              data-testid="tm-ws-del-layer"
-              aria-label={t('tmw.deleteLayer')}
-              title={t('tmw.deleteLayer')}
-              disabled={baseTilemap.layers.length <= 1}
-              onClick={() => {
-                const docReady = withMaterializedTilemap(documentModel)
-                onCommitDocument(
-                  removeTilemapLayerInDocument(docReady, baseTilemap.activeLayerId),
-                  'Delete tilemap layer',
-                )
-              }}
-            >
-              <Icon name="trash" />
-            </button>
-            {showCloseButton ? (
-              <button
-                type="button"
-                className="mini-button"
-                data-testid="tm-ws-layers-close"
-                aria-label={t('tmw.cancelPaste')}
-                onClick={() => setMobileLayersOpen(false)}
-              >
-                <Icon name="close" />
-              </button>
-            ) : null}
-          </div>
-        </div>
-
-        <div className="tile-ws-layer-list" data-testid="tm-ws-layer-list">
-          {layersTopToBottom.map((layer) => {
-            const isActive = layer.id === baseTilemap.activeLayerId
-            const realIdx = baseTilemap.layers.findIndex((l) => l.id === layer.id)
-            const cellCount = countLayerCells(layer)
-            return (
-              <div
-                key={layer.id}
-                className={`tile-ws-layer-row ${isActive ? 'active' : ''}`}
-                data-testid={`tm-ws-layer-row-${layer.id}`}
-              >
-                <div className="tile-ws-layer-main">
-                  <button
-                    type="button"
-                    className="mini-button"
-                    data-testid={`tm-ws-layer-vis-${layer.id}`}
-                    aria-label={t('tmw.layerVisibleAria')}
-                    aria-pressed={layer.visible}
-                    onClick={() => {
-                      const docReady = withMaterializedTilemap(documentModel)
-                      onCommitDocument(
-                        updateTilemapLayerInDocument(docReady, layer.id, {
-                          visible: !layer.visible,
-                        }),
-                        'Toggle tilemap layer visibility',
-                      )
-                    }}
-                  >
-                    <Icon name={layer.visible ? 'eye' : 'eye-off'} />
-                  </button>
-
-                  <button
-                    type="button"
-                    className="mini-button"
-                    data-testid={`tm-ws-layer-lock-${layer.id}`}
-                    aria-label={t('tmw.layerLockAria')}
-                    aria-pressed={layer.locked}
-                    onClick={() => {
-                      const docReady = withMaterializedTilemap(documentModel)
-                      onCommitDocument(
-                        updateTilemapLayerInDocument(docReady, layer.id, {
-                          locked: !layer.locked,
-                        }),
-                        'Toggle tilemap layer lock',
-                      )
-                    }}
-                  >
-                    <Icon name={layer.locked ? 'lock' : 'unlock'} />
-                  </button>
-
-                  {renamingLayerId === layer.id ? (
-                    <input
-                      type="text"
-                      value={layerNameDraft}
-                      autoFocus
-                      aria-label={t('tmw.layerRenameAria')}
-                      data-testid={`tm-ws-layer-name-${layer.id}`}
-                      onChange={(e) => setLayerNameDraft(e.target.value)}
-                      onBlur={() => {
-                        setRenamingLayerId(null)
-                        if (layerNameDraft.trim() && layerNameDraft.trim() !== layer.name) {
-                          const docReady = withMaterializedTilemap(documentModel)
-                          onCommitDocument(
-                            updateTilemapLayerInDocument(docReady, layer.id, {
-                              name: layerNameDraft.trim(),
-                            }),
-                            'Rename tilemap layer',
-                          )
-                        }
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.currentTarget.blur()
-                        } else if (e.key === 'Escape') {
-                          setRenamingLayerId(null)
-                        }
-                      }}
-                    />
-                  ) : (
-                    <button
-                      type="button"
-                      className="tile-ws-layer-select"
-                      onClick={() => {
-                        if (documentModel.tilemap) {
-                          onCommitDocument(
-                            setActiveTilemapLayerInDocument(documentModel, layer.id),
-                            'Select tilemap layer',
-                          )
-                        }
-                      }}
-                      onDoubleClick={() => {
-                        setRenamingLayerId(layer.id)
-                        setLayerNameDraft(layer.name)
-                      }}
-                    >
-                      <span className="tile-ws-layer-name">{layer.name}</span>
-                      <span className="tile-ws-meta tabular">
-                        {t('tmw.layerCellsMeta', { count: cellCount })}
-                      </span>
-                    </button>
-                  )}
-
-                  <div className="tile-ws-btn-row compact">
-                    <button
-                      type="button"
-                      className="mini-button"
-                      data-testid={`tm-ws-layer-up-${layer.id}`}
-                      aria-label={t('tmw.moveLayerUp')}
-                      disabled={realIdx >= baseTilemap.layers.length - 1}
-                      onClick={() => {
-                        const docReady = withMaterializedTilemap(documentModel)
-                        onCommitDocument(
-                          reorderTilemapLayerInDocument(docReady, layer.id, realIdx + 1),
-                          'Move tilemap layer up',
-                        )
-                      }}
-                    >
-                      <Icon name="up" />
-                    </button>
-                    <button
-                      type="button"
-                      className="mini-button"
-                      data-testid={`tm-ws-layer-down-${layer.id}`}
-                      aria-label={t('tmw.moveLayerDown')}
-                      disabled={realIdx <= 0}
-                      onClick={() => {
-                        const docReady = withMaterializedTilemap(documentModel)
-                        onCommitDocument(
-                          reorderTilemapLayerInDocument(docReady, layer.id, realIdx - 1),
-                          'Move tilemap layer down',
-                        )
-                      }}
-                    >
-                      <Icon name="down" />
-                    </button>
-                  </div>
-                </div>
-
-                <PropertySliderRow
-                  label={t('tmw.layerOpacityAria')}
-                  valueText={`${layer.opacity}%`}
-                  min={0}
-                  max={100}
-                  value={layer.opacity}
-                  ariaLabel={t('tmw.layerOpacityAria')}
-                  testId={`tm-ws-layer-opacity-${layer.id}`}
-                  onChange={(opacity) => {
-                    const docReady = withMaterializedTilemap(displayDoc)
-                    const next = updateTilemapLayerInDocument(docReady, layer.id, { opacity })
-                    onCommitDocument(next, 'Change tilemap layer opacity')
-                  }}
-                />
-              </div>
-            )
-          })}
-        </div>
-      </div>
-
-      <div className="tile-ws-section">
-        <InspectorSection
-          className="tile-ws-inspector"
-          title={t('tmw.mapSetupTitle')}
-          badge={`${baseTilemap.columns * baseTilemap.tileWidth}×${baseTilemap.rows * baseTilemap.tileHeight}px`}
-        >
-          <div className="tile-ws-presets">
-            {TILE_SIZE_PRESETS.map((sz) => (
-              <button
-                key={sz}
-                type="button"
-                className={`mini-button tabular ${baseTilemap.tileWidth === sz && baseTilemap.tileHeight === sz ? 'active' : ''}`}
-                data-testid={`tm-ws-preset-${sz}`}
-                onClick={() => {
-                  setTileWInput(sz)
-                  setTileHInput(sz)
-                  handleApplyMapResize(sz)
-                }}
-              >
-                {sz}×{sz}
-              </button>
-            ))}
-          </div>
-
-          <div className="tile-ws-form-grid">
-            <label>
-              <span>{t('tmw.colsLabel')}</span>
-              <NumericInput
-                min={1}
-                max={1024}
-                value={colsInput}
-                data-testid="tm-ws-cols-input"
-                commitOnValidChange
-                onCommit={setColsInput}
-              />
-            </label>
-            <label>
-              <span>{t('tmw.rowsLabel')}</span>
-              <NumericInput
-                min={1}
-                max={1024}
-                value={rowsInput}
-                data-testid="tm-ws-rows-input"
-                commitOnValidChange
-                onCommit={setRowsInput}
-              />
-            </label>
-            <label>
-              <span>{t('tmw.tileWLabel')}</span>
-              <NumericInput
-                min={1}
-                max={256}
-                value={tileWInput}
-                data-testid="tm-ws-tw-input"
-                commitOnValidChange
-                onCommit={setTileWInput}
-              />
-            </label>
-            <label>
-              <span>{t('tmw.tileHLabel')}</span>
-              <NumericInput
-                min={1}
-                max={256}
-                value={tileHInput}
-                data-testid="tm-ws-th-input"
-                commitOnValidChange
-                onCommit={setTileHInput}
-              />
-            </label>
-          </div>
-
-          <label className="tile-ws-scale-row">
-            <span>{t('grid.type')}</span>
-            <select
-              value={effectiveGridConfig.type}
-              aria-label={t('grid.type')}
-              data-testid="tm-ws-grid-type"
-              onChange={(e) => {
-                const nextType = e.target.value as GridType
-                const switched = switchGridType(effectiveGridConfig, nextType)
-                updateEffectiveGrid({
-                  ...switched,
-                  cellWidth:
-                    nextType === 'square' || nextType === 'isometric' || nextType === 'diamond'
-                      ? baseTilemap.tileWidth
-                      : switched.cellWidth,
-                  cellHeight:
-                    nextType === 'square' || nextType === 'diamond'
-                      ? baseTilemap.tileHeight
-                      : switched.cellHeight,
-                })
-                if (!showGrid) setShowGrid(true)
-              }}
-            >
-              {GRID_TYPES.map((gt) => (
-                <option key={gt} value={gt}>
-                  {t(`grid.type.${gt}`)}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <button
-            type="button"
-            className="button"
-            data-testid="tm-ws-resize-btn"
-            onClick={() => handleApplyMapResize()}
-          >
-            {t('tmw.applyResize')}
-          </button>
-        </InspectorSection>
-      </div>
-
-      <div className="tile-ws-section">
-        <div className="tile-ws-head">
-          <span className="inspector-section-title">{t('tmw.exportTitle')}</span>
-        </div>
-        <label className="tile-ws-scale-row">
-          <span>{t('tmw.exportScaleLabel')}</span>
-          <select
-            value={exportScale}
-            data-testid="tm-ws-export-scale"
-            onChange={(e) => setExportScale(Number(e.target.value) as 1 | 2 | 4)}
-          >
-            <option value={1}>1×</option>
-            <option value={2}>2×</option>
-            <option value={4}>4×</option>
-          </select>
-        </label>
-        <div className="tile-ws-btn-row">
-          <button
-            type="button"
-            className="button button-accent"
-            data-testid="tm-ws-export-png-btn"
-            onClick={handleExportPng}
-          >
-            <Icon name="export" />
-            <span>{t('tmw.exportPng')}</span>
-          </button>
-          <button
-            type="button"
-            className="button"
-            data-testid="tm-ws-export-json-btn"
-            onClick={handleExportJson}
-          >
-            <Icon name="save" />
-            <span>{t('tmw.exportJson')}</span>
-          </button>
-        </div>
-      </div>
-    </>
+  const renderLayersPanel = (showCloseButton: boolean) => (
+    <TilemapLayersPanel
+      documentModel={documentModel}
+      displayDoc={displayDoc}
+      baseTilemap={baseTilemap}
+      showCloseButton={showCloseButton}
+      colsInput={colsInput}
+      rowsInput={rowsInput}
+      tileWInput={tileWInput}
+      tileHInput={tileHInput}
+      exportScale={exportScale}
+      effectiveGridConfig={effectiveGridConfig}
+      showGrid={showGrid}
+      onColsInputChange={setColsInput}
+      onRowsInputChange={setRowsInput}
+      onTileWInputChange={setTileWInput}
+      onTileHInputChange={setTileHInput}
+      onExportScaleChange={setExportScale}
+      onUpdateEffectiveGrid={updateEffectiveGrid}
+      onShowGrid={setShowGrid}
+      onApplyMapResize={handleApplyMapResize}
+      onExportPng={handleExportPng}
+      onExportJson={handleExportJson}
+      withMaterializedTilemap={withMaterializedTilemap}
+      onCommitDocument={onCommitDocument}
+      onClose={showCloseButton ? () => setMobileLayersOpen(false) : undefined}
+    />
   )
 
   const shellStyle = !isMobileWorkspace
@@ -2418,334 +2055,7 @@ export function TilemapWorkspace({
 
       <div className="tile-ws-stage">
         {/* DESKTOP LEFT: Compact, Resizable, Collapsible Tileset Palette */}
-        {!isMobileWorkspace ? (
-          <>
-            <aside
-              className={`tile-ws-pane tile-ws-left bevel-panel ${paletteCollapsed ? 'is-collapsed' : ''}`}
-              data-testid="tm-ws-left"
-              style={{ width: `${paletteCollapsed ? 42 : paletteWidth}px` }}
-            >
-              {paletteCollapsed ? (
-                <div className="tile-ws-collapsed-rail">
-                  <button
-                    type="button"
-                    className="mini-button"
-                    data-testid="tm-ws-palette-collapse-btn"
-                    aria-expanded="false"
-                    aria-label={t('tmw.expandPalette')}
-                    title={t('tmw.expandPalette')}
-                    onClick={() => setPaletteCollapsed(false)}
-                  >
-                    <Icon name="right" />
-                  </button>
-                  {activeBrushCell ? (
-                    <button
-                      type="button"
-                      className="tile-ws-collapsed-swatch"
-                      title={activeTileDef?.name ?? t('tmw.paletteTitle')}
-                      aria-label={t('tmw.expandPalette')}
-                      onClick={() => setPaletteCollapsed(false)}
-                    >
-                      <TileThumbCanvas
-                        doc={displayDoc}
-                        tilesetId={activeBrushCell.tilesetId}
-                        tileId={activeBrushCell.tileId}
-                        flipX={activeBrushCell.flipX}
-                        flipY={activeBrushCell.flipY}
-                        rotation={activeBrushCell.rotation}
-                        size={28}
-                      />
-                    </button>
-                  ) : null}
-                  {resolvedTileset ? (
-                    <button
-                      type="button"
-                      className={`mini-button ${tilePropsOpen ? 'active' : ''}`}
-                      data-testid="tm-ws-edit-tile-btn"
-                      aria-pressed={tilePropsOpen}
-                      aria-label={t('tmw.editTileBtn')}
-                      title={t('tmw.editTileBtn')}
-                      disabled={selectedTileIds.length === 0}
-                      onClick={toggleTilePropsPopover}
-                    >
-                      <Icon name="edit" />
-                    </button>
-                  ) : null}
-                  <button
-                    type="button"
-                    className={`mini-button ${autotileOpen ? 'active' : ''}`}
-                    data-testid="tm-ws-open-autotile-btn"
-                    aria-pressed={autotileOpen}
-                    aria-label={t('tmw.autotileBtn')}
-                    title={t('tmw.autotileBtn')}
-                    onClick={toggleAutotileDrawer}
-                  >
-                    <Icon name="wand" />
-                  </button>
-                  <button
-                    type="button"
-                    className={`mini-button ${slicerOpen ? 'active' : ''}`}
-                    data-testid="tm-ws-open-slicer-btn"
-                    aria-pressed={slicerOpen}
-                    aria-label={t('tmw.sliceAndManage')}
-                    title={t('tmw.sliceAndManage')}
-                    onClick={toggleSlicerDrawer}
-                  >
-                    <Icon name="sliders" />
-                  </button>
-                </div>
-              ) : (
-                <>
-                  <div className="tile-ws-section">
-                    <div className="tile-ws-head">
-                      <span className="inspector-section-title tile-ws-head-title">
-                        {t('tmw.tab.palette')}
-                        {paletteDefs.length > 0 ? (
-                          <span className="tile-ws-meta tabular"> ({paletteDefs.length})</span>
-                        ) : null}
-                      </span>
-                      <div className="tile-ws-btn-row compact tile-ws-head-actions">
-                        <button
-                          type="button"
-                          className={`mini-button ${autotileOpen ? 'active' : ''}`}
-                          data-testid="tm-ws-open-autotile-btn"
-                          aria-pressed={autotileOpen}
-                          title={t('tmw.autotileBtn')}
-                          onClick={toggleAutotileDrawer}
-                        >
-                          <Icon name="wand" />
-                          <span>{t('tmw.autotileBtn')}</span>
-                        </button>
-                        <button
-                          type="button"
-                          className={`mini-button ${slicerOpen ? 'active' : ''}`}
-                          data-testid="tm-ws-open-slicer-btn"
-                          aria-pressed={slicerOpen}
-                          title={t('tmw.sliceAndManage')}
-                          onClick={toggleSlicerDrawer}
-                        >
-                          <Icon name="sliders" />
-                          <span>{t('tmw.sliceAndManage')}</span>
-                        </button>
-                        <button
-                          type="button"
-                          className="mini-button"
-                          data-testid="tm-ws-palette-collapse-btn"
-                          aria-expanded="true"
-                          aria-label={t('tmw.collapsePalette')}
-                          title={t('tmw.collapsePalette')}
-                          onClick={() => setPaletteCollapsed(true)}
-                        >
-                          <Icon name="left" />
-                        </button>
-                      </div>
-                    </div>
-
-                    {tilesets.length === 0 ? (
-                      renderEmptyPaletteCta()
-                    ) : (
-                      <>
-                        <select
-                          value={resolvedTileset?.id ?? ''}
-                          aria-label={t('tmw.tilesetSelectAria')}
-                          data-testid="tm-ws-tileset-select"
-                          onChange={(e) => handleSelectTilesetId(e.target.value)}
-                        >
-                          {tilesets.map((ts) => (
-                            <option key={ts.id} value={ts.id}>
-                              {ts.name} ({ts.tileWidth}×{ts.tileHeight})
-                            </option>
-                          ))}
-                        </select>
-
-                        <input
-                          type="search"
-                          value={searchQuery}
-                          placeholder={t('tsw.searchTilesPlaceholder')}
-                          data-testid="tm-ws-tile-search"
-                          onChange={(e) => setSearchQuery(e.target.value)}
-                        />
-                      </>
-                    )}
-                  </div>
-
-                  {resolvedTileset ? (
-                    <>
-                      <div className="tile-ws-section">
-                        <div className="tile-ws-transform-bar">
-                          <div className="tile-ws-transform-preview">
-                            {activeBrushCell ? (
-                              <TileThumbCanvas
-                                doc={displayDoc}
-                                tilesetId={activeBrushCell.tilesetId}
-                                tileId={activeBrushCell.tileId}
-                                flipX={activeBrushCell.flipX}
-                                flipY={activeBrushCell.flipY}
-                                rotation={activeBrushCell.rotation}
-                                size={32}
-                              />
-                            ) : null}
-                          </div>
-                          <div className="tile-ws-active-meta">
-                            <span className="tile-ws-active-name">
-                              {activeTileDef?.name ?? t('tmw.paletteTitle')}
-                            </span>
-                            <span className="tile-ws-meta tabular">
-                              {brushRotation}°{brushFlipX ? ' H' : ''}
-                              {brushFlipY ? ' V' : ''}
-                              {activeTileDef ? ` · ${activeTileDef.width}×${activeTileDef.height}` : ''}
-                            </span>
-                          </div>
-                          <button
-                            type="button"
-                            className={`mini-button ${tilePropsOpen ? 'active' : ''}`}
-                            data-testid="tm-ws-edit-tile-btn"
-                            aria-pressed={tilePropsOpen}
-                            disabled={selectedTileIds.length === 0}
-                            onClick={toggleTilePropsPopover}
-                          >
-                            <Icon name="edit" />
-                            <span>{t('tmw.editTileBtn')}</span>
-                          </button>
-                        </div>
-                        {renderTransformButtons()}
-                        {terrains.length > 0 || nineSlices.length > 0 ? (
-                          <div className="tile-ws-quick-strip" data-testid="tm-ws-terrain-strip">
-                            {terrains.map((tr) => (
-                              <button
-                                key={tr.id}
-                                type="button"
-                                className={`mini-button ${
-                                  activeTool === 'terrain' && resolvedTerrainId === tr.id
-                                    ? 'active'
-                                    : ''
-                                }`}
-                                data-testid={`tm-ws-quick-terrain-${tr.id}`}
-                                title={`${tr.name} (${tr.mode})`}
-                                onClick={() => {
-                                  setActiveTerrainId(tr.id)
-                                  setTerrainSubMode('paint')
-                                  setActiveTool('terrain')
-                                }}
-                              >
-                                <span
-                                  className="tile-ws-terrain-swatch"
-                                  style={{ backgroundColor: tr.color }}
-                                />
-                                <span>{tr.name}</span>
-                              </button>
-                            ))}
-                            {nineSlices.map((ns) => (
-                              <button
-                                key={ns.id}
-                                type="button"
-                                className={`mini-button ${
-                                  activeTool === 'rect' &&
-                                  rectMode === 'nineSlice' &&
-                                  resolvedNineSliceId === ns.id
-                                    ? 'active'
-                                    : ''
-                                }`}
-                                data-testid={`tm-ws-quick-ns-${ns.id}`}
-                                title={ns.name}
-                                onClick={() => {
-                                  setActiveNineSliceId(ns.id)
-                                  setRectMode('nineSlice')
-                                  setActiveTool('rect')
-                                }}
-                              >
-                                <Icon name="rect" />
-                                <span>{ns.name}</span>
-                              </button>
-                            ))}
-                          </div>
-                        ) : null}
-                      </div>
-
-                      <div
-                        className={`tile-ws-section tile-ws-source-section ${
-                          sourcePreviewOpen ? 'is-open' : 'is-collapsed'
-                        }`}
-                        data-testid="tm-ws-source-section"
-                      >
-                        <div className="tile-ws-head">
-                          <button
-                            type="button"
-                            className="mini-button tile-ws-source-toggle"
-                            data-testid="tm-ws-source-toggle"
-                            aria-expanded={sourcePreviewOpen}
-                            aria-label={
-                              sourcePreviewOpen
-                                ? t('tmw.sourceCollapseAria')
-                                : t('tmw.sourceExpandAria')
-                            }
-                            onClick={() => setSourcePreviewOpen((v) => !v)}
-                          >
-                            <Icon name={sourcePreviewOpen ? 'down' : 'right'} />
-                            <span className="inspector-section-title tile-ws-head-title">
-                              {t('tmw.sourcePreviewTitle')}
-                            </span>
-                            {decodedSource ? (
-                              <span className="tile-ws-meta tabular">
-                                {decodedSource.width}×{decodedSource.height}
-                              </span>
-                            ) : null}
-                          </button>
-                          {sourcePreviewOpen && decodedSource ? (
-                            <CanvasZoomBar
-                              zoom={paletteSourceViewport.zoom}
-                              testIdPrefix="tm-ws-source"
-                              onStep={(direction) =>
-                                paletteSourceViewport.applyZoomAt(
-                                  nextZoomStep(paletteSourceViewport.zoom, direction),
-                                )
-                              }
-                              onSetZoom={(next) => paletteSourceViewport.applyZoomAt(next)}
-                              onFit={paletteSourceViewport.fitToViewport}
-                            />
-                          ) : null}
-                        </div>
-
-                        {sourcePreviewOpen ? (
-                          <TilesetSourcePreviewCanvas
-                            viewport={paletteSourceViewport}
-                            decodedSource={decodedSource}
-                            tileset={resolvedTileset}
-                            displayDefs={paletteDefs}
-                            selectedTileIds={selectedTileIds}
-                            checkerLight={checkerLight}
-                            active={sourcePreviewActive}
-                            canvasTestId="tm-ws-source-canvas"
-                            viewportClassName="tile-ws-palette-source-viewport"
-                            emptyMessage={t('tsw.noSourcePreview')}
-                            onSelectTileId={(tileId, shiftKey) =>
-                              handleSelectTileFromPalette(tileId, shiftKey, 'sheet')
-                            }
-                          />
-                        ) : null}
-                      </div>
-
-                      <div className="tile-ws-section tile-ws-library-section">
-                        {renderTileGrid()}
-                      </div>
-                    </>
-                  ) : null}
-                </>
-              )}
-            </aside>
-
-            {!paletteCollapsed ? (
-              <div
-                className="tile-ws-resizer"
-                role="separator"
-                aria-orientation="vertical"
-                aria-label="Resize tileset palette"
-                data-testid="tm-ws-palette-resizer"
-                onPointerDown={handleResizerPointerDown}
-              />
-            ) : null}
-          </>
-        ) : null}
+        {!isMobileWorkspace ? palettePanel : null}
 
         {/* PRIMARY: Map Canvas & Compact Tool Strip (Always visible on desktop & mobile) */}
         <main className="tile-ws-pane tile-ws-center bevel-panel" data-testid="tm-ws-center">
@@ -3112,205 +2422,13 @@ export function TilemapWorkspace({
         {/* DESKTOP RIGHT: Collapsible Layers & Map Setup Inspector */}
         {!isMobileWorkspace && desktopLayersOpen ? (
           <aside className="tile-ws-pane tile-ws-right bevel-panel" data-testid="tm-ws-right">
-            {renderLayersAndMapContent(false)}
+            {renderLayersPanel(false)}
           </aside>
         ) : null}
       </div>
 
       {/* MOBILE BOTTOM SHEET: Persistent Collapsible Tile Palette */}
-      {isMobileWorkspace ? (
-        <section
-          className={`tile-ws-mobile-sheet bevel-panel ${mobileSheetOpen ? 'is-open' : 'is-collapsed'}`}
-          data-testid="tm-ws-mobile-sheet"
-          aria-label={t('tmw.paletteTitle')}
-        >
-          <div className="tile-ws-mobile-sheet-bar">
-            <button
-              type="button"
-              className="mini-button tile-ws-sheet-toggle"
-              data-testid="tm-ws-sheet-toggle"
-              aria-expanded={mobileSheetOpen}
-              onClick={() => setMobileSheetOpen((v) => !v)}
-            >
-              {activeBrushCell ? (
-                <TileThumbCanvas
-                  doc={displayDoc}
-                  tilesetId={activeBrushCell.tilesetId}
-                  tileId={activeBrushCell.tileId}
-                  flipX={activeBrushCell.flipX}
-                  flipY={activeBrushCell.flipY}
-                  rotation={activeBrushCell.rotation}
-                  size={24}
-                />
-              ) : (
-                <Icon name="tiles" />
-              )}
-              <span className="tile-ws-mobile-sheet-title">
-                {t('tmw.tab.palette')} ({paletteDefs.length})
-              </span>
-              <Icon name={mobileSheetOpen ? 'down' : 'up'} />
-            </button>
-
-            <div className="tile-ws-btn-row compact">
-              {resolvedTileset ? (
-                <>
-                  <button
-                    type="button"
-                    className={`mini-button ${brushRotation !== 0 ? 'active' : ''}`}
-                    data-testid="tm-ws-mobile-rotate"
-                    aria-label={t('tmw.rotate90')}
-                    onClick={() => applyBrushTransformOp('rotate-cw')}
-                  >
-                    <Icon name="rotate-cw" />
-                  </button>
-                  <button
-                    type="button"
-                    className={`mini-button ${tilePropsOpen ? 'active' : ''}`}
-                    data-testid="tm-ws-edit-tile-btn"
-                    aria-pressed={tilePropsOpen}
-                    aria-label={t('tmw.editTileBtn')}
-                    disabled={selectedTileIds.length === 0}
-                    onClick={toggleTilePropsPopover}
-                  >
-                    <Icon name="edit" />
-                  </button>
-                </>
-              ) : null}
-              <button
-                type="button"
-                className={`mini-button ${autotileOpen ? 'active' : ''}`}
-                data-testid="tm-ws-open-autotile-btn"
-                aria-pressed={autotileOpen}
-                aria-label={t('tmw.autotileBtn')}
-                onClick={toggleAutotileDrawer}
-              >
-                <Icon name="wand" />
-              </button>
-              <button
-                type="button"
-                className={`mini-button ${slicerOpen ? 'active' : ''}`}
-                data-testid="tm-ws-open-slicer-btn"
-                aria-pressed={slicerOpen}
-                aria-label={t('tmw.sliceAndManage')}
-                onClick={toggleSlicerDrawer}
-              >
-                <Icon name="sliders" />
-              </button>
-            </div>
-          </div>
-
-          {mobileSheetOpen ? (
-            <div className="tile-ws-mobile-sheet-body">
-              {tilesets.length === 0 ? (
-                renderEmptyPaletteCta()
-              ) : (
-                <>
-                  <div className="tile-ws-mobile-sheet-controls">
-                    <div
-                      className="tile-ws-mobile-subtabs"
-                      role="tablist"
-                      aria-label={t('tmw.paletteTitle')}
-                    >
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={mobilePaletteView === 'tiles'}
-                        className={`mini-button ${mobilePaletteView === 'tiles' ? 'active' : ''}`}
-                        data-testid="tm-ws-mobile-subtab-tiles"
-                        onClick={() => setMobilePaletteView('tiles')}
-                      >
-                        <Icon name="tiles" />
-                        <span>
-                          {t('tmw.mobilePaletteTilesTab')} ({paletteDefs.length})
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={mobilePaletteView === 'sheet'}
-                        className={`mini-button ${mobilePaletteView === 'sheet' ? 'active' : ''}`}
-                        data-testid="tm-ws-mobile-subtab-sheet"
-                        onClick={() => setMobilePaletteView('sheet')}
-                      >
-                        <Icon name="image" />
-                        <span>{t('tmw.mobilePaletteSheetTab')}</span>
-                      </button>
-                    </div>
-                    <select
-                      value={resolvedTileset?.id ?? ''}
-                      aria-label={t('tmw.tilesetSelectAria')}
-                      data-testid="tm-ws-tileset-select"
-                      onChange={(e) => handleSelectTilesetId(e.target.value)}
-                    >
-                      {tilesets.map((ts) => (
-                        <option key={ts.id} value={ts.id}>
-                          {ts.name} ({ts.tileWidth}×{ts.tileHeight})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  {mobilePaletteView === 'tiles' ? (
-                    <>
-                      <div className="tile-ws-mobile-filter-row">
-                        <input
-                          type="search"
-                          value={searchQuery}
-                          placeholder={t('tsw.searchTilesPlaceholder')}
-                          data-testid="tm-ws-tile-search"
-                          onChange={(e) => setSearchQuery(e.target.value)}
-                        />
-                        {renderTransformButtons()}
-                      </div>
-                      {renderTileGrid()}
-                    </>
-                  ) : (
-                    <div className="tile-ws-mobile-source-wrap">
-                      <div className="tile-ws-mobile-source-bar">
-                        {decodedSource ? (
-                          <span className="tile-ws-meta tabular">
-                            {decodedSource.width}×{decodedSource.height}px
-                          </span>
-                        ) : (
-                          <span className="tile-ws-meta">{t('tmw.sourcePreviewTitle')}</span>
-                        )}
-                        {decodedSource ? (
-                          <CanvasZoomBar
-                            zoom={paletteSourceViewport.zoom}
-                            testIdPrefix="tm-ws-source"
-                            onStep={(direction) =>
-                              paletteSourceViewport.applyZoomAt(
-                                nextZoomStep(paletteSourceViewport.zoom, direction),
-                              )
-                            }
-                            onSetZoom={(next) => paletteSourceViewport.applyZoomAt(next)}
-                            onFit={paletteSourceViewport.fitToViewport}
-                          />
-                        ) : null}
-                      </div>
-                      <TilesetSourcePreviewCanvas
-                        viewport={paletteSourceViewport}
-                        decodedSource={decodedSource}
-                        tileset={resolvedTileset}
-                        displayDefs={paletteDefs}
-                        selectedTileIds={selectedTileIds}
-                        checkerLight={checkerLight}
-                        active={sourcePreviewActive}
-                        canvasTestId="tm-ws-source-canvas"
-                        viewportClassName="tile-ws-mobile-source-viewport"
-                        emptyMessage={t('tsw.noSourcePreview')}
-                        onSelectTileId={(tileId, shiftKey) =>
-                          handleSelectTileFromPalette(tileId, shiftKey, 'sheet')
-                        }
-                      />
-                    </div>
-                  )}
-                </>
-              )}
-            </div>
-          ) : null}
-        </section>
-      ) : null}
+      {isMobileWorkspace ? palettePanel : null}
 
       {/* MOBILE LAYERS & MAP DRAWER */}
       {isMobileWorkspace && mobileLayersOpen ? (
@@ -3324,7 +2442,7 @@ export function TilemapWorkspace({
             data-testid="tm-ws-right"
             onClick={(e) => e.stopPropagation()}
           >
-            {renderLayersAndMapContent(true)}
+            {renderLayersPanel(true)}
           </aside>
         </div>
       ) : null}

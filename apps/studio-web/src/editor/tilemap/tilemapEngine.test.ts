@@ -1116,5 +1116,243 @@ describe('tilemapEngine & source-referenced tileset pipeline', () => {
     // Corner (0,0) of lasso bbox is outside diamond polygon
     expect(lassoMask[0]).toBe(0)
   })
+
+  it('supports multi-source bindings, tile alternatives with transpose/modulate, cellSpan/renderingOrigin, stacked overlays, Y-sort, and zIndex', async () => {
+    const {
+      addAlternativeToTileInTileset,
+      addTilesetSourceToTileset,
+    } = await import('./tilemapEngine')
+    const {
+      migrateTileSystemDocument,
+      pushOverlayToTilemapCell,
+      updateTilemapLayerInDocument,
+    } = await import('@pxlb/document')
+
+    let doc = createDocument({ width: 32, height: 32, colorMode: 'rgba8' })
+    const sheetA = new Uint8ClampedArray(16 * 16 * 4)
+    // Top-left (0,0) white, rest solid opaque red (200, 40, 40)
+    for (let y = 0; y < 16; y += 1) {
+      for (let x = 0; x < 16; x += 1) {
+        const off = (y * 16 + x) * 4
+        if (x === 0 && y === 0) {
+          sheetA[off] = 255
+          sheetA[off + 1] = 255
+          sheetA[off + 2] = 255
+        } else {
+          sheetA[off] = 200
+          sheetA[off + 1] = 40
+          sheetA[off + 2] = 40
+        }
+        sheetA[off + 3] = 255
+      }
+    }
+    const created = createTilesetFromRgbaSource(doc, {
+      name: 'MultiAtlas',
+      sourceName: 'sheetA.png',
+      rgba: sheetA,
+      width: 16,
+      height: 16,
+      slicing: { tileWidth: 16, tileHeight: 16, skipEmpty: false },
+    })
+    doc = created.document
+    const tsId = created.tileset.id
+    const tileAId = created.tileset.definitions![0]!.id
+
+    // Add second spritesheet source to the SAME tileset & bind a 16x16 blue tile (0, 200, 240)
+    const sheetB = new Uint8ClampedArray(16 * 16 * 4)
+    for (let y = 0; y < 16; y += 1) {
+      for (let x = 0; x < 16; x += 1) {
+        // Leave center 8x8 opaque blue, outer border transparent
+        if (x >= 4 && x < 12 && y >= 4 && y < 12) {
+          const off = (y * 16 + x) * 4
+          sheetB[off] = 0
+          sheetB[off + 1] = 200
+          sheetB[off + 2] = 240
+          sheetB[off + 3] = 255
+        }
+      }
+    }
+    const addedSrc = addTilesetSourceToTileset(doc, tsId, {
+      sourceName: 'sheetB.png',
+      rgba: sheetB,
+      width: 16,
+      height: 16,
+    })
+    doc = addedSrc.document
+    expect(addedSrc.binding).not.toBeNull()
+    const addedTileB = addManualTileDefinitionInDocument(
+      doc,
+      tsId,
+      { x: 0, y: 0, width: 16, height: 16 },
+      { name: 'BlueGem', sourceId: addedSrc.binding!.id, trimToContent: false },
+    )
+    doc = addedTileB.document
+    const tileBId = addedTileB.tileId!
+
+    // Add an alternative to tileA with transpose + modulate + cellSpan + renderingOrigin
+    doc = updateTileDefinitionInTileset(doc, tsId, tileAId, {
+      cellSpan: { cols: 2, rows: 1 },
+      renderingOrigin: { x: 2, y: 0 },
+    })
+    const altRes = addAlternativeToTileInTileset(doc, tsId, tileAId, {
+      name: 'TintedTranspose',
+      transpose: true,
+      modulate: '#80ff80',
+      probability: 2,
+    })
+    doc = altRes.document
+    expect(altRes.alternativeId).toBeTruthy()
+
+    // Test direct resolveTileRgba with transpose & alternativeId modulate
+    const altPixels = resolveTileRgba(doc, tsId, tileAId, false, false, 0, false, altRes.alternativeId!)
+    // At (1, 0), source was modulated by (0.5, 1, 0.5) => (200 * 128 / 255 ≈ 100, 40, 20)
+    const p1Off = 1 * 4
+    expect(altPixels.pixels[p1Off]!).toBeLessThan(110)
+    expect(altPixels.pixels[p1Off]!).toBeGreaterThan(90)
+
+    // Test overlay stacking on single cell: base tileA + overlay tileB (transparent outer + blue center)
+    const tm = createEmptyTilemapData({
+      columns: 4,
+      rows: 3,
+      tileWidth: 16,
+      tileHeight: 16,
+      activeTilesetId: tsId,
+      layerName: 'Upper',
+    })
+    doc = setDocumentTilemap(doc, tm)
+    const upperLayerId = tm.activeLayerId
+    const lowerLayerRes = addTilemapLayerInDocument(doc, {
+      name: 'OverlayLowArray',
+      activate: false,
+      zIndex: 10,
+    })
+    doc = lowerLayerRes.document
+
+    const baseCell: TilemapCell = {
+      tilesetId: tsId,
+      tileId: tileAId,
+      flipX: false,
+      flipY: false,
+      rotation: 0,
+    }
+    const stacked = pushOverlayToTilemapCell(baseCell, {
+      tilesetId: tsId,
+      tileId: tileBId,
+      flipX: false,
+      flipY: false,
+      rotation: 0,
+    })
+    doc = applyTilemapCellEditsInDocument(doc, upperLayerId, [{ col: 0, row: 0, cell: stacked }])
+
+    // Because lowerLayer has zIndex=10 > upperLayer zIndex=0, putting tileB at (1,0) on lowerLayer must draw ON TOP even though lowerLayer is later/higher or vice versa: test zIndex reordering directly!
+    doc = applyTilemapCellEditsInDocument(doc, upperLayerId, [{ col: 2, row: 0, cell: baseCell }])
+    doc = applyTilemapCellEditsInDocument(doc, lowerLayerRes.layerId, [
+      { col: 2, row: 0, cell: { tilesetId: tsId, tileId: tileBId, flipX: false, flipY: false, rotation: 0 } },
+    ])
+    doc = updateTilemapLayerInDocument(doc, upperLayerId, { zIndex: 20, ySortEnabled: true })
+
+    const comp = renderTilemapCompositeRgba(doc)
+    // At (0, 0) stacked cell: outer pixel (x=2+1, y=1) uses renderingOrigin (+2) -> shows red base, while center (8,8) shows blue overlay
+    const outerOff = (1 * comp.width + 3) * 4
+    expect(comp.pixels[outerOff]).toBe(200)
+    const innerOff = (8 * comp.width + 10) * 4 // shifted by renderingOrigin x=2 -> 8+2=10? Note overlay tileB has no renderingOrigin so center at x=8
+    expect(comp.pixels[(8 * comp.width + 8) * 4 + 2]).toBe(240)
+    // At (2, 0), upperLayer has zIndex=20 > 10 so solid red tileA wins over tileB!
+    const zWinOff = (8 * comp.width + (2 * 16 + 8)) * 4
+    expect(comp.pixels[zWinOff]).toBe(200)
+
+    // Y-sort draw order test: make a 16x24 red tile at row 0 (top-left anchor extends down into row 1!)
+    // When ySortOrigin=40, effective Y of row 0 = 0 + 40 = 40 > row 1 (16 + 0 = 16), so row 0 red draws ON TOP of row 1 blue!
+    const tallRed = new Uint8ClampedArray(16 * 24 * 4)
+    for (let i = 0; i < tallRed.length; i += 4) {
+      tallRed[i] = 210
+      tallRed[i + 1] = 30
+      tallRed[i + 2] = 30
+      tallRed[i + 3] = 255
+    }
+    const tallSrc = addTilesetSourceToTileset(doc, tsId, {
+      sourceName: 'tall.png',
+      rgba: tallRed,
+      width: 16,
+      height: 24,
+    })
+    doc = tallSrc.document
+    const tallTile = addManualTileDefinitionInDocument(
+      doc,
+      tsId,
+      { x: 0, y: 0, width: 16, height: 24 },
+      { name: 'TallRed', sourceId: tallSrc.binding!.id, trimToContent: false },
+    )
+    doc = tallTile.document
+    doc = updateTileDefinitionInTileset(doc, tsId, tallTile.tileId!, {
+      anchor: 'top-left',
+      ySortOrigin: 40,
+    })
+    doc = updateTileDefinitionInTileset(doc, tsId, tileBId, {
+      width: 16,
+      height: 16,
+      anchor: 'top-left',
+      ySortOrigin: 0,
+    })
+    doc = applyTilemapCellEditsInDocument(doc, upperLayerId, [
+      { col: 3, row: 1, cell: { tilesetId: tsId, tileId: tileBId, flipX: false, flipY: false, rotation: 0 } },
+      { col: 3, row: 0, cell: { tilesetId: tsId, tileId: tallTile.tileId!, flipX: false, flipY: false, rotation: 0 } },
+    ])
+    // Pixel (3*16 + 8, 1*16 + 6) is inside row 1's overlapping region; with ySortOrigin=40, tallRed draws ON TOP of tileBId!
+    const ySortComp = renderTilemapCompositeRgba(doc)
+    const ySortOff = (22 * ySortComp.width + 56) * 4
+    expect(ySortComp.pixels[ySortOff]).toBe(210)
+    expect(ySortComp.pixels[ySortOff + 2]).toBe(30)
+
+    // Migration test: legacy tileset with sourceAssetId + legacy terrains + legacy terrainMask="Grass:N,E"
+    const legacyDoc = migrateTileSystemDocument({
+      ...createDocument({ width: 16, height: 16 }),
+      tilesetSources: {
+        src_legacy: {
+          id: 'src_legacy',
+          name: 'legacy.png',
+          width: 16,
+          height: 16,
+          contentHash: 'h',
+          pngBase64: doc.tilesetSources![created.source.id]!.pngBase64,
+          createdAt: '2026-01-01T00:00:00.000Z',
+        },
+      },
+      tilesets: {
+        ts_legacy: {
+          id: 'ts_legacy',
+          name: 'Legacy',
+          tileWidth: 16,
+          tileHeight: 16,
+          tiles: [],
+          sourceAssetId: 'src_legacy',
+          definitions: [
+            {
+              id: 'tile_legacy_0',
+              name: 'Tile 0',
+              x: 0,
+              y: 0,
+              width: 16,
+              height: 16,
+              terrainMask: 'Grass:N,E',
+            },
+          ],
+        },
+      },
+    })
+    const migratedTs = legacyDoc.tilesets!.ts_legacy!
+    expect(migratedTs.sources).toHaveLength(1)
+    expect(migratedTs.terrainSets).toHaveLength(1)
+    expect(migratedTs.terrainSets![0]!.terrains[0]!.name).toBe('Grass')
+    expect(migratedTs.definitions![0]!.terrainRule?.terrainId).toBe(
+      migratedTs.terrainSets![0]!.terrains[0]!.id,
+    )
+    expect(migratedTs.definitions![0]!.terrainRule?.peering[0]).toBeTruthy()
+    expect(migratedTs.definitions![0]!.terrainRule?.peering[2]).toBeTruthy()
+    expect(migratedTs.definitions![0]!.terrainRule?.peering[4]).toBeNull()
+    // Idempotency
+    expect(migrateTileSystemDocument(legacyDoc)).toBe(legacyDoc)
+  })
 })
+
 

@@ -5,6 +5,7 @@ import {
   createEmptyPixelBuffer,
   createIdFactory,
   createPixelBufferFromBytes,
+  migrateTileSystemDocument,
   normalizeArtworkStats,
   normalizeDocumentEffects,
   type ArtworkStats,
@@ -1344,20 +1345,24 @@ export function encodePxBinary(doc: ProjectDocument): Uint8Array {
     .filter(
       (ts) =>
         ts.sourceAssetId !== undefined ||
+        ts.sources !== undefined ||
         ts.slicingMode !== undefined ||
         ts.slicing !== undefined ||
         ts.definitions !== undefined ||
         ts.terrains !== undefined ||
+        ts.terrainSets !== undefined ||
         ts.nineSlices !== undefined ||
         ts.transparentColor !== undefined,
     )
     .map((ts) => ({
       id: ts.id,
       ...(ts.sourceAssetId !== undefined ? { sourceAssetId: ts.sourceAssetId } : {}),
+      ...(ts.sources !== undefined ? { sources: ts.sources } : {}),
       ...(ts.slicingMode !== undefined ? { slicingMode: ts.slicingMode } : {}),
       ...(ts.slicing !== undefined ? { slicing: ts.slicing } : {}),
       ...(ts.definitions !== undefined ? { definitions: ts.definitions } : {}),
       ...(ts.terrains !== undefined ? { terrains: ts.terrains } : {}),
+      ...(ts.terrainSets !== undefined ? { terrainSets: ts.terrainSets } : {}),
       ...(ts.nineSlices !== undefined ? { nineSlices: ts.nineSlices } : {}),
       ...(ts.transparentColor !== undefined ? { transparentColor: ts.transparentColor } : {}),
     }))
@@ -1859,10 +1864,12 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
     | Array<{
         id: Id
         sourceAssetId?: Id
+        sources?: TilesetAsset['sources']
         slicingMode?: TilesetSlicingMode
         slicing?: TilesetSlicingRule
         definitions?: readonly TilesetTileDefinition[]
         terrains?: TilesetAsset['terrains']
+        terrainSets?: TilesetAsset['terrainSets']
         nineSlices?: TilesetAsset['nineSlices']
         transparentColor?: string | null
       }>
@@ -2040,10 +2047,12 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
                 tilesetMeta?: Array<{
                   id: Id
                   sourceAssetId?: Id
+                  sources?: TilesetAsset['sources']
                   slicingMode?: TilesetSlicingMode
                   slicing?: TilesetSlicingRule
                   definitions?: readonly TilesetTileDefinition[]
                   terrains?: TilesetAsset['terrains']
+                  terrainSets?: TilesetAsset['terrainSets']
                   nineSlices?: TilesetAsset['nineSlices']
                   transparentColor?: string | null
                 }>
@@ -2363,10 +2372,12 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
       tilesets[meta.id] = {
         ...existing,
         ...(meta.sourceAssetId !== undefined ? { sourceAssetId: meta.sourceAssetId } : {}),
+        ...(meta.sources !== undefined ? { sources: meta.sources } : {}),
         ...(meta.slicingMode !== undefined ? { slicingMode: meta.slicingMode } : {}),
         ...(meta.slicing !== undefined ? { slicing: meta.slicing } : {}),
         ...(meta.definitions !== undefined ? { definitions: meta.definitions } : {}),
         ...(meta.terrains !== undefined ? { terrains: meta.terrains } : {}),
+        ...(meta.terrainSets !== undefined ? { terrainSets: meta.terrainSets } : {}),
         ...(meta.nineSlices !== undefined ? { nineSlices: meta.nineSlices } : {}),
         ...(meta.transparentColor !== undefined ? { transparentColor: meta.transparentColor } : {}),
       }
@@ -2427,6 +2438,7 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
     ...(parsedVolumetric !== undefined ? { volumetric: parsedVolumetric } : {}),
     ...(parsedTilemap !== undefined ? { tilemap: parsedTilemap } : {}),
   }
-  assertValidDocument(doc)
-  return doc
+  const migratedDoc = migrateTileSystemDocument(doc)
+  assertValidDocument(migratedDoc)
+  return migratedDoc
 }

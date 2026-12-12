@@ -1,6 +1,7 @@
 import {
   assertValidDocument,
   createPixelBufferFromBytes,
+  migrateTileSystemDocument,
   normalizeArtworkStats,
   normalizeDocumentEffects,
   normalizeGridConfig,
@@ -152,7 +153,7 @@ export function deserializeDocument(json: string): ProjectDocument | null {
     if (parsed.volumetric !== undefined && volumetric === null) {
       return null
     }
-    const document = {
+    const document = migrateTileSystemDocument({
       ...parsed,
       cels,
       ...(parsed.stats !== undefined ? { stats: normalizeArtworkStats(parsed.stats) } : {}),
@@ -162,7 +163,7 @@ export function deserializeDocument(json: string): ProjectDocument | null {
         : {}),
       ...(volumetric !== undefined && volumetric !== null ? { volumetric } : {}),
       ...(parsed.grid !== undefined ? { grid: normalizeGridConfig(parsed.grid) } : {}),
-    }
+    })
     assertValidDocument(document)
     return document
   } catch {

@@ -9,7 +9,9 @@ import type {
   TilesetSlicingMode,
   TilesetSlicingRule,
   TilesetSourceAsset,
+  TilesetSourceBinding,
   TilesetTerrainSet,
+  TilesetTerrainSetGroup,
   TilesetTileDefinition,
 } from './tilemap'
 
@@ -144,9 +146,11 @@ export interface TilesetAsset {
   readonly layoutSlots?: readonly (number | null)[]
   readonly gridColor?: string
   readonly sourceAssetId?: Id
+  readonly sources?: readonly TilesetSourceBinding[]
   readonly slicingMode?: TilesetSlicingMode
   readonly slicing?: TilesetSlicingRule
   readonly definitions?: readonly TilesetTileDefinition[]
+  readonly terrainSets?: readonly TilesetTerrainSetGroup[]
   readonly terrains?: readonly TilesetTerrainSet[]
   readonly nineSlices?: readonly TilesetNineSliceTemplate[]
   readonly transparentColor?: string | null

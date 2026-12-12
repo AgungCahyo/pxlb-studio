@@ -9,6 +9,8 @@ export interface TileThumbCanvasProps {
   readonly flipX?: boolean
   readonly flipY?: boolean
   readonly rotation?: TileRotation
+  readonly transpose?: boolean
+  readonly alternativeId?: Id
   readonly size?: number
   readonly className?: string
 }
@@ -20,6 +22,8 @@ export function TileThumbCanvas({
   flipX = false,
   flipY = false,
   rotation = 0,
+  transpose = false,
+  alternativeId,
   size = 36,
   className,
 }: TileThumbCanvasProps) {
@@ -30,7 +34,16 @@ export function TileThumbCanvas({
     if (!canvas) return
     const ctx = canvas.getContext('2d')
     if (!ctx) return
-    const resolved = resolveTileCanvas(doc, tilesetId, tileId, flipX, flipY, rotation)
+    const resolved = resolveTileCanvas(
+      doc,
+      tilesetId,
+      tileId,
+      flipX,
+      flipY,
+      rotation,
+      transpose,
+      alternativeId,
+    )
     const sourceCanvas = resolved?.canvas ?? null
     ctx.clearRect(0, 0, canvas.width, canvas.height)
     if (!sourceCanvas) return
@@ -42,7 +55,7 @@ export function TileThumbCanvas({
     const dx = Math.floor((canvas.width - drawW) / 2)
     const dy = Math.floor((canvas.height - drawH) / 2)
     ctx.drawImage(sourceCanvas, 0, 0, sourceCanvas.width, sourceCanvas.height, dx, dy, drawW, drawH)
-  }, [doc, tilesetId, tileId, flipX, flipY, rotation, size])
+  }, [doc, tilesetId, tileId, flipX, flipY, rotation, transpose, alternativeId, size])
 
   return (
     <canvas

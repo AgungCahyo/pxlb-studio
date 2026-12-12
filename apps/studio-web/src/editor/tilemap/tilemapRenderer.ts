@@ -2,11 +2,14 @@ import {
   DEFAULT_GRID_CONFIG,
   getDefaultTileAnchor,
   getTilemapCellFromLayer,
+  getTilemapCellStack,
   normalizeGridConfig,
+  resolveTileEffectiveData,
   resolveTilePlacementOffset,
   type GridConfig,
   type ProjectDocument,
   type TilemapCell,
+  type TilemapCellOverlay,
   type TilemapCellPlacement,
   type TilemapProjectData,
 } from '@pxlb/document'
@@ -75,6 +78,20 @@ function getMapCheckerPattern(
   return ctx.createPattern(cachedCheckerCanvas, 'repeat')
 }
 
+interface ViewportDrawItem {
+  readonly col: number
+  readonly row: number
+  readonly stackOrder: number
+  readonly zIndex: number
+  readonly ySortKey: number
+  readonly canvas: HTMLCanvasElement
+  readonly dx: number
+  readonly dy: number
+  readonly drawW: number
+  readonly drawH: number
+  readonly isManualBase: boolean
+}
+
 export function drawTilemapViewport(
   canvas: HTMLCanvasElement,
   cssWidth: number,
@@ -101,8 +118,8 @@ export function drawTilemapViewport(
   const cellH = tilemap.tileHeight * zoom
   const mapW = tilemap.columns * cellW
   const mapH = tilemap.rows * cellH
+  const snapPx = Number.isInteger(zoom)
 
-  // Map checkerboard surface
   const checkerSize = Math.max(6, Math.min(16, Math.round(Math.min(cellW, cellH) / 2)))
   const pattern = getMapCheckerPattern(ctx, checkerSize, options.checkerLight)
   if (pattern) {
@@ -116,7 +133,6 @@ export function drawTilemapViewport(
     ctx.fillRect(panX, panY, mapW, mapH)
   }
 
-  // Viewport culling: only visit visible columns and rows (expanded by oversized-tile overhang)
   const minCol = Math.max(0, Math.floor(-panX / cellW) - 1)
   const maxCol = Math.min(tilemap.columns - 1, Math.ceil((safeW - panX) / cellW) + 1)
   const minRow = Math.max(0, Math.floor(-panY / cellH) - 1)
@@ -145,13 +161,14 @@ export function drawTilemapViewport(
 
   const resolveDrawGeometry = (
     stampCanvas: HTMLCanvasElement,
-    cell: TilemapCell,
+    cell: TilemapCellOverlay,
     effectiveTileId: string,
     col: number,
     row: number,
   ) => {
     const tileset = doc.tilesets?.[cell.tilesetId]
     const def = tileset ? findTileDefinitionInTileset(tileset, effectiveTileId) : null
+    const effData = def ? resolveTileEffectiveData(def, cell.alternativeId) : null
     const { offsetX, offsetY } = resolveTilePlacementOffset(
       stampCanvas.width,
       stampCanvas.height,
@@ -159,48 +176,97 @@ export function drawTilemapViewport(
       tilemap.tileHeight,
       def?.anchor ?? getDefaultTileAnchor(tileset?.slicingMode),
     )
+    const origin = effData?.renderingOrigin ?? { x: 0, y: 0 }
     const drawW = stampCanvas.width * zoom
     const drawH = stampCanvas.height * zoom
-    const dx = panX + col * cellW + offsetX * zoom
-    const dy = panY + row * cellH + offsetY * zoom
-    return { dx, dy, drawW, drawH }
+    const rawX = panX + col * cellW + (offsetX + origin.x) * zoom
+    const rawY = panY + row * cellH + (offsetY + origin.y) * zoom
+    const dx = snapPx ? Math.round(rawX) : rawX
+    const dy = snapPx ? Math.round(rawY) : rawY
+    return {
+      dx,
+      dy,
+      drawW,
+      drawH,
+      zIndex: (cell.zIndex ?? 0) + (effData?.zIndex ?? 0),
+      ySortKey: row * tilemap.tileHeight + (effData?.ySortOrigin ?? 0),
+    }
   }
 
+  const orderedLayers = tilemap.layers
+    .map((layer, index) => ({ layer, index }))
+    .filter(({ layer }) => layer.visible && layer.opacity > 0)
+    .sort((a, b) => (a.layer.zIndex ?? 0) - (b.layer.zIndex ?? 0) || a.index - b.index)
+
   if (renderMaxCol >= renderMinCol && renderMaxRow >= renderMinRow) {
-    for (const layer of tilemap.layers) {
-      if (!layer.visible || layer.opacity <= 0) continue
+    for (const { layer } of orderedLayers) {
       ctx.save()
       ctx.globalAlpha = Math.max(0, Math.min(1, layer.opacity / 100))
       ctx.imageSmoothingEnabled = false
+
+      const items: ViewportDrawItem[] = []
+      let needsSort = layer.ySortEnabled === true
+
       for (let row = renderMinRow; row <= renderMaxRow; row += 1) {
-        const cellY = panY + row * cellH
         for (let col = renderMinCol; col <= renderMaxCol; col += 1) {
           const cell = getTilemapCellFromLayer(layer, col, row, tilemap.chunkSize)
           if (!cell) continue
-          const effectiveTileId =
-            options.animationTimeMs !== undefined
-              ? resolveAnimatedTileId(doc.tilesets?.[cell.tilesetId], cell.tileId, options.animationTimeMs)
-              : cell.tileId
-          const stamp = resolveTileCanvas(
-            doc,
-            cell.tilesetId,
-            effectiveTileId,
-            cell.flipX,
-            cell.flipY,
-            cell.rotation,
-          )
-          if (!stamp) continue
-          const geom = resolveDrawGeometry(stamp.canvas, cell, effectiveTileId, col, row)
-          ctx.drawImage(stamp.canvas, geom.dx, geom.dy, geom.drawW, geom.drawH)
-          if (
-            options.highlightManualOverrides &&
-            layer.id === tilemap.activeLayerId &&
-            cell.manualOverride
-          ) {
-            const cellX = panX + col * cellW
-            ctx.fillStyle = '#f59e0b'
-            ctx.fillRect(cellX + cellW - 5, cellY + 1, 4, 4)
+          const stack = getTilemapCellStack(cell)
+          for (let stackOrder = 0; stackOrder < stack.length; stackOrder += 1) {
+            const overlay = stack[stackOrder]!
+            const effectiveTileId =
+              options.animationTimeMs !== undefined
+                ? resolveAnimatedTileId(doc.tilesets?.[overlay.tilesetId], overlay.tileId, options.animationTimeMs)
+                : overlay.tileId
+            const stamp = resolveTileCanvas(
+              doc,
+              overlay.tilesetId,
+              effectiveTileId,
+              overlay.flipX,
+              overlay.flipY,
+              overlay.rotation,
+              Boolean(overlay.transpose),
+              overlay.alternativeId,
+            )
+            if (!stamp) continue
+            const geom = resolveDrawGeometry(stamp.canvas, overlay, effectiveTileId, col, row)
+            if (geom.zIndex !== 0) needsSort = true
+            items.push({
+              col,
+              row,
+              stackOrder,
+              zIndex: geom.zIndex,
+              ySortKey: geom.ySortKey,
+              canvas: stamp.canvas,
+              dx: geom.dx,
+              dy: geom.dy,
+              drawW: geom.drawW,
+              drawH: geom.drawH,
+              isManualBase: stackOrder === 0 && Boolean(cell.manualOverride),
+            })
           }
+        }
+      }
+
+      if (needsSort) {
+        items.sort((a, b) => {
+          if (a.zIndex !== b.zIndex) return a.zIndex - b.zIndex
+          if (layer.ySortEnabled && a.ySortKey !== b.ySortKey) return a.ySortKey - b.ySortKey
+          if (a.row !== b.row) return a.row - b.row
+          if (a.col !== b.col) return a.col - b.col
+          return a.stackOrder - b.stackOrder
+        })
+      }
+
+      const showManualBadges =
+        Boolean(options.highlightManualOverrides) && layer.id === tilemap.activeLayerId
+      for (const item of items) {
+        ctx.drawImage(item.canvas, item.dx, item.dy, item.drawW, item.drawH)
+        if (showManualBadges && item.isManualBase) {
+          const cellX = panX + item.col * cellW
+          const cellY = panY + item.row * cellH
+          ctx.fillStyle = '#f59e0b'
+          ctx.fillRect(cellX + cellW - 5, cellY + 1, 4, 4)
         }
       }
       ctx.restore()
@@ -223,18 +289,23 @@ export function drawTilemapViewport(
         ctx.strokeRect(px + 0.5, py + 0.5, Math.max(1, cellW - 1), Math.max(1, cellH - 1))
         continue
       }
-      const stamp = resolveTileCanvas(
-        doc,
-        p.cell.tilesetId,
-        p.cell.tileId,
-        p.cell.flipX,
-        p.cell.flipY,
-        p.cell.rotation,
-      )
-      if (!stamp) continue
-      const geom = resolveDrawGeometry(stamp.canvas, p.cell, p.cell.tileId, p.col, p.row)
-      ctx.globalAlpha = 0.72
-      ctx.drawImage(stamp.canvas, geom.dx, geom.dy, geom.drawW, geom.drawH)
+      const stack = getTilemapCellStack(p.cell)
+      for (const overlay of stack) {
+        const stamp = resolveTileCanvas(
+          doc,
+          overlay.tilesetId,
+          overlay.tileId,
+          overlay.flipX,
+          overlay.flipY,
+          overlay.rotation,
+          Boolean(overlay.transpose),
+          overlay.alternativeId,
+        )
+        if (!stamp) continue
+        const geom = resolveDrawGeometry(stamp.canvas, overlay, overlay.tileId, p.col, p.row)
+        ctx.globalAlpha = 0.72
+        ctx.drawImage(stamp.canvas, geom.dx, geom.dy, geom.drawW, geom.drawH)
+      }
       ctx.globalAlpha = 1
       ctx.strokeStyle = 'rgba(56, 189, 248, 0.75)'
       ctx.lineWidth = 1
@@ -256,17 +327,21 @@ export function drawTilemapViewport(
         const col = ghost.col + dx
         const row = ghost.row + dy
         if (col < 0 || row < 0 || col >= tilemap.columns || row >= tilemap.rows) continue
-        const stamp = resolveTileCanvas(
-          doc,
-          cell.tilesetId,
-          cell.tileId,
-          cell.flipX,
-          cell.flipY,
-          cell.rotation,
-        )
-        if (!stamp) continue
-        const geom = resolveDrawGeometry(stamp.canvas, cell, cell.tileId, col, row)
-        ctx.drawImage(stamp.canvas, geom.dx, geom.dy, geom.drawW, geom.drawH)
+        for (const overlay of getTilemapCellStack(cell)) {
+          const stamp = resolveTileCanvas(
+            doc,
+            overlay.tilesetId,
+            overlay.tileId,
+            overlay.flipX,
+            overlay.flipY,
+            overlay.rotation,
+            Boolean(overlay.transpose),
+            overlay.alternativeId,
+          )
+          if (!stamp) continue
+          const geom = resolveDrawGeometry(stamp.canvas, overlay, overlay.tileId, col, row)
+          ctx.drawImage(stamp.canvas, geom.dx, geom.dy, geom.drawW, geom.drawH)
+        }
       }
     }
     ctx.restore()
@@ -284,17 +359,21 @@ export function drawTilemapViewport(
         const col = pg.col + dx
         const row = pg.row + dy
         if (col < 0 || row < 0 || col >= tilemap.columns || row >= tilemap.rows) continue
-        const stamp = resolveTileCanvas(
-          doc,
-          cell.tilesetId,
-          cell.tileId,
-          cell.flipX,
-          cell.flipY,
-          cell.rotation,
-        )
-        if (!stamp) continue
-        const geom = resolveDrawGeometry(stamp.canvas, cell, cell.tileId, col, row)
-        ctx.drawImage(stamp.canvas, geom.dx, geom.dy, geom.drawW, geom.drawH)
+        for (const overlay of getTilemapCellStack(cell)) {
+          const stamp = resolveTileCanvas(
+            doc,
+            overlay.tilesetId,
+            overlay.tileId,
+            overlay.flipX,
+            overlay.flipY,
+            overlay.rotation,
+            Boolean(overlay.transpose),
+            overlay.alternativeId,
+          )
+          if (!stamp) continue
+          const geom = resolveDrawGeometry(stamp.canvas, overlay, overlay.tileId, col, row)
+          ctx.drawImage(stamp.canvas, geom.dx, geom.dy, geom.drawW, geom.drawH)
+        }
       }
     }
     ctx.strokeStyle = 'rgba(56, 189, 248, 0.95)'
@@ -319,6 +398,11 @@ export function drawTilemapViewport(
     const hx = panX + options.hoverCell.col * cellW
     const hy = panY + options.hoverCell.row * cellH
     let stampGeom: { dx: number; dy: number; drawW: number; drawH: number } | null = null
+    const previewTs = options.previewStamp ? doc.tilesets?.[options.previewStamp.tilesetId] : undefined
+    const previewDef =
+      previewTs && options.previewStamp
+        ? findTileDefinitionInTileset(previewTs, options.previewStamp.tileId)
+        : null
     if (options.previewStamp) {
       const stamp = resolveTileCanvas(
         doc,
@@ -327,6 +411,8 @@ export function drawTilemapViewport(
         options.previewStamp.flipX,
         options.previewStamp.flipY,
         options.previewStamp.rotation,
+        Boolean(options.previewStamp.transpose),
+        options.previewStamp.alternativeId,
       )
       if (stamp) {
         stampGeom = resolveDrawGeometry(
@@ -356,6 +442,20 @@ export function drawTilemapViewport(
         stampGeom.dy + 0.5,
         Math.max(1, stampGeom.drawW - 1),
         Math.max(1, stampGeom.drawH - 1),
+      )
+      ctx.setLineDash([])
+    }
+    const spanCols = Math.max(1, previewDef?.cellSpan?.cols ?? 1)
+    const spanRows = Math.max(1, previewDef?.cellSpan?.rows ?? 1)
+    if (spanCols > 1 || spanRows > 1) {
+      ctx.strokeStyle = 'rgba(250, 204, 21, 0.85)'
+      ctx.lineWidth = 1.25
+      ctx.setLineDash([3, 3])
+      ctx.strokeRect(
+        hx + 0.5,
+        hy + 0.5,
+        Math.max(1, spanCols * cellW - 1),
+        Math.max(1, spanRows * cellH - 1),
       )
       ctx.setLineDash([])
     }
