@@ -13,8 +13,16 @@ import {
 import { Icon } from '../../icons'
 import { useStudioText } from '../../localeContext'
 import { downloadBlob } from '../../export'
-import { decodeTilesetSourceRgba, getTilesetDisplayDefinitions } from '../../tilemap/tileBitmapCache'
-import { detectObjectBoundsAtPoint, type AtlasRect } from '../../tilemap/atlasSlicer'
+import {
+  decodeTilesetSourceRgba,
+  getTilesetDisplayDefinitions,
+  sampleSourcePixelHex,
+} from '../../tilemap/tileBitmapCache'
+import {
+  detectObjectBoundsAtPoint,
+  type AtlasPointPickMode,
+  type AtlasRect,
+} from '../../tilemap/atlasSlicer'
 import {
   addManualTileDefinitionInDocument,
   applyAutoDetectedObjectsInDocument,
@@ -27,7 +35,10 @@ import {
   renameTilesetInDocument,
   resliceTilesetInDocument,
   setTilesetSlicingModeInDocument,
+  setTilesetTransparentColorInDocument,
+  splitTileDefinitionAtAxisInDocument,
   splitTileDefinitionByIslandsInDocument,
+  subdivideTileDefinitionGridInDocument,
   trimTileDefinitionsInDocument,
   updateTileDefinitionInTileset,
 } from '../../tilemap/tilemapEngine'
@@ -133,9 +144,15 @@ export function TilesetSlicerDrawer({
   const [transparentKey, setTransparentKey] = useState<string | null>(null)
   const [slicerTab, setSlicerTab] = useState<TilesetSlicingMode>('grid')
   const [atlasTool, setAtlasTool] = useState<SourceCanvasInteractionMode>('region-edit')
+  const [pickColorFromSheet, setPickColorFromSheet] = useState(false)
+  const [magicPickMode, setMagicPickMode] = useState<AtlasPointPickMode>('island')
   const [trimOnDraw, setTrimOnDraw] = useState(true)
   const [detectGapPx, setDetectGapPx] = useState(0)
   const [detectMinSize, setDetectMinSize] = useState(1)
+  const [colorTolerance, setColorTolerance] = useState(0)
+  const [autoBgFromBorder, setAutoBgFromBorder] = useState(false)
+  const [subgridCols, setSubgridCols] = useState(2)
+  const [subgridRows, setSubgridRows] = useState(2)
 
   useEffect(() => {
     if (!resolvedTileset) {
@@ -198,11 +215,33 @@ export function TilesetSlicerDrawer({
 
   if (!open) return null
 
-  const effectiveInteractionMode: SourceCanvasInteractionMode =
-    slicerTab === 'atlas' ? atlasTool : 'select'
+  const effectiveInteractionMode: SourceCanvasInteractionMode = pickColorFromSheet
+    ? 'eyedropper'
+    : slicerTab === 'atlas'
+      ? atlasTool
+      : 'select'
+
+  const handleSetTransparentColor = (nextColor: string | null) => {
+    setTransparentKey(nextColor)
+    if (resolvedTileset) {
+      onCommitDocument(
+        setTilesetTransparentColorInDocument(documentModel, resolvedTileset.id, nextColor),
+        nextColor ? 'Set transparent color key' : 'Clear transparent color key',
+      )
+    }
+  }
+
+  const handlePickColorAtPoint = (sx: number, sy: number) => {
+    if (!decodedSource) return
+    const hex = sampleSourcePixelHex(decodedSource, sx, sy)
+    setPickColorFromSheet(false)
+    if (!hex) return
+    handleSetTransparentColor(hex)
+  }
 
   const handleSwitchMode = (mode: TilesetSlicingMode) => {
     setSlicerTab(mode)
+    setPickColorFromSheet(false)
     if (resolvedTileset && (resolvedTileset.slicingMode ?? 'grid') !== mode) {
       onCommitDocument(
         setTilesetSlicingModeInDocument(documentModel, resolvedTileset.id, mode),
@@ -253,6 +292,8 @@ export function TilesetSlicerDrawer({
       minSize: detectMinSize,
       replace,
       transparentColor: transparentKey,
+      colorTolerance,
+      autoBgFromBorder,
     })
     onCommitDocument(
       nextDoc,
@@ -267,11 +308,34 @@ export function TilesetSlicerDrawer({
     onNotify(t('tsw.toast.detectedObjects', { name: resolvedTileset.name, count: nextDefs.length }))
   }
 
+  const handleAutoDetectInsideSelected = () => {
+    if (!resolvedTileset || !primarySelectedDef) return
+    const prevCount = resolvedTileset.definitions?.length ?? 0
+    const nextDoc = applyAutoDetectedObjectsInDocument(documentModel, resolvedTileset.id, {
+      targetTileIdToReplace: primarySelectedDef.id,
+      mergeGapPx: detectGapPx,
+      minSize: detectMinSize,
+      transparentColor: transparentKey,
+      colorTolerance,
+      autoBgFromBorder,
+    })
+    const nextDefs = nextDoc.tilesets?.[resolvedTileset.id]?.definitions ?? []
+    if (nextDoc === documentModel) {
+      onNotify(t('tsw.toast.emptyRegion'))
+      return
+    }
+    onCommitDocument(nextDoc, 'Detect objects inside region')
+    const delta = Math.max(1, nextDefs.length - prevCount + 1)
+    onNotify(t('tsw.toast.detectedObjects', { name: primarySelectedDef.name, count: delta }))
+  }
+
   const handleCreateTileRect = (rect: AtlasRect) => {
     if (!resolvedTileset) return
     const res = addManualTileDefinitionInDocument(documentModel, resolvedTileset.id, rect, {
       trimToContent: trimOnDraw,
       transparentColor: transparentKey,
+      colorTolerance,
+      autoBgFromBorder,
     })
     if (!res.tileId) {
       onNotify(t('tsw.toast.emptyRegion'))
@@ -296,7 +360,10 @@ export function TilesetSlicerDrawer({
       sx,
       sy,
       {
+        mode: magicPickMode,
         transparentColor: transparentKey,
+        colorTolerance,
+        autoBgFromBorder,
         mergeGapPx: detectGapPx,
         searchRadius: 2,
       },
@@ -335,6 +402,7 @@ export function TilesetSlicerDrawer({
       resolvedTileset.id,
       selectedTileIds,
       transparentKey,
+      { colorTolerance, autoBgFromBorder },
     )
     onCommitDocument(nextDoc, 'Trim object bounds')
   }
@@ -356,10 +424,47 @@ export function TilesetSlicerDrawer({
         mergeGapPx: detectGapPx,
         minSize: detectMinSize,
         transparentColor: transparentKey,
+        colorTolerance,
+        autoBgFromBorder,
       },
     )
-    if (res.createdTileIds.length > 0) {
+    if (res.createdTileIds.length > 1) {
       onCommitDocument(res.document, 'Split object by islands')
+      onSelectTileIds(res.createdTileIds)
+    } else if (res.createdTileIds.length === 1) {
+      if (res.document !== documentModel) {
+        onCommitDocument(res.document, 'Split object by islands')
+      }
+      onNotify(t('tsw.toast.noGapSplitHint'))
+    }
+  }
+
+  const handleSplitSelectedAtAxis = (axis: 'x' | 'y') => {
+    if (!resolvedTileset || !primarySelectedDef) return
+    const res = splitTileDefinitionAtAxisInDocument(
+      documentModel,
+      resolvedTileset.id,
+      primarySelectedDef.id,
+      axis,
+    )
+    if (res.createdTileIds.length > 0) {
+      onCommitDocument(res.document, axis === 'x' ? 'Split object vertically' : 'Split object horizontally')
+      onSelectTileIds(res.createdTileIds)
+    }
+  }
+
+  const handleSubdivideSelectedGrid = () => {
+    if (!resolvedTileset || !primarySelectedDef) return
+    const res = subdivideTileDefinitionGridInDocument(
+      documentModel,
+      resolvedTileset.id,
+      primarySelectedDef.id,
+      subgridCols,
+      subgridRows,
+      { trimToContent: false },
+    )
+    if (res.createdTileIds.length > 0) {
+      onCommitDocument(res.document, `Sub-slice region ${subgridCols}×${subgridRows}`)
       onSelectTileIds(res.createdTileIds)
     }
   }
@@ -563,35 +668,44 @@ export function TilesetSlicerDrawer({
             <div className="tile-ws-tool-subbar" data-testid="ts-ws-atlas-toolbar">
               <button
                 type="button"
-                className={`mini-button ${atlasTool === 'region-edit' ? 'active' : ''}`}
+                className={`mini-button ${!pickColorFromSheet && atlasTool === 'region-edit' ? 'active' : ''}`}
                 data-testid="ts-ws-tool-edit"
-                aria-pressed={atlasTool === 'region-edit'}
-                onClick={() => setAtlasTool('region-edit')}
+                aria-pressed={!pickColorFromSheet && atlasTool === 'region-edit'}
+                onClick={() => {
+                  setPickColorFromSheet(false)
+                  setAtlasTool('region-edit')
+                }}
               >
                 <Icon name="move" />
                 <span>{t('tsw.toolSelectResize')}</span>
               </button>
               <button
                 type="button"
-                className={`mini-button ${atlasTool === 'draw-rect' ? 'active' : ''}`}
+                className={`mini-button ${!pickColorFromSheet && atlasTool === 'draw-rect' ? 'active' : ''}`}
                 data-testid="ts-ws-tool-draw"
-                aria-pressed={atlasTool === 'draw-rect'}
-                onClick={() => setAtlasTool('draw-rect')}
+                aria-pressed={!pickColorFromSheet && atlasTool === 'draw-rect'}
+                onClick={() => {
+                  setPickColorFromSheet(false)
+                  setAtlasTool('draw-rect')
+                }}
               >
                 <Icon name="rect" />
                 <span>{t('tsw.toolDrawBox')}</span>
               </button>
               <button
                 type="button"
-                className={`mini-button ${atlasTool === 'magic-pick' ? 'active' : ''}`}
+                className={`mini-button ${!pickColorFromSheet && atlasTool === 'magic-pick' ? 'active' : ''}`}
                 data-testid="ts-ws-tool-pick"
-                aria-pressed={atlasTool === 'magic-pick'}
-                onClick={() => setAtlasTool('magic-pick')}
+                aria-pressed={!pickColorFromSheet && atlasTool === 'magic-pick'}
+                onClick={() => {
+                  setPickColorFromSheet(false)
+                  setAtlasTool('magic-pick')
+                }}
               >
                 <Icon name="wand" />
                 <span>{t('tsw.toolMagicPick')}</span>
               </button>
-              {atlasTool === 'draw-rect' ? (
+              {!pickColorFromSheet && atlasTool === 'draw-rect' ? (
                 <label className="tile-ws-subbar-check">
                   <input
                     type="checkbox"
@@ -601,6 +715,17 @@ export function TilesetSlicerDrawer({
                   />
                   <span>{t('tsw.autoTrimBox')}</span>
                 </label>
+              ) : null}
+              {!pickColorFromSheet && atlasTool === 'magic-pick' ? (
+                <select
+                  value={magicPickMode}
+                  aria-label={t('tsw.toolMagicPick')}
+                  data-testid="ts-ws-pick-mode"
+                  onChange={(e) => setMagicPickMode(e.target.value as AtlasPointPickMode)}
+                >
+                  <option value="island">{t('tsw.pickModeIsland')}</option>
+                  <option value="color-match">{t('tsw.pickModeColor')}</option>
+                </select>
               ) : null}
             </div>
           ) : null}
@@ -626,6 +751,7 @@ export function TilesetSlicerDrawer({
             showSlicingGrid={slicerTab === 'grid'}
             interactionMode={effectiveInteractionMode}
             transparentColorOverride={transparentKey}
+            colorTolerance={colorTolerance}
             canvasTestId="ts-ws-sheet-canvas"
             viewportClassName="tile-ws-slicer-viewport"
             emptyMessage={t('tsw.noSourcePreview')}
@@ -633,6 +759,8 @@ export function TilesetSlicerDrawer({
             onUpdateTileRect={handleUpdateTileRect}
             onCreateTileRect={handleCreateTileRect}
             onMagicPickAtPoint={handleMagicPickAtPoint}
+            onPickColorAtPoint={handlePickColorAtPoint}
+            onDeleteSelectedTiles={handleDeleteSelected}
           />
         </div>
 
@@ -808,6 +936,26 @@ export function TilesetSlicerDrawer({
                     onCommit={setDetectMinSize}
                   />
                 </label>
+                <label>
+                  <span>{t('tsw.colorToleranceLabel')}</span>
+                  <NumericInput
+                    min={0}
+                    max={64}
+                    value={colorTolerance}
+                    data-testid="ts-ws-colorkey-tol"
+                    commitOnValidChange
+                    onCommit={setColorTolerance}
+                  />
+                </label>
+                <label className="check-row tile-ws-grid-check">
+                  <input
+                    type="checkbox"
+                    checked={autoBgFromBorder}
+                    data-testid="ts-ws-auto-bg"
+                    onChange={(e) => setAutoBgFromBorder(e.target.checked)}
+                  />
+                  <span>{t('tsw.autoBgEdges')}</span>
+                </label>
               </div>
 
               <div className="tile-ws-btn-row">
@@ -831,6 +979,18 @@ export function TilesetSlicerDrawer({
                   <Icon name="plus" />
                   <span>{t('tsw.autoDetectAppend')}</span>
                 </button>
+                {primarySelectedDef ? (
+                  <button
+                    type="button"
+                    className="button"
+                    data-testid="ts-ws-detect-region-btn"
+                    disabled={!resolvedTileset || !decodedSource}
+                    onClick={handleAutoDetectInsideSelected}
+                  >
+                    <Icon name="selection" />
+                    <span>{t('tsw.detectInsideRegion')}</span>
+                  </button>
+                ) : null}
               </div>
 
               {primarySelectedDef && resolvedTileset ? (
@@ -989,6 +1149,57 @@ export function TilesetSlicerDrawer({
                   </button>
                 </div>
               ) : null}
+
+              {resolvedTileset && primarySelectedDef ? (
+                <div className="tile-ws-manual-split-bar" data-testid="ts-ws-manual-split-bar">
+                  <button
+                    type="button"
+                    className="mini-button"
+                    data-testid="ts-ws-split-v-btn"
+                    disabled={primarySelectedDef.width < 2}
+                    onClick={() => handleSplitSelectedAtAxis('x')}
+                  >
+                    <span>{t('tsw.splitVertical')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="mini-button"
+                    data-testid="ts-ws-split-h-btn"
+                    disabled={primarySelectedDef.height < 2}
+                    onClick={() => handleSplitSelectedAtAxis('y')}
+                  >
+                    <span>{t('tsw.splitHorizontal')}</span>
+                  </button>
+                  <div className="tile-ws-subgrid-inputs">
+                    <NumericInput
+                      min={1}
+                      max={32}
+                      value={subgridCols}
+                      data-testid="ts-ws-subgrid-cols"
+                      commitOnValidChange
+                      onCommit={setSubgridCols}
+                    />
+                    <span className="tile-ws-meta">×</span>
+                    <NumericInput
+                      min={1}
+                      max={32}
+                      value={subgridRows}
+                      data-testid="ts-ws-subgrid-rows"
+                      commitOnValidChange
+                      onCommit={setSubgridRows}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    className="mini-button"
+                    data-testid="ts-ws-subgrid-btn"
+                    disabled={subgridCols * subgridRows <= 1}
+                    onClick={handleSubdivideSelectedGrid}
+                  >
+                    <span>{t('tsw.subsliceGrid')}</span>
+                  </button>
+                </div>
+              ) : null}
             </>
           )}
 
@@ -998,13 +1209,26 @@ export function TilesetSlicerDrawer({
               label={t('tsw.transparentKey')}
               value={transparentKey ?? '#ff00ff'}
               testId="ts-ws-colorkey-input"
-              onChange={setTransparentKey}
+              onChange={handleSetTransparentColor}
             />
+            <button
+              type="button"
+              className={`mini-button ${pickColorFromSheet ? 'active' : ''}`}
+              data-testid="ts-ws-colorkey-pick-btn"
+              aria-pressed={pickColorFromSheet}
+              aria-label={t('tsw.pickBgColor')}
+              title={t('tsw.pickBgColor')}
+              disabled={!decodedSource}
+              onClick={() => setPickColorFromSheet((v) => !v)}
+            >
+              <Icon name="eyedropper" />
+            </button>
             {transparentKey !== null ? (
               <button
                 type="button"
                 className="mini-button"
-                onClick={() => setTransparentKey(null)}
+                data-testid="ts-ws-colorkey-clear-btn"
+                onClick={() => handleSetTransparentColor(null)}
               >
                 {t('tsw.clearColorKey')}
               </button>

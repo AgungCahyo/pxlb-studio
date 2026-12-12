@@ -138,6 +138,21 @@ export function applyColorKeyTransparency(
   return copy ?? pixels
 }
 
+export function sampleSourcePixelHex(
+  decoded: DecodedSourceRgba,
+  x: number,
+  y: number,
+): string | null {
+  const px = Math.floor(x)
+  const py = Math.floor(y)
+  if (px < 0 || py < 0 || px >= decoded.width || py >= decoded.height) return null
+  const off = (py * decoded.width + px) * 4
+  const a = decoded.pixels[off + 3] ?? 0
+  if (a === 0) return null
+  const toHex = (n: number) => Math.max(0, Math.min(255, n)).toString(16).padStart(2, '0')
+  return `#${toHex(decoded.pixels[off] ?? 0)}${toHex(decoded.pixels[off + 1] ?? 0)}${toHex(decoded.pixels[off + 2] ?? 0)}`
+}
+
 export function extractTileRgbaFromSource(
   sourceRgba: Uint8ClampedArray,
   sourceWidth: number,

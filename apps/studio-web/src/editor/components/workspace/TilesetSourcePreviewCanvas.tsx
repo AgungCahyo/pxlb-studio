@@ -4,6 +4,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
   type RefObject,
 } from 'react'
@@ -27,7 +28,12 @@ import {
 } from '../../canvas/canvasZoom'
 import { clampSlicingRule } from '../../tilemap/tilemapEngine'
 
-export type SourceCanvasInteractionMode = 'select' | 'region-edit' | 'draw-rect' | 'magic-pick'
+export type SourceCanvasInteractionMode =
+  | 'select'
+  | 'region-edit'
+  | 'draw-rect'
+  | 'magic-pick'
+  | 'eyedropper'
 
 type ResizeHandleId = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w'
 
@@ -171,6 +177,7 @@ export interface TilesetSourcePreviewCanvasProps {
   readonly showSlicingGrid?: boolean
   readonly interactionMode?: SourceCanvasInteractionMode
   readonly transparentColorOverride?: string | null | undefined
+  readonly colorTolerance?: number
   readonly canvasTestId: string
   readonly viewportClassName?: string
   readonly emptyMessage: string
@@ -178,6 +185,8 @@ export interface TilesetSourcePreviewCanvasProps {
   readonly onUpdateTileRect?: (tileId: Id, rect: AtlasRect) => void
   readonly onCreateTileRect?: (rect: AtlasRect) => void
   readonly onMagicPickAtPoint?: (sourceX: number, sourceY: number) => void
+  readonly onPickColorAtPoint?: (sourceX: number, sourceY: number) => void
+  readonly onDeleteSelectedTiles?: () => void
 }
 
 function getHandlePositions(
@@ -213,6 +222,7 @@ export function TilesetSourcePreviewCanvas({
   showSlicingGrid,
   interactionMode = 'select',
   transparentColorOverride,
+  colorTolerance = 0,
   canvasTestId,
   viewportClassName = '',
   emptyMessage,
@@ -220,11 +230,14 @@ export function TilesetSourcePreviewCanvas({
   onUpdateTileRect,
   onCreateTileRect,
   onMagicPickAtPoint,
+  onPickColorAtPoint,
+  onDeleteSelectedTiles,
 }: TilesetSourcePreviewCanvasProps) {
   const { zoom, pan, viewportRef, setPan } = viewport
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const [hoverTileId, setHoverTileId] = useState<Id | null>(null)
   const [hoverHandle, setHoverHandle] = useState<ResizeHandleId | null>(null)
+  const [hoverPixel, setHoverPixel] = useState<{ readonly x: number; readonly y: number } | null>(null)
   const [isPanning, setIsPanning] = useState(false)
   const [draftEditRect, setDraftEditRect] = useState<{
     readonly tileId: Id
@@ -292,12 +305,13 @@ export function TilesetSourcePreviewCanvas({
     const pixelsCopy = new Uint8ClampedArray(decodedSource.pixels)
     if (resolvedTransparentColor) {
       const rgb = hexToRgb(resolvedTransparentColor)
+      const tol = Math.max(0, Math.min(64, Math.round(colorTolerance)))
       for (let i = 0; i < pixelsCopy.length; i += 4) {
+        if (pixelsCopy[i + 3]! === 0) continue
         if (
-          pixelsCopy[i + 3]! > 0 &&
-          pixelsCopy[i] === rgb.r &&
-          pixelsCopy[i + 1] === rgb.g &&
-          pixelsCopy[i + 2] === rgb.b
+          Math.abs(pixelsCopy[i]! - rgb.r) <= tol &&
+          Math.abs(pixelsCopy[i + 1]! - rgb.g) <= tol &&
+          Math.abs(pixelsCopy[i + 2]! - rgb.b) <= tol
         ) {
           pixelsCopy[i + 3] = 0
         }
@@ -307,7 +321,7 @@ export function TilesetSourcePreviewCanvas({
     imgData.data.set(pixelsCopy)
     offCtx.putImageData(imgData, 0, 0)
     return off
-  }, [decodedSource, resolvedTransparentColor])
+  }, [colorTolerance, decodedSource, resolvedTransparentColor])
 
   const effectiveRule = useMemo(() => {
     const base = clampSlicingRule(
@@ -343,29 +357,46 @@ export function TilesetSourcePreviewCanvas({
     [decodedSource, pan.x, pan.y, viewportRef, zoom],
   )
 
-  const hitTestTileAtClient = useCallback(
-    (clientX: number, clientY: number): TilesetTileDefinition | null => {
+  const hitTestMatchingTilesAtClient = useCallback(
+    (clientX: number, clientY: number): readonly TilesetTileDefinition[] => {
       const coords = clientToSourceCoords(clientX, clientY)
-      if (!coords || !decodedSource) return null
+      if (!coords || !decodedSource) return []
       const { sx, sy } = coords
       if (sx < 0 || sy < 0 || sx >= decodedSource.width || sy >= decodedSource.height) {
-        return null
+        return []
       }
-      // Prefer smallest matching bounding box if definitions overlap
-      let best: TilesetTileDefinition | null = null
-      let bestArea = Infinity
+      const matches: TilesetTileDefinition[] = []
       for (const def of displayDefs) {
         if (sx >= def.x && sx < def.x + def.width && sy >= def.y && sy < def.y + def.height) {
-          const area = def.width * def.height
-          if (area < bestArea) {
-            best = def
-            bestArea = area
-          }
+          matches.push(def)
         }
       }
-      return best
+      matches.sort((a, b) => a.width * a.height - b.width * b.height)
+      return matches
     },
     [clientToSourceCoords, decodedSource, displayDefs],
+  )
+
+  const hitTestTileAtClient = useCallback(
+    (clientX: number, clientY: number): TilesetTileDefinition | null => {
+      return hitTestMatchingTilesAtClient(clientX, clientY)[0] ?? null
+    },
+    [hitTestMatchingTilesAtClient],
+  )
+
+  const resolveClickTileWithCycle = useCallback(
+    (clientX: number, clientY: number, shiftKey: boolean): TilesetTileDefinition | null => {
+      const matches = hitTestMatchingTilesAtClient(clientX, clientY)
+      if (matches.length === 0) return null
+      if (!shiftKey && selectedTileIds.length === 1 && matches.length > 1) {
+        const curIdx = matches.findIndex((m) => m.id === selectedTileIds[0])
+        if (curIdx >= 0) {
+          return matches[(curIdx + 1) % matches.length] ?? matches[0] ?? null
+        }
+      }
+      return matches[0] ?? null
+    },
+    [hitTestMatchingTilesAtClient, selectedTileIds],
   )
 
   const hitTestSelectedHandle = useCallback(
@@ -396,7 +427,7 @@ export function TilesetSourcePreviewCanvas({
     [draftEditRect, interactionMode, pan.x, pan.y, primarySelectedDef, viewportRef, zoom],
   )
 
-  // Render original source image, checkerboard, grid or atlas boundaries, hover, selection, and active drafts
+  // Render original source image, checkerboard, grid or atlas boundaries, hover, selection, crosshair HUD, and active drafts
   useEffect(() => {
     if (!active) return
     const vp = viewportRef.current
@@ -588,7 +619,7 @@ export function TilesetSourcePreviewCanvas({
         ctx.setLineDash([4, 3])
         ctx.strokeRect(dx + 0.5, dy + 0.5, Math.max(1, dw - 1), Math.max(1, dh - 1))
         ctx.setLineDash([])
-        const label = `${draftCreateRect.width}×${draftCreateRect.height}`
+        const label = `${draftCreateRect.x},${draftCreateRect.y} · ${draftCreateRect.width}×${draftCreateRect.height}`
         ctx.font = '600 10px ui-monospace, monospace'
         const tw = ctx.measureText(label).width + 6
         const lx = Math.max(2, Math.min(cssW - tw - 2, dx))
@@ -597,6 +628,45 @@ export function TilesetSourcePreviewCanvas({
         ctx.fillRect(lx, ly, tw, 13)
         ctx.fillStyle = '#fde68a'
         ctx.fillText(label, lx + 3, ly + 10)
+        ctx.restore()
+      }
+
+      // Pixel crosshair guide & coordinate readout for dense/touching placement accuracy
+      if (
+        hoverPixel &&
+        !isPanning &&
+        (interactionMode === 'draw-rect' ||
+          interactionMode === 'magic-pick' ||
+          interactionMode === 'eyedropper')
+      ) {
+        const pxScreenX = Math.round(pan.x + (hoverPixel.x + 0.5) * zoom)
+        const pxScreenY = Math.round(pan.y + (hoverPixel.y + 0.5) * zoom)
+        ctx.save()
+        ctx.strokeStyle =
+          interactionMode === 'eyedropper'
+            ? 'rgba(56, 189, 248, 0.65)'
+            : 'rgba(245, 158, 11, 0.45)'
+        ctx.lineWidth = 1
+        ctx.setLineDash([2, 2])
+        ctx.beginPath()
+        ctx.moveTo(Math.round(pan.x), pxScreenY + 0.5)
+        ctx.lineTo(Math.round(pan.x + drawW), pxScreenY + 0.5)
+        ctx.moveTo(pxScreenX + 0.5, Math.round(pan.y))
+        ctx.lineTo(pxScreenX + 0.5, Math.round(pan.y + drawH))
+        ctx.stroke()
+        ctx.setLineDash([])
+
+        if (!draftCreateRect) {
+          const coordText = `${hoverPixel.x}, ${hoverPixel.y}`
+          ctx.font = '600 10px ui-monospace, monospace'
+          const tw = ctx.measureText(coordText).width + 8
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.88)'
+          ctx.fillRect(6, Math.max(4, cssH - 19), tw, 14)
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.4)'
+          ctx.strokeRect(6.5, Math.max(4, cssH - 19) + 0.5, tw - 1, 13)
+          ctx.fillStyle = '#e2e8f0'
+          ctx.fillText(coordText, 10, Math.max(14, cssH - 9))
+        }
         ctx.restore()
       }
 
@@ -624,8 +694,10 @@ export function TilesetSourcePreviewCanvas({
     effectiveShowGrid,
     gridConfig,
     hoverHandle,
+    hoverPixel,
     hoverTileId,
     interactionMode,
+    isPanning,
     offscreenSourceCanvas,
     pan,
     selectedTileIds,
@@ -634,6 +706,7 @@ export function TilesetSourcePreviewCanvas({
   ])
 
   const handlePointerDown = (e: ReactPointerEvent<HTMLCanvasElement>) => {
+    viewportRef.current?.focus({ preventScroll: true })
     const forcePan = e.button === 1 || (e.button === 0 && e.altKey)
     if (!forcePan && e.button !== 0) return
     if (forcePan) e.preventDefault()
@@ -728,6 +801,21 @@ export function TilesetSourcePreviewCanvas({
   }
 
   const handlePointerMove = (e: ReactPointerEvent<HTMLCanvasElement>) => {
+    if (decodedSource) {
+      const coords = clientToSourceCoords(e.clientX, e.clientY)
+      if (
+        coords &&
+        coords.sx >= 0 &&
+        coords.sy >= 0 &&
+        coords.sx < decodedSource.width &&
+        coords.sy < decodedSource.height
+      ) {
+        setHoverPixel({ x: Math.floor(coords.sx), y: Math.floor(coords.sy) })
+      } else {
+        setHoverPixel(null)
+      }
+    }
+
     const drag = dragRef.current
     if (drag && drag.pointerId === e.pointerId) {
       if (drag.kind === 'draw-rect' && decodedSource) {
@@ -795,13 +883,19 @@ export function TilesetSourcePreviewCanvas({
           left = Math.max(0, Math.min(right - 1, drag.baseRect.x + dx))
         }
         if (drag.handle.includes('e')) {
-          right = Math.min(decodedSource.width, Math.max(left + 1, drag.baseRect.x + drag.baseRect.width + dx))
+          right = Math.min(
+            decodedSource.width,
+            Math.max(left + 1, drag.baseRect.x + drag.baseRect.width + dx),
+          )
         }
         if (drag.handle.includes('n')) {
           top = Math.max(0, Math.min(bottom - 1, drag.baseRect.y + dy))
         }
         if (drag.handle.includes('s')) {
-          bottom = Math.min(decodedSource.height, Math.max(top + 1, drag.baseRect.y + drag.baseRect.height + dy))
+          bottom = Math.min(
+            decodedSource.height,
+            Math.max(top + 1, drag.baseRect.y + drag.baseRect.height + dy),
+          )
         }
         setDraftEditRect({
           tileId: drag.tileId,
@@ -871,29 +965,96 @@ export function TilesetSourcePreviewCanvas({
       if (!cancelled && drag.moved && committed && onUpdateTileRect) {
         onUpdateTileRect(committed.tileId, committed.rect)
       } else if (!cancelled && !drag.moved && drag.kind === 'move-rect' && onSelectTileId) {
-        onSelectTileId(drag.tileId, e.shiftKey)
+        const nextHit = resolveClickTileWithCycle(e.clientX, e.clientY, e.shiftKey)
+        onSelectTileId(nextHit?.id ?? drag.tileId, e.shiftKey)
       }
       return
     }
 
     if (!cancelled && !drag.moved && !drag.forcePan && drag.button === 0) {
-      if (interactionMode === 'magic-pick' && onMagicPickAtPoint) {
-        const coords = clientToSourceCoords(e.clientX, e.clientY)
-        if (coords && decodedSource) {
-          const sx = Math.floor(coords.sx)
-          const sy = Math.floor(coords.sy)
-          if (sx >= 0 && sy >= 0 && sx < decodedSource.width && sy < decodedSource.height) {
-            onMagicPickAtPoint(sx, sy)
-            return
-          }
+      const coords = clientToSourceCoords(e.clientX, e.clientY)
+      if (interactionMode === 'eyedropper' && onPickColorAtPoint && coords && decodedSource) {
+        const sx = Math.floor(coords.sx)
+        const sy = Math.floor(coords.sy)
+        if (sx >= 0 && sy >= 0 && sx < decodedSource.width && sy < decodedSource.height) {
+          onPickColorAtPoint(sx, sy)
+          return
+        }
+      }
+      if (interactionMode === 'magic-pick' && onMagicPickAtPoint && coords && decodedSource) {
+        const sx = Math.floor(coords.sx)
+        const sy = Math.floor(coords.sy)
+        if (sx >= 0 && sy >= 0 && sx < decodedSource.width && sy < decodedSource.height) {
+          onMagicPickAtPoint(sx, sy)
+          return
         }
       }
       if (onSelectTileId) {
-        const hit = hitTestTileAtClient(e.clientX, e.clientY)
+        const hit = resolveClickTileWithCycle(e.clientX, e.clientY, e.shiftKey)
         if (hit) {
           onSelectTileId(hit.id, e.shiftKey)
         }
       }
+    }
+  }
+
+  const handleViewportKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (!active || !decodedSource || interactionMode === 'select') return
+    if (e.key === 'Escape') {
+      if (draftCreateRect || draftEditRect || dragRef.current) {
+        e.preventDefault()
+        dragRef.current = null
+        setDraftCreateRect(null)
+        setDraftEditRect(null)
+      }
+      return
+    }
+    if ((e.key === 'Delete' || e.key === 'Backspace') && selectedTileIds.length > 0 && onDeleteSelectedTiles) {
+      e.preventDefault()
+      onDeleteSelectedTiles()
+      return
+    }
+    if (!primarySelectedDef || !onUpdateTileRect) return
+    let dx = 0
+    let dy = 0
+    if (e.key === 'ArrowLeft') dx = -1
+    else if (e.key === 'ArrowRight') dx = 1
+    else if (e.key === 'ArrowUp') dy = -1
+    else if (e.key === 'ArrowDown') dy = 1
+    else return
+
+    e.preventDefault()
+    const step = e.shiftKey ? 8 : 1
+    if (e.altKey) {
+      const nextW = Math.max(
+        1,
+        Math.min(decodedSource.width - primarySelectedDef.x, primarySelectedDef.width + dx * step),
+      )
+      const nextH = Math.max(
+        1,
+        Math.min(decodedSource.height - primarySelectedDef.y, primarySelectedDef.height + dy * step),
+      )
+      if (nextW !== primarySelectedDef.width || nextH !== primarySelectedDef.height) {
+        onUpdateTileRect(primarySelectedDef.id, {
+          x: primarySelectedDef.x,
+          y: primarySelectedDef.y,
+          width: nextW,
+          height: nextH,
+        })
+      }
+      return
+    }
+    const maxX = Math.max(0, decodedSource.width - primarySelectedDef.width)
+    const maxY = Math.max(0, decodedSource.height - primarySelectedDef.height)
+    const nextX = Math.max(0, Math.min(maxX, primarySelectedDef.x + dx * step))
+    const nextY = Math.max(0, Math.min(maxY, primarySelectedDef.y + dy * step))
+    if (nextX !== primarySelectedDef.x || nextY !== primarySelectedDef.y) {
+      onUpdateTileRect(primarySelectedDef.id, {
+        x: nextX,
+        y: nextY,
+        width: primarySelectedDef.width,
+        height: primarySelectedDef.height,
+      })
     }
   }
 
@@ -902,7 +1063,9 @@ export function TilesetSourcePreviewCanvas({
       ? 'is-panning'
       : hoverHandle
         ? `has-handle-${hoverHandle}`
-        : interactionMode === 'draw-rect' || interactionMode === 'magic-pick'
+        : interactionMode === 'draw-rect' ||
+            interactionMode === 'magic-pick' ||
+            interactionMode === 'eyedropper'
           ? 'is-crosshair'
           : hoverTileId
             ? 'has-hover-tile'
@@ -911,7 +1074,9 @@ export function TilesetSourcePreviewCanvas({
   return (
     <div
       ref={viewportRef}
+      tabIndex={0}
       className={`tile-ws-sheet-viewport tile-ws-source-viewport ${viewportClassName} ${cursorClass}`}
+      onKeyDown={handleViewportKeyDown}
     >
       {decodedSource ? (
         <canvas
@@ -932,6 +1097,7 @@ export function TilesetSourcePreviewCanvas({
           onPointerLeave={() => {
             setHoverTileId(null)
             setHoverHandle(null)
+            setHoverPixel(null)
             setIsPanning(false)
           }}
         />

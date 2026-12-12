@@ -43,6 +43,8 @@ import {
   clampAtlasRect,
   detectOpaqueObjectBounds,
   mergeAtlasRects,
+  splitAtlasRectAtAxis,
+  subdivideAtlasRectGrid,
   trimRectToOpaquePixels,
   type AtlasRect,
 } from './atlasSlicer'
@@ -196,6 +198,8 @@ export function createTilesetFromRgbaSource(
     readonly autoDetectOptions?: {
       readonly mergeGapPx?: number
       readonly minSize?: number
+      readonly colorTolerance?: number
+      readonly autoBgFromBorder?: boolean
     }
     readonly transparentColor?: string | null
   },
@@ -226,6 +230,8 @@ export function createTilesetFromRgbaSource(
           transparentColor: options.transparentColor ?? null,
           mergeGapPx: options.autoDetectOptions?.mergeGapPx ?? 0,
           minSize: options.autoDetectOptions?.minSize ?? 1,
+          colorTolerance: options.autoDetectOptions?.colorTolerance,
+          autoBgFromBorder: options.autoDetectOptions?.autoBgFromBorder,
         }).map((rect, idx) => ({
           id: makeTsId('tile'),
           name: `Object ${idx + 1}`,
@@ -287,6 +293,8 @@ export function createTilesetsFromRgbaSources(
     readonly autoDetectOptions?: {
       readonly mergeGapPx?: number
       readonly minSize?: number
+      readonly colorTolerance?: number
+      readonly autoBgFromBorder?: boolean
     }
     readonly transparentColor?: string | null
   } = {},
@@ -411,6 +419,21 @@ export function setTilesetSlicingModeInDocument(
   return setDocumentTileset(doc, { ...ts, slicingMode: mode })
 }
 
+export function setTilesetTransparentColorInDocument(
+  doc: ProjectDocument,
+  tilesetId: Id,
+  transparentColor: string | null,
+): ProjectDocument {
+  const ts = doc.tilesets?.[tilesetId]
+  if (!ts) return doc
+  const normalized = transparentColor && transparentColor.trim().length > 0 ? transparentColor.trim() : null
+  if ((ts.transparentColor ?? null) === normalized) return doc
+  return setDocumentTileset(doc, {
+    ...ts,
+    transparentColor: normalized,
+  })
+}
+
 export function addManualTileDefinitionInDocument(
   doc: ProjectDocument,
   tilesetId: Id,
@@ -420,6 +443,8 @@ export function addManualTileDefinitionInDocument(
     readonly anchor?: TileAnchor
     readonly trimToContent?: boolean
     readonly transparentColor?: string | null
+    readonly colorTolerance?: number
+    readonly autoBgFromBorder?: boolean
   } = {},
 ): { readonly document: ProjectDocument; readonly tileId: Id | null } {
   const ts = doc.tilesets?.[tilesetId]
@@ -441,8 +466,13 @@ export function addManualTileDefinitionInDocument(
     const trimmed = trimRectToOpaquePixels(decoded.pixels, decoded.width, decoded.height, clamped, {
       transparentColor:
         options.transparentColor !== undefined ? options.transparentColor : ts.transparentColor,
+      colorTolerance: options.colorTolerance,
+      autoBgFromBorder: options.autoBgFromBorder,
     })
-    if (trimmed) finalRect = trimmed
+    if (!trimmed) {
+      return { document: doc, tileId: null }
+    }
+    finalRect = trimmed
   }
 
   const existingDefs = ts.definitions ?? []
@@ -469,6 +499,10 @@ export function trimTileDefinitionsInDocument(
   tilesetId: Id,
   tileIds: readonly Id[],
   transparentColor?: string | null,
+  options: {
+    readonly colorTolerance?: number
+    readonly autoBgFromBorder?: boolean
+  } = {},
 ): ProjectDocument {
   const ts = doc.tilesets?.[tilesetId]
   if (!ts || !ts.definitions || tileIds.length === 0) return doc
@@ -482,6 +516,8 @@ export function trimTileDefinitionsInDocument(
     if (!targetIds.has(def.id)) return def
     const trimmed = trimRectToOpaquePixels(decoded.pixels, decoded.width, decoded.height, def, {
       transparentColor: keyColor,
+      colorTolerance: options.colorTolerance,
+      autoBgFromBorder: options.autoBgFromBorder,
     })
     if (!trimmed) return def
     if (
@@ -562,6 +598,8 @@ export function splitTileDefinitionByIslandsInDocument(
     readonly mergeGapPx?: number
     readonly minSize?: number
     readonly transparentColor?: string | null
+    readonly colorTolerance?: number
+    readonly autoBgFromBorder?: boolean
   } = {},
 ): { readonly document: ProjectDocument; readonly createdTileIds: readonly Id[] } {
   const ts = doc.tilesets?.[tilesetId]
@@ -578,6 +616,8 @@ export function splitTileDefinitionByIslandsInDocument(
   const islands = detectOpaqueObjectBounds(decoded.pixels, decoded.width, decoded.height, {
     region: target,
     transparentColor: keyColor,
+    colorTolerance: options.colorTolerance,
+    autoBgFromBorder: options.autoBgFromBorder,
     mergeGapPx: options.mergeGapPx ?? 0,
     minSize: options.minSize ?? 1,
   })
@@ -623,14 +663,126 @@ export function splitTileDefinitionByIslandsInDocument(
   }
 }
 
+export function splitTileDefinitionAtAxisInDocument(
+  doc: ProjectDocument,
+  tilesetId: Id,
+  tileId: Id,
+  axis: 'x' | 'y',
+  splitAt?: number,
+): { readonly document: ProjectDocument; readonly createdTileIds: readonly Id[] } {
+  const ts = doc.tilesets?.[tilesetId]
+  if (!ts || !ts.definitions) return { document: doc, createdTileIds: [] }
+  const idx = ts.definitions.findIndex((d) => d.id === tileId)
+  if (idx < 0) return { document: doc, createdTileIds: [] }
+  const target = ts.definitions[idx]!
+  const parts = splitAtlasRectAtAxis(target, axis, splitAt)
+  if (!parts) return { document: doc, createdTileIds: [] }
+
+  const createdIds: Id[] = [target.id, makeTsId('tile')]
+  const replacements: TilesetTileDefinition[] = parts.map((rect, subIdx) => ({
+    ...(subIdx === 0 ? target : {}),
+    id: createdIds[subIdx]!,
+    name: `${target.name}_${subIdx + 1}`,
+    x: rect.x,
+    y: rect.y,
+    width: rect.width,
+    height: rect.height,
+    ...(target.anchor ? { anchor: target.anchor } : {}),
+  }))
+
+  const nextDefs = [...ts.definitions]
+  nextDefs.splice(idx, 1, ...replacements)
+  return {
+    document: setDocumentTileset(doc, {
+      ...ts,
+      slicingMode: 'atlas',
+      definitions: nextDefs,
+    }),
+    createdTileIds: createdIds,
+  }
+}
+
+export function subdivideTileDefinitionGridInDocument(
+  doc: ProjectDocument,
+  tilesetId: Id,
+  tileId: Id,
+  cols: number,
+  rows: number,
+  options: {
+    readonly trimToContent?: boolean
+    readonly transparentColor?: string | null
+    readonly colorTolerance?: number
+    readonly autoBgFromBorder?: boolean
+  } = {},
+): { readonly document: ProjectDocument; readonly createdTileIds: readonly Id[] } {
+  const ts = doc.tilesets?.[tilesetId]
+  if (!ts || !ts.definitions) return { document: doc, createdTileIds: [] }
+  const idx = ts.definitions.findIndex((d) => d.id === tileId)
+  if (idx < 0) return { document: doc, createdTileIds: [] }
+  const target = ts.definitions[idx]!
+  const rawCells = subdivideAtlasRectGrid(target, cols, rows)
+  if (rawCells.length <= 1) return { document: doc, createdTileIds: [] }
+
+  const source = ts.sourceAssetId ? doc.tilesetSources?.[ts.sourceAssetId] : undefined
+  const decoded = source ? decodeTilesetSourceRgba(source) : null
+  const keyColor =
+    options.transparentColor !== undefined ? options.transparentColor : ts.transparentColor
+
+  const finalRects: AtlasRect[] = []
+  for (const cell of rawCells) {
+    if (options.trimToContent && decoded) {
+      const trimmed = trimRectToOpaquePixels(decoded.pixels, decoded.width, decoded.height, cell, {
+        transparentColor: keyColor,
+        colorTolerance: options.colorTolerance,
+        autoBgFromBorder: options.autoBgFromBorder,
+      })
+      if (trimmed) finalRects.push(trimmed)
+    } else {
+      finalRects.push(cell)
+    }
+  }
+  if (finalRects.length === 0) return { document: doc, createdTileIds: [] }
+
+  const createdIds: Id[] = []
+  const replacements: TilesetTileDefinition[] = finalRects.map((rect, subIdx) => {
+    const id = subIdx === 0 ? target.id : makeTsId('tile')
+    createdIds.push(id)
+    return {
+      ...(subIdx === 0 ? target : {}),
+      id,
+      name: `${target.name}_${subIdx + 1}`,
+      x: rect.x,
+      y: rect.y,
+      width: rect.width,
+      height: rect.height,
+      ...(target.anchor ? { anchor: target.anchor } : {}),
+    }
+  })
+
+  const nextDefs = [...ts.definitions]
+  nextDefs.splice(idx, 1, ...replacements)
+  return {
+    document: setDocumentTileset(doc, {
+      ...ts,
+      slicingMode: 'atlas',
+      definitions: nextDefs,
+    }),
+    createdTileIds: createdIds,
+  }
+}
+
 export function applyAutoDetectedObjectsInDocument(
   doc: ProjectDocument,
   tilesetId: Id,
   options: {
+    readonly region?: AtlasRect
+    readonly targetTileIdToReplace?: Id
     readonly mergeGapPx?: number
     readonly minSize?: number
     readonly replace?: boolean
     readonly transparentColor?: string | null
+    readonly colorTolerance?: number
+    readonly autoBgFromBorder?: boolean
   } = {},
 ): ProjectDocument {
   const ts = doc.tilesets?.[tilesetId]
@@ -639,15 +791,49 @@ export function applyAutoDetectedObjectsInDocument(
   const decoded = source ? decodeTilesetSourceRgba(source) : null
   if (!decoded) return doc
 
+  const existingDefs = ts.definitions ?? []
+  const targetDef = options.targetTileIdToReplace
+    ? existingDefs.find((d) => d.id === options.targetTileIdToReplace)
+    : undefined
+  const scopedRegion = options.region ?? targetDef
+
   const nextTransparent =
     options.transparentColor !== undefined ? options.transparentColor : (ts.transparentColor ?? null)
   const detected = detectOpaqueObjectBounds(decoded.pixels, decoded.width, decoded.height, {
+    ...(scopedRegion ? { region: scopedRegion } : {}),
     transparentColor: nextTransparent,
+    colorTolerance: options.colorTolerance,
+    autoBgFromBorder: options.autoBgFromBorder,
     mergeGapPx: options.mergeGapPx ?? 0,
     minSize: options.minSize ?? 1,
   })
 
-  const existingDefs = ts.definitions ?? []
+  if (targetDef) {
+    if (detected.length === 0) return doc
+    const targetIdx = existingDefs.findIndex((d) => d.id === targetDef.id)
+    const replacements: TilesetTileDefinition[] = detected.map((rect, subIdx) => ({
+      ...(subIdx === 0 ? targetDef : {}),
+      id: subIdx === 0 ? targetDef.id : makeTsId('tile'),
+      name:
+        detected.length === 1
+          ? targetDef.name
+          : `${targetDef.name}_${subIdx + 1}`,
+      x: rect.x,
+      y: rect.y,
+      width: rect.width,
+      height: rect.height,
+      ...(targetDef.anchor ? { anchor: targetDef.anchor } : {}),
+    }))
+    const nextDefs = [...existingDefs]
+    nextDefs.splice(targetIdx, 1, ...replacements)
+    return setDocumentTileset(doc, {
+      ...ts,
+      slicingMode: 'atlas',
+      definitions: nextDefs,
+      ...(nextTransparent ? { transparentColor: nextTransparent } : { transparentColor: null }),
+    })
+  }
+
   const existingByRect = new Map<string, TilesetTileDefinition>()
   for (const def of existingDefs) {
     existingByRect.set(`${def.x},${def.y},${def.width},${def.height}`, def)

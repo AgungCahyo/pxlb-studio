@@ -1036,6 +1036,177 @@ test.describe('Unified Tileset & Tilemap compact workspace', () => {
 
     expect(errors).toEqual([])
   })
+
+  test('dense opaque-background & touching-object atlas workflow: eyedropper, edge BG, color-match pick, manual split/subgrid, keyboard nudge, persistence, and mobile layout', async ({
+    page,
+  }) => {
+    const errors: string[] = []
+    page.on('pageerror', (err) => errors.push(err.message))
+
+    // Build 64x64 opaque atlas PNG with noisy light-gray background (#dcdcdc / #dedede):
+    // 1. Touching contrasting pair at (4, 4, 32x16): crimson 16x16 at (4,4) touching cobalt-blue 16x16 at (20,4)
+    // 2. Small green gem (12x12) at (48, 8)
+    // 3. Touching same-border 2-tile row at (4, 32, 32x16) containing interior background-colored highlight (221,221,221)
+    const w = 64
+    const h = 64
+    const rgba = new Uint8ClampedArray(w * h * 4)
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
+        const off = (y * w + x) * 4
+        const v = (x + y) % 2 === 0 ? 220 : 222
+        rgba[off] = v
+        rgba[off + 1] = v
+        rgba[off + 2] = v
+        rgba[off + 3] = 255
+      }
+    }
+    const paintBox = (rx: number, ry: number, rw: number, rh: number, r: number, g: number, b: number) => {
+      for (let y = ry; y < ry + rh; y += 1) {
+        for (let x = rx; x < rx + rw; x += 1) {
+          const off = (y * w + x) * 4
+          rgba[off] = r
+          rgba[off + 1] = g
+          rgba[off + 2] = b
+          rgba[off + 3] = 255
+        }
+      }
+    }
+    // Touching crimson + blue pair (0px gap)
+    paintBox(4, 4, 16, 16, 224, 52, 64)
+    paintBox(20, 4, 16, 16, 48, 124, 244)
+    // Green gem
+    paintBox(48, 8, 12, 12, 42, 198, 88)
+    // Same-color framed 32x16 double block with interior highlight matching BG gray
+    paintBox(4, 32, 32, 16, 40, 44, 58)
+    paintBox(8, 36, 8, 8, 221, 221, 221)
+    paintBox(24, 36, 8, 8, 221, 221, 221)
+    const densePng = Buffer.from(encodeRgbaPngBytes(rgba, w, h))
+
+    await openEditor(page)
+    await openTilemapWorkspace(page)
+    await expect(page.getByTestId('tm-ws-root')).toBeVisible()
+
+    // Upload via Import Atlas
+    const [fileChooser] = await Promise.all([
+      page.waitForEvent('filechooser'),
+      page.getByTestId('tm-ws-empty-upload-atlas-btn').click(),
+    ])
+    await fileChooser.setFiles({
+      name: 'dense_opaque_atlas.png',
+      mimeType: 'image/png',
+      buffer: densePng,
+    })
+
+    // Initially opaque image has 1 full-canvas component; open Slicer Drawer to isolate objects cleanly
+    await page.getByTestId('tm-ws-open-slicer-btn').click()
+    await expect(page.getByTestId('tm-ws-slicer-panel')).toBeVisible()
+    await expect(page.getByTestId('ts-ws-mode-atlas')).toHaveAttribute('aria-selected', 'true')
+
+    const sheetClientPt = async (sx: number, sy: number) =>
+      page.getByTestId('ts-ws-sheet-canvas').evaluate(
+        (el, coords) => {
+          const canvas = el as HTMLCanvasElement
+          const rect = canvas.getBoundingClientRect()
+          const zoom = Number(canvas.dataset.zoom || '1')
+          const panX = Number(canvas.dataset.panX || '0')
+          const panY = Number(canvas.dataset.panY || '0')
+          return {
+            x: rect.left + panX + coords.sx * zoom,
+            y: rect.top + panY + coords.sy * zoom,
+          }
+        },
+        { sx, sy },
+      )
+
+    // Pick BG color directly from sheet corner (1, 1) using Eyedropper, set Tolerance=8 & Edge BG=ON, then Auto-Detect
+    await page.getByTestId('ts-ws-colorkey-pick-btn').click()
+    const bgPt = await sheetClientPt(1, 1)
+    await page.mouse.click(bgPt.x, bgPt.y)
+    await page.getByTestId('ts-ws-colorkey-tol').fill('8')
+    await page.getByTestId('ts-ws-auto-bg').check()
+    await page.getByTestId('ts-ws-auto-detect-btn').click()
+
+    // Detects 3 clusters: (4,4 32x16 red+blue touching), (48,8 12x12 green gem), (4,32 32x16 double block)
+    await expect(page.getByTestId('tm-ws-tile-grid').locator('.tile-ws-thumb-card')).toHaveCount(3)
+
+    // Auto-Pick in Color Match mode isolates the touching blue 16x16 half at (28, 12)
+    await page.getByTestId('ts-ws-tool-pick').click()
+    await page.getByTestId('ts-ws-pick-mode').selectOption('color-match')
+    const bluePt = await sheetClientPt(28, 12)
+    await page.mouse.click(bluePt.x, bluePt.y)
+    await expect(page.getByTestId('tm-ws-tile-grid').locator('.tile-ws-thumb-card')).toHaveCount(4)
+    await expect(page.getByTestId('ts-ws-obj-x')).toHaveValue('20')
+    await expect(page.getByTestId('ts-ws-obj-w')).toHaveValue('16')
+    await expect(page.getByTestId('ts-ws-obj-h')).toHaveValue('16')
+    // Delete the extra picked blue tile so we also test ÷V on the original 32x16 red+blue cluster
+    await page.getByTestId('ts-ws-obj-del-btn').click()
+    await expect(page.getByTestId('tm-ws-tile-grid').locator('.tile-ws-thumb-card')).toHaveCount(3)
+
+    // Split touching 32x16 red+blue cluster vertically (÷V) -> two 16x16 tiles!
+    await page.getByTestId('tm-ws-tile-0').click()
+    await expect(page.getByTestId('ts-ws-obj-w')).toHaveValue('32')
+    await page.getByTestId('ts-ws-split-v-btn').click()
+    await expect(page.getByTestId('tm-ws-tile-grid').locator('.tile-ws-thumb-card')).toHaveCount(4)
+    await page.getByTestId('tm-ws-tile-0').click()
+    await expect(page.getByTestId('ts-ws-obj-w')).toHaveValue('16')
+
+    // Sub-slice touching same-color 32x16 double frame into 2x1 -> 5 tiles total
+    await page.getByTestId('tm-ws-tile-3').click()
+    await expect(page.getByTestId('ts-ws-obj-w')).toHaveValue('32')
+    await page.getByTestId('ts-ws-subgrid-cols').fill('2')
+    await page.getByTestId('ts-ws-subgrid-rows').fill('1')
+    await page.getByTestId('ts-ws-subgrid-btn').click()
+    await expect(page.getByTestId('tm-ws-tile-grid').locator('.tile-ws-thumb-card')).toHaveCount(5)
+
+    // Draw Box with Auto-Trim OFF + keyboard precision nudge (ArrowRight) & resize (Alt+ArrowRight)
+    await page.getByTestId('ts-ws-tool-draw').click()
+    await page.getByTestId('ts-ws-trim-on-draw').uncheck()
+    const dStart = await sheetClientPt(46, 6)
+    const dEnd = await sheetClientPt(59, 19)
+    await page.mouse.move(dStart.x, dStart.y)
+    await page.mouse.down()
+    await page.mouse.move(dEnd.x, dEnd.y, { steps: 4 })
+    await page.mouse.up()
+    await expect(page.getByTestId('tm-ws-tile-grid').locator('.tile-ws-thumb-card')).toHaveCount(6)
+    await page.getByTestId('ts-ws-obj-x').waitFor()
+    const beforeX = Number(await page.getByTestId('ts-ws-obj-x').inputValue())
+    const beforeW = Number(await page.getByTestId('ts-ws-obj-w').inputValue())
+    await page.locator('.tile-ws-slicer-viewport').focus()
+    await page.keyboard.press('ArrowRight')
+    await expect(page.getByTestId('ts-ws-obj-x')).toHaveValue(String(beforeX + 1))
+    await page.keyboard.press('Alt+ArrowRight')
+    await expect(page.getByTestId('ts-ws-obj-w')).toHaveValue(String(beforeW + 1))
+    await page.keyboard.press('Delete')
+    await expect(page.getByTestId('tm-ws-tile-grid').locator('.tile-ws-thumb-card')).toHaveCount(5)
+
+    await page.getByTestId('tm-ws-slicer-close').click()
+
+    // Paint the split blue 16x16 half (tile 1: right half of tile-0 split) onto tilemap cell (2, 2)
+    await page.getByTestId('tm-ws-tile-1').click()
+    await page.getByTestId('tm-ws-fit').click()
+    const paintPt = await cellClientPoint(page, 2, 2)
+    await page.mouse.click(paintPt.x, paintPt.y)
+    await expect.poll(async () => (await readCanvasCenterRgb(page, 2, 2))[2]).toBeGreaterThan(200)
+
+    // Save & reload persistence check
+    await page.getByTestId('save-project').click()
+    await expect(page.locator('.toast-banner')).toBeVisible()
+    await page.reload()
+    await openTilemapWorkspace(page)
+    await page.getByTestId('tm-ws-fit').click()
+    await expect(page.getByTestId('tm-ws-tile-grid').locator('.tile-ws-thumb-card')).toHaveCount(5)
+    await expect.poll(async () => (await readCanvasCenterRgb(page, 2, 2))[2]).toBeGreaterThan(200)
+
+    // Mobile 390x844 responsive check
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(page.getByTestId('tm-ws-mobile-sheet')).toBeVisible()
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    )
+    expect(overflow).toBeLessThanOrEqual(1)
+
+    expect(errors).toEqual([])
+  })
 })
 
 

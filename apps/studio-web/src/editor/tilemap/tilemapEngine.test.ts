@@ -38,8 +38,11 @@ import {
   renderTilemapCompositeRgba,
   resliceTilesetInDocument,
   setTilesetSlicingModeInDocument,
+  setTilesetTransparentColorInDocument,
+  splitTileDefinitionAtAxisInDocument,
   splitTileDefinitionByIslandsInDocument,
   stepTileCellsBresenham,
+  subdivideTileDefinitionGridInDocument,
   transformTilemapSelection,
   trimTileDefinitionsInDocument,
   updateTileDefinitionInTileset,
@@ -578,5 +581,175 @@ describe('tilemapEngine & source-referenced tileset pipeline', () => {
     expect(decodedTs?.slicingMode).toBe('atlas')
     const decodedTree = decodedTs?.definitions?.find((d) => d.id === mergedTree.id)
     expect(decodedTree).toMatchObject({ x: 20, y: 4, width: 24, height: 36, anchor: 'bottom-left' })
+  })
+
+  it('handles opaque/noisy backgrounds, interlocking sprites, color-match pick, and manual touching splits', () => {
+    const w = 64
+    const h = 48
+    const rgba = new Uint8ClampedArray(w * h * 4)
+    // Paint opaque slightly noisy off-white background (#f4f4f4 .. #f8f8f8)
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
+        const off = (y * w + x) * 4
+        const v = (x + y) % 2 === 0 ? 244 : 248
+        rgba[off] = v
+        rgba[off + 1] = v
+        rgba[off + 2] = v
+        rgba[off + 3] = 255
+      }
+    }
+    const fill = (rx: number, ry: number, rw: number, rh: number, r: number, g: number, b: number) => {
+      for (let y = ry; y < ry + rh; y += 1) {
+        for (let x = rx; x < rx + rw; x += 1) {
+          const off = (y * w + x) * 4
+          rgba[off] = r
+          rgba[off + 1] = g
+          rgba[off + 2] = b
+          rgba[off + 3] = 255
+        }
+      }
+    }
+
+    // 1. Sprite with matching white interior highlight inside dark outline (2, 2, 10x10)
+    fill(2, 2, 10, 10, 32, 36, 48)
+    fill(5, 5, 4, 4, 246, 246, 246) // matches background color!
+
+    // 2. Interlocking L-shapes with overlapping AABBs at 0px gap:
+    // Upper-left L (16..27, 2..13) and lower-right L (22..31, 8..17) do NOT touch directly
+    fill(16, 2, 12, 4, 220, 70, 70)
+    fill(16, 2, 4, 12, 220, 70, 70)
+    fill(28, 8, 4, 10, 60, 140, 230)
+    fill(22, 14, 10, 4, 60, 140, 230)
+
+    // 3. Touching 0px-gap colored blocks side-by-side at (4, 22, 24x12): left red 12x12 + right green 12x12
+    fill(4, 22, 12, 12, 210, 50, 50)
+    fill(16, 22, 12, 12, 50, 190, 90)
+
+    // autoBgFromBorder + colorTolerance detects exterior noisy off-white cleanly without splitting interior highlight,
+    // AND mergeGapPx=0 keeps the interlocking L-shapes as 2 distinct bounding boxes!
+    const detected = detectOpaqueObjectBounds(rgba, w, h, {
+      autoBgFromBorder: true,
+      colorTolerance: 6,
+      mergeGapPx: 0,
+      minSize: 2,
+    })
+    expect(detected).toEqual([
+      { x: 2, y: 2, width: 10, height: 10 },
+      { x: 16, y: 2, width: 12, height: 12 },
+      { x: 22, y: 8, width: 10, height: 10 },
+      { x: 4, y: 22, width: 24, height: 12 },
+    ])
+
+    // Auto-Pick color-match mode isolates the touching green block (12x12) inside the 24x12 touching cluster!
+    const colorPicked = detectObjectBoundsAtPoint(rgba, w, h, 20, 28, {
+      mode: 'color-match',
+      colorTolerance: 8,
+      autoBgFromBorder: true,
+    })
+    expect(colorPicked).toEqual({ x: 16, y: 22, width: 12, height: 12 })
+
+    let doc = createDocument({ width: 16, height: 16 })
+    const created = createTilesetFromRgbaSource(doc, {
+      name: 'DenseAtlas',
+      sourceName: 'dense.png',
+      rgba,
+      width: w,
+      height: h,
+      slicingMode: 'atlas',
+      autoDetectOptions: { autoBgFromBorder: true, colorTolerance: 6, mergeGapPx: 0 },
+    })
+    doc = created.document
+    const tsId = created.tileset.id
+    expect(created.tileset.definitions).toHaveLength(4)
+
+    // Empty-region trim guard returns null tileId when trimToContent is true over pure background
+    const emptyTrimmed = addManualTileDefinitionInDocument(
+      doc,
+      tsId,
+      { x: 48, y: 34, width: 10, height: 10 },
+      { trimToContent: true, autoBgFromBorder: true, colorTolerance: 6 },
+    )
+    expect(emptyTrimmed.tileId).toBeNull()
+
+    // While trimToContent=false keeps exact manual bounds on background/custom region
+    const rawManual = addManualTileDefinitionInDocument(
+      doc,
+      tsId,
+      { x: 48, y: 34, width: 10, height: 10 },
+      { trimToContent: false },
+    )
+    expect(rawManual.tileId).toBeTruthy()
+    doc = rawManual.document
+
+    // Persist transparent key via setTilesetTransparentColorInDocument
+    doc = setTilesetTransparentColorInDocument(doc, tsId, '#f6f6f6')
+    expect(doc.tilesets![tsId]!.transparentColor).toBe('#f6f6f6')
+
+    // Split touching 24x12 block vertically -> two 12x12 tiles
+    const touchingDef = doc.tilesets![tsId]!.definitions!.find(
+      (d) => d.x === 4 && d.y === 22 && d.width === 24 && d.height === 12,
+    )!
+    const splitV = splitTileDefinitionAtAxisInDocument(doc, tsId, touchingDef.id, 'x')
+    doc = splitV.document
+    expect(splitV.createdTileIds).toHaveLength(2)
+    const leftHalf = doc.tilesets![tsId]!.definitions!.find((d) => d.id === splitV.createdTileIds[0])!
+    const rightHalf = doc.tilesets![tsId]!.definitions!.find((d) => d.id === splitV.createdTileIds[1])!
+    expect({ x: leftHalf.x, y: leftHalf.y, width: leftHalf.width, height: leftHalf.height }).toEqual({
+      x: 4,
+      y: 22,
+      width: 12,
+      height: 12,
+    })
+    expect({ x: rightHalf.x, y: rightHalf.y, width: rightHalf.width, height: rightHalf.height }).toEqual({
+      x: 16,
+      y: 22,
+      width: 12,
+      height: 12,
+    })
+
+    // Split horizontally then sub-slice 2x2 grid
+    const splitH = splitTileDefinitionAtAxisInDocument(doc, tsId, leftHalf.id, 'y')
+    doc = splitH.document
+    expect(splitH.createdTileIds).toHaveLength(2)
+    const topQuarter = doc.tilesets![tsId]!.definitions!.find((d) => d.id === splitH.createdTileIds[0])!
+    expect(topQuarter.height).toBe(6)
+
+    const subgrid = subdivideTileDefinitionGridInDocument(doc, tsId, rightHalf.id, 2, 2, { trimToContent: false })
+    doc = subgrid.document
+    expect(subgrid.createdTileIds).toHaveLength(4)
+    const sub0 = doc.tilesets![tsId]!.definitions!.find((d) => d.id === subgrid.createdTileIds[0])!
+    expect({ x: sub0.x, y: sub0.y, width: sub0.width, height: sub0.height }).toEqual({
+      x: 16,
+      y: 22,
+      width: 6,
+      height: 6,
+    })
+
+    // Verify interior highlight pixel on first sprite stays opaque (was not knocked out by edge-only flood fill)
+    const spriteWithHighlight = doc.tilesets![tsId]!.definitions![0]!
+    const spriteRgba = resolveTileRgba(doc, tsId, spriteWithHighlight.id)!
+    // Wait: setTilesetTransparentColorInDocument set exact #f6f6f6 above; test resolveTileRgba when key is cleared back to null
+    doc = setTilesetTransparentColorInDocument(doc, tsId, null)
+    const spriteRgbaNoKey = resolveTileRgba(doc, tsId, spriteWithHighlight.id)!
+    const centerOff = (4 * spriteWithHighlight.width + 4) * 4
+    expect(spriteRgba.pixels[centerOff + 3]).toBe(0)
+    expect(spriteRgbaNoKey.pixels[centerOff]).toBe(246)
+    expect(spriteRgbaNoKey.pixels[centerOff + 3]).toBe(255)
+
+    // Non-destructive re-detect inside a single bounding region covering the two interlocking L-shapes
+    const mergedL = mergeTileDefinitionsInDocument(doc, tsId, [
+      doc.tilesets![tsId]!.definitions![1]!.id,
+      doc.tilesets![tsId]!.definitions![2]!.id,
+    ])
+    doc = mergedL.document
+    const countBeforeRedetect = doc.tilesets![tsId]!.definitions!.length
+    doc = applyAutoDetectedObjectsInDocument(doc, tsId, {
+      targetTileIdToReplace: mergedL.mergedTileId!,
+      autoBgFromBorder: true,
+      colorTolerance: 6,
+      mergeGapPx: 0,
+      minSize: 2,
+    })
+    expect(doc.tilesets![tsId]!.definitions!.length).toBe(countBeforeRedetect + 1)
   })
 })
