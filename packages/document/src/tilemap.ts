@@ -72,6 +72,11 @@ export interface TilesetTileDefinition {
   readonly y: number
   readonly width: number
   readonly height: number
+  /**
+   * Optional row-major bit-packed (LSBit-first) pixel selection mask aligned to (x, y, width, height).
+   * When present, only pixels with bit = 1 belong to this tile/object; bit = 0 pixels stay transparent.
+   */
+  readonly maskBase64?: string
   readonly anchor?: TileAnchor
   readonly collision?: TileCollisionSpec
   readonly customData?: Readonly<Record<string, string | number | boolean>>
@@ -88,7 +93,135 @@ export interface TilesetSlicingRule {
   readonly offsetY: number
   readonly spacingX: number
   readonly spacingY: number
+  readonly marginTop?: number
+  readonly marginBottom?: number
+  readonly marginLeft?: number
+  readonly marginRight?: number
   readonly skipEmpty: boolean
+}
+
+const B64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+const B64_LOOKUP = (() => {
+  const table = new Int16Array(128).fill(-1)
+  for (let i = 0; i < B64_ALPHABET.length; i += 1) {
+    table[B64_ALPHABET.charCodeAt(i)] = i
+  }
+  return table
+})()
+
+function encodeBytesBase64Pure(bytes: Uint8Array): string {
+  let out = ''
+  for (let i = 0; i < bytes.length; i += 3) {
+    const b0 = bytes[i] ?? 0
+    const has1 = i + 1 < bytes.length
+    const has2 = i + 2 < bytes.length
+    const b1 = has1 ? (bytes[i + 1] ?? 0) : 0
+    const b2 = has2 ? (bytes[i + 2] ?? 0) : 0
+    const triplet = (b0 << 16) | (b1 << 8) | b2
+    out += B64_ALPHABET[(triplet >> 18) & 63]!
+    out += B64_ALPHABET[(triplet >> 12) & 63]!
+    out += has1 ? B64_ALPHABET[(triplet >> 6) & 63]! : '='
+    out += has2 ? B64_ALPHABET[triplet & 63]! : '='
+  }
+  return out
+}
+
+function decodeBase64BytesPure(base64: string): Uint8Array | null {
+  const clean = base64.trim()
+  if (clean.length === 0 || clean.length % 4 !== 0) return null
+  let pad = 0
+  if (clean.endsWith('==')) pad = 2
+  else if (clean.endsWith('=')) pad = 1
+  const outLen = (clean.length / 4) * 3 - pad
+  if (outLen < 0) return null
+  const out = new Uint8Array(outLen)
+  let outIdx = 0
+  for (let i = 0; i < clean.length; i += 4) {
+    const c0 = clean.charCodeAt(i)
+    const c1 = clean.charCodeAt(i + 1)
+    const c2 = clean.charCodeAt(i + 2)
+    const c3 = clean.charCodeAt(i + 3)
+    const v0 = c0 < 128 ? B64_LOOKUP[c0]! : -1
+    const v1 = c1 < 128 ? B64_LOOKUP[c1]! : -1
+    const v2 = c2 === 61 ? 0 : c2 < 128 ? B64_LOOKUP[c2]! : -1
+    const v3 = c3 === 61 ? 0 : c3 < 128 ? B64_LOOKUP[c3]! : -1
+    if (v0 < 0 || v1 < 0 || v2 < 0 || v3 < 0) return null
+    const triplet = (v0 << 18) | (v1 << 12) | (v2 << 6) | v3
+    if (outIdx < outLen) out[outIdx++] = (triplet >> 16) & 0xff
+    if (outIdx < outLen) out[outIdx++] = (triplet >> 8) & 0xff
+    if (outIdx < outLen) out[outIdx++] = triplet & 0xff
+  }
+  return out
+}
+
+/** Encodes a binary pixel mask (`0`/`1` per pixel, length >= width * height) to compact LSBit-first Base64. */
+export function encodeTilePixelMask(
+  mask: Uint8Array,
+  width: number,
+  height: number,
+): string {
+  const w = Math.max(1, Math.round(width))
+  const h = Math.max(1, Math.round(height))
+  const total = w * h
+  const packed = new Uint8Array(Math.ceil(total / 8))
+  for (let i = 0; i < total; i += 1) {
+    if ((mask[i] ?? 0) !== 0) {
+      packed[i >> 3]! |= 1 << (i & 7)
+    }
+  }
+  return encodeBytesBase64Pure(packed)
+}
+
+/** Decodes a Base64 pixel mask back into a `Uint8Array` (`0` | `1`) of length `width * height`. */
+export function decodeTilePixelMask(
+  maskBase64: string | undefined,
+  width: number,
+  height: number,
+): Uint8Array | null {
+  if (!maskBase64 || width <= 0 || height <= 0) return null
+  const total = Math.round(width) * Math.round(height)
+  const expectedBytes = Math.ceil(total / 8)
+  const packed = decodeBase64BytesPure(maskBase64)
+  if (!packed || packed.length !== expectedBytes) return null
+  const out = new Uint8Array(total)
+  for (let i = 0; i < total; i += 1) {
+    out[i] = (packed[i >> 3]! >> (i & 7)) & 1
+  }
+  return out
+}
+
+export function isFullTilePixelMask(
+  mask: Uint8Array,
+  width: number,
+  height: number,
+): boolean {
+  const total = Math.max(0, Math.round(width) * Math.round(height))
+  for (let i = 0; i < total; i += 1) {
+    if ((mask[i] ?? 0) === 0) return false
+  }
+  return true
+}
+
+export function remapTilePixelMaskToRect(
+  srcMask: Uint8Array,
+  srcRect: { readonly x: number; readonly y: number; readonly width: number; readonly height: number },
+  dstRect: { readonly x: number; readonly y: number; readonly width: number; readonly height: number },
+): Uint8Array {
+  const out = new Uint8Array(Math.max(1, dstRect.width * dstRect.height))
+  const minX = Math.max(srcRect.x, dstRect.x)
+  const minY = Math.max(srcRect.y, dstRect.y)
+  const maxX = Math.min(srcRect.x + srcRect.width, dstRect.x + dstRect.width)
+  const maxY = Math.min(srcRect.y + srcRect.height, dstRect.y + dstRect.height)
+  for (let gy = minY; gy < maxY; gy += 1) {
+    const sy = gy - srcRect.y
+    const dy = gy - dstRect.y
+    for (let gx = minX; gx < maxX; gx += 1) {
+      const sx = gx - srcRect.x
+      const dx = gx - dstRect.x
+      out[dy * dstRect.width + dx] = srcMask[sy * srcRect.width + sx] ? 1 : 0
+    }
+  }
+  return out
 }
 
 export interface TilemapCell {
@@ -1000,9 +1133,13 @@ export function validateTilesetExtensions(
       !Number.isInteger(s.spacingX) ||
       s.spacingX < 0 ||
       !Number.isInteger(s.spacingY) ||
-      s.spacingY < 0
+      s.spacingY < 0 ||
+      (s.marginTop !== undefined && (!Number.isInteger(s.marginTop) || s.marginTop < 0)) ||
+      (s.marginBottom !== undefined && (!Number.isInteger(s.marginBottom) || s.marginBottom < 0)) ||
+      (s.marginLeft !== undefined && (!Number.isInteger(s.marginLeft) || s.marginLeft < 0)) ||
+      (s.marginRight !== undefined && (!Number.isInteger(s.marginRight) || s.marginRight < 0))
     ) {
-      issues.push(tIssue('TILESET_SLICING_OFFSETS', `${path}.slicing`, 'Slicing offset/spacing must be non-negative integers'))
+      issues.push(tIssue('TILESET_SLICING_OFFSETS', `${path}.slicing`, 'Slicing offset/spacing/margins must be non-negative integers'))
     }
   }
   if (tileset.terrains !== undefined) {
@@ -1059,6 +1196,12 @@ export function validateTilesetExtensions(
         def.height <= 0
       ) {
         issues.push(tIssue('TILESET_DEF_RECT', defPath, 'Tile definition rect is invalid'))
+      }
+      if (
+        def.maskBase64 !== undefined &&
+        decodeTilePixelMask(def.maskBase64, def.width, def.height) === null
+      ) {
+        issues.push(tIssue('TILESET_DEF_MASK', `${defPath}.maskBase64`, 'Tile definition pixel mask is invalid'))
       }
       if (
         def.anchor !== undefined &&

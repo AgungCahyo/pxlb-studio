@@ -3,10 +3,14 @@ import {
   composeTileTransformState,
   createEmptyTilemapData,
   createIdFactory,
+  decodeTilePixelMask,
+  encodeTilePixelMask,
   ensureDocHasTilemap,
   findCel,
   getDefaultTileAnchor,
   getTilemapCellFromLayer,
+  isFullTilePixelMask,
+  remapTilePixelMaskToRect,
   removeTilesetFromDocument,
   removeTilesetSourceAssetInDocument,
   resolveTilePlacementOffset,
@@ -41,12 +45,17 @@ import { compositeDocument, hexToRgb } from '../model'
 import { decodeTilesetTileBuffer, ensureTilesetForTilemapLayer } from '../tileset'
 import {
   clampAtlasRect,
-  detectOpaqueObjectBounds,
+  combineAtlasSelectionObjects,
+  detectOpaqueObjectsWithMasks,
+  extractSelectionMaskFromDefinition,
   mergeAtlasRects,
   splitAtlasRectAtAxis,
   subdivideAtlasRectGrid,
-  trimRectToOpaquePixels,
+  trimAtlasObjectToOpaquePixels,
+  trimMaskToNonZeroPixels,
+  type AtlasDetectedObject,
   type AtlasRect,
+  type AtlasSelectionCombineMode,
 } from './atlasSlicer'
 import {
   bytesToPngBase64,
@@ -85,6 +94,10 @@ export function clampSlicingRule(
   const offsetY = Math.max(0, Math.round(rule?.offsetY ?? 0))
   const spacingX = Math.max(0, Math.round(rule?.spacingX ?? 0))
   const spacingY = Math.max(0, Math.round(rule?.spacingY ?? 0))
+  const marginTop = Math.max(0, Math.round(rule?.marginTop ?? 0))
+  const marginBottom = Math.max(0, Math.round(rule?.marginBottom ?? 0))
+  const marginLeft = Math.max(0, Math.round(rule?.marginLeft ?? 0))
+  const marginRight = Math.max(0, Math.round(rule?.marginRight ?? 0))
   return {
     tileWidth,
     tileHeight,
@@ -92,6 +105,10 @@ export function clampSlicingRule(
     offsetY,
     spacingX,
     spacingY,
+    marginTop,
+    marginBottom,
+    marginLeft,
+    marginRight,
     skipEmpty: rule?.skipEmpty ?? true,
   }
 }
@@ -146,10 +163,18 @@ export function sliceSourceIntoTileDefinitions(
   const out: TilesetTileDefinition[] = []
   const stepX = rule.tileWidth + rule.spacingX
   const stepY = rule.tileHeight + rule.spacingY
+  const marginTop = Math.max(0, rule.marginTop ?? 0)
+  const marginBottom = Math.max(0, rule.marginBottom ?? 0)
+  const marginLeft = Math.max(0, rule.marginLeft ?? 0)
+  const marginRight = Math.max(0, rule.marginRight ?? 0)
+  const startX = marginLeft + Math.max(0, rule.offsetX)
+  const startY = marginTop + Math.max(0, rule.offsetY)
+  const limitX = srcWidth - marginRight
+  const limitY = srcHeight - marginBottom
   let seq = 0
 
-  for (let y = rule.offsetY; y + rule.tileHeight <= srcHeight; y += stepY) {
-    for (let x = rule.offsetX; x + rule.tileWidth <= srcWidth; x += stepX) {
+  for (let y = startY; y + rule.tileHeight <= limitY; y += stepY) {
+    for (let x = startX; x + rule.tileWidth <= limitX; x += stepX) {
       if (
         rule.skipEmpty &&
         isRectEmptyInSource(
@@ -168,7 +193,12 @@ export function sliceSourceIntoTileDefinitions(
       const rectKey = `${x},${y},${rule.tileWidth},${rule.tileHeight}`
       const preserved = existingByRect.get(rectKey)
       if (preserved) {
-        out.push(preserved)
+        if (preserved.maskBase64 !== undefined) {
+          const { maskBase64: _droppedMask, ...clean } = preserved
+          out.push(clean)
+        } else {
+          out.push(preserved)
+        }
       } else {
         out.push({
           id: makeTsId('tile'),
@@ -226,19 +256,20 @@ export function createTilesetFromRgbaSource(
   const rule = clampSlicingRule(options.slicing)
   const defs: TilesetTileDefinition[] =
     slicingMode === 'atlas'
-      ? detectOpaqueObjectBounds(options.rgba, w, h, {
+      ? detectOpaqueObjectsWithMasks(options.rgba, w, h, {
           transparentColor: options.transparentColor ?? null,
           mergeGapPx: options.autoDetectOptions?.mergeGapPx ?? 0,
           minSize: options.autoDetectOptions?.minSize ?? 1,
           colorTolerance: options.autoDetectOptions?.colorTolerance,
           autoBgFromBorder: options.autoDetectOptions?.autoBgFromBorder,
-        }).map((rect, idx) => ({
+        }).map((obj, idx) => ({
           id: makeTsId('tile'),
           name: `Object ${idx + 1}`,
-          x: rect.x,
-          y: rect.y,
-          width: rect.width,
-          height: rect.height,
+          x: obj.x,
+          y: obj.y,
+          width: obj.width,
+          height: obj.height,
+          ...(obj.maskBase64 ? { maskBase64: obj.maskBase64 } : {}),
         }))
       : sliceSourceIntoTileDefinitions(
           options.rgba,
@@ -247,9 +278,13 @@ export function createTilesetFromRgbaSource(
           rule,
           options.transparentColor ?? null,
         )
+  const usableWidth = Math.max(
+    1,
+    w - Math.max(0, rule.marginLeft ?? 0) - Math.max(0, rule.marginRight ?? 0) - Math.max(0, rule.offsetX),
+  )
   const cols = Math.max(
     1,
-    Math.min(16, Math.floor(Math.max(1, w - rule.offsetX) / Math.max(1, rule.tileWidth + rule.spacingX))),
+    Math.min(16, Math.floor(usableWidth / Math.max(1, rule.tileWidth + rule.spacingX))),
   )
   const tileset: TilesetAsset = {
     id: makeTsId('ts'),
@@ -441,6 +476,7 @@ export function addManualTileDefinitionInDocument(
   options: {
     readonly name?: string
     readonly anchor?: TileAnchor
+    readonly maskBase64?: string
     readonly trimToContent?: boolean
     readonly transparentColor?: string | null
     readonly colorTolerance?: number
@@ -461,18 +497,34 @@ export function addManualTileDefinitionInDocument(
       }
   if (!clamped) return { document: doc, tileId: null }
 
-  let finalRect = clamped
+  let finalObj: AtlasDetectedObject = clamped
+  if (options.maskBase64) {
+    const rawMask = decodeTilePixelMask(options.maskBase64, rect.width, rect.height)
+    if (rawMask) {
+      const remapped =
+        clamped.x === rect.x &&
+        clamped.y === rect.y &&
+        clamped.width === rect.width &&
+        clamped.height === rect.height
+          ? rawMask
+          : remapTilePixelMaskToRect(rawMask, rect, clamped)
+      const trimmedMask = trimMaskToNonZeroPixels(clamped, remapped)
+      if (!trimmedMask) return { document: doc, tileId: null }
+      finalObj = trimmedMask.object
+    }
+  }
+
   if (options.trimToContent && decoded) {
-    const trimmed = trimRectToOpaquePixels(decoded.pixels, decoded.width, decoded.height, clamped, {
+    const trimmedObj = trimAtlasObjectToOpaquePixels(decoded.pixels, decoded.width, decoded.height, finalObj, {
       transparentColor:
         options.transparentColor !== undefined ? options.transparentColor : ts.transparentColor,
       colorTolerance: options.colorTolerance,
       autoBgFromBorder: options.autoBgFromBorder,
     })
-    if (!trimmed) {
+    if (!trimmedObj) {
       return { document: doc, tileId: null }
     }
-    finalRect = trimmed
+    finalObj = trimmedObj
   }
 
   const existingDefs = ts.definitions ?? []
@@ -480,10 +532,11 @@ export function addManualTileDefinitionInDocument(
   const def: TilesetTileDefinition = {
     id: newId,
     name: options.name?.trim() || `Object ${existingDefs.length + 1}`,
-    x: finalRect.x,
-    y: finalRect.y,
-    width: finalRect.width,
-    height: finalRect.height,
+    x: finalObj.x,
+    y: finalObj.y,
+    width: finalObj.width,
+    height: finalObj.height,
+    ...(finalObj.maskBase64 ? { maskBase64: finalObj.maskBase64 } : {}),
     ...(options.anchor ? { anchor: options.anchor } : {}),
   }
   const updated: TilesetAsset = {
@@ -492,6 +545,122 @@ export function addManualTileDefinitionInDocument(
     definitions: [...existingDefs, def],
   }
   return { document: setDocumentTileset(doc, updated), tileId: newId }
+}
+
+export function applyAtlasSelectionMaskInDocument(
+  doc: ProjectDocument,
+  tilesetId: Id,
+  selection: AtlasDetectedObject,
+  options: {
+    readonly mode?: AtlasSelectionCombineMode
+    readonly targetTileId?: Id | null
+    readonly name?: string
+    readonly anchor?: TileAnchor
+  } = {},
+): {
+  readonly document: ProjectDocument
+  readonly tileId: Id | null
+  readonly action: 'created' | 'updated' | 'deleted' | 'noop'
+} {
+  const ts = doc.tilesets?.[tilesetId]
+  if (!ts) return { document: doc, tileId: null, action: 'noop' }
+  const mode = options.mode ?? 'replace'
+  const source = ts.sourceAssetId ? doc.tilesetSources?.[ts.sourceAssetId] : undefined
+  const clamped = source
+    ? clampAtlasRect(selection, source.width, source.height)
+    : {
+        x: Math.max(0, Math.round(selection.x)),
+        y: Math.max(0, Math.round(selection.y)),
+        width: Math.max(1, Math.round(selection.width)),
+        height: Math.max(1, Math.round(selection.height)),
+      }
+  if (!clamped) return { document: doc, tileId: null, action: 'noop' }
+
+  let incomingObj: AtlasDetectedObject = clamped
+  if (selection.maskBase64) {
+    const rawMask = decodeTilePixelMask(selection.maskBase64, selection.width, selection.height)
+    if (rawMask) {
+      const remapped =
+        clamped.x === selection.x &&
+        clamped.y === selection.y &&
+        clamped.width === selection.width &&
+        clamped.height === selection.height
+          ? rawMask
+          : remapTilePixelMaskToRect(rawMask, selection, clamped)
+      const trimmedMask = trimMaskToNonZeroPixels(clamped, remapped)
+      if (!trimmedMask) return { document: doc, tileId: null, action: 'noop' }
+      incomingObj = trimmedMask.object
+    }
+  }
+
+  const existingDefs = ts.definitions ?? []
+  const targetDef =
+    options.targetTileId && mode !== 'replace'
+      ? existingDefs.find((d) => d.id === options.targetTileId) ?? null
+      : null
+
+  if (!targetDef) {
+    if (mode === 'subtract') {
+      return { document: doc, tileId: null, action: 'noop' }
+    }
+    const newId = makeTsId('tile')
+    const createdDef: TilesetTileDefinition = {
+      id: newId,
+      name: options.name?.trim() || `Object ${existingDefs.length + 1}`,
+      x: incomingObj.x,
+      y: incomingObj.y,
+      width: incomingObj.width,
+      height: incomingObj.height,
+      ...(incomingObj.maskBase64 ? { maskBase64: incomingObj.maskBase64 } : {}),
+      ...(options.anchor ? { anchor: options.anchor } : {}),
+    }
+    return {
+      document: setDocumentTileset(doc, {
+        ...ts,
+        slicingMode: 'atlas',
+        definitions: [...existingDefs, createdDef],
+      }),
+      tileId: newId,
+      action: 'created',
+    }
+  }
+
+  const combined = combineAtlasSelectionObjects(targetDef, incomingObj, mode)
+  if (!combined) {
+    const nextDefs = existingDefs.filter((d) => d.id !== targetDef.id)
+    return {
+      document: setDocumentTileset(doc, {
+        ...ts,
+        slicingMode: 'atlas',
+        definitions: nextDefs,
+      }),
+      tileId: null,
+      action: 'deleted',
+    }
+  }
+
+  const nextDefs = existingDefs.map((def) => {
+    if (def.id !== targetDef.id) return def
+    const { maskBase64: _prevMask, ...rest } = def
+    return {
+      ...rest,
+      x: combined.x,
+      y: combined.y,
+      width: combined.width,
+      height: combined.height,
+      ...(combined.maskBase64 ? { maskBase64: combined.maskBase64 } : {}),
+    }
+  })
+
+  return {
+    document: setDocumentTileset(doc, {
+      ...ts,
+      slicingMode: 'atlas',
+      definitions: nextDefs,
+    }),
+    tileId: targetDef.id,
+    action: 'updated',
+  }
 }
 
 export function trimTileDefinitionsInDocument(
@@ -514,7 +683,7 @@ export function trimTileDefinitionsInDocument(
   let changed = false
   const nextDefs = ts.definitions.map((def) => {
     if (!targetIds.has(def.id)) return def
-    const trimmed = trimRectToOpaquePixels(decoded.pixels, decoded.width, decoded.height, def, {
+    const trimmed = trimAtlasObjectToOpaquePixels(decoded.pixels, decoded.width, decoded.height, def, {
       transparentColor: keyColor,
       colorTolerance: options.colorTolerance,
       autoBgFromBorder: options.autoBgFromBorder,
@@ -524,17 +693,20 @@ export function trimTileDefinitionsInDocument(
       trimmed.x === def.x &&
       trimmed.y === def.y &&
       trimmed.width === def.width &&
-      trimmed.height === def.height
+      trimmed.height === def.height &&
+      (trimmed.maskBase64 ?? undefined) === (def.maskBase64 ?? undefined)
     ) {
       return def
     }
     changed = true
+    const { maskBase64: _oldMask, ...rest } = def
     return {
-      ...def,
+      ...rest,
       x: trimmed.x,
       y: trimmed.y,
       width: trimmed.width,
       height: trimmed.height,
+      ...(trimmed.maskBase64 ? { maskBase64: trimmed.maskBase64 } : {}),
     }
   })
   if (!changed) return doc
@@ -563,18 +735,40 @@ export function mergeTileDefinitionsInDocument(
   if (!unionRect) {
     return { document: doc, mergedTileId: selectedDefs[0]!.id }
   }
+  const hasAnyMask = selectedDefs.some((d) => Boolean(d.maskBase64))
+  let mergedMaskBase64: string | undefined
+  if (hasAnyMask) {
+    const unionMask = new Uint8Array(unionRect.width * unionRect.height)
+    for (const part of selectedDefs) {
+      const partMask = extractSelectionMaskFromDefinition(part)
+      for (let py = 0; py < part.height; py += 1) {
+        const dy = part.y + py - unionRect.y
+        for (let px = 0; px < part.width; px += 1) {
+          if (partMask[py * part.width + px]) {
+            unionMask[dy * unionRect.width + (part.x + px - unionRect.x)] = 1
+          }
+        }
+      }
+    }
+    if (!isFullTilePixelMask(unionMask, unionRect.width, unionRect.height)) {
+      mergedMaskBase64 = encodeTilePixelMask(unionMask, unionRect.width, unionRect.height)
+    }
+  }
+
   const primary = selectedDefs[0]!
   const removeIds = new Set(selectedDefs.slice(1).map((d) => d.id))
   const nextDefs: TilesetTileDefinition[] = []
   for (const def of ts.definitions) {
     if (removeIds.has(def.id)) continue
     if (def.id === primary.id) {
+      const { maskBase64: _oldMask, ...rest } = def
       nextDefs.push({
-        ...def,
+        ...rest,
         x: unionRect.x,
         y: unionRect.y,
         width: unionRect.width,
         height: unionRect.height,
+        ...(mergedMaskBase64 ? { maskBase64: mergedMaskBase64 } : {}),
       })
     } else {
       nextDefs.push(def)
@@ -613,8 +807,12 @@ export function splitTileDefinitionByIslandsInDocument(
 
   const keyColor =
     options.transparentColor !== undefined ? options.transparentColor : ts.transparentColor
-  const islands = detectOpaqueObjectBounds(decoded.pixels, decoded.width, decoded.height, {
+  const targetMask = target.maskBase64
+    ? decodeTilePixelMask(target.maskBase64, target.width, target.height)
+    : null
+  const islands = detectOpaqueObjectsWithMasks(decoded.pixels, decoded.width, decoded.height, {
     region: target,
+    ...(targetMask ? { mask: targetMask } : {}),
     transparentColor: keyColor,
     colorTolerance: options.colorTolerance,
     autoBgFromBorder: options.autoBgFromBorder,
@@ -624,11 +822,18 @@ export function splitTileDefinitionByIslandsInDocument(
   if (islands.length === 0) return { document: doc, createdTileIds: [] }
   if (islands.length === 1) {
     const only = islands[0]!
-    const nextDefs = ts.definitions.map((d) =>
-      d.id === tileId
-        ? { ...d, x: only.x, y: only.y, width: only.width, height: only.height }
-        : d,
-    )
+    const nextDefs = ts.definitions.map((d) => {
+      if (d.id !== tileId) return d
+      const { maskBase64: _oldMask, ...rest } = d
+      return {
+        ...rest,
+        x: only.x,
+        y: only.y,
+        width: only.width,
+        height: only.height,
+        ...(only.maskBase64 ? { maskBase64: only.maskBase64 } : {}),
+      }
+    })
     return {
       document: setDocumentTileset(doc, { ...ts, slicingMode: 'atlas', definitions: nextDefs }),
       createdTileIds: [tileId],
@@ -636,17 +841,19 @@ export function splitTileDefinitionByIslandsInDocument(
   }
 
   const createdIds: Id[] = []
-  const replacements: TilesetTileDefinition[] = islands.map((rect, subIdx) => {
+  const { maskBase64: _targetOldMask, ...targetBase } = target
+  const replacements: TilesetTileDefinition[] = islands.map((obj, subIdx) => {
     const id = subIdx === 0 ? target.id : makeTsId('tile')
     createdIds.push(id)
     return {
-      ...(subIdx === 0 ? target : {}),
+      ...(subIdx === 0 ? targetBase : {}),
       id,
       name: `${target.name}_${subIdx + 1}`,
-      x: rect.x,
-      y: rect.y,
-      width: rect.width,
-      height: rect.height,
+      x: obj.x,
+      y: obj.y,
+      width: obj.width,
+      height: obj.height,
+      ...(obj.maskBase64 ? { maskBase64: obj.maskBase64 } : {}),
       ...(target.anchor ? { anchor: target.anchor } : {}),
     }
   })
@@ -678,17 +885,31 @@ export function splitTileDefinitionAtAxisInDocument(
   const parts = splitAtlasRectAtAxis(target, axis, splitAt)
   if (!parts) return { document: doc, createdTileIds: [] }
 
+  const srcMask = target.maskBase64
+    ? decodeTilePixelMask(target.maskBase64, target.width, target.height)
+    : null
+  const { maskBase64: _targetOldMask, ...targetBase } = target
   const createdIds: Id[] = [target.id, makeTsId('tile')]
-  const replacements: TilesetTileDefinition[] = parts.map((rect, subIdx) => ({
-    ...(subIdx === 0 ? target : {}),
-    id: createdIds[subIdx]!,
-    name: `${target.name}_${subIdx + 1}`,
-    x: rect.x,
-    y: rect.y,
-    width: rect.width,
-    height: rect.height,
-    ...(target.anchor ? { anchor: target.anchor } : {}),
-  }))
+  const replacements: TilesetTileDefinition[] = parts.map((rect, subIdx) => {
+    let subMaskBase64: string | undefined
+    if (srcMask) {
+      const subMask = remapTilePixelMaskToRect(srcMask, target, rect)
+      if (!isFullTilePixelMask(subMask, rect.width, rect.height)) {
+        subMaskBase64 = encodeTilePixelMask(subMask, rect.width, rect.height)
+      }
+    }
+    return {
+      ...(subIdx === 0 ? targetBase : {}),
+      id: createdIds[subIdx]!,
+      name: `${target.name}_${subIdx + 1}`,
+      x: rect.x,
+      y: rect.y,
+      width: rect.width,
+      height: rect.height,
+      ...(subMaskBase64 ? { maskBase64: subMaskBase64 } : {}),
+      ...(target.anchor ? { anchor: target.anchor } : {}),
+    }
+  })
 
   const nextDefs = [...ts.definitions]
   nextDefs.splice(idx, 1, ...replacements)
@@ -727,34 +948,46 @@ export function subdivideTileDefinitionGridInDocument(
   const decoded = source ? decodeTilesetSourceRgba(source) : null
   const keyColor =
     options.transparentColor !== undefined ? options.transparentColor : ts.transparentColor
+  const srcMask = target.maskBase64
+    ? decodeTilePixelMask(target.maskBase64, target.width, target.height)
+    : null
 
-  const finalRects: AtlasRect[] = []
+  const finalObjs: AtlasDetectedObject[] = []
   for (const cell of rawCells) {
+    let candidate: AtlasDetectedObject = cell
+    if (srcMask) {
+      const subMask = remapTilePixelMaskToRect(srcMask, target, cell)
+      if (!isFullTilePixelMask(subMask, cell.width, cell.height)) {
+        candidate = { ...cell, maskBase64: encodeTilePixelMask(subMask, cell.width, cell.height) }
+      }
+    }
     if (options.trimToContent && decoded) {
-      const trimmed = trimRectToOpaquePixels(decoded.pixels, decoded.width, decoded.height, cell, {
+      const trimmed = trimAtlasObjectToOpaquePixels(decoded.pixels, decoded.width, decoded.height, candidate, {
         transparentColor: keyColor,
         colorTolerance: options.colorTolerance,
         autoBgFromBorder: options.autoBgFromBorder,
       })
-      if (trimmed) finalRects.push(trimmed)
+      if (trimmed) finalObjs.push(trimmed)
     } else {
-      finalRects.push(cell)
+      finalObjs.push(candidate)
     }
   }
-  if (finalRects.length === 0) return { document: doc, createdTileIds: [] }
+  if (finalObjs.length === 0) return { document: doc, createdTileIds: [] }
 
   const createdIds: Id[] = []
-  const replacements: TilesetTileDefinition[] = finalRects.map((rect, subIdx) => {
+  const { maskBase64: _targetOldMask, ...targetBase } = target
+  const replacements: TilesetTileDefinition[] = finalObjs.map((obj, subIdx) => {
     const id = subIdx === 0 ? target.id : makeTsId('tile')
     createdIds.push(id)
     return {
-      ...(subIdx === 0 ? target : {}),
+      ...(subIdx === 0 ? targetBase : {}),
       id,
       name: `${target.name}_${subIdx + 1}`,
-      x: rect.x,
-      y: rect.y,
-      width: rect.width,
-      height: rect.height,
+      x: obj.x,
+      y: obj.y,
+      width: obj.width,
+      height: obj.height,
+      ...(obj.maskBase64 ? { maskBase64: obj.maskBase64 } : {}),
       ...(target.anchor ? { anchor: target.anchor } : {}),
     }
   })
@@ -799,7 +1032,7 @@ export function applyAutoDetectedObjectsInDocument(
 
   const nextTransparent =
     options.transparentColor !== undefined ? options.transparentColor : (ts.transparentColor ?? null)
-  const detected = detectOpaqueObjectBounds(decoded.pixels, decoded.width, decoded.height, {
+  const detected = detectOpaqueObjectsWithMasks(decoded.pixels, decoded.width, decoded.height, {
     ...(scopedRegion ? { region: scopedRegion } : {}),
     transparentColor: nextTransparent,
     colorTolerance: options.colorTolerance,
@@ -811,17 +1044,19 @@ export function applyAutoDetectedObjectsInDocument(
   if (targetDef) {
     if (detected.length === 0) return doc
     const targetIdx = existingDefs.findIndex((d) => d.id === targetDef.id)
-    const replacements: TilesetTileDefinition[] = detected.map((rect, subIdx) => ({
-      ...(subIdx === 0 ? targetDef : {}),
+    const { maskBase64: _targetOldMask, ...targetBase } = targetDef
+    const replacements: TilesetTileDefinition[] = detected.map((obj, subIdx) => ({
+      ...(subIdx === 0 ? targetBase : {}),
       id: subIdx === 0 ? targetDef.id : makeTsId('tile'),
       name:
         detected.length === 1
           ? targetDef.name
           : `${targetDef.name}_${subIdx + 1}`,
-      x: rect.x,
-      y: rect.y,
-      width: rect.width,
-      height: rect.height,
+      x: obj.x,
+      y: obj.y,
+      width: obj.width,
+      height: obj.height,
+      ...(obj.maskBase64 ? { maskBase64: obj.maskBase64 } : {}),
       ...(targetDef.anchor ? { anchor: targetDef.anchor } : {}),
     }))
     const nextDefs = [...existingDefs]
@@ -834,42 +1069,44 @@ export function applyAutoDetectedObjectsInDocument(
     })
   }
 
-  const existingByRect = new Map<string, TilesetTileDefinition>()
+  const existingByKey = new Map<string, TilesetTileDefinition>()
   for (const def of existingDefs) {
-    existingByRect.set(`${def.x},${def.y},${def.width},${def.height}`, def)
+    existingByKey.set(`${def.x},${def.y},${def.width},${def.height}:${def.maskBase64 ?? ''}`, def)
   }
 
   const replace = options.replace ?? true
   let nextDefs: TilesetTileDefinition[]
   if (replace) {
-    nextDefs = detected.map((rect, idx) => {
-      const preserved = existingByRect.get(`${rect.x},${rect.y},${rect.width},${rect.height}`)
+    nextDefs = detected.map((obj, idx) => {
+      const preserved = existingByKey.get(`${obj.x},${obj.y},${obj.width},${obj.height}:${obj.maskBase64 ?? ''}`)
       if (preserved) return preserved
       return {
         id: makeTsId('tile'),
         name: `Object ${idx + 1}`,
-        x: rect.x,
-        y: rect.y,
-        width: rect.width,
-        height: rect.height,
+        x: obj.x,
+        y: obj.y,
+        width: obj.width,
+        height: obj.height,
+        ...(obj.maskBase64 ? { maskBase64: obj.maskBase64 } : {}),
       }
     })
   } else {
     nextDefs = [...existingDefs]
     let seq = existingDefs.length + 1
-    for (const rect of detected) {
-      const key = `${rect.x},${rect.y},${rect.width},${rect.height}`
-      if (existingByRect.has(key)) continue
+    for (const obj of detected) {
+      const key = `${obj.x},${obj.y},${obj.width},${obj.height}:${obj.maskBase64 ?? ''}`
+      if (existingByKey.has(key)) continue
       const added: TilesetTileDefinition = {
         id: makeTsId('tile'),
         name: `Object ${seq}`,
-        x: rect.x,
-        y: rect.y,
-        width: rect.width,
-        height: rect.height,
+        x: obj.x,
+        y: obj.y,
+        width: obj.width,
+        height: obj.height,
+        ...(obj.maskBase64 ? { maskBase64: obj.maskBase64 } : {}),
       }
       nextDefs.push(added)
-      existingByRect.set(key, added)
+      existingByKey.set(key, added)
       seq += 1
     }
   }
@@ -918,6 +1155,7 @@ export function updateTileDefinitionInTileset(
     readonly y?: number
     readonly width?: number
     readonly height?: number
+    readonly maskBase64?: string | null | undefined
     readonly anchor?: TileAnchor | undefined
     readonly collision?: TileCollisionSpec | undefined
     readonly customData?: Readonly<Record<string, string | number | boolean>> | undefined
@@ -950,6 +1188,34 @@ export function updateTileDefinitionInTileset(
       y: clampedRect.y,
       width: clampedRect.width,
       height: clampedRect.height,
+    }
+    if ('maskBase64' in patch) {
+      if (patch.maskBase64) {
+        next = { ...next, maskBase64: patch.maskBase64 }
+      } else {
+        const { maskBase64: _removed, ...rest } = next
+        next = rest
+      }
+    } else if (
+      def.maskBase64 &&
+      (clampedRect.x !== def.x ||
+        clampedRect.y !== def.y ||
+        clampedRect.width !== def.width ||
+        clampedRect.height !== def.height)
+    ) {
+      const oldMask = decodeTilePixelMask(def.maskBase64, def.width, def.height)
+      if (oldMask) {
+        const remapped = remapTilePixelMaskToRect(oldMask, def, clampedRect)
+        if (!isFullTilePixelMask(remapped, clampedRect.width, clampedRect.height)) {
+          next = {
+            ...next,
+            maskBase64: encodeTilePixelMask(remapped, clampedRect.width, clampedRect.height),
+          }
+        } else {
+          const { maskBase64: _removed, ...rest } = next
+          next = rest
+        }
+      }
     }
     if ('anchor' in patch) {
       if (patch.anchor !== undefined) {

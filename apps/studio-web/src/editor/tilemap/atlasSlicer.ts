@@ -1,3 +1,8 @@
+import {
+  decodeTilePixelMask,
+  encodeTilePixelMask,
+  isFullTilePixelMask,
+} from '@pxlb/document'
 import { hexToRgb } from '../model'
 
 export interface AtlasRect {
@@ -7,8 +12,15 @@ export interface AtlasRect {
   readonly height: number
 }
 
+export interface AtlasDetectedObject extends AtlasRect {
+  readonly maskBase64?: string
+}
+
+export type AtlasSelectionCombineMode = 'replace' | 'add' | 'subtract'
+
 export interface AtlasDetectOptions {
   readonly region?: AtlasRect
+  readonly mask?: Uint8Array | null
   readonly transparentColor?: string | null
   readonly colorTolerance?: number
   readonly autoBgFromBorder?: boolean
@@ -54,7 +66,6 @@ function detectBorderBackgroundRgb(
     const r = pixels[off] ?? 0
     const g = pixels[off + 1] ?? 0
     const b = pixels[off + 2] ?? 0
-    // Bucket slightly when tolerance > 0 so slight shading clusters together
     const qShift = tolerance >= 12 ? 3 : tolerance >= 4 ? 2 : 0
     const key = ((r >> qShift) << 16) | ((g >> qShift) << 8) | (b >> qShift)
     const entry = counts.get(key)
@@ -85,7 +96,6 @@ function detectBorderBackgroundRgb(
     if (!best || entry.count > best.count) best = entry
   }
   if (!best) return null
-  // Require the candidate border color to form a meaningful share of opaque perimeter pixels
   if (best.count / totalOpaque < 0.25) return null
   return { r: best.r, g: best.g, b: best.b }
 }
@@ -276,6 +286,72 @@ export function trimRectToOpaquePixels(
   }
 }
 
+export function trimAtlasObjectToOpaquePixels(
+  pixels: Uint8ClampedArray,
+  srcWidth: number,
+  srcHeight: number,
+  obj: AtlasDetectedObject,
+  options: {
+    readonly transparentColor?: string | null
+    readonly colorTolerance?: number
+    readonly autoBgFromBorder?: boolean
+    readonly alphaThreshold?: number
+  } = {},
+): AtlasDetectedObject | null {
+  const clamped = clampAtlasRect(obj, srcWidth, srcHeight)
+  if (!clamped) return null
+  const existingMask = extractSelectionMaskFromDefinition({
+    width: obj.width,
+    height: obj.height,
+    ...(obj.maskBase64 ? { maskBase64: obj.maskBase64 } : {}),
+  })
+  const isOpaque = buildOpaqueChecker(pixels, srcWidth, srcHeight, {
+    transparentColor: options.transparentColor,
+    colorTolerance: options.colorTolerance,
+    autoBgFromBorder: options.autoBgFromBorder,
+    alphaThreshold: options.alphaThreshold,
+    region: clamped,
+  })
+
+  let minX = clamped.x + clamped.width
+  let minY = clamped.y + clamped.height
+  let maxX = -1
+  let maxY = -1
+
+  for (let y = clamped.y; y < clamped.y + clamped.height; y += 1) {
+    const oy = y - obj.y
+    for (let x = clamped.x; x < clamped.x + clamped.width; x += 1) {
+      const ox = x - obj.x
+      if ((existingMask[oy * obj.width + ox] ?? 0) === 0) continue
+      if (!isOpaque(x, y)) continue
+      if (x < minX) minX = x
+      if (y < minY) minY = y
+      if (x > maxX) maxX = x
+      if (y > maxY) maxY = y
+    }
+  }
+
+  if (maxX < minX || maxY < minY) return null
+  const nw = maxX - minX + 1
+  const nh = maxY - minY + 1
+  const outRect: AtlasRect = { x: minX, y: minY, width: nw, height: nh }
+  if (!obj.maskBase64) return outRect
+
+  const outMask = new Uint8Array(nw * nh)
+  for (let dy = 0; dy < nh; dy += 1) {
+    const oy = minY + dy - obj.y
+    for (let dx = 0; dx < nw; dx += 1) {
+      const ox = minX + dx - obj.x
+      outMask[dy * nw + dx] = existingMask[oy * obj.width + ox] ? 1 : 0
+    }
+  }
+  const full = isFullTilePixelMask(outMask, nw, nh)
+  return {
+    ...outRect,
+    ...(full ? {} : { maskBase64: encodeTilePixelMask(outMask, nw, nh) }),
+  }
+}
+
 export function mergeAtlasRects(rects: readonly AtlasRect[]): AtlasRect | null {
   if (rects.length === 0) return null
   let minX = Infinity
@@ -335,8 +411,6 @@ export function mergeNearbyAtlasBoxes(
         const contained = isRectContained(a, b) || isRectContained(b, a)
         const overlapping = dx === 0 && dy === 0
         const withinGap = gap > 0 && dx <= gap && dy <= gap
-        // At gap=0, only merge nested/contained pieces (e.g., eyes inside hollow outline)
-        // so densely packed interlocking/diagonal sprites keep their separate bounds.
         const shouldMerge =
           withinGap ||
           (mergeOverlapping && (gap > 0 ? overlapping : contained))
@@ -361,11 +435,11 @@ export function mergeNearbyAtlasBoxes(
   return working
 }
 
-export function sortAtlasRectsReadingOrder(boxes: readonly AtlasRect[]): AtlasRect[] {
+export function sortAtlasRectsReadingOrder<T extends AtlasRect>(boxes: readonly T[]): T[] {
   if (boxes.length <= 1) return [...boxes]
   const byY = [...boxes].sort((a, b) => (a.y !== b.y ? a.y - b.y : a.x - b.x))
-  const bands: AtlasRect[][] = []
-  let currentBand: AtlasRect[] = []
+  const bands: T[][] = []
+  let currentBand: T[] = []
   let bandMaxY = -Infinity
 
   for (const box of byY) {
@@ -385,7 +459,7 @@ export function sortAtlasRectsReadingOrder(boxes: readonly AtlasRect[]): AtlasRe
   }
   if (currentBand.length > 0) bands.push(currentBand)
 
-  const out: AtlasRect[] = []
+  const out: T[] = []
   for (const band of bands) {
     band.sort((a, b) => (a.x !== b.x ? a.x - b.x : a.y - b.y))
     out.push(...band)
@@ -393,27 +467,90 @@ export function sortAtlasRectsReadingOrder(boxes: readonly AtlasRect[]): AtlasRe
   return out
 }
 
-export function detectOpaqueObjectBounds(
+function finalizeGroupObject(
+  pixels: Uint8ClampedArray,
+  srcWidth: number,
+  region: AtlasRect,
+  compGrid: Int32Array,
+  compToGroup: Int32Array,
+  groupId: number,
+  rect: AtlasRect,
+  alphaThreshold: number,
+): AtlasDetectedObject {
+  const rw = region.width
+  const gw = rect.width
+  const gh = rect.height
+  const mask = new Uint8Array(gw * gh)
+  let needsMask = false
+
+  for (let dy = 0; dy < gh; dy += 1) {
+    const sy = rect.y + dy
+    const ly = sy - region.y
+    for (let dx = 0; dx < gw; dx += 1) {
+      const sx = rect.x + dx
+      const lx = sx - region.x
+      const cid = compGrid[ly * rw + lx] ?? 0
+      const gid = cid > 0 ? (compToGroup[cid] ?? 0) : 0
+      if (gid === groupId) {
+        mask[dy * gw + dx] = 1
+      } else {
+        // Check if this excluded pixel actually has visible pixels in the raw image (foreign object or opaque BG)
+        const off = (sy * srcWidth + sx) * 4
+        if ((pixels[off + 3] ?? 0) >= alphaThreshold) {
+          needsMask = true
+        }
+      }
+    }
+  }
+
+  if (needsMask && !isFullTilePixelMask(mask, gw, gh)) {
+    return {
+      ...rect,
+      maskBase64: encodeTilePixelMask(mask, gw, gh),
+    }
+  }
+  return rect
+}
+
+/**
+ * Auto-detects foreground objects and attaches compact pixel masks (`maskBase64`) whenever
+ * bounding boxes overlap or share raw non-transparent background pixels, guaranteeing zero
+ * foreign-pixel bleed across adjacent/interlocking sprites.
+ */
+export function detectOpaqueObjectsWithMasks(
   pixels: Uint8ClampedArray,
   srcWidth: number,
   srcHeight: number,
   options: AtlasDetectOptions = {},
-): AtlasRect[] {
+): AtlasDetectedObject[] {
   const region = options.region
     ? clampAtlasRect(options.region, srcWidth, srcHeight)
     : clampAtlasRect({ x: 0, y: 0, width: srcWidth, height: srcHeight }, srcWidth, srcHeight)
   if (!region) return []
 
-  const isOpaque = buildOpaqueChecker(pixels, srcWidth, srcHeight, {
+  const alphaThreshold = Math.max(1, Math.min(255, Math.round(options.alphaThreshold ?? 1)))
+  const rawIsOpaque = buildOpaqueChecker(pixels, srcWidth, srcHeight, {
     transparentColor: options.transparentColor,
     colorTolerance: options.colorTolerance,
     autoBgFromBorder: options.autoBgFromBorder,
-    alphaThreshold: options.alphaThreshold,
+    alphaThreshold,
     region,
   })
+  const regionMask = options.mask
+  const isOpaque =
+    regionMask && regionMask.length >= region.width * region.height
+      ? (x: number, y: number): boolean => {
+          const lx = x - region.x
+          const ly = y - region.y
+          if (lx < 0 || ly < 0 || lx >= region.width || ly >= region.height) return false
+          if ((regionMask[ly * region.width + lx] ?? 0) === 0) return false
+          return rawIsOpaque(x, y)
+        }
+      : rawIsOpaque
   const rw = region.width
   const rh = region.height
   const visited = new Uint8Array(rw * rh)
+  const compGrid = new Int32Array(rw * rh)
   const rawBoxes: AtlasRect[] = []
   const queue = new Int32Array(rw * rh * 2)
 
@@ -428,7 +565,9 @@ export function detectOpaqueObjectBounds(
         continue
       }
 
+      const compId = rawBoxes.length + 1
       visited[localIdx] = 1
+      compGrid[localIdx] = compId
       let qHead = 0
       let qTail = 0
       queue[qTail++] = lx
@@ -461,6 +600,7 @@ export function detectOpaqueObjectBounds(
             if (visited[nIdx] === 1) continue
             visited[nIdx] = 1
             if (isOpaque(region.x + nx, ngy)) {
+              compGrid[nIdx] = compId
               queue[qTail++] = nx
               queue[qTail++] = ny
             }
@@ -477,24 +617,126 @@ export function detectOpaqueObjectBounds(
     }
   }
 
-  const mergeGapPx = Math.max(0, Math.round(options.mergeGapPx ?? 0))
-  const merged = mergeNearbyAtlasBoxes(
-    rawBoxes,
-    mergeGapPx,
-    options.mergeOverlapping ?? true,
-  )
-  const minSize = Math.max(1, Math.round(options.minSize ?? 1))
-  const filtered =
-    minSize > 1
-      ? merged.filter((box) => box.width >= minSize || box.height >= minSize)
-      : merged
+  if (rawBoxes.length === 0) return []
 
-  return sortAtlasRectsReadingOrder(filtered)
+  const mergeGapPx = Math.max(0, Math.round(options.mergeGapPx ?? 0))
+  const mergeOverlapping = options.mergeOverlapping ?? true
+  const groups: Array<{ groupId: number; rect: AtlasRect; members: number[] }> = rawBoxes.map(
+    (box, idx) => ({
+      groupId: idx + 1,
+      rect: { ...box },
+      members: [idx + 1],
+    }),
+  )
+
+  let mergedAny = true
+  while (mergedAny) {
+    mergedAny = false
+    for (let i = 0; i < groups.length; i += 1) {
+      const a = groups[i]
+      if (!a) continue
+      for (let j = i + 1; j < groups.length; j += 1) {
+        const b = groups[j]
+        if (!b) continue
+        const { dx, dy } = boxDistance(a.rect, b.rect)
+        const contained = isRectContained(a.rect, b.rect) || isRectContained(b.rect, a.rect)
+        const overlapping = dx === 0 && dy === 0
+        const withinGap = mergeGapPx > 0 && dx <= mergeGapPx && dy <= mergeGapPx
+        const shouldMerge =
+          withinGap ||
+          (mergeOverlapping && (mergeGapPx > 0 ? overlapping : contained))
+        if (shouldMerge) {
+          const minX = Math.min(a.rect.x, b.rect.x)
+          const minY = Math.min(a.rect.y, b.rect.y)
+          const maxX = Math.max(a.rect.x + a.rect.width, b.rect.x + b.rect.width)
+          const maxY = Math.max(a.rect.y + a.rect.height, b.rect.y + b.rect.height)
+          a.rect = {
+            x: minX,
+            y: minY,
+            width: maxX - minX,
+            height: maxY - minY,
+          }
+          a.members.push(...b.members)
+          groups.splice(j, 1)
+          j -= 1
+          mergedAny = true
+        }
+      }
+    }
+  }
+
+  const compToGroup = new Int32Array(rawBoxes.length + 1)
+  for (const g of groups) {
+    for (const cid of g.members) {
+      compToGroup[cid] = g.groupId
+    }
+  }
+
+  const minSize = Math.max(1, Math.round(options.minSize ?? 1))
+  const filteredGroups =
+    minSize > 1
+      ? groups.filter((g) => g.rect.width >= minSize || g.rect.height >= minSize)
+      : groups
+
+  const objs = filteredGroups.map((g) =>
+    finalizeGroupObject(
+      pixels,
+      srcWidth,
+      region,
+      compGrid,
+      compToGroup,
+      g.groupId,
+      g.rect,
+      alphaThreshold,
+    ),
+  )
+
+  return sortAtlasRectsReadingOrder(objs)
 }
 
-export type AtlasPointPickMode = 'island' | 'color-match'
+export function detectOpaqueObjectBounds(
+  pixels: Uint8ClampedArray,
+  srcWidth: number,
+  srcHeight: number,
+  options: AtlasDetectOptions = {},
+): AtlasRect[] {
+  return detectOpaqueObjectsWithMasks(pixels, srcWidth, srcHeight, options).map((obj) => ({
+    x: obj.x,
+    y: obj.y,
+    width: obj.width,
+    height: obj.height,
+  }))
+}
 
-export function detectObjectBoundsAtPoint(
+export type AtlasPointPickMode = 'island' | 'color-match' | 'color-global'
+
+function buildMaskedObjectFromSelectedCoords(
+  coordsX: number[],
+  coordsY: number[],
+  minX: number,
+  minY: number,
+  maxX: number,
+  maxY: number,
+): AtlasDetectedObject {
+  const width = maxX - minX + 1
+  const height = maxY - minY + 1
+  const mask = new Uint8Array(width * height)
+  for (let i = 0; i < coordsX.length; i += 1) {
+    const lx = coordsX[i]! - minX
+    const ly = coordsY[i]! - minY
+    mask[ly * width + lx] = 1
+  }
+  const full = isFullTilePixelMask(mask, width, height)
+  return {
+    x: minX,
+    y: minY,
+    width,
+    height,
+    ...(full ? {} : { maskBase64: encodeTilePixelMask(mask, width, height) }),
+  }
+}
+
+export function detectObjectSelectionAtPoint(
   pixels: Uint8ClampedArray,
   srcWidth: number,
   srcHeight: number,
@@ -508,15 +750,18 @@ export function detectObjectBoundsAtPoint(
     readonly alphaThreshold?: number
     readonly mergeGapPx?: number
     readonly searchRadius?: number
+    readonly region?: AtlasRect
   } = {},
-): AtlasRect | null {
+): AtlasDetectedObject | null {
   if (srcWidth <= 0 || srcHeight <= 0) return null
   const pickMode = options.mode ?? 'island'
+  const alphaThreshold = Math.max(1, Math.min(255, Math.round(options.alphaThreshold ?? 1)))
   const isOpaque = buildOpaqueChecker(pixels, srcWidth, srcHeight, {
     transparentColor: options.transparentColor,
     colorTolerance: options.colorTolerance,
     autoBgFromBorder: options.autoBgFromBorder,
-    alphaThreshold: options.alphaThreshold,
+    alphaThreshold,
+    region: options.region,
   })
 
   const baseX = Math.max(0, Math.min(srcWidth - 1, Math.floor(clickX)))
@@ -568,10 +813,14 @@ export function detectObjectBoundsAtPoint(
     let minY = seedY
     let maxX = seedX
     let maxY = seedY
+    const hitX: number[] = []
+    const hitY: number[] = []
 
     while (qHead < qTail) {
       const cx = queue[qHead++]!
       const cy = queue[qHead++]!
+      hitX.push(cx)
+      hitY.push(cy)
       if (cx < minX) minX = cx
       if (cy < minY) minY = cy
       if (cx > maxX) maxX = cx
@@ -607,77 +856,339 @@ export function detectObjectBoundsAtPoint(
       }
     }
 
-    return {
-      x: minX,
-      y: minY,
-      width: maxX - minX + 1,
-      height: maxY - minY + 1,
+    return buildMaskedObjectFromSelectedCoords(hitX, hitY, minX, minY, maxX, maxY)
+  }
+
+  if (pickMode === 'color-global') {
+    const seedOff = (seedY * srcWidth + seedX) * 4
+    const sr = pixels[seedOff] ?? 0
+    const sg = pixels[seedOff + 1] ?? 0
+    const sb = pixels[seedOff + 2] ?? 0
+    const tol = Math.max(0, Math.min(64, Math.round(options.colorTolerance ?? 16)))
+    const scope = options.region
+      ? clampAtlasRect(options.region, srcWidth, srcHeight)
+      : { x: 0, y: 0, width: srcWidth, height: srcHeight }
+    if (!scope) return null
+
+    let minX = scope.x + scope.width
+    let minY = scope.y + scope.height
+    let maxX = -1
+    let maxY = -1
+    const hitX: number[] = []
+    const hitY: number[] = []
+
+    for (let y = scope.y; y < scope.y + scope.height; y += 1) {
+      for (let x = scope.x; x < scope.x + scope.width; x += 1) {
+        if (!isOpaque(x, y)) continue
+        const off = (y * srcWidth + x) * 4
+        if (
+          colorWithinTolerance(
+            pixels[off] ?? 0,
+            pixels[off + 1] ?? 0,
+            pixels[off + 2] ?? 0,
+            sr,
+            sg,
+            sb,
+            tol,
+          )
+        ) {
+          hitX.push(x)
+          hitY.push(y)
+          if (x < minX) minX = x
+          if (y < minY) minY = y
+          if (x > maxX) maxX = x
+          if (y > maxY) maxY = y
+        }
+      }
     }
+
+    if (maxX < minX || maxY < minY) return null
+    return buildMaskedObjectFromSelectedCoords(hitX, hitY, minX, minY, maxX, maxY)
   }
 
   const mergeGapPx = Math.max(0, Math.round(options.mergeGapPx ?? 0))
-  if (mergeGapPx > 0 || options.autoBgFromBorder) {
-    const allBoxes = detectOpaqueObjectBounds(pixels, srcWidth, srcHeight, {
-      transparentColor: options.transparentColor,
-      colorTolerance: options.colorTolerance,
-      autoBgFromBorder: options.autoBgFromBorder,
-      alphaThreshold: options.alphaThreshold,
-      mergeGapPx,
-      minSize: 1,
-      mergeOverlapping: true,
-    })
-    const hit = allBoxes.find(
+  const allObjects = detectOpaqueObjectsWithMasks(pixels, srcWidth, srcHeight, {
+    transparentColor: options.transparentColor,
+    colorTolerance: options.colorTolerance,
+    autoBgFromBorder: options.autoBgFromBorder,
+    alphaThreshold,
+    mergeGapPx,
+    minSize: 1,
+    mergeOverlapping: true,
+  })
+  // Prefer the object whose mask or opaque pixels actually contain (seedX, seedY)
+  for (const obj of allObjects) {
+    if (
+      seedX < obj.x ||
+      seedY < obj.y ||
+      seedX >= obj.x + obj.width ||
+      seedY >= obj.y + obj.height
+    ) {
+      continue
+    }
+    if (obj.maskBase64) {
+      const m = decodeTilePixelMask(obj.maskBase64, obj.width, obj.height)
+      if (m && (m[(seedY - obj.y) * obj.width + (seedX - obj.x)] ?? 0) === 1) {
+        return obj
+      }
+    } else {
+      return obj
+    }
+  }
+  return (
+    allObjects.find(
       (b) => seedX >= b.x && seedX < b.x + b.width && seedY >= b.y && seedY < b.y + b.height,
-    )
-    if (hit) return hit
+    ) ?? null
+  )
+}
+
+export function detectObjectBoundsAtPoint(
+  pixels: Uint8ClampedArray,
+  srcWidth: number,
+  srcHeight: number,
+  clickX: number,
+  clickY: number,
+  options: {
+    readonly mode?: AtlasPointPickMode
+    readonly transparentColor?: string | null
+    readonly colorTolerance?: number
+    readonly autoBgFromBorder?: boolean
+    readonly alphaThreshold?: number
+    readonly mergeGapPx?: number
+    readonly searchRadius?: number
+    readonly region?: AtlasRect
+  } = {},
+): AtlasRect | null {
+  const res = detectObjectSelectionAtPoint(pixels, srcWidth, srcHeight, clickX, clickY, options)
+  if (!res) return null
+  return { x: res.x, y: res.y, width: res.width, height: res.height }
+}
+
+export function extractSelectionMaskFromDefinition(def: {
+  readonly width: number
+  readonly height: number
+  readonly maskBase64?: string
+}): Uint8Array {
+  if (def.maskBase64) {
+    const decoded = decodeTilePixelMask(def.maskBase64, def.width, def.height)
+    if (decoded) return decoded
+  }
+  return new Uint8Array(Math.max(1, def.width * def.height)).fill(1)
+}
+
+export function trimMaskToNonZeroPixels(
+  rect: AtlasRect,
+  mask: Uint8Array,
+): { readonly rect: AtlasRect; readonly mask: Uint8Array; readonly object: AtlasDetectedObject } | null {
+  let minX = rect.width
+  let minY = rect.height
+  let maxX = -1
+  let maxY = -1
+
+  for (let y = 0; y < rect.height; y += 1) {
+    for (let x = 0; x < rect.width; x += 1) {
+      if ((mask[y * rect.width + x] ?? 0) === 0) continue
+      if (x < minX) minX = x
+      if (y < minY) minY = y
+      if (x > maxX) maxX = x
+      if (y > maxY) maxY = y
+    }
   }
 
-  // Fast local BFS for single island when mergeGapPx === 0
-  const visited = new Uint8Array(srcWidth * srcHeight)
-  const queue = new Int32Array(srcWidth * srcHeight * 2)
-  let qHead = 0
-  let qTail = 0
-  visited[seedY * srcWidth + seedX] = 1
-  queue[qTail++] = seedX
-  queue[qTail++] = seedY
+  if (maxX < minX || maxY < minY) return null
+  const nw = maxX - minX + 1
+  const nh = maxY - minY + 1
+  const cropped = new Uint8Array(nw * nh)
+  for (let y = 0; y < nh; y += 1) {
+    for (let x = 0; x < nw; x += 1) {
+      cropped[y * nw + x] = (mask[(minY + y) * rect.width + (minX + x)] ?? 0) ? 1 : 0
+    }
+  }
+  const outRect: AtlasRect = {
+    x: rect.x + minX,
+    y: rect.y + minY,
+    width: nw,
+    height: nh,
+  }
+  const full = isFullTilePixelMask(cropped, nw, nh)
+  return {
+    rect: outRect,
+    mask: cropped,
+    object: {
+      ...outRect,
+      ...(full ? {} : { maskBase64: encodeTilePixelMask(cropped, nw, nh) }),
+    },
+  }
+}
 
-  let minX = seedX
-  let minY = seedY
-  let maxX = seedX
-  let maxY = seedY
+export function buildRectSelectionMask(
+  rect: AtlasRect,
+  srcWidth: number,
+  srcHeight: number,
+): { readonly rect: AtlasRect; readonly mask: Uint8Array; readonly object: AtlasDetectedObject } | null {
+  const clamped = clampAtlasRect(rect, srcWidth, srcHeight)
+  if (!clamped) return null
+  const mask = new Uint8Array(clamped.width * clamped.height).fill(1)
+  return {
+    rect: clamped,
+    mask,
+    object: clamped,
+  }
+}
 
-  while (qHead < qTail) {
-    const cx = queue[qHead++]!
-    const cy = queue[qHead++]!
-    if (cx < minX) minX = cx
-    if (cy < minY) minY = cy
-    if (cx > maxX) maxX = cx
-    if (cy > maxY) maxY = cy
+/**
+ * Rasterizes an irregular closed polygon (freehand lasso) into a pixel-accurate binary selection mask
+ * using both boundary stroke rasterization and even-odd pixel-center containment.
+ */
+export function buildLassoSelectionMask(
+  points: readonly { readonly x: number; readonly y: number }[],
+  srcWidth: number,
+  srcHeight: number,
+): { readonly rect: AtlasRect; readonly mask: Uint8Array; readonly object: AtlasDetectedObject } | null {
+  if (points.length === 0 || srcWidth <= 0 || srcHeight <= 0) return null
 
-    for (let oy = -1; oy <= 1; oy += 1) {
-      const ny = cy + oy
-      if (ny < 0 || ny >= srcHeight) continue
-      for (let ox = -1; ox <= 1; ox += 1) {
-        if (ox === 0 && oy === 0) continue
-        const nx = cx + ox
-        if (nx < 0 || nx >= srcWidth) continue
-        const idx = ny * srcWidth + nx
-        if (visited[idx] === 1) continue
-        visited[idx] = 1
-        if (isOpaque(nx, ny)) {
-          queue[qTail++] = nx
-          queue[qTail++] = ny
+  const clampedPts = points.map((p) => ({
+    x: Math.max(0, Math.min(srcWidth - 1, Math.floor(p.x))),
+    y: Math.max(0, Math.min(srcHeight - 1, Math.floor(p.y))),
+  }))
+
+  let minX = srcWidth
+  let minY = srcHeight
+  let maxX = -1
+  let maxY = -1
+  for (const pt of clampedPts) {
+    if (pt.x < minX) minX = pt.x
+    if (pt.y < minY) minY = pt.y
+    if (pt.x > maxX) maxX = pt.x
+    if (pt.y > maxY) maxY = pt.y
+  }
+  if (maxX < minX || maxY < minY) return null
+
+  const width = maxX - minX + 1
+  const height = maxY - minY + 1
+  const mask = new Uint8Array(width * height)
+
+  // Always rasterize closed polygon perimeter via Bresenham so thin 1px strokes remain selected
+  const count = clampedPts.length
+  for (let i = 0; i < count; i += 1) {
+    const a = clampedPts[i]!
+    const b = clampedPts[(i + 1) % count]!
+    let x0 = a.x
+    let y0 = a.y
+    const x1 = b.x
+    const y1 = b.y
+    const dx = Math.abs(x1 - x0)
+    const dy = -Math.abs(y1 - y0)
+    const sx = x0 < x1 ? 1 : -1
+    const sy = y0 < y1 ? 1 : -1
+    let err = dx + dy
+    while (true) {
+      mask[(y0 - minY) * width + (x0 - minX)] = 1
+      if (x0 === x1 && y0 === y1) break
+      const e2 = 2 * err
+      if (e2 >= dy) {
+        err += dy
+        x0 += sx
+      }
+      if (e2 <= dx) {
+        err += dx
+        y0 += sy
+      }
+    }
+  }
+
+  // Even-odd ray casting at pixel centers (x + 0.5, y + 0.5) using sub-pixel polygon vertices
+  if (points.length >= 3) {
+    for (let ly = 0; ly < height; ly += 1) {
+      const py = minY + ly + 0.5
+      for (let lx = 0; lx < width; lx += 1) {
+        if (mask[ly * width + lx] === 1) continue
+        const px = minX + lx + 0.5
+        let inside = false
+        for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+          const xi = points[i]!.x + 0.5
+          const yi = points[i]!.y + 0.5
+          const xj = points[j]!.x + 0.5
+          const yj = points[j]!.y + 0.5
+          const intersect =
+            yi > py !== yj > py &&
+            px < ((xj - xi) * (py - yi)) / (yj - yi + 1e-12) + xi
+          if (intersect) inside = !inside
+        }
+        if (inside) {
+          mask[ly * width + lx] = 1
         }
       }
     }
   }
 
-  return {
-    x: minX,
-    y: minY,
-    width: maxX - minX + 1,
-    height: maxY - minY + 1,
+  return trimMaskToNonZeroPixels({ x: minX, y: minY, width, height }, mask)
+}
+
+export function combineAtlasSelectionObjects(
+  existing: AtlasDetectedObject | null,
+  incoming: AtlasDetectedObject,
+  mode: AtlasSelectionCombineMode,
+): AtlasDetectedObject | null {
+  const incomingMask = extractSelectionMaskFromDefinition(incoming)
+
+  if (mode === 'replace' || existing === null) {
+    if (mode === 'subtract' && existing === null) return null
+    const trimmed = trimMaskToNonZeroPixels(incoming, incomingMask)
+    return trimmed ? trimmed.object : null
   }
+
+  const existingMask = extractSelectionMaskFromDefinition(existing)
+  if (mode === 'add') {
+    const minX = Math.min(existing.x, incoming.x)
+    const minY = Math.min(existing.y, incoming.y)
+    const maxX = Math.max(existing.x + existing.width, incoming.x + incoming.width)
+    const maxY = Math.max(existing.y + existing.height, incoming.y + incoming.height)
+    const uw = maxX - minX
+    const uh = maxY - minY
+    const unionMask = new Uint8Array(uw * uh)
+
+    for (let y = 0; y < existing.height; y += 1) {
+      const dy = existing.y + y - minY
+      for (let x = 0; x < existing.width; x += 1) {
+        if (existingMask[y * existing.width + x]) {
+          unionMask[dy * uw + (existing.x + x - minX)] = 1
+        }
+      }
+    }
+    for (let y = 0; y < incoming.height; y += 1) {
+      const dy = incoming.y + y - minY
+      for (let x = 0; x < incoming.width; x += 1) {
+        if (incomingMask[y * incoming.width + x]) {
+          unionMask[dy * uw + (incoming.x + x - minX)] = 1
+        }
+      }
+    }
+    const trimmed = trimMaskToNonZeroPixels({ x: minX, y: minY, width: uw, height: uh }, unionMask)
+    return trimmed ? trimmed.object : null
+  }
+
+  // Subtract incoming from existing
+  const outMask = new Uint8Array(existingMask)
+  const ix0 = Math.max(existing.x, incoming.x)
+  const iy0 = Math.max(existing.y, incoming.y)
+  const ix1 = Math.min(existing.x + existing.width, incoming.x + incoming.width)
+  const iy1 = Math.min(existing.y + existing.height, incoming.y + incoming.height)
+
+  for (let gy = iy0; gy < iy1; gy += 1) {
+    const ey = gy - existing.y
+    const sy = gy - incoming.y
+    for (let gx = ix0; gx < ix1; gx += 1) {
+      const ex = gx - existing.x
+      const sx = gx - incoming.x
+      if (incomingMask[sy * incoming.width + sx]) {
+        outMask[ey * existing.width + ex] = 0
+      }
+    }
+  }
+
+  const trimmed = trimMaskToNonZeroPixels(existing, outMask)
+  return trimmed ? trimmed.object : null
 }
 
 export function splitAtlasRectAtAxis(

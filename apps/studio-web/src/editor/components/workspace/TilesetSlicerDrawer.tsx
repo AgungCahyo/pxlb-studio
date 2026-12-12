@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
+  decodeTilePixelMask,
   getDefaultTileAnchor,
   TILE_SIZE_PRESETS,
   type GridConfig,
@@ -13,18 +14,25 @@ import {
 import { Icon } from '../../icons'
 import { useStudioText } from '../../localeContext'
 import { downloadBlob } from '../../export'
+import { decodePngRgbaBytes } from '../../formats'
 import {
   decodeTilesetSourceRgba,
   getTilesetDisplayDefinitions,
   sampleSourcePixelHex,
 } from '../../tilemap/tileBitmapCache'
 import {
-  detectObjectBoundsAtPoint,
+  buildLassoSelectionMask,
+  buildRectSelectionMask,
+  detectObjectSelectionAtPoint,
+  trimAtlasObjectToOpaquePixels,
+  type AtlasDetectedObject,
   type AtlasPointPickMode,
   type AtlasRect,
+  type AtlasSelectionCombineMode,
 } from '../../tilemap/atlasSlicer'
 import {
   addManualTileDefinitionInDocument,
+  applyAtlasSelectionMaskInDocument,
   applyAutoDetectedObjectsInDocument,
   clampSlicingRule,
   createTilesetFromClassic2D,
@@ -52,11 +60,40 @@ import {
   type SourceCanvasInteractionMode,
 } from './TilesetSourcePreviewCanvas'
 
+function hasPngSignature(bytes: Uint8Array): boolean {
+  return (
+    bytes.length >= 8 &&
+    bytes[0] === 137 &&
+    bytes[1] === 80 &&
+    bytes[2] === 78 &&
+    bytes[3] === 71 &&
+    bytes[4] === 13 &&
+    bytes[5] === 10 &&
+    bytes[6] === 26 &&
+    bytes[7] === 10
+  )
+}
+
 export async function decodeTilesetImageFileToRgba(file: File): Promise<{
   readonly rgba: Uint8ClampedArray
   readonly width: number
   readonly height: number
 }> {
+  if (typeof file.arrayBuffer === 'function') {
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer())
+      if (hasPngSignature(bytes)) {
+        const decoded = decodePngRgbaBytes(bytes)
+        return {
+          rgba: decoded.pixels,
+          width: decoded.width,
+          height: decoded.height,
+        }
+      }
+    } catch {
+      // Fallback to browser raster decoder for interlaced/16-bit PNGs or unsupported chunks
+    }
+  }
   if (typeof createImageBitmap === 'function') {
     const bitmap = await createImageBitmap(file)
     try {
@@ -140,10 +177,15 @@ export function TilesetSlicerDrawer({
   const [offsetY, setOffsetY] = useState(0)
   const [spacingX, setSpacingX] = useState(0)
   const [spacingY, setSpacingY] = useState(0)
+  const [marginTop, setMarginTop] = useState(0)
+  const [marginBottom, setMarginBottom] = useState(0)
+  const [marginLeft, setMarginLeft] = useState(0)
+  const [marginRight, setMarginRight] = useState(0)
   const [skipEmpty, setSkipEmpty] = useState(true)
   const [transparentKey, setTransparentKey] = useState<string | null>(null)
   const [slicerTab, setSlicerTab] = useState<TilesetSlicingMode>('grid')
   const [atlasTool, setAtlasTool] = useState<SourceCanvasInteractionMode>('region-edit')
+  const [combineMode, setCombineMode] = useState<AtlasSelectionCombineMode>('replace')
   const [pickColorFromSheet, setPickColorFromSheet] = useState(false)
   const [magicPickMode, setMagicPickMode] = useState<AtlasPointPickMode>('island')
   const [trimOnDraw, setTrimOnDraw] = useState(true)
@@ -172,6 +214,10 @@ export function TilesetSlicerDrawer({
     setOffsetY(rule.offsetY)
     setSpacingX(rule.spacingX)
     setSpacingY(rule.spacingY)
+    setMarginTop(rule.marginTop ?? 0)
+    setMarginBottom(rule.marginBottom ?? 0)
+    setMarginLeft(rule.marginLeft ?? 0)
+    setMarginRight(rule.marginRight ?? 0)
     setSkipEmpty(rule.skipEmpty)
     setTransparentKey(resolvedTileset.transparentColor ?? null)
     setSlicerTab(resolvedTileset.slicingMode ?? 'grid')
@@ -194,6 +240,21 @@ export function TilesetSlicerDrawer({
     if (selectedTileIds.length !== 1) return null
     return displayDefs.find((d) => d.id === selectedTileIds[0]) ?? null
   }, [displayDefs, selectedTileIds])
+
+  const primaryMaskPixelCount = useMemo(() => {
+    if (!primarySelectedDef?.maskBase64) return null
+    const mask = decodeTilePixelMask(
+      primarySelectedDef.maskBase64,
+      primarySelectedDef.width,
+      primarySelectedDef.height,
+    )
+    if (!mask) return null
+    let count = 0
+    for (let i = 0; i < mask.length; i += 1) {
+      if (mask[i] === 1) count += 1
+    }
+    return count
+  }, [primarySelectedDef])
 
   const sourceAsset = useMemo(() => {
     if (!resolvedTileset?.sourceAssetId) return null
@@ -276,6 +337,10 @@ export function TilesetSlicerDrawer({
         offsetY,
         spacingX,
         spacingY,
+        marginTop,
+        marginBottom,
+        marginLeft,
+        marginRight,
         skipEmpty: nextSkip,
       },
       nextTransparent,
@@ -329,8 +394,56 @@ export function TilesetSlicerDrawer({
     onNotify(t('tsw.toast.detectedObjects', { name: primarySelectedDef.name, count: delta }))
   }
 
+  const commitAtlasSelection = (
+    incoming: AtlasDetectedObject,
+    historyLabel: string,
+    trimIfNewOrAdd: boolean,
+  ) => {
+    if (!resolvedTileset) return
+    let candidate: AtlasDetectedObject | null = incoming
+    if (trimIfNewOrAdd && combineMode !== 'subtract' && decodedSource) {
+      candidate = trimAtlasObjectToOpaquePixels(
+        decodedSource.pixels,
+        decodedSource.width,
+        decodedSource.height,
+        incoming,
+        {
+          transparentColor: transparentKey,
+          colorTolerance,
+          autoBgFromBorder,
+        },
+      )
+      if (!candidate) {
+        onNotify(t('tsw.toast.emptyRegion'))
+        return
+      }
+    }
+    const targetId = combineMode === 'replace' ? null : (selectedTileIds[0] ?? null)
+    const res = applyAtlasSelectionMaskInDocument(documentModel, resolvedTileset.id, candidate, {
+      mode: combineMode,
+      targetTileId: targetId,
+    })
+    if (res.action === 'deleted') {
+      onCommitDocument(res.document, 'Subtract emptied object selection')
+      const remaining = res.document.tilesets?.[resolvedTileset.id]?.definitions ?? []
+      onSelectTileIds(remaining[0] ? [remaining[0].id] : [])
+      onNotify(t('tsw.toast.maskSubtractedEmpty'))
+      return
+    }
+    if (!res.tileId) return
+    onCommitDocument(res.document, historyLabel)
+    onSelectTileIds([res.tileId])
+  }
+
   const handleCreateTileRect = (rect: AtlasRect) => {
     if (!resolvedTileset) return
+    if (decodedSource) {
+      const built = buildRectSelectionMask(rect, decodedSource.width, decodedSource.height)
+      if (built) {
+        commitAtlasSelection(built.object, 'Add manual object region', trimOnDraw)
+        return
+      }
+    }
     const res = addManualTileDefinitionInDocument(documentModel, resolvedTileset.id, rect, {
       trimToContent: trimOnDraw,
       transparentColor: transparentKey,
@@ -345,6 +458,13 @@ export function TilesetSlicerDrawer({
     onSelectTileIds([res.tileId])
   }
 
+  const handleCreateLasso = (points: readonly { readonly x: number; readonly y: number }[]) => {
+    if (!resolvedTileset || !decodedSource) return
+    const built = buildLassoSelectionMask(points, decodedSource.width, decodedSource.height)
+    if (!built) return
+    commitAtlasSelection(built.object, 'Lasso object selection', trimOnDraw)
+  }
+
   const handleUpdateTileRect = (tileId: Id, rect: AtlasRect) => {
     if (!resolvedTileset) return
     const nextDoc = updateTileDefinitionInTileset(documentModel, resolvedTileset.id, tileId, rect)
@@ -353,7 +473,7 @@ export function TilesetSlicerDrawer({
 
   const handleMagicPickAtPoint = (sx: number, sy: number) => {
     if (!resolvedTileset || !decodedSource) return
-    const detected = detectObjectBoundsAtPoint(
+    const detected = detectObjectSelectionAtPoint(
       decodedSource.pixels,
       decodedSource.width,
       decodedSource.height,
@@ -369,30 +489,29 @@ export function TilesetSlicerDrawer({
       },
     )
     if (!detected) {
-      const hitExisting = displayDefs.find(
-        (d) => sx >= d.x && sx < d.x + d.width && sy >= d.y && sy < d.y + d.height,
+      if (combineMode === 'replace') {
+        const hitExisting = displayDefs.find(
+          (d) => sx >= d.x && sx < d.x + d.width && sy >= d.y && sy < d.y + d.height,
+        )
+        if (hitExisting) onSelectTileIds([hitExisting.id])
+      }
+      return
+    }
+    if (combineMode === 'replace') {
+      const duplicate = displayDefs.find(
+        (d) =>
+          d.x === detected.x &&
+          d.y === detected.y &&
+          d.width === detected.width &&
+          d.height === detected.height &&
+          (d.maskBase64 ?? '') === (detected.maskBase64 ?? ''),
       )
-      if (hitExisting) onSelectTileIds([hitExisting.id])
-      return
+      if (duplicate) {
+        onSelectTileIds([duplicate.id])
+        return
+      }
     }
-    const duplicate = displayDefs.find(
-      (d) =>
-        d.x === detected.x &&
-        d.y === detected.y &&
-        d.width === detected.width &&
-        d.height === detected.height,
-    )
-    if (duplicate) {
-      onSelectTileIds([duplicate.id])
-      return
-    }
-    const res = addManualTileDefinitionInDocument(documentModel, resolvedTileset.id, detected, {
-      trimToContent: false,
-    })
-    if (res.tileId) {
-      onCommitDocument(res.document, 'Pick object from atlas')
-      onSelectTileIds([res.tileId])
-    }
+    commitAtlasSelection(detected, 'Pick object from atlas', false)
   }
 
   const handleTrimSelected = () => {
@@ -694,6 +813,19 @@ export function TilesetSlicerDrawer({
               </button>
               <button
                 type="button"
+                className={`mini-button ${!pickColorFromSheet && atlasTool === 'lasso' ? 'active' : ''}`}
+                data-testid="ts-ws-tool-lasso"
+                aria-pressed={!pickColorFromSheet && atlasTool === 'lasso'}
+                onClick={() => {
+                  setPickColorFromSheet(false)
+                  setAtlasTool('lasso')
+                }}
+              >
+                <Icon name="lasso" />
+                <span>{t('tsw.toolLasso')}</span>
+              </button>
+              <button
+                type="button"
                 className={`mini-button ${!pickColorFromSheet && atlasTool === 'magic-pick' ? 'active' : ''}`}
                 data-testid="ts-ws-tool-pick"
                 aria-pressed={!pickColorFromSheet && atlasTool === 'magic-pick'}
@@ -705,7 +837,40 @@ export function TilesetSlicerDrawer({
                 <Icon name="wand" />
                 <span>{t('tsw.toolMagicPick')}</span>
               </button>
-              {!pickColorFromSheet && atlasTool === 'draw-rect' ? (
+              {!pickColorFromSheet &&
+              (atlasTool === 'draw-rect' || atlasTool === 'lasso' || atlasTool === 'magic-pick') ? (
+                <div className="tile-ws-subbar-group" data-testid="ts-ws-combine-group">
+                  <button
+                    type="button"
+                    className={`mini-button ${combineMode === 'replace' ? 'active' : ''}`}
+                    data-testid="ts-ws-combine-replace"
+                    aria-pressed={combineMode === 'replace'}
+                    onClick={() => setCombineMode('replace')}
+                  >
+                    <span>{t('tsw.combineReplace')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`mini-button ${combineMode === 'add' ? 'active' : ''}`}
+                    data-testid="ts-ws-combine-add"
+                    aria-pressed={combineMode === 'add'}
+                    onClick={() => setCombineMode('add')}
+                  >
+                    <span>{t('tsw.combineAdd')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`mini-button ${combineMode === 'subtract' ? 'active' : ''}`}
+                    data-testid="ts-ws-combine-sub"
+                    aria-pressed={combineMode === 'subtract'}
+                    disabled={selectedTileIds.length === 0}
+                    onClick={() => setCombineMode('subtract')}
+                  >
+                    <span>{t('tsw.combineSubtract')}</span>
+                  </button>
+                </div>
+              ) : null}
+              {!pickColorFromSheet && (atlasTool === 'draw-rect' || atlasTool === 'lasso') ? (
                 <label className="tile-ws-subbar-check">
                   <input
                     type="checkbox"
@@ -725,6 +890,7 @@ export function TilesetSlicerDrawer({
                 >
                   <option value="island">{t('tsw.pickModeIsland')}</option>
                   <option value="color-match">{t('tsw.pickModeColor')}</option>
+                  <option value="color-global">{t('tsw.pickModeColorGlobal')}</option>
                 </select>
               ) : null}
             </div>
@@ -746,6 +912,10 @@ export function TilesetSlicerDrawer({
               offsetY,
               spacingX,
               spacingY,
+              marginTop,
+              marginBottom,
+              marginLeft,
+              marginRight,
               skipEmpty,
             }}
             showSlicingGrid={slicerTab === 'grid'}
@@ -758,6 +928,7 @@ export function TilesetSlicerDrawer({
             onSelectTileId={handleSelectTileFromSheet}
             onUpdateTileRect={handleUpdateTileRect}
             onCreateTileRect={handleCreateTileRect}
+            onCreateLasso={handleCreateLasso}
             onMagicPickAtPoint={handleMagicPickAtPoint}
             onPickColorAtPoint={handlePickColorAtPoint}
             onDeleteSelectedTiles={handleDeleteSelected}
@@ -899,6 +1070,50 @@ export function TilesetSlicerDrawer({
                     onCommit={setSpacingY}
                   />
                 </label>
+                <label>
+                  <span>{t('tsw.marginTopLabel')}</span>
+                  <NumericInput
+                    min={0}
+                    max={256}
+                    value={marginTop}
+                    data-testid="ts-ws-margin-top"
+                    commitOnValidChange
+                    onCommit={setMarginTop}
+                  />
+                </label>
+                <label>
+                  <span>{t('tsw.marginBottomLabel')}</span>
+                  <NumericInput
+                    min={0}
+                    max={256}
+                    value={marginBottom}
+                    data-testid="ts-ws-margin-bottom"
+                    commitOnValidChange
+                    onCommit={setMarginBottom}
+                  />
+                </label>
+                <label>
+                  <span>{t('tsw.marginLeftLabel')}</span>
+                  <NumericInput
+                    min={0}
+                    max={256}
+                    value={marginLeft}
+                    data-testid="ts-ws-margin-left"
+                    commitOnValidChange
+                    onCommit={setMarginLeft}
+                  />
+                </label>
+                <label>
+                  <span>{t('tsw.marginRightLabel')}</span>
+                  <NumericInput
+                    min={0}
+                    max={256}
+                    value={marginRight}
+                    data-testid="ts-ws-margin-right"
+                    commitOnValidChange
+                    onCommit={setMarginRight}
+                  />
+                </label>
               </div>
 
               <label className="check-row">
@@ -997,8 +1212,11 @@ export function TilesetSlicerDrawer({
                 <div className="tile-ws-subblock" data-testid="ts-ws-obj-inspector">
                   <div className="tile-ws-head">
                     <span className="tile-ws-active-name">{primarySelectedDef.name}</span>
-                    <span className="tile-ws-meta tabular">
+                    <span className="tile-ws-meta tabular" data-testid="ts-ws-obj-mask-meta">
                       {primarySelectedDef.width}×{primarySelectedDef.height}
+                      {primaryMaskPixelCount !== null
+                        ? ` · ${t('tsw.maskedPixelsMeta', { count: primaryMaskPixelCount })}`
+                        : ''}
                     </span>
                   </div>
                   <div className="tile-ws-form-grid">

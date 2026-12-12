@@ -1,6 +1,7 @@
+import { readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
 import { fitContentView } from '../src/editor/canvas/canvasZoom'
-import { encodeRgbaPngBytes } from '../src/editor/formats'
+import { decodePngRgbaBytes, encodeRgbaPngBytes } from '../src/editor/formats'
 import { clickPixel, openEditor, readPixel } from './helpers'
 
 async function switchWorkspaceView(page: import('@playwright/test').Page, mode: '2d' | 'tilemap') {
@@ -1207,6 +1208,206 @@ test.describe('Unified Tileset & Tilemap compact workspace', () => {
 
     expect(errors).toEqual([])
   })
+
+  test('pixel-accurate grid margins & semi-transparent PNG + atlas overlapping masks, lasso, global color, add/sub combine, undo/redo, and mobile slicer', async ({
+    page,
+  }) => {
+    const errors: string[] = []
+    page.on('pageerror', (err) => errors.push(err.message))
+
+    // 1. Construct 42x44 PNG with asymmetric 4-side margins (top=3, right=4, bottom=5, left=2),
+    //    offset (2, 2), spacing (2, 2), filled with magenta (255,0,255,255) in borders/gaps,
+    //    and a semi-transparent green tile [36, 200, 90, 128] at (4, 5).
+    const gw = 42
+    const gh = 44
+    const gRgba = new Uint8ClampedArray(gw * gh * 4)
+    for (let i = 0; i < gRgba.length; i += 4) {
+      gRgba[i] = 255
+      gRgba[i + 1] = 0
+      gRgba[i + 2] = 255
+      gRgba[i + 3] = 255
+    }
+    const paintGridTile = (ox: number, oy: number, r: number, g: number, b: number, a: number) => {
+      for (let y = 0; y < 16; y += 1) {
+        for (let x = 0; x < 16; x += 1) {
+          const off = ((oy + y) * gw + (ox + x)) * 4
+          gRgba[off] = r
+          gRgba[off + 1] = g
+          gRgba[off + 2] = b
+          gRgba[off + 3] = a
+        }
+      }
+    }
+    paintGridTile(4, 5, 36, 200, 90, 128)
+    paintGridTile(22, 5, 40, 130, 245, 255)
+    paintGridTile(4, 23, 240, 150, 30, 255)
+    paintGridTile(22, 23, 30, 210, 220, 255)
+    const gridMarginPng = Buffer.from(encodeRgbaPngBytes(gRgba, gw, gh))
+
+    await openEditor(page)
+    await openTilemapWorkspace(page)
+    await expect(page.getByTestId('tm-ws-root')).toBeVisible()
+
+    await page.getByTestId('ts-ws-upload-input').setInputFiles({
+      name: 'asymmetric_margins.png',
+      mimeType: 'image/png',
+      buffer: gridMarginPng,
+    })
+
+    // Configure exact 4-side margins + offsets + spacing in Slicer Drawer
+    await page.getByTestId('tm-ws-open-slicer-btn').click()
+    await expect(page.getByTestId('tm-ws-slicer-panel')).toBeVisible()
+    await page.getByTestId('ts-ws-slice-w').fill('16')
+    await page.getByTestId('ts-ws-slice-h').fill('16')
+    await page.getByTestId('ts-ws-margin-top').fill('3')
+    await page.getByTestId('ts-ws-margin-bottom').fill('5')
+    await page.getByTestId('ts-ws-margin-left').fill('2')
+    await page.getByTestId('ts-ws-margin-right').fill('4')
+    await page.getByTestId('ts-ws-offset-x').fill('2')
+    await page.getByTestId('ts-ws-offset-y').fill('2')
+    await page.getByTestId('ts-ws-spacing-x').fill('2')
+    await page.getByTestId('ts-ws-spacing-y').fill('2')
+    await page.getByTestId('ts-ws-reslice-btn').click()
+    await expect(page.getByTestId('tm-ws-tile-grid').locator('.tile-ws-thumb-card')).toHaveCount(4)
+    await page.getByTestId('tm-ws-slicer-close').click()
+
+    // Paint semi-transparent tile 0 onto cell (1, 1) -> green dominates on viewport canvas & exported PNG preserves exact [36, 200, 90, 128]
+    await page.getByTestId('tm-ws-tile-0').click()
+    await page.getByTestId('tm-ws-fit').click()
+    const gPt = await cellClientPoint(page, 1, 1)
+    await page.mouse.click(gPt.x, gPt.y)
+    await expect.poll(async () => (await readCanvasCenterRgb(page, 1, 1))[1]).toBeGreaterThan(100)
+    const paintedSemi = await readCanvasCenterRgb(page, 1, 1)
+    expect(paintedSemi[1]).toBeGreaterThan(paintedSemi[0])
+    expect(paintedSemi[1]).toBeGreaterThan(paintedSemi[2])
+
+    await page.getByTestId('tm-ws-export-scale').selectOption('1')
+    const [dlSemi] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByTestId('tm-ws-export-png-btn').click(),
+    ])
+    const semiDlPath = await dlSemi.path()
+    expect(semiDlPath).toBeTruthy()
+    const exportedSemiPng = decodePngRgbaBytes(new Uint8Array(readFileSync(semiDlPath!)))
+    const centerOff = ((16 + 8) * exportedSemiPng.width + (16 + 8)) * 4
+    expect(Array.from(exportedSemiPng.pixels.slice(centerOff, centerOff + 4))).toEqual([36, 200, 90, 128])
+
+    // 2. Import 64x64 transparent atlas with:
+    //    - Overlapping-AABB diagonal bars: Red at (2+i, 2+i) & Cyan at (2+i, 7+i)
+    //    - Separated gold patches (40,8 8x8) & (52,8 8x8) bridged by green (48,8 4x8)
+    const aw = 64
+    const ah = 64
+    const aRgba = new Uint8ClampedArray(aw * ah * 4)
+    const setAtlasPx = (x: number, y: number, r: number, g: number, b: number) => {
+      const off = (y * aw + x) * 4
+      aRgba[off] = r
+      aRgba[off + 1] = g
+      aRgba[off + 2] = b
+      aRgba[off + 3] = 255
+    }
+    for (let i = 0; i < 16; i += 1) {
+      setAtlasPx(2 + i, 2 + i, 230, 45, 55)
+      if (i < 15) setAtlasPx(3 + i, 2 + i, 230, 45, 55)
+    }
+    for (let i = 0; i < 12; i += 1) {
+      setAtlasPx(2 + i, 7 + i, 30, 210, 240)
+      setAtlasPx(2 + i, 8 + i, 30, 210, 240)
+    }
+    for (let y = 8; y < 16; y += 1) {
+      for (let x = 40; x < 48; x += 1) setAtlasPx(x, y, 250, 200, 30)
+      for (let x = 48; x < 52; x += 1) setAtlasPx(x, y, 40, 190, 90)
+      for (let x = 52; x < 60; x += 1) setAtlasPx(x, y, 250, 200, 30)
+    }
+    const overlapAtlasPng = Buffer.from(encodeRgbaPngBytes(aRgba, aw, ah))
+
+    await page.getByTestId('tm-ws-open-slicer-btn').click()
+    const [atlasChooser] = await Promise.all([
+      page.waitForEvent('filechooser'),
+      page.getByTestId('ts-ws-upload-atlas-btn').click(),
+    ])
+    await atlasChooser.setFiles({
+      name: 'overlap_mask_atlas.png',
+      mimeType: 'image/png',
+      buffer: overlapAtlasPng,
+    })
+
+    // 3 components detected: Red diagonal, Cyan diagonal, Gold+Green combined block
+    await expect(page.getByTestId('tm-ws-tile-grid').locator('.tile-ws-thumb-card')).toHaveCount(3)
+    // First diagonal object shows non-full pixel mask metadata!
+    await page.getByTestId('tm-ws-tile-0').click()
+    await expect(page.getByTestId('ts-ws-obj-mask-meta')).toContainText('31 px')
+
+    const sheetClientPt = async (sx: number, sy: number) =>
+      page.getByTestId('ts-ws-sheet-canvas').evaluate(
+        (el, coords) => {
+          const canvas = el as HTMLCanvasElement
+          const rect = canvas.getBoundingClientRect()
+          const zoom = Number(canvas.dataset.zoom || '1')
+          const panX = Number(canvas.dataset.panX || '0')
+          const panY = Number(canvas.dataset.panY || '0')
+          return {
+            x: rect.left + panX + coords.sx * zoom,
+            y: rect.top + panY + coords.sy * zoom,
+          }
+        },
+        { sx, sy },
+      )
+
+    // Non-contiguous All Same Color (color-global) pick on gold at (44, 12) -> 20x8 with 128 px (two 8x8 blocks without green bridge)
+    await page.getByTestId('ts-ws-tool-pick').click()
+    await page.getByTestId('ts-ws-pick-mode').selectOption('color-global')
+    const goldPt = await sheetClientPt(44, 12)
+    await page.mouse.click(goldPt.x, goldPt.y)
+    await expect(page.getByTestId('tm-ws-tile-grid').locator('.tile-ws-thumb-card')).toHaveCount(4)
+    await expect(page.getByTestId('ts-ws-obj-w')).toHaveValue('20')
+    await expect(page.getByTestId('ts-ws-obj-mask-meta')).toContainText('128 px')
+
+    // Combine Add (+ Add) with contiguous Color Match on green bridge at (50, 12) -> 128 + 32 = 160 px!
+    await page.getByTestId('ts-ws-combine-add').click()
+    await page.getByTestId('ts-ws-pick-mode').selectOption('color-match')
+    const bridgePt = await sheetClientPt(50, 12)
+    await page.mouse.click(bridgePt.x, bridgePt.y)
+    await expect(page.getByTestId('tm-ws-tile-grid').locator('.tile-ws-thumb-card')).toHaveCount(4)
+    await expect(page.getByTestId('ts-ws-obj-mask-meta')).toHaveText('20×8')
+
+    // Combine Subtract (- Sub) on green bridge returns cleanly back to 128 px!
+    await page.getByTestId('ts-ws-combine-sub').click()
+    await page.mouse.click(bridgePt.x, bridgePt.y)
+    await expect(page.getByTestId('ts-ws-obj-mask-meta')).toContainText('128 px')
+
+    // Freehand Lasso (ts-ws-tool-lasso) in Replace mode around red diagonal -> creates masked 5th object
+    await page.getByTestId('ts-ws-tool-lasso').click()
+    await page.getByTestId('ts-ws-combine-replace').click()
+    const lp1 = await sheetClientPt(1, 1)
+    const lp2 = await sheetClientPt(19, 1)
+    const lp3 = await sheetClientPt(19, 19)
+    const lp4 = await sheetClientPt(1, 10)
+    await page.mouse.move(lp1.x, lp1.y)
+    await page.mouse.down()
+    await page.mouse.move(lp2.x, lp2.y, { steps: 4 })
+    await page.mouse.move(lp3.x, lp3.y, { steps: 4 })
+    await page.mouse.move(lp4.x, lp4.y, { steps: 4 })
+    await page.mouse.up()
+    await expect(page.getByTestId('tm-ws-tile-grid').locator('.tile-ws-thumb-card')).toHaveCount(5)
+
+    // Undo / Redo reverts and restores lasso object cleanly
+    await page.getByTestId('tile-ws-undo').click()
+    await expect(page.getByTestId('tm-ws-tile-grid').locator('.tile-ws-thumb-card')).toHaveCount(4)
+    await page.getByTestId('tile-ws-redo').click()
+    await expect(page.getByTestId('tm-ws-tile-grid').locator('.tile-ws-thumb-card')).toHaveCount(5)
+
+    // Mobile 390x844 responsive check with Slicer Drawer open
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(page.getByTestId('tm-ws-slicer-panel')).toBeVisible()
+    await expect(page.getByTestId('ts-ws-tool-lasso')).toBeVisible()
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    )
+    expect(overflow).toBeLessThanOrEqual(1)
+
+    expect(errors).toEqual([])
+  })
 })
+
 
 

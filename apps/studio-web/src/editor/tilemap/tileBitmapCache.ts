@@ -1,4 +1,5 @@
 import {
+  decodeTilePixelMask,
   normalizeTileRotation,
   type Id,
   type ProjectDocument,
@@ -159,6 +160,7 @@ export function extractTileRgbaFromSource(
   sourceHeight: number,
   rect: { readonly x: number; readonly y: number; readonly width: number; readonly height: number },
   transparentColor?: string | null,
+  pixelMask?: Uint8Array | null,
 ): Uint8ClampedArray {
   const tw = Math.max(1, Math.round(rect.width))
   const th = Math.max(1, Math.round(rect.height))
@@ -169,6 +171,7 @@ export function extractTileRgbaFromSource(
     const sy = rect.y + y
     if (sy < 0 || sy >= sourceHeight) continue
     for (let x = 0; x < tw; x += 1) {
+      if (pixelMask && (pixelMask[y * tw + x] ?? 0) === 0) continue
       const sx = rect.x + x
       if (sx < 0 || sx >= sourceWidth) continue
       const srcOff = (sy * sourceWidth + sx) * 4
@@ -342,7 +345,7 @@ export function resolveTileRgba(
   const rot = normalizeTileRotation(rotation)
   const transKey = tileset.transparentColor ?? ''
   const srcRevision = source ? source.contentHash : 'legacy'
-  const defKey = def ? `${def.x},${def.y},${def.width}x${def.height}` : tileId
+  const defKey = def ? `${def.x},${def.y},${def.width}x${def.height}:${def.maskBase64 ?? ''}` : tileId
   const cacheKey = `${tilesetId}|${srcRevision}|${defKey}|${transKey}|${flipX ? 1 : 0}${flipY ? 1 : 0}${rot}`
 
   const hit = transformedTileCache.get(cacheKey)
@@ -356,12 +359,16 @@ export function resolveTileRgba(
   if (def && source) {
     const decoded = decodeTilesetSourceRgba(source)
     if (decoded) {
+      const pixelMask = def.maskBase64
+        ? decodeTilePixelMask(def.maskBase64, def.width, def.height)
+        : null
       const cropped = extractTileRgbaFromSource(
         decoded.pixels,
         decoded.width,
         decoded.height,
         def,
         tileset.transparentColor,
+        pixelMask,
       )
       base = { width: def.width, height: def.height, pixels: cropped, missing: false }
     }
@@ -409,8 +416,10 @@ export function resolveTileCanvas(
   if (typeof document === 'undefined') return null
   const resolved = resolveTileRgba(doc, tilesetId, tileId, flipX, flipY, rotation)
   const tileset = doc.tilesets?.[tilesetId]
+  const def = tileset ? findTileDefinitionInTileset(tileset, tileId) : null
   const source = tileset?.sourceAssetId ? doc.tilesetSources?.[tileset.sourceAssetId] : undefined
-  const key = `${tilesetId}|${source?.contentHash ?? 'legacy'}|${tileId}|${tileset?.transparentColor ?? ''}|${flipX ? 1 : 0}${flipY ? 1 : 0}${normalizeTileRotation(rotation)}|${resolved.missing ? 'm' : 'ok'}`
+  const defKey = def ? `${def.x},${def.y},${def.width}x${def.height}:${def.maskBase64 ?? ''}` : tileId
+  const key = `${tilesetId}|${source?.contentHash ?? 'legacy'}|${defKey}|${tileset?.transparentColor ?? ''}|${flipX ? 1 : 0}${flipY ? 1 : 0}${normalizeTileRotation(rotation)}|${resolved.missing ? 'm' : 'ok'}`
 
   const hit = tileCanvasCache.get(key)
   if (hit && hit.width === resolved.width && hit.height === resolved.height) {

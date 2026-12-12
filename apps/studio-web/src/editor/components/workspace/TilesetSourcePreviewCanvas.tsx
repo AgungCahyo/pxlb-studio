@@ -15,7 +15,7 @@ import type {
   TilesetSlicingRule,
   TilesetTileDefinition,
 } from '@pxlb/document'
-import { DEFAULT_GRID_CONFIG } from '@pxlb/document'
+import { DEFAULT_GRID_CONFIG, decodeTilePixelMask } from '@pxlb/document'
 import { parseGridColorToRgba } from '../../grid/gridConfig'
 import type { DecodedSourceRgba } from '../../tilemap/tileBitmapCache'
 import type { AtlasRect } from '../../tilemap/atlasSlicer'
@@ -32,6 +32,7 @@ export type SourceCanvasInteractionMode =
   | 'select'
   | 'region-edit'
   | 'draw-rect'
+  | 'lasso'
   | 'magic-pick'
   | 'eyedropper'
 
@@ -184,9 +185,75 @@ export interface TilesetSourcePreviewCanvasProps {
   readonly onSelectTileId?: (tileId: Id, shiftKey: boolean) => void
   readonly onUpdateTileRect?: (tileId: Id, rect: AtlasRect) => void
   readonly onCreateTileRect?: (rect: AtlasRect) => void
+  readonly onCreateLasso?: (points: readonly { readonly x: number; readonly y: number }[]) => void
   readonly onMagicPickAtPoint?: (sourceX: number, sourceY: number) => void
   readonly onPickColorAtPoint?: (sourceX: number, sourceY: number) => void
   readonly onDeleteSelectedTiles?: () => void
+}
+
+function fillHorizontalMaskRuns(
+  ctx: CanvasRenderingContext2D,
+  mask: Uint8Array,
+  w: number,
+  h: number,
+  ox: number,
+  oy: number,
+  zoom: number,
+): void {
+  for (let y = 0; y < h; y += 1) {
+    let runStart = -1
+    for (let x = 0; x <= w; x += 1) {
+      const active = x < w && (mask[y * w + x] ?? 0) === 1
+      if (active && runStart < 0) {
+        runStart = x
+      } else if (!active && runStart >= 0) {
+        const px = Math.round(ox + runStart * zoom)
+        const py = Math.round(oy + y * zoom)
+        const px2 = Math.round(ox + x * zoom)
+        const py2 = Math.round(oy + (y + 1) * zoom)
+        ctx.fillRect(px, py, Math.max(1, px2 - px), Math.max(1, py2 - py))
+        runStart = -1
+      }
+    }
+  }
+}
+
+function traceMaskContourEdges(
+  ctx: CanvasRenderingContext2D,
+  mask: Uint8Array,
+  w: number,
+  h: number,
+  ox: number,
+  oy: number,
+  zoom: number,
+): void {
+  ctx.beginPath()
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      if ((mask[y * w + x] ?? 0) !== 1) continue
+      const x0 = Math.round(ox + x * zoom) + 0.5
+      const y0 = Math.round(oy + y * zoom) + 0.5
+      const x1 = Math.round(ox + (x + 1) * zoom) + 0.5
+      const y1 = Math.round(oy + (y + 1) * zoom) + 0.5
+      if (y === 0 || (mask[(y - 1) * w + x] ?? 0) !== 1) {
+        ctx.moveTo(x0, y0)
+        ctx.lineTo(x1, y0)
+      }
+      if (y === h - 1 || (mask[(y + 1) * w + x] ?? 0) !== 1) {
+        ctx.moveTo(x0, y1)
+        ctx.lineTo(x1, y1)
+      }
+      if (x === 0 || (mask[y * w + (x - 1)] ?? 0) !== 1) {
+        ctx.moveTo(x0, y0)
+        ctx.lineTo(x0, y1)
+      }
+      if (x === w - 1 || (mask[y * w + (x + 1)] ?? 0) !== 1) {
+        ctx.moveTo(x1, y0)
+        ctx.lineTo(x1, y1)
+      }
+    }
+  }
+  ctx.stroke()
 }
 
 function getHandlePositions(
@@ -229,6 +296,7 @@ export function TilesetSourcePreviewCanvas({
   onSelectTileId,
   onUpdateTileRect,
   onCreateTileRect,
+  onCreateLasso,
   onMagicPickAtPoint,
   onPickColorAtPoint,
   onDeleteSelectedTiles,
@@ -244,6 +312,9 @@ export function TilesetSourcePreviewCanvas({
     readonly rect: AtlasRect
   } | null>(null)
   const [draftCreateRect, setDraftCreateRect] = useState<AtlasRect | null>(null)
+  const [draftLassoPoints, setDraftLassoPoints] = useState<
+    readonly { readonly x: number; readonly y: number }[] | null
+  >(null)
 
   const dragRef = useRef<
     | {
@@ -283,6 +354,14 @@ export function TilesetSourcePreviewCanvas({
         readonly pointerId: number
         readonly anchorSrcX: number
         readonly anchorSrcY: number
+        readonly startClientX: number
+        readonly startClientY: number
+        moved: boolean
+      }
+    | {
+        readonly kind: 'draw-lasso'
+        readonly pointerId: number
+        readonly points: Array<{ readonly x: number; readonly y: number }>
         readonly startClientX: number
         readonly startClientY: number
         moved: boolean
@@ -365,14 +444,26 @@ export function TilesetSourcePreviewCanvas({
       if (sx < 0 || sy < 0 || sx >= decodedSource.width || sy >= decodedSource.height) {
         return []
       }
-      const matches: TilesetTileDefinition[] = []
+      const px = Math.floor(sx)
+      const py = Math.floor(sy)
+      const matches: Array<{ readonly def: TilesetTileDefinition; readonly maskHit: boolean }> = []
       for (const def of displayDefs) {
         if (sx >= def.x && sx < def.x + def.width && sy >= def.y && sy < def.y + def.height) {
-          matches.push(def)
+          let maskHit = true
+          if (def.maskBase64) {
+            const mask = decodeTilePixelMask(def.maskBase64, def.width, def.height)
+            if (mask) {
+              maskHit = (mask[(py - def.y) * def.width + (px - def.x)] ?? 0) === 1
+            }
+          }
+          matches.push({ def, maskHit })
         }
       }
-      matches.sort((a, b) => a.width * a.height - b.width * b.height)
-      return matches
+      matches.sort((a, b) => {
+        if (a.maskHit !== b.maskHit) return a.maskHit ? -1 : 1
+        return a.def.width * a.def.height - b.def.width * b.def.height
+      })
+      return matches.map((m) => m.def)
     },
     [clientToSourceCoords, decodedSource, displayDefs],
   )
@@ -499,21 +590,39 @@ export function TilesetSourcePreviewCanvas({
         const safeH = Math.max(1, effectiveRule.tileHeight)
         const stepX = safeW + Math.max(0, effectiveRule.spacingX)
         const stepY = safeH + Math.max(0, effectiveRule.spacingY)
+        const marginTop = Math.max(0, effectiveRule.marginTop ?? 0)
+        const marginBottom = Math.max(0, effectiveRule.marginBottom ?? 0)
+        const marginLeft = Math.max(0, effectiveRule.marginLeft ?? 0)
+        const marginRight = Math.max(0, effectiveRule.marginRight ?? 0)
+        const startX = marginLeft + Math.max(0, effectiveRule.offsetX)
+        const startY = marginTop + Math.max(0, effectiveRule.offsetY)
+        const limitX = decodedSource.width - marginRight
+        const limitY = decodedSource.height - marginBottom
+
+        if (marginTop > 0 || marginBottom > 0 || marginLeft > 0 || marginRight > 0) {
+          ctx.save()
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.42)'
+          const topH = Math.min(decodedSource.height, marginTop) * zoom
+          const botH = Math.min(decodedSource.height - Math.min(decodedSource.height, marginTop), marginBottom) * zoom
+          const midY = pan.y + topH
+          const midH = Math.max(0, drawH - topH - botH)
+          if (topH > 0) ctx.fillRect(pan.x, pan.y, drawW, topH)
+          if (botH > 0) ctx.fillRect(pan.x, pan.y + drawH - botH, drawW, botH)
+          if (midH > 0) {
+            const leftW = Math.min(decodedSource.width, marginLeft) * zoom
+            const rightW = Math.min(decodedSource.width - Math.min(decodedSource.width, marginLeft), marginRight) * zoom
+            if (leftW > 0) ctx.fillRect(pan.x, midY, leftW, midH)
+            if (rightW > 0) ctx.fillRect(pan.x + drawW - rightW, midY, rightW, midH)
+          }
+          ctx.restore()
+        }
 
         ctx.strokeStyle = hasCustomSliceColor
           ? parseGridColorToRgba(gridConfig.color, Math.max(24, Math.min(85, gridConfig.opacity)))
           : 'rgba(255, 255, 255, 0.28)'
         ctx.lineWidth = 1
-        for (
-          let y = Math.max(0, effectiveRule.offsetY);
-          y + safeH <= decodedSource.height;
-          y += stepY
-        ) {
-          for (
-            let x = Math.max(0, effectiveRule.offsetX);
-            x + safeW <= decodedSource.width;
-            x += stepX
-          ) {
+        for (let y = startY; y + safeH <= limitY; y += stepY) {
+          for (let x = startX; x + safeW <= limitX; x += stepX) {
             const cellW = Math.round(safeW * zoom)
             const cellH = Math.round(safeH * zoom)
             if (cellW < 3 || cellH < 3) continue
@@ -526,20 +635,37 @@ export function TilesetSourcePreviewCanvas({
           }
         }
       } else {
-        // Atlas mode: softly outline all defined object regions so irregular shapes stay legible
+        // Atlas mode: outline all defined object regions + pixel-mask contours where present
         ctx.save()
-        ctx.strokeStyle = hasCustomSliceColor
+        const outlineStroke = hasCustomSliceColor
           ? parseGridColorToRgba(gridConfig.color, Math.max(35, Math.min(85, gridConfig.opacity)))
           : 'rgba(148, 163, 184, 0.72)'
         ctx.lineWidth = 1
-        ctx.setLineDash([3, 2])
         for (const def of displayDefs) {
           if (selectedTileIds.includes(def.id)) continue
           const rx = Math.round(pan.x + def.x * zoom)
           const ry = Math.round(pan.y + def.y * zoom)
           const rw = Math.max(2, Math.round(def.width * zoom))
           const rh = Math.max(2, Math.round(def.height * zoom))
+          const mask = def.maskBase64
+            ? decodeTilePixelMask(def.maskBase64, def.width, def.height)
+            : null
+          ctx.strokeStyle = mask ? 'rgba(148, 163, 184, 0.36)' : outlineStroke
+          ctx.setLineDash([3, 2])
           ctx.strokeRect(rx + 0.5, ry + 0.5, Math.max(1, rw - 1), Math.max(1, rh - 1))
+          if (mask) {
+            ctx.setLineDash([])
+            ctx.strokeStyle = outlineStroke
+            traceMaskContourEdges(
+              ctx,
+              mask,
+              def.width,
+              def.height,
+              pan.x + def.x * zoom,
+              pan.y + def.y * zoom,
+              zoom,
+            )
+          }
         }
         ctx.restore()
       }
@@ -552,11 +678,38 @@ export function TilesetSourcePreviewCanvas({
           const hy = Math.round(pan.y + hoverDef.y * zoom)
           const hw = Math.max(2, Math.round(hoverDef.width * zoom))
           const hh = Math.max(2, Math.round(hoverDef.height * zoom))
-          ctx.fillStyle = 'rgba(255, 255, 255, 0.12)'
-          ctx.fillRect(hx, hy, hw, hh)
-          ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)'
-          ctx.lineWidth = 1
-          ctx.strokeRect(hx + 0.5, hy + 0.5, Math.max(1, hw - 1), Math.max(1, hh - 1))
+          const hoverMask = hoverDef.maskBase64
+            ? decodeTilePixelMask(hoverDef.maskBase64, hoverDef.width, hoverDef.height)
+            : null
+          if (hoverMask) {
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.14)'
+            fillHorizontalMaskRuns(
+              ctx,
+              hoverMask,
+              hoverDef.width,
+              hoverDef.height,
+              pan.x + hoverDef.x * zoom,
+              pan.y + hoverDef.y * zoom,
+              zoom,
+            )
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)'
+            ctx.lineWidth = 1
+            traceMaskContourEdges(
+              ctx,
+              hoverMask,
+              hoverDef.width,
+              hoverDef.height,
+              pan.x + hoverDef.x * zoom,
+              pan.y + hoverDef.y * zoom,
+              zoom,
+            )
+          } else {
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.12)'
+            ctx.fillRect(hx, hy, hw, hh)
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)'
+            ctx.lineWidth = 1
+            ctx.strokeRect(hx + 0.5, hy + 0.5, Math.max(1, hw - 1), Math.max(1, hh - 1))
+          }
         }
       }
 
@@ -564,22 +717,68 @@ export function TilesetSourcePreviewCanvas({
       const selSet = new Set(selectedTileIds)
       for (const def of displayDefs) {
         if (!selSet.has(def.id)) continue
-        const box =
-          draftEditRect && draftEditRect.tileId === def.id ? draftEditRect.rect : def
+        const isDraggingBox = draftEditRect && draftEditRect.tileId === def.id
+        const box = isDraggingBox ? draftEditRect.rect : def
         const rx = Math.round(pan.x + box.x * zoom)
         const ry = Math.round(pan.y + box.y * zoom)
         const rw = Math.max(3, Math.round(box.width * zoom))
         const rh = Math.max(3, Math.round(box.height * zoom))
-        ctx.fillStyle = 'rgba(56, 189, 248, 0.10)'
-        ctx.fillRect(rx, ry, rw, rh)
-        if (rw >= 6 && rh >= 6) {
+        const mask =
+          !isDraggingBox && def.maskBase64
+            ? decodeTilePixelMask(def.maskBase64, def.width, def.height)
+            : null
+
+        if (mask) {
+          ctx.fillStyle = 'rgba(56, 189, 248, 0.20)'
+          fillHorizontalMaskRuns(
+            ctx,
+            mask,
+            def.width,
+            def.height,
+            pan.x + box.x * zoom,
+            pan.y + box.y * zoom,
+            zoom,
+          )
+          ctx.save()
           ctx.strokeStyle = 'rgba(15, 23, 42, 0.85)'
+          ctx.lineWidth = 3
+          traceMaskContourEdges(
+            ctx,
+            mask,
+            def.width,
+            def.height,
+            pan.x + box.x * zoom,
+            pan.y + box.y * zoom,
+            zoom,
+          )
+          ctx.strokeStyle = '#38bdf8'
+          ctx.lineWidth = 1.5
+          traceMaskContourEdges(
+            ctx,
+            mask,
+            def.width,
+            def.height,
+            pan.x + box.x * zoom,
+            pan.y + box.y * zoom,
+            zoom,
+          )
+          ctx.strokeStyle = 'rgba(56, 189, 248, 0.5)'
           ctx.lineWidth = 1
-          ctx.strokeRect(rx + 2.5, ry + 2.5, rw - 5, rh - 5)
+          ctx.setLineDash([4, 3])
+          ctx.strokeRect(rx + 0.5, ry + 0.5, Math.max(1, rw - 1), Math.max(1, rh - 1))
+          ctx.restore()
+        } else {
+          ctx.fillStyle = 'rgba(56, 189, 248, 0.10)'
+          ctx.fillRect(rx, ry, rw, rh)
+          if (rw >= 6 && rh >= 6) {
+            ctx.strokeStyle = 'rgba(15, 23, 42, 0.85)'
+            ctx.lineWidth = 1
+            ctx.strokeRect(rx + 2.5, ry + 2.5, rw - 5, rh - 5)
+          }
+          ctx.strokeStyle = '#38bdf8'
+          ctx.lineWidth = 2
+          ctx.strokeRect(rx + 1, ry + 1, Math.max(1, rw - 2), Math.max(1, rh - 2))
         }
-        ctx.strokeStyle = '#38bdf8'
-        ctx.lineWidth = 2
-        ctx.strokeRect(rx + 1, ry + 1, Math.max(1, rw - 2), Math.max(1, rh - 2))
 
         // Draw 8 resize handles + compact size tag in region-edit mode
         if (interactionMode === 'region-edit' && selectedTileIds.length === 1) {
@@ -631,11 +830,35 @@ export function TilesetSourcePreviewCanvas({
         ctx.restore()
       }
 
+      // Live Lasso polygon preview
+      if (draftLassoPoints && draftLassoPoints.length > 0) {
+        ctx.save()
+        ctx.beginPath()
+        for (let i = 0; i < draftLassoPoints.length; i += 1) {
+          const pt = draftLassoPoints[i]!
+          const px = pan.x + (pt.x + 0.5) * zoom
+          const py = pan.y + (pt.y + 0.5) * zoom
+          if (i === 0) ctx.moveTo(px, py)
+          else ctx.lineTo(px, py)
+        }
+        if (draftLassoPoints.length >= 3) {
+          ctx.closePath()
+          ctx.fillStyle = 'rgba(245, 158, 11, 0.18)'
+          ctx.fill('evenodd')
+        }
+        ctx.strokeStyle = '#f59e0b'
+        ctx.lineWidth = 1.5
+        ctx.setLineDash([4, 3])
+        ctx.stroke()
+        ctx.restore()
+      }
+
       // Pixel crosshair guide & coordinate readout for dense/touching placement accuracy
       if (
         hoverPixel &&
         !isPanning &&
         (interactionMode === 'draw-rect' ||
+          interactionMode === 'lasso' ||
           interactionMode === 'magic-pick' ||
           interactionMode === 'eyedropper')
       ) {
@@ -656,7 +879,7 @@ export function TilesetSourcePreviewCanvas({
         ctx.stroke()
         ctx.setLineDash([])
 
-        if (!draftCreateRect) {
+        if (!draftCreateRect && !draftLassoPoints) {
           const coordText = `${hoverPixel.x}, ${hoverPixel.y}`
           ctx.font = '600 10px ui-monospace, monospace'
           const tw = ctx.measureText(coordText).width + 8
@@ -685,6 +908,11 @@ export function TilesetSourcePreviewCanvas({
     displayDefs,
     draftCreateRect,
     draftEditRect,
+    draftLassoPoints,
+    effectiveRule.marginBottom,
+    effectiveRule.marginLeft,
+    effectiveRule.marginRight,
+    effectiveRule.marginTop,
     effectiveRule.offsetX,
     effectiveRule.offsetY,
     effectiveRule.spacingX,
@@ -735,6 +963,26 @@ export function TilesetSourcePreviewCanvas({
             moved: false,
           }
           setDraftCreateRect({ x: ax, y: ay, width: 1, height: 1 })
+          capturePointer()
+          return
+        }
+      }
+
+      if (interactionMode === 'lasso') {
+        const coords = clientToSourceCoords(e.clientX, e.clientY)
+        if (coords) {
+          const ax = Math.max(0, Math.min(decodedSource.width - 1, Math.floor(coords.sx)))
+          const ay = Math.max(0, Math.min(decodedSource.height - 1, Math.floor(coords.sy)))
+          const initialPts = [{ x: ax, y: ay }]
+          dragRef.current = {
+            kind: 'draw-lasso',
+            pointerId: e.pointerId,
+            points: initialPts,
+            startClientX: e.clientX,
+            startClientY: e.clientY,
+            moved: false,
+          }
+          setDraftLassoPoints(initialPts)
           capturePointer()
           return
         }
@@ -836,6 +1084,22 @@ export function TilesetSourcePreviewCanvas({
           width: Math.max(1, x1 - x0 + 1),
           height: Math.max(1, y1 - y0 + 1),
         })
+        return
+      }
+
+      if (drag.kind === 'draw-lasso' && decodedSource) {
+        const coords = clientToSourceCoords(e.clientX, e.clientY)
+        if (!coords) return
+        if (Math.hypot(e.clientX - drag.startClientX, e.clientY - drag.startClientY) > 2) {
+          drag.moved = true
+        }
+        const cx = Math.max(0, Math.min(decodedSource.width - 1, Math.floor(coords.sx)))
+        const cy = Math.max(0, Math.min(decodedSource.height - 1, Math.floor(coords.sy)))
+        const last = drag.points[drag.points.length - 1]
+        if (!last || last.x !== cx || last.y !== cy) {
+          drag.points.push({ x: cx, y: cy })
+          setDraftLassoPoints([...drag.points])
+        }
         return
       }
 
@@ -959,6 +1223,15 @@ export function TilesetSourcePreviewCanvas({
       return
     }
 
+    if (drag.kind === 'draw-lasso') {
+      const pts = [...drag.points]
+      setDraftLassoPoints(null)
+      if (!cancelled && (drag.moved || pts.length >= 2) && onCreateLasso) {
+        onCreateLasso(pts)
+      }
+      return
+    }
+
     if (drag.kind === 'move-rect' || drag.kind === 'resize-rect') {
       const committed = draftEditRect
       setDraftEditRect(null)
@@ -1001,11 +1274,12 @@ export function TilesetSourcePreviewCanvas({
   const handleViewportKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     if (!active || !decodedSource || interactionMode === 'select') return
     if (e.key === 'Escape') {
-      if (draftCreateRect || draftEditRect || dragRef.current) {
+      if (draftCreateRect || draftEditRect || draftLassoPoints || dragRef.current) {
         e.preventDefault()
         dragRef.current = null
         setDraftCreateRect(null)
         setDraftEditRect(null)
+        setDraftLassoPoints(null)
       }
       return
     }
@@ -1064,6 +1338,7 @@ export function TilesetSourcePreviewCanvas({
       : hoverHandle
         ? `has-handle-${hoverHandle}`
         : interactionMode === 'draw-rect' ||
+            interactionMode === 'lasso' ||
             interactionMode === 'magic-pick' ||
             interactionMode === 'eyedropper'
           ? 'is-crosshair'

@@ -1117,6 +1117,21 @@
   cursor: pointer;
 }
 
+.tile-ws-subbar-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--viewport-bg);
+}
+
+.tile-ws-subbar-group .mini-button {
+  min-height: 22px;
+  padding: 0 6px;
+}
+
 .tile-ws-quick-strip {
   display: flex;
   flex-wrap: wrap;

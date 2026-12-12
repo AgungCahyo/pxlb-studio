@@ -6,8 +6,12 @@ import {
   composeTileTransformState,
   createDocument,
   createEmptyTilemapData,
+  decodeTilePixelMask,
   duplicateTilemapLayerInDocument,
+  encodeTilePixelMask,
   getTilemapCellFromLayer,
+  isFullTilePixelMask,
+  remapTilePixelMaskToRect,
   removeTilesetFromDocument,
   removeTilesetSourceAssetInDocument,
   removeTilemapLayerInDocument,
@@ -230,4 +234,88 @@ describe('@pxlb/document tilemap & source-referenced tileset schema', () => {
     expect(resolveTilePlacementOffset(32, 48, 16, 16, 'bottom-center')).toEqual({ offsetX: -8, offsetY: -32 })
     expect(resolveTilePlacementOffset(32, 48, 16, 16, 'center')).toEqual({ offsetX: -8, offsetY: -16 })
   })
+
+  it('encodes, decodes, remaps, and validates pixel selection masks and 4-side grid margins', () => {
+    const mask = new Uint8Array(4 * 4)
+    mask[0] = 1
+    mask[1] = 1
+    mask[5] = 1
+    mask[10] = 1
+    mask[15] = 1
+    expect(isFullTilePixelMask(mask, 4, 4)).toBe(false)
+
+    const encoded = encodeTilePixelMask(mask, 4, 4)
+    expect(typeof encoded).toBe('string')
+    const decoded = decodeTilePixelMask(encoded, 4, 4)
+    expect(decoded).not.toBeNull()
+    expect(Array.from(decoded!)).toEqual(Array.from(mask))
+
+    // Remap (0, 0, 4x4) -> shifted crop (1, 1, 3x3) preserves overlapping selected pixels accurately
+    const remapped = remapTilePixelMaskToRect(
+      decoded!,
+      { x: 0, y: 0, width: 4, height: 4 },
+      { x: 1, y: 1, width: 3, height: 3 },
+    )
+    expect(remapped[0]).toBe(1) // (1,1)
+    expect(remapped[4]).toBe(1) // (2,2)
+    expect(remapped[8]).toBe(1) // (3,3)
+
+    let doc = createDocument({ width: 16, height: 16 })
+    doc = setDocumentTileset(doc, {
+      id: 'ts_mask',
+      name: 'Masked Atlas',
+      tileWidth: 16,
+      tileHeight: 16,
+      tiles: [],
+      slicingMode: 'grid',
+      slicing: {
+        tileWidth: 16,
+        tileHeight: 16,
+        offsetX: 1,
+        offsetY: 2,
+        spacingX: 2,
+        spacingY: 3,
+        marginTop: 4,
+        marginRight: 5,
+        marginBottom: 6,
+        marginLeft: 7,
+        skipEmpty: true,
+      },
+      definitions: [
+        {
+          id: 'tile_masked',
+          name: 'MaskedTile',
+          x: 2,
+          y: 3,
+          width: 4,
+          height: 4,
+          maskBase64: encoded,
+        },
+      ],
+    })
+    expect(validateDocument(doc)).toEqual([])
+
+    const invalidMaskAndMargins = {
+      ...doc,
+      tilesets: {
+        ts_mask: {
+          ...doc.tilesets!.ts_mask!,
+          slicing: {
+            ...doc.tilesets!.ts_mask!.slicing!,
+            marginLeft: -2,
+          },
+          definitions: [
+            {
+              ...doc.tilesets!.ts_mask!.definitions![0]!,
+              maskBase64: '!!!invalid-base64!!!',
+            },
+          ],
+        },
+      },
+    }
+    const errCodes = validateDocument(invalidMaskAndMargins).map((issue) => issue.code)
+    expect(errCodes).toContain('TILESET_SLICING_OFFSETS')
+    expect(errCodes).toContain('TILESET_DEF_MASK')
+  })
 })
+

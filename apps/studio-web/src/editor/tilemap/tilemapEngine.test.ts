@@ -11,12 +11,15 @@ import {
   transformTilemapCell,
   type TilemapCell,
 } from '@pxlb/document'
-import { decodePngRgbaBytes } from '../formats'
+import { decodeTilePixelMask } from '@pxlb/document'
+import { decodePngRgbaBytes, encodeRgbaPngBytes } from '../formats'
 import { decodePxBinary, encodePxBinary } from '../pxFormat'
 import { deserializeDocument, serializeDocument } from '../persistence'
 import { ensureTilesetForTilemapLayer } from '../tileset'
+import { decodeTilesetImageFileToRgba } from '../components/workspace/TilesetSlicerDrawer'
 import {
   addManualTileDefinitionInDocument,
+  applyAtlasSelectionMaskInDocument,
   applyAutoDetectedObjectsInDocument,
   buildTilemapExportJson,
   computeTileRectPlacements,
@@ -48,7 +51,9 @@ import {
   updateTileDefinitionInTileset,
 } from './tilemapEngine'
 import {
+  buildLassoSelectionMask,
   detectObjectBoundsAtPoint,
+  detectObjectSelectionAtPoint,
   detectOpaqueObjectBounds,
   trimRectToOpaquePixels,
 } from './atlasSlicer'
@@ -752,4 +757,364 @@ describe('tilemapEngine & source-referenced tileset pipeline', () => {
     })
     expect(doc.tilesets![tsId]!.definitions!.length).toBe(countBeforeRedetect + 1)
   })
+
+  it('slices 16x16 & 32x32 grids with asymmetric 4-side margins, spacing, and offsets at exact coordinates without bleed', () => {
+    // Sheet size: left margin 3 + offsetX 1 = 4, right margin 5, top margin 2 + offsetY 1 = 3, bottom margin 4
+    // Two 16x16 tiles horizontally separated by spacingX=2 -> width = 4 + 16 + 2 + 16 + 5 = 43
+    // Two 16x16 tiles vertically separated by spacingY=3 -> height = 3 + 16 + 3 + 16 + 4 = 42
+    const w = 43
+    const h = 42
+    const rgba = new Uint8ClampedArray(w * h * 4)
+    // Paint every margin and spacing pixel bright magenta (255, 0, 255, 255) so ANY bleed is caught immediately
+    for (let i = 0; i < rgba.length; i += 4) {
+      rgba[i] = 255
+      rgba[i + 1] = 0
+      rgba[i + 2] = 255
+      rgba[i + 3] = 255
+    }
+    const paintTile = (ox: number, oy: number, r: number, g: number, b: number) => {
+      for (let y = 0; y < 16; y += 1) {
+        for (let x = 0; x < 16; x += 1) {
+          const off = ((oy + y) * w + (ox + x)) * 4
+          // Unique per-pixel gradient to guarantee zero scaling or interpolation drift
+          rgba[off] = (r + x) & 0xff
+          rgba[off + 1] = (g + y) & 0xff
+          rgba[off + 2] = b
+          rgba[off + 3] = 255
+        }
+      }
+    }
+    paintTile(4, 3, 20, 40, 200)
+    paintTile(22, 3, 60, 120, 40)
+    paintTile(4, 22, 180, 30, 80)
+    paintTile(22, 22, 10, 190, 170)
+
+    let doc = createDocument({ width: 32, height: 32 })
+    const created = createTilesetFromRgbaSource(doc, {
+      name: 'FourSideMargins',
+      sourceName: 'margins.png',
+      rgba,
+      width: w,
+      height: h,
+      slicing: {
+        tileWidth: 16,
+        tileHeight: 16,
+        marginTop: 2,
+        marginRight: 5,
+        marginBottom: 4,
+        marginLeft: 3,
+        offsetX: 1,
+        offsetY: 1,
+        spacingX: 2,
+        spacingY: 3,
+        skipEmpty: true,
+      },
+    })
+    doc = created.document
+    const defs = created.tileset.definitions!
+    expect(defs).toHaveLength(4)
+    expect(defs.map((d) => [d.x, d.y, d.width, d.height])).toEqual([
+      [4, 3, 16, 16],
+      [22, 3, 16, 16],
+      [4, 22, 16, 16],
+      [22, 22, 16, 16],
+    ])
+
+    // Every extracted pixel matches source coordinate identically with zero magenta margin/spacing pixels
+    for (const def of defs) {
+      const resolved = resolveTileRgba(doc, created.tileset.id, def.id)
+      expect(resolved.missing).toBe(false)
+      for (let y = 0; y < 16; y += 1) {
+        for (let x = 0; x < 16; x += 1) {
+          const tileOff = (y * 16 + x) * 4
+          const srcOff = ((def.y + y) * w + (def.x + x)) * 4
+          expect(resolved.pixels[tileOff]).toBe(rgba[srcOff])
+          expect(resolved.pixels[tileOff + 1]).toBe(rgba[srcOff + 1])
+          expect(resolved.pixels[tileOff + 2]).toBe(rgba[srcOff + 2])
+          expect(resolved.pixels[tileOff + 3]).toBe(255)
+        }
+      }
+    }
+
+    // Also verify 32x32 uniform reslice extracts exact 32x32 pixels
+    const sheet32 = new Uint8ClampedArray(64 * 32 * 4)
+    for (let y = 0; y < 32; y += 1) {
+      for (let x = 0; x < 64; x += 1) {
+        const off = (y * 64 + x) * 4
+        sheet32[off] = x < 32 ? 11 + x : 200
+        sheet32[off + 1] = 22 + y
+        sheet32[off + 2] = 99
+        sheet32[off + 3] = 255
+      }
+    }
+    const ts32 = createTilesetFromRgbaSource(doc, {
+      name: 'Grid32',
+      sourceName: 'grid32.png',
+      rgba: sheet32,
+      width: 64,
+      height: 32,
+      slicing: { tileWidth: 32, tileHeight: 32, skipEmpty: true },
+    })
+    expect(ts32.tileset.definitions).toHaveLength(2)
+    const first32 = resolveTileRgba(ts32.document, ts32.tileset.id, ts32.tileset.definitions![0]!.id)
+    expect(first32.width).toBe(32)
+    expect(first32.height).toBe(32)
+    expect(first32.pixels[(5 * 32 + 9) * 4]).toBe(11 + 9)
+    expect(first32.pixels[(5 * 32 + 9) * 4 + 1]).toBe(22 + 5)
+  })
+
+  it('decodes and exports semi-transparent PNG pixels losslessly without premultiplication drift', async () => {
+    const w = 16
+    const h = 16
+    const rgba = new Uint8ClampedArray(w * h * 4)
+    // Distinct semi-transparent pixel at (4, 5) and fully opaque marker at (0, 0)
+    rgba[0] = 240
+    rgba[1] = 40
+    rgba[2] = 80
+    rgba[3] = 255
+    const semiOff = (5 * w + 4) * 4
+    rgba[semiOff] = 17
+    rgba[semiOff + 1] = 193
+    rgba[semiOff + 2] = 240
+    rgba[semiOff + 3] = 128
+
+    const pngBytes = encodeRgbaPngBytes(rgba, w, h)
+    const mockFile = {
+      name: 'semi.png',
+      type: 'image/png',
+      arrayBuffer: async () =>
+        pngBytes.buffer.slice(pngBytes.byteOffset, pngBytes.byteOffset + pngBytes.byteLength),
+    } as unknown as File
+
+    const decoded = await decodeTilesetImageFileToRgba(mockFile)
+    expect(decoded.width).toBe(16)
+    expect(decoded.height).toBe(16)
+    expect(Array.from(decoded.rgba.slice(semiOff, semiOff + 4))).toEqual([17, 193, 240, 128])
+
+    let doc = createDocument({ width: 16, height: 16 })
+    const created = createTilesetFromRgbaSource(doc, {
+      name: 'SemiAlpha',
+      sourceName: 'semi.png',
+      rgba: decoded.rgba,
+      width: decoded.width,
+      height: decoded.height,
+      slicing: { tileWidth: 16, tileHeight: 16, skipEmpty: true },
+    })
+    doc = created.document
+    const resolved = resolveTileRgba(doc, created.tileset.id, created.tileset.definitions![0]!.id)
+    expect(Array.from(resolved.pixels.slice(semiOff, semiOff + 4))).toEqual([17, 193, 240, 128])
+
+    const tm = createEmptyTilemapData({
+      columns: 1,
+      rows: 1,
+      tileWidth: 16,
+      tileHeight: 16,
+      activeTilesetId: created.tileset.id,
+    })
+    doc = setDocumentTilemap(doc, tm)
+    doc = applyTilemapCellEditsInDocument(doc, tm.activeLayerId, [
+      {
+        col: 0,
+        row: 0,
+        cell: {
+          tilesetId: created.tileset.id,
+          tileId: created.tileset.definitions![0]!.id,
+          flipX: false,
+          flipY: false,
+          rotation: 0,
+        },
+      },
+    ])
+    const exportedPng = decodePngRgbaBytes(exportTilemapPngBytes(doc, 1))
+    expect(Array.from(exportedPng.pixels.slice(semiOff, semiOff + 4))).toEqual([17, 193, 240, 128])
+  })
+
+  it('isolates overlapping-AABB diagonal objects using pixel masks with zero neighbor pixel bleed and supports .px round-trip', () => {
+    const w = 32
+    const h = 32
+    const rgba = new Uint8ClampedArray(w * h * 4)
+    const setPx = (x: number, y: number, r: number, g: number, b: number) => {
+      const off = (y * w + x) * 4
+      rgba[off] = r
+      rgba[off + 1] = g
+      rgba[off + 2] = b
+      rgba[off + 3] = 255
+    }
+    // Object A (red L-sword diagonal top-left to center): AABB = (2, 2, 16, 16)
+    for (let i = 0; i < 16; i += 1) {
+      setPx(2 + i, 2 + i, 230, 40, 50)
+      if (i < 15) setPx(3 + i, 2 + i, 230, 40, 50)
+    }
+    // Object B (cyan diagonal stripe running parallel 3px below-left, whose AABB (1, 6, 14, 14) OVERLAPS Object A's AABB!)
+    for (let i = 0; i < 12; i += 1) {
+      setPx(2 + i, 7 + i, 30, 210, 240)
+      setPx(2 + i, 8 + i, 30, 210, 240)
+    }
+
+    let doc = createDocument({ width: 32, height: 32 })
+    const created = createTilesetFromRgbaSource(doc, {
+      name: 'DiagonalOverlap',
+      sourceName: 'diag.png',
+      rgba,
+      width: w,
+      height: h,
+      slicingMode: 'atlas',
+      autoDetectOptions: { mergeGapPx: 0, minSize: 4 },
+    })
+    doc = created.document
+    const defs = created.tileset.definitions!
+    expect(defs).toHaveLength(2)
+
+    const objA = defs.find((d) => d.y === 2)!
+    const objB = defs.find((d) => d.y === 7)!
+    expect(objA.maskBase64).toBeTruthy()
+    expect(objB.maskBase64).toBeTruthy()
+
+    const rgbaA = resolveTileRgba(doc, created.tileset.id, objA.id)
+    const rgbaB = resolveTileRgba(doc, created.tileset.id, objB.id)
+    // Verify Object A has ZERO cyan pixels from Object B despite overlapping AABB
+    for (let i = 0; i < rgbaA.pixels.length; i += 4) {
+      if (rgbaA.pixels[i + 3]! > 0) {
+        expect(rgbaA.pixels[i]).toBe(230)
+        expect(rgbaA.pixels[i + 2]).toBe(50)
+      }
+    }
+    // Verify Object B has ZERO red pixels from Object A
+    for (let i = 0; i < rgbaB.pixels.length; i += 4) {
+      if (rgbaB.pixels[i + 3]! > 0) {
+        expect(rgbaB.pixels[i]).toBe(30)
+        expect(rgbaB.pixels[i + 2]).toBe(240)
+      }
+    }
+
+    // Verify maskBase64 survives .px binary round-trip losslessly
+    const decodedPx = decodePxBinary(encodePxBinary(doc), 'OverlapPx')
+    const decodedObjA = decodedPx.tilesets![created.tileset.id]!.definitions!.find((d) => d.id === objA.id)!
+    expect(decodedObjA.maskBase64).toBe(objA.maskBase64)
+    const resolvedAfterPx = resolveTileRgba(decodedPx, created.tileset.id, objA.id)
+    expect(Array.from(resolvedAfterPx.pixels)).toEqual(Array.from(rgbaA.pixels))
+  })
+
+  it('supports contiguous color-match, non-contiguous color-global, freehand lasso, and add/subtract mask combination', () => {
+    const w = 32
+    const h = 32
+    const rgba = new Uint8ClampedArray(w * h * 4)
+    const fillBox = (rx: number, ry: number, rw: number, rh: number, r: number, g: number, b: number) => {
+      for (let y = ry; y < ry + rh; y += 1) {
+        for (let x = rx; x < rx + rw; x += 1) {
+          const off = (y * w + x) * 4
+          rgba[off] = r
+          rgba[off + 1] = g
+          rgba[off + 2] = b
+          rgba[off + 3] = 255
+        }
+      }
+    }
+    // Two separated gold patches + one blue bridge
+    fillBox(2, 2, 6, 6, 250, 200, 30) // gold left
+    fillBox(8, 2, 6, 6, 40, 120, 240) // blue bridge
+    fillBox(14, 2, 6, 6, 250, 200, 30) // gold right (non-contiguous same color)
+
+    // Contiguous color-match at (4,4) selects ONLY gold left (6x6 = 36 px)
+    const contiguous = detectObjectSelectionAtPoint(rgba, w, h, 4, 4, {
+      mode: 'color-match',
+      colorTolerance: 0,
+    })
+    expect(contiguous).not.toBeNull()
+    expect({ x: contiguous!.x, y: contiguous!.y, width: contiguous!.width, height: contiguous!.height }).toEqual({
+      x: 2,
+      y: 2,
+      width: 6,
+      height: 6,
+    })
+
+    // Non-contiguous color-global at (4,4) selects BOTH gold patches (x: 2..20 => width 18) WITHOUT blue bridge!
+    const nonContiguous = detectObjectSelectionAtPoint(rgba, w, h, 4, 4, {
+      mode: 'color-global',
+      colorTolerance: 0,
+    })
+    expect(nonContiguous).not.toBeNull()
+    expect({
+      x: nonContiguous!.x,
+      y: nonContiguous!.y,
+      width: nonContiguous!.width,
+      height: nonContiguous!.height,
+    }).toEqual({ x: 2, y: 2, width: 18, height: 6 })
+    // Blue bridge pixels inside combined bbox (local x=6..11) are ZERO in the pixel mask
+    const maskNC = decodeTilePixelMask(nonContiguous!.maskBase64, nonContiguous!.width, nonContiguous!.height)!
+    expect(maskNC[0 * 18 + 0]).toBe(1) // gold left
+    expect(maskNC[0 * 18 + 7]).toBe(0) // blue bridge excluded
+    expect(maskNC[0 * 18 + 13]).toBe(1) // gold right
+
+    // Add blue bridge via applyAtlasSelectionMaskInDocument('add'), then subtract right gold via ('subtract')
+    let doc = createDocument({ width: 32, height: 32 })
+    const created = createTilesetFromRgbaSource(doc, {
+      name: 'CombineMask',
+      sourceName: 'combine.png',
+      rgba,
+      width: w,
+      height: h,
+      slicingMode: 'atlas',
+      autoDetectOptions: { mergeGapPx: 0 },
+    })
+    doc = created.document
+    const tsId = created.tileset.id
+
+    const pickedLeft = applyAtlasSelectionMaskInDocument(doc, tsId, contiguous!, { mode: 'replace' })
+    doc = pickedLeft.document
+    expect(pickedLeft.tileId).toBeTruthy()
+    const bluePick = detectObjectSelectionAtPoint(rgba, w, h, 10, 4, { mode: 'color-match', colorTolerance: 0 })!
+    const addedBlue = applyAtlasSelectionMaskInDocument(doc, tsId, bluePick, {
+      mode: 'add',
+      targetTileId: pickedLeft.tileId,
+    })
+    doc = addedBlue.document
+    const combinedDef = doc.tilesets![tsId]!.definitions!.find((d) => d.id === addedBlue.tileId)!
+    expect({ x: combinedDef.x, y: combinedDef.y, width: combinedDef.width, height: combinedDef.height }).toEqual({
+      x: 2,
+      y: 2,
+      width: 12,
+      height: 6,
+    })
+
+    // Subtract blue bridge back -> shrinks cleanly to original 6x6 left gold!
+    const subtracted = applyAtlasSelectionMaskInDocument(doc, tsId, bluePick, {
+      mode: 'subtract',
+      targetTileId: addedBlue.tileId,
+    })
+    doc = subtracted.document
+    expect(subtracted.action).toBe('updated')
+    const shrunkDef = doc.tilesets![tsId]!.definitions!.find((d) => d.id === subtracted.tileId)!
+    expect({ x: shrunkDef.x, y: shrunkDef.y, width: shrunkDef.width, height: shrunkDef.height }).toEqual({
+      x: 2,
+      y: 2,
+      width: 6,
+      height: 6,
+    })
+
+    // Subtracting remaining gold removes the tile definition completely
+    const emptied = applyAtlasSelectionMaskInDocument(doc, tsId, contiguous!, {
+      mode: 'subtract',
+      targetTileId: shrunkDef.id,
+    })
+    expect(emptied.action).toBe('deleted')
+
+    // Freehand lasso polygon around diamond inside 16x16 region produces a trimmed non-full pixel mask
+    const lasso = buildLassoSelectionMask(
+      [
+        { x: 8, y: 20 },
+        { x: 14, y: 24 },
+        { x: 8, y: 28 },
+        { x: 2, y: 24 },
+      ],
+      w,
+      h,
+    )
+    expect(lasso).not.toBeNull()
+    expect(lasso!.object.maskBase64).toBeTruthy()
+    const lassoMask = decodeTilePixelMask(lasso!.object.maskBase64, lasso!.rect.width, lasso!.rect.height)!
+    // Corner (0,0) of lasso bbox is outside diamond polygon
+    expect(lassoMask[0]).toBe(0)
+  })
 })
+
