@@ -6,7 +6,7 @@ export const BACKUP_COUNT_OPTIONS = [2, 3, 5, 10, 20] as const
 export const DEFAULT_BACKUP_INTERVAL_MINUTES = 15
 export const DEFAULT_BACKUP_MAX_COUNT = 5
 
-export type BackupDestination = 'device' | 'icloud'
+export type BackupDestination = 'device'
 
 export interface ArtworkBackup {
   readonly id: string
@@ -52,8 +52,8 @@ export function normalizeBackupMaxCount(value: unknown): number {
   return count >= 1 && count <= 30 ? count : DEFAULT_BACKUP_MAX_COUNT
 }
 
-export function normalizeBackupDestination(value: unknown): BackupDestination {
-  return value === 'icloud' ? 'icloud' : 'device'
+export function normalizeBackupDestination(_value: unknown): BackupDestination {
+  return 'device'
 }
 
 function isBackup(value: unknown): value is ArtworkBackup {

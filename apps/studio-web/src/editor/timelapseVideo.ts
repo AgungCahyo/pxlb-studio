@@ -7,6 +7,7 @@ import {
 } from './animatedContainers'
 import { encodeAnimatedGif, scaleRgbaNearest } from './export'
 import type { TimelapseFrame } from './pxtl'
+import { encodeConstantFpsApngAsync, encodeGifAsync } from './workers/encodeClient'
 
 export const TIMELAPSE_CONSTANT_FPS = TIMELAPSE_VIDEO_FPS
 export const TIMELAPSE_SPEED_PRESETS = [0.25, 0.5, 1, 2, 4, 8, 16] as const
@@ -179,6 +180,72 @@ export function encodeTimelapseVideo(
   } else if (format === 'gif') {
     const frameDelayMs = Math.round(1000 / TIMELAPSE_CONSTANT_FPS)
     bytes = encodeAnimatedGif(
+      preparedFrames.map((pixels) => ({ pixels, delayMs: frameDelayMs })),
+      outW,
+      outH,
+      1,
+    )
+  } else {
+    bytes = encodeConstantFpsMov(preparedFrames, outW, outH, TIMELAPSE_CONSTANT_FPS, 1)
+  }
+
+  return {
+    bytes,
+    mime: animatedContainerMime(format),
+    extension: animatedContainerExtension(format),
+    format,
+    fps: TIMELAPSE_CONSTANT_FPS,
+    speedMultiplier: speed,
+    sourceFrameCount: sourceFrames.length,
+    outputFrameCount: preparedFrames.length,
+    durationSeconds: preparedFrames.length / TIMELAPSE_CONSTANT_FPS,
+    width: outW,
+    height: outH,
+  }
+}
+
+export async function encodeTimelapseVideoAsync(
+  sourceFrames: readonly TimelapseFrame[],
+  options: TimelapseVideoOptions,
+  watermarkFn?: (
+    pixels: Uint8ClampedArray,
+    width: number,
+    height: number,
+  ) => { readonly pixels: Uint8ClampedArray; readonly width: number; readonly height: number },
+): Promise<TimelapseVideoEncoded> {
+  if (sourceFrames.length === 0) {
+    throw new Error('Timelapse has no recorded frames yet')
+  }
+  const format = options.format ?? 'mov'
+  const speed = clampSpeed(options.speedMultiplier)
+  const scale = clampScale(options.scale)
+  const lastFrame = sourceFrames[sourceFrames.length - 1]!
+  const baseWidth = Math.max(1, lastFrame.width)
+  const baseHeight = Math.max(1, lastFrame.height)
+
+  const resampled = resampleTimelapseFrames(sourceFrames, speed)
+  let outW = baseWidth * scale
+  let outH = baseHeight * scale
+  const preparedFrames: Uint8ClampedArray[] = resampled.map((frame) => {
+    const normalized = normalizeTimelapseFrameToCanvas(frame, baseWidth, baseHeight)
+    const scaled = scaleRgbaNearest(normalized, baseWidth, baseHeight, scale)
+    if (options.watermark && watermarkFn !== undefined) {
+      const stamped = watermarkFn(scaled.pixels, scaled.width, scaled.height)
+      outW = stamped.width
+      outH = stamped.height
+      return stamped.pixels
+    }
+    outW = scaled.width
+    outH = scaled.height
+    return scaled.pixels
+  })
+
+  let bytes: Uint8Array
+  if (format === 'apng') {
+    bytes = await encodeConstantFpsApngAsync(preparedFrames, outW, outH, TIMELAPSE_CONSTANT_FPS, 1)
+  } else if (format === 'gif') {
+    const frameDelayMs = Math.round(1000 / TIMELAPSE_CONSTANT_FPS)
+    bytes = await encodeGifAsync(
       preparedFrames.map((pixels) => ({ pixels, delayMs: frameDelayMs })),
       outW,
       outH,

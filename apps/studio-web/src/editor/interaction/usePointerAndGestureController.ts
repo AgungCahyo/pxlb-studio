@@ -458,6 +458,128 @@ export function usePointerAndGestureController({
   const setPerspectiveGuidesRef = useRef(setPerspectiveGuides)
   setPerspectiveGuidesRef.current = setPerspectiveGuides
 
+  const selectionDragRafRef = useRef<number | null>(null)
+  const pendingSelectionDragRef = useRef<{
+    readonly selectionType: SelectionShapeType
+    readonly selectionMode: SelectionCombineMode
+    readonly shapePt: Point
+    readonly width: number
+    readonly height: number
+  } | null>(null)
+
+  const moveDragRafRef = useRef<number | null>(null)
+  const pendingMoveDragRef = useRef<{
+    readonly dx: number
+    readonly dy: number
+    readonly width: number
+    readonly height: number
+  } | null>(null)
+
+  function cancelSelectionDragRaf(): void {
+    if (selectionDragRafRef.current !== null) {
+      cancelAnimationFrame(selectionDragRafRef.current)
+      selectionDragRafRef.current = null
+    }
+    pendingSelectionDragRef.current = null
+  }
+
+  function flushSelectionDragUpdate(): void {
+    if (selectionDragRafRef.current !== null) {
+      cancelAnimationFrame(selectionDragRafRef.current)
+      selectionDragRafRef.current = null
+    }
+    const pending = pendingSelectionDragRef.current
+    pendingSelectionDragRef.current = null
+    if (pending === null || selectionStartRef.current === null) return
+    if (pending.selectionType === 'lasso') {
+      const mask = createSelectionMaskFromShape(
+        'lasso',
+        lassoPointsRef.current,
+        pending.width,
+        pending.height,
+      )
+      setSelection(
+        combineEditorSelections(
+          baseSelectionRef.current,
+          mask,
+          pending.selectionMode,
+          pending.width,
+          pending.height,
+        ),
+      )
+    } else if (pending.selectionType === 'box' || pending.selectionType === 'ellipse') {
+      const mask = createSelectionMaskFromShape(
+        pending.selectionType,
+        [selectionStartRef.current, pending.shapePt],
+        pending.width,
+        pending.height,
+      )
+      setSelection(
+        combineEditorSelections(
+          baseSelectionRef.current,
+          mask,
+          pending.selectionMode,
+          pending.width,
+          pending.height,
+        ),
+      )
+    }
+  }
+
+  function cancelMoveDragRaf(): void {
+    if (moveDragRafRef.current !== null) {
+      cancelAnimationFrame(moveDragRafRef.current)
+      moveDragRafRef.current = null
+    }
+    pendingMoveDragRef.current = null
+  }
+
+  function flushMoveDragUpdate(): void {
+    if (moveDragRafRef.current !== null) {
+      cancelAnimationFrame(moveDragRafRef.current)
+      moveDragRafRef.current = null
+    }
+    const pending = pendingMoveDragRef.current
+    pendingMoveDragRef.current = null
+    const mv = moveSessionRef.current
+    if (pending === null || mv === null) return
+    if (pending.dx === mv.lastDx && pending.dy === mv.lastDy) return
+    mv.lastDx = pending.dx
+    mv.lastDy = pending.dy
+    const doc = historyRef.current.present.document
+    if (mv.groupLayerIds !== null) {
+      const movedDoc = moveDocumentCelsBy(doc, mv.groupLayerIds, [doc.activeFrameId], pending.dx, pending.dy)
+      renderCompositeToCanvas(compositeDocument(movedDoc, doc.activeFrameId))
+      return
+    }
+    if (
+      mv.selectionSnapshot !== null &&
+      mv.baseWorking !== null &&
+      mv.previewWorking !== null &&
+      mv.compositor !== null
+    ) {
+      const moved = applySelectionMoveToMaterializedCel(
+        mv.baseWorking,
+        mv.baseOffCanvas,
+        pending.width,
+        pending.height,
+        mv.selectionSnapshot,
+        pending.dx,
+        pending.dy,
+        doc.palette,
+        { clone: mv.clone },
+      )
+      mv.previewWorking.copyFrom(moved.working)
+      mv.compositor.setWorkingTransform(0, 0, moved.offCanvasPixels)
+      setSelection(shiftEditorSelectionMask(mv.selectionSnapshot, pending.dx, pending.dy))
+    } else if (mv.compositor !== null) {
+      mv.compositor.setWorkingTransform(mv.baseOffsetX + pending.dx, mv.baseOffsetY + pending.dy, mv.baseOffCanvas)
+    }
+    if (mv.compositor !== null) {
+      renderCompositeToCanvas(mv.compositor.renderPreview())
+    }
+  }
+
   function flushPerspectiveDragUpdate(): void {
     if (perspectiveDragRafRef.current !== null) {
       cancelAnimationFrame(perspectiveDragRafRef.current)
@@ -516,6 +638,8 @@ export function usePointerAndGestureController({
         perspectiveDragRafRef.current = null
       }
       pendingPerspectiveDragRef.current = null
+      cancelSelectionDragRaf()
+      cancelMoveDragRaf()
     }
   }, [editingPerspectiveGuidesRef, setEditingPerspectiveGuides])
   const touchTapStateRef = useRef<{
@@ -2017,16 +2141,18 @@ export function usePointerAndGestureController({
             lassoPointsRef.current.push(p)
           }
         }
-        const mask = createSelectionMaskFromShape('lasso', lassoPointsRef.current, width, height)
-        setSelection(combineEditorSelections(baseSelectionRef.current, mask, sMode, width, height))
-      } else if (sType === 'box' || sType === 'ellipse') {
-        const mask = createSelectionMaskFromShape(
-          sType,
-          [selectionStartRef.current, shapePt],
+      }
+      if (sType === 'lasso' || sType === 'box' || sType === 'ellipse') {
+        pendingSelectionDragRef.current = {
+          selectionType: sType,
+          selectionMode: sMode,
+          shapePt,
           width,
           height,
-        )
-        setSelection(combineEditorSelections(baseSelectionRef.current, mask, sMode, width, height))
+        }
+        if (selectionDragRafRef.current === null) {
+          selectionDragRafRef.current = requestAnimationFrame(flushSelectionDragUpdate)
+        }
       }
       return
     }
@@ -2051,39 +2177,13 @@ export function usePointerAndGestureController({
         dx += crossSnap.x
         dy += crossSnap.y
       }
-      if (dx === mv.lastDx && dy === mv.lastDy) return
-      mv.lastDx = dx
-      mv.lastDy = dy
-      if (mv.groupLayerIds !== null) {
-        const movedDoc = moveDocumentCelsBy(doc, mv.groupLayerIds, [doc.activeFrameId], dx, dy)
-        renderCompositeToCanvas(compositeDocument(movedDoc, doc.activeFrameId))
-        return
-      }
-      if (
-        mv.selectionSnapshot !== null &&
-        mv.baseWorking !== null &&
-        mv.previewWorking !== null &&
-        mv.compositor !== null
-      ) {
-        const moved = applySelectionMoveToMaterializedCel(
-          mv.baseWorking,
-          mv.baseOffCanvas,
-          width,
-          height,
-          mv.selectionSnapshot,
-          dx,
-          dy,
-          doc.palette,
-          { clone: mv.clone },
-        )
-        mv.previewWorking.copyFrom(moved.working)
-        mv.compositor.setWorkingTransform(0, 0, moved.offCanvasPixels)
-        setSelection(shiftEditorSelectionMask(mv.selectionSnapshot, dx, dy))
-      } else if (mv.compositor !== null) {
-        mv.compositor.setWorkingTransform(mv.baseOffsetX + dx, mv.baseOffsetY + dy, mv.baseOffCanvas)
-      }
-      if (mv.compositor !== null) {
-        renderCompositeToCanvas(mv.compositor.renderPreview())
+      const pending = pendingMoveDragRef.current
+      const latestDx = pending ? pending.dx : mv.lastDx
+      const latestDy = pending ? pending.dy : mv.lastDy
+      if (dx === latestDx && dy === latestDy) return
+      pendingMoveDragRef.current = { dx, dy, width, height }
+      if (moveDragRafRef.current === null) {
+        moveDragRafRef.current = requestAnimationFrame(flushMoveDragUpdate)
       }
       return
     }
@@ -2349,6 +2449,11 @@ export function usePointerAndGestureController({
     }
 
     if (selectionStartRef.current !== null) {
+      if (!cancelled) {
+        flushSelectionDragUpdate()
+      } else {
+        cancelSelectionDragRaf()
+      }
       const origin = selectionStartRef.current
       const prevBase = baseSelectionRef.current
       const didMove = selectionMovedRef.current
@@ -2396,6 +2501,11 @@ export function usePointerAndGestureController({
     }
 
     if (moveSessionRef.current !== null) {
+      if (!cancelled) {
+        flushMoveDragUpdate()
+      } else {
+        cancelMoveDragRaf()
+      }
       const mv = moveSessionRef.current
       moveSessionRef.current = null
       if (cancelled) {

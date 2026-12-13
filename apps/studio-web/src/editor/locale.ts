@@ -52,6 +52,11 @@ import {
   SELECTION_PANEL_EN,
   type SelectionPanelMessageId,
 } from './locales/selectionPanelCatalogs'
+import {
+  LINK_CEL_CATALOGS,
+  LINK_CEL_EN,
+  type LinkCelMessageId,
+} from './locales/linkCelCatalogs'
 
 export type { ExtraMessageId }
 export type { DeltaMessageId }
@@ -626,6 +631,7 @@ export const ALL_EN = {
   ...GRID_EN,
   ...CLIPBOARD_EN,
   ...SELECTION_PANEL_EN,
+  ...LINK_CEL_EN,
 } as const
 
 export type MessageId =
@@ -639,6 +645,7 @@ export type MessageId =
   | GridMessageId
   | ClipboardMessageId
   | SelectionPanelMessageId
+  | LinkCelMessageId
 
 export const STUDIO_MESSAGE_IDS = Object.keys(ALL_EN) as readonly MessageId[]
 
@@ -4289,6 +4296,7 @@ export const CATALOGS: Record<StudioLocale, Record<MessageId, string>> = {
     ...GRID_CATALOGS.nl,
     ...CLIPBOARD_CATALOGS.nl,
     ...SELECTION_PANEL_CATALOGS.nl,
+    ...LINK_CEL_CATALOGS.nl,
     ...LOCALE_FALLBACK_OVERRIDES.nl,
   },
   fr: {
@@ -4302,6 +4310,7 @@ export const CATALOGS: Record<StudioLocale, Record<MessageId, string>> = {
     ...GRID_CATALOGS.fr,
     ...CLIPBOARD_CATALOGS.fr,
     ...SELECTION_PANEL_CATALOGS.fr,
+    ...LINK_CEL_CATALOGS.fr,
     ...LOCALE_FALLBACK_OVERRIDES.fr,
   },
   de: {
@@ -4315,6 +4324,7 @@ export const CATALOGS: Record<StudioLocale, Record<MessageId, string>> = {
     ...GRID_CATALOGS.de,
     ...CLIPBOARD_CATALOGS.de,
     ...SELECTION_PANEL_CATALOGS.de,
+    ...LINK_CEL_CATALOGS.de,
     ...LOCALE_FALLBACK_OVERRIDES.de,
   },
   id: {
@@ -4328,6 +4338,7 @@ export const CATALOGS: Record<StudioLocale, Record<MessageId, string>> = {
     ...GRID_CATALOGS.id,
     ...CLIPBOARD_CATALOGS.id,
     ...SELECTION_PANEL_CATALOGS.id,
+    ...LINK_CEL_CATALOGS.id,
     ...LOCALE_FALLBACK_OVERRIDES.id,
   },
   it: {
@@ -4341,6 +4352,7 @@ export const CATALOGS: Record<StudioLocale, Record<MessageId, string>> = {
     ...GRID_CATALOGS.it,
     ...CLIPBOARD_CATALOGS.it,
     ...SELECTION_PANEL_CATALOGS.it,
+    ...LINK_CEL_CATALOGS.it,
     ...LOCALE_FALLBACK_OVERRIDES.it,
   },
   ja: {
@@ -4354,6 +4366,7 @@ export const CATALOGS: Record<StudioLocale, Record<MessageId, string>> = {
     ...GRID_CATALOGS.ja,
     ...CLIPBOARD_CATALOGS.ja,
     ...SELECTION_PANEL_CATALOGS.ja,
+    ...LINK_CEL_CATALOGS.ja,
     ...LOCALE_FALLBACK_OVERRIDES.ja,
   },
   ko: {
@@ -4367,6 +4380,7 @@ export const CATALOGS: Record<StudioLocale, Record<MessageId, string>> = {
     ...GRID_CATALOGS.ko,
     ...CLIPBOARD_CATALOGS.ko,
     ...SELECTION_PANEL_CATALOGS.ko,
+    ...LINK_CEL_CATALOGS.ko,
     ...LOCALE_FALLBACK_OVERRIDES.ko,
   },
   pl: {
@@ -4380,6 +4394,7 @@ export const CATALOGS: Record<StudioLocale, Record<MessageId, string>> = {
     ...GRID_CATALOGS.pl,
     ...CLIPBOARD_CATALOGS.pl,
     ...SELECTION_PANEL_CATALOGS.pl,
+    ...LINK_CEL_CATALOGS.pl,
     ...LOCALE_FALLBACK_OVERRIDES.pl,
   },
   pt: {
@@ -4393,6 +4408,7 @@ export const CATALOGS: Record<StudioLocale, Record<MessageId, string>> = {
     ...GRID_CATALOGS.pt,
     ...CLIPBOARD_CATALOGS.pt,
     ...SELECTION_PANEL_CATALOGS.pt,
+    ...LINK_CEL_CATALOGS.pt,
     ...LOCALE_FALLBACK_OVERRIDES.pt,
   },
   'zh-Hans': {
@@ -4406,6 +4422,7 @@ export const CATALOGS: Record<StudioLocale, Record<MessageId, string>> = {
     ...GRID_CATALOGS['zh-Hans'],
     ...CLIPBOARD_CATALOGS['zh-Hans'],
     ...SELECTION_PANEL_CATALOGS['zh-Hans'],
+    ...LINK_CEL_CATALOGS['zh-Hans'],
     ...LOCALE_FALLBACK_OVERRIDES['zh-Hans'],
   },
   es: {
@@ -4419,6 +4436,7 @@ export const CATALOGS: Record<StudioLocale, Record<MessageId, string>> = {
     ...GRID_CATALOGS.es,
     ...CLIPBOARD_CATALOGS.es,
     ...SELECTION_PANEL_CATALOGS.es,
+    ...LINK_CEL_CATALOGS.es,
     ...LOCALE_FALLBACK_OVERRIDES.es,
   },
   th: {
@@ -4432,6 +4450,7 @@ export const CATALOGS: Record<StudioLocale, Record<MessageId, string>> = {
     ...GRID_CATALOGS.th,
     ...CLIPBOARD_CATALOGS.th,
     ...SELECTION_PANEL_CATALOGS.th,
+    ...LINK_CEL_CATALOGS.th,
     ...LOCALE_FALLBACK_OVERRIDES.th,
   },
   'zh-Hant': {
@@ -4445,6 +4464,7 @@ export const CATALOGS: Record<StudioLocale, Record<MessageId, string>> = {
     ...GRID_CATALOGS['zh-Hant'],
     ...CLIPBOARD_CATALOGS['zh-Hant'],
     ...SELECTION_PANEL_CATALOGS['zh-Hant'],
+    ...LINK_CEL_CATALOGS['zh-Hant'],
     ...LOCALE_FALLBACK_OVERRIDES['zh-Hant'],
   },
 }

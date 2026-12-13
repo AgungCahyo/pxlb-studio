@@ -9,6 +9,8 @@ import {
   createPixelBufferFromBytes,
   findCel,
   getTilemapCellFromLayer,
+  normalizeGridConfig,
+  normalizePerspectiveGuideConfig,
   setCelBuffer,
   setDocumentEffects,
   setDocumentTilemap,
@@ -61,6 +63,40 @@ function buildFullProject(): { readonly doc: ProjectDocument; readonly guideId: 
       params: { color: '#ffcc00', radius: 2, intensity: 40, opacity: 80 },
     }),
   ])
+  const grid = normalizeGridConfig({
+    visible: true,
+    type: 'isometric',
+    cellWidth: 24,
+    cellHeight: 12,
+    offsetX: 3,
+    offsetY: 5,
+    isoRatio: 2,
+    isoShowGuides: true,
+    color: '#22c55e',
+    opacity: 60,
+    snapEnabled: true,
+    snapStrength: 85,
+    snapTarget: 'intersections',
+  })
+  const perspectiveGuides = normalizePerspectiveGuideConfig(
+    {
+      enabled: true,
+      mode: '3-point',
+      lineCount: 16,
+      color: '#f97316',
+      horizonY: 4,
+      showHorizon: true,
+      snapEnabled: true,
+      points: [
+        { id: 'vp-1', x: -120, y: 4 },
+        { id: 'vp-2', x: 1144, y: 4 },
+        { id: 'vp-3', x: 512, y: 36 },
+      ],
+    },
+    1024,
+    8,
+  )
+  doc = { ...doc, grid, perspectiveGuides }
 
   const sliced = createTilesetFromRgbaSource(doc, {
     name: 'Sheet',
@@ -129,6 +165,8 @@ function expectSameProject(source: ProjectDocument, restored: ProjectDocument, g
   ])
   expect(restored.effects?.[0]?.id).toBe('fx_roundtrip')
   expect(restored.effects?.[0]?.enabled).toBe(true)
+  expect(restored.grid).toEqual(source.grid)
+  expect(restored.perspectiveGuides).toEqual(source.perspectiveGuides)
   const sourceCell = getTilemapCellFromLayer(source.tilemap!.layers[0]!, 1, 2)
   const restoredCell = getTilemapCellFromLayer(restored.tilemap!.layers[0]!, 1, 2)
   expect(restoredCell).toEqual({

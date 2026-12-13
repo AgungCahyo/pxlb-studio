@@ -167,8 +167,14 @@ export function FloatingToolPanel({
     }
     const onKey = (event: KeyboardEvent): void => {
       if (!closeOnEscape) return
-      if (event.key !== 'Escape') return
-      if (document.querySelector('.color-picker-modal')) return
+      if (event.defaultPrevented || event.key !== 'Escape') return
+      if (
+        document.querySelector(
+          '.color-picker-modal, .studio-modal-backdrop, .modal-backdrop, .gallery-backdrop:not(.gallery-embedded), [role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"]',
+        )
+      ) {
+        return
+      }
       event.preventDefault()
       onCloseRef.current()
     }

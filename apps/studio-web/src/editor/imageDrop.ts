@@ -12,6 +12,7 @@ import {
   writePaletteIndex,
   writeRgbaPixel,
 } from '@pxlb/engine'
+import { CANVAS_MIN_EDGE, currentMaxCanvasEdge } from './canvasLimits'
 import {
   createEditorDocument,
   isBaseLayer,
@@ -138,10 +139,10 @@ export async function createDocumentFromImageFile(file: File): Promise<EditorSna
   const img = await loadImageElementFromFile(file)
   if (img === null || img.naturalWidth <= 0 || img.naturalHeight <= 0) return null
 
-  const maxDim = 128
+  const maxDim = currentMaxCanvasEdge()
   const scale = Math.min(1, maxDim / Math.max(img.naturalWidth, img.naturalHeight))
-  const width = Math.max(8, Math.min(512, Math.round(img.naturalWidth * scale)))
-  const height = Math.max(8, Math.min(512, Math.round(img.naturalHeight * scale)))
+  const width = Math.max(CANVAS_MIN_EDGE, Math.min(maxDim, Math.round(img.naturalWidth * scale)))
+  const height = Math.max(CANVAS_MIN_EDGE, Math.min(maxDim, Math.round(img.naturalHeight * scale)))
 
   const canvas = document.createElement('canvas')
   canvas.width = width

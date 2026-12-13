@@ -19,6 +19,8 @@ import {
   resizeDocument,
   setDocumentEffects,
   setDocumentTileset,
+  setGuides,
+  updateGuide,
   type ArtworkStats,
   type DocumentEffect,
   type GridConfig,
@@ -286,6 +288,8 @@ export interface SecondaryToolsModalStackProps {
   readonly onTogglePixelGrid?: ((val: boolean) => void) | undefined
   readonly pixelSnap?: boolean | undefined
   readonly onTogglePixelSnap?: ((val: boolean) => void) | undefined
+  readonly freehandSnap?: boolean | undefined
+  readonly onToggleFreehandSnap?: ((val: boolean) => void) | undefined
   readonly gridThreshold?: number | undefined
   readonly onChangeGridThreshold?: ((val: number) => void) | undefined
   readonly perspectiveGuides: PerspectiveGuideOptions
@@ -486,6 +490,8 @@ export function SecondaryToolsModalStack({
   onTogglePixelGrid,
   pixelSnap,
   onTogglePixelSnap,
+  freehandSnap,
+  onToggleFreehandSnap,
   gridThreshold,
   onChangeGridThreshold,
   perspectiveGuides,
@@ -758,6 +764,7 @@ export function SecondaryToolsModalStack({
         color={activeColor}
         activeAlpha={activeAlpha}
         supportsAlpha={documentModel.colorMode === 'rgba8'}
+        colorMode={documentModel.colorMode}
         previousColor={previousColor}
         recentColors={[...recentColors]}
         paletteColors={documentModel.palette.colors}
@@ -1189,6 +1196,7 @@ export function SecondaryToolsModalStack({
         gridConfig={gridConfig}
         showPixelGrid={showPixelGrid}
         pixelSnap={pixelSnap}
+        freehandSnap={freehandSnap}
         gridThreshold={gridThreshold}
         perspectiveGuides={perspectiveGuides}
         onToggleSnapToGuides={setSnapToGuides}
@@ -1204,14 +1212,30 @@ export function SecondaryToolsModalStack({
             }),
           )
         }}
+        onUpdateGuide={(id, position) => {
+          commitDocument(
+            updateGuide(documentModel, id, position),
+            translateActive('msg.addedGuideCommit', {
+              orientation:
+                documentModel.guides.find((g) => g.id === id)?.orientation === 'horizontal'
+                  ? translateActive('msg.dirHorizontal')
+                  : translateActive('msg.dirVertical'),
+              position,
+            }),
+          )
+        }}
         onRemoveGuide={(id) => {
           commitDocument(removeGuide(documentModel, id), translateActive('msg.removedGuideCommit'))
+        }}
+        onReplaceGuides={(nextGuides, label) => {
+          commitDocument(setGuides(documentModel, nextGuides), label ?? translateActive('guides.presets'))
         }}
         onUpdateCustomGrid={setCustomGrid}
         onUpdateIsometricGrid={setIsometricGrid}
         onUpdateGridConfig={onUpdateGridConfig}
         onTogglePixelGrid={onTogglePixelGrid}
         onTogglePixelSnap={onTogglePixelSnap}
+        onToggleFreehandSnap={onToggleFreehandSnap}
         onChangeGridThreshold={onChangeGridThreshold}
         onUpdatePerspectiveGuides={setPerspectiveGuides}
         onEditPerspectiveGuides={onEditPerspectiveGuides}

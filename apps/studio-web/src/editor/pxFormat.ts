@@ -8,16 +8,20 @@ import {
   migrateTileSystemDocument,
   normalizeArtworkStats,
   normalizeDocumentEffects,
+  normalizeGridConfig,
+  normalizePerspectiveGuideConfig,
   type ArtworkStats,
   type BlendMode,
   type Cel,
   type DocumentEffect,
   type Frame,
   type FrameTag,
+  type GridConfig,
   type Guide,
   type Id,
   type LayerNode,
   type PaletteArrangement,
+  type PerspectiveGuideConfig,
   type PixelBuffer,
   type Project3DSettings,
   type ProjectDocument,
@@ -1216,8 +1220,10 @@ export function encodePxBinary(doc: ProjectDocument): Uint8Array {
   w.writeU8(0)
 
   // CanvasGrid: Size + 2 ARGBColor
-  w.writeU32(16)
-  w.writeU32(16)
+  const legacyGridW = Math.max(1, Math.min(512, Math.round(doc.grid?.cellWidth ?? 16)))
+  const legacyGridH = Math.max(1, Math.min(512, Math.round(doc.grid?.cellHeight ?? 16)))
+  w.writeU32(legacyGridW)
+  w.writeU32(legacyGridH)
   w.writeU8(42)
   w.writeU8(46)
   w.writeU8(56)
@@ -1309,20 +1315,31 @@ export function encodePxBinary(doc: ProjectDocument): Uint8Array {
     w.writeBytes(fxBytes)
   }
 
-  // Optional PXLB extension preserving guides, text objects, and 3D settings
+  // Optional PXLB extension preserving guides, text objects, 3D settings, grid, and perspective guides
   const hasGuides = doc.guides.length > 0
   const hasTextObjects = Object.keys(doc.textObjects).length > 0
   const hasThreeD = doc.threeD !== undefined
+  const hasGrid = doc.grid !== undefined
+  const hasPerspectiveGuides = doc.perspectiveGuides !== undefined
   const celIds = Object.values(doc.cels).map((cel) => ({
     layerId: cel.layerId,
     frameId: cel.frameId,
     id: cel.id,
   }))
-  if (hasGuides || hasTextObjects || hasThreeD || celIds.length > 0) {
+  if (
+    hasGuides ||
+    hasTextObjects ||
+    hasThreeD ||
+    hasGrid ||
+    hasPerspectiveGuides ||
+    celIds.length > 0
+  ) {
     const exPayload = {
       ...(hasGuides ? { guides: doc.guides } : {}),
       ...(hasTextObjects ? { textObjects: doc.textObjects } : {}),
       ...(hasThreeD ? { threeD: doc.threeD } : {}),
+      ...(hasGrid ? { grid: doc.grid } : {}),
+      ...(hasPerspectiveGuides ? { perspectiveGuides: doc.perspectiveGuides } : {}),
       ...(celIds.length > 0 ? { celIds } : {}),
     }
     const exBytes = textEncoder.encode(JSON.stringify(exPayload))
@@ -1858,6 +1875,8 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
   const parsedCelIds = new Map<string, Id>()
   let parsedTextObjects: Record<Id, TextObject> = {}
   let parsedThreeD: Project3DSettings | undefined
+  let parsedGrid: GridConfig | undefined
+  let parsedPerspectiveGuides: PerspectiveGuideConfig | undefined
   let parsedVolumetricBytes: Uint8Array | undefined
   let parsedTilesetSources: Record<Id, TilesetSourceAsset> | undefined
   let parsedTilesetMeta:
@@ -1894,7 +1913,13 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
     // Ignore byte
     if (r.remaining >= 1) r.readU8(0)
     // CanvasGrid (16 bytes)
-    if (r.remaining >= 16) r.readBytes(16)
+    let legacyGridW = 16
+    let legacyGridH = 16
+    if (r.remaining >= 16) {
+      legacyGridW = r.readU32(16)
+      legacyGridH = r.readU32(16)
+      r.readBytes(8)
+    }
     // GuideLine (14 byte header + body)
     if (r.remaining >= 14) {
       const glH = r.slice(14)
@@ -1999,6 +2024,8 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
                 guides?: Guide[]
                 textObjects?: Record<Id, TextObject>
                 threeD?: unknown
+                grid?: Partial<GridConfig>
+                perspectiveGuides?: Partial<PerspectiveGuideConfig>
                 celIds?: Array<{ layerId?: string; frameId?: string; id?: string }>
               }
               if (Array.isArray(parsedEx.guides)) {
@@ -2016,6 +2043,16 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
               }
               if (parsedEx.threeD !== undefined) {
                 parsedThreeD = normalizeProject3DSettings(parsedEx.threeD)
+              }
+              if (parsedEx.grid && typeof parsedEx.grid === 'object') {
+                parsedGrid = normalizeGridConfig(parsedEx.grid)
+              }
+              if (parsedEx.perspectiveGuides && typeof parsedEx.perspectiveGuides === 'object') {
+                parsedPerspectiveGuides = normalizePerspectiveGuideConfig(
+                  parsedEx.perspectiveGuides,
+                  canvasWidth,
+                  canvasHeight,
+                )
               }
               if (Array.isArray(parsedEx.celIds)) {
                 for (const entry of parsedEx.celIds) {
@@ -2075,6 +2112,16 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
           }
         }
       }
+    }
+    if (
+      parsedGrid === undefined &&
+      (legacyGridW !== 16 || legacyGridH !== 16) &&
+      legacyGridW >= 1 &&
+      legacyGridW <= 512 &&
+      legacyGridH >= 1 &&
+      legacyGridH <= 512
+    ) {
+      parsedGrid = normalizeGridConfig({ cellWidth: legacyGridW, cellHeight: legacyGridH })
     }
   }
 
@@ -2437,6 +2484,8 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
       : {}),
     ...(parsedVolumetric !== undefined ? { volumetric: parsedVolumetric } : {}),
     ...(parsedTilemap !== undefined ? { tilemap: parsedTilemap } : {}),
+    ...(parsedGrid !== undefined ? { grid: parsedGrid } : {}),
+    ...(parsedPerspectiveGuides !== undefined ? { perspectiveGuides: parsedPerspectiveGuides } : {}),
   }
   const migratedDoc = migrateTileSystemDocument(doc)
   assertValidDocument(migratedDoc)

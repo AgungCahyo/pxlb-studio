@@ -19,7 +19,7 @@ import {
   validateTilesetExtensions,
   validateTilesetSources,
 } from './tilemap'
-import { validateGridConfig } from './grid'
+import { validateGridConfig, validatePerspectiveGuideConfig } from './grid'
 
 const maxIndexedByteCache = new WeakMap<PixelBuffer, number>()
 
@@ -686,6 +686,11 @@ export function validateDocument(doc: ProjectDocument): ValidationIssue[] {
   if (doc.grid !== undefined) {
     for (const gi of validateGridConfig(doc.grid)) {
       issues.push(issue(gi.code, gi.path, gi.message))
+    }
+  }
+  if (doc.perspectiveGuides !== undefined) {
+    for (const pi of validatePerspectiveGuideConfig(doc.perspectiveGuides)) {
+      issues.push(issue(pi.code, pi.path, pi.message))
     }
   }
 

@@ -67,10 +67,20 @@ function makePngChunk(type: string, data: Uint8Array): Uint8Array {
   return out
 }
 
+function parseHexRgbaEntry(hex: string): { r: number; g: number; b: number; a: number } {
+  const clean = hex.trim().replace(/^#/, '')
+  const rgb = hexToRgb(hex)
+  if (clean.length === 8) {
+    const a = Number.parseInt(clean.slice(6, 8), 16)
+    return { ...rgb, a: Number.isFinite(a) ? a : 255 }
+  }
+  return { ...rgb, a: 255 }
+}
+
 /**
  * Encodes an RGBA pixel buffer as a true PNG Color Type 3 (Indexed-Color, 8-bit) file
- * containing IHDR (colorType=3), PLTE (up to 256 RGB entries), optional tRNS (index 0 transparent),
- * zlib-compressed IDAT scanlines, and IEND.
+ * containing IHDR (colorType=3), PLTE (up to 256 RGB entries), optional tRNS alpha table
+ * (supporting both full transparency and translucent alpha entries), zlib IDAT, and IEND.
  */
 export function encodeIndexedPngBytes(
   rgba: Uint8ClampedArray,
@@ -80,71 +90,77 @@ export function encodeIndexedPngBytes(
 ): Uint8Array {
   const w = Math.max(1, Math.round(width))
   const h = Math.max(1, Math.round(height))
-  let hasTransparency = false
+  let hasFullTransparent = false
   const totalPixels = w * h
   for (let i = 0; i < totalPixels; i += 1) {
-    if ((rgba[i * 4 + 3] ?? 0) < 128) {
-      hasTransparency = true
+    if ((rgba[i * 4 + 3] ?? 0) === 0) {
+      hasFullTransparent = true
       break
     }
   }
 
-  const colorList: { r: number; g: number; b: number }[] = []
-  const colorMap = new Map<number, number>()
-  if (hasTransparency) {
-    colorList.push({ r: 0, g: 0, b: 0 }) // Index 0 = transparent
+  const colorList: { r: number; g: number; b: number; a: number }[] = []
+  const colorMap = new Map<string, number>()
+  if (hasFullTransparent) {
+    colorList.push({ r: 0, g: 0, b: 0, a: 0 }) // Index 0 = fully transparent
+    colorMap.set('0,0,0,0', 0)
   }
   for (const hex of paletteColors) {
     if (colorList.length >= 256) break
-    const rgb = hexToRgb(hex)
-    const key = (rgb.r << 16) | (rgb.g << 8) | rgb.b
+    const rgbaEntry = parseHexRgbaEntry(hex)
+    const key = `${rgbaEntry.r},${rgbaEntry.g},${rgbaEntry.b},${rgbaEntry.a}`
     if (!colorMap.has(key)) {
       colorMap.set(key, colorList.length)
-      colorList.push(rgb)
+      colorList.push(rgbaEntry)
     }
   }
-  // Ensure every opaque pixel in rgba has an entry (up to 256)
+  // Ensure every non-zero-alpha pixel (including semi-transparent pixels) has a palette+tRNS entry (up to 256)
   for (let i = 0; i < totalPixels; i += 1) {
     const off = i * 4
-    if ((rgba[off + 3] ?? 0) < 128) continue
+    const a = rgba[off + 3] ?? 0
+    if (a === 0) continue
     const r = rgba[off] ?? 0
     const g = rgba[off + 1] ?? 0
     const b = rgba[off + 2] ?? 0
-    const key = (r << 16) | (g << 8) | b
+    const key = `${r},${g},${b},${a}`
     if (!colorMap.has(key) && colorList.length < 256) {
       colorMap.set(key, colorList.length)
-      colorList.push({ r, g, b })
+      colorList.push({ r, g, b, a })
     }
   }
   if (colorList.length === 0) {
-    colorList.push({ r: 0, g: 0, b: 0 })
+    colorList.push({ r: 0, g: 0, b: 0, a: 255 })
   }
 
   const scanlines = new Uint8Array(h * (1 + w))
-  const startColorIdx = hasTransparency ? 1 : 0
+  const startColorIdx = hasFullTransparent ? 1 : 0
   for (let y = 0; y < h; y += 1) {
     const rowStart = y * (1 + w)
     scanlines[rowStart] = 0 // Filter type 0 (None)
     for (let x = 0; x < w; x += 1) {
       const off = (y * w + x) * 4
       const a = rgba[off + 3] ?? 0
-      if (hasTransparency && a < 128) {
+      if (hasFullTransparent && a === 0) {
         scanlines[rowStart + 1 + x] = 0
         continue
       }
       const r = rgba[off] ?? 0
       const g = rgba[off + 1] ?? 0
       const b = rgba[off + 2] ?? 0
-      const exact = colorMap.get((r << 16) | (g << 8) | b)
+      const exact = colorMap.get(`${r},${g},${b},${a}`)
       if (exact !== undefined) {
         scanlines[rowStart + 1 + x] = exact
         continue
       }
       let bestIdx = Math.min(startColorIdx, colorList.length - 1)
       let bestDist = Infinity
-      for (let ci = startColorIdx; ci < colorList.length; ci += 1) {
+      for (let ci = 0; ci < colorList.length; ci += 1) {
         const c = colorList[ci]!
-        const dist = (c.r - r) ** 2 + (c.g - g) ** 2 + (c.b - b) ** 2
+        const dist =
+          (c.r - r) ** 2 +
+          (c.g - g) ** 2 +
+          (c.b - b) ** 2 +
+          ((c.a - a) ** 2) * 2
         if (dist < bestDist) {
           bestDist = dist
           bestIdx = ci
@@ -165,11 +181,13 @@ export function encodeIndexedPngBytes(
   ihdr[12] = 0
 
   const plte = new Uint8Array(colorList.length * 3)
+  let lastAlphaIdx = -1
   for (let i = 0; i < colorList.length; i += 1) {
     const c = colorList[i]!
     plte[i * 3] = c.r
     plte[i * 3 + 1] = c.g
     plte[i * 3 + 2] = c.b
+    if (c.a < 255) lastAlphaIdx = i
   }
 
   const idatPayload = zlibCompress(scanlines)
@@ -180,8 +198,12 @@ export function encodeIndexedPngBytes(
     makePngChunk('IHDR', ihdr),
     makePngChunk('PLTE', plte),
   ]
-  if (hasTransparency) {
-    chunks.push(makePngChunk('tRNS', new Uint8Array([0])))
+  if (lastAlphaIdx >= 0) {
+    const trnsTable = new Uint8Array(lastAlphaIdx + 1)
+    for (let i = 0; i <= lastAlphaIdx; i += 1) {
+      trnsTable[i] = colorList[i]!.a
+    }
+    chunks.push(makePngChunk('tRNS', trnsTable))
   }
   chunks.push(makePngChunk('IDAT', idatPayload))
   chunks.push(makePngChunk('IEND', new Uint8Array(0)))
@@ -372,10 +394,19 @@ export function decodePngRgbaBytes(bytes: Uint8Array): {
       out[o + 3] = recon[o + 3] ?? 255
     } else if (colorType === 2) {
       const s = i * 3
-      out[o] = recon[s] ?? 0
-      out[o + 1] = recon[s + 1] ?? 0
-      out[o + 2] = recon[s + 2] ?? 0
-      out[o + 3] = 255
+      const r = recon[s] ?? 0
+      const g = recon[s + 1] ?? 0
+      const b = recon[s + 2] ?? 0
+      const isTrnsKey =
+        trns !== null &&
+        trns.length >= 6 &&
+        r === ((trns[1] ?? 0) & 0xff) &&
+        g === ((trns[3] ?? 0) & 0xff) &&
+        b === ((trns[5] ?? 0) & 0xff)
+      out[o] = r
+      out[o + 1] = g
+      out[o + 2] = b
+      out[o + 3] = isTrnsKey ? 0 : 255
     } else if (colorType === 3) {
       const idx = recon[i] ?? 0
       out[o] = plte?.[idx * 3] ?? 0
@@ -391,10 +422,11 @@ export function decodePngRgbaBytes(bytes: Uint8Array): {
       out[o + 3] = recon[s + 1] ?? 255
     } else {
       const v = recon[i] ?? 0
+      const isTrnsGray = trns !== null && trns.length >= 2 && v === ((trns[1] ?? 0) & 0xff)
       out[o] = v
       out[o + 1] = v
       out[o + 2] = v
-      out[o + 3] = 255
+      out[o + 3] = isTrnsGray ? 0 : 255
     }
   }
 
@@ -1251,9 +1283,23 @@ export function encodeAsepriteBytes(doc: ProjectDocument): Uint8Array {
         chunks.push(makeAseChunk(0x2004, lw.toUint8Array()))
       }
 
+      const resolveTilemapLayerTsIndex = (tmLayer: TilemapLayer): number => {
+        for (const chunk of Object.values(tmLayer.chunks)) {
+          for (const cell of chunk.cells) {
+            if (cell !== null) {
+              const idx = tilesetsList.findIndex((ts) => ts.id === cell.tilesetId)
+              if (idx >= 0) return idx
+            }
+          }
+        }
+        const activeIdx = tilesetsList.findIndex((ts) => ts.id === doc.tilemap?.activeTilesetId)
+        return activeIdx >= 0 ? activeIdx : 0
+      }
+
       // Layer chunks 0x2004 for tilemap layers (layerType = 2)
       if (hasTilemap) {
         for (const tmLayer of doc.tilemap!.layers) {
+          const tsIdx = resolveTilemapLayerTsIndex(tmLayer)
           const lw = new LeWriter(128)
           let flags = 0
           if (tmLayer.visible) flags |= 1
@@ -1267,7 +1313,7 @@ export function encodeAsepriteBytes(doc: ProjectDocument): Uint8Array {
           lw.u8(Math.round((tmLayer.opacity / 100) * 255))
           lw.zeros(3)
           lw.str(tmLayer.name)
-          lw.u32(0) // tilesetIndex 0
+          lw.u32(tsIdx)
           chunks.push(makeAseChunk(0x2004, lw.toUint8Array()))
         }
       }
@@ -1354,17 +1400,41 @@ export function encodeAsepriteBytes(doc: ProjectDocument): Uint8Array {
       chunks.push(makeAseChunk(0x2005, cw.toUint8Array()))
     })
 
-    // Cel chunks 0x2005 for tilemap layers (celType = 3)
+    // Cel chunks 0x2005 for tilemap layers (celType = 3 on frame 0, linked celType = 1 on subsequent frames)
     if (hasTilemap) {
       doc.tilemap!.layers.forEach((tmLayer, tmIdx) => {
         const layerIdx = flatLayers.length + tmIdx
+        if (frameIdx > 0) {
+          const linkWriter = new LeWriter(32)
+          linkWriter.u16(layerIdx)
+          linkWriter.i16(0)
+          linkWriter.i16(0)
+          linkWriter.u8(Math.round((tmLayer.opacity / 100) * 255))
+          linkWriter.u16(1) // celType 1 = Linked cel -> frame 0
+          linkWriter.i16(0)
+          linkWriter.zeros(5)
+          linkWriter.u16(0)
+          chunks.push(makeAseChunk(0x2005, linkWriter.toUint8Array()))
+          return
+        }
         const cw = doc.tilemap!.columns
         const ch = doc.tilemap!.rows
         const rawTileData = new Uint8Array(cw * ch * 4)
         const dv = new DataView(rawTileData.buffer)
 
-        const ts = tilesetsList[0]
-        const defs = ts?.definitions ?? []
+        let layerTs = tilesetsList.find((t) => t.id === doc.tilemap?.activeTilesetId) ?? tilesetsList[0]
+        outer: for (const chunk of Object.values(tmLayer.chunks)) {
+          for (const cell of chunk.cells) {
+            if (cell !== null) {
+              const found = tilesetsList.find((t) => t.id === cell.tilesetId)
+              if (found) {
+                layerTs = found
+                break outer
+              }
+            }
+          }
+        }
+        const defs = layerTs?.definitions ?? []
         const defIndexMap = new Map<Id, number>()
         defs.forEach((d, idx) => defIndexMap.set(d.id, idx))
 
@@ -1661,18 +1731,31 @@ export function decodeAsepriteDocument(
         const celType = v.getUint16(b + 7, true)
         const zIdx = v.getInt16(b + 9, true)
         if (celType === 1 && b + 18 <= cEnd) {
-          aseCels.push({
-            layerIndex,
-            frameIndex: f,
-            x: cx,
-            y: cy,
-            w: 0,
-            h: 0,
-            opacity: op,
-            zIndexOverride: zIdx !== 0 ? zIdx : null,
-            linkedToFrame: v.getUint16(b + 16, true),
-            rawPixels: null,
-          })
+          const linkedToFrame = v.getUint16(b + 16, true)
+          if (aseLayers[layerIndex]?.isTilemap) {
+            const srcTileCel = aseTilemapCels.find(
+              (c) => c.layerIndex === layerIndex && c.frameIndex === linkedToFrame,
+            )
+            if (srcTileCel) {
+              aseTilemapCels.push({
+                ...srcTileCel,
+                frameIndex: f,
+              })
+            }
+          } else {
+            aseCels.push({
+              layerIndex,
+              frameIndex: f,
+              x: cx,
+              y: cy,
+              w: 0,
+              h: 0,
+              opacity: op,
+              zIndexOverride: zIdx !== 0 ? zIdx : null,
+              linkedToFrame,
+              rawPixels: null,
+            })
+          }
         } else if ((celType === 0 || celType === 2) && b + 20 <= cEnd) {
           const cw = v.getUint16(b + 16, true)
           const ch = v.getUint16(b + 18, true)
@@ -2112,8 +2195,204 @@ export function decodeAsepriteDocument(
       activeTilesetId: firstTsEntry.tileset.id,
     })
 
-    const builtLayers: TilemapLayer[] = aseTilemapLayers.map(({ al, lIdx }) => {
-      const tsMapping = aseTsIdToDocTs.get(al.tilesetIndex ?? 0) ?? firstTsEntry
+    const parseTileCelPlacements = (
+      cel: ParsedAseTilemapCel,
+      tsMapping: { tileset: TilesetAsset; tileIndexToDefId: Map<number, Id> },
+    ): TilemapCellPlacement[] => {
+      if (cel.columns <= 0 || cel.rows <= 0) return []
+      const bytesPerTile = cel.bitsPerTile === 16 ? 2 : cel.bitsPerTile === 8 ? 1 : 4
+      const dv = new DataView(
+        cel.rawTiles.buffer,
+        cel.rawTiles.byteOffset,
+        cel.rawTiles.byteLength,
+      )
+      const placements: TilemapCellPlacement[] = []
+      for (let r = 0; r < cel.rows; r += 1) {
+        const dstRow = cel.y + r
+        if (dstRow < 0 || dstRow >= mapRows) continue
+        for (let c = 0; c < cel.columns; c += 1) {
+          const dstCol = cel.x + c
+          if (dstCol < 0 || dstCol >= mapCols) continue
+          const off = (r * cel.columns + c) * bytesPerTile
+          if (off + bytesPerTile > cel.rawTiles.length) continue
+          const rawVal =
+            bytesPerTile === 4
+              ? dv.getUint32(off, true)
+              : bytesPerTile === 2
+                ? dv.getUint16(off, true)
+                : cel.rawTiles[off]!
+          const tIndex = (rawVal & cel.tileMask) >>> 0
+          if (tIndex === 0) continue
+          const tileId =
+            tsMapping.tileIndexToDefId.get(tIndex) ??
+            tsMapping.tileset.definitions?.[0]?.id
+          if (!tileId) continue
+
+          const fx = ((rawVal & cel.flipXMask) >>> 0) !== 0
+          const fy = ((rawVal & cel.flipYMask) >>> 0) !== 0
+          const fd = ((rawVal & cel.flipDMask) >>> 0) !== 0
+          let flipX = fx
+          let flipY = fy
+          let rotation: 0 | 90 | 180 | 270 = fd ? 90 : 0
+          if (fx && fy) {
+            flipX = false
+            flipY = false
+            rotation = fd ? 270 : 180
+          } else if (fd && !fx && fy) {
+            flipX = true
+            flipY = false
+            rotation = 270
+          }
+          placements.push({
+            col: dstCol,
+            row: dstRow,
+            cell: {
+              tilesetId: tsMapping.tileset.id,
+              tileId,
+              flipX,
+              flipY,
+              rotation,
+            },
+          })
+        }
+      }
+      return placements
+    }
+
+    const bytesEqual = (a: Uint8Array, b: Uint8Array): boolean => {
+      if (a.length !== b.length) return false
+      for (let i = 0; i < a.length; i += 1) {
+        if (a[i] !== b[i]) return false
+      }
+      return true
+    }
+
+    const rasterizeTileCelToRgba = (
+      cel: ParsedAseTilemapCel,
+      aseTs: ParsedAseTileset | undefined,
+    ): Uint8Array => {
+      const rgba = new Uint8Array(width * height * 4)
+      if (!aseTs?.tilesRgba || cel.columns <= 0 || cel.rows <= 0) return rgba
+      const tw = aseTs.tileWidth
+      const th = aseTs.tileHeight
+      const bytesPerTile = cel.bitsPerTile === 16 ? 2 : cel.bitsPerTile === 8 ? 1 : 4
+      const dv = new DataView(
+        cel.rawTiles.buffer,
+        cel.rawTiles.byteOffset,
+        cel.rawTiles.byteLength,
+      )
+      for (let r = 0; r < cel.rows; r += 1) {
+        const dstRow = cel.y + r
+        for (let c = 0; c < cel.columns; c += 1) {
+          const dstCol = cel.x + c
+          const off = (r * cel.columns + c) * bytesPerTile
+          if (off + bytesPerTile > cel.rawTiles.length) continue
+          const rawVal =
+            bytesPerTile === 4
+              ? dv.getUint32(off, true)
+              : bytesPerTile === 2
+                ? dv.getUint16(off, true)
+                : cel.rawTiles[off]!
+          const tIndex = (rawVal & cel.tileMask) >>> 0
+          if (tIndex === 0) continue
+          const tileOff = tIndex * tw * th * 4
+          if (tileOff + tw * th * 4 > aseTs.tilesRgba.length) continue
+          const fx = ((rawVal & cel.flipXMask) >>> 0) !== 0
+          const fy = ((rawVal & cel.flipYMask) >>> 0) !== 0
+          const fd = ((rawVal & cel.flipDMask) >>> 0) !== 0
+          for (let py = 0; py < th; py += 1) {
+            const dy = dstRow * th + py
+            if (dy < 0 || dy >= height) continue
+            for (let px = 0; px < tw; px += 1) {
+              const dx = dstCol * tw + px
+              if (dx < 0 || dx >= width) continue
+              let sx = fx ? tw - 1 - px : px
+              let sy = fy ? th - 1 - py : py
+              if (fd) {
+                const tmp = sx
+                sx = sy
+                sy = tmp
+              }
+              if (sx < 0 || sx >= tw || sy < 0 || sy >= th) continue
+              const sOff = tileOff + (sy * tw + sx) * 4
+              const dOff = (dy * width + dx) * 4
+              rgba[dOff] = aseTs.tilesRgba[sOff] ?? 0
+              rgba[dOff + 1] = aseTs.tilesRgba[sOff + 1] ?? 0
+              rgba[dOff + 2] = aseTs.tilesRgba[sOff + 2] ?? 0
+              rgba[dOff + 3] = aseTs.tilesRgba[sOff + 3] ?? 0
+            }
+          }
+        }
+      }
+      return rgba
+    }
+
+    const builtStaticLayers: TilemapLayer[] = []
+
+    for (const { al, lIdx } of aseTilemapLayers) {
+      const tsIdx = al.tilesetIndex ?? 0
+      const tsMapping = aseTsIdToDocTs.get(tsIdx) ?? firstTsEntry
+      const layerCels = aseTilemapCels.filter((c) => c.layerIndex === lIdx)
+      const frame0Cel = layerCels.find((c) => c.frameIndex === 0)
+      const isAnimated =
+        aseFrames.length > 1 &&
+        layerCels.some(
+          (c) =>
+            !frame0Cel ||
+            c.x !== frame0Cel.x ||
+            c.y !== frame0Cel.y ||
+            c.columns !== frame0Cel.columns ||
+            c.rows !== frame0Cel.rows ||
+            !bytesEqual(c.rawTiles, frame0Cel.rawTiles),
+        )
+
+      if (isAnimated) {
+        const aseTs = aseTilesets.get(tsIdx) ?? aseTilesets.values().next().value
+        rootLayerIds.push(al.id)
+        layers[al.id] = {
+          id: al.id,
+          name: al.name,
+          kind: 'raster',
+          visible: al.visible,
+          locked: al.locked,
+          opacity: al.opacity,
+          blend: al.blend,
+          alphaLock: false,
+          parentId: null,
+          children: [],
+          collapsed: false,
+        }
+        aseFrames.forEach((af, fIdx) => {
+          const fCel = layerCels.find((c) => c.frameIndex === fIdx)
+          const rgba = fCel ? rasterizeTileCelToRgba(fCel, aseTs) : new Uint8Array(width * height * 4)
+          let buffer: PixelBuffer
+          if (colorMode === 'indexed8') {
+            const indexed = new Uint8Array(width * height)
+            for (let pi = 0; pi < width * height; pi += 1) {
+              const a = rgba[pi * 4 + 3] ?? 0
+              if (a < 128) continue
+              const hex = rgbToHex(rgba[pi * 4] ?? 0, rgba[pi * 4 + 1] ?? 0, rgba[pi * 4 + 2] ?? 0)
+              const existingIdx = palette.colors.indexOf(hex)
+              indexed[pi] = existingIdx >= 0 ? existingIdx : 1
+            }
+            buffer = createPixelBufferFromBytes('indexed8', width, height, palette.id, indexed)
+          } else {
+            buffer = createPixelBufferFromBytes('rgba8', width, height, rgba)
+          }
+          const cid = makeFmtId('cel')
+          cels[cid] = {
+            id: cid,
+            layerId: al.id,
+            frameId: af.id,
+            opacity: 100,
+            zIndexOverride: null,
+            linkedFrom: null,
+            buffer,
+          }
+        })
+        continue
+      }
+
       let tmLayer: TilemapLayer = {
         id: al.id,
         name: al.name,
@@ -2123,77 +2402,22 @@ export function decodeAsepriteDocument(
         blend: al.blend,
         chunks: {},
       }
-      const cel =
-        aseTilemapCels.find((c) => c.layerIndex === lIdx && c.frameIndex === 0) ??
-        aseTilemapCels.find((c) => c.layerIndex === lIdx)
-      if (cel && cel.columns > 0 && cel.rows > 0) {
-        const bytesPerTile = cel.bitsPerTile === 16 ? 2 : cel.bitsPerTile === 8 ? 1 : 4
-        const dv = new DataView(
-          cel.rawTiles.buffer,
-          cel.rawTiles.byteOffset,
-          cel.rawTiles.byteLength,
-        )
-        const placements: TilemapCellPlacement[] = []
-        for (let r = 0; r < cel.rows; r += 1) {
-          const dstRow = cel.y + r
-          if (dstRow < 0 || dstRow >= mapRows) continue
-          for (let c = 0; c < cel.columns; c += 1) {
-            const dstCol = cel.x + c
-            if (dstCol < 0 || dstCol >= mapCols) continue
-            const off = (r * cel.columns + c) * bytesPerTile
-            if (off + bytesPerTile > cel.rawTiles.length) continue
-            const rawVal =
-              bytesPerTile === 4
-                ? dv.getUint32(off, true)
-                : bytesPerTile === 2
-                  ? dv.getUint16(off, true)
-                  : cel.rawTiles[off]!
-            const tIndex = (rawVal & cel.tileMask) >>> 0
-            if (tIndex === 0) continue
-            const tileId =
-              tsMapping.tileIndexToDefId.get(tIndex) ??
-              tsMapping.tileset.definitions?.[0]?.id
-            if (!tileId) continue
-
-            const fx = ((rawVal & cel.flipXMask) >>> 0) !== 0
-            const fy = ((rawVal & cel.flipYMask) >>> 0) !== 0
-            const fd = ((rawVal & cel.flipDMask) >>> 0) !== 0
-            let flipX = fx
-            let flipY = fy
-            let rotation: 0 | 90 | 180 | 270 = fd ? 90 : 0
-            if (fx && fy) {
-              flipX = false
-              flipY = false
-              rotation = fd ? 270 : 180
-            } else if (fd && !fx && fy) {
-              flipX = true
-              flipY = false
-              rotation = 270
-            }
-            placements.push({
-              col: dstCol,
-              row: dstRow,
-              cell: {
-                tilesetId: tsMapping.tileset.id,
-                tileId,
-                flipX,
-                flipY,
-                rotation,
-              },
-            })
-          }
-        }
+      const cel = frame0Cel ?? layerCels[0]
+      if (cel) {
+        const placements = parseTileCelPlacements(cel, tsMapping)
         if (placements.length > 0) {
           tmLayer = setTilemapCellsInLayer(tmLayer, mapCols, mapRows, placements, baseMap.chunkSize)
         }
       }
-      return tmLayer
-    })
+      builtStaticLayers.push(tmLayer)
+    }
 
-    tilemapData = {
-      ...baseMap,
-      activeLayerId: builtLayers[0]!.id,
-      layers: builtLayers,
+    if (builtStaticLayers.length > 0) {
+      tilemapData = {
+        ...baseMap,
+        activeLayerId: builtStaticLayers[0]!.id,
+        layers: builtStaticLayers,
+      }
     }
   }
 
@@ -2378,19 +2602,69 @@ export function encodePsdBytes(doc: ProjectDocument): Uint8Array {
     .map((entry) => entry.layer)
     .filter((l) => l.kind !== 'group')
   const multiFrame = doc.frames.length > 1
-  const psdLayers = doc.frames.flatMap((frame, frameIndex) =>
-    rasterLayers.map((layer) => {
-      const frameLabel = (frame.name || `Frame ${frameIndex + 1}`).replace(/[/\r\n]/g, ' ').slice(0, 48)
-      const layerLabel = layer.name.replace(/[/\r\n]/g, ' ').slice(0, 120)
-      return {
-        name: multiFrame ? `PXF${frameIndex}:${frameLabel}/${layerLabel}` : layer.name,
-        visible: layer.visible,
-        opacity: layer.opacity,
-        blend: layer.blend,
-        rgba: celToStraightRgbaBytes(doc, layer.id, frame.id),
+
+  interface PsdEncodeEntry {
+    name: string
+    visible: boolean
+    opacity: number
+    blend: BlendMode
+    rgba: Uint8Array | null
+    sectionType: number // 0 = normal, 1 = open group, 2 = closed group, 3 = bounding divider
+  }
+
+  const psdLayers: PsdEncodeEntry[] = []
+  if (multiFrame) {
+    doc.frames.forEach((frame, frameIndex) => {
+      for (const layer of rasterLayers) {
+        const frameLabel = (frame.name || `Frame ${frameIndex + 1}`).replace(/[/\r\n]/g, ' ').slice(0, 48)
+        const layerLabel = layer.name.replace(/[/\r\n]/g, ' ').slice(0, 120)
+        psdLayers.push({
+          name: `PXF${frameIndex}:${frameLabel}/${layerLabel}`,
+          visible: layer.visible,
+          opacity: layer.opacity,
+          blend: layer.blend,
+          rgba: celToStraightRgbaBytes(doc, layer.id, frame.id),
+          sectionType: 0,
+        })
       }
-    }),
-  )
+    })
+  } else {
+    const appendTree = (ids: readonly Id[]) => {
+      for (const id of ids) {
+        const node = doc.layers[id]
+        if (!node) continue
+        if (node.kind === 'group') {
+          psdLayers.push({
+            name: '</Layer group>',
+            visible: true,
+            opacity: 100,
+            blend: 'normal',
+            rgba: null,
+            sectionType: 3,
+          })
+          appendTree(node.children)
+          psdLayers.push({
+            name: node.name,
+            visible: node.visible,
+            opacity: node.opacity,
+            blend: node.blend,
+            rgba: null,
+            sectionType: node.collapsed ? 2 : 1,
+          })
+        } else {
+          psdLayers.push({
+            name: node.name,
+            visible: node.visible,
+            opacity: node.opacity,
+            blend: node.blend,
+            rgba: celToStraightRgbaBytes(doc, node.id, doc.activeFrameId),
+            sectionType: 0,
+          })
+        }
+      }
+    }
+    appendTree(doc.rootLayerIds)
+  }
 
   const out = new BeWriter(16384)
   // 1. Header (26 bytes)
@@ -2412,26 +2686,33 @@ export function encodePsdBytes(doc: ProjectDocument): Uint8Array {
   const layerPlanes: Uint8Array[][] = []
   lm.i16(psdLayers.length)
   for (const layer of psdLayers) {
-    const rgba = layer.rgba
-    const rPlane = new Uint8Array(planeLen)
-    const gPlane = new Uint8Array(planeLen)
-    const bPlane = new Uint8Array(planeLen)
-    const aPlane = new Uint8Array(planeLen)
-    for (let i = 0; i < planeLen; i += 1) {
-      rPlane[i] = rgba[i * 4]!
-      gPlane[i] = rgba[i * 4 + 1]!
-      bPlane[i] = rgba[i * 4 + 2]!
-      aPlane[i] = rgba[i * 4 + 3]!
+    const isFolderEntry = layer.sectionType !== 0 || layer.rgba === null
+    if (isFolderEntry) {
+      layerPlanes.push([new Uint8Array(0), new Uint8Array(0), new Uint8Array(0), new Uint8Array(0)])
+      lm.i32(0)
+      lm.i32(0)
+      lm.i32(0)
+      lm.i32(0)
+    } else {
+      const rgba = layer.rgba!
+      const rPlane = new Uint8Array(planeLen)
+      const gPlane = new Uint8Array(planeLen)
+      const bPlane = new Uint8Array(planeLen)
+      const aPlane = new Uint8Array(planeLen)
+      for (let i = 0; i < planeLen; i += 1) {
+        rPlane[i] = rgba[i * 4]!
+        gPlane[i] = rgba[i * 4 + 1]!
+        bPlane[i] = rgba[i * 4 + 2]!
+        aPlane[i] = rgba[i * 4 + 3]!
+      }
+      layerPlanes.push([aPlane, rPlane, gPlane, bPlane])
+      lm.i32(0)
+      lm.i32(0)
+      lm.i32(h)
+      lm.i32(w)
     }
-    // Channel order stored matches channel header order: -1 (A), 0 (R), 1 (G), 2 (B)
-    layerPlanes.push([aPlane, rPlane, gPlane, bPlane])
-
-    lm.i32(0)
-    lm.i32(0)
-    lm.i32(h)
-    lm.i32(w)
     lm.u16(4)
-    const chanDataLen = 2 + planeLen
+    const chanDataLen = isFolderEntry ? 2 : 2 + planeLen
     for (const cid of [-1, 0, 1, 2]) {
       lm.i16(cid)
       lm.u32(chanDataLen)
@@ -2447,6 +2728,12 @@ export function encodePsdBytes(doc: ProjectDocument): Uint8Array {
     extra.u32(0) // mask length
     extra.u32(0) // blending ranges length
     extra.pascal4(layer.name)
+    if (layer.sectionType !== 0) {
+      extra.ascii('8BIM')
+      extra.ascii('lsct')
+      extra.u32(4)
+      extra.u32(layer.sectionType)
+    }
     const extraBytes = extra.toUint8Array()
     lm.u32(extraBytes.length)
     lm.bytes(extraBytes)
@@ -2455,7 +2742,7 @@ export function encodePsdBytes(doc: ProjectDocument): Uint8Array {
   for (const planes of layerPlanes) {
     for (const plane of planes) {
       lm.u16(0) // Raw compression
-      lm.bytes(plane)
+      if (plane.length > 0) lm.bytes(plane)
     }
   }
 
@@ -2550,13 +2837,18 @@ export function decodePsdDocument(bytes: Uint8Array, titleHint = 'Imported PSD')
   const fullW = Math.max(1, v.getUint32(18, false))
   const depth = v.getUint16(22, false)
   const colorMode = v.getUint16(24, false)
-  if (depth !== 8 || (colorMode !== 3 && colorMode !== 1)) {
-    throw new Error('Only 8-bit RGB/Grayscale PSD files are supported')
+  if ((depth !== 8 && depth !== 16) || (colorMode !== 3 && colorMode !== 1 && colorMode !== 2)) {
+    throw new Error('Only 8/16-bit RGB, Grayscale, or Indexed PSD files are supported')
   }
 
   let pos = 26
   const colorModeLen = v.getUint32(pos, false)
-  pos += 4 + colorModeLen
+  const colorModeStart = pos + 4
+  let indexedLut: Uint8Array | null = null
+  if (colorMode === 2 && colorModeLen >= 768 && colorModeStart + 768 <= bytes.length) {
+    indexedLut = bytes.subarray(colorModeStart, colorModeStart + 768)
+  }
+  pos = colorModeStart + colorModeLen
   const resLen = v.getUint32(pos, false)
   pos += 4 + resLen
   const lmLen = v.getUint32(pos, false)
@@ -2565,6 +2857,7 @@ export function decodePsdDocument(bytes: Uint8Array, titleHint = 'Imported PSD')
 
   const docW = importedCanvasEdge(fullW)
   const docH = importedCanvasEdge(fullH)
+  const bytesPerSample = depth === 16 ? 2 : 1
 
   interface ParsedPsdLayer {
     name: string
@@ -2575,6 +2868,7 @@ export function decodePsdDocument(bytes: Uint8Array, titleHint = 'Imported PSD')
     visible: boolean
     opacity: number
     blend: BlendMode
+    sectionType: number
     channels: { id: number; dataLen: number }[]
   }
   const parsedLayers: ParsedPsdLayer[] = []
@@ -2628,6 +2922,40 @@ export function decodePsdDocument(bytes: Uint8Array, titleHint = 'Imported PSD')
         if (ep < extraEnd) {
           const nLen = bytes[ep++]!
           name = dec.decode(bytes.subarray(ep, Math.min(extraEnd, ep + nLen))) || name
+          ep += nLen
+          const pascalTotal = 1 + nLen
+          const pad = (4 - (pascalTotal % 4)) % 4
+          ep += pad
+        }
+        let sectionType = 0
+        while (ep + 12 <= extraEnd) {
+          const tagSig = String.fromCharCode(bytes[ep]!, bytes[ep + 1]!, bytes[ep + 2]!, bytes[ep + 3]!)
+          if (tagSig !== '8BIM' && tagSig !== '8B64') break
+          const tagKey = String.fromCharCode(
+            bytes[ep + 4]!,
+            bytes[ep + 5]!,
+            bytes[ep + 6]!,
+            bytes[ep + 7]!,
+          )
+          const dataLen = v.getUint32(ep + 8, false)
+          const dataStart = ep + 12
+          const dataEnd = Math.min(extraEnd, dataStart + dataLen)
+          if ((tagKey === 'lsct' || tagKey === 'lsdk') && dataStart + 4 <= dataEnd) {
+            sectionType = v.getUint32(dataStart, false)
+          } else if (tagKey === 'luni' && dataStart + 4 <= dataEnd) {
+            const charCount = v.getUint32(dataStart, false)
+            if (charCount > 0 && dataStart + 4 + charCount * 2 <= dataEnd) {
+              let unicodeName = ''
+              for (let ci = 0; ci < charCount; ci += 1) {
+                const code = v.getUint16(dataStart + 4 + ci * 2, false)
+                if (code === 0) break
+                unicodeName += String.fromCharCode(code)
+              }
+              if (unicodeName.length > 0) name = unicodeName
+            }
+          }
+          const paddedLen = dataLen + (dataLen % 2)
+          ep = dataStart + paddedLen
         }
         lp = extraEnd
         parsedLayers.push({
@@ -2639,6 +2967,7 @@ export function decodePsdDocument(bytes: Uint8Array, titleHint = 'Imported PSD')
           visible: (flags & 2) === 0,
           opacity: Math.round((opByte / 255) * 100),
           blend: PSD_KEY_TO_BLEND[blendKey] ?? 'normal',
+          sectionType,
           channels: chList,
         })
       }
@@ -2646,9 +2975,16 @@ export function decodePsdDocument(bytes: Uint8Array, titleHint = 'Imported PSD')
     }
   }
 
+  const paletteColors =
+    indexedLut !== null
+      ? Array.from({ length: 256 }, (_, idx) =>
+          rgbToHex(indexedLut[idx] ?? 0, indexedLut[256 + idx] ?? 0, indexedLut[512 + idx] ?? 0),
+        )
+      : ['#ffffff', '#000000', '#3e63dd', '#30a46c']
+
   const palette = {
     id: makeFmtId('pal'),
-    colors: ['#ffffff', '#000000', '#3e63dd', '#30a46c'],
+    colors: paletteColors,
     maxColors: 256,
     indexed: false,
   }
@@ -2658,20 +2994,71 @@ export function decodePsdDocument(bytes: Uint8Array, titleHint = 'Imported PSD')
   const rootLayerIds: Id[] = []
   const cels: Record<Id, Cel> = {}
 
+  const extractSample8 = (plane: Uint8Array | undefined, s: number, fallback: number): number => {
+    if (!plane) return fallback
+    if (bytesPerSample === 2) {
+      return plane[s * 2] ?? fallback
+    }
+    return plane[s] ?? fallback
+  }
+
   if (parsedLayers.length > 0) {
     let cp = channelPayloadStart
+    const groupStack: { children: Id[] }[] = []
+
+    const pushToActiveParent = (layerId: Id): void => {
+      if (groupStack.length > 0) {
+        groupStack[groupStack.length - 1]!.children.push(layerId)
+      } else {
+        rootLayerIds.push(layerId)
+      }
+    }
+
     for (const pl of parsedLayers) {
       const lw = Math.max(0, pl.right - pl.left)
       const lh = Math.max(0, pl.bottom - pl.top)
       const chMap = new Map<number, Uint8Array>()
+      const isDivider = pl.sectionType === 1 || pl.sectionType === 2 || pl.sectionType === 3
       for (const ch of pl.channels) {
         const chEnd = Math.min(lmEnd, cp + ch.dataLen)
-        if (lw > 0 && lh > 0 && cp + 2 <= chEnd) {
+        if (!isDivider && lw > 0 && lh > 0 && cp + 2 <= chEnd) {
           const comp = v.getUint16(cp, false)
-          chMap.set(ch.id, decodePsdPlane(bytes, cp + 2, chEnd, lw, lh, comp))
+          chMap.set(ch.id, decodePsdPlane(bytes, cp + 2, chEnd, lw * bytesPerSample, lh, comp))
         }
         cp = chEnd
       }
+
+      if (pl.sectionType === 3) {
+        groupStack.push({ children: [] })
+        continue
+      }
+
+      if (pl.sectionType === 1 || pl.sectionType === 2) {
+        const collected = groupStack.pop()?.children ?? []
+        const gid = makeFmtId('layer')
+        for (const childId of collected) {
+          const child = layers[childId]
+          if (child) {
+            layers[childId] = { ...child, parentId: gid }
+          }
+        }
+        layers[gid] = {
+          id: gid,
+          name: pl.name,
+          kind: 'group',
+          visible: pl.visible,
+          locked: false,
+          opacity: pl.opacity,
+          blend: pl.blend,
+          alphaLock: false,
+          parentId: null,
+          children: collected,
+          collapsed: pl.sectionType === 2,
+        }
+        pushToActiveParent(gid)
+        continue
+      }
+
       const rgba = new Uint8Array(docW * docH * 4)
       const rCh = chMap.get(0)
       const gCh = chMap.get(1) ?? rCh
@@ -2685,14 +3072,20 @@ export function decodePsdDocument(bytes: Uint8Array, titleHint = 'Imported PSD')
           if (dx < 0 || dx >= docW) continue
           const s = py * lw + px
           const d = (dy * docW + dx) * 4
-          rgba[d] = rCh?.[s] ?? 0
-          rgba[d + 1] = gCh?.[s] ?? 0
-          rgba[d + 2] = bCh?.[s] ?? 0
-          rgba[d + 3] = aCh ? (aCh[s] ?? 255) : 255
+          if (indexedLut !== null) {
+            const idx = extractSample8(rCh, s, 0) & 0xff
+            rgba[d] = indexedLut[idx] ?? 0
+            rgba[d + 1] = indexedLut[256 + idx] ?? 0
+            rgba[d + 2] = indexedLut[512 + idx] ?? 0
+          } else {
+            rgba[d] = extractSample8(rCh, s, 0)
+            rgba[d + 1] = extractSample8(gCh, s, 0)
+            rgba[d + 2] = extractSample8(bCh, s, 0)
+          }
+          rgba[d + 3] = aCh ? extractSample8(aCh, s, 255) : 255
         }
       }
       const lid = makeFmtId('layer')
-      rootLayerIds.push(lid)
       layers[lid] = {
         id: lid,
         name: pl.name,
@@ -2706,6 +3099,7 @@ export function decodePsdDocument(bytes: Uint8Array, titleHint = 'Imported PSD')
         children: [],
         collapsed: false,
       }
+      pushToActiveParent(lid)
       const cid = makeFmtId('cel')
       cels[cid] = {
         id: cid,
@@ -2717,15 +3111,26 @@ export function decodePsdDocument(bytes: Uint8Array, titleHint = 'Imported PSD')
         buffer: createPixelBufferFromBytes('rgba8', docW, docH, rgba),
       }
     }
+
+    while (groupStack.length > 0) {
+      const leftover = groupStack.pop()!
+      for (const childId of leftover.children) {
+        const child = layers[childId]
+        if (child) layers[childId] = { ...child, parentId: null }
+        rootLayerIds.push(childId)
+      }
+    }
   } else {
     // Fallback to Merged Image Data
     let mp = lmEnd
     const comp = mp + 2 <= bytes.length ? v.getUint16(mp, false) : 0
     mp += 2
     const planes: Uint8Array[] = []
+    const rowByteWidth = fullW * bytesPerSample
     if (comp === 0) {
+      const planeSize = rowByteWidth * fullH
       for (let c = 0; c < channels; c += 1) {
-        planes.push(bytes.subarray(mp + c * fullW * fullH, mp + (c + 1) * fullW * fullH))
+        planes.push(bytes.subarray(mp + c * planeSize, mp + (c + 1) * planeSize))
       }
     } else if (comp === 1) {
       const totalScanlines = fullH * channels
@@ -2735,22 +3140,22 @@ export function decodePsdDocument(bytes: Uint8Array, titleHint = 'Imported PSD')
         mp += 2
       }
       for (let c = 0; c < channels; c += 1) {
-        const plane = new Uint8Array(fullW * fullH)
+        const plane = new Uint8Array(rowByteWidth * fullH)
         for (let row = 0; row < fullH; row += 1) {
           const rowEnd = Math.min(bytes.length, mp + (counts[c * fullH + row] ?? 0))
           let dx = 0
-          while (mp < rowEnd && dx < fullW) {
+          while (mp < rowEnd && dx < rowByteWidth) {
             const hdr = (bytes[mp++]! << 24) >> 24
             if (hdr >= 0) {
               const cnt = hdr + 1
-              for (let k = 0; k < cnt && mp < rowEnd && dx < fullW; k += 1) {
-                plane[row * fullW + dx++] = bytes[mp++]!
+              for (let k = 0; k < cnt && mp < rowEnd && dx < rowByteWidth; k += 1) {
+                plane[row * rowByteWidth + dx++] = bytes[mp++]!
               }
             } else if (hdr !== -128) {
               const cnt = 1 - hdr
               const val = mp < rowEnd ? bytes[mp++]! : 0
-              for (let k = 0; k < cnt && dx < fullW; k += 1) {
-                plane[row * fullW + dx++] = val
+              for (let k = 0; k < cnt && dx < rowByteWidth; k += 1) {
+                plane[row * rowByteWidth + dx++] = val
               }
             }
           }
@@ -2768,10 +3173,17 @@ export function decodePsdDocument(bytes: Uint8Array, titleHint = 'Imported PSD')
       for (let x = 0; x < docW; x += 1) {
         const s = y * fullW + x
         const d = (y * docW + x) * 4
-        rgba[d] = rCh?.[s] ?? 0
-        rgba[d + 1] = gCh?.[s] ?? 0
-        rgba[d + 2] = bCh?.[s] ?? 0
-        rgba[d + 3] = aCh ? (aCh[s] ?? 255) : 255
+        if (indexedLut !== null) {
+          const idx = extractSample8(rCh, s, 0) & 0xff
+          rgba[d] = indexedLut[idx] ?? 0
+          rgba[d + 1] = indexedLut[256 + idx] ?? 0
+          rgba[d + 2] = indexedLut[512 + idx] ?? 0
+        } else {
+          rgba[d] = extractSample8(rCh, s, 0)
+          rgba[d + 1] = extractSample8(gCh, s, 0)
+          rgba[d + 2] = extractSample8(bCh, s, 0)
+        }
+        rgba[d + 3] = aCh ? extractSample8(aCh, s, 255) : 255
       }
     }
     const lid = makeFmtId('layer')

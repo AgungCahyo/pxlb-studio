@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type SetStateAction } from 'react'
 import {
   DEFAULT_GRID_CONFIG,
   MAX_VOLUMETRIC_SIZE,
@@ -121,6 +121,7 @@ import {
   createPerspectivePreset,
   normalizePerspectiveGuides,
 } from './editor/grid/perspectiveGuides'
+import type { PerspectiveGuideOptions } from './editor/render'
 import { canRedo, canUndo, resolveHistoryContext, updateHistoryDocumentSilently } from './editor/history'
 import { TopHudBar } from './editor/components/workspace/TopHudBar'
 import { WorkspacePanelsPopover } from './editor/components/workspace/WorkspacePanelsPopover'
@@ -794,12 +795,18 @@ export default function App() {
         width: surfaceWidth,
         height: surfaceHeight,
       }
-      ws.setPerspectiveGuides((prev) =>
-        createPerspectivePreset(prev.mode ?? '2-point', surfaceWidth, surfaceHeight, {
-          ...prev,
-          horizonY: Math.round(surfaceHeight / 2),
-        }),
-      )
+      if (documentModel.perspectiveGuides !== undefined) {
+        ws.setPerspectiveGuides(
+          normalizePerspectiveGuides(documentModel.perspectiveGuides, surfaceWidth, surfaceHeight),
+        )
+      } else {
+        ws.setPerspectiveGuides((prev) =>
+          createPerspectivePreset(prev.mode ?? '2-point', surfaceWidth, surfaceHeight, {
+            ...prev,
+            horizonY: Math.round(surfaceHeight / 2),
+          }),
+        )
+      }
     } else if (prevPersp.width !== surfaceWidth || prevPersp.height !== surfaceHeight) {
       const scaleX = surfaceWidth / Math.max(1, prevPersp.width)
       const scaleY = surfaceHeight / Math.max(1, prevPersp.height)
@@ -830,6 +837,7 @@ export default function App() {
   }, [
     documentModel.id,
     documentModel.grid,
+    documentModel.perspectiveGuides,
     documentModel.symmetry.x,
     documentModel.symmetry.axes,
     surfaceWidth,
@@ -838,6 +846,22 @@ export default function App() {
     ws.setGridConfig,
     ws.setPerspectiveGuides,
   ])
+
+  const handleUpdatePerspectiveGuides = useCallback(
+    (action: SetStateAction<PerspectiveGuideOptions>) => {
+      const prev = ws.perspectiveGuidesRef.current
+      const rawNext = typeof action === 'function' ? action(prev) : action
+      const normalized = normalizePerspectiveGuides(rawNext, surfaceWidth, surfaceHeight)
+      ws.setPerspectiveGuides(normalized)
+      setHistory((curr) =>
+        updateHistoryDocumentSilently(curr, (doc) => ({
+          ...doc,
+          perspectiveGuides: normalized,
+        })),
+      )
+    },
+    [setHistory, surfaceHeight, surfaceWidth, ws.perspectiveGuidesRef, ws.setPerspectiveGuides],
+  )
 
   const handleUpdateGridConfig = useCallback(
     (next: GridConfig) => {
@@ -1263,6 +1287,9 @@ export default function App() {
     handleCutLayers,
     handlePasteLayers,
     handleToggleLinkActiveCel,
+    pendingLinkCelConfirm,
+    confirmLinkActiveCel,
+    cancelLinkActiveCel,
     toggleAllVisibility,
     toggleAllLocked,
     toggleLayerLinkOnDuplicate,
@@ -1756,6 +1783,7 @@ export default function App() {
     syncConflict !== null ||
     cloudSyncConflict !== null ||
     pendingDriveMutation !== null ||
+    pendingLinkCelConfirm !== null ||
     (isPixelTo3DActive && !hasVolumetricData)
 
   const { runGestureAction } = useKeyboardShortcuts({
@@ -1956,7 +1984,7 @@ export default function App() {
     editingPerspectiveGuidesRef: ws.editingPerspectiveGuidesRef,
     setEditingPerspectiveGuides: ws.setEditingPerspectiveGuides,
     perspectiveGuidesRef: ws.perspectiveGuidesRef,
-    setPerspectiveGuides: ws.setPerspectiveGuides,
+    setPerspectiveGuides: handleUpdatePerspectiveGuides,
     moveSessionRef: ws.moveSessionRef,
     commitSelectionNudgeSession,
   })
@@ -3905,7 +3933,7 @@ export default function App() {
               onStartPerspectiveVpDrag={onStartPerspectiveVpDrag}
               onStartPerspectiveHorizonDrag={onStartPerspectiveHorizonDrag}
               onSelectPerspectivePreset={(mode) =>
-                ws.setPerspectiveGuides((prev) =>
+                handleUpdatePerspectiveGuides((prev) =>
                   createPerspectivePreset(mode, surfaceWidth, surfaceHeight, prev),
                 )
               }
@@ -4316,15 +4344,19 @@ export default function App() {
           onTogglePixelSnap={(pixelSnap) =>
             ws.setPrefs((curr) => patchWorkspaceProfileInPrefs(curr, ws.activeProfileId, { pixelSnap }))
           }
+          freehandSnap={ws.prefs.freehandSnap ?? false}
+          onToggleFreehandSnap={(freehandSnap) =>
+            ws.setPrefs((curr) => patchWorkspaceProfileInPrefs(curr, ws.activeProfileId, { freehandSnap }))
+          }
           gridThreshold={ws.prefs.gridThreshold}
           onChangeGridThreshold={(gridThreshold) =>
             ws.setPrefs((curr) => patchWorkspaceProfileInPrefs(curr, ws.activeProfileId, { gridThreshold }))
           }
           perspectiveGuides={ws.perspectiveGuides}
-          setPerspectiveGuides={ws.setPerspectiveGuides}
+          setPerspectiveGuides={handleUpdatePerspectiveGuides}
           onEditPerspectiveGuides={() => {
             ws.setGuidesDialogOpen(false)
-            ws.setPerspectiveGuides((prev) => ({ ...prev, enabled: true }))
+            handleUpdatePerspectiveGuides((prev) => ({ ...prev, enabled: true }))
             ws.setEditingPerspectiveGuides(true)
           }}
           presetsDialogOpen={ws.presetsDialogOpen}
@@ -4524,6 +4556,9 @@ export default function App() {
           navigateTo('/dashboard')
         }}
         onCancelUnsavedLeave={() => setUnsavedChangesOpen(false)}
+        pendingLinkCelConfirm={pendingLinkCelConfirm}
+        onConfirmLinkCel={confirmLinkActiveCel}
+        onCancelLinkCel={cancelLinkActiveCel}
       />
 
       {shortcutsReferenceOpen ? (

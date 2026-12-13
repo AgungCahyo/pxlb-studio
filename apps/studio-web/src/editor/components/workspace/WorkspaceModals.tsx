@@ -1,5 +1,7 @@
 import type { RefObject } from 'react'
 import { StudioModal } from '../StudioModal'
+import { LinkCelConfirmModal } from '../LayerDialogs'
+import type { PendingLinkCelConfirm } from '../../controllers/useLayerController'
 import type { CommunityLaunchContext } from '../../community/contract'
 import type { RecoverySnapshotRecord } from '../../storage'
 import { useStudioText } from '../../localeContext'
@@ -48,6 +50,9 @@ export interface WorkspaceModalsProps {
   readonly onRecoverProjectCrashSnapshot?: () => void
   readonly onRecoverProjectDashboard?: () => void
   readonly onStartFreshFromMissingProject?: () => void
+  readonly pendingLinkCelConfirm?: PendingLinkCelConfirm | null
+  readonly onConfirmLinkCel?: () => void
+  readonly onCancelLinkCel?: () => void
 }
 
 export function WorkspaceModals({
@@ -82,6 +87,9 @@ export function WorkspaceModals({
   onRecoverProjectCrashSnapshot,
   onRecoverProjectDashboard,
   onStartFreshFromMissingProject,
+  pendingLinkCelConfirm = null,
+  onConfirmLinkCel,
+  onCancelLinkCel,
 }: WorkspaceModalsProps) {
   const t = useStudioText()
   const hasCrashRecoveryMatch =
@@ -497,6 +505,15 @@ export function WorkspaceModals({
             </div>
           </div>
       </StudioModal>
+
+      <LinkCelConfirmModal
+        open={pendingLinkCelConfirm !== null}
+        layerName={pendingLinkCelConfirm?.layerName ?? ''}
+        frameName={pendingLinkCelConfirm?.frameName ?? ''}
+        sourceFrameName={pendingLinkCelConfirm?.sourceFrameName ?? ''}
+        onConfirm={() => onConfirmLinkCel?.()}
+        onCancel={() => onCancelLinkCel?.()}
+      />
     </>
   )
 }

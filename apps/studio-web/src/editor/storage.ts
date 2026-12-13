@@ -90,12 +90,38 @@ function openStudioDb(): Promise<IDBDatabase | null> {
   })
 }
 
+export function toGalleryMetadataEntry(entry: SavedProjectEntry): SavedProjectEntry {
+  if (entry.documentJson.length === 0) return entry
+  return { ...entry, documentJson: '' }
+}
+
 function idbGetAll<T>(db: IDBDatabase, storeName: string): Promise<T[]> {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(storeName, 'readonly')
     const req = tx.objectStore(storeName).getAll()
     req.onsuccess = () => resolve((req.result as T[]) ?? [])
     req.onerror = () => reject(req.error ?? new Error(`IndexedDB read failed on ${storeName}`))
+  })
+}
+
+function idbGetAllMetadata(
+  db: IDBDatabase,
+  storeName: string,
+): Promise<SavedProjectEntry[]> {
+  return new Promise((resolve, reject) => {
+    const results: SavedProjectEntry[] = []
+    const tx = db.transaction(storeName, 'readonly')
+    const req = tx.objectStore(storeName).openCursor()
+    req.onsuccess = () => {
+      const cursor = req.result
+      if (cursor === null) {
+        resolve(results)
+        return
+      }
+      results.push(toGalleryMetadataEntry(cursor.value as SavedProjectEntry))
+      cursor.continue()
+    }
+    req.onerror = () => reject(req.error ?? new Error(`IndexedDB cursor failed on ${storeName}`))
   })
 }
 
@@ -233,8 +259,8 @@ export async function initStudioStorage(): Promise<{
   }
 
   const folders = Array.isArray(foldersMeta?.folders) ? foldersMeta.folders : []
-  const projects = sortByUpdatedDesc(await idbGetAll<SavedProjectEntry>(db, STORE_PROJECTS))
-  const trash = sortByUpdatedDesc(await idbGetAll<SavedProjectEntry>(db, STORE_TRASH))
+  const projects = sortByUpdatedDesc(await idbGetAllMetadata(db, STORE_PROJECTS))
+  const trash = sortByUpdatedDesc(await idbGetAllMetadata(db, STORE_TRASH))
   const recovery = await idbGet<RecoverySnapshotRecord>(db, STORE_RECOVERY, 'active')
   const backupRow = await idbGet<{ library?: unknown }>(db, STORE_META, META_BACKUPS_KEY)
   return {
@@ -247,9 +273,64 @@ export async function initStudioStorage(): Promise<{
   }
 }
 
+export async function loadProjectEntryFromStorage(id: string): Promise<SavedProjectEntry | null> {
+  const db = await openStudioDb()
+  if (db !== null) {
+    const fromDb = await idbGet<SavedProjectEntry>(db, STORE_PROJECTS, id)
+    if (fromDb !== null && fromDb.documentJson.length > 0) {
+      return fromDb
+    }
+  }
+  const fromLocal = loadGalleryEntries().find((item) => item.id === id)
+  return fromLocal ?? null
+}
+
+export async function loadProjectEntriesByIdsFromStorage(
+  ids: readonly string[],
+): Promise<Record<string, SavedProjectEntry>> {
+  const result: Record<string, SavedProjectEntry> = {}
+  if (ids.length === 0) return result
+  const uniqueIds = Array.from(new Set(ids))
+  const db = await openStudioDb()
+  if (db !== null) {
+    await new Promise<void>((resolve) => {
+      try {
+        const tx = db.transaction(STORE_PROJECTS, 'readonly')
+        const store = tx.objectStore(STORE_PROJECTS)
+        for (const id of uniqueIds) {
+          const req = store.get(id)
+          req.onsuccess = () => {
+            const val = req.result as SavedProjectEntry | undefined
+            if (val !== undefined) {
+              result[id] = val
+            }
+          }
+        }
+        tx.oncomplete = () => resolve()
+        tx.onerror = () => resolve()
+      } catch {
+        resolve()
+      }
+    })
+  }
+  if (Object.keys(result).length < uniqueIds.length) {
+    const localMap = new Map(loadGalleryEntries().map((item) => [item.id, item]))
+    for (const id of uniqueIds) {
+      if (result[id] === undefined) {
+        const local = localMap.get(id)
+        if (local !== undefined) result[id] = local
+      }
+    }
+  }
+  return result
+}
+
 const LOCAL_MIRROR_CHAR_BUDGET = 1_500_000
 
 function mirrorGalleryLocalIfWithinBudget(entries: readonly SavedProjectEntry[]): void {
+  if (entries.some((entry) => entry.documentJson.length === 0)) {
+    return
+  }
   const mirrorChars = entries.reduce(
     (sum, entry) => sum + entry.documentJson.length + (entry.thumbnailUrl?.length ?? 0),
     0,
@@ -287,30 +368,51 @@ export async function saveProjectToStudioStorage(
     }
   }
 
+  const savedMetaEntry = toGalleryMetadataEntry(savedEntry)
+  const nextMetaEntries = sortByUpdatedDesc([
+    savedMetaEntry,
+    ...existingEntries.filter((item) => item.id !== doc.id).map(toGalleryMetadataEntry),
+  ])
+
   const writeResult = await idbPut(db, STORE_PROJECTS, savedEntry)
   if (!writeResult.ok) {
     return { entries: [...existingEntries], writeResult, savedEntry }
   }
-  // localStorage cannot hold a full gallery. Skip the mirror when it would be large.
-  mirrorGalleryLocalIfWithinBudget(nextEntries)
-  return { entries: nextEntries, writeResult, savedEntry }
+  // Keep localStorage fallback synced only for small single/full mirrors when feasible
+  const localExisting = loadGalleryEntries().filter((item) => item.id !== doc.id)
+  mirrorGalleryLocalIfWithinBudget([savedEntry, ...localExisting])
+  return { entries: nextMetaEntries, writeResult, savedEntry }
 }
 
 export async function upsertProjectEntryInStorage(
   entry: SavedProjectEntry,
   existingEntries: readonly SavedProjectEntry[],
 ): Promise<SavedProjectEntry[]> {
+  const db = await openStudioDb()
+  if (db !== null) {
+    let entryToPersist = entry
+    if (entryToPersist.documentJson.length === 0) {
+      const stored = await idbGet<SavedProjectEntry>(db, STORE_PROJECTS, entry.id)
+      if (stored !== null && stored.documentJson.length > 0) {
+        entryToPersist = { ...entry, documentJson: stored.documentJson }
+      }
+    }
+    await idbPut(db, STORE_PROJECTS, entryToPersist)
+    const nextMetaEntries = sortByUpdatedDesc([
+      toGalleryMetadataEntry(entryToPersist),
+      ...existingEntries.filter((item) => item.id !== entry.id).map(toGalleryMetadataEntry),
+    ])
+    if (entryToPersist.documentJson.length > 0) {
+      const localExisting = loadGalleryEntries().filter((item) => item.id !== entry.id)
+      mirrorGalleryLocalIfWithinBudget([entryToPersist, ...localExisting])
+    }
+    return nextMetaEntries
+  }
   const nextEntries = sortByUpdatedDesc([
     entry,
     ...existingEntries.filter((item) => item.id !== entry.id),
   ])
-  const db = await openStudioDb()
-  if (db !== null) {
-    await idbPut(db, STORE_PROJECTS, entry)
-    mirrorGalleryLocalIfWithinBudget(nextEntries)
-  } else {
-    writeGalleryEntriesLocal(nextEntries)
-  }
+  writeGalleryEntriesLocal(nextEntries)
   return nextEntries
 }
 
@@ -319,22 +421,38 @@ export async function moveProjectToTrashStorage(
   currentGallery: readonly SavedProjectEntry[],
   currentTrash: readonly SavedProjectEntry[],
 ): Promise<{ readonly gallery: SavedProjectEntry[]; readonly trash: SavedProjectEntry[] }> {
-  const target = currentGallery.find((item) => item.id === id)
+  const db = await openStudioDb()
+  const listedTarget = currentGallery.find((item) => item.id === id)
+  let fullTarget = listedTarget
+  if (db !== null && (fullTarget === undefined || fullTarget.documentJson.length === 0)) {
+    const stored = await idbGet<SavedProjectEntry>(db, STORE_PROJECTS, id)
+    if (stored !== null) {
+      fullTarget = stored
+    }
+  }
   const nextGallery = currentGallery.filter((item) => item.id !== id)
+  const trashEntry = db !== null && fullTarget !== undefined ? toGalleryMetadataEntry(fullTarget) : fullTarget
   const nextTrash =
-    target !== undefined
-      ? sortByUpdatedDesc([target, ...currentTrash.filter((t) => t.id !== id)])
+    trashEntry !== undefined
+      ? sortByUpdatedDesc([trashEntry, ...currentTrash.filter((t) => t.id !== id)])
       : [...currentTrash]
 
-  const db = await openStudioDb()
   if (db !== null) {
     await idbDelete(db, STORE_PROJECTS, id)
-    if (target !== undefined) await idbPut(db, STORE_TRASH, target)
-    mirrorGalleryLocalIfWithinBudget(nextGallery)
+    if (fullTarget !== undefined) await idbPut(db, STORE_TRASH, fullTarget)
+    const localGallery = loadGalleryEntries().filter((item) => item.id !== id)
+    mirrorGalleryLocalIfWithinBudget(localGallery)
+    if (fullTarget !== undefined && fullTarget.documentJson.length > 0) {
+      const localTrash = sortByUpdatedDesc([
+        fullTarget,
+        ...loadTrashEntries().filter((t) => t.id !== id),
+      ])
+      writeTrashEntriesLocal(localTrash)
+    }
   } else {
     writeGalleryEntriesLocal(nextGallery)
+    writeTrashEntriesLocal(nextTrash)
   }
-  writeTrashEntriesLocal(nextTrash)
   return { gallery: nextGallery, trash: nextTrash }
 }
 
@@ -344,8 +462,15 @@ export async function restoreProjectFromTrashStorage(
   currentTrash: readonly SavedProjectEntry[],
   currentFolders: readonly GalleryFolder[] = [],
 ): Promise<{ readonly gallery: SavedProjectEntry[]; readonly trash: SavedProjectEntry[] }> {
-  const rawTarget = currentTrash.find((item) => item.id === id)
-  const target: SavedProjectEntry | undefined =
+  const db = await openStudioDb()
+  let rawTarget = currentTrash.find((item) => item.id === id)
+  if (db !== null && (rawTarget === undefined || rawTarget.documentJson.length === 0)) {
+    const stored = await idbGet<SavedProjectEntry>(db, STORE_TRASH, id)
+    if (stored !== null) {
+      rawTarget = stored
+    }
+  }
+  const fullTarget: SavedProjectEntry | undefined =
     rawTarget !== undefined
       ? {
           ...rawTarget,
@@ -353,20 +478,28 @@ export async function restoreProjectFromTrashStorage(
         }
       : undefined
   const nextTrash = currentTrash.filter((item) => item.id !== id)
+  const galleryEntry =
+    db !== null && fullTarget !== undefined ? toGalleryMetadataEntry(fullTarget) : fullTarget
   const nextGallery =
-    target !== undefined
-      ? sortByUpdatedDesc([target, ...currentGallery.filter((g) => g.id !== id)])
+    galleryEntry !== undefined
+      ? sortByUpdatedDesc([galleryEntry, ...currentGallery.filter((g) => g.id !== id)])
       : [...currentGallery]
 
-  const db = await openStudioDb()
   if (db !== null) {
     await idbDelete(db, STORE_TRASH, id)
-    if (target !== undefined) await idbPut(db, STORE_PROJECTS, target)
-    mirrorGalleryLocalIfWithinBudget(nextGallery)
+    if (fullTarget !== undefined) await idbPut(db, STORE_PROJECTS, fullTarget)
+    if (fullTarget !== undefined && fullTarget.documentJson.length > 0) {
+      const localGallery = sortByUpdatedDesc([
+        fullTarget,
+        ...loadGalleryEntries().filter((g) => g.id !== id),
+      ])
+      mirrorGalleryLocalIfWithinBudget(localGallery)
+    }
+    writeTrashEntriesLocal(loadTrashEntries().filter((item) => item.id !== id))
   } else {
     writeGalleryEntriesLocal(nextGallery)
+    writeTrashEntriesLocal(nextTrash)
   }
-  writeTrashEntriesLocal(nextTrash)
   return { gallery: nextGallery, trash: nextTrash }
 }
 
@@ -379,8 +512,10 @@ export async function permanentlyDeleteFromTrashStorage(
   if (db !== null) {
     await idbDelete(db, STORE_TRASH, id)
     await idbDelete(db, STORE_TIMELAPSE, id)
+    writeTrashEntriesLocal(loadTrashEntries().filter((item) => item.id !== id))
+  } else {
+    writeTrashEntriesLocal(nextTrash)
   }
-  writeTrashEntriesLocal(nextTrash)
   return nextTrash
 }
 
@@ -388,7 +523,7 @@ export async function emptyTrashStorage(): Promise<SavedProjectEntry[]> {
   const trashIds = loadTrashEntries().map((item) => item.id)
   const db = await openStudioDb()
   if (db !== null) {
-    const idbTrash = await idbGetAll<SavedProjectEntry>(db, STORE_TRASH)
+    const idbTrash = await idbGetAllMetadata(db, STORE_TRASH)
     const allTrashIds = new Set([...trashIds, ...idbTrash.map((item) => item.id)])
     for (const id of allTrashIds) {
       await idbDelete(db, STORE_TIMELAPSE, id)
@@ -406,26 +541,37 @@ export async function renameProjectInStorage(
 ): Promise<SavedProjectEntry[]> {
   const trimmed = nextTitle.trim()
   if (!trimmed) return [...currentGallery]
+  const db = await openStudioDb()
+  let fullStored: SavedProjectEntry | null = null
+  if (db !== null) {
+    fullStored = await idbGet<SavedProjectEntry>(db, STORE_PROJECTS, id)
+  }
   let updatedTarget: SavedProjectEntry | null = null
   const next = currentGallery.map((item) => {
     if (item.id !== id) return item
-    const parsed = deserializeDocument(item.documentJson)
+    const sourceJson =
+      item.documentJson.length > 0 ? item.documentJson : (fullStored?.documentJson ?? '')
+    const parsed = sourceJson.length > 0 ? deserializeDocument(sourceJson) : null
     const updatedDocJson = parsed
       ? serializeDocument({ ...parsed, meta: { ...parsed.meta, title: trimmed } })
-      : item.documentJson
+      : sourceJson
     updatedTarget = {
       ...item,
       title: trimmed,
       updatedAt: new Date().toISOString(),
       documentJson: updatedDocJson,
     }
-    return updatedTarget
+    return db !== null ? toGalleryMetadataEntry(updatedTarget) : updatedTarget
   })
-  const db = await openStudioDb()
   const sorted = sortByUpdatedDesc(next)
   if (db !== null && updatedTarget !== null) {
     await idbPut(db, STORE_PROJECTS, updatedTarget)
-    mirrorGalleryLocalIfWithinBudget(sorted)
+    const localExisting = loadGalleryEntries()
+    if (localExisting.some((entry) => entry.id === id)) {
+      mirrorGalleryLocalIfWithinBudget(
+        sortByUpdatedDesc(localExisting.map((entry) => (entry.id === id ? updatedTarget! : entry))),
+      )
+    }
   } else if (db === null) {
     writeGalleryEntriesLocal(sorted)
   }
@@ -438,31 +584,39 @@ export async function duplicateProjectInStorage(
 ): Promise<SavedProjectEntry[]> {
   const src = currentGallery.find((item) => item.id === id)
   if (!src) return [...currentGallery]
-  const copyId = `${src.id}-copy-${Date.now().toString(36)}`
+  const db = await openStudioDb()
+  const fullSrc =
+    src.documentJson.length > 0
+      ? src
+      : db !== null
+        ? ((await idbGet<SavedProjectEntry>(db, STORE_PROJECTS, id)) ?? src)
+        : src
+  const copyId = `${fullSrc.id}-copy-${Date.now().toString(36)}`
   const now = new Date().toISOString()
-  const parsed = deserializeDocument(src.documentJson)
-  const nextTitle = `${src.title} Copy`
+  const parsed = fullSrc.documentJson.length > 0 ? deserializeDocument(fullSrc.documentJson) : null
+  const nextTitle = `${fullSrc.title} Copy`
   const nextDocJson = parsed
     ? serializeDocument({
         ...parsed,
         id: copyId,
         meta: { ...parsed.meta, title: nextTitle, createdAt: now, updatedAt: now },
       })
-    : src.documentJson
+    : fullSrc.documentJson
   const duplicated: SavedProjectEntry = {
-    ...src,
+    ...fullSrc,
     id: copyId,
     title: nextTitle,
-    folderId: src.folderId ?? null,
+    folderId: fullSrc.folderId ?? null,
     createdAt: now,
     updatedAt: now,
     documentJson: nextDocJson,
   }
-  const db = await openStudioDb()
-  const sorted = sortByUpdatedDesc([duplicated, ...currentGallery])
+  const listedDuplicated = db !== null ? toGalleryMetadataEntry(duplicated) : duplicated
+  const sorted = sortByUpdatedDesc([listedDuplicated, ...currentGallery])
   if (db !== null) {
     await idbPut(db, STORE_PROJECTS, duplicated)
-    mirrorGalleryLocalIfWithinBudget(sorted)
+    const localExisting = loadGalleryEntries()
+    mirrorGalleryLocalIfWithinBudget(sortByUpdatedDesc([duplicated, ...localExisting]))
   } else {
     writeGalleryEntriesLocal(sorted)
   }
@@ -506,12 +660,26 @@ export async function deleteGalleryFolderStorage(
   await persistFoldersMeta(db, res.folders)
   if (db !== null) {
     for (const proj of res.updatedProjects) {
-      await idbPut(db, STORE_PROJECTS, proj)
+      let fullProj = proj
+      if (fullProj.documentJson.length === 0) {
+        const stored = await idbGet<SavedProjectEntry>(db, STORE_PROJECTS, proj.id)
+        if (stored !== null && stored.documentJson.length > 0) {
+          fullProj = { ...proj, documentJson: stored.documentJson }
+        }
+      }
+      await idbPut(db, STORE_PROJECTS, fullProj)
     }
   }
-  const sortedGallery = sortByUpdatedDesc(res.projects)
+  const sortedGallery = sortByUpdatedDesc(
+    db !== null ? res.projects.map(toGalleryMetadataEntry) : res.projects,
+  )
   if (db !== null) {
-    mirrorGalleryLocalIfWithinBudget(sortedGallery)
+    const updatedMap = new Map(res.updatedProjects.map((p) => [p.id, p]))
+    const localSynced = loadGalleryEntries().map((entry) => {
+      const updated = updatedMap.get(entry.id)
+      return updated !== undefined ? { ...entry, folderId: updated.folderId } : entry
+    })
+    mirrorGalleryLocalIfWithinBudget(localSynced)
   } else {
     writeGalleryEntriesLocal(sortedGallery)
   }
@@ -531,14 +699,25 @@ export async function moveProjectToFolderStorage(
   const res = moveProjectToFolderInList(currentGallery, currentFolders, projectId, targetFolderId)
   if (res.moved === null) return { gallery: [...currentGallery], moved: null }
   const db = await openStudioDb()
-  const sortedGallery = sortByUpdatedDesc(res.projects)
+  let fullMoved = res.moved
   if (db !== null) {
-    await idbPut(db, STORE_PROJECTS, res.moved)
-    mirrorGalleryLocalIfWithinBudget(sortedGallery)
-  } else {
-    writeGalleryEntriesLocal(sortedGallery)
+    if (fullMoved.documentJson.length === 0) {
+      const stored = await idbGet<SavedProjectEntry>(db, STORE_PROJECTS, projectId)
+      if (stored !== null && stored.documentJson.length > 0) {
+        fullMoved = { ...res.moved, documentJson: stored.documentJson }
+      }
+    }
+    await idbPut(db, STORE_PROJECTS, fullMoved)
+    const sortedGallery = sortByUpdatedDesc(res.projects.map(toGalleryMetadataEntry))
+    const localSynced = loadGalleryEntries().map((entry) =>
+      entry.id === projectId ? { ...entry, folderId: fullMoved.folderId } : entry,
+    )
+    mirrorGalleryLocalIfWithinBudget(localSynced)
+    return { gallery: sortedGallery, moved: fullMoved }
   }
-  return { gallery: sortedGallery, moved: res.moved }
+  const sortedGallery = sortByUpdatedDesc(res.projects)
+  writeGalleryEntriesLocal(sortedGallery)
+  return { gallery: sortedGallery, moved: fullMoved }
 }
 
 export async function moveGalleryFolderStorage(

@@ -178,6 +178,31 @@ function celLayersUnder(doc: ProjectDocument, layerId: Id): number {
   return self + layer.children.reduce((sum, childId) => sum + celLayersUnder(doc, childId), 0)
 }
 
+export interface PendingLinkCelConfirm {
+  readonly celId: Id
+  readonly sourceCelId: Id
+  readonly layerName: string
+  readonly frameName: string
+  readonly sourceFrameName: string
+}
+
+export function celHasNonEmptyPixels(cel: Cel): boolean {
+  if (cel.offCanvasPixels !== undefined && cel.offCanvasPixels.length > 0) {
+    return true
+  }
+  const data = cel.buffer.data
+  if (cel.buffer.kind === 'rgba8') {
+    for (let i = 3; i < data.length; i += 4) {
+      if (data.byteAt(i) !== 0) return true
+    }
+    return false
+  }
+  for (let i = 0; i < data.length; i += 1) {
+    if (data.byteAt(i) !== 0) return true
+  }
+  return false
+}
+
 export function useLayerController({
   historyRef,
   width,
@@ -198,6 +223,9 @@ export function useLayerController({
   setStatus,
 }: UseLayerControllerParams) {
   const [layerClipboard, setLayerClipboard] = useState<LayerClipboardEntry[]>([])
+  const [pendingLinkCelConfirm, setPendingLinkCelConfirm] = useState<PendingLinkCelConfirm | null>(
+    null,
+  )
   const pendingRefImportLayerIdRef = useRef<Id | null>(null)
 
   function addEditorLayer(kind: LayerKind = 'raster'): void {
@@ -725,6 +753,19 @@ export function useLayerController({
     if (neighborFrame === undefined) return
     const sourceCel = findCel(doc, current.activeLayerId, neighborFrame.id)
     if (sourceCel === null || sourceCel.id === cel.id) return
+    if (celHasNonEmptyPixels(cel)) {
+      const currentFrame = doc.frames[idx]
+      const layerName =
+        doc.layers[current.activeLayerId]?.name ?? translateActive('msg.layerPrefix.layer')
+      setPendingLinkCelConfirm({
+        celId: cel.id,
+        sourceCelId: sourceCel.id,
+        layerName,
+        frameName: currentFrame?.name ?? '',
+        sourceFrameName: neighborFrame.name,
+      })
+      return
+    }
     commitDocument(
       {
         ...current,
@@ -732,6 +773,28 @@ export function useLayerController({
       },
       translateActive('msg.linkedCelToFrame', { frame: neighborFrame.name }),
     )
+  }
+
+  function confirmLinkActiveCel(): void {
+    const pending = pendingLinkCelConfirm
+    setPendingLinkCelConfirm(null)
+    if (pending === null) return
+    const current = historyRef.current.present
+    const doc = current.document
+    const cel = doc.cels[pending.celId]
+    const sourceCel = doc.cels[pending.sourceCelId]
+    if (cel === undefined || sourceCel === undefined || cel.id === sourceCel.id) return
+    commitDocument(
+      {
+        ...current,
+        document: linkCel(doc, cel.id, { sourceCelId: sourceCel.id, confirmReplace: true }),
+      },
+      translateActive('msg.linkedCelToFrame', { frame: pending.sourceFrameName }),
+    )
+  }
+
+  function cancelLinkActiveCel(): void {
+    setPendingLinkCelConfirm(null)
   }
 
   function toggleAllVisibility(): void {
@@ -984,6 +1047,9 @@ export function useLayerController({
     handleCutLayers,
     handlePasteLayers,
     handleToggleLinkActiveCel,
+    pendingLinkCelConfirm,
+    confirmLinkActiveCel,
+    cancelLinkActiveCel,
     toggleAllVisibility,
     toggleAllLocked,
     toggleLayerLinkOnDuplicate,

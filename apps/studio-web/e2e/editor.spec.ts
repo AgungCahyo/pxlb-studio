@@ -2832,9 +2832,9 @@ test.describe('expectation interface shell', () => {
     await page.getByTestId('settings-auto-backup').check()
     await page.getByTestId('settings-backup-interval').selectOption('1')
     await page.getByTestId('settings-backup-count').selectOption('2')
-    await page.getByTestId('settings-backup-destination').selectOption('icloud')
-    await expect(page.getByTestId('settings-backup-icloud-note')).toBeVisible()
-    await page.getByTestId('settings-backup-destination').selectOption('device')
+    await expect(page.getByTestId('settings-backup-destination')).toHaveValue('device')
+    await expect(page.getByTestId('settings-backup-destination').locator('option[value="icloud"]')).toHaveCount(0)
+    await expect(page.getByTestId('settings-backup-icloud-note')).toHaveCount(0)
     await page.getByRole('button', { name: 'Close settings' }).click()
 
     const paint = async (hex: string, x: number, y: number) => {

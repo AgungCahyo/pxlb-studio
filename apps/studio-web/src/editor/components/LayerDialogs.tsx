@@ -1107,6 +1107,74 @@ export function LayerPropertiesModal({
   )
 }
 
+interface LinkCelConfirmModalProps {
+  readonly open: boolean
+  readonly layerName: string
+  readonly frameName: string
+  readonly sourceFrameName: string
+  readonly onConfirm: () => void
+  readonly onCancel: () => void
+}
+
+export function LinkCelConfirmModal({
+  open,
+  layerName,
+  frameName,
+  sourceFrameName,
+  onConfirm,
+  onCancel,
+}: LinkCelConfirmModalProps) {
+  const t = useStudioText()
+  if (!open) return null
+
+  return (
+    <StudioModal
+      open={open}
+      onClose={onCancel}
+      backdropClassName="modal-backdrop"
+      backdropTestId="link-cel-confirm-modal"
+      role="alertdialog"
+      ariaLabel={t('celLinkConfirm.aria')}
+    >
+      <div
+        className="modal-dialog bevel-panel"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <header className="dock-head">
+          <span>{t('celLinkConfirm.title')}</span>
+        </header>
+        <div className="layer-confirm-body">
+          <p>
+            {t('celLinkConfirm.body', {
+              layer: layerName,
+              frame: frameName,
+              sourceFrame: sourceFrameName,
+            })}
+          </p>
+          <div className="layer-confirm-actions">
+            <button
+              type="button"
+              className="button"
+              data-testid="cancel-link-cel"
+              onClick={onCancel}
+            >
+              {t('celLinkConfirm.cancel')}
+            </button>
+            <button
+              type="button"
+              className="button button-danger danger-btn"
+              data-testid="confirm-link-cel"
+              onClick={onConfirm}
+            >
+              {t('celLinkConfirm.confirm')}
+            </button>
+          </div>
+        </div>
+      </div>
+    </StudioModal>
+  )
+}
+
 interface DeleteLayersConfirmModalProps {
   readonly open: boolean
   readonly count: number

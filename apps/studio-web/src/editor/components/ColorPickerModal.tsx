@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { Icon } from '../icons'
 import { useStudioText } from '../localeContext'
 import { clampPanelOffset, rememberPanelPosition, resolvePanelPosition } from './placeFloatingPanel'
-import { getStudioPortalTarget } from './StudioModal'
+import { getStudioPortalTarget, handleModalFocusTrapKeyDown } from './StudioModal'
 import { handleTablistKeyDown } from './tablistKeyboard'
 import { NumericInput } from '../input/NumericInput'
 import { setColorDragData } from '../colorDrag'
@@ -39,6 +39,7 @@ interface ColorPickerModalProps {
   readonly color: string
   readonly activeAlpha?: number
   readonly supportsAlpha?: boolean
+  readonly colorMode?: 'indexed8' | 'rgba8'
   readonly previousColor: string
   readonly recentColors: readonly string[]
   readonly paletteColors: readonly string[]
@@ -89,6 +90,7 @@ export function ColorPickerModal({
   color,
   activeAlpha = 255,
   supportsAlpha = false,
+  colorMode,
   previousColor,
   recentColors,
   paletteColors,
@@ -163,6 +165,10 @@ export function ColorPickerModal({
     // would pull the caret out of the hex field and the nested controls.
     panelRef.current?.focus({ preventScroll: true })
     function onKey(event: KeyboardEvent): void {
+      if (event.key === 'Tab') {
+        handleModalFocusTrapKeyDown(event, panelRef.current)
+        return
+      }
       if (event.key !== 'Escape') return
       event.preventDefault()
       event.stopPropagation()
@@ -826,7 +832,7 @@ export function ColorPickerModal({
         </div>
       ) : null}
 
-      {!compact && paletteColors.length > 0 ? (() => {
+      {!compact && (paletteColors.length > 0 || colorMode === 'indexed8') ? (() => {
         const deduped: string[] = []
         const seen = new Set<string>()
         for (const candidate of paletteColors) {
@@ -834,34 +840,54 @@ export function ColorPickerModal({
           if (seen.has(norm)) continue
           seen.add(norm)
           deduped.push(candidate)
-          if (deduped.length >= 24) break
         }
+        const activeLower = color.toLowerCase()
+        const exactPaletteIdx = paletteColors.findIndex((c) => c.toLowerCase() === activeLower)
         return (
           <div className="recent-colors">
-            <span className="recent-label">{t('palettePanel.title')}</span>
-            <div className="recent-strip">
-              {deduped.map((swatch) => (
-                <button
-                  key={swatch}
-                  type="button"
-                  draggable
-                  className={`recent-chip color-drag-source ${swatch.toLowerCase() === color.toLowerCase() ? 'active' : ''}`}
-                  style={{ backgroundColor: swatch }}
-                  aria-label={t('colorPicker.extra.recentAria', { hex: swatch })}
-                  onDragStart={(event) => {
-                    colorDragged.current = true
-                    setColorDragData(event, swatch)
-                  }}
-                  onClick={() => {
-                    if (colorDragged.current) {
-                      colorDragged.current = false
-                      return
-                    }
-                    onChange(swatch)
-                  }}
-                />
-              ))}
+            <div className="picker-palette-head">
+              <span className="recent-label">{t('palettePanel.title')}</span>
+              {colorMode === 'indexed8' ? (
+                <span
+                  className={`picker-indexed-badge ${exactPaletteIdx >= 0 ? 'matched' : 'quantized'}`}
+                  data-testid="color-picker-indexed-indicator"
+                  title={
+                    exactPaletteIdx >= 0
+                      ? `Indexed 8-bit · Palette #${exactPaletteIdx + 1}`
+                      : 'Indexed 8-bit · Off-palette colors snap to nearest palette slot when painting'
+                  }
+                >
+                  {exactPaletteIdx >= 0
+                    ? `Indexed ${deduped.length}/256 · #${exactPaletteIdx + 1}`
+                    : `Indexed ${deduped.length}/256 · Auto-snap`}
+                </span>
+              ) : null}
             </div>
+            {deduped.length > 0 ? (
+              <div className="recent-strip palette-strip-scrollable">
+                {deduped.map((swatch) => (
+                  <button
+                    key={swatch}
+                    type="button"
+                    draggable
+                    className={`recent-chip color-drag-source ${swatch.toLowerCase() === activeLower ? 'active' : ''}`}
+                    style={{ backgroundColor: swatch }}
+                    aria-label={t('colorPicker.extra.recentAria', { hex: swatch })}
+                    onDragStart={(event) => {
+                      colorDragged.current = true
+                      setColorDragData(event, swatch)
+                    }}
+                    onClick={() => {
+                      if (colorDragged.current) {
+                        colorDragged.current = false
+                        return
+                      }
+                      onChange(swatch)
+                    }}
+                  />
+                ))}
+              </div>
+            ) : null}
           </div>
         )
       })() : null}

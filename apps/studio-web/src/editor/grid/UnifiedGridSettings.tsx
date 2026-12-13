@@ -32,6 +32,8 @@ export interface UnifiedGridSettingsProps {
   readonly onTogglePixelGrid?: ((val: boolean) => void) | undefined
   readonly pixelSnap?: boolean | undefined
   readonly onTogglePixelSnap?: ((val: boolean) => void) | undefined
+  readonly freehandSnap?: boolean | undefined
+  readonly onToggleFreehandSnap?: ((val: boolean) => void) | undefined
   readonly gridThreshold?: number | undefined
   readonly onChangeGridThreshold?: ((val: number) => void) | undefined
   readonly perspectiveGuides?: PerspectiveGuideOptions | undefined
@@ -79,6 +81,8 @@ export function UnifiedGridSettings({
   onTogglePixelGrid,
   pixelSnap,
   onTogglePixelSnap,
+  freehandSnap,
+  onToggleFreehandSnap,
   gridThreshold,
   onChangeGridThreshold,
   perspectiveGuides,
@@ -173,6 +177,18 @@ export function UnifiedGridSettings({
             <span>{t('grid.snapToGrid')}</span>
           </label>
         </div>
+
+        {freehandSnap !== undefined && onToggleFreehandSnap !== undefined ? (
+          <label className="check-row">
+            <input
+              type="checkbox"
+              data-testid="grid-freehand-snap-toggle"
+              checked={freehandSnap}
+              onChange={(e) => onToggleFreehandSnap(e.target.checked)}
+            />
+            <span>{t('grid.freehandSnap')}</span>
+          </label>
+        ) : null}
 
         <label className="select-row">
           <span>{t('grid.type')}</span>

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { DisclosureGroup } from './inspector/InspectorPrimitives'
 import { StudioColorField } from './StudioColorField'
-import { getStudioPortalTarget } from './StudioModal'
+import { getStudioPortalTarget, handleModalFocusTrapKeyDown } from './StudioModal'
 import { handleTablistKeyDown } from './tablistKeyboard'
 import { NumericInput } from '../input/NumericInput'
 import {
@@ -205,6 +205,7 @@ export interface WorkspacePreferences {
   readonly showHistoryButtons: boolean
   readonly showPixelGrid: boolean
   readonly pixelSnap?: boolean
+  readonly freehandSnap?: boolean
   readonly gridThreshold: number
   readonly tiledMode: boolean
   readonly pixelPerfect: boolean
@@ -420,8 +421,12 @@ export function SettingsModal({
       container.focus({ preventScroll: true })
     }
     const handleKeyDown = (event: KeyboardEvent): void => {
-      if (event.defaultPrevented || event.key !== 'Escape') return
       if (capturingActionId !== null) return
+      if (event.key === 'Tab') {
+        handleModalFocusTrapKeyDown(event, dialogRef.current)
+        return
+      }
+      if (event.defaultPrevented || event.key !== 'Escape') return
       event.preventDefault()
       event.stopPropagation()
       onCloseRef.current()
@@ -3112,20 +3117,12 @@ export function SettingsModal({
             <select
               data-testid="settings-backup-destination"
               aria-label={t('settings.backup.storage')}
-              value={prefs.backupDestination ?? 'device'}
-              onChange={(e) =>
-                onUpdatePrefs({ backupDestination: e.target.value as BackupDestination })
-              }
+              value="device"
+              onChange={() => onUpdatePrefs({ backupDestination: 'device' })}
             >
               <option value="device">{t('settings.backup.device')}</option>
-              <option value="icloud">{t('settings.backup.icloud')}</option>
             </select>
           </label>
-          {prefs.backupDestination === 'icloud' ? (
-            <p className="panel-note" data-testid="settings-backup-icloud-note">
-              {t('settings.backup.icloudNote')}
-            </p>
-          ) : null}
         </div>
       ) : null}
     </section>

@@ -22,7 +22,6 @@ import { applyDocumentEffectStack, hasActiveDocumentEffects } from '../effects/a
 import {
   animatedContainerExtension,
   animatedContainerMime,
-  encodeAnimatedApng,
   encodeAnimatedMov,
   finalizeAnimatedFrames,
 } from '../animatedContainers'
@@ -33,7 +32,6 @@ import {
   computeTrimBounds,
   cropRgba,
   downloadBlob,
-  encodeAnimatedGifBlob,
   encodeImageByFormat,
   encodeIndexedPngBlob,
   encodePng,
@@ -42,6 +40,7 @@ import {
   pngFilename,
   scaleRgbaNearest,
 } from '../export'
+import { encodeApngAsync, encodeGifAsync } from '../workers/encodeClient'
 import { quantizeRgbaIntoCel } from '../imageDrop'
 import { deserializeDocument, serializeDocument } from '../persistence'
 import {
@@ -51,7 +50,7 @@ import {
 } from '../projectExport'
 import { decodeTimelapse, encodeTimelapse, timelapseStatus, type TimelapseFrame } from '../pxtl'
 import { flushTimelapseQueue, loadTimelapseRecord } from '../timelapseStorage'
-import { encodeTimelapseVideo } from '../timelapseVideo'
+import { encodeTimelapseVideoAsync } from '../timelapseVideo'
 import { translateActive } from '../locale'
 import { isThreeDEnabled } from '../config/featureFlags'
 import { normalizeProject3DSettings } from '../three/settings'
@@ -269,7 +268,7 @@ export function useExportImportController({
     }
   }
 
-  function handleExportGif(opts: GifExportOptions): void {
+  async function handleExportGif(opts: GifExportOptions): Promise<void> {
     try {
       const startIdx = Math.max(0, opts.fromFrame - 1)
       const endIdx = Math.max(
@@ -306,7 +305,7 @@ export function useExportImportController({
       const format = opts.format
       const label = format === 'apng' ? 'APNG' : format === 'mov' ? 'MOV' : 'GIF'
       if (format === 'apng') {
-        const bytes = encodeAnimatedApng(finalized.frames, finalized.width, finalized.height, 1)
+        const bytes = await encodeApngAsync(finalized.frames, finalized.width, finalized.height, 1)
         downloadBlob(
           new Blob([new Uint8Array(bytes)], { type: animatedContainerMime(format) }),
           exportFilename(documentModel.meta.title, animatedContainerExtension(format)),
@@ -318,8 +317,11 @@ export function useExportImportController({
           exportFilename(documentModel.meta.title, animatedContainerExtension(format)),
         )
       } else {
-        const blob = encodeAnimatedGifBlob(finalized.frames, finalized.width, finalized.height, 1)
-        downloadBlob(blob, exportFilename(documentModel.meta.title, 'gif'))
+        const bytes = await encodeGifAsync(finalized.frames, finalized.width, finalized.height, 1)
+        downloadBlob(
+          new Blob([new Uint8Array(bytes)], { type: 'image/gif' }),
+          exportFilename(documentModel.meta.title, 'gif'),
+        )
       }
       notify(
         translateActive('msg.exportedAnimCommit', {
@@ -473,7 +475,7 @@ export function useExportImportController({
           },
         ]
       }
-      const encoded = encodeTimelapseVideo(
+      const encoded = await encodeTimelapseVideoAsync(
         sourceFrames,
         opts,
         opts.watermark ? applyWatermarkRgba : undefined,

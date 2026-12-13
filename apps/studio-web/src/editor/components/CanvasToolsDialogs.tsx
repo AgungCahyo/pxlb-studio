@@ -260,16 +260,25 @@ export interface GuideLinesGridsDialogProps {
   readonly gridConfig?: GridConfig | undefined
   readonly showPixelGrid?: boolean | undefined
   readonly pixelSnap?: boolean | undefined
+  readonly freehandSnap?: boolean | undefined
   readonly gridThreshold?: number | undefined
   readonly perspectiveGuides: PerspectiveGuideOptions
   readonly onToggleSnapToGuides: (val: boolean) => void
   readonly onAddGuide: (orientation: 'horizontal' | 'vertical', position: number) => void
+  readonly onUpdateGuide?: ((id: Id, position: number) => void) | undefined
   readonly onRemoveGuide: (id: Id) => void
+  readonly onReplaceGuides?:
+    | ((
+        guides: readonly { readonly orientation: 'horizontal' | 'vertical'; readonly position: number }[],
+        label?: string,
+      ) => void)
+    | undefined
   readonly onUpdateCustomGrid: (next: CustomGridOptions) => void
   readonly onUpdateIsometricGrid: (next: IsometricGridOptions) => void
   readonly onUpdateGridConfig?: ((next: GridConfig) => void) | undefined
   readonly onTogglePixelGrid?: ((val: boolean) => void) | undefined
   readonly onTogglePixelSnap?: ((val: boolean) => void) | undefined
+  readonly onToggleFreehandSnap?: ((val: boolean) => void) | undefined
   readonly onChangeGridThreshold?: ((val: number) => void) | undefined
   readonly onUpdatePerspectiveGuides: (next: PerspectiveGuideOptions) => void
   readonly onEditPerspectiveGuides?: (() => void) | undefined
@@ -287,16 +296,20 @@ export function GuideLinesGridsDialog({
   gridConfig,
   showPixelGrid,
   pixelSnap,
+  freehandSnap,
   gridThreshold,
   perspectiveGuides,
   onToggleSnapToGuides,
   onAddGuide,
+  onUpdateGuide,
   onRemoveGuide,
+  onReplaceGuides,
   onUpdateCustomGrid,
   onUpdateIsometricGrid,
   onUpdateGridConfig,
   onTogglePixelGrid,
   onTogglePixelSnap,
+  onToggleFreehandSnap,
   onChangeGridThreshold,
   onUpdatePerspectiveGuides,
   onEditPerspectiveGuides,
@@ -354,6 +367,17 @@ export function GuideLinesGridsDialog({
             />
             <span>{t('guides.snap')}</span>
           </label>
+          {freehandSnap !== undefined && onToggleFreehandSnap !== undefined ? (
+            <label className="check-row">
+              <input
+                type="checkbox"
+                data-testid="guides-freehand-snap-toggle"
+                checked={freehandSnap}
+                onChange={(e) => onToggleFreehandSnap(e.target.checked)}
+              />
+              <span>{t('grid.freehandSnap')}</span>
+            </label>
+          ) : null}
           <div className="select-row">
             <span>{t('guides.addAt')}</span>
             <div className="color-chip-row guides-add-row">
@@ -372,22 +396,102 @@ export function GuideLinesGridsDialog({
               </button>
             </div>
           </div>
+          {onReplaceGuides ? (
+            <div className="select-row guides-presets-row">
+              <span>{t('guides.presets')}</span>
+              <div className="guides-presets-actions">
+                <button
+                  type="button"
+                  className="mini-button"
+                  data-testid="guide-preset-center"
+                  onClick={() =>
+                    onReplaceGuides(
+                      [
+                        { orientation: 'vertical', position: Math.round(docWidth / 2) },
+                        { orientation: 'horizontal', position: Math.round(docHeight / 2) },
+                      ],
+                      t('guides.preset.center'),
+                    )
+                  }
+                >
+                  {t('guides.preset.center')}
+                </button>
+                <button
+                  type="button"
+                  className="mini-button"
+                  data-testid="guide-preset-thirds"
+                  onClick={() =>
+                    onReplaceGuides(
+                      [
+                        { orientation: 'vertical', position: Math.round(docWidth / 3) },
+                        { orientation: 'vertical', position: Math.round((docWidth * 2) / 3) },
+                        { orientation: 'horizontal', position: Math.round(docHeight / 3) },
+                        { orientation: 'horizontal', position: Math.round((docHeight * 2) / 3) },
+                      ],
+                      t('guides.preset.thirds'),
+                    )
+                  }
+                >
+                  {t('guides.preset.thirds')}
+                </button>
+                <button
+                  type="button"
+                  className="mini-button"
+                  data-testid="guide-preset-clear"
+                  disabled={guides.length === 0}
+                  onClick={() => onReplaceGuides([], t('guides.preset.clearAll'))}
+                >
+                  {t('guides.preset.clearAll')}
+                </button>
+              </div>
+            </div>
+          ) : null}
           <div className="guides-list">
             {guides.length === 0 ? (
               <p className="panel-note">{t('guides.noneLines')}</p>
             ) : (
-              guides.map((g) => (
-                <div key={g.id} className="guide-row">
-                  <span className="tabular">
-                    {g.orientation === 'vertical'
-                      ? t('canvasTools.extra.guideVert', { pos: g.position })
-                      : t('canvasTools.extra.guideHoriz', { pos: g.position })}
-                  </span>
-                  <button type="button" className="mini-button" title={t('common.delete')} aria-label={t('common.delete')} onClick={() => onRemoveGuide(g.id)}>
-                    <Icon name="trash" />
-                  </button>
-                </div>
-              ))
+              guides.map((g, idx) => {
+                const axisLabel =
+                  g.orientation === 'vertical'
+                    ? t('guides.orient.vertical')
+                    : t('guides.orient.horizontal')
+                const limit = g.orientation === 'vertical' ? docWidth : docHeight
+                return (
+                  <div key={g.id} className="guide-row" data-testid={`guide-row-${idx}`}>
+                    <span className="guide-row-axis">{axisLabel}</span>
+                    {onUpdateGuide ? (
+                      <div className="guide-row-edit">
+                        <NumericInput
+                          min={0}
+                          max={limit}
+                          value={g.position}
+                          className="guide-pos-input"
+                          data-testid={`guide-pos-input-${idx}`}
+                          aria-label={t('guides.editPosAria', { axis: axisLabel })}
+                          onCommit={(pos) => onUpdateGuide(g.id, pos)}
+                        />
+                        <span className="guide-row-unit">px</span>
+                      </div>
+                    ) : (
+                      <span className="tabular">
+                        {g.orientation === 'vertical'
+                          ? t('canvasTools.extra.guideVert', { pos: g.position })
+                          : t('canvasTools.extra.guideHoriz', { pos: g.position })}
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      className="mini-button"
+                      data-testid={`guide-delete-${idx}`}
+                      title={t('common.delete')}
+                      aria-label={t('common.delete')}
+                      onClick={() => onRemoveGuide(g.id)}
+                    >
+                      <Icon name="trash" />
+                    </button>
+                  </div>
+                )
+              })
             )}
           </div>
         </div>
@@ -411,6 +515,8 @@ export function GuideLinesGridsDialog({
           onTogglePixelGrid={onTogglePixelGrid}
           pixelSnap={pixelSnap}
           onTogglePixelSnap={onTogglePixelSnap}
+          freehandSnap={freehandSnap}
+          onToggleFreehandSnap={onToggleFreehandSnap}
           gridThreshold={gridThreshold}
           onChangeGridThreshold={onChangeGridThreshold}
           perspectiveGuides={perspectiveGuides}

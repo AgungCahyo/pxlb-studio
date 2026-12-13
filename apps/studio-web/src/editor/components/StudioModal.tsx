@@ -10,6 +10,58 @@ export function getStudioPortalTarget(): HTMLElement {
   return (document.querySelector('.studio') as HTMLElement | null) ?? document.body
 }
 
+const FOCUSABLE_SELECTOR = [
+  'a[href]',
+  'button:not(:disabled)',
+  'input:not([type="hidden"]):not(:disabled)',
+  'select:not(:disabled)',
+  'textarea:not(:disabled)',
+  '[tabindex]:not([tabindex="-1"])',
+].join(', ')
+
+function isElementVisibleForFocus(el: HTMLElement, root: HTMLElement): boolean {
+  if (el.hasAttribute('disabled') || el.closest('[hidden], [inert]')) return false
+  let cur: HTMLElement | null = el
+  while (cur !== null && cur !== root) {
+    if (cur.getAttribute('aria-hidden') === 'true') return false
+    if (typeof getComputedStyle === 'function') {
+      const style = getComputedStyle(cur)
+      if (style.display === 'none' || style.visibility === 'hidden') return false
+    }
+    cur = cur.parentElement
+  }
+  return true
+}
+
+export function getFocusableElements(container: HTMLElement): HTMLElement[] {
+  const candidates = Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))
+  return candidates.filter((el) => isElementVisibleForFocus(el, container))
+}
+
+export function handleModalFocusTrapKeyDown(
+  event: KeyboardEvent,
+  container: HTMLElement | null,
+): boolean {
+  if (event.key !== 'Tab' || container === null) return false
+  const focusables = getFocusableElements(container)
+  event.preventDefault()
+  event.stopPropagation()
+  if (focusables.length === 0) {
+    container.focus({ preventScroll: true })
+    return true
+  }
+  const active = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  const currentIdx = active !== null ? focusables.indexOf(active) : -1
+  if (event.shiftKey) {
+    const prevIdx = currentIdx <= 0 ? focusables.length - 1 : currentIdx - 1
+    focusables[prevIdx]!.focus({ preventScroll: true })
+  } else {
+    const nextIdx = currentIdx === -1 || currentIdx >= focusables.length - 1 ? 0 : currentIdx + 1
+    focusables[nextIdx]!.focus({ preventScroll: true })
+  }
+  return true
+}
+
 export interface StudioModalProps {
   readonly open: boolean
   readonly onClose?: (() => void) | undefined
@@ -55,9 +107,8 @@ export function StudioModal({
     if (container && !container.contains(document.activeElement)) {
       const autofocus =
         container.querySelector<HTMLElement>('[data-autofocus]') ??
-        container.querySelector<HTMLElement>(
-          'button:not(:disabled), input:not([type="hidden"]):not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])',
-        )
+        getFocusableElements(container)[0] ??
+        null
       if (autofocus) {
         autofocus.focus({ preventScroll: true })
       } else {
@@ -66,8 +117,12 @@ export function StudioModal({
     }
 
     const handleKeyDown = (event: KeyboardEvent): void => {
-      if (!dismissOnEscape || event.defaultPrevented || event.key !== 'Escape') return
       if (modalStack[modalStack.length - 1] !== modalId) return
+      if (event.key === 'Tab') {
+        handleModalFocusTrapKeyDown(event, backdropRef.current)
+        return
+      }
+      if (!dismissOnEscape || event.defaultPrevented || event.key !== 'Escape') return
       if (!onCloseRef.current) return
       event.preventDefault()
       event.stopPropagation()

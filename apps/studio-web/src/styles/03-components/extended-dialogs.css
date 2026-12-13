@@ -540,12 +540,48 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  padding: 3px 6px;
+  gap: 8px;
+  padding: 4px 8px;
   background: var(--viewport-bg);
   border: 1px solid var(--border);
   border-radius: 3px;
   font-size: 11px;
+}
+
+.guide-row-axis {
+  font-weight: 700;
+  color: var(--accent);
+  min-width: 18px;
+}
+
+.guide-row-edit {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+}
+
+.guide-row-edit .guide-pos-input {
+  width: 72px;
+  min-height: 24px;
+  padding: 2px 6px;
+}
+
+.guide-row-unit {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.guides-presets-row {
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+
+.guides-presets-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
 }
 
 .preset-load-btn {

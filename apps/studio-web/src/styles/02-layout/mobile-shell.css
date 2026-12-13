@@ -766,8 +766,10 @@
 }
 
 .workspace.workspace-mobile .mobile-sheet-collapse-btn {
-  min-width: 40px;
-  min-height: 36px;
+  min-width: 44px;
+  min-height: 44px;
+  width: 44px;
+  height: 44px;
 }
 
 .workspace.workspace-mobile .mobile-sheet-body {
@@ -796,14 +798,14 @@
   grid-template-columns: minmax(76px, auto) 1fr auto;
   align-items: center;
   gap: 8px;
-  min-height: 36px;
+  min-height: 44px;
   font-size: 11px;
   font-weight: 600;
 }
 
 .workspace.workspace-mobile .sheet-range-row input[type='range'] {
   width: 100%;
-  min-height: 34px;
+  min-height: 44px;
   accent-color: var(--accent);
   touch-action: none;
 }
@@ -888,32 +890,33 @@
 .workspace.workspace-mobile .palette-embedded .dock-head {
   border: 1px solid var(--border);
   border-radius: 4px;
-  min-height: 42px;
+  min-height: 44px;
   padding: 4px 6px;
 }
 
 .workspace.workspace-mobile .palette-embedded .head-actions .mini-button {
-  min-width: 38px;
-  min-height: 36px;
-  width: 38px;
-  height: 36px;
+  min-width: 44px;
+  min-height: 44px;
+  width: 44px;
+  height: 44px;
 }
 
 .workspace.workspace-mobile .palette-embedded .palette-grid {
-  grid-template-columns: repeat(auto-fill, minmax(36px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
   gap: 5px;
   padding: 8px 0 0;
   overflow: visible;
 }
 
 .workspace.workspace-mobile .palette-embedded .palette-swatch {
-  min-height: 36px;
-  height: 36px;
+  min-height: 44px;
+  height: 44px;
 }
 
 .workspace.workspace-mobile .timeline-embedded {
   position: static;
   width: 100%;
+  max-width: 100%;
   height: auto;
   max-height: none;
   border: 0;
@@ -924,6 +927,7 @@
 
 .workspace.workspace-mobile .timeline-embedded .timeline-shell {
   overflow: visible;
+  max-width: 100%;
 }
 
 .workspace.workspace-mobile .timeline-embedded .timeline-toolbar {
@@ -932,21 +936,48 @@
   padding: 6px;
   border: 1px solid var(--border);
   border-radius: 4px;
-  overflow-x: auto;
+  overflow-x: hidden;
+  max-width: 100%;
 }
 
 .workspace.workspace-mobile .timeline-embedded .timeline-toolbar-group {
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 6px;
+  max-width: 100%;
 }
 
 .workspace.workspace-mobile .timeline-embedded .mini-tool-btn,
 .workspace.workspace-mobile .timeline-embedded .mini-text-btn,
 .workspace.workspace-mobile .timeline-embedded .layer-blend-select {
-  min-height: 36px;
-  height: 36px;
-  min-width: 36px;
+  min-height: 44px;
+  height: 44px;
+  min-width: 44px;
   font-size: 11px;
+}
+
+.workspace.workspace-mobile .timeline-embedded .mini-text-btn {
+  padding: 0 10px;
+}
+
+.workspace.workspace-mobile .timeline-embedded .layer-select-all {
+  min-height: 44px;
+  height: 44px;
+  padding: 0 8px;
+}
+
+.workspace.workspace-mobile .timeline-embedded .frame-duration-label {
+  min-height: 44px;
+  gap: 4px;
+}
+
+.workspace.workspace-mobile .timeline-embedded .frame-duration-label input {
+  min-width: 52px;
+  width: 52px;
+  min-height: 44px;
+  height: 44px;
+  padding: 0 6px;
+  font-size: 12px;
+  text-align: center;
 }
 
 .workspace.workspace-mobile .timeline-embedded .timeline-matrix {
@@ -955,6 +986,7 @@
   border: 1px solid var(--border);
   border-radius: 4px;
   overflow: hidden;
+  max-width: 100%;
 }
 
 .workspace.workspace-mobile .mobile-sheet-frames-wrap .timeline-embedded .timeline-matrix {
@@ -963,32 +995,86 @@
 
 .workspace.workspace-mobile .timeline-embedded .layer-column {
   border-right: 0;
+  min-width: 0;
+}
+
+.workspace.workspace-mobile .timeline-embedded .layer-list {
+  overflow-x: hidden;
 }
 
 .workspace.workspace-mobile .timeline-embedded .layer-row {
+  flex-wrap: wrap;
+  row-gap: 4px;
+  column-gap: 4px;
   min-height: 44px;
   padding: 4px 6px;
+  max-width: 100%;
+}
+
+.workspace.workspace-mobile .timeline-embedded .layer-info {
+  min-width: 72px;
+}
+
+.workspace.workspace-mobile .timeline-embedded .layer-drag-grip {
+  width: 32px;
+  min-width: 32px;
+  min-height: 44px;
+  height: 44px;
 }
 
 .workspace.workspace-mobile .timeline-embedded .layer-visibility,
-.workspace.workspace-mobile .timeline-embedded .layer-flag {
-  width: 36px;
-  min-height: 36px;
+.workspace.workspace-mobile .timeline-embedded .layer-flag,
+.workspace.workspace-mobile .timeline-embedded .layer-autolink-btn {
+  width: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  height: 44px;
+  flex-shrink: 0;
+}
+
+.workspace.workspace-mobile .timeline-embedded .layer-order {
+  flex-direction: row;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.workspace.workspace-mobile .timeline-embedded .layer-order .mini-button {
+  width: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  height: 44px;
 }
 
 .workspace.workspace-mobile .timeline-embedded .frames-mini-layer-col {
   display: flex;
   flex-direction: column;
   border-right: 1px solid var(--border);
-  min-width: 0;
+  min-width: 76px;
+  width: 100%;
   background: var(--panel-raised);
 }
 
+.workspace.workspace-mobile .timeline-embedded .frames-mini-layer-rows {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+}
+
+.workspace.workspace-mobile .timeline-embedded .frames-mini-layer-col .matrix-header-cell {
+  height: 44px;
+  min-height: 44px;
+}
+
 .workspace.workspace-mobile .timeline-embedded .frames-mini-layer-row {
-  min-height: 32px;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-width: 44px;
+  min-height: 44px;
+  height: 44px;
   padding: 2px 6px;
   text-align: left;
-  font-size: 10px;
+  font-size: 11px;
   border: 0;
   border-bottom: 1px solid var(--border);
   border-radius: 0;
@@ -1006,18 +1092,32 @@
   font-weight: 700;
 }
 
+.workspace.workspace-mobile .timeline-embedded .frames-header-row {
+  height: 44px;
+  min-height: 44px;
+}
+
 .workspace.workspace-mobile .timeline-embedded .frame-num-btn {
-  min-width: 40px;
-  width: 40px;
-  min-height: 32px;
-  height: 32px;
+  min-width: 46px;
+  width: 46px;
+  min-height: 44px;
+  height: 44px;
+}
+
+.workspace.workspace-mobile .timeline-embedded .cel-rows {
+  padding: 0;
+}
+
+.workspace.workspace-mobile .timeline-embedded .cel-row {
+  min-height: 44px;
+  height: 44px;
 }
 
 .workspace.workspace-mobile .timeline-embedded .cel-cell {
-  min-width: 36px;
-  width: 36px;
-  min-height: 30px;
-  height: 30px;
+  min-width: 44px;
+  width: 44px;
+  min-height: 44px;
+  height: 44px;
 }
 
 .workspace.workspace-mobile .viewport {

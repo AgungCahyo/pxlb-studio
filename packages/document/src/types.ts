@@ -2,7 +2,7 @@ import type { DocumentEffect } from './effects'
 import type { Id } from './ids'
 import type { PixelBuffer } from './pixel-buffer'
 import type { VolumetricProjectData } from './volumetric'
-import type { GridConfig } from './grid'
+import type { GridConfig, PerspectiveGuideConfig } from './grid'
 import type {
   TilemapProjectData,
   TilesetNineSliceTemplate,
@@ -413,4 +413,5 @@ export interface ProjectDocument {
   readonly tilemap?: TilemapProjectData
   readonly slices?: readonly SpriteSlice[]
   readonly grid?: GridConfig
+  readonly perspectiveGuides?: PerspectiveGuideConfig
 }

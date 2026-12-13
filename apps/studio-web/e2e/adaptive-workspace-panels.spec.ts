@@ -315,5 +315,66 @@ test.describe('Adaptive Workspace & Panel Management', () => {
     expect(paletteBox).not.toBeNull()
     expect(paletteBox!.width).toBeGreaterThan(340)
     await maybeShot(page, '07-mobile-390-single-palette')
+
+    // Opening Layers & Frames tabs verifies every visible sheet control is >= 44x44px with zero horizontal overflow
+    for (const tabId of ['mobile-tab-layers', 'mobile-tab-frames'] as const) {
+      await page.getByTestId(tabId).click()
+      const sheet = page.getByTestId('mobile-bottom-sheet')
+      await expect(sheet).toBeVisible()
+      const sheetAudit = await page.evaluate(() => {
+        const s = document.querySelector('[data-testid="mobile-bottom-sheet"]')!
+        const items = Array.from(s.querySelectorAll<HTMLElement>('button, input, select'))
+          .filter((el) => {
+            const style = getComputedStyle(el)
+            if (style.display === 'none' || style.visibility === 'hidden') return false
+            const r = el.getBoundingClientRect()
+            return r.width > 0 && r.height > 0
+          })
+          .map((el) => {
+            const r = el.getBoundingClientRect()
+            return {
+              id: el.getAttribute('data-testid') ?? el.className ?? el.tagName,
+              w: r.width,
+              h: r.height,
+            }
+          })
+        return {
+          sw: document.documentElement.scrollWidth,
+          cw: document.documentElement.clientWidth,
+          items,
+        }
+      })
+      expect(sheetAudit.sw, `Overflow in ${tabId}`).toBeLessThanOrEqual(sheetAudit.cw)
+      expect(sheetAudit.items.length, `Controls found in ${tabId}`).toBeGreaterThan(0)
+      for (const item of sheetAudit.items) {
+        expect(item.w, `Width >= 44px for ${tabId}:${item.id}`).toBeGreaterThanOrEqual(44)
+        expect(item.h, `Height >= 44px for ${tabId}:${item.id}`).toBeGreaterThanOrEqual(44)
+      }
+    }
+  })
+
+  test('isolates Escape key to active modal without closing underlying floating tool panels', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await openEditor(page)
+
+    await page.getByTestId('additional-tools').click()
+    await page.getByRole('button', { name: 'Guides & Grids' }).click()
+    const guidesDialog = page.getByTestId('guides-grids-dialog')
+    await expect(guidesDialog).toBeVisible()
+
+    await page.getByTestId('color-picker-toggle').click()
+    const picker = page.getByTestId('color-picker-modal')
+    await expect(picker).toBeVisible()
+
+    // First Escape closes only the modal; floating Guides & Grids panel stays visible
+    await page.keyboard.press('Escape')
+    await expect(picker).toBeHidden()
+    await expect(guidesDialog).toBeVisible()
+
+    // Second Escape (when no modal is active) closes the floating Guides & Grids panel
+    await page.keyboard.press('Escape')
+    await expect(guidesDialog).toBeHidden()
   })
 })

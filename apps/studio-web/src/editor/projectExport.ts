@@ -11,7 +11,8 @@ import {
 } from '@pxlb/document'
 import { hasActiveDocumentEffects, applyDocumentEffectStack } from './effects/applyEffectStack'
 import { buildSpriteSheetMetadataFormatted, composeSpriteSheetRgba } from './export'
-import { encodeRgbaPngBytes, encodeZipArchive, type ZipArchiveEntry } from './formats'
+import { encodeRgbaPngBytes, type ZipArchiveEntry } from './formats'
+import { encodeZipAsync } from './workers/encodeClient'
 import { compositeDocument } from './model'
 import { getTilesetDisplayDefinitions, resolveTileRgba } from './tilemap/tileBitmapCache'
 import {
@@ -818,6 +819,6 @@ export async function exportDocumentGameReadyZip(doc: ProjectDocument): Promise<
     ...entries,
   ]
 
-  return encodeZipArchive(finalEntries)
+  return encodeZipAsync(finalEntries)
 }
 

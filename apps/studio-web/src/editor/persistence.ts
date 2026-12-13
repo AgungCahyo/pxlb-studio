@@ -5,6 +5,7 @@ import {
   normalizeArtworkStats,
   normalizeDocumentEffects,
   normalizeGridConfig,
+  normalizePerspectiveGuideConfig,
   type ArtworkStats,
   type EffectPreset,
   type PixelColorMode,
@@ -163,6 +164,15 @@ export function deserializeDocument(json: string): ProjectDocument | null {
         : {}),
       ...(volumetric !== undefined && volumetric !== null ? { volumetric } : {}),
       ...(parsed.grid !== undefined ? { grid: normalizeGridConfig(parsed.grid) } : {}),
+      ...(parsed.perspectiveGuides !== undefined
+        ? {
+            perspectiveGuides: normalizePerspectiveGuideConfig(
+              parsed.perspectiveGuides,
+              parsed.canvas.width,
+              parsed.canvas.height,
+            ),
+          }
+        : {}),
     })
     assertValidDocument(document)
     return document

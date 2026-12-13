@@ -1636,6 +1636,23 @@ export function removeGuide(doc: ProjectDocument, guideId: Id): ProjectDocument 
   return finalize(next)
 }
 
+export function setGuides(
+  doc: ProjectDocument,
+  guides: readonly { readonly orientation: 'horizontal' | 'vertical'; readonly position: number }[],
+  idFactory: IdFactory = createIdFactory(),
+): ProjectDocument {
+  const next = cloneShell(doc)
+  next.guides = guides.map((g) => {
+    const limit = g.orientation === 'vertical' ? next.canvas.width : next.canvas.height
+    return {
+      id: idFactory('guide'),
+      orientation: g.orientation,
+      position: Math.max(0, Math.min(limit, Math.round(g.position))),
+    }
+  })
+  return finalize(next)
+}
+
 export function setDocumentEffects(
   doc: ProjectDocument,
   effects: readonly DocumentEffect[],

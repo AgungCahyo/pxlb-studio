@@ -24,7 +24,7 @@ describe('Artwork auto-backup versions (GAL-STR-003)', () => {
     expect(normalizeBackupIntervalMinutes(0)).toBe(15)
     expect(normalizeBackupMaxCount(2)).toBe(2)
     expect(normalizeBackupMaxCount(99)).toBe(5)
-    expect(normalizeBackupDestination('icloud')).toBe('icloud')
+    expect(normalizeBackupDestination('icloud')).toBe('device')
     expect(normalizeBackupDestination('cloud')).toBe('device')
     expect(normalizeBackupLibrary({ backups: [{ id: 1 }], lastBackupAt: { a: 't', b: 4 } })).toEqual({
       backups: [],

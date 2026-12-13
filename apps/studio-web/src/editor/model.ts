@@ -1138,6 +1138,71 @@ export function applyLayerFxToRgba(
   return current
 }
 
+interface CachedCelRgbaEntry {
+  readonly dataRef: unknown
+  readonly offsetX: number
+  readonly offsetY: number
+  readonly offCanvasCount: number
+  readonly rgba: Uint8ClampedArray
+}
+
+const celRgbaCache = new WeakMap<Cel, WeakMap<Palette, Map<string, CachedCelRgbaEntry>>>()
+const leafLayerRgbaCache = new WeakMap<
+  LayerNode,
+  WeakMap<Cel, WeakMap<Palette, Map<string, { readonly dataRef: unknown; readonly rgba: Uint8ClampedArray }>>>
+>()
+const docFrameCompositeCache = new WeakMap<ProjectDocument, Map<string, Uint8ClampedArray>>()
+
+function getCachedCelRgba(
+  cel: Cel,
+  width: number,
+  height: number,
+  palette: Palette,
+  policy: IndexedTransparencyPolicy,
+): Uint8ClampedArray | null {
+  const byPal = celRgbaCache.get(cel)
+  const byKey = byPal?.get(palette)
+  const key = `${width}x${height}|${policy}`
+  const hit = byKey?.get(key)
+  if (
+    hit !== undefined &&
+    hit.dataRef === cel.buffer.data &&
+    hit.offsetX === (cel.offsetX ?? 0) &&
+    hit.offsetY === (cel.offsetY ?? 0) &&
+    hit.offCanvasCount === (cel.offCanvasPixels?.length ?? 0)
+  ) {
+    return hit.rgba
+  }
+  return null
+}
+
+function setCachedCelRgba(
+  cel: Cel,
+  width: number,
+  height: number,
+  palette: Palette,
+  policy: IndexedTransparencyPolicy,
+  rgba: Uint8ClampedArray,
+): void {
+  let byPal = celRgbaCache.get(cel)
+  if (byPal === undefined) {
+    byPal = new WeakMap()
+    celRgbaCache.set(cel, byPal)
+  }
+  let byKey = byPal.get(palette)
+  if (byKey === undefined) {
+    byKey = new Map()
+    byPal.set(palette, byKey)
+  }
+  byKey.set(`${width}x${height}|${policy}`, {
+    dataRef: cel.buffer.data,
+    offsetX: cel.offsetX ?? 0,
+    offsetY: cel.offsetY ?? 0,
+    offCanvasCount: cel.offCanvasPixels?.length ?? 0,
+    rgba,
+  })
+}
+
 function renderCelToRgbaBytes(
   cel: Cel,
   width: number,
@@ -1145,6 +1210,8 @@ function renderCelToRgbaBytes(
   palette: Palette,
   policy: IndexedTransparencyPolicy,
 ): Uint8ClampedArray {
+  const cached = getCachedCelRgba(cel, width, height, palette, policy)
+  if (cached !== null) return cached
   const ox = cel.offsetX ?? 0
   const oy = cel.offsetY ?? 0
   const hasOffCanvas = cel.offCanvasPixels !== undefined && cel.offCanvasPixels.length > 0
@@ -1152,7 +1219,9 @@ function renderCelToRgbaBytes(
   if (cel.buffer.kind === 'indexed8') {
     if (ox === 0 && oy === 0 && !hasOffCanvas) {
       const converted = convertIndexed8ToRgba8(cel.buffer, palette, policy)
-      return new Uint8ClampedArray(converted.data.toUint8Array())
+      const result = new Uint8ClampedArray(converted.data.toUint8Array())
+      setCachedCelRgba(cel, width, height, palette, policy, result)
+      return result
     }
     const grid = new Uint8Array(width * height)
     const minCy = Math.max(0, -oy)
@@ -1189,11 +1258,14 @@ function renderCelToRgbaBytes(
       out[off + 2] = ch.b
       out[off + 3] = 255
     }
+    setCachedCelRgba(cel, width, height, palette, policy, out)
     return out
   }
 
   if (ox === 0 && oy === 0 && !hasOffCanvas) {
-    return new Uint8ClampedArray(cel.buffer.data.toUint8Array())
+    const result = new Uint8ClampedArray(cel.buffer.data.toUint8Array())
+    setCachedCelRgba(cel, width, height, palette, policy, result)
+    return result
   }
   const out = new Uint8ClampedArray(width * height * 4)
   const minCy = Math.max(0, -oy)
@@ -1224,6 +1296,7 @@ function renderCelToRgbaBytes(
       }
     }
   }
+  setCachedCelRgba(cel, width, height, palette, policy, out)
   return out
 }
 
@@ -1332,6 +1405,22 @@ function renderLeafLayerRgba(
   if (cel === null) return null
 
   const policy = transparencyPolicyFor(document, layer.id)
+  const hasDocScopedFx =
+    document.effects?.some(
+      (fx) =>
+        fx.enabled &&
+        (!forExport || fx.includeInExport !== false) &&
+        fx.scope === 'layer' &&
+        fx.targetLayerId === layer.id,
+    ) ?? false
+  const cacheKey = `${width}x${height}|${policy}|${forExport ? 1 : 0}`
+  if (!hasDocScopedFx) {
+    const leafHit = leafLayerRgbaCache.get(layer)?.get(cel)?.get(document.palette)?.get(cacheKey)
+    if (leafHit !== undefined && leafHit.dataRef === cel.buffer.data) {
+      return leafHit.rgba
+    }
+  }
+
   const sourceBytes = renderCelToRgbaBytes(cel, width, height, document.palette, policy)
   const layerAlpha = clampUnit(layer.opacity / 100) * clampUnit(cel.opacity / 100)
   if (layerAlpha === 0) return null
@@ -1345,7 +1434,26 @@ function renderLeafLayerRgba(
     leafOut[offset + 2] = sourceBytes[offset + 2] ?? 0
     leafOut[offset + 3] = a
   }
-  return applyLayerFxToRgba(leafOut, width, height, layer, document, forExport)
+  const finalized = applyLayerFxToRgba(leafOut, width, height, layer, document, forExport)
+  if (!hasDocScopedFx) {
+    let byCel = leafLayerRgbaCache.get(layer)
+    if (byCel === undefined) {
+      byCel = new WeakMap()
+      leafLayerRgbaCache.set(layer, byCel)
+    }
+    let byPal = byCel.get(cel)
+    if (byPal === undefined) {
+      byPal = new WeakMap()
+      byCel.set(cel, byPal)
+    }
+    let byKey = byPal.get(document.palette)
+    if (byKey === undefined) {
+      byKey = new Map()
+      byPal.set(document.palette, byKey)
+    }
+    byKey.set(cacheKey, { dataRef: cel.buffer.data, rgba: finalized })
+  }
+  return finalized
 }
 
 function blendRgbaBufferInto(
@@ -1508,19 +1616,25 @@ function compositeSiblingListInto(
     }
 
     // Cropping masks ignore their own RGB and multiply base node alpha prior to blending onto output
+    let effectiveBaseRgba = baseRgba
+    let clonedBaseForCrop = false
     for (let k = i + 1; k < j; k += 1) {
       const maskId = nodeIds[k]!
       const maskLayer = document.layers[maskId]
       if (maskLayer === undefined || maskLayer.croppingMask !== true) continue
       const cropRgba = renderNodeRgba(document, maskId, frameId, frameIndex, forExport)
       if (cropRgba !== null) {
-        applyCroppingMaskAlpha(baseRgba, cropRgba, totalPixels)
+        if (!clonedBaseForCrop) {
+          effectiveBaseRgba = new Uint8ClampedArray(baseRgba)
+          clonedBaseForCrop = true
+        }
+        applyCroppingMaskAlpha(effectiveBaseRgba, cropRgba, totalPixels)
       }
     }
 
     const effectiveBaseClip = baseLayer!.clippingMask === true ? lastMask : null
     const baseAlphaMask = blendRgbaBufferInto(
-      baseRgba,
+      effectiveBaseRgba,
       width,
       height,
       baseLayer!.blend,
@@ -1577,6 +1691,13 @@ export function compositeDocument(
   options?: { readonly forExport?: boolean },
 ): Uint8ClampedArray {
   const forExport = options?.forExport === true
+  const cacheKey = `${frameId}|${forExport ? 1 : 0}`
+  const frameMap = docFrameCompositeCache.get(document)
+  const frameHit = frameMap?.get(cacheKey)
+  if (frameHit !== undefined) {
+    return new Uint8ClampedArray(frameHit)
+  }
+
   const { width, height } = document.canvas
   const output = new Uint8ClampedArray(width * height * 4)
   const frameIndex = Math.max(
@@ -1622,20 +1743,25 @@ export function compositeDocument(
 
   if (!hasZOverride) {
     compositeSiblingListInto(document, document.rootLayerIds, frameId, frameIndex, output, false, forExport)
-    return output
+  } else {
+    orderedLeaves.sort((a, b) =>
+      a.zIndex !== b.zIndex ? a.zIndex - b.zIndex : a.naturalIndex - b.naturalIndex,
+    )
+    for (const entry of orderedLeaves) {
+      const effectiveLayer: LayerNode =
+        entry.groupAlpha < 1
+          ? { ...entry.layer, opacity: entry.layer.opacity * entry.groupAlpha }
+          : entry.layer
+      compositeLeafLayerInto(document, effectiveLayer, frameId, frameIndex, output, undefined, forExport)
+    }
   }
 
-  orderedLeaves.sort((a, b) =>
-    a.zIndex !== b.zIndex ? a.zIndex - b.zIndex : a.naturalIndex - b.naturalIndex,
-  )
-  for (const entry of orderedLeaves) {
-    const effectiveLayer: LayerNode =
-      entry.groupAlpha < 1
-        ? { ...entry.layer, opacity: entry.layer.opacity * entry.groupAlpha }
-        : entry.layer
-    compositeLeafLayerInto(document, effectiveLayer, frameId, frameIndex, output, undefined, forExport)
+  let nextMap = frameMap
+  if (nextMap === undefined) {
+    nextMap = new Map()
+    docFrameCompositeCache.set(document, nextMap)
   }
-
+  nextMap.set(cacheKey, new Uint8ClampedArray(output))
   return output
 }
 

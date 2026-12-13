@@ -392,3 +392,132 @@ export function validateGridConfig(grid: GridConfig): GridValidationIssueLike[] 
   }
   return issues
 }
+
+export const PERSPECTIVE_GUIDE_MODES = ['1-point', '2-point', '3-point', 'custom'] as const
+export type PerspectiveGuideMode = (typeof PERSPECTIVE_GUIDE_MODES)[number]
+
+export interface PerspectiveGuidePoint {
+  readonly id: string
+  readonly x: number
+  readonly y: number
+}
+
+export interface PerspectiveGuideConfig {
+  readonly enabled: boolean
+  readonly mode?: PerspectiveGuideMode
+  readonly lineCount: number
+  readonly color: string
+  readonly horizonY?: number
+  readonly showHorizon?: boolean
+  readonly snapEnabled?: boolean
+  readonly points: readonly PerspectiveGuidePoint[]
+}
+
+export function normalizePerspectiveGuideConfig(
+  raw: Partial<PerspectiveGuideConfig> | null | undefined,
+  docWidth = 32,
+  docHeight = 32,
+): PerspectiveGuideConfig | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const w = Math.max(1, docWidth)
+  const h = Math.max(1, docHeight)
+  const mode: PerspectiveGuideMode =
+    typeof raw.mode === 'string' && (PERSPECTIVE_GUIDE_MODES as readonly string[]).includes(raw.mode)
+      ? (raw.mode as PerspectiveGuideMode)
+      : '2-point'
+  const rawPoints = Array.isArray(raw.points) ? raw.points : []
+  const points: PerspectiveGuidePoint[] = rawPoints
+    .filter(
+      (pt): pt is PerspectiveGuidePoint =>
+        Boolean(pt) &&
+        typeof pt.id === 'string' &&
+        pt.id.length > 0 &&
+        typeof pt.x === 'number' &&
+        Number.isFinite(pt.x) &&
+        typeof pt.y === 'number' &&
+        Number.isFinite(pt.y),
+    )
+    .slice(0, 12)
+    .map((pt, idx) => ({
+      id: pt.id || `vp-${idx + 1}`,
+      x: Math.max(-w * 4, Math.min(w * 5, Math.round(pt.x * 2) / 2)),
+      y: Math.max(-h * 4, Math.min(h * 5, Math.round(pt.y * 2) / 2)),
+    }))
+  const horizonY =
+    typeof raw.horizonY === 'number' && Number.isFinite(raw.horizonY)
+      ? Math.max(-h * 2, Math.min(h * 3, Math.round(raw.horizonY * 2) / 2))
+      : Math.round(h / 2)
+  return {
+    enabled: Boolean(raw.enabled),
+    mode,
+    lineCount: Math.max(4, Math.min(36, Math.round(typeof raw.lineCount === 'number' && Number.isFinite(raw.lineCount) ? raw.lineCount : 12))),
+    color: normalizeGridColor(raw.color, '#f59e0b'),
+    horizonY,
+    showHorizon: raw.showHorizon ?? mode !== 'custom',
+    snapEnabled: Boolean(raw.snapEnabled),
+    points,
+  }
+}
+
+export function validatePerspectiveGuideConfig(
+  persp: PerspectiveGuideConfig,
+): GridValidationIssueLike[] {
+  const issues: GridValidationIssueLike[] = []
+  if (
+    persp.mode !== undefined &&
+    !(PERSPECTIVE_GUIDE_MODES as readonly string[]).includes(persp.mode)
+  ) {
+    issues.push({
+      code: 'PERSPECTIVE_MODE',
+      path: 'perspectiveGuides.mode',
+      message: 'Invalid perspective guide mode',
+    })
+  }
+  if (!Number.isFinite(persp.lineCount) || persp.lineCount < 4 || persp.lineCount > 36) {
+    issues.push({
+      code: 'PERSPECTIVE_LINE_COUNT',
+      path: 'perspectiveGuides.lineCount',
+      message: 'perspectiveGuides.lineCount must be 4..36',
+    })
+  }
+  if (typeof persp.color !== 'string' || !/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(persp.color)) {
+    issues.push({
+      code: 'PERSPECTIVE_COLOR',
+      path: 'perspectiveGuides.color',
+      message: 'perspectiveGuides.color must be a valid hex color',
+    })
+  }
+  if (persp.horizonY !== undefined && !Number.isFinite(persp.horizonY)) {
+    issues.push({
+      code: 'PERSPECTIVE_HORIZON_Y',
+      path: 'perspectiveGuides.horizonY',
+      message: 'perspectiveGuides.horizonY must be a finite number',
+    })
+  }
+  if (!Array.isArray(persp.points)) {
+    issues.push({
+      code: 'PERSPECTIVE_POINTS',
+      path: 'perspectiveGuides.points',
+      message: 'perspectiveGuides.points must be an array',
+    })
+  } else {
+    persp.points.forEach((pt, idx) => {
+      if (!pt || typeof pt.id !== 'string' || pt.id.length === 0) {
+        issues.push({
+          code: 'PERSPECTIVE_POINT_ID',
+          path: `perspectiveGuides.points[${idx}].id`,
+          message: 'Perspective vanishing point id must not be empty',
+        })
+      }
+      if (!Number.isFinite(pt?.x) || !Number.isFinite(pt?.y)) {
+        issues.push({
+          code: 'PERSPECTIVE_POINT_COORDS',
+          path: `perspectiveGuides.points[${idx}]`,
+          message: 'Perspective vanishing point coordinates must be finite numbers',
+        })
+      }
+    })
+  }
+  return issues
+}
+

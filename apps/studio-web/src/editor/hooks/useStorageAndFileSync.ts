@@ -67,6 +67,8 @@ import {
   initStudioStorage,
   loadCloudSyncDiscoveryRaw,
   loadCloudSyncMetaRaw,
+  loadProjectEntriesByIdsFromStorage,
+  loadProjectEntryFromStorage,
   saveArtworkBackupLibrary,
   saveCloudSyncDiscoveryRaw,
   saveCloudSyncMetaRaw,
@@ -243,8 +245,34 @@ function savedEntryToEnvelope(
     layerCount: entry.layerCount,
     frameCount: entry.frameCount,
     thumbnailUrl: entry.thumbnailUrl,
-    documentJson: entry.documentJson,
+    documentJson:
+      entry.documentJson.length > 0
+        ? entry.documentJson
+        : fallbackDoc !== undefined && fallbackDoc.id === entry.id
+          ? serializeDocument(fallbackDoc)
+          : '',
   }
+}
+
+async function hydrateLocalEnvelopesMap(
+  entries: readonly SavedProjectEntry[],
+  fallbackDoc?: ProjectDocument,
+): Promise<Record<string, ProjectEnvelope>> {
+  const missingIds = entries
+    .filter(
+      (entry) =>
+        entry.documentJson.length === 0 &&
+        !(fallbackDoc !== undefined && fallbackDoc.id === entry.id),
+    )
+    .map((entry) => entry.id)
+  const hydratedById =
+    missingIds.length > 0 ? await loadProjectEntriesByIdsFromStorage(missingIds) : {}
+  const envelopes: Record<string, ProjectEnvelope> = {}
+  for (const entry of entries) {
+    const resolved = hydratedById[entry.id] ?? entry
+    envelopes[entry.id] = savedEntryToEnvelope(resolved, fallbackDoc)
+  }
+  return envelopes
 }
 
 async function writeSyncedFileAndMeta(
@@ -570,7 +598,7 @@ export function useStorageAndFileSync({
 
         const pending = pendingDriveFlushRef.current.get(projectId)
         const latestGalleryEntry = galleryEntriesRef.current.find((g) => g.id === projectId)
-        const entry = latestGalleryEntry ?? pending?.entry
+        let entry = latestGalleryEntry ?? pending?.entry
         if (!entry) return
         pendingDriveFlushRef.current.delete(projectId)
 
@@ -580,6 +608,14 @@ export function useStorageAndFileSync({
             : documentRef.current.id === projectId
               ? documentRef.current
               : undefined
+        if (entry.documentJson.length === 0) {
+          if (pending?.entry !== undefined && pending.entry.documentJson.length > 0) {
+            entry = pending.entry
+          } else if (fallbackDoc === undefined) {
+            const loaded = await loadProjectEntryFromStorage(projectId)
+            if (loaded !== null) entry = loaded
+          }
+        }
         const envelope = savedEntryToEnvelope(entry, fallbackDoc)
         const prevMeta = mgr.getProjectMetadata(projectId)
         const currentHash = computeProjectContentHash(envelope)
@@ -787,10 +823,10 @@ export function useStorageAndFileSync({
         applyDriveConnectionState('syncing')
         setDriveSyncStatus((curr) => ({ ...curr, state: 'syncing' }))
 
-        const localEnvelopesById: Record<string, ProjectEnvelope> = {}
-        for (const entry of galleryEntriesRef.current) {
-          localEnvelopesById[entry.id] = savedEntryToEnvelope(entry, documentRef.current)
-        }
+        const localEnvelopesById = await hydrateLocalEnvelopesMap(
+          galleryEntriesRef.current,
+          documentRef.current,
+        )
 
         const pullRes = await mgr.pullRemoteUpdates(localEnvelopesById, {
           includeDismissed: !opts?.silentIfIdle,
@@ -834,12 +870,16 @@ export function useStorageAndFileSync({
           return
         }
 
+        const refreshedEnvelopes = await hydrateLocalEnvelopesMap(
+          galleryEntriesRef.current,
+          documentRef.current,
+        )
         for (const entry of galleryEntriesRef.current) {
           const meta = mgr.getProjectMetadata(entry.id)
           if (meta?.lastSyncedRevision === undefined) {
             mgr.markDirty(entry.id)
           }
-          localEnvelopesById[entry.id] = savedEntryToEnvelope(entry, documentRef.current)
+          localEnvelopesById[entry.id] = refreshedEnvelopes[entry.id]!
         }
 
         const queueRes = await mgr.flushPendingQueue((id) => localEnvelopesById[id] ?? null, {
@@ -973,10 +1013,10 @@ export function useStorageAndFileSync({
         return
       }
 
-      const localEnvelopesById: Record<string, ProjectEnvelope> = {}
-      for (const entry of galleryEntriesRef.current) {
-        localEnvelopesById[entry.id] = savedEntryToEnvelope(entry, documentRef.current)
-      }
+      const localEnvelopesById = await hydrateLocalEnvelopesMap(
+        galleryEntriesRef.current,
+        documentRef.current,
+      )
 
       const urlProjectId =
         typeof window !== 'undefined'
@@ -1115,7 +1155,15 @@ export function useStorageAndFileSync({
         res.recovery !== null &&
         res.recovery.dirty
       ) {
-        setRecoveryCandidate(res.recovery)
+        const activeDoc = documentRef.current
+        const isIdenticalActiveDoc =
+          res.recovery.projectId === activeDoc.id &&
+          res.recovery.documentJson === serializeDocument(activeDoc)
+        if (isIdenticalActiveDoc) {
+          void clearRecoverySnapshot()
+        } else {
+          setRecoveryCandidate(res.recovery)
+        }
       }
 
       const [rawMeta, discovery] = await Promise.all([
@@ -1127,11 +1175,18 @@ export function useStorageAndFileSync({
       if (syncManagerRef.current !== null) {
         const meta = normalizeCloudSyncMetaMap(rawMeta)
         syncManagerRef.current.replaceMetadata(meta)
-        const initialEnvelopes: Record<string, ProjectEnvelope> = {}
-        for (const entry of res.gallery) {
-          initialEnvelopes[entry.id] = savedEntryToEnvelope(entry, documentRef.current)
+        const needsReconcile =
+          res.gallery.length > 0 &&
+          (storageLocationRef.current === 'google-drive' || Object.keys(meta).length > 0)
+        if (needsReconcile) {
+          const entriesForBaseline = res.gallery.filter((entry) => meta[entry.id] !== undefined)
+          const initialEnvelopes = await hydrateLocalEnvelopesMap(
+            entriesForBaseline,
+            documentRef.current,
+          )
+          if (!active) return
+          syncManagerRef.current.reconcileLocalBaselines(initialEnvelopes)
         }
-        syncManagerRef.current.reconcileLocalBaselines(initialEnvelopes)
         refreshCloudSyncUiState()
       }
       storageAndMetaReadyRef.current = true
@@ -1695,9 +1750,9 @@ export function useStorageAndFileSync({
     })
   }
 
-  function handleOpenSavedProject(entry: SavedProjectEntry): void {
-    abortActiveDeepLinkFetch()
-    cancelPendingRecoveryTimers()
+  const openProjectReqIdRef = useRef(0)
+
+  function openResolvedSavedProject(entry: SavedProjectEntry): void {
     const doc = deserializeDocument(entry.documentJson)
     if (doc === null) {
       notify(translateActive('msg.couldNotLoadProject'))
@@ -1731,6 +1786,24 @@ export function useStorageAndFileSync({
     void clearRecoverySnapshot()
     navigateTo(editorPathForProject(doc.id))
     notify(translateActive('msg.openedProject', { title: doc.meta.title }))
+  }
+
+  function handleOpenSavedProject(entry: SavedProjectEntry): void {
+    abortActiveDeepLinkFetch()
+    cancelPendingRecoveryTimers()
+    const reqId = (openProjectReqIdRef.current += 1)
+    if (entry.documentJson.length > 0) {
+      openResolvedSavedProject(entry)
+      return
+    }
+    void loadProjectEntryFromStorage(entry.id).then((loaded) => {
+      if (openProjectReqIdRef.current !== reqId) return
+      if (loaded === null || loaded.documentJson.length === 0) {
+        notify(translateActive('msg.couldNotLoadProject'))
+        return
+      }
+      openResolvedSavedProject(loaded)
+    })
   }
 
   function handleOpenLoadedDocument(

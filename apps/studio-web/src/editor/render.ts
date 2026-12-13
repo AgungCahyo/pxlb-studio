@@ -1,4 +1,9 @@
-import type { GridConfig } from '@pxlb/document'
+import type {
+  GridConfig,
+  PerspectiveGuideConfig,
+  PerspectiveGuideMode,
+  PerspectiveGuidePoint,
+} from '@pxlb/document'
 import { gridConfigFromLegacy } from './grid/gridConfig'
 import { drawUnifiedGridOverlay } from './grid/gridRenderer'
 import type { GridBounds } from './grid/gridGeometry'
@@ -64,24 +69,8 @@ export interface IsometricGridOptions {
   readonly color: string
 }
 
-export type PerspectiveGuideMode = '1-point' | '2-point' | '3-point' | 'custom'
-
-export interface PerspectiveGuidePoint {
-  readonly id: string
-  readonly x: number
-  readonly y: number
-}
-
-export interface PerspectiveGuideOptions {
-  readonly enabled: boolean
-  readonly mode?: PerspectiveGuideMode
-  readonly lineCount: number
-  readonly color: string
-  readonly horizonY?: number
-  readonly showHorizon?: boolean
-  readonly snapEnabled?: boolean
-  readonly points: readonly PerspectiveGuidePoint[]
-}
+export type { PerspectiveGuideMode, PerspectiveGuidePoint }
+export type PerspectiveGuideOptions = PerspectiveGuideConfig
 
 export interface DrawCanvasOptions {
   readonly showPixelGrid?: boolean
@@ -470,9 +459,23 @@ export function drawEditorCanvas(
   const { canvas: source, context: sourceContext } = getSourceCanvas(width, height)
   sourceContext.putImageData(toImageData(pixels, width, height), 0, 0)
 
-  if (options.tiledMode) {
-    const tileW = displayWidth / 3
-    const tileH = displayHeight / 3
+  const isTiled = Boolean(options.tiledMode)
+  const overlayOffsetX = isTiled ? displayWidth / 3 : 0
+  const overlayOffsetY = isTiled ? displayHeight / 3 : 0
+  const overlayTargetW = isTiled ? displayWidth / 3 : displayWidth
+  const overlayTargetH = isTiled ? displayHeight / 3 : displayHeight
+  const overlayCanvasW = isTiled ? Math.max(1, Math.round(overlayTargetW)) : displayWidth
+  const overlayCanvasH = isTiled ? Math.max(1, Math.round(overlayTargetH)) : displayHeight
+  const overlayBacking = isTiled
+    ? computeBackingStoreSize(overlayCanvasW, overlayCanvasH, window.devicePixelRatio)
+    : backing
+  const overlayOptions: DrawCanvasOptions = isTiled
+    ? { ...options, visibleBounds: null }
+    : options
+
+  if (isTiled) {
+    const tileW = overlayTargetW
+    const tileH = overlayTargetH
     for (let ty = 0; ty < 3; ty += 1) {
       for (let tx = 0; tx < 3; tx += 1) {
         context.globalAlpha = tx === 1 && ty === 1 ? 1 : 0.48
@@ -480,16 +483,12 @@ export function drawEditorCanvas(
       }
     }
     context.globalAlpha = 1
-    context.strokeStyle = 'rgba(255, 107, 69, 0.7)'
-    context.lineWidth = 1
-    context.strokeRect(tileW + 0.5, tileH + 0.5, tileW - 1, tileH - 1)
-    return
+  } else {
+    context.drawImage(source, 0, 0, displayWidth, displayHeight)
   }
 
-  context.drawImage(source, 0, 0, displayWidth, displayHeight)
-
-  const pxScaleX = displayWidth / Math.max(1, width)
-  const pxScaleY = displayHeight / Math.max(1, height)
+  const pxScaleX = overlayTargetW / Math.max(1, width)
+  const pxScaleY = overlayTargetH / Math.max(1, height)
   const threshold = Math.max(3, options.gridThreshold ?? 8)
   const showPixelGridActive = Boolean(
     options.showPixelGrid && Math.min(pxScaleX, pxScaleY) >= threshold,
@@ -506,57 +505,82 @@ export function drawEditorCanvas(
     Boolean(options.guides && options.guides.length > 0) ||
     options.tileGrid != null
 
-  if (!hasOverlay) return
-
-  const overlayKey = buildOverlayCacheKey(
-    displayWidth,
-    displayHeight,
-    backingWidth,
-    backingHeight,
-    width,
-    height,
-    showPixelGridActive,
-    threshold,
-    resolvedGrid,
-    options,
-  )
-  if (cachedOverlayCanvas === null) {
-    cachedOverlayCanvas = document.createElement('canvas')
-  }
-  const oCtx = cachedOverlayCanvas.getContext('2d')
-  if (oCtx === null) {
-    drawStaticOverlays(
-      context,
-      displayWidth,
-      displayHeight,
+  if (hasOverlay) {
+    const overlayKey = `${isTiled ? 'tiled' : 'single'}:${buildOverlayCacheKey(
+      overlayCanvasW,
+      overlayCanvasH,
+      overlayBacking.width,
+      overlayBacking.height,
       width,
       height,
       showPixelGridActive,
       threshold,
       resolvedGrid,
-      options,
-    )
-    return
+      overlayOptions,
+    )}`
+    if (cachedOverlayCanvas === null) {
+      cachedOverlayCanvas = document.createElement('canvas')
+    }
+    const oCtx = cachedOverlayCanvas.getContext('2d')
+    if (oCtx === null) {
+      context.save()
+      if (isTiled) {
+        context.translate(overlayOffsetX, overlayOffsetY)
+      }
+      drawStaticOverlays(
+        context,
+        overlayTargetW,
+        overlayTargetH,
+        width,
+        height,
+        showPixelGridActive,
+        threshold,
+        resolvedGrid,
+        overlayOptions,
+      )
+      context.restore()
+    } else {
+      if (cachedOverlayKey !== overlayKey) {
+        if (cachedOverlayCanvas.width !== overlayBacking.width) {
+          cachedOverlayCanvas.width = overlayBacking.width
+        }
+        if (cachedOverlayCanvas.height !== overlayBacking.height) {
+          cachedOverlayCanvas.height = overlayBacking.height
+        }
+        oCtx.setTransform(overlayBacking.scaleX, 0, 0, overlayBacking.scaleY, 0, 0)
+        oCtx.clearRect(0, 0, overlayCanvasW, overlayCanvasH)
+        drawStaticOverlays(
+          oCtx,
+          overlayCanvasW,
+          overlayCanvasH,
+          width,
+          height,
+          showPixelGridActive,
+          threshold,
+          resolvedGrid,
+          overlayOptions,
+        )
+        cachedOverlayKey = overlayKey
+      }
+
+      context.drawImage(
+        cachedOverlayCanvas,
+        overlayOffsetX,
+        overlayOffsetY,
+        overlayTargetW,
+        overlayTargetH,
+      )
+    }
   }
 
-  if (cachedOverlayKey !== overlayKey) {
-    if (cachedOverlayCanvas.width !== backingWidth) cachedOverlayCanvas.width = backingWidth
-    if (cachedOverlayCanvas.height !== backingHeight) cachedOverlayCanvas.height = backingHeight
-    oCtx.setTransform(backing.scaleX, 0, 0, backing.scaleY, 0, 0)
-    oCtx.clearRect(0, 0, displayWidth, displayHeight)
-    drawStaticOverlays(
-      oCtx,
-      displayWidth,
-      displayHeight,
-      width,
-      height,
-      showPixelGridActive,
-      threshold,
-      resolvedGrid,
-      options,
+  if (isTiled) {
+    context.strokeStyle = 'rgba(255, 107, 69, 0.7)'
+    context.lineWidth = 1
+    context.strokeRect(
+      overlayOffsetX + 0.5,
+      overlayOffsetY + 0.5,
+      overlayTargetW - 1,
+      overlayTargetH - 1,
     )
-    cachedOverlayKey = overlayKey
   }
-
-  context.drawImage(cachedOverlayCanvas, 0, 0, displayWidth, displayHeight)
 }

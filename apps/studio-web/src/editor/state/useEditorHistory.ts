@@ -475,6 +475,14 @@ export function useEditorCanvasRenderer({
   )
 
   const prevLayoutRectKeyRef = useRef<string | null>(null)
+  const effectStackDepsToken = useMemo(
+    () => ({}),
+    [composite, documentModel, effectiveDocument, postProcessing, selectionMask, width, height],
+  )
+  const cachedDisplayPixelsRef = useRef<{
+    readonly token: object
+    readonly pixels: Uint8ClampedArray
+  } | null>(null)
 
   // Layout effect: the canvas CSS size must change in the same commit as the surface
   // transform (which drops its scale() once renderedZoom catches up), or one frame is
@@ -489,15 +497,25 @@ export function useEditorCanvasRenderer({
       invalidateElementRect(viewportRef?.current)
     }
     const visibleBounds = computeCurrentVisibleBounds(renderedZoom, canvasRotation)
-    const liveOverridePixels = livePreviewPixelsRef?.current?.() ?? null
-    const basePixels = liveOverridePixels ?? composite
-    const displayPixels =
-      liveOverridePixels !== null && hasActiveDocumentEffects(effectiveDocument, postProcessing)
-        ? applyDocumentEffectStack(basePixels, width, height, effectiveDocument, postProcessing, {
-            selectionMask,
-            quality: 'draft',
-          })
-        : basePixels
+    let displayPixels: Uint8ClampedArray
+    const cached = cachedDisplayPixelsRef.current
+    if (cached !== null && cached.token === effectStackDepsToken) {
+      displayPixels = cached.pixels
+    } else {
+      const liveOverridePixels = livePreviewPixelsRef?.current?.() ?? null
+      const basePixels = liveOverridePixels ?? composite
+      displayPixels =
+        liveOverridePixels !== null && hasActiveDocumentEffects(effectiveDocument, postProcessing)
+          ? applyDocumentEffectStack(basePixels, width, height, effectiveDocument, postProcessing, {
+              selectionMask,
+              quality: 'draft',
+            })
+          : basePixels
+      cachedDisplayPixelsRef.current = {
+        token: effectStackDepsToken,
+        pixels: displayPixels,
+      }
+    }
     drawEditorCanvas(
       canvas,
       displayPixels,
@@ -517,6 +535,7 @@ export function useEditorCanvasRenderer({
     )
   }, [
     canvasRef,
+    effectStackDepsToken,
     composite,
     documentModel,
     activeLayerId,

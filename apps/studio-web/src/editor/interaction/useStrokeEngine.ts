@@ -508,10 +508,12 @@ export function useStrokeEngine({
         activeTool === 'rect' ||
         activeTool === 'light-beam' ||
         activeTool === 'light-streak'
-      const point =
-        isGeometricSnapTool && isAnySnapActive(current.document)
-          ? snapPointWithGuides(rawOriginPoint, current.document)
-          : rawOriginPoint
+      const shouldSnapStroke =
+        (isGeometricSnapTool || Boolean(prefsRef.current.freehandSnap)) &&
+        isAnySnapActive(current.document)
+      const point = shouldSnapStroke
+        ? snapPointWithGuides(rawOriginPoint, current.document)
+        : rawOriginPoint
       const rawOpacity = brushOpacityRef.current
       const isLightActive = isLightingTool(activeTool)
       if (isLightActive && rawOpacity <= 0) {
@@ -1012,6 +1014,11 @@ export function useStrokeEngine({
       const session = strokeRef.current
       if (session === null) return false
       const { width: docWidth, height: docHeight } = session.colorDocument.canvas
+      const isGeometricSnapTool =
+        session.tool === 'line' ||
+        session.tool === 'rect' ||
+        session.tool === 'light-beam' ||
+        session.tool === 'light-streak'
       let point = rawPoint
       if ((session.tool === 'brush' || session.tool === 'eraser') && stabilizerRef.current > 0) {
         if (!stabilizerCatchUpInvokeRef.current) {
@@ -1050,6 +1057,14 @@ export function useStrokeEngine({
         }
         if (pixelX === session.last.x && pixelY === session.last.y) return false
         point = { x: pixelX, y: pixelY }
+      }
+      if (
+        !isGeometricSnapTool &&
+        prefsRef.current.freehandSnap &&
+        isAnySnapActive(session.colorDocument)
+      ) {
+        point = snapPointWithGuides(point, session.colorDocument)
+        if (point.x === session.last.x && point.y === session.last.y) return false
       }
 
       const clampedPressure = Math.max(0.05, Math.min(1, Number.isFinite(pressure) ? pressure : 1))

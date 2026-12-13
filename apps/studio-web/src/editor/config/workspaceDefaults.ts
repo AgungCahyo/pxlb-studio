@@ -534,6 +534,8 @@ export function normalizeWorkspacePrefs(prefs: WorkspacePreferences): WorkspaceP
 
   const normalizedPixelSnap = typeof prefs.pixelSnap === 'boolean' ? prefs.pixelSnap : false
   const samePixelSnap = normalizedPixelSnap === (prefs.pixelSnap ?? false)
+  const normalizedFreehandSnap = typeof prefs.freehandSnap === 'boolean' ? prefs.freehandSnap : false
+  const sameFreehandSnap = normalizedFreehandSnap === (prefs.freehandSnap ?? false)
 
   if (
     sameProfiles &&
@@ -543,6 +545,7 @@ export function normalizeWorkspacePrefs(prefs: WorkspacePreferences): WorkspaceP
     normalizedQuickShapeHoldLine === prefs.quickShapeHoldLine &&
     normalizedIndicesStartAtZero === prefs.indicesStartAtZero &&
     samePixelSnap &&
+    sameFreehandSnap &&
     sameShortcuts &&
     sameJoystickSlots &&
     sameJoystickResetAfter &&
@@ -605,6 +608,7 @@ export function normalizeWorkspacePrefs(prefs: WorkspacePreferences): WorkspaceP
     quickShapeHoldLine: normalizedQuickShapeHoldLine,
     indicesStartAtZero: normalizedIndicesStartAtZero,
     pixelSnap: normalizedPixelSnap,
+    freehandSnap: normalizedFreehandSnap,
     timelapseEnabled: normalizedTimelapseEnabled,
     storageLocation: normalizedStorageLocation,
     keyboardShortcuts: normalizedShortcuts,
@@ -850,6 +854,7 @@ export type WorkspaceEnvironmentPreferences = Pick<
   | 'showHistoryButtons'
   | 'showPixelGrid'
   | 'pixelSnap'
+  | 'freehandSnap'
   | 'gridThreshold'
   | 'tiledMode'
   | 'pixelPerfect'
@@ -944,6 +949,7 @@ export function extractWorkspacePreferences(
     showHistoryButtons: prefs.showHistoryButtons,
     showPixelGrid: prefs.showPixelGrid,
     ...(prefs.pixelSnap !== undefined ? { pixelSnap: prefs.pixelSnap } : {}),
+    ...(prefs.freehandSnap !== undefined ? { freehandSnap: prefs.freehandSnap } : {}),
     gridThreshold: prefs.gridThreshold,
     tiledMode: prefs.tiledMode,
     pixelPerfect: prefs.pixelPerfect,
@@ -995,6 +1001,7 @@ export const DEFAULT_PREFS: WorkspacePreferences = {
   showHistoryButtons: true,
   showPixelGrid: true,
   pixelSnap: false,
+  freehandSnap: false,
   gridThreshold: 8,
   tiledMode: false,
   pixelPerfect: false,
