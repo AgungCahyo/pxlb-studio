@@ -4,7 +4,7 @@ import { openEditor } from './helpers'
 
 async function downloadAnimation(
   page: Page,
-  format: 'gif' | 'apng' | 'mov',
+  format: 'gif' | 'apng' | 'mov' | 'webm',
   scale = '1',
   watermark = false,
 ): Promise<Download> {
@@ -24,7 +24,7 @@ async function downloadAnimation(
   return download
 }
 
-test('FIO-EXP-009: GIF, APNG, and MOV export the timeline', async ({ page }) => {
+test('FIO-EXP-009: GIF, APNG, MOV, and WebM export the timeline', async ({ page }) => {
   await openEditor(page)
   await page.getByTestId('active-color').fill('#e5484d')
   await page.getByTestId('add-frame').click()
@@ -65,6 +65,23 @@ test('FIO-EXP-009: GIF, APNG, and MOV export the timeline', async ({ page }) => 
   expect(movBytes.includes(Buffer.from('moov'))).toBe(true)
   expect(movBytes.includes(Buffer.from('raw '))).toBe(true)
   await expect(page.getByTestId('status-message')).toContainText('Exported MOV (2 frames, 1×)')
+
+  const webm = await downloadAnimation(page, 'webm')
+  expect(webm.suggestedFilename()).toBe('untitled.webm')
+  const webmPath = await webm.path()
+  expect(webmPath).not.toBeNull()
+  if (webmPath === null) return
+  const webmBytes = await readFile(webmPath)
+  expect(webmBytes.subarray(0, 4).toString('hex')).toBe('1a45dfa3')
+  await expect(page.getByTestId('status-message')).toContainText('Exported WEBM (2 frames, 1×)')
+
+  // Verify MP4 container option is exposed in the format selector.
+  await page.getByTestId('export-studio').click()
+  const modal = page.getByTestId('export-modal')
+  await modal.getByRole('tab', { name: 'Animation' }).click()
+  await expect(page.getByTestId('export-animation-format').locator('option[value="mp4"]')).toHaveCount(1)
+  await modal.getByRole('button', { name: 'Close export studio' }).click()
+  await expect(modal).toHaveCount(0)
 
   // Watermark stamps at final scaled resolution (32*2 x 32*2+14 = 64x78), not scaled 14*2
   const watermarkedApng = await downloadAnimation(page, 'apng', '2', true)

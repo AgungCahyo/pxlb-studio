@@ -47,8 +47,27 @@ import {
   type TilemapContent,
   type TilemapLayerConfig,
 } from '@pxlb/document'
-import { snapPointToUnifiedGrid } from './grid/gridSnapping'
-import { snapPointToPixelGrid } from './grid/perspectiveGuides'
+import {
+  hexToRgb,
+  rgbToHex,
+  rgbToHsv,
+  hsvToRgb,
+  rgbToHsl,
+  hslToRgb,
+  generateColorRamp,
+  sortPaletteColors,
+} from './colorUtils'
+export {
+  hexToRgb,
+  rgbToHex,
+  rgbToHsv,
+  hsvToRgb,
+  rgbToHsl,
+  hslToRgb,
+  generateColorRamp,
+  sortPaletteColors,
+}
+export { snapPointToActiveGuides, type GuideSnapContext } from './guideSnap'
 import {
   clampPaletteColumns,
   resolvePaletteArrangement,
@@ -7723,151 +7742,7 @@ export function applyPalettePlacementToDocument(
   )
 }
 
-// --- Color model math for Pixquare HSV / HSL / RGB Picker & Ramp Generator ---
-
-export function hexToRgb(hex: string): { r: number; g: number; b: number } {
-  const clean = hex.replace('#', '')
-  const num = parseInt(clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean, 16)
-  if (Number.isNaN(num)) return { r: 0, g: 0, b: 0 }
-  return { r: (num >> 16) & 255, g: (num >> 8) & 255, b: num & 255 }
-}
-
-export function rgbToHex(r: number, g: number, b: number): string {
-  const clamp = (v: number) => Math.min(255, Math.max(0, Math.round(v))).toString(16).padStart(2, '0')
-  return `#${clamp(r)}${clamp(g)}${clamp(b)}`
-}
-
-export function rgbToHsv(r: number, g: number, b: number): { h: number; s: number; v: number } {
-  const rn = r / 255
-  const gn = g / 255
-  const bn = b / 255
-  const max = Math.max(rn, gn, bn)
-  const min = Math.min(rn, gn, bn)
-  const d = max - min
-  let h = 0
-  if (d !== 0) {
-    if (max === rn) h = ((gn - bn) / d + (gn < bn ? 6 : 0)) / 6
-    else if (max === gn) h = ((bn - rn) / d + 2) / 6
-    else h = ((rn - gn) / d + 4) / 6
-  }
-  const s = max === 0 ? 0 : d / max
-  return { h: Math.round(h * 360), s: Math.round(s * 100), v: Math.round(max * 100) }
-}
-
-export function hsvToRgb(h: number, s: number, v: number): { r: number; g: number; b: number } {
-  const hn = ((h % 360) + 360) % 360
-  const sn = Math.min(100, Math.max(0, s)) / 100
-  const vn = Math.min(100, Math.max(0, v)) / 100
-  const c = vn * sn
-  const x = c * (1 - Math.abs(((hn / 60) % 2) - 1))
-  const m = vn - c
-  let rn = 0
-  let gn = 0
-  let bn = 0
-  if (hn < 60) [rn, gn, bn] = [c, x, 0]
-  else if (hn < 120) [rn, gn, bn] = [x, c, 0]
-  else if (hn < 180) [rn, gn, bn] = [0, c, x]
-  else if (hn < 240) [rn, gn, bn] = [0, x, c]
-  else if (hn < 300) [rn, gn, bn] = [x, 0, c]
-  else [rn, gn, bn] = [c, 0, x]
-  return {
-    r: Math.round((rn + m) * 255),
-    g: Math.round((gn + m) * 255),
-    b: Math.round((bn + m) * 255),
-  }
-}
-
-export function rgbToHsl(r: number, g: number, b: number): { h: number; s: number; l: number } {
-  const rn = r / 255
-  const gn = g / 255
-  const bn = b / 255
-  const max = Math.max(rn, gn, bn)
-  const min = Math.min(rn, gn, bn)
-  const l = (max + min) / 2
-  let h = 0
-  let s = 0
-  if (max !== min) {
-    const d = max - min
-    s = l > 0.5 ? d / (2 - max - min) : d / (max + min)
-    if (max === rn) h = (gn - bn) / d + (gn < bn ? 6 : 0)
-    else if (max === gn) h = (bn - rn) / d + 2
-    else h = (rn - gn) / d + 4
-    h /= 6
-  }
-  return { h: Math.round(h * 360), s: Math.round(s * 100), l: Math.round(l * 100) }
-}
-
-export function hslToRgb(h: number, s: number, l: number): { r: number; g: number; b: number } {
-  const hn = (((h % 360) + 360) % 360) / 360
-  const sn = Math.min(100, Math.max(0, s)) / 100
-  const ln = Math.min(100, Math.max(0, l)) / 100
-  if (sn === 0) {
-    const val = Math.round(ln * 255)
-    return { r: val, g: val, b: val }
-  }
-  const hue2rgb = (p: number, q: number, t: number) => {
-    let tt = t
-    if (tt < 0) tt += 1
-    if (tt > 1) tt -= 1
-    if (tt < 1 / 6) return p + (q - p) * 6 * tt
-    if (tt < 1 / 2) return q
-    if (tt < 2 / 3) return p + (q - p) * (2 / 3 - tt) * 6
-    return p
-  }
-  const q = ln < 0.5 ? ln * (1 + sn) : ln + sn - ln * sn
-  const p = 2 * ln - q
-  return {
-    r: Math.round(hue2rgb(p, q, hn + 1 / 3) * 255),
-    g: Math.round(hue2rgb(p, q, hn) * 255),
-    b: Math.round(hue2rgb(p, q, hn - 1 / 3) * 255),
-  }
-}
-
-export function generateColorRamp(startHex: string, endHex: string, steps: number): string[] {
-  const count = Math.max(2, Math.min(16, Math.round(steps)))
-  const a = hexToRgb(startHex)
-  const b = hexToRgb(endHex)
-  const result: string[] = []
-  for (let i = 0; i < count; i += 1) {
-    const t = i / (count - 1)
-    result.push(
-      rgbToHex(
-        a.r + (b.r - a.r) * t,
-        a.g + (b.g - a.g) * t,
-        a.b + (b.b - a.b) * t,
-      ),
-    )
-  }
-  return result
-}
-
-export function sortPaletteColors(
-  colors: readonly string[],
-  mode: 'hue' | 'luminance' | 'chroma',
-): string[] {
-  if (colors.length <= 2) return [...colors]
-  const [paper, ...rest] = colors
-  const sorted = [...rest].sort((a, b) => {
-    const ra = hexToRgb(a)
-    const rb = hexToRgb(b)
-    if (mode === 'luminance') {
-      const la = 0.2126 * ra.r + 0.7152 * ra.g + 0.0722 * ra.b
-      const lb = 0.2126 * rb.r + 0.7152 * rb.g + 0.0722 * rb.b
-      return la - lb
-    }
-    if (mode === 'chroma') {
-      const ca = Math.max(ra.r, ra.g, ra.b) - Math.min(ra.r, ra.g, ra.b)
-      const cb = Math.max(rb.r, rb.g, rb.b) - Math.min(rb.r, rb.g, rb.b)
-      if (cb !== ca) return cb - ca
-      return rgbToHsv(ra.r, ra.g, ra.b).h - rgbToHsv(rb.r, rb.g, rb.b).h
-    }
-    const ha = rgbToHsv(ra.r, ra.g, ra.b)
-    const hb = rgbToHsv(rb.r, rb.g, rb.b)
-    if (ha.h !== hb.h) return ha.h - hb.h
-    return ha.v - hb.v
-  })
-  return paper !== undefined ? [paper, ...sorted] : sorted
-}
+// Color model math moved to ./colorUtils (re-exported at top of model.ts)
 
 export function computeLayerContentBounds(
   doc: ProjectDocument,
@@ -8145,213 +8020,4 @@ export function convertDocumentColorMode(
   })
 }
 
-export interface GuideSnapContext {
-  readonly snapEnabled: boolean
-  readonly guides: readonly { readonly orientation: 'horizontal' | 'vertical'; readonly position: number }[]
-  readonly customGrid?: {
-    readonly enabled: boolean
-    readonly width: number
-    readonly height: number
-    readonly offsetX: number
-    readonly offsetY: number
-  } | null
-  readonly isometricGrid?: { readonly enabled: boolean; readonly size: number } | null
-  readonly gridConfig?: GridConfig | null
-  readonly gridSnapThreshold?: number
-  readonly perspectiveGuides?: {
-    readonly enabled: boolean
-    readonly lineCount: number
-    readonly points: readonly { readonly x: number; readonly y: number }[]
-    readonly horizonY?: number
-    readonly showHorizon?: boolean
-    readonly snapEnabled?: boolean
-  } | null
-  readonly canvasHeight: number
-  readonly threshold?: number
-  readonly pixelSnap?: boolean
-}
-
-/**
- * Unified snapping onto Guide Lines (H/V), Unified Grid System (Square, Iso, Hex, Diamond, Dot, Triangular, Custom),
- * legacy grid descriptors, Perspective horizon & rays, and 1x1 document pixel grid.
- */
-const perspectiveRayVectorCache = new Map<number, Float64Array>()
-
-function getPerspectiveRayVectors(count: number): Float64Array {
-  let cached = perspectiveRayVectorCache.get(count)
-  if (cached === undefined) {
-    cached = new Float64Array(count * 2)
-    for (let i = 0; i < count; i += 1) {
-      const theta = (i * Math.PI * 2) / count
-      cached[i * 2] = Math.cos(theta)
-      cached[i * 2 + 1] = Math.sin(theta)
-    }
-    perspectiveRayVectorCache.set(count, cached)
-  }
-  return cached
-}
-
-export function snapPointToActiveGuides(pt: Point, ctx: GuideSnapContext): Point {
-  const unifiedActive = Boolean(ctx.gridConfig?.snapEnabled)
-  const perspActive = Boolean(ctx.perspectiveGuides?.enabled && ctx.perspectiveGuides?.snapEnabled)
-  if (!ctx.snapEnabled && !unifiedActive && !perspActive) {
-    if (ctx.pixelSnap) {
-      return snapPointToPixelGrid(pt)
-    }
-    return pt
-  }
-  const threshold = ctx.threshold ?? 2
-  let snappedX = pt.x
-  let snappedY = pt.y
-  let bestGuideXDist = threshold + 1e-6
-  let bestGuideYDist = threshold + 1e-6
-
-  if (ctx.snapEnabled) {
-    for (const guide of ctx.guides) {
-      if (guide.orientation === 'vertical') {
-        const dist = Math.abs(pt.x - guide.position)
-        if (dist <= bestGuideXDist) {
-          bestGuideXDist = dist
-          snappedX = guide.position
-        }
-      } else {
-        const dist = Math.abs(pt.y - guide.position)
-        if (dist <= bestGuideYDist) {
-          bestGuideYDist = dist
-          snappedY = guide.position
-        }
-      }
-    }
-
-    if (
-      ctx.gridConfig === undefined &&
-      ctx.customGrid?.enabled &&
-      ctx.customGrid.width > 0 &&
-      ctx.customGrid.height > 0
-    ) {
-      const gw = Math.max(1, Math.round(ctx.customGrid.width))
-      const gh = Math.max(1, Math.round(ctx.customGrid.height))
-      const ox = ((Math.round(ctx.customGrid.offsetX) % gw) + gw) % gw
-      const oy = ((Math.round(ctx.customGrid.offsetY) % gh) + gh) % gh
-      const nearestGridX = Math.round((pt.x - ox) / gw) * gw + ox
-      const nearestGridY = Math.round((pt.y - oy) / gh) * gh + oy
-      const distX = Math.abs(pt.x - nearestGridX)
-      const distY = Math.abs(pt.y - nearestGridY)
-      if (distX <= bestGuideXDist) {
-        bestGuideXDist = distX
-        snappedX = nearestGridX
-      }
-      if (distY <= bestGuideYDist) {
-        bestGuideYDist = distY
-        snappedY = nearestGridY
-      }
-    }
-  }
-
-  let bestCandidate: Point = { x: snappedX, y: snappedY }
-  let bestCandidateDist = Math.hypot(bestCandidate.x - pt.x, bestCandidate.y - pt.y)
-  const hasOrthogonalSnap =
-    ctx.snapEnabled && (bestGuideXDist <= threshold || bestGuideYDist <= threshold)
-
-  if (ctx.gridConfig !== undefined && ctx.gridConfig !== null && ctx.gridConfig.snapEnabled) {
-    const res = snapPointToUnifiedGrid(pt, ctx.gridConfig, {
-      ...(ctx.gridSnapThreshold !== undefined ? { threshold: ctx.gridSnapThreshold } : {}),
-      roundToPixel: true,
-    })
-    if (res.snapped) {
-      const dist = Math.hypot(res.point.x - pt.x, res.point.y - pt.y)
-      if (!hasOrthogonalSnap || dist < bestCandidateDist) {
-        bestCandidateDist = dist
-        bestCandidate = res.point
-      }
-    }
-  } else if (
-    ctx.snapEnabled &&
-    ctx.gridConfig === undefined &&
-    ctx.isometricGrid?.enabled &&
-    ctx.isometricGrid.size > 0
-  ) {
-    // Legacy isometric snapping fallback for callers without gridConfig
-    const step = Math.max(4, Math.round(ctx.isometricGrid.size))
-    const c0Exact = pt.x - 2 * pt.y
-    const c1Exact = pt.x + 2 * (pt.y - ctx.canvasHeight)
-    const c0Candidates = [Math.floor(c0Exact / step) * step, Math.ceil(c0Exact / step) * step]
-    const c1Candidates = [Math.floor(c1Exact / step) * step, Math.ceil(c1Exact / step) * step]
-
-    for (const c0 of c0Candidates) {
-      for (const c1 of c1Candidates) {
-        const vx = Math.round(0.5 * (c0 + c1) + ctx.canvasHeight)
-        const vy = Math.round(0.5 * (vx - c0))
-        const dist = Math.hypot(vx - pt.x, vy - pt.y)
-        if (dist <= threshold * 1.5 && (!hasOrthogonalSnap || dist < bestCandidateDist)) {
-          bestCandidateDist = dist
-          bestCandidate = { x: vx, y: vy }
-        }
-      }
-    }
-
-    for (const c0 of c0Candidates) {
-      const signed = (pt.x - c0 - 2 * pt.y) / 5
-      const projX = Math.round(pt.x - signed)
-      const projY = Math.round(pt.y + 2 * signed)
-      const dist = Math.hypot(projX - pt.x, projY - pt.y)
-      if (dist <= threshold && (!hasOrthogonalSnap || dist < bestCandidateDist)) {
-        bestCandidateDist = dist
-        bestCandidate = { x: projX, y: projY }
-      }
-    }
-    for (const c1 of c1Candidates) {
-      const signed = (pt.x - c1 + 2 * (pt.y - ctx.canvasHeight)) / 5
-      const projX = Math.round(pt.x - signed)
-      const projY = Math.round(pt.y - 2 * signed)
-      const dist = Math.hypot(projX - pt.x, projY - pt.y)
-      if (dist <= threshold && (!hasOrthogonalSnap || dist < bestCandidateDist)) {
-        bestCandidateDist = dist
-        bestCandidate = { x: projX, y: projY }
-      }
-    }
-  }
-
-  if (perspActive && ctx.perspectiveGuides) {
-    if (ctx.perspectiveGuides.horizonY !== undefined && ctx.perspectiveGuides.showHorizon !== false) {
-      const distY = Math.abs(pt.y - ctx.perspectiveGuides.horizonY)
-      if (distY <= threshold) {
-        const candidate: Point = { x: bestCandidate.x, y: ctx.perspectiveGuides.horizonY }
-        const dist = Math.hypot(candidate.x - pt.x, candidate.y - pt.y)
-        if (!hasOrthogonalSnap || dist <= bestCandidateDist) {
-          bestCandidateDist = dist
-          bestCandidate = candidate
-        }
-      }
-    }
-    if (ctx.perspectiveGuides.points.length > 0) {
-      const count = Math.max(4, Math.min(36, Math.round(ctx.perspectiveGuides.lineCount)))
-      const rayVecs = getPerspectiveRayVectors(count)
-      for (const vp of ctx.perspectiveGuides.points) {
-        const dx = pt.x - vp.x
-        const dy = pt.y - vp.y
-        const r = Math.hypot(dx, dy)
-        if (r < 0.5) continue
-        for (let i = 0; i < count; i += 1) {
-          const ux = rayVecs[i * 2]!
-          const uy = rayVecs[i * 2 + 1]!
-          const dot = dx * ux + dy * uy
-          if (dot <= 0) continue
-          const projX = Math.round(vp.x + ux * dot)
-          const projY = Math.round(vp.y + uy * dot)
-          const dist = Math.hypot(projX - pt.x, projY - pt.y)
-          if (dist <= threshold && (!hasOrthogonalSnap || dist < bestCandidateDist)) {
-            bestCandidateDist = dist
-            bestCandidate = { x: projX, y: projY }
-          }
-        }
-      }
-    }
-  }
-
-  if (ctx.pixelSnap && !unifiedActive) {
-    return snapPointToPixelGrid(bestCandidate)
-  }
-
-  return bestCandidate
-}
+// Unified guide, grid, and perspective snapping moved to ./guideSnap (re-exported at top of model.ts)

@@ -18,7 +18,7 @@ export const LANDING_ASIA: Record<AsiaLandingLocale, LandingCopy> = {
       homeAria: 'Beranda PXLB Studio',
     },
     hero: {
-      eyebrow: 'PXLB STUDIO · PIXEL ART 2D & ANIMASI',
+      eyebrow: 'PXLB STUDIO · PRATINJAU PENGEMBANGAN PUBLIK',
       titleLine1: 'Pixel art penuh presisi.',
       titleLine2: 'Kedalaman berlapis yang hidup.',
       subtitle:
@@ -240,7 +240,7 @@ export const LANDING_ASIA: Record<AsiaLandingLocale, LandingCopy> = {
       homeAria: 'PXLB Studio ホーム',
     },
     hero: {
-      eyebrow: 'PXLB STUDIO · 2Dドット絵＆アニメーション',
+      eyebrow: 'PXLB STUDIO · パブリック開発プレビュー',
       titleLine1: '手描きのドット絵。',
       titleLine2: '層が織りなす奥行き。',
       subtitle:
@@ -462,7 +462,7 @@ export const LANDING_ASIA: Record<AsiaLandingLocale, LandingCopy> = {
       homeAria: 'PXLB Studio 홈',
     },
     hero: {
-      eyebrow: 'PXLB STUDIO · 2D 픽셀 아트 & 애니메이션',
+      eyebrow: 'PXLB STUDIO · 공개 개발 프리뷰',
       titleLine1: '정교한 2D 픽셀 아트.',
       titleLine2: '살아 숨 쉬는 레이어 깊이.',
       subtitle:
@@ -684,7 +684,7 @@ export const LANDING_ASIA: Record<AsiaLandingLocale, LandingCopy> = {
       homeAria: 'หน้าแรก PXLB Studio',
     },
     hero: {
-      eyebrow: 'PXLB STUDIO · พิกเซลอาร์ต 2D และแอนิเมชัน',
+      eyebrow: 'PXLB STUDIO · พรีวิวการพัฒนาสาธารณะ',
       titleLine1: 'งานพิกเซลอาร์ต 2D ประณีต',
       titleLine2: 'มิติลึกแบบหลายเลเยอร์ที่มีชีวิต',
       subtitle:
@@ -906,7 +906,7 @@ export const LANDING_ASIA: Record<AsiaLandingLocale, LandingCopy> = {
       homeAria: 'PXLB Studio 首页',
     },
     hero: {
-      eyebrow: 'PXLB STUDIO · 2D 像素画与动画',
+      eyebrow: 'PXLB STUDIO · 公开开发预览版',
       titleLine1: '匠心手绘像素，',
       titleLine2: '灵动分层景深。',
       subtitle:
@@ -1128,7 +1128,7 @@ export const LANDING_ASIA: Record<AsiaLandingLocale, LandingCopy> = {
       homeAria: 'PXLB Studio 首頁',
     },
     hero: {
-      eyebrow: 'PXLB STUDIO · 2D 像素畫與動畫',
+      eyebrow: 'PXLB STUDIO · 公開開發預覽版',
       titleLine1: '匠心手繪像素，',
       titleLine2: '靈動分層景深。',
       subtitle:

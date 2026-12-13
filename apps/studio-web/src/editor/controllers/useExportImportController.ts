@@ -23,7 +23,9 @@ import {
   animatedContainerExtension,
   animatedContainerMime,
   encodeAnimatedMov,
+  encodeAnimatedVideoAsync,
   finalizeAnimatedFrames,
+  isVideoContainerFormat,
 } from '../animatedContainers'
 import {
   applyWatermarkRgba,
@@ -303,7 +305,7 @@ export function useExportImportController({
         opts.watermark ? applyWatermarkRgba : undefined,
       )
       const format = opts.format
-      const label = format === 'apng' ? 'APNG' : format === 'mov' ? 'MOV' : 'GIF'
+      const label = format === 'apng' ? 'APNG' : format.toUpperCase()
       if (format === 'apng') {
         const bytes = await encodeApngAsync(finalized.frames, finalized.width, finalized.height, 1)
         downloadBlob(
@@ -312,6 +314,18 @@ export function useExportImportController({
         )
       } else if (format === 'mov') {
         const bytes = encodeAnimatedMov(finalized.frames, finalized.width, finalized.height, 1)
+        downloadBlob(
+          new Blob([new Uint8Array(bytes)], { type: animatedContainerMime(format) }),
+          exportFilename(documentModel.meta.title, animatedContainerExtension(format)),
+        )
+      } else if (isVideoContainerFormat(format)) {
+        const bytes = await encodeAnimatedVideoAsync(
+          finalized.frames,
+          finalized.width,
+          finalized.height,
+          format,
+          1,
+        )
         downloadBlob(
           new Blob([new Uint8Array(bytes)], { type: animatedContainerMime(format) }),
           exportFilename(documentModel.meta.title, animatedContainerExtension(format)),

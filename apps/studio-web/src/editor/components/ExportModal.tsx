@@ -13,7 +13,11 @@ import {
   normalizeProject3DSettings,
 } from '../three/settings'
 import { isThreeDEnabled } from '../config/featureFlags'
-import type { AnimatedContainerFormat } from '../animatedContainers'
+import {
+  isVideoContainerFormat,
+  isVideoContainerSupported,
+  type AnimatedContainerFormat,
+} from '../animatedContainers'
 import type {
   AnimationExportDirection,
   ImageExportFormat,
@@ -187,6 +191,11 @@ export function ExportModal({
   const sheetImportRef = useRef<HTMLInputElement | null>(null)
 
   if (!open) return null
+
+  const animVideoUnsupported =
+    isVideoContainerFormat(gifFormat) && !isVideoContainerSupported(gifFormat)
+  const timelapseVideoUnsupported =
+    isVideoContainerFormat(timelapseFormat) && !isVideoContainerSupported(timelapseFormat)
 
   const outPngW =
     selectionOnly && selection !== null ? selection.rect.width * pngScale : docWidth * pngScale
@@ -586,6 +595,8 @@ export function ExportModal({
                   <option value="gif">{t('export.extra.animFmtGif')}</option>
                   <option value="apng">{t('export.extra.animFmtApng')}</option>
                   <option value="mov">{t('export.extra.animFmtMov')}</option>
+                  <option value="webm">{t('export.extra.animFmtWebm')}</option>
+                  <option value="mp4">{t('export.extra.animFmtMp4')}</option>
                 </select>
               </label>
               <label className="select-row">
@@ -646,16 +657,23 @@ export function ExportModal({
                 <span>{t('export.watermark')}</span>
               </label>
               <p className="panel-note">
-                {gifFormat === 'gif'
-                  ? t('export.extra.gifNote')
-                  : gifFormat === 'apng'
-                    ? t('export.extra.apngNote')
-                    : t('export.extra.movNote')}
+                {animVideoUnsupported
+                  ? t('export.extra.videoUnsupportedNote', { format: gifFormat.toUpperCase() })
+                  : gifFormat === 'gif'
+                    ? t('export.extra.gifNote')
+                    : gifFormat === 'apng'
+                      ? t('export.extra.apngNote')
+                      : gifFormat === 'webm'
+                        ? t('export.extra.webmNote')
+                        : gifFormat === 'mp4'
+                          ? t('export.extra.mp4Note')
+                          : t('export.extra.movNote')}
               </p>
               <button
                 type="button"
                 className="button button-accent full-width-btn"
                 data-testid="export-animation-download"
+                disabled={animVideoUnsupported}
                 onClick={() => {
                   onExportGif({
                     format: gifFormat,
@@ -672,7 +690,11 @@ export function ExportModal({
                   ? t('export.downloadGif')
                   : gifFormat === 'apng'
                     ? t('export.downloadApng')
-                    : t('export.downloadMov')}
+                    : gifFormat === 'webm'
+                      ? t('export.downloadWebm')
+                      : gifFormat === 'mp4'
+                        ? t('export.downloadMp4')
+                        : t('export.downloadMov')}
               </button>
             </div>
           ) : null}
@@ -700,6 +722,8 @@ export function ExportModal({
                   onChange={(e) => setTimelapseFormat(e.target.value as TimelapseVideoFormat)}
                 >
                   <option value="mov">{t('export.extra.tlFmtMov')}</option>
+                  <option value="webm">{t('export.extra.tlFmtWebm')}</option>
+                  <option value="mp4">{t('export.extra.tlFmtMp4')}</option>
                   <option value="apng">{t('export.extra.tlFmtApng')}</option>
                   <option value="gif">{t('export.extra.tlFmtGif')}</option>
                 </select>
@@ -763,12 +787,15 @@ export function ExportModal({
                     })}
               </p>
               <p className="panel-note">
-                {t('export.extra.tlPlaybackNote')}
+                {timelapseVideoUnsupported
+                  ? t('export.extra.videoUnsupportedNote', { format: timelapseFormat.toUpperCase() })
+                  : t('export.extra.tlPlaybackNote')}
               </p>
               <button
                 type="button"
                 className="button button-accent full-width-btn"
                 data-testid="export-timelapse-download"
+                disabled={timelapseVideoUnsupported}
                 onClick={() => {
                   void onExportTimelapseVideo({
                     format: timelapseFormat,

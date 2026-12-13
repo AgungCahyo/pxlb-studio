@@ -2,18 +2,27 @@ import { crc32 } from './formats'
 import { scaleRgbaNearest, type GifFrameInput } from './export'
 import { zlibCompress } from './pxFormat'
 
-/** Animated containers for FIO-EXP-009. APNG keeps the `.png` extension. */
-export type AnimatedContainerFormat = 'gif' | 'apng' | 'mov'
+/** Animated containers for FIO-EXP-009 plus modern WebM/MP4 video containers. APNG keeps the `.png` extension. */
+export type AnimatedContainerFormat = 'gif' | 'apng' | 'mov' | 'webm' | 'mp4'
+export type VideoContainerFormat = 'webm' | 'mp4'
+
+export function isVideoContainerFormat(format: AnimatedContainerFormat): format is VideoContainerFormat {
+  return format === 'webm' || format === 'mp4'
+}
 
 export function animatedContainerExtension(format: AnimatedContainerFormat): string {
   if (format === 'gif') return 'gif'
   if (format === 'mov') return 'mov'
+  if (format === 'webm') return 'webm'
+  if (format === 'mp4') return 'mp4'
   return 'png'
 }
 
 export function animatedContainerMime(format: AnimatedContainerFormat): string {
   if (format === 'gif') return 'image/gif'
   if (format === 'mov') return 'video/quicktime'
+  if (format === 'webm') return 'video/webm'
+  if (format === 'mp4') return 'video/mp4'
   return 'image/png'
 }
 
@@ -421,4 +430,209 @@ export function encodeConstantFpsMov(
   const samples = scaled.map((frame) => argbFrame(frame.pixels, first.width, first.height))
   const delays = scaled.map(() => 1)
   return encodeMovSamples(samples, delays, first.width, first.height, safeFps)
+}
+
+const VIDEO_MIME_CANDIDATES: Record<VideoContainerFormat, readonly string[]> = {
+  webm: ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'],
+  mp4: ['video/mp4;codecs=avc1.42E01E', 'video/mp4;codecs=avc1', 'video/mp4;codecs=vp9', 'video/mp4'],
+}
+
+export function resolveSupportedVideoMimeType(
+  format: VideoContainerFormat,
+  isTypeSupported?: (mime: string) => boolean,
+): string | null {
+  const check =
+    isTypeSupported ??
+    ((mime: string) =>
+      typeof MediaRecorder !== 'undefined' &&
+      typeof MediaRecorder.isTypeSupported === 'function' &&
+      MediaRecorder.isTypeSupported(mime))
+  for (const candidate of VIDEO_MIME_CANDIDATES[format]) {
+    try {
+      if (check(candidate)) return candidate
+    } catch {
+      // Try next MIME candidate.
+    }
+  }
+  return null
+}
+
+export function isVideoContainerSupported(
+  format: VideoContainerFormat,
+  isTypeSupported?: (mime: string) => boolean,
+): boolean {
+  return resolveSupportedVideoMimeType(format, isTypeSupported) !== null
+}
+
+export interface VideoRecorderCanvasLike {
+  width: number
+  height: number
+  getContext(type: '2d'): VideoRecorderContext2DLike | null
+  captureStream(frameRate?: number): MediaStream
+}
+
+export interface VideoRecorderContext2DLike {
+  imageSmoothingEnabled: boolean
+  createImageData(width: number, height: number): ImageData
+  putImageData(imageData: ImageData, dx: number, dy: number): void
+}
+
+export interface VideoMediaRecorderLike {
+  ondataavailable: ((event: { readonly data: Blob }) => void) | null
+  onstop: (() => void) | null
+  onerror: ((event: Event) => void) | null
+  start(timeslice?: number): void
+  stop(): void
+}
+
+export interface VideoRecorderDeps {
+  readonly isTypeSupported?: (mime: string) => boolean
+  readonly createCanvas?: (width: number, height: number) => VideoRecorderCanvasLike
+  readonly createRecorder?: (
+    stream: MediaStream,
+    options: { readonly mimeType: string; readonly videoBitsPerSecond: number },
+  ) => VideoMediaRecorderLike
+  readonly waitMs?: (ms: number) => Promise<void>
+}
+
+async function encodeVideoFramesWithMediaRecorder(
+  frames: readonly { readonly pixels: Uint8ClampedArray; readonly delayMs: number }[],
+  width: number,
+  height: number,
+  format: VideoContainerFormat,
+  deps?: VideoRecorderDeps,
+): Promise<Uint8Array> {
+  if (frames.length === 0) throw new Error('Animated export needs at least one frame')
+  const mimeType = resolveSupportedVideoMimeType(format, deps?.isTypeSupported)
+  if (mimeType === null) {
+    throw new Error(
+      `${format.toUpperCase()} recording is not supported by MediaRecorder in this browser`,
+    )
+  }
+
+  const canvas =
+    deps?.createCanvas?.(width, height) ??
+    (() => {
+      if (typeof document === 'undefined') {
+        throw new Error('Canvas video encoding requires a browser document')
+      }
+      const el = document.createElement('canvas')
+      el.width = width
+      el.height = height
+      return el as unknown as VideoRecorderCanvasLike
+    })()
+
+  canvas.width = width
+  canvas.height = height
+  const ctx = canvas.getContext('2d')
+  if (ctx === null) throw new Error('Canvas 2D context is unavailable')
+  ctx.imageSmoothingEnabled = false
+
+  const drawFrame = (pixels: Uint8ClampedArray) => {
+    const imgData =
+      typeof ctx.createImageData === 'function'
+        ? ctx.createImageData(width, height)
+        : new ImageData(width, height)
+    imgData.data.set(pixels.subarray(0, width * height * 4))
+    ctx.putImageData(imgData, 0, 0)
+  }
+
+  // Paint frame 0 before opening the capture stream so the initial track frame is ready.
+  drawFrame(frames[0]!.pixels)
+
+  const stream = canvas.captureStream(0)
+  const videoTrack = stream.getVideoTracks()[0] as
+    | (MediaStreamTrack & { requestFrame?: () => void })
+    | undefined
+
+  const bitsPerSecond = Math.max(1_000_000, Math.min(20_000_000, width * height * 24))
+  const recorder: VideoMediaRecorderLike =
+    deps?.createRecorder?.(stream, { mimeType, videoBitsPerSecond: bitsPerSecond }) ??
+    (() => {
+      if (typeof MediaRecorder === 'undefined') {
+        throw new Error('MediaRecorder is unavailable in this environment')
+      }
+      return new MediaRecorder(stream, {
+        mimeType,
+        videoBitsPerSecond: bitsPerSecond,
+      }) as unknown as VideoMediaRecorderLike
+    })()
+
+  const waitMs =
+    deps?.waitMs ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)))
+
+  const chunks: Blob[] = []
+  const stoppedPromise = new Promise<Uint8Array>((resolve, reject) => {
+    recorder.ondataavailable = (event: { readonly data: Blob }) => {
+      if (event.data && event.data.size > 0) chunks.push(event.data)
+    }
+    recorder.onerror = () => {
+      reject(new Error(`${format.toUpperCase()} video encoding failed`))
+    }
+    recorder.onstop = () => {
+      const blob = new Blob(chunks, { type: mimeType })
+      void blob
+        .arrayBuffer()
+        .then((buf) => resolve(new Uint8Array(buf)))
+        .catch(reject)
+    }
+  })
+
+  try {
+    recorder.start(100)
+    for (const frame of frames) {
+      drawFrame(frame.pixels)
+      videoTrack?.requestFrame?.()
+      await waitMs(clampAnimationDelayMs(frame.delayMs))
+    }
+    recorder.stop()
+    return await stoppedPromise
+  } finally {
+    for (const track of stream.getTracks()) {
+      track.stop()
+    }
+  }
+}
+
+export async function encodeAnimatedVideoAsync(
+  frames: readonly GifFrameInput[],
+  width: number,
+  height: number,
+  format: VideoContainerFormat,
+  scale = 1,
+  deps?: VideoRecorderDeps,
+): Promise<Uint8Array> {
+  const animation = scaleAnimation(frames, width, height, scale)
+  return encodeVideoFramesWithMediaRecorder(
+    animation.frames,
+    animation.width,
+    animation.height,
+    format,
+    deps,
+  )
+}
+
+export async function encodeConstantFpsVideoAsync(
+  frames: readonly Uint8ClampedArray[],
+  width: number,
+  height: number,
+  format: VideoContainerFormat,
+  fps = TIMELAPSE_VIDEO_FPS,
+  scale = 1,
+  deps?: VideoRecorderDeps,
+): Promise<Uint8Array> {
+  if (frames.length === 0) throw new Error('Animated export needs at least one frame')
+  const safeFps = Math.max(1, Math.min(240, Math.round(fps)))
+  const sourceWidth = Math.max(1, Math.round(width))
+  const sourceHeight = Math.max(1, Math.round(height))
+  const scaled = frames.map((pixels) => scaleRgbaNearest(pixels, sourceWidth, sourceHeight, scale))
+  const first = scaled[0]!
+  const delayMs = clampAnimationDelayMs(1000 / safeFps)
+  return encodeVideoFramesWithMediaRecorder(
+    scaled.map((frame) => ({ pixels: frame.pixels, delayMs })),
+    first.width,
+    first.height,
+    format,
+    deps,
+  )
 }

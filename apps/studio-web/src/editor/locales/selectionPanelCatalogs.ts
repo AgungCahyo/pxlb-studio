@@ -1,19 +1,6 @@
 import type { StudioLocale } from '../locale'
-
-export const SELECTION_PANEL_EN = {
-  'selectionPanel.title': 'Selection',
-  'selectionPanel.toggleAria': 'Toggle Selection Options panel',
-  'selectionPanel.section.shape': 'Tool',
-  'selectionPanel.section.mode': 'Combine',
-  'selectionPanel.section.actions': 'Mask Actions',
-  'selectionPanel.section.clipboard': 'Edit & Clipboard',
-  'selectionPanel.tip.box': 'Drag to select · Drag inside to move · Alt+drag clones',
-  'selectionPanel.tip.ellipse': 'Drag ellipse to select · Drag inside to move',
-  'selectionPanel.tip.lasso': 'Draw freehand loop to select',
-  'selectionPanel.tip.boolean': 'Boolean combine active — drag to refine selection',
-} as const
-
-export type SelectionPanelMessageId = keyof typeof SELECTION_PANEL_EN
+import type { SelectionPanelMessageId } from './enSubCatalogs'
+export { SELECTION_PANEL_EN, type SelectionPanelMessageId } from './enSubCatalogs'
 
 export const SELECTION_PANEL_CATALOGS: Record<
   Exclude<StudioLocale, 'en'>,

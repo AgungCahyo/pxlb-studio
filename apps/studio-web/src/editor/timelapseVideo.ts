@@ -4,6 +4,8 @@ import {
   animatedContainerMime,
   encodeConstantFpsApng,
   encodeConstantFpsMov,
+  encodeConstantFpsVideoAsync,
+  type VideoRecorderDeps,
 } from './animatedContainers'
 import { encodeAnimatedGif, scaleRgbaNearest } from './export'
 import type { TimelapseFrame } from './pxtl'
@@ -12,7 +14,7 @@ import { encodeConstantFpsApngAsync, encodeGifAsync } from './workers/encodeClie
 export const TIMELAPSE_CONSTANT_FPS = TIMELAPSE_VIDEO_FPS
 export const TIMELAPSE_SPEED_PRESETS = [0.25, 0.5, 1, 2, 4, 8, 16] as const
 
-export type TimelapseVideoFormat = 'mov' | 'apng' | 'gif'
+export type TimelapseVideoFormat = 'mov' | 'webm' | 'mp4' | 'apng' | 'gif'
 
 export interface TimelapseVideoOptions {
   readonly format?: TimelapseVideoFormat
@@ -175,7 +177,9 @@ export function encodeTimelapseVideo(
   })
 
   let bytes: Uint8Array
-  if (format === 'apng') {
+  if (format === 'webm' || format === 'mp4') {
+    throw new Error(`${format.toUpperCase()} timelapse export requires async browser encoding`)
+  } else if (format === 'apng') {
     bytes = encodeConstantFpsApng(preparedFrames, outW, outH, TIMELAPSE_CONSTANT_FPS, 1)
   } else if (format === 'gif') {
     const frameDelayMs = Math.round(1000 / TIMELAPSE_CONSTANT_FPS)
@@ -212,6 +216,7 @@ export async function encodeTimelapseVideoAsync(
     width: number,
     height: number,
   ) => { readonly pixels: Uint8ClampedArray; readonly width: number; readonly height: number },
+  videoDeps?: VideoRecorderDeps,
 ): Promise<EncodedTimelapseVideo> {
   if (sourceFrames.length === 0) {
     throw new Error('Timelapse has no recorded frames yet')
@@ -241,7 +246,17 @@ export async function encodeTimelapseVideoAsync(
   })
 
   let bytes: Uint8Array
-  if (format === 'apng') {
+  if (format === 'webm' || format === 'mp4') {
+    bytes = await encodeConstantFpsVideoAsync(
+      preparedFrames,
+      outW,
+      outH,
+      format,
+      TIMELAPSE_CONSTANT_FPS,
+      1,
+      videoDeps,
+    )
+  } else if (format === 'apng') {
     bytes = await encodeConstantFpsApngAsync(preparedFrames, outW, outH, TIMELAPSE_CONSTANT_FPS, 1)
   } else if (format === 'gif') {
     const frameDelayMs = Math.round(1000 / TIMELAPSE_CONSTANT_FPS)

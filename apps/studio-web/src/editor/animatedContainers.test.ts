@@ -1,10 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import {
   animatedContainerExtension,
+  animatedContainerMime,
   clampAnimationDelayMs,
   encodeAnimatedApng,
   encodeAnimatedMov,
+  encodeAnimatedVideoAsync,
   finalizeAnimatedFrames,
+  isVideoContainerFormat,
+  isVideoContainerSupported,
+  resolveSupportedVideoMimeType,
+  type VideoMediaRecorderLike,
+  type VideoRecorderCanvasLike,
 } from './animatedContainers'
 import { encodeAnimatedGif, orderFramesByDirection } from './export'
 import { crc32, decodePngRgbaBytes } from './formats'
@@ -220,5 +227,97 @@ describe('FIO-EXP-009 animated containers', () => {
     expect(finalized.height).toBe(22)
     expect(finalized.frames).toHaveLength(2)
     expect(finalized.frames[0]!.pixels.length).toBe(8 * 22 * 4)
+  })
+
+  it('resolves WebM/MP4 codecs, scales with nearest-neighbor, and encodes via MediaRecorder deps', async () => {
+    expect(isVideoContainerFormat('webm')).toBe(true)
+    expect(isVideoContainerFormat('mp4')).toBe(true)
+    expect(isVideoContainerFormat('mov')).toBe(false)
+    expect(animatedContainerExtension('webm')).toBe('webm')
+    expect(animatedContainerExtension('mp4')).toBe('mp4')
+    expect(animatedContainerMime('webm')).toBe('video/webm')
+    expect(animatedContainerMime('mp4')).toBe('video/mp4')
+
+    expect(
+      resolveSupportedVideoMimeType('webm', (mime) => mime === 'video/webm;codecs=vp8'),
+    ).toBe('video/webm;codecs=vp8')
+    expect(resolveSupportedVideoMimeType('mp4', () => false)).toBeNull()
+    expect(isVideoContainerSupported('mp4', () => false)).toBe(false)
+
+    const delays: number[] = []
+    let requestedFrames = 0
+    let stoppedTracks = 0
+    let smoothingAfterInit = true
+    const createdCtxSizes: { width: number; height: number }[] = []
+
+    const bytes = await encodeAnimatedVideoAsync(frames, 2, 2, 'webm', 2, {
+      isTypeSupported: (mime) => mime === 'video/webm',
+      waitMs: async (ms) => {
+        delays.push(ms)
+      },
+      createCanvas: (w, h): VideoRecorderCanvasLike => ({
+        width: w,
+        height: h,
+        getContext: () => ({
+          set imageSmoothingEnabled(v: boolean) {
+            smoothingAfterInit = v
+          },
+          get imageSmoothingEnabled() {
+            return smoothingAfterInit
+          },
+          createImageData: (iw, ih) => {
+            createdCtxSizes.push({ width: iw, height: ih })
+            return { data: new Uint8ClampedArray(iw * ih * 4), width: iw, height: ih } as ImageData
+          },
+          putImageData: () => {},
+        }),
+        captureStream: () =>
+          ({
+            getVideoTracks: () => [
+              {
+                requestFrame: () => {
+                  requestedFrames += 1
+                },
+                stop: () => {
+                  stoppedTracks += 1
+                },
+              },
+            ],
+            getTracks: () => [
+              {
+                stop: () => {
+                  stoppedTracks += 1
+                },
+              },
+            ],
+          }) as unknown as MediaStream,
+      }),
+      createRecorder: (): VideoMediaRecorderLike => {
+        const rec: VideoMediaRecorderLike = {
+          ondataavailable: null,
+          onstop: null,
+          onerror: null,
+          start: () => {},
+          stop: () => {
+            rec.ondataavailable?.({ data: new Blob([new Uint8Array([0x1a, 0x45, 0xdf, 0xa3])]) })
+            rec.onstop?.()
+          },
+        }
+        return rec
+      },
+    })
+
+    expect(smoothingAfterInit).toBe(false)
+    expect(createdCtxSizes[0]).toEqual({ width: 4, height: 4 })
+    expect(requestedFrames).toBe(2)
+    expect(delays).toEqual([100, 40])
+    expect(stoppedTracks).toBe(1)
+    expect(Array.from(bytes)).toEqual([0x1a, 0x45, 0xdf, 0xa3])
+
+    await expect(
+      encodeAnimatedVideoAsync(frames, 2, 2, 'mp4', 1, {
+        isTypeSupported: () => false,
+      }),
+    ).rejects.toThrow(/MP4 recording is not supported/)
   })
 })

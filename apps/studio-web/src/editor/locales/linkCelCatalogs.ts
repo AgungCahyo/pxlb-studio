@@ -1,15 +1,6 @@
 import type { StudioLocale } from '../locale'
-
-export const LINK_CEL_EN = {
-  'celLinkConfirm.aria': 'Link cel confirmation',
-  'celLinkConfirm.title': 'Link Cel?',
-  'celLinkConfirm.body':
-    'Replacing {layer} ({frame}) with a link to {sourceFrame} will discard its current pixels. You can undo this later.',
-  'celLinkConfirm.confirm': 'Link & Replace',
-  'celLinkConfirm.cancel': 'Cancel',
-} as const
-
-export type LinkCelMessageId = keyof typeof LINK_CEL_EN
+import type { LinkCelMessageId } from './enSubCatalogs'
+export { LINK_CEL_EN, type LinkCelMessageId } from './enSubCatalogs'
 
 export const LINK_CEL_CATALOGS: Record<
   Exclude<StudioLocale, 'en'>,

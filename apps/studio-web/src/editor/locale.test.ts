@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_PREFS, normalizeWorkspacePrefs } from './config/workspaceDefaults'
 import {
-  CATALOGS,
   STUDIO_LOCALES,
   STUDIO_MESSAGE_IDS,
+  ensureLocaleLoaded,
+  getLoadedLocaleCatalog,
+  isLocaleLoaded,
   normalizeUiLanguage,
   resolveStudioLocale,
   translate,
@@ -29,6 +31,16 @@ describe('UIW-LOC-001 in-app language switcher', () => {
     ])
   })
 
+  it('keeps English synchronously ready and falls back to English before dynamic bundle loads', async () => {
+    expect(isLocaleLoaded('en')).toBe(true)
+    expect(isLocaleLoaded('nl')).toBe(false)
+    expect(translate('nl', 'settings.title')).toBe('Settings')
+
+    await ensureLocaleLoaded('nl')
+    expect(isLocaleLoaded('nl')).toBe(true)
+    expect(translate('nl', 'settings.title')).toBe('Instellingen')
+  })
+
   it('keeps the English chrome strings the rest of the studio already uses', () => {
     expect(translate('en', 'settings.close')).toBe('Close settings')
     expect(translate('en', 'settings.dialog')).toBe('Workspace settings')
@@ -40,11 +52,13 @@ describe('UIW-LOC-001 in-app language switcher', () => {
     expect(translate('en', 'status.canvas')).toBe('CANVAS')
   })
 
-  it('translates every catalog message key across all fourteen languages', () => {
+  it('translates every catalog message key across all fourteen languages', async () => {
+    await Promise.all(STUDIO_LOCALES.map((entry) => ensureLocaleLoaded(entry.id)))
     expect(STUDIO_MESSAGE_IDS.length).toBeGreaterThan(2000)
     for (const entry of STUDIO_LOCALES) {
-      const catalog = CATALOGS[entry.id]
+      const catalog = getLoadedLocaleCatalog(entry.id)
       expect(catalog, `Missing catalog for ${entry.id}`).toBeDefined()
+      if (!catalog) continue
       for (const id of STUDIO_MESSAGE_IDS) {
         const val = catalog[id]
         expect(val, `Missing direct key in catalog ${entry.id}:${id}`).toBeDefined()
@@ -66,7 +80,8 @@ describe('UIW-LOC-001 in-app language switcher', () => {
     expect(translate('th', 'settings.language')).toBe('ภาษา')
   })
 
-  it('preserves exact variable placeholders between en and all other locales', () => {
+  it('preserves exact variable placeholders between en and all other locales', async () => {
+    await Promise.all(STUDIO_LOCALES.map((entry) => ensureLocaleLoaded(entry.id)))
     const extractVars = (str: string) => {
       const matches = str.match(/\{(\w+)\}/g) || []
       return matches.sort()
@@ -82,7 +97,8 @@ describe('UIW-LOC-001 in-app language switcher', () => {
     }
   })
 
-  it('interpolates variables properly in translate', () => {
+  it('interpolates variables properly in translate', async () => {
+    await Promise.all([ensureLocaleLoaded('id'), ensureLocaleLoaded('ja')])
     expect(translate('en', 'limits.canvas', { min: 8, max: 2048 })).toBe(
       'Canvas size must be two integers from 8 to 2048',
     )

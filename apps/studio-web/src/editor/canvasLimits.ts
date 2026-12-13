@@ -1,3 +1,10 @@
+import {
+  CANVAS_MAX_EDGE_CEILING,
+  CANVAS_MIN_EDGE,
+  importedCanvasEdge,
+} from './canvasLimitsCore'
+export { CANVAS_MAX_EDGE_CEILING, CANVAS_MIN_EDGE, importedCanvasEdge }
+
 /** Pixquare canvas-size tiers, keyed by approximate device RAM in GB. */
 const RAM_TIERS: readonly { readonly belowGb: number; readonly edge: number }[] = [
   { belowGb: 1.5, edge: 800 },
@@ -7,17 +14,6 @@ const RAM_TIERS: readonly { readonly belowGb: number; readonly edge: number }[] 
   { belowGb: 6.5, edge: 2000 },
   { belowGb: 8.5, edge: 2500 },
 ]
-
-export const CANVAS_MIN_EDGE = 8
-export const CANVAS_MAX_EDGE_CEILING = 3000
-
-/** Size read from an imported file. Values above the document ceiling throw instead of clipping. */
-export function importedCanvasEdge(raw: number): number {
-  if (!Number.isFinite(raw) || raw > CANVAS_MAX_EDGE_CEILING) {
-    throw new Error(`Canvas is ${raw}px. The limit is ${CANVAS_MAX_EDGE_CEILING}px.`)
-  }
-  return Math.max(CANVAS_MIN_EDGE, Math.floor(raw))
-}
 /** Used when the browser does not expose navigator.deviceMemory. */
 export const FALLBACK_DEVICE_RAM_GB = 4
 

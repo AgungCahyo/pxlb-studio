@@ -1,10 +1,18 @@
 import { describe, expect, it } from 'vitest'
-import { encodeConstantFpsApng, encodeConstantFpsMov, TIMELAPSE_VIDEO_FPS } from './animatedContainers'
+import {
+  encodeConstantFpsApng,
+  encodeConstantFpsMov,
+  encodeConstantFpsVideoAsync,
+  TIMELAPSE_VIDEO_FPS,
+  type VideoMediaRecorderLike,
+  type VideoRecorderCanvasLike,
+} from './animatedContainers'
 import { decodeTimelapse, encodeTimelapse, type TimelapseFrame } from './pxtl'
 import {
   TIMELAPSE_CONSTANT_FPS,
   computeTimelapseVideoSummary,
   encodeTimelapseVideo,
+  encodeTimelapseVideoAsync,
   normalizeTimelapseSpeed,
   resampleTimelapseFrames,
 } from './timelapseVideo'
@@ -202,5 +210,75 @@ describe('FIO-EXP-008 timelapse video export (24fps constant + speed multiplier)
       width: 128,
       height: 128,
     })
+  })
+
+  it('encodes constant-fps WebM and MP4 timelapse streams asynchronously and guards sync calls', async () => {
+    expect(() =>
+      encodeTimelapseVideo(sequence, {
+        format: 'webm',
+        speedMultiplier: 1,
+        scale: 1,
+      }),
+    ).toThrow(/async browser encoding/)
+
+    const recordedDelays: number[] = []
+    const makeDeps = (mimePrefix: string) => ({
+      isTypeSupported: (mime: string) => mime.startsWith(mimePrefix),
+      waitMs: async (ms: number) => {
+        recordedDelays.push(ms)
+      },
+      createCanvas: (w: number, h: number): VideoRecorderCanvasLike => ({
+        width: w,
+        height: h,
+        getContext: () => ({
+          imageSmoothingEnabled: true,
+          createImageData: (iw, ih) =>
+            ({ data: new Uint8ClampedArray(iw * ih * 4), width: iw, height: ih }) as ImageData,
+          putImageData: () => {},
+        }),
+        captureStream: () =>
+          ({
+            getVideoTracks: () => [{ requestFrame: () => {} }],
+            getTracks: () => [{ stop: () => {} }],
+          }) as unknown as MediaStream,
+      }),
+      createRecorder: (): VideoMediaRecorderLike => {
+        const rec: VideoMediaRecorderLike = {
+          ondataavailable: null,
+          onstop: null,
+          onerror: null,
+          start: () => {},
+          stop: () => {
+            rec.ondataavailable?.({ data: new Blob([new Uint8Array([1, 2, 3, 4])]) })
+            rec.onstop?.()
+          },
+        }
+        return rec
+      },
+    })
+
+    const directMp4 = await encodeConstantFpsVideoAsync(
+      sequence.slice(0, 2).map((f) => new Uint8ClampedArray(f.rgba)),
+      2,
+      2,
+      'mp4',
+      24,
+      2,
+      makeDeps('video/mp4'),
+    )
+    expect(Array.from(directMp4)).toEqual([1, 2, 3, 4])
+
+    const webmResult = await encodeTimelapseVideoAsync(
+      sequence,
+      { format: 'webm', speedMultiplier: 2, scale: 2 },
+      undefined,
+      makeDeps('video/webm'),
+    )
+    expect(webmResult.extension).toBe('webm')
+    expect(webmResult.mime).toBe('video/webm')
+    expect(webmResult.outputFrameCount).toBe(2)
+    expect(webmResult.width).toBe(4)
+    expect(webmResult.height).toBe(4)
+    expect(recordedDelays.length).toBe(4)
   })
 })

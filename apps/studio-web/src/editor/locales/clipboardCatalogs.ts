@@ -1,30 +1,6 @@
 import type { StudioLocale } from '../locale'
-
-export const CLIPBOARD_EN = {
-  'msg.duplicateSelectionCommit': 'Duplicate selection',
-  'msg.floatingPasteHint': 'Drag or use arrow keys to position paste · Enter to apply · Esc to cancel',
-  'msg.floatingDuplicateHint': 'Drag or use arrow keys to position duplicate · Enter to apply · Esc to cancel',
-  'msg.floatingPasteCancelled': 'Cancelled paste preview',
-  'msg.floatingDuplicateCancelled': 'Cancelled duplicate preview',
-  'msg.clipboardQuotaFallback': 'Clipboard persistence quota exceeded; kept copy in session memory',
-  'msg.pasteNothingToPaste': 'Nothing in clipboard to paste',
-  'ctxRail.extra.selCutTitle': 'Cut selection',
-  'ctxRail.extra.selPasteTitle': 'Paste clipboard',
-  'ctxRail.extra.selDuplicateTitle': 'Duplicate selection',
-  'selBar.extra.copy': 'Copy',
-  'selBar.extra.cut': 'Cut',
-  'selBar.extra.paste': 'Paste',
-  'selBar.extra.duplicate': 'Duplicate',
-  'selBar.extra.clear': 'Clear',
-  'shortcuts.action.edit-duplicate': 'Duplicate selection',
-  'msg.cloneMoveSelection': 'Clone & move selection ({dx}, {dy})',
-  'viewport.pasteTransform': 'Transform',
-  'viewport.pasteOverlayAria': 'Floating paste preview; drag to move',
-  'viewport.selectionMoveHandle': 'Move',
-  'viewport.selectionMoveHandleAria': 'Drag to move selection; Alt+drag to clone',
-} as const
-
-export type ClipboardMessageId = keyof typeof CLIPBOARD_EN
+import type { ClipboardMessageId } from './enSubCatalogs'
+export { CLIPBOARD_EN, type ClipboardMessageId } from './enSubCatalogs'
 
 export const CLIPBOARD_CATALOGS: Record<
   Exclude<StudioLocale, 'en'>,

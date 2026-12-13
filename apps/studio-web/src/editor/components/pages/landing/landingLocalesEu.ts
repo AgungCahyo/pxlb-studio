@@ -18,7 +18,7 @@ export const LANDING_EU: Record<EuLandingLocale, LandingCopy> = {
       homeAria: 'Startpagina van PXLB Studio',
     },
     hero: {
-      eyebrow: 'PXLB STUDIO · 2D PIXEL ART & ANIMATIE',
+      eyebrow: 'PXLB STUDIO · OPENBARE ONTWIKKELPREVIEW',
       titleLine1: 'Ambachtelijke pixel art.',
       titleLine2: 'Levende gelaagde diepte.',
       subtitle:
@@ -240,7 +240,7 @@ export const LANDING_EU: Record<EuLandingLocale, LandingCopy> = {
       homeAria: 'Accueil PXLB Studio',
     },
     hero: {
-      eyebrow: 'PXLB STUDIO · PIXEL ART 2D & ANIMATION',
+      eyebrow: 'PXLB STUDIO · APERÇU DE DÉVELOPPEMENT PUBLIC',
       titleLine1: 'Pixel art artisanal.',
       titleLine2: 'Profondeur en plans vivants.',
       subtitle:
@@ -462,7 +462,7 @@ export const LANDING_EU: Record<EuLandingLocale, LandingCopy> = {
       homeAria: 'PXLB Studio Startseite',
     },
     hero: {
-      eyebrow: 'PXLB STUDIO · 2D-PIXEL-ART & ANIMATION',
+      eyebrow: 'PXLB STUDIO · ÖFFENTLICHE ENTWICKLUNGSVORSCHAU',
       titleLine1: 'Handgefertigte Pixel-Art.',
       titleLine2: 'Lebendige Ebenentiefe.',
       subtitle:
@@ -684,7 +684,7 @@ export const LANDING_EU: Record<EuLandingLocale, LandingCopy> = {
       homeAria: 'Inicio de PXLB Studio',
     },
     hero: {
-      eyebrow: 'PXLB STUDIO · PIXEL ART 2D Y ANIMACIÓN',
+      eyebrow: 'PXLB STUDIO · VISTA PREVIA DE DESARROLLO PÚBLICA',
       titleLine1: 'Pixel art artesanal.',
       titleLine2: 'Profundidad en capas vivas.',
       subtitle:
@@ -906,7 +906,7 @@ export const LANDING_EU: Record<EuLandingLocale, LandingCopy> = {
       homeAria: 'Home di PXLB Studio',
     },
     hero: {
-      eyebrow: 'PXLB STUDIO · PIXEL ART 2D & ANIMAZIONE',
+      eyebrow: 'PXLB STUDIO · ANTEPRIMA DI SVILUPPO PUBBLICA',
       titleLine1: 'Pixel art artigianale.',
       titleLine2: 'Profondità a livelli viva.',
       subtitle:
@@ -1128,7 +1128,7 @@ export const LANDING_EU: Record<EuLandingLocale, LandingCopy> = {
       homeAria: 'Strona główna PXLB Studio',
     },
     hero: {
-      eyebrow: 'PXLB STUDIO · PIXEL ART 2D I ANIMACJA',
+      eyebrow: 'PXLB STUDIO · PUBLICZNY PODGLĄD ROZWOJU',
       titleLine1: 'Ręcznie rysowany pixel art.',
       titleLine2: 'Żywa głębia warstw.',
       subtitle:
@@ -1350,7 +1350,7 @@ export const LANDING_EU: Record<EuLandingLocale, LandingCopy> = {
       homeAria: 'Página inicial do PXLB Studio',
     },
     hero: {
-      eyebrow: 'PXLB STUDIO · PIXEL ART 2D E ANIMAÇÃO',
+      eyebrow: 'PXLB STUDIO · PRÉVIA DE DESENVOLVIMENTO PÚBLICA',
       titleLine1: 'Pixel art artesanal.',
       titleLine2: 'Profundidade em camadas vivas.',
       subtitle:

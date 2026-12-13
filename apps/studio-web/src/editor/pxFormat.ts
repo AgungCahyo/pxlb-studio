@@ -41,8 +41,8 @@ import {
   decodeVolumetricBinary,
   encodeVolumetricBinary,
 } from '@pxlb/volumetric'
-import { importedCanvasEdge } from './canvasLimits'
-import { hexToRgb, rgbToHex } from './model'
+import { importedCanvasEdge } from './canvasLimitsCore'
+import { hexToRgb, rgbToHex } from './colorUtils'
 import { clampPaletteColumns, syncPaletteLayoutSlots } from './palettePlacement'
 import { normalizeProject3DSettings } from './three/settings'
 

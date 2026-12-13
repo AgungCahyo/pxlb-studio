@@ -1,0 +1,235 @@
+{
+  "entities": {
+    "Feedback": {
+      "title": "Feedback",
+      "description": "Public Development Preview feedback submission (bug report, feature request, UX/UI feedback, workflow note, or general suggestion).",
+      "type": "object",
+      "properties": {
+        "feedbackId": {
+          "type": "string",
+          "description": "Unique document ID matching the path wildcard.",
+          "minLength": 8,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "category": {
+          "type": "string",
+          "description": "Feedback classification selected by the submitter.",
+          "enum": ["bug", "feature", "ux-ui", "workflow", "suggestion"]
+        },
+        "status": {
+          "type": "string",
+          "description": "Triage workflow status; forced to 'new' upon client creation.",
+          "enum": ["new", "triaged", "resolved", "archived"]
+        },
+        "title": {
+          "type": "string",
+          "description": "Short summary of the report or suggestion.",
+          "minLength": 3,
+          "maxLength": 140
+        },
+        "description": {
+          "type": "string",
+          "description": "Detailed feedback body.",
+          "minLength": 10,
+          "maxLength": 4000
+        },
+        "area": {
+          "type": "string",
+          "description": "Studio or ecosystem area targeted by the feedback.",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "reproSteps": {
+          "type": "string",
+          "description": "Optional steps to reproduce a bug.",
+          "minLength": 0,
+          "maxLength": 2000
+        },
+        "expectedBehavior": {
+          "type": "string",
+          "description": "Optional expected behavior description.",
+          "minLength": 0,
+          "maxLength": 1000
+        },
+        "actualBehavior": {
+          "type": "string",
+          "description": "Optional actual observed behavior description.",
+          "minLength": 0,
+          "maxLength": 1000
+        },
+        "contact": {
+          "type": "string",
+          "description": "Optional email address or handle for follow-up (PII isolated to admin reads).",
+          "minLength": 0,
+          "maxLength": 160
+        },
+        "includeEnvironment": {
+          "type": "boolean",
+          "description": "Whether non-identifying viewport/theme/locale metadata was attached."
+        },
+        "environment": {
+          "type": "object",
+          "description": "Strict map with keys viewport, locale, theme, userAgentSummary, appSurface (empty strings when omitted)."
+        },
+        "attachmentCount": {
+          "type": "integer",
+          "description": "Count of screenshot or diagnostic attachments written atomically (0 to 2)."
+        },
+        "previewVersion": {
+          "type": "string",
+          "description": "Preview release tag string.",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "sourceRoute": {
+          "type": "string",
+          "description": "Origin route path inside the app.",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp enforced via request.time on create."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp enforced via request.time on create and update."
+        }
+      },
+      "required": [
+        "feedbackId",
+        "category",
+        "status",
+        "title",
+        "description",
+        "area",
+        "reproSteps",
+        "expectedBehavior",
+        "actualBehavior",
+        "contact",
+        "includeEnvironment",
+        "environment",
+        "attachmentCount",
+        "previewVersion",
+        "sourceRoute",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "FeedbackAttachment": {
+      "title": "FeedbackAttachment",
+      "description": "Optional compressed screenshot or small diagnostic text attachment stored atomically under its parent feedback submission.",
+      "type": "object",
+      "properties": {
+        "attachmentId": {
+          "type": "string",
+          "description": "Unique attachment ID matching the path wildcard.",
+          "minLength": 8,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "feedbackId": {
+          "type": "string",
+          "description": "Parent feedback document ID matching the path wildcard.",
+          "minLength": 8,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fileName": {
+          "type": "string",
+          "description": "Sanitized original filename.",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "mimeType": {
+          "type": "string",
+          "description": "Validated attachment MIME type.",
+          "enum": [
+            "image/png",
+            "image/jpeg",
+            "image/webp",
+            "image/gif",
+            "text/plain",
+            "application/json"
+          ]
+        },
+        "byteSize": {
+          "type": "integer",
+          "description": "Encoded payload byte size (1 to 400000)."
+        },
+        "width": {
+          "type": "integer",
+          "description": "Image width in pixels (0 for non-image text files, max 4096)."
+        },
+        "height": {
+          "type": "integer",
+          "description": "Image height in pixels (0 for non-image text files, max 4096)."
+        },
+        "dataUrl": {
+          "type": "string",
+          "description": "Base64 data URL for the compressed image or diagnostic snippet.",
+          "minLength": 10,
+          "maxLength": 420000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp enforced via request.time on create."
+        }
+      },
+      "required": [
+        "attachmentId",
+        "feedbackId",
+        "fileName",
+        "mimeType",
+        "byteSize",
+        "width",
+        "height",
+        "dataUrl",
+        "createdAt"
+      ]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Designated developer triage administrator record keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the administrator.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "role": {
+          "type": "string",
+          "description": "Fixed admin role marker.",
+          "enum": ["admin"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when admin access was granted."
+        }
+      },
+      "required": ["uid", "role", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/feedback/{feedbackId}": {
+      "schema": { "$ref": "#/entities/Feedback" },
+      "description": "No-login-required Development Preview feedback submissions. Public create with strict schema validation; admin-only read/list/update/delete to protect optional contact PII and screenshots."
+    },
+    "/feedback/{feedbackId}/attachments/{attachmentId}": {
+      "schema": { "$ref": "#/entities/FeedbackAttachment" },
+      "description": "Subcollection storing compressed screenshots or log files atomically bound to a parent Feedback document via existsAfter/getAfter."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Admin role documents readable only by the matching user or bootstrapped verified admin; never writable from untrusted clients."
+    }
+  }
+}

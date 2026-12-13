@@ -24,8 +24,10 @@
     "check": "npm run typecheck && npm run guard:boundaries && npm test"
   },
   "devDependencies": {
+    "@firebase/eslint-plugin-security-rules": "^0.0.2",
     "@playwright/test": "^1.65.1",
     "@types/node": "^26.6.11",
+    "eslint": "^10.17.0",
     "typescript": "^7.0.2",
     "vite-plugin-pwa": "^2.0.0",
     "vitest": "^5.1.2",

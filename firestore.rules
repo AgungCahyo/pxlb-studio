@@ -1,0 +1,286 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 8 && id.size() <= 64 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidAdminId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isBootstrappedAdmin() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'busurtini507@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin()
+        || (
+          isSignedIn()
+          && request.auth.token.email_verified == true
+          && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        );
+    }
+
+    function isValidFeedbackCategory(category) {
+      return category in ['bug', 'feature', 'ux-ui', 'workflow', 'suggestion'];
+    }
+
+    function isValidFeedbackStatus(status) {
+      return status in ['new', 'triaged', 'resolved', 'archived'];
+    }
+
+    function isValidEnvironmentMap(env) {
+      return env is map
+        && env.keys().hasAll(['viewport', 'locale', 'theme', 'userAgentSummary', 'appSurface'])
+        && env.keys().hasOnly(['viewport', 'locale', 'theme', 'userAgentSummary', 'appSurface'])
+        && env.viewport is string && env.viewport.size() <= 64
+        && env.locale is string && env.locale.size() <= 32
+        && env.theme is string && env.theme.size() <= 64
+        && env.userAgentSummary is string && env.userAgentSummary.size() <= 160
+        && env.appSurface is string && env.appSurface.size() <= 64;
+    }
+
+    function isValidFeedback(data, feedbackId) {
+      return data.keys().hasAll([
+          'feedbackId',
+          'category',
+          'status',
+          'title',
+          'description',
+          'area',
+          'reproSteps',
+          'expectedBehavior',
+          'actualBehavior',
+          'contact',
+          'includeEnvironment',
+          'environment',
+          'attachmentCount',
+          'previewVersion',
+          'sourceRoute',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'feedbackId',
+          'category',
+          'status',
+          'title',
+          'description',
+          'area',
+          'reproSteps',
+          'expectedBehavior',
+          'actualBehavior',
+          'contact',
+          'includeEnvironment',
+          'environment',
+          'attachmentCount',
+          'previewVersion',
+          'sourceRoute',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(feedbackId)
+        && data.feedbackId is string
+        && data.feedbackId.size() <= 64
+        && data.feedbackId == feedbackId
+        && data.category is string
+        && data.category.size() <= 24
+        && isValidFeedbackCategory(data.category)
+        && data.status is string
+        && data.status.size() <= 24
+        && isValidFeedbackStatus(data.status)
+        && data.title is string
+        && data.title.size() >= 3
+        && data.title.size() <= 140
+        && data.description is string
+        && data.description.size() >= 10
+        && data.description.size() <= 4000
+        && data.area is string
+        && data.area.size() <= 80
+        && data.reproSteps is string
+        && data.reproSteps.size() <= 2000
+        && data.expectedBehavior is string
+        && data.expectedBehavior.size() <= 1000
+        && data.actualBehavior is string
+        && data.actualBehavior.size() <= 1000
+        && data.contact is string
+        && data.contact.size() <= 160
+        && data.includeEnvironment is bool
+        && isValidEnvironmentMap(data.environment)
+        && data.attachmentCount is int
+        && data.attachmentCount >= 0
+        && data.attachmentCount <= 2
+        && data.previewVersion is string
+        && data.previewVersion.size() >= 1
+        && data.previewVersion.size() <= 40
+        && data.sourceRoute is string
+        && data.sourceRoute.size() >= 1
+        && data.sourceRoute.size() <= 64
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAttachmentMime(mimeType) {
+      return mimeType in [
+        'image/png',
+        'image/jpeg',
+        'image/webp',
+        'image/gif',
+        'text/plain',
+        'application/json'
+      ];
+    }
+
+    function isValidFeedbackAttachment(data, feedbackId, attachmentId) {
+      return data.keys().hasAll([
+          'attachmentId',
+          'feedbackId',
+          'fileName',
+          'mimeType',
+          'byteSize',
+          'width',
+          'height',
+          'dataUrl',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'attachmentId',
+          'feedbackId',
+          'fileName',
+          'mimeType',
+          'byteSize',
+          'width',
+          'height',
+          'dataUrl',
+          'createdAt'
+        ])
+        && isValidId(feedbackId)
+        && isValidId(attachmentId)
+        && data.attachmentId is string
+        && data.attachmentId.size() <= 64
+        && data.attachmentId == attachmentId
+        && data.feedbackId is string
+        && data.feedbackId.size() <= 64
+        && data.feedbackId == feedbackId
+        && data.fileName is string
+        && data.fileName.size() >= 1
+        && data.fileName.size() <= 140
+        && data.mimeType is string
+        && data.mimeType.size() <= 48
+        && isValidAttachmentMime(data.mimeType)
+        && data.byteSize is int
+        && data.byteSize >= 1
+        && data.byteSize <= 400000
+        && data.width is int
+        && data.width >= 0
+        && data.width <= 4096
+        && data.height is int
+        && data.height >= 0
+        && data.height <= 4096
+        && data.dataUrl is string
+        && data.dataUrl.size() >= 26
+        && data.dataUrl.size() <= 420000
+        && (
+          (data.dataUrl.size() >= 26 && data.dataUrl[0:22] == 'data:image/png;base64,')
+          || (data.dataUrl.size() >= 27 && data.dataUrl[0:23] == 'data:image/jpeg;base64,')
+          || (data.dataUrl.size() >= 27 && data.dataUrl[0:23] == 'data:image/webp;base64,')
+          || (data.dataUrl.size() >= 26 && data.dataUrl[0:22] == 'data:image/gif;base64,')
+          || (data.dataUrl.size() >= 27 && data.dataUrl[0:23] == 'data:text/plain;base64,')
+          || (data.dataUrl.size() >= 33 && data.dataUrl[0:29] == 'data:application/json;base64,')
+        )
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAdminRecord(data, userId) {
+      return data.keys().hasAll(['uid', 'role', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'role', 'createdAt'])
+        && isValidAdminId(userId)
+        && data.uid is string
+        && data.uid.size() <= 128
+        && data.uid == userId
+        && data.role is string
+        && data.role.size() <= 16
+        && data.role == 'admin'
+        && data.createdAt is timestamp;
+    }
+
+    match /admins/{userId} {
+      allow get: if isValidAdminId(userId) && (isAdmin() || (isSignedIn() && request.auth.token.email_verified == true && request.auth.uid == userId));
+      allow list: if isAdmin();
+      allow create: if isBootstrappedAdmin()
+        && isValidAdminRecord(incoming(), userId)
+        && incoming().createdAt == request.time;
+      allow update: if isBootstrappedAdmin()
+        && isValidAdminRecord(incoming(), userId)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['role'])
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if isBootstrappedAdmin() && isValidAdminId(userId);
+    }
+
+    match /feedback/{feedbackId} {
+      // Strictly isolate optional contact info and preview feedback reports to admins only.
+      allow get: if isValidId(feedbackId) && isAdmin();
+      allow list: if isAdmin();
+
+      // Public Development Preview feedback submission without requiring user account login.
+      allow create: if isValidId(feedbackId)
+        && isValidFeedback(incoming(), feedbackId)
+        && incoming().status == 'new'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      // Action-based admin triage update with immutable creator fields & terminal state guard override for admin.
+      allow update: if isAdmin()
+        && isValidId(feedbackId)
+        && isValidFeedback(incoming(), feedbackId)
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+        )
+        && incoming().feedbackId == existing().feedbackId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isAdmin() && isValidId(feedbackId);
+
+      match /attachments/{attachmentId} {
+        allow get: if isValidId(feedbackId) && isValidId(attachmentId) && isAdmin();
+        allow list: if isAdmin();
+
+        // Atomic batch create bound to a brand-new parent feedback document.
+        allow create: if isValidId(feedbackId)
+          && isValidId(attachmentId)
+          && isValidFeedbackAttachment(incoming(), feedbackId, attachmentId)
+          && incoming().createdAt == request.time
+          && !exists(/databases/$(database)/documents/feedback/$(feedbackId))
+          && existsAfter(/databases/$(database)/documents/feedback/$(feedbackId))
+          && getAfter(/databases/$(database)/documents/feedback/$(feedbackId)).data.attachmentCount >= 1
+          && getAfter(/databases/$(database)/documents/feedback/$(feedbackId)).data.createdAt == request.time;
+
+        allow update: if false;
+        allow delete: if isAdmin() && isValidId(feedbackId) && isValidId(attachmentId);
+      }
+    }
+  }
+}

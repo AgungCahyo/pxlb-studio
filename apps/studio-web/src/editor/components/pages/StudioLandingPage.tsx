@@ -6,6 +6,9 @@ import { loadOnboardingState } from '../../onboarding'
 import { navigateTo } from '../../routing'
 import type { StudioTheme } from '../../themeColors'
 import { PublicFooter } from './PublicFooter'
+import { DevStatusSection } from './landing/DevStatusSection'
+import { PreviewFeedbackSection } from './landing/PreviewFeedbackSection'
+import { getPreviewFeedbackCopy } from './landing/previewFeedbackCopy'
 import type { WorldMoodSetting } from './landing/PixelParallaxWorld'
 
 const PixelParallaxWorld = lazy(() =>
@@ -47,6 +50,12 @@ const LANDMARK_IDS = [
   'marketplace-roadmap',
 ] as const
 
+const ALL_SCROLL_SECTION_IDS: readonly string[] = [
+  ...LANDMARK_IDS,
+  'dev-status',
+  'preview-feedback',
+]
+
 export function StudioLandingPage({
   locale,
   uiLanguage = 'system',
@@ -68,6 +77,7 @@ export function StudioLandingPage({
 }: StudioLandingPageProps) {
   const t = useStudioText()
   const copy = getLandingCopy(locale)
+  const previewCopy = getPreviewFeedbackCopy(locale)
   const artworks = getShowcaseArtworks(locale)
   const themePreviews = getBuiltinThemePreviews(locale)
   const onboardingDone = loadOnboardingState()?.completed === true
@@ -175,9 +185,9 @@ export function StudioLandingPage({
     window.addEventListener('resize', onScroll, { passive: true })
     updateJourneyFromScroll()
 
-    // Support initial deep-link hash restoration into a landmark
+    // Support initial deep-link hash restoration into a landmark or feedback section
     const rawHash = window.location.hash.replace(/^#/, '')
-    if (LANDMARK_IDS.includes(rawHash as (typeof LANDMARK_IDS)[number])) {
+    if (ALL_SCROLL_SECTION_IDS.includes(rawHash)) {
       const target = document.getElementById(rawHash)
       if (target) {
         window.requestAnimationFrame(() => {
@@ -294,6 +304,16 @@ export function StudioLandingPage({
             >
               {copy.nav.marketplace}
             </a>
+            <a
+              href="#preview-feedback"
+              data-testid="nav-feedback-link"
+              onClick={(event) => {
+                event.preventDefault()
+                scrollToLandmark('preview-feedback')
+              }}
+            >
+              {previewCopy.navFeedback}
+            </a>
           </nav>
 
           <nav className="portal-topbar-actions pxlb-nav-actions" aria-label={t('portal.nav.studioAria')}>
@@ -407,6 +427,28 @@ export function StudioLandingPage({
               <div className="pxlb-hero-meta">
                 <span className="tabular">{savedLabel}</span>
                 <span className="pxlb-hero-legal">
+                  <a
+                    href="#dev-status"
+                    data-testid="hero-status-link"
+                    onClick={(event) => {
+                      event.preventDefault()
+                      scrollToLandmark('dev-status')
+                    }}
+                  >
+                    {previewCopy.heroStatusLink}
+                  </a>
+                  {' · '}
+                  <a
+                    href="#preview-feedback"
+                    data-testid="hero-feedback-link"
+                    onClick={(event) => {
+                      event.preventDefault()
+                      scrollToLandmark('preview-feedback')
+                    }}
+                  >
+                    {previewCopy.heroFeedbackCta}
+                  </a>
+                  {' · '}
                   <a
                     href="/privacy"
                     onClick={(event) => {
@@ -697,11 +739,34 @@ export function StudioLandingPage({
                   >
                     {copy.finalCta.communityButton}
                   </a>
+                  <button
+                    type="button"
+                    className="pxlb-btn pxlb-btn-paper-outline"
+                    data-testid="final-cta-feedback"
+                    onClick={() => scrollToLandmark('preview-feedback')}
+                  >
+                    {previewCopy.finalCtaFeedbackButton}
+                  </button>
                 </div>
               </div>
             </div>
           </div>
         </section>
+
+        <div className="pxlb-scenic-span" aria-hidden="true" />
+
+        <DevStatusSection
+          copy={previewCopy}
+          onJumpToFeedback={() => scrollToLandmark('preview-feedback')}
+        />
+
+        <div className="pxlb-scenic-span" aria-hidden="true" />
+
+        <PreviewFeedbackSection
+          copy={previewCopy}
+          locale={locale}
+          theme={theme}
+        />
 
         <div className="pxlb-world-footer-wrap">
           <PublicFooter

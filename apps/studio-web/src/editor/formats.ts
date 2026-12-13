@@ -23,8 +23,8 @@ import {
   type TilesetSourceAsset,
   type TilesetTileDefinition,
 } from '@pxlb/document'
-import { importedCanvasEdge } from './canvasLimits'
-import { hexToRgb, rgbToHex } from './model'
+import { importedCanvasEdge } from './canvasLimitsCore'
+import { hexToRgb, rgbToHex } from './colorUtils'
 import { deflateRawDecompress, zlibCompress, zlibDecompress } from './pxFormat'
 
 const makeFmtId = createIdFactory('fmt')
