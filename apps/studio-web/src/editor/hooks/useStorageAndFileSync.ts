@@ -154,9 +154,12 @@ const idleDriveAdapter: ProjectStorageAdapter = {
   readProject: async () => null,
   listProjects: async () => [],
   writeProject: async () => {
-    throw new DriveApiError('temporarily-unavailable', 'Google Drive is not loaded')
+    throw new DriveApiError('temporarily-unavailable', translateActive('storage.drive.notLoaded'))
   },
-  deleteProject: async () => ({ deleted: false, error: 'Google Drive is not loaded' }),
+  deleteProject: async () => ({
+    deleted: false,
+    error: translateActive('storage.drive.notLoaded'),
+  }),
 }
 
 export interface SyncConflictState {

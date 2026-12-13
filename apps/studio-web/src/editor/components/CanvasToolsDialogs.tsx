@@ -2,7 +2,14 @@ import { useEffect, useRef, useState } from 'react'
 import { FloatingToolPanel } from './FloatingToolPanel'
 import { StudioModal } from './StudioModal'
 import { handleTablistKeyDown } from './tablistKeyboard'
-import type { ArtworkStats, GridConfig, Guide, Id, PixelColorMode } from '@pxlb/document'
+import {
+  MAX_VOLUMETRIC_SIZE,
+  type ArtworkStats,
+  type GridConfig,
+  type Guide,
+  type Id,
+  type PixelColorMode,
+} from '@pxlb/document'
 import { Icon } from '../icons'
 import { useStudioText } from '../localeContext'
 import type { BrushMode, ShapeMode } from '../model'
@@ -10,6 +17,7 @@ import { CANVAS_MIN_EDGE, canvasLimitMessage, canvasSizeWithinLimit, currentMaxC
 import { UnifiedGridSettings } from '../grid/UnifiedGridSettings'
 import { gridConfigFromLegacy, toLegacyGridSnapshot } from '../grid/gridConfig'
 import { NumericInput } from '../input/NumericInput'
+import { evaluateNumericDraft } from '../input/numericDraft'
 import { useNumericField } from '../input/useNumericField'
 import type { BrushSpacingMode, CustomBrushStamp, CustomObjectStamp } from '../pixquareTools'
 import type { CustomGridOptions, IsometricGridOptions, PerspectiveGuideOptions } from '../render'
@@ -19,6 +27,7 @@ export interface CanvasResizeDialogProps {
   readonly open: boolean
   readonly currentWidth: number
   readonly currentHeight: number
+  readonly isVolumetric?: boolean
   readonly onApply: (opts: {
     width: number
     height: number
@@ -33,6 +42,7 @@ export function CanvasResizeDialog({
   open,
   currentWidth,
   currentHeight,
+  isVolumetric = false,
   onApply,
   onClose,
 }: CanvasResizeDialogProps) {
@@ -42,7 +52,8 @@ export function CanvasResizeDialog({
   const [lockAspect, setLockAspect] = useState(false)
   const [rescale, setRescale] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
-  const maxEdge = currentMaxCanvasEdge()
+  const lastEditedAxisRef = useRef<'width' | 'height'>('width')
+  const maxEdge = isVolumetric ? MAX_VOLUMETRIC_SIZE : currentMaxCanvasEdge()
   const widthField = useNumericField(
     currentWidth,
     { min: CANVAS_MIN_EDGE, max: maxEdge, integer: true },
@@ -57,10 +68,44 @@ export function CanvasResizeDialog({
   )
 
   useEffect(() => {
-    if (open) setFormError(null)
+    if (open) {
+      setFormError(null)
+      lastEditedAxisRef.current = 'width'
+    }
   }, [open, currentWidth, currentHeight])
 
   if (!open) return null
+
+  const computeLockedPairValue = (sourceAxis: 'width' | 'height', value: number): number => {
+    if (sourceAxis === 'width' && currentWidth > 0) {
+      return Math.max(
+        CANVAS_MIN_EDGE,
+        Math.min(maxEdge, Math.round((value * currentHeight) / currentWidth)),
+      )
+    }
+    if (sourceAxis === 'height' && currentHeight > 0) {
+      return Math.max(
+        CANVAS_MIN_EDGE,
+        Math.min(maxEdge, Math.round((value * currentWidth) / currentHeight)),
+      )
+    }
+    return sourceAxis === 'width' ? currentHeight : currentWidth
+  }
+
+  const syncAspectFromDraft = (sourceAxis: 'width' | 'height', draftText: string): void => {
+    const parsed = evaluateNumericDraft(draftText, {
+      min: CANVAS_MIN_EDGE,
+      max: maxEdge,
+      integer: true,
+    })
+    if (!parsed.ok) return
+    const paired = computeLockedPairValue(sourceAxis, parsed.value)
+    if (sourceAxis === 'width') {
+      heightField.setDraft(String(paired))
+    } else {
+      widthField.setDraft(String(paired))
+    }
+  }
 
   const widthCommit = Number(widthField.draft)
   const heightCommit = Number(heightField.draft)
@@ -70,45 +115,82 @@ export function CanvasResizeDialog({
     Number.isInteger(heightCommit) && heightCommit >= CANVAS_MIN_EDGE && heightCommit <= maxEdge
   const width = widthReady ? widthCommit : currentWidth
   const height = heightReady ? heightCommit : currentHeight
+  const sizeWithinLimit = isVolumetric
+    ? width <= MAX_VOLUMETRIC_SIZE && height <= MAX_VOLUMETRIC_SIZE
+    : canvasSizeWithinLimit(width, height, maxEdge)
   const overLimit =
     (Number.isInteger(widthCommit) && widthCommit > maxEdge) ||
     (Number.isInteger(heightCommit) && heightCommit > maxEdge) ||
-    (widthReady && heightReady && !canvasSizeWithinLimit(width, height, maxEdge))
+    (widthReady && heightReady && !sizeWithinLimit)
 
   function applyResize(): void {
-    const nextWidth = widthField.validate()
-    const nextHeight = heightField.validate()
-    if (!nextWidth.ok) {
-      setFormError(nextWidth.message)
-      return
+    let resolvedW: number
+    let resolvedH: number
+    if (lockAspect && lastEditedAxisRef.current === 'width') {
+      const nextWidth = widthField.validate()
+      if (!nextWidth.ok) {
+        setFormError(nextWidth.message)
+        return
+      }
+      resolvedW = nextWidth.value
+      resolvedH = computeLockedPairValue('width', resolvedW)
+      heightField.setDraft(String(resolvedH))
+    } else if (lockAspect && lastEditedAxisRef.current === 'height') {
+      const nextHeight = heightField.validate()
+      if (!nextHeight.ok) {
+        setFormError(nextHeight.message)
+        return
+      }
+      resolvedH = nextHeight.value
+      resolvedW = computeLockedPairValue('height', resolvedH)
+      widthField.setDraft(String(resolvedW))
+    } else {
+      const nextWidth = widthField.validate()
+      const nextHeight = heightField.validate()
+      if (!nextWidth.ok) {
+        setFormError(nextWidth.message)
+        return
+      }
+      if (!nextHeight.ok) {
+        setFormError(nextHeight.message)
+        return
+      }
+      resolvedW = nextWidth.value
+      resolvedH = nextHeight.value
     }
-    if (!nextHeight.ok) {
-      setFormError(nextHeight.message)
-      return
-    }
-    if (!canvasSizeWithinLimit(nextWidth.value, nextHeight.value, maxEdge)) {
+
+    const validBounds = isVolumetric
+      ? resolvedW >= CANVAS_MIN_EDGE &&
+        resolvedW <= MAX_VOLUMETRIC_SIZE &&
+        resolvedH >= CANVAS_MIN_EDGE &&
+        resolvedH <= MAX_VOLUMETRIC_SIZE
+      : canvasSizeWithinLimit(resolvedW, resolvedH, maxEdge)
+    if (!validBounds) {
       setFormError(canvasLimitMessage(maxEdge))
       return
     }
-    const offsetX =
-      anchorX === 0
+    const effectiveRescale = isVolumetric ? false : rescale
+    const offsetX = effectiveRescale
+      ? 0
+      : anchorX === 0
         ? 0
         : anchorX === 1
-          ? Math.floor((nextWidth.value - currentWidth) / 2)
-          : nextWidth.value - currentWidth
-    const offsetY =
-      anchorY === 0
+          ? Math.floor((resolvedW - currentWidth) / 2)
+          : resolvedW - currentWidth
+    const offsetY = effectiveRescale
+      ? 0
+      : anchorY === 0
         ? 0
         : anchorY === 1
-          ? Math.floor((nextHeight.value - currentHeight) / 2)
-          : nextHeight.value - currentHeight
+          ? Math.floor((resolvedH - currentHeight) / 2)
+          : resolvedH - currentHeight
     setFormError(null)
     onApply({
-      width: nextWidth.value,
-      height: nextHeight.value,
+      width: resolvedW,
+      height: resolvedH,
       offsetX,
       offsetY,
-      rescale,
+      rescale: effectiveRescale,
     })
     onClose()
   }
@@ -143,15 +225,29 @@ export function CanvasResizeDialog({
                 {...widthField.inputProps}
                 data-testid="resize-width"
                 aria-label={t('canvasTools.extra.resizeWidthAria')}
+                onChange={(event) => {
+                  lastEditedAxisRef.current = 'width'
+                  widthField.inputProps.onChange(event)
+                  if (lockAspect) {
+                    syncAspectFromDraft('width', event.target.value)
+                  }
+                }}
                 onBlur={() => {
                   widthField.inputProps.onBlur()
-                  if (!lockAspect || currentWidth <= 0) return
-                  const nextW = widthField.validate()
-                  if (!nextW.ok) return
-                  heightField.setDraft(String(Math.round((nextW.value * currentHeight) / currentWidth)))
+                  if (!lockAspect) return
+                  syncAspectFromDraft('width', widthField.draft)
                 }}
                 onKeyDown={(event) => {
+                  lastEditedAxisRef.current = 'width'
                   widthField.inputProps.onKeyDown(event)
+                  if ((event.key === 'ArrowUp' || event.key === 'ArrowDown') && lockAspect) {
+                    const curr = evaluateNumericDraft(widthField.draft, { integer: true })
+                    const start = curr.ok ? curr.value : currentWidth
+                    const stepped = start + (event.key === 'ArrowUp' ? 1 : -1)
+                    if (stepped >= CANVAS_MIN_EDGE && stepped <= maxEdge) {
+                      heightField.setDraft(String(computeLockedPairValue('width', stepped)))
+                    }
+                  }
                   if (event.key === 'Enter') {
                     event.preventDefault()
                     applyResize()
@@ -165,15 +261,29 @@ export function CanvasResizeDialog({
                 {...heightField.inputProps}
                 data-testid="resize-height"
                 aria-label={t('canvasTools.extra.resizeHeightAria')}
+                onChange={(event) => {
+                  lastEditedAxisRef.current = 'height'
+                  heightField.inputProps.onChange(event)
+                  if (lockAspect) {
+                    syncAspectFromDraft('height', event.target.value)
+                  }
+                }}
                 onBlur={() => {
                   heightField.inputProps.onBlur()
-                  if (!lockAspect || currentHeight <= 0) return
-                  const nextH = heightField.validate()
-                  if (!nextH.ok) return
-                  widthField.setDraft(String(Math.round((nextH.value * currentWidth) / currentHeight)))
+                  if (!lockAspect) return
+                  syncAspectFromDraft('height', heightField.draft)
                 }}
                 onKeyDown={(event) => {
+                  lastEditedAxisRef.current = 'height'
                   heightField.inputProps.onKeyDown(event)
+                  if ((event.key === 'ArrowUp' || event.key === 'ArrowDown') && lockAspect) {
+                    const curr = evaluateNumericDraft(heightField.draft, { integer: true })
+                    const start = curr.ok ? curr.value : currentHeight
+                    const stepped = start + (event.key === 'ArrowUp' ? 1 : -1)
+                    if (stepped >= CANVAS_MIN_EDGE && stepped <= maxEdge) {
+                      widthField.setDraft(String(computeLockedPairValue('height', stepped)))
+                    }
+                  }
                   if (event.key === 'Enter') {
                     event.preventDefault()
                     applyResize()
@@ -185,19 +295,31 @@ export function CanvasResizeDialog({
               <input
                 type="checkbox"
                 checked={lockAspect}
-                onChange={(e) => setLockAspect(e.target.checked)}
+                onChange={(e) => {
+                  const checked = e.target.checked
+                  setLockAspect(checked)
+                  if (checked) {
+                    const axis = lastEditedAxisRef.current
+                    syncAspectFromDraft(
+                      axis,
+                      axis === 'width' ? widthField.draft : heightField.draft,
+                    )
+                  }
+                }}
               />
               <span>{t('resize.lockAspect')}</span>
             </label>
-            <label className="check-row">
-              <input
-                type="checkbox"
-                checked={rescale}
-                onChange={(e) => setRescale(e.target.checked)}
-              />
-              <span>{t('canvasTools.extra.rescalePixels')}</span>
-            </label>
-            {!rescale ? (
+            {!isVolumetric ? (
+              <label className="check-row">
+                <input
+                  type="checkbox"
+                  checked={rescale}
+                  onChange={(e) => setRescale(e.target.checked)}
+                />
+                <span>{t('canvasTools.extra.rescalePixels')}</span>
+              </label>
+            ) : null}
+            {!isVolumetric && !rescale ? (
               <div className="select-row">
                 <span>
                   {t('canvasTools.extra.anchorXYTitle', {

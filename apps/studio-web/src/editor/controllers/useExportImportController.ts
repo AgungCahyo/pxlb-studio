@@ -574,7 +574,7 @@ export function useExportImportController({
         exportFilename(documentModel.meta.title, 'tmj'),
       )
     }
-    notify('Exported the project manifest. A Tiled map is included when this project has a tilemap.')
+    notify(translateActive('msg.exportedManifestTiled'))
   }
 
   async function handleExportGameReadyZip(): Promise<void> {

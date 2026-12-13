@@ -90,7 +90,11 @@ export function VolumetricSideControls({
       : baseNextDoc
     onUpdateVolumetricDocument(
       finalDoc,
-      `Volumetric ${nextDims.width}×${nextDims.height}×${nextDims.depth}`,
+      t('vol.commit.dimensions', {
+        w: nextDims.width,
+        h: nextDims.height,
+        d: nextDims.depth,
+      }),
     )
   }
 
@@ -115,7 +119,7 @@ export function VolumetricSideControls({
 
   const handleReconstructNow = () => {
     const reconstructed = reconstructDocumentVolumetric(documentModel)
-    onUpdateVolumetricDocument(reconstructed, 'Reconstruct 3D Volume')
+    onUpdateVolumetricDocument(reconstructed, t('vol.commit.reconstruct'))
   }
 
   const hasPaintedFace = VOLUMETRIC_FACE_IDS.some(
@@ -189,7 +193,12 @@ export function VolumetricSideControls({
                 alg === 'visual-hull' ? t('vol.alg.visualHull') : t('vol.alg.carveFill'),
             }))}
             onChange={(alg) =>
-              applyReconstructionPatch({ algorithm: alg }, `Volumetric Algorithm: ${alg}`)
+              applyReconstructionPatch(
+                { algorithm: alg },
+                t('vol.commit.algorithm', {
+                  alg: alg === 'visual-hull' ? t('vol.alg.visualHull') : t('vol.alg.carveFill'),
+                }),
+              )
             }
           />
         </div>
@@ -210,7 +219,17 @@ export function VolumetricSideControls({
                     : t('vol.fill.shell'),
             }))}
             onChange={(fill) =>
-              applyReconstructionPatch({ interiorFill: fill }, `Volumetric Interior: ${fill}`)
+              applyReconstructionPatch(
+                { interiorFill: fill },
+                t('vol.commit.interior', {
+                  fill:
+                    fill === 'hollow'
+                      ? t('vol.fill.hollow')
+                      : fill === 'solid'
+                        ? t('vol.fill.solid')
+                        : t('vol.fill.shell'),
+                }),
+              )
             }
           />
         </div>
@@ -227,7 +246,7 @@ export function VolumetricSideControls({
             onChange={(val) =>
               applyReconstructionPatch(
                 { shellThickness: Math.max(1, Math.round(val)) },
-                'Volumetric Shell Thickness',
+                t('vol.commit.shellThickness'),
               )
             }
           />
@@ -242,7 +261,7 @@ export function VolumetricSideControls({
             onChange={(e) =>
               applyReconstructionPatch(
                 { colorConflictRule: e.target.value as VolumetricColorConflictRule },
-                'Volumetric Color Priority',
+                t('vol.commit.colorRule'),
               )
             }
           >
@@ -268,7 +287,7 @@ export function VolumetricSideControls({
             onChange={(e) =>
               applyReconstructionPatch(
                 { mirrorOmittedFaces: e.target.checked },
-                'Volumetric Mirror Omitted',
+                t('vol.commit.mirrorOmitted'),
               )
             }
           />
@@ -283,7 +302,7 @@ export function VolumetricSideControls({
             onChange={(e) =>
               applyReconstructionPatch(
                 { preserveTranslucent: e.target.checked },
-                'Volumetric Translucent',
+                t('vol.commit.translucent'),
               )
             }
           />

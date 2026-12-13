@@ -52,6 +52,7 @@ import {
   cloneTilesetAsset,
   cloneTilesetSources,
 } from './tilemap'
+import { normalizePerspectiveGuideConfig } from './grid'
 import { assertValidDocument } from './validation'
 
 export interface OperationOptions {
@@ -1452,6 +1453,38 @@ function resizeSingleBuffer(
     : createPixelBufferFromBytes('rgba8', newWidth, newHeight, out)
 }
 
+function resizeTilemapContent(
+  content: TilemapContent | undefined,
+  newWidth: number,
+  newHeight: number,
+  shiftX: number,
+  shiftY: number,
+  rescale: boolean,
+): TilemapContent | undefined {
+  if (content === undefined || rescale) return undefined
+  const cols = Math.max(1, Math.ceil(newWidth / content.tileWidth))
+  const rows = Math.max(1, Math.ceil(newHeight / content.tileHeight))
+  const tileShiftX = Math.round(shiftX / content.tileWidth)
+  const tileShiftY = Math.round(shiftY / content.tileHeight)
+  const nextIndices = new Array<number>(cols * rows).fill(UNASSIGNED_TILE_INDEX)
+  for (let y = 0; y < content.rows; y += 1) {
+    const dy = y + tileShiftY
+    if (dy < 0 || dy >= rows) continue
+    for (let x = 0; x < content.columns; x += 1) {
+      const dx = x + tileShiftX
+      if (dx < 0 || dx >= cols) continue
+      nextIndices[dy * cols + dx] =
+        content.tileIndices[y * content.columns + x] ?? UNASSIGNED_TILE_INDEX
+    }
+  }
+  return {
+    ...content,
+    columns: cols,
+    rows,
+    tileIndices: nextIndices,
+  }
+}
+
 export function resizeDocument(
   doc: ProjectDocument,
   options: ResizeDocumentOptions,
@@ -1468,6 +1501,8 @@ export function resizeDocument(
     return doc
   }
 
+  const oldWidth = doc.canvas.width
+  const oldHeight = doc.canvas.height
   const next = cloneShell(doc)
   next.canvas = { ...next.canvas, width, height }
   next.selection = null
@@ -1485,31 +1520,14 @@ export function resizeDocument(
         resized = resizeSingleBuffer(cel.buffer, width, height, offsetX, offsetY, rescale)
         resizedCache.set(cel.buffer, resized)
       }
-      let nextTilemapContent = cel.tilemapContent
-      if (nextTilemapContent !== undefined) {
-        if (rescale) {
-          nextTilemapContent = undefined
-        } else {
-          const cols = Math.max(1, Math.ceil(width / nextTilemapContent.tileWidth))
-          const rows = Math.max(1, Math.ceil(height / nextTilemapContent.tileHeight))
-          const nextIndices = new Array<number>(cols * rows).fill(UNASSIGNED_TILE_INDEX)
-          const copyCols = Math.min(cols, nextTilemapContent.columns)
-          const copyRows = Math.min(rows, nextTilemapContent.rows)
-          for (let y = 0; y < copyRows; y += 1) {
-            for (let x = 0; x < copyCols; x += 1) {
-              nextIndices[y * cols + x] =
-                nextTilemapContent.tileIndices[y * nextTilemapContent.columns + x] ??
-                UNASSIGNED_TILE_INDEX
-            }
-          }
-          nextTilemapContent = {
-            ...nextTilemapContent,
-            columns: cols,
-            rows,
-            tileIndices: nextIndices,
-          }
-        }
-      }
+      const nextTilemapContent = resizeTilemapContent(
+        cel.tilemapContent,
+        width,
+        height,
+        offsetX,
+        offsetY,
+        rescale,
+      )
       next.cels[celId] = buildCelWithSpatialState(
         cel,
         resized,
@@ -1582,19 +1600,94 @@ export function resizeDocument(
       cel.buffer.kind === 'indexed8'
         ? createPixelBufferFromBytes('indexed8', width, height, cel.buffer.paletteId, out)
         : createPixelBufferFromBytes('rgba8', width, height, out)
-    next.cels[celId] = buildCelWithSpatialState(cel, resized, cel.linkedFrom, 0, 0, nextOffCanvas)
+    const nextTilemapContent = resizeTilemapContent(
+      cel.tilemapContent,
+      width,
+      height,
+      shiftX,
+      shiftY,
+      false,
+    )
+    next.cels[celId] = buildCelWithSpatialState(
+      cel,
+      resized,
+      cel.linkedFrom,
+      0,
+      0,
+      nextOffCanvas,
+      nextTilemapContent,
+    )
   }
 
   next.guides = next.guides.map((guide) => {
     const limit = guide.orientation === 'vertical' ? width : height
     const shifted = rescale
-      ? Math.round((guide.position * limit) / (guide.orientation === 'vertical' ? doc.canvas.width : doc.canvas.height))
+      ? Math.round((guide.position * limit) / (guide.orientation === 'vertical' ? oldWidth : oldHeight))
       : guide.position + (guide.orientation === 'vertical' ? offsetX : offsetY)
     return {
       ...guide,
       position: Math.max(0, Math.min(limit, shifted)),
     }
   })
+
+  if (next.slices !== undefined) {
+    const scaleX = width / Math.max(1, oldWidth)
+    const scaleY = height / Math.max(1, oldHeight)
+    next.slices = next.slices.map((slice) =>
+      rescale
+        ? {
+            ...slice,
+            x: Math.round(slice.x * scaleX),
+            y: Math.round(slice.y * scaleY),
+            width: Math.max(1, Math.round(slice.width * scaleX)),
+            height: Math.max(1, Math.round(slice.height * scaleY)),
+          }
+        : {
+            ...slice,
+            x: slice.x + offsetX,
+            y: slice.y + offsetY,
+          },
+    )
+  }
+
+  if (next.symmetry.axes.length > 0) {
+    next.symmetry = {
+      ...next.symmetry,
+      axes: next.symmetry.axes.map((axis) => {
+        const shifted = rescale
+          ? Math.round((axis * width) / Math.max(1, oldWidth))
+          : axis + offsetX
+        return Math.max(0, Math.min(width, shifted))
+      }),
+    }
+  }
+
+  if (next.perspectiveGuides !== undefined) {
+    const scaleX = width / Math.max(1, oldWidth)
+    const scaleY = height / Math.max(1, oldHeight)
+    const normalizedPersp = normalizePerspectiveGuideConfig(
+      {
+        ...next.perspectiveGuides,
+        ...(next.perspectiveGuides.horizonY !== undefined
+          ? {
+              horizonY: rescale
+                ? next.perspectiveGuides.horizonY * scaleY
+                : next.perspectiveGuides.horizonY + offsetY,
+            }
+          : {}),
+        points: next.perspectiveGuides.points.map((pt) => ({
+          ...pt,
+          x: rescale ? pt.x * scaleX : pt.x + offsetX,
+          y: rescale ? pt.y * scaleY : pt.y + offsetY,
+        })),
+      },
+      width,
+      height,
+    )
+    if (normalizedPersp !== undefined) {
+      next.perspectiveGuides = normalizedPersp
+    }
+  }
 
   return finalize(next)
 }

@@ -405,9 +405,9 @@ export function CharacterReconstructionSection({
               step={0.05}
               value={resolvedPart.depthRatio ?? 0.8}
               onChange={(val) => onUpdatePart(resolvedPart.id, { depthRatio: val }, true)}
-              onPointerUp={() => onFlushSliderCommit('Character Part Depth')}
-              onKeyUp={() => onFlushSliderCommit('Character Part Depth')}
-              onBlur={() => onFlushSliderCommit('Character Part Depth')}
+              onPointerUp={() => onFlushSliderCommit(t('three.char.commitDepth'))}
+              onKeyUp={() => onFlushSliderCommit(t('three.char.commitDepth'))}
+              onBlur={() => onFlushSliderCommit(t('three.char.commitDepth'))}
             />
 
             <PropertySliderRow
@@ -419,9 +419,9 @@ export function CharacterReconstructionSection({
               step={0.02}
               value={resolvedPart.protrudeZ ?? 0}
               onChange={(val) => onUpdatePart(resolvedPart.id, { protrudeZ: val }, true)}
-              onPointerUp={() => onFlushSliderCommit('Character Part Protrusion')}
-              onKeyUp={() => onFlushSliderCommit('Character Part Protrusion')}
-              onBlur={() => onFlushSliderCommit('Character Part Protrusion')}
+              onPointerUp={() => onFlushSliderCommit(t('three.char.commitProtrusion'))}
+              onKeyUp={() => onFlushSliderCommit(t('three.char.commitProtrusion'))}
+              onBlur={() => onFlushSliderCommit(t('three.char.commitProtrusion'))}
             />
 
             <DisclosureGroup

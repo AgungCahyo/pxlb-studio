@@ -197,4 +197,42 @@ describe('full project round trip', () => {
     new DataView(oversized.buffer).setUint32(64 + docIdLength, 3001, true)
     expect(() => decodePxBinary(oversized, 'too-big.px')).toThrow(/3000/)
   })
+
+  it('preserves slices and cel spatial offset/offCanvasPixels through JSON and .px round trips', () => {
+    let doc = createDocument({
+      width: 16,
+      height: 16,
+      colorMode: 'rgba8',
+      title: 'Spatial Slice Roundtrip',
+    })
+    doc = paintPixel(doc, 90, 140, 210)
+    const cel = findCel(doc, doc.rootLayerIds[0]!, doc.activeFrameId)!
+    doc = setCelBuffer(doc, cel.id, cel.buffer, {
+      offsetX: -2,
+      offsetY: 3,
+      offCanvasPixels: [{ x: 18, y: -1, value: 0x5a8cd2ff }],
+    })
+    doc = {
+      ...doc,
+      slices: [{ id: 'sl-1', name: 'TileA', x: 4, y: 5, width: 8, height: 6 }],
+    }
+    assertValidDocument(doc)
+
+    const fromJson = deserializeDocument(serializeDocument(doc))
+    expect(fromJson).not.toBeNull()
+    assertValidDocument(fromJson!)
+    const jsonCel = findCel(fromJson!, fromJson!.rootLayerIds[0]!, fromJson!.activeFrameId)!
+    expect(jsonCel.offsetX).toBe(-2)
+    expect(jsonCel.offsetY).toBe(3)
+    expect(jsonCel.offCanvasPixels).toEqual([{ x: 18, y: -1, value: 0x5a8cd2ff }])
+    expect(fromJson!.slices).toEqual([{ id: 'sl-1', name: 'TileA', x: 4, y: 5, width: 8, height: 6 }])
+
+    const fromPx = decodePxBinary(encodePxBinary(doc), 'spatial.px')
+    assertValidDocument(fromPx)
+    const pxCel = findCel(fromPx, fromPx.rootLayerIds[0]!, fromPx.activeFrameId)!
+    expect(pxCel.offsetX).toBe(-2)
+    expect(pxCel.offsetY).toBe(3)
+    expect(pxCel.offCanvasPixels).toEqual([{ x: 18, y: -1, value: 0x5a8cd2ff }])
+    expect(fromPx.slices).toEqual([{ id: 'sl-1', name: 'TileA', x: 4, y: 5, width: 8, height: 6 }])
+  })
 })

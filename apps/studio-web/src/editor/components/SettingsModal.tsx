@@ -92,7 +92,7 @@ import {
   type TimelapseStorageStats,
 } from '../timelapseStorage'
 import type { SqueezeMode } from './QuickActionMenu'
-import { STUDIO_LOCALES, type MessageId, type StudioLocale } from '../locale'
+import { STUDIO_LOCALES, translateActive, type MessageId, type StudioLocale } from '../locale'
 import { useStudioText } from '../localeContext'
 import {
   THEME_COLOR_KEYS,
@@ -360,7 +360,9 @@ export function SettingsModal({
   const [communityThemeQuery, setCommunityThemeQuery] = useState('')
   const [communityThemeStatus, setCommunityThemeStatus] = useState<string | null>(null)
   const [contributeOpen, setContributeOpen] = useState(false)
-  const [contribName, setContribName] = useState('My Custom Theme')
+  const [contribName, setContribName] = useState(() =>
+    translateActive('settings.communityThemes.defaultName'),
+  )
   const [contribId, setContribId] = useState('')
   const [contribAuthor, setContribAuthor] = useState('')
   const [contribVersion, setContribVersion] = useState('1.0.0')
@@ -402,7 +404,9 @@ export function SettingsModal({
         if (cancelled || (err instanceof Error && err.name === 'AbortError')) return
         lastFetchedNonceRef.current = catalogRefreshNonce
         setCatalogStatus('error')
-        setCatalogError(err instanceof Error ? err.message : 'Failed to load community themes')
+        setCatalogError(
+          err instanceof Error ? err.message : translateActive('settings.communityThemes.loadFailed'),
+        )
       })
     return () => {
       cancelled = true
@@ -953,7 +957,7 @@ export function SettingsModal({
                                   const msg =
                                     err instanceof Error
                                       ? err.message
-                                      : 'Failed to download community theme'
+                                      : translateActive('settings.communityThemes.downloadFailed')
                                   setCommunityThemeStatus(msg)
                                   onNotify?.(msg)
                                 })
@@ -1084,7 +1088,7 @@ export function SettingsModal({
                         data-testid="contribute-theme-author"
                         value={contribAuthor}
                         maxLength={48}
-                        placeholder="Artist / @handle"
+                        placeholder={t('settings.communityThemes.authorPlaceholder')}
                         onChange={(e) => {
                           setContribAuthor(e.target.value)
                           setContribStatus(null)

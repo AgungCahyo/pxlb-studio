@@ -237,4 +237,98 @@ describe('canonical document model', () => {
     expect(resizedCel.offCanvasPixels).toEqual([{ x: 10, y: 10, value: 1 }])
     expect(validateDocument(doc2)).toEqual([])
   })
+
+  it('keeps multi-layer/frame pixels, linked cels, tilemapContent, slices, symmetry, and perspectiveGuides consistent on resize', () => {
+    let doc = createDocument({
+      width: 16,
+      height: 16,
+      colorMode: 'rgba8',
+      idFactory: createDeterministicIdFactory(120),
+    })
+    const l1 = doc.rootLayerIds[0]!
+    doc = addLayer(doc, { kind: 'tilemap', name: 'Tiles', idFactory: createDeterministicIdFactory(140) })
+    const lTile = doc.rootLayerIds[1]!
+    doc = addFrame(doc, { idFactory: createDeterministicIdFactory(160) })
+    const f0 = doc.frames[0]!.id
+    const f1 = doc.frames[1]!.id
+
+    // Paint pixel (2, 3) on raster layer frame 0, and tile at (1, 1) on tilemap layer frame 0
+    const celR0 = findCel(doc, l1, f0)!
+    const rgba0 = new Uint8Array(16 * 16 * 4)
+    const pOff = (3 * 16 + 2) * 4
+    rgba0[pOff] = 220
+    rgba0[pOff + 1] = 40
+    rgba0[pOff + 2] = 60
+    rgba0[pOff + 3] = 255
+    doc = setCelBuffer(doc, celR0.id, createPixelBufferFromBytes('rgba8', 16, 16, rgba0))
+
+    // Link f1 raster cel to f0 raster cel
+    const celR1 = findCel(doc, l1, f1)!
+    doc = linkCel(doc, celR1.id, { sourceCelId: celR0.id, confirmReplace: true })
+
+    // Give tilemap cel an assigned tile at (col=1, row=1) with 8x8 tiles (2x2 grid)
+    const celTm0 = findCel(doc, lTile, f0)!
+    doc = {
+      ...doc,
+      cels: {
+        ...doc.cels,
+        [celTm0.id]: {
+          ...celTm0,
+          tilemapContent: {
+            tileWidth: 8,
+            tileHeight: 8,
+            columns: 2,
+            rows: 2,
+            tileIndices: [0xffff, 0xffff, 0xffff, 7],
+          },
+        },
+      },
+      slices: [{ id: 'slice-1', name: 'Hero', x: 2, y: 3, width: 6, height: 8 }],
+      symmetry: { x: true, y: false, axes: [8] },
+      perspectiveGuides: {
+        enabled: true,
+        mode: '1-point',
+        lineCount: 8,
+        color: '#f59e0b',
+        horizonY: 8,
+        showHorizon: true,
+        snapEnabled: false,
+        points: [{ id: 'vp-1', x: 8, y: 8 }],
+      },
+    }
+
+    // Grow to 32x32 anchored at bottom-right (offset +16, +16)
+    const grown = resizeDocument(doc, { width: 32, height: 32, offsetX: 16, offsetY: 16, rescale: false })
+    expect(validateDocument(grown)).toEqual([])
+    const gCelR0 = findCel(grown, l1, f0)!
+    const gCelR1 = findCel(grown, l1, f1)!
+    expect(gCelR1.linkedFrom).toBe(gCelR0.id)
+    expect(gCelR1.buffer).toBe(gCelR0.buffer)
+    // Original pixel (2,3) shifted by (+16,+16) -> (18,19)
+    const gOff = (19 * 32 + 18) * 4
+    expect([
+      gCelR0.buffer.data.byteAt(gOff),
+      gCelR0.buffer.data.byteAt(gOff + 1),
+      gCelR0.buffer.data.byteAt(gOff + 2),
+      gCelR0.buffer.data.byteAt(gOff + 3),
+    ]).toEqual([220, 40, 60, 255])
+    // Tilemap cell (1,1) shifted by (+2 cols, +2 rows) -> (3,3) on 4x4 grid
+    const gCelTm0 = findCel(grown, lTile, f0)!
+    expect(gCelTm0.tilemapContent).toMatchObject({ columns: 4, rows: 4 })
+    expect(gCelTm0.tilemapContent?.tileIndices[3 * 4 + 3]).toBe(7)
+    expect(gCelTm0.tilemapContent?.tileIndices[1 * 4 + 1]).toBe(0xffff)
+    // Slices, symmetry axes, and perspectiveGuides shifted cleanly
+    expect(grown.slices?.[0]).toMatchObject({ x: 18, y: 19, width: 6, height: 8 })
+    expect(grown.symmetry.axes).toEqual([24])
+    expect(grown.perspectiveGuides?.horizonY).toBe(24)
+    expect(grown.perspectiveGuides?.points[0]).toEqual({ id: 'vp-1', x: 24, y: 24 })
+
+    // Rescale 32x32 -> 16x16
+    const rescaled = resizeDocument(grown, { width: 16, height: 16, offsetX: 0, offsetY: 0, rescale: true })
+    expect(validateDocument(rescaled)).toEqual([])
+    expect(rescaled.slices?.[0]).toMatchObject({ x: 9, y: 10, width: 3, height: 4 })
+    expect(rescaled.symmetry.axes).toEqual([12])
+    expect(rescaled.perspectiveGuides?.horizonY).toBe(12)
+    expect(rescaled.perspectiveGuides?.points[0]).toEqual({ id: 'vp-1', x: 12, y: 12 })
+  })
 })

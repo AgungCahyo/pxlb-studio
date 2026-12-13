@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
+  classifyWheelGesture,
   computeFocusPixelPan,
   computeViewportFittedZoom,
   computeWheelZoomFactor,
+  createWheelGestureTracker,
 } from './hooks/useViewportZoomPan'
 import {
   dedupePolygonPoints,
@@ -39,6 +41,54 @@ describe('Wave 4 extracted pure helpers', () => {
     expect(computeWheelZoomFactor(-1000, 0)).toBeCloseTo(Math.exp(240 * 0.00186), 8)
     expect(computeWheelZoomFactor(10, 1)).toBeCloseTo(Math.exp(-240 * 0.00186), 8)
     expect(computeWheelZoomFactor(1, 2)).toBeCloseTo(Math.exp(-240 * 0.00186), 8)
+  })
+
+  it('classifies wheel events across mouse wheel, touchpad pinch, two-finger scroll pan, and Shift+Wheel', () => {
+    const tracker = createWheelGestureTracker()
+
+    // Discrete physical mouse wheel zooms anchored at cursor
+    const mouseZoom = classifyWheelGesture(
+      { deltaX: 0, deltaY: -120, deltaMode: 0, ctrlKey: false, metaKey: false, shiftKey: false },
+      tracker,
+      1000,
+    )
+    expect(mouseZoom?.kind).toBe('zoom')
+    if (mouseZoom?.kind === 'zoom') expect(mouseZoom.factor).toBeGreaterThan(1)
+
+    // Ctrl+Wheel / trackpad pinch-to-zoom scales small pinch deltas and zooms
+    const pinchZoom = classifyWheelGesture(
+      { deltaX: 0, deltaY: -8, deltaMode: 0, ctrlKey: true, metaKey: false, shiftKey: false },
+      tracker,
+      1100,
+    )
+    expect(pinchZoom?.kind).toBe('zoom')
+    if (pinchZoom?.kind === 'zoom') {
+      expect(pinchZoom.factor).toBeCloseTo(computeWheelZoomFactor(-8 * 2.2, 0)!, 6)
+    }
+
+    // Touchpad 2-finger pan (diagonal / small pixel / non-integer delta) pans cleanly
+    const tpPan = classifyWheelGesture(
+      { deltaX: 12, deltaY: -18, deltaMode: 0, ctrlKey: false, metaKey: false, shiftKey: false },
+      tracker,
+      2000,
+    )
+    expect(tpPan).toEqual({ kind: 'pan', dx: -12, dy: 18 })
+
+    // Touchpad momentum continuation hitting integer -40/-100 within 180ms stays pan
+    const momentumPan = classifyWheelGesture(
+      { deltaX: 0, deltaY: -40, deltaMode: 0, ctrlKey: false, metaKey: false, shiftKey: false },
+      tracker,
+      2050,
+    )
+    expect(momentumPan).toEqual({ kind: 'pan', dx: -0, dy: 40 })
+
+    // Shift+Wheel pans horizontally
+    const shiftPan = classifyWheelGesture(
+      { deltaX: 0, deltaY: 100, deltaMode: 0, ctrlKey: false, metaKey: false, shiftKey: true },
+      tracker,
+      3000,
+    )
+    expect(shiftPan).toEqual({ kind: 'pan', dx: -100, dy: -0 })
   })
 
   it('computes viewport fitted zoom and focus pixel pan offsets', () => {

@@ -436,9 +436,13 @@ export function useEditorCanvasRenderer({
     (pixels: Uint8ClampedArray) => {
       const canvas = canvasRef.current
       if (canvas === null) return
+      const expectedBytes = width * height * 4
+      if (pixels.length !== expectedBytes) return
       const doc = historyRef.current.present.document
       const liveOverride = liveEffectsOverrideRef?.current ?? null
       const effectiveDoc = liveOverride !== null ? { ...doc, effects: liveOverride } : doc
+      const rawMask = selectionMaskRef?.current ?? null
+      const safeMask = rawMask !== null && rawMask.length === width * height ? rawMask : null
       const processed = hasActiveDocumentEffects(effectiveDoc, postProcessingRef.current)
         ? applyDocumentEffectStack(
             pixels,
@@ -447,7 +451,7 @@ export function useEditorCanvasRenderer({
             effectiveDoc,
             postProcessingRef.current,
             {
-              selectionMask: selectionMaskRef?.current ?? null,
+              selectionMask: safeMask,
               quality: 'draft',
             },
           )
@@ -497,17 +501,27 @@ export function useEditorCanvasRenderer({
       invalidateElementRect(viewportRef?.current)
     }
     const visibleBounds = computeCurrentVisibleBounds(renderedZoom, canvasRotation)
+    const expectedBytes = width * height * 4
+    const safeSelectionMask =
+      selectionMask !== null && selectionMask.length === width * height ? selectionMask : null
     let displayPixels: Uint8ClampedArray
     const cached = cachedDisplayPixelsRef.current
-    if (cached !== null && cached.token === effectStackDepsToken) {
+    if (
+      cached !== null &&
+      cached.token === effectStackDepsToken &&
+      cached.pixels.length === expectedBytes
+    ) {
       displayPixels = cached.pixels
     } else {
-      const liveOverridePixels = livePreviewPixelsRef?.current?.() ?? null
+      const rawOverride = livePreviewPixelsRef?.current?.() ?? null
+      const liveOverridePixels =
+        rawOverride !== null && rawOverride.length === expectedBytes ? rawOverride : null
       const basePixels = liveOverridePixels ?? composite
+      if (basePixels.length !== expectedBytes) return
       displayPixels =
         liveOverridePixels !== null && hasActiveDocumentEffects(effectiveDocument, postProcessing)
           ? applyDocumentEffectStack(basePixels, width, height, effectiveDocument, postProcessing, {
-              selectionMask,
+              selectionMask: safeSelectionMask,
               quality: 'draft',
             })
           : basePixels
@@ -516,6 +530,7 @@ export function useEditorCanvasRenderer({
         pixels: displayPixels,
       }
     }
+    if (displayPixels.length !== expectedBytes) return
     drawEditorCanvas(
       canvas,
       displayPixels,

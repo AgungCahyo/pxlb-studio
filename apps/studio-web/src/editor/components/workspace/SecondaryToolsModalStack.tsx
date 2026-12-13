@@ -233,6 +233,7 @@ export interface SecondaryToolsModalStackProps {
   readonly width: number
   readonly height: number
   readonly activeVolumetricFaceId?: VolumetricFaceId | undefined
+  readonly isVolumetric?: boolean | undefined
   readonly surfaceWidth?: number | undefined
   readonly surfaceHeight?: number | undefined
   readonly historyRef: MutableRefObject<EditorHistory>
@@ -435,6 +436,7 @@ export function SecondaryToolsModalStack({
   width,
   height,
   activeVolumetricFaceId = 'front',
+  isVolumetric = false,
   surfaceWidth,
   surfaceHeight,
   historyRef,
@@ -1086,7 +1088,7 @@ export function SecondaryToolsModalStack({
             selection?.mask ?? null,
           )
           if (baked !== null) {
-            commitDocument(baked, 'Bake effect into layer')
+            commitDocument(baked, translateActive('fx.commit.baked'))
           }
         }}
         {...(onPreviewEffects ? { onPreviewEffects } : {})}
@@ -1112,10 +1114,11 @@ export function SecondaryToolsModalStack({
 
       <CanvasResizeDialog
         open={resizeDialogOpen}
-        currentWidth={surfaceWidth ?? width}
-        currentHeight={surfaceHeight ?? height}
+        isVolumetric={Boolean(isVolumetric && documentModel.volumetric)}
+        currentWidth={isVolumetric && documentModel.volumetric ? (surfaceWidth ?? width) : width}
+        currentHeight={isVolumetric && documentModel.volumetric ? (surfaceHeight ?? height) : height}
         onApply={(opts) => {
-          if (documentModel.volumetric) {
+          if (isVolumetric && documentModel.volumetric) {
             const vol = documentModel.volumetric
             const currDims = vol.dimensions
             let nextDims: VolumetricDimensions

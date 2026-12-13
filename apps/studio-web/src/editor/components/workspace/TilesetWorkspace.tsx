@@ -147,6 +147,15 @@ export function TilesetWorkspace({
   const sheetViewportRef = useRef<HTMLDivElement | null>(null)
   const sheetCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const uploadInputRef = useRef<HTMLInputElement | null>(null)
+  const spaceDownRef = useRef(false)
+  const pendingTouchSelectRef = useRef<{
+    readonly pointerId: number
+    readonly tileId: Id
+    readonly startX: number
+    readonly startY: number
+    readonly shiftKey: boolean
+    moved: boolean
+  } | null>(null)
   const panDragRef = useRef<{ pointerId: number; startX: number; startY: number; basePanX: number; basePanY: number } | null>(null)
 
   const resolvedTileset = useMemo<TilesetAsset | null>(() => {
@@ -300,6 +309,10 @@ export function TilesetWorkspace({
       setZoom(next.zoom)
       setPan(next.pan)
     },
+    onGestureStart: () => {
+      panDragRef.current = null
+      pendingTouchSelectRef.current = null
+    },
   })
 
   useEffect(() => {
@@ -334,6 +347,10 @@ export function TilesetWorkspace({
         }
         return
       }
+      if (event.code === 'Space') {
+        spaceDownRef.current = true
+        return
+      }
       if (event.key === '+' || event.key === '=') {
         event.preventDefault()
         applyZoomAt(nextZoomStep(zoom, 1))
@@ -342,8 +359,23 @@ export function TilesetWorkspace({
         applyZoomAt(nextZoomStep(zoom, -1))
       }
     }
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (event.code === 'Space') {
+        spaceDownRef.current = false
+      }
+    }
+    const onBlur = () => {
+      spaceDownRef.current = false
+    }
     window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
+    window.addEventListener('keyup', onKeyUp)
+    window.addEventListener('blur', onBlur)
+    return () => {
+      spaceDownRef.current = false
+      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('keyup', onKeyUp)
+      window.removeEventListener('blur', onBlur)
+    }
   }, [suspended, zoom, pan, decodedSource])
 
   // Render spritesheet preview canvas with slicing grid + selected cells
@@ -586,7 +618,7 @@ export function TilesetWorkspace({
         skipEmpty: true,
       },
     })
-    onCommitDocument(result.document, `Capture tileset from 2D`)
+    onCommitDocument(result.document, t('tmw.history.captureFrom2d'))
     setActiveTilesetId(result.tileset.id)
     const count = result.tileset.definitions?.length ?? 0
     if (result.tileset.definitions?.[0]) {
@@ -597,7 +629,7 @@ export function TilesetWorkspace({
 
   const handleCreateEmptyTileset = () => {
     const blankRgba = new Uint8ClampedArray(sliceW * 4 * sliceH * 4 * 4)
-    const name = `Tileset ${tilesets.length + 1}`
+    const name = t('tsw.defaultTilesetName', { n: tilesets.length + 1 })
     const result = createTilesetFromRgbaSource(documentModel, {
       name,
       sourceName: `${name.toLowerCase().replace(/\s+/g, '_')}.png`,
@@ -610,7 +642,7 @@ export function TilesetWorkspace({
         skipEmpty: false,
       },
     })
-    onCommitDocument(result.document, `Create empty tileset ${name}`)
+    onCommitDocument(result.document, t('tsw.history.createEmptySet', { name }))
     setActiveTilesetId(result.tileset.id)
     onNotify(t('tsw.toast.emptyCreated', { name }))
   }
@@ -640,7 +672,7 @@ export function TilesetWorkspace({
       },
       nextTransparent,
     )
-    onCommitDocument(nextDoc, `Slice tileset ${resolvedTileset.name}`)
+    onCommitDocument(nextDoc, t('tsw.history.sliceSet', { name: resolvedTileset.name }))
     const nextCount = nextDoc.tilesets?.[resolvedTileset.id]?.definitions?.length ?? 0
     onNotify(t('tsw.toast.resliced', { name: resolvedTileset.name, count: nextCount }))
   }
@@ -652,12 +684,12 @@ export function TilesetWorkspace({
       setRenameDraft(resolvedTileset.name)
       return
     }
-    onCommitDocument(renameTilesetInDocument(documentModel, resolvedTileset.id, trimmed), `Rename tileset`)
+    onCommitDocument(renameTilesetInDocument(documentModel, resolvedTileset.id, trimmed), t('tsw.history.renameSet'))
   }
 
   const handleDeleteTileset = (ts: TilesetAsset) => {
     const nextDoc = deleteTilesetAndUnusedSourceInDocument(documentModel, ts.id)
-    onCommitDocument(nextDoc, `Delete tileset ${ts.name}`)
+    onCommitDocument(nextDoc, t('tsw.history.deleteSet', { name: ts.name }))
     onNotify(t('tsw.toast.deletedSet', { name: ts.name }))
   }
 
@@ -669,7 +701,7 @@ export function TilesetWorkspace({
       const check = validateSingleTerrainAssignment(resolvedTileset, selectedTileIds, terrainNameDraft)
       if (!check.ok) {
         setTerrainError(
-          `Only one terrain per tileset is supported (existing: "${check.existingTerrainName}").`,
+          t('tsw.singleTerrainError', { name: check.existingTerrainName }),
         )
         return
       }
@@ -702,7 +734,7 @@ export function TilesetWorkspace({
           : {}),
       })
     }
-    onCommitDocument(nextDoc, 'Update tile properties')
+    onCommitDocument(nextDoc, t('tsw.history.updateProps'))
     onNotify(t('tsw.toast.propsSaved'))
   }
 
@@ -723,7 +755,9 @@ export function TilesetWorkspace({
     if (pinchingRef.current) return
     const vp = sheetViewportRef.current
     if (!vp) return
-    if (e.button === 1 || (e.button === 0 && e.altKey)) {
+    pendingTouchSelectRef.current = null
+    const forcePan = e.button === 1 || (e.button === 0 && (e.altKey || spaceDownRef.current))
+    if (forcePan) {
       e.preventDefault()
       panDragRef.current = {
         pointerId: e.pointerId,
@@ -742,7 +776,29 @@ export function TilesetWorkspace({
     const hit = displayDefs.find(
       (def) => sx >= def.x && sx < def.x + def.width && sy >= def.y && sy < def.y + def.height,
     )
-    if (!hit) return
+    if (!hit) {
+      panDragRef.current = {
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        basePanX: pan.x,
+        basePanY: pan.y,
+      }
+      e.currentTarget.setPointerCapture(e.pointerId)
+      return
+    }
+    if (e.pointerType === 'touch') {
+      pendingTouchSelectRef.current = {
+        pointerId: e.pointerId,
+        tileId: hit.id,
+        startX: e.clientX,
+        startY: e.clientY,
+        shiftKey: e.shiftKey,
+        moved: false,
+      }
+      e.currentTarget.setPointerCapture(e.pointerId)
+      return
+    }
     if (e.shiftKey) {
       setSelectedTileIds((prev) =>
         prev.includes(hit.id) ? (prev.length > 1 ? prev.filter((id) => id !== hit.id) : prev) : [...prev, hit.id],
@@ -753,6 +809,13 @@ export function TilesetWorkspace({
   }
 
   const handleSheetPointerMove = (e: ReactPointerEvent<HTMLCanvasElement>) => {
+    if (pinchingRef.current) return
+    const touchTap = pendingTouchSelectRef.current
+    if (touchTap && touchTap.pointerId === e.pointerId && !touchTap.moved) {
+      if (Math.hypot(e.clientX - touchTap.startX, e.clientY - touchTap.startY) > 10) {
+        touchTap.moved = true
+      }
+    }
     const drag = panDragRef.current
     if (!drag || drag.pointerId !== e.pointerId) return
     setPan({
@@ -761,9 +824,33 @@ export function TilesetWorkspace({
     })
   }
 
-  const handleSheetPointerUp = (e: ReactPointerEvent<HTMLCanvasElement>) => {
+  const handleSheetPointerUp = (e: ReactPointerEvent<HTMLCanvasElement>, cancelled = false) => {
     if (panDragRef.current?.pointerId === e.pointerId) {
       panDragRef.current = null
+    }
+    const touchTap = pendingTouchSelectRef.current
+    if (touchTap && touchTap.pointerId === e.pointerId) {
+      pendingTouchSelectRef.current = null
+      if (!cancelled && !pinchingRef.current && !touchTap.moved) {
+        if (touchTap.shiftKey) {
+          setSelectedTileIds((prev) =>
+            prev.includes(touchTap.tileId)
+              ? prev.length > 1
+                ? prev.filter((id) => id !== touchTap.tileId)
+                : prev
+              : [...prev, touchTap.tileId],
+          )
+        } else {
+          setSelectedTileIds([touchTap.tileId])
+        }
+      }
+    }
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId)
+      }
+    } catch {
+      // Ignore capture errors
     }
   }
 
@@ -945,7 +1032,7 @@ export function TilesetWorkspace({
                           selectedIndex,
                           selectedIndex - 1,
                         ),
-                        'Reorder tile',
+                        t('tsw.history.reorderTile'),
                       )
                     }
                   >
@@ -970,7 +1057,7 @@ export function TilesetWorkspace({
                           selectedIndex,
                           selectedIndex + 1,
                         ),
-                        'Reorder tile',
+                        t('tsw.history.reorderTile'),
                       )
                     }
                   >
@@ -991,7 +1078,7 @@ export function TilesetWorkspace({
                         resolvedTileset.id,
                         tileId,
                       )
-                      onCommitDocument(res.document, 'Duplicate tile definition')
+                      onCommitDocument(res.document, t('tsw.history.dupTile'))
                       if (res.duplicatedTileId) setSelectedTileIds([res.duplicatedTileId])
                     }}
                   >
@@ -1009,7 +1096,7 @@ export function TilesetWorkspace({
                       if (!tileId) return
                       onCommitDocument(
                         deleteTileDefinitionInDocument(documentModel, resolvedTileset.id, tileId),
-                        'Delete tile definition',
+                        t('tsw.history.delTile'),
                       )
                     }}
                   >
@@ -1094,10 +1181,13 @@ export function TilesetWorkspace({
                 ref={sheetCanvasRef}
                 className="tile-ws-sheet-canvas"
                 data-testid="ts-ws-sheet-canvas"
+                data-zoom={zoom}
+                data-pan-x={pan.x}
+                data-pan-y={pan.y}
                 onPointerDown={handleSheetPointerDown}
                 onPointerMove={handleSheetPointerMove}
-                onPointerUp={handleSheetPointerUp}
-                onPointerCancel={handleSheetPointerUp}
+                onPointerUp={(e) => handleSheetPointerUp(e, false)}
+                onPointerCancel={(e) => handleSheetPointerUp(e, true)}
               />
             ) : (
               <div className="tile-ws-empty-state">
@@ -1294,12 +1384,12 @@ export function TilesetWorkspace({
                         setTerrainError(null)
                       }}
                     />
-                    <span>Terrain connections (4-edge)</span>
+                    <span>{t('tsw.terrainConnections4Edge')}</span>
                   </label>
                   {terrainEnabledDraft ? (
                     <>
                       <label>
-                        <span>Terrain name (1 per tileset)</span>
+                        <span>{t('tsw.terrainNameSingleLabel')}</span>
                         <input
                           type="text"
                           value={terrainNameDraft}
@@ -1343,7 +1433,7 @@ export function TilesetWorkspace({
                             setTerrainError(null)
                           }}
                         >
-                          Clear
+                          {t('tmw.autotile.presetClear')}
                         </button>
                       </div>
                       {terrainError ? (
@@ -1359,7 +1449,7 @@ export function TilesetWorkspace({
                 {primarySelectedTile ? (
                   <div className="tile-ws-subblock" data-testid="ts-ws-anim-section">
                     <div className="tile-ws-head">
-                      <span>Tile animation</span>
+                      <span>{t('tsw.tileAnimationTitle')}</span>
                       <button
                         type="button"
                         className="mini-button"
@@ -1417,7 +1507,7 @@ export function TilesetWorkspace({
                               type="button"
                               className="mini-button"
                               data-testid={`ts-ws-anim-del-${fIdx}`}
-                              aria-label="Remove animation frame"
+                              aria-label={t('tsw.removeAnimFrameAria')}
                               onClick={() =>
                                 setAnimFramesDraft((prev) => prev.filter((_, idx) => idx !== fIdx))
                               }

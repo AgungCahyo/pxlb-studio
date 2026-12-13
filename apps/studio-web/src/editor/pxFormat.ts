@@ -1315,8 +1315,9 @@ export function encodePxBinary(doc: ProjectDocument): Uint8Array {
     w.writeBytes(fxBytes)
   }
 
-  // Optional PXLB extension preserving guides, text objects, 3D settings, grid, and perspective guides
+  // Optional PXLB extension preserving guides, slices, cel spatial overflow, text objects, 3D settings, grid, and perspective guides
   const hasGuides = doc.guides.length > 0
+  const hasSlices = (doc.slices?.length ?? 0) > 0
   const hasTextObjects = Object.keys(doc.textObjects).length > 0
   const hasThreeD = doc.threeD !== undefined
   const hasGrid = doc.grid !== undefined
@@ -1326,21 +1327,41 @@ export function encodePxBinary(doc: ProjectDocument): Uint8Array {
     frameId: cel.frameId,
     id: cel.id,
   }))
+  const celSpatial = Object.values(doc.cels)
+    .filter(
+      (cel) =>
+        (cel.offsetX !== undefined && cel.offsetX !== 0) ||
+        (cel.offsetY !== undefined && cel.offsetY !== 0) ||
+        (cel.offCanvasPixels !== undefined && cel.offCanvasPixels.length > 0),
+    )
+    .map((cel) => ({
+      layerId: cel.layerId,
+      frameId: cel.frameId,
+      ...(cel.offsetX !== undefined && cel.offsetX !== 0 ? { offsetX: cel.offsetX } : {}),
+      ...(cel.offsetY !== undefined && cel.offsetY !== 0 ? { offsetY: cel.offsetY } : {}),
+      ...(cel.offCanvasPixels !== undefined && cel.offCanvasPixels.length > 0
+        ? { offCanvasPixels: cel.offCanvasPixels }
+        : {}),
+    }))
   if (
     hasGuides ||
+    hasSlices ||
     hasTextObjects ||
     hasThreeD ||
     hasGrid ||
     hasPerspectiveGuides ||
-    celIds.length > 0
+    celIds.length > 0 ||
+    celSpatial.length > 0
   ) {
     const exPayload = {
       ...(hasGuides ? { guides: doc.guides } : {}),
+      ...(hasSlices ? { slices: doc.slices } : {}),
       ...(hasTextObjects ? { textObjects: doc.textObjects } : {}),
       ...(hasThreeD ? { threeD: doc.threeD } : {}),
       ...(hasGrid ? { grid: doc.grid } : {}),
       ...(hasPerspectiveGuides ? { perspectiveGuides: doc.perspectiveGuides } : {}),
       ...(celIds.length > 0 ? { celIds } : {}),
+      ...(celSpatial.length > 0 ? { celSpatial } : {}),
     }
     const exBytes = textEncoder.encode(JSON.stringify(exPayload))
     w.writeBytes(textEncoder.encode('PXEX'))
@@ -1872,7 +1893,16 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
   let parsedStats: ArtworkStats | undefined
   let parsedEffects: DocumentEffect[] | undefined
   let parsedGuides: Guide[] = []
+  let parsedSlices: ProjectDocument['slices']
   const parsedCelIds = new Map<string, Id>()
+  const parsedCelSpatial = new Map<
+    string,
+    {
+      readonly offsetX?: number
+      readonly offsetY?: number
+      readonly offCanvasPixels?: Cel['offCanvasPixels']
+    }
+  >()
   let parsedTextObjects: Record<Id, TextObject> = {}
   let parsedThreeD: Project3DSettings | undefined
   let parsedGrid: GridConfig | undefined
@@ -2022,11 +2052,19 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
             try {
               const parsedEx = JSON.parse(textDecoder.decode(rawBytes)) as {
                 guides?: Guide[]
+                slices?: ProjectDocument['slices']
                 textObjects?: Record<Id, TextObject>
                 threeD?: unknown
                 grid?: Partial<GridConfig>
                 perspectiveGuides?: Partial<PerspectiveGuideConfig>
                 celIds?: Array<{ layerId?: string; frameId?: string; id?: string }>
+                celSpatial?: Array<{
+                  layerId?: string
+                  frameId?: string
+                  offsetX?: number
+                  offsetY?: number
+                  offCanvasPixels?: Array<{ x?: number; y?: number; value?: number }>
+                }>
               }
               if (Array.isArray(parsedEx.guides)) {
                 parsedGuides = parsedEx.guides.filter(
@@ -2036,6 +2074,20 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
                     (g.orientation === 'horizontal' || g.orientation === 'vertical') &&
                     typeof g.position === 'number' &&
                     Number.isFinite(g.position),
+                )
+              }
+              if (Array.isArray(parsedEx.slices)) {
+                parsedSlices = parsedEx.slices.filter(
+                  (s) =>
+                    Boolean(s) &&
+                    typeof s.id === 'string' &&
+                    typeof s.name === 'string' &&
+                    Number.isFinite(s.x) &&
+                    Number.isFinite(s.y) &&
+                    Number.isFinite(s.width) &&
+                    Number.isFinite(s.height) &&
+                    s.width >= 1 &&
+                    s.height >= 1,
                 )
               }
               if (parsedEx.textObjects && typeof parsedEx.textObjects === 'object') {
@@ -2064,6 +2116,40 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
                     entry.id.length > 0
                   ) {
                     parsedCelIds.set(`${entry.layerId}\0${entry.frameId}`, entry.id)
+                  }
+                }
+              }
+              if (Array.isArray(parsedEx.celSpatial)) {
+                for (const entry of parsedEx.celSpatial) {
+                  if (entry && typeof entry.layerId === 'string' && typeof entry.frameId === 'string') {
+                    const ox =
+                      typeof entry.offsetX === 'number' && Number.isFinite(entry.offsetX)
+                        ? Math.round(entry.offsetX)
+                        : undefined
+                    const oy =
+                      typeof entry.offsetY === 'number' && Number.isFinite(entry.offsetY)
+                        ? Math.round(entry.offsetY)
+                        : undefined
+                    const offCanvas = Array.isArray(entry.offCanvasPixels)
+                      ? entry.offCanvasPixels.filter(
+                          (p): p is { x: number; y: number; value: number } =>
+                            Boolean(p) &&
+                            typeof p.x === 'number' &&
+                            Number.isInteger(p.x) &&
+                            typeof p.y === 'number' &&
+                            Number.isInteger(p.y) &&
+                            typeof p.value === 'number' &&
+                            Number.isInteger(p.value) &&
+                            p.value >= 0,
+                        )
+                      : undefined
+                    parsedCelSpatial.set(`${entry.layerId}\0${entry.frameId}`, {
+                      ...(ox !== undefined && ox !== 0 ? { offsetX: ox } : {}),
+                      ...(oy !== undefined && oy !== 0 ? { offsetY: oy } : {}),
+                      ...(offCanvas !== undefined && offCanvas.length > 0
+                        ? { offCanvasPixels: offCanvas }
+                        : {}),
+                    })
                   }
                 }
               }
@@ -2314,6 +2400,7 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
         }
       }
 
+      const spatial = parsedCelSpatial.get(`${pl.id}\0${frame.id}`)
       cels[celId] = {
         id: celId,
         layerId: pl.id,
@@ -2323,6 +2410,15 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
         zIndexOverride: pf?.zIndexOverride ?? null,
         linkedFrom,
         customData: pf?.customData ?? null,
+        ...(spatial?.offsetX !== undefined && spatial.offsetX !== 0
+          ? { offsetX: spatial.offsetX }
+          : {}),
+        ...(spatial?.offsetY !== undefined && spatial.offsetY !== 0
+          ? { offsetY: spatial.offsetY }
+          : {}),
+        ...(spatial?.offCanvasPixels !== undefined && spatial.offCanvasPixels.length > 0
+          ? { offCanvasPixels: spatial.offCanvasPixels }
+          : {}),
       }
     })
   }
@@ -2475,6 +2571,7 @@ export function decodePxBinary(bytes: Uint8Array, filenameHint = 'Imported Artwo
       : {}),
     selection: null,
     guides: parsedGuides,
+    ...(parsedSlices !== undefined && parsedSlices.length > 0 ? { slices: parsedSlices } : {}),
     symmetry: { x: symX, y: symY, axes: [] },
     textObjects: parsedTextObjects,
     stats: parsedStats ?? normalizeArtworkStats(null),

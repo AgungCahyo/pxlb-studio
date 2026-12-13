@@ -692,7 +692,11 @@ export function TilePalettePanel({
 
                   <div className="tile-ws-brush-controls-row">
                     {renderTransformButtons()}
-                    <div className="tile-ws-paint-mode-switch" role="group" aria-label="Cell placement mode">
+                    <div
+                      className="tile-ws-paint-mode-switch"
+                      role="group"
+                      aria-label={t('tmw.cellPlacementModeAria')}
+                    >
                       <button
                         type="button"
                         className={`mini-button ${paintLayerMode === 'replace' ? 'active' : ''}`}
@@ -721,7 +725,11 @@ export function TilePalettePanel({
                       data-testid="tm-ws-alt-select"
                       onChange={(e) => onSelectAlternativeId(e.target.value || undefined)}
                     >
-                      <option value="">{activeTileDef?.name ?? 'Base'} (Base)</option>
+                      <option value="">
+                        {t('tmw.baseVariantOption', {
+                          name: activeTileDef?.name ?? t('tmw.baseVariantLabel'),
+                        })}
+                      </option>
                       {activeAlternatives.map((alt) => (
                         <option key={alt.id} value={alt.id}>
                           {alt.name ?? alt.id}
@@ -850,7 +858,7 @@ export function TilePalettePanel({
           className="tile-ws-resizer"
           role="separator"
           aria-orientation="vertical"
-          aria-label="Resize tileset palette"
+          aria-label={t('tmw.resizePaletteAria')}
           data-testid="tm-ws-palette-resizer"
           onPointerDown={onResizerPointerDown}
         />

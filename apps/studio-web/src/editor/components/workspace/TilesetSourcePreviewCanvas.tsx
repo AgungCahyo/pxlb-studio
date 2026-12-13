@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
+  type MutableRefObject,
   type PointerEvent as ReactPointerEvent,
   type RefObject,
 } from 'react'
@@ -51,6 +52,8 @@ export interface SourcePreviewViewportState {
     readonly height: number
   }) => void
   readonly setPan: (nextPan: { x: number; y: number }) => void
+  readonly pinchingRef: { readonly current: boolean }
+  readonly gestureStartHandlerRef: MutableRefObject<(() => void) | null>
 }
 
 export function useTilesetSourceViewport(args: {
@@ -65,6 +68,7 @@ export function useTilesetSourceViewport(args: {
   const [pan, setPan] = useState({ x: 12, y: 12 })
   const viewportRef = useRef<HTMLDivElement | null>(null)
   const pinchingRef = useRef(false)
+  const gestureStartHandlerRef = useRef<(() => void) | null>(null)
 
   const contentWidth = Math.max(1, sourceWidth)
   const contentHeight = Math.max(1, sourceHeight)
@@ -144,6 +148,9 @@ export function useTilesetSourceViewport(args: {
       setZoom(next.zoom)
       setPan(next.pan)
     },
+    onGestureStart: () => {
+      gestureStartHandlerRef.current?.()
+    },
   })
 
   useEffect(() => {
@@ -162,6 +169,8 @@ export function useTilesetSourceViewport(args: {
     fitToViewport,
     ensureRectVisible,
     setPan,
+    pinchingRef,
+    gestureStartHandlerRef,
   }
 }
 
@@ -301,8 +310,9 @@ export function TilesetSourcePreviewCanvas({
   onPickColorAtPoint,
   onDeleteSelectedTiles,
 }: TilesetSourcePreviewCanvasProps) {
-  const { zoom, pan, viewportRef, setPan } = viewport
+  const { zoom, pan, viewportRef, setPan, pinchingRef, gestureStartHandlerRef } = viewport
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const spaceDownRef = useRef(false)
   const [hoverTileId, setHoverTileId] = useState<Id | null>(null)
   const [hoverHandle, setHoverHandle] = useState<ResizeHandleId | null>(null)
   const [hoverPixel, setHoverPixel] = useState<{ readonly x: number; readonly y: number } | null>(null)
@@ -933,9 +943,62 @@ export function TilesetSourcePreviewCanvas({
     zoom,
   ])
 
+  useEffect(() => {
+    gestureStartHandlerRef.current = () => {
+      dragRef.current = null
+      setIsPanning(false)
+      setDraftEditRect(null)
+      setDraftCreateRect(null)
+      setDraftLassoPoints(null)
+      setHoverPixel(null)
+      setHoverTileId(null)
+      setHoverHandle(null)
+    }
+    return () => {
+      gestureStartHandlerRef.current = null
+    }
+  }, [gestureStartHandlerRef])
+
+  useEffect(() => {
+    if (!active) {
+      spaceDownRef.current = false
+      return
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.code !== 'Space') return
+      const target = event.target
+      if (
+        target instanceof HTMLElement &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return
+      }
+      spaceDownRef.current = true
+    }
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (event.code === 'Space') spaceDownRef.current = false
+    }
+    const onBlur = () => {
+      spaceDownRef.current = false
+    }
+    window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('keyup', onKeyUp)
+    window.addEventListener('blur', onBlur)
+    return () => {
+      spaceDownRef.current = false
+      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('keyup', onKeyUp)
+      window.removeEventListener('blur', onBlur)
+    }
+  }, [active])
+
   const handlePointerDown = (e: ReactPointerEvent<HTMLCanvasElement>) => {
+    if (pinchingRef.current) return
     viewportRef.current?.focus({ preventScroll: true })
-    const forcePan = e.button === 1 || (e.button === 0 && e.altKey)
+    const forcePan = e.button === 1 || (e.button === 0 && (e.altKey || spaceDownRef.current))
     if (!forcePan && e.button !== 0) return
     if (forcePan) e.preventDefault()
 
@@ -1049,7 +1112,8 @@ export function TilesetSourcePreviewCanvas({
   }
 
   const handlePointerMove = (e: ReactPointerEvent<HTMLCanvasElement>) => {
-    if (decodedSource) {
+    if (pinchingRef.current) return
+    if (decodedSource && e.pointerType !== 'touch') {
       const coords = clientToSourceCoords(e.clientX, e.clientY)
       if (
         coords &&
@@ -1197,6 +1261,11 @@ export function TilesetSourcePreviewCanvas({
   }
 
   const handlePointerUp = (e: ReactPointerEvent<HTMLCanvasElement>, cancelled: boolean) => {
+    if (e.pointerType === 'touch') {
+      setHoverPixel(null)
+      setHoverTileId(null)
+      setHoverHandle(null)
+    }
     const drag = dragRef.current
     if (!drag || drag.pointerId !== e.pointerId) return
     dragRef.current = null
@@ -1214,6 +1283,7 @@ export function TilesetSourcePreviewCanvas({
       setDraftCreateRect(null)
       if (
         !cancelled &&
+        !pinchingRef.current &&
         committedRect &&
         (drag.moved || committedRect.width > 1 || committedRect.height > 1) &&
         onCreateTileRect
@@ -1226,7 +1296,7 @@ export function TilesetSourcePreviewCanvas({
     if (drag.kind === 'draw-lasso') {
       const pts = [...drag.points]
       setDraftLassoPoints(null)
-      if (!cancelled && (drag.moved || pts.length >= 2) && onCreateLasso) {
+      if (!cancelled && !pinchingRef.current && (drag.moved || pts.length >= 2) && onCreateLasso) {
         onCreateLasso(pts)
       }
       return
@@ -1235,16 +1305,16 @@ export function TilesetSourcePreviewCanvas({
     if (drag.kind === 'move-rect' || drag.kind === 'resize-rect') {
       const committed = draftEditRect
       setDraftEditRect(null)
-      if (!cancelled && drag.moved && committed && onUpdateTileRect) {
+      if (!cancelled && !pinchingRef.current && drag.moved && committed && onUpdateTileRect) {
         onUpdateTileRect(committed.tileId, committed.rect)
-      } else if (!cancelled && !drag.moved && drag.kind === 'move-rect' && onSelectTileId) {
+      } else if (!cancelled && !pinchingRef.current && !drag.moved && drag.kind === 'move-rect' && onSelectTileId) {
         const nextHit = resolveClickTileWithCycle(e.clientX, e.clientY, e.shiftKey)
         onSelectTileId(nextHit?.id ?? drag.tileId, e.shiftKey)
       }
       return
     }
 
-    if (!cancelled && !drag.moved && !drag.forcePan && drag.button === 0) {
+    if (!cancelled && !pinchingRef.current && !drag.moved && !drag.forcePan && drag.button === 0) {
       const coords = clientToSourceCoords(e.clientX, e.clientY)
       if (interactionMode === 'eyedropper' && onPickColorAtPoint && coords && decodedSource) {
         const sx = Math.floor(coords.sx)

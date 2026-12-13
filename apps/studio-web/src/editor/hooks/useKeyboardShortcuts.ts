@@ -587,14 +587,23 @@ export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
       if (event.key === 'Shift') current.shiftKeyRef.current = false
     }
 
+    const onBlur = (): void => {
+      const current = latestRef.current
+      current.spaceRef.current = false
+      current.shiftKeyRef.current = false
+      current.onSetShapeModifier?.('none')
+    }
+
     window.addEventListener('paste', onPaste)
     window.addEventListener('keydown', onKeyDown)
     window.addEventListener('keyup', onKeyUp)
+    window.addEventListener('blur', onBlur)
     return () => {
       clearPendingKeyPaste()
       window.removeEventListener('paste', onPaste)
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('keyup', onKeyUp)
+      window.removeEventListener('blur', onBlur)
     }
   }, [])
 

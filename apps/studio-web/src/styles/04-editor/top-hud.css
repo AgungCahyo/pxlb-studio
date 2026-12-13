@@ -165,6 +165,15 @@
   padding: 0 8px;
 }
 
+.workspace.workspace-mobile .editor-mode-menu {
+  max-width: calc(100vw - 16px);
+  z-index: calc(var(--z-popover) + 4);
+}
+
+.workspace.workspace-mobile .editor-mode-menu .view-mode-btn {
+  min-height: 44px;
+}
+
 .canvas-zoom-bar {
   position: relative;
   display: inline-flex;

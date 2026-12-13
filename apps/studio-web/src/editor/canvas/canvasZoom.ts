@@ -1,6 +1,6 @@
 import { useEffect, useRef, type RefObject } from 'react'
 import type { Point } from '../model'
-import { computeWheelZoomFactor } from '../hooks/useViewportZoomPan'
+import { classifyWheelGesture, createWheelGestureTracker } from '../hooks/useViewportZoomPan'
 
 export const CANVAS_ZOOM_MIN = 0.25
 export const CANVAS_ZOOM_MAX = 24
@@ -75,8 +75,32 @@ export function zoomContentTowardPointer(args: {
   return {
     zoom: nextZoom,
     pan: {
-      x: Math.round(args.pointerX - contentX * nextZoom),
-      y: Math.round(args.pointerY - contentY * nextZoom),
+      x: Math.round((args.pointerX - contentX * nextZoom) * 100) / 100,
+      y: Math.round((args.pointerY - contentY * nextZoom) * 100) / 100,
+    },
+  }
+}
+
+export function computeTwoFingerPinchPanZoom(args: {
+  readonly startDist: number
+  readonly startMidX: number
+  readonly startMidY: number
+  readonly startZoom: number
+  readonly startPan: Point
+  readonly currentDist: number
+  readonly currentMidX: number
+  readonly currentMidY: number
+}): { readonly zoom: number; readonly pan: Point } {
+  const safeStartDist = Math.max(1, args.startDist)
+  const safeStartZoom = args.startZoom > 0 ? args.startZoom : 1
+  const nextZoom = clampCanvasZoom(safeStartZoom * (Math.max(1, args.currentDist) / safeStartDist))
+  const contentMidX = (args.startMidX - args.startPan.x) / safeStartZoom
+  const contentMidY = (args.startMidY - args.startPan.y) / safeStartZoom
+  return {
+    zoom: nextZoom,
+    pan: {
+      x: Math.round((args.currentMidX - contentMidX * nextZoom) * 100) / 100,
+      y: Math.round((args.currentMidY - contentMidY * nextZoom) * 100) / 100,
     },
   }
 }
@@ -89,8 +113,9 @@ export interface ContentZoomState {
 }
 
 /**
- * Non-passive wheel zoom and two-finger pinch. The listener is attached to the
- * viewport element so preventDefault actually cancels page scrolling.
+ * Non-passive wheel zoom/pan and capture-phase two-finger pinch+pan.
+ * Using capture phase for touch pointers lets a landing second finger cancel any
+ * active single-finger drawing preview before child canvases handle the second pointer.
  */
 export function useContentZoomGestures(options: {
   readonly viewportRef: RefObject<HTMLElement | null>
@@ -98,6 +123,7 @@ export function useContentZoomGestures(options: {
   readonly pinchingRef: { current: boolean }
   readonly getState: () => ContentZoomState
   readonly onChange: (next: { readonly zoom: number; readonly pan: Point }) => void
+  readonly onGestureStart?: () => void
 }): void {
   const optionsRef = useRef(options)
   optionsRef.current = options
@@ -122,80 +148,113 @@ export function useContentZoomGestures(options: {
       )
     }
 
+    const wheelTracker = createWheelGestureTracker()
     const onWheel = (event: WheelEvent) => {
+      const action = classifyWheelGesture(event, wheelTracker, performance.now())
+      if (action === null) return
+      event.preventDefault()
       const state = optionsRef.current.getState()
-      const rect = el.getBoundingClientRect()
-      if (event.ctrlKey || event.metaKey || Math.abs(event.deltaY) >= Math.abs(event.deltaX)) {
-        const factor = computeWheelZoomFactor(event.deltaY, event.deltaMode)
-        if (factor === null) return
-        event.preventDefault()
-        applyAt(event.clientX - rect.left, event.clientY - rect.top, state.zoom * factor, state)
+      if (action.kind === 'pan') {
+        optionsRef.current.onChange({
+          zoom: state.zoom,
+          pan: {
+            x: Math.round((state.pan.x + action.dx) * 100) / 100,
+            y: Math.round((state.pan.y + action.dy) * 100) / 100,
+          },
+        })
         return
       }
-      event.preventDefault()
-      optionsRef.current.onChange({
-        zoom: state.zoom,
-        pan: {
-          x: Math.round(state.pan.x - event.deltaX),
-          y: Math.round(state.pan.y - event.deltaY),
-        },
-      })
+      const rect = el.getBoundingClientRect()
+      applyAt(event.clientX - rect.left, event.clientY - rect.top, state.zoom * action.factor, state)
     }
 
     const pointers = new Map<number, { x: number; y: number }>()
-    let pinch: { dist: number; zoom: number; pan: Point } | null = null
+    let pinch: {
+      dist: number
+      midX: number
+      midY: number
+      zoom: number
+      pan: Point
+    } | null = null
+
+    const beginPinchBaseline = () => {
+      const pts = [...pointers.values()]
+      if (pts.length < 2) return
+      const [a, b] = pts
+      const rect = el.getBoundingClientRect()
+      const state = optionsRef.current.getState()
+      pinch = {
+        dist: Math.max(1, Math.hypot(a!.x - b!.x, a!.y - b!.y)),
+        midX: (a!.x + b!.x) / 2 - rect.left,
+        midY: (a!.y + b!.y) / 2 - rect.top,
+        zoom: state.zoom,
+        pan: state.pan,
+      }
+      optionsRef.current.pinchingRef.current = true
+      optionsRef.current.onGestureStart?.()
+    }
 
     const onPointerDown = (event: PointerEvent) => {
       if (event.pointerType === 'mouse') return
       pointers.set(event.pointerId, { x: event.clientX, y: event.clientY })
-      if (pointers.size === 2) {
-        const [a, b] = [...pointers.values()]
-        const state = optionsRef.current.getState()
-        pinch = {
-          dist: Math.max(1, Math.hypot(a!.x - b!.x, a!.y - b!.y)),
-          zoom: state.zoom,
-          pan: state.pan,
-        }
-        optionsRef.current.pinchingRef.current = true
+      if (pointers.size >= 2) {
+        event.preventDefault()
+        event.stopPropagation()
+        beginPinchBaseline()
       }
     }
 
     const onPointerMove = (event: PointerEvent) => {
-      if (!pointers.has(event.pointerId) || pinch === null || pointers.size < 2) return
+      if (event.pointerType === 'mouse' || !pointers.has(event.pointerId)) return
       pointers.set(event.pointerId, { x: event.clientX, y: event.clientY })
+      if (pinch === null || pointers.size < 2) return
       const [a, b] = [...pointers.values()]
       const dist = Math.max(1, Math.hypot(a!.x - b!.x, a!.y - b!.y))
       const rect = el.getBoundingClientRect()
-      const state = optionsRef.current.getState()
       event.preventDefault()
-      applyAt(
-        (a!.x + b!.x) / 2 - rect.left,
-        (a!.y + b!.y) / 2 - rect.top,
-        pinch.zoom * (dist / pinch.dist),
-        { ...state, zoom: pinch.zoom, pan: pinch.pan },
+      event.stopPropagation()
+      optionsRef.current.onChange(
+        computeTwoFingerPinchPanZoom({
+          startDist: pinch.dist,
+          startMidX: pinch.midX,
+          startMidY: pinch.midY,
+          startZoom: pinch.zoom,
+          startPan: pinch.pan,
+          currentDist: dist,
+          currentMidX: (a!.x + b!.x) / 2 - rect.left,
+          currentMidY: (a!.y + b!.y) / 2 - rect.top,
+        }),
       )
     }
 
     const endPointer = (event: PointerEvent) => {
+      if (event.pointerType === 'mouse') return
+      const wasGesture = optionsRef.current.pinchingRef.current
       pointers.delete(event.pointerId)
       if (pointers.size < 2) {
         pinch = null
+      }
+      if (wasGesture && pointers.size > 0) {
+        // Keep pinchingRef true while the remaining finger lifts so child canvas does not paint/tap.
+        event.stopPropagation()
+      }
+      if (pointers.size === 0) {
         optionsRef.current.pinchingRef.current = false
       }
     }
 
     el.addEventListener('wheel', onWheel, { passive: false })
-    el.addEventListener('pointerdown', onPointerDown)
-    el.addEventListener('pointermove', onPointerMove)
-    el.addEventListener('pointerup', endPointer)
-    el.addEventListener('pointercancel', endPointer)
+    el.addEventListener('pointerdown', onPointerDown, { capture: true })
+    el.addEventListener('pointermove', onPointerMove, { capture: true })
+    el.addEventListener('pointerup', endPointer, { capture: true })
+    el.addEventListener('pointercancel', endPointer, { capture: true })
     return () => {
       optionsRef.current.pinchingRef.current = false
       el.removeEventListener('wheel', onWheel)
-      el.removeEventListener('pointerdown', onPointerDown)
-      el.removeEventListener('pointermove', onPointerMove)
-      el.removeEventListener('pointerup', endPointer)
-      el.removeEventListener('pointercancel', endPointer)
+      el.removeEventListener('pointerdown', onPointerDown, { capture: true })
+      el.removeEventListener('pointermove', onPointerMove, { capture: true })
+      el.removeEventListener('pointerup', endPointer, { capture: true })
+      el.removeEventListener('pointercancel', endPointer, { capture: true })
     }
   }, [options.enabled, options.viewportRef])
 }

@@ -1363,8 +1363,8 @@ export function CanvasViewportOverlays({
               type="button"
               className="perspective-horizon-handle transform-handle"
               data-testid="perspective-horizon-handle"
-              aria-label="Horizon line handle"
-              title="Horizon line handle"
+              aria-label={t('viewport.extra.horizonHandle')}
+              title={t('viewport.extra.horizonHandle')}
               style={{
                 position: 'absolute',
                 left: `${(width / 2) * renderedZoom}px`,
@@ -1394,8 +1394,8 @@ export function CanvasViewportOverlays({
               type="button"
               className="perspective-vp-handle transform-handle perspective"
               data-testid={`perspective-vp-handle-${idx}`}
-              aria-label={`Vanishing point ${idx + 1}`}
-              title={`Vanishing point ${idx + 1}`}
+              aria-label={t('viewport.extra.vanishingPoint', { index: idx + 1 })}
+              title={t('viewport.extra.vanishingPoint', { index: idx + 1 })}
               style={{
                 position: 'absolute',
                 left: `${pt.x * renderedZoom}px`,

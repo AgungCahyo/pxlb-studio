@@ -179,17 +179,20 @@ export function AutotileDrawer({
   const handleCreateTerrainSetGroup = () => {
     if (!resolvedTileset) return
     const res = createTerrainSetGroupInTileset(documentModel, resolvedTileset.id, {
-      name: `Terrain Set ${terrainGroups.length + 1}`,
+      name: t('tmw.autotile.defaultTerrainSetName', { n: terrainGroups.length + 1 }),
       mode: autotileModeToTerrainSetMode(newTerrainMode),
     })
     if (!res.terrainSet) return
-    onCommitDocument(res.document, `Create terrain set ${res.terrainSet.name}`)
+    onCommitDocument(
+      res.document,
+      t('tmw.autotile.history.createSet', { name: res.terrainSet.name }),
+    )
     setSelectedSetId(res.terrainSet.id)
   }
 
   const handleCreateTerrain = () => {
     if (!resolvedTileset) return
-    const fallbackName = `Terrain ${terrains.length + 1}`
+    const fallbackName = t('tmw.autotile.defaultTerrainName', { n: terrains.length + 1 })
     const cleanName = newTerrainName.trim() || fallbackName
     const color = DEFAULT_TERRAIN_COLORS[terrains.length % DEFAULT_TERRAIN_COLORS.length]
     const targetGroup = resolvedTileset.terrainSets?.find((g) => g.id === activeTerrainGroup?.id)
@@ -199,7 +202,10 @@ export function AutotileDrawer({
         color,
       })
       if (res.terrain) {
-        onCommitDocument(res.document, `Create terrain ${res.terrain.name}`)
+        onCommitDocument(
+          res.document,
+          t('tmw.autotile.history.createTerrain', { name: res.terrain.name }),
+        )
         onSelectTerrainId(res.terrain.id)
         setPeeringBrushId(res.terrain.id)
         setNewTerrainName('')
@@ -212,7 +218,10 @@ export function AutotileDrawer({
       mode: newTerrainMode,
     })
     if (!res.terrain) return
-    onCommitDocument(res.document, `Create terrain ${res.terrain.name}`)
+    onCommitDocument(
+      res.document,
+      t('tmw.autotile.history.createTerrain', { name: res.terrain.name }),
+    )
     onSelectTerrainId(res.terrain.id)
     setPeeringBrushId(res.terrain.id)
     setNewTerrainName('')
@@ -229,14 +238,17 @@ export function AutotileDrawer({
       updateTerrainInTileset(documentModel, resolvedTileset.id, selectedTerrain.id, {
         name: trimmed,
       }),
-      'Rename terrain',
+      t('tmw.autotile.history.renameTerrain'),
     )
   }
 
   const handleDeleteTerrain = () => {
     if (!resolvedTileset || !selectedTerrain) return
     const nextDoc = deleteTerrainInTileset(documentModel, resolvedTileset.id, selectedTerrain.id)
-    onCommitDocument(nextDoc, `Delete terrain ${selectedTerrain.name}`)
+    onCommitDocument(
+      nextDoc,
+      t('tmw.autotile.history.deleteTerrain', { name: selectedTerrain.name }),
+    )
     const remaining = resolveTilesetTerrains(nextDoc.tilesets?.[resolvedTileset.id])
     onSelectTerrainId(remaining[0]?.id ?? null)
   }
@@ -252,7 +264,7 @@ export function AutotileDrawer({
       startIdx,
     )
     if (nextDoc !== documentModel) {
-      onCommitDocument(nextDoc, `Apply ${preset} preset`)
+      onCommitDocument(nextDoc, t('tmw.autotile.history.applyPreset', { preset }))
       onNotify(`${selectedTerrain.name}: ${preset}`)
     }
   }
@@ -287,7 +299,7 @@ export function AutotileDrawer({
         ...(baseRule.weight !== undefined ? { weight: baseRule.weight } : {}),
       },
     )
-    onCommitDocument(nextDoc, 'Update 3x3 peering rule')
+    onCommitDocument(nextDoc, t('tmw.autotile.history.updatePeering'))
   }
 
   const handleAssignCenterTerrain = (tileId: Id) => {
@@ -301,7 +313,7 @@ export function AutotileDrawer({
       peering: existing?.peering ?? [null, null, null, null, null, null, null, null],
       weight: existing?.weight ?? 1,
     })
-    onCommitDocument(nextDoc, 'Assign tile to terrain')
+    onCommitDocument(nextDoc, t('tmw.autotile.history.assignTile'))
   }
 
   const handleUpdateWeight = (weight: number) => {
@@ -318,7 +330,7 @@ export function AutotileDrawer({
         ...baseRule,
         weight: Math.max(0.1, Math.min(100, weight)),
       }),
-      'Update tile weight',
+      t('tmw.autotile.history.updateWeight'),
     )
   }
 
@@ -326,18 +338,23 @@ export function AutotileDrawer({
     if (!resolvedTileset || !primaryTile) return
     onCommitDocument(
       setTileTerrainRuleInTileset(documentModel, resolvedTileset.id, primaryTile.id, null),
-      'Clear tile terrain rule',
+      t('tmw.autotile.history.clearRule'),
     )
   }
 
   const handleCreateNineSlice = () => {
     if (!resolvedTileset) return
     const res = createNineSliceInTileset(documentModel, resolvedTileset.id, {
-      name: newNineSliceName.trim() || `9-Slice ${nineSlices.length + 1}`,
+      name:
+        newNineSliceName.trim() ||
+        t('tmw.autotile.defaultNineSliceName', { n: nineSlices.length + 1 }),
       tileIds: displayDefs.length >= 9 ? displayDefs.slice(0, 9).map((d) => d.id) : undefined,
     })
     if (!res.nineSlice) return
-    onCommitDocument(res.document, `Create 9-slice ${res.nineSlice.name}`)
+    onCommitDocument(
+      res.document,
+      t('tmw.autotile.history.createNineSlice', { name: res.nineSlice.name }),
+    )
     onSelectNineSliceId(res.nineSlice.id)
     setNewNineSliceName('')
   }
@@ -353,7 +370,7 @@ export function AutotileDrawer({
       updateNineSliceInTileset(documentModel, resolvedTileset.id, selectedNineSlice.id, {
         name: trimmed,
       }),
-      'Rename 9-slice template',
+      t('tmw.autotile.history.renameNineSlice'),
     )
   }
 
@@ -365,7 +382,7 @@ export function AutotileDrawer({
       updateNineSliceInTileset(documentModel, resolvedTileset.id, selectedNineSlice.id, {
         tileIds: nextIds,
       }),
-      'Update 9-slice slot',
+      t('tmw.autotile.history.updateNineSliceSlot'),
     )
   }
 
@@ -448,7 +465,7 @@ export function AutotileDrawer({
                   {activeTerrainGroup && resolvedTileset.terrainSets?.some((g) => g.id === activeTerrainGroup.id) ? (
                     <select
                       value={activeTerrainGroup.mode}
-                      aria-label="Terrain set mode"
+                      aria-label={t('tmw.autotile.terrainSetModeAria')}
                       data-testid="tm-ws-terrain-set-mode"
                       onChange={(e) =>
                         onCommitDocument(
@@ -458,7 +475,7 @@ export function AutotileDrawer({
                             activeTerrainGroup.id,
                             { mode: e.target.value as TerrainSetMode },
                           ),
-                          'Change terrain set mode',
+                          t('tmw.autotile.history.setGroupMode'),
                         )
                       }
                     >
@@ -495,7 +512,7 @@ export function AutotileDrawer({
               />
               <select
                 value={newTerrainMode}
-                aria-label="Autotile mode"
+                aria-label={t('tmw.autotile.modeAria')}
                 data-testid="tm-ws-new-terrain-mode"
                 onChange={(e) => setNewTerrainMode(e.target.value as AutotileRuleMode)}
               >
@@ -557,7 +574,7 @@ export function AutotileDrawer({
                           selectedTerrain.id,
                           { color },
                         ),
-                        'Change terrain color',
+                        t('tmw.autotile.history.terrainColor'),
                       )
                     }
                   />
@@ -582,7 +599,7 @@ export function AutotileDrawer({
                           selectedTerrain.id,
                           { mode: e.target.value as AutotileRuleMode },
                         ),
-                        'Change terrain mode',
+                        t('tmw.autotile.history.terrainMode'),
                       )
                     }
                   >
@@ -594,7 +611,7 @@ export function AutotileDrawer({
                     type="button"
                     className="mini-button"
                     data-testid="tm-ws-del-terrain-btn"
-                    aria-label="Delete terrain"
+                    aria-label={t('tmw.autotile.deleteTerrainAria')}
                     onClick={handleDeleteTerrain}
                   >
                     <Icon name="trash" />
@@ -867,14 +884,17 @@ export function AutotileDrawer({
                     type="button"
                     className="mini-button"
                     data-testid="tm-ws-del-nineslice-btn"
-                    aria-label="Delete 9-slice template"
+                    aria-label={t('tmw.autotile.deleteNineSliceAria')}
                     onClick={() => {
                       const nextDoc = deleteNineSliceInTileset(
                         documentModel,
                         resolvedTileset.id,
                         selectedNineSlice.id,
                       )
-                      onCommitDocument(nextDoc, `Delete 9-slice ${selectedNineSlice.name}`)
+                      onCommitDocument(
+                        nextDoc,
+                        t('tmw.autotile.history.deleteNineSlice', { name: selectedNineSlice.name }),
+                      )
                       onSelectNineSliceId(
                         nextDoc.tilesets?.[resolvedTileset.id]?.nineSlices?.[0]?.id ?? null,
                       )
@@ -915,7 +935,7 @@ export function AutotileDrawer({
                             type="button"
                             className="tile-ws-ns-clear"
                             data-testid={`tm-ws-ns-clear-${idx}`}
-                            aria-label={`Clear ${slotLabel}`}
+                            aria-label={t('tmw.autotile.clearSlotAria', { slot: slotLabel })}
                             onClick={() => handleAssignNineSliceSlot(idx, null)}
                           >
                             ×

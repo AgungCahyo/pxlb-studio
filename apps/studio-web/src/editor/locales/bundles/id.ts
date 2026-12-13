@@ -427,6 +427,12 @@ const LIGHTING_ID: Record<LightingMessageId, string> = {
   'fx.desc.crt': 'Garis pindai dan pergeseran fosfor RGB horizontal halus.',
   'fx.desc.vignette': 'Penggelapan atau corak radial pada tepi membingkai kanvas.',
   'fx.desc.roundPixel': 'Pelunakan sudut halus pada siluet piksel yang terisolasi.',
+  'fx.bake.btn': 'Terapkan',
+  'fx.bake.aria': 'Terapkan permanen {name}',
+  'fx.bake.title': 'Terapkan piksel ke lapisan target di semua bingkai dan hapus efek',
+  'fx.includeInExport': 'Sertakan saat ekspor',
+  'fx.previewOnly': 'Hanya pratinjau',
+  'fx.commit.baked': 'Terapkan efek ke lapisan',
 }
 
 export const LOCALE_BUNDLE: Record<MessageId, string> = {

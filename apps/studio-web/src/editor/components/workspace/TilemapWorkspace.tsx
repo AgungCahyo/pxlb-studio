@@ -260,6 +260,15 @@ export function TilemapWorkspace({
     uploadInputRef.current?.click()
   }
   const spaceDownRef = useRef(false)
+  const touchPendingTapRef = useRef<{
+    readonly pointerId: number
+    readonly kind: 'paste' | 'eyedropper' | 'fill' | 'terrain-fill'
+    readonly col: number
+    readonly row: number
+    readonly startX: number
+    readonly startY: number
+    moved: boolean
+  } | null>(null)
   const strokeRef = useRef<
     | {
         readonly mode: 'paint' | 'erase'
@@ -622,7 +631,7 @@ export function TilemapWorkspace({
       },
     })
     const nextDoc = withMaterializedTilemap(result.document, result.tileset.id)
-    onCommitDocument(nextDoc, 'Capture tileset from 2D')
+    onCommitDocument(nextDoc, t('tmw.history.captureFrom2d'))
     setSelectedTilesetId(result.tileset.id)
     const count = result.tileset.definitions?.length ?? 0
     if (result.tileset.definitions?.[0]) {
@@ -638,7 +647,7 @@ export function TilemapWorkspace({
     const safeW = Math.max(1, tileW)
     const safeH = Math.max(1, tileH)
     const blankRgba = new Uint8ClampedArray(safeW * 4 * safeH * 4 * 4)
-    const name = `Tileset ${tilesets.length + 1}`
+    const name = t('tsw.defaultTilesetName', { n: tilesets.length + 1 })
     const result = createTilesetFromRgbaSource(documentModel, {
       name,
       sourceName: `${name.toLowerCase().replace(/\s+/g, '_')}.png`,
@@ -652,7 +661,7 @@ export function TilemapWorkspace({
       },
     })
     const nextDoc = withMaterializedTilemap(result.document, result.tileset.id)
-    onCommitDocument(nextDoc, `Create empty tileset ${name}`)
+    onCommitDocument(nextDoc, t('tmw.history.createEmptySet', { name }))
     setSelectedTilesetId(result.tileset.id)
     if (result.tileset.definitions?.[0]) {
       setSelectedTileIds([result.tileset.definitions[0].id])
@@ -696,6 +705,15 @@ export function TilemapWorkspace({
     setPan({ x: fitted.panX, y: fitted.panY })
   }, [baseTilemap.columns, baseTilemap.rows, baseTilemap.tileWidth, baseTilemap.tileHeight])
 
+  const cancelActiveStroke = useCallback(() => {
+    strokeRef.current = null
+    touchPendingTapRef.current = null
+    setLiveDocOverride(null)
+    setRectPreview(null)
+    setMoveGhost(null)
+    setHoverCell(null)
+  }, [])
+
   useContentZoomGestures({
     viewportRef,
     enabled: !suspended,
@@ -710,6 +728,7 @@ export function TilemapWorkspace({
       setZoom(next.zoom)
       setPan(next.pan)
     },
+    onGestureStart: cancelActiveStroke,
   })
 
   const didInitialFitRef = useRef(false)
@@ -1207,11 +1226,17 @@ export function TilemapWorkspace({
       }
     }
 
+    const onBlur = () => {
+      spaceDownRef.current = false
+    }
+
     window.addEventListener('keydown', onKeyDown)
     window.addEventListener('keyup', onKeyUp)
+    window.addEventListener('blur', onBlur)
     return () => {
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('keyup', onKeyUp)
+      window.removeEventListener('blur', onBlur)
     }
   }, [
     selection,
@@ -1260,6 +1285,7 @@ export function TilemapWorkspace({
     if (pinchingRef.current) return
     const vp = viewportRef.current
     if (!vp) return
+    touchPendingTapRef.current = null
 
     if (e.button === 1 || activeTool === 'pan' || spaceDownRef.current) {
       e.preventDefault()
@@ -1281,11 +1307,37 @@ export function TilemapWorkspace({
     if (!cellPt) return
 
     if (pasteArmed && clipboard) {
+      if (e.pointerType === 'touch') {
+        touchPendingTapRef.current = {
+          pointerId: e.pointerId,
+          kind: 'paste',
+          col: cellPt.col,
+          row: cellPt.row,
+          startX: e.clientX,
+          startY: e.clientY,
+          moved: false,
+        }
+        e.currentTarget.setPointerCapture(e.pointerId)
+        return
+      }
       stampClipboardAt(cellPt.col, cellPt.row)
       return
     }
 
     if (activeTool === 'eyedropper') {
+      if (e.pointerType === 'touch') {
+        touchPendingTapRef.current = {
+          pointerId: e.pointerId,
+          kind: 'eyedropper',
+          col: cellPt.col,
+          row: cellPt.row,
+          startX: e.clientX,
+          startY: e.clientY,
+          moved: false,
+        }
+        e.currentTarget.setPointerCapture(e.pointerId)
+        return
+      }
       const hit = findTopVisibleCellAt(baseTilemap, activeLayer.id, cellPt.col, cellPt.row)
       if (hit) {
         setSelectedTilesetId(hit.tilesetId)
@@ -1363,6 +1415,19 @@ export function TilemapWorkspace({
 
     if (activeTool === 'fill') {
       if (!activeBrushCell) return
+      if (e.pointerType === 'touch') {
+        touchPendingTapRef.current = {
+          pointerId: e.pointerId,
+          kind: 'fill',
+          col: cellPt.col,
+          row: cellPt.row,
+          startX: e.clientX,
+          startY: e.clientY,
+          moved: false,
+        }
+        e.currentTarget.setPointerCapture(e.pointerId)
+        return
+      }
       const docReady = withMaterializedTilemap(documentModel)
       const filled = floodFillTilemapLayer(
         docReady,
@@ -1412,6 +1477,19 @@ export function TilemapWorkspace({
       }
 
       if (terrainSubMode === 'fill') {
+        if (e.pointerType === 'touch') {
+          touchPendingTapRef.current = {
+            pointerId: e.pointerId,
+            kind: 'terrain-fill',
+            col: cellPt.col,
+            row: cellPt.row,
+            startX: e.clientX,
+            startY: e.clientY,
+            moved: false,
+          }
+          e.currentTarget.setPointerCapture(e.pointerId)
+          return
+        }
         const filled = floodFillTerrainInDocument(
           docReady,
           activeLayer.id,
@@ -1546,7 +1624,14 @@ export function TilemapWorkspace({
   }
 
   const handlePointerMove = (e: ReactPointerEvent<HTMLCanvasElement>) => {
-    const hover = clientPointToCell(e.clientX, e.clientY)
+    if (pinchingRef.current) return
+    const pendingTap = touchPendingTapRef.current
+    if (pendingTap && pendingTap.pointerId === e.pointerId && !pendingTap.moved) {
+      if (Math.hypot(e.clientX - pendingTap.startX, e.clientY - pendingTap.startY) > 10) {
+        pendingTap.moved = true
+      }
+    }
+    const hover = e.pointerType === 'touch' ? null : clientPointToCell(e.clientX, e.clientY)
     setHoverCell(hover)
 
     const stroke = strokeRef.current
@@ -1718,6 +1803,67 @@ export function TilemapWorkspace({
   }
 
   const handlePointerUp = (e: ReactPointerEvent<HTMLCanvasElement>, cancelled = false) => {
+    if (e.pointerType === 'touch') {
+      setHoverCell(null)
+    }
+    const pendingTap = touchPendingTapRef.current
+    if (pendingTap && pendingTap.pointerId === e.pointerId) {
+      touchPendingTapRef.current = null
+      try {
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+          e.currentTarget.releasePointerCapture(e.pointerId)
+        }
+      } catch {
+        // Ignore capture errors
+      }
+      if (!cancelled && !pinchingRef.current && !pendingTap.moved) {
+        if (pendingTap.kind === 'paste' && clipboard) {
+          stampClipboardAt(pendingTap.col, pendingTap.row)
+        } else if (pendingTap.kind === 'eyedropper') {
+          const hit = findTopVisibleCellAt(baseTilemap, activeLayer.id, pendingTap.col, pendingTap.row)
+          if (hit) {
+            setSelectedTilesetId(hit.tilesetId)
+            setSelectedTileIds([hit.tileId])
+            setBrushFlipX(hit.flipX)
+            setBrushFlipY(hit.flipY)
+            setBrushRotation(hit.rotation)
+            setBrushTranspose(Boolean(hit.transpose))
+            setBrushAlternativeId(hit.alternativeId)
+            setActiveTool('brush')
+          }
+        } else if (pendingTap.kind === 'fill' && activeBrushCell) {
+          const docReady = withMaterializedTilemap(documentModel)
+          const filled = floodFillTilemapLayer(
+            docReady,
+            activeLayer.id,
+            pendingTap.col,
+            pendingTap.row,
+            activeBrushCell,
+          )
+          if (filled !== docReady) {
+            onCommitDocument(filled, t('tmw.history.fill'))
+          }
+        } else if (pendingTap.kind === 'terrain-fill' && resolvedTileset) {
+          const docReady = withMaterializedTilemap(documentModel)
+          const filled = floodFillTerrainInDocument(
+            docReady,
+            activeLayer.id,
+            resolvedTileset.id,
+            pendingTap.col,
+            pendingTap.row,
+            {
+              ...(resolvedTerrainId ? { terrainId: resolvedTerrainId } : {}),
+              connectMapEdges,
+            },
+          )
+          if (filled.document !== docReady) {
+            onCommitDocument(filled.document, t('tmw.history.terrainFill'))
+          }
+        }
+      }
+      return
+    }
+
     const stroke = strokeRef.current
     if (!stroke || stroke.pointerId !== e.pointerId) return
     strokeRef.current = null
@@ -1846,7 +1992,7 @@ export function TilemapWorkspace({
       tileWidth: nextTW,
       tileHeight: nextTH,
     })
-    onCommitDocument(resized, 'Resize tilemap')
+    onCommitDocument(resized, t('tmw.history.resizeMap'))
     const tm = ensureDocHasTilemap(resized)
     onNotify(
       t('tmw.toast.resized', {
@@ -2091,9 +2237,9 @@ export function TilemapWorkspace({
                 type="button"
                 className={`mini-button ${isPlayingAnim ? 'active' : ''}`}
                 data-testid="tm-ws-anim-play"
-                aria-label={isPlayingAnim ? 'Pause animated tiles' : 'Play animated tiles'}
+                aria-label={isPlayingAnim ? t('tmw.pauseAnimTiles') : t('tmw.playAnimTiles')}
                 aria-pressed={isPlayingAnim}
-                title={isPlayingAnim ? 'Pause animated tiles' : 'Play animated tiles'}
+                title={isPlayingAnim ? t('tmw.pauseAnimTiles') : t('tmw.playAnimTiles')}
                 onClick={() => setIsPlayingAnim((v) => !v)}
               >
                 <Icon name={isPlayingAnim ? 'pause' : 'play'} />
@@ -2271,6 +2417,9 @@ export function TilemapWorkspace({
               ref={canvasRef}
               className="tile-ws-sheet-canvas"
               data-testid="tm-ws-canvas"
+              data-zoom={zoom}
+              data-pan-x={pan.x}
+              data-pan-y={pan.y}
               onPointerDown={handlePointerDown}
               onPointerMove={handlePointerMove}
               onPointerUp={(e) => handlePointerUp(e, false)}

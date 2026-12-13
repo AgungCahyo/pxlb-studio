@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type SetStateAction } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type SetStateAction } from 'react'
 import {
   DEFAULT_GRID_CONFIG,
   MAX_VOLUMETRIC_SIZE,
@@ -29,7 +29,7 @@ import {
   upsertDownloadedTheme,
 } from './editor/communityThemes'
 import { normalizeProject3DSettings } from './editor/three/settings'
-import { setActiveStudioLocale, translate, resolveStudioLocale, type MessageId, type StudioLocale } from './editor/locale'
+import { setActiveStudioLocale, translate, translateActive, resolveStudioLocale, type MessageId, type StudioLocale } from './editor/locale'
 import { LocaleProvider } from './editor/localeContext'
 import {
   buildExportComposite,
@@ -551,8 +551,9 @@ export default function App() {
       const nextVol = resizeVolumetricDimensions(
         currentDoc.volumetric,
         { width: w, height: h, depth: d },
-        'bottom-center',
+        currentDoc.palette.id,
         now,
+        'bottom-center',
       )
       const baseDoc = {
         ...currentDoc,
@@ -640,7 +641,9 @@ export default function App() {
         : baseDoc
       commitDocument(
         { ...historyRef.current.present, document: finalDoc },
-        `Toggle ${faceId} face visibility`,
+        translateActive('vol.commit.faceVisibility', {
+          face: translateActive(`vol.face.${faceId}` as MessageId),
+        }),
         { context: '3d' },
       )
     },
@@ -665,7 +668,9 @@ export default function App() {
         : baseDoc
       commitDocument(
         { ...historyRef.current.present, document: finalDoc },
-        `Toggle ${faceId} mirror`,
+        translateActive('vol.commit.faceMirror', {
+          face: translateActive(`vol.face.${faceId}` as MessageId),
+        }),
         { context: '3d' },
       )
     },
@@ -1653,6 +1658,59 @@ export default function App() {
     ws.transformSessionRef,
     cancelTransformSession,
   ])
+
+  const commitFloatingPasteSessionRef = useRef(commitFloatingPasteSession)
+  commitFloatingPasteSessionRef.current = commitFloatingPasteSession
+  const commitTransformSessionRef = useRef(commitTransformSession)
+  commitTransformSessionRef.current = commitTransformSession
+  const commitLineCurveSessionRef = useRef(commitLineCurveSession)
+  commitLineCurveSessionRef.current = commitLineCurveSession
+  const commitLinePolylineSessionRef = useRef(commitLinePolylineSession)
+  commitLinePolylineSessionRef.current = commitLinePolylineSession
+  const cancelPolygonSelectionRef = useRef(cancelPolygonSelection)
+  cancelPolygonSelectionRef.current = cancelPolygonSelection
+
+  useEffect(() => {
+    if (!ws.resizeDialogOpen) return
+    commitSelectionNudgeSessionRef.current()
+    commitFloatingPasteSessionRef.current()
+    commitTransformSessionRef.current()
+    commitLineCurveSessionRef.current()
+    commitLinePolylineSessionRef.current()
+    cancelPolygonSelectionRef.current()
+    moveSessionRef.current = null
+  }, [ws.resizeDialogOpen])
+
+  const prevSessionDimsRef = useRef({ width: surfaceWidth, height: surfaceHeight })
+  useLayoutEffect(() => {
+    const prev = prevSessionDimsRef.current
+    if (prev.width === surfaceWidth && prev.height === surfaceHeight) return
+    prevSessionDimsRef.current = { width: surfaceWidth, height: surfaceHeight }
+    ws.selectionNudgeSessionRef.current = null
+    moveSessionRef.current = null
+    if (ws.floatingPasteSessionRef.current !== null) {
+      ws.floatingPasteSessionRef.current = null
+      ws.setFloatingPasteSession(null)
+    }
+    if (ws.transformSessionRef.current !== null) {
+      ws.transformSessionRef.current = null
+      ws.setTransformSession(null)
+    }
+    if (ws.lineCurveSessionRef.current !== null) {
+      ws.lineCurveSessionRef.current = null
+      ws.setLineCurveSession(null)
+    }
+    if (ws.linePolylineSessionRef.current !== null) {
+      ws.linePolylineSessionRef.current = null
+      ws.setLinePolylineSession(null)
+    }
+    if (ws.polygonDraftRef.current.length > 0) {
+      ws.polygonDraftRef.current = []
+      ws.setPolygonDraft([])
+      ws.setPolygonHover(null)
+    }
+    ws.setSelection(null)
+  }, [surfaceWidth, surfaceHeight, ws])
 
   const handleShapeDragChange = useCallback(
     (active: boolean) => {
@@ -4285,6 +4343,7 @@ export default function App() {
           width={width}
           height={height}
           activeVolumetricFaceId={activeVolumetricFaceId}
+          isVolumetric={isVolumetric}
           surfaceWidth={surfaceWidth}
           surfaceHeight={surfaceHeight}
           historyRef={historyRef}

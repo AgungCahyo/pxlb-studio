@@ -455,6 +455,12 @@ export const LIGHTING_EN = {
   'fx.desc.crt': 'Scanlines and subtle horizontal RGB phosphor shift.',
   'fx.desc.vignette': 'Radial edge darkening or tint framing the canvas.',
   'fx.desc.roundPixel': 'Subtle corner softening at isolated pixel silhouettes.',
+  'fx.bake.btn': 'Bake',
+  'fx.bake.aria': 'Bake {name}',
+  'fx.bake.title': 'Bake pixels into target layer across frames and remove effect',
+  'fx.includeInExport': 'Include in export',
+  'fx.previewOnly': 'Preview only',
+  'fx.commit.baked': 'Bake effect into layer',
 } as const
 
 export type LightingMessageId = keyof typeof LIGHTING_EN
@@ -572,6 +578,16 @@ export const VOLUMETRIC_EN = {
   'vol.sync.divergedShort': 'Diverged',
   'vol.sync.disjointEmptyShort': '0 voxels',
   'vol.reconstructShort': 'Reconstruct',
+  'vol.commit.dimensions': 'Volumetric {w}×{h}×{d}',
+  'vol.commit.faceVisibility': 'Toggle {face} face visibility',
+  'vol.commit.faceMirror': 'Toggle {face} mirror',
+  'vol.commit.reconstruct': 'Reconstruct 3D Volume',
+  'vol.commit.algorithm': 'Volumetric Algorithm: {alg}',
+  'vol.commit.interior': 'Volumetric Interior: {fill}',
+  'vol.commit.shellThickness': 'Volumetric Shell Thickness',
+  'vol.commit.colorRule': 'Volumetric Color Priority',
+  'vol.commit.mirrorOmitted': 'Volumetric Mirror Omitted',
+  'vol.commit.translucent': 'Volumetric Translucent',
 } as const
 
 export type VolumetricMessageId = keyof typeof VOLUMETRIC_EN
@@ -691,7 +707,15 @@ export function studioHtmlLang(locale: StudioLocale): string {
 
 function matchNavigatorLanguage(tag: string): StudioLocale | null {
   const lower = tag.trim().toLowerCase().replace(/_/g, '-')
-  if (lower === 'zh-tw' || lower === 'zh-hk' || lower === 'zh-mo' || lower.startsWith('zh-hant')) {
+  if (
+    lower === 'zh-tw' ||
+    lower === 'zh-hk' ||
+    lower === 'zh-mo' ||
+    lower.startsWith('zh-hant') ||
+    lower === 'yue' ||
+    lower.startsWith('yue-') ||
+    lower.startsWith('zh-yue')
+  ) {
     return 'zh-Hant'
   }
   if (
@@ -704,6 +728,7 @@ function matchNavigatorLanguage(tag: string): StudioLocale | null {
   }
   const primary = lower.split('-')[0]
   if (primary === 'in') return 'id'
+  if (primary === 'zh') return 'zh-Hans'
   for (const entry of STUDIO_LOCALES) {
     if (entry.id.toLowerCase() === primary) return entry.id
   }

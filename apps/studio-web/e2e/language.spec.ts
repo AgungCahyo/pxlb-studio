@@ -63,6 +63,32 @@ test('UIW-LOC-001: a language choice changes the studio chrome and persists', as
   await page.getByTestId('sel-type-ellipse').click()
   await expect(page.locator('.toast-banner')).toContainText('Seleksi: Elips')
 
+  // Verify Effects panel & Tilemap workspace localization in Indonesian
+  await page.getByTestId('open-effects-panel').click()
+  const fxPanel = page.getByTestId('effects-panel')
+  await expect(fxPanel).toBeVisible()
+  await page.getByTestId('fx-cat-shadow').click()
+  await page.getByTestId('fx-add-drop-shadow').click()
+  await expect(page.getByTestId('fx-bake-0')).toHaveText('Terapkan')
+  await expect(fxPanel).toContainText('Sertakan saat ekspor')
+  await page.keyboard.press('Escape')
+  await expect(fxPanel).toHaveCount(0)
+
+  const tmMode = page.getByTestId('view-mode-tilemap')
+  if (!(await tmMode.isVisible())) {
+    await page.getByTestId('editor-mode-trigger').click()
+  }
+  await tmMode.click()
+  await expect(page.getByTestId('tm-ws-root')).toBeVisible()
+  await expect(page.getByTestId('tm-ws-tool-brush')).toHaveAttribute('aria-label', /Kuas/)
+  await expect(page.getByTestId('tm-ws-anim-play')).toHaveAttribute('aria-label', 'Putar ubin animasi')
+
+  const twoDMode = page.getByTestId('view-mode-2d')
+  if (!(await twoDMode.isVisible())) {
+    await page.getByTestId('editor-mode-trigger').click()
+  }
+  await twoDMode.click()
+
   await page.reload()
   await expect(page.getByTestId('editor-canvas')).toBeVisible()
   await expect(page.locator('html')).toHaveAttribute('lang', 'id')
@@ -94,7 +120,7 @@ test('UIW-LOC-001: a language choice changes the studio chrome and persists', as
   await expect(page.locator('html')).toHaveAttribute('lang', 'en')
 })
 
-test('UIW-LOC-002: portal footer switcher translates landing, legal, create-project, dashboard, and recent cards cleanly', async ({
+test('UIW-LOC-002: portal footer switcher translates landing, legal, feedback flow, create-project, dashboard, and recent cards cleanly', async ({
   page,
 }) => {
   await page.goto('/')
@@ -107,6 +133,19 @@ test('UIW-LOC-002: portal footer switcher translates landing, legal, create-proj
   await expect(page.getByTestId('landing-start-creating')).toHaveText('制作を始める')
   await expect(page.getByTestId('footer-link-privacy')).toHaveText('プライバシー')
 
+  // Verify Preview Feedback section & validation messages localize cleanly in Japanese on mobile too
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(page.getByTestId('landing-feedback-section')).toContainText('フィードバックを送信')
+  await page.getByTestId('feedback-submit-btn').click()
+  await expect(page.getByTestId('feedback-validation-alert')).toContainText('送信前に赤枠の必須項目をご確認ください：')
+  await expect(page.getByTestId('feedback-validation-alert')).toContainText('短い概要を入力してください。')
+  const jaOverflow = await page.evaluate(() => ({
+    scrollWidth: document.documentElement.scrollWidth,
+    clientWidth: document.documentElement.clientWidth,
+  }))
+  expect(jaOverflow.scrollWidth).toBeLessThanOrEqual(jaOverflow.clientWidth)
+  await page.setViewportSize({ width: 1440, height: 900 })
+
   await page.getByTestId('footer-link-privacy').click()
   await expect(page).toHaveURL(/\/privacy$/)
   await expect(page.getByTestId('legal-page-privacy')).toContainText('プライバシーポリシー')
@@ -116,6 +155,9 @@ test('UIW-LOC-002: portal footer switcher translates landing, legal, create-proj
   await page.getByTestId('portal-language-select').selectOption('id')
   await expect(page.locator('html')).toHaveAttribute('lang', 'id')
   await expect(page.getByTestId('landing-start-creating')).toHaveText('Mulai Berkarya')
+  await expect(page.getByTestId('landing-feedback-section')).toContainText('Kirim kritik jujur, laporan bug, atau catatan alur kerja.')
+  await page.getByTestId('feedback-submit-btn').click()
+  await expect(page.getByTestId('feedback-validation-alert')).toContainText('Harap perbaiki kolom yang ditandai sebelum mengirim:')
 
   await page.getByTestId('landing-start-creating').click()
   await page.getByTestId('onboarding-continue-guest').click()
@@ -153,4 +195,5 @@ test('UIW-LOC-002: portal footer switcher translates landing, legal, create-proj
   }))
   expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth)
 })
+
 

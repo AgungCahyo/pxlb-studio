@@ -1305,6 +1305,16 @@ export const DELTA_EN = {
     'Bundles sprite sheet, palette, manifest, and any Tiled map/tileset or 3D GLB model into one ZIP.',
   'msg.exportedGameReadyZip': 'Exported Game-Ready asset package (.zip)',
   'msg.gameReadyZipFailed': 'Game-Ready ZIP export failed',
+  'settings.communityThemes.defaultName': 'My Custom Theme',
+  'settings.communityThemes.loadFailed': 'Failed to load community themes',
+  'settings.communityThemes.downloadFailed': 'Failed to download community theme',
+  'settings.communityThemes.authorPlaceholder': 'Artist / @handle',
+  'viewport.extra.horizonHandle': 'Horizon line handle',
+  'viewport.extra.vanishingPoint': 'Vanishing point {index}',
+  'msg.exportedManifestTiled': 'Exported the project manifest. A Tiled map is included when this project has a tilemap.',
+  'three.char.commitDepth': 'Character Part Depth',
+  'three.char.commitProtrusion': 'Character Part Protrusion',
+  'storage.drive.notLoaded': 'Google Drive is not loaded',
 } as const
 
 export type DeltaMessageId = keyof typeof DELTA_EN

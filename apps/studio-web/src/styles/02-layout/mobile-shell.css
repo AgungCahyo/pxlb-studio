@@ -80,7 +80,7 @@
   background: transparent;
   border: 0;
   box-shadow: none;
-  z-index: var(--z-hud);
+  z-index: calc(var(--z-hud) + 3);
 }
 
 .workspace.workspace-mobile .mobile-topbar-left {

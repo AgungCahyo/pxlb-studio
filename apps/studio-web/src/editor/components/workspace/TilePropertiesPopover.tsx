@@ -107,7 +107,7 @@ export function TilePropertiesPopover({
   const [customPropsDraft, setCustomPropsDraft] = useState('')
   const [terrainEnabledDraft, setTerrainEnabledDraft] = useState(false)
   const [terrainIdDraft, setTerrainIdDraft] = useState<Id | '__new__'>('__new__')
-  const [terrainNameDraft, setTerrainNameDraft] = useState('Terrain')
+  const [terrainNameDraft, setTerrainNameDraft] = useState(() => t('tsw.terrainDefaultName'))
   const [peeringDraft, setPeeringDraft] = useState<(Id | null)[]>([
     null,
     null,
@@ -171,7 +171,7 @@ export function TilePropertiesPopover({
       setTerrainEnabledDraft(false)
       const fallbackTerrain = terrains[0]
       setTerrainIdDraft(fallbackTerrain?.id ?? '__new__')
-      setTerrainNameDraft(fallbackTerrain?.name ?? 'Terrain')
+      setTerrainNameDraft(fallbackTerrain?.name ?? t('tsw.terrainDefaultName'))
       setPeeringDraft([null, null, null, null, null, null, null, null])
       setWeightDraft(1)
       setAnimFramesDraft([])
@@ -200,14 +200,14 @@ export function TilePropertiesPopover({
       const matched = terrains.find((tr) => tr.id === resolvedRule.terrainId)
       setTerrainEnabledDraft(true)
       setTerrainIdDraft(matched?.id ?? '__new__')
-      setTerrainNameDraft(matched?.name ?? 'Terrain')
+      setTerrainNameDraft(matched?.name ?? t('tsw.terrainDefaultName'))
       setPeeringDraft([...resolvedRule.peering])
       setWeightDraft(resolvedRule.weight ?? 1)
     } else {
       setTerrainEnabledDraft(false)
       const fallbackTerrain = terrains[0]
       setTerrainIdDraft(fallbackTerrain?.id ?? '__new__')
-      setTerrainNameDraft(fallbackTerrain?.name ?? 'Terrain')
+      setTerrainNameDraft(fallbackTerrain?.name ?? t('tsw.terrainDefaultName'))
       setPeeringDraft([null, null, null, null, null, null, null, null])
       setWeightDraft(1)
     }
@@ -247,7 +247,7 @@ export function TilePropertiesPopover({
     let targetTerrainId: Id | null = null
 
     if (terrainEnabledDraft) {
-      const cleanName = terrainNameDraft.trim() || 'Terrain'
+      const cleanName = terrainNameDraft.trim() || t('tsw.terrainDefaultName')
       const matchedByName = resolveTilesetTerrains(nextDoc.tilesets?.[resolvedTileset.id]).find(
         (tr) => tr.name.toLowerCase() === cleanName.toLowerCase(),
       )
@@ -306,7 +306,7 @@ export function TilePropertiesPopover({
         nextDoc = setTileTerrainRuleInTileset(nextDoc, resolvedTileset.id, tileId, null)
       }
     }
-    onCommitDocument(nextDoc, 'Update tile properties')
+    onCommitDocument(nextDoc, t('tsw.history.updateProps'))
     onNotify(t('tsw.toast.propsSaved'))
   }
 
@@ -380,7 +380,7 @@ export function TilePropertiesPopover({
                         selectedIndex,
                         selectedIndex - 1,
                       ),
-                      'Reorder tile',
+                      t('tsw.history.reorderTile'),
                     )
                   }
                 >
@@ -405,7 +405,7 @@ export function TilePropertiesPopover({
                         selectedIndex,
                         selectedIndex + 1,
                       ),
-                      'Reorder tile',
+                      t('tsw.history.reorderTile'),
                     )
                   }
                 >
@@ -426,7 +426,7 @@ export function TilePropertiesPopover({
                       resolvedTileset.id,
                       tileId,
                     )
-                    onCommitDocument(res.document, 'Duplicate tile definition')
+                    onCommitDocument(res.document, t('tsw.history.dupTile'))
                     if (res.duplicatedTileId) onSelectTileIds([res.duplicatedTileId])
                   }}
                 >
@@ -444,7 +444,7 @@ export function TilePropertiesPopover({
                     if (!tileId) return
                     onCommitDocument(
                       deleteTileDefinitionInDocument(documentModel, resolvedTileset.id, tileId),
-                      'Delete tile definition',
+                      t('tsw.history.delTile'),
                     )
                   }}
                 >
@@ -476,7 +476,7 @@ export function TilePropertiesPopover({
                           trimTileDefinitionsInDocument(documentModel, resolvedTileset.id, [
                             primarySelectedTile.id,
                           ]),
-                          'Trim tile bounds',
+                          t('tsw.history.trimBounds'),
                         )
                       }
                     >
@@ -570,7 +570,7 @@ export function TilePropertiesPopover({
                       />
                     </label>
                     <label>
-                      <span>Origin X</span>
+                      <span>{t('fx.param.positionX')}</span>
                       <NumericInput
                         min={-1024}
                         max={1024}
@@ -581,7 +581,7 @@ export function TilePropertiesPopover({
                       />
                     </label>
                     <label>
-                      <span>Origin Y</span>
+                      <span>{t('fx.param.positionY')}</span>
                       <NumericInput
                         min={-1024}
                         max={1024}
@@ -720,13 +720,13 @@ export function TilePropertiesPopover({
                             {tr.name} ({tr.mode})
                           </option>
                         ))}
-                        <option value="__new__">+ New terrain</option>
+                        <option value="__new__">{t('tsw.newTerrainOption')}</option>
                       </select>
                     </label>
                   ) : null}
 
                   <label>
-                    <span>Terrain name</span>
+                    <span>{t('tsw.terrainNameLabel')}</span>
                     <input
                       type="text"
                       value={terrainNameDraft}
@@ -803,7 +803,7 @@ export function TilePropertiesPopover({
                         primarySelectedTile.id,
                       )
                       if (res.alternativeId) {
-                        onCommitDocument(res.document, 'Add tile alternative')
+                        onCommitDocument(res.document, t('tsw.history.addAlt'))
                       }
                     }}
                   >
@@ -844,7 +844,7 @@ export function TilePropertiesPopover({
                                 alt.id,
                                 { flipX: !alt.flipX },
                               ),
-                              'Toggle alternative flip H',
+                              t('tsw.history.flipHAlt'),
                             )
                           }
                         >
@@ -864,7 +864,7 @@ export function TilePropertiesPopover({
                                 alt.id,
                                 { flipY: !alt.flipY },
                               ),
-                              'Toggle alternative flip V',
+                              t('tsw.history.flipVAlt'),
                             )
                           }
                         >
@@ -884,7 +884,7 @@ export function TilePropertiesPopover({
                                 alt.id,
                                 { transpose: !alt.transpose },
                               ),
-                              'Toggle alternative transpose',
+                              t('tsw.history.transposeAlt'),
                             )
                           }
                         >
@@ -904,7 +904,7 @@ export function TilePropertiesPopover({
                                 alt.id,
                                 { rotation: (((alt.rotation ?? 0) + 90) % 360) as TileRotation },
                               ),
-                              'Rotate alternative',
+                              t('tsw.history.rotAlt'),
                             )
                           }
                         >
@@ -927,7 +927,7 @@ export function TilePropertiesPopover({
                                 alt.id,
                                 { probability },
                               ),
-                              'Update alternative probability',
+                              t('tsw.history.probAlt'),
                             )
                           }
                         />
@@ -935,7 +935,7 @@ export function TilePropertiesPopover({
                           type="button"
                           className="mini-button"
                           data-testid={`ts-ws-alt-del-${aIdx}`}
-                          aria-label="Delete tile variant"
+                          aria-label={t('tsw.deleteTileVariantAria')}
                           onClick={() =>
                             onCommitDocument(
                               deleteAlternativeInTileInTileset(
@@ -944,7 +944,7 @@ export function TilePropertiesPopover({
                                 primarySelectedTile.id,
                                 alt.id,
                               ),
-                              'Delete tile alternative',
+                              t('tsw.history.delAlt'),
                             )
                           }
                         >
@@ -960,7 +960,7 @@ export function TilePropertiesPopover({
             {primarySelectedTile ? (
               <div className="tile-ws-subblock" data-testid="ts-ws-anim-section">
                 <div className="tile-ws-head">
-                  <span>Tile animation</span>
+                  <span>{t('tsw.tileAnimationTitle')}</span>
                   <button
                     type="button"
                     className="mini-button"
@@ -1015,7 +1015,7 @@ export function TilePropertiesPopover({
                           type="button"
                           className="mini-button"
                           data-testid={`ts-ws-anim-del-${fIdx}`}
-                          aria-label="Remove animation frame"
+                          aria-label={t('tsw.removeAnimFrameAria')}
                           onClick={() =>
                             setAnimFramesDraft((prev) => prev.filter((_, idx) => idx !== fIdx))
                           }

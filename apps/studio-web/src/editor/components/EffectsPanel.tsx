@@ -635,7 +635,7 @@ export function EffectsPanel({
                                 : t('lightingTool.modeSmooth')
                             }`
                           : ''}
-                        {fx.includeInExport === false ? ' · Preview only' : ''}
+                        {fx.includeInExport === false ? ` · ${t('fx.previewOnly')}` : ''}
                       </span>
                     </button>
                   </div>
@@ -690,12 +690,12 @@ export function EffectsPanel({
                       <button
                         type="button"
                         className="mini-button"
-                        aria-label={`Bake ${name}`}
-                        title="Bake pixels into target layer across frames and remove effect"
+                        aria-label={t('fx.bake.aria', { name })}
+                        title={t('fx.bake.title')}
                         data-testid={`fx-bake-${idx}`}
                         onClick={() => onBakeEffect(fx.id)}
                       >
-                        Bake
+                        {t('fx.bake.btn')}
                       </button>
                     ) : null}
                     <button
@@ -907,7 +907,7 @@ export function EffectsPanel({
                           )
                         }
                       />
-                      <span>Include in export</span>
+                      <span>{t('fx.includeInExport')}</span>
                     </label>
 
                     {controls.includes('blendMode') && desc.supportsBlendMode ? (

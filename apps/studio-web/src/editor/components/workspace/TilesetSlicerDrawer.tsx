@@ -323,7 +323,7 @@ export function TilesetSlicerDrawer({
     if (resolvedTileset) {
       onCommitDocument(
         setTilesetTransparentColorInDocument(documentModel, resolvedTileset.id, nextColor),
-        nextColor ? 'Set transparent color key' : 'Clear transparent color key',
+        nextColor ? t('tsw.history.setColorKey') : t('tsw.history.clearColorKey'),
       )
     }
   }
@@ -342,7 +342,7 @@ export function TilesetSlicerDrawer({
     if (resolvedTileset && (resolvedTileset.slicingMode ?? 'grid') !== mode) {
       onCommitDocument(
         setTilesetSlicingModeInDocument(documentModel, resolvedTileset.id, mode),
-        `Switch tileset mode to ${mode}`,
+        t('tsw.history.switchMode', { mode: mode === 'grid' ? t('tsw.modeGrid') : t('tsw.modeAtlas') }),
       )
     }
   }
@@ -381,7 +381,7 @@ export function TilesetSlicerDrawer({
       },
       nextTransparent,
     )
-    onCommitDocument(nextDoc, `Slice tileset ${resolvedTileset.name}`)
+    onCommitDocument(nextDoc, t('tsw.history.sliceSet', { name: resolvedTileset.name }))
     const nextCount = nextDoc.tilesets?.[resolvedTileset.id]?.definitions?.length ?? 0
     onNotify(t('tsw.toast.resliced', { name: resolvedTileset.name, count: nextCount }))
   }
@@ -399,8 +399,8 @@ export function TilesetSlicerDrawer({
     onCommitDocument(
       nextDoc,
       replace
-        ? `Auto-detect objects in ${resolvedTileset.name}`
-        : `Add detected objects to ${resolvedTileset.name}`,
+        ? t('tsw.history.detectObjects', { name: resolvedTileset.name })
+        : t('tsw.history.appendDetected', { name: resolvedTileset.name }),
     )
     const nextDefs = nextDoc.tilesets?.[resolvedTileset.id]?.definitions ?? []
     if (nextDefs.length > 0 && (!selectedTileIds[0] || !nextDefs.some((d) => d.id === selectedTileIds[0]))) {
@@ -425,7 +425,7 @@ export function TilesetSlicerDrawer({
       onNotify(t('tsw.toast.emptyRegion'))
       return
     }
-    onCommitDocument(nextDoc, 'Detect objects inside region')
+    onCommitDocument(nextDoc, t('tsw.history.detectInside'))
     const delta = Math.max(1, nextDefs.length - prevCount + 1)
     onNotify(t('tsw.toast.detectedObjects', { name: primarySelectedDef.name, count: delta }))
   }
@@ -460,7 +460,7 @@ export function TilesetSlicerDrawer({
       targetTileId: targetId,
     })
     if (res.action === 'deleted') {
-      onCommitDocument(res.document, 'Subtract emptied object selection')
+      onCommitDocument(res.document, t('tsw.history.subtractEmpty'))
       const remaining = res.document.tilesets?.[resolvedTileset.id]?.definitions ?? []
       onSelectTileIds(remaining[0] ? [remaining[0].id] : [])
       onNotify(t('tsw.toast.maskSubtractedEmpty'))
@@ -476,7 +476,7 @@ export function TilesetSlicerDrawer({
     if (decodedSource) {
       const built = buildRectSelectionMask(rect, decodedSource.width, decodedSource.height)
       if (built) {
-        commitAtlasSelection(built.object, 'Add manual object region', trimOnDraw)
+        commitAtlasSelection(built.object, t('tsw.history.addManualObj'), trimOnDraw)
         return
       }
     }
@@ -490,7 +490,7 @@ export function TilesetSlicerDrawer({
       onNotify(t('tsw.toast.emptyRegion'))
       return
     }
-    onCommitDocument(res.document, 'Add manual object region')
+    onCommitDocument(res.document, t('tsw.history.addManualObj'))
     onSelectTileIds([res.tileId])
   }
 
@@ -498,13 +498,13 @@ export function TilesetSlicerDrawer({
     if (!resolvedTileset || !decodedSource) return
     const built = buildLassoSelectionMask(points, decodedSource.width, decodedSource.height)
     if (!built) return
-    commitAtlasSelection(built.object, 'Lasso object selection', trimOnDraw)
+    commitAtlasSelection(built.object, t('tsw.history.lassoObj'), trimOnDraw)
   }
 
   const handleUpdateTileRect = (tileId: Id, rect: AtlasRect) => {
     if (!resolvedTileset) return
     const nextDoc = updateTileDefinitionInTileset(documentModel, resolvedTileset.id, tileId, rect)
-    onCommitDocument(nextDoc, 'Resize object region')
+    onCommitDocument(nextDoc, t('tsw.history.resizeObj'))
   }
 
   const handleMagicPickAtPoint = (sx: number, sy: number) => {
@@ -547,7 +547,7 @@ export function TilesetSlicerDrawer({
         return
       }
     }
-    commitAtlasSelection(detected, 'Pick object from atlas', false)
+    commitAtlasSelection(detected, t('tsw.history.pickObj'), false)
   }
 
   const handleTrimSelected = () => {
@@ -559,13 +559,13 @@ export function TilesetSlicerDrawer({
       transparentKey,
       { colorTolerance, autoBgFromBorder },
     )
-    onCommitDocument(nextDoc, 'Trim object bounds')
+    onCommitDocument(nextDoc, t('tsw.history.trimObj'))
   }
 
   const handleMergeSelected = () => {
     if (!resolvedTileset || selectedTileIds.length < 2) return
     const res = mergeTileDefinitionsInDocument(documentModel, resolvedTileset.id, selectedTileIds)
-    onCommitDocument(res.document, 'Merge selected objects')
+    onCommitDocument(res.document, t('tsw.history.mergeObj'))
     if (res.mergedTileId) onSelectTileIds([res.mergedTileId])
   }
 
@@ -584,11 +584,11 @@ export function TilesetSlicerDrawer({
       },
     )
     if (res.createdTileIds.length > 1) {
-      onCommitDocument(res.document, 'Split object by islands')
+      onCommitDocument(res.document, t('tsw.history.splitIslands'))
       onSelectTileIds(res.createdTileIds)
     } else if (res.createdTileIds.length === 1) {
       if (res.document !== documentModel) {
-        onCommitDocument(res.document, 'Split object by islands')
+        onCommitDocument(res.document, t('tsw.history.splitIslands'))
       }
       onNotify(t('tsw.toast.noGapSplitHint'))
     }
@@ -603,7 +603,7 @@ export function TilesetSlicerDrawer({
       axis,
     )
     if (res.createdTileIds.length > 0) {
-      onCommitDocument(res.document, axis === 'x' ? 'Split object vertically' : 'Split object horizontally')
+      onCommitDocument(res.document, axis === 'x' ? t('tsw.history.splitVert') : t('tsw.history.splitHoriz'))
       onSelectTileIds(res.createdTileIds)
     }
   }
@@ -619,7 +619,7 @@ export function TilesetSlicerDrawer({
       { trimToContent: false },
     )
     if (res.createdTileIds.length > 0) {
-      onCommitDocument(res.document, `Sub-slice region ${subgridCols}×${subgridRows}`)
+      onCommitDocument(res.document, t('tsw.history.subslice', { cols: subgridCols, rows: subgridRows }))
       onSelectTileIds(res.createdTileIds)
     }
   }
@@ -631,7 +631,7 @@ export function TilesetSlicerDrawer({
     for (const id of selectedTileIds) {
       nextDoc = deleteTileDefinitionInDocument(nextDoc, resolvedTileset.id, id)
     }
-    onCommitDocument(nextDoc, 'Delete selected objects')
+    onCommitDocument(nextDoc, t('tsw.history.delObjs'))
     const remaining = nextDoc.tilesets?.[resolvedTileset.id]?.definitions ?? []
     const fallback = remaining.find((d) => !removing.has(d.id))
     onSelectTileIds(fallback ? [fallback.id] : [])
@@ -651,7 +651,7 @@ export function TilesetSlicerDrawer({
         skipEmpty: true,
       },
     })
-    onCommitDocument(result.document, 'Capture tileset from 2D')
+    onCommitDocument(result.document, t('tmw.history.captureFrom2d'))
     onSelectTileset(result.tileset.id)
     if (result.tileset.definitions?.[0]) {
       onSelectTileIds([result.tileset.definitions[0].id])
@@ -668,13 +668,13 @@ export function TilesetSlicerDrawer({
     }
     onCommitDocument(
       renameTilesetInDocument(documentModel, resolvedTileset.id, trimmed),
-      'Rename tileset',
+      t('tsw.history.renameSet'),
     )
   }
 
   const handleDeleteTileset = (ts: TilesetAsset) => {
     const nextDoc = deleteTilesetAndUnusedSourceInDocument(documentModel, ts.id)
-    onCommitDocument(nextDoc, `Delete tileset ${ts.name}`)
+    onCommitDocument(nextDoc, t('tsw.history.deleteSet', { name: ts.name }))
     const remaining = Object.keys(nextDoc.tilesets ?? {})
     onSelectTileset(remaining[0] ?? null)
     onNotify(t('tsw.toast.deletedSet', { name: ts.name }))
@@ -728,7 +728,7 @@ export function TilesetSlicerDrawer({
         onNotify(t('tsw.toast.importFailed'))
         return
       }
-      onCommitDocument(res.document, `Add sheet ${sourceName}`)
+      onCommitDocument(res.document, t('tsw.history.addSheet', { name: sourceName }))
       setActiveSourceId(res.binding.id)
       onNotify(t('tsw.toast.sourceAdded', { name: sourceName, tileset: resolvedTileset.name }))
     } catch {
@@ -1411,7 +1411,7 @@ export function TilesetSlicerDrawer({
                             primarySelectedDef.id,
                             { anchor: e.target.value as TileAnchor },
                           ),
-                          'Update tile anchor',
+                          t('tsw.history.updateAnchor'),
                         )
                       }
                     >

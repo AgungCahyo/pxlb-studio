@@ -110,7 +110,7 @@ export function TilemapLayersPanel({
                 const added = addTilemapLayerInDocument(docReady, {
                   insertAfterLayerId: baseTilemap.activeLayerId,
                 })
-                onCommitDocument(added.document, 'Add tilemap layer')
+                onCommitDocument(added.document, t('tmw.history.addLayer'))
               }}
             >
               <Icon name="plus" />
@@ -124,7 +124,7 @@ export function TilemapLayersPanel({
               onClick={() => {
                 const docReady = withMaterializedTilemap(documentModel)
                 const duped = duplicateTilemapLayerInDocument(docReady, baseTilemap.activeLayerId)
-                onCommitDocument(duped.document, 'Duplicate tilemap layer')
+                onCommitDocument(duped.document, t('tmw.history.dupLayer'))
               }}
             >
               <Icon name="duplicate" />
@@ -140,7 +140,7 @@ export function TilemapLayersPanel({
                 const docReady = withMaterializedTilemap(documentModel)
                 onCommitDocument(
                   removeTilemapLayerInDocument(docReady, baseTilemap.activeLayerId),
-                  'Delete tilemap layer',
+                  t('tmw.history.delLayer'),
                 )
               }}
             >
@@ -184,7 +184,7 @@ export function TilemapLayersPanel({
                         updateTilemapLayerInDocument(docReady, layer.id, {
                           visible: !layer.visible,
                         }),
-                        'Toggle tilemap layer visibility',
+                        t('tmw.history.visLayer'),
                       )
                     }}
                   >
@@ -203,7 +203,7 @@ export function TilemapLayersPanel({
                         updateTilemapLayerInDocument(docReady, layer.id, {
                           locked: !layer.locked,
                         }),
-                        'Toggle tilemap layer lock',
+                        t('tmw.history.lockLayer'),
                       )
                     }}
                   >
@@ -226,7 +226,7 @@ export function TilemapLayersPanel({
                             updateTilemapLayerInDocument(docReady, layer.id, {
                               name: layerNameDraft.trim(),
                             }),
-                            'Rename tilemap layer',
+                            t('tmw.history.renameLayer'),
                           )
                         }
                       }}
@@ -246,7 +246,7 @@ export function TilemapLayersPanel({
                         if (documentModel.tilemap) {
                           onCommitDocument(
                             setActiveTilemapLayerInDocument(documentModel, layer.id),
-                            'Select tilemap layer',
+                            t('tmw.history.selectLayer'),
                           )
                         }
                       }}
@@ -273,7 +273,7 @@ export function TilemapLayersPanel({
                         const docReady = withMaterializedTilemap(documentModel)
                         onCommitDocument(
                           reorderTilemapLayerInDocument(docReady, layer.id, realIdx + 1),
-                          'Move tilemap layer up',
+                          t('tmw.history.moveLayerUp'),
                         )
                       }}
                     >
@@ -289,7 +289,7 @@ export function TilemapLayersPanel({
                         const docReady = withMaterializedTilemap(documentModel)
                         onCommitDocument(
                           reorderTilemapLayerInDocument(docReady, layer.id, realIdx - 1),
-                          'Move tilemap layer down',
+                          t('tmw.history.moveLayerDown'),
                         )
                       }}
                     >
@@ -309,7 +309,7 @@ export function TilemapLayersPanel({
                   onChange={(opacity) => {
                     const docReady = withMaterializedTilemap(displayDoc)
                     const next = updateTilemapLayerInDocument(docReady, layer.id, { opacity })
-                    onCommitDocument(next, 'Change tilemap layer opacity')
+                    onCommitDocument(next, t('tmw.history.opacityLayer'))
                   }}
                 />
 
@@ -325,7 +325,7 @@ export function TilemapLayersPanel({
                           updateTilemapLayerInDocument(docReady, layer.id, {
                             ySortEnabled: e.target.checked,
                           }),
-                          'Toggle layer Y-sort',
+                          t('tmw.history.ySortLayer'),
                         )
                       }}
                     />
@@ -343,7 +343,7 @@ export function TilemapLayersPanel({
                         const docReady = withMaterializedTilemap(documentModel)
                         onCommitDocument(
                           updateTilemapLayerInDocument(docReady, layer.id, { zIndex }),
-                          'Change layer Z-index',
+                          t('tmw.history.zIndexLayer'),
                         )
                       }}
                     />

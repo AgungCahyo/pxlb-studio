@@ -22,6 +22,80 @@ export function computeWheelZoomFactor(deltaY: number, deltaMode: number): numbe
   return Math.exp(-clampedDy * 0.00186)
 }
 
+export interface WheelGestureTrackerState {
+  lastPanAt: number
+}
+
+export type WheelGestureAction =
+  | { readonly kind: 'zoom'; readonly factor: number }
+  | { readonly kind: 'pan'; readonly dx: number; readonly dy: number }
+
+export function createWheelGestureTracker(): WheelGestureTrackerState {
+  return { lastPanAt: -Infinity }
+}
+
+const TOUCHPAD_PAN_STREAM_WINDOW_MS = 180
+
+/**
+ * Classifies WheelEvent across physical mouse wheels, Shift+Wheel horizontal scroll,
+ * touchpad two-finger scroll panning, and touchpad pinch / Ctrl+Wheel zoom.
+ */
+export function classifyWheelGesture(
+  event: Pick<WheelEvent, 'deltaX' | 'deltaY' | 'deltaMode' | 'ctrlKey' | 'metaKey' | 'shiftKey'>,
+  tracker: WheelGestureTrackerState,
+  nowMs: number,
+): WheelGestureAction | null {
+  if (event.ctrlKey || event.metaKey) {
+    const rawDy =
+      event.deltaMode === 0 && Math.abs(event.deltaY) > 0 && Math.abs(event.deltaY) < 40
+        ? event.deltaY * 2.2
+        : event.deltaY
+    const factor = computeWheelZoomFactor(rawDy, event.deltaMode)
+    return factor === null ? null : { kind: 'zoom', factor }
+  }
+
+  const unitScale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 120 : 1
+
+  if (event.shiftKey) {
+    const rawDx = Math.abs(event.deltaX) > 0.01 ? event.deltaX : event.deltaY
+    const rawDy = Math.abs(event.deltaX) > 0.01 ? event.deltaY : 0
+    const dx = -rawDx * unitScale
+    const dy = -rawDy * unitScale
+    if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01) return null
+    tracker.lastPanAt = nowMs
+    return { kind: 'pan', dx, dy }
+  }
+
+  if (event.deltaMode !== 0) {
+    const factor = computeWheelZoomFactor(event.deltaY, event.deltaMode)
+    return factor === null ? null : { kind: 'zoom', factor }
+  }
+
+  const absX = Math.abs(event.deltaX)
+  const absY = Math.abs(event.deltaY)
+  if (absX < 0.01 && absY < 0.01) return null
+
+  const isDiscreteMouseDetent =
+    absX < 0.01 &&
+    Number.isInteger(event.deltaY) &&
+    absY >= 40 &&
+    (absY % 40 === 0 || absY % 50 === 0)
+
+  const inTouchpadPanStream = nowMs - tracker.lastPanAt < TOUCHPAD_PAN_STREAM_WINDOW_MS
+
+  if (isDiscreteMouseDetent && !inTouchpadPanStream) {
+    const factor = computeWheelZoomFactor(event.deltaY, 0)
+    return factor === null ? null : { kind: 'zoom', factor }
+  }
+
+  tracker.lastPanAt = nowMs
+  return {
+    kind: 'pan',
+    dx: -event.deltaX,
+    dy: -event.deltaY,
+  }
+}
+
 export function computeViewportFittedZoom(
   viewportWidth: number,
   viewportHeight: number,
@@ -273,20 +347,47 @@ export function useViewportZoomPan({
     ],
   )
 
+  const panBy = useCallback(
+    (dx: number, dy: number) => {
+      if (!Number.isFinite(dx) || !Number.isFinite(dy)) return
+      const nextPan = {
+        x: panStateRef.current.x + dx,
+        y: panStateRef.current.y + dy,
+      }
+      panStateRef.current = nextPan
+      applySurfaceTransform(nextPan, zoomRef.current, canvasRotationRef.current)
+      scheduleZoomPanSync()
+      if (zoomSettleTimerRef.current !== null) {
+        window.clearTimeout(zoomSettleTimerRef.current)
+      }
+      zoomSettleTimerRef.current = window.setTimeout(() => {
+        zoomSettleTimerRef.current = null
+        setZoom(zoomRef.current)
+        setPan(panStateRef.current)
+      }, 80)
+    },
+    [applySurfaceTransform, canvasRotationRef, panStateRef, scheduleZoomPanSync, setPan, setZoom, zoomRef],
+  )
+
   useEffect(() => {
     if (!editorActive) return
     const viewport = viewportRef.current
     if (viewport === null) return
+    const tracker = createWheelGestureTracker()
     const onWheel = (event: WheelEvent): void => {
+      const action = classifyWheelGesture(event, tracker, performance.now())
+      if (action === null) return
       event.preventDefault()
-      const factor = computeWheelZoomFactor(event.deltaY, event.deltaMode)
-      if (factor === null) return
+      if (action.kind === 'pan') {
+        panBy(action.dx, action.dy)
+        return
+      }
       const bounds = viewport.getBoundingClientRect()
-      zoomAt(event.clientX - bounds.left, event.clientY - bounds.top, factor)
+      zoomAt(event.clientX - bounds.left, event.clientY - bounds.top, action.factor)
     }
     viewport.addEventListener('wheel', onWheel, { passive: false })
     return () => viewport.removeEventListener('wheel', onWheel)
-  }, [viewportRef, zoomAt, editorActive])
+  }, [viewportRef, zoomAt, panBy, editorActive])
 
   const focusPixel = useCallback(
     (pixelX: number, pixelY: number): void => {
@@ -322,6 +423,7 @@ export function useViewportZoomPan({
     applyImmediateZoomPan,
     computeFitZoom,
     zoomAt,
+    panBy,
     focusPixel,
     fitView,
     resetCanvasRotation,

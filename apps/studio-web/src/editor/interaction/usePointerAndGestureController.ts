@@ -664,6 +664,11 @@ export function usePointerAndGestureController({
     active: boolean
   } | null>(null)
   const lastSingleTapRef = useRef<{ time: number; point: Point } | null>(null)
+  const pendingTouchTapRef = useRef<{
+    readonly kind: 'eyedropper' | 'fill' | 'wand' | 'tile-eyedropper' | 'tile-bucket' | 'polygon-close'
+    readonly point: Point
+  } | null>(null)
+  const touchPolygonPreCountRef = useRef<number | null>(null)
   const lastPointerRef = useRef<Point | null>(null)
   const polylineActiveDragRef = useRef(false)
   const quickShapeHoldRef = useRef<{
@@ -858,6 +863,16 @@ export function usePointerAndGestureController({
       tileDragLastCoordsRef.current = null
       needsRedraw = true
     }
+    pendingTouchTapRef.current = null
+    if (touchPolygonPreCountRef.current !== null) {
+      const reverted = polygonDraftRef.current.slice(0, touchPolygonPreCountRef.current)
+      touchPolygonPreCountRef.current = null
+      polygonDraftRef.current = reverted
+      polygonDraggingVertexRef.current = false
+      setPolygonDraft(reverted)
+      setPolygonHover(null)
+      needsRedraw = true
+    }
     curveHandleDragRef.current = null
     transformDragRef.current = null
     if (floatingPasteDragRef) floatingPasteDragRef.current = null
@@ -989,6 +1004,8 @@ export function usePointerAndGestureController({
       const count = touchesRef.current.size
 
       if (count === 1) {
+        pendingTouchTapRef.current = null
+        touchPolygonPreCountRef.current = null
         const starts = new Map<number, Point>([
           [event.pointerId, { x: event.clientX, y: event.clientY }],
         ])
@@ -1003,6 +1020,8 @@ export function usePointerAndGestureController({
         }
         if (
           prefsRef.current.longPressEyedropper &&
+          toolRef.current !== 'pan' &&
+          !spaceRef.current &&
           linePolylineSessionRef.current === null &&
           lineCurveSessionRef.current === null
         ) {
@@ -1089,6 +1108,8 @@ export function usePointerAndGestureController({
     } else if (
       event.pointerType === 'pen' &&
       prefsRef.current.longPressEyedropper &&
+      toolRef.current !== 'pan' &&
+      !spaceRef.current &&
       linePolylineSessionRef.current === null &&
       lineCurveSessionRef.current === null
     ) {
@@ -1271,6 +1292,13 @@ export function usePointerAndGestureController({
         const { working, preservedOffCanvas } = materializeCelForCanvasEdit(documentModel, cel)
         const mode = tileToolModeRef.current
         if (mode === 'tile-eyedropper') {
+          if (event.pointerType === 'touch') {
+            pendingTouchTapRef.current = { kind: 'tile-eyedropper', point }
+            if (!event.currentTarget.hasPointerCapture(event.pointerId)) {
+              event.currentTarget.setPointerCapture(event.pointerId)
+            }
+            return
+          }
           const picked = extractExtractedTileAtGrid(
             working,
             width,
@@ -1382,6 +1410,13 @@ export function usePointerAndGestureController({
           return
         }
         if (mode === 'tile-bucket' && (activeTileRef.current !== null || effectiveTiles.length > 0)) {
+          if (event.pointerType === 'touch') {
+            pendingTouchTapRef.current = { kind: 'tile-bucket', point }
+            if (!event.currentTarget.hasPointerCapture(event.pointerId)) {
+              event.currentTarget.setPointerCapture(event.pointerId)
+            }
+            return
+          }
           syncPlacementStepCounter()
           const candidateTiles = resolveSelectedTilesForPlacement(
             effectiveTiles,
@@ -1418,6 +1453,13 @@ export function usePointerAndGestureController({
     }
 
     if (toolRef.current === 'eyedropper') {
+      if (event.pointerType === 'touch') {
+        pendingTouchTapRef.current = { kind: 'eyedropper', point }
+        if (!event.currentTarget.hasPointerCapture(event.pointerId)) {
+          event.currentTarget.setPointerCapture(event.pointerId)
+        }
+        return
+      }
       const sampled = sampleComposite(documentModel, point.x, point.y)
       if (sampled === null || sampled.a === 0) {
         setStatus(translateActive('msg.noOpaquePixelSample'))
@@ -1435,6 +1477,13 @@ export function usePointerAndGestureController({
 
     if (toolRef.current === 'fill') {
       if (bucketOptionsRef.current.fillMode === 'solid') {
+        if (event.pointerType === 'touch') {
+          pendingTouchTapRef.current = { kind: 'fill', point }
+          if (!event.currentTarget.hasPointerCapture(event.pointerId)) {
+            event.currentTarget.setPointerCapture(event.pointerId)
+          }
+          return
+        }
         performBucketFillAt(point, point, activeColor)
       } else {
         const current = historyRef.current.present
@@ -1475,6 +1524,13 @@ export function usePointerAndGestureController({
       const sType = selectionTypeRef.current
       const sMode = selectionModeRef.current
       if (sType === 'wand') {
+        if (event.pointerType === 'touch') {
+          pendingTouchTapRef.current = { kind: 'wand', point }
+          if (!event.currentTarget.hasPointerCapture(event.pointerId)) {
+            event.currentTarget.setPointerCapture(event.pointerId)
+          }
+          return
+        }
         const current = historyRef.current.present
         const cel = findActiveCel(current)
         if (cel === null || (cel.buffer.kind !== 'indexed8' && cel.buffer.kind !== 'rgba8')) {
@@ -1517,8 +1573,18 @@ export function usePointerAndGestureController({
           currentPts.length >= 3 &&
           Math.hypot(polyPt.x - currentPts[0]!.x, polyPt.y - currentPts[0]!.y) <= 1.5
         ) {
+          if (event.pointerType === 'touch') {
+            pendingTouchTapRef.current = { kind: 'polygon-close', point: polyPt }
+            if (!event.currentTarget.hasPointerCapture(event.pointerId)) {
+              event.currentTarget.setPointerCapture(event.pointerId)
+            }
+            return
+          }
           commitPolygonSelection(currentPts)
           return
+        }
+        if (event.pointerType === 'touch') {
+          touchPolygonPreCountRef.current = currentPts.length
         }
         const nextPts = [...currentPts, polyPt]
         polygonDraftRef.current = nextPts
@@ -2353,18 +2419,25 @@ export function usePointerAndGestureController({
 
     if (event.pointerType === 'touch') {
       touchesRef.current.delete(event.pointerId)
-      if (touchesRef.current.size < 2) gestureRef.current = null
+      if (touchesRef.current.size < 2 && gestureRef.current !== null) {
+        gestureRef.current = null
+        setPan(panStateRef.current)
+      }
       if (touchesRef.current.size < 3 && threeFingerSlideRef.current !== null) {
         threeFingerSlideRef.current = null
       }
 
+      let completedSingleTouchTap = false
       if (touchesRef.current.size === 0 && touchTapStateRef.current !== null) {
+        touchPolygonPreCountRef.current = null
         const st = touchTapStateRef.current
         clearTouchTimers()
         touchTapStateRef.current = null
         const elapsed = performance.now() - st.startTime
+        completedSingleTouchTap = !cancelled && !st.moved && !st.holdTriggered && st.maxCount === 1
         if (!cancelled && !st.moved && !st.holdTriggered && elapsed < 360) {
           if (st.maxCount === 2) {
+            pendingTouchTapRef.current = null
             handleUndo()
             if (event.currentTarget.hasPointerCapture(event.pointerId)) {
               event.currentTarget.releasePointerCapture(event.pointerId)
@@ -2372,6 +2445,7 @@ export function usePointerAndGestureController({
             return
           }
           if (st.maxCount === 3) {
+            pendingTouchTapRef.current = null
             handleRedo()
             if (event.currentTarget.hasPointerCapture(event.pointerId)) {
               event.currentTarget.releasePointerCapture(event.pointerId)
@@ -2379,6 +2453,7 @@ export function usePointerAndGestureController({
             return
           }
           if (st.maxCount === 4) {
+            pendingTouchTapRef.current = null
             setNoUiMode((v) => !v)
             if (event.currentTarget.hasPointerCapture(event.pointerId)) {
               event.currentTarget.releasePointerCapture(event.pointerId)
@@ -2408,6 +2483,150 @@ export function usePointerAndGestureController({
             }
           }
         }
+      }
+
+      if (pendingTouchTapRef.current !== null) {
+        const pendingTap = pendingTouchTapRef.current
+        pendingTouchTapRef.current = null
+        if (completedSingleTouchTap && touchesRef.current.size === 0) {
+          const tapPt = pendingTap.point
+          if (pendingTap.kind === 'eyedropper') {
+            const sampled = sampleComposite(documentModel, tapPt.x, tapPt.y)
+            if (sampled === null || sampled.a === 0) {
+              setStatus(translateActive('msg.noOpaquePixelSample'))
+            } else {
+              const color = colorToHex(sampled)
+              selectColor(color)
+              if (documentModel.colorMode === 'rgba8') setActiveAlpha(sampled.a)
+              setStatus(translateActive('msg.sampledFromComposite', { hex: color }))
+              if (prefsRef.current.returnAfterEyedropper) {
+                setTool(previousTool)
+              }
+            }
+          } else if (pendingTap.kind === 'fill') {
+            performBucketFillAt(tapPt, tapPt, activeColor)
+          } else if (pendingTap.kind === 'wand') {
+            const current = historyRef.current.present
+            const cel = findActiveCel(current)
+            if (cel !== null && (cel.buffer.kind === 'indexed8' || cel.buffer.kind === 'rgba8')) {
+              const working = createWorkingFromImmutable(cel.buffer)
+              const wOpts = wandOptionsRef.current
+              const compRgba =
+                wOpts.samplingMode === 'all-layers'
+                  ? compositeDocument(current.document, current.document.activeFrameId)
+                  : null
+              const wandMask = createMagicWandSelectionMask(
+                working,
+                tapPt.x,
+                tapPt.y,
+                width,
+                height,
+                current.document.palette,
+                wOpts.tolerance,
+                wOpts.contiguous,
+                compRgba,
+              )
+              const nextSel = combineEditorSelections(
+                selectionRef.current,
+                wandMask,
+                selectionModeRef.current,
+                width,
+                height,
+              )
+              setSelection(nextSel)
+              setStatus(
+                nextSel !== null
+                  ? translateActive('msg.magicWandSelected', {
+                      w: nextSel.rect.width,
+                      h: nextSel.rect.height,
+                    })
+                  : translateActive('msg.selectionCleared'),
+              )
+            }
+          } else if (pendingTap.kind === 'polygon-close') {
+            commitPolygonSelection(polygonDraftRef.current)
+          } else if (pendingTap.kind === 'tile-eyedropper' || pendingTap.kind === 'tile-bucket') {
+            const tileLayer = documentModel.layers[snapshot.activeLayerId]
+            const cfg = tileLayer?.tilemapConfig
+            const cel = findActiveCel(historyRef.current.present)
+            if (
+              cfg !== undefined &&
+              cel !== null &&
+              (cel.buffer.kind === 'indexed8' || cel.buffer.kind === 'rgba8')
+            ) {
+              const gx = Math.floor(tapPt.x / cfg.tileWidth)
+              const gy = Math.floor(tapPt.y / cfg.tileHeight)
+              const { working, preservedOffCanvas } = materializeCelForCanvasEdit(documentModel, cel)
+              if (pendingTap.kind === 'tile-eyedropper') {
+                const picked = extractExtractedTileAtGrid(
+                  working,
+                  width,
+                  height,
+                  gx,
+                  gy,
+                  cfg.tileWidth,
+                  cfg.tileHeight,
+                  documentModel,
+                )
+                setActiveTile(picked)
+                setSelectedTileIds([picked.id])
+                setTileToolMode('tile-brush')
+                notify(translateActive('msg.pickedTile', { x: gx, y: gy }))
+              } else {
+                const effectiveTiles = resolveLayerTilesForPlacement(snapshot.activeLayerId)
+                syncPlacementStepCounter()
+                const candidateTiles = resolveSelectedTilesForPlacement(
+                  effectiveTiles,
+                  selectedTileIdsRef.current,
+                  activeTileRef.current ?? effectiveTiles[0] ?? null,
+                )
+                if (candidateTiles.length > 0) {
+                  const fillRes = floodFillTileGridWithPlacement(
+                    working,
+                    documentModel,
+                    gx,
+                    gy,
+                    cfg.tileWidth,
+                    cfg.tileHeight,
+                    candidateTiles,
+                    tilePlacementModeRef.current,
+                    tileStepCounterRef.current,
+                  )
+                  tileStepCounterRef.current += fillRes.stepsUsed
+                  if (fillRes.changed) {
+                    let nextDoc = syncLinkedCelBuffer(
+                      documentModel,
+                      cel.id,
+                      commitWorkingBuffer(working),
+                      {
+                        offsetX: 0,
+                        offsetY: 0,
+                        offCanvasPixels: preservedOffCanvas,
+                      },
+                    )
+                    const tileAssignments = fillRes.placedCells.filter(
+                      (c): c is { gx: number; gy: number; tileIndex: number } =>
+                        c.tileIndex !== undefined,
+                    )
+                    nextDoc = applyTilemapCellAssignments(
+                      nextDoc,
+                      snapshot.activeLayerId,
+                      cel.id,
+                      tileAssignments,
+                    )
+                    commitDocument(nextDoc, translateActive('msg.tileFloodFill', { x: gx, y: gy }), {
+                      countAsStroke: true,
+                    })
+                  }
+                }
+              }
+            }
+          }
+        }
+        if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+          event.currentTarget.releasePointerCapture(event.pointerId)
+        }
+        return
       }
     }
 
