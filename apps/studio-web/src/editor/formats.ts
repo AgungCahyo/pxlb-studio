@@ -1285,7 +1285,7 @@ export function encodeAsepriteBytes(doc: ProjectDocument): Uint8Array {
 
       const resolveTilemapLayerTsIndex = (tmLayer: TilemapLayer): number => {
         for (const chunk of Object.values(tmLayer.chunks)) {
-          for (const cell of chunk.cells) {
+          for (const cell of chunk.palette) {
             if (cell !== null) {
               const idx = tilesetsList.findIndex((ts) => ts.id === cell.tilesetId)
               if (idx >= 0) return idx
@@ -1424,7 +1424,7 @@ export function encodeAsepriteBytes(doc: ProjectDocument): Uint8Array {
 
         let layerTs = tilesetsList.find((t) => t.id === doc.tilemap?.activeTilesetId) ?? tilesetsList[0]
         outer: for (const chunk of Object.values(tmLayer.chunks)) {
-          for (const cell of chunk.cells) {
+          for (const cell of chunk.palette) {
             if (cell !== null) {
               const found = tilesetsList.find((t) => t.id === cell.tilesetId)
               if (found) {

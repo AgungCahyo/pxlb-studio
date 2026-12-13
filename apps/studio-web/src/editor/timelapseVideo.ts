@@ -212,13 +212,13 @@ export async function encodeTimelapseVideoAsync(
     width: number,
     height: number,
   ) => { readonly pixels: Uint8ClampedArray; readonly width: number; readonly height: number },
-): Promise<TimelapseVideoEncoded> {
+): Promise<EncodedTimelapseVideo> {
   if (sourceFrames.length === 0) {
     throw new Error('Timelapse has no recorded frames yet')
   }
   const format = options.format ?? 'mov'
-  const speed = clampSpeed(options.speedMultiplier)
-  const scale = clampScale(options.scale)
+  const speed = normalizeTimelapseSpeed(options.speedMultiplier)
+  const scale = normalizeTimelapseScale(options.scale)
   const lastFrame = sourceFrames[sourceFrames.length - 1]!
   const baseWidth = Math.max(1, lastFrame.width)
   const baseHeight = Math.max(1, lastFrame.height)
