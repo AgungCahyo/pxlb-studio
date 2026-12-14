@@ -4,7 +4,7 @@ import type { Id, ProjectDocument, TilemapLayerConfig, TilesetArrangement, Tiles
 import { Icon } from '../icons'
 import { getStudioPortalTarget } from './StudioModal'
 import { NumericInput } from '../input/NumericInput'
-import { useStudioText } from '../localeContext'
+import { useStudioLocale, useStudioText } from '../localeContext'
 import { evaluateNumericDraft } from '../input/numericDraft'
 import {
   buildTilesetGridCells,
@@ -30,7 +30,16 @@ import {
 } from '../tileset'
 import { decodePngRgbaBytes, decodeZipArchive } from '../formats'
 import { formatDisplayIndex } from '../config/workspaceDefaults'
-import { hexToRgb } from '../model'
+import { hexToRgb, isLayerEffectivelyLocked } from '../model'
+import { StudioContextMenu } from '../contextMenu/StudioContextMenu'
+import { buildClassicTilesetSlotContextMenu } from '../contextMenu/contextMenuProviders'
+import {
+  getKeyboardContextAnchor,
+  isContextMenuKeyEvent,
+  type ContextMenuAnchor,
+  type ContextMenuRequest,
+} from '../contextMenu/contextMenuTypes'
+import { useContextMenuLongPress } from '../contextMenu/useContextMenuLongPress'
 
 export type TileToolMode = 'pixel' | 'tile-brush' | 'tile-eraser' | 'tile-eyedropper' | 'tile-bucket'
 
@@ -303,11 +312,14 @@ export function TilesetPanel({
   onClose,
 }: TilesetPanelProps) {
   const t = useStudioText()
+  const locale = useStudioLocale()
   const [multiPick, setMultiPick] = useState(false)
   const [reorderMode, setReorderMode] = useState<TileReorderMode>('move')
   const [renaming, setRenaming] = useState(false)
   const [nameDraft, setNameDraft] = useState(tilesetName)
   const [position, setPosition] = useState<{ x: number; y: number } | null>(null)
+  const [contextMenu, setContextMenu] = useState<ContextMenuRequest | null>(null)
+  const { bindTouchLongPress, consumeSuppressedClick } = useContextMenuLongPress()
   const [dimError, setDimError] = useState<string | null>(null)
   const [dimWidthDraft, setDimWidthDraft] = useState(String(config.tileWidth))
   const [dimHeightDraft, setDimHeightDraft] = useState(String(config.tileHeight))
@@ -524,7 +536,13 @@ export function TilesetPanel({
     }
   }, [])
 
+  useEffect(() => {
+    if (!open) setContextMenu(null)
+  }, [open])
+
   if (!open) return null
+
+  const canModifyLayer = activeLayerId === undefined || !isLayerEffectivelyLocked(document, activeLayerId)
 
   const activeSig = activeTile ? activeTile.signature : ''
   const selectedIdSet = new Set(selectedTileIds)
@@ -675,6 +693,7 @@ export function TilesetPanel({
       <header
         className="dock-head draggable-head"
         onPointerDown={(event) => {
+          if (event.pointerType === 'mouse' && event.button !== 0) return
           if (event.target instanceof Element && event.target.closest('button, input, select, a') !== null) {
             return
           }
@@ -1001,11 +1020,45 @@ export function TilesetPanel({
           <p className="panel-note">{t('tileset.emptyNote')}</p>
         ) : (
           gridCells.map((cell) => {
+            const openSlotMenu = (
+              anchor: ContextMenuAnchor,
+              returnFocusTo: HTMLElement | null,
+              tileForSlot: ExtractedTile | null,
+              displayIdxForSlot: number,
+            ) => {
+              const displayLabel = tileForSlot
+                ? `#${formatDisplayIndex(displayIdxForSlot, indicesStartAtZero)}`
+                : t('tileset.gapTitle')
+              setContextMenu(
+                buildClassicTilesetSlotContextMenu({
+                  locale,
+                  anchor,
+                  slotIndex: cell.slotIndex + 1,
+                  tileLabel: displayLabel,
+                  isBlankSlot: cell.kind === 'gap',
+                  canModifyLayer,
+                  returnFocusTo,
+                  actions: {
+                    onSelectTile: () => {
+                      if (tileForSlot) {
+                        onSelectTiles?.([tileForSlot.id])
+                        onSelectTile(tileForSlot)
+                      }
+                    },
+                    onInsertGapAfter: () => onInsertGap?.(cell.slotIndex + 1),
+                    onRemoveBlankSlot: () => onRemoveGap?.(cell.slotIndex),
+                  },
+                }),
+              )
+            }
             if (cell.kind === 'gap') {
               const isGapDropTarget =
                 tileDragState !== null &&
                 tileDragState.hoverSlot === cell.slotIndex &&
                 tileDragState.startSlot !== cell.slotIndex
+              const longPressGap = bindTouchLongPress((x, y, target) =>
+                openSlotMenu({ clientX: x, clientY: y }, target, null, cell.slotIndex),
+              )
               return (
                 <button
                   key={`gap-${cell.slotIndex}`}
@@ -1016,7 +1069,25 @@ export function TilesetPanel({
                   data-drop-target={isGapDropTarget ? 'true' : undefined}
                   title={t('tileset.gapTitle')}
                   aria-label={t('tileset.gapRemoveAria', { slot: cell.slotIndex + 1 })}
-                  onClick={() => onRemoveGap?.(cell.slotIndex)}
+                  onContextMenu={(e) => {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    openSlotMenu({ clientX: e.clientX, clientY: e.clientY }, e.currentTarget, null, cell.slotIndex)
+                  }}
+                  onKeyDown={(e) => {
+                    if (!isContextMenuKeyEvent(e)) return
+                    e.preventDefault()
+                    e.stopPropagation()
+                    openSlotMenu(getKeyboardContextAnchor(e.currentTarget), e.currentTarget, null, cell.slotIndex)
+                  }}
+                  onPointerDown={longPressGap.onPointerDown}
+                  onPointerMove={longPressGap.onPointerMove}
+                  onPointerUp={longPressGap.onPointerUp}
+                  onPointerCancel={longPressGap.onPointerCancel}
+                  onClick={() => {
+                    if (consumeSuppressedClick()) return
+                    onRemoveGap?.(cell.slotIndex)
+                  }}
                 >
                   ×
                 </button>
@@ -1041,6 +1112,9 @@ export function TilesetPanel({
               tileDragState.hoverSlot === cell.slotIndex &&
               !isDraggingSource
             const displayIdx = formatDisplayIndex(tIdx, indicesStartAtZero)
+            const longPressTile = bindTouchLongPress((x, y, target) =>
+              openSlotMenu({ clientX: x, clientY: y }, target, tile, tIdx),
+            )
             return (
               <button
                 key={tile.id}
@@ -1066,8 +1140,26 @@ export function TilesetPanel({
                 }
                 draggable={false}
                 onDragStart={(e) => e.preventDefault()}
-                onPointerDown={(e) => handleTilePointerDown(e, cell.slotIndex, tile.id)}
+                onContextMenu={(e) => {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  openSlotMenu({ clientX: e.clientX, clientY: e.clientY }, e.currentTarget, tile, tIdx)
+                }}
+                onKeyDown={(e) => {
+                  if (!isContextMenuKeyEvent(e)) return
+                  e.preventDefault()
+                  e.stopPropagation()
+                  openSlotMenu(getKeyboardContextAnchor(e.currentTarget), e.currentTarget, tile, tIdx)
+                }}
+                onPointerDown={(e) => {
+                  longPressTile.onPointerDown(e)
+                  handleTilePointerDown(e, cell.slotIndex, tile.id)
+                }}
+                onPointerMove={longPressTile.onPointerMove}
+                onPointerUp={longPressTile.onPointerUp}
+                onPointerCancel={longPressTile.onPointerCancel}
                 onClick={(e) => {
+                  if (consumeSuppressedClick()) return
                   if (suppressTileClickRef.current) {
                     suppressTileClickRef.current = false
                     return
@@ -2364,6 +2456,7 @@ export function TilesetPanel({
             getStudioPortalTarget(),
           )
         : null}
+      <StudioContextMenu request={contextMenu} onClose={() => setContextMenu(null)} />
     </section>
   )
 }

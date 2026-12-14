@@ -10,6 +10,7 @@ import { CLIPBOARD_CATALOGS } from '../clipboardCatalogs'
 import { SELECTION_PANEL_CATALOGS } from '../selectionPanelCatalogs'
 import { LINK_CEL_CATALOGS } from '../linkCelCatalogs'
 import { VIDEO_EXPORT_CATALOGS } from '../videoExportCatalogs'
+import { CONTEXT_MENU_CATALOGS } from '../contextMenuCatalogs'
 
 const TH: Record<BaseMessageId, string> = {
   'settings.title': 'การตั้งค่า',
@@ -292,5 +293,6 @@ export const LOCALE_BUNDLE: Record<MessageId, string> = {
   ...SELECTION_PANEL_CATALOGS.th,
   ...LINK_CEL_CATALOGS.th,
   ...VIDEO_EXPORT_CATALOGS.th,
+  ...CONTEXT_MENU_CATALOGS.th,
   ...LOCALE_FALLBACK_OVERRIDES.th,
 }

@@ -14,7 +14,7 @@ import {
   type TilesetTileDefinition,
 } from '@pxlb/document'
 import { Icon } from '../../icons'
-import { useStudioText } from '../../localeContext'
+import { useStudioLocale, useStudioText } from '../../localeContext'
 import { downloadBlob } from '../../export'
 import { decodePngRgbaBytes } from '../../formats'
 import {
@@ -41,9 +41,12 @@ import {
   createTilesetFromClassic2D,
   deleteTileDefinitionInDocument,
   deleteTilesetAndUnusedSourceInDocument,
+  duplicateTileDefinitionInDocument,
+  duplicateTilesetInDocument,
   exportTilesetSheetAndMetadata,
   mergeTileDefinitionsInDocument,
   renameTilesetInDocument,
+  reorderTilesetDefinitionsInDocument,
   resliceTilesetInDocument,
   setTilesetSlicingModeInDocument,
   setTilesetTransparentColorInDocument,
@@ -62,6 +65,19 @@ import {
   useTilesetSourceViewport,
   type SourceCanvasInteractionMode,
 } from './TilesetSourcePreviewCanvas'
+import { StudioContextMenu } from '../../contextMenu/StudioContextMenu'
+import {
+  buildTilesetItemContextMenu,
+  buildTilesetSheetCanvasContextMenu,
+  buildTilesetTileContextMenu,
+} from '../../contextMenu/contextMenuProviders'
+import {
+  getKeyboardContextAnchor,
+  isContextMenuKeyEvent,
+  type ContextMenuAnchor,
+  type ContextMenuRequest,
+} from '../../contextMenu/contextMenuTypes'
+import { useContextMenuLongPress } from '../../contextMenu/useContextMenuLongPress'
 
 function hasPngSignature(bytes: Uint8Array): boolean {
   return (
@@ -173,6 +189,7 @@ export function TilesetSlicerDrawer({
   onClose,
 }: TilesetSlicerDrawerProps) {
   const t = useStudioText()
+  const locale = useStudioLocale()
   const [renameDraft, setRenameDraft] = useState('')
   const [sliceW, setSliceW] = useState(16)
   const [sliceH, setSliceH] = useState(16)
@@ -199,7 +216,10 @@ export function TilesetSlicerDrawer({
   const [subgridCols, setSubgridCols] = useState(2)
   const [subgridRows, setSubgridRows] = useState(2)
   const [activeSourceId, setActiveSourceId] = useState<Id | null>(null)
+  const [contextMenu, setContextMenu] = useState<ContextMenuRequest | null>(null)
   const addSourceInputRef = useRef<HTMLInputElement | null>(null)
+  const renameInputRef = useRef<HTMLInputElement | null>(null)
+  const { bindTouchLongPress, consumeSuppressedClick } = useContextMenuLongPress()
 
   const sourceBindings = useMemo(
     () => (resolvedTileset ? getTilesetSources(resolvedTileset) : []),
@@ -309,6 +329,10 @@ export function TilesetSlicerDrawer({
     fitTriggerKey: sourceAsset?.id ?? null,
     padding: 28,
   })
+
+  useEffect(() => {
+    if (!open) setContextMenu(null)
+  }, [open])
 
   if (!open) return null
 
@@ -680,12 +704,11 @@ export function TilesetSlicerDrawer({
     onNotify(t('tsw.toast.deletedSet', { name: ts.name }))
   }
 
-  const handleExportTileset = () => {
-    if (!resolvedTileset) return
-    const exported = exportTilesetSheetAndMetadata(documentModel, resolvedTileset.id, 1)
+  const exportTilesetByRef = (ts: TilesetAsset) => {
+    const exported = exportTilesetSheetAndMetadata(documentModel, ts.id, 1)
     if (!exported) return
     const slug =
-      resolvedTileset.name
+      ts.name
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-')
         .replace(/^-|-$/g, '') || 'tileset'
@@ -695,6 +718,148 @@ export function TilesetSlicerDrawer({
     )
     downloadBlob(new Blob([exported.jsonText], { type: 'application/json' }), `${slug}-tileset.json`)
     onNotify(t('tsw.toast.exported'))
+  }
+
+  const handleExportTileset = () => {
+    if (!resolvedTileset) return
+    exportTilesetByRef(resolvedTileset)
+  }
+
+  const openTilesetChipContextMenu = (
+    ts: TilesetAsset,
+    anchor: ContextMenuAnchor,
+    returnFocusTo: HTMLElement | null,
+  ) => {
+    setContextMenu(
+      buildTilesetItemContextMenu({
+        locale,
+        anchor,
+        tilesetName: ts.name,
+        returnFocusTo,
+        actions: {
+          onRename: () => {
+            onSelectTileset(ts.id)
+            setRenameDraft(ts.name)
+            requestAnimationFrame(() => {
+              renameInputRef.current?.focus()
+              renameInputRef.current?.select()
+            })
+          },
+          onDuplicate: () => {
+            const dup = duplicateTilesetInDocument(documentModel, ts.id, 'Copy')
+            if (!dup.duplicatedTileset) return
+            onCommitDocument(dup.document, `${t('ctx.tileset.duplicate')} ${ts.name}`)
+            onSelectTileset(dup.duplicatedTileset.id)
+          },
+          onExport: () => exportTilesetByRef(ts),
+          onDelete: () => handleDeleteTileset(ts),
+        },
+      }),
+    )
+  }
+
+  const openSourcePreviewContextMenu = (
+    anchor: ContextMenuAnchor,
+    hitTile: TilesetTileDefinition | null,
+    returnFocusTo: HTMLElement | null,
+  ) => {
+    if (hitTile && resolvedTileset) {
+      if (!selectedTileIds.includes(hitTile.id)) {
+        onSelectTileIds([hitTile.id])
+      }
+      const defs = resolvedTileset.definitions ?? []
+      const explicitIdx = defs.findIndex((d) => d.id === hitTile.id)
+      if (explicitIdx >= 0) {
+        setContextMenu(
+          buildTilesetTileContextMenu({
+            locale,
+            anchor,
+            tileName: hitTile.name,
+            canMoveUp: explicitIdx > 0,
+            canMoveDown: explicitIdx < defs.length - 1,
+            returnFocusTo,
+            actions: {
+              onDuplicate: () => {
+                const res = duplicateTileDefinitionInDocument(
+                  documentModel,
+                  resolvedTileset.id,
+                  hitTile.id,
+                )
+                onCommitDocument(res.document, t('tsw.history.dupTile'))
+                if (res.duplicatedTileId) onSelectTileIds([res.duplicatedTileId])
+              },
+              ...(decodedSource
+                ? {
+                    onTrimBounds: () => {
+                      const nextDoc = trimTileDefinitionsInDocument(
+                        documentModel,
+                        resolvedTileset.id,
+                        [hitTile.id],
+                        transparentKey,
+                        { colorTolerance, autoBgFromBorder },
+                      )
+                      onCommitDocument(nextDoc, t('tsw.history.trimObj'))
+                    },
+                  }
+                : {}),
+              onMoveUp: () => {
+                if (explicitIdx <= 0) return
+                onCommitDocument(
+                  reorderTilesetDefinitionsInDocument(
+                    documentModel,
+                    resolvedTileset.id,
+                    explicitIdx,
+                    explicitIdx - 1,
+                  ),
+                  t('tsw.history.reorderTile'),
+                )
+              },
+              onMoveDown: () => {
+                if (explicitIdx >= defs.length - 1) return
+                onCommitDocument(
+                  reorderTilesetDefinitionsInDocument(
+                    documentModel,
+                    resolvedTileset.id,
+                    explicitIdx,
+                    explicitIdx + 1,
+                  ),
+                  t('tsw.history.reorderTile'),
+                )
+              },
+              onDelete: () => {
+                const nextDoc = deleteTileDefinitionInDocument(
+                  documentModel,
+                  resolvedTileset.id,
+                  hitTile.id,
+                )
+                onCommitDocument(nextDoc, t('tsw.history.delObjs'))
+                const remaining = nextDoc.tilesets?.[resolvedTileset.id]?.definitions ?? []
+                onSelectTileIds(remaining[0] ? [remaining[0].id] : [])
+              },
+            },
+          }),
+        )
+        return
+      }
+    }
+
+    setContextMenu(
+      buildTilesetSheetCanvasContextMenu({
+        locale,
+        anchor,
+        slicingMode: slicerTab,
+        returnFocusTo,
+        actions: {
+          onResliceOrDetect: () => {
+            if (slicerTab === 'atlas') handleAutoDetectObjects(true)
+            else handleApplySlicing()
+          },
+          onZoomIn: () => sourceViewport.applyZoomAt(nextZoomStep(sourceViewport.zoom, 1)),
+          onZoomOut: () => sourceViewport.applyZoomAt(nextZoomStep(sourceViewport.zoom, -1)),
+          onFitView: sourceViewport.fitToViewport,
+        },
+      }),
+    )
   }
 
   const handleSelectTileFromSheet = (tileId: Id, shiftKey: boolean) => {
@@ -816,6 +981,7 @@ export function TilesetSlicerDrawer({
             {resolvedTileset ? (
               <div className="tile-ws-rename-row">
                 <input
+                  ref={renameInputRef}
                   type="text"
                   className="tile-ws-set-rename"
                   value={renameDraft}
@@ -1001,23 +1167,68 @@ export function TilesetSlicerDrawer({
             onMagicPickAtPoint={handleMagicPickAtPoint}
             onPickColorAtPoint={handlePickColorAtPoint}
             onDeleteSelectedTiles={handleDeleteSelected}
+            onCanvasContextMenu={(e, hitTile) =>
+              openSourcePreviewContextMenu(
+                { clientX: e.clientX, clientY: e.clientY },
+                hitTile,
+                e.currentTarget,
+              )
+            }
+            onCanvasContextKey={(e, hitTile) =>
+              openSourcePreviewContextMenu(
+                getKeyboardContextAnchor(e.currentTarget),
+                hitTile,
+                e.currentTarget,
+              )
+            }
           />
         </div>
 
         <div className="tile-ws-slicer-form-col">
           {tilesets.length > 0 ? (
             <div className="tile-ws-set-chips" data-testid="ts-ws-set-list">
-              {tilesets.map((ts, idx) => (
-                <button
-                  key={ts.id}
-                  type="button"
-                  className={`mini-button ${resolvedTileset?.id === ts.id ? 'active' : ''}`}
-                  data-testid={`ts-ws-set-item-${idx}`}
-                  onClick={() => onSelectTileset(ts.id)}
-                >
-                  {ts.name} ({ts.definitions?.length ?? 0})
-                </button>
-              ))}
+              {tilesets.map((ts, idx) => {
+                const longPressSet = bindTouchLongPress((x, y, target) =>
+                  openTilesetChipContextMenu(ts, { clientX: x, clientY: y }, target),
+                )
+                return (
+                  <button
+                    key={ts.id}
+                    type="button"
+                    className={`mini-button ${resolvedTileset?.id === ts.id ? 'active' : ''}`}
+                    data-testid={`ts-ws-set-item-${idx}`}
+                    onContextMenu={(e) => {
+                      e.preventDefault()
+                      e.stopPropagation()
+                      openTilesetChipContextMenu(
+                        ts,
+                        { clientX: e.clientX, clientY: e.clientY },
+                        e.currentTarget,
+                      )
+                    }}
+                    onKeyDown={(e) => {
+                      if (!isContextMenuKeyEvent(e)) return
+                      e.preventDefault()
+                      e.stopPropagation()
+                      openTilesetChipContextMenu(
+                        ts,
+                        getKeyboardContextAnchor(e.currentTarget),
+                        e.currentTarget,
+                      )
+                    }}
+                    onPointerDown={longPressSet.onPointerDown}
+                    onPointerMove={longPressSet.onPointerMove}
+                    onPointerUp={longPressSet.onPointerUp}
+                    onPointerCancel={longPressSet.onPointerCancel}
+                    onClick={() => {
+                      if (consumeSuppressedClick()) return
+                      onSelectTileset(ts.id)
+                    }}
+                  >
+                    {ts.name} ({ts.definitions?.length ?? 0})
+                  </button>
+                )
+              })}
             </div>
           ) : null}
 
@@ -1580,6 +1791,7 @@ export function TilesetSlicerDrawer({
           </div>
         </div>
       </div>
+      <StudioContextMenu request={contextMenu} onClose={() => setContextMenu(null)} />
     </section>
   )
 }

@@ -14,6 +14,8 @@ import {
   type LinkCelMessageId,
   VIDEO_EXPORT_EN,
   type VideoExportMessageId,
+  CONTEXT_MENU_EN,
+  type ContextMenuMessageId,
 } from './locales/enSubCatalogs'
 
 export type { ExtraMessageId }
@@ -607,6 +609,7 @@ export const ALL_EN = {
   ...SELECTION_PANEL_EN,
   ...LINK_CEL_EN,
   ...VIDEO_EXPORT_EN,
+  ...CONTEXT_MENU_EN,
 } as const
 
 export type MessageId =
@@ -622,6 +625,7 @@ export type MessageId =
   | SelectionPanelMessageId
   | LinkCelMessageId
   | VideoExportMessageId
+  | ContextMenuMessageId
 
 export const STUDIO_MESSAGE_IDS = Object.keys(ALL_EN) as readonly MessageId[]
 

@@ -33,18 +33,33 @@ import { setActiveStudioLocale, translate, translateActive, resolveStudioLocale,
 import { LocaleProvider } from './editor/localeContext'
 import {
   buildExportComposite,
+  clearSelectionInWorking,
+  colorToHex,
   countUniqueColorsInDocument,
   flattenVisibleLayerTree,
+  flipWorkingBuffer,
   getAllLayerIdsBottomToTop,
   invertEditorSelection,
+  isLayerEffectivelyLocked,
   isPointInEditorSelection,
   pixelInsideDocument,
   resolveCommunityPalettePreset,
+  rotateWorkingBuffer90,
+  sampleComposite,
   type SelectionCombineMode,
   type SelectionShapeType,
   type ShadingMode,
   type ToolId,
 } from './editor/model'
+import { StudioContextMenu } from './editor/contextMenu/StudioContextMenu'
+import { buildClassicCanvasContextMenu } from './editor/contextMenu/contextMenuProviders'
+import {
+  getKeyboardContextAnchor,
+  isContextMenuKeyEvent,
+  isEditableContextTarget,
+  type ContextMenuAnchor,
+  type ContextMenuRequest,
+} from './editor/contextMenu/contextMenuTypes'
 import { Icon, IconPackProvider } from './editor/icons'
 import { extractDroppedImageFiles } from './editor/imageDrop'
 import type { SettingsTab } from './editor/components/SettingsModal'
@@ -105,7 +120,7 @@ import { useSelectionClipboard } from './editor/controllers/useSelectionClipboar
 import { useSelectionNudge } from './editor/controllers/useSelectionNudge'
 import { usePaletteController } from './editor/controllers/usePaletteController'
 import { useExportImportController } from './editor/controllers/useExportImportController'
-import { useLayerController } from './editor/controllers/useLayerController'
+import { celHasNonEmptyPixels, useLayerController } from './editor/controllers/useLayerController'
 import { useTimelineController } from './editor/controllers/useTimelineController'
 import {
   canvasSizeWithinLimit,
@@ -2859,6 +2874,14 @@ export default function App() {
     }
   }
 
+  const [canvasContextMenu, setCanvasContextMenu] = useState<ContextMenuRequest | null>(null)
+
+  useEffect(() => {
+    if (route !== 'editor' || isTilesetOrTilemapView) {
+      setCanvasContextMenu(null)
+    }
+  }, [route, isTilesetOrTilemapView])
+
   if (isPublicLegalRoute(route)) {
     return (
       <LocaleProvider locale={uiLocale}>
@@ -3306,6 +3329,177 @@ export default function App() {
       performBucketFillAt(dropPt, dropPt, ws.activeColor)
       ws.selectColor(ws.activeColor)
     }
+  }
+
+  const openCanvasContextMenu = (
+    anchor: ContextMenuAnchor,
+    docPt: { readonly x: number; readonly y: number } | null,
+    returnFocusTo?: HTMLElement | null,
+    options?: { readonly forceInsideSelection?: boolean },
+  ) => {
+      const transformSession = ws.transformSession
+      const floatingPaste = ws.floatingPasteSession
+      const activeSel = ws.selection
+      const insideDoc = docPt !== null && pixelInsideDocument(surfaceDocument, docPt)
+      const px = insideDoc ? Math.floor(docPt.x) : null
+      const py = insideDoc ? Math.floor(docPt.y) : null
+      const sampledRgba =
+        px !== null && py !== null ? sampleComposite(surfaceDocument, px, py) : null
+      const sampledHex =
+        sampledRgba !== null && sampledRgba.a > 0 ? colorToHex(sampledRgba) : null
+      const insideSelection =
+        Boolean(options?.forceInsideSelection && activeSel !== null) ||
+        (activeSel !== null && docPt !== null && isPointInEditorSelection(activeSel, docPt))
+      const layerLocked = isLayerEffectivelyLocked(surfaceDocument, surfaceSnapshot.activeLayerId)
+      const activeCel = findActiveCel(surfaceSnapshot)
+      const hasActiveLayerPixels = activeCel !== null && celHasNonEmptyPixels(activeCel)
+
+      setCanvasContextMenu(
+        buildClassicCanvasContextMenu({
+          locale: uiLocale,
+          anchor,
+          pixelX: px,
+          pixelY: py,
+          sampledHex,
+          hasSelection: activeSel !== null,
+          insideSelection,
+          canPaste: clipboard !== null || hasPersistedClipboard,
+          layerLocked,
+          hasActiveLayerPixels,
+          showPixelGrid: profilePrefs.showPixelGrid,
+          canUndo: canUndo(history, activeHistoryContext),
+          canRedo: canRedo(history, activeHistoryContext),
+          transformSessionActive: transformSession !== null,
+          transformPerspectiveMode: transformSession?.perspectiveMode ?? false,
+          floatingPasteActive: floatingPaste !== null,
+          floatingPastePerspectiveMode: floatingPaste?.perspectiveMode ?? false,
+          returnFocusTo: returnFocusTo ?? ws.viewportRef.current,
+          actions: {
+            onSampleColor: () => {
+              if (sampledHex === null || sampledRgba === null) return
+              ws.selectColor(sampledHex)
+              if (surfaceDocument.colorMode === 'rgba8') {
+                ws.setActiveAlpha(sampledRgba.a)
+              }
+              ws.setStatus(translate(uiLocale, 'msg.sampledFromComposite', { hex: sampledHex }))
+            },
+            onCutSelection: handleCutSelection,
+            onCopySelection: handleCopySelection,
+            onPasteHere: () => void handlePasteSelection(),
+            onDuplicateSelection: () => void handleDuplicateSelection(),
+            onEnterTransform: enterTransformMode,
+            onFlipH: () => {
+              if (transformSession !== null) {
+                updateTransformSession((s) => ({ ...s, scaleX: -s.scaleX }))
+                return
+              }
+              if (floatingPaste !== null) {
+                updateFloatingPasteSession((s) => ({ ...s, scaleX: -s.scaleX }))
+                return
+              }
+              applyCelOperation(translate(uiLocale, 'ctxRail.extra.flipHCelLabel'), (w, doc) =>
+                flipWorkingBuffer(
+                  w,
+                  surfaceWidth,
+                  surfaceHeight,
+                  'horizontal',
+                  doc.palette,
+                  activeSel?.rect ?? null,
+                  activeSel?.mask ?? null,
+                ),
+              )
+            },
+            onFlipV: () => {
+              if (transformSession !== null) {
+                updateTransformSession((s) => ({ ...s, scaleY: -s.scaleY }))
+                return
+              }
+              if (floatingPaste !== null) {
+                updateFloatingPasteSession((s) => ({ ...s, scaleY: -s.scaleY }))
+                return
+              }
+              applyCelOperation(translate(uiLocale, 'ctxRail.extra.flipVCelLabel'), (w, doc) =>
+                flipWorkingBuffer(
+                  w,
+                  surfaceWidth,
+                  surfaceHeight,
+                  'vertical',
+                  doc.palette,
+                  activeSel?.rect ?? null,
+                  activeSel?.mask ?? null,
+                ),
+              )
+            },
+            onRotate90: () => {
+              if (transformSession !== null) {
+                updateTransformSession((s) => ({ ...s, rotationDeg: s.rotationDeg + 90 }))
+                return
+              }
+              if (floatingPaste !== null) {
+                updateFloatingPasteSession((s) => ({ ...s, rotationDeg: s.rotationDeg + 90 }))
+                return
+              }
+              applyCelOperation(translate(uiLocale, 'ctxRail.extra.rot90CelLabel'), (w, doc) =>
+                rotateWorkingBuffer90(
+                  w,
+                  surfaceWidth,
+                  surfaceHeight,
+                  doc.palette,
+                  activeSel?.rect ?? null,
+                  activeSel?.mask ?? null,
+                ),
+              )
+            },
+            onSelectAll: handleSelectAllLayerContent,
+            onInvertSelection: () => {
+              commitSelectionNudgeSession()
+              ws.setSelection((curr) => invertEditorSelection(curr, surfaceWidth, surfaceHeight))
+              ws.notify(translate(uiLocale, 'ctxRail.extra.selInvertedNotify'))
+            },
+            onDeselect: () => {
+              commitSelectionNudgeSession()
+              ws.setSelection(null)
+              ws.notify(translate(uiLocale, 'msg.selectionCleared'))
+            },
+            onClearSelectionOrLayer: () => {
+              if (activeSel !== null) {
+                handleClearSelection()
+              } else {
+                applyCelOperation(
+                  translate(uiLocale, 'ctxRail.extra.clearCelLabel'),
+                  (w, doc) => {
+                    clearSelectionInWorking(
+                      w,
+                      surfaceWidth,
+                      { x: 0, y: 0, width: surfaceWidth, height: surfaceHeight },
+                      doc.palette,
+                    )
+                  },
+                  { clearOffCanvas: true },
+                )
+              }
+            },
+            onTogglePixelGrid: () => {
+              const next = !profilePrefs.showPixelGrid
+              ws.setPrefs((curr) =>
+                patchWorkspaceProfileInPrefs(curr, ws.activeProfileId, { showPixelGrid: next }),
+              )
+              ws.notify(translate(uiLocale, next ? 'msg.pixelGridOn' : 'msg.pixelGridOff'))
+            },
+            onFitView: fitView,
+            onUndo: handleUndo,
+            onRedo: handleRedo,
+            onCommitTransform: commitTransformSession,
+            onCancelTransform: cancelTransformSession,
+            onToggleTransformPerspective: () =>
+              updateTransformSession((s) => ({ ...s, perspectiveMode: !s.perspectiveMode })),
+            onCommitPaste: () => void commitFloatingPasteSession(),
+            onCancelPaste: () => void cancelFloatingPasteSession(),
+            onTogglePastePerspective: () =>
+              updateFloatingPasteSession((s) => ({ ...s, perspectiveMode: !s.perspectiveMode })),
+          },
+        }),
+      )
   }
 
   return (
@@ -3802,6 +3996,46 @@ export default function App() {
           className={`viewport ${ws.canvasDropActive ? 'drop-target-active' : ''} ${selectionMoveHover ? 'selection-move-hover' : ''}`}
           data-testid="viewport"
           ref={ws.viewportRef}
+          tabIndex={0}
+          onContextMenu={(event) => {
+            if (isEditableContextTarget(event.target)) return
+            if (
+              event.target instanceof Element &&
+              event.target.closest(
+                '.transform-toolbar, .polyline-toolbar, .curve-toolbar, .perspective-edit-bar',
+              ) !== null
+            ) {
+              return
+            }
+            event.preventDefault()
+            event.stopPropagation()
+            const docPt = documentPoint(event)
+            openCanvasContextMenu(
+              { clientX: event.clientX, clientY: event.clientY },
+              docPt,
+              event.currentTarget,
+            )
+          }}
+          onKeyDown={(event) => {
+            if (!isContextMenuKeyEvent(event) || isEditableContextTarget(event.target)) return
+            event.preventDefault()
+            event.stopPropagation()
+            const anchorTarget =
+              (ws.transformSession !== null
+                ? event.currentTarget.querySelector<HTMLElement>('[data-testid="transform-move-area"]')
+                : ws.floatingPasteSession !== null
+                  ? event.currentTarget.querySelector<HTMLElement>('[data-testid="floating-paste-move-area"]')
+                  : ws.selection !== null
+                    ? event.currentTarget.querySelector<HTMLElement>('[data-testid="selection-marquee"]')
+                    : null) ??
+              (event.target instanceof HTMLElement ? event.target : event.currentTarget)
+            openCanvasContextMenu(
+              getKeyboardContextAnchor(anchorTarget),
+              null,
+              event.target instanceof HTMLElement ? event.target : event.currentTarget,
+              { forceInsideSelection: ws.selection !== null },
+            )
+          }}
           onPointerDown={(event) => {
             pointerInputTypeRef.current = event.pointerType || 'mouse'
             handlePointerDown(event)
@@ -3926,11 +4160,13 @@ export default function App() {
               volumetricOnionSkinOpacity={volumetricOnionSkin.opacity}
               showVolumetricAlignmentGuides={volumetricOnionSkin.showAlignmentGuides}
               onStartSymKnobDrag={(id, kind, e) => {
+                if (e.pointerType === 'mouse' && e.button !== 0) return
                 e.stopPropagation()
                 symKnobDragRef.current = { id, kind }
                 ws.viewportRef.current?.setPointerCapture(e.pointerId)
               }}
               onStartCurveHandleDrag={(handle, e) => {
+                if (e.pointerType === 'mouse' && e.button !== 0) return
                 e.preventDefault()
                 e.stopPropagation()
                 ws.curveHandleDragRef.current = handle
@@ -3946,6 +4182,7 @@ export default function App() {
               onCommitLinePolylineSession={commitLinePolylineSession}
               onCancelLinePolylineSession={cancelLinePolylineSession}
               onStartTransformDrag={(kind, e, tr) => {
+                if (e.pointerType === 'mouse' && e.button !== 0) return
                 e.stopPropagation()
                 const docPt = documentPoint(e)
                 ws.transformDragRef.current = {
@@ -3965,6 +4202,7 @@ export default function App() {
               onCancelTransformSession={cancelTransformSession}
               floatingPasteSession={ws.floatingPasteSession}
               onStartFloatingPasteDrag={(kind, e, fp) => {
+                if (e.pointerType === 'mouse' && e.button !== 0) return
                 e.stopPropagation()
                 const docPt = documentPoint(e)
                 ws.floatingPasteDragRef.current = {
@@ -4725,6 +4963,10 @@ export default function App() {
           />
         </Suspense>
       ) : null}
+      <StudioContextMenu
+        request={canvasContextMenu}
+        onClose={() => setCanvasContextMenu(null)}
+      />
       <OfflineIndicator />
     </div>
     </IconPackProvider>

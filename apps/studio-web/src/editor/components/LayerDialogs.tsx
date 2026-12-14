@@ -1,4 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type RefObject,
+} from 'react'
+import { createPortal } from 'react-dom'
 import type {
   Cel,
   Frame,
@@ -15,6 +23,11 @@ import type {
   TilemapLayerConfig,
 } from '@pxlb/document'
 import { formatDisplayIndex } from '../config/workspaceDefaults'
+import {
+  computeContextMenuPosition,
+  type ContextMenuAnchor,
+  type ContextMenuPlacement,
+} from '../contextMenu/contextMenuTypes'
 import { Icon } from '../icons'
 import type { MessageId } from '../locale'
 import { useStudioText } from '../localeContext'
@@ -29,6 +42,73 @@ import {
   LAYER_COLOR_TAGS,
   type LayerBlendMode,
 } from '../model'
+
+function useAnchoredPopoverPosition(
+  open: boolean,
+  popoverRef: RefObject<HTMLElement | null>,
+  anchor: ContextMenuAnchor | null | undefined,
+): ContextMenuPlacement | null {
+  const [placement, setPlacement] = useState<ContextMenuPlacement | null>(null)
+
+  useLayoutEffect(() => {
+    if (!open || !anchor || typeof window === 'undefined') {
+      setPlacement(null)
+      return
+    }
+    const update = () => {
+      const el = popoverRef.current
+      const w = el && el.offsetWidth > 0 ? el.offsetWidth : 230
+      const h = el && el.offsetHeight > 0 ? el.offsetHeight : 240
+      setPlacement(
+        computeContextMenuPosition(
+          anchor,
+          { width: w, height: h },
+          { width: window.innerWidth, height: window.innerHeight },
+        ),
+      )
+    }
+    update()
+    window.addEventListener('resize', update)
+    return () => window.removeEventListener('resize', update)
+  }, [open, anchor, popoverRef])
+
+  return anchor ? placement : null
+}
+
+function handlePopoverMenuKeyDown(
+  event: ReactKeyboardEvent<HTMLElement>,
+  popoverRef: RefObject<HTMLElement | null>,
+): void {
+  const target = event.target
+  if (
+    target instanceof HTMLInputElement ||
+    target instanceof HTMLTextAreaElement ||
+    target instanceof HTMLSelectElement
+  ) {
+    return
+  }
+  const el = popoverRef.current
+  if (!el) return
+  const items = Array.from(
+    el.querySelectorAll<HTMLButtonElement>('.layer-ctx-item:not(:disabled)'),
+  )
+  if (items.length === 0) return
+  const idx = items.findIndex((btn) => btn === document.activeElement)
+  if (event.key === 'ArrowDown') {
+    event.preventDefault()
+    items[(idx + 1) % items.length]?.focus({ preventScroll: true })
+  } else if (event.key === 'ArrowUp') {
+    event.preventDefault()
+    const prev = idx <= 0 ? items.length - 1 : idx - 1
+    items[prev]?.focus({ preventScroll: true })
+  } else if (event.key === 'Home') {
+    event.preventDefault()
+    items[0]?.focus({ preventScroll: true })
+  } else if (event.key === 'End') {
+    event.preventDefault()
+    items[items.length - 1]?.focus({ preventScroll: true })
+  }
+}
 
 interface NewLayerTypePopoverProps {
   readonly open: boolean
@@ -94,6 +174,7 @@ export function NewLayerTypePopover({
 
 interface LayerContextMenuPopoverProps {
   readonly open: boolean
+  readonly anchor?: ContextMenuAnchor | null | undefined
   readonly targetLayer: LayerNode | undefined
   readonly selectedCount: number
   readonly canMergeDown: boolean
@@ -106,6 +187,7 @@ interface LayerContextMenuPopoverProps {
   readonly canPaste: boolean
   readonly hasNonBaseSelection: boolean
   readonly onOpenProperties: () => void
+  readonly onRename?: () => void
   readonly onDuplicate: () => void
   readonly onMergeDown: () => void
   readonly onMergeSelected: () => void
@@ -124,6 +206,7 @@ interface LayerContextMenuPopoverProps {
 
 export function LayerContextMenuPopover({
   open,
+  anchor,
   targetLayer,
   selectedCount,
   canMergeDown,
@@ -136,6 +219,7 @@ export function LayerContextMenuPopover({
   canPaste,
   hasNonBaseSelection,
   onOpenProperties,
+  onRename,
   onDuplicate,
   onMergeDown,
   onMergeSelected,
@@ -153,23 +237,46 @@ export function LayerContextMenuPopover({
 }: LayerContextMenuPopoverProps) {
   const t = useStudioText()
   const popoverRef = useRef<HTMLDivElement | null>(null)
+  const isOpen = open && targetLayer !== undefined
   usePopoverDismiss({
-    open: open && targetLayer !== undefined,
+    open: isOpen,
     popoverRef,
     onClose,
     autoFocusContainer: true,
   })
-  if (!open || targetLayer === undefined) return null
+  const anchoredPlacement = useAnchoredPopoverPosition(isOpen, popoverRef, anchor)
+  if (!isOpen || targetLayer === undefined) return null
 
-  return (
+  const portalRoot =
+    anchor && typeof document !== 'undefined'
+      ? document.querySelector('.studio') ?? document.body
+      : null
+
+  const content = (
     <div
       ref={popoverRef}
       tabIndex={-1}
-      className="layer-context-popover bevel-panel"
+      className={`layer-context-popover bevel-panel ${anchor ? 'is-pointer-anchored' : ''}`}
       role="menu"
       aria-label={t('layer.menuAria')}
       data-testid="layer-context-menu"
+      style={
+        anchoredPlacement
+          ? {
+              left: `${anchoredPlacement.left}px`,
+              top: `${anchoredPlacement.top}px`,
+              maxHeight: `${anchoredPlacement.maxHeight}px`,
+            }
+          : anchor
+            ? { left: `${anchor.clientX}px`, top: `${anchor.clientY}px` }
+            : undefined
+      }
       onPointerDown={(e) => e.stopPropagation()}
+      onContextMenu={(e) => {
+        e.preventDefault()
+        e.stopPropagation()
+      }}
+      onKeyDown={(e) => handlePopoverMenuKeyDown(e, popoverRef)}
     >
       <header className="dock-head">
         <span>
@@ -198,6 +305,21 @@ export function LayerContextMenuPopover({
           >
             <Icon name="sliders" />
             <span>{t('layer.properties')}</span>
+          </button>
+        ) : null}
+
+        {selectedCount <= 1 && onRename !== undefined ? (
+          <button
+            type="button"
+            className="layer-ctx-item"
+            data-testid="ctx-layer-rename"
+            onClick={() => {
+              onRename()
+              onClose()
+            }}
+          >
+            <Icon name="edit" />
+            <span>{t('ctx.layer.rename')}</span>
           </button>
         ) : null}
 
@@ -393,6 +515,8 @@ export function LayerContextMenuPopover({
       </div>
     </div>
   )
+
+  return portalRoot ? createPortal(content, portalRoot) : content
 }
 
 interface LayerPropertiesModalProps {
@@ -1236,6 +1360,7 @@ const TAG_SWATCHES = ['#3e63dd', '#30a46c', '#f5a524', '#e5484d', '#8e4ec6', '#e
 
 interface FrameContextMenuPopoverProps {
   readonly open: boolean
+  readonly anchor?: ContextMenuAnchor | null | undefined
   readonly selectedFrames: readonly Frame[]
   readonly selectedMinIndex: number
   readonly selectedMaxIndex: number
@@ -1261,6 +1386,7 @@ interface FrameContextMenuPopoverProps {
 
 export function FrameContextMenuPopover({
   open,
+  anchor,
   selectedFrames,
   selectedMinIndex,
   selectedMaxIndex,
@@ -1286,13 +1412,15 @@ export function FrameContextMenuPopover({
   const [tagDirection, setTagDirection] = useState<TagDirection>('forward')
   const [tagLoopCount, setTagLoopCount] = useState(0)
   const scrubRef = useRef<{ startX: number; origMs: number; lastMs: number } | null>(null)
+  const isOpen = open && firstFrame !== undefined
 
   usePopoverDismiss({
-    open: open && firstFrame !== undefined,
+    open: isOpen,
     popoverRef,
     onClose,
     autoFocusContainer: true,
   })
+  const anchoredPlacement = useAnchoredPopoverPosition(isOpen, popoverRef, anchor)
 
   useEffect(() => {
     if (firstFrame !== undefined) {
@@ -1300,22 +1428,42 @@ export function FrameContextMenuPopover({
     }
   }, [firstFrame?.id, firstFrame?.durationMs])
 
-  if (!open || firstFrame === undefined) return null
+  if (!isOpen || firstFrame === undefined) return null
 
   const fps = Math.max(1, Math.min(60, Math.round(1000 / Math.max(20, durationDraft))))
   const frameIds = selectedFrames.map((f) => f.id)
   const fromDisplay = formatDisplayIndex(selectedMinIndex, indicesStartAtZero)
   const toDisplay = formatDisplayIndex(selectedMaxIndex, indicesStartAtZero)
+  const portalRoot =
+    anchor && typeof document !== 'undefined'
+      ? document.querySelector('.studio') ?? document.body
+      : null
 
-  return (
+  const content = (
     <div
       ref={popoverRef}
       tabIndex={-1}
-      className="frame-context-popover bevel-panel"
+      className={`frame-context-popover bevel-panel ${anchor ? 'is-pointer-anchored' : ''}`}
       role="menu"
       aria-label={t('frameMenu.aria')}
       data-testid="frame-context-menu"
+      style={
+        anchoredPlacement
+          ? {
+              left: `${anchoredPlacement.left}px`,
+              top: `${anchoredPlacement.top}px`,
+              maxHeight: `${anchoredPlacement.maxHeight}px`,
+            }
+          : anchor
+            ? { left: `${anchor.clientX}px`, top: `${anchor.clientY}px` }
+            : undefined
+      }
       onPointerDown={(e) => e.stopPropagation()}
+      onContextMenu={(e) => {
+        e.preventDefault()
+        e.stopPropagation()
+      }}
+      onKeyDown={(e) => handlePopoverMenuKeyDown(e, popoverRef)}
     >
       <header className="dock-head">
         <span>
@@ -1344,6 +1492,7 @@ export function FrameContextMenuPopover({
             className="ctx-drag-label"
             title={t('frameMenu.durationTitle')}
             onPointerDown={(e) => {
+              if (e.pointerType === 'mouse' && e.button !== 0) return
               e.stopPropagation()
               e.currentTarget.setPointerCapture(e.pointerId)
               scrubRef.current = { startX: e.clientX, origMs: durationDraft, lastMs: durationDraft }
@@ -1554,10 +1703,13 @@ export function FrameContextMenuPopover({
       </div>
     </div>
   )
+
+  return portalRoot ? createPortal(content, portalRoot) : content
 }
 
 interface FrameTagPopoverProps {
   readonly tag: FrameTag | undefined
+  readonly anchor?: ContextMenuAnchor | null | undefined
   readonly frameCount: number
   readonly indicesStartAtZero?: boolean
   readonly onUpdateTag: (
@@ -1577,6 +1729,7 @@ interface FrameTagPopoverProps {
 
 export function FrameTagPopover({
   tag,
+  anchor,
   frameCount,
   indicesStartAtZero = false,
   onUpdateTag,
@@ -1594,13 +1747,15 @@ export function FrameTagPopover({
   const [endNum, setEndNum] = useState((tag?.end ?? 0) + indexOffset)
   const [direction, setDirection] = useState<TagDirection>(tag?.direction ?? 'forward')
   const [loopCount, setLoopCount] = useState(tag?.loopCount ?? 0)
+  const isOpen = tag !== undefined
 
   usePopoverDismiss({
-    open: tag !== undefined,
+    open: isOpen,
     popoverRef,
     onClose,
     autoFocusContainer: true,
   })
+  const anchoredPlacement = useAnchoredPopoverPosition(isOpen, popoverRef, anchor)
 
   useEffect(() => {
     if (tag !== undefined) {
@@ -1622,17 +1777,37 @@ export function FrameTagPopover({
     indexOffset,
   ])
 
-  if (tag === undefined) return null
+  if (!isOpen || tag === undefined) return null
 
-  return (
+  const portalRoot =
+    anchor && typeof document !== 'undefined'
+      ? document.querySelector('.studio') ?? document.body
+      : null
+
+  const content = (
     <div
       ref={popoverRef}
       tabIndex={-1}
-      className="tag-props-popover bevel-panel"
+      className={`tag-props-popover bevel-panel ${anchor ? 'is-pointer-anchored' : ''}`}
       role="dialog"
       aria-label={t('tagPopover.aria')}
       data-testid="frame-tag-popover"
+      style={
+        anchoredPlacement
+          ? {
+              left: `${anchoredPlacement.left}px`,
+              top: `${anchoredPlacement.top}px`,
+              maxHeight: `${anchoredPlacement.maxHeight}px`,
+            }
+          : anchor
+            ? { left: `${anchor.clientX}px`, top: `${anchor.clientY}px` }
+            : undefined
+      }
       onPointerDown={(e) => e.stopPropagation()}
+      onContextMenu={(e) => {
+        e.preventDefault()
+        e.stopPropagation()
+      }}
     >
       <header className="dock-head">
         <span>{t('tagPopover.title')}</span>
@@ -1747,10 +1922,13 @@ export function FrameTagPopover({
       </div>
     </div>
   )
+
+  return portalRoot ? createPortal(content, portalRoot) : content
 }
 
 interface CelContextMenuPopoverProps {
   readonly open: boolean
+  readonly anchor?: ContextMenuAnchor | null | undefined
   readonly primaryCel: Cel | undefined
   readonly selectedCount: number
   readonly canShiftLeft: boolean
@@ -1773,6 +1951,7 @@ interface CelContextMenuPopoverProps {
 
 export function CelContextMenuPopover({
   open,
+  anchor,
   primaryCel,
   selectedCount,
   canShiftLeft,
@@ -1798,13 +1977,15 @@ export function CelContextMenuPopover({
   const [zDraft, setZDraft] = useState(primaryCel?.zIndexOverride !== null && primaryCel?.zIndexOverride !== undefined ? String(primaryCel.zIndexOverride) : '')
   const [zError, setZError] = useState<string | null>(null)
   const [dataDraft, setDataDraft] = useState(primaryCel?.customData ?? '')
+  const isOpen = open && primaryCel !== undefined
 
   usePopoverDismiss({
-    open: open && primaryCel !== undefined,
+    open: isOpen,
     popoverRef,
     onClose,
     autoFocusContainer: true,
   })
+  const anchoredPlacement = useAnchoredPopoverPosition(isOpen, popoverRef, anchor)
 
   useEffect(() => {
     setZDraft(
@@ -1815,17 +1996,38 @@ export function CelContextMenuPopover({
     setDataDraft(primaryCel?.customData ?? '')
   }, [primaryCel?.id, primaryCel?.zIndexOverride, primaryCel?.customData])
 
-  if (!open || primaryCel === undefined) return null
+  if (!isOpen || primaryCel === undefined) return null
 
-  return (
+  const portalRoot =
+    anchor && typeof document !== 'undefined'
+      ? document.querySelector('.studio') ?? document.body
+      : null
+
+  const content = (
     <div
       ref={popoverRef}
       tabIndex={-1}
-      className="cel-context-popover bevel-panel"
+      className={`cel-context-popover bevel-panel ${anchor ? 'is-pointer-anchored' : ''}`}
       role="menu"
       aria-label={t('celMenu.aria')}
       data-testid="cel-context-menu"
+      style={
+        anchoredPlacement
+          ? {
+              left: `${anchoredPlacement.left}px`,
+              top: `${anchoredPlacement.top}px`,
+              maxHeight: `${anchoredPlacement.maxHeight}px`,
+            }
+          : anchor
+            ? { left: `${anchor.clientX}px`, top: `${anchor.clientY}px` }
+            : undefined
+      }
       onPointerDown={(e) => e.stopPropagation()}
+      onContextMenu={(e) => {
+        e.preventDefault()
+        e.stopPropagation()
+      }}
+      onKeyDown={(e) => handlePopoverMenuKeyDown(e, popoverRef)}
     >
       <header className="dock-head">
         <span>
@@ -2084,4 +2286,6 @@ export function CelContextMenuPopover({
       </div>
     </div>
   )
+
+  return portalRoot ? createPortal(content, portalRoot) : content
 }

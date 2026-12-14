@@ -1,4 +1,4 @@
-import type { PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import type {
   Id,
   ProjectDocument,
@@ -11,12 +11,21 @@ import type {
   TilesetTileDefinition,
 } from '@pxlb/document'
 import { Icon } from '../../icons'
-import { useStudioText } from '../../localeContext'
+import { useStudioLocale, useStudioText } from '../../localeContext'
 import { nextZoomStep } from '../../canvas/canvasZoom'
 import type { DecodedSourceRgba } from '../../tilemap/tileBitmapCache'
 import { CanvasZoomBar } from './CanvasZoomBar'
 import { TileThumbCanvas } from './TileThumbCanvas'
 import { TilesetSourcePreviewCanvas, type SourcePreviewViewportState } from './TilesetSourcePreviewCanvas'
+import { StudioContextMenu } from '../../contextMenu/StudioContextMenu'
+import { buildTilePaletteTileContextMenu } from '../../contextMenu/contextMenuProviders'
+import {
+  getKeyboardContextAnchor,
+  isContextMenuKeyEvent,
+  type ContextMenuAnchor,
+  type ContextMenuRequest,
+} from '../../contextMenu/contextMenuTypes'
+import { useContextMenuLongPress } from '../../contextMenu/useContextMenuLongPress'
 
 export interface TilePalettePanelProps {
   readonly isMobileWorkspace: boolean
@@ -132,7 +141,56 @@ export function TilePalettePanel({
   onResizerPointerDown,
 }: TilePalettePanelProps) {
   const t = useStudioText()
+  const locale = useStudioLocale()
   const activeAlternatives = activeTileDef?.alternatives ?? []
+  const [contextMenu, setContextMenu] = useState<ContextMenuRequest | null>(null)
+  const { bindTouchLongPress, consumeSuppressedClick } = useContextMenuLongPress()
+  const hasTransformApplied =
+    brushFlipX || brushFlipY || brushRotation !== 0 || brushTranspose
+
+  useEffect(() => {
+    if (!resolvedTileset) setContextMenu(null)
+  }, [resolvedTileset])
+
+  const openTileContextMenu = (
+    def: TilesetTileDefinition,
+    anchor: ContextMenuAnchor,
+    returnFocusTo: HTMLElement | null,
+    source: 'palette' | 'sheet' = 'palette',
+  ) => {
+    setContextMenu(
+      buildTilePaletteTileContextMenu({
+        locale,
+        anchor,
+        tileName: def.name,
+        hasTransformApplied,
+        returnFocusTo,
+        actions: {
+          onSelectTile: () => onSelectTileFromPalette(def.id, false, source),
+          onEditProperties: () => {
+            onSelectTileFromPalette(def.id, false, source)
+            if (!tilePropsOpen) onToggleTilePropsPopover()
+          },
+          onFlipH: () => {
+            onSelectTileFromPalette(def.id, false, source)
+            onApplyBrushTransformOp('flip-h')
+          },
+          onFlipV: () => {
+            onSelectTileFromPalette(def.id, false, source)
+            onApplyBrushTransformOp('flip-v')
+          },
+          onRotateCw: () => {
+            onSelectTileFromPalette(def.id, false, source)
+            onApplyBrushTransformOp('rotate-cw')
+          },
+          onResetTransform: () => {
+            onSelectTileFromPalette(def.id, false, source)
+            onApplyBrushTransformOp('reset')
+          },
+        },
+      }),
+    )
+  }
 
   const renderEmptyPaletteCta = () => (
     <div className="tile-ws-empty-cta">
@@ -248,6 +306,9 @@ export function TilePalettePanel({
             def.cellSpan && (def.cellSpan.cols > 1 || def.cellSpan.rows > 1)
               ? ` · ${def.cellSpan.cols}×${def.cellSpan.rows}`
               : ''
+          const longPressTile = bindTouchLongPress((x, y, target) =>
+            openTileContextMenu(def, { clientX: x, clientY: y }, target, 'palette'),
+          )
           return (
             <button
               key={def.id}
@@ -258,7 +319,25 @@ export function TilePalettePanel({
               title={`${def.name} (${def.width}×${def.height}${spanLabel})`}
               aria-label={def.name}
               aria-pressed={active}
-              onClick={(e) => onSelectTileFromPalette(def.id, e.shiftKey, 'palette')}
+              onContextMenu={(e) => {
+                e.preventDefault()
+                e.stopPropagation()
+                openTileContextMenu(def, { clientX: e.clientX, clientY: e.clientY }, e.currentTarget, 'palette')
+              }}
+              onKeyDown={(e) => {
+                if (!isContextMenuKeyEvent(e)) return
+                e.preventDefault()
+                e.stopPropagation()
+                openTileContextMenu(def, getKeyboardContextAnchor(e.currentTarget), e.currentTarget, 'palette')
+              }}
+              onPointerDown={longPressTile.onPointerDown}
+              onPointerMove={longPressTile.onPointerMove}
+              onPointerUp={longPressTile.onPointerUp}
+              onPointerCancel={longPressTile.onPointerCancel}
+              onClick={(e) => {
+                if (consumeSuppressedClick()) return
+                onSelectTileFromPalette(def.id, e.shiftKey, 'palette')
+              }}
               onDoubleClick={() => onDoubleClickTile(def.id)}
             >
               <TileThumbCanvas
@@ -480,6 +559,24 @@ export function TilePalettePanel({
                       onSelectTileId={(tileId, shiftKey) =>
                         onSelectTileFromPalette(tileId, shiftKey, 'sheet')
                       }
+                      onCanvasContextMenu={(e, hitTile) => {
+                        if (!hitTile) return
+                        openTileContextMenu(
+                          hitTile,
+                          { clientX: e.clientX, clientY: e.clientY },
+                          e.currentTarget,
+                          'sheet',
+                        )
+                      }}
+                      onCanvasContextKey={(e, hitTile) => {
+                        if (!hitTile) return
+                        openTileContextMenu(
+                          hitTile,
+                          getKeyboardContextAnchor(e.currentTarget),
+                          e.currentTarget,
+                          'sheet',
+                        )
+                      }}
                     />
                   </div>
                 )}
@@ -487,6 +584,7 @@ export function TilePalettePanel({
             )}
           </div>
         ) : null}
+        <StudioContextMenu request={contextMenu} onClose={() => setContextMenu(null)} />
       </section>
     )
   }
@@ -840,6 +938,24 @@ export function TilePalettePanel({
                       onSelectTileId={(tileId, shiftKey) =>
                         onSelectTileFromPalette(tileId, shiftKey, 'sheet')
                       }
+                      onCanvasContextMenu={(e, hitTile) => {
+                        if (!hitTile) return
+                        openTileContextMenu(
+                          hitTile,
+                          { clientX: e.clientX, clientY: e.clientY },
+                          e.currentTarget,
+                          'sheet',
+                        )
+                      }}
+                      onCanvasContextKey={(e, hitTile) => {
+                        if (!hitTile) return
+                        openTileContextMenu(
+                          hitTile,
+                          getKeyboardContextAnchor(e.currentTarget),
+                          e.currentTarget,
+                          'sheet',
+                        )
+                      }}
                     />
                   ) : null}
                 </div>
@@ -863,6 +979,7 @@ export function TilePalettePanel({
           onPointerDown={onResizerPointerDown}
         />
       ) : null}
+      <StudioContextMenu request={contextMenu} onClose={() => setContextMenu(null)} />
     </>
   )
 }

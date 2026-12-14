@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import {
   GRID_TYPES,
   TILE_SIZE_PRESETS,
@@ -17,9 +17,19 @@ import {
 } from '@pxlb/document'
 import { switchGridType } from '../../grid/gridConfig'
 import { Icon } from '../../icons'
-import { useStudioText } from '../../localeContext'
+import { useStudioLocale, useStudioText } from '../../localeContext'
 import { NumericInput } from '../../input/NumericInput'
 import { InspectorSection, PropertySliderRow } from '../inspector/InspectorPrimitives'
+import { StudioContextMenu } from '../../contextMenu/StudioContextMenu'
+import { buildTilemapLayerContextMenu } from '../../contextMenu/contextMenuProviders'
+import {
+  getKeyboardContextAnchor,
+  isContextMenuKeyEvent,
+  isEditableContextTarget,
+  type ContextMenuAnchor,
+  type ContextMenuRequest,
+} from '../../contextMenu/contextMenuTypes'
+import { useContextMenuLongPress } from '../../contextMenu/useContextMenuLongPress'
 
 function countLayerCells(layer: TilemapLayer): number {
   let total = 0
@@ -85,13 +95,93 @@ export function TilemapLayersPanel({
   onClose,
 }: TilemapLayersPanelProps) {
   const t = useStudioText()
+  const locale = useStudioLocale()
   const [renamingLayerId, setRenamingLayerId] = useState<Id | null>(null)
   const [layerNameDraft, setLayerNameDraft] = useState('')
+  const [contextMenu, setContextMenu] = useState<ContextMenuRequest | null>(null)
+  const { bindTouchLongPress, consumeSuppressedClick } = useContextMenuLongPress()
 
   const layersTopToBottom = useMemo(
     () => [...baseTilemap.layers].reverse(),
     [baseTilemap.layers],
   )
+
+  const openLayerContextMenu = (
+    layer: TilemapLayer,
+    realIdx: number,
+    anchor: ContextMenuAnchor,
+    returnFocusTo: HTMLElement | null,
+  ) => {
+    setContextMenu(
+      buildTilemapLayerContextMenu({
+        locale,
+        anchor,
+        layerName: layer.name,
+        visible: layer.visible,
+        locked: layer.locked,
+        canMoveUp: realIdx < baseTilemap.layers.length - 1,
+        canMoveDown: realIdx > 0,
+        canDelete: baseTilemap.layers.length > 1,
+        returnFocusTo,
+        actions: {
+          onRename: () => {
+            setRenamingLayerId(layer.id)
+            setLayerNameDraft(layer.name)
+          },
+          onToggleVisible: () => {
+            const docReady = withMaterializedTilemap(documentModel)
+            onCommitDocument(
+              updateTilemapLayerInDocument(docReady, layer.id, { visible: !layer.visible }),
+              t('tmw.history.visLayer'),
+            )
+          },
+          onToggleLocked: () => {
+            const docReady = withMaterializedTilemap(documentModel)
+            onCommitDocument(
+              updateTilemapLayerInDocument(docReady, layer.id, { locked: !layer.locked }),
+              t('tmw.history.lockLayer'),
+            )
+          },
+          onDuplicate: () => {
+            const docReady = withMaterializedTilemap(documentModel)
+            const duped = duplicateTilemapLayerInDocument(docReady, layer.id)
+            onCommitDocument(duped.document, t('tmw.history.dupLayer'))
+          },
+          onMoveUp: () => {
+            if (realIdx >= baseTilemap.layers.length - 1) return
+            const docReady = withMaterializedTilemap(documentModel)
+            onCommitDocument(
+              reorderTilemapLayerInDocument(docReady, layer.id, realIdx + 1),
+              t('tmw.history.moveLayerUp'),
+            )
+          },
+          onMoveDown: () => {
+            if (realIdx <= 0) return
+            const docReady = withMaterializedTilemap(documentModel)
+            onCommitDocument(
+              reorderTilemapLayerInDocument(docReady, layer.id, realIdx - 1),
+              t('tmw.history.moveLayerDown'),
+            )
+          },
+          onAddLayer: () => {
+            const docReady = withMaterializedTilemap(documentModel)
+            const added = addTilemapLayerInDocument(docReady, {
+              insertAfterLayerId: layer.id,
+            })
+            onCommitDocument(added.document, t('tmw.history.addLayer'))
+          },
+          onDelete: () => {
+            if (baseTilemap.layers.length <= 1) return
+            const docReady = withMaterializedTilemap(documentModel)
+            onCommitDocument(
+              removeTilemapLayerInDocument(docReady, layer.id),
+              t('tmw.history.delLayer'),
+            )
+          },
+        },
+      }),
+    )
+  }
 
   return (
     <>
@@ -165,11 +255,49 @@ export function TilemapLayersPanel({
             const isActive = layer.id === baseTilemap.activeLayerId
             const realIdx = baseTilemap.layers.findIndex((l) => l.id === layer.id)
             const cellCount = countLayerCells(layer)
+            const longPressLayer = bindTouchLongPress((x, y, target) =>
+              openLayerContextMenu(layer, realIdx, { clientX: x, clientY: y }, target),
+            )
             return (
               <div
                 key={layer.id}
+                tabIndex={0}
                 className={`tile-ws-layer-row ${isActive ? 'active' : ''}`}
                 data-testid={`tm-ws-layer-row-${layer.id}`}
+                onContextMenu={(e: ReactMouseEvent<HTMLDivElement>) => {
+                  if (isEditableContextTarget(e.target)) return
+                  e.preventDefault()
+                  e.stopPropagation()
+                  openLayerContextMenu(
+                    layer,
+                    realIdx,
+                    { clientX: e.clientX, clientY: e.clientY },
+                    e.currentTarget,
+                  )
+                }}
+                onKeyDown={(e) => {
+                  if (isEditableContextTarget(e.target) || !isContextMenuKeyEvent(e)) return
+                  e.preventDefault()
+                  e.stopPropagation()
+                  openLayerContextMenu(
+                    layer,
+                    realIdx,
+                    getKeyboardContextAnchor(e.currentTarget),
+                    e.currentTarget,
+                  )
+                }}
+                onPointerDown={(e) => {
+                  if (
+                    e.target instanceof Element &&
+                    e.target.closest('input, select, textarea, [role="slider"]') !== null
+                  ) {
+                    return
+                  }
+                  longPressLayer.onPointerDown(e)
+                }}
+                onPointerMove={longPressLayer.onPointerMove}
+                onPointerUp={longPressLayer.onPointerUp}
+                onPointerCancel={longPressLayer.onPointerCancel}
               >
                 <div className="tile-ws-layer-main">
                   <button
@@ -243,6 +371,7 @@ export function TilemapLayersPanel({
                       type="button"
                       className="tile-ws-layer-select"
                       onClick={() => {
+                        if (consumeSuppressedClick()) return
                         if (documentModel.tilemap) {
                           onCommitDocument(
                             setActiveTilemapLayerInDocument(documentModel, layer.id),
@@ -505,6 +634,8 @@ export function TilemapLayersPanel({
           </button>
         </div>
       </div>
+
+      <StudioContextMenu request={contextMenu} onClose={() => setContextMenu(null)} />
     </>
   )
 }

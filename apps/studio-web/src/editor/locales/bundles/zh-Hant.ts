@@ -10,6 +10,7 @@ import { CLIPBOARD_CATALOGS } from '../clipboardCatalogs'
 import { SELECTION_PANEL_CATALOGS } from '../selectionPanelCatalogs'
 import { LINK_CEL_CATALOGS } from '../linkCelCatalogs'
 import { VIDEO_EXPORT_CATALOGS } from '../videoExportCatalogs'
+import { CONTEXT_MENU_CATALOGS } from '../contextMenuCatalogs'
 
 const ZH_HANT: Record<BaseMessageId, string> = {
   'settings.title': '設定',
@@ -292,5 +293,6 @@ export const LOCALE_BUNDLE: Record<MessageId, string> = {
   ...SELECTION_PANEL_CATALOGS['zh-Hant'],
   ...LINK_CEL_CATALOGS['zh-Hant'],
   ...VIDEO_EXPORT_CATALOGS['zh-Hant'],
+  ...CONTEXT_MENU_CATALOGS['zh-Hant'],
   ...LOCALE_FALLBACK_OVERRIDES['zh-Hant'],
 }

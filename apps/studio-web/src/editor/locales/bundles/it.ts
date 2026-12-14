@@ -10,6 +10,7 @@ import { CLIPBOARD_CATALOGS } from '../clipboardCatalogs'
 import { SELECTION_PANEL_CATALOGS } from '../selectionPanelCatalogs'
 import { LINK_CEL_CATALOGS } from '../linkCelCatalogs'
 import { VIDEO_EXPORT_CATALOGS } from '../videoExportCatalogs'
+import { CONTEXT_MENU_CATALOGS } from '../contextMenuCatalogs'
 
 const IT: Record<BaseMessageId, string> = {
   'settings.title': 'Impostazioni',
@@ -292,5 +293,6 @@ export const LOCALE_BUNDLE: Record<MessageId, string> = {
   ...SELECTION_PANEL_CATALOGS.it,
   ...LINK_CEL_CATALOGS.it,
   ...VIDEO_EXPORT_CATALOGS.it,
+  ...CONTEXT_MENU_CATALOGS.it,
   ...LOCALE_FALLBACK_OVERRIDES.it,
 }

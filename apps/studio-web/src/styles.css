@@ -18,6 +18,7 @@
 @import './styles/02-layout/resizers-and-modes.css';
 @import './styles/04-editor/layers-tree.css';
 @import './styles/03-components/modals-and-dialogs.css';
+@import './styles/03-components/context-menu.css';
 @import './styles/03-components/extended-dialogs.css';
 @import './styles/02-layout/responsive-touch.css';
 @import './styles/03-components/ia-popovers-and-themes.css';

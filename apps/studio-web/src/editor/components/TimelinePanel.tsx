@@ -1,4 +1,13 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
+} from 'react'
 import { createPortal } from 'react-dom'
 import {
   findCel,
@@ -14,6 +23,13 @@ import {
 } from '@pxlb/document'
 import { formatDisplayIndex } from '../config/workspaceDefaults'
 import { clampBottomDockWidth, clampTimelineDockHeight } from '../config/bottomDockLayout'
+import {
+  getKeyboardContextAnchor,
+  isContextMenuKeyEvent,
+  isEditableContextTarget,
+  type ContextMenuAnchor,
+} from '../contextMenu/contextMenuTypes'
+import { useContextMenuLongPress } from '../contextMenu/useContextMenuLongPress'
 import { Icon } from '../icons'
 import type { MessageId } from '../locale'
 import { useStudioText } from '../localeContext'
@@ -403,6 +419,7 @@ export function TimelinePanel({
   const [selectedIds, setSelectedIds] = useState<Set<Id>>(() => new Set([activeLayerId]))
   const [newTypeMenuOpen, setNewTypeMenuOpen] = useState(false)
   const [contextMenuOpen, setContextMenuOpen] = useState(false)
+  const [layerContextAnchor, setLayerContextAnchor] = useState<ContextMenuAnchor | null>(null)
   const [propertiesLayerId, setPropertiesLayerId] = useState<Id | null>(null)
   const [confirmDeleteIds, setConfirmDeleteIds] = useState<Id[] | null>(null)
 
@@ -411,12 +428,16 @@ export function TimelinePanel({
     () => new Set([documentModel.activeFrameId]),
   )
   const [frameContextMenuOpen, setFrameContextMenuOpen] = useState(false)
+  const [frameContextAnchor, setFrameContextAnchor] = useState<ContextMenuAnchor | null>(null)
   const [editingTagId, setEditingTagId] = useState<Id | null>(null)
+  const [tagContextAnchor, setTagContextAnchor] = useState<ContextMenuAnchor | null>(null)
 
   const [selectedCels, setSelectedCels] = useState<CelCoord[]>([
     { layerId: activeLayerId, frameId: documentModel.activeFrameId },
   ])
   const [celContextMenuOpen, setCelContextMenuOpen] = useState(false)
+  const [celContextAnchor, setCelContextAnchor] = useState<ContextMenuAnchor | null>(null)
+  const { bindTouchLongPress, consumeSuppressedClick } = useContextMenuLongPress()
 
   const [draggingLayerIds, setDraggingLayerIds] = useState<Id[] | null>(null)
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null)
@@ -814,6 +835,7 @@ export function TimelinePanel({
   }
 
   function handleGripPointerDown(event: ReactPointerEvent<HTMLElement>, layerId: Id): void {
+    if (event.pointerType === 'mouse' && event.button !== 0) return
     event.stopPropagation()
     if (isBaseLayer(documentModel, layerId)) return
     const dragIds =
@@ -877,6 +899,7 @@ export function TimelinePanel({
     frameId: Id,
     frameIdx: number,
   ): void {
+    if (event.pointerType === 'mouse' && event.button !== 0) return
     event.stopPropagation()
     const dragIds =
       frameMultiSelect && selectedFrameIds.has(frameId)
@@ -995,6 +1018,7 @@ export function TimelinePanel({
     event: ReactPointerEvent<HTMLButtonElement>,
     coord: CelCoord,
   ): void {
+    if (event.pointerType === 'mouse' && event.button !== 0) return
     event.stopPropagation()
     const key = coordKey(coord)
     const dragCoords =
@@ -1047,6 +1071,68 @@ export function TimelinePanel({
     } else if (drop === 'cut') {
       onCutCels(st.dragCoords)
     }
+  }
+
+  function openLayerContextAt(layerId: Id, anchor: ContextMenuAnchor): void {
+    setFrameContextMenuOpen(false)
+    setCelContextMenuOpen(false)
+    setEditingTagId(null)
+    if (!(multiSelect && selectedIds.has(layerId))) {
+      setSelectedIds(new Set([layerId]))
+      if (layerId !== activeLayerId) {
+        onSelectLayer(layerId)
+      }
+    }
+    setLayerContextAnchor(anchor)
+    setContextMenuOpen(true)
+  }
+
+  function openFrameContextAt(frameId: Id, anchor: ContextMenuAnchor): void {
+    setContextMenuOpen(false)
+    setCelContextMenuOpen(false)
+    setEditingTagId(null)
+    if (!(frameMultiSelect && selectedFrameIds.has(frameId))) {
+      setSelectedFrameIds(new Set([frameId]))
+      if (frameId !== documentModel.activeFrameId) {
+        onSelectFrame(frameId)
+      }
+    }
+    setFrameContextAnchor(anchor)
+    setFrameContextMenuOpen(true)
+  }
+
+  function openCelContextAt(coord: CelCoord, anchor: ContextMenuAnchor): void {
+    setContextMenuOpen(false)
+    setFrameContextMenuOpen(false)
+    setEditingTagId(null)
+    const key = coordKey(coord)
+    if (!((multiSelect || frameMultiSelect) && selectedCelKeySet.has(key))) {
+      setSelectedCels([coord])
+      if (coord.layerId !== activeLayerId) onSelectLayer(coord.layerId)
+      if (coord.frameId !== documentModel.activeFrameId) onSelectFrame(coord.frameId)
+    }
+    setCelContextAnchor(anchor)
+    setCelContextMenuOpen(true)
+  }
+
+  function openTagContextAt(tagId: Id, anchor: ContextMenuAnchor): void {
+    setContextMenuOpen(false)
+    setFrameContextMenuOpen(false)
+    setCelContextMenuOpen(false)
+    if (activeTagId !== tagId) onSelectTag(tagId)
+    setTagContextAnchor(anchor)
+    setEditingTagId(tagId)
+  }
+
+  function handleItemContextMenuKey(
+    event: ReactKeyboardEvent<HTMLElement>,
+    onOpen: (anchor: ContextMenuAnchor) => void,
+  ): void {
+    if (isEditableContextTarget(event.target)) return
+    if (!isContextMenuKeyEvent(event)) return
+    event.preventDefault()
+    event.stopPropagation()
+    onOpen(getKeyboardContextAnchor(event.currentTarget))
   }
 
   const propertiesLayer =
@@ -1479,6 +1565,7 @@ export function TimelinePanel({
                 aria-label={t('timeline.scrub')}
                 style={{ cursor: 'ew-resize', touchAction: 'none' }}
                 onPointerDown={(e) => {
+                  if (e.pointerType === 'mouse' && e.button !== 0) return
                   e.stopPropagation()
                   e.currentTarget.setPointerCapture(e.pointerId)
                   scrubRef.current = {
@@ -1752,14 +1839,33 @@ export function TimelinePanel({
                     layer.kind === 'raster' || layer.kind === 'tilemap' || layer.kind === 'magic'
                   const activeFx = hasActiveLayerFx(layer)
 
+                  const longPressLayer = bindTouchLongPress((x, y) =>
+                    openLayerContextAt(layerId, { clientX: x, clientY: y }),
+                  )
+
                   return (
                     <div
                       key={layerId}
+                      tabIndex={0}
                       data-layer-id={layerId}
                       style={rowStyle}
                       className={`layer-row ${layerOnly ? 'layer-only-row' : ''} ${!layer.visible ? 'layer-hidden' : ''} ${active ? 'active' : ''} ${multiSelect && selected ? 'multi-selected' : ''} ${row.depth > 0 ? 'child-row' : ''} ${layer.colorTag != null ? 'has-color-tag' : ''} ${isBeingDragged ? 'dragging-row' : ''} ${dropClass}`}
                       data-testid={`layer-row-${visualIndex}`}
+                      onPointerDown={longPressLayer.onPointerDown}
+                      onPointerMove={longPressLayer.onPointerMove}
+                      onPointerUp={longPressLayer.onPointerUp}
+                      onPointerCancel={longPressLayer.onPointerCancel}
+                      onContextMenu={(e: ReactMouseEvent<HTMLDivElement>) => {
+                        if (isEditableContextTarget(e.target)) return
+                        e.preventDefault()
+                        e.stopPropagation()
+                        openLayerContextAt(layerId, { clientX: e.clientX, clientY: e.clientY })
+                      }}
+                      onKeyDown={(e) =>
+                        handleItemContextMenuKey(e, (anchor) => openLayerContextAt(layerId, anchor))
+                      }
                       onClick={() => {
+                        if (consumeSuppressedClick()) return
                         setFrameContextMenuOpen(false)
                         setCelContextMenuOpen(false)
                         if (multiSelect) {
@@ -1767,6 +1873,7 @@ export function TimelinePanel({
                             const next = new Set(prev)
                             if (next.has(layerId)) next.delete(layerId)
                             else next.add(layerId)
+                            setLayerContextAnchor(null)
                             setContextMenuOpen(next.size > 1)
                             return next
                           })
@@ -1774,6 +1881,7 @@ export function TimelinePanel({
                           return
                         }
                         if (active) {
+                          setLayerContextAnchor(null)
                           setContextMenuOpen((o) => !o)
                         } else {
                           setContextMenuOpen(false)
@@ -2076,16 +2184,37 @@ export function TimelinePanel({
                   <span>{t('timeline.layersCol')}</span>
                 </div>
                 <div className="frames-mini-layer-rows">
-                  {flattenedRows.map((row) => {
+                  {flattenedRows.map((row, visualIndex) => {
                     const layer = documentModel.layers[row.layerId]
                     if (layer === undefined) return null
                     const isActive = row.layerId === activeLayerId
+                    const longPressMini = bindTouchLongPress((x, y) =>
+                      openLayerContextAt(row.layerId, { clientX: x, clientY: y }),
+                    )
                     return (
                       <button
                         key={row.layerId}
                         type="button"
+                        data-testid={`mini-layer-row-${visualIndex}`}
                         className={`frames-mini-layer-row ${isActive ? 'active' : ''} ${!layer.visible ? 'layer-hidden' : ''}`}
-                        onClick={() => onSelectLayer(row.layerId)}
+                        onPointerDown={longPressMini.onPointerDown}
+                        onPointerMove={longPressMini.onPointerMove}
+                        onPointerUp={longPressMini.onPointerUp}
+                        onPointerCancel={longPressMini.onPointerCancel}
+                        onContextMenu={(e) => {
+                          e.preventDefault()
+                          e.stopPropagation()
+                          openLayerContextAt(row.layerId, { clientX: e.clientX, clientY: e.clientY })
+                        }}
+                        onKeyDown={(e) =>
+                          handleItemContextMenuKey(e, (anchor) =>
+                            openLayerContextAt(row.layerId, anchor),
+                          )
+                        }
+                        onClick={() => {
+                          if (consumeSuppressedClick()) return
+                          onSelectLayer(row.layerId)
+                        }}
                         title={layer.name}
                       >
                         <span className="frames-mini-layer-name">{layer.name}</span>
@@ -2127,6 +2256,9 @@ export function TimelinePanel({
                   {allFrameTags.map((tag) => {
                     const isActiveTag = activeTagId === tag.id
                     const spanCols = Math.max(1, tag.end - tag.start + 1)
+                    const longPressTag = bindTouchLongPress((x, y) =>
+                      openTagContextAt(tag.id, { clientX: x, clientY: y }),
+                    )
                     return (
                       <button
                         key={tag.id}
@@ -2143,8 +2275,22 @@ export function TimelinePanel({
                           from: formatDisplayIndex(tag.start, indicesStartAtZero),
                           to: formatDisplayIndex(tag.end, indicesStartAtZero),
                         })}
+                        onPointerDown={longPressTag.onPointerDown}
+                        onPointerMove={longPressTag.onPointerMove}
+                        onPointerUp={longPressTag.onPointerUp}
+                        onPointerCancel={longPressTag.onPointerCancel}
+                        onContextMenu={(e) => {
+                          e.preventDefault()
+                          e.stopPropagation()
+                          openTagContextAt(tag.id, { clientX: e.clientX, clientY: e.clientY })
+                        }}
+                        onKeyDown={(e) =>
+                          handleItemContextMenuKey(e, (anchor) => openTagContextAt(tag.id, anchor))
+                        }
                         onClick={() => {
+                          if (consumeSuppressedClick()) return
                           if (isActiveTag) {
+                            setTagContextAnchor(null)
                             setEditingTagId(tag.id)
                           } else {
                             onSelectTag(tag.id)
@@ -2164,17 +2310,43 @@ export function TimelinePanel({
                   const isMultiSelected = frameMultiSelect && selectedFrameIds.has(frame.id)
                   const isBeingDragged = draggingFrameIds?.includes(frame.id) ?? false
                   const isReorderTarget = frameReorderDropIdx === fIdx
+                  const longPressFrame = bindTouchLongPress((x, y) =>
+                    openFrameContextAt(frame.id, { clientX: x, clientY: y }),
+                  )
                   return (
                     <button
                       key={frame.id}
                       type="button"
                       data-testid={`frame-tab-${fIdx}`}
                       className={`frame-num-btn ${isActiveFrame ? 'active' : ''} ${isMultiSelected ? 'multi-selected' : ''} ${isBeingDragged ? 'dragging-row' : ''} ${isReorderTarget ? 'drop-reorder' : ''}`}
-                      onPointerDown={(e) => handleFrameTabPointerDown(e, frame.id, fIdx)}
-                      onPointerMove={handleFrameTabPointerMove}
-                      onPointerUp={handleFrameTabPointerUp}
-                      onPointerCancel={handleFrameTabPointerUp}
+                      onPointerDown={(e) => {
+                        longPressFrame.onPointerDown(e)
+                        handleFrameTabPointerDown(e, frame.id, fIdx)
+                      }}
+                      onPointerMove={(e) => {
+                        longPressFrame.onPointerMove(e)
+                        handleFrameTabPointerMove(e)
+                      }}
+                      onPointerUp={(e) => {
+                        longPressFrame.onPointerUp(e)
+                        handleFrameTabPointerUp(e)
+                      }}
+                      onPointerCancel={(e) => {
+                        longPressFrame.onPointerCancel(e)
+                        handleFrameTabPointerUp(e)
+                      }}
+                      onContextMenu={(e) => {
+                        e.preventDefault()
+                        e.stopPropagation()
+                        openFrameContextAt(frame.id, { clientX: e.clientX, clientY: e.clientY })
+                      }}
+                      onKeyDown={(e) =>
+                        handleItemContextMenuKey(e, (anchor) =>
+                          openFrameContextAt(frame.id, anchor),
+                        )
+                      }
                       onClick={() => {
+                        if (consumeSuppressedClick()) return
                         if (
                           frameDragRef.current?.didDrag ||
                           performance.now() - lastFrameDragEndedAtRef.current < 80
@@ -2191,6 +2363,7 @@ export function TimelinePanel({
                             } else {
                               next.add(frame.id)
                             }
+                            setFrameContextAnchor(null)
                             setFrameContextMenuOpen(next.size > 1)
                             return next
                           })
@@ -2198,6 +2371,7 @@ export function TimelinePanel({
                           return
                         }
                         if (isActiveFrame) {
+                          setFrameContextAnchor(null)
                           setFrameContextMenuOpen((o) => !o)
                         } else {
                           setFrameContextMenuOpen(false)
@@ -2221,6 +2395,9 @@ export function TimelinePanel({
                       const coord: CelCoord = { layerId: row.layerId, frameId: frame.id }
                       const isMultiCel =
                         (multiSelect || frameMultiSelect) && selectedCelKeySet.has(coordKey(coord))
+                      const longPressCel = bindTouchLongPress((x, y) =>
+                        openCelContextAt(coord, { clientX: x, clientY: y }),
+                      )
                       return (
                         <button
                           key={frame.id}
@@ -2231,11 +2408,32 @@ export function TimelinePanel({
                             layer: documentModel.layers[row.layerId]?.name ?? '',
                             frame: frame.name,
                           })}
-                          onPointerDown={(e) => handleCelPointerDown(e, coord)}
-                          onPointerMove={handleCelPointerMove}
-                          onPointerUp={handleCelPointerUp}
-                          onPointerCancel={handleCelPointerUp}
+                          onPointerDown={(e) => {
+                            longPressCel.onPointerDown(e)
+                            handleCelPointerDown(e, coord)
+                          }}
+                          onPointerMove={(e) => {
+                            longPressCel.onPointerMove(e)
+                            handleCelPointerMove(e)
+                          }}
+                          onPointerUp={(e) => {
+                            longPressCel.onPointerUp(e)
+                            handleCelPointerUp(e)
+                          }}
+                          onPointerCancel={(e) => {
+                            longPressCel.onPointerCancel(e)
+                            handleCelPointerUp(e)
+                          }}
+                          onContextMenu={(e) => {
+                            e.preventDefault()
+                            e.stopPropagation()
+                            openCelContextAt(coord, { clientX: e.clientX, clientY: e.clientY })
+                          }}
+                          onKeyDown={(e) =>
+                            handleItemContextMenuKey(e, (anchor) => openCelContextAt(coord, anchor))
+                          }
                           onClick={() => {
+                            if (consumeSuppressedClick()) return
                             if (celDragRef.current?.didDrag) return
                             setContextMenuOpen(false)
                             setFrameContextMenuOpen(false)
@@ -2248,6 +2446,7 @@ export function TimelinePanel({
                                     ? prev.filter((c) => coordKey(c) !== key)
                                     : prev
                                   : [...prev, coord]
+                                setCelContextAnchor(null)
                                 setCelContextMenuOpen(next.length > 1)
                                 return next
                               })
@@ -2256,6 +2455,7 @@ export function TimelinePanel({
                               return
                             }
                             if (isCurrent) {
+                              setCelContextAnchor(null)
                               setCelContextMenuOpen((o) => !o)
                             } else {
                               setCelContextMenuOpen(false)
@@ -2291,6 +2491,7 @@ export function TimelinePanel({
             <>
               <FrameContextMenuPopover
                 open={frameContextMenuOpen}
+                anchor={frameContextAnchor}
                 selectedFrames={effectiveSelectedFrames}
                 selectedMinIndex={selectedFrameMinIdx}
                 selectedMaxIndex={selectedFrameMaxIdx}
@@ -2304,11 +2505,15 @@ export function TimelinePanel({
                 onPaste={() => onPasteFrames(documentModel.activeFrameId)}
                 onDelete={() => onDeleteFrames(effectiveSelectedFrameIds)}
                 onCreateTag={onCreateFrameTag}
-                onClose={() => setFrameContextMenuOpen(false)}
+                onClose={() => {
+                  setFrameContextMenuOpen(false)
+                  setFrameContextAnchor(null)
+                }}
               />
 
               <FrameTagPopover
                 tag={editingTag}
+                anchor={tagContextAnchor}
                 frameCount={documentModel.frames.length}
                 indicesStartAtZero={indicesStartAtZero}
                 onUpdateTag={onUpdateFrameTag}
@@ -2316,11 +2521,15 @@ export function TimelinePanel({
                   onDeleteFrameTag(tagId)
                   if (activeTagId === tagId) onSelectTag(null)
                 }}
-                onClose={() => setEditingTagId(null)}
+                onClose={() => {
+                  setEditingTagId(null)
+                  setTagContextAnchor(null)
+                }}
               />
 
               <CelContextMenuPopover
                 open={celContextMenuOpen}
+                anchor={celContextAnchor}
                 primaryCel={primaryCelForMenu}
                 selectedCount={effectiveSelectedCels.length}
                 canShiftLeft={canShiftCelsLeft}
@@ -2338,7 +2547,10 @@ export function TimelinePanel({
                 onCutCels={() => onCutCels(effectiveSelectedCels)}
                 onPasteCels={() => onPasteCels(effectiveSelectedCels)}
                 onDeleteCels={() => onDeleteCels(effectiveSelectedCels)}
-                onClose={() => setCelContextMenuOpen(false)}
+                onClose={() => {
+                  setCelContextMenuOpen(false)
+                  setCelContextAnchor(null)
+                }}
               />
             </>
           ) : null}
@@ -2363,6 +2575,7 @@ export function TimelinePanel({
           />
           <LayerContextMenuPopover
             open={contextMenuOpen}
+            anchor={layerContextAnchor}
             targetLayer={activeLayer}
             selectedCount={effectiveSelectedIds.length}
             canMergeDown={canMergeDown}
@@ -2375,6 +2588,12 @@ export function TimelinePanel({
             canPaste={canPasteLayers}
             hasNonBaseSelection={hasNonBaseSelection}
             onOpenProperties={() => setPropertiesLayerId(activeLayerId)}
+            onRename={() => {
+              if (activeLayer) {
+                setEditingLayerId(activeLayer.id)
+                setNameDraft(activeLayer.name)
+              }
+            }}
             onDuplicate={() => onDuplicateLayers(effectiveSelectedIds)}
             onMergeDown={() => onMergeLayerDown(activeLayerId)}
             onMergeSelected={() => onMergeSelectedLayers(effectiveSelectedIds)}
@@ -2395,7 +2614,10 @@ export function TimelinePanel({
             onCut={() => onCutLayers(effectiveSelectedIds)}
             onPaste={onPasteLayers}
             onRequestDelete={() => requestDeleteIds(effectiveSelectedIds)}
-            onClose={() => setContextMenuOpen(false)}
+            onClose={() => {
+              setContextMenuOpen(false)
+              setLayerContextAnchor(null)
+            }}
           />
         </>
       ) : null}

@@ -10,6 +10,7 @@ import { CLIPBOARD_CATALOGS } from '../clipboardCatalogs'
 import { SELECTION_PANEL_CATALOGS } from '../selectionPanelCatalogs'
 import { LINK_CEL_CATALOGS } from '../linkCelCatalogs'
 import { VIDEO_EXPORT_CATALOGS } from '../videoExportCatalogs'
+import { CONTEXT_MENU_CATALOGS } from '../contextMenuCatalogs'
 
 const ID: Record<BaseMessageId, string> = {
   'settings.title': 'Pengaturan',
@@ -448,5 +449,6 @@ export const LOCALE_BUNDLE: Record<MessageId, string> = {
   ...SELECTION_PANEL_CATALOGS.id,
   ...LINK_CEL_CATALOGS.id,
   ...VIDEO_EXPORT_CATALOGS.id,
+  ...CONTEXT_MENU_CATALOGS.id,
   ...LOCALE_FALLBACK_OVERRIDES.id,
 }

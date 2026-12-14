@@ -1126,6 +1126,45 @@ export function renameTilesetInDocument(
   return setDocumentTileset(doc, { ...ts, name: trimmed })
 }
 
+export function duplicateTilesetInDocument(
+  doc: ProjectDocument,
+  tilesetId: Id,
+  copySuffix = 'Copy',
+): { readonly document: ProjectDocument; readonly duplicatedTileset: TilesetAsset | null } {
+  const ts = doc.tilesets?.[tilesetId]
+  if (!ts) return { document: doc, duplicatedTileset: null }
+  const id = makeTsId('ts')
+  const suffix = copySuffix.trim() || 'Copy'
+  const clonedDefs = (ts.definitions ?? []).map((def) => ({
+    ...def,
+    id: makeTsId('tile'),
+    ...(def.alternatives
+      ? {
+          alternatives: def.alternatives.map((alt) => ({
+            ...alt,
+            id: makeTsId('alt'),
+          })),
+        }
+      : {}),
+  }))
+  const duplicated: TilesetAsset = {
+    ...ts,
+    id,
+    name: `${ts.name} ${suffix}`.trim(),
+    tiles: ts.tiles.map((tile) => ({ ...tile })),
+    definitions: clonedDefs,
+  }
+  let next = setDocumentTileset(doc, duplicated)
+  if (next.tilemap) {
+    next = setDocumentTilemap(next, {
+      ...next.tilemap,
+      activeTilesetId: id,
+    })
+  }
+  return { document: next, duplicatedTileset: duplicated }
+}
+
+
 export function deleteTilesetAndUnusedSourceInDocument(
   doc: ProjectDocument,
   tilesetId: Id,

@@ -1141,6 +1141,8 @@ export function usePointerAndGestureController({
       }
     }
 
+    if (event.pointerType === 'mouse' && event.button !== 0 && event.button !== 1) return
+
     if (spaceRef.current || toolRef.current === 'pan' || event.button === 1) {
       panRef.current = { pointerId: event.pointerId, lastX: event.clientX, lastY: event.clientY }
       viewportRef.current?.classList.add('panning')
@@ -2862,6 +2864,7 @@ export function usePointerAndGestureController({
   }
 
   function onStartSelectionMoveHandleDrag(event: ReactPointerEvent<HTMLElement>): void {
+    if (event.pointerType === 'mouse' && event.button !== 0) return
     event.preventDefault()
     event.stopPropagation()
     const vp = viewportRef.current

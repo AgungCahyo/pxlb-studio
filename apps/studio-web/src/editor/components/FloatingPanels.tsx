@@ -2,10 +2,22 @@ import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as R
 import type { PaletteArrangement } from '@pxlb/document'
 import { Icon } from '../icons'
 import type { MessageId } from '../locale'
-import { useStudioText } from '../localeContext'
+import { useStudioLocale, useStudioText } from '../localeContext'
 import { StudioColorField } from './StudioColorField'
 import { StudioModal } from './StudioModal'
 import { usePopoverDismiss } from './usePopoverDismiss'
+import { StudioContextMenu } from '../contextMenu/StudioContextMenu'
+import {
+  buildPaletteSwatchContextMenu,
+  buildReferenceContextMenu,
+} from '../contextMenu/contextMenuProviders'
+import {
+  getKeyboardContextAnchor,
+  isContextMenuKeyEvent,
+  type ContextMenuAnchor,
+  type ContextMenuRequest,
+} from '../contextMenu/contextMenuTypes'
+import { useContextMenuLongPress } from '../contextMenu/useContextMenuLongPress'
 import { NumericInput } from '../input/NumericInput'
 import {
   DEFAULT_GESTURE_WIDTH,
@@ -249,6 +261,7 @@ export function PreviewWindow({
       <header
         className="dock-head draggable-head"
         onPointerDown={(event) => {
+          if (event.pointerType === 'mouse' && event.button !== 0) return
           if (event.target instanceof Element && event.target.closest('button, input, select, a') !== null) {
             return
           }
@@ -324,6 +337,7 @@ export function PreviewWindow({
             touchAction: 'none',
           }}
           onPointerDown={(event) => {
+            if (event.pointerType === 'mouse' && event.button !== 0) return
             if (!syncCenter && zoomScale > 1) {
               event.currentTarget.setPointerCapture(event.pointerId)
               previewPanDragRef.current = {
@@ -357,6 +371,7 @@ export function PreviewWindow({
             if (event.currentTarget.hasPointerCapture(event.pointerId)) {
               event.currentTarget.releasePointerCapture(event.pointerId)
             }
+            if (event.pointerType === 'mouse' && event.button !== 0) return
             if (st !== null && st.moved) return
             const bounds = event.currentTarget.getBoundingClientRect()
             const relX = (event.clientX - bounds.left) / Math.max(1, bounds.width)
@@ -412,6 +427,7 @@ export function PreviewWindow({
             setSize(176)
           }}
           onPointerDown={(e) => {
+            if (e.pointerType === 'mouse' && e.button !== 0) return
             e.stopPropagation()
             resizeRef.current = { startX: e.clientX, origSize: size }
             e.currentTarget.setPointerCapture(e.pointerId)
@@ -501,15 +517,55 @@ export function ReferenceBoard({
   onClose,
 }: ReferenceBoardProps) {
   const t = useStudioText()
+  const locale = useStudioLocale()
   const [editing, setEditing] = useState(false)
   const [panelWidth, setPanelWidth] = useState(236)
   const [dropActive, setDropActive] = useState(false)
+  const [contextMenu, setContextMenu] = useState<ContextMenuRequest | null>(null)
+  const { bindTouchLongPress, consumeSuppressedClick } = useContextMenuLongPress()
   const dragRef = useRef<{ id: string; startX: number; startY: number; origX: number; origY: number } | null>(null)
   const resizeRef = useRef<{ id: string; startX: number; origWidth: number } | null>(null)
   const managerResizeRef = useRef<{ startX: number; origWidth: number } | null>(null)
 
   const activeReference = references.find((img) => img.id === activeReferenceId) ?? references[0]
   const pinnedRefs = references.filter((img) => img.pinned)
+
+  useEffect(() => {
+    if (!open && pinnedRefs.length === 0) {
+      setContextMenu(null)
+    }
+  }, [open, pinnedRefs.length])
+
+  const openReferenceContextMenu = (
+    refImg: ReferenceImage,
+    anchor: ContextMenuAnchor,
+    returnFocusTo: HTMLElement | null,
+    sampleImgEl: HTMLImageElement | null,
+  ) => {
+    const sampledHex =
+      sampleImgEl !== null
+        ? sampleImageAtClientPoint(sampleImgEl, anchor.clientX, anchor.clientY)
+        : null
+    setContextMenu(
+      buildReferenceContextMenu({
+        locale,
+        anchor,
+        referenceName: refImg.name,
+        pinned: refImg.pinned,
+        sampling: refImg.sampling === 'nearest' ? 'pixelated' : 'smooth',
+        canSampleAtPoint: sampledHex !== null,
+        returnFocusTo,
+        actions: {
+          onSampleAtPoint: sampledHex !== null ? () => onSampleColor(sampledHex) : undefined,
+          onTogglePin: () => onTogglePin(refImg.id),
+          onToggleSampling: () =>
+            onSetSampling(refImg.id, refImg.sampling === 'nearest' ? 'bilinear' : 'nearest'),
+          onAddReference: onTriggerAdd,
+          onRemoveReference: () => onRemove(refImg.id),
+        },
+      }),
+    )
+  }
 
   return (
     <>
@@ -557,7 +613,38 @@ export function ReferenceBoard({
                 data-sampling={activeReference.sampling}
                 className={activeReference.sampling === 'nearest' ? 'reference-nearest' : undefined}
                 title={t('floating.extra.sampleColorHint')}
+                tabIndex={0}
+                {...bindTouchLongPress((clientX, clientY, target) =>
+                  openReferenceContextMenu(
+                    activeReference,
+                    { clientX, clientY },
+                    target,
+                    target as HTMLImageElement,
+                  ),
+                )}
+                onContextMenu={(e) => {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  openReferenceContextMenu(
+                    activeReference,
+                    { clientX: e.clientX, clientY: e.clientY },
+                    e.currentTarget,
+                    e.currentTarget,
+                  )
+                }}
+                onKeyDown={(e) => {
+                  if (!isContextMenuKeyEvent(e)) return
+                  e.preventDefault()
+                  e.stopPropagation()
+                  openReferenceContextMenu(
+                    activeReference,
+                    getKeyboardContextAnchor(e.currentTarget),
+                    e.currentTarget,
+                    null,
+                  )
+                }}
                 onClick={(e) => {
+                  if (consumeSuppressedClick()) return
                   const hex = sampleImageAtClientPoint(e.currentTarget, e.clientX, e.clientY)
                   if (hex !== null) onSampleColor(hex)
                 }}
@@ -569,7 +656,34 @@ export function ReferenceBoard({
                     type="button"
                     className={`reference-thumb ${image.id === activeReference.id ? 'active' : ''}`}
                     aria-label={t('floating.extra.showRefAria', { name: image.name })}
-                    onClick={() => onSelectActive(image.id)}
+                    {...bindTouchLongPress((clientX, clientY, target) =>
+                      openReferenceContextMenu(image, { clientX, clientY }, target, null),
+                    )}
+                    onContextMenu={(e) => {
+                      e.preventDefault()
+                      e.stopPropagation()
+                      openReferenceContextMenu(
+                        image,
+                        { clientX: e.clientX, clientY: e.clientY },
+                        e.currentTarget,
+                        null,
+                      )
+                    }}
+                    onKeyDown={(e) => {
+                      if (!isContextMenuKeyEvent(e)) return
+                      e.preventDefault()
+                      e.stopPropagation()
+                      openReferenceContextMenu(
+                        image,
+                        getKeyboardContextAnchor(e.currentTarget),
+                        e.currentTarget,
+                        null,
+                      )
+                    }}
+                    onClick={() => {
+                      if (consumeSuppressedClick()) return
+                      onSelectActive(image.id)
+                    }}
                   >
                     <img
                       src={image.url}
@@ -628,6 +742,7 @@ export function ReferenceBoard({
                 setPanelWidth(236)
               }}
               onPointerDown={(e) => {
+                if (e.pointerType === 'mouse' && e.button !== 0) return
                 e.stopPropagation()
                 managerResizeRef.current = { startX: e.clientX, origWidth: panelWidth }
                 e.currentTarget.setPointerCapture(e.pointerId)
@@ -680,6 +795,7 @@ export function ReferenceBoard({
           <header
             className="dock-head draggable-head"
             onPointerDown={(e) => {
+              if (e.pointerType === 'mouse' && e.button !== 0) return
               if (e.target instanceof Element && e.target.closest('button, input, select, a') !== null) {
                 return
               }
@@ -736,7 +852,38 @@ export function ReferenceBoard({
             data-sampling={refImg.sampling}
             className={refImg.sampling === 'nearest' ? 'reference-nearest' : undefined}
             title={t('floating.extra.sampleRefAria')}
+            tabIndex={0}
+            {...bindTouchLongPress((clientX, clientY, target) =>
+              openReferenceContextMenu(
+                refImg,
+                { clientX, clientY },
+                target,
+                target as HTMLImageElement,
+              ),
+            )}
+            onContextMenu={(e) => {
+              e.preventDefault()
+              e.stopPropagation()
+              openReferenceContextMenu(
+                refImg,
+                { clientX: e.clientX, clientY: e.clientY },
+                e.currentTarget,
+                e.currentTarget,
+              )
+            }}
+            onKeyDown={(e) => {
+              if (!isContextMenuKeyEvent(e)) return
+              e.preventDefault()
+              e.stopPropagation()
+              openReferenceContextMenu(
+                refImg,
+                getKeyboardContextAnchor(e.currentTarget),
+                e.currentTarget,
+                null,
+              )
+            }}
             onClick={(e) => {
+              if (consumeSuppressedClick()) return
               const hex = sampleImageAtClientPoint(e.currentTarget, e.clientX, e.clientY)
               if (hex !== null) onSampleColor(hex)
             }}
@@ -749,6 +896,7 @@ export function ReferenceBoard({
               onResizePinned(refImg.id, 220)
             }}
             onPointerDown={(e) => {
+              if (e.pointerType === 'mouse' && e.button !== 0) return
               e.stopPropagation()
               resizeRef.current = { id: refImg.id, startX: e.clientX, origWidth: refImg.width }
               e.currentTarget.setPointerCapture(e.pointerId)
@@ -777,6 +925,7 @@ export function ReferenceBoard({
           </span>
         </section>
       ))}
+      <StudioContextMenu request={contextMenu} onClose={() => setContextMenu(null)} />
     </>
   )
 }
@@ -872,6 +1021,7 @@ export function PalettePanel({
   onApplyPlacement,
 }: PalettePanelProps) {
   const t = useStudioText()
+  const locale = useStudioLocale()
   const [menuMode, setMenuMode] = useState<'none' | 'presets' | 'more'>('none')
   const [editMode, setEditMode] = useState(false)
   const [placementModalOpen, setPlacementModalOpen] = useState(false)
@@ -892,6 +1042,8 @@ export function PalettePanel({
   const [lospecLoading, setLospecLoading] = useState(false)
   const [lospecError, setLospecError] = useState<string | null>(null)
   const [reduceTarget, setReduceTarget] = useState(16)
+  const [contextMenu, setContextMenu] = useState<ContextMenuRequest | null>(null)
+  const { bindTouchLongPress, consumeSuppressedClick } = useContextMenuLongPress()
   const hexInputRef = useRef<HTMLInputElement | null>(null)
   const submenuRef = useRef<HTMLDivElement | null>(null)
   const widthResizeRef = useRef<{ startX: number; origWidth: number; lastWidth: number } | null>(null)
@@ -1054,6 +1206,42 @@ export function PalettePanel({
 
   const effectiveOpen = embedded ? true : open
 
+  useEffect(() => {
+    if (!effectiveOpen) {
+      setContextMenu(null)
+    }
+  }, [effectiveOpen])
+
+  const openSwatchContextMenu = (
+    slotColor: string,
+    swatchIndex: number,
+    anchor: ContextMenuAnchor,
+    returnFocusTo: HTMLElement | null,
+  ) => {
+    setContextMenu(
+      buildPaletteSwatchContextMenu({
+        locale,
+        anchor,
+        hex: slotColor,
+        swatchIndex,
+        canRemove: !paletteLocked && swatchIndex > 0 && colors.length > 1,
+        canAddActive:
+          !paletteLocked &&
+          colors.length < 256 &&
+          !colors.some((c) => c.toLowerCase() === activeColor.toLowerCase()),
+        returnFocusTo,
+        actions: {
+          onSelectColor: () => onSelectColor(slotColor),
+          onCopyHex: () => {
+            void navigator.clipboard?.writeText(slotColor.toUpperCase()).catch(() => {})
+          },
+          onAddActiveColor,
+          onRemoveSwatch: () => onRemoveColor(swatchIndex),
+        },
+      }),
+    )
+  }
+
   return (
     <div
       className={`palette-section ${embedded ? 'palette-embedded open' : 'dock-panel'} ${!embedded && effectiveOpen ? 'open' : ''} ${!embedded && isDockDragging ? 'dock-dragging' : ''} ${!embedded && dockDropEdge === 'before' ? 'dock-drop-before' : ''} ${!embedded && dockDropEdge === 'after' ? 'dock-drop-after' : ''}`}
@@ -1067,6 +1255,7 @@ export function PalettePanel({
           data-testid="palette-height-handle"
           title={t('bottomDock.dragResizePanelHeight')}
           onPointerDown={(e) => {
+            if (e.pointerType === 'mouse' && e.button !== 0) return
             e.stopPropagation()
             const rectH =
               e.currentTarget.closest('.dock-panel')?.getBoundingClientRect().height ?? 148
@@ -1609,12 +1798,37 @@ export function PalettePanel({
                     ? t('floating.extra.removeSwatchAria', { hex: slotColor.toUpperCase() })
                     : slotColor.toUpperCase()
                 }
+                {...bindTouchLongPress((clientX, clientY, target) =>
+                  openSwatchContextMenu(slotColor, swatchIndex, { clientX, clientY }, target),
+                )}
+                onContextMenu={(e) => {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  openSwatchContextMenu(
+                    slotColor,
+                    swatchIndex,
+                    { clientX: e.clientX, clientY: e.clientY },
+                    e.currentTarget,
+                  )
+                }}
+                onKeyDown={(e) => {
+                  if (!isContextMenuKeyEvent(e)) return
+                  e.preventDefault()
+                  e.stopPropagation()
+                  openSwatchContextMenu(
+                    slotColor,
+                    swatchIndex,
+                    getKeyboardContextAnchor(e.currentTarget),
+                    e.currentTarget,
+                  )
+                }}
                 onDragStart={(event) => {
                   event.dataTransfer.setData('text/plain', slotColor)
                   event.dataTransfer.effectAllowed = 'copy'
                   onDragSwatchStart(slotColor)
                 }}
                 onClick={() => {
+                  if (consumeSuppressedClick()) return
                   if (multiSwatchMode) {
                     setSelectedSwatchIndices((prev) =>
                       prev.includes(swatchIndex)
@@ -1654,6 +1868,7 @@ export function PalettePanel({
             onCommitResizeWidth?.(DEFAULT_PALETTE_WIDTH)
           }}
           onPointerDown={(e) => {
+            if (e.pointerType === 'mouse' && e.button !== 0) return
             e.stopPropagation()
             widthResizeRef.current = { startX: e.clientX, origWidth: width, lastWidth: width }
             e.currentTarget.setPointerCapture(e.pointerId)
@@ -1928,6 +2143,7 @@ export function PalettePanel({
             </div>
           </div>
       </StudioModal>
+      <StudioContextMenu request={contextMenu} onClose={() => setContextMenu(null)} />
     </div>
   )
 }
@@ -2035,6 +2251,7 @@ export function GesturePadPanel({
           data-testid="gesture-height-handle"
           title={t('bottomDock.dragResizePanelHeight')}
           onPointerDown={(e) => {
+            if (e.pointerType === 'mouse' && e.button !== 0) return
             e.stopPropagation()
             const rectH =
               e.currentTarget.closest('.dock-panel')?.getBoundingClientRect().height ?? 148
@@ -2139,6 +2356,7 @@ export function GesturePadPanel({
           <div
             className="gesture-surface"
             onPointerDown={(event) => {
+              if (event.pointerType === 'mouse' && event.button !== 0) return
               swipeOriginRef.current = { x: event.clientX, y: event.clientY }
               event.currentTarget.setPointerCapture(event.pointerId)
             }}
@@ -2164,6 +2382,7 @@ export function GesturePadPanel({
             onCommitResizeWidth?.(DEFAULT_GESTURE_WIDTH)
           }}
           onPointerDown={(e) => {
+            if (e.pointerType === 'mouse' && e.button !== 0) return
             e.stopPropagation()
             widthResizeRef.current = { startX: e.clientX, origWidth: width, lastWidth: width }
             e.currentTarget.setPointerCapture(e.pointerId)
@@ -2355,6 +2574,7 @@ export function SymmetryPanel({
             setPanelWidth(268)
           }}
           onPointerDown={(e) => {
+            if (e.pointerType === 'mouse' && e.button !== 0) return
             e.stopPropagation()
             symResizeRef.current = { startX: e.clientX, origWidth: panelWidth }
             e.currentTarget.setPointerCapture(e.pointerId)

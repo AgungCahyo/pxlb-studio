@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
   type MutableRefObject,
   type PointerEvent as ReactPointerEvent,
   type RefObject,
@@ -28,6 +29,7 @@ import {
   zoomContentTowardPointer,
 } from '../../canvas/canvasZoom'
 import { clampSlicingRule } from '../../tilemap/tilemapEngine'
+import { isContextMenuKeyEvent } from '../../contextMenu/contextMenuTypes'
 
 export type SourceCanvasInteractionMode =
   | 'select'
@@ -198,6 +200,14 @@ export interface TilesetSourcePreviewCanvasProps {
   readonly onMagicPickAtPoint?: (sourceX: number, sourceY: number) => void
   readonly onPickColorAtPoint?: (sourceX: number, sourceY: number) => void
   readonly onDeleteSelectedTiles?: () => void
+  readonly onCanvasContextMenu?: (
+    event: ReactMouseEvent<HTMLCanvasElement>,
+    hitTile: TilesetTileDefinition | null,
+  ) => void
+  readonly onCanvasContextKey?: (
+    event: ReactKeyboardEvent<HTMLDivElement>,
+    hitTile: TilesetTileDefinition | null,
+  ) => void
 }
 
 function fillHorizontalMaskRuns(
@@ -309,6 +319,8 @@ export function TilesetSourcePreviewCanvas({
   onMagicPickAtPoint,
   onPickColorAtPoint,
   onDeleteSelectedTiles,
+  onCanvasContextMenu,
+  onCanvasContextKey,
 }: TilesetSourcePreviewCanvasProps) {
   const { zoom, pan, viewportRef, setPan, pinchingRef, gestureStartHandlerRef } = viewport
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
@@ -1342,6 +1354,12 @@ export function TilesetSourcePreviewCanvas({
   }
 
   const handleViewportKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (active && onCanvasContextKey && isContextMenuKeyEvent(e)) {
+      e.preventDefault()
+      e.stopPropagation()
+      onCanvasContextKey(e, primarySelectedDef)
+      return
+    }
     if (!active || !decodedSource || interactionMode === 'select') return
     if (e.key === 'Escape') {
       if (draftCreateRect || draftEditRect || draftLassoPoints || dragRef.current) {
@@ -1444,6 +1462,13 @@ export function TilesetSourcePreviewCanvas({
             setHoverHandle(null)
             setHoverPixel(null)
             setIsPanning(false)
+          }}
+          onContextMenu={(e) => {
+            if (!onCanvasContextMenu) return
+            e.preventDefault()
+            e.stopPropagation()
+            const hitTile = hitTestTileAtClient(e.clientX, e.clientY)
+            onCanvasContextMenu(e, hitTile)
           }}
         />
       ) : (

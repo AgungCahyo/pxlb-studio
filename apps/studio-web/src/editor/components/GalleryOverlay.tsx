@@ -1,8 +1,29 @@
 import type { PixelColorMode } from '@pxlb/document'
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import {
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
+} from 'react'
 import { Icon } from '../icons'
 import { StudioModal } from './StudioModal'
 import { usePopoverDismiss } from './usePopoverDismiss'
+import { StudioContextMenu } from '../contextMenu/StudioContextMenu'
+import {
+  buildGalleryBackgroundContextMenu,
+  buildGalleryCardContextMenu,
+  buildGalleryFolderContextMenu,
+} from '../contextMenu/contextMenuProviders'
+import {
+  getKeyboardContextAnchor,
+  isContextMenuKeyEvent,
+  isEditableContextTarget,
+  type ContextMenuAnchor,
+  type ContextMenuRequest,
+} from '../contextMenu/contextMenuTypes'
+import { useContextMenuLongPress } from '../contextMenu/useContextMenuLongPress'
 import { extractDroppedImageFiles } from '../imageDrop'
 import { PALETTE_PRESETS } from '../model'
 import { CANVAS_MIN_EDGE, canvasLimitMessage, canvasSizeWithinLimit, currentMaxCanvasEdge } from '../canvasLimits'
@@ -184,6 +205,8 @@ export function GalleryOverlay({
   const [renamingFolderId, setRenamingFolderId] = useState<string | null>(null)
   const [renameFolderDraft, setRenameFolderDraft] = useState('')
   const [dragVisual, setDragVisual] = useState<GalleryDragVisualState | null>(null)
+  const [contextMenu, setContextMenu] = useState<ContextMenuRequest | null>(null)
+  const { bindTouchLongPress, consumeSuppressedClick } = useContextMenuLongPress()
 
   const openFileRef = useRef<HTMLInputElement | null>(null)
   const galleryWindowRef = useRef<HTMLDivElement | null>(null)
@@ -234,8 +257,13 @@ export function GalleryOverlay({
       setCreatingFolder(false)
       setRenamingFolderId(null)
       setRenamingId(null)
+      setContextMenu(null)
     }
   }, [open])
+
+  useEffect(() => {
+    setContextMenu(null)
+  }, [showTrash])
 
   useEffect(() => {
     return () => {
@@ -443,6 +471,94 @@ export function GalleryOverlay({
     }
   }
 
+  const openFolderContextMenu = (
+    folder: GalleryFolder,
+    anchor: ContextMenuAnchor,
+    returnFocusTo: HTMLElement | null,
+  ) => {
+    setContextMenu(
+      buildGalleryFolderContextMenu({
+        locale,
+        anchor,
+        folderName: folder.name,
+        returnFocusTo,
+        actions: {
+          onOpen: () => setActiveFolder(folder.id),
+          onRename: () => {
+            if (!onRenameFolder) return
+            setRenamingFolderId(folder.id)
+            setRenameFolderDraft(folder.name)
+          },
+          onDelete: () => {
+            onDeleteFolder?.(folder.id)
+          },
+        },
+      }),
+    )
+  }
+
+  const openCardContextMenu = (
+    entry: SavedProjectEntry,
+    anchor: ContextMenuAnchor,
+    returnFocusTo: HTMLElement | null,
+  ) => {
+    setContextMenu(
+      buildGalleryCardContextMenu({
+        locale,
+        anchor,
+        title: entry.title,
+        inTrash: showTrash,
+        returnFocusTo,
+        actions: {
+          onOpen: showTrash ? undefined : () => onOpenProject(entry),
+          onDuplicate:
+            !showTrash && onDuplicateProject ? () => onDuplicateProject(entry.id) : undefined,
+          onRename:
+            !showTrash && onRenameProject
+              ? () => {
+                  setRenamingId(entry.id)
+                  setRenameDraft(entry.title)
+                }
+              : undefined,
+          onInfo: () => setInfoProjectId(entry.id),
+          onRestore: showTrash && onRestoreTrash ? () => onRestoreTrash(entry.id) : undefined,
+          onTrashOrDelete: () => {
+            if (showTrash) {
+              onPermanentDeleteTrash?.(entry.id)
+            } else {
+              onDeleteProject(entry.id)
+            }
+          },
+        },
+      }),
+    )
+  }
+
+  const handleGalleryWindowContextMenu = (e: ReactMouseEvent<HTMLDivElement>) => {
+    if (isEditableContextTarget(e.target)) return
+    if (showTrash) return
+    if (
+      e.target instanceof Element &&
+      e.target.closest('.gallery-card, .gallery-folder-card, button, a, input, select, textarea') !==
+        null
+    ) {
+      return
+    }
+    e.preventDefault()
+    setContextMenu(
+      buildGalleryBackgroundContextMenu({
+        locale,
+        anchor: { clientX: e.clientX, clientY: e.clientY },
+        canCreateFolder: Boolean(onCreateFolder),
+        returnFocusTo: e.currentTarget,
+        actions: {
+          onNewArtwork: () => setCreating(true),
+          onNewFolder: () => setCreatingFolder(true),
+        },
+      }),
+    )
+  }
+
   const galleryWindow = (
       <div
         ref={galleryWindowRef}
@@ -450,6 +566,7 @@ export function GalleryOverlay({
         onDragOver={handleBackdropDragOver}
         onDragLeave={handleBackdropDragLeave}
         onDrop={handleBackdropDrop}
+        onContextMenu={handleGalleryWindowContextMenu}
       >
         <header className="gallery-header">
           <div className="gallery-title-row">
@@ -1054,6 +1171,12 @@ export function GalleryOverlay({
             const itemCount = countGalleryFolderItems(folders, entries, folder.id)
             const isDropHighlight = dragVisual?.hoverTargetKey === folder.id
             const isDraggingThis = dragVisual?.kind === 'folder' && dragVisual.id === folder.id
+            const folderLongPress = bindTouchLongPress((clientX, clientY, target) => {
+              dragCleanupRef.current?.()
+              dragSessionRef.current = null
+              setDragVisual(null)
+              openFolderContextMenu(folder, { clientX, clientY }, target)
+            })
             return (
               <article
                 key={folder.id}
@@ -1061,16 +1184,42 @@ export function GalleryOverlay({
                 data-testid={`gallery-folder-${folder.id}`}
                 data-folder-id={folder.id}
                 data-folder-drop-target={folder.id}
-                onPointerDown={(e) =>
+                onPointerDown={(e) => {
                   startGalleryItemDrag(e, 'folder', folder.id, folder.name, folder.parentId)
-                }
+                  if (!isEditableContextTarget(e.target)) {
+                    folderLongPress.onPointerDown(e)
+                  }
+                }}
+                onPointerMove={folderLongPress.onPointerMove}
+                onPointerUp={folderLongPress.onPointerUp}
+                onPointerCancel={folderLongPress.onPointerCancel}
+                onContextMenu={(e) => {
+                  if (isEditableContextTarget(e.target)) return
+                  e.preventDefault()
+                  e.stopPropagation()
+                  openFolderContextMenu(
+                    folder,
+                    { clientX: e.clientX, clientY: e.clientY },
+                    e.currentTarget,
+                  )
+                }}
+                onKeyDown={(e: ReactKeyboardEvent<HTMLElement>) => {
+                  if (isEditableContextTarget(e.target) || !isContextMenuKeyEvent(e)) return
+                  e.preventDefault()
+                  e.stopPropagation()
+                  openFolderContextMenu(
+                    folder,
+                    getKeyboardContextAnchor(e.currentTarget),
+                    e.currentTarget,
+                  )
+                }}
               >
                 <button
                   type="button"
                   className="gallery-folder-open-btn"
                   data-testid={`gallery-folder-open-${folder.id}`}
                   onClick={() => {
-                    if (suppressClickRef.current) return
+                    if (suppressClickRef.current || consumeSuppressedClick()) return
                     setActiveFolder(folder.id)
                   }}
                 >
@@ -1180,13 +1329,19 @@ export function GalleryOverlay({
               const isDraggingThis = dragVisual?.kind === 'project' && dragVisual.id === entry.id
               const entryFolderName =
                 trimmedSearch && entry.folderId ? folderNameById.get(entry.folderId) : undefined
+              const cardLongPress = bindTouchLongPress((clientX, clientY, target) => {
+                dragCleanupRef.current?.()
+                dragSessionRef.current = null
+                setDragVisual(null)
+                openCardContextMenu(entry, { clientX, clientY }, target)
+              })
               return (
                 <article
                   key={entry.id}
                   className={`gallery-card ${!showTrash && entry.id === activeDocumentId ? 'active' : ''} ${isDraggingThis ? 'dragging' : ''}`}
                   data-testid={`gallery-card-${entry.id}`}
                   data-project-id={entry.id}
-                  onPointerDown={(e) =>
+                  onPointerDown={(e) => {
                     startGalleryItemDrag(
                       e,
                       'project',
@@ -1194,13 +1349,39 @@ export function GalleryOverlay({
                       entry.title,
                       entry.folderId ?? null,
                     )
-                  }
+                    if (!isEditableContextTarget(e.target)) {
+                      cardLongPress.onPointerDown(e)
+                    }
+                  }}
+                  onPointerMove={cardLongPress.onPointerMove}
+                  onPointerUp={cardLongPress.onPointerUp}
+                  onPointerCancel={cardLongPress.onPointerCancel}
+                  onContextMenu={(e) => {
+                    if (isEditableContextTarget(e.target)) return
+                    e.preventDefault()
+                    e.stopPropagation()
+                    openCardContextMenu(
+                      entry,
+                      { clientX: e.clientX, clientY: e.clientY },
+                      e.currentTarget,
+                    )
+                  }}
+                  onKeyDown={(e: ReactKeyboardEvent<HTMLElement>) => {
+                    if (isEditableContextTarget(e.target) || !isContextMenuKeyEvent(e)) return
+                    e.preventDefault()
+                    e.stopPropagation()
+                    openCardContextMenu(
+                      entry,
+                      getKeyboardContextAnchor(e.currentTarget),
+                      e.currentTarget,
+                    )
+                  }}
                 >
                   <button
                     type="button"
                     className="gallery-thumb-btn"
                     onClick={() => {
-                      if (suppressClickRef.current) return
+                      if (suppressClickRef.current || consumeSuppressedClick()) return
                       if (!showTrash) onOpenProject(entry)
                     }}
                   >
@@ -1443,6 +1624,7 @@ export function GalleryOverlay({
             <span>{t('gallery.extra.movingBadge', { label: dragVisual.label })}</span>
           </div>
         ) : null}
+        <StudioContextMenu request={contextMenu} onClose={() => setContextMenu(null)} />
       </div>
   )
 

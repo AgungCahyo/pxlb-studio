@@ -6,6 +6,7 @@ import {
   useState,
   type ChangeEvent,
   type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react'
 import {
@@ -32,7 +33,7 @@ import {
 } from '@pxlb/document'
 import { canvasToGridCell } from '../../grid/gridGeometry'
 import { Icon } from '../../icons'
-import { useStudioText } from '../../localeContext'
+import { useStudioLocale, useStudioText } from '../../localeContext'
 import { downloadBlob } from '../../export'
 import { isEditableInputTag } from '../../hooks/useKeyboardShortcuts'
 import {
@@ -85,6 +86,15 @@ import { useTilesetSourceViewport } from './TilesetSourcePreviewCanvas'
 import { AutotileDrawer } from './AutotileDrawer'
 import { TilePalettePanel } from './TilePalettePanel'
 import { TilemapLayersPanel } from './TilemapLayersPanel'
+import { StudioContextMenu } from '../../contextMenu/StudioContextMenu'
+import { buildTilemapCanvasContextMenu } from '../../contextMenu/contextMenuProviders'
+import {
+  getKeyboardContextAnchor,
+  isContextMenuKeyEvent,
+  isEditableContextTarget,
+  type ContextMenuAnchor,
+  type ContextMenuRequest,
+} from '../../contextMenu/contextMenuTypes'
 
 export type TilemapToolId =
   | 'brush'
@@ -142,6 +152,8 @@ export function TilemapWorkspace({
   onNotify,
 }: TilemapWorkspaceProps) {
   const t = useStudioText()
+  const locale = useStudioLocale()
+  const [canvasContextMenu, setCanvasContextMenu] = useState<ContextMenuRequest | null>(null)
   const [liveDocOverride, setLiveDocOverride] = useState<ProjectDocument | null>(null)
   const displayDoc = liveDocOverride ?? documentModel
 
@@ -1263,6 +1275,7 @@ export function TilemapWorkspace({
   ])
 
   const handleResizerPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return
     if (isMobileWorkspace || paletteCollapsed) return
     e.preventDefault()
     const startX = e.clientX
@@ -1286,6 +1299,7 @@ export function TilemapWorkspace({
     const vp = viewportRef.current
     if (!vp) return
     touchPendingTapRef.current = null
+    if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 1) return
 
     if (e.button === 1 || activeTool === 'pan' || spaceDownRef.current) {
       e.preventDefault()
@@ -2176,6 +2190,125 @@ export function TilemapWorkspace({
     />
   )
 
+  useEffect(() => {
+    if (suspended || tilePropsOpen || autotileOpen || slicerOpen) {
+      setCanvasContextMenu(null)
+    }
+  }, [suspended, tilePropsOpen, autotileOpen, slicerOpen])
+
+  const openTilemapCanvasContextMenu = (
+    anchor: ContextMenuAnchor,
+    cellPt: { readonly col: number; readonly row: number } | null,
+    returnFocusTo: HTMLElement | null,
+  ) => {
+    const insideSelection = Boolean(
+      selection &&
+        cellPt &&
+        cellPt.col >= selection.col &&
+        cellPt.col < selection.col + selection.width &&
+        cellPt.row >= selection.row &&
+        cellPt.row < selection.row + selection.height,
+    )
+    const topCell = cellPt
+      ? findTopVisibleCellAt(baseTilemap, activeLayer.id, cellPt.col, cellPt.row)
+      : null
+
+    setCanvasContextMenu(
+      buildTilemapCanvasContextMenu({
+        locale,
+        anchor,
+        col: cellPt?.col ?? null,
+        row: cellPt?.row ?? null,
+        hasCellAtPointer: topCell !== null,
+        hasSelection: selection !== null,
+        insideSelection,
+        hasClipboard: clipboard !== null,
+        pasteArmed,
+        layerLocked: activeLayer.locked,
+        showGrid,
+        returnFocusTo,
+        actions: {
+          onPickTileHere: () => {
+            if (!topCell) return
+            setSelectedTilesetId(topCell.tilesetId)
+            setSelectedTileIds([topCell.tileId])
+            setBrushFlipX(topCell.flipX)
+            setBrushFlipY(topCell.flipY)
+            setBrushRotation(topCell.rotation)
+            setBrushTranspose(Boolean(topCell.transpose))
+            setBrushAlternativeId(topCell.alternativeId)
+            setActiveTool('brush')
+          },
+          onPasteHere: () => {
+            if (!cellPt) return
+            stampClipboardAt(cellPt.col, cellPt.row)
+          },
+          onCancelPaste: () => setPasteArmed(false),
+          onEraseCellHere: () => {
+            if (!cellPt || activeLayer.locked) return
+            const docReady = withMaterializedTilemap(documentModel)
+            const edited = applyTilemapCellEditsInDocument(docReady, activeLayer.id, [
+              { col: cellPt.col, row: cellPt.row, cell: null },
+            ])
+            const finalDoc = refreshTerrainNeighborsInDocument(
+              edited,
+              activeLayer.id,
+              [{ col: cellPt.col, row: cellPt.row }],
+              { connectMapEdges },
+            )
+            onCommitDocument(finalDoc, t('tmw.history.erase'))
+          },
+          onCopySelection: () => {
+            commitSelectionCopy()
+          },
+          onCutSelection: commitSelectionCut,
+          onDeleteSelection: () => commitSelectionDelete(t('tmw.history.delete')),
+          onFlipSelectionH: () => commitSelectionTransform('flip-h'),
+          onFlipSelectionV: () => commitSelectionTransform('flip-v'),
+          onRotateSelectionCw: () => commitSelectionTransform('rotate-cw'),
+          onDeselect: () => setSelection(null),
+          onSelectAll: () =>
+            setSelection({
+              col: 0,
+              row: 0,
+              width: baseTilemap.columns,
+              height: baseTilemap.rows,
+            }),
+          onToggleGrid: () => setShowGrid((v) => !v),
+          onFitView: fitMapToViewport,
+        },
+      }),
+    )
+  }
+
+  const handleViewportContextKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (isEditableContextTarget(e.target) || !isContextMenuKeyEvent(e)) return
+    e.preventDefault()
+    e.stopPropagation()
+    const vp = viewportRef.current
+    const cellPt = selection
+      ? {
+          col: Math.floor(selection.col + selection.width / 2),
+          row: Math.floor(selection.row + selection.height / 2),
+        }
+      : (hoverCell ?? { col: 0, row: 0 })
+    const anchor =
+      selection && vp
+        ? (() => {
+            const rect = vp.getBoundingClientRect()
+            return {
+              clientX: Math.round(
+                rect.left + pan.x + (selection.col + selection.width / 2) * baseTilemap.tileWidth * zoom,
+              ),
+              clientY: Math.round(
+                rect.top + pan.y + (selection.row + selection.height / 2) * baseTilemap.tileHeight * zoom,
+              ),
+            }
+          })()
+        : getKeyboardContextAnchor(vp)
+    openTilemapCanvasContextMenu(anchor, cellPt, vp)
+  }
+
   const shellStyle = !isMobileWorkspace
     ? ({
         '--tm-palette-w': `${paletteCollapsed ? 42 : paletteWidth}px`,
@@ -2411,7 +2544,9 @@ export function TilemapWorkspace({
 
           <div
             ref={viewportRef}
+            tabIndex={0}
             className={`tile-ws-sheet-viewport tool-${activeTool} ${pasteArmed ? 'paste-armed' : ''}`}
+            onKeyDown={handleViewportContextKeyDown}
           >
             <canvas
               ref={canvasRef}
@@ -2425,6 +2560,16 @@ export function TilemapWorkspace({
               onPointerUp={(e) => handlePointerUp(e, false)}
               onPointerCancel={(e) => handlePointerUp(e, true)}
               onPointerLeave={() => setHoverCell(null)}
+              onContextMenu={(e) => {
+                e.preventDefault()
+                e.stopPropagation()
+                const cellPt = clientPointToCell(e.clientX, e.clientY)
+                openTilemapCanvasContextMenu(
+                  { clientX: e.clientX, clientY: e.clientY },
+                  cellPt,
+                  viewportRef.current,
+                )
+              }}
             />
             {selection !== null || clipboard !== null || pasteArmed ? (
               <div className="tile-ws-sel-bar" data-testid="tm-ws-sel-bar">
@@ -2657,6 +2802,8 @@ export function TilemapWorkspace({
         onCreateEmptyTileset={handleCreateEmptyTileset}
         onClose={() => setSlicerOpen(false)}
       />
+
+      <StudioContextMenu request={canvasContextMenu} onClose={() => setCanvasContextMenu(null)} />
     </section>
   )
 }
