@@ -173,8 +173,8 @@ export function ellipsePoints(from: Point, to: Point, filled: boolean): Point[] 
   const rh = y1 - y0 + 1
   const centerX = x0 + rw / 2
   const centerY = y0 + rh / 2
-  const rx = rw === 3 ? 1.25 : Math.max(0.5, rw / 2)
-  const ry = rh === 3 ? 1.25 : Math.max(0.5, rh / 2)
+  const rx = Math.max(0.5, rw / 2)
+  const ry = Math.max(0.5, rh / 2)
 
   const inside = new Uint8Array(rw * rh)
   const points: Point[] = []
@@ -1142,7 +1142,6 @@ export function cropDocumentToSelection(
   const nextDoc = resizeDocument(document, {
     width: cropW,
     height: cropH,
-    anchor: 'top-left',
     offsetX: -x0,
     offsetY: -y0,
     rescale: false,

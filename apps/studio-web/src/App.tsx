@@ -215,6 +215,7 @@ const SELECTION_TYPE_MESSAGE_IDS: Record<SelectionShapeType, MessageId> = {
   lasso: 'selectionBar.type.lasso',
   polygon: 'selectionBar.type.polygon',
   wand: 'selectionBar.type.wand',
+  'color-range': 'selectionBar.type.wand',
 }
 
 const SELECTION_MODE_MESSAGE_IDS: Record<SelectionCombineMode, MessageId> = {
@@ -4210,6 +4211,8 @@ export default function App() {
                   startDoc: docPt,
                   startDestX: fp.destX,
                   startDestY: fp.destY,
+                  startDx: fp.dx,
+                  startDy: fp.dy,
                   startScaleX: fp.scaleX,
                   startScaleY: fp.scaleY,
                   startRot: fp.rotationDeg,

@@ -63,6 +63,7 @@ const SELECTION_TYPE_NOTE_KEYS: Record<SelectionShapeType, MessageId> = {
   lasso: 'selectionBar.type.lasso',
   polygon: 'selectionBar.type.polygon',
   wand: 'selectionBar.type.wand',
+  'color-range': 'selectionBar.type.wand',
 }
 
 export function SelectionOptionsPanel({

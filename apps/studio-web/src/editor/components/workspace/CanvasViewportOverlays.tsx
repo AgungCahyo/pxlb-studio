@@ -77,7 +77,6 @@ function TransformPivotControl({
   readonly testIdPrefix: 'transform' | 'floating-paste'
   readonly onChange: (nextPivot: TransformPivot) => void
 }) {
-  const t = useStudioText()
   return (
     <div className="transform-pivot-wrap">
       <button
@@ -85,16 +84,16 @@ function TransformPivotControl({
         className={`mini-toggle ${pivot === 'auto' ? 'active' : ''}`}
         data-testid={`${testIdPrefix}-pivot-auto`}
         aria-pressed={pivot === 'auto'}
-        title={t('viewport.pivotAutoTitle')}
+        title="Automatic transform pivot (center)"
         onClick={() => onChange('auto')}
       >
-        {t('viewport.pivotAuto')}
+        Auto
       </button>
       <div
         className="transform-pivot-grid"
         role="group"
         data-testid={`${testIdPrefix}-pivot-grid`}
-        aria-label={t('viewport.pivotGridAria')}
+        aria-label="Transform pivot grid (9 points)"
       >
         {PIVOT_GRID_KEYS.map((pos) => (
           <button
@@ -103,7 +102,7 @@ function TransformPivotControl({
             className={`transform-pivot-dot ${pivot === pos ? 'active' : ''}`}
             data-testid={`${testIdPrefix}-pivot-${pos}`}
             aria-pressed={pivot === pos}
-            aria-label={t('viewport.pivotPointAria', { pos: pos.toUpperCase() })}
+            aria-label={`Pivot ${pos.toUpperCase()}`}
             title={pos.toUpperCase()}
             onClick={() => onChange(pivot === pos ? 'auto' : pos)}
           />

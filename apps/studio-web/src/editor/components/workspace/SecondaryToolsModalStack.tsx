@@ -38,6 +38,7 @@ import type { CommitDocumentOptions } from '../../state/useEditorHistory'
 import {
   applySelectionMoveToMaterializedCel,
   bakeDocumentEffectInDocument,
+  flipEditorSelectionMask,
   flipWorkingBuffer,
   isBaseLayer,
   isLayerEffectivelyLocked,
