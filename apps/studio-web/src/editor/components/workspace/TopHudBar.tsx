@@ -92,6 +92,9 @@ export interface TopHudBarProps {
     op: (working: WorkingPixelBuffer, doc: ProjectDocument) => void,
     options?: { readonly clearOffCanvas?: boolean },
   ) => void
+  readonly onFlipH?: (() => void) | undefined
+  readonly onFlipV?: (() => void) | undefined
+  readonly onRotate90?: (() => void) | undefined
   readonly children?: ReactNode
 }
 
@@ -150,6 +153,9 @@ export function TopHudBar({
   onApplyOutline,
   onColorReplace,
   onApplyCelOperation,
+  onFlipH,
+  onFlipV,
+  onRotate90,
   children,
 }: TopHudBarProps) {
   const swatchGesture = useRef<{ id: number; x: number; y: number; moved: boolean } | null>(null)
@@ -762,7 +768,11 @@ export function TopHudBar({
                 </button>
                 <button
                   type="button"
-                  onClick={() =>
+                  onClick={() => {
+                    if (onFlipH) {
+                      onFlipH()
+                      return
+                    }
                     onApplyCelOperation(t('hud.extra.flipCelH'), (w, doc) =>
                       flipWorkingBuffer(
                         w,
@@ -774,14 +784,18 @@ export function TopHudBar({
                         selection?.mask ?? null,
                       ),
                     )
-                  }
+                  }}
                 >
                   <Icon name="flip-h" />
                   <span>{t('hud.more.flipH')}</span>
                 </button>
                 <button
                   type="button"
-                  onClick={() =>
+                  onClick={() => {
+                    if (onFlipV) {
+                      onFlipV()
+                      return
+                    }
                     onApplyCelOperation(t('hud.extra.flipCelV'), (w, doc) =>
                       flipWorkingBuffer(
                         w,
@@ -793,14 +807,18 @@ export function TopHudBar({
                         selection?.mask ?? null,
                       ),
                     )
-                  }
+                  }}
                 >
                   <Icon name="flip-v" />
                   <span>{t('hud.more.flipV')}</span>
                 </button>
                 <button
                   type="button"
-                  onClick={() =>
+                  onClick={() => {
+                    if (onRotate90) {
+                      onRotate90()
+                      return
+                    }
                     onApplyCelOperation(t('hud.extra.rotCel90'), (w, doc) =>
                       rotateWorkingBuffer90(
                         w,
@@ -811,7 +829,7 @@ export function TopHudBar({
                         selection?.mask ?? null,
                       ),
                     )
-                  }
+                  }}
                 >
                   <Icon name="rotate-cw" />
                   <span>{t('hud.more.rotate90')}</span>

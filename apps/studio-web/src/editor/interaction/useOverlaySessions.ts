@@ -17,6 +17,7 @@ import type {
   TransformSession,
 } from '../config/workspaceDefaults'
 import type { EditorHistory } from '../history'
+import type { CommitDocumentOptions } from '../state/useEditorHistory'
 import {
   applySymmetryPoint,
   buildEditorSelectionFromMask,
@@ -167,7 +168,7 @@ export interface UseOverlaySessionsParams {
   readonly commitDocument: (
     next: EditorSnapshot | ProjectDocument,
     label: string,
-    options?: { readonly countAsStroke?: boolean },
+    options?: CommitDocumentOptions,
   ) => void
   readonly notify: (message: string) => void
   readonly setStatus: Dispatch<SetStateAction<string>>
@@ -671,6 +672,7 @@ export function useOverlaySessions({
       rotationDeg: 0,
       skewX: 0,
       skewY: 0,
+      pivot: 'auto',
       perspectiveMode: false,
       perspectiveCorners: buildInitialTransformCorners(rect),
     }
@@ -726,6 +728,10 @@ export function useOverlaySessions({
       tr.perspectiveMode
         ? translateActive('msg.perspTransformCommit')
         : translateActive('msg.freeTransformCommit'),
+      {
+        beforeSelection: tr.selection,
+        afterSelection: res.transformedSelection,
+      },
     )
   }, [
     commitDocument,

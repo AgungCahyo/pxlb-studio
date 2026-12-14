@@ -153,6 +153,7 @@ export interface UseKeyboardShortcutsParams {
   readonly cancelLinePolylineSession: () => void
   readonly commitPolygonSelection: () => void
   readonly cancelPolygonSelection: () => void
+  readonly undoPolygonVertex?: () => void
   readonly selectTool: (tool: ToolId) => void
   readonly stepEditorFrame: (delta: -1 | 1) => void
   readonly onTogglePlayback?: () => void
@@ -250,7 +251,18 @@ export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
         current.shiftKeyRef.current = true
       }
       if (
+        event.key === 'Backspace' &&
+        current.toolRef.current === 'selection' &&
+        current.selectionTypeRef.current === 'polygon' &&
+        current.polygonDraftRef.current.length > 0
+      ) {
+        event.preventDefault()
+        current.undoPolygonVertex?.()
+        return
+      }
+      if (
         (event.key === 'Delete' || event.key === 'Backspace') &&
+        current.polygonDraftRef.current.length === 0 &&
         (current.selection !== null || current.floatingPasteSessionRef?.current != null)
       ) {
         event.preventDefault()

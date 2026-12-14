@@ -34,6 +34,7 @@ import {
 import { reconstructDocumentVolumetric, resizeVolumetricDimensions } from '@pxlb/volumetric'
 import { commitWorkingBuffer, type WorkingPixelBuffer } from '@pxlb/engine'
 import { canUndo, canRedo, type EditorHistory, type HistoryEditContext } from '../../history'
+import type { CommitDocumentOptions } from '../../state/useEditorHistory'
 import {
   applySelectionMoveToMaterializedCel,
   bakeDocumentEffectInDocument,
@@ -42,6 +43,7 @@ import {
   isLayerEffectivelyLocked,
   materializeCelForCanvasEdit,
   moveCelBy,
+  remapEditorSelectionOnResize,
   resolveColorIndex,
   shiftEditorSelectionMask,
   syncLinkedCelBuffer,
@@ -357,13 +359,20 @@ export interface SecondaryToolsModalStackProps {
   readonly notify: (message: string) => void
   readonly selectColor: (hex: string) => void
   readonly selectTool: (tool: ToolId) => void
-  readonly commitDocument: (next: EditorSnapshot | ProjectDocument, label: string) => void
+  readonly commitDocument: (
+    next: EditorSnapshot | ProjectDocument,
+    label: string,
+    options?: CommitDocumentOptions,
+  ) => void
   readonly findActiveCel: (snap: EditorSnapshot) => ReturnType<typeof findCel>
   readonly applyCelOperation: (
     label: string,
     op: (working: WorkingPixelBuffer, doc: ProjectDocument) => void,
-    options?: { readonly clearOffCanvas?: boolean },
-  ) => void
+    options?: {
+      readonly clearOffCanvas?: boolean
+      readonly commitOptions?: CommitDocumentOptions
+    },
+  ) => boolean | void
   readonly handleUndo: () => void
   readonly handleRedo: () => void
   readonly fitView: () => void
@@ -718,19 +727,30 @@ export function SecondaryToolsModalStack({
     const cel = findActiveCel(current)
     if (cel === null || (cel.buffer.kind !== 'indexed8' && cel.buffer.kind !== 'rgba8')) return
     const horizontal = act === 'flip-h'
-    applyCelOperation(
+    const activeSel = selection
+    const nextSel =
+      activeSel !== null
+        ? flipEditorSelectionMask(activeSel, horizontal ? 'horizontal' : 'vertical')
+        : null
+    const ok = applyCelOperation(
       horizontal ? translateActive('hud.extra.flipCelH') : translateActive('hud.extra.flipCelV'),
       (w, doc) =>
-      flipWorkingBuffer(
-        w,
-        width,
-        height,
-        horizontal ? 'horizontal' : 'vertical',
-        doc.palette,
-        selection?.rect ?? null,
-        selection?.mask ?? null,
-      ),
+        flipWorkingBuffer(
+          w,
+          width,
+          height,
+          horizontal ? 'horizontal' : 'vertical',
+          doc.palette,
+          activeSel?.rect ?? null,
+          activeSel?.mask ?? null,
+        ),
+      activeSel !== null
+        ? { commitOptions: { beforeSelection: activeSel, afterSelection: nextSel } }
+        : undefined,
     )
+    if (ok !== false && activeSel !== null) {
+      setSelection(nextSel)
+    }
     remember(handleUndo)
   }
 
@@ -1165,6 +1185,7 @@ export function SecondaryToolsModalStack({
             commitDocument(
               finalDoc,
               translateActive('msg.resizedCanvasCommit', { w: opts.width, h: opts.height }),
+              { beforeSelection: selection, afterSelection: null },
             )
             setSelection(null)
             applyImmediateZoomPan(computeFitZoom(opts.width, opts.height), { x: 0, y: 0 })
@@ -1177,11 +1198,16 @@ export function SecondaryToolsModalStack({
             return
           }
           const nextDoc = resizeDocument(documentModel, opts)
+          const remappedSel =
+            selection !== null
+              ? remapEditorSelectionOnResize(selection, opts.width, opts.height, opts)
+              : null
           commitDocument(
             nextDoc,
             translateActive('msg.resizedCanvasCommit', { w: opts.width, h: opts.height }),
+            { beforeSelection: selection, afterSelection: remappedSel },
           )
-          setSelection(null)
+          setSelection(remappedSel)
           applyImmediateZoomPan(computeFitZoom(opts.width, opts.height), { x: 0, y: 0 })
           setResizeDialogOpen(false)
         }}

@@ -1,5 +1,5 @@
 import type { ProjectDocument } from '@pxlb/document'
-import type { EditorSnapshot } from './model'
+import type { EditorSelection, EditorSnapshot } from './model'
 import { noteClassicCanvasEdit } from './volumetric/faceCanvasBridge'
 
 export type HistoryEditContext = '2d' | 'tilemap' | '3d'
@@ -9,6 +9,8 @@ export interface HistoryStep {
   readonly label: string
   readonly before: EditorSnapshot
   readonly after: EditorSnapshot
+  readonly beforeSelection?: EditorSelection | null
+  readonly afterSelection?: EditorSelection | null
 }
 
 export interface EditorHistory {
@@ -229,6 +231,10 @@ export function commitHistory(
   next: EditorSnapshot,
   label: string,
   context: HistoryEditContext = '2d',
+  selectionSync?: {
+    readonly beforeSelection?: EditorSelection | null
+    readonly afterSelection?: EditorSelection | null
+  },
 ): EditorHistory {
   if (
     next.document === history.present.document &&
@@ -241,6 +247,12 @@ export function commitHistory(
     label,
     before: history.present,
     after: next,
+    ...(selectionSync?.beforeSelection !== undefined
+      ? { beforeSelection: selectionSync.beforeSelection }
+      : {}),
+    ...(selectionSync?.afterSelection !== undefined
+      ? { afterSelection: selectionSync.afterSelection }
+      : {}),
   }
   const past = prunePastForContext([...history.past, step], context, MAX_HISTORY_STEPS)
   return {
@@ -322,6 +334,22 @@ export function redoHistory(
     future: [...history.future.slice(0, index), ...history.future.slice(index + 1)],
     lastLabel: 'Redo',
   }
+}
+
+export function peekUndoStep(
+  history: EditorHistory,
+  context?: HistoryEditContext,
+): HistoryStep | null {
+  const index = findLastContextIndex(history.past, context)
+  return index >= 0 ? (history.past[index] ?? null) : null
+}
+
+export function peekRedoStep(
+  history: EditorHistory,
+  context?: HistoryEditContext,
+): HistoryStep | null {
+  const index = findFirstContextIndex(history.future, context)
+  return index >= 0 ? (history.future[index] ?? null) : null
 }
 
 export function canUndo(history: EditorHistory, context?: HistoryEditContext): boolean {

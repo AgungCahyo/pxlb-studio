@@ -8,6 +8,8 @@ export interface WandOptions {
   readonly contiguous: boolean
   readonly tolerance: number
   readonly samplingMode: SamplingMode
+  readonly samplingLayerId?: string | null
+  readonly diagonal?: boolean
 }
 
 export interface SelectionOptionsPanelProps {

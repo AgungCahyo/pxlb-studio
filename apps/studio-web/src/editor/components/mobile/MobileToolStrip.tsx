@@ -38,6 +38,8 @@ export interface MobileToolStripProps {
     label: string,
     op: (working: WorkingPixelBuffer, doc: ProjectDocument) => void,
   ) => void
+  readonly onFlipH?: (() => void) | undefined
+  readonly onFlipV?: (() => void) | undefined
 }
 
 const PRIMARY_TOOLS: readonly {
@@ -76,6 +78,8 @@ export function MobileToolStrip({
   onDropSwatch,
   onOpenAdditionalTool,
   onApplyCelOperation,
+  onFlipH,
+  onFlipV,
 }: MobileToolStripProps) {
   const t = useStudioText()
   const [overflowOpen, setOverflowOpen] = useState(false)
@@ -319,17 +323,21 @@ export function MobileToolStrip({
               type="button"
               className="mini-button"
               onClick={() => {
-                onApplyCelOperation(t('hud.extra.flipCelH'), (w, doc) =>
-                  flipWorkingBuffer(
-                    w,
-                    width,
-                    height,
-                    'horizontal',
-                    doc.palette,
-                    selection?.rect ?? null,
-                    selection?.mask ?? null,
-                  ),
-                )
+                if (onFlipH) {
+                  onFlipH()
+                } else {
+                  onApplyCelOperation(t('hud.extra.flipCelH'), (w, doc) =>
+                    flipWorkingBuffer(
+                      w,
+                      width,
+                      height,
+                      'horizontal',
+                      doc.palette,
+                      selection?.rect ?? null,
+                      selection?.mask ?? null,
+                    ),
+                  )
+                }
                 setOverflowOpen(false)
               }}
             >
@@ -340,17 +348,21 @@ export function MobileToolStrip({
               type="button"
               className="mini-button"
               onClick={() => {
-                onApplyCelOperation(t('hud.extra.flipCelV'), (w, doc) =>
-                  flipWorkingBuffer(
-                    w,
-                    width,
-                    height,
-                    'vertical',
-                    doc.palette,
-                    selection?.rect ?? null,
-                    selection?.mask ?? null,
-                  ),
-                )
+                if (onFlipV) {
+                  onFlipV()
+                } else {
+                  onApplyCelOperation(t('hud.extra.flipCelV'), (w, doc) =>
+                    flipWorkingBuffer(
+                      w,
+                      width,
+                      height,
+                      'vertical',
+                      doc.palette,
+                      selection?.rect ?? null,
+                      selection?.mask ?? null,
+                    ),
+                  )
+                }
                 setOverflowOpen(false)
               }}
             >

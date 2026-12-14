@@ -17,6 +17,8 @@ import {
   canUndo,
   commitHistory,
   createHistory,
+  peekRedoStep,
+  peekUndoStep,
   redoHistory,
   undoHistory,
   type EditorHistory,
@@ -26,6 +28,7 @@ import {
   compositeDocument,
   compositeWithOnionSkin,
   createEditorDocument,
+  type EditorSelection,
   type EditorSnapshot,
   type Point,
 } from '../model'
@@ -77,6 +80,8 @@ export interface CommitDocumentOptions {
   readonly countAsStroke?: boolean
   readonly baselineDocument?: ProjectDocument
   readonly context?: HistoryEditContext
+  readonly beforeSelection?: EditorSelection | null
+  readonly afterSelection?: EditorSelection | null
 }
 
 export interface UseEditorHistoryOptions {
@@ -85,6 +90,7 @@ export interface UseEditorHistoryOptions {
   readonly activeContext?: HistoryEditContext
   readonly trackTimeActive?: boolean
   readonly initialSnapshot?: EditorSnapshot
+  readonly onRestoreSelection?: (selection: EditorSelection | null) => void
 }
 
 export function useEditorHistory({
@@ -93,9 +99,12 @@ export function useEditorHistory({
   activeContext = '2d',
   trackTimeActive = true,
   initialSnapshot,
+  onRestoreSelection,
 }: UseEditorHistoryOptions) {
   const activeContextRef = useRef<HistoryEditContext>(activeContext)
   activeContextRef.current = activeContext
+  const onRestoreSelectionRef = useRef(onRestoreSelection)
+  onRestoreSelectionRef.current = onRestoreSelection
   const [history, setRawHistory, historyRef] = useSyncedState<EditorHistory>(() =>
     createHistory(initialSnapshot ?? createEditorDocument(32, 32, 'Untitled')),
   )
@@ -154,6 +163,17 @@ export function useEditorHistory({
               }
             : resolved
         const docWithStats = withDocumentStats(noted.document, latestStats)
+        const selectionSync =
+          options?.beforeSelection !== undefined || options?.afterSelection !== undefined
+            ? {
+                ...(options.beforeSelection !== undefined
+                  ? { beforeSelection: options.beforeSelection }
+                  : {}),
+                ...(options.afterSelection !== undefined
+                  ? { afterSelection: options.afterSelection }
+                  : {}),
+              }
+            : undefined
         if (options?.baselineDocument !== undefined) {
           const base = options.baselineDocument
           if (base.threeD === noted.document.threeD && base === current.present.document) {
@@ -171,9 +191,16 @@ export function useEditorHistory({
             { ...noted, document: docWithStats },
             label,
             targetContext,
+            selectionSync,
           )
         }
-        return commitHistory(current, { ...noted, document: docWithStats }, label, targetContext)
+        return commitHistory(
+          current,
+          { ...noted, document: docWithStats },
+          label,
+          targetContext,
+          selectionSync,
+        )
       })
       setCommitRevision((r) => r + 1)
       setStatus(label)
@@ -187,6 +214,7 @@ export function useEditorHistory({
       notify(translateActive('msg.undo'))
       return
     }
+    const step = peekUndoStep(historyRef.current, context)
     setArtworkStats((curr) => incrementUndoStats(curr))
     const latestStats = artworkStatsRef.current
     setRawHistory((current) => {
@@ -200,6 +228,12 @@ export function useEditorHistory({
         },
       }
     })
+    if (
+      step !== null &&
+      (step.beforeSelection !== undefined || step.afterSelection !== undefined)
+    ) {
+      onRestoreSelectionRef.current?.(step.beforeSelection ?? null)
+    }
     notify(translateActive('msg.undo'))
   }, [artworkStatsRef, historyRef, notify, setArtworkStats, setRawHistory])
 
@@ -209,6 +243,7 @@ export function useEditorHistory({
       notify(translateActive('msg.redo'))
       return
     }
+    const step = peekRedoStep(historyRef.current, context)
     setArtworkStats((curr) => incrementRedoStats(curr))
     const latestStats = artworkStatsRef.current
     setRawHistory((current) => {
@@ -222,6 +257,12 @@ export function useEditorHistory({
         },
       }
     })
+    if (
+      step !== null &&
+      (step.beforeSelection !== undefined || step.afterSelection !== undefined)
+    ) {
+      onRestoreSelectionRef.current?.(step.afterSelection ?? null)
+    }
     notify(translateActive('msg.redo'))
   }, [artworkStatsRef, historyRef, notify, setArtworkStats, setRawHistory])
 

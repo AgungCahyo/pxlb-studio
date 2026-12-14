@@ -2,6 +2,7 @@ import {
   memo,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type PointerEvent as ReactPointerEvent,
@@ -11,6 +12,7 @@ import type {
   FloatingPasteSession,
   LineCurveSession,
   LinePolylineSession,
+  TransformPivot,
   TransformSession,
 } from '../../config/workspaceDefaults'
 import type { PerspectiveGuideMode, PerspectiveGuideOptions } from '../../render'
@@ -25,6 +27,7 @@ import {
   type SymmetryGroup,
   type ToolId,
 } from '../../model'
+import { computePivotWorldPoint, resolveTransformPivotNorm } from '../../pixquareTools'
 import type { SymmetrySegment } from '../../utils/geometry'
 import {
   isLightingTool,
@@ -52,6 +55,115 @@ export type TransformDragKind =
   | 'tr'
   | 'br'
   | 'bl'
+
+const PIVOT_GRID_KEYS: readonly Exclude<TransformPivot, 'auto'>[] = [
+  'nw',
+  'n',
+  'ne',
+  'w',
+  'c',
+  'e',
+  'sw',
+  's',
+  'se',
+]
+
+function TransformPivotControl({
+  pivot,
+  testIdPrefix,
+  onChange,
+}: {
+  readonly pivot: TransformPivot
+  readonly testIdPrefix: 'transform' | 'floating-paste'
+  readonly onChange: (nextPivot: TransformPivot) => void
+}) {
+  const t = useStudioText()
+  return (
+    <div className="transform-pivot-wrap">
+      <button
+        type="button"
+        className={`mini-toggle ${pivot === 'auto' ? 'active' : ''}`}
+        data-testid={`${testIdPrefix}-pivot-auto`}
+        aria-pressed={pivot === 'auto'}
+        title={t('viewport.pivotAutoTitle')}
+        onClick={() => onChange('auto')}
+      >
+        {t('viewport.pivotAuto')}
+      </button>
+      <div
+        className="transform-pivot-grid"
+        role="group"
+        data-testid={`${testIdPrefix}-pivot-grid`}
+        aria-label={t('viewport.pivotGridAria')}
+      >
+        {PIVOT_GRID_KEYS.map((pos) => (
+          <button
+            key={pos}
+            type="button"
+            className={`transform-pivot-dot ${pivot === pos ? 'active' : ''}`}
+            data-testid={`${testIdPrefix}-pivot-${pos}`}
+            aria-pressed={pivot === pos}
+            aria-label={t('viewport.pivotPointAria', { pos: pos.toUpperCase() })}
+            title={pos.toUpperCase()}
+            onClick={() => onChange(pivot === pos ? 'auto' : pos)}
+          />
+        ))}
+      </div>
+    </div>
+  )
+}
+
+const SelectionOutlineOverlay = memo(function SelectionOutlineOverlay({
+  selection,
+  renderedZoom,
+  width,
+  height,
+  showMoveHandle,
+  onStartSelectionMoveDrag,
+}: {
+  readonly selection: EditorSelection
+  readonly renderedZoom: number
+  readonly width: number
+  readonly height: number
+  readonly showMoveHandle: boolean
+  readonly onStartSelectionMoveDrag?: (event: ReactPointerEvent<HTMLElement>) => void
+}) {
+  const t = useStudioText()
+  const outlinePath = useMemo(() => selectionMaskToSvgPath(selection), [selection])
+
+  return (
+    <>
+      <div
+        className="selection-marquee"
+        data-testid="selection-marquee"
+        style={{
+          left: `${selection.rect.x * renderedZoom}px`,
+          top: `${selection.rect.y * renderedZoom}px`,
+          width: `${selection.rect.width * renderedZoom}px`,
+          height: `${selection.rect.height * renderedZoom}px`,
+        }}
+      />
+      <svg
+        className="selection-svg-outline"
+        viewBox={`0 0 ${width} ${height}`}
+        aria-hidden="true"
+      >
+        <path className="selection-ants-bg" d={outlinePath} />
+        <path className="selection-ants-fg" d={outlinePath} />
+      </svg>
+      {showMoveHandle && onStartSelectionMoveDrag !== undefined ? (
+        <ClampedSelectionMoveHandle
+          anchorX={(selection.rect.x + selection.rect.width / 2) * renderedZoom}
+          anchorY={(selection.rect.y + selection.rect.height) * renderedZoom + 8}
+          topEdgeY={selection.rect.y * renderedZoom}
+          ariaLabel={t('viewport.selectionMoveHandleAria')}
+          label={t('viewport.selectionMoveHandle')}
+          onPointerDown={onStartSelectionMoveDrag}
+        />
+      ) : null}
+    </>
+  )
+})
 
 function ClampedTransformToolbar({
   anchorX,
@@ -570,50 +682,23 @@ export function CanvasViewportOverlays({
       ) : null}
 
       {selection !== null ? (
-        <>
-          <div
-            className="selection-marquee"
-            data-testid="selection-marquee"
-            style={{
-              left: `${selection.rect.x * renderedZoom}px`,
-              top: `${selection.rect.y * renderedZoom}px`,
-              width: `${selection.rect.width * renderedZoom}px`,
-              height: `${selection.rect.height * renderedZoom}px`,
-            }}
-          />
-          <svg
-            className="selection-svg-outline"
-            viewBox={`0 0 ${width} ${height}`}
-            aria-hidden="true"
-          >
-            {(() => {
-              const outlinePath = selectionMaskToSvgPath(selection)
-              return (
-                <>
-                  <path className="selection-ants-bg" d={outlinePath} />
-                  <path className="selection-ants-fg" d={outlinePath} />
-                </>
-              )
-            })()}
-          </svg>
-          {tool === 'selection' &&
-          selectionMode === 'replace' &&
-          polygonDraft.length === 0 &&
-          transformSession === null &&
-          floatingPasteSession === null &&
-          lineCurveSession === null &&
-          linePolylineSession === null &&
-          onStartSelectionMoveDrag !== undefined ? (
-            <ClampedSelectionMoveHandle
-              anchorX={(selection.rect.x + selection.rect.width / 2) * renderedZoom}
-              anchorY={(selection.rect.y + selection.rect.height) * renderedZoom + 8}
-              topEdgeY={selection.rect.y * renderedZoom}
-              ariaLabel={t('viewport.selectionMoveHandleAria')}
-              label={t('viewport.selectionMoveHandle')}
-              onPointerDown={onStartSelectionMoveDrag}
-            />
-          ) : null}
-        </>
+        <SelectionOutlineOverlay
+          selection={selection}
+          renderedZoom={renderedZoom}
+          width={width}
+          height={height}
+          showMoveHandle={
+            tool === 'selection' &&
+            selectionMode === 'replace' &&
+            polygonDraft.length === 0 &&
+            transformSession === null &&
+            floatingPasteSession === null &&
+            lineCurveSession === null &&
+            linePolylineSession === null &&
+            onStartSelectionMoveDrag !== undefined
+          }
+          onStartSelectionMoveDrag={onStartSelectionMoveDrag}
+        />
       ) : null}
 
       {tool === 'selection' && selectionType === 'polygon' && polygonDraft.length > 0 ? (
@@ -993,6 +1078,19 @@ export function CanvasViewportOverlays({
             ]
             const rotHandlePt = rotPt(0, -hh - Math.max(2, 18 / Math.max(1, renderedZoom)))
             const topMid = rotPt(0, -hh)
+            const pivotNorm = resolveTransformPivotNorm(tr.pivot)
+            const pivotMarkerPt = computePivotWorldPoint({
+              centerX: cx,
+              centerY: cy,
+              width: rect.width,
+              height: rect.height,
+              scaleX: tr.scaleX,
+              scaleY: tr.scaleY,
+              rotationDeg: tr.rotationDeg,
+              pivotNormX: pivotNorm.px,
+              pivotNormY: pivotNorm.py,
+            })
+            const pivotArm = Math.max(0.6, 5 / Math.max(1, renderedZoom))
 
             return (
               <>
@@ -1007,13 +1105,34 @@ export function CanvasViewportOverlays({
                     points={`${corners.tl.x},${corners.tl.y} ${corners.tr.x},${corners.tr.y} ${corners.br.x},${corners.br.y} ${corners.bl.x},${corners.bl.y}`}
                   />
                   {!tr.perspectiveMode ? (
-                    <line
-                      className="transform-rotate-stem"
-                      x1={topMid.x}
-                      y1={topMid.y}
-                      x2={rotHandlePt.x}
-                      y2={rotHandlePt.y}
-                    />
+                    <>
+                      <line
+                        className="transform-rotate-stem"
+                        x1={topMid.x}
+                        y1={topMid.y}
+                        x2={rotHandlePt.x}
+                        y2={rotHandlePt.y}
+                      />
+                      <g className="transform-pivot-marker" data-testid="transform-pivot-marker">
+                        <line
+                          x1={pivotMarkerPt.x - pivotArm}
+                          y1={pivotMarkerPt.y}
+                          x2={pivotMarkerPt.x + pivotArm}
+                          y2={pivotMarkerPt.y}
+                        />
+                        <line
+                          x1={pivotMarkerPt.x}
+                          y1={pivotMarkerPt.y - pivotArm}
+                          x2={pivotMarkerPt.x}
+                          y2={pivotMarkerPt.y + pivotArm}
+                        />
+                        <circle
+                          cx={pivotMarkerPt.x}
+                          cy={pivotMarkerPt.y}
+                          r={Math.max(0.35, 2.2 / Math.max(1, renderedZoom))}
+                        />
+                      </g>
+                    </>
                   ) : null}
                 </svg>
                 <button
@@ -1101,6 +1220,18 @@ export function CanvasViewportOverlays({
                   >
                     {t('viewport.perspectiveBadge')}
                   </button>
+                  {!tr.perspectiveMode ? (
+                    <TransformPivotControl
+                      pivot={tr.pivot}
+                      testIdPrefix="transform"
+                      onChange={(nextPivot) =>
+                        onUpdateTransformSession((s) => ({
+                          ...s,
+                          pivot: nextPivot,
+                        }))
+                      }
+                    />
+                  ) : null}
                   <span className="tabular">{t('viewport.rotLabel', { deg: tr.rotationDeg })}</span>
                   <button
                     type="button"
@@ -1129,8 +1260,8 @@ export function CanvasViewportOverlays({
             const fp = floatingPasteSession
             const rw = Math.max(1, fp.clipboard.width)
             const rh = Math.max(1, fp.clipboard.height)
-            const cx = fp.destX + rw / 2
-            const cy = fp.destY + rh / 2
+            const cx = fp.destX + fp.dx + rw / 2
+            const cy = fp.destY + fp.dy + rh / 2
             const hw = (rw * Math.abs(fp.scaleX)) / 2
             const hh = (rh * Math.abs(fp.scaleY)) / 2
             const rad = (fp.rotationDeg * Math.PI) / 180
@@ -1163,6 +1294,19 @@ export function CanvasViewportOverlays({
             ]
             const rotHandlePt = rotPt(0, -hh - Math.max(2, 18 / Math.max(1, renderedZoom)))
             const topMid = rotPt(0, -hh)
+            const pivotNorm = resolveTransformPivotNorm(fp.pivot)
+            const pivotMarkerPt = computePivotWorldPoint({
+              centerX: cx,
+              centerY: cy,
+              width: rw,
+              height: rh,
+              scaleX: fp.scaleX,
+              scaleY: fp.scaleY,
+              rotationDeg: fp.rotationDeg,
+              pivotNormX: pivotNorm.px,
+              pivotNormY: pivotNorm.py,
+            })
+            const pivotArm = Math.max(0.6, 5 / Math.max(1, renderedZoom))
             const minX = Math.min(corners.tl.x, corners.tr.x, corners.br.x, corners.bl.x)
             const maxX = Math.max(corners.tl.x, corners.tr.x, corners.br.x, corners.bl.x)
             const minY = Math.min(corners.tl.y, corners.tr.y, corners.br.y, corners.bl.y)
@@ -1181,13 +1325,34 @@ export function CanvasViewportOverlays({
                     points={`${corners.tl.x},${corners.tl.y} ${corners.tr.x},${corners.tr.y} ${corners.br.x},${corners.br.y} ${corners.bl.x},${corners.bl.y}`}
                   />
                   {fp.transformActive && !fp.perspectiveMode ? (
-                    <line
-                      className="transform-rotate-stem"
-                      x1={topMid.x}
-                      y1={topMid.y}
-                      x2={rotHandlePt.x}
-                      y2={rotHandlePt.y}
-                    />
+                    <>
+                      <line
+                        className="transform-rotate-stem"
+                        x1={topMid.x}
+                        y1={topMid.y}
+                        x2={rotHandlePt.x}
+                        y2={rotHandlePt.y}
+                      />
+                      <g className="transform-pivot-marker" data-testid="floating-paste-pivot-marker">
+                        <line
+                          x1={pivotMarkerPt.x - pivotArm}
+                          y1={pivotMarkerPt.y}
+                          x2={pivotMarkerPt.x + pivotArm}
+                          y2={pivotMarkerPt.y}
+                        />
+                        <line
+                          x1={pivotMarkerPt.x}
+                          y1={pivotMarkerPt.y - pivotArm}
+                          x2={pivotMarkerPt.x}
+                          y2={pivotMarkerPt.y + pivotArm}
+                        />
+                        <circle
+                          cx={pivotMarkerPt.x}
+                          cy={pivotMarkerPt.y}
+                          r={Math.max(0.35, 2.2 / Math.max(1, renderedZoom))}
+                        />
+                      </g>
+                    </>
                   ) : null}
                 </svg>
                 <button
@@ -1285,6 +1450,18 @@ export function CanvasViewportOverlays({
                       >
                         {t('viewport.perspectiveBadge')}
                       </button>
+                      {!fp.perspectiveMode ? (
+                        <TransformPivotControl
+                          pivot={fp.pivot}
+                          testIdPrefix="floating-paste"
+                          onChange={(nextPivot) =>
+                            onUpdateFloatingPasteSession?.((s) => ({
+                              ...s,
+                              pivot: nextPivot,
+                            }))
+                          }
+                        />
+                      ) : null}
                       <span className="tabular">{t('viewport.rotLabel', { deg: fp.rotationDeg })}</span>
                     </>
                   ) : null}

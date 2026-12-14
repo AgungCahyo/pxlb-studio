@@ -846,15 +846,18 @@ export function useLayerController({
   function applyCelOperation(
     label: string,
     fn: (working: WorkingPixelBuffer, doc: ProjectDocument) => void,
-    options?: { readonly clearOffCanvas?: boolean },
-  ): void {
+    options?: {
+      readonly clearOffCanvas?: boolean
+      readonly commitOptions?: CommitDocumentOptions
+    },
+  ): boolean {
     const current = activeSurfaceHistoryRef.current.present
     if (isLayerEffectivelyLocked(current.document, current.activeLayerId)) {
       setStatus(translateActive('msg.layerLocked'))
-      return
+      return false
     }
     const cel = findActiveCel(current)
-    if (cel === null || (cel.buffer.kind !== 'indexed8' && cel.buffer.kind !== 'rgba8')) return
+    if (cel === null || (cel.buffer.kind !== 'indexed8' && cel.buffer.kind !== 'rgba8')) return false
     const { working, preservedOffCanvas } = materializeCelForCanvasEdit(current.document, cel)
     fn(working, current.document)
     activeSurfaceCommit(
@@ -864,7 +867,9 @@ export function useLayerController({
         offCanvasPixels: options?.clearOffCanvas ? [] : preservedOffCanvas,
       }),
       label,
+      options?.commitOptions,
     )
+    return true
   }
 
   function handleApplyOutline(): void {

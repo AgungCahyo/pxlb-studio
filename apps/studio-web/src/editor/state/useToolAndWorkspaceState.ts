@@ -40,6 +40,7 @@ import { resolveStudioLocale, setActiveStudioLocale, translateActive } from '../
 import type {
   BrushMode,
   BucketOptions,
+  ColorRangeSelectionOptions,
   DitherPattern,
   EditorSelection,
   Point,
@@ -130,7 +131,20 @@ export function useToolAndWorkspaceState() {
     contiguous: true,
     tolerance: 0,
     samplingMode: 'current-layer',
+    samplingLayerId: null,
+    diagonal: false,
   })
+  const [colorRangeOptions, setColorRangeOptions, colorRangeOptionsRef] =
+    useSyncedState<ColorRangeSelectionOptions>({
+      tolerance: 24,
+      alphaSensitivity: 100,
+      contiguous: false,
+      samplingMode: 'current-layer',
+      samplingLayerId: null,
+      diagonal: false,
+      sampledHex: '#000000',
+      sampledAlpha: 255,
+    })
   const [marchingAntsOpacity, setMarchingAntsOpacity] = useState(100)
   const [polygonDraft, setPolygonDraft] = useState<Point[]>([])
   const [polygonHover, setPolygonHover] = useState<Point | null>(null)
@@ -778,6 +792,8 @@ export function useToolAndWorkspaceState() {
     startDoc: Point
     startDestX: number
     startDestY: number
+    startDx: number
+    startDy: number
     startScaleX: number
     startScaleY: number
     startRot: number
@@ -906,6 +922,9 @@ export function useToolAndWorkspaceState() {
     wandOptions,
     setWandOptions,
     wandOptionsRef,
+    colorRangeOptions,
+    setColorRangeOptions,
+    colorRangeOptionsRef,
     marchingAntsOpacity,
     setMarchingAntsOpacity,
     polygonDraft,

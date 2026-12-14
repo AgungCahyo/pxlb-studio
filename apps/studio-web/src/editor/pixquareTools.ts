@@ -2593,13 +2593,120 @@ export function pointHitsTransformedSelection(
   return Math.abs(localX) <= hw && Math.abs(localY) <= hh
 }
 
+export type TransformPivot =
+  | 'auto'
+  | 'nw'
+  | 'n'
+  | 'ne'
+  | 'w'
+  | 'c'
+  | 'e'
+  | 'sw'
+  | 's'
+  | 'se'
+
+const TRANSFORM_PIVOT_NORM_MAP: Record<Exclude<TransformPivot, 'auto'>, { readonly px: number; readonly py: number }> = {
+  nw: { px: -1, py: -1 },
+  n: { px: 0, py: -1 },
+  ne: { px: 1, py: -1 },
+  w: { px: -1, py: 0 },
+  c: { px: 0, py: 0 },
+  e: { px: 1, py: 0 },
+  sw: { px: -1, py: 1 },
+  s: { px: 0, py: 1 },
+  se: { px: 1, py: 1 },
+}
+
+const OPPOSITE_HANDLE_PIVOT_MAP: Record<string, { readonly px: number; readonly py: number }> = {
+  nw: { px: 1, py: 1 },
+  n: { px: 0, py: 1 },
+  ne: { px: -1, py: 1 },
+  e: { px: -1, py: 0 },
+  se: { px: -1, py: -1 },
+  s: { px: 0, py: -1 },
+  sw: { px: 1, py: -1 },
+  w: { px: 1, py: 0 },
+}
+
+export function resolveTransformPivotNorm(
+  pivot: TransformPivot,
+  handleKind?: string,
+): { readonly px: number; readonly py: number } {
+  if (pivot === 'auto') {
+    if (handleKind !== undefined && OPPOSITE_HANDLE_PIVOT_MAP[handleKind] !== undefined) {
+      return OPPOSITE_HANDLE_PIVOT_MAP[handleKind]!
+    }
+    return { px: 0, py: 0 }
+  }
+  return TRANSFORM_PIVOT_NORM_MAP[pivot]
+}
+
+export function computePivotWorldPoint(input: {
+  readonly centerX: number
+  readonly centerY: number
+  readonly width: number
+  readonly height: number
+  readonly scaleX: number
+  readonly scaleY: number
+  readonly rotationDeg: number
+  readonly pivotNormX: number
+  readonly pivotNormY: number
+}): { readonly x: number; readonly y: number } {
+  const hw = (Math.max(1, input.width) * Math.abs(input.scaleX)) / 2
+  const hh = (Math.max(1, input.height) * Math.abs(input.scaleY)) / 2
+  const lx = input.pivotNormX * hw
+  const ly = input.pivotNormY * hh
+  const rad = (input.rotationDeg * Math.PI) / 180
+  const cos = Math.cos(rad)
+  const sin = Math.sin(rad)
+  return {
+    x: input.centerX + lx * cos - ly * sin,
+    y: input.centerY + lx * sin + ly * cos,
+  }
+}
+
+export function computePivotRotationOffset(input: {
+  readonly width: number
+  readonly height: number
+  readonly scaleX: number
+  readonly scaleY: number
+  readonly startRotDeg: number
+  readonly nextRotDeg: number
+  readonly pivotNormX: number
+  readonly pivotNormY: number
+}): { readonly shiftDocX: number; readonly shiftDocY: number } {
+  if (input.pivotNormX === 0 && input.pivotNormY === 0) {
+    return { shiftDocX: 0, shiftDocY: 0 }
+  }
+  const hw = (Math.max(1, input.width) * Math.abs(input.scaleX)) / 2
+  const hh = (Math.max(1, input.height) * Math.abs(input.scaleY)) / 2
+  const lx = input.pivotNormX * hw
+  const ly = input.pivotNormY * hh
+  const rad0 = (input.startRotDeg * Math.PI) / 180
+  const rad1 = (input.nextRotDeg * Math.PI) / 180
+  const p0x = lx * Math.cos(rad0) - ly * Math.sin(rad0)
+  const p0y = lx * Math.sin(rad0) + ly * Math.cos(rad0)
+  const p1x = lx * Math.cos(rad1) - ly * Math.sin(rad1)
+  const p1y = lx * Math.sin(rad1) + ly * Math.cos(rad1)
+  return {
+    shiftDocX: p0x - p1x,
+    shiftDocY: p0y - p1y,
+  }
+}
+
 function clampTransformScale(value: number): number {
   const sign = value < 0 ? -1 : 1
   const magnitude = Math.max(0.05, Math.abs(value))
   return Number((sign * magnitude).toFixed(2))
 }
 
-/** Scale change for a handle drag, measured along the selection's rotated axes. */
+function clampSignedMagnitude(rawMag: number): number {
+  const sign = rawMag < 0 ? -1 : 1
+  const magnitude = Math.max(0.05, Number(Math.abs(rawMag).toFixed(2)))
+  return sign * magnitude
+}
+
+/** Scale change for a handle drag, measured along the selection's rotated axes with optional pivot anchor. */
 export function scaleFromTransformHandle(input: {
   readonly kind: string
   readonly dxDoc: number
@@ -2610,7 +2717,15 @@ export function scaleFromTransformHandle(input: {
   readonly startScaleX: number
   readonly startScaleY: number
   readonly shiftLock: boolean
-}): { readonly scaleX: number; readonly scaleY: number } {
+  readonly pivotNormX?: number
+  readonly pivotNormY?: number
+  readonly anchorOpposite?: boolean
+}): {
+  readonly scaleX: number
+  readonly scaleY: number
+  readonly shiftDocX: number
+  readonly shiftDocY: number
+} {
   const rw = Math.max(1, input.width)
   const rh = Math.max(1, input.height)
   const rad = (input.rotationDeg * Math.PI) / 180
@@ -2622,18 +2737,78 @@ export function scaleFromTransformHandle(input: {
   const west = input.kind === 'w' || input.kind === 'nw' || input.kind === 'sw'
   const north = input.kind === 'n' || input.kind === 'ne' || input.kind === 'nw'
   const south = input.kind === 's' || input.kind === 'se' || input.kind === 'sw'
-  const sxDelta = east ? localDx / (rw / 2) : west ? -localDx / (rw / 2) : 0
-  const syDelta = south ? localDy / (rh / 2) : north ? -localDy / (rh / 2) : 0
-  let nextSx = clampTransformScale(input.startScaleX + sxDelta)
-  let nextSy = clampTransformScale(input.startScaleY + syDelta)
-  if (input.shiftLock && (east || west || north || south)) {
-    const uniform = input.kind === 'n' || input.kind === 's' ? nextSy : nextSx
-    nextSx = uniform
-    nextSy = uniform
+  const hx = east ? 1 : west ? -1 : 0
+  const hy = south ? 1 : north ? -1 : 0
+
+  let px = input.pivotNormX ?? 0
+  let py = input.pivotNormY ?? 0
+  if (input.anchorOpposite && input.pivotNormX === undefined && input.pivotNormY === undefined) {
+    const opp = resolveTransformPivotNorm('auto', input.kind)
+    px = opp.px
+    py = opp.py
   }
+
+  const sign0X = input.startScaleX < 0 ? -1 : 1
+  const sign0Y = input.startScaleY < 0 ? -1 : 1
+  const mag0X = Math.max(0.05, Math.abs(input.startScaleX))
+  const mag0Y = Math.max(0.05, Math.abs(input.startScaleY))
+
+  const hasPivotExplicit =
+    input.pivotNormX !== undefined || input.pivotNormY !== undefined || input.anchorOpposite === true
+  if (!hasPivotExplicit) {
+    const sxDelta = east ? localDx / (rw / 2) : west ? -localDx / (rw / 2) : 0
+    const syDelta = south ? localDy / (rh / 2) : north ? -localDy / (rh / 2) : 0
+    let nextSx = clampTransformScale(input.startScaleX + sxDelta)
+    let nextSy = clampTransformScale(input.startScaleY + syDelta)
+    if (input.shiftLock && (east || west || north || south)) {
+      const uniform = input.kind === 'n' || input.kind === 's' ? nextSy : nextSx
+      nextSx = uniform
+      nextSy = uniform
+    }
+    return {
+      scaleX: east || west || input.shiftLock ? nextSx : input.startScaleX,
+      scaleY: north || south || input.shiftLock ? nextSy : input.startScaleY,
+      shiftDocX: 0,
+      shiftDocY: 0,
+    }
+  }
+
+  const leverX = hx !== 0 && hx !== px ? (hx - px) * (rw / 2) : 0
+  const leverY = hy !== 0 && hy !== py ? (hy - py) * (rh / 2) : 0
+  const rawMagX = leverX !== 0 ? mag0X + localDx / leverX : mag0X
+  const rawMagY = leverY !== 0 ? mag0Y + localDy / leverY : mag0Y
+
+  let effMagX = leverX !== 0 ? clampSignedMagnitude(rawMagX) : mag0X
+  let effMagY = leverY !== 0 ? clampSignedMagnitude(rawMagY) : mag0Y
+  let activeX = leverX !== 0
+  let activeY = leverY !== 0
+
+  if (input.shiftLock && (activeX || activeY)) {
+    let uniformMag: number
+    if (activeX && activeY) {
+      uniformMag =
+        Math.abs(rawMagX - mag0X) >= Math.abs(rawMagY - mag0Y) ? effMagX : effMagY
+    } else if (activeY) {
+      uniformMag = effMagY
+    } else {
+      uniformMag = effMagX
+    }
+    effMagX = uniformMag
+    effMagY = uniformMag
+    activeX = true
+    activeY = true
+  }
+
+  const nextScaleX = activeX ? clampTransformScale(sign0X * effMagX) : input.startScaleX
+  const nextScaleY = activeY ? clampTransformScale(sign0Y * effMagY) : input.startScaleY
+  const shiftLocalX = activeX ? px * (rw / 2) * (mag0X - effMagX) : 0
+  const shiftLocalY = activeY ? py * (rh / 2) * (mag0Y - effMagY) : 0
+
   return {
-    scaleX: east || west || input.shiftLock ? nextSx : input.startScaleX,
-    scaleY: north || south || input.shiftLock ? nextSy : input.startScaleY,
+    scaleX: nextScaleX,
+    scaleY: nextScaleY,
+    shiftDocX: shiftLocalX * cos - shiftLocalY * sin,
+    shiftDocY: shiftLocalX * sin + shiftLocalY * cos,
   }
 }
 

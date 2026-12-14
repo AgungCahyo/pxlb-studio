@@ -93,6 +93,69 @@ import {
   applyLayerScopedEffects,
   hasActiveDocumentEffects,
 } from './effects/applyEffectStack'
+import {
+  buildEditorSelectionFromMask,
+  combineEditorSelections,
+  computeCompositeFillRegionMask,
+  computeFillRegionMask,
+  createColorRangeMaskFromRgba,
+  createMagicWandSelectionMask,
+  createSelectionMaskFromShape,
+  cropDocumentToSelection,
+  ellipsePoints,
+  flipEditorSelectionMask,
+  invertEditorSelection,
+  isPointInEditorSelection,
+  morphEditorSelection,
+  morphSelectionMask,
+  normalizeSelectionRect,
+  polygonFillPoints,
+  remapEditorSelectionOnResize,
+  resolveConstrainedMarqueeBounds,
+  rotateEditorSelectionMask90,
+  selectionMaskToSvgPath,
+  shiftEditorSelectionMask,
+  workingBufferToRgbaBytes,
+  type ColorRangeSelectionOptions,
+  type EditorSelection,
+  type Point,
+  type SamplingMode,
+  type SelectionCombineMode,
+  type SelectionRect,
+  type SelectionShapeType,
+} from './selection/selectionEngine'
+
+export {
+  buildEditorSelectionFromMask,
+  combineEditorSelections,
+  computeCompositeFillRegionMask,
+  computeFillRegionMask,
+  createColorRangeMaskFromRgba,
+  createMagicWandSelectionMask,
+  createSelectionMaskFromShape,
+  cropDocumentToSelection,
+  ellipsePoints,
+  flipEditorSelectionMask,
+  invertEditorSelection,
+  isPointInEditorSelection,
+  morphEditorSelection,
+  morphSelectionMask,
+  normalizeSelectionRect,
+  polygonFillPoints,
+  remapEditorSelectionOnResize,
+  resolveConstrainedMarqueeBounds,
+  rotateEditorSelectionMask90,
+  selectionMaskToSvgPath,
+  shiftEditorSelectionMask,
+  workingBufferToRgbaBytes,
+  type ColorRangeSelectionOptions,
+  type EditorSelection,
+  type Point,
+  type SamplingMode,
+  type SelectionCombineMode,
+  type SelectionRect,
+  type SelectionShapeType,
+}
 
 export type ToolId =
   | 'move'
@@ -141,12 +204,6 @@ export type DitherPattern =
 
 export type ShadingMode = 'off' | 'lighten' | 'darken'
 
-export type SelectionShapeType = 'box' | 'ellipse' | 'lasso' | 'polygon' | 'wand'
-
-export type SelectionCombineMode = 'replace' | 'add' | 'subtract' | 'intersect' | 'xor'
-
-export type SamplingMode = 'current-layer' | 'all-layers' | 'specific-layer'
-
 export type BucketFillMode = 'solid' | 'linear-gradient' | 'radial-gradient'
 
 export interface BucketOptions {
@@ -179,26 +236,6 @@ export const LAYER_BLEND_MODES = [
 ] as const
 
 export type LayerBlendMode = (typeof LAYER_BLEND_MODES)[number]
-
-export interface Point {
-  readonly x: number
-  readonly y: number
-}
-
-export interface SelectionRect {
-  readonly x: number
-  readonly y: number
-  readonly width: number
-  readonly height: number
-}
-
-export interface EditorSelection {
-  readonly rect: SelectionRect
-  readonly mask: Uint8Array
-  readonly docWidth: number
-  readonly docHeight: number
-  readonly offCanvasCoords?: readonly Point[]
-}
 
 export interface SymmetryGroup {
   readonly id: number
@@ -3720,39 +3757,6 @@ export function stampBrush(
   return painted
 }
 
-/** Scanline polygon rasterizer for Pixquare Contour Brush. */
-export function polygonFillPoints(polygon: readonly Point[]): Point[] {
-  if (polygon.length < 3) return [...polygon]
-  let minY = Infinity
-  let maxY = -Infinity
-  for (const p of polygon) {
-    if (p.y < minY) minY = p.y
-    if (p.y > maxY) maxY = p.y
-  }
-  const result: Point[] = []
-  for (let y = Math.floor(minY); y <= Math.ceil(maxY); y += 1) {
-    const nodes: number[] = []
-    let j = polygon.length - 1
-    for (let i = 0; i < polygon.length; i += 1) {
-      const pi = polygon[i]!
-      const pj = polygon[j]!
-      if ((pi.y < y && pj.y >= y) || (pj.y < y && pi.y >= y)) {
-        nodes.push(pi.x + ((y - pi.y) / (pj.y - pi.y)) * (pj.x - pi.x))
-      }
-      j = i
-    }
-    nodes.sort((a, b) => a - b)
-    for (let i = 0; i < nodes.length - 1; i += 2) {
-      const xStart = Math.round(nodes[i]!)
-      const xEnd = Math.round(nodes[i + 1]!)
-      for (let x = xStart; x <= xEnd; x += 1) {
-        result.push({ x, y })
-      }
-    }
-  }
-  return result
-}
-
 /**
  * Returns the four outline segments of a pixel-perfect rectangle.
  */
@@ -3843,48 +3847,6 @@ export function roundedRectPoints(
   return outline
 }
 
-export function ellipsePoints(from: Point, to: Point, filled: boolean): Point[] {
-  const x0 = Math.min(from.x, to.x)
-  const y0 = Math.min(from.y, to.y)
-  const x1 = Math.max(from.x, to.x)
-  const y1 = Math.max(from.y, to.y)
-
-  if (x0 === x1 || y0 === y1) return rectFilledPoints(from, to)
-
-  const cx = (x0 + x1) / 2
-  const cy = (y0 + y1) / 2
-  const rx = Math.max(0.5, (x1 - x0 + 1) / 2)
-  const ry = Math.max(0.5, (y1 - y0 + 1) / 2)
-
-  const inside = new Set<string>()
-  const points: Point[] = []
-  for (let y = y0; y <= y1; y += 1) {
-    for (let x = x0; x <= x1; x += 1) {
-      const dx = (x + 0.5 - (cx + 0.5)) / rx
-      const dy = (y + 0.5 - (cy + 0.5)) / ry
-      if (dx * dx + dy * dy <= 1.02) {
-        inside.add(`${x},${y}`)
-        if (filled) points.push({ x, y })
-      }
-    }
-  }
-
-  if (filled) return points
-
-  for (const key of inside) {
-    const [xs, ys] = key.split(',')
-    const x = Number(xs)
-    const y = Number(ys)
-    const isEdge =
-      !inside.has(`${x - 1},${y}`) ||
-      !inside.has(`${x + 1},${y}`) ||
-      !inside.has(`${x},${y - 1}`) ||
-      !inside.has(`${x},${y + 1}`)
-    if (isEdge) points.push({ x, y })
-  }
-  return points
-}
-
 /**
  * Apply active Pixquare symmetry groups (mirror dihedral or N-fold rotate)
  * to a single pixel coordinate, returning deduplicated pixel coordinates.
@@ -3952,108 +3914,6 @@ export function applySymmetryPoint(
   return current
 }
 
-export function normalizeSelectionRect(from: Point, to: Point, width: number, height: number): SelectionRect {
-  const x0 = Math.max(0, Math.min(width - 1, Math.min(from.x, to.x)))
-  const y0 = Math.max(0, Math.min(height - 1, Math.min(from.y, to.y)))
-  const x1 = Math.max(0, Math.min(width - 1, Math.max(from.x, to.x)))
-  const y1 = Math.max(0, Math.min(height - 1, Math.max(from.y, to.y)))
-  return { x: x0, y: y0, width: x1 - x0 + 1, height: y1 - y0 + 1 }
-}
-
-export function buildEditorSelectionFromMask(
-  mask: Uint8Array,
-  docWidth: number,
-  docHeight: number,
-): EditorSelection | null {
-  let minX = docWidth
-  let minY = docHeight
-  let maxX = -1
-  let maxY = -1
-  for (let y = 0; y < docHeight; y += 1) {
-    for (let x = 0; x < docWidth; x += 1) {
-      if (mask[y * docWidth + x] === 1) {
-        if (x < minX) minX = x
-        if (y < minY) minY = y
-        if (x > maxX) maxX = x
-        if (y > maxY) maxY = y
-      }
-    }
-  }
-  if (maxX < minX || maxY < minY) return null
-  return {
-    rect: { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 },
-    mask,
-    docWidth,
-    docHeight,
-  }
-}
-
-export function createSelectionMaskFromShape(
-  shapeType: 'box' | 'ellipse' | 'lasso' | 'polygon',
-  points: readonly Point[],
-  docWidth: number,
-  docHeight: number,
-): Uint8Array | null {
-  if (points.length === 0) return null
-  const mask = new Uint8Array(docWidth * docHeight)
-  let any = false
-  if (shapeType === 'box') {
-    const rect = normalizeSelectionRect(points[0]!, points[points.length - 1]!, docWidth, docHeight)
-    for (let y = rect.y; y < rect.y + rect.height; y += 1) {
-      for (let x = rect.x; x < rect.x + rect.width; x += 1) {
-        mask[y * docWidth + x] = 1
-        any = true
-      }
-    }
-    return any ? mask : null
-  }
-  if (shapeType === 'ellipse') {
-    const pts = ellipsePoints(points[0]!, points[points.length - 1]!, true)
-    for (const p of pts) {
-      if (p.x >= 0 && p.y >= 0 && p.x < docWidth && p.y < docHeight) {
-        mask[p.y * docWidth + p.x] = 1
-        any = true
-      }
-    }
-    return any ? mask : null
-  }
-  // Lasso freehand stroke or explicit corner Polygon selection
-  if (points.length === 1) {
-    const p = points[0]!
-    if (p.x >= 0 && p.y >= 0 && p.x < docWidth && p.y < docHeight) {
-      mask[p.y * docWidth + p.x] = 1
-      return mask
-    }
-    return null
-  }
-  if (points.length === 2) {
-    for (const p of linePoints(points[0]!, points[1]!)) {
-      if (p.x >= 0 && p.y >= 0 && p.x < docWidth && p.y < docHeight) {
-        mask[p.y * docWidth + p.x] = 1
-        any = true
-      }
-    }
-    return any ? mask : null
-  }
-  for (let i = 0; i < points.length; i += 1) {
-    const a = points[i]!
-    const b = points[(i + 1) % points.length]!
-    for (const edgePt of linePoints(a, b)) {
-      if (edgePt.x >= 0 && edgePt.y >= 0 && edgePt.x < docWidth && edgePt.y < docHeight) {
-        mask[edgePt.y * docWidth + edgePt.x] = 1
-        any = true
-      }
-    }
-  }
-  for (const p of polygonFillPoints(points)) {
-    if (p.x >= 0 && p.y >= 0 && p.x < docWidth && p.y < docHeight) {
-      mask[p.y * docWidth + p.x] = 1
-      any = true
-    }
-  }
-  return any ? mask : null
-}
-
 /** Select all drawn (non-transparent / non-zero) pixel content of the active layer. */
 export function createLayerContentSelectionMask(
   working: WorkingPixelBuffer,
@@ -4071,177 +3931,67 @@ export function createLayerContentSelectionMask(
   return any ? mask : null
 }
 
-export function createMagicWandSelectionMask(
-  working: WorkingPixelBuffer,
-  startX: number,
-  startY: number,
-  docWidth: number,
-  docHeight: number,
-  palette: Palette,
-  tolerance = 0,
-  contiguous = true,
-  compositeRgba?: Uint8ClampedArray | null,
-): Uint8Array | null {
-  if (compositeRgba !== undefined && compositeRgba !== null) {
-    return computeCompositeFillRegionMask(
-      compositeRgba,
-      startX,
-      startY,
-      docWidth,
-      docHeight,
-      contiguous,
-      tolerance,
+/**
+ * Resolve an RGBA8 buffer for `'current-layer'`, `'all-layers'`, or `'specific-layer'` sampling,
+ * materializing cel offsets so selection/wand/color-range match rendered canvas coordinates.
+ */
+export function resolveSamplingRgbaBuffer(
+  doc: ProjectDocument,
+  activeLayerId: Id,
+  samplingMode: SamplingMode,
+  samplingLayerId?: Id | null,
+): Uint8ClampedArray | null {
+  const { width, height } = doc.canvas
+  if (samplingMode === 'all-layers') {
+    return compositeDocument(doc, doc.activeFrameId)
+  }
+  const targetLayerId =
+    samplingMode === 'specific-layer' && samplingLayerId ? samplingLayerId : activeLayerId
+  const layer = doc.layers[targetLayerId]
+  if (layer === undefined) return null
+  if (layer.kind === 'reference' || layer.kind === 'magic' || layer.kind === 'group') {
+    const frameIndex = Math.max(0, doc.frames.findIndex((f) => f.id === doc.activeFrameId))
+    if (layer.kind === 'group') {
+      const out = new Uint8ClampedArray(width * height * 4)
+      compositeSiblingListInto(doc, layer.children, doc.activeFrameId, frameIndex, out, layer.groupMask === true)
+      return out
+    }
+    return (
+      renderLeafLayerRgba(doc, { ...layer, visible: true, opacity: 100, blend: 'normal' }, doc.activeFrameId, frameIndex) ??
+      new Uint8ClampedArray(width * height * 4)
     )
   }
-  return computeFillRegionMask(working, startX, startY, docWidth, docHeight, palette, contiguous, tolerance)
+  const cel = findCel(doc, targetLayerId, doc.activeFrameId)
+  if (cel === null) return new Uint8ClampedArray(width * height * 4)
+  const { working } = materializeCelForCanvasEdit(doc, cel)
+  return workingBufferToRgbaBytes(working, doc.palette, isBaseLayer(doc, targetLayerId))
 }
 
-export function combineEditorSelections(
-  existing: EditorSelection | null,
-  incomingMask: Uint8Array | null,
-  mode: SelectionCombineMode,
-  docWidth: number,
-  docHeight: number,
-): EditorSelection | null {
-  if (incomingMask === null) return mode === 'replace' ? null : existing
-  if (existing === null || mode === 'replace') {
-    return buildEditorSelectionFromMask(incomingMask, docWidth, docHeight)
-  }
-  const result = new Uint8Array(docWidth * docHeight)
-  for (let i = 0; i < docWidth * docHeight; i += 1) {
-    const a = existing.mask[i] === 1
-    const b = incomingMask[i] === 1
-    let keep = false
-    if (mode === 'add') keep = a || b
-    else if (mode === 'subtract') keep = a && !b
-    else if (mode === 'intersect') keep = a && b
-    else if (mode === 'xor') keep = a !== b
-    if (keep) result[i] = 1
-  }
-  return buildEditorSelectionFromMask(result, docWidth, docHeight)
-}
-
-export function invertEditorSelection(
-  existing: EditorSelection | null,
-  docWidth: number,
-  docHeight: number,
-): EditorSelection | null {
-  const result = new Uint8Array(docWidth * docHeight)
-  for (let i = 0; i < docWidth * docHeight; i += 1) {
-    result[i] = existing !== null && existing.mask[i] === 1 ? 0 : 1
-  }
-  return buildEditorSelectionFromMask(result, docWidth, docHeight)
-}
-
-export function shiftEditorSelectionMask(
-  existing: EditorSelection,
-  dx: number,
-  dy: number,
-): EditorSelection | null {
-  const { docWidth, docHeight, mask, offCanvasCoords } = existing
-  const next = new Uint8Array(docWidth * docHeight)
-  const nextOffCanvas: Point[] = []
-  let minX = Infinity
-  let minY = Infinity
-  let maxX = -Infinity
-  let maxY = -Infinity
-
-  const addPoint = (nx: number, ny: number): void => {
-    if (nx < minX) minX = nx
-    if (ny < minY) minY = ny
-    if (nx > maxX) maxX = nx
-    if (ny > maxY) maxY = ny
-    if (nx >= 0 && ny >= 0 && nx < docWidth && ny < docHeight) {
-      next[ny * docWidth + nx] = 1
-    } else {
-      nextOffCanvas.push({ x: nx, y: ny })
-    }
-  }
-
-  for (let y = 0; y < docHeight; y += 1) {
-    for (let x = 0; x < docWidth; x += 1) {
-      if (mask[y * docWidth + x] !== 1) continue
-      addPoint(x + dx, y + dy)
-    }
-  }
-  if (offCanvasCoords) {
-    for (const p of offCanvasCoords) {
-      addPoint(p.x + dx, p.y + dy)
-    }
-  }
-  if (maxX < minX || maxY < minY) return null
-  return {
-    rect: { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 },
-    mask: next,
-    docWidth,
-    docHeight,
-    ...(nextOffCanvas.length > 0 ? { offCanvasCoords: nextOffCanvas } : {}),
-  }
-}
-
-export function isPointInEditorSelection(
-  selection: EditorSelection | null,
-  point: Point | null,
-): boolean {
-  if (selection === null || point === null) return false
-  const px = Math.floor(point.x)
-  const py = Math.floor(point.y)
-  if (px >= 0 && py >= 0 && px < selection.docWidth && py < selection.docHeight) {
-    return selection.mask[py * selection.docWidth + px] === 1
-  }
-  if (selection.offCanvasCoords !== undefined) {
-    for (const pt of selection.offCanvasCoords) {
-      if (pt.x === px && pt.y === py) return true
-    }
-  }
-  return false
-}
-
-/** Build a crisp perimeter SVG path for any arbitrary selection mask, including off-canvas points. */
-export function selectionMaskToSvgPath(sel: EditorSelection): string {
-  const { mask, docWidth, docHeight, rect, offCanvasCoords } = sel
-  const parts: string[] = []
-
-  if (!offCanvasCoords || offCanvasCoords.length === 0) {
-    for (let y = rect.y; y < rect.y + rect.height; y += 1) {
-      for (let x = rect.x; x < rect.x + rect.width; x += 1) {
-        if (mask[y * docWidth + x] !== 1) continue
-        if (y === 0 || mask[(y - 1) * docWidth + x] !== 1) parts.push(`M${x},${y}h1`)
-        if (y === docHeight - 1 || mask[(y + 1) * docWidth + x] !== 1) parts.push(`M${x},${y + 1}h1`)
-        if (x === 0 || mask[y * docWidth + (x - 1)] !== 1) parts.push(`M${x},${y}v1`)
-        if (x === docWidth - 1 || mask[y * docWidth + (x + 1)] !== 1) parts.push(`M${x + 1},${y}v1`)
-      }
-    }
-    return parts.join('')
-  }
-
-  const offSet = new Set<string>()
-  for (const p of offCanvasCoords) {
-    offSet.add(`${p.x},${p.y}`)
-  }
-  const hasPoint = (x: number, y: number): boolean => {
-    if (x >= 0 && y >= 0 && x < docWidth && y < docHeight) {
-      return mask[y * docWidth + x] === 1
-    }
-    return offSet.has(`${x},${y}`)
-  }
-
-  const emitCell = (x: number, y: number): void => {
-    if (!hasPoint(x, y - 1)) parts.push(`M${x},${y}h1`)
-    if (!hasPoint(x, y + 1)) parts.push(`M${x},${y + 1}h1`)
-    if (!hasPoint(x - 1, y)) parts.push(`M${x},${y}v1`)
-    if (!hasPoint(x + 1, y)) parts.push(`M${x + 1},${y}v1`)
-  }
-
-  for (let y = 0; y < docHeight; y += 1) {
-    for (let x = 0; x < docWidth; x += 1) {
-      if (mask[y * docWidth + x] === 1) emitCell(x, y)
-    }
-  }
-  for (const p of offCanvasCoords) {
-    emitCell(p.x, p.y)
-  }
-  return parts.join('')
+export function createColorRangeSelectionMask(
+  doc: ProjectDocument,
+  activeLayerId: Id,
+  options: ColorRangeSelectionOptions,
+  targetRgba: RgbaColor,
+  startPoint?: Point | null,
+): Uint8Array | null {
+  const rgba = resolveSamplingRgbaBuffer(
+    doc,
+    activeLayerId,
+    options.samplingMode,
+    options.samplingLayerId,
+  )
+  if (rgba === null) return null
+  return createColorRangeMaskFromRgba({
+    rgba,
+    width: doc.canvas.width,
+    height: doc.canvas.height,
+    targetRgba,
+    tolerance: options.tolerance,
+    alphaSensitivity: options.alphaSensitivity,
+    contiguous: options.contiguous,
+    startPoint: startPoint ?? null,
+    diagonal: options.diagonal ?? false,
+  })
 }
 
 export interface PixelClipboardOffCanvasPixel {
@@ -4928,197 +4678,6 @@ export function replaceColorInWorking(
     }
   }
   return changed
-}
-
-/**
- * Advanced Pixquare Color Bucket: supports contiguous/global matching, 4-way/8-way diagonal connectivity,
- * tileWrap containment, RGB tolerance, Solid / Linear Gradient / Radial Gradient fill, dithering,
- * shading, RGBA8 alpha, and selection mask clipping.
- */
-export function computeFillRegionMask(
-  working: WorkingPixelBuffer,
-  startX: number,
-  startY: number,
-  width: number,
-  height: number,
-  palette: Palette,
-  contiguous: boolean,
-  tolerance: number,
-  selectionMask?: Uint8Array | null,
-  diagonal = false,
-  tileWrap?: { readonly tileWidth: number; readonly tileHeight: number } | null,
-): Uint8Array | null {
-  if (startX < 0 || startY < 0 || startX >= width || startY >= height) return null
-  const startOffset = startY * width + startX
-  if (selectionMask !== null && selectionMask !== undefined && selectionMask[startOffset] === 0) {
-    return null
-  }
-  const isRgba = working.kind === 'rgba8'
-  const targetVal = readWorkingPixelValue(working, startOffset)
-  const targetRgba = isRgba
-    ? unpackRgbaU32(targetVal)
-    : { ...hexToRgb(palette.colors[targetVal] ?? '#000000'), a: targetVal === 0 ? 0 : 255 }
-  const maxDistSq = tolerance * tolerance * (isRgba ? 4 : 3)
-
-  const tileOriginX = tileWrap ? Math.floor(startX / Math.max(1, tileWrap.tileWidth)) * Math.max(1, tileWrap.tileWidth) : 0
-  const tileOriginY = tileWrap ? Math.floor(startY / Math.max(1, tileWrap.tileHeight)) * Math.max(1, tileWrap.tileHeight) : 0
-  const tileEndX = tileWrap ? Math.min(width, tileOriginX + Math.max(1, tileWrap.tileWidth)) : width
-  const tileEndY = tileWrap ? Math.min(height, tileOriginY + Math.max(1, tileWrap.tileHeight)) : height
-
-  const matches = (offset: number): boolean => {
-    if (selectionMask !== null && selectionMask !== undefined && selectionMask[offset] === 0) {
-      return false
-    }
-    const val = readWorkingPixelValue(working, offset)
-    if (tolerance <= 0) return val === targetVal
-    if (val === targetVal) return true
-    if (isRgba) {
-      const c = unpackRgbaU32(val)
-      if ((c.a === 0) !== (targetRgba.a === 0)) return false
-      const dr = c.r - targetRgba.r
-      const dg = c.g - targetRgba.g
-      const db = c.b - targetRgba.b
-      const da = c.a - targetRgba.a
-      return dr * dr + dg * dg + db * db + da * da <= maxDistSq
-    }
-    if ((val === 0) !== (targetVal === 0)) return false
-    const rgb = hexToRgb(palette.colors[val] ?? '#000000')
-    const dr = rgb.r - targetRgba.r
-    const dg = rgb.g - targetRgba.g
-    const db = rgb.b - targetRgba.b
-    return dr * dr + dg * dg + db * db <= maxDistSq
-  }
-
-  const mask = new Uint8Array(width * height)
-  let count = 0
-
-  if (!contiguous) {
-    for (let i = 0; i < width * height; i += 1) {
-      if (matches(i)) {
-        mask[i] = 1
-        count += 1
-      }
-    }
-    return count > 0 ? mask : null
-  }
-
-  const minX = tileWrap ? Math.max(0, tileOriginX) : 0
-  const minY = tileWrap ? Math.max(0, tileOriginY) : 0
-  const maxX = Math.max(minX, tileEndX - 1)
-  const maxY = Math.max(minY, tileEndY - 1)
-
-  const stack: number[] = [startX, startY]
-  while (stack.length > 0) {
-    const y = stack.pop()!
-    const x = stack.pop()!
-    const offset = y * width + x
-    if (mask[offset] === 1) continue
-    if (!matches(offset)) continue
-    mask[offset] = 1
-    count += 1
-    if (x > minX) { stack.push(x - 1); stack.push(y) }
-    if (x < maxX) { stack.push(x + 1); stack.push(y) }
-    if (y > minY) { stack.push(x); stack.push(y - 1) }
-    if (y < maxY) { stack.push(x); stack.push(y + 1) }
-    if (diagonal) {
-      if (x > minX && y > minY) { stack.push(x - 1); stack.push(y - 1) }
-      if (x < maxX && y > minY) { stack.push(x + 1); stack.push(y - 1) }
-      if (x > minX && y < maxY) { stack.push(x - 1); stack.push(y + 1) }
-      if (x < maxX && y < maxY) { stack.push(x + 1); stack.push(y + 1) }
-    }
-  }
-  return count > 0 ? mask : null
-}
-
-/**
- * Compute fill / Magic Wand region mask by sampling an RGBA8 buffer
- * (e.g. flattened visible composite for `'all-layers'` or a single layer for `'specific-layer'`).
- */
-export function computeCompositeFillRegionMask(
-  compositeRgba: Uint8ClampedArray,
-  startX: number,
-  startY: number,
-  width: number,
-  height: number,
-  contiguous: boolean,
-  tolerance: number,
-  selectionMask?: Uint8Array | null,
-  diagonal = false,
-  tileWrap?: { readonly tileWidth: number; readonly tileHeight: number } | null,
-): Uint8Array | null {
-  if (startX < 0 || startY < 0 || startX >= width || startY >= height) return null
-  const startOffset = startY * width + startX
-  if (selectionMask !== null && selectionMask !== undefined && selectionMask[startOffset] === 0) {
-    return null
-  }
-  const sIdx = startOffset * 4
-  const tr = compositeRgba[sIdx] ?? 0
-  const tg = compositeRgba[sIdx + 1] ?? 0
-  const tb = compositeRgba[sIdx + 2] ?? 0
-  const ta = compositeRgba[sIdx + 3] ?? 0
-  const maxDistSq = tolerance * tolerance * 4
-
-  const tileOriginX = tileWrap ? Math.floor(startX / Math.max(1, tileWrap.tileWidth)) * Math.max(1, tileWrap.tileWidth) : 0
-  const tileOriginY = tileWrap ? Math.floor(startY / Math.max(1, tileWrap.tileHeight)) * Math.max(1, tileWrap.tileHeight) : 0
-  const tileEndX = tileWrap ? Math.min(width, tileOriginX + Math.max(1, tileWrap.tileWidth)) : width
-  const tileEndY = tileWrap ? Math.min(height, tileOriginY + Math.max(1, tileWrap.tileHeight)) : height
-
-  const matches = (offset: number): boolean => {
-    if (selectionMask !== null && selectionMask !== undefined && selectionMask[offset] === 0) {
-      return false
-    }
-    const idx = offset * 4
-    const r = compositeRgba[idx] ?? 0
-    const g = compositeRgba[idx + 1] ?? 0
-    const b = compositeRgba[idx + 2] ?? 0
-    const a = compositeRgba[idx + 3] ?? 0
-    if (tolerance <= 0) return r === tr && g === tg && b === tb && a === ta
-    const dr = r - tr
-    const dg = g - tg
-    const db = b - tb
-    const da = a - ta
-    return dr * dr + dg * dg + db * db + da * da <= maxDistSq
-  }
-
-  const mask = new Uint8Array(width * height)
-  let count = 0
-
-  if (!contiguous) {
-    for (let i = 0; i < width * height; i += 1) {
-      if (matches(i)) {
-        mask[i] = 1
-        count += 1
-      }
-    }
-    return count > 0 ? mask : null
-  }
-
-  const minX = tileWrap ? Math.max(0, tileOriginX) : 0
-  const minY = tileWrap ? Math.max(0, tileOriginY) : 0
-  const maxX = Math.max(minX, tileEndX - 1)
-  const maxY = Math.max(minY, tileEndY - 1)
-
-  const stack: number[] = [startX, startY]
-  while (stack.length > 0) {
-    const y = stack.pop()!
-    const x = stack.pop()!
-    const offset = y * width + x
-    if (mask[offset] === 1) continue
-    if (!matches(offset)) continue
-    mask[offset] = 1
-    count += 1
-    if (x > minX) { stack.push(x - 1); stack.push(y) }
-    if (x < maxX) { stack.push(x + 1); stack.push(y) }
-    if (y > minY) { stack.push(x); stack.push(y - 1) }
-    if (y < maxY) { stack.push(x); stack.push(y + 1) }
-    if (diagonal) {
-      if (x > minX && y > minY) { stack.push(x - 1); stack.push(y - 1) }
-      if (x < maxX && y > minY) { stack.push(x + 1); stack.push(y - 1) }
-      if (x > minX && y < maxY) { stack.push(x - 1); stack.push(y + 1) }
-      if (x < maxX && y < maxY) { stack.push(x + 1); stack.push(y + 1) }
-    }
-  }
-  return count > 0 ? mask : null
 }
 
 export function nearestPaletteIndexForRgb(palette: Palette, r: number, g: number, b: number): number {

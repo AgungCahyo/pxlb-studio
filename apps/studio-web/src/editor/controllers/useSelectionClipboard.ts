@@ -13,6 +13,7 @@ import type { WorkspacePreferences } from '../components/SettingsModal'
 import type { FloatingPasteSession } from '../config/workspaceDefaults'
 import { encodePng } from '../export'
 import type { EditorHistory } from '../history'
+import type { CommitDocumentOptions } from '../state/useEditorHistory'
 import { translateActive } from '../locale'
 import {
   clearSelectionInWorking,
@@ -199,6 +200,8 @@ export type FloatingTransformDragRef = MutableRefObject<{
   startDoc: Point
   startDestX: number
   startDestY: number
+  startDx: number
+  startDy: number
   startScaleX: number
   startScaleY: number
   startRot: number
@@ -224,7 +227,11 @@ export interface UseSelectionClipboardParams {
   readonly setFloatingPasteSession?: Dispatch<SetStateAction<FloatingPasteSession | null>>
   readonly floatingPasteDragRef?: FloatingTransformDragRef
   readonly commitSelectionNudgeSession?: () => boolean
-  readonly commitDocument: (next: EditorSnapshot | ProjectDocument, label: string) => void
+  readonly commitDocument: (
+    next: EditorSnapshot | ProjectDocument,
+    label: string,
+    options?: CommitDocumentOptions,
+  ) => void
   readonly notify: (message: string) => void
   readonly setStorageQuotaError: Dispatch<SetStateAction<string | null>>
 }
@@ -370,8 +377,8 @@ export function useSelectionClipboard({
   const applyFloatingSessionTransform = useCallback(
     (fp: FloatingPasteSession, doc: ProjectDocument) => {
       const params: SelectionTransformParams = {
-        dx: 0,
-        dy: 0,
+        dx: fp.dx,
+        dy: fp.dy,
         scaleX: fp.scaleX,
         scaleY: fp.scaleY,
         rotationDeg: fp.rotationDeg,
@@ -424,6 +431,10 @@ export function useSelectionClipboard({
       fp.kind === 'duplicate'
         ? translateActive('msg.duplicateSelectionCommit')
         : translateActive('msg.pastePixelsCommit'),
+      {
+        beforeSelection: fp.preSessionSelection,
+        afterSelection: res.transformedSelection,
+      },
     )
     return true
   }, [
@@ -516,12 +527,15 @@ export function useSelectionClipboard({
         originDestY: destY,
         destX,
         destY,
+        dx: 0,
+        dy: 0,
         transformActive: false,
         scaleX: 1,
         scaleY: 1,
         rotationDeg: 0,
         skewX: 0,
         skewY: 0,
+        pivot: 'auto',
         perspectiveMode: false,
         perspectiveCorners: buildFloatingPerspectiveCorners(
           destX,
@@ -774,6 +788,7 @@ export function useSelectionClipboard({
         offCanvasPixels: nextOffCanvas,
       }),
       translateActive('msg.cutSelectionCommit'),
+      { beforeSelection: activeSel, afterSelection: activeSel },
     )
   }, [
     commitDocument,
@@ -823,6 +838,7 @@ export function useSelectionClipboard({
         offCanvasPixels: nextOffCanvas,
       }),
       translateActive('msg.clearSelectionCommit'),
+      { beforeSelection: activeSel, afterSelection: activeSel },
     )
   }, [
     cancelFloatingPasteSession,
@@ -992,6 +1008,25 @@ export function useSelectionClipboard({
     notify(translateActive('msg.polyCancelled'))
   }, [notify, polygonDraftRef, polygonDraggingVertexRef, setPolygonDraft, setPolygonHover])
 
+  const undoPolygonVertex = useCallback(() => {
+    const prev = polygonDraftRef.current
+    if (prev.length === 0) return
+    const next = prev.slice(0, -1)
+    polygonDraftRef.current = next
+    polygonDraggingVertexRef.current = false
+    setPolygonDraft(next)
+    if (next.length === 0) {
+      setPolygonHover(null)
+      notify(translateActive('msg.polyCancelled'))
+      return
+    }
+    notify(
+      next.length >= 3
+        ? translateActive('msg.polygonReadyHint', { count: next.length })
+        : translateActive('msg.polygonTapCorners', { count: next.length }),
+    )
+  }, [notify, polygonDraftRef, polygonDraggingVertexRef, setPolygonDraft, setPolygonHover])
+
   const clearSavedClipboard = useCallback(() => {
     clearPersistedClipboard()
     setHasPersistedClipboard(false)
@@ -1018,6 +1053,7 @@ export function useSelectionClipboard({
     handleSelectAllLayerContent,
     commitPolygonSelection,
     cancelPolygonSelection,
+    undoPolygonVertex,
     clearSavedClipboard,
   }
 }

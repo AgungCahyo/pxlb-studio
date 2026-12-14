@@ -685,13 +685,70 @@
   position: absolute;
   transform: translateX(-50%);
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: center;
+  max-width: calc(100vw - 16px);
   gap: 6px;
   padding: 4px 8px;
   white-space: nowrap;
   font-size: 11px;
   z-index: calc(var(--z-canvas) + 6);
   touch-action: none;
+}
+
+.transform-pivot-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.transform-pivot-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 7px);
+  grid-template-rows: repeat(3, 7px);
+  gap: 2px;
+  padding: 2px;
+  border-radius: 3px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt, rgb(0 0 0 / 22%));
+}
+
+.transform-pivot-dot {
+  width: 7px;
+  height: 7px;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border-radius: 1px;
+  border: 1px solid var(--border);
+  background: transparent;
+  cursor: pointer;
+}
+
+.transform-pivot-dot:hover {
+  border-color: var(--accent);
+}
+
+.transform-pivot-dot.active {
+  background: #f5a524;
+  border-color: #ffffff;
+}
+
+.transform-pivot-marker line,
+.transform-pivot-marker circle {
+  vector-effect: non-scaling-stroke;
+}
+
+.transform-pivot-marker line {
+  stroke: #f5a524;
+  stroke-width: 1.5;
+}
+
+.transform-pivot-marker circle {
+  fill: #ffffff;
+  stroke: #f5a524;
+  stroke-width: 1.5;
 }
 
 .curve-toolbar {

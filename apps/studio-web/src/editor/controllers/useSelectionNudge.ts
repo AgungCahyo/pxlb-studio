@@ -12,6 +12,7 @@ import {
   type WorkingPixelBuffer,
 } from '@pxlb/engine'
 import type { EditorHistory } from '../history'
+import type { CommitDocumentOptions } from '../state/useEditorHistory'
 import {
   applySelectionMoveToMaterializedCel,
   createStrokeCompositor,
@@ -53,7 +54,7 @@ export interface UseSelectionNudgeOptions {
   readonly commitDocument: (
     next: EditorSnapshot,
     label: string,
-    options?: { readonly countAsStroke?: boolean },
+    options?: CommitDocumentOptions,
   ) => void
   readonly notify: (message: string) => void
   readonly setStatus: Dispatch<SetStateAction<string>>
@@ -115,10 +116,13 @@ export function useSelectionNudge({
       },
     )
     const nextSnapshot: EditorSnapshot = { ...current, document: nextDoc }
-    historyRef.current = { ...historyRef.current, present: nextSnapshot }
     commitDocument(
       nextSnapshot,
       translateActive('msg.moveSelection', { dx: sess.dx, dy: sess.dy }),
+      {
+        beforeSelection: sess.originSelection,
+        afterSelection: nextSelection,
+      },
     )
     return true
   }, [

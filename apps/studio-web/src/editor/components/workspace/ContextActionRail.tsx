@@ -248,6 +248,9 @@ export interface ContextActionRailProps {
   readonly onOpenEffectsPanel?: () => void
   readonly selectionPanelOpen?: boolean
   readonly onToggleSelectionPanel?: () => void
+  readonly onFlipH?: () => void
+  readonly onFlipV?: () => void
+  readonly onRotate90?: () => void
   readonly layout?: 'rail' | 'sheet' | undefined
 }
 
@@ -313,6 +316,9 @@ export function ContextActionRail({
   onOpenEffectsPanel,
   selectionPanelOpen = false,
   onToggleSelectionPanel,
+  onFlipH,
+  onFlipV,
+  onRotate90,
   layout = 'rail',
 }: ContextActionRailProps) {
   const t = useStudioText()
@@ -726,7 +732,11 @@ export function ContextActionRail({
             data-testid="move-flip-h"
             title={t('ctxRail.move.flipH')}
             aria-label={t('ctxRail.move.flipH')}
-            onClick={() =>
+            onClick={() => {
+              if (onFlipH) {
+                onFlipH()
+                return
+              }
               onApplyCelOperation(t('ctxRail.extra.flipHCelLabel'), (w, doc) =>
                 flipWorkingBuffer(
                   w,
@@ -738,7 +748,7 @@ export function ContextActionRail({
                   selection?.mask ?? null,
                 ),
               )
-            }
+            }}
           >
             <Icon name="flip-h" />
           </button>
@@ -748,7 +758,11 @@ export function ContextActionRail({
             data-testid="move-flip-v"
             title={t('ctxRail.move.flipV')}
             aria-label={t('ctxRail.move.flipV')}
-            onClick={() =>
+            onClick={() => {
+              if (onFlipV) {
+                onFlipV()
+                return
+              }
               onApplyCelOperation(t('ctxRail.extra.flipVCelLabel'), (w, doc) =>
                 flipWorkingBuffer(
                   w,
@@ -760,7 +774,7 @@ export function ContextActionRail({
                   selection?.mask ?? null,
                 ),
               )
-            }
+            }}
           >
             <Icon name="flip-v" />
           </button>
@@ -770,7 +784,11 @@ export function ContextActionRail({
             data-testid="move-rot-90"
             title={t('ctxRail.move.rotate90')}
             aria-label={t('ctxRail.extra.rotate90Title')}
-            onClick={() =>
+            onClick={() => {
+              if (onRotate90) {
+                onRotate90()
+                return
+              }
               onApplyCelOperation(t('ctxRail.extra.rot90CelLabel'), (w, doc) =>
                 rotateWorkingBuffer90(
                   w,
@@ -781,7 +799,7 @@ export function ContextActionRail({
                   selection?.mask ?? null,
                 ),
               )
-            }
+            }}
           >
             <Icon name="rotate-cw" />
           </button>

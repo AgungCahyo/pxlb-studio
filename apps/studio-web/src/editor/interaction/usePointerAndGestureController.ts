@@ -21,6 +21,7 @@ import {
   type WorkingPixelBuffer,
 } from '@pxlb/engine'
 import type { EditorHistory } from '../history'
+import type { CommitDocumentOptions } from '../state/useEditorHistory'
 import {
   applyAdvancedBucketFill,
   applySelectionMoveToMaterializedCel,
@@ -28,6 +29,7 @@ import {
   combineEditorSelections,
   compositeDocument,
   computeLayerContentBounds,
+  createColorRangeMaskFromRgba,
   createMagicWandSelectionMask,
   createSelectionMaskFromShape,
   createStrokeCompositor,
@@ -40,11 +42,15 @@ import {
   moveCelBy,
   moveDocumentCelsBy,
   pixelInsideDocument,
+  resolveConstrainedMarqueeBounds,
+  resolveSamplingRgbaBuffer,
+  rgbToHex,
   sampleComposite,
   shiftEditorSelectionMask,
   syncLinkedCelBuffer,
   type BrushMode,
   type BucketOptions,
+  type ColorRangeSelectionOptions,
   type EditorSelection,
   type EditorSnapshot,
   type Point,
@@ -72,7 +78,10 @@ import {
   type TilePlacementMode,
 } from '../tileset'
 import {
+  computePivotRotationOffset,
+  computePivotWorldPoint,
   pointHitsTransformedSelection,
+  resolveTransformPivotNorm,
   scaleFromTransformHandle,
   snapPointToPixelAngle,
   type PerspectiveCorners,
@@ -215,6 +224,8 @@ export interface UsePointerAndGestureControllerOptions {
   readonly setSelection: Dispatch<SetStateAction<EditorSelection | null>>
   readonly bucketOptionsRef: MutableRefObject<BucketOptions>
   readonly wandOptionsRef: MutableRefObject<WandOptions>
+  readonly colorRangeOptionsRef?: MutableRefObject<ColorRangeSelectionOptions>
+  readonly setColorRangeOptions?: Dispatch<SetStateAction<ColorRangeSelectionOptions>>
   readonly shadingModeRef: MutableRefObject<ShadingMode>
   readonly brushSizeRef: MutableRefObject<number>
   readonly setBrushSize: Dispatch<SetStateAction<number>>
@@ -280,7 +291,7 @@ export interface UsePointerAndGestureControllerOptions {
   readonly commitDocument: (
     next: EditorSnapshot | ProjectDocument,
     label: string,
-    options?: { readonly countAsStroke?: boolean },
+    options?: CommitDocumentOptions,
   ) => void
   readonly findActiveCel: (snap: EditorSnapshot) => ReturnType<typeof import('@pxlb/document').findCel>
   readonly commitPolygonSelection: (pts?: readonly Point[]) => void
@@ -338,6 +349,8 @@ export function usePointerAndGestureController({
   setSelection,
   bucketOptionsRef,
   wandOptionsRef,
+  colorRangeOptionsRef,
+  setColorRangeOptions,
   shadingModeRef,
   brushSizeRef,
   setBrushSize,
@@ -463,6 +476,8 @@ export function usePointerAndGestureController({
     readonly selectionType: SelectionShapeType
     readonly selectionMode: SelectionCombineMode
     readonly shapePt: Point
+    readonly squareRatio: boolean
+    readonly centerOrigin: boolean
     readonly width: number
     readonly height: number
   } | null>(null)
@@ -508,9 +523,15 @@ export function usePointerAndGestureController({
         ),
       )
     } else if (pending.selectionType === 'box' || pending.selectionType === 'ellipse') {
+      const bounds = resolveConstrainedMarqueeBounds(
+        selectionStartRef.current,
+        pending.shapePt,
+        pending.squareRatio,
+        pending.centerOrigin,
+      )
       const mask = createSelectionMaskFromShape(
         pending.selectionType,
-        [selectionStartRef.current, pending.shapePt],
+        [bounds.start, bounds.end],
         pending.width,
         pending.height,
       )
@@ -665,9 +686,125 @@ export function usePointerAndGestureController({
   } | null>(null)
   const lastSingleTapRef = useRef<{ time: number; point: Point } | null>(null)
   const pendingTouchTapRef = useRef<{
-    readonly kind: 'eyedropper' | 'fill' | 'wand' | 'tile-eyedropper' | 'tile-bucket' | 'polygon-close'
+    readonly kind:
+      | 'eyedropper'
+      | 'fill'
+      | 'wand'
+      | 'color-range'
+      | 'tile-eyedropper'
+      | 'tile-bucket'
+      | 'polygon-close'
     readonly point: Point
   } | null>(null)
+
+  function runMagicWandAt(tapPt: Point): void {
+    const current = historyRef.current.present
+    const cel = findActiveCel(current)
+    if (cel === null || (cel.buffer.kind !== 'indexed8' && cel.buffer.kind !== 'rgba8')) {
+      return
+    }
+    const { working } = materializeCelForCanvasEdit(current.document, cel)
+    const wOpts = wandOptionsRef.current
+    const sampledRgba =
+      wOpts.samplingMode === 'all-layers' || wOpts.samplingMode === 'specific-layer'
+        ? resolveSamplingRgbaBuffer(
+            current.document,
+            current.activeLayerId,
+            wOpts.samplingMode,
+            wOpts.samplingLayerId,
+          )
+        : null
+    const wandMask = createMagicWandSelectionMask(
+      working,
+      tapPt.x,
+      tapPt.y,
+      width,
+      height,
+      current.document.palette,
+      wOpts.tolerance,
+      wOpts.contiguous,
+      sampledRgba,
+      wOpts.diagonal ?? false,
+    )
+    const nextSel = combineEditorSelections(
+      selectionRef.current,
+      wandMask,
+      selectionModeRef.current,
+      width,
+      height,
+    )
+    setSelection(nextSel)
+    setStatus(
+      nextSel !== null
+        ? translateActive('msg.magicWandSelected', {
+            w: nextSel.rect.width,
+            h: nextSel.rect.height,
+          })
+        : translateActive('msg.selectionCleared'),
+    )
+  }
+
+  function runColorRangeAt(tapPt: Point): void {
+    const current = historyRef.current.present
+    const docW = current.document.canvas.width
+    const docH = current.document.canvas.height
+    if (tapPt.x < 0 || tapPt.y < 0 || tapPt.x >= docW || tapPt.y >= docH) return
+    const crOpts = colorRangeOptionsRef?.current ?? {
+      tolerance: 24,
+      alphaSensitivity: 100,
+      contiguous: false,
+      samplingMode: 'current-layer' as const,
+      samplingLayerId: null,
+      diagonal: false,
+    }
+    const rgba = resolveSamplingRgbaBuffer(
+      current.document,
+      current.activeLayerId,
+      crOpts.samplingMode,
+      crOpts.samplingLayerId,
+    )
+    if (rgba === null) return
+    const off = (tapPt.y * docW + tapPt.x) * 4
+    const targetRgba = {
+      r: rgba[off] ?? 0,
+      g: rgba[off + 1] ?? 0,
+      b: rgba[off + 2] ?? 0,
+      a: rgba[off + 3] ?? 0,
+    }
+    const sampledHex = rgbToHex(targetRgba.r, targetRgba.g, targetRgba.b)
+    setColorRangeOptions?.((curr) => ({
+      ...curr,
+      sampledHex,
+      sampledAlpha: targetRgba.a,
+    }))
+    const rangeMask = createColorRangeMaskFromRgba({
+      rgba,
+      width: docW,
+      height: docH,
+      targetRgba,
+      tolerance: crOpts.tolerance,
+      alphaSensitivity: crOpts.alphaSensitivity,
+      contiguous: crOpts.contiguous,
+      startPoint: tapPt,
+      diagonal: crOpts.diagonal ?? false,
+    })
+    const nextSel = combineEditorSelections(
+      selectionRef.current,
+      rangeMask,
+      selectionModeRef.current,
+      docW,
+      docH,
+    )
+    setSelection(nextSel)
+    setStatus(
+      nextSel !== null
+        ? translateActive('msg.magicWandSelected', {
+            w: nextSel.rect.width,
+            h: nextSel.rect.height,
+          })
+        : translateActive('msg.selectionCleared'),
+    )
+  }
   const touchPolygonPreCountRef = useRef<number | null>(null)
   const lastPointerRef = useRef<Point | null>(null)
   const polylineActiveDragRef = useRef(false)
@@ -1202,8 +1339,8 @@ export function usePointerAndGestureController({
         pointHitsTransformedSelection(
           point,
           fpRect,
-          0,
-          0,
+          fp.dx,
+          fp.dy,
           fp.scaleX,
           fp.scaleY,
           fp.rotationDeg,
@@ -1215,6 +1352,8 @@ export function usePointerAndGestureController({
             startDoc: point,
             startDestX: fp.destX,
             startDestY: fp.destY,
+            startDx: fp.dx,
+            startDy: fp.dy,
             startScaleX: fp.scaleX,
             startScaleY: fp.scaleY,
             startRot: fp.rotationDeg,
@@ -1241,7 +1380,18 @@ export function usePointerAndGestureController({
       !event.metaKey &&
       isPointInEditorSelection(selectionRef.current, point)
 
-    if (!pixelInsideDocument(documentModel, point) && toolRef.current !== 'move' && !canDragInsideSelection) {
+    const isOutOfCanvasMarqueeStart =
+      toolRef.current === 'selection' &&
+      (selectionTypeRef.current === 'box' ||
+        selectionTypeRef.current === 'ellipse' ||
+        selectionTypeRef.current === 'lasso')
+
+    if (
+      !pixelInsideDocument(documentModel, point) &&
+      toolRef.current !== 'move' &&
+      !canDragInsideSelection &&
+      !isOutOfCanvasMarqueeStart
+    ) {
       if (toolRef.current === 'selection' && selectionModeRef.current === 'replace') {
         setSelection(null)
       }
@@ -1533,47 +1683,29 @@ export function usePointerAndGestureController({
           }
           return
         }
-        const current = historyRef.current.present
-        const cel = findActiveCel(current)
-        if (cel === null || (cel.buffer.kind !== 'indexed8' && cel.buffer.kind !== 'rgba8')) {
+        runMagicWandAt(point)
+        return
+      }
+
+      if (sType === 'color-range') {
+        if (event.pointerType === 'touch') {
+          pendingTouchTapRef.current = { kind: 'color-range', point }
+          if (!event.currentTarget.hasPointerCapture(event.pointerId)) {
+            event.currentTarget.setPointerCapture(event.pointerId)
+          }
           return
         }
-        const working = createWorkingFromImmutable(cel.buffer)
-        const wOpts = wandOptionsRef.current
-        const compRgba =
-          wOpts.samplingMode === 'all-layers'
-            ? compositeDocument(current.document, current.document.activeFrameId)
-            : null
-        const wandMask = createMagicWandSelectionMask(
-          working,
-          point.x,
-          point.y,
-          width,
-          height,
-          current.document.palette,
-          wOpts.tolerance,
-          wOpts.contiguous,
-          compRgba,
-        )
-        const nextSel = combineEditorSelections(selectionRef.current, wandMask, sMode, width, height)
-        setSelection(nextSel)
-        setStatus(
-          nextSel !== null
-            ? translateActive('msg.magicWandSelected', {
-                w: nextSel.rect.width,
-                h: nextSel.rect.height,
-              })
-            : translateActive('msg.selectionCleared'),
-        )
+        runColorRangeAt(point)
         return
       }
 
       if (sType === 'polygon') {
         const polyPt = snapSelectionPointIfGridEnabled(point)
         const currentPts = polygonDraftRef.current
+        const closeThreshold = Math.max(1.25, Math.min(8, 10 / Math.max(1, zoomRef.current)))
         if (
           currentPts.length >= 3 &&
-          Math.hypot(polyPt.x - currentPts[0]!.x, polyPt.y - currentPts[0]!.y) <= 1.5
+          Math.hypot(polyPt.x - currentPts[0]!.x, polyPt.y - currentPts[0]!.y) <= closeThreshold
         ) {
           if (event.pointerType === 'touch') {
             pendingTouchTapRef.current = { kind: 'polygon-close', point: polyPt }
@@ -1942,13 +2074,43 @@ export function usePointerAndGestureController({
           dy: nextDy,
         }))
       } else if (td.kind === 'rotate') {
-        const cx = rect.x + rw / 2 + tr.dx
-        const cy = rect.y + rh / 2 + tr.dy
-        const startAng = Math.atan2(td.startDoc.y - cy, td.startDoc.x - cx)
-        const curAng = Math.atan2(point.y - cy, point.x - cx)
+        const pivotNorm = event.altKey
+          ? { px: 0, py: 0 }
+          : resolveTransformPivotNorm(tr.pivot, 'rotate')
+        const startCx = rect.x + rw / 2 + td.startDx
+        const startCy = rect.y + rh / 2 + td.startDy
+        const pivotPt = computePivotWorldPoint({
+          centerX: startCx,
+          centerY: startCy,
+          width: rw,
+          height: rh,
+          scaleX: td.startScaleX,
+          scaleY: td.startScaleY,
+          rotationDeg: td.startRot,
+          pivotNormX: pivotNorm.px,
+          pivotNormY: pivotNorm.py,
+        })
+        const startAng = Math.atan2(td.startDoc.y - pivotPt.y, td.startDoc.x - pivotPt.x)
+        const curAng = Math.atan2(point.y - pivotPt.y, point.x - pivotPt.x)
         let deg = td.startRot + ((curAng - startAng) * 180) / Math.PI
         if (event.shiftKey || shiftKeyRef.current) deg = Math.round(deg / 15) * 15
-        updateTransformSession((s) => ({ ...s, rotationDeg: Math.round(deg) }))
+        const nextRotDeg = Math.round(deg)
+        const rotShift = computePivotRotationOffset({
+          width: rw,
+          height: rh,
+          scaleX: td.startScaleX,
+          scaleY: td.startScaleY,
+          startRotDeg: td.startRot,
+          nextRotDeg,
+          pivotNormX: pivotNorm.px,
+          pivotNormY: pivotNorm.py,
+        })
+        updateTransformSession((s) => ({
+          ...s,
+          rotationDeg: nextRotDeg,
+          dx: td.startDx + rotShift.shiftDocX,
+          dy: td.startDy + rotShift.shiftDocY,
+        }))
       } else if (td.kind === 'tl' || td.kind === 'tr' || td.kind === 'br' || td.kind === 'bl') {
         const cornerKey = td.kind
         const orig = td.startCorners[cornerKey]
@@ -1965,6 +2127,9 @@ export function usePointerAndGestureController({
         }))
       } else {
         const shiftLock = event.shiftKey || shiftKeyRef.current
+        const pivotNorm = event.altKey
+          ? { px: 0, py: 0 }
+          : resolveTransformPivotNorm(tr.pivot, td.kind)
         const scaled = scaleFromTransformHandle({
           kind: td.kind,
           dxDoc,
@@ -1975,11 +2140,15 @@ export function usePointerAndGestureController({
           startScaleX: td.startScaleX,
           startScaleY: td.startScaleY,
           shiftLock,
+          pivotNormX: pivotNorm.px,
+          pivotNormY: pivotNorm.py,
         })
         updateTransformSession((s) => ({
           ...s,
           scaleX: scaled.scaleX,
           scaleY: scaled.scaleY,
+          dx: td.startDx + scaled.shiftDocX,
+          dy: td.startDy + scaled.shiftDocY,
         }))
       }
       return
@@ -2002,13 +2171,43 @@ export function usePointerAndGestureController({
         }
         moveFloatingPasteSession?.(nextX, nextY)
       } else if (fd.kind === 'rotate') {
-        const cx = fp.destX + rw / 2
-        const cy = fp.destY + rh / 2
-        const startAng = Math.atan2(fd.startDoc.y - cy, fd.startDoc.x - cx)
-        const curAng = Math.atan2(point.y - cy, point.x - cx)
+        const pivotNorm = event.altKey
+          ? { px: 0, py: 0 }
+          : resolveTransformPivotNorm(fp.pivot, 'rotate')
+        const startCx = fp.destX + rw / 2 + fd.startDx
+        const startCy = fp.destY + rh / 2 + fd.startDy
+        const pivotPt = computePivotWorldPoint({
+          centerX: startCx,
+          centerY: startCy,
+          width: rw,
+          height: rh,
+          scaleX: fd.startScaleX,
+          scaleY: fd.startScaleY,
+          rotationDeg: fd.startRot,
+          pivotNormX: pivotNorm.px,
+          pivotNormY: pivotNorm.py,
+        })
+        const startAng = Math.atan2(fd.startDoc.y - pivotPt.y, fd.startDoc.x - pivotPt.x)
+        const curAng = Math.atan2(point.y - pivotPt.y, point.x - pivotPt.x)
         let deg = fd.startRot + ((curAng - startAng) * 180) / Math.PI
         if (event.shiftKey || shiftKeyRef.current) deg = Math.round(deg / 15) * 15
-        updateFloatingPasteSession?.((s) => ({ ...s, rotationDeg: Math.round(deg) }))
+        const nextRotDeg = Math.round(deg)
+        const rotShift = computePivotRotationOffset({
+          width: rw,
+          height: rh,
+          scaleX: fd.startScaleX,
+          scaleY: fd.startScaleY,
+          startRotDeg: fd.startRot,
+          nextRotDeg,
+          pivotNormX: pivotNorm.px,
+          pivotNormY: pivotNorm.py,
+        })
+        updateFloatingPasteSession?.((s) => ({
+          ...s,
+          rotationDeg: nextRotDeg,
+          dx: fd.startDx + rotShift.shiftDocX,
+          dy: fd.startDy + rotShift.shiftDocY,
+        }))
       } else if (fd.kind === 'tl' || fd.kind === 'tr' || fd.kind === 'br' || fd.kind === 'bl') {
         const cornerKey = fd.kind
         const orig = fd.startCorners[cornerKey]
@@ -2025,6 +2224,9 @@ export function usePointerAndGestureController({
         }))
       } else {
         const shiftLock = event.shiftKey || shiftKeyRef.current
+        const pivotNorm = event.altKey
+          ? { px: 0, py: 0 }
+          : resolveTransformPivotNorm(fp.pivot, fd.kind)
         const scaled = scaleFromTransformHandle({
           kind: fd.kind,
           dxDoc,
@@ -2035,11 +2237,15 @@ export function usePointerAndGestureController({
           startScaleX: fd.startScaleX,
           startScaleY: fd.startScaleY,
           shiftLock,
+          pivotNormX: pivotNorm.px,
+          pivotNormY: pivotNorm.py,
         })
         updateFloatingPasteSession?.((s) => ({
           ...s,
           scaleX: scaled.scaleX,
           scaleY: scaled.scaleY,
+          dx: fd.startDx + scaled.shiftDocX,
+          dy: fd.startDy + scaled.shiftDocY,
         }))
       }
       return
@@ -2183,10 +2389,14 @@ export function usePointerAndGestureController({
 
     if (toolRef.current === 'selection' && selectionTypeRef.current === 'polygon') {
       const polyPt = snapSelectionPointIfGridEnabled(point)
+      const clampedPolyPt = {
+        x: Math.max(0, Math.min(width - 1, polyPt.x)),
+        y: Math.max(0, Math.min(height - 1, polyPt.y)),
+      }
       const inside = pixelInsideDocument(documentModel, polyPt)
-      setPolygonHover(inside ? polyPt : null)
-      if (polygonDraggingVertexRef.current && polygonDraftRef.current.length > 0 && inside) {
-        const updated = [...polygonDraftRef.current.slice(0, -1), polyPt]
+      setPolygonHover(inside || polygonDraggingVertexRef.current ? clampedPolyPt : null)
+      if (polygonDraggingVertexRef.current && polygonDraftRef.current.length > 0) {
+        const updated = [...polygonDraftRef.current.slice(0, -1), clampedPolyPt]
         polygonDraftRef.current = updated
         setPolygonDraft(updated)
       }
@@ -2215,6 +2425,8 @@ export function usePointerAndGestureController({
           selectionType: sType,
           selectionMode: sMode,
           shapePt,
+          squareRatio: event.shiftKey || shiftKeyRef.current,
+          centerOrigin: event.altKey,
           width,
           height,
         }
@@ -2508,43 +2720,9 @@ export function usePointerAndGestureController({
           } else if (pendingTap.kind === 'fill') {
             performBucketFillAt(tapPt, tapPt, activeColor)
           } else if (pendingTap.kind === 'wand') {
-            const current = historyRef.current.present
-            const cel = findActiveCel(current)
-            if (cel !== null && (cel.buffer.kind === 'indexed8' || cel.buffer.kind === 'rgba8')) {
-              const working = createWorkingFromImmutable(cel.buffer)
-              const wOpts = wandOptionsRef.current
-              const compRgba =
-                wOpts.samplingMode === 'all-layers'
-                  ? compositeDocument(current.document, current.document.activeFrameId)
-                  : null
-              const wandMask = createMagicWandSelectionMask(
-                working,
-                tapPt.x,
-                tapPt.y,
-                width,
-                height,
-                current.document.palette,
-                wOpts.tolerance,
-                wOpts.contiguous,
-                compRgba,
-              )
-              const nextSel = combineEditorSelections(
-                selectionRef.current,
-                wandMask,
-                selectionModeRef.current,
-                width,
-                height,
-              )
-              setSelection(nextSel)
-              setStatus(
-                nextSel !== null
-                  ? translateActive('msg.magicWandSelected', {
-                      w: nextSel.rect.width,
-                      h: nextSel.rect.height,
-                    })
-                  : translateActive('msg.selectionCleared'),
-              )
-            }
+            runMagicWandAt(tapPt)
+          } else if (pendingTap.kind === 'color-range') {
+            runColorRangeAt(tapPt)
           } else if (pendingTap.kind === 'polygon-close') {
             commitPolygonSelection(polygonDraftRef.current)
           } else if (pendingTap.kind === 'tile-eyedropper' || pendingTap.kind === 'tile-bucket') {
@@ -2671,6 +2849,44 @@ export function usePointerAndGestureController({
 
     if (selectionStartRef.current !== null) {
       if (!cancelled) {
+        const sType = selectionTypeRef.current
+        const upPtRaw = documentPoint(event)
+        const upPt =
+          sType === 'box' || sType === 'ellipse' ? snapSelectionPointIfGridEnabled(upPtRaw) : upPtRaw
+        if (
+          upPt.x !== selectionStartRef.current.x ||
+          upPt.y !== selectionStartRef.current.y
+        ) {
+          selectionMovedRef.current = true
+        }
+        if (sType === 'lasso' && selectionMovedRef.current) {
+          const last = lassoPointsRef.current[lassoPointsRef.current.length - 1] ?? selectionStartRef.current
+          for (const p of linePoints(last, upPt)) {
+            const prev = lassoPointsRef.current[lassoPointsRef.current.length - 1]
+            if (prev === undefined || prev.x !== p.x || prev.y !== p.y) {
+              lassoPointsRef.current.push(p)
+            }
+          }
+          pendingSelectionDragRef.current = {
+            selectionType: sType,
+            selectionMode: selectionModeRef.current,
+            shapePt: upPt,
+            squareRatio: false,
+            centerOrigin: false,
+            width,
+            height,
+          }
+        } else if ((sType === 'box' || sType === 'ellipse') && selectionMovedRef.current) {
+          pendingSelectionDragRef.current = {
+            selectionType: sType,
+            selectionMode: selectionModeRef.current,
+            shapePt: upPt,
+            squareRatio: event.shiftKey || shiftKeyRef.current,
+            centerOrigin: event.altKey,
+            width,
+            height,
+          }
+        }
         flushSelectionDragUpdate()
       } else {
         cancelSelectionDragRaf()
@@ -2760,7 +2976,8 @@ export function usePointerAndGestureController({
             current.document.palette,
             { clone: mv.clone },
           )
-          setSelection(shiftEditorSelectionMask(mv.selectionSnapshot, mv.lastDx, mv.lastDy))
+          const nextSelection = shiftEditorSelectionMask(mv.selectionSnapshot, mv.lastDx, mv.lastDy)
+          setSelection(nextSelection)
           commitDocument(
             syncLinkedCelBuffer(current.document, mv.celId, commitWorkingBuffer(moved.working), {
               offsetX: 0,
@@ -2771,6 +2988,10 @@ export function usePointerAndGestureController({
               dx: mv.lastDx,
               dy: mv.lastDy,
             }),
+            {
+              beforeSelection: mv.selectionSnapshot,
+              afterSelection: nextSelection,
+            },
           )
         } else if (mv.celId !== null) {
           commitDocument(

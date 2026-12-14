@@ -64,7 +64,9 @@ import type {
   StrokeOpacityBlendContext,
   ToolId,
 } from '../model'
-import type { PerspectiveCorners } from '../pixquareTools'
+import type { PerspectiveCorners, TransformPivot } from '../pixquareTools'
+
+export type { TransformPivot } from '../pixquareTools'
 
 export interface StrokeSession {
   readonly working: WorkingPixelBuffer
@@ -182,6 +184,7 @@ export interface TransformSession {
   rotationDeg: number
   skewX: number
   skewY: number
+  pivot: TransformPivot
   perspectiveMode: boolean
   perspectiveCorners: PerspectiveCorners
 }
@@ -200,12 +203,15 @@ export interface FloatingPasteSession {
   readonly originDestY: number
   destX: number
   destY: number
+  dx: number
+  dy: number
   transformActive: boolean
   scaleX: number
   scaleY: number
   rotationDeg: number
   skewX: number
   skewY: number
+  pivot: TransformPivot
   perspectiveMode: boolean
   perspectiveCorners: PerspectiveCorners
   readonly preSessionSelection: EditorSelection | null
