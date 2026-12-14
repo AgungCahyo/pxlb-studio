@@ -1,4 +1,12 @@
-import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
+import {
+  useEffect,
+  useRef,
+  useState,
+  type Dispatch,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
+  type SetStateAction,
+} from 'react'
 import { createPortal } from 'react-dom'
 import type { Id, ProjectDocument } from '@pxlb/document'
 import type { WorkingPixelBuffer } from '@pxlb/engine'
@@ -21,6 +29,84 @@ import { rotateWorkingBufferAngle, type LiquifyMode } from '../../pixquareTools'
 import { isLightingTool, type LightingToolOptions } from '../../effects/lightingTools'
 import { StudioColorField } from '../StudioColorField'
 import type { WorkspacePreferences } from '../SettingsModal'
+
+export const POLYGON_SIDE_OPTIONS = [3, 4, 5, 6, 7, 8, 9, 10] as const
+
+export const BRUSH_DITHER_OPTIONS: readonly DitherPattern[] = [
+  'bayer-4x4',
+  'bayer-2x2',
+  'checker-50',
+  'diagonal',
+  'stripe-h',
+  'stripe-v',
+  'noise',
+]
+
+export const ROTSPRITE_ANGLE_OPTIONS = [15, 30, 45, -15] as const
+
+export const BUCKET_FILL_MODE_OPTIONS = ['solid', 'linear-gradient', 'radial-gradient'] as const
+
+export const BUCKET_TOLERANCE_OPTIONS = [0, 16, 32, 48] as const
+
+export const BUCKET_SAMPLING_MODE_OPTIONS: readonly SamplingMode[] = [
+  'current-layer',
+  'all-layers',
+  'specific-layer',
+]
+
+export const BUCKET_GRADIENT_DITHER_OPTIONS: readonly ('none' | DitherPattern)[] = [
+  'none',
+  'bayer-4x4',
+  'noise',
+  'stripe-h',
+]
+
+export const LIGHTING_FALLOFF_OPTIONS = [
+  'exponential',
+  'linear',
+  'inverse-square',
+  'stepped',
+] as const
+
+export const LIGHTING_BLEND_OPTIONS = ['add', 'screen', 'normal'] as const
+
+export function stepOptionCycle<T>(options: readonly T[], current: T, delta: 1 | -1 = 1): T {
+  if (options.length === 0) return current
+  const index = options.indexOf(current)
+  if (index === -1) {
+    return delta > 0 ? options[0]! : options[options.length - 1]!
+  }
+  return options[(index + delta + options.length) % options.length]!
+}
+
+export function getOptionCycleKeyDelta(key: string): 1 | -1 | 0 {
+  if (key === 'ArrowRight' || key === 'ArrowUp') return 1
+  if (key === 'ArrowLeft' || key === 'ArrowDown') return -1
+  return 0
+}
+
+const CYCLE_DIRECTION_HINT = '(Click +1 · Shift/Right-Click −1 · ←/→)'
+
+function buildCycleHandlers(onStep: (delta: 1 | -1) => void) {
+  return {
+    'data-cycle-control': 'true' as const,
+    onClick: (event: ReactMouseEvent<HTMLButtonElement>) => {
+      onStep(event.shiftKey ? -1 : 1)
+    },
+    onContextMenu: (event: ReactMouseEvent<HTMLButtonElement>) => {
+      event.preventDefault()
+      event.stopPropagation()
+      onStep(-1)
+    },
+    onKeyDown: (event: ReactKeyboardEvent<HTMLButtonElement>) => {
+      const delta = getOptionCycleKeyDelta(event.key)
+      if (delta === 0) return
+      event.preventDefault()
+      event.stopPropagation()
+      onStep(delta)
+    },
+  }
+}
 
 function RailRangeControl({
   value,
@@ -375,8 +461,10 @@ export function ContextActionRail({
               type="button"
               className="context-pill-btn tabular"
               data-testid="shape-polygon-sides"
-              title={t('ctxRail.extra.polygonSidesTitle')}
-              onClick={() => onSetPolygonSides((s) => (s >= 10 ? 3 : s + 1))}
+              title={`${t('ctxRail.extra.polygonSidesTitle')} ${CYCLE_DIRECTION_HINT}`}
+              {...buildCycleHandlers((delta) =>
+                onSetPolygonSides((s) => stepOptionCycle(POLYGON_SIDE_OPTIONS, s, delta)),
+              )}
             >
               {polygonSides}
               {t('ctxRail.shape.pts')}
@@ -525,23 +613,13 @@ export function ContextActionRail({
               type="button"
               className="context-pill-btn tabular"
               data-testid="brush-dither-pattern"
-              title={t('ctxRail.extra.ditherCycleTitle')}
+              title={`${t('ctxRail.extra.ditherCycleTitle')} ${CYCLE_DIRECTION_HINT}`}
               aria-label={t('ctxRail.extra.ditherCycleTitle')}
-              onClick={() => {
-                const patterns: readonly DitherPattern[] = [
-                  'bayer-4x4',
-                  'bayer-2x2',
-                  'checker-50',
-                  'diagonal',
-                  'stripe-h',
-                  'stripe-v',
-                  'noise',
-                ]
-                const next =
-                  patterns[(patterns.indexOf(ditherPattern) + 1) % patterns.length] ?? 'bayer-4x4'
+              {...buildCycleHandlers((delta) => {
+                const next = stepOptionCycle(BRUSH_DITHER_OPTIONS, ditherPattern, delta)
                 onSetDitherPattern(next)
                 notify(`${t('ctxRail.brush.dither')}: ${ditherLabels[next]}`)
-              }}
+              })}
             >
               {ditherLabels[ditherPattern]}
             </button>
@@ -552,13 +630,13 @@ export function ContextActionRail({
                 type="button"
                 className={`context-pill-btn ${brushMode === 'spray-opacity' || sprayMode === 'opacity' ? 'active' : ''}`}
                 data-testid="spray-mode"
-                title={`${t('ctxRail.spraySize')} / ${t('ctxRail.sprayAlpha')}`}
-                onClick={() => {
+                title={`${t('ctxRail.spraySize')} / ${t('ctxRail.sprayAlpha')} ${CYCLE_DIRECTION_HINT}`}
+                {...buildCycleHandlers(() => {
                   const isOpacityActive = brushMode === 'spray-opacity' || sprayMode === 'opacity'
                   const next = isOpacityActive ? 'size' : 'opacity'
                   onSetSprayMode(next)
                   onSelectBrushMode(next === 'opacity' ? 'spray-opacity' : 'spray')
-                }}
+                })}
               >
                 {brushMode === 'spray-opacity' || sprayMode === 'opacity'
                   ? t('ctxRail.extra.sprAlphaShort')
@@ -830,12 +908,10 @@ export function ContextActionRail({
             className="context-pill-btn tabular"
             data-testid="move-rotsprite-angle"
             aria-label={t('ctxRail.extra.rotSpriteStepAria')}
-            title={t('ctxRail.extra.rotSpriteStepTitle')}
-            onClick={() => {
-              const angles = [15, 30, 45, -15]
-              const next = angles[(angles.indexOf(rotAngleDeg) + 1) % angles.length] ?? 15
-              onSetRotAngleDeg(next)
-            }}
+            title={`${t('ctxRail.extra.rotSpriteStepTitle')} ${CYCLE_DIRECTION_HINT}`}
+            {...buildCycleHandlers((delta) =>
+              onSetRotAngleDeg(stepOptionCycle(ROTSPRITE_ANGLE_OPTIONS, rotAngleDeg, delta)),
+            )}
           >
             {rotAngleDeg}°
           </button>
@@ -874,9 +950,9 @@ export function ContextActionRail({
           <button
             type="button"
             className={`context-pill-btn ${bucketOptions.contiguous ? 'active' : ''}`}
-            title={`${t('ctxRail.fill.contiguous')} / ${t('ctxRail.fill.global')}`}
+            title={`${t('ctxRail.fill.contiguous')} / ${t('ctxRail.fill.global')} ${CYCLE_DIRECTION_HINT}`}
             aria-label={`${t('ctxRail.fill.contiguous')} / ${t('ctxRail.fill.global')}`}
-            onClick={() =>
+            {...buildCycleHandlers(() =>
               onUpdateBucketOptions((o) => {
                 const next = !o.contiguous
                 notify(
@@ -885,24 +961,19 @@ export function ContextActionRail({
                     : t('ctxRail.extra.bucketGlobalNotify'),
                 )
                 return { ...o, contiguous: next }
-              })
-            }
+              }),
+            )}
           >
             {bucketOptions.contiguous ? t('ctxRail.fill.contiguous') : t('ctxRail.fill.global')}
           </button>
           <button
             type="button"
             className={`context-pill-btn ${bucketOptions.fillMode !== 'solid' ? 'active' : ''}`}
-            title={`${t('ctxRail.fill.solid')} / ${t('ctxRail.fill.linear')} / ${t('ctxRail.fill.radial')}`}
+            title={`${t('ctxRail.fill.solid')} / ${t('ctxRail.fill.linear')} / ${t('ctxRail.fill.radial')} ${CYCLE_DIRECTION_HINT}`}
             aria-label={t('ctxRail.fill.solid')}
-            onClick={() =>
+            {...buildCycleHandlers((delta) =>
               onUpdateBucketOptions((o) => {
-                const next =
-                  o.fillMode === 'solid'
-                    ? 'linear-gradient'
-                    : o.fillMode === 'linear-gradient'
-                      ? 'radial-gradient'
-                      : 'solid'
+                const next = stepOptionCycle(BUCKET_FILL_MODE_OPTIONS, o.fillMode, delta)
                 const modeLabel =
                   next === 'solid'
                     ? t('ctxRail.fill.solid')
@@ -911,8 +982,8 @@ export function ContextActionRail({
                       : t('ctxRail.fill.radial')
                 notify(t('ctxRail.extra.bucketModeNotify', { mode: modeLabel }))
                 return { ...o, fillMode: next }
-              })
-            }
+              }),
+            )}
           >
             {bucketOptions.fillMode === 'solid'
               ? t('ctxRail.extra.bucketSolidShort')
@@ -923,16 +994,15 @@ export function ContextActionRail({
           <button
             type="button"
             className={`context-pill-btn tabular ${bucketOptions.tolerance > 0 ? 'active' : ''}`}
-            title={t('ctxRail.extra.bucketTolNotify', { val: bucketOptions.tolerance })}
+            title={`${t('ctxRail.extra.bucketTolNotify', { val: bucketOptions.tolerance })} ${CYCLE_DIRECTION_HINT}`}
             aria-label={t('ctxRail.extra.bucketTolNotify', { val: bucketOptions.tolerance })}
-            onClick={() =>
+            {...buildCycleHandlers((delta) =>
               onUpdateBucketOptions((o) => {
-                const steps = [0, 16, 32, 48]
-                const next = steps[(steps.indexOf(o.tolerance) + 1) % steps.length] ?? 0
+                const next = stepOptionCycle(BUCKET_TOLERANCE_OPTIONS, o.tolerance, delta)
                 notify(t('ctxRail.extra.bucketTolNotify', { val: next }))
                 return { ...o, tolerance: next }
-              })
-            }
+              }),
+            )}
           >
             T{bucketOptions.tolerance}
           </button>
@@ -940,9 +1010,9 @@ export function ContextActionRail({
             type="button"
             className={`context-pill-btn ${bucketOptions.diagonal ? 'active' : ''}`}
             data-testid="bucket-diagonal"
-            title={t('ctxRail.extra.bucketDiagNotify')}
+            title={`${t('ctxRail.extra.bucketDiagNotify')} ${CYCLE_DIRECTION_HINT}`}
             aria-label={t('ctxRail.extra.bucketDiagNotify')}
-            onClick={() =>
+            {...buildCycleHandlers(() =>
               onUpdateBucketOptions((o) => {
                 const next = !o.diagonal
                 notify(
@@ -951,8 +1021,8 @@ export function ContextActionRail({
                     : t('ctxRail.extra.bucket4wayNotify'),
                 )
                 return { ...o, diagonal: next }
-              })
-            }
+              }),
+            )}
           >
             {bucketOptions.diagonal ? t('ctxRail.fill.8way') : t('ctxRail.fill.4way')}
           </button>
@@ -960,17 +1030,12 @@ export function ContextActionRail({
             type="button"
             className={`context-pill-btn ${bucketOptions.samplingMode && bucketOptions.samplingMode !== 'current-layer' ? 'active' : ''}`}
             data-testid="bucket-sampling-mode"
-            title={`${t('ctxRail.fill.layer')} / ${t('ctxRail.fill.all')} / ${t('ctxRail.fill.specific')}`}
+            title={`${t('ctxRail.fill.layer')} / ${t('ctxRail.fill.all')} / ${t('ctxRail.fill.specific')} ${CYCLE_DIRECTION_HINT}`}
             aria-label={t('ctxRail.fill.layer')}
-            onClick={() =>
+            {...buildCycleHandlers((delta) =>
               onUpdateBucketOptions((o) => {
-                const order: readonly SamplingMode[] = [
-                  'current-layer',
-                  'all-layers',
-                  'specific-layer',
-                ]
                 const curr = o.samplingMode ?? 'current-layer'
-                const next = order[(order.indexOf(curr) + 1) % order.length] ?? 'current-layer'
+                const next = stepOptionCycle(BUCKET_SAMPLING_MODE_OPTIONS, curr, delta)
                 const fallbackLayerId =
                   next === 'specific-layer'
                     ? (o.samplingLayerId ?? documentModel.rootLayerIds[0] ?? activeLayerId)
@@ -987,8 +1052,8 @@ export function ContextActionRail({
                   samplingMode: next,
                   ...(fallbackLayerId !== undefined ? { samplingLayerId: fallbackLayerId } : {}),
                 }
-              })
-            }
+              }),
+            )}
           >
             {bucketOptions.samplingMode === 'all-layers'
               ? t('ctxRail.fill.all')
@@ -1018,20 +1083,14 @@ export function ContextActionRail({
               type="button"
               className={`context-pill-btn ${bucketOptions.ditherPattern !== 'none' ? 'active' : ''}`}
               data-testid="bucket-gradient-dither"
-              title={t('ctxRail.extra.ditherCycleTitle')}
+              title={`${t('ctxRail.extra.ditherCycleTitle')} ${CYCLE_DIRECTION_HINT}`}
               aria-label={t('ctxRail.extra.ditherCycleTitle')}
-              onClick={() =>
-                onUpdateBucketOptions((o) => {
-                  const list: readonly ('none' | DitherPattern)[] = [
-                    'none',
-                    'bayer-4x4',
-                    'noise',
-                    'stripe-h',
-                  ]
-                  const next = list[(list.indexOf(o.ditherPattern) + 1) % list.length] ?? 'none'
-                  return { ...o, ditherPattern: next }
-                })
-              }
+              {...buildCycleHandlers((delta) =>
+                onUpdateBucketOptions((o) => ({
+                  ...o,
+                  ditherPattern: stepOptionCycle(BUCKET_GRADIENT_DITHER_OPTIONS, o.ditherPattern, delta),
+                })),
+              )}
             >
               {bucketOptions.ditherPattern === 'none'
                 ? t('ctxRail.extra.gradDitherLinear')
@@ -1172,18 +1231,18 @@ export function ContextActionRail({
             type="button"
             className={`context-pill-btn ${lightingToolOptions.lightingMode === 'pixelated' ? 'active' : ''}`}
             data-testid="lighting-mode-toggle"
-            title={
+            title={`${
               lightingToolOptions.lightingMode === 'pixelated'
                 ? t('fx.mode.pixelated')
                 : t('fx.mode.smooth')
-            }
+            } ${CYCLE_DIRECTION_HINT}`}
             aria-label={t('fx.mode.label')}
-            onClick={() =>
+            {...buildCycleHandlers(() =>
               onUpdateLightingToolOptions((prev) => ({
                 ...prev,
                 lightingMode: prev.lightingMode === 'pixelated' ? 'smooth' : 'pixelated',
-              }))
-            }
+              })),
+            )}
           >
             {lightingToolOptions.lightingMode === 'pixelated' ? 'PX' : 'SM'}
           </button>
@@ -1270,15 +1329,14 @@ export function ContextActionRail({
             type="button"
             className="context-pill-btn"
             data-testid="lighting-falloff-cycle"
-            title={`${t('lightingTool.falloff')}: ${lightingToolOptions.falloff}`}
+            title={`${t('lightingTool.falloff')}: ${lightingToolOptions.falloff} ${CYCLE_DIRECTION_HINT}`}
             aria-label={t('lightingTool.falloff')}
-            onClick={() =>
-              onUpdateLightingToolOptions((prev) => {
-                const order = ['exponential', 'linear', 'inverse-square', 'stepped'] as const
-                const next = order[(order.indexOf(prev.falloff) + 1) % order.length] ?? 'exponential'
-                return { ...prev, falloff: next }
-              })
-            }
+            {...buildCycleHandlers((delta) =>
+              onUpdateLightingToolOptions((prev) => ({
+                ...prev,
+                falloff: stepOptionCycle(LIGHTING_FALLOFF_OPTIONS, prev.falloff, delta),
+              })),
+            )}
           >
             {lightingToolOptions.falloff === 'inverse-square'
               ? '1/d²'
@@ -1292,15 +1350,14 @@ export function ContextActionRail({
             type="button"
             className="context-pill-btn"
             data-testid="lighting-blend-cycle"
-            title={`${t('lightingTool.blendMode')}: ${lightingToolOptions.blendMode}`}
+            title={`${t('lightingTool.blendMode')}: ${lightingToolOptions.blendMode} ${CYCLE_DIRECTION_HINT}`}
             aria-label={t('lightingTool.blendMode')}
-            onClick={() =>
-              onUpdateLightingToolOptions((prev) => {
-                const order = ['add', 'screen', 'normal'] as const
-                const next = order[(order.indexOf(prev.blendMode) + 1) % order.length] ?? 'add'
-                return { ...prev, blendMode: next }
-              })
-            }
+            {...buildCycleHandlers((delta) =>
+              onUpdateLightingToolOptions((prev) => ({
+                ...prev,
+                blendMode: stepOptionCycle(LIGHTING_BLEND_OPTIONS, prev.blendMode, delta),
+              })),
+            )}
           >
             {lightingToolOptions.blendMode === 'add'
               ? 'Add'
