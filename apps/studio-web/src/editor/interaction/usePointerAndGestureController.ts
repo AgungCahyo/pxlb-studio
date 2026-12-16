@@ -90,6 +90,7 @@ import type { WorkspacePreferences } from '../components/SettingsModal'
 import type { WandOptions } from '../components/SelectionOptionsBar'
 import type { SymmetryGroup } from '../model'
 import type { TileToolMode } from '../components/TilesetPanel'
+import { toolSupportsAltEyedropper, type EyedropperSamplingMode } from '../tools/toolSystem'
 import type {
   FloatingPasteSession,
   GestureSession,
@@ -226,6 +227,7 @@ export interface UsePointerAndGestureControllerOptions {
   readonly wandOptionsRef: MutableRefObject<WandOptions>
   readonly colorRangeOptionsRef?: MutableRefObject<ColorRangeSelectionOptions>
   readonly setColorRangeOptions?: Dispatch<SetStateAction<ColorRangeSelectionOptions>>
+  readonly eyedropperSamplingModeRef?: MutableRefObject<EyedropperSamplingMode>
   readonly shadingModeRef: MutableRefObject<ShadingMode>
   readonly brushSizeRef: MutableRefObject<number>
   readonly setBrushSize: Dispatch<SetStateAction<number>>
@@ -280,6 +282,7 @@ export interface UsePointerAndGestureControllerOptions {
   readonly stepEditorFrame: (delta: -1 | 1) => void
   readonly fitView: () => void
   readonly applySurfaceTransform: (pan: Point, zoom: number, rotationDeg: number) => void
+  readonly applyImmediateZoomPan?: (zoom: number, pan: Point) => void
   readonly scheduleZoomPanSync: () => void
   readonly zoomAt: (x: number, y: number, factor: number) => void
   readonly localPoint: (coords: { clientX: number; clientY: number }) => Point
@@ -351,6 +354,7 @@ export function usePointerAndGestureController({
   wandOptionsRef,
   colorRangeOptionsRef,
   setColorRangeOptions,
+  eyedropperSamplingModeRef,
   shadingModeRef,
   brushSizeRef,
   setBrushSize,
@@ -405,6 +409,7 @@ export function usePointerAndGestureController({
   stepEditorFrame,
   fitView,
   applySurfaceTransform,
+  applyImmediateZoomPan,
   scheduleZoomPanSync,
   zoomAt,
   localPoint,
@@ -949,10 +954,32 @@ export function usePointerAndGestureController({
     }
   }, [])
 
+  function sampleColorAtPoint(
+    doc: ProjectDocument,
+    layerId: Id,
+    pt: Point,
+    mode: EyedropperSamplingMode,
+  ): { readonly r: number; readonly g: number; readonly b: number; readonly a: number } | null {
+    if (mode === 'current-layer') {
+      const rgba = resolveSamplingRgbaBuffer(doc, layerId, 'current-layer', null)
+      if (rgba === null) return null
+      if (pt.x < 0 || pt.y < 0 || pt.x >= doc.canvas.width || pt.y >= doc.canvas.height) return null
+      const off = (pt.y * doc.canvas.width + pt.x) * 4
+      return {
+        r: rgba[off] ?? 0,
+        g: rgba[off + 1] ?? 0,
+        b: rgba[off + 2] ?? 0,
+        a: rgba[off + 3] ?? 0,
+      }
+    }
+    return sampleComposite(doc, pt.x, pt.y)
+  }
+
   function sampleQuickEyedropperAt(clientX: number, clientY: number): void {
     const pt = documentPoint({ clientX, clientY })
     if (!pixelInsideDocument(documentModel, pt)) return
-    const sampled = sampleComposite(documentModel, pt.x, pt.y)
+    const mode = eyedropperSamplingModeRef?.current ?? 'composite'
+    const sampled = sampleColorAtPoint(documentModel, snapshot.activeLayerId, pt, mode)
     if (sampled !== null && sampled.a > 0) {
       const color = colorToHex(sampled)
       selectColor(color)
@@ -1604,15 +1631,23 @@ export function usePointerAndGestureController({
       }
     }
 
-    if (toolRef.current === 'eyedropper') {
-      if (event.pointerType === 'touch') {
+    const isTempAltEyedropper =
+      event.pointerType === 'mouse' &&
+      event.altKey &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      toolSupportsAltEyedropper(toolRef.current)
+
+    if (toolRef.current === 'eyedropper' || isTempAltEyedropper) {
+      if (event.pointerType === 'touch' && !isTempAltEyedropper) {
         pendingTouchTapRef.current = { kind: 'eyedropper', point }
         if (!event.currentTarget.hasPointerCapture(event.pointerId)) {
           event.currentTarget.setPointerCapture(event.pointerId)
         }
         return
       }
-      const sampled = sampleComposite(documentModel, point.x, point.y)
+      const samplingMode = eyedropperSamplingModeRef?.current ?? 'composite'
+      const sampled = sampleColorAtPoint(documentModel, snapshot.activeLayerId, point, samplingMode)
       if (sampled === null || sampled.a === 0) {
         setStatus(translateActive('msg.noOpaquePixelSample'))
         return
@@ -1620,8 +1655,13 @@ export function usePointerAndGestureController({
       const color = colorToHex(sampled)
       selectColor(color)
       if (documentModel.colorMode === 'rgba8') setActiveAlpha(sampled.a)
-      setStatus(translateActive('msg.sampledFromComposite', { hex: color }))
-      if (prefsRef.current.returnAfterEyedropper) {
+      setStatus(
+        translateActive(
+          samplingMode === 'current-layer' ? 'msg.sampledFromLayer' : 'msg.sampledFromComposite',
+          { hex: color },
+        ),
+      )
+      if (!isTempAltEyedropper && prefsRef.current.returnAfterEyedropper) {
         setTool(previousTool)
       }
       return
@@ -2635,7 +2675,11 @@ export function usePointerAndGestureController({
       touchesRef.current.delete(event.pointerId)
       if (touchesRef.current.size < 2 && gestureRef.current !== null) {
         gestureRef.current = null
-        setPan(panStateRef.current)
+        if (applyImmediateZoomPan) {
+          applyImmediateZoomPan(zoomRef.current, panStateRef.current)
+        } else {
+          setPan(panStateRef.current)
+        }
       }
       if (touchesRef.current.size < 3 && threeFingerSlideRef.current !== null) {
         threeFingerSlideRef.current = null
@@ -2705,14 +2749,27 @@ export function usePointerAndGestureController({
         if (completedSingleTouchTap && touchesRef.current.size === 0) {
           const tapPt = pendingTap.point
           if (pendingTap.kind === 'eyedropper') {
-            const sampled = sampleComposite(documentModel, tapPt.x, tapPt.y)
+            const samplingMode = eyedropperSamplingModeRef?.current ?? 'composite'
+            const sampled = sampleColorAtPoint(
+              documentModel,
+              snapshot.activeLayerId,
+              tapPt,
+              samplingMode,
+            )
             if (sampled === null || sampled.a === 0) {
               setStatus(translateActive('msg.noOpaquePixelSample'))
             } else {
               const color = colorToHex(sampled)
               selectColor(color)
               if (documentModel.colorMode === 'rgba8') setActiveAlpha(sampled.a)
-              setStatus(translateActive('msg.sampledFromComposite', { hex: color }))
+              setStatus(
+                translateActive(
+                  samplingMode === 'current-layer'
+                    ? 'msg.sampledFromLayer'
+                    : 'msg.sampledFromComposite',
+                  { hex: color },
+                ),
+              )
               if (prefsRef.current.returnAfterEyedropper) {
                 setTool(previousTool)
               }

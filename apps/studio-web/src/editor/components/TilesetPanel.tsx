@@ -5,7 +5,7 @@ import { Icon } from '../icons'
 import { getStudioPortalTarget } from './StudioModal'
 import { NumericInput } from '../input/NumericInput'
 import { useStudioLocale, useStudioText } from '../localeContext'
-import { evaluateNumericDraft } from '../input/numericDraft'
+import { computeSteppedNumericValue, evaluateNumericDraft } from '../input/numericDraft'
 import {
   buildTilesetGridCells,
   clampTilesetExportPadding,
@@ -1222,7 +1222,43 @@ export function TilesetPanel({
               setDimError(null)
             }}
             onBlur={() => commitTileDimensions(dimWidthDraft, dimHeightDraft)}
+            onWheel={(e) => {
+              if (window.document.activeElement !== e.currentTarget || e.deltaY === 0) return
+              e.preventDefault()
+              e.stopPropagation()
+              const parsed = evaluateNumericDraft(dimWidthDraft, { min: 1, max: 256, integer: true })
+              const base = parsed.ok ? parsed.value : config.tileWidth
+              const next = computeSteppedNumericValue(base, e.deltaY < 0 ? 1 : -1, {
+                min: 1,
+                max: 256,
+                step: 1,
+                integer: true,
+                shiftKey: e.shiftKey,
+                altKey: e.altKey,
+              })
+              const nextStr = String(next)
+              setDimWidthDraft(nextStr)
+              commitTileDimensions(nextStr, dimHeightDraft)
+            }}
             onKeyDown={(e) => {
+              if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+                e.preventDefault()
+                e.stopPropagation()
+                const parsed = evaluateNumericDraft(dimWidthDraft, { min: 1, max: 256, integer: true })
+                const base = parsed.ok ? parsed.value : config.tileWidth
+                const next = computeSteppedNumericValue(base, e.key === 'ArrowUp' ? 1 : -1, {
+                  min: 1,
+                  max: 256,
+                  step: 1,
+                  integer: true,
+                  shiftKey: e.shiftKey,
+                  altKey: e.altKey,
+                })
+                const nextStr = String(next)
+                setDimWidthDraft(nextStr)
+                commitTileDimensions(nextStr, dimHeightDraft)
+                return
+              }
               if (e.key === 'Enter') {
                 commitTileDimensions(dimWidthDraft, dimHeightDraft)
                 return
@@ -1251,7 +1287,43 @@ export function TilesetPanel({
               setDimError(null)
             }}
             onBlur={() => commitTileDimensions(dimWidthDraft, dimHeightDraft)}
+            onWheel={(e) => {
+              if (window.document.activeElement !== e.currentTarget || e.deltaY === 0) return
+              e.preventDefault()
+              e.stopPropagation()
+              const parsed = evaluateNumericDraft(dimHeightDraft, { min: 1, max: 256, integer: true })
+              const base = parsed.ok ? parsed.value : config.tileHeight
+              const next = computeSteppedNumericValue(base, e.deltaY < 0 ? 1 : -1, {
+                min: 1,
+                max: 256,
+                step: 1,
+                integer: true,
+                shiftKey: e.shiftKey,
+                altKey: e.altKey,
+              })
+              const nextStr = String(next)
+              setDimHeightDraft(nextStr)
+              commitTileDimensions(dimWidthDraft, nextStr)
+            }}
             onKeyDown={(e) => {
+              if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+                e.preventDefault()
+                e.stopPropagation()
+                const parsed = evaluateNumericDraft(dimHeightDraft, { min: 1, max: 256, integer: true })
+                const base = parsed.ok ? parsed.value : config.tileHeight
+                const next = computeSteppedNumericValue(base, e.key === 'ArrowUp' ? 1 : -1, {
+                  min: 1,
+                  max: 256,
+                  step: 1,
+                  integer: true,
+                  shiftKey: e.shiftKey,
+                  altKey: e.altKey,
+                })
+                const nextStr = String(next)
+                setDimHeightDraft(nextStr)
+                commitTileDimensions(dimWidthDraft, nextStr)
+                return
+              }
               if (e.key === 'Enter') {
                 commitTileDimensions(dimWidthDraft, dimHeightDraft)
                 return

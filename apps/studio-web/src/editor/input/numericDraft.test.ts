@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { evaluateNumericDraft } from './numericDraft'
+import {
+  computeSteppedNumericValue,
+  evaluateNumericDraft,
+  resolveNumericStep,
+} from './numericDraft'
 
 const canvas = { min: 8, max: 512, integer: true as const }
 
@@ -51,5 +55,31 @@ describe('evaluateNumericDraft', () => {
       ok: true,
       value: -16,
     })
+  })
+})
+
+describe('resolveNumericStep & computeSteppedNumericValue', () => {
+  it('applies Shift coarse multiplier (10x) and Alt fine step safely', () => {
+    expect(resolveNumericStep({ step: 1, integer: true })).toBe(1)
+    expect(resolveNumericStep({ step: 1, integer: true, shiftKey: true })).toBe(10)
+    expect(resolveNumericStep({ step: 5, integer: true, altKey: true })).toBe(1)
+    expect(resolveNumericStep({ step: 1, integer: false, altKey: true })).toBe(0.1)
+    expect(resolveNumericStep({ step: 0.05, fineStep: 0.01, integer: false, altKey: true })).toBe(0.01)
+  })
+
+  it('steps values cleanly within [min, max] bounds and rounds decimal drift', () => {
+    expect(computeSteppedNumericValue(10, 1, { min: 0, max: 100, shiftKey: true })).toBe(20)
+    expect(computeSteppedNumericValue(96, 1, { min: 0, max: 100, shiftKey: true })).toBe(100)
+    expect(computeSteppedNumericValue(4, -1, { min: 0, max: 100, shiftKey: true })).toBe(0)
+    expect(
+      computeSteppedNumericValue(1.0, 1, {
+        min: 0.2,
+        max: 3,
+        integer: false,
+        step: 0.05,
+        fineStep: 0.01,
+        altKey: true,
+      }),
+    ).toBe(1.01)
   })
 })

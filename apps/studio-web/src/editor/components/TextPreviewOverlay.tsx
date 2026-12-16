@@ -13,6 +13,7 @@ import {
   type TextPlacementPhase,
 } from './textPlacement'
 import { useStudioText } from '../localeContext'
+import { computeRotatedResizeCursor } from '../tools/toolSystem'
 
 const HANDLES: readonly TextHandle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']
 
@@ -269,7 +270,11 @@ export function TextPreviewOverlay({
                 className={`text-selection-handle handle-${handle}`}
                 data-testid={`text-handle-${handle}`}
                 aria-label={t('textOverlay.resizeHandle', { handle })}
-                style={{ width: handleSize, height: handleSize }}
+                style={{
+                  width: handleSize,
+                  height: handleSize,
+                  cursor: computeRotatedResizeCursor(handle, rotation),
+                }}
                 onPointerDown={(event) => begin(event, handle)}
                 onPointerMove={move}
                 onPointerUp={end}

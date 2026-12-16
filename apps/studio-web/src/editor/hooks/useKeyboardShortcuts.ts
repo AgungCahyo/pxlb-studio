@@ -170,6 +170,14 @@ export interface UseKeyboardShortcutsParams {
   readonly setSizeBoardOpen: Dispatch<SetStateAction<boolean>>
   readonly setSqueezeMenuOpen: Dispatch<SetStateAction<boolean>>
   readonly setBrushSize: Dispatch<SetStateAction<number>>
+  readonly onSpaceHeldChange?: (held: boolean) => void
+  readonly onAltHeldChange?: (held: boolean) => void
+  readonly onSwapColors?: () => void
+  readonly onOpenTextTool?: () => void
+  readonly onZoomIn?: () => void
+  readonly onZoomOut?: () => void
+  readonly onDeselect?: () => void
+  readonly onInvertSelection?: () => void
 }
 
 export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
@@ -394,20 +402,60 @@ export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
           return
         }
         current.spaceRef.current = true
+        current.onSpaceHeldChange?.(true)
         return
       }
-      if (event.key === 'Alt' && current.strokeRef?.current?.tool === 'rect') {
-        event.preventDefault()
-        current.onSetShapeModifier?.('rotate')
+      if (event.key === 'Alt') {
+        if (current.strokeRef?.current?.tool === 'rect') {
+          event.preventDefault()
+          current.onSetShapeModifier?.('rotate')
+          return
+        }
+        if (!event.ctrlKey && !event.metaKey) {
+          current.onAltHeldChange?.(true)
+        }
         return
       }
 
       const shortcutMap = resolveKeyboardShortcuts(current.keyboardShortcuts)
       const action = matchCustomShortcutAction(event, shortcutMap)
       if (action === null) {
-        if (event.key === '?' && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        const hasMod = event.ctrlKey || event.metaKey
+        const lowerKey = event.key.toLowerCase()
+        if (event.key === '?' && !hasMod && !event.altKey) {
           event.preventDefault()
           current.setShortcutsReferenceOpen?.((v) => !v)
+          return
+        }
+        if (!hasMod && !event.altKey && !event.shiftKey && lowerKey === 'x' && current.onSwapColors) {
+          event.preventDefault()
+          current.onSwapColors()
+          return
+        }
+        if (!hasMod && !event.altKey && !event.shiftKey && lowerKey === 't' && current.onOpenTextTool) {
+          event.preventDefault()
+          current.onOpenTextTool()
+          return
+        }
+        if (hasMod && !event.altKey && (event.key === '=' || event.key === '+') && current.onZoomIn) {
+          event.preventDefault()
+          current.onZoomIn()
+          return
+        }
+        if (hasMod && !event.altKey && (event.key === '-' || event.key === '_') && current.onZoomOut) {
+          event.preventDefault()
+          current.onZoomOut()
+          return
+        }
+        if (hasMod && !event.altKey && !event.shiftKey && lowerKey === 'd' && current.onDeselect) {
+          event.preventDefault()
+          current.onDeselect()
+          return
+        }
+        if (!hasMod && !event.altKey && event.shiftKey && lowerKey === 'i' && current.onInvertSelection) {
+          event.preventDefault()
+          current.onInvertSelection()
+          return
         }
         return
       }
@@ -591,9 +639,11 @@ export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
       const current = latestRef.current
       if (event.code === 'Space') {
         current.spaceRef.current = false
+        current.onSpaceHeldChange?.(false)
         current.onSetShapeModifier?.('none')
       }
       if (event.key === 'Alt') {
+        current.onAltHeldChange?.(false)
         current.onSetShapeModifier?.('none')
       }
       if (event.key === 'Shift') current.shiftKeyRef.current = false
@@ -603,6 +653,8 @@ export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
       const current = latestRef.current
       current.spaceRef.current = false
       current.shiftKeyRef.current = false
+      current.onSpaceHeldChange?.(false)
+      current.onAltHeldChange?.(false)
       current.onSetShapeModifier?.('none')
     }
 

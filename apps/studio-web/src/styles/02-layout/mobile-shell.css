@@ -817,6 +817,17 @@
   font-weight: 700;
 }
 
+.workspace.workspace-mobile .sheet-range-num {
+  width: 52px;
+  min-width: 46px;
+  min-height: 36px;
+  padding: 2px 5px;
+  font-size: 11px;
+  text-align: right;
+  color: var(--accent);
+  font-weight: 700;
+}
+
 .workspace.workspace-mobile .context-sheet-controls {
   display: flex;
   flex-direction: column;

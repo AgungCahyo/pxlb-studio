@@ -98,6 +98,11 @@ import type {
 import type { ExtractedTile, TilePlacementMode } from '../tileset'
 import { fitZoom } from '../utils/geometry'
 import { useImmediateRefState, useSyncedState } from './useSyncedState'
+import {
+  loadPersistedToolOptions,
+  savePersistedToolOptions,
+  type EyedropperSamplingMode,
+} from '../tools/toolSystem'
 
 export function computeUpdatedRecentColors(
   prev: readonly string[],
@@ -109,52 +114,54 @@ export function computeUpdatedRecentColors(
 }
 
 export function useToolAndWorkspaceState() {
+  const initialToolOptions = useMemo(() => loadPersistedToolOptions(), [])
   const [tool, setTool, toolRef] = useSyncedState<ToolId>('brush')
   const [previousTool, setPreviousTool] = useState<ToolId>('brush')
-  const [shapeMode, setShapeMode, shapeModeRef] = useSyncedState<ShapeMode>('rect-outline')
-  const [brushMode, setBrushMode, brushModeRef] = useSyncedState<BrushMode>('square')
+  const [shapeMode, setShapeMode, shapeModeRef] = useSyncedState<ShapeMode>(
+    initialToolOptions.shapeMode,
+  )
+  const [brushMode, setBrushMode, brushModeRef] = useSyncedState<BrushMode>(
+    initialToolOptions.brushMode,
+  )
   const [ditherPattern, setDitherPattern, ditherPatternRef] =
-    useSyncedState<DitherPattern>('bayer-4x4')
-  const [shadingMode, setShadingMode, shadingModeRef] = useSyncedState<ShadingMode>('off')
+    useSyncedState<DitherPattern>(initialToolOptions.ditherPattern)
+  const [shadingMode, setShadingMode, shadingModeRef] = useSyncedState<ShadingMode>(
+    initialToolOptions.shadingMode,
+  )
   const [selectionType, setSelectionType, selectionTypeRef] =
-    useSyncedState<SelectionShapeType>('box')
+    useSyncedState<SelectionShapeType>(initialToolOptions.selectionType)
   const [selectionMode, setSelectionMode, selectionModeRef] =
     useSyncedState<SelectionCombineMode>('replace')
-  const [bucketOptions, setBucketOptions, bucketOptionsRef] = useSyncedState<BucketOptions>({
-    contiguous: true,
-    tolerance: 0,
-    fillMode: 'solid',
-    ditherPattern: 'none',
-    samplingMode: 'current-layer',
-  })
-  const [wandOptions, setWandOptions, wandOptionsRef] = useSyncedState<WandOptions>({
-    contiguous: true,
-    tolerance: 0,
-    samplingMode: 'current-layer',
-    samplingLayerId: null,
-    diagonal: false,
-  })
+  const [bucketOptions, setBucketOptions, bucketOptionsRef] = useSyncedState<BucketOptions>(
+    initialToolOptions.bucketOptions,
+  )
+  const [wandOptions, setWandOptions, wandOptionsRef] = useSyncedState<WandOptions>(
+    initialToolOptions.wandOptions,
+  )
   const [colorRangeOptions, setColorRangeOptions, colorRangeOptionsRef] =
-    useSyncedState<ColorRangeSelectionOptions>({
-      tolerance: 24,
-      alphaSensitivity: 100,
-      contiguous: false,
-      samplingMode: 'current-layer',
-      samplingLayerId: null,
-      diagonal: false,
-      sampledHex: '#000000',
-      sampledAlpha: 255,
-    })
+    useSyncedState<ColorRangeSelectionOptions>(initialToolOptions.colorRangeOptions)
+  const [eyedropperSamplingMode, setEyedropperSamplingMode, eyedropperSamplingModeRef] =
+    useSyncedState<EyedropperSamplingMode>(initialToolOptions.eyedropperSamplingMode)
   const [marchingAntsOpacity, setMarchingAntsOpacity] = useState(100)
   const [polygonDraft, setPolygonDraft] = useState<Point[]>([])
   const [polygonHover, setPolygonHover] = useState<Point | null>(null)
-  const [brushSize, setBrushSize, brushSizeRef] = useSyncedState(1)
-  const [brushOpacity, setBrushOpacity, brushOpacityRef] = useSyncedState(100)
+  const [brushSize, setBrushSize, brushSizeRef] = useSyncedState(initialToolOptions.brushSize)
+  const [brushOpacity, setBrushOpacity, brushOpacityRef] = useSyncedState(
+    initialToolOptions.brushOpacity,
+  )
   const [activeColor, setActiveColor, activeColorRef] = useSyncedState('#000000')
   const [activeAlpha, setActiveAlpha, activeAlphaRef] = useSyncedState(255)
-  const [watercolorMode, setWatercolorMode, watercolorModeRef] = useSyncedState(false)
-  const [sprayMode, setSprayMode, sprayModeRef] = useSyncedState<'size' | 'opacity'>('size')
-  const [sprayIntensity, setSprayIntensity, sprayIntensityRef] = useSyncedState(65)
+  const [watercolorMode, setWatercolorMode, watercolorModeRef] = useSyncedState(
+    initialToolOptions.watercolorMode,
+  )
+  const [sprayMode, setSprayMode, sprayModeRef] = useSyncedState<'size' | 'opacity'>(
+    initialToolOptions.sprayMode,
+  )
+  const [sprayIntensity, setSprayIntensity, sprayIntensityRef] = useSyncedState(
+    initialToolOptions.sprayIntensity,
+  )
+  const [spaceHeld, setSpaceHeld] = useState(false)
+  const [altHeld, setAltHeld] = useState(false)
   const [previousColor, setPreviousColor] = useState('#ffffff')
   const [recentColors, setRecentColors] = useState<string[]>([
     '#000000',
@@ -573,15 +580,7 @@ export function useToolAndWorkspaceState() {
       readonly falloff: 'linear' | 'exponential' | 'inverse-square' | 'stepped'
       readonly glowColor: string | null
       readonly blendMode: 'add' | 'screen' | 'normal'
-    }>({
-      lightingMode: 'pixelated',
-      intensity: 115,
-      glowRadius: 5,
-      spread: 26,
-      falloff: 'exponential',
-      glowColor: null,
-      blendMode: 'add',
-    })
+    }>(initialToolOptions.lightingToolOptions)
   const [lightingDragPreview, setLightingDragPreview] = useState<{
     readonly tool: 'light-brush' | 'light-beam' | 'light-streak' | 'light-trail' | 'neon-pen'
     readonly origin: { readonly x: number; readonly y: number }
@@ -666,18 +665,32 @@ export function useToolAndWorkspaceState() {
     useSyncedState(false)
   const [snapToGuides, setSnapToGuides, snapToGuidesRef] = useSyncedState(true)
 
-  const [stabilizer, setStabilizer, stabilizerRef] = useSyncedState(0)
-  const [perfectAngle, setPerfectAngle, perfectAngleRef] = useSyncedState(false)
-  const [lineCurveMode, setLineCurveMode, lineCurveModeRef] = useSyncedState(false)
-  const [polygonSides, setPolygonSides, polygonSidesRef] = useSyncedState(5)
-  const [polygonCornerRadius, setPolygonCornerRadius, polygonCornerRadiusRef] = useSyncedState(0)
-  const [shapePerfectRatio, setShapePerfectRatio, shapePerfectRatioRef] = useSyncedState(false)
-  const [shapeCenterOrigin, setShapeCenterOrigin, shapeCenterOriginRef] = useSyncedState(false)
+  const [stabilizer, setStabilizer, stabilizerRef] = useSyncedState(initialToolOptions.stabilizer)
+  const [perfectAngle, setPerfectAngle, perfectAngleRef] = useSyncedState(
+    initialToolOptions.perfectAngle,
+  )
+  const [lineCurveMode, setLineCurveMode, lineCurveModeRef] = useSyncedState(
+    initialToolOptions.lineCurveMode,
+  )
+  const [polygonSides, setPolygonSides, polygonSidesRef] = useSyncedState(
+    initialToolOptions.polygonSides,
+  )
+  const [polygonCornerRadius, setPolygonCornerRadius, polygonCornerRadiusRef] = useSyncedState(
+    initialToolOptions.polygonCornerRadius,
+  )
+  const [shapePerfectRatio, setShapePerfectRatio, shapePerfectRatioRef] = useSyncedState(
+    initialToolOptions.shapePerfectRatio,
+  )
+  const [shapeCenterOrigin, setShapeCenterOrigin, shapeCenterOriginRef] = useSyncedState(
+    initialToolOptions.shapeCenterOrigin,
+  )
   const [shapeDragActive, setShapeDragActive] = useState(false)
   const [shapeModifier, setShapeModifier, shapeModifierRef] = useSyncedState<
     'none' | 'move' | 'rotate'
   >('none')
-  const [liquifyMode, setLiquifyMode, liquifyModeRef] = useSyncedState<LiquifyMode>('push')
+  const [liquifyMode, setLiquifyMode, liquifyModeRef] = useSyncedState<LiquifyMode>(
+    initialToolOptions.liquifyMode,
+  )
   const [, , liquifyIntensityRef] = useSyncedState(65)
   const [rotAngleDeg, setRotAngleDeg] = useState(15)
 
@@ -694,7 +707,9 @@ export function useToolAndWorkspaceState() {
   )
   const [activeCustomObjectId, setActiveCustomObjectId, activeCustomObjectIdRef] =
     useSyncedState<string | null>(null)
-  const [strokeAutoAa, setStrokeAutoAa, strokeAutoAaRef] = useSyncedState(false)
+  const [strokeAutoAa, setStrokeAutoAa, strokeAutoAaRef] = useSyncedState(
+    initialToolOptions.strokeAutoAa,
+  )
   const [paletteLocked, setPaletteLocked, paletteLockedRef] = useSyncedState(false)
   const [tileToolMode, setTileToolMode, tileToolModeRef] = useSyncedState<TileToolMode>('pixel')
   const [autoNewTiles, setAutoNewTiles] = useState(true)
@@ -822,6 +837,59 @@ export function useToolAndWorkspaceState() {
     saveDownloadedThemes(downloadedThemes)
   }, [downloadedThemes])
   useEffect(() => {
+    savePersistedToolOptions({
+      brushSize,
+      brushOpacity,
+      brushMode,
+      ditherPattern,
+      shadingMode,
+      shapeMode,
+      selectionType,
+      bucketOptions,
+      wandOptions,
+      colorRangeOptions,
+      eyedropperSamplingMode,
+      watercolorMode,
+      sprayMode,
+      sprayIntensity,
+      liquifyMode,
+      stabilizer,
+      strokeAutoAa,
+      perfectAngle,
+      lineCurveMode,
+      polygonSides,
+      polygonCornerRadius,
+      shapePerfectRatio,
+      shapeCenterOrigin,
+      lightingToolOptions,
+    })
+  }, [
+    brushSize,
+    brushOpacity,
+    brushMode,
+    ditherPattern,
+    shadingMode,
+    shapeMode,
+    selectionType,
+    bucketOptions,
+    wandOptions,
+    colorRangeOptions,
+    eyedropperSamplingMode,
+    watercolorMode,
+    sprayMode,
+    sprayIntensity,
+    liquifyMode,
+    stabilizer,
+    strokeAutoAa,
+    perfectAngle,
+    lineCurveMode,
+    polygonSides,
+    polygonCornerRadius,
+    shapePerfectRatio,
+    shapeCenterOrigin,
+    lightingToolOptions,
+  ])
+  useEffect(() => {
     void syncCustomUiFontFace(customUiFont, prefs.uiFontMode).catch(() => {
       // Ignore font load errors on corrupted stored fonts
     })
@@ -925,6 +993,13 @@ export function useToolAndWorkspaceState() {
     colorRangeOptions,
     setColorRangeOptions,
     colorRangeOptionsRef,
+    eyedropperSamplingMode,
+    setEyedropperSamplingMode,
+    eyedropperSamplingModeRef,
+    spaceHeld,
+    setSpaceHeld,
+    altHeld,
+    setAltHeld,
     marchingAntsOpacity,
     setMarchingAntsOpacity,
     polygonDraft,

@@ -11,6 +11,7 @@ import {
   SHORTCUT_DESCRIPTORS,
   assignShortcutBinding,
   extractShortcutOverrides,
+  findStructuralShortcutConflict,
   formatShortcutForDisplay,
   resolveKeyboardShortcuts,
   shortcutFromKeyboardEvent,
@@ -510,6 +511,16 @@ export function SettingsModal({
             label: clearedLabel,
           }),
         )
+      } else {
+        const structuralConflict = findStructuralShortcutConflict(combo)
+        if (structuralConflict !== null) {
+          onNotify?.(
+            t('shortcuts.conflict.structural', {
+              combo: structuralConflict.combo,
+              label: structuralConflict.label,
+            }),
+          )
+        }
       }
     }
     window.addEventListener('keydown', onCaptureKeyDown, true)
@@ -2527,6 +2538,9 @@ export function SettingsModal({
 
   const renderShortcutsSection = (scopeLabel: string) => {
     const resolvedMap = resolveKeyboardShortcuts(prefs.keyboardShortcuts)
+    const customizedCount = SHORTCUT_DESCRIPTORS.filter(
+      (desc) => resolvedMap[desc.id] !== desc.defaultBinding,
+    ).length
     const sectionHeaderMatches =
       isSearching &&
       containsAny(normalizedGlobalQuery, [
@@ -2561,6 +2575,11 @@ export function SettingsModal({
             value={shortcutQuery}
             onChange={(e) => setShortcutQuery(e.target.value)}
           />
+          {customizedCount > 0 ? (
+            <span className="shortcuts-custom-count" data-testid="shortcuts-custom-count">
+              {t('shortcuts.customizedCount', { count: customizedCount })}
+            </span>
+          ) : null}
           {onOpenShortcutsReference !== undefined ? (
             <button
               type="button"
@@ -2611,6 +2630,9 @@ export function SettingsModal({
                   const isCapturing = capturingActionId === desc.id
                   const isCustomized = binding !== desc.defaultBinding
                   const defaultDisplay = formatShortcutForDisplay(desc.defaultBinding)
+                  const structuralConflict = isCustomized
+                    ? findStructuralShortcutConflict(binding)
+                    : null
                   return (
                     <div
                       key={desc.id}
@@ -2625,6 +2647,17 @@ export function SettingsModal({
                             data-testid={`shortcut-default-${desc.id}`}
                           >
                             {t('settings.keyboard.defaultLabel')} {defaultDisplay}
+                          </span>
+                        ) : null}
+                        {structuralConflict !== null ? (
+                          <span
+                            className="shortcut-conflict-hint"
+                            data-testid={`shortcut-conflict-${desc.id}`}
+                          >
+                            {t('shortcuts.conflict.structural', {
+                              combo: structuralConflict.combo,
+                              label: structuralConflict.label,
+                            })}
                           </span>
                         ) : null}
                       </div>

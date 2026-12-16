@@ -1,5 +1,6 @@
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { Icon } from '../icons'
+import { NumericInput } from '../input/NumericInput'
 import { useStudioText } from '../localeContext'
 import { usePopoverDismiss } from './usePopoverDismiss'
 
@@ -107,6 +108,18 @@ export function VerticalPixelSlider({
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerUp}
+      onWheel={(event) => {
+        if (disabled || Math.abs(event.deltaY) < 0.01) return
+        event.preventDefault()
+        event.stopPropagation()
+        const step = event.shiftKey ? Math.max(1, Math.round(span / 10)) : 1
+        const dir = event.deltaY < 0 ? 1 : -1
+        const nextVal = Math.max(min, Math.min(max, value + dir * step))
+        if (nextVal !== value) {
+          onChange(nextVal)
+          onCommit?.(nextVal)
+        }
+      }}
     >
       <div className="px-vslider-rail" aria-hidden="true">
         <div className="px-vslider-fill" style={{ height: `${pct}%` }} />
@@ -151,6 +164,9 @@ interface SliderBookmarkPopoverProps {
   readonly label: string
   readonly testIdKey?: string
   readonly unit: string
+  readonly min?: number
+  readonly max?: number
+  readonly defaultValue?: number
   readonly currentValue: number
   readonly bookmarks: readonly number[]
   readonly topOffsetPx: number
@@ -165,6 +181,9 @@ export function SliderBookmarkPopover({
   label,
   testIdKey,
   unit,
+  min = 0,
+  max = 100,
+  defaultValue,
   currentValue,
   bookmarks,
   topOffsetPx,
@@ -214,6 +233,34 @@ export function SliderBookmarkPopover({
         </button>
       </header>
       <div className="bookmark-body">
+        <div className="bookmark-direct-row">
+          <NumericInput
+            min={min}
+            max={max}
+            unit={unit}
+            {...(defaultValue !== undefined ? { defaultValue } : {})}
+            commitOnValidChange
+            wheelOnHover
+            className="bookmark-num-input"
+            data-testid={`bookmark-num-${resolvedTestIdKey}`}
+            aria-label={label}
+            value={currentValue}
+            onCommit={onSelectValue}
+          />
+          {defaultValue !== undefined ? (
+            <button
+              type="button"
+              className="mini-button bookmark-reset-btn"
+              data-testid={`bookmark-reset-${resolvedTestIdKey}`}
+              disabled={currentValue === defaultValue}
+              title={t('num.resetToDefault', { val: `${defaultValue}${unit}` })}
+              aria-label={t('num.resetToDefault', { val: `${defaultValue}${unit}` })}
+              onClick={() => onSelectValue(defaultValue)}
+            >
+              ↺
+            </button>
+          ) : null}
+        </div>
         <div className="bookmark-chips">
           {bookmarks.map((val) => {
             const isCurrent = val === currentValue

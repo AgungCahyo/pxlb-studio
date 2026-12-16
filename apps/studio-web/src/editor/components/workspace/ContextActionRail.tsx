@@ -11,6 +11,8 @@ import { createPortal } from 'react-dom'
 import type { Id, ProjectDocument } from '@pxlb/document'
 import type { WorkingPixelBuffer } from '@pxlb/engine'
 import { Icon } from '../../icons'
+import { NumericInput } from '../../input/NumericInput'
+import { formatShortcutForDisplay, resolveKeyboardShortcuts } from '../../config/keyboardShortcuts'
 import { useStudioText } from '../../localeContext'
 import {
   clearSelectionInWorking,
@@ -22,9 +24,11 @@ import {
   type DitherPattern,
   type EditorSelection,
   type SamplingMode,
+  type ShadingMode,
   type ShapeMode,
   type ToolId,
 } from '../../model'
+import type { EyedropperSamplingMode } from '../../tools/toolSystem'
 import { rotateWorkingBufferAngle, type LiquifyMode } from '../../pixquareTools'
 import { isLightingTool, type LightingToolOptions } from '../../effects/lightingTools'
 import { StudioColorField } from '../StudioColorField'
@@ -113,6 +117,7 @@ function RailRangeControl({
   min,
   max,
   step,
+  defaultValue,
   glyph,
   title,
   dialogLabel,
@@ -128,6 +133,7 @@ function RailRangeControl({
   readonly min: number
   readonly max: number
   readonly step: number
+  readonly defaultValue?: number
   readonly glyph: string
   readonly title: string
   readonly dialogLabel: string
@@ -139,6 +145,7 @@ function RailRangeControl({
   readonly layout?: 'rail' | 'sheet'
   readonly onChange: (value: number) => void
 }) {
+  const t = useStudioText()
   const [open, setOpen] = useState(false)
   const [place, setPlace] = useState<{ top: number; left: number; width: number } | null>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
@@ -151,11 +158,11 @@ function RailRangeControl({
       const trigger = triggerRef.current
       if (trigger === null) return
       const rect = trigger.getBoundingClientRect()
-      const width = Math.min(176, window.innerWidth - 16)
+      const width = Math.min(188, window.innerWidth - 16)
       const leftHanded = trigger.closest('.left-handed') !== null
       const preferred = leftHanded ? rect.right + 8 : rect.left - width - 8
       const left = Math.max(8, Math.min(preferred, window.innerWidth - width - 8))
-      const top = Math.max(8, Math.min(rect.top, window.innerHeight - 78))
+      const top = Math.max(8, Math.min(rect.top, window.innerHeight - 108))
       setPlace({ top, left, width })
     }
     placePopover()
@@ -181,6 +188,13 @@ function RailRangeControl({
     }
   }, [open, layout])
 
+  const stepFromWheel = (deltaY: number, shiftKey: boolean): void => {
+    const dir = deltaY < 0 ? 1 : -1
+    const stride = shiftKey ? step * 5 : step
+    const next = Math.max(min, Math.min(max, value + dir * stride))
+    if (next !== value) onChange(next)
+  }
+
   if (layout === 'sheet') {
     return (
       <label className="sheet-range-row" title={title}>
@@ -199,7 +213,20 @@ function RailRangeControl({
           aria-valuetext={`${value}${unit}`}
           onChange={(event) => onChange(Number(event.target.value))}
         />
-        <span className="sheet-range-value tabular" data-testid={`${testId}-value`}>
+        <NumericInput
+          min={min}
+          max={max}
+          step={step}
+          unit={unit}
+          {...(defaultValue !== undefined ? { defaultValue } : {})}
+          commitOnValidChange
+          className="sheet-range-num"
+          data-testid={`${testId}-num`}
+          aria-label={`${dialogLabel} (${unit})`}
+          value={value}
+          onCommit={onChange}
+        />
+        <span className="sheet-range-value tabular sr-only" data-testid={`${testId}-value`}>
           {value}{unit}
         </span>
       </label>
@@ -219,6 +246,12 @@ function RailRangeControl({
         aria-label={triggerAriaLabel ?? `${dialogLabel} ${value}${unit}`}
         onClick={() => setOpen((current) => !current)}
         onPointerDown={(event) => event.stopPropagation()}
+        onWheel={(event) => {
+          if (Math.abs(event.deltaY) < 0.01) return
+          event.preventDefault()
+          event.stopPropagation()
+          stepFromWheel(event.deltaY, event.shiftKey)
+        }}
       >
         <span>{glyph}</span>
         <span className="tabular">{value}</span>
@@ -260,6 +293,35 @@ function RailRangeControl({
                 aria-valuetext={`${value}${unit}`}
                 onChange={(event) => onChange(Number(event.target.value))}
               />
+              <div className="stabilizer-popover-num-row">
+                <NumericInput
+                  min={min}
+                  max={max}
+                  step={step}
+                  unit={unit}
+                  {...(defaultValue !== undefined ? { defaultValue } : {})}
+                  commitOnValidChange
+                  wheelOnHover
+                  className="stabilizer-num-input"
+                  data-testid={`${testId}-num`}
+                  aria-label={dialogLabel}
+                  value={value}
+                  onCommit={onChange}
+                />
+                {defaultValue !== undefined ? (
+                  <button
+                    type="button"
+                    className="mini-button stabilizer-reset-btn"
+                    data-testid={`${testId}-reset`}
+                    disabled={value === defaultValue}
+                    title={t('num.resetToDefault', { val: `${defaultValue}${unit}` })}
+                    aria-label={t('num.resetToDefault', { val: `${defaultValue}${unit}` })}
+                    onClick={() => onChange(defaultValue)}
+                  >
+                    ↺
+                  </button>
+                ) : null}
+              </div>
             </div>,
             triggerRef.current?.closest('.studio') ?? document.querySelector('.studio') ?? document.body,
           )
@@ -337,6 +399,13 @@ export interface ContextActionRailProps {
   readonly onFlipH?: () => void
   readonly onFlipV?: () => void
   readonly onRotate90?: () => void
+  readonly shadingMode?: ShadingMode | undefined
+  readonly onCycleShadingMode?: (() => void) | undefined
+  readonly eyedropperSamplingMode?: EyedropperSamplingMode | undefined
+  readonly onToggleEyedropperSamplingMode?: (() => void) | undefined
+  readonly canvasRotation?: number | undefined
+  readonly onZoomToPercent?: ((pct: number) => void) | undefined
+  readonly onResetCanvasRotation?: (() => void) | undefined
   readonly layout?: 'rail' | 'sheet' | undefined
 }
 
@@ -405,9 +474,21 @@ export function ContextActionRail({
   onFlipH,
   onFlipV,
   onRotate90,
+  shadingMode = 'off',
+  onCycleShadingMode,
+  eyedropperSamplingMode = 'composite',
+  onToggleEyedropperSamplingMode,
+  canvasRotation = 0,
+  onZoomToPercent,
+  onResetCanvasRotation,
   layout = 'rail',
 }: ContextActionRailProps) {
   const t = useStudioText()
+  const resolvedShortcuts = resolveKeyboardShortcuts(prefs.keyboardShortcuts)
+  const hintKey = (id: Parameters<typeof resolveKeyboardShortcuts>[0] extends never ? never : keyof typeof resolvedShortcuts): string => {
+    const b = resolvedShortcuts[id]
+    return b ? ` (${formatShortcutForDisplay(b)})` : ''
+  }
   const stabilizerTitleAmount =
     stabilizer === 0 ? t('ctxRail.extra.stabilizerOff') : `${stabilizer}%`
   const stabilizerLabel = t('ctxRail.stabilizer', { amount: '' }).replace('%', '').trim()
@@ -465,6 +546,14 @@ export function ContextActionRail({
               {...buildCycleHandlers((delta) =>
                 onSetPolygonSides((s) => stepOptionCycle(POLYGON_SIDE_OPTIONS, s, delta)),
               )}
+              onWheel={(e) => {
+                if (Math.abs(e.deltaY) < 0.01) return
+                e.preventDefault()
+                e.stopPropagation()
+                const step = e.shiftKey ? 4 : 1
+                const dir = e.deltaY < 0 ? 1 : -1
+                onSetPolygonSides((s) => Math.max(3, Math.min(24, s + dir * step)))
+              }}
             >
               {polygonSides}
               {t('ctxRail.shape.pts')}
@@ -485,7 +574,29 @@ export function ContextActionRail({
                 data-testid="shape-corner-radius"
                 aria-label={t('ctxRail.extra.polygonRadiusAria')}
                 onChange={(e) => onSetPolygonCornerRadius(Number(e.target.value))}
+                onWheel={(e) => {
+                  if (Math.abs(e.deltaY) < 0.01) return
+                  e.preventDefault()
+                  e.stopPropagation()
+                  const step = e.shiftKey ? 4 : 1
+                  const dir = e.deltaY < 0 ? 1 : -1
+                  onSetPolygonCornerRadius((r) => Math.max(0, Math.min(16, r + dir * step)))
+                }}
               />
+              {layout === 'sheet' ? (
+                <NumericInput
+                  min={0}
+                  max={16}
+                  defaultValue={0}
+                  unit="px"
+                  commitOnValidChange
+                  className="sheet-range-num"
+                  data-testid="shape-corner-radius-num"
+                  aria-label={t('ctxRail.extra.polygonRadiusAria')}
+                  value={polygonCornerRadius}
+                  onCommit={(val) => onSetPolygonCornerRadius(val)}
+                />
+              ) : null}
             </label>
           ) : null}
           <button
@@ -647,6 +758,7 @@ export function ContextActionRail({
                 min={10}
                 max={100}
                 step={1}
+                defaultValue={50}
                 glyph="Sp"
                 title={t('ctxRail.extra.sprayDensityTitle')}
                 dialogLabel={t('ctxRail.sprayDensity')}
@@ -696,11 +808,37 @@ export function ContextActionRail({
           >
             {t('ctxRail.shape.aa')}
           </button>
+          {onCycleShadingMode ? (
+            <button
+              type="button"
+              className={`context-pill-btn ${shadingMode !== 'off' ? 'active' : ''}`}
+              data-testid="brush-shading-mode"
+              aria-pressed={shadingMode !== 'off'}
+              title={`${t('ctxRail.brush.shadingTitle')}: ${
+                shadingMode === 'lighten'
+                  ? t('ctxRail.brush.shadingLighten')
+                  : shadingMode === 'darken'
+                    ? t('ctxRail.brush.shadingDarken')
+                    : t('ctxRail.brush.shadingOff')
+              }`}
+              aria-label={
+                shadingMode === 'lighten'
+                  ? t('ctxRail.brush.shadingLighten')
+                  : shadingMode === 'darken'
+                    ? t('ctxRail.brush.shadingDarken')
+                    : t('ctxRail.brush.shadingOff')
+              }
+              onClick={onCycleShadingMode}
+            >
+              {shadingMode === 'lighten' ? '+Lit' : shadingMode === 'darken' ? '-Drk' : 'Shd'}
+            </button>
+          ) : null}
           <RailRangeControl
             value={stabilizer}
             min={0}
             max={100}
             step={5}
+            defaultValue={0}
             glyph="St"
             title={t('ctxRail.extra.stabilizerTitle', { amount: stabilizerTitleAmount })}
             dialogLabel={stabilizerLabel}
@@ -770,6 +908,7 @@ export function ContextActionRail({
               min={10}
               max={100}
               step={1}
+              defaultValue={50}
               glyph="Sp"
               title={t('ctxRail.extra.sprayDensityTitle')}
               dialogLabel={t('ctxRail.sprayDensity')}
@@ -799,6 +938,105 @@ export function ContextActionRail({
           >
             <Icon name="pixel-perfect" />
           </button>
+          <RailRangeControl
+            value={stabilizer}
+            min={0}
+            max={100}
+            step={5}
+            defaultValue={0}
+            glyph="St"
+            title={t('ctxRail.extra.stabilizerTitle', { amount: stabilizerTitleAmount })}
+            dialogLabel={stabilizerLabel}
+            triggerAriaLabel={t('ctxRail.stabilizer', { amount: stabilizer })}
+            testId="eraser-stabilizer"
+            popoverId="eraser-stabilizer-popover"
+            active={stabilizer > 0}
+            layout={layout}
+            onChange={onSetStabilizer}
+          />
+        </div>
+      ) : null}
+
+      {tool === 'eyedropper' ? (
+        <div className="context-group" role="group" aria-label={t('tool.eyedropper')}>
+          {onToggleEyedropperSamplingMode ? (
+            <button
+              type="button"
+              className={`context-pill-btn ${eyedropperSamplingMode === 'current-layer' ? 'active' : ''}`}
+              data-testid="eyedropper-sampling-mode"
+              aria-pressed={eyedropperSamplingMode === 'current-layer'}
+              title={t('ctxRail.eyedropper.sourceTitle')}
+              aria-label={
+                eyedropperSamplingMode === 'current-layer'
+                  ? t('ctxRail.eyedropper.currentLayer')
+                  : t('ctxRail.eyedropper.composite')
+              }
+              onClick={onToggleEyedropperSamplingMode}
+            >
+              {layout === 'sheet'
+                ? eyedropperSamplingMode === 'current-layer'
+                  ? t('ctxRail.eyedropper.currentLayer')
+                  : t('ctxRail.eyedropper.composite')
+                : eyedropperSamplingMode === 'current-layer'
+                  ? 'Lyr'
+                  : 'Cmp'}
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className={`context-pill-btn ${prefs.returnAfterEyedropper ? 'active' : ''}`}
+            data-testid="eyedropper-auto-return"
+            aria-pressed={Boolean(prefs.returnAfterEyedropper)}
+            title={t('ctxRail.eyedropper.autoReturnTitle')}
+            aria-label={t('ctxRail.eyedropper.autoReturn')}
+            onClick={() =>
+              onUpdatePrefs((p) => ({ ...p, returnAfterEyedropper: !p.returnAfterEyedropper }))
+            }
+          >
+            {layout === 'sheet' ? t('ctxRail.eyedropper.autoReturn') : 'Ret'}
+          </button>
+        </div>
+      ) : null}
+
+      {tool === 'pan' && (onZoomToPercent || onResetCanvasRotation) ? (
+        <div className="context-group" role="group" aria-label={t('tool.hand')}>
+          {onZoomToPercent ? (
+            <>
+              <button
+                type="button"
+                className="context-pill-btn tabular"
+                data-testid="pan-zoom-100"
+                title={t('ctxRail.pan.zoom100')}
+                aria-label={t('ctxRail.pan.zoom100')}
+                onClick={() => onZoomToPercent(100)}
+              >
+                {t('ctxRail.pan.zoom100')}
+              </button>
+              <button
+                type="button"
+                className="context-pill-btn tabular"
+                data-testid="pan-zoom-200"
+                title={t('ctxRail.pan.zoom200')}
+                aria-label={t('ctxRail.pan.zoom200')}
+                onClick={() => onZoomToPercent(200)}
+              >
+                {t('ctxRail.pan.zoom200')}
+              </button>
+            </>
+          ) : null}
+          {onResetCanvasRotation ? (
+            <button
+              type="button"
+              className="context-pill-btn tabular"
+              data-testid="pan-reset-rotation"
+              disabled={Math.abs(canvasRotation) < 0.05}
+              title={t('ctxRail.pan.resetRotation')}
+              aria-label={t('ctxRail.pan.resetRotation')}
+              onClick={onResetCanvasRotation}
+            >
+              {t('ctxRail.pan.resetRotation')}
+            </button>
+          ) : null}
         </div>
       ) : null}
 
@@ -912,6 +1150,14 @@ export function ContextActionRail({
             {...buildCycleHandlers((delta) =>
               onSetRotAngleDeg(stepOptionCycle(ROTSPRITE_ANGLE_OPTIONS, rotAngleDeg, delta)),
             )}
+            onWheel={(e) => {
+              if (Math.abs(e.deltaY) < 0.01) return
+              e.preventDefault()
+              e.stopPropagation()
+              const step = e.shiftKey ? 15 : e.altKey ? 1 : 5
+              const dir = e.deltaY < 0 ? 1 : -1
+              onSetRotAngleDeg(Math.max(-180, Math.min(180, rotAngleDeg + dir * step)))
+            }}
           >
             {rotAngleDeg}°
           </button>
@@ -994,6 +1240,7 @@ export function ContextActionRail({
           <button
             type="button"
             className={`context-pill-btn tabular ${bucketOptions.tolerance > 0 ? 'active' : ''}`}
+            data-testid="bucket-tolerance"
             title={`${t('ctxRail.extra.bucketTolNotify', { val: bucketOptions.tolerance })} ${CYCLE_DIRECTION_HINT}`}
             aria-label={t('ctxRail.extra.bucketTolNotify', { val: bucketOptions.tolerance })}
             {...buildCycleHandlers((delta) =>
@@ -1003,6 +1250,17 @@ export function ContextActionRail({
                 return { ...o, tolerance: next }
               }),
             )}
+            onWheel={(e) => {
+              if (Math.abs(e.deltaY) < 0.01) return
+              e.preventDefault()
+              e.stopPropagation()
+              const step = e.shiftKey ? 16 : e.altKey ? 1 : 4
+              const dir = e.deltaY < 0 ? 1 : -1
+              onUpdateBucketOptions((o) => ({
+                ...o,
+                tolerance: Math.max(0, Math.min(255, o.tolerance + dir * step)),
+              }))
+            }}
           >
             T{bucketOptions.tolerance}
           </button>
@@ -1126,7 +1384,7 @@ export function ContextActionRail({
           <button
             type="button"
             className="context-btn"
-            title={t('ctxRail.extra.selAllTitle')}
+            title={`${t('ctxRail.extra.selAllTitle')}${hintKey('edit-select-all')}`}
             aria-label={t('ctxRail.extra.selAllTitle')}
             onClick={onSelectAllLayerContent}
           >
@@ -1135,7 +1393,7 @@ export function ContextActionRail({
           <button
             type="button"
             className="context-btn"
-            title={t('ctxRail.extra.selInvertTitle')}
+            title={`${t('ctxRail.extra.selInvertTitle')} (Shift + I)`}
             aria-label={t('ctxRail.extra.selInvertTitle')}
             onClick={() => {
               onUpdateSelection((curr) => invertEditorSelection(curr, width, height))
@@ -1160,7 +1418,7 @@ export function ContextActionRail({
                 type="button"
                 className="context-btn"
                 data-testid="ctx-sel-copy"
-                title={t('ctxRail.extra.selCopyTitle')}
+                title={`${t('ctxRail.extra.selCopyTitle')}${hintKey('edit-copy')}`}
                 aria-label={t('ctxRail.extra.selCopyTitle')}
                 onClick={onCopySelection}
               >
@@ -1171,7 +1429,7 @@ export function ContextActionRail({
                   type="button"
                   className="context-btn"
                   data-testid="ctx-sel-cut"
-                  title={t('ctxRail.extra.selCutTitle')}
+                  title={`${t('ctxRail.extra.selCutTitle')}${hintKey('edit-cut')}`}
                   aria-label={t('ctxRail.extra.selCutTitle')}
                   onClick={onCutSelection}
                 >
@@ -1183,7 +1441,7 @@ export function ContextActionRail({
                   type="button"
                   className="context-btn"
                   data-testid="ctx-sel-duplicate"
-                  title={t('ctxRail.extra.selDuplicateTitle')}
+                  title={`${t('ctxRail.extra.selDuplicateTitle')}${hintKey('edit-duplicate')}`}
                   aria-label={t('ctxRail.extra.selDuplicateTitle')}
                   onClick={onDuplicateSelection}
                 >
@@ -1198,7 +1456,7 @@ export function ContextActionRail({
               className="context-btn"
               data-testid="ctx-sel-paste"
               disabled={!canPasteSelection}
-              title={t('ctxRail.extra.selPasteTitle')}
+              title={`${t('ctxRail.extra.selPasteTitle')}${hintKey('edit-paste')}`}
               aria-label={t('ctxRail.extra.selPasteTitle')}
               onClick={onPasteSelection}
             >
@@ -1210,7 +1468,7 @@ export function ContextActionRail({
               type="button"
               className="context-btn"
               data-testid="ctx-sel-clear"
-              title={t('ctxRail.extra.selClearTitle')}
+              title={`${t('ctxRail.extra.selClearTitle')} (Del)`}
               aria-label={t('ctxRail.extra.selClearTitle')}
               onClick={onClearSelection}
             >
@@ -1277,6 +1535,7 @@ export function ContextActionRail({
             min={1}
             max={24}
             step={1}
+            defaultValue={5}
             glyph="R"
             unit="px"
             title={t('lightingTool.glowRadius')}
@@ -1294,6 +1553,7 @@ export function ContextActionRail({
             min={10}
             max={250}
             step={5}
+            defaultValue={115}
             glyph="In"
             unit="%"
             title={t('lightingTool.intensity')}
@@ -1312,6 +1572,7 @@ export function ContextActionRail({
               min={5}
               max={90}
               step={1}
+              defaultValue={26}
               glyph="Sp"
               unit="°"
               title={t('lightingTool.spread')}

@@ -18,6 +18,11 @@ import {
 import { NumericInput } from '../input/NumericInput'
 import { PALETTE_PRESETS } from '../model'
 import {
+  DEFAULT_TEXT_TOOL_CONFIG,
+  loadPersistedTextToolConfig,
+  savePersistedTextToolConfig,
+} from '../tools/toolSystem'
+import {
   DEFAULT_COLOR_ADJUSTMENT,
   DEFAULT_LEVELS_PARAMS,
   generateColorHarmonies,
@@ -30,6 +35,7 @@ import {
   type LevelsParams,
   type OutlineConfig,
   type PostProcessEffect,
+  type TextAlignMode,
   type TextToolParams,
 } from '../pixquareTools'
 
@@ -162,16 +168,22 @@ export function AdditionalToolsModal({
   const [ignoredColors, setIgnoredColors] = useState<string[]>([])
   const [ignoreCandidate, setIgnoreCandidate] = useState(secondaryColor)
 
-  // Text
+  // Text (persisted font/layout defaults across sessions)
+  const [initialTextCfg] = useState(() => loadPersistedTextToolConfig())
   const [textValue, setTextValue] = useState('PIXEL')
-  const [fontFamily, setFontFamily] = useState('monospace')
+  const [fontFamily, setFontFamily] = useState(initialTextCfg.fontFamily)
   const [customFonts, setCustomFonts] = useState<string[]>([])
-  const [fontSize, setFontSize] = useState(10)
+  const [fontSize, setFontSize] = useState(() =>
+    Math.min(textFontMax(docHeight), Math.max(TEXT_FONT_MIN, initialTextCfg.fontSize)),
+  )
   const [textColor, setTextColor] = useState(activeColor)
-  const [textAa, setTextAa] = useState(false)
-  const [textThreshold, setTextThreshold] = useState(128)
+  const [textAa, setTextAa] = useState(initialTextCfg.antiAlias)
+  const [textThreshold, setTextThreshold] = useState(initialTextCfg.threshold)
   const [textX, setTextX] = useState(2)
   const [textY, setTextY] = useState(4)
+  const [textAlign, setTextAlign] = useState<TextAlignMode>(initialTextCfg.align)
+  const [textLineSpacing, setTextLineSpacing] = useState(initialTextCfg.lineSpacing)
+  const [textLetterSpacing, setTextLetterSpacing] = useState(initialTextCfg.letterSpacing)
   const [textPreviewOn, setTextPreviewOn] = useState(false)
   const [textColorActive, setTextColorActive] = useState(false)
   const [fontImportError, setFontImportError] = useState('')
@@ -269,6 +281,18 @@ export function AdditionalToolsModal({
   }, [activeColor, textColorActive])
 
   useEffect(() => {
+    savePersistedTextToolConfig({
+      fontFamily,
+      fontSize,
+      align: textAlign,
+      lineSpacing: textLineSpacing,
+      letterSpacing: textLetterSpacing,
+      antiAlias: textAa,
+      threshold: textThreshold,
+    })
+  }, [fontFamily, fontSize, textAlign, textLineSpacing, textLetterSpacing, textAa, textThreshold])
+
+  useEffect(() => {
     if (onTextPreview === undefined) return
     if (!textOpen || !textPreviewOn) {
       onTextPreview(null)
@@ -283,13 +307,19 @@ export function AdditionalToolsModal({
       threshold: textThreshold,
       x: textX,
       y: textY,
+      align: textAlign,
+      lineSpacing: textLineSpacing,
+      letterSpacing: textLetterSpacing,
     })
   }, [
     fontFamily,
     fontSize,
     onTextPreview,
     textAa,
+    textAlign,
     textColor,
+    textLetterSpacing,
+    textLineSpacing,
     textOpen,
     textPreviewOn,
     textThreshold,
@@ -400,13 +430,25 @@ export function AdditionalToolsModal({
               </div>
               <label className="select-row">
                 <span>{t('addTools.replace.tol')} ({replaceTol})</span>
-                <input
-                  type="range"
-                  min={0}
-                  max={100}
-                  value={replaceTol}
-                  onChange={(e) => setReplaceTol(Number(e.target.value))}
-                />
+                <div className="slider-num-pair">
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={replaceTol}
+                    onChange={(e) => setReplaceTol(Number(e.target.value))}
+                  />
+                  <NumericInput
+                    data-testid="color-replace-tol-num"
+                    aria-label={t('addTools.replace.tol')}
+                    min={0}
+                    max={100}
+                    defaultValue={0}
+                    commitOnValidChange
+                    value={replaceTol}
+                    onCommit={setReplaceTol}
+                  />
+                </div>
               </label>
               <button
                 type="button"
@@ -461,66 +503,138 @@ export function AdditionalToolsModal({
                 <>
                   <label className="select-row">
                     <span>{t('addTools.adjust.hue')} ({adj.hue}°)</span>
-                    <input
-                      type="range"
-                      min={-180}
-                      max={180}
-                      value={adj.hue}
-                      onChange={(e) => setAdj((p) => ({ ...p, hue: Number(e.target.value) }))}
-                    />
+                    <div className="slider-num-pair">
+                      <input
+                        type="range"
+                        min={-180}
+                        max={180}
+                        value={adj.hue}
+                        onChange={(e) => setAdj((p) => ({ ...p, hue: Number(e.target.value) }))}
+                      />
+                      <NumericInput
+                        data-testid="color-adj-hue-num"
+                        aria-label={t('addTools.adjust.hue')}
+                        min={-180}
+                        max={180}
+                        defaultValue={0}
+                        commitOnValidChange
+                        value={adj.hue}
+                        onCommit={(hue) => setAdj((p) => ({ ...p, hue }))}
+                      />
+                    </div>
                   </label>
                   <label className="select-row">
                     <span>{t('addTools.adjust.saturation')} ({adj.saturation})</span>
-                    <input
-                      type="range"
-                      min={-100}
-                      max={100}
-                      value={adj.saturation}
-                      onChange={(e) => setAdj((p) => ({ ...p, saturation: Number(e.target.value) }))}
-                    />
+                    <div className="slider-num-pair">
+                      <input
+                        type="range"
+                        min={-100}
+                        max={100}
+                        value={adj.saturation}
+                        onChange={(e) => setAdj((p) => ({ ...p, saturation: Number(e.target.value) }))}
+                      />
+                      <NumericInput
+                        data-testid="color-adj-saturation-num"
+                        aria-label={t('addTools.adjust.saturation')}
+                        min={-100}
+                        max={100}
+                        defaultValue={0}
+                        commitOnValidChange
+                        value={adj.saturation}
+                        onCommit={(saturation) => setAdj((p) => ({ ...p, saturation }))}
+                      />
+                    </div>
                   </label>
                   <label className="select-row">
                     <span>{t('addTools.adjust.brightness')} ({adj.brightness})</span>
-                    <input
-                      type="range"
-                      min={-100}
-                      max={100}
-                      value={adj.brightness}
-                      onChange={(e) => setAdj((p) => ({ ...p, brightness: Number(e.target.value) }))}
-                    />
+                    <div className="slider-num-pair">
+                      <input
+                        type="range"
+                        min={-100}
+                        max={100}
+                        value={adj.brightness}
+                        onChange={(e) => setAdj((p) => ({ ...p, brightness: Number(e.target.value) }))}
+                      />
+                      <NumericInput
+                        data-testid="color-adj-brightness-num"
+                        aria-label={t('addTools.adjust.brightness')}
+                        min={-100}
+                        max={100}
+                        defaultValue={0}
+                        commitOnValidChange
+                        value={adj.brightness}
+                        onCommit={(brightness) => setAdj((p) => ({ ...p, brightness }))}
+                      />
+                    </div>
                   </label>
                 </>
               ) : (
                 <>
                   <label className="select-row">
                     <span>{t('addTools.adjust.red')} ({adj.red})</span>
-                    <input
-                      type="range"
-                      min={-255}
-                      max={255}
-                      value={adj.red}
-                      onChange={(e) => setAdj((p) => ({ ...p, red: Number(e.target.value) }))}
-                    />
+                    <div className="slider-num-pair">
+                      <input
+                        type="range"
+                        min={-255}
+                        max={255}
+                        value={adj.red}
+                        onChange={(e) => setAdj((p) => ({ ...p, red: Number(e.target.value) }))}
+                      />
+                      <NumericInput
+                        data-testid="color-adj-red-num"
+                        aria-label={t('addTools.adjust.red')}
+                        min={-255}
+                        max={255}
+                        defaultValue={0}
+                        commitOnValidChange
+                        value={adj.red}
+                        onCommit={(red) => setAdj((p) => ({ ...p, red }))}
+                      />
+                    </div>
                   </label>
                   <label className="select-row">
                     <span>{t('addTools.adjust.green')} ({adj.green})</span>
-                    <input
-                      type="range"
-                      min={-255}
-                      max={255}
-                      value={adj.green}
-                      onChange={(e) => setAdj((p) => ({ ...p, green: Number(e.target.value) }))}
-                    />
+                    <div className="slider-num-pair">
+                      <input
+                        type="range"
+                        min={-255}
+                        max={255}
+                        value={adj.green}
+                        onChange={(e) => setAdj((p) => ({ ...p, green: Number(e.target.value) }))}
+                      />
+                      <NumericInput
+                        data-testid="color-adj-green-num"
+                        aria-label={t('addTools.adjust.green')}
+                        min={-255}
+                        max={255}
+                        defaultValue={0}
+                        commitOnValidChange
+                        value={adj.green}
+                        onCommit={(green) => setAdj((p) => ({ ...p, green }))}
+                      />
+                    </div>
                   </label>
                   <label className="select-row">
                     <span>{t('addTools.adjust.blue')} ({adj.blue})</span>
-                    <input
-                      type="range"
-                      min={-255}
-                      max={255}
-                      value={adj.blue}
-                      onChange={(e) => setAdj((p) => ({ ...p, blue: Number(e.target.value) }))}
-                    />
+                    <div className="slider-num-pair">
+                      <input
+                        type="range"
+                        min={-255}
+                        max={255}
+                        value={adj.blue}
+                        onChange={(e) => setAdj((p) => ({ ...p, blue: Number(e.target.value) }))}
+                      />
+                      <NumericInput
+                        data-testid="color-adj-blue-num"
+                        aria-label={t('addTools.adjust.blue')}
+                        min={-255}
+                        max={255}
+                        defaultValue={0}
+                        commitOnValidChange
+                        value={adj.blue}
+                        onCommit={(blue) => setAdj((p) => ({ ...p, blue }))}
+                      />
+                    </div>
                   </label>
                 </>
               )}
@@ -582,33 +696,72 @@ export function AdditionalToolsModal({
               </svg>
               <label className="select-row">
                 <span>{t('addTools.levels.black')} ({levels.inBlack})</span>
-                <input
-                  type="range"
-                  min={0}
-                  max={250}
-                  value={levels.inBlack}
-                  onChange={(e) => setLevels((p) => ({ ...p, inBlack: Math.min(p.inWhite - 1, Number(e.target.value)) }))}
-                />
+                <div className="slider-num-pair">
+                  <input
+                    type="range"
+                    min={0}
+                    max={250}
+                    value={levels.inBlack}
+                    onChange={(e) => setLevels((p) => ({ ...p, inBlack: Math.min(p.inWhite - 1, Number(e.target.value)) }))}
+                  />
+                  <NumericInput
+                    data-testid="levels-in-black-num"
+                    aria-label={t('addTools.levels.black')}
+                    min={0}
+                    max={Math.max(0, levels.inWhite - 1)}
+                    defaultValue={0}
+                    commitOnValidChange
+                    value={levels.inBlack}
+                    onCommit={(inBlack) => setLevels((p) => ({ ...p, inBlack: Math.min(p.inWhite - 1, inBlack) }))}
+                  />
+                </div>
               </label>
               <label className="select-row">
                 <span>{t('addTools.levels.gamma')} ({levels.gamma.toFixed(2)})</span>
-                <input
-                  type="range"
-                  min={20}
-                  max={300}
-                  value={Math.round(levels.gamma * 100)}
-                  onChange={(e) => setLevels((p) => ({ ...p, gamma: Number(e.target.value) / 100 }))}
-                />
+                <div className="slider-num-pair">
+                  <input
+                    type="range"
+                    min={20}
+                    max={300}
+                    value={Math.round(levels.gamma * 100)}
+                    onChange={(e) => setLevels((p) => ({ ...p, gamma: Number(e.target.value) / 100 }))}
+                  />
+                  <NumericInput
+                    data-testid="levels-gamma-num"
+                    aria-label={t('addTools.levels.gamma')}
+                    min={0.2}
+                    max={3}
+                    integer={false}
+                    step={0.05}
+                    fineStep={0.01}
+                    defaultValue={1}
+                    commitOnValidChange
+                    value={Number(levels.gamma.toFixed(2))}
+                    onCommit={(gamma) => setLevels((p) => ({ ...p, gamma }))}
+                  />
+                </div>
               </label>
               <label className="select-row">
                 <span>{t('addTools.levels.white')} ({levels.inWhite})</span>
-                <input
-                  type="range"
-                  min={5}
-                  max={255}
-                  value={levels.inWhite}
-                  onChange={(e) => setLevels((p) => ({ ...p, inWhite: Math.max(p.inBlack + 1, Number(e.target.value)) }))}
-                />
+                <div className="slider-num-pair">
+                  <input
+                    type="range"
+                    min={5}
+                    max={255}
+                    value={levels.inWhite}
+                    onChange={(e) => setLevels((p) => ({ ...p, inWhite: Math.max(p.inBlack + 1, Number(e.target.value)) }))}
+                  />
+                  <NumericInput
+                    data-testid="levels-in-white-num"
+                    aria-label={t('addTools.levels.white')}
+                    min={Math.min(255, levels.inBlack + 1)}
+                    max={255}
+                    defaultValue={255}
+                    commitOnValidChange
+                    value={levels.inWhite}
+                    onCommit={(inWhite) => setLevels((p) => ({ ...p, inWhite: Math.max(p.inBlack + 1, inWhite) }))}
+                  />
+                </div>
               </label>
               <label className="select-row">
                 <span>{t('addTools.levels.output')} ({levels.outBlack}..{levels.outWhite})</span>
@@ -813,13 +966,25 @@ export function AdditionalToolsModal({
               </label>
               <label className="select-row">
                 <span>{t('addTools.text.size', { px: fontSize })}</span>
-                <input
-                  type="range"
-                  min={5}
-                  max={textFontMax(docHeight)}
-                  value={fontSize}
-                  onChange={(e) => setFontSize(Number(e.target.value))}
-                />
+                <div className="slider-num-pair">
+                  <input
+                    type="range"
+                    min={TEXT_FONT_MIN}
+                    max={textFontMax(docHeight)}
+                    value={fontSize}
+                    onChange={(e) => setFontSize(Number(e.target.value))}
+                  />
+                  <NumericInput
+                    data-testid="text-font-size-num"
+                    aria-label={t('addTools.text.size', { px: fontSize })}
+                    min={TEXT_FONT_MIN}
+                    max={textFontMax(docHeight)}
+                    defaultValue={Math.min(textFontMax(docHeight), DEFAULT_TEXT_TOOL_CONFIG.fontSize)}
+                    commitOnValidChange
+                    value={fontSize}
+                    onCommit={setFontSize}
+                  />
+                </div>
               </label>
               <label className="select-row">
                 <span>{t('addTools.text.pos')}</span>
@@ -867,6 +1032,77 @@ export function AdditionalToolsModal({
                   {fontImportError}
                 </p>
               ) : null}
+              <div className="select-row">
+                <span>{t('addTools.text.align')}</span>
+                <div className="segment-row" role="group" aria-label={t('addTools.text.align')}>
+                  {(
+                    [
+                      ['left', 'addTools.text.alignLeft'],
+                      ['center', 'addTools.text.alignCenter'],
+                      ['right', 'addTools.text.alignRight'],
+                    ] as const
+                  ).map(([alignMode, labelKey]) => (
+                    <button
+                      key={alignMode}
+                      type="button"
+                      className={textAlign === alignMode ? 'active' : ''}
+                      data-testid={`text-align-${alignMode}`}
+                      aria-pressed={textAlign === alignMode}
+                      onClick={() => setTextAlign(alignMode)}
+                    >
+                      {t(labelKey)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <label className="select-row">
+                <span>{t('addTools.text.lineSpacing')} ({textLineSpacing}px)</span>
+                <div className="slider-num-pair">
+                  <input
+                    type="range"
+                    data-testid="text-line-spacing"
+                    min={-4}
+                    max={16}
+                    step={1}
+                    value={textLineSpacing}
+                    onChange={(e) => setTextLineSpacing(Number(e.target.value))}
+                  />
+                  <NumericInput
+                    data-testid="text-line-spacing-num"
+                    aria-label={t('addTools.text.lineSpacing')}
+                    min={-4}
+                    max={16}
+                    defaultValue={DEFAULT_TEXT_TOOL_CONFIG.lineSpacing}
+                    commitOnValidChange
+                    value={textLineSpacing}
+                    onCommit={setTextLineSpacing}
+                  />
+                </div>
+              </label>
+              <label className="select-row">
+                <span>{t('addTools.text.letterSpacing')} ({textLetterSpacing}px)</span>
+                <div className="slider-num-pair">
+                  <input
+                    type="range"
+                    data-testid="text-letter-spacing"
+                    min={-2}
+                    max={12}
+                    step={1}
+                    value={textLetterSpacing}
+                    onChange={(e) => setTextLetterSpacing(Number(e.target.value))}
+                  />
+                  <NumericInput
+                    data-testid="text-letter-spacing-num"
+                    aria-label={t('addTools.text.letterSpacing')}
+                    min={-2}
+                    max={12}
+                    defaultValue={DEFAULT_TEXT_TOOL_CONFIG.letterSpacing}
+                    commitOnValidChange
+                    value={textLetterSpacing}
+                    onCommit={setTextLetterSpacing}
+                  />
+                </div>
+              </label>
               <label className="check-row">
                 <input
                   type="checkbox"
@@ -890,38 +1126,73 @@ export function AdditionalToolsModal({
                 {!textAa ? (
                   <label className="select-row">
                     <span>{t('addTools.text.alphaThresh')} ({textThreshold})</span>
-                    <input
-                      type="range"
-                      data-testid="text-alpha-threshold"
-                      min={16}
-                      max={240}
-                      value={textThreshold}
-                      onChange={(e) => setTextThreshold(Number(e.target.value))}
-                    />
+                    <div className="slider-num-pair">
+                      <input
+                        type="range"
+                        data-testid="text-alpha-threshold"
+                        min={16}
+                        max={240}
+                        value={textThreshold}
+                        onChange={(e) => setTextThreshold(Number(e.target.value))}
+                      />
+                      <NumericInput
+                        data-testid="text-alpha-threshold-num"
+                        aria-label={t('addTools.text.alphaThresh')}
+                        min={16}
+                        max={240}
+                        defaultValue={DEFAULT_TEXT_TOOL_CONFIG.threshold}
+                        commitOnValidChange
+                        value={textThreshold}
+                        onCommit={setTextThreshold}
+                      />
+                    </div>
                   </label>
                 ) : null}
               </details>
               <p className="panel-note">
                 {t('addTools.extra.textPreviewNote')}
               </p>
-              <button
-                type="button"
-                className="button button-accent full-width-btn"
-                onClick={() =>
-                  onApplyText({
-                    text: textValue,
-                    fontFamily,
-                    fontSize,
-                    color: textColor,
-                    antiAlias: textAa,
-                    threshold: textThreshold,
-                    x: textX,
-                    y: textY,
-                  })
-                }
-              >
-                {t('addTools.text.stampBtn')}
-              </button>
+              <div className="settings-inline-actions">
+                <button
+                  type="button"
+                  className="button button-subtle"
+                  data-testid="text-reset-defaults"
+                  onClick={() => {
+                    setFontFamily(DEFAULT_TEXT_TOOL_CONFIG.fontFamily)
+                    setFontSize(
+                      Math.min(textFontMax(docHeight), Math.max(TEXT_FONT_MIN, DEFAULT_TEXT_TOOL_CONFIG.fontSize)),
+                    )
+                    setTextAlign(DEFAULT_TEXT_TOOL_CONFIG.align)
+                    setTextLineSpacing(DEFAULT_TEXT_TOOL_CONFIG.lineSpacing)
+                    setTextLetterSpacing(DEFAULT_TEXT_TOOL_CONFIG.letterSpacing)
+                    setTextAa(DEFAULT_TEXT_TOOL_CONFIG.antiAlias)
+                    setTextThreshold(DEFAULT_TEXT_TOOL_CONFIG.threshold)
+                  }}
+                >
+                  {t('addTools.text.resetDefaults')}
+                </button>
+                <button
+                  type="button"
+                  className="button button-accent"
+                  onClick={() =>
+                    onApplyText({
+                      text: textValue,
+                      fontFamily,
+                      fontSize,
+                      color: textColor,
+                      antiAlias: textAa,
+                      threshold: textThreshold,
+                      x: textX,
+                      y: textY,
+                      align: textAlign,
+                      lineSpacing: textLineSpacing,
+                      letterSpacing: textLetterSpacing,
+                    })
+                  }
+                >
+                  {t('addTools.text.stampBtn')}
+                </button>
+              </div>
             </div>
           ) : null}
 
@@ -962,13 +1233,25 @@ export function AdditionalToolsModal({
               </label>
               <label className="select-row">
                 <span>{t('addTools.helper.swatches')} ({helperCount})</span>
-                <input
-                  type="range"
-                  min={2}
-                  max={12}
-                  value={helperCount}
-                  onChange={(e) => setHelperCount(Number(e.target.value))}
-                />
+                <div className="slider-num-pair">
+                  <input
+                    type="range"
+                    min={2}
+                    max={12}
+                    value={helperCount}
+                    onChange={(e) => setHelperCount(Number(e.target.value))}
+                  />
+                  <NumericInput
+                    data-testid="color-helper-count-num"
+                    aria-label={t('addTools.helper.swatches')}
+                    min={2}
+                    max={12}
+                    defaultValue={6}
+                    commitOnValidChange
+                    value={helperCount}
+                    onCommit={setHelperCount}
+                  />
+                </div>
               </label>
               <div className="harmony-strip">
                 {harmonySwatches.map((hex, i) => (
@@ -1012,13 +1295,25 @@ export function AdditionalToolsModal({
             <div className="settings-group">
               <label className="select-row">
                 <span>{t('addTools.aa.intensity')} ({aaIntensity}%)</span>
-                <input
-                  type="range"
-                  min={10}
-                  max={100}
-                  value={aaIntensity}
-                  onChange={(e) => setAaIntensity(Number(e.target.value))}
-                />
+                <div className="slider-num-pair">
+                  <input
+                    type="range"
+                    min={10}
+                    max={100}
+                    value={aaIntensity}
+                    onChange={(e) => setAaIntensity(Number(e.target.value))}
+                  />
+                  <NumericInput
+                    data-testid="aa-intensity-num"
+                    aria-label={t('addTools.aa.intensity')}
+                    min={10}
+                    max={100}
+                    defaultValue={60}
+                    commitOnValidChange
+                    value={aaIntensity}
+                    onCommit={setAaIntensity}
+                  />
+                </div>
               </label>
               <div className="select-row">
                 <span>{t('addTools.aa.corners')}</span>
@@ -1065,13 +1360,25 @@ export function AdditionalToolsModal({
               </label>
               <label className="select-row">
                 <span>{t('addTools.remap.reduceColors')} ({remapTargetCount})</span>
-                <input
-                  type="range"
-                  min={2}
-                  max={Math.max(2, Math.min(64, paletteColors.length))}
-                  value={Math.min(remapTargetCount, Math.max(2, paletteColors.length))}
-                  onChange={(e) => setRemapTargetCount(Number(e.target.value))}
-                />
+                <div className="slider-num-pair">
+                  <input
+                    type="range"
+                    min={2}
+                    max={Math.max(2, Math.min(64, paletteColors.length))}
+                    value={Math.min(remapTargetCount, Math.max(2, paletteColors.length))}
+                    onChange={(e) => setRemapTargetCount(Number(e.target.value))}
+                  />
+                  <NumericInput
+                    data-testid="color-remap-count-num"
+                    aria-label={t('addTools.remap.reduceColors')}
+                    min={2}
+                    max={Math.max(2, Math.min(64, paletteColors.length))}
+                    defaultValue={Math.min(16, Math.max(2, paletteColors.length))}
+                    commitOnValidChange
+                    value={Math.min(remapTargetCount, Math.max(2, paletteColors.length))}
+                    onCommit={setRemapTargetCount}
+                  />
+                </div>
               </label>
               <div className="settings-inline-actions">
                 <button
@@ -1122,14 +1429,29 @@ export function AdditionalToolsModal({
             <div className="settings-group">
               <label className="select-row">
                 <span>{t('addTools.modifiers.speedMult')} ({animationSpeedMultiplier.toFixed(2)}×)</span>
-                <input
-                  type="range"
-                  min={25}
-                  max={400}
-                  step={5}
-                  value={Math.round(animationSpeedMultiplier * 100)}
-                  onChange={(e) => onChangeAnimationSpeed(Number(e.target.value) / 100)}
-                />
+                <div className="slider-num-pair">
+                  <input
+                    type="range"
+                    min={25}
+                    max={400}
+                    step={5}
+                    value={Math.round(animationSpeedMultiplier * 100)}
+                    onChange={(e) => onChangeAnimationSpeed(Number(e.target.value) / 100)}
+                  />
+                  <NumericInput
+                    data-testid="modifiers-speed-num"
+                    aria-label={t('addTools.modifiers.speedMult')}
+                    min={0.25}
+                    max={4}
+                    integer={false}
+                    step={0.05}
+                    fineStep={0.01}
+                    defaultValue={1}
+                    commitOnValidChange
+                    value={Number(animationSpeedMultiplier.toFixed(2))}
+                    onCommit={onChangeAnimationSpeed}
+                  />
+                </div>
               </label>
               <div className="preset-chips">
                 {[0.5, 1, 1.5, 2, 3].map((s) => (

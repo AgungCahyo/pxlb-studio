@@ -11,6 +11,7 @@ import { SELECTION_PANEL_CATALOGS } from '../selectionPanelCatalogs'
 import { LINK_CEL_CATALOGS } from '../linkCelCatalogs'
 import { VIDEO_EXPORT_CATALOGS } from '../videoExportCatalogs'
 import { CONTEXT_MENU_CATALOGS } from '../contextMenuCatalogs'
+import { TOOL_SYSTEM_CATALOGS } from '../toolSystemCatalogs'
 
 const ZH_HANS: Record<BaseMessageId, string> = {
   'settings.title': '设置',
@@ -294,5 +295,6 @@ export const LOCALE_BUNDLE: Record<MessageId, string> = {
   ...LINK_CEL_CATALOGS['zh-Hans'],
   ...VIDEO_EXPORT_CATALOGS['zh-Hans'],
   ...CONTEXT_MENU_CATALOGS['zh-Hans'],
+  ...TOOL_SYSTEM_CATALOGS['zh-Hans'],
   ...LOCALE_FALLBACK_OVERRIDES['zh-Hans'],
 }

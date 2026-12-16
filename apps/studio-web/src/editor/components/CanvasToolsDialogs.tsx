@@ -12,7 +12,8 @@ import {
 } from '@pxlb/document'
 import { Icon } from '../icons'
 import { useStudioText } from '../localeContext'
-import type { BrushMode, ShapeMode } from '../model'
+import type { BrushMode, DitherPattern, ShadingMode, ShapeMode } from '../model'
+import type { EyedropperSamplingMode } from '../tools/toolSystem'
 import { CANVAS_MIN_EDGE, canvasLimitMessage, canvasSizeWithinLimit, currentMaxCanvasEdge } from '../canvasLimits'
 import { UnifiedGridSettings } from '../grid/UnifiedGridSettings'
 import { gridConfigFromLegacy, toLegacyGridSnapshot } from '../grid/gridConfig'
@@ -661,6 +662,13 @@ export interface ToolPreset {
   readonly shapeMode: ShapeMode
   readonly sprayMode?: 'size' | 'opacity'
   readonly sprayIntensity?: number
+  readonly ditherPattern?: DitherPattern
+  readonly shadingMode?: ShadingMode
+  readonly watercolorMode?: boolean
+  readonly strokeAutoAa?: boolean
+  readonly polygonSides?: number
+  readonly polygonCornerRadius?: number
+  readonly eyedropperSamplingMode?: EyedropperSamplingMode
 }
 
 interface ToolPresetsPopoverProps {
@@ -820,7 +828,12 @@ export function ToolPresetsPopover({
                         }}
                       >
                         <strong>{p.name}</strong>
-                        <span className="tabular">{p.brushMode} · {p.brushSize}px · {p.opacity}%</span>
+                        <span className="tabular">
+                          {p.brushMode} · {p.brushSize}px · {p.opacity}%
+                          {p.strokeAutoAa ? ' · AA' : ''}
+                          {p.watercolorMode ? ' · WC' : ''}
+                          {p.shadingMode && p.shadingMode !== 'off' ? ` · ${p.shadingMode}` : ''}
+                        </span>
                       </button>
                       <button type="button" className="mini-button" title={t('common.delete')} aria-label={t('common.delete')} onClick={() => onDeletePreset(p.id)}>
                         <Icon name="trash" />

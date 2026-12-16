@@ -241,6 +241,42 @@ export const STRUCTURAL_SHORTCUTS: readonly StructuralShortcutDescriptor[] = [
     get scope() { return translateActive('shortcuts.scope.shapeTool') },
   },
   {
+    id: 'struct-alt-eyedropper',
+    get label() { return translateActive('shortcuts.struct.altEyedropperLabel') },
+    keys: 'Alt',
+    get scope() { return translateActive('shortcuts.scope.drawing') },
+  },
+  {
+    id: 'struct-swap-colors',
+    get label() { return translateActive('shortcuts.struct.swapColorsLabel') },
+    keys: 'X',
+    get scope() { return translateActive('shortcuts.scope.tools') },
+  },
+  {
+    id: 'struct-text-tool',
+    get label() { return translateActive('shortcuts.struct.textToolLabel') },
+    keys: 'T',
+    get scope() { return translateActive('shortcuts.scope.tools') },
+  },
+  {
+    id: 'struct-zoom-inout',
+    get label() { return translateActive('shortcuts.struct.zoomInOutLabel') },
+    keys: 'Ctrl/⌘ + / -',
+    get scope() { return translateActive('shortcuts.scope.canvas') },
+  },
+  {
+    id: 'struct-deselect',
+    get label() { return translateActive('shortcuts.struct.deselectLabel') },
+    keys: 'Ctrl/⌘ + D',
+    get scope() { return translateActive('shortcuts.scope.selection') },
+  },
+  {
+    id: 'struct-invert-sel',
+    get label() { return translateActive('shortcuts.struct.invertSelLabel') },
+    keys: 'Shift + I',
+    get scope() { return translateActive('shortcuts.scope.selection') },
+  },
+  {
     id: 'struct-enter-commit',
     get label() { return translateActive('shortcuts.struct.enterCommitLabel') },
     keys: 'Enter',
@@ -536,4 +572,45 @@ export function assignShortcutBinding(
   }
   nextMap[actionId] = nextBinding
   return { nextMap, clearedActionId }
+}
+
+export interface StructuralShortcutConflict {
+  readonly combo: string
+  readonly label: string
+}
+
+export function findStructuralShortcutConflict(
+  rawBinding: string,
+): StructuralShortcutConflict | null {
+  const normalized = normalizeShortcutBinding(rawBinding)
+  if (normalized === '') return null
+  const matchId = (() => {
+    switch (normalized) {
+      case 'X':
+        return 'struct-swap-colors'
+      case 'T':
+        return 'struct-text-tool'
+      case 'V':
+        return 'struct-move-alt'
+      case 'Mod+D':
+        return 'struct-deselect'
+      case 'Shift+I':
+        return 'struct-invert-sel'
+      case 'Mod+Plus':
+      case 'Mod+-':
+        return 'struct-zoom-inout'
+      case 'Mod+Shift+Z':
+        return 'struct-redo-alt'
+      case '?':
+        return 'struct-ref-help'
+      default:
+        return null
+    }
+  })()
+  if (matchId === null) return null
+  const descriptor = STRUCTURAL_SHORTCUTS.find((s) => s.id === matchId)
+  return {
+    combo: formatShortcutForDisplay(normalized),
+    label: descriptor?.label ?? matchId,
+  }
 }

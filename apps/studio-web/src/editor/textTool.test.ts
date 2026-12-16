@@ -10,7 +10,9 @@ import {
 import {
   applyTextCoverageToWorking,
   canvasFontShorthand,
+  computeTextLineOffsets,
   indexedTextSample,
+  rasterizeTextCoverage,
   renderTextStampPreview,
   type TextToolParams,
 } from './pixquareTools'
@@ -25,6 +27,56 @@ describe('canvasFontShorthand', () => {
 
   it('falls back when the family is blank and clamps the size to 4px', () => {
     expect(canvasFontShorthand(1, '  ')).toBe('4px sans-serif')
+  })
+})
+
+describe('computeTextLineOffsets & spacing', () => {
+  it('aligns lines left, center, or right relative to widest line', () => {
+    expect(computeTextLineOffsets([20, 10, 6], 'left')).toEqual({
+      blockWidth: 20,
+      offsets: [0, 0, 0],
+    })
+    expect(computeTextLineOffsets([20, 10, 6], 'center')).toEqual({
+      blockWidth: 20,
+      offsets: [0, 5, 7],
+    })
+    expect(computeTextLineOffsets([20, 10, 6], 'right')).toEqual({
+      blockWidth: 20,
+      offsets: [0, 10, 14],
+    })
+  })
+
+  it('expands blockHeight when positive lineSpacing is supplied on multi-line text', () => {
+    const base = rasterizeTextCoverage(
+      {
+        text: 'AA\nBB',
+        fontFamily: 'monospace',
+        fontSize: 8,
+        color: '#ffffff',
+        antiAlias: false,
+        threshold: 128,
+        x: 1,
+        y: 1,
+      },
+      32,
+      32,
+    )
+    const spaced = rasterizeTextCoverage(
+      {
+        text: 'AA\nBB',
+        fontFamily: 'monospace',
+        fontSize: 8,
+        color: '#ffffff',
+        antiAlias: false,
+        threshold: 128,
+        x: 1,
+        y: 1,
+        lineSpacing: 6,
+      },
+      32,
+      32,
+    )
+    expect(spaced.blockHeight - base.blockHeight).toBe(6)
   })
 })
 

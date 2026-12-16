@@ -45,3 +45,48 @@ export function evaluateNumericDraft(
   }
   return { ok: true, value }
 }
+
+export interface NumericStepOptions {
+  readonly step?: number
+  readonly fineStep?: number
+  readonly coarseMultiplier?: number
+  readonly integer?: boolean
+  readonly min?: number
+  readonly max?: number
+  readonly shiftKey?: boolean
+  readonly altKey?: boolean
+}
+
+export function resolveNumericStep(options: NumericStepOptions): number {
+  const step = options.step ?? 1
+  const coarseMultiplier = options.coarseMultiplier ?? 10
+  const integer = options.integer !== false
+  if (options.shiftKey) {
+    return step * coarseMultiplier
+  }
+  if (options.altKey) {
+    if (options.fineStep !== undefined) return options.fineStep
+    if (!integer) return Math.max(0.001, Number((step / 10).toPrecision(4)))
+    return Math.min(1, step)
+  }
+  return step
+}
+
+export function computeSteppedNumericValue(
+  current: number,
+  direction: 1 | -1,
+  options: NumericStepOptions,
+): number {
+  const delta = resolveNumericStep(options)
+  const integer = options.integer !== false
+  let next = current + direction * delta
+  if (integer) {
+    next = Math.round(next)
+  } else {
+    next = Number(next.toFixed(6))
+  }
+  if (options.min !== undefined) next = Math.max(options.min, next)
+  if (options.max !== undefined) next = Math.min(options.max, next)
+  return Object.is(next, -0) ? 0 : next
+}
+

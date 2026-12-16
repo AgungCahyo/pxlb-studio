@@ -33,6 +33,7 @@ import { setActiveStudioLocale, translate, translateActive, resolveStudioLocale,
 import { LocaleProvider } from './editor/localeContext'
 import {
   buildExportComposite,
+  clampZoom,
   clearSelectionInWorking,
   colorToHex,
   countUniqueColorsInDocument,
@@ -42,6 +43,7 @@ import {
   invertEditorSelection,
   isLayerEffectivelyLocked,
   isPointInEditorSelection,
+  morphEditorSelection,
   pixelInsideDocument,
   resolveCommunityPalettePreset,
   rotateWorkingBuffer90,
@@ -51,6 +53,7 @@ import {
   type ShadingMode,
   type ToolId,
 } from './editor/model'
+import { resolveViewportCursorState } from './editor/tools/toolSystem'
 import { StudioContextMenu } from './editor/contextMenu/StudioContextMenu'
 import { buildClassicCanvasContextMenu } from './editor/contextMenu/contextMenuProviders'
 import {
@@ -215,7 +218,7 @@ const SELECTION_TYPE_MESSAGE_IDS: Record<SelectionShapeType, MessageId> = {
   lasso: 'selectionBar.type.lasso',
   polygon: 'selectionBar.type.polygon',
   wand: 'selectionBar.type.wand',
-  'color-range': 'selectionBar.type.wand',
+  'color-range': 'selBar.type.colorRange',
 }
 
 const SELECTION_MODE_MESSAGE_IDS: Record<SelectionCombineMode, MessageId> = {
@@ -1933,6 +1936,34 @@ export default function App() {
     setSizeBoardOpen: ws.setSizeBoardOpen,
     setSqueezeMenuOpen: ws.setSqueezeMenuOpen,
     setBrushSize: ws.setBrushSize,
+    onSpaceHeldChange: ws.setSpaceHeld,
+    onAltHeldChange: ws.setAltHeld,
+    onSwapColors: () => {
+      ws.selectColor(ws.previousColor)
+      ws.notify(translate(uiLocale, 'msg.swappedColors'))
+    },
+    onOpenTextTool: () => ws.openAdditionalTool('text'),
+    onZoomIn: () => {
+      const next = clampZoom(ws.zoomRef.current * 1.25)
+      applyAnchoredZoomPreset(next)
+      ws.notify(translate(uiLocale, 'msg.zoomIn', { pct: Math.round(next * 100) }))
+    },
+    onZoomOut: () => {
+      const next = clampZoom(ws.zoomRef.current / 1.25)
+      applyAnchoredZoomPreset(next)
+      ws.notify(translate(uiLocale, 'msg.zoomOut', { pct: Math.round(next * 100) }))
+    },
+    onDeselect: () => {
+      if (ws.selectionRef.current === null) return
+      commitSelectionNudgeSession()
+      ws.setSelection(null)
+      ws.notify(translate(uiLocale, 'msg.selectionCleared'))
+    },
+    onInvertSelection: () => {
+      commitSelectionNudgeSession()
+      ws.setSelection((curr) => invertEditorSelection(curr, surfaceWidth, surfaceHeight))
+      ws.notify(translate(uiLocale, 'ctxRail.extra.selInvertedNotify'))
+    },
   })
 
   const {
@@ -1971,6 +2002,9 @@ export default function App() {
     setSelection: ws.setSelection,
     bucketOptionsRef: ws.bucketOptionsRef,
     wandOptionsRef: ws.wandOptionsRef,
+    colorRangeOptionsRef: ws.colorRangeOptionsRef,
+    setColorRangeOptions: ws.setColorRangeOptions,
+    eyedropperSamplingModeRef: ws.eyedropperSamplingModeRef,
     shadingModeRef: ws.shadingModeRef,
     brushSizeRef: ws.brushSizeRef,
     setBrushSize: ws.setBrushSize,
@@ -2025,6 +2059,7 @@ export default function App() {
     stepEditorFrame,
     fitView,
     applySurfaceTransform,
+    applyImmediateZoomPan,
     scheduleZoomPanSync,
     zoomAt,
     localPoint,
@@ -3110,6 +3145,25 @@ export default function App() {
   const hasBottomDock = visibleBottomPanels.length > 0
 
   const isMobileWorkspace = workspaceMode.isMobileWorkspace
+  const activeLayerLocked = isLayerEffectivelyLocked(
+    surfaceDocument,
+    surfaceSnapshot.activeLayerId,
+  )
+  const viewportCursorState = resolveViewportCursorState({
+    tool: ws.tool,
+    panning: false,
+    spaceHeld: ws.spaceHeld,
+    altHeld: ws.altHeld,
+    hasOverlaySession:
+      ws.transformSession !== null ||
+      ws.floatingPasteSession !== null ||
+      ws.lineCurveSession !== null ||
+      ws.linePolylineSession !== null ||
+      ws.editingPerspectiveGuides,
+    shapeDragActive: ws.shapeDragActive,
+    selectionMoveHover,
+    activeLayerLocked,
+  })
 
   const sharedContextRailProps = {
     tool: ws.tool,
@@ -3230,6 +3284,31 @@ export default function App() {
     lightingToolOptions: ws.lightingToolOptions,
     onUpdateLightingToolOptions: ws.setLightingToolOptions,
     onOpenEffectsPanel: () => ws.openAdditionalTool('post-processing'),
+    shadingMode: ws.shadingMode,
+    onCycleShadingMode: () => {
+      const order: readonly ShadingMode[] = ['off', 'lighten', 'darken']
+      const next = order[(order.indexOf(ws.shadingMode) + 1) % order.length]!
+      ws.setShadingMode(next)
+      ws.notify(
+        translate(uiLocale, 'msg.shadingMode', {
+          mode: translate(uiLocale, SHADING_MODE_MESSAGE_IDS[next]),
+        }),
+      )
+    },
+    eyedropperSamplingMode: ws.eyedropperSamplingMode,
+    onToggleEyedropperSamplingMode: () => {
+      const next = ws.eyedropperSamplingMode === 'composite' ? 'current-layer' : 'composite'
+      ws.setEyedropperSamplingMode(next)
+      ws.notify(
+        translate(
+          uiLocale,
+          next === 'composite' ? 'ctxRail.eyedropper.composite' : 'ctxRail.eyedropper.currentLayer',
+        ),
+      )
+    },
+    canvasRotation: ws.canvasRotation,
+    onZoomToPercent: (pct: number) => applyAnchoredZoomPreset(clampZoom(pct / 100)),
+    onResetCanvasRotation: resetCanvasRotation,
     selectionPanelOpen: ws.selectionPanelOpen,
     onToggleSelectionPanel: () => {
       const nextOpen = !ws.selectionPanelOpen
@@ -3994,7 +4073,7 @@ export default function App() {
 
         <main
           key="editor-viewport"
-          className={`viewport ${ws.canvasDropActive ? 'drop-target-active' : ''} ${selectionMoveHover ? 'selection-move-hover' : ''}`}
+          className={`viewport ${ws.canvasDropActive ? 'drop-target-active' : ''} ${selectionMoveHover ? 'selection-move-hover' : ''} ${viewportCursorState.spacePanReady ? 'space-pan-ready' : ''} ${viewportCursorState.altEyedropperActive ? 'alt-eyedropper' : ''} ${viewportCursorState.layerLocked ? 'layer-locked-tool' : ''}`}
           data-testid="viewport"
           ref={ws.viewportRef}
           tabIndex={0}
@@ -4054,7 +4133,10 @@ export default function App() {
             handlePointerUp(event, true)
             setSelectionMoveHover(false)
           }}
-          onPointerLeave={() => setSelectionMoveHover(false)}
+          onPointerLeave={() => {
+            setSelectionMoveHover(false)
+            ws.setPointer(null)
+          }}
           onDoubleClick={() => {
             if (ws.linePolylineSessionRef.current !== null) {
               commitLinePolylineSession()
@@ -4153,6 +4235,17 @@ export default function App() {
               getInitialPointer={() => ws.pointerRef.current}
               subscribePointer={ws.subscribePointer}
               brushSize={ws.brushSize}
+              brushMode={ws.brushMode}
+              canvasRotation={ws.canvasRotation}
+              layerLocked={activeLayerLocked}
+              hideBrushCursor={
+                viewportCursorState.spacePanReady ||
+                viewportCursorState.altEyedropperActive ||
+                viewportCursorState.selectionMoveHover ||
+                ws.transformSession !== null ||
+                ws.floatingPasteSession !== null ||
+                ws.shapeDragActive
+              }
               activeColor={ws.activeColor}
               lightingToolOptions={ws.lightingToolOptions}
               lightingDragPreview={ws.lightingDragPreview}
@@ -4325,6 +4418,8 @@ export default function App() {
             selectionType={ws.selectionType}
             selectionMode={ws.selectionMode}
             wandOptions={ws.wandOptions}
+            colorRangeOptions={ws.colorRangeOptions}
+            selectionBounds={ws.selection?.rect ?? null}
             marchingAntsOpacity={ws.marchingAntsOpacity}
             polygonPointCount={ws.polygonDraft.length}
             hasSelection={ws.selection !== null}
@@ -4335,6 +4430,7 @@ export default function App() {
                 ? ws.floatingPasteSession.transformActive
                 : ws.transformSession !== null
             }
+            keyboardShortcuts={ws.prefs.keyboardShortcuts}
             onChangeType={(nextType) => {
               ws.setSelectionType(nextType)
               ws.notify(
@@ -4354,6 +4450,13 @@ export default function App() {
             onChangeWandOptions={(patch) =>
               ws.setWandOptions((curr) => ({ ...curr, ...patch }))
             }
+            onChangeColorRangeOptions={(patch) =>
+              ws.setColorRangeOptions((curr) => ({ ...curr, ...patch }))
+            }
+            onMorphSelection={(delta) => {
+              commitSelectionNudgeSession()
+              ws.setSelection((curr) => morphEditorSelection(curr, delta))
+            }}
             onChangeAntsOpacity={ws.setMarchingAntsOpacity}
             onCommitPolygon={() => commitPolygonSelection()}
             onCancelPolygon={cancelPolygonSelection}
@@ -4694,6 +4797,20 @@ export default function App() {
           setStabilizer={ws.setStabilizer}
           shapeMode={ws.shapeMode}
           setShapeMode={ws.setShapeMode}
+          ditherPattern={ws.ditherPattern}
+          setDitherPattern={ws.setDitherPattern}
+          shadingMode={ws.shadingMode}
+          setShadingMode={ws.setShadingMode}
+          watercolorMode={ws.watercolorMode}
+          setWatercolorMode={ws.setWatercolorMode}
+          strokeAutoAa={ws.strokeAutoAa}
+          setStrokeAutoAa={ws.setStrokeAutoAa}
+          polygonSides={ws.polygonSides}
+          setPolygonSides={ws.setPolygonSides}
+          polygonCornerRadius={ws.polygonCornerRadius}
+          setPolygonCornerRadius={ws.setPolygonCornerRadius}
+          eyedropperSamplingMode={ws.eyedropperSamplingMode}
+          setEyedropperSamplingMode={ws.setEyedropperSamplingMode}
           tilesetOpen={ws.tilesetOpen}
           setTilesetOpen={ws.setTilesetOpen}
           tilesetTiles={tilesetTiles}

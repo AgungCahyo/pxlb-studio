@@ -2123,6 +2123,8 @@ export function stampCustomBrush(
 // 12. Text Rasterizer (Canvas 2D Font Rendering with Alpha Threshold / Pixel-Crisp)
 // ============================================================================
 
+export type TextAlignMode = 'left' | 'center' | 'right'
+
 export interface TextToolParams {
   readonly text: string
   readonly fontFamily: string
@@ -2132,6 +2134,9 @@ export interface TextToolParams {
   readonly threshold: number // 0..255
   readonly x: number
   readonly y: number
+  readonly align?: TextAlignMode | undefined
+  readonly lineSpacing?: number | undefined
+  readonly letterSpacing?: number | undefined
 }
 
 const GENERIC_CANVAS_FAMILIES = new Set([
@@ -2213,6 +2218,19 @@ export interface TextStampPreviewResult {
   readonly changed: boolean
 }
 
+export function computeTextLineOffsets(
+  lineWidths: readonly number[],
+  align: TextAlignMode,
+): { readonly blockWidth: number; readonly offsets: readonly number[] } {
+  const blockWidth = Math.max(4, ...lineWidths.map((w) => Math.ceil(w)))
+  const offsets = lineWidths.map((lineWidth) => {
+    if (align === 'center') return Math.round((blockWidth - lineWidth) / 2)
+    if (align === 'right') return Math.round(blockWidth - lineWidth)
+    return 0
+  })
+  return { blockWidth, offsets }
+}
+
 export function rasterizeTextCoverage(
   params: TextToolParams,
   width: number,
@@ -2220,10 +2238,14 @@ export function rasterizeTextCoverage(
 ): TextCoverageData {
   const lines = params.text.split(/\r?\n/)
   const lineH = Math.max(6, Math.round(params.fontSize * 1.15))
+  const lineSpacing = Math.round(params.lineSpacing ?? 0)
+  const letterSpacing = Math.round(params.letterSpacing ?? 0)
+  const align: TextAlignMode = params.align ?? 'left'
+  const lineStep = Math.max(4, lineH + lineSpacing)
   const originX = Math.round(params.x)
   const originY = Math.round(params.y)
   const defaultWidth = Math.max(4, Math.round(params.fontSize * 0.6))
-  const blockHeight = Math.max(lineH, lines.length * lineH)
+  const blockHeight = Math.max(lineH, lineH + Math.max(0, lines.length - 1) * lineStep)
   const coverage = new Uint8ClampedArray(width * height)
 
   if (typeof document === 'undefined' || width <= 0 || height <= 0) {
@@ -2245,9 +2267,37 @@ export function rasterizeTextCoverage(
 
   let measured = 4
   if (params.text.trim()) {
+    const measureWithTracking = (line: string): number => {
+      if (letterSpacing === 0 || line.length <= 1) {
+        return Math.ceil(ctx.measureText(line).width)
+      }
+      const glyphs = Array.from(line)
+      let total = 0
+      for (let g = 0; g < glyphs.length; g += 1) {
+        total += ctx.measureText(glyphs[g]!).width
+        if (g < glyphs.length - 1) total += letterSpacing
+      }
+      return Math.max(0, Math.ceil(total))
+    }
+
+    const lineWidths = lines.map(measureWithTracking)
+    const layout = computeTextLineOffsets(lineWidths, align)
+    measured = layout.blockWidth
+
     lines.forEach((line, idx) => {
-      measured = Math.max(measured, Math.ceil(ctx.measureText(line).width))
-      ctx.fillText(line, originX, originY + idx * lineH)
+      const lineX = originX + (layout.offsets[idx] ?? 0)
+      const lineY = originY + idx * lineStep
+      if (letterSpacing === 0 || line.length <= 1) {
+        ctx.fillText(line, lineX, lineY)
+      } else {
+        const glyphs = Array.from(line)
+        let cursorX = lineX
+        for (let g = 0; g < glyphs.length; g += 1) {
+          const ch = glyphs[g]!
+          ctx.fillText(ch, cursorX, lineY)
+          cursorX += ctx.measureText(ch).width + letterSpacing
+        }
+      }
     })
     const imgData = ctx.getImageData(0, 0, width, height).data
     for (let i = 0; i < width * height; i += 1) {

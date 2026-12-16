@@ -136,6 +136,24 @@
   text-overflow: ellipsis;
 }
 
+.shortcut-conflict-hint {
+  font-size: 9px;
+  color: #f59e0b;
+  white-space: normal;
+  line-height: 1.25;
+}
+
+.shortcuts-custom-count {
+  font-size: 9px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 3px;
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--border));
+  background: color-mix(in srgb, var(--accent) 14%, var(--panel));
+  color: var(--accent);
+  white-space: nowrap;
+}
+
 .shortcut-controls {
   display: flex;
   align-items: center;
@@ -387,6 +405,27 @@
 
 .select-row select {
   padding-right: 24px;
+}
+
+.slider-num-pair {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 140px;
+  min-width: 0;
+  justify-content: flex-end;
+}
+
+.slider-num-pair input[type='range'] {
+  flex: 1 1 auto;
+  min-width: 64px;
+}
+
+.select-row .slider-num-pair .numeric-input {
+  width: 52px;
+  min-width: 44px;
+  padding: 2px 5px;
+  text-align: right;
 }
 
 .settings-inline-actions {

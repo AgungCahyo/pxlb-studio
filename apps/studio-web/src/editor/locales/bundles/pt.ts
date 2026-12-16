@@ -11,6 +11,7 @@ import { SELECTION_PANEL_CATALOGS } from '../selectionPanelCatalogs'
 import { LINK_CEL_CATALOGS } from '../linkCelCatalogs'
 import { VIDEO_EXPORT_CATALOGS } from '../videoExportCatalogs'
 import { CONTEXT_MENU_CATALOGS } from '../contextMenuCatalogs'
+import { TOOL_SYSTEM_CATALOGS } from '../toolSystemCatalogs'
 
 const PT: Record<BaseMessageId, string> = {
   'settings.title': 'Configurações',
@@ -294,5 +295,6 @@ export const LOCALE_BUNDLE: Record<MessageId, string> = {
   ...LINK_CEL_CATALOGS.pt,
   ...VIDEO_EXPORT_CATALOGS.pt,
   ...CONTEXT_MENU_CATALOGS.pt,
+  ...TOOL_SYSTEM_CATALOGS.pt,
   ...LOCALE_FALLBACK_OVERRIDES.pt,
 }

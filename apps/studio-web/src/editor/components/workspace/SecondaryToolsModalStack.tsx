@@ -49,13 +49,16 @@ import {
   shiftEditorSelectionMask,
   syncLinkedCelBuffer,
   type BrushMode,
+  type DitherPattern,
   type EditorSelection,
   type EditorSnapshot,
   type Point,
+  type ShadingMode,
   type ShapeMode,
   type SymmetryGroup,
   type ToolId,
 } from '../../model'
+import type { EyedropperSamplingMode } from '../../tools/toolSystem'
 import { canvasLimitMessage, canvasSizeWithinLimit, currentMaxCanvasEdge } from '../../canvasLimits'
 import { downloadBlob, exportFilename, pngFilename } from '../../export'
 import { decodePxbrBytes, decodePxpcBytes, encodePxbrBytes, encodePxpcBytes } from '../../formats'
@@ -334,6 +337,20 @@ export interface SecondaryToolsModalStackProps {
   readonly setStabilizer: Dispatch<SetStateAction<number>>
   readonly shapeMode: ShapeMode
   readonly setShapeMode: Dispatch<SetStateAction<ShapeMode>>
+  readonly ditherPattern?: DitherPattern
+  readonly setDitherPattern?: Dispatch<SetStateAction<DitherPattern>>
+  readonly shadingMode?: ShadingMode
+  readonly setShadingMode?: Dispatch<SetStateAction<ShadingMode>>
+  readonly watercolorMode?: boolean
+  readonly setWatercolorMode?: Dispatch<SetStateAction<boolean>>
+  readonly strokeAutoAa?: boolean
+  readonly setStrokeAutoAa?: Dispatch<SetStateAction<boolean>>
+  readonly polygonSides?: number
+  readonly setPolygonSides?: Dispatch<SetStateAction<number>>
+  readonly polygonCornerRadius?: number
+  readonly setPolygonCornerRadius?: Dispatch<SetStateAction<number>>
+  readonly eyedropperSamplingMode?: EyedropperSamplingMode
+  readonly setEyedropperSamplingMode?: Dispatch<SetStateAction<EyedropperSamplingMode>>
   readonly tilesetOpen: boolean
   readonly setTilesetOpen: Dispatch<SetStateAction<boolean>>
   readonly tilesetTiles: readonly ExtractedTile[]
@@ -544,6 +561,20 @@ export function SecondaryToolsModalStack({
   setStabilizer,
   shapeMode,
   setShapeMode,
+  ditherPattern,
+  setDitherPattern,
+  shadingMode,
+  setShadingMode,
+  watercolorMode,
+  setWatercolorMode,
+  strokeAutoAa,
+  setStrokeAutoAa,
+  polygonSides,
+  setPolygonSides,
+  polygonCornerRadius,
+  setPolygonCornerRadius,
+  eyedropperSamplingMode,
+  setEyedropperSamplingMode,
   tilesetOpen,
   setTilesetOpen,
   tilesetTiles,
@@ -1292,6 +1323,13 @@ export function SecondaryToolsModalStack({
             shapeMode,
             sprayMode: brushMode === 'spray-opacity' ? 'opacity' : sprayMode,
             sprayIntensity,
+            ...(ditherPattern !== undefined ? { ditherPattern } : {}),
+            ...(shadingMode !== undefined ? { shadingMode } : {}),
+            ...(watercolorMode !== undefined ? { watercolorMode } : {}),
+            ...(strokeAutoAa !== undefined ? { strokeAutoAa } : {}),
+            ...(polygonSides !== undefined ? { polygonSides } : {}),
+            ...(polygonCornerRadius !== undefined ? { polygonCornerRadius } : {}),
+            ...(eyedropperSamplingMode !== undefined ? { eyedropperSamplingMode } : {}),
           }
           setToolPresets((prev) => [preset, ...prev])
           notify(translateActive('msg.savedPreset', { name }))
@@ -1310,6 +1348,13 @@ export function SecondaryToolsModalStack({
           if (p.sprayIntensity !== undefined) {
             setSprayIntensity(p.sprayIntensity)
           }
+          if (p.ditherPattern !== undefined) setDitherPattern?.(p.ditherPattern)
+          if (p.shadingMode !== undefined) setShadingMode?.(p.shadingMode)
+          if (p.watercolorMode !== undefined) setWatercolorMode?.(p.watercolorMode)
+          if (p.strokeAutoAa !== undefined) setStrokeAutoAa?.(p.strokeAutoAa)
+          if (p.polygonSides !== undefined) setPolygonSides?.(p.polygonSides)
+          if (p.polygonCornerRadius !== undefined) setPolygonCornerRadius?.(p.polygonCornerRadius)
+          if (p.eyedropperSamplingMode !== undefined) setEyedropperSamplingMode?.(p.eyedropperSamplingMode)
           setActiveCustomObjectId(null)
           setPrefs((curr) => ({ ...curr, pixelPerfect: p.pixelPerfect }))
           setStabilizer(p.stabilizer)

@@ -17,6 +17,7 @@ import {
   STRUCTURAL_SHORTCUTS,
   assignShortcutBinding,
   extractShortcutOverrides,
+  findStructuralShortcutConflict,
   formatShortcutForDisplay,
   normalizeShortcutBinding,
   resolveKeyboardShortcuts,
@@ -323,6 +324,10 @@ describe('Default keyboard shortcut key-binding list (INP-QAK-014)', () => {
     expect(keys).toContain('Escape')
     expect(keys).toContain('Enter')
     expect(keys).toContain('?')
+
+    expect(findStructuralShortcutConflict('x')).toMatchObject({ combo: 'X' })
+    expect(findStructuralShortcutConflict('Mod+D')).toMatchObject({ combo: 'Ctrl/⌘ + D' })
+    expect(findStructuralShortcutConflict('K')).toBeNull()
   })
 })
 

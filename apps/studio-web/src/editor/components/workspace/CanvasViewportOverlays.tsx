@@ -17,9 +17,11 @@ import type {
 } from '../../config/workspaceDefaults'
 import type { PerspectiveGuideMode, PerspectiveGuideOptions } from '../../render'
 import { Icon } from '../../icons'
+import { NumericInput, NumericScrubLabel } from '../../input/NumericInput'
 import { useStudioText } from '../../localeContext'
 import {
   selectionMaskToSvgPath,
+  type BrushMode,
   type EditorSelection,
   type Point,
   type SelectionCombineMode,
@@ -28,6 +30,7 @@ import {
   type ToolId,
 } from '../../model'
 import { computePivotWorldPoint, resolveTransformPivotNorm } from '../../pixquareTools'
+import { computeRotatedResizeCursor, toolShowsBrushCursor } from '../../tools/toolSystem'
 import type { SymmetrySegment } from '../../utils/geometry'
 import {
   isLightingTool,
@@ -377,6 +380,402 @@ const LightingCursorOverlay = memo(function LightingCursorOverlay({
   )
 })
 
+const BrushCursorOverlay = memo(function BrushCursorOverlay({
+  width,
+  height,
+  tool,
+  brushSize,
+  brushMode,
+  layerLocked,
+  fallbackPointer,
+  getInitialPointer,
+  subscribePointer,
+}: {
+  readonly width: number
+  readonly height: number
+  readonly tool: ToolId
+  readonly brushSize: number
+  readonly brushMode: BrushMode
+  readonly layerLocked: boolean
+  readonly fallbackPointer: Point | null
+  readonly getInitialPointer?: (() => Point | null) | undefined
+  readonly subscribePointer?: ((listener: (point: Point | null) => void) => () => void) | undefined
+}) {
+  const [pointer, setPointer] = useState<Point | null>(
+    () => (getInitialPointer ? getInitialPointer() : fallbackPointer),
+  )
+
+  useEffect(() => {
+    if (!subscribePointer) return
+    return subscribePointer(setPointer)
+  }, [subscribePointer])
+
+  const activePointer = subscribePointer ? pointer : fallbackPointer
+  if (activePointer === null) return null
+
+  const size = Math.max(1, Math.round(brushSize))
+  const half = Math.floor(size / 2)
+  const x0 = Math.round(activePointer.x) - half
+  const y0 = Math.round(activePointer.y) - half
+  const isRound =
+    tool === 'liquify' ||
+    (tool !== 'line' &&
+      (brushMode === 'round' ||
+        brushMode === 'blur' ||
+        brushMode === 'spray' ||
+        brushMode === 'spray-opacity'))
+
+  return (
+    <svg
+      className={`brush-cursor-overlay${layerLocked ? ' locked' : ''}`}
+      viewBox={`0 0 ${width} ${height}`}
+      data-testid="brush-cursor-preview"
+      aria-hidden="true"
+    >
+      {isRound ? (
+        <>
+          <circle
+            className="brush-cursor-shape-outer"
+            cx={x0 + size / 2}
+            cy={y0 + size / 2}
+            r={size / 2}
+          />
+          <circle
+            className="brush-cursor-shape-inner"
+            cx={x0 + size / 2}
+            cy={y0 + size / 2}
+            r={size / 2}
+          />
+        </>
+      ) : (
+        <>
+          <rect
+            className="brush-cursor-shape-outer"
+            x={x0}
+            y={y0}
+            width={size}
+            height={size}
+          />
+          <rect
+            className="brush-cursor-shape-inner"
+            x={x0}
+            y={y0}
+            width={size}
+            height={size}
+          />
+        </>
+      )}
+      {layerLocked ? (
+        <>
+          <line
+            className="brush-cursor-lock-x"
+            x1={x0 + 0.15}
+            y1={y0 + 0.15}
+            x2={x0 + size - 0.15}
+            y2={y0 + size - 0.15}
+          />
+          <line
+            className="brush-cursor-lock-x"
+            x1={x0 + size - 0.15}
+            y1={y0 + 0.15}
+            x2={x0 + 0.15}
+            y2={y0 + size - 0.15}
+          />
+        </>
+      ) : null}
+    </svg>
+  )
+})
+
+const LINK_ASPECT_STORAGE_KEY = 'pxlb.transformLinkAspect.v1'
+
+function loadStoredLinkAspect(): boolean {
+  if (typeof window === 'undefined') return true
+  try {
+    return window.localStorage.getItem(LINK_ASPECT_STORAGE_KEY) !== 'false'
+  } catch {
+    return true
+  }
+}
+
+function normalizeClockwise90(deg: number): number {
+  const next = ((Math.round(deg) + 90) % 360 + 360) % 360
+  return next > 180 ? next - 360 : next
+}
+
+function TransformNumericControls({
+  testIdPrefix,
+  baseWidth,
+  baseHeight,
+  dx,
+  dy,
+  scaleX,
+  scaleY,
+  rotationDeg,
+  isDirty,
+  onChangeDx,
+  onChangeDy,
+  onChangeSize,
+  onChangeRotation,
+  onFlipH,
+  onFlipV,
+  onRotate90,
+  onReset,
+  onCommit,
+  onCancel,
+}: {
+  readonly testIdPrefix: 'transform' | 'floating-paste'
+  readonly baseWidth: number
+  readonly baseHeight: number
+  readonly dx: number
+  readonly dy: number
+  readonly scaleX: number
+  readonly scaleY: number
+  readonly rotationDeg: number
+  readonly isDirty: boolean
+  readonly onChangeDx: (nextDx: number) => void
+  readonly onChangeDy: (nextDy: number) => void
+  readonly onChangeSize: (nextScaleX: number, nextScaleY: number) => void
+  readonly onChangeRotation: (nextRot: number) => void
+  readonly onFlipH: () => void
+  readonly onFlipV: () => void
+  readonly onRotate90: () => void
+  readonly onReset: () => void
+  readonly onCommit: () => void
+  readonly onCancel: () => void
+}) {
+  const t = useStudioText()
+  const [linkAspect, setLinkAspect] = useState(loadStoredLinkAspect)
+  const safeBaseW = Math.max(1, baseWidth)
+  const safeBaseH = Math.max(1, baseHeight)
+  const currentW = Math.max(1, Math.round(safeBaseW * Math.abs(scaleX)))
+  const currentH = Math.max(1, Math.round(safeBaseH * Math.abs(scaleY)))
+
+  const toggleLinkAspect = () => {
+    setLinkAspect((prev) => {
+      const next = !prev
+      if (typeof window !== 'undefined') {
+        try {
+          window.localStorage.setItem(LINK_ASPECT_STORAGE_KEY, String(next))
+        } catch {
+          // Ignore storage errors
+        }
+      }
+      return next
+    })
+  }
+
+  const commitWidth = (nextW: number) => {
+    const signX = scaleX < 0 ? -1 : 1
+    const signY = scaleY < 0 ? -1 : 1
+    const nextScaleX = (nextW / safeBaseW) * signX
+    if (linkAspect) {
+      const ratio = Math.abs(scaleY) / Math.max(0.0001, Math.abs(scaleX))
+      const nextScaleY = (nextW / safeBaseW) * ratio * signY
+      onChangeSize(nextScaleX, nextScaleY)
+    } else {
+      onChangeSize(nextScaleX, scaleY)
+    }
+  }
+
+  const commitHeight = (nextH: number) => {
+    const signX = scaleX < 0 ? -1 : 1
+    const signY = scaleY < 0 ? -1 : 1
+    const nextScaleY = (nextH / safeBaseH) * signY
+    if (linkAspect) {
+      const ratio = Math.abs(scaleX) / Math.max(0.0001, Math.abs(scaleY))
+      const nextScaleX = (nextH / safeBaseH) * ratio * signX
+      onChangeSize(nextScaleX, nextScaleY)
+    } else {
+      onChangeSize(scaleX, nextScaleY)
+    }
+  }
+
+  return (
+    <div className="transform-num-group" onPointerDown={(e) => e.stopPropagation()}>
+      <label className="transform-num-field">
+        <NumericScrubLabel
+          label={t('transform.num.x')}
+          value={Math.round(dx)}
+          min={-4096}
+          max={4096}
+          defaultValue={0}
+          title={t('num.resetToDefault', { val: '0px' })}
+          onChange={onChangeDx}
+        />
+        <NumericInput
+          className="transform-num-input"
+          data-testid={`${testIdPrefix}-num-x`}
+          aria-label={t('transform.num.x')}
+          min={-4096}
+          max={4096}
+          value={Math.round(dx)}
+          defaultValue={0}
+          commitOnValidChange
+          wheelOnHover
+          onCommit={onChangeDx}
+          onEnterClean={onCommit}
+          onEscapeClean={onCancel}
+        />
+      </label>
+      <label className="transform-num-field">
+        <NumericScrubLabel
+          label={t('transform.num.y')}
+          value={Math.round(dy)}
+          min={-4096}
+          max={4096}
+          defaultValue={0}
+          title={t('num.resetToDefault', { val: '0px' })}
+          onChange={onChangeDy}
+        />
+        <NumericInput
+          className="transform-num-input"
+          data-testid={`${testIdPrefix}-num-y`}
+          aria-label={t('transform.num.y')}
+          min={-4096}
+          max={4096}
+          value={Math.round(dy)}
+          defaultValue={0}
+          commitOnValidChange
+          wheelOnHover
+          onCommit={onChangeDy}
+          onEnterClean={onCommit}
+          onEscapeClean={onCancel}
+        />
+      </label>
+      <label className="transform-num-field">
+        <NumericScrubLabel
+          label={t('transform.num.w')}
+          value={currentW}
+          min={1}
+          defaultValue={safeBaseW}
+          title={t('num.resetToDefault', { val: `${safeBaseW}px` })}
+          onChange={commitWidth}
+        />
+        <NumericInput
+          min={1}
+          unit="px"
+          className="transform-num-input"
+          data-testid={`${testIdPrefix}-num-w`}
+          aria-label={t('transform.num.w')}
+          value={currentW}
+          defaultValue={safeBaseW}
+          commitOnValidChange
+          wheelOnHover
+          onCommit={commitWidth}
+          onEnterClean={onCommit}
+          onEscapeClean={onCancel}
+        />
+      </label>
+      <button
+        type="button"
+        className={`mini-toggle ${linkAspect ? 'active' : ''}`}
+        data-testid={`${testIdPrefix}-lock-aspect`}
+        aria-pressed={linkAspect}
+        title={t('transform.num.lockAspect')}
+        aria-label={t('transform.num.lockAspect')}
+        onClick={toggleLinkAspect}
+      >
+        <Icon name="link" />
+      </button>
+      <label className="transform-num-field">
+        <NumericScrubLabel
+          label={t('transform.num.h')}
+          value={currentH}
+          min={1}
+          defaultValue={safeBaseH}
+          title={t('num.resetToDefault', { val: `${safeBaseH}px` })}
+          onChange={commitHeight}
+        />
+        <NumericInput
+          min={1}
+          unit="px"
+          className="transform-num-input"
+          data-testid={`${testIdPrefix}-num-h`}
+          aria-label={t('transform.num.h')}
+          value={currentH}
+          defaultValue={safeBaseH}
+          commitOnValidChange
+          wheelOnHover
+          onCommit={commitHeight}
+          onEnterClean={onCommit}
+          onEscapeClean={onCancel}
+        />
+      </label>
+      <label className="transform-num-field">
+        <NumericScrubLabel
+          label={t('transform.num.rot')}
+          value={Math.round(rotationDeg)}
+          min={-360}
+          max={360}
+          defaultValue={0}
+          title={t('num.resetToDefault', { val: '0°' })}
+          onChange={onChangeRotation}
+        />
+        <NumericInput
+          min={-360}
+          max={360}
+          className="transform-num-input"
+          data-testid={`${testIdPrefix}-num-rot`}
+          aria-label={t('transform.num.rot')}
+          value={Math.round(rotationDeg)}
+          defaultValue={0}
+          commitOnValidChange
+          wheelOnHover
+          onCommit={onChangeRotation}
+          onEnterClean={onCommit}
+          onEscapeClean={onCancel}
+        />
+      </label>
+      <div className="transform-quick-actions" role="group" aria-label={t('selectionBar.transform')}>
+        <button
+          type="button"
+          className={`mini-toggle ${scaleX < 0 ? 'active' : ''}`}
+          data-testid={`${testIdPrefix}-flip-h`}
+          aria-pressed={scaleX < 0}
+          title={t('transform.action.flipH')}
+          aria-label={t('transform.action.flipH')}
+          onClick={onFlipH}
+        >
+          <Icon name="flip-h" />
+        </button>
+        <button
+          type="button"
+          className={`mini-toggle ${scaleY < 0 ? 'active' : ''}`}
+          data-testid={`${testIdPrefix}-flip-v`}
+          aria-pressed={scaleY < 0}
+          title={t('transform.action.flipV')}
+          aria-label={t('transform.action.flipV')}
+          onClick={onFlipV}
+        >
+          <Icon name="flip-v" />
+        </button>
+        <button
+          type="button"
+          className="mini-toggle"
+          data-testid={`${testIdPrefix}-rot-90`}
+          title={t('transform.action.rotate90')}
+          aria-label={t('transform.action.rotate90')}
+          onClick={onRotate90}
+        >
+          <Icon name="rotate-cw" />
+        </button>
+        <button
+          type="button"
+          className="mini-toggle"
+          data-testid={`${testIdPrefix}-reset`}
+          disabled={!isDirty}
+          title={t('transform.action.reset')}
+          aria-label={t('transform.action.reset')}
+          onClick={onReset}
+        >
+          <Icon name="undo" />
+        </button>
+      </div>
+    </div>
+  )
+}
+
 export interface CanvasViewportOverlaysProps {
   readonly width: number
   readonly height: number
@@ -414,6 +813,10 @@ export interface CanvasViewportOverlaysProps {
   readonly getInitialPointer?: (() => Point | null) | undefined
   readonly subscribePointer?: ((listener: (point: Point | null) => void) => () => void) | undefined
   readonly brushSize?: number | undefined
+  readonly brushMode?: BrushMode | undefined
+  readonly canvasRotation?: number | undefined
+  readonly hideBrushCursor?: boolean | undefined
+  readonly layerLocked?: boolean | undefined
   readonly activeColor?: string | undefined
   readonly lightingToolOptions?: LightingToolOptions | undefined
   readonly lightingDragPreview?: {
@@ -475,6 +878,10 @@ export function CanvasViewportOverlays({
   getInitialPointer,
   subscribePointer,
   brushSize = 1,
+  brushMode = 'square',
+  canvasRotation = 0,
+  hideBrushCursor = false,
+  layerLocked = false,
   activeColor = '#ffffff',
   lightingToolOptions,
   lightingDragPreview = null,
@@ -770,6 +1177,20 @@ export function CanvasViewportOverlays({
           haloColor={activeLightHaloColor}
           glowRadius={activeGlowRadius}
           pixelated={lightingToolOptions?.lightingMode === 'pixelated'}
+          fallbackPointer={pointer}
+          getInitialPointer={getInitialPointer}
+          subscribePointer={subscribePointer}
+        />
+      ) : null}
+
+      {!hideBrushCursor && toolShowsBrushCursor(tool) ? (
+        <BrushCursorOverlay
+          width={width}
+          height={height}
+          tool={tool}
+          brushSize={brushSize}
+          brushMode={brushMode}
+          layerLocked={layerLocked}
           fallbackPointer={pointer}
           getInitialPointer={getInitialPointer}
           subscribePointer={subscribePointer}
@@ -1174,6 +1595,7 @@ export function CanvasViewportOverlays({
                         style={{
                           left: `${pt.x * renderedZoom}px`,
                           top: `${pt.y * renderedZoom}px`,
+                          cursor: computeRotatedResizeCursor(hKind, tr.rotationDeg + canvasRotation),
                         }}
                         onPointerDown={(e) => onStartTransformDrag(hKind, e, tr)}
                       />
@@ -1220,18 +1642,88 @@ export function CanvasViewportOverlays({
                     {t('viewport.perspectiveBadge')}
                   </button>
                   {!tr.perspectiveMode ? (
-                    <TransformPivotControl
-                      pivot={tr.pivot}
-                      testIdPrefix="transform"
-                      onChange={(nextPivot) =>
-                        onUpdateTransformSession((s) => ({
-                          ...s,
-                          pivot: nextPivot,
-                        }))
-                      }
-                    />
-                  ) : null}
-                  <span className="tabular">{t('viewport.rotLabel', { deg: tr.rotationDeg })}</span>
+                    <>
+                      <TransformPivotControl
+                        pivot={tr.pivot}
+                        testIdPrefix="transform"
+                        onChange={(nextPivot) =>
+                          onUpdateTransformSession((s) => ({
+                            ...s,
+                            pivot: nextPivot,
+                          }))
+                        }
+                      />
+                      <TransformNumericControls
+                        testIdPrefix="transform"
+                        baseWidth={rect.width}
+                        baseHeight={rect.height}
+                        dx={tr.dx}
+                        dy={tr.dy}
+                        scaleX={tr.scaleX}
+                        scaleY={tr.scaleY}
+                        rotationDeg={tr.rotationDeg}
+                        isDirty={
+                          tr.dx !== 0 ||
+                          tr.dy !== 0 ||
+                          Math.abs(tr.scaleX - 1) > 0.0001 ||
+                          Math.abs(tr.scaleY - 1) > 0.0001 ||
+                          Math.abs(tr.rotationDeg) > 0.0001 ||
+                          tr.skewX !== 0 ||
+                          tr.skewY !== 0
+                        }
+                        onChangeDx={(nextDx) =>
+                          onUpdateTransformSession((s) => ({ ...s, dx: nextDx }))
+                        }
+                        onChangeDy={(nextDy) =>
+                          onUpdateTransformSession((s) => ({ ...s, dy: nextDy }))
+                        }
+                        onChangeSize={(nextScaleX, nextScaleY) =>
+                          onUpdateTransformSession((s) => ({
+                            ...s,
+                            scaleX: nextScaleX,
+                            scaleY: nextScaleY,
+                          }))
+                        }
+                        onChangeRotation={(nextRot) =>
+                          onUpdateTransformSession((s) => ({ ...s, rotationDeg: nextRot }))
+                        }
+                        onFlipH={() =>
+                          onUpdateTransformSession((s) => ({ ...s, scaleX: -s.scaleX }))
+                        }
+                        onFlipV={() =>
+                          onUpdateTransformSession((s) => ({ ...s, scaleY: -s.scaleY }))
+                        }
+                        onRotate90={() =>
+                          onUpdateTransformSession((s) => ({
+                            ...s,
+                            rotationDeg: normalizeClockwise90(s.rotationDeg),
+                          }))
+                        }
+                        onReset={() =>
+                          onUpdateTransformSession((s) => ({
+                            ...s,
+                            dx: 0,
+                            dy: 0,
+                            scaleX: 1,
+                            scaleY: 1,
+                            rotationDeg: 0,
+                            skewX: 0,
+                            skewY: 0,
+                            perspectiveCorners: {
+                              tl: { x: rect.x, y: rect.y },
+                              tr: { x: rect.x + rect.width, y: rect.y },
+                              br: { x: rect.x + rect.width, y: rect.y + rect.height },
+                              bl: { x: rect.x, y: rect.y + rect.height },
+                            },
+                          }))
+                        }
+                        onCommit={onCommitTransformSession}
+                        onCancel={onCancelTransformSession}
+                      />
+                    </>
+                  ) : (
+                    <span className="tabular">{t('viewport.rotLabel', { deg: tr.rotationDeg })}</span>
+                  )}
                   <button
                     type="button"
                     className="button button-accent"
@@ -1395,6 +1887,7 @@ export function CanvasViewportOverlays({
                           style={{
                             left: `${pt.x * renderedZoom}px`,
                             top: `${pt.y * renderedZoom}px`,
+                            cursor: computeRotatedResizeCursor(hKind, fp.rotationDeg + canvasRotation),
                           }}
                           onPointerDown={(e) => onStartFloatingPasteDrag?.(hKind, e, fp)}
                         />
@@ -1450,18 +1943,92 @@ export function CanvasViewportOverlays({
                         {t('viewport.perspectiveBadge')}
                       </button>
                       {!fp.perspectiveMode ? (
-                        <TransformPivotControl
-                          pivot={fp.pivot}
-                          testIdPrefix="floating-paste"
-                          onChange={(nextPivot) =>
-                            onUpdateFloatingPasteSession?.((s) => ({
-                              ...s,
-                              pivot: nextPivot,
-                            }))
-                          }
-                        />
-                      ) : null}
-                      <span className="tabular">{t('viewport.rotLabel', { deg: fp.rotationDeg })}</span>
+                        <>
+                          <TransformPivotControl
+                            pivot={fp.pivot}
+                            testIdPrefix="floating-paste"
+                            onChange={(nextPivot) =>
+                              onUpdateFloatingPasteSession?.((s) => ({
+                                ...s,
+                                pivot: nextPivot,
+                              }))
+                            }
+                          />
+                          <TransformNumericControls
+                            testIdPrefix="floating-paste"
+                            baseWidth={rw}
+                            baseHeight={rh}
+                            dx={fp.dx}
+                            dy={fp.dy}
+                            scaleX={fp.scaleX}
+                            scaleY={fp.scaleY}
+                            rotationDeg={fp.rotationDeg}
+                            isDirty={
+                              fp.dx !== 0 ||
+                              fp.dy !== 0 ||
+                              fp.destX !== fp.originDestX ||
+                              fp.destY !== fp.originDestY ||
+                              Math.abs(fp.scaleX - 1) > 0.0001 ||
+                              Math.abs(fp.scaleY - 1) > 0.0001 ||
+                              Math.abs(fp.rotationDeg) > 0.0001 ||
+                              fp.skewX !== 0 ||
+                              fp.skewY !== 0
+                            }
+                            onChangeDx={(nextDx) =>
+                              onUpdateFloatingPasteSession?.((s) => ({ ...s, dx: nextDx }))
+                            }
+                            onChangeDy={(nextDy) =>
+                              onUpdateFloatingPasteSession?.((s) => ({ ...s, dy: nextDy }))
+                            }
+                            onChangeSize={(nextScaleX, nextScaleY) =>
+                              onUpdateFloatingPasteSession?.((s) => ({
+                                ...s,
+                                scaleX: nextScaleX,
+                                scaleY: nextScaleY,
+                              }))
+                            }
+                            onChangeRotation={(nextRot) =>
+                              onUpdateFloatingPasteSession?.((s) => ({ ...s, rotationDeg: nextRot }))
+                            }
+                            onFlipH={() =>
+                              onUpdateFloatingPasteSession?.((s) => ({ ...s, scaleX: -s.scaleX }))
+                            }
+                            onFlipV={() =>
+                              onUpdateFloatingPasteSession?.((s) => ({ ...s, scaleY: -s.scaleY }))
+                            }
+                            onRotate90={() =>
+                              onUpdateFloatingPasteSession?.((s) => ({
+                                ...s,
+                                rotationDeg: normalizeClockwise90(s.rotationDeg),
+                              }))
+                            }
+                            onReset={() =>
+                              onUpdateFloatingPasteSession?.((s) => ({
+                                ...s,
+                                destX: s.originDestX,
+                                destY: s.originDestY,
+                                dx: 0,
+                                dy: 0,
+                                scaleX: 1,
+                                scaleY: 1,
+                                rotationDeg: 0,
+                                skewX: 0,
+                                skewY: 0,
+                                perspectiveCorners: {
+                                  tl: { x: s.originDestX, y: s.originDestY },
+                                  tr: { x: s.originDestX + rw, y: s.originDestY },
+                                  br: { x: s.originDestX + rw, y: s.originDestY + rh },
+                                  bl: { x: s.originDestX, y: s.originDestY + rh },
+                                },
+                              }))
+                            }
+                            onCommit={() => onCommitFloatingPasteSession?.()}
+                            onCancel={() => onCancelFloatingPasteSession?.()}
+                          />
+                        </>
+                      ) : (
+                        <span className="tabular">{t('viewport.rotLabel', { deg: fp.rotationDeg })}</span>
+                      )}
                     </>
                   ) : null}
                   <button

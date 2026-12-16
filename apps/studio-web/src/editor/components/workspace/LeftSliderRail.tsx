@@ -12,7 +12,7 @@ import {
   VerticalPixelSlider,
 } from '../SliderPopovers'
 
-import { isLightingTool } from '../../effects/lightingTools'
+import { toolSupportsOpacity, toolUsesBrushSize } from '../../tools/toolSystem'
 
 const TOOL_LABEL_KEYS: Record<ToolId, MessageId> = {
   move: 'tool.move',
@@ -96,13 +96,8 @@ export function LeftSliderRail({
 }: LeftSliderRailProps) {
   const t = useStudioText()
   const quickToolLabel = t(TOOL_LABEL_KEYS[prefs.sliderQuickTool])
-  const strokeActive =
-    tool === 'brush' ||
-    tool === 'eraser' ||
-    tool === 'line' ||
-    tool === 'rect' ||
-    tool === 'fill' ||
-    isLightingTool(tool)
+  const sizeActive = toolUsesBrushSize(tool)
+  const opacityActive = toolSupportsOpacity(tool)
 
   return (
     <>
@@ -112,7 +107,7 @@ export function LeftSliderRail({
         data-testid="slider-rail"
       >
         <div
-          className={`vslider ${strokeActive ? '' : 'inactive-stroke'}`}
+          className={`vslider ${sizeActive ? '' : 'inactive-stroke'}`}
           title={t('rail.brushSize')}
         >
           <div className="slider-head-row">
@@ -219,7 +214,7 @@ export function LeftSliderRail({
 
         {prefs.showOpacity ? (
           <div
-            className={`vslider ${strokeActive ? '' : 'inactive-stroke'}`}
+            className={`vslider ${opacityActive ? '' : 'inactive-stroke'}`}
             title={t('rail.brushOpacity')}
           >
             <button
@@ -335,6 +330,9 @@ export function LeftSliderRail({
         label={t('rail.brushSize')}
         testIdKey="size"
         unit="px"
+        min={1}
+        max={32}
+        defaultValue={1}
         currentValue={brushSize}
         bookmarks={prefs.sizeBookmarks}
         topOffsetPx={72}
@@ -359,6 +357,9 @@ export function LeftSliderRail({
         label={t('layerProps.opacity')}
         testIdKey="opacity"
         unit="%"
+        min={0}
+        max={100}
+        defaultValue={100}
         currentValue={brushOpacity}
         bookmarks={prefs.opacityBookmarks}
         topOffsetPx={220}

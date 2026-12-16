@@ -1,0 +1,620 @@
+import type {
+  BrushMode,
+  BucketOptions,
+  ColorRangeSelectionOptions,
+  DitherPattern,
+  SelectionShapeType,
+  ShadingMode,
+  ShapeMode,
+  ToolId,
+} from '../model'
+import type { WandOptions } from '../components/SelectionOptionsBar'
+import type { LiquifyMode, TextAlignMode } from '../pixquareTools'
+
+export type EyedropperSamplingMode = 'composite' | 'current-layer'
+
+export type ToolCursorKind =
+  | 'crosshair'
+  | 'brush'
+  | 'eraser'
+  | 'move'
+  | 'eyedropper'
+  | 'grab'
+  | 'select'
+  | 'liquify'
+  | 'lighting'
+
+export interface ToolCapabilitySpec {
+  readonly supportsSize: boolean
+  readonly supportsOpacity: boolean
+  readonly supportsAltEyedropper: boolean
+  readonly showsBrushCursor: boolean
+  readonly cursorKind: ToolCursorKind
+}
+
+export const TOOL_CAPABILITIES: Record<ToolId, ToolCapabilitySpec> = {
+  move: {
+    supportsSize: false,
+    supportsOpacity: false,
+    supportsAltEyedropper: false,
+    showsBrushCursor: false,
+    cursorKind: 'move',
+  },
+  brush: {
+    supportsSize: true,
+    supportsOpacity: true,
+    supportsAltEyedropper: true,
+    showsBrushCursor: true,
+    cursorKind: 'brush',
+  },
+  eraser: {
+    supportsSize: true,
+    supportsOpacity: true,
+    supportsAltEyedropper: true,
+    showsBrushCursor: true,
+    cursorKind: 'eraser',
+  },
+  line: {
+    supportsSize: true,
+    supportsOpacity: true,
+    supportsAltEyedropper: true,
+    showsBrushCursor: true,
+    cursorKind: 'brush',
+  },
+  rect: {
+    supportsSize: true,
+    supportsOpacity: true,
+    supportsAltEyedropper: false,
+    showsBrushCursor: false,
+    cursorKind: 'crosshair',
+  },
+  selection: {
+    supportsSize: false,
+    supportsOpacity: false,
+    supportsAltEyedropper: false,
+    showsBrushCursor: false,
+    cursorKind: 'select',
+  },
+  fill: {
+    supportsSize: false,
+    supportsOpacity: true,
+    supportsAltEyedropper: true,
+    showsBrushCursor: false,
+    cursorKind: 'crosshair',
+  },
+  eyedropper: {
+    supportsSize: false,
+    supportsOpacity: false,
+    supportsAltEyedropper: false,
+    showsBrushCursor: false,
+    cursorKind: 'eyedropper',
+  },
+  liquify: {
+    supportsSize: true,
+    supportsOpacity: false,
+    supportsAltEyedropper: true,
+    showsBrushCursor: true,
+    cursorKind: 'liquify',
+  },
+  pan: {
+    supportsSize: false,
+    supportsOpacity: false,
+    supportsAltEyedropper: false,
+    showsBrushCursor: false,
+    cursorKind: 'grab',
+  },
+  'light-brush': {
+    supportsSize: true,
+    supportsOpacity: true,
+    supportsAltEyedropper: true,
+    showsBrushCursor: false,
+    cursorKind: 'lighting',
+  },
+  'light-beam': {
+    supportsSize: true,
+    supportsOpacity: true,
+    supportsAltEyedropper: true,
+    showsBrushCursor: false,
+    cursorKind: 'lighting',
+  },
+  'light-streak': {
+    supportsSize: true,
+    supportsOpacity: true,
+    supportsAltEyedropper: true,
+    showsBrushCursor: false,
+    cursorKind: 'lighting',
+  },
+  'light-trail': {
+    supportsSize: true,
+    supportsOpacity: true,
+    supportsAltEyedropper: true,
+    showsBrushCursor: false,
+    cursorKind: 'lighting',
+  },
+  'neon-pen': {
+    supportsSize: true,
+    supportsOpacity: true,
+    supportsAltEyedropper: true,
+    showsBrushCursor: false,
+    cursorKind: 'lighting',
+  },
+}
+
+export function toolUsesBrushSize(tool: ToolId): boolean {
+  return TOOL_CAPABILITIES[tool].supportsSize
+}
+
+export function toolSupportsOpacity(tool: ToolId): boolean {
+  return TOOL_CAPABILITIES[tool].supportsOpacity
+}
+
+export function toolSupportsAltEyedropper(tool: ToolId): boolean {
+  return TOOL_CAPABILITIES[tool].supportsAltEyedropper
+}
+
+export function toolShowsBrushCursor(tool: ToolId): boolean {
+  return TOOL_CAPABILITIES[tool].showsBrushCursor
+}
+
+export type TransformBoxHandleKind = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w'
+export type CssResizeCursor = 'ns-resize' | 'nesw-resize' | 'ew-resize' | 'nwse-resize'
+
+const HANDLE_BASE_ANGLES: Record<TransformBoxHandleKind, number> = {
+  e: 0,
+  se: 45,
+  s: 90,
+  sw: 135,
+  w: 180,
+  nw: 225,
+  n: 270,
+  ne: 315,
+}
+
+export function computeRotatedResizeCursor(
+  handle: TransformBoxHandleKind,
+  rotationDeg: number,
+): CssResizeCursor {
+  const normalized = (((HANDLE_BASE_ANGLES[handle] + rotationDeg) % 180) + 180) % 180
+  if (normalized < 22.5 || normalized >= 157.5) return 'ew-resize'
+  if (normalized < 67.5) return 'nwse-resize'
+  if (normalized < 112.5) return 'ns-resize'
+  return 'nesw-resize'
+}
+
+export interface ViewportCursorInput {
+  readonly tool: ToolId
+  readonly panning: boolean
+  readonly spaceHeld: boolean
+  readonly altHeld: boolean
+  readonly hasOverlaySession: boolean
+  readonly shapeDragActive?: boolean
+  readonly selectionMoveHover: boolean
+  readonly activeLayerLocked: boolean
+}
+
+export interface ViewportCursorState {
+  readonly panning: boolean
+  readonly spacePanReady: boolean
+  readonly altEyedropperActive: boolean
+  readonly selectionMoveHover: boolean
+  readonly layerLocked: boolean
+}
+
+export function resolveViewportCursorState(input: ViewportCursorInput): ViewportCursorState {
+  const spacePanReady =
+    input.spaceHeld && !input.panning && !input.hasOverlaySession && !input.shapeDragActive
+  const altEyedropperActive =
+    input.altHeld &&
+    !input.spaceHeld &&
+    !input.panning &&
+    !input.hasOverlaySession &&
+    !input.shapeDragActive &&
+    toolSupportsAltEyedropper(input.tool)
+  const layerLocked =
+    input.activeLayerLocked &&
+    !input.panning &&
+    !spacePanReady &&
+    !altEyedropperActive &&
+    input.tool !== 'pan' &&
+    input.tool !== 'eyedropper' &&
+    input.tool !== 'selection'
+  return {
+    panning: input.panning,
+    spacePanReady,
+    altEyedropperActive,
+    selectionMoveHover: input.selectionMoveHover && !spacePanReady && !altEyedropperActive,
+    layerLocked,
+  }
+}
+
+export interface LightingToolOptionsState {
+  readonly lightingMode: 'pixelated' | 'smooth'
+  readonly intensity: number
+  readonly glowRadius: number
+  readonly spread: number
+  readonly falloff: 'linear' | 'exponential' | 'inverse-square' | 'stepped'
+  readonly glowColor: string | null
+  readonly blendMode: 'add' | 'screen' | 'normal'
+}
+
+export interface PersistedToolOptions {
+  readonly brushSize: number
+  readonly brushOpacity: number
+  readonly brushMode: BrushMode
+  readonly ditherPattern: DitherPattern
+  readonly shadingMode: ShadingMode
+  readonly shapeMode: ShapeMode
+  readonly selectionType: SelectionShapeType
+  readonly bucketOptions: BucketOptions
+  readonly wandOptions: WandOptions
+  readonly colorRangeOptions: ColorRangeSelectionOptions
+  readonly eyedropperSamplingMode: EyedropperSamplingMode
+  readonly watercolorMode: boolean
+  readonly sprayMode: 'size' | 'opacity'
+  readonly sprayIntensity: number
+  readonly liquifyMode: LiquifyMode
+  readonly stabilizer: number
+  readonly strokeAutoAa: boolean
+  readonly perfectAngle: boolean
+  readonly lineCurveMode: boolean
+  readonly polygonSides: number
+  readonly polygonCornerRadius: number
+  readonly shapePerfectRatio: boolean
+  readonly shapeCenterOrigin: boolean
+  readonly lightingToolOptions: LightingToolOptionsState
+}
+
+export const TOOL_OPTIONS_STORAGE_KEY = 'pxlb.toolOptions.v1'
+
+const VALID_BRUSH_MODES = new Set<BrushMode>([
+  'square',
+  'round',
+  'dither',
+  'spray',
+  'spray-opacity',
+  'jumble',
+  'contour',
+  'blur',
+  'custom',
+])
+const VALID_DITHER_PATTERNS = new Set<DitherPattern>([
+  'bayer-4x4',
+  'bayer-2x2',
+  'checker-50',
+  'diagonal',
+  'stripe-h',
+  'stripe-v',
+  'noise',
+])
+const VALID_SHADING_MODES = new Set<ShadingMode>(['off', 'lighten', 'darken'])
+const VALID_SHAPE_MODES = new Set<ShapeMode>([
+  'rect-outline',
+  'rect-filled',
+  'ellipse-outline',
+  'ellipse-filled',
+  'polygon-outline',
+  'polygon-filled',
+])
+const VALID_SELECTION_TYPES = new Set<SelectionShapeType>([
+  'box',
+  'ellipse',
+  'lasso',
+  'polygon',
+  'wand',
+  'color-range',
+])
+const VALID_LIQUIFY_MODES = new Set<LiquifyMode>(['push', 'expand', 'shrink'])
+
+function clampInt(val: unknown, min: number, max: number, fallback: number): number {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return fallback
+  return Math.max(min, Math.min(max, Math.round(val)))
+}
+
+export const DEFAULT_PERSISTED_TOOL_OPTIONS: PersistedToolOptions = {
+  brushSize: 1,
+  brushOpacity: 100,
+  brushMode: 'square',
+  ditherPattern: 'bayer-4x4',
+  shadingMode: 'off',
+  shapeMode: 'rect-outline',
+  selectionType: 'box',
+  bucketOptions: {
+    contiguous: true,
+    tolerance: 0,
+    fillMode: 'solid',
+    ditherPattern: 'none',
+    samplingMode: 'current-layer',
+  },
+  wandOptions: {
+    contiguous: true,
+    tolerance: 0,
+    samplingMode: 'current-layer',
+    samplingLayerId: null,
+    diagonal: false,
+  },
+  colorRangeOptions: {
+    tolerance: 24,
+    alphaSensitivity: 100,
+    contiguous: false,
+    samplingMode: 'current-layer',
+    samplingLayerId: null,
+    diagonal: false,
+    sampledHex: '#000000',
+    sampledAlpha: 255,
+  },
+  eyedropperSamplingMode: 'composite',
+  watercolorMode: false,
+  sprayMode: 'size',
+  sprayIntensity: 65,
+  liquifyMode: 'push',
+  stabilizer: 0,
+  strokeAutoAa: false,
+  perfectAngle: false,
+  lineCurveMode: false,
+  polygonSides: 5,
+  polygonCornerRadius: 0,
+  shapePerfectRatio: false,
+  shapeCenterOrigin: false,
+  lightingToolOptions: {
+    lightingMode: 'pixelated',
+    intensity: 115,
+    glowRadius: 5,
+    spread: 26,
+    falloff: 'exponential',
+    glowColor: null,
+    blendMode: 'add',
+  },
+}
+
+export function normalizePersistedToolOptions(raw: unknown): PersistedToolOptions {
+  if (typeof raw !== 'object' || raw === null) return DEFAULT_PERSISTED_TOOL_OPTIONS
+  const rec = raw as Record<string, unknown>
+  const def = DEFAULT_PERSISTED_TOOL_OPTIONS
+
+  const rawBucket =
+    typeof rec.bucketOptions === 'object' && rec.bucketOptions !== null
+      ? (rec.bucketOptions as Record<string, unknown>)
+      : {}
+  const bucketOptions: BucketOptions = {
+    contiguous:
+      typeof rawBucket.contiguous === 'boolean' ? rawBucket.contiguous : def.bucketOptions.contiguous,
+    tolerance: clampInt(rawBucket.tolerance, 0, 255, def.bucketOptions.tolerance),
+    fillMode:
+      rawBucket.fillMode === 'solid' ||
+      rawBucket.fillMode === 'linear-gradient' ||
+      rawBucket.fillMode === 'radial-gradient'
+        ? rawBucket.fillMode
+        : def.bucketOptions.fillMode,
+    ditherPattern:
+      rawBucket.ditherPattern === 'none' ||
+      VALID_DITHER_PATTERNS.has(rawBucket.ditherPattern as DitherPattern)
+        ? (rawBucket.ditherPattern as BucketOptions['ditherPattern'])
+        : def.bucketOptions.ditherPattern,
+    samplingMode:
+      rawBucket.samplingMode === 'all-layers' ||
+      rawBucket.samplingMode === 'current-layer' ||
+      rawBucket.samplingMode === 'specific-layer'
+        ? rawBucket.samplingMode
+        : def.bucketOptions.samplingMode,
+    diagonal: typeof rawBucket.diagonal === 'boolean' ? rawBucket.diagonal : undefined,
+  }
+
+  const rawWand =
+    typeof rec.wandOptions === 'object' && rec.wandOptions !== null
+      ? (rec.wandOptions as Record<string, unknown>)
+      : {}
+  const wandOptions: WandOptions = {
+    contiguous:
+      typeof rawWand.contiguous === 'boolean' ? rawWand.contiguous : def.wandOptions.contiguous,
+    tolerance: clampInt(rawWand.tolerance, 0, 255, def.wandOptions.tolerance),
+    samplingMode:
+      rawWand.samplingMode === 'all-layers' ||
+      rawWand.samplingMode === 'current-layer' ||
+      rawWand.samplingMode === 'specific-layer'
+        ? rawWand.samplingMode
+        : def.wandOptions.samplingMode,
+    samplingLayerId: null,
+    diagonal: typeof rawWand.diagonal === 'boolean' ? rawWand.diagonal : def.wandOptions.diagonal,
+  }
+
+  const rawColorRange =
+    typeof rec.colorRangeOptions === 'object' && rec.colorRangeOptions !== null
+      ? (rec.colorRangeOptions as Record<string, unknown>)
+      : {}
+  const colorRangeOptions: ColorRangeSelectionOptions = {
+    tolerance: clampInt(rawColorRange.tolerance, 0, 255, def.colorRangeOptions.tolerance),
+    alphaSensitivity: clampInt(
+      rawColorRange.alphaSensitivity,
+      0,
+      100,
+      def.colorRangeOptions.alphaSensitivity ?? 100,
+    ),
+    contiguous:
+      typeof rawColorRange.contiguous === 'boolean'
+        ? rawColorRange.contiguous
+        : def.colorRangeOptions.contiguous,
+    samplingMode:
+      rawColorRange.samplingMode === 'all-layers' ||
+      rawColorRange.samplingMode === 'current-layer' ||
+      rawColorRange.samplingMode === 'specific-layer'
+        ? rawColorRange.samplingMode
+        : def.colorRangeOptions.samplingMode,
+    samplingLayerId: null,
+    diagonal:
+      typeof rawColorRange.diagonal === 'boolean'
+        ? rawColorRange.diagonal
+        : def.colorRangeOptions.diagonal,
+    sampledHex:
+      typeof rawColorRange.sampledHex === 'string' && /^#[0-9a-f]{6}$/i.test(rawColorRange.sampledHex)
+        ? rawColorRange.sampledHex.toLowerCase()
+        : def.colorRangeOptions.sampledHex,
+    sampledAlpha: clampInt(rawColorRange.sampledAlpha, 0, 255, def.colorRangeOptions.sampledAlpha ?? 255),
+  }
+
+  const rawLight =
+    typeof rec.lightingToolOptions === 'object' && rec.lightingToolOptions !== null
+      ? (rec.lightingToolOptions as Record<string, unknown>)
+      : {}
+  const lightingToolOptions: LightingToolOptionsState = {
+    lightingMode:
+      rawLight.lightingMode === 'pixelated' || rawLight.lightingMode === 'smooth'
+        ? rawLight.lightingMode
+        : def.lightingToolOptions.lightingMode,
+    intensity: clampInt(rawLight.intensity, 10, 200, def.lightingToolOptions.intensity),
+    glowRadius: clampInt(rawLight.glowRadius, 1, 32, def.lightingToolOptions.glowRadius),
+    spread: clampInt(rawLight.spread, 5, 90, def.lightingToolOptions.spread),
+    falloff:
+      rawLight.falloff === 'linear' ||
+      rawLight.falloff === 'exponential' ||
+      rawLight.falloff === 'inverse-square' ||
+      rawLight.falloff === 'stepped'
+        ? rawLight.falloff
+        : def.lightingToolOptions.falloff,
+    glowColor:
+      rawLight.glowColor === null ||
+      (typeof rawLight.glowColor === 'string' && /^#[0-9a-f]{6}$/i.test(rawLight.glowColor))
+        ? rawLight.glowColor
+        : def.lightingToolOptions.glowColor,
+    blendMode:
+      rawLight.blendMode === 'add' ||
+      rawLight.blendMode === 'screen' ||
+      rawLight.blendMode === 'normal'
+        ? rawLight.blendMode
+        : def.lightingToolOptions.blendMode,
+  }
+
+  return {
+    brushSize: clampInt(rec.brushSize, 1, 64, def.brushSize),
+    brushOpacity: clampInt(rec.brushOpacity, 1, 100, def.brushOpacity),
+    brushMode: VALID_BRUSH_MODES.has(rec.brushMode as BrushMode)
+      ? (rec.brushMode as BrushMode)
+      : def.brushMode,
+    ditherPattern: VALID_DITHER_PATTERNS.has(rec.ditherPattern as DitherPattern)
+      ? (rec.ditherPattern as DitherPattern)
+      : def.ditherPattern,
+    shadingMode: VALID_SHADING_MODES.has(rec.shadingMode as ShadingMode)
+      ? (rec.shadingMode as ShadingMode)
+      : def.shadingMode,
+    shapeMode: VALID_SHAPE_MODES.has(rec.shapeMode as ShapeMode)
+      ? (rec.shapeMode as ShapeMode)
+      : def.shapeMode,
+    selectionType: VALID_SELECTION_TYPES.has(rec.selectionType as SelectionShapeType)
+      ? (rec.selectionType as SelectionShapeType)
+      : def.selectionType,
+    bucketOptions,
+    wandOptions,
+    colorRangeOptions,
+    eyedropperSamplingMode:
+      rec.eyedropperSamplingMode === 'composite' || rec.eyedropperSamplingMode === 'current-layer'
+        ? rec.eyedropperSamplingMode
+        : def.eyedropperSamplingMode,
+    watercolorMode:
+      typeof rec.watercolorMode === 'boolean' ? rec.watercolorMode : def.watercolorMode,
+    sprayMode:
+      rec.sprayMode === 'size' || rec.sprayMode === 'opacity' ? rec.sprayMode : def.sprayMode,
+    sprayIntensity: clampInt(rec.sprayIntensity, 10, 100, def.sprayIntensity),
+    liquifyMode: VALID_LIQUIFY_MODES.has(rec.liquifyMode as LiquifyMode)
+      ? (rec.liquifyMode as LiquifyMode)
+      : def.liquifyMode,
+    stabilizer: clampInt(rec.stabilizer, 0, 100, def.stabilizer),
+    strokeAutoAa: typeof rec.strokeAutoAa === 'boolean' ? rec.strokeAutoAa : def.strokeAutoAa,
+    perfectAngle: typeof rec.perfectAngle === 'boolean' ? rec.perfectAngle : def.perfectAngle,
+    lineCurveMode: typeof rec.lineCurveMode === 'boolean' ? rec.lineCurveMode : def.lineCurveMode,
+    polygonSides: clampInt(rec.polygonSides, 3, 24, def.polygonSides),
+    polygonCornerRadius: clampInt(rec.polygonCornerRadius, 0, 16, def.polygonCornerRadius),
+    shapePerfectRatio:
+      typeof rec.shapePerfectRatio === 'boolean' ? rec.shapePerfectRatio : def.shapePerfectRatio,
+    shapeCenterOrigin:
+      typeof rec.shapeCenterOrigin === 'boolean' ? rec.shapeCenterOrigin : def.shapeCenterOrigin,
+    lightingToolOptions,
+  }
+}
+
+export function loadPersistedToolOptions(storage?: Storage): PersistedToolOptions {
+  const store = storage ?? (typeof window !== 'undefined' ? window.localStorage : undefined)
+  if (!store) return DEFAULT_PERSISTED_TOOL_OPTIONS
+  try {
+    const raw = store.getItem(TOOL_OPTIONS_STORAGE_KEY)
+    if (!raw) return DEFAULT_PERSISTED_TOOL_OPTIONS
+    return normalizePersistedToolOptions(JSON.parse(raw))
+  } catch {
+    return DEFAULT_PERSISTED_TOOL_OPTIONS
+  }
+}
+
+export function savePersistedToolOptions(options: PersistedToolOptions, storage?: Storage): void {
+  const store = storage ?? (typeof window !== 'undefined' ? window.localStorage : undefined)
+  if (!store) return
+  try {
+    store.setItem(TOOL_OPTIONS_STORAGE_KEY, JSON.stringify(options))
+  } catch {
+    // Ignore storage quota or private-mode errors
+  }
+}
+
+export interface PersistedTextToolConfig {
+  readonly fontFamily: string
+  readonly fontSize: number
+  readonly align: TextAlignMode
+  readonly lineSpacing: number
+  readonly letterSpacing: number
+  readonly antiAlias: boolean
+  readonly threshold: number
+}
+
+export const TEXT_TOOL_CONFIG_STORAGE_KEY = 'pxlb.textToolConfig.v1'
+
+export const DEFAULT_TEXT_TOOL_CONFIG: PersistedTextToolConfig = {
+  fontFamily: 'monospace',
+  fontSize: 10,
+  align: 'left',
+  lineSpacing: 0,
+  letterSpacing: 0,
+  antiAlias: false,
+  threshold: 128,
+}
+
+export function normalizePersistedTextToolConfig(raw: unknown): PersistedTextToolConfig {
+  if (typeof raw !== 'object' || raw === null) return DEFAULT_TEXT_TOOL_CONFIG
+  const rec = raw as Record<string, unknown>
+  const def = DEFAULT_TEXT_TOOL_CONFIG
+  const fontFamily =
+    typeof rec.fontFamily === 'string' && rec.fontFamily.trim().length > 0
+      ? rec.fontFamily.trim().slice(0, 80)
+      : def.fontFamily
+  const align: TextAlignMode =
+    rec.align === 'left' || rec.align === 'center' || rec.align === 'right'
+      ? rec.align
+      : def.align
+  return {
+    fontFamily,
+    fontSize: clampInt(rec.fontSize, 5, 256, def.fontSize),
+    align,
+    lineSpacing: clampInt(rec.lineSpacing, -4, 16, def.lineSpacing),
+    letterSpacing: clampInt(rec.letterSpacing, -2, 12, def.letterSpacing),
+    antiAlias: typeof rec.antiAlias === 'boolean' ? rec.antiAlias : def.antiAlias,
+    threshold: clampInt(rec.threshold, 16, 240, def.threshold),
+  }
+}
+
+export function loadPersistedTextToolConfig(storage?: Storage): PersistedTextToolConfig {
+  const store = storage ?? (typeof window !== 'undefined' ? window.localStorage : undefined)
+  if (!store) return DEFAULT_TEXT_TOOL_CONFIG
+  try {
+    const raw = store.getItem(TEXT_TOOL_CONFIG_STORAGE_KEY)
+    if (!raw) return DEFAULT_TEXT_TOOL_CONFIG
+    return normalizePersistedTextToolConfig(JSON.parse(raw))
+  } catch {
+    return DEFAULT_TEXT_TOOL_CONFIG
+  }
+}
+
+export function savePersistedTextToolConfig(config: PersistedTextToolConfig, storage?: Storage): void {
+  const store = storage ?? (typeof window !== 'undefined' ? window.localStorage : undefined)
+  if (!store) return
+  try {
+    store.setItem(TEXT_TOOL_CONFIG_STORAGE_KEY, JSON.stringify(normalizePersistedTextToolConfig(config)))
+  } catch {
+    // Ignore storage quota or private-mode errors
+  }
+}

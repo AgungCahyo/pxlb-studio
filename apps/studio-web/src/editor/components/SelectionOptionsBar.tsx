@@ -1,5 +1,13 @@
 import { Icon, type IconName } from '../icons'
-import type { SamplingMode, SelectionCombineMode, SelectionShapeType } from '../model'
+import { NumericInput } from '../input/NumericInput'
+import { formatShortcutForDisplay, resolveKeyboardShortcuts, type KeyboardShortcutMap } from '../config/keyboardShortcuts'
+import type {
+  ColorRangeSelectionOptions,
+  SamplingMode,
+  SelectionCombineMode,
+  SelectionRect,
+  SelectionShapeType,
+} from '../model'
 import { useStudioText } from '../localeContext'
 import type { MessageId } from '../locale'
 import { FloatingToolPanel } from './FloatingToolPanel'
@@ -17,15 +25,20 @@ export interface SelectionOptionsPanelProps {
   readonly selectionType: SelectionShapeType
   readonly selectionMode: SelectionCombineMode
   readonly wandOptions: WandOptions
+  readonly colorRangeOptions?: ColorRangeSelectionOptions | undefined
+  readonly selectionBounds?: SelectionRect | null | undefined
   readonly marchingAntsOpacity: number
   readonly polygonPointCount: number
   readonly hasSelection: boolean
   readonly canPasteSelection?: boolean
   readonly floatingPasteActive?: boolean
   readonly transformActive?: boolean
+  readonly keyboardShortcuts?: Partial<Record<string, string>>
   readonly onChangeType: (type: SelectionShapeType) => void
   readonly onChangeMode: (mode: SelectionCombineMode) => void
   readonly onChangeWandOptions: (patch: Partial<WandOptions>) => void
+  readonly onChangeColorRangeOptions?: ((patch: Partial<ColorRangeSelectionOptions>) => void) | undefined
+  readonly onMorphSelection?: ((delta: 1 | -1) => void) | undefined
   readonly onChangeAntsOpacity: (opacity: number) => void
   readonly onCommitPolygon: () => void
   readonly onCancelPolygon: () => void
@@ -47,6 +60,7 @@ const SELECTION_TYPES: readonly (readonly [SelectionShapeType, IconName, Message
   ['lasso', 'lasso', 'selectionBar.type.lasso', 'selBar.extra.lassoTitle'],
   ['polygon', 'polygon', 'selectionBar.type.polygon', 'selBar.extra.polyTitle'],
   ['wand', 'wand', 'selBar.extra.wand', 'selBar.extra.wandTitle'],
+  ['color-range', 'palette-load', 'selBar.type.colorRange', 'selBar.type.colorRangeTitle'],
 ]
 
 const SELECTION_MODES: readonly (readonly [SelectionCombineMode, MessageId, MessageId])[] = [
@@ -63,7 +77,7 @@ const SELECTION_TYPE_NOTE_KEYS: Record<SelectionShapeType, MessageId> = {
   lasso: 'selectionBar.type.lasso',
   polygon: 'selectionBar.type.polygon',
   wand: 'selectionBar.type.wand',
-  'color-range': 'selectionBar.type.wand',
+  'color-range': 'selBar.type.colorRange',
 }
 
 export function SelectionOptionsPanel({
@@ -71,15 +85,20 @@ export function SelectionOptionsPanel({
   selectionType,
   selectionMode,
   wandOptions,
+  colorRangeOptions,
+  selectionBounds = null,
   marchingAntsOpacity,
   polygonPointCount,
   hasSelection,
   canPasteSelection = false,
   floatingPasteActive = false,
   transformActive = false,
+  keyboardShortcuts,
   onChangeType,
   onChangeMode,
   onChangeWandOptions,
+  onChangeColorRangeOptions,
+  onMorphSelection,
   onChangeAntsOpacity,
   onCommitPolygon,
   onCancelPolygon,
@@ -95,6 +114,11 @@ export function SelectionOptionsPanel({
   onClose,
 }: SelectionOptionsPanelProps) {
   const t = useStudioText()
+  const resolvedShortcuts = resolveKeyboardShortcuts(keyboardShortcuts)
+  const hintKey = (id: keyof KeyboardShortcutMap): string => {
+    const b = resolvedShortcuts[id]
+    return b ? ` (${formatShortcutForDisplay(b)})` : ''
+  }
 
   const contextualTipKey: MessageId =
     selectionMode !== 'replace'
@@ -219,8 +243,161 @@ export function SelectionOptionsPanel({
                 aria-label={t('selBar.extra.tolAria')}
                 onChange={(e) => onChangeWandOptions({ tolerance: Number(e.target.value) })}
               />
-              <span className="tabular sel-opt-val">{wandOptions.tolerance}</span>
+              <NumericInput
+                min={0}
+                max={64}
+                defaultValue={0}
+                commitOnValidChange
+                wheelOnHover
+                className="sel-opt-num"
+                data-testid="wand-tolerance-num"
+                aria-label={t('selBar.extra.tolAria')}
+                value={wandOptions.tolerance}
+                onCommit={(tolerance) => onChangeWandOptions({ tolerance })}
+              />
             </label>
+            <button
+              type="button"
+              className={`sel-opt-btn ${wandOptions.diagonal ? 'active' : ''}`}
+              data-testid="wand-diagonal"
+              aria-pressed={Boolean(wandOptions.diagonal)}
+              title={t('selBar.wand.diagonalTitle')}
+              onClick={() => onChangeWandOptions({ diagonal: !wandOptions.diagonal })}
+            >
+              <span>{wandOptions.diagonal ? t('ctxRail.fill.8way') : t('ctxRail.fill.4way')}</span>
+            </button>
+          </section>
+        ) : selectionType === 'color-range' && colorRangeOptions && onChangeColorRangeOptions ? (
+          <section
+            className="sel-panel-section sel-panel-contextual"
+            role="group"
+            aria-label={t('selBar.type.colorRangeTitle')}
+            data-testid="sel-color-range-options"
+          >
+            <div className="sel-panel-section-head">
+              {t('selBar.type.colorRangeTitle')}
+            </div>
+            {colorRangeOptions.sampledHex ? (
+              <div
+                className="sel-color-range-swatch"
+                title={t('selBar.colorRange.sampleSwatchTitle')}
+              >
+                <span
+                  className="sel-color-range-chip"
+                  style={{ backgroundColor: colorRangeOptions.sampledHex }}
+                />
+                <span className="tabular">{colorRangeOptions.sampledHex.toUpperCase()}</span>
+              </div>
+            ) : null}
+            <div className="sel-panel-row-2">
+              <button
+                type="button"
+                className={`sel-opt-btn ${colorRangeOptions.contiguous ? 'active' : ''}`}
+                data-testid="color-range-contiguous"
+                aria-pressed={colorRangeOptions.contiguous}
+                title={t('selBar.extra.contiguousTitle')}
+                onClick={() =>
+                  onChangeColorRangeOptions({ contiguous: !colorRangeOptions.contiguous })
+                }
+              >
+                <span>
+                  {colorRangeOptions.contiguous
+                    ? t('selectionBar.contiguous')
+                    : t('selectionBar.global')}
+                </span>
+              </button>
+              <button
+                type="button"
+                className={`sel-opt-btn ${colorRangeOptions.samplingMode === 'all-layers' ? 'active' : ''}`}
+                data-testid="color-range-sampling"
+                aria-pressed={colorRangeOptions.samplingMode === 'all-layers'}
+                title={t('selBar.extra.samplingTitle')}
+                onClick={() =>
+                  onChangeColorRangeOptions({
+                    samplingMode:
+                      colorRangeOptions.samplingMode === 'current-layer'
+                        ? 'all-layers'
+                        : 'current-layer',
+                  })
+                }
+              >
+                <span>
+                  {colorRangeOptions.samplingMode === 'all-layers'
+                    ? t('selectionBar.allLayers')
+                    : t('selectionBar.currLayer')}
+                </span>
+              </button>
+            </div>
+            <label className="sel-opt-slider sel-panel-slider" title={t('selBar.extra.tolTitle')}>
+              <span>{t('selectionBar.tol')}</span>
+              <input
+                type="range"
+                min={0}
+                max={64}
+                value={colorRangeOptions.tolerance}
+                data-testid="color-range-tolerance"
+                aria-label={t('selBar.extra.tolAria')}
+                onChange={(e) => onChangeColorRangeOptions({ tolerance: Number(e.target.value) })}
+              />
+              <NumericInput
+                min={0}
+                max={64}
+                defaultValue={16}
+                commitOnValidChange
+                wheelOnHover
+                className="sel-opt-num"
+                data-testid="color-range-tolerance-num"
+                aria-label={t('selBar.extra.tolAria')}
+                value={colorRangeOptions.tolerance}
+                onCommit={(tolerance) => onChangeColorRangeOptions({ tolerance })}
+              />
+            </label>
+            <label
+              className="sel-opt-slider sel-panel-slider"
+              title={t('selBar.colorRange.alphaSensTitle')}
+            >
+              <span>{t('selBar.colorRange.alphaSens')}</span>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={colorRangeOptions.alphaSensitivity}
+                data-testid="color-range-alpha-sens"
+                aria-label={t('selBar.colorRange.alphaSens')}
+                onChange={(e) =>
+                  onChangeColorRangeOptions({ alphaSensitivity: Number(e.target.value) })
+                }
+              />
+              <NumericInput
+                min={0}
+                max={100}
+                unit="%"
+                defaultValue={100}
+                commitOnValidChange
+                wheelOnHover
+                className="sel-opt-num"
+                data-testid="color-range-alpha-sens-num"
+                aria-label={t('selBar.colorRange.alphaSens')}
+                value={colorRangeOptions.alphaSensitivity}
+                onCommit={(alphaSensitivity) => onChangeColorRangeOptions({ alphaSensitivity })}
+              />
+            </label>
+            {colorRangeOptions.contiguous ? (
+              <button
+                type="button"
+                className={`sel-opt-btn ${colorRangeOptions.diagonal ? 'active' : ''}`}
+                data-testid="color-range-diagonal"
+                aria-pressed={Boolean(colorRangeOptions.diagonal)}
+                title={t('selBar.wand.diagonalTitle')}
+                onClick={() =>
+                  onChangeColorRangeOptions({ diagonal: !colorRangeOptions.diagonal })
+                }
+              >
+                <span>
+                  {colorRangeOptions.diagonal ? t('ctxRail.fill.8way') : t('ctxRail.fill.4way')}
+                </span>
+              </button>
+            ) : null}
           </section>
         ) : selectionType === 'polygon' ? (
           <section
@@ -274,7 +451,7 @@ export function SelectionOptionsPanel({
               type="button"
               className="sel-opt-btn"
               data-testid="sel-select-all"
-              title={t('selBar.extra.selectAllTitle')}
+              title={`${t('selBar.extra.selectAllTitle')}${hintKey('edit-select-all')}`}
               onClick={onSelectAll}
             >
               <span>{t('selectionBar.selectAll')}</span>
@@ -283,7 +460,7 @@ export function SelectionOptionsPanel({
               type="button"
               className="sel-opt-btn"
               data-testid="sel-invert"
-              title={t('selBar.extra.invertTitle')}
+              title={`${t('selBar.extra.invertTitle')} (Shift + I)`}
               onClick={onInvert}
             >
               <span>{t('selectionBar.invert')}</span>
@@ -294,7 +471,7 @@ export function SelectionOptionsPanel({
                 className={`sel-opt-btn ${transformActive ? 'active' : ''}`}
                 data-testid="sel-transform-toggle"
                 disabled={!hasSelection}
-                title={t('selBar.extra.transformTitle')}
+                title={`${t('selBar.extra.transformTitle')}${hintKey('edit-transform')}`}
                 onClick={onEnterTransform}
               >
                 <span>{t('selectionBar.transform')}</span>
@@ -305,12 +482,46 @@ export function SelectionOptionsPanel({
               className="sel-opt-btn"
               data-testid="sel-deselect"
               disabled={!hasSelection}
-              title={t('selBar.extra.deselectTitle')}
+              title={`${t('selBar.extra.deselectTitle')} (Ctrl/⌘ + D)`}
               onClick={onDeselect}
             >
               <span>{t('selectionBar.deselect')}</span>
             </button>
+            {onMorphSelection ? (
+              <>
+                <button
+                  type="button"
+                  className="sel-opt-btn"
+                  data-testid="sel-expand"
+                  disabled={!hasSelection}
+                  title={t('selBar.morph.expandTitle')}
+                  onClick={() => onMorphSelection(1)}
+                >
+                  <span>{t('selBar.morph.expand')}</span>
+                </button>
+                <button
+                  type="button"
+                  className="sel-opt-btn"
+                  data-testid="sel-contract"
+                  disabled={!hasSelection}
+                  title={t('selBar.morph.contractTitle')}
+                  onClick={() => onMorphSelection(-1)}
+                >
+                  <span>{t('selBar.morph.contract')}</span>
+                </button>
+              </>
+            ) : null}
           </div>
+          {selectionBounds !== null ? (
+            <div className="sel-opt-hint tabular" data-testid="sel-bounds-readout">
+              {t('selBar.boundsLabel', {
+                w: selectionBounds.width,
+                h: selectionBounds.height,
+                x: selectionBounds.x,
+                y: selectionBounds.y,
+              })}
+            </div>
+          ) : null}
         </section>
 
         <section className="sel-panel-section" aria-label={t('selectionPanel.section.clipboard')}>
@@ -322,7 +533,7 @@ export function SelectionOptionsPanel({
                 className="sel-opt-btn"
                 data-testid="sel-copy"
                 disabled={!hasSelection}
-                title={t('ctxRail.extra.selCopyTitle')}
+                title={`${t('ctxRail.extra.selCopyTitle')}${hintKey('edit-copy')}`}
                 aria-label={t('ctxRail.extra.selCopyTitle')}
                 onClick={onCopySelection}
               >
@@ -336,7 +547,7 @@ export function SelectionOptionsPanel({
                 className="sel-opt-btn"
                 data-testid="sel-cut"
                 disabled={!hasSelection}
-                title={t('ctxRail.extra.selCutTitle')}
+                title={`${t('ctxRail.extra.selCutTitle')}${hintKey('edit-cut')}`}
                 aria-label={t('ctxRail.extra.selCutTitle')}
                 onClick={onCutSelection}
               >
@@ -350,7 +561,7 @@ export function SelectionOptionsPanel({
                 className="sel-opt-btn"
                 data-testid="sel-paste"
                 disabled={!canPasteSelection}
-                title={t('ctxRail.extra.selPasteTitle')}
+                title={`${t('ctxRail.extra.selPasteTitle')}${hintKey('edit-paste')}`}
                 aria-label={t('ctxRail.extra.selPasteTitle')}
                 onClick={onPasteSelection}
               >
@@ -364,7 +575,7 @@ export function SelectionOptionsPanel({
                 className="sel-opt-btn"
                 data-testid="sel-duplicate"
                 disabled={!hasSelection}
-                title={t('ctxRail.extra.selDuplicateTitle')}
+                title={`${t('ctxRail.extra.selDuplicateTitle')}${hintKey('edit-duplicate')}`}
                 aria-label={t('ctxRail.extra.selDuplicateTitle')}
                 onClick={onDuplicateSelection}
               >
@@ -378,7 +589,7 @@ export function SelectionOptionsPanel({
                 className="sel-opt-btn"
                 data-testid="sel-clear"
                 disabled={!hasSelection && !floatingPasteActive}
-                title={t('ctxRail.extra.selClearTitle')}
+                title={`${t('ctxRail.extra.selClearTitle')} (Del)`}
                 aria-label={t('ctxRail.extra.selClearTitle')}
                 onClick={onClearSelection}
               >
@@ -400,7 +611,20 @@ export function SelectionOptionsPanel({
             aria-label={t('selBar.extra.antsAria')}
             onChange={(e) => onChangeAntsOpacity(Number(e.target.value))}
           />
-          <span className="tabular sel-opt-val" data-testid="marching-ants-opacity-value">
+          <NumericInput
+            min={0}
+            max={100}
+            unit="%"
+            defaultValue={85}
+            commitOnValidChange
+            wheelOnHover
+            className="sel-opt-num"
+            data-testid="marching-ants-opacity-num"
+            aria-label={t('selBar.extra.antsAria')}
+            value={marchingAntsOpacity}
+            onCommit={onChangeAntsOpacity}
+          />
+          <span className="tabular sel-opt-val sr-only" data-testid="marching-ants-opacity-value">
             {marchingAntsOpacity}%
           </span>
         </label>
