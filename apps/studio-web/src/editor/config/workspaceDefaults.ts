@@ -7,7 +7,23 @@ import type {
 } from '@pxlb/document'
 import type { WorkingPixelBuffer } from '@pxlb/engine'
 import type { LayerPanelDockPosition, WorkspacePreferences } from '../components/SettingsModal'
-import type { ShortcutActionId } from './keyboardShortcuts'
+import {
+  detectShortcutProfile,
+  normalizeKeyboardShortcutsPref,
+  type HoldAltOverride,
+  type HoldSpaceOverride,
+  type MouseMiddleAction,
+  type MouseRightAction,
+  type MouseWheelAction,
+  type ShortcutActionId,
+  type ShortcutProfileId,
+  type StylusBarrelPrimaryAction,
+  type StylusBarrelSecondaryAction,
+} from './keyboardShortcuts'
+import {
+  normalizeFloatingPanelBounds,
+  normalizeSavedWorkspaceLayouts,
+} from './workspaceLayouts'
 import {
   DEFAULT_BACKUP_INTERVAL_MINUTES,
   DEFAULT_BACKUP_MAX_COUNT,
@@ -27,7 +43,6 @@ import {
   normalizeJoystickResetAfter,
   normalizeJoystickSlots,
 } from './joystickSlots'
-import { normalizeKeyboardShortcutsPref } from './keyboardShortcuts'
 import { normalizeCustomThemeColors, normalizeStudioTheme } from '../themeColors'
 import { sanitizeCommunityThemeId } from '../communityThemes'
 import { normalizeUiLanguage, translateActive, type MessageId } from '../locale'
@@ -39,6 +54,7 @@ import {
   WORKSPACE_PROFILES_VERSION,
   bottomDockOrdersEqual,
   clampBottomDockWidth,
+  clampPropertiesDockWidth,
   clampSideDockHeight,
   clampTimelineDockHeight,
   createDefaultWorkspaceProfile,
@@ -543,6 +559,110 @@ export function normalizeWorkspacePrefs(prefs: WorkspacePreferences): WorkspaceP
   const normalizedFreehandSnap = typeof prefs.freehandSnap === 'boolean' ? prefs.freehandSnap : false
   const sameFreehandSnap = normalizedFreehandSnap === (prefs.freehandSnap ?? false)
 
+  const normalizedHoldSpace: HoldSpaceOverride =
+    prefs.holdSpaceOverride === 'pan' ||
+    prefs.holdSpaceOverride === 'eyedropper' ||
+    prefs.holdSpaceOverride === 'zoom-drag' ||
+    prefs.holdSpaceOverride === 'none'
+      ? prefs.holdSpaceOverride
+      : 'pan'
+  const sameHoldSpace = normalizedHoldSpace === (prefs.holdSpaceOverride ?? 'pan')
+
+  const normalizedHoldAlt: HoldAltOverride =
+    prefs.holdAltOverride === 'eyedropper' ||
+    prefs.holdAltOverride === 'erase' ||
+    prefs.holdAltOverride === 'swap-color' ||
+    prefs.holdAltOverride === 'none'
+      ? prefs.holdAltOverride
+      : 'eyedropper'
+  const sameHoldAlt = normalizedHoldAlt === (prefs.holdAltOverride ?? 'eyedropper')
+
+  const normalizedMouseMiddle: MouseMiddleAction =
+    prefs.mouseMiddleAction === 'pan' ||
+    prefs.mouseMiddleAction === 'eyedropper' ||
+    prefs.mouseMiddleAction === 'reset-zoom' ||
+    prefs.mouseMiddleAction === 'none'
+      ? prefs.mouseMiddleAction
+      : 'pan'
+  const sameMouseMiddle = normalizedMouseMiddle === (prefs.mouseMiddleAction ?? 'pan')
+
+  const normalizedMouseRight: MouseRightAction =
+    prefs.mouseRightAction === 'context-menu' ||
+    prefs.mouseRightAction === 'eyedropper' ||
+    prefs.mouseRightAction === 'erase' ||
+    prefs.mouseRightAction === 'swap-color'
+      ? prefs.mouseRightAction
+      : 'context-menu'
+  const sameMouseRight = normalizedMouseRight === (prefs.mouseRightAction ?? 'context-menu')
+
+  const normalizedMouseWheel: MouseWheelAction =
+    prefs.mouseWheelAction === 'zoom' ||
+    prefs.mouseWheelAction === 'brush-size' ||
+    prefs.mouseWheelAction === 'frame-scrub' ||
+    prefs.mouseWheelAction === 'layer-cycle'
+      ? prefs.mouseWheelAction
+      : 'zoom'
+  const sameMouseWheel = normalizedMouseWheel === (prefs.mouseWheelAction ?? 'zoom')
+
+  const normalizedBarrelPrimary: StylusBarrelPrimaryAction =
+    prefs.stylusBarrelPrimaryAction === 'quick-menu' ||
+    prefs.stylusBarrelPrimaryAction === 'eyedropper' ||
+    prefs.stylusBarrelPrimaryAction === 'eraser' ||
+    prefs.stylusBarrelPrimaryAction === 'pan' ||
+    prefs.stylusBarrelPrimaryAction === 'undo' ||
+    prefs.stylusBarrelPrimaryAction === 'none'
+      ? prefs.stylusBarrelPrimaryAction
+      : 'quick-menu'
+  const sameBarrelPrimary =
+    normalizedBarrelPrimary === (prefs.stylusBarrelPrimaryAction ?? 'quick-menu')
+
+  const normalizedBarrelSecondary: StylusBarrelSecondaryAction =
+    prefs.stylusBarrelSecondaryAction === 'double-tap-pref' ||
+    prefs.stylusBarrelSecondaryAction === 'eyedropper' ||
+    prefs.stylusBarrelSecondaryAction === 'eraser' ||
+    prefs.stylusBarrelSecondaryAction === 'pan' ||
+    prefs.stylusBarrelSecondaryAction === 'undo' ||
+    prefs.stylusBarrelSecondaryAction === 'none'
+      ? prefs.stylusBarrelSecondaryAction
+      : 'double-tap-pref'
+  const sameBarrelSecondary =
+    normalizedBarrelSecondary === (prefs.stylusBarrelSecondaryAction ?? 'double-tap-pref')
+
+  const normalizedShortcutProfile: ShortcutProfileId =
+    prefs.shortcutProfile === 'pxlb-default' ||
+    prefs.shortcutProfile === 'aseprite' ||
+    prefs.shortcutProfile === 'photoshop' ||
+    prefs.shortcutProfile === 'custom'
+      ? prefs.shortcutProfile
+      : detectShortcutProfile(normalizedShortcuts)
+  const sameShortcutProfile =
+    normalizedShortcutProfile === (prefs.shortcutProfile ?? 'pxlb-default')
+
+  const normalizedSavedLayouts = normalizeSavedWorkspaceLayouts(prefs.savedWorkspaceLayouts)
+  const sameSavedLayouts =
+    prefs.savedWorkspaceLayouts === undefined
+      ? normalizedSavedLayouts.length === 0
+      : Array.isArray(prefs.savedWorkspaceLayouts) &&
+        prefs.savedWorkspaceLayouts.length === normalizedSavedLayouts.length &&
+        prefs.savedWorkspaceLayouts.every((item, idx) => item?.id === normalizedSavedLayouts[idx]?.id)
+
+  const normalizedActiveLayoutId =
+    typeof prefs.activeWorkspaceLayoutId === 'string' && prefs.activeWorkspaceLayoutId.trim().length > 0
+      ? prefs.activeWorkspaceLayoutId
+      : null
+  const sameActiveLayoutId =
+    normalizedActiveLayoutId === (prefs.activeWorkspaceLayoutId ?? null)
+
+  const normalizedFloatingBounds = normalizeFloatingPanelBounds(prefs.floatingPanelBounds)
+  const rawBoundsKeys =
+    prefs.floatingPanelBounds && typeof prefs.floatingPanelBounds === 'object'
+      ? Object.keys(prefs.floatingPanelBounds)
+      : []
+  const sameFloatingBounds =
+    prefs.floatingPanelBounds === undefined
+      ? Object.keys(normalizedFloatingBounds).length === 0
+      : rawBoundsKeys.length === Object.keys(normalizedFloatingBounds).length
+
   if (
     sameProfiles &&
     normalizedPos === prefs.layerPanelPosition &&
@@ -553,6 +673,17 @@ export function normalizeWorkspacePrefs(prefs: WorkspacePreferences): WorkspaceP
     samePixelSnap &&
     sameFreehandSnap &&
     sameShortcuts &&
+    sameShortcutProfile &&
+    sameHoldSpace &&
+    sameHoldAlt &&
+    sameMouseMiddle &&
+    sameMouseRight &&
+    sameMouseWheel &&
+    sameBarrelPrimary &&
+    sameBarrelSecondary &&
+    sameSavedLayouts &&
+    sameActiveLayoutId &&
+    sameFloatingBounds &&
     sameJoystickSlots &&
     sameJoystickResetAfter &&
     sameJoystickPosition &&
@@ -618,6 +749,17 @@ export function normalizeWorkspacePrefs(prefs: WorkspacePreferences): WorkspaceP
     timelapseEnabled: normalizedTimelapseEnabled,
     storageLocation: normalizedStorageLocation,
     keyboardShortcuts: normalizedShortcuts,
+    shortcutProfile: normalizedShortcutProfile,
+    holdSpaceOverride: normalizedHoldSpace,
+    holdAltOverride: normalizedHoldAlt,
+    mouseMiddleAction: normalizedMouseMiddle,
+    mouseRightAction: normalizedMouseRight,
+    mouseWheelAction: normalizedMouseWheel,
+    stylusBarrelPrimaryAction: normalizedBarrelPrimary,
+    stylusBarrelSecondaryAction: normalizedBarrelSecondary,
+    savedWorkspaceLayouts: normalizedSavedLayouts,
+    activeWorkspaceLayoutId: normalizedActiveLayoutId,
+    floatingPanelBounds: normalizedFloatingBounds,
     joystickSlots: normalizedJoystickSlots,
     joystickResetAfter: normalizedJoystickResetAfter,
     joystickPosition: normalizedJoystickPosition,
@@ -719,6 +861,8 @@ export function patchWorkspaceProfileInPrefs(
     'paletteDockHeight',
     'timelineDockHeight',
     'timelineDockHeightCustomized',
+    'propertiesDockSide',
+    'propertiesDockWidth',
   ]
   const profilePatch: Partial<WorkspaceLayoutProfile> = {}
   const generalPatch: Partial<WorkspacePreferences> = {}
@@ -801,6 +945,8 @@ export function projectProfilePrefsSlice(
     paletteDockHeight: profile.paletteDockHeight,
     timelineDockHeight: profile.timelineDockHeight,
     timelineDockHeightCustomized: profile.timelineDockHeightCustomized,
+    propertiesDockSide: profile.propertiesDockSide,
+    propertiesDockWidth: profile.propertiesDockWidth,
   }
 }
 
@@ -829,6 +975,14 @@ export type ApplicationPreferences = Pick<
   | 'showToasts'
   | 'indicesStartAtZero'
   | 'keyboardShortcuts'
+  | 'shortcutProfile'
+  | 'holdSpaceOverride'
+  | 'holdAltOverride'
+  | 'mouseMiddleAction'
+  | 'mouseRightAction'
+  | 'mouseWheelAction'
+  | 'stylusBarrelPrimaryAction'
+  | 'stylusBarrelSecondaryAction'
   | 'pressureSizeEnabled'
   | 'pressureOpacityEnabled'
   | 'pressureDitherEnabled'
@@ -878,6 +1032,11 @@ export type WorkspaceEnvironmentPreferences = Pick<
   | 'paletteDockHeight'
   | 'timelineDockHeight'
   | 'timelineDockHeightCustomized'
+  | 'propertiesDockSide'
+  | 'propertiesDockWidth'
+  | 'savedWorkspaceLayouts'
+  | 'activeWorkspaceLayoutId'
+  | 'floatingPanelBounds'
   | 'workspaceProfilesVersion'
   | 'workspaceProfiles'
 >
@@ -907,6 +1066,18 @@ export function extractApplicationPreferences(prefs: WorkspacePreferences): Appl
       ? { indicesStartAtZero: prefs.indicesStartAtZero }
       : {}),
     ...(prefs.keyboardShortcuts !== undefined ? { keyboardShortcuts: prefs.keyboardShortcuts } : {}),
+    ...(prefs.shortcutProfile !== undefined ? { shortcutProfile: prefs.shortcutProfile } : {}),
+    ...(prefs.holdSpaceOverride !== undefined ? { holdSpaceOverride: prefs.holdSpaceOverride } : {}),
+    ...(prefs.holdAltOverride !== undefined ? { holdAltOverride: prefs.holdAltOverride } : {}),
+    ...(prefs.mouseMiddleAction !== undefined ? { mouseMiddleAction: prefs.mouseMiddleAction } : {}),
+    ...(prefs.mouseRightAction !== undefined ? { mouseRightAction: prefs.mouseRightAction } : {}),
+    ...(prefs.mouseWheelAction !== undefined ? { mouseWheelAction: prefs.mouseWheelAction } : {}),
+    ...(prefs.stylusBarrelPrimaryAction !== undefined
+      ? { stylusBarrelPrimaryAction: prefs.stylusBarrelPrimaryAction }
+      : {}),
+    ...(prefs.stylusBarrelSecondaryAction !== undefined
+      ? { stylusBarrelSecondaryAction: prefs.stylusBarrelSecondaryAction }
+      : {}),
     ...(prefs.pressureSizeEnabled !== undefined
       ? { pressureSizeEnabled: prefs.pressureSizeEnabled }
       : {}),
@@ -981,6 +1152,21 @@ export function extractWorkspacePreferences(
     ...(prefs.timelineDockHeightCustomized !== undefined
       ? { timelineDockHeightCustomized: prefs.timelineDockHeightCustomized }
       : {}),
+    ...(prefs.propertiesDockSide !== undefined
+      ? { propertiesDockSide: prefs.propertiesDockSide }
+      : {}),
+    ...(prefs.propertiesDockWidth !== undefined
+      ? { propertiesDockWidth: clampPropertiesDockWidth(prefs.propertiesDockWidth) }
+      : {}),
+    ...(prefs.savedWorkspaceLayouts !== undefined
+      ? { savedWorkspaceLayouts: prefs.savedWorkspaceLayouts }
+      : {}),
+    ...(prefs.activeWorkspaceLayoutId !== undefined
+      ? { activeWorkspaceLayoutId: prefs.activeWorkspaceLayoutId }
+      : {}),
+    ...(prefs.floatingPanelBounds !== undefined
+      ? { floatingPanelBounds: prefs.floatingPanelBounds }
+      : {}),
     ...(prefs.workspaceProfilesVersion !== undefined
       ? { workspaceProfilesVersion: prefs.workspaceProfilesVersion }
       : {}),
@@ -1022,6 +1208,14 @@ export const DEFAULT_PREFS: WorkspacePreferences = {
   longPressEyedropper: true,
   quickShapeHoldLine: true,
   keyboardShortcuts: {},
+  shortcutProfile: 'pxlb-default',
+  holdSpaceOverride: 'pan',
+  holdAltOverride: 'eyedropper',
+  mouseMiddleAction: 'pan',
+  mouseRightAction: 'context-menu',
+  mouseWheelAction: 'zoom',
+  stylusBarrelPrimaryAction: 'quick-menu',
+  stylusBarrelSecondaryAction: 'double-tap-pref',
   joystickSlots: DEFAULT_JOYSTICK_SLOTS,
   joystickResetAfter: DEFAULT_JOYSTICK_RESET_AFTER,
   joystickPosition: DEFAULT_JOYSTICK_POSITION,
@@ -1042,6 +1236,9 @@ export const DEFAULT_PREFS: WorkspacePreferences = {
     loopWrap: false,
   },
   layerFlashEnabled: true,
+  savedWorkspaceLayouts: [],
+  activeWorkspaceLayoutId: null,
+  floatingPanelBounds: {},
   workspaceProfilesVersion: WORKSPACE_PROFILES_VERSION,
   workspaceProfiles: {
     '2d': createDefaultWorkspaceProfile('2d'),

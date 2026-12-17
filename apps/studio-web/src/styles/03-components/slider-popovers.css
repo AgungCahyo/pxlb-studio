@@ -4,8 +4,8 @@
 .slider-bookmark-popover,
 .brush-size-board {
   position: absolute;
-  left: calc(68px + var(--layers-left-offset));
-  max-width: calc(100% - 80px - var(--layers-left-offset) - var(--layers-right-offset));
+  left: calc(68px + var(--layers-left-offset) + var(--props-left-offset, 0px));
+  max-width: calc(100% - 80px - var(--layers-left-offset) - var(--layers-right-offset) - var(--props-left-offset, 0px) - var(--props-right-offset, 0px));
   max-height: calc(100% - 96px);
   z-index: var(--z-popover);
   overflow-x: hidden;
@@ -15,7 +15,7 @@
 .left-handed .slider-bookmark-popover,
 .left-handed .brush-size-board {
   left: auto;
-  right: calc(68px + var(--layers-right-offset));
+  right: calc(68px + var(--layers-right-offset) + var(--props-right-offset, 0px));
 }
 
 .slider-bookmark-popover {

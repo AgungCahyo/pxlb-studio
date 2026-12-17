@@ -262,9 +262,9 @@ describe('Customizable hardware keyboard shortcuts (INP-QAK-013)', () => {
 })
 
 describe('Default keyboard shortcut key-binding list (INP-QAK-014)', () => {
-  it('covers tools, edit, layers, view, and timeline categories with 37 unique out-of-the-box bindings', () => {
+  it('covers tools, edit, layers, view, and timeline categories with 45 unique out-of-the-box bindings', () => {
     expect(SHORTCUT_CATEGORY_ORDER).toEqual(['tools', 'edit', 'layers', 'view', 'timeline'])
-    expect(SHORTCUT_DESCRIPTORS.length).toBe(37)
+    expect(SHORTCUT_DESCRIPTORS.length).toBe(45)
 
     const categoriesPresent = new Set(SHORTCUT_DESCRIPTORS.map((d) => d.category))
     expect(categoriesPresent).toEqual(new Set(SHORTCUT_CATEGORY_ORDER))
@@ -329,5 +329,31 @@ describe('Default keyboard shortcut key-binding list (INP-QAK-014)', () => {
     expect(findStructuralShortcutConflict('Mod+D')).toMatchObject({ combo: 'Ctrl/⌘ + D' })
     expect(findStructuralShortcutConflict('K')).toBeNull()
   })
+
+  it('supports shortcut profiles, conflict swapping, Properties toggle shortcut, and JSON export/import', async () => {
+    const shortcutsMod = await import('./config/keyboardShortcuts')
+    expect(DEFAULT_KEYBOARD_SHORTCUTS['view-toggle-properties']).toBe('F4')
+
+    const asepriteOverrides = shortcutsMod.getShortcutProfileOverrides('aseprite')
+    expect(asepriteOverrides['tool-move']).toBe('V')
+    expect(asepriteOverrides['tool-selection']).toBe('M')
+    expect(shortcutsMod.detectShortcutProfile(asepriteOverrides)).toBe('aseprite')
+    expect(shortcutsMod.detectShortcutProfile({})).toBe('pxlb-default')
+    expect(shortcutsMod.detectShortcutProfile({ 'tool-brush': 'K' })).toBe('custom')
+
+    const swapped = shortcutsMod.swapShortcutBindings(
+      DEFAULT_KEYBOARD_SHORTCUTS,
+      'tool-brush',
+      'tool-eraser',
+    )
+    expect(swapped['tool-brush']).toBe('E')
+    expect(swapped['tool-eraser']).toBe('B')
+
+    const exported = shortcutsMod.exportShortcutsJson(asepriteOverrides)
+    const imported = shortcutsMod.importShortcutsJson(exported)
+    expect(imported).toEqual(asepriteOverrides)
+    expect(shortcutsMod.importShortcutsJson('not valid json')).toBeNull()
+  })
 })
+
 

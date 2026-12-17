@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import type { ProjectDocument } from '@pxlb/document'
 import type { WorkingPixelBuffer } from '@pxlb/engine'
 import { Icon, type IconName } from '../../icons'
+import { NumericInput } from '../../input/NumericInput'
 import { useStudioText } from '../../localeContext'
 import {
   flipWorkingBuffer,
@@ -409,7 +410,16 @@ export function MobileToolStrip({
         >
           <div className="mobile-quick-size-header">
             <span>{t('rail.brushSize')}</span>
-            <strong className="tabular">{brushSize}px</strong>
+            <NumericInput
+              min={1}
+              max={32}
+              unit="px"
+              defaultValue={1}
+              data-testid="mobile-quick-brush-size-num"
+              aria-label={t('rail.brushSize')}
+              value={brushSize}
+              onCommit={onChangeBrushSize}
+            />
           </div>
           <div className="mobile-quick-size-slider-row">
             <button
@@ -451,7 +461,7 @@ export function MobileToolStrip({
             ))}
           </div>
           {showOpacity ? (
-            <label className="mobile-quick-opacity-row">
+            <div className="mobile-quick-opacity-row slider-num-pair">
               <span>{t('rail.brushOpacity')}</span>
               <input
                 type="range"
@@ -462,8 +472,17 @@ export function MobileToolStrip({
                 aria-label={t('rail.brushOpacity')}
                 onChange={(e) => onChangeBrushOpacity(Number(e.target.value))}
               />
-              <span className="tabular">{brushOpacity}%</span>
-            </label>
+              <NumericInput
+                min={0}
+                max={100}
+                unit="%"
+                defaultValue={100}
+                data-testid="mobile-quick-brush-opacity-num"
+                aria-label={t('rail.brushOpacity')}
+                value={brushOpacity}
+                onCommit={onChangeBrushOpacity}
+              />
+            </div>
           ) : null}
         </div>
       ) : null}

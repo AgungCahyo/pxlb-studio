@@ -1,0 +1,267 @@
+import path from 'node:path'
+import { expect, test, type Page } from '@playwright/test'
+import { openEditor } from './helpers'
+
+const SCREENSHOT_DIR = process.env.PXLB_SCREENSHOT_DIR ?? ''
+
+async function maybeCapture(page: Page, filename: string): Promise<void> {
+  if (!SCREENSHOT_DIR) return
+  await page.screenshot({ path: path.join(SCREENSHOT_DIR, filename) })
+}
+
+test.describe('Advanced Professional Control System Workflows', () => {
+  test('manages dockable, collapsible, context-reactive Properties Panel & Text/Layer/Frame sync at 1440x900', async ({
+    page,
+  }) => {
+    test.setTimeout(90_000)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await openEditor(page)
+
+    await maybeCapture(page, 'after_desktop_workspace.png')
+
+    // Toggle Properties Panel via F4 and rail button
+    await expect(page.getByTestId('properties-panel')).toHaveCount(0)
+    await page.keyboard.press('F4')
+    await expect(page.getByTestId('properties-panel')).toBeVisible()
+    await page.getByTestId('rail-toggle-properties').click()
+    await expect(page.getByTestId('properties-panel')).toHaveCount(0)
+    await page.getByTestId('rail-toggle-properties').click()
+    await expect(page.getByTestId('properties-panel')).toBeVisible()
+
+    // Check docking modes (right -> left -> floating -> right) & canvas remains spacious
+    await expect(page.getByTestId('properties-panel')).toHaveClass(/properties-dock-right/)
+    const canvasBoxRight = await page.getByTestId('viewport').boundingBox()
+    expect(canvasBoxRight).not.toBeNull()
+    expect(canvasBoxRight!.width).toBeGreaterThan(600)
+
+    await page.getByTestId('properties-dock-side').selectOption('left')
+    await expect(page.getByTestId('properties-panel')).toHaveClass(/properties-dock-left/)
+
+    await page.getByTestId('properties-dock-side').selectOption('floating')
+    await expect(page.getByTestId('properties-panel')).toHaveClass(/properties-dock-floating/)
+
+    await page.getByTestId('properties-dock-side').selectOption('right')
+    await expect(page.getByTestId('properties-panel')).toHaveClass(/properties-dock-right/)
+
+    // Context reactivity: switch between Brush, Shape, and Selection and inspect sections
+    await page.getByTestId('tool-rect').click()
+    await expect(page.getByTestId('props-shape-mode')).toBeVisible()
+    await page.getByTestId('props-shape-mode').selectOption('polygon-filled')
+    await expect(page.getByTestId('props-poly-sides-num')).toBeVisible()
+    await page.getByTestId('tool-brush').click()
+    await expect(page.getByTestId('props-brush-size-num')).toBeVisible()
+
+    // Edit Active Layer properties from Properties Panel
+    await page.getByTestId('props-layer-name').fill('Foreground Ink')
+    await page.getByTestId('props-layer-name').press('Enter')
+    await expect(page.getByTestId('props-layer-name')).toHaveValue('Foreground Ink')
+
+    await page.getByTestId('props-layer-blend').selectOption('multiply')
+    await expect(page.getByTestId('props-layer-blend')).toHaveValue('multiply')
+
+    await page.getByTestId('props-layer-opacity-num').fill('75')
+    await page.getByTestId('props-layer-opacity-num').press('Enter')
+    await expect(page.getByTestId('props-layer-opacity-num')).toHaveValue('75')
+
+    await page.getByTestId('props-layer-alpha-lock').click()
+    await expect(page.getByTestId('props-layer-alpha-lock')).toHaveClass(/active/)
+
+    // Edit Document/Timeline properties
+    await page.getByTestId('props-frame-duration').fill('150')
+    await page.getByTestId('props-frame-duration').press('Enter')
+    await page.getByTestId('props-onion-toggle').click()
+    await expect(page.getByTestId('props-onion-opacity-num')).toBeVisible()
+
+    // Expand Text section and sync fontSize across PropertiesPanel and Text Tool
+    await page.getByTestId('props-toggle-text').click()
+    await expect(page.getByTestId('props-section-text')).toBeVisible()
+    await page.getByTestId('props-text-size-num').fill('16')
+    await page.getByTestId('props-text-size-num').press('Enter')
+
+    await maybeCapture(page, 'after_desktop_properties_panel.png')
+
+    // Collapse & expand panel cleanly
+    await page.getByTestId('properties-collapse-btn').click()
+    await expect(page.getByTestId('properties-panel')).toHaveClass(/is-collapsed/)
+    await page.getByTestId('properties-collapse-btn').click()
+    await expect(page.getByTestId('properties-panel')).not.toHaveClass(/is-collapsed/)
+
+    // Open Text tool via shortcut 't' and confirm synced size
+    await page.keyboard.press('t')
+    await expect(page.getByTestId('text-font-size-num')).toHaveValue('16')
+    await page.keyboard.press('Escape')
+  })
+
+  test('supports expandable context options, per-tool reset, and full preset lifecycle (save/duplicate/rename/delete/persist)', async ({
+    page,
+  }) => {
+    test.setTimeout(90_000)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await openEditor(page)
+
+    // Switch to Fill tool, customize tolerance in expandable rail popover
+    await page.getByTestId('tool-fill').click()
+    await page.getByTestId('rail-more-options-btn').click()
+    await expect(page.getByTestId('rail-more-options-popover')).toBeVisible()
+    await page.getByTestId('more-opt-bucket-tolerance').fill('28')
+
+    // Reset Fill tool from context rail without disturbing other tools
+    await page.getByTestId('rail-reset-tool-btn').click()
+    await page.getByTestId('rail-more-options-btn').click()
+    await expect(page.getByTestId('more-opt-bucket-tolerance')).toHaveValue('0')
+    await page.keyboard.press('Escape')
+
+    // Switch back to Brush, customize options, open Presets modal and create a custom preset
+    await page.getByTestId('tool-brush').click()
+    await page.getByTestId('rail-more-options-btn').click()
+    await page.getByTestId('more-opt-size').fill('5')
+    await page.getByTestId('more-opt-opacity').fill('80')
+    await page.getByTestId('rail-open-presets-btn').click()
+    await expect(page.getByTestId('presets-brushes-dialog')).toBeVisible()
+
+    // Save custom preset for Brush
+    await page.getByTestId('preset-name-input').fill('Studio Detail Brush')
+    await page.getByTestId('preset-scope-select').selectOption('global')
+    await page.getByTestId('preset-save-btn').click()
+
+    const customCard = page.locator('[data-testid^="preset-row-"]', {
+      hasText: 'Studio Detail Brush',
+    })
+    await expect(customCard).toBeVisible()
+
+    // Duplicate & Rename preset
+    const cardTestId = await customCard.getAttribute('data-testid')
+    expect(cardTestId).toBeTruthy()
+    const presetId = cardTestId!.replace('preset-row-', '')
+
+    await page.getByTestId(`preset-duplicate-${presetId}`).click()
+    const copyCard = page.locator('[data-testid^="preset-row-"]', {
+      hasText: 'Studio Detail Brush',
+    })
+    expect(await copyCard.count()).toBe(2)
+
+    await page.getByTestId(`preset-rename-${presetId}`).click()
+    await page.getByTestId(`preset-rename-input-${presetId}`).fill('Studio Crisp 5px')
+    await page.getByTestId(`preset-rename-save-${presetId}`).click()
+    await expect(page.getByTestId(`preset-row-${presetId}`)).toContainText('Studio Crisp 5px')
+
+    // Filter to current tool and verify built-in brush presets appear
+    await page.getByTestId('preset-filter-current').click()
+    await expect(page.getByTestId('preset-row-builtin-aa-soft-ink')).toBeVisible()
+
+    // Close modal and verify quick preset dropdown contains custom preset & persists across reload
+    await page.getByRole('button', { name: /Close/i }).first().click()
+    await page.reload()
+    await expect(page.getByTestId('editor-canvas')).toBeVisible()
+
+    await page.getByTestId('tool-brush').click()
+    await page.getByTestId('rail-more-options-btn').click()
+    await expect(page.getByTestId('rail-quick-preset-select')).toContainText('Studio Crisp 5px')
+    await page.keyboard.press('Escape')
+  })
+
+  test('supports Workspace Layout presets, custom layout CRUD, Shortcut profiles, and conflict resolution', async ({
+    page,
+  }) => {
+    test.setTimeout(90_000)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await openEditor(page)
+
+    // Panel Manager quick layout switch -> Inspector Docked opens Properties Panel on right
+    await page.getByTestId('workspace-panels-btn').click()
+    await expect(page.getByTestId('workspace-panel-manager')).toBeVisible()
+    await page.getByTestId('panel-manager-layout-select').selectOption('layout-inspector-docked')
+    await expect(page.getByTestId('properties-panel')).toBeVisible()
+    await expect(page.getByTestId('properties-panel')).toHaveClass(/properties-dock-right/)
+
+    // Switch Properties dock side to left inside Panel Manager
+    await page.getByTestId('panel-properties-dock-side').selectOption('left')
+    await expect(page.getByTestId('properties-panel')).toHaveClass(/properties-dock-left/)
+    await page.keyboard.press('Escape')
+
+    // Settings -> Workspace: Save named custom layout, duplicate, rename, apply, delete
+    await page.getByTestId('settings').click()
+    await page.getByTestId('settings-tab-workspace').click()
+    await expect(page.getByTestId('workspace-layouts-section')).toBeVisible()
+
+    await page.getByTestId('workspace-layout-name-input').fill('Left Inspector Flow')
+    await page.getByTestId('workspace-layout-save-btn').click()
+
+    const savedLayoutCard = page.locator('[data-testid^="workspace-layout-card-"]', {
+      hasText: 'Left Inspector Flow',
+    })
+    await expect(savedLayoutCard).toBeVisible()
+    const layoutCardId = (await savedLayoutCard.getAttribute('data-testid'))!.replace(
+      'workspace-layout-card-',
+      '',
+    )
+
+    await page.getByTestId(`workspace-layout-rename-${layoutCardId}`).click()
+    await page.getByTestId(`workspace-layout-rename-input-${layoutCardId}`).fill('Pro Left Studio')
+    await page.getByTestId(`workspace-layout-rename-confirm-${layoutCardId}`).click()
+    await expect(page.getByTestId(`workspace-layout-card-${layoutCardId}`)).toContainText(
+      'Pro Left Studio',
+    )
+
+    await maybeCapture(page, 'after_desktop_settings_workspace.png')
+
+    // Switch to Shortcuts tab: test Profile switch (aseprite) and Conflict Swap resolution
+    await page.getByTestId('settings-tab-shortcuts').click()
+    await page.getByTestId('shortcut-profile-select').selectOption('aseprite')
+    await expect(page.getByTestId('shortcut-bind-tool-move')).toHaveText('V')
+    await expect(page.getByTestId('shortcut-bind-tool-selection')).toHaveText('M')
+
+    // Reset to default then create a direct conflict: assign tool-brush to 'E' (which steals from tool-eraser)
+    await page.getByTestId('shortcuts-reset-all').click()
+    await page.getByTestId('shortcut-bind-tool-brush').click()
+    await page.keyboard.press('e')
+    await expect(page.getByTestId('shortcut-cleared-conflict-tool-brush')).toBeVisible()
+    await maybeCapture(page, 'after_desktop_settings_shortcuts.png')
+
+    // Swap bindings between tool-brush and tool-eraser cleanly
+    await page.getByTestId('shortcut-conflict-swap-tool-brush').click()
+    await expect(page.getByTestId('shortcut-bind-tool-brush')).toHaveText('E')
+    await expect(page.getByTestId('shortcut-bind-tool-eraser')).toHaveText('B')
+
+    await page.getByTestId('shortcuts-reset-all').click()
+    await page.getByRole('button', { name: 'Close settings' }).click()
+
+    // Reload and verify custom workspace layout persists
+    await page.reload()
+    await expect(page.getByTestId('editor-canvas')).toBeVisible()
+    await page.getByTestId('workspace-panels-btn').click()
+    await expect(page.getByTestId('panel-manager-layout-select')).toContainText('Pro Left Studio')
+  })
+
+  test('opens mobile Properties sheet cleanly at 390x844 with >=44px controls and zero overflow', async ({
+    page,
+  }) => {
+    test.setTimeout(60_000)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await openEditor(page)
+
+    await page.getByTestId('mobile-tab-tools').click()
+    await expect(page.getByTestId('mobile-bottom-sheet')).toBeVisible()
+    await page.getByTestId('popover-open-properties').click()
+
+    await expect(page.getByTestId('mobile-bottom-sheet')).toHaveCount(0)
+    const propsSheet = page.getByTestId('properties-panel')
+    await expect(propsSheet).toBeVisible()
+    await expect(propsSheet).toHaveClass(/properties-mobile-sheet/)
+
+    // Verify zero horizontal overflow and touch target height >= 44px inside mobile Properties sheet
+    const layoutMetrics = await page.evaluate(() => {
+      const overflow = document.documentElement.scrollWidth > window.innerWidth + 1
+      const closeBtn = document.querySelector('[data-testid="properties-close-btn"]')
+      const rect = closeBtn?.getBoundingClientRect()
+      return {
+        overflow,
+        closeHeight: rect?.height ?? 0,
+      }
+    })
+    expect(layoutMetrics.overflow).toBe(false)
+    expect(layoutMetrics.closeHeight).toBeGreaterThanOrEqual(44)
+
+    await maybeCapture(page, 'after_mobile_workspace.png')
+  })
+})

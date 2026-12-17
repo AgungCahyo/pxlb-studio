@@ -12,6 +12,7 @@ import { LINK_CEL_CATALOGS } from '../linkCelCatalogs'
 import { VIDEO_EXPORT_CATALOGS } from '../videoExportCatalogs'
 import { CONTEXT_MENU_CATALOGS } from '../contextMenuCatalogs'
 import { TOOL_SYSTEM_CATALOGS } from '../toolSystemCatalogs'
+import { PRO_CONTROL_CATALOGS } from '../proControlCatalogs'
 
 const JA: Record<BaseMessageId, string> = {
   'settings.title': '設定',
@@ -296,5 +297,6 @@ export const LOCALE_BUNDLE: Record<MessageId, string> = {
   ...VIDEO_EXPORT_CATALOGS.ja,
   ...CONTEXT_MENU_CATALOGS.ja,
   ...TOOL_SYSTEM_CATALOGS.ja,
+  ...PRO_CONTROL_CATALOGS.ja,
   ...LOCALE_FALLBACK_OVERRIDES.ja,
 }

@@ -9,6 +9,7 @@ import {
   type RefObject,
   type SetStateAction,
 } from 'react'
+import type { MouseWheelAction } from '../config/keyboardShortcuts'
 import { clampZoom, computeAnchoredZoomPan, type Point } from '../model'
 import { fitZoom } from '../utils/geometry'
 import { invalidateAllCachedRects } from '../utils/layoutRectCache'
@@ -141,6 +142,10 @@ export interface UseViewportZoomPanParams {
   readonly setCanvasRotation: Dispatch<SetStateAction<number>>
   readonly notify: (message: string) => void
   readonly editorActive?: boolean
+  readonly getWheelAction?: () => MouseWheelAction
+  readonly onWheelBrushSize?: (delta: -1 | 1) => void
+  readonly onWheelFrameScrub?: (delta: -1 | 1) => void
+  readonly onWheelLayerCycle?: (delta: -1 | 1) => void
 }
 
 /** Single source of truth for the canvas surface transform (also used by the React render). */
@@ -173,7 +178,23 @@ export function useViewportZoomPan({
   setCanvasRotation,
   notify,
   editorActive = true,
+  getWheelAction,
+  onWheelBrushSize,
+  onWheelFrameScrub,
+  onWheelLayerCycle,
 }: UseViewportZoomPanParams) {
+  const wheelPrefsRef = useRef({
+    getWheelAction,
+    onWheelBrushSize,
+    onWheelFrameScrub,
+    onWheelLayerCycle,
+  })
+  wheelPrefsRef.current = {
+    getWheelAction,
+    onWheelBrushSize,
+    onWheelFrameScrub,
+    onWheelLayerCycle,
+  }
   const [viewportSize, setViewportSize] = useState<{ width: number; height: number }>({
     width: 0,
     height: 0,
@@ -375,6 +396,24 @@ export function useViewportZoomPan({
     if (viewport === null) return
     const tracker = createWheelGestureTracker()
     const onWheel = (event: WheelEvent): void => {
+      if (!event.ctrlKey && !event.metaKey && Math.abs(event.deltaY) >= 0.01) {
+        const wheelAction = wheelPrefsRef.current.getWheelAction?.() ?? 'zoom'
+        if (wheelAction === 'brush-size') {
+          event.preventDefault()
+          wheelPrefsRef.current.onWheelBrushSize?.(event.deltaY < 0 ? 1 : -1)
+          return
+        }
+        if (wheelAction === 'frame-scrub') {
+          event.preventDefault()
+          wheelPrefsRef.current.onWheelFrameScrub?.(event.deltaY > 0 ? 1 : -1)
+          return
+        }
+        if (wheelAction === 'layer-cycle') {
+          event.preventDefault()
+          wheelPrefsRef.current.onWheelLayerCycle?.(event.deltaY > 0 ? 1 : -1)
+          return
+        }
+      }
       const action = classifyWheelGesture(event, tracker, performance.now())
       if (action === null) return
       event.preventDefault()

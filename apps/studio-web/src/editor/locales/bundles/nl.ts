@@ -12,6 +12,7 @@ import { LINK_CEL_CATALOGS } from '../linkCelCatalogs'
 import { VIDEO_EXPORT_CATALOGS } from '../videoExportCatalogs'
 import { CONTEXT_MENU_CATALOGS } from '../contextMenuCatalogs'
 import { TOOL_SYSTEM_CATALOGS } from '../toolSystemCatalogs'
+import { PRO_CONTROL_CATALOGS } from '../proControlCatalogs'
 
 const NL: Record<BaseMessageId, string> = {
   'settings.title': 'Instellingen',
@@ -296,5 +297,6 @@ export const LOCALE_BUNDLE: Record<MessageId, string> = {
   ...VIDEO_EXPORT_CATALOGS.nl,
   ...CONTEXT_MENU_CATALOGS.nl,
   ...TOOL_SYSTEM_CATALOGS.nl,
+  ...PRO_CONTROL_CATALOGS.nl,
   ...LOCALE_FALLBACK_OVERRIDES.nl,
 }

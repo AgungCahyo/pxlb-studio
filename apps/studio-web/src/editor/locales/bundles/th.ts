@@ -12,6 +12,7 @@ import { LINK_CEL_CATALOGS } from '../linkCelCatalogs'
 import { VIDEO_EXPORT_CATALOGS } from '../videoExportCatalogs'
 import { CONTEXT_MENU_CATALOGS } from '../contextMenuCatalogs'
 import { TOOL_SYSTEM_CATALOGS } from '../toolSystemCatalogs'
+import { PRO_CONTROL_CATALOGS } from '../proControlCatalogs'
 
 const TH: Record<BaseMessageId, string> = {
   'settings.title': 'การตั้งค่า',
@@ -296,5 +297,6 @@ export const LOCALE_BUNDLE: Record<MessageId, string> = {
   ...VIDEO_EXPORT_CATALOGS.th,
   ...CONTEXT_MENU_CATALOGS.th,
   ...TOOL_SYSTEM_CATALOGS.th,
+  ...PRO_CONTROL_CATALOGS.th,
   ...LOCALE_FALLBACK_OVERRIDES.th,
 }

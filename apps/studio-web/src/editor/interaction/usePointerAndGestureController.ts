@@ -277,6 +277,7 @@ export interface UsePointerAndGestureControllerOptions {
   readonly notify: (message: string) => void
   readonly selectColor: (hex: string) => void
   readonly selectTool: (tool: ToolId) => void
+  readonly onSwapColors?: () => void
   readonly handleUndo: () => void
   readonly handleRedo: () => void
   readonly stepEditorFrame: (delta: -1 | 1) => void
@@ -404,6 +405,7 @@ export function usePointerAndGestureController({
   notify,
   selectColor,
   selectTool,
+  onSwapColors,
   handleUndo,
   handleRedo,
   stepEditorFrame,
@@ -447,6 +449,12 @@ export function usePointerAndGestureController({
   commitSelectionNudgeSession,
 }: UsePointerAndGestureControllerOptions) {
   const panRef = useRef<PanSession | null>(null)
+  const zoomDragRef = useRef<{
+    readonly pointerId: number
+    lastY: number
+    readonly anchorX: number
+    readonly anchorY: number
+  } | null>(null)
   const touchesRef = useRef<Map<number, Point>>(new Map())
   const gestureRef = useRef<GestureSession | null>(null)
   const selectionStartRef = useRef<Point | null>(null)
@@ -1148,16 +1156,44 @@ export function usePointerAndGestureController({
     if (editingPerspectiveGuidesRef?.current) {
       return
     }
+    const runBarrelAction = (
+      action:
+        | 'quick-menu'
+        | 'double-tap-pref'
+        | 'eyedropper'
+        | 'eraser'
+        | 'pan'
+        | 'undo'
+        | 'none',
+    ): void => {
+      if (action === 'none') return
+      if (action === 'quick-menu') {
+        setSqueezeMenuOpen(true)
+        event.currentTarget.setPointerCapture(event.pointerId)
+      } else if (action === 'double-tap-pref') {
+        runPencilDoubleTap()
+      } else if (action === 'eyedropper') {
+        sampleQuickEyedropperAt(event.clientX, event.clientY)
+      } else if (action === 'eraser') {
+        selectTool(toolRef.current === 'eraser' ? 'brush' : 'eraser')
+      } else if (action === 'pan') {
+        panRef.current = { pointerId: event.pointerId, lastX: event.clientX, lastY: event.clientY }
+        viewportRef.current?.classList.add('panning')
+        event.currentTarget.setPointerCapture(event.pointerId)
+      } else if (action === 'undo') {
+        handleUndo()
+      }
+    }
+
     if (event.pointerType === 'pen') {
       if (event.button === 5 || (event.buttons & 32) !== 0) {
         event.preventDefault()
-        setSqueezeMenuOpen(true)
-        event.currentTarget.setPointerCapture(event.pointerId)
+        runBarrelAction(prefsRef.current.stylusBarrelPrimaryAction ?? 'quick-menu')
         return
       }
       if (event.button === 2) {
         event.preventDefault()
-        runPencilDoubleTap()
+        runBarrelAction(prefsRef.current.stylusBarrelSecondaryAction ?? 'double-tap-pref')
         return
       }
     }
@@ -1305,16 +1341,66 @@ export function usePointerAndGestureController({
       }
     }
 
-    if (event.pointerType === 'mouse' && event.button !== 0 && event.button !== 1) return
-
-    if (spaceRef.current || toolRef.current === 'pan' || event.button === 1) {
+    if (event.pointerType === 'mouse' && event.button === 1) {
+      const middleAct = prefsRef.current.mouseMiddleAction ?? 'pan'
+      event.preventDefault()
+      if (middleAct === 'none') return
+      if (middleAct === 'eyedropper') {
+        sampleQuickEyedropperAt(event.clientX, event.clientY)
+        return
+      }
+      if (middleAct === 'reset-zoom') {
+        fitView()
+        return
+      }
       panRef.current = { pointerId: event.pointerId, lastX: event.clientX, lastY: event.clientY }
       viewportRef.current?.classList.add('panning')
       event.currentTarget.setPointerCapture(event.pointerId)
       setStatus(translateActive('msg.panning'))
       return
     }
-    if (event.pointerType === 'mouse' && event.button !== 0) return
+
+    if (spaceRef.current) {
+      const spaceAct = prefsRef.current.holdSpaceOverride ?? 'pan'
+      if (spaceAct === 'eyedropper') {
+        sampleQuickEyedropperAt(event.clientX, event.clientY)
+        return
+      }
+      if (spaceAct === 'zoom-drag') {
+        const bounds = viewportRef.current?.getBoundingClientRect()
+        zoomDragRef.current = {
+          pointerId: event.pointerId,
+          lastY: event.clientY,
+          anchorX: bounds ? event.clientX - bounds.left : event.clientX,
+          anchorY: bounds ? event.clientY - bounds.top : event.clientY,
+        }
+        event.currentTarget.setPointerCapture(event.pointerId)
+        return
+      }
+      if (spaceAct === 'pan') {
+        panRef.current = { pointerId: event.pointerId, lastX: event.clientX, lastY: event.clientY }
+        viewportRef.current?.classList.add('panning')
+        event.currentTarget.setPointerCapture(event.pointerId)
+        setStatus(translateActive('msg.panning'))
+        return
+      }
+    }
+
+    const isMouseRightErase =
+      event.pointerType === 'mouse' &&
+      event.button === 2 &&
+      !event.shiftKey &&
+      prefsRef.current.mouseRightAction === 'erase'
+
+    if (event.pointerType === 'mouse' && event.button !== 0 && !isMouseRightErase) return
+
+    if (toolRef.current === 'pan' && !isMouseRightErase) {
+      panRef.current = { pointerId: event.pointerId, lastX: event.clientX, lastY: event.clientY }
+      viewportRef.current?.classList.add('panning')
+      event.currentTarget.setPointerCapture(event.pointerId)
+      setStatus(translateActive('msg.panning'))
+      return
+    }
 
     const point = documentPoint(event)
     lastPointerRef.current = point
@@ -1631,11 +1717,16 @@ export function usePointerAndGestureController({
       }
     }
 
-    const isTempAltEyedropper =
+    const altOverride = prefsRef.current.holdAltOverride ?? 'eyedropper'
+    const isMouseAltModifier =
       event.pointerType === 'mouse' &&
       event.altKey &&
       !event.ctrlKey &&
-      !event.metaKey &&
+      !event.metaKey
+
+    const isTempAltEyedropper =
+      isMouseAltModifier &&
+      altOverride === 'eyedropper' &&
       toolSupportsAltEyedropper(toolRef.current)
 
     if (toolRef.current === 'eyedropper' || isTempAltEyedropper) {
@@ -1909,6 +2000,18 @@ export function usePointerAndGestureController({
       event.currentTarget.setPointerCapture(event.pointerId)
     }
     const downPressure = computeNormalizedPointerPressure(event.pointerType, event.pressure)
+    const isAltErase = isMouseAltModifier && altOverride === 'erase'
+    const isAltSwapColor = isMouseAltModifier && altOverride === 'swap-color'
+    if (isAltSwapColor) {
+      onSwapColors?.()
+    }
+    if (isMouseRightErase || isAltErase) {
+      const savedTool = toolRef.current
+      toolRef.current = 'eraser'
+      beginStroke(point, downPressure)
+      toolRef.current = savedTool
+      return
+    }
     beginStroke(point, downPressure)
   }
 
@@ -1998,6 +2101,17 @@ export function usePointerAndGestureController({
 
     if (gestureRef.current !== null && touchesRef.current.size >= 2) {
       moveGesture()
+      return
+    }
+
+    const zoomDrag = zoomDragRef.current
+    if (zoomDrag !== null && zoomDrag.pointerId === event.pointerId) {
+      const dy = event.clientY - zoomDrag.lastY
+      zoomDrag.lastY = event.clientY
+      if (Math.abs(dy) >= 1) {
+        const factor = Math.exp(-dy * 0.01)
+        zoomAt(zoomDrag.anchorX, zoomDrag.anchorY, factor)
+      }
       return
     }
 
@@ -2865,6 +2979,15 @@ export function usePointerAndGestureController({
         }
         return
       }
+    }
+
+    const zoomDrag = zoomDragRef.current
+    if (zoomDrag !== null && zoomDrag.pointerId === event.pointerId) {
+      zoomDragRef.current = null
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId)
+      }
+      return
     }
 
     const panning = panRef.current

@@ -4,7 +4,7 @@
 .preview-window {
   position: absolute;
   top: 72px;
-  right: calc(64px + var(--layers-right-offset));
+  right: calc(64px + var(--layers-right-offset) + var(--props-right-offset, 0px));
   width: min(var(--preview-width, 176px), calc(100% - 16px));
   max-height: calc(100% - 96px);
   background: var(--panel);
@@ -17,15 +17,15 @@
 
 .left-handed .preview-window {
   right: auto;
-  left: calc(64px + var(--layers-left-offset));
+  left: calc(64px + var(--layers-left-offset) + var(--props-left-offset, 0px));
 }
 
 .no-context .preview-window {
-  right: calc(10px + var(--layers-right-offset));
+  right: calc(10px + var(--layers-right-offset) + var(--props-right-offset, 0px));
 }
 
 .left-handed .no-context .preview-window {
-  left: calc(10px + var(--layers-left-offset));
+  left: calc(10px + var(--layers-left-offset) + var(--props-left-offset, 0px));
 }
 
 .dock-head {
@@ -120,8 +120,8 @@
 .reference-window {
   position: absolute;
   top: 72px;
-  left: calc(72px + var(--layers-left-offset));
-  width: min(var(--ref-panel-width, 236px), calc(100% - 88px - var(--layers-left-offset) - var(--layers-right-offset)));
+  left: calc(72px + var(--layers-left-offset) + var(--props-left-offset, 0px));
+  width: min(var(--ref-panel-width, 236px), calc(100% - 88px - var(--layers-left-offset) - var(--layers-right-offset) - var(--props-left-offset, 0px) - var(--props-right-offset, 0px)));
   max-height: calc(100% - 265px);
   display: flex;
   flex-direction: column;
@@ -235,9 +235,9 @@
 
 .symmetry-panel {
   position: absolute;
-  left: calc(72px + var(--layers-left-offset));
+  left: calc(72px + var(--layers-left-offset) + var(--props-left-offset, 0px));
   bottom: calc(var(--dock-effective-height, var(--dock-height, 170px)) + 16px);
-  width: min(var(--sym-panel-width, 268px), calc(100% - 88px - var(--layers-left-offset) - var(--layers-right-offset)));
+  width: min(var(--sym-panel-width, 268px), calc(100% - 88px - var(--layers-left-offset) - var(--layers-right-offset) - var(--props-left-offset, 0px) - var(--props-right-offset, 0px)));
   max-height: calc(100% - var(--dock-effective-height, var(--dock-height, 170px)) - 96px);
   overflow: auto;
   background: var(--panel);
@@ -249,7 +249,7 @@
 
 .left-handed .symmetry-panel {
   left: auto;
-  right: calc(72px + var(--layers-right-offset));
+  right: calc(72px + var(--layers-right-offset) + var(--props-right-offset, 0px));
 }
 
 .symmetry-list {

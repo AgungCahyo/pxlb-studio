@@ -692,7 +692,7 @@ export function LayerPropertiesModal({
 
           <div className="layer-props-row">
             <span className="layer-props-label">{t('layerProps.opacity')}</span>
-            <div className="layer-props-slider">
+            <div className="layer-props-slider slider-num-pair">
               <input
                 type="range"
                 data-testid="layer-props-opacity"
@@ -701,7 +701,16 @@ export function LayerPropertiesModal({
                 value={layer.opacity}
                 onChange={(e) => onChangeOpacity(layer.id, Number(e.target.value))}
               />
-              <span className="tabular">{layer.opacity}%</span>
+              <NumericInput
+                min={0}
+                max={100}
+                unit="%"
+                defaultValue={100}
+                data-testid="layer-props-opacity-num"
+                aria-label={t('layerProps.opacity')}
+                value={layer.opacity}
+                onCommit={(opacity) => onChangeOpacity(layer.id, opacity)}
+              />
             </div>
           </div>
 
@@ -972,33 +981,53 @@ export function LayerPropertiesModal({
               </div>
               <div className="layer-props-row">
                 <span className="layer-props-label">{t('layerProps.magicSpeed')}</span>
-                <input
-                  type="range"
-                  min={1}
-                  max={6}
-                  value={magicCfg.speed}
-                  onChange={(e) =>
-                    onUpdateMagicConfig(layer.id, {
-                      ...magicCfg,
-                      speed: Number(e.target.value),
-                    })
-                  }
-                />
+                <div className="slider-num-pair">
+                  <input
+                    type="range"
+                    min={1}
+                    max={6}
+                    value={magicCfg.speed}
+                    onChange={(e) =>
+                      onUpdateMagicConfig(layer.id, {
+                        ...magicCfg,
+                        speed: Number(e.target.value),
+                      })
+                    }
+                  />
+                  <NumericInput
+                    min={1}
+                    max={6}
+                    defaultValue={2}
+                    aria-label={t('layerProps.magicSpeed')}
+                    value={magicCfg.speed}
+                    onCommit={(speed) => onUpdateMagicConfig(layer.id, { ...magicCfg, speed })}
+                  />
+                </div>
               </div>
               <div className="layer-props-row">
                 <span className="layer-props-label">{t('layerProps.magicAmp')}</span>
-                <input
-                  type="range"
-                  min={1}
-                  max={12}
-                  value={magicCfg.amplitude}
-                  onChange={(e) =>
-                    onUpdateMagicConfig(layer.id, {
-                      ...magicCfg,
-                      amplitude: Number(e.target.value),
-                    })
-                  }
-                />
+                <div className="slider-num-pair">
+                  <input
+                    type="range"
+                    min={1}
+                    max={12}
+                    value={magicCfg.amplitude}
+                    onChange={(e) =>
+                      onUpdateMagicConfig(layer.id, {
+                        ...magicCfg,
+                        amplitude: Number(e.target.value),
+                      })
+                    }
+                  />
+                  <NumericInput
+                    min={1}
+                    max={12}
+                    defaultValue={3}
+                    aria-label={t('layerProps.magicAmp')}
+                    value={magicCfg.amplitude}
+                    onCommit={(amplitude) => onUpdateMagicConfig(layer.id, { ...magicCfg, amplitude })}
+                  />
+                </div>
               </div>
               <div className="layer-props-row">
                 <span className="layer-props-label">{t('layerProps.magicEasing')}</span>
@@ -1094,7 +1123,7 @@ export function LayerPropertiesModal({
                   </div>
                   <div className="layer-props-row">
                     <span className="layer-props-label">{t('layerProps.refScale')}</span>
-                    <div className="layer-props-pair">
+                    <div className="layer-props-pair slider-num-pair">
                       <input
                         type="range"
                         min={25}
@@ -1108,9 +1137,20 @@ export function LayerPropertiesModal({
                           })
                         }
                       />
-                      <span className="tabular">
-                        {Math.round((layer.referenceConfig.scale ?? 1) * 100)}%
-                      </span>
+                      <NumericInput
+                        min={25}
+                        max={400}
+                        unit="%"
+                        defaultValue={100}
+                        aria-label={t('layerDialog.extra.refScaleAria')}
+                        value={Math.round((layer.referenceConfig.scale ?? 1) * 100)}
+                        onCommit={(pct) =>
+                          onUpdateReferenceConfig(layer.id, {
+                            ...layer.referenceConfig!,
+                            scale: pct / 100,
+                          })
+                        }
+                      />
                       <button
                         type="button"
                         className="button button-subtle"
@@ -1132,7 +1172,7 @@ export function LayerPropertiesModal({
                   </div>
                   <div className="layer-props-row">
                     <span className="layer-props-label">{t('layerProps.refRot')}</span>
-                    <div className="layer-props-pair">
+                    <div className="layer-props-pair slider-num-pair">
                       <input
                         type="range"
                         min={-180}
@@ -1146,7 +1186,20 @@ export function LayerPropertiesModal({
                           })
                         }
                       />
-                      <span className="tabular">{layer.referenceConfig.rotation ?? 0}°</span>
+                      <NumericInput
+                        min={-180}
+                        max={180}
+                        unit="°"
+                        defaultValue={0}
+                        aria-label={t('layerDialog.extra.refRotAria')}
+                        value={layer.referenceConfig.rotation ?? 0}
+                        onCommit={(rotation) =>
+                          onUpdateReferenceConfig(layer.id, {
+                            ...layer.referenceConfig!,
+                            rotation,
+                          })
+                        }
+                      />
                     </div>
                   </div>
                   <div className="layer-props-pair">
@@ -2057,7 +2110,16 @@ export function CelContextMenuPopover({
             value={primaryCel.opacity}
             onChange={(e) => onChangeCelOpacity(Number(e.target.value))}
           />
-          <span className="tabular ctx-pct">{primaryCel.opacity}%</span>
+          <NumericInput
+            min={0}
+            max={100}
+            unit="%"
+            defaultValue={100}
+            data-testid="ctx-cel-opacity-num"
+            aria-label={t('layerProps.opacity')}
+            value={primaryCel.opacity}
+            onCommit={(val) => onChangeCelOpacity(val)}
+          />
           <button
             type="button"
             className="mini-button"

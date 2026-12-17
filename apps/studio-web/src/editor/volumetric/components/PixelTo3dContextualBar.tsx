@@ -468,7 +468,7 @@ export function PixelTo3dContextualBar({
                 <span>{t('vol.onionSkinEnable')}</span>
               </label>
 
-              <label className="vol-onion-slider-row">
+              <div className="vol-onion-slider-row">
                 <span>{t('vol.onionSkinOpacity')}</span>
                 <input
                   type="range"
@@ -485,10 +485,25 @@ export function PixelTo3dContextualBar({
                     })
                   }
                 />
+                <NumericInput
+                  min={Math.round(MIN_VOLUMETRIC_ONION_SKIN_OPACITY * 100)}
+                  max={Math.round(MAX_VOLUMETRIC_ONION_SKIN_OPACITY * 100)}
+                  step={5}
+                  unit="%"
+                  data-testid="vol-onion-opacity-num"
+                  aria-label={t('vol.onionSkinOpacity')}
+                  value={opacityPct}
+                  onCommit={(val) =>
+                    onChangeOnionSkinSettings({
+                      ...onionSkinSettings,
+                      opacity: clampVolumetricOnionSkinOpacity(val / 100),
+                    })
+                  }
+                />
                 <span className="tabular vol-onion-slider-val" data-testid="vol-onion-opacity-value">
                   {opacityPct}%
                 </span>
-              </label>
+              </div>
 
               <label className="vol-onion-check-row">
                 <input

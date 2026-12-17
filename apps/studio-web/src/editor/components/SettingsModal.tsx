@@ -10,13 +10,39 @@ import {
   SHORTCUT_CATEGORY_ORDER,
   SHORTCUT_DESCRIPTORS,
   assignShortcutBinding,
+  detectShortcutProfile,
+  exportShortcutsJson,
   extractShortcutOverrides,
   findStructuralShortcutConflict,
   formatShortcutForDisplay,
+  getShortcutProfileOverrides,
+  importShortcutsJson,
   resolveKeyboardShortcuts,
   shortcutFromKeyboardEvent,
+  swapShortcutBindings,
+  type HoldAltOverride,
+  type HoldSpaceOverride,
+  type MouseMiddleAction,
+  type MouseRightAction,
+  type MouseWheelAction,
   type ShortcutActionId,
+  type ShortcutProfileId,
+  type StylusBarrelPrimaryAction,
+  type StylusBarrelSecondaryAction,
+  type KeyboardShortcutMap,
 } from '../config/keyboardShortcuts'
+import {
+  getAllWorkspaceLayouts,
+  applySavedWorkspaceLayoutToProfile,
+  deleteWorkspaceLayout,
+  duplicateWorkspaceLayout,
+  exportWorkspaceLayoutsJson,
+  importWorkspaceLayoutsJson,
+  renameWorkspaceLayout,
+  saveCustomWorkspaceLayout,
+  type FloatingPanelBounds,
+  type SavedWorkspaceLayout,
+} from '../config/workspaceLayouts'
 import {
   USER_GUIDE_TOPIC_DEFS,
   type UserGuideTopicId,
@@ -39,17 +65,23 @@ import {
   type BackupDestination,
 } from '../backups'
 import { resolveAllowedWorkspaceProfileId } from '../config/featureFlags'
-import { resolveEffectiveLayerDockPosition } from '../config/workspaceDefaults'
+import {
+  resolveEffectiveLayerDockPosition,
+  resolveWorkspaceProfile,
+} from '../config/workspaceDefaults'
 import {
   ALL_BOTTOM_DOCK_PANELS,
   DEFAULT_GESTURE_WIDTH,
   DEFAULT_PALETTE_WIDTH,
+  DEFAULT_PROPERTIES_DOCK_WIDTH,
   DEFAULT_TIMELINE_HEIGHT,
   DEFAULT_TIMELINE_WIDTH,
   GESTURE_WIDTH_MAX,
   GESTURE_WIDTH_MIN,
   PALETTE_WIDTH_MAX,
   PALETTE_WIDTH_MIN,
+  PROPERTIES_DOCK_WIDTH_MAX,
+  PROPERTIES_DOCK_WIDTH_MIN,
   SIDE_DOCK_HEIGHT_MAX,
   SIDE_DOCK_HEIGHT_MIN,
   TIMELINE_HEIGHT_MAX,
@@ -67,6 +99,7 @@ import {
   type BottomDockGap,
   type BottomDockPanelId,
   type BottomDockRowPlacement,
+  type PropertiesDockSide,
   type WorkspaceLayoutProfile,
   type WorkspaceProfileId,
 } from '../config/bottomDockLayout'
@@ -227,6 +260,14 @@ export interface WorkspacePreferences {
   readonly quickShapeHoldLine?: boolean
   readonly indicesStartAtZero?: boolean
   readonly keyboardShortcuts?: Partial<Record<ShortcutActionId, string>>
+  readonly shortcutProfile?: ShortcutProfileId
+  readonly holdSpaceOverride?: HoldSpaceOverride
+  readonly holdAltOverride?: HoldAltOverride
+  readonly mouseMiddleAction?: MouseMiddleAction
+  readonly mouseRightAction?: MouseRightAction
+  readonly mouseWheelAction?: MouseWheelAction
+  readonly stylusBarrelPrimaryAction?: StylusBarrelPrimaryAction
+  readonly stylusBarrelSecondaryAction?: StylusBarrelSecondaryAction
   readonly joystickSlots?: readonly JoystickSlot[]
   readonly joystickResetAfter?: readonly boolean[]
   readonly joystickPosition?: JoystickPosition
@@ -246,6 +287,11 @@ export interface WorkspacePreferences {
   readonly paletteDockHeight?: number | null
   readonly timelineDockHeight?: number
   readonly timelineDockHeightCustomized?: boolean
+  readonly propertiesDockSide?: PropertiesDockSide
+  readonly propertiesDockWidth?: number
+  readonly savedWorkspaceLayouts?: readonly SavedWorkspaceLayout[]
+  readonly activeWorkspaceLayoutId?: string | null
+  readonly floatingPanelBounds?: Readonly<Record<string, FloatingPanelBounds>>
   readonly workspaceProfilesVersion?: number
   readonly workspaceProfiles?: {
     readonly '2d'?: WorkspaceLayoutProfile
@@ -351,6 +397,15 @@ export function SettingsModal({
   const toggleCustomAssets = onToggleCustomAssets ?? (() => setLocalCustomAssetsOpen((o) => !o))
   const [shortcutQuery, setShortcutQuery] = useState('')
   const [capturingActionId, setCapturingActionId] = useState<ShortcutActionId | null>(null)
+  const [lastClearedConflict, setLastClearedConflict] = useState<{
+    readonly actionId: ShortcutActionId
+    readonly clearedActionId: ShortcutActionId
+    readonly prevBinding: string
+    readonly newBinding: string
+  } | null>(null)
+  const [layoutNameDraft, setLayoutNameDraft] = useState('')
+  const [renamingLayoutId, setRenamingLayoutId] = useState<string | null>(null)
+  const [renamingLayoutName, setRenamingLayoutName] = useState('')
   const [iconSearch, setIconSearch] = useState('')
   const [iconPackStatus, setIconPackStatus] = useState<string | null>(null)
   const [uiFontStatus, setUiFontStatus] = useState<string | null>(null)
@@ -382,6 +437,8 @@ export function SettingsModal({
   const zipThemeInputRef = useRef<HTMLInputElement | null>(null)
   const fileUiFontInputRef = useRef<HTMLInputElement | null>(null)
   const folderUiFontInputRef = useRef<HTMLInputElement | null>(null)
+  const importLayoutsInputRef = useRef<HTMLInputElement | null>(null)
+  const importShortcutsInputRef = useRef<HTMLInputElement | null>(null)
 
   const trimmedGlobalQuery = globalQuery.trim()
   const normalizedGlobalQuery = trimmedGlobalQuery.toLowerCase()
@@ -495,14 +552,25 @@ export function SettingsModal({
         return
       }
       const currentMap = resolveKeyboardShortcuts(prefs.keyboardShortcuts)
+      const prevBinding = currentMap[capturingActionId]
       const { nextMap, clearedActionId } = assignShortcutBinding(
         currentMap,
         capturingActionId,
         combo,
       )
-      onUpdatePrefs({ keyboardShortcuts: extractShortcutOverrides(nextMap) })
+      const nextOverrides = extractShortcutOverrides(nextMap)
+      onUpdatePrefs({
+        keyboardShortcuts: nextOverrides,
+        shortcutProfile: detectShortcutProfile(nextOverrides),
+      })
       setCapturingActionId(null)
       if (clearedActionId !== null) {
+        setLastClearedConflict({
+          actionId: capturingActionId,
+          clearedActionId,
+          prevBinding,
+          newBinding: combo,
+        })
         const clearedLabel =
           SHORTCUT_DESCRIPTORS.find((d) => d.id === clearedActionId)?.label ?? clearedActionId
         onNotify?.(
@@ -512,7 +580,8 @@ export function SettingsModal({
           }),
         )
       } else {
-        const structuralConflict = findStructuralShortcutConflict(combo)
+        setLastClearedConflict(null)
+        const structuralConflict = findStructuralShortcutConflict(combo, capturingActionId)
         if (structuralConflict !== null) {
           onNotify?.(
             t('shortcuts.conflict.structural', {
@@ -2114,6 +2183,269 @@ export function SettingsModal({
           </div>
         )
       })()}
+
+      {(() => {
+        const effectiveProfile = resolveWorkspaceProfile(prefs, activeProfileId)
+        const customLayouts = prefs.savedWorkspaceLayouts ?? []
+        const allLayouts = getAllWorkspaceLayouts(customLayouts)
+        const applyLayout = (layout: SavedWorkspaceLayout): void => {
+          const applied = applySavedWorkspaceLayoutToProfile(
+            layout,
+            effectiveProfile,
+            activeProfileId,
+          )
+          onUpdatePrefs({
+            ...applied,
+            activeWorkspaceLayoutId: layout.id,
+          })
+          onNotify?.(t('pro.workspace.appliedLayout', { name: layout.name }))
+        }
+        return (
+          <div className="bottom-dock-customizer" data-testid="workspace-layouts-section">
+            <div className="bottom-dock-customizer-head">
+              <span className="bottom-dock-customizer-title">
+                {t('pro.workspace.layoutsHeading')}
+              </span>
+              <div className="bottom-dock-order-actions">
+                <button
+                  type="button"
+                  className="mini-button"
+                  data-testid="workspace-layout-export-btn"
+                  disabled={customLayouts.length === 0}
+                  onClick={() => {
+                    downloadBlob(
+                      new Blob([exportWorkspaceLayoutsJson(customLayouts)], {
+                        type: 'application/json',
+                      }),
+                      'pxlb-workspace-layouts.json',
+                    )
+                  }}
+                >
+                  {t('pro.workspace.exportLayouts')}
+                </button>
+                <button
+                  type="button"
+                  className="mini-button"
+                  data-testid="workspace-layout-import-btn"
+                  onClick={() => importLayoutsInputRef.current?.click()}
+                >
+                  {t('pro.workspace.importLayouts')}
+                </button>
+                <input
+                  ref={importLayoutsInputRef}
+                  className="hidden-input"
+                  type="file"
+                  accept=".json,application/json"
+                  data-testid="workspace-layout-import-input"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0]
+                    e.target.value = ''
+                    if (!file) return
+                    void file.text().then((raw) => {
+                      const res = importWorkspaceLayoutsJson(raw, customLayouts)
+                      if (res.importedCount > 0) {
+                        onUpdatePrefs({ savedWorkspaceLayouts: res.nextLayouts })
+                        onNotify?.(
+                          t('pro.workspace.importedLayouts', { count: res.importedCount }),
+                        )
+                      }
+                    })
+                  }}
+                />
+              </div>
+            </div>
+
+            <label className="select-row">
+              <span>{t('pro.workspace.propertiesDockSide')}</span>
+              <select
+                data-testid="settings-properties-dock-side"
+                aria-label={t('pro.workspace.propertiesDockSide')}
+                value={effectiveProfile.propertiesDockSide}
+                onChange={(e) =>
+                  onUpdatePrefs({ propertiesDockSide: e.target.value as PropertiesDockSide })
+                }
+              >
+                <option value="right">{t('pro.props.dockSideRight')}</option>
+                <option value="left">{t('pro.props.dockSideLeft')}</option>
+                <option value="floating">{t('pro.props.dockSideFloating')}</option>
+              </select>
+            </label>
+
+            <label className="select-row">
+              <span>{t('pro.workspace.propertiesDockWidth')}</span>
+              <NumericInput
+                min={PROPERTIES_DOCK_WIDTH_MIN}
+                max={PROPERTIES_DOCK_WIDTH_MAX}
+                defaultValue={DEFAULT_PROPERTIES_DOCK_WIDTH}
+                data-testid="settings-properties-dock-width"
+                aria-label={t('pro.workspace.propertiesDockWidth')}
+                value={effectiveProfile.propertiesDockWidth}
+                onCommit={(val) => onUpdatePrefs({ propertiesDockWidth: val })}
+              />
+            </label>
+
+            <div className="workspace-layout-save-row">
+              <input
+                type="text"
+                className="shortcuts-search"
+                data-testid="workspace-layout-name-input"
+                aria-label={t('pro.workspace.layoutNamePlaceholder')}
+                placeholder={t('pro.workspace.layoutNamePlaceholder')}
+                value={layoutNameDraft}
+                onChange={(e) => setLayoutNameDraft(e.target.value)}
+              />
+              <button
+                type="button"
+                className="mini-button button-accent"
+                data-testid="workspace-layout-save-btn"
+                onClick={() => {
+                  const res = saveCustomWorkspaceLayout(
+                    customLayouts,
+                    layoutNameDraft,
+                    effectiveProfile,
+                  )
+                  onUpdatePrefs({
+                    savedWorkspaceLayouts: res.nextLayouts,
+                    activeWorkspaceLayoutId: res.created.id,
+                  })
+                  setLayoutNameDraft('')
+                  onNotify?.(t('pro.workspace.appliedLayout', { name: res.created.name }))
+                }}
+              >
+                {t('pro.workspace.saveLayout')}
+              </button>
+            </div>
+
+            <div className="workspace-layout-list" data-testid="workspace-layout-list">
+              {allLayouts.map((layout) => {
+                const isActive = prefs.activeWorkspaceLayoutId === layout.id
+                const isRenaming = renamingLayoutId === layout.id
+                return (
+                  <div
+                    key={layout.id}
+                    className={`workspace-layout-card ${isActive ? 'is-active' : ''}`}
+                    data-testid={`workspace-layout-card-${layout.id}`}
+                  >
+                    <div className="workspace-layout-card-info">
+                      {isRenaming ? (
+                        <input
+                          type="text"
+                          className="workspace-layout-rename-input"
+                          data-testid={`workspace-layout-rename-input-${layout.id}`}
+                          aria-label={t('pro.workspace.rename')}
+                          value={renamingLayoutName}
+                          onChange={(e) => setRenamingLayoutName(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault()
+                              onUpdatePrefs({
+                                savedWorkspaceLayouts: renameWorkspaceLayout(
+                                  customLayouts,
+                                  layout.id,
+                                  renamingLayoutName,
+                                ),
+                              })
+                              setRenamingLayoutId(null)
+                            } else if (e.key === 'Escape') {
+                              e.stopPropagation()
+                              setRenamingLayoutId(null)
+                            }
+                          }}
+                        />
+                      ) : (
+                        <span className="bottom-dock-order-name">{layout.name}</span>
+                      )}
+                      {layout.builtIn ? (
+                        <span className="studio-scope-tag">{t('pro.workspace.builtInTag')}</span>
+                      ) : null}
+                    </div>
+                    <div className="bottom-dock-order-actions">
+                      <button
+                        type="button"
+                        className={`mini-button ${isActive ? 'active' : ''}`}
+                        data-testid={`workspace-layout-apply-${layout.id}`}
+                        onClick={() => applyLayout(layout)}
+                      >
+                        {t('pro.workspace.apply')}
+                      </button>
+                      <button
+                        type="button"
+                        className="mini-button"
+                        data-testid={`workspace-layout-duplicate-${layout.id}`}
+                        onClick={() =>
+                          onUpdatePrefs({
+                            savedWorkspaceLayouts: duplicateWorkspaceLayout(
+                              customLayouts,
+                              layout.id,
+                              t('pro.presets.copyWord'),
+                            ),
+                          })
+                        }
+                      >
+                        {t('pro.workspace.duplicate')}
+                      </button>
+                      {!layout.builtIn ? (
+                        <>
+                          {isRenaming ? (
+                            <button
+                              type="button"
+                              className="mini-button button-accent"
+                              data-testid={`workspace-layout-rename-confirm-${layout.id}`}
+                              onClick={() => {
+                                onUpdatePrefs({
+                                  savedWorkspaceLayouts: renameWorkspaceLayout(
+                                    customLayouts,
+                                    layout.id,
+                                    renamingLayoutName,
+                                  ),
+                                })
+                                setRenamingLayoutId(null)
+                              }}
+                            >
+                              ✓
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              className="mini-button"
+                              data-testid={`workspace-layout-rename-${layout.id}`}
+                              onClick={() => {
+                                setRenamingLayoutId(layout.id)
+                                setRenamingLayoutName(layout.name)
+                              }}
+                            >
+                              {t('pro.workspace.rename')}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="mini-button"
+                            data-testid={`workspace-layout-delete-${layout.id}`}
+                            onClick={() =>
+                              onUpdatePrefs({
+                                savedWorkspaceLayouts: deleteWorkspaceLayout(
+                                  customLayouts,
+                                  layout.id,
+                                ),
+                                ...(prefs.activeWorkspaceLayoutId === layout.id
+                                  ? { activeWorkspaceLayoutId: null }
+                                  : {}),
+                              })
+                            }
+                          >
+                            {t('pro.workspace.delete')}
+                          </button>
+                        </>
+                      ) : null}
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        )
+      })()}
+
       <button
         type="button"
         className="button full-width-btn"
@@ -2307,6 +2639,92 @@ export function SettingsModal({
             : t('settings.drawing.clipboardEmpty')}
         </button>
       ) : null}
+
+      <div className="bottom-dock-customizer" data-testid="settings-input-overrides">
+        <div className="bottom-dock-customizer-head">
+          <span className="bottom-dock-customizer-title">{t('pro.input.overridesHeading')}</span>
+        </div>
+        <label className="select-row">
+          <span>{t('pro.input.holdSpaceLabel')}</span>
+          <select
+            data-testid="settings-hold-space-override"
+            aria-label={t('pro.input.holdSpaceLabel')}
+            value={prefs.holdSpaceOverride ?? 'pan'}
+            onChange={(e) =>
+              onUpdatePrefs({ holdSpaceOverride: e.target.value as HoldSpaceOverride })
+            }
+          >
+            <option value="pan">{t('pro.input.pan')}</option>
+            <option value="eyedropper">{t('pro.input.eyedropper')}</option>
+            <option value="zoom-drag">{t('pro.input.zoomDrag')}</option>
+            <option value="none">{t('pro.input.none')}</option>
+          </select>
+        </label>
+        <label className="select-row">
+          <span>{t('pro.input.holdAltLabel')}</span>
+          <select
+            data-testid="settings-hold-alt-override"
+            aria-label={t('pro.input.holdAltLabel')}
+            value={prefs.holdAltOverride ?? 'eyedropper'}
+            onChange={(e) =>
+              onUpdatePrefs({ holdAltOverride: e.target.value as HoldAltOverride })
+            }
+          >
+            <option value="eyedropper">{t('pro.input.eyedropper')}</option>
+            <option value="erase">{t('pro.input.erase')}</option>
+            <option value="swap-color">{t('pro.input.swapColor')}</option>
+            <option value="none">{t('pro.input.none')}</option>
+          </select>
+        </label>
+        <label className="select-row">
+          <span>{t('pro.input.mouseMiddleLabel')}</span>
+          <select
+            data-testid="settings-mouse-middle-action"
+            aria-label={t('pro.input.mouseMiddleLabel')}
+            value={prefs.mouseMiddleAction ?? 'pan'}
+            onChange={(e) =>
+              onUpdatePrefs({ mouseMiddleAction: e.target.value as MouseMiddleAction })
+            }
+          >
+            <option value="pan">{t('pro.input.pan')}</option>
+            <option value="eyedropper">{t('pro.input.eyedropper')}</option>
+            <option value="reset-zoom">{t('pro.input.resetZoom')}</option>
+            <option value="none">{t('pro.input.none')}</option>
+          </select>
+        </label>
+        <label className="select-row">
+          <span>{t('pro.input.mouseRightLabel')}</span>
+          <select
+            data-testid="settings-mouse-right-action"
+            aria-label={t('pro.input.mouseRightLabel')}
+            value={prefs.mouseRightAction ?? 'context-menu'}
+            onChange={(e) =>
+              onUpdatePrefs({ mouseRightAction: e.target.value as MouseRightAction })
+            }
+          >
+            <option value="context-menu">{t('pro.input.contextMenu')}</option>
+            <option value="eyedropper">{t('pro.input.eyedropper')}</option>
+            <option value="erase">{t('pro.input.erase')}</option>
+            <option value="swap-color">{t('pro.input.swapColor')}</option>
+          </select>
+        </label>
+        <label className="select-row">
+          <span>{t('pro.input.mouseWheelLabel')}</span>
+          <select
+            data-testid="settings-mouse-wheel-action"
+            aria-label={t('pro.input.mouseWheelLabel')}
+            value={prefs.mouseWheelAction ?? 'zoom'}
+            onChange={(e) =>
+              onUpdatePrefs({ mouseWheelAction: e.target.value as MouseWheelAction })
+            }
+          >
+            <option value="zoom">{t('pro.input.zoom')}</option>
+            <option value="brush-size">{t('pro.input.brushSize')}</option>
+            <option value="frame-scrub">{t('pro.input.frameScrub')}</option>
+            <option value="layer-cycle">{t('pro.input.layerCycle')}</option>
+          </select>
+        </label>
+      </div>
     </section>
   )
 
@@ -2441,23 +2859,76 @@ export function SettingsModal({
         </select>
       </label>
       {(prefs.pressureCurve ?? 'linear') === 'custom' ? (
-        <label className="select-row">
+        <div className="select-row">
           <span>
             {t('settings.drawing.curveCustomGamma', {
               gamma: (prefs.pressureCurveGamma ?? 1).toFixed(2),
             })}
           </span>
-          <input
-            type="range"
-            data-testid="settings-pressure-gamma"
-            min={0.3}
-            max={3.0}
-            step={0.05}
-            value={prefs.pressureCurveGamma ?? 1}
-            onChange={(e) => onUpdatePrefs({ pressureCurveGamma: Number(e.target.value) || 1 })}
-          />
-        </label>
+          <div className="slider-num-pair">
+            <input
+              type="range"
+              data-testid="settings-pressure-gamma"
+              min={0.3}
+              max={3.0}
+              step={0.05}
+              value={prefs.pressureCurveGamma ?? 1}
+              onChange={(e) => onUpdatePrefs({ pressureCurveGamma: Number(e.target.value) || 1 })}
+            />
+            <NumericInput
+              min={0.3}
+              max={3.0}
+              integer={false}
+              step={0.05}
+              defaultValue={1}
+              data-testid="settings-pressure-gamma-num"
+              aria-label={t('settings.drawing.curveCustom')}
+              value={Number((prefs.pressureCurveGamma ?? 1).toFixed(2))}
+              onCommit={(val) => onUpdatePrefs({ pressureCurveGamma: val })}
+            />
+          </div>
+        </div>
       ) : null}
+      <label className="select-row">
+        <span>{t('pro.input.stylusBarrelPrimaryLabel')}</span>
+        <select
+          data-testid="settings-stylus-barrel-primary"
+          aria-label={t('pro.input.stylusBarrelPrimaryLabel')}
+          value={prefs.stylusBarrelPrimaryAction ?? 'quick-menu'}
+          onChange={(e) =>
+            onUpdatePrefs({
+              stylusBarrelPrimaryAction: e.target.value as StylusBarrelPrimaryAction,
+            })
+          }
+        >
+          <option value="quick-menu">{t('pro.input.quickMenu')}</option>
+          <option value="eyedropper">{t('pro.input.eyedropper')}</option>
+          <option value="eraser">{t('pro.input.eraser')}</option>
+          <option value="pan">{t('pro.input.pan')}</option>
+          <option value="undo">{t('pro.input.undo')}</option>
+          <option value="none">{t('pro.input.none')}</option>
+        </select>
+      </label>
+      <label className="select-row">
+        <span>{t('pro.input.stylusBarrelSecondaryLabel')}</span>
+        <select
+          data-testid="settings-stylus-barrel-secondary"
+          aria-label={t('pro.input.stylusBarrelSecondaryLabel')}
+          value={prefs.stylusBarrelSecondaryAction ?? 'double-tap-pref'}
+          onChange={(e) =>
+            onUpdatePrefs({
+              stylusBarrelSecondaryAction: e.target.value as StylusBarrelSecondaryAction,
+            })
+          }
+        >
+          <option value="double-tap-pref">{t('pro.input.doubleTapPref')}</option>
+          <option value="eyedropper">{t('pro.input.eyedropper')}</option>
+          <option value="eraser">{t('pro.input.eraser')}</option>
+          <option value="pan">{t('pro.input.pan')}</option>
+          <option value="undo">{t('pro.input.undo')}</option>
+          <option value="none">{t('pro.input.none')}</option>
+        </select>
+      </label>
       <p className="panel-note">{t('settings.extra.drawingShortcutsNote')}</p>
     </section>
   )
@@ -2557,6 +3028,12 @@ export function SettingsModal({
           ? normalizedGlobalQuery
           : ''
 
+    const detectedProfile = detectShortcutProfile(prefs.keyboardShortcuts)
+    const activeProfileValue: ShortcutProfileId =
+      prefs.shortcutProfile && prefs.shortcutProfile === detectedProfile
+        ? prefs.shortcutProfile
+        : detectedProfile
+
     return (
       <section className="studio-section" data-testid="settings-keyboard-panel" key="shortcuts-panel">
         {isSearching ? (
@@ -2565,6 +3042,87 @@ export function SettingsModal({
             <span className="studio-scope-tag">{scopeLabel}</span>
           </header>
         ) : null}
+        <div className="shortcuts-profile-bar">
+          <label className="select-row">
+            <span>{t('pro.shortcuts.profileLabel')}</span>
+            <select
+              data-testid="shortcut-profile-select"
+              aria-label={t('pro.shortcuts.profileLabel')}
+              value={activeProfileValue}
+              onChange={(e) => {
+                const chosen = e.target.value as ShortcutProfileId
+                if (chosen === 'custom') return
+                const overrides = getShortcutProfileOverrides(chosen)
+                setCapturingActionId(null)
+                setLastClearedConflict(null)
+                onUpdatePrefs({
+                  keyboardShortcuts: overrides,
+                  shortcutProfile: chosen,
+                })
+              }}
+            >
+              <option value="pxlb-default">{t('pro.shortcuts.profileDefault')}</option>
+              <option value="aseprite">{t('pro.shortcuts.profileAseprite')}</option>
+              <option value="photoshop">{t('pro.shortcuts.profilePhotoshop')}</option>
+              <option value="custom" disabled={activeProfileValue !== 'custom'}>
+                {t('pro.shortcuts.profileCustom')}
+              </option>
+            </select>
+          </label>
+          <div className="shortcuts-profile-io">
+            <button
+              type="button"
+              className="mini-button"
+              data-testid="shortcuts-export-btn"
+              onClick={() => {
+                downloadBlob(
+                  new Blob([exportShortcutsJson(prefs.keyboardShortcuts ?? {})], {
+                    type: 'application/json',
+                  }),
+                  'pxlb-shortcuts.json',
+                )
+              }}
+            >
+              {t('pro.shortcuts.exportJson')}
+            </button>
+            <button
+              type="button"
+              className="mini-button"
+              data-testid="shortcuts-import-btn"
+              onClick={() => importShortcutsInputRef.current?.click()}
+            >
+              {t('pro.shortcuts.importJson')}
+            </button>
+            <input
+              ref={importShortcutsInputRef}
+              className="hidden-input"
+              type="file"
+              accept=".json,application/json"
+              data-testid="shortcuts-import-input"
+              onChange={(e) => {
+                const file = e.target.files?.[0]
+                e.target.value = ''
+                if (!file) return
+                void file.text().then((raw) => {
+                  const imported = importShortcutsJson(raw)
+                  if (imported !== null) {
+                    setCapturingActionId(null)
+                    setLastClearedConflict(null)
+                    onUpdatePrefs({
+                      keyboardShortcuts: imported,
+                      shortcutProfile: detectShortcutProfile(imported),
+                    })
+                    onNotify?.(
+                      t('pro.shortcuts.importedCount', {
+                        count: Object.keys(imported).length,
+                      }),
+                    )
+                  }
+                })
+              }}
+            />
+          </div>
+        </div>
         <div className="shortcuts-toolbar">
           <input
             type="search"
@@ -2597,7 +3155,8 @@ export function SettingsModal({
             data-testid="shortcuts-reset-all"
             onClick={() => {
               setCapturingActionId(null)
-              onUpdatePrefs({ keyboardShortcuts: {} })
+              setLastClearedConflict(null)
+              onUpdatePrefs({ keyboardShortcuts: {}, shortcutProfile: 'pxlb-default' })
               onNotify?.(t('settings.extra.shortcutsResetToast'))
             }}
           >
@@ -2631,8 +3190,10 @@ export function SettingsModal({
                   const isCustomized = binding !== desc.defaultBinding
                   const defaultDisplay = formatShortcutForDisplay(desc.defaultBinding)
                   const structuralConflict = isCustomized
-                    ? findStructuralShortcutConflict(binding)
+                    ? findStructuralShortcutConflict(binding, desc.id)
                     : null
+                  const clearedConflictForRow =
+                    lastClearedConflict?.actionId === desc.id ? lastClearedConflict : null
                   return (
                     <div
                       key={desc.id}
@@ -2650,15 +3211,106 @@ export function SettingsModal({
                           </span>
                         ) : null}
                         {structuralConflict !== null ? (
-                          <span
-                            className="shortcut-conflict-hint"
-                            data-testid={`shortcut-conflict-${desc.id}`}
+                          <div className="shortcut-conflict-actions">
+                            <span
+                              className="shortcut-conflict-hint"
+                              data-testid={`shortcut-conflict-${desc.id}`}
+                            >
+                              {t('shortcuts.conflict.structural', {
+                                combo: structuralConflict.combo,
+                                label: structuralConflict.label,
+                              })}
+                            </span>
+                            <button
+                              type="button"
+                              className="mini-button"
+                              data-testid={`shortcut-structural-revert-${desc.id}`}
+                              onClick={() => {
+                                const { nextMap } = assignShortcutBinding(
+                                  resolvedMap,
+                                  desc.id,
+                                  desc.defaultBinding,
+                                )
+                                const overrides = extractShortcutOverrides(nextMap)
+                                onUpdatePrefs({
+                                  keyboardShortcuts: overrides,
+                                  shortcutProfile: detectShortcutProfile(overrides),
+                                })
+                              }}
+                            >
+                              {t('pro.shortcuts.revertConflict')}
+                            </button>
+                          </div>
+                        ) : null}
+                        {clearedConflictForRow !== null ? (
+                          <div
+                            className="shortcut-conflict-actions"
+                            data-testid={`shortcut-cleared-conflict-${desc.id}`}
                           >
-                            {t('shortcuts.conflict.structural', {
-                              combo: structuralConflict.combo,
-                              label: structuralConflict.label,
-                            })}
-                          </span>
+                            <span className="shortcut-conflict-hint">
+                              {t('pro.shortcuts.clearedConflict', {
+                                label:
+                                  SHORTCUT_DESCRIPTORS.find(
+                                    (d) => d.id === clearedConflictForRow.clearedActionId,
+                                  )?.label ?? clearedConflictForRow.clearedActionId,
+                              })}
+                            </span>
+                            <button
+                              type="button"
+                              className="mini-button"
+                              data-testid={`shortcut-conflict-swap-${desc.id}`}
+                              onClick={() => {
+                                const restoredPrev: KeyboardShortcutMap = {
+                                  ...resolvedMap,
+                                  [desc.id]: clearedConflictForRow.prevBinding,
+                                  [clearedConflictForRow.clearedActionId]:
+                                    clearedConflictForRow.newBinding,
+                                }
+                                const swapped = swapShortcutBindings(
+                                  restoredPrev,
+                                  desc.id,
+                                  clearedConflictForRow.clearedActionId,
+                                )
+                                const overrides = extractShortcutOverrides(swapped)
+                                onUpdatePrefs({
+                                  keyboardShortcuts: overrides,
+                                  shortcutProfile: detectShortcutProfile(overrides),
+                                })
+                                setLastClearedConflict(null)
+                              }}
+                            >
+                              {t('pro.shortcuts.swapConflict')}
+                            </button>
+                            <button
+                              type="button"
+                              className="mini-button"
+                              data-testid={`shortcut-conflict-keep-${desc.id}`}
+                              onClick={() => setLastClearedConflict(null)}
+                            >
+                              {t('pro.shortcuts.keepBinding')}
+                            </button>
+                            <button
+                              type="button"
+                              className="mini-button"
+                              data-testid={`shortcut-conflict-revert-${desc.id}`}
+                              onClick={() => {
+                                const reverted: KeyboardShortcutMap = {
+                                  ...resolvedMap,
+                                  [desc.id]: clearedConflictForRow.prevBinding,
+                                  [clearedConflictForRow.clearedActionId]:
+                                    clearedConflictForRow.newBinding,
+                                }
+                                const overrides = extractShortcutOverrides(reverted)
+                                onUpdatePrefs({
+                                  keyboardShortcuts: overrides,
+                                  shortcutProfile: detectShortcutProfile(overrides),
+                                })
+                                setLastClearedConflict(null)
+                              }}
+                            >
+                              {t('pro.shortcuts.revertConflict')}
+                            </button>
+                          </div>
                         ) : null}
                       </div>
                       <div className="shortcut-controls">
@@ -2688,13 +3340,16 @@ export function SettingsModal({
                             })}
                             onClick={() => {
                               setCapturingActionId(null)
+                              setLastClearedConflict(null)
                               const { nextMap, clearedActionId } = assignShortcutBinding(
                                 resolvedMap,
                                 desc.id,
                                 desc.defaultBinding,
                               )
+                              const overrides = extractShortcutOverrides(nextMap)
                               onUpdatePrefs({
-                                keyboardShortcuts: extractShortcutOverrides(nextMap),
+                                keyboardShortcuts: overrides,
+                                shortcutProfile: detectShortcutProfile(overrides),
                               })
                               if (clearedActionId !== null) {
                                 const clearedLabel =
@@ -2725,9 +3380,12 @@ export function SettingsModal({
                           disabled={binding === ''}
                           onClick={() => {
                             setCapturingActionId(null)
+                            setLastClearedConflict(null)
                             const { nextMap } = assignShortcutBinding(resolvedMap, desc.id, '')
+                            const overrides = extractShortcutOverrides(nextMap)
                             onUpdatePrefs({
-                              keyboardShortcuts: extractShortcutOverrides(nextMap),
+                              keyboardShortcuts: overrides,
+                              shortcutProfile: detectShortcutProfile(overrides),
                             })
                           }}
                         >
@@ -3293,6 +3951,11 @@ export function SettingsModal({
           t('bottomDock.alignment'),
           t('bottomDock.spacing'),
           t('settings.canvas.resetLayout'),
+          t('pro.workspace.layoutsHeading'),
+          t('pro.workspace.propertiesDockSide'),
+          t('pro.workspace.propertiesDockWidth'),
+          'properties',
+          'workspace layout',
         ]),
       render: renderWorkspaceLayoutSection,
     },
@@ -3333,6 +3996,13 @@ export function SettingsModal({
           t('settings.desc.pasteOriginal'),
           t('settings.drawing.clearClipboard'),
           t('settings.drawing.clipboardEmpty'),
+          t('pro.input.overridesHeading'),
+          t('pro.input.holdSpaceLabel'),
+          t('pro.input.holdAltLabel'),
+          t('pro.input.mouseMiddleLabel'),
+          t('pro.input.mouseRightLabel'),
+          t('pro.input.mouseWheelLabel'),
+          'mouse wheel right click middle click space alt',
         ]),
       render: renderInputToolsSection,
     },
@@ -3364,6 +4034,9 @@ export function SettingsModal({
           t('settings.drawing.pressureDither'),
           t('settings.desc.pressureDither'),
           t('settings.drawing.pressureCurve'),
+          t('pro.input.stylusBarrelPrimaryLabel'),
+          t('pro.input.stylusBarrelSecondaryLabel'),
+          'stylus barrel button',
         ]),
       render: renderInputPressureSection,
     },
@@ -3390,6 +4063,10 @@ export function SettingsModal({
             t('settings.keyboard.note'),
             t('settings.keyboard.defaults'),
             t('settings.keyboard.reset'),
+            t('pro.shortcuts.profileLabel'),
+            t('pro.shortcuts.exportJson'),
+            t('pro.shortcuts.importJson'),
+            'aseprite photoshop profile',
           ])
         ) {
           return true

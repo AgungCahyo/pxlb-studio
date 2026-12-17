@@ -618,3 +618,193 @@ export function savePersistedTextToolConfig(config: PersistedTextToolConfig, sto
     // Ignore storage quota or private-mode errors
   }
 }
+
+export function resetToolOptionsToDefault(
+  tool: ToolId,
+  current: PersistedToolOptions,
+): PersistedToolOptions {
+  const def = DEFAULT_PERSISTED_TOOL_OPTIONS
+  switch (tool) {
+    case 'brush':
+      return {
+        ...current,
+        brushSize: def.brushSize,
+        brushOpacity: def.brushOpacity,
+        brushMode: def.brushMode,
+        ditherPattern: def.ditherPattern,
+        shadingMode: def.shadingMode,
+        watercolorMode: def.watercolorMode,
+        sprayMode: def.sprayMode,
+        sprayIntensity: def.sprayIntensity,
+        stabilizer: def.stabilizer,
+        strokeAutoAa: def.strokeAutoAa,
+      }
+    case 'eraser':
+      return {
+        ...current,
+        brushSize: def.brushSize,
+        brushOpacity: def.brushOpacity,
+        brushMode: 'square',
+        sprayMode: def.sprayMode,
+        sprayIntensity: def.sprayIntensity,
+        stabilizer: def.stabilizer,
+      }
+    case 'line':
+      return {
+        ...current,
+        brushSize: def.brushSize,
+        brushOpacity: def.brushOpacity,
+        perfectAngle: def.perfectAngle,
+        lineCurveMode: def.lineCurveMode,
+        strokeAutoAa: def.strokeAutoAa,
+        stabilizer: def.stabilizer,
+      }
+    case 'rect':
+      return {
+        ...current,
+        brushSize: def.brushSize,
+        brushOpacity: def.brushOpacity,
+        shapeMode: def.shapeMode,
+        polygonSides: def.polygonSides,
+        polygonCornerRadius: def.polygonCornerRadius,
+        shapePerfectRatio: def.shapePerfectRatio,
+        shapeCenterOrigin: def.shapeCenterOrigin,
+        strokeAutoAa: def.strokeAutoAa,
+      }
+    case 'fill':
+      return {
+        ...current,
+        brushOpacity: def.brushOpacity,
+        bucketOptions: { ...def.bucketOptions },
+      }
+    case 'selection':
+      return {
+        ...current,
+        selectionType: def.selectionType,
+        wandOptions: { ...def.wandOptions },
+        colorRangeOptions: { ...def.colorRangeOptions },
+      }
+    case 'eyedropper':
+      return {
+        ...current,
+        eyedropperSamplingMode: def.eyedropperSamplingMode,
+      }
+    case 'liquify':
+      return {
+        ...current,
+        brushSize: def.brushSize,
+        liquifyMode: def.liquifyMode,
+      }
+    case 'light-brush':
+    case 'light-beam':
+    case 'light-streak':
+    case 'light-trail':
+    case 'neon-pen':
+      return {
+        ...current,
+        brushSize: def.brushSize,
+        brushOpacity: def.brushOpacity,
+        lightingToolOptions: { ...def.lightingToolOptions },
+      }
+    case 'move':
+    case 'pan':
+    default:
+      return current
+  }
+}
+
+export function isToolOptionsModified(
+  tool: ToolId,
+  current: PersistedToolOptions,
+): boolean {
+  const def = DEFAULT_PERSISTED_TOOL_OPTIONS
+  switch (tool) {
+    case 'brush':
+      return (
+        current.brushSize !== def.brushSize ||
+        current.brushOpacity !== def.brushOpacity ||
+        current.brushMode !== def.brushMode ||
+        current.ditherPattern !== def.ditherPattern ||
+        current.shadingMode !== def.shadingMode ||
+        current.watercolorMode !== def.watercolorMode ||
+        current.sprayIntensity !== def.sprayIntensity ||
+        current.stabilizer !== def.stabilizer ||
+        current.strokeAutoAa !== def.strokeAutoAa
+      )
+    case 'eraser':
+      return (
+        current.brushSize !== def.brushSize ||
+        current.brushOpacity !== def.brushOpacity ||
+        (current.brushMode !== 'square' && current.brushMode !== def.brushMode) ||
+        current.stabilizer !== def.stabilizer
+      )
+    case 'line':
+      return (
+        current.brushSize !== def.brushSize ||
+        current.brushOpacity !== def.brushOpacity ||
+        current.perfectAngle !== def.perfectAngle ||
+        current.lineCurveMode !== def.lineCurveMode ||
+        current.strokeAutoAa !== def.strokeAutoAa ||
+        current.stabilizer !== def.stabilizer
+      )
+    case 'rect':
+      return (
+        current.brushSize !== def.brushSize ||
+        current.brushOpacity !== def.brushOpacity ||
+        current.shapeMode !== def.shapeMode ||
+        current.polygonSides !== def.polygonSides ||
+        current.polygonCornerRadius !== def.polygonCornerRadius ||
+        current.shapePerfectRatio !== def.shapePerfectRatio ||
+        current.shapeCenterOrigin !== def.shapeCenterOrigin ||
+        current.strokeAutoAa !== def.strokeAutoAa
+      )
+    case 'fill':
+      return (
+        current.brushOpacity !== def.brushOpacity ||
+        current.bucketOptions.contiguous !== def.bucketOptions.contiguous ||
+        current.bucketOptions.tolerance !== def.bucketOptions.tolerance ||
+        current.bucketOptions.fillMode !== def.bucketOptions.fillMode ||
+        current.bucketOptions.ditherPattern !== def.bucketOptions.ditherPattern ||
+        current.bucketOptions.samplingMode !== def.bucketOptions.samplingMode ||
+        Boolean(current.bucketOptions.diagonal) !== Boolean(def.bucketOptions.diagonal)
+      )
+    case 'selection':
+      return (
+        current.selectionType !== def.selectionType ||
+        current.wandOptions.contiguous !== def.wandOptions.contiguous ||
+        current.wandOptions.tolerance !== def.wandOptions.tolerance ||
+        current.wandOptions.samplingMode !== def.wandOptions.samplingMode ||
+        Boolean(current.wandOptions.diagonal) !== Boolean(def.wandOptions.diagonal) ||
+        current.colorRangeOptions.tolerance !== def.colorRangeOptions.tolerance ||
+        current.colorRangeOptions.contiguous !== def.colorRangeOptions.contiguous
+      )
+    case 'eyedropper':
+      return current.eyedropperSamplingMode !== def.eyedropperSamplingMode
+    case 'liquify':
+      return (
+        current.brushSize !== def.brushSize ||
+        current.liquifyMode !== def.liquifyMode
+      )
+    case 'light-brush':
+    case 'light-beam':
+    case 'light-streak':
+    case 'light-trail':
+    case 'neon-pen':
+      return (
+        current.brushSize !== def.brushSize ||
+        current.brushOpacity !== def.brushOpacity ||
+        current.lightingToolOptions.lightingMode !== def.lightingToolOptions.lightingMode ||
+        current.lightingToolOptions.intensity !== def.lightingToolOptions.intensity ||
+        current.lightingToolOptions.glowRadius !== def.lightingToolOptions.glowRadius ||
+        current.lightingToolOptions.spread !== def.lightingToolOptions.spread ||
+        current.lightingToolOptions.falloff !== def.lightingToolOptions.falloff ||
+        current.lightingToolOptions.glowColor !== def.lightingToolOptions.glowColor ||
+        current.lightingToolOptions.blendMode !== def.lightingToolOptions.blendMode
+      )
+    case 'move':
+    case 'pan':
+    default:
+      return false
+  }
+}
+

@@ -21,6 +21,7 @@ import type {
   ThreeDWorkflowMode,
 } from '@pxlb/document'
 import { Icon } from '../../icons'
+import { NumericInput } from '../../input/NumericInput'
 import { useStudioText } from '../../localeContext'
 import {
   BEVEL_QUICK_PRESETS,
@@ -914,7 +915,7 @@ export function ThreeSidePanel({
                             {t('three.bevelLevelItem', { index: idx + 1 })}
                           </strong>
 
-                          <label className="three-bevel-mini-field">
+                          <div className="three-bevel-mini-field slider-num-pair">
                             <span>{t('three.bevelWidthLabel')}</span>
                             <input
                               type="range"
@@ -934,9 +935,19 @@ export function ThreeSidePanel({
                               onKeyUp={() => onFlushSliderCommit(t('three.bevelWidthLabel'))}
                               onBlur={() => onFlushSliderCommit(t('three.bevelWidthLabel'))}
                             />
-                          </label>
+                            <NumericInput
+                              min={0.1}
+                              max={1.5}
+                              integer={false}
+                              step={0.05}
+                              data-testid={`three-bevel-lvl-width-num-${idx}`}
+                              aria-label={t('three.bevelWidthLabel')}
+                              value={Number(lvl.width.toFixed(2))}
+                              onCommit={(val) => onUpdateSingleLevel(idx, { width: val }, false)}
+                            />
+                          </div>
 
-                          <label className="three-bevel-mini-field">
+                          <div className="three-bevel-mini-field slider-num-pair">
                             <span>{t('three.bevelDepthLabel')}</span>
                             <input
                               type="range"
@@ -956,7 +967,17 @@ export function ThreeSidePanel({
                               onKeyUp={() => onFlushSliderCommit(t('three.bevelDepthLabel'))}
                               onBlur={() => onFlushSliderCommit(t('three.bevelDepthLabel'))}
                             />
-                          </label>
+                            <NumericInput
+                              min={0.1}
+                              max={1.5}
+                              integer={false}
+                              step={0.05}
+                              data-testid={`three-bevel-lvl-depth-num-${idx}`}
+                              aria-label={t('three.bevelDepthLabel')}
+                              value={Number(lvl.depth.toFixed(2))}
+                              onCommit={(val) => onUpdateSingleLevel(idx, { depth: val }, false)}
+                            />
+                          </div>
 
                           <select
                             aria-label={t('three.bevelProfileLabel')}
@@ -1114,7 +1135,7 @@ export function ThreeSidePanel({
                             {curvePoints.slice(1, -1).map((pt, relIdx) => {
                               const realIdx = relIdx + 1
                               return (
-                                <label key={realIdx} className="three-bevel-mini-field">
+                                <div key={realIdx} className="three-bevel-mini-field slider-num-pair">
                                   <span className="tabular">{Math.round(pt.t * 100)}%</span>
                                   <input
                                     type="range"
@@ -1134,7 +1155,17 @@ export function ThreeSidePanel({
                                     onKeyUp={() => onFlushSliderCommit(t('three.bevelProfile.custom'))}
                                     onBlur={() => onFlushSliderCommit(t('three.bevelProfile.custom'))}
                                   />
-                                </label>
+                                  <NumericInput
+                                    min={0.05}
+                                    max={0.95}
+                                    integer={false}
+                                    step={0.05}
+                                    data-testid={`three-bevel-curve-pt-num-${realIdx}`}
+                                    aria-label={`${Math.round(pt.t * 100)}%`}
+                                    value={Number(pt.depth.toFixed(2))}
+                                    onCommit={(val) => updateCurvePointDepth(realIdx, val, false)}
+                                  />
+                                </div>
                               )
                             })}
                           </div>

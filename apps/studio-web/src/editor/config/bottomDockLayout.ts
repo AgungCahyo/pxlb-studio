@@ -1,6 +1,8 @@
 export type BottomDockPanelId = 'gesture' | 'palette' | 'timeline'
 
-export type WorkspacePanelId = BottomDockPanelId | 'reference'
+export type WorkspacePanelId = BottomDockPanelId | 'reference' | 'properties'
+
+export type PropertiesDockSide = 'right' | 'left' | 'floating'
 
 export type WorkspaceProfileId = '2d' | '3d'
 
@@ -13,6 +15,7 @@ export const WORKSPACE_PANEL_IDS: readonly WorkspacePanelId[] = [
   'palette',
   'timeline',
   'reference',
+  'properties',
 ]
 
 export interface WorkspacePanelVisibility {
@@ -20,12 +23,14 @@ export interface WorkspacePanelVisibility {
   readonly palette: boolean
   readonly timeline: boolean
   readonly reference: boolean
+  readonly properties: boolean
 }
 
 export interface WorkspacePanelCollapsed {
   readonly gesture: boolean
   readonly palette: boolean
   readonly timeline: boolean
+  readonly properties: boolean
 }
 
 export type BottomDockAlignment = 'between-rails' | 'full-width' | 'centered'
@@ -77,6 +82,8 @@ export interface WorkspaceLayoutProfile {
   readonly paletteDockHeight: number | null
   readonly timelineDockHeight: number
   readonly timelineDockHeightCustomized: boolean
+  readonly propertiesDockSide: PropertiesDockSide
+  readonly propertiesDockWidth: number
 }
 
 export const ALL_BOTTOM_DOCK_PANELS: readonly BottomDockPanelId[] = [
@@ -113,11 +120,20 @@ export const DEFAULT_SIDE_DOCK_WIDTH = 296
 
 export const SIDE_DOCK_HEIGHT_MIN = 96
 export const SIDE_DOCK_HEIGHT_MAX = 360
-export const DEFAULT_SIDE_DOCK_HEIGHT = 148
+export const DEFAULT_SIDE_DOCK_HEIGHT = 140
 
 export const TIMELINE_HEIGHT_MIN = 130
 export const TIMELINE_HEIGHT_MAX = 440
-export const DEFAULT_TIMELINE_HEIGHT = 170
+export const DEFAULT_TIMELINE_HEIGHT = 140
+
+export const PROPERTIES_DOCK_WIDTH_MIN = 220
+export const PROPERTIES_DOCK_WIDTH_MAX = 420
+export const DEFAULT_PROPERTIES_DOCK_WIDTH = 268
+
+export function clampPropertiesDockWidth(value: number): number {
+  const safe = Number.isFinite(value) ? Math.round(value) : DEFAULT_PROPERTIES_DOCK_WIDTH
+  return Math.max(PROPERTIES_DOCK_WIDTH_MIN, Math.min(PROPERTIES_DOCK_WIDTH_MAX, safe))
+}
 
 export function clampBottomDockWidth(panelId: BottomDockPanelId, value: number): number {
   const safe = Number.isFinite(value) ? Math.round(value) : DEFAULT_GESTURE_WIDTH
@@ -159,11 +175,13 @@ export function createDefaultWorkspaceProfile(
       palette: !is3d,
       timeline: !is3d,
       reference: false,
+      properties: false,
     },
     collapsedPanels: {
       gesture: false,
       palette: false,
       timeline: false,
+      properties: false,
     },
     previewOpen: is3d ? false : null,
     contextOpen: true,
@@ -182,6 +200,8 @@ export function createDefaultWorkspaceProfile(
     paletteDockHeight: null,
     timelineDockHeight: DEFAULT_TIMELINE_HEIGHT,
     timelineDockHeightCustomized: false,
+    propertiesDockSide: 'right',
+    propertiesDockWidth: DEFAULT_PROPERTIES_DOCK_WIDTH,
   }
 }
 
@@ -239,6 +259,8 @@ export function normalizeWorkspaceLayoutProfile(
         typeof rawVis.timeline === 'boolean' ? rawVis.timeline : defaults.visiblePanels.timeline,
       reference:
         typeof rawVis.reference === 'boolean' ? rawVis.reference : defaults.visiblePanels.reference,
+      properties:
+        typeof rawVis.properties === 'boolean' ? rawVis.properties : defaults.visiblePanels.properties,
     },
     collapsedPanels: {
       gesture:
@@ -247,6 +269,8 @@ export function normalizeWorkspaceLayoutProfile(
         typeof rawCol.palette === 'boolean' ? rawCol.palette : defaults.collapsedPanels.palette,
       timeline:
         typeof rawCol.timeline === 'boolean' ? rawCol.timeline : defaults.collapsedPanels.timeline,
+      properties:
+        typeof rawCol.properties === 'boolean' ? rawCol.properties : defaults.collapsedPanels.properties,
     },
     previewOpen,
     contextOpen: typeof raw.contextOpen === 'boolean' ? raw.contextOpen : defaults.contextOpen,
@@ -287,6 +311,16 @@ export function normalizeWorkspaceLayoutProfile(
       typeof raw.timelineDockHeightCustomized === 'boolean'
         ? raw.timelineDockHeightCustomized
         : defaults.timelineDockHeightCustomized,
+    propertiesDockSide:
+      raw.propertiesDockSide === 'left' ||
+      raw.propertiesDockSide === 'right' ||
+      raw.propertiesDockSide === 'floating'
+        ? raw.propertiesDockSide
+        : defaults.propertiesDockSide,
+    propertiesDockWidth:
+      typeof raw.propertiesDockWidth === 'number'
+        ? clampPropertiesDockWidth(raw.propertiesDockWidth)
+        : defaults.propertiesDockWidth,
   }
 }
 
@@ -300,9 +334,11 @@ export function workspaceLayoutProfilesEqual(
     a.visiblePanels.palette === b.visiblePanels.palette &&
     a.visiblePanels.timeline === b.visiblePanels.timeline &&
     a.visiblePanels.reference === b.visiblePanels.reference &&
+    a.visiblePanels.properties === b.visiblePanels.properties &&
     a.collapsedPanels.gesture === b.collapsedPanels.gesture &&
     a.collapsedPanels.palette === b.collapsedPanels.palette &&
     a.collapsedPanels.timeline === b.collapsedPanels.timeline &&
+    a.collapsedPanels.properties === b.collapsedPanels.properties &&
     a.previewOpen === b.previewOpen &&
     a.contextOpen === b.contextOpen &&
     a.layerPanelPosition === b.layerPanelPosition &&
@@ -319,7 +355,9 @@ export function workspaceLayoutProfilesEqual(
     a.gestureDockHeight === b.gestureDockHeight &&
     a.paletteDockHeight === b.paletteDockHeight &&
     a.timelineDockHeight === b.timelineDockHeight &&
-    a.timelineDockHeightCustomized === b.timelineDockHeightCustomized
+    a.timelineDockHeightCustomized === b.timelineDockHeightCustomized &&
+    a.propertiesDockSide === b.propertiesDockSide &&
+    a.propertiesDockWidth === b.propertiesDockWidth
   )
 }
 

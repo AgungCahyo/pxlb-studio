@@ -55,6 +55,7 @@ export const TOOL_SYSTEM_EN = {
   'addTools.text.resetDefaults': 'Reset Defaults',
   'shortcuts.conflict.structural': 'Shadows built-in {combo} ({label})',
   'shortcuts.customizedCount': '{count} customized',
+  'hud.view.modeSprite': 'Sprite',
 } as const
 
 export type ToolSystemMessageId = keyof typeof TOOL_SYSTEM_EN
@@ -118,6 +119,7 @@ export const TOOL_SYSTEM_CATALOGS: Record<
     'addTools.text.resetDefaults': 'Standaardwaarden',
     'shortcuts.conflict.structural': 'Overschrijft ingebouwde {combo} ({label})',
     'shortcuts.customizedCount': '{count} aangepast',
+    'hud.view.modeSprite': 'Sprite',
   },
   fr: {
     'tool.layerLockedWarning': 'Le calque actif est verrouillé',
@@ -174,6 +176,7 @@ export const TOOL_SYSTEM_CATALOGS: Record<
     'addTools.text.resetDefaults': 'Valeurs par défaut',
     'shortcuts.conflict.structural': 'Masque {combo} intégré ({label})',
     'shortcuts.customizedCount': '{count} personnalisé(s)',
+    'hud.view.modeSprite': 'Sprite',
   },
   de: {
     'tool.layerLockedWarning': 'Aktive Ebene ist gesperrt',
@@ -230,6 +233,7 @@ export const TOOL_SYSTEM_CATALOGS: Record<
     'addTools.text.resetDefaults': 'Standardwerte',
     'shortcuts.conflict.structural': 'Überlagert integriertes {combo} ({label})',
     'shortcuts.customizedCount': '{count} angepasst',
+    'hud.view.modeSprite': 'Sprite',
   },
   id: {
     'tool.layerLockedWarning': 'Layer aktif terkunci',
@@ -286,6 +290,7 @@ export const TOOL_SYSTEM_CATALOGS: Record<
     'addTools.text.resetDefaults': 'Reset Bawaan',
     'shortcuts.conflict.structural': 'Menimpa {combo} bawaan ({label})',
     'shortcuts.customizedCount': '{count} disesuaikan',
+    'hud.view.modeSprite': 'Sprite',
   },
   it: {
     'tool.layerLockedWarning': 'Il livello attivo è bloccato',
@@ -342,6 +347,7 @@ export const TOOL_SYSTEM_CATALOGS: Record<
     'addTools.text.resetDefaults': 'Ripristina predefiniti',
     'shortcuts.conflict.structural': 'Sovrascrive {combo} integrato ({label})',
     'shortcuts.customizedCount': '{count} personalizzati',
+    'hud.view.modeSprite': 'Sprite',
   },
   ja: {
     'tool.layerLockedWarning': 'アクティブレイヤーはロックされています',
@@ -398,6 +404,7 @@ export const TOOL_SYSTEM_CATALOGS: Record<
     'addTools.text.resetDefaults': '初期値に戻す',
     'shortcuts.conflict.structural': '組み込み {combo}（{label}）と重複しています',
     'shortcuts.customizedCount': '{count} 件変更済み',
+    'hud.view.modeSprite': 'スプライト',
   },
   ko: {
     'tool.layerLockedWarning': '활성 레이어가 잠겨 있습니다',
@@ -454,6 +461,7 @@ export const TOOL_SYSTEM_CATALOGS: Record<
     'addTools.text.resetDefaults': '기본값 재설정',
     'shortcuts.conflict.structural': '기본 {combo} ({label})과 겹침',
     'shortcuts.customizedCount': '{count}개 사용자 지정',
+    'hud.view.modeSprite': '스프라이트',
   },
   pl: {
     'tool.layerLockedWarning': 'Aktywna warstwa jest zablokowana',
@@ -510,6 +518,7 @@ export const TOOL_SYSTEM_CATALOGS: Record<
     'addTools.text.resetDefaults': 'Przywróć domyślne',
     'shortcuts.conflict.structural': 'Zastępuje wbudowany {combo} ({label})',
     'shortcuts.customizedCount': 'Zmieniono: {count}',
+    'hud.view.modeSprite': 'Sprite',
   },
   pt: {
     'tool.layerLockedWarning': 'A camada ativa está bloqueada',
@@ -566,6 +575,7 @@ export const TOOL_SYSTEM_CATALOGS: Record<
     'addTools.text.resetDefaults': 'Restaurar padrões',
     'shortcuts.conflict.structural': 'Sobrepõe {combo} nativo ({label})',
     'shortcuts.customizedCount': '{count} personalizado(s)',
+    'hud.view.modeSprite': 'Sprite',
   },
   'zh-Hans': {
     'tool.layerLockedWarning': '当前图层已锁定',
@@ -622,6 +632,7 @@ export const TOOL_SYSTEM_CATALOGS: Record<
     'addTools.text.resetDefaults': '恢复默认',
     'shortcuts.conflict.structural': '覆盖内置 {combo}（{label}）',
     'shortcuts.customizedCount': '已自定义 {count} 项',
+    'hud.view.modeSprite': '精灵',
   },
   es: {
     'tool.layerLockedWarning': 'La capa activa está bloqueada',
@@ -678,6 +689,7 @@ export const TOOL_SYSTEM_CATALOGS: Record<
     'addTools.text.resetDefaults': 'Valores predeterminados',
     'shortcuts.conflict.structural': 'Solapa {combo} integrado ({label})',
     'shortcuts.customizedCount': '{count} personalizado(s)',
+    'hud.view.modeSprite': 'Sprite',
   },
   th: {
     'tool.layerLockedWarning': 'เลเยอร์ที่ใช้งานอยู่ถูกล็อก',
@@ -734,6 +746,7 @@ export const TOOL_SYSTEM_CATALOGS: Record<
     'addTools.text.resetDefaults': 'คืนค่าเริ่มต้น',
     'shortcuts.conflict.structural': 'ซ้อนทับปุ่มลัด {combo} ({label})',
     'shortcuts.customizedCount': 'กำหนดเอง {count} รายการ',
+    'hud.view.modeSprite': 'สไปรต์',
   },
   'zh-Hant': {
     'tool.layerLockedWarning': '目前圖層已鎖定',
@@ -790,5 +803,6 @@ export const TOOL_SYSTEM_CATALOGS: Record<
     'addTools.text.resetDefaults': '恢復預設',
     'shortcuts.conflict.structural': '覆蓋內建 {combo}（{label}）',
     'shortcuts.customizedCount': '已自訂 {count} 項',
+    'hud.view.modeSprite': '精靈',
   },
 }

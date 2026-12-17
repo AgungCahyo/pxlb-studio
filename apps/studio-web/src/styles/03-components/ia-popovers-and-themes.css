@@ -494,6 +494,22 @@
   font-weight: 600;
 }
 
+.property-slider-head .numeric-input-unit-wrap {
+  flex: 0 0 auto;
+  width: auto;
+}
+
+.property-slider-head .property-slider-numeric {
+  width: 48px;
+  min-width: 44px;
+  height: 21px;
+  min-height: 21px;
+  padding: 0 4px;
+  font-size: 10.5px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
 .property-slider-value {
   color: var(--text);
   font-weight: 700;

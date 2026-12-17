@@ -5,11 +5,14 @@ import { usePopoverDismiss } from '../usePopoverDismiss'
 
 function editorLabel(
   view: WorkspaceViewMode,
-  t: (id: 'hud.view.mode2d' | 'hud.view.mode3d' | 'hud.view.modeTilemap') => string,
+  t: (
+    id: 'hud.view.mode2d' | 'hud.view.mode3d' | 'hud.view.modeTilemap' | 'hud.view.modeSprite',
+  ) => string,
+  preferDistinct2dLabel: boolean,
 ): string {
-  if (view === 'tileset' || view === 'tilemap') return t('hud.view.modeTilemap')
-  if (view === '3d') return '3D'
-  return '2D'
+  if (view === 'tileset' || view === 'tilemap') return `${t('hud.view.modeTilemap')} ▾`
+  if (view === '3d') return `${t('hud.view.mode3d')} ▾`
+  return `${preferDistinct2dLabel ? t('hud.view.modeSprite') : t('hud.view.mode2d')} ▾`
 }
 
 export function EditorModeSwitch({
@@ -119,7 +122,7 @@ export function EditorModeSwitch({
           title={t('hud.view.switcherAria')}
           onClick={() => setOpen((value) => !value)}
         >
-          {editorLabel(activeView, t)}
+          {editorLabel(activeView, t, false)}
         </button>
         {menu}
       </div>
@@ -168,7 +171,7 @@ export function EditorModeSwitch({
             title={t('hud.view.switcherAria')}
             onClick={() => setOpen((value) => !value)}
           >
-            {editorLabel(activeView, t)}
+            {editorLabel(activeView, t, threeDEnabled)}
           </button>
           {menu}
         </>

@@ -21,17 +21,29 @@ import {
   rotateWorkingBuffer90,
   type BrushMode,
   type BucketOptions,
+  type ColorRangeSelectionOptions,
   type DitherPattern,
   type EditorSelection,
   type SamplingMode,
+  type SelectionShapeType,
   type ShadingMode,
   type ShapeMode,
   type ToolId,
 } from '../../model'
-import type { EyedropperSamplingMode } from '../../tools/toolSystem'
+import {
+  toolSupportsOpacity,
+  toolUsesBrushSize,
+  type EyedropperSamplingMode,
+} from '../../tools/toolSystem'
+import {
+  describeToolPresetSummary,
+  filterToolPresets,
+  type ToolPreset,
+} from '../../tools/toolPresets'
 import { rotateWorkingBufferAngle, type LiquifyMode } from '../../pixquareTools'
 import { isLightingTool, type LightingToolOptions } from '../../effects/lightingTools'
 import { StudioColorField } from '../StudioColorField'
+import type { WandOptions } from '../SelectionOptionsBar'
 import type { WorkspacePreferences } from '../SettingsModal'
 
 export const POLYGON_SIDE_OPTIONS = [3, 4, 5, 6, 7, 8, 9, 10] as const
@@ -406,6 +418,22 @@ export interface ContextActionRailProps {
   readonly canvasRotation?: number | undefined
   readonly onZoomToPercent?: ((pct: number) => void) | undefined
   readonly onResetCanvasRotation?: (() => void) | undefined
+  readonly brushSize?: number | undefined
+  readonly onSetBrushSize?: ((value: number) => void) | undefined
+  readonly brushOpacity?: number | undefined
+  readonly onSetBrushOpacity?: ((value: number) => void) | undefined
+  readonly wandOptions?: WandOptions | undefined
+  readonly onUpdateWandOptions?: Dispatch<SetStateAction<WandOptions>> | undefined
+  readonly colorRangeOptions?: ColorRangeSelectionOptions | undefined
+  readonly onUpdateColorRangeOptions?: Dispatch<SetStateAction<ColorRangeSelectionOptions>> | undefined
+  readonly selectionType?: SelectionShapeType | undefined
+  readonly toolPresets?: readonly ToolPreset[] | undefined
+  readonly onApplyToolPreset?: ((preset: ToolPreset) => void) | undefined
+  readonly onOpenPresetsDialog?: (() => void) | undefined
+  readonly onResetActiveTool?: (() => void) | undefined
+  readonly isToolModified?: boolean | undefined
+  readonly propertiesOpen?: boolean | undefined
+  readonly onTogglePropertiesPanel?: (() => void) | undefined
   readonly layout?: 'rail' | 'sheet' | undefined
 }
 
@@ -481,9 +509,65 @@ export function ContextActionRail({
   canvasRotation = 0,
   onZoomToPercent,
   onResetCanvasRotation,
+  brushSize,
+  onSetBrushSize,
+  brushOpacity,
+  onSetBrushOpacity,
+  wandOptions,
+  onUpdateWandOptions,
+  colorRangeOptions,
+  onUpdateColorRangeOptions,
+  selectionType = 'box',
+  toolPresets = [],
+  onApplyToolPreset,
+  onOpenPresetsDialog,
+  onResetActiveTool,
+  isToolModified = false,
+  propertiesOpen = false,
+  onTogglePropertiesPanel,
   layout = 'rail',
 }: ContextActionRailProps) {
   const t = useStudioText()
+  const [moreOpen, setMoreOpen] = useState(false)
+  const [morePlace, setMorePlace] = useState<{ top: number; left: number; width: number } | null>(null)
+  const moreBtnRef = useRef<HTMLButtonElement>(null)
+  const morePopoverRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!moreOpen || layout === 'sheet') return
+    function placePopover(): void {
+      const trigger = moreBtnRef.current
+      if (trigger === null) return
+      const rect = trigger.getBoundingClientRect()
+      const popWidth = Math.min(248, window.innerWidth - 16)
+      const leftHanded = trigger.closest('.left-handed') !== null
+      const preferred = leftHanded ? rect.right + 8 : rect.left - popWidth - 8
+      const left = Math.max(8, Math.min(preferred, window.innerWidth - popWidth - 8))
+      const top = Math.max(8, Math.min(rect.top, window.innerHeight - 340))
+      setMorePlace({ top, left, width: popWidth })
+    }
+    placePopover()
+    function onPointerDown(event: PointerEvent): void {
+      const target = event.target
+      if (!(target instanceof Node)) return
+      if (moreBtnRef.current?.contains(target) || morePopoverRef.current?.contains(target)) return
+      setMoreOpen(false)
+    }
+    function onKey(event: KeyboardEvent): void {
+      if (event.key !== 'Escape') return
+      setMoreOpen(false)
+      moreBtnRef.current?.focus()
+    }
+    window.addEventListener('pointerdown', onPointerDown)
+    window.addEventListener('keydown', onKey)
+    window.addEventListener('resize', placePopover)
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown)
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('resize', placePopover)
+    }
+  }, [moreOpen, layout])
+
   const resolvedShortcuts = resolveKeyboardShortcuts(prefs.keyboardShortcuts)
   const hintKey = (id: Parameters<typeof resolveKeyboardShortcuts>[0] extends never ? never : keyof typeof resolvedShortcuts): string => {
     const b = resolvedShortcuts[id]
@@ -492,6 +576,256 @@ export function ContextActionRail({
   const stabilizerTitleAmount =
     stabilizer === 0 ? t('ctxRail.extra.stabilizerOff') : `${stabilizer}%`
   const stabilizerLabel = t('ctxRail.stabilizer', { amount: '' }).replace('%', '').trim()
+
+  const activeToolPresets = filterToolPresets(toolPresets, {
+    toolFilter: tool,
+    documentId: documentModel.id,
+  })
+
+  const renderMoreOptionsBody = () => (
+    <div className="rail-more-body">
+      <div className="rail-more-section">
+        <div className="rail-more-section-head">
+          <span>{t('pro.presets.quickTitle')}</span>
+          {onOpenPresetsDialog ? (
+            <button
+              type="button"
+              className="mini-button"
+              data-testid="rail-open-presets-btn"
+              onClick={() => {
+                setMoreOpen(false)
+                onOpenPresetsDialog()
+              }}
+            >
+              {t('pro.presets.manage')}
+            </button>
+          ) : null}
+        </div>
+        {onApplyToolPreset && activeToolPresets.length > 0 ? (
+          <select
+            className="rail-more-select"
+            data-testid="rail-quick-preset-select"
+            aria-label={t('pro.presets.quickTitle')}
+            value=""
+            onChange={(e) => {
+              const found = activeToolPresets.find((p) => p.id === e.target.value)
+              if (found) {
+                onApplyToolPreset(found)
+                setMoreOpen(false)
+              }
+            }}
+          >
+            <option value="">{t('pro.presets.selectPlaceholder')}</option>
+            {activeToolPresets.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name} ({describeToolPresetSummary(p)})
+              </option>
+            ))}
+          </select>
+        ) : (
+          <p className="rail-more-empty">{t('pro.presets.noneForTool')}</p>
+        )}
+      </div>
+
+      <div className="rail-more-section">
+        <div className="rail-more-section-head">
+          <span>{t('pro.rail.toolParameters')}</span>
+          {onResetActiveTool ? (
+            <button
+              type="button"
+              className="mini-button"
+              data-testid="popover-reset-tool-btn"
+              disabled={!isToolModified}
+              onClick={onResetActiveTool}
+            >
+              ↺ {t('common.reset')}
+            </button>
+          ) : null}
+        </div>
+        <div className="rail-more-fields">
+          {toolUsesBrushSize(tool) && brushSize !== undefined && onSetBrushSize ? (
+            <label className="rail-more-row">
+              <span>{t('rail.brushSize')}</span>
+              <NumericInput
+                min={1}
+                max={64}
+                defaultValue={1}
+                unit="px"
+                commitOnValidChange
+                data-testid="more-opt-size"
+                value={brushSize}
+                onCommit={onSetBrushSize}
+              />
+            </label>
+          ) : null}
+          {toolSupportsOpacity(tool) && brushOpacity !== undefined && onSetBrushOpacity ? (
+            <label className="rail-more-row">
+              <span>{t('rail.brushOpacity')}</span>
+              <NumericInput
+                min={1}
+                max={100}
+                defaultValue={100}
+                unit="%"
+                commitOnValidChange
+                data-testid="more-opt-opacity"
+                value={brushOpacity}
+                onCommit={onSetBrushOpacity}
+              />
+            </label>
+          ) : null}
+          {tool === 'rect' ? (
+            <>
+              {(shapeMode === 'polygon-outline' || shapeMode === 'polygon-filled') ? (
+                <label className="rail-more-row">
+                  <span>{t('pro.rail.polygonSides')}</span>
+                  <NumericInput
+                    min={3}
+                    max={24}
+                    defaultValue={5}
+                    commitOnValidChange
+                    data-testid="more-opt-polygon-sides"
+                    value={polygonSides}
+                    onCommit={(val) => onSetPolygonSides(val)}
+                  />
+                </label>
+              ) : null}
+              {!shapeMode.startsWith('ellipse') ? (
+                <label className="rail-more-row">
+                  <span>{t('ctxRail.extra.polygonRadiusAria')}</span>
+                  <NumericInput
+                    min={0}
+                    max={16}
+                    defaultValue={0}
+                    unit="px"
+                    commitOnValidChange
+                    data-testid="more-opt-corner-radius"
+                    value={polygonCornerRadius}
+                    onCommit={(val) => onSetPolygonCornerRadius(val)}
+                  />
+                </label>
+              ) : null}
+            </>
+          ) : null}
+          {tool === 'move' ? (
+            <label className="rail-more-row">
+              <span>{t('ctxRail.extra.rotSpriteAria')}</span>
+              <NumericInput
+                min={-180}
+                max={180}
+                defaultValue={15}
+                unit="°"
+                commitOnValidChange
+                data-testid="more-opt-rot-angle"
+                value={rotAngleDeg}
+                onCommit={onSetRotAngleDeg}
+              />
+            </label>
+          ) : null}
+          {tool === 'fill' ? (
+            <label className="rail-more-row">
+              <span>{t('pro.props.tolerance')}</span>
+              <NumericInput
+                min={0}
+                max={255}
+                defaultValue={0}
+                commitOnValidChange
+                data-testid="more-opt-bucket-tolerance"
+                value={bucketOptions.tolerance}
+                onCommit={(val) => onUpdateBucketOptions((o) => ({ ...o, tolerance: val }))}
+              />
+            </label>
+          ) : null}
+          {tool === 'selection' && selectionType === 'wand' && wandOptions && onUpdateWandOptions ? (
+            <label className="rail-more-row">
+              <span>{t('pro.props.tolerance')}</span>
+              <NumericInput
+                min={0}
+                max={255}
+                defaultValue={0}
+                commitOnValidChange
+                data-testid="more-opt-wand-tolerance"
+                value={wandOptions.tolerance}
+                onCommit={(val) => onUpdateWandOptions((o) => ({ ...o, tolerance: val }))}
+              />
+            </label>
+          ) : null}
+          {tool === 'selection' && selectionType === 'color-range' && colorRangeOptions && onUpdateColorRangeOptions ? (
+            <>
+              <label className="rail-more-row">
+                <span>{t('pro.props.tolerance')}</span>
+                <NumericInput
+                  min={0}
+                  max={255}
+                  defaultValue={24}
+                  commitOnValidChange
+                  data-testid="more-opt-cr-tolerance"
+                  value={colorRangeOptions.tolerance}
+                  onCommit={(val) => onUpdateColorRangeOptions((o) => ({ ...o, tolerance: val }))}
+                />
+              </label>
+              <label className="rail-more-row">
+                <span>{t('selBar.colorRange.alphaSens')}</span>
+                <NumericInput
+                  min={0}
+                  max={100}
+                  defaultValue={100}
+                  unit="%"
+                  commitOnValidChange
+                  data-testid="more-opt-cr-alpha"
+                  value={colorRangeOptions.alphaSensitivity ?? 100}
+                  onCommit={(val) => onUpdateColorRangeOptions((o) => ({ ...o, alphaSensitivity: val }))}
+                />
+              </label>
+            </>
+          ) : null}
+          {isLightingTool(tool) && lightingToolOptions && onUpdateLightingToolOptions ? (
+            <>
+              <label className="rail-more-row">
+                <span>{t('lightingTool.glowRadius')}</span>
+                <NumericInput
+                  min={1}
+                  max={32}
+                  defaultValue={5}
+                  unit="px"
+                  commitOnValidChange
+                  data-testid="more-opt-light-radius"
+                  value={lightingToolOptions.glowRadius}
+                  onCommit={(val) => onUpdateLightingToolOptions((prev) => ({ ...prev, glowRadius: val }))}
+                />
+              </label>
+              <label className="rail-more-row">
+                <span>{t('lightingTool.intensity')}</span>
+                <NumericInput
+                  min={10}
+                  max={250}
+                  defaultValue={115}
+                  unit="%"
+                  commitOnValidChange
+                  data-testid="more-opt-light-intensity"
+                  value={lightingToolOptions.intensity}
+                  onCommit={(val) => onUpdateLightingToolOptions((prev) => ({ ...prev, intensity: val }))}
+                />
+              </label>
+            </>
+          ) : null}
+        </div>
+      </div>
+
+      {onTogglePropertiesPanel ? (
+        <button
+          type="button"
+          className={`button full-width-btn ${propertiesOpen ? 'button-accent' : ''}`}
+          data-testid="popover-open-properties"
+          onClick={() => {
+            setMoreOpen(false)
+            onTogglePropertiesPanel()
+          }}
+        >
+          {t('pro.props.panelTitle')}
+        </button>
+      ) : null}
+    </div>
+  )
 
   const ditherLabels: Record<DitherPattern, string> = {
     'bayer-4x4': '4×4',
@@ -583,20 +917,18 @@ export function ContextActionRail({
                   onSetPolygonCornerRadius((r) => Math.max(0, Math.min(16, r + dir * step)))
                 }}
               />
-              {layout === 'sheet' ? (
-                <NumericInput
-                  min={0}
-                  max={16}
-                  defaultValue={0}
-                  unit="px"
-                  commitOnValidChange
-                  className="sheet-range-num"
-                  data-testid="shape-corner-radius-num"
-                  aria-label={t('ctxRail.extra.polygonRadiusAria')}
-                  value={polygonCornerRadius}
-                  onCommit={(val) => onSetPolygonCornerRadius(val)}
-                />
-              ) : null}
+              <NumericInput
+                min={0}
+                max={16}
+                defaultValue={0}
+                unit="px"
+                commitOnValidChange
+                className={layout === 'sheet' ? 'sheet-range-num' : 'rail-inline-num'}
+                data-testid="shape-corner-radius-num"
+                aria-label={t('ctxRail.extra.polygonRadiusAria')}
+                value={polygonCornerRadius}
+                onCommit={(val) => onSetPolygonCornerRadius(val)}
+              />
             </label>
           ) : null}
           <button
@@ -1683,7 +2015,77 @@ export function ContextActionRail({
         >
           <Icon name="export" />
         </button>
+        {onResetActiveTool ? (
+          <button
+            type="button"
+            className={`context-pill-btn ${isToolModified ? 'active' : ''}`}
+            data-testid="rail-reset-tool-btn"
+            disabled={!isToolModified}
+            title={t('pro.rail.resetTool')}
+            aria-label={t('pro.rail.resetTool')}
+            onClick={onResetActiveTool}
+          >
+            ↺
+          </button>
+        ) : null}
+        {onTogglePropertiesPanel ? (
+          <button
+            type="button"
+            className={`context-btn ${propertiesOpen ? 'active' : ''}`}
+            data-testid="rail-toggle-properties"
+            aria-pressed={propertiesOpen}
+            title={t('pro.props.panelTitle')}
+            aria-label={t('pro.props.panelTitle')}
+            onClick={onTogglePropertiesPanel}
+          >
+            <Icon name="sliders" />
+          </button>
+        ) : null}
+        {layout === 'rail' ? (
+          <div className="stabilizer-anchor">
+            <button
+              ref={moreBtnRef}
+              type="button"
+              className={`context-btn ${moreOpen ? 'active' : ''}`}
+              data-testid="rail-more-options-btn"
+              aria-expanded={moreOpen}
+              aria-controls="rail-more-options-popover"
+              title={t('pro.rail.moreOptions')}
+              aria-label={t('pro.rail.moreOptions')}
+              onClick={() => setMoreOpen((v) => !v)}
+              onPointerDown={(event) => event.stopPropagation()}
+            >
+              ···
+            </button>
+            {moreOpen
+              ? createPortal(
+                  <div
+                    ref={morePopoverRef}
+                    id="rail-more-options-popover"
+                    className="stabilizer-popover rail-more-popover bevel-panel"
+                    role="dialog"
+                    aria-label={t('pro.rail.moreOptions')}
+                    data-testid="rail-more-options-popover"
+                    style={
+                      morePlace === null
+                        ? undefined
+                        : { top: morePlace.top, left: morePlace.left, width: morePlace.width }
+                    }
+                    onPointerDown={(event) => event.stopPropagation()}
+                  >
+                    {renderMoreOptionsBody()}
+                  </div>,
+                  moreBtnRef.current?.closest('.studio') ?? document.querySelector('.studio') ?? document.body,
+                )
+              : null}
+          </div>
+        ) : null}
       </div>
+      {layout === 'sheet' ? (
+        <div className="context-group sheet-more-options-group" data-testid="sheet-more-options">
+          {renderMoreOptionsBody()}
+        </div>
+      ) : null}
     </aside>
   )
 }

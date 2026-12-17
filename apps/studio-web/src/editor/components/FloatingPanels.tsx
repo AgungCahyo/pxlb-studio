@@ -25,6 +25,7 @@ import {
   clampBottomDockWidth,
   clampSideDockHeight,
 } from '../config/bottomDockLayout'
+import type { FloatingPanelBounds } from '../config/workspaceLayouts'
 import {
   PALETTE_PRESETS,
   generateColorRamp,
@@ -82,6 +83,8 @@ interface PreviewWindowProps {
   readonly zoom?: number
   readonly viewportWidth?: number
   readonly viewportHeight?: number
+  readonly persistedBounds?: FloatingPanelBounds | undefined
+  readonly onChangeBounds?: ((bounds: FloatingPanelBounds | null) => void) | undefined
   readonly onClose: () => void
   readonly onFocusPixel: (x: number, y: number) => void
   readonly onTogglePlay: () => void
@@ -99,6 +102,8 @@ export function PreviewWindow({
   zoom = 1,
   viewportWidth = 0,
   viewportHeight = 0,
+  persistedBounds,
+  onChangeBounds,
   onClose,
   onFocusPixel,
   onTogglePlay,
@@ -108,11 +113,14 @@ export function PreviewWindow({
   // Offscreen copy of the composite, re-uploaded only when the composite itself changes
   // (not on every pan/zoom/viewport-frame redraw).
   const offscreenRef = useRef<{ canvas: HTMLCanvasElement; source: Uint8ClampedArray } | null>(null)
-  const [size, setSize] = useState(176)
+  const [size, setSize] = useState(() => persistedBounds?.width ?? 176)
   const [zoomScale, setZoomScale] = useState(1)
   const [syncCenter, setSyncCenter] = useState(true)
   const [panOffset, setPanOffset] = useState<Point>({ x: 0, y: 0 })
-  const [position, setPosition] = useState<{ x: number; y: number } | null>(null)
+  const [position, setPosition] = useState<{ x: number; y: number } | null>(() =>
+    persistedBounds ? { x: persistedBounds.x, y: persistedBounds.y } : null,
+  )
+  const prevResetTickRef = useRef(resetTick)
   const dragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null)
   const previewPanDragRef = useRef<{
     startX: number
@@ -123,11 +131,14 @@ export function PreviewWindow({
   const resizeRef = useRef<{ startX: number; origSize: number } | null>(null)
 
   useEffect(() => {
+    if (prevResetTickRef.current === resetTick) return
+    prevResetTickRef.current = resetTick
     setPosition(null)
     setSize(176)
     setZoomScale(1)
     setPanOffset({ x: 0, y: 0 })
-  }, [resetTick])
+    onChangeBounds?.(null)
+  }, [onChangeBounds, resetTick])
 
   useEffect(() => {
     if (zoomScale === 1) {
@@ -290,6 +301,9 @@ export function PreviewWindow({
           if (event.currentTarget.hasPointerCapture(event.pointerId)) {
             event.currentTarget.releasePointerCapture(event.pointerId)
           }
+          if (position !== null) {
+            onChangeBounds?.({ x: position.x, y: position.y, width: size })
+          }
         }}
         onPointerCancel={(event) => {
           dragRef.current = null
@@ -425,6 +439,9 @@ export function PreviewWindow({
           onDoubleClick={(e) => {
             e.stopPropagation()
             setSize(176)
+            if (position !== null) {
+              onChangeBounds?.({ x: position.x, y: position.y, width: 176 })
+            }
           }}
           onPointerDown={(e) => {
             if (e.pointerType === 'mouse' && e.button !== 0) return
@@ -441,6 +458,11 @@ export function PreviewWindow({
             resizeRef.current = null
             if (e.currentTarget.hasPointerCapture(e.pointerId)) {
               e.currentTarget.releasePointerCapture(e.pointerId)
+            }
+            if (position !== null) {
+              onChangeBounds?.({ x: position.x, y: position.y, width: size })
+            } else {
+              onChangeBounds?.({ x: 16, y: 72, width: size })
             }
           }}
           onPointerCancel={(e) => {

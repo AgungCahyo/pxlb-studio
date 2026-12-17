@@ -5,7 +5,6 @@ import { Icon } from '../icons'
 import { getStudioPortalTarget } from './StudioModal'
 import { NumericInput } from '../input/NumericInput'
 import { useStudioLocale, useStudioText } from '../localeContext'
-import { computeSteppedNumericValue, evaluateNumericDraft } from '../input/numericDraft'
 import {
   buildTilesetGridCells,
   clampTilesetExportPadding,
@@ -320,9 +319,6 @@ export function TilesetPanel({
   const [position, setPosition] = useState<{ x: number; y: number } | null>(null)
   const [contextMenu, setContextMenu] = useState<ContextMenuRequest | null>(null)
   const { bindTouchLongPress, consumeSuppressedClick } = useContextMenuLongPress()
-  const [dimError, setDimError] = useState<string | null>(null)
-  const [dimWidthDraft, setDimWidthDraft] = useState(String(config.tileWidth))
-  const [dimHeightDraft, setDimHeightDraft] = useState(String(config.tileHeight))
   const [exportModalOpen, setExportModalOpen] = useState(false)
   const [exportFormat, setExportFormat] = useState<TilesetExportFormat>(DEFAULT_TILESET_EXPORT_OPTIONS.format)
   const [exportIndividualPngs, setExportIndividualPngs] = useState(DEFAULT_TILESET_EXPORT_OPTIONS.individualPngs)
@@ -364,11 +360,6 @@ export function TilesetPanel({
   const importInputRef = useRef<HTMLInputElement | null>(null)
   const mergePxtsInputRef = useRef<HTMLInputElement | null>(null)
   const nameInputRef = useRef<HTMLInputElement | null>(null)
-
-  useEffect(() => {
-    setDimWidthDraft(String(config.tileWidth))
-    setDimHeightDraft(String(config.tileHeight))
-  }, [config.tileWidth, config.tileHeight])
 
   useEffect(() => {
     if (!renaming) {
@@ -649,24 +640,6 @@ export function TilesetPanel({
     window.addEventListener('pointerup', onWindowPointerUp)
     window.addEventListener('pointercancel', onWindowPointerCancel)
     activeWindowDragCleanupRef.current = cleanupListeners
-  }
-
-  function commitTileDimensions(nextWStr: string, nextHStr: string) {
-    const parsedW = evaluateNumericDraft(nextWStr, { min: 1, max: 256, integer: true })
-    const parsedH = evaluateNumericDraft(nextHStr, { min: 1, max: 256, integer: true })
-    if (!parsedW.ok || !parsedH.ok) {
-      const failed = !parsedW.ok ? parsedW : parsedH
-      setDimError(failed.ok ? t('tileset.err.enterNumber') : failed.message)
-      setDimWidthDraft(String(config.tileWidth))
-      setDimHeightDraft(String(config.tileHeight))
-      return
-    }
-    setDimError(null)
-    setDimWidthDraft(String(parsedW.value))
-    setDimHeightDraft(String(parsedH.value))
-    if (parsedW.value !== config.tileWidth || parsedH.value !== config.tileHeight) {
-      onUpdateConfig({ ...config, tileWidth: parsedW.value, tileHeight: parsedH.value })
-    }
   }
 
   function commitTilesetName() {
@@ -1208,132 +1181,28 @@ export function TilesetPanel({
       <div className="tileset-options">
         <div className="tileset-size-row">
           <span>{t('tileset.grid')}</span>
-          <input
-            className="numeric-input"
-            type="text"
-            inputMode="numeric"
-            autoComplete="off"
+          <NumericInput
+            min={1}
+            max={256}
+            defaultValue={16}
             aria-label={t('tileset.widthAria')}
-            title={dimError ?? undefined}
-            aria-invalid={dimError !== null || undefined}
-            value={dimWidthDraft}
-            onChange={(e) => {
-              setDimWidthDraft(e.target.value)
-              setDimError(null)
-            }}
-            onBlur={() => commitTileDimensions(dimWidthDraft, dimHeightDraft)}
-            onWheel={(e) => {
-              if (window.document.activeElement !== e.currentTarget || e.deltaY === 0) return
-              e.preventDefault()
-              e.stopPropagation()
-              const parsed = evaluateNumericDraft(dimWidthDraft, { min: 1, max: 256, integer: true })
-              const base = parsed.ok ? parsed.value : config.tileWidth
-              const next = computeSteppedNumericValue(base, e.deltaY < 0 ? 1 : -1, {
-                min: 1,
-                max: 256,
-                step: 1,
-                integer: true,
-                shiftKey: e.shiftKey,
-                altKey: e.altKey,
-              })
-              const nextStr = String(next)
-              setDimWidthDraft(nextStr)
-              commitTileDimensions(nextStr, dimHeightDraft)
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-                e.preventDefault()
-                e.stopPropagation()
-                const parsed = evaluateNumericDraft(dimWidthDraft, { min: 1, max: 256, integer: true })
-                const base = parsed.ok ? parsed.value : config.tileWidth
-                const next = computeSteppedNumericValue(base, e.key === 'ArrowUp' ? 1 : -1, {
-                  min: 1,
-                  max: 256,
-                  step: 1,
-                  integer: true,
-                  shiftKey: e.shiftKey,
-                  altKey: e.altKey,
-                })
-                const nextStr = String(next)
-                setDimWidthDraft(nextStr)
-                commitTileDimensions(nextStr, dimHeightDraft)
-                return
-              }
-              if (e.key === 'Enter') {
-                commitTileDimensions(dimWidthDraft, dimHeightDraft)
-                return
-              }
-              if (e.key === 'Escape' && (dimWidthDraft !== String(config.tileWidth) || dimError !== null)) {
-                e.preventDefault()
-                e.stopPropagation()
-                setDimWidthDraft(String(config.tileWidth))
-                setDimHeightDraft(String(config.tileHeight))
-                setDimError(null)
+            value={config.tileWidth}
+            onCommit={(tileWidth) => {
+              if (tileWidth !== config.tileWidth) {
+                onUpdateConfig({ ...config, tileWidth })
               }
             }}
           />
           <span className="tileset-size-sep">×</span>
-          <input
-            className="numeric-input"
-            type="text"
-            inputMode="numeric"
-            autoComplete="off"
+          <NumericInput
+            min={1}
+            max={256}
+            defaultValue={16}
             aria-label={t('tileset.heightAria')}
-            title={dimError ?? undefined}
-            aria-invalid={dimError !== null || undefined}
-            value={dimHeightDraft}
-            onChange={(e) => {
-              setDimHeightDraft(e.target.value)
-              setDimError(null)
-            }}
-            onBlur={() => commitTileDimensions(dimWidthDraft, dimHeightDraft)}
-            onWheel={(e) => {
-              if (window.document.activeElement !== e.currentTarget || e.deltaY === 0) return
-              e.preventDefault()
-              e.stopPropagation()
-              const parsed = evaluateNumericDraft(dimHeightDraft, { min: 1, max: 256, integer: true })
-              const base = parsed.ok ? parsed.value : config.tileHeight
-              const next = computeSteppedNumericValue(base, e.deltaY < 0 ? 1 : -1, {
-                min: 1,
-                max: 256,
-                step: 1,
-                integer: true,
-                shiftKey: e.shiftKey,
-                altKey: e.altKey,
-              })
-              const nextStr = String(next)
-              setDimHeightDraft(nextStr)
-              commitTileDimensions(dimWidthDraft, nextStr)
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-                e.preventDefault()
-                e.stopPropagation()
-                const parsed = evaluateNumericDraft(dimHeightDraft, { min: 1, max: 256, integer: true })
-                const base = parsed.ok ? parsed.value : config.tileHeight
-                const next = computeSteppedNumericValue(base, e.key === 'ArrowUp' ? 1 : -1, {
-                  min: 1,
-                  max: 256,
-                  step: 1,
-                  integer: true,
-                  shiftKey: e.shiftKey,
-                  altKey: e.altKey,
-                })
-                const nextStr = String(next)
-                setDimHeightDraft(nextStr)
-                commitTileDimensions(dimWidthDraft, nextStr)
-                return
-              }
-              if (e.key === 'Enter') {
-                commitTileDimensions(dimWidthDraft, dimHeightDraft)
-                return
-              }
-              if (e.key === 'Escape' && (dimHeightDraft !== String(config.tileHeight) || dimError !== null)) {
-                e.preventDefault()
-                e.stopPropagation()
-                setDimWidthDraft(String(config.tileWidth))
-                setDimHeightDraft(String(config.tileHeight))
-                setDimError(null)
+            value={config.tileHeight}
+            onCommit={(tileHeight) => {
+              if (tileHeight !== config.tileHeight) {
+                onUpdateConfig({ ...config, tileHeight })
               }
             }}
           />
@@ -1350,7 +1219,6 @@ export function TilesetPanel({
               </button>
             ))}
           </div>
-          {dimError !== null ? <span className="panel-note">{dimError}</span> : null}
         </div>
         <label className="check-row">
           <input

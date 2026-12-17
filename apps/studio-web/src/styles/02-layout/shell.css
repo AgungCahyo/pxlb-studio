@@ -21,12 +21,15 @@
   min-height: 0;
   overflow: hidden;
   background: transparent;
-  --dock-base-height: 148px;
-  --layers-effective-height: min(var(--dock-height, 148px), calc(100vh - 120px));
+  --dock-base-height: 140px;
+  --layers-effective-height: min(var(--dock-height, 140px), calc(100vh - 120px));
   --dock-effective-height: max(var(--dock-base-height), var(--layers-effective-height));
   --layers-side-effective-width: min(var(--layers-side-width, 296px), calc(100vw - 140px));
   --layers-left-offset: 0px;
   --layers-right-offset: 0px;
+  --props-dock-effective-width: min(var(--props-dock-width, 268px), calc(100vw - 140px));
+  --props-left-offset: 0px;
+  --props-right-offset: 0px;
 }
 
 .workspace.layers-dock-left:not(.side-docks-collapsed):not(.side-docks-hidden),
@@ -45,6 +48,14 @@
 
 .workspace.layers-dock-right:not(.layers-collapsed):not(.timeline-hidden) {
   --layers-right-offset: calc(var(--layers-side-effective-width) + 6px);
+}
+
+.workspace.props-dock-left:not(.props-collapsed) {
+  --props-left-offset: calc(var(--props-dock-effective-width) + 6px);
+}
+
+.workspace.props-dock-right:not(.props-collapsed) {
+  --props-right-offset: calc(var(--props-dock-effective-width) + 6px);
 }
 
 .workspace.side-docks-collapsed:not(.timeline-hidden) {

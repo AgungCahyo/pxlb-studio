@@ -544,7 +544,7 @@ export function ColorPickerModal({
       <div className="picker-sliders">
         {mode === 'hsv' || mode === 'wheel' ? (
           <>
-            <label className="channel-row">
+            <label className="channel-row channel-row-editable">
               <span>H</span>
               <input
                 type="range"
@@ -557,11 +557,23 @@ export function ColorPickerModal({
                   emitColor(rgbToHex(next.r, next.g, next.b))
                 }}
               />
-              <span className="tabular">{hsv.h}°</span>
+              <NumericInput
+                commitOnValidChange
+                className="channel-number-input tabular"
+                aria-label="HSV Hue"
+                data-testid="picker-hsv-h-num"
+                min={0}
+                max={359}
+                value={hsv.h}
+                onCommit={(val) => {
+                  const next = hsvToRgb(val, hsv.s, hsv.v)
+                  emitColor(rgbToHex(next.r, next.g, next.b))
+                }}
+              />
             </label>
             {!compact ? (
               <>
-                <label className="channel-row">
+                <label className="channel-row channel-row-editable">
                   <span>S</span>
                   <input
                     type="range"
@@ -573,9 +585,21 @@ export function ColorPickerModal({
                       emitColor(rgbToHex(next.r, next.g, next.b))
                     }}
                   />
-                  <span className="tabular">{hsv.s}%</span>
+                  <NumericInput
+                    commitOnValidChange
+                    className="channel-number-input tabular"
+                    aria-label="HSV Saturation"
+                    data-testid="picker-hsv-s-num"
+                    min={0}
+                    max={100}
+                    value={hsv.s}
+                    onCommit={(val) => {
+                      const next = hsvToRgb(hsv.h, val, hsv.v)
+                      emitColor(rgbToHex(next.r, next.g, next.b))
+                    }}
+                  />
                 </label>
-                <label className="channel-row">
+                <label className="channel-row channel-row-editable">
                   <span>V</span>
                   <input
                     type="range"
@@ -587,7 +611,19 @@ export function ColorPickerModal({
                       emitColor(rgbToHex(next.r, next.g, next.b))
                     }}
                   />
-                  <span className="tabular">{hsv.v}%</span>
+                  <NumericInput
+                    commitOnValidChange
+                    className="channel-number-input tabular"
+                    aria-label="HSV Value"
+                    data-testid="picker-hsv-v-num"
+                    min={0}
+                    max={100}
+                    value={hsv.v}
+                    onCommit={(val) => {
+                      const next = hsvToRgb(hsv.h, hsv.s, val)
+                      emitColor(rgbToHex(next.r, next.g, next.b))
+                    }}
+                  />
                 </label>
               </>
             ) : null}
@@ -596,7 +632,7 @@ export function ColorPickerModal({
 
         {mode === 'hsl' ? (
           <>
-            <label className="channel-row">
+            <label className="channel-row channel-row-editable">
               <span>H</span>
               <input
                 type="range"
@@ -609,9 +645,21 @@ export function ColorPickerModal({
                   emitColor(rgbToHex(next.r, next.g, next.b))
                 }}
               />
-              <span className="tabular">{hsl.h}°</span>
+              <NumericInput
+                commitOnValidChange
+                className="channel-number-input tabular"
+                aria-label="HSL Hue"
+                data-testid="picker-hsl-h-num"
+                min={0}
+                max={359}
+                value={hsl.h}
+                onCommit={(val) => {
+                  const next = hslToRgb(val, hsl.s, hsl.l)
+                  emitColor(rgbToHex(next.r, next.g, next.b))
+                }}
+              />
             </label>
-            <label className="channel-row">
+            <label className="channel-row channel-row-editable">
               <span>S</span>
               <input
                 type="range"
@@ -623,9 +671,21 @@ export function ColorPickerModal({
                   emitColor(rgbToHex(next.r, next.g, next.b))
                 }}
               />
-              <span className="tabular">{hsl.s}%</span>
+              <NumericInput
+                commitOnValidChange
+                className="channel-number-input tabular"
+                aria-label="HSL Saturation"
+                data-testid="picker-hsl-s-num"
+                min={0}
+                max={100}
+                value={hsl.s}
+                onCommit={(val) => {
+                  const next = hslToRgb(hsl.h, val, hsl.l)
+                  emitColor(rgbToHex(next.r, next.g, next.b))
+                }}
+              />
             </label>
-            <label className="channel-row">
+            <label className="channel-row channel-row-editable">
               <span>L</span>
               <input
                 type="range"
@@ -637,7 +697,19 @@ export function ColorPickerModal({
                   emitColor(rgbToHex(next.r, next.g, next.b))
                 }}
               />
-              <span className="tabular">{hsl.l}%</span>
+              <NumericInput
+                commitOnValidChange
+                className="channel-number-input tabular"
+                aria-label="HSL Lightness"
+                data-testid="picker-hsl-l-num"
+                min={0}
+                max={100}
+                value={hsl.l}
+                onCommit={(val) => {
+                  const next = hslToRgb(hsl.h, hsl.s, val)
+                  emitColor(rgbToHex(next.r, next.g, next.b))
+                }}
+              />
             </label>
           </>
         ) : null}
@@ -705,7 +777,7 @@ export function ColorPickerModal({
         ) : null}
 
         {supportsAlpha && onAlphaChange !== undefined ? (
-          <label className="channel-row">
+          <label className="channel-row channel-row-editable">
             <span>A</span>
             <input
               type="range"
@@ -716,7 +788,16 @@ export function ColorPickerModal({
               aria-label={t('colorPicker.extra.alphaAria')}
               onChange={(e) => onAlphaChange(Number(e.target.value))}
             />
-            <span className="tabular">{activeAlpha}</span>
+            <NumericInput
+              commitOnValidChange
+              className="channel-number-input tabular"
+              aria-label={t('colorPicker.extra.alphaAria')}
+              data-testid="picker-alpha-num"
+              min={0}
+              max={255}
+              value={activeAlpha}
+              onCommit={(val) => onAlphaChange(val)}
+            />
           </label>
         ) : null}
       </div>

@@ -6,10 +6,12 @@ import {
   TOOL_CAPABILITIES,
   TOOL_OPTIONS_STORAGE_KEY,
   computeRotatedResizeCursor,
+  isToolOptionsModified,
   loadPersistedTextToolConfig,
   loadPersistedToolOptions,
   normalizePersistedTextToolConfig,
   normalizePersistedToolOptions,
+  resetToolOptionsToDefault,
   resolveViewportCursorState,
   savePersistedTextToolConfig,
   savePersistedToolOptions,
@@ -280,3 +282,40 @@ describe('persisted tool options', () => {
     })
   })
 })
+
+describe('per-tool reset and modification detection', () => {
+  it('detects modified state per tool without cross-contaminating other tools', () => {
+    expect(isToolOptionsModified('brush', DEFAULT_PERSISTED_TOOL_OPTIONS)).toBe(false)
+    expect(isToolOptionsModified('fill', DEFAULT_PERSISTED_TOOL_OPTIONS)).toBe(false)
+    expect(isToolOptionsModified('pan', DEFAULT_PERSISTED_TOOL_OPTIONS)).toBe(false)
+
+    const customizedBrush = {
+      ...DEFAULT_PERSISTED_TOOL_OPTIONS,
+      brushSize: 8,
+      stabilizer: 40,
+      bucketOptions: {
+        ...DEFAULT_PERSISTED_TOOL_OPTIONS.bucketOptions,
+        tolerance: 32,
+      },
+    }
+    expect(isToolOptionsModified('brush', customizedBrush)).toBe(true)
+    expect(isToolOptionsModified('fill', customizedBrush)).toBe(true)
+    expect(isToolOptionsModified('eyedropper', customizedBrush)).toBe(false)
+
+    // Resetting brush clears brush settings while preserving bucketOptions
+    const afterBrushReset = resetToolOptionsToDefault('brush', customizedBrush)
+    expect(isToolOptionsModified('brush', afterBrushReset)).toBe(false)
+    expect(afterBrushReset.brushSize).toBe(DEFAULT_PERSISTED_TOOL_OPTIONS.brushSize)
+    expect(afterBrushReset.stabilizer).toBe(DEFAULT_PERSISTED_TOOL_OPTIONS.stabilizer)
+    expect(afterBrushReset.bucketOptions.tolerance).toBe(32)
+    expect(isToolOptionsModified('fill', afterBrushReset)).toBe(true)
+
+    // Resetting fill clears bucketOptions back to default
+    const afterFillReset = resetToolOptionsToDefault('fill', afterBrushReset)
+    expect(isToolOptionsModified('fill', afterFillReset)).toBe(false)
+    expect(afterFillReset.bucketOptions.tolerance).toBe(
+      DEFAULT_PERSISTED_TOOL_OPTIONS.bucketOptions.tolerance,
+    )
+  })
+})
+

@@ -7,6 +7,7 @@ import {
 } from 'react'
 import { setColorDragData } from '../../colorDrag'
 import { Icon, type IconName } from '../../icons'
+import { NumericInput } from '../../input/NumericInput'
 import { useStudioText } from '../../localeContext'
 import type { Point } from '../../model'
 import { PalettePanel } from '../FloatingPanels'
@@ -171,7 +172,7 @@ export function MobileContextualDock({
             {activeTab === 'tools' ? (
               <div className="mobile-sheet-tools-wrap" data-testid="mobile-sheet-tools">
                 <div className="mobile-sheet-sliders">
-                  <label className="sheet-range-row">
+                  <div className="sheet-range-row slider-num-pair">
                     <span className="sheet-range-label">{t('rail.brushSize')}</span>
                     <input
                       type="range"
@@ -182,8 +183,17 @@ export function MobileContextualDock({
                       aria-label={t('rail.brushSize')}
                       onChange={(e) => onChangeBrushSize(Number(e.target.value))}
                     />
-                    <span className="sheet-range-value tabular">{brushSize}px</span>
-                  </label>
+                    <NumericInput
+                      min={1}
+                      max={32}
+                      unit="px"
+                      defaultValue={1}
+                      data-testid="mobile-sheet-brush-size-num"
+                      aria-label={t('rail.brushSize')}
+                      value={brushSize}
+                      onCommit={onChangeBrushSize}
+                    />
+                  </div>
                   <div className="mobile-quick-size-chips">
                     {presetSizes.map((sz) => (
                       <button
@@ -197,7 +207,7 @@ export function MobileContextualDock({
                     ))}
                   </div>
                   {showOpacity ? (
-                    <label className="sheet-range-row">
+                    <div className="sheet-range-row slider-num-pair">
                       <span className="sheet-range-label">{t('rail.brushOpacity')}</span>
                       <input
                         type="range"
@@ -208,8 +218,17 @@ export function MobileContextualDock({
                         aria-label={t('rail.brushOpacity')}
                         onChange={(e) => onChangeBrushOpacity(Number(e.target.value))}
                       />
-                      <span className="sheet-range-value tabular">{brushOpacity}%</span>
-                    </label>
+                      <NumericInput
+                        min={0}
+                        max={100}
+                        unit="%"
+                        defaultValue={100}
+                        data-testid="mobile-sheet-brush-opacity-num"
+                        aria-label={t('rail.brushOpacity')}
+                        value={brushOpacity}
+                        onCommit={onChangeBrushOpacity}
+                      />
+                    </div>
                   ) : null}
                 </div>
                 <ContextActionRail {...contextRailProps} layout="sheet" />

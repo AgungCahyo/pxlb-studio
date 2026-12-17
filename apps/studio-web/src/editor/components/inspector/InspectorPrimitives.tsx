@@ -1,4 +1,5 @@
 import { useId, type ReactNode } from 'react'
+import { NumericInput, NumericScrubLabel } from '../../input/NumericInput'
 
 export interface InspectorSectionProps {
   readonly title: string
@@ -87,10 +88,16 @@ export interface PropertySliderRowProps {
   readonly max: number
   readonly step?: number | undefined
   readonly value: number
+  readonly unit?: string | undefined
+  readonly defaultValue?: number | undefined
+  readonly integer?: boolean | undefined
+  readonly showNumericInput?: boolean | undefined
   readonly ariaLabel?: string | undefined
   readonly testId?: string | undefined
+  readonly numericTestId?: string | undefined
   readonly disabled?: boolean | undefined
   readonly onChange: (value: number) => void
+  readonly onCommitNumeric?: ((value: number) => void) | undefined
   readonly onPointerUp?: (() => void) | undefined
   readonly onKeyUp?: (() => void) | undefined
   readonly onBlur?: (() => void) | undefined
@@ -103,19 +110,79 @@ export function PropertySliderRow({
   max,
   step = 1,
   value,
+  unit,
+  defaultValue,
+  integer,
+  showNumericInput = true,
   ariaLabel,
   testId,
+  numericTestId,
   disabled = false,
   onChange,
+  onCommitNumeric,
   onPointerUp,
   onKeyUp,
   onBlur,
 }: PropertySliderRowProps) {
+  const isInt =
+    integer ?? (Number.isInteger(min) && Number.isInteger(max) && Number.isInteger(step))
+  const resolvedUnit =
+    unit ??
+    (valueText?.endsWith('%')
+      ? '%'
+      : valueText?.endsWith('°')
+        ? '°'
+        : valueText?.endsWith('px')
+          ? 'px'
+          : valueText?.endsWith('×')
+            ? '×'
+            : undefined)
+  const displayValue = isInt ? Math.round(value) : Number(value.toFixed(2))
+
+  const handleNumericCommit = (nextVal: number) => {
+    if (onCommitNumeric !== undefined) {
+      onCommitNumeric(nextVal)
+      return
+    }
+    onChange(nextVal)
+    onPointerUp?.()
+  }
+
   return (
-    <label className="property-slider-row">
+    <div className="property-slider-row">
       <div className="property-slider-head">
-        <span className="property-slider-label">{label}</span>
-        {valueText !== undefined ? (
+        <NumericScrubLabel
+          className="property-slider-label"
+          label={label}
+          value={displayValue}
+          min={min}
+          max={max}
+          integer={isInt}
+          step={step}
+          {...(defaultValue !== undefined ? { defaultValue } : {})}
+          disabled={disabled}
+          onChange={handleNumericCommit}
+        />
+        {showNumericInput ? (
+          <NumericInput
+            min={min}
+            max={max}
+            integer={isInt}
+            step={step}
+            value={displayValue}
+            disabled={disabled}
+            {...(resolvedUnit !== undefined ? { unit: resolvedUnit } : {})}
+            {...(defaultValue !== undefined ? { defaultValue } : {})}
+            aria-label={ariaLabel ?? label}
+            className="property-slider-numeric tabular"
+            {...(numericTestId !== undefined
+              ? { 'data-testid': numericTestId }
+              : testId !== undefined
+                ? { 'data-testid': `${testId}-num` }
+                : {})}
+            onCommit={handleNumericCommit}
+          />
+        ) : valueText !== undefined ? (
           <span className="property-slider-value tabular">{valueText}</span>
         ) : null}
       </div>
@@ -133,7 +200,7 @@ export function PropertySliderRow({
         onKeyUp={onKeyUp}
         onBlur={onBlur}
       />
-    </label>
+    </div>
   )
 }
 

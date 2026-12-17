@@ -59,12 +59,16 @@ describe('workspaceProfiles & adaptive panel management', () => {
       palette: true,
       timeline: true,
       reference: false,
+      properties: false,
     })
     expect(profile2d.collapsedPanels).toEqual({
       gesture: false,
       palette: false,
       timeline: false,
+      properties: false,
     })
+    expect(profile2d.propertiesDockSide).toBe('right')
+    expect(profile2d.propertiesDockWidth).toBe(268)
     expect(profile2d.previewOpen).toBeNull()
     expect(profile2d.contextOpen).toBe(true)
 
@@ -74,11 +78,13 @@ describe('workspaceProfiles & adaptive panel management', () => {
       palette: false,
       timeline: false,
       reference: false,
+      properties: false,
     })
     expect(profile3d.collapsedPanels).toEqual({
       gesture: false,
       palette: false,
       timeline: false,
+      properties: false,
     })
     expect(profile3d.previewOpen).toBe(false)
     expect(profile3d.contextOpen).toBe(true)
@@ -86,8 +92,10 @@ describe('workspaceProfiles & adaptive panel management', () => {
     // Hiding a panel preserves its collapsed state independently and vice versa
     const hiddenButExpanded = normalizeWorkspaceLayoutProfile(
       {
-        visiblePanels: { gesture: false, palette: true, timeline: false, reference: true },
-        collapsedPanels: { gesture: false, palette: true, timeline: false },
+        visiblePanels: { gesture: false, palette: true, timeline: false, reference: true, properties: true },
+        collapsedPanels: { gesture: false, palette: true, timeline: false, properties: true },
+        propertiesDockSide: 'floating',
+        propertiesDockWidth: 340,
       },
       '2d',
     )
@@ -96,12 +104,16 @@ describe('workspaceProfiles & adaptive panel management', () => {
       palette: true,
       timeline: false,
       reference: true,
+      properties: true,
     })
     expect(hiddenButExpanded.collapsedPanels).toEqual({
       gesture: false,
       palette: true,
       timeline: false,
+      properties: true,
     })
+    expect(hiddenButExpanded.propertiesDockSide).toBe('floating')
+    expect(hiddenButExpanded.propertiesDockWidth).toBe(340)
   })
 
   it('resolves visible dock panels, grid columns, resize handle sides, and mobile ordering when panels are hidden', () => {

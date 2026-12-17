@@ -18,9 +18,13 @@ export type ShortcutActionId =
   | 'tool-light-streak'
   | 'tool-light-trail'
   | 'tool-neon-pen'
+  | 'tool-swap-colors'
+  | 'tool-text'
   | 'edit-undo'
   | 'edit-redo'
   | 'edit-select-all'
+  | 'edit-deselect'
+  | 'edit-invert-selection'
   | 'edit-copy'
   | 'edit-cut'
   | 'edit-paste'
@@ -37,9 +41,22 @@ export type ShortcutActionId =
   | 'view-quick-menu'
   | 'view-no-ui'
   | 'view-fit'
+  | 'view-zoom-in'
+  | 'view-zoom-out'
+  | 'view-toggle-properties'
+  | 'view-help-shortcuts'
   | 'frame-prev'
   | 'frame-next'
   | 'playback-toggle'
+
+export type ShortcutProfileId = 'pxlb-default' | 'aseprite' | 'photoshop' | 'custom'
+export type HoldSpaceOverride = 'pan' | 'eyedropper' | 'zoom-drag' | 'none'
+export type HoldAltOverride = 'eyedropper' | 'erase' | 'swap-color' | 'none'
+export type MouseMiddleAction = 'pan' | 'eyedropper' | 'reset-zoom' | 'none'
+export type MouseRightAction = 'context-menu' | 'eyedropper' | 'erase' | 'swap-color'
+export type MouseWheelAction = 'zoom' | 'brush-size' | 'frame-scrub' | 'layer-cycle'
+export type StylusBarrelPrimaryAction = 'quick-menu' | 'eyedropper' | 'eraser' | 'pan' | 'undo' | 'none'
+export type StylusBarrelSecondaryAction = 'double-tap-pref' | 'eyedropper' | 'eraser' | 'pan' | 'undo' | 'none'
 
 export interface ShortcutDescriptor {
   readonly id: ShortcutActionId
@@ -112,12 +129,20 @@ export function getShortcutActionLabel(id: ShortcutActionId): string {
       return translateActive('shortcuts.action.tool-light-trail')
     case 'tool-neon-pen':
       return translateActive('shortcuts.action.tool-neon-pen')
+    case 'tool-swap-colors':
+      return translateActive('shortcuts.action.tool-swap-colors')
+    case 'tool-text':
+      return translateActive('shortcuts.action.tool-text')
     case 'edit-undo':
       return translateActive('shortcuts.action.edit-undo')
     case 'edit-redo':
       return translateActive('shortcuts.action.edit-redo')
     case 'edit-select-all':
       return translateActive('shortcuts.action.edit-select-all')
+    case 'edit-deselect':
+      return translateActive('shortcuts.action.edit-deselect')
+    case 'edit-invert-selection':
+      return translateActive('shortcuts.action.edit-invert-selection')
     case 'edit-copy':
       return translateActive('shortcuts.action.edit-copy')
     case 'edit-cut':
@@ -150,6 +175,14 @@ export function getShortcutActionLabel(id: ShortcutActionId): string {
       return translateActive('shortcuts.action.view-no-ui')
     case 'view-fit':
       return translateActive('shortcuts.action.view-fit')
+    case 'view-zoom-in':
+      return translateActive('shortcuts.action.view-zoom-in')
+    case 'view-zoom-out':
+      return translateActive('shortcuts.action.view-zoom-out')
+    case 'view-toggle-properties':
+      return translateActive('shortcuts.action.view-toggle-properties')
+    case 'view-help-shortcuts':
+      return translateActive('shortcuts.action.view-help-shortcuts')
     case 'frame-prev':
       return translateActive('shortcuts.action.frame-prev')
     case 'frame-next':
@@ -193,10 +226,14 @@ export const SHORTCUT_DESCRIPTORS: readonly ShortcutDescriptor[] = [
   { id: 'tool-light-streak', get label() { return getShortcutActionLabel('tool-light-streak') }, category: 'tools', defaultBinding: 'O' },
   { id: 'tool-light-trail', get label() { return getShortcutActionLabel('tool-light-trail') }, category: 'tools', defaultBinding: 'U' },
   { id: 'tool-neon-pen', get label() { return getShortcutActionLabel('tool-neon-pen') }, category: 'tools', defaultBinding: 'W' },
+  { id: 'tool-swap-colors', get label() { return getShortcutActionLabel('tool-swap-colors') }, category: 'tools', defaultBinding: 'X' },
+  { id: 'tool-text', get label() { return getShortcutActionLabel('tool-text') }, category: 'tools', defaultBinding: 'T' },
 
   { id: 'edit-undo', get label() { return getShortcutActionLabel('edit-undo') }, category: 'edit', defaultBinding: 'Mod+Z' },
   { id: 'edit-redo', get label() { return getShortcutActionLabel('edit-redo') }, category: 'edit', defaultBinding: 'Mod+Y' },
   { id: 'edit-select-all', get label() { return getShortcutActionLabel('edit-select-all') }, category: 'edit', defaultBinding: 'Mod+A' },
+  { id: 'edit-deselect', get label() { return getShortcutActionLabel('edit-deselect') }, category: 'edit', defaultBinding: 'Mod+D' },
+  { id: 'edit-invert-selection', get label() { return getShortcutActionLabel('edit-invert-selection') }, category: 'edit', defaultBinding: 'Shift+I' },
   { id: 'edit-copy', get label() { return getShortcutActionLabel('edit-copy') }, category: 'edit', defaultBinding: 'Mod+C' },
   { id: 'edit-cut', get label() { return getShortcutActionLabel('edit-cut') }, category: 'edit', defaultBinding: 'Mod+X' },
   { id: 'edit-paste', get label() { return getShortcutActionLabel('edit-paste') }, category: 'edit', defaultBinding: 'Mod+V' },
@@ -215,6 +252,10 @@ export const SHORTCUT_DESCRIPTORS: readonly ShortcutDescriptor[] = [
   { id: 'view-quick-menu', get label() { return getShortcutActionLabel('view-quick-menu') }, category: 'view', defaultBinding: 'Q' },
   { id: 'view-no-ui', get label() { return getShortcutActionLabel('view-no-ui') }, category: 'view', defaultBinding: 'Tab' },
   { id: 'view-fit', get label() { return getShortcutActionLabel('view-fit') }, category: 'view', defaultBinding: 'Mod+0' },
+  { id: 'view-zoom-in', get label() { return getShortcutActionLabel('view-zoom-in') }, category: 'view', defaultBinding: 'Mod+Plus' },
+  { id: 'view-zoom-out', get label() { return getShortcutActionLabel('view-zoom-out') }, category: 'view', defaultBinding: 'Mod+-' },
+  { id: 'view-toggle-properties', get label() { return getShortcutActionLabel('view-toggle-properties') }, category: 'view', defaultBinding: 'F4' },
+  { id: 'view-help-shortcuts', get label() { return getShortcutActionLabel('view-help-shortcuts') }, category: 'view', defaultBinding: '?' },
 
   { id: 'frame-prev', get label() { return getShortcutActionLabel('frame-prev') }, category: 'timeline', defaultBinding: ',' },
   { id: 'frame-next', get label() { return getShortcutActionLabel('frame-next') }, category: 'timeline', defaultBinding: '.' },
@@ -581,28 +622,30 @@ export interface StructuralShortcutConflict {
 
 export function findStructuralShortcutConflict(
   rawBinding: string,
+  actionId?: ShortcutActionId,
 ): StructuralShortcutConflict | null {
   const normalized = normalizeShortcutBinding(rawBinding)
   if (normalized === '') return null
   const matchId = (() => {
     switch (normalized) {
       case 'X':
-        return 'struct-swap-colors'
+        return actionId === 'tool-swap-colors' ? null : 'struct-swap-colors'
       case 'T':
-        return 'struct-text-tool'
+        return actionId === 'tool-text' ? null : 'struct-text-tool'
       case 'V':
-        return 'struct-move-alt'
+        return actionId === 'tool-move' ? null : 'struct-move-alt'
       case 'Mod+D':
-        return 'struct-deselect'
+        return actionId === 'edit-deselect' ? null : 'struct-deselect'
       case 'Shift+I':
-        return 'struct-invert-sel'
+        return actionId === 'edit-invert-selection' ? null : 'struct-invert-sel'
       case 'Mod+Plus':
+        return actionId === 'view-zoom-in' ? null : 'struct-zoom-inout'
       case 'Mod+-':
-        return 'struct-zoom-inout'
+        return actionId === 'view-zoom-out' ? null : 'struct-zoom-inout'
       case 'Mod+Shift+Z':
-        return 'struct-redo-alt'
+        return actionId === 'edit-redo' ? null : 'struct-redo-alt'
       case '?':
-        return 'struct-ref-help'
+        return actionId === 'view-help-shortcuts' ? null : 'struct-ref-help'
       default:
         return null
     }
@@ -612,5 +655,93 @@ export function findStructuralShortcutConflict(
   return {
     combo: formatShortcutForDisplay(normalized),
     label: descriptor?.label ?? matchId,
+  }
+}
+
+export const SHORTCUT_PROFILES: Record<
+  Exclude<ShortcutProfileId, 'custom'>,
+  Partial<Record<ShortcutActionId, string>>
+> = {
+  'pxlb-default': {},
+  aseprite: {
+    'tool-move': 'V',
+    'tool-selection': 'M',
+    'tool-rect': 'U',
+    'tool-light-trail': 'K',
+  },
+  photoshop: {
+    'tool-move': 'V',
+    'tool-selection': 'M',
+    'tool-rect': 'U',
+    'tool-light-trail': 'K',
+    'edit-redo': 'Mod+Shift+Z',
+  },
+}
+
+export function getShortcutProfileOverrides(
+  profileId: Exclude<ShortcutProfileId, 'custom'>,
+): Partial<Record<ShortcutActionId, string>> {
+  return normalizeKeyboardShortcutsPref(SHORTCUT_PROFILES[profileId])
+}
+
+export function detectShortcutProfile(
+  overrides?: Partial<Record<string, unknown>> | null,
+): ShortcutProfileId {
+  const normalizedCurrent = normalizeKeyboardShortcutsPref(overrides)
+  const keysA = Object.keys(normalizedCurrent) as ShortcutActionId[]
+  for (const profileId of ['pxlb-default', 'aseprite', 'photoshop'] as const) {
+    const profileMap = getShortcutProfileOverrides(profileId)
+    const keysB = Object.keys(profileMap) as ShortcutActionId[]
+    if (
+      keysA.length === keysB.length &&
+      keysA.every((k) => normalizedCurrent[k] === profileMap[k])
+    ) {
+      return profileId
+    }
+  }
+  return 'custom'
+}
+
+export function swapShortcutBindings(
+  map: KeyboardShortcutMap,
+  actionA: ShortcutActionId,
+  actionB: ShortcutActionId,
+): KeyboardShortcutMap {
+  if (actionA === actionB) return map
+  return {
+    ...map,
+    [actionA]: map[actionB],
+    [actionB]: map[actionA],
+  }
+}
+
+export function exportShortcutsJson(
+  overrides: Partial<Record<ShortcutActionId, string>>,
+): string {
+  return JSON.stringify(
+    {
+      format: 'pxlb-shortcuts',
+      version: 1,
+      shortcuts: normalizeKeyboardShortcutsPref(overrides),
+    },
+    null,
+    2,
+  )
+}
+
+export function importShortcutsJson(
+  rawJson: string,
+): Partial<Record<ShortcutActionId, string>> | null {
+  try {
+    const parsed = JSON.parse(rawJson) as unknown
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null
+    const rawMap =
+      typeof (parsed as { shortcuts?: unknown }).shortcuts === 'object' &&
+      (parsed as { shortcuts?: unknown }).shortcuts !== null
+        ? (parsed as { shortcuts: unknown }).shortcuts
+        : parsed
+    return normalizeKeyboardShortcutsPref(rawMap)
+  } catch {
+    return null
   }
 }

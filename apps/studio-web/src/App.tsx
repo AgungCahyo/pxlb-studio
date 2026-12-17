@@ -53,7 +53,15 @@ import {
   type ShadingMode,
   type ToolId,
 } from './editor/model'
-import { resolveViewportCursorState } from './editor/tools/toolSystem'
+import { resolveViewportCursorState, isToolOptionsModified, resetToolOptionsToDefault } from './editor/tools/toolSystem'
+import { resolveToolPresetTarget, type ToolPreset } from './editor/tools/toolPresets'
+import { PropertiesPanel } from './editor/components/inspector/PropertiesPanel'
+import {
+  applySavedWorkspaceLayoutToProfile,
+  saveCustomWorkspaceLayout,
+  type FloatingPanelBounds,
+  type SavedWorkspaceLayout,
+} from './editor/config/workspaceLayouts'
 import { StudioContextMenu } from './editor/contextMenu/StudioContextMenu'
 import { buildClassicCanvasContextMenu } from './editor/contextMenu/contextMenuProviders'
 import {
@@ -276,15 +284,21 @@ export default function App() {
       setMobileActiveTab(nextTab)
       if (nextTab !== null) {
         ws.setSelectionPanelOpen(false)
+        ws.setPropertiesOpen(false)
       }
     },
-    [ws.setSelectionPanelOpen],
+    [ws.setPropertiesOpen, ws.setSelectionPanelOpen],
   )
   useEffect(() => {
     if (workspaceMode.isMobileWorkspace && ws.tool === 'selection' && ws.selectionPanelOpen) {
       setMobileActiveTab(null)
     }
   }, [workspaceMode.isMobileWorkspace, ws.tool, ws.selectionPanelOpen])
+  useEffect(() => {
+    if (workspaceMode.isMobileWorkspace && ws.propertiesOpen) {
+      setMobileActiveTab(null)
+    }
+  }, [workspaceMode.isMobileWorkspace, ws.propertiesOpen])
 
   const [locationKey, setLocationKey] = useState(() =>
     typeof window === 'undefined' ? '/' : `${window.location.pathname}${window.location.search}`,
@@ -1045,6 +1059,9 @@ export default function App() {
     setCanvasRotation: ws.setCanvasRotation,
     notify: ws.notify,
     editorActive: route === 'editor',
+    getWheelAction: () => ws.prefsRef.current.mouseWheelAction ?? 'zoom',
+    onWheelBrushSize: (delta) =>
+      ws.setBrushSize((s) => Math.max(1, Math.min(64, s + delta))),
   })
 
   const applyAnchoredZoomPreset = useCallback((nextZoom: number) => {
@@ -1841,6 +1858,197 @@ export default function App() {
     [historyRef, commitDocument, ws.prefsRef, ws.notify, uiLocale],
   )
 
+  const handleSwapColors = useCallback(() => {
+    ws.selectColor(ws.previousColor)
+    ws.notify(translate(uiLocale, 'msg.swappedColors'))
+  }, [ws.selectColor, ws.previousColor, ws.notify, uiLocale])
+
+  const currentToolOptionsSlice = useMemo(
+    () => ({
+      brushSize: ws.brushSize,
+      brushOpacity: ws.brushOpacity,
+      brushMode: ws.brushMode,
+      ditherPattern: ws.ditherPattern,
+      shadingMode: ws.shadingMode,
+      shapeMode: ws.shapeMode,
+      selectionType: ws.selectionType,
+      bucketOptions: ws.bucketOptions,
+      wandOptions: ws.wandOptions,
+      colorRangeOptions: ws.colorRangeOptions,
+      eyedropperSamplingMode: ws.eyedropperSamplingMode,
+      watercolorMode: ws.watercolorMode,
+      sprayMode: ws.sprayMode,
+      sprayIntensity: ws.sprayIntensity,
+      liquifyMode: ws.liquifyMode,
+      stabilizer: ws.stabilizer,
+      strokeAutoAa: ws.strokeAutoAa,
+      perfectAngle: ws.perfectAngle,
+      lineCurveMode: ws.lineCurveMode,
+      polygonSides: ws.polygonSides,
+      polygonCornerRadius: ws.polygonCornerRadius,
+      shapePerfectRatio: ws.shapePerfectRatio,
+      shapeCenterOrigin: ws.shapeCenterOrigin,
+      lightingToolOptions: ws.lightingToolOptions,
+    }),
+    [
+      ws.brushSize,
+      ws.brushOpacity,
+      ws.brushMode,
+      ws.ditherPattern,
+      ws.shadingMode,
+      ws.shapeMode,
+      ws.selectionType,
+      ws.bucketOptions,
+      ws.wandOptions,
+      ws.colorRangeOptions,
+      ws.eyedropperSamplingMode,
+      ws.watercolorMode,
+      ws.sprayMode,
+      ws.sprayIntensity,
+      ws.liquifyMode,
+      ws.stabilizer,
+      ws.strokeAutoAa,
+      ws.perfectAngle,
+      ws.lineCurveMode,
+      ws.polygonSides,
+      ws.polygonCornerRadius,
+      ws.shapePerfectRatio,
+      ws.shapeCenterOrigin,
+      ws.lightingToolOptions,
+    ],
+  )
+
+  const isActiveToolModified = useMemo(
+    () => isToolOptionsModified(ws.tool, currentToolOptionsSlice),
+    [ws.tool, currentToolOptionsSlice],
+  )
+
+  const handleResetActiveTool = useCallback(() => {
+    const next = resetToolOptionsToDefault(ws.tool, currentToolOptionsSlice)
+    ws.setBrushSize(next.brushSize)
+    ws.setBrushOpacity(next.brushOpacity)
+    ws.setBrushMode(next.brushMode)
+    ws.setDitherPattern(next.ditherPattern)
+    ws.setShadingMode(next.shadingMode)
+    ws.setShapeMode(next.shapeMode)
+    ws.setSelectionType(next.selectionType)
+    ws.setBucketOptions(next.bucketOptions)
+    ws.setWandOptions(next.wandOptions)
+    ws.setColorRangeOptions(next.colorRangeOptions)
+    ws.setEyedropperSamplingMode(next.eyedropperSamplingMode)
+    ws.setWatercolorMode(next.watercolorMode)
+    ws.setSprayMode(next.sprayMode)
+    ws.setSprayIntensity(next.sprayIntensity)
+    ws.setLiquifyMode(next.liquifyMode)
+    ws.setStabilizer(next.stabilizer)
+    ws.setStrokeAutoAa(next.strokeAutoAa)
+    ws.setPerfectAngle(next.perfectAngle)
+    ws.setLineCurveMode(next.lineCurveMode)
+    ws.setPolygonSides(next.polygonSides)
+    ws.setPolygonCornerRadius(next.polygonCornerRadius)
+    ws.setShapePerfectRatio(next.shapePerfectRatio)
+    ws.setShapeCenterOrigin(next.shapeCenterOrigin)
+    ws.setLightingToolOptions(next.lightingToolOptions)
+    ws.notify(translate(uiLocale, 'pro.rail.resetTool'))
+  }, [ws, currentToolOptionsSlice, uiLocale])
+
+  const handleApplyToolPreset = useCallback(
+    (p: ToolPreset) => {
+      const targetTool = resolveToolPresetTarget(p)
+      if (p.tool) {
+        ws.selectTool(targetTool)
+      }
+      ws.setBrushSize(p.brushSize)
+      ws.setBrushOpacity(Math.max(0, Math.min(100, Math.round(p.opacity))))
+      ws.setBrushMode(p.brushMode)
+      if (p.brushMode === 'spray-opacity') {
+        ws.setSprayMode('opacity')
+      } else if (p.brushMode === 'spray') {
+        ws.setSprayMode(p.sprayMode ?? 'size')
+      } else if (p.sprayMode !== undefined) {
+        ws.setSprayMode(p.sprayMode)
+      }
+      if (p.sprayIntensity !== undefined) ws.setSprayIntensity(p.sprayIntensity)
+      if (p.ditherPattern !== undefined) ws.setDitherPattern(p.ditherPattern)
+      if (p.shadingMode !== undefined) ws.setShadingMode(p.shadingMode)
+      if (p.watercolorMode !== undefined) ws.setWatercolorMode(p.watercolorMode)
+      if (p.strokeAutoAa !== undefined) ws.setStrokeAutoAa(p.strokeAutoAa)
+      if (p.polygonSides !== undefined) ws.setPolygonSides(p.polygonSides)
+      if (p.polygonCornerRadius !== undefined) ws.setPolygonCornerRadius(p.polygonCornerRadius)
+      if (p.shapePerfectRatio !== undefined) ws.setShapePerfectRatio(p.shapePerfectRatio)
+      if (p.shapeCenterOrigin !== undefined) ws.setShapeCenterOrigin(p.shapeCenterOrigin)
+      if (p.perfectAngle !== undefined) ws.setPerfectAngle(p.perfectAngle)
+      if (p.lineCurveMode !== undefined) ws.setLineCurveMode(p.lineCurveMode)
+      if (p.liquifyMode !== undefined) ws.setLiquifyMode(p.liquifyMode)
+      if (p.selectionType !== undefined) ws.setSelectionType(p.selectionType)
+      if (p.eyedropperSamplingMode !== undefined) {
+        ws.setEyedropperSamplingMode(p.eyedropperSamplingMode)
+      }
+      if (p.bucketOptions !== undefined) ws.setBucketOptions(p.bucketOptions)
+      if (p.wandOptions !== undefined) ws.setWandOptions(p.wandOptions)
+      if (p.colorRangeOptions !== undefined) ws.setColorRangeOptions(p.colorRangeOptions)
+      if (p.lightingToolOptions !== undefined) ws.setLightingToolOptions(p.lightingToolOptions)
+      if (p.rotAngleDeg !== undefined) ws.setRotAngleDeg(p.rotAngleDeg)
+      ws.setActiveCustomBrushId(p.customBrushId ?? null)
+      ws.setActiveCustomObjectId(null)
+      ws.setPrefs((curr) => ({ ...curr, pixelPerfect: p.pixelPerfect }))
+      ws.setStabilizer(p.stabilizer)
+      ws.setShapeMode(p.shapeMode)
+      ws.notify(translate(uiLocale, 'msg.loadedPreset', { name: p.name }))
+    },
+    [ws, uiLocale],
+  )
+
+  const handleApplyWorkspaceLayout = useCallback(
+    (layout: SavedWorkspaceLayout) => {
+      const applied = applySavedWorkspaceLayoutToProfile(
+        layout,
+        ws.activeProfile,
+        ws.activeProfileId,
+      )
+      ws.setPrefs((curr) =>
+        patchWorkspaceProfileInPrefs(
+          { ...curr, activeWorkspaceLayoutId: layout.id },
+          ws.activeProfileId,
+          applied,
+        ),
+      )
+      ws.notify(translate(uiLocale, 'pro.workspace.appliedLayout', { name: layout.name }))
+    },
+    [ws, uiLocale],
+  )
+
+  const handleSaveCurrentWorkspaceLayout = useCallback(() => {
+    const customLayouts = ws.prefs.savedWorkspaceLayouts ?? []
+    const count = customLayouts.length + 1
+    const res = saveCustomWorkspaceLayout(
+      customLayouts,
+      `${translate(uiLocale, 'pro.workspace.quickLayout')} ${count}`,
+      ws.activeProfile,
+    )
+    ws.setPrefs((curr) => ({
+      ...curr,
+      savedWorkspaceLayouts: res.nextLayouts,
+      activeWorkspaceLayoutId: res.created.id,
+    }))
+    ws.notify(translate(uiLocale, 'pro.workspace.appliedLayout', { name: res.created.name }))
+  }, [ws, uiLocale])
+
+  const updateFloatingBounds = useCallback(
+    (panelKey: 'preview' | 'properties', bounds: FloatingPanelBounds | null) => {
+      ws.setPrefs((curr) => {
+        const next = { ...(curr.floatingPanelBounds ?? {}) }
+        if (bounds === null) {
+          delete next[panelKey]
+        } else {
+          next[panelKey] = bounds
+        }
+        return { ...curr, floatingPanelBounds: next }
+      })
+    },
+    [ws.setPrefs],
+  )
+
   const anyModalOpen =
     route !== 'editor' ||
     ws.settingsOpen ||
@@ -1938,11 +2146,11 @@ export default function App() {
     setBrushSize: ws.setBrushSize,
     onSpaceHeldChange: ws.setSpaceHeld,
     onAltHeldChange: ws.setAltHeld,
-    onSwapColors: () => {
-      ws.selectColor(ws.previousColor)
-      ws.notify(translate(uiLocale, 'msg.swappedColors'))
-    },
+    holdSpaceOverride: ws.prefs.holdSpaceOverride,
+    holdAltOverride: ws.prefs.holdAltOverride,
+    onSwapColors: handleSwapColors,
     onOpenTextTool: () => ws.openAdditionalTool('text'),
+    onTogglePropertiesPanel: () => ws.setPropertiesOpen((v) => !v),
     onZoomIn: () => {
       const next = clampZoom(ws.zoomRef.current * 1.25)
       applyAnchoredZoomPreset(next)
@@ -2054,6 +2262,7 @@ export default function App() {
     notify: ws.notify,
     selectColor: ws.selectColor,
     selectTool: ws.selectTool,
+    onSwapColors: handleSwapColors,
     handleUndo,
     handleRedo,
     stepEditorFrame,
@@ -3317,6 +3526,27 @@ export default function App() {
         setMobileActiveTab(null)
       }
     },
+    brushSize: ws.brushSize,
+    onSetBrushSize: ws.setBrushSize,
+    brushOpacity: ws.brushOpacity,
+    onSetBrushOpacity: ws.setBrushOpacity,
+    wandOptions: ws.wandOptions,
+    onUpdateWandOptions: ws.setWandOptions,
+    colorRangeOptions: ws.colorRangeOptions,
+    onUpdateColorRangeOptions: ws.setColorRangeOptions,
+    selectionType: ws.selectionType,
+    toolPresets: ws.toolPresets,
+    onApplyToolPreset: handleApplyToolPreset,
+    onOpenPresetsDialog: () => ws.setPresetsDialogOpen(true),
+    onResetActiveTool: handleResetActiveTool,
+    isToolModified: isActiveToolModified,
+    propertiesOpen: ws.propertiesOpen,
+    onTogglePropertiesPanel: () => {
+      if (workspaceMode.isMobileWorkspace && !ws.propertiesOpen) {
+        setMobileActiveTab(null)
+      }
+      ws.setPropertiesOpen((v) => !v)
+    },
   }
 
   const sharedPaletteProps = {
@@ -3626,11 +3856,12 @@ export default function App() {
         </div>
       ) : null}
       <div
-        className={`workspace ${isMobileWorkspace ? 'workspace-mobile' : 'workspace-desktop'} ${isLandscapeMobile ? 'workspace-mobile-landscape' : ''} view-${ws.activeView} ${isMobileWorkspace && isVolumetric ? `px3d-mobile-submode-${mobilePx3dSubmode}` : ''} layers-dock-${effectiveWorkspaceSideDockClass} dock-align-${bottomDockAlignment} timeline-row-${timelineRowPlacement} ${ws.activeProfile.layerOnlyPanel ? 'layer-only-mode' : ''} ${timelineExpandedWidth && hasBottomTimeline ? 'timeline-expanded-width' : ''} ${ws.contextOpen ? '' : 'no-context'} ${ws.dockHeightCustomized ? 'dock-resized' : ''} ${ws.gestureHeight !== null ? 'gesture-height-custom' : ''} ${ws.paletteHeight !== null ? 'palette-height-custom' : ''} ${!ws.visiblePanels.timeline ? 'timeline-hidden' : ''} ${!sideDocksVisible ? 'side-docks-hidden' : ''} ${!hasBottomDock ? 'no-bottom-dock' : ''} ${visibleNonTimelineCount === 1 ? 'bottom-dock-single-side' : ''} ${hasBottomTimeline && !sideDocksVisible ? 'bottom-dock-only-timeline' : ''} ${!hasBottomTimeline && sideDocksVisible ? 'bottom-dock-only-sides' : ''} ${!ws.layersOpen || !ws.visiblePanels.timeline ? 'layers-collapsed' : ''} ${sideDocksAllCollapsed ? 'side-docks-collapsed' : ''}`}
+        className={`workspace ${isMobileWorkspace ? 'workspace-mobile' : 'workspace-desktop'} ${isLandscapeMobile ? 'workspace-mobile-landscape' : ''} view-${ws.activeView} ${isMobileWorkspace && isVolumetric ? `px3d-mobile-submode-${mobilePx3dSubmode}` : ''} layers-dock-${effectiveWorkspaceSideDockClass} dock-align-${bottomDockAlignment} timeline-row-${timelineRowPlacement} ${ws.activeProfile.layerOnlyPanel ? 'layer-only-mode' : ''} ${timelineExpandedWidth && hasBottomTimeline ? 'timeline-expanded-width' : ''} ${ws.contextOpen ? '' : 'no-context'} ${ws.dockHeightCustomized ? 'dock-resized' : ''} ${ws.gestureHeight !== null ? 'gesture-height-custom' : ''} ${ws.paletteHeight !== null ? 'palette-height-custom' : ''} ${!ws.visiblePanels.timeline ? 'timeline-hidden' : ''} ${!sideDocksVisible ? 'side-docks-hidden' : ''} ${!hasBottomDock ? 'no-bottom-dock' : ''} ${visibleNonTimelineCount === 1 ? 'bottom-dock-single-side' : ''} ${hasBottomTimeline && !sideDocksVisible ? 'bottom-dock-only-timeline' : ''} ${!hasBottomTimeline && sideDocksVisible ? 'bottom-dock-only-sides' : ''} ${!ws.layersOpen || !ws.visiblePanels.timeline ? 'layers-collapsed' : ''} ${sideDocksAllCollapsed ? 'side-docks-collapsed' : ''} ${ws.propertiesOpen && !isMobileWorkspace && !isTilesetOrTilemapView ? `props-dock-${ws.propertiesDockSide} ${ws.propertiesCollapsed ? 'props-collapsed' : ''}` : ''}`}
         style={
           {
             '--dock-height': `${ws.dockHeight}px`,
             '--layers-side-width': `${ws.sideDockWidth}px`,
+            '--props-dock-width': `${ws.propertiesDockWidth}px`,
             '--mobile-top-inset': `${mobileInsets.top}px`,
             '--mobile-bottom-inset': `${mobileInsets.bottom}px`,
             ...(ws.gestureHeight !== null
@@ -3766,12 +3997,18 @@ export default function App() {
               layerDockPosition={effectiveLayerDockPosition}
               visiblePanels={ws.visiblePanels}
               collapsedPanels={ws.collapsedPanels}
+              propertiesDockSide={ws.propertiesDockSide}
               previewOpen={ws.previewOpen}
               symmetryOpen={ws.symmetryOpen}
               contextOpen={ws.contextOpen}
+              savedLayouts={ws.prefs.savedWorkspaceLayouts}
+              activeLayoutId={ws.prefs.activeWorkspaceLayoutId}
               onTogglePanelVisible={(panelId) => ws.setPanelVisible(panelId, (v) => !v)}
               onTogglePanelCollapsed={(panelId) => ws.setPanelCollapsed(panelId, (c) => !c)}
               onMovePanel={ws.moveBottomDockPanel}
+              onChangePropertiesDockSide={ws.setPropertiesDockSide}
+              onApplyLayout={handleApplyWorkspaceLayout}
+              onSaveCurrentLayout={handleSaveCurrentWorkspaceLayout}
               onTogglePreview={() => ws.setPreviewOpen((open) => !open)}
               onToggleSymmetry={() => ws.setSymmetryOpen((open) => !open)}
               onToggleContextRail={() => ws.setContextOpen((open) => !open)}
@@ -4087,9 +4324,43 @@ export default function App() {
             ) {
               return
             }
+            const docPt = documentPoint(event)
+            if (!event.shiftKey) {
+              const rightAction = ws.prefsRef.current.mouseRightAction ?? 'context-menu'
+              if (rightAction === 'eyedropper') {
+                event.preventDefault()
+                event.stopPropagation()
+                if (pixelInsideDocument(surfaceDocument, docPt)) {
+                  const sampled = sampleComposite(
+                    surfaceDocument,
+                    Math.floor(docPt.x),
+                    Math.floor(docPt.y),
+                  )
+                  if (sampled !== null && sampled.a > 0) {
+                    const hex = colorToHex(sampled)
+                    ws.selectColor(hex)
+                    if (surfaceDocument.colorMode === 'rgba8') {
+                      ws.setActiveAlpha(sampled.a)
+                    }
+                    ws.setStatus(translate(uiLocale, 'msg.sampledFromComposite', { hex }))
+                  }
+                }
+                return
+              }
+              if (rightAction === 'swap-color') {
+                event.preventDefault()
+                event.stopPropagation()
+                handleSwapColors()
+                return
+              }
+              if (rightAction === 'erase') {
+                event.preventDefault()
+                event.stopPropagation()
+                return
+              }
+            }
             event.preventDefault()
             event.stopPropagation()
-            const docPt = documentPoint(event)
             openCanvasContextMenu(
               { clientX: event.clientX, clientY: event.clientY },
               docPt,
@@ -4381,6 +4652,8 @@ export default function App() {
             viewportHeight={viewportSize.height}
             isPlaying={previewPlaying}
             resetTick={ws.resetTick}
+            persistedBounds={ws.prefs.floatingPanelBounds?.preview}
+            onChangeBounds={(bounds) => updateFloatingBounds('preview', bounds)}
             onClose={() =>
               isMobileWorkspace ? setMobilePreviewOpen(false) : ws.setPreviewOpen(false)
             }
@@ -4410,6 +4683,213 @@ export default function App() {
 
         {!isMobileWorkspace && !isTilesetOrTilemapView && ws.contextOpen ? (
           <ContextActionRail {...sharedContextRailProps} />
+        ) : null}
+
+        {ws.propertiesOpen && !isTilesetOrTilemapView ? (
+          <PropertiesPanel
+            open={ws.propertiesOpen}
+            collapsed={ws.propertiesCollapsed}
+            dockSide={ws.propertiesDockSide}
+            dockWidth={ws.propertiesDockWidth}
+            isMobile={isMobileWorkspace}
+            persistedBounds={ws.prefs.floatingPanelBounds?.properties}
+            onChangeBounds={(bounds) => updateFloatingBounds('properties', bounds)}
+            onClose={() => ws.setPropertiesOpen(false)}
+            onToggleCollapsed={() => ws.setPropertiesCollapsed((c) => !c)}
+            onChangeDockSide={ws.setPropertiesDockSide}
+            onResizeWidth={ws.setPropertiesDockWidth}
+            onCommitWidth={(nextWidth) =>
+              ws.commitActiveProfileResize({ propertiesDockWidth: nextWidth })
+            }
+            tool={ws.tool}
+            brushSize={ws.brushSize}
+            brushOpacity={ws.brushOpacity}
+            brushMode={ws.brushMode}
+            ditherPattern={ws.ditherPattern}
+            shadingMode={ws.shadingMode}
+            watercolorMode={ws.watercolorMode}
+            sprayMode={ws.sprayMode}
+            sprayIntensity={ws.sprayIntensity}
+            stabilizer={ws.stabilizer}
+            strokeAutoAa={ws.strokeAutoAa}
+            shapeMode={ws.shapeMode}
+            polygonSides={ws.polygonSides}
+            polygonCornerRadius={ws.polygonCornerRadius}
+            shapePerfectRatio={ws.shapePerfectRatio}
+            shapeCenterOrigin={ws.shapeCenterOrigin}
+            perfectAngle={ws.perfectAngle}
+            lineCurveMode={ws.lineCurveMode}
+            liquifyMode={ws.liquifyMode}
+            eyedropperSamplingMode={ws.eyedropperSamplingMode}
+            bucketOptions={ws.bucketOptions}
+            selectionType={ws.selectionType}
+            selectionMode={ws.selectionMode}
+            wandOptions={ws.wandOptions}
+            colorRangeOptions={ws.colorRangeOptions}
+            lightingToolOptions={ws.lightingToolOptions}
+            activeCustomBrushName={
+              ws.customBrushes.find((b) => b.id === ws.activeCustomBrushId)?.name ?? null
+            }
+            activeCustomObjectName={
+              ws.customObjects.find((o) => o.id === ws.activeCustomObjectId)?.name ?? null
+            }
+            toolPresets={ws.toolPresets}
+            documentId={documentModel.id}
+            isToolModified={isActiveToolModified}
+            activeColor={ws.activeColor}
+            recentColors={ws.recentColors}
+            onChangeBrushSize={ws.setBrushSize}
+            onChangeBrushOpacity={ws.setBrushOpacity}
+            onChangeBrushMode={sharedContextRailProps.onSelectBrushMode}
+            onChangeDitherPattern={ws.setDitherPattern}
+            onChangeShadingMode={ws.setShadingMode}
+            onToggleWatercolor={sharedContextRailProps.onToggleWatercolorMode}
+            onChangeSprayMode={ws.setSprayMode}
+            onChangeSprayIntensity={ws.setSprayIntensity}
+            onChangeStabilizer={ws.setStabilizer}
+            onToggleStrokeAutoAa={sharedContextRailProps.onToggleStrokeAutoAa}
+            onChangeShapeMode={ws.setShapeMode}
+            onChangePolygonSides={ws.setPolygonSides}
+            onChangePolygonCornerRadius={ws.setPolygonCornerRadius}
+            onToggleShapePerfectRatio={sharedContextRailProps.onToggleShapePerfectRatio}
+            onToggleShapeCenterOrigin={sharedContextRailProps.onToggleShapeCenterOrigin}
+            onTogglePerfectAngle={sharedContextRailProps.onTogglePerfectAngle}
+            onToggleLineCurveMode={sharedContextRailProps.onToggleLineCurveMode}
+            onChangeLiquifyMode={ws.setLiquifyMode}
+            onChangeEyedropperSamplingMode={ws.setEyedropperSamplingMode}
+            onUpdateBucketOptions={ws.setBucketOptions}
+            onChangeSelectionType={ws.setSelectionType}
+            onChangeSelectionMode={ws.setSelectionMode}
+            onChangeWandOptions={(patch) =>
+              ws.setWandOptions((curr) => ({ ...curr, ...patch }))
+            }
+            onChangeColorRangeOptions={(patch) =>
+              ws.setColorRangeOptions((curr) => ({ ...curr, ...patch }))
+            }
+            onUpdateLightingToolOptions={ws.setLightingToolOptions}
+            onApplyToolPreset={handleApplyToolPreset}
+            onResetActiveTool={handleResetActiveTool}
+            onOpenPresetsDialog={() => ws.setPresetsDialogOpen(true)}
+            selection={ws.selection}
+            transformSession={ws.transformSession}
+            floatingPasteSession={ws.floatingPasteSession}
+            onUpdateTransformSession={updateTransformSession}
+            onCommitTransformSession={commitTransformSession}
+            onCancelTransformSession={cancelTransformSession}
+            onUpdateFloatingPasteSession={updateFloatingPasteSession}
+            onCommitFloatingPasteSession={() => void commitFloatingPasteSession()}
+            onCancelFloatingPasteSession={() => void cancelFloatingPasteSession()}
+            onEnterTransform={
+              ws.floatingPasteSession !== null ? toggleFloatingPasteTransform : enterTransformMode
+            }
+            onMorphSelection={(delta) => {
+              commitSelectionNudgeSession()
+              ws.setSelection((curr) => morphEditorSelection(curr, delta))
+            }}
+            onInvertSelection={() => {
+              commitSelectionNudgeSession()
+              ws.setSelection((curr) => invertEditorSelection(curr, surfaceWidth, surfaceHeight))
+              ws.notify(translate(uiLocale, 'ctxRail.extra.selInvertedNotify'))
+            }}
+            onClearSelection={handleClearSelection}
+            onFlipH={() => {
+              if (ws.transformSession !== null) {
+                updateTransformSession((s) => ({ ...s, scaleX: -s.scaleX }))
+                return
+              }
+              if (ws.floatingPasteSession !== null) {
+                updateFloatingPasteSession((s) => ({ ...s, scaleX: -s.scaleX }))
+                return
+              }
+              applyCelOperation(translate(uiLocale, 'ctxRail.extra.flipHCelLabel'), (w, doc) =>
+                flipWorkingBuffer(
+                  w,
+                  surfaceWidth,
+                  surfaceHeight,
+                  'horizontal',
+                  doc.palette,
+                  ws.selection?.rect ?? null,
+                  ws.selection?.mask ?? null,
+                ),
+              )
+            }}
+            onFlipV={() => {
+              if (ws.transformSession !== null) {
+                updateTransformSession((s) => ({ ...s, scaleY: -s.scaleY }))
+                return
+              }
+              if (ws.floatingPasteSession !== null) {
+                updateFloatingPasteSession((s) => ({ ...s, scaleY: -s.scaleY }))
+                return
+              }
+              applyCelOperation(translate(uiLocale, 'ctxRail.extra.flipVCelLabel'), (w, doc) =>
+                flipWorkingBuffer(
+                  w,
+                  surfaceWidth,
+                  surfaceHeight,
+                  'vertical',
+                  doc.palette,
+                  ws.selection?.rect ?? null,
+                  ws.selection?.mask ?? null,
+                ),
+              )
+            }}
+            onRotate90={() => {
+              if (ws.transformSession !== null) {
+                updateTransformSession((s) => ({ ...s, rotationDeg: s.rotationDeg + 90 }))
+                return
+              }
+              if (ws.floatingPasteSession !== null) {
+                updateFloatingPasteSession((s) => ({ ...s, rotationDeg: s.rotationDeg + 90 }))
+                return
+              }
+              applyCelOperation(translate(uiLocale, 'ctxRail.extra.rot90CelLabel'), (w, doc) =>
+                rotateWorkingBuffer90(
+                  w,
+                  surfaceWidth,
+                  surfaceHeight,
+                  doc.palette,
+                  ws.selection?.rect ?? null,
+                  ws.selection?.mask ?? null,
+                ),
+              )
+            }}
+            activeLayer={documentModel.layers[snapshot.activeLayerId]}
+            onRenameLayer={renameEditorLayer}
+            onChangeLayerOpacity={changeLayerOpacity}
+            onChangeLayerBlendMode={handleChangeLayerBlendMode}
+            onToggleLayerVisibility={(layerId) => toggleLayerVisibility([layerId])}
+            onToggleLayerLocked={(layerId) => toggleLayerLocked([layerId])}
+            onToggleLayerAlphaLock={toggleLayerAlphaLock}
+            onOpenEffectsPanel={() => ws.openAdditionalTool('post-processing')}
+            onOpenTextTool={() => ws.openAdditionalTool('text')}
+            docWidth={width}
+            docHeight={height}
+            colorMode={documentModel.colorMode}
+            activeFrame={documentModel.frames.find((f) => f.id === documentModel.activeFrameId)}
+            onionSkin={ws.prefs.onionSkin}
+            animationSpeedMultiplier={ws.animationSpeedMultiplier}
+            onOpenResizeDialog={() => ws.setResizeDialogOpen(true)}
+            onChangeFrameDuration={changeFramesDuration}
+            onToggleOnion={() =>
+              ws.setPrefs((p) => ({
+                ...p,
+                onionSkin: { ...p.onionSkin, enabled: !p.onionSkin.enabled },
+              }))
+            }
+            onUpdateOnionSkin={(patch) =>
+              ws.setPrefs((p) => ({
+                ...p,
+                onionSkin: { ...p.onionSkin, ...patch },
+              }))
+            }
+            isVolumetric={isVolumetric}
+            activeVolumetricFaceLabel={
+              isVolumetric ? translate(uiLocale, `vol.face.${activeVolumetricFaceId}`) : null
+            }
+            onSwitch3dView={ws.threeDEnabled ? () => handleViewChange('3d') : undefined}
+            onOpen3dExport={ws.threeDEnabled ? () => handleExportGlb(threeDSettings) : undefined}
+          />
         ) : null}
 
         {!isTilesetOrTilemapView ? (
@@ -4811,6 +5291,29 @@ export default function App() {
           setPolygonCornerRadius={ws.setPolygonCornerRadius}
           eyedropperSamplingMode={ws.eyedropperSamplingMode}
           setEyedropperSamplingMode={ws.setEyedropperSamplingMode}
+          shapePerfectRatio={ws.shapePerfectRatio}
+          setShapePerfectRatio={ws.setShapePerfectRatio}
+          shapeCenterOrigin={ws.shapeCenterOrigin}
+          setShapeCenterOrigin={ws.setShapeCenterOrigin}
+          perfectAngle={ws.perfectAngle}
+          setPerfectAngle={ws.setPerfectAngle}
+          lineCurveMode={ws.lineCurveMode}
+          setLineCurveMode={ws.setLineCurveMode}
+          liquifyMode={ws.liquifyMode}
+          setLiquifyMode={ws.setLiquifyMode}
+          selectionType={ws.selectionType}
+          setSelectionType={ws.setSelectionType}
+          bucketOptions={ws.bucketOptions}
+          setBucketOptions={ws.setBucketOptions}
+          wandOptions={ws.wandOptions}
+          setWandOptions={ws.setWandOptions}
+          colorRangeOptions={ws.colorRangeOptions}
+          setColorRangeOptions={ws.setColorRangeOptions}
+          lightingToolOptions={ws.lightingToolOptions}
+          setLightingToolOptions={ws.setLightingToolOptions}
+          rotAngleDeg={ws.rotAngleDeg}
+          setRotAngleDeg={ws.setRotAngleDeg}
+          onApplyToolPreset={handleApplyToolPreset}
           tilesetOpen={ws.tilesetOpen}
           setTilesetOpen={ws.setTilesetOpen}
           tilesetTiles={tilesetTiles}

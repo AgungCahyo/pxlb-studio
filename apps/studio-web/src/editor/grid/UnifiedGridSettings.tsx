@@ -369,7 +369,7 @@ export function UnifiedGridSettings({
 
             <label className="select-row">
               <span>{t('grid.opacity')}</span>
-              <div className="grid-range-row">
+              <div className="grid-range-row slider-num-pair">
                 <input
                   type="range"
                   min={5}
@@ -379,7 +379,16 @@ export function UnifiedGridSettings({
                   data-testid="grid-opacity-slider"
                   onChange={(e) => update({ opacity: Number(e.target.value) })}
                 />
-                <span className="tabular grid-range-value">{config.opacity}%</span>
+                <NumericInput
+                  min={5}
+                  max={100}
+                  unit="%"
+                  defaultValue={50}
+                  value={config.opacity}
+                  aria-label={t('grid.opacity')}
+                  data-testid="grid-opacity-num"
+                  onCommit={(opacity) => update({ opacity })}
+                />
               </div>
             </label>
 
@@ -514,7 +523,7 @@ export function UnifiedGridSettings({
             {config.snapEnabled ? (
               <label className="select-row">
                 <span>{t('grid.snapStrength')}</span>
-                <div className="grid-range-row">
+                <div className="grid-range-row slider-num-pair">
                   <input
                     type="range"
                     min={0}
@@ -524,7 +533,16 @@ export function UnifiedGridSettings({
                     data-testid="grid-snap-strength-slider"
                     onChange={(e) => update({ snapStrength: Number(e.target.value) })}
                   />
-                  <span className="tabular grid-range-value">{config.snapStrength}%</span>
+                  <NumericInput
+                    min={0}
+                    max={100}
+                    unit="%"
+                    defaultValue={100}
+                    value={config.snapStrength}
+                    aria-label={t('grid.snapStrength')}
+                    data-testid="grid-snap-strength-num"
+                    onCommit={(snapStrength) => update({ snapStrength })}
+                  />
                 </div>
               </label>
             ) : null}
@@ -660,7 +678,7 @@ export function UnifiedGridSettings({
 
               <label className="select-row">
                 <span>{t('canvasTools.extra.rayCountVal', { count: perspectiveGuides.lineCount })}</span>
-                <div className="grid-range-row">
+                <div className="grid-range-row slider-num-pair">
                   <input
                     type="range"
                     min={4}
@@ -674,7 +692,17 @@ export function UnifiedGridSettings({
                       updatePerspective({ ...perspectiveGuides, lineCount: Number(e.target.value) })
                     }
                   />
-                  <span className="tabular grid-range-value">{perspectiveGuides.lineCount}</span>
+                  <NumericInput
+                    min={4}
+                    max={36}
+                    defaultValue={12}
+                    value={perspectiveGuides.lineCount}
+                    aria-label={t('canvasTools.extra.rayCountVal', {
+                      count: perspectiveGuides.lineCount,
+                    })}
+                    data-testid="perspective-ray-count-num"
+                    onCommit={(lineCount) => updatePerspective({ ...perspectiveGuides, lineCount })}
+                  />
                 </div>
               </label>
 

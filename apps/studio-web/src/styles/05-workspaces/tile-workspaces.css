@@ -336,6 +336,20 @@
   min-height: 28px;
 }
 
+.tile-ws-pane .property-slider-row .numeric-input,
+.tile-ws-props-popover .property-slider-row .numeric-input,
+.tile-ws-slicer-drawer .property-slider-row .numeric-input,
+.tile-ws-autotile-drawer .property-slider-row .numeric-input {
+  width: 48px;
+  min-width: 44px;
+  height: 21px;
+  min-height: 21px;
+  padding: 0 4px;
+  font-size: 10.5px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
 .tile-ws-pane textarea,
 .tile-ws-props-popover textarea {
   resize: vertical;

@@ -606,9 +606,9 @@
 
 .tileset-window {
   position: fixed;
-  right: calc(54px + var(--layers-right-offset));
+  right: calc(54px + var(--layers-right-offset) + var(--props-right-offset, 0px));
   top: 58px;
-  width: min(248px, calc(100vw - 24px - var(--layers-left-offset) - var(--layers-right-offset)));
+  width: min(248px, calc(100vw - 24px - var(--layers-left-offset) - var(--layers-right-offset) - var(--props-left-offset, 0px) - var(--props-right-offset, 0px)));
   max-height: min(65vh, calc(100vh - 280px));
   overflow-y: auto;
   display: flex;

@@ -12,8 +12,16 @@ import {
 } from '@pxlb/document'
 import { Icon } from '../icons'
 import { useStudioText } from '../localeContext'
-import type { BrushMode, DitherPattern, ShadingMode, ShapeMode } from '../model'
+import type { BrushMode, DitherPattern, ShadingMode, ShapeMode, ToolId } from '../model'
 import type { EyedropperSamplingMode } from '../tools/toolSystem'
+import {
+  describeToolPresetSummary,
+  filterToolPresets,
+  resolveToolPresetTarget,
+  type ToolPreset,
+  type ToolPresetScope,
+} from '../tools/toolPresets'
+export type { ToolPreset, ToolPresetScope }
 import { CANVAS_MIN_EDGE, canvasLimitMessage, canvasSizeWithinLimit, currentMaxCanvasEdge } from '../canvasLimits'
 import { UnifiedGridSettings } from '../grid/UnifiedGridSettings'
 import { gridConfigFromLegacy, toLegacyGridSnapshot } from '../grid/gridConfig'
@@ -651,37 +659,23 @@ export function GuideLinesGridsDialog({
   )
 }
 
-export interface ToolPreset {
-  readonly id: string
-  readonly name: string
-  readonly brushSize: number
-  readonly opacity: number
-  readonly brushMode: BrushMode
-  readonly pixelPerfect: boolean
-  readonly stabilizer: number
-  readonly shapeMode: ShapeMode
-  readonly sprayMode?: 'size' | 'opacity'
-  readonly sprayIntensity?: number
-  readonly ditherPattern?: DitherPattern
-  readonly shadingMode?: ShadingMode
-  readonly watercolorMode?: boolean
-  readonly strokeAutoAa?: boolean
-  readonly polygonSides?: number
-  readonly polygonCornerRadius?: number
-  readonly eyedropperSamplingMode?: EyedropperSamplingMode
-}
-
 interface ToolPresetsPopoverProps {
   readonly open: boolean
+  readonly activeTool?: ToolId | undefined
+  readonly documentId?: string | undefined
   readonly presets: readonly ToolPreset[]
   readonly customBrushes: readonly CustomBrushStamp[]
   readonly activeCustomBrushId: string | null
   readonly customObjects?: readonly CustomObjectStamp[]
   readonly activeCustomObjectId?: string | null
   readonly canCaptureBrush: boolean
-  readonly onSaveCurrentPreset: (name: string) => void
+  readonly onSaveCurrentPreset: (name: string, scope?: ToolPresetScope) => void
   readonly onApplyPreset: (preset: ToolPreset) => void
+  readonly onDuplicatePreset?: ((id: string) => void) | undefined
+  readonly onRenamePreset?: ((id: string, nextName: string) => void) | undefined
   readonly onDeletePreset: (id: string) => void
+  readonly onImportPresetsJson?: ((rawJson: string) => void) | undefined
+  readonly onExportPresetsJson?: (() => void) | undefined
   readonly onCaptureCustomBrush: (
     name: string,
     opts?: { readonly collection?: string; readonly spacingMode?: BrushSpacingMode; readonly spacingPx?: number },
@@ -700,6 +694,8 @@ interface ToolPresetsPopoverProps {
 
 export function ToolPresetsPopover({
   open,
+  activeTool = 'brush',
+  documentId,
   presets,
   customBrushes,
   activeCustomBrushId,
@@ -708,7 +704,11 @@ export function ToolPresetsPopover({
   canCaptureBrush,
   onSaveCurrentPreset,
   onApplyPreset,
+  onDuplicatePreset,
+  onRenamePreset,
   onDeletePreset,
+  onImportPresetsJson,
+  onExportPresetsJson,
   onCaptureCustomBrush,
   onSelectCustomBrush,
   onDeleteCustomBrush,
@@ -725,6 +725,10 @@ export function ToolPresetsPopover({
   const defaultCollection = t('canvasTools.extra.defaultCollection')
   const ALL_COLLECTION = '__all__'
   const [name, setName] = useState('')
+  const [presetScope, setPresetScope] = useState<'global' | 'document'>('global')
+  const [presetToolFilter, setPresetToolFilter] = useState<'all' | 'current'>('all')
+  const [renamingPresetId, setRenamingPresetId] = useState<string | null>(null)
+  const [renameDraft, setRenameDraft] = useState('')
   const [collectionDraft, setCollectionDraft] = useState(defaultCollection)
   const [collectionFilter, setCollectionFilter] = useState(ALL_COLLECTION)
   const [spacingMode, setSpacingMode] = useState<BrushSpacingMode>('continuous')
@@ -732,9 +736,15 @@ export function ToolPresetsPopover({
   const [tab, setTab] = useState<'presets' | 'brushes' | 'objects'>('presets')
   const pxbrInputRef = useRef<HTMLInputElement | null>(null)
   const pxpcInputRef = useRef<HTMLInputElement | null>(null)
+  const presetsJsonInputRef = useRef<HTMLInputElement | null>(null)
 
   if (!open) return null
 
+  const filteredPresets = filterToolPresets(presets, {
+    toolFilter: presetToolFilter === 'current' ? activeTool : 'all',
+    documentId,
+    includeBuiltIns: true,
+  })
   const brushCollections = [ALL_COLLECTION, ...Array.from(new Set(customBrushes.map((b) => b.collection || defaultCollection)))]
   const filteredBrushes =
     collectionFilter === ALL_COLLECTION
@@ -798,48 +808,205 @@ export function ToolPresetsPopover({
               <div className="select-row">
                 <input
                   type="text"
+                  data-testid="preset-name-input"
                   placeholder={t('canvasTools.extra.presetNamePlaceholder')}
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                 />
+                {documentId ? (
+                  <select
+                    data-testid="preset-scope-select"
+                    aria-label={t('pro.presets.scope')}
+                    value={presetScope}
+                    onChange={(e) => setPresetScope(e.target.value as 'global' | 'document')}
+                  >
+                    <option value="global">{t('pro.presets.scopeGlobal')}</option>
+                    <option value="document">{t('pro.presets.scopeDocument')}</option>
+                  </select>
+                ) : null}
                 <button
                   type="button"
                   className="button button-accent"
+                  data-testid="preset-save-btn"
                   onClick={() => {
-                    onSaveCurrentPreset(name.trim() || t('canvasTools.extra.defaultPreset', { n: presets.length + 1 }))
+                    onSaveCurrentPreset(
+                      name.trim() || t('canvasTools.extra.defaultPreset', { n: presets.length + 1 }),
+                      presetScope,
+                    )
                     setName('')
                   }}
                 >
                   {t('presets.saveCurrent')}
                 </button>
               </div>
+              <div className="settings-inline-actions preset-toolbar-row">
+                <div className="preset-filter-tabs" role="group" aria-label={t('pro.presets.filterTool')}>
+                  <button
+                    type="button"
+                    className={`mini-button ${presetToolFilter === 'all' ? 'active' : ''}`}
+                    data-testid="preset-filter-all"
+                    onClick={() => setPresetToolFilter('all')}
+                  >
+                    {t('common.all')}
+                  </button>
+                  <button
+                    type="button"
+                    className={`mini-button ${presetToolFilter === 'current' ? 'active' : ''}`}
+                    data-testid="preset-filter-current"
+                    onClick={() => setPresetToolFilter('current')}
+                  >
+                    {t('pro.presets.currentTool')}
+                  </button>
+                </div>
+                {onImportPresetsJson ? (
+                  <button
+                    type="button"
+                    className="mini-button"
+                    data-testid="preset-import-btn"
+                    onClick={() => presetsJsonInputRef.current?.click()}
+                  >
+                    {t('pro.presets.importJson')}
+                  </button>
+                ) : null}
+                {onExportPresetsJson && presets.length > 0 ? (
+                  <button
+                    type="button"
+                    className="mini-button"
+                    data-testid="preset-export-btn"
+                    onClick={onExportPresetsJson}
+                  >
+                    {t('pro.presets.exportJson')}
+                  </button>
+                ) : null}
+                <input
+                  ref={presetsJsonInputRef}
+                  className="hidden-input"
+                  type="file"
+                  accept=".json"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0]
+                    if (file && onImportPresetsJson) {
+                      void file.text().then((txt) => onImportPresetsJson(txt))
+                    }
+                    e.target.value = ''
+                  }}
+                />
+              </div>
               <div className="guides-list">
-                {presets.length === 0 ? (
+                {filteredPresets.length === 0 ? (
                   <p className="panel-note">{t('presets.emptyPresets')}</p>
                 ) : (
-                  presets.map((p) => (
-                    <div key={p.id} className="guide-row">
-                      <button
-                        type="button"
-                        className="preset-load-btn"
-                        onClick={() => {
-                          onApplyPreset(p)
-                          onClose()
-                        }}
-                      >
-                        <strong>{p.name}</strong>
-                        <span className="tabular">
-                          {p.brushMode} · {p.brushSize}px · {p.opacity}%
-                          {p.strokeAutoAa ? ' · AA' : ''}
-                          {p.watercolorMode ? ' · WC' : ''}
-                          {p.shadingMode && p.shadingMode !== 'off' ? ` · ${p.shadingMode}` : ''}
-                        </span>
-                      </button>
-                      <button type="button" className="mini-button" title={t('common.delete')} aria-label={t('common.delete')} onClick={() => onDeletePreset(p.id)}>
-                        <Icon name="trash" />
-                      </button>
-                    </div>
-                  ))
+                  filteredPresets.map((p) => {
+                    const targetTool = resolveToolPresetTarget(p)
+                    const previewSize = Math.max(4, Math.min(18, Math.round(p.brushSize * 2 + 2)))
+                    const isRenaming = renamingPresetId === p.id
+                    return (
+                      <div key={p.id} className="guide-row preset-card-row" data-testid={`preset-row-${p.id}`}>
+                        {isRenaming ? (
+                          <div className="preset-rename-row">
+                            <input
+                              type="text"
+                              data-testid={`preset-rename-input-${p.id}`}
+                              value={renameDraft}
+                              autoFocus
+                              onChange={(e) => setRenameDraft(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  if (renameDraft.trim()) onRenamePreset?.(p.id, renameDraft.trim())
+                                  setRenamingPresetId(null)
+                                } else if (e.key === 'Escape') {
+                                  setRenamingPresetId(null)
+                                }
+                              }}
+                            />
+                            <button
+                              type="button"
+                              className="mini-button active"
+                              data-testid={`preset-rename-save-${p.id}`}
+                              onClick={() => {
+                                if (renameDraft.trim()) onRenamePreset?.(p.id, renameDraft.trim())
+                                setRenamingPresetId(null)
+                              }}
+                            >
+                              {t('common.apply')}
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            className="preset-load-btn"
+                            data-testid={`preset-apply-${p.id}`}
+                            onClick={() => {
+                              onApplyPreset(p)
+                              onClose()
+                            }}
+                          >
+                            <span className="preset-preview-chip" aria-hidden="true">
+                              <span
+                                className={`preset-preview-dot ${p.brushMode === 'square' || targetTool === 'rect' ? 'is-square' : 'is-round'}`}
+                                style={{
+                                  width: `${previewSize}px`,
+                                  height: `${previewSize}px`,
+                                  opacity: Math.max(0.25, p.opacity / 100),
+                                }}
+                              />
+                            </span>
+                            <span className="preset-card-text">
+                              <strong>
+                                {p.name}
+                                {p.builtIn ? ` · ${t('pro.presets.builtInTag')}` : ''}
+                                {p.scope === 'document' ? ` · ${t('pro.presets.docTag')}` : ''}
+                              </strong>
+                              <span className="tabular">
+                                {targetTool} · {describeToolPresetSummary(p)}
+                              </span>
+                            </span>
+                          </button>
+                        )}
+                        <div className="preset-row-actions">
+                          {onDuplicatePreset ? (
+                            <button
+                              type="button"
+                              className="mini-button"
+                              data-testid={`preset-duplicate-${p.id}`}
+                              title={t('pro.presets.duplicate')}
+                              aria-label={t('pro.presets.duplicate')}
+                              onClick={() => onDuplicatePreset(p.id)}
+                            >
+                              <Icon name="duplicate" />
+                            </button>
+                          ) : null}
+                          {!p.builtIn && onRenamePreset ? (
+                            <button
+                              type="button"
+                              className="mini-button"
+                              data-testid={`preset-rename-${p.id}`}
+                              title={t('pro.presets.rename')}
+                              aria-label={t('pro.presets.rename')}
+                              onClick={() => {
+                                setRenamingPresetId(p.id)
+                                setRenameDraft(p.name)
+                              }}
+                            >
+                              <Icon name="edit" />
+                            </button>
+                          ) : null}
+                          {!p.builtIn ? (
+                            <button
+                              type="button"
+                              className="mini-button"
+                              data-testid={`preset-delete-${p.id}`}
+                              title={t('common.delete')}
+                              aria-label={t('common.delete')}
+                              onClick={() => onDeletePreset(p.id)}
+                            >
+                              <Icon name="trash" />
+                            </button>
+                          ) : null}
+                        </div>
+                      </div>
+                    )
+                  })
                 )}
               </div>
             </div>

@@ -49,16 +49,27 @@ import {
   shiftEditorSelectionMask,
   syncLinkedCelBuffer,
   type BrushMode,
+  type BucketOptions,
+  type ColorRangeSelectionOptions,
   type DitherPattern,
   type EditorSelection,
   type EditorSnapshot,
   type Point,
+  type SelectionShapeType,
   type ShadingMode,
   type ShapeMode,
   type SymmetryGroup,
   type ToolId,
 } from '../../model'
-import type { EyedropperSamplingMode } from '../../tools/toolSystem'
+import type { EyedropperSamplingMode, LightingToolOptionsState } from '../../tools/toolSystem'
+import {
+  duplicateToolPreset,
+  exportToolPresetsJson,
+  importToolPresetsJson,
+  renameToolPreset,
+  resolveToolPresetTarget,
+  type ToolPresetScope,
+} from '../../tools/toolPresets'
 import { canvasLimitMessage, canvasSizeWithinLimit, currentMaxCanvasEdge } from '../../canvasLimits'
 import { downloadBlob, exportFilename, pngFilename } from '../../export'
 import { decodePxbrBytes, decodePxpcBytes, encodePxbrBytes, encodePxpcBytes } from '../../formats'
@@ -84,6 +95,7 @@ import {
   type CustomBrushStamp,
   type CustomObjectStamp,
   type LevelsChannel,
+  type LiquifyMode,
   type PostProcessEffect,
   type TextToolParams,
 } from '../../pixquareTools'
@@ -124,6 +136,7 @@ import type { ExportModal as ExportModalType } from '../ExportModal'
 import { isThreeDEnabled } from '../../config/featureFlags'
 import { normalizeProject3DSettings } from '../../three/settings'
 import type { AdditionalToolTab } from '../AdditionalToolsModal'
+import type { WandOptions } from '../SelectionOptionsBar'
 
 const ExportModal = lazy(() =>
   import('../ExportModal').then((mod) => ({ default: mod.ExportModal })),
@@ -351,6 +364,30 @@ export interface SecondaryToolsModalStackProps {
   readonly setPolygonCornerRadius?: Dispatch<SetStateAction<number>>
   readonly eyedropperSamplingMode?: EyedropperSamplingMode
   readonly setEyedropperSamplingMode?: Dispatch<SetStateAction<EyedropperSamplingMode>>
+  readonly shapePerfectRatio?: boolean | undefined
+  readonly setShapePerfectRatio?: Dispatch<SetStateAction<boolean>> | undefined
+  readonly shapeCenterOrigin?: boolean | undefined
+  readonly setShapeCenterOrigin?: Dispatch<SetStateAction<boolean>> | undefined
+  readonly perfectAngle?: boolean | undefined
+  readonly setPerfectAngle?: Dispatch<SetStateAction<boolean>> | undefined
+  readonly lineCurveMode?: boolean | undefined
+  readonly setLineCurveMode?: Dispatch<SetStateAction<boolean>> | undefined
+  readonly liquifyMode?: LiquifyMode | undefined
+  readonly setLiquifyMode?: Dispatch<SetStateAction<LiquifyMode>> | undefined
+  readonly selectionType?: SelectionShapeType | undefined
+  readonly setSelectionType?: Dispatch<SetStateAction<SelectionShapeType>> | undefined
+  readonly bucketOptions?: BucketOptions | undefined
+  readonly setBucketOptions?: Dispatch<SetStateAction<BucketOptions>> | undefined
+  readonly wandOptions?: WandOptions | undefined
+  readonly setWandOptions?: Dispatch<SetStateAction<WandOptions>> | undefined
+  readonly colorRangeOptions?: ColorRangeSelectionOptions | undefined
+  readonly setColorRangeOptions?: Dispatch<SetStateAction<ColorRangeSelectionOptions>> | undefined
+  readonly lightingToolOptions?: LightingToolOptionsState | undefined
+  readonly setLightingToolOptions?: Dispatch<SetStateAction<LightingToolOptionsState>> | undefined
+  readonly rotAngleDeg?: number | undefined
+  readonly setRotAngleDeg?: Dispatch<SetStateAction<number>> | undefined
+  readonly onSaveToolPreset?: ((name: string, scope: ToolPresetScope) => void) | undefined
+  readonly onApplyToolPreset?: ((preset: ToolPreset) => void) | undefined
   readonly tilesetOpen: boolean
   readonly setTilesetOpen: Dispatch<SetStateAction<boolean>>
   readonly tilesetTiles: readonly ExtractedTile[]
@@ -575,6 +612,30 @@ export function SecondaryToolsModalStack({
   setPolygonCornerRadius,
   eyedropperSamplingMode,
   setEyedropperSamplingMode,
+  shapePerfectRatio,
+  setShapePerfectRatio,
+  shapeCenterOrigin,
+  setShapeCenterOrigin,
+  perfectAngle,
+  setPerfectAngle,
+  lineCurveMode,
+  setLineCurveMode,
+  liquifyMode,
+  setLiquifyMode,
+  selectionType,
+  setSelectionType,
+  bucketOptions,
+  setBucketOptions,
+  wandOptions,
+  setWandOptions,
+  colorRangeOptions,
+  setColorRangeOptions,
+  lightingToolOptions,
+  setLightingToolOptions,
+  rotAngleDeg,
+  setRotAngleDeg,
+  onSaveToolPreset,
+  onApplyToolPreset,
   tilesetOpen,
   setTilesetOpen,
   tilesetTiles,
@@ -1305,16 +1366,25 @@ export function SecondaryToolsModalStack({
 
       <ToolPresetsPopover
         open={presetsDialogOpen}
+        activeTool={tool}
+        documentId={documentModel.id}
         presets={[...toolPresets]}
         customBrushes={[...customBrushes]}
         activeCustomBrushId={activeCustomBrushId}
         customObjects={[...customObjects]}
         activeCustomObjectId={activeCustomObjectId}
         canCaptureBrush={selection !== null}
-        onSaveCurrentPreset={(name) => {
+        onSaveCurrentPreset={(name, scope = 'global') => {
+          if (onSaveToolPreset) {
+            onSaveToolPreset(name, scope)
+            return
+          }
           const preset: ToolPreset = {
             id: `preset-${Date.now()}`,
             name,
+            tool,
+            scope,
+            ...(scope === 'document' ? { documentId: documentModel.id } : {}),
             brushSize,
             opacity: brushOpacity,
             brushMode,
@@ -1329,12 +1399,32 @@ export function SecondaryToolsModalStack({
             ...(strokeAutoAa !== undefined ? { strokeAutoAa } : {}),
             ...(polygonSides !== undefined ? { polygonSides } : {}),
             ...(polygonCornerRadius !== undefined ? { polygonCornerRadius } : {}),
+            ...(shapePerfectRatio !== undefined ? { shapePerfectRatio } : {}),
+            ...(shapeCenterOrigin !== undefined ? { shapeCenterOrigin } : {}),
+            ...(perfectAngle !== undefined ? { perfectAngle } : {}),
+            ...(lineCurveMode !== undefined ? { lineCurveMode } : {}),
+            ...(liquifyMode !== undefined ? { liquifyMode } : {}),
+            ...(selectionType !== undefined ? { selectionType } : {}),
             ...(eyedropperSamplingMode !== undefined ? { eyedropperSamplingMode } : {}),
+            ...(bucketOptions !== undefined ? { bucketOptions } : {}),
+            ...(wandOptions !== undefined ? { wandOptions } : {}),
+            ...(colorRangeOptions !== undefined ? { colorRangeOptions } : {}),
+            ...(lightingToolOptions !== undefined ? { lightingToolOptions } : {}),
+            ...(rotAngleDeg !== undefined ? { rotAngleDeg } : {}),
+            customBrushId: activeCustomBrushId,
           }
           setToolPresets((prev) => [preset, ...prev])
           notify(translateActive('msg.savedPreset', { name }))
         }}
         onApplyPreset={(p) => {
+          if (onApplyToolPreset) {
+            onApplyToolPreset(p)
+            return
+          }
+          const targetTool = resolveToolPresetTarget(p)
+          if (p.tool) {
+            selectTool(targetTool)
+          }
           setBrushSize(p.brushSize)
           setBrushOpacity(Math.max(0, Math.min(100, Math.round(p.opacity))))
           setBrushMode(p.brushMode)
@@ -1345,23 +1435,55 @@ export function SecondaryToolsModalStack({
           } else if (p.sprayMode !== undefined) {
             setSprayMode(p.sprayMode)
           }
-          if (p.sprayIntensity !== undefined) {
-            setSprayIntensity(p.sprayIntensity)
-          }
+          if (p.sprayIntensity !== undefined) setSprayIntensity(p.sprayIntensity)
           if (p.ditherPattern !== undefined) setDitherPattern?.(p.ditherPattern)
           if (p.shadingMode !== undefined) setShadingMode?.(p.shadingMode)
           if (p.watercolorMode !== undefined) setWatercolorMode?.(p.watercolorMode)
           if (p.strokeAutoAa !== undefined) setStrokeAutoAa?.(p.strokeAutoAa)
           if (p.polygonSides !== undefined) setPolygonSides?.(p.polygonSides)
           if (p.polygonCornerRadius !== undefined) setPolygonCornerRadius?.(p.polygonCornerRadius)
+          if (p.shapePerfectRatio !== undefined) setShapePerfectRatio?.(p.shapePerfectRatio)
+          if (p.shapeCenterOrigin !== undefined) setShapeCenterOrigin?.(p.shapeCenterOrigin)
+          if (p.perfectAngle !== undefined) setPerfectAngle?.(p.perfectAngle)
+          if (p.lineCurveMode !== undefined) setLineCurveMode?.(p.lineCurveMode)
+          if (p.liquifyMode !== undefined) setLiquifyMode?.(p.liquifyMode)
+          if (p.selectionType !== undefined) setSelectionType?.(p.selectionType)
           if (p.eyedropperSamplingMode !== undefined) setEyedropperSamplingMode?.(p.eyedropperSamplingMode)
+          if (p.bucketOptions !== undefined) setBucketOptions?.(p.bucketOptions)
+          if (p.wandOptions !== undefined) setWandOptions?.(p.wandOptions)
+          if (p.colorRangeOptions !== undefined) setColorRangeOptions?.(p.colorRangeOptions)
+          if (p.lightingToolOptions !== undefined) setLightingToolOptions?.(p.lightingToolOptions)
+          if (p.rotAngleDeg !== undefined) setRotAngleDeg?.(p.rotAngleDeg)
+          setActiveCustomBrushId(p.customBrushId ?? null)
           setActiveCustomObjectId(null)
           setPrefs((curr) => ({ ...curr, pixelPerfect: p.pixelPerfect }))
           setStabilizer(p.stabilizer)
           setShapeMode(p.shapeMode)
           notify(translateActive('msg.loadedPreset', { name: p.name }))
         }}
+        onDuplicatePreset={(id) => {
+          setToolPresets((prev) => duplicateToolPreset(prev, id, translateActive('pro.presets.copyWord')))
+        }}
+        onRenamePreset={(id, nextName) => {
+          setToolPresets((prev) => renameToolPreset(prev, id, nextName))
+        }}
         onDeletePreset={(id) => setToolPresets((prev) => prev.filter((p) => p.id !== id))}
+        onExportPresetsJson={() => {
+          const json = exportToolPresetsJson(toolPresets)
+          downloadBlob(
+            new Blob([json], { type: 'application/json' }),
+            exportFilename(documentModel.meta.title, 'json', '-tool-presets'),
+          )
+        }}
+        onImportPresetsJson={(rawJson) => {
+          setToolPresets((prev) => {
+            const { nextPresets, importedCount } = importToolPresetsJson(rawJson, prev)
+            if (importedCount > 0) {
+              notify(translateActive('pro.presets.importedCount', { count: importedCount }))
+            }
+            return nextPresets
+          })
+        }}
         onCaptureCustomBrush={(name, opts) => {
           const current = historyRef.current.present
           const cel = findActiveCel(current)

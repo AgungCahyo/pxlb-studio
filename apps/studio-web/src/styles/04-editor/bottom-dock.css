@@ -3,8 +3,8 @@
    ========================================= */
 .bottom-dock {
   position: absolute;
-  left: calc(52px + var(--layers-left-offset));
-  right: calc(50px + var(--layers-right-offset));
+  left: calc(52px + var(--layers-left-offset) + var(--props-left-offset, 0px));
+  right: calc(66px + var(--layers-right-offset) + var(--props-right-offset, 0px));
   bottom: 6px;
   height: auto;
   align-items: end;
@@ -21,8 +21,8 @@
 }
 
 .workspace.dock-align-centered .bottom-dock {
-  left: calc(52px + var(--layers-left-offset));
-  right: calc(50px + var(--layers-right-offset));
+  left: calc(52px + var(--layers-left-offset) + var(--props-left-offset, 0px));
+  right: calc(66px + var(--layers-right-offset) + var(--props-right-offset, 0px));
   justify-content: center;
 }
 
@@ -30,14 +30,14 @@
 .left-handed .workspace.dock-align-full-width:not(.timeline-expanded-width) .bottom-dock,
 .no-context .workspace.dock-align-full-width:not(.timeline-expanded-width) .bottom-dock,
 .left-handed .no-context .workspace.dock-align-full-width:not(.timeline-expanded-width) .bottom-dock {
-  left: calc(6px + var(--layers-left-offset));
-  right: calc(6px + var(--layers-right-offset));
+  left: calc(6px + var(--layers-left-offset) + var(--props-left-offset, 0px));
+  right: calc(6px + var(--layers-right-offset) + var(--props-right-offset, 0px));
   bottom: 6px;
 }
 
 .left-handed .bottom-dock {
-  left: calc(50px + var(--layers-left-offset));
-  right: calc(52px + var(--layers-right-offset));
+  left: calc(66px + var(--layers-left-offset) + var(--props-left-offset, 0px));
+  right: calc(52px + var(--layers-right-offset) + var(--props-right-offset, 0px));
   direction: rtl;
 }
 
@@ -46,12 +46,12 @@
 }
 
 .no-context .bottom-dock {
-  right: calc(6px + var(--layers-right-offset));
+  right: calc(6px + var(--layers-right-offset) + var(--props-right-offset, 0px));
 }
 
 .left-handed .no-context .bottom-dock {
-  left: calc(6px + var(--layers-left-offset));
-  right: calc(52px + var(--layers-right-offset));
+  left: calc(6px + var(--layers-left-offset) + var(--props-left-offset, 0px));
+  right: calc(52px + var(--layers-right-offset) + var(--props-right-offset, 0px));
 }
 
 .bottom-dock > * {
@@ -197,15 +197,15 @@
 }
 
 [data-testid='gesture-pad'].dock-panel.open {
-  height: var(--gesture-effective-height, var(--dock-base-height, 148px));
+  height: var(--gesture-effective-height, var(--dock-base-height, 140px));
 }
 
 .palette-section.dock-panel.open {
-  height: var(--palette-effective-height, var(--dock-base-height, 148px));
+  height: var(--palette-effective-height, var(--dock-base-height, 140px));
 }
 
 .layers-panel.dock-panel.open {
-  height: var(--layers-effective-height, var(--dock-base-height, 148px));
+  height: var(--layers-effective-height, var(--dock-base-height, 140px));
 }
 
 .dock-panel:not(.open) {
@@ -263,7 +263,7 @@
 /* Side-docked Layer/Timeline Panel (UIW-LAY-009) */
 .layers-panel.dock-side {
   position: absolute;
-  top: 54px;
+  top: 42px;
   z-index: calc(var(--z-workspace-ui) + 1);
 }
 
@@ -601,18 +601,18 @@
 
 .timeline-toolbar {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: space-between;
   flex-shrink: 0;
-  gap: 4px;
+  gap: 3px;
   width: 100%;
   min-width: 0;
   max-width: 100%;
-  padding: 3px 5px;
+  padding: 2px 5px;
   border-bottom: 1px solid var(--border);
   background: var(--panel-raised);
-  overflow-x: visible;
+  overflow-x: auto;
   scrollbar-width: none;
 }
 
@@ -626,11 +626,11 @@
 
 .timeline-toolbar-group {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  flex-shrink: 0;
   align-items: center;
   gap: 2px;
   min-width: 0;
-  max-width: 100%;
 }
 
 .mini-tool-btn,

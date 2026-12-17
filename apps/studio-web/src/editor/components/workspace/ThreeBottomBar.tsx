@@ -7,6 +7,7 @@ import type {
   ThreeDWorkflowMode,
 } from '@pxlb/document'
 import { Icon } from '../../icons'
+import { NumericInput } from '../../input/NumericInput'
 import { useStudioText } from '../../localeContext'
 
 const THREE_WORKFLOWS: readonly ThreeDWorkflowMode[] = ['object', 'character']
@@ -126,11 +127,24 @@ export function ThreeBottomBar({
           </div>
         </div>
 
-        <label className="three-slider-group">
-          <span className="three-control-label">
-            {t('three.depthLabel')}{' '}
-            <strong className="tabular">{threeDSettings.extrusionDepth.toFixed(1)}×</strong>
-          </span>
+        <div className="three-slider-group">
+          <div className="three-slider-head">
+            <span className="three-control-label">{t('three.depthLabel')}</span>
+            <NumericInput
+              min={0.2}
+              max={6.0}
+              integer={false}
+              step={0.1}
+              unit="×"
+              defaultValue={2}
+              aria-label={t('three.depthLabel')}
+              data-testid="three-depth-num"
+              value={Number(threeDSettings.extrusionDepth.toFixed(1))}
+              onCommit={(val) =>
+                onCommitChange({ ...threeDSettings, extrusionDepth: val }, t('three.depthLabel'))
+              }
+            />
+          </div>
           <input
             type="range"
             data-testid="three-depth-slider"
@@ -148,14 +162,27 @@ export function ThreeBottomBar({
             onKeyUp={() => onFlushSliderCommit(t('three.depthLabel'))}
             onBlur={() => onFlushSliderCommit(t('three.depthLabel'))}
           />
-        </label>
+        </div>
 
         {effectiveGenerator === 'layered' ? (
-          <label className="three-slider-group">
-            <span className="three-control-label">
-              {t('three.layerSpacingLabel')}{' '}
-              <strong className="tabular">{threeDSettings.layerSpacing.toFixed(1)}×</strong>
-            </span>
+          <div className="three-slider-group">
+            <div className="three-slider-head">
+              <span className="three-control-label">{t('three.layerSpacingLabel')}</span>
+              <NumericInput
+                min={0.1}
+                max={3.0}
+                integer={false}
+                step={0.1}
+                unit="×"
+                defaultValue={0.6}
+                aria-label={t('three.layerSpacingLabel')}
+                data-testid="three-layer-spacing-num"
+                value={Number(threeDSettings.layerSpacing.toFixed(1))}
+                onCommit={(val) =>
+                  onCommitChange({ ...threeDSettings, layerSpacing: val }, t('three.layerSpacingLabel'))
+                }
+              />
+            </div>
             <input
               type="range"
               data-testid="three-layer-spacing-slider"
@@ -173,7 +200,7 @@ export function ThreeBottomBar({
               onKeyUp={() => onFlushSliderCommit(t('three.layerSpacingLabel'))}
               onBlur={() => onFlushSliderCommit(t('three.layerSpacingLabel'))}
             />
-          </label>
+          </div>
         ) : null}
 
         {effectiveGenerator === 'inflate' ? (

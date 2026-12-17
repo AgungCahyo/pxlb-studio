@@ -18,11 +18,13 @@ import {
   type ContextMenuMessageId,
 } from './locales/enSubCatalogs'
 import { TOOL_SYSTEM_EN, type ToolSystemMessageId } from './locales/toolSystemCatalogs'
+import { PRO_CONTROL_EN, type ProControlMessageId } from './locales/proControlCatalogs'
 
 export type { ExtraMessageId }
 export type { DeltaMessageId }
 export type { PortalMessageId }
 export type { ToolSystemMessageId }
+export type { ProControlMessageId }
 
 export const STUDIO_LOCALES = [
   { id: 'en', nativeName: 'English', htmlLang: 'en' },
@@ -613,6 +615,7 @@ export const ALL_EN = {
   ...VIDEO_EXPORT_EN,
   ...CONTEXT_MENU_EN,
   ...TOOL_SYSTEM_EN,
+  ...PRO_CONTROL_EN,
 } as const
 
 export type MessageId =
@@ -630,6 +633,7 @@ export type MessageId =
   | VideoExportMessageId
   | ContextMenuMessageId
   | ToolSystemMessageId
+  | ProControlMessageId
 
 export const STUDIO_MESSAGE_IDS = Object.keys(ALL_EN) as readonly MessageId[]
 

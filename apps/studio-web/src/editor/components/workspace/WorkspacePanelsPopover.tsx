@@ -1,5 +1,17 @@
 import { useRef } from 'react'
-import { ALL_BOTTOM_DOCK_PANELS, type BottomDockPanelId, type WorkspacePanelCollapsed, type WorkspacePanelId, type WorkspacePanelVisibility, type WorkspaceProfileId } from '../../config/bottomDockLayout'
+import {
+  ALL_BOTTOM_DOCK_PANELS,
+  type BottomDockPanelId,
+  type PropertiesDockSide,
+  type WorkspacePanelCollapsed,
+  type WorkspacePanelId,
+  type WorkspacePanelVisibility,
+  type WorkspaceProfileId,
+} from '../../config/bottomDockLayout'
+import {
+  getAllWorkspaceLayouts,
+  type SavedWorkspaceLayout,
+} from '../../config/workspaceLayouts'
 import { resolveAllowedWorkspaceProfileId } from '../../config/featureFlags'
 import { Icon } from '../../icons'
 import { useStudioText } from '../../localeContext'
@@ -12,12 +24,18 @@ export interface WorkspacePanelsPopoverProps {
   readonly layerDockPosition: 'bottom' | 'left' | 'right'
   readonly visiblePanels: WorkspacePanelVisibility
   readonly collapsedPanels: WorkspacePanelCollapsed
+  readonly propertiesDockSide: PropertiesDockSide
   readonly previewOpen: boolean
   readonly symmetryOpen: boolean
   readonly contextOpen: boolean
+  readonly savedLayouts?: readonly SavedWorkspaceLayout[] | undefined
+  readonly activeLayoutId?: string | null | undefined
   readonly onTogglePanelVisible: (panelId: WorkspacePanelId) => void
-  readonly onTogglePanelCollapsed: (panelId: BottomDockPanelId) => void
+  readonly onTogglePanelCollapsed: (panelId: WorkspacePanelId) => void
   readonly onMovePanel: (panelId: BottomDockPanelId, delta: -1 | 1) => void
+  readonly onChangePropertiesDockSide: (side: PropertiesDockSide) => void
+  readonly onApplyLayout?: ((layout: SavedWorkspaceLayout) => void) | undefined
+  readonly onSaveCurrentLayout?: (() => void) | undefined
   readonly onTogglePreview: () => void
   readonly onToggleSymmetry: () => void
   readonly onToggleContextRail: () => void
@@ -33,12 +51,18 @@ export function WorkspacePanelsPopover({
   layerDockPosition,
   visiblePanels,
   collapsedPanels,
+  propertiesDockSide,
   previewOpen,
   symmetryOpen,
   contextOpen,
+  savedLayouts,
+  activeLayoutId,
   onTogglePanelVisible,
   onTogglePanelCollapsed,
   onMovePanel,
+  onChangePropertiesDockSide,
+  onApplyLayout,
+  onSaveCurrentLayout,
   onTogglePreview,
   onToggleSymmetry,
   onToggleContextRail,
@@ -67,10 +91,16 @@ export function WorkspacePanelsPopover({
     if (panelId === 'gesture') return t('gesturePanel.title')
     if (panelId === 'palette') return t('palettePanel.title')
     if (panelId === 'timeline') return t('timeline.titleFull')
+    if (panelId === 'properties') return t('pro.props.panelTitle')
     return t('refPanel.title')
   }
 
-  const orderedPanels: readonly WorkspacePanelId[] = [...bottomDockOrder, 'reference']
+  const orderedPanels: readonly WorkspacePanelId[] = [
+    'properties',
+    ...bottomDockOrder,
+    'reference',
+  ]
+  const allLayouts = getAllWorkspaceLayouts(savedLayouts)
 
   return (
     <div
@@ -101,14 +131,55 @@ export function WorkspacePanelsPopover({
       </header>
 
       <div className="workspace-panels-body">
+        {onApplyLayout ? (
+          <>
+            <div className="workspace-panels-section-label">{t('pro.workspace.quickLayout')}</div>
+            <div className="workspace-panel-layout-bar">
+              <select
+                className="workspace-panel-layout-select"
+                data-testid="panel-manager-layout-select"
+                aria-label={t('pro.workspace.quickLayout')}
+                value={activeLayoutId ?? ''}
+                onChange={(e) => {
+                  const chosen = allLayouts.find((l) => l.id === e.target.value)
+                  if (chosen) onApplyLayout(chosen)
+                }}
+              >
+                <option value="" disabled>
+                  {t('pro.workspace.selectLayout')}
+                </option>
+                {allLayouts.map((layout) => (
+                  <option key={layout.id} value={layout.id}>
+                    {layout.name}
+                  </option>
+                ))}
+              </select>
+              {onSaveCurrentLayout ? (
+                <button
+                  type="button"
+                  className="mini-button"
+                  data-testid="panel-manager-save-layout"
+                  title={t('pro.workspace.saveCurrent')}
+                  aria-label={t('pro.workspace.saveCurrent')}
+                  onClick={onSaveCurrentLayout}
+                >
+                  <Icon name="save" />
+                </button>
+              ) : null}
+            </div>
+          </>
+        ) : null}
+
         <div className="workspace-panels-section-label">{t('panelManager.panelsSection')}</div>
         <div className="workspace-panel-rows">
           {orderedPanels.map((panelId) => {
             const label = panelTitle(panelId)
             const isVisible = visiblePanels[panelId]
-            const isDockable = panelId !== 'reference'
-            const dockIdx = isDockable ? bottomDockOrder.indexOf(panelId) : -1
-            const isCollapsed = isDockable ? collapsedPanels[panelId] : false
+            const isBottomDock =
+              panelId === 'gesture' || panelId === 'palette' || panelId === 'timeline'
+            const isCollapsible = panelId !== 'reference'
+            const dockIdx = isBottomDock ? bottomDockOrder.indexOf(panelId) : -1
+            const isCollapsed = isCollapsible ? collapsedPanels[panelId] : false
             const isSideDocked = panelId === 'timeline' && layerDockPosition !== 'bottom'
 
             return (
@@ -130,7 +201,22 @@ export function WorkspacePanelsPopover({
                   ) : null}
                 </div>
                 <div className="workspace-panel-row-actions">
-                  {isDockable ? (
+                  {panelId === 'properties' ? (
+                    <select
+                      className="workspace-panel-dock-select"
+                      data-testid="panel-properties-dock-side"
+                      aria-label={t('pro.props.dockSideAria')}
+                      value={propertiesDockSide}
+                      onChange={(e) =>
+                        onChangePropertiesDockSide(e.target.value as PropertiesDockSide)
+                      }
+                    >
+                      <option value="right">{t('pro.props.dockSideRight')}</option>
+                      <option value="left">{t('pro.props.dockSideLeft')}</option>
+                      <option value="floating">{t('pro.props.dockSideFloating')}</option>
+                    </select>
+                  ) : null}
+                  {isBottomDock ? (
                     <>
                       <button
                         type="button"
@@ -154,27 +240,29 @@ export function WorkspacePanelsPopover({
                       >
                         <Icon name="down" />
                       </button>
-                      <button
-                        type="button"
-                        className={`mini-button ${isVisible && isCollapsed ? 'active' : ''}`}
-                        data-testid={`panel-collapse-${panelId}`}
-                        disabled={!isVisible}
-                        aria-pressed={isCollapsed}
-                        title={
-                          isCollapsed
-                            ? t('panelManager.expandAria', { panel: label })
-                            : t('panelManager.collapseAria', { panel: label })
-                        }
-                        aria-label={
-                          isCollapsed
-                            ? t('panelManager.expandAria', { panel: label })
-                            : t('panelManager.collapseAria', { panel: label })
-                        }
-                        onClick={() => onTogglePanelCollapsed(panelId)}
-                      >
-                        <Icon name={isCollapsed ? 'plus' : 'minus'} />
-                      </button>
                     </>
+                  ) : null}
+                  {isCollapsible ? (
+                    <button
+                      type="button"
+                      className={`mini-button ${isVisible && isCollapsed ? 'active' : ''}`}
+                      data-testid={`panel-collapse-${panelId}`}
+                      disabled={!isVisible}
+                      aria-pressed={isCollapsed}
+                      title={
+                        isCollapsed
+                          ? t('panelManager.expandAria', { panel: label })
+                          : t('panelManager.collapseAria', { panel: label })
+                      }
+                      aria-label={
+                        isCollapsed
+                          ? t('panelManager.expandAria', { panel: label })
+                          : t('panelManager.collapseAria', { panel: label })
+                      }
+                      onClick={() => onTogglePanelCollapsed(panelId)}
+                    >
+                      <Icon name={isCollapsed ? 'plus' : 'minus'} />
+                    </button>
                   ) : null}
                   <button
                     type="button"
@@ -255,3 +343,4 @@ export function WorkspacePanelsPopover({
     </div>
   )
 }
+

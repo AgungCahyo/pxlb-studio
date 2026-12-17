@@ -98,6 +98,7 @@
 .studio.no-ui .context-rail,
 .studio.no-ui .bottom-dock,
 .studio.no-ui .layers-panel,
+.studio.no-ui .properties-panel,
 .studio.no-ui .preview-window,
 .studio.no-ui .reference-window,
 .studio.no-ui .symmetry-panel,
@@ -105,6 +106,11 @@
 .studio.no-ui .selection-move-handle,
 .studio.no-ui .statusbar {
   display: none;
+}
+
+.studio.no-ui .workspace {
+  --props-left-offset: 0px;
+  --props-right-offset: 0px;
 }
 
 .studio.no-ui .viewport {

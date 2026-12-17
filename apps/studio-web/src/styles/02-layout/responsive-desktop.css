@@ -62,14 +62,14 @@
   }
 
   .viewport {
-    padding-right: calc(48px + var(--layers-right-offset));
+    padding-right: calc(48px + var(--layers-right-offset) + var(--props-right-offset, 0px));
     padding-bottom: calc(var(--dock-effective-height, 142px) + 14px);
-    padding-left: calc(48px + var(--layers-left-offset));
+    padding-left: calc(48px + var(--layers-left-offset) + var(--props-left-offset, 0px));
   }
 
   .bottom-dock {
-    left: calc(48px + var(--layers-left-offset));
-    right: calc(48px + var(--layers-right-offset));
+    left: calc(48px + var(--layers-left-offset) + var(--props-left-offset, 0px));
+    right: calc(48px + var(--layers-right-offset) + var(--props-right-offset, 0px));
     height: auto;
     grid-template-columns: var(--dock-columns, minmax(0, min(98px, var(--gesture-width, 98px))) minmax(0, min(168px, var(--palette-width, 168px))) minmax(0, 1fr));
     gap: var(--dock-gap, 5px);
@@ -81,8 +81,8 @@
   }
 
   .left-handed .bottom-dock {
-    left: calc(48px + var(--layers-left-offset));
-    right: calc(48px + var(--layers-right-offset));
+    left: calc(48px + var(--layers-left-offset) + var(--props-left-offset, 0px));
+    right: calc(48px + var(--layers-right-offset) + var(--props-right-offset, 0px));
   }
 
   .workspace.timeline-expanded-width .bottom-dock,
@@ -115,32 +115,32 @@
 
   .preview-window {
     top: 104px;
-    right: calc(56px + var(--layers-right-offset));
-    width: min(var(--preview-width, 144px), calc(100% - 112px - var(--layers-left-offset) - var(--layers-right-offset)));
+    right: calc(56px + var(--layers-right-offset) + var(--props-right-offset, 0px));
+    width: min(var(--preview-width, 144px), calc(100% - 112px - var(--layers-left-offset) - var(--layers-right-offset) - var(--props-left-offset, 0px) - var(--props-right-offset, 0px)));
   }
 
   .left-handed .preview-window {
-    left: calc(56px + var(--layers-left-offset));
+    left: calc(56px + var(--layers-left-offset) + var(--props-left-offset, 0px));
     right: auto;
   }
 
   .reference-window {
     top: 104px;
-    left: calc(56px + var(--layers-left-offset));
-    width: min(var(--ref-panel-width, 216px), calc(100% - 112px - var(--layers-left-offset) - var(--layers-right-offset)));
+    left: calc(56px + var(--layers-left-offset) + var(--props-left-offset, 0px));
+    width: min(var(--ref-panel-width, 216px), calc(100% - 112px - var(--layers-left-offset) - var(--layers-right-offset) - var(--props-left-offset, 0px) - var(--props-right-offset, 0px)));
     max-height: calc(100% - var(--dock-effective-height, 158px) - 120px);
   }
 
   .symmetry-panel {
-    left: calc(56px + var(--layers-left-offset));
+    left: calc(56px + var(--layers-left-offset) + var(--props-left-offset, 0px));
     bottom: calc(var(--dock-effective-height, 158px) + 14px);
-    width: min(var(--sym-panel-width, 240px), calc(100% - 112px - var(--layers-left-offset) - var(--layers-right-offset)));
+    width: min(var(--sym-panel-width, 240px), calc(100% - 112px - var(--layers-left-offset) - var(--layers-right-offset) - var(--props-left-offset, 0px) - var(--props-right-offset, 0px)));
     max-height: calc(100% - var(--dock-effective-height, 158px) - 124px);
   }
 
   .left-handed .symmetry-panel {
     left: auto;
-    right: calc(56px + var(--layers-right-offset));
+    right: calc(56px + var(--layers-right-offset) + var(--props-right-offset, 0px));
   }
 
   .color-picker-modal {
@@ -208,21 +208,21 @@
   }
 
   .slider-rail {
-    left: calc(4px + var(--layers-left-offset));
+    left: calc(4px + var(--layers-left-offset) + var(--props-left-offset, 0px));
   }
 
   .left-handed .slider-rail {
     left: auto;
-    right: calc(4px + var(--layers-right-offset));
+    right: calc(4px + var(--layers-right-offset) + var(--props-right-offset, 0px));
   }
 
   .context-rail {
-    right: calc(4px + var(--layers-right-offset));
+    right: calc(4px + var(--layers-right-offset) + var(--props-right-offset, 0px));
   }
 
   .left-handed .context-rail {
     right: auto;
-    left: calc(4px + var(--layers-left-offset));
+    left: calc(4px + var(--layers-left-offset) + var(--props-left-offset, 0px));
   }
 
   .px-vslider {
@@ -280,8 +280,8 @@
   }
 
   .bottom-dock {
-    left: calc(6px + var(--layers-left-offset));
-    right: calc(6px + var(--layers-right-offset));
+    left: calc(6px + var(--layers-left-offset) + var(--props-left-offset, 0px));
+    right: calc(6px + var(--layers-right-offset) + var(--props-right-offset, 0px));
     bottom: 6px;
     height: auto;
     max-height: min(46vh, 280px);
@@ -302,8 +302,8 @@
   .left-handed .bottom-dock,
   .no-context .bottom-dock,
   .left-handed .no-context .bottom-dock {
-    left: calc(6px + var(--layers-left-offset));
-    right: calc(6px + var(--layers-right-offset));
+    left: calc(6px + var(--layers-left-offset) + var(--props-left-offset, 0px));
+    right: calc(6px + var(--layers-right-offset) + var(--props-right-offset, 0px));
   }
 
   .palette-grid {
@@ -359,23 +359,23 @@
   }
 
   .preview-window {
-    right: calc(52px + var(--layers-right-offset));
+    right: calc(52px + var(--layers-right-offset) + var(--props-right-offset, 0px));
   }
 
   .reference-window {
-    left: calc(52px + var(--layers-left-offset));
-    width: calc(100% - 104px - var(--layers-left-offset) - var(--layers-right-offset));
+    left: calc(52px + var(--layers-left-offset) + var(--props-left-offset, 0px));
+    width: calc(100% - 104px - var(--layers-left-offset) - var(--layers-right-offset) - var(--props-left-offset, 0px) - var(--props-right-offset, 0px));
   }
 
   .symmetry-panel {
-    left: calc(52px + var(--layers-left-offset));
-    width: calc(100% - 104px - var(--layers-left-offset) - var(--layers-right-offset));
+    left: calc(52px + var(--layers-left-offset) + var(--props-left-offset, 0px));
+    width: calc(100% - 104px - var(--layers-left-offset) - var(--layers-right-offset) - var(--props-left-offset, 0px) - var(--props-right-offset, 0px));
   }
 
   .slider-bookmark-popover,
   .brush-size-board {
-    left: calc(50px + var(--layers-left-offset));
-    max-width: calc(100% - 58px - var(--layers-left-offset));
+    left: calc(50px + var(--layers-left-offset) + var(--props-left-offset, 0px));
+    max-width: calc(100% - 58px - var(--layers-left-offset) - var(--props-left-offset, 0px));
   }
 
   .zoom-popover {
@@ -525,7 +525,7 @@
   }
 
   .viewport {
-    padding: 52px calc(58px + var(--layers-right-offset)) calc(var(--dock-effective-height, 118px) + 14px) calc(58px + var(--layers-left-offset));
+    padding: 52px calc(58px + var(--layers-right-offset) + var(--props-right-offset, 0px)) calc(var(--dock-effective-height, 118px) + 14px) calc(58px + var(--layers-left-offset) + var(--props-left-offset, 0px));
   }
 
   .symmetry-panel {

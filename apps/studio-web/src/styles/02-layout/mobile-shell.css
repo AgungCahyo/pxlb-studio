@@ -54,14 +54,14 @@
   right: env(safe-area-inset-right, 0px);
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 6px 6px 0;
+  gap: 2px;
+  padding: 4px 6px 0;
   pointer-events: none;
 }
 
 @media (max-width: 400px) {
   .workspace.workspace-mobile .mobile-top-region {
-    padding: 6px 4px 0;
+    padding: 3px 4px 0;
   }
 }
 
@@ -74,9 +74,9 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  min-height: 46px;
-  padding: 1px 2px;
+  gap: 4px;
+  min-height: 44px;
+  padding: 0;
   background: transparent;
   border: 0;
   box-shadow: none;
@@ -86,7 +86,7 @@
 .workspace.workspace-mobile .mobile-topbar-left {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
   flex: 1 1 auto;
 }
@@ -180,15 +180,26 @@
   background: #ef4444;
 }
 
-@media (max-width: 360px) {
+@media (max-width: 400px) {
   .workspace.workspace-mobile .mobile-topbar {
     gap: 3px;
-    padding: 1px 0;
+    padding: 0;
   }
 
   .workspace.workspace-mobile .mobile-topbar-left,
   .workspace.workspace-mobile .mobile-topbar-right {
     gap: 3px;
+  }
+
+  .workspace.workspace-mobile:not(.workspace-mobile-landscape) .mobile-sync-status-btn.status-saved,
+  .workspace.workspace-mobile:not(.workspace-mobile-landscape) .mobile-sync-status-btn.status-synced {
+    width: 44px;
+    padding: 0;
+  }
+
+  .workspace.workspace-mobile:not(.workspace-mobile-landscape) .mobile-sync-status-btn.status-saved .mobile-sync-label,
+  .workspace.workspace-mobile:not(.workspace-mobile-landscape) .mobile-sync-status-btn.status-synced .mobile-sync-label {
+    display: none;
   }
 }
 
@@ -199,19 +210,19 @@
 }
 
 .workspace.workspace-mobile .mobile-toast-banner {
-  top: calc(var(--mobile-top-inset, 104px) + 6px + env(safe-area-inset-top, 0px));
+  top: calc(var(--mobile-top-inset, 94px) + 4px + env(safe-area-inset-top, 0px));
   max-width: calc(100vw - 24px);
   text-align: center;
 }
 
 .workspace.workspace-mobile .mobile-more-menu {
   position: fixed;
-  top: calc(56px + env(safe-area-inset-top, 0px));
+  top: calc(50px + env(safe-area-inset-top, 0px));
   right: calc(6px + env(safe-area-inset-right, 0px));
   left: calc(6px + env(safe-area-inset-left, 0px));
   max-width: 420px;
   margin-left: auto;
-  max-height: calc(100dvh - 76px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  max-height: calc(100dvh - 70px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -332,8 +343,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 4px;
-  min-height: 46px;
-  padding: 1px 0;
+  min-height: 44px;
+  padding: 0;
   background: transparent;
   border: 0;
   box-shadow: none;
@@ -354,10 +365,14 @@
   display: none;
 }
 
-@media (max-width: 384px) {
-  .workspace.workspace-mobile:not(.workspace-mobile-landscape) .mobile-toolstrip-primary {
-    flex-wrap: wrap;
-    overflow-x: visible;
+@media (max-width: 400px) {
+  .workspace.workspace-mobile:not(.workspace-mobile-landscape) .mobile-toolstrip {
+    gap: 2px;
+  }
+
+  .workspace.workspace-mobile:not(.workspace-mobile-landscape) .mobile-toolstrip-primary,
+  .workspace.workspace-mobile:not(.workspace-mobile-landscape) .mobile-toolstrip-controls {
+    gap: 2px;
   }
 }
 
@@ -518,26 +533,28 @@
 }
 
 .workspace.workspace-mobile.workspace-mobile-landscape .mobile-topbar {
-  min-height: 46px;
+  min-height: 44px;
 }
 
 .workspace.workspace-mobile.workspace-mobile-landscape .mobile-toolstrip {
   position: absolute;
-  top: calc(var(--mobile-top-inset, 54px) + 4px + env(safe-area-inset-top, 0px));
-  left: calc(6px + env(safe-area-inset-left, 0px));
-  bottom: calc(var(--mobile-bottom-inset, 58px) + 4px + env(safe-area-inset-bottom, 0px));
-  width: 54px;
+  top: calc(var(--mobile-top-inset, 50px) + 2px + env(safe-area-inset-top, 0px));
+  left: calc(4px + env(safe-area-inset-left, 0px));
+  bottom: calc(var(--mobile-bottom-inset, 50px) + 2px + env(safe-area-inset-bottom, 0px));
+  width: 50px;
   min-height: 0;
   flex-direction: column;
   justify-content: space-between;
   align-items: center;
-  padding: 4px 2px;
+  gap: 2px;
+  padding: 2px;
   overflow: hidden;
   pointer-events: auto;
 }
 
 .workspace.workspace-mobile.workspace-mobile-landscape .mobile-toolstrip-primary {
   flex-direction: column;
+  gap: 2px;
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
@@ -550,23 +567,24 @@
 
 .workspace.workspace-mobile.workspace-mobile-landscape .mobile-toolstrip-controls {
   flex-direction: column;
+  gap: 2px;
   flex-shrink: 0;
   border-left: 0;
   border-top: 0;
   padding-left: 0;
-  padding-top: 4px;
+  padding-top: 2px;
   width: 100%;
   align-items: center;
 }
 
 .workspace.workspace-mobile.workspace-mobile-landscape .mobile-tools-overflow-menu,
 .workspace.workspace-mobile.workspace-mobile-landscape .mobile-quick-size-popover {
-  top: calc(var(--mobile-top-inset, 54px) + 4px + env(safe-area-inset-top, 0px));
-  left: calc(66px + env(safe-area-inset-left, 0px));
+  top: calc(var(--mobile-top-inset, 50px) + 2px + env(safe-area-inset-top, 0px));
+  left: calc(60px + env(safe-area-inset-left, 0px));
   right: auto;
   margin-left: 0;
-  width: min(320px, calc(100vw - 84px));
-  max-height: calc(100dvh - 120px);
+  width: min(320px, calc(100vw - 78px));
+  max-height: calc(100dvh - 110px);
   overflow-y: auto;
 }
 
@@ -577,8 +595,8 @@
   bottom: env(safe-area-inset-bottom, 0px);
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 0 6px 6px;
+  gap: 4px;
+  padding: 0 6px 4px;
   pointer-events: none;
   z-index: calc(var(--z-hud) + 1);
 }
@@ -591,9 +609,9 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  min-height: 46px;
-  padding: 1px 2px;
+  gap: 4px;
+  min-height: 44px;
+  padding: 0;
   background: transparent;
   border: 0;
   box-shadow: none;
@@ -1132,21 +1150,21 @@
 }
 
 .workspace.workspace-mobile .viewport {
-  padding: calc(var(--mobile-top-inset, 106px) + env(safe-area-inset-top, 0px))
+  padding: calc(var(--mobile-top-inset, 94px) + env(safe-area-inset-top, 0px))
     calc(6px + env(safe-area-inset-right, 0px))
-    calc(var(--mobile-bottom-inset, 60px) + env(safe-area-inset-bottom, 0px))
+    calc(var(--mobile-bottom-inset, 52px) + env(safe-area-inset-bottom, 0px))
     calc(6px + env(safe-area-inset-left, 0px));
 }
 
 .workspace.workspace-mobile.workspace-mobile-landscape .viewport {
-  padding: calc(var(--mobile-top-inset, 54px) + env(safe-area-inset-top, 0px))
+  padding: calc(var(--mobile-top-inset, 50px) + env(safe-area-inset-top, 0px))
     calc(6px + env(safe-area-inset-right, 0px))
-    calc(var(--mobile-bottom-inset, 60px) + env(safe-area-inset-bottom, 0px))
-    calc(64px + env(safe-area-inset-left, 0px));
+    calc(var(--mobile-bottom-inset, 52px) + env(safe-area-inset-bottom, 0px))
+    calc(58px + env(safe-area-inset-left, 0px));
 }
 
 .studio.studio-mobile .tool-panel.sheet[data-floating-id='selection-options'] {
-  bottom: calc(62px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(54px + env(safe-area-inset-bottom, 0px));
   max-height: min(36dvh, 290px);
   border-radius: 12px 12px 6px 6px;
 }
@@ -1171,7 +1189,7 @@
 }
 
 .workspace.workspace-mobile .preview-window.mobile-on-demand {
-  top: calc(var(--mobile-top-inset, 106px) + 6px + env(safe-area-inset-top, 0px));
+  top: calc(var(--mobile-top-inset, 94px) + 6px + env(safe-area-inset-top, 0px));
   right: calc(8px + env(safe-area-inset-right, 0px));
   left: auto;
   width: min(148px, calc(100vw - 24px));
@@ -1181,19 +1199,63 @@
 
 .workspace.workspace-mobile .reference-window,
 .workspace.workspace-mobile .symmetry-panel {
-  top: calc(var(--mobile-top-inset, 106px) + 6px + env(safe-area-inset-top, 0px));
+  top: calc(var(--mobile-top-inset, 94px) + 6px + env(safe-area-inset-top, 0px));
   left: calc(8px + env(safe-area-inset-left, 0px));
   right: calc(8px + env(safe-area-inset-right, 0px));
   bottom: auto;
   width: auto;
-  max-height: calc(100dvh - var(--mobile-top-inset, 106px) - var(--mobile-bottom-inset, 60px) - 16px);
+  max-height: calc(100dvh - var(--mobile-top-inset, 94px) - var(--mobile-bottom-inset, 52px) - 16px);
 }
 
 .workspace.workspace-mobile .mobile-shape-live-modifiers {
   left: auto;
   right: calc(10px + env(safe-area-inset-right, 0px));
-  top: calc(var(--mobile-top-inset, 106px) + 12px + env(safe-area-inset-top, 0px));
+  top: calc(var(--mobile-top-inset, 94px) + 12px + env(safe-area-inset-top, 0px));
   transform: none;
+}
+
+.workspace.workspace-mobile .properties-panel.properties-mobile-sheet {
+  position: fixed;
+  top: auto;
+  left: calc(6px + env(safe-area-inset-left, 0px));
+  right: calc(6px + env(safe-area-inset-right, 0px));
+  bottom: calc(var(--mobile-bottom-inset, 60px) + 6px + env(safe-area-inset-bottom, 0px));
+  width: auto;
+  max-height: min(46dvh, 360px);
+  border-radius: 10px 10px 4px 4px;
+  z-index: calc(var(--z-popover) + 1);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 55%);
+}
+
+.workspace.workspace-mobile .properties-panel.properties-mobile-sheet .dock-head {
+  min-height: 44px;
+  padding: 4px 10px;
+}
+
+.workspace.workspace-mobile .properties-panel.properties-mobile-sheet .dock-head .mini-button {
+  min-width: 44px;
+  min-height: 44px;
+  width: 44px;
+  height: 44px;
+}
+
+.workspace.workspace-mobile .properties-panel.properties-mobile-sheet .properties-panel-body {
+  padding: 10px;
+  gap: 8px;
+}
+
+.workspace.workspace-mobile .properties-panel.properties-mobile-sheet .properties-select,
+.workspace.workspace-mobile .properties-panel.properties-mobile-sheet .properties-text-input,
+.workspace.workspace-mobile .properties-panel.properties-mobile-sheet .properties-toggle-grid .mini-button,
+.workspace.workspace-mobile .properties-panel.properties-mobile-sheet .segmented-option,
+.workspace.workspace-mobile .properties-panel.properties-mobile-sheet .numeric-input {
+  min-height: 44px;
+  font-size: 12px;
+}
+
+.workspace.workspace-mobile.workspace-mobile-landscape .properties-panel.properties-mobile-sheet {
+  left: calc(66px + env(safe-area-inset-left, 0px));
+  max-height: min(56dvh, 260px);
 }
 
 .studio.no-ui.studio-mobile .mobile-top-region,

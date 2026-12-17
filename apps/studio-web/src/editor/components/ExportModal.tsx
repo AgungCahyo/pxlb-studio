@@ -329,20 +329,42 @@ export function ExportModal({
                   <option value="jpeg">{t('export.extra.fmtJpeg')}</option>
                 </select>
               </label>
-              <label className="select-row">
+              <div className="select-row">
                 <span>{t('export.extra.pixelScale')}</span>
-                <select value={pngScale} onChange={(e) => setPngScale(Number(e.target.value))}>
-                  {[1, 2, 4, 8, 12, 16].map((s) => (
-                    <option key={s} value={s}>
-                      {t('export.extra.scaleDim', {
-                        scale: s,
-                        w: docWidth * s,
-                        h: docHeight * s,
-                      })}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                <div className="layer-props-pair">
+                  <select
+                    aria-label={t('export.extra.pixelScale')}
+                    value={[1, 2, 4, 8, 12, 16].includes(pngScale) ? String(pngScale) : ''}
+                    onChange={(e) => {
+                      const v = Number(e.target.value)
+                      if (v >= 1) setPngScale(v)
+                    }}
+                  >
+                    {[1, 2, 4, 8, 12, 16].map((s) => (
+                      <option key={s} value={s}>
+                        {t('export.extra.scaleDim', {
+                          scale: s,
+                          w: docWidth * s,
+                          h: docHeight * s,
+                        })}
+                      </option>
+                    ))}
+                    {![1, 2, 4, 8, 12, 16].includes(pngScale) ? (
+                      <option value="">{pngScale}×</option>
+                    ) : null}
+                  </select>
+                  <NumericInput
+                    min={1}
+                    max={32}
+                    unit="×"
+                    defaultValue={4}
+                    data-testid="export-png-scale-num"
+                    aria-label={t('export.extra.pixelScale')}
+                    value={pngScale}
+                    onCommit={setPngScale}
+                  />
+                </div>
+              </div>
               <label className="check-row">
                 <input
                   type="checkbox"
@@ -483,16 +505,38 @@ export function ExportModal({
                   />
                 </div>
               </label>
-              <label className="select-row">
+              <div className="select-row">
                 <span>{t('export.exportScale')}</span>
-                <select value={sheetScale} onChange={(e) => setSheetScale(Number(e.target.value))}>
-                  {[1, 2, 4, 8].map((s) => (
-                    <option key={s} value={s}>
-                      {s}×
-                    </option>
-                  ))}
-                </select>
-              </label>
+                <div className="layer-props-pair">
+                  <select
+                    aria-label={t('export.exportScale')}
+                    value={[1, 2, 4, 8].includes(sheetScale) ? String(sheetScale) : ''}
+                    onChange={(e) => {
+                      const v = Number(e.target.value)
+                      if (v >= 1) setSheetScale(v)
+                    }}
+                  >
+                    {[1, 2, 4, 8].map((s) => (
+                      <option key={s} value={s}>
+                        {s}×
+                      </option>
+                    ))}
+                    {![1, 2, 4, 8].includes(sheetScale) ? (
+                      <option value="">{sheetScale}×</option>
+                    ) : null}
+                  </select>
+                  <NumericInput
+                    min={1}
+                    max={16}
+                    unit="×"
+                    defaultValue={1}
+                    data-testid="export-sheet-scale-num"
+                    aria-label={t('export.exportScale')}
+                    value={sheetScale}
+                    onCommit={setSheetScale}
+                  />
+                </div>
+              </div>
               <label className="check-row">
                 <input
                   type="checkbox"
@@ -599,24 +643,43 @@ export function ExportModal({
                   <option value="mp4">{t('export.extra.animFmtMp4')}</option>
                 </select>
               </label>
-              <label className="select-row">
+              <div className="select-row">
                 <span>{t('export.scale')}</span>
-                <select
-                  data-testid="export-animation-scale"
-                  value={gifScale}
-                  onChange={(e) => setGifScale(Number(e.target.value))}
-                >
-                  {[1, 2, 4, 6, 8].map((s) => (
-                    <option key={s} value={s}>
-                      {t('export.extra.scaleDim', {
-                        scale: s,
-                        w: docWidth * s,
-                        h: docHeight * s,
-                      })}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                <div className="layer-props-pair">
+                  <select
+                    data-testid="export-animation-scale"
+                    aria-label={t('export.scale')}
+                    value={[1, 2, 4, 6, 8].includes(gifScale) ? String(gifScale) : ''}
+                    onChange={(e) => {
+                      const v = Number(e.target.value)
+                      if (v >= 1) setGifScale(v)
+                    }}
+                  >
+                    {[1, 2, 4, 6, 8].map((s) => (
+                      <option key={s} value={s}>
+                        {t('export.extra.scaleDim', {
+                          scale: s,
+                          w: docWidth * s,
+                          h: docHeight * s,
+                        })}
+                      </option>
+                    ))}
+                    {![1, 2, 4, 6, 8].includes(gifScale) ? (
+                      <option value="">{gifScale}×</option>
+                    ) : null}
+                  </select>
+                  <NumericInput
+                    min={1}
+                    max={16}
+                    unit="×"
+                    defaultValue={4}
+                    data-testid="export-animation-scale-num"
+                    aria-label={t('export.scale')}
+                    value={gifScale}
+                    onCommit={setGifScale}
+                  />
+                </div>
+              </div>
               <label className="select-row">
                 <span>{t('export.direction')}</span>
                 <select
@@ -742,24 +805,43 @@ export function ExportModal({
                   ))}
                 </select>
               </label>
-              <label className="select-row">
+              <div className="select-row">
                 <span>{t('export.scale')}</span>
-                <select
-                  data-testid="export-timelapse-scale"
-                  value={timelapseScale}
-                  onChange={(e) => setTimelapseScale(Number(e.target.value))}
-                >
-                  {[1, 2, 4, 6, 8].map((s) => (
-                    <option key={s} value={s}>
-                      {t('export.extra.scaleDim', {
-                        scale: s,
-                        w: docWidth * s,
-                        h: docHeight * s,
-                      })}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                <div className="layer-props-pair">
+                  <select
+                    data-testid="export-timelapse-scale"
+                    aria-label={t('export.scale')}
+                    value={[1, 2, 4, 6, 8].includes(timelapseScale) ? String(timelapseScale) : ''}
+                    onChange={(e) => {
+                      const v = Number(e.target.value)
+                      if (v >= 1) setTimelapseScale(v)
+                    }}
+                  >
+                    {[1, 2, 4, 6, 8].map((s) => (
+                      <option key={s} value={s}>
+                        {t('export.extra.scaleDim', {
+                          scale: s,
+                          w: docWidth * s,
+                          h: docHeight * s,
+                        })}
+                      </option>
+                    ))}
+                    {![1, 2, 4, 6, 8].includes(timelapseScale) ? (
+                      <option value="">{timelapseScale}×</option>
+                    ) : null}
+                  </select>
+                  <NumericInput
+                    min={1}
+                    max={16}
+                    unit="×"
+                    defaultValue={4}
+                    data-testid="export-timelapse-scale-num"
+                    aria-label={t('export.scale')}
+                    value={timelapseScale}
+                    onCommit={setTimelapseScale}
+                  />
+                </div>
+              </div>
               <label className="check-row">
                 <input
                   type="checkbox"

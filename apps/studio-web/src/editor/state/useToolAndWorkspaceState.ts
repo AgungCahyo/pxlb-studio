@@ -23,8 +23,10 @@ import {
 import type { SelectionNudgeSession } from '../controllers/useSelectionNudge'
 import type { MoveSessionState } from '../interaction/usePointerAndGestureController'
 import {
+  clampPropertiesDockWidth,
   moveBottomDockPanelByStep,
   type BottomDockPanelId,
+  type PropertiesDockSide,
   type WorkspaceLayoutProfile,
   type WorkspacePanelId,
   type WorkspaceProfileId,
@@ -85,7 +87,7 @@ import type { WorkspacePreferences } from '../components/SettingsModal'
 import type { WandOptions } from '../components/SelectionOptionsBar'
 import type { GestureConfig } from '../components/FloatingPanels'
 import type { AdditionalToolTab } from '../components/AdditionalToolsModal'
-import type { ToolPreset } from '../components/CanvasToolsDialogs'
+import { normalizeToolPreset, type ToolPreset } from '../tools/toolPresets'
 import type { TileToolMode } from '../components/TilesetPanel'
 import type {
   CustomBrushStamp,
@@ -275,6 +277,7 @@ export function useToolAndWorkspaceState() {
     readonly timelineDockWidth?: number
     readonly gestureDockHeight?: number | null
     readonly paletteDockHeight?: number | null
+    readonly propertiesDockWidth?: number
   } | null>(null)
   const activeLiveResize = liveResize?.profileId === activeProfileId ? liveResize : null
 
@@ -293,6 +296,8 @@ export function useToolAndWorkspaceState() {
     activeLiveResize !== null && 'paletteDockHeight' in activeLiveResize
       ? activeLiveResize.paletteDockHeight!
       : activeProfile.paletteDockHeight
+  const propertiesDockWidth =
+    activeLiveResize?.propertiesDockWidth ?? activeProfile.propertiesDockWidth
 
   const setDockHeight = useCallback(
     (next: SetStateAction<number>) => {
@@ -437,8 +442,21 @@ export function useToolAndWorkspaceState() {
     [updateActiveProfile],
   )
 
+  const setPropertiesDockWidth = useCallback(
+    (next: SetStateAction<number>) => {
+      setLiveResize((prev) => {
+        const base = prev?.profileId === activeProfileId ? prev : { profileId: activeProfileId }
+        const curr = base.propertiesDockWidth ?? activeProfile.propertiesDockWidth
+        const val = clampPropertiesDockWidth(typeof next === 'function' ? next(curr) : next)
+        return { ...base, propertiesDockWidth: val }
+      })
+    },
+    [activeProfileId, activeProfile.propertiesDockWidth],
+  )
+
   const setPanelCollapsed = useCallback(
-    (panelId: BottomDockPanelId, next: SetStateAction<boolean>) => {
+    (panelId: WorkspacePanelId, next: SetStateAction<boolean>) => {
+      if (panelId === 'reference') return
       updateActiveProfile((p) => {
         const curr = p.collapsedPanels[panelId]
         const val = typeof next === 'function' ? next(curr) : next
@@ -535,6 +553,30 @@ export function useToolAndWorkspaceState() {
       updateActiveProfile((p) => ({
         ...p,
         contextOpen: typeof next === 'function' ? next(p.contextOpen) : next,
+      }))
+    },
+    [updateActiveProfile],
+  )
+  const propertiesOpen = visiblePanels.properties
+  const setPropertiesOpen = useCallback(
+    (next: SetStateAction<boolean>) => {
+      setPanelVisible('properties', next)
+    },
+    [setPanelVisible],
+  )
+  const propertiesCollapsed = collapsedPanels.properties
+  const setPropertiesCollapsed = useCallback(
+    (next: SetStateAction<boolean>) => {
+      setPanelCollapsed('properties', next)
+    },
+    [setPanelCollapsed],
+  )
+  const propertiesDockSide: PropertiesDockSide = activeProfile.propertiesDockSide
+  const setPropertiesDockSide = useCallback(
+    (next: PropertiesDockSide) => {
+      updateActiveProfile((p) => ({
+        ...p,
+        propertiesDockSide: next,
       }))
     },
     [updateActiveProfile],
@@ -695,7 +737,9 @@ export function useToolAndWorkspaceState() {
   const [rotAngleDeg, setRotAngleDeg] = useState(15)
 
   const [toolPresets, setToolPresets] = useState<ToolPreset[]>(() =>
-    loadToolPresets<ToolPreset>(),
+    loadToolPresets<unknown>()
+      .map((raw) => normalizeToolPreset(raw))
+      .filter((item): item is ToolPreset => item !== null),
   )
   const [customBrushes, setCustomBrushes, customBrushesRef] = useSyncedState<CustomBrushStamp[]>(
     () => loadCustomBrushes<CustomBrushStamp>(),
@@ -1112,6 +1156,10 @@ export function useToolAndWorkspaceState() {
     setGestureHeight,
     paletteHeight,
     setPaletteHeight,
+    propertiesDockWidth,
+    setPropertiesDockWidth,
+    propertiesDockSide,
+    setPropertiesDockSide,
     canvasDropActive,
     setCanvasDropActive,
     layersOpen,
@@ -1120,6 +1168,10 @@ export function useToolAndWorkspaceState() {
     setGestureOpen,
     paletteOpen,
     setPaletteOpen,
+    propertiesOpen,
+    setPropertiesOpen,
+    propertiesCollapsed,
+    setPropertiesCollapsed,
     previewOpen,
     setPreviewOpen,
     symmetryOpen,

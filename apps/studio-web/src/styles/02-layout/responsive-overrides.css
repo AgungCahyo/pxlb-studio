@@ -22,7 +22,8 @@
    Tablet Portrait / Narrow Desktop Adaptive Layout (BUG-RS-004 & BUG-RS-005)
    ============================================================ */
 .studio[data-workspace-mode='tablet'] .top-hud {
-  height: 44px;
+  top: 4px;
+  height: 34px;
   flex-wrap: nowrap;
   align-items: center;
   gap: 6px;
@@ -45,29 +46,34 @@
 }
 
 .studio[data-workspace-mode='tablet'] .workspace {
-  --dock-base-height: 96px;
-  --expanded-row1-height: 96px;
+  --dock-base-height: 136px;
+  --expanded-row1-height: 92px;
 }
 
 .studio[data-workspace-mode='tablet'] .workspace:not(.dock-resized) {
-  --layers-effective-height: 128px;
+  --layers-effective-height: 136px;
 }
 
-.studio[data-workspace-mode='tablet'] .workspace:not(.layers-dock-left):not(.layers-dock-right):not(.timeline-hidden):not(.no-bottom-dock) {
+.studio[data-workspace-mode='tablet'] .workspace:not(.layers-dock-left):not(.layers-dock-right):not(.timeline-hidden):not(.no-bottom-dock):not(.timeline-expanded-width) {
+  --dock-effective-height: max(var(--dock-base-height), var(--layers-effective-height));
+}
+
+.studio[data-workspace-mode='tablet'] .workspace.timeline-expanded-width:not(.layers-dock-left):not(.layers-dock-right):not(.timeline-hidden):not(.no-bottom-dock) {
+  --layers-effective-height: 124px;
   --dock-effective-height: calc(var(--expanded-row1-height) + 6px + var(--layers-effective-height));
 }
 
-.studio[data-workspace-mode='tablet'] .workspace:not(.layers-dock-left):not(.layers-dock-right):not(.timeline-hidden).side-docks-collapsed {
-  --expanded-row1-height: 36px;
-  --dock-effective-height: calc(36px + 6px + var(--layers-effective-height));
+.studio[data-workspace-mode='tablet'] .workspace.timeline-expanded-width:not(.layers-dock-left):not(.layers-dock-right):not(.timeline-hidden).side-docks-collapsed {
+  --expanded-row1-height: 34px;
+  --dock-effective-height: calc(34px + 6px + var(--layers-effective-height));
 }
 
-.studio[data-workspace-mode='tablet'] .workspace:not(.layers-dock-left):not(.layers-dock-right):not(.timeline-hidden).layers-collapsed {
-  --dock-effective-height: calc(var(--expanded-row1-height) + 6px + 36px);
+.studio[data-workspace-mode='tablet'] .workspace.timeline-expanded-width:not(.layers-dock-left):not(.layers-dock-right):not(.timeline-hidden).layers-collapsed {
+  --dock-effective-height: calc(var(--expanded-row1-height) + 6px + 34px);
 }
 
-.studio[data-workspace-mode='tablet'] .workspace:not(.layers-dock-left):not(.layers-dock-right):not(.timeline-hidden).layers-collapsed.side-docks-collapsed {
-  --dock-effective-height: 78px;
+.studio[data-workspace-mode='tablet'] .workspace.timeline-expanded-width:not(.layers-dock-left):not(.layers-dock-right):not(.timeline-hidden).layers-collapsed.side-docks-collapsed {
+  --dock-effective-height: 74px;
 }
 
 .studio[data-workspace-mode='tablet'] .workspace.side-docks-hidden.bottom-dock-only-timeline {
@@ -77,31 +83,41 @@
 
 .studio[data-workspace-mode='tablet'] .workspace.side-docks-hidden.bottom-dock-only-timeline.layers-collapsed {
   --expanded-row1-height: 0px;
-  --dock-effective-height: 36px;
+  --dock-effective-height: 34px;
 }
 
 .studio[data-workspace-mode='tablet'] .slider-rail,
 .studio[data-workspace-mode='tablet'] .context-rail {
-  top: 54px;
-  max-height: calc(100% - var(--dock-effective-height, 230px) - 62px);
+  top: 42px;
+  max-height: calc(100% - var(--dock-effective-height, 136px) - 50px);
 }
 
 .studio[data-workspace-mode='tablet'] .layers-panel.dock-side {
-  top: 54px;
+  top: 42px;
 }
 
 .studio[data-workspace-mode='tablet'] .viewport {
-  padding-top: 54px;
-  padding-bottom: calc(var(--dock-effective-height, 230px) + 12px);
+  padding-top: 42px;
+  padding-bottom: calc(var(--dock-effective-height, 136px) + 10px);
 }
 
 .studio[data-workspace-mode='tablet'] .symmetry-panel {
-  bottom: calc(var(--dock-effective-height, 230px) + 12px);
-  max-height: calc(100% - var(--dock-effective-height, 230px) - 64px);
+  bottom: calc(var(--dock-effective-height, 136px) + 10px);
+  max-height: calc(100% - var(--dock-effective-height, 136px) - 54px);
 }
 
-.studio[data-workspace-mode='tablet'] .workspace:not(.layers-dock-left):not(.layers-dock-right) .bottom-dock,
-.studio[data-workspace-mode='tablet'].left-handed .workspace:not(.layers-dock-left):not(.layers-dock-right) .bottom-dock {
+.studio[data-workspace-mode='tablet'] .workspace:not(.layers-dock-left):not(.layers-dock-right):not(.timeline-expanded-width) .bottom-dock,
+.studio[data-workspace-mode='tablet'].left-handed .workspace:not(.layers-dock-left):not(.layers-dock-right):not(.timeline-expanded-width) .bottom-dock {
+  --gesture-width: 108px;
+  --palette-width: 176px;
+  left: 6px;
+  right: 6px;
+  bottom: 6px;
+  grid-template-columns: var(--dock-columns, minmax(0, 108px) minmax(0, 176px) minmax(0, 1fr));
+}
+
+.studio[data-workspace-mode='tablet'] .workspace.timeline-expanded-width:not(.layers-dock-left):not(.layers-dock-right) .bottom-dock,
+.studio[data-workspace-mode='tablet'].left-handed .workspace.timeline-expanded-width:not(.layers-dock-left):not(.layers-dock-right) .bottom-dock {
   left: 6px;
   right: 6px;
   bottom: 6px;
@@ -113,27 +129,29 @@
   grid-template-columns: minmax(0, 1fr);
 }
 
-.studio[data-workspace-mode='tablet'] .workspace:not(.layers-dock-left):not(.layers-dock-right) [data-testid='gesture-pad'].dock-panel.open,
-.studio[data-workspace-mode='tablet'] .workspace:not(.layers-dock-left):not(.layers-dock-right) .palette-section.dock-panel.open {
+.studio[data-workspace-mode='tablet'] .workspace.timeline-expanded-width:not(.layers-dock-left):not(.layers-dock-right) [data-testid='gesture-pad'].dock-panel.open,
+.studio[data-workspace-mode='tablet'] .workspace.timeline-expanded-width:not(.layers-dock-left):not(.layers-dock-right) .palette-section.dock-panel.open {
   height: var(--expanded-row1-height);
 }
 
-.studio[data-workspace-mode='tablet'] .workspace:not(.layers-dock-left):not(.layers-dock-right) .layers-panel:not(.dock-side) {
+.studio[data-workspace-mode='tablet'] .workspace.timeline-expanded-width:not(.layers-dock-left):not(.layers-dock-right) .layers-panel:not(.dock-side) {
   grid-column: 1 / -1;
 }
 
 .studio[data-workspace-mode='tablet'] .layers-panel:not(.dock-side) .timeline-toolbar {
-  flex-wrap: wrap;
-  overflow-x: visible;
-  gap: 4px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  gap: 3px;
 }
 
 .studio[data-workspace-mode='tablet'] .layers-panel:not(.dock-side) .timeline-toolbar-group {
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  flex-shrink: 0;
 }
 
 .studio[data-workspace-mode='tablet'] .layers-panel:not(.dock-side) .timeline-matrix {
-  grid-template-columns: minmax(210px, 1.25fr) minmax(160px, 1fr);
+  grid-template-columns: minmax(184px, 1.25fr) minmax(120px, 1fr);
 }
 
 @media (pointer: coarse) {
@@ -165,14 +183,26 @@
   }
 
   .studio[data-workspace-mode='tablet'] .top-hud {
+    top: 4px;
     height: 48px;
   }
 
   .studio[data-workspace-mode='tablet'] .slider-rail,
   .studio[data-workspace-mode='tablet'] .context-rail {
-    top: 58px;
+    top: 56px;
     width: 50px;
-    max-height: calc(100% - var(--dock-effective-height, 250px) - 66px);
+    max-height: calc(100% - var(--dock-effective-height, 140px) - 64px);
+  }
+
+  .studio[data-workspace-mode='tablet'] .context-group {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  .studio[data-workspace-mode='tablet'] .context-group:not(:last-child)::after {
+    grid-column: auto;
+    width: 18px;
   }
 
   .studio[data-workspace-mode='tablet'] .viewport {

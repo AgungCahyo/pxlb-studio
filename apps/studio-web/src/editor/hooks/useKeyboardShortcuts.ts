@@ -8,8 +8,10 @@ import {
 } from 'react'
 import type { GestureAction } from '../components/FloatingPanels'
 import type {
-  ShortcutActionId,
+  HoldAltOverride,
+  HoldSpaceOverride,
   KeyboardShortcutMap,
+  ShortcutActionId,
 } from '../config/keyboardShortcuts'
 import {
   findShortcutAction,
@@ -92,6 +94,8 @@ export function matchCustomShortcutAction(
   if (combo === null) return null
   const matched = findShortcutAction(shortcutMap, combo)
   if (matched !== null) return matched
+  if (combo === 'Mod+=' && shortcutMap['view-zoom-in'] === 'Mod+Plus') return 'view-zoom-in'
+  if (combo === 'Mod+_' && shortcutMap['view-zoom-out'] === 'Mod+-') return 'view-zoom-out'
   if (combo === 'V' && shortcutMap['tool-move'] === 'M') return 'tool-move'
   if (combo === 'Mod+Shift+Z' && shortcutMap['edit-redo'] === 'Mod+Y') return 'edit-redo'
   return null
@@ -172,8 +176,11 @@ export interface UseKeyboardShortcutsParams {
   readonly setBrushSize: Dispatch<SetStateAction<number>>
   readonly onSpaceHeldChange?: (held: boolean) => void
   readonly onAltHeldChange?: (held: boolean) => void
+  readonly holdSpaceOverride?: HoldSpaceOverride | undefined
+  readonly holdAltOverride?: HoldAltOverride | undefined
   readonly onSwapColors?: () => void
   readonly onOpenTextTool?: () => void
+  readonly onTogglePropertiesPanel?: () => void
   readonly onZoomIn?: () => void
   readonly onZoomOut?: () => void
   readonly onDeselect?: () => void
@@ -401,8 +408,10 @@ export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
           current.onSetShapeModifier?.('move')
           return
         }
-        current.spaceRef.current = true
-        current.onSpaceHeldChange?.(true)
+        if ((current.holdSpaceOverride ?? 'pan') !== 'none') {
+          current.spaceRef.current = true
+          current.onSpaceHeldChange?.(true)
+        }
         return
       }
       if (event.key === 'Alt') {
@@ -411,7 +420,7 @@ export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
           current.onSetShapeModifier?.('rotate')
           return
         }
-        if (!event.ctrlKey && !event.metaKey) {
+        if (!event.ctrlKey && !event.metaKey && (current.holdAltOverride ?? 'eyedropper') !== 'none') {
           current.onAltHeldChange?.(true)
         }
         return
@@ -419,46 +428,7 @@ export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
 
       const shortcutMap = resolveKeyboardShortcuts(current.keyboardShortcuts)
       const action = matchCustomShortcutAction(event, shortcutMap)
-      if (action === null) {
-        const hasMod = event.ctrlKey || event.metaKey
-        const lowerKey = event.key.toLowerCase()
-        if (event.key === '?' && !hasMod && !event.altKey) {
-          event.preventDefault()
-          current.setShortcutsReferenceOpen?.((v) => !v)
-          return
-        }
-        if (!hasMod && !event.altKey && !event.shiftKey && lowerKey === 'x' && current.onSwapColors) {
-          event.preventDefault()
-          current.onSwapColors()
-          return
-        }
-        if (!hasMod && !event.altKey && !event.shiftKey && lowerKey === 't' && current.onOpenTextTool) {
-          event.preventDefault()
-          current.onOpenTextTool()
-          return
-        }
-        if (hasMod && !event.altKey && (event.key === '=' || event.key === '+') && current.onZoomIn) {
-          event.preventDefault()
-          current.onZoomIn()
-          return
-        }
-        if (hasMod && !event.altKey && (event.key === '-' || event.key === '_') && current.onZoomOut) {
-          event.preventDefault()
-          current.onZoomOut()
-          return
-        }
-        if (hasMod && !event.altKey && !event.shiftKey && lowerKey === 'd' && current.onDeselect) {
-          event.preventDefault()
-          current.onDeselect()
-          return
-        }
-        if (!hasMod && !event.altKey && event.shiftKey && lowerKey === 'i' && current.onInvertSelection) {
-          event.preventDefault()
-          current.onInvertSelection()
-          return
-        }
-        return
-      }
+      if (action === null) return
 
       switch (action) {
         case 'tool-brush':
@@ -506,6 +476,14 @@ export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
         case 'tool-neon-pen':
           current.selectTool('neon-pen')
           return
+        case 'tool-swap-colors':
+          event.preventDefault()
+          current.onSwapColors?.()
+          return
+        case 'tool-text':
+          event.preventDefault()
+          current.onOpenTextTool?.()
+          return
         case 'edit-undo':
           event.preventDefault()
           if (current.floatingPasteSessionRef?.current != null) {
@@ -529,6 +507,14 @@ export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
         case 'edit-select-all':
           event.preventDefault()
           current.handleSelectAllLayerContent()
+          return
+        case 'edit-deselect':
+          event.preventDefault()
+          current.onDeselect?.()
+          return
+        case 'edit-invert-selection':
+          event.preventDefault()
+          current.onInvertSelection?.()
           return
         case 'edit-copy':
           if (current.selection !== null || current.floatingPasteSessionRef?.current != null) {
@@ -619,6 +605,22 @@ export function useKeyboardShortcuts(params: UseKeyboardShortcutsParams) {
         case 'view-fit':
           event.preventDefault()
           current.fitView()
+          return
+        case 'view-zoom-in':
+          event.preventDefault()
+          current.onZoomIn?.()
+          return
+        case 'view-zoom-out':
+          event.preventDefault()
+          current.onZoomOut?.()
+          return
+        case 'view-toggle-properties':
+          event.preventDefault()
+          current.onTogglePropertiesPanel?.()
+          return
+        case 'view-help-shortcuts':
+          event.preventDefault()
+          current.setShortcutsReferenceOpen?.((v) => !v)
           return
         case 'frame-prev':
           event.preventDefault()

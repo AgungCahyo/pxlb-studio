@@ -4,7 +4,7 @@
 .slider-rail {
   position: absolute;
   top: 54px;
-  left: calc(6px + var(--layers-left-offset));
+  left: calc(6px + var(--layers-left-offset) + var(--props-left-offset, 0px));
   width: 46px;
   display: flex;
   flex-direction: column;
@@ -18,11 +18,13 @@
 
 .left-handed .slider-rail {
   left: auto;
-  right: calc(6px + var(--layers-right-offset));
+  right: calc(6px + var(--layers-right-offset) + var(--props-right-offset, 0px));
 }
 
 .studio:not(.left-handed) .workspace.layers-dock-left.layers-collapsed .slider-rail,
-.studio.left-handed .workspace.layers-dock-right.layers-collapsed .slider-rail {
+.studio.left-handed .workspace.layers-dock-right.layers-collapsed .slider-rail,
+.studio:not(.left-handed) .workspace.props-dock-left.props-collapsed .slider-rail,
+.studio.left-handed .workspace.props-dock-right.props-collapsed .slider-rail {
   top: 86px;
 }
 
@@ -317,7 +319,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 54px calc(56px + var(--layers-right-offset)) calc(var(--dock-effective-height, var(--dock-height, 148px)) + 14px) calc(58px + var(--layers-left-offset));
+  padding: 54px calc(56px + var(--layers-right-offset) + var(--props-right-offset, 0px)) calc(var(--dock-effective-height, var(--dock-height, 148px)) + 14px) calc(58px + var(--layers-left-offset) + var(--props-left-offset, 0px));
   min-width: 0;
   min-height: 0;
   overflow: hidden;
@@ -913,7 +915,7 @@
 .context-rail {
   position: absolute;
   top: 54px;
-  right: calc(6px + var(--layers-right-offset));
+  right: calc(6px + var(--layers-right-offset) + var(--props-right-offset, 0px));
   width: 36px;
   height: fit-content;
   max-height: calc(100% - var(--dock-effective-height, 148px) - 70px);
@@ -931,11 +933,13 @@
 
 .left-handed .context-rail {
   right: auto;
-  left: calc(6px + var(--layers-left-offset));
+  left: calc(6px + var(--layers-left-offset) + var(--props-left-offset, 0px));
 }
 
 .studio:not(.left-handed) .workspace.layers-dock-right.layers-collapsed .context-rail,
-.studio.left-handed .workspace.layers-dock-left.layers-collapsed .context-rail {
+.studio.left-handed .workspace.layers-dock-left.layers-collapsed .context-rail,
+.studio:not(.left-handed) .workspace.props-dock-right.props-collapsed .context-rail,
+.studio.left-handed .workspace.props-dock-left.props-collapsed .context-rail {
   top: 86px;
 }
 
@@ -1095,6 +1099,108 @@
   display: inline-grid;
   place-items: center;
   font-size: 11px;
+}
+
+.rail-inline-num {
+  width: 44px;
+  min-width: 40px;
+  height: 20px;
+  min-height: 20px;
+  padding: 0 4px;
+  font-size: 10px;
+  text-align: right;
+}
+
+.rail-more-popover {
+  padding: 8px 10px;
+  max-height: min(76vh, 420px);
+  overflow-y: auto;
+}
+
+.rail-more-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.rail-more-section {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+}
+
+.rail-more-section:last-of-type {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.rail-more-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.rail-more-section-head .mini-button {
+  min-height: 22px;
+  padding: 0 7px;
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.rail-more-select {
+  width: 100%;
+  min-height: 24px;
+  padding: 2px 24px 2px 6px;
+  background-color: var(--input-bg);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  color: var(--text);
+  font-size: 11px;
+}
+
+.rail-more-empty {
+  margin: 0;
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.rail-more-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.rail-more-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--text);
+}
+
+.rail-more-row .numeric-input {
+  width: 64px;
+  min-width: 56px;
+  height: 22px;
+  min-height: 22px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.sheet-more-options-group {
+  width: 100%;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
 }
 
 /* =========================================

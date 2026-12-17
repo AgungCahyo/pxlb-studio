@@ -9,6 +9,7 @@ import {
 import { getOppositeFaceId } from '@pxlb/volumetric'
 import { usePopoverDismiss } from '../../components/usePopoverDismiss'
 import { Icon } from '../../icons'
+import { NumericInput } from '../../input/NumericInput'
 import { useStudioText } from '../../localeContext'
 import {
   MAX_VOLUMETRIC_ONION_SKIN_OPACITY,
@@ -333,7 +334,7 @@ export function SixFaceSwitcherStrip({
                 <span>{t('vol.onionSkinEnable')}</span>
               </label>
 
-              <label className="vol-onion-slider-row">
+              <div className="vol-onion-slider-row">
                 <span className="vol-onion-slider-label">{t('vol.onionSkinOpacity')}</span>
                 <input
                   type="range"
@@ -350,10 +351,25 @@ export function SixFaceSwitcherStrip({
                     })
                   }
                 />
+                <NumericInput
+                  min={Math.round(MIN_VOLUMETRIC_ONION_SKIN_OPACITY * 100)}
+                  max={Math.round(MAX_VOLUMETRIC_ONION_SKIN_OPACITY * 100)}
+                  step={5}
+                  unit="%"
+                  data-testid="vol-onion-opacity-num"
+                  aria-label={t('vol.onionSkinOpacity')}
+                  value={opacityPct}
+                  onCommit={(val) =>
+                    onChangeOnionSkinSettings({
+                      ...onionSkinSettings,
+                      opacity: clampVolumetricOnionSkinOpacity(val / 100),
+                    })
+                  }
+                />
                 <span className="vol-onion-slider-val tabular" data-testid="vol-onion-opacity-value">
                   {opacityPct}%
                 </span>
-              </label>
+              </div>
 
               <label className="vol-onion-check-row">
                 <input
