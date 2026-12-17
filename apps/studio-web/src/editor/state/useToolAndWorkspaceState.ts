@@ -101,9 +101,15 @@ import type { ExtractedTile, TilePlacementMode } from '../tileset'
 import { fitZoom } from '../utils/geometry'
 import { useImmediateRefState, useSyncedState } from './useSyncedState'
 import {
+  DEFAULT_TEXT_TOOL_CONFIG,
+  TEXT_TOOL_CONFIG_STORAGE_KEY,
+  loadPersistedTextToolConfig,
   loadPersistedToolOptions,
+  normalizePersistedTextToolConfig,
+  savePersistedTextToolConfig,
   savePersistedToolOptions,
   type EyedropperSamplingMode,
+  type PersistedTextToolConfig,
 } from '../tools/toolSystem'
 
 export function computeUpdatedRecentColors(
@@ -161,6 +167,9 @@ export function useToolAndWorkspaceState() {
   )
   const [sprayIntensity, setSprayIntensity, sprayIntensityRef] = useSyncedState(
     initialToolOptions.sprayIntensity,
+  )
+  const [textToolConfig, setTextToolConfig] = useState<PersistedTextToolConfig>(() =>
+    loadPersistedTextToolConfig(),
   )
   const [spaceHeld, setSpaceHeld] = useState(false)
   const [altHeld, setAltHeld] = useState(false)
@@ -934,6 +943,18 @@ export function useToolAndWorkspaceState() {
     lightingToolOptions,
   ])
   useEffect(() => {
+    savePersistedTextToolConfig(textToolConfig)
+  }, [textToolConfig])
+
+  const updateTextToolConfig = useCallback((patch: Partial<PersistedTextToolConfig>) => {
+    setTextToolConfig((curr) => normalizePersistedTextToolConfig({ ...curr, ...patch }))
+  }, [])
+
+  const resetTextToolConfig = useCallback(() => {
+    setTextToolConfig(DEFAULT_TEXT_TOOL_CONFIG)
+  }, [])
+
+  useEffect(() => {
     void syncCustomUiFontFace(customUiFont, prefs.uiFontMode).catch(() => {
       // Ignore font load errors on corrupted stored fonts
     })
@@ -953,6 +974,9 @@ export function useToolAndWorkspaceState() {
       }
       if (event.key === null || event.key === DOWNLOADED_THEMES_STORAGE_KEY) {
         setDownloadedThemes(loadDownloadedThemes())
+      }
+      if (event.key === null || event.key === TEXT_TOOL_CONFIG_STORAGE_KEY) {
+        setTextToolConfig(loadPersistedTextToolConfig())
       }
     }
     window.addEventListener('storage', onStorage)
@@ -1070,6 +1094,10 @@ export function useToolAndWorkspaceState() {
     sprayIntensity,
     setSprayIntensity,
     sprayIntensityRef,
+    textToolConfig,
+    setTextToolConfig,
+    updateTextToolConfig,
+    resetTextToolConfig,
     previousColor,
     recentColors,
     // Viewport & HUD state

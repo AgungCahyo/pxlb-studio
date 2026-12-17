@@ -248,9 +248,21 @@
 }
 
 .icon-button {
+  position: relative;
   width: 28px;
   min-height: 28px;
   padding: 0;
+}
+
+.icon-button .save-dirty-dot {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: #f59e0b;
+  pointer-events: none;
 }
 
 .settings-cluster .icon-button,

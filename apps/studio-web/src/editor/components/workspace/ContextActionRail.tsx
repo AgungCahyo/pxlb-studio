@@ -31,6 +31,7 @@ import {
   type ToolId,
 } from '../../model'
 import {
+  TOOL_PARAM_BOUNDS,
   toolSupportsOpacity,
   toolUsesBrushSize,
   type EyedropperSamplingMode,
@@ -532,6 +533,49 @@ export function ContextActionRail({
   const [morePlace, setMorePlace] = useState<{ top: number; left: number; width: number } | null>(null)
   const moreBtnRef = useRef<HTMLButtonElement>(null)
   const morePopoverRef = useRef<HTMLDivElement>(null)
+  const [tipsOpen, setTipsOpen] = useState(false)
+  const [tipsPlace, setTipsPlace] = useState<{ top: number; left: number } | null>(null)
+  const tipsBtnRef = useRef<HTMLButtonElement>(null)
+  const tipsPopoverRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    setTipsOpen(false)
+  }, [tool])
+
+  useEffect(() => {
+    if (!tipsOpen || layout === 'sheet') return
+    function placePopover(): void {
+      const trigger = tipsBtnRef.current
+      if (trigger === null) return
+      const rect = trigger.getBoundingClientRect()
+      const popWidth = 76
+      const leftHanded = trigger.closest('.left-handed') !== null
+      const preferred = leftHanded ? rect.right + 8 : rect.left - popWidth - 8
+      const left = Math.max(8, Math.min(preferred, window.innerWidth - popWidth - 8))
+      const top = Math.max(8, Math.min(rect.top, window.innerHeight - 96))
+      setTipsPlace({ top, left })
+    }
+    placePopover()
+    function onPointerDown(event: PointerEvent): void {
+      const target = event.target
+      if (!(target instanceof Node)) return
+      if (tipsBtnRef.current?.contains(target) || tipsPopoverRef.current?.contains(target)) return
+      setTipsOpen(false)
+    }
+    function onKey(event: KeyboardEvent): void {
+      if (event.key !== 'Escape') return
+      setTipsOpen(false)
+      tipsBtnRef.current?.focus()
+    }
+    window.addEventListener('pointerdown', onPointerDown)
+    window.addEventListener('keydown', onKey)
+    window.addEventListener('resize', placePopover)
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown)
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('resize', placePopover)
+    }
+  }, [tipsOpen, layout])
 
   useEffect(() => {
     if (!moreOpen || layout === 'sheet') return
@@ -630,26 +674,15 @@ export function ContextActionRail({
       <div className="rail-more-section">
         <div className="rail-more-section-head">
           <span>{t('pro.rail.toolParameters')}</span>
-          {onResetActiveTool ? (
-            <button
-              type="button"
-              className="mini-button"
-              data-testid="popover-reset-tool-btn"
-              disabled={!isToolModified}
-              onClick={onResetActiveTool}
-            >
-              ↺ {t('common.reset')}
-            </button>
-          ) : null}
         </div>
         <div className="rail-more-fields">
-          {toolUsesBrushSize(tool) && brushSize !== undefined && onSetBrushSize ? (
+          {layout === 'rail' && toolUsesBrushSize(tool) && brushSize !== undefined && onSetBrushSize ? (
             <label className="rail-more-row">
               <span>{t('rail.brushSize')}</span>
               <NumericInput
-                min={1}
-                max={64}
-                defaultValue={1}
+                min={TOOL_PARAM_BOUNDS.brushSize.min}
+                max={TOOL_PARAM_BOUNDS.brushSize.max}
+                defaultValue={TOOL_PARAM_BOUNDS.brushSize.defaultValue}
                 unit="px"
                 commitOnValidChange
                 data-testid="more-opt-size"
@@ -658,13 +691,13 @@ export function ContextActionRail({
               />
             </label>
           ) : null}
-          {toolSupportsOpacity(tool) && brushOpacity !== undefined && onSetBrushOpacity ? (
+          {layout === 'rail' && toolSupportsOpacity(tool) && brushOpacity !== undefined && onSetBrushOpacity ? (
             <label className="rail-more-row">
               <span>{t('rail.brushOpacity')}</span>
               <NumericInput
-                min={1}
-                max={100}
-                defaultValue={100}
+                min={TOOL_PARAM_BOUNDS.brushOpacity.min}
+                max={TOOL_PARAM_BOUNDS.brushOpacity.max}
+                defaultValue={TOOL_PARAM_BOUNDS.brushOpacity.defaultValue}
                 unit="%"
                 commitOnValidChange
                 data-testid="more-opt-opacity"
@@ -673,46 +706,27 @@ export function ContextActionRail({
               />
             </label>
           ) : null}
-          {tool === 'rect' ? (
-            <>
-              {(shapeMode === 'polygon-outline' || shapeMode === 'polygon-filled') ? (
-                <label className="rail-more-row">
-                  <span>{t('pro.rail.polygonSides')}</span>
-                  <NumericInput
-                    min={3}
-                    max={24}
-                    defaultValue={5}
-                    commitOnValidChange
-                    data-testid="more-opt-polygon-sides"
-                    value={polygonSides}
-                    onCommit={(val) => onSetPolygonSides(val)}
-                  />
-                </label>
-              ) : null}
-              {!shapeMode.startsWith('ellipse') ? (
-                <label className="rail-more-row">
-                  <span>{t('ctxRail.extra.polygonRadiusAria')}</span>
-                  <NumericInput
-                    min={0}
-                    max={16}
-                    defaultValue={0}
-                    unit="px"
-                    commitOnValidChange
-                    data-testid="more-opt-corner-radius"
-                    value={polygonCornerRadius}
-                    onCommit={(val) => onSetPolygonCornerRadius(val)}
-                  />
-                </label>
-              ) : null}
-            </>
+          {tool === 'rect' && (shapeMode === 'polygon-outline' || shapeMode === 'polygon-filled') ? (
+            <label className="rail-more-row">
+              <span>{t('pro.rail.polygonSides')}</span>
+              <NumericInput
+                min={TOOL_PARAM_BOUNDS.polygonSides.min}
+                max={TOOL_PARAM_BOUNDS.polygonSides.max}
+                defaultValue={TOOL_PARAM_BOUNDS.polygonSides.defaultValue}
+                commitOnValidChange
+                data-testid="more-opt-polygon-sides"
+                value={polygonSides}
+                onCommit={(val) => onSetPolygonSides(val)}
+              />
+            </label>
           ) : null}
           {tool === 'move' ? (
             <label className="rail-more-row">
               <span>{t('ctxRail.extra.rotSpriteAria')}</span>
               <NumericInput
-                min={-180}
-                max={180}
-                defaultValue={15}
+                min={TOOL_PARAM_BOUNDS.rotSpriteAngle.min}
+                max={TOOL_PARAM_BOUNDS.rotSpriteAngle.max}
+                defaultValue={TOOL_PARAM_BOUNDS.rotSpriteAngle.defaultValue}
                 unit="°"
                 commitOnValidChange
                 data-testid="more-opt-rot-angle"
@@ -725,9 +739,9 @@ export function ContextActionRail({
             <label className="rail-more-row">
               <span>{t('pro.props.tolerance')}</span>
               <NumericInput
-                min={0}
-                max={255}
-                defaultValue={0}
+                min={TOOL_PARAM_BOUNDS.tolerance.min}
+                max={TOOL_PARAM_BOUNDS.tolerance.max}
+                defaultValue={TOOL_PARAM_BOUNDS.tolerance.defaultValue}
                 commitOnValidChange
                 data-testid="more-opt-bucket-tolerance"
                 value={bucketOptions.tolerance}
@@ -739,9 +753,9 @@ export function ContextActionRail({
             <label className="rail-more-row">
               <span>{t('pro.props.tolerance')}</span>
               <NumericInput
-                min={0}
-                max={255}
-                defaultValue={0}
+                min={TOOL_PARAM_BOUNDS.tolerance.min}
+                max={TOOL_PARAM_BOUNDS.tolerance.max}
+                defaultValue={TOOL_PARAM_BOUNDS.tolerance.defaultValue}
                 commitOnValidChange
                 data-testid="more-opt-wand-tolerance"
                 value={wandOptions.tolerance}
@@ -754,9 +768,9 @@ export function ContextActionRail({
               <label className="rail-more-row">
                 <span>{t('pro.props.tolerance')}</span>
                 <NumericInput
-                  min={0}
-                  max={255}
-                  defaultValue={24}
+                  min={TOOL_PARAM_BOUNDS.colorRangeTolerance.min}
+                  max={TOOL_PARAM_BOUNDS.colorRangeTolerance.max}
+                  defaultValue={TOOL_PARAM_BOUNDS.colorRangeTolerance.defaultValue}
                   commitOnValidChange
                   data-testid="more-opt-cr-tolerance"
                   value={colorRangeOptions.tolerance}
@@ -766,13 +780,13 @@ export function ContextActionRail({
               <label className="rail-more-row">
                 <span>{t('selBar.colorRange.alphaSens')}</span>
                 <NumericInput
-                  min={0}
-                  max={100}
-                  defaultValue={100}
+                  min={TOOL_PARAM_BOUNDS.colorRangeAlpha.min}
+                  max={TOOL_PARAM_BOUNDS.colorRangeAlpha.max}
+                  defaultValue={TOOL_PARAM_BOUNDS.colorRangeAlpha.defaultValue}
                   unit="%"
                   commitOnValidChange
                   data-testid="more-opt-cr-alpha"
-                  value={colorRangeOptions.alphaSensitivity ?? 100}
+                  value={colorRangeOptions.alphaSensitivity ?? TOOL_PARAM_BOUNDS.colorRangeAlpha.defaultValue}
                   onCommit={(val) => onUpdateColorRangeOptions((o) => ({ ...o, alphaSensitivity: val }))}
                 />
               </label>
@@ -783,9 +797,9 @@ export function ContextActionRail({
               <label className="rail-more-row">
                 <span>{t('lightingTool.glowRadius')}</span>
                 <NumericInput
-                  min={1}
-                  max={32}
-                  defaultValue={5}
+                  min={TOOL_PARAM_BOUNDS.lightingGlowRadius.min}
+                  max={TOOL_PARAM_BOUNDS.lightingGlowRadius.max}
+                  defaultValue={TOOL_PARAM_BOUNDS.lightingGlowRadius.defaultValue}
                   unit="px"
                   commitOnValidChange
                   data-testid="more-opt-light-radius"
@@ -796,9 +810,9 @@ export function ContextActionRail({
               <label className="rail-more-row">
                 <span>{t('lightingTool.intensity')}</span>
                 <NumericInput
-                  min={10}
-                  max={250}
-                  defaultValue={115}
+                  min={TOOL_PARAM_BOUNDS.lightingIntensity.min}
+                  max={TOOL_PARAM_BOUNDS.lightingIntensity.max}
+                  defaultValue={TOOL_PARAM_BOUNDS.lightingIntensity.defaultValue}
                   unit="%"
                   commitOnValidChange
                   data-testid="more-opt-light-intensity"
@@ -811,7 +825,7 @@ export function ContextActionRail({
         </div>
       </div>
 
-      {onTogglePropertiesPanel ? (
+      {layout === 'sheet' && onTogglePropertiesPanel ? (
         <button
           type="button"
           className={`button full-width-btn ${propertiesOpen ? 'button-accent' : ''}`}
@@ -886,7 +900,12 @@ export function ContextActionRail({
                 e.stopPropagation()
                 const step = e.shiftKey ? 4 : 1
                 const dir = e.deltaY < 0 ? 1 : -1
-                onSetPolygonSides((s) => Math.max(3, Math.min(24, s + dir * step)))
+                onSetPolygonSides((s) =>
+                  Math.max(
+                    TOOL_PARAM_BOUNDS.polygonSides.min,
+                    Math.min(TOOL_PARAM_BOUNDS.polygonSides.max, s + dir * step),
+                  ),
+                )
               }}
             >
               {polygonSides}
@@ -901,8 +920,8 @@ export function ContextActionRail({
               <span className="tabular">R{polygonCornerRadius}</span>
               <input
                 type="range"
-                min={0}
-                max={16}
+                min={TOOL_PARAM_BOUNDS.polygonCornerRadius.min}
+                max={TOOL_PARAM_BOUNDS.polygonCornerRadius.max}
                 step={1}
                 value={polygonCornerRadius}
                 data-testid="shape-corner-radius"
@@ -914,13 +933,18 @@ export function ContextActionRail({
                   e.stopPropagation()
                   const step = e.shiftKey ? 4 : 1
                   const dir = e.deltaY < 0 ? 1 : -1
-                  onSetPolygonCornerRadius((r) => Math.max(0, Math.min(16, r + dir * step)))
+                  onSetPolygonCornerRadius((r) =>
+                    Math.max(
+                      TOOL_PARAM_BOUNDS.polygonCornerRadius.min,
+                      Math.min(TOOL_PARAM_BOUNDS.polygonCornerRadius.max, r + dir * step),
+                    ),
+                  )
                 }}
               />
               <NumericInput
-                min={0}
-                max={16}
-                defaultValue={0}
+                min={TOOL_PARAM_BOUNDS.polygonCornerRadius.min}
+                max={TOOL_PARAM_BOUNDS.polygonCornerRadius.max}
+                defaultValue={TOOL_PARAM_BOUNDS.polygonCornerRadius.defaultValue}
                 unit="px"
                 commitOnValidChange
                 className={layout === 'sheet' ? 'sheet-range-num' : 'rail-inline-num'}
@@ -1027,17 +1051,25 @@ export function ContextActionRail({
       {tool === 'brush' ? (
         <div className="context-group">
           {(
-            [
-              ['square', 'rect', t('ctxRail.brush.square')],
-              ['round', 'ellipse', t('ctxRail.brush.round')],
-              ['dither', 'dither', t('ctxRail.brush.dither')],
-              ['spray', 'spray', t('ctxRail.brush.spray')],
-              ['spray-opacity', 'spray-opacity', t('ctxRail.brush.sprayOpacity')],
-              ['jumble', 'tiles', t('ctxRail.brush.jumble')],
-              ['contour', 'lasso', t('ctxRail.brush.contour')],
-              ['blur', 'blur', t('ctxRail.brush.blur')],
-              ['custom', 'preset', t('ctxRail.brush.custom')],
-            ] as const
+            layout === 'sheet'
+              ? ([
+                  ['square', 'rect', t('ctxRail.brush.square')],
+                  ['round', 'ellipse', t('ctxRail.brush.round')],
+                  ['dither', 'dither', t('ctxRail.brush.dither')],
+                  ['spray', 'spray', t('ctxRail.brush.spray')],
+                  ['spray-opacity', 'spray-opacity', t('ctxRail.brush.sprayOpacity')],
+                  ['jumble', 'tiles', t('ctxRail.brush.jumble')],
+                  ['contour', 'lasso', t('ctxRail.brush.contour')],
+                  ['blur', 'blur', t('ctxRail.brush.blur')],
+                  ['custom', 'preset', t('ctxRail.brush.custom')],
+                ] as const)
+              : ([
+                  ['square', 'rect', t('ctxRail.brush.square')],
+                  ['round', 'ellipse', t('ctxRail.brush.round')],
+                  ['dither', 'dither', t('ctxRail.brush.dither')],
+                  ['spray', 'spray', t('ctxRail.brush.spray')],
+                  ['spray-opacity', 'spray-opacity', t('ctxRail.brush.sprayOpacity')],
+                ] as const)
           ).map(([modeId, icon, label]) => (
             <button
               key={modeId}
@@ -1051,6 +1083,85 @@ export function ContextActionRail({
               <Icon name={icon} />
             </button>
           ))}
+          {layout === 'rail' ? (
+            <div className="stabilizer-anchor">
+              <button
+                ref={tipsBtnRef}
+                type="button"
+                className={`context-btn ${
+                  brushMode === 'jumble' ||
+                  brushMode === 'contour' ||
+                  brushMode === 'blur' ||
+                  brushMode === 'custom' ||
+                  tipsOpen
+                    ? 'active'
+                    : ''
+                }`}
+                data-testid="brush-mode-more-btn"
+                aria-expanded={tipsOpen}
+                aria-controls="brush-tips-popover"
+                title={`${t('ctxRail.brush.jumble')} / ${t('ctxRail.brush.contour')} / ${t('ctxRail.brush.blur')} / ${t('ctxRail.brush.custom')}`}
+                aria-label={`${t('ctxRail.brush.jumble')} / ${t('ctxRail.brush.custom')}`}
+                onClick={() => setTipsOpen((v) => !v)}
+                onPointerDown={(event) => event.stopPropagation()}
+              >
+                <Icon
+                  name={
+                    brushMode === 'jumble'
+                      ? 'tiles'
+                      : brushMode === 'contour'
+                        ? 'lasso'
+                        : brushMode === 'blur'
+                          ? 'blur'
+                          : 'preset'
+                  }
+                />
+              </button>
+              {tipsOpen
+                ? createPortal(
+                    <div
+                      ref={tipsPopoverRef}
+                      id="brush-tips-popover"
+                      className="stabilizer-popover brush-tips-popover bevel-panel"
+                      role="dialog"
+                      aria-label={t('pro.rail.moreOptions')}
+                      data-testid="brush-tips-popover"
+                      style={
+                        tipsPlace === null
+                          ? undefined
+                          : { top: tipsPlace.top, left: tipsPlace.left }
+                      }
+                      onPointerDown={(event) => event.stopPropagation()}
+                    >
+                      {(
+                        [
+                          ['jumble', 'tiles', t('ctxRail.brush.jumble')],
+                          ['contour', 'lasso', t('ctxRail.brush.contour')],
+                          ['blur', 'blur', t('ctxRail.brush.blur')],
+                          ['custom', 'preset', t('ctxRail.brush.custom')],
+                        ] as const
+                      ).map(([modeId, icon, label]) => (
+                        <button
+                          key={modeId}
+                          type="button"
+                          className={`context-btn ${brushMode === modeId ? 'active' : ''}`}
+                          data-testid={`brush-mode-${modeId}`}
+                          title={label}
+                          aria-label={label}
+                          onClick={() => {
+                            onSelectBrushMode(modeId)
+                            setTipsOpen(false)
+                          }}
+                        >
+                          <Icon name={icon} />
+                        </button>
+                      ))}
+                    </div>,
+                    tipsBtnRef.current?.closest('.studio') ?? document.querySelector('.studio') ?? document.body,
+                  )
+                : null}
+            </div>
+          ) : null}
           {brushMode === 'dither' ? (
             <button
               type="button"
@@ -1087,10 +1198,10 @@ export function ContextActionRail({
               </button>
               <RailRangeControl
                 value={sprayIntensity}
-                min={10}
-                max={100}
-                step={1}
-                defaultValue={50}
+                min={TOOL_PARAM_BOUNDS.sprayIntensity.min}
+                max={TOOL_PARAM_BOUNDS.sprayIntensity.max}
+                step={TOOL_PARAM_BOUNDS.sprayIntensity.step}
+                defaultValue={TOOL_PARAM_BOUNDS.sprayIntensity.defaultValue}
                 glyph="Sp"
                 title={t('ctxRail.extra.sprayDensityTitle')}
                 dialogLabel={t('ctxRail.sprayDensity')}
@@ -1167,10 +1278,10 @@ export function ContextActionRail({
           ) : null}
           <RailRangeControl
             value={stabilizer}
-            min={0}
-            max={100}
-            step={5}
-            defaultValue={0}
+            min={TOOL_PARAM_BOUNDS.stabilizer.min}
+            max={TOOL_PARAM_BOUNDS.stabilizer.max}
+            step={TOOL_PARAM_BOUNDS.stabilizer.step}
+            defaultValue={TOOL_PARAM_BOUNDS.stabilizer.defaultValue}
             glyph="St"
             title={t('ctxRail.extra.stabilizerTitle', { amount: stabilizerTitleAmount })}
             dialogLabel={stabilizerLabel}
@@ -1237,10 +1348,10 @@ export function ContextActionRail({
           {brushMode === 'spray' || brushMode === 'spray-opacity' ? (
             <RailRangeControl
               value={sprayIntensity}
-              min={10}
-              max={100}
-              step={1}
-              defaultValue={50}
+              min={TOOL_PARAM_BOUNDS.sprayIntensity.min}
+              max={TOOL_PARAM_BOUNDS.sprayIntensity.max}
+              step={TOOL_PARAM_BOUNDS.sprayIntensity.step}
+              defaultValue={TOOL_PARAM_BOUNDS.sprayIntensity.defaultValue}
               glyph="Sp"
               title={t('ctxRail.extra.sprayDensityTitle')}
               dialogLabel={t('ctxRail.sprayDensity')}
@@ -1272,10 +1383,10 @@ export function ContextActionRail({
           </button>
           <RailRangeControl
             value={stabilizer}
-            min={0}
-            max={100}
-            step={5}
-            defaultValue={0}
+            min={TOOL_PARAM_BOUNDS.stabilizer.min}
+            max={TOOL_PARAM_BOUNDS.stabilizer.max}
+            step={TOOL_PARAM_BOUNDS.stabilizer.step}
+            defaultValue={TOOL_PARAM_BOUNDS.stabilizer.defaultValue}
             glyph="St"
             title={t('ctxRail.extra.stabilizerTitle', { amount: stabilizerTitleAmount })}
             dialogLabel={stabilizerLabel}
@@ -1488,7 +1599,12 @@ export function ContextActionRail({
               e.stopPropagation()
               const step = e.shiftKey ? 15 : e.altKey ? 1 : 5
               const dir = e.deltaY < 0 ? 1 : -1
-              onSetRotAngleDeg(Math.max(-180, Math.min(180, rotAngleDeg + dir * step)))
+              onSetRotAngleDeg(
+                Math.max(
+                  TOOL_PARAM_BOUNDS.rotSpriteAngle.min,
+                  Math.min(TOOL_PARAM_BOUNDS.rotSpriteAngle.max, rotAngleDeg + dir * step),
+                ),
+              )
             }}
           >
             {rotAngleDeg}°
@@ -1590,7 +1706,10 @@ export function ContextActionRail({
               const dir = e.deltaY < 0 ? 1 : -1
               onUpdateBucketOptions((o) => ({
                 ...o,
-                tolerance: Math.max(0, Math.min(255, o.tolerance + dir * step)),
+                tolerance: Math.max(
+                  TOOL_PARAM_BOUNDS.tolerance.min,
+                  Math.min(TOOL_PARAM_BOUNDS.tolerance.max, o.tolerance + dir * step),
+                ),
               }))
             }}
           >
@@ -1864,17 +1983,17 @@ export function ContextActionRail({
           </div>
           <RailRangeControl
             value={lightingToolOptions.glowRadius}
-            min={1}
-            max={24}
-            step={1}
-            defaultValue={5}
+            min={TOOL_PARAM_BOUNDS.lightingGlowRadius.min}
+            max={TOOL_PARAM_BOUNDS.lightingGlowRadius.max}
+            step={TOOL_PARAM_BOUNDS.lightingGlowRadius.step}
+            defaultValue={TOOL_PARAM_BOUNDS.lightingGlowRadius.defaultValue}
             glyph="R"
             unit="px"
             title={t('lightingTool.glowRadius')}
             dialogLabel={t('lightingTool.glowRadius')}
             testId="lighting-glow-radius"
             popoverId="lighting-glow-radius-popover"
-            active={lightingToolOptions.glowRadius !== 5}
+            active={lightingToolOptions.glowRadius !== TOOL_PARAM_BOUNDS.lightingGlowRadius.defaultValue}
             layout={layout}
             onChange={(val) =>
               onUpdateLightingToolOptions((prev) => ({ ...prev, glowRadius: val }))
@@ -1882,17 +2001,17 @@ export function ContextActionRail({
           />
           <RailRangeControl
             value={lightingToolOptions.intensity}
-            min={10}
-            max={250}
-            step={5}
-            defaultValue={115}
+            min={TOOL_PARAM_BOUNDS.lightingIntensity.min}
+            max={TOOL_PARAM_BOUNDS.lightingIntensity.max}
+            step={TOOL_PARAM_BOUNDS.lightingIntensity.step}
+            defaultValue={TOOL_PARAM_BOUNDS.lightingIntensity.defaultValue}
             glyph="In"
             unit="%"
             title={t('lightingTool.intensity')}
             dialogLabel={t('lightingTool.intensity')}
             testId="lighting-intensity"
             popoverId="lighting-intensity-popover"
-            active={lightingToolOptions.intensity !== 115}
+            active={lightingToolOptions.intensity !== TOOL_PARAM_BOUNDS.lightingIntensity.defaultValue}
             layout={layout}
             onChange={(val) =>
               onUpdateLightingToolOptions((prev) => ({ ...prev, intensity: val }))
@@ -1901,17 +2020,17 @@ export function ContextActionRail({
           {tool === 'light-beam' ? (
             <RailRangeControl
               value={lightingToolOptions.spread}
-              min={5}
-              max={90}
-              step={1}
-              defaultValue={26}
+              min={TOOL_PARAM_BOUNDS.lightingSpread.min}
+              max={TOOL_PARAM_BOUNDS.lightingSpread.max}
+              step={TOOL_PARAM_BOUNDS.lightingSpread.step}
+              defaultValue={TOOL_PARAM_BOUNDS.lightingSpread.defaultValue}
               glyph="Sp"
               unit="°"
               title={t('lightingTool.spread')}
               dialogLabel={t('lightingTool.spread')}
               testId="lighting-beam-spread"
               popoverId="lighting-beam-spread-popover"
-              active={lightingToolOptions.spread !== 26}
+              active={lightingToolOptions.spread !== TOOL_PARAM_BOUNDS.lightingSpread.defaultValue}
               layout={layout}
               onChange={(val) =>
                 onUpdateLightingToolOptions((prev) => ({ ...prev, spread: val }))
@@ -2028,7 +2147,7 @@ export function ContextActionRail({
             ↺
           </button>
         ) : null}
-        {onTogglePropertiesPanel ? (
+        {layout === 'rail' && onTogglePropertiesPanel ? (
           <button
             type="button"
             className={`context-btn ${propertiesOpen ? 'active' : ''}`}

@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import {
+  ALL_BRUSH_MODES,
   DEFAULT_PERSISTED_TOOL_OPTIONS,
   DEFAULT_TEXT_TOOL_CONFIG,
+  TEXT_FONT_PRESETS,
+  TEXT_TOOL_BOUNDS,
   TEXT_TOOL_CONFIG_STORAGE_KEY,
   TOOL_CAPABILITIES,
   TOOL_OPTIONS_STORAGE_KEY,
+  TOOL_PARAM_BOUNDS,
   computeRotatedResizeCursor,
   isToolOptionsModified,
   loadPersistedTextToolConfig,
@@ -316,6 +320,51 @@ describe('per-tool reset and modification detection', () => {
     expect(afterFillReset.bucketOptions.tolerance).toBe(
       DEFAULT_PERSISTED_TOOL_OPTIONS.bucketOptions.tolerance,
     )
+  })
+})
+
+describe('canonical tool and text parameter bounds', () => {
+  it('exposes consistent canonical ranges and clamps out-of-range inputs', () => {
+    expect(ALL_BRUSH_MODES).toContain('spray-opacity')
+    expect(ALL_BRUSH_MODES.length).toBe(9)
+    expect(TEXT_FONT_PRESETS).toContain('monospace')
+
+    const clamped = normalizePersistedToolOptions({
+      brushSize: 0,
+      brushOpacity: 150,
+      sprayIntensity: 1,
+      stabilizer: 200,
+      polygonSides: 1,
+      polygonCornerRadius: 99,
+      lightingToolOptions: {
+        intensity: 999,
+        glowRadius: 0,
+        spread: 999,
+        color: '#ffffff',
+        blendMode: 'screen',
+      },
+    })
+
+    expect(clamped.brushSize).toBe(TOOL_PARAM_BOUNDS.brushSize.min)
+    expect(clamped.brushOpacity).toBe(TOOL_PARAM_BOUNDS.brushOpacity.max)
+    expect(clamped.sprayIntensity).toBe(TOOL_PARAM_BOUNDS.sprayIntensity.min)
+    expect(clamped.stabilizer).toBe(TOOL_PARAM_BOUNDS.stabilizer.max)
+    expect(clamped.polygonSides).toBe(TOOL_PARAM_BOUNDS.polygonSides.min)
+    expect(clamped.polygonCornerRadius).toBe(TOOL_PARAM_BOUNDS.polygonCornerRadius.max)
+    expect(clamped.lightingToolOptions.intensity).toBe(TOOL_PARAM_BOUNDS.lightingIntensity.max)
+    expect(clamped.lightingToolOptions.glowRadius).toBe(TOOL_PARAM_BOUNDS.lightingGlowRadius.min)
+    expect(clamped.lightingToolOptions.spread).toBe(TOOL_PARAM_BOUNDS.lightingSpread.max)
+
+    const clampedText = normalizePersistedTextToolConfig({
+      fontSize: 1,
+      lineSpacing: 99,
+      letterSpacing: -99,
+      threshold: -10,
+    })
+    expect(clampedText.fontSize).toBe(TEXT_TOOL_BOUNDS.fontSize.min)
+    expect(clampedText.lineSpacing).toBe(TEXT_TOOL_BOUNDS.lineSpacing.max)
+    expect(clampedText.letterSpacing).toBe(TEXT_TOOL_BOUNDS.letterSpacing.min)
+    expect(clampedText.threshold).toBe(TEXT_TOOL_BOUNDS.threshold.min)
   })
 })
 

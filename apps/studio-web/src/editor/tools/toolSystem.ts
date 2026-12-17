@@ -266,7 +266,42 @@ export interface PersistedToolOptions {
 
 export const TOOL_OPTIONS_STORAGE_KEY = 'pxlb.toolOptions.v1'
 
-const VALID_BRUSH_MODES = new Set<BrushMode>([
+export const TOOL_PARAM_BOUNDS = {
+  brushSize: { min: 1, max: 64, defaultValue: 1 },
+  brushOpacity: { min: 1, max: 100, defaultValue: 100 },
+  stabilizer: { min: 0, max: 100, step: 5, defaultValue: 0 },
+  sprayIntensity: { min: 10, max: 100, step: 1, defaultValue: 65 },
+  tolerance: { min: 0, max: 255, defaultValue: 0 },
+  colorRangeTolerance: { min: 0, max: 255, defaultValue: 24 },
+  colorRangeAlpha: { min: 0, max: 100, defaultValue: 100 },
+  polygonSides: { min: 3, max: 24, defaultValue: 5 },
+  polygonCornerRadius: { min: 0, max: 16, defaultValue: 0 },
+  lightingIntensity: { min: 10, max: 200, step: 5, defaultValue: 115 },
+  lightingGlowRadius: { min: 1, max: 32, step: 1, defaultValue: 5 },
+  lightingSpread: { min: 5, max: 90, step: 1, defaultValue: 26 },
+  rotSpriteAngle: { min: -180, max: 180, defaultValue: 15 },
+  onionOpacity: { min: 10, max: 80, step: 5, defaultValue: 40 },
+  onionFrameCount: { min: 0, max: 4 },
+  frameDurationMs: { min: 20, max: 10000, step: 10, defaultValue: 100 },
+} as const
+
+export const TEXT_TOOL_BOUNDS = {
+  fontSize: { min: 5, max: 256, defaultValue: 10 },
+  lineSpacing: { min: -4, max: 16, defaultValue: 0 },
+  letterSpacing: { min: -2, max: 12, defaultValue: 0 },
+  threshold: { min: 16, max: 240, defaultValue: 128 },
+} as const
+
+export const TEXT_FONT_PRESETS = [
+  'monospace',
+  'sans-serif',
+  'serif',
+  'Press Start 2P',
+  'VT323',
+  'Silkscreen',
+] as const
+
+export const ALL_BRUSH_MODES: readonly BrushMode[] = [
   'square',
   'round',
   'dither',
@@ -276,7 +311,8 @@ const VALID_BRUSH_MODES = new Set<BrushMode>([
   'contour',
   'blur',
   'custom',
-])
+]
+const VALID_BRUSH_MODES = new Set<BrushMode>(ALL_BRUSH_MODES)
 const VALID_DITHER_PATTERNS = new Set<DitherPattern>([
   'bayer-4x4',
   'bayer-2x2',
@@ -378,7 +414,12 @@ export function normalizePersistedToolOptions(raw: unknown): PersistedToolOption
   const bucketOptions: BucketOptions = {
     contiguous:
       typeof rawBucket.contiguous === 'boolean' ? rawBucket.contiguous : def.bucketOptions.contiguous,
-    tolerance: clampInt(rawBucket.tolerance, 0, 255, def.bucketOptions.tolerance),
+    tolerance: clampInt(
+      rawBucket.tolerance,
+      TOOL_PARAM_BOUNDS.tolerance.min,
+      TOOL_PARAM_BOUNDS.tolerance.max,
+      def.bucketOptions.tolerance,
+    ),
     fillMode:
       rawBucket.fillMode === 'solid' ||
       rawBucket.fillMode === 'linear-gradient' ||
@@ -406,7 +447,12 @@ export function normalizePersistedToolOptions(raw: unknown): PersistedToolOption
   const wandOptions: WandOptions = {
     contiguous:
       typeof rawWand.contiguous === 'boolean' ? rawWand.contiguous : def.wandOptions.contiguous,
-    tolerance: clampInt(rawWand.tolerance, 0, 255, def.wandOptions.tolerance),
+    tolerance: clampInt(
+      rawWand.tolerance,
+      TOOL_PARAM_BOUNDS.tolerance.min,
+      TOOL_PARAM_BOUNDS.tolerance.max,
+      def.wandOptions.tolerance,
+    ),
     samplingMode:
       rawWand.samplingMode === 'all-layers' ||
       rawWand.samplingMode === 'current-layer' ||
@@ -422,11 +468,16 @@ export function normalizePersistedToolOptions(raw: unknown): PersistedToolOption
       ? (rec.colorRangeOptions as Record<string, unknown>)
       : {}
   const colorRangeOptions: ColorRangeSelectionOptions = {
-    tolerance: clampInt(rawColorRange.tolerance, 0, 255, def.colorRangeOptions.tolerance),
+    tolerance: clampInt(
+      rawColorRange.tolerance,
+      TOOL_PARAM_BOUNDS.colorRangeTolerance.min,
+      TOOL_PARAM_BOUNDS.colorRangeTolerance.max,
+      def.colorRangeOptions.tolerance,
+    ),
     alphaSensitivity: clampInt(
       rawColorRange.alphaSensitivity,
-      0,
-      100,
+      TOOL_PARAM_BOUNDS.colorRangeAlpha.min,
+      TOOL_PARAM_BOUNDS.colorRangeAlpha.max,
       def.colorRangeOptions.alphaSensitivity ?? 100,
     ),
     contiguous:
@@ -460,9 +511,24 @@ export function normalizePersistedToolOptions(raw: unknown): PersistedToolOption
       rawLight.lightingMode === 'pixelated' || rawLight.lightingMode === 'smooth'
         ? rawLight.lightingMode
         : def.lightingToolOptions.lightingMode,
-    intensity: clampInt(rawLight.intensity, 10, 200, def.lightingToolOptions.intensity),
-    glowRadius: clampInt(rawLight.glowRadius, 1, 32, def.lightingToolOptions.glowRadius),
-    spread: clampInt(rawLight.spread, 5, 90, def.lightingToolOptions.spread),
+    intensity: clampInt(
+      rawLight.intensity,
+      TOOL_PARAM_BOUNDS.lightingIntensity.min,
+      TOOL_PARAM_BOUNDS.lightingIntensity.max,
+      def.lightingToolOptions.intensity,
+    ),
+    glowRadius: clampInt(
+      rawLight.glowRadius,
+      TOOL_PARAM_BOUNDS.lightingGlowRadius.min,
+      TOOL_PARAM_BOUNDS.lightingGlowRadius.max,
+      def.lightingToolOptions.glowRadius,
+    ),
+    spread: clampInt(
+      rawLight.spread,
+      TOOL_PARAM_BOUNDS.lightingSpread.min,
+      TOOL_PARAM_BOUNDS.lightingSpread.max,
+      def.lightingToolOptions.spread,
+    ),
     falloff:
       rawLight.falloff === 'linear' ||
       rawLight.falloff === 'exponential' ||
@@ -484,8 +550,18 @@ export function normalizePersistedToolOptions(raw: unknown): PersistedToolOption
   }
 
   return {
-    brushSize: clampInt(rec.brushSize, 1, 64, def.brushSize),
-    brushOpacity: clampInt(rec.brushOpacity, 1, 100, def.brushOpacity),
+    brushSize: clampInt(
+      rec.brushSize,
+      TOOL_PARAM_BOUNDS.brushSize.min,
+      TOOL_PARAM_BOUNDS.brushSize.max,
+      def.brushSize,
+    ),
+    brushOpacity: clampInt(
+      rec.brushOpacity,
+      TOOL_PARAM_BOUNDS.brushOpacity.min,
+      TOOL_PARAM_BOUNDS.brushOpacity.max,
+      def.brushOpacity,
+    ),
     brushMode: VALID_BRUSH_MODES.has(rec.brushMode as BrushMode)
       ? (rec.brushMode as BrushMode)
       : def.brushMode,
@@ -512,16 +588,36 @@ export function normalizePersistedToolOptions(raw: unknown): PersistedToolOption
       typeof rec.watercolorMode === 'boolean' ? rec.watercolorMode : def.watercolorMode,
     sprayMode:
       rec.sprayMode === 'size' || rec.sprayMode === 'opacity' ? rec.sprayMode : def.sprayMode,
-    sprayIntensity: clampInt(rec.sprayIntensity, 10, 100, def.sprayIntensity),
+    sprayIntensity: clampInt(
+      rec.sprayIntensity,
+      TOOL_PARAM_BOUNDS.sprayIntensity.min,
+      TOOL_PARAM_BOUNDS.sprayIntensity.max,
+      def.sprayIntensity,
+    ),
     liquifyMode: VALID_LIQUIFY_MODES.has(rec.liquifyMode as LiquifyMode)
       ? (rec.liquifyMode as LiquifyMode)
       : def.liquifyMode,
-    stabilizer: clampInt(rec.stabilizer, 0, 100, def.stabilizer),
+    stabilizer: clampInt(
+      rec.stabilizer,
+      TOOL_PARAM_BOUNDS.stabilizer.min,
+      TOOL_PARAM_BOUNDS.stabilizer.max,
+      def.stabilizer,
+    ),
     strokeAutoAa: typeof rec.strokeAutoAa === 'boolean' ? rec.strokeAutoAa : def.strokeAutoAa,
     perfectAngle: typeof rec.perfectAngle === 'boolean' ? rec.perfectAngle : def.perfectAngle,
     lineCurveMode: typeof rec.lineCurveMode === 'boolean' ? rec.lineCurveMode : def.lineCurveMode,
-    polygonSides: clampInt(rec.polygonSides, 3, 24, def.polygonSides),
-    polygonCornerRadius: clampInt(rec.polygonCornerRadius, 0, 16, def.polygonCornerRadius),
+    polygonSides: clampInt(
+      rec.polygonSides,
+      TOOL_PARAM_BOUNDS.polygonSides.min,
+      TOOL_PARAM_BOUNDS.polygonSides.max,
+      def.polygonSides,
+    ),
+    polygonCornerRadius: clampInt(
+      rec.polygonCornerRadius,
+      TOOL_PARAM_BOUNDS.polygonCornerRadius.min,
+      TOOL_PARAM_BOUNDS.polygonCornerRadius.max,
+      def.polygonCornerRadius,
+    ),
     shapePerfectRatio:
       typeof rec.shapePerfectRatio === 'boolean' ? rec.shapePerfectRatio : def.shapePerfectRatio,
     shapeCenterOrigin:
@@ -588,12 +684,32 @@ export function normalizePersistedTextToolConfig(raw: unknown): PersistedTextToo
       : def.align
   return {
     fontFamily,
-    fontSize: clampInt(rec.fontSize, 5, 256, def.fontSize),
+    fontSize: clampInt(
+      rec.fontSize,
+      TEXT_TOOL_BOUNDS.fontSize.min,
+      TEXT_TOOL_BOUNDS.fontSize.max,
+      def.fontSize,
+    ),
     align,
-    lineSpacing: clampInt(rec.lineSpacing, -4, 16, def.lineSpacing),
-    letterSpacing: clampInt(rec.letterSpacing, -2, 12, def.letterSpacing),
+    lineSpacing: clampInt(
+      rec.lineSpacing,
+      TEXT_TOOL_BOUNDS.lineSpacing.min,
+      TEXT_TOOL_BOUNDS.lineSpacing.max,
+      def.lineSpacing,
+    ),
+    letterSpacing: clampInt(
+      rec.letterSpacing,
+      TEXT_TOOL_BOUNDS.letterSpacing.min,
+      TEXT_TOOL_BOUNDS.letterSpacing.max,
+      def.letterSpacing,
+    ),
     antiAlias: typeof rec.antiAlias === 'boolean' ? rec.antiAlias : def.antiAlias,
-    threshold: clampInt(rec.threshold, 16, 240, def.threshold),
+    threshold: clampInt(
+      rec.threshold,
+      TEXT_TOOL_BOUNDS.threshold.min,
+      TEXT_TOOL_BOUNDS.threshold.max,
+      def.threshold,
+    ),
   }
 }
 

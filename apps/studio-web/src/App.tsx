@@ -53,7 +53,12 @@ import {
   type ShadingMode,
   type ToolId,
 } from './editor/model'
-import { resolveViewportCursorState, isToolOptionsModified, resetToolOptionsToDefault } from './editor/tools/toolSystem'
+import {
+  TOOL_PARAM_BOUNDS,
+  isToolOptionsModified,
+  resetToolOptionsToDefault,
+  resolveViewportCursorState,
+} from './editor/tools/toolSystem'
 import { resolveToolPresetTarget, type ToolPreset } from './editor/tools/toolPresets'
 import { PropertiesPanel } from './editor/components/inspector/PropertiesPanel'
 import {
@@ -1959,7 +1964,12 @@ export default function App() {
         ws.selectTool(targetTool)
       }
       ws.setBrushSize(p.brushSize)
-      ws.setBrushOpacity(Math.max(0, Math.min(100, Math.round(p.opacity))))
+      ws.setBrushOpacity(
+        Math.max(
+          TOOL_PARAM_BOUNDS.brushOpacity.min,
+          Math.min(TOOL_PARAM_BOUNDS.brushOpacity.max, Math.round(p.opacity)),
+        ),
+      )
       ws.setBrushMode(p.brushMode)
       if (p.brushMode === 'spray-opacity') {
         ws.setSprayMode('opacity')
@@ -2048,6 +2058,110 @@ export default function App() {
     },
     [ws.setPrefs],
   )
+
+  const handleInvertSelection = useCallback(() => {
+    commitSelectionNudgeSession()
+    ws.setSelection((curr) => invertEditorSelection(curr, surfaceWidth, surfaceHeight))
+    ws.notify(translate(uiLocale, 'ctxRail.extra.selInvertedNotify'))
+  }, [commitSelectionNudgeSession, ws, surfaceWidth, surfaceHeight, uiLocale])
+
+  const handleFlipHorizontal = useCallback(() => {
+    if (ws.transformSessionRef.current !== null) {
+      updateTransformSession((s) => ({ ...s, scaleX: -s.scaleX }))
+      return
+    }
+    if (ws.floatingPasteSessionRef.current !== null) {
+      updateFloatingPasteSession((s) => ({ ...s, scaleX: -s.scaleX }))
+      return
+    }
+    const sel = ws.selectionRef.current
+    applyCelOperation(translate(uiLocale, 'ctxRail.extra.flipHCelLabel'), (w, doc) =>
+      flipWorkingBuffer(
+        w,
+        surfaceWidth,
+        surfaceHeight,
+        'horizontal',
+        doc.palette,
+        sel?.rect ?? null,
+        sel?.mask ?? null,
+      ),
+    )
+  }, [
+    ws.transformSessionRef,
+    ws.floatingPasteSessionRef,
+    ws.selectionRef,
+    updateTransformSession,
+    updateFloatingPasteSession,
+    applyCelOperation,
+    uiLocale,
+    surfaceWidth,
+    surfaceHeight,
+  ])
+
+  const handleFlipVertical = useCallback(() => {
+    if (ws.transformSessionRef.current !== null) {
+      updateTransformSession((s) => ({ ...s, scaleY: -s.scaleY }))
+      return
+    }
+    if (ws.floatingPasteSessionRef.current !== null) {
+      updateFloatingPasteSession((s) => ({ ...s, scaleY: -s.scaleY }))
+      return
+    }
+    const sel = ws.selectionRef.current
+    applyCelOperation(translate(uiLocale, 'ctxRail.extra.flipVCelLabel'), (w, doc) =>
+      flipWorkingBuffer(
+        w,
+        surfaceWidth,
+        surfaceHeight,
+        'vertical',
+        doc.palette,
+        sel?.rect ?? null,
+        sel?.mask ?? null,
+      ),
+    )
+  }, [
+    ws.transformSessionRef,
+    ws.floatingPasteSessionRef,
+    ws.selectionRef,
+    updateTransformSession,
+    updateFloatingPasteSession,
+    applyCelOperation,
+    uiLocale,
+    surfaceWidth,
+    surfaceHeight,
+  ])
+
+  const handleRotate90Deg = useCallback(() => {
+    if (ws.transformSessionRef.current !== null) {
+      updateTransformSession((s) => ({ ...s, rotationDeg: s.rotationDeg + 90 }))
+      return
+    }
+    if (ws.floatingPasteSessionRef.current !== null) {
+      updateFloatingPasteSession((s) => ({ ...s, rotationDeg: s.rotationDeg + 90 }))
+      return
+    }
+    const sel = ws.selectionRef.current
+    applyCelOperation(translate(uiLocale, 'ctxRail.extra.rot90CelLabel'), (w, doc) =>
+      rotateWorkingBuffer90(
+        w,
+        surfaceWidth,
+        surfaceHeight,
+        doc.palette,
+        sel?.rect ?? null,
+        sel?.mask ?? null,
+      ),
+    )
+  }, [
+    ws.transformSessionRef,
+    ws.floatingPasteSessionRef,
+    ws.selectionRef,
+    updateTransformSession,
+    updateFloatingPasteSession,
+    applyCelOperation,
+    uiLocale,
+    surfaceWidth,
+    surfaceHeight,
+  ])
 
   const anyModalOpen =
     route !== 'editor' ||
@@ -2167,11 +2281,7 @@ export default function App() {
       ws.setSelection(null)
       ws.notify(translate(uiLocale, 'msg.selectionCleared'))
     },
-    onInvertSelection: () => {
-      commitSelectionNudgeSession()
-      ws.setSelection((curr) => invertEditorSelection(curr, surfaceWidth, surfaceHeight))
-      ws.notify(translate(uiLocale, 'ctxRail.extra.selInvertedNotify'))
-    },
+    onInvertSelection: handleInvertSelection,
   })
 
   const {
@@ -3547,6 +3657,9 @@ export default function App() {
       }
       ws.setPropertiesOpen((v) => !v)
     },
+    onFlipH: handleFlipHorizontal,
+    onFlipV: handleFlipVertical,
+    onRotate90: handleRotate90Deg,
   }
 
   const sharedPaletteProps = {
@@ -3641,6 +3754,41 @@ export default function App() {
     }
   }
 
+  const sharedMobileToolStripProps = {
+    tool: ws.tool,
+    shapeMode: ws.shapeMode,
+    brushSize: ws.brushSize,
+    brushOpacity: ws.brushOpacity,
+    showOpacity: ws.prefs.showOpacity,
+    sizeBookmarks: ws.prefs.sizeBookmarks,
+    activeColor: ws.activeColor,
+    colorPickerOpen: ws.colorPickerOpen,
+    width: surfaceWidth,
+    height: surfaceHeight,
+    selection: ws.selection,
+    bucketOptions: ws.bucketOptions,
+    onUpdateBucketOptions: ws.setBucketOptions,
+    eyedropperSamplingMode: ws.eyedropperSamplingMode,
+    onToggleEyedropperSamplingMode: sharedContextRailProps.onToggleEyedropperSamplingMode,
+    selectionPanelOpen: ws.selectionPanelOpen,
+    onToggleSelectionPanel: sharedContextRailProps.onToggleSelectionPanel,
+    onFitView: fitView,
+    onSelectTool: ws.selectTool,
+    onChangeBrushSize: ws.setBrushSize,
+    onChangeBrushOpacity: ws.setBrushOpacity,
+    onToggleColorPicker: () => ws.setColorPickerOpen((v) => !v),
+    onSelectColor: ws.selectColor,
+    onStartDragSwatch: ws.setDraggedSwatch,
+    onCancelSwatchDrag: () => ws.setDraggedSwatch(null),
+    onDropSwatch: handleDropSwatchAtClientPoint,
+    onOpenAdditionalTool: (tab: Parameters<typeof ws.openAdditionalTool>[0]) =>
+      ws.openAdditionalTool(tab),
+    onApplyCelOperation: applyCelOperation,
+    onFlipH: handleFlipHorizontal,
+    onFlipV: handleFlipVertical,
+    onRotate90: handleRotate90Deg,
+  }
+
   const openCanvasContextMenu = (
     anchor: ContextMenuAnchor,
     docPt: { readonly x: number; readonly y: number } | null,
@@ -3698,74 +3846,11 @@ export default function App() {
             onPasteHere: () => void handlePasteSelection(),
             onDuplicateSelection: () => void handleDuplicateSelection(),
             onEnterTransform: enterTransformMode,
-            onFlipH: () => {
-              if (transformSession !== null) {
-                updateTransformSession((s) => ({ ...s, scaleX: -s.scaleX }))
-                return
-              }
-              if (floatingPaste !== null) {
-                updateFloatingPasteSession((s) => ({ ...s, scaleX: -s.scaleX }))
-                return
-              }
-              applyCelOperation(translate(uiLocale, 'ctxRail.extra.flipHCelLabel'), (w, doc) =>
-                flipWorkingBuffer(
-                  w,
-                  surfaceWidth,
-                  surfaceHeight,
-                  'horizontal',
-                  doc.palette,
-                  activeSel?.rect ?? null,
-                  activeSel?.mask ?? null,
-                ),
-              )
-            },
-            onFlipV: () => {
-              if (transformSession !== null) {
-                updateTransformSession((s) => ({ ...s, scaleY: -s.scaleY }))
-                return
-              }
-              if (floatingPaste !== null) {
-                updateFloatingPasteSession((s) => ({ ...s, scaleY: -s.scaleY }))
-                return
-              }
-              applyCelOperation(translate(uiLocale, 'ctxRail.extra.flipVCelLabel'), (w, doc) =>
-                flipWorkingBuffer(
-                  w,
-                  surfaceWidth,
-                  surfaceHeight,
-                  'vertical',
-                  doc.palette,
-                  activeSel?.rect ?? null,
-                  activeSel?.mask ?? null,
-                ),
-              )
-            },
-            onRotate90: () => {
-              if (transformSession !== null) {
-                updateTransformSession((s) => ({ ...s, rotationDeg: s.rotationDeg + 90 }))
-                return
-              }
-              if (floatingPaste !== null) {
-                updateFloatingPasteSession((s) => ({ ...s, rotationDeg: s.rotationDeg + 90 }))
-                return
-              }
-              applyCelOperation(translate(uiLocale, 'ctxRail.extra.rot90CelLabel'), (w, doc) =>
-                rotateWorkingBuffer90(
-                  w,
-                  surfaceWidth,
-                  surfaceHeight,
-                  doc.palette,
-                  activeSel?.rect ?? null,
-                  activeSel?.mask ?? null,
-                ),
-              )
-            },
+            onFlipH: handleFlipHorizontal,
+            onFlipV: handleFlipVertical,
+            onRotate90: handleRotate90Deg,
             onSelectAll: handleSelectAllLayerContent,
-            onInvertSelection: () => {
-              commitSelectionNudgeSession()
-              ws.setSelection((curr) => invertEditorSelection(curr, surfaceWidth, surfaceHeight))
-              ws.notify(translate(uiLocale, 'ctxRail.extra.selInvertedNotify'))
-            },
+            onInvertSelection: handleInvertSelection,
             onDeselect: () => {
               commitSelectionNudgeSession()
               ws.setSelection(null)
@@ -3933,6 +4018,7 @@ export default function App() {
             }}
             onCloseNewDocument={() => ws.setNewDocumentOpen(false)}
             onSaveProject={handleSaveProject}
+            hasUnsavedChanges={hasUnsavedChanges}
             onOpenExportModal={() => {
               ws.setPanelsManagerOpen(false)
               ws.setExportModalOpen(true)
@@ -3989,6 +4075,9 @@ export default function App() {
             onApplyOutline={handleApplyOutline}
             onColorReplace={handleColorReplace}
             onApplyCelOperation={applyCelOperation}
+            onFlipH={handleFlipHorizontal}
+            onFlipV={handleFlipVertical}
+            onRotate90={handleRotate90Deg}
           >
             <WorkspacePanelsPopover
               open={ws.panelsManagerOpen}
@@ -4149,29 +4238,7 @@ export default function App() {
             ) : null}
 
             {!isLandscapeMobile && !isTilesetOrTilemapView && !(isVolumetric && mobilePx3dSubmode === '3d') ? (
-              <MobileToolStrip
-                tool={ws.tool}
-                shapeMode={ws.shapeMode}
-                brushSize={ws.brushSize}
-                brushOpacity={ws.brushOpacity}
-                showOpacity={ws.prefs.showOpacity}
-                sizeBookmarks={ws.prefs.sizeBookmarks}
-                activeColor={ws.activeColor}
-                colorPickerOpen={ws.colorPickerOpen}
-                width={surfaceWidth}
-                height={surfaceHeight}
-                selection={ws.selection}
-                onSelectTool={ws.selectTool}
-                onChangeBrushSize={ws.setBrushSize}
-                onChangeBrushOpacity={ws.setBrushOpacity}
-                onToggleColorPicker={() => ws.setColorPickerOpen((v) => !v)}
-                onSelectColor={ws.selectColor}
-                onStartDragSwatch={ws.setDraggedSwatch}
-                onCancelSwatchDrag={() => ws.setDraggedSwatch(null)}
-                onDropSwatch={handleDropSwatchAtClientPoint}
-                onOpenAdditionalTool={(tab) => ws.openAdditionalTool(tab)}
-                onApplyCelOperation={applyCelOperation}
-              />
+              <MobileToolStrip {...sharedMobileToolStripProps} />
             ) : null}
           </div>
         )}
@@ -4218,29 +4285,7 @@ export default function App() {
           />
           ) : null
         ) : isLandscapeMobile && !isTilesetOrTilemapView && !(isVolumetric && mobilePx3dSubmode === '3d') ? (
-          <MobileToolStrip
-            tool={ws.tool}
-            shapeMode={ws.shapeMode}
-            brushSize={ws.brushSize}
-            brushOpacity={ws.brushOpacity}
-            showOpacity={ws.prefs.showOpacity}
-            sizeBookmarks={ws.prefs.sizeBookmarks}
-            activeColor={ws.activeColor}
-            colorPickerOpen={ws.colorPickerOpen}
-            width={surfaceWidth}
-            height={surfaceHeight}
-            selection={ws.selection}
-            onSelectTool={ws.selectTool}
-            onChangeBrushSize={ws.setBrushSize}
-            onChangeBrushOpacity={ws.setBrushOpacity}
-            onToggleColorPicker={() => ws.setColorPickerOpen((v) => !v)}
-            onSelectColor={ws.selectColor}
-            onStartDragSwatch={ws.setDraggedSwatch}
-            onCancelSwatchDrag={() => ws.setDraggedSwatch(null)}
-            onDropSwatch={handleDropSwatchAtClientPoint}
-            onOpenAdditionalTool={(tab) => ws.openAdditionalTool(tab)}
-            onApplyCelOperation={applyCelOperation}
-          />
+          <MobileToolStrip {...sharedMobileToolStripProps} />
         ) : null}
 
         {isMobileWorkspace && ws.shapeDragActive ? (
@@ -4786,74 +4831,11 @@ export default function App() {
               commitSelectionNudgeSession()
               ws.setSelection((curr) => morphEditorSelection(curr, delta))
             }}
-            onInvertSelection={() => {
-              commitSelectionNudgeSession()
-              ws.setSelection((curr) => invertEditorSelection(curr, surfaceWidth, surfaceHeight))
-              ws.notify(translate(uiLocale, 'ctxRail.extra.selInvertedNotify'))
-            }}
+            onInvertSelection={handleInvertSelection}
             onClearSelection={handleClearSelection}
-            onFlipH={() => {
-              if (ws.transformSession !== null) {
-                updateTransformSession((s) => ({ ...s, scaleX: -s.scaleX }))
-                return
-              }
-              if (ws.floatingPasteSession !== null) {
-                updateFloatingPasteSession((s) => ({ ...s, scaleX: -s.scaleX }))
-                return
-              }
-              applyCelOperation(translate(uiLocale, 'ctxRail.extra.flipHCelLabel'), (w, doc) =>
-                flipWorkingBuffer(
-                  w,
-                  surfaceWidth,
-                  surfaceHeight,
-                  'horizontal',
-                  doc.palette,
-                  ws.selection?.rect ?? null,
-                  ws.selection?.mask ?? null,
-                ),
-              )
-            }}
-            onFlipV={() => {
-              if (ws.transformSession !== null) {
-                updateTransformSession((s) => ({ ...s, scaleY: -s.scaleY }))
-                return
-              }
-              if (ws.floatingPasteSession !== null) {
-                updateFloatingPasteSession((s) => ({ ...s, scaleY: -s.scaleY }))
-                return
-              }
-              applyCelOperation(translate(uiLocale, 'ctxRail.extra.flipVCelLabel'), (w, doc) =>
-                flipWorkingBuffer(
-                  w,
-                  surfaceWidth,
-                  surfaceHeight,
-                  'vertical',
-                  doc.palette,
-                  ws.selection?.rect ?? null,
-                  ws.selection?.mask ?? null,
-                ),
-              )
-            }}
-            onRotate90={() => {
-              if (ws.transformSession !== null) {
-                updateTransformSession((s) => ({ ...s, rotationDeg: s.rotationDeg + 90 }))
-                return
-              }
-              if (ws.floatingPasteSession !== null) {
-                updateFloatingPasteSession((s) => ({ ...s, rotationDeg: s.rotationDeg + 90 }))
-                return
-              }
-              applyCelOperation(translate(uiLocale, 'ctxRail.extra.rot90CelLabel'), (w, doc) =>
-                rotateWorkingBuffer90(
-                  w,
-                  surfaceWidth,
-                  surfaceHeight,
-                  doc.palette,
-                  ws.selection?.rect ?? null,
-                  ws.selection?.mask ?? null,
-                ),
-              )
-            }}
+            onFlipH={handleFlipHorizontal}
+            onFlipV={handleFlipVertical}
+            onRotate90={handleRotate90Deg}
             activeLayer={documentModel.layers[snapshot.activeLayerId]}
             onRenameLayer={renameEditorLayer}
             onChangeLayerOpacity={changeLayerOpacity}
@@ -4862,6 +4844,8 @@ export default function App() {
             onToggleLayerLocked={(layerId) => toggleLayerLocked([layerId])}
             onToggleLayerAlphaLock={toggleLayerAlphaLock}
             onOpenEffectsPanel={() => ws.openAdditionalTool('post-processing')}
+            textToolConfig={ws.textToolConfig}
+            onUpdateTextToolConfig={ws.updateTextToolConfig}
             onOpenTextTool={() => ws.openAdditionalTool('text')}
             docWidth={width}
             docHeight={height}
@@ -4949,11 +4933,7 @@ export default function App() {
             onDuplicateSelection={() => void handleDuplicateSelection()}
             onClearSelection={handleClearSelection}
             onSelectAll={handleSelectAllLayerContent}
-            onInvert={() => {
-              commitSelectionNudgeSession()
-              ws.setSelection((curr) => invertEditorSelection(curr, surfaceWidth, surfaceHeight))
-              ws.notify(translate(uiLocale, 'ctxRail.extra.selInvertedNotify'))
-            }}
+            onInvert={handleInvertSelection}
             onDeselect={() => {
               commitSelectionNudgeSession()
               ws.setSelection(null)
@@ -5313,6 +5293,9 @@ export default function App() {
           setLightingToolOptions={ws.setLightingToolOptions}
           rotAngleDeg={ws.rotAngleDeg}
           setRotAngleDeg={ws.setRotAngleDeg}
+          textToolConfig={ws.textToolConfig}
+          onUpdateTextToolConfig={ws.updateTextToolConfig}
+          onResetTextToolConfig={ws.resetTextToolConfig}
           onApplyToolPreset={handleApplyToolPreset}
           tilesetOpen={ws.tilesetOpen}
           setTilesetOpen={ws.setTilesetOpen}

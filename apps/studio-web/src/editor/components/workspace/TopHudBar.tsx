@@ -65,6 +65,7 @@ export interface TopHudBarProps {
   readonly onToggleNewDocument: () => void
   readonly onCloseNewDocument?: (() => void) | undefined
   readonly onSaveProject: () => void
+  readonly hasUnsavedChanges?: boolean | undefined
   readonly onOpenExportModal: () => void
   readonly onToggleSettings: () => void
   readonly onSelectTool: (tool: ToolId) => void
@@ -130,6 +131,7 @@ export function TopHudBar({
   onToggleNewDocument,
   onCloseNewDocument,
   onSaveProject,
+  hasUnsavedChanges = false,
   onOpenExportModal,
   onToggleSettings,
   onSelectTool,
@@ -256,13 +258,23 @@ export function TopHudBar({
         </button>
         <button
           type="button"
-          className="icon-button"
+          className={`icon-button ${hasUnsavedChanges ? 'has-unsaved' : ''}`}
           data-testid="save-project"
-          aria-label={t('hud.save')}
-          title={t('hud.save')}
+          data-unsaved={hasUnsavedChanges ? 'true' : 'false'}
+          aria-label={
+            hasUnsavedChanges
+              ? `${t('hud.save')} (${t('mobile.syncStatusUnsaved')})`
+              : t('hud.save')
+          }
+          title={
+            hasUnsavedChanges
+              ? `${t('hud.save')} — ${t('mobile.syncStatusUnsaved')}`
+              : t('hud.save')
+          }
           onClick={onSaveProject}
         >
           <Icon name="save" />
+          {hasUnsavedChanges ? <span className="save-dirty-dot" aria-hidden="true" /> : null}
         </button>
         <button
           type="button"

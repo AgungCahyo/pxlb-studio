@@ -10,6 +10,7 @@ import type {
 } from '../model'
 import { useStudioText } from '../localeContext'
 import type { MessageId } from '../locale'
+import { TOOL_PARAM_BOUNDS } from '../tools/toolSystem'
 import { FloatingToolPanel } from './FloatingToolPanel'
 
 export interface WandOptions {
@@ -236,17 +237,17 @@ export function SelectionOptionsPanel({
               <span>{t('selectionBar.tol')}</span>
               <input
                 type="range"
-                min={0}
-                max={64}
+                min={TOOL_PARAM_BOUNDS.tolerance.min}
+                max={TOOL_PARAM_BOUNDS.tolerance.max}
                 value={wandOptions.tolerance}
                 data-testid="wand-tolerance"
                 aria-label={t('selBar.extra.tolAria')}
                 onChange={(e) => onChangeWandOptions({ tolerance: Number(e.target.value) })}
               />
               <NumericInput
-                min={0}
-                max={64}
-                defaultValue={0}
+                min={TOOL_PARAM_BOUNDS.tolerance.min}
+                max={TOOL_PARAM_BOUNDS.tolerance.max}
+                defaultValue={TOOL_PARAM_BOUNDS.tolerance.defaultValue}
                 commitOnValidChange
                 wheelOnHover
                 className="sel-opt-num"
@@ -332,17 +333,17 @@ export function SelectionOptionsPanel({
               <span>{t('selectionBar.tol')}</span>
               <input
                 type="range"
-                min={0}
-                max={64}
+                min={TOOL_PARAM_BOUNDS.colorRangeTolerance.min}
+                max={TOOL_PARAM_BOUNDS.colorRangeTolerance.max}
                 value={colorRangeOptions.tolerance}
                 data-testid="color-range-tolerance"
                 aria-label={t('selBar.extra.tolAria')}
                 onChange={(e) => onChangeColorRangeOptions({ tolerance: Number(e.target.value) })}
               />
               <NumericInput
-                min={0}
-                max={64}
-                defaultValue={16}
+                min={TOOL_PARAM_BOUNDS.colorRangeTolerance.min}
+                max={TOOL_PARAM_BOUNDS.colorRangeTolerance.max}
+                defaultValue={TOOL_PARAM_BOUNDS.colorRangeTolerance.defaultValue}
                 commitOnValidChange
                 wheelOnHover
                 className="sel-opt-num"
@@ -359,8 +360,8 @@ export function SelectionOptionsPanel({
               <span>{t('selBar.colorRange.alphaSens')}</span>
               <input
                 type="range"
-                min={0}
-                max={100}
+                min={TOOL_PARAM_BOUNDS.colorRangeAlpha.min}
+                max={TOOL_PARAM_BOUNDS.colorRangeAlpha.max}
                 value={colorRangeOptions.alphaSensitivity}
                 data-testid="color-range-alpha-sens"
                 aria-label={t('selBar.colorRange.alphaSens')}
@@ -369,10 +370,10 @@ export function SelectionOptionsPanel({
                 }
               />
               <NumericInput
-                min={0}
-                max={100}
+                min={TOOL_PARAM_BOUNDS.colorRangeAlpha.min}
+                max={TOOL_PARAM_BOUNDS.colorRangeAlpha.max}
                 unit="%"
-                defaultValue={100}
+                defaultValue={TOOL_PARAM_BOUNDS.colorRangeAlpha.defaultValue}
                 commitOnValidChange
                 wheelOnHover
                 className="sel-opt-num"

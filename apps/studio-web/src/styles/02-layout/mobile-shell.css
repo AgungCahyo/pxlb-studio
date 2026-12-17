@@ -22,12 +22,12 @@
 }
 
 .studio-desktop .context-rail {
-  gap: 6px;
+  gap: 4px;
   padding: 2px;
 }
 
 .studio-desktop .context-group {
-  gap: 4px;
+  gap: 3px;
   padding-bottom: 0;
 }
 
@@ -55,13 +55,14 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 4px 6px 0;
+  padding: 3px 5px 0;
   pointer-events: none;
 }
 
 @media (max-width: 400px) {
   .workspace.workspace-mobile .mobile-top-region {
-    padding: 3px 4px 0;
+    padding: 2px 2px 0;
+    gap: 2px;
   }
 }
 
@@ -182,13 +183,19 @@
 
 @media (max-width: 400px) {
   .workspace.workspace-mobile .mobile-topbar {
-    gap: 3px;
+    gap: 2px;
     padding: 0;
   }
 
   .workspace.workspace-mobile .mobile-topbar-left,
   .workspace.workspace-mobile .mobile-topbar-right {
-    gap: 3px;
+    gap: 2px;
+  }
+
+  .workspace.workspace-mobile .editor-mode-trigger {
+    max-width: 68px;
+    padding: 0 6px;
+    font-size: 11px;
   }
 
   .workspace.workspace-mobile:not(.workspace-mobile-landscape) .mobile-sync-status-btn.status-saved,
@@ -367,12 +374,15 @@
 
 @media (max-width: 400px) {
   .workspace.workspace-mobile:not(.workspace-mobile-landscape) .mobile-toolstrip {
-    gap: 2px;
+    gap: 1px;
   }
 
-  .workspace.workspace-mobile:not(.workspace-mobile-landscape) .mobile-toolstrip-primary,
+  .workspace.workspace-mobile:not(.workspace-mobile-landscape) .mobile-toolstrip-primary {
+    gap: 0;
+  }
+
   .workspace.workspace-mobile:not(.workspace-mobile-landscape) .mobile-toolstrip-controls {
-    gap: 2px;
+    gap: 1px;
   }
 }
 

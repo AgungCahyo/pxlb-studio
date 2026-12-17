@@ -13,6 +13,7 @@ import type { Point } from '../../model'
 import { PalettePanel } from '../FloatingPanels'
 import { TimelinePanel } from '../TimelinePanel'
 import { usePopoverDismiss } from '../usePopoverDismiss'
+import { TOOL_PARAM_BOUNDS, toolSupportsOpacity, toolUsesBrushSize } from '../../tools/toolSystem'
 import { ContextActionRail } from '../workspace/ContextActionRail'
 
 export type MobileSheetTab = 'tools' | 'colors' | 'layers' | 'frames'
@@ -101,7 +102,7 @@ export function MobileContextualDock({
 
   const zoomPercent = Math.round(zoom * 100)
   const presetSizes = Array.from(new Set([1, 2, 4, 8, 16, ...sizeBookmarks]))
-    .filter((v) => v >= 1 && v <= 32)
+    .filter((v) => v >= TOOL_PARAM_BOUNDS.brushSize.min && v <= TOOL_PARAM_BOUNDS.brushSize.max)
     .sort((a, b) => a - b)
 
   const handleSheetHandlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -171,66 +172,73 @@ export function MobileContextualDock({
           <div className="mobile-sheet-body">
             {activeTab === 'tools' ? (
               <div className="mobile-sheet-tools-wrap" data-testid="mobile-sheet-tools">
-                <div className="mobile-sheet-sliders">
-                  <div className="sheet-range-row slider-num-pair">
-                    <span className="sheet-range-label">{t('rail.brushSize')}</span>
-                    <input
-                      type="range"
-                      min={1}
-                      max={32}
-                      value={brushSize}
-                      data-testid="brush-size"
-                      aria-label={t('rail.brushSize')}
-                      onChange={(e) => onChangeBrushSize(Number(e.target.value))}
-                    />
-                    <NumericInput
-                      min={1}
-                      max={32}
-                      unit="px"
-                      defaultValue={1}
-                      data-testid="mobile-sheet-brush-size-num"
-                      aria-label={t('rail.brushSize')}
-                      value={brushSize}
-                      onCommit={onChangeBrushSize}
-                    />
+                {toolUsesBrushSize(contextRailProps.tool) ||
+                (showOpacity && toolSupportsOpacity(contextRailProps.tool)) ? (
+                  <div className="mobile-sheet-sliders">
+                    {toolUsesBrushSize(contextRailProps.tool) ? (
+                      <>
+                        <div className="sheet-range-row slider-num-pair">
+                          <span className="sheet-range-label">{t('rail.brushSize')}</span>
+                          <input
+                            type="range"
+                            min={TOOL_PARAM_BOUNDS.brushSize.min}
+                            max={TOOL_PARAM_BOUNDS.brushSize.max}
+                            value={brushSize}
+                            data-testid="brush-size"
+                            aria-label={t('rail.brushSize')}
+                            onChange={(e) => onChangeBrushSize(Number(e.target.value))}
+                          />
+                          <NumericInput
+                            min={TOOL_PARAM_BOUNDS.brushSize.min}
+                            max={TOOL_PARAM_BOUNDS.brushSize.max}
+                            unit="px"
+                            defaultValue={TOOL_PARAM_BOUNDS.brushSize.defaultValue}
+                            data-testid="mobile-sheet-brush-size-num"
+                            aria-label={t('rail.brushSize')}
+                            value={brushSize}
+                            onCommit={onChangeBrushSize}
+                          />
+                        </div>
+                        <div className="mobile-quick-size-chips">
+                          {presetSizes.map((sz) => (
+                            <button
+                              key={sz}
+                              type="button"
+                              className={`mini-button tabular ${brushSize === sz ? 'active' : ''}`}
+                              onClick={() => onChangeBrushSize(sz)}
+                            >
+                              {sz}px
+                            </button>
+                          ))}
+                        </div>
+                      </>
+                    ) : null}
+                    {showOpacity && toolSupportsOpacity(contextRailProps.tool) ? (
+                      <div className="sheet-range-row slider-num-pair">
+                        <span className="sheet-range-label">{t('rail.brushOpacity')}</span>
+                        <input
+                          type="range"
+                          min={TOOL_PARAM_BOUNDS.brushOpacity.min}
+                          max={TOOL_PARAM_BOUNDS.brushOpacity.max}
+                          value={brushOpacity}
+                          data-testid="brush-opacity"
+                          aria-label={t('rail.brushOpacity')}
+                          onChange={(e) => onChangeBrushOpacity(Number(e.target.value))}
+                        />
+                        <NumericInput
+                          min={TOOL_PARAM_BOUNDS.brushOpacity.min}
+                          max={TOOL_PARAM_BOUNDS.brushOpacity.max}
+                          unit="%"
+                          defaultValue={TOOL_PARAM_BOUNDS.brushOpacity.defaultValue}
+                          data-testid="mobile-sheet-brush-opacity-num"
+                          aria-label={t('rail.brushOpacity')}
+                          value={brushOpacity}
+                          onCommit={onChangeBrushOpacity}
+                        />
+                      </div>
+                    ) : null}
                   </div>
-                  <div className="mobile-quick-size-chips">
-                    {presetSizes.map((sz) => (
-                      <button
-                        key={sz}
-                        type="button"
-                        className={`mini-button tabular ${brushSize === sz ? 'active' : ''}`}
-                        onClick={() => onChangeBrushSize(sz)}
-                      >
-                        {sz}px
-                      </button>
-                    ))}
-                  </div>
-                  {showOpacity ? (
-                    <div className="sheet-range-row slider-num-pair">
-                      <span className="sheet-range-label">{t('rail.brushOpacity')}</span>
-                      <input
-                        type="range"
-                        min={0}
-                        max={100}
-                        value={brushOpacity}
-                        data-testid="brush-opacity"
-                        aria-label={t('rail.brushOpacity')}
-                        onChange={(e) => onChangeBrushOpacity(Number(e.target.value))}
-                      />
-                      <NumericInput
-                        min={0}
-                        max={100}
-                        unit="%"
-                        defaultValue={100}
-                        data-testid="mobile-sheet-brush-opacity-num"
-                        aria-label={t('rail.brushOpacity')}
-                        value={brushOpacity}
-                        onCommit={onChangeBrushOpacity}
-                      />
-                    </div>
-                  ) : null}
-                </div>
+                ) : null}
                 <ContextActionRail {...contextRailProps} layout="sheet" />
               </div>
             ) : null}

@@ -19,8 +19,11 @@ import { NumericInput } from '../input/NumericInput'
 import { PALETTE_PRESETS } from '../model'
 import {
   DEFAULT_TEXT_TOOL_CONFIG,
+  TEXT_FONT_PRESETS,
+  TEXT_TOOL_BOUNDS,
   loadPersistedTextToolConfig,
   savePersistedTextToolConfig,
+  type PersistedTextToolConfig,
 } from '../tools/toolSystem'
 import {
   DEFAULT_COLOR_ADJUSTMENT,
@@ -90,6 +93,9 @@ interface AdditionalToolsModalProps {
   readonly onUpdatePostProcessing: (next: readonly PostProcessEffect[]) => void
   readonly onChangeAnimationSpeed: (multiplier: number) => void
   readonly onBakeAnimationSpeed: (multiplier: number) => void
+  readonly textToolConfig?: PersistedTextToolConfig | undefined
+  readonly onUpdateTextToolConfig?: ((patch: Partial<PersistedTextToolConfig>) => void) | undefined
+  readonly onResetTextToolConfig?: (() => void) | undefined
   readonly openTabs: readonly AdditionalToolTab[]
   readonly onActivateTab: (tab: AdditionalToolTab) => void
   readonly onCloseTab: (tab: AdditionalToolTab) => void
@@ -142,6 +148,9 @@ export function AdditionalToolsModal({
   onUpdatePostProcessing,
   onChangeAnimationSpeed,
   onBakeAnimationSpeed,
+  textToolConfig: externalTextToolConfig,
+  onUpdateTextToolConfig,
+  onResetTextToolConfig,
   openTabs,
   onActivateTab,
   onCloseTab,
@@ -168,22 +177,44 @@ export function AdditionalToolsModal({
   const [ignoredColors, setIgnoredColors] = useState<string[]>([])
   const [ignoreCandidate, setIgnoreCandidate] = useState(secondaryColor)
 
-  // Text (persisted font/layout defaults across sessions)
-  const [initialTextCfg] = useState(() => loadPersistedTextToolConfig())
-  const [textValue, setTextValue] = useState('PIXEL')
-  const [fontFamily, setFontFamily] = useState(initialTextCfg.fontFamily)
-  const [customFonts, setCustomFonts] = useState<string[]>([])
-  const [fontSize, setFontSize] = useState(() =>
-    Math.min(textFontMax(docHeight), Math.max(TEXT_FONT_MIN, initialTextCfg.fontSize)),
+  // Text (single source of truth via externalTextToolConfig when provided)
+  const [fallbackTextCfg, setFallbackTextCfg] = useState<PersistedTextToolConfig>(() =>
+    loadPersistedTextToolConfig(),
   )
+  const resolvedTextCfg = externalTextToolConfig ?? fallbackTextCfg
+  const updateSharedTextConfig = (patch: Partial<PersistedTextToolConfig>): void => {
+    if (onUpdateTextToolConfig !== undefined) {
+      onUpdateTextToolConfig(patch)
+      return
+    }
+    setFallbackTextCfg((curr) => {
+      const next = { ...curr, ...patch }
+      savePersistedTextToolConfig(next)
+      return next
+    })
+  }
+  const resetSharedTextConfig = (): void => {
+    if (onResetTextToolConfig !== undefined) {
+      onResetTextToolConfig()
+      return
+    }
+    setFallbackTextCfg(DEFAULT_TEXT_TOOL_CONFIG)
+    savePersistedTextToolConfig(DEFAULT_TEXT_TOOL_CONFIG)
+  }
+
+  const fontFamily = resolvedTextCfg.fontFamily
+  const fontSize = Math.min(textFontMax(docHeight), Math.max(TEXT_FONT_MIN, resolvedTextCfg.fontSize))
+  const textAa = resolvedTextCfg.antiAlias
+  const textThreshold = resolvedTextCfg.threshold
+  const textAlign: TextAlignMode = resolvedTextCfg.align
+  const textLineSpacing = resolvedTextCfg.lineSpacing
+  const textLetterSpacing = resolvedTextCfg.letterSpacing
+
+  const [textValue, setTextValue] = useState('PIXEL')
+  const [customFonts, setCustomFonts] = useState<string[]>([])
   const [textColor, setTextColor] = useState(activeColor)
-  const [textAa, setTextAa] = useState(initialTextCfg.antiAlias)
-  const [textThreshold, setTextThreshold] = useState(initialTextCfg.threshold)
   const [textX, setTextX] = useState(2)
   const [textY, setTextY] = useState(4)
-  const [textAlign, setTextAlign] = useState<TextAlignMode>(initialTextCfg.align)
-  const [textLineSpacing, setTextLineSpacing] = useState(initialTextCfg.lineSpacing)
-  const [textLetterSpacing, setTextLetterSpacing] = useState(initialTextCfg.letterSpacing)
   const [textPreviewOn, setTextPreviewOn] = useState(false)
   const [textColorActive, setTextColorActive] = useState(false)
   const [fontImportError, setFontImportError] = useState('')
@@ -199,7 +230,6 @@ export function AdditionalToolsModal({
     setTextPreviewOn(false)
     setTextX((value) => Math.min(value, Math.max(0, docWidth - 1)))
     setTextY((value) => Math.min(value, Math.max(0, docHeight - 1)))
-    setFontSize((value) => Math.min(textFontMax(docHeight), Math.max(TEXT_FONT_MIN, value)))
     textUndoRef.current = []
     textRedoRef.current = []
   }
@@ -208,7 +238,7 @@ export function AdditionalToolsModal({
   const applyPlacement = (next: TextPlacement): void => {
     setTextX(next.x)
     setTextY(next.y)
-    setFontSize(next.fontSize)
+    updateSharedTextConfig({ fontSize: next.fontSize })
   }
 
   useEffect(() => {
@@ -279,18 +309,6 @@ export function AdditionalToolsModal({
     if (!textColorActive) return
     setTextColor(activeColor)
   }, [activeColor, textColorActive])
-
-  useEffect(() => {
-    savePersistedTextToolConfig({
-      fontFamily,
-      fontSize,
-      align: textAlign,
-      lineSpacing: textLineSpacing,
-      letterSpacing: textLetterSpacing,
-      antiAlias: textAa,
-      threshold: textThreshold,
-    })
-  }, [fontFamily, fontSize, textAlign, textLineSpacing, textLetterSpacing, textAa, textThreshold])
 
   useEffect(() => {
     if (onTextPreview === undefined) return
@@ -921,11 +939,19 @@ export function AdditionalToolsModal({
                   <select
                     data-testid="text-font-select"
                     value={fontFamily}
-                    onChange={(e) => setFontFamily(e.target.value)}
+                    onChange={(e) => updateSharedTextConfig({ fontFamily: e.target.value })}
                   >
-                    <option value="monospace">{t('addTools.text.fontMono')}</option>
-                    <option value="sans-serif">{t('addTools.text.fontSans')}</option>
-                    <option value="serif">{t('addTools.text.fontSerif')}</option>
+                    {TEXT_FONT_PRESETS.map((preset) => (
+                      <option key={preset} value={preset}>
+                        {preset === 'monospace'
+                          ? t('addTools.text.fontMono')
+                          : preset === 'sans-serif'
+                            ? t('addTools.text.fontSans')
+                            : preset === 'serif'
+                              ? t('addTools.text.fontSerif')
+                              : preset}
+                      </option>
+                    ))}
                     {customFonts.map((f) => (
                       <option key={f} value={f}>
                         {f}
@@ -952,7 +978,7 @@ export function AdditionalToolsModal({
                           return face.load().then((loaded) => {
                             document.fonts.add(loaded)
                             setCustomFonts((prev) => (prev.includes(fontName) ? prev : [...prev, fontName]))
-                            setFontFamily(fontName)
+                            updateSharedTextConfig({ fontFamily: fontName })
                             setFontImportError('')
                           })
                         })
@@ -972,7 +998,7 @@ export function AdditionalToolsModal({
                     min={TEXT_FONT_MIN}
                     max={textFontMax(docHeight)}
                     value={fontSize}
-                    onChange={(e) => setFontSize(Number(e.target.value))}
+                    onChange={(e) => updateSharedTextConfig({ fontSize: Number(e.target.value) })}
                   />
                   <NumericInput
                     data-testid="text-font-size-num"
@@ -982,7 +1008,7 @@ export function AdditionalToolsModal({
                     defaultValue={Math.min(textFontMax(docHeight), DEFAULT_TEXT_TOOL_CONFIG.fontSize)}
                     commitOnValidChange
                     value={fontSize}
-                    onCommit={setFontSize}
+                    onCommit={(val) => updateSharedTextConfig({ fontSize: val })}
                   />
                 </div>
               </label>
@@ -1048,7 +1074,7 @@ export function AdditionalToolsModal({
                       className={textAlign === alignMode ? 'active' : ''}
                       data-testid={`text-align-${alignMode}`}
                       aria-pressed={textAlign === alignMode}
-                      onClick={() => setTextAlign(alignMode)}
+                      onClick={() => updateSharedTextConfig({ align: alignMode })}
                     >
                       {t(labelKey)}
                     </button>
@@ -1061,21 +1087,21 @@ export function AdditionalToolsModal({
                   <input
                     type="range"
                     data-testid="text-line-spacing"
-                    min={-4}
-                    max={16}
+                    min={TEXT_TOOL_BOUNDS.lineSpacing.min}
+                    max={TEXT_TOOL_BOUNDS.lineSpacing.max}
                     step={1}
                     value={textLineSpacing}
-                    onChange={(e) => setTextLineSpacing(Number(e.target.value))}
+                    onChange={(e) => updateSharedTextConfig({ lineSpacing: Number(e.target.value) })}
                   />
                   <NumericInput
                     data-testid="text-line-spacing-num"
                     aria-label={t('addTools.text.lineSpacing')}
-                    min={-4}
-                    max={16}
+                    min={TEXT_TOOL_BOUNDS.lineSpacing.min}
+                    max={TEXT_TOOL_BOUNDS.lineSpacing.max}
                     defaultValue={DEFAULT_TEXT_TOOL_CONFIG.lineSpacing}
                     commitOnValidChange
                     value={textLineSpacing}
-                    onCommit={setTextLineSpacing}
+                    onCommit={(val) => updateSharedTextConfig({ lineSpacing: val })}
                   />
                 </div>
               </label>
@@ -1085,21 +1111,21 @@ export function AdditionalToolsModal({
                   <input
                     type="range"
                     data-testid="text-letter-spacing"
-                    min={-2}
-                    max={12}
+                    min={TEXT_TOOL_BOUNDS.letterSpacing.min}
+                    max={TEXT_TOOL_BOUNDS.letterSpacing.max}
                     step={1}
                     value={textLetterSpacing}
-                    onChange={(e) => setTextLetterSpacing(Number(e.target.value))}
+                    onChange={(e) => updateSharedTextConfig({ letterSpacing: Number(e.target.value) })}
                   />
                   <NumericInput
                     data-testid="text-letter-spacing-num"
                     aria-label={t('addTools.text.letterSpacing')}
-                    min={-2}
-                    max={12}
+                    min={TEXT_TOOL_BOUNDS.letterSpacing.min}
+                    max={TEXT_TOOL_BOUNDS.letterSpacing.max}
                     defaultValue={DEFAULT_TEXT_TOOL_CONFIG.letterSpacing}
                     commitOnValidChange
                     value={textLetterSpacing}
-                    onCommit={setTextLetterSpacing}
+                    onCommit={(val) => updateSharedTextConfig({ letterSpacing: val })}
                   />
                 </div>
               </label>
@@ -1119,7 +1145,7 @@ export function AdditionalToolsModal({
                     type="checkbox"
                     data-testid="text-aa-toggle"
                     checked={textAa}
-                    onChange={(e) => setTextAa(e.target.checked)}
+                    onChange={(e) => updateSharedTextConfig({ antiAlias: e.target.checked })}
                   />
                   <span>{t('addTools.text.aa')}</span>
                 </label>
@@ -1130,20 +1156,20 @@ export function AdditionalToolsModal({
                       <input
                         type="range"
                         data-testid="text-alpha-threshold"
-                        min={16}
-                        max={240}
+                        min={TEXT_TOOL_BOUNDS.threshold.min}
+                        max={TEXT_TOOL_BOUNDS.threshold.max}
                         value={textThreshold}
-                        onChange={(e) => setTextThreshold(Number(e.target.value))}
+                        onChange={(e) => updateSharedTextConfig({ threshold: Number(e.target.value) })}
                       />
                       <NumericInput
                         data-testid="text-alpha-threshold-num"
                         aria-label={t('addTools.text.alphaThresh')}
-                        min={16}
-                        max={240}
+                        min={TEXT_TOOL_BOUNDS.threshold.min}
+                        max={TEXT_TOOL_BOUNDS.threshold.max}
                         defaultValue={DEFAULT_TEXT_TOOL_CONFIG.threshold}
                         commitOnValidChange
                         value={textThreshold}
-                        onCommit={setTextThreshold}
+                        onCommit={(val) => updateSharedTextConfig({ threshold: val })}
                       />
                     </div>
                   </label>
@@ -1157,17 +1183,7 @@ export function AdditionalToolsModal({
                   type="button"
                   className="button button-subtle"
                   data-testid="text-reset-defaults"
-                  onClick={() => {
-                    setFontFamily(DEFAULT_TEXT_TOOL_CONFIG.fontFamily)
-                    setFontSize(
-                      Math.min(textFontMax(docHeight), Math.max(TEXT_FONT_MIN, DEFAULT_TEXT_TOOL_CONFIG.fontSize)),
-                    )
-                    setTextAlign(DEFAULT_TEXT_TOOL_CONFIG.align)
-                    setTextLineSpacing(DEFAULT_TEXT_TOOL_CONFIG.lineSpacing)
-                    setTextLetterSpacing(DEFAULT_TEXT_TOOL_CONFIG.letterSpacing)
-                    setTextAa(DEFAULT_TEXT_TOOL_CONFIG.antiAlias)
-                    setTextThreshold(DEFAULT_TEXT_TOOL_CONFIG.threshold)
-                  }}
+                  onClick={resetSharedTextConfig}
                 >
                   {t('addTools.text.resetDefaults')}
                 </button>

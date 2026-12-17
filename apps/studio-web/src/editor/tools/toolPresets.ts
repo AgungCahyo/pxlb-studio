@@ -10,7 +10,11 @@ import type {
 } from '../model'
 import type { WandOptions } from '../components/SelectionOptionsBar'
 import type { LiquifyMode } from '../pixquareTools'
-import type { EyedropperSamplingMode, LightingToolOptionsState } from './toolSystem'
+import {
+  TOOL_PARAM_BOUNDS,
+  type EyedropperSamplingMode,
+  type LightingToolOptionsState,
+} from './toolSystem'
 
 export type ToolPresetScope = 'global' | 'document'
 
@@ -293,16 +297,25 @@ export function normalizeToolPreset(raw: unknown): ToolPreset | null {
   if (!name) return null
   const brushSize =
     typeof rec.brushSize === 'number' && Number.isFinite(rec.brushSize)
-      ? Math.max(1, Math.min(64, Math.round(rec.brushSize)))
-      : 1
+      ? Math.max(
+          TOOL_PARAM_BOUNDS.brushSize.min,
+          Math.min(TOOL_PARAM_BOUNDS.brushSize.max, Math.round(rec.brushSize)),
+        )
+      : TOOL_PARAM_BOUNDS.brushSize.defaultValue
   const opacity =
     typeof rec.opacity === 'number' && Number.isFinite(rec.opacity)
-      ? Math.max(1, Math.min(100, Math.round(rec.opacity)))
-      : 100
+      ? Math.max(
+          TOOL_PARAM_BOUNDS.brushOpacity.min,
+          Math.min(TOOL_PARAM_BOUNDS.brushOpacity.max, Math.round(rec.opacity)),
+        )
+      : TOOL_PARAM_BOUNDS.brushOpacity.defaultValue
   const stabilizer =
     typeof rec.stabilizer === 'number' && Number.isFinite(rec.stabilizer)
-      ? Math.max(0, Math.min(100, Math.round(rec.stabilizer)))
-      : 0
+      ? Math.max(
+          TOOL_PARAM_BOUNDS.stabilizer.min,
+          Math.min(TOOL_PARAM_BOUNDS.stabilizer.max, Math.round(rec.stabilizer)),
+        )
+      : TOOL_PARAM_BOUNDS.stabilizer.defaultValue
   return {
     ...(rec as unknown as ToolPreset),
     id: rec.id,

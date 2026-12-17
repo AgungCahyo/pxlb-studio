@@ -61,7 +61,11 @@ import {
   type SymmetryGroup,
   type ToolId,
 } from '../../model'
-import type { EyedropperSamplingMode, LightingToolOptionsState } from '../../tools/toolSystem'
+import type {
+  EyedropperSamplingMode,
+  LightingToolOptionsState,
+  PersistedTextToolConfig,
+} from '../../tools/toolSystem'
 import {
   duplicateToolPreset,
   exportToolPresetsJson,
@@ -292,6 +296,9 @@ export interface SecondaryToolsModalStackProps {
   readonly onPreviewEffects?: (next: readonly DocumentEffect[] | null) => void
   readonly animationSpeedMultiplier: number
   readonly setAnimationSpeedMultiplier: Dispatch<SetStateAction<number>>
+  readonly textToolConfig?: PersistedTextToolConfig | undefined
+  readonly onUpdateTextToolConfig?: ((patch: Partial<PersistedTextToolConfig>) => void) | undefined
+  readonly onResetTextToolConfig?: (() => void) | undefined
   readonly resizeDialogOpen: boolean
   readonly setResizeDialogOpen: Dispatch<SetStateAction<boolean>>
   readonly guidesDialogOpen: boolean
@@ -540,6 +547,9 @@ export function SecondaryToolsModalStack({
   onPreviewEffects,
   animationSpeedMultiplier,
   setAnimationSpeedMultiplier,
+  textToolConfig,
+  onUpdateTextToolConfig,
+  onResetTextToolConfig,
   resizeDialogOpen,
   setResizeDialogOpen,
   guidesDialogOpen,
@@ -1003,6 +1013,9 @@ export function SecondaryToolsModalStack({
         postProcessing={[...postProcessing]}
         animationSpeedMultiplier={animationSpeedMultiplier}
         hasSelection={selection !== null}
+        textToolConfig={textToolConfig}
+        onUpdateTextToolConfig={onUpdateTextToolConfig}
+        onResetTextToolConfig={onResetTextToolConfig}
         openTabs={openAdditionalTools}
         onActivateTab={openAdditionalTool}
         onCloseTab={closeAdditionalTool}

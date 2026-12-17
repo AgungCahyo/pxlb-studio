@@ -12,7 +12,7 @@ import {
   VerticalPixelSlider,
 } from '../SliderPopovers'
 
-import { toolSupportsOpacity, toolUsesBrushSize } from '../../tools/toolSystem'
+import { TOOL_PARAM_BOUNDS, toolSupportsOpacity, toolUsesBrushSize } from '../../tools/toolSystem'
 
 const TOOL_LABEL_KEYS: Record<ToolId, MessageId> = {
   move: 'tool.move',
@@ -139,8 +139,8 @@ export function LeftSliderRail({
           <VerticalPixelSlider
             testId="brush-size"
             ariaLabel={t('rail.brushSize')}
-            min={1}
-            max={32}
+            min={TOOL_PARAM_BOUNDS.brushSize.min}
+            max={TOOL_PARAM_BOUNDS.brushSize.max}
             value={brushSize}
             bookmarks={prefs.sizeBookmarks}
             onChange={onChangeBrushSize}
@@ -232,8 +232,8 @@ export function LeftSliderRail({
             <VerticalPixelSlider
               testId="brush-opacity"
               ariaLabel={t('rail.brushOpacity')}
-              min={0}
-              max={100}
+              min={TOOL_PARAM_BOUNDS.brushOpacity.min}
+              max={TOOL_PARAM_BOUNDS.brushOpacity.max}
               value={brushOpacity}
               bookmarks={prefs.opacityBookmarks}
               onChange={onChangeBrushOpacity}

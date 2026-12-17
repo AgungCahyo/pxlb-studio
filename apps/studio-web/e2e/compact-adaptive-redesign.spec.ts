@@ -30,6 +30,8 @@ interface ViewportMetrics {
   readonly docTitleWidth: number
   readonly docTitleText: string
   readonly toolstripWrapped: boolean
+  readonly clippedPrimaryTools: number
+  readonly contextRailOverflowY: number
 }
 
 async function measureViewport(page: Page, label: string, width: number, height: number): Promise<ViewportMetrics> {
@@ -101,12 +103,34 @@ async function measureViewport(page: Page, label: string, width: number, height:
               .filter((r) => r.width > 0 && r.height > 0)
           : []
 
-      const primaryToolBtns = Array.from(
+      const primaryContainer = document.querySelector<HTMLElement>('.mobile-toolstrip-primary')
+      const primaryContainerRect = primaryContainer?.getBoundingClientRect()
+      const primaryBtns = Array.from(
         document.querySelectorAll<HTMLElement>('.mobile-toolstrip-primary button'),
-      ).map((b) => Math.round(b.getBoundingClientRect().top))
+      ).map((b) => b.getBoundingClientRect())
+
       const toolstripWrapped =
-        primaryToolBtns.length > 1 &&
-        Math.max(...primaryToolBtns) - Math.min(...primaryToolBtns) > 6
+        primaryBtns.length > 1 &&
+        (orientation === 'landscape'
+          ? Math.max(...primaryBtns.map((r) => Math.round(r.left))) -
+              Math.min(...primaryBtns.map((r) => Math.round(r.left))) >
+            6
+          : Math.max(...primaryBtns.map((r) => Math.round(r.top))) -
+              Math.min(...primaryBtns.map((r) => Math.round(r.top))) >
+            6)
+
+      const clippedPrimaryTools =
+        primaryContainerRect === undefined
+          ? 0
+          : primaryBtns.filter(
+              (r) =>
+                r.right > primaryContainerRect.right + 1 ||
+                r.left < primaryContainerRect.left - 1,
+            ).length
+
+      const contextRailOverflowY = contextRail
+        ? Math.max(0, Math.round(contextRail.scrollHeight - contextRail.clientHeight))
+        : 0
 
       return {
         label: lbl,
@@ -137,6 +161,8 @@ async function measureViewport(page: Page, label: string, width: number, height:
         docTitleWidth: docTitleEl ? Math.round(docTitleEl.getBoundingClientRect().width) : 0,
         docTitleText: docTitleEl?.textContent?.trim() ?? '',
         toolstripWrapped,
+        clippedPrimaryTools,
+        contextRailOverflowY,
       }
     },
     { label, width, height },
@@ -177,17 +203,21 @@ test.describe('compact adaptive workspace redesign', () => {
 
       if (PHASE !== 'before') {
         expect(metrics.overflowX, `${vp.label} horizontal overflow`).toBeLessThanOrEqual(1)
+        expect(metrics.docTitleWidth, `${vp.label} keeps project title visible`).toBeGreaterThan(24)
         if (metrics.mode === 'mobile' && metrics.orientation === 'portrait') {
           expect(metrics.headerHeight, `${vp.label} mobile combined header <= 104px`).toBeLessThanOrEqual(104)
           expect(metrics.toolstripWrapped, `${vp.label} mobile toolstrip stays single-row`).toBe(false)
+          expect(metrics.clippedPrimaryTools, `${vp.label} primary tools unclipped`).toBe(0)
           expect(metrics.minMobileTouchW!, `${vp.label} touch width >= 44px`).toBeGreaterThanOrEqual(44)
           expect(metrics.minMobileTouchH!, `${vp.label} touch height >= 44px`).toBeGreaterThanOrEqual(44)
         } else if (metrics.mode === 'mobile' && metrics.orientation === 'landscape') {
           expect(metrics.headerHeight, `${vp.label} mobile landscape topbar <= 52px`).toBeLessThanOrEqual(52)
+          expect(metrics.toolstripWrapped, `${vp.label} landscape toolstrip single-col`).toBe(false)
           expect(metrics.minMobileTouchW!, `${vp.label} touch width >= 44px`).toBeGreaterThanOrEqual(44)
           expect(metrics.minMobileTouchH!, `${vp.label} touch height >= 44px`).toBeGreaterThanOrEqual(44)
         } else {
           expect(metrics.headerHeight, `${vp.label} desktop/tablet top hud <= 48px`).toBeLessThanOrEqual(48)
+          expect(metrics.contextRailOverflowY, `${vp.label} context rail fits without vertical overflow`).toBeLessThanOrEqual(1)
         }
       }
     }
@@ -199,7 +229,7 @@ test.describe('compact adaptive workspace redesign', () => {
     console.log(`[METRICS:${PHASE}]`, JSON.stringify(collected))
   })
 
-  test('verifies contextual toolbar filtering, collapsible workspace, and painting across viewports', async ({
+  test('verifies contextual toolbar filtering, secondary brush tip popover, and painting on desktop', async ({
     page,
   }) => {
     if (PHASE === 'before') return
@@ -209,7 +239,16 @@ test.describe('compact adaptive workspace redesign', () => {
     // Tool-specific context controls swap cleanly without dead buttons
     await page.getByTestId('tool-brush').click()
     await expect(page.getByTestId('brush-mode-square')).toBeVisible()
+    await expect(page.getByTestId('brush-mode-more-btn')).toBeVisible()
     await expect(page.getByTestId('shape-mode-rect-outline')).toHaveCount(0)
+
+    // Secondary brush tips open cleanly in floating popover
+    await page.getByTestId('brush-mode-more-btn').click()
+    await expect(page.getByTestId('brush-tips-popover')).toBeVisible()
+    await page.getByTestId('brush-mode-blur').click()
+    await expect(page.getByTestId('brush-tips-popover')).toHaveCount(0)
+    await expect(page.getByTestId('brush-mode-more-btn')).toHaveClass(/active/)
+    await page.getByTestId('brush-mode-square').click()
 
     await page.getByTestId('tool-rect').click()
     await expect(page.getByTestId('shape-mode-rect-outline')).toBeVisible()
@@ -218,7 +257,47 @@ test.describe('compact adaptive workspace redesign', () => {
     await page.getByTestId('tool-brush').click()
     await page.getByTestId('active-color').fill('#e5484d')
     await page.keyboard.press('Escape')
+    await expect(page.getByTestId('save-project')).toHaveAttribute('data-unsaved', 'false')
     await clickPixel(page, 4, 4)
     await expectPixel(page, 4, 4, RED)
+    await expect(page.getByTestId('save-project')).toHaveAttribute('data-unsaved', 'true')
+  })
+
+  test('verifies context-aware mobile quick control and bottom sheet filtering at 390x844', async ({
+    page,
+  }) => {
+    if (PHASE === 'before') return
+    await page.setViewportSize({ width: 390, height: 844 })
+    await openEditor(page)
+
+    // Brush shows size quick control + size/opacity sliders in sheet
+    await expect(page.getByTestId('mobile-quick-size-btn')).toBeVisible()
+    await page.getByTestId('mobile-tab-tools').click()
+    await expect(page.getByTestId('mobile-bottom-sheet')).toBeVisible()
+    await expect(page.getByTestId('brush-size')).toBeVisible()
+    await expect(page.getByTestId('brush-opacity')).toBeVisible()
+
+    // Fill replaces Brush Size button with Tolerance quick control and hides Brush Size in sheet
+    await page.getByTestId('tool-fill').click()
+    await expect(page.getByTestId('mobile-quick-size-btn')).toHaveCount(0)
+    await expect(page.getByTestId('mobile-quick-context-btn')).toBeVisible()
+    await expect(page.getByTestId('brush-size')).toHaveCount(0)
+    await expect(page.getByTestId('bucket-tolerance')).toBeVisible()
+
+    // Eyedropper hides both brush size & opacity sliders in sheet and shows Lyr/Cmp quick control
+    await page.getByTestId('tool-eyedropper').click()
+    await expect(page.getByTestId('mobile-quick-context-btn')).toBeVisible()
+    await expect(page.getByTestId('brush-size')).toHaveCount(0)
+    await expect(page.getByTestId('brush-opacity')).toHaveCount(0)
+
+    // Collapse restores open canvas
+    await page.getByTestId('mobile-sheet-collapse').click()
+    await expect(page.getByTestId('mobile-bottom-sheet')).toHaveCount(0)
+
+    // Selection surfaces Selection Options toggle in the toolstrip without overlapping sheets
+    await page.getByTestId('tool-selection').click()
+    await expect(page.getByTestId('mobile-quick-context-btn')).toBeVisible()
+    await expect(page.getByRole('dialog', { name: 'Selection' })).toBeVisible()
+    await expect(page.getByTestId('mobile-bottom-sheet')).toHaveCount(0)
   })
 })

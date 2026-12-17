@@ -33,9 +33,10 @@ import {
 } from '../../model'
 import { type LiquifyMode, type TextAlignMode } from '../../pixquareTools'
 import {
-  DEFAULT_PERSISTED_TOOL_OPTIONS,
-  DEFAULT_TEXT_TOOL_CONFIG,
-  TEXT_TOOL_CONFIG_STORAGE_KEY,
+  ALL_BRUSH_MODES,
+  TEXT_FONT_PRESETS,
+  TEXT_TOOL_BOUNDS,
+  TOOL_PARAM_BOUNDS,
   loadPersistedTextToolConfig,
   savePersistedTextToolConfig,
   toolSupportsOpacity,
@@ -83,8 +84,6 @@ const DITHER_PATTERNS: readonly DitherPattern[] = [
   'stripe-v',
   'noise',
 ]
-
-const TEXT_FONTS = ['monospace', 'sans-serif', 'serif', 'Press Start 2P', 'VT323', 'Silkscreen']
 
 export interface PropertiesPanelProps {
   readonly open: boolean
@@ -190,6 +189,8 @@ export interface PropertiesPanelProps {
   readonly onToggleLayerAlphaLock: (layerId: Id) => void
   readonly onOpenEffectsPanel: () => void
   // Text Config
+  readonly textToolConfig?: PersistedTextToolConfig | undefined
+  readonly onUpdateTextToolConfig?: ((patch: Partial<PersistedTextToolConfig>) => void) | undefined
   readonly onOpenTextTool: () => void
   // Document & Timeline
   readonly docWidth: number
@@ -308,6 +309,8 @@ export function PropertiesPanel(props: PropertiesPanelProps) {
     onToggleLayerLocked,
     onToggleLayerAlphaLock,
     onOpenEffectsPanel,
+    textToolConfig: externalTextConfig,
+    onUpdateTextToolConfig,
     onOpenTextTool,
     docWidth,
     docHeight,
@@ -325,9 +328,10 @@ export function PropertiesPanel(props: PropertiesPanelProps) {
   } = props
 
   const t = useStudioText()
-  const [textConfig, setTextConfig] = useState<PersistedTextToolConfig>(() =>
+  const [fallbackTextConfig, setFallbackTextConfig] = useState<PersistedTextToolConfig>(() =>
     loadPersistedTextToolConfig(),
   )
+  const textConfig = externalTextConfig ?? fallbackTextConfig
   const [textExpanded, setTextExpanded] = useState(false)
   const [docExpanded, setDocExpanded] = useState(true)
   const [layerNameDraft, setLayerNameDraft] = useState(activeLayer?.name ?? '')
@@ -346,19 +350,12 @@ export function PropertiesPanel(props: PropertiesPanelProps) {
     setLayerNameDraft(activeLayer?.name ?? '')
   }, [activeLayer?.id, activeLayer?.name])
 
-  useEffect(() => {
-    if (typeof window === 'undefined') return
-    const syncText = (event: StorageEvent) => {
-      if (event.key === null || event.key === TEXT_TOOL_CONFIG_STORAGE_KEY) {
-        setTextConfig(loadPersistedTextToolConfig())
-      }
-    }
-    window.addEventListener('storage', syncText)
-    return () => window.removeEventListener('storage', syncText)
-  }, [])
-
   const updateTextConfig = (patch: Partial<PersistedTextToolConfig>) => {
-    setTextConfig((curr) => {
+    if (onUpdateTextToolConfig !== undefined) {
+      onUpdateTextToolConfig(patch)
+      return
+    }
+    setFallbackTextConfig((curr) => {
       const next = { ...curr, ...patch }
       savePersistedTextToolConfig(next)
       return next
@@ -613,10 +610,10 @@ export function PropertiesPanel(props: PropertiesPanelProps) {
             {toolUsesBrushSize(tool) ? (
               <PropertySliderRow
                 label={t('rail.brushSize')}
-                min={1}
-                max={64}
+                min={TOOL_PARAM_BOUNDS.brushSize.min}
+                max={TOOL_PARAM_BOUNDS.brushSize.max}
                 step={1}
-                defaultValue={DEFAULT_PERSISTED_TOOL_OPTIONS.brushSize}
+                defaultValue={TOOL_PARAM_BOUNDS.brushSize.defaultValue}
                 unit="px"
                 value={brushSize}
                 testId="props-brush-size"
@@ -627,10 +624,10 @@ export function PropertiesPanel(props: PropertiesPanelProps) {
             {toolSupportsOpacity(tool) ? (
               <PropertySliderRow
                 label={t('rail.brushOpacity')}
-                min={1}
-                max={100}
+                min={TOOL_PARAM_BOUNDS.brushOpacity.min}
+                max={TOOL_PARAM_BOUNDS.brushOpacity.max}
                 step={1}
-                defaultValue={DEFAULT_PERSISTED_TOOL_OPTIONS.brushOpacity}
+                defaultValue={TOOL_PARAM_BOUNDS.brushOpacity.defaultValue}
                 unit="%"
                 value={brushOpacity}
                 testId="props-brush-opacity"
@@ -642,22 +639,22 @@ export function PropertiesPanel(props: PropertiesPanelProps) {
               <>
                 <div className="properties-row">
                   <span className="properties-label">{t('pro.props.brushMode')}</span>
-                  <SegmentedControl<BrushMode>
-                    ariaLabel={t('pro.props.brushMode')}
-                    testId="props-brush-mode"
+                  <select
+                    className="properties-select"
+                    aria-label={t('pro.props.brushMode')}
+                    data-testid="props-brush-mode"
                     value={brushMode}
-                    options={[
-                      { id: 'square', label: 'SQ' },
-                      { id: 'round', label: 'RD' },
-                      ...(tool === 'brush'
-                        ? ([
-                            { id: 'dither', label: 'DT' },
-                            { id: 'spray', label: 'SP' },
-                          ] as const)
-                        : []),
-                    ]}
-                    onChange={onChangeBrushMode}
-                  />
+                    onChange={(e) => onChangeBrushMode(e.target.value as BrushMode)}
+                  >
+                    {(tool === 'brush'
+                      ? ALL_BRUSH_MODES
+                      : (['square', 'round', 'spray', 'spray-opacity'] as const)
+                    ).map((modeId) => (
+                      <option key={modeId} value={modeId}>
+                        {modeId}
+                      </option>
+                    ))}
+                  </select>
                 </div>
                 {tool === 'brush' && brushMode === 'dither' ? (
                   <div className="properties-row">
@@ -676,26 +673,29 @@ export function PropertiesPanel(props: PropertiesPanelProps) {
                     </select>
                   </div>
                 ) : null}
-                {tool === 'brush' && brushMode === 'spray' ? (
+                {(brushMode === 'spray' || brushMode === 'spray-opacity') ? (
                   <>
                     <div className="properties-row">
                       <span className="properties-label">{t('pro.props.sprayMode')}</span>
                       <SegmentedControl<'size' | 'opacity'>
                         ariaLabel={t('pro.props.sprayMode')}
-                        value={sprayMode}
+                        value={brushMode === 'spray-opacity' ? 'opacity' : sprayMode}
                         options={[
                           { id: 'size', label: 'Size' },
                           { id: 'opacity', label: 'Opacity' },
                         ]}
-                        onChange={onChangeSprayMode}
+                        onChange={(nextMode) => {
+                          onChangeSprayMode(nextMode)
+                          onChangeBrushMode(nextMode === 'opacity' ? 'spray-opacity' : 'spray')
+                        }}
                       />
                     </div>
                     <PropertySliderRow
                       label={t('pro.props.sprayIntensity')}
-                      min={1}
-                      max={100}
-                      step={1}
-                      defaultValue={DEFAULT_PERSISTED_TOOL_OPTIONS.sprayIntensity}
+                      min={TOOL_PARAM_BOUNDS.sprayIntensity.min}
+                      max={TOOL_PARAM_BOUNDS.sprayIntensity.max}
+                      step={TOOL_PARAM_BOUNDS.sprayIntensity.step}
+                      defaultValue={TOOL_PARAM_BOUNDS.sprayIntensity.defaultValue}
                       unit="%"
                       value={sprayIntensity}
                       testId="props-spray-intensity"
@@ -720,10 +720,10 @@ export function PropertiesPanel(props: PropertiesPanelProps) {
                 ) : null}
                 <PropertySliderRow
                   label={t('ctxRail.extra.stabilizerTitle', { amount: `${stabilizer}%` })}
-                  min={0}
-                  max={100}
-                  step={5}
-                  defaultValue={0}
+                  min={TOOL_PARAM_BOUNDS.stabilizer.min}
+                  max={TOOL_PARAM_BOUNDS.stabilizer.max}
+                  step={TOOL_PARAM_BOUNDS.stabilizer.step}
+                  defaultValue={TOOL_PARAM_BOUNDS.stabilizer.defaultValue}
                   unit="%"
                   value={stabilizer}
                   testId="props-stabilizer"
@@ -754,10 +754,10 @@ export function PropertiesPanel(props: PropertiesPanelProps) {
               <>
                 <PropertySliderRow
                   label={t('ctxRail.extra.stabilizerTitle', { amount: `${stabilizer}%` })}
-                  min={0}
-                  max={100}
-                  step={5}
-                  defaultValue={0}
+                  min={TOOL_PARAM_BOUNDS.stabilizer.min}
+                  max={TOOL_PARAM_BOUNDS.stabilizer.max}
+                  step={TOOL_PARAM_BOUNDS.stabilizer.step}
+                  defaultValue={TOOL_PARAM_BOUNDS.stabilizer.defaultValue}
                   unit="%"
                   value={stabilizer}
                   testId="props-line-stabilizer"
@@ -810,10 +810,10 @@ export function PropertiesPanel(props: PropertiesPanelProps) {
                 {usesPolygonSides ? (
                   <PropertySliderRow
                     label={t('pro.rail.polygonSides')}
-                    min={3}
-                    max={24}
+                    min={TOOL_PARAM_BOUNDS.polygonSides.min}
+                    max={TOOL_PARAM_BOUNDS.polygonSides.max}
                     step={1}
-                    defaultValue={6}
+                    defaultValue={TOOL_PARAM_BOUNDS.polygonSides.defaultValue}
                     value={polygonSides}
                     testId="props-poly-sides"
                     onChange={onChangePolygonSides}
@@ -822,10 +822,10 @@ export function PropertiesPanel(props: PropertiesPanelProps) {
                 {usesRoundedCorner ? (
                   <PropertySliderRow
                     label={t('ctxRail.extra.polygonRadiusAria')}
-                    min={0}
-                    max={16}
+                    min={TOOL_PARAM_BOUNDS.polygonCornerRadius.min}
+                    max={TOOL_PARAM_BOUNDS.polygonCornerRadius.max}
                     step={1}
-                    defaultValue={0}
+                    defaultValue={TOOL_PARAM_BOUNDS.polygonCornerRadius.defaultValue}
                     unit="px"
                     value={polygonCornerRadius}
                     testId="props-corner-radius"
@@ -862,10 +862,10 @@ export function PropertiesPanel(props: PropertiesPanelProps) {
               <>
                 <PropertySliderRow
                   label={t('pro.props.tolerance')}
-                  min={0}
-                  max={255}
+                  min={TOOL_PARAM_BOUNDS.tolerance.min}
+                  max={TOOL_PARAM_BOUNDS.tolerance.max}
                   step={1}
-                  defaultValue={0}
+                  defaultValue={TOOL_PARAM_BOUNDS.tolerance.defaultValue}
                   value={bucketOptions.tolerance}
                   testId="props-fill-tolerance"
                   onChange={(tol) => onUpdateBucketOptions((b) => ({ ...b, tolerance: tol }))}
@@ -960,10 +960,10 @@ export function PropertiesPanel(props: PropertiesPanelProps) {
                 {selectionType === 'wand' ? (
                   <PropertySliderRow
                     label={t('pro.props.tolerance')}
-                    min={0}
-                    max={255}
+                    min={TOOL_PARAM_BOUNDS.tolerance.min}
+                    max={TOOL_PARAM_BOUNDS.tolerance.max}
                     step={1}
-                    defaultValue={0}
+                    defaultValue={TOOL_PARAM_BOUNDS.tolerance.defaultValue}
                     value={wandOptions.tolerance}
                     testId="props-wand-tolerance"
                     onChange={(tolerance) => onChangeWandOptions({ tolerance })}
@@ -972,10 +972,10 @@ export function PropertiesPanel(props: PropertiesPanelProps) {
                 {selectionType === 'color-range' ? (
                   <PropertySliderRow
                     label={t('pro.props.tolerance')}
-                    min={0}
-                    max={255}
+                    min={TOOL_PARAM_BOUNDS.colorRangeTolerance.min}
+                    max={TOOL_PARAM_BOUNDS.colorRangeTolerance.max}
                     step={1}
-                    defaultValue={24}
+                    defaultValue={TOOL_PARAM_BOUNDS.colorRangeTolerance.defaultValue}
                     value={colorRangeOptions.tolerance}
                     testId="props-crange-tolerance"
                     onChange={(tolerance) => onChangeColorRangeOptions({ tolerance })}
@@ -1033,10 +1033,10 @@ export function PropertiesPanel(props: PropertiesPanelProps) {
                 </div>
                 <PropertySliderRow
                   label={t('pro.props.lightIntensity')}
-                  min={10}
-                  max={300}
-                  step={5}
-                  defaultValue={DEFAULT_PERSISTED_TOOL_OPTIONS.lightingToolOptions.intensity}
+                  min={TOOL_PARAM_BOUNDS.lightingIntensity.min}
+                  max={TOOL_PARAM_BOUNDS.lightingIntensity.max}
+                  step={TOOL_PARAM_BOUNDS.lightingIntensity.step}
+                  defaultValue={TOOL_PARAM_BOUNDS.lightingIntensity.defaultValue}
                   unit="%"
                   value={lightingToolOptions.intensity}
                   testId="props-light-intensity"
@@ -1046,10 +1046,10 @@ export function PropertiesPanel(props: PropertiesPanelProps) {
                 />
                 <PropertySliderRow
                   label={t('pro.props.lightRadius')}
-                  min={1}
-                  max={24}
-                  step={1}
-                  defaultValue={DEFAULT_PERSISTED_TOOL_OPTIONS.lightingToolOptions.glowRadius}
+                  min={TOOL_PARAM_BOUNDS.lightingGlowRadius.min}
+                  max={TOOL_PARAM_BOUNDS.lightingGlowRadius.max}
+                  step={TOOL_PARAM_BOUNDS.lightingGlowRadius.step}
+                  defaultValue={TOOL_PARAM_BOUNDS.lightingGlowRadius.defaultValue}
                   unit="px"
                   value={lightingToolOptions.glowRadius}
                   testId="props-light-radius"
@@ -1382,7 +1382,7 @@ export function PropertiesPanel(props: PropertiesPanelProps) {
                 value={textConfig.fontFamily}
                 onChange={(e) => updateTextConfig({ fontFamily: e.target.value })}
               >
-                {TEXT_FONTS.map((f) => (
+                {TEXT_FONT_PRESETS.map((f) => (
                   <option key={f} value={f}>
                     {f}
                   </option>
@@ -1391,10 +1391,10 @@ export function PropertiesPanel(props: PropertiesPanelProps) {
             </div>
             <PropertySliderRow
               label={t('pro.props.textSize')}
-              min={5}
-              max={128}
+              min={TEXT_TOOL_BOUNDS.fontSize.min}
+              max={TEXT_TOOL_BOUNDS.fontSize.max}
               step={1}
-              defaultValue={DEFAULT_TEXT_TOOL_CONFIG.fontSize}
+              defaultValue={TEXT_TOOL_BOUNDS.fontSize.defaultValue}
               unit="px"
               value={textConfig.fontSize}
               testId="props-text-size"
@@ -1461,11 +1461,11 @@ export function PropertiesPanel(props: PropertiesPanelProps) {
               <div className="properties-row">
                 <span className="properties-label">{t('pro.props.frameDuration')}</span>
                 <NumericInput
-                  min={16}
-                  max={10000}
-                  step={10}
+                  min={TOOL_PARAM_BOUNDS.frameDurationMs.min}
+                  max={TOOL_PARAM_BOUNDS.frameDurationMs.max}
+                  step={TOOL_PARAM_BOUNDS.frameDurationMs.step}
                   unit="ms"
-                  defaultValue={100}
+                  defaultValue={TOOL_PARAM_BOUNDS.frameDurationMs.defaultValue}
                   data-testid="props-frame-duration"
                   value={activeFrame.durationMs}
                   onCommit={(ms) => onChangeFrameDuration([activeFrame.id], ms)}
@@ -1487,10 +1487,10 @@ export function PropertiesPanel(props: PropertiesPanelProps) {
             {onionSkin.enabled ? (
               <PropertySliderRow
                 label={t('pro.props.onionOpacity')}
-                min={5}
-                max={100}
-                step={5}
-                defaultValue={40}
+                min={TOOL_PARAM_BOUNDS.onionOpacity.min}
+                max={TOOL_PARAM_BOUNDS.onionOpacity.max}
+                step={TOOL_PARAM_BOUNDS.onionOpacity.step}
+                defaultValue={TOOL_PARAM_BOUNDS.onionOpacity.defaultValue}
                 unit="%"
                 value={onionSkin.opacity}
                 testId="props-onion-opacity"

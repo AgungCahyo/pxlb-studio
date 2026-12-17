@@ -6,7 +6,10 @@
    ========================================= */
 @media (max-width: 1100px) {
   .document-title {
-    display: none;
+    flex: 0 1 92px;
+    max-width: 100px;
+    font-size: 10.5px;
+    padding: 2px 4px;
   }
 
   .toolbox {
